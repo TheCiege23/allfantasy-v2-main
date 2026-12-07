@@ -926,7 +926,7 @@ export async function getCommissionerHub(input: {
       rosters: rosters.flatMap((r) => {
         if (!eliminated || eliminated.rosterIds.has(r.id) || eliminated.rosterIds.has(r.redraftRosterId ?? '')) return []
         const team = teamByPlatformUser.get(r.platformUserId)
-        return team && !eliminated.teamIds.has(team.id) ? [{ name: teamLabel(team, language), starters: starterSlots(r.playerData) }] : []
+        return team && !(eliminated.teamIds?.has(team.id) ?? false) ? [{ name: teamLabel(team, language), starters: starterSlots(r.playerData) }] : []
       }),
       // A stored lineup has no empty-slot marker, so holes are counted against the rules.
       requiredStarters: readRequiredStarterCount(league),

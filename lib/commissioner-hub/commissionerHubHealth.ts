@@ -682,11 +682,8 @@ export function buildCommissionerHealthSnapshot(
     tradesDisabled: rules.tradesDisabled || !rules.inSeason,
     waiversDisabled: rules.waiversDisabled || !rules.inSeason,
     lineupSubmissionRate,
-    // The Hub reads a recent window. Keep seasonal counters at their defaults.
-    totalTradesThisSeason: 0,
-    totalWaiverClaims: 0,
-    recentTradeCount: positiveInt(counts.tradeActivity, 0),
-    recentWaiverClaimCount: positiveInt(counts.waiverActivity, 0),
+    totalTradesThisSeason: positiveInt(counts.tradeActivity, 0),
+    totalWaiverClaims: positiveInt(counts.waiverActivity, 0),
     avgFaabSpentPct: 0,
     chatMessageCount: positiveInt(counts.chatMessagesLast7Days, 0),
     voteCount: 0,
@@ -1215,10 +1212,7 @@ export async function getCommissionerHubHealthForUser(
     ])
 
     const leagueRows: LeagueHealthRow[] = Array.isArray(dbLeagues) ? dbLeagues : []
-    const ownAction = await loadOwnerLastActions(nativeActionRosters(leagueRows)).catch(() => null)
-    const dbById = new Map<string, LeagueHealthRow>(
-      withOwnerActionClock(leagueRows, ownAction).map((league) => [league.id, league]),
-    )
+    const dbById = new Map<string, LeagueHealthRow>(leagueRows.map((league) => [league.id, league]))
     const nflCoverageByLeague = new Map<string, CanonicalNflDataCoverage | null>()
     await Promise.all(
       leagueIds.map(async (leagueId) => {

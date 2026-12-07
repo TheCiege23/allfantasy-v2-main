@@ -54,6 +54,7 @@ export const commissionerToolsMessages = defineMessages({
     healthScheduleLabel: 'Unequal schedules',
     healthScheduleElimination: 'This is an elimination format, where eliminated teams stop playing — unequal game counts are the rules working.',
     healthScheduleNoWeeks: 'No played weeks have been imported for this season yet.',
+    healthScheduleRoto: 'Rotisserie leagues rank teams by season totals and have no head-to-head schedule.',
     healthScheduleNoTeams: 'No teams to compare.',
     healthScheduleEvenHeadline: (most: number) => `Everyone has played ${plural(most, 'game')}`,
     healthScheduleBehindHeadline: (n: number) => `${plural(n, 'team')} behind on games`,
@@ -235,6 +236,7 @@ export const commissionerToolsMessages = defineMessages({
     healthScheduleElimination:
       'Es un formato de eliminación, en el que los equipos eliminados dejan de jugar: que no todos tengan los mismos partidos es la regla funcionando.',
     healthScheduleNoWeeks: 'Aún no se ha importado ninguna semana jugada de esta temporada.',
+    healthScheduleRoto: 'Las ligas rotisserie se clasifican por los totales de la temporada y no tienen un calendario de enfrentamientos directos.',
     healthScheduleNoTeams: 'No hay equipos que comparar.',
     healthScheduleEvenHeadline: (most) => `Todos han jugado ${plural(most, 'partido', 'partidos')}`,
     healthScheduleBehindHeadline: (n) => `${plural(n, 'equipo', 'equipos')} con partidos de menos`,

@@ -31,7 +31,7 @@ export const LeagueHealthInputSchema = z.object({
   activeManagers: z.number().default(12),
   inactiveManagers: z.number().default(0),
   abandonedTeams: z.number().default(0),
-  lineupSubmissionRate: z.number().default(1.0), // 0-1
+  lineupSubmissionRate: z.number().nullable().default(1.0), // null when manual lineup submission does not apply
   // Transaction metrics
   totalTradesThisSeason: z.number().default(0),
   totalWaiverClaims: z.number().default(0),
@@ -187,7 +187,7 @@ function computeSustainability(input: LeagueHealthInput): number {
   else score -= input.inactiveManagers * 10
   if (input.abandonedTeams === 0) score += 15
   else score -= input.abandonedTeams * 15
-  if (input.lineupSubmissionRate >= 0.9) score += 15
+  if (input.lineupSubmissionRate == null || input.lineupSubmissionRate >= 0.9) score += 15
   if (input.unresolvedDisputes === 0) score += 5
   else score -= input.unresolvedDisputes * 8
   // A manager saying they might quit is the most direct churn signal a league ever gives.
@@ -224,7 +224,7 @@ export function monitorLeagueHealth(input: LeagueHealthInput): LeagueHealthResul
   if (engagement >= 70) strengths.push('Strong engagement — active trading and waiver use')
   if (fairness >= 80) strengths.push('Fair structure — good settings and low disputes')
   if (sustainability >= 70) strengths.push('Sustainable — all managers active, no abandonment')
-  if (input.lineupSubmissionRate >= 0.95) strengths.push('Near-perfect lineup submission rate')
+  if (input.lineupSubmissionRate != null && input.lineupSubmissionRate >= 0.95) strengths.push('Near-perfect lineup submission rate')
   if (input.chatMessageCount >= 20) strengths.push('Active league chat — strong community')
 
   const problems: string[] = []
@@ -237,7 +237,7 @@ export function monitorLeagueHealth(input: LeagueHealthInput): LeagueHealthResul
   if (departures > 0) problems.push(`${departures} managers said they might leave the league`)
   if (complaints >= 2) problems.push(`${complaints} collusion complaints — managers are losing trust in trades`)
   if (engagement < 40) problems.push('Low engagement — league activity is below healthy levels')
-  if (input.lineupSubmissionRate < 0.7) problems.push('Poor lineup submission rate — managers are checked out')
+  if (input.lineupSubmissionRate != null && input.lineupSubmissionRate < 0.7) problems.push('Poor lineup submission rate — managers are checked out')
 
   const urgentAlerts: string[] = []
   if (input.abandonedTeams >= 2) urgentAlerts.push('CRITICAL: Multiple abandoned teams. Find replacements immediately.')
@@ -246,7 +246,7 @@ export function monitorLeagueHealth(input: LeagueHealthInput): LeagueHealthResul
   if (input.inactiveManagers >= Math.ceil(input.numTeams * 0.3)) urgentAlerts.push('ALERT: 30%+ of managers inactive. League may be dying.')
 
   const earlyWarnings: string[] = []
-  if (input.lineupSubmissionRate < 0.85 && input.lineupSubmissionRate >= 0.7) earlyWarnings.push('Lineup submission dipping — some managers may be losing interest')
+  if (input.lineupSubmissionRate != null && input.lineupSubmissionRate < 0.85 && input.lineupSubmissionRate >= 0.7) earlyWarnings.push('Lineup submission dipping — some managers may be losing interest')
   if (!input.tradesDisabled && input.totalTradesThisSeason === 0 && input.currentWeek >= 4) earlyWarnings.push('Zero trades through week ' + input.currentWeek + ' — trade market may be stagnant')
   if (input.chatMessageCount < 5 && input.currentWeek >= 3) earlyWarnings.push('Very low chat activity — community engagement is weak')
 
@@ -281,6 +281,6 @@ export function monitorLeagueHealth(input: LeagueHealthInput): LeagueHealthResul
     generatedAt: new Date().toISOString(),
     healthTrend, churnRiskScore: churnRisk, disputeRiskScore: disputeRisk,
     abandonmentRiskScore: abandonmentRisk,
-    engagementDropoffFlags: input.lineupSubmissionRate < 0.8 ? ['Lineup submission below 80% — managers losing interest'] : [],
+    engagementDropoffFlags: input.lineupSubmissionRate != null && input.lineupSubmissionRate < 0.8 ? ['Lineup submission below 80% — managers losing interest'] : [],
   }
 }

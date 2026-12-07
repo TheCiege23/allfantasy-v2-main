@@ -298,6 +298,7 @@ describe('a native Classic Best Ball league is judged as best ball', () => {
   const bestBallLeague = (over: Record<string, unknown> = {}) => ({
     id: 'bb-1',
     name: 'Best Ball Main',
+    status: 'in_season',
     platform: 'allfantasy',
     sport: 'NFL',
     leagueType: 'best_ball',
@@ -317,7 +318,7 @@ describe('a native Classic Best Ball league is judged as best ball', () => {
   it('counts no missed lineups — the lineup sets itself', () => {
     const snap = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never })
     expect(snap.metrics.missedLineups).toBe(0)
-    expect(snap.metrics.lineupSubmissionRate).toBe(1)
+    expect(snap.metrics.lineupSubmissionRate).toBeNull()
   })
 
   it('scores higher than the same rosters read as a lineup league (positive control)', () => {
@@ -327,9 +328,9 @@ describe('a native Classic Best Ball league is judged as best ball', () => {
     expect(bb.healthScore).toBeGreaterThan(lineup.healthScore)
   })
 
-  it('does not count trades and waivers it does not allow, but does once the commissioner turns them on', () => {
+  it('excludes disabled transactions and includes waivers when the commissioner turns them on', () => {
     const off = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never, counts: { tradeActivity: 0, waiverActivity: 0 } })
-    const on = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague({ bbTradesEnabled: true, bbWaiversEnabled: true }) as never, counts: { tradeActivity: 0, waiverActivity: 0 } })
+    const on = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague({ bbWaiversEnabled: true }) as never, counts: { tradeActivity: 0, waiverActivity: 0 } })
     expect(off.metrics.leagueEngagement).toBeGreaterThan(on.metrics.leagueEngagement)
   })
 })
@@ -342,6 +343,7 @@ describe('a dynasty best ball league is judged as a dynasty league that sets its
   const dynastyLeague = (settings: Record<string, unknown>) => ({
     id: 'dbb-1',
     name: 'Forever Best Ball',
+    status: 'in_season',
     platform: 'allfantasy',
     sport: 'NFL',
     leagueType: 'dynasty',

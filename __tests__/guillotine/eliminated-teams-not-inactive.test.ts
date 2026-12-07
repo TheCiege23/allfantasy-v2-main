@@ -36,6 +36,11 @@ vi.mock('@/lib/prisma', () => {
   }
 })
 
+vi.mock('@/lib/commissioner-hub/ownerLastAction', () => ({
+  loadOwnerLastActions: async (rosters: Array<{ id: string }>) =>
+    new Map(rosters.map(({ id }) => [id, id === 'r1' ? NOW : STALE])),
+}))
+
 import { importedChoppedProviderIds, resolveEliminatedTeams, readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
 import { buildCommissionerHealthSnapshot } from '@/lib/commissioner-hub/commissionerHubHealth'
@@ -51,7 +56,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   for (const m of Object.values(mocks)) m.mockReset()
   mocks.leagueFindMany.mockResolvedValue([])
-  mocks.leagueFindUnique.mockResolvedValue({ starters: ['QB'] })
+  mocks.leagueFindUnique.mockResolvedValue({ starters: ['QB'], platform: 'allfantasy', status: 'in_season', leagueType: 'guillotine' })
   mocks.chopFindMany.mockResolvedValue([])
   mocks.matchupFindMany.mockResolvedValue([])
   mocks.teamFindMany.mockResolvedValue([])
@@ -145,7 +150,8 @@ describe('Commissioner Hub league health (buildCommissionerHealthSnapshot)', () 
     buildCommissionerHealthSnapshot({
       now: NOW,
       eliminatedRosterIds,
-      league: { id: 'l', name: 'L', sport: 'NFL', leagueType: 'guillotine', leagueSize: 3, rosters },
+      managerActions: new Map([['a', NOW], ['b', STALE], ['c', STALE]]),
+      league: { id: 'l', name: 'L', platform: 'allfantasy', status: 'in_season', sport: 'NFL', leagueType: 'guillotine', leagueSize: 3, rosters },
     } as never).metrics
 
   it('🛑 a chopped team is neither inactive nor a missed lineup', () => {

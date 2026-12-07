@@ -42,7 +42,7 @@ export async function GET(req: Request, ctx: Ctx) {
   if (panel === 'parity') return NextResponse.json(await readParityWorkflow(leagueId, userId))
   if (panel === 'integrity') {
     const [league, last, settings, season] = await Promise.all([
-      prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, sport: true } }),
+      prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, sport: true, settings: true } }),
       prisma.leagueAuditLog.findFirst({ where: { leagueId, actionType: TRANSACTION_SCAN_ACTION },
         orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
       prisma.leagueIntegritySettings.findUnique({ where: { leagueId }, select: { tankingMonitorEnabled: true, collusionMonitoringEnabled: true,
@@ -50,7 +50,7 @@ export async function GET(req: Request, ctx: Ctx) {
       prisma.redraftSeason.findFirst({ where: { leagueId }, select: { id: true } }),
     ])
     return NextResponse.json({ supported: league != null && hasPatternProvider(league.platform), lastScanAt: last?.createdAt.toISOString() ?? null,
-      coverage: league ? buildIntegrityCoverage({ platform: league.platform, sport: league.sport, hasNativeRedraftSeason: Boolean(season),
+      coverage: league ? buildIntegrityCoverage({ platform: league.platform, settings: league.settings, sport: league.sport, hasNativeRedraftSeason: Boolean(season),
         yahooValuationEnabled: settings?.collusionMonitoringEnabled, tankingEnabled: settings?.tankingMonitorEnabled ?? true,
         lastCollusionScanAt: settings?.lastCollusionScanAt ?? null, lastTankingScanAt: settings?.lastTankingScanAt ?? null }) : null })
   }
