@@ -7,7 +7,7 @@ import type { GuestPlayerStatus } from '@/lib/landing/guestPlayerStatus'
 import { rankGuestSuggestions, type GuestSuggestion } from '@/lib/landing/rankGuestSuggestions'
 
 /**
- * The hero's guest player check: "Is he playing tonight?" answered before any signup.
+ * The hero's guest player check: "Who’s playing tonight?" answered before any signup.
  *
  * Type a name → suggestions from the public `/api/players/search` → pick one → the latest word on
  * him from `/api/players/status`. The answer is free; "which of MY leagues is he in, and who do I
@@ -28,9 +28,12 @@ const SEARCH_POOL = 25
 type SearchOutcome = { kind: 'rows'; rows: Suggestion[] } | { kind: 'limited' } | { kind: 'failed' }
 
 /** One search, with its failure said rather than turned into an empty list ("no player by that name"). */
-async function searchPlayers(term: string, coveredSports: readonly string[]): Promise<SearchOutcome> {
+async function searchPlayers(term: string, coveredSports: readonly string[], sport: string): Promise<SearchOutcome> {
+  const params = new URLSearchParams({ q: term, limit: String(SEARCH_POOL) })
+  if (sport) params.set('sport', sport)
+
   try {
-    const res = await fetch(`/api/players/search?q=${encodeURIComponent(term)}&limit=${SEARCH_POOL}`)
+    const res = await fetch(`/api/players/search?${params}`)
     if (res.status === 429) return { kind: 'limited' }
     if (!res.ok) return { kind: 'failed' }
     const rows = (await res.json()) as Suggestion[]
@@ -42,6 +45,7 @@ async function searchPlayers(term: string, coveredSports: readonly string[]): Pr
 
 export function LandingPlayerCheck({
   copy,
+  sports,
   signupHref,
   signedInHref,
   signedIn,
@@ -49,6 +53,7 @@ export function LandingPlayerCheck({
   coveredSports,
 }: {
   copy: LandingPlayerCheckCopy
+  sports?: readonly { code: string; label: string }[]
   signupHref: string
   signedInHref: string
   signedIn: boolean
@@ -57,6 +62,7 @@ export function LandingPlayerCheck({
   coveredSports: readonly string[]
 }) {
   const [q, setQ] = useState('')
+  const [sport, setSport] = useState('')
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   /*
    * The text `suggestions` were found FOR. Check used to take `suggestions[0]` whatever it belonged to,
@@ -78,6 +84,7 @@ export function LandingPlayerCheck({
   const [result, setResult] = useState<GuestPlayerStatus | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const searchSeq = useRef(0)
+  const statusSeq = useRef(0)
   /*
    * Picking a player writes his name into the box. Without this, that write re-ran the search and
    * reopened the list ON TOP of his answer — caught on a phone screenshot, where the list covered it.
@@ -96,9 +103,10 @@ export function LandingPlayerCheck({
     }
     const seq = ++searchSeq.current
     const t = window.setTimeout(async () => {
+      if (seq !== searchSeq.current) return
       setListState('searching')
       setOpen(true)
-      const found = await searchPlayers(term, coveredSports)
+      const found = await searchPlayers(term, coveredSports, sport)
       if (seq !== searchSeq.current) return
       if (found.kind === 'limited') {
         setListState('idle')
@@ -113,7 +121,7 @@ export function LandingPlayerCheck({
       setOpen(true)
     }, DEBOUNCE_MS)
     return () => window.clearTimeout(t)
-  }, [q, copy.tooMany, coveredSports])
+  }, [q, copy.tooMany, coveredSports, sport])
 
   /*
    * A tap anywhere outside the search closes the list. Only Escape or a pick used to, so on a phone it
@@ -129,7 +137,28 @@ export function LandingPlayerCheck({
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [open])
 
+  function resetLookup() {
+    searchSeq.current += 1
+    statusSeq.current += 1
+    pickedName.current = null
+    setSuggestions([])
+    setSuggestionsFor(null)
+    setListState('idle')
+    setActive(-1)
+    setOpen(false)
+    setLoading(false)
+    setResult(null)
+    setMessage(null)
+  }
+
+  function selectSport(nextSport: string) {
+    if (nextSport === sport) return
+    resetLookup()
+    setSport(nextSport)
+  }
+
   async function check(player: Suggestion | undefined) {
+    const seq = ++statusSeq.current
     setOpen(false)
     setListState('idle')
     setMessage(null)
@@ -142,23 +171,23 @@ export function LandingPlayerCheck({
     searchSeq.current += 1
     pickedName.current = player.name
     setQ(player.name)
+    setResult(null)
     setLoading(true)
     try {
       const res = await fetch(`/api/players/status?id=${encodeURIComponent(player.id)}`)
+      if (seq !== statusSeq.current) return
       if (res.status === 429) {
-        setResult(null)
         setMessage(copy.tooMany)
       } else if (!res.ok) {
-        setResult(null)
         setMessage(copy.error)
       } else {
-        setResult((await res.json()) as GuestPlayerStatus)
+        const data = (await res.json()) as GuestPlayerStatus
+        if (seq === statusSeq.current) setResult(data)
       }
     } catch {
-      setResult(null)
-      setMessage(copy.error)
+      if (seq === statusSeq.current) setMessage(copy.error)
     } finally {
-      setLoading(false)
+      if (seq === statusSeq.current) setLoading(false)
     }
   }
 
@@ -174,9 +203,9 @@ export function LandingPlayerCheck({
     setOpen(false)
     setMessage(null)
     setLoading(true)
-    const found = await searchPlayers(term, coveredSports)
-    setLoading(false)
+    const found = await searchPlayers(term, coveredSports, sport)
     if (seq !== searchSeq.current) return
+    setLoading(false)
     if (found.kind === 'limited') {
       setResult(null)
       return setMessage(copy.tooMany)
@@ -230,6 +259,17 @@ export function LandingPlayerCheck({
 
   return (
     <div className="af-lp-check">
+      {sports?.length ? (
+        <ul className="af-lp-sports-chips" aria-label={copy.filterLabel}>
+          {[{ code: '', label: copy.allSports }, ...sports].map(({ code, label }) => (
+            <li key={code} data-sport={code || undefined}>
+              <button type="button" aria-pressed={sport === code} onClick={() => selectSport(code)}>
+                {label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {/* A visible label: the placeholder used to be the only name the box had, and it goes once you type. */}
       <label htmlFor={inputId} className="af-lp-check-label" data-testid="landing-player-check-label">
         {copy.placeholder}
@@ -243,7 +283,10 @@ export function LandingPlayerCheck({
           id={inputId}
           className="af-lp-check-input"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            resetLookup()
+            setQ(e.target.value)
+          }}
           onKeyDown={onKeyDown}
           onFocus={() => (suggestions.length > 0 || listState !== 'idle') && setOpen(true)}
           autoComplete="off"
