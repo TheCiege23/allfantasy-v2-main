@@ -179,18 +179,45 @@ export default function ZombieLeagueShell({
           body: JSON.stringify({ decision }),
         },
       )
-      const payload = (await response.json().catch(() => ({}))) as { error?: string }
       if (!response.ok) {
-        setNotificationError(payload.error ?? 'Unable to submit your horde sit-out response right now.')
+        setNotificationError(t('zombie.shell.sitOut.error'))
         return
       }
       await refreshMeta()
     } catch {
-      setNotificationError('Network error while sending your horde sit-out response.')
+      setNotificationError(t('zombie.shell.sitOut.error'))
     } finally {
       setSubmittingDecision(null)
     }
   }
+
+  const personalAlert = pendingSitOut?.sitOutId ? (
+    <>
+      <p className="font-semibold text-amber-100">{t('zombie.shell.sitOut.title')}</p>
+      <p className="mt-1 text-white/70">{tInterpolate('zombie.shell.sitOut.detail', { week: pendingSitOut.week })}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="min-h-11 min-w-11 rounded-md border border-emerald-300/40 bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-100 disabled:opacity-50"
+          onClick={() => void submitSitOutDecision('yes')}
+          disabled={Boolean(submittingDecision)}
+        >
+          {t(submittingDecision === 'yes' ? 'zombie.shell.sitOut.sending' : 'zombie.shell.sitOut.accept')}
+        </button>
+        <button
+          type="button"
+          className="min-h-11 min-w-11 rounded-md border border-white/20 bg-white/5 px-3 py-2 text-xs font-semibold text-white/85 disabled:opacity-50"
+          onClick={() => void submitSitOutDecision('no')}
+          disabled={Boolean(submittingDecision)}
+        >
+          {t(submittingDecision === 'no' ? 'zombie.shell.sitOut.sending' : 'zombie.shell.sitOut.decline')}
+        </button>
+      </div>
+      {notificationError ? <p className="mt-2 text-rose-200" role="alert">{notificationError}</p> : null}
+    </>
+  ) : (
+    <p className="text-white/65">{t('zombie.shell.noHordeAlerts')}</p>
+  )
 
   return (
     <div className="af-draft-dark flex min-h-screen flex-col md:flex-row">
@@ -230,59 +257,25 @@ export default function ZombieLeagueShell({
           <button
             type="button"
             onClick={() => setNotificationsOpen((value) => !value)}
+            aria-expanded={notificationsOpen}
             className="mt-4 flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left text-[12px] font-semibold text-white/85 transition hover:bg-white/[0.08]"
           >
             <span className="inline-flex items-center gap-2">
               <Bell className="h-4 w-4" />
-              Horde alerts
+              {t('zombie.shell.hordeAlerts')}
             </span>
             {notificationCount > 0 ? (
               <span className="rounded-full bg-red-500/20 px-2 py-1 text-[11px] font-bold text-red-100">
                 {notificationCount > 9 ? '9+' : notificationCount}
               </span>
             ) : (
-              <span className="text-[11px] text-white/45">Clear</span>
+              <span className="text-[11px] text-white/45">{t('zombie.shell.noAlerts')}</span>
             )}
           </button>
 
           {notificationsOpen ? (
             <div className="mt-3 rounded-2xl border border-white/10 bg-black/20 p-3 text-[11px] shadow-[0_0_30px_rgba(220,38,38,0.06)]">
-              {pendingSitOut?.sitOutId ? (
-                <div className="rounded-xl border border-amber-300/35 bg-amber-500/10 p-3">
-                  <p className="font-semibold text-amber-100">Horde sit-out nomination pending</p>
-                  <p className="mt-1 text-white/70">
-                    You were nominated to sit out for week {pendingSitOut.week}. Accept to lock yourself out of horde scoring and action commands for this week.
-                  </p>
-                  <div className="mt-3 flex gap-2">
-                    <button
-                      type="button"
-                      className="min-h-11 min-w-11 rounded-md border border-emerald-300/40 bg-emerald-500/20 px-3 py-2 text-[11px] font-semibold text-emerald-100 disabled:opacity-50"
-                      aria-label="Accept horde sit-out nomination"
-                      onClick={() => void submitSitOutDecision('yes')}
-                      disabled={Boolean(submittingDecision)}
-                    >
-                      {submittingDecision === 'yes' ? 'Submitting...' : 'Yes, sit me out'}
-                    </button>
-                    <button
-                      type="button"
-                      className="min-h-11 min-w-11 rounded-md border border-rose-300/40 bg-rose-500/20 px-3 py-2 text-[11px] font-semibold text-rose-100 disabled:opacity-50"
-                      aria-label="Decline horde sit-out nomination"
-                      onClick={() => void submitSitOutDecision('no')}
-                      disabled={Boolean(submittingDecision)}
-                    >
-                      {submittingDecision === 'no' ? 'Submitting...' : 'No, keep me active'}
-                    </button>
-                  </div>
-                  {notificationError ? <p className="mt-2 text-rose-200" role="status">{notificationError}</p> : null}
-                </div>
-              ) : (
-                <p className="text-white/50">No personal horde alerts right now.</p>
-              )}
-              {showComm && unreadOps > 0 ? (
-                <p className="mt-3 text-white/55">
-                  Commissioner ops still has {urgentOps > 0 ? `${urgentOps} urgent` : `${unreadOps} unread`} notification{(urgentOps > 0 ? urgentOps : unreadOps) === 1 ? '' : 's'}.
-                </p>
-              ) : null}
+              {personalAlert}
             </div>
           ) : null}
 
@@ -387,7 +380,7 @@ export default function ZombieLeagueShell({
                 onClick={() => setNotificationsOpen((value) => !value)}
                 className="relative flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 p-2 text-white/85"
                 aria-expanded={notificationsOpen}
-                aria-label={notificationCount > 0 ? `Zombie notifications, ${notificationCount} items` : 'Zombie notifications'}
+                aria-label={notificationCount > 0 ? tInterpolate('zombie.shell.hordeAlertCount', { count: notificationCount }) : t('zombie.shell.hordeAlerts')}
               >
                 <Bell className="h-4 w-4" />
                 {notificationCount > 0 ? (
@@ -410,35 +403,7 @@ export default function ZombieLeagueShell({
           </div>
           {notificationsOpen ? (
             <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3 text-[11px]">
-              {pendingSitOut?.sitOutId ? (
-                <>
-                  <p className="font-semibold text-amber-100">Horde sit-out nomination pending</p>
-                  <p className="mt-1 text-white/65">Week {pendingSitOut.week}. Respond here instead of calling the API manually.</p>
-                  <div className="mt-3 flex gap-2">
-                    <button
-                      type="button"
-                      className="min-h-11 min-w-11 rounded-md border border-emerald-300/40 bg-emerald-500/20 px-3 py-2 text-[11px] font-semibold text-emerald-100 disabled:opacity-50"
-                      aria-label="Accept horde sit-out nomination"
-                      onClick={() => void submitSitOutDecision('yes')}
-                      disabled={Boolean(submittingDecision)}
-                    >
-                      {submittingDecision === 'yes' ? 'Submitting...' : 'Yes'}
-                    </button>
-                    <button
-                      type="button"
-                      className="min-h-11 min-w-11 rounded-md border border-rose-300/40 bg-rose-500/20 px-3 py-2 text-[11px] font-semibold text-rose-100 disabled:opacity-50"
-                      aria-label="Decline horde sit-out nomination"
-                      onClick={() => void submitSitOutDecision('no')}
-                      disabled={Boolean(submittingDecision)}
-                    >
-                      {submittingDecision === 'no' ? 'Submitting...' : 'No'}
-                    </button>
-                  </div>
-                  {notificationError ? <p className="mt-2 text-rose-200">{notificationError}</p> : null}
-                </>
-              ) : (
-                <p className="text-white/50">No personal horde alerts right now.</p>
-              )}
+              {personalAlert}
             </div>
           ) : null}
           <div className="mt-3 grid grid-cols-4 gap-2 text-center text-[11px]">

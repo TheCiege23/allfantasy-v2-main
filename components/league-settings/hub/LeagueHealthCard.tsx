@@ -50,7 +50,7 @@ type Props = {
    * Off the league page (the /core Commissioner Hub, 2026-12-05): no editors to open in place, so "Set their lineup",
    * "Find a replacement" and "Manage members" link to the league's Settings hub instead.
    */
-  settingsHref?: string | null
+  settingsHref?: ((panel: string) => string) | null
   /** The league's name, for the warning the commissioner starts from. */
   leagueName?: string | null
   /** Imported league: re-sync it from its host now, then re-score (POST /api/leagues/import/resync). */
@@ -227,7 +227,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
         {children}
       </button>
     ) : settingsHref ? (
-      <a className="af-lsh-btn" data-size="sm" data-variant={variant} href={settingsHref} data-testid={testId}>
+      <a className="af-lsh-btn" data-size="sm" data-variant={variant} href={settingsHref(panel)} data-testid={testId}>
         {children}
       </a>
     ) : null
@@ -283,8 +283,8 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                     </span>
                   </span>
                   <span className="af-lsh-health-actions">
-                    <SettingsAction panel="members" variant="primary" testId="hub-health-fill-teams">
-                      {t('Manage members')}
+                    <SettingsAction panel="invite" variant="primary" testId="hub-health-fill-teams">
+                      {t('Invite managers')}
                     </SettingsAction>
                   </span>
                 </div>

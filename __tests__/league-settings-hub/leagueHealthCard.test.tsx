@@ -149,8 +149,9 @@ describe('format and season', () => {
     expect(screen.queryByTestId('hub-health-checklist')).toBeNull()
     expect(screen.queryByTestId('hub-health-manager')).toBeNull()
     expect(screen.getByTestId('hub-health-open-teams').textContent).toMatch(/2 teams still need a manager/)
-    fireEvent.click(screen.getByTestId('hub-health-fill-teams'))
-    expect(onOpenSettings).toHaveBeenCalledWith('members')
+    const invite = screen.getByRole('button', { name: 'Invite managers' })
+    fireEvent.click(invite)
+    expect(onOpenSettings).toHaveBeenCalledWith('invite')
   })
 })
 
@@ -435,12 +436,12 @@ describe('"N managers need you": one step each, Nudge → Warn → Find a replac
 
   it('off the league page (/core): the editors are links to the league\u2019s Settings hub', async () => {
     routes['/health-summary'] = ladder()
-    render(<LeagueHealthCard leagueId="lg1" settingsHref="/league/lg1?view=commissioner" />)
+    render(<LeagueHealthCard leagueId="lg1" settingsHref={(panel) => `/league/lg1?view=settings&settingsPanel=${panel}`} />)
     await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
     const replace = screen.getByTestId('hub-health-replace')
     expect(replace.tagName).toBe('A')
-    expect(replace.getAttribute('href')).toBe('/league/lg1?view=commissioner')
-    expect(screen.getByTestId('hub-health-fix-lineup').getAttribute('href')).toBe('/league/lg1?view=commissioner')
+    expect(replace.getAttribute('href')).toBe('/league/lg1?view=settings&settingsPanel=members')
+    expect(screen.getByTestId('hub-health-fix-lineup').getAttribute('href')).toBe('/league/lg1?view=settings&settingsPanel=commissioner-tools:edit-lineups')
   })
 
   it('with nowhere to replace a manager, the long-gone one is warned instead', async () => {

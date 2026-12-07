@@ -2332,7 +2332,7 @@ function MembersTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; 
                   ) : null}
                 </div>
                 <p className="af-lsh-note">
-                  {t(data.invite?.link ? 'Anyone with the link can request to join while spots are open.' : 'Ask your commissioner for the league invite link.')}
+                  {t(data.invite?.link ? 'Share this link so managers can join when a spot is open.' : 'Ask your commissioner for the league invite link.')}
                 </p>
               </div>
               {data.invite?.link ? (
