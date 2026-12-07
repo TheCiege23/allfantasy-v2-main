@@ -91,61 +91,44 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
       return NextResponse.json({ error: 'A dispersal draft is already active' }, { status: 409 })
     }
 
-    const allRosters = await prisma.roster.findMany({
-      where: { leagueId },
-      select: { id: true, platformUserId: true },
-    })
-    const defaultParticipantRosterIds = allRosters
-      .filter((r) => !isOrphanPlatformUserId(r.platformUserId))
-      .map((r) => r.id)
-
     const body = (await req.json().catch(() => ({}))) as Partial<DispersalDraftConfig> & {
       sourceRosterIds?: string[]
       participantRosterIds?: string[]
       draftType?: string
     }
 
-    let sourceRosterIds: string[]
-    if (Array.isArray(body.sourceRosterIds) && body.sourceRosterIds.length > 0) {
-      sourceRosterIds = [...new Set(body.sourceRosterIds.map(String))].filter((id) => orphanSet.has(id))
-      // ONE orphaned team is enough (2026-11-30): a single manager leaving is the common case, and it was
-      // refused here as "at least two".
-      if (sourceRosterIds.length < 1) {
-        return NextResponse.json(
-          { error: 'Select at least one orphaned team for the asset pool.' },
-          { status: 400 }
-        )
-      }
-    } else {
-      sourceRosterIds = orphanIds
-      if (sourceRosterIds.length < 1) {
-        return NextResponse.json({ error: 'There is no orphaned team to disperse.' }, { status: 400 })
-      }
+    const scenario = body.scenario === 'league_downsizing' ? 'league_downsizing' : 'orphan_teams'
+    const replacingManagers = scenario === 'orphan_teams'
+    const sourceRosterIds = Array.isArray(body.sourceRosterIds) && body.sourceRosterIds.length > 0
+      ? [...new Set(body.sourceRosterIds.map(String))]
+      : orphanIds
+
+    if (sourceRosterIds.length === 0 || sourceRosterIds.some((id) => !orphanSet.has(id))) {
+      return NextResponse.json({ error: 'Select vacant teams in this league for the asset pool.' }, { status: 400 })
     }
 
+    const wanted = Array.isArray(body.participantRosterIds)
+      ? [...new Set(body.participantRosterIds.map(String))]
+      : []
     let participantRosterIds: string[]
-    if (Array.isArray(body.participantRosterIds) && body.participantRosterIds.length > 0) {
-      const wanted = [...new Set(body.participantRosterIds.map(String))]
-      const valid = new Set(allRosters.map((r) => r.id))
-      participantRosterIds = wanted.filter((id) => valid.has(id))
-      for (const id of participantRosterIds) {
-        const row = allRosters.find((r) => r.id === id)
-        if (!row || isOrphanPlatformUserId(row.platformUserId)) {
-          return NextResponse.json(
-            { error: 'Participants must be non-orphan rosters in this league.' },
-            { status: 400 }
-          )
-        }
+    if (replacingManagers) {
+      if (sourceRosterIds.length < 2) {
+        return NextResponse.json({ error: 'Assign a single vacant team intact. Select two or more vacant teams to run a replacement draft.' }, { status: 400 })
       }
+      if (wanted.length && (wanted.length !== sourceRosterIds.length || wanted.some((id) => !sourceRosterIds.includes(id)))) {
+        return NextResponse.json({ error: 'Only the selected replacement teams can participate.' }, { status: 400 })
+      }
+      participantRosterIds = sourceRosterIds
     } else {
-      participantRosterIds = defaultParticipantRosterIds
-    }
-
-    if (participantRosterIds.length < 2) {
-      return NextResponse.json(
-        { error: 'Dispersal draft needs at least two non-orphan teams to participate' },
-        { status: 400 }
-      )
+      const allRosters = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true } })
+      const eligible = allRosters.filter((roster) => !isOrphanPlatformUserId(roster.platformUserId)).map((roster) => roster.id)
+      if (wanted.some((id) => !eligible.includes(id))) {
+        return NextResponse.json({ error: 'Participants must be active rosters in this league.' }, { status: 400 })
+      }
+      participantRosterIds = wanted.length ? wanted : eligible
+      if (participantRosterIds.length < 2) {
+        return NextResponse.json({ error: 'Select at least two active teams to run a downsizing draft.' }, { status: 400 })
+      }
     }
 
     // Worst record first unless the commissioner asks otherwise (owner, 2026-11-30).
@@ -155,12 +138,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
     const rawPick = typeof body.pickTimeSeconds === 'number' && Number.isFinite(body.pickTimeSeconds) ? body.pickTimeSeconds : 120
     const pickTimeSeconds = Math.max(0, Math.min(600, Math.floor(rawPick)))
     const autoPickOnTimeout = body.autoPickOnTimeout !== false
-    const scenario = body.scenario === 'league_downsizing' ? 'league_downsizing' : 'orphan_teams'
-
     const requestedDraftType = typeof body.draftType === 'string' ? body.draftType.trim().toLowerCase() : ''
     const requestedEngineCore = requestedDraftType
       ? mapCanonicalDraftTypeToEngineCore(requestedDraftType)
-      : 'linear'
+      : replacingManagers ? 'snake' : 'linear'
     const supportedForDispersal = getSupportedEngineCoresForDraftType('dispersal_draft')
     if (!supportedForDispersal.includes(requestedEngineCore)) {
       return NextResponse.json(
@@ -171,18 +152,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
         { status: 400 }
       )
     }
-    // Dispersal order construction is still linear in the engine today; keep
-    // API-level validation explicit and block unsupported execution to prevent
-    // accepting a type that won't execute correctly.
-    if (requestedEngineCore !== 'linear') {
-      return NextResponse.json(
-        {
-          error: `Draft type "${requestedEngineCore}" is not implemented for dispersal draft execution yet; use "linear".`,
-          allowedNow: ['linear'],
-          supportedEngineCores: supportedForDispersal,
-        },
-        { status: 400 }
-      )
+    if (requestedEngineCore !== 'linear' && requestedEngineCore !== 'snake') {
+      return NextResponse.json({ error: 'Select a snake or linear dispersal draft.' }, { status: 400 })
     }
     const draftType: DispersalDraftConfig['draftType'] = requestedEngineCore
 

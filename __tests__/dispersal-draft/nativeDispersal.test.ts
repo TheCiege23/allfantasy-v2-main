@@ -25,9 +25,9 @@ vi.mock('@/lib/prisma', () => ({ prisma: m.db }))
 vi.mock('@/lib/league-trade-engine/nativeFuturePicks', () => ({ loadNativeFuturePicks: m.picks, transferNativeFuturePick: m.transfer }))
 vi.mock('@/lib/league/faabMirror', () => ({ copyRedraftFaabToGeneric: m.mirror }))
 
-import { addToBench, applyNativeDispersal, buildNativeAssetPool, removeFromLineup, seasonTeamsByRoster } from '@/lib/dispersal-draft/nativeDispersal'
+import { addToBench, applyNativeDispersal, buildNativeAssetPool, removeFromLineup, seasonTeamsByRoster, settleReplacementFaab } from '@/lib/dispersal-draft/nativeDispersal'
 import { buildAssetPoolFromRosters } from '@/lib/dispersal-draft/assetPoolBuilder'
-import { DispersalDraftEngine } from '@/lib/dispersal-draft/DispersalDraftEngine'
+import { buildDispersalDraftOrder, DispersalDraftEngine } from '@/lib/dispersal-draft/DispersalDraftEngine'
 import type { DispersalAsset } from '@/lib/dispersal-draft/types'
 
 const db = m.db as never
@@ -151,6 +151,43 @@ describe('a completed draft', () => {
     expect(m.db.redraftRoster.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['rr-orphan'] } }, data: { faabBalance: 0 } })
     expect(m.mirror).toHaveBeenCalledWith(db, ['rr-orphan'])
   })
+  it('debits a replacement FAAB lot once and credits the same amount to its new team', async () => {
+    m.db.redraftRoster.updateMany.mockResolvedValue({ count: 1 })
+    const faab = claimed({ assetType: 'faab', faabAmount: 40 })
+    await settleReplacementFaab(db, { leagueId: 'L', asset: faab, claimerRosterId: 'aces', native: true })
+    expect(m.db.redraftRoster.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'rr-orphan', leagueId: 'L', faabBalance: { gte: 40 } },
+      data: { faabBalance: { decrement: 40 } },
+    })
+    expect(m.db.redraftRoster.updateMany).toHaveBeenNthCalledWith(3, {
+      where: { id: 'rr-aces', leagueId: 'L' }, data: { faabBalance: { increment: 40 } },
+    })
+    expect(m.mirror).toHaveBeenCalledWith(db, ['rr-orphan', 'rr-aces'])
+  })
+
+  it('does not credit a replacement FAAB lot whose original amount is no longer available', async () => {
+    m.db.redraftRoster.updateMany.mockResolvedValueOnce({ count: 0 })
+    const faab = claimed({ assetType: 'faab', faabAmount: 40 })
+    await expect(settleReplacementFaab(db, { leagueId: 'L', asset: faab, claimerRosterId: 'aces', native: true }))
+      .rejects.toMatchObject({ code: 'FAAB_CHANGED' })
+    expect(m.db.redraftRoster.updateMany).toHaveBeenCalledTimes(1)
+    expect(m.mirror).not.toHaveBeenCalled()
+  })
+
+  it('reverses alternate snake rounds and preserves linear order', () => {
+    expect(buildDispersalDraftOrder(['a', 'b', 'c'], 3, 'snake')).toEqual(['a', 'b', 'c', 'c', 'b', 'a', 'a', 'b', 'c'])
+    expect(buildDispersalDraftOrder(['a', 'b'], 2, 'linear')).toEqual(['a', 'b', 'a', 'b'])
+  })
+
+  it('preserves replacement FAAB and leaves a player drafted back to the same team in place', async () => {
+    const sameTeam = claimed({ playerId: 'p1', claimedByRosterId: 'orphan' })
+    const faab = claimed({ assetType: 'faab', faabAmount: 40, isAvailable: true })
+    await applyNativeDispersal(db, { leagueId: 'L', assets: [sameTeam, faab], now, replacementDraft: true })
+    expect(m.db.redraftRosterPlayer.updateMany).not.toHaveBeenCalled()
+    expect(m.db.redraftRoster.updateMany).not.toHaveBeenCalled()
+    expect(m.mirror).not.toHaveBeenCalled()
+  })
+
   it('edits both lineups for the players that moved, and only those', async () => {
     await applyNativeDispersal(db, { leagueId: 'L', assets, now })
     const writes = Object.fromEntries(m.db.roster.update.mock.calls.map(([a]: [{ where: { id: string }; data: { playerData: Record<string, unknown> } }]) => [a.where.id, a.data.playerData]))

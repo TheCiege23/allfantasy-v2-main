@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import type { DispersalAsset, DispersalDraftState } from '@/lib/dispersal-draft/types'
+import { isReplacementDispersal, type DispersalAsset, type DispersalDraftState } from '@/lib/dispersal-draft/types'
 
 const POLL_MS = 3000 as const
 
@@ -389,6 +389,7 @@ export default function DispersalDraftLivePage() {
     )
   }
 
+  const replacementDraft = isReplacementDispersal(state.scenario, state.sourceRosterIds, state.participantRosterIds)
   if (state.status === 'completed' || state.status === 'cancelled') {
     return (
       <main className="mx-auto max-w-4xl space-y-6 px-4 py-8 text-white">
@@ -417,9 +418,12 @@ export default function DispersalDraftLivePage() {
           </table>
         </div>
         <div className="space-y-2 rounded-xl border border-white/10 bg-[#0a1328] p-4 text-xs text-white/70">
-          <p>🟢 Unclaimed players → waiver wire</p>
-          <p>🔴 Unclaimed FAAB → forfeited</p>
-          <p>🟡 Unclaimed picks → FAAB bid auction (non-participants only)</p>
+          <p>Unclaimed players go to waivers.</p>
+          {replacementDraft ? (
+            <p>Unclaimed future picks and FAAB stay with their original teams.</p>
+          ) : (
+            <p>Unclaimed FAAB is forfeited. Other teams can bid on unclaimed picks.</p>
+          )}
         </div>
         <div className="flex flex-wrap gap-3">
           <Link
@@ -478,6 +482,11 @@ export default function DispersalDraftLivePage() {
       {configuring ? (
         <div className="mb-6 rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-100">
           <p>This draft is not live yet.</p>
+          {replacementDraft && isCommissioner ? (
+            <p className="mt-2 text-xs">
+              Assign the replacement managers in <Link href={`/league/${leagueId}/orphan-teams`} className="underline">Orphaned teams</Link> before starting.
+            </p>
+          ) : null}
           {isCommissioner ? (
             <div className="flex flex-wrap gap-2">
             <button
