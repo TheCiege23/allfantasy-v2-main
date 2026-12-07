@@ -13,7 +13,7 @@ vi.mock('@/components/i18n/LanguageProviderClient', async (importOriginal) => {
 })
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }))
 
-import { RenewLeagueModal, moveDraftTeam } from '@/components/league-settings/RenewLeagueModal'
+import { RenewLeagueModal, draftOrderOptions, moveDraftTeam } from '@/components/league-settings/RenewLeagueModal'
 
 const getPayload = {
   currentSeason: 2026,
@@ -68,6 +68,31 @@ describe('moveDraftTeam', () => {
     expect(moveDraftTeam(['a', 'b', 'c'], 2, -1)).toEqual(['a', 'c', 'b'])
     expect(moveDraftTeam(['a', 'b', 'c'], 0, -1)).toEqual(['a', 'b', 'c'])
     expect(moveDraftTeam(['a', 'b', 'c'], 2, 1)).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('a season-total best ball league is seated by points (best ball audit, finding 8)', () => {
+  it('the choices say points, not record', () => {
+    const byPoints = draftOrderOptions(true)
+    expect(byPoints.find((o) => o.value === 'standings')!.description).toBe('The team with the fewest points picks first; the champion picks last.')
+    expect(byPoints.find((o) => o.value === 'reverse_standings')!.description).toBe('The champion picks first; the team with the fewest points picks last.')
+    expect(byPoints.map((o) => o.description).join(' ')).not.toMatch(/record/i)
+    // [control] every other league keeps the record.
+    expect(draftOrderOptions(false).find((o) => o.value === 'standings')!.description).toBe('Worst record picks first; the champion picks last.')
+  })
+
+  it('the modal shows the points line when the route says the league orders by points', async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? { ok: true, json: async () => ({ ok: true }) } : { ok: true, json: async () => ({ ...getPayload, draftOrderByPoints: true }) },
+    )
+    const section = await openToConfirmStep()
+    expect(section.textContent).toContain('The team with the fewest points picks first; the champion picks last.')
+    expect(section.textContent).not.toContain('Worst record')
+  })
+
+  it('[control] without the flag it still reads worst record first', async () => {
+    const section = await openToConfirmStep()
+    expect(section.textContent).toContain('Worst record picks first; the champion picks last.')
   })
 })
 
