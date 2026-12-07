@@ -141,8 +141,9 @@ function drawDistinct<T extends DrawType>(pool: readonly T[], slots: number, ran
  * The balanced draw. Every playable always-in type is included; the remaining `count - always`
  * slots come from the other playable types (with repeats when there are too few of them).
  */
-export function drawBalancedIdolTypes(types: readonly DrawType[], count: number, randomInt: SurvivorRandomInt): SurvivorIdolDrawResult {
-  if (!isSurvivorIdolCount(count)) return { ok: false, code: 'invalid_count', error: 'Choose 6, 7 or 8 idols.' }
+export function drawBalancedIdolTypes(types: readonly DrawType[], count: number, randomInt: SurvivorRandomInt, scaled = false): SurvivorIdolDrawResult {
+  const valid = scaled ? Number.isInteger(count) && count >= 1 && count <= 40 : isSurvivorIdolCount(count)
+  if (!valid) return { ok: false, code: 'invalid_count', error: scaled ? 'Choose 1 to 40 idols.' : 'Choose 6, 7 or 8 idols.' }
   const { always, extras } = playableIdolPool(types)
   if (!always.length && !extras.length) return { ok: false, code: 'infeasible', error: 'No idol types can be played yet.' }
   const fixed = always.slice(0, count)
@@ -199,12 +200,18 @@ export function validatePickedIdolTypes(types: readonly DrawType[], count: numbe
 /** The league's idol types for a saved config: a balanced draw, or the commissioner's picks. */
 export function resolveSurvivorIdolTypeIds(
   types: readonly DrawType[],
-  config: { mode: SurvivorIdolDrawMode; count: number; pickedTypeIds: readonly string[] },
+  config: { mode: SurvivorIdolDrawMode; count: number; pickedTypeIds: readonly string[]; drawCount?: number },
   randomInt: SurvivorRandomInt,
 ): SurvivorIdolDrawResult {
-  return config.mode === 'pick'
-    ? validatePickedIdolTypes(types, config.count, config.pickedTypeIds)
-    : drawBalancedIdolTypes(types, config.count, randomInt)
+  if (config.mode === 'random') return drawBalancedIdolTypes(types, config.drawCount ?? config.count, randomInt, config.drawCount !== undefined)
+  const picked = validatePickedIdolTypes(types, config.count, config.pickedTypeIds)
+  if (!picked.ok || !config.drawCount || config.drawCount <= config.count) return picked
+
+  // Fill the holder quota with the commissioner's chosen powers, preserving their selected copies.
+  const byId = new Map(types.map(type => [type.id, type]))
+  const selected = [...new Set(picked.typeIds)].map(id => byId.get(id)!)
+  const extra = fillWithRepeats(selected, selected.length + config.drawCount - config.count, randomInt)
+  return { ok: true, typeIds: [...picked.typeIds, ...extra.slice(selected.length).map(type => type.id)] }
 }
 
 /** A browser-side random source for the commissioner's preview draw (never the real draw). */

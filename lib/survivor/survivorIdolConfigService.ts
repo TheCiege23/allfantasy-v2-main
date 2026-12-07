@@ -3,7 +3,15 @@ import 'server-only'
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { survivorIdolEnginePowerFor } from './survivorIdolEngines'
+import {
+  SURVIVOR_DRAFT_IDOL_POLICY_KEY,
+  parseSurvivorDraftIdolPolicy,
+  readSurvivorDraftIdolPolicy,
+  survivorDraftDrawCount,
+  type SurvivorDraftIdolPolicy,
+} from './survivorDraftIdolPolicy'
 import { normalizeSurvivorFoundationSettings } from './normalizeSurvivorSettings'
 import { SURVIVOR_TWIST_PRESET_SETTING, survivorTwistIdolConfig } from './survivorTwistPresets'
 import {
@@ -46,6 +54,7 @@ export type SurvivorIdolConfigValues = {
   pickedTypeIds: string[]
   pointSurgePct: number
   tributePct: number
+  draftPolicy?: SurvivorDraftIdolPolicy
 }
 
 type ConfigRow = SurvivorIdolConfigValues & { resolvedTypeIds: string[]; resolvedAt: Date | null }
@@ -131,11 +140,11 @@ export async function loadSurvivorIdolTypes(db: Db = prisma): Promise<SurvivorId
 }
 
 export async function isSurvivorDraftStarted(leagueId: string, db: Db = prisma): Promise<boolean> {
-  const started = await db.draftSession.findFirst({
-    where: { leagueId, status: { in: STARTED_DRAFT_STATUSES }, NOT: { sessionKind: 'mock' } },
-    select: { id: true },
+  const draft = await db.draftSession.findFirst({
+    where: { leagueId, NOT: { sessionKind: 'mock' } }, orderBy: CURRENT_DRAFT_SESSION_ORDER,
+    select: { status: true },
   })
-  return Boolean(started)
+  return draft != null && STARTED_DRAFT_STATUSES.includes(draft.status)
 }
 
 async function readConfigRow(leagueId: string, db: Db): Promise<ConfigRow | null> {
@@ -163,6 +172,8 @@ export type SurvivorIdolSetupView = {
   resolvedTypeIds: string[] | null
   resolved: boolean
   saved: boolean
+  draftManagerCount?: number
+  sealedCount?: number
 }
 
 /** Pure projection of the setup for one viewer; every secrecy rule lives here. */
@@ -204,13 +215,22 @@ export async function getSurvivorIdolSetupView(leagueId: string, viewer: { isCom
   const [types, locked, league] = await Promise.all([
     loadSurvivorIdolTypes(db),
     isSurvivorDraftStarted(leagueId, db),
-    db.league.findUnique({ where: { id: leagueId }, select: { survivorIdolCount: true, settings: true } }),
+    db.league.findUnique({ where: { id: leagueId }, select: { survivorIdolCount: true, survivorPlayerCount: true, leagueSize: true, settings: true } }),
   ])
   let row: ConfigRow | null = null
   if (await survivorIdolTablesReady(db)) {
     try { row = await readConfigRow(leagueId, db) } catch { row = null }
   }
-  return projectSurvivorIdolSetup({ types, row, fallbackCount: league?.survivorIdolCount ?? null, fallback: survivorIdolConfigFallback(league), isCommissioner: viewer.isCommissioner, canSeeDraw: viewer.canSeeDraw, locked })
+  const view = projectSurvivorIdolSetup({
+    types, row, fallbackCount: league?.survivorIdolCount ?? null, fallback: survivorIdolConfigFallback(league),
+    isCommissioner: viewer.isCommissioner, canSeeDraw: viewer.canSeeDraw, locked: locked || Boolean(row?.resolvedAt),
+  })
+  return {
+    ...view,
+    config: { ...view.config, draftPolicy: readSurvivorDraftIdolPolicy(league?.settings) },
+    draftManagerCount: league?.leagueSize ?? league?.survivorPlayerCount ?? undefined,
+    sealedCount: row?.resolvedTypeIds.length || undefined,
+  }
 }
 
 export type SaveSurvivorIdolConfigResult =
@@ -227,6 +247,8 @@ export function parseSurvivorIdolConfigInput(body: unknown): { ok: true; value: 
   const count = mode === 'pick' ? picked.length : raw.count == null ? SURVIVOR_IDOL_COUNT_DEFAULT : Number(raw.count)
   if (mode === 'pick' && (count < SURVIVOR_IDOL_PICK_COUNT_MIN || count > SURVIVOR_IDOL_PICK_COUNT_MAX)) return { ok: false, error: `Pick ${SURVIVOR_IDOL_PICK_COUNT_MIN} to ${SURVIVOR_IDOL_PICK_COUNT_MAX} idols.` }
   if (mode === 'random' && !isSurvivorIdolCount(count)) return { ok: false, error: 'Choose 6, 7 or 8 idols.' }
+  const draftPolicy = parseSurvivorDraftIdolPolicy(raw.draftPolicy)
+  if (raw.draftPolicy !== undefined && !draftPolicy) return { ok: false, error: 'Choose a whole coverage percent from 25 to 40 and whether managers can hold multiple idols.' }
   const surge = raw.pointSurgePct == null ? SURVIVOR_POINT_SURGE_DEFAULT_PCT : Number(raw.pointSurgePct)
   const tribute = raw.tributePct == null ? SURVIVOR_TRIBUTE_DEFAULT_PCT : Number(raw.tributePct)
   if (!Number.isInteger(surge) || surge < 1 || surge > 100) return { ok: false, error: 'Point surge must be a whole percent from 1 to 100.' }
@@ -236,6 +258,7 @@ export function parseSurvivorIdolConfigInput(body: unknown): { ok: true; value: 
     value: {
       mode, count, hideFromCommish: mode === 'random' && raw.hideFromCommish === true,
       pickedTypeIds: mode === 'pick' ? picked as string[] : [], pointSurgePct: surge, tributePct: tribute,
+      ...(draftPolicy ? { draftPolicy } : {}),
     },
   }
 }
@@ -255,17 +278,30 @@ export async function saveSurvivorIdolConfig(leagueId: string, body: unknown, db
     const check = validatePickedIdolTypes(await loadSurvivorIdolTypes(db), value.count, value.pickedTypeIds)
     if (!check.ok) return { ok: false, status: 422, code: check.code, error: check.error }
   }
-  const data = { ...value, resolvedTypeIds: [] as string[], resolvedAt: null }
+  const { draftPolicy, ...drawConfig } = value
+  const data = { ...drawConfig, resolvedTypeIds: [] as string[], resolvedAt: null }
   if (!(await survivorIdolTablesReady(db))) {
     return { ok: false, status: 503, code: 'not_migrated', error: 'Idol setup is not available until the database is updated.' }
   }
+  if ((await readConfigRow(leagueId, db))?.resolvedAt) {
+    return { ok: false, status: 409, code: 'settings_locked', error: 'Idol settings lock when the draw is sealed.' }
+  }
+  const league = draftPolicy ? await db.league.findUnique({ where: { id: leagueId }, select: { settings: true } }) : null
   try {
     await (db as typeof prisma).survivorIdolConfig.upsert({ where: { leagueId }, create: { leagueId, ...data }, update: data })
   } catch {
     return { ok: false, status: 503, code: 'not_migrated', error: 'Idol setup is not available until the database is updated.' }
   }
   // Legacy readers (seeding fallback, FAQ, host copy) read the league column.
-  await db.league.update({ where: { id: leagueId }, data: { survivorIdolCount: value.count } })
+  await db.league.update({ where: { id: leagueId }, data: {
+    survivorIdolCount: value.count,
+    ...(draftPolicy ? {
+      settings: {
+        ...(league?.settings && typeof league.settings === 'object' && !Array.isArray(league.settings) ? league.settings : {}),
+        [SURVIVOR_DRAFT_IDOL_POLICY_KEY]: draftPolicy,
+      },
+    } : {}),
+  } })
   return { ok: true, config: value }
 }
 
@@ -281,11 +317,11 @@ export async function lockSurvivorIdolDraw(leagueId: string, db: Db = prisma, rn
   try {
     if (!(await survivorIdolTablesReady(db))) return null
     const types = await loadSurvivorIdolTypes(db)
+    const league = await db.league.findUnique({ where: { id: leagueId }, select: { survivorIdolCount: true, survivorPlayerCount: true, leagueSize: true, settings: true } })
     let row = await readConfigRow(leagueId, db)
     if (!row) {
       const legacy = await db.survivorLeagueConfig.findUnique({ where: { leagueId }, select: { idolPowerPool: true } })
       if (Array.isArray(legacy?.idolPowerPool) && legacy.idolPowerPool.length > 0) return null
-      const league = await db.league.findUnique({ where: { id: leagueId }, select: { survivorIdolCount: true, settings: true } })
       await (db as typeof prisma).survivorIdolConfig.upsert({
         where: { leagueId },
         create: { leagueId, ...survivorIdolConfigFallback(league) },
@@ -303,8 +339,10 @@ export async function lockSurvivorIdolDraw(leagueId: string, db: Db = prisma, rn
     }
     const stale = row.resolvedTypeIds
     // Saved picks that are no longer valid fall back to the balanced draw: the draw never fails.
-    let draw = resolveSurvivorIdolTypeIds(types, row, rng)
-    if (!draw.ok && row.mode === 'pick') draw = resolveSurvivorIdolTypeIds(types, { ...row, mode: 'random', count: clampCount(row.count, 'random') }, rng)
+    const managerCount = league?.leagueSize ?? league?.survivorPlayerCount ?? 0
+    const drawCount = survivorDraftDrawCount(row.count, managerCount, readSurvivorDraftIdolPolicy(league?.settings))
+    let draw = resolveSurvivorIdolTypeIds(types, { ...row, drawCount }, rng)
+    if (!draw.ok && row.mode === 'pick') draw = resolveSurvivorIdolTypeIds(types, { ...row, mode: 'random', drawCount: Math.max(clampCount(row.count), drawCount) }, rng)
     if (!draw.ok) return null
     // Only the first lock writes; a concurrent lock re-reads the winner's draw.
     const written = await (db as typeof prisma).survivorIdolConfig.updateMany({

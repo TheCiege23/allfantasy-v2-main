@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   SURVIVOR_WAIVER_IMMUNITY_IDOLS,
+  assignPooledDraftIdolHolders,
   chooseWaiverImmunityPlayers,
   computeSurvivorIdolPoolPlacement,
   orderPoolCandidates,
@@ -33,6 +34,23 @@ describe('idol pool placement', () => {
   it('refuses without types or with a pool smaller than the idol count', () => {
     expect(computeSurvivorIdolPoolPlacement({ candidates: pool, powerTypes: [], windowSize: 10, seed: 1 })).toMatchObject({ ok: false, code: 'no_types' })
     expect(computeSurvivorIdolPoolPlacement({ candidates: pool.slice(0, 3), powerTypes: ['a', 'b', 'c', 'd'], windowSize: 10, seed: 1 })).toMatchObject({ ok: false, code: 'pool_too_small' })
+  })
+
+  it('keeps at most four of twelve managers as draft holders and preserves their bindings', () => {
+    const picks = Array.from({ length: 12 }, (_, i) => ({ playerId: 'pick-' + i, ownerUserId: 'manager-' + i }))
+    const idols = picks.slice(0, 6).map(pick => ({ id: 'idol-' + pick.playerId, playerId: pick.playerId }))
+    const assignments = assignPooledDraftIdolHolders({ idols, drafted: picks, managerCount: 12, seed: 42 })
+    expect(new Set(Array.from(assignments.values(), pick => pick.ownerUserId)).size).toBe(4)
+    for (const [idolId, pick] of assignments) expect(idolId).toBe('idol-' + pick.playerId)
+  })
+
+  it('fills the twenty-five-percent floor with distinct eligible drafters when the hidden players go undrafted', () => {
+    const picks = Array.from({ length: 12 }, (_, i) => ({ playerId: 'pick-' + i, ownerUserId: 'manager-' + i }))
+    const idols = picks.slice(0, 6).map((_, i) => ({ id: 'idol-' + i, playerId: 'undrafted-' + i }))
+    const input = { idols, drafted: picks, managerCount: 12, seed: 42 }
+    const assignments = assignPooledDraftIdolHolders(input)
+    expect(new Set(Array.from(assignments.values(), pick => pick.ownerUserId)).size).toBe(3)
+    expect(assignPooledDraftIdolHolders(input)).toEqual(assignments)
   })
 
   it('waiver immunity: two undrafted players from the best of the wire, never one already carrying an idol', () => {

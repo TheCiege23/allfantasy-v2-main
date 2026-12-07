@@ -25,6 +25,13 @@ const resolved = ['immunity', 'steal-three', 'vote-steal', 'vote-steal', 'extra-
 const entries = Array.from({ length: 80 }, (_, i) => ({ playerId: `nba-${i}`, name: `Player ${i}`, adp: i + 1 }))
 const candidates = entries.map(entry => ({ playerId: entry.playerId, playerName: entry.name, adp: entry.adp }))
 
+const managers = Array.from({ length: 12 }, (_, i) => ({
+  userId: 'user-' + (i + 1), redraftRosterId: 'roster-' + (i + 1),
+}))
+const seasonRosterLinks = managers.map((manager, i) => ({
+  id: manager.redraftRosterId, redraftRosterId: 'season-' + (i + 1),
+}))
+
 function baseDb() {
   let idolSeq = 0
   return {
@@ -32,16 +39,16 @@ function baseDb() {
     survivorIdolType: { findMany: vi.fn(async () => []) },
     survivorIdolConfig: { findUnique: vi.fn(async () => ({ mode: 'random', count: 6, hideFromCommish: false, pickedTypeIds: [], resolvedTypeIds: resolved, resolvedAt: new Date(), pointSurgePct: 15, tributePct: 10 })) },
     survivorIdol: { count: vi.fn(async () => 0), create: vi.fn(async () => ({ id: `idol-${idolSeq++}` })), findMany: vi.fn(async () => []), update: vi.fn(async () => ({})) },
-    league: { findUnique: vi.fn(async () => ({ settings: { tribeCount: 2, idolExpiryMode: 'merge' }, survivorIdolCount: 6, userId: 'commissioner' })) },
+    league: { findUnique: vi.fn(async () => ({ settings: { tribeCount: 2, idolExpiryMode: 'merge' }, survivorIdolCount: 6, userId: 'commissioner', sport: 'NBA' })) },
     survivorLeagueConfig: { findUnique: vi.fn(async () => ({ id: 'config-1', idolCount: 6, idolPowerPool: null })), update: vi.fn(async () => ({})) },
     survivorIdolLedgerEntry: { create: vi.fn(async () => ({})) },
     survivorAuditEntry: { create: vi.fn(async () => ({})) },
     survivorTribe: { count: vi.fn(async () => 2) },
     draftSession: { findFirst: vi.fn(async () => ({ id: 'draft-1', status: 'completed', sessionKind: 'real' })) },
-    survivorPlayer: { findMany: vi.fn(async () => [{ userId: 'user-1', redraftRosterId: 'roster-1' }, { userId: 'user-2', redraftRosterId: 'roster-2' }]), findUnique: vi.fn(async () => ({ idolIds: [] })), update: vi.fn(async () => ({})) },
-    roster: { findMany: vi.fn(async () => [{ id: 'roster-1', redraftRosterId: 'season-1' }, { id: 'roster-2', redraftRosterId: 'season-2' }]) },
+    survivorPlayer: { findMany: vi.fn(async () => managers), findUnique: vi.fn(async () => ({ idolIds: [] })), update: vi.fn(async () => ({})) },
+    roster: { findMany: vi.fn(async () => seasonRosterLinks) },
     draftPick: { findMany: vi.fn(async () => []) },
-    sportsPlayer: { findFirst: vi.fn(async () => ({ name: 'Player', imageUrl: null })) },
+    sportsPlayer: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => ({ name: 'Player', imageUrl: null })) },
     leagueChatMessage: { create: vi.fn(async () => ({})) },
   }
 }
@@ -191,6 +198,33 @@ describe('placeSurvivorIdolsInPool (draft lock)', () => {
 })
 
 describe('seedSurvivorIdols after a draft with pooled idols', () => {
+
+  it('forwards idols on IR or retired draftees to eligible players without notifying those drafters', async () => {
+    const db = baseDb()
+    const picks = managers.map((manager, i) => ({
+      rosterId: manager.redraftRosterId, playerId: 'nba-' + i, playerName: 'Player ' + i, assetType: 'player',
+    }))
+    db.draftPick.findMany.mockResolvedValue(picks as never)
+    db.sportsPlayer.findMany.mockResolvedValue([{ id: 'provider-id', externalId: 'nba-1', sleeperId: null, status: 'Retired' }] as never)
+    cache.warm.mockResolvedValue({
+      warm: true,
+      payload: { entries: [{ playerId: 'nba-0', injuryStatus: 'Injured Reserve' }] },
+    })
+    db.survivorIdol.findMany.mockResolvedValue(picks.slice(0, 4).map((pick, i) => ({
+      id: 'idol-' + i, playerId: pick.playerId, powerType: 'vote_shield', powerLabel: 'Immunity idol',
+      powerDesc: 'Votes against you do not count.', auditLog: { assignedSource: 'draft_pool' },
+    })) as never)
+
+    const outcome = await seedSurvivorIdols('lg', { db: db as never, waiverPool: candidates.slice(20), seed: 7 })
+    expect(outcome).toMatchObject({ ok: true, ownerCount: 4 })
+    const notices = db.leagueChatMessage.create.mock.calls.map(([arg]: any) => arg.data)
+    expect(notices.map((notice: any) => notice.visibleToUserId)).not.toContain('user-1')
+    expect(notices.map((notice: any) => notice.visibleToUserId)).not.toContain('user-2')
+    const bindings = db.survivorIdol.update.mock.calls.map(([arg]: any) => arg.data.playerId)
+    expect(bindings).not.toContain('nba-0')
+    expect(bindings).not.toContain('nba-1')
+  })
+
   it('gives drafted idols to their drafters with a private reveal, parks undrafted ones on the wire, and adds two immunity idols there', async () => {
     const db = baseDb()
     const pooled = [

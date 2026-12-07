@@ -11,17 +11,20 @@ type Row = {
   resolvedTypeIds: string[]; resolvedAt: Date | null; pointSurgePct: number; tributePct: number
 }
 
-function fakeDb(opts: { row?: Partial<Row> | null; draftStatus?: string | null; legacyPool?: string[] | null; idolCount?: number } = {}) {
+function fakeDb(opts: { row?: Partial<Row> | null; draftStatus?: string | null; legacyPool?: string[] | null; idolCount?: number; leagueSize?: number; settings?: Record<string, unknown> } = {}) {
   let row: Row | null = opts.row === null || opts.row === undefined ? null : {
     leagueId: 'league-1', mode: 'random', count: 7, hideFromCommish: false, pickedTypeIds: [], resolvedTypeIds: [], resolvedAt: null, pointSurgePct: 15, tributePct: 10, ...opts.row,
   }
   const db = {
     $queryRaw: vi.fn(async () => [{ t: 'survivor_idol_types', c: 'survivor_idol_configs' }]),
     survivorIdolType: { findMany: vi.fn(async () => []) },
-    draftSession: { findFirst: vi.fn(async () => (opts.draftStatus ? { id: 'draft-1' } : null)) },
+    draftSession: { findFirst: vi.fn(async () => (opts.draftStatus ? { id: 'draft-1', status: opts.draftStatus } : null)) },
     league: {
-      findUnique: vi.fn(async () => ({ survivorIdolCount: opts.idolCount ?? 9 })),
-      update: vi.fn(async () => ({})),
+      findUnique: vi.fn(async () => ({ survivorIdolCount: opts.idolCount ?? 9, leagueSize: opts.leagueSize, settings: opts.settings })),
+      update: vi.fn(async (request: { data: { settings?: Record<string, unknown> } }) => {
+        if (request.data.settings) opts.settings = request.data.settings
+        return {}
+      }),
     },
     survivorLeagueConfig: { findUnique: vi.fn(async () => ({ idolPowerPool: opts.legacyPool ?? null })) },
     survivorIdolConfig: {
@@ -97,6 +100,19 @@ describe('saving idol setup', () => {
     expect(result).toMatchObject({ ok: true, config: { count: 8, pointSurgePct: 20, tributePct: 5 } })
     expect(db.row).toMatchObject({ count: 8, resolvedTypeIds: [], resolvedAt: null })
     expect(db.league.update).toHaveBeenCalledWith({ where: { id: 'league-1' }, data: { survivorIdolCount: 8 } })
+  })
+
+  it('saves coverage with other league settings, scales the sealed draw, and locks edits', async () => {
+    const { saveSurvivorIdolConfig, getSurvivorIdolSetupView, lockSurvivorIdolDraw } = await import('@/lib/survivor/survivorIdolConfigService')
+    const db = fakeDb({ leagueSize: 32, settings: { tribeCount: 4 } })
+    const draftPolicy = { holderPercentage: 40, allowMultiple: true }
+    const body = { mode: 'random', count: 6, draftPolicy }
+    expect(await saveSurvivorIdolConfig('league-1', body, db as never)).toMatchObject({ ok: true })
+    expect(await db.league.findUnique()).toMatchObject({ settings: { tribeCount: 4, survivorDraftIdolPolicy: draftPolicy } })
+    expect((await lockSurvivorIdolDraw('league-1', db as never, () => 0))?.typeIds).toHaveLength(12)
+    const commissioner = await getSurvivorIdolSetupView('league-1', { isCommissioner: true, canSeeDraw: false }, db as never)
+    expect(commissioner).toMatchObject({ draftManagerCount: 32, sealedCount: 12, locked: true, resolvedTypeIds: null, config: { draftPolicy } })
+    expect(await saveSurvivorIdolConfig('league-1', body, db as never)).toMatchObject({ ok: false, code: 'settings_locked' })
   })
 
   it('refuses an empty pick list, more than 12 picks, and an out-of-range random count', async () => {

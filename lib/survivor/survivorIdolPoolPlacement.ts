@@ -1,3 +1,5 @@
+import { survivorDraftHolderTarget, type SurvivorDraftIdolPolicy } from './survivorDraftIdolPolicy'
+
 /**
  * SURVIVOR IDOL POOL PLACEMENT — pure, deterministic. Owner's call (2026-10-20): idols hide on
  * random players in the DRAFT POOL at draft lock, so a pick can carry one without anybody
@@ -75,6 +77,46 @@ export function computeSurvivorIdolPoolPlacement(input: {
     seed: input.seed,
     placements: players.map((player, index) => ({ playerId: player.playerId, playerName: player.playerName ?? null, powerType: powers[index] })),
   }
+}
+
+/** Keep hidden player bindings when possible, then fill any shortfall from unassigned draft picks. */
+export function assignPooledDraftIdolHolders<T extends { playerId: string; ownerUserId: string }>(input: {
+  idols: readonly { id: string; playerId: string }[]
+  drafted: readonly T[]
+  managerCount: number
+  policy?: SurvivorDraftIdolPolicy
+  seed: number
+}): Map<string, T> {
+  const playerPicks = new Map(input.drafted.map(pick => [pick.playerId, pick]))
+  const assignments = new Map<string, T>()
+  const holders = new Set<string>()
+  const target = input.policy && survivorDraftHolderTarget(input.managerCount, input.policy.holderPercentage)
+  const minimum = target ?? Math.ceil(input.managerCount * 0.25)
+  const maximum = target ?? Math.floor(input.managerCount * 0.4)
+  const existingBindings = new Set(input.idols.map(idol => idol.playerId))
+  const rand = mulberry32(input.seed)
+  const idols = shuffled(input.idols, rand)
+
+  for (const idol of idols) {
+    const pick = playerPicks.get(idol.playerId)
+    if (!pick || holders.has(pick.ownerUserId) || holders.size >= maximum) continue
+    holders.add(pick.ownerUserId)
+    assignments.set(idol.id, pick)
+  }
+  const availableIdols = idols.filter(idol => !assignments.has(idol.id))
+  for (const pick of shuffled(input.drafted, rand)) {
+    if (holders.size >= minimum || !availableIdols.length) break
+    if (holders.has(pick.ownerUserId) || existingBindings.has(pick.playerId)) continue
+    holders.add(pick.ownerUserId)
+    assignments.set(availableIdols.shift()!.id, pick)
+  }
+  if (input.policy?.allowMultiple !== false) {
+    for (const idol of availableIdols) {
+      const pick = playerPicks.get(idol.playerId)
+      if (pick && holders.has(pick.ownerUserId)) assignments.set(idol.id, pick)
+    }
+  }
+  return assignments
 }
 
 /**
