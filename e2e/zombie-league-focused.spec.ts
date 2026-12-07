@@ -83,7 +83,9 @@ test.describe('@zombie focused league shell + Chimmy DM + commissioner', () => {
 
     await page.goto(`/zombie/${leagueId}`)
     const alerts = page.getByRole('banner')
-    await alerts.getByRole('button', { name: /^Alertas de la horda/ }).click()
+    const alertButton = alerts.getByRole('button', { name: 'Alertas de la horda (1)' })
+    await alertButton.click()
+    await expect(alertButton).toHaveAttribute('aria-expanded', 'true')
     await expect(alerts.getByText(/Te propusieron descansar en la semana 3/)).toBeVisible()
     await alerts.getByRole('button', { name: 'Seguir en juego' }).click()
     await expect(alerts.getByText('Por ahora no tienes alertas personales de la horda.')).toBeVisible()
