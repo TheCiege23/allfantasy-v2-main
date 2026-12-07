@@ -63,7 +63,7 @@ export function providerNameInChartOrder(provider: string, name: string): string
 export type PlayerIdSpace = 'sleeper' | 'rolling_insights' | { provider: string }
 
 export type ResolvedTradePlayer =
-  | { ok: true; name: string; position: string | null; sleeperId?: string; externalId?: string }
+  | { ok: true; name: string; position: string | null; team?: string | null; sleeperId?: string; externalId?: string }
   | { ok: false; why: 'unresolved' | 'ambiguous' }
 
 /** Which id space a league's stored player ids are in. */

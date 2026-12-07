@@ -87,7 +87,9 @@ export function gradePlayerFromRoster(args: {
     ...(identity?.externalId ? { playerId: identity.externalId } : {}),
     ...(sleeperId ? { providerIdentity: { provider: 'sleeper' as const, id: sleeperId, ...(position ? { position } : {}) } }
       : typeof space === 'object' && space?.provider === 'yahoo'
-        ? { providerIdentity: { provider: 'yahoo' as const, id, ...(position ? { position } : {}) } } : {}),
+        ? { providerIdentity: { provider: 'yahoo' as const, id, ...(position ? { position } : {}),
+          ...(identity?.team ? { team: identity.team } : {}),
+        } } : {}),
   }
 }
 
@@ -132,7 +134,7 @@ export function gradeInputsFromNativeItems(
     const meta = record(item.metadata)
     // Defaulted the way `assetLabel` in the trades panel defaults it: a row with no type is a player.
     const type = String(item.itemType ?? 'player').toLowerCase()
-    const faab = item.faabAmount ?? num(meta.faabAmount ?? meta.amount)
+    const faab = item.faabAmount ?? num(meta.faabAmount ?? meta.amount ?? meta.faab)
     if (type.includes('faab')) {
       if (faab != null) out.assets.push({ kind: 'faab', amount: faab })
       else out.unpriceable.push('FAAB with no amount')
@@ -143,7 +145,11 @@ export function gradeInputsFromNativeItems(
       const year = num(meta.pickSeason ?? meta.season) ?? (ref ? Number(ref[1]) : null)
       const round = num(meta.pickRound ?? meta.round) ?? (ref ? Number(ref[2]) : null)
       const draftSide = item.itemReference?.startsWith('fdp:') && ref ? 'canton' : c2cDraftSide(meta.pickSide) ?? parsePickLabel(str(meta.pickLabel ?? meta.label) ?? '')?.draftSide
-      if (year && round) out.assets.push({ kind: 'pick', year, round, ...(draftSide ? { draftSide } : {}) })
+      const originalRosterId = str(meta.originalRosterId) ?? (ref ? str(item.itemReference?.split(':')[3]) : null)
+      const overall = num(meta.overall)
+      if (year && round) out.assets.push({ kind: 'pick', year, round, ...(draftSide ? { draftSide } : {}),
+        ...(originalRosterId ? { originalRosterId } : {}),
+        ...(overall != null && Number.isInteger(overall) && overall > 0 ? { overall } : {}) })
       // Named by its label, never by its id: a row id in a sentence tells a manager nothing.
       else out.unpriceable.push(str(meta.pickLabel ?? meta.label) ?? 'a draft pick with no season or round on file')
       continue

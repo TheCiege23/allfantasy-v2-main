@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { isCompletedTrade } from '@/lib/league-import/transactionFinality'
 import { snapshotImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
 
+export type YahooTradePlayer = { name: string; position: string | null; team: string | null }
+
 type Row = { rosterId: string | null; playerId: string | null; createdAt: Date; payload: unknown }
 
 export function verifiedYahooTrade(rows: readonly Row[]) {
@@ -10,7 +12,7 @@ export function verifiedYahooTrade(rows: readonly Row[]) {
   const given = new Map<string, string>()
   const received = new Map<string, string>()
   const declared = new Set<string>()
-  const playerMetadata = new Map<string, { name: string; position: string | null }>()
+  const playerMetadata = new Map<string, YahooTradePlayer>()
   const disputed = new Set<string>()
   for (const row of rows) {
     const data = row.payload as { status?: string; direction?: string; teamKeys?: string[]; immutableLifecycleSnapshot?: boolean; playerMetadata?: unknown } | null
@@ -24,8 +26,9 @@ export function verifiedYahooTrade(rows: readonly Row[]) {
     const player = snapshotImportedPlayerMetadata([row.playerId], { [row.playerId]: data.playerMetadata })[row.playerId]
     if (player) {
       const known = playerMetadata.get(row.playerId)
-      if (known && (known.name !== player.name || known.position !== player.position)) disputed.add(row.playerId)
-      else playerMetadata.set(row.playerId, { name: player.name, position: player.position })
+      if (known && (known.name !== player.name || known.position !== player.position ||
+        (known.team && player.team && known.team.toUpperCase() !== player.team.toUpperCase()))) disputed.add(row.playerId)
+      else playerMetadata.set(row.playerId, { name: player.name, position: player.position, team: known?.team ?? player.team })
     }
   }
   if (!given.size || given.size !== received.size) return null

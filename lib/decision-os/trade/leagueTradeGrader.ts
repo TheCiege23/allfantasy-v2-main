@@ -176,6 +176,7 @@ export async function gradePricedSides(args: {
   allowGenericMarketGrade?: boolean
   /** Sentences the basis must carry about how some lines were priced (e.g. devy prospects). */
   basisNotes?: readonly string[]
+  marketZeroSide?: 'give' | 'get'
   /**
    * The AllFantasy trade market's move per line, index-aligned with the lines. Only the trade console
    * passes it today; every other grader omits it and grades exactly as before.
@@ -284,6 +285,7 @@ export async function gradePricedSides(args: {
     moves: movesOf(leagueGrade),
     withheld,
     rosterSpot: spot?.credit ?? null,
+    marketZeroSide: args.marketZeroSide,
   })
   /*
    * 🛑 THE YOUR-TEAM LETTER (Guap's ruling, 2026-10-10). On the viewer's own trades — `need` is only ever
@@ -526,6 +528,8 @@ export async function createLeagueTradeGrader(args: {
         }
       }
       const floorNote = belowChartFloorNote([...(g.belowFloor ?? []), ...(t.belowFloor ?? [])])
+      const yahooZeros = [...new Set([...(g.yahooRedraftZeros ?? []), ...(t.yahooRedraftZeros ?? [])])]
+      const yahooZeroNote = yahooZeros.length ? `FantasyCalc reports zero redraft value for ${yahooZeros.join(', ')} on this market snapshot.` : null
       const pickNote = projectedPicksNote([...(g.pickProjections ?? []), ...(t.pickProjections ?? [])])
       const unresolved = [...g.unresolved, ...t.unresolved]
       if (unresolved.length > 0) {
@@ -540,13 +544,20 @@ export async function createLeagueTradeGrader(args: {
         assets.priceDevy({ inputs: give, lines: g.lines, priced: g.priced }),
         assets.priceDevy({ inputs: get, lines: t.lines, priced: t.priced }),
       ])
+      const zeroSide = (input: TradeAssetInput[], side: typeof g) => input.length > 0
+        && input.every(asset => asset.kind === 'player' && asset.providerIdentity?.provider === 'yahoo')
+        && side.priced.length === input.length && side.yahooRedraftZeros?.length === input.length
+      const marketZeroSide = chart.nflCtx.yahooRedraftCompanion
+        ? zeroSide(give, g) ? 'give' : zeroSide(get, t) ? 'get' : undefined
+        : undefined
       const { grade } = await gradePricedSides({
         chart,
         giveLines: gd.lines,
         getLines: td.lines,
         givePriced: applyChartTePremium(chart, gd.priced),
         getPriced: applyChartTePremium(chart, td.priced),
-        basisNotes: [...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []), ...(floorNote ? [floorNote] : []), ...(pickNote ? [pickNote] : [])],
+        marketZeroSide,
+        basisNotes: [...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []), ...[floorNote, yahooZeroNote, pickNote].filter((note): note is string => Boolean(note))],
         need: needRoster
           ? { leagueId: args.leagueId, userId: args.userId ?? '', sport, starters: leagueRow.starters, playerData: needRoster.playerData }
           : viewerSide && args.userId

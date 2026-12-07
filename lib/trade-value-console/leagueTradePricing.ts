@@ -12,7 +12,10 @@ import { pricePlayer, pricePick, compositeScore, type ValuationContext, type Pri
 import type { SupportedSport } from '@/lib/sport-scope'
 import { collapseSamePersonRows } from '@/lib/data/samePersonRows'
 import { prisma } from '@/lib/prisma'
-import { loadLeagueTradeValues } from '@/lib/league-values/leagueTradeValues'
+import { isDefensePositionLoose, loadLeagueTradeValues } from '@/lib/league-values/leagueTradeValues'
+import { resolveLeagueDefenseValue } from '@/lib/defense-values/leagueDefenseValue'
+import { expandProviderRosterPositions } from '@/lib/league/importedLineupTemplate'
+import { getTeamInfo, normalizePlayerName, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import type { NormalizedLeagueContext } from '@/lib/league-context-engine/types'
 import { leagueFaabValue, normalizedFaabValue, type LeagueFaabState } from '@/lib/trade-value/faabValue'
 import { resolveSportWeek } from '@/lib/season-week/seasonWeekService'
@@ -664,6 +667,21 @@ async function onePersonNamed(
   return kept.length === 1 ? kept[0]! : null
 }
 
+/**
+ * A Yahoo transaction names a player independently of our crosswalk. Bind to an exact, unique
+ * market row only when the recorded position and club also agree.
+ */
+function yahooNflMarketMatch(
+  board: readonly FantasyCalcPlayer[], name: string, position: string | null, team: string | null,
+): FantasyCalcPlayer | null {
+  const key = normalizePlayerName(name)
+  const club = getTeamInfo(team)?.canonical
+  if (!key || !position || !club) return null
+  const matches = board.filter(({ player }) => player.sleeperId && player.position
+    && valuePositionsAgree(position, player.position) && normalizePlayerName(player.name) === key)
+  return matches.length === 1 && normalizeTeamAbbrev(matches[0]!.player.maybeTeam) === club ? matches[0]! : null
+}
+
 export async function resolveAssets(
   items: TradeAssetInput[],
   args: {
@@ -696,12 +714,14 @@ export async function resolveAssets(
   floorCandidates: string[]
   /** Names priced at 0 because they sit below this league's chart. */
   belowFloor: string[]
+  yahooRedraftZeros: string[]
 }> {
   const priced: PricedAsset[] = []
   const lines: TradeConsolePlayerLine[] = []
   const unresolved: string[] = []
   const floorCandidates: string[] = []
   const belowFloor: string[] = []
+  const yahooRedraftZeros: string[] = []
   const pickProjections: string[] = []
 
   for (const raw of items) {
@@ -778,31 +798,55 @@ export async function resolveAssets(
     let providerSleeperId: string | null = null
     let providerPosition = raw.providerIdentity?.position ?? null
     let providerTeam = raw.providerIdentity?.team ?? null
+    let yahooDefenseId: string | null = null
+    let yahooAtRedraftFloor = false
 
     if (raw.providerIdentity?.provider === 'sleeper') {
       providerSleeperId = raw.providerIdentity.id.trim() || null
     } else if (raw.providerIdentity?.provider === 'yahoo') {
-      const identity = await resolvePlayer({ provider: 'yahoo', sourceId: raw.providerIdentity.id,
-        nameHint: displayName, positionHint: providerPosition, teamHint: providerTeam, sport: args.effectiveSport,
-      }).catch(() => null)
-      if (!identity?.player || !['direct', 'name_match_confident'].includes(identity.confidence)
-        || identity.player.sport !== args.effectiveSport
-        || !valuePositionsAgree(providerPosition, identity.player.position)
-        || !identity.player.providerIds.sleeper) {
-        unresolved.push(displayName || 'a Yahoo player without a verified cross-provider identity')
-        continue
+      const isNfl = args.effectiveSport === 'NFL'
+      const defense = isNfl && isDefensePositionLoose(providerPosition) ? getTeamInfo(providerTeam) : null
+      const defenseName = displayName.toLowerCase()
+      if (defense && [defense.canonical, defense.mascot, defense.fullName].some((name) => name.toLowerCase() === defenseName)) {
+        yahooDefenseId = defense.canonical
+        providerSleeperId = defense.canonical
+        displayName = defense.fullName
+      } else {
+        const chartMatch = isNfl ? yahooNflMarketMatch(args.fcPlayers, displayName, providerPosition, providerTeam) : null
+        // The companion supplies FantasyCalc's explicit redraftValue field, never its dynasty price.
+        const companion = !chartMatch && isNfl && args.fcPlayers.length && args.nflCtx.yahooRedraftCompanion && providerTeam
+          ? yahooNflMarketMatch(await args.nflCtx.yahooRedraftCompanion(), displayName, providerPosition, providerTeam)
+          : null
+        if (chartMatch || companion) {
+          const player = (chartMatch ?? companion)!.player
+          providerSleeperId = player.sleeperId
+          displayName = player.name
+          yahooAtRedraftFloor = !chartMatch && companion?.redraftValue === 0
+        } else {
+          const identity = await resolvePlayer({ provider: 'yahoo', sourceId: raw.providerIdentity.id,
+            nameHint: displayName, positionHint: providerPosition, teamHint: providerTeam, sport: args.effectiveSport,
+          }).catch(() => null)
+          if (!identity?.player || !['direct', 'name_match_confident'].includes(identity.confidence)
+            || identity.player.sport !== args.effectiveSport
+            || !valuePositionsAgree(providerPosition, identity.player.position)
+            || !identity.player.providerIds.sleeper) {
+            unresolved.push(displayName || 'a Yahoo player without a verified cross-provider identity')
+            continue
+          }
+          providerSleeperId = identity.player.providerIds.sleeper
+          displayName = identity.player.canonicalName
+          providerPosition = identity.player.position
+          providerTeam = identity.player.team
+        }
       }
-      providerSleeperId = identity.player.providerIds.sleeper
-      displayName = identity.player.canonicalName
-      providerPosition = identity.player.position
-      providerTeam = identity.player.team
     }
 
     const lookupId = providerSleeperId ?? raw.playerId?.trim()
-    if (lookupId) {
+    if (lookupId && (raw.providerIdentity?.provider !== 'yahoo' || args.resolveEnrichmentIds !== false)) {
       row = (await getPlayer(lookupId, { sport: args.effectiveSport })) as SportsPlayerRecord | null
       if (row && providerSleeperId && (!valuePositionsAgree(providerPosition, row.position)
         || (row.dataSource === 'sleeper' && row.id !== `${args.effectiveSport}:${providerSleeperId}`))) row = null
+      if (row && raw.providerIdentity?.provider === 'yahoo' && normalizePlayerName(row.name) !== normalizePlayerName(displayName)) row = null
       if (row) displayName = row.name
     }
 
@@ -820,19 +864,36 @@ export async function resolveAssets(
       ) ? rawId : null)
       const candidate = knownSleeperId ? args.fcPlayers.find(p => p.player.sleeperId === knownSleeperId) : findPlayerByName(args.fcPlayers, displayName)
       const position = providerPosition ?? row?.position
+      const yahooNameMatches = raw.providerIdentity?.provider !== 'yahoo' || !candidate
+        || normalizePlayerName(displayName) === normalizePlayerName(candidate.player.name)
+      if (!yahooNameMatches) {
+        unresolved.push(displayName)
+        continue
+      }
       const matched = candidate && valuePositionsAgree(position, candidate.player.position) ? candidate : null
       if (!row && knownSleeperId) {
         displayName = matched?.player.name ?? args.nflCtx.leagueValueBySleeperId?.get(knownSleeperId)?.name ?? displayName
       }
-      let pa = await pricePlayer(displayName, args.nflCtx, { sleeperId: knownSleeperId, position })
+      const defenseValue = args.nflCtx.yahooDefenseValue
+      const valuationContext = yahooDefenseId && defenseValue != null ? {
+        ...args.nflCtx,
+        leagueValueBySleeperId: new Map([[yahooDefenseId, {
+          value: defenseValue, name: displayName, position: 'DEF', basis: 'dst-flat' as const, sleeperId: yahooDefenseId,
+        }]]),
+      } : args.nflCtx
+      let pa = await pricePlayer(displayName, valuationContext, { sleeperId: knownSleeperId, position })
       if (
         pa.unpriced && knownSleeperId && args.fcPlayers.length > 0 &&
         isFloorEligible(pa, position, args.nflCtx.leagueUnpricedReasonBySleeperId?.get(knownSleeperId))
       ) {
-        floorCandidates.push(knownSleeperId)
-        if (args.onAnotherChart?.has(knownSleeperId)) {
+        // General cross-chart evidence cannot establish Yahoo redraft value when the provider's
+        // own redraft coverage is partial. For a known Yahoo redraft player require explicit zero.
+        const allowCrossChartFloor = !args.nflCtx.yahooRedraftCompanion || raw.providerIdentity?.provider !== 'yahoo'
+        if (allowCrossChartFloor) floorCandidates.push(knownSleeperId)
+        if (yahooAtRedraftFloor || (allowCrossChartFloor && args.onAnotherChart?.has(knownSleeperId))) {
           pa = belowChartFloorAsset(displayName, pa.position ?? position ?? undefined)
-          belowFloor.push(displayName)
+          if (yahooAtRedraftFloor) yahooRedraftZeros.push(displayName)
+          else belowFloor.push(displayName)
         }
       }
       const defenderProjection = pa.source === 'idp-vorp' ? leagueValueForPlayer({
@@ -932,7 +993,7 @@ export async function resolveAssets(
     )
   }
 
-  return { priced, lines, unresolved, floorCandidates, belowFloor, pickProjections }
+  return { priced, lines, unresolved, floorCandidates, belowFloor, yahooRedraftZeros, pickProjections }
 }
 
 export function pprForNflFromLeagueContext(
@@ -1106,6 +1167,7 @@ export async function resolveLeagueTradeChart(args: {
    */
   const platform = String(leagueRow?.platform ?? '').trim().toLowerCase()
   const sleeperBacked = !platform || platform === 'sleeper'
+  const yahooNfl = platform === 'yahoo' && leagueSport === 'NFL' && !args.marketless
   const leagueValues = leagueRow?.platformLeagueId && !args.marketless && sleeperBacked && readsNflChart
     ? await loadLeagueTradeValues({
         prisma,
@@ -1113,6 +1175,17 @@ export async function resolveLeagueTradeChart(args: {
         isDynasty: chartIsDynasty,
       }).catch(() => null)
     : null
+
+  const yahooDefenseValue = yahooNfl ? resolveLeagueDefenseValue({
+    rosterPositions: expandProviderRosterPositions(leagueRow?.settings?.roster_positions),
+    numTeams: leagueSize,
+    isDynasty: chartIsDynasty,
+  }).value : null
+  let companionRequest: Promise<FantasyCalcPlayer[]> | undefined
+  const yahooRedraftCompanion = yahooNfl && !chartIsDynasty
+    ? () => companionRequest ??= getFantasyCalcChartDbFirst({ ...marketProfile, isDynasty: true }, { maxStaleMs: 1000 * 60 * 60 * 2 })
+      .then(({ players }) => players).catch(() => [])
+    : undefined
 
   // Today's balances and week: never for a marketless (dated re-pricing) chart.
   const faabState = args.marketless ? null : await loadLeagueFaabState(leagueRow)
@@ -1122,6 +1195,8 @@ export async function resolveLeagueTradeChart(args: {
     isSuperFlex,
     fantasyCalcPlayers: fcPlayers,
     numTeams: leagueSize,
+    ...(yahooRedraftCompanion && { yahooRedraftCompanion }),
+    ...(yahooDefenseValue != null && { yahooDefenseValue }),
     ...(largeLeagueRookiePicks ? { largeLeagueRookiePicks } : {}),
     ...(leagueValues && leagueValues.byNameLower.size > 0 && { leagueValueByNameLower: leagueValues.byNameLower }),
     leagueValueBySleeperId: leagueValues?.bySleeperId,
