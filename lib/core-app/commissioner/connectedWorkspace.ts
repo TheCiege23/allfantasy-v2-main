@@ -9,16 +9,20 @@ import { connectedSpecialty } from './connectedSpecialty'
 
 const SHEET_KEY = 'commissionerSharedWorkbook'
 const COLUMN_KEY = 'commissionerWorkbookLayout'
-export const DEFAULT_WORKBOOK_LAYOUT = { tab: 'Commissioner Hub', firstRow: 2, columns: 'ABCD' }
+export const DEFAULT_WORKBOOK_LAYOUT = { tab: 'Commissioner Hub', firstRow: 2, columns: 'ABCD', rowCount: 200, sourcePlatform: '' }
 
 export function parseWorkbookLayout(value: unknown) {
   const raw = object(value)
   const tab = typeof raw.tab === 'string' ? raw.tab.trim() : ''
   const firstRow = raw.firstRow
+  const rowCount = raw.rowCount ?? DEFAULT_WORKBOOK_LAYOUT.rowCount
+  const sourcePlatform = raw.sourcePlatform ?? DEFAULT_WORKBOOK_LAYOUT.sourcePlatform
   const columns = typeof raw.columns === 'string' ? raw.columns.replace(/[ ,]/g, '').toUpperCase() : ''
   if (!tab || tab.length > 100 || /[\u0000-\u001f]/.test(tab) || typeof firstRow !== 'number' || !Number.isInteger(firstRow)
     || firstRow < 1 || firstRow > 1000 || !/^[A-Z]{3,4}$/.test(columns) || new Set(columns).size !== columns.length) return null
-  return { tab, firstRow, columns }
+  if (typeof rowCount !== 'number' || !Number.isInteger(rowCount) || rowCount < 1 || rowCount > 1000 ||
+    typeof sourcePlatform !== 'string' || !['', 'fantrax', 'sleeper', 'espn', 'yahoo', 'mfl'].includes(sourcePlatform)) return null
+  return { tab, firstRow, columns, rowCount, sourcePlatform }
 }
 const SHEET_PATTERN = /^[a-zA-Z0-9_-]{10,120}$/
 
