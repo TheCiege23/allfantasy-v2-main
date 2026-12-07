@@ -270,7 +270,7 @@ const BEST_BALL_SPORT_PROFILES: Record<BestBallSport, Omit<BestBallSportProfile,
     scoringPeriod: 'weekly',
     supportsDailyScoring: false,
     defaultTieRule: 'points_for',
-    defaultRegularSeasonLength: 16,
+    defaultRegularSeasonLength: 18,
     defaultPlayoffTeams: 4,
     defaultPlayoffFormat: 'advancement',
     defaultMatchupFormat: 'cumulative',
@@ -500,7 +500,7 @@ export function normalizeBestBallSettings(input: {
   const legacyPlayoffFallback = {
     playoffFormat: (defaults.cumulativeScoring ? 'advancement' : profile.defaultPlayoffFormat) as BestBallPlayoffFormat,
     playoffTeams: profile.defaultPlayoffTeams,
-    regularSeasonLength: !input.newLeague && defaults.sport === 'NCAAB' ? 18 : profile.defaultRegularSeasonLength,
+    regularSeasonLength: profile.defaultRegularSeasonLength,
   }
   const playoffsUnstated = !isOneOf(nested.playoffFormat, BEST_BALL_PLAYOFF_FORMATS) && nested.playoffTeams == null
   const newSeasonTotalNoPlayoffs =
