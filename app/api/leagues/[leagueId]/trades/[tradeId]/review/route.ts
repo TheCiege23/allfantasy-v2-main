@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { isCommissionerRole } from '@/lib/league/permissions'
 import { rateLimit } from '@/lib/rate-limit'
+import { prisma } from '@/lib/prisma'
 import { explainTrade } from '@/lib/decision-os/trade/explainTrade'
 import { receiptGradeFields } from '@/lib/decision-os/trade/receiptViews'
 import type { TradeRef } from '@/lib/decision-os/trade/tradeRecord'
@@ -44,13 +45,16 @@ export async function GET(
   }
 
   const kind = req.nextUrl.searchParams.get('kind')
+  const league = kind === 'provider' ? await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true } }) : null
   const ref: TradeRef | null =
     kind === 'af'
       ? { kind: 'af', tradeId }
       : kind === 'redraft'
         ? { kind: 'redraft', proposalId: tradeId }
         : kind === 'provider'
-          ? { kind: 'provider', provider: 'sleeper', providerTradeId: tradeId }
+          ? league?.platform.toLowerCase() === 'yahoo'
+            ? { kind: 'provider', provider: 'yahoo', providerTradeId: tradeId, completed: true }
+            : { kind: 'provider', provider: 'sleeper', providerTradeId: tradeId }
           : null
   if (!ref) return NextResponse.json({ error: 'kind must be af, redraft or provider' }, { status: 400 })
 

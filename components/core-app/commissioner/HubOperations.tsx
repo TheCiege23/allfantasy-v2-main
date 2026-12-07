@@ -66,7 +66,9 @@ export function HubOperations<P extends Panel>({ leagueId, panel }: { leagueId: 
       }
       if (body.action === 'scan') {
         setNote(result.supported
-          ? [result.transfers + ' player transfers', result.releasesAndClaims + ' releases or claims', result.written + ' new flags'].join(' · ')
+          ? [result.transfers + ' player transfers', result.releasesAndClaims + ' releases or claims', result.written + ' new flags',
+            ...(typeof result.valued === 'number' ? [result.valued + ' Yahoo trades valued'] : []),
+            ...(result.valuationUnavailable ? ['Yahoo trade valuation unavailable'] : [])].join(' · ')
           : 'This provider has no verified scan coverage here.')
         setReload((value) => value + 1)
         router.refresh()

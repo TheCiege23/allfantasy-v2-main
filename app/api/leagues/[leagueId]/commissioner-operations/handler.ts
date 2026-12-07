@@ -100,7 +100,17 @@ export async function POST(req: Request, ctx: Ctx) {
     const now = new Date()
     const result = await scanTransactionPatterns(leagueId, now)
     await recordTransactionScan(leagueId, result, now, userId)
-    return NextResponse.json(result)
+    const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true } })
+    if (league?.platform.toLowerCase() !== 'yahoo') return NextResponse.json(result)
+    const settings = await prisma.leagueIntegritySettings.findUnique({ where: { leagueId }, select: { collusionMonitoringEnabled: true } })
+    if (!settings?.collusionMonitoringEnabled) return NextResponse.json(result)
+    try {
+      const { scanYahooTradeHistory } = await import('@/lib/integrity/scanImportedTrades')
+      const valued = await scanYahooTradeHistory(leagueId, now, Date.now() + 6500)
+      return NextResponse.json({ ...result, valued })
+    } catch {
+      return NextResponse.json({ ...result, valuationUnavailable: true })
+    }
   }
   if (action === 'workbook' && typeof body.sheet === 'string' && body.sheet.length <= 300) {
     const refused = await commissionerAccessResponse(leagueId, userId, 'head')
