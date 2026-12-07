@@ -14,7 +14,7 @@
  *
  * 2026-12-03 SIMPLIFICATION (docs/simplify/PLAN.md, Phase 1 — approved mockup
  * artifacts/simplify-phase1). Seven sections became three: the hero sells ONE thing,
- * "Is he playing tonight?", with a player check a guest can use; then "Run a league? It
+ * "Who’s playing tonight?", with a player check a guest can use; then "Run a league? It
  * runs itself."; then four collapsed questions. "What you get", game day, the demo tabs,
  * the connects strip and the pricing band are gone; the demo and pricing are nav links.
  *
@@ -93,6 +93,8 @@ export type ExampleAlert = {
 /** Strings the client-side player check needs. Plain strings only: they cross to a client component. */
 export type LandingPlayerCheckCopy = {
   placeholder: string
+  filterLabel: string
+  allSports: string
   button: string
   searching: string
   noMatch: string
@@ -229,10 +231,12 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         { code: 'NCAAB', label: 'College hoops' },
         { code: 'NFL', label: 'NFL' },
       ],
-      h1: 'Is he playing tonight?',
-      sub: "One alert for every fantasy league you're in. When a starter is ruled out, you'll know where he starts and who to swap in, before lock.",
+      h1: 'Who’s playing tonight?',
+      sub: 'Check a player’s latest injury status by sport. Get fantasy lineup alerts and see who to start when a player is ruled out.',
       check: {
         placeholder: 'Search any player',
+        filterLabel: 'Filter players by sport',
+        allSports: 'All sports',
         button: 'Check',
         searching: 'Checking…',
         noMatch: 'No player by that name. Try a last name.',
@@ -430,10 +434,12 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
         { code: 'NCAAB', label: 'Básquet universitario' },
         { code: 'NFL', label: 'NFL' },
       ],
-      h1: '¿Juega esta noche?',
-      sub: 'Un aviso para todas tus ligas de fantasy. Cuando descartan a un titular, sabrás dónde lo tienes de titular y a quién poner, antes del cierre.',
+      h1: '¿Quién juega esta noche?',
+      sub: 'Consulta el último reporte de lesiones por deporte. Recibe alertas para tus ligas de fantasy y descubre a quién poner si descartan a un jugador.',
       check: {
         placeholder: 'Busca a cualquier jugador',
+        filterLabel: 'Filtra jugadores por deporte',
+        allSports: 'Todos',
         button: 'Revisar',
         searching: 'Revisando…',
         noMatch: 'No hay ningún jugador con ese nombre. Prueba con el apellido.',
