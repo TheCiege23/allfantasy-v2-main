@@ -11,6 +11,7 @@
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import CommissionerWaiverControls from '@/components/waivers/CommissionerWaiverControls'
 import { createPortal } from 'react-dom'
+import Link from 'next/link'
 import { QRCodeSVG } from 'qrcode.react'
 import { PaidBadge } from '@/components/league/dues/PaidBadge'
 import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberTools'
@@ -2302,6 +2303,11 @@ function MembersTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; 
         {edit ? <HubLinks links={[TEAM_SETTINGS_LINK]} cb={cb} /> : null}
       </Card>
 
+      <Card id="open-teams" title="Open teams">
+        <Link href={`/league/${encodeURIComponent(data.leagueId)}/orphan-teams`} className="af-lsh-btn">
+          {t('View open teams')}
+        </Link>
+      </Card>
       <Card id="invite" title="Invite to League" sub="Invite friends to fill the league">
         <div className="af-lsh-card-body">
           {data.invite === undefined ? <Loading lines={2} /> : (

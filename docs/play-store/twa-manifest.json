@@ -54,7 +54,7 @@
   "isMetaQuest": false,
   "fullScopeUrl": "https://allfantasy.ai/",
   "minSdkVersion": 21,
-  "orientation": "portrait",
+  "orientation": "any",
   "fingerprints": [],
   "additionalTrustedOrigins": ["www.allfantasy.ai"],
   "retainedBundles": [],
