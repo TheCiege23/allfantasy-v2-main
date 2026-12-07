@@ -54,11 +54,16 @@ export function renderNotificationEmail(args: {
   title: string
   summary?: string
   sections: readonly Section[]
+  footerAction?: Action
   baseUrl?: string | null
 }): string {
   const preferences = args.baseUrl
-    ? `<a href="${escapeHtml(`${args.baseUrl}/settings?tab=notifications`)}" style="color:${ACCENT};text-decoration:underline">Manage notifications</a>`
+    ? actionLink({ href: `${args.baseUrl}/settings?tab=notifications`, label: 'Manage notifications' }, false)
     : ''
+  const footerLinks = [
+    args.footerAction ? actionLink(args.footerAction, false) : '',
+    preferences,
+  ].filter(Boolean)
   const sections = args.sections.map((section) => `<tr><td style="padding-bottom:12px">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="border:1px solid ${LINE};border-radius:16px;background:#ffffff">
       <tr><td style="padding:18px;font-family:${FONT}">
@@ -82,7 +87,7 @@ export function renderNotificationEmail(args: {
       ${args.summary ? `<p style="margin:8px 0 0;font-size:15px;line-height:1.45;color:${MUTED}">${escapeHtml(args.summary)}</p>` : ''}
     </td></tr>
     ${sections}
-    ${preferences ? `<tr><td style="padding:7px 3px;font-size:13px;line-height:1.5">${preferences}</td></tr>` : ''}
+    ${footerLinks.length ? `<tr><td style="padding:0 3px;font-family:${FONT}">${footerLinks.map((link) => `<span style="display:inline-block;margin-right:20px">${link}</span>`).join('')}</td></tr>` : ''}
   </table>
 </td></tr></table>
 </body>

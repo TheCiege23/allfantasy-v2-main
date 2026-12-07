@@ -58,7 +58,12 @@ export function chimmyChatHref(args: {
  */
 const PUSH_SETUP_HREF = '/core/notifications'
 
+export function pushSetupEmailAction(base: string): { href: string; label: string } {
+  return { href: `${base}${PUSH_SETUP_HREF}`, label: 'Turn on alerts' }
+}
+
 /** The line under both weekly emails. Escaping is the caller's — `base` is a trusted origin. */
 export function pushSetupEmailLine(base: string): string {
-  return `<div style="margin:18px 0 0 0;padding-top:12px;border-top:1px solid #27272a;color:#a1a1aa;font-size:13px">Want these on your phone before kickoff? <a href="${base}${PUSH_SETUP_HREF}" style="color:#ffffff;font-weight:700;text-decoration:underline">Turn on alerts</a></div>`
+  const { href, label } = pushSetupEmailAction(base)
+  return `<div style="margin:18px 0 0 0;padding-top:12px;border-top:1px solid #27272a;color:#a1a1aa;font-size:13px">Want these on your phone before kickoff? <a href="${href}" style="color:#ffffff;font-weight:700;text-decoration:underline">${label}</a></div>`
 }
