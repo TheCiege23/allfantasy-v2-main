@@ -1525,7 +1525,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       </HubDoor>
 
       {focusedDynasty ? dynastyCard : null}
-      <LeagueMore enabled={focusedDynasty} testId="dynasty-commissioner-more" label="More commissioner settings">
+      <LeagueMore enabled={focusedDynasty} testId="dynasty-commissioner-more" label={t('More commissioner settings')}>
         <HubDoor id="rules" title={t('Rules and settings')} open={doors.has('rules')} onToggle={(o) => setDoor('rules', o)}>
           {imported ? (
             <>
@@ -1841,7 +1841,7 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
         </Card>
       ) : null}
 
-      <LeagueMore enabled={data.kind === 'dynasty'} testId="dynasty-settings-more" label="More league settings" reveal={Boolean(inline?.open && ['roster', 'scoring', 'draft', 'afoptions', 'leaguerules'].includes(inline.open.card))}>
+      <LeagueMore enabled={data.kind === 'dynasty'} testId="dynasty-settings-more" label={t('More league settings')} reveal={Boolean(inline?.open && ['roster', 'scoring', 'draft', 'afoptions', 'leaguerules'].includes(inline.open.card))}>
         {data.afOptions === undefined || data.afOptions.length ? (
           <Card id="afoptions" fold="closed" title="AllFantasy options" sub="Rules only AllFantasy has.">
             {data.afOptions === undefined ? <Loading lines={2} /> : <AfOptionRows options={data.afOptions} cb={cb} canOpen={edit} />}

@@ -1251,6 +1251,8 @@ const ES: Record<string, string> = {
   more: 'más',
   'Managers and who can run the league': 'Mánagers y quién puede llevar la liga',
   'Rules and settings': 'Reglas y ajustes',
+  'More league settings': 'Más ajustes de la liga',
+  'More commissioner settings': 'Más ajustes del comisionado',
   'Reports and history': 'Informes e historial',
   'What runs each week': 'Lo que funciona cada semana',
   'Recaps, disputes and activity': 'Resúmenes, disputas y actividad',
