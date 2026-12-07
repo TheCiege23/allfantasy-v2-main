@@ -16,6 +16,12 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/prisma', () => ({ prisma: { league: { findMany: h.leagues } } }))
 vi.mock('@/lib/core-app/playerImpact', () => ({ getPlayerImpact: h.playerImpact }))
+vi.mock('@/lib/api-cache/SleeperCacheLayer', () => ({
+  getAllPlayers: async () => ({
+    BUF: { team: 'BUF' }, SF: { team: 'SF' }, MIA: { team: 'MIA' },
+    '4034': { team: 'BUF' },
+  }),
+}))
 vi.mock('@/lib/chimmy-alerts/injuryFanOut', () => ({
   loadNflWeekKickoffs: async () => ({}),
   freeAgentPicks: async () => new Map(),
@@ -56,11 +62,17 @@ describe('resolveLineupImpacts leaves best ball leagues out', () => {
 
   it('NFL picker path: the picker is asked about the lineup league only, and its answer is kept', async () => {
     h.playerImpact.mockImplementation(async (_id: string, _u: string, opts: { leagueIds: string[] }) =>
-      opts.leagueIds.map((leagueId) => ({ leagueId, leagueName: leagueId, isStarting: true, startOver: null })))
+      opts.leagueIds.map((leagueId) => ({
+        leagueId,
+        leagueName: leagueId,
+        isStarting: true,
+        replacements: { available: true, data: [] },
+        startOver: null,
+      })))
     const { resolveLineupImpacts } = await import('@/lib/notifications/lineupImpact')
     const impacts = await resolveLineupImpacts(args('NFL', '4034'))
     expect(h.playerImpact.mock.calls[0]![2]).toEqual({ leagueIds: ['redraft'] })
-    expect(impacts.map((i) => i.leagueId)).toEqual(['redraft'])
+    expect(impacts).toEqual([expect.objectContaining({ leagueId: 'redraft', kind: 'starter_out', fixHref: '/fix' })])
   })
 
   it('a person whose only leagues are best ball gets no lineup impact at all', async () => {

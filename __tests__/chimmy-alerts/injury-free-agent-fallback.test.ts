@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   leagueFind: vi.fn(),
   teamFind: vi.fn(),
   playerFindMany: vi.fn(),
+  roster: vi.fn(),
   gameFind: vi.fn(),
   impact: vi.fn(),
   leagueCall: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('@/lib/core-app/sportsWeek', () => ({ resolveSportsWeek: h.week }))
 vi.mock('@/lib/core-app/corePaywall', () => ({ resolveCoreDepth: h.depth }))
 vi.mock('@/lib/shared-services/league-hub/replacementOptions', () => ({ resolveReplacementOptions: h.replacements }))
 vi.mock('@/lib/injuries/injuryReadPort', () => ({ resolveInjuryFacts: h.injuries }))
+vi.mock('@/lib/api-cache/SleeperCacheLayer', () => ({ getAllPlayers: h.roster }))
 
 import { pickFreeAgent, type FreeAgentCandidate } from '@/lib/chimmy-alerts/freeAgentFallback'
 import { fanOutCopy, type FanOutAlert, type FanOutLeague } from '@/lib/chimmy-alerts/injuryFanOutCopy'
@@ -44,6 +46,7 @@ import { renderInjuryEmail } from '@/lib/notifications/injuryEmail'
 const NOW = new Date('2026-10-09T21:30:00.000Z') // Friday 5:30pm ET
 const SUNDAY = '2026-10-11T17:00:00.000Z'
 const THURSDAY = '2026-10-09T00:15:00.000Z' // already played
+const defenses = { BUF: { team: 'BUF' }, SF: { team: 'SF' }, MIA: { team: 'MIA' } }
 
 const cand = (playerId: string, name: string, team: string | null, projectedPoints = 10): FreeAgentCandidate => ({
   playerId,
@@ -134,18 +137,27 @@ describe('buildFanOutLeagues — the fallback end to end', () => {
       { leagueId: 'L1', externalId: '3' },
       { leagueId: 'L2', externalId: '4' },
     ])
-    h.playerFindMany.mockResolvedValue([{ source: 'sleeper', name: 'X', position: 'RB', team: 'CHI' }])
+    h.roster.mockResolvedValue({
+      ...defenses,
+      '12345': { team: 'CHI' },
+      '92': { team: 'WAS' },
+      '90': { team: 'JAX' },
+      '91': { team: 'JAX' },
+    })
     h.week.mockResolvedValue({ season: 2026, week: 6, seasonType: 'regular' })
     h.gameFind.mockResolvedValue([
       { homeTeam: 'CHI', awayTeam: 'WAS', startTime: new Date(SUNDAY), seasonType: 'regular', venue: null },
       { homeTeam: 'JAX', awayTeam: 'SEA', startTime: new Date(SUNDAY), seasonType: 'regular', venue: null },
     ])
     h.impact.mockResolvedValue([
-      { leagueId: 'L1', isStarting: true },
-      { leagueId: 'L2', isStarting: true },
+      { leagueId: 'L1', isStarting: true, replacements: { available: true, data: [] } },
+      { leagueId: 'L2', isStarting: true, replacements: { available: true, data: [{ playerId: '92', team: 'WAS' }] } },
     ])
     // L1: nobody on the bench can come in; L2: start Chris Brooks.
-    h.leagueCall.mockImplementation(({ impact }: { impact: { leagueId: string } }) => ({ swap: impact.leagueId === 'L2' ? { startName: 'Chris Brooks' } : null }))
+    h.leagueCall.mockImplementation(({ impact }: { impact: { replacements: { data: Array<{ playerId: string }> } } }) => {
+      const replacement = impact.replacements.data[0]
+      return { swap: replacement ? { startId: replacement.playerId, startName: 'Chris Brooks' } : null }
+    })
     h.replacements.mockResolvedValue({
       freeAgentOptions: [
         { playerId: '90', name: 'Hurt Back', position: 'RB', team: 'JAX', projectedPoints: 12 },
@@ -182,16 +194,19 @@ describe('buildFanOutLeagues — the fallback end to end', () => {
    * (SEA) on a FRESHER TheSportsDB row that took the id by name. The unordered findFirst could hand
    * the picker the Seahawks as the corner's club.
    */
-  it('reads the player’s club off the Sleeper row, not a fresher namesake row from another feed', async () => {
+  it('reads the player’s club from the current Sleeper directory when another feed has a namesake', async () => {
     h.depth.mockResolvedValue({ unlocked: false })
+    h.roster.mockResolvedValue({ ...defenses, '5864': { team: 'Minnesota Vikings' } })
     h.playerFindMany.mockResolvedValue([
       { source: 'thesportsdb', sleeperId: '5864', name: 'Byron Murphy', position: 'DT', team: 'Seattle Seahawks', fetchedAt: new Date('2026-10-11T08:42:36Z') },
       { source: 'sleeper', sleeperId: '5864', name: 'Byron Murphy', position: 'CB', team: 'Minnesota Vikings', fetchedAt: new Date('2026-10-10T12:06:58Z') },
     ])
-    await buildFanOutLeagues('u1', [alert('L1')], NOW)
+    const a = alert('L1')
+    await buildFanOutLeagues('u1', [{ ...a, metadata: { ...a.metadata, sleeperId: '5864', playerName: 'Byron Murphy' } }], NOW)
     const teams = h.leagueCall.mock.calls.map((c) => (c[0] as { player: { team: string | null } }).player.team)
     expect(teams.length).toBeGreaterThan(0)
-    expect(new Set(teams)).toEqual(new Set(['Minnesota Vikings']))
+    expect(new Set(teams)).toEqual(new Set(['MIN']))
+    expect(h.playerFindMany).not.toHaveBeenCalled()
   })
 
   it('a failing engine leaves the claim link and never throws', async () => {
