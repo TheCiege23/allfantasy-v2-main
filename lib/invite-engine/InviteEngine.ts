@@ -4,6 +4,7 @@
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { classifyDevice } from '@/lib/observability/requestContext'
 import { countSeatsHeldByPeople } from '@/lib/league/leagueSeats'
 import { claimPlaceholderRoster } from '@/lib/league-import/placeholderClaim'
 import { assertPaidJoinAllowed, linkDuesToRoster } from '@/lib/league-finance/joinGate'
@@ -1049,7 +1050,11 @@ export async function acceptInvite(
         // roster created, invite use count NOT incremented (join hasn't happened
         // yet); see DuplicateManagerFlagService.resolveDuplicateManagerFlag for
         // how an "allow"/"household" decision later completes this same join.
-        await recordInviteEvent(link.id, 'accepted', undefined, { userId, pendingReview: true })
+        await recordInviteEvent(link.id, 'accepted', undefined, {
+          userId,
+          pendingReview: true,
+          device: classifyDevice(requestMeta?.userAgent),
+        })
         return {
           ok: true,
           targetId: link.targetId,
@@ -1112,6 +1117,7 @@ export async function acceptInvite(
       await recordInviteEvent(link.id, 'accepted', undefined, {
         userId,
         alreadyMember: result.alreadyMember,
+        device: classifyDevice(requestMeta?.userAgent),
       })
       return {
         ok: true,

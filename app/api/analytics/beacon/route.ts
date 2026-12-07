@@ -5,7 +5,8 @@ import { recordAnalyticsEvent } from '@/lib/analytics/recordAnalyticsEvent'
 import { HIGHLIGHTS_PREFIX } from '@/lib/analytics/highlights'
 import { parseHighlightMeta } from '@/lib/analytics/highlightMeta'
 import { consumeRateLimit, getClientIp } from '@/lib/rate-limit'
-import { ANALYTICS_TOOL_PRODUCT } from '@/lib/analytics/eventNames'
+import { ANALYTICS_TOOL_PRODUCT, RECAP_SHARE } from '@/lib/analytics/eventNames'
+import { classifyDevice } from '@/lib/observability/requestContext'
 import { redactInvitePath } from '@/lib/analytics/redactInvitePath'
 
 export const dynamic = 'force-dynamic'
@@ -55,13 +56,16 @@ export async function POST(req: NextRequest) {
       ? (body.meta as Record<string, unknown>)
       : null
 
+  const inviteEvent = event === RECAP_SHARE.INVITE_OPEN || event === RECAP_SHARE.INVITE_JOINED
   await recordAnalyticsEvent({
     event,
     toolKey: ANALYTICS_TOOL_PRODUCT,
     userId,
     sessionId,
     path,
-    meta,
+    meta: inviteEvent
+      ? { ...meta, device: classifyDevice(req.headers.get('user-agent'), req.headers.get('sec-ch-ua-mobile')) }
+      : meta,
   })
 
   return NextResponse.json({ ok: true })

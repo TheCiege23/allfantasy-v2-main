@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { getInvitePreview, recordInviteEvent } from '@/lib/invite-engine'
 import { prisma } from '@/lib/prisma'
 import { getServedOrigin } from '@/lib/http/served-origin'
+import { classifyDevice } from '@/lib/observability/requestContext'
 
 export const dynamic = 'force-dynamic'
 
@@ -41,7 +42,8 @@ export async function GET(req: NextRequest) {
       select: { id: true },
     })
     if (link) {
-      await recordInviteEvent(link.id, 'viewed', null, { status: preview.status }).catch(() => {})
+      const device = classifyDevice(req.headers.get('user-agent'), req.headers.get('sec-ch-ua-mobile'))
+      await recordInviteEvent(link.id, 'viewed', null, { status: preview.status, device }).catch(() => {})
       if (preview.status === 'expired' || preview.status === 'max_used') {
         await recordInviteEvent(link.id, 'expired_shown', null, { status: preview.status }).catch(
           () => {}
