@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 import { resolveGuillotineEffectiveSeats } from '@/lib/guillotine/lateStartSeats'
+import { compareLeagueCareerLevels } from './careerJoinGate'
 
 /**
  * Tells the league owner a manager joined, with the fill count: "Steve joined The Ciege NBA Guilly —
@@ -10,40 +11,71 @@ import { resolveGuillotineEffectiveSeats } from '@/lib/guillotine/lateStartSeats
  * Counted from claimed teams, the same claim that makes someone a member, so the number matches the
  * league page. Best-effort: the join has already committed, and a failed alert must not fail it.
  */
-export async function notifyCommissionerOfJoin(params: { leagueId: string; joinerUserId: string }): Promise<void> {
-  const { leagueId, joinerUserId } = params
+export async function notifyCommissionerOfJoin(params: {
+  leagueId: string
+  joinerUserId: string
+  inviteAlert?: 'all-joins' | 'outside-band-only'
+}): Promise<void> {
+  const { leagueId, joinerUserId, inviteAlert } = params
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { name: true, userId: true, leagueSize: true },
+    select: { name: true, userId: true, leagueSize: true, settings: true },
   })
   if (!league?.userId || league.userId === joinerUserId) return
 
-  const [filled, totalTeams, profile, guillotineSeats] = await Promise.all([
+  const comparison = inviteAlert
+    ? await compareLeagueCareerLevels(joinerUserId, { userId: league.userId, settings: league.settings }).catch((error: unknown) => {
+        console.warn('[league-join] could not compare invite Career Levels', { leagueId, error: error instanceof Error ? error.message : String(error) })
+        return null
+      })
+    : null
+  const rankGap = comparison && !comparison.canJoin ? comparison : null
+  if (inviteAlert === 'outside-band-only' && !rankGap) return
+
+  const [filled, totalTeams, profile, guillotineSeats, account] = await Promise.all([
     prisma.leagueTeam.count({ where: { leagueId, claimedByUserId: { not: null } } }),
     prisma.leagueTeam.count({ where: { leagueId } }),
     prisma.userProfile.findFirst({ where: { userId: joinerUserId }, select: { displayName: true, sleeperUsername: true } }),
     // A native guillotine league's size is the seats its remaining chop weeks support at the
     // scheduled draft time, which can be fewer than the configured size on a late start.
     resolveGuillotineEffectiveSeats(leagueId).catch(() => null),
+    rankGap
+      ? prisma.appUser.findUnique({ where: { id: joinerUserId }, select: { username: true, displayName: true } }).catch(() => null)
+      : null,
   ])
   const size = guillotineSeats ?? league.leagueSize ?? totalTeams
-  const who = profile?.displayName?.trim() || profile?.sleeperUsername?.trim() || 'A new manager'
+  const who = (account?.username ? `@${account.username}` : null)
+    || profile?.displayName?.trim()
+    || account?.displayName?.trim()
+    || profile?.sleeperUsername?.trim()
+    || 'A new manager'
   const leagueName = league.name?.trim() || 'your league'
   const count = size > 0 ? `${filled}/${size} spots filled` : `${filled} managers joined`
   const full = size > 0 && filled >= size
+  const fillSummary = full ? `${count}. Your league is full.` : `${count}.`
 
   await dispatchNotification({
     userIds: [league.userId],
     category: 'commissioner_alerts',
     type: 'league_member_joined',
     title: `${who} joined ${leagueName}`,
-    body: full ? `${count}. Your league is full.` : `${count}.`,
+    body: rankGap
+      ? `They joined by invite at Career Level ${rankGap.userLevel}, outside your usual range of ${rankGap.band[0]}–${rankGap.band[1]}. ${fillSummary}`
+      : fillSummary,
     actionHref: `/league/${leagueId}`,
     actionLabel: 'Open league',
     leagueId,
-    meta: { joinerUserId, filled, size },
+    meta: { joinerUserId, filled, size, ...(rankGap ? { userCareerLevel: rankGap.userLevel, leagueCareerLevel: rankGap.leagueLevel } : {}) },
     severity: 'low',
+    ...(rankGap ? { skipChannels: { email: true, sms: true } } : {}),
     dedupePrefix: `league_member_joined:${leagueId}:${joinerUserId}`,
+  })
+}
+
+/** Schedule the advisory only after an invite has actually admitted the manager. */
+export function notifyCommissionerOfInviteRankGap(leagueId: string, joinerUserId: string): void {
+  void notifyCommissionerOfJoin({ leagueId, joinerUserId, inviteAlert: 'outside-band-only' }).catch((error: unknown) => {
+    console.warn('[league-join] commissioner invite advisory failed', { leagueId, error: error instanceof Error ? error.message : String(error) })
   })
 }
 

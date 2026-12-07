@@ -42,6 +42,8 @@ const {
 }))
 
 vi.mock('@/lib/league/leagueSeats', () => ({ assignLeagueSeat: assignLeagueSeatMock }))
+const inviteAdvisory = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/league-join/notifyCommissionerOfJoin', () => ({ notifyCommissionerOfInviteRankGap: inviteAdvisory }))
 
 const { assertPaidJoinAllowedMock, linkDuesToRosterMock, findExistingLeagueClaimMock } = vi.hoisted(() => ({
   assertPaidJoinAllowedMock: vi.fn(),
@@ -184,16 +186,17 @@ describe('POST /api/league/invite/claim', () => {
       isOrphan: true,
       platformUserId: 'open-slot-league-1-3',
     })
-  // A league openly listed on Find a League prints its link on a public card, so the Career Level check applies there.
-  // A league that is not listed lets anyone with its link in (careerJoinGate `linkSkipsCareerGate`, owner 2026-12-02).
-  it('refuses an open seat outside the range in a league listed on Find a League, before writing', async () => {
+  it('admits an out-of-band manager through an open seat invite and schedules an advisory after the claim', async () => {
     nativeLeague()
     openNativeTeam()
     leagueFindUniqueMock.mockResolvedValue({ userId: 'owner', settings: { creatorRankLevel: 10, league_privacy_visibility: 'public', inviteCode: 'CODE1' } })
+    assignLeagueSeatMock.mockResolvedValue({ ok: true, rosterId: 'roster-3', teamNumber: 3, alreadyHeld: false })
     const response = await claim({ token: 'token-1', teamExternalId: 'roster-3' })
-    expect(response.status).toBe(403)
-    expect(await response.json()).toMatchObject({ code: 'CAREER_LEVEL_GATE_BLOCKED', band: [7, 13] })
-    expect(assignLeagueSeatMock).not.toHaveBeenCalled()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ ok: true, leagueId: 'league-1' })
+    expect(assignLeagueSeatMock).toHaveBeenCalledOnce()
+    expect(inviteAdvisory).toHaveBeenCalledExactlyOnceWith('league-1', 'af-user-1')
+    expect(inviteAdvisory.mock.invocationCallOrder[0]).toBeGreaterThan(leagueInviteUpdateMock.mock.invocationCallOrder[0])
   })
 
   const unpaid = { ok: false, code: 'PAYMENT_REQUIRED', message: 'This league requires a paid entry before joining.' }
@@ -214,6 +217,7 @@ describe('POST /api/league/invite/claim', () => {
     expect(assertPaidJoinAllowedMock).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'league-1', userId: 'af-user-1' }))
     expect(assignLeagueSeatMock).not.toHaveBeenCalled()
     expect(leagueManagerClaimCreateMock).not.toHaveBeenCalled()
+    expect(inviteAdvisory).not.toHaveBeenCalled()
   })
 
   it('🛑 refuses an imported seat in a paid league until dues are paid — and writes nothing', async () => {
@@ -355,6 +359,7 @@ describe('POST /api/league/invite/claim', () => {
       userId: 'af-user-1',
     })
     expect(await res.json()).toMatchObject({ preDraft })
+    expect(inviteAdvisory).toHaveBeenCalledExactlyOnceWith('league-1', 'af-user-1')
     // The imported branch's roster lookup by sourceTeamId is not what decides a native claim.
     expect(rosterFindManyMock).not.toHaveBeenCalled()
   })

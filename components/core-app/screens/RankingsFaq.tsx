@@ -346,9 +346,9 @@ export function RankingsFaq({ data }: { data: RankingsData }) {
         <section className="af-rk-card">
           <h2 className="af-rk-q">Which leagues can I join?</h2>
           <p className="af-rk-a">
-            Your Career Level comes from XP. Public and private fantasy leagues allow direct joins within three Career
-            Levels of the league’s level. Outside that range, request commissioner approval. Class Division describes
-            weekly NFL performance and helps Find a League sort matches.
+            Your Career Level comes from XP. You can use an invite at any Career Level. If you’re more than three levels
+            from the league, the commissioner gets a heads-up after you join. Class Division describes weekly NFL
+            performance and helps Find a League sort matches.
           </p>
         </section>
 

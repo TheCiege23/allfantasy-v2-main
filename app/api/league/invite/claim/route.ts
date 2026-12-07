@@ -12,7 +12,7 @@ import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSessio
 import { draftHasStarted } from '@/lib/league-join/postDraftJoinLock'
 import { assertPaidJoinAllowed, linkDuesToRoster } from '@/lib/league-finance/joinGate'
 import { findExistingLeagueClaim } from '@/lib/identity/linkedAccounts'
-import { careerJoinRefusal, evaluateCareerJoinGate } from '@/lib/league-join/careerJoinGate'
+import { notifyCommissionerOfInviteRankGap } from '@/lib/league-join/notifyCommissionerOfJoin'
 
 const claimSchema = z.object({
   token: z.string().min(1),
@@ -90,13 +90,6 @@ export async function POST(req: NextRequest) {
       { error: 'This imported team belongs to a different linked manager account.' },
       { status: 403 }
     )
-  }
-
-  // A verified manager claiming their existing external team already plays in this league.
-  if (eligibility === 'open') {
-    const careerGate = await evaluateCareerJoinGate(userId, invite.leagueId)
-    if (!careerGate) return NextResponse.json({ error: 'League not found' }, { status: 404 })
-    if (!careerGate.canJoin) return NextResponse.json(careerJoinRefusal(careerGate, invite.leagueId), { status: 403 })
   }
 
   const existingClaim = await prisma.leagueManagerClaim.findFirst({
@@ -189,6 +182,7 @@ export async function POST(req: NextRequest) {
       const status = result.code === 'ROSTER_NOT_FOUND' ? 404 : 409
       return NextResponse.json({ error: result.message }, { status })
     }
+    notifyCommissionerOfInviteRankGap(invite.leagueId, userId)
     return NextResponse.json({ ok: true, leagueId: invite.leagueId, preDraft: result.preDraft })
   }
 
@@ -258,6 +252,7 @@ export async function POST(req: NextRequest) {
     }),
   ])
   if (rosterToClaim) await linkDuesToRoster({ leagueId: invite.leagueId, userId, rosterId: rosterToClaim.id })
+  notifyCommissionerOfInviteRankGap(invite.leagueId, userId)
 
   return NextResponse.json({ ok: true, leagueId: invite.leagueId })
 }

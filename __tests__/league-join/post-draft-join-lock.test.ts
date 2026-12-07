@@ -211,8 +211,7 @@ describe('joining a private league after the commissioner approved the request',
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ success: true, leagueId: 'L1', alreadyMember: false })
     expect(m.validate).not.toHaveBeenCalled()
-    // The join's rank gate is the career-level gate (lib/league-join/careerJoinGate.ts) since #3420.
-    expect(m.careerGate).toHaveBeenCalledWith('u-new', 'L1', undefined, expect.anything())
+    expect(m.careerGate).not.toHaveBeenCalled()
     expect(m.rosterCreate).toHaveBeenCalledTimes(1)
   })
 

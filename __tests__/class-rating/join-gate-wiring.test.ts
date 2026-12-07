@@ -19,8 +19,7 @@ beforeEach(() => {
   ])
 })
 
-// Openly listed on Find a League: its join link is public, so the Career Level check applies (careerJoinGate
-// `linkSkipsCareerGate`, owner 2026-12-02). A league that is not listed lets anyone with its link in.
+// Discovery applies this rank decision to its separate approval requests.
 const LISTED = { league_privacy_visibility: 'public', inviteCode: 'CODE1' }
 
 describe('Career Level joins', () => {
@@ -54,13 +53,17 @@ describe('Career Level joins', () => {
     await expect(evaluateCareerJoinGate('u', 'L')).rejects.toThrow('database unavailable')
   })
 
-  it('checks codes, tracked invite tokens, and open team claims before seating a manager', () => {
+  it('uses Career Levels for a notice after invite membership rather than for approval', () => {
     const code = readFileSync('app/api/leagues/join/route.ts', 'utf8')
     const tracked = readFileSync('lib/invite-engine/InviteEngine.ts', 'utf8')
     const claim = readFileSync('app/api/league/invite/claim/route.ts', 'utf8')
-    expect(code).toContain('evaluateCareerJoinGate(userId, result.leagueId, undefined, tx)')
-    expect(tracked).toContain('evaluateCareerJoinGate(userId, leagueId, undefined, tx)')
-    expect(tracked).toContain('createFantasyLeagueRoster(link.targetId, userId, { inviteLinkId: link.id })')
-    expect(claim).toMatch(/if \(eligibility === 'open'\) \{\s*const careerGate = await evaluateCareerJoinGate/)
+    for (const route of [code, tracked, claim]) expect(route).not.toContain('evaluateCareerJoinGate')
+    expect(code).toContain("inviteAlert: 'all-joins'")
+    expect(tracked).toMatch(/!result\.alreadyMember && !result\.pendingReview[\s\S]*notifyCommissionerOfInviteRankGap/)
+    expect(claim).toContain('notifyCommissionerOfInviteRankGap(invite.leagueId, userId)')
+
+    for (const path of ['app/api/invite/preview/route.ts', 'app/api/leagues/join/preview/route.ts', 'app/api/league/invite/route.ts']) {
+      expect(readFileSync(path, 'utf8')).not.toContain('careerBlocked')
+    }
   })
 })

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   linkDuesToRoster: vi.fn(),
   assessLeagueJoinRisk: vi.fn(),
   createDuplicateManagerFlag: vi.fn(),
+  notifyInviteRankGap: vi.fn(),
 }))
 
 vi.mock("@/lib/prisma", () => ({
@@ -47,6 +48,10 @@ vi.mock("@/lib/identity/DuplicateManagerFlagService", () => ({
   createDuplicateManagerFlag: mocks.createDuplicateManagerFlag,
 }))
 
+vi.mock("@/lib/league-join/notifyCommissionerOfJoin", () => ({
+  notifyCommissionerOfInviteRankGap: mocks.notifyInviteRankGap,
+}))
+
 import { createFantasyLeagueRoster, createFantasyLeagueRosterBypassingRiskCheck } from "@/lib/invite-engine/InviteEngine"
 
 const LEAGUE_ID = "league-1"
@@ -77,6 +82,7 @@ describe("createFantasyLeagueRoster — duplicate-manager join guard", () => {
     expect(result).toEqual({ ok: true, leagueId: LEAGUE_ID, alreadyMember: false, pendingReview: false, preDraft: true })
     expect(mocks.rosterCreate).toHaveBeenCalledTimes(1)
     expect(mocks.createDuplicateManagerFlag).not.toHaveBeenCalled()
+    expect(mocks.notifyInviteRankGap).toHaveBeenCalledExactlyOnceWith(LEAGUE_ID, USER_ID)
   })
 
   it("creates the roster AND a visible flag when risk is medium (non-blocking)", async () => {
@@ -106,6 +112,7 @@ describe("createFantasyLeagueRoster — duplicate-manager join guard", () => {
     expect(result).toEqual({ ok: true, leagueId: LEAGUE_ID, alreadyMember: false, pendingReview: true })
     expect(mocks.rosterCreate).not.toHaveBeenCalled()
     expect(mocks.createDuplicateManagerFlag).toHaveBeenCalledWith(expect.objectContaining({ status: "pending_review" }))
+    expect(mocks.notifyInviteRankGap).not.toHaveBeenCalled()
   })
 
   it("skips the risk check entirely when a prior commissioner decision already resolved it (bypass path)", async () => {
@@ -123,5 +130,6 @@ describe("createFantasyLeagueRoster — duplicate-manager join guard", () => {
     expect(result).toEqual({ ok: true, leagueId: LEAGUE_ID, alreadyMember: true, pendingReview: false })
     expect(mocks.assessLeagueJoinRisk).not.toHaveBeenCalled()
     expect(mocks.rosterCreate).not.toHaveBeenCalled()
+    expect(mocks.notifyInviteRankGap).not.toHaveBeenCalled()
   })
 })
