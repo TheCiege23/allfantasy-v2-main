@@ -11,8 +11,11 @@ const src = readFileSync(join(process.cwd(), 'app/league/[leagueId]/tabs/Players
   .replace(/\/\*[\s\S]*?\*\//g, '')
 
 describe('native Player search tab', () => {
-  it('folds Start A vs B into a closed row', () => {
-    expect(src).toMatch(/<details className=\{`rdp-compare[^`]*`\} data-testid="players-tab-compare">\s*<summary[^>]*>Start A vs B<\/summary>/)
+  it('leaves Start A vs B to the Team tab (Players screen, approved 2026-12-05)', () => {
+    expect(src).not.toContain('data-testid="players-tab-compare"')
+    expect(src).not.toContain('StartVsComparisonLauncher')
+    const team = readFileSync(join(process.cwd(), 'app/league/[leagueId]/tabs/TeamTab.tsx'), 'utf8')
+    expect(team).toContain('<StartVsComparisonLauncher')
   })
 
   it('says what the list is once, without naming the data pipeline', () => {
