@@ -55,6 +55,8 @@ import {
 import { logAction } from '@/server/services/auditService'
 import { CHAMPIONSHIP_ROUND_WHERE } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { resolveLiveRookieDraftSlots } from '@/lib/rookie-order/liveRookieOrderService'
+import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
+import { previewSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrderService'
 import { automaticRookieOrderMethod } from '@/lib/rookie-order/automaticRookieOrder'
 import { engineRookieOrderForNextDraft } from '@/lib/rookie-order/nextDraftRookieOrder'
 import { ensureRookieDraftLottery } from '@/lib/draft-lottery/rookieDraftLottery'
@@ -63,7 +65,7 @@ class CombinedDraftPickError extends Error {}
 
 export type NextDraftKind = 'rookie' | 'standard'
 
-export type NextDraftOrderSource = 'lottery' | 'live_rookie_order' | 'standings' | 'default'
+export type NextDraftOrderSource = 'lottery' | 'nba_lottery' | 'live_rookie_order' | 'standings' | 'draft_wheel' | 'consolation_finish' | 'default'
 
 /**
  * A stored order is seated only when it places every draft roster exactly once — a stale order
@@ -111,6 +113,7 @@ export type CreateNextDraftResult =
         | 'SEASON_IN_PROGRESS'
         | 'NEEDS_DATABASE_UPDATE'
         | 'ROOKIE_LOTTERY_UNAVAILABLE'
+        | 'ROOKIE_ORDER_UNAVAILABLE'
         | 'ROOKIE_AUCTION_PICKS_UNRESOLVED'
         | 'COMBINED_DRAFT_UNAVAILABLE'
         | 'COMBINED_DRAFT_PICKS_UNRESOLVED'
@@ -346,6 +349,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   // Order: worst-to-first for a rookie draft, the league's usual order otherwise.
   let slotOrder: SlotOrderEntry[] | null = null
   let orderSource: NextDraftOrderSource = 'default'
+  const special = kind === 'rookie' && native && outgoingId ? activeSpecialRookieOrder(leagueSettings) : null
   let rounds = previous.rounds
   let draftType = previous.draftType
   let thirdRoundReversal = previous.thirdRoundReversal
@@ -383,8 +387,17 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
      * league chose the lottery and nobody pressed "Run" — one run now, stored and audited
      * (`rookieDraftLottery.ts`). A league that has not chosen it is not touched.
      */
-    const lotteryLeague = isWeightedRookieLottery(dynasty?.rookiePickOrderMethod)
-    const lotteryDraw = (
+    if (special) {
+      const preview = await previewSpecialRookieOrder(leagueId, special, incoming.season, true).catch(() => null)
+      const order = preview?.slots.map(({ slot, rosterId, displayName }) => ({ slot, rosterId, displayName })) ?? null
+      if (!preview?.ready || !seatsEveryRoster(order, activeDraftRosters)) {
+        return { ok: false, code: 'ROOKIE_ORDER_UNAVAILABLE', message: preview?.warning ?? 'The selected rookie draft order could not seat every franchise. Review Rookie Draft Order and retry.' }
+      }
+      slotOrder = order
+      orderSource = special
+    }
+    const lotteryLeague = !special && isWeightedRookieLottery(dynasty?.rookiePickOrderMethod)
+    const lotteryDraw = special ? null : (
       await ensureRookieDraftLottery({
         leagueId,
         season: incoming.season,
@@ -402,7 +415,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
     if (seatsEveryRoster(lottery, activeDraftRosters)) {
       slotOrder = lottery
       orderSource = 'lottery'
-    } else {
+    } else if (!slotOrder) {
       const live = expansionFirst(await resolveLiveRookieDraftSlots(leagueId).catch(() => null))
       if (seatsEveryRoster(live, activeDraftRosters)) {
         slotOrder = live
@@ -509,6 +522,11 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   try {
     const created = await prisma.$transaction(async (tx) => {
       if (kind === 'rookie' && draftType === 'auction' && native) await lockNativeFuturePicks(tx, leagueId)
+      if (special && !combined) {
+        await lockNativeFuturePicks(tx, leagueId)
+        const latestDraft = await tx.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { id: true } })
+        if (latestDraft?.id !== previous.id) return null
+      }
       if (combined) {
         await lockNativeFuturePicks(tx, leagueId)
         // A concurrent opener must never create another board or consume the same pick rights.

@@ -28,7 +28,10 @@ import { computeRookieOrder, type RookieOrderConfig } from '@/lib/rookie-order/r
 import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 import { bestBallSettingsHaveNoPlayoffs } from '@/lib/bestball/noPlayoffSeason'
 
+import { isSpecialRookieOrderMode, type DraftWheel, type SpecialRookieOrderMode } from '@/lib/rookie-order/specialRookieOrder'
+
 export type RookieDraftOrderMode = 'worst_to_first' | 'reverse_max_pf'
+type SavedRookieDraftOrderMode = RookieDraftOrderMode | SpecialRookieOrderMode
 
 interface RookieDraftSlot {
   slot: number
@@ -208,30 +211,34 @@ export async function computeRookieDraftOrder(
 export async function saveRookieDraftOrderConfig(
   leagueId: string,
   config: {
-    mode: RookieDraftOrderMode
+    mode: SavedRookieDraftOrderMode
     enabled: boolean
     userId: string
+    wheel?: DraftWheel | null
   }
 ): Promise<void> {
-  const league = await prisma.league.findUnique({
-    where: { id: leagueId },
-    select: { settings: true },
-  })
-  const settings = (league?.settings as Record<string, unknown>) ?? {}
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
+    const league = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+    const settings = (league?.settings as Record<string, unknown>) ?? {}
+    const previous = (settings.rookie_draft_order ?? {}) as Record<string, unknown>
 
-  await prisma.league.update({
-    where: { id: leagueId },
-    data: {
-      settings: {
-        ...settings,
-        rookie_draft_order: {
-          mode: config.mode,
-          enabled: config.enabled,
-          lastUpdatedAt: new Date().toISOString(),
-          lastUpdatedBy: config.userId,
+    await tx.league.update({
+      where: { id: leagueId },
+      data: {
+        settings: {
+          ...settings,
+          rookie_draft_order: {
+            ...previous,
+            ...(config.wheel && !previous.wheel ? { wheel: config.wheel } : {}),
+            mode: config.mode,
+            enabled: config.enabled,
+            lastUpdatedAt: new Date().toISOString(),
+            lastUpdatedBy: config.userId,
+          },
         },
       },
-    },
+    })
   })
 }
 
@@ -240,7 +247,7 @@ export async function saveRookieDraftOrderConfig(
  */
 export async function getRookieDraftOrderConfig(
   leagueId: string
-): Promise<{ mode: RookieDraftOrderMode; enabled: boolean } | null> {
+): Promise<{ mode: SavedRookieDraftOrderMode; enabled: boolean } | null> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: { settings: true },
@@ -249,7 +256,7 @@ export async function getRookieDraftOrderConfig(
   const config = settings.rookie_draft_order as { mode?: string; enabled?: boolean } | undefined
   if (!config) return null
   return {
-    mode: (config.mode === 'reverse_max_pf' ? 'reverse_max_pf' : 'worst_to_first') as RookieDraftOrderMode,
+    mode: config.mode === 'reverse_max_pf' || isSpecialRookieOrderMode(config.mode) ? config.mode : 'worst_to_first',
     enabled: Boolean(config.enabled),
   }
 }

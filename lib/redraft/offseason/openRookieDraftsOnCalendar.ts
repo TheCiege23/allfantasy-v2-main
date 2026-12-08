@@ -270,7 +270,9 @@ export async function openDynastyRookieDraftsOnCalendar(options: {
         message: `${
           created.orderSource === 'lottery'
             ? `The ${created.season} rookie draft has been created and its order set by the weighted lottery.`
-            : `The ${created.season} rookie draft has been created.`
+            : created.orderSource === 'nba_lottery'
+              ? `The ${created.season} rookie draft has been created and its order set by the NBA-style ball lottery.`
+              : `The ${created.season} rookie draft has been created.`
         } ${
           startsAt
             ? `It starts by itself on ${describeRookieDraftStart(startsAt)}. Set your queue before then, or Auto-pick picks for you when your clock runs out.`

@@ -20,6 +20,7 @@ import {
   type RolloverHousekeepingResult,
 } from '@/lib/redraft/offseason/dynastyRolloverHousekeeping'
 import { readLiveRookieOrderSettings } from '@/lib/rookie-order/liveRookieOrderService'
+import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
 import { automaticRookieOrderMethod } from '@/lib/rookie-order/automaticRookieOrder'
 import { readDuesTracker } from '@/lib/core-app/commissioner/health'
 import { readTaxiMaxYears } from '@/lib/taxi/taxiMaxYears'
@@ -130,7 +131,7 @@ export async function readDynastyRolloverView(
     { userId: league.userId ?? null, settings: league.settings, leagueType: league.leagueType, bestBallMode: league.bestBallMode },
     { configMethod: method },
   ).catch(() => 'reverse_standings' as const)
-  const source: RookieOrderSource =
+  const source: RookieOrderSource = activeSpecialRookieOrder(league.settings) ?? (
     method === 'weighted_lottery'
       ? 'lottery'
       : live.enabled && finalOrderSaved
@@ -142,6 +143,7 @@ export async function readDynastyRolloverView(
             : automatic === 'reverse_standings'
               ? 'standings'
               : 'commissioner'
+  )
 
   // Taxi: what the start will move, or — once it has run — what it moved.
   let toBench = 0

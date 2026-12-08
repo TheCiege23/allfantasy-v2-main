@@ -84,4 +84,18 @@ describe('legacy rookie draft order, on the Draft tab', () => {
     await r.findByText(translations.es['lsEd.dr.rookieAutoPlan']!)
     expect(r.container.textContent).not.toContain('AF Commissioner is required to order')
   })
+
+  it.each([
+    ['Consolation Bracket Finish', 'consolation_finish'],
+    ['Draft Wheel', 'draft_wheel'],
+    ['NBA-style Ball Lottery', 'nba_lottery'],
+  ])('previews and saves %s from More order options', async (label, mode) => {
+    const calls = stub({ supportsSpecialOrders: true })
+    const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
+    fireEvent.click(await r.findByText('More order options'))
+    fireEvent.click(r.getByRole('radio', { name: new RegExp(label) }))
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith('?mode=' + mode))).toBe(true))
+    fireEvent.click(r.getByText(translations.en['draft.saveRookieSettings']))
+    await waitFor(() => expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ mode, enabled: true }))
+  })
 })
