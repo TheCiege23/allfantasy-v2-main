@@ -115,3 +115,26 @@ describe('"drafted players only" covers every pickup', () => {
     expect(byId.get('p-kept')).toMatchObject({ isEligible: true, projectedCostRound: 3 })
   })
 })
+
+describe('Pirate Keeper eligibility', () => {
+  it.each([true, false])('uses the commissioner rule when stolen players can be kept is %s', async (stolenPlayersCanBeKept) => {
+    m.leagueFindFirst.mockResolvedValue({
+      id: 'L1', leagueType: 'keeper', leagueVariant: 'pirate',
+      keeperCostSystem: 'round_based', keeperWaiverAllowed: true,
+      settings: { conceptRules: { extensions: { pirate: { stolenPlayersCanBeKept } } } },
+    })
+    m.rosterFindMany.mockResolvedValue([
+      { id: 'roster-a', players: [
+        rosterPlayer('p-early', 'Early Pick', 'RB', 'pirate'),
+        rosterPlayer('p-kept', 'Kept Once', 'WR', 'trade'),
+        rosterPlayer('p-return', 'Return Player', 'TE', 'pirate_trade'),
+      ] },
+    ])
+
+    const byId = new Map((await computeKeeperEligibility('L1', 'season-1')).map((row) => [row.playerId, row]))
+    expect(byId.get('p-early')?.isEligible).toBe(stolenPlayersCanBeKept)
+    if (!stolenPlayersCanBeKept) expect(byId.get('p-early')?.ineligibleReason).toBe('pirate_steal_not_keepable')
+    expect(byId.get('p-kept')?.isEligible).toBe(true)
+    expect(byId.get('p-return')?.isEligible).toBe(true)
+  })
+})

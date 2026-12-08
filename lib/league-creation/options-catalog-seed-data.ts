@@ -1,3 +1,4 @@
+import { PIRATE_TEAM_COUNT_OPTIONS } from '@/lib/pirate/creation'
 import { DYNASTY_TEAM_COUNTS, REDRAFT_TEAM_COUNTS, capToRealLeague } from '@/lib/league/teamCountLimits'
 import { getZombieCreationTeamCounts } from '@/lib/zombie/creationPolicy'
 import type { SupportedSport } from '@/lib/create-league-v2/state'
@@ -155,7 +156,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
   sports: ALL_SPORTS,
   allowedSportsByConcept: {
     redraft: ALL_SPORTS,
-    pirate: ['NFL', 'NBA', 'MLB', 'NHL'],
+    pirate: ALL_SPORTS,
     dynasty: ALL_SPORTS,
     keeper: ALL_SPORTS,
     best_ball: ALL_SPORTS,
@@ -185,7 +186,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     // Mock drafts are not a league: every league's draft room has its own mock draft, so
     // `mock_draft` is not offered at create (it only ever built a real snake draft).
     redraft: ['snake', 'linear', 'auction', 'offline', 'auto'],
-    pirate: ['snake', 'linear', 'auction', 'offline', 'auto'],
+    pirate: ['snake', 'auction', 'offline', 'auto'],
     dynasty: ['snake', 'linear', 'auction', 'offline', 'auto'],
     keeper: ['snake', 'linear', 'auction', 'slow_draft', 'offline', 'auto', 'team'],
     best_ball: ['snake', 'linear', 'auction', 'offline', 'auto'],
@@ -217,6 +218,9 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       NBA: ['nba_points'],
       MLB: ['mlb_points'],
       NHL: ['nhl_points'],
+      NCAAF: ['ncaaf_half_ppr', 'ncaaf_ppr', 'ncaaf_standard'],
+      NCAAB: ['ncaab_points'],
+      SOCCER: ['soc_points'],
     },
     dynasty: {
       NFL: ['fb_half_ppr', 'fb_ppr', 'fb_superflex', 'fb_espn_ppr', 'fb_sleeper_ppr', 'fb_standard'],
@@ -334,12 +338,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       NCAAB: UNIVERSAL_CREATE_TEAM_COUNTS,
       SOCCER: UNIVERSAL_CREATE_TEAM_COUNTS,
     },
-    pirate: {
-      NFL: [4, 6, 8, 10, 12, 14, 16],
-      NBA: [4, 6, 8, 10, 12, 14, 16],
-      MLB: [4, 6, 8, 10, 12, 14, 16],
-      NHL: [4, 6, 8, 10, 12, 14, 16],
-    },
+    pirate: PIRATE_TEAM_COUNT_OPTIONS,
     dynasty: {
       NFL: DYNASTY_CREATE_TEAM_COUNTS,
       NBA: DYNASTY_CREATE_TEAM_COUNTS,

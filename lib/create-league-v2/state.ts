@@ -1,3 +1,4 @@
+import type { PirateNativeBaseFormat } from '@/lib/pirate/creation'
 /**
  * Create League v2 — client-side state shape (concept-first unified flow).
  *
@@ -151,6 +152,7 @@ export function getDefaultKeeperSetup(sport?: string | null): KeeperSetupState {
 }
 
 export interface CreateLeagueV2State {
+  pirateBaseFormat?: PirateNativeBaseFormat
   creationMode: CreateMode
   /** Null until the user explicitly picks a league concept (concept-first). */
   leagueType: LeagueTypeId | null

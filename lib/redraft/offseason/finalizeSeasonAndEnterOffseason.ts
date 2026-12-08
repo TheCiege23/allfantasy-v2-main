@@ -1,3 +1,4 @@
+import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
 import { finalizeRotoSeason, type RotoFinalizeResult } from './finalizeRotoSeason'
 import { triggerCommissionerRatingPrompt } from '@/lib/commissioner/CommissionerRatingTrigger'
 /**
@@ -67,7 +68,7 @@ export async function finalizeSeasonAndEnterOffseason(input: {
   actorUserId: string
   tiebreakerRosterId?: string
 }): Promise<FinalizeSeasonResult> {
-  const leagueScoring=await prisma.league.findUnique({where:{id:input.leagueId},select:{settings:true,leagueType:true,bestBallMode:true,isDynasty:true,sport:true}})
+  const leagueScoring=await prisma.league.findUnique({where:{id:input.leagueId},select:{settings:true,leagueType:true,leagueVariant:true,bestBallMode:true,isDynasty:true,sport:true}})
   // A best ball league with no playoffs ends like roto: its regular-season leader is the champion.
   const isRoto=(leagueScoring?.settings as Record<string,unknown> | null)?.scoring_mode === 'roto' || isBestBallNoPlayoffLeague(leagueScoring)
   const result = isRoto ? await finalizeRotoSeason(input.seasonId,input.actorUserId,input.tiebreakerRosterId) : await finalizeNflRedraftPlayoffRuntimeSeason({
@@ -80,6 +81,26 @@ export async function finalizeSeasonAndEnterOffseason(input: {
   }
 
   const alreadyFinalized = 'alreadyFinalized' in result && result.alreadyFinalized === true
+
+  const pirate = leagueScoring && isPirateLeague(leagueScoring)
+  if (pirate && readPirateRules(leagueScoring.settings).playoffClaims) {
+    const { seedPirateClaims, maintainPirateClaims } = await import('@/lib/pirate/service')
+    await seedPirateClaims(input.leagueId)
+    await maintainPirateClaims({ leagueId: input.leagueId })
+    const pending = await prisma.pirateClaim.findFirst({
+      where: { seasonId: input.seasonId, playoffMatchupId: { not: null },
+        status: { in: ['awaiting_selection', 'pending', 'countered', 'queued', 'processing'] } },
+      select: { id: true },
+    })
+    if (pending) {
+      return {
+        ok: true, alreadyFinalized, championRosterId: 'championRosterId' in result ? result.championRosterId : null,
+        runnerUpRosterId: 'runnerUpRosterId' in result ? result.runnerUpRosterId : null,
+        offseasonEntered: false, offseasonSnapshotId: null, keeperOffseasonTriggered: false,
+        keeperOffseasonCompleted: false, result,
+      }
+    }
+  }
 
   let offseasonEntered = false
   let offseasonSnapshotId: string | null = null
@@ -143,7 +164,7 @@ export async function finalizeSeasonAndEnterOffseason(input: {
     const keeperEligible =
       !!leagueMeta && (supportsKeeperDeclarations(leagueMeta.leagueType) || leagueMeta.isDynasty === true)
 
-    if (keeperEligible && !alreadyFinalized) {
+    if (keeperEligible && (!alreadyFinalized || (pirate && offseasonEntered))) {
       keeperOffseasonTriggered = true
       /*
        * 🛑 THIS WAS NOT AWAITED, "SO IT WOULD NOT HOLD THE CALLER OPEN". It is the call that creates

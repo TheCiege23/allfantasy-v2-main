@@ -69,3 +69,18 @@ html[data-mode='light'] .pr{
 .pr .pr-banner{background-color:var(--pr-surface2);background-image:linear-gradient(90deg,var(--pr-scrim),color-mix(in srgb,var(--pr-scrim) 55%,transparent)),url('/images/league-types/pirate-hero.png');background-size:cover;background-position:center 55%;color:var(--pr-on-art);border:1px solid var(--pr-gold-line)}
 .pr .pr-banner .pr-on-art{color:var(--pr-on-art)}
 .pr .pr-banner .pr-banner-gold{color:var(--pr-gold-on-art)}
+
+.pr .pr-player-summary .nls-pavatar {
+  --line2: var(--pr-line2);
+  --surface2: var(--pr-surface2);
+  --text2: var(--pr-text2);
+  width: 36px;
+  height: 36px;
+}
+.pr-pirate-deck { container-type: inline-size; }
+@media (horizontal-viewport-segments: 2) {
+  .pr-pirate-deck [role=dialog][aria-modal=true] {
+    inset-inline-start: env(viewport-segment-left 1 0, 0px);
+    inset-inline-end: max(0px, calc(100vw - env(viewport-segment-right 1 0, 100vw)));
+  }
+}

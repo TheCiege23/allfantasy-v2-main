@@ -1,3 +1,4 @@
+import { PIRATE_TEAM_COUNT_OPTIONS, PIRATE_DEFAULT_TEAM_COUNT } from '@/lib/pirate/creation'
 import { capToRealLeague } from '@/lib/league/teamCountLimits'
 import { checkNewLeaguePlayerSupply } from '@/lib/league-creation/playerSupply'
 import { getZombieCreationTeamCounts, ZOMBIE_DEFAULT_MANAGERS } from '@/lib/zombie/creationPolicy'
@@ -213,6 +214,7 @@ function listedTeamCountOptions(
   soccerPipeline?: 'mls' | 'euro' | null
 ): number[] {
   if (leagueType === 'zombie') return getZombieCreationTeamCounts(sport)
+  if (leagueType === 'pirate') return [...PIRATE_TEAM_COUNT_OPTIONS[sport]]
   const catalog = getClientLeagueCreateOptionsCatalog()
   const seeded = catalog?.teamCountOptionsByConceptSport?.[leagueType]?.[sport]
   if (Array.isArray(seeded) && seeded.length > 0) {
@@ -249,6 +251,7 @@ export function getDefaultTeamCount(
 ): number {
   const opts = getTeamCountOptions(sport, leagueType, soccerPipeline)
   if (leagueType === 'zombie') return ZOMBIE_DEFAULT_MANAGERS
+  if (leagueType === 'pirate' && opts.includes(PIRATE_DEFAULT_TEAM_COUNT[sport])) return PIRATE_DEFAULT_TEAM_COUNT[sport]
   if (opts.length === 0) return 12
   // Survivor starts at 16 managers (four tribes of four) when offered, else its smallest cast.
   if (leagueType === 'survivor') return opts.includes(16) ? 16 : opts[0]!

@@ -172,13 +172,13 @@ export function PlayoffsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSettin
               onChange={(e) => {
                 const v = Number(e.target.value)
                 setPlayoffTeams(v)
-                const locked = !hasAfCommissionerSub && v !== ctx.league.playoffTeams && oddPlayoffFieldNeedsAfCommissioner(ctx.league.leagueType, v)
+                const locked = !hasAfCommissionerSub && v !== ctx.league.playoffTeams && oddPlayoffFieldNeedsAfCommissioner(ctx.league.leagueType, v, ctx.league.leagueVariant)
                 if (!locked && e.target.value !== '' && e.target.validity.valid && Number.isInteger(v)) queuePatch({ playoffTeams: v })
               }}
               className="w-full rounded-xl border border-white/[0.10] bg-black/25 px-3 py-2 text-sm text-white disabled:opacity-50"
             />
           </label>
-          {!hasAfCommissionerSub && playoffTeams !== ctx.league.playoffTeams && oddPlayoffFieldNeedsAfCommissioner(ctx.league.leagueType, playoffTeams) ? (
+          {!hasAfCommissionerSub && playoffTeams !== ctx.league.playoffTeams && oddPlayoffFieldNeedsAfCommissioner(ctx.league.leagueType, playoffTeams, ctx.league.leagueVariant) ? (
             <p className="mt-1 text-[11px] text-amber-200" data-testid="playoff-teams-odd-locked">
               {`A ${playoffTeams}-team playoff field is part of AF Commissioner. Not saved — choose an even number, or `}
               <a href={upgradePathForPlan('af_commissioner')} className="font-bold underline">upgrade</a>.

@@ -1,9 +1,40 @@
+export const PIRATE_PROTECTION_MIN = 2
+export const PIRATE_PROTECTION_MAX = 5
+export const PIRATE_CLAIM_TIMINGS = ['after_matchup', 'before_matchup'] as const
+export type PirateClaimTiming = (typeof PIRATE_CLAIM_TIMINGS)[number]
+
+export function isPirateClaimTiming(value: unknown): value is PirateClaimTiming {
+  return PIRATE_CLAIM_TIMINGS.some((timing) => timing === value)
+}
+
+export const PIRATE_TRADE_POLICIES = ['protected_only', 'open', 'disabled'] as const
+export type PirateTradePolicy = (typeof PIRATE_TRADE_POLICIES)[number]
+
+export function isPirateTradePolicy(value: unknown): value is PirateTradePolicy {
+  return PIRATE_TRADE_POLICIES.some((policy) => policy === value)
+}
+
+export function isPirateProtectionLimit(value: number, previous?: number): boolean {
+  return Number.isInteger(value) && (value === previous ||
+    (value >= PIRATE_PROTECTION_MIN && value <= PIRATE_PROTECTION_MAX))
+}
+
+export function pirateClaimsEnabled(week: number, playoffStartWeek: number, rules: Pick<PirateRules, 'playoffClaims'>): boolean {
+  return week < playoffStartWeek || rules.playoffClaims
+}
+
 export type PirateRules = {
   protectionLimit: number
   claimHours: number
   selectionHours: number
   overflowGraceHours: number
   playoffClaims: boolean
+  tradePolicy: PirateTradePolicy
+  claimTiming: PirateClaimTiming
+  recoveryProtection: boolean
+  stolenPlayersCanBeKept: boolean
+  weeklyCommissionerSummary: boolean
+  forfeitIllegalLineup: boolean
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -28,11 +59,18 @@ export function readPirateRules(settings: unknown): PirateRules {
   const direct = record(root.pirate)
   const merged = { ...direct, ...setup, ...rules }
   return {
+    // Honor protection limits that were valid before the 2–5 creation and edit rule.
     protectionLimit: boundedInteger(merged.protectionLimit, 3, 1, 10),
     claimHours: boundedInteger(merged.claimHours, 24, 1, 72),
     selectionHours: boundedInteger(merged.selectionHours, 24, 1, 72),
     overflowGraceHours: boundedInteger(merged.overflowGraceHours, 24, 0, 72),
     playoffClaims: merged.playoffClaims === true,
+    tradePolicy: isPirateTradePolicy(merged.tradePolicy) ? merged.tradePolicy : 'protected_only',
+    claimTiming: isPirateClaimTiming(merged.claimTiming) ? merged.claimTiming : 'after_matchup',
+    recoveryProtection: merged.recoveryProtection === true,
+    stolenPlayersCanBeKept: merged.stolenPlayersCanBeKept !== false,
+    weeklyCommissionerSummary: merged.weeklyCommissionerSummary === true,
+    forfeitIllegalLineup: merged.forfeitIllegalLineup !== false,
   }
 }
 

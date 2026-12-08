@@ -1,3 +1,4 @@
+import { readNativePirateBase } from '@/lib/pirate/creation'
 /**
  * Which `PlayerValueSnapshot` book a league should be priced against.
  *
@@ -220,7 +221,7 @@ export function leagueVariantFor(
 ): { superflex: boolean; dynasty: boolean; keeper: boolean; keeperShare: number | null } {
   const s = (settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {}) as Record<string, unknown>
   const positions = lineupEntriesFromSettings(s)
-  const type = (resolveLeagueConcept(settings, leagueType) ?? '').toLowerCase()
+  const type = (readNativePirateBase(settings) ?? resolveLeagueConcept(settings, leagueType) ?? '').toLowerCase()
   const confirmed = readConfirmedLeagueConcept(settings) != null
   /*
    * 🛑 A SPECIALTY FORMAT SITS ON A BASE, AND THE CONCEPT IS SINGLE-SELECT (2026-09-25). Confirming

@@ -170,6 +170,14 @@ export function pickWaiverHeadlineStats(stats: unknown): Record<string, unknown>
 
 /** Format stored results separately from projections or estimated fantasy value. */
 export function formatStoredPlayerSeasonStats(sport: string, raw: unknown, max = 3): string[] {
+  return formatHeadlineStats(sport, raw, max, 'season')
+}
+
+export function formatStoredPlayerWeekStats(sport: string, raw: unknown, max = 3): string[] {
+  return formatHeadlineStats(sport, raw, max, 'week')
+}
+
+function formatHeadlineStats(sport: string, raw: unknown, max: number, period: 'season' | 'week'): string[] {
   const lines = HEADLINE_STATS[sport.toUpperCase()]
   if (!lines || max <= 0) return []
   const stats = sharedStatsRecord(raw)
@@ -190,18 +198,19 @@ export function formatStoredPlayerSeasonStats(sport: string, raw: unknown, max =
     const parts = (line.sum ?? [line.keys]).map(firstNumber).filter((value): value is number => value !== null)
     if (!parts.length) continue
     let value = parts.reduce((sum, part) => sum + part, 0)
-    if (line.perGame) {
+    if (line.perGame && period === 'season') {
       if (games == null || games <= 0) continue
       value /= games
     }
     // Leave the space for the player's meaningful categories.
     if (value === 0) continue
     const formatted = formatNumber(value, line.digits ?? 0)
-    if (formatted != null) out.push(line.label + ' ' + formatted)
+    const label = period === 'week' ? line.label.replace(/\/G$/, '') : line.label
+    if (formatted != null) out.push(label + ' ' + formatted)
     if (out.length >= max) break
   }
   const recordedSeason = stats.recordedSeason
-  if (out.length && typeof recordedSeason === 'string' && /^\d{4}(?:–\d{2})?$/.test(recordedSeason)) {
+  if (period === 'season' && out.length && typeof recordedSeason === 'string' && /^\d{4}(?:–\d{2})?$/.test(recordedSeason)) {
     out[0] += ' (' + recordedSeason + ')'
   }
   return out

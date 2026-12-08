@@ -74,7 +74,7 @@ export const DRAFT_TYPES_BY_LEAGUE_FORMAT: Record<DraftMatrixLeagueFormatId, rea
   best_ball: DRAFT_TYPES_STANDARD,
   // No linear for Guilly (owner, 2026-12-02).
   guillotine: ['snake', 'auction'],
-  pirate: DRAFT_TYPES_REDRAFT,
+  pirate: ['snake', 'auction'],
   survivor: DRAFT_TYPES_SURVIVOR,
   tournament: DRAFT_TYPES_STANDARD,
   devy: ['devy_snake', 'devy_linear', 'devy_auction'],
@@ -95,7 +95,7 @@ export const SUPPORTED_SPORTS_BY_LEAGUE_FORMAT: Record<DraftMatrixLeagueFormatId
   keeper: ALL_SPORTS,
   best_ball: BEST_BALL_SPORTS,
   guillotine: ALL_SPORTS,
-  pirate: ['NFL', 'NBA', 'MLB', 'NHL'],
+  pirate: ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'],
   survivor: SURVIVOR_ELIGIBLE_SPORTS,
   tournament: ALL_SPORTS,
   devy: ['NFL', 'NCAAF', 'NBA', 'NCAAB'],

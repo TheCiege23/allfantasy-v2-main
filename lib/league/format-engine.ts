@@ -173,7 +173,7 @@ const FORMAT_REGISTRY: Record<LeagueFormatId, LeagueFormatDefinition> = {
     id: 'pirate',
     label: 'Pirate League',
     description: 'Win a head-to-head matchup and claim one unprotected player from your opponent.',
-    supportedSports: ['NFL', 'NBA', 'MLB', 'NHL'],
+    supportedSports: ALL_SPORTS,
     defaultRosterMode: 'redraft',
     draftTypes: [...DRAFT_TYPES_BY_LEAGUE_FORMAT.pirate] as LeagueDraftTypeId[],
     defaultModifiers: [],

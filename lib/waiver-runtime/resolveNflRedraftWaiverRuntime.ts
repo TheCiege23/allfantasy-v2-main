@@ -3,7 +3,7 @@ import { findSportsPlayerByLeagueId } from '@/lib/player-identity/findSportsPlay
 import { identityWhereForLeagueId } from '@/lib/player-identity/externalIdNamespace'
 import { prisma } from '@/lib/prisma'
 import { WAIVER_RUN_IN_PROGRESS_MESSAGE, withLeagueWaiverLock } from '@/lib/waiver-wire/leagueWaiverLock'
-import { assertNotReservedByPirateClaim } from '@/lib/pirate/claimReservation'
+import { assertPirateDropAllowed } from '@/lib/pirate/claimReservation'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { resolveCanonicalLeagueRules } from '@/lib/league-runtime'
 import type { CanonicalLeagueRuntimeEvent } from '@/lib/league-runtime/leagueRuntimeEvents'
@@ -454,7 +454,7 @@ async function applyProcessResult(input: {
     const meta = playerMetaForResult(input.state, result.addPlayerId)
     await prisma.$transaction(async (tx) => {
       if (result.dropPlayerId) {
-        await assertNotReservedByPirateClaim(tx, result.rosterId, result.dropPlayerId)
+        await assertPirateDropAllowed(tx, result.rosterId, result.dropPlayerId)
         const drop = await tx.redraftRosterPlayer.updateMany({
           where: { rosterId: result.rosterId, playerId: result.dropPlayerId, droppedAt: null },
           data: { droppedAt: new Date() },
@@ -664,7 +664,7 @@ async function addNflRedraftFreeAgentLocked(
   await prisma.$transaction(async (tx) => {
     await assertStealThreeWaiverHoldCleared(tx, season.leagueId, move.addPlayerId)
     if (move.dropPlayerId) {
-      await assertNotReservedByPirateClaim(tx, move.rosterId, move.dropPlayerId)
+      await assertPirateDropAllowed(tx, move.rosterId, move.dropPlayerId)
       const drop = await tx.redraftRosterPlayer.updateMany({
         where: { rosterId: move.rosterId, playerId: move.dropPlayerId, droppedAt: null },
         data: { droppedAt: new Date() },

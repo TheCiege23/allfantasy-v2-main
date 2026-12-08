@@ -219,6 +219,7 @@ import { ImportedGuillyChopCard } from '@/components/league/ImportedGuillyChopCa
 import { DynastyHome } from './tabs/DynastyHome'
 import { SurvivorHome } from '@/components/survivor/SurvivorHome'
 import { PirateHome } from '@/components/pirate/PirateHome'
+import { PirateWeekSummary } from '@/components/pirate/PirateWeekSummary'
 import { SurvivorLeagueDeepLinkPanel } from '@/components/survivor/SurvivorLeagueDeepLinkPanel'
 import { SurvivorFirstEntryModal } from '@/components/survivor/SurvivorFirstEntryModal'
 import { SurvivorIdolRevealModal } from '@/components/survivor/SurvivorIdolRevealModal'
@@ -2832,6 +2833,7 @@ function LeagueTabRouter({
       const imported = importedWhatsNext != null
       const stakesFormat = imported ? null : stakesFormatFor(selectedLeague)
       const plainRedraft = isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null
+      const pirate = !imported && (selectedLeague.leagueType === 'pirate' || selectedLeague.leagueVariant === 'pirate')
       return oneLeagueHome(
         <NflRedraftLeagueHomeDashboard
           league={selectedLeague}
@@ -2848,7 +2850,7 @@ function LeagueTabRouter({
           imported={imported}
           formatRows={tabDefs.filter((item) => SIMPLE_HOME_FORMAT_TABS.has(item.id))}
           formatSlot={stakesFormat ? <LeagueStakesCard leagueId={leagueId} format={stakesFormat} onSelectTab={onSelectTab} /> : null}
-          nextSlot={plainRedraft && !imported ? undefined : whatsNext}
+          nextSlot={pirate ? <PirateWeekSummary leagueId={leagueId} onSelectTab={onSelectTab} /> : plainRedraft && !imported ? undefined : whatsNext}
         />,
       )
     }

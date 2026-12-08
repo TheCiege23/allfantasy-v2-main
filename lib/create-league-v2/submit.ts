@@ -175,7 +175,9 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     }
   }
 
-  if (lt === 'keeper' && state.keeper) {
+  if (lt === 'pirate') conceptSetup.pirate = { baseFormat: state.pirateBaseFormat ?? 'redraft' }
+
+  if (lt === 'keeper' || (lt === 'pirate' && state.pirateBaseFormat === 'keeper')) {
     const k = state.keeper ?? getDefaultKeeperSetup()
     conceptSetup.keeper_max_keepers = k.keeperMaxKeepers
     conceptSetup.keeperMaxKeepers = k.keeperMaxKeepers

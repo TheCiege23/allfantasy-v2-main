@@ -89,7 +89,7 @@ export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]
       return none
     }
   }
-  const [saves, redraftSaves, claims, redraftClaims, trades, redraftTrades] = await Promise.all([
+  const [saves, redraftSaves, claims, redraftClaims, trades, redraftTrades, pirateActions] = await Promise.all([
     safe(async () =>
       (
         await prisma.afRosterMoveHistory.groupBy({
@@ -151,12 +151,23 @@ export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]
           ),
         )
       : none,
+    redraftIds.length
+      ? safe(async () => (await prisma.redraftLeagueTransaction.findMany({
+          where: { leagueId: { in: leagueIds }, rosterId: { in: redraftIds },
+            type: { in: ['pirate_manager_action', 'pirate_ranked_claim'] } },
+          select: { rosterId: true, metadata: true, createdAt: true },
+        })).flatMap(({ rosterId, metadata, createdAt }) => {
+          if (!metadata || typeof metadata !== 'object' || !('actorUserId' in metadata) || typeof metadata.actorUserId !== 'string') return []
+          const saved = 'savedAt' in metadata && typeof metadata.savedAt === 'string' ? new Date(metadata.savedAt) : createdAt
+          return [{ rosterId, actorUserId: metadata.actorUserId, at: at(saved) }]
+        }))
+      : none,
   ])
 
   if (strict && incomplete) return new Map()
   return foldOwnerLastActions(rosters, {
     byActor: strict ? [...saves, ...claims, ...trades] : [...saves, ...claims],
-    byRedraftActor: redraftSaves,
+    byRedraftActor: [...redraftSaves, ...pirateActions],
     owned: strict ? none : trades,
     ownedRedraft: [...redraftClaims, ...redraftTrades],
   })

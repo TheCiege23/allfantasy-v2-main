@@ -213,7 +213,7 @@ export async function finalizeRedraftTrade(
       }
       if (pirateLeague) await assertPirateTradeAllowed(proposal.leagueId, (proposal.assets ?? []).map((asset) => ({
         fromRosterId: asset.fromRosterId, assetType: asset.assetType, playerId: asset.playerId,
-      })), tx)
+      })), tx, undefined, { settle: true })
       // 🛑 THE CAP CHECK THAT DECIDES, ON THE SETTLEMENT'S OWN TRANSACTION.
       //
       // The only cap check used to be the one above, run before this transaction existed. Anything

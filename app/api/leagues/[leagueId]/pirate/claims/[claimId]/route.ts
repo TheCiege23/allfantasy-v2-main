@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { respondToPirateClaim, selectPirateClaim } from '@/lib/pirate/service'
+import { passPirateClaim, respondToPirateClaim, selectPirateClaim } from '@/lib/pirate/service'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,6 +15,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
   if (!claim) return NextResponse.json({ error: 'Claim not found' }, { status: 404 })
   const body = await req.json().catch(() => ({})) as Record<string, unknown>
   try {
+    if (body.action === 'pass') {
+      return NextResponse.json({ claim: await passPirateClaim({ claimId, actorUserId }) })
+    }
     if (body.action === 'select') {
       if (typeof body.playerId !== 'string') throw new Error('Choose a player to claim.')
       const result = await selectPirateClaim({
