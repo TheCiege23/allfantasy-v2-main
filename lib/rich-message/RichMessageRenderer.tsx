@@ -42,7 +42,7 @@ function GifFigure({ gif, onImageClick }: { gif: SafeGif; onImageClick?: (url: s
   return (
     <figure className="m-0">
       <Image
-        src={gif.previewUrl || gif.url}
+        src={gif.url}
         alt={gif.title || "GIF"}
         width={800}
         height={600}

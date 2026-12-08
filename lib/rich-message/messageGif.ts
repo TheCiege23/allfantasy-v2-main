@@ -63,7 +63,7 @@ export function readSafeGif(meta: RichMeta, messageType?: string | null, body?: 
     const url = isAllowedGifUrl(g.url) ? g.url : isAllowedGifUrl(g.previewUrl) ? g.previewUrl : null
     if (!url) continue
     const preview = isAllowedGifUrl(g.previewUrl) ? g.previewUrl : url
-    const provider = gifProviderForUrl(preview) ?? gifProviderForUrl(url)
+    const provider = gifProviderForUrl(url) ?? gifProviderForUrl(preview)
     if (!provider) continue
     return { previewUrl: preview, url, title: g.title, provider }
   }

@@ -61,6 +61,17 @@ describe('the drawer renders both shapes, with the right credit', () => {
     expect(screen.queryByText(/GIPHY/)).toBeNull()
   })
 
+  it('uses the animated source after sending instead of the search thumbnail', () => {
+    const title = 'Animated cheer'
+    const preview = 'https://media2.giphy.com/media/x/still.jpg'
+    const metadata = { gif: { url: GIPHY, previewUrl: preview, title } }
+    const drawer = render(<RichMessage metadata={metadata} />)
+    expect(drawer.getByAltText(title).getAttribute('src')).toBe(GIPHY)
+    drawer.unmount()
+    const messages = render(<RichMessageRenderer message={platformMessage({ body: '🎬 GIF', metadata })} />)
+    expect(messages.getByAltText(title).getAttribute('src')).toBe(GIPHY)
+  })
+
   it('renders a type-gif row from /messages', () => {
     render(<RichMessage metadata={null} messageType="gif" body={GIPHY} />)
     expect(screen.getByAltText('GIF').getAttribute('src')).toBe(GIPHY)
