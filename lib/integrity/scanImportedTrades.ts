@@ -117,19 +117,64 @@ export async function scanYahooTradeHistory(leagueId: string, now: Date, deadlin
   let attempted = 0
   for (const id of ids) {
     if (attempted >= 3 || Date.now() >= deadline) break
-    const key = importedTradeScanMarkerKey(leagueId, id, 'yahoo')
-    if (await prisma.automationLock.findUnique({ where: { lockKey: key }, select: { lockKey: true } })) continue
-    if (!(await readCompletedYahooTrade(leagueId, id)) || !(await defaultDeps.claim(key))) continue
-    attempted++
-    try {
-      const outcome = await scanTradeForCollusion(leagueId, id, { kind: 'provider', provider: 'yahoo', providerTradeId: id, completed: true })
-      // A temporarily missing Yahoo player mapping or valuation can be repaired by a later sync.
-      if (outcome.valuation?.status === 'priced') scanned++
-      else await defaultDeps.release(key)
-    } catch (error) {
-      await defaultDeps.release(key)
-      throw error
-    }
+    const result = await reviewYahooArchiveTrade(leagueId, id)
+    if (result === 'priced' || result === 'unpriced') attempted++
+    if (result === 'priced') scanned++
   }
   return scanned
+}
+
+async function reviewYahooArchiveTrade(leagueId: string, id: string) {
+  const key = importedTradeScanMarkerKey(leagueId, id, 'yahoo')
+  if (await prisma.automationLock.findUnique({ where: { lockKey: key }, select: { lockKey: true } })) return 'alreadyReviewed' as const
+  if (!(await readCompletedYahooTrade(leagueId, id))) return 'unverified' as const
+  if (!(await defaultDeps.claim(key))) return 'alreadyReviewed' as const
+  try {
+    const outcome = await scanTradeForCollusion(leagueId, id, { kind: 'provider', provider: 'yahoo', providerTradeId: id, completed: true })
+    if (outcome.valuation?.status === 'priced') return 'priced' as const
+    await defaultDeps.release(key)
+    return 'unpriced' as const
+  } catch (error) {
+    await defaultDeps.release(key)
+    throw error
+  }
+}
+
+export type YahooArchiveCursor = { at: string; id: string }
+type ArchivedTrade = { atMs: bigint; id: string }
+const YAHOO_ARCHIVE_BATCH = 6
+
+/** Page verified provider IDs, not player rows, so the same trade cannot crowd out a batch. */
+export async function reviewYahooTradeArchive(
+  leagueId: string, start: Date, end: Date, cursor: YahooArchiveCursor | null, deadline = Date.now() + 6000,
+) {
+  const afterMs = BigInt((cursor ? new Date(cursor.at) : end).getTime())
+  const key = cursor?.id ?? ''
+  const rows = await prisma.$queryRaw<ArchivedTrade[]>`
+    WITH candidates AS (
+      SELECT payload->>'yahooTransactionId' AS id, (extract(epoch FROM max("createdAt")) * 1000)::bigint AS "atMs"
+      FROM dw_transaction_facts
+      WHERE "leagueId" = ${leagueId} AND type = 'trade' AND "createdAt" >= ${start} AND "createdAt" <= ${end}
+        AND jsonb_typeof(payload->'yahooTransactionId') = 'string'
+        AND length(payload->>'yahooTransactionId') BETWEEN 1 AND 128
+      GROUP BY payload->>'yahooTransactionId'
+    )
+    SELECT id, "atMs" FROM candidates
+    WHERE ("atMs" < ${afterMs} OR ("atMs" = ${afterMs} AND id > ${key}))
+    ORDER BY "atMs" DESC, id ASC LIMIT ${YAHOO_ARCHIVE_BATCH + 1}
+  `
+  const result = { priced: 0, alreadyReviewed: 0, unverified: 0, unpriced: 0, failed: 0, next: null as YahooArchiveCursor | null }
+  let examined = 0
+  for (const { id, atMs } of rows.slice(0, YAHOO_ARCHIVE_BATCH)) {
+    if (examined > 0 && Date.now() > deadline) break
+    try {
+      result[await reviewYahooArchiveTrade(leagueId, id)]++
+    } catch {
+      result.failed++
+    }
+    examined++
+    result.next = { at: new Date(Number(atMs)).toISOString(), id }
+  }
+  if (examined === rows.length) result.next = null
+  return result
 }

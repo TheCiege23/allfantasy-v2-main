@@ -24,13 +24,14 @@ const round = (value: number) => Math.round(value * 100) / 100
 
 export function comparePositionScores(
   weeks: readonly number[], totals: Totals, position: string, names: ReadonlyMap<string, string>, mode: 'matchup' | 'totals' | 'elimination',
-  games: readonly ScoreReplayRow[], sample: ReadonlyMap<string, number>,
+  games: readonly ScoreReplayRow[], sample: ReadonlyMap<string, number>, adjustment = 10,
 ) {
+  const modifier = adjustment / 100
   const byTeam = new Map<string, { before: number; after: number }>()
   const possibleBottomChanges: number[] = []
   for (const week of weeks) {
     const scores = [...sample].filter(([id]) => id.startsWith(week + ':')).map(([id, base]) => ({
-      roster: id.slice(String(week).length + 1), before: base, after: round(base + (totals.get(id)?.get(position) ?? 0) * .1),
+      roster: id.slice(String(week).length + 1), before: base, after: round(base + (totals.get(id)?.get(position) ?? 0) * modifier),
     }))
     for (const { roster, before, after } of scores) {
       const row = byTeam.get(roster) ?? { before: 0, after: 0 }
@@ -53,13 +54,14 @@ export function comparePositionScores(
   const teams = [...byTeam].map(([id, row]) => ({
     id, name: names.get(id) ?? 'Team', before: oldRanks.get(id)!, after: newRanks.get(id)!, points: round(row.after - row.before),
   })).sort((a, b) => a.after - b.after || b.points - a.points)
-  const matchup = mode === 'matchup' ? replayScoringWeight(games, .1, (row, side) =>
+  const matchup = mode === 'matchup' ? replayScoringWeight(games, modifier, (row, side) =>
     totals.get(key(row.week, side === 'home' ? row.homeRosterId : row.awayRosterId))?.get(position) ?? 0) : null
   return { position, teams, possibleBottomChanges, matchup: matchup && { before: matchup.beforeSpread, after: matchup.afterSpread, changed: matchup.changedResults } }
 }
 
 /** Shows fixed-lineup examples. It deliberately makes no claim about the later roster or lineup choices. */
-export async function readPositionReplay(db: Prisma.TransactionClient, league: League) {
+export async function readPositionReplay(db: Prisma.TransactionClient, league: League, adjustment = 10) {
+  if (!Number.isInteger(adjustment) || adjustment < -25 || adjustment > 25 || adjustment === 0) return null
   if (!league.sport || !isNativePlatform(league.platform) || readScoringType(league.settings).mode !== 'points') return null
   const format = weeklyFormat(league)
   if (!['head-to-head', 'season-points', 'elimination'].includes(format)) return null
@@ -111,6 +113,6 @@ export async function readPositionReplay(db: Prisma.TransactionClient, league: L
   if (!types.length) return null
   const names = new Map(rosters.map((row) => [row.id, row.teamName || 'Team']))
   const mode = format === 'elimination' ? 'elimination' : format === 'head-to-head' ? 'matchup' : 'totals'
-  return { season: season.season, weeks: weeks.length, mode, options: types.map((position) =>
-    comparePositionScores(weeks, totals, position, names, mode, covered, sample)) }
+  return { season: season.season, weeks: weeks.length, adjustment, mode, options: types.map((position) =>
+    comparePositionScores(weeks, totals, position, names, mode, covered, sample, adjustment)) }
 }

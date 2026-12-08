@@ -22,7 +22,7 @@ import { CommissionerChimmy } from '@/components/core-app/commissioner/Commissio
 import { PublishStandingsToggle } from '@/components/core-app/PublishStandingsToggle'
 import { WaiverOversight } from '@/components/core-app/WaiverOversight'
 import { TopicTip } from '@/components/core-app/TopicTip'
-import type { CommissionerHubResult, CommissionerTile } from '@/lib/core-app/commissionerHub'
+import type { CommissionerHubData, CommissionerHubResult, CommissionerTile } from '@/lib/core-app/commissionerHub'
 import { loadActivityCharts, loadAuditTimeline } from '@/lib/core-app/commissioner/reports'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import {
@@ -73,6 +73,8 @@ import { WeekLineupsBody } from '@/components/core-app/standings/WeekLineupsTabl
 import { hubCopy, hubDateLocale } from '@/lib/core-app/commissionerHubCopy'
 import { HubFold } from '@/components/core-app/commissioner/HubFold'
 import { HubFoldOpener } from '@/components/core-app/commissioner/HubFoldOpener'
+import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
+import { readCommissionerSnapshot } from '@/lib/core-app/commissioner/healthHistory'
 
 /**
  * Screen 38a·9 — Commissioner Hub, the per-league commissioner cockpit.
@@ -301,6 +303,9 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
 
       {/* ── 1 · Urgent work (items 1, 10) ──────────────────────────────── */}
       <TaskCards data={data} language={language} recommendations={league.native && <HubOperations key={league.id + ':parity'} leagueId={league.id} panel="parity" />} />
+      {depthOpen && !unread && <Suspense fallback={<p role="status" className="af-ch-muted">{t('Loading…')}</p>}>
+        <MeasuredCommissionerSnapshot data={data} now={now} />
+      </Suspense>}
       {/*
         ── EVERYTHING BELOW "NEEDS YOU NOW" IS FOLDED, IN FIVE GROUPS ──────────────────────────────
         2026-11-14: each section became one row that opens in place (HubFold); the jump chips and in-page
@@ -682,6 +687,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
 
       <section className="af-ch-grp" aria-labelledby="ch-group-reports-and-history">
         <h2 className="af-ch-group" id="ch-group-reports-and-history">{t('Reports and history')}</h2>
+        {depthOpen && <HubOperations key={league.id + ':automationStatus'} leagueId={league.id} panel="automationStatus" />}
 
         {/* ── 7 · Charts (item 5) — large, so below the working sections ─── */}
         <HubFold id="ch-reports" title={t('League at a glance')}>
@@ -890,6 +896,10 @@ export default CommissionerHub
  * ⚠ A SERVER COMPONENT, SO NOT RENDERING A SECTION IS WHAT KEEPS ITS DATA OFF THE WIRE — nothing
  * here is serialised to the browser unless a client island below it is drawn.
  */
+async function MeasuredCommissionerSnapshot({ data, now }: { data: CommissionerHubData; now: Date }) {
+  return <CommissionerSnapshot key={data.league.id} leagueId={data.league.id} {...await readCommissionerSnapshot(data, now)} />
+}
+
 function HubDepthGate({
   depth,
   id,

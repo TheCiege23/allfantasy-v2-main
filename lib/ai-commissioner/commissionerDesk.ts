@@ -41,6 +41,9 @@ const TOPICS: string[][] = [
   ['renew', 'renewal', 'rollover', 'offseason', 'temporada', 'renovar'],
   ['orphan', 'orphaned', 'manager', 'managers', 'replace', 'huérfano', 'mánager'],
   ['score', 'scores', 'final', 'standings', 'clasificación'],
+  ['activity', 'inactivity', 'quiet', 'follow-up', 'actividad', 'seguimiento'],
+  ['parity', 'poll', 'scoring', 'balance', 'vote', 'voting', 'votación'],
+  ['connected', 'workbook', 'exile', 'prospect', 'zombie', 'tournament', 'conectadas'],
 ]
 
 /** "What needs my attention?" and its kin: every open task is relevant. */
@@ -98,7 +101,7 @@ export function deskAnswer(tasks: readonly DeskTask[]): string | null {
 /** Stable text of the desk, so a cached answer is never served after the desk has changed. */
 export function deskFingerprint(desk: CommissionerDesk | null | undefined): string {
   if (!desk) return ''
-  return [desk.office ?? '', ...desk.tasks.map((t) => t.title)].join('\n')
+  return JSON.stringify([desk.office, desk.tasks.map(({ title, description, action }) => [title, description, action?.href])])
 }
 
 type TaskCandidate = {
@@ -129,18 +132,28 @@ export function buildDeskTasks(tasks: readonly TaskCandidate[], checklist: reado
  * missing is still more than the recap alone, and the answer never claims a source it lacked.
  */
 export async function readCommissionerDesk(leagueId: string, userId: string, now = new Date()): Promise<CommissionerDesk> {
-  const [{ detectLeagueTasks }, { readWeeklyChecklist }, { LeagueOfficeContextProvider }] = await Promise.all([
+  const [{ detectLeagueTasks }, { readWeeklyChecklist }, { LeagueOfficeContextProvider }, { readCommissionerEvidence }] = await Promise.all([
     import('@/lib/commissioner-workspace/taskSources'),
     import('@/lib/commissioner/weeklyChecklistService'),
     import('@/lib/chimmy-context/providers/LeagueOfficeContextProvider'),
+    import('@/lib/core-app/commissioner/evidenceReads'),
   ])
-  const [tasks, checklist, office] = await Promise.all([
+  const [tasks, checklist, office, evidence] = await Promise.all([
     detectLeagueTasks(leagueId, now).catch(() => []),
     readWeeklyChecklist(leagueId, now).catch(() => null),
     new LeagueOfficeContextProvider().load({ userId, leagueId }).catch(() => null),
+    readCommissionerEvidence(leagueId, userId, now).catch(() => null),
   ])
+  const live: DeskTask[] = (evidence?.cards ?? []).map((card) => ({
+    title: card.title,
+    description: card.detail,
+    action: card.action ? { ...card.action, priority: card.severity === 'bad' ? 'critical' : 'elevated' } : null,
+  }))
+  const liveLinks = new Set(live.flatMap(({ action }) => action ? [action.href] : []))
+  const other = evidence?.hasMeasuredActivity ? tasks.filter(({ sourceKey }) => sourceKey !== 'inactive-managers:v1') : tasks
   return {
     office: office?.ok ? office.data?.summary ?? null : null,
-    tasks: buildDeskTasks(tasks, checklist?.applies ? checklist.items : []),
+    tasks: [...live, ...buildDeskTasks(other, checklist?.applies ? checklist.items : [])
+      .filter(({ action }) => !action || !liveLinks.has(action.href))],
   }
 }

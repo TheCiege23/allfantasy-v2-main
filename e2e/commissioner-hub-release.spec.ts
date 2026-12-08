@@ -41,7 +41,7 @@ test.describe('Commissioner Hub release', () => {
   })
 
   test('opens on Needs you and distinguishes a chopped team from an inactive dynasty manager', async ({ page }) => {
-    await page.goto(guide + '?format=guillotine&plan=supreme')
+    await page.goto(guide + '?format=guillotine&plan=supreme', { waitUntil: 'domcontentloaded' })
     const tasks = page.locator('#ch-tasks')
     await expect(tasks.getByRole('heading', { name: 'Needs you now' })).toBeVisible()
     await expect(tasks).toContainText('Nothing needs attention right now.')
@@ -50,7 +50,7 @@ test.describe('Commissioner Hub release', () => {
     await expect(page.getByTestId('hub-fold-ch-members')).toContainText('Active Team')
     await expect(page.getByTestId('hub-fold-ch-members')).not.toContainText('Week Two Team')
 
-    await page.goto(guide + '?format=dynasty&plan=supreme')
+    await page.goto(guide + '?format=dynasty&plan=supreme', { waitUntil: 'domcontentloaded' })
     await expect(tasks).toContainText('Week Two Team')
     await tasks.getByRole('link', { name: 'View manager activity' }).click()
     await expect(page.getByTestId('hub-fold-ch-members')).toHaveAttribute('open', '')
@@ -58,7 +58,7 @@ test.describe('Commissioner Hub release', () => {
   })
 
   test('shows roto standings and explains why there is no matchup schedule check', async ({ page }) => {
-    await page.goto(guide + '?format=roto&plan=supreme')
+    await page.goto(guide + '?format=roto&plan=supreme', { waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('link', { name: 'Roto standings' })).toHaveAttribute('href', /\?view=standings$/)
     await expect(page.locator('#ch-tasks')).not.toContainText('Unequal schedules')
     const health = page.getByTestId('hub-fold-ch-health')
@@ -74,6 +74,66 @@ test.describe('Commissioner Hub release', () => {
     const members = page.getByTestId('hub-fold-ch-members')
     await members.locator(':scope > summary').click()
     await expect(members).toContainText('AF Commissioner')
+  })
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+    test('keeps chart, activity and export controls usable at width ' + viewport.width, async ({ page }) => {
+      await page.setViewportSize(viewport)
+      const today = new Date().toISOString().slice(0, 10)
+      await page.route('**/commissioner-operations?panel=activity', (route) => route.fulfill({ json: {
+        source: 'Recorded manager activity', through: today, inactivityDays: 14,
+        rows: [
+          { id: 'active', name: 'Active Team', state: 'recorded', activeDays: [today], activeWeeks: [], months: {} },
+          { id: 'unknown', name: 'Unknown Team', state: 'unverified', activeDays: [], activeWeeks: [], months: {} },
+        ],
+      } }))
+      await page.goto(guide + '?format=guillotine&plan=supreme', { waitUntil: 'domcontentloaded' })
+      const charts = page.getByTestId('commissioner-visuals')
+      await expect(charts.getByRole('button', { name: /Active Team, week of .+, 1 active day/ })).toBeVisible()
+      await expect(charts.getByRole('button', { name: /Unknown Team, week of .* activity unverified/ }).first()).toHaveText('—')
+      const chartCell = charts.getByRole('button', { name: /Active Team, week of .+, 1 active day/ })
+      await chartCell.focus()
+      await page.keyboard.press('Enter')
+      await expect(charts.getByRole('status')).toContainText(today)
+      const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+      expect(horizontalOverflow).toBe(false)
+      const download = page.waitForEvent('download')
+      await charts.getByRole('button', { name: 'Download CSV', exact: true }).last().click()
+      expect((await download).suggestedFilename()).toBe('commissioner-manager-activity.csv')
+      if (viewport.width === 1440) {
+        await charts.getByRole('button', { name: 'Copy chart image', exact: true }).last().click()
+        await expect(charts.getByRole('status').filter({ hasText: /Chart copied\.|Chart downloaded\./ })).toBeVisible({ timeout: 15000 })
+      }
+      await charts.getByRole('link', { name: 'Full activity calendar' }).click()
+      await expect(page.getByTestId('hub-operations-activity')).toHaveAttribute('open', '')
+    })
+  }
+
+  test('pages through older Yahoo trades and keeps the unresolved counts visible', async ({ page }) => {
+    let requests = 0
+    await page.route('**/commissioner-operations*', async (route) => {
+      const panel = new URL(route.request().url()).searchParams.get('panel')
+      if (panel === 'activity') return route.fulfill({ json: { rows: [] } })
+      if (panel === 'integrity') return route.fulfill({ json: { supported: true, yahooArchive: true } })
+      const body = route.request().postDataJSON()
+      expect(body.action).toBe('yahooArchive')
+      requests++
+      if (requests === 1) {
+        return route.fulfill({ json: { priced: 2, alreadyReviewed: 0, unverified: 1, unpriced: 1, failed: 0,
+          next: { id: 'next-yahoo', at: new Date().toISOString() } } })
+      }
+      expect(body.cursorId).toBe('next-yahoo')
+      return route.fulfill({ json: { priced: 1, alreadyReviewed: 1, unverified: 0, unpriced: 0, failed: 0, next: null } })
+    })
+    await page.goto(guide + '?format=dynasty&plan=supreme')
+    const panel = page.getByTestId('hub-operations-integrity')
+    await panel.locator(':scope > summary').click()
+    await panel.getByText('Review older Yahoo trades', { exact: true }).click()
+    await panel.getByRole('button', { name: 'Review archived trades' }).click()
+    await expect(panel.getByRole('status')).toContainText('2 graded')
+    await panel.getByRole('button', { name: 'Review next batch' }).click()
+    await expect(panel.getByRole('status')).toContainText('3 graded')
+    await expect(panel.getByRole('status')).toContainText('End of the selected date range.')
   })
 
   for (const { action, outcome, mobile } of [

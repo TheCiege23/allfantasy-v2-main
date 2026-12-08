@@ -140,8 +140,8 @@ describe('Needs you, for an imported league too (2026-12-02)', () => {
     const at = hub.indexOf('/commissioner-hub?lang=')
     expect(at).toBeGreaterThan(0)
     const gate = hub.slice(hub.lastIndexOf('useEffect(() => {', at), at)
-    expect(gate).toMatch(/if \(!\(payload && canEdit\)\) \{/)
-    expect(gate).not.toMatch(/canEdit && native\)\)/)
+    expect(gate).toMatch(/if \(!canUseCommissionerHub\) \{/)
+    expect(gate).not.toMatch(/payload|\bnative\b/)
   })
 })
 

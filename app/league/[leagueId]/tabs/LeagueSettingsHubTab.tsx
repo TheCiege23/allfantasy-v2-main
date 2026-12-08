@@ -16,6 +16,7 @@ import { LeagueSettingsHub } from '@/components/league-settings/hub/LeagueSettin
 export function LeagueSettingsHubTab({
   league,
   viewerUserId,
+  isCommissioner,
   isHeadCommissioner,
   onOpenEditor,
   onLeaveLeague,
@@ -47,7 +48,7 @@ export function LeagueSettingsHubTab({
   inlineCtx?: SubPanelContext
   league: UserLeague
   viewerUserId: string
-  /** Kept for callers; the hub reads the viewer's role from the league's own settings read. */
+  /** The league workspace's confirmed role, available while settings load. */
   isCommissioner?: boolean
   isHeadCommissioner: boolean
   onOpenEditor: (panelId: string) => void
@@ -67,6 +68,7 @@ export function LeagueSettingsHubTab({
   return (
     <div className="h-full overflow-y-auto px-3 py-4 sm:px-5">
       <LeagueSettingsHub
+        key={league.id}
         league={{
           id: league.id,
           name: league.name,
@@ -85,6 +87,7 @@ export function LeagueSettingsHubTab({
         }}
         userId={viewerUserId}
         initialTab={initialTab}
+        isCommissioner={isCommissioner}
         isHeadCommissioner={isHeadCommissioner}
         onOpenEditor={onOpenEditor}
         inlineEditor={inlineEditor}

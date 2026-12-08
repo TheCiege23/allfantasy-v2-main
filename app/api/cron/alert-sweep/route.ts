@@ -418,6 +418,25 @@ async function scheduledAnnouncementsPhase(args: PhaseArgs): Promise<ScheduledAn
   }
 }
 
+async function trackCommissionerPhase<T>(
+  phase: 'parity' | 'integrity',
+  run: () => Promise<T>,
+  outcome: (result: T) => Parameters<typeof recordSyncJobRun>[1],
+) {
+  const start = Date.now()
+  const { COMMISSIONER_JOBS } = await import('@/lib/core-app/commissioner/automationStatus')
+  const context = { jobName: COMMISSIONER_JOBS[phase], trigger: 'cron' }
+  try {
+    const result = await run()
+    await recordSyncJobRun(context, outcome(result), Date.now() - start).catch(() => undefined)
+    return result
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    await recordSyncJobRun(context, { status: 'failed', errors: [message] }, Date.now() - start).catch(() => undefined)
+    throw error
+  }
+}
+
 /** The Storyline Studio auto-post. The heartbeat is written only when something posted or failed. */
 async function storylineAutoPostPhase(args: PhaseArgs): Promise<StorylineAutoPostReport> {
   if (args.mode === 'off' || args.mode === '0') return { ran: false, reason: 'disabled' }
@@ -429,7 +448,7 @@ async function storylineAutoPostPhase(args: PhaseArgs): Promise<StorylineAutoPos
       dryRun: args.dryRun,
       budgetMs: Math.max(0, Math.min(STORYLINE_AUTOPOST_BUDGET_MS, SWEEP_CEILING_MS - (Date.now() - args.sweepStartedAt))),
     })
-    if (!args.dryRun && (r.posted > 0 || r.errors.length > 0)) {
+    if (!args.dryRun && r.ran) {
       await recordSyncJobRun(
         { jobName: STORYLINE_AUTOPOST_JOB, sport: null, trigger: 'cron' },
         {
@@ -437,7 +456,7 @@ async function storylineAutoPostPhase(args: PhaseArgs): Promise<StorylineAutoPos
           rowsWritten: r.posted,
           rowsSkipped: r.notDue + r.notEntitled + r.refused + r.nothingToSay + r.alreadyPosted,
           errors: r.errors.map((e) => `${e.leagueId}: ${e.error}`),
-          status: r.errors.length > 0 ? 'partial' : 'success',
+          status: r.errors.length > 0 || r.budgetStopped ? 'partial' : 'success',
           metadata: { notEntitled: r.notEntitled, refused: r.refused, nothingToSay: r.nothingToSay, budgetStopped: r.budgetStopped },
         },
         Date.now() - started,
@@ -707,20 +726,18 @@ async function handle(req: NextRequest) {
     const parityDecisions = singleUser || dryRun || Date.now() - startedAt >= SWEEP_CEILING_MS - 8000
       ? null
       : await import('@/lib/core-app/commissioner/parityWorkflowService')
-          .then(({ settleDueParities }) => settleDueParities(new Date(), Math.min(8000, SWEEP_CEILING_MS - (Date.now() - startedAt))))
-          .catch((error: unknown) => {
-            console.warn('[cron/alert-sweep] rule decision sweep failed', error instanceof Error ? error.message : String(error))
-            return { updated: 0, failed: 1 }
-          })
+          .then(({ settleDueParities }) => trackCommissionerPhase('parity',
+            () => settleDueParities(new Date(), Math.min(8000, SWEEP_CEILING_MS - (Date.now() - startedAt))),
+            (r) => ({ rowsWritten: r.updated, status: r.failed ? 'partial' : 'success' })))
+          .catch(() => ({ updated: 0, failed: 1 }))
 
     const transactionPatterns = singleUser || dryRun || Date.now() - startedAt >= SWEEP_CEILING_MS - 5000
       ? null
       : await import('@/lib/integrity/scanTransactionPatterns')
-          .then(({ scanDueTransactionPatterns }) => scanDueTransactionPatterns(new Date(), Math.min(5000, SWEEP_CEILING_MS - (Date.now() - startedAt))))
-          .catch((error: unknown) => {
-            console.warn('[cron/alert-sweep] transaction pattern sweep failed', error instanceof Error ? error.message : String(error))
-            return null
-          })
+          .then(({ scanDueTransactionPatterns }) => trackCommissionerPhase('integrity',
+            () => scanDueTransactionPatterns(new Date(), Math.min(5000, SWEEP_CEILING_MS - (Date.now() - startedAt))),
+            (r) => ({ rowsRead: r.scanned, rowsWritten: r.flags, status: r.failed ? 'partial' : 'success' })))
+          .catch(() => null)
     // Game-window fold FIRST, so this very sweep evaluates against the fresh
     // statuses. Error-swallowed and time-boxed: Sleeper being slow or down must
     // never stop the sweep itself (the race leaves a late fold to finish in the

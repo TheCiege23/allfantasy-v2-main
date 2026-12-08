@@ -19,6 +19,11 @@ import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberT
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { LeagueOpsList } from './LeagueOpsList'
 import { LeagueOpsEditor } from './LeagueOpsEditor'
+import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
+import { CommissionerChimmy } from '@/components/core-app/commissioner/CommissionerChimmy'
+import { HubFoldOpener } from '@/components/core-app/commissioner/HubFoldOpener'
+import { HubOperations } from '@/components/core-app/commissioner/HubOperations'
+import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/healthHistory'
 import { readHealthSummary } from './hubHealthFetch'
 import { leagueOpsViewsFor, opsExtrasOf, type LeagueOpsData, type LeagueOpsView } from '@/lib/league-settings-home/leagueOpsViews'
 import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
@@ -76,6 +81,7 @@ export type HubViewData = {
   teamCount: number | null
   leagueArt: string | null
   canEdit: boolean
+  canUseCommissionerHub?: boolean
   isHeadCommissioner: boolean
   /** Imported leagues are read-only mirrors of their host platform. */
   importedFrom: string | null
@@ -114,6 +120,8 @@ export type HubViewData = {
    * could not be read.
    */
   commissionerTasks?: { cards: TaskCard[]; overflow: TaskCard[] } | null
+  commissionerSnapshot?: CommissionerSnapshotData | null
+  roto?: boolean
   /** League care's editors that need server data (recipes, public standings, format template, waiver budget). */
   opsData?: LeagueOpsData | null
   /**
@@ -193,6 +201,7 @@ export type HubCallbacks = {
   onShare?: (url: string) => void
   /** Schedule every connected league's draft at once (the group's own route). Resolves to an error, or null. */
   onScheduleConnectedDrafts?: (isoDateTime: string) => Promise<string | null>
+  onRefreshCommissionerQueue?: () => void
 }
 
 /**
@@ -313,8 +322,8 @@ const TABS: Array<{ id: HubTabId; label: string; short: string }> = [
  * when the page brings its imported extras (the league page does since 2026-12-02: switch to AllFantasy, the host
  * link, league health). Its rules and rosters still live on the host. A manager has nothing to run here.
  */
-export function showsCommissionerHub(data: Pick<HubViewData, 'canEdit' | 'importedFrom'>, importedHub = false): boolean {
-  return data.canEdit && (!data.importedFrom || importedHub)
+export function showsCommissionerHub(data: Pick<HubViewData, 'canEdit' | 'canUseCommissionerHub' | 'importedFrom'>, importedHub = false): boolean {
+  return (data.canUseCommissionerHub ?? data.canEdit) && (!data.importedFrom || importedHub)
 }
 
 export function LeagueSettingsHubView({
@@ -1329,7 +1338,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const focusedDynasty = data.kind === 'dynasty' && !imported
   // Guillotine has no head-to-head games — the lowest score is chopped — so there is no schedule to randomize or edit
   // and no week to pair rivals in (owner, 2026-12-02). Every other format plays matchups.
-  const headToHead = !NO_MATCHUP_KINDS.has(data.kind)
+  const headToHead = !data.roto && !NO_MATCHUP_KINDS.has(data.kind)
   const opsViews = leagueOpsViewsFor(data.importedFrom ?? null, opsExtrasOf(data.opsData ?? null))
   const has = (views: readonly LeagueOpsView[]) => views.some((v) => opsViews.includes(v))
   const MANAGER_OPS: readonly LeagueOpsView[] = ['autopilot', 'listing']
@@ -1337,6 +1346,8 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const REPORT_OPS: readonly LeagueOpsView[] = ['recap', 'disputes']
   const recipes = data.opsData?.recipes ?? null
   const automationsLocked = Boolean(data.opsData?.depth && !data.opsData.depth.unlocked)
+  const liveTools = Boolean(cb.onRefreshCommissionerQueue)
+  const connectedTools = liveTools ? <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="connected" onUpdated={cb.onRefreshCommissionerQueue} /> : null
 
   useEffect(() => {
     if (!hasHealth) return
@@ -1410,7 +1421,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
 
   const managersCount = needManagers?.length ?? 0
   const total = taskCount + (managersCount > 0 ? 1 : 0)
-  const listLoading = tasks === undefined || (hasHealth && needManagers === undefined)
+  const listLoading = total === 0 && (tasks === undefined || (hasHealth && needManagers === undefined))
 
   const zombieCard = data.kind === 'zombie' && !imported ? (
     <Card id="zombie" title="Zombie" sub="Run the outbreak: the weekly status, updates, overrides and the audit log.">
@@ -1451,6 +1462,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           action={<button type="button" className="af-lsh-btn" data-variant="primary" data-size="sm" onClick={() => setGroupOpen(true)} data-testid="connected-open">{t('Open connected leagues')}</button>}
         >
           <p className="af-lsh-empty" style={{ paddingTop: 0 }}>{data.connected.name} · {t(data.connected.leagues.length === 1 ? '1 league' : `${data.connected.leagues.length} leagues`)}</p>
+          {connectedTools}
         </Card>
       ) : null}
       {groupOpen && data.connected ? <ConnectedLeaguesDialog group={data.connected} cb={cb} onClose={() => setGroupOpen(false)} /> : null}
@@ -1493,25 +1505,30 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           </div>
         )}
         {slots?.weeklyJobs ?? null}
+        {liveTools && !imported && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
       </Card>
+      {liveTools && <HubFoldOpener />}
+      {data.commissionerSnapshot && <CommissionerSnapshot key={data.leagueId} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
 
-      {recipes ? (
+      {recipes || liveTools ? (
         <HubDoor
           id="automations"
           title={automationsLocked || automationsOn == null ? t('Automations') : `${t('Automations')} · ${automationsOn} ${t('on')}`}
           open={doors.has('automations')}
           onToggle={(o) => setDoor('automations', o)}
         >
-          <Card id="automations" title="What runs each week" sub="Things AllFantasy does for you each week. Turn any of them off.">
+          {recipes && <Card id="automations" title="What runs each week" sub="Things AllFantasy does for you each week. Turn any of them off.">
             <div className="af-lsh-card-body">
               <LeagueOpsEditor leagueId={data.leagueId} view="automations" native={!imported} data={data.opsData ?? null} plain onOnCount={setAutomationsOn} />
             </div>
-          </Card>
+          </Card>}
+          {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="automationStatus" />}
         </HubDoor>
       ) : null}
 
       <HubDoor id="managers" title={t('Managers and who can run the league')} open={doors.has('managers')} onToggle={(o) => setDoor('managers', o)}>
         {slots?.leagueHealth ?? null}
+        {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="activity" onUpdated={cb.onRefreshCommissionerQueue} />}
         {imported ? null : (
           <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
             <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
@@ -1554,6 +1571,8 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
               </Card>
             </>
           )}
+          {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="integrity" onUpdated={cb.onRefreshCommissionerQueue} />}
+          {!data.connected && connectedTools}
           {survivorCard}
           {zombieCard}
           {tournamentCard}
@@ -1585,9 +1604,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
                   {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
                 </Card>
               ) : null}
-              <LeagueChimmyCard cb={cb} slots={slots} />
             </>
           )}
+          {(!imported || liveTools) && <LeagueChimmyCard cb={cb} slots={slots} imported={imported} commissionerLeagueId={liveTools ? data.leagueId : undefined} />}
         </HubDoor>
 
         <HubDoor id="reports" title={t('Reports and history')} open={doors.has('reports')} onToggle={(o) => setDoor('reports', o)}>
@@ -1608,11 +1627,12 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
  * League Chimmy (2026-12-01): the helpers link that sat in "League options", and the Storyline panel, as one
  * card. It keeps the `storyline` id so old jump links still land on it.
  */
-function LeagueChimmyCard({ cb, slots, fold }: { cb: HubCallbacks; slots?: HubSlots; fold?: 'open' | 'closed' }) {
+function LeagueChimmyCard({ cb, slots, fold, imported, commissionerLeagueId }: { cb: HubCallbacks; slots?: HubSlots; fold?: 'open' | 'closed'; imported?: boolean; commissionerLeagueId?: string }) {
   const { t } = useT()
   return (
     <Card id="storyline" fold={fold} title="League Chimmy" sub="What Chimmy does for your managers, and how it tells your season.">
-      <HubLinks links={[LEAGUE_CHIMMY_LINK]} cb={cb} />
+      {!imported && <HubLinks links={[LEAGUE_CHIMMY_LINK]} cb={cb} />}
+      {commissionerLeagueId && <CommissionerChimmy key={commissionerLeagueId} leagueId={commissionerLeagueId} />}
       {slots?.storyline ?? <p className="af-lsh-empty">{t('Storyline loads here on the league page.')}</p>}
     </Card>
   )

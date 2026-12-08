@@ -5,7 +5,8 @@ import { resolveCommissionerOsDepth } from '@/lib/commissioner-ui/commissionerOs
 import { MissionControlView } from '@/components/commissioner-os/mission-control/MissionControlView'
 import { getDecisionOSAdapter } from '@/lib/commissioner-ui/adapter'
 import { formatRelativeTime } from '@/lib/commissioner-ui/utils/time'
-import { viewerOwnsActiveLeague } from '@/lib/commissioner-ui/resolveActiveLeagueId'
+import { resolveActiveLeagueId, viewerOwnsActiveLeague } from '@/lib/commissioner-ui/resolveActiveLeagueId'
+import { CommissionerCurrentEvidence } from '@/components/commissioner-os/CommissionerCurrentEvidence'
 
 const LIVE_STATUSES = new Set(['new', 'viewed', 'in_progress', 'deferred', 'automated'])
 const RECENT_ACTIVITY_PREVIEW_COUNT = 5
@@ -44,6 +45,7 @@ export default async function MissionControlPage() {
   if (!depth.unlocked) return <CommissionerDepthLocked access={depth} what="Mission Control" />
 
   const adapter = await getDecisionOSAdapter()
+  const leagueId = adapter.mode === 'live' ? await resolveActiveLeagueId() : null
 
   const [canInviteCoCommissioner, activityTrendResponse, leagueHealthResponse, recommendationsResponse, managerHighlightsResponse, kpisResponse, activityResponse, automationSummaryResponse, analyticsSummaryResponse, reportsSummaryResponse, notificationsSummaryResponse] = await Promise.all([
     viewerOwnsActiveLeague(),
@@ -81,6 +83,7 @@ export default async function MissionControlPage() {
   return (
     <CommissionerPageContainer>
       <CommissionerFreeUntilNote access={depth} />
+      {leagueId && <CommissionerCurrentEvidence leagueId={leagueId} />}
       <MissionControlView
         dataMode={adapter.mode}
         canInviteCoCommissioner={canInviteCoCommissioner}

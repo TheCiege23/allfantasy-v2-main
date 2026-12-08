@@ -60,12 +60,12 @@ async function findParityRecommendation(db: Tx, league: RuleLeague) {
   return null
 }
 
-export async function readParityWorkflow(leagueId: string, userId: string) {
+export async function readParityWorkflow(leagueId: string, userId: string, replayId?: string) {
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: RULE_SELECT })
   if (!league) return null
   const [recommendation, scoringReplay, scoring, chat] = await Promise.all([
     findParityRecommendation(prisma, league),
-    findScoringReplay(prisma, league, canPrepareMedianGame),
+    findScoringReplay(prisma, league, canPrepareMedianGame, replayId),
     canCommissionerAct(leagueId, userId, 'scoring'),
     canCommissionerAct(leagueId, userId, 'chat'),
   ])
@@ -88,9 +88,9 @@ async function lockLeague(tx: Tx, leagueId: string) {
   return tx.league.findUnique({ where: { id: leagueId }, select: RULE_SELECT })
 }
 
-export async function readParityPositionReplay(leagueId: string) {
+export async function readParityPositionReplay(leagueId: string, adjustment = 10) {
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: RULE_SELECT })
-  return league ? readPositionReplay(prisma, league) : null
+  return league ? readPositionReplay(prisma, league, adjustment) : null
 }
 
 export async function decideParity(leagueId: string, userId: string, proposalId: string, choice: ParityChoice, now = new Date()) {
@@ -105,7 +105,7 @@ export async function decideParity(leagueId: string, userId: string, proposalId:
       return { ok: false as const, error: 'This league already has a decision for this recommendation.', status: 409 }
     }
     const median = await findParityRecommendation(tx, league)
-    const offer = median?.id === proposalId ? median : await findScoringReplay(tx, league, canPrepareMedianGame)
+    const offer = median?.id === proposalId ? median : await findScoringReplay(tx, league, canPrepareMedianGame, proposalId)
     if (!offer || offer.id !== proposalId) return { ok: false as const, error: 'The recommendation has changed. Reload it and review the new results.', status: 409 }
     const rule = 'rule' in offer ? offer.rule : undefined
     const next: ParityDecision = { id: offer.id, targetSeason: offer.targetSeason, evidenceSeason: offer.evidenceSeason, actorUserId: userId, ...(rule ? { rule } : {}),
@@ -234,8 +234,9 @@ async function settleParity(leagueId: string, now: Date) {
       }
     }
     if (decision.state === next.state) return false
+    const appliedMessage = next.rule ? replayedRuleLabel(next.rule) + '.' : 'the league median game is enabled. A weekly score is also compared with the league median.'
     if (voteTally) {
-      const outcome = next.state === 'expired'
+      const outcome = next.state === 'applied' ? 'Rule update for ' + next.targetSeason + ': ' + appliedMessage : next.state === 'expired'
         ? 'The vote passed, but the rule change could not be applied. The league keeps its current rule.'
         : next.state === 'declined'
           ? 'The league keeps its current rule.'
@@ -245,11 +246,10 @@ async function settleParity(leagueId: string, now: Date) {
         message: (next.rule ? 'Scoring change vote closed. ' : 'Median game vote closed. ') + voteTally.yes + ' in favor, ' + voteTally.no + ' to keep the current rule. ' + outcome,
       } })
     }
-    if (next.state === 'applied') {
+    if (next.state === 'applied' && !voteTally) {
       await tx.leagueChatMessage.create({ data: {
         leagueId, userId: decision.actorUserId, messageSubtype: 'commissioner_rule_result',
-        message: 'Rule update for ' + next.targetSeason + ': ' + (next.rule ? replayedRuleLabel(next.rule) + '.'
-          : 'the league median game is enabled. A weekly score is also compared with the league median.'),
+        message: 'Rule update for ' + next.targetSeason + ': ' + appliedMessage,
       } })
     }
     if (next.state === 'applied' && (league.isDynasty || /dynasty/i.test([league.leagueType, league.leagueVariant].join(' ')))) {
@@ -273,7 +273,10 @@ export async function settleDueParities(now = new Date(), budgetMs = 8000, leagu
   ] }, select: { id: true, settings: true }, orderBy: { id: 'asc' } })
   let updated = 0
   let failed = 0
-  for (const league of waiting) {
+  const when = (settings: unknown) => readParityDecision(settings)?.poll?.closesAt ?? ''
+  const eligible = waiting.filter(({ settings }) => !when(settings) || Date.parse(when(settings)) <= now.getTime())
+  eligible.sort((a, b) => (when(a.settings) || 'z').localeCompare(when(b.settings) || 'z'))
+  for (const league of eligible) {
     if (Date.now() >= cutoff) break
     try { if (await settleParity(league.id, now)) updated += 1 }
     catch (error) {

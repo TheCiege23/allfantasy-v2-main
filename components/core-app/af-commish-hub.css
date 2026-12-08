@@ -1304,6 +1304,93 @@
 .af-ch-chart figcaption b {
   font-size: 13px;
 }
+.af-ch-visuals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.af-ch-visual {
+  min-width: 0;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  background: var(--surface2);
+  border-radius: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.af-ch-visual-content {
+  background: var(--surface2);
+}
+.af-ch-visual h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.af-ch-visual p { margin: 0.45rem 0; }
+.af-ch-visual a { display: inline-flex; align-items: center; min-height: 44px; }
+.af-ch-health-number { font-size: 1.8rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.af-ch-health-number span { font-size: 0.8rem; }
+.af-ch-health-history {
+  display: flex;
+  gap: 0.25rem;
+  height: 3.2rem;
+}
+.af-ch-health-history > span {
+  align-self: stretch;
+  flex: 1;
+  display: flex;
+  align-items: end;
+  border-radius: 0.24rem;
+  background: var(--surface3, var(--surface2));
+}
+.af-ch-health-history i {
+  width: 100%;
+  border-radius: 0.24rem;
+  background: var(--chart-1, var(--accent));
+}
+.af-ch-heatmap {
+  max-height: 17rem;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.af-ch-heatmap table { width: 100%; border-spacing: 0.2rem; font-size: 0.72rem; }
+.af-ch-heatmap th { padding: 0.18rem; text-align: start; line-height: 1.2; }
+.af-ch-heatmap th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-width: 6.75rem;
+  max-width: 10rem;
+  padding-inline-end: 0.45rem;
+  background: var(--surface2);
+  overflow-wrap: anywhere;
+}
+.af-ch-heatmap th small { display: block; }
+.af-ch-heat-cell {
+  width: 100%;
+  min-width: 2.75rem;
+  min-height: 44px;
+  border-radius: 0.28rem;
+  border: 1px solid transparent;
+  background: var(--surface3, var(--surface2));
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.af-ch-heat-cell[data-level="unknown"] { border-color: currentColor; border-style: dashed; }
+.af-ch-heat-cell[data-level="1"] { border-inline-start: 2px solid var(--chart-1, var(--accent)); }
+.af-ch-heat-cell[data-level="2"] { border-inline-start: 4px solid var(--chart-1, var(--accent)); }
+.af-ch-heat-cell[data-level="3"] { border-inline-start: 6px solid var(--chart-1, var(--accent)); }
+.af-ch-heat-cell[data-level="4"] { border-inline-start: 8px solid var(--chart-1, var(--accent)); font-weight: 700; }
+.af-ch-heat-cell:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.af-ch-value-comparison { display: grid; gap: 0.5rem; margin: 0.5rem 0; }
+.af-ch-value-comparison > div { display: grid; grid-template-columns: 1fr auto; gap: 0.2rem 0.5rem; }
+.af-ch-value-track { grid-column: 1 / -1; height: 0.48rem; border-radius: 0.3rem; background: var(--surface3, var(--surface2)); }
+.af-ch-value-track i { display: block; height: 100%; border-radius: inherit; background: var(--chart-1, var(--accent)); }
+.af-ch-value-track i[data-series="1"] { background: var(--chart-2, var(--good)); }
+.af-ch-visual-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.7rem; }
+.af-ch-visual-actions button { min-height: 44px; }
+@media (max-width: 850px) {
+  .af-ch-visuals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .af-ch-visuals { grid-template-columns: minmax(0, 1fr); }
+}
 .af-ch-chart figcaption small {
   font-size: 11px;
   color: var(--faint);

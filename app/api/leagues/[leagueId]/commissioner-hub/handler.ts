@@ -25,6 +25,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { getCommissionerHub } from '@/lib/core-app/commissionerHub'
+import { readCommissionerSnapshot } from '@/lib/core-app/commissioner/healthHistory'
 import { resolveCommissionerOsDepth } from '@/lib/commissioner-ui/commissionerOsDepth'
 
 export const dynamic = 'force-dynamic'
@@ -40,7 +41,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
 
   const language = req.nextUrl.searchParams.get('lang') === 'es' ? 'es' : 'en'
   const depth = await resolveCommissionerOsDepth().catch(() => null)
-  const hub = await getCommissionerHub({ leagueId, userId, issues: [], depth, language }).catch(() => null)
+  const now = new Date()
+  const hub = await getCommissionerHub({ leagueId, userId, issues: [], depth, language, now }).catch(() => null)
   if (!hub) return NextResponse.json({ error: 'Could not read the commissioner queue' }, { status: 500 })
   if (!hub.allowed) return NextResponse.json({ error: 'Commissioner only' }, { status: 403 })
 
@@ -51,5 +53,6 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     waiverBudget: hub.league.waiverBudget ?? null,
     depth: hub.depth ?? null,
   }
-  return NextResponse.json({ tasks: hub.tasks, extras }, { headers: { 'Cache-Control': 'private, no-store' } })
+  const snapshot = depth?.unlocked === false ? null : await readCommissionerSnapshot(hub, now)
+  return NextResponse.json({ tasks: hub.tasks, extras, snapshot, roto: Boolean(hub.roto) }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

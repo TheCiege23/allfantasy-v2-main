@@ -56,6 +56,7 @@ import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
+import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/healthHistory'
 import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import type { ReactNode } from 'react'
@@ -129,6 +130,7 @@ async function sendJson(url: string, method: string, body: unknown): Promise<{ o
 export function LeagueSettingsHub({
   league,
   userId,
+  isCommissioner,
   isHeadCommissioner,
   initialTab,
   onOpenEditor,
@@ -158,6 +160,7 @@ export function LeagueSettingsHub({
   inlineEditor?: HubInlineEditor
   league: LeagueSettingsHubLeague
   userId: string
+  isCommissioner?: boolean
   isHeadCommissioner: boolean
   initialTab?: HubTabId
   onOpenEditor: (panelId: string) => void
@@ -181,6 +184,9 @@ export function LeagueSettingsHub({
   const [coOwners, setCoOwners] = useState<Loadable<Array<{ id: string; accepted: boolean; name: string }>>>(undefined)
   const [busyField, setBusyField] = useState<string | null>(null)
   const [tasks, setTasks] = useState<Loadable<TaskCardsResult>>(undefined)
+  const [snapshot, setSnapshot] = useState<CommissionerSnapshotData | null>(null)
+  const [roto, setRoto] = useState(false)
+  const [queueRefresh, setQueueRefresh] = useState(0)
   /** League care's editors that need server data, from the same read as the queue (2026-12-02). */
   const [opsData, setOpsData] = useState<LeagueOpsData | null>(null)
   const [connected, setConnected] = useState<Loadable<ConnectedGroup>>(undefined)
@@ -224,6 +230,7 @@ export function LeagueSettingsHub({
   const teams = useMemo(() => payload?.league?.teams ?? [], [payload])
   const myTeam = useMemo(() => teams.find((t) => t.claimedByUserId === userId) ?? null, [teams, userId])
   const canEdit = Boolean(payload?.canEdit)
+  const canUseCommissionerHub = isCommissioner === true || canEdit
   const native = isNativePlatform(String(league.platform ?? '').trim().toLowerCase() || 'manual')
   // Members tab (owner, 2026-11-29): the dues tracker's green P on each paid manager, as on the league's other screens.
   const paidIds = usePaidTeamIds(native ? leagueId : null)
@@ -246,24 +253,28 @@ export function LeagueSettingsHub({
     return () => { live = false }
   }, [payload, canEdit, native, leagueId, myTeam?.externalId])
 
-  // Commissioner Hub "Needs you": every league's commissioner (2026-12-02). An imported league's queue was built all
-  // along (lib/core-app/commissioner/tasks.ts: the stale-sync re-sync, host issues, deadlines) and never asked for.
+  // Use the workspace's confirmed role so this read does not wait on the separate league settings request.
+  // The Hub endpoint checks league permissions again before it reads the queue.
   useEffect(() => {
-    if (payload === undefined) return
-    if (!(payload && canEdit)) {
+    if (!canUseCommissionerHub) {
       setTasks(null)
+      setSnapshot(null)
+      setRoto(false)
+      setOpsData(null)
       return
     }
     let live = true
     const lang = language === 'es' ? 'es' : 'en'
-    void getJson<{ tasks?: TaskCardsResult; extras?: LeagueOpsData }>(`/api/leagues/${encodeURIComponent(leagueId)}/commissioner-hub?lang=${lang}`).then((d) => {
+    void getJson<{ tasks?: TaskCardsResult; extras?: LeagueOpsData; snapshot?: CommissionerSnapshotData | null; roto?: boolean }>(`/api/leagues/${encodeURIComponent(leagueId)}/commissioner-hub?lang=${lang}`).then((d) => {
       if (live) {
         setTasks(d?.tasks ?? null)
         setOpsData(d?.extras ?? null)
+        setSnapshot(d?.snapshot ?? null)
+        setRoto(Boolean(d?.roto))
       }
     })
     return () => { live = false }
-  }, [payload, canEdit, native, leagueId, language])
+  }, [canUseCommissionerHub, leagueId, language, queueRefresh, refreshKey])
 
   // Connected leagues (Phase C4): the Survivor islands, tournament round or Zombie universe, if any.
   const loadConnected = useCallback(async () => {
@@ -534,6 +545,7 @@ export function LeagueSettingsHub({
       teamCount,
       leagueArt: null,
       canEdit,
+      canUseCommissionerHub,
       isHeadCommissioner,
       importedFrom: native ? null : String(league.platform ?? '').replace(/^./, (c) => c.toUpperCase()),
       myTeam: p === undefined ? undefined : myTeam ? { name: myTeam.teamName || myTeam.ownerName || 'My Team', avatarUrl: myTeam.avatarUrl ?? null } : null,
@@ -576,26 +588,29 @@ export function LeagueSettingsHub({
       playerHighScores: playerHighs === undefined ? undefined : playerHighs ? { seasons: playerHighs.seasons, rows: playerHighs.rows.map((r) => ({ rank: r.rank, name: r.playerName, team: r.teamName, season: r.season, week: r.week, points: r.points.toFixed(2) })) } : null,
       correctionWeeks: corrections,
       commissionerTasks: tasks,
+      commissionerSnapshot: snapshot,
+      roto,
       opsData,
       afOptions: p ? buildAfOptions(p, kind, leagueId) : p === null ? [] : undefined,
       connected,
       dynastyTools: canEdit && native && dynastyTools,
     }
-  }, [payload, league, kind, canEdit, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds, dynastyTools, opsData])
+  }, [payload, league, kind, canEdit, canUseCommissionerHub, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds, dynastyTools, opsData, snapshot, roto])
 
   const slots = useMemo(
     () => ({
-      ...(canEdit && native ? { rivalryWeek: <RivalryWeekCard leagueId={leagueId} />, storyline: <StorylineStudio leagueId={leagueId} upsell="note" /> } : {}),
-      ...(canEdit && native && setupDecisions ? { setupDecisions } : {}),
-      ...(canEdit && !native && extraSlots?.importedCommish ? { importedCommish: extraSlots.importedCommish } : {}),
-      ...(canEdit && !native && extraSlots?.importedHost ? { importedHost: extraSlots.importedHost } : {}),
-      ...(canEdit && native && extraSlots?.nativeUndo ? { nativeUndo: extraSlots.nativeUndo } : {}),
-      ...(canEdit && native && extraSlots?.weeklyJobs ? { weeklyJobs: extraSlots.weeklyJobs } : {}),
+      ...(canUseCommissionerHub && native ? { rivalryWeek: <RivalryWeekCard leagueId={leagueId} /> } : {}),
+      ...(canUseCommissionerHub ? { storyline: <StorylineStudio leagueId={leagueId} upsell="note" /> } : {}),
+      ...(canUseCommissionerHub && native && setupDecisions ? { setupDecisions } : {}),
+      ...(canUseCommissionerHub && !native && extraSlots?.importedCommish ? { importedCommish: extraSlots.importedCommish } : {}),
+      ...(canUseCommissionerHub && !native && extraSlots?.importedHost ? { importedHost: extraSlots.importedHost } : {}),
+      ...(canUseCommissionerHub && native && extraSlots?.nativeUndo ? { nativeUndo: extraSlots.nativeUndo } : {}),
+      ...(canUseCommissionerHub && native && extraSlots?.weeklyJobs ? { weeklyJobs: extraSlots.weeklyJobs } : {}),
       // Native or imported: the same meter, and Commissioner OS for the owner (2026-12-02, one layout).
-      ...(canEdit && extraSlots?.leagueHealth ? { leagueHealth: extraSlots.leagueHealth } : {}),
-      ...(canEdit && extraSlots?.commissionerOs ? { commissionerOs: extraSlots.commissionerOs } : {}),
+      ...(canUseCommissionerHub && extraSlots?.leagueHealth ? { leagueHealth: extraSlots.leagueHealth } : {}),
+      ...(canUseCommissionerHub && extraSlots?.commissionerOs ? { commissionerOs: extraSlots.commissionerOs } : {}),
       // Who is waiting on the commissioner for a seat (native leagues: joins happen here, not on a host).
-      ...(canEdit && native ? { joinRequests: <JoinRequestsSlot leagueId={leagueId} /> } : {}),
+      ...(canUseCommissionerHub && native ? { joinRequests: <JoinRequestsSlot leagueId={leagueId} /> } : {}),
       // Any member, native or imported (the export reads the league's pool either way).
       exportCsv: <HubCsvDownload leagueId={leagueId} />,
       // Copy league: the panel decides for itself (on, AllFantasy-hosted, NFL, you have a team).
@@ -608,7 +623,7 @@ export function LeagueSettingsHub({
           }
         : {}),
     }),
-    [canEdit, native, leagueId, myTeam, kind, setupDecisions, extraSlots],
+    [canUseCommissionerHub, native, leagueId, myTeam, kind, setupDecisions, extraSlots],
   )
 
   return (
@@ -639,6 +654,7 @@ export function LeagueSettingsHub({
         onOpenTab,
         onShare,
         onScheduleConnectedDrafts,
+        onRefreshCommissionerQueue: () => setQueueRefresh((value) => value + 1),
       }}
     />
   )

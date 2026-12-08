@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
 import { safePublisherUrl } from './sourceLinks'
+import type { StoryPlayerIdentity } from './storyPlayerIdentity'
 import type { StoryData, StoryEvent, TeamKey } from './types'
 
 const DAY = 86_400_000
@@ -23,16 +24,17 @@ async function quiet<T>(read: () => Promise<T[]>) {
 
 /** Verified sports-feed changes and completed league-format events. No private votes or draft strategy. */
 export async function readFormatStories(
-  db: PrismaClient, data: StoryData, owners: ReadonlyMap<string, ReadonlySet<TeamKey>>, names: Map<string, string>,
+  db: PrismaClient, data: StoryData, owners: ReadonlyMap<string, ReadonlySet<TeamKey>>, names: Map<string, string>, identity?: StoryPlayerIdentity,
 ): Promise<StoryEvent[]> {
   const window = data.window
   if (!window) return []
   const leagueId = data.leagueId
   const range = { gte: new Date(window.since), lte: new Date(window.now) }
   const newsWindow = { gte: new Date(window.now - (window.phase === 'weekly' ? 7 : 30) * DAY), lte: range.lte }
+  const sourceIds = identity?.ids ?? [...owners.keys()]
   const [statusRows, link, zombie, devy, c2c] = await Promise.all([
-    owners.size ? quiet(() => db.playerStatusEvent.findMany({
-      where: { externalId: { in: [...owners.keys()] }, sport: { equals: data.sport, mode: 'insensitive' }, confidence: { gte: .9 },
+    sourceIds.length ? quiet(() => db.playerStatusEvent.findMany({
+      where: { externalId: { in: sourceIds }, sport: { equals: data.sport, mode: 'insensitive' }, confidence: { gte: .9 },
         newStatus: { in: STATUS, mode: 'insensitive' }, detectedAt: newsWindow },
       select: { id: true, externalId: true, playerName: true, previousStatus: true, newStatus: true, source: true, sourceUrl: true, detectedAt: true },
       orderBy: [{ detectedAt: 'desc' }, { id: 'asc' }], take: 40,
@@ -56,12 +58,13 @@ export async function readFormatStories(
   }
   for (const row of statusRows) {
     const role = changedPlayerRole(row.previousStatus, row.newStatus)
-    const teams = owners.get(row.externalId)
-    if (!role || teams?.size !== 1 || !row.source.trim() || seenPlayers.has(row.externalId)) continue
-    seenPlayers.add(row.externalId)
-    if (row.playerName.trim()) names.set(row.externalId, row.playerName.trim())
+    const playerId = identity ? identity.match(row.externalId, row.playerName) : row.externalId
+    const teams = playerId ? owners.get(playerId) : null
+    if (!playerId || !role || teams?.size !== 1 || !row.source.trim() || seenPlayers.has(playerId)) continue
+    seenPlayers.add(playerId)
+    if (row.playerName.trim()) names.set(playerId, row.playerName.trim())
     const sourceUrl = safePublisherUrl(row.sourceUrl)
-    events.push({ ...(sourceUrl ? { sourceUrl } : {}), kind: 'world_role', team: [...teams][0], playerId: row.externalId, role, publisher: row.source,
+    events.push({ ...(sourceUrl ? { sourceUrl } : {}), kind: 'world_role', team: [...teams][0], playerId, role, publisher: row.source,
       season: data.season, id: row.id, at: row.detectedAt.getTime(), source: 'player_status_events' })
   }
   const transitionIds = [...devy, ...c2c].flatMap((row) => row.rosterId ? [row.rosterId] : [])

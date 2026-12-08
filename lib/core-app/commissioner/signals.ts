@@ -41,6 +41,7 @@ export type TradeReviewFlag = {
   severity: string
   summary: string | null
   affectedTeamNames: string[]
+  comparison?: TaskCard['comparison']
 }
 
 export type LeagueReviewSignals = {
@@ -96,6 +97,7 @@ export function reviewSignalCards(leagueId: string, s: LeagueReviewSignals, lang
       title: teams ? m.signalsFlaggedTradeTitle + " · " + teams : m.signalsFlaggedTradeTitle,
       detail: flag.summary?.trim().slice(0, 320) || m.signalsFlaggedTradeDetail,
       due: null,
+      ...(flag.comparison ? { comparison: flag.comparison } : {}),
       action: { label: m.signalsFlaggedTradeAction, href: "/league/" + id + "/commissioner/integrity?flag=" + encodeURIComponent(flag.id), external: false },
     })
   }

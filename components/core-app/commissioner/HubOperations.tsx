@@ -5,26 +5,32 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import type { IntegrityCoverage } from '@/lib/integrity/coverage'
+import type { YahooArchiveCursor } from '@/lib/integrity/scanImportedTrades'
+import type { readCommissionerAutomationStatus } from '@/lib/core-app/commissioner/automationStatus'
+import { CommissionerValueComparison } from './CommissionerValueComparison'
 import type { readActivityCalendar } from '@/lib/core-app/commissioner/activityCalendarReads'
 import type { readConnectedWorkspace } from '@/lib/core-app/commissioner/connectedWorkspace'
 import type { readParityPositionReplay, readParityWorkflow } from '@/lib/core-app/commissioner/parityWorkflowService'
 import { AdvancementPanel } from '@/app/tournament-hub/[tournamentId]/AdvancementPanel'
 import { ZombieUniverseRenewalPanel } from '@/components/zombie/ZombieUniverseRenewalPanel'
 
-type Panel = 'activity' | 'connected' | 'parity' | 'integrity'
+type Panel = 'activity' | 'connected' | 'parity' | 'integrity' | 'automationStatus'
 type Panels = {
   activity: NonNullable<Awaited<ReturnType<typeof readActivityCalendar>>> & { canEditPolicy?: boolean; canRecordContact?: boolean }
   connected: NonNullable<Awaited<ReturnType<typeof readConnectedWorkspace>>>
   parity: NonNullable<Awaited<ReturnType<typeof readParityWorkflow>>>
-  integrity: { supported: boolean; lastScanAt?: string | null; coverage?: IntegrityCoverage | null }
+  automationStatus: Awaited<ReturnType<typeof readCommissionerAutomationStatus>>
+  integrity: { supported: boolean; lastScanAt?: string | null; coverage?: IntegrityCoverage | null; yahooArchive?: boolean }
 }
-const LABELS = { activity: 'Activity calendar', connected: 'Connected leagues', parity: 'Improve competitive balance', integrity: 'Transaction patterns' } as const
+const LABELS = { activity: 'Activity calendar', connected: 'Connected leagues', parity: 'Improve competitive balance', integrity: 'Transaction patterns', automationStatus: 'Automation status' } as const
+const PANEL_IDS: Record<Panel, string> = { activity: 'ch-activity-calendar', connected: 'ch-connected-leagues', parity: 'ch-parity', integrity: 'ch-transaction-patterns', automationStatus: 'ch-automation-status' }
 const DECISIONS = { waiting: 'Approved. Applies before the target season starts.', poll: 'Voting is open in league chat.', declined: 'The league keeps its current rule this season.', applied: 'The league median game is enabled.', expired: 'The target season already began or the rule can no longer apply.' }
 
-export function HubOperations<P extends Panel>({ leagueId, panel }: { leagueId: string; panel: P }) {
+export function HubOperations<P extends Panel>({ leagueId, panel, onUpdated }: { leagueId: string; panel: P; onUpdated?: () => void }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [reload, setReload] = useState(0)
+  const [replayId, setReplayId] = useState('')
   const [data, setData] = useState<Panels[P] | null>(null)
   const [problem, setProblem] = useState('')
   const [paid, setPaid] = useState(false)
@@ -38,7 +44,8 @@ export function HubOperations<P extends Panel>({ leagueId, panel }: { leagueId: 
     setProblem('')
     async function load() {
       try {
-        const response = await fetch(endpoint + '?panel=' + panel, { cache: 'no-store', signal: controller.signal })
+        const replay = panel === 'parity' && replayId ? '&replayId=' + encodeURIComponent(replayId) : ''
+        const response = await fetch(endpoint + '?panel=' + panel + replay, { cache: 'no-store', signal: controller.signal })
         if (controller.signal.aborted) return
         if (response.status === 402) { setPaid(true); return }
         if (!response.ok) throw new Error()
@@ -53,7 +60,13 @@ export function HubOperations<P extends Panel>({ leagueId, panel }: { leagueId: 
     }
     void load()
     return () => controller.abort()
-  }, [endpoint, open, panel, reload])
+  }, [endpoint, open, panel, reload, replayId])
+
+  function refresh() {
+    setReload((value) => value + 1)
+    if (onUpdated) onUpdated()
+    else router.refresh()
+  }
 
   async function act(body: Record<string, string | number>) {
     setBusy(true)
@@ -71,12 +84,11 @@ export function HubOperations<P extends Panel>({ leagueId, panel }: { leagueId: 
             ...(typeof result.valued === 'number' ? [result.valued + ' Yahoo trades valued'] : []),
             ...(result.valuationUnavailable ? ['Yahoo trade valuation unavailable'] : [])].join(' · ')
           : 'This provider has no verified scan coverage here.')
-        setReload((value) => value + 1)
-        router.refresh()
       } else {
         setNote('Saved.')
-        setReload((value) => value + 1)
+        if (panel === 'parity') setReplayId('')
       }
+      refresh()
     } catch {
       setNote('Could not save this action.')
     } finally {
@@ -89,9 +101,22 @@ export function HubOperations<P extends Panel>({ leagueId, panel }: { leagueId: 
   else if (problem) content = <p role="status">{problem} <button className="af-btn af-btn--ghost" onClick={() => setReload((value) => value + 1)}>Retry</button></p>
   else if (data && panel === 'activity') content = <Activity data={data as Panels['activity']} busy={busy} act={act} />
   else if (data && panel === 'connected') content = <Connections data={data as Panels['connected']} busy={busy} endpoint={endpoint} act={act} />
-  else if (data && panel === 'parity') content = <Parity data={data as Panels['parity']} busy={busy} act={(action, id) => void act({ action, id })} />
+  else if (data && panel === 'parity') content = <Parity data={data as Panels['parity']} busy={busy} act={(action, id) => void act({ action, id })}
+    selectReplay={(id) => { setData(null); setReplayId(id) }} />
+  else if (data && panel === 'automationStatus') {
+    const names: Record<string, string> = { parity: 'League rule settlement', storylines: 'Storyline auto-post', integrity: 'Integrity scan' }
+    const statuses: Record<string, string> = { success: 'Complete', partial: 'Needs attention', failed: 'Failed', running: 'Running' }
+    content = <>
+      <p>Most recent platform runs. Open the league’s tool to see its own results.</p>
+      <ul>{(data as Panels['automationStatus']).map(({ phase, last }) => <li key={phase}>
+        <strong>{names[phase] ?? phase}</strong> · {last ? <>{statuses[last.status] ?? last.status} · <time dateTime={String(last.completedAt ?? last.startedAt)}>
+          {new Date(last.completedAt ?? last.startedAt).toLocaleString(getAppIntlLocale())}
+        </time></> : 'No run recorded'}
+      </li>)}</ul>
+    </>
+  }
   else if (data && panel === 'integrity') {
-    const { coverage, supported, lastScanAt } = data as Panels['integrity']
+    const { coverage, supported, lastScanAt, yahooArchive } = data as Panels['integrity']
     const labels = { unsupported: 'Unavailable for this data source', disabled: 'Monitoring off', never_scanned: 'Waiting for a first scan', scanned: 'Scan recorded' }
     content = <>
     {coverage && <p>Trade review · {labels[coverage.collusion.status]}<br />Lineup review · {labels[coverage.tanking.status]}</p>}
@@ -100,10 +125,11 @@ export function HubOperations<P extends Panel>({ leagueId, panel }: { leagueId: 
     {lastScanAt && <p className="af-ch-muted">Last transaction scan {lastScanAt.slice(0, 10)}</p>}
     <button type="button" className="af-btn af-btn--ghost" disabled={busy} onClick={() => void act({ action: 'scan' })}>{busy ? 'Scanning…' : 'Scan transactions'}</button>
     </> : <p>This provider has no verified transaction coverage for this scan.</p>}
+    {yahooArchive && <YahooArchive endpoint={endpoint} onReviewed={refresh} />}
     </>
   }
 
-  return <details className="af-ch-operations" onToggle={(event) => setOpen(event.currentTarget.open)} data-testid={'hub-operations-' + panel}>
+  return <details id={PANEL_IDS[panel]} className="af-ch-operations" onToggle={(event) => setOpen(event.currentTarget.open)} data-testid={'hub-operations-' + panel}>
     <summary>{LABELS[panel]}</summary>
     {open && <div className="af-ch-operations-body">{content}{data && panel === 'parity' && <PositionScenarios endpoint={endpoint} />}{note && <p role="status">{note}</p>}</div>}
   </details>
@@ -112,6 +138,7 @@ export function HubOperations<P extends Panel>({ leagueId, panel }: { leagueId: 
 function Activity({ data, busy, act }: { data: Panels['activity']; busy: boolean; act: (body: Record<string, string | number>) => Promise<void> }) {
   return <>
     <p>{data.source} · dates in UTC · last 12 months</p>
+    <p>{data.inactivityDays > 0 ? 'Follow-up threshold: more than ' + data.inactivityDays + ' days without a recorded action.' : 'Inactivity follow-ups are paused for this phase.'}</p>
     {data.through && <p className="af-ch-muted">Data through <time dateTime={data.through}>{data.through.slice(0, 10)}</time></p>}
     {data.policy && data.canEditPolicy && <details><summary>Inactivity windows</summary>
       <form key={data.policy.inSeasonDays + ':' + data.policy.offseasonDays} onSubmit={(event) => {
@@ -145,9 +172,17 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
   const specialty = data.specialty
   return <>
     {!data.groups.length && <p>Connect leagues to see their open commissioner work here.</p>}
-    {data.groups.map((group) => <section key={group.key}><h4>{group.label}</h4><ul>
-      {group.members.map((league) => <li key={league.id}><Link href={'/core/commissioner?league=' + encodeURIComponent(league.id)}>{league.name || 'League'}</Link></li>)}
-    </ul></section>)}
+    {data.groups.map((group) => <section key={group.key}><h4>{group.label}</h4>
+      <div className="af-ch-heatmap" role="region" aria-label={group.label} tabIndex={0}>
+        <table><thead><tr><th scope="col">League</th><th scope="col">Needs you</th><th scope="col">Next task due</th></tr></thead>
+          <tbody>{group.members.map((league) => <tr key={league.id}>
+            <th scope="row"><Link href={'/core/commissioner?league=' + encodeURIComponent(league.id)}>{league.name || 'League'}</Link></th>
+            <td>{league.next ? <Link href={league.next}>{league.pending} to review</Link> : data.partial ? 'Unavailable' : 'Clear'}</td>
+            <td>{league.nextDue ? <time dateTime={league.nextDue}>{new Date(league.nextDue).toLocaleDateString(getAppIntlLocale())}</time> : '—'}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </section>)}
     {data.partial && <p>Some connected alerts could not be read.</p>}
     {data.queue.length > 0 && <section><h4>Needs you across leagues</h4><ul>
       {data.queue.map((task) => <li key={task.id}><Link href={task.href}>{task.league} · {task.title}</Link>
@@ -198,11 +233,11 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
       <button className="af-btn af-btn--ghost" type="submit" disabled={busy}>Save connection</button>
       <p className="af-ch-muted">Save the same link in each league to group their alerts. Each league keeps its own standings and permissions.</p>
     </form>}
-    {data.workbook && <WorkbookOverview key={data.workbook} endpoint={endpoint} />}
+    {data.workbook && <WorkbookOverview key={data.workbook + JSON.stringify(data.workbookLayout)} endpoint={endpoint} lastReadAt={data.workbookLastReadAt} />}
   </>
 }
 
-function Parity({ data, busy, act }: { data: Panels['parity']; busy: boolean; act: (action: string, id: string) => void }) {
+function Parity({ data, busy, act, selectReplay }: { data: Panels['parity']; busy: boolean; act: (action: string, id: string) => void; selectReplay: (id: string) => void }) {
   const decision = data.decision
   const closed = decision?.state === 'poll' && !!decision.pollClosesAt && Date.parse(decision.pollClosesAt) <= Date.now()
   const advice = data.recommendation
@@ -224,7 +259,14 @@ function Parity({ data, busy, act }: { data: Panels['parity']; busy: boolean; ac
       </div>}
     </> : !decision && !replay && <p>{data.supported ? 'No median-game recommendation is supported by the completed results yet.' : 'Median-game recommendations apply to AllFantasy head-to-head points leagues.'}</p>}
     {replay && canOffer(replay) && <section>
+      {replay.choices.length > 1 && <label>Compare a scoring proposal <select value={replay.id} disabled={busy}
+        onChange={(event) => selectReplay(event.target.value)}>
+        {replay.choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+      </select></label>}
       <h4>{replay.label} for {replay.targetSeason}</h4>
+      <CommissionerValueComparison label="Competition gap before and after the proposed rule" values={[
+        { label: 'Current gap', value: replay.beforeSpread }, { label: 'With proposal', value: replay.afterSpread },
+      ]} />
       <p>Replayed {replay.weeks} completed periods from {replay.evidenceSeason}. The gap between first and last narrowed from {replay.beforeSpread} to {replay.afterSpread} {replay.rule.kind === 'roto' ? 'rank points per category' : 'win percentage points'}.</p>
       {replay.changedResults != null && <p>{replay.changedResults} of {replay.games} matchup results changed. The replay holds lineups fixed.</p>}
       {replay.changedGames.length > 0 && <details><summary>See changed matchups</summary><ul>
@@ -243,9 +285,66 @@ function Parity({ data, busy, act }: { data: Panels['parity']; busy: boolean; ac
 }
 
 
+function YahooArchive({ endpoint, onReviewed }: { endpoint: string; onReviewed: () => void }) {
+  const today = new Date().toISOString().slice(0, 10)
+  const [from, setFrom] = useState(new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10))
+  const [through, setThrough] = useState(today)
+  const [next, setNext] = useState<YahooArchiveCursor | null>(null)
+  const [totals, setTotals] = useState<{ priced: number; alreadyReviewed: number; unverified: number; unpriced: number; failed: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+
+  function reset() {
+    setNext(null)
+    setTotals(null)
+    setProblem('')
+  }
+  async function review() {
+    setBusy(true)
+    setProblem('')
+    try {
+      const result = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'yahooArchive', from, through, cursorAt: next?.at, cursorId: next?.id }),
+      })
+      const body = await result.json()
+      if (!result.ok) throw new Error(body.error || 'Could not review the archive.')
+      setTotals((previous) => ({
+        priced: (previous?.priced ?? 0) + body.priced,
+        alreadyReviewed: (previous?.alreadyReviewed ?? 0) + body.alreadyReviewed,
+        unverified: (previous?.unverified ?? 0) + body.unverified,
+        unpriced: (previous?.unpriced ?? 0) + body.unpriced,
+        failed: (previous?.failed ?? 0) + body.failed,
+      }))
+      setNext(body.next)
+      if (body.priced > 0) onReviewed()
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Could not review the archive.')
+    } finally { setBusy(false) }
+  }
+  return <details>
+    <summary>Review older Yahoo trades</summary>
+    <p>Choose up to one year of imported history. New flags go to Needs you for review.</p>
+    <form onSubmit={(event) => { event.preventDefault(); void review() }}>
+      <label>From <input type="date" required max={through} value={from}
+        disabled={busy} onChange={(event) => { setFrom(event.target.value); reset() }} /></label>
+      <label>Through <input type="date" required max={today} min={from} value={through}
+        disabled={busy} onChange={(event) => { setThrough(event.target.value); reset() }} /></label>
+      <button type="submit" className="af-btn" disabled={busy || !!totals && !next}>
+        {busy ? 'Reviewing…' : next ? 'Review next batch' : 'Review archived trades'}
+      </button>
+      {totals && <button type="button" className="af-btn af-btn--ghost" disabled={busy} onClick={reset}>Start over</button>}
+    </form>
+    {problem && <p role="alert">{problem}</p>}
+    {totals && <p role="status">{totals.priced} graded · {totals.alreadyReviewed} previously reviewed · {totals.unverified} awaiting verified trade records · {totals.unpriced} awaiting player values · {totals.failed} could not be reviewed.
+      {!next && ' End of the selected date range.'}</p>}
+  </details>
+}
+
 function PositionScenarios({ endpoint }: { endpoint: string }) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof readParityPositionReplay>> | undefined>(undefined)
   const [selected, setSelected] = useState('')
+  const [adjustment, setAdjustment] = useState(10)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
   const option = result?.options.find(({ position }) => position === selected)
@@ -253,31 +352,40 @@ function PositionScenarios({ endpoint }: { endpoint: string }) {
     setBusy(true)
     setError(false)
     try {
-      const response = await fetch(endpoint + '?panel=positionReplay', { cache: 'no-store' })
+      const response = await fetch(endpoint + '?panel=positionReplay&adjustment=' + adjustment, { cache: 'no-store' })
       if (!response.ok) throw new Error()
       const value: typeof result = await response.json()
       setResult(value)
-      setSelected(value?.options[0]?.position ?? '')
+      setSelected((previous) => value?.options.some(({ position }) => position === previous) ? previous : value?.options[0]?.position ?? '')
     } catch { setError(true) } finally { setBusy(false) }
   }
   return <details>
     <summary>Try a position scoring change</summary>
-    <p>Preview a 10% modifier to recorded starter scores for one position. Lineups and rosters stay fixed.</p>
-    {result === undefined && <button type="button" className="af-btn af-btn--ghost" disabled={busy} onClick={() => void run()}>{busy ? 'Replaying…' : 'Replay archived scores'}</button>}
+    <p>Compare a percentage change to one position’s recorded starter points with lineups and rosters held fixed. Available scoring proposals above replay changes the league can apply.</p>
+    <form onSubmit={(event) => { event.preventDefault(); void run() }}>
+      <label>Change in points (%) <input type="number" min={-25} max={25} step={1} required value={Number.isNaN(adjustment) ? '' : adjustment}
+        onChange={(event) => { setAdjustment(event.target.valueAsNumber); setResult(undefined) }} /></label>
+      <button type="submit" className="af-btn af-btn--ghost" disabled={busy || !Number.isInteger(adjustment) || adjustment === 0}>
+        {busy ? 'Replaying…' : 'Replay archived scores'}
+      </button>
+    </form>
     {error && <p role="status">Could not read archived scores. Try again.</p>}
     {result === null && <p>There are fewer than three fully matched periods of position and scoring data for this comparison.</p>}
-    {result && <p>{result.weeks} completed periods from {result.season}.</p>}
+    {result && <p>{result.weeks} completed periods from {result.season} · {result.adjustment > 0 ? '+' : ''}{result.adjustment}%.</p>}
     {result && <label>Position <select value={selected} onChange={(event) => setSelected(event.target.value)}>
       {result.options.map(({ position }) => <option key={position}>{position}</option>)}
     </select></label>}
+    {option?.matchup && <CommissionerValueComparison label="Win percentage gap in the position replay" values={[
+      { label: 'Recorded', value: option.matchup.before }, { label: 'Replayed', value: option.matchup.after },
+    ]} />}
     {option?.matchup && <p>{option.matchup.changed} matchup results changed. The win-percentage gap goes from {option.matchup.before} to {option.matchup.after} points.</p>}
     {result?.mode === 'elimination' && option && <p>{option.possibleBottomChanges.length ? 'The lowest score changes in periods ' + option.possibleBottomChanges.join(', ') + '.' : 'No outright lowest score changes in the replay.'}</p>}
     {option && <ul>{option.teams.map((team) => <li key={team.id}>{team.name} · Total points rank {team.before} → {team.after} · {team.points > 0 ? '+' : ''}{team.points} points</li>)}</ul>}
   </details>
 }
 
-function WorkbookOverview({ endpoint }: { endpoint: string }) {
-  const [data, setData] = useState<{ readAt: string; rows: Array<{ leagueId: string; leagueName: string | null; title: string; value: string; updated: string | null }> } | null>(null)
+function WorkbookOverview({ endpoint, lastReadAt }: { endpoint: string; lastReadAt?: string | null }) {
+  const [data, setData] = useState<{ readAt: string; mappedRows: number; omittedRows: number; tab: string; rows: Array<{ leagueId: string; leagueName: string | null; title: string; value: string; updated: string | null }> } | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function refresh() {
@@ -294,9 +402,11 @@ function WorkbookOverview({ endpoint }: { endpoint: string }) {
   }
   return <details>
     <summary>Workbook standings and deadlines</summary>
+    {!data && lastReadAt && <p>Last successful read {new Date(lastReadAt).toLocaleString(getAppIntlLocale())}</p>}
     <button type="button" className="af-btn af-btn--ghost" disabled={busy} onClick={() => void refresh()}>{busy ? 'Reading workbook…' : 'Refresh workbook'}</button>
     {error && <p role="status">{error}</p>}
-    {data && <><p>Read {new Date(data.readAt).toLocaleString(getAppIntlLocale())}</p>
+    {data && <><p>{data.tab} · Last successful read {new Date(data.readAt).toLocaleString(getAppIntlLocale())}</p>
+      <p>{data.mappedRows} rows matched your leagues{data.omittedRows ? ' · ' + data.omittedRows + ' other or incomplete rows omitted' : ''}{data.rows.length < data.mappedRows ? ' · Showing ' + data.rows.length : ''}.</p>
       {data.rows.length ? <ul>{data.rows.map((row, i) => <li key={row.leagueId + ':' + i}>{row.leagueName ? row.leagueName + ' · ' : ''}{row.title} · {row.value}{row.updated ? ' · Updated ' + row.updated : ''}</li>)}</ul>
         : <p>There are no standings or deadlines for the connected leagues.</p>}</>}
   </details>

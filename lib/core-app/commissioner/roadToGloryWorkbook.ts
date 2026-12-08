@@ -3,7 +3,8 @@ import { importPKCS8, SignJWT } from 'jose'
 import { z } from 'zod'
 import { parse } from 'csv-parse/sync'
 import { prisma } from '@/lib/prisma'
-import { DEFAULT_WORKBOOK_LAYOUT, readConnectedWorkspace } from './connectedWorkspace'
+import { DEFAULT_WORKBOOK_LAYOUT, readConnectedWorkspace, WORKBOOK_READ_JOB, workbookScope } from './connectedWorkspace'
+import { recordSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
 
 const accountSchema = z.object({ client_email: z.string().email(), private_key: z.string().min(1) })
 const tokenSchema = z.object({ access_token: z.string().min(1) })
@@ -20,9 +21,9 @@ export function workbookRange(layout: WorkbookLayout) {
   return "'" + layout.tab.replace(/'/g, "''") + "'!" + workbookCells(layout)
 }
 
-export function workbookRows(values: (string | number | boolean)[][], leagueIds: ReadonlySet<string>, columns = 'ABCD', externalIds: ReadonlyMap<string, string> = new Map()) {
+function matchWorkbookRows(values: (string | number | boolean)[][], leagueIds: ReadonlySet<string>, columns: string, externalIds: ReadonlyMap<string, string>) {
   const order = [...columns].map((col) => col.charCodeAt(0) - 65)
-  const rows = values.flatMap((row) => {
+  return values.flatMap((row) => {
     const [leagueId, title, value, updated] = order.map((index) => row[index])
     const rawId = typeof leagueId === 'string' ? leagueId.trim() : String(leagueId ?? '')
     const id = leagueIds.has(rawId) ? rawId : externalIds.get(rawId)
@@ -30,7 +31,10 @@ export function workbookRows(values: (string | number | boolean)[][], leagueIds:
     return [{ leagueId: id, title: title.trim().slice(0, 120), value: String(value).slice(0, 300),
       updated: typeof updated === 'string' && /^\d{4}-\d{2}-\d{2}/.test(updated) ? updated.slice(0, 10) : null }]
   })
-  if (leagueIds.size < 2) return rows.slice(0, 60)
+}
+
+function limitWorkbookRows(rows: ReturnType<typeof matchWorkbookRows>, leagueCount: number) {
+  if (leagueCount < 2) return rows.slice(0, 60)
   const limit = Math.max(1, Math.floor(60 / new Set(rows.map((row) => row.leagueId)).size))
   const counts = new Map<string, number>()
   return rows.filter((row) => {
@@ -38,6 +42,10 @@ export function workbookRows(values: (string | number | boolean)[][], leagueIds:
     counts.set(row.leagueId, count)
     return count <= limit
   }).slice(0, 60)
+}
+
+export function workbookRows(values: (string | number | boolean)[][], leagueIds: ReadonlySet<string>, columns = 'ABCD', externalIds: ReadonlyMap<string, string> = new Map()) {
+  return limitWorkbookRows(matchWorkbookRows(values, leagueIds, columns, externalIds), leagueIds.size)
 }
 
 export async function readRoadToGloryWorkbook(leagueId: string, userId: string) {
@@ -50,15 +58,21 @@ export async function readRoadToGloryWorkbook(leagueId: string, userId: string) 
   const publicBooks = new Set((process.env.COMMISSIONER_PUBLIC_WORKBOOK_IDS ?? '').split(',').map((id) => id.trim()))
   const usePublic = publicBooks.has(workbook)
   const privateAccount = allowed.has(workbook) ? account : undefined
-  if (!usePublic && !privateAccount) return { ok: false as const, error: 'Workbook reading is unavailable for this connection.', status: 503 }
+  if (!usePublic && !privateAccount) return { ok: false as const, error: 'The workbook was saved. Ask your AllFantasy admin to authorize this workbook for reading.', status: 503 }
   const members = workspace.groups.find((g) => g.key === 'workbook')?.members ?? []
   const names = new Map(members.map((league) => [league.id, league.name]))
   const ids = new Set(names.size ? names.keys() : [leagueId])
+  const started = Date.now()
   try {
     const values = privateAccount ? await privateWorkbookValues(workbook, layout, privateAccount) : await publicWorkbookValues(workbook, layout)
     const externalIds = layout.sourcePlatform ? await readWorkbookExternalIds([...ids], layout.sourcePlatform) : new Map<string, string>()
-    return { ok: true as const, readAt: new Date().toISOString(), rows: workbookRows(values, ids, layout.columns, externalIds)
-      .map((row) => ({ ...row, leagueName: names.get(row.leagueId) ?? null })) }
+    const matches = matchWorkbookRows(values, ids, layout.columns, externalIds)
+    const rows = limitWorkbookRows(matches, ids.size).map((row) => ({ ...row, leagueName: names.get(row.leagueId) ?? null }))
+    const inputRows = values.filter((row) => row.some((value) => String(value).trim() !== '')).length
+    await recordSyncJobRun({ jobName: WORKBOOK_READ_JOB, jobScope: workbookScope(leagueId, workbook, layout), trigger: 'manual' },
+      { rowsRead: inputRows }, Date.now() - started).catch(() => undefined)
+    return { ok: true as const, readAt: new Date().toISOString(), rows, mappedRows: matches.length,
+      omittedRows: inputRows - matches.length, tab: layout.tab }
   } catch {
     return { ok: false as const, error: 'Could not read this workbook tab. Check its name, layout, and sharing permissions.', status: 502 }
   }

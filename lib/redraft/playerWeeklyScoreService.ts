@@ -848,7 +848,7 @@ export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
         summary.missingStatPlayerIds.push(playerId)
         continue
       }
-      const ncaafPts = await calculateScoreFromSportConfig(season.leagueId, playerId, week, aggregate.stats, position)
+      const ncaafPts = await calculateScoreFromSportConfig(season.leagueId, playerId, week, aggregate.stats, position, seasonYear)
       await prisma.playerWeeklyScore.upsert({
         where: { playerId_week_season_sport: { playerId, week, season: seasonYear, sport: playerSport } },
         update: { stats: aggregate.stats, fantasyPts: ncaafPts, isFinalized: false },
@@ -891,7 +891,7 @@ export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
         continue
       }
 
-      const fantasyPts = await calculateScoreFromSportConfig(season.leagueId, playerId, week, stats, position)
+      const fantasyPts = await calculateScoreFromSportConfig(season.leagueId, playerId, week, stats, position, seasonYear)
       await prisma.playerWeeklyScore.upsert({
         where: { playerId_week_season_sport: { playerId, week, season: seasonYear, sport: playerSport } },
         update: { stats, fantasyPts, isFinalized: false },
@@ -964,6 +964,7 @@ export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
         week,
         aggregate.stats,
         position,
+        seasonYear,
       )
       await prisma.playerWeeklyScore.upsert({
         where: { playerId_week_season_sport: { playerId, week, season: seasonYear, sport: playerSport } },
@@ -1034,7 +1035,7 @@ export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
       continue
     }
     if (usedProvider) summary.weekStatsFromProvider += 1
-    const fantasyPts = await calculateScoreFromSportConfig(season.leagueId, playerId, week, stats, positionByPlayer.get(playerId) ?? null)
+    const fantasyPts = await calculateScoreFromSportConfig(season.leagueId, playerId, week, stats, positionByPlayer.get(playerId) ?? null, seasonYear)
 
     await prisma.playerWeeklyScore.upsert({
       where: {
