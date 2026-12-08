@@ -13,8 +13,12 @@ export function openFoldFor(hash: string, doc: Document = document): boolean {
   if (!id) return false
   const target = doc.getElementById(id)
   if (!target) return false
-  const fold = target.closest('details.af-ch-fold') as HTMLDetailsElement | null
-  if (fold && !fold.open) fold.open = true
+  for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    if (ancestor instanceof HTMLDetailsElement && ancestor.matches('.af-ch-fold, .af-lsh-door, [data-testid="dynasty-commissioner-more"]')) {
+      ancestor.open = true
+    }
+  }
+  if (target instanceof HTMLDetailsElement && target.classList.contains('af-ch-operations')) target.open = true
   target.scrollIntoView?.({ block: 'start' })
   return true
 }

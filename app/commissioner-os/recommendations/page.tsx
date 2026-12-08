@@ -6,6 +6,7 @@ import { RecommendationsView } from '@/components/commissioner-os/recommendation
 import { getDecisionOSAdapter } from '@/lib/commissioner-ui/adapter'
 import { resolveActiveLeagueId } from '@/lib/commissioner-ui/resolveActiveLeagueId'
 import { CommissionerChimmy } from '@/components/core-app/commissioner/CommissionerChimmy'
+import { CommissionerCurrentEvidence } from '@/components/commissioner-os/CommissionerCurrentEvidence'
 
 export default async function RecommendationsPage() {
   const depth = await resolveCommissionerOsDepth()
@@ -18,6 +19,7 @@ export default async function RecommendationsPage() {
   return (
     <CommissionerPageContainer>
       <CommissionerFreeUntilNote access={depth} />
+      {leagueId && adapter.mode === 'live' && <CommissionerCurrentEvidence leagueId={leagueId} />}
       <RecommendationsView recommendations={response.data ?? []} dataMode={adapter.mode} />
       {leagueId && <CommissionerChimmy leagueId={leagueId} />}
     </CommissionerPageContainer>

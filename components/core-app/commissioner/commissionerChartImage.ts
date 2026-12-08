@@ -1,0 +1,83 @@
+export type ChartExportCell = string | number
+export type ChartImageLayout = 'history' | 'activity' | 'rotisserie' | 'comparison'
+
+/** Draw the same measured values on a white background for chat and presentations. */
+export function renderCommissionerChartImage(title: string, layout: ChartImageLayout, rows: readonly (readonly ChartExportCell[])[]) {
+  const matrix = layout === 'activity' || layout === 'rotisserie'
+  const data = rows.slice(layout === 'history' ? 1 : 2)
+  const weeks = layout === 'activity'
+    ? [...new Set(data.map((row) => String(row[1])))].sort()
+    : []
+  const managers: { name: string; recorded: Map<string, { value: number; known: boolean }> }[] = []
+  if (weeks.length) data.forEach(([manager, week, state, days], index) => {
+    if (index % weeks.length === 0) managers.push({ name: String(manager), recorded: new Map() })
+    const known = state !== 'unverified' && state !== 'stale'
+    managers.at(-1)!.recorded.set(String(week), { value: String(days).trim().split(/\s+/).filter(Boolean).length, known })
+  })
+
+  const columnCount = layout === 'rotisserie' ? rows[1]?.length ?? 0 : weeks.length + 1
+  const width = matrix ? Math.max(780, 240 + (columnCount - 1) * 78) : 760
+  const count = layout === 'activity' ? managers.length : data.length
+  const height = Math.max(240, 114 + count * 34)
+  const canvas = document.createElement('canvas')
+  canvas.width = width * 2
+  canvas.height = height * 2
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Chart image unavailable')
+  ctx.scale(2, 2)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+  ctx.fillStyle = '#182947'
+  ctx.font = 'bold 26px Arial'
+  ctx.fillText(title, 26, 38, width - 52)
+  ctx.font = '14px Arial'
+  ctx.fillStyle = '#475c78'
+  const description = layout === 'history' ? 'Measured health scores · UTC'
+    : rows[0]?.join(' · ') ?? ''
+  ctx.fillText(description, 26, 65, width - 52)
+
+  if (matrix) {
+    const labels = layout === 'activity' ? ['Manager', ...weeks.map((week) => week.slice(5))] : rows[1] ?? []
+    const chartRows = layout === 'activity'
+      ? managers.map(({ name, recorded }) => [name, ...weeks.map((week) => {
+        const entry = recorded.get(week)
+        return entry?.known ? entry.value : '—'
+      })])
+      : data
+    const span = (width - 52 - 188) / Math.max(1, labels.length - 1)
+    const x = (i: number) => i === 0 ? 26 : 214 + (i - 1) * span
+    ctx.fillStyle = '#182947'
+    ctx.font = 'bold 14px Arial'
+    labels.forEach((label, i) => ctx.fillText(String(label), x(i), 94, i === 0 ? 176 : span - 4))
+    chartRows.forEach((row, index) => {
+      const y = 106 + index * 34
+      ctx.font = '14px Arial'
+      ctx.fillStyle = '#f4f7fb'
+      ctx.fillRect(22, y, width - 44, 31)
+      row.forEach((value, i) => {
+        if (i > 0 && typeof value === 'number' && value > 0) {
+          ctx.fillStyle = '#d5e2ff'
+          ctx.fillRect(x(i) - 4, y + 2, span - 4, 27)
+        }
+        ctx.fillStyle = '#182947'
+        ctx.fillText(String(value), x(i), y + 21, i === 0 ? 172 : span - 7)
+      })
+    })
+  } else {
+    const max = layout === 'history' ? 100 : Math.max(1, ...data.map((row) => Number(row[1]) || 0))
+    data.forEach(([label, value], index) => {
+      const y = 91 + index * 34
+      ctx.font = '14px Arial'
+      ctx.fillStyle = '#182947'
+      ctx.fillText(String(label), 26, y + 18, 190)
+      const n = Number(value) || 0
+      ctx.fillStyle = '#e6edf7'
+      ctx.fillRect(230, y + 7, 390, 12)
+      ctx.fillStyle = index % 2 && layout === 'comparison' ? '#087d72' : '#4375dc'
+      ctx.fillRect(230, y + 7, 390 * Math.max(0, n) / max, 12)
+      ctx.fillStyle = '#182947'
+      ctx.fillText(String(value), 635, y + 18)
+    })
+  }
+  return canvas
+}

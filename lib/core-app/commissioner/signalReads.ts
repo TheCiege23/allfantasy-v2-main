@@ -94,7 +94,7 @@ export async function readReviewSignals(
     return prisma.integrityFlag.findMany({
       where: { leagueId: { in: ids }, flagType: 'collusion', status: 'open' },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-      select: { leagueId: true, id: true, severity: true, summary: true, affectedTeamNames: true },
+      select: { leagueId: true, id: true, severity: true, summary: true, affectedTeamNames: true, evidenceJson: true, createdAt: true },
     })
   }
 
@@ -107,10 +107,10 @@ export async function readReviewSignals(
     settle(readGaps(), none),
     settle(readTradeFlags(), []),
   ])
-  const flagsByLeague = new Map<string, typeof tradeFlags>()
+  const flagsByLeague = new Map<string, NonNullable<LeagueReviewSignals['tradeFlags']>>()
   for (const flag of tradeFlags) {
     const list = flagsByLeague.get(flag.leagueId) ?? []
-    list.push(flag)
+    list.push(toReviewFlag(flag))
     flagsByLeague.set(flag.leagueId, list)
   }
 
@@ -130,4 +130,18 @@ export async function readReviewSignals(
     })
   }
   return { byLeague, partial }
+}
+
+function toReviewFlag(flag: { id: string; severity: string; summary: string | null; affectedTeamNames: string[]; evidenceJson: unknown; createdAt: Date }) {
+  const { evidenceJson, createdAt, ...base } = flag
+  const names = Array.isArray(base.affectedTeamNames) ? base.affectedTeamNames : []
+  if (names.length !== 2 || !(createdAt instanceof Date) || !Number.isFinite(createdAt.getTime()) || !evidenceJson || typeof evidenceJson !== 'object') return base
+  const evidence = evidenceJson as { team1TotalValue?: number; team2TotalValue?: number; valuation?: { status?: string } }
+  const { team1TotalValue: first, team2TotalValue: second } = evidence
+  if (evidence.valuation?.status !== 'priced' || typeof first !== 'number' || typeof second !== 'number' ||
+    !Number.isFinite(first) || !Number.isFinite(second) || first < 0 || second < 0) return base
+  return { ...base, comparison: { measuredAt: createdAt.toISOString(), amounts: [
+    { label: names[0] + ' received', value: second },
+    { label: names[1] + ' received', value: first },
+  ] } }
 }

@@ -33,13 +33,32 @@ export async function GET(req: Request, ctx: Ctx) {
       canCommissionerAct(leagueId, userId, 'head'), canCommissionerAct(leagueId, userId, 'chat')])
     return data ? NextResponse.json({ ...data, canEditPolicy, canRecordContact }) : NextResponse.json(null, { status: 404 })
   }
+  if (panel === 'rotoGrid') {
+    const { readCommissionerRotoGrid } = await import('@/lib/core-app/commissioner/rotoGrid')
+    return NextResponse.json(await readCommissionerRotoGrid(leagueId))
+  }
+  if (panel === 'automationStatus') {
+    const { readCommissionerAutomationStatus } = await import('@/lib/core-app/commissioner/automationStatus')
+    return NextResponse.json(await readCommissionerAutomationStatus())
+  }
   if (panel === 'connected') return NextResponse.json(await readConnectedWorkspace(leagueId, userId))
   if (panel === 'workbook') {
     const result = await readRoadToGloryWorkbook(leagueId, userId)
     return NextResponse.json(result, { status: result.ok ? 200 : result.status })
   }
-  if (panel === 'positionReplay') return NextResponse.json(await readParityPositionReplay(leagueId))
-  if (panel === 'parity') return NextResponse.json(await readParityWorkflow(leagueId, userId))
+  if (panel === 'positionReplay') {
+    const raw = new URL(req.url).searchParams.get('adjustment')
+    const adjustment = raw === null ? 10 : /^-?\d{1,2}$/.test(raw) ? Number(raw) : NaN
+    if (!Number.isInteger(adjustment) || adjustment < -25 || adjustment > 25 || adjustment === 0) {
+      return NextResponse.json({ error: 'Use a whole percentage between -25 and 25, excluding zero.' }, { status: 400 })
+    }
+    return NextResponse.json(await readParityPositionReplay(leagueId, adjustment))
+  }
+  if (panel === 'parity') {
+    const id = new URL(req.url).searchParams.get('replayId')
+    if (id && !/^[0-9a-f]{24}$/.test(id)) return NextResponse.json({ error: 'Unknown scoring replay.' }, { status: 400 })
+    return NextResponse.json(await readParityWorkflow(leagueId, userId, id ?? undefined))
+  }
   if (panel === 'integrity') {
     const [league, last, settings, season] = await Promise.all([
       prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, sport: true, settings: true } }),
@@ -50,6 +69,7 @@ export async function GET(req: Request, ctx: Ctx) {
       prisma.redraftSeason.findFirst({ where: { leagueId }, select: { id: true } }),
     ])
     return NextResponse.json({ supported: league != null && hasPatternProvider(league.platform), lastScanAt: last?.createdAt.toISOString() ?? null,
+      yahooArchive: league?.platform?.toLowerCase() === 'yahoo' && settings?.collusionMonitoringEnabled === true && await canCommissionerAct(leagueId, userId, 'trades'),
       coverage: league ? buildIntegrityCoverage({ platform: league.platform, settings: league.settings, sport: league.sport, hasNativeRedraftSeason: Boolean(season),
         yahooValuationEnabled: settings?.collusionMonitoringEnabled, tankingEnabled: settings?.tankingMonitorEnabled ?? true,
         lastCollusionScanAt: settings?.lastCollusionScanAt ?? null, lastTankingScanAt: settings?.lastTankingScanAt ?? null }) : null })
@@ -60,7 +80,7 @@ export async function GET(req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const body = await req.json().catch(() => null)
   const action = body?.action
-  const access = await gate(ctx, action === 'scan')
+  const access = await gate(ctx, action === 'scan' || action === 'yahooArchive')
   if (access instanceof NextResponse) return access
   const { leagueId, userId } = access
   if (action === 'activityPolicy') {
@@ -93,6 +113,36 @@ export async function POST(req: Request, ctx: Ctx) {
       return NextResponse.json(result, { status: result.ok ? 200 : 409 })
     }
     return NextResponse.json({ error: 'This league action is no longer available.' }, { status: 409 })
+  }
+  if (action === 'yahooArchive') {
+    const refused = await commissionerAccessResponse(leagueId, userId, 'trades')
+    if (refused) return refused
+    const day = (value: unknown) => {
+      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+      const time = new Date(value + 'T00:00:00.000Z')
+      return Number.isFinite(time.getTime()) && time.toISOString().slice(0, 10) === value ? time : null
+    }
+    const start = day(body.from)
+    const last = day(body.through)
+    const end = last ? new Date(Math.min(Date.now(), last.getTime() + 86_400_000 - 1)) : null
+    if (!start || !end || start > end || end.getTime() - start.getTime() > 366 * 86_400_000) {
+      return NextResponse.json({ error: 'Choose a valid archive date range of up to one year.' }, { status: 400 })
+    }
+    const cursor = body.cursorAt || body.cursorId ? { at: body.cursorAt, id: body.cursorId } : null
+    if (cursor && (typeof cursor.id !== 'string' || cursor.id.length < 1 || cursor.id.length > 128 ||
+      typeof cursor.at !== 'string' || !Number.isFinite(Date.parse(cursor.at)) ||
+      Date.parse(cursor.at) < start.getTime() || Date.parse(cursor.at) > end.getTime())) {
+      return NextResponse.json({ error: 'The archive has changed. Start from the selected dates again.' }, { status: 400 })
+    }
+    const [league, settings] = await Promise.all([
+      prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true } }),
+      prisma.leagueIntegritySettings.findUnique({ where: { leagueId }, select: { collusionMonitoringEnabled: true } }),
+    ])
+    if (league?.platform?.toLowerCase() !== 'yahoo' || !settings?.collusionMonitoringEnabled) {
+      return NextResponse.json({ error: 'Turn on Yahoo trade monitoring before reviewing imported history.' }, { status: 409 })
+    }
+    const { reviewYahooTradeArchive } = await import('@/lib/integrity/scanImportedTrades')
+    return NextResponse.json(await reviewYahooTradeArchive(leagueId, start, end, cursor))
   }
   if (action === 'scan') {
     const refused = await commissionerAccessResponse(leagueId, userId, 'trades')

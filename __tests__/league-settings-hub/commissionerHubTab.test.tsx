@@ -13,6 +13,8 @@ import { commissionerSubView } from '@/components/league-settings/CommissionerCo
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTypeRuleGroups, buildWaiverGroups, type HubKind } from '@/lib/league-settings-hub/hubModel'
 import type { TaskCard } from '@/lib/core-app/commissioner/tasks'
+import { openFoldFor } from '@/components/core-app/commissioner/HubFoldOpener'
+import { commissionerHubHref } from '@/lib/core-app/commissioner/hubLinks'
 import { resolveLegacySettingsPanel, settingsPanelView } from '@/lib/league-settings-home/settingsEntryRouting'
 
 /**
@@ -95,6 +97,27 @@ describe('N things this week (was "Needs you")', () => {
     unmount()
     render(<LeagueSettingsHubView data={makeData('redraft', true, { commissionerTasks: null })} cb={cb()} initialTab="hub" />)
     expect(screen.getByText('Could not load what needs you. Try again in a minute.')).toBeTruthy()
+  })
+})
+
+describe('live Commissioner Hub handoffs', () => {
+  it('shows the imported review queue when the workspace confirms the role and settings are still read-only', () => {
+    render(<LeagueSettingsHubView data={makeData('dynasty', false, { importedFrom: 'Sleeper', canUseCommissionerHub: true })}
+      cb={cb()} initialTab="hub" slots={{ importedCommish: <span>Imported league</span>, leagueHealth: <span>League health</span> }} />)
+    expect(screen.getByTestId('league-settings-hub-commissioner').getAttribute('data-layout')).toBe('imported')
+    expect(screen.getByText('Trade waiting on your review')).toBeTruthy()
+  })
+  it('opens the league tab activity panel through both of its folded sections', () => {
+    expect(commissionerHubHref('league-one', 'ch-activity-calendar')).toBe('/league/league-one?view=commissioner#ch-activity-calendar')
+    const { container } = render(<details className="af-lsh-door"><details id="ch-activity-calendar" className="af-ch-operations" /></details>)
+    expect(openFoldFor('#ch-activity-calendar')).toBe(true)
+    expect(Array.from(container.querySelectorAll('details'), (panel) => panel.open)).toEqual([true, true])
+  })
+
+  it('leaves head-to-head schedule and rivalry controls out of rotisserie leagues', () => {
+    render(<LeagueSettingsHubView data={makeData('redraft', true, { roto: true })} cb={cb()} initialTab="hub" />)
+    expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()
+    expect(document.getElementById('af-lsh-rivalry')).toBeNull()
   })
 })
 

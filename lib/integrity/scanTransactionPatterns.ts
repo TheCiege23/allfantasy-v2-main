@@ -224,6 +224,7 @@ export async function scanDueTransactionPatterns(now = new Date(), budgetMs = 50
   const { checkLeagueCommissionerEntitlement } = await import('./leagueEntitlement')
   let scanned = 0
   let flags = 0
+  let failed = 0
   for (const { id } of due) {
     if (Date.now() >= end || scanned >= 4) break
     try {
@@ -245,8 +246,9 @@ export async function scanDueTransactionPatterns(now = new Date(), budgetMs = 50
       scanned += 1
       flags += result.written
     } catch (error) {
+      failed += 1
       console.warn('[transaction-patterns] scan failed', id, error instanceof Error ? error.message : String(error))
     }
   }
-  return { scanned, flags }
+  return { scanned, flags, failed }
 }

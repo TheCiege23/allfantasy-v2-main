@@ -42,6 +42,7 @@ export type TaskCard = {
   title: string
   detail: string
   due: string | null
+  comparison?: { amounts: Array<{ label: string; value: number }>; measuredAt: string }
   action: { label: string; href: string; external: boolean } | null
 }
 

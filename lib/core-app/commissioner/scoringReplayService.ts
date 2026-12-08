@@ -141,7 +141,7 @@ async function rotoPeriods(db: Prisma.TransactionClient, leagueId: string, seaso
   return new Set(entries.map((row) => row.team)).size === historical.length ? entries : []
 }
 
-export async function findScoringReplay(db: Prisma.TransactionClient, league: League, canPrepare: (db: Prisma.TransactionClient, season: Season) => Promise<boolean>) {
+export async function findScoringReplay(db: Prisma.TransactionClient, league: League, canPrepare: (db: Prisma.TransactionClient, season: Season) => Promise<boolean>, requestedId?: string) {
   const type = mode(league)
   if (!type) return null
   const sport = league.sport!
@@ -222,15 +222,18 @@ export async function findScoringReplay(db: Prisma.TransactionClient, league: Le
     const decided = decidedParityIds(league.settings)
     const previouslyDecided = (rule: ReplayedRule) => decided.has(idFor(rule))
       || seasons.some(({ season: archived }) => decided.has(fingerprint([league.id, targetSeason, archived, rule])))
-    const best = candidates.filter(({ rule }) => !previouslyDecided(rule)).sort((a, b) => (b.evidence.beforeSpread - b.evidence.afterSpread) - (a.evidence.beforeSpread - a.evidence.afterSpread)
-      || b.evidence.weeks - a.evidence.weeks || a.rule.key.localeCompare(b.rule.key))[0]
+    const available = candidates.filter(({ rule }) => !previouslyDecided(rule)).sort((a, b) => (b.evidence.beforeSpread - b.evidence.afterSpread) - (a.evidence.beforeSpread - a.evidence.afterSpread)
+      || b.evidence.weeks - a.evidence.weeks || a.rule.key.localeCompare(b.rule.key))
+    const choices = available.slice(0, 6).map(({ rule, evidence }) => ({ id: idFor(rule), label: replayedRuleLabel(rule),
+      beforeSpread: evidence.beforeSpread, afterSpread: evidence.afterSpread }))
+    const best = requestedId ? available.find(({ rule }) => idFor(rule) === requestedId) : available[0]
     if (!best) continue
     const id = idFor(best.rule)
     const teams = await db.redraftRoster.findMany({ where: { seasonId: season.id, id: { in: [...new Set([...best.evidence.teams.map((team) => team.team),
       ...best.evidence.changedGames.flatMap((game) => [game.home, game.away])])] } },
       select: { id: true, teamName: true } })
     const names = new Map(teams.map((team) => [team.id, team.teamName]))
-    return { id, targetSeason, evidenceSeason: season.season, rule: best.rule, label: replayedRuleLabel(best.rule),
+    return { id, targetSeason, evidenceSeason: season.season, rule: best.rule, label: replayedRuleLabel(best.rule), choices,
       ...best.evidence, changedGames: best.evidence.changedGames.map((game) => ({ ...game, homeName: names.get(game.home) ?? 'Home team', awayName: names.get(game.away) ?? 'Away team' })),
       teams: best.evidence.teams.map((row) => ({ ...row, name: names.get(row.team) || 'Team' })) }
   }

@@ -1,12 +1,17 @@
 import 'server-only'
+
+import { commissionerHubHref } from './hubLinks'
 import type { Prisma } from '@prisma/client'
+import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
+import { listBroadcastLeagues } from '@/lib/commissioner/broadcastAccess'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { readReviewSignals } from './signalReads'
 import { object } from './parityWorkflow'
 import { connectedSpecialty } from './connectedSpecialty'
 
+export const WORKBOOK_READ_JOB = 'commissioner-road-to-glory-workbook'
 const SHEET_KEY = 'commissionerSharedWorkbook'
 const COLUMN_KEY = 'commissionerWorkbookLayout'
 export const DEFAULT_WORKBOOK_LAYOUT = { tab: 'Commissioner Hub', firstRow: 2, columns: 'ABCD', rowCount: 200, sourcePlatform: '' }
@@ -58,7 +63,7 @@ export async function saveWorkbook(leagueId: string, userId: string, input: stri
 
 export async function readConnectedWorkspace(leagueId: string, userId: string, now = new Date()) {
   const [here, exile, tournament, legacy, zombie, network] = await Promise.all([
-    prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, settings: true, userId: true } }),
+    prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, settings: true, userId: true, leagueType: true, leagueVariant: true } }),
     prisma.survivorExileLeague.findFirst({ where: { OR: [{ mainLeagueId: leagueId }, { exileLeagueId: leagueId }] }, select: { mainLeagueId: true, exileLeagueId: true } }),
     prisma.tournamentLeague.findUnique({ where: { leagueId }, select: { tournamentId: true } }),
     prisma.legacyTournamentLeague.findUnique({ where: { leagueId }, select: { tournamentId: true } }),
@@ -68,13 +73,20 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
   ])
   if (!here) return null
   const sheet = parseWorkbook(String(object(here.settings)[SHEET_KEY] ?? ''))
-  const [tournamentMembers, legacyMembers, zombieMembers, sheetMembers] = await Promise.all([
+  const layout = parseWorkbookLayout(object(here.settings)[COLUMN_KEY]) ?? DEFAULT_WORKBOOK_LAYOUT
+  const lastWorkbookRead = sheet && here.userId === userId ? Promise.resolve().then(() => prisma.syncJobRun.findFirst({
+    where: { jobName: WORKBOOK_READ_JOB, jobScope: workbookScope(leagueId, sheet, layout), status: 'success' },
+    orderBy: { startedAt: 'desc' }, select: { completedAt: true },
+  })).catch(() => null) : null
+  const [tournamentMembers, legacyMembers, zombieMembers, sheetMembers, developmentMembers] = await Promise.all([
     tournament ? prisma.tournamentLeague.findMany({ where: { tournamentId: tournament.tournamentId }, select: { leagueId: true } }) : [],
     legacy ? prisma.legacyTournamentLeague.findMany({ where: { tournamentId: legacy.tournamentId }, select: { leagueId: true } }) : [],
     zombie?.universeId ? prisma.zombieLeague.findMany({ where: { universeId: zombie.universeId }, select: { leagueId: true } }) : [],
     sheet && here.userId === userId ? prisma.league.findMany({
       where: { userId, settings: { path: [SHEET_KEY], equals: sheet } }, select: { id: true },
     }) : [],
+    /devy|c2c|campus.to.canton/i.test([here.leagueType, here.leagueVariant].join(' '))
+      ? findDevelopmentLeagues(userId).catch(() => null) : [],
   ])
   const groups = [
     { key: 'survivor', label: 'Survivor and Exile Island', ids: exile ? [exile.mainLeagueId, exile.exileLeagueId] : [] },
@@ -108,7 +120,7 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
   ])
   const names = new Map(leagues.map((l) => [l.id, l.name || 'League']))
   const queue: Array<{ id: string; leagueId: string; league: string; title: string; urgent: boolean; href: string; canComplete?: boolean }> = tasks.map((task) => ({ id: task.id, leagueId: task.leagueId, league: names.get(task.leagueId) ?? 'League',
-    title: task.title, canComplete: writable.has(task.leagueId), urgent: ['urgent', 'critical', 'high'].includes(task.priority), href: '/core/commissioner?league=' + encodeURIComponent(task.leagueId) + '#ch-tasks' }))
+    title: task.title, canComplete: writable.has(task.leagueId), urgent: ['urgent', 'critical', 'high'].includes(task.priority), href: commissionerHubHref(task.leagueId, 'af-lsh-needs') }))
   for (const [id, review] of signals.byLeague) {
     for (const flag of review.tradeFlags ?? []) {
       queue.push({ id: flag.id, leagueId: id, league: names.get(id) ?? 'League', title: flag.summary ?? 'Trade flag needs review',
@@ -117,7 +129,7 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
     const actionable = review.tradesAwaitingReview + review.overdueWaiverClaims
     if (actionable) queue.push({
       id: id + ':settlements', leagueId: id, league: names.get(id) ?? 'League', title: '' + actionable + ' trade or waiver decisions',
-      urgent: false, href: '/core/commissioner?league=' + encodeURIComponent(id) + '#ch-tasks',
+      urgent: false, href: commissionerHubHref(id, 'af-lsh-needs'),
     })
   }
   return {
@@ -126,14 +138,33 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
     zombieRenewal: zombie?.universeId && zombie.season != null && [zombie.universe?.commissionedByUserId, zombie.universe?.createdByUserId].includes(userId)
       ? { universeId: zombie.universeId, season: zombie.season } : null,
     workbook: here.userId === userId ? sheet : null,
-    workbookLayout: here.userId === userId ? parseWorkbookLayout(object(here.settings)[COLUMN_KEY]) ?? DEFAULT_WORKBOOK_LAYOUT : null,
-    canEditWorkbook: here.userId === userId, partial: signals.partial || specialty === null,
+    workbookLayout: here.userId === userId ? layout : null,
+    workbookLastReadAt: (await lastWorkbookRead)?.completedAt?.toISOString() ?? null,
+    canEditWorkbook: here.userId === userId, partial: signals.partial || specialty === null || developmentMembers === null,
     groups: groups.flatMap((group) => {
-      const members = leagues.filter((league) => group.ids.includes(league.id))
+      const members = leagues.filter((league) => group.ids.includes(league.id)).map((league) => {
+        const open = queue.filter((task) => task.leagueId === league.id)
+        const nextDue = tasks.find((task) => task.leagueId === league.id && task.dueAt && task.dueAt >= now)?.dueAt
+        return { ...league, pending: open.length, nextDue: nextDue?.toISOString() ?? null, next: open[0]?.href ?? null }
+      })
       return members.length > 1 ? [{ key: group.key, label: group.label, members }] : []
     }),
     queue: queue.sort((a, b) => Number(b.urgent) - Number(a.urgent)).slice(0, 30),
   }
+}
+
+export function workbookScope(leagueId: string, workbook: string, layout: typeof DEFAULT_WORKBOOK_LAYOUT) {
+  return createHash('sha256').update(JSON.stringify([leagueId, workbook, layout])).digest('hex')
+}
+
+async function findDevelopmentLeagues(userId: string) {
+  const accessible = (await listBroadcastLeagues(userId)).map(({ id }) => id)
+  if (accessible.length === 0) return []
+  const [devy, campus] = await Promise.all([
+    prisma.devyLeague.findMany({ where: { leagueId: { in: accessible } }, select: { leagueId: true } }),
+    prisma.c2CLeague.findMany({ where: { leagueId: { in: accessible } }, select: { leagueId: true } }),
+  ])
+  return [...new Set([...devy, ...campus].map(({ leagueId }) => leagueId))]
 }
 
 /** Resolve a row only after rechecking the live relationship and the target league's write grant. */

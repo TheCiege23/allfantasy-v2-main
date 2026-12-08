@@ -6,6 +6,7 @@ import { readStorylineRoleChanges } from './lineupChanges'
 import { normalizeStoryTransactions } from './transactionStories'
 import { matchingPublisherUrl } from './sourceLinks'
 import { readFormatStories } from './specialtyStories'
+import { readStoryPlayerIdentity } from './storyPlayerIdentity'
 import type { StoryData, StoryEvent, StoryTablePlace, TeamKey } from './types'
 
 type NativeScope = {
@@ -267,14 +268,15 @@ export async function loadImportedStoryEvents(
 export async function completeStoryEvidence(db: PrismaClient, data: StoryData, base: Base, platform: string | null = 'manual'): Promise<StoryData> {
   const window = data.window!
   const ownedIds = [...base.owners.keys()]
+  const identity = await readStoryPlayerIdentity(db, data.sport, platform, ownedIds, base.playerNames)
   const newsSince = window.now - (window.phase === 'weekly' ? 7 : 30) * 86_400_000
   const [players, news] = await Promise.all([
     (async () => {
       const ids = [...new Set(base.events.flatMap((event) => 'playerId' in event && !base.playerNames.has(event.playerId) ? [event.playerId] : []))]
       return findSportsPlayersForLeague(data.sport, platform, ids, { db }).catch(() => new Map<string, { name: string }>())
     })(),
-    ownedIds.length ? rows(() => db.playerNewsRecord.findMany({
-      where: { sport: { equals: data.sport, mode: 'insensitive' }, playerId: { in: ownedIds }, fantasyRelevant: true,
+    identity.ids.length ? rows(() => db.playerNewsRecord.findMany({
+      where: { sport: { equals: data.sport, mode: 'insensitive' }, playerId: { in: identity.ids }, fantasyRelevant: true,
         impact: { equals: 'high', mode: 'insensitive' }, publishedAt: { gte: new Date(newsSince), lte: new Date(window.now) } },
       select: { id: true, playerId: true, playerName: true, headline: true, source: true, publishedAt: true },
       orderBy: [{ publishedAt: 'desc' }, { id: 'asc' }], take: 40,
@@ -293,7 +295,7 @@ export async function completeStoryEvidence(db: PrismaClient, data: StoryData, b
   for (const row of news) {
     const headline = row.headline.trim()
     const publisher = row.source.trim()
-    const playerId = row.playerId
+    const playerId = row.playerId && identity.match(row.playerId, row.playerName)
     const teams = playerId ? base.owners.get(playerId) : null
     if (!playerId || !headline || !publisher || teams?.size !== 1 || seen.has(playerId)) continue
     seen.add(playerId)
@@ -302,7 +304,7 @@ export async function completeStoryEvidence(db: PrismaClient, data: StoryData, b
     base.events.push({ ...(sourceUrl ? { sourceUrl } : {}), kind: 'news', team: [...teams][0], playerId, id: row.id, source: 'player_news',
       publisher, headline, at: row.publishedAt.getTime(), season: data.season })
   }
-  const specialized = await readFormatStories(db, data, base.owners, base.playerNames)
+  const specialized = await readFormatStories(db, data, base.owners, base.playerNames, identity)
   const roles = new Set(specialized.flatMap((event) => event.kind === 'world_role' ? [event.playerId] : []))
   const events = base.events.filter((event) => event.kind !== 'news' || !roles.has(event.playerId))
   return { ...data, events: [...events, ...specialized], playerNames: base.playerNames, table: base.table }

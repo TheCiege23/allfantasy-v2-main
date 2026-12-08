@@ -6836,7 +6836,19 @@ model League {
   @@index([status])
   @@index([lifecycleState])
   @@index([importBatchId])
+  commissionerHealthHistory CommissionerHealthHistory[]
+
   @@map("leagues")
+}
+
+model CommissionerHealthHistory {
+  leagueId String
+  day      DateTime @db.Date
+  score    Int
+  league   League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+
+  @@id([leagueId, day])
+  @@map("commissioner_health_history")
 }
 
 /// Immutable audit trail for league-scoped actions (settings, draft, waivers, scoring, automation, commissioner overrides).

@@ -5,6 +5,7 @@ import { authOptions } from '@/lib/auth'
 import { buildLeagueHealthSummary, nudgeManagers, warnManager } from '@/lib/league-health/leagueHealthSummary'
 import { readReturnPoll, startReturnPoll } from '@/lib/league-health/returnPoll'
 import { prisma } from '@/lib/prisma'
+import { readCommissionerHealthHistory } from '@/lib/core-app/commissioner/healthHistory'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic'
  * GET — a league's health for its commissioner: the Settings hub's meter (hub/LeagueHealthCard) and the Decide tab's
  * redraft panel (components/decide/RedraftCommishHealth.tsx). Every league, AllFantasy or imported, every format.
  *
- * ⚠ READ-ONLY, AND NO NEW SCORE. The whole read is lib/league-health/leagueHealthSummary.ts, the one function the
+ * The score comes from lib/league-health/leagueHealthSummary.ts, the one function the
  * League Intelligence page uses too, so no two surfaces can disagree. Commissioners and co-commissioners.
  */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: string }> }) {
@@ -26,14 +27,16 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
 
   const body = await buildLeagueHealthSummary(leagueId, userId)
   if (!body) return NextResponse.json({ error: 'League not found' }, { status: 404 })
+  const measuredHistory = await readCommissionerHealthHistory(leagueId, body.score.available ? body.score.score : null).catch(() => [])
+  const summary = measuredHistory.length ? { ...body, measuredHistory } : body
   // Between seasons, an AllFantasy league's "back next season?" poll (lib/league-health/returnPoll).
   // Not before the first season: nobody has played yet, so there is nobody to come back.
   if (body.phase === 'not_in_season' && body.source?.kind === 'native' && !body.firstSeason) {
     const row = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }).catch(() => null)
     const returnPoll = row ? await readReturnPoll(leagueId, row.settings).catch(() => null) : null
-    return NextResponse.json({ ...body, returnPoll })
+    return NextResponse.json({ ...summary, returnPoll })
   }
-  return NextResponse.json(body)
+  return NextResponse.json(summary)
 }
 
 /**

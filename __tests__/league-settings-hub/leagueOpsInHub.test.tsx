@@ -114,6 +114,6 @@ describe('the old /core/commissioner?league=X screen', () => {
     expect(handler).toMatch(/formatTemplate: hub\.formatTemplate \?\? null,/)
     expect(handler).toMatch(/waiverBudget: hub\.league\.waiverBudget \?\? null,/)
     expect(handler).toMatch(/depth: hub\.depth \?\? null,/)
-    expect(handler).toMatch(/NextResponse\.json\(\{ tasks: hub\.tasks, extras \}/)
+    expect(handler).toMatch(/NextResponse\.json\(\{ tasks: hub\.tasks, extras, snapshot, roto: Boolean\(hub\.roto\) \}/)
   })
 })
