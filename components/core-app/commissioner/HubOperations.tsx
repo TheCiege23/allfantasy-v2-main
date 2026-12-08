@@ -67,7 +67,9 @@ export function HubOperations<P extends Panel>({ leagueId, panel }: { leagueId: 
       }
       if (body.action === 'scan') {
         setNote(result.supported
-          ? [result.transfers + ' player transfers', result.releasesAndClaims + ' releases or claims', result.written + ' new flags'].join(' · ')
+          ? [result.transfers + ' player transfers', result.releasesAndClaims + ' releases or claims', result.written + ' new flags',
+            ...(typeof result.valued === 'number' ? [result.valued + ' Yahoo trades valued'] : []),
+            ...(result.valuationUnavailable ? ['Yahoo trade valuation unavailable'] : [])].join(' · ')
           : 'This provider has no verified scan coverage here.')
         setReload((value) => value + 1)
         router.refresh()
@@ -179,12 +181,18 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
       event.preventDefault()
       const fields = new FormData(event.currentTarget)
       void act({ action: 'workbook', sheet: String(fields.get('sheet') ?? ''), tab: String(fields.get('tab') ?? ''),
-        firstRow: Number(fields.get('firstRow')), columns: String(fields.get('columns') ?? '') })
+        firstRow: Number(fields.get('firstRow')), columns: String(fields.get('columns') ?? ''),
+        rowCount: Number(fields.get('rowCount')), sourcePlatform: String(fields.get('sourcePlatform') ?? '') })
     }}>
       <label>Road to Glory Google Sheet <input name="sheet" maxLength={300} key={data.workbook ?? ''} defaultValue={data.workbook ?? ''} /></label>
       <details key={JSON.stringify(data.workbookLayout)}><summary>Map an existing sheet tab</summary>
         <label>Tab name <input name="tab" maxLength={100} defaultValue={data.workbookLayout?.tab ?? 'Commissioner Hub'} required /></label>
         <label>First data row <input name="firstRow" type="number" min={1} max={1000} defaultValue={data.workbookLayout?.firstRow ?? 2} required /></label>
+        <label>Rows to read <input name="rowCount" type="number" min={1} max={1000} defaultValue={data.workbookLayout?.rowCount ?? 200} required /></label>
+        <label>League IDs in the sheet <select name="sourcePlatform" defaultValue={data.workbookLayout?.sourcePlatform ?? ''}>
+          <option value="">AllFantasy</option><option value="fantrax">Fantrax</option><option value="sleeper">Sleeper</option>
+          <option value="espn">ESPN</option><option value="yahoo">Yahoo</option><option value="mfl">MFL</option>
+        </select></label>
         <label>Columns for league ID, label, value, and optional update date <input name="columns" maxLength={12} defaultValue={data.workbookLayout?.columns ?? 'ABCD'} required /></label>
       </details>
       <button className="af-btn af-btn--ghost" type="submit" disabled={busy}>Save connection</button>

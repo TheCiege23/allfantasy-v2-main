@@ -180,10 +180,14 @@ export const NO_LEAGUE_REASON = 'No league is selected — a grade is taken on a
 
 async function defaultGrade(input: EvaluateTradeInput): Promise<TradeGradeView> {
   if (!input.leagueId) return { graded: false, reason: NO_LEAGUE_REASON, basis: null }
+  const completedYahoo = input.stored?.source === 'provider' && input.stored.platform === 'yahoo'
+    && input.stored.status === 'completed'
   const grader =
     input.grader !== undefined
       ? input.grader
-      : await createLeagueTradeGrader({ leagueId: input.leagueId, userId: input.userId ?? null }).catch(() => null)
+      : await createLeagueTradeGrader({
+          leagueId: input.leagueId, userId: input.userId ?? null, ...(completedYahoo ? { completedYahoo: true } : {}),
+        }).catch(() => null)
   return gradeDeal(grader, { give: input.give, get: input.get, viewerSide: input.viewerSide })
 }
 

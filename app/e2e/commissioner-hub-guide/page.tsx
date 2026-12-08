@@ -28,7 +28,7 @@ function releaseFixture(format: 'guillotine' | 'dynasty' | 'roto', supreme: bool
     teams,
     rosters: teams.map((t) => ({ id: t.externalId, platformUserId: t.platformUserId })),
   })
-  const eligible = teams.filter((team) => !eliminated.teamIds.has(team.id))
+  const eligible = teams.filter((team) => !eliminated.teamIds?.has(team.id))
   const rules = commissionerActivityRules({
     status: 'in_season',
     leagueType: format,

@@ -95,7 +95,9 @@ export function gradePlayerFromRoster(args: {
     ...(identity?.externalId ? { playerId: identity.externalId } : {}),
     ...(sleeperId ? { providerIdentity: { provider: 'sleeper' as const, id: sleeperId, ...(position ? { position } : {}) } }
       : typeof space === 'object' && space?.provider === 'yahoo'
-        ? { providerIdentity: { provider: 'yahoo' as const, id, ...(position ? { position } : {}) } } : {}),
+        ? { providerIdentity: { provider: 'yahoo' as const, id, ...(position ? { position } : {}),
+          ...(identity?.team ? { team: identity.team } : {}),
+        } } : {}),
   }
 }
 

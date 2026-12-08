@@ -114,14 +114,18 @@ export async function scanYahooTradeHistory(leagueId: string, now: Date, deadlin
     return typeof id === 'string' && id.length <= 128 ? [id] : []
   }))
   let scanned = 0
+  let attempted = 0
   for (const id of ids) {
-    if (scanned >= 3 || Date.now() >= deadline) break
+    if (attempted >= 3 || Date.now() >= deadline) break
     const key = importedTradeScanMarkerKey(leagueId, id, 'yahoo')
     if (await prisma.automationLock.findUnique({ where: { lockKey: key }, select: { lockKey: true } })) continue
     if (!(await readCompletedYahooTrade(leagueId, id)) || !(await defaultDeps.claim(key))) continue
+    attempted++
     try {
-      await scanTradeForCollusion(leagueId, id, { kind: 'provider', provider: 'yahoo', providerTradeId: id, completed: true })
-      scanned++
+      const outcome = await scanTradeForCollusion(leagueId, id, { kind: 'provider', provider: 'yahoo', providerTradeId: id, completed: true })
+      // A temporarily missing Yahoo player mapping or valuation can be repaired by a later sync.
+      if (outcome.valuation?.status === 'priced') scanned++
+      else await defaultDeps.release(key)
     } catch (error) {
       await defaultDeps.release(key)
       throw error

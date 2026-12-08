@@ -16,6 +16,7 @@ import {
   type EvaluateTradeDeps,
   type EvaluateTradeInput,
 } from '@/lib/decision-os/trade/evaluateTrade'
+import * as leagueTradeGrader from '@/lib/decision-os/trade/leagueTradeGrader'
 import type { LeagueTradeGrader } from '@/lib/decision-os/trade/leagueTradeGrader'
 import { gradeTrade, type TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 
@@ -61,6 +62,23 @@ const deps = (over: Partial<EvaluateTradeDeps> = {}): Partial<EvaluateTradeDeps>
 })
 
 describe('evaluateTrade — the receipt', () => {
+  it('selects the archive chart for completed Yahoo reviews only', async () => {
+    const createGrader = vi.spyOn(leagueTradeGrader, 'createLeagueTradeGrader').mockResolvedValue(null)
+    const stored: NonNullable<EvaluateTradeInput['stored']> = {
+      ref: { kind: 'provider', provider: 'yahoo', providerTradeId: 'trade-1' },
+      tradeId: 'trade-1', source: 'provider', platform: 'yahoo', status: 'completed', rawStatus: 'success',
+      deepLink: null, rostersSyncedAt: null, rostersStale: false, rosterCheck: 'not_applicable',
+    }
+    try {
+      await evaluateTrade(base({ stored, persist: false }))
+      await evaluateTrade(base({ stored: { ...stored, status: 'proposed' }, persist: false }))
+      await evaluateTrade(base({ stored: { ...stored, platform: 'sleeper' }, persist: false }))
+      expect(createGrader.mock.calls.map(([args]) => args.completedYahoo)).toEqual([true, undefined, undefined])
+    } finally {
+      createGrader.mockRestore()
+    }
+  })
+
   it('carries the one grade, its exact mirror, and one line per asset with value, source and adjustments', async () => {
     const r = await evaluateTrade(base(), deps())
     expect(r.grade).toMatchObject({ graded: true, letter: 'B', percentDiff: 17 })

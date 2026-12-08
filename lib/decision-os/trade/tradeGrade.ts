@@ -300,6 +300,8 @@ export function gradeTrade(args: {
   withheld?: string | null
   /** The roster-spot credit ALREADY inside `giveValue`/`getValue`, carried so every surface can show it. */
   rosterSpot?: TradeRosterSpot | null
+  /** The caller verified a zero price for every asset on this side. */
+  marketZeroSide?: 'give' | 'get'
 }): TradeGradeView {
   const basis = args.basis || null
   if (args.withheld) return { graded: false, reason: args.withheld, basis }
@@ -317,7 +319,9 @@ export function gradeTrade(args: {
       args.lines.some(line => [line.marketValue, line.leagueValue].some(value => value != null && (!Number.isFinite(value) || value < 0)))) {
     return { graded: false, reason: 'One or more asset values are invalid. Refresh the values before grading this deal.', basis }
   }
-  if (!(args.giveValue > 0) || !(args.getValue > 0)) {
+  const hasValue = (value: number, side: 'give' | 'get', otherValue: number) =>
+    value > 0 || (value === 0 && args.marketZeroSide === side && otherValue > 0)
+  if (!hasValue(args.giveValue, 'give', args.getValue) || !hasValue(args.getValue, 'get', args.giveValue)) {
     return { graded: false, reason: 'The priced assets carry no usable value.', basis }
   }
 

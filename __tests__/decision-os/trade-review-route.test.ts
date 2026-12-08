@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   decisionCreate: vi.fn(),
   decisionUpdate: vi.fn(),
   leagueFind: vi.fn(),
+  leagueById: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: h.session }))
@@ -43,7 +44,7 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     redraftTradeProposal: { findUnique: h.proposalFind, update: h.proposalUpdate },
     redraftTradeDecision: { findFirst: h.decisionFind, create: h.decisionCreate, update: h.decisionUpdate },
-    league: { findFirst: h.leagueFind },
+    league: { findFirst: h.leagueFind, findUnique: h.leagueById },
     redraftRoster: { findMany: vi.fn(async () => []) },
   },
 }))
@@ -82,6 +83,7 @@ beforeEach(() => {
   h.review.mockResolvedValue(OK)
   h.explain.mockResolvedValue({ source: 'template', verdict: { headline: 'h', commissioner: { recommendation: 'consider_veto', flags: [], noteToLeague: 'Flagged for the commissioner: a heavily lopsided value gap.' } } })
   h.member.mockResolvedValue({ ok: true })
+  h.leagueById.mockResolvedValue({ platform: 'sleeper' })
 })
 
 describe('GET …/trades/{id}/review', () => {
@@ -107,6 +109,15 @@ describe('GET …/trades/{id}/review', () => {
   ])('kind=%s reviews the right trade', async (kind, ref) => {
     await get(`kind=${kind}`)
     expect(h.review).toHaveBeenCalledWith({ leagueId: 'L1', ref, userId: 'commish' })
+  })
+
+  it('reads the settled Yahoo record for an imported Yahoo league', async () => {
+    h.leagueById.mockResolvedValue({ platform: 'yahoo' })
+    await get('kind=provider')
+    expect(h.review).toHaveBeenCalledWith({
+      leagueId: 'L1', userId: 'commish',
+      ref: { kind: 'provider', provider: 'yahoo', providerTradeId: 't1', completed: true },
+    })
   })
 
   it('returns the review, the one grade and the receipt it rests on', async () => {

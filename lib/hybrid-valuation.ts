@@ -19,6 +19,8 @@ export interface ValuationContext {
   asOfDate: string;
   isSuperFlex: boolean;
   fantasyCalcPlayers?: FantasyCalcPlayer[];
+  yahooRedraftCompanion?: () => Promise<FantasyCalcPlayer[]>;
+  yahooDefenseValue?: number;
   numTeams?: number;
   /** Price rookie picks by overall position against the stored 12-team reference chart. */
   largeLeagueRookiePicks?: boolean;

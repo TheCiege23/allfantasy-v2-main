@@ -50,7 +50,7 @@ type Props = {
    * Off the league page (the /core Commissioner Hub, 2026-12-05): no editors to open in place, so "Set their lineup",
    * "Find a replacement" and "Manage members" link to the league's Settings hub instead.
    */
-  settingsHref?: ((panel: string) => string) | null
+  linkToSettings?: boolean
   /** The league's name, for the warning the commissioner starts from. */
   leagueName?: string | null
   /** Imported league: re-sync it from its host now, then re-score (POST /api/leagues/import/resync). */
@@ -88,7 +88,7 @@ export function healthSourceLine(source: CommishHealthSource | undefined, now: D
   return age ? `Based on your last ${host} sync, ${age}.` : `Based on what we have synced from ${host}.`
 }
 
-export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpenSettings, settingsHref = null, leagueName = null, resync = null }: Props) {
+export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpenSettings, linkToSettings = false, leagueName = null, resync = null }: Props) {
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
   const [summary, setSummary] = useState<CommishHealthSummary | null | undefined>(undefined)
@@ -155,8 +155,8 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
   const change = scored?.change ?? null
 
   // Somewhere to fix a lineup or replace a manager: the Settings hub's own editors, or a link to them from /core.
-  const canFixLineup = !imported && Boolean(onOpenSettings || settingsHref)
-  const canReplace = !imported && Boolean(onOpenSettings || settingsHref)
+  const canFixLineup = !imported && Boolean(onOpenSettings || linkToSettings)
+  const canReplace = canFixLineup
   const live = (m: CommishManagerCard): CommishManagerCard => ({
     ...m,
     nudge: nudged.has(m.rosterId) ? 'sent' : m.nudge,
@@ -226,8 +226,8 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
       <button type="button" className="af-lsh-btn" data-size="sm" data-variant={variant} onClick={() => openSettings(panel)} data-testid={testId}>
         {children}
       </button>
-    ) : settingsHref ? (
-      <a className="af-lsh-btn" data-size="sm" data-variant={variant} href={settingsHref(panel)} data-testid={testId}>
+    ) : linkToSettings ? (
+      <a className="af-lsh-btn" data-size="sm" data-variant={variant} href={`/league/${encodeURIComponent(leagueId)}?view=settings&settingsPanel=${encodeURIComponent(panel)}`} data-testid={testId}>
         {children}
       </a>
     ) : null
