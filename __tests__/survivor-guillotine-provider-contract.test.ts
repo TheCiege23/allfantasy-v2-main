@@ -23,6 +23,24 @@ describe('live provider normalization', () => {
   expect(() => sgScheduleRows('NBA', 2026, [{ ...quarterfinal, game_time: '2026-12-05T01:00:00Z' }], teams, x => x, schedule))
    .toThrow('SCHEDULE_GAME_MISMATCH')
  })
+ it('omits a future unassigned NBA Cup slot while validating published matchups', () => {
+  const teams = new Map([['1', 'ATL'], ['2', 'PHI']])
+  const now = new Date('2026-12-08T05:30:00Z')
+  const cupSlot = {
+   ...game, game_ID: '20261211-nba-cup-slot', game_time: '2026-12-12T01:00:00Z',
+   season_type: 'In-Season Tournament', status: 'scheduled', home_team_ID: null, away_team_ID: null,
+  }
+  expect(sgScheduleRows('NBA', 2026, [game, cupSlot], teams, x => x, [], now).map(row => row.externalId)).toEqual(['g'])
+  for (const invalid of [
+   { ...cupSlot, season_type: 'Regular Season' },
+   { ...cupSlot, game_time: '2026-12-07T01:00:00Z' },
+   { ...cupSlot, status: 'Final' },
+   { ...cupSlot, home_team_ID: 1 },
+  ]) {
+   expect(() => sgScheduleRows('NBA', 2026, [game, invalid], teams, x => x, [], now))
+    .toThrow('Provider schedule has an unresolved game or team')
+  }
+ })
  it('waits for a known future NBA slate, while unknown, started, and final slates still fetch',()=>{
   const [future]=sgScheduleRows('NBA',2026,[{...game,status:'Scheduled'}],ids,x=>x)
   const before=new Date('2026-10-25T16:00:00Z'),after=new Date('2026-10-25T18:00:00Z')

@@ -19,7 +19,7 @@ export function sgNbaDateAwaitingTipoff(games: readonly (SGScheduledGame & { sta
   const slate = games.filter(game => easternCalendarDay(game.startTime)?.toISOString().slice(0, 10) === date)
   return sgNflWeekAwaitingKickoff(slate, now)
 }
-export function sgScheduleRows(sport: SGProviderSport, season: number, raw: unknown[], teamIds: ReadonlyMap<string, string>, normalizeTeam: (name: string) => string, officialNbaGames: OfficialGame[] = []) {
+export function sgScheduleRows(sport: SGProviderSport, season: number, raw: unknown[], teamIds: ReadonlyMap<string, string>, normalizeTeam: (name: string) => string, officialNbaGames: OfficialGame[] = [], now = new Date()) {
   const knownTeams = new Set([...teamIds.values()].map(normalizeTeam))
   const games: Array<SGScheduledGame & { status: string }> = []
   for (const value of raw) {
@@ -33,12 +33,15 @@ export function sgScheduleRows(sport: SGProviderSport, season: number, raw: unkn
     if (kind !== 'regular' && !nbaCup) continue
     if (Number(String(row.season ?? '').slice(0, 4)) !== season) throw Error('Provider schedule returned another season')
     const externalId = String(row.game_ID ?? row.game_id ?? ''), startTime = new Date(String(row.game_time ?? ''))
+    const status = normalizeGameStatus(String(row.status ?? ''))
+    // A future Cup slot without either participant is not a published scoring or lock game yet.
+    if (nbaCup && externalId && status === 'scheduled' && startTime > now &&
+      [row.home_team_ID, row.away_team_ID, row.home_team, row.away_team].every(value => value == null || value === '')) continue
     const homeTeam = normalizeTeam(teamIds.get(String(row.home_team_ID)) ?? String(row.home_team ?? ''))
     const awayTeam = normalizeTeam(teamIds.get(String(row.away_team_ID)) ?? String(row.away_team ?? ''))
     const week = sport === 'NFL' ? Number(row.week) : 0
     if (!externalId || !Number.isFinite(startTime.getTime()) || !/^[A-Z0-9]{2,8}$/.test(homeTeam) || !/^[A-Z0-9]{2,8}$/.test(awayTeam) ||
       !knownTeams.has(homeTeam) || !knownTeams.has(awayTeam) || homeTeam === awayTeam || !Number.isInteger(week) || (sport === 'NFL' && (week < 1 || week > 18))) throw Error('Provider schedule has an unresolved game or team')
-    const status = normalizeGameStatus(String(row.status ?? ''))
     const game = { externalId, homeTeam, awayTeam, startTime, week, status }
     // The NBA's 002 schedule includes Cup quarterfinals and semifinals. Its 006 championship is excluded.
     if (nbaCup && !matchOfficialNbaGame(game, officialNbaGames).id.startsWith('002')) continue
@@ -61,7 +64,7 @@ export async function syncSGProviderSchedule(sport: SGProviderSport, season: num
   )
     ? await readSGOfficialNbaSchedule(season)
     : []
-  const rows = sgScheduleRows(sport, season, result.rows, teamIds, normalize, officialNbaGames), source = 'rolling_insights'
+  const rows = sgScheduleRows(sport, season, result.rows, teamIds, normalize, officialNbaGames, now), source = 'rolling_insights'
   const [oldGames, oldLocks] = await Promise.all([
     prisma.sportsGame.findMany({ where: { sport, season, source }, select: { externalId: true, homeTeam: true, awayTeam: true, startTime: true, status: true, week: true, seasonType: true } }),
     prisma.gameSchedule.findMany({ where: { sportType: sport, season }, select: { id: true, externalId: true, homeTeam: true, awayTeam: true, startTime: true, status: true, weekOrRound: true } }),
