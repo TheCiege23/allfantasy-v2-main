@@ -278,7 +278,21 @@ export function parseFantraxSoccerScoring(
  * tight ends 2.5 a catch. The default is subtracted to get the 0.5 that is
  * actually the premium.
  */
-export function fantraxScoringRules(info: Pick<FantraxLeagueInfo, 'scoringSystem'>): FantraxScoringResult {
+/** NBA trade scoring reads these only when verified per-game reports cover the statistic. */
+export const FANTRAX_NBA_OBSERVED_RULES: Readonly<Record<string, string>> = {
+  INDIVIDUAL_EJECTIONS: 'nba_ejections',
+  INDIVIDUAL_FLAGRANT_FOULS: 'nba_flagrant_fouls',
+  INDIVIDUAL_GAME_WINNING_BUZZER_BEATERS: 'nba_game_winning_buzzer_beaters',
+  INDIVIDUAL_LOSSES: 'nba_losses',
+  INDIVIDUAL_PERSONAL_FOULS_DRAWN: 'nba_fouls_drawn',
+  INDIVIDUAL_TECHNICAL_FOULS: 'nba_technical_fouls',
+  INDIVIDUAL_WINS: 'nba_wins',
+}
+
+export function fantraxScoringRules(
+  info: Pick<FantraxLeagueInfo, 'scoringSystem'>,
+  options?: { observedNbaTradeStats: boolean },
+): FantraxScoringResult {
   const configs = readConfigs(info)
   const rules: FantraxScoringRule[] = []
   const gaps: string[] = []
@@ -331,7 +345,8 @@ export function fantraxScoringRules(info: Pick<FantraxLeagueInfo, 'scoringSystem
     }
 
     const group = config.group ?? ''
-    const keys =
+    const nbaObserved = options?.observedNbaTradeStats && group === 'BASKETBALL_PLAYER' ? FANTRAX_NBA_OBSERVED_RULES[code] : undefined
+    const keys = nbaObserved ? [nbaObserved] :
       GROUP_CATEGORY_KEYS[group]?.[code] ?? (NO_FALLBACK_GROUP.test(group) ? undefined : CATEGORY_KEYS[code])
     if (!keys) {
       gaps.push(`${config.scoringCategory?.name ?? code} has no equivalent here, so it is not scored`)

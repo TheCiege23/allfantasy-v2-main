@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const m = vi.hoisted(() => ({
   userId: 'u-comm' as string | null,
   commissioner: true,
+  snapshot: null as { sourceLeagueId: string; season: number } | null,
   league: { platform: 'fantrax', platformLeagueId: 'af-fx-1', sport: 'NFL' } as Record<string, unknown> | null,
   persisted: [] as Array<{ platformLeagueId: string; season: number; facts: unknown[]; owners: Map<string, string>; platform: string; sport: string }>,
 }))
@@ -20,6 +21,7 @@ vi.mock('@/lib/telemetry/usage', () => ({ withApiUsage: () => (h: unknown) => h 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findUnique: vi.fn(async () => m.league) },
+    fantraxLeague: { findFirst: vi.fn(async () => m.snapshot) },
     leagueTeam: {
       findMany: vi.fn(async () => [
         { externalId: '101', teamName: 'Harbor Owls', platformUserId: 'fantrax-user:owl' },
@@ -30,6 +32,13 @@ vi.mock('@/lib/prisma', () => ({
       findMany: vi.fn(async () => [{ fantraxId: 'fx-qb1', canonicalName: 'Quarterback One', currentTeam: 'PHI', position: 'QB' }]),
     },
   },
+}))
+vi.mock('@/lib/league-import/fantrax/fantraxApi', () => ({
+  getFantraxDraftResults: vi.fn(async () => ({ ok: true, data: { picks: [
+    { round: 10, pickInRound: 11, pick: 119, teamId: 'host-202', playerId: 'fx-qb1', time: Date.parse('2026-11-22T17:00:00Z') },
+  ] } })),
+  getFantraxLeagueTeams: vi.fn(async () => ({ ok: true, data: { seasonYear: '2026', teamInfo: { 'host-202': { name: 'Mesa Comets' } } } })),
+  getFantraxPlayerIds: vi.fn(async () => ({ ok: true, data: {} })),
 }))
 vi.mock('@/lib/dynasty-import/normalize-historical', () => ({
   persistTradesForSeason: vi.fn(async (platformLeagueId: string, season: number, facts: unknown[], owners: Map<string, string>, platform: string, sport: string) => {
@@ -62,6 +71,7 @@ beforeEach(() => {
   m.commissioner = true
   m.league = { platform: 'fantrax', platformLeagueId: 'af-fx-1', sport: 'NFL' }
   m.persisted.length = 0
+  m.snapshot = null
 })
 
 describe('POST /api/legacy/fantrax/trade-history', () => {
@@ -77,6 +87,21 @@ describe('POST /api/legacy/fantrax/trade-history', () => {
     expect([p.platformLeagueId, p.season, p.platform, p.sport]).toEqual(['af-fx-1', 2026, 'fantrax', 'nfl'])
     expect(p.facts[0]).toMatchObject({ adds: { 'fx-qb1': '101' }, waiverBudget: [{ sender: '101', receiver: '202', amount: 5000 }] })
     expect(p.owners.get('101')).toBe('fantrax-user:owl')
+  })
+
+  it('preserves the official draft outcome when the saved league references a prior-season snapshot', async () => {
+    m.snapshot = { sourceLeagueId: 'live-fantrax-league', season: 2025 }
+    const csv = [
+      H,
+      '"2026 Draft Pick, Round 10 Pick 11","","","#3 Harbor Owls","#9 Mesa Comets","0","Mon Nov 16, 2026, 7:57PM","10"',
+      '"Quarterback One","PHI","SFX","#9 Mesa Comets","#3 Harbor Owls","0","Mon Nov 16, 2026, 7:57PM","10"',
+    ].join('\n')
+    const res = await call({ leagueId: 'lg-1', file: new Blob([csv]) })
+    expect(res.status).toBe(200)
+    expect(m.persisted[0]?.facts[0]).toMatchObject({ draftPicks: [{
+      season: '2026', round: 10, rosterId: '', ownerId: '202',
+      numbered: { overall: 119, slot: 11, drafted: { playerId: 'fx-qb1', name: 'Quarterback One' } },
+    }] })
   })
 
   it('refuses before reading anything: signed out 401, not commissioner 403, no file 400', async () => {

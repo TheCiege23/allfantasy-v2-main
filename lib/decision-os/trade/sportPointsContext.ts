@@ -25,6 +25,7 @@ import { blendWeight } from '@/lib/af-projections/seasonBlend'
 import { prisma } from '@/lib/prisma'
 import { buildLeagueStatScorer, type LeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
+import { loadObservedNbaTradeRates, nbaTradeStatsRequiringGames } from './nbaTradeStatRates'
 import { readImportedPointsWeights, scoreImportedPoints, type NhlTimeOnIceTier } from './importedPointsScoring'
 import { readImportedCategoryRules } from './importedCategoryRules'
 import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
@@ -247,7 +248,7 @@ const OPEN_CATEGORY_PRESETS: Partial<Record<PointsGradedSport, readonly SportSco
 }
 
 type Valuation =
-  | { kind: 'points'; scorer: LeagueStatScorer; importedNhl?: { weights: Record<string, number>; tier?: NhlTimeOnIceTier } }
+  | { kind: 'points'; scorer: LeagueStatScorer; importedNba?: Record<string, number>; importedNhl?: { weights: Record<string, number>; tier?: NhlTimeOnIceTier } }
   | { kind: 'categories'; categories: readonly CategoryDefinition[] }
 
 /**
@@ -279,7 +280,8 @@ function valuationFor(
         ? `The host’s points scoring includes unsupported rules (${rules.missing.join(' · ')}).` : 'The host’s points scoring weights are missing.' }
       const weights = rules.weights
       return { kind: 'points', scorer: (stats) => scoreImportedPoints(weights, stats),
-        ...(sport === 'NHL' ? { importedNhl: { weights, tier: rules.nhlTimeOnIceTier } } : {}) }
+        ...(sport === 'NHL' ? { importedNhl: { weights, tier: rules.nhlTimeOnIceTier } } : {}),
+        ...(sport === 'NBA' ? { importedNba: weights } : {}) }
     }
   } else if (format && format !== 'points') {
     if (!(OPEN_CATEGORY_PRESETS[sport] ?? []).includes(format)) {
@@ -411,6 +413,23 @@ export async function loadSportPointsBase(args: {
     const supported = await withObservedNhlStats(lines, sourcedValuation, season, now, Boolean(league && !isNativePlatform(league.platform)))
     if ('reason' in supported) return { ok: false, ...supported, valuationGap: 'missing_projections' }
     tradeLines = supported.lines
+  }
+  if (sourcedValuation.kind === 'points' && sourcedValuation.importedNba) {
+    const required = nbaTradeStatsRequiringGames(sourcedValuation.importedNba)
+    if (required.length) {
+      const rates = await loadObservedNbaTradeRates(lines.map((line) => line.id), season, now, required, MIN_SAMPLE_GAMES)
+      const missing = required.filter(({ key }) => ![...rates.values()].some((row) => row[key] !== undefined))
+      if (missing.length) {
+        return { ok: false, reason: 'Verified NBA game reports are missing or too sparse for ' +
+          missing.map((rule) => rule.label).join(', ') + '.', valuationGap: 'missing_projections' }
+      }
+      tradeLines = lines.flatMap((line) => {
+        const observed = rates.get(line.id)
+        return observed && required.every(({ key }) => observed[key] !== undefined)
+          ? [{ ...line, stats: { ...line.stats, ...observed } }] : []
+      })
+      if (!tradeLines.length) return { ok: false, reason: 'No NBA player has enough verified games covering all of this league’s scoring rules.', valuationGap: 'missing_projections' }
+    }
   }
   const finished = await finishBoard({ sport, league, valuation: sourcedValuation, season, games, lines: tradeLines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly, includeScheduleEvidence: args.includeScheduleEvidence })
   if (projectionOnly) return finished
@@ -796,6 +815,7 @@ async function loadSnapshotLines(
     // Derived from ONE game's line by the normalizer; on a season average they would fire every night.
     delete stats.dbl_dbl
     delete stats.trpl_dbl
+    delete stats.quad_dbl
     // NHL rate bonuses are per game too: on an average line they would score the season's rate.
     delete stats.g_sv_pct_bonus
     delete stats.g_gaa_bonus

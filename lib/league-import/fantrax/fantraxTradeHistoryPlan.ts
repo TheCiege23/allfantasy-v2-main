@@ -34,6 +34,7 @@ import { cfbdScheduleTeamKeys } from '@/lib/sports-data/collegeTeamNames'
 import type { SupportedSport } from '@/lib/sport-scope'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 import type { NormalizedTradeFact } from '@/lib/dynasty-import/types'
+import type { FantraxDraftResultPick } from './fantraxApi'
 import { normalizeFantraxTeamName } from './fantraxTeamIds'
 import { stripFantraxStandingPrefix, type FantraxCsvTrade } from './fantraxTradeHistoryCsv'
 
@@ -134,10 +135,17 @@ export function planFantraxTradeHistoryImport(args: {
   /** Overrides `nflSeasonForTradeDate` for every trade — for an export the caller knows to be one season. */
   season?: number
   sport?: SupportedSport
+  draftBoard?: { season: number; picks: FantraxDraftResultPick[]; teamNames: ReadonlyMap<string, string> }
+  splitIds?: ReadonlySet<string>
 }): FantraxTradeHistoryPlan {
   const teamOf = teamIndex(args.teams)
   const sport = args.sport ?? 'NFL'
   const playerOf = playerIndex(args.identities, sport)
+  const playerNames = new Map<string, string | null>()
+  for (const { fantraxId, canonicalName } of args.identities) {
+    if (!playerNames.has(fantraxId)) playerNames.set(fantraxId, canonicalName)
+    else if (playerNames.get(fantraxId) !== canonicalName) playerNames.set(fantraxId, null)
+  }
   const rosterIdToOwner = new Map<string, string>()
   for (const t of args.teams) if (t.platformUserId?.trim()) rosterIdToOwner.set(t.externalId, t.platformUserId.trim())
 
@@ -145,8 +153,13 @@ export function planFantraxTradeHistoryImport(args: {
   const refused: FantraxRefusedTrade[] = []
   for (const trade of args.trades) {
     const reasons: string[] = []
+    if (trade.unreadable?.length) {
+      refused.push({ dateText: trade.dateText, teams: trade.teams, reasons: trade.unreadable.map(row => row.reason) })
+      continue
+    }
     if (trade.teams.length !== 2) {
-      refused.push({ dateText: trade.dateText, teams: trade.teams, reasons: ['Only two-team trades are imported.'] })
+      refused.push({ dateText: trade.dateText, teams: trade.teams, reasons: [args.splitIds?.has(trade.transactionId)
+        ? 'Review the suggested split before adding these same-minute trades.' : 'Only two-team trades are imported.'] })
       continue
     }
     const rosterOf = new Map<string, string>()
@@ -173,8 +186,26 @@ export function planFantraxTradeHistoryImport(args: {
           adds[id] = to
           drops[id] = from
         } else if (a.kind === 'pick') {
-          // The original owner is a team in the league, not necessarily in this trade.
-          const original = teamOf(a.originalOwner)
+          if (a.pickInRound != null) {
+            const board = args.draftBoard
+            const candidates = board?.season === a.season ? board.picks.filter(p => p.round === a.round && p.pickInRound === a.pickInRound) : []
+            const verified = candidates.length === 1 ? candidates[0] : undefined
+            const draftedByLabel = verified && board?.teamNames.get(verified.teamId)
+            const draftedBy = draftedByLabel ? teamOf(draftedByLabel) : null
+            const name = verified?.playerId && playerNames.get(verified.playerId)
+            const usable = verified?.playerId && verified.time != null && verified.time >= trade.tradeDate.getTime() &&
+              draftedBy && typeof draftedBy !== 'string'
+            const numbered = {
+              slot: a.pickInRound,
+              ...(verified ? { overall: verified.pick } : {}),
+              ...(usable && draftedBy.externalId !== to ? { rerouted: true } : {}),
+              ...(usable && draftedBy.externalId === to && name && verified.playerId ? { drafted: { playerId: verified.playerId, name } } : {}),
+            }
+            draftPicks.push({ season: String(a.season), round: a.round, rosterId: '', previousOwnerId: from, ownerId: to, numbered })
+            continue
+          }
+          // The original owner may be outside the trade.
+          const original = teamOf(a.originalOwner ?? '')
           if (typeof original === 'string') { reasons.push(original); continue }
           draftPicks.push({ season: String(a.season), round: a.round, rosterId: original.externalId, previousOwnerId: from, ownerId: to })
         } else {

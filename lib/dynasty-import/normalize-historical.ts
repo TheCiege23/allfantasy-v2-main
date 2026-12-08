@@ -161,7 +161,8 @@ export async function persistTradesForSeason(
       const playersReceived = Object.entries(adds).filter(([, r]) => r === rosterId).map(([pid]) => pid);
       const playersGiven = Object.entries(drops).filter(([, r]) => r === rosterId).map(([pid]) => pid);
       const pickReference = (p: typeof picks[number]) => ({
-        season: p.season, round: p.round, originalRosterId: p.rosterId, receiverRosterId: p.ownerId,
+        season: p.season, round: p.round, ...(p.rosterId ? { originalRosterId: p.rosterId } : {}), receiverRosterId: p.ownerId,
+        ...(p.numbered ? { numbered: p.numbered } : {}),
       });
       const picksReceived = picks.filter((p) => p.ownerId === rosterId).map(pickReference);
       const picksGiven = picks.filter((p) => p.previousOwnerId === rosterId).map(pickReference);

@@ -53,6 +53,22 @@ export type TradeAsset = {
   pickRound?: number
   originalRosterId?: string
   receiverRosterId?: string
+  numbered?: NumberedArchivedPick
+}
+
+type NumberedArchivedPick = { slot: number; overall?: number; drafted?: { playerId: string; name: string }; rerouted?: boolean }
+
+function numberedPick(value: unknown): NumberedArchivedPick | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Partial<NumberedArchivedPick>
+  if (typeof v.slot !== 'number' || !Number.isSafeInteger(v.slot) || v.slot < 1) return undefined
+  const drafted = v.drafted
+  return { slot: v.slot,
+    ...(v.rerouted === true ? { rerouted: true } :
+      drafted && typeof drafted.playerId === 'string' && drafted.playerId.trim() && typeof drafted.name === 'string' && drafted.name.trim()
+        ? { drafted } : {}),
+    ...(typeof v.overall === 'number' && Number.isSafeInteger(v.overall) && v.overall > 0 ? { overall: v.overall } : {}),
+  }
 }
 
 function ordinal(n: number): string {
@@ -88,7 +104,7 @@ function ordinal(n: number): string {
  */
 export function pickAssets(v: unknown, price?: PickPricer): TradeAsset[] {
   if (!Array.isArray(v)) return []
-  const parsed: Array<{ season: string; round: number; originalRosterId?: string; receiverRosterId?: string }> = []
+  const parsed: Array<{ season: string; round: number; originalRosterId?: string; receiverRosterId?: string; numbered?: NumberedArchivedPick }> = []
   for (const raw of v) {
     if (!raw || typeof raw !== 'object') continue
     const p = raw as Record<string, unknown>
@@ -97,19 +113,21 @@ export function pickAssets(v: unknown, price?: PickPricer): TradeAsset[] {
     if (!season || !Number.isFinite(round) || round < 1) continue
     const originalRosterId = String(p.originalRosterId ?? '').trim()
     const receiverRosterId = String(p.receiverRosterId ?? '').trim()
-    parsed.push({ season, round, ...(originalRosterId ? { originalRosterId } : {}), ...(receiverRosterId ? { receiverRosterId } : {}) })
+    const numbered = numberedPick(p.numbered)
+    parsed.push({ season, round, ...(numbered ? { numbered } : {}), ...(originalRosterId ? { originalRosterId } : {}), ...(receiverRosterId ? { receiverRosterId } : {}) })
   }
   parsed.sort((a, b) => (a.season === b.season ? a.round - b.round : a.season < b.season ? -1 : 1))
   return parsed.map((p, i) => ({
     id: `pick:${p.season}:${p.round}:${i}`,
     kind: 'pick' as const,
-    name: `${p.season} ${ordinal(p.round)}`,
+    name: p.numbered ? `${p.season} ${p.round}.${String(p.numbered.slot).padStart(2, '0')}` : `${p.season} ${ordinal(p.round)}`,
     position: null,
     team: null,
     imageUrl: null,
     value: price?.(p.season, p.round)?.value ?? null,
     pickSeason: p.season,
     pickRound: p.round,
+    ...(p.numbered ? { numbered: p.numbered } : {}),
     ...(p.originalRosterId ? { originalRosterId: p.originalRosterId } : {}),
     ...(p.receiverRosterId ? { receiverRosterId: p.receiverRosterId } : {}),
   }))

@@ -31,6 +31,7 @@ import { ProposeTradeModal } from './ProposeTradeModal'
 import { LeagueSurfaceState } from '@/components/league/LeagueSurfaceState'
 import { ReverseTradeDialog } from '@/components/league-trade/ReverseTradeDialog'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { TeamTradeBlock } from '@/components/core-app/screens/TeamTradeBlock'
 import { TradeReviewPanel } from '@/components/trade-review/TradeReviewPanel'
 import { reviewIdFor } from '@/lib/trade-review/reviewIdStore'
 import { previewGenericTradeReversal, requestGenericTradeReversal } from '@/lib/trade-reversal/client'
@@ -1491,6 +1492,7 @@ export function TradesTab({ league, teams }: TradesTabProps) {
       </div>
 
       {isZombie ? <ZombieTradePolicyCard leagueId={league.id} /> : null}
+      <TeamTradeBlock key={league.id} leagueId={league.id} />
 
       {err ? (
         <LeagueSurfaceState

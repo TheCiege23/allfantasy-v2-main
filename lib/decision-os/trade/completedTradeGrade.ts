@@ -502,6 +502,7 @@ type ArchivedPick = {
   drafted?: string | null
   /** That player's Sleeper id, when the ledger has it — priced by id, as `completedTradeInputs` prices him. */
   draftedId?: string | null
+  numbered?: { slot: number; overall?: number; drafted?: { playerId: string }; rerouted?: boolean }
 }
 
 /**
@@ -531,7 +532,11 @@ function archivedSide(players: ReadonlyArray<ArchivedPlayer>, picks: ReadonlyArr
   for (const p of picks) {
     const year = Number(p.season)
     const drafted = p.drafted?.trim()
-    if (drafted) out.assets.push(sleeperPlayerInput(drafted, p.draftedId))
+    if (drafted && p.numbered?.drafted) {
+      // Imported NBA values match the verified Fantrax ID through the league's roster index.
+      out.assets.push({ kind: 'player', name: drafted, rosterPlayerId: p.numbered.drafted.playerId })
+    } else if (p.numbered && !drafted) out.unpriceable.push(p.label)
+    else if (drafted) out.assets.push(sleeperPlayerInput(drafted, p.draftedId))
     else if (Number.isFinite(year) && year >= currentSeason && p.round != null && p.round > 0) out.assets.push({ kind: 'pick', year, round: p.round })
     else out.unpriceable.push(p.label)
   }
@@ -677,7 +682,12 @@ export function archivedTradeInputs(args: {
 /** An archived side AT THE TIME OF THE TRADE: every pick as the pick it was (Decision 3). */
 function archivedSideAtTradeTime(players: ReadonlyArray<ArchivedPlayer>, picks: ReadonlyArray<ArchivedPick>, faab?: number): GradeInputs {
   const out = archivedSide(players, [], 0)
-  for (const p of picks) pushPickAtTradeTime(out, p.season, p.round, p.label)
+  for (const p of picks) {
+    if (p.numbered && p.season && p.round) {
+      out.assets.push({ kind: 'pick', year: Number(p.season), round: p.round, roundPick: p.numbered.slot,
+        ...(p.numbered.overall ? { overall: p.numbered.overall } : {}) })
+    } else pushPickAtTradeTime(out, p.season, p.round, p.label)
+  }
   if (faab != null && Number.isFinite(faab) && faab > 0) out.assets.push({ kind: 'faab', amount: faab })
   return out
 }

@@ -70,7 +70,7 @@ vi.mock('@/lib/core-app/archivedPickOutcomes', () => ({
     new Map(keys.map((k) => [`${k.sleeperLeagueId}:${k.transactionId}`, ledgerSides]))),
 }))
 
-import { completedTradeInputs, oneGradeForCompletedTrade } from '@/lib/decision-os/trade/completedTradeGrade'
+import { archivedTradeInputs, completedTradeInputs, oneGradeForCompletedTrade } from '@/lib/decision-os/trade/completedTradeGrade'
 import { mirrorLetter } from '@/lib/decision-os/trade/tradeGrade'
 import { gradeInputsFromPending } from '@/lib/decision-os/trade/tradeGradeInputs'
 import { buildTradeAssetsForRoster } from '@/lib/provider-trades/scanPendingSleeperTrades'
@@ -276,4 +276,14 @@ describe('one completed trade, every surface: same assets, same identities, same
     expect(rows.get('tx-kbfl')!.grade).toMatchObject({ graded: false, reason: expect.stringMatching(/a player with no name on file/) })
     expect(calls.get(lb)).toBeUndefined() // withheld before the grader is asked
   })
+})
+
+it('regrades a numbered Fantrax pick by its drafted player in the league player ID space', () => {
+  const { today, atTradeTime } = archivedTradeInputs({
+    received: [], gave: [], picksOut: [], currentSeason: 2026,
+    picksIn: [{ season: 2026, round: 4, label: '2026 Round 4 Pick 29', drafted: 'Player A',
+      numbered: { slot: 29, overall: 137, drafted: { playerId: 'fx-player-a' } } }],
+  })
+  expect(today.get.assets).toEqual([{ kind: 'player', name: 'Player A', rosterPlayerId: 'fx-player-a' }])
+  expect(atTradeTime.get.assets).toEqual([{ kind: 'pick', year: 2026, round: 4, roundPick: 29, overall: 137 }])
 })

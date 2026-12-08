@@ -120,7 +120,7 @@ export function readImportedPointsWeights(league: { sport: string; platform: str
     const source = categoryRecord(settings.fantrax_settings)
     const scoringSystem = categoryRecord(source.scoringSystem)
     const supportedTier = sport === 'NHL' ? readFantraxNhlTimeOnIceTier(scoringSystem) : null
-    const scoring = fantraxScoringRules({ scoringSystem: supportedTier?.scoringSystem ?? scoringSystem })
+    const scoring = fantraxScoringRules({ scoringSystem: supportedTier?.scoringSystem ?? scoringSystem }, { observedNbaTradeStats: sport === 'NBA' })
     nhlTimeOnIceTier = supportedTier?.tier
     if (nhlTimeOnIceTier) rows.push({ key: 'skater_toi_intervals', points: nhlTimeOnIceTier.points, label: 'Skater time-on-ice bonus' })
     for (const gap of scoring.gaps) missing.add(gap)

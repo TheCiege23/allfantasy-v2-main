@@ -25,7 +25,15 @@ export const POST = withApiUsage({ endpoint: '/api/legacy/fantrax/trade-history'
   if (file.size > FANTRAX_TRADE_CSV_MAX_BYTES) return NextResponse.json({ error: 'The file is too large for a trade history export.' }, { status: 400 })
   if (!(await canCommissionerAct(leagueId, userId, 'league'))) return NextResponse.json({ error: 'Only the commissioner can upload trade history.' }, { status: 403 })
 
-  const result = await importFantraxTradeHistory({ leagueId, csvText: await file.text() })
+  const splits = form?.getAll('confirmedSplit') ?? []
+  if (splits.some(id => typeof id !== 'string' || !/^fantrax-csv:[0-9a-f]{24}$/.test(id))) {
+    return NextResponse.json({ error: 'Invalid trade split.' }, { status: 400 })
+  }
+  const preview = form?.get('preview') === 'true'
+  const result = await importFantraxTradeHistory({
+    leagueId, csvText: await file.text(), ...(preview ? { preview } : {}),
+    ...(splits.length ? { confirmedSplits: splits as string[] } : {}),
+  })
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
   return NextResponse.json(result)
 })
