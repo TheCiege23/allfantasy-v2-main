@@ -20,6 +20,7 @@ import {
 } from '@/lib/sportConfig'
 import type { ScoringCategory } from '@/lib/sportConfig/types'
 import { commissionerScoringForSeason } from './commissionerScoringHistory'
+import { readPositionPremium, type PositionPremium } from '@/lib/scoring/positionPremium'
 import { bridgeUiRulesToEngineCategoryPoints } from '@/lib/nfl-scoring/scoringKeyBridge'
 import { importedNcaafScoring } from './importedNcaafScoring'
 import { parseFantraxSoccerScoring, type FantraxSoccerScoring } from '@/lib/league-import/fantrax/fantraxScoring'
@@ -74,6 +75,7 @@ export type LeagueScoringRules = {
   /** Per-category point overrides; a category absent here scores its `defaultPoints`. */
   overrides: Record<string, number>
   fantraxSoccer?: FantraxSoccerScoring
+  positionPremium?: PositionPremium
 }
 
 /**
@@ -132,5 +134,6 @@ export function resolveLeagueScoringRules(league: {
   if (cfg.sport === 'NCAAF' && overrides.te_premium !== undefined && !categories.some(c => c.key === 'te_premium')) {
     categories = [...categories, cfg.scoringCategories.find(c => c.key === 'te_premium')!]
   }
-  return { categories, overrides }
+  const positionPremium = readPositionPremium(league.settings)
+  return { categories, overrides, ...(positionPremium ? { positionPremium } : {}) }
 }
