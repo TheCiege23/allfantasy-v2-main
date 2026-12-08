@@ -42,6 +42,18 @@ describe('draftedPickNamesForRow', () => {
     ).toEqual({ picksIn: ['Alec Pierce'], picksOut: ['Kyler Murray'], idsIn: ['sl-Alec Pierce'], idsOut: ['sl-Kyler Murray'] })
   })
 
+  it('uses the original franchise to distinguish two picks in one round and tracks rerouted picks', () => {
+    const sides: LedgerTradeSide[] = [{ rosterId: 1, picksOut: [], picksIn: [
+      { ...pick('2027', 1, 'One'), originalRosterId: 2, rerouted: true },
+      { ...pick('2027', 1, 'Two'), originalRosterId: 3 },
+    ] }]
+    const result = draftedPickNamesForRow({
+      picksIn: [{ season: '2027', round: 1, originalRosterId: '3' }, { season: '2027', round: 1, originalRosterId: '2' }],
+      picksOut: [], partnerRosterId: null,
+    }, sides, true)
+    expect(result).toMatchObject({ picksIn: ['Two', 'One'], reroutedIn: [false, true] })
+  })
+
   it('without a partner roster, the picks alone pick the side when only one side matches', () => {
     expect(
       draftedPickNamesForRow({ picksIn: [{ season: 2026, round: 6 }], picksOut: [{ season: '2026', round: 8 }], partnerRosterId: null }, SWAP),

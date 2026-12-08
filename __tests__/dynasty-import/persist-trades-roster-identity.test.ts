@@ -104,8 +104,9 @@ describe('persistTradesForSeason — provider-native roster identity', () => {
     expect(rows).toBe(2)
     expect(sideFor('ownerA').playersGiven).toEqual(['4034'])
     expect(sideFor('ownerB').playersReceived).toEqual(['4034'])
-    expect(sideFor('ownerA').picksGiven).toEqual([{ season: '2027', round: 1 }])
-    expect(sideFor('ownerB').picksReceived).toEqual([{ season: '2027', round: 1 }])
+    const pick = { season: '2027', round: 1, originalRosterId: a, receiverRosterId: b }
+    expect(sideFor('ownerA').picksGiven).toEqual([pick])
+    expect(sideFor('ownerB').picksReceived).toEqual([pick])
   })
 
   /*

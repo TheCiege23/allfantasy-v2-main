@@ -39,7 +39,7 @@ describe('POST /api/trades/evaluate', () => {
   it.each([
     [{}],
     [{ leagueId: 'L1' }],
-    [{ leagueId: 'L1', trade: { kind: 'provider', provider: 'espn', providerTradeId: 'x' } }],
+    [{ leagueId: 'L1', trade: { kind: 'provider', provider: 'unknown', providerTradeId: 'x' } }],
     [{ leagueId: 'L1', trade: { kind: 'af' } }],
   ])('400 on an invalid body %j', async (body) => {
     expect((await POST(req(body))).status).toBe(400)
@@ -54,9 +54,12 @@ describe('POST /api/trades/evaluate', () => {
     expect(await res.json()).toMatchObject({ ok: true, perspectiveTeamId: 'r1' })
   })
 
-  it('uses the signed-in viewer for a Yahoo pending offer reference', async () => {
+  it.each([
+    ['yahoo', '461.l.1.tr.2'],
+    ['espn', '19'],
+  ])('uses the signed-in viewer for a %s pending offer reference', async (provider, providerTradeId) => {
     evaluateStoredTrade.mockResolvedValue({ ok: true, receipt: {}, trade: {}, perspectiveTeamId: '1', viewerInTrade: true })
-    const ref = { kind: 'provider', provider: 'yahoo', providerTradeId: '461.l.1.tr.2' }
+    const ref = { kind: 'provider', provider, providerTradeId }
     expect((await POST(req({ leagueId: 'L1', trade: ref }))).status).toBe(200)
     expect(evaluateStoredTrade).toHaveBeenCalledWith(expect.objectContaining({ ref, userId: `u-${n}` }))
   })

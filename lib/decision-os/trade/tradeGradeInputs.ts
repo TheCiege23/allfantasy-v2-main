@@ -161,10 +161,11 @@ export function gradeInputsFromNativeItems(
       const redraft = REDRAFT_PICK.exec(item.itemReference ?? '')
       const originalRosterId = str(meta.originalRosterId) ?? (ref ? str(item.itemReference?.split(':')[3]) : null)
       const overall = num(meta.overall)
+      const roundPick = num(meta.roundPick)
       if (redraft) out.assets.push({ kind: 'pick', year: year ?? 0, round: round ?? Number(redraft[1]), redraftPickId: item.itemReference! })
       else if (year && round) out.assets.push({ kind: 'pick', year, round, ...pool, ...(draftSide ? { draftSide } : {}),
         ...(originalRosterId ? { originalRosterId } : {}),
-        ...(overall != null && Number.isInteger(overall) && overall > 0 ? { overall } : {}) })
+        ...(overall == null ? {} : { overall }), ...(roundPick == null ? {} : { roundPick }) })
       // Named by its label, never by its id: a row id in a sentence tells a manager nothing.
       else out.unpriceable.push(str(meta.pickLabel ?? meta.label) ?? 'a draft pick with no season or round on file')
       continue

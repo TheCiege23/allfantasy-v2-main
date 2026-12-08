@@ -49,7 +49,7 @@ describe('shared consequential-answer contract', () => {
   it('uses the access-check snapshot id rather than the raw requested id', async () => {
     h.trade.mockResolvedValue({ status: 'unresolved', reason: 'sides_unclear', detail: 'The sides are unclear.' })
     const out = await prepareChimmyDecisionAnswer({ question: 'Is this trade fair?', leagueId: 'raw-request', userId: 'u1' })
-    expect(h.trade).toHaveBeenCalledWith({ message: 'Is this trade fair?', leagueId: 'authorized-league', userId: 'u1' })
+    expect(h.trade).toHaveBeenCalledWith({ message: 'Is this trade fair?', leagueId: 'authorized-league', userId: 'u1', review: {} })
     expect(out).toMatchObject({ status: 'needs_data', gap: { code: 'sides_unclear' } })
   })
   it.each([
@@ -213,7 +213,12 @@ describe('pending and screenshot offer resolution', () => {
     h.trade.mockResolvedValue(scenario)
     const out = await prepareChimmyDecisionAnswer({ question: '', leagueId: 'l1', userId: 'u1',
       screenshotEvidence: 'Trade gives: Quincy Williams and Carson Schwesinger\nTrade receives: Tyrone Tracy and Ryan Fitzgerald and 2027 1st' })
-    expect(h.trade).toHaveBeenCalledWith({ message: 'Should I trade Quincy Williams and Carson Schwesinger for Tyrone Tracy and Ryan Fitzgerald and 2027 1st?', leagueId: 'authorized-league', userId: 'u1' })
+    expect(h.trade).toHaveBeenCalledWith({
+      message: 'Should I trade Quincy Williams and Carson Schwesinger for Tyrone Tracy and Ryan Fitzgerald and 2027 1st?',
+      leagueId: 'authorized-league',
+      userId: 'u1',
+      review: { expectedAssetCount: 5, alternatives: {} },
+    })
     expect(out?.answer).toContain('COUNTER:')
     expect(out?.answer).toContain('LB roster depth: 4 before, 2 after')
     expect(out?.answer).toContain('Playoff effect unavailable')

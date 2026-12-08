@@ -487,7 +487,8 @@ export async function loadTrade(
   for (const side of [trade.sideA, trade.sideB]) {
     side.gives = side.gives.map((g) =>
       g.kind === 'pick' && g.originalTeamId && args.ref.kind !== 'provider'
-        ? { ...g, originalTeamId: rosterIdFor(g.originalTeamId) ?? g.originalTeamId }
+        ? { ...g, originalTeamId: rosterIdFor(g.originalTeamId) ?? g.originalTeamId,
+          originalExternalTeamId: g.originalExternalTeamId ?? g.originalTeamId ?? undefined }
         : g,
     )
   }

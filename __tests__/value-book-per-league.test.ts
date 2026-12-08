@@ -209,6 +209,7 @@ describe('startsTwoQuarterbacks — every importer\u2019s slot spelling', () => 
     [['QB:1-1', 'RB:2'], false],
     [['RB', 'WR', 'SUPER_FLEX'], true], // no plain QB, but a flex-QB slot — superflex today, still
     [['OP:1', 'QB:1'], true],
+    [['QB:1', 'SFX:1'], true], // older Fantrax import
     [['qb', 'super_flex'], true],
     [['QB:0', 'SUPER_FLEX:0'], false],
     [[], false],

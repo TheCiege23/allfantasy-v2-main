@@ -8,6 +8,7 @@ import {
   type ReadyWaiverScenario,
   type ScenarioPlayer,
 } from '@/lib/chimmy/tradeScenarioTypes'
+import { tradePickBasis } from '@/lib/chimmy/sharedTradeReviewText'
 import { tradeDecisionRecommendation } from '@/lib/chimmy/tradeDecisionRecommendation'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 
@@ -90,9 +91,14 @@ export function ChimmyScenarioCard({ scenario }: { scenario: ReadyChimmyScenario
 
 function TradeScenarioCard({ scenario }: { scenario: ReadyTradeScenario }) {
   const unit = unitLabel(scenario.lineup?.unit, scenario.lineupWeek ?? undefined)
+  const season = scenario.leagueAdvice?.you?.season
+  const playoff = season?.currentPlayoffPct != null
+    ? { before: season.currentPlayoffPct, after: season.offerPlayoffPct ?? null }
+    : scenario.playoffOdds.available ? scenario.playoffOdds : null
+  const playoffBasis = season?.forecastBasis ?? (scenario.leagueAdvice ? scenario.leagueAdvice.forecastGaps?.[0] : scenario.playoffOdds.reason)
   const recommendation = tradeDecisionRecommendation(scenario)
   const verdict = recommendation.startsWith('NO:') ? 'NO' : recommendation.startsWith('COUNTER:') ? 'COUNTER' : recommendation.startsWith('YES,') ? 'YES' : 'HOLD'
-  const reason = recommendation.replace(/^(?:HOLD:|NO:|COUNTER:|COUNTER \/ HOLD:|YES, on verified value and this week's roster fit:)\s*/, '')
+  const reason = recommendation.replace(/^(?:HOLD:|NO:|COUNTER:|COUNTER \/ HOLD:|YES, on verified value and this week's roster fit:|YES,)\s*/, '')
   return (
     <div className="af-cm-scn" data-testid="chimmy-scenario" data-kind="trade">
       <div className="af-cm-verdict" data-verdict={verdict}>
@@ -135,11 +141,21 @@ function TradeScenarioCard({ scenario }: { scenario: ReadyTradeScenario }) {
             </td>
           </tr>
           <LineupRow lineup={scenario.lineup} unavailable={scenario.lineupUnavailable} unit={unit} />
-          {scenario.playoffOdds.available ? <tr data-row="playoff"><th scope="row">Playoff estimate</th><td>{fmt(scenario.playoffOdds.before, 1)}%</td><td>{fmt(scenario.playoffOdds.after, 1)}%</td><td><Delta value={scenario.playoffOdds.delta} digits={1} /> pp</td></tr> : <PlayoffRow reason={scenario.playoffOdds.reason} what="trade" />}
+          {playoff ? <tr data-row="playoff">
+            <th scope="row">Playoff estimate</th><td>{fmt(playoff.before, 1)}%</td>
+            {playoff.after == null ? <td colSpan={2} className="af-cm-scn-na">Offer estimate unavailable</td>
+              : <><td>{fmt(playoff.after, 1)}%</td><td><Delta value={playoff.after - playoff.before} digits={1} /> pp</td></>}
+          </tr> : <PlayoffRow reason={playoffBasis ?? 'No eligible playoff scenario was computed.'} what="trade" />}
           {scenario.depthChanges?.map(d => <tr key={d.position}><th scope="row">{d.position} depth</th><td>{d.before}</td><td>{d.after}</td><td><Delta value={d.after - d.before} digits={0} /></td></tr>)}
         </tbody>
       </table>
-      <details className="af-cm-scn-assumptions"><summary>Scoring basis and limitations</summary><p>{scenario.value.basis ?? 'Your league value chart'}. {scenario.playoffOdds.reason}</p>{scenario.picks ? <p>Pick values use round averages. Future draft slots and future-season results are unknown.</p> : null}</details>
+      <details className="af-cm-scn-assumptions">
+        <summary>Scoring basis and limitations</summary>
+        <p>{scenario.value.basis ?? 'Your league value chart'}</p>
+        {playoffBasis && <p>{playoffBasis}</p>}
+        {scenario.value.pickEvidence?.map((note, i) => <p key={i}>{note}</p>)}
+        {tradePickBasis(scenario) === 'round' && <p>Pick values use round averages when a more specific draft slot is unavailable.</p>}
+      </details>
 
       {scenario.value.coverageStatus !== 'complete' ? (
         <p className="af-cm-scn-note" data-testid="chimmy-scenario-coverage">

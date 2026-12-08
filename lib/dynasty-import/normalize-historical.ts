@@ -160,8 +160,11 @@ export async function persistTradesForSeason(
       const partnerRosterId = rosterIds.find((r) => r !== rosterId);
       const playersReceived = Object.entries(adds).filter(([, r]) => r === rosterId).map(([pid]) => pid);
       const playersGiven = Object.entries(drops).filter(([, r]) => r === rosterId).map(([pid]) => pid);
-      const picksReceived = picks.filter((p) => p.ownerId === rosterId).map((p) => ({ season: p.season, round: p.round }));
-      const picksGiven = picks.filter((p) => p.previousOwnerId === rosterId).map((p) => ({ season: p.season, round: p.round }));
+      const pickReference = (p: typeof picks[number]) => ({
+        season: p.season, round: p.round, originalRosterId: p.rosterId, receiverRosterId: p.ownerId,
+      });
+      const picksReceived = picks.filter((p) => p.ownerId === rosterId).map(pickReference);
+      const picksGiven = picks.filter((p) => p.previousOwnerId === rosterId).map(pickReference);
       // Budget each way, only when the source read it (see `NormalizedTradeFact.waiverBudget`).
       const budgetColumns = Array.isArray(t.waiverBudget)
         ? {

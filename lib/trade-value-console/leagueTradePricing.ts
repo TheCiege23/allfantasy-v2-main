@@ -43,6 +43,7 @@ import { rosterSpotsFromSettings } from '@/lib/trade-value/rosterSpotCharge'
 import type { TradeAssetInput, TradeConsoleLeagueSnapshot, TradeConsolePlayerLine } from './types'
 import {
   describeOdds,
+  describeTierOdds,
   gamesPerWeekFrom,
   projectedPickPrice,
   projectionFromOrder,
@@ -567,7 +568,8 @@ function projectedLivePick(
   if (!(early > mid && mid > late)) return null
   return {
     value: projectedPickPrice(odds, { early, mid, late, generic }),
-    projection: known ? `${ord} ${known} (${describeOdds(odds).replace('projected ', '')})` : `${ord} ${describeOdds(odds)}`,
+    projection: slots.basis ? [ord, known, describeTierOdds(odds), slots.basis].filter(Boolean).join(' · ')
+      : known ? `${ord} ${known} (${describeOdds(odds).replace('projected ', '')})` : `${ord} ${describeOdds(odds)}`,
   }
 }
 
@@ -611,6 +613,31 @@ export async function loadPickSlotProjection(args: {
 }): Promise<PickSlotProjection | null> {
   if (!args.season) return null
   const status = String(args.status ?? '').toLowerCase()
+  const { isWeightedRookieLottery } = await import('@/lib/draft-lottery/rookieOrderMethod')
+  const method = await (async () => prisma.dynastyLeagueConfig.findUnique({ where: { leagueId: args.leagueId },
+    select: { rookiePickOrderMethod: true } }))().catch(() => null)
+  if (isWeightedRookieLottery(method?.rookiePickOrderMethod)) {
+    const draftYear = status === 'pre_draft' || status === 'drafting' ? args.season : args.season + 1
+    const configured = await import('@/lib/draft-lottery/lotteryConfigStorage').then(({ readDraftOrderModeAndLotteryConfig }) =>
+      readDraftOrderModeAndLotteryConfig(args.settings))
+    const stored = configured.lotteryLastResult
+    const nativeSeed = `${args.leagueId}:rookie-draft:${draftYear}`
+    if (stored?.seed === nativeSeed) {
+      const sorted = [...stored.slotOrder].sort((a, b) => a.slot - b.slot)
+      if (sorted.every((row, i) => row.slot === i + 1) && new Set(sorted.map(({ rosterId }) => rosterId)).size === sorted.length) {
+        const exact = projectionFromOrder({ draftYear, source: 'draft_order_set', order: sorted.map(({ rosterId }) => rosterId) })
+        if (exact) return { ...exact, basis: 'Recorded weighted lottery draw' }
+      }
+    }
+    if (status === 'pre_draft' || status === 'drafting') {
+      const actual = await loadSetDraftOrder(args.leagueId).catch(() => null)
+      if (actual) return projectionFromOrder({ ...actual, draftYear })
+      return null
+    }
+    const oddsByTeam = await import('@/lib/draft-lottery/WeightedDraftLotteryEngine')
+      .then(({ projectLotteryTiers }) => projectLotteryTiers(args.leagueId, draftYear, configured.lotteryConfig)).catch(() => null)
+    return oddsByTeam ? { draftYear, oddsByTeam, weeksLeft: 0, basis: 'Weighted lottery using the current standings' } : null
+  }
   if (status === 'pre_draft' || status === 'drafting') {
     // A failed read is "not known", never a lost projection: the caller drops the whole chart's slots on a throw.
     const lastSeason = args.season - 1

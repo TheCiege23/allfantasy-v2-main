@@ -14,6 +14,7 @@ function decideTrade(s: ReadyTradeScenario): { action: TradeDecisionAction; text
   if (action === 'hold') return { action: 'hold', text: `HOLD: ${s.recommendation.explanation}` }
   if (action === 'decline') return { action: 'decline', text: `NO: ${s.recommendation.explanation}` }
   if (action === 'counter') return { action: 'counter', text: `COUNTER: ${s.recommendation.explanation}` }
+  if (s.leagueAdvice?.action === 'accept') return { action: 'accept', text: 'YES, the league review supports accepting this offer.' }
   if (s.unpricedExcluded) return { action: 'counter_hold', text: 'COUNTER / HOLD: Some rostered players lack projections and were excluded. Resolve that coverage gap before treating the lineup comparison as an acceptance recommendation.' }
   if (!s.lineup) return { action: 'counter_hold', text: 'COUNTER / HOLD: The value grade alone is not enough to accept. Lineup impact is unavailable; confirm replacements before giving up roster pieces.' }
   if (s.playoffOdds?.available && s.playoffOdds.delta < -1) return { action: 'counter', text: `COUNTER: The season scenario lowers your estimated playoff chance by ${Math.abs(s.playoffOdds.delta).toFixed(1)} percentage points. Retain a scoring contributor or ask for a usable replacement before accepting for a win-now plan.` }

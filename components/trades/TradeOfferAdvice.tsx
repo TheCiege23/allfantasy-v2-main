@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { tradeAdviceSchema, type TradeAdvice } from '@/lib/decision-os/trade/tradeAdvice'
 import { TradeGameLogs } from './TradeGameLogs'
 import type { LoadedTrade, TradeRef } from '@/lib/decision-os/trade/tradeRecord'
@@ -14,6 +14,41 @@ export function TradeOfferAdvice({ leagueId, trade, onDraft }: { leagueId: strin
   const [loading, setLoading] = useState(false)
   const [goal, setGoal] = useState<TradeGoal | ''>('')
   const [logs, setLogs] = useState<{ sport: string; players: { name: string; position: string | null }[] } | null>(null)
+
+  const [watch, setWatch] = useState<{ state: 'watching' | 'closed'; checkedAt: string; changes: string[] } | null>(null)
+  const [watchBusy, setWatchBusy] = useState(false)
+  const watchRef = JSON.stringify({ leagueId, trade })
+  const showWatch = advice !== null
+
+  useEffect(() => {
+    setWatch(null)
+    if (!showWatch) return
+    const controller = new AbortController()
+    const read = async () => {
+      const response = await fetch('/api/trades/watch', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...JSON.parse(watchRef), action: 'read' }), signal: controller.signal })
+      if (response.ok && !controller.signal.aborted) setWatch((await response.json()).watch ?? null)
+    }
+    void read().catch(() => undefined)
+    const timer = window.setInterval(() => { if (!document.hidden) void read().catch(() => undefined) }, 60_000)
+    return () => { controller.abort(); window.clearInterval(timer) }
+  }, [showWatch, watchRef])
+
+  async function toggleWatch() {
+    setWatchBusy(true)
+    setError(null)
+    try {
+      const response = await fetch('/api/trades/watch', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leagueId, trade, action: watch?.state === 'watching' ? 'stop' : 'start' }) })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Watch could not be updated.')
+      setWatch(result.watch ?? null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Watch could not be updated.')
+    } finally {
+      setWatchBusy(false)
+    }
+  }
 
   async function review() {
     setLoading(true)
@@ -47,7 +82,16 @@ export function TradeOfferAdvice({ leagueId, trade, onDraft }: { leagueId: strin
       </button>
     </fieldset>
     {error ? <p role="alert" className="mt-2 text-sm">{error}</p> : null}
-    {advice ? <TradeAdvicePanel advice={advice} onDraft={onDraft} /> : null}
+    {advice ? <>
+      <TradeAdvicePanel advice={advice} onDraft={onDraft} />
+      <div className="mt-3 text-sm" aria-live="polite">
+        <button type="button" className="af-btn af-btn--ghost" disabled={watchBusy} onClick={() => void toggleWatch()}>
+          {watch?.state === 'watching' ? 'Stop watching' : 'Watch for changes'}
+        </button>
+        {watch && <p className="mt-1">Last checked {new Date(watch.checkedAt).toLocaleString()}</p>}
+        {!!watch?.changes.length && <ul className="mt-1 list-disc pl-5">{watch.changes.map((change) => <li key={change}>{change}</li>)}</ul>}
+      </div>
+    </> : null}
     {advice && logs && <TradeGameLogs {...logs} leagueId={leagueId} />}
   </div>
 }

@@ -51,6 +51,8 @@ export type TradeAsset = {
   pickSeason?: string
   /** The round a pick conveys, as stored — `1`. Set on picks only. */
   pickRound?: number
+  originalRosterId?: string
+  receiverRosterId?: string
 }
 
 function ordinal(n: number): string {
@@ -86,14 +88,16 @@ function ordinal(n: number): string {
  */
 export function pickAssets(v: unknown, price?: PickPricer): TradeAsset[] {
   if (!Array.isArray(v)) return []
-  const parsed: Array<{ season: string; round: number }> = []
+  const parsed: Array<{ season: string; round: number; originalRosterId?: string; receiverRosterId?: string }> = []
   for (const raw of v) {
     if (!raw || typeof raw !== 'object') continue
     const p = raw as Record<string, unknown>
     const season = String(p.season ?? '').trim()
     const round = Number(p.round ?? 0)
     if (!season || !Number.isFinite(round) || round < 1) continue
-    parsed.push({ season, round })
+    const originalRosterId = String(p.originalRosterId ?? '').trim()
+    const receiverRosterId = String(p.receiverRosterId ?? '').trim()
+    parsed.push({ season, round, ...(originalRosterId ? { originalRosterId } : {}), ...(receiverRosterId ? { receiverRosterId } : {}) })
   }
   parsed.sort((a, b) => (a.season === b.season ? a.round - b.round : a.season < b.season ? -1 : 1))
   return parsed.map((p, i) => ({
@@ -106,6 +110,8 @@ export function pickAssets(v: unknown, price?: PickPricer): TradeAsset[] {
     value: price?.(p.season, p.round)?.value ?? null,
     pickSeason: p.season,
     pickRound: p.round,
+    ...(p.originalRosterId ? { originalRosterId: p.originalRosterId } : {}),
+    ...(p.receiverRosterId ? { receiverRosterId: p.receiverRosterId } : {}),
   }))
 }
 

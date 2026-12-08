@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { TradeGradeView } from './tradeGrade'
 import { tradeOptionsSchema } from './tradeAlternatives'
+import { signedGapPct, projectedLetterFor } from '@/lib/trade-intel/gradeScale'
 
 const seasonSchema = z.object({
   label: z.string(),
@@ -22,6 +23,10 @@ const lineupSchema = z.object({
   period: z.string(),
   starts: z.array(z.string()),
   leaves: z.array(z.string()),
+  slotChanges: z.array(z.object({
+    slot: z.string(), before: z.array(z.string()), after: z.array(z.string()),
+    vacanciesBefore: z.number().int().nonnegative(), vacanciesAfter: z.number().int().nonnegative(),
+  })).optional(),
   missingProjectionCount: z.number().int().nonnegative().optional(),
   categories: z.array(z.object({ label: z.string(), delta: z.number().finite() })).optional(),
   schedule: z.object({ start: z.string(), end: z.string(), threshold: z.string().nullable(), basis: z.string(), pointsRulesApplied: z.boolean().optional(),
@@ -42,6 +47,7 @@ const teamSchema = z.object({
   roto: rotoSchema.optional(),
   divisionForecasts: z.array(z.object({ division: z.enum(['Campus', 'Canton']), standingsModel: z.enum(['unified', 'separate', 'hybrid']),
     pointsSoFar: z.number(), beforePoints: z.number(), afterPoints: z.number().nullable(), beforeRank: z.number(),
+    currentPlayoffPct: z.number().finite().min(0).max(100).optional(), offerPlayoffPct: z.number().finite().min(0).max(100).nullable().optional(),
     afterRank: z.number().nullable(), throughWeek: z.number().int(), tradeWeek: z.number().int().nullable() })).optional(),
   futureAssets: z.number().int(),
   earlyCareerPlayers: z.number().int().optional(),
@@ -60,10 +66,19 @@ export const tradeAdviceSchema = z.object({
   headline: z.string(),
   reasons: z.array(z.string()),
   leagueValuePct: z.number().finite().nullable(),
+  valuationBasis: z.string().optional(),
   you: teamSchema.nullable(),
   partner: teamSchema.nullable(),
   options: tradeOptionsSchema.optional(),
   forecastGaps: z.array(z.string()).optional(),
+  decisionChanges: z.array(z.string()).optional(),
+  pickScenarios: z.object({ name: z.string(), scenarios: z.array(z.object({
+    tier: z.enum(['early', 'mid', 'late']), letter: z.string(), leagueValuePct: z.number().finite(),
+  })) }).optional(),
+  eligibility: z.object({ status: z.enum(['blocked', 'partial', 'checked']), notes: z.array(z.string()) }).optional(),
+  packageCounters: z.array(z.object({ partner: z.string(), add: z.string(), letter: z.string(),
+    leagueValuePct: z.number().finite(), lineup: lineupSchema.nullable() })).optional(),
+  collegeHoldings: z.array(z.object({ team: z.string(), before: z.number(), after: z.number(), limit: z.number() })).optional(),
   rotoGap: z.string().optional(),
   divisionImpacts: z.array(z.object({ division: z.enum(['Campus', 'Canton']), giveValue: z.number(), getValue: z.number() })).optional(),
   horizon: z.object({ unit: z.string(), giveNow: z.number(), getNow: z.number(), giveFuture: z.number(), getFuture: z.number() }).optional(),
@@ -89,6 +104,10 @@ const resultLabels = {
   counter: 'Counter the offer',
   decline: 'Pass on this offer',
   review: 'Review before deciding',
+}
+
+function harmsPlayoffRun(you: TradeAdviceTeam | null, playoffChange: number | null, collegeChanges: number[]) {
+  return !you?.season?.eliminated && ((playoffChange ?? 0) <= -2 || collegeChanges.some((change) => change <= -2))
 }
 
 export function tradeAdviceFor({
@@ -157,6 +176,12 @@ export function tradeAdviceFor({
     reasons.push(`The offer ${delta > 0 ? 'adds' : 'costs'} ${Math.abs(delta)} projected ${division} points through its scoring window.`)
   }
 
+  const campusPlayoffChanges = you?.divisionForecasts?.flatMap((row) => {
+    if (row.currentPlayoffPct == null || row.offerPlayoffPct == null) return []
+    const change = Math.round((row.offerPlayoffPct - row.currentPlayoffPct) * 10) / 10
+    if (change) reasons.push(`The ${row.division} playoff chance moves from ${row.currentPlayoffPct}% to ${row.offerPlayoffPct}%.`)
+    return [change]
+  }) ?? []
   const chop = you?.season?.chopMargin
   const chopChange = chop?.beforeChopPct != null && chop.afterChopPct != null ? chop.afterChopPct - chop.beforeChopPct : null
   if (chop?.protected) reasons.push(`Your league’s immunity rule protects you in Week ${chop.week}.`)
@@ -201,7 +226,7 @@ export function tradeAdviceFor({
     const costsFuture = rebuilding && futureNet < 0
     const eliminated = Boolean(you.season?.eliminated)
     const harmsRun = !rebuilding && !eliminated && (competitiveLoss || (playoffChange != null && playoffChange <= -2) || (titleChange != null && titleChange <= -2) ||
-      (chopChange != null && chopChange >= 2) || (chop?.after != null && chop.before != null && chop.after <= 0 && chop.after < chop.before))
+      campusPlayoffChanges.some((change) => change <= -2) || (chopChange != null && chopChange >= 2) || (chop?.after != null && chop.before != null && chop.after <= 0 && chop.after < chop.before))
     const salaryUpgrade = contracts?.legal && !competitiveLoss && headroomChange > 0 && leagueValuePct >= 0 &&
       (marketEdge ?? 0) >= 0 && Boolean(lineup && !lineup.missingProjectionCount)
     if (leagueValuePct <= -25 && (!competitiveGain || rebuilding || eliminated)) action = 'decline'
@@ -219,7 +244,33 @@ export function tradeAdviceFor({
   }
   const evidence = grade.graded ? grade.lines?.flatMap((line) => line.valueSource ? [{ name: line.name, side: line.side,
     source: line.valueSource, asOf: line.valueAsOf ?? null }] : []) : undefined
+  const decisionChanges: string[] = []
+  if (grade.graded) {
+    const market = grade.market ?? grade
+    const pick = grade.lines?.find((line) => line.assetKind === 'pick' &&
+      line.leagueValue != null && line.leagueValue > 0)
+    if (pick?.leagueValue != null && market.giveValue > 0 && market.getValue > 0) {
+      const diffAt = (change: number) => signedGapPct(
+        market.giveValue + (pick.side === 'give' ? change : 0),
+        market.getValue + (pick.side === 'get' ? change : 0),
+      )
+      const adjustment = pick.leagueValue * 0.2
+      const grades = [-adjustment, adjustment].map((change) => projectedLetterFor({ percentDiff: diffAt(change), hasSignal: true }))
+      if (grades[0] !== grades[1]) decisionChanges.push(
+        `If ${pick.name} is valued 20% lower or higher, your league-value grade moves from ${grades[0]} to ${grades[1]}. The 20% change is a sensitivity check.`)
+    }
+    if (action === 'counter' && leagueValuePct != null && leagueValuePct < -10) {
+      const add = Math.ceil(0.9 * market.giveValue - market.getValue)
+      if (add > 0) decisionChanges.push(`About ${add.toLocaleString('en-US')} more league value would bring the offer within the even-value band. Roster impact would still need a fresh review.`)
+    }
+  }
+  if (action === 'counter' && harmsPlayoffRun(you, playoffChange, campusPlayoffChanges)) {
+    decisionChanges.push('A counter that preserves your playoff chance would address the contention concern. Compare both lineups before sending it.')
+  }
+  if (lineup?.missingProjectionCount) decisionChanges.push('A new projection for a missing player could change which starters enter or leave the lineup.')
   return { action, headline: resultLabels[action], reasons, leagueValuePct, you, partner,
+    ...(decisionChanges.length ? { decisionChanges } : {}),
+    ...(grade.basis ? { valuationBasis: grade.basis } : {}),
     ...(!grade.graded && grade.divisionImpacts ? { divisionImpacts: [...grade.divisionImpacts] } : {}),
     ...(evidence?.length ? { evidence } : {}), ...(contracts ? { contracts } : {}) }
 }

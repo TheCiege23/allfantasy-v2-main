@@ -5,6 +5,9 @@ import {
   renderTradeScenarioBlock,
   type TradeScenarioDeps,
 } from '@/lib/chimmy/tradeScenarioGrounding'
+import { sharedTradeReviewLines } from '@/lib/chimmy/sharedTradeReviewText'
+import { screenshotTradeQuestion } from '@/lib/chimmy/tradeOfferEvidence'
+import type { TradeAdvice } from '@/lib/decision-os/trade/tradeAdvice'
 import type { CanonicalTradeEvaluation } from '@/lib/decision-os/trade/canonicalEvaluator'
 import type { CanonicalWorld } from '@/lib/decision-os/world/facts'
 import { gradeTrade, type TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
@@ -107,6 +110,57 @@ beforeEach(() => {
 
 const run = (message: string, userId = 'viewer-1') =>
   buildTradeScenario({ message, leagueId: 'league-1', userId }, deps)
+
+describe('the shared Trade OS offer review', () => {
+  it.each(['sleeper', 'yahoo'])('uses verified teams and the canonical grade for a %s screenshot and returns priced alternatives', async (provider) => {
+    resolveWorld.mockResolvedValue({ ...WORLD, provenance: { provider } })
+    const loadAdvice = vi.fn(async (): Promise<TradeAdvice> => ({
+      action: 'counter', headline: 'Ask for a counteroffer', reasons: ['The league value favors the other team.'],
+      leagueValuePct: -12, partner: null,
+      you: { name: 'My Team', futureAssets: 0, rosterGap: null,
+        lineup: { before: 20, after: 34, delta: 14, unit: 'fantasy points', period: 'League scoring',
+          starts: ['Puka Nacua'], leaves: [], slotChanges: [{ slot: 'WR', before: [], after: ['Puka Nacua'], vacanciesBefore: 1, vacanciesAfter: 0 }] },
+        season: { label: 'Playoff bubble', detail: 'League standings', eliminated: false, currentPlayoffPct: 51, offerPlayoffPct: 55 },
+      },
+      options: { goal: 'win-now', unit: 'fantasy points', period: 'League scoring', note: null, injuries: [], waiver: null,
+        alternatives: [{ team: 'Third', teamId: 'r3', give: { id: 'p-bijan', name: 'Bijan Robinson', position: 'RB' },
+          get: { id: 'p-lamb', name: 'CeeDee Lamb', position: 'WR' }, lineupGain: 18, partnerGain: 1, leagueValuePct: 0,
+          giveValue: 30, getValue: 30, openingFilled: true, betterThanOffer: true, reasons: ['Fills an open starting position.'] }],
+      },
+    }))
+    const evidence = screenshotTradeQuestion('Trade team: My Team\nTrade gives: Bijan Robinson\nTrade receives: Puka Nacua')
+    const args = { message: evidence.question!, leagueId: 'league-1', userId: 'viewer-1',
+      review: { expectedAssetCount: evidence.assetCount, alternatives: { goal: 'win-now' as const } } }
+    const world = { ...deps, loadAdvice, loadForeignRosterIds: async () => new Map(WORLD.rosters.map((row) => [row.rosterId, row.playerIds])) }
+    const scenario = await buildTradeScenario(args, world)
+    expect(loadAdvice).toHaveBeenCalledWith(expect.objectContaining({ viewerRosterId: 'r1', opponentRosterId: 'r2', grade: ONE_GRADE,
+      give: [expect.objectContaining({ name: 'Bijan Robinson' })], get: [expect.objectContaining({ name: 'Puka Nacua' })],
+      alternatives: { goal: 'win-now' } }))
+    expect(scenario).toMatchObject({ status: 'ready', lineup: { delta: 14 }, recommendation: { action: 'counter' } })
+    if (scenario?.status !== 'ready') throw Error('Expected reviewed offer')
+    expect(sharedTradeReviewLines(scenario).join(' ')).toContain('Better projected fit than the original offer with Third. Send Bijan Robinson for CeeDee Lamb.')
+    expect(renderTradeScenarioBlock(scenario)).toContain('Modeled playoff chance moves from 51% to 55%.')
+    loadAdvice.mockClear()
+    await buildTradeScenario({ ...args, review: { ...args.review, expectedAssetCount: 3 } }, world)
+    expect(loadAdvice).not.toHaveBeenCalled()
+  })
+
+  it('uses the named original franchise for a traded-in pick', async () => {
+    const teams = WORLD.teams.map((entry) => ({ ...entry, source: { sourceTeamId: 'provider-' + entry.teamId, sourceManagerId: null } }))
+    resolveWorld.mockResolvedValue({ ...WORLD, teams, league: { ...WORLD.league, isDynasty: true } })
+    const s = await run('Should I trade Bijan Robinson for Puka Nacua and a 2027 1st Rd (Third)?')
+    expect(s).toMatchObject({ status: 'ready', partnerTeamName: 'Rival' })
+    expect(grade.mock.calls[0]?.[0].get.assets).toContainEqual(expect.objectContaining({ kind: 'pick', originalRosterId: 'provider-t3' }))
+  })
+
+  it('keeps an explicit devy pick off the rookie pick chart', async () => {
+    resolveWorld.mockResolvedValue({ ...WORLD, league: { ...WORLD.league, isDynasty: true } })
+    const s = await run('Should I trade Bijan Robinson and a 2027 devy 1st for Puka Nacua?')
+    expect(grade.mock.calls[0]?.[0].give.assets).toContainEqual(expect.objectContaining({ kind: 'pick', year: 2027, round: 1, pool: 'devy' }))
+    expect(s).toMatchObject({ status: 'ready', give: expect.arrayContaining([expect.objectContaining({ name: '2027 devy 1st-round pick' })]) })
+    expect(renderTradeScenarioBlock(s!)).not.toContain('average dynasty market price (FantasyCalc)')
+  })
+})
 
 describe('a described trade is resolved against real rosters', () => {
   it('resolves a trade when both stores carry identical rosters for the same teams', async () => {
@@ -538,7 +592,7 @@ describe('the market evidence behind the grade', () => {
   const POSTURE = 'teams at .600 or better paid +8% for players 27 or older over middle-of-the-table teams across 210 completed trades'
   const PICK = 'AllFantasy pick market +15%: what managers paid for picks like this (next draft) across 88 completed trades, against the standard pick curve'
 
-  it('reaches the scenario and the prompt block, verbatim, and only the measured reasons', async () => {
+  it('labels completed-trade evidence separately from scoring and roster adjustments', async () => {
     grade.mockResolvedValue({
       ...ONE_GRADE,
       moves: [{ side: 'get', name: 'Puka Nacua', base: 7400, leagueValue: 7900, reasons: [MARKET, 'PPR scoring: receivers +2%'] }],
@@ -550,9 +604,8 @@ describe('the market evidence behind the grade', () => {
     const block = renderTradeScenarioBlock(s)
     expect(block).toContain('Why values moved, measured from completed trades on AllFantasy')
     expect(block).toContain(`  • Puka Nacua: ${POSTURE}`)
-    // Scoring and the hand-set need rule are not trade evidence.
-    expect(block).not.toContain('PPR scoring')
-    expect(block).not.toContain('you cannot fill 1 WR slot')
+    expect(block).toContain('League or roster adjustment · Puka Nacua: PPR scoring: receivers +2%')
+    expect(block).toContain('League or roster adjustment · Puka Nacua: you cannot fill 1 WR slot')
   })
 
   it('no measured reason: no evidence line at all', async () => {

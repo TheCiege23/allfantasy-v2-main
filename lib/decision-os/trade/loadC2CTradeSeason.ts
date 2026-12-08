@@ -4,6 +4,9 @@ import { prisma } from '@/lib/prisma'
 import { campusEligiblePositions, campusSeats, campusSport, collegePlayerIds } from '@/lib/c2c/campusLineup'
 import { cfbWeeksByNflWeek } from '@/lib/c2c/campusWeeks'
 import { getC2CConfig } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
+import { devyCollegeLineupSlots, isScoringDevyLeague } from '@/lib/c2c/collegeLineupLeague'
+import { getDevyConfig } from '@/lib/devy/DevyLeagueConfig'
+import { statedMedianGame } from '@/lib/core-app/medianGame'
 import { isMatchupComplete } from '@/lib/redraft/medianGame'
 import { cannotStart } from '@/lib/redraft/lineupValidation'
 import { normalizeTeamToken } from '@/lib/sport-teams/collegeTeamIdentity'
@@ -144,27 +147,33 @@ export async function loadC2CTradeSeason(args: {
 }) {
   const { league, trade, projectCanton } = args
   const now = args.now ?? new Date()
-  const kind = campusSport(league)
+  const scoringDevy = isScoringDevyLeague(league)
+  const kind = campusSport(league) ?? (scoringDevy ? 'football' : null)
   if (!kind || trade.length !== 2) return null
   const [config, season, legacy] = await Promise.all([
-    getC2CConfig(league.id),
+    scoringDevy ? getDevyConfig(league.id).then((devy) => devy && ({
+      collegeScoringSystem: 'ppr', bestBallCollege: false, standingsModel: 'separate' as const,
+      collegeActiveLineupSlots: devyCollegeLineupSlots(league.settings),
+      collegeRosterSize: devy.devySlotCount + (devy.devyIRSlots ?? 0),
+    })) : getC2CConfig(league.id),
     prisma.redraftSeason.findUnique({ where: { leagueId_season: { leagueId: league.id, season: league.season } },
-      select: { id: true, currentWeek: true, playoffStartWeek: true, rosters: { select: { id: true } } } }),
+      select: { id: true, currentWeek: true, playoffStartWeek: true, medianGame: true, rosters: { select: { id: true } } } }),
     prisma.c2CLeague.findUnique({ where: { leagueId: league.id }, select: { id: true } }),
   ])
-  if (!config || config.collegeScoringSystem !== 'points' || config.bestBallCollege || !season || legacy ||
+  if (!config || config.collegeScoringSystem !== (kind === 'football' ? 'ppr' : 'points') || config.bestBallCollege || !season || legacy ||
     (kind === 'basketball' && config.standingsModel !== 'unified')) return null
   const end = season.playoffStartWeek - 1
   if (!Number.isInteger(end) || end < 1 || end > 60 || (league.playoffStartWeek && league.playoffStartWeek !== season.playoffStartWeek)) return null
   const ids = new Set(season.rosters.map(({ id }) => id))
   if (ids.size < 2 || ids.size !== season.rosters.length || trade.some((side) => !ids.has(side.redraftRosterId))) return null
+  const separate = config.standingsModel === 'separate'
   const rows = await prisma.redraftMatchup.findMany({ where: { seasonId: season.id, type: 'regular', isMedianMatchup: false, week: { lte: end } },
     select: { id: true, week: true, status: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true, lineupSnapshots: true } })
   const weeks = Array.from({ length: end }, (_, index) => index + 1)
   const football = new Map<number, number[]>()
   const windows = new Map<number, { start: Date; end: Date }>()
   const campusWeeks = new Set<number>()
-  if (kind === 'football') {
+  if (kind === 'football' && !separate) {
     const [nfl, college] = await Promise.all([
       prisma.sportsGame.findMany({ where: { sport: { in: ['NFL', 'nfl'] }, season: league.season,
         OR: [{ seasonType: 'regular' }, { seasonType: null }] }, select: { week: true, startTime: true } }),
@@ -177,7 +186,7 @@ export async function loadC2CTradeSeason(args: {
       football.set(week, periods)
       campusWeeks.add(week)
     }
-  } else {
+  } else if (kind === 'basketball') {
     for (const week of weeks) {
       const window = resolveDailySportWeekWindow('NBA', league.season, week)
       if (!window) return null
@@ -218,7 +227,49 @@ export async function loadC2CTradeSeason(args: {
       if (campusWeeks.has(week)) history.Campus.push({ rosterId: id, week, points: score.Campus })
     }
   }
-  const campusRemaining = remaining.filter((week) => campusWeeks.has(week))
+  let campusDone = played.filter((week) => campusWeeks.has(week))
+  let campusRemaining = remaining.filter((week) => campusWeeks.has(week))
+  let competition: Parameters<typeof simulateC2CDivision>[0]['competition']
+  if (separate) {
+    const campusSeason = await prisma.c2CCampusSeason.findUnique({
+      where: { leagueId_season: { leagueId: league.id, season: league.season } },
+      select: { redraftSeasonId: true, regularSeasonWeeks: true, playoffTeams: true,
+        matchups: { where: { kind: { in: ['regular', 'bye'] } },
+          select: { week: true, status: true, kind: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true } } },
+    }).catch(() => null)
+    if (campusSeason?.redraftSeasonId === season.id && campusSeason.regularSeasonWeeks > 0 && campusSeason.regularSeasonWeeks <= 16) {
+      const finished: number[] = []
+      const upcoming: number[] = []
+      const samples: DivisionSample[] = []
+      let complete = true
+      for (let week = 1; week <= campusSeason.regularSeasonWeeks; week++) {
+        const slate = campusSeason.matchups.filter((game) => game.week === week)
+        const unique = new Map<string, number>()
+        const done = slate.length > 0 && slate.every((game) => game.status === 'final')
+        if (!done && (!slate.length || slate.some((game) => game.status !== 'scheduled'))) { complete = false; break }
+        for (const game of slate) {
+          for (const [id, points] of [[game.homeRosterId, game.homeScore], [game.awayRosterId, game.awayScore]] as const) {
+            if (id == null) continue
+            if (!ids.has(id) || (done && (!finite(points) || (unique.has(id) && unique.get(id) !== points)))) complete = false
+            unique.set(id, points)
+          }
+        }
+        if (unique.size !== ids.size || !complete) { complete = false; break }
+        if (done) {
+          finished.push(week)
+          for (const [rosterId, points] of unique) samples.push({ rosterId, week, points })
+        } else upcoming.push(week)
+      }
+      if (complete && campusSeason.matchups.every((row) => row.week >= 1 && row.week <= campusSeason.regularSeasonWeeks)) {
+        history.Campus = samples
+        campusDone = finished
+        campusRemaining = upcoming
+        for (const week of upcoming) football.set(week, [week])
+        competition = { games: campusSeason.matchups, playoffTeams: campusSeason.playoffTeams,
+          medianGame: statedMedianGame(league.settings) ?? season.medianGame === true }
+      }
+    }
+  }
   const cantonShift = async (): Promise<DivisionShift | null> => {
     for (const week of remaining.slice(0, 3)) {
       if (kind === 'football') {
@@ -241,11 +292,11 @@ export async function loadC2CTradeSeason(args: {
   const result = new Map<string, NonNullable<TradeAdviceTeam['divisionForecasts']>>(trade.map((row) => [row.redraftRosterId, []]))
   for (const division of sides) {
     const campusSide = division === 'Campus'
-    const done = campusSide ? played.filter((week) => campusWeeks.has(week)) : played
+    const done = campusSide ? campusDone : played
     const ahead = campusSide ? campusRemaining : remaining
     const shift = records[division]
     const projections = simulateC2CDivision({ leagueId: league.id + ':' + league.season + ':' + division, rosterIds: [...ids],
-      history: history[division], playedWeeks: done, remainingWeeks: ahead, shift })
+      history: history[division], playedWeeks: done, remainingWeeks: ahead, shift, ...(campusSide && competition ? { competition } : {}) })
     for (const row of trade) {
       const metrics = projections?.get(row.redraftRosterId)
       if (!metrics) continue

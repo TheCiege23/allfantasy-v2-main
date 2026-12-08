@@ -487,16 +487,16 @@ describe('League asset rules — picks refused where unpriced, held devy prospec
     const price = src.indexOf('resolveAssets(give, opts)')
     expect(refuse).toBeGreaterThan(-1)
     expect(price).toBeGreaterThan(refuse)
-    expect(src).toMatch(/assets\.priceDevy\(\{ inputs: give, lines: g\.lines, priced: g\.priced \}\)/)
+    expect(src).toMatch(/assets\.priceDevy\(\{ inputs: give, lines: g\.lines, priced: g\.priced, chart \}\)/)
     expect(src).toMatch(/giveLines: gd\.lines,\s*getLines: td\.lines,/)
   })
 
   it('the Trade Center console applies the same rules to the deal and to its counters', () => {
     const src = code('lib/trade-value-console/runTradeConsoleAnalysis.ts')
     expect(src).toMatch(/withheld: assetPolicy\?\.pickRefusal\(\[\.\.\.give, \.\.\.get\]\) \?\? null/)
-    expect(src).toMatch(/assetPolicy\.priceDevy\(\{ inputs: give, lines: giveLines, priced: givePriced \}\)/)
+    expect(src).toMatch(/assetPolicy\.priceDevy\(\{ inputs: give, lines: giveLines, priced: givePriced, chart \}\)/)
     expect(src).toMatch(/assetPolicy\?\.pickRefusal\(\[\.\.\.counterGive, \.\.\.counterGet\]\)/)
-    expect(src).toMatch(/assetPolicy\.priceDevy\(\{ inputs: counterGive, lines: g\.lines, priced: g\.priced \}\)/)
+    expect(src).toMatch(/assetPolicy\.priceDevy\(\{ inputs: counterGive, lines: g\.lines, priced: g\.priced, chart \}\)/)
   })
 
   it('the devy price is the measured option value, not the commissioner bridge or the private scale', () => {

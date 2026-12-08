@@ -85,6 +85,12 @@ describe('a devy pick and a prospect are valued on one scale', () => {
     expect(q.value).toBe(best)
   })
 
+  it('uses the exact position within the round and rejects disagreeing slot numbers', () => {
+    const first = { year: 2027, round: 2, roundPick: 2 }
+    expect(devyDraftPickValue({ pick: first, board: BOARD, teams: 12, nextDraftYear: 2027 })).toMatchObject({ overall: 14, value: Math.round(BOARD[13]!) })
+    expect(devyDraftPickValue({ pick: { ...first, overall: 15 }, board: BOARD, teams: 12, nextDraftYear: 2027 }).value).toBeNull()
+  })
+
   it('pick N is the Nth-best available prospect', () => {
     for (const n of [1, 6, 12, 18]) {
       const q = devyDraftPickValue({ pick: { year: 2027, round: Math.ceil(n / 12), overall: n }, board: BOARD, teams: 12, nextDraftYear: 2027 })
@@ -230,7 +236,7 @@ describe('the grade prices a devy pick as the prospect it selects', () => {
     db.devyRights.findMany.mockResolvedValue([{ devyPlayerId: 'p0' }])
     await loadAvailableDevyPool('L1')
     expect(db.devyPlayer.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { graduatedToNFL: false, position: { in: ['QB', 'RB', 'WR', 'TE'] }, id: { notIn: ['p0'] } },
+      where: { graduatedToNFL: false, devyEligible: true, sport: 'NCAAF', position: { in: ['QB', 'RB', 'WR', 'TE'] }, id: { notIn: ['p0'] } },
     }))
   })
 

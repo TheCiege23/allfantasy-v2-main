@@ -185,6 +185,7 @@ export type TradeGradeView =
       frozenBasis?: 'trade_date' | 'first_graded' | null
       /** The day the frozen letter's values are from: the capture day (`trade_date`) or first-graded moment. */
       pricedAsOf?: string | null
+      pricedBook?: 'league_live' | 'league_profile' | 'standard_12_ppr1' | null
       /** When the trade happened (ISO), when known — so a first-graded label can say how long after. */
       tradeAt?: string | null
       /**

@@ -38,7 +38,8 @@ function TeamRead({ team, side }: { team: TradeAdviceTeam; side: string }) {
           <h4 className="font-medium">{forecast.division} season projection</h4>
           <p>{forecast.pointsSoFar} points scored · Through Week {forecast.throughWeek}</p>
           <p>Projected points · {forecast.beforePoints}{forecast.afterPoints == null ? '' : ` → ${forecast.afterPoints}`}</p>
-          <p>Average point rank · {forecast.beforeRank}{forecast.afterRank == null ? '' : ` → ${forecast.afterRank}`}</p>
+          <p>Average projected rank · {forecast.beforeRank}{forecast.afterRank == null ? '' : ` → ${forecast.afterRank}`}</p>
+          {forecast.currentPlayoffPct != null && <p>Playoff qualification · {forecast.currentPlayoffPct}%{forecast.offerPlayoffPct == null ? ' before the trade' : ` → ${forecast.offerPlayoffPct}%`}</p>}
           <p className="text-xs text-white/65">
             {forecast.standingsModel === 'separate' ? 'Separate division standings.' : `Division points in the league’s ${forecast.standingsModel} standings model.`}
             {' '}{forecast.tradeWeek == null ? 'A complete period could not be projected for the offer.' : `The offer changes Week ${forecast.tradeWeek} only.`}
@@ -62,8 +63,18 @@ function TeamRead({ team, side }: { team: TradeAdviceTeam; side: string }) {
           </ul>}
         </details>}
         {!!lineup.missingProjectionCount && <p>{lineup.missingProjectionCount} rostered {lineup.missingProjectionCount === 1 ? 'player has' : 'players have'} no comparable projection.</p>}
-        {lineup.starts.length > 0 && <p>Enter best lineup · {lineup.starts.join(', ')}</p>}
-        {lineup.leaves.length > 0 && <p>Leave best lineup · {lineup.leaves.join(', ')}</p>}
+        {lineup.slotChanges?.length ? <details className="mt-2 rounded-lg bg-black/20 p-2" open>
+          <summary className="cursor-pointer font-medium">Starting slot changes</summary>
+          <dl className="mt-2 space-y-1">
+            {lineup.slotChanges.map(({ slot, before, after, vacanciesBefore, vacanciesAfter }) => <div key={slot} className="grid grid-cols-[3.5rem_1fr] gap-x-2">
+              <dt className="font-medium">{slot}</dt>
+              <dd>{[...before, ...(vacanciesBefore ? [`${vacanciesBefore} open`] : [])].join(', ')} → {[...after, ...(vacanciesAfter ? [`${vacanciesAfter} open`] : [])].join(', ')}</dd>
+            </div>)}
+          </dl>
+        </details> : <>
+          {lineup.starts.length > 0 && <p>Enter best lineup · {lineup.starts.join(', ')}</p>}
+          {lineup.leaves.length > 0 && <p>Leave best lineup · {lineup.leaves.join(', ')}</p>}
+        </>}
         {!!lineup.categories?.length && (
           <ul className="flex flex-wrap gap-2" aria-label="Projected category changes">
             {lineup.categories.map((category) => <li key={category.label} className="rounded bg-black/30 px-2 py-1">
@@ -83,6 +94,23 @@ export function TradeAdvicePanel({ advice, onDraft }: { advice: TradeAdvice; onD
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/85">
         {advice.reasons.map((reason) => <li key={reason}>{reason}</li>)}
       </ul>
+      {!!advice.decisionChanges?.length && <details className="mt-3 rounded-lg bg-white/5 p-3 text-sm" open>
+        <summary className="font-semibold">What could change the decision?</summary>
+        <ul className="mt-1 list-disc space-y-1 pl-5">{advice.decisionChanges.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+      </details>}
+      {advice.pickScenarios && <details className="mt-3 rounded-lg bg-white/5 p-3 text-sm" open>
+        <summary className="font-semibold">Where {advice.pickScenarios.name} lands</summary>
+        <ul className="mt-1 grid gap-2 sm:grid-cols-3">{advice.pickScenarios.scenarios.map((scenario) => <li key={scenario.tier}>
+          <span className="capitalize">{scenario.tier === 'mid' ? 'middle' : scenario.tier}</span> · {scenario.letter} · {scenario.leagueValuePct > 0 ? '+' : ''}{scenario.leagueValuePct}%
+        </li>)}</ul>
+        <p>Each scenario grades the same offer with this pick in a different part of its round.</p>
+      </details>}
+      {advice.eligibility && <details className="mt-3 rounded-lg bg-white/5 p-3 text-sm" open={advice.eligibility.status !== 'checked'}>
+        <summary className="font-semibold">{advice.eligibility.status === 'blocked' ? 'This offer needs a change' :
+          advice.eligibility.status === 'partial' ? 'Some trade rules still need verification' : 'Saved trade rules checked'}</summary>
+        <ul className="mt-1 list-disc space-y-1 pl-5">{advice.eligibility.notes.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+        {advice.collegeHoldings?.map((team) => <p key={team.team}>{team.team} · College slots {team.before} → {team.after} of {team.limit}</p>)}
+      </details>}
       {advice.you && <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <TeamRead team={advice.you} side="Your team" />
         {advice.partner ? <TeamRead team={advice.partner} side="Other team" /> :
@@ -102,9 +130,11 @@ export function TradeAdvicePanel({ advice, onDraft }: { advice: TradeAdvice; onD
       {!!advice.divisionImpacts?.length && <div className="mt-3 text-sm">
         {advice.divisionImpacts.map((division) => <p key={division.division}>{division.division} · Send {division.giveValue} · Receive {division.getValue}</p>)}
       </div>}
-      {!!advice.evidence?.length && <details className="mt-3 text-sm"><summary className="cursor-pointer">Value sources</summary>
-        <ul>{advice.evidence.map((line, index) => <li key={index}>{line.name} · {line.source.replaceAll('_', ' ')}
-          {line.asOf ? ` · ${line.asOf.slice(0, 10)}` : ''}</li>)}</ul>
+      {(advice.valuationBasis || !!advice.evidence?.length) && <details className="mt-3 text-sm">
+        <summary className="cursor-pointer">How the offer was valued</summary>
+        {advice.valuationBasis && <p className="mt-1 text-white/80">{advice.valuationBasis}</p>}
+        {!!advice.evidence?.length && <ul>{advice.evidence.map((line, index) => <li key={index}>{line.name} · {line.source.replaceAll('_', ' ')}
+          {line.asOf ? ` · ${line.asOf.slice(0, 10)}` : ''}</li>)}</ul>}
       </details>}
       {advice.zombieOutcome && <div className="mt-3 rounded-lg bg-white/5 p-3 text-sm">
         <h3 className="font-semibold">Modeled Zombie outcome · Week {advice.zombieOutcome.week}</h3>
@@ -142,7 +172,15 @@ export function TradeAdvicePanel({ advice, onDraft }: { advice: TradeAdvice; onD
       </details>}
       {advice.fantasyProsStatus === 'unsupported' && <p className="mt-2 text-sm">FantasyPros rankings are unavailable for this sport.</p>}
       {advice.fantasyProsStatus === 'unavailable' && <p className="mt-2 text-sm">FantasyPros rankings could not be verified for this season.</p>}
-      {advice.options && <TradeOptionsPanel options={advice.options} offer onDraft={onDraft} />}
+      {!!advice.packageCounters?.length && <section className="mt-3 rounded-lg bg-white/5 p-3 text-sm">
+        <h3 className="font-semibold">Counters to this offer</h3>
+        <ul className="mt-1 list-disc space-y-1 pl-5">{advice.packageCounters.map((counter) => <li key={counter.add}>
+          Ask {counter.partner} to add {counter.add} · Grade {counter.letter} · League-value gap {counter.leagueValuePct}%
+          {counter.lineup && <> · Your lineup {counter.lineup.delta > 0 ? '+' : ''}{counter.lineup.delta} {counter.lineup.unit}</>}
+        </li>)}</ul>
+      </section>}
+      {advice.options && <TradeOptionsPanel options={advice.options} baseline={{ lineup: advice.you?.lineup ?? null, partner: advice.partner?.lineup ?? null,
+        value: advice.leagueValuePct, roto: advice.you?.roto?.delta }} offer onDraft={onDraft} />}
     </section>
   )
 }

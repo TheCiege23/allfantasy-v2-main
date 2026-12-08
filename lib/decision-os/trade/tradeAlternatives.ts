@@ -17,6 +17,8 @@ export const tradeOptionsSchema = z.object({
     giveValue: z.number(), getValue: z.number(),
     pick: z.object({ year: z.number().int(), round: z.number().int() }).optional(),
     betterThanOffer: z.boolean(), reasons: z.array(z.string()),
+    starters: z.object({ enter: z.array(z.string()), leave: z.array(z.string()) }).optional(),
+    roto: z.object({ yours: z.number().finite(), theirs: z.number().finite() }).optional(),
   })),
   waiver: z.object({ player: playerSchema, drop: playerSchema.nullable(), lineupGain: z.number(), openingFilled: z.boolean() }).nullable(),
 })
@@ -66,7 +68,13 @@ export function shortlistTradeOptions(args: {
         const partnerGain = round(otherAfter.points - otherBefore.points)
         if (goal !== 'rebuild' && !openingFilled && lineupGain <= 0) return []
         if (goal !== 'rebuild' && partnerGain < 0 && !(team.rebuilding && give.young)) return []
-        return [{ team, give, get, openingFilled, lineupGain, partnerGain }]
+        const beforeIds = new Set(before.starterIds)
+        const afterIds = new Set(after.starterIds)
+        const starters = {
+          enter: [...playable, get].filter((p) => afterIds.has(p.playerId) && !beforeIds.has(p.playerId)).map((p) => p.name),
+          leave: playable.filter((p) => beforeIds.has(p.playerId) && !afterIds.has(p.playerId)).map((p) => p.name),
+        }
+        return [{ team, give, get, openingFilled, lineupGain, partnerGain, starters }]
       })
     }).sort((a, b) => {
       if (goal === 'rebuild') return b.partnerGain - a.partnerGain || b.lineupGain - a.lineupGain

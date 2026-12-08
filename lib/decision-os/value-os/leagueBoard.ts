@@ -65,9 +65,9 @@ function stableJson(value: unknown): string {
 
 /** Every league field `loadSportPointsBase` reads — the board is a function of these and the sport. */
 export function leagueBoardFingerprint(league: SportPointsLeague): string {
-  const { platform, platformLeagueId, settings, leagueType, leagueSize, season, status } = league
+  const { platform, platformLeagueId, settings, starters, leagueType, leagueSize, season, status } = league
   return createHash('sha256')
-    .update(stableJson({ platform, platformLeagueId, settings, leagueType, leagueSize, season, status }))
+    .update(stableJson({ platform, platformLeagueId, settings, starters, leagueType, leagueSize, season, status }))
     .digest('hex')
     .slice(0, 16)
 }

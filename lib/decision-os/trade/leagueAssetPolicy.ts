@@ -1,6 +1,9 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { getDevyConfig } from '@/lib/devy/DevyLeagueConfig'
+import type { LeagueTradeChart } from '@/lib/trade-value-console/leagueTradePricing'
+import { readOpenDevyDraft, savedSpecialtyDraftSlot } from './openAnnualC2CDraft'
 import type { PricedAsset } from '@/lib/hybrid-valuation'
 import type { LeagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import type { TradeAssetInput, TradeConsolePlayerLine } from '@/lib/trade-value-console/types'
@@ -34,13 +37,14 @@ type DevyPricedSide = {
   unmeasured: string[]
   /** Held prospects priced at the generic-prospect floor (`devyProspectFloor`): the grade notes the estimate. */
   floored: string[]
+  pickNotes?: string[]
 }
 
 type LeagueAssetPolicy = {
   /** Why the deal's picks cannot be priced in this league, or null. */
   pickRefusal(assets: readonly TradeAssetInput[]): string | null
   /** Price the lines the chart could not, when they are prospects this league holds. */
-  priceDevy(side: { inputs: readonly TradeAssetInput[]; lines: TradeConsolePlayerLine[]; priced: PricedAsset[] }): Promise<DevyPricedSide>
+  priceDevy(side: { inputs: readonly TradeAssetInput[]; lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; chart?: LeagueTradeChart }): Promise<DevyPricedSide>
 }
 
 /**
@@ -89,21 +93,27 @@ const DEVY_SKILL_POSITIONS = ['QB', 'RB', 'WR', 'TE']
  * no team here holds rights on. DB-first (`DevyRights`, `DevyPlayer`). Empty on a read failure — every
  * devy pick is then withheld, never priced on the rookie chart.
  */
-export async function loadAvailableDevyPool(leagueId: string): Promise<HeldDevyPlayer[]> {
+export async function loadAvailableDevyPool(
+  leagueId: string,
+  campus?: { season: number; held: readonly string[] },
+): Promise<Array<HeldDevyPlayer & { cfbdId?: string | null }>> {
   const rights = await prisma.devyRights
     .findMany({ where: { leagueId, state: { notIn: [...DEVY_RIGHTS_NOT_HELD_STATES] } }, select: { devyPlayerId: true } })
     .catch(() => null)
   if (!rights) return []
-  const taken = [...new Set(rights.map((r) => r.devyPlayerId))]
+  const taken = [...new Set([...rights.map((r) => r.devyPlayerId), ...(campus?.held ?? [])])]
   const rows = await prisma.devyPlayer
     .findMany({
-      where: { graduatedToNFL: false, position: { in: DEVY_SKILL_POSITIONS }, ...(taken.length ? { id: { notIn: taken } } : {}) },
-      select: { id: true, name: true, position: true, ppaSeasonTotal: true, recruitingComposite: true, recruitingStars: true, draftEligibleYear: true },
+      where: { graduatedToNFL: false, devyEligible: true, sport: 'NCAAF', position: { in: DEVY_SKILL_POSITIONS },
+        ...(campus ? { lastRosterYear: campus.season, classYear: 1, draftStatus: 'college', cfbdId: { not: null } } : {}),
+        ...(taken.length ? { id: { notIn: taken } } : {}) },
+      select: { id: true, name: true, position: true, cfbdId: true, ppaSeasonTotal: true, recruitingComposite: true, recruitingStars: true, draftEligibleYear: true },
     })
     .catch(() => [])
   return rows.map((r) => ({
     devyPlayerId: r.id,
     name: r.name,
+    cfbdId: r.cfbdId,
     position: r.position ?? null,
     ppaSeasonTotal: r.ppaSeasonTotal ?? null,
     recruitingComposite: r.recruitingComposite ?? null,
@@ -166,6 +176,18 @@ export function createLeagueAssetPolicy(
   let held: Promise<HeldDevyPlayer[]> | null = null
   const heldOnce = () => (held ??= deps.loadHeld(league.id).catch(() => []))
   let board: Promise<number[]> | null = null
+  let devyDrafts: ReturnType<typeof readOpenDevyDraft> | undefined
+  let devyConfig: ReturnType<typeof getDevyConfig> | undefined
+  const factors = new WeakMap<LeagueTradeChart, Promise<number | null>>()
+  const factorFor = (chart?: LeagueTradeChart) => {
+    if (!chart || league.leagueType.type === 'c2c') return Promise.resolve(1)
+    let factor = factors.get(chart)
+    if (!factor) {
+      factor = import('./footballCampusTradeValue').then(({ optionChartFactor }) => optionChartFactor(chart)).catch(() => null)
+      factors.set(chart, factor)
+    }
+    return factor
+  }
   const boardOnce = (season: number) =>
     (board ??= (deps.loadPool ?? loadAvailableDevyPool)(league.id).catch(() => [] as HeldDevyPlayer[]).then((pool) => devyPickBoard(pool, season)))
 
@@ -174,7 +196,7 @@ export function createLeagueAssetPolicy(
    * withheld — never left on the NFL rookie chart (see `devyDraftPickValue`). C2C keeps its own pick rules
    * (`footballTradeFormatGrade`), which already withhold a pick without its Campus/Canton/Combined side.
    */
-  const priceDevyPicks = async (side: DevyPricedSide & { inputs: readonly TradeAssetInput[] }): Promise<DevyPricedSide> => {
+  const priceDevyPicks = async (side: DevyPricedSide & { inputs: readonly TradeAssetInput[] }, scale: number | null): Promise<DevyPricedSide> => {
     if (league.leagueType.type === 'c2c' || !side.inputs.some((a) => a.kind === 'pick' && a.pool === 'devy')) return side
     const season = league.season ?? null
     const refusal = !isNfl
@@ -182,16 +204,29 @@ export function createLeagueAssetPolicy(
       : season == null
         ? 'A devy-draft pick cannot be priced: the league season is not on file, so neither is the pool it selects from.'
         : null
+    const [drafts, config] = await Promise.all([
+      devyDrafts ??= readOpenDevyDraft(league.id).catch(() => []),
+      devyConfig ??= getDevyConfig(league.id).catch(() => null),
+    ])
+    const earliest = Math.min(...drafts.map((draft) => draft.year))
+    const nextDraftYear = season == null ? 0 : Math.min(earliest, nextDraftYearFor(season, league.status))
     const out = applyDevyPickPricing({
       inputs: side.inputs,
       lines: side.lines,
       priced: side.priced,
-      board: season != null && isNfl ? await boardOnce(season) : [],
+      board: season != null && isNfl && scale != null ? (await boardOnce(season)).map((value) => value * scale) : [],
       teams: league.leagueSize ?? null,
-      nextDraftYear: season != null ? nextDraftYearFor(season, league.status) : 0,
-      refusal,
+      nextDraftYear,
+      refusal: refusal ?? (scale == null ? 'This devy pick needs comparable players to translate its prospect value to the league’s market scale.' : null),
+      draftForPick(pick) {
+        const matching = drafts.filter((draft) => draft.year === pick.year)
+        const draft = matching.length === 1 ? matching[0]! : null
+        return { pick: savedSpecialtyDraftSlot(pick, draft), teams: draft?.teams ?? league.leagueSize ?? null,
+          rounds: draft?.rounds ?? config?.devyDraftRounds, nextDraftYear }
+      },
     })
-    return { lines: out.lines, priced: out.priced, devyPriced: side.devyPriced, unmeasured: [...side.unmeasured, ...out.refused], floored: side.floored }
+    return { lines: out.lines, priced: out.priced, devyPriced: side.devyPriced, unmeasured: [...side.unmeasured, ...out.refused],
+      floored: side.floored, pickNotes: out.notes }
   }
 
   return {
@@ -205,15 +240,17 @@ export function createLeagueAssetPolicy(
       })
     },
     async priceDevy(side) {
+      const hasDevyPick = isNfl && league.leagueType.type !== 'c2c' &&
+        side.inputs.some((asset) => asset.kind === 'pick' && asset.pool === 'devy')
       const players = await (async (): Promise<DevyPricedSide> => {
         const unchanged: DevyPricedSide = { lines: side.lines, priced: side.priced, devyPriced: 0, unmeasured: [], floored: [] }
         // Nothing the chart missed, or no season to measure the wait from: nothing to read.
         if (!isNfl || league.season == null || !side.lines.some((l) => l.unpriced)) return unchanged
         const list = await heldOnce()
         if (list.length === 0) return unchanged
-        return applyDevyPricing({ inputs: side.inputs, lines: side.lines, priced: side.priced, held: list, currentSeason: league.season, prospectFloor: true })
+        return applyDevyPricing({ inputs: side.inputs, lines: side.lines, priced: side.priced, held: list, currentSeason: league.season, prospectFloor: true, optionScale: await factorFor(side.chart) })
       })()
-      return priceDevyPicks({ ...players, inputs: side.inputs })
+      return priceDevyPicks({ ...players, inputs: side.inputs }, hasDevyPick ? await factorFor(side.chart) : 1)
     },
   }
 }

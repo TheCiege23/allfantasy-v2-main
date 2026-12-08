@@ -219,6 +219,18 @@ describe('withFrozenOriginal — pure orientation rules', () => {
     expect(out.toFreeze).toBeNull()
   })
 
+  it('preserves a pick’s original assessment after the acquired pick becomes a player', async () => {
+    const beforePick = inputs(['Veteran'], [])
+    const originalInputs = { ...beforePick, get: { assets: [{ kind: 'pick' as const, year: 2026, round: 1 }], unpriceable: [] } }
+    const original = withFrozenOriginal({ tradeId: 't1', inputs: originalInputs, current: await graded(1000, 1200),
+      frozen: undefined, now: NOW }).toFreeze!
+    const current = await graded(1000, 3500)
+    const result = withFrozenOriginal({ tradeId: 't1', inputs: inputs(['Veteran'], ['Drafted Player']),
+      atTradeTimeInputs: originalInputs, current, frozen: original, now: NOW })
+    expect(result.view).toMatchObject({ giveValue: 1000, getValue: 1200, current: { getValue: 3500 } })
+    expect(result.toFreeze).toBeNull()
+  })
+
   it('mirrorTradeGrade flips today’s re-evaluation with the original', async () => {
     const view = { ...(await graded(1000, 2000)), frozenAt: NOW.toISOString(), current: { letter: 'B' as const, partnerLetter: 'D' as const, giveValue: 1, getValue: 2 } }
     const m = mirrorTradeGrade(view)

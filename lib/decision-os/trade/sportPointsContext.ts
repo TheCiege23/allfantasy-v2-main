@@ -30,7 +30,8 @@ import { readImportedCategoryRules } from './importedCategoryRules'
 import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 import { getDailySportNormalizer } from '@/lib/scoring-runtime/dailySportStatNormalization'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
-import { allowedPositionsForSlot } from '@/lib/redraft/lineupValidation'
+import { allowedPositionsForSlot, isNonStarterSlot, normalizeToken } from '@/lib/redraft/lineupValidation'
+import { importedTradeRosterSlots, importedTradeSlotPositions, normalizeImportedTradeSlot } from './importedPlayoffRules'
 import { normalizeSeasonType } from '@/lib/scores/gameScoreProviders'
 import { getCategoryPresetDefinitions } from '@/lib/category-scoring'
 import { nativeCategoryScoringContext } from '@/lib/category-scoring/nativeCategoryScoringContext'
@@ -78,6 +79,7 @@ export type SportPointsLeague = {
   platform?: string | null
   platformLeagueId?: string | null
   settings: unknown
+  starters?: unknown
   leagueType: string | null
   leagueSize: number | null
   /** The league's season and status: in a dynasty league they say which rookie draft is next. */
@@ -927,7 +929,25 @@ async function finishBoard(args: {
   const savedTeamCount = league?.leagueSize
   const hasSavedTeamCount = typeof savedTeamCount === 'number' && Number.isInteger(savedTeamCount) && savedTeamCount >= 2
   const teams = hasSavedTeamCount ? savedTeamCount : DEFAULT_TEAMS
-  const lineup = lineupSlotsFor(sport, league?.settings ?? null)
+  const imported = league && !isNativePlatform(league.platform)
+  const importedSlots = imported
+    ? importedTradeRosterSlots(sport, league.settings, league.starters)
+    : []
+  const counts = new Map<string, number>()
+  for (const slot of importedSlots.filter((slot) => !isNonStarterSlot(slot))) {
+    counts.set(slot, (counts.get(slot) ?? 0) + 1)
+  }
+  const lineup = counts.size ? {
+    slots: [...counts].map(([slot, count]) => ({ slot, count, eligible: importedTradeSlotPositions(sport, slot) })),
+    benchPerTeam: importedSlots.filter((slot) => slot === 'BENCH').length,
+  } : lineupSlotsFor(sport, league?.settings ?? null)
+  const providerEligibility = new Map<string, NonNullable<ReturnType<typeof readImportedPlayerMetadata>>>()
+  if (counts.size && rosterProvider) {
+    for (const roster of args.rosterRows) for (const id of rosteredIdsOf(roster.playerData)) {
+      const evidence = readImportedPlayerMetadata(roster.playerData, rosterProvider, id)
+      if (evidence) providerEligibility.set(id, evidence)
+    }
+  }
   let scoringBasis: SportPointsContext['scoringBasis'] = league ? 'league' : 'default'
   if (!args.publishedSoccerPoints && sport === 'SOCCER' && league?.platform?.toLowerCase() === 'fantrax' && valuation.kind === 'points') {
     const rules = resolveLeagueScoringRules({ sport, settings: league.settings, verifiedSoccerOwnGoals })
@@ -984,14 +1004,18 @@ async function finishBoard(args: {
     if (!Number.isFinite(perGame)) continue
     const { stats: _stats, publishedPerGame: _published, ...player } = line
     const contributions = categoryContributions?.get(line.id)
-    board.push({ ...player, perGame, ...(contributions ? { categoryContributions: contributions } : {}),
+    const eligibility = line.rosterAlias ? providerEligibility.get(line.rosterAlias) : undefined
+    board.push({ ...player, perGame,
+      ...(eligibility?.eligiblePositions ? { eligiblePositions: eligibility.eligiblePositions.map(normalizeToken) } : {}),
+      ...(eligibility?.eligibleSlots ? { eligibleSlots: eligibility.eligibleSlots.map((slot) => normalizeImportedTradeSlot(sport, slot)) } : {}),
+      ...(contributions ? { categoryContributions: contributions } : {}),
       ...(args.includeScheduleEvidence ? { statsPerTeamGame: _stats, appearanceShare: line.share ?? 1 } : {}) })
   }
   let verifiedWire = false
   const baseline = baselineSeasonOf(board, season)
 
   let replacementByPosition = args.projectionOnly ? new Map<string, { name: string; perGame: number }>()
-    : replacementFromLineups(board, { teams, slots: lineup.slots, benchPerTeam: lineup.benchPerTeam })
+    : replacementFromLineups(board, { teams, slots: lineup.slots, benchPerTeam: lineup.benchPerTeam, splitPositions: counts.size > 0 })
   let rosterIndex: ReadonlyMap<string, BoardPlayer> | undefined
   const requireProviderId = sport === 'SOCCER' && league?.platform?.trim().toLowerCase() === 'fantrax'
   if (league) {
@@ -1015,17 +1039,17 @@ async function finishBoard(args: {
           mapped += 1
         }
       }
-      if (mapped / rostered.length >= MIN_ROSTER_MAPPING) {
-        replacementByPosition = replacementFromRosters(board, onBoard)
+      const completeRosters = args.rosterRows.length === teams && args.rosterRows.every((row) => rosteredIdsOf(row.playerData).length > 0)
+      if ((!counts.size || completeRosters) && mapped / rostered.length >= MIN_ROSTER_MAPPING) {
+        replacementByPosition = replacementFromRosters(board, onBoard, { splitPositions: counts.size > 0 })
         verifiedWire = replacementByPosition.size > 0
       }
-      else if (sport === 'NCAAB' && rosterProvider === 'fantrax' && args.rosterRows.length === teams &&
-        args.rosterRows.every(r => rosteredIdsOf(r.playerData).length > 0)) {
+      else if (sport === 'NCAAB' && rosterProvider === 'fantrax' && completeRosters) {
         // A complete Fantrax roster census proves that a verified Fantrax player ID is free,
         // even if a different rostered player's ID has no AF projection yet.
         const held = new Set(rostered)
         const verifiedFree = board.filter(p => p.rosterAlias && rosterIndex?.get(p.rosterAlias)?.id === p.id && !held.has(p.rosterAlias))
-        const wire = replacementFromRosters(verifiedFree, new Set())
+        const wire = replacementFromRosters(verifiedFree, new Set(), { splitPositions: counts.size > 0 })
         if (wire.size) {
           replacementByPosition = wire
           verifiedWire = true
@@ -1046,6 +1070,7 @@ async function finishBoard(args: {
       sport,
       board,
       replacementByPosition,
+      ...(counts.size ? { replacementSlots: lineup.slots, replacementWireEstimated: !verifiedWire } : {}),
       ...(rosterIndex ? { rosterIndex } : {}),
       ...(requireProviderId ? { requireProviderId } : {}),
       ...(rosterProvider ? { rosterProvider } : {}),

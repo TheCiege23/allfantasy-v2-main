@@ -254,6 +254,7 @@ export type FrozenMoment = {
   /** Null for a v1 original: its basis was never determined. */
   frozenBasis: FrozenGradeBasis | null
   pricedAsOf: string
+  pricedBook?: TradeDateBook
   tradeAt: string | null
 }
 
@@ -270,7 +271,8 @@ function orient(frozen: { give: string[]; get: string[]; grade: Graded }, give: 
  */
 function momentOf(f: FrozenCompletedGrade, tradeAt: string | null): FrozenMoment {
   return f.v === 2
-    ? { frozenAt: f.frozenAt, frozenBasis: f.basis, pricedAsOf: f.pricedAsOf, tradeAt: f.tradeAt ?? tradeAt }
+    ? { frozenAt: f.frozenAt, frozenBasis: f.basis, pricedAsOf: f.pricedAsOf, tradeAt: f.tradeAt ?? tradeAt,
+      ...(f.pricedBook ? { pricedBook: f.pricedBook } : {}) }
     : { frozenAt: f.frozenAt, frozenBasis: null, pricedAsOf: f.frozenAt, tradeAt }
 }
 
@@ -288,6 +290,8 @@ export function withFrozenOriginal(args: {
   current: TradeGradeView
   frozen: FrozenCompletedGrade | undefined
   now: Date
+  /** The assets as exchanged, before draft picks were used. */
+  atTradeTimeInputs?: { give: GradeInputs; get: GradeInputs } | null
   /** The same deal priced at the time of the trade, from `inputs.give`'s side — or null when it cannot be. */
   dated?: TradeDatePrice | null
   /** When the trade happened (ISO), for the label and the row. */
@@ -304,7 +308,9 @@ export function withFrozenOriginal(args: {
   if (frozen) {
     // The v2 row first; its v1 predecessor only when the v2 row is a different deal to this reader.
     for (const row of [frozen, ...(frozen.v === 2 && frozen.prior ? [frozen.prior] : [])]) {
-      const original = orient(row, give, get)
+      const atTrade = args.atTradeTimeInputs
+      const original = orient(row, give, get) ??
+        (atTrade ? orient(row, frozenAssetKeys(atTrade.give), frozenAssetKeys(atTrade.get)) : null)
       if (original) return { view: { ...original, ...momentOf(row, tradeAt), current: today }, toFreeze: null }
     }
     // Assets that match neither way are a different deal — never lend it this trade's letter.
@@ -317,7 +323,10 @@ export function withFrozenOriginal(args: {
     // The stored grade carries no read-time fields of its own: those describe a READ, not the original.
     const { current: _c, frozenAt: _f, frozenBasis: _b, pricedAsOf: _p, tradeAt: _t, ...grade } = args.dated.grade
     const row: FrozenCompletedGradeV2 = {
-      v: 2, tradeId, give, get, grade: grade as Graded, frozenAt, basis: 'trade_date', pricedAsOf: args.dated.pricedAsOf, tradeAt,
+      v: 2, tradeId,
+      give: args.atTradeTimeInputs ? frozenAssetKeys(args.atTradeTimeInputs.give) : give,
+      get: args.atTradeTimeInputs ? frozenAssetKeys(args.atTradeTimeInputs.get) : get,
+      grade: grade as Graded, frozenAt, basis: 'trade_date', pricedAsOf: args.dated.pricedAsOf, tradeAt,
       ...(args.dated.pricedBook ? { pricedBook: args.dated.pricedBook } : {}),
     }
     return { view: { ...row.grade, ...momentOf(row, tradeAt), current: today }, toFreeze: row }

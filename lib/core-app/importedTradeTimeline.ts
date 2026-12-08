@@ -87,6 +87,7 @@ export function mergeImportedTradeTimelineRows<T extends { id: string }>(
     const live = rows.get(original.id)
     rows.set(original.id, live ? {
       ...live,
+      impactRef: original.impactRef,
       status: original.status, direction: original.direction,
       sent: original.sent, received: original.received,
       leagueGrade: original.leagueGrade, leagueGradeSide: original.leagueGradeSide,

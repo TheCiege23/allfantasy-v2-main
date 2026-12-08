@@ -11,7 +11,7 @@ vi.mock('@/lib/core-app/archivedTradeGrade',()=>({gradeArchivedTradeRows:m.archi
 vi.mock('@/lib/decision-os/trade/loadRealizedReceipt',()=>({loadRealizedReceipt:m.realized}))
 vi.mock('@/lib/prisma',()=>({prisma:{league:{findUnique:m.league},leagueTrade:{findFirst:m.archiveRow}}}))
 vi.mock('@/lib/trade-intel/viewerLeagueRoster',()=>({resolveViewerLeagueRoster:m.viewer}))
-vi.mock('@/lib/decision-os/trade/tradePlayers',()=>({resolveTradePlayers:m.players}))
+vi.mock('@/lib/decision-os/trade/tradePlayers',()=>({resolveTradePlayers:m.players,playerIdSpaceFor:({platform}:{platform:string})=>platform==='sleeper'?'sleeper':{provider:platform}}))
 import {POST} from '@/app/api/trades/impact-now/route'
 const request=(body:unknown)=>({json:async()=>body}) as Request
 let count=0
@@ -25,7 +25,7 @@ describe('Impact now privacy and original preservation',()=>{
     m.players.mockResolvedValue(new Map())
     m.archive.mockResolvedValue(new Map([['tx',{grade:{graded:false,reason:'No quotes'}}]]))
     expect((await POST(request({leagueId:'l',trade:{kind:'archive',transactionId:'sleeper-league:tx'}}))).status).toBe(200)
-    expect(m.archiveRow).toHaveBeenCalledWith(expect.objectContaining({where:{transactionId:'tx',history:{sleeperLeagueId:'sleeper-league',sleeperUsername:'owner'}}}))
+    expect(m.archiveRow).toHaveBeenCalledWith(expect.objectContaining({where:{transactionId:'tx',platform:'sleeper',history:{sleeperLeagueId:'sleeper-league',sleeperUsername:'owner'}}}))
     expect(m.archive).toHaveBeenCalledWith(expect.objectContaining({freezeOriginal:false}))
     expect(m.realized).toHaveBeenCalledWith({leagueId:'sleeper-league',transactionId:'tx',ownerId:'owner'})
   })

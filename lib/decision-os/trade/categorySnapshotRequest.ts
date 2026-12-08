@@ -4,10 +4,10 @@ import { authOptions } from '@/lib/auth'
 import { assertLeagueMember } from '@/lib/league/league-access'
 import { prisma } from '@/lib/prisma'
 import { rateLimit } from '@/lib/rate-limit'
-import { isNonStarterSlot, normalizeToken } from '@/lib/redraft/lineupValidation'
+import { isNonStarterSlot } from '@/lib/redraft/lineupValidation'
 import { categoryUploadTemplate, validateCategoryUpload } from '@/lib/decision-os/trade/importedCategoryUpload'
 import { readCategoryUpload, saveCategoryUpload, removeCategoryUpload } from '@/lib/decision-os/trade/importedCategoryUploadStore'
-import { expandImportedTradeSlots } from '@/lib/decision-os/trade/importedPlayoffRules'
+import { importedTradeRosterSlots } from '@/lib/decision-os/trade/importedPlayoffRules'
 
 const MAX_BYTES = 128_000
 const reply = (error: string, status: number) => NextResponse.json({ error }, { status })
@@ -28,7 +28,7 @@ async function context(req: NextRequest) {
   if (teams.length < 2 || teams.length > 32 || teams.length !== league.leagueSize) {
     return { error: reply('Refresh the league to load the complete team list.', 422) }
   }
-  const slots = expandImportedTradeSlots(league.settings, league.starters).map(normalizeToken).filter((slot) => !isNonStarterSlot(slot))
+  const slots = importedTradeRosterSlots(league.sport, league.settings, league.starters).filter((slot) => !isNonStarterSlot(slot))
   return { league: { ...league, season: league.season }, teams, slots, userId }
 }
 

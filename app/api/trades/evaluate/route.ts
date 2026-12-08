@@ -29,7 +29,7 @@ export const dynamic = 'force-dynamic'
 const Ref = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('af'), tradeId: z.string().min(1).max(128) }),
   z.object({ kind: z.literal('redraft'), proposalId: z.string().min(1).max(128) }),
-  z.object({ kind: z.literal('provider'), provider: z.enum(['sleeper', 'yahoo']), providerTradeId: z.string().min(1).max(128) }),
+  z.object({ kind: z.literal('provider'), provider: z.enum(['sleeper', 'yahoo', 'espn']), providerTradeId: z.string().min(1).max(128) }),
 ])
 const Body = z.object({ leagueId: z.string().min(1).max(64), trade: Ref, mode: z.literal('settlement').optional(), goal: tradeGoalSchema.optional() })
 

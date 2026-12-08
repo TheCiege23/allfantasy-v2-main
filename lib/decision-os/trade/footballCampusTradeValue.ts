@@ -4,11 +4,11 @@ import { getC2CConfig } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { readStoredLeagueTradeChart, storedRookieSlotValues, type LeagueTradeChart } from '@/lib/trade-value-console/leagueTradePricing'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
-import { loadNcaafClassYears, loadNcaafRedraftBase } from './ncaafRedraftContext'
+import { loadNcaafCampusDraftRates, loadNcaafRedraftBase } from './ncaafRedraftContext'
 import { getC2CPhaseConfig } from '@/lib/merged-devy-c2c/draft/C2CDraftOrchestration'
 import { devyOptionValue } from '@/lib/devy/devyOptionValue'
-import { loadHeldDevyPlayers } from './leagueAssetPolicy'
-import { readOpenAnnualC2CDraft } from './openAnnualC2CDraft'
+import { loadAvailableDevyPool } from './leagueAssetPolicy'
+import { readOpenAnnualC2CDraft, savedSpecialtyDraftSlot } from './openAnnualC2CDraft'
 import { combinedDraftPickValue } from './combinedC2CDraftValue'
 import { resolveNcaafRosteredPlayer } from './ncaafRedraftValue'
 import { DYNASTY_SEASONS, FULL_SEASON_GAMES, FUTURE_DISCOUNT } from './sportDynastyValue'
@@ -74,7 +74,7 @@ export async function loadFootballCampusTradeEvidence(
     loadNcaafRedraftBase({ id: league.id, platform: league.platform, settings: null, campusOnly: true }),
     optionChartFactor(chart),
   ])
-  if (!config || !campus.ok || campus.base.window.season !== league.season || (optionFactor == null && config.standingsModel !== 'separate')) return null
+  if (!config || config.collegeScoringSystem !== 'ppr' || !campus.ok || campus.base.window.season !== league.season || (optionFactor == null && config.standingsModel !== 'separate')) return null
   const proWeight = config.hybridProWeight ?? 60
   if (config.standingsModel === 'hybrid' && (!(proWeight > 0) || proWeight > 100)) return null
   const campusWeight = config.standingsModel === 'hybrid' ? (100 - proWeight) / proWeight : 1
@@ -108,18 +108,20 @@ export async function loadFootballCampusTradeEvidence(
       const canton = storedRookieSlotValues(chart, draftYear)
       if (!canton.length) return null
       const campus = await (combinedBoard ??= (async () => {
-        const [classes, prospects] = await Promise.all([
-          loadNcaafClassYears(league.platform, [...production.keys()], window.season, true),
-          loadHeldDevyPlayers(league.id),
-        ])
+        const held = new Set(rostered.map((player) => player.rosterPlayerId))
+        const prospects = (await loadAvailableDevyPool(league.id, { season: window.season, held: [...held] }))
+          .filter((prospect) => !held.has(prospect.devyPlayerId))
+        const rates = await loadNcaafCampusDraftRates(prospects, window.season)
         return prospects.flatMap((prospect) => {
-          const points = production.get(prospect.devyPlayerId)
-          if (points == null || classes.get(prospect.devyPlayerId) !== 1) return []
+          const line = rates.get(prospect.devyPlayerId)
+          const free = replacement.get((line?.position ?? '').toUpperCase())
+          if (!line || !free) return []
           const option = devyOptionValue({ ...prospect, currentSeason: draftYear }).value
-          return option == null ? [] : [points * FULL_SEASON_GAMES.NCAAF * marketRate * campusWeight + option * optionFactor]
+          const aboveReplacement = Math.max(0, line.perGame - free.perGame)
+          return option == null ? [] : [aboveReplacement * FULL_SEASON_GAMES.NCAAF * marketRate * campusWeight + option * optionFactor]
         })
       })())
-      return combinedDraftPickValue({ pick, campus, canton, teams: pick.year === open?.year ? open.teams : chart.leagueSize,
+      return combinedDraftPickValue({ pick: savedSpecialtyDraftSlot(pick, open), campus, canton, teams: pick.year === open?.year ? open.teams : chart.leagueSize,
         nextDraftYear: draftYear, rounds: pick.year === open?.year ? open.rounds : phase.rounds })
     },
     price(asset: Extract<TradeAssetInput, { kind: 'player' }>, line: TradeGradeLine): number | null {

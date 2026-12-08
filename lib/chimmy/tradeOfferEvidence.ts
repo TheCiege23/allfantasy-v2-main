@@ -1,3 +1,4 @@
+import { extractPickMentions } from './tradePickMentions'
 import { classifyScreenshotEvidence, screenshotNeedsClarification } from './screenshotEvidence'
 
 /** Image fields are untrusted claims; roster ownership and values are resolved by the trade engine. */
@@ -32,6 +33,7 @@ export function screenshotTradeQuestion(raw?: string | null): { question: string
     .replace(/\b(?:round|rd)\s*([1-4])\s+(?:in\s+)?((?:19|20)\d{2})\b/gi, (_, round: string, year: string) => year + ' ' + ordinal(round) + '-round pick')
   const given = normalizePicks(give.value)
   const received = normalizePicks(get.value)
-  const count = (side: string) => side.split(/\s+and\s+|\s*&\s*|,|;/i).filter(v => v.trim()).length
+  const count = (side: string) => side.split(/\s+and\s+|\s*&\s*|,|;/i)
+    .filter((value) => value.trim()).reduce((total, value) => total + (extractPickMentions(value).picks.length || 1), 0)
   return { question: `Should I trade ${given} for ${received}?`, clarification: null, assetCount: count(given) + count(received) }
 }

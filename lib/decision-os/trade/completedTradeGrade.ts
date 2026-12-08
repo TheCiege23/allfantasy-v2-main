@@ -355,6 +355,7 @@ export async function completedOriginal(args: {
   return withFrozenOriginal({
     tradeId: args.tradeId,
     inputs: args.inputs,
+    atTradeTimeInputs: args.tradeTimeInputs,
     current: args.current,
     frozen: args.frozen,
     now: args.now,

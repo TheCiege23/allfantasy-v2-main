@@ -61,6 +61,8 @@ export type BoardPlayer = {
   name: string
   /** As the projection files it (PG, SG, SF, PF, C · G, F, C · C, LW, RW, D, G). */
   position: string
+  eligiblePositions?: readonly string[]
+  eligibleSlots?: readonly string[]
   /** Fantasy points per game under the league's rules, bonuses derived from one game removed. */
   perGame: number
   /** Category contributions in standardized units, with higher values helping the team. */
@@ -127,6 +129,8 @@ export type SportPointsContext = {
   requireProviderId?: boolean
   /** Best free agent per position (upper-cased), already computed against this league. */
   replacementByPosition: ReadonlyMap<string, { name: string; perGame: number }>
+  replacementSlots?: readonly LineupSlot[]
+  replacementWireEstimated?: boolean
   window: SportSeasonWindow
   /** How the scoring was chosen: this league's rules, or the sport's defaults with no league. */
   scoringBasis: 'league' | 'default' | 'default_in_league' | 'partial_fantrax_soccer'
@@ -157,13 +161,13 @@ const SPORT_PICKS_REASON = (sport: PointsGradedSport) =>
 
 /** The best board player's full-season value over replacement: what a whole FAAB budget is measured against. */
 export function boardTopSeasonValue(
-  ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition'>,
+  ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition' | 'replacementSlots'>,
   fullSeasonGames: number,
 ): number {
   let top = 0
   for (const p of ctx.board) {
     if (!meetsSampleBar(p)) continue
-    const replacement = ctx.replacementByPosition.get(p.position.trim().toUpperCase())
+    const replacement = replacementForBoardPlayer(ctx, p)
     if (replacement) top = Math.max(top, (p.perGame - replacement.perGame) * fullSeasonGames)
   }
   return top
@@ -172,7 +176,7 @@ export function boardTopSeasonValue(
 /** FAAB on this board, by the NFL rule (`./boardFaabValue.ts`). `fullSeasonGames` is the sport's regular season. */
 export function sportFaabValue(
   amount: number,
-  ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition' | 'window' | 'faab'>,
+  ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition' | 'replacementSlots' | 'window' | 'faab'>,
   fullSeasonGames: number,
 ): number {
   return boardFaabValue({
@@ -226,7 +230,7 @@ export const SEASON_PICK_BASIS =
 const round1 = (n: number) => Math.round(n * 10) / 10
 
 export function sportPointsBasis(
-  ctx: Pick<SportPointsContext, 'sport' | 'window' | 'scoringBasis' | 'teams' | 'teamCountAssumed' | 'valueKind' | 'categoryList' | 'verifiedSoccerOwnGoals' | 'publishedSoccerPoints'>,
+  ctx: Pick<SportPointsContext, 'sport' | 'window' | 'scoringBasis' | 'teams' | 'teamCountAssumed' | 'valueKind' | 'categoryList' | 'verifiedSoccerOwnGoals' | 'publishedSoccerPoints' | 'replacementSlots' | 'replacementWireEstimated'>,
 ): string {
   const label = SPORT_LABEL[ctx.sport]
   const teamCountNote = ctx.teamCountAssumed ? ` This league has no verified team count. The grade uses ${ctx.teams} teams.` : ''
@@ -248,6 +252,9 @@ export function sportPointsBasis(
     : ctx.sport === 'NHL'
       ? ' Goalies count for the share of team games they played in that season — a starter about three in four, a backup about one in three.'
       : ''
+  const replacementBasis = ctx.replacementSlots?.length
+    ? ctx.replacementWireEstimated ? 'estimated replacements for the league’s starting slots' : 'available replacements for the league’s starting slots'
+    : 'the best free agent at each position'
   if (ctx.valueKind === 'categories') {
     const where =
       ctx.scoringBasis === 'league'
@@ -267,7 +274,7 @@ export function sportPointsBasis(
         ].filter(Boolean)
     const how = notes.length ? ` ${notes.join(mlb ? '; ' : ' and ').replace(/^./, (c) => c.toUpperCase())}.` : ''
     const per = mlb ? 'per team game' : 'per game'
-    return `Category value over the best free agent at each position for ${season}, on ${where}: each category is scored as standard deviations above or below the rosterable player pool, ${per}, then summed across ${ctx.categoryList ?? 'the categories'}.${how}${pitchers} Punting a category is not modelled.${baseline}${teamCountNote}`
+    return `Category value over ${replacementBasis} for ${season}, on ${where}: each category is scored as standard deviations above or below the rosterable player pool, ${per}, then summed across ${ctx.categoryList ?? 'the categories'}.${how}${pitchers} Punting a category is not modelled.${baseline}${teamCountNote}`
   }
   const scoring =
     ctx.scoringBasis === 'league'
@@ -285,7 +292,7 @@ export function sportPointsBasis(
     ? ' Projections use the league’s published Fantrax fantasy-point totals per club match, including the scoring categories Fantrax applied.'
     : soccer ? ` Players count for the share of their club’s matches they play. Each line is this season’s matches plus last season counted as up to ${SOCCER_PRIOR_APPEARANCES} more, so last season fades as this one fills in.${ctx.verifiedSoccerOwnGoals ? ' Own goals use verified match timelines.' : ' Own goals are not projected.'}`
     : ''
-  return `Points over the best free agent at each position for ${season}, ${scoring}.${bonus}${pitchers}${qs}${clubs}${baseline}${teamCountNote}`
+  return `Points over ${replacementBasis} for ${season}, ${scoring}.${bonus}${pitchers}${qs}${clubs}${baseline}${teamCountNote}`
 }
 
 /**
@@ -501,13 +508,17 @@ export function indexBoard(board: readonly BoardPlayer[], leagueRoster: boolean 
 export function replacementFromRosters(
   board: readonly BoardPlayer[],
   rosteredBoardIds: ReadonlySet<string>,
+  { splitPositions = false } = {},
 ): Map<string, { name: string; perGame: number }> {
   const out = new Map<string, { name: string; perGame: number }>()
   for (const p of board) {
     if (rosteredBoardIds.has(p.id) || !meetsSampleBar(p)) continue
-    const pos = p.position.trim().toUpperCase()
-    const best = out.get(pos)
-    if (!best || p.perGame > best.perGame) out.set(pos, { name: p.name, perGame: p.perGame })
+    const position = p.position.trim().toUpperCase()
+    const positions = splitPositions ? p.eligiblePositions ?? position.split(/[,/]/).map((entry) => entry.trim()).filter(Boolean) : [position]
+    for (const pos of positions) {
+      const best = out.get(pos)
+      if (!best || p.perGame > best.perGame) out.set(pos, { name: p.name, perGame: p.perGame })
+    }
   }
   return out
 }
@@ -519,17 +530,20 @@ export function replacementFromRosters(
  */
 export function replacementFromLineups(
   board: readonly BoardPlayer[],
-  args: { teams: number; slots: readonly LineupSlot[]; benchPerTeam: number },
+  args: { teams: number; slots: readonly LineupSlot[]; benchPerTeam: number; splitPositions?: boolean },
 ): Map<string, { name: string; perGame: number }> {
   const ordered = board.filter(meetsSampleBar).slice().sort((a, b) => b.perGame - a.perGame)
   const capacity = args.slots
-    .map((s) => ({ eligible: new Set(s.eligible.map((e) => e.toUpperCase())), left: Math.max(0, s.count) * args.teams }))
+    .map((s) => ({ slot: s.slot, eligible: new Set(s.eligible.map((e) => e.toUpperCase())), left: Math.max(0, s.count) * args.teams }))
     .sort((a, b) => a.eligible.size - b.eligible.size)
   let bench = Math.max(0, args.benchPerTeam) * args.teams
   const free: BoardPlayer[] = []
   for (const p of ordered) {
     const pos = p.position.trim().toUpperCase()
-    const slot = capacity.find((c) => c.left > 0 && c.eligible.has(pos))
+    const positions = args.splitPositions ? p.eligiblePositions ?? pos.split(/[,/]/).map((entry) => entry.trim()) : [pos]
+    const slot = capacity.find((c) => c.left > 0 && (p.eligibleSlots
+      ? p.eligibleSlots.includes(c.slot)
+      : positions.some((entry) => c.eligible.has(entry))))
     if (slot) {
       slot.left -= 1
       continue
@@ -541,12 +555,31 @@ export function replacementFromLineups(
     }
     free.push(p)
   }
-  const out = new Map<string, { name: string; perGame: number }>()
-  for (const p of free) {
-    const pos = p.position.trim().toUpperCase()
-    if (!out.has(pos)) out.set(pos, { name: p.name, perGame: p.perGame })
+  return replacementFromRosters(free, new Set(), { splitPositions: args.splitPositions })
+}
+
+/**
+ * Compare each supported starter slot with its best projected replacement. A player gains value from
+ * the slot where they have the largest edge. The conventional position price covers partial imports.
+ */
+export function replacementForBoardPlayer(
+  ctx: Pick<SportPointsContext, 'replacementByPosition' | 'replacementSlots'>,
+  player: BoardPlayer,
+): { name: string; perGame: number; slot?: string } | undefined {
+  const position = player.position.trim().toUpperCase()
+  const positions = player.eligiblePositions ?? position.split(/[,/]/).map((entry) => entry.trim())
+  let best: { name: string; perGame: number; slot: string } | undefined
+  for (const { slot, eligible } of ctx.replacementSlots ?? []) {
+    const fits = player.eligibleSlots ? player.eligibleSlots.includes(slot) : eligible.some((entry) => positions.includes(entry))
+    if (!fits) continue
+    let strongest = ctx.replacementByPosition.get(slot)
+    for (const entry of eligible) {
+      const alternative = ctx.replacementByPosition.get(entry)
+      if (alternative && (!strongest || alternative.perGame > strongest.perGame)) strongest = alternative
+    }
+    if (strongest && (!best || strongest.perGame < best.perGame)) best = { ...strongest, slot }
   }
-  return out
+  return best ?? ctx.replacementByPosition.get(position)
 }
 
 type Priced = { name: string; value: number; kind?: 'pick' | 'faab' }
@@ -559,6 +592,7 @@ type BoardPlayerPrice =
       /** The best free agent at his position, per game, under the league's rules. */
       replacementPerGame: number
       replacementName: string
+      replacementSlot?: string
       /** Rest-of-season value over replacement: max(0, perGame − replacement) × games left. */
       value: number
     }
@@ -584,7 +618,7 @@ export function priceBoardPlayer(
     return { ok: false, reason: `${player.name}’s projection rests on ${has}, too few to price — values start at ${needs}.` }
   }
   const pos = player.position.trim().toUpperCase()
-  const replacement = ctx.replacementByPosition.get(pos)
+  const replacement = replacementForBoardPlayer(ctx, player)
   if (!replacement) {
     return {
       ok: false,
@@ -597,6 +631,7 @@ export function priceBoardPlayer(
     player,
     replacementPerGame: replacement.perGame,
     replacementName: replacement.name,
+    ...(replacement.slot ? { replacementSlot: replacement.slot } : {}),
     value: Math.max(0, player.perGame - replacement.perGame) * ctx.window.gamesRemaining * (1 + (player.tradeMarket?.percent ?? 0) / 100),
   }
 }

@@ -4,7 +4,8 @@ import { prisma } from '@/lib/prisma'
 import { getC2CConfig } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 import { collegePlayerIds } from '@/lib/c2c/campusLineup'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
-import { readOpenAnnualC2CDraft } from './openAnnualC2CDraft'
+import { readOpenAnnualC2CDraft, savedSpecialtyDraftSlot } from './openAnnualC2CDraft'
+import { prospectDraftSlot } from './prospectDraftSlot'
 import { combinedDraftPickValue } from './combinedC2CDraftValue'
 import { getC2CPhaseConfig } from '@/lib/merged-devy-c2c/draft/C2CDraftOrchestration'
 import { campusPointsToMarket } from './footballCampusTradeValue'
@@ -39,7 +40,7 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
   let combinedProPromise: ReturnType<typeof loadBase> | undefined
   let openDraft: ReturnType<typeof readOpenAnnualC2CDraft> | undefined
   let campusPromise: ReturnType<typeof loadBase> | undefined
-  let heldPromise: Promise<Set<string>> | undefined
+  let heldPromise: Promise<{ ids: Set<string>; rosterCount: number }> | undefined
 
   return async (give: readonly TradeAssetInput[], get: readonly TradeAssetInput[]): Promise<TradeGradeView> => {
     const config = await (configPromise ??= getC2CConfig(league.id))
@@ -66,13 +67,13 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
     }
     const needPro = campusCount < assets.length || config.standingsModel !== 'separate'
     const needsCampus = campusCount > 0 || combined.length > 0
-    const [pro, campus, held] = await Promise.all([
+    const [pro, campus, holdings] = await Promise.all([
       needPro ? open
         ? (combinedProPromise ??= loadBase({ sport: 'NBA', league: { ...league, season: open.year, status: 'pre_draft', leagueType: 'dynasty' } }))
         : (proPromise ??= loadBase({ sport: 'NBA', league: { ...league, leagueType: 'dynasty' } })) : null,
       needsCampus ? (campusPromise ??= loadBase({ sport: 'NCAAB', league: { ...league, settings: null, leagueType: 'dynasty' }, campusOnly: true })) : null,
       needsCampus ? (heldPromise ??= prisma.roster.findMany({ where: { leagueId: league.id }, select: { playerData: true } })
-        .then((rows) => new Set(rows.flatMap((row) => [...collegePlayerIds(row.playerData)])))) : new Set<string>(),
+        .then((rows) => ({ ids: new Set(rows.flatMap((row) => [...collegePlayerIds(row.playerData)])), rosterCount: rows.length }))) : null,
     ])
     if (pro && !pro.ok) return withheld(pro.reason)
     const dynasty = pro?.ctx.dynasty
@@ -90,9 +91,13 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
     if (campus.ctx.window.season !== league.season) return withheld('Campus projections must match the league season.')
     if (config.collegeScoringSystem !== 'points') return withheld('The Campus grading board requires the league’s standard college points rules.')
 
+    const held = holdings?.ids ?? new Set<string>()
+    if ((combined.length || campusPicks) && (!league.leagueSize || holdings?.rosterCount !== league.leagueSize)) {
+      return withheld('The available college draft pool needs the saved rosters for every team in this league.')
+    }
     const production = nbaCampusProduction(campus.ctx, held)
     const collegeDraft = campus.ctx.dynasty
-    const campusPool = campusPicks && collegeDraft ? youngPlayerPool({ ...campus.ctx, sport: 'NCAAB' }, collegeDraft) : []
+
     const separate = config.standingsModel === 'separate'
     const pool = dynasty && proContext ? youngPlayerPool(proContext, dynasty) : []
     const rate = separate ? 1 : campusPointsToMarket([...production.values()].map((p) => p.perGame), pool, FULL_SEASON_GAMES.NCAAB)
@@ -100,13 +105,22 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
     const proWeight = config.hybridProWeight ?? 60
     if (config.standingsModel === 'hybrid' && (!(proWeight > 0) || proWeight > 100)) return withheld('The league’s hybrid standings weights are unavailable.')
     const weight = config.standingsModel === 'hybrid' ? (100 - proWeight) / proWeight : 1
-    const combinedCampus = combined.length && dynasty && proContext ? [...production].flatMap(([id, college]) => {
+    const rights = combined.length || campusPicks ? await prisma.devyRights.findMany({ where: { leagueId: league.id,
+      state: { notIn: ['PROMOTED_TO_PRO', 'RIGHTS_EXPIRED'] } }, select: { devyPlayerId: true } }).catch(() => null) : null
+    const unavailable = new Set([...held, ...(rights ?? []).map((row) => row.devyPlayerId)])
+    const campusPool = campusPicks && collegeDraft && rights ? youngPlayerPool({
+      ...campus.ctx, sport: 'NCAAB',
+      board: campus.ctx.board.filter((player) => player.rosterAlias && !unavailable.has('espn:ncaab:' + player.rosterAlias)),
+    }, collegeDraft) : []
+    const combinedCampus = combined.length && dynasty && proContext && rights ? [...(dynasty.nbaProspectRanks ?? [])].flatMap(([id, rank]) => {
+      if (unavailable.has(id)) return []
       const raw = collegeId.exec(id)?.[1]
       const player = raw ? campus.ctx.rosterIndex?.get(raw) : undefined
-      if (!player || collegeDraft?.classYears?.get(player.id) !== 1) return []
-      const rank = dynasty.nbaProspectRanks?.get(id)
-      const option = rank ? nbaProspectValue(rank, { pool, teams: proContext.teams, season: proContext.window.season, nextDraftYear: dynasty.nextDraftYear }) : null
-      return option != null ? [college.perGame * FULL_SEASON_GAMES.NCAAB * rate * weight + option] : []
+      if (!player || !meetsSampleBar(player) || collegeDraft?.classYears?.get(player.id) !== 1) return []
+      const free = campus.ctx.replacementByPosition.get(player.position.trim().toUpperCase())
+      if (!free) return []
+      const option = nbaProspectValue(rank, { pool, teams: proContext.teams, season: proContext.window.season, nextDraftYear: dynasty.nextDraftYear })
+      return option != null ? [Math.max(0, player.perGame - free.perGame) * FULL_SEASON_GAMES.NCAAB * rate * weight + option] : []
     }) : []
     const lines = proGrade?.graded ? [...proGrade.lines] : []
     const proGive = proGrade?.graded ? proGrade.giveTotal : 0
@@ -120,7 +134,7 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
       for (const asset of items.filter((asset) => !onProBoard(asset))) {
         if (asset.kind === 'pick' && asset.draftSide === 'combined') {
           const value = dynasty && proContext ? combinedDraftPickValue({
-            pick: asset, campus: combinedCampus, canton: pool, teams: asset.year === open?.year ? open.teams : proContext.teams,
+            pick: savedSpecialtyDraftSlot(asset, open), campus: combinedCampus, canton: pool, teams: asset.year === open?.year ? open.teams : proContext.teams,
             nextDraftYear: dynasty.nextDraftYear, rounds: asset.year === open?.year ? open.rounds : combinedConfig.rounds,
           }) : null
           if (value == null) return withheld('The verified Campus and Canton prospect boards do not cover this combined pick.')
@@ -131,6 +145,8 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
         }
         if (asset.kind === 'pick') {
           if (!collegeDraft) return withheld('No verified freshman projections are available for the Campus draft.')
+          const slot = prospectDraftSlot(asset, campus.ctx.teams)
+          if (!slot || slot.overall > campusPool.length) return withheld('The verified available college projections do not cover this Campus pick’s draft slot.')
           const price = pickDynastyValue({ sport: 'NCAAB', pick: asset, pool: campusPool, teams: campus.ctx.teams, nextDraftYear: collegeDraft.nextDraftYear })
           if (!price.ok) return withheld(price.reason)
           if (side === 'give') giveValue += price.value
@@ -172,7 +188,7 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
     if (giveValue <= 0 && getValue <= 0) return withheld('The assets on both sides are at replacement level.')
     const basisText = separate
       ? 'Campus division estimate from college points over replacement for the remaining eligibility years, with future seasons discounted.' + (campusPicks ? ' Picks use current freshmen as a proxy for future entrants and discount later drafts.' : '')
-      : 'Campus-to-Canton estimate. Converts the remaining college production above replacement using the observed college and young NBA boards, applies the league standings weights, and includes the discounted pro option from verified NBA draft ranks.' + (combined.length ? ' Combined picks use the ranked union of projected freshmen with verified NBA ranks and young NBA players as proxies for draft entrants. Later drafts are discounted.' : '')
+      : 'Campus-to-Canton estimate. Converts the remaining college production above replacement using the observed college and young NBA boards, applies the league standings weights, and includes the discounted pro option from verified NBA draft ranks.' + (combined.length ? ' Combined picks use the ranked union of available projected freshmen with verified NBA ranks and young NBA players as proxies for Canton draft entrants. Later drafts are discounted.' : '')
     const basis = floored.length ? `${basisText} ${genericProspectFloorNote(floored)}` : basisText
     return gradeTrade({
       giveValue: Math.max(0.01, giveValue), getValue: Math.max(0.01, getValue),

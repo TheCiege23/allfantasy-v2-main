@@ -1,4 +1,10 @@
 import 'server-only'
+import { prisma } from '@/lib/prisma'
+import { getDevyConfig } from '@/lib/devy/DevyLeagueConfig'
+import { collegePlayerIds } from '@/lib/c2c/campusLineup'
+import { isNbaDevyLeague } from './sportPointsValue'
+import { readOpenDevyDraft, savedSpecialtyDraftSlot } from './openAnnualC2CDraft'
+import type { SportDynastyContext } from './sportDynastyValue'
 
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import type { TradeGradeView } from './tradeGrade'
@@ -91,6 +97,25 @@ export function createSportPointsGrader(
     (keeperCosts ??= (deps.loadKeeperCosts ?? loadPointsKeeperCosts)(league!)
       .catch((): PointsKeeperCosts => ({ ok: false, reason: 'This league’s keeper costs could not be read just now.' })))
 
+  let devyDraft: Promise<SportDynastyContext['nbaDevyDraft']> | undefined
+  const loadDevyDraft = async (teams: number, nextDraftYear: number) => {
+    if (!league || !isNbaDevyLeague(league.leagueType, sport)) return undefined
+    const [rosters, rights, drafts, config] = await Promise.all([
+      prisma.roster.findMany({ where: { leagueId: league.id }, select: { playerData: true } }),
+      prisma.devyRights.findMany({ where: { leagueId: league.id, state: { notIn: ['PROMOTED_TO_PRO', 'RIGHTS_EXPIRED'] } }, select: { devyPlayerId: true } }),
+      readOpenDevyDraft(league.id).catch(() => []),
+      getDevyConfig(league.id).catch(() => null),
+    ])
+    if (league.leagueSize !== teams || rosters.length !== teams) return undefined
+    const held = new Set([...rosters.flatMap((roster) => [...collegePlayerIds(roster.playerData)]), ...rights.map((row) => row.devyPlayerId)])
+    const nextYear = Math.min(nextDraftYear, ...drafts.map((draft) => draft.year))
+    return { held, orderFor(pick: Extract<TradeAssetInput, { kind: 'pick' }>) {
+      const matching = drafts.filter((draft) => draft.year === pick.year)
+      const open = matching.length === 1 ? matching[0]! : null
+      return { pick: savedSpecialtyDraftSlot(pick, open), teams: open?.teams ?? teams, nextYear, rounds: open?.rounds ?? config?.devyDraftRounds }
+    } }
+  }
+
   return {
     async grade(give, get) {
       const loaded = await baseOnce()
@@ -98,7 +123,11 @@ export function createSportPointsGrader(
       const { ctx } = loaded
       // An NBA, NHL or MLB dynasty league: five seasons and draft picks (`./sportDynastyValue.ts`).
       if (ctx.dynasty && isDynastyGradedSport(ctx.sport)) {
-        return gradeSportDynastyDeal({ give, get, ctx: { ...ctx, sport: ctx.sport }, dynasty: ctx.dynasty })
+        const hasDevyPick = [...give, ...get].some((asset) => asset.kind === 'pick' && asset.pool === 'devy')
+        const nbaDevyDraft = hasDevyPick
+          ? await (devyDraft ??= loadDevyDraft(ctx.teams, ctx.dynasty.nextDraftYear).catch(() => undefined))
+          : undefined
+        return gradeSportDynastyDeal({ give, get, ctx: { ...ctx, sport: ctx.sport }, dynasty: { ...ctx.dynasty, ...(nbaDevyDraft ? { nbaDevyDraft } : {}) } })
       }
       if (isKeeper) {
         const costs = await keeperCostsOnce()

@@ -35,7 +35,10 @@ export function isDraftPickTradingAllowed(league: { draftPickTrading?: boolean |
   return league.draftPickTrading !== false
 }
 
-export function resolveLeagueTradeSettings(league: League): ResolvedLeagueTradeSettings {
+export type LeagueTradeRuleSettings = Pick<League, 'settings' | 'platform' | 'tradeDeadlineWeek' | 'tradeReviewHours' |
+  'bestBallMode' | 'lockAllMoves' | 'guillotineMode' | 'leagueVariant' | 'draftPickTrading' | 'leagueType'>
+
+export function resolveLeagueTradeSettings(league: LeagueTradeRuleSettings): ResolvedLeagueTradeSettings {
   const snap = parseSettingsSnapshot(league.settings ?? null)
   const comm = (snap?.commissionerSettings ?? {}) as Record<string, unknown>
   const cr = (snap?.conceptRules ?? {}) as { extensions?: Record<string, unknown> }

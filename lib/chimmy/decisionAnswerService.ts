@@ -2,6 +2,7 @@ import 'server-only'
 import { FOREIGN_IDS_UNREADABLE } from '@/lib/core-app/foreignIdSpaceCopy'
 import { screenshotTradeQuestion } from './tradeOfferEvidence'
 import { tradeSeasonOutlook } from './tradeSeasonOutlook'
+import { sharedTradeReviewLines, tradePickBasis } from './sharedTradeReviewText'
 import { tradeDecisionRecommendation, tradeFutureStructure } from './tradeDecisionRecommendation'
 import { loadLeagueGroundingForUser } from './chimmy-league-snapshot'
 import { chimmyDecisionKind, decisionAnswer, type ChimmyDecisionAnswer } from './decisionAnswerContract'
@@ -53,15 +54,19 @@ export function renderDecisionScenario(s: ReadyChimmyScenario): string {
     ...(s.value.divisionImpacts ? [] : [`League value (${s.value.basis ?? 'league chart'}): ${points(s.value.given)} given, ${points(s.value.received)} received. Coverage: ${s.value.coveragePct}%.`]),
     // The measured evidence behind the values, verbatim from the grade (`marketEvidenceOf`).
     ...(s.value.marketEvidence ?? []).map((e) => `Measured from completed trades — ${e}.`),
-    s.lineup ? `Week ${s.lineupWeek ?? 'unknown'} projected lineup: ${points(s.lineup.before)} before, ${points(s.lineup.after)} after (${points(s.lineup.delta)} point change).` : `Lineup impact unavailable: ${s.lineupUnavailable ?? 'missing projections'}.`,
+    ...(s.value.adjustmentReasons ?? []).map((e) => `League or roster adjustment · ${e}`),
+    ...sharedTradeReviewLines(s),
+    s.leagueAdvice?.you?.lineup ? '' : s.lineup ? `Week ${s.lineupWeek ?? 'unknown'} projected lineup: ${points(s.lineup.before)} before, ${points(s.lineup.after)} after (${points(s.lineup.delta)} point change).` : `Lineup impact unavailable: ${s.lineupUnavailable ?? 'missing projections'}.`,
     ...(s.unpricedExcluded ? [`${s.unpricedExcluded} rostered players have no projection and were excluded from lineup totals.`] : []),
     ...(s.depthChanges ?? []).map(d => `${d.position} roster depth: ${d.before} before, ${d.after} after.`),
-    ...(s.picks && !s.value.divisionImpacts && !s.value.basis?.includes('Campus') ? ['Pick values use round averages; exact draft slots are unknown.'] : []),
+    ...(s.value.pickEvidence ?? []),
+    ...(tradePickBasis(s) === 'round' ? ['Pick values use round averages when a more specific draft slot is unavailable.'] : []),
+    ...(tradePickBasis(s) === 'format' ? ['Draft and prospect values use the stated league format and available draft evidence.'] : []),
     ...(s.tradeDeadline ? [s.tradeDeadline] : []),
     ...(s.competitiveContext ? [`Current competitive position: ${s.competitiveContext.wins}-${s.competitiveContext.losses}-${s.competitiveContext.ties}${s.competitiveContext.rank != null ? `, rank ${s.competitiveContext.rank}` : ''} in the synced standings. This is current standing, not a post-trade playoff probability.`] : []),
     ...tradeFutureStructure(s),
-    s.playoffOdds.available ? `Playoff scenario estimate: ${s.playoffOdds.before.toFixed(1)}% before, ${s.playoffOdds.after.toFixed(1)}% after (${s.playoffOdds.delta.toFixed(1)} percentage-point change; ${s.playoffOdds.iterations} paired simulations). ${s.playoffOdds.reason}` : `Playoff effect unavailable: ${s.playoffOdds.reason}`,
-    'Future-season results are not computed; player development, future injuries and future draft selections are unknown.'].join('\n')
+    s.leagueAdvice ? '' : s.playoffOdds.available ? `Playoff scenario estimate: ${s.playoffOdds.before.toFixed(1)}% before, ${s.playoffOdds.after.toFixed(1)}% after (${s.playoffOdds.delta.toFixed(1)} percentage-point change; ${s.playoffOdds.iterations} paired simulations). ${s.playoffOdds.reason}` : `Playoff effect unavailable: ${s.playoffOdds.reason}`,
+    'Future-season results are not computed; player development, future injuries and future draft selections are unknown.'].filter(Boolean).join('\n')
 }
 
 type DecisionArgs = { question: string; leagueId?: string | null; userId?: string | null; screenshotEvidence?: string | null }
@@ -113,10 +118,18 @@ async function prepareSingleDecisionAnswer(args: DecisionArgs): Promise<ChimmyDe
     // Every trade verdict states the league's deadline (read once per question).
     const deadline = kind === 'trade' ? tradeDeadlineAdviceLine(provenLeagueId) : Promise.resolve(null)
     const withDeadline = async <T extends object>(s: T): Promise<T> => ({ ...s, tradeDeadline: await deadline })
-    const enrichTrade = async (s: Parameters<typeof outlookOf>[0]) => withDeadline(await outlookOf(s))
+    const enrichTrade = async (s: Parameters<typeof outlookOf>[0]) => withDeadline(s.leagueAdvice ? s : await outlookOf(s))
     const needsSeason = /\bplayoff|\bcompete|\bfuture|\bnext\s+(?:few\s+)?years/i.test(args.question)
     if (imageTrade.clarification) return gap('screenshot_trade_unclear', imageTrade.clarification, 'Confirm the assets on each side; no trade verdict was computed.')
-    const input = { message: imageTrade.question ?? args.question, leagueId: provenLeagueId, userId: args.userId }
+    const asksForOptions = /\b(?:counteroffers?|alternatives?|trade partners?|other teams?|better offers?)\b/i.test(args.question)
+    const goal = /\brebuild(?:ing)?\b/i.test(args.question) ? 'rebuild' as const
+      : readTradeFinderGoal(args.question) ? 'win-now' as const : undefined
+    const input = { message: imageTrade.question ?? args.question, leagueId: provenLeagueId, userId: args.userId,
+      ...(kind === 'trade' ? { review: {
+        ...(imageTrade.assetCount == null ? {} : { expectedAssetCount: imageTrade.assetCount }),
+        ...(imageTrade.question || asksForOptions ? { alternatives: { goal } } : {}),
+      } } : {}),
+    }
     const namedTrade = kind === 'trade' && /\bpending\b|\b(?:this|that|the)\s+(?:trade|offer)\b/i.test(args.question) ? await buildTradeScenario(input) : null
     if (kind === 'trade' && !imageTrade.question && !namedTrade && /\bpending\b|\b(?:this|that|the)\s+(?:trade|offer)\b/i.test(args.question)) {
       const { pendingTradeQuestions } = await import('./pendingTradeQuestions')
@@ -147,7 +160,7 @@ async function prepareSingleDecisionAnswer(args: DecisionArgs): Promise<ChimmyDe
         sources: ['provider_pending_offers', 'league_rosters', 'league_scoring', 'trade_engine'] })
     }
     if (kind === 'trade') {
-      if (!imageTrade.question && /\b(?:find|suggest|recommend|propose)\b.*\btrades?\b|\btrade\s+ideas?\b/i.test(args.question)) {
+      if (!imageTrade.question && !namedTrade && /\b(?:find|suggest|recommend|propose)\b.*\btrades?\b|\btrade\s+ideas?\b/i.test(args.question)) {
         const positionWord = args.question.match(/\b(?:QB|RB|WR|TE|quarterback|running back|wide receiver|tight end)\b/i)?.[0]
         /*
          * 🛑 THE ASK'S OWN TERMS GO TO THE ENGINE. "3 win now trades using my draft picks" reached it as
@@ -215,7 +228,13 @@ async function prepareSingleDecisionAnswer(args: DecisionArgs): Promise<ChimmyDe
       if ('value' in scenario && (!scenario.value.grade || !scenario.lineup || scenario.unpricedExcluded)) return gap('trade_impact_incomplete', renderDecisionScenario(scenario), 'This is a partial analysis. Sync league values and complete weekly projections before treating it as an acceptance decision.', scenario)
       if ('value' in scenario) {
         scenario = await enrichTrade(scenario)
-        if (needsSeason && !scenario.playoffOdds.available) return gap('season_impact_missing', renderDecisionScenario(scenario), 'This is a partial analysis, with no charge. Sync the league and complete season-model coverage before relying on a playoff-impact decision.', scenario)
+        const reviewedSeason = scenario.leagueAdvice?.you?.season
+        const sharedOdds = reviewedSeason?.currentPlayoffPct != null && reviewedSeason.offerPlayoffPct != null
+        const asksForCampus = /\b(?:campus|college)(?:\s+side)?\s+(?:playoffs?|postseason|qualification)\b|\b(?:playoffs?|postseason)\b.{0,30}\b(?:campus|college side)\b/i.test(args.question) &&
+          !/\b(?:canton|overall|both)\b/.test(args.question.toLowerCase())
+        const campusOdds = scenario.leagueAdvice?.you?.divisionForecasts?.some((row) =>
+          row.division === 'Campus' && row.currentPlayoffPct != null && row.offerPlayoffPct != null)
+        if (needsSeason && (asksForCampus ? !campusOdds : !scenario.playoffOdds.available && !sharedOdds)) return gap('season_impact_missing', renderDecisionScenario(scenario), 'This is a partial analysis, with no charge. Sync the league and complete season-model coverage before relying on a playoff-impact decision.', scenario)
       }
       if (scenario.kind === 'waiver' && !scenario.lineup && scenario.add.points == null && scenario.drop?.points == null) return gap('projections_missing', 'The move was identified, but its players and lineup impact could not be projected.', 'Sync your league and retry when weekly projections are available.')
       const startCalls: ChatStartCall[] = []
@@ -232,7 +251,9 @@ async function prepareSingleDecisionAnswer(args: DecisionArgs): Promise<ChimmyDe
       return decisionAnswer({ kind, status: 'ready', leagueId: provenLeagueId, answer: (imageTrade.question ? 'I read the attached offer and resolved its assets against your league roster.\n' : '') + renderDecisionScenario(scenario),
         ...(startCalls.length ? { startCalls } : {}),
         verdict: scenarioVerdict(scenario),
-        scenario, sources: [...(imageTrade.question ? ['screenshot_vision'] : []), 'league_rosters', 'league_scoring', kind === 'trade' ? 'trade_engine' : 'weekly_projections'] })
+        scenario, sources: [...(imageTrade.question ? ['screenshot_vision'] : []), 'league_rosters', 'league_scoring',
+          kind === 'trade' ? 'trade_engine' : 'weekly_projections',
+          ...('leagueAdvice' in scenario && scenario.leagueAdvice?.options?.alternatives.length ? ['trade_discovery'] : [])] })
     }
     if (kind === 'lineup') {
       /*

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { resolveDraftRecommendationOutcomes } from '@/lib/ai/outcomes/resolveDraftRecommendationOutcomes'
 import { recomputeAdviceLearning } from '@/lib/chimmy-outcomes/adviceLearning'
+import { redactAndCap } from '@/lib/security/redactSecrets'
 
 import { awaitPendingParityWrites } from '@/lib/decision-os/core/parity/durableParityStore'
 import { recordSyncJobRun, type SyncJobOutcome } from '@/lib/production-health/syncJobRunTelemetry'
@@ -84,6 +85,15 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 })
   }
   const startedAt = Date.now()
+  // Both stores take one bounded batch and skip rows that are already up to date.
+  const tradeMaintenance = Promise.all([
+    import('@/lib/decision-os/trade/tradeWatchStore')
+      .then(({ refreshTradeWatches }) => refreshTradeWatches())
+      .catch((error) => ({ error: error instanceof Error ? redactAndCap(error.message, 120) : 'refresh failed' })),
+    import('@/lib/decision-os/trade/offseasonReviewStore')
+      .then(({ captureOffseasonTradeReviews }) => captureOffseasonTradeReviews())
+      .catch((error) => ({ error: error instanceof Error ? redactAndCap(error.message, 120) : 'capture failed' })),
+  ])
 
   const chimmyRecovered = await (await import('@/lib/chimmy/requestReceipts')).reconcileExpiredRequests(20)
     .catch(() => null)
@@ -136,8 +146,14 @@ export async function GET(request: Request) {
   // protect, so it is the right place to wait. Bounded internally, so a slow database cannot hold
   // the invocation open until a platform duration kill (which runs no user code at all).
   const parityWrites = await awaitPendingParityWrites()
+  const [tradeWatch, tradeOffseason] = await tradeMaintenance
   const warnings = tickWarnings(draftOutcomes, adviceLearning)
+  if ('error' in tradeWatch) warnings.push('tradeWatch: ' + tradeWatch.error)
+  if ('error' in tradeOffseason) warnings.push('tradeOffseason: ' + tradeOffseason.error)
 
-  await recordTick({ warnings, metadata: { maintenance: 'retired' } }, startedAt)
-  return NextResponse.json({ ok: true, parityWrites, draftOutcomes, adviceLearning, projectionFactors, injurySnapshot, chimmyRecovered })
+  await recordTick({ warnings, metadata: { maintenance: 'retired', tradeWatch, tradeOffseason } }, startedAt)
+  return NextResponse.json({
+    ok: true, parityWrites, draftOutcomes, adviceLearning, projectionFactors, injurySnapshot, chimmyRecovered,
+    tradeWatch, tradeOffseason,
+  })
 }
