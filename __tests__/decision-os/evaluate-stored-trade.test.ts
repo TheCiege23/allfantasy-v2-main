@@ -39,8 +39,8 @@ const world = (rosters: Array<{ rosterId: string; teamId: string; playerIds: str
   }) as unknown as CanonicalWorld
 
 describe('pure pieces', () => {
-  it('grade input is by NAME for players; picks and FAAB as themselves', () => {
-    expect(gradeInputsOf(trade().sideB.gives)).toEqual({ assets: [{ kind: 'pick', year: 2027, round: 1, label: '2027 1st' }, { kind: 'faab', amount: 10 }], unpriceable: [] })
+  it('grade inputs preserve the original pick roster and pass players by name', () => {
+    expect(gradeInputsOf(trade().sideB.gives)).toEqual({ assets: [{ kind: 'pick', year: 2027, round: 1, label: '2027 1st', originalRosterId: 'r2' }, { kind: 'faab', amount: 10 }], unpriceable: [] })
     // The stored roster id rides along for a college redraft grade; the chart path never reads it.
     expect(gradeInputsOf(trade().sideA.gives).assets).toEqual([{ kind: 'player', name: 'Josh Allen', rosterPlayerId: '4984' }])
   })
@@ -134,7 +134,7 @@ describe('evaluateStoredTrade', () => {
     const { evaluate, result } = run('B')
     expect(await result).toMatchObject({ ok: true, perspectiveTeamId: 'r2' })
     const input = evaluate.mock.calls[0]![0]
-    expect(input.give.assets).toEqual([{ kind: 'pick', year: 2027, round: 1, label: '2027 1st', draftSide: 'canton' }])
+    expect(input.give.assets).toEqual([{ kind: 'pick', year: 2027, round: 1, label: '2027 1st', draftSide: 'canton', originalRosterId: 'r2' }])
     expect(input.canonical).toMatchObject({ proposerRosterId: 'r2', receiverRosterId: 'r1' })
   })
 
