@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreLang } from '@/lib/core-app/messages/coreLocale'
 import { postWithTokenConfirm } from '@/lib/tokens/clientTokenConfirm'
-import { formatForPlatform, formatWeekForPlatform, platformDisplayName } from '@/lib/storyline-studio/copyFormat'
+import { formatForPlatform, formatWeekForPlatform } from '@/lib/storyline-studio/copyFormat'
 import { studioCopy, WEEKDAY_NAMES } from '@/lib/storyline-studio/studioCopy'
 import type { StoryHook } from '@/lib/storyline-studio/types'
 
@@ -14,8 +14,7 @@ import type { StoryHook } from '@/lib/storyline-studio/types'
  *
  * Every hook arrives with its text already written from facts; the commissioner can edit it, ask for
  * an AI tone pass (billed separately, fact-guarded on the server), copy it, post it to the league chat
- * and add the matchup's prediction poll. Imported leagues get Copy only — their chat is on the host
- * platform — and the auto-post switch is shown disabled with the reason. The route enforces all of it.
+ * and add a native matchup prediction poll. Imported storylines can post to AllFantasy chat.
  */
 
 type Tone = 'template' | 'announcer' | 'trash_talk' | 'neutral'
@@ -181,17 +180,15 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
       <details>
         <summary className="af-ch-recipe-label">{t('Posting settings')}</summary>
         <ul className="af-ch-recipe-list">
-          <li data-on={view.native && s.autoPost}>
+          <li data-on={s.autoPost}>
             <div className="af-ch-recipe-body">
               <p className="af-ch-recipe-label">{t('Auto-post storylines')}</p>
               <p className="af-ch-recipe-desc">
                 {view.native
                   ? t('During the season, the top weekly story goes into league chat at the time you choose.')
-                  : t(
-                      'Auto-post is available in AllFantasy leagues. For leagues on Sleeper/ESPN/etc., copy and paste the storyline into your league chat.',
-                    )}
+                  : t('The top weekly story posts to this league’s AllFantasy chat at the time you choose.')}
               </p>
-              {view.native && lastAuto ? (
+              {lastAuto ? (
                 <p className="af-ch-recipe-meta">
                   {t('Last auto-post:')} {new Date(lastAuto.at).toLocaleString(lang)}
                 </p>
@@ -201,8 +198,8 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
               <input
                 type="checkbox"
                 role="switch"
-                checked={view.native && s.autoPost}
-                disabled={busy || !view.native}
+                checked={s.autoPost}
+                disabled={busy}
                 aria-label={t('Auto-post storylines')}
                 data-testid="storyline-autopost-toggle"
                 onChange={(e) =>
@@ -214,15 +211,14 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
               </span>
             </label>
           </li>
-          {view.native && <li><label>
+          <li><label>
             <input type="checkbox" checked={Boolean(s.offseasonAutoPostAt)} disabled={busy}
               onChange={(event) => void saveSettings({ offseasonAutoPost: event.target.checked })} />{' '}
             {t('Post significant offseason moves automatically')}
-          </label></li>}
-          {view.native ? (
+          </label></li>
             <li>
               <div className="af-ss-schedule">
-                {canPoll ? <label>
+                {view.native && canPoll ? <label>
                   <input
                     type="checkbox"
                     checked={s.includePoll}
@@ -254,7 +250,6 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
                 <span className="af-ch-recipe-meta">{s.timeZone}</span>
               </div>
             </li>
-          ) : null}
         </ul>
       </details>
       {message ? <p className="af-ch-muted" role="status">{message}</p> : null}
@@ -414,20 +409,14 @@ function HookCard({
         <button type="button" className="af-btn af-btn--ghost" onClick={() => void copy()}>
           {done.copied ? t('Copied') : t('Copy')}
         </button>
-        {native ? (
-          <>
-            <button type="button" className="af-btn" disabled={state !== 'idle' || done.posted} onClick={() => void post()}>
-              {done.posted ? t('Posted') : t('Post to league chat')}
-            </button>
-            {hook.matchup?.matchupId ? (
-              <button type="button" className="af-btn af-btn--ghost" disabled={state !== 'idle' || done.poll} onClick={() => void addPoll()}>
-                {done.poll ? t('Poll added') : t('Add poll')}
-              </button>
-            ) : null}
-          </>
-        ) : (
-          <span className="af-ch-recipe-meta">{platformDisplayName(platform)}</span>
-        )}
+        <button type="button" className="af-btn" disabled={state !== 'idle' || done.posted} onClick={() => void post()}>
+          {done.posted ? t('Posted') : t(native ? 'Post to league chat' : 'Post to AllFantasy chat')}
+        </button>
+        {native && hook.matchup?.matchupId ? (
+          <button type="button" className="af-btn af-btn--ghost" disabled={state !== 'idle' || done.poll} onClick={() => void addPoll()}>
+            {done.poll ? t('Poll added') : t('Add poll')}
+          </button>
+        ) : null}
       </div>
       {state === 'rewriting' ? <p className="af-ch-muted">{t('Rewriting…')}</p> : null}
       {note ? <p className="af-ch-muted" role="status">{note}</p> : null}

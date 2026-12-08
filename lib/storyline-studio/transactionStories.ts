@@ -55,7 +55,7 @@ export function normalizeStoryTransactions(
       : !['waiver', 'waiver_add', 'waiver_claim'].includes(row.type) || !isFinalTransactionStatus(status) || platform === 'fantrax') continue
     if (meta.immutableLifecycleSnapshot === true) continue
     const providerId = meta.sleeperTransactionId ?? meta.espnTransactionId ?? meta.yahooTransactionId ?? meta.mflTransactionId
-      ?? meta.fleaflickerTransactionId ?? meta.providerTransactionId ?? row.transactionId
+      ?? meta.fleaflickerTransactionId ?? meta.fantraxTransactionId ?? meta.providerTransactionId ?? row.transactionId
     const id = [row.season, trade ? 'trade' : 'waiver', String(providerId)].join(':')
     const group: WarehouseGroup = groups.get(id) ?? {
       season: row.season, week: row.weekOrPeriod, at: null, trade,

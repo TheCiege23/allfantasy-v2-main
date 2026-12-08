@@ -39,7 +39,7 @@ export async function GET(req: Request, ctx: Ctx) {
   }
   if (panel === 'automationStatus') {
     const { readCommissionerAutomationStatus } = await import('@/lib/core-app/commissioner/automationStatus')
-    return NextResponse.json(await readCommissionerAutomationStatus())
+    return NextResponse.json(await readCommissionerAutomationStatus(leagueId))
   }
   if (panel === 'connected') return NextResponse.json(await readConnectedWorkspace(leagueId, userId))
   if (panel === 'workbook') {

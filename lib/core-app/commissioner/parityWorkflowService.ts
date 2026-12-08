@@ -6,6 +6,7 @@ import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
 import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
+import { seasonIsComplete } from '@/lib/league-import/seasonPlacement'
 import { medianGameChangeRefusal } from '@/lib/redraft/medianGameSwitch'
 import { normalizeRedraftSeasonStatus } from '@/lib/redraft/seasonStatus'
 import { storylineEntitled } from '@/lib/storyline-studio/storylineService'
@@ -20,11 +21,15 @@ type RuleLeague = Prisma.LeagueGetPayload<{ select: typeof RULE_SELECT }>
 const BEFORE_SEASON = new Set(['setup', 'pre_draft', 'post_draft', 'drafting'])
 const DAY = 86_400_000
 
-function supportsRule(league: RuleLeague) {
+function supportsMedianFormat(league: RuleLeague) {
   // These formats decide their season and advancement with their own standings rules.
   if (/survivor|guillotine|zombie|pirate|tournament|devy|c2c|big.brother/i.test([league.leagueType, league.leagueVariant].join(' '))) return false
-  return isNativePlatform(league.platform) && !league.guillotineMode && !league.survivorMode && !isBestBallLeagueRow(league) &&
+  return !league.guillotineMode && !league.survivorMode && !isBestBallLeagueRow(league) &&
     weeklyFormat(league) === 'head-to-head' && !/roto|categor|season.points/i.test(league.scoring ?? '')
+}
+
+function supportsRule(league: RuleLeague) {
+  return isNativePlatform(league.platform) && supportsMedianFormat(league)
 }
 
 async function canPrepareMedianGame(db: Tx, season: { id: string; status: string; currentWeek: number }) {
@@ -60,17 +65,59 @@ async function findParityRecommendation(db: Tx, league: RuleLeague) {
   return null
 }
 
+async function importedParityAdvice(db: Tx, league: RuleLeague) {
+  if (isNativePlatform(league.platform) || !supportsMedianFormat(league) || league.medianGame === true) return null
+  const archive = await db.leagueSeason.findFirst({
+    where: { leagueId: league.id, status: { in: ['complete', 'completed', 'season_complete', 'final', 'finished'] } },
+    orderBy: { season: 'desc' }, select: { season: true, status: true, teamRecords: true, scoringFormat: true },
+  })
+  if (!archive || !seasonIsComplete(archive.status) || !Array.isArray(archive.teamRecords) ||
+    /roto|categor|median|season.points/i.test(archive.scoringFormat ?? '')) return null
+  const teams = archive.teamRecords.map(object)
+  const ids = new Set(teams.flatMap((team) => typeof team.rosterId === 'number' || typeof team.rosterId === 'string' ? [String(team.rosterId)] : []))
+  const cutoffs = new Set(teams.flatMap((team) => typeof team.playoffStartWeek === 'number' && Number.isInteger(team.playoffStartWeek) && team.playoffStartWeek > 1 ? [team.playoffStartWeek] : []))
+  const [playoffs] = cutoffs
+  if (ids.size < 4 || ids.size !== teams.length || cutoffs.size !== 1) return null
+  const matchups = await db.matchupFact.findMany({
+    where: { leagueId: league.id, season: archive.season, weekOrPeriod: { gt: 0, lt: playoffs } },
+    select: { weekOrPeriod: true, teamA: true, teamB: true, scoreA: true, scoreB: true, winnerTeamId: true }, take: 1601,
+  })
+  if (matchups.length > 1600) return null
+  const weeks = new Map<number, Map<string, typeof matchups[number]>>()
+  const incomplete = new Set<number>()
+  for (const row of matchups) {
+    const winner = row.scoreA > row.scoreB ? row.teamA : row.scoreB > row.scoreA ? row.teamB : null
+    if (!ids.has(row.teamA) || !ids.has(row.teamB) || row.teamA === row.teamB || !Number.isFinite(row.scoreA + row.scoreB) ||
+      (row.scoreA === 0 && row.scoreB === 0) || winner !== row.winnerTeamId) {
+      incomplete.add(row.weekOrPeriod)
+      continue
+    }
+    const games = weeks.get(row.weekOrPeriod) ?? new Map()
+    if (games.has(row.teamA) || games.has(row.teamB)) incomplete.add(row.weekOrPeriod)
+    games.set(row.teamA, row).set(row.teamB, row)
+    weeks.set(row.weekOrPeriod, games)
+  }
+  const games = [...weeks].flatMap(([week, weekGames]) => incomplete.has(week) || weekGames.size !== ids.size ? [] :
+    [...new Set(weekGames.values())].map((row) => ({
+      week, homeRosterId: row.teamA, awayRosterId: row.teamB, homeScore: row.scoreA, awayScore: row.scoreB,
+    })))
+  const advice = replayMedianRule(games)
+  return advice && advice.headGap - advice.medianGap >= 1
+    ? { ...advice, season: archive.season, provider: league.platform } : null
+}
+
 export async function readParityWorkflow(leagueId: string, userId: string, replayId?: string) {
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: RULE_SELECT })
   if (!league) return null
-  const [recommendation, scoringReplay, scoring, chat] = await Promise.all([
+  const [recommendation, scoringReplay, scoring, chat, providerAdvice] = await Promise.all([
     findParityRecommendation(prisma, league),
     findScoringReplay(prisma, league, canPrepareMedianGame, replayId),
     canCommissionerAct(leagueId, userId, 'scoring'),
     canCommissionerAct(leagueId, userId, 'chat'),
+    importedParityAdvice(prisma, league).catch(() => null),
   ])
   const decision = readParityDecision(league.settings)
-  return { recommendation, scoringReplay, supported: supportsRule(league), canDecide: scoring && chat,
+  return { recommendation, scoringReplay, providerAdvice, supported: supportsRule(league), canDecide: scoring && chat,
     decision: decision ? { canRecover: scoring && chat && ['poll', 'waiting'].includes(decision.state)
       && !(await canSponsorRule(leagueId, decision.actorUserId)), id: decision.id, label: decision.rule ? replayedRuleLabel(decision.rule) : 'League median game', targetSeason: decision.targetSeason, state: decision.state,
       pollClosesAt: decision.poll?.closesAt ?? null } : null }
@@ -273,16 +320,18 @@ export async function settleDueParities(now = new Date(), budgetMs = 8000, leagu
   ] }, select: { id: true, settings: true }, orderBy: { id: 'asc' } })
   let updated = 0
   let failed = 0
+  let checked = 0
   const when = (settings: unknown) => readParityDecision(settings)?.poll?.closesAt ?? ''
   const eligible = waiting.filter(({ settings }) => !when(settings) || Date.parse(when(settings)) <= now.getTime())
   eligible.sort((a, b) => (when(a.settings) || 'z').localeCompare(when(b.settings) || 'z'))
   for (const league of eligible) {
     if (Date.now() >= cutoff) break
+    checked += 1
     try { if (await settleParity(league.id, now)) updated += 1 }
     catch (error) {
       failed += 1
       console.warn('[commissioner/parity]', league.id, error instanceof Error ? error.message : error)
     }
   }
-  return { updated, failed }
+  return { updated, failed, checked, budgetStopped: checked < eligible.length }
 }

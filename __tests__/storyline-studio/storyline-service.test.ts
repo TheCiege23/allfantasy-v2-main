@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   broadcastRefusalMock,
+  chatAccessMock,
   createLeagueChatMessageMock,
   createPredictionPollMock,
   afterPostMock,
   prismaMock,
 } = vi.hoisted(() => ({
   broadcastRefusalMock: vi.fn(),
+  chatAccessMock: vi.fn(),
   createLeagueChatMessageMock: vi.fn(),
   createPredictionPollMock: vi.fn(),
   afterPostMock: vi.fn(),
@@ -20,6 +22,7 @@ const {
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
+vi.mock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct: chatAccessMock }))
 vi.mock('@/lib/commissioner/broadcastAccess', () => ({ broadcastRefusal: broadcastRefusalMock }))
 vi.mock('@/lib/league-chat/LeagueChatMessageService', () => ({ createLeagueChatMessage: createLeagueChatMessageMock }))
 vi.mock('@/lib/league-chat/predictionPolls', () => ({
@@ -155,11 +158,12 @@ describe('the weekly sweep', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
-  it('never auto-posts into an imported league, whatever its settings say', async () => {
-    const post = vi.fn()
-    const run = await sweep({ listLeagues: async () => [{ id: 'l1', platform: 'sleeper', settings: settingsWith({}) }], entitled: async () => true, post })
-    expect(run.refused).toBe(1)
-    expect(post).not.toHaveBeenCalled()
+  it('schedules an imported storyline without a native matchup poll', async () => {
+    const post = vi.fn(async () => ({ ok: true as const, messageId: 'm', created: true, pollMessageId: null }))
+    const run = await sweep({ listLeagues: async () => [{ id: 'l1', platform: 'sleeper', settings: settingsWith({ includePoll: true }) }],
+      entitled: async () => true, post })
+    expect(run.posted).toBe(1)
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ messageId: 'storyline_l1_2026-w08', includePoll: false }))
   })
 
   it('waits for the commissioner’s day and hour', async () => {
@@ -178,11 +182,20 @@ describe('posting a storyline', () => {
     prismaMock.$transaction.mockResolvedValue(null)
   })
 
-  it('is refused server-side for an imported league', async () => {
+  it('posts imported stories only in their AllFantasy league chat', async () => {
     const { postStoryline } = await import('@/lib/storyline-studio/storylineService')
     broadcastRefusalMock.mockResolvedValue('imported')
-    expect(await postStoryline({ leagueId: 'l1', userId: 'u1', text: 'Hi', hook: null })).toEqual({ ok: false, error: 'imported' })
-    expect(createLeagueChatMessageMock).not.toHaveBeenCalled()
+    chatAccessMock.mockResolvedValue(true)
+    const args = { leagueId: 'l1', userId: 'u1', text: 'Hi', hook: null } as const
+    expect(await postStoryline(args)).toMatchObject({ ok: true, created: true })
+    expect(chatAccessMock).toHaveBeenCalledWith('l1', 'u1', 'chat')
+    expect(createLeagueChatMessageMock).toHaveBeenCalledOnce()
+    expect(createLeagueChatMessageMock).toHaveBeenCalledWith('l1', 'u1', 'Hi', expect.objectContaining({ messageSubtype: 'storyline' }))
+    expect(afterPostMock).not.toHaveBeenCalled()
+    expect(await postStoryline({ ...args, includePoll: true, matchupId: 'mu1' })).toEqual({ ok: false, error: 'imported' })
+    chatAccessMock.mockResolvedValue(false)
+    expect(await postStoryline(args)).toEqual({ ok: false, error: 'forbidden' })
+    expect(createLeagueChatMessageMock).toHaveBeenCalledOnce()
   })
 
   it('a native league posts an ordinary chat message (subtype storyline) with the opt-in side effects only', async () => {

@@ -60,13 +60,14 @@ describe('/api/leagues/[leagueId]/storylines', () => {
     expect((await PUT(req('PUT', { autoPost: true }), ctx)).status).toBe(402)
   })
 
-  it('an imported league: auto-post ON is refused server-side (409), and so is posting a hook', async () => {
+  it('accepts scheduling and a server-built storyline for the imported league’s AllFantasy chat', async () => {
     const { PUT, POST } = await import(HANDLER)
-    saveMock.mockResolvedValue({ ok: false, error: 'imported' })
-    expect((await PUT(req('PUT', { autoPost: true }), ctx)).status).toBe(409)
+    saveMock.mockResolvedValue({ ok: true, settings: { autoPost: true, enabledByUserId: 'u1', posted: {} } })
+    expect((await PUT(req('PUT', { autoPost: true }), ctx)).status).toBe(200)
     readStudioViewMock.mockResolvedValue({ native: false, hooks: { byMatchup: [{ hooks: [HOOK] }], league: [] } })
-    expect((await POST(req('POST', { action: 'post', hookId: HOOK.id, text: 'x' }), ctx)).status).toBe(409)
-    expect(postMock).not.toHaveBeenCalled()
+    postMock.mockResolvedValue({ ok: true, messageId: 'm1', created: true, pollMessageId: null })
+    expect((await POST(req('POST', { action: 'post', hookId: HOOK.id, text: 'x' }), ctx)).status).toBe(200)
+    expect(postMock.mock.calls[0][0]).toMatchObject({ hook: HOOK, includePoll: false })
   })
 
   it('a native league posts the server’s own hook (its facts and matchup), with the commissioner’s edited text', async () => {

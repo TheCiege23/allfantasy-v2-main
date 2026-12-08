@@ -718,7 +718,7 @@ async function handle(req: NextRequest) {
       : await import('@/lib/core-app/commissioner/parityWorkflowService')
           .then(({ settleDueParities }) => trackCommissionerPhase('parity',
             () => settleDueParities(new Date(), Math.min(8000, SWEEP_CEILING_MS - (Date.now() - startedAt))),
-            (r) => ({ rowsWritten: r.updated, status: r.failed ? 'partial' : 'success' })))
+            (r) => ({ rowsRead: r.checked, rowsWritten: r.updated, metadata: { budgetStopped: r.budgetStopped }, status: r.failed || r.budgetStopped ? 'partial' : 'success' })))
           .catch(() => ({ updated: 0, failed: 1 }))
 
     const transactionPatterns = singleUser || dryRun || Date.now() - startedAt >= SWEEP_CEILING_MS - 5000
@@ -726,7 +726,7 @@ async function handle(req: NextRequest) {
       : await import('@/lib/integrity/scanTransactionPatterns')
           .then(({ scanDueTransactionPatterns }) => trackCommissionerPhase('integrity',
             () => scanDueTransactionPatterns(new Date(), Math.min(5000, SWEEP_CEILING_MS - (Date.now() - startedAt))),
-            (r) => ({ rowsRead: r.scanned, rowsWritten: r.flags, status: r.failed ? 'partial' : 'success' })))
+            (r) => ({ rowsRead: r.scanned, rowsWritten: r.flags, metadata: { budgetStopped: r.budgetStopped }, status: r.failed || r.budgetStopped ? 'partial' : 'success' })))
           .catch(() => null)
     const seasonRecapsPosted = singleUser || dryRun || Date.now() - startedAt >= SWEEP_CEILING_MS - 5000
       ? 0

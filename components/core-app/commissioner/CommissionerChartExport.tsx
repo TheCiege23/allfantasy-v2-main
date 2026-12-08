@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { csvRow, downloadTextFile } from '@/lib/commissioner-ui/utils/csv'
 
-import { renderCommissionerChartImage, type ChartExportCell as ChartCell, type ChartImageLayout } from './commissionerChartImage'
+import { renderCommissionerChartImage, renderCommissionerChartSvg, type ChartExportCell as ChartCell, type ChartImageLayout } from './commissionerChartImage'
 
 /** Names from leagues and providers go into plain cells in Sheets and Excel. */
 export function commissionerChartCsv(rows: readonly (readonly ChartCell[])[]) {
@@ -55,6 +55,10 @@ export function CommissionerChartExport({ title, filename, rows, layout }: {
     <button type="button" className="af-btn af-btn--ghost"
       onClick={() => downloadTextFile(commissionerChartCsv(rows), filename + '.csv', 'text/csv;charset=utf-8')}>
       Download CSV
+    </button>
+    <button type="button" className="af-btn af-btn--ghost"
+      onClick={() => downloadTextFile(renderCommissionerChartSvg(title, layout, rows), filename + '.svg', 'image/svg+xml;charset=utf-8')}>
+      Download SVG for slides
     </button>
     {image !== 'idle' && image !== 'loading' && <span role="status">
       {image === 'copied' ? 'Chart copied.' : image === 'saved' ? 'Chart downloaded.' : 'Could not prepare the image. Try again.'}

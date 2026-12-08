@@ -76,7 +76,23 @@ function RotoRanks({ leagueId }: { leagueId: string }) {
       }).catch(() => { if (!controller.signal.aborted) setData(null) })
     return () => controller.abort()
   }, [leagueId])
-  if (!data) return <p role={data === undefined ? 'status' : undefined}>{data === undefined ? 'Loading category ranks…' : 'Category comparisons appear when complete scoring periods are available.'}</p>
+  if (!data) return <p role={data === undefined ? 'status' : undefined}>{data === undefined ? 'Loading rotisserie standings…' : 'Verified rotisserie standings are unavailable for this league.'}</p>
+  if (data.source === 'provider') return <>
+    <div className="af-ch-visual-content">
+      <p>{data.season} season · {data.provider.toUpperCase()} standings · {data.categories.length ? 'Season category totals' : 'Overall rank'}</p>
+      <div className="af-ch-heatmap" role="region" aria-label="Imported rotisserie standings" tabIndex={0}>
+        <table>
+          <thead><tr><th scope="col">Team</th><th scope="col">Rank</th>{data.categories.map(({ id, label }) => <th key={id} scope="col">{label}</th>)}</tr></thead>
+          <tbody>{data.rows.map((row) => <tr key={row.id}>
+            <th scope="row">{row.name}</th><td>{row.rank}</td>{row.scores.map((score, index) => <td key={data.categories[index].id}>{score ?? '—'}</td>)}
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </div>
+    <CommissionerChartExport title="Imported rotisserie standings" filename="commissioner-roto-standings" layout="rotisserie"
+      rows={[[data.season, data.provider, 'Official standings'], ['Team', 'Rank', ...data.categories.map(({ label }) => label)],
+        ...data.rows.map(({ name, rank, scores }) => [name, rank, ...scores.map((score) => score ?? '')])]} />
+  </>
   return <>
     <div className="af-ch-visual-content">
       <p>{data.season} season · {data.periods} finalized periods through period {data.through} · Roto points</p>
@@ -167,7 +183,7 @@ export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, nati
               ...decision.comparison.amounts.map(({ label, value }) => [label, value])]} />
         </>}
         {decision.action && <Link href={decision.action.href}>{decision.action.label}</Link>}</>
-        : roto ? native ? <RotoRanks key={leagueId} leagueId={leagueId} /> : <p>Season-long category ranks and scoring comparisons.</p> : <p>Compare recorded results before proposing a rule change.</p>}
+        : roto ? <RotoRanks key={leagueId} leagueId={leagueId} /> : <p>Compare recorded results before proposing a rule change.</p>}
       {!decision && <Link href={roto ? '/league/' + encodeURIComponent(leagueId) + '?view=standings' : native ? '#ch-parity' : leagueTab ? '#af-lsh-reports' : '#ch-reports'}>
         {roto ? 'View category ranks' : 'See scoring evidence'}
       </Link>}

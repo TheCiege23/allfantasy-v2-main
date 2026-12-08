@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma'
 import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { broadcastRefusal } from '@/lib/commissioner/broadcastAccess'
+import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
 import { createPredictionPoll, defaultAfterPost } from '@/lib/league-chat/predictionPolls'
 import { buildWeeklyHooks, topHook, type WeeklyHooks } from './hookEngine'
@@ -30,13 +31,9 @@ import type { HookLanguage, StoryData, StoryHook, StoryWindow } from './types'
  * the VIEWER's plan; the auto-post reads the plan of whoever switched it on, at SEND time — so a
  * lapsed plan stops the posts on the next sweep, and the switch and the post history stay.
  *
- * ⚠ ONLY AN ALLFANTASY LEAGUE HAS A CHAT TO POST TO. An imported league's chat lives on Sleeper, ESPN
- * or wherever it came from; we do not write there. Its Studio is Copy only, and both "post" and the
- * auto-post switch are refused here, server-side, whatever the client shows.
- *
- * ⚠ A POST IS AN ORDINARY LEAGUE CHAT MESSAGE. It gets the same Discord relay and the same opt-in
- * "new league chat message" notification a member's own message gets (`defaultAfterPost`) — no
- * extra push to every member.
+ * An imported storyline stays in the league's AllFantasy chat. It does not use announcement
+ * privileges, cross-platform relay, or external notifications. Prediction polls still use native
+ * matchups.
  */
 
 export const STUDIO_FEATURE = 'commissioner_automation' as const
@@ -108,9 +105,9 @@ export async function readStudioView(leagueId: string, viewerUserId: string, lan
   }
 }
 
-export type SaveSettingsError = 'not_found' | 'imported' | 'not_entitled'
+export type SaveSettingsError = 'not_found' | 'imported' | 'not_entitled' | 'forbidden'
 
-/** Save the switches. Turning auto-post ON needs a native league and the plan; OFF never does. */
+/** Save the switches. Turning auto-post on requires a paid commissioner with league-chat access. */
 export async function saveStudioSettings(
   leagueId: string,
   userId: string,
@@ -119,7 +116,7 @@ export async function saveStudioSettings(
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true } })
   if (!league) return { ok: false, error: 'not_found' }
   if (patch.autoPost === true || patch.offseasonAutoPost === true) {
-    if (!isNativePlatform(league.platform)) return { ok: false, error: 'imported' }
+    if (!(await canCommissionerAct(leagueId, userId, 'chat'))) return { ok: false, error: 'forbidden' }
     if (!(await storylineEntitled(userId))) return { ok: false, error: 'not_entitled' }
   }
   if (patch.includePoll === true && !isNativePlatform(league.platform)) return { ok: false, error: 'imported' }
@@ -157,8 +154,11 @@ export async function postStoryline(args: {
   const text = [args.text.trim(), args.hook?.event?.sourceUrl].filter(Boolean).join('\n')
   if (text.length > STORYLINE_MAX_LENGTH) return { ok: false, error: 'too_long' }
   const refusal = await broadcastRefusal(args.leagueId, args.userId).catch((): 'forbidden' => 'forbidden')
-  if (refusal === 'imported') return { ok: false, error: 'imported' }
-  if (refusal) return { ok: false, error: 'forbidden' }
+  const imported = refusal === 'imported'
+  if (refusal === 'forbidden' || (imported && !(await canCommissionerAct(args.leagueId, args.userId, 'chat')))) {
+    return { ok: false, error: 'forbidden' }
+  }
+  if (imported && args.includePoll) return { ok: false, error: 'imported' }
 
   if (args.messageId) {
     const existing = await prisma.leagueChatMessage.findUnique({ where: { id: args.messageId }, select: { id: true } })
@@ -187,7 +187,7 @@ export async function postStoryline(args: {
     return args.messageId ? { ok: true, messageId: args.messageId, created: false, pollMessageId: null } : { ok: false, error: 'failed' }
   }
   try {
-    await defaultAfterPost(args.leagueId, args.userId)({
+    if (!imported) await defaultAfterPost(args.leagueId, args.userId)({
       messageId: created.id,
       body: text,
       metadata,
@@ -275,10 +275,7 @@ export async function runStorylineAutoPost(deps: SweepDeps = {}): Promise<AutoPo
     run.leagues += 1
     try {
       const s = readStorylineSettings(league.settings)
-      if (!isNativePlatform(league.platform)) {
-        run.refused += 1
-        continue
-      }
+
       const weeklyDue = isAutoPostDue(s, now)
       if (!weeklyDue && !s.offseasonAutoPostAt) {
         run.notDue += 1
@@ -339,7 +336,7 @@ export async function runStorylineAutoPost(deps: SweepDeps = {}): Promise<AutoPo
       const result = await post({
         leagueId: league.id, userId: s.enabledByUserId, text: hook.text, hook,
         matchupId: offseason ? null : hook.matchup?.matchupId ?? null,
-        includePoll: !offseason && s.includePoll, messageId, auto: true, historyKey: key,
+        includePoll: isNativePlatform(league.platform) && !offseason && s.includePoll, messageId, auto: true, historyKey: key,
       })
       if (!result.ok) {
         if (result.error === 'forbidden' || result.error === 'imported') run.refused += 1

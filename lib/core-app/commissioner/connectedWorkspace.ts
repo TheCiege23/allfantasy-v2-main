@@ -5,7 +5,6 @@ import type { Prisma } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
-import { listBroadcastLeagues } from '@/lib/commissioner/broadcastAccess'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { readReviewSignals } from './signalReads'
 import { object } from './parityWorkflow'
@@ -78,15 +77,14 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
     where: { jobName: WORKBOOK_READ_JOB, jobScope: workbookScope(leagueId, sheet, layout), status: 'success' },
     orderBy: { startedAt: 'desc' }, select: { completedAt: true },
   })).catch(() => null) : null
-  const [tournamentMembers, legacyMembers, zombieMembers, sheetMembers, developmentMembers] = await Promise.all([
+  const [tournamentMembers, legacyMembers, zombieMembers, sheetMembers] = await Promise.all([
     tournament ? prisma.tournamentLeague.findMany({ where: { tournamentId: tournament.tournamentId }, select: { leagueId: true } }) : [],
     legacy ? prisma.legacyTournamentLeague.findMany({ where: { tournamentId: legacy.tournamentId }, select: { leagueId: true } }) : [],
     zombie?.universeId ? prisma.zombieLeague.findMany({ where: { universeId: zombie.universeId }, select: { leagueId: true } }) : [],
     sheet && here.userId === userId ? prisma.league.findMany({
-      where: { userId, settings: { path: [SHEET_KEY], equals: sheet } }, select: { id: true },
+      where: { settings: { path: [SHEET_KEY], equals: sheet } }, select: { id: true },
     }) : [],
-    /devy|c2c|campus.to.canton/i.test([here.leagueType, here.leagueVariant].join(' '))
-      ? findDevelopmentLeagues(userId).catch(() => null) : [],
+
   ])
   const groups = [
     { key: 'survivor', label: 'Survivor and Exile Island', ids: exile ? [exile.mainLeagueId, exile.exileLeagueId] : [] },
@@ -140,7 +138,8 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
     workbook: here.userId === userId ? sheet : null,
     workbookLayout: here.userId === userId ? layout : null,
     workbookLastReadAt: (await lastWorkbookRead)?.completedAt?.toISOString() ?? null,
-    canEditWorkbook: here.userId === userId, partial: signals.partial || specialty === null || developmentMembers === null,
+    developmentLeague: /devy|c2c|campus.to.canton/i.test([here.leagueType, here.leagueVariant].join(' ')),
+    canEditWorkbook: here.userId === userId, partial: signals.partial || specialty === null,
     groups: groups.flatMap((group) => {
       const members = leagues.filter((league) => group.ids.includes(league.id)).map((league) => {
         const open = queue.filter((task) => task.leagueId === league.id)
@@ -155,16 +154,6 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
 
 export function workbookScope(leagueId: string, workbook: string, layout: typeof DEFAULT_WORKBOOK_LAYOUT) {
   return createHash('sha256').update(JSON.stringify([leagueId, workbook, layout])).digest('hex')
-}
-
-async function findDevelopmentLeagues(userId: string) {
-  const accessible = (await listBroadcastLeagues(userId)).map(({ id }) => id)
-  if (accessible.length === 0) return []
-  const [devy, campus] = await Promise.all([
-    prisma.devyLeague.findMany({ where: { leagueId: { in: accessible } }, select: { leagueId: true } }),
-    prisma.c2CLeague.findMany({ where: { leagueId: { in: accessible } }, select: { leagueId: true } }),
-  ])
-  return [...new Set([...devy, ...campus].map(({ leagueId }) => leagueId))]
 }
 
 /** Resolve a row only after rechecking the live relationship and the target league's write grant. */

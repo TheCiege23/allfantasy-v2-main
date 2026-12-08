@@ -51,6 +51,9 @@ const ES: Record<string, string> = {
     'Una vez por semana, la mejor historia se publica en el chat de la liga a la hora que elijas.',
   'Auto-post is available in AllFantasy leagues. For leagues on Sleeper/ESPN/etc., copy and paste the storyline into your league chat.':
     'La publicación automática está disponible en ligas de AllFantasy. Para ligas en Sleeper/ESPN/etc., copia y pega la historia en el chat de tu liga.',
+  'The top weekly story posts to this league’s AllFantasy chat at the time you choose.':
+    'La mejor historia semanal se publica en el chat de AllFantasy de esta liga a la hora que elijas.',
+  'Post to AllFantasy chat': 'Publicar en el chat de AllFantasy',
   'Include a prediction poll': 'Incluir una encuesta de predicción',
   Day: 'Día',
   Time: 'Hora',

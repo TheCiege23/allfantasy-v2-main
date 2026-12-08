@@ -106,13 +106,23 @@ export function HubOperations<P extends Panel>({ leagueId, panel, onUpdated }: {
   else if (data && panel === 'automationStatus') {
     const names: Record<string, string> = { parity: 'League rule settlement', storylines: 'Storyline auto-post', integrity: 'Integrity scan' }
     const statuses: Record<string, string> = { success: 'Complete', partial: 'Needs attention', failed: 'Failed', running: 'Running' }
+    const { scheduler, parity, storylines, integrity } = data as Panels['automationStatus']
+    const date = (value: Date | string) => <time dateTime={String(value)}>{new Date(value).toLocaleString(getAppIntlLocale())}</time>
     content = <>
-      <p>Most recent platform runs. Open the league’s tool to see its own results.</p>
-      <ul>{(data as Panels['automationStatus']).map(({ phase, last }) => <li key={phase}>
-        <strong>{names[phase] ?? phase}</strong> · {last ? <>{statuses[last.status] ?? last.status} · <time dateTime={String(last.completedAt ?? last.startedAt)}>
-          {new Date(last.completedAt ?? last.startedAt).toLocaleString(getAppIntlLocale())}
-        </time></> : 'No run recorded'}
-      </li>)}</ul>
+      <ul>
+        <li><strong>Rule decisions</strong> · {parity ? <>{parity.state === 'applied' ? 'Rule change applied.' : DECISIONS[parity.state]} {parity.season}{parity.state === 'poll' && parity.closesAt && <> · Closes {date(parity.closesAt)}</>}</> : 'No decision recorded for this league'}</li>
+        <li><strong>Storylines</strong> · {storylines.paused ? 'Paused across AllFantasy' : storylines.weekly && storylines.offseason
+          ? 'Weekly and offseason on' : storylines.weekly ? 'Weekly on' : storylines.offseason ? 'Offseason on' : 'Auto-post off'}
+          {storylines.lastPost ? <> · Last posted {date(storylines.lastPost.createdAt)}</> : ' · No automatic post yet'}</li>
+        <li><strong>Transaction patterns</strong> · {integrity.enabled ? 'Monitoring on' : 'Monitoring off'}
+          {integrity.lastScan ? <> · Last scanned {date(integrity.lastScan)}{integrity.newFlags != null && <> · {integrity.newFlags} new flags</>}</> : ' · No scan recorded yet'}</li>
+      </ul>
+      <details><summary>Platform scheduler</summary>
+        <ul>{scheduler.map(({ phase, last }) => <li key={phase}>
+          <strong>{names[phase] ?? phase}</strong> · {last ? <>{statuses[last.status] ?? last.status} · {date(last.completedAt ?? last.startedAt)}
+            {last.budgetStopped && ' · More work queued for a later run'}</> : 'No run recorded'}
+        </li>)}</ul>
+      </details>
     </>
   }
   else if (data && panel === 'integrity') {
@@ -171,7 +181,8 @@ function Activity({ data, busy, act }: { data: Panels['activity']; busy: boolean
 function Connections({ data, endpoint, act, busy }: { data: Panels['connected']; endpoint: string; act: (body: Record<string, string | number>) => Promise<void>; busy: boolean }) {
   const specialty = data.specialty
   return <>
-    {!data.groups.length && <p>Connect leagues to see their open commissioner work here.</p>}
+    {!data.groups.length && <p>{data.developmentLeague ? 'Link related Devy or Campus to Canton leagues to manage their prospect transitions together.' : 'Connect leagues to see their open commissioner work here.'}</p>}
+    <p><Link href="/commissioner-os/networks">Manage league networks</Link></p>
     {data.groups.map((group) => <section key={group.key}><h4>{group.label}</h4>
       <div className="af-ch-heatmap" role="region" aria-label={group.label} tabIndex={0}>
         <table><thead><tr><th scope="col">League</th><th scope="col">Needs you</th><th scope="col">Next task due</th></tr></thead>
@@ -257,7 +268,12 @@ function Parity({ data, busy, act, selectReplay }: { data: Panels['parity']; bus
         <button className="af-btn af-btn--ghost" disabled={busy} onClick={() => act('decline', advice.id)}>Decline for this season</button>
         <button className="af-btn af-btn--ghost" disabled={busy} onClick={() => act('poll', advice.id)}>Poll the league</button>
       </div>}
-    </> : !decision && !replay && <p>{data.supported ? 'No median-game recommendation is supported by the completed results yet.' : 'Median-game recommendations apply to AllFantasy head-to-head points leagues.'}</p>}
+    </> : !decision && !replay && !data.providerAdvice && <p>{data.supported ? 'No median-game recommendation is supported by the completed results yet.' : 'Median-game recommendations apply to AllFantasy head-to-head points leagues.'}</p>}
+    {data.providerAdvice && <section>
+      <h4>Median-game replay</h4>
+      <p>{data.providerAdvice.weeks} complete weeks from {data.providerAdvice.season} moved the average gap from {data.providerAdvice.headGap} to {data.providerAdvice.medianGap} percentage points versus all-play.</p>
+      <p>Use these results to discuss a rule on {String(data.providerAdvice.provider).toUpperCase()}. The provider manages its league rules.</p>
+    </section>}
     {replay && canOffer(replay) && <section>
       {replay.choices.length > 1 && <label>Compare a scoring proposal <select value={replay.id} disabled={busy}
         onChange={(event) => selectReplay(event.target.value)}>
