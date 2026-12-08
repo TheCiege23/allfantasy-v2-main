@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { Anchor, Clock3, LockKeyhole, Shield, Skull, Sparkles, X } from 'lucide-react'
-import { PlayerAvatar } from '@/components/league/native/screens/NativeScreenParts'
+import { PlayerAvatar } from '@/components/league/native/screens/PlayerAvatar'
 import type { PiratePlayerPresentation } from '@/lib/pirate/playerPresentation'
 import './pirate-identity.css'
 
