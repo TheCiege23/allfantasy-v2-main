@@ -58,3 +58,24 @@ describe('getNotificationsCenter sports news', () => {
     expect(data.rest[0].kind).toBe('all')
   })
 })
+
+
+describe('getNotificationsCenter weekly draft notices', () => {
+  it('opens the ordinary mock or the saved board within the notification’s own league', async () => {
+    const mock = '/mock-draft?leagueId=league-1'
+    const extra = { title: 'Your league mock has new inputs', leagueId: 'league-1' }
+    findMany.mockResolvedValueOnce([
+      stored('refresh', 'chimmy_mock_weekly', { actionHref: mock, notificationCategory: 'league_announcements' }, extra),
+      stored('board', 'chimmy_mock_weekly', { actionHref: mock + '&weekly=1' }, extra),
+      stored('wrong', 'chimmy_mock_weekly', { actionHref: '/mock-draft?leagueId=other&weekly=1' }, extra),
+      stored('no-scope', 'chimmy_mock_weekly', { actionHref: mock }),
+    ])
+    const data = await getNotificationsCenter({ userId: 'u1', issues: [] })
+    const byId = Object.fromEntries(data.rest.map((row) => [row.id, row]))
+    expect(byId.refresh.action).toEqual({ label: 'Open mock draft', href: mock, external: false })
+    expect(byId.refresh.category).toBe('league_announcements')
+    expect(byId.board.action).toEqual({ label: 'View weekly board', href: mock + '&weekly=1', external: false })
+    expect(byId.wrong.action?.href).toBe(mock)
+    expect(byId['no-scope'].action).toBeNull()
+  })
+})
