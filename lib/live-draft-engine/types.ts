@@ -103,6 +103,9 @@ export interface DraftSessionSnapshot {
     }>
     tradeRules: {
       allowOutbound: boolean
+      npcDraftTradingEnabled?: boolean
+      allowCounteroffers?: boolean
+      allowProactiveOffers?: boolean
       allowInbound: boolean
       blockAiToAi: boolean
       proposalCooldownSeconds: number

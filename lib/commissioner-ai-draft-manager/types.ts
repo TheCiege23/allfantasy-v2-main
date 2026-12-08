@@ -37,6 +37,8 @@ export const CommissionerTradeRulesSchema = z.object({
   acceptConfidenceMin: z.number().min(0).max(1),
   /** Opt-in: NPC/AI managers may send or accept draft pick trades (subject to route execution). */
   npcDraftTradingEnabled: z.boolean().optional(),
+  allowCounteroffers: z.boolean().optional(),
+  allowProactiveOffers: z.boolean().optional(),
 })
 
 export const CommissionerAiManagersBlobSchema = z.object({

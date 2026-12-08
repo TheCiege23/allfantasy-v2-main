@@ -91,7 +91,6 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
 
   const body = await req.json().catch(() => ({}))
   const existing = await getBlobForLeague(leagueId)
-  const mergedMeta = existing?._meta
 
   const tradeRulesRaw = body.tradeRules ?? {}
   const tradeParsed = CommissionerTradeRulesSchema.safeParse({ ...DEFAULT_TRADE_RULES, ...tradeRulesRaw })
@@ -105,8 +104,10 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
     aiStyle: AiStyleSchema.parse(t.aiStyle),
     tradeAggression: TradeAggressionSchema.parse(t.tradeAggression),
     active: Boolean(t.active),
-    allowOutbound: t.allowOutbound === undefined ? undefined : Boolean(t.allowOutbound),
-    allowInbound: t.allowInbound === undefined ? undefined : Boolean(t.allowInbound),
+    allowOutbound: typeof t.allowOutbound === 'boolean' ? t.allowOutbound
+      : existing?.assignments.find((row) => row.rosterId === String(t.teamId ?? t.rosterId ?? ''))?.allowOutbound,
+    allowInbound: typeof t.allowInbound === 'boolean' ? t.allowInbound
+      : existing?.assignments.find((row) => row.rosterId === String(t.teamId ?? t.rosterId ?? ''))?.allowInbound,
     npcDraftPersonality: t.npcDraftPersonality === undefined ? undefined : NpcDraftPersonalitySchema.parse(t.npcDraftPersonality),
     npcFavoriteTeamAbbr: t.npcFavoriteTeamAbbr === undefined ? undefined : String(t.npcFavoriteTeamAbbr).trim().toUpperCase().slice(0, 8),
   }))
@@ -120,14 +121,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
     return NextResponse.json({ error: validated.error }, { status: 400 })
   }
 
-  validated.blob._meta = mergedMeta
-
   try {
     await saveCommissionerAiManagers(leagueId, validated.blob)
   } catch (e: unknown) {
     const code = (e as { code?: string })?.code
     if (code === 'P2025') {
-      return NextResponse.json({ error: 'Create or open a draft session before assigning AI managers.' }, { status: 400 })
+      return NextResponse.json({ error: 'The draft changed while saving. Refresh and try again.' }, { status: 409 })
     }
     console.error('[commissioner-ai-managers PATCH]', e)
     return NextResponse.json({ error: 'Failed to save draft session' }, { status: 500 })

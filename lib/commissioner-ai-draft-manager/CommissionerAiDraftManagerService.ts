@@ -18,6 +18,8 @@ export interface AssignedAiTeamRow {
   aiStyle: string
   tradeAggression: string
   active: boolean
+  allowOutbound?: boolean
+  allowInbound?: boolean
   npcDraftPersonality?: string
   npcFavoriteTeamAbbr?: string
 }
@@ -58,6 +60,8 @@ export function buildApiResponse(
       aiStyle: a.aiStyle,
       tradeAggression: a.tradeAggression,
       active: true,
+      allowOutbound: a.allowOutbound,
+      allowInbound: a.allowInbound,
       npcDraftPersonality: a.npcDraftPersonality,
       npcFavoriteTeamAbbr: a.npcFavoriteTeamAbbr,
     }))
@@ -111,20 +115,28 @@ export async function validateAndMergeAssignments(
   return { ok: true, blob: parsed.data }
 }
 
-export async function saveCommissionerAiManagers(leagueId: string, blob: CommissionerAiManagersBlob): Promise<void> {
+export async function saveCommissionerAiManagers(
+  leagueId: string,
+  blob: CommissionerAiManagersBlob,
+  proposal?: { rosterId: string; round: number; now: Date },
+): Promise<void> {
   // `leagueId` is no longer unique on DraftSession, so resolve the league's current draft
   // first and write to that row by id. Absent session still throws, as the previous
   // `update({ where: { leagueId } })` did.
   const session = await prisma.draftSession.findFirst({
     where: { leagueId },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
-    select: { id: true },
+    select: { id: true, version: true, commissionerAiManagers: true },
   })
   if (!session) throw new Error(`No draft session for league ${leagueId}`)
+  const current = parseCommissionerAiManagers(session.commissionerAiManagers)
+  // A throttle write must not restore permissions changed in the commissioner panel.
+  const next = proposal ? withUpdatedProposalThrottle(current, proposal.rosterId, proposal.round, proposal.now)
+    : { ...blob, _meta: current._meta }
   await prisma.draftSession.update({
-    where: { id: session.id },
+    where: { id: session.id, version: session.version },
     data: {
-      commissionerAiManagers: blob as object,
+      commissionerAiManagers: next as object,
       version: { increment: 1 },
     },
   })
@@ -148,6 +160,7 @@ export function canAiProposeTrade(params: {
   proposerRosterId: string
   receiverRosterId: string
   now: Date
+  kind?: 'counter'
 }): { allowed: boolean; reason?: string } {
   const b = normalizeBlob(params.blob)
   const rules = { ...DEFAULT_TRADE_RULES, ...b.tradeRules }
@@ -156,11 +169,11 @@ export function canAiProposeTrade(params: {
   if (rules.blockAiToAi && isRosterAiControlled(b, params.receiverRosterId)) {
     return { allowed: false, reason: 'Chimmy teams cannot trade pick proposals with each other.' }
   }
-  if (!rules.allowOutbound) {
+  if (params.kind === 'counter' ? rules.allowCounteroffers !== true : !rules.allowOutbound) {
     return { allowed: false, reason: 'Chimmy outbound trades are disabled for this draft.' }
   }
   const assign = getAssignmentForRoster(b, params.proposerRosterId)
-  if (assign?.allowOutbound === false) {
+  if (params.kind !== 'counter' && assign?.allowOutbound === false) {
     return { allowed: false, reason: 'This Chimmy team has outbound trades disabled.' }
   }
   if (assign?.tradeAggression === 'none') {

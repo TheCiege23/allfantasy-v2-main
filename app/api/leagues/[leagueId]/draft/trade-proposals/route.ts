@@ -22,7 +22,6 @@ import {
   isRosterAiControlled,
   maybeAutoRespondToTradeProposal,
   parseCommissionerAiManagers,
-  withUpdatedProposalThrottle,
   saveCommissionerAiManagers,
 } from '@/lib/commissioner-ai-draft-manager'
 import { sendPrivateTradeAIDM } from '@/lib/trade-ai-dm/TradeAIDMService'
@@ -247,8 +246,7 @@ export async function POST(
 
   if (isRosterAiControlled(aiBlob, myRosterId)) {
     try {
-      const nextBlob = withUpdatedProposalThrottle(aiBlob, myRosterId, currentRound, new Date())
-      await saveCommissionerAiManagers(leagueId, nextBlob)
+      await saveCommissionerAiManagers(leagueId, aiBlob, { rosterId: myRosterId, round: currentRound, now: new Date() })
     } catch (e) {
       console.error('[trade-proposals AI throttle]', e)
     }
