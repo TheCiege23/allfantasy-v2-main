@@ -16,6 +16,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { isScopedRosterReviewQuestion } from '@/lib/chimmy/rosterReviewIntent'
 import { resolveChimmyIntentRoute } from '@/lib/ai/chimmyIntentRouter'
+import { buildNflPrimetimeAnswer, hasNflPrimetimeName } from '@/lib/chimmy/nflPrimetimeScore'
 import { DEFAULT_WORLD_CUP_SCORING } from '@/lib/world-cup/worldCupBracketBuilder'
 import { findPlayerByName, getValueTier } from '@/lib/fantasycalc'
 // BUG-1: read the league instead of guessing from the question. `leagueValueFormat` is a pure
@@ -417,6 +418,7 @@ function resolveNflTeamForWeather(message: string): { abbrev: string; label: str
 }
 
 function resolveSportFromMessage(message: string): string | null {
+  if (hasNflPrimetimeName(message)) return 'NFL'
   for (const item of SPORT_ALIASES) {
     if (item.pattern.test(message)) return item.sport
   }
@@ -1312,6 +1314,9 @@ export async function tryDeterministicAnswerDetailed(
    * prefix, which is the right tool when all you have is a string; here reliability is known
    * structurally, so say it directly and do not make a second mechanism re-derive it.
    */
+  const primetime = await buildNflPrimetimeAnswer(message, safeLocale)
+  if (primetime) return answer(primetime)
+
   const currentGames = await buildCurrentGamesAnswer(message, safeLocale)
   if (currentGames) {
     return currentGames.reliable ? answer(currentGames.text) : refusal(currentGames.text)
