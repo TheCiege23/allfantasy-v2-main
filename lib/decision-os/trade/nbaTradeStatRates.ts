@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { normalizeNbaGameStats } from '@/lib/scoring-runtime/dailySportStatNormalization'
+import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 
 const labels: Record<string, string> = {
   nba_ejections: 'ejections',
@@ -37,6 +38,48 @@ export function readNbaTradeGameStat(payload: unknown, key: string, official: bo
   return stats[key] ?? 0
 }
 
+const teamResultKeys = new Set(['nba_wins', 'nba_losses'])
+
+type Appearance = {
+  gameId: string
+  gameDate: Date | null
+  season: number
+  source: string | null
+  team: string | null
+  opponent: string | null
+  statPayload: unknown
+}
+
+type FinalScore = {
+  externalId: string
+  startTime: Date | null
+  season: number | null
+  homeTeam: string
+  awayTeam: string
+  homeScore: number | null
+  awayScore: number | null
+}
+
+/** Match a provider's regular-season final to an actual appearance for the same two teams and day. */
+export function readNbaAppearanceWin(appearance: Appearance, final: FinalScore | undefined): number | undefined {
+  const officialWin = readNbaTradeGameStat(appearance.statPayload, 'nba_wins', appearance.source === 'nba_official_live')
+  const officialLoss = readNbaTradeGameStat(appearance.statPayload, 'nba_losses', appearance.source === 'nba_official_live')
+  if ((officialWin === 0 && officialLoss === 1) || (officialWin === 1 && officialLoss === 0)) return officialWin
+
+  if (!final || final.externalId !== appearance.gameId || final.season !== appearance.season ||
+      !appearance.gameDate || easternCalendarDay(final.startTime)?.getTime() !== appearance.gameDate.getTime() ||
+      final.homeScore == null || final.awayScore == null || !Number.isSafeInteger(final.homeScore) ||
+      !Number.isSafeInteger(final.awayScore) || Math.min(final.homeScore, final.awayScore) <= 0 ||
+      final.homeScore === final.awayScore) return undefined
+  const home = appearance.team === final.homeTeam && appearance.opponent === final.awayTeam
+  const away = appearance.team === final.awayTeam && appearance.opponent === final.homeTeam
+  if (home === away) return undefined
+  // A team result cannot be credited to a DNP or a row with unknown participation.
+  const minutes = normalizeNbaGameStats(appearance.statPayload).stats.min
+  if (minutes === undefined || minutes <= 0) return undefined
+  return Number(home ? final.homeScore > final.awayScore : final.awayScore > final.homeScore)
+}
+
 export async function loadObservedNbaTradeRates(
   ids: string[],
   season: number,
@@ -48,13 +91,27 @@ export async function loadObservedNbaTradeRates(
   const games = await prisma.playerGameStat.findMany({
     where: {
       sportType: 'NBA', playerId: { in: ids }, season: { in: [season, season - 1] },
-      gameDate: { lt: new Date(now.toISOString().slice(0, 10)) },
+      gameDate: { lt: easternCalendarDay(now) ?? now },
       source: { in: ['nba_official_live', 'rolling_insights_live'] },
       normalizedStatMap: { path: ['seasonType'], equals: 'regular' },
     },
-    select: { playerId: true, season: true, source: true, statPayload: true },
+    select: {
+      playerId: true, season: true, gameId: true, gameDate: true, source: true, team: true, opponent: true, statPayload: true,
+    },
     orderBy: [{ gameDate: 'desc' }, { gameId: 'asc' }],
   }).catch(() => [])
+  const needsResults = rules.some(({ key }) => teamResultKeys.has(key))
+  const finals = needsResults && games.length ? await prisma.sportsGame.findMany({
+    where: {
+      sport: 'NBA', source: 'rolling_insights', season: { in: [season, season - 1] }, seasonType: 'regular',
+      externalId: { in: [...new Set(games.map((game) => game.gameId))] },
+      status: { in: ['final', 'completed'] }, startTime: { lt: now },
+    },
+    select: {
+      externalId: true, startTime: true, season: true, homeTeam: true, awayTeam: true, homeScore: true, awayScore: true,
+    },
+  }).catch(() => []) : []
+  const scoreById = new Map(finals.map((final) => [final.externalId, final]))
   const byPlayer = new Map<string, Map<number, Array<typeof games[number]>>>()
   for (const game of games) {
     const seasons = byPlayer.get(game.playerId) ?? new Map<number, Array<typeof game>>()
@@ -68,9 +125,15 @@ export async function loadObservedNbaTradeRates(
     const stats: Record<string, number> = {}
     for (const { key } of rules) {
       for (const year of [season, season - 1]) {
-        const values = (seasons.get(year) ?? []).filter((game) => !key.startsWith('nba_') || game.source === 'nba_official_live')
+        const teamResult = teamResultKeys.has(key)
+        const values = (seasons.get(year) ?? [])
+          .filter((game) => teamResult || !key.startsWith('nba_') || game.source === 'nba_official_live')
           .slice(0, minGames)
-          .map((game) => readNbaTradeGameStat(game.statPayload, key, game.source === 'nba_official_live'))
+          .map((game) => {
+            if (!teamResult) return readNbaTradeGameStat(game.statPayload, key, game.source === 'nba_official_live')
+            const win = readNbaAppearanceWin(game, scoreById.get(game.gameId))
+            return win === undefined || key === 'nba_wins' ? win : 1 - win
+          })
         if (values.length < minGames || values.some((value) => value === undefined)) continue
         stats[key] = values.reduce<number>((sum, value) => sum + (value ?? 0), 0) / values.length
         break
