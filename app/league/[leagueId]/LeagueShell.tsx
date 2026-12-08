@@ -2806,7 +2806,9 @@ function LeagueTabRouter({
        * "What's next?" leads League Home for every format: the phase in plain English, act-or-wait,
        * who the league is waiting on and the deadline (components/league/whats-next/WhatsNextPanel).
        */
-      const whatsNext = (
+      const pirate = importedWhatsNext == null &&
+        (selectedLeague.leagueType === 'pirate' || selectedLeague.leagueVariant === 'pirate')
+      const whatsNext = pirate ? <PirateWeekSummary leagueId={leagueId} onSelectTab={onSelectTab} /> : (
         <WhatsNextPanel
           league={selectedLeague}
           userId={viewerUserId}
@@ -2832,8 +2834,7 @@ function LeagueTabRouter({
        */
       const imported = importedWhatsNext != null
       const stakesFormat = imported ? null : stakesFormatFor(selectedLeague)
-      const plainRedraft = isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null
-      const pirate = !imported && (selectedLeague.leagueType === 'pirate' || selectedLeague.leagueVariant === 'pirate')
+      const plainRedraft = !pirate && isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null
       return oneLeagueHome(
         <NflRedraftLeagueHomeDashboard
           league={selectedLeague}
@@ -2850,7 +2851,7 @@ function LeagueTabRouter({
           imported={imported}
           formatRows={tabDefs.filter((item) => SIMPLE_HOME_FORMAT_TABS.has(item.id))}
           formatSlot={stakesFormat ? <LeagueStakesCard leagueId={leagueId} format={stakesFormat} onSelectTab={onSelectTab} /> : null}
-          nextSlot={pirate ? <PirateWeekSummary leagueId={leagueId} onSelectTab={onSelectTab} /> : plainRedraft && !imported ? undefined : whatsNext}
+          nextSlot={plainRedraft && !imported ? undefined : whatsNext}
         />,
       )
     }

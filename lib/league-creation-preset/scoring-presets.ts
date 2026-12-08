@@ -106,6 +106,7 @@ function ncaafPreset(
       !ctx.idpSelected &&
       [
         'redraft',
+        'pirate',
         'dynasty',
         'keeper',
         'best_ball',
