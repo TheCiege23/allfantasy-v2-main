@@ -76,7 +76,7 @@ export async function GET(
   if (!isCommissioner && !(await canAccessLeague(leagueId, session.user.id))) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
-  const search = req.nextUrl.searchParams
+  const search = new URL(req.url).searchParams
   const activeSpecialMode = activeSpecialRookieOrder(league.settings)
   const liveSeason = Number(search.get('liveSeason'))
   if (liveSeason > 0 && Number.isInteger(liveSeason) && isNativePlatform(league.platform)) {
