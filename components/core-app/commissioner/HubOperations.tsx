@@ -9,6 +9,7 @@ import type { YahooArchiveCursor } from '@/lib/integrity/scanImportedTrades'
 import type { readCommissionerAutomationStatus } from '@/lib/core-app/commissioner/automationStatus'
 import { CommissionerValueComparison } from './CommissionerValueComparison'
 import type { readActivityCalendar } from '@/lib/core-app/commissioner/activityCalendarReads'
+import { commissionerHubHref } from '@/lib/core-app/commissioner/hubLinks'
 import type { readConnectedWorkspace } from '@/lib/core-app/commissioner/connectedWorkspace'
 import type { readParityPositionReplay, readParityWorkflow } from '@/lib/core-app/commissioner/parityWorkflowService'
 import { AdvancementPanel } from '@/app/tournament-hub/[tournamentId]/AdvancementPanel'
@@ -182,12 +183,13 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
   const specialty = data.specialty
   return <>
     {!data.groups.length && <p>{data.developmentLeague ? 'Link related Devy or Campus to Canton leagues to manage their prospect transitions together.' : 'Connect leagues to see their open commissioner work here.'}</p>}
-    <p><Link href="/commissioner-os/networks">Manage league networks</Link></p>
+    <p><Link href="/commissioner-os/networks">Manage league groups</Link></p>
     {data.groups.map((group) => <section key={group.key}><h4>{group.label}</h4>
       <div className="af-ch-heatmap" role="region" aria-label={group.label} tabIndex={0}>
         <table><thead><tr><th scope="col">League</th><th scope="col">Needs you</th><th scope="col">Next task due</th></tr></thead>
           <tbody>{group.members.map((league) => <tr key={league.id}>
-            <th scope="row"><Link href={'/core/commissioner?league=' + encodeURIComponent(league.id)}>{league.name || 'League'}</Link></th>
+            {/* Tournament feeder leagues are excluded from the cross-league picker. */}
+            <th scope="row"><Link href={group.key === 'tournament' ? commissionerHubHref(league.id) : '/core/commissioner?league=' + encodeURIComponent(league.id)}>{league.name || 'League'}</Link></th>
             <td>{league.next ? <Link href={league.next}>{league.pending} to review</Link> : data.partial ? 'Unavailable' : 'Clear'}</td>
             <td>{league.nextDue ? <time dateTime={league.nextDue}>{new Date(league.nextDue).toLocaleDateString(getAppIntlLocale())}</time> : '—'}</td>
           </tr>)}</tbody>
@@ -222,7 +224,6 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
     </details>}
     {data.tournamentId && <details><summary>Review tournament advancement</summary><AdvancementPanel tournamentId={data.tournamentId} /></details>}
     {data.zombieRenewal && <details><summary>Review Zombie promotions and renewal</summary><ZombieUniverseRenewalPanel {...data.zombieRenewal} /></details>}
-    <p><Link href="/commissioner-os/networks">Manage league groups, including Devy and C2C</Link></p>
     {data.canEditWorkbook && <form onSubmit={(event) => {
       event.preventDefault()
       const fields = new FormData(event.currentTarget)
