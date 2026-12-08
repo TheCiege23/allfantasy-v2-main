@@ -1436,13 +1436,13 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     ? getPublicSportsEvent(message)
     : null
   const initialIntent = classifyPecrIntent(message)
-  const leagueGroundingRequired = !portfolioReport && !publicSportsEvent && requiresLeagueGrounding({
+  const leagueGroundingRequired = !portfolioReport && requiresLeagueGrounding({
     message,
     intent: initialIntent,
     source,
     teamId: teamId ?? undefined,
     insightType,
-  })
+  }) && !publicSportsEvent
 
   let accessibleLeaguesForUser: Array<{ id: string; teams: Array<{ ownerName: string; teamName: string }> }> = []
   if (leagueGroundingRequired && !leagueId) {
@@ -1862,9 +1862,9 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
       }
       if (mayCharge || searchIncluded) {
         const { answerSportsQuestionFromSearch } = await import('@/lib/ai/liveSportsAnswer')
-        const searched = await (deterministic.publicEvent
-          ? answerSportsQuestionFromSearch(message, { event: deterministic.publicEvent, locale: requestLocale })
-          : answerSportsQuestionFromSearch(message)
+        const searched = await answerSportsQuestionFromSearch(
+          message,
+          deterministic.publicEvent ? { event: deterministic.publicEvent, locale: requestLocale } : undefined,
         ).catch(() => null)
 
         if (searched) {
