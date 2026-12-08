@@ -1,4 +1,5 @@
 import 'server-only'
+import { tournamentRotoLineupSchema, tournamentRotoPeriodSchema } from './seasonMlbRoto'
 import { z } from 'zod'
 import { seasonStatBatchSchema, scoreSeasonCanonicalStats, mapSeasonRiNbaStats, type SeasonStatBatch } from './seasonStatAdapter'
 import { seasonMatchupScheduleSchema, suggestSeasonRoundRobin, validateSeasonMatchupSchedule, deriveSeasonMatchupOutcomes, type SeasonMatchupSchedule } from './seasonMatchupPolicy'
@@ -598,14 +599,17 @@ const liveScoreSchema = z.object({
   revision: z.number().int().positive(),
   previousDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   proof: z.discriminatedUnion('source', [
-    z.object({ source: z.literal('verified_provider'), evidenceHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+    z.object({ source: z.literal('verified_provider'), evidenceHash: z.string().regex(/^[a-f0-9]{64}$/), roto: tournamentRotoPeriodSchema.optional(), rotoLineup: tournamentRotoLineupSchema.optional() }).strict(),
     z.object({ source: z.literal('reviewed_opening'), evidenceHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
-    z.object({ source: z.literal('approved_correction'), caseId: id }).strict(),
+    z.object({ source: z.literal('approved_correction'), caseId: id, roto: tournamentRotoPeriodSchema.optional(), rotoLineup: tournamentRotoLineupSchema.optional() }).strict(),
   ]),
   scores: z.array(z.object({ rosterId: id, points: z.number().finite() }).strict()).min(1),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict()
 type LiveScore = z.infer<typeof liveScoreSchema>
+export function seasonRotoProof(proof: LiveScore['proof']) {
+  return proof.source === 'reviewed_opening' ? undefined : proof.roto
+}
 type LiveBinding = Pick<LiveScore, 'manifestHash' | 'stage' | 'period'>
 
 export function seasonLiveScoreTarget(leagueId: string, period: number) {
@@ -650,7 +654,11 @@ export async function persistSeasonLiveScore(
     .sort((a, b) => a.rosterId.localeCompare(b.rosterId))
   const key = target(leagueId, period)
   const prior = (await readSeasonLiveScores(tx, [leagueId], [period], manifestHash, stage)).get(key)
-  if (prior && seasonContractHash(prior.scores) === seasonContractHash(scores)) return prior
+  if (prior && seasonContractHash({ scores: prior.scores, roto: seasonRotoProof(prior.proof) }) ===
+    seasonContractHash({ scores, roto: seasonRotoProof(proof) })) return prior
+  if (prior && seasonRotoProof(prior.proof)?.preset !== seasonRotoProof(proof)?.preset) {
+    throw new Error('A tournament correction must keep the verified scoring format.')
+  }
   if (!!prior !== (proof.source === 'approved_correction')) throw new Error('An official tournament score can only change through approved recovery.')
   const revision = (prior?.revision ?? 0) + 1
   const payload = { version: 1, stage, period, revision, manifestHash, scores, proof, previousDigest: prior?.digest ?? null } as const

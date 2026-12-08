@@ -15,7 +15,7 @@ const receiptAction = (sport: GameLineupSport) => 'season_' + sport.toLowerCase(
 
 export function tournamentGameLineupSport(sport: string, tournamentId: string): GameLineupSport | null {
   if (!tournamentId) return null
-  if (sport === 'MLB' && process.env.TOURNAMENT_MLB_LOCK_EVIDENCE_TOURNAMENT_ID === tournamentId) return 'MLB'
+  if (sport === 'MLB') return 'MLB'
   if (sport === 'NHL' && process.env.TOURNAMENT_NHL_LOCK_EVIDENCE_TOURNAMENT_ID === tournamentId) return 'NHL'
   return null
 }
@@ -121,7 +121,8 @@ export async function readTournamentGameLineups(db: PrismaClient, scope: Tournam
 
 
 export function editableTournamentGameSport(league: { sport: string | null; lifecycleState: string; settings: unknown }) {
-  const settings = league.settings as { seasonTournament?: { tournamentId?: string } } | null
+  const settings = league.settings as { seasonTournament?: { tournamentId?: string }; lineupSettings?: { lock?: string } } | null
+  if (league.sport === 'MLB' && settings?.lineupSettings?.lock !== 'individual_game') return null
   return league.lifecycleState === 'in_season'
     ? tournamentGameLineupSport(league.sport ?? '', settings?.seasonTournament?.tournamentId ?? '')
     : null

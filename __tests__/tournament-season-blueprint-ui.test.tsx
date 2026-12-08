@@ -31,6 +31,18 @@ describe('tournament planner interface', () => {
     expect(screen.queryByRole('option', { name: 'PPR' })).not.toBeInTheDocument()
   })
 
+  it('offers MLB roto and explains the round reset using MLB scoring labels', () => {
+    const config = { ...defaultKbiSeasonBlueprint(36, 'MLB'), name: 'MLB roto rehearsal' }
+    config.rules = defaultSeasonRules('MLB', 'standard')
+    render(<SeasonTournamentPlanner saved={savedPlan(buildSeasonBlueprint(config))} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit tournament rules' }))
+    fireEvent.change(screen.getByLabelText('Scoring'), { target: { value: 'mlb_5x5_roto' } })
+    expect(screen.getByLabelText('Scoring')).toHaveValue('mlb_5x5_roto')
+    expect(screen.getByText(/Category totals accumulate within each round/)).toBeInTheDocument()
+    expect(screen.getByText('Roto categories and positional roster')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/First tiebreaker after stage points/)).not.toBeInTheDocument()
+  })
+
   it('does not ignore league names typed before saving', () => {
     render(<SeasonTournamentPlanner />)
     fireEvent.change(screen.getByLabelText('Tournament name'), { target: { value: 'NBA Cup' } })

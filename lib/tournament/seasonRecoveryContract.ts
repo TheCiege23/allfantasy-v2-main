@@ -4,7 +4,10 @@ const score = z.number().finite().min(-1_000_000).max(1_000_000).refine(value =>
   Math.abs(value * 10_000 - Math.round(value * 10_000)) < 0.00001, 'Use up to four decimal places.')
 export const recoveryReason = z.string().trim().min(1).max(500)
 export const recoveryId = z.string().trim().min(1).max(200)
-export const scoreCorrectionSchema = z.object({ matchupId: recoveryId, homeScore: score, awayScore: score }).strict()
+export const scoreCorrectionSchema = z.union([
+  z.object({ matchupId: recoveryId, homeScore: score, awayScore: score }).strict(),
+  z.object({ matchupId: recoveryId, mode: z.literal('roto') }).strict(),
+])
 export type ScoreCorrection = z.infer<typeof scoreCorrectionSchema>
 export type RecoveryResolution = 'apply' | 'retain' | 'reopen' | 'reissue'
 export type RecoveryImpact = {
@@ -29,8 +32,8 @@ export type RecoveryCase = {
   impact: RecoveryImpact
 } & (
   { kind: 'withdrawal'; manager: string; replacement?: string } |
-  { kind: 'correction'; matchupId: string; period: number; home: string; away: string | null; before: [number, number]; after: [number, number] }
+  { kind: 'correction'; matchupId: string; period: number; home: string; away: string | null; before: [number, number]; after: [number, number]; rotoLeague?: string }
 )
 export type RecoveryMatch = {
-  id: string; leagueName: string; home: string; away: string | null; homeScore: number; awayScore: number
+  id: string; leagueId: string; leagueName: string; home: string; away: string | null; homeScore: number; awayScore: number
 }

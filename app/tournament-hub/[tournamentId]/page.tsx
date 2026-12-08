@@ -120,7 +120,7 @@ export default async function TournamentHubPage({
         <details className="rounded-2xl border px-4" style={{ borderColor: 'var(--border)' }}>
           <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{es ? 'Integridad y recuperación' : 'Integrity and recovery'}</summary>
           <div className="space-y-4 pb-4">
-            <SeasonRecoveryPanel tournamentId={tournamentId} isOwner={blueprint.isOwner} />
+            <SeasonRecoveryPanel tournamentId={tournamentId} isOwner={blueprint.isOwner} roto={!!blueprint.config.mlbRoto} />
             <SeasonIntegrityPanel tournamentId={tournamentId} />
           </div>
         </details>

@@ -158,7 +158,7 @@ async function throughTournamentHub(tournamentId: string, owner: string, now: Da
   const view = async () => <>
     <SeasonRoomOperations view={(await loadSeasonRoomOperations(tournamentId, owner))!}
       initialRoomKey={url.searchParams.get('room') ?? undefined} initialStage={Number(url.searchParams.get('stage')) || undefined} />
-    <SeasonRecoveryPanel tournamentId={tournamentId} isOwner />
+    <SeasonRecoveryPanel tournamentId={tournamentId} isOwner roto={Boolean((await loadSeasonBlueprint(tournamentId, owner))?.config.mlbRoto)} />
     {reportId && <SeasonReportsPanel tournamentId={tournamentId} initialReportId={reportId} />}
   </>
   let pendingRefresh = Promise.resolve()
@@ -495,24 +495,30 @@ export async function verifyLateFixtureCorrection(
 
 export async function verifyFixtureCorrectionReview(
   tournamentId: string, owner: string, at: Date,
-  { matchupId, period, homeScore, awayScore, entering, leaving, resolution, staff }: {
-    matchupId: string; period: number; homeScore: number; awayScore: number; entering: string; leaving?: string
+  { matchupId, period, homeScore, awayScore, entering, leaving, resolution, staff, roto = false, staleCorrection, onMovement }: {
+    matchupId: string; period: number; homeScore?: number; awayScore?: number; entering: string; leaving?: string; roto?: boolean
     resolution: 'apply' | 'reissue' | 'retain'; staff?: string
+    staleCorrection?: () => Promise<() => Promise<unknown>>
+    onMovement?: (entering: string[], leaving: string[]) => void
   },
 ) {
   let reviewedLeaving = ''
   await throughTournamentHub(tournamentId, owner, at, async ({ screen, fireEvent, click, waitFor }) => {
-    await click(await screen.findByText('Review a finalized matchup'))
+    await click(await screen.findByText(roto ? 'Review a roto correction' : 'Review a finalized matchup'))
     fireEvent.change(screen.getByLabelText('Scoring period'), { target: { value: String(period) } })
-    await click(screen.getByRole('button', { name: 'Load finalized matchups' }))
-    fireEvent.change(await screen.findByLabelText('Finalized matchup'), { target: { value: matchupId } })
-    fireEvent.change(screen.getByLabelText('Corrected home score'), { target: { value: String(homeScore) } })
-    fireEvent.change(screen.getByLabelText('Corrected away score'), { target: { value: String(awayScore) } })
+    await click(screen.getByRole('button', { name: roto ? 'Load finalized leagues' : 'Load finalized matchups' }))
+    fireEvent.change(await screen.findByLabelText(roto ? 'Finalized league' : 'Finalized matchup'), { target: { value: matchupId } })
+    if (!roto) {
+      fireEvent.change(screen.getByLabelText('Corrected home score'), { target: { value: String(homeScore) } })
+      fireEvent.change(screen.getByLabelText('Corrected away score'), { target: { value: String(awayScore) } })
+    }
     fireEvent.change(screen.getByLabelText('Correction reason'), { target: { value: 'Compare the revised box score with the published standings.' } })
-    await click(screen.getByRole('button', { name: 'Open correction review' }))
+    await click(screen.getByRole('button', { name: roto ? 'Preview roto correction' : 'Open correction review' }))
     const impact = (await screen.findByText(/changed seeds/)).textContent
-    expect(impact).toContain('Entering · ' + entering)
+    const reviewedEntering = impact?.match(/Entering · (.+?)\.(?: Leaving|$)/)?.[1]?.split(', ') ?? []
+    expect(reviewedEntering).toContain(entering)
     reviewedLeaving = impact?.match(/Leaving · (.+)\.$/)?.[1] ?? ''
+    onMovement?.(reviewedEntering, reviewedLeaving.split(', '))
     expect(reviewedLeaving).toBeTruthy()
     if (leaving) expect(reviewedLeaving).toBe(leaving)
     const apply = screen.queryByRole('button', { name: 'Apply reviewed correction' })
@@ -526,6 +532,14 @@ export async function verifyFixtureCorrectionReview(
       harness.viewer = staff
       try { expect((await reissueCase()).status).toBe(404) }
       finally { harness.viewer = owner }
+    }
+    if (staleCorrection) {
+      const restore = await staleCorrection()
+      try {
+        const response = await reissueCase()
+        expect(response.status).toBe(409)
+        expect(await response.json()).toMatchObject({ error: expect.stringContaining('category totals changed since review') })
+      } finally { await restore() }
     }
     if (resolution === 'retain') {
       expect(await screen.findByText(/a draft pick has already been saved/)).toBeTruthy()
@@ -550,7 +564,7 @@ export async function verifyFixtureCorrectionReview(
 }
 
 export async function verifyFixtureCorrectedStandings(
-  tournamentId: string, owner: string, at: Date, reportId: string, entering: string, leaving: string, correctedScore: number,
+  tournamentId: string, owner: string, at: Date, reportId: string, entering: string, leaving: string, correctedScore: number, roto = false,
 ) {
   await throughTournamentHub(tournamentId, owner, at, async ({ screen, within }) => {
     const report = screen.getByRole('region', { name: 'Standings report archive' })
@@ -560,9 +574,9 @@ export async function verifyFixtureCorrectedStandings(
     expect(within(table).getAllByRole('rowheader')).toHaveLength(36)
     const inRow = within(table).getByRole('rowheader', { name: entering }).closest('tr')!
     const outRow = within(table).getByRole('rowheader', { name: leaving }).closest('tr')!
-    expect(inRow.cells[5]!.textContent?.split(' / ')[0]).toBe(String(correctedScore))
-    expect(inRow.cells[7]!.textContent).toMatch(/^Advanced/)
-    expect(outRow.cells[7]!.textContent).toMatch(/^Eliminated/)
+    expect(inRow.cells[roto ? 4 : 5]!.textContent?.split(' / ')[0]).toBe(String(correctedScore))
+    expect(inRow.cells[roto ? 5 : 7]!.textContent).toMatch(/^Advanced/)
+    expect(outRow.cells[roto ? 5 : 7]!.textContent).toMatch(/^Eliminated/)
     expect(within(inRow).getByRole('rowheader').querySelector('img')).toBeTruthy()
     expect(within(report).getByText('League chat delivery · 3/3 rooms')).toBeTruthy()
   }, undefined, reportId)

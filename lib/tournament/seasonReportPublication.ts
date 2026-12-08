@@ -161,8 +161,8 @@ export async function publishSeasonStageReports(tx: Prisma.TransactionClient, in
       if (division && divisionRank !== null) byDivision.set(division, divisionRank)
       const base = {
         entrantId: row.id, leagueId: row.leagueId, manager: row.displayName, rank, leagueRank, divisionRank, seedMovement: row.seedMovement,
-        weekPoints: weekly?.points ?? null, weekAgainst: weekly?.played ? weekly.against : null,
-        pointsFor: row.pointsFor, pointsAgainst: scores.length ? sum(scores.filter(score => score.played).map(score => score.against)) : null,
+        weekPoints: weekly?.rotoTotal ?? weekly?.points ?? null, weekAgainst: weekly?.played ? weekly.against : null,
+        pointsFor: row.pointsFor, pointsAgainst: !manifest.config.mlbRoto && scores.length ? sum(scores.filter(score => score.played).map(score => score.against)) : null,
         wins: row.matchRecord?.wins ?? scores.filter(score => score.wins === 1).length,
         losses: row.matchRecord?.losses ?? scores.filter(score => score.played && score.wins === 0).length,
         ties: row.matchRecord?.ties ?? scores.filter(score => score.wins === 0.5).length,
@@ -172,8 +172,9 @@ export async function publishSeasonStageReports(tx: Prisma.TransactionClient, in
       if (pointsFinal) {
         const champion = titleWeek && final ? pointsDecision?.championId : undefined
         const wonTiebreaker = champion === row.id && row.pointsFor === board.rows[1]?.pointsFor
+        const scoringLabel = manifest.config.mlbRoto ? 'championship roto points' : 'championship points'
         return { ...withImage, standing: champion ? champion === row.id ? 'Champion' : 'Eliminated' : 'Alive',
-          reason: wonTiebreaker ? 'Championship tiebreaker' : champion ? 'Final championship points' : 'Ranked by championship points' }
+          reason: wonTiebreaker ? 'Championship tiebreaker' : (champion ? 'Final ' : 'Ranked by ') + scoringLabel }
       }
       if (!bracket) {
         const bubble = kbiProjection?.bubble.get(row.id)
@@ -216,6 +217,7 @@ export async function publishSeasonStageReports(tx: Prisma.TransactionClient, in
     const data: SeasonReportSnapshot = {
       schemaVersion: 1, stage, period, revision, status: final && input.reviseFrom === undefined ? 'final' : previous || input.reviseFrom !== undefined ? 'corrected' : 'provisional',
       ...(final && input.reviseFrom !== undefined ? { official: true } : {}),
+      ...(manifest.config.mlbRoto ? { scoringMode: 'mlb_roto' } : {}),
       previousId: previous?.id ?? null, decisionId, tournamentName: manifest.config.name, manifestHash: manifest.manifestHash,
       contentHash, leagues, rows,
     }

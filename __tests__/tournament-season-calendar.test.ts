@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { completeConfig } from './helpers/seasonTournamentFixture'
+import { defaultSeasonRules } from '@/lib/tournament/seasonRules'
 import { assessSeasonCalendar, type CalendarGame } from '@/lib/tournament/seasonCalendarCoverage'
 
 function fixture(count = 1230) {
@@ -20,6 +21,25 @@ describe('provider calendar coverage', () => {
     expect(report.excludedGames).toEqual([])
     expect(report.pendingGames).toBe(0)
   })
+  it('keeps two games in a doubleheader and omits an explicitly replaced schedule row', () => {
+    const { config: nba, games } = fixture(2430)
+    const defaults = defaultSeasonRules('MLB', 'standard')
+    const config = {
+      ...nba, sport: 'MLB' as const, scoring: defaults.scoringPreset,
+      rosterSize: defaults.starters.reduce((total, slot) => total + slot.count, defaults.bench),
+      rules: { ...defaults, correctionHours: 24, calendar: nba.rules.calendar },
+    }
+    const [first, second] = games
+    second!.startTime = new Date(Date.parse(first!.startTime!) + 3 * 3600000).toISOString()
+    const report = assessSeasonCalendar(config, [...games, { ...second!, gameId: 'rainout', status: 'postponed', replacedBy: second!.gameId }])
+    expect(report.ready).toBe(true)
+    expect(report.assignments.filter(row => [first!.gameId, second!.gameId].includes(row.gameId)).map(row => row.period)).toEqual([1, 1])
+    expect(report.assignments.some(row => row.gameId === 'rainout')).toBe(false)
+    const unresolved = assessSeasonCalendar(config, games.map(game => game === second ? { ...game, status: 'postponed' } : game))
+    expect(unresolved.ready).toBe(false)
+    expect(unresolved.blockers).toContain(`Game ${second!.gameId} needs a confirmed new start time.`)
+  })
+
   it('reports the initial 1200-game NBA slate as having pending Cup-dependent games', () => {
     const { config, games } = fixture(1200)
     expect(assessSeasonCalendar(config, games)).toMatchObject({ ready: true, pendingGames: 30 })

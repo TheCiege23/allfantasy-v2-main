@@ -63,6 +63,7 @@ export const seasonBlueprintSchema = z.object({
   finalWeek: z.number().int().min(1).max(30),
   draftType: z.enum(['snake', 'auction', 'offline', 'auto']),
   scoring: z.enum(['ppr', 'half_ppr', 'standard', 'nba_points']),
+  mlbRoto: z.enum(['mlb_5x5_roto', 'mlb_6x6_roto']).optional(),
   rosterSize: z.number().int().min(5).max(20),
   trades: z.boolean(),
   divisions: z.array(z.string().trim().min(1).max(40)).max(8),
@@ -77,7 +78,8 @@ export const seasonBlueprintSchema = z.object({
   if (c.sport === 'NFL' && c.finalWeek > 18) error('NFL tournaments must end by week 18.')
   if (c.sport === 'NBA' && c.scoring !== 'nba_points') error('NBA tournaments use points scoring for comparable cross-league seeds.')
   if (c.sport === 'NFL' && c.scoring === 'nba_points') error('Choose NFL scoring for an NFL tournament.')
-  if (c.sport === 'MLB' && (c.scoring !== 'standard' || c.competition?.format !== KBI_FORMAT)) error('MLB seeded tournaments use MLB standard points scoring.')
+  if (c.sport === 'MLB' && (c.scoring !== 'standard' || c.competition?.format !== KBI_FORMAT)) error('Choose an MLB scoring preset for the seeded tournament.')
+  if (c.mlbRoto && c.sport !== 'MLB') error('Rotisserie scoring is available only for MLB tournaments.')
   if ((c.sport === 'NHL' || c.sport === 'NCAAB' || c.sport === 'SOCCER') && (c.scoring !== 'standard' || c.competition?.format !== KBI_FORMAT)) error(c.sport + ' seeded tournaments use standard points scoring.')
   const kbi = c.competition?.format === KBI_FORMAT
   if (c.rules?.leagueMedian && (!kbi || c.sport !== 'NFL')) error('League median is available for NFL 12-manager tournaments.')
@@ -208,6 +210,7 @@ export function buildSeasonBlueprint(input: unknown) {
   const config = seasonBlueprintSchema.parse(input)
   const { counts, leagueCounts, bracketWeeks } = seasonFieldShape(config.participants, config.competition)
   const kbi = config.competition?.format === KBI_FORMAT
+  const seededFinalName = config.mlbRoto ? 'Roto final' : 'Points final'
   const stages = counts.map((participants, index) => {
     const leagueCount = leagueCounts[index]!
     const cut = kbi && index < 2 ? { automaticPerLeague: 0 } : index === 0 ? config.competition?.firstCut : index === 1 ? config.competition?.secondCut : undefined
@@ -218,7 +221,7 @@ export function buildSeasonBlueprint(input: unknown) {
       wildcards: advance - cut.automaticPerLeague * leagueCount,
     } : undefined
     const sizes = Array.from({ length: leagueCount }, (_, i) => Math.floor(participants / leagueCount) + (i < participants % leagueCount ? 1 : 0))
-    return { number: index + 1, name: ['Opening qualifier', 'Reseed and redraft', kbi ? 'Points final' : 'Championship bracket'][index]!,
+    return { number: index + 1, name: ['Opening qualifier', 'Reseed and redraft', kbi ? seededFinalName : 'Championship bracket'][index]!,
       participants, leagueCount, sizes, draft: index + 1,
       ...(qualification ? { qualification } : {}),
       startWeek: index === 0 ? config.startWeek : (index === 1 ? config.firstCutWeek : config.secondCutWeek) + (kbi ? 2 : 1),

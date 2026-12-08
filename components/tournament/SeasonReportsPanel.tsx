@@ -88,7 +88,7 @@ export function SeasonReportsPanel({ tournamentId, initialReportId }: { tourname
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">{label(current)} standings</caption>
-          <thead className="text-slate-300"><tr>{['Rank / seed', 'Manager', 'League', 'League / division rank', 'Record', 'Period PF / PA', 'Stage PF / PA', 'Standing'].map(title => <th key={title} scope="col" className="px-2 py-2">{title}</th>)}</tr></thead>
+          <thead className="text-slate-300"><tr>{['Rank / seed', 'Manager', 'League', 'League / division rank', ...(current.scoringMode === 'mlb_roto' ? ['Round roto points'] : ['Record', 'Period PF / PA', 'Stage PF / PA']), 'Standing'].map(title => <th key={title} scope="col" className="px-2 py-2">{title}</th>)}</tr></thead>
           <tbody>{current.rows.map((row, index) => <tr key={index} className="border-t border-white/10">
             <td className="px-2 py-2">{row.rank ?? '—'}{row.seedMovement ? ' (' + (row.seedMovement > 0 ? '+' : '') + row.seedMovement + ')' : ''}</td>
             <th scope="row" className="px-2 py-2 font-medium"><span className="flex items-center gap-2">
@@ -96,9 +96,11 @@ export function SeasonReportsPanel({ tournamentId, initialReportId }: { tourname
               {row.manager}</span></th>
             <td className="px-2 py-2">{leagues.get(row.leagueId)?.name}{(row.division ?? leagues.get(row.leagueId)?.division) && <small className="block">{row.division ?? leagues.get(row.leagueId)?.division}</small>}</td>
             <td className="px-2 py-2">{row.leagueRank ?? '—'} / {row.divisionRank ?? '—'}</td>
-            <td className="px-2 py-2">{row.wins}–{row.losses}–{row.ties}</td>
-            <td className="px-2 py-2">{row.weekPoints ?? '—'} / {row.weekAgainst ?? '—'}</td>
-            <td className="px-2 py-2">{row.pointsFor ?? '—'} / {row.pointsAgainst ?? '—'}</td>
+            {current.scoringMode === 'mlb_roto' ? <td className="px-2 py-2">{row.pointsFor ?? '—'}</td> : <>
+              <td className="px-2 py-2">{row.wins}–{row.losses}–{row.ties}</td>
+              <td className="px-2 py-2">{row.weekPoints ?? '—'} / {row.weekAgainst ?? '—'}</td>
+              <td className="px-2 py-2">{row.pointsFor ?? '—'} / {row.pointsAgainst ?? '—'}</td>
+            </>}
             <td className="px-2 py-2">{row.standing}<small className="block text-slate-300">{row.reason}</small></td>
           </tr>)}</tbody>
         </table>

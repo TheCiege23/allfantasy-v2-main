@@ -171,8 +171,12 @@ async function handle(req: NextRequest) {
         const season = sport === "MLB" ? now.getUTCFullYear()
           : sport === "SOCCER" ? now.getUTCFullYear() - (now.getUTCMonth() < 5 ? 1 : 0)
             : currentScheduleSeason()
-        const result = await syncRiSeasonSchedule({ sport, season, db: prisma as never })
-        schedule = { ...(schedule ?? {}), [sport]: result }
+        const officialMlb = sport === 'MLB' && budget.remainingMs() > 30_000
+          ? import('@/lib/workers/providers/officialMlbSchedule').then(({ syncOfficialMlbSchedule }) =>
+            Promise.all([season, season + 1].map(year => syncOfficialMlbSchedule(prisma, year, now).catch(() => ({ season: year, status: 'unavailable' })))))
+          : null
+        const [result, official] = await Promise.all([syncRiSeasonSchedule({ sport, season, db: prisma as never }), officialMlb])
+        schedule = { ...(schedule ?? {}), [sport]: official ? { ...result, official } : result }
       } catch (err) {
         schedule = { ...(schedule ?? {}), [sport]: { error: String(err).slice(0, 200) } }
       }
