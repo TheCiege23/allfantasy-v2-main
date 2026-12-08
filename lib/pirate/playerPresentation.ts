@@ -55,8 +55,10 @@ export async function readPiratePlayerPresentation(
         week: { in: weeks }, playerId: { in: playerIds } },
       select: { playerId: true, week: true, points: true },
     }),
+    // Bench and IR box scores may never be sealed by the lineup finalizer. The display reads
+    // recorded stats for the requested weeks; league fantasy points above still require a final score.
     db.playerWeeklyScore.findMany({
-      where: { sport, season, isFinalized: true, week: { in: weeks }, playerId: { in: playerIds } },
+      where: { sport, season, week: { in: weeks }, playerId: { in: playerIds } },
       select: { playerId: true, week: true, stats: true },
     }),
   ])

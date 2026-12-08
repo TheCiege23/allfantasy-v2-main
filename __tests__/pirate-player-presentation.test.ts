@@ -24,6 +24,7 @@ const db = {
 
 const known = { playerId: '4', playerName: 'Guard Four', team: 'Local Club', position: 'G' }
 const previous = { playerId: '9', playerName: 'Former Player', team: 'Former Club', position: 'G' }
+const reserve = { playerId: '12', playerName: 'Reserve Guard', team: 'Local Club', position: 'G', slotType: 'IR' }
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -31,7 +32,10 @@ beforeEach(() => {
   mocks.formerPlayers.mockResolvedValue([previous])
   mocks.storedHeadshots.mockResolvedValue(new Map([['4', 'https://example.test/guard.png']]))
   mocks.leagueScores.mockResolvedValue([{ playerId: '4', week: 4, points: 0 }])
-  mocks.weeklyStats.mockResolvedValue([{ playerId: '4', week: 4, stats: { pts: 28, reb: 9 } }])
+  mocks.weeklyStats.mockResolvedValue([
+    { playerId: '4', week: 4, stats: { pts: 28, reb: 9 } },
+    { playerId: '12', week: 4, stats: { pts: 5 } },
+  ])
 })
 
 describe('Pirate player presentation', () => {
@@ -49,19 +53,23 @@ describe('Pirate player presentation', () => {
 
   it('resolves non-NFL identities by sport, keeps former players, and combines real weekly totals with league points', async () => {
     const presentation = await readPiratePlayerPresentation(db, {
-      leagueId: 'league', seasonId: 'active-season', season: 2026, sport: 'NCAAB', week: 5, players: [known],
+      leagueId: 'league', seasonId: 'active-season', season: 2026, sport: 'NCAAB', week: 5, players: [known, reserve],
       claims: [{ week: 3, playerId: previous.playerId, offeredPlayerId: null, counterPlayerId: null, settledReturnPlayerId: null }],
     })
 
     expect(mocks.nflMedia).not.toHaveBeenCalled()
-    expect(mocks.storedHeadshots).toHaveBeenCalledWith('NCAAB', [known, previous])
+    expect(mocks.storedHeadshots).toHaveBeenCalledWith('NCAAB', [known, reserve, previous])
     expect(mocks.weeklyStats).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ sport: 'NCAAB', season: 2026, isFinalized: true, week: { in: [4, 3] } }),
+      where: { sport: 'NCAAB', season: 2026, week: { in: [4, 3] }, playerId: { in: ['4', '12', '9'] } },
+    }))
+    expect(mocks.leagueScores).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ isFinalized: true }),
     }))
     expect(presentation['4']).toMatchObject({
       headshotUrl: 'https://example.test/guard.png', teamLogoUrl: 'https://example.test/local.png',
       weeks: { 4: { points: 0, stats: ['PTS 28', 'REB 9'] } },
     })
+    expect(presentation['12'].weeks[4]).toEqual({ points: null, stats: ['PTS 5'] })
     expect(presentation['9']).toMatchObject({ playerName: 'Former Player', headshotUrl: null, weeks: {} })
   })
 })

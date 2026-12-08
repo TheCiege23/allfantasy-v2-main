@@ -41,7 +41,7 @@ Push and in-app reminders use the durable notification outbox before protection 
 
 ## Player context
 
-The Pirate Deck shows player headshots and club crests beside protections, ranked picks, claims, exchanges, and recent transfers. The claim picker uses the claim's recorded scoring period. The protection and advance-pick views use the previous period. Fantasy points follow the league's scoring rules. Missing photos show initials, and missing scores stay blank.
+The Pirate Deck shows player headshots and club crests beside protections, ranked picks, claims, exchanges, and recent transfers. The claim picker uses the claim's recorded scoring period. The protection and advance-pick views use the previous period. Stored box scores include bench and IR players when available. Fantasy points come from finalized league scoring. Missing photos show initials, and missing scores stay blank.
 
 ## League size and draft setup
 
