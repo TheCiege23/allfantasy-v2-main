@@ -3308,11 +3308,11 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
        * the instructions because it changes every minute and Claude caches the instructions.
        */
       systemPrompt: CHIMMY_TOOL_LOOP_SYSTEM_PROMPT,
-      groundingLine: [shorthandPrompt, selectedLeagueRules, decisionOsGrounding && leagueSnapshot
+      groundingLine: [selectedLeagueRules, decisionOsGrounding && leagueSnapshot
         ? `DECISION OS EVIDENCE for ${leagueSnapshot.name ?? leagueSnapshot.id} (${leagueSnapshot.id}). Respect its missing-data and authority limits. This snapshot applies only to this league; if you select another league, read that league's tools instead.\n${decisionOsGrounding}`
         : null, mockDraftBoardBlock, draftRoomBoard
         ? `THE USER IS ASKING FROM INSIDE THEIR DRAFT ROOM. This is the current board (the same read as get_current_draft_board, so do not call it again unless they ask to refresh). To queue, unqueue or reorder players use propose_draft_queue_change — a confirm card; never say a player was queued or drafted.\n${draftRoomBoard}`
-        : null].filter(Boolean).join('\n\n') || null,
+        : null, shorthandPrompt].filter(Boolean).join('\n\n') || null,
       clockLine: userTemporalContext.promptLine,
       /*
        * The user's saved Chimmy preferences (explanation style, risk, humor…). The fallback path has
