@@ -257,3 +257,35 @@ describe('an xAI failure on the live search path', () => {
     )
   })
 })
+
+
+describe('public event search evidence', () => {
+  it('provides event-specific verification rules and sends only a public search', async () => {
+    xaiResponsesJsonMock.mockResolvedValue(payload('La liga aprobó la venta el 5 de abril.', [
+      { url: 'https://www.nba.com/news/ownership-announcement', title: 'NBA' },
+    ]))
+    const result = await answerSportsQuestionFromSearch('¿Quién es el dueño de un equipo de la NBA ahora?', {
+      event: 'ownership', locale: 'es',
+    })
+    expect(result?.text).toContain('aprobó la venta')
+    const options = xaiResponsesJsonMock.mock.calls[0][0]
+    expect(options.tools).toEqual([{ type: 'web_search' }])
+    expect(options.messages[0].content).toContain('approval, and completed sale')
+    expect(options.messages[0].content).toContain('Respond in Spanish')
+  })
+
+  it('discards a no-evidence response even when it has consulted a source', async () => {
+    xaiResponsesJsonMock.mockResolvedValue(payload('NO_VERIFIED_SPORTS_EVENT', [
+      { url: 'https://www.mlb.com/news/unrelated-result', title: 'MLB' },
+    ]))
+    await expect(answerSportsQuestionFromSearch('Which MLB club signed the player?', { event: 'transaction', locale: 'en' })).resolves.toBeNull()
+  })
+
+  it('does not send a private or fantasy question to an event search', async () => {
+    const answer = await answerSportsQuestionFromSearch('Who owns a team in our private NBA fantasy league?', {
+      event: 'ownership', locale: 'en',
+    })
+    expect(answer).toBeNull()
+    expect(xaiResponsesJsonMock).not.toHaveBeenCalled()
+  })
+})

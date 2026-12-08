@@ -186,7 +186,7 @@ import { classifyPecrIntent, requiresLeagueGrounding } from '@/lib/chimmy-chat/q
 import { buildChimmyAnswerContract } from '@/lib/chimmy-chat/response-contract'
 import { persistChimmyAIAnalyticsEvent } from '@/lib/chimmy-chat/analytics-events'
 import { checkChimmyHallucination } from '@/lib/chimmy-chat/hallucination-guard'
-import { tryDeterministicAnswerDetailed, DETERMINISTIC_SOURCE, isOwnRosterInjuryQuestion } from '@/lib/ai/deterministic'
+import { tryDeterministicAnswerDetailed, DETERMINISTIC_SOURCE, getPublicSportsEvent, isOwnRosterInjuryQuestion } from '@/lib/ai/deterministic'
 import { parseStoredInjuryQuestion } from '@/lib/chimmy/storedInjuryHistory'
 import { isScopedRosterReviewQuestion } from '@/lib/chimmy/rosterReviewIntent'
 
@@ -1432,8 +1432,11 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
   const portfolioReport = portfolioTurn?.kind === 'report' ? portfolioTurn.evidence : null
   if (portfolioTurn?.kind === 'action') { leagueId = portfolioTurn.leagueId; message = portfolioTurn.question }
 
+  const publicSportsEvent = !hasImage && !portfolioTurn && !teamId && !insightType && !/trade|waiver|lineup/.test(source?.toLowerCase() ?? '')
+    ? getPublicSportsEvent(message)
+    : null
   const initialIntent = classifyPecrIntent(message)
-  const leagueGroundingRequired = !portfolioReport && requiresLeagueGrounding({
+  const leagueGroundingRequired = !portfolioReport && !publicSportsEvent && requiresLeagueGrounding({
     message,
     intent: initialIntent,
     source,
@@ -1719,7 +1722,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * question failed every time.
    */
   // A music request ("play some hype music") has no sports words; the music tool answers it.
-  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !parseStoredInjuryQuestion(message) && !hasSportsContent(domainInput, hasImage)) {
+  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !parseStoredInjuryQuestion(message) && !publicSportsEvent && !hasSportsContent(domainInput, hasImage)) {
     /*
      * ⚠ THIS DEFLECTION USED TO BE INDISTINGUISHABLE FROM AN ANSWER. It replied
      * "I'm Chimmy, your fantasy sports assistant. I can help with trades,
@@ -1783,11 +1786,11 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * fallback sentence TRUE for a caller who named a league they may not read — it says a league was
    * requested without saying which, so `not_member` and `not_found` stay indistinguishable here too.
    */
-  const deterministic = portfolioReport || chimmyDecisionKind(message)
+  const deterministic = portfolioReport || (!publicSportsEvent && chimmyDecisionKind(message))
     ? null
     : shorthand.definition
       ? { kind: 'answer' as const, text: renderChimmyShorthandDefinition(shorthand.definition, requestLocale) }
-      : await tryDeterministicAnswerDetailed(scoreRoutingMessage, requestLocale, leagueSnapshot?.id ?? null, leagueId != null)
+      : await tryDeterministicAnswerDetailed(scoreRoutingMessage, requestLocale, leagueSnapshot?.id ?? null, leagueId != null, publicSportsEvent)
   if (deterministic !== null) {
     /*
      * ⚠ A REFUSAL IS NOT A FINAL ANSWER — it is a statement that OUR DATABASE
@@ -1859,7 +1862,10 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
       }
       if (mayCharge || searchIncluded) {
         const { answerSportsQuestionFromSearch } = await import('@/lib/ai/liveSportsAnswer')
-        const searched = await answerSportsQuestionFromSearch(message).catch(() => null)
+        const searched = await (deterministic.publicEvent
+          ? answerSportsQuestionFromSearch(message, { event: deterministic.publicEvent, locale: requestLocale })
+          : answerSportsQuestionFromSearch(message)
+        ).catch(() => null)
 
         if (searched) {
         /* Paid search requires a durable receipt and verified quote. Failed or
@@ -1905,8 +1911,10 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
             ? planAllowanceMeta({ ...searchPlan, used: searchPlan.limit, remaining: 0 }, false)
             : null
 
+        const spanishEvent = deterministic.publicEvent && requestLocale === 'es'
         const sourceLines = searched.citations.map((c) => `- ${c.label}: ${c.url}`).join('\n')
-        const body = `${searched.text}\n\nSources consulted:\n${sourceLines}`
+        const sourceHeading = spanishEvent ? 'Fuentes consultadas' : 'Sources consulted'
+        const body = `${searched.text}\n\n${sourceHeading}:\n${sourceLines}`
         return NextResponse.json({
           response: body,
           result: body,
@@ -1939,8 +1947,9 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
             responseStructure: {
               shortAnswer: searched.text,
               caveats: [
-                'Answered from live web search, not from AllFantasy data.',
-                'Sources are what the search consulted — not evidence for any one sentence.',
+                ...(spanishEvent
+                  ? ['Respuesta basada en una búsqueda web. Las fuentes consultadas aparecen debajo.']
+                  : ['Answered from live web search, not from AllFantasy data.', 'Sources are what the search consulted — not evidence for any one sentence.']),
               ],
             },
           },
@@ -1957,6 +1966,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     }
 
     const deterministicAnswer = deterministic.text
+    const publicEventMiss = deterministic.kind === 'refusal' && deterministic.publicEvent
     const pricedLeague = leagueSnapshot && deterministicAnswer.includes('Settings read from your league:')
       ? leagueSnapshot
       : null
@@ -1976,16 +1986,17 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
           season: pricedLeague.season,
           lastSyncedAt: pricedLeague.lastSyncedAt?.toISOString() ?? null,
         } } : {}),
-        confidencePct: 100,
+        confidencePct: publicEventMiss ? 0 : 100,
+        ...(publicEventMiss ? { free: true } : {}),
         providerStatus: {
           openai: 'skipped',
           deepseek: 'skipped',
           grok: 'skipped',
         },
-        dataSources: [DETERMINISTIC_SOURCE],
+        dataSources: publicEventMiss ? [] : [DETERMINISTIC_SOURCE],
         responseStructure: {
           shortAnswer: deterministicAnswer,
-          caveats: ['No live provider call was made for this answer.'],
+          caveats: publicEventMiss ? [] : ['No live provider call was made for this answer.'],
         },
       },
     })

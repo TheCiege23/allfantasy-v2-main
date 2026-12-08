@@ -1081,3 +1081,32 @@ describe('isOwnRosterInjuryQuestion', () => {
     'who should I start on my team',
   ])('false: %s', (q) => expect(isOwnRosterInjuryQuestion(q)).toBe(false))
 })
+
+
+describe('evidence-required public sports events', () => {
+  it.each([
+    ['Who owns the Dallas Cowboys?', 'ownership'],
+    ['Who is the new head coach of a named NCAA football team?', 'coaching'],
+    ['What were the coaching changes in college basketball?', 'coaching'],
+    ['When did this NHL goalie retire?', 'retirement'],
+    ['Who picked this player in the real NFL draft?', 'draft'],
+    ['List the MLB trades at the deadline', 'transaction'],
+    ['Did this NBA player just get traded or is it a rumor?', 'transaction'],
+    ['¿Qué jugador fichó el club de la Premier League?', 'transaction'],
+    ['Did this Premier League transfer go through?', 'transaction'],
+    ['What is the biggest breaking news in all seven sports?', 'breaking'],
+  ])('takes the evidence-required route for %s', async (question, event) => {
+    expect(await tryDeterministicAnswerDetailed(question)).toMatchObject({
+      kind: 'refusal', publicEvent: event,
+    })
+  })
+
+  it('localizes a missing answer and preserves fantasy advice routing', async () => {
+    expect(await tryDeterministicAnswerDetailed('¿Quién es el dueño de un equipo de la NBA?', 'es')).toEqual({
+      kind: 'refusal', publicEvent: 'ownership', text: 'No encontré una fuente verificada para responder esta pregunta.',
+    })
+    const fantasyTrade = await tryDeterministicAnswerDetailed('Should I trade my NBA first-round pick?', 'en', 'league')
+    expect(fantasyTrade).toBeNull()
+    expect(await tryDeterministicAnswerDetailed('Who owns this software company?')).toBeNull()
+  })
+})

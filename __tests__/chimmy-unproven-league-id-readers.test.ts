@@ -118,6 +118,7 @@ vi.mock('@/lib/ai-simulation-integration', () => ({ getInsightBundle: getInsight
 vi.mock('@/lib/ai/deterministic', () => ({
   /* The route gates its cross-league injury scan on this; false keeps these tests on their own path. */
   isOwnRosterInjuryQuestion: () => false,
+  getPublicSportsEvent: () => null,
   tryDeterministicAnswerDetailed: tryDeterministicAnswerDetailedMock,
   DETERMINISTIC_SOURCE: 'deterministic' as const,
 }))

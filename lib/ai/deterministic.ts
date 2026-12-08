@@ -14,6 +14,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { detectPublicSportsEvent, type PublicSportsEvent } from '@/lib/ai/publicSportsEvents'
 import { isScopedRosterReviewQuestion } from '@/lib/chimmy/rosterReviewIntent'
 import { resolveChimmyIntentRoute } from '@/lib/ai/chimmyIntentRouter'
 import { buildNflPrimetimeAnswer, hasNflPrimetimeName } from '@/lib/chimmy/nflPrimetimeScore'
@@ -424,6 +425,10 @@ function resolveSportFromMessage(message: string): string | null {
     if (item.pattern.test(message)) return item.sport
   }
   return null
+}
+
+export function getPublicSportsEvent(message: string): PublicSportsEvent | null {
+  return detectPublicSportsEvent(message, () => Boolean(resolveTeamAlias(message, resolveSportFromMessage(message))))
 }
 
 function resolveTeamAlias(message: string, sport: string | null): { canonical: string; aliases: string[] } | null {
@@ -1232,7 +1237,7 @@ function buildUnsupportedLiveWorldCupAnswer(locale?: string): string {
  */
 export type DeterministicResult =
   | { kind: 'answer'; text: string }
-  | { kind: 'refusal'; text: string }
+  | { kind: 'refusal'; text: string; publicEvent?: PublicSportsEvent }
 
 /**
  * Check whether the message can be answered deterministically.
@@ -1259,6 +1264,7 @@ export async function tryDeterministicAnswerDetailed(
   leagueId?: string | null,
   /** Whether the caller named a league, regardless of whether they may read it. */
   leagueRequested: boolean = leagueId != null,
+  publicEvent = getPublicSportsEvent(message),
 ): Promise<DeterministicResult | null> {
   const answer = (text: string): DeterministicResult => ({ kind: 'answer', text })
   const refusal = (text: string): DeterministicResult => ({ kind: 'refusal', text })
@@ -1267,6 +1273,13 @@ export async function tryDeterministicAnswerDetailed(
   if (historyQuestion) {
     return answer(await buildStoredInjuryAnswer(historyQuestion, safeLocale)
       .catch(() => reliableUnavailable(safeLocale)))
+  }
+  if (publicEvent) return {
+    kind: 'refusal',
+    publicEvent,
+    text: safeLocale === 'es'
+      ? 'No encontré una fuente verificada para responder esta pregunta.'
+      : 'I couldn’t verify an answer to this question.',
   }
   /*
    * 🛑 A MISS IS A REFUSAL. IT WAS BEING TYPED AS AN ANSWER, AND THAT SILENCED THE ONE

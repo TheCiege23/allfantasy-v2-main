@@ -402,6 +402,29 @@ describe("POST /api/chat/chimmy contract", () => {
     expect(runUnifiedOrchestrationMock).not.toHaveBeenCalled()
   })
 
+  it('handles an explicit public trade deadline query without asking for a fantasy league', async () => {
+    const key = 'CHIMMY_LIVE_SEARCH_FALLBACK_ENABLED'
+    const previous = process.env[key]
+    process.env[key] = 'false'
+    try {
+      const form = new FormData()
+      form.set('message', 'List the MLB trades at the deadline')
+      const { POST } = await import('@/app/api/chat/chimmy/route')
+      const res = await POST(await buildMultipartRequest(form) as any)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({
+        response: 'I couldn’t verify an answer to this question.',
+        tokenSpend: null,
+        meta: { free: true, confidencePct: 0, dataSources: [] },
+      })
+      expect(takeAnswerAllowanceMock).not.toHaveBeenCalled()
+      expect(spendTokensForRuleMock).not.toHaveBeenCalled()
+    } finally {
+      if (previous === undefined) delete process.env[key]
+      else process.env[key] = previous
+    }
+  })
+
   it("returns 400 for invalid numeric fields", async () => {
     const formData = new FormData()
     formData.append("message", "How should I set my lineup?")
