@@ -71,6 +71,11 @@ import {
 import { enrichChatWithData } from '@/lib/chat-data-enrichment'
 import { hasNflPrimetimeName } from '@/lib/chimmy/nflPrimetimeScore'
 import {
+  buildChimmyShorthandPrompt,
+  interpretChimmyShorthand,
+  renderChimmyShorthandDefinition,
+} from '@/lib/chimmy/sportsShorthand'
+import {
   buildBehaviorRulesPrompt,
   checkBehaviorRules,
   checkCustomRules,
@@ -1591,8 +1596,18 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
       ? normalizeToSupportedSport(sportRaw)
       : undefined
 
-  const digestSport: SupportedSport | 'all' =
-    sportScope === 'all' && !leagueSnapshot ? 'all' : (sportExplicit ?? leagueSnapshot?.sport ?? DEFAULT_SPORT)
+  const shorthand = interpretChimmyShorthand(message, leagueSnapshot?.sport ?? sportExplicit)
+  const shorthandPrompt = buildChimmyShorthandPrompt(shorthand.matches)
+  // Only a real-game lookup needs a supplemental sport for deterministic routing.
+  // The Soccer token can select the older World Cup branch, so let the soccer
+  // tool context carry this hint instead.
+  const scoreRoutingMessage = shorthand.inferredSport && shorthand.inferredSport !== 'SOCCER'
+    && !shorthand.hasExplicitSport && !hasNflPrimetimeName(message)
+    && /\b(?:games?|scores?|scoreboard|kickoff)\b/i.test(message)
+    ? `${message}\n(${shorthand.inferredSport})`
+    : message
+  const digestSport: SupportedSport | 'all' = shorthand.inferredSport
+    ?? (sportScope === 'all' && !leagueSnapshot ? 'all' : (sportExplicit ?? leagueSnapshot?.sport ?? DEFAULT_SPORT))
 
   /*
    * 🛑 THE LEAGUE'S OWN SPORT WINS OVER THE CLIENT'S. It did not, and `sport`
@@ -1703,7 +1718,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * question failed every time.
    */
   // A music request ("play some hype music") has no sports words; the music tool answers it.
-  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !hasSportsContent(domainInput, hasImage)) {
+  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !hasSportsContent(domainInput, hasImage)) {
     /*
      * ⚠ THIS DEFLECTION USED TO BE INDISTINGUISHABLE FROM AN ANSWER. It replied
      * "I'm Chimmy, your fantasy sports assistant. I can help with trades,
@@ -1767,12 +1782,11 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * fallback sentence TRUE for a caller who named a league they may not read — it says a league was
    * requested without saying which, so `not_member` and `not_found` stay indistinguishable here too.
    */
-  const deterministic = portfolioReport || chimmyDecisionKind(message) ? null : await tryDeterministicAnswerDetailed(
-    message,
-    requestLocale,
-    leagueSnapshot?.id ?? null,
-    leagueId != null,
-  )
+  const deterministic = portfolioReport || chimmyDecisionKind(message)
+    ? null
+    : shorthand.definition
+      ? { kind: 'answer' as const, text: renderChimmyShorthandDefinition(shorthand.definition, requestLocale) }
+      : await tryDeterministicAnswerDetailed(scoreRoutingMessage, requestLocale, leagueSnapshot?.id ?? null, leagueId != null)
   if (deterministic !== null) {
     /*
      * ⚠ A REFUSAL IS NOT A FINAL ANSWER — it is a statement that OUR DATABASE
@@ -2690,9 +2704,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     privateMode,
     targetUsername,
   })
-  const baseUserMessage = promptPrelude
-    ? `${promptPrelude}\n\n${baseUserMessageBody}`
-    : baseUserMessageBody
+  const baseUserMessage = [promptPrelude, shorthandPrompt, baseUserMessageBody].filter(Boolean).join('\n\n')
 
   const deterministicContext = compactRecord({
     userTemporalContext: compactRecord({
@@ -3296,7 +3308,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
        * the instructions because it changes every minute and Claude caches the instructions.
        */
       systemPrompt: CHIMMY_TOOL_LOOP_SYSTEM_PROMPT,
-      groundingLine: [selectedLeagueRules, decisionOsGrounding && leagueSnapshot
+      groundingLine: [shorthandPrompt, selectedLeagueRules, decisionOsGrounding && leagueSnapshot
         ? `DECISION OS EVIDENCE for ${leagueSnapshot.name ?? leagueSnapshot.id} (${leagueSnapshot.id}). Respect its missing-data and authority limits. This snapshot applies only to this league; if you select another league, read that league's tools instead.\n${decisionOsGrounding}`
         : null, mockDraftBoardBlock, draftRoomBoard
         ? `THE USER IS ASKING FROM INSIDE THEIR DRAFT ROOM. This is the current board (the same read as get_current_draft_board, so do not call it again unless they ask to refresh). To queue, unqueue or reorder players use propose_draft_queue_change — a confirm card; never say a player was queued or drafted.\n${draftRoomBoard}`

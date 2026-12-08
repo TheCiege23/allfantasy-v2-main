@@ -386,6 +386,22 @@ describe("POST /api/chat/chimmy contract", () => {
     })
   })
 
+  it('answers a sports shorthand definition without charging or running a model', async () => {
+    const form = new FormData()
+    form.set('message', 'What does WHIP mean?')
+    const { POST } = await import('@/app/api/chat/chimmy/route')
+    const res = await POST(await buildMultipartRequest(form) as any)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      response: 'WHIP means **walks plus hits per inning pitched**.',
+      tokenSpend: null,
+      meta: { providerStatus: { openai: 'skipped' } },
+    })
+    expect(takeAnswerAllowanceMock).not.toHaveBeenCalled()
+    expect(spendTokensForRuleMock).not.toHaveBeenCalled()
+    expect(runUnifiedOrchestrationMock).not.toHaveBeenCalled()
+  })
+
   it("returns 400 for invalid numeric fields", async () => {
     const formData = new FormData()
     formData.append("message", "How should I set my lineup?")
