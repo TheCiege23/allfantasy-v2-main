@@ -27,6 +27,8 @@ import type { DraftRoomLeagueFacts } from '@/lib/draft-room/leagueNote'
 import { SKIN_ON_FILL } from '@/lib/draft-room/sleeperSkin'
 import { LanguageFallbackBoundary } from '@/components/i18n/LanguageProviderClient'
 import { mockDraftRoomMessages } from '@/lib/core-app/messages/mockDraftRoom'
+import { prepareMockKeepers, type MockKeeperReservation } from '@/lib/mock-draft/keeperReservations'
+import { mockHistoryForManager, mockHistoryScore, randomizeMockOpponents, type MockHistoryResponse, type MockManagerHistory } from '@/lib/mock-draft/historyProfile'
 import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader'
 import { PlayerAvatar } from '@/components/app/draft-room/PlayerAvatar'
 import { ResultsRosterPanel, type ResultsRosterPanelPick, type ResultsRosterPanelTeam } from '@/components/app/draft-room/ResultsRosterPanel'
@@ -185,6 +187,7 @@ interface LeagueMockPayload {
     reversalRound?: number | null
     superflex: boolean
     rosterSlots?: string[]
+    keeperReservations?: MockKeeperReservation[]
     managers: LeagueManager[]
     detectedUserSlot: number
     hasExplicitDraftOrder: boolean
@@ -248,6 +251,8 @@ interface DraftPick {
   headshotUrl?: string | null
   teamLogoUrl?: string | null
   aiReason?: string
+  /** A keeper spends this column's pick but can belong to another team after a pick trade. */
+  keeperOwnerSlot?: number
   /** Auction only: the winning bid. */
   price?: number
   isUser: boolean
@@ -323,6 +328,9 @@ interface ChatMessage {
 }
 
 interface DraftState {
+  /** Only the league ID is saved for resume. Private history is read again through the paywall. */
+  historyLeagueId?: string
+  keeperPicks?: DraftPick[]
   settings: DraftSettings
   teams: TeamSlot[]
   availablePlayers: AvailablePlayer[]
@@ -345,6 +353,42 @@ interface DraftState {
    * (the same rule as a live draft: a missed clock puts the team on auto), and by the AUTO pill.
    */
   userAutoPick?: boolean
+}
+
+/** Apply any keeper cells before starting the next clock. Reserved players only appear when their turn is reached. */
+function advanceTimedMockPick(state: DraftState, pick: DraftPick, now: number): DraftState {
+  const ownerSlot = pick.keeperOwnerSlot ?? pick.slot
+  const keeperPicks = state.keeperPicks?.filter((item) => item.overall !== pick.overall)
+  const teams = state.teams.map((entry) => {
+    if (entry.slot !== ownerSlot) return entry
+    const updated = { ...entry, picks: [...entry.picks, pick] }
+    return { ...updated, rosterNeeds: computeTeamNeeds(updated, state.settings, keeperPicks) }
+  })
+  const next = state.currentPick + 1
+  const complete = next > state.settings.rounds * state.settings.teamCount
+  const onTheClock = complete ? state.onTheClock : getOnTheClockSlot(teams, state.settings, next)
+  return {
+    ...state, keeperPicks, teams, onTheClock,
+    picks: [...state.picks, pick],
+    currentPick: next,
+    status: complete ? 'complete' : state.status,
+    timerSeconds: state.settings.speed,
+    turnDeadlineMs: complete ? null : now + userTurnMs(state, Boolean(teams.find((entry) => entry.slot === onTheClock)?.isUser)),
+    pausedRemainingMs: undefined,
+    chatMessages: pick.aiReason
+      ? [...state.chatMessages, { role: 'ai', content: pick.aiReason, pick: pick.overall }]
+      : state.chatMessages,
+  }
+}
+
+function placeReservedMockPicks(state: DraftState, now: number): DraftState {
+  let next = state
+  while (next.status === 'drafting') {
+    const keeper = next.keeperPicks?.find((item) => item.overall === next.currentPick)
+    if (!keeper) break
+    next = advanceTimedMockPick(next, keeper, now)
+  }
+  return next
 }
 
 /** The next turn's length: none for the user's team while it is on auto (it picks at once). */
@@ -595,9 +639,10 @@ function assignRosterSlots(picks: DraftPick[], settings: DraftSettings): Array<D
   return assigned
 }
 
-function computeTeamNeeds(team: TeamSlot, settings: DraftSettings): string[] {
+function computeTeamNeeds(team: TeamSlot, settings: DraftSettings, keeperPicks: readonly DraftPick[] = []): string[] {
   const slots = getRosterSlots(settings)
-  const assigned = assignRosterSlots(team.picks, settings)
+  const reserved = keeperPicks.filter((pick) => pick.keeperOwnerSlot === team.slot)
+  const assigned = assignRosterSlots([...team.picks, ...reserved], settings)
   const needs = slots
     .map((slot, index) => (assigned[index] == null ? slot : null))
     .filter((slot): slot is string => slot != null)
@@ -633,10 +678,12 @@ export function scorePlayerForTeam(
   settings: DraftSettings,
   picks: DraftPick[],
   availablePlayers: AvailablePlayer[],
+  history?: MockManagerHistory,
 ): number {
   let score = Math.max(0, 200 - (player.adp ?? 9999))
   const primaryNeed = needs[0] ?? null
   const roundNumber = Math.ceil((picks.length + 1) / settings.teamCount)
+  score += mockHistoryScore(history, player.position, roundNumber, needs.includes(player.position))
 
   if (needs.includes(player.position)) score += 20
   if (primaryNeed === player.position) score += 10
@@ -927,6 +974,31 @@ export default function MockDraftSleeperRoomClient({
   const [leaguePayload, setLeaguePayload] = useState<LeagueMockPayload['league'] | null>(null)
   const [loadingLeaguePayload, setLoadingLeaguePayload] = useState(false)
   const [draftState, setDraftState] = useState<DraftState | null>(null)
+  const [historyRead, setHistoryRead] = useState<{ leagueId: string; result: MockHistoryResponse | 'loading' } | null>(null)
+  const historyRequest = useRef<AbortController | null>(null)
+  const requestHistory = useCallback(async (leagueId: string) => {
+    historyRequest.current?.abort()
+    const controller = new AbortController()
+    historyRequest.current = controller
+    setHistoryRead({ leagueId, result: 'loading' })
+    try {
+      const query = new URLSearchParams({ leagueId, view: 'history' })
+      const response = await fetch(`/api/mock-draft?${query}`, { signal: controller.signal })
+      const result: MockHistoryResponse = response.ok ? await response.json() : { status: 'unavailable' }
+      if (!controller.signal.aborted) setHistoryRead({ leagueId, result })
+    } catch {
+      if (!controller.signal.aborted) setHistoryRead({ leagueId, result: { status: 'unavailable' } })
+    }
+  }, [])
+  useEffect(() => () => historyRequest.current?.abort(), [])
+  const draftHistoryId = draftState?.historyLeagueId
+  const historyForDraft = draftHistoryId && historyRead?.leagueId === draftHistoryId ? historyRead.result : null
+  const historyForSetup = leaguePayload?.leagueId && historyRead?.leagueId === leaguePayload.leagueId ? historyRead.result : null
+  const setupHistory = historyForSetup && historyForSetup !== 'loading' && historyForSetup.status === 'ready' ? historyForSetup : null
+  const activeHistory = historyForDraft && historyForDraft !== 'loading' && historyForDraft.status === 'ready' ? historyForDraft : null
+  useEffect(() => {
+    if (draftState?.status === 'paused' && draftHistoryId && !historyForDraft) void requestHistory(draftHistoryId)
+  }, [draftHistoryId, draftState?.status, historyForDraft, requestHistory])
   const [queue, setQueue] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All')
@@ -1336,38 +1408,8 @@ export default function MockDraftSleeperRoomClient({
           managerName: team.managerName,
         }
 
-        const updatedTeams = current.teams.map((entry) => {
-          if (entry.slot !== team.slot) return entry
-          const nextTeam = { ...entry, picks: [...entry.picks, pick] }
-          return {
-            ...nextTeam,
-            rosterNeeds: computeTeamNeeds(nextTeam, current.settings),
-          }
-        })
-
-        const nextCurrentPick = current.currentPick + 1
-        const totalPicks = current.settings.rounds * current.settings.teamCount
-        const nextState: DraftState = {
-          ...current,
-          teams: updatedTeams,
-          picks: [...current.picks, pick],
-          currentPick: Math.min(nextCurrentPick, totalPicks + 1),
-          onTheClock:
-            nextCurrentPick <= totalPicks
-              ? getOnTheClockSlot(updatedTeams, current.settings, nextCurrentPick)
-              : current.onTheClock,
-          status: nextCurrentPick > totalPicks ? 'complete' : current.status,
-          timerSeconds: current.settings.speed,
-          turnDeadlineMs: Date.now() + userTurnMs(current,
-            Boolean(updatedTeams.find((entry) => entry.slot === getOnTheClockSlot(updatedTeams, current.settings, nextCurrentPick))?.isUser)),
-          pausedRemainingMs: undefined,
-          chatMessages:
-            pick.aiReason
-              ? [...current.chatMessages, { role: 'ai', content: pick.aiReason, pick: pick.overall }]
-              : current.chatMessages,
-        }
-
-        return nextState
+        const now = Date.now()
+        return placeReservedMockPicks(advanceTimedMockPick(current, pick, now), now)
       })
     },
     [],
@@ -1410,11 +1452,12 @@ export default function MockDraftSleeperRoomClient({
       const availablePlayers = latestState.availablePlayers.filter(
         (player) => !latestState.picks.some((pick) => pick.playerId === player.id),
       )
-      const needs = computeTeamNeeds(clockTeam, latestState.settings)
+      const needs = computeTeamNeeds(clockTeam, latestState.settings, latestState.keeperPicks)
+      const history = mockHistoryForManager(activeHistory?.profiles, clockTeam)
       const scored = availablePlayers
         .map((player) => ({
           player,
-          score: scorePlayerForTeam(player, clockTeam, needs, latestState.settings, latestState.picks, availablePlayers),
+          score: scorePlayerForTeam(player, clockTeam, needs, latestState.settings, latestState.picks, availablePlayers, history),
         }))
         .sort((left, right) => right.score - left.score)
 
@@ -1438,7 +1481,7 @@ export default function MockDraftSleeperRoomClient({
       window.clearTimeout(timeout)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [draftState, handlePick])
+  }, [activeHistory, draftState, handlePick])
 
   useEffect(() => {
     if (!draftState || draftState.status !== 'drafting' || draftState.auction || !onTheClockTeam?.isUser) return
@@ -1573,6 +1616,8 @@ export default function MockDraftSleeperRoomClient({
   }, [draftState, persistDraft, savingDraft, shareId])
 
   const loadLeaguePayload = useCallback(async (league: LeagueListItem) => {
+    historyRequest.current?.abort()
+    setHistoryRead(null)
     setSelectedLeague(league)
     setLoadingLeaguePayload(true)
     setLeagueError(null)
@@ -1729,15 +1774,36 @@ export default function MockDraftSleeperRoomClient({
     try {
       const loaded = await loadPlayers(settings)
       const players = settings.bestBall ? mockBestBallPool(loaded, getRosterSlots(settings)) : loaded
-      const teams =
-        mode === 'league' && leaguePayload
-          ? createLeagueMockTeams(leaguePayload, settings)
-          : createOpenMockTeams(settings)
-
+      const initialTeams = mode === 'league' && leaguePayload
+        ? createLeagueMockTeams(leaguePayload, settings)
+        : createOpenMockTeams(settings)
+      const historyLeagueId = mode === 'league' && settings.draftType !== 'auction' ? setupHistory?.leagueId : undefined
+      const randomize = historyLeagueId && !leaguePayload?.hasExplicitDraftOrder
+        && (leagueConceptForMock === 'redraft' || leagueConceptForMock === 'keeper')
+      const teamOrder = randomize ? randomizeMockOpponents(initialTeams, settings.myPickSlot) : initialTeams
+      const reservations = historyLeagueId ? leaguePayload?.keeperReservations ?? [] : []
+      const prepared = prepareMockKeepers(reservations, players, settings)
+      if (!prepared) throw new Error(mockCopy.keeperReservationError)
+      const keeperPicks: DraftPick[] = [...prepared.byOverall.values()].map((keeper) => {
+        const team = teamOrder.find((entry) => entry.slot === keeper.teamSlot)
+        if (!team) throw new Error(mockCopy.keeperReservationError)
+        return {
+          overall: keeper.overall, round: keeper.round, pick: ((keeper.overall - 1) % settings.teamCount) + 1,
+          slot: keeper.slot, keeperOwnerSlot: keeper.teamSlot, playerId: keeper.resolvedPlayerId,
+          playerName: keeper.playerName, position: keeper.position, team: keeper.team ?? '',
+          adp: keeper.poolPlayer?.adp ?? null, projectedPts: keeper.poolPlayer?.projectedPts ?? 0,
+          aiReason: mockCopy.keeperPicked, isUser: team.isUser, managerName: team.managerName,
+        }
+      })
+      const teams = keeperPicks.length > 0
+        ? teamOrder.map((team) => ({ ...team, rosterNeeds: computeTeamNeeds(team, settings, keeperPicks) }))
+        : teamOrder
       const initialState: DraftState = {
+        historyLeagueId,
+        ...(keeperPicks.length > 0 ? { keeperPicks } : {}),
         settings,
         teams,
-        availablePlayers: players,
+        availablePlayers: prepared.available,
         picks: [],
         currentPick: 1,
         onTheClock: getOnTheClockSlot(teams, settings, 1),
@@ -1778,7 +1844,7 @@ export default function MockDraftSleeperRoomClient({
       }
 
       setRecoveredDraft(false)
-      setDraftState(initialState)
+      setDraftState(initialState.auction ? initialState : placeReservedMockPicks(initialState, Date.now()))
       setQueue([])
       setSearch('')
       setFilter('All')
@@ -1792,7 +1858,7 @@ export default function MockDraftSleeperRoomClient({
     } catch (error) {
       setLeagueError(error instanceof Error ? error.message : 'Could not start draft.')
     }
-  }, [leaguePayload, loadPlayers, mode, settings])
+  }, [leagueConceptForMock, leaguePayload, loadPlayers, mockCopy.keeperPicked, mockCopy.keeperReservationError, mode, settings, setupHistory])
 
   const askAi = useCallback(async () => {
     if (!draftState || chatLoading) return
@@ -1995,7 +2061,7 @@ export default function MockDraftSleeperRoomClient({
       pausedAtMs: Date.now(),
     } : current)
   }, [])
-  const resumeMock = useCallback(() => {
+  const resumeMock = useCallback((standard = false) => {
     setDraftState((current) =>
       current && current.status !== 'complete' && current.auction
         ? { ...current, status: 'drafting', pausedRemainingMs: undefined, pausedAtMs: undefined,
@@ -2005,7 +2071,7 @@ export default function MockDraftSleeperRoomClient({
               timing: mockAuctionTiming(current.settings.speed),
             }) }
         : current && current.status !== 'complete'
-        ? { ...current, status: 'drafting',
+        ? { ...current, ...(standard ? { historyLeagueId: undefined } : {}), status: 'drafting',
             turnDeadlineMs: Date.now() + (current.pausedRemainingMs ?? mockTurnDurationMs(current.settings.speed, Boolean(current.teams.find((team) => team.slot === current.onTheClock)?.isUser))),
             timerSeconds: Math.ceil((current.pausedRemainingMs ?? current.settings.speed * 1000) / 1000), pausedRemainingMs: undefined }
         : current,
@@ -2197,8 +2263,37 @@ export default function MockDraftSleeperRoomClient({
                 </div>
               </div>
 
+              {leaguePayload.leagueId ? (
+                <div className="mt-5 flex flex-wrap items-center gap-3 text-sm">
+                  <button
+                    type="button"
+                    className="min-h-[44px] rounded-xl border border-white/20 px-3 font-semibold text-white"
+                    disabled={historyForSetup === 'loading' || settings.draftType === 'auction'}
+                    aria-pressed={Boolean(setupHistory)}
+                    onClick={() => {
+                      if (setupHistory) setHistoryRead(null)
+                      else if (leaguePayload.leagueId) void requestHistory(leaguePayload.leagueId)
+                    }}
+                  >
+                    {setupHistory ? mockCopy.clearHistory : mockCopy.useHistory}
+                  </button>
+                  <span role="status" className="text-white/70">
+                    {settings.draftType === 'auction' ? mockCopy.historyNeedsSnake
+                      : historyForSetup === 'loading' ? mockCopy.loadingHistory
+                      : historyForSetup?.status === 'locked' ? mockCopy.historyLocked
+                      : historyForSetup?.status === 'unavailable' ? mockCopy.historyUnavailable
+                      : setupHistory ? mockCopy.historyReady : ''}
+                  </span>
+                  {historyForSetup && historyForSetup !== 'loading' && historyForSetup.status === 'locked' ? (
+                    <a href="/pro" className="text-cyan-200 underline">{mockCopy.historyUpgrade}</a>
+                  ) : null}
+                </div>
+              ) : null}
+
               <div className="mt-6 grid gap-3 md:grid-cols-3 xl:grid-cols-4">
-                {leaguePayload.managers.map((manager) => (
+                {leaguePayload.managers.map((manager) => {
+                  const profile = settings.draftType !== 'auction' ? mockHistoryForManager(setupHistory?.profiles, manager) : undefined
+                  return (
                   <div
                     key={manager.slot}
                     className={`rounded-2xl border p-3 ${
@@ -2229,8 +2324,16 @@ export default function MockDraftSleeperRoomClient({
                     <div className="mt-3 text-[11px] text-white/45">
                       {manager.record.wins}-{manager.record.losses}-{manager.record.ties} · {manager.record.pointsFor.toFixed(1)} PF
                     </div>
+                    {setupHistory && settings.draftType !== 'auction' ? (
+                      <details className="mt-2 text-xs leading-relaxed text-white/70">
+                        <summary className="min-h-8 cursor-pointer py-1 font-semibold">{mockCopy.historicalRecord}</summary>
+                        {!profile || profile.drafts < 2 ? <p>{mockCopy.historyLimited}</p> : null}
+                        {profile ? <ul className="ml-4 list-disc">{[...profile.facts, ...profile.gaps].map((fact) => <li key={fact}>{fact}</li>)}</ul> : null}
+                      </details>
+                    ) : null}
                   </div>
-                ))}
+                  )
+                })}
               </div>
 
               <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -2238,6 +2341,7 @@ export default function MockDraftSleeperRoomClient({
                   type="button"
                   onClick={() => void startDraft()}
                   className="rounded-2xl bg-cyan-500 px-5 py-3 text-sm font-black text-black shadow-[0_12px_30px_rgba(6,182,212,0.25)] hover:bg-cyan-400"
+                  disabled={historyForSetup === 'loading'}
                   data-testid="mock-draft-league-start"
                 >
                   Start Draft
@@ -2998,11 +3102,14 @@ export default function MockDraftSleeperRoomClient({
       ) : (
         <button
           type="button"
-          onClick={resumeMock}
+          disabled={Boolean(draftHistoryId && (!historyForDraft || historyForDraft === 'loading'))}
+          onClick={() => resumeMock(Boolean(draftHistoryId && !activeHistory))}
           className="inline-flex h-8 items-center rounded-full border border-emerald-400/40 bg-emerald-500/14 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-emerald-100 hover:bg-emerald-500/20"
           data-testid="mock-draft-resume"
         >
-          {mockCopy.resume}
+          {draftHistoryId && (!historyForDraft || historyForDraft === 'loading')
+            ? mockCopy.loadingHistory
+            : draftHistoryId && !activeHistory ? mockCopy.resumeStandard : mockCopy.resume}
         </button>
       )
 

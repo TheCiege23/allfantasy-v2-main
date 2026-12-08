@@ -7,6 +7,10 @@ import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagu
 import { buildRosterIdResolver, draftOrderSlotsToSlotOrder } from '@/lib/league/league-settings-draft-sync'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { reversalRoundFrom } from '@/lib/draft-order/pickOrder'
+import { buildKeeperLocks } from '@/lib/live-draft-engine/keeper/KeeperDraftOrder'
+import type { KeeperSelection } from '@/lib/live-draft-engine/keeper/types'
+import type { TradedPickRecord } from '@/lib/live-draft-engine/types'
+import type { MockKeeperReservation } from './keeperReservations'
 
 type OrderSlot = { slot: number; rosterId: string; displayName: string }
 function completeOrder(value: unknown, count: number): OrderSlot[] | null {
@@ -40,7 +44,7 @@ export async function getNativeLeagueMock(leagueId: string, userId: string) {
         leagueSettings: { select: { draftOrderSlots: true } },
       },
     }),
-    prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { teamCount: true, rounds: true, draftType: true, slotOrder: true, thirdRoundReversal: true, reversalRound: true } }),
+    prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { status: true, teamCount: true, rounds: true, draftType: true, slotOrder: true, thirdRoundReversal: true, reversalRound: true, keeperConfig: true, keeperSelections: true, tradedPicks: true } }),
     getDraftConfigForLeague(leagueId),
     getEffectiveLeagueRosterTemplate(leagueId),
   ])
@@ -95,6 +99,23 @@ export async function getNativeLeagueMock(leagueId: string, userId: string) {
       ? { reversalRound: draft.reversalRound, thirdRoundReversal: draft.thirdRoundReversal }
       : { reversalRound: config.reversal_round ?? null, thirdRoundReversal: config.third_round_reversal })
     : null
+  const keeperReservations: MockKeeperReservation[] = []
+  if (draft && draft.status !== 'completed' && draft.keeperConfig && savedOrder && roomDraftType !== 'auction' && Array.isArray(draft.keeperSelections)) {
+    const locks = buildKeeperLocks(
+      (draft.keeperSelections as unknown as KeeperSelection[]).filter((selection) => selection
+        && typeof selection.rosterId === 'string' && Number.isInteger(selection.roundCost) && selection.roundCost > 0
+        && typeof selection.playerName === 'string' && typeof selection.position === 'string'),
+      savedOrder,
+      Array.isArray(draft.tradedPicks) ? (draft.tradedPicks as unknown as TradedPickRecord[]).filter((trade) => trade && typeof trade.originalRosterId === 'string') : [],
+      teamCount, draft.rounds, roomDraftType, draft.thirdRoundReversal, reversalRound,
+    )
+    const slotByRoster = new Map(savedOrder.map((seat) => [seat.rosterId, seat.slot]))
+    for (const lock of locks) {
+      const teamSlot = slotByRoster.get(lock.rosterId)
+      if (!teamSlot || !lock.playerName || !lock.position) continue
+      keeperReservations.push({ round: lock.round, slot: lock.slot, teamSlot, playerId: lock.playerId ?? null, playerName: lock.playerName, position: lock.position, team: lock.team ?? null })
+    }
+  }
   return {
     status: 200,
     body: { league: {
@@ -105,6 +126,7 @@ export async function getNativeLeagueMock(leagueId: string, userId: string) {
       superflex: roster.superflexSlotNames.length > 0, rosterSlots,
       managers, detectedUserSlot: managers.find(manager => manager.isUser)?.slot ?? 1,
       hasExplicitDraftOrder: Boolean(savedOrder),
+      ...(keeperReservations.length ? { keeperReservations } : {}),
     } },
   }
 }

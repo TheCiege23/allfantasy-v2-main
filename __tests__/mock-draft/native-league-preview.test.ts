@@ -89,6 +89,21 @@ describe('native league mock preview', () => {
     expect(preview.managers[0]).toMatchObject({ slot: 1, isOrphan: true, isUser: false })
     expect(preview.managers[6]).toMatchObject({ slot: 7, isUser: true })
   })
+  it('passes the locked native keeper and the roster that acquired its pick', async () => {
+    mocks.draftSession.mockResolvedValue({
+      status: 'pre_draft', teamCount: 16, rounds: 9, draftType: 'snake',
+      slotOrder: rosters.map((r, index) => ({ slot: index + 1, rosterId: r.id, displayName: r.id })),
+      keeperConfig: { maxKeepers: 1 },
+      keeperSelections: [{ rosterId: 'roster-1', roundCost: 2, pickSlot: 2, playerName: 'Keeper A', position: 'PG', playerId: 'p1' }],
+      tradedPicks: [{ round: 2, originalRosterId: 'roster-2', newRosterId: 'roster-1', newOwnerName: 'Manager roster-1' }],
+    })
+    const response = await GET(request())
+    expect(response.status).toBe(200)
+    expect((await response.json()).league.keeperReservations).toEqual([
+      { round: 2, slot: 2, teamSlot: 1, playerId: 'p1', playerName: 'Keeper A', position: 'PG', team: null },
+    ])
+  })
+
   it('keeps imported league ownership checks on the existing Sleeper path', async () => {
     mocks.platform = 'sleeper'
     const response = await GET(new NextRequest('https://allfantasy.ai/api/mock-draft?leagueId=someone-elses-import'))

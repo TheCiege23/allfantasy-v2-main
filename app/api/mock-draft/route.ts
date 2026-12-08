@@ -271,6 +271,15 @@ export async function GET(req: NextRequest) {
   const leagueId = stringFromUnknown(searchParams?.get('leagueId'))
   const platformLeagueId = stringFromUnknown(searchParams?.get('platformLeagueId'))
 
+  if (searchParams.get('view') === 'history') {
+    if (!leagueId) return NextResponse.json({ status: 'unavailable' }, { status: 400 })
+    const { readLeagueMockHistory } = await import('@/lib/mock-draft/historyLoader')
+    const history = await readLeagueMockHistory(leagueId, userId).catch(() => ({ status: 'unavailable' as const }))
+    return history
+      ? NextResponse.json(history, { headers: { 'Cache-Control': 'private, no-store' } })
+      : NextResponse.json({ status: 'unavailable' }, { status: 404 })
+  }
+
   if (!leagueId && !platformLeagueId) {
     return NextResponse.json({ error: 'leagueId or platformLeagueId is required' }, { status: 400 })
   }
