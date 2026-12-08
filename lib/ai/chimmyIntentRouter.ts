@@ -1,3 +1,5 @@
+import { isChimmyShorthandDefinition } from '@/lib/chimmy/sportsShorthand'
+
 export type ChimmyIntentCategory =
   | "world_cup_pool"
   | "world_cup_scoring"
@@ -102,6 +104,7 @@ export function resolveChimmyIntentRoute(message: string): ChimmyIntentRoute {
 }
 
 export function isNoChargeChimmyIntent(message: string): boolean {
+  if (isChimmyShorthandDefinition(message)) return true
   const policy = resolveChimmyIntentRoute(message).tokenPolicy
   return policy === "no_charge" || policy === "blocked_no_charge"
 }
