@@ -4,6 +4,8 @@ import { BarChart3, Film, ImageIcon, ImagePlus, Mic, Plus, Send, Smile, Video, V
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { AttachmentPreview, type PendingGif, type PollDraft, type UploadedAttachment } from './AttachmentPreview'
 import { EmojiPicker } from './EmojiPicker'
 import { GifPicker } from './GifPicker'
@@ -211,6 +213,8 @@ export function ChatComposer({
   predictions,
   toolsLayout = 'row',
 }: ChatComposerProps) {
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
   const [text, setText] = useState('')
   /** Photos on their way up. Shown as chips so a slow upload never looks like nothing happened. */
   const [uploading, setUploading] = useState(0)
@@ -798,7 +802,7 @@ export function ChatComposer({
       rows={1}
       className="w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[13px] leading-[1.4] text-white outline-none placeholder:text-white/30 min-h-[36px] max-h-[120px] overflow-y-auto"
       data-testid={testIds?.input ?? 'league-chat-textarea'}
-      aria-label={chatType === 'draft' ? 'Chat message' : undefined}
+      aria-label={chatType === 'draft' ? t('Chat message') : undefined}
     />
   )
 
@@ -843,7 +847,7 @@ export function ChatComposer({
     </>
   )
 
-  const sendLabel = chatType === 'league' ? 'Send league message' : 'Send message'
+  const sendLabel = t(chatType === 'league' ? 'Send league message' : 'Send message')
 
   /*
    * `menu` layout (2026-11-05): ONE line, the way Sleeper and Discord draw it. The tools a message
@@ -859,17 +863,17 @@ export function ChatComposer({
         setMoreOpen(false)
         onClick()
       }}
-      aria-label={label}
+      aria-label={t(label)}
       data-testid={testId}
     >
       <Icon size={18} strokeWidth={2} aria-hidden />
-      <span aria-hidden>{label}</span>
+      <span aria-hidden>{t(label)}</span>
     </button>
   )
   const menuLayout = (
     <>
       {moreOpen ? (
-        <div className="af-chat-moremenu" role="menu" aria-label="Add to message">
+        <div className="af-chat-moremenu" role="menu" aria-label={t('Add to message')}>
           {menuItem('GIF', Film, () => setActivePicker((p) => (p === 'gif' ? null : 'gif')), testIds?.gif)}
           {menuItem('Poll', BarChart3, () => setActivePicker((p) => (p === 'poll' ? null : 'poll')), testIds?.poll)}
           {menuItem('Photo', ImageIcon, () => imageInputRef.current?.click(), testIds?.photo)}
@@ -886,7 +890,7 @@ export function ChatComposer({
               }}
             >
               <span aria-hidden className="af-chat-moreitem-spark">✦</span>
-              <span>Ask Chimmy</span>
+              <span>{t('Ask Chimmy')}</span>
             </button>
           ) : null}
         </div>
@@ -897,7 +901,7 @@ export function ChatComposer({
           type="button"
           className="af-chat-tool af-chat-more"
           onClick={() => setMoreOpen((v) => !v)}
-          aria-label="Add a GIF, poll, photo, video or voice note"
+          aria-label={t('Add a GIF, poll, photo, video or voice note')}
           aria-haspopup="menu"
           aria-expanded={moreOpen}
         >
@@ -908,7 +912,7 @@ export function ChatComposer({
           type="button"
           className="af-chat-tool af-chat-emoji"
           onClick={() => setActivePicker((p) => (p === 'emoji' ? null : 'emoji'))}
-          aria-label="Emoji"
+          aria-label={t('Emoji')}
           aria-pressed={activePicker === 'emoji'}
           data-testid={testIds?.emoji}
         >
@@ -1047,7 +1051,7 @@ export function ChatComposer({
                   type="button"
                   className={toolBtn(activePicker === 'emoji')}
                   onClick={() => setActivePicker((p) => (p === 'emoji' ? null : 'emoji'))}
-                  aria-label="Emoji"
+                  aria-label={t('Emoji')}
                   aria-pressed={activePicker === 'emoji'}
                   data-testid={testIds?.emoji}
                 >
@@ -1059,7 +1063,7 @@ export function ChatComposer({
                   type="button"
                   className={toolBtn(activePicker === 'poll')}
                   onClick={() => setActivePicker((p) => (p === 'poll' ? null : 'poll'))}
-                  aria-label="Poll"
+                  aria-label={t('Poll')}
                   data-testid={testIds?.poll}
                 >
                   <BarChart3 size={17} strokeWidth={2} aria-hidden />
@@ -1068,7 +1072,7 @@ export function ChatComposer({
                   type="button"
                   className={toolBtn(false)}
                   onClick={() => setIsRecording(true)}
-                  aria-label="Voice note"
+                  aria-label={t('Voice note')}
                 >
                   <Mic size={17} strokeWidth={2} aria-hidden />
                 </button>
@@ -1078,7 +1082,7 @@ export function ChatComposer({
                   type="button"
                   className={toolBtn(false)}
                   onClick={() => imageInputRef.current?.click()}
-                  aria-label="Photo"
+                  aria-label={t('Photo')}
                   data-testid={testIds?.photo}
                   title="Add photos — or drop / paste them into the chat"
                 >
@@ -1097,7 +1101,7 @@ export function ChatComposer({
                   type="button"
                   className={toolBtn(false)}
                   onClick={() => videoInputRef.current?.click()}
-                  aria-label="Video"
+                  aria-label={t('Video')}
                   data-testid={testIds?.video}
                 >
                   <Video size={17} strokeWidth={2} aria-hidden />
@@ -1108,7 +1112,7 @@ export function ChatComposer({
                     type="button"
                     className={toolBtn(moreToolsOpen)}
                     onClick={() => setMoreToolsOpen((v) => !v)}
-                    aria-label={moreToolsOpen ? 'Fewer tools' : 'More: poll, voice note, video'}
+                    aria-label={t(moreToolsOpen ? 'Fewer tools' : 'More: poll, voice note, video')}
                     aria-expanded={moreToolsOpen}
                     data-testid={testIds?.more}
                   >
@@ -1131,7 +1135,7 @@ export function ChatComposer({
                   disabled={!canSend || sending}
                   className="af-chat-send rounded-lg p-1.5 text-white/40 transition-colors hover:bg-cyan-500/10 hover:text-cyan-400 disabled:opacity-40"
                   /* V11: league wording only in league chat — a DM or huddle is not a league message. */
-                  aria-label={chatType === 'league' ? 'Send league message' : 'Send message'}
+                  aria-label={sendLabel}
                   data-testid={testIds?.send ?? 'league-chat-send'}
                 >
                   <Send size={16} strokeWidth={2.2} />

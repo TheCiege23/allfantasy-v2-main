@@ -99,6 +99,24 @@ describe('what it imports', () => {
     expect(h.updateMany).toHaveBeenCalledWith({ where: expect.objectContaining({ id: 'a', syncInbound: true }), data: { lastSyncedMessageId: '103' } })
   })
 
+  it('imports Unicode emoji, an allowed GIF link, and a Discord GIF attachment', async () => {
+    h.findMany.mockResolvedValue([row('a', '100')])
+    const gif = 'https://media.tenor.com/sample/cheer.gif'
+    const attachment = 'https://cdn.discordapp.com/attachments/111/222/cheer.gif'
+    messagesByChannel['chan-a'] = [
+      { id: '101', content: 'Touchdown 🏈', author: { id: '555' } },
+      { id: '102', content: gif, author: { id: '555' } },
+      { id: '103', content: '', attachments: [{ url: attachment }], author: { id: '555' } },
+    ]
+    const report = await runDiscordInboundPass({ budgetMs: 10_000 })
+    expect(report).toMatchObject({ imported: 3, errors: 0 })
+    expect(h.createMessage.mock.calls.map(([call]) => call.data)).toMatchObject([
+      { message: 'Touchdown 🏈' },
+      { message: '🎬 GIF', metadata: { gif: { url: gif } } },
+      { message: '📎 Media', metadata: { attachments: [{ type: 'image', url: attachment }] } },
+    ])
+  })
+
   it('starts from "now" on first sight — never imports a channel’s history', async () => {
     h.findMany.mockResolvedValue([row('a', null)])
     messagesByChannel['chan-a'] = [{ id: '999', content: 'old history', author: { id: '555' } }]

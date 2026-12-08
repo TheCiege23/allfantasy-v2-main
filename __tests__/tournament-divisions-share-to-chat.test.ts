@@ -68,7 +68,7 @@ describe('post the share card to league chat', () => {
     const r = await postShareCardToLeagueChat({ userId: 'u1', tournamentId: 't1', entryId: entry, image: png() })
     const post = m.posts[0]!
     expect(m.relay).toHaveBeenCalledTimes(1)
-    expect(m.relay).toHaveBeenCalledWith({ leagueId: 'L7', messageId: r.messageId, authorName: 'Jules', authorAvatarUrl: null, text: post.text, gifUrl: null })
+    expect(m.relay).toHaveBeenCalledWith({ leagueId: 'L7', messageId: r.messageId, authorName: 'Jules', authorAvatarUrl: null, text: post.text })
     expect(m.notify).toHaveBeenCalledTimes(1)
     // `source: 'league'` + the poster as sender: the notifier skips the poster and applies each
     // member's League chat preference, exactly as for a typed message.

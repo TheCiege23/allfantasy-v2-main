@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, BellOff, Lock, MoreHorizontal, Search, Users } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import type { ReportReason } from '@/lib/moderation/shared'
 import { TypingNote } from './TypingNote'
 import { ThreadListRow, formatLastActive, type ThreadRowContext } from './ThreadListRow'
@@ -179,7 +181,8 @@ export function ThreadPanel({
   const blockedHere = useRef<Set<string>>(new Set())
   useEffect(() => () => { activeThreadId.current = null }, [])
 
-  const label = kind === 'dm' ? 'DMs' : 'huddles'
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
 
   const loadThreads = useCallback(async (quiet = false) => {
     if (!quiet) setError(null)
@@ -742,7 +745,7 @@ export function ThreadPanel({
         <details className="af-cm-privacy-mini">
           <summary>
             <Lock size={11} aria-hidden />
-            Private conversation
+            {t(kind === 'dm' ? 'Private conversation' : 'Private group conversation')}
           </summary>
           <p>{privacy}</p>
         </details>
@@ -756,9 +759,9 @@ export function ThreadPanel({
               // its unread count reflects that marker without closing and reopening the drawer.
               void loadThreads()
             }}>
-            ‹ All {label}
+            ‹ {t(kind === 'dm' ? 'All DMs' : 'All Huddles')}
           </button>
-          <span className="af-cm-threadtitle">
+          <div className="af-cm-threadtitle">
             {openThread.title || `${openThread.memberCount} people`}
             {kind === 'dm' && formatLastActive(openThread.context?.otherLastActiveAt, now) ? (
               <span
@@ -772,53 +775,41 @@ export function ThreadPanel({
             <button
               type="button"
               className="af-cm-mute"
-              data-on={Boolean(openThread.isMuted)}
-              disabled={busy}
-              onClick={() => void toggleMute()}
-              aria-pressed={Boolean(openThread.isMuted)}
-              title={openThread.isMuted ? 'Muted — tap to unmute' : 'Mute this conversation'}
-              aria-label={openThread.isMuted ? 'Unmute this conversation' : 'Mute this conversation'}
-            >
-              {/* Line icons, not 🔔/🔕 emoji: the emoji rendered as a bright yellow bell beside line-icon search. */}
-              {openThread.isMuted ? <BellOff size={17} aria-hidden /> : <Bell size={17} aria-hidden />}
-            </button>
-            <button
-              type="button"
-              className="af-cm-mute"
               data-on={searching}
               aria-pressed={searching}
               onClick={() => setSearching((v) => !v)}
-              aria-label="Search this conversation"
-              title="Search this conversation"
+              aria-label={t('Search this conversation')}
             >
-              <Search size={15} aria-hidden />
+              <Search size={16} aria-hidden />
             </button>
-            {kind === 'group' ? (
-              <>
-                <button
-                  type="button"
-                  className="af-cm-mute"
-                  data-on={huddleSheet === 'members'}
-                  onClick={showMembers}
-                  aria-label="Huddle members"
-                  title="Huddle members"
-                >
-                  <Users size={15} aria-hidden />
+            <details className="af-cm-thread-tools" data-no-swipe>
+              <summary className="af-cm-mute" aria-label={t('Conversation options')}>
+                <MoreHorizontal size={18} aria-hidden />
+              </summary>
+              <div className="af-cm-tool-sheet">
+                <button type="button" disabled={busy} onClick={() => void toggleMute()}>
+                  {openThread.isMuted ? <BellOff size={16} aria-hidden /> : <Bell size={16} aria-hidden />}
+                  {t(openThread.isMuted ? 'Unmute this conversation' : 'Mute this conversation')}
                 </button>
-                <button
-                  type="button"
-                  className="af-cm-mute"
-                  data-on={huddleSheet === 'options'}
-                  aria-haspopup="dialog"
-                  onClick={() => setHuddleSheet('options')}
-                  aria-label="Huddle options"
-                  title="Add people, rename or leave"
-                >
-                  <MoreHorizontal size={15} aria-hidden />
-                </button>
-              </>
-            ) : null}
-          </span>
+                {kind === 'group' ? (
+                  <>
+                    <button type="button" onClick={(event) => {
+                      event.currentTarget.closest('details')?.removeAttribute('open')
+                      showMembers()
+                    }}>
+                      <Users size={16} aria-hidden /> {t('Huddle members')}
+                    </button>
+                    <button type="button" onClick={(event) => {
+                      event.currentTarget.closest('details')?.removeAttribute('open')
+                      setHuddleSheet('options')
+                    }}>
+                      <MoreHorizontal size={16} aria-hidden /> {t('Huddle options')}
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            </details>
+          </div>
           {onAskChimmy ? (
             <button
               type="button"
@@ -981,7 +972,7 @@ export function ThreadPanel({
           threadId={openThread.id}
           currentUserId={viewerId ?? undefined}
           chatType={kind === 'dm' ? 'dm' : 'huddle'}
-          placeholder="Message"
+          placeholder={t('Message') + ' ' + (openThread.title || t(kind === 'dm' ? 'this person' : 'this group')) + '…'}
           onSend={sendPayload}
           dropZoneRef={panelRef}
           onTypingChange={signalTyping}
@@ -1015,14 +1006,19 @@ export function ThreadPanel({
 
   return (
     <div className="af-cm-panel">
-      <PeoplePicker
-        kind={kind}
-        busy={busy}
-        error={startError}
-        onEdit={() => setStartError(null)}
-        onPickDm={(person) => void startConversation('/api/shared/chat/dm/start', { username: person.username })}
-        onSubmit={(usernames) => void startConversation('/api/shared/chat/threads', { threadType: kind, usernames })}
-      />
+      <details className="af-cm-disclosure af-cm-start-thread" onToggle={(event) => {
+        if (event.currentTarget.open) event.currentTarget.querySelector('input')?.focus()
+      }}>
+        <summary>{t(kind === 'dm' ? 'New message' : 'Start a Huddle')}</summary>
+        <PeoplePicker
+          kind={kind}
+          busy={busy}
+          error={startError}
+          onEdit={() => setStartError(null)}
+          onPickDm={(person) => void startConversation('/api/shared/chat/dm/start', { username: person.username })}
+          onSubmit={(usernames) => void startConversation('/api/shared/chat/threads', { threadType: kind, usernames })}
+        />
+      </details>
 
       <div className="af-cm-thread">
         {threads == null ? (
@@ -1031,11 +1027,9 @@ export function ThreadPanel({
           </div>
         ) : threads.length === 0 ? (
           <div className="af-cm-empty af-cm-empty--grow">
-            <p className="af-cm-empty-t">No {label} yet.</p>
+            <p className="af-cm-empty-t">{t(kind === 'dm' ? 'No DMs yet.' : 'No huddles yet.')}</p>
             <p className="af-cm-empty-b">
-              {kind === 'dm'
-                ? 'Start one with an AllFantasy username above. This is separate from Sleeper and ESPN messages.'
-                : 'A huddle is a group thread. Add a few AllFantasy usernames above to start one.'}
+              {t(kind === 'dm' ? 'Choose someone to message.' : 'Choose who can join this Huddle.')}
             </p>
           </div>
         ) : kind === 'group' ? (
@@ -1050,9 +1044,9 @@ export function ThreadPanel({
             if (recent.length === 0 || earlier.length === 0) return rows(threads)
             return (
               <>
-                <h3 className="af-cm-section-label">This week</h3>
+                <h3 className="af-cm-section-label">{t('This week')}</h3>
                 {rows(recent)}
-                <h3 className="af-cm-section-label">Earlier</h3>
+                <h3 className="af-cm-section-label">{t('Earlier')}</h3>
                 {rows(earlier)}
               </>
             )

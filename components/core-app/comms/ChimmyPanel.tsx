@@ -9,8 +9,10 @@ import { ChimmyTrades } from './ChimmyTrades'
 import { LeagueScopePicker } from './LeagueScopePicker'
 import { readScreenshotPreview } from '@/lib/chimmy-chat/screenshotPreview'
 import { useScopedConversation } from './useScopedConversation'
-import { ArrowUpRight, ImagePlus, PencilLine, RotateCcw, Send, Smile, Sparkles, X } from 'lucide-react'
+import { ArrowUpRight, ImagePlus, PencilLine, RotateCcw, Send, Smile, X } from 'lucide-react'
 import { EmojiPicker } from '@/app/dashboard/components/chat/EmojiPicker'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { ChimmyEvidenceBlock, type ChimmyEvidence } from './ChimmyEvidence'
 import { ChimmyRichText } from './ChimmyRichText'
 import { ChimmyScreenshot } from './ChimmyScreenshot'
@@ -682,6 +684,9 @@ export function ChimmyPanel({
   const [screenshot, setScreenshot] = useState<File | null>(null)
   const screenshotRef = useRef<HTMLInputElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
+  const [answerOptionsOpen, setAnswerOptionsOpen] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
   /*
    * The league/DM composer's emoji picker, reused as is (ChatComposer.insertChar): the emoji goes in
@@ -1154,8 +1159,8 @@ export function ChimmyPanel({
    * this week's win probability — rather than questions any chatbot would take.
    */
   const quickPrompts = scope
-    ? ['Set my best lineup for this week', 'What are my playoff odds?', 'How does my matchup look?', 'How are my brackets doing?', 'Find me a trade that fills my weakest spot']
-    : ['How are my brackets doing?', 'Which league needs me most?', 'Which of my matchups are coin flips this week?', 'What locks first today?']
+    ? ['Set my best lineup for this week', 'How does my matchup look?']
+    : ['Which league needs me most?', 'What locks first today?']
 
   /* Follow-up chips render under the newest answer only; older ones would be stale suggestions. */
   const lastChimmyId = [...turns].reverse().find((t) => t.role === 'chimmy')?.id ?? null
@@ -1177,7 +1182,6 @@ export function ChimmyPanel({
     <div className="af-cm-panel" data-chimmy="true" ref={panelRef}>
       {/* Scope selector. The current scope is always visible, by contract. */}
       <div className="af-cm-scope">
-        <span className="af-cm-scope-label">Scope</span>
         {/*
           A searchable picker, not chips. The chips showed the first six leagues
           and silently dropped the rest — on a 60-league account, most leagues
@@ -1192,8 +1196,8 @@ export function ChimmyPanel({
             <Link
               className="af-cm-expand af-cm-expand-icon"
               href={'/chimmy/chat' + (scopeId ? '?leagueId=' + encodeURIComponent(scopeId) : '')}
-              aria-label="Open full-page analysis"
-              title="Open full-page analysis"
+              aria-label={t('Open full-page analysis')}
+              title={t('Open full-page analysis')}
             >
               <ArrowUpRight size={18} aria-hidden />
             </Link>
@@ -1209,41 +1213,53 @@ export function ChimmyPanel({
           * wrong, so the copy moved. It now also teaches the override, which
           * the "All leagues" line beside it already advertised.
           */}
-        <p className="af-cm-scope-note">
-          {scope
-            ? `Answers default to ${scope.name}. Name another of your leagues in the question to ask about that one instead.`
-            : 'Answers cover every league you play. Ask about one by name, or pick it above.'}
-        </p>
-        {!publicMode && connectedMembers.length > 1 ? (
-          <fieldset className="af-cm-franchise-scope">
-            <legend>{scope?.hub?.name ?? 'Connected franchise'} rosters</legend>
-            <p>Choose which connected rosters Chimmy may use for this answer.</p>
-            <div>
-              {connectedMembers.map((member) => {
-                const checked = includedLeagueIds.includes(member.id)
-                return (
-                  <label key={member.id}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={busy || (checked && includedLeagueIds.length === 1)}
-                      onChange={() => setIncludedLeagueIds((ids) => checked ? ids.filter((id) => id !== member.id) : [...ids, member.id])}
-                    />
-                    <span>{member.name}</span>
-                    <small>{member.platform}</small>
-                  </label>
-                )
-              })}
-            </div>
-          </fieldset>
-        ) : null}
-        <ChimmyAnswerModeToggle value={answerMode} onChange={setAnswerMode} disabled={busy}>
-          <ChimmyFunModeToggle value={funMode} onChange={setFunMode} disabled={busy} />
-        </ChimmyAnswerModeToggle>
+        <details className="af-cm-disclosure af-cm-chimmy-options" open={answerOptionsOpen} onToggle={(event) => setAnswerOptionsOpen(event.currentTarget.open)}>
+          <summary>
+            {t('Answer options')}
+            <span>{t(answerMode === 'fast_take' ? 'Summary' : 'Deep')}</span>
+          </summary>
+          <div className="af-cm-option-body">
+            <p className="af-cm-option-note">
+              {scope
+                  ? t('Answers default to {league}. Name another league in your question to ask about it.').replace('{league}', scope.name)
+                  : t('Ask about a league by name, or pick it above.')}
+            </p>
+            {!publicMode && connectedMembers.length > 1 ? (
+              <fieldset className="af-cm-franchise-scope">
+                <legend>{scope?.hub?.name ?? t('Connected franchise')} · {t('Rosters')}</legend>
+                <p>{t('Choose which connected rosters Chimmy may use for this answer.')}</p>
+                <div>
+                  {connectedMembers.map((member) => {
+                    const checked = includedLeagueIds.includes(member.id)
+                    return (
+                      <label key={member.id}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={busy || (checked && includedLeagueIds.length === 1)}
+                          onChange={() => setIncludedLeagueIds((ids) => checked ? ids.filter((id) => id !== member.id) : [...ids, member.id])}
+                        />
+                        <span>{member.name}</span>
+                        <small>{member.platform}</small>
+                      </label>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            ) : null}
+            <ChimmyAnswerModeToggle value={answerMode} onChange={setAnswerMode} disabled={busy}>
+              <ChimmyFunModeToggle value={funMode} onChange={setFunMode} disabled={busy} />
+            </ChimmyAnswerModeToggle>
+            {answerOptionsOpen && scopeId ? <ChimmyTrades key={scopeId} leagueId={scopeId} onAsk={(question) => {
+              setDraft(question)
+              setAnswerOptionsOpen(false)
+              inputRef.current?.focus()
+            }} /> : null}
+          </div>
+        </details>
       </div>
 
       <div className="af-cm-thread">
-        {scopeId && <ChimmyTrades key={scopeId} leagueId={scopeId} onAsk={setDraft} />}
         {turns.length === 0 && historyFailed ? (
           /*
            * E2: a failed history read is NOT "Nothing asked yet." — that told someone with a real
@@ -1267,19 +1283,15 @@ export function ChimmyPanel({
           </div>
         ) : turns.length === 0 ? (
           <div className="af-cm-empty">
-            <Sparkles className="af-cm-welcome-icon" size={28} aria-hidden />
-            <p className="af-cm-empty-t">Nothing asked yet.</p>
-            <p className="af-cm-empty-b">
-              Ask about a bracket, a matchup, or a fantasy league. Opening this costs nothing.
-            </p>
+            <p className="af-cm-empty-t">{t(scope ? 'Ask about your league' : 'Ask about your leagues')}</p>
             <div className="af-cm-quick">
               {quickPrompts.map((q) => (
                 /*
                  * Fills the box rather than sending. One tap on a suggestion used
                  * to spend tokens on a question the user had not finished choosing.
                  */
-                <button key={q} type="button" className="af-cm-quickbtn" onClick={() => setDraft(q)}>
-                  <span>{q}</span>
+                <button key={q} type="button" className="af-cm-quickbtn" onClick={() => setDraft(t(q))}>
+                  <span>{t(q)}</span>
                   {/* V9: a pencil, not ↗ — a tap writes the question into the box, it never sends. */}
                   <PencilLine size={13} aria-hidden />
                 </button>
@@ -1647,8 +1659,8 @@ export function ChimmyPanel({
         <button
           type="button"
           className="af-cm-icon"
-          aria-label="Emoji"
-          title="Emoji"
+          aria-label={t('Emoji')}
+          title={t('Emoji')}
           aria-pressed={emojiOpen}
           onClick={() => setEmojiOpen((open) => !open)}
         >
@@ -1674,8 +1686,8 @@ export function ChimmyPanel({
           onKeyDown={e => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); setEmojiOpen(false); send(draft) }
           }}
-          placeholder={publicMode ? 'Ask the league, or @chimmy…' : 'Ask Chimmy…'}
-          aria-label="Message"
+          placeholder={t(publicMode ? 'Ask Chimmy about this league…' : 'Ask Chimmy…')}
+          aria-label={t('Message')}
           /*
            * NOT disabled while Chimmy answers: disabling the box dropped the phone keyboard on every
            * question. You can type the next one; `send` already refuses while busy and keeps the draft,
@@ -1686,7 +1698,7 @@ export function ChimmyPanel({
         <button
           type="submit"
           className="af-cm-send"
-          aria-label="Send to Chimmy"
+          aria-label={t('Send to Chimmy')}
           title="Send to Chimmy"
           disabled={busy || (!draft.trim() && !screenshot)}
         >

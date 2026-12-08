@@ -59,7 +59,6 @@ export async function POST(req: Request) {
       leagueId: true,
       userId: true,
       message: true,
-      metadata: true,
       user: { select: { displayName: true, username: true, avatarUrl: true } },
     },
   })
@@ -72,9 +71,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const meta = (message.metadata && typeof message.metadata === 'object' ? message.metadata : {}) as Record<string, unknown>
-  const gifUrl = typeof meta.gifUrl === 'string' ? meta.gifUrl : null
-
   try {
     const result = await syncOutboundLeagueChat({
       leagueId,
@@ -82,7 +78,6 @@ export async function POST(req: Request) {
       authorName: message.user?.displayName || message.user?.username || 'Manager',
       authorAvatarUrl: message.user?.avatarUrl ?? null,
       text: message.message,
-      gifUrl,
     })
     return NextResponse.json(result)
   } catch {

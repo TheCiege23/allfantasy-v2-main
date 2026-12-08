@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
-import { fetchChannelMessages, getBotUserId, isBotConfigured } from '@/lib/discord/bot'
+import { fetchChannelMessages, getBotUserId, isBotConfigured, type DiscordApiMessage } from '@/lib/discord/bot'
 import { discordAvatarUrl } from '@/lib/discord/avatar'
+import { isAllowedGifUrl } from '@/lib/rich-message/GIFIntegrationResolver'
 
 export { DISCORD_INBOUND_SCHEDULED } from '@/lib/discord/inboundStatus'
 
@@ -98,6 +99,38 @@ function cursorOf(row: { lastSyncedMessageId: string | null }): bigint {
 
 type Row = Awaited<ReturnType<typeof loadRows>>[number]
 
+function directGif(url: unknown): url is string {
+  if (typeof url !== 'string' || !isAllowedGifUrl(url)) return false
+  return /\.(gif|webp)$/i.test(new URL(url).pathname)
+}
+
+function discordGifAttachment(url: unknown): url is string {
+  if (typeof url !== 'string') return false
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:'
+      && ['cdn.discordapp.com', 'media.discordapp.net'].includes(parsed.hostname)
+      && parsed.pathname.startsWith('/attachments/')
+      && /\.gif$/i.test(parsed.pathname)
+  } catch {
+    return false
+  }
+}
+
+function readDiscordMedia(message: DiscordApiMessage, content: string) {
+  const attachments = (message.attachments ?? [])
+    .flatMap((attachment) => discordGifAttachment(attachment?.url) ? [{ type: 'image' as const, url: attachment.url }] : [])
+  if (directGif(content)) return { text: '', gif: content, attachments }
+
+  for (const raw of message.embeds ?? []) {
+    if (!raw || typeof raw !== 'object') continue
+    const embed = raw as { url?: string; image?: { url?: string }; thumbnail?: { url?: string } }
+    const media = [embed.image?.url, embed.thumbnail?.url, embed.url].find(directGif)
+    if (media) return { text: content === embed.url ? '' : content, gif: media, attachments }
+  }
+  return { text: content, gif: null, attachments }
+}
+
 async function importChannel(row: Row, botId: string): Promise<number> {
   // First sight of a channel: remember where it is NOW and import nothing. Two-way
   // starts from the moment it is switched on, never with the channel's history.
@@ -124,8 +157,8 @@ async function importChannel(row: Row, botId: string): Promise<number> {
     maxId = m.id
     const author = m.author
     if (!author?.id || author.id === botId) continue
-    const text = (m.content ?? '').trim()
-    if (!text) continue
+    const { text, gif, attachments } = readDiscordMedia(m, (m.content ?? '').trim())
+    if (!text && !gif && !attachments.length) continue
 
     const authorName = author.global_name ?? author.username ?? 'Discord user'
     // Serialize this Discord message across overlapping cron invocations. The chat row
@@ -148,7 +181,7 @@ async function importChannel(row: Row, botId: string): Promise<number> {
         data: {
           leagueId: row.leagueId,
           userId: row.guild.linkedByUserId,
-          message: text,
+          message: text || (gif ? '🎬 GIF' : '📎 Media'),
           type: 'text',
           sourceDiscord: true,
           discordMessageId: m.id,
@@ -156,6 +189,8 @@ async function importChannel(row: Row, botId: string): Promise<number> {
             discordAuthorName: authorName,
             discordAuthorAvatarUrl: discordAvatarUrl(author.id, author.avatar ?? null),
             discordInbound: true,
+            ...(gif ? { gif: { url: gif } } : {}),
+            ...(attachments.length ? { attachments } : {}),
           },
         },
         select: { id: true },

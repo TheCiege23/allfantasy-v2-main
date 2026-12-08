@@ -1,9 +1,9 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import type { ReactNode } from "react"
-import LeagueTabNav, { type LeagueShellTab } from "@/components/app/LeagueTabNav"
+import LeagueTabNav, { LEAGUE_SHELL_TABS, type LeagueShellTab } from "@/components/app/LeagueTabNav"
 
 export default function LeagueShell({
   leagueName,
@@ -19,28 +19,22 @@ export default function LeagueShell({
   /** e.g. "Redraft" or "Dynasty" so users can tell league type at a glance */
   leagueModeLabel?: string
 }) {
-  const router = useRouter()
-  const pathname = usePathname() ?? ""
-  const searchParams = useSearchParams()
-  const [activeTab, setActiveTab] = useState<LeagueShellTab>(initialTab || "Overview")
+  const requestedTab = useSearchParams()?.get("tab")
+  const nextTab = (tabs ?? LEAGUE_SHELL_TABS).find((tab) => tab === requestedTab) ?? initialTab ?? "Overview"
+  const [activeTab, setActiveTab] = useState<LeagueShellTab>(nextTab)
 
-  // Sync active tab when URL deep-link changes (e.g. user clicked Trust & legacy → Settings)
   useEffect(() => {
-    if (initialTab && initialTab !== activeTab) {
-      setActiveTab(initialTab)
-    }
-  }, [initialTab])
+    setActiveTab(nextTab)
+  }, [nextTab])
 
-  const handleTabChange = useCallback(
-    (tab: LeagueShellTab) => {
-      setActiveTab(tab)
-      const path = pathname ?? ""
-      const query = new URLSearchParams(searchParams?.toString() ?? "")
-      query.set("tab", tab)
-      router.replace(`${path}?${query.toString()}`, { scroll: false })
-    },
-    [pathname, router, searchParams]
-  )
+  const handleTabChange = useCallback((tab: LeagueShellTab) => {
+    setActiveTab(tab)
+    // These panels are rendered by this client component. Change the shareable URL
+    // without fetching a new server component tree.
+    const url = new URL(window.location.href)
+    url.searchParams.set("tab", tab)
+    window.history.replaceState(null, "", url)
+  }, [])
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 space-y-4">

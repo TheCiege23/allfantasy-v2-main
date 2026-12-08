@@ -197,7 +197,7 @@ export function RichMessage({
       {gif ? (
         <figure className="af-cm-gif">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={gif.previewUrl || gif.url} alt={gif.title} loading="lazy" />
+          <img src={gif.url} alt={gif.title} loading="lazy" />
           {/* Each GIF service's terms require visible attribution wherever its GIFs render. */}
           <figcaption>{gifCredit(gif.provider)}</figcaption>
         </figure>

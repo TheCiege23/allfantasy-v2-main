@@ -57,7 +57,6 @@ describe('what gets posted comes from the stored message', () => {
       authorName: 'Marcus',
       authorAvatarUrl: 'https://cdn.example/a.png',
       text: 'the words actually stored',
-      gifUrl: 'https://media.example/g.gif',
     })
   })
 })

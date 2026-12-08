@@ -1,6 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 
 /**
  * Fast / Deep — how much answer you want (Chimmy brief item 5, user decision 2026-09-16).
@@ -77,13 +80,16 @@ export function ChimmyAnswerModeToggle({
   /** Further answer chips on the same row (Fun mode). */
   children?: ReactNode
 }) {
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
+  const id = useHydrationSafeId()
   const current = CORE_ANSWER_MODES.find((m) => m.id === value) ?? CORE_ANSWER_MODES[0]
   return (
     <div className="af-cm-answer-mode">
-      <span className="af-cm-scope-label" id="af-cm-answer-mode-label">
-        Answer
+      <span className="af-cm-scope-label" id={id}>
+        {t('Answer')}
       </span>
-      <div className="af-cm-scope-chips" role="group" aria-labelledby="af-cm-answer-mode-label">
+      <div className="af-cm-scope-chips" role="group" aria-labelledby={id}>
         {CORE_ANSWER_MODES.map((m) => (
           <button
             key={m.id}
@@ -92,15 +98,15 @@ export function ChimmyAnswerModeToggle({
             data-on={m.id === value}
             aria-pressed={m.id === value}
             disabled={disabled}
-            title={m.hint}
+            title={t(m.hint)}
             onClick={() => onChange(m.id)}
           >
-            {m.label}
+            {t(m.label)}
           </button>
         ))}
         {children}
       </div>
-      <p className="af-cm-scope-note">{current.hint} Included answers come first; token prices are shown before unlocking extra detail.</p>
+      <p className="af-cm-scope-note">{t(current.hint)} {t('Included answers come first; token prices are shown before unlocking extra detail.')}</p>
     </div>
   )
 }

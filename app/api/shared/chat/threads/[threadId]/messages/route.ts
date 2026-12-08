@@ -474,7 +474,6 @@ export async function POST(req: NextRequest, props: { params: Promise<{ threadId
           authorName: created.senderName ?? 'Manager',
           authorAvatarUrl: created.senderAvatarUrl ?? null,
           text: created.body,
-          gifUrl: typeof leagueMetadata?.gifUrl === 'string' ? leagueMetadata.gifUrl : null,
         }).catch((error) => {
           console.warn('[shared/chat] Discord relay failed', error)
         })

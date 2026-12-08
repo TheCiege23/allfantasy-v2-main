@@ -24,5 +24,9 @@ test.describe('@league-shell follow-up tab navigation', () => {
     await page.getByRole('button', { name: 'Settings' }).click()
     await expect(page).toHaveURL(/tab=Settings/)
     await expect(page.getByTestId('league-follow-up-settings-general')).toBeVisible()
+
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'true')
+    await expect(page.getByTestId('league-follow-up-settings-general')).toBeVisible()
   })
 })

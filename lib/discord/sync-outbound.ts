@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { createHash } from 'node:crypto'
 import { postLeagueChatEmbed, isBotConfigured } from '@/lib/discord/bot'
 import { channelLink } from '@/lib/discord/deepLinks'
+import { readSafeGif, type RichMeta } from '@/lib/rich-message/messageGif'
 import { CHIMMY_DISPLAY_NAME, isChimmyAuthored } from '@/lib/league-chat/chimmyIdentity'
 
 export type OutboundSyncInput = {
@@ -10,7 +11,6 @@ export type OutboundSyncInput = {
   authorName: string
   authorAvatarUrl: string | null
   text: string
-  gifUrl?: string | null
 }
 
 /**
@@ -84,6 +84,8 @@ export async function syncOutboundLeagueChat(input: OutboundSyncInput): Promise<
       visibleToUserId: true,
       source: true,
       metadata: true,
+      type: true,
+      message: true,
     },
   })
   if (
@@ -107,6 +109,8 @@ export async function syncOutboundLeagueChat(input: OutboundSyncInput): Promise<
    * is server-owned, so no member can use this to post as Chimmy either.
    */
   const chimmy = isChimmyAuthored(msg.metadata)
+  const media = readSafeGif(msg.metadata as RichMeta, msg.type, msg.message)
+  const text = media && (input.text === '🎬 GIF' || (msg.type === 'gif' && input.text === media.url)) ? '' : input.text
 
   return prisma.$transaction(async tx => {
   // Serialize retries from separate application instances before checking saved delivery.
@@ -122,8 +126,8 @@ export async function syncOutboundLeagueChat(input: OutboundSyncInput): Promise<
   const discordMessageId = await postLeagueChatEmbed(row.channelId, {
     authorName: chimmy ? CHIMMY_DISPLAY_NAME : input.authorName,
     authorAvatar: chimmy ? undefined : (input.authorAvatarUrl ?? undefined),
-    text: input.text,
-    gifUrl: input.gifUrl ?? undefined,
+    text,
+    gifUrl: media?.url,
     leagueName,
     leagueId: input.leagueId,
     nonce: createHash('sha256').update(deliveryKey).digest('hex').slice(0, 25),

@@ -49,12 +49,6 @@ function toStringValue(value: unknown, fallback = '') {
   return typeof value === 'string' ? value : fallback
 }
 
-function gifUrlFromMetadata(meta: Record<string, unknown> | undefined): string | null {
-  if (!meta) return null
-  const g = meta.gifUrl ?? meta.previewUrl ?? meta.imageUrl
-  return typeof g === 'string' ? g : null
-}
-
 /*
  * Membership via lib/league-access — THE canonical predicate (owner,
  * RedraftLeagueMember, Roster.platformUserId, LeagueTeam.claimedByUserId).
@@ -585,7 +579,6 @@ export async function POST(req: NextRequest) {
     authorName: created.senderName ?? 'Manager',
     authorAvatarUrl: created.senderAvatarUrl ?? null,
     text: created.body,
-    gifUrl: gifUrlFromMetadata(metadata),
   }).catch((error) => {
     console.warn('[league/chat] Discord relay failed', error)
   })

@@ -320,7 +320,7 @@ export async function postLeagueChatEmbed(
       name: opts.authorName,
       ...(opts.authorAvatar ? { icon_url: opts.authorAvatar } : {}),
     },
-    description: opts.text,
+    ...(opts.text ? { description: opts.text } : {}),
     color: 0x06b6d4,
     footer: { text: `${opts.leagueName} · AllFantasy.ai` },
     timestamp: new Date().toISOString(),

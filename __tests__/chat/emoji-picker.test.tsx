@@ -84,6 +84,15 @@ describe('EmojiPicker', () => {
     expect(onSelect).toHaveBeenCalledWith('🐐')
   })
 
+  it('retries a failed catalog request and inserts a selected emoji', async () => {
+    const onSelect = await load({ error: 'unavailable' }, false)
+    await screen.findByRole('alert')
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify(CATALOG)))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'american football' }))
+    expect(onSelect).toHaveBeenCalledWith('🏈')
+  })
+
   it('says it failed rather than showing an empty box', async () => {
     await load({ error: 'nope' }, false)
     await waitFor(() => expect(screen.getByText(/Emoji did not load/)).toBeTruthy())

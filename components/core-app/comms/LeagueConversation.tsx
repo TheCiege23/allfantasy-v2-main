@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Search } from 'lucide-react'
+import { MoreHorizontal, Search } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { TypingNote } from './TypingNote'
 import { ChatMessageList, type ChatListMessage } from './ChatMessageList'
 import { ChatSearch } from './ChatSearch'
@@ -831,7 +833,7 @@ export function LeagueConversation({
       } catch (e) {
         // The draft comes back to the composer (below), so the bubble must not linger as if sent.
         dropPending()
-        setError(e instanceof Error ? `Message not sent (${e.message}).` : 'Message not sent.')
+        setError('Message not sent. Try again.')
         /*
          * ⚠ RETHROW. Setting the inline error is not enough: the composer has already
          * cleared the user's text and only restores it if this rejects. Swallowing here is
@@ -853,6 +855,8 @@ export function LeagueConversation({
     [leagues],
   )
 
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
   const name = leagueName?.trim() || 'the league'
   const draftLive = Boolean(draft?.live) && !tribe
   const showDraftBanner = draftLive && surface !== 'draft_room'
@@ -867,11 +871,12 @@ export function LeagueConversation({
           <button
             type="button"
             className="af-cm-draft-toggle af-cm-search-toggle"
+            aria-label={t('Search chat')}
             data-on={searching}
             aria-pressed={searching}
             onClick={() => setSearching((v) => !v)}
           >
-            <Search size={13} aria-hidden /> Search chat
+            <Search size={16} aria-hidden /> <span>{t('Search chat')}</span>
           </button>
         ) : null}
         {/*
@@ -881,15 +886,16 @@ export function LeagueConversation({
           a draft is live, out otherwise.
         */}
         {canToggleDraft ? (
-          <button
-            type="button"
-            className="af-cm-draft-toggle"
-            data-on={includeDraft}
-            onClick={() => setIncludeDraftChoice(!includeDraft)}
-            aria-pressed={includeDraft}
-          >
-            {includeDraft ? 'Hide draft room' : 'Show draft room'}
-          </button>
+          <details className="af-cm-thread-tools" data-no-swipe>
+            <summary className="af-cm-mute" aria-label={t('Chat options')}>
+              <MoreHorizontal size={18} aria-hidden />
+            </summary>
+            <div className="af-cm-tool-sheet">
+              <button type="button" onClick={() => setIncludeDraftChoice(!includeDraft)} aria-pressed={includeDraft}>
+                {t(includeDraft ? 'Hide draft room' : 'Show draft room')}
+              </button>
+            </div>
+          </details>
         ) : null}
       </div>
 

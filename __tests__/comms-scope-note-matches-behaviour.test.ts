@@ -29,13 +29,13 @@ describe('the scope note describes what actually happens', () => {
   })
 
   it('says the scope is a default', () => {
-    expect(DRAWER).toMatch(/Answers default to \$\{scope\.name\}/)
+    expect(DRAWER).toMatch(/Answers default to \{league\}/)
   })
 
   /* The "All leagues" line already advertised this; the scoped one now agrees. */
   it('teaches the override the same way both lines do', () => {
-    expect(DRAWER).toMatch(/Name another of your leagues in the question/)
-    expect(DRAWER).toContain('Ask about one by name, or pick it above.')
+    expect(DRAWER).toMatch(/Name another league in your question/)
+    expect(DRAWER).toContain('Ask about a league by name, or pick it above.')
   })
 })
 

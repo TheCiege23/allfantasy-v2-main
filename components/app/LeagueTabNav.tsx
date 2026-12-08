@@ -27,7 +27,7 @@ export type LeagueShellTab =
   | "Commissioner"
   | "Previous Leagues"
 
-const LEAGUE_SHELL_TABS: LeagueShellTab[] = [
+export const LEAGUE_SHELL_TABS: LeagueShellTab[] = [
   "Overview",
   "Team",
   "Matchups",
@@ -74,7 +74,8 @@ export default function LeagueTabNav({
           key={tab}
           type="button"
           onClick={() => onChange(tab)}
-          className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs transition ${activeTab === tab ? "bg-white text-black" : "border border-white/10 bg-black/20 text-white/75 hover:bg-white/10"}`}
+          aria-current={tab === activeTab ? "true" : undefined}
+          className={`min-h-11 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs transition ${activeTab === tab ? "bg-white text-black" : "border border-white/10 bg-black/20 text-white/75 hover:bg-white/10"}`}
           data-testid={`league-tab-${toSlug(tab)}`}
           data-audit={tab === "Rankings" ? "rankings-tab" : undefined}
         >
