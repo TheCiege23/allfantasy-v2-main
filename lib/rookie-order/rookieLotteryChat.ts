@@ -1,0 +1,28 @@
+import 'server-only'
+
+import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
+import type { WeightedLotteryResult } from '@/lib/draft-lottery/types'
+import { rookieLotteryRevealEnd } from './rookieBallLottery'
+
+export function rookieLotteryChatId(leagueId: string, season: number): string {
+  return `rookie-lottery-results:${leagueId}:${season}`
+}
+
+export async function postRookieLotteryResults(input: {
+  leagueId: string
+  userId: string
+  season: number
+  viewerUrl: string
+  result: WeightedLotteryResult
+}): Promise<void> {
+  const { leagueId, userId, season, result, viewerUrl } = input
+  if (Date.now() < rookieLotteryRevealEnd(result)) return
+  const picks = result.lotteryDraws.map((draw) =>
+    `1.${String(draw.pickSlot).padStart(2, '0')} ${draw.displayName} (${draw.balls?.join(', ')})`,
+  )
+  await createLeagueChatMessage(
+    leagueId, userId,
+    [`The ${season} rookie draft lottery is final.`, ...picks, `Full order and replay: ${viewerUrl}`].join('\n'),
+    { idempotencyKey: rookieLotteryChatId(leagueId, season), type: 'system', metadata: { actionHref: viewerUrl, rookieLotterySeason: season } },
+  )
+}

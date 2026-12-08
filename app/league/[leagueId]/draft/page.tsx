@@ -2,6 +2,10 @@ import { getServerSession } from 'next-auth'
 import { redirect } from 'next/navigation'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
+import { storedSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrderService'
+import { rookieLotteryRevealEnd } from '@/lib/rookie-order/rookieBallLottery'
 import { canAccessLeague } from '@/lib/draft/access'
 import { getDraftIdFromSettings } from '@/app/league/[leagueId]/components/league-settings-modal-utils'
 import { getOrCreateDraftSession } from '@/lib/live-draft-engine/DraftSessionService'
@@ -47,6 +51,21 @@ export default async function LeagueDraftResolverPage({
   })
 
   if (!league) redirect('/core')
+  if (isNativePlatform(league.platform) && activeSpecialRookieOrder(league.settings) === 'nba_lottery' &&
+      (league.lifecycleState === 'offseason' || league.lifecycleState === 'renewal_pending' || league.lifecycleState === 'completed')) {
+    const season = await prisma.redraftSeason.findFirst({
+      where: { leagueId, status: { not: 'setup' } },
+      orderBy: { season: 'desc' },
+      select: { season: true, status: true },
+    })
+    if (season?.status === 'complete') {
+      const target = season.season + 1
+      const draw = storedSpecialRookieOrder(league.settings).ballLotteries?.[String(target)]
+      if (!draw || Date.now() < rookieLotteryRevealEnd(draw)) {
+        redirect(`/league/${encodeURIComponent(leagueId)}/rookie-lottery?season=${target}`)
+      }
+    }
+  }
   const tournament = (league.settings as { seasonTournament?: { tournamentId?: unknown } } | null)?.seasonTournament
   if (league.lifecycleState === 'archived' && typeof tournament?.tournamentId === 'string') {
     redirect('/tournament-entry/' + encodeURIComponent(tournament.tournamentId))

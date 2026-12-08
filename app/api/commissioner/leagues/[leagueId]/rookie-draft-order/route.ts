@@ -10,7 +10,7 @@
  * a plan lapses, and the draft is then seated worst record first.
  */
 import { commissionerAccessResponse, canCommissionerAct } from '@/lib/league/commissionerAccess'
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
@@ -24,9 +24,16 @@ import { publishRookieDraftOrderChange } from '@/lib/league-rules-explainer/rook
 import { isLeagueEntitledToLiveRookieOrder } from '@/lib/rookie-order/liveRookieOrderService'
 import { automaticRookieOrderFromSettings } from '@/lib/rookie-order/automaticRookieOrder'
 
+import { listHeldTeams } from '@/lib/league/viewerTeams'
 import { canAccessLeague } from '@/lib/draft/access'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
-import { initialDraftWheel, previewSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrderService'
+import {
+  drawSpecialRookieLottery, initialDraftWheel, previewSpecialRookieOrder, setRookieLotterySchedule, storedSpecialRookieOrder,
+} from '@/lib/rookie-order/specialRookieOrderService'
+import { rookieLotteryBroadcast } from '@/lib/rookie-order/rookieLotteryBroadcast'
+import { rookieLotteryRevealEnd } from '@/lib/rookie-order/rookieBallLottery'
+import { postRookieLotteryResults, rookieLotteryChatId } from '@/lib/rookie-order/rookieLotteryChat'
+import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
 import { activeSpecialRookieOrder, isSpecialRookieOrderMode, SPECIAL_ROOKIE_ORDER_LABELS } from '@/lib/rookie-order/specialRookieOrder'
 
 export const dynamic = 'force-dynamic'
@@ -69,27 +76,51 @@ export async function GET(
   if (!isCommissioner && !(await canAccessLeague(leagueId, session.user.id))) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
+  const search = req.nextUrl.searchParams
+  const activeSpecialMode = activeSpecialRookieOrder(league.settings)
+  const liveSeason = Number(search.get('liveSeason'))
+  if (liveSeason > 0 && Number.isInteger(liveSeason) && isNativePlatform(league.platform)) {
+    const stored = storedSpecialRookieOrder(league.settings)
+    const lottery = stored.ballLotteries?.[String(liveSeason)] ?? null
+    const broadcast = rookieLotteryBroadcast(lottery)
+    return NextResponse.json({
+      active: activeSpecialMode === 'nba_lottery',
+      scheduledAt: stored.ballLotterySchedules?.[String(liveSeason)] ?? null,
+      broadcast,
+    })
+  }
   const [savedConfig, canAutomate, dynasty] = await Promise.all([
     getRookieDraftOrderConfig(leagueId),
     isCommissioner ? isLeagueEntitledToLiveRookieOrder(league.userId) : Promise.resolve(false),
     prisma.dynastyLeagueConfig.findUnique({ where: { leagueId }, select: { rookiePickOrderMethod: true } }).catch(() => null),
   ])
   const supportsSpecialOrders = isNativePlatform(league.platform)
-  const requestedMode = new URL(req.url).searchParams.get('mode')
+  const requestedMode = search.get('mode')
   const previewMode = requestedMode === 'reverse_max_pf' || requestedMode === 'worst_to_first' ||
     (supportsSpecialOrders && isSpecialRookieOrderMode(requestedMode)) ? requestedMode : savedConfig?.mode ?? 'worst_to_first'
   const result = isSpecialRookieOrderMode(previewMode)
-    ? await previewSpecialRookieOrder(leagueId, previewMode).then((preview) => ({
-      ...preview, mode: previewMode,
-      slots: preview.slots.map((slot) => ({ ...slot, teamName: slot.displayName })),
-    }))
+    ? await previewSpecialRookieOrder(leagueId, previewMode).then(async (preview) => {
+      const broadcast = previewMode === 'nba_lottery' ? rookieLotteryBroadcast(preview.lottery) : null
+      const revealing = broadcast?.startedAt && !broadcast.result
+      const chatPosted = broadcast?.result ? Boolean(await prisma.leagueChatMessage.findUnique({
+        where: { id: rookieLotteryChatId(leagueId, preview.season) }, select: { id: true },
+      })) : false
+      const viewerRosterIds = previewMode === 'nba_lottery'
+        ? (await listHeldTeams(leagueId, session.user!.id!)).map((team) => team.rosterId)
+        : []
+      return {
+        ...preview, mode: previewMode, broadcast, chatPosted, viewerRosterIds,
+        lottery: broadcast?.result ?? null,
+        slots: revealing ? [] : preview.slots.map((slot) => ({ ...slot, teamName: slot.displayName })),
+      }
+    })
     : await computeRookieDraftOrder(leagueId, previewMode)
 
   return NextResponse.json({
     ...result,
     savedMode: savedConfig?.mode ?? null,
     supportsSpecialOrders,
-    activeSpecialMode: activeSpecialRookieOrder(league.settings),
+    activeSpecialMode,
     /** On unless the league switched it off: worst record first is the default. */
     enabled: automaticRookieOrderFromSettings(league.settings, dynasty?.rookiePickOrderMethod ?? null) !== null,
     isCommissioner,
@@ -164,6 +195,52 @@ export async function PUT(
   return NextResponse.json({ ok: true, mode, enabled })
 }
 
+function lotteryViewerUrl(leagueId: string, season: number) {
+  return `https://www.allfantasy.ai/league/${encodeURIComponent(leagueId)}/rookie-lottery?season=${season}`
+}
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ leagueId: string }> }) {
+  const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
+  const userId = session?.user?.id
+  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { leagueId } = await params
+  const refused = await commissionerAccessResponse(leagueId, userId, 'league')
+  if (refused) return refused
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, platform: true } })
+  if (!league || !isNativePlatform(league.platform) || activeSpecialRookieOrder(league.settings) !== 'nba_lottery') {
+    return NextResponse.json({ error: 'Save NBA-style Ball Lottery as the active rule first.' }, { status: 409 })
+  }
+  const body = await req.json().catch(() => null)
+  if (body?.action === 'publish_results') {
+    const preview = await previewSpecialRookieOrder(leagueId, 'nba_lottery')
+    if (!preview.lottery || rookieLotteryRevealEnd(preview.lottery) > Date.now()) {
+      return NextResponse.json({ error: 'Wait for the live reveal to finish before posting results.' }, { status: 409 })
+    }
+    await postRookieLotteryResults({ leagueId, userId, season: preview.season, result: preview.lottery, viewerUrl: lotteryViewerUrl(leagueId, preview.season) })
+    return NextResponse.json({ ok: true })
+  }
+  const input = body?.scheduledAt
+  const date = typeof input === 'string' ? new Date(input) : null
+  if (input !== null && (!date || !Number.isFinite(date.getTime()) || date.getTime() <= Date.now())) {
+    return NextResponse.json({ error: 'Choose a future date and time for the lottery.' }, { status: 400 })
+  }
+  const scheduledAt = date?.toISOString() ?? null
+  const saved = await setRookieLotterySchedule(leagueId, scheduledAt)
+  if (!saved) return NextResponse.json({ error: 'This rookie lottery can no longer be scheduled.' }, { status: 409 })
+  if (saved.changed) {
+    const url = lotteryViewerUrl(leagueId, saved.season)
+    const message = scheduledAt
+      ? `The ${saved.season} rookie draft lottery is scheduled for ${scheduledAt.slice(0, 16).replace('T', ' ')} UTC. See your local time, ball combinations, and odds in the lottery room: ${url}`
+      : `The ${saved.season} rookie draft lottery is awaiting a new time. Lottery room: ${url}`
+    try {
+      await createLeagueChatMessage(leagueId, userId, message, { type: 'system', metadata: { actionHref: url, rookieLotterySeason: saved.season } })
+    } catch {
+      return NextResponse.json({ ok: true, scheduledAt, warning: 'The schedule was saved, but the league chat announcement could not be posted.' })
+    }
+  }
+  return NextResponse.json({ ok: true, scheduledAt })
+}
+
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ leagueId: string }> }) {
   const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -175,9 +252,17 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ le
   if (!league || !isNativePlatform(league.platform) || activeSpecialRookieOrder(league.settings) !== 'nba_lottery') {
     return NextResponse.json({ error: 'Save NBA-style Ball Lottery as the active rule before drawing.' }, { status: 409 })
   }
-  const preview = await previewSpecialRookieOrder(leagueId, 'nba_lottery', undefined, true).catch(() => null)
+  const preview = await drawSpecialRookieLottery(leagueId).catch(() => null)
   if (!preview?.lottery) {
     return NextResponse.json({ error: preview?.warning ?? 'The draw could not be completed. Reload and try again.' }, { status: 409 })
   }
-  return NextResponse.json({ lottery: preview.lottery })
+  const result = preview.lottery
+  const season = preview.season
+  const actorUserId = session.user.id
+  after(async () => {
+    const remaining = rookieLotteryRevealEnd(result) - Date.now()
+    if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining))
+    await postRookieLotteryResults({ leagueId, userId: actorUserId, season, result, viewerUrl: lotteryViewerUrl(leagueId, season) })
+  })
+  return NextResponse.json({ broadcast: rookieLotteryBroadcast(result) })
 }

@@ -23,10 +23,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  */
 export function clientLeagueSettings<T>(settings: T): T {
   if (!isPlainObject(settings)) return settings
-  if (!CLIENT_HIDDEN_LEAGUE_SETTINGS_KEYS.some((k) => k in settings)) return settings
+  const rookie = settings.rookie_draft_order
+  const hasPrivateDraw = isPlainObject(rookie) && 'ballLotteries' in rookie
+  if (!hasPrivateDraw && !CLIENT_HIDDEN_LEAGUE_SETTINGS_KEYS.some((k) => k in settings)) return settings
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(settings)) {
     if (!(CLIENT_HIDDEN_LEAGUE_SETTINGS_KEYS as readonly string[]).includes(k)) out[k] = v
+  }
+  if (hasPrivateDraw) {
+    // The lottery room releases these results in draw order, so the rest of the client must not receive them in advance.
+    const { ballLotteries: _ballLotteries, ...rookieSettings } = rookie
+    out.rookie_draft_order = rookieSettings
   }
   return out as T
 }

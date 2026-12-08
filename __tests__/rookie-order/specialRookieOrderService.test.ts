@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { previewSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrderService'
+import { drawSpecialRookieLottery, previewSpecialRookieOrder, setRookieLotterySchedule } from '@/lib/rookie-order/specialRookieOrderService'
 import type { LoadedRookieOrderInput } from '@/lib/rookie-order/loadRookieOrderInput'
 
 const db = vi.hoisted(() => {
@@ -79,12 +79,33 @@ describe('special rookie draft preview and seating', () => {
     expect(before).toMatchObject({ ready: true, lottery: null, slots: [] })
     expect(db.league.update).not.toHaveBeenCalled()
 
-    const first = await previewSpecialRookieOrder('league', 'nba_lottery', 2028, true)
-    const retry = await previewSpecialRookieOrder('league', 'nba_lottery', 2028, true)
+    const first = await drawSpecialRookieLottery('league')
+    const retry = await drawSpecialRookieLottery('league')
     expect(first.lottery?.lotteryDraws).toHaveLength(4)
     expect(retry.lottery).toEqual(first.lottery)
     expect(retry.slots).toEqual(first.slots)
     expect(retry.slots.at(-1)?.rosterId).toBe('f')
     expect(db.league.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('stores the time and waits for Draw even after the scheduled time', async () => {
+    const now = Date.now()
+    const scheduledAt = new Date(now + 60_000).toISOString()
+    let current = league({ enabled: true, mode: 'nba_lottery' })
+    db.league.findUnique.mockImplementation(async () => current)
+    db.league.findUniqueOrThrow.mockImplementation(async () => current)
+    db.league.update.mockImplementation(async ({ data }) => { current = { ...current, settings: data.settings } })
+    expect(await setRookieLotterySchedule('league', scheduledAt)).toEqual({ season: 2028, changed: true })
+    await expect(drawSpecialRookieLottery('league')).resolves.toMatchObject({ ready: false, scheduledAt, lottery: null })
+    vi.useFakeTimers()
+    vi.setSystemTime(now + 61_000)
+    try {
+      expect(await previewSpecialRookieOrder('league', 'nba_lottery', 2028)).toMatchObject({ ready: true, scheduledAt, lottery: null, slots: [] })
+      expect(db.league.update).toHaveBeenCalledTimes(1)
+      const draw = await drawSpecialRookieLottery('league')
+      expect(draw.lottery?.lotteryDraws).toHaveLength(4)
+      expect(db.league.update).toHaveBeenCalledTimes(2)
+      expect(await setRookieLotterySchedule('league', null)).toBeNull()
+    } finally { vi.useRealTimers() }
   })
 })

@@ -4,6 +4,7 @@ import { loadLeaguePickBoard } from '@/lib/dynasty-core/leaguePickBoardService'
 import type { LeaguePickBoard } from '@/lib/dynasty-core/leaguePickBoard'
 import { matchTeamIdForRoster } from '@/lib/leagues/rosterTeamIdentity'
 import { loadRookieOrderInput } from '@/lib/rookie-order/loadRookieOrderInput'
+import { rookieLotteryRevealEnd } from '@/lib/rookie-order/rookieBallLottery'
 import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
 import { previewSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrderService'
 import { computeRookieOrder } from '@/lib/rookie-order/rookieOrderEngine'
@@ -77,7 +78,7 @@ export async function loadFuturePicksView(leagueId: string, userId: string | nul
   const special = activeSpecialRookieOrder(league?.settings)
   if (special) {
     const preview = await previewSpecialRookieOrder(leagueId, special).catch(() => null)
-    if (preview?.slots.length) {
+    if (preview?.slots.length && (!preview.lottery || rookieLotteryRevealEnd(preview.lottery) <= Date.now())) {
       const slots: Record<string, ProjectedSlot> = {}
       for (const slot of preview.slots) {
         slots[slot.rosterId] = {
