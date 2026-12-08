@@ -174,7 +174,11 @@ export async function finalizeSeasonAndEnterOffseason(input: {
        * Awaited, with a failure still caught so the crowned champion is reported either way.
        */
       try {
-        await triggerKeeperOffseason(input.leagueId, input.seasonId)
+        if (pirate) {
+          await triggerKeeperOffseason(input.leagueId, input.seasonId, { preserveKeeperWindow: true })
+        } else {
+          await triggerKeeperOffseason(input.leagueId, input.seasonId)
+        }
         keeperOffseasonCompleted = true
       } catch (error) {
         console.error('[finalize-season] triggerKeeperOffseason failed', {

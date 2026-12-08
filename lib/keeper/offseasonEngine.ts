@@ -9,7 +9,27 @@ import { carryDynastyRostersForward, isDynastyFamilyLeague } from '@/lib/redraft
 export async function triggerKeeperOffseason(
   leagueId: string,
   completedSeasonId: string,
+  options: { preserveKeeperWindow?: boolean } = {},
 ): Promise<void> {
+  const existingIncoming = options.preserveKeeperWindow
+    ? await ensureNextRedraftSeasonShell(leagueId, completedSeasonId)
+    : null
+  if (existingIncoming) {
+    const existingWindow = await prisma.keeperSelectionSession.findUnique({
+      where: { seasonId: existingIncoming.id },
+      select: { status: true },
+    })
+    if (existingWindow) {
+      if (existingWindow.status === 'open') {
+        await prisma.league.updateMany({
+          where: { id: leagueId, lifecycleState: 'offseason', keeperPhaseActive: false },
+          data: { keeperPhaseActive: true, dynastySeasonPhase: 'offseason' },
+        })
+      }
+      return
+    }
+  }
+
   await prisma.redraftSeason.updateMany({
     where: { id: completedSeasonId, leagueId },
     data: { status: 'complete' },
@@ -28,7 +48,7 @@ export async function triggerKeeperOffseason(
   // Previously bailed here if no incoming season existed yet, which was the
   // silent dead end: nothing else in the app ever created one, so the keeper
   // window never opened and locked selections had nowhere to carry over to.
-  const incoming = await ensureNextRedraftSeasonShell(leagueId, completedSeasonId)
+  const incoming = existingIncoming ?? await ensureNextRedraftSeasonShell(leagueId, completedSeasonId)
   if (!incoming) return
 
   // A dynasty league keeps everyone: carry the whole roster, and open no keeper window — a
@@ -44,5 +64,9 @@ export async function triggerKeeperOffseason(
 
   // The commissioner's keeper deadline when it is still ahead, else 7 days (lib/keeper/keeperDeadline.ts).
   const deadline = keeperWindowDeadline(format?.keeperSelectionDeadline)
-  await openKeeperSelectionPhase(leagueId, incoming.id, deadline)
+  if (options.preserveKeeperWindow) {
+    await openKeeperSelectionPhase(leagueId, incoming.id, deadline, { preserveExisting: true })
+  } else {
+    await openKeeperSelectionPhase(leagueId, incoming.id, deadline)
+  }
 }

@@ -13,6 +13,7 @@ export async function openKeeperSelectionPhase(
   leagueId: string,
   incomingSeasonId: string,
   deadline: Date,
+  options: { preserveExisting?: boolean } = {},
 ): Promise<{ id: string }> {
   const league = await prisma.league.findFirst({
     where: { id: leagueId },
@@ -37,7 +38,7 @@ export async function openKeeperSelectionPhase(
       deadline,
       totalTeams: league.leagueSize ?? league.teams.length,
     },
-    update: {
+    update: options.preserveExisting ? {} : {
       status: 'open',
       deadline,
       teamsSubmitted: 0,
@@ -46,10 +47,12 @@ export async function openKeeperSelectionPhase(
     },
   })
 
-  await prisma.league.update({
-    where: { id: leagueId },
-    data: { keeperPhaseActive: true, dynastySeasonPhase: 'offseason' },
-  })
+  if (session.status === 'open') {
+    await prisma.league.update({
+      where: { id: leagueId },
+      data: { keeperPhaseActive: true, dynastySeasonPhase: 'offseason' },
+    })
+  }
 
   return session
 }

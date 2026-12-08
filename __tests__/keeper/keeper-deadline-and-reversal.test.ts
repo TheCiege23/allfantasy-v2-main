@@ -11,12 +11,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const m = vi.hoisted(() => ({
   league: null as null | { leagueType: string; isDynasty: boolean; keeperSelectionDeadline: Date | null },
   open: vi.fn(async () => undefined),
+  selectionWindow: vi.fn(),
+  leagueUpdateMany: vi.fn(async () => ({ count: 1 })),
 }))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     redraftSeason: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    league: { update: vi.fn(async () => ({})), findUnique: vi.fn(async () => m.league) },
+    league: { update: vi.fn(async () => ({})), updateMany: m.leagueUpdateMany, findUnique: vi.fn(async () => m.league) },
+    keeperSelectionSession: { findUnique: m.selectionWindow },
   },
 }))
 vi.mock('@/lib/keeper/eligibilityEngine', () => ({ computeKeeperEligibility: vi.fn(async () => []) }))
@@ -59,6 +62,13 @@ describe('the keeper window deadline', () => {
     const deadline = (m.open.mock.calls[0] as unknown as [string, string, Date])[2]
     expect(deadline.getTime() - before).toBeGreaterThanOrEqual(DEFAULT_KEEPER_WINDOW_MS - 1000)
     expect(deadline.getTime() - before).toBeLessThanOrEqual(DEFAULT_KEEPER_WINDOW_MS + 5000)
+  })
+
+  it.each(['open', 'locked'])('Pirate rollover preserves an existing %s Keeper window', async (status) => {
+    m.selectionWindow.mockResolvedValueOnce({ status })
+    await triggerKeeperOffseason('L', 'S2026', { preserveKeeperWindow: true })
+    expect(m.open).not.toHaveBeenCalled()
+    expect(m.leagueUpdateMany).toHaveBeenCalledTimes(status === 'open' ? 1 : 0)
   })
 
   it('changing the deadline in settings moves an OPEN window; clearing it or a past date moves nothing', async () => {
