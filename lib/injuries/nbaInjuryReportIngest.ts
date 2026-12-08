@@ -50,7 +50,6 @@ export async function syncNbaOfficialInjuriesToDb(now = new Date()): Promise<Nba
 
     const task = getDocument({
       data: await readNbaDocument(publication.url, 'application/pdf'),
-      isEvalSupported: false,
       disableFontFace: true,
       useSystemFonts: false,
       maxImageSize: 1_000_000,
