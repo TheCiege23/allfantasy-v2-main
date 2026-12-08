@@ -302,7 +302,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
       {league.native && data.role === 'commissioner' ? <JoinRequestsCard leagueId={league.id} /> : null}
 
       {/* ── 1 · Urgent work (items 1, 10) ──────────────────────────────── */}
-      <TaskCards data={data} language={language} recommendations={league.native && <HubOperations key={league.id + ':parity'} leagueId={league.id} panel="parity" />} />
+      <TaskCards data={data} language={language} recommendations={<HubOperations key={league.id + ':parity'} leagueId={league.id} panel="parity" />} />
       {depthOpen && !unread && <CommissionerSnapshot key={league.id} leagueId={league.id} {...commissionerSnapshotData(data, now)} />}
       {/*
         ── EVERYTHING BELOW "NEEDS YOU NOW" IS FOLDED, IN FIVE GROUPS ──────────────────────────────

@@ -19,6 +19,8 @@ const mock = vi.hoisted(() => {
       findMany: vi.fn(async () => [upcoming, completed]), findFirst: vi.fn(async () => upcoming), update: vi.fn(async () => ({})),
     },
     redraftMatchup: { findFirst: vi.fn(async () => null), findMany: vi.fn(async ({ where }: { where: { seasonId: string } }) => where.seasonId === completed.id ? games : []) },
+    leagueSeason: { findFirst: vi.fn() },
+    matchupFact: { findMany: vi.fn() },
     leagueTeam: {
       findMany: vi.fn(async () => ['a', 'b', 'c', 'd'].map((claimedByUserId) => ({ claimedByUserId }))),
       findFirst: vi.fn(async () => ({ id: 'seat' })),
@@ -54,6 +56,7 @@ describe('commissioner rule decisions through the service', () => {
     vi.setSystemTime(opens)
     mock.league.settings = {}
     mock.league.leagueType = 'dynasty'
+    mock.league.platform = 'allfantasy'
     mock.league.leagueVariant = null
     mock.league.medianGame = false
     mock.upcoming.status = 'setup'
@@ -69,6 +72,23 @@ describe('commissioner rule decisions through the service', () => {
     mock.league.leagueVariant = 'survivor_guillotine'
     expect(await readParityWorkflow('L', 'commissioner')).toMatchObject({ supported: false, recommendation: null })
     expect(mock.db.redraftSeason.findMany).not.toHaveBeenCalled()
+  })
+
+  it('offers advisory replay for completed imported results and keeps the provider in control', async () => {
+    mock.league.platform = 'yahoo'
+    mock.db.leagueSeason.findFirst.mockResolvedValue({
+      season: 2026, status: 'complete', scoringFormat: 'points',
+      teamRecords: ['A', 'B', 'C', 'D'].map((rosterId) => ({ rosterId, playoffStartWeek: 4 })),
+    })
+    mock.db.matchupFact.findMany.mockResolvedValue([1, 2, 3].flatMap((weekOrPeriod) => [
+      { weekOrPeriod, teamA: 'A', teamB: 'B', scoreA: 100, scoreB: 90, winnerTeamId: 'A' },
+      { weekOrPeriod, teamA: 'C', teamB: 'D', scoreA: 80, scoreB: 70, winnerTeamId: 'C' },
+    ]))
+    expect(await readParityWorkflow('L', 'commissioner')).toMatchObject({
+      supported: false, recommendation: null, providerAdvice: { provider: 'yahoo', season: 2026, weeks: 3 },
+    })
+    expect(await decideParity('L', 'commissioner', 'fake-imported-proposal', 'accept', opens)).toMatchObject({ ok: false, status: 409 })
+    expect(mock.db.league.update).not.toHaveBeenCalled()
   })
 
   it('applies an accepted rule to the right season and announces it once', async () => {
