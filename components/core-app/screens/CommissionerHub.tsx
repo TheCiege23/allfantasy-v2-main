@@ -220,7 +220,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         {data.roto && (
           <div className="afh-head-actions">
             <Link className="afh-btn" href={'/league/' + encodeURIComponent(league.id) + '?view=standings'}>
-              {language === 'es' ? 'Clasificación rotisserie' : 'Roto standings'}
+              {t('Roto standings')}
             </Link>
           </div>
         )}
@@ -401,12 +401,10 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         <HubFold id="ch-health" title={t('League health')}>
           {data.roto && (
             <p className="af-ch-muted">
-              {language === 'es'
-                ? 'Rotisserie clasifica las categorías de toda la temporada sin enfrentamientos directos.'
-                : 'Rotisserie ranks season-long categories without head-to-head matchups.'}
+              {t('Rotisserie ranks season-long categories without head-to-head matchups.')}
             </p>
           )}
-          <div className="af-lsh">
+          <div className="af-lsh" id="ch-health">
             <LeagueHealthCard
               leagueId={league.id}
               imported={!league.native}

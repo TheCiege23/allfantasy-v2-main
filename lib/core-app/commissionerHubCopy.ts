@@ -197,6 +197,9 @@ const ES: Record<string, string> = {
   // ── Health ────────────────────────────────────────────────────────────
   'Not measured': 'Sin medir',
   'League health': 'Salud de la liga',
+  'Roto standings': 'Clasificación rotisserie',
+  'Rotisserie ranks season-long categories without head-to-head matchups.':
+    'Rotisserie clasifica las categorías de toda la temporada sin enfrentamientos directos.',
 
   // ── Calendar ──────────────────────────────────────────────────────────
   'League calendar': 'Calendario de la liga',
