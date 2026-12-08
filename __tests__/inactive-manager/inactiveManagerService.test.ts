@@ -18,6 +18,7 @@ const m = vi.hoisted(() => {
       $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
       $queryRaw: vi.fn(async () => [{ id: 'L' }]),
       league: { findUnique: vi.fn(async (args: { select?: unknown }) => (args.select ? { platform: state.platform, settings: state.settings } : { ...state.league, settings: state.settings, platform: state.platform })) },
+      redraftSeason: { findUnique: vi.fn() },
       roster: { findFirst: vi.fn(), findMany: vi.fn(async () => [] as Array<{ id: string; platformUserId: string | null }>) },
       survivorNotification: { findMany: vi.fn(async () => [] as Array<{ title: string; body: string; createdAt: Date }>) },
     },
@@ -75,6 +76,7 @@ beforeEach(() => {
   m.state.platform = 'allfantasy'
   m.state.league = { id: 'L', sport: 'NFL', season: 2026, status: 'in_season', lifecycleState: 'in_season', bestBallMode: false, lockAllMoves: false, leagueType: 'redraft', leagueVariant: null }
   m.elevated.mockResolvedValue(true)
+  m.prisma.redraftSeason.findUnique.mockResolvedValue(null)
   m.prisma.roster.findFirst.mockResolvedValue({ id: 'r1', platformUserId: 'owner', playerData })
   m.lock.mockResolvedValue({ locked: false, lockedPlayerIds: [] })
   m.players.mockResolvedValue([{ id: 'qb', position: 'QB', projectedPoints: 20 }, { id: 'rb-out', position: 'RB', projectedPoints: 0 }, { id: 'rb-good', position: 'RB', projectedPoints: 12 }])
@@ -275,5 +277,28 @@ describe('Survivor forced bench (Chimmy respects it)', () => {
     m.state.league = { ...m.state.league, survivorMode: false }
     expect(await runInactiveManagerLineups()).toMatchObject({ set: 1 })
     expect(forcedBench.list).not.toHaveBeenCalled()
+  })
+})
+
+describe('native season week for managed lineups', () => {
+  it('uses MLB Week 7 from the active season, then checks the existing lineup locks', async () => {
+    m.state.league.sport = 'MLB'
+    await setInactiveManagerMode('L', 'commish', 'r1', true)
+    m.prisma.redraftSeason.findUnique.mockResolvedValue({ status: 'active', currentWeek: 7, totalWeeks: 24 })
+    m.lock.mockResolvedValueOnce({ locked: true, lockedPlayerIds: [] })
+
+    expect(await runInactiveManagerLineups()).toMatchObject({ teams: 1, set: 0, skipped: { lineup_locked: 1 } })
+    expect(m.lock).toHaveBeenCalledWith(expect.objectContaining({ season: 2026, sport: 'MLB', leagueWeek: 7, editingWeek: 7 }))
+    expect(m.persist).not.toHaveBeenCalled()
+  })
+
+  it('does not use stale settings to write into a completed native season', async () => {
+    m.state.settings.current_week = 7
+    await setInactiveManagerMode('L', 'commish', 'r1', true)
+    m.prisma.redraftSeason.findUnique.mockResolvedValue({ status: 'completed', currentWeek: 7, totalWeeks: 16 })
+
+    expect(await runInactiveManagerLineups()).toMatchObject({ set: 0, skipped: { no_week: 1 } })
+    expect(m.lock).not.toHaveBeenCalled()
+    expect(m.persist).not.toHaveBeenCalled()
   })
 })

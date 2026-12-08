@@ -28,6 +28,7 @@ import { SKIN_ON_FILL } from '@/lib/draft-room/sleeperSkin'
 import { LanguageFallbackBoundary } from '@/components/i18n/LanguageProviderClient'
 import { mockDraftRoomMessages } from '@/lib/core-app/messages/mockDraftRoom'
 import { prepareMockKeepers, type MockKeeperReservation } from '@/lib/mock-draft/keeperReservations'
+import { bindMockPlayerNews } from '@/lib/mock-draft/mockPlayerNews'
 import { mockHistoryForManager, mockHistoryScore, randomizeMockOpponents, type MockHistoryResponse, type MockManagerHistory } from '@/lib/mock-draft/historyProfile'
 import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader'
 import { PlayerAvatar } from '@/components/app/draft-room/PlayerAvatar'
@@ -615,9 +616,9 @@ function slotSupportsPosition(slot: string, position: string): boolean {
   return false
 }
 
-function assignRosterSlots(picks: DraftPick[], settings: DraftSettings): Array<DraftPick | null> {
+function assignRosterSlots<T extends { position: string }>(picks: T[], settings: DraftSettings): Array<T | null> {
   const slots = getRosterSlots(settings)
-  const assigned = Array.from({ length: slots.length }, () => null as DraftPick | null)
+  const assigned = Array.from({ length: slots.length }, () => null as T | null)
 
   for (const pick of picks) {
     const exactIndex = slots.findIndex((slot, index) => !assigned[index] && slot.toUpperCase() === pick.position.toUpperCase())
@@ -639,10 +640,10 @@ function assignRosterSlots(picks: DraftPick[], settings: DraftSettings): Array<D
   return assigned
 }
 
-function computeTeamNeeds(team: TeamSlot, settings: DraftSettings, keeperPicks: readonly DraftPick[] = []): string[] {
+function computeTeamNeeds(team: TeamSlot, settings: DraftSettings, keeperPicks: readonly DraftPick[] = [], existingPositions: readonly string[] = []): string[] {
   const slots = getRosterSlots(settings)
   const reserved = keeperPicks.filter((pick) => pick.keeperOwnerSlot === team.slot)
-  const assigned = assignRosterSlots([...team.picks, ...reserved], settings)
+  const assigned = assignRosterSlots([...existingPositions.map((position) => ({ position })), ...team.picks, ...reserved], settings)
   const needs = slots
     .map((slot, index) => (assigned[index] == null ? slot : null))
     .filter((slot): slot is string => slot != null)
@@ -679,11 +680,12 @@ export function scorePlayerForTeam(
   picks: DraftPick[],
   availablePlayers: AvailablePlayer[],
   history?: MockManagerHistory,
+  newsAdjustment = 0,
 ): number {
   let score = Math.max(0, 200 - (player.adp ?? 9999))
   const primaryNeed = needs[0] ?? null
   const roundNumber = Math.ceil((picks.length + 1) / settings.teamCount)
-  score += mockHistoryScore(history, player.position, roundNumber, needs.includes(player.position))
+  score += newsAdjustment + mockHistoryScore(history, player.position, roundNumber, needs.includes(player.position))
 
   if (needs.includes(player.position)) score += 20
   if (primaryNeed === player.position) score += 10
@@ -976,6 +978,27 @@ export default function MockDraftSleeperRoomClient({
   const [draftState, setDraftState] = useState<DraftState | null>(null)
   const [historyRead, setHistoryRead] = useState<{ leagueId: string; result: MockHistoryResponse | 'loading' } | null>(null)
   const historyRequest = useRef<AbortController | null>(null)
+  const [weeklySaving, setWeeklySaving] = useState(false)
+  const [weeklyError, setWeeklyError] = useState<string | null>(null)
+  const setWeeklyRefresh = async (leagueId: string, enabled: boolean) => {
+    setWeeklySaving(true)
+    setWeeklyError(null)
+    try {
+      const response = await fetch('/api/mock-draft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ intent: 'league-mock-weekly', leagueId, enabled }),
+      })
+      if (!response.ok) throw new Error('Weekly refresh update failed')
+      const { weekly } = await response.json()
+      setHistoryRead((current) => current?.leagueId === leagueId && current.result !== 'loading' && current.result.status === 'ready'
+        ? { ...current, result: { ...current.result, weekly } } : current)
+    } catch {
+      setWeeklyError(leagueId)
+    } finally {
+      setWeeklySaving(false)
+    }
+  }
   const requestHistory = useCallback(async (leagueId: string) => {
     historyRequest.current?.abort()
     const controller = new AbortController()
@@ -1007,9 +1030,9 @@ export default function MockDraftSleeperRoomClient({
   const [poolSort, setPoolSort] = useState<MockPoolSort>('adp')
   // AF ADP's lock (components/app/draft-room/afAdpLock.tsx), read off the pool response.
   const [afAdpLock, setAfAdpLock] = useState<ReturnType<typeof afAdpLockOf>>(null)
-  const afAdpTitle = afAdpLockedTitle(useOptionalLanguage().language)
+  const { language, t: tPool } = useOptionalLanguage()
+  const afAdpTitle = afAdpLockedTitle(language)
   // The live room's own words for a stat line from the season before (SleeperPoolTable).
-  const { t: tPool } = useOptionalLanguage()
   const lastSeasonLabel = tPool('draftRoom.pool.lastSeasonStats')
   const lastSeasonTooltip = tPool('draftRoom.pool.lastSeasonStatsTooltip')
   const [chatInput, setChatInput] = useState('')
@@ -1452,12 +1475,16 @@ export default function MockDraftSleeperRoomClient({
       const availablePlayers = latestState.availablePlayers.filter(
         (player) => !latestState.picks.some((pick) => pick.playerId === player.id),
       )
-      const needs = computeTeamNeeds(clockTeam, latestState.settings, latestState.keeperPicks)
+      const depth = latestState.settings.playerPool === 'rookie' ? activeHistory?.dynastyRosterDepth : null
+      const rosterKey = depth?.keyedBy === 'team' ? String(clockTeam.rosterId ?? '') : clockTeam.managerId
+      const positions = depth && Object.hasOwn(depth.positions, rosterKey) ? depth.positions[rosterKey] : []
+      const needs = computeTeamNeeds(clockTeam, latestState.settings, latestState.keeperPicks, positions)
       const history = mockHistoryForManager(activeHistory?.profiles, clockTeam)
+      const playerNews = bindMockPlayerNews(activeHistory?.playerNews ?? [], latestState.availablePlayers)
       const scored = availablePlayers
         .map((player) => ({
           player,
-          score: scorePlayerForTeam(player, clockTeam, needs, latestState.settings, latestState.picks, availablePlayers, history),
+          score: scorePlayerForTeam(player, clockTeam, needs, latestState.settings, latestState.picks, availablePlayers, history, playerNews.get(player.id)),
         }))
         .sort((left, right) => right.score - left.score)
 
@@ -1778,7 +1805,7 @@ export default function MockDraftSleeperRoomClient({
         ? createLeagueMockTeams(leaguePayload, settings)
         : createOpenMockTeams(settings)
       const historyLeagueId = mode === 'league' && settings.draftType !== 'auction' ? setupHistory?.leagueId : undefined
-      const randomize = historyLeagueId && !leaguePayload?.hasExplicitDraftOrder
+      const randomize = historyLeagueId && !leaguePayload?.hasExplicitDraftOrder && !selectedLeague?.isDynasty
         && (leagueConceptForMock === 'redraft' || leagueConceptForMock === 'keeper')
       const teamOrder = randomize ? randomizeMockOpponents(initialTeams, settings.myPickSlot) : initialTeams
       const reservations = historyLeagueId ? leaguePayload?.keeperReservations ?? [] : []
@@ -2288,6 +2315,38 @@ export default function MockDraftSleeperRoomClient({
                     <a href="/pro" className="text-cyan-200 underline">{mockCopy.historyUpgrade}</a>
                   ) : null}
                 </div>
+              ) : null}
+
+              {setupHistory?.weekly && (setupHistory.weekly.canManage || setupHistory.weekly.enabled) ? (
+                <details className="mt-3 rounded-xl border border-white/10 px-3 text-sm">
+                  <summary className="min-h-[44px] cursor-pointer py-3 font-semibold text-white">
+                    {mockCopy.weeklyRefresh}
+                  </summary>
+                  <div className="space-y-2 pb-3 text-white/70">
+                    <p>{mockCopy.weeklyExplain}</p>
+                    {setupHistory.weekly.checkedAt ? (
+                      <p>{mockCopy.weeklyChecked(new Date(setupHistory.weekly.checkedAt).toLocaleDateString(language === 'es' ? 'es' : 'en'))}</p>
+                    ) : null}
+                    {setupHistory.weekly.changedAt && setupHistory.weekly.changes.length ? (
+                      <p>
+                        {mockCopy.weeklyChanged(new Date(setupHistory.weekly.changedAt).toLocaleDateString(language === 'es' ? 'es' : 'en'))}
+                        {' · '}{setupHistory.weekly.changes.map((change) => mockCopy[change]).join(', ')}
+                      </p>
+                    ) : null}
+                    {setupHistory.weekly.canManage ? (
+                      <button
+                        type="button"
+                        className="min-h-[44px] rounded-lg border border-white/20 px-3 font-semibold text-white"
+                        aria-pressed={setupHistory.weekly.enabled}
+                        disabled={weeklySaving}
+                        onClick={() => void setWeeklyRefresh(setupHistory.leagueId, !setupHistory.weekly?.enabled)}
+                      >
+                        {setupHistory.weekly.enabled ? mockCopy.weeklyDisable : mockCopy.weeklyEnable}
+                      </button>
+                    ) : null}
+                    {weeklyError === setupHistory.leagueId ? <p role="alert">{mockCopy.weeklyError}</p> : null}
+                  </div>
+                </details>
               ) : null}
 
               <div className="mt-6 grid gap-3 md:grid-cols-3 xl:grid-cols-4">

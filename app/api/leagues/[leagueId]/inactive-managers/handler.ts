@@ -55,7 +55,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   }
   if (body && 'actions' in body) {
     const x = await setChimmyActions(leagueId, userId, body.rosterId, body.actions)
-    return x.ok ? NextResponse.json({ waivers: x.waivers, lineups: x.lineups }) : NextResponse.json({ error: x.error }, { status: x.status })
+    return x.ok ? NextResponse.json({ waivers: x.waivers, lineups: x.lineups, counterOffers: x.counterOffers }) : NextResponse.json({ error: x.error }, { status: x.status })
   }
   if (body && 'personality' in body) {
     const p = await setChimmyPersonality(leagueId, userId, body.rosterId, body.personality)

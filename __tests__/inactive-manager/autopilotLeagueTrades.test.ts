@@ -117,6 +117,17 @@ describe('runAutopilotLeagueTradeAnswers', () => {
     expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ actionType: LEAGUE_TRADE_COUNTER_ACTION, metadata: expect.objectContaining({ counterTradeId: 'counter-1' }) }))
   })
 
+  it('declines a close offer when countering is switched off', async () => {
+    const { settings } = await m.prisma.league.findUnique()
+    const state = structuredClone(settings)
+    Object.assign(state.af_managed_lineups.rC.autopilot, { counterOffers: false })
+    m.prisma.league.findUnique.mockResolvedValueOnce({ settings: state })
+    m.state.trades = [trade([item('b1', 'rC', 'rA'), item('close', 'rA', 'rC')])]
+    expect(await runAutopilotLeagueTradeAnswers()).toMatchObject({ rejected: 1, countered: 0 })
+    expect(m.create).not.toHaveBeenCalled()
+    expect(m.reject).toHaveBeenCalled()
+  })
+
   it('just declines a close offer when the counter cannot be made', async () => {
     m.state.trades = [trade([item('b1', 'rC', 'rA'), item('close', 'rA', 'rC')])]
     m.create.mockRejectedValueOnce(new Error('roster full'))

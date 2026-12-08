@@ -95,6 +95,10 @@ export async function GET(request: Request) {
       .catch((error) => ({ error: error instanceof Error ? redactAndCap(error.message, 120) : 'capture failed' })),
   ])
 
+  const mockRefresh = import('@/lib/mock-draft/weeklyRefresh')
+    .then(({ refreshWeeklyLeagueMocks }) => refreshWeeklyLeagueMocks())
+    .catch((error) => ({ error: error instanceof Error ? redactAndCap(error.message, 120) : 'refresh failed' }))
+
   const chimmyRecovered = await (await import('@/lib/chimmy/requestReceipts')).reconcileExpiredRequests(20)
     .catch(() => null)
 
@@ -147,13 +151,16 @@ export async function GET(request: Request) {
   // the invocation open until a platform duration kill (which runs no user code at all).
   const parityWrites = await awaitPendingParityWrites()
   const [tradeWatch, tradeOffseason] = await tradeMaintenance
+  const weeklyMocks = await mockRefresh
   const warnings = tickWarnings(draftOutcomes, adviceLearning)
+  if ('error' in weeklyMocks) warnings.push('weeklyMocks: ' + weeklyMocks.error)
+  else if (weeklyMocks.retries) warnings.push('weeklyMocks: one or more leagues will retry')
   if ('error' in tradeWatch) warnings.push('tradeWatch: ' + tradeWatch.error)
   if ('error' in tradeOffseason) warnings.push('tradeOffseason: ' + tradeOffseason.error)
 
-  await recordTick({ warnings, metadata: { maintenance: 'retired', tradeWatch, tradeOffseason } }, startedAt)
+  await recordTick({ warnings, metadata: { maintenance: 'retired', tradeWatch, tradeOffseason, weeklyMocks } }, startedAt)
   return NextResponse.json({
     ok: true, parityWrites, draftOutcomes, adviceLearning, projectionFactors, injurySnapshot, chimmyRecovered,
-    tradeWatch, tradeOffseason,
+    tradeWatch, tradeOffseason, weeklyMocks,
   })
 }
