@@ -5,6 +5,7 @@ import { readScoringType, resolveLeagueCategories, scoringTypesForSport, validat
 import { scoringRulesFingerprint } from '@/lib/bestball/resultRuleStamp'
 import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
 import { commissionerScoringForSeason, keepPriorCommissionerScoring } from '@/lib/redraft/commissionerScoringHistory'
+import { positionPremiumChoices, replayPositionPremiums } from './positionPremiumReplay'
 import { nativeSeatMap, NATIVE_PLAYER_SCORE_SOURCE } from '@/lib/redraft/nativePlayerWeeklyScores'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
@@ -14,6 +15,13 @@ import { replayRotoCategories, replayScoringWeight, rotoPeriodsFromMatchups, tea
 
 export type ReplayedRule = {
   kind: 'weight'
+  key: string
+  label: string
+  before: number
+  after: number
+  basis: string
+} | {
+  kind: 'position'
   key: string
   label: string
   before: number
@@ -34,6 +42,7 @@ type Season = { id: string; season: number; status: string; currentWeek: number;
 type Evidence = NonNullable<ReturnType<typeof replayScoringWeight> | ReturnType<typeof replayRotoCategories>>
 
 export function replayedRuleLabel(rule: ReplayedRule) {
+  if (rule.kind === 'position') return rule.label + ' from ' + rule.before + '× to ' + rule.after + '×'
   return rule.kind === 'roto' ? rule.replacement ? 'Replace ' + rule.label + ' with ' + rule.replacement + ' in roto scoring' : 'Remove ' + rule.label + ' from roto scoring'
     : 'Change ' + rule.label + ' from ' + rule.before + ' to ' + rule.after + ' points'
 }
@@ -54,8 +63,14 @@ function basis(league: League, type: ReplayedRule['kind'], settings = league.set
 }
 
 export function applyReplayedRule(league: League, rule: ReplayedRule, season: number) {
-  if (mode(league) !== rule.kind || basis(league, rule.kind) !== rule.basis) return null
+  const family = rule.kind === 'position' ? 'weight' : rule.kind
+  if (mode(league) !== family || basis(league, family) !== rule.basis) return null
   const previous = object(league.settings)
+  if (rule.kind === 'position') {
+    const candidate = positionPremiumChoices(league.sport!, previous).find(({ key, before, after }) =>
+      key === rule.key && before === rule.before && after === rule.after)
+    return candidate ? keepPriorCommissionerScoring(previous, { ...previous, positionPremium: candidate.premium }, season) : null
+  }
   if (rule.kind === 'roto') {
     const validation = validateScoringTypeChange(league.sport, { categoryIds: rule.categories }, readScoringType(previous))
     return validation.ok ? keepPriorCommissionerScoring(previous, applyScoringTypeChange(previous, validation.next, null), season) : null
@@ -206,6 +221,15 @@ export async function findScoringReplay(db: Prisma.TransactionClient, league: Le
             }))
         }
       }
+      const archivedSettings = commissionerScoringForSeason(league.settings, season.season)
+      const premiumChoices = positionPremiumChoices(sport, league.settings)
+      if (premiumChoices.length && basis(league, 'weight', archivedSettings) === currentBasis) {
+        const effects = await replayPositionPremiums(db, { id: league.id, sport, settings: archivedSettings },
+          season, games, premiumChoices.map(({ premium }) => premium))
+        premiumChoices.forEach(({ key, label, before, after }, index) => {
+          add({ kind: 'position', key, label, before, after, basis: currentBasis }, effects[index] ?? null)
+        })
+      }
       if (['NFL', 'NCAAF'].includes(sport) && games.length >= 6) {
         const category = rules.categories.find(({ key }) => key === 'te_premium')
         const before = category ? rules.overrides.te_premium ?? category.defaultPoints : 0
@@ -224,7 +248,10 @@ export async function findScoringReplay(db: Prisma.TransactionClient, league: Le
       || seasons.some(({ season: archived }) => decided.has(fingerprint([league.id, targetSeason, archived, rule])))
     const available = candidates.filter(({ rule }) => !previouslyDecided(rule)).sort((a, b) => (b.evidence.beforeSpread - b.evidence.afterSpread) - (a.evidence.beforeSpread - a.evidence.afterSpread)
       || b.evidence.weeks - a.evidence.weeks || a.rule.key.localeCompare(b.rule.key))
-    const choices = available.slice(0, 6).map(({ rule, evidence }) => ({ id: idFor(rule), label: replayedRuleLabel(rule),
+    const featured = available.slice(0, 6)
+    const premiumOffer = available.find(({ rule }) => rule.kind === 'position')
+    if (premiumOffer && !featured.includes(premiumOffer)) featured[featured.length - 1] = premiumOffer
+    const choices = featured.map(({ rule, evidence }) => ({ id: idFor(rule), label: replayedRuleLabel(rule),
       beforeSpread: evidence.beforeSpread, afterSpread: evidence.afterSpread }))
     const best = requestedId ? available.find(({ rule }) => idFor(rule) === requestedId) : available[0]
     if (!best) continue
