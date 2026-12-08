@@ -50,6 +50,16 @@ vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({
   recordSyncJobRun: (...args: unknown[]) => recordRunMock(...args),
 }))
 
+const tradeWatchMock = vi.fn(async () => ({ examined: 4 }))
+const tradeOffseasonMock = vi.fn(async () => ({ examined: 3, captured: 2 }))
+vi.mock('@/lib/decision-os/trade/tradeWatchStore', () => ({ refreshTradeWatches: tradeWatchMock }))
+vi.mock('@/lib/decision-os/trade/offseasonReviewStore', () => ({ captureOffseasonTradeReviews: tradeOffseasonMock }))
+vi.mock('@/lib/af-projections/factors/factorLearning', () => ({ runFactorLearningTick: vi.fn(async () => null) }))
+vi.mock('@/lib/af-projections/factors/injurySnapshots', () => ({ captureInjurySnapshots: vi.fn(async () => null) }))
+vi.mock('@/lib/chimmy/requestReceipts', () => ({ reconcileExpiredRequests: vi.fn(async () => null) }))
+vi.mock('@/lib/decision-os/core/parity/durableParityStore', () => ({ awaitPendingParityWrites: vi.fn(async () => null) }))
+vi.mock('@/lib/prisma', () => ({ prisma: {} }))
+
 import { GET } from '@/app/api/cron/decision-os-intelligence-maintenance/route'
 import { PROBES } from '../../scripts/cron-freshness-check.mjs'
 
@@ -63,6 +73,8 @@ beforeEach(() => {
   depsMock.mockClear()
   adviceLearningMock.mockClear()
   recordRunMock.mockClear()
+  tradeWatchMock.mockClear()
+  tradeOffseasonMock.mockClear()
   process.env.CRON_SECRET = SECRET
   delete process.env.DECISION_OS_MAINTENANCE_ENABLED
 })
@@ -205,5 +217,34 @@ describe('decision-os maintenance cron — Chimmy outcome loop', () => {
     const res = await GET(authed())
     expect(res.status).toBe(200)
     expect((await res.json()).adviceLearning).toEqual({ status: 'error', error: 'db down' })
+  })
+})
+
+describe('decision-os maintenance cron — trade review', () => {
+  it('checks watches and captures offseason reviews on an authorized tick', async () => {
+    await GET(req())
+    expect(tradeWatchMock).not.toHaveBeenCalled()
+    expect(tradeOffseasonMock).not.toHaveBeenCalled()
+
+    const response = await GET(authed())
+    expect(tradeWatchMock).toHaveBeenCalledTimes(1)
+    expect(tradeOffseasonMock).toHaveBeenCalledTimes(1)
+    expect(await response.json()).toMatchObject({
+      tradeWatch: { examined: 4 },
+      tradeOffseason: { examined: 3, captured: 2 },
+    })
+  })
+
+  it('reports a watch failure while still capturing offseason reviews', async () => {
+    tradeWatchMock.mockRejectedValueOnce(new Error('watch failed'))
+    const response = await GET(authed())
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      tradeWatch: { error: 'watch failed' },
+      tradeOffseason: { examined: 3, captured: 2 },
+    })
+    expect(recordRunMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      warnings: ['tradeWatch: watch failed'],
+    }), expect.any(Number))
   })
 })
