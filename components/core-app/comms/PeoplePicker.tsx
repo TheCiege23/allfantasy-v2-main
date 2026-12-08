@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { X } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { initialsFor, safeAvatarUrl } from './chatLayout'
 
 /**
@@ -94,6 +96,8 @@ export function PeoplePicker({
   onSubmit: (usernames: string[]) => void
 }) {
   const isDm = kind === 'dm'
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
   const uid = useHydrationSafeId()
   const listId = idPart(uid, 'list')
   const labelId = idPart(uid, 'label')
@@ -299,17 +303,17 @@ export function PeoplePicker({
   if (open && load === 'error') {
     note = "Couldn't load your league-mates. You can still type a username."
   } else if (open && load === 'loading' && visible.length === 0) {
-    note = 'Finding your league-mates…'
+    note = t('Finding your league-mates…')
   } else if (open && load === 'ready' && visible.length === 0) {
     note = query
       ? isDm
-        ? `Nobody in your leagues matches “${query}”. Hit Start to message @${query} anyway.`
-        : `Nobody in your leagues matches “${query}”. Press Enter to add @${query} anyway.`
-      : 'No league-mates yet. Type an AllFantasy username to reach anyone.'
+        ? t('Nobody in your leagues matches “{query}”. Hit Start to message @{query} anyway.').replaceAll('{query}', query)
+        : t('Nobody in your leagues matches “{query}”. Press Enter to add @{query} anyway.').replaceAll('{query}', query)
+      : t('No league-mates yet. Type an AllFantasy username to reach anyone.')
   }
 
   /* Short enough to show whole in a 390px drawer at the 16px phone font; the list's heading says where names come from. */
-  const placeholder = isDm ? 'Name or @username' : 'Add names or @usernames'
+  const placeholder = t(isDm ? 'Name or @username' : 'Add names or @usernames')
 
   return (
     <div
@@ -325,7 +329,7 @@ export function PeoplePicker({
       }}
     >
       {!isDm && picks.length > 0 ? (
-        <ul className="af-cm-pick-chips" aria-label="People in this huddle">
+        <ul className="af-cm-pick-chips" aria-label={t('People in this huddle')}>
           {picks.map((p) => (
             <li key={p.key} className="af-cm-pick-chip">
               <Face name={p.label.replace(/^@/, '')} url={p.avatarUrl} />
@@ -359,7 +363,7 @@ export function PeoplePicker({
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
-          aria-label={isDm ? 'Message a league-mate or any username' : 'Add league-mates or usernames to a huddle'}
+          aria-label={t(isDm ? 'Message a league-mate or any username' : 'Add league-mates or usernames to a huddle')}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={showList}
@@ -373,7 +377,7 @@ export function PeoplePicker({
           enterKeyHint={isDm ? 'go' : 'enter'}
         />
         <button type="submit" className="af-cm-send af-cm-pick-start" disabled={busy || namesToSubmit.length === 0}>
-          Start
+          {t('Start')}
         </button>
       </form>
 
@@ -388,7 +392,7 @@ export function PeoplePicker({
           {showList ? (
             <>
               <p className="af-cm-pick-label" id={labelId}>
-                {query ? 'In your leagues' : isDm ? 'Your league-mates' : 'Pull in your league-mates'}
+                {t(query ? 'In your leagues' : isDm ? 'Your league-mates' : 'Pull in your league-mates')}
               </p>
               <ul
                 className="af-cm-pick-list"

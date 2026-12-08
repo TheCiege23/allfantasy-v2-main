@@ -1,5 +1,8 @@
 'use client'
 
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+
 export type PendingGif = {
   id?: string
   giphyId: string
@@ -47,6 +50,7 @@ export function AttachmentPreview({
   onRemovePoll,
   onEditPoll,
 }: AttachmentPreviewProps) {
+  const { language } = useOptionalLanguage()
   if (!gif && attachments.length === 0 && !poll) return null
 
   return (
@@ -62,7 +66,7 @@ export function AttachmentPreview({
             type="button"
             onClick={onRemoveGif}
             className="shrink-0 rounded p-1 text-white/40 hover:bg-white/[0.08] hover:text-white"
-            aria-label="Remove GIF"
+            aria-label={coreUiCopy('Remove GIF', language)}
           >
             ×
           </button>

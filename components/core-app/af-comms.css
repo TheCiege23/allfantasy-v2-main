@@ -5121,7 +5121,7 @@ button.af-cm-ev-row:focus-visible { outline: 2px solid var(--accent-line); outli
 .af-cm .af-cm-linkbtn { min-height: 44px; }
 
 @media (max-width: 390px) {
-  .af-cm .af-cm-tabs { gap: 2px; }
+  .af-cm .af-cm-tabs { grid-template-columns: repeat(5, minmax(44px, max-content)); justify-content: space-between; gap: 2px; }
   .af-cm .af-cm-tab { padding-inline: 2px; font-size: 12px; }
 }
 

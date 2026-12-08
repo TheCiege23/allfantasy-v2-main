@@ -422,7 +422,8 @@ test.describe('@keeper-draft-room click audit', () => {
     // Round-cost mapping and board lock rendering: his round-2 pick is used.
     await page.getByTestId('draft-mobile-tab-board').click()
     await expect(mobile.getByTestId('draft-board-cell-8')).toContainText('Legacy Runner')
-    await expect(mobile.getByTestId('draft-board-cell-8')).toContainText('K')
+    await expect(mobile.getByTestId('draft-board-cell-8')).toContainText('Costs your Rd 2')
+    await expect(mobile.getByTestId('draft-board-cell-8')).toHaveAccessibleName(/kept player Legacy Runner/)
 
     // Managers no longer type keepers in or edit the keeper config here: no hand-entry form, no JSON box.
     await page.getByTestId('draft-mobile-more').click()
