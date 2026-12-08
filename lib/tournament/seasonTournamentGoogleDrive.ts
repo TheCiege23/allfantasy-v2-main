@@ -32,7 +32,7 @@ export function managedSeasonSheetUrl(spreadsheetId: string, sheetId: number) {
 }
 
 export class TournamentGoogleDrive {
-  constructor(private token: string, private serviceEmail: string, private deadline?: AbortSignal) {}
+  constructor(private token: string, private serviceEmail: string | null, private deadline?: AbortSignal) {}
 
   private async call(url: string, options?: { method: 'POST' | 'PATCH'; body: unknown }) {
     const timeout = AbortSignal.timeout(8_000)
@@ -48,7 +48,7 @@ export class TournamentGoogleDrive {
 
   private async permissions(id: string) {
     const params = new URLSearchParams({
-      supportsAllDrives: 'true', pageSize: '100',
+      supportsAllDrives: 'true', pageSize: '100', includePermissionsForView: 'published',
       fields: 'nextPageToken,permissions(id,type,role,emailAddress,expirationTime,deleted)',
     })
     const result = z.object({ nextPageToken: z.string().optional(), permissions: z.array(permission).default([]) })
@@ -118,8 +118,37 @@ export class TournamentGoogleDrive {
     })
   }
 
+  async ensureCommissionerWorkbook(tournamentId: string, name: string, permissionId: string, existingId?: string) {
+    const tournamentKey = createHash('sha256').update(tournamentId).update(':').update(permissionId).digest('hex')
+    const appProperties = { allFantasyCommissionerTournament: tournamentKey }
+    if (existingId) {
+      const current = file.extend({
+        ownedByMe: z.literal(true), mimeType: z.literal(nativeSheet), trashed: z.boolean().optional(),
+        appProperties: z.object({ allFantasyCommissionerTournament: z.literal(tournamentKey) }),
+      }).parse(await this.call(drive + 'files/' + existingId + '?fields=id,ownedByMe,mimeType,trashed,appProperties'))
+      if (current.trashed) throw new Error('Tournament workbook is in Google Drive trash.')
+      return current.id
+    }
+    const params = new URLSearchParams({
+      corpora: 'user', fields: 'nextPageToken,files(id)', pageSize: '2',
+      q: "'me' in owners and trashed = false and mimeType = '" + nativeSheet +
+        "' and appProperties has { key='allFantasyCommissionerTournament' and value='" + tournamentKey + "' }",
+    })
+    const found = z.object({ files: z.array(file).default([]), nextPageToken: z.string().optional() })
+      .parse(await this.call(drive + 'files?' + params))
+    if (found.nextPageToken || found.files.length > 1) throw new Error('Multiple workbooks match this tournament.')
+    if (found.files.length) return found.files[0]!.id
+    return file.parse(await this.call(drive + 'files?fields=id', {
+      method: 'POST', body: { name: name.slice(0, 200) + ' · Tournament standings', mimeType: nativeSheet, appProperties },
+    })).id
+  }
+
   async writeWorkbook(spreadsheetId: string, report: SeasonReport, updateLatest: boolean) {
-    this.checkPrivate(await this.permissions(spreadsheetId), true)
+    const permissions = await this.permissions(spreadsheetId)
+    if (this.serviceEmail) this.checkPrivate(permissions, true)
+    else if (permissions.some(permission => permission.type === 'anyone' || permission.type === 'domain' || permission.role === 'publishedReader')) {
+      throw new Error('Google tournament workbook is shared publicly or with a domain.')
+    }
     const spreadsheet = z.object({
       sheets: z.array(z.object({ properties: z.object({ sheetId: z.number(), title: z.string() }) })).default([]),
     }).parse(await this.call(sheets + spreadsheetId + '?fields=sheets(properties(sheetId,title))'))

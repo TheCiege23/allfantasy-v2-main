@@ -13,7 +13,9 @@ async function readReportJson(url: string, signal: AbortSignal) {
   return response.json()
 }
 
-export function SeasonReportsPanel({ tournamentId, initialReportId }: { tournamentId: string; initialReportId?: string }) {
+export function SeasonReportsPanel({ tournamentId, initialReportId, ownerDrive = false, driveResult }: {
+  tournamentId: string; initialReportId?: string; ownerDrive?: boolean; driveResult?: 'connected' | 'cancelled' | 'retry'
+}) {
   const [versions, setVersions] = useState<SeasonReportVersion[]>([])
   const [selected, setSelected] = useState(initialReportId ?? '')
   const [report, setReport] = useState<SeasonReportView | null>(null)
@@ -23,6 +25,8 @@ export function SeasonReportsPanel({ tournamentId, initialReportId }: { tourname
   const [loaded, setLoaded] = useState(false)
   const [sending, setSending] = useState(false)
   const [openingSheet, setOpeningSheet] = useState(false)
+  const [drive, setDrive] = useState<{ available: boolean; connected?: boolean } | null>(null)
+  const [driveBusy, setDriveBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   useEffect(() => {
@@ -64,6 +68,39 @@ export function SeasonReportsPanel({ tournamentId, initialReportId }: { tourname
     }
   }
 
+  useEffect(() => {
+    if (!ownerDrive) return
+    const controller = new AbortController()
+    fetch('/api/tournament-google-drive?tournamentId=' + encodeURIComponent(tournamentId), { cache: 'no-store', signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(setDrive)
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [tournamentId, ownerDrive])
+
+  async function updateDrive(action: 'connect' | 'disconnect') {
+    if (driveBusy) return
+    setDriveBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/tournament-google-drive', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tournamentId, action }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Google Drive connection unavailable.')
+      if (action === 'connect' && typeof result.url === 'string') window.location.assign(result.url)
+      if (action === 'disconnect') {
+        setDrive({ available: true, connected: false })
+        setReport(previous => previous ? { ...previous, sheetReady: false } : null)
+        setNotice('Google Drive disconnected. Weekly standings continue in AllFantasy.')
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Google Drive connection unavailable.')
+    } finally {
+      setDriveBusy(false)
+    }
+  }
+
   async function openSheet() {
     if (!current?.sheetReady || openingSheet) return
     setError('')
@@ -91,6 +128,20 @@ export function SeasonReportsPanel({ tournamentId, initialReportId }: { tourname
       <h2 className="text-xl font-semibold">Standings report archive</h2>
       <button type="button" className={control} onClick={() => { setError(''); setRefresh(value => value + 1) }}>Refresh versions</button>
     </div>
+    {drive?.available && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
+      <p className="text-sm text-slate-300">{drive.connected
+        ? 'Google Drive connected. Your workbook updates after official standings are published.'
+        : 'Publish weekly standings to a workbook in your Google Drive.'}</p>
+      <button type="button" className={control + ' text-cyan-200'} disabled={driveBusy}
+        onClick={() => void updateDrive(drive.connected ? 'disconnect' : 'connect')}>
+        {driveBusy ? 'Working…' : drive.connected ? 'Disconnect Google Drive' : 'Connect Google Drive'}
+      </button>
+    </div>}
+    {driveResult && <p role="status" className="text-sm text-slate-300">{driveResult === 'connected'
+      ? 'Google Drive connected. The next standings publish will update your workbook.'
+      : driveResult === 'cancelled' ? 'Google Drive connection cancelled.'
+      : 'Google Drive could not connect. Try again with your tournament’s Google account.'}</p>}
+    {notice && !current && <p role="status" className="text-sm text-cyan-200">{notice}</p>}
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {loaded && !versions.length && <p className="text-sm text-slate-300">Reports appear after the first scoring period ends.</p>}
     {versions.length > 0 && <label className="block text-sm">Report version<select className={control + ' mt-1 block w-full'} value={selected} disabled={sending} onChange={e => {

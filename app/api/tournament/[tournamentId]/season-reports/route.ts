@@ -48,7 +48,7 @@ export async function GET(request: NextRequest, context: Context) {
   if (!access.staff) return NextResponse.json(view, { headers })
   const [receipts, sheetReady] = await Promise.all([
     prisma.tournamentAuditLog.findMany({ where: { tournamentId, action: 'season_report_chat_delivered', targetId: result.report.id }, select: { data: true } }),
-    isManagedSeasonSheetReady(tournamentId, result.report.id),
+    isManagedSeasonSheetReady(tournamentId, result.report.id, session.user.id),
   ])
   const received = new Set(receipts.map(receipt => (receipt.data as { leagueId?: string } | null)?.leagueId))
   const posted = result.leagues.filter(league => received.has(league.id)).length
