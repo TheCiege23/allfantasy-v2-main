@@ -32,6 +32,7 @@ function matches(row: Record<string, any>, where: Record<string, any>): boolean 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findMany: (args: unknown) => leagueFindMany(args) },
+    guillotineRosterState: { findMany: async () => [] },
     decisionOsImportedActivity: { findMany: (args: unknown) => activityFindMany(args) },
   },
 }))

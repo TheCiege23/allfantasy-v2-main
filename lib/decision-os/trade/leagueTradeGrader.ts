@@ -218,6 +218,7 @@ export async function gradePricedSides(args: {
   allowGenericMarketGrade?: boolean
   /** Sentences the basis must carry about how some lines were priced (e.g. devy prospects). */
   basisNotes?: readonly string[]
+  marketZeroSide?: 'give' | 'get'
   /**
    * The AllFantasy trade market's move per line, index-aligned with the lines. The trade console and
    * `createLeagueTradeGrader` (every other surface, on today's chart) pass it; a caller that omits it grades
@@ -335,6 +336,7 @@ export async function gradePricedSides(args: {
     moves: movesOf(leagueGrade),
     withheld,
     rosterSpot: spot?.credit ?? null,
+    marketZeroSide: args.marketZeroSide,
   })
   /*
    * 🛑 THE YOUR-TEAM LETTER (Guap's ruling, 2026-10-10). On the viewer's own trades — `need` is only ever
@@ -446,6 +448,7 @@ export async function createLeagueTradeGrader(args: {
    * and must not read today's values or trigger the FantasyCalc fetch behind them.
    */
   marketless?: boolean
+  completedYahoo?: boolean
 }): Promise<LeagueTradeGrader | null> {
   const leagueRow =
     args.leagueRow ??
@@ -585,6 +588,9 @@ export async function createLeagueTradeGrader(args: {
   // The league's own starting lineup, read by the one parser the market measurement uses.
   const lineupProfile = lineupProfileFromSettings(leagueRow.settings)
   // An arrow, not a function declaration: a hoisted declaration loses the `leagueRow` null narrowing.
+  // Completed Yahoo reviews use one verified chart for every asset in the trade.
+  const useYahooArchive = args.completedYahoo && sport === 'NFL' && leagueRow.platform?.toLowerCase() === 'yahoo'
+
   const gradeOnce = async (
     chart: LeagueTradeChart,
     floorWindow: () => FloorWindow,
@@ -650,7 +656,7 @@ export async function createLeagueTradeGrader(args: {
       const dataGaps: string[] = []
       const baseOpts = {
         effectiveSport: sport,
-        nflCtx: chart.nflCtx,
+        nflCtx: useYahooArchive ? { ...chart.nflCtx, afLeagueMarketBook: undefined } : chart.nflCtx,
         waiverBudget: chart.waiverBudget,
         faabState: chart.faabState ?? null,
         dataGaps,
@@ -731,6 +737,8 @@ export async function createLeagueTradeGrader(args: {
         }
       }
       const floorNote = belowChartFloorNote([...(g.belowFloor ?? []), ...(t.belowFloor ?? [])])
+      const yahooZeros = [...new Set([...(g.yahooRedraftZeros ?? []), ...(t.yahooRedraftZeros ?? [])])]
+      const yahooZeroNote = yahooZeros.length ? `FantasyCalc reports zero redraft value for ${yahooZeros.join(', ')} on this market snapshot.` : null
       const pickNote = projectedPicksNote([...(g.pickProjections ?? []), ...(t.pickProjections ?? [])])
       const unresolved = [...g.unresolved, ...t.unresolved]
       if (unresolved.length > 0) {
@@ -760,12 +768,19 @@ export async function createLeagueTradeGrader(args: {
             teams: chart.leagueSize ?? null,
           }).catch(() => null)
         : null
+      const zeroSide = (input: TradeAssetInput[], side: typeof g) => input.length > 0
+        && input.every(asset => asset.kind === 'player' && asset.providerIdentity?.provider === 'yahoo')
+        && side.priced.length === input.length && side.yahooRedraftZeros?.length === input.length
+      const marketZeroSide = chart.nflCtx.yahooRedraftCompanion
+        ? zeroSide(give, g) ? 'give' : zeroSide(get, t) ? 'get' : undefined
+        : undefined
       const { grade } = await gradePricedSides({
         chart,
         giveLines: gd.lines,
         getLines: td.lines,
         givePriced,
         getPriced,
+        marketZeroSide,
         tradeMarket: marketOverlay?.tradeMarket ?? null,
         lineup: marketOverlay?.lineup ?? null,
         lineupNote: marketOverlay?.lineupNote ?? null,
@@ -774,6 +789,7 @@ export async function createLeagueTradeGrader(args: {
           ...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []),
           ...((gd.floored ?? []).length + (td.floored ?? []).length > 0 ? [devyFloorNote([...(gd.floored ?? []), ...(td.floored ?? [])])] : []),
           ...(floorNote ? [floorNote] : []),
+          ...(yahooZeroNote ? [yahooZeroNote] : []),
           ...(pickNote ? [pickNote] : []),
           ...(boardNote ? [boardNote] : []),
         ],
@@ -811,7 +827,7 @@ export async function createLeagueTradeGrader(args: {
       if (campus) return withType(campus)
       // A dated grade is never priced for roster need: the roster it would read is today's.
       // Today's learned market only on today's chart: never on a dated grade, never on a marketless grader.
-      const useMarket = !dated && !args.marketless
+      const useMarket = !dated && !args.marketless && !useYahooArchive
       const view = await gradeOnce(chart, floorWindow, useMarket, dated ? { ...deal, viewerSide: false, needRoster: undefined } : deal)
       return withType(footballFormat ? await footballFormat(view, chart, [...deal.give, ...deal.get], dated) : view)
     },

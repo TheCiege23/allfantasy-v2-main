@@ -29,7 +29,7 @@ import {
 import { playerIdSpaceFor, resolveTradePlayers, type PlayerIdSpace, type ResolvedTradePlayer } from './tradePlayers'
 import { readYahooOfferForReview } from '@/lib/provider-trades/yahooOfferReviewCache'
 import { yahooRosterId } from '@/lib/import-os/collector/importedCategorySnapshots'
-import { readCompletedYahooTrade } from '@/lib/integrity/completedYahooTrades'
+import { readCompletedYahooTrade, type YahooTradePlayer } from '@/lib/integrity/completedYahooTrades'
 import { tradeParticipantRosterIds } from '@/lib/redraft/tradeParticipants'
 
 /**
@@ -264,6 +264,7 @@ async function withPlayers(
   league: LeagueRow,
   space: PlayerIdSpace,
   resolvePlayers: LoadTradeDeps['resolvePlayers'],
+  recordedPlayers?: ReadonlyMap<string, YahooTradePlayer>,
 ): Promise<
   | { ok: true; sides: { a: LoadedTradeAsset[]; b: LoadedTradeAsset[]; aDrops?: LoadedTradeAsset[]; bDrops?: LoadedTradeAsset[] } }
   | { ok: false; refusal: TradeRefusal }
@@ -273,7 +274,11 @@ async function withPlayers(
   const missing: string[] = []
   const toLoaded = (asset: RawTrade['sideA']['gives'][number]): LoadedTradeAsset | null => {
     if (asset.kind !== 'player') return asset
-    const p = found.get(asset.playerId)
+    const current = found.get(asset.playerId)
+    const recorded = current?.ok === false && current.why === 'ambiguous' ? undefined : recordedPlayers?.get(asset.playerId)
+    // Yahoo can provide a name on the settled trade even when that player left both current rosters.
+    // Keep the Yahoo ID namespace so later pricing still verifies the canonical identity.
+    const p = recorded ? { ok: true as const, ...recorded } : current
     if (!p || !p.ok) {
       missing.push(`player ${asset.playerId} (${p && !p.ok && p.why === 'ambiguous' ? 'matches more than one player' : 'no player found'})`)
       return null
@@ -339,6 +344,7 @@ export async function loadTrade(
   let completedAt: string | null
   let rosterIdFor: (teamId: string) => string | null
   let space: PlayerIdSpace
+  let recordedPlayers: ReadonlyMap<string, YahooTradePlayer> | undefined
 
   if (args.ref.kind === 'af') {
     const row = await d.loadAfTrade(league.id, args.ref.tradeId).catch(() => null)
@@ -403,6 +409,7 @@ export async function loadTrade(
     origin = originFor({ league, source: 'provider', platform: 'yahoo', externalTradeId: id, rawStatus: 'success', now })
     proposedAt = null
     completedAt = new Date(recorded.completedAt).toISOString()
+    recordedPlayers = recorded.playerMetadata
     rosterIdFor = () => null
     space = playerIdSpaceFor({ platform: 'yahoo', sport: league.sport })
   } else if (args.ref.provider === 'yahoo') {
@@ -462,7 +469,7 @@ export async function loadTrade(
     space = playerIdSpaceFor({ platform: row.provider, sport: league.sport })
   }
 
-  const players = await withPlayers(raw, league, space, d.resolvePlayers)
+  const players = await withPlayers(raw, league, space, d.resolvePlayers, recordedPlayers)
   if (!players.ok) return players
 
   const trade: LoadedTrade = {

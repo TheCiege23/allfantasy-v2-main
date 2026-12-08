@@ -23,6 +23,15 @@ describe('Commissioner Hub release hardening', () => {
     expect(workbookRows([['ignore', 'Seed', 1, 'team1'], ['ignore', 'Budget', '$25', 'team2']], new Set(['team1']), layout.columns))
       .toEqual([{ leagueId: 'team1', title: 'Seed', value: '1', updated: null }])
     expect(parseWorkbookLayout({ tab: 'Leagues', firstRow: 1, columns: 'AAA' })).toBeNull()
+    const imported = parseWorkbookLayout({ tab: 'Standings', firstRow: 4, columns: 'MEG', rowCount: 600, sourcePlatform: 'fantrax' })!
+    expect(workbookRange(imported)).toBe("'Standings'!A4:M603")
+    const row = (team: string, rank: number, external: string) => ['', '', '', '', team, '', rank, '', '', '', '', '', external]
+    const values = Array.from({ length: 64 }, (_, index) => row('First ' + index, index + 1, 'first-external'))
+    values.push(row('Second team', 1, 'second-external'), row('Unlinked', 1, 'other-external'))
+    const mapped = workbookRows(values, new Set(['first', 'second']), imported.columns,
+      new Map([['first-external', 'first'], ['second-external', 'second']]))
+    expect(mapped.at(-1)).toMatchObject({ leagueId: 'second', title: 'Second team', value: '1' })
+    expect(mapped.some((entry) => entry.title === 'Unlinked')).toBe(false)
   })
 
   it('shows recorded teams gaining and losing rank in position scenarios', () => {
@@ -44,6 +53,14 @@ describe('Commissioner Hub release hardening', () => {
     expect(verifiedYahooTrade(valid.slice(0, 3))).toBeNull()
     expect(verifiedYahooTrade([...valid, row('a', '3', 'add')])).toBeNull()
     expect(verifiedYahooTrade([...valid, row('a', '2', 'add', 'pending')])).toBeNull()
+    const named = valid.map((fact) => ({ ...fact, payload: { ...fact.payload, playerMetadata: fact.playerId === 'a'
+      ? { name: 'Christian Watson', position: 'WR', team: 'GB' } : { name: 'Caleb Williams', position: 'QB', team: 'CHI' } } }))
+    expect(verifiedYahooTrade(named)?.playerMetadata.get('a')).toEqual({ name: 'Christian Watson', position: 'WR', team: 'GB' })
+    named[1].payload.playerMetadata.team = 'BUF'
+    expect(verifiedYahooTrade(named)?.playerMetadata.has('a')).toBe(false)
+    named[1].payload.playerMetadata.team = 'GB'
+    named[1].payload.playerMetadata.name = 'Different Player'
+    expect(verifiedYahooTrade(named)?.playerMetadata.has('a')).toBe(false)
   })
 
   it('reports ESPN NFL lineup coverage independently of full trade coverage', () => {

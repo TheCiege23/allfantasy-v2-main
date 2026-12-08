@@ -265,9 +265,9 @@ async function settleParity(leagueId: string, now: Date) {
   })
 }
 
-export async function settleDueParities(now = new Date(), budgetMs = 8000) {
+export async function settleDueParities(now = new Date(), budgetMs = 8000, leagueIds?: readonly string[]) {
   const cutoff = Date.now() + budgetMs
-  const waiting = await prisma.league.findMany({ where: { OR: [
+  const waiting = await prisma.league.findMany({ where: { ...(leagueIds ? { id: { in: [...leagueIds] } } : {}), OR: [
     { settings: { path: [PARITY_KEY, 'state'], equals: 'waiting' } },
     { settings: { path: [PARITY_KEY, 'state'], equals: 'poll' } },
   ] }, select: { id: true, settings: true }, orderBy: { id: 'asc' } })
