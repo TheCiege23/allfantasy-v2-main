@@ -118,6 +118,21 @@ describe('readEliminatedTeams degrades instead of throwing', () => {
     expect((await readEliminatedTeams('lg')).eligibilityKnown).toBeUndefined()
   })
 
+  it('only holds back native elimination leagues when the chop read fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      mocks.leagueFindMany.mockResolvedValue([
+        { id: 'chop', platform: 'allfantasy', leagueType: 'guillotine' },
+        { id: 'dynasty', platform: 'allfantasy', leagueType: 'dynasty' },
+      ])
+      mocks.chopFindMany.mockRejectedValue(new Error('chop query unavailable'))
+      expect((await readEliminatedTeams('chop')).eligibilityKnown).toBe(false)
+      expect((await readEliminatedTeams('dynasty')).eligibilityKnown).toBeUndefined()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('returns nobody when the read fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mocks.leagueFindMany.mockRejectedValue(new Error('db down'))

@@ -80,20 +80,36 @@ export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]):
       where: { id: { in: ids } },
       select: { id: true, platform: true, platformLeagueId: true, season: true, leagueType: true, leagueVariant: true, guillotineMode: true, survivorMode: true, settings: true },
     }),
-    prisma.guillotineRosterState.findMany({
+    Promise.resolve().then(() => prisma.guillotineRosterState.findMany({
       where: { leagueId: { in: ids }, choppedAt: { not: null } },
       select: { leagueId: true, rosterId: true },
+    })).catch((error: unknown) => {
+      console.warn('[guillotine] roster state read failed', error)
+      return null
     }),
   ])
 
+  const missingCoverage = new Set<string>()
   const choppedByLeague = new Map<string, string[]>()
-  for (const row of chopped) choppedByLeague.set(row.leagueId, [...(choppedByLeague.get(row.leagueId) ?? []), row.rosterId])
+  for (const row of chopped ?? []) choppedByLeague.set(row.leagueId, [...(choppedByLeague.get(row.leagueId) ?? []), row.rosterId])
+
+  if (!chopped) {
+    for (const league of leagues) {
+      if (isNativePlatform(league.platform) && (league.guillotineMode || league.survivorMode || weeklyFormat(league) === 'elimination')) {
+        missingCoverage.add(league.id)
+      }
+    }
+  }
 
   const survivorLeagues = leagues.filter((league) => isNativePlatform(league.platform)
     && (league.survivorMode || [league.leagueType, league.leagueVariant].some((value) => /^survivor(?:_|$)/i.test(value ?? ''))))
   await Promise.all(survivorLeagues.map(async (league) => {
-    const removed = await getCurrentlyEliminatedRosterIds(league.id)
-    if (removed.size > 0) choppedByLeague.set(league.id, [...new Set([...(choppedByLeague.get(league.id) ?? []), ...removed])])
+    const removed = await getCurrentlyEliminatedRosterIds(league.id).catch((error: unknown) => {
+      console.warn('[survivor] roster state read failed', error)
+      missingCoverage.add(league.id)
+      return null
+    })
+    if (removed?.size) choppedByLeague.set(league.id, [...new Set([...(choppedByLeague.get(league.id) ?? []), ...removed])])
   }))
 
   // Imported Guilly leagues, by the provider league they mirror. Two of ours can mirror one.
@@ -116,6 +132,9 @@ export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]):
     ? await prisma.weeklyMatchup.findMany({
         where: { OR: boundImports.map((l) => ({ leagueId: l.platformLeagueId!, seasonYear: l.season! })) },
         select: { leagueId: true, seasonYear: true, week: true, rosterId: true, pointsFor: true, matchupId: true },
+      }).catch((error: unknown) => {
+        console.warn('[guillotine] imported matchup read failed', error)
+        return []
       })
     : []
   const rowsByProvider = new Map<string, ImportedGuillyRow[]>()
@@ -126,7 +145,7 @@ export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]):
       { week: m.week, rosterId: String(m.rosterId), pointsFor: m.pointsFor, matchupId: m.matchupId },
     ])
   }
-  const missingCoverage = new Set(imported.map(({ id }) => id))
+  for (const { id } of imported) missingCoverage.add(id)
   const importedByLeague = new Map<string, string[]>()
   for (const [key, rows] of rowsByProvider) {
     if (!rows.some((row) => row.pointsFor > 0 && Number.isFinite(row.pointsFor))) continue
