@@ -80,12 +80,22 @@ export async function readRoadToGloryWorkbook(leagueId: string, userId: string) 
 
 async function readWorkbookExternalIds(ids: string[], platform: string) {
   const rows = await prisma.league.findMany({ where: { id: { in: ids }, platform }, select: { id: true, platformLeagueId: true } })
+  // A Fantrax league stores the snapshot's local ID. The workbook uses the upstream league ID.
+  const fantraxIds = platform === 'fantrax' ? rows.flatMap((row) => row.platformLeagueId ? [row.platformLeagueId] : []) : []
+  const snapshots = fantraxIds.length ? await prisma.fantraxLeague.findMany({
+    where: { id: { in: fantraxIds } }, select: { id: true, sourceLeagueId: true },
+  }) : []
+  const upstream = new Map(snapshots.map((row) => [row.id, row.sourceLeagueId]))
   const aliases = new Map<string, string>()
   const ambiguous = new Set<string>()
   for (const row of rows) {
     if (!row.platformLeagueId) continue
-    if (aliases.has(row.platformLeagueId)) ambiguous.add(row.platformLeagueId)
-    else aliases.set(row.platformLeagueId, row.id)
+    for (const alias of [row.platformLeagueId, upstream.get(row.platformLeagueId)]) {
+      if (!alias) continue
+      const existing = aliases.get(alias)
+      if (existing && existing !== row.id) ambiguous.add(alias)
+      else aliases.set(alias, row.id)
+    }
   }
   for (const id of ambiguous) aliases.delete(id)
   return aliases

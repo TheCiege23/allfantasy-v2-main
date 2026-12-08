@@ -1,8 +1,11 @@
 export type ChartExportCell = string | number
 export type ChartImageLayout = 'history' | 'activity' | 'rotisserie' | 'comparison'
 
-/** Draw the same measured values on a white background for chat and presentations. */
-export function renderCommissionerChartImage(title: string, layout: ChartImageLayout, rows: readonly (readonly ChartExportCell[])[]) {
+type ChartPaint = Pick<CanvasRenderingContext2D, 'fillStyle' | 'font' | 'fillRect' | 'fillText'>
+type ChartRows = readonly (readonly ChartExportCell[])[]
+
+/** Draw the same measured values for chat images and editable vector graphics. */
+function paintCommissionerChart(title: string, layout: ChartImageLayout, rows: ChartRows, surface: (width: number, height: number) => ChartPaint) {
   const matrix = layout === 'activity' || layout === 'rotisserie'
   const data = rows.slice(layout === 'history' ? 1 : 2)
   const weeks = layout === 'activity'
@@ -19,12 +22,7 @@ export function renderCommissionerChartImage(title: string, layout: ChartImageLa
   const width = matrix ? Math.max(780, 240 + (columnCount - 1) * 78) : 760
   const count = layout === 'activity' ? managers.length : data.length
   const height = Math.max(240, 114 + count * 34)
-  const canvas = document.createElement('canvas')
-  canvas.width = width * 2
-  canvas.height = height * 2
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Chart image unavailable')
-  ctx.scale(2, 2)
+  const ctx = surface(width, height)
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, width, height)
   ctx.fillStyle = '#182947'
@@ -79,5 +77,55 @@ export function renderCommissionerChartImage(title: string, layout: ChartImageLa
       ctx.fillText(String(value), 635, y + 18)
     })
   }
+}
+
+
+export function renderCommissionerChartImage(title: string, layout: ChartImageLayout, rows: ChartRows) {
+  const canvas = document.createElement('canvas')
+  paintCommissionerChart(title, layout, rows, (width, height) => {
+    canvas.width = width * 2
+    canvas.height = height * 2
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Chart image unavailable')
+    ctx.scale(2, 2)
+    return ctx
+  })
   return canvas
+}
+
+export function renderCommissionerChartSvg(title: string, layout: ChartImageLayout, rows: ChartRows) {
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  const caption = document.createElementNS(ns, 'title')
+  caption.textContent = title
+  svg.append(caption)
+  paintCommissionerChart(title, layout, rows, (width, height) => {
+    svg.setAttribute('width', String(width))
+    svg.setAttribute('height', String(height))
+    svg.setAttribute('viewBox', [0, 0, width, height].join(' '))
+    function add(tag: 'rect' | 'text', attributes: Record<string, string | number>) {
+      const node = document.createElementNS(ns, tag)
+      Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, String(value)))
+      svg.append(node)
+      return node
+    }
+    return {
+      fillStyle: '#182947',
+      font: '14px Arial',
+      fillRect(x, y, width, height) {
+        add('rect', { x, y, width, height, fill: String(this.fillStyle) })
+      },
+      fillText(content, x, y, maxWidth) {
+        const size = Number.parseInt(this.font.match(/\d+/)?.[0] ?? '14', 10)
+        const text = add('text', { x, y, fill: String(this.fillStyle), 'font-family': 'Arial', 'font-size': size,
+          'font-weight': this.font.startsWith('bold') ? 'bold' : 'normal' })
+        text.textContent = content
+        if (maxWidth && content.length * size * .61 > maxWidth) {
+          text.setAttribute('textLength', String(maxWidth))
+          text.setAttribute('lengthAdjust', 'spacingAndGlyphs')
+        }
+      },
+    }
+  })
+  return new XMLSerializer().serializeToString(svg)
 }

@@ -26,8 +26,7 @@ export const dynamic = 'force-dynamic'
  *
  * Commissioner and co-commissioner only, AF Commissioner plan only (`commissioner_automation`);
  * without the plan GET answers `entitled: false` with the upgrade path and no hooks, and the writes
- * answer 402. "Post" and turning auto-post on are refused for an imported league — its chat is not
- * ours to write to (Copy is the whole feature there).
+ * answer 402. Storyline posts in imported leagues go to the league's AllFantasy chat.
  *
  * ⚠ THE HOOK IS RE-BUILT HERE, NEVER TAKEN FROM THE CLIENT. A post names a hook by id; the facts it
  * carries and the matchup its poll belongs to come from the server's own read, so a client cannot
@@ -75,7 +74,7 @@ export async function GET(req: Request, ctx: Ctx) {
   return NextResponse.json({ entitled: true, ...view })
 }
 
-const SAVE_STATUS = { not_found: 404, imported: 409, not_entitled: 402 } as const
+const SAVE_STATUS = { not_found: 404, imported: 409, not_entitled: 402, forbidden: 403 } as const
 
 export async function PUT(req: Request, ctx: Ctx) {
   const g = await gate(ctx)
@@ -106,7 +105,6 @@ export async function POST(req: Request, ctx: Ctx) {
   if (typeof body.hookId === 'string' && body.hookId) {
     const view = await readStudioView(g.leagueId, g.userId, langOf(body.lang))
     if (!view) return NextResponse.json({ error: 'not_found' }, { status: 404 })
-    if (!view.native) return NextResponse.json({ error: 'imported' }, { status: 409 })
     hook = [...view.hooks.byMatchup.flatMap((m) => m.hooks), ...view.hooks.league].find((h) => h.id === body.hookId) ?? null
     if (!hook) return NextResponse.json({ error: 'hook_not_found' }, { status: 404 })
   }

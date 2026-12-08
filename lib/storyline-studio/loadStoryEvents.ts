@@ -4,6 +4,8 @@ import type { PrismaClient } from '@prisma/client'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { readStorylineRoleChanges } from './lineupChanges'
 import { normalizeStoryTransactions } from './transactionStories'
+import { object } from '@/lib/core-app/commissioner/parityWorkflow'
+import { readVerifiedFantraxTrades } from '@/lib/league-import/fantrax/readVerifiedTrades'
 import { matchingPublisherUrl } from './sourceLinks'
 import { readFormatStories } from './specialtyStories'
 import { readStoryPlayerIdentity } from './storyPlayerIdentity'
@@ -233,9 +235,10 @@ export async function loadImportedStoryEvents(
   toTeam: (season: number, rosterId: string | number | null | undefined) => TeamKey | null,
   teamRows: readonly TeamRow[],
   unavailable: ReadonlySet<TeamKey>,
+  platformLeagueId?: string | null,
 ): Promise<Base> {
   const leagueId = data.leagueId
-  const [facts, rosters, standings] = await Promise.all([
+  const [facts, rosters, standings, fantrax] = await Promise.all([
     Promise.all([data.season, data.season - 1].map((season) => rows(() => db.transactionFact.findMany({
       where: { leagueId, season, type: { in: ['trade', 'waiver', 'waiver_add', 'waiver_claim'] } },
       orderBy: [{ createdAt: 'desc' }, { transactionId: 'asc' }], take: 1200,
@@ -245,12 +248,35 @@ export async function loadImportedStoryEvents(
     data.window?.phase === 'weekly' && ['roto', 'season-points'].includes(data.window.format)
       ? rows(() => db.seasonStandingFact.findMany({ where: { leagueId, season: data.season, rank: { not: null } }, select: { rank: true, teamId: true } }))
       : [],
+    platform === 'fantrax' && platformLeagueId
+      ? rows(async () => (await readVerifiedFantraxTrades(db, platformLeagueId, data.season,
+        teamRows.flatMap(({ externalId, platformUserId }) => externalId ? [{ id: externalId, platformUserId }] : []))) ?? [])
+      : [],
   ])
   const validTeam = (season: number, id: string | number) => {
     const key = toTeam(season, id)
     return key && data.teams.has(key) && !unavailable.has(key) ? key : null
   }
   const events = normalizeStoryTransactions(facts, platform, validTeam)
+  for (const trade of fantrax) {
+    if (trade.at > (data.window?.now ?? Date.now())) continue
+    const assets = trade.sides.reduce((count, side) => count + side.players.length + (Array.isArray(side.picks) ? side.picks.length : 0), 0)
+    for (const side of trade.sides) {
+      const team = validTeam(data.season, side.to)
+      const from = validTeam(data.season, side.from)
+      if (!team || !from || team === from) continue
+      const event = { id: trade.id, at: trade.at, week: trade.week, season: data.season, source: 'fantrax_trade_export', from, team }
+      for (const playerId of side.players) events.push({ ...event, kind: 'trade', playerId, assetCount: assets })
+      for (const value of Array.isArray(side.picks) ? side.picks : []) {
+        const pick = object(value)
+        const pickYear = Number(pick.season)
+        const round = Number(pick.round)
+        if (Number.isInteger(pickYear) && pickYear >= data.season && Number.isInteger(round) && round > 0) {
+          events.push({ ...event, kind: 'picks', pickYear, round })
+        }
+      }
+    }
+  }
   events.push(...lineupChangesFromScores(data, unavailable))
   const owners = new Map<string, Set<TeamKey>>()
   for (const roster of rosters) {

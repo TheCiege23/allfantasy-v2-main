@@ -1,23 +1,26 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
+import { Prisma } from '@prisma/client'
+import { incidentWatermark, newPatternEvents, patternIncidentId, patternScope, type IncidentWatermark } from './patternIncidents'
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { findSportsPlayersForLeague } from '@/lib/player-identity/findSportsPlayerByLeagueId'
 import { isFinalTransactionStatus } from '@/lib/league-import/transactionFinality'
 import { normalizeStoryTransactions } from '@/lib/storyline-studio/transactionStories'
+import { readVerifiedFantraxTrades } from '@/lib/league-import/fantrax/readVerifiedTrades'
 import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 import { notifyCommissionerOfFlag } from './integrityNotifier'
 import { object } from '@/lib/core-app/commissioner/parityWorkflow'
 import { findTransactionPatterns, matchWaiverHandoffs, type IntegrityTransfer, type WaiverActivity } from './transactionPatterns'
 
 const DAY = 86_400_000
-export const TRANSACTION_PATTERN_PROVIDERS = ['sleeper', 'espn', 'yahoo', 'mfl', 'fleaflicker']
+export const TRANSACTION_PATTERN_PROVIDERS = ['sleeper', 'espn', 'yahoo', 'mfl', 'fleaflicker', 'fantrax']
 export function hasPatternProvider(platform: string | null) {
   return isNativePlatform(platform) || TRANSACTION_PATTERN_PROVIDERS.includes(String(platform).toLowerCase())
 }
 
 export async function scanTransactionPatterns(leagueId: string, now = new Date()) {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { season: true, platform: true, sport: true, leagueType: true, leagueVariant: true, settings: true,
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { season: true, platform: true, platformLeagueId: true, sport: true, leagueType: true, leagueVariant: true, settings: true,
     teams: { select: { id: true, legacyRosterId: true, platformUserId: true, externalId: true, teamName: true } },
   } })
   if (!league || !hasPatternProvider(league.platform)) return { written: 0, transfers: 0, releasesAndClaims: 0, supported: false }
@@ -39,6 +42,7 @@ export async function scanTransactionPatterns(leagueId: string, now = new Date()
     entries.set(text, text)
     picksByTrade.set(trade, entries)
   }
+  const budgetsByTrade = new Map<string, string[]>()
   const trades: IntegrityTransfer[] = []
   const waivers: WaiverActivity[] = []
   function waiver(id: string, team: string, add: string | null, drop: string | null, at: number) {
@@ -102,6 +106,24 @@ export async function scanTransactionPatterns(leagueId: string, now = new Date()
       const team = direct.get(row.rosterId)
       if (team && row.processedAt) waiver(row.id, team, row.addPlayerId, row.dropPlayerId, row.processedAt.getTime())
     }
+  } else if (league.platform?.toLowerCase() === 'fantrax') {
+    const verified = league.platformLeagueId
+      ? await readVerifiedFantraxTrades(prisma, league.platformLeagueId, season, league.teams, range)
+      : null
+    for (const trade of verified ?? []) {
+      for (const side of trade.sides) {
+        for (const player of side.players) trades.push({ id: trade.id, kind: 'trade', from: side.from, to: side.to, at: trade.at, player })
+        for (const asset of Array.isArray(side.picks) ? side.picks : []) {
+          const raw = object(asset)
+          pick(trade.id, side.from, side.to, Number(raw.season), Number(raw.round))
+        }
+        if (side.budget != null && side.budget > 0) {
+          const budget = budgetsByTrade.get(trade.id) ?? []
+          budget.push(byId.get(side.from)?.teamName + ' sent ' + side.budget + ' in waiver budget to ' + byId.get(side.to)?.teamName + '.')
+          budgetsByTrade.set(trade.id, budget)
+        }
+      }
+    }
   } else {
     const facts = await prisma.transactionFact.findMany({ where: { leagueId, season, type: { in: ['trade', 'waiver', 'waiver_add', 'waiver_drop', 'waiver_claim', 'free_agent', 'drop'] }, createdAt: { gte: range.gte } },
       orderBy: { createdAt: 'desc' }, take: 2500,
@@ -119,7 +141,7 @@ export async function scanTransactionPatterns(leagueId: string, now = new Date()
       const at = typeof rawDate === 'string' ? Date.parse(rawDate) : league.platform === 'sleeper' ? NaN : fact.createdAt.getTime()
       if (!Number.isFinite(at)) continue
       const claim = ['waiver', 'waiver_add', 'waiver_claim'].includes(fact.type)
-      const providerId = String(raw.sleeperTransactionId ?? raw.providerTransactionId ?? raw.espnTransactionId ?? raw.yahooTransactionId ?? raw.mflTransactionId ?? raw.fleaflickerTransactionId ?? fact.transactionId)
+      const providerId = String(raw.sleeperTransactionId ?? raw.providerTransactionId ?? raw.espnTransactionId ?? raw.yahooTransactionId ?? raw.mflTransactionId ?? raw.fleaflickerTransactionId ?? raw.fantraxTransactionId ?? fact.transactionId)
       const adds = claim && Array.isArray(raw.adds) ? raw.adds.filter((id): id is string => typeof id === 'string') : []
       const drops = Array.isArray(raw.drops) ? raw.drops.filter((id): id is string => typeof id === 'string') : []
       if (fact.playerId && (fact.type === 'drop' || fact.type === 'waiver_drop' || raw.direction === 'drop')) drops.push(fact.playerId)
@@ -158,7 +180,7 @@ export async function scanTransactionPatterns(leagueId: string, now = new Date()
     const first = byId.get(item.from)
     const second = byId.get(item.to)
     if (!first || !second) continue
-    const id = 'pattern_' + createHash('sha256').update([leagueId, season, item.kind, item.from, item.to].join(':')).digest('hex').slice(0, 27)
+    const scope = patternScope(leagueId, season, item)
     const count = new Set(item.events.map((row) => row.id)).size
     const summary = item.kind === 'directional_trades'
       ? first.teamName + ' sent players to ' + second.teamName + ' in ' + count + ' recent trades. Most recorded player transfers between these teams went in the same direction.'
@@ -167,7 +189,7 @@ export async function scanTransactionPatterns(leagueId: string, now = new Date()
     const participants = new Set([first.id, second.id])
     const playerName = (id: string) => playerLabel(id) ?? 'Player ' + id
     const facts = [
-      ...new Set(item.events.flatMap((event) => [...picksByTrade.get(event.id)?.values() ?? []])),
+      ...new Set(item.events.flatMap((event) => [...picksByTrade.get(event.id)?.values() ?? [], ...budgetsByTrade.get(event.id) ?? []])),
       ...contracts.filter((entry) => ids.has(entry.playerId) && participants.has(direct.get(entry.rosterId) ?? '')).map((entry) =>
         playerName(entry.playerId) + ' carries a current cap salary of ' + entry.salary + '.'),
       ...keeper.filter((entry) => ids.has(entry.playerId) && participants.has(direct.get(entry.rosterId) ?? '')).flatMap((entry) => {
@@ -177,20 +199,62 @@ export async function scanTransactionPatterns(leagueId: string, now = new Date()
       ...roto.filter((entry) => entry.id && participants.has(entry.id)).map((entry) =>
         (byId.get(entry.id!)?.teamName ?? 'Team') + ' is rank ' + entry.rank + ' with ' + entry.points + ' roto points in the recorded standings.'),
     ].slice(0, 20)
-    const row = await prisma.integrityFlag.createMany({ skipDuplicates: true, data: [{
-      id, leagueId, flagType: 'collusion', status: 'open', severity: 'medium', aiConfidence: 0, tradeTransactionId: id,
-      affectedRosterIds: [first.externalId, second.externalId], affectedTeamNames: [first.teamName, second.teamName], summary,
-      evidenceJson: { reviewModel: 'transaction-pattern', team1: { rosterId: first.externalId, teamName: first.teamName },
+    const affectedRosterIds = [first.externalId, second.externalId]
+    const affectedTeamNames = [first.teamName, second.teamName]
+    const created = await prisma.$transaction(async (tx) => {
+      // A manual scan and the scheduled scan can process the same pair together.
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${scope}, 0))`
+      const [latest] = await tx.$queryRaw<{ id: string; status: string; createdAt: Date; evidenceJson: Prisma.JsonValue }[]>`
+        SELECT id, status, "createdAt", "evidenceJson" FROM integrity_flags
+        WHERE "leagueId" = ${leagueId} AND "flagType" = 'collusion'
+          AND (id = ${scope} OR "evidenceJson"->>'patternScope' = ${scope})
+        ORDER BY "createdAt" DESC, id DESC LIMIT 1 FOR UPDATE`
+      const stored = object(latest?.evidenceJson)
+      const saved = object(stored.watermark)
+      const oldEvents = Array.isArray(stored.events) ? stored.events.map(object) : []
+      const watermark: IncidentWatermark | null = !latest ? null : {
+        at: typeof saved.at === 'number' ? saved.at : latest.createdAt.getTime(),
+        ids: Array.isArray(saved.ids) ? saved.ids.filter((id): id is string => typeof id === 'string')
+          : oldEvents.flatMap((event) => typeof event.id === 'string' ? [event.id] : []),
+      }
+      // Preserve reviewed cases. A new case needs activity recorded after the prior evidence.
+      const open = latest?.status === 'open'
+      if (!newPatternEvents(item.events, watermark, !open).length) return null
+      const nextWatermark = incidentWatermark(item.events, watermark ?? undefined)
+      const evidenceJson: Prisma.InputJsonObject = {
+        ...(open && latest ? latest.evidenceJson as Prisma.InputJsonObject : {}),
+        reviewModel: 'transaction-pattern', patternScope: scope, watermark: nextWatermark,
+        team1: { rosterId: first.externalId, teamName: first.teamName },
         team2: { rosterId: second.externalId, teamName: second.teamName }, pattern: item.kind, formatContext: facts,
         redFlags: [summary, 'Review the dates and transaction history before drawing a conclusion.'],
-        events: item.events.slice(0, 25).map((ev) => ({
-          id: ev.id, playerId: ev.player, at: new Date(ev.at).toISOString(),
-          player: playerLabel(ev.player),
+        events: [...item.events].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)).slice(0, 25).map((ev) => ({
+          id: ev.id, playerId: ev.player, at: new Date(ev.at).toISOString(), player: playerLabel(ev.player),
         })),
-      },
-    }] })
-    written += row.count
-    if (row.count) await notifyCommissionerOfFlag(id).catch(() => {})
+        ...(open && typeof stored.previousIncidentId === 'string' ? { previousIncidentId: stored.previousIncidentId } :
+          !open && latest ? { previousIncidentId: latest.id } : {}),
+      }
+      const data = { affectedRosterIds, affectedTeamNames, summary, evidenceJson }
+      if (latest && open) {
+        const recent = Array.isArray(evidenceJson.events) ? evidenceJson.events : []
+        const before = Array.isArray(stored.events) ? stored.events as Prisma.InputJsonObject[] : []
+        const combined = new Map([...before, ...recent].map((event) => {
+          const row = object(event)
+          return [JSON.stringify([row.id, row.playerId]), row as Prisma.InputJsonObject]
+        }))
+        const events = [...combined.values()].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 25)
+        await tx.integrityFlag.update({ where: { id: latest.id }, data: { ...data, evidenceJson: { ...evidenceJson, events } } })
+        return null
+      }
+      const id = patternIncidentId(scope, nextWatermark)
+      await tx.integrityFlag.create({ data: {
+        ...data, id, leagueId, flagType: 'collusion', status: 'open', severity: 'medium', aiConfidence: 0, tradeTransactionId: id,
+      } })
+      return id
+    })
+    if (created) {
+      written += 1
+      await notifyCommissionerOfFlag(created).catch(() => {})
+    }
   }
   return { written, transfers: trades.length, releasesAndClaims: unique.size, supported: true }
 }
@@ -212,21 +276,23 @@ export async function scanDueTransactionPatterns(now = new Date(), budgetMs = 50
   const due = await prisma.$queryRaw<{ id: string }[]>`
     SELECT l.id FROM leagues l
     JOIN league_integrity_settings s ON s."leagueId" = l.id AND s."collusionMonitoringEnabled" = true
-    WHERE (l.platform IS NULL OR LOWER(l.platform) IN ('manual', 'native', 'allfantasy', 'sleeper', 'espn', 'yahoo', 'mfl', 'fleaflicker'))
+    WHERE (l.platform IS NULL OR LOWER(l.platform) IN ('manual', 'native', 'allfantasy', 'af', ${Prisma.join(TRANSACTION_PATTERN_PROVIDERS)}))
       AND (l.status IN ('in_season', 'active', 'playoffs') OR (l.status IS NULL AND l."lifecycleState"::text IN ('in_season', 'playoffs')))
       AND NOT EXISTS (
         SELECT 1 FROM automation_locks p WHERE p."lockKey" = 'transaction-pattern-plan:' || l.id AND p."expiresAt" > ${now}
       )
       AND NOT EXISTS (
-        SELECT 1 FROM audit_logs a WHERE a."leagueId" = l.id AND a."actionType" = ${TRANSACTION_SCAN_ACTION} AND a."createdAt" >= ${since}
+        SELECT 1 FROM audit_logs a WHERE a."leagueId" = l.id AND a."actionType" = ${TRANSACTION_SCAN_ACTION} AND a."userId" IS NULL AND a."createdAt" >= ${since}
       )
     ORDER BY l."updatedAt" DESC, l.id LIMIT 24`
   const { checkLeagueCommissionerEntitlement } = await import('./leagueEntitlement')
   let scanned = 0
   let flags = 0
   let failed = 0
+  let checked = 0
   for (const { id } of due) {
     if (Date.now() >= end || scanned >= 4) break
+    checked += 1
     try {
       if (!(await checkLeagueCommissionerEntitlement(id))) {
         const lockKey = 'transaction-pattern-plan:' + id
@@ -250,5 +316,5 @@ export async function scanDueTransactionPatterns(now = new Date(), budgetMs = 50
       console.warn('[transaction-patterns] scan failed', id, error instanceof Error ? error.message : String(error))
     }
   }
-  return { scanned, flags, failed }
+  return { scanned, flags, failed, budgetStopped: checked < due.length }
 }

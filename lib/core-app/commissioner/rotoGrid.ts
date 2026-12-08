@@ -6,9 +6,17 @@ import { readScoringType, resolveLeagueCategories } from '@/lib/category-scoring
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { commissionerScoringForSeason } from '@/lib/redraft/commissionerScoringHistory'
 import { object } from './parityWorkflow'
+import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
+import { fetchFleaflickerStandings } from '@/lib/league-import/fleaflicker/FleaflickerLeagueFetchService'
+import { fleaflickerRotoCategoryRows } from '@/lib/import-os/collector/fleaflickerRotoCategories'
 
 /** The same sealed team totals and ranking rules that the native roto standings use. */
 export async function readCommissionerRotoGrid(leagueId: string) {
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: {
+    id: true, platform: true, sport: true, season: true, platformLeagueId: true, leagueType: true, leagueVariant: true, scoring: true, settings: true,
+  } })
+  if (!league) return null
+  if (!isNativePlatform(league.platform)) return weeklyFormat(league) === 'roto' ? readProviderRoto(league) : null
   const scored = await prisma.teamWeekResult.findFirst({ where: { leagueId, status: 'final' },
     orderBy: [{ season: 'desc' }, { week: 'desc' }], select: { season: true } })
   if (!scored) return null
@@ -54,10 +62,40 @@ export async function readCommissionerRotoGrid(leagueId: string) {
   const ranked = rankRotisserieTeams(rosters.map(({ id }) => ({
     id, stats: accumulateTeamTotals(complete.flatMap(([, period]) => period.get(id) ? [period.get(id)!] : [])),
   })), categories)
-  return { season: season.season, through: complete.at(-1)![0], periods: complete.length,
+  return { source: 'allfantasy' as const, season: season.season, through: complete.at(-1)![0], periods: complete.length,
     categories: categories.map(({ id, label }) => ({ id, label })),
     rows: rosters.map(({ id, teamName }) => ({
       id, name: teamName || 'Team', total: ranked.get(id)!.total,
       scores: categories.map(({ id: category }) => ranked.get(id)!.categories[category]!.points),
     })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)) }
+}
+
+async function readProviderRoto(league: { id: string; platform: string | null; sport: string | null; season: number | null; platformLeagueId: string | null }) {
+  if (!league.season) return null
+  const sport = league.sport?.toUpperCase()
+  const provider = String(league.platform).toLowerCase()
+  const [teams, standings, factRows] = await Promise.all([
+    prisma.leagueTeam.findMany({ where: { leagueId: league.id }, select: { externalId: true, teamName: true, currentRank: true } }),
+    prisma.seasonStandingFact.findMany({ where: { leagueId: league.id, season: league.season, rank: { not: null } },
+      select: { teamId: true, rank: true } }),
+    provider === 'fleaflicker' && (sport === 'NBA' || sport === 'NHL' || sport === 'MLB') && /^\d+$/.test(league.platformLeagueId ?? '')
+      ? fetchFleaflickerStandings(sport, Number(league.platformLeagueId), league.season)
+        .then(fleaflickerRotoCategoryRows).catch(() => [])
+      : [],
+  ])
+  const ids = new Set(teams.map((team) => team.externalId))
+  const byId = new Map(factRows.filter((team) => ids.has(team.teamId)).map((team) => [team.teamId, team]))
+  const storedRanks = new Map(standings.map((row) => [row.teamId, row.rank]))
+  const categories = [...new Map([...byId.values()].flatMap((team) =>
+    team.categories.map(({ id, label }) => [id, { id, label }] as const))).values()]
+    .filter(({ id }) => teams.every((team) => byId.get(team.externalId)?.categories.some((category) => category.id === id)))
+  const rows = teams.flatMap((team) => {
+    const live = byId.get(team.externalId)
+    const rank = live?.rank ?? storedRanks.get(team.externalId) ?? team.currentRank
+    if (rank == null || rank < 1) return []
+    return [{ id: team.externalId, name: team.teamName || live?.teamName || 'Team', rank,
+      scores: categories.map(({ id }) => live?.categories.find((category) => category.id === id)?.value ?? null) }]
+  }).sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name))
+  if (rows.length < 2) return null
+  return { source: 'provider' as const, provider, season: league.season, categories, rows }
 }
