@@ -436,12 +436,12 @@ describe('"N managers need you": one step each, Nudge → Warn → Find a replac
 
   it('off the league page (/core): the editors are links to the league\u2019s Settings hub', async () => {
     routes['/health-summary'] = ladder()
-    render(<LeagueHealthCard leagueId="lg1" settingsHref={(panel) => `/league/lg1?view=settings&settingsPanel=${panel}`} />)
+    render(<LeagueHealthCard leagueId="lg1" linkToSettings />)
     await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
     const replace = screen.getByTestId('hub-health-replace')
     expect(replace.tagName).toBe('A')
     expect(replace.getAttribute('href')).toBe('/league/lg1?view=settings&settingsPanel=members')
-    expect(screen.getByTestId('hub-health-fix-lineup').getAttribute('href')).toBe('/league/lg1?view=settings&settingsPanel=commissioner-tools:edit-lineups')
+    expect(screen.getByTestId('hub-health-fix-lineup').getAttribute('href')).toBe('/league/lg1?view=settings&settingsPanel=commissioner-tools%3Aedit-lineups')
   })
 
   it('with nowhere to replace a manager, the long-gone one is warned instead', async () => {
