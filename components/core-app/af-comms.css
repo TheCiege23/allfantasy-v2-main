@@ -5054,7 +5054,8 @@ button.af-cm-ev-row:focus-visible { outline: 2px solid var(--accent-line); outli
   inset-inline-end: 2px;
   height: 14px;
   min-width: 14px;
-  font-size: 10px;
+  font-size: 12px;
+  line-height: 1;
 }
 .af-cm-head-tools,
 .af-cm-thread-tools { position: relative; flex: none; }
