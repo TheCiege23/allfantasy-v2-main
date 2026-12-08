@@ -465,6 +465,24 @@ export const CHIMMY_TOOL_SPECS = [
   {
     type: 'function' as const,
     function: {
+      name: 'get_real_draft_pick',
+      description: 'Read recorded NFL or NBA selections from stored pro draft archives. Use for which team drafted a real player, their draft year or round, or who was picked at an overall spot. Give the exact player name or both the year and overall number. Does not establish previous pick ownership, the player’s current team, or a complete draft history.',
+      parameters: {
+        type: 'object',
+        properties: {
+          sport: { type: 'string', enum: ['NFL', 'NBA'] },
+          player: { type: 'string', description: 'Full player name, including any suffix.' },
+          year: { type: 'integer', description: 'Draft year if the user named it.' },
+          overall: { type: 'integer', description: 'Overall pick number, not the pick within a round.' },
+        },
+        required: ['sport'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'get_upcoming_games',
       description:
         'Scheduled games that have not kicked off yet. Use for "when is the next game", "when does the season start", "what is on this week".',
@@ -1520,6 +1538,11 @@ export async function executeChimmyTool(
       case 'get_real_game_results': {
         const { buildRealGameResults } = await import('@/lib/chimmy/tools/realGameResults')
         return await buildRealGameResults(args)
+      }
+
+      case 'get_real_draft_pick': {
+        const { buildRealDraftPickContext } = await import('@/lib/chimmy/tools/realDraftPicks')
+        return await buildRealDraftPickContext({ sport: args.sport, player: args.player, year: args.year, overall: args.overall })
       }
 
       case 'get_upcoming_games': {

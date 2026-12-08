@@ -151,6 +151,7 @@ describe('tool specs', () => {
       'propose_draft_queue_change',
       'get_selected_league_rules',
       'get_real_game_results',
+      'get_real_draft_pick',
       'get_upcoming_games',
       /*
        * The ONLY tool here that spans every league at once, and the only one
