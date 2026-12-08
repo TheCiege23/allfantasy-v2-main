@@ -217,6 +217,13 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
             imported league's rulings are applied on its platform is said once, in the footer.
           */}
         </div>
+        {data.roto && (
+          <div className="afh-head-actions">
+            <Link className="afh-btn" href={'/league/' + encodeURIComponent(league.id) + '?view=standings'}>
+              {language === 'es' ? 'Clasificación rotisserie' : 'Roto standings'}
+            </Link>
+          </div>
+        )}
         {/* "Send @everyone" moved to "More tools" at the foot (2026-12-05): not the first thing a commissioner needs. */}
       </header>
 
@@ -392,7 +399,14 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
           This fold used to draw its own score from a different engine, so one league showed two numbers.
         */}
         <HubFold id="ch-health" title={t('League health')}>
-          <div className="af-lsh" id="ch-health">
+          {data.roto && (
+            <p className="af-ch-muted">
+              {language === 'es'
+                ? 'Rotisserie clasifica las categorías de toda la temporada sin enfrentamientos directos.'
+                : 'Rotisserie ranks season-long categories without head-to-head matchups.'}
+            </p>
+          )}
+          <div className="af-lsh">
             <LeagueHealthCard
               leagueId={league.id}
               imported={!league.native}

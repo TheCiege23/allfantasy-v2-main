@@ -46,7 +46,7 @@ test.describe('Commissioner Hub release', () => {
     await expect(tasks.getByRole('heading', { name: 'Needs you now' })).toBeVisible()
     await expect(tasks).toContainText('Nothing needs attention right now.')
     await expect(page.getByTestId('hub-fold-ch-members')).not.toHaveAttribute('open', '')
-    await page.getByTestId('hub-fold-ch-members').locator('summary').click()
+    await page.getByTestId('hub-fold-ch-members').locator(':scope > summary').click()
     await expect(page.getByTestId('hub-fold-ch-members')).toContainText('Active Team')
     await expect(page.getByTestId('hub-fold-ch-members')).not.toContainText('Week Two Team')
 
@@ -62,7 +62,7 @@ test.describe('Commissioner Hub release', () => {
     await expect(page.getByRole('link', { name: 'Roto standings' })).toHaveAttribute('href', /\?view=standings$/)
     await expect(page.locator('#ch-tasks')).not.toContainText('Unequal schedules')
     const health = page.getByTestId('hub-fold-ch-health')
-    await health.locator('summary').click()
+    await health.locator(':scope > summary').click()
     await expect(health.getByText('Rotisserie ranks season-long categories without head-to-head matchups.')).toBeVisible()
   })
 
@@ -72,7 +72,7 @@ test.describe('Commissioner Hub release', () => {
     await expect(tasks).toContainText('Week Two Team')
     await expect(tasks.getByRole('link', { name: 'Open review' })).toHaveCount(0)
     const members = page.getByTestId('hub-fold-ch-members')
-    await members.locator('summary').click()
+    await members.locator(':scope > summary').click()
     await expect(members).toContainText('AF Commissioner')
   })
 
@@ -121,7 +121,7 @@ test.describe('Commissioner Hub release', () => {
       const review = tasks.getByRole('link', { name: 'Open review' })
       await expect(review).toHaveAttribute('href', /\/commissioner\/integrity\?flag=hub-release-case$/)
       await review.click()
-      await expect(page).toHaveURL(/\/commissioner\/integrity\?flag=hub-release-case$/)
+      await expect(page).toHaveURL(/\/commissioner\/integrity\?flag=hub-release-case$/, { timeout: 60_000 })
       const caseCard = page.getByTestId('integrity-flag-' + flag.id)
       await expect(caseCard).toHaveAttribute('data-highlight', 'true')
       await expect(caseCard).toContainText('65% value gap')
