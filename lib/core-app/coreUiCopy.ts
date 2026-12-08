@@ -105,6 +105,7 @@ const spanish: Record<string, string> = {
   'Open communications': 'Abrir chat',
   'League chat': 'Chat de la liga',
   'Chat tools': 'Herramientas del chat',
+  unread: 'sin leer',
   'Conversation options': 'Opciones de conversación',
   'New message': 'Nuevo mensaje',
   'Start a Huddle': 'Crear un grupo',

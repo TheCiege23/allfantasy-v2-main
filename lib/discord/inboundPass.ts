@@ -101,7 +101,7 @@ type Row = Awaited<ReturnType<typeof loadRows>>[number]
 
 function directGif(url: unknown): url is string {
   if (typeof url !== 'string' || !isAllowedGifUrl(url)) return false
-  return /\\.(gif|webp)$/i.test(new URL(url).pathname)
+  return /\.(gif|webp)$/i.test(new URL(url).pathname)
 }
 
 function discordGifAttachment(url: unknown): url is string {
@@ -111,7 +111,7 @@ function discordGifAttachment(url: unknown): url is string {
     return parsed.protocol === 'https:'
       && ['cdn.discordapp.com', 'media.discordapp.net'].includes(parsed.hostname)
       && parsed.pathname.startsWith('/attachments/')
-      && /\\.gif$/i.test(parsed.pathname)
+      && /\.gif$/i.test(parsed.pathname)
   } catch {
     return false
   }

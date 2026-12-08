@@ -4725,7 +4725,6 @@ html[data-mode='light'] .af-cm .af-cm-tab::after { background: linear-gradient(9
 html[data-mode='light'] .af-cm .af-cm-tabcount { background: linear-gradient(135deg, #0d9488, #0b7fa3); color: #ffffff; }
 /* Five icons and five labels overflow a phone's row: the icons step aside there, the sparkle last. */
 @container af-cm (width <= 470px) {
-  .af-cm .af-cm-tab > svg { display: none; }
   .af-cm .af-cm-tab[data-tab='chimmy'] > svg { display: block; }
 }
 @container af-cm (width <= 400px) {
@@ -5040,8 +5039,23 @@ button.af-cm-ev-row:focus-visible { outline: 2px solid var(--accent-line); outli
 
 /* Chat actions keep one row above the conversation. Secondary controls expand on demand. */
 .af-cm .af-cm-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.af-cm .af-cm-tab { min-width: 0; min-height: 44px; }
-.af-cm .af-cm-tab > span { white-space: nowrap; }
+.af-cm .af-cm-tab {
+  position: relative;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 3px 0;
+  font-size: 13px;
+}
+.af-cm .af-cm-tab > span { max-width: 100%; white-space: nowrap; }
+.af-cm .af-cm-tab > .af-cm-tabcount {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  height: 14px;
+  min-width: 14px;
+  font-size: 10px;
+}
 .af-cm-head-tools,
 .af-cm-thread-tools { position: relative; flex: none; }
 .af-cm :is(.af-cm-head-tools, .af-cm-thread-tools, .af-cm-disclosure) > summary { list-style: none; cursor: pointer; }
@@ -5109,7 +5123,6 @@ button.af-cm-ev-row:focus-visible { outline: 2px solid var(--accent-line); outli
 @media (max-width: 390px) {
   .af-cm .af-cm-tabs { gap: 2px; }
   .af-cm .af-cm-tab { padding-inline: 2px; font-size: 12px; }
-  .af-cm .af-cm-tab > svg { display: none; }
 }
 
 

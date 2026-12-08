@@ -4,7 +4,7 @@ import ThreadPanel from './ThreadPanel'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import { LeagueScopePicker } from './LeagueScopePicker'
 import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
-import { Bell, Eye, Lock, Maximize2, MessageCircle, MessagesSquare, Minimize2, MoreHorizontal, Music, Radio, Sparkles, Users, X } from 'lucide-react'
+import { Bell, Eye, Lock, Maximize2, MessagesSquare, Minimize2, MoreHorizontal, Music, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
 /*
  * Loaded only when someone opens the Music tab: most chat opens never touch it, and its module
@@ -172,15 +172,6 @@ const TABS: Array<{ id: CommsTab; label: string; audience: string }> = [
 ]
 
 const CHAT_TABS = TABS.filter((tab) => tab.id !== 'music')
-
-const TAB_ICONS: Record<CommsTab, typeof Sparkles> = {
-  league: MessagesSquare,
-  chimmy: Sparkles,
-  huddle: Users,
-  dms: MessageCircle,
-  discord: Radio,
-  music: Music,
-}
 
 /**
  * The expanded view's left pane: every league, its unread count, and "All leagues" (the cross-league
@@ -876,7 +867,6 @@ export function CommsDrawer({
             }}
           >
             {CHAT_TABS.map((t, index) => {
-              const Icon = TAB_ICONS[t.id]
               /* Not on the tab you are already reading: that number is what you are looking at. */
               const badge = tab === t.id ? null : tabBadgeText(tabCounts?.[t.id])
               return (
@@ -891,9 +881,8 @@ export function CommsDrawer({
                   data-on={tab === t.id}
                   onClick={() => setTab(t.id)}
                   title={coreUiCopy(t.audience, language)}
-                  aria-label={badge ? `${coreUiCopy(t.label, language)}, ${badge} unread` : undefined}
+                  aria-label={badge ? `${coreUiCopy(t.label, language)}, ${badge} ${coreUiCopy('unread', language)}` : undefined}
                 >
-                  <Icon size={14} aria-hidden />
                   <span>{coreUiCopy(t.label, language)}</span>
                   {badge ? (
                     <b className="af-cm-tabcount" data-testid={`comms-tab-count-${t.id}`} aria-hidden="true">
