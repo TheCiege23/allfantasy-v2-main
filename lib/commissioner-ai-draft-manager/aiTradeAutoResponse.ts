@@ -1,179 +1,85 @@
-/**
- * Auto-accept/reject/counter for trade proposals where the receiver is a commissioner AI team.
- *
- * 🛑 THE VERDICT IS THE LEAGUE GRADE (2026-11-26) — `draftPickTradeCanonicalReview`, the same one the
- * human receiver is shown. A swap the chart cannot grade (a startup or redraft draft) is left PENDING for
- * the commissioner: an AI manager never accepts or rejects on a judgement nobody made.
- */
-
 import { prisma } from '@/lib/prisma'
 import { appendDraftPickTrades } from '@/lib/live-draft-engine/DraftPickTradeService'
+import { validateAcceptAgainstSession } from '@/lib/live-draft-engine/validateDraftTradeAccept'
 import { draftPickTradeGraderSource, reviewDraftPickSwap } from '@/lib/live-draft-engine/draftPickTradeCanonicalReview'
+import { getDraftUISettingsForLeague } from '@/lib/draft-defaults/DraftUISettingsResolver'
+import { isDraftPickTradingAllowedForLeague } from '@/lib/tournament-mode/safety'
+import { tradeDeadlineRefusal } from '@/lib/trade-deadline/tradeDeadlineWindow'
 import { logAction } from '@/lib/orphan-ai-manager/OrphanAIManagerService'
-import { DEFAULT_TRADE_RULES } from './types'
-import {
-  getAssignmentForRoster,
-  parseCommissionerAiManagers,
-} from './CommissionerAiDraftManagerService'
+import { getAssignmentForRoster, parseCommissionerAiManagers } from './CommissionerAiDraftManagerService'
 
-/** The commissioner's accept-confidence floor is read against these; an even (C) grade is the weakest accept. */
-function syntheticConfidence(verdict: string): number {
-  if (verdict === 'accept') return 0.74
-  if (verdict === 'reject') return 0.62
-  return 0.48
+function mayRespond(raw: unknown, proposerRosterId: string, receiverRosterId: string) {
+  const blob = parseCommissionerAiManagers(raw)
+  const { tradeRules } = blob
+  const assignment = getAssignmentForRoster(blob, receiverRosterId)
+  return tradeRules.npcDraftTradingEnabled === true && tradeRules.allowInbound &&
+    assignment != null && assignment.allowInbound !== false &&
+    (!tradeRules.blockAiToAi || !getAssignmentForRoster(blob, proposerRosterId))
 }
 
-/**
- * Fire-and-forget after a human proposes to an AI roster (receiver).
- */
+/** An explicit opt-in permits Chimmy to answer a graded proposal on the native draft board. */
 export async function maybeAutoRespondToTradeProposal(leagueId: string, proposalId: string): Promise<void> {
   try {
-    const proposal = await (prisma as any).draftPickTradeProposal.findFirst({
-      where: { id: proposalId },
-      include: { session: true },
-    })
-    if (!proposal || proposal.status !== 'pending' || !proposal.session || proposal.session.leagueId !== leagueId) return
+    const proposal = await prisma.draftPickTradeProposal.findFirst({ where: { id: proposalId }, include: { session: true } })
+    const session = proposal?.session
+    if (!proposal || proposal.status !== 'pending' || !session || session.leagueId !== leagueId ||
+        session.status !== 'in_progress' || session.sleeperDraftId) return
+    const allowed = (raw: unknown) => mayRespond(raw, proposal.proposerRosterId, proposal.receiverRosterId)
+    if (!allowed(session.commissionerAiManagers)) return
 
-    const sessionRow = proposal.session as {
-      leagueId: string
-      teamCount: number
-      draftType?: string
-      thirdRoundReversal?: boolean
-      reversalRound?: number | null
-      slotOrder: unknown
-      commissionerAiManagers?: unknown
-      draftModeLabel?: string | null
-      playerPool?: string | null
-      c2cConfig?: unknown
-      startedAt?: Date | null
-      createdAt?: Date | null
-    }
+    const [deadline, draftTrading, ui] = await Promise.all([
+      tradeDeadlineRefusal(leagueId, {}, { picksOnly: true }),
+      isDraftPickTradingAllowedForLeague(leagueId),
+      getDraftUISettingsForLeague(leagueId),
+    ])
+    if (deadline || !draftTrading || !ui.pickTradeEnabled) return
 
-    const blob = parseCommissionerAiManagers(sessionRow.commissionerAiManagers)
-    const rules = { ...DEFAULT_TRADE_RULES, ...blob.tradeRules }
-    const assign = getAssignmentForRoster(blob, proposal.receiverRosterId)
-    if (!assign || assign.allowInbound === false || !rules.allowInbound) return
-
-    // Receiver (the AI team) POV: it gives receive*, it gets give*. League value; no viewer.
-    const { review } = await reviewDraftPickSwap(draftPickTradeGraderSource({ leagueId }), sessionRow, {
+    const { review } = await reviewDraftPickSwap(draftPickTradeGraderSource({ leagueId }), session, {
       give: { round: proposal.receiveRound, slot: proposal.receiveSlot },
       get: { round: proposal.giveRound, slot: proposal.giveSlot },
     }, proposal.proposerName ?? null)
-    if (review.verdict === 'not_graded') return
+    // The grade may suggest reconsidering, but only a concrete pick swap can become a counteroffer.
+    if (review.verdict === 'not_graded' || review.verdict === 'counter') return
 
-    // An even grade is a fair swap: answered like an accept, at the weakest accept confidence.
+    const rules = parseCommissionerAiManagers(session.commissionerAiManagers).tradeRules
     const accepting = review.verdict === 'accept' || review.verdict === 'even'
-    const conf = syntheticConfidence(review.verdict)
-    if (accepting && conf < rules.acceptConfidenceMin) {
-      await (prisma as any).draftPickTradeProposal.update({
-        where: { id: proposalId },
-        data: {
-          status: 'rejected',
-          respondedAt: new Date(),
-          responsePayload: { ai: true, reason: 'Below confidence threshold for accept.', review },
-        },
+    const confident = (review.verdict === 'accept' ? 0.74 : 0.48) >= rules.acceptConfidenceMin
+    if (!accepting || !confident) {
+      const held = await prisma.draftSession.findFirst({ where: { id: session.id, status: 'in_progress', version: session.version },
+        select: { id: true, commissionerAiManagers: true } })
+      if (!held || !allowed(held.commissionerAiManagers)) return
+      const disposition = accepting ? 'Below confidence threshold for accept.' : review.summary
+      const updated = await prisma.draftPickTradeProposal.updateMany({
+        where: { id: proposalId, sessionId: session.id, status: 'pending' },
+        data: { status: 'rejected', respondedAt: new Date(), responsePayload: { ai: true, reason: disposition, review } },
       })
-      await logAction({
-        leagueId,
-        rosterId: proposal.receiverRosterId,
-        action: 'trade_reject',
-        payload: { proposalId, review },
-        reason: 'Chimmy receiver: below accept confidence threshold',
-        triggeredBy: null,
-      })
+      if (!updated.count) return
+      await logAction({ leagueId, rosterId: proposal.receiverRosterId, action: 'trade_reject',
+        payload: { proposalId, review }, reason: disposition, triggeredBy: null })
       return
     }
 
-    if (review.verdict === 'reject') {
-      await (prisma as any).draftPickTradeProposal.update({
-        where: { id: proposalId },
-        data: {
-          status: 'rejected',
-          respondedAt: new Date(),
-          responsePayload: { ai: true, review },
-        },
-      })
-      await logAction({
-        leagueId,
-        rosterId: proposal.receiverRosterId,
-        action: 'trade_reject',
-        payload: { proposalId, review },
-        reason: review.summary,
-        triggeredBy: null,
-      })
-      return
-    }
-
-    if (review.verdict === 'counter') {
-      await (prisma as any).draftPickTradeProposal.update({
-        where: { id: proposalId },
-        data: {
-          status: 'countered',
-          respondedAt: new Date(),
-          responsePayload: { ai: true, review, suggestedCounter: review.suggestedCounterPackage },
-        },
-      })
-      await logAction({
-        leagueId,
-        rosterId: proposal.receiverRosterId,
-        action: 'trade_counter',
-        payload: { proposalId, review },
-        reason: review.summary,
-        triggeredBy: null,
-      })
-      return
-    }
-
-    const slotOrder = (sessionRow.slotOrder as { slot: number; rosterId: string; displayName: string }[]) ?? []
-    const giveEntry = slotOrder.find((e: any) => e.slot === proposal.giveSlot)
-    const receiveEntry = slotOrder.find((e: any) => e.slot === proposal.receiveSlot)
-    const previousGive = giveEntry?.displayName ?? proposal.proposerName ?? 'Team'
-    const previousReceive = receiveEntry?.displayName ?? proposal.receiverName ?? 'Team'
-    const newTrades = [
-      {
-        round: proposal.giveRound,
-        originalRosterId: proposal.giveOriginalRosterId,
-        previousOwnerName: previousGive,
-        newRosterId: proposal.receiverRosterId,
-        newOwnerName: previousReceive || proposal.receiverName || 'Team',
-      },
-      {
-        round: proposal.receiveRound,
-        originalRosterId: proposal.receiveOriginalRosterId,
-        previousOwnerName: previousReceive,
-        newRosterId: proposal.proposerRosterId,
-        newOwnerName: previousGive || proposal.proposerName || 'Team',
-      },
-    ]
-    const appendResult = await appendDraftPickTrades(leagueId, newTrades as any)
-    if (!appendResult.success) {
-      await (prisma as any).draftPickTradeProposal.update({
-        where: { id: proposalId },
-        data: {
-          status: 'rejected',
-          respondedAt: new Date(),
-          responsePayload: { ai: true, error: appendResult.error },
-        },
-      })
-      return
-    }
-
-    await (prisma as any).draftPickTradeProposal.update({
-      where: { id: proposalId },
-      data: {
-        status: 'accepted',
-        respondedAt: new Date(),
-        responsePayload: { ai: true, accepted: true, review },
-      },
+    const slots = (session.slotOrder as { rosterId: string; displayName: string }[]) ?? []
+    const proposerName = slots.find((seat) => seat.rosterId === proposal.proposerRosterId)?.displayName || proposal.proposerName || 'Team'
+    const receiverName = slots.find((seat) => seat.rosterId === proposal.receiverRosterId)?.displayName || proposal.receiverName || 'Team'
+    // Recheck the trade deadline and the current board before the conditional ownership write.
+    if (await tradeDeadlineRefusal(leagueId, {}, { picksOnly: true })) return
+    const appendResult = await appendDraftPickTrades(leagueId, [
+      { round: proposal.giveRound, originalRosterId: proposal.giveOriginalRosterId,
+        previousOwnerName: proposerName, newRosterId: proposal.receiverRosterId, newOwnerName: receiverName },
+      { round: proposal.receiveRound, originalRosterId: proposal.receiveOriginalRosterId,
+        previousOwnerName: receiverName, newRosterId: proposal.proposerRosterId, newOwnerName: proposerName },
+    ], {
+      sessionId: session.id,
+      validate: (current) => allowed(current.commissionerAiManagers)
+        ? validateAcceptAgainstSession(proposal, current)
+        : 'Chimmy draft trade responses are disabled.',
+      settleProposal: { proposalId, responsePayload: { ai: true, accepted: true, review } },
     })
-    await logAction({
-      leagueId,
-      rosterId: proposal.receiverRosterId,
-      action: 'trade_accept',
-      payload: { proposalId, review },
-      reason: review.summary,
-      triggeredBy: null,
-    })
+    if (!appendResult.success) return
+
+    await logAction({ leagueId, rosterId: proposal.receiverRosterId, action: 'trade_accept',
+      payload: { proposalId, review }, reason: review.summary, triggeredBy: null })
   } catch (e) {
     console.error('[maybeAutoRespondToTradeProposal]', e)
   }

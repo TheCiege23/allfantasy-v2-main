@@ -187,6 +187,7 @@ import { buildChimmyAnswerContract } from '@/lib/chimmy-chat/response-contract'
 import { persistChimmyAIAnalyticsEvent } from '@/lib/chimmy-chat/analytics-events'
 import { checkChimmyHallucination } from '@/lib/chimmy-chat/hallucination-guard'
 import { tryDeterministicAnswerDetailed, DETERMINISTIC_SOURCE, isOwnRosterInjuryQuestion } from '@/lib/ai/deterministic'
+import { parseStoredInjuryQuestion } from '@/lib/chimmy/storedInjuryHistory'
 import { isScopedRosterReviewQuestion } from '@/lib/chimmy/rosterReviewIntent'
 
 /** Provenance for an answer that came from the web, not from our rows. */
@@ -1718,7 +1719,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * question failed every time.
    */
   // A music request ("play some hype music") has no sports words; the music tool answers it.
-  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !hasSportsContent(domainInput, hasImage)) {
+  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !parseStoredInjuryQuestion(message) && !hasSportsContent(domainInput, hasImage)) {
     /*
      * ⚠ THIS DEFLECTION USED TO BE INDISTINGUISHABLE FROM AN ANSWER. It replied
      * "I'm Chimmy, your fantasy sports assistant. I can help with trades,

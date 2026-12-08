@@ -29,6 +29,7 @@ import { getFantasyCalcValuesDbFirst } from '@/lib/fantasycalc-db'
 import { looksLikeTradeTargetQuestion, namesBothSidesOfTrade } from '@/lib/chimmy/tradeTargetQuestion'
 import { getEnrichedNewsFeed } from '@/lib/fantasy-news-aggregator/FantasyNewsAggregatorService'
 import { listInjuryFacts } from '@/lib/injuries/injuryReadPort'
+import { buildStoredInjuryAnswer, parseStoredInjuryQuestion } from '@/lib/chimmy/storedInjuryHistory'
 import { getCachedGameWeather } from '@/lib/weather/weatherService'
 import { resolveLanguage } from '@/lib/i18n/constants'
 import { getFantasyDayWindowUTC } from '@/lib/time-engine/windows'
@@ -1262,6 +1263,11 @@ export async function tryDeterministicAnswerDetailed(
   const answer = (text: string): DeterministicResult => ({ kind: 'answer', text })
   const refusal = (text: string): DeterministicResult => ({ kind: 'refusal', text })
   const safeLocale = resolveLanguage(locale)
+  const historyQuestion = parseStoredInjuryQuestion(message)
+  if (historyQuestion) {
+    return answer(await buildStoredInjuryAnswer(historyQuestion, safeLocale)
+      .catch(() => reliableUnavailable(safeLocale)))
+  }
   /*
    * 🛑 A MISS IS A REFUSAL. IT WAS BEING TYPED AS AN ANSWER, AND THAT SILENCED THE ONE
    * THING THAT CAN ACT ON IT.

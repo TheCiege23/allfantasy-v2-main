@@ -9,7 +9,8 @@ import { prisma } from '@/lib/prisma'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
 import { EntitlementResolver } from '@/lib/subscription/EntitlementResolver'
 import { readLeagueMockHistory } from './historyLoader'
-import { MOCK_REFRESH_CHANGE_TYPES, type MockRefreshChange, type MockWeeklyRefreshStatus } from './weeklyRefreshTypes'
+import { type MockWeeklyRefreshStatus, MOCK_REFRESH_INPUT_TYPES } from './weeklyRefreshTypes'
+import { buildWeeklyMockBoard, storeWeeklyMockBoards } from './weeklyBoardStore'
 
 const PREFIX = 'mock-history-weekly:v1:'
 const WEEK = 7 * 24 * 60 * 60 * 1000
@@ -32,9 +33,11 @@ const refreshSchema = z.object({
   batchId: z.string(),
   checkedAt: z.string().datetime().nullable(),
   changedAt: z.string().datetime().nullable(),
-  changes: z.array(z.enum(MOCK_REFRESH_CHANGE_TYPES)),
+  changes: z.array(z.enum(MOCK_REFRESH_INPUT_TYPES)),
   snapshot: snapshotSchema.nullable(),
   pending: z.string().datetime().nullable(),
+  pendingBoard: z.boolean().optional(),
+  lastBoardChanged: z.boolean().optional(),
 })
 
 type RefreshState = z.infer<typeof refreshSchema>
@@ -49,7 +52,8 @@ function readState(data: unknown, leagueId: string): RefreshState | null {
 function publicStatus(state: RefreshState | null, canManage: boolean): MockWeeklyRefreshStatus {
   return {
     canManage, enabled: state?.enabled ?? false, checkedAt: state?.checkedAt ?? null,
-    changedAt: state?.changedAt ?? null, changes: state?.changes ?? [],
+    changedAt: state?.changedAt ?? null,
+    changes: [...(state?.changes ?? []), ...(state?.lastBoardChanged ? ['draftBoard' as const] : [])],
   }
 }
 
@@ -107,7 +111,7 @@ function rankedPlayers(payload: unknown) {
   })
 }
 
-async function readSnapshot(state: RefreshState, sport: string, now: Date): Promise<Snapshot | null> {
+async function readSnapshot(state: RefreshState, sport: string, now: Date) {
   const { leagueId, commissionerId } = state
   const [history, rosters, pools] = await Promise.all([
     readLeagueMockHistory(leagueId, commissionerId, false, now),
@@ -142,13 +146,16 @@ async function readSnapshot(state: RefreshState, sport: string, now: Date): Prom
   const newArticles = relevant.filter((article) => !state.checkedAt || article.publishedAt > new Date(state.checkedAt))
 
   return {
-    managerHistory: hash(profileSignals),
-    rosters: hash(teams.map((team) => [team.id, sorted(team.players.map((player) => player.id))])),
-    rankings: knownPools.size
-      ? hash(Array.from(knownPools.entries()).sort(([a], [b]) => a.localeCompare(b)))
-      : state.snapshot?.rankings ?? null,
-    // Expiration of the weekly lookback does not itself count as player news.
-    playerNews: newArticles.length ? hash(sorted(newArticles.map((article) => article.id))) : state.snapshot?.playerNews ?? null,
+    profiles: history.profiles,
+    snapshot: {
+      managerHistory: hash(profileSignals),
+      rosters: hash(teams.map((team) => [team.id, sorted(team.players.map((player) => player.id))])),
+      rankings: knownPools.size
+        ? hash(Array.from(knownPools.entries()).sort(([a], [b]) => a.localeCompare(b)))
+        : state.snapshot?.rankings ?? null,
+      // Expiration of the weekly lookback does not itself count as player news.
+      playerNews: newArticles.length ? hash(sorted(newArticles.map((article) => article.id))) : state.snapshot?.playerNews ?? null,
+    } satisfies Snapshot,
   }
 }
 
@@ -167,9 +174,12 @@ async function sendRefreshNotice(state: RefreshState) {
   const result = await dispatchNotification({
     userIds: sorted([...claims, ...members.map((member) => member.userId), ...appUsers.map((user) => user.id)]),
     leagueId, leagueIds: [leagueId], category: 'league_announcements', type: 'chimmy_mock_weekly',
-    title: 'Your league mock has new inputs',
-    body: 'Chimmy refreshed your league mock. See what changed before you start your next draft.',
-    actionHref: '/mock-draft?leagueId=' + encodeURIComponent(leagueId), actionLabel: 'Open mock draft',
+    title: state.pendingBoard ? 'Your weekly mock board is ready' : 'Your league mock has new inputs',
+    body: state.pendingBoard
+      ? 'See Chimmy’s projected picks and compare them with the previous saved board.'
+      : 'Chimmy refreshed your league mock. See what changed before you start your next draft.',
+    actionHref: '/mock-draft?leagueId=' + encodeURIComponent(leagueId) + (state.pendingBoard ? '&weekly=1' : ''),
+    actionLabel: state.pendingBoard ? 'View weekly board' : 'Open mock draft',
     dedupePrefix: 'chimmy-mock-weekly:' + leagueId + ':' + state.pending,
     skipChannels: { email: true, sms: true, push: true },
   })
@@ -202,22 +212,34 @@ async function refreshLeague(row: DueRow, now: Date) {
 
     let next = state
     if (!state.pending) {
-      const snapshot = await readSnapshot(state, membership.access.leagueSport, now)
-      if (!snapshot) throw new Error('League history unavailable')
-      const changes: MockRefreshChange[] = state.snapshot
-        ? MOCK_REFRESH_CHANGE_TYPES.filter((name) => snapshot[name] !== null && snapshot[name] !== state.snapshot?.[name])
+      const evidence = await readSnapshot(state, membership.access.leagueSport, now)
+      if (!evidence) throw new Error('League history unavailable')
+      const { snapshot, profiles } = evidence
+      const savedBoard = await buildWeeklyMockBoard({ leagueId, userId: state.commissionerId, now, profiles }).catch(() => null)
+      const changes = state.snapshot
+        ? MOCK_REFRESH_INPUT_TYPES.filter((name) => snapshot[name] !== null && snapshot[name] !== state.snapshot?.[name])
         : []
-      const changedAt = changes.length ? now.toISOString() : null
-      next = { ...state, checkedAt: now.toISOString(), snapshot, pending: changedAt,
-        ...(changedAt ? { changedAt, changes } : {}),
+      const boardChanged = Boolean(state.snapshot && savedBoard?.board && (savedBoard.board.changeCount ?? 1) > 0)
+      const changedAt = changes.length || boardChanged ? now.toISOString() : null
+      next = { ...state, checkedAt: now.toISOString(), snapshot, pending: changedAt, pendingBoard: Boolean(changedAt && savedBoard?.board),
+        ...(changedAt ? { changedAt, changes, lastBoardChanged: boardChanged } : {}),
       }
-      if (!(await write(next, next.pending ? leaseAt : after(now, WEEK))).count) return 'stopped'
+      const expiresAt = next.pending ? leaseAt : after(now, WEEK)
+      const stateToSave = next
+      const saved = savedBoard
+        ? await prisma.$transaction(async (tx) => {
+            const result = await tx.sportsDataCache.updateMany({ where: lease, data: { data: { ...stateToSave, batchId }, expiresAt } })
+            if (result.count) await storeWeeklyMockBoards(tx, leagueId, savedBoard.archive, now)
+            return result
+          })
+        : await write(stateToSave, expiresAt)
+      if (!saved.count) return 'stopped'
       if (!next.pending) return state.snapshot ? 'unchanged' : 'baselined'
     }
     // An opt-out can invalidate the claimed row while the snapshot is being assembled.
     if (!(await prisma.sportsDataCache.findFirst({ where: lease, select: { cacheKey: true } }))) return 'stopped'
     await sendRefreshNotice(next)
-    await write({ ...next, pending: null }, after(new Date(next.checkedAt ?? now), WEEK))
+    await write({ ...next, pending: null, pendingBoard: false }, after(new Date(next.checkedAt ?? now), WEEK))
     return 'notified'
   } catch {
     await prisma.sportsDataCache.updateMany({ where: lease, data: { expiresAt: after(now, RETRY) } })

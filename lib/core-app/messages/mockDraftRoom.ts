@@ -71,6 +71,7 @@ export const mockDraftRoomMessages = defineMessages({
     rosters: 'Rosters and transactions',
     rankings: 'Player rankings',
     playerNews: 'Player news',
+    draftBoard: 'Projected picks',
   },
   es: {
     openMock: 'Simulacro abierto',
@@ -136,5 +137,6 @@ export const mockDraftRoomMessages = defineMessages({
     rosters: 'Planteles y transacciones',
     rankings: 'Clasificación de jugadores',
     playerNews: 'Noticias de jugadores',
+    draftBoard: 'Selecciones proyectadas',
   },
 })

@@ -74,18 +74,21 @@ vi.mock('@/lib/prisma', () => ({
         const row = db.proposals.find((p) => p.id === where.id)
         return row ? { ...row, session: { leagueId: db.session!.leagueId, slotOrder: db.session!.slotOrder } } : null
       }),
-      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, any> }) => {
-        const row = db.proposals.find((p) => p.id === where.id)!
+      updateMany: vi.fn(async ({ where, data }: { where: { id: string; status: string; sessionId?: string }; data: Record<string, any> }) => {
+        const row = db.proposals.find((p) => p.id === where.id && p.status === where.status &&
+          (!where.sessionId || p.sessionId === where.sessionId))
+        if (!row) return { count: 0 }
         Object.assign(row, data)
-        return row
+        return { count: 1 }
       }),
     },
   },
 }))
 // The conditional write the real helper makes: refused (P2025) when the version moved.
 vi.mock('@/lib/draft-archive/events', () => ({
-  updateSessionWithArchive: vi.fn(async (_s: unknown, data: { tradedPicks: TradedPickRecord[] }, _e: unknown, _d: unknown, expected?: number) => {
+  updateSessionWithArchive: vi.fn(async (_s: unknown, data: { tradedPicks: TradedPickRecord[] }, _e: unknown, _d: unknown, expected?: number, finalize?: (tx: unknown) => Promise<void>) => {
     if (expected != null && expected !== db.session!.version) throw Object.assign(new Error('moved'), { code: 'P2025' })
+    if (finalize) await finalize((await import('@/lib/prisma')).prisma)
     db.session!.tradedPicks = data.tradedPicks
     db.session!.version += 1
   }),

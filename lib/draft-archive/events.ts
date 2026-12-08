@@ -81,9 +81,12 @@ export async function recordArchiveEvent(tx: Prisma.TransactionClient, session: 
     return { eventId: row.id, selected: advanced.selected, clock: advanced.clock, context };
 }
 /** `expectedVersion` makes the write conditional on the session not having moved since it was read (throws P2025 if it has). */
-export async function updateSessionWithArchive(session: Parameters<typeof recordArchiveEvent>[1], data: Prisma.DraftSessionUpdateInput, event: ClockEvent, details: Record<string, unknown> = {}, expectedVersion?: number) {
+export async function updateSessionWithArchive(session: Parameters<typeof recordArchiveEvent>[1], data: Prisma.DraftSessionUpdateInput, event: ClockEvent, details: Record<string, unknown> = {}, expectedVersion?: number,
+    finalize?: (tx: Prisma.TransactionClient) => Promise<void>,
+) {
     return prisma.$transaction(async (tx) => {
         const updated = await tx.draftSession.update({ where: expectedVersion == null ? { id: session.id } : { id: session.id, version: expectedVersion }, data });
+        await finalize?.(tx);
         await recordArchiveEvent(tx, updated, event, details, event === 'start' && updated.startedAt ? updated.startedAt : new Date());
         return updated;
     }, { timeout: event === 'start' ? 30_000 : 10_000, maxWait: 10_000 });

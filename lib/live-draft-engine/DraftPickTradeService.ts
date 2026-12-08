@@ -5,6 +5,7 @@ import { isSeasonTournamentDraft, SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/to
 
 import { prisma } from '@/lib/prisma'
 import type { TradedPickRecord } from './types'
+import type { Prisma } from '@prisma/client'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { updateSessionWithArchive } from '@/lib/draft-archive/events'
 
@@ -18,7 +19,10 @@ export type DraftPickTradeSessionView = {
   draftType: string
   thirdRoundReversal: boolean
   reversalRound?: number | null
+  commissionerAiManagers?: unknown
 }
+
+class DraftProposalAlreadySettled extends Error {}
 
 export async function appendDraftPickTrades(
   leagueId: string,
@@ -28,6 +32,7 @@ export async function appendDraftPickTrades(
     sessionId?: string
     /** Return an error message to refuse the trade against the current session state. */
     validate?: (session: DraftPickTradeSessionView) => string | null
+    settleProposal?: { proposalId: string; responsePayload: Prisma.InputJsonValue }
   }
 ): Promise<{ success: boolean; error?: string }> {
   if (await isSeasonTournamentDraft(leagueId)) return { success: false, error: SEASON_DRAFT_MUTATION_BLOCKED }
@@ -63,6 +68,7 @@ export async function appendDraftPickTrades(
       teamCount: session.teamCount,
       draftType: session.draftType,
       thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
+      commissionerAiManagers: session.commissionerAiManagers,
     })
     if (problem) return { success: false, error: problem }
   }
@@ -72,8 +78,18 @@ export async function appendDraftPickTrades(
     // rewrite tradedPicks from the same stale copy — the second is refused instead of clobbering the first.
     await updateSessionWithArchive(session, {
       tradedPicks: combined as any, version: { increment: 1 }, updatedAt: new Date(),
-    }, 'ownership', { trades: newTrades }, session.version)
+    }, 'ownership', { trades: newTrades }, session.version, opts?.settleProposal
+      ? async (tx) => {
+          const response = opts.settleProposal!
+          const settled = await tx.draftPickTradeProposal.updateMany({
+            where: { id: response.proposalId, sessionId: session.id, status: 'pending' },
+            data: { status: 'accepted', respondedAt: new Date(), responsePayload: response.responsePayload },
+          })
+          if (!settled.count) throw new DraftProposalAlreadySettled()
+        }
+      : undefined)
   } catch (err) {
+    if (err instanceof DraftProposalAlreadySettled) return { success: false, error: 'The proposal was already answered or withdrawn.' }
     if ((err as { code?: string })?.code === 'P2025') {
       return { success: false, error: 'The draft moved while this trade was being accepted. Please try again.' }
     }

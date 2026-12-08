@@ -1407,7 +1407,8 @@ export function CommissionerControlCenterModal({
                   <div className="divide-y divide-white/6 rounded-lg border border-white/10 bg-black/20">
                     {(
                       [
-                        ['allowOutbound', 'Chimmy sends trade offers', 'Chimmy teams may offer trades to other teams.'],
+                        ['npcDraftTradingEnabled', 'Allow Chimmy draft trading', 'Chimmy can respond to graded trade offers when enabled.'],
+                        ['allowOutbound', 'Allow outgoing trade offers', 'Allow offers sent on behalf of a Chimmy team.'],
                         ['allowInbound', 'Chimmy answers trade offers', 'Chimmy teams accept or decline offers from people.'],
                         ['blockAiToAi', 'Block Chimmy ↔ Chimmy trades', 'Two Chimmy teams never trade with each other.'],
                       ] as const
