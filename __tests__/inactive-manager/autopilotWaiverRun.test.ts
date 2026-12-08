@@ -20,7 +20,7 @@ const m = vi.hoisted(() => {
       league: {
         findUnique: vi.fn(async () => ({ id: 'L', userId: 'owner', platform: 'allfantasy', sport: 'NFL', status: 'in_season', lifecycleState: 'in_season', lockAllMoves: false, leagueVariant: null, settings: state.settings })),
       },
-      roster: { findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, platformUserId: `orphan-${where.id}`, faabRemaining: state.faabRemaining, playerData: { lineup_sections: { starters: [{ id: 'qb', position: 'QB' }, { id: 'rb', position: 'RB' }], bench: [{ id: 'te', position: 'TE' }], ir: [], taxi: [], devy: [] } } })) },
+      roster: { findMany: vi.fn(async () => []), findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, platformUserId: `orphan-${where.id}`, faabRemaining: state.faabRemaining, playerData: { lineup_sections: { starters: [{ id: 'qb', position: 'QB' }, { id: 'rb', position: 'RB' }], bench: [{ id: 'te', position: 'TE' }], ir: [], taxi: [], devy: [] } } })) },
     },
     createClaim: vi.fn(async () => ({ id: 'c1' })),
     notify: vi.fn(async () => ({})),
@@ -40,6 +40,7 @@ const m = vi.hoisted(() => {
   }
 })
 vi.mock('@/lib/prisma', () => ({ prisma: m.prisma }))
+vi.mock('@/lib/sport-values/leagueValueBoard', () => ({ loadLeagueValueBoard: vi.fn(async () => null) }))
 vi.mock('@/server/services/permissionService', () => ({ isElevatedCommissioner: vi.fn(async () => true) }))
 vi.mock('@/server/services/auditService', () => ({ logAction: m.log }))
 vi.mock('@/lib/subscription/EntitlementResolver', () => ({

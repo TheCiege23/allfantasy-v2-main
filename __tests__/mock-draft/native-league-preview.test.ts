@@ -5,7 +5,7 @@ import { NextRequest } from 'next/server'
 const mocks = vi.hoisted(() => ({
   viewer: 'owner', platform: 'manual', member: '' as string, draft: true,
   findLeague: vi.fn(), draftSession: vi.fn(), config: vi.fn(), template: vi.fn(), sleeper: vi.fn(),
-  redraft: vi.fn(), rosterCount: vi.fn(), claim: vi.fn(), imported: vi.fn(),
+  redraft: vi.fn(), rosterCount: vi.fn(), claim: vi.fn(), imported: vi.fn(), futurePicks: vi.fn(), picks: vi.fn(),
 }))
 vi.mock('next-auth', () => ({ getServerSession: async () => ({ user: { id: mocks.viewer } }) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
@@ -14,10 +14,11 @@ vi.mock('@/lib/prisma', () => ({ prisma: {
   draftSession: { findFirst: mocks.draftSession },
   redraftLeagueMember: { findUnique: mocks.redraft }, roster: { count: mocks.rosterCount },
   leagueTeam: { findFirst: mocks.claim },
+  futureDraftPick: { findMany: mocks.futurePicks },
 } }))
 vi.mock('@/lib/draft-defaults/DraftRoomConfigResolver', () => ({ getDraftConfigForLeague: mocks.config }))
 vi.mock('@/lib/league/getEffectiveLeagueRosterTemplate', () => ({ getEffectiveLeagueRosterTemplate: mocks.template }))
-vi.mock('@/lib/sleeper-client', () => ({ getLeagueInfo: mocks.sleeper, getLeagueRosters: mocks.sleeper, getLeagueUsers: mocks.sleeper, getLeagueDrafts: mocks.sleeper, getScoringType: () => 'Standard' }))
+vi.mock('@/lib/sleeper-client', () => ({ getLeagueInfo: mocks.sleeper, getLeagueRosters: mocks.sleeper, getLeagueUsers: mocks.sleeper, getLeagueDrafts: mocks.sleeper, getDraftPicks: mocks.picks, getScoringType: () => 'Standard' }))
 import { GET } from '@/app/api/mock-draft/route'
 
 const rosters = Array.from({ length: 16 }, (_, index) => ({ id: `roster-${index + 1}`, platformUserId: index === 0 ? 'owner' : index === 1 ? 'friend' : `open-slot-${index + 1}` }))
@@ -45,6 +46,8 @@ beforeEach(() => {
   ] } })
   mocks.draftSession.mockResolvedValue({ teamCount: 16, rounds: 9, draftType: 'snake', slotOrder: [...rosters].reverse().map((r, index) => ({ slot: index + 1, rosterId: r.id, displayName: 'Saved name' })) })
   mocks.imported.mockResolvedValue(null)
+  mocks.futurePicks.mockResolvedValue([])
+  mocks.picks.mockResolvedValue([])
 })
 
 describe('native league mock preview', () => {
@@ -99,7 +102,9 @@ describe('native league mock preview', () => {
     })
     const response = await GET(request())
     expect(response.status).toBe(200)
-    expect((await response.json()).league.keeperReservations).toEqual([
+    const { league: preview } = await response.json()
+    expect(preview.pickTransfers).toEqual([{ round: 2, slot: 2, ownerSlot: 1 }])
+    expect(preview.keeperReservations).toEqual([
       { round: 2, slot: 2, teamSlot: 1, playerId: 'p1', playerName: 'Keeper A', position: 'PG', team: null },
     ])
   })
@@ -109,5 +114,34 @@ describe('native league mock preview', () => {
     const response = await GET(new NextRequest('https://allfantasy.ai/api/mock-draft?leagueId=someone-elses-import'))
     expect(response.status).toBe(404); expect(mocks.imported).toHaveBeenCalled()
     expect(mocks.config).not.toHaveBeenCalled(); expect(mocks.sleeper).not.toHaveBeenCalled()
+  })
+})
+
+describe('authorized Sleeper league mock preview', () => {
+  it('loads a claimed league and uses its recorded roster slots and current-season pick owner', async () => {
+    mocks.platform = 'sleeper'
+    mocks.viewer = 'friend'
+    mocks.member = 'claim'
+    mocks.imported.mockResolvedValue({ ...league, id: 'sleeper-league', sport: 'NFL', platformLeagueId: 'provider-league',
+      teams: [{ externalId: '21', claimedByUserId: 'friend' }], rosters: [], })
+    mocks.sleeper.mockResolvedValueOnce({
+      name: 'Sleeper Draft', season: '2027', sport: 'NFL', draft_id: 'active',
+      total_rosters: 2, scoring_settings: {}, roster_positions: ['QB', 'REC_FLEX', 'SUPER_FLEX', 'BN', 'IR'],
+    }).mockResolvedValueOnce([
+      { roster_id: 21, owner_id: 'provider-user-a' }, { roster_id: 22, owner_id: 'provider-user-b' },
+    ]).mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      draft_id: 'active', season: '2027', status: 'pre_draft', type: 'snake',
+      settings: { rounds: 3 }, slot_to_roster_id: { 1: 21, 2: 22 },
+    }])
+    mocks.futurePicks.mockResolvedValue([{ round: 2, originalRosterId: '22', currentOwnerId: '21' }])
+
+    const response = await GET(new NextRequest('https://allfantasy.ai/api/mock-draft?leagueId=sleeper-league'))
+    expect(response.status).toBe(200)
+    expect((await response.json()).league).toMatchObject({
+      leagueId: 'sleeper-league', rosterSlots: ['QB', 'REC_FLEX', 'SUPER_FLEX', 'BN'], superflex: true,
+      hasExplicitDraftOrder: true, detectedUserSlot: 1, rounds: 3,
+      pickTransfers: [{ round: 2, slot: 2, ownerSlot: 1 }],
+    })
+    expect(mocks.futurePicks).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ pickSeason: 2027 }) }))
   })
 })

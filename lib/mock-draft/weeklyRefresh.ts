@@ -90,17 +90,17 @@ const sorted = (items: Iterable<string>) => [...new Set(items)].sort()
 function rosterPlayers(playerData: unknown) {
   const raw = object(playerData)
   const structured = Object.values(getNormalizedLineupSections(playerData)).flat()
-  return [...structured, ...array(raw.players), ...array(raw.playerIds), ...array(raw.starters), ...array(raw.bench)].flatMap((entry) => {
+  return [...structured, ...array(raw.players), ...array(raw.playerIds), ...array(raw.starters), ...array(raw.bench), ...array(raw.reserve), ...array(raw.taxi)].flatMap((entry) => {
     const row = object(entry)
     const id = key(typeof entry === 'string' ? entry : row.id ?? row.player_id ?? row.playerId)
-    return id ? [{ id, name: key(row.full_name ?? row.fullName ?? row.playerName ?? row.name) }] : []
+    return id && id !== '0' ? [{ id, name: key(row.full_name ?? row.fullName ?? row.playerName ?? row.name) }] : []
   })
 }
 
 function rankedPlayers(payload: unknown) {
   return array(object(payload).entries).slice(0, 200).flatMap((entry) => {
     const row = object(entry)
-    const id = key(row.id ?? row.player_id ?? row.playerId)
+    const id = key(row.id ?? row.player_id ?? row.playerId ?? row.sleeperId)
     const name = key(row.name ?? row.full_name ?? row.fullName ?? row.player_name ?? row.playerName)
     if (!id && !name) return []
     return [{ id, name, adp: row.adp ?? row.overall_rank ?? row.rank ?? null, afAdp: row.afAdp ?? row.af_adp ?? null }]

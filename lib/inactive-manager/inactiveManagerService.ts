@@ -937,11 +937,13 @@ export type AutopilotWaiverRunResult = {
 /** A board league's per-game rates for the waiver planner, or null when the league is not on a board. */
 async function loadBoardRates(leagueId: string): Promise<{ learn: (ids: string[]) => Promise<void>; rate: (id: string) => number | null } | null> {
   const { loadLeagueValueBoard } = await import('@/lib/sport-values/leagueValueBoard')
-  const { indexBoard } = await import('@/lib/decision-os/trade/sportPointsValue')
-  const { boardRateFor } = await import('./chimmyBoardValue')
-  const { loadRosterIdentities } = await import('./chimmyBoardPricing')
   const board = await loadLeagueValueBoard(leagueId).catch(() => null)
   if (board?.kind !== 'ok') return null
+  const [{ indexBoard }, { boardRateFor }, { loadRosterIdentities }] = await Promise.all([
+    import('@/lib/decision-os/trade/sportPointsValue'),
+    import('./chimmyBoardValue'),
+    import('./chimmyBoardPricing'),
+  ])
   const index = indexBoard(board.ctx.board)
   // An NHL TheSportsDB id is read as the same player's Rolling Insights number (our own tables, no vendor call).
   const alias = new Map<string, string>()

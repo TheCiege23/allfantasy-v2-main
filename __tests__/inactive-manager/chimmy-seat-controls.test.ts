@@ -112,6 +112,9 @@ describe('what a Chimmy team may do', () => {
     await setChimmyAutopilot('L', 'commish', 'r1', 'rebuild')
     const e = readManagedLineups(m.state.settings).r1
     expect(e.autopilot).toMatchObject({ style: 'rebuild', waivers: false, lineups: false })
+    expect(await setChimmyActions('L', 'commish', 'r1', { counterOffers: false }))
+      .toMatchObject({ ok: true, waivers: false, lineups: false, counterOffers: false })
+    expect(readManagedLineups(m.state.settings).r1?.autopilot).toMatchObject({ counterOffers: false })
     expect(autopilotMakesWaiverMoves(e)).toBe(false)
     expect(managedSetsLineups(e)).toBe(false)
   })

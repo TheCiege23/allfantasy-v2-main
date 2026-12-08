@@ -28,6 +28,7 @@ import { SKIN_ON_FILL } from '@/lib/draft-room/sleeperSkin'
 import { LanguageFallbackBoundary } from '@/components/i18n/LanguageProviderClient'
 import { mockDraftRoomMessages } from '@/lib/core-app/messages/mockDraftRoom'
 import { prepareMockKeepers, type MockKeeperReservation } from '@/lib/mock-draft/keeperReservations'
+import { prepareMockPickOwners, type MockPickTransfer } from '@/lib/mock-draft/mockPickOwnership'
 import { bindMockPlayerNews } from '@/lib/mock-draft/mockPlayerNews'
 import { mockHistoryForManager, mockHistoryScore, randomizeMockOpponents, type MockHistoryResponse, type MockManagerHistory } from '@/lib/mock-draft/historyProfile'
 import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader'
@@ -189,6 +190,7 @@ interface LeagueMockPayload {
     superflex: boolean
     rosterSlots?: string[]
     keeperReservations?: MockKeeperReservation[]
+    pickTransfers?: MockPickTransfer[]
     managers: LeagueManager[]
     detectedUserSlot: number
     hasExplicitDraftOrder: boolean
@@ -254,6 +256,7 @@ interface DraftPick {
   aiReason?: string
   /** A keeper spends this column's pick but can belong to another team after a pick trade. */
   keeperOwnerSlot?: number
+  tradedOwnerSlot?: number
   /** Auction only: the winning bid. */
   price?: number
   isUser: boolean
@@ -332,6 +335,7 @@ interface DraftState {
   /** Only the league ID is saved for resume. Private history is read again through the paywall. */
   historyLeagueId?: string
   keeperPicks?: DraftPick[]
+  pickOwnerSlots?: Record<number, number>
   settings: DraftSettings
   teams: TeamSlot[]
   availablePlayers: AvailablePlayer[]
@@ -358,7 +362,7 @@ interface DraftState {
 
 /** Apply any keeper cells before starting the next clock. Reserved players only appear when their turn is reached. */
 function advanceTimedMockPick(state: DraftState, pick: DraftPick, now: number): DraftState {
-  const ownerSlot = pick.keeperOwnerSlot ?? pick.slot
+  const ownerSlot = pick.keeperOwnerSlot ?? pick.tradedOwnerSlot ?? pick.slot
   const keeperPicks = state.keeperPicks?.filter((item) => item.overall !== pick.overall)
   const teams = state.teams.map((entry) => {
     if (entry.slot !== ownerSlot) return entry
@@ -367,7 +371,7 @@ function advanceTimedMockPick(state: DraftState, pick: DraftPick, now: number): 
   })
   const next = state.currentPick + 1
   const complete = next > state.settings.rounds * state.settings.teamCount
-  const onTheClock = complete ? state.onTheClock : getOnTheClockSlot(teams, state.settings, next)
+  const onTheClock = complete ? state.onTheClock : getOnTheClockSlot(teams, state.settings, next, state.pickOwnerSlots)
   return {
     ...state, keeperPicks, teams, onTheClock,
     picks: [...state.picks, pick],
@@ -598,6 +602,8 @@ function slotSupportsPosition(slot: string, position: string): boolean {
   if (normalizedSlot === 'FLEX') {
     return ['RB', 'WR', 'TE'].includes(normalizedPosition)
   }
+  if (normalizedSlot === 'WRRB_FLEX') return ['WR', 'RB'].includes(normalizedPosition)
+  if (normalizedSlot === 'REC_FLEX') return ['WR', 'TE'].includes(normalizedPosition)
   if (normalizedSlot === 'SUPER_FLEX') {
     return ['QB', 'RB', 'WR', 'TE'].includes(normalizedPosition)
   }
@@ -616,7 +622,9 @@ function slotSupportsPosition(slot: string, position: string): boolean {
   return false
 }
 
-function assignRosterSlots<T extends { position: string }>(picks: T[], settings: DraftSettings): Array<T | null> {
+function assignRosterSlots<T extends { position: string }>(
+  picks: T[], settings: DraftSettings, allowUnmatched = true,
+): Array<T | null> {
   const slots = getRosterSlots(settings)
   const assigned = Array.from({ length: slots.length }, () => null as T | null)
 
@@ -633,7 +641,7 @@ function assignRosterSlots<T extends { position: string }>(picks: T[], settings:
       continue
     }
 
-    const firstOpen = assigned.findIndex((entry) => entry == null)
+    const firstOpen = allowUnmatched ? assigned.findIndex((entry) => entry == null) : -1
     if (firstOpen >= 0) assigned[firstOpen] = pick
   }
 
@@ -643,7 +651,7 @@ function assignRosterSlots<T extends { position: string }>(picks: T[], settings:
 function computeTeamNeeds(team: TeamSlot, settings: DraftSettings, keeperPicks: readonly DraftPick[] = [], existingPositions: readonly string[] = []): string[] {
   const slots = getRosterSlots(settings)
   const reserved = keeperPicks.filter((pick) => pick.keeperOwnerSlot === team.slot)
-  const assigned = assignRosterSlots([...existingPositions.map((position) => ({ position })), ...team.picks, ...reserved], settings)
+  const assigned = assignRosterSlots([...existingPositions.map((position) => ({ position })), ...team.picks, ...reserved], settings, false)
   const needs = slots
     .map((slot, index) => (assigned[index] == null ? slot : null))
     .filter((slot): slot is string => slot != null)
@@ -651,6 +659,10 @@ function computeTeamNeeds(team: TeamSlot, settings: DraftSettings, keeperPicks: 
       switch (slot.toUpperCase()) {
         case 'FLEX':
           return ['RB', 'WR', 'TE']
+        case 'WRRB_FLEX':
+          return ['RB', 'WR']
+        case 'REC_FLEX':
+          return ['WR', 'TE']
         case 'SUPER_FLEX':
           return ['QB', 'RB', 'WR', 'TE']
         case 'UTIL':
@@ -740,7 +752,11 @@ function getRoundOrder(teams: TeamSlot[], round: number, draftType: DraftType, r
   return teams
 }
 
-function getOnTheClockSlot(teams: TeamSlot[], settings: DraftSettings, overallPick: number): number {
+function getOnTheClockSlot(
+  teams: TeamSlot[], settings: DraftSettings, overallPick: number, ownerSlots?: Record<number, number>,
+): number {
+  const owner = ownerSlots?.[overallPick]
+  if (owner && teams.some((team) => team.slot === owner)) return owner
   const round = Math.ceil(overallPick / settings.teamCount)
   const pickIndex = ((overallPick - 1) % settings.teamCount) + 1
   const orderedTeams = getRoundOrder(teams, round, settings.draftType, settings.reversalRound)
@@ -752,10 +768,15 @@ function getOnTheClockSlot(teams: TeamSlot[], settings: DraftSettings, overallPi
  * clock, null when it has no turn left. Walks the same order `getOnTheClockSlot` assigns, so a snake
  * draft's turn at the end of a round is counted correctly.
  */
-export function mockPicksUntilSlot(teams: TeamSlot[], settings: DraftSettings, currentPick: number, slot: number): number | null {
+export function mockPicksUntilSlot(
+  teams: TeamSlot[], settings: DraftSettings, currentPick: number, slot: number,
+  ownerSlots?: Record<number, number>, keeperPicks: readonly DraftPick[] = [],
+): number | null {
   const total = settings.teamCount * settings.rounds
-  for (let k = 0; currentPick + k <= total && k <= settings.teamCount * 2; k += 1) {
-    if (getOnTheClockSlot(teams, settings, currentPick + k) === slot) return k
+  const reserved = new Set(keeperPicks.map((pick) => pick.overall))
+  for (let k = 0; currentPick + k <= total; k += 1) {
+    const overall = currentPick + k
+    if (!reserved.has(overall) && getOnTheClockSlot(teams, settings, overall, ownerSlots) === slot) return k
   }
   return null
 }
@@ -1241,7 +1262,7 @@ export default function MockDraftSleeperRoomClient({
   const userSlot = draftState?.teams.find((team) => team.isUser)?.slot ?? null
   const picksUntilUser =
     draftState && userSlot != null && draftState.status !== 'complete' && !draftState.auction
-      ? mockPicksUntilSlot(draftState.teams, draftState.settings, draftState.currentPick, userSlot)
+      ? mockPicksUntilSlot(draftState.teams, draftState.settings, draftState.currentPick, userSlot, draftState.pickOwnerSlots, draftState.keeperPicks)
       : null
   const clockStatus = !draftState
     ? null
@@ -1314,7 +1335,7 @@ export default function MockDraftSleeperRoomClient({
             currentPick: draftState.currentPick,
             status: draftState.status,
             userSecondsLeft: isUserTurn && draftState.settings.speed > 0 ? draftState.timerSeconds : null,
-            slotAtOverall: (overall) => getOnTheClockSlot(draftState.teams, draftState.settings, overall),
+            slotAtOverall: (overall) => getOnTheClockSlot(draftState.teams, draftState.settings, overall, draftState.pickOwnerSlots),
             auction: mockAuctionForChimmy(draftState, Date.now()),
           },
           queue,
@@ -1413,11 +1434,13 @@ export default function MockDraftSleeperRoomClient({
         const team = current.teams.find((entry) => entry.slot === current.onTheClock)
         if (!team || team.isUser === isAiPick) return current
 
+        const boardSlot = getOnTheClockSlot(current.teams, current.settings, current.currentPick)
         const pick: DraftPick = {
           overall: current.currentPick,
           round,
           pick: pickInRound,
-          slot: team.slot,
+          slot: boardSlot,
+          ...(boardSlot !== team.slot ? { tradedOwnerSlot: team.slot } : {}),
           playerId: player.id,
           playerName: player.name,
           position: player.position,
@@ -1825,7 +1848,11 @@ export default function MockDraftSleeperRoomClient({
       const teams = keeperPicks.length > 0
         ? teamOrder.map((team) => ({ ...team, rosterNeeds: computeTeamNeeds(team, settings, keeperPicks) }))
         : teamOrder
+      const pickOwnerSlots = historyLeagueId && !randomize
+        ? prepareMockPickOwners(leaguePayload?.pickTransfers ?? [], settings) : undefined
+      const firstOwnerSlot = getOnTheClockSlot(teams, settings, 1, pickOwnerSlots)
       const initialState: DraftState = {
+        ...(pickOwnerSlots && Object.keys(pickOwnerSlots).length ? { pickOwnerSlots } : {}),
         historyLeagueId,
         ...(keeperPicks.length > 0 ? { keeperPicks } : {}),
         settings,
@@ -1833,11 +1860,11 @@ export default function MockDraftSleeperRoomClient({
         availablePlayers: prepared.available,
         picks: [],
         currentPick: 1,
-        onTheClock: getOnTheClockSlot(teams, settings, 1),
+        onTheClock: firstOwnerSlot,
         status: 'drafting',
         timerSeconds: settings.speed,
         turnDeadlineMs: Date.now() + mockTurnDurationMs(settings.speed,
-          Boolean(teams.find((entry) => entry.slot === getOnTheClockSlot(teams, settings, 1))?.isUser)),
+          Boolean(teams.find((entry) => entry.slot === firstOwnerSlot)?.isUser)),
         chatMessages: [
           {
             role: 'ai',

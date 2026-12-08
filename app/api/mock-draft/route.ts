@@ -3,6 +3,7 @@ import crypto from 'crypto'
 import { getNativeLeagueMock } from '@/lib/mock-draft/native-league'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { sleeperKeeperReservations } from '@/lib/mock-draft/sleeperKeeperReservations'
+import type { MockPickTransfer } from '@/lib/mock-draft/mockPickOwnership'
 import { reversalRoundFrom } from '@/lib/draft-order/pickOrder'
 import { leagueMockRoomFacts } from '@/lib/mock-draft/leagueMockRoomFacts'
 import { NextRequest, NextResponse } from 'next/server'
@@ -502,9 +503,29 @@ export async function GET(req: NextRequest) {
 
   // Room v2: the league's real type, rule note and slot salaries (lib/mock-draft/leagueMockRoomFacts).
   const roomFacts = await leagueMockRoomFacts(league?.id, { draftType, rounds, teamCount })
-  const keeperReservations = activeDraft && leagueInfo.draft_id && draftOrder && draftType !== 'auction'
-    ? sleeperKeeperReservations(await getDraftPicks(leagueInfo.draft_id), draftOrder, { teamCount, rounds, draftType, reversalRound })
+  const hasTimedDraft = Boolean(activeDraft && leagueInfo.draft_id && draftOrder && draftType !== 'auction')
+  const pickSeason = numberFromUnknown(activeDraft?.season)
+  const [observedPicks, savedTrades] = await Promise.all([
+    hasTimedDraft ? getDraftPicks(leagueInfo.draft_id) : Promise.resolve([]),
+    hasTimedDraft && league && pickSeason && Number.isInteger(pickSeason)
+      ? prisma.futureDraftPick.findMany({
+          where: { leagueId: league.id, pickSeason, traded: true, status: 'active', round: { lte: rounds } },
+          select: { round: true, originalRosterId: true, currentOwnerId: true }, take: 2000,
+        }).catch(() => [])
+      : Promise.resolve([]),
+  ])
+  const keeperReservations = draftOrder && draftType !== 'auction'
+    ? sleeperKeeperReservations(observedPicks, draftOrder, { teamCount, rounds, draftType, reversalRound })
     : []
+  const pickTransfers: MockPickTransfer[] = savedTrades.flatMap((trade) => {
+    const slot = draftOrder?.get(Number(trade.originalRosterId))
+    const ownerSlot = draftOrder?.get(Number(trade.currentOwnerId))
+    return slot && ownerSlot ? [{ round: trade.round, slot, ownerSlot }] : []
+  })
+  const rosterSlots = arrayFromUnknown(leagueInfo.roster_positions).flatMap((raw) => {
+    const slot = stringFromUnknown(raw)?.toUpperCase()
+    return slot && /^[A-Z0-9_/-]{1,16}$/.test(slot) && !['IR', 'TAXI', 'NA', 'IL'].includes(slot) ? [slot] : []
+  })
 
   return NextResponse.json({
     league: {
@@ -517,12 +538,14 @@ export async function GET(req: NextRequest) {
       teamCount,
       rounds,
       draftType,
-      superflex: inferSuperflex(league?.settings) || inferSuperflex(leagueInfo.settings),
+      superflex: rosterSlots.includes('SUPER_FLEX') || inferSuperflex(league?.settings) || inferSuperflex(leagueInfo.settings),
+      ...(rosterSlots.length ? { rosterSlots } : {}),
       managers: orderedManagers,
       detectedUserSlot,
       hasExplicitDraftOrder: Boolean(draftOrder),
       reversalRound,
       ...(keeperReservations.length ? { keeperReservations } : {}),
+      ...(pickTransfers.length ? { pickTransfers } : {}),
       ...roomFacts,
     },
   })
