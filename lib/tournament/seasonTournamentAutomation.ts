@@ -13,6 +13,7 @@ import { scoreSeasonLeaguePeriod } from './seasonScoring'
 import { resolveSeasonDraftWindow } from './seasonRules'
 import { deliverPendingSeasonReports } from './seasonReportChat'
 import { deliverPendingSeasonSheetReport } from './seasonReportSheets'
+import { deliverManagedSeasonSheets } from './seasonManagedSheets'
 import { remindSeasonDraft } from './seasonDraftReminder'
 import { loadSeasonAdvancement } from './seasonAdvancement'
 import { reconcileSeasonScoringBlockers } from './seasonScoringBlockerHistory'
@@ -215,10 +216,11 @@ async function trackSeasonScoringDelay(tournamentId: string, leagueId: string, s
 export async function runDueSeasonTournaments(now = new Date()) {
   const next = await claimNextSeasonTournament()
   const due = next ? [next] : []
-  const [runs, chat, sheets] = await Promise.all([
+  const [runs, chat, sheets, managed] = await Promise.all([
     Promise.allSettled(due.map(shell => runSeasonTournament(shell.id, now))),
     deliverPendingSeasonReports(now).catch(() => ({ posted: 0, errors: ['Standings chat delivery will retry.'] })),
     deliverPendingSeasonSheetReport(now),
+    deliverManagedSeasonSheets(now),
   ])
   return runs.reduce((summary, run, index) => {
     if (run.status === 'fulfilled') {
@@ -227,5 +229,5 @@ export async function runDueSeasonTournaments(now = new Date()) {
       summary.errors.push(...run.value.errors)
     } else summary.errors.push(due[index]!.id + ': ' + (run.reason instanceof Error ? run.reason.message : 'Tournament run failed.'))
     return summary
-  }, { scanned: due.length, processed: 0, advanced: 0, chatPosts: chat.posted, sheetPosts: sheets.posted, errors: [...chat.errors, ...sheets.errors] })
+  }, { scanned: due.length, processed: 0, advanced: 0, chatPosts: chat.posted, sheetPosts: sheets.posted + managed.posted, errors: [...chat.errors, ...sheets.errors, ...managed.errors] })
 }

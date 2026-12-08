@@ -19,6 +19,7 @@ import { useAIAssistantAvailability } from "@/hooks/useAIAssistantAvailability"
 import "@/components/core-app/af-comms.css"
 import "./league-chat-channels.css"
 import { leagueChatChannelsFor, type LeagueChatChannelId } from "@/lib/league-chat/leagueChatChannels"
+import { seasonWeeklyStandingsPath } from '@/lib/tournament/seasonReportFormat'
 import type { ChatListMessage } from "@/components/core-app/comms/ChatMessageList"
 import type { RedraftSportTheme } from "@/lib/league-media/redraftIdentity"
 import { readRedraftChatEvent, type PinnedMatchupInput } from "@/lib/league-chat/redraftChatEvents"
@@ -95,7 +96,11 @@ function renderTournamentReport(m: ChatListMessage) {
       !/^(https:\/\/|\/(?![/\\]))/.test(row.avatarUrl)) return []
     return [{ name: row.name, avatarUrl: row.avatarUrl }]
   })
-  return <div>{card}{highlights.length > 0 && <ul className="flex flex-wrap gap-2 px-3 py-1 text-xs" aria-label="Weekly scoring leaders">
+  const { tournamentId, stage, period } = m.metadata
+  const href = typeof stage === 'number' && Number.isInteger(stage) && stage >= 1 && stage <= 3 &&
+    typeof period === 'number' && Number.isInteger(period) && period > 0 && period <= 999999
+    ? seasonWeeklyStandingsPath(tournamentId, stage, period) : null
+  return <div>{card}{href && <Link href={href} className="inline-flex min-h-11 items-center px-3 text-sm underline">View weekly standings</Link>}{highlights.length > 0 && <ul className="flex flex-wrap gap-2 px-3 py-1 text-xs" aria-label="Weekly scoring leaders">
     {highlights.map(({ name, avatarUrl }, index) => <li key={index} className="flex items-center gap-1">
       <img src={avatarUrl} alt="" width={20} height={20} loading="lazy" referrerPolicy="no-referrer" className="h-5 w-5 rounded-full object-cover" />
       {name}

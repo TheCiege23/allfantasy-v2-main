@@ -1,5 +1,6 @@
 import 'server-only'
 import { Prisma } from '@prisma/client'
+import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { SEASON_REPORT_PUBLISHED } from './seasonReportPublication'
 import { seasonReportSummary, type SeasonReport, type SeasonReportSnapshot, type SeasonReportVersion } from './seasonReportFormat'
@@ -25,6 +26,28 @@ export async function getSeasonReportAccess(tournamentId: string, userId: string
   return { staff: false, canPost: false, entrantId: entrant.id, stages: [...new Set(entrant.leagueParticipations.map(row => row.league.round.roundNumber))] }
 }
 type Access = NonNullable<Awaited<ReturnType<typeof getSeasonReportAccess>>>
+
+export const seasonReportWindow = z.object({ stage: z.number().int().min(1).max(3), period: z.number().int().min(1).max(999999) }).strict()
+export type SeasonReportWindow = z.infer<typeof seasonReportWindow>
+
+export async function latestOfficialSeasonReportId(tournamentId: string, window?: SeasonReportWindow) {
+  const scope = window ? Prisma.sql`AND "roundNumber" = ${window.stage} AND (data->>'period')::int = ${window.period}` : Prisma.empty
+  const [event] = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM tournament_shell_audit_logs
+    WHERE "tournamentId" = ${tournamentId} AND action = ${SEASON_REPORT_PUBLISHED} AND "targetType" = 'round'
+      AND "roundNumber" BETWEEN 1 AND 3 AND (data->>'status' = 'final' OR data->>'official' = 'true') ${scope}
+    ORDER BY "roundNumber" DESC, (data->>'period')::int DESC, (data->>'revision')::int DESC, "createdAt" DESC, id DESC
+    LIMIT 1
+  `
+  return event?.id ?? null
+}
+
+export async function loadOfficialSeasonReport(tournamentId: string, userId: string, window: SeasonReportWindow) {
+  const access = await getSeasonReportAccess(tournamentId, userId)
+  if (!access || (!access.staff && !access.stages.includes(window.stage))) return null
+  const id = await latestOfficialSeasonReportId(tournamentId, window)
+  return id ? getSeasonReport(tournamentId, id, access) : null
+}
 
 export async function listSeasonReportVersions(tournamentId: string, access: Access, latestForStage?: number) {
   if (!access.staff && (!access.stages.length || (latestForStage !== undefined && !access.stages.includes(latestForStage)))) return []

@@ -43,6 +43,11 @@ export type SeasonReportView = SeasonReportVersion & Pick<SeasonReport, 'decisio
   rows: Omit<SeasonReportRow, 'entrantId'>[]
   summary: string
   delivery?: { posted: number; total: number }
+  sheetReady?: boolean
+}
+
+export function seasonWeeklyStandingsPath(tournamentId: string, stage: number, period: number) {
+  return '/tournament-reports/' + encodeURIComponent(tournamentId) + '/' + stage + '/' + period
 }
 
 export function seasonReportPath(tournamentId: string, reportId?: string) {

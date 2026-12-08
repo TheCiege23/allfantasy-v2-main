@@ -22,6 +22,7 @@ export function SeasonReportsPanel({ tournamentId, initialReportId }: { tourname
   const [refresh, setRefresh] = useState(0)
   const [loaded, setLoaded] = useState(false)
   const [sending, setSending] = useState(false)
+  const [openingSheet, setOpeningSheet] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   useEffect(() => {
@@ -63,6 +64,25 @@ export function SeasonReportsPanel({ tournamentId, initialReportId }: { tourname
     }
   }
 
+  async function openSheet() {
+    if (!current?.sheetReady || openingSheet) return
+    setError('')
+    setOpeningSheet(true)
+    try {
+      const response = await fetch(seasonReportPath(tournamentId) + '/sheet', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage: current.stage, period: current.period }),
+      })
+      const result = await response.json()
+      if (!response.ok || typeof result.url !== 'string') throw new Error(result.error || 'Google Sheets is temporarily unavailable.')
+      window.location.assign(result.url)
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Google Sheets is temporarily unavailable.')
+    } finally {
+      setOpeningSheet(false)
+    }
+  }
+
   const current = report?.id === selected ? report : null
   const leagues = new Map(current?.leagues.map(league => [league.id, league]))
   const divisions = [...new Set(current?.leagues.flatMap(league => league.division ? [league.division] : []))]
@@ -80,7 +100,10 @@ export function SeasonReportsPanel({ tournamentId, initialReportId }: { tourname
     {current && <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-300">{label(current)} · <time dateTime={current.publishedAt}>{new Date(current.publishedAt).toLocaleString()}</time></p>
-        <a className={control + ' inline-flex items-center text-cyan-200'} href={seasonReportCsvPath(tournamentId, current.id)}>Download CSV</a>
+        <div className="flex flex-wrap gap-2">
+          {current.sheetReady && <button type="button" className={control + ' text-cyan-200'} onClick={openSheet} disabled={openingSheet}>{openingSheet ? 'Opening…' : 'Open Google Sheet'}</button>}
+          <a className={control + ' inline-flex items-center text-cyan-200'} href={seasonReportCsvPath(tournamentId, current.id)}>Download CSV</a>
+        </div>
       </div>
       <p className="text-sm text-slate-300">Tournament summary · {current.summary}</p>
       {current.status === 'corrected' && <p className="text-sm text-slate-300">{current.official ? 'This is the approved correction to a finalized report.' : 'This revision contains a score correction and remains provisional.'}</p>}
