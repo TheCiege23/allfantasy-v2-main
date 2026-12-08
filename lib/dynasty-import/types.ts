@@ -64,7 +64,11 @@ export interface NormalizedTradeFact {
   adds: Record<string, string> | null;
   /** player id -> the roster id that gave them up. */
   drops: Record<string, string> | null;
-  draftPicks: Array<{ season: string; round: number; rosterId: string; previousOwnerId: string; ownerId: string }>;
+  draftPicks: Array<{
+    season: string; round: number; rosterId: string; previousOwnerId: string; ownerId: string
+    /** Fantrax numbered draft slot and any verified selection. No original team is inferred from a slot. */
+    numbered?: { slot: number; overall?: number; drafted?: { playerId: string; name: string }; rerouted?: boolean }
+  }>;
   /**
    * Waiver budget (FAAB) moved, sender and receiver as roster ids. Present only when the source READ the whole
    * trade's budget — then an empty list means none moved and each side's `LeagueTrade.budgetGiven/Received` is

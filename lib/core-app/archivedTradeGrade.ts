@@ -115,6 +115,8 @@ export async function gradeArchivedTradeRows(args: {
   await Promise.all(
     args.rows.map(async (t) => {
       const pickRef = (p: TradeAsset) => ({ season: p.pickSeason ?? null, round: p.pickRound ?? null, originalRosterId: p.originalRosterId })
+      const termsForPick = (pick: ArchivedPick) => ({ ...pickRef(pick), label: pick.name, drafted: pick.drafted, draftedId: pick.draftedId,
+        ...(pick.numbered ? { numbered: pick.numbered } : {}) })
       const drafted = draftedPickNamesForRow(
         {
           picksIn: pickAssets(t.picksReceived).map(pickRef),
@@ -125,8 +127,9 @@ export async function gradeArchivedTradeRows(args: {
         true,
       )
       const withOutcome = (picks: TradeAsset[], names?: Array<string | null>, ids?: Array<string | null>, rerouted?: boolean[]): ArchivedPick[] =>
-        withDraftedNames(picks, names?.map((name, index) => rerouted?.[index] ? null : name), ids)
-          .map((pick, index) => ({ ...pick, ...(rerouted?.[index] ? { rerouted: true } : {}) }))
+        withDraftedNames(picks, picks.map((pick, index) => pick.numbered
+          ? pick.numbered.drafted?.name ?? null : rerouted?.[index] ? null : names?.[index] ?? null), ids)
+          .map((pick, index) => ({ ...pick, ...((pick.numbered ? pick.numbered.rerouted : rerouted?.[index]) ? { rerouted: true } : {}) }))
       const picksIn = withOutcome(pickAssets(t.picksReceived), drafted?.picksIn, drafted?.idsIn, drafted?.reroutedIn)
       const picksOut = withOutcome(pickAssets(t.picksGiven), drafted?.picksOut, drafted?.idsOut, drafted?.reroutedOut)
       // Priced by the Sleeper id the row keys each player by, as the live paths price him — see `sleeperPlayerInput`.
@@ -134,8 +137,8 @@ export async function gradeArchivedTradeRows(args: {
       const terms = {
         received: idsOf(t.playersReceived).map(player),
         gave: idsOf(t.playersGiven).map(player),
-        picksIn: picksIn.map((p) => ({ ...pickRef(p), label: p.name, drafted: p.drafted, draftedId: p.draftedId })),
-        picksOut: picksOut.map((p) => ({ ...pickRef(p), label: p.name, drafted: p.drafted, draftedId: p.draftedId })),
+        picksIn: picksIn.map(termsForPick),
+        picksOut: picksOut.map(termsForPick),
         currentSeason,
         faab: archivedRowFaab(t),
       }

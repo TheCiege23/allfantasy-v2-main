@@ -45,6 +45,7 @@ import { TradeInbox } from '@/components/core-app/screens/TradeInbox'
 import { TradeProposePanel } from '@/components/core-app/screens/TradeProposePanel'
 import { GenericTradeAnalyzer } from '@/components/core-app/screens/GenericTradeAnalyzer'
 import { useLeagueRosters } from '@/components/core-app/screens/useLeagueRosters'
+import { TeamTradeBlock } from '@/components/core-app/screens/TeamTradeBlock'
 import { TradeCenterPanel } from '@/components/core-app/screens/TradeCenterPanel'
 import { ProposeTradeFlow, ProposeTradeLaunch } from '@/components/core-app/screens/ProposeTradeFlow'
 import { useMessages } from '@/components/i18n/useMessages'
@@ -3345,6 +3346,11 @@ export function TradeCenter(props: {
           />
         ) : null}
       </div>
+      {props.league?.id && !props.embedded && (
+        <div className="af-tc-mstep-wrap">
+          <TeamTradeBlock key={props.league.id} leagueId={props.league.id} />
+        </div>
+      )}
       {props.history ? (
         <div className="af-tc-mstep-wrap">
           {props.history}

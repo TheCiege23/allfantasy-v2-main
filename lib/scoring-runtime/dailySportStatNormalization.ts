@@ -273,11 +273,15 @@ function addBasketballExtras(raw: unknown, result: NormalizedGameStats): void {
   if (min !== undefined) { result.stats.min = min; claim('minutes') }
   const pf = asNumber(source.fouls) ?? asNumber(source.pf)
   if (pf !== undefined) { result.stats.pf = pf; claim('fouls') }
-  const fg2m = asNumber(source.two_points_made)
-  const fg2a = asNumber(source.two_points_attempted)
+  const threeMade = result.stats.threes
+  const fg3a = asNumber(source.three_points_attempted) ?? result.stats.three_point_attempted
+  const { fgm, fga } = result.stats
+  const fg2m = asNumber(source.two_points_made) ??
+    (fgm !== undefined && threeMade !== undefined && fgm >= threeMade ? fgm - threeMade : undefined)
+  const fg2a = asNumber(source.two_points_attempted) ??
+    (fga !== undefined && fg3a !== undefined && fga >= fg3a ? fga - fg3a : undefined)
   if (fg2m !== undefined) { result.stats.fg2m = fg2m; claim('two_points_made') }
   if (fg2m !== undefined && fg2a !== undefined) { result.stats.fg2_miss = Math.max(0, fg2a - fg2m); claim('two_points_attempted') }
-  const fg3a = asNumber(source.three_points_attempted)
   if (result.stats.threes !== undefined && fg3a !== undefined) { result.stats.fg3_miss = Math.max(0, fg3a - result.stats.threes); claim('three_points_attempted') }
   const ftm = asNumber(source.free_throws_made) ?? result.stats.ftm
   const fta = asNumber(source.free_throws_attempted) ?? result.stats.fta

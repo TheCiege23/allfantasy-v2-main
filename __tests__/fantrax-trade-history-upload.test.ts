@@ -20,6 +20,7 @@ vi.mock('@/lib/telemetry/usage', () => ({ withApiUsage: () => (h: unknown) => h 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findUnique: vi.fn(async () => m.league) },
+    fantraxLeague: { findFirst: vi.fn(async () => null) },
     leagueTeam: {
       findMany: vi.fn(async () => [
         { externalId: '101', teamName: 'Harbor Owls', platformUserId: 'fantrax-user:owl' },

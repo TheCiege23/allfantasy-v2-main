@@ -2556,6 +2556,16 @@ model CommissionerInactiveFlag {
 /// A manager's "I want this player" mark: the AF crest on the league page's Propose grid and trade
 /// block cards. Shown to other managers only as an anonymous COUNT per player, never as who marked it.
 /// Keyed by the AllFantasy league and user and the player id the league's rosters use.
+model LeagueTradeBlockPost {
+  rosterId     String   @id @map("roster_id")
+  publishedBy  String   @map("published_by")
+  details      Json
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  roster       Roster   @relation(fields: [rosterId], references: [id], onDelete: Cascade)
+
+  @@map("league_trade_block_posts")
+}
+
 model LeagueTradeInterest {
   id        String   @id @default(cuid())
   leagueId  String   @db.VarChar(64)
@@ -8574,6 +8584,7 @@ model Roster {
   /// Optional commissioner flags: `isAdvertised`, `aiManaged`, `aiManagerType`, etc.
   settings             Json?
   dispersalDraftPasses Boolean                    @default(false)
+  tradeBlockPost       LeagueTradeBlockPost?
   devyRights           DevyRights[]
   coOwners             TeamCoOwner[]
   keeperDeclarations   KeeperDeclaration[]

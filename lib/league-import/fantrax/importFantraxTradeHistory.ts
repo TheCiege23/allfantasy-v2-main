@@ -11,10 +11,13 @@
 import { isSupportedSport } from '@/lib/sport-scope'
 import { prisma } from '@/lib/prisma'
 import { persistTradesForSeason } from '@/lib/dynasty-import/normalize-historical'
-import { parseFantraxTradeHistoryCsv, type FantraxCsvSkip } from './fantraxTradeHistoryCsv'
-import { planFantraxTradeHistoryImport, type FantraxRefusedTrade } from './fantraxTradeHistoryPlan'
+import { parseFantraxTradeHistoryCsv, type FantraxCsvSkip, type FantraxCsvSplit } from './fantraxTradeHistoryCsv'
+import { planFantraxTradeHistoryImport, playerIndex, type FantraxRefusedTrade } from './fantraxTradeHistoryPlan'
 import { laterRoundPickOwnership } from './fantraxTradeHistoryPicks'
 import { readStoredFantraxFuturePicks } from './fantraxSnapshotHistory'
+import { getFantraxDraftResults, getFantraxLeagueTeams, getFantraxPlayerIds } from './fantraxApi'
+import { fantraxDisplayName } from './fantraxPlayerName'
+import { normalizePlayerName } from '@/lib/team-abbrev'
 
 /** Generous for a CSV of trades (the sample is ~2 KB for four trades); stops a stray upload. */
 export const FANTRAX_TRADE_CSV_MAX_BYTES = 1_000_000
@@ -24,6 +27,8 @@ export type FantraxTradeHistoryImportResult =
       ok: true
       /** Trades written (each is two `LeagueTrade` rows, one per side). */
       imported: number
+      ready?: number
+      splits?: FantraxCsvSplit[]
       rowsWritten: number
       refused: FantraxRefusedTrade[]
       /** Lines of the file that were not a readable trade row. */
@@ -41,7 +46,12 @@ export type FantraxTradeHistoryImportResult =
     }
   | { ok: false; status: 400 | 404 | 409; error: string }
 
-export async function importFantraxTradeHistory(args: { leagueId: string; csvText: string }): Promise<FantraxTradeHistoryImportResult> {
+export async function importFantraxTradeHistory(args: {
+  leagueId: string
+  csvText: string
+  preview?: boolean
+  confirmedSplits?: readonly string[]
+}): Promise<FantraxTradeHistoryImportResult> {
   if (args.csvText.length > FANTRAX_TRADE_CSV_MAX_BYTES) return { ok: false, status: 400, error: 'The file is too large for a trade history export.' }
   const league = await prisma.league.findUnique({
     where: { id: args.leagueId },
@@ -54,7 +64,7 @@ export async function importFantraxTradeHistory(args: { leagueId: string; csvTex
   const sport = league.sport
   if (!isSupportedSport(sport)) return { ok: false, status: 409, error: 'Unsupported league sport.' }
 
-  const parsed = parseFantraxTradeHistoryCsv(args.csvText)
+  const parsed = parseFantraxTradeHistoryCsv(args.csvText, new Set(args.confirmedSplits))
   if (!parsed.ok) return { ok: false, status: 400, error: parsed.error }
 
   const [teams, identities] = await Promise.all([
@@ -64,12 +74,40 @@ export async function importFantraxTradeHistory(args: { leagueId: string; csvTex
       select: { fantraxId: true, canonicalName: true, currentTeam: true, position: true },
     }),
   ])
-  const plan = planFantraxTradeHistoryImport({
-    trades: parsed.trades,
-    sport,
-    teams,
-    identities: identities.flatMap((row) => (row.fantraxId ? [{ ...row, fantraxId: row.fantraxId }] : [])),
+  const registry = identities.flatMap((row) => row.fantraxId ? [{ ...row, fantraxId: row.fantraxId }] : [])
+  const playerOf = playerIndex(registry, sport)
+  const assets = parsed.trades.flatMap(trade => trade.moves.map(move => move.asset))
+  const hasNumberedPicks = assets.some(asset => asset.kind === 'pick' && asset.pickInRound != null)
+  const needsDirectory = assets.some(asset => asset.kind === 'player' && typeof playerOf(asset.name, asset.proTeam, asset.position) !== 'string')
+  const snapshot = hasNumberedPicks || needsDirectory ? await prisma.fantraxLeague.findFirst({
+    where: { OR: [{ id: league.platformLeagueId }, { sourceLeagueId: league.platformLeagueId, season: league.season }] },
+    orderBy: { updatedAt: 'desc' }, select: { sourceLeagueId: true, season: true },
+  }).catch(() => null) : null
+  const sourceId = snapshot?.sourceLeagueId
+  const [board, sourceTeams, directory] = await Promise.all([
+    hasNumberedPicks && sourceId ? getFantraxDraftResults(sourceId).catch(() => null) : null,
+    hasNumberedPicks && sourceId ? getFantraxLeagueTeams(sourceId).catch(() => null) : null,
+    sourceId && (hasNumberedPicks || needsDirectory)
+      ? getFantraxPlayerIds(sport === 'SOCCER' ? 'EPL' : sport).catch(() => null) : null,
+  ])
+  // Update only the local matching candidates where Fantrax still publishes this same ID and name.
+  // This lets a provider-confirmed team change resolve without matching someone else by name alone.
+  const verifiedIdentities = registry.map(row => {
+    const ref = directory?.ok ? directory.data[row.fantraxId] : undefined
+    return ref?.fantraxId === row.fantraxId &&
+      normalizePlayerName(fantraxDisplayName(ref.name)) === normalizePlayerName(row.canonicalName)
+      ? { ...row, currentTeam: ref.team || row.currentTeam } : row
   })
+  const plan = planFantraxTradeHistoryImport({
+    trades: parsed.trades, sport, teams, identities: verifiedIdentities,
+    splitIds: new Set(parsed.splits.map(split => split.id)),
+    ...(board?.ok && sourceTeams?.ok && snapshot?.season === Number(sourceTeams.data.seasonYear) ? {
+      draftBoard: { season: snapshot.season, picks: board.data.picks,
+        teamNames: new Map(Object.entries(sourceTeams.data.teamInfo).map(([id, team]) => [id, team.name])) },
+    } : {}),
+  })
+  const evidence = { refused: plan.refused, skippedLines: parsed.skipped, ...(parsed.splits.length ? { splits: parsed.splits } : {}) }
+  if (args.preview) return { ok: true, imported: 0, ready: plan.ready.length, rowsWritten: 0, laterRoundPicks: null, ...evidence }
 
   const bySeason = new Map<number, typeof plan.ready>()
   for (const t of plan.ready) bySeason.set(t.fact.season, [...(bySeason.get(t.fact.season) ?? []), t])
@@ -155,5 +193,5 @@ export async function importFantraxTradeHistory(args: { leagueId: string; csvTex
     laterRoundPicks = null
   }
 
-  return { ok: true, imported: plan.ready.length, rowsWritten, refused: plan.refused, skippedLines: parsed.skipped, laterRoundPicks }
+  return { ok: true, imported: plan.ready.length, rowsWritten, laterRoundPicks, ...evidence }
 }

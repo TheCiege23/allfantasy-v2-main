@@ -15,6 +15,8 @@ import { hubCopy } from '@/lib/core-app/commissionerHubCopy'
  */
 type UploadResult = {
   imported: number
+  ready?: number
+  splits?: Array<{ id: string; dateText: string; deals: Array<{ teams: string[]; assets: number }> }>
   refused: Array<{ dateText: string; teams: string[]; reasons: string[] }>
   skippedLines: Array<{ line: number; reason: string }>
 }
@@ -28,14 +30,19 @@ export function FantraxTradeHistoryUpload({ leagueId }: { leagueId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<UploadResult | null>(null)
 
-  async function upload(file: File) {
+  const [file, setFile] = useState<File | null>(null)
+  const [confirmed, setConfirmed] = useState<string[]>([])
+
+  async function upload(file: File, preview: boolean) {
     setBusy(true)
     setError(null)
-    setResult(null)
+    if (preview) { setResult(null); setConfirmed([]); setFile(file) }
     try {
       const form = new FormData()
       form.append('leagueId', leagueId)
       form.append('file', file)
+      if (preview) form.append('preview', 'true')
+      else for (const id of confirmed) form.append('confirmedSplit', id)
       const res = await fetch('/api/legacy/fantrax/trade-history', { method: 'POST', body: form, credentials: 'same-origin' })
       const body = (await res.json().catch(() => null)) as (UploadResult & { error?: string }) | null
       if (!res.ok || !body) {
@@ -60,7 +67,7 @@ export function FantraxTradeHistoryUpload({ leagueId }: { leagueId: string }) {
       </p>
       <p className="af-ch-muted">{t('A trade that moved budget is graded only once this league’s waiver budget is set above.')}</p>
       <label className="af-btn af-ch-publish-btn">
-        {busy ? t('Uploading…') : t('Upload trade history CSV')}
+        {busy ? t('Uploading…') : t('Preview trade history CSV')}
         <input
           ref={input}
           type="file"
@@ -69,14 +76,31 @@ export function FantraxTradeHistoryUpload({ leagueId }: { leagueId: string }) {
           disabled={busy}
           onChange={(e) => {
             const file = e.target.files?.[0]
-            if (file) void upload(file)
+            if (file) void upload(file, true)
           }}
         />
       </label>
       {error ? <p className="af-ch-publish-error" role="alert">{t(error)}</p> : null}
+      {result?.ready !== undefined && file ? (
+        <div>
+          <p>{result.ready} {t('trades ready to import')}</p>
+          {result.splits?.map(split => (
+            <label key={split.id} className="af-ch-area">
+              <input type="checkbox" checked={confirmed.includes(split.id)} disabled={busy}
+                onChange={e => setConfirmed(current => e.target.checked ? [...current, split.id] : current.filter(id => id !== split.id))} />
+              {t('Confirm these were separate trades')} · {split.dateText}
+              <ul>{split.deals.map(deal => (
+                <li key={deal.teams.join('|')}>{deal.teams.join(' ↔ ')} ({deal.assets})</li>
+              ))}</ul>
+            </label>
+          ))}
+          <button type="button" className="af-btn af-ch-publish-btn" disabled={busy || (!result.ready && !confirmed.length)}
+            onClick={() => void upload(file, false)}>{t('Import reviewed trades')}</button>
+        </div>
+      ) : null}
       {result ? (
         <div role="status">
-          <p>{t(result.imported === 1 ? '1 trade added.' : `${result.imported} trades added.`)}</p>
+          {result.ready === undefined ? <p>{t(result.imported === 1 ? '1 trade added.' : `${result.imported} trades added.`)}</p> : null}
           {result.refused.length ? (
             <>
               <p>{t(result.refused.length === 1 ? '1 trade was not added:' : `${result.refused.length} trades were not added:`)}</p>

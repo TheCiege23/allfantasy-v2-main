@@ -166,3 +166,21 @@ describe('CSV helpers', () => {
     expect(stripFantraxStandingPrefix('Team #1 Fans')).toBe('Team #1 Fans')
   })
 })
+
+it('requires confirmation for reciprocal trades sharing a manager and timestamp', () => {
+  const csv = [
+    HEADER.replace('Week', 'Period'),
+    '"2026 Draft Pick, Round 10 Pick 11","","","Team A","Team B","0","Tue Dec 1, 2026, 10:51PM","44"',
+    '"Player B","SAS","SG","Team B","Team A","0","Tue Dec 1, 2026, 10:51PM","44"',
+    '"Player C","PHI","SF","Team C","Team A","0","Tue Dec 1, 2026, 10:51PM","44"',
+    '"Player A","WAS","PF","Team A","Team C","0","Tue Dec 1, 2026, 10:51PM","44"',
+  ].join('\n')
+  const preview = parseFantraxTradeHistoryCsv(csv)
+  if (!preview.ok) throw Error(preview.error)
+  expect(preview.splits).toHaveLength(1)
+  const confirmed = parseFantraxTradeHistoryCsv(csv, new Set([preview.splits[0].id]))
+  if (!confirmed.ok) throw Error(confirmed.error)
+  expect(confirmed.trades.map((trade) => [...trade.teams].sort()).sort()).toEqual([['Team A', 'Team B'], ['Team A', 'Team C']])
+  const numbered = confirmed.trades.flatMap((trade) => trade.moves).find((move) => move.asset.kind === 'pick')
+  expect(numbered?.asset).toMatchObject({ kind: 'pick', season: 2026, round: 10, pickInRound: 11 })
+})

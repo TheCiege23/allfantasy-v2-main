@@ -69,6 +69,9 @@ export function prepareOfficialNbaFinalBox(match: OfficialGame, payload: unknown
   if (game.gameId !== match.id || game.gameStatus !== 3 || game.regulationPeriods !== 4 || !Number.isInteger(game.period) || game.period < 4 ||
       Date.parse(game.gameTimeUTC) !== startTime.getTime() || startTime.getTime() > now.getTime()) return fail('GAME_NOT_VERIFIED_FINAL')
   const expectedSeconds = 14400 + (game.period - 4) * 1500
+  const homeScore = count(obj(game.homeTeam).score)
+  const awayScore = count(obj(game.awayTeam).score)
+  if (homeScore === awayScore) return fail('TIED_FINAL')
   const players: OfficialNbaPlayerBox[] = []
   const officialIds = new Set<number>()
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(startTime)
@@ -86,6 +89,12 @@ export function prepareOfficialNbaFinalBox(match: OfficialGame, payload: unknown
       if (!Number.isSafeInteger(p.personId) || p.personId <= 0 || officialIds.has(p.personId) || typeof p.name !== 'string') return fail('INVALID_PLAYER')
       officialIds.add(p.personId)
       const time = duration(stats.minutes), line = Object.fromEntries(Object.entries(fields).map(([key, source]) => [key, count(stats[source])]))
+      const won = side === 'home' ? homeScore > awayScore : awayScore > homeScore
+      line.nba_wins = Number(won)
+      line.nba_losses = Number(!won)
+      for (const [key, value] of [['nba_fouls_drawn', stats.foulsDrawn], ['nba_technical_fouls', stats.foulsTechnical]] as const) {
+        if (value !== undefined) line[key] = count(value)
+      }
       if (line.points !== line.field_goals_made * 2 + line.three_points_made + line.free_throws_made || line.total_rebounds !== line.offensive_rebounds + line.defensive_rebounds ||
           line.field_goals_made > line.field_goals_attempted || line.free_throws_made > line.free_throws_attempted || line.three_points_made > line.three_points_attempted) return fail('PLAYER_TOTAL_MISMATCH')
       counts.push(line); seconds += time
@@ -98,7 +107,7 @@ export function prepareOfficialNbaFinalBox(match: OfficialGame, payload: unknown
       if (counts.reduce((n, line) => n + line[key], 0) !== count(totals[totalKey])) return fail('TEAM_TOTAL_MISMATCH_' + key)
     }
   }
-  return { players, startTime, day, homeScore: count(obj(game.homeTeam).score), awayScore: count(obj(game.awayTeam).score) }
+  return { players, startTime, day, homeScore, awayScore }
 }
 
 export function prepareSGOfficialNbaBox(expected: SGScheduledGame, match: OfficialGame, payload: unknown, identities: Identity[], now = new Date()) {

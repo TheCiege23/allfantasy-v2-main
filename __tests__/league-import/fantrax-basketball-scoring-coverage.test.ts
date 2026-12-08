@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { fantraxScoringRules } from '@/lib/league-import/fantrax/fantraxScoring'
 import { normalizeNbaGameStats, normalizeNcaabGameStats } from '@/lib/scoring-runtime/dailySportStatNormalization'
 import { getSportConfig } from '@/lib/sportConfig'
+import { readImportedPointsWeights } from '@/lib/decision-os/trade/importedPointsScoring'
 
 /*
  * 2026-11-26: Road To Glory's NBA league scores 23 categories and its NCAA basketball league 18; only six of
@@ -26,6 +27,15 @@ describe('Road To Glory basketball scoring', () => {
     const { rules } = fantraxScoringRules(fx.rtgNba as never)
     const by = Object.fromEntries(rules.map((r) => [r.stat_key, r.points_value]))
     expect(by).toMatchObject({ threes: 3, fg2m: 2, fg3_miss: -1, fg2_miss: -1, quad_dbl: 10, trpl_dbl: 5, dbl_dbl: 2, ft_miss: -1 })
+  })
+
+  it('reads all saved NBA trade weights with observed-game scoring enabled', () => {
+    const result = readImportedPointsWeights({ sport: 'NBA', platform: 'fantrax', settings: { fantrax_settings: fx.rtgNba } })
+    expect(Object.keys(result.weights ?? {})).toHaveLength(23)
+    expect(result.weights).toMatchObject({
+      nba_ejections: -3, nba_flagrant_fouls: -3, nba_game_winning_buzzer_beaters: 10, nba_losses: -1,
+      nba_fouls_drawn: 1, nba_technical_fouls: -2, nba_wins: 1,
+    })
   })
 
   it('the NCAA basketball league maps minutes', () => {
@@ -52,6 +62,11 @@ describe('basketball box extras', () => {
   it('NCAAB: minutes as a plain number, free throws made, and the doubles bonuses', () => {
     const { stats } = normalizeNcaabGameStats({ stats: box({ minutes: '20', steals: 10 }) })
     expect(stats).toMatchObject({ min: 20, ftm: 0, ft_miss: 3, dbl_dbl: 1, trpl_dbl: 1, quad_dbl: 1 })
+  })
+
+  it('derives twos for boxes reporting total shots and threes', () => {
+    const { stats } = normalizeNbaGameStats(box({ two_points_made: undefined, two_points_attempted: undefined }))
+    expect(stats).toMatchObject({ fg2m: 5, fg2_miss: 7, fg3_miss: 5 })
   })
 
   it('a miss count needs both halves', () => {
