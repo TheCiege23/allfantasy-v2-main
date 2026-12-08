@@ -154,6 +154,10 @@ describe('Discord links land on this league', () => {
       channel: { channelName: 'league-chat', guildName: 'Sunday Squad', channelUrl: 'https://discord.com/channels/1/2' },
     }
     drawer('discord')
+    await screen.findByRole('link', { name: 'Open channel' })
+    const summary = screen.getByText('Discord access and message sharing', { selector: 'summary' })
+    expect(summary.closest('details')?.open).toBe(false)
+    fireEvent.click(summary)
     const manage = (await screen.findByRole('link', { name: /Manage Discord/ })) as HTMLAnchorElement
     expect(manage.getAttribute('href')).toBe('/core/discord?league=l0')
   })

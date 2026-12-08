@@ -97,7 +97,7 @@ describe('Chimmy tab — the error replaces the welcome, never the other way rou
     openChimmy()
 
     expect(await screen.findByText("Couldn't load your Chimmy history.")).toBeTruthy()
-    expect(screen.queryByText('Nothing asked yet.')).toBeNull()
+    expect(screen.queryByText(/Ask about your league/)).toBeNull()
 
     historyFails = false
     fireEvent.click(screen.getByRole('button', { name: /try again/i }))
@@ -108,7 +108,7 @@ describe('Chimmy tab — the error replaces the welcome, never the other way rou
   it('still welcomes someone whose history is genuinely empty', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => reply(200, { turns: [] })))
     openChimmy()
-    expect(await screen.findByText('Nothing asked yet.')).toBeTruthy()
+    expect(await screen.findByText(/Ask about your league/)).toBeTruthy()
     await act(async () => {})
     expect(screen.queryByText("Couldn't load your Chimmy history.")).toBeNull()
   })

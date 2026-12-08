@@ -550,7 +550,6 @@ export function defaultAfterPost(leagueId: string, senderUserId: string) {
       authorName: posted.authorName,
       authorAvatarUrl: posted.authorAvatarUrl,
       text: posted.body,
-      gifUrl: null,
     }).catch(() => undefined)
     queueLeagueChatNotifications({
       leagueId,

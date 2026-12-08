@@ -4994,29 +4994,6 @@ html[data-mode='light'] .af-cm .af-cm-act { box-shadow: 0 1px 2px rgba(11, 16, 3
  * Its ♫ is shown always; its label stays in the DOM, so screen readers and the tooltip still
  * say "Music" — only the text is visually hidden.
  */
-.af-cm .af-cm-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
-@container af-cm (width <= 520px) {
-  .af-cm .af-cm-tabs { grid-template-columns: repeat(5, auto) auto; }
-}
-.af-cm .af-cm-tab[data-tab='music'] {
-  min-width: 44px;
-  padding-inline: 12px;
-}
-.af-cm .af-cm-tab[data-tab='music'] > svg {
-  display: block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-.af-cm-tab[data-tab='music'] > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 /*
  * Chimmy's rows in league chat, formatted (ChatMessageList → ChimmyRichText). Last in the file on purpose:
  * `.af-cm-bubble-text` sets pre-wrap, which would double every break now that breaks are real elements, and
@@ -5058,3 +5035,87 @@ button.af-cm-ev-row {
 }
 button.af-cm-ev-row .af-cm-ev-toggle { text-decoration: none; font-size: 12px; }
 button.af-cm-ev-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; border-radius: 6px; }
+
+
+
+/* Chat actions keep one row above the conversation. Secondary controls expand on demand. */
+.af-cm .af-cm-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.af-cm .af-cm-tab { min-width: 0; min-height: 44px; }
+.af-cm .af-cm-tab > span { white-space: nowrap; }
+.af-cm-head-tools,
+.af-cm-thread-tools { position: relative; flex: none; }
+.af-cm :is(.af-cm-head-tools, .af-cm-thread-tools, .af-cm-disclosure) > summary { list-style: none; cursor: pointer; }
+.af-cm :is(.af-cm-head-tools, .af-cm-thread-tools, .af-cm-disclosure) > summary::-webkit-details-marker { display: none; }
+.af-cm :is(.af-cm-head-tools, .af-cm-thread-tools) > summary { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; }
+.af-cm-tool-sheet {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto auto;
+  z-index: 12;
+  min-width: max-content;
+  max-width: min(260px, 85vw);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 30px #0003;
+}
+.af-cm-tool-sheet > :is(a, button) {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: start;
+}
+.af-cm-tool-sheet > :is(a, button):is(:hover, :focus-visible) { background: var(--surface2); }
+.af-cm-disclosure > summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 650;
+}
+.af-cm-disclosure > summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-inline-start: auto;
+  border-inline-end: 1px solid currentColor;
+  border-block-end: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+.af-cm-disclosure[open] > summary::after { transform: rotate(225deg); }
+.af-cm-disclosure > summary > span { margin-inline-start: auto; font-size: 12px; font-weight: 500; }
+.af-cm-disclosure > summary:has(> span)::after { margin-inline-start: 2px; }
+.af-cm .af-cm-chimmy-options { flex: 1 1 100%; min-width: 0; }
+.af-cm .af-cm-option-body { padding-block-end: 8px; }
+.af-cm .af-cm-option-note,
+.af-cm .af-cm-discord-details > p { margin: 0 0 8px; color: var(--text2); font-size: 12px; line-height: 1.45; }
+.af-cm .af-cm-discord-details { padding: 0 16px 8px; }
+.af-cm .af-cm-disclosure-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.af-cm .af-cm-start-thread { margin-inline: 16px; }
+.af-cm .af-cm-start-thread > summary,
+.af-cm .af-cm-primary-action { min-height: 44px; padding-inline: 12px; border: 1px solid var(--accent-line); border-radius: 9px; }
+.af-cm .af-cm-primary-action { display: inline-flex; align-items: center; justify-content: center; }
+.af-cm .af-cm-start-thread > summary { margin-bottom: 6px; }
+.af-cm .af-cm-linkbtn { min-height: 44px; }
+
+@media (max-width: 390px) {
+  .af-cm .af-cm-tabs { gap: 2px; }
+  .af-cm .af-cm-tab { padding-inline: 2px; font-size: 12px; }
+  .af-cm .af-cm-tab > svg { display: none; }
+}
+
+
+.af-chat-media-picker { max-height: min(18rem, 47dvh); }
+.af-cm[data-keyboard='open'] .af-chat-media-picker { max-height: min(15rem, 43dvh); }
+@media (max-width: 390px) {
+  .af-cm [data-surface='drawer'] .af-cm-search-toggle > span { display: none; }
+  .af-cm [data-surface='drawer'] .af-cm-search-toggle { min-width: 44px; }
+}

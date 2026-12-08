@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 
 import {
   searchEmojiCatalog,
@@ -49,10 +51,13 @@ function pushRecent(char: string) {
 }
 
 export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
   const [search, setSearch] = useState('')
   const [catalog, setCatalog] = useState<EmojiCatalog | null>(emojiPayload)
   const [loading, setLoading] = useState(!emojiPayload)
   const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [activeCat, setActiveCat] = useState<EmojiCategoryKey>('fantasy')
   const [recent, setRecent] = useState<string[]>([])
 
@@ -61,11 +66,17 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
   }, [])
 
   useEffect(() => {
-    if (emojiPayload) return
+    if (emojiPayload) {
+      setCatalog(emojiPayload)
+      setLoading(false)
+      return
+    }
     let cancelled = false
+    setLoading(true)
+    setFailed(false)
     ;(async () => {
       try {
-        const res = await fetch('/api/chat/emojis', { cache: 'force-cache' })
+        const res = await fetch('/api/chat/emojis', { cache: attempt ? 'reload' : 'force-cache' })
         if (!res.ok) throw new Error(`status ${res.status}`)
         const data = (await res.json()) as Partial<EmojiCatalog>
         if (cancelled) return
@@ -85,7 +96,7 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [attempt])
 
   const byTab = useMemo(() => {
     const out = new Map<EmojiCategoryKey, EmojiCatalogRow[]>()
@@ -118,30 +129,31 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
   const tabs = (catalog?.categories ?? []).filter((c) => (byTab.get(c.key)?.length ?? 0) > 0)
 
   return (
-    <div className="mb-2 max-h-72 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c1e] p-3">
+    <div data-no-swipe className="af-chat-media-picker mb-2 flex max-h-72 min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c1e] p-3">
       <div className="mb-2 flex items-center gap-2 rounded-lg bg-white/[0.06] px-3 py-2">
         <Search className="h-3.5 w-3.5 shrink-0 text-white/35" aria-hidden />
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search emojis..."
+          placeholder={t('Search emojis...')}
+          aria-label={t('Search emojis...')}
           className="min-w-0 flex-1 bg-transparent text-[12px] text-white outline-none placeholder:text-white/35"
         />
-        <button type="button" onClick={onClose} className="text-[11px] text-white/40 hover:text-white">
-          Done
+        <button type="button" onClick={onClose} className="min-h-11 px-2 text-xs text-white/70 hover:text-white">
+          {t('Done')}
         </button>
       </div>
 
       {!search.trim() && recent.length > 0 ? (
         <div className="mb-2">
-          <p className="mb-1 text-[11px] uppercase tracking-wide text-white/35">Recent</p>
-          <div className="flex flex-wrap gap-1">
+          <p className="mb-1 text-xs text-white/70">{t('Recent')}</p>
+          <div className="flex gap-1 overflow-x-auto">
             {recent.map((c) => (
               <button
                 key={c}
                 type="button"
                 onClick={() => pick(c)}
-                className="rounded-lg p-1 text-[22px] hover:bg-white/[0.06]"
+                className="min-h-11 min-w-11 shrink-0 rounded-lg text-[22px] hover:bg-white/[0.06]"
               >
                 {c}
               </button>
@@ -157,7 +169,7 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
               key={cat.key}
               type="button"
               onClick={() => setActiveCat(cat.key)}
-              className={`shrink-0 rounded-lg px-2 py-1 text-[16px] transition-colors ${
+              className={`min-h-11 min-w-11 shrink-0 rounded-lg px-2 text-[16px] transition-colors ${
                 activeCat === cat.key ? 'bg-cyan-500/15 text-cyan-300' : 'text-white/50 hover:bg-white/[0.06]'
               }`}
               title={cat.label}
@@ -170,7 +182,7 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
         </div>
       ) : null}
 
-      <div className="max-h-44 overflow-y-auto pr-1 [scrollbar-gutter:stable]">
+      <div className="min-h-0 overflow-y-auto pr-1 [scrollbar-gutter:stable]" aria-label={t('Emoji results')} aria-busy={loading}>
         {loading ? (
           <div className="grid grid-cols-8 gap-1">
             {Array.from({ length: 24 }).map((_, i) => (
@@ -178,11 +190,16 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
             ))}
           </div>
         ) : failed ? (
-          <p className="px-1 py-3 text-[12px] text-white/45">Emoji did not load. Close this and try again.</p>
+          <div className="px-1 py-3 text-xs text-white/80" role="alert">
+            <p>{t('Emoji did not load.')}</p>
+            <button type="button" className="min-h-11 px-2 font-semibold text-cyan-300" onClick={() => setAttempt((n) => n + 1)}>
+              {t('Try again')}
+            </button>
+          </div>
         ) : search.trim() && filtered.length === 0 ? (
           <p className="px-1 py-3 text-[12px] text-white/45">No emoji for &ldquo;{search.trim()}&rdquo;.</p>
         ) : (
-          <div className="grid grid-cols-8 gap-0.5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-0.5">
             {filtered.map((e) => (
               <button
                 key={e.id}
@@ -190,7 +207,7 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
                 title={e.name}
                 aria-label={e.name}
                 onClick={() => pick(e.char)}
-                className="rounded-lg p-1 text-[22px] transition-colors hover:bg-white/[0.06]"
+                className="min-h-11 rounded-lg text-[22px] transition-colors hover:bg-white/[0.06]"
               >
                 {e.char}
               </button>

@@ -123,7 +123,6 @@ export async function postShareCardToLeagueChat(input: { userId: string; tournam
     authorName: created.senderName ?? 'Manager',
     authorAvatarUrl: created.senderAvatarUrl ?? null,
     text: created.body,
-    gifUrl: null,
   }).catch(() => console.warn('[tournament/divisions] share card Discord relay failed'))
   queueLeagueChatNotifications({
     leagueId: league.leagueId,

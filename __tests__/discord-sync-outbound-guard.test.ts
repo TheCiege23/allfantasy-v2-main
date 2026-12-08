@@ -79,6 +79,15 @@ describe('what may leave AllFantasy', () => {
     expect(h.linkCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ direction: 'to_discord', leagueMessageId: 'msg1' }) })
   })
 
+  it('keeps Unicode emoji and uses the saved composer GIF in the Discord embed', async () => {
+    const gif = 'https://media.giphy.com/media/sample/giphy.gif'
+    const text = 'Great pick 🏈'
+    h.messageFindUnique.mockResolvedValue({ ...publicMessage, type: 'text', message: text, metadata: { gif: { url: gif } } })
+    await syncOutboundLeagueChat({ ...input, text })
+    const [, init] = h.fetch.mock.calls[0]
+    expect(JSON.parse(init.body).embeds[0]).toMatchObject({ description: text, image: { url: gif } })
+  })
+
   it('only reads the league_chat row, and only when copying is switched on', async () => {
     await syncOutboundLeagueChat(input)
     expect(h.channelFindFirst.mock.calls[0][0].where).toEqual({

@@ -1,7 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 
 function GiphyAttributionFooter() {
   const [imgFailed, setImgFailed] = useState(false)
@@ -91,102 +93,128 @@ function useDebounced<T>(value: T, ms: number) {
 }
 
 export function GifPicker({ onSelect, onClose }: GifPickerProps) {
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
   const [search, setSearch] = useState('')
-  const debounced = useDebounced(search, 300)
+  const query = useDebounced(search.trim(), 300)
   const [category, setCategory] = useState<string | null>(null)
-  const [gifs, setGifs] = useState<GifItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [page, setPage] = useState(0)
-  const [hasMore, setHasMore] = useState(true)
-  /** Who supplied the GIFs on screen, and who a search asks — both from the route. */
-  const [provider, setProvider] = useState<GifProvider | null>(null)
+  const filter = query ? null : category
+  const key = JSON.stringify([query, filter])
+  const [cursor, setCursor] = useState({ key, page: 0 })
+  const page = cursor.key === key ? cursor.page : 0
+  const [results, setResults] = useState<{ key: string; gifs: GifItem[]; provider: GifProvider | null; hasMore: boolean } | null>(null)
   const [searchProvider, setSearchProvider] = useState<GifProvider | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [failure, setFailure] = useState<{ key: string; label: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const activeResults = results?.key === key ? results : null
+  const activeFailure = failure?.key === key ? failure.label : null
+  const gifs = activeResults?.gifs ?? []
+  const provider = activeResults?.provider
+  const isSearching = search.trim() !== query
+  const isLoading = loading || isSearching || (!activeResults && !activeFailure)
 
   useEffect(() => {
-    setPage(0)
-  }, [debounced, category])
-
-  const load = useCallback(async () => {
+    const request = new AbortController()
+    const pageSize = 24
+    const offset = page * pageSize
     setLoading(true)
-    try {
-      const q = new URLSearchParams()
-      q.set('limit', '24')
-      q.set('offset', String(page * 24))
-      if (debounced.trim()) q.set('q', debounced.trim())
-      if (category) q.set('category', category)
-      const res = await fetch(`/api/chat/gifs?${q.toString()}`, { cache: 'no-store' })
-      const data = (await res.json()) as { gifs?: GifItem[]; provider?: unknown; searchProvider?: unknown }
-      const next = data.gifs ?? []
-      if (page === 0 || next.length > 0) setProvider(readProvider(data.provider))
-      setSearchProvider(readProvider(data.searchProvider))
-      if (page === 0) {
-        setGifs(next)
-      } else {
-        setGifs((prev) => [...prev, ...next])
-      }
-      setHasMore(next.length >= 24)
-    } catch {
-      if (page === 0) setGifs([])
-      setHasMore(false)
-    } finally {
-      setLoading(false)
-    }
-  }, [page, debounced, category])
+    setFailure(null)
+    const qs = new URLSearchParams({ limit: String(pageSize), offset: String(offset) })
+    if (query) qs.set('q', query)
+    if (filter) qs.set('category', filter)
 
-  useEffect(() => {
-    void load()
-  }, [load])
+    void fetch('/api/chat/gifs?' + qs.toString(), { cache: 'no-store', signal: request.signal })
+      .then(async (res) => {
+        const data = (await res.json()) as {
+          gifs?: GifItem[]
+          provider?: unknown
+          searchProvider?: unknown
+          source?: string
+          total?: number
+        }
+        if (request.signal.aborted) return
+        if (!res.ok || !Array.isArray(data.gifs)) {
+          const label = res.status === 429
+            ? 'Too many GIF searches. Please wait a minute.'
+            : res.status === 401 ? 'Sign in to search GIFs.' : 'GIFs did not load.'
+          setFailure({ key, label })
+          return
+        }
+
+        const next = data.gifs
+        setSearchProvider(readProvider(data.searchProvider))
+        setResults((previous) => ({
+          key,
+          gifs: page > 0 && previous?.key === key ? [...previous.gifs, ...next] : next,
+          provider: readProvider(data.provider) ?? (previous?.key === key ? previous.provider : null),
+          // Live results are a bounded batch. The provider search endpoint has no offset.
+          hasMore: !data.source && (query || data.total == null ? next.length === pageSize : offset + next.length < data.total),
+        }))
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setFailure({ key, label: 'GIFs did not load.' })
+      })
+      .finally(() => {
+        if (!request.signal.aborted) setLoading(false)
+      })
+
+    return () => request.abort()
+  }, [key, page, query, filter, attempt])
 
   return (
-    <div className="relative mb-2 max-h-64 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c1e] p-3">
+    <div data-no-swipe className="af-chat-media-picker relative mb-2 flex max-h-72 min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c1e] p-3">
       <div className="mb-2 flex items-center gap-2 rounded-lg bg-white/[0.06] px-3 py-2">
         <Search className="h-3.5 w-3.5 shrink-0 text-white/35" aria-hidden />
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={searchProvider === 'klipy' ? 'Search KLIPY' : 'Search GIFs...'}
+          placeholder={t(searchProvider === 'klipy' ? 'Search KLIPY' : 'Search GIFs...')}
+          aria-label={t('Find GIFs')}
           className="min-w-0 flex-1 bg-transparent text-[12px] text-white outline-none placeholder:text-white/35"
           data-testid="gif-picker-search"
         />
-        <button type="button" onClick={onClose} className="text-[11px] text-white/40 hover:text-white">
-          Done
+        <button type="button" onClick={onClose} className="min-h-11 px-2 text-xs text-white/70 hover:text-white">
+          {t('Done')}
         </button>
       </div>
 
-      {!debounced.trim() ? (
-        <div className="mb-2 flex flex-wrap gap-1">
+      {!search.trim() ? (
+        <div className="mb-2 flex shrink-0 gap-1 overflow-x-auto">
           {CATEGORIES.map((c) => (
             <button
               key={c.label}
               type="button"
               onClick={() => setCategory(c.value)}
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+              aria-pressed={category === c.value}
+              className={`min-h-11 shrink-0 rounded-full px-2 text-xs font-semibold ${
                 category === c.value
                   ? 'bg-cyan-500/15 text-cyan-400'
                   : 'bg-white/[0.06] text-white/50 hover:bg-white/[0.1]'
               }`}
             >
-              {c.label}
+              {t(c.label)}
             </button>
           ))}
         </div>
       ) : null}
 
-      <div className="max-h-44 overflow-y-auto [scrollbar-gutter:stable]">
-        {loading && page === 0 ? (
+      <div className="min-h-0 overflow-y-auto [scrollbar-gutter:stable]" aria-label={t('GIF results')} aria-busy={isLoading}>
+        {isLoading && (page === 0 || isSearching || !activeResults) ? (
           <div className="grid grid-cols-3 gap-2">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="aspect-square animate-pulse rounded-xl bg-white/[0.08]" />
             ))}
           </div>
-        ) : gifs.length === 0 ? (
-          <p className="py-6 text-center text-[11px] text-white/40">No GIFs found — try a different search</p>
+        ) : activeFailure && gifs.length === 0 ? null : gifs.length === 0 ? (
+          <p className="py-6 text-center text-xs text-white/70">{t('No GIFs found. Try a different search.')}</p>
         ) : (
           <div className="grid grid-cols-3 gap-2">
             {gifs.map((g) => (
               <button
                 key={`${g.id}-${g.giphyId}-${g.previewUrl}`}
                 type="button"
+                aria-label={g.title || t('Select GIF')}
                 onClick={() => {
                   onSelect({
                     id: g.id,
@@ -196,23 +224,31 @@ export function GifPicker({ onSelect, onClose }: GifPickerProps) {
                     title: g.title,
                   })
                 }}
-                className="overflow-hidden rounded-xl hover:opacity-80"
+                className="aspect-square min-h-11 overflow-hidden rounded-xl bg-white/[0.06] hover:opacity-80"
               >
                 <img src={g.previewUrl || g.url} alt="" className="h-full w-full object-cover" loading="lazy" />
               </button>
             ))}
           </div>
         )}
-        {hasMore && !loading && gifs.length > 0 ? (
+        {activeFailure && !isLoading ? (
+          <div className="p-2 text-center text-xs text-white/80" role="alert">
+            <p>{t(activeFailure)}</p>
+            <button type="button" className="min-h-11 px-3 font-semibold text-cyan-300" onClick={() => setAttempt((n) => n + 1)}>
+              {t('Try again')}
+            </button>
+          </div>
+        ) : null}
+        {activeResults?.hasMore && !isLoading && !activeFailure && gifs.length > 0 ? (
           <button
             type="button"
-            onClick={() => setPage((p) => p + 1)}
-            className="mt-2 w-full rounded-lg py-2 text-[11px] font-semibold text-cyan-400/90 hover:bg-white/[0.04]"
+            onClick={() => setCursor({ key, page: page + 1 })}
+            className="mt-2 min-h-11 w-full rounded-lg py-2 text-xs font-semibold text-cyan-400/90 hover:bg-white/[0.04]"
           >
-            Load more
+            {t('Load more')}
           </button>
         ) : null}
-        {loading && page > 0 ? (
+        {loading && page > 0 && !isSearching ? (
           <p className="py-2 text-center text-[11px] text-white/35">Loading…</p>
         ) : null}
       </div>

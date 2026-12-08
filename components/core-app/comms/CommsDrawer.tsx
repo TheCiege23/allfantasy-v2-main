@@ -4,7 +4,7 @@ import ThreadPanel from './ThreadPanel'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import { LeagueScopePicker } from './LeagueScopePicker'
 import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
-import { Bell, Eye, Hash, Lock, Maximize2, MessageCircle, MessagesSquare, Minimize2, Music, Radio, Sparkles, Users, X } from 'lucide-react'
+import { Bell, Eye, Lock, Maximize2, MessageCircle, MessagesSquare, Minimize2, MoreHorizontal, Music, Radio, Sparkles, Users, X } from 'lucide-react'
 import dynamic from 'next/dynamic'
 /*
  * Loaded only when someone opens the Music tab: most chat opens never touch it, and its module
@@ -166,10 +166,12 @@ const TABS: Array<{ id: CommsTab; label: string; audience: string }> = [
   { id: 'chimmy', label: 'Chimmy', audience: 'Just you' },
   { id: 'huddle', label: 'Huddle', audience: 'Only this Huddle’s members' },
   { id: 'dms', label: 'DMs', audience: 'One person' },
-  { id: 'discord', label: 'Discord', audience: "Everyone in one league's server" },
+  { id: 'discord', label: 'Discord', audience: 'Discord channel members' },
   // Plays on your own device; nothing is shared with anyone.
   { id: 'music', label: 'Music', audience: 'Just you' },
 ]
+
+const CHAT_TABS = TABS.filter((tab) => tab.id !== 'music')
 
 const TAB_ICONS: Record<CommsTab, typeof Sparkles> = {
   league: MessagesSquare,
@@ -268,6 +270,8 @@ function LeaguePanel({
   chimmyPlanAllowance?: ChimmyPlanAllowanceView | null
   userId?: string
 }) {
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
   const [askChimmy, setAskChimmy] = useState(false)
   useEffect(() => { if (leagueDraft) setAskChimmy(false) }, [leagueDraft?.id])
 
@@ -280,7 +284,7 @@ function LeaguePanel({
           <span className="af-cm-scope-label">League</span>
           <LeagueScopePicker leagues={leagues} value={scopeId} onChange={onScope} />
           <p className="af-cm-scope-note">
-            League chat belongs to one league. Pick which one — chat is per league.
+            {t('Choose a league to chat.')}
           </p>
         </div>
 
@@ -292,8 +296,10 @@ function LeaguePanel({
           them.
         */}
         <div className="af-cm-thread">
-          <p className="af-cm-scope-label">Recent activity, all leagues</p>
-          <LeagueActivityFeed onOpenLeague={onScope} />
+          <details className="af-cm-disclosure">
+            <summary>{t('Recent league activity')}</summary>
+            <LeagueActivityFeed onOpenLeague={onScope} />
+          </details>
         </div>
       </div>
     )
@@ -346,35 +352,12 @@ function LeaguePanel({
       onAskChimmy={() => setAskChimmy(true)}
       toolbarLead={
         <>
-          <span className="af-cm-scope-label">League</span>
           <LeagueScopePicker leagues={leagues} value={scopeId} onChange={onScope} />
-          {/* A chip beside Search chat, not a full-width dashed row: the room is for the conversation. */}
-          <button
-            type="button"
-            className="af-cm-summon"
-            onClick={() => setAskChimmy(true)}
-            aria-label="Ask Chimmy about this league"
-          >
-            <Sparkles size={13} aria-hidden /> Ask Chimmy
-          </button>
         </>
       }
     />
   )
 }
-
-/**
- * Huddle and DMs.
- *
- * ⚠ NEITHER HAS A BACKEND IN THIS REPO, AND THIS SAYS SO RATHER THAN FAKING ONE.
- * There is no cross-league social feed (`/api/feed` is tournament-scoped and
- * requires a tournamentId) and no direct-message store of any kind. Rendering
- * invented posts and threads behind a real-looking tab is worse than an empty
- * tab, because a user cannot tell the difference until they try to reply.
- *
- * The privacy copy is rendered anyway, because it is the load-bearing part of
- * both designs and it is what the eventual implementation must carry.
- */
 
 // ── Discord panel ──────────────────────────────────────────────────────
 
@@ -383,12 +366,16 @@ type DiscordStatus = {
   /** Head commissioner or co-commissioner — the same rule the setup routes enforce. */
   isCommissioner: boolean
   missingPermissions: string[] | null
+  inboundAvailable?: boolean
   /** The league's stored invite; null until the commissioner has set one. Needs no channel. */
   inviteUrl: string | null
   channel: {
     channelName: string | null
     guildName: string | null
     channelUrl: string
+    syncEnabled?: boolean
+    syncOutbound?: boolean
+    syncInbound?: boolean
   } | null
 }
 
@@ -411,6 +398,8 @@ function DiscordPanel({
   scopeId: string | null
   onScope: (id: string | null) => void
 }) {
+  const { language } = useOptionalLanguage()
+  const t = (label: string) => coreUiCopy(label, language)
   const [status, setStatus] = useState<DiscordStatus | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -422,7 +411,17 @@ function DiscordPanel({
    * Something to join or open. An invite alone is enough — a commissioner can paste their server's
    * link without ever adding the bot — so it is checked before "is the bot configured".
    */
-  const joinable = status && (status.inviteUrl || (status.botConfigured && status.channel)) ? status : null
+  const channel = status?.channel
+  const managementHref = '/core/discord?league=' + encodeURIComponent(scopeId ?? '')
+  const outbound = status?.botConfigured && channel?.syncEnabled && channel.syncOutbound
+  const inbound = status?.botConfigured && channel?.syncEnabled && channel.syncInbound && status.inboundAvailable
+  const sharing = outbound && inbound
+    ? 'Messages sync in both directions.'
+    : outbound
+      ? 'League chat messages can appear in Discord.'
+      : inbound
+        ? 'Discord messages can appear in league chat.'
+        : 'Messages stay on their original platform.'
 
   useEffect(() => {
     if (!scopeId) {
@@ -455,133 +454,68 @@ function DiscordPanel({
     }
   }, [scopeId, attempt])
 
-  if (!scopeId) {
-    return (
-      <div className="af-cm-panel">
-        <div className="af-cm-scope">
-          <span className="af-cm-scope-label">League</span>
-          <LeagueScopePicker leagues={leagues} value={scopeId} onChange={onScope} />
-          <p className="af-cm-scope-note">
-            Discord belongs to one league at a time. Pick which one.
-          </p>
-        </div>
-        {/*
-          This used to stop at the picker and leave the rest of the panel blank, so someone who has
-          never used Discord got no idea what the tab is for.
-        */}
-        <div className="af-cm-empty af-cm-empty--grow">
-          <span className="af-cm-empty-icon" data-kind="discord" aria-hidden="true">
-            <Hash size={28} />
-          </span>
-          <p className="af-cm-empty-t">Give your league its own Discord</p>
-          <p className="af-cm-empty-b">
-            A private server for your league&apos;s trash talk, voice chats and draft nights, run by your
-            commissioner. AllFantasy doesn&apos;t read it. Pick a league above to find its server, or set
-            one up if you run the league.
-          </p>
-          {leagues.length === 0 ? (
-            <Link href="/import" className="af-cm-linkbtn">
-              Add a league first →
-            </Link>
-          ) : null}
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="af-cm-panel">
       <div className="af-cm-scope">
-        <span className="af-cm-scope-label">League</span>
         <LeagueScopePicker leagues={leagues} value={scopeId} onChange={onScope} />
       </div>
 
       <div className="af-cm-empty af-cm-empty--grow">
-        {loading ? (
-          <p className="af-cm-empty-t">Checking Discord…</p>
+        {!scopeId ? (
+          <>
+            <p className="af-cm-empty-t">{t('Choose a league to find its Discord.')}</p>
+            {leagues.length === 0 ? <Link href="/import" className="af-cm-linkbtn">{t('Import a league')}</Link> : null}
+          </>
+        ) : loading || (!status && !error) ? (
+          <p className="af-cm-empty-t" role="status">{t('Checking Discord…')}</p>
         ) : error ? (
           <>
-            <p className="af-cm-empty-t">{error}</p>
-            <div className="af-cm-retryrow">
-              <button type="button" className="af-cm-retry" onClick={() => setAttempt((n) => n + 1)}>
-                Try again
-              </button>
-            </div>
-          </>
-        ) : joinable ? (
-          <>
-            <p className="af-cm-empty-t">
-              {joinable.channel
-                ? `#${joinable.channel.channelName ?? 'channel'}${joinable.channel.guildName ? ` in ${joinable.channel.guildName}` : ''}`
-                : `${scope?.name ?? 'Your league'} has a Discord`}
-            </p>
-            {!joinable.channel ? (
-              <p className="af-cm-empty-b">Trash talk, draft nights, voice chat — it all happens there. Jump in.</p>
-            ) : null}
-            {joinable.channel && joinable.missingPermissions && joinable.missingPermissions.length > 0 ? (
-              <p className="af-cm-empty-b af-cm-warn">
-                This server is missing permissions it needs ({joinable.missingPermissions.join(', ')})
-                {joinable.isCommissioner
-                  ? ' — re-invite the bot from Discord settings.'
-                  : ' — ask your commissioner to reconnect the bot.'}
-              </p>
-            ) : null}
-            <div className="af-cm-actions">
-              {joinable.inviteUrl ? (
-                <a href={joinable.inviteUrl} target="_blank" rel="noopener noreferrer" className="af-cm-linkbtn">
-                  Join the league Discord ↗
-                </a>
-              ) : null}
-              {joinable.channel ? (
-                <a
-                  href={joinable.channel.channelUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="af-cm-linkbtn"
-                >
-                  Open channel ↗
-                </a>
-              ) : null}
-              {joinable.isCommissioner ? (
-                <Link href={`/core/discord?league=${encodeURIComponent(scopeId)}`} className="af-cm-linkbtn">
-                  Manage Discord
-                </Link>
-              ) : null}
-            </div>
-          </>
-        ) : !status?.botConfigured ? (
-          <>
-            <p className="af-cm-empty-t">Discord isn&apos;t set up on this deployment</p>
-            <p className="af-cm-empty-b">There is no bot configured to relay for any league right now.</p>
+            <p className="af-cm-empty-t" role="alert">{t(error)}</p>
+            <button type="button" className="af-cm-linkbtn af-cm-primary-action" onClick={() => setAttempt((n) => n + 1)}>
+              {t('Try again')}
+            </button>
           </>
         ) : (
-          status.isCommissioner ? (
-            <>
-              <p className="af-cm-empty-t">No Discord channel yet for {scope?.name}</p>
-              <p className="af-cm-empty-b">
-                Discord setup walks you through it in five steps: make the league&apos;s server, add
-                AllFantasy, make the channel, and share the invite.
+          <>
+            <p className="af-cm-empty-t">{channel?.channelName ? '#' + channel.channelName : scope?.name ?? 'Discord'}</p>
+            {channel?.guildName ? <p className="af-cm-empty-b">{channel.guildName}</p> : null}
+            {channel ? (
+              <a href={channel.channelUrl} target="_blank" rel="noopener noreferrer" className="af-cm-linkbtn af-cm-primary-action">
+                {t('Open channel')}
+              </a>
+            ) : status?.inviteUrl ? (
+              <a href={status.inviteUrl} target="_blank" rel="noopener noreferrer" className="af-cm-linkbtn af-cm-primary-action">
+                {t('Join the league Discord')}
+              </a>
+            ) : status?.isCommissioner ? (
+              <Link href={managementHref} className="af-cm-linkbtn af-cm-primary-action">{t('Set up Discord')}</Link>
+            ) : (
+              <p className="af-cm-empty-b">{t('Your league has no Discord connection yet.')}</p>
+            )}
+            {channel && status?.missingPermissions?.length ? (
+              <p className="af-cm-empty-b af-cm-warn">
+                {t(status.isCommissioner ? 'Reconnect the bot in Manage Discord.' : 'Ask your commissioner to reconnect Discord.')}
               </p>
-              <Link href={`/core/discord?league=${encodeURIComponent(scopeId)}`} className="af-cm-linkbtn">
-                Set up Discord →
-              </Link>
-            </>
-          ) : (
-            <>
-              <p className="af-cm-empty-t">No Discord yet for {scope?.name}</p>
-              <p className="af-cm-empty-b">
-                Your commissioner hasn&apos;t connected a Discord server to this league.
-              </p>
-            </>
-          )
+            ) : null}
+          </>
         )}
       </div>
 
-      {/* Contract 5, as fine print under the content rather than a box above it (2026-11-01). */}
-      <div className="af-cm-privacy af-cm-privacy-foot">
-        <Lock size={12} aria-hidden />
-        {DISCORD_PRIVACY}
-      </div>
+      <details className="af-cm-disclosure af-cm-discord-details">
+        <summary><Lock size={14} aria-hidden /> {t('Discord access and message sharing')}</summary>
+        {channel ? <p>{t(sharing)}</p> : null}
+        <p>{t(DISCORD_PRIVACY)}</p>
+        <div className="af-cm-disclosure-actions">
+          {channel && status?.inviteUrl ? (
+            <a href={status.inviteUrl} target="_blank" rel="noopener noreferrer" className="af-cm-linkbtn">
+              {t('Join the league Discord')}
+            </a>
+          ) : null}
+          {status?.isCommissioner && (channel || status.inviteUrl) ? (
+            <Link href={managementHref} className="af-cm-linkbtn">{t('Manage Discord')}</Link>
+          ) : null}
+        </div>
+      </details>
     </div>
   )
 }
@@ -610,6 +544,7 @@ export function CommsDrawer({
   const { language } = useOptionalLanguage()
   const m = messagesFor(coreWidgetsMessages, language)
   const [tab, setTab] = useState<CommsTab>(initialTab)
+  const toolsRef = useRef<HTMLDetailsElement>(null)
   const [scopeId, setScopeId] = useState<string | null>(pageLeagueId)
   const [dismissedLeagueDraft, setDismissedLeagueDraft] = useState<string | null>(null)
   /*
@@ -824,9 +759,10 @@ export function CommsDrawer({
     const dx = t.clientX - start.x
     const dy = t.clientY - start.y
     if (Math.abs(dx) < 70 || Math.abs(dy) > 40 || Date.now() - start.t > 600) return
-    const at = TABS.findIndex((item) => item.id === tab)
+    const at = CHAT_TABS.findIndex((item) => item.id === tab)
+    if (at < 0) return
     const next = dx < 0 ? at + 1 : at - 1
-    if (next >= 0 && next < TABS.length) setTab(TABS[next]!.id)
+    if (next >= 0 && next < CHAT_TABS.length) setTab(CHAT_TABS[next]!.id)
   }
 
   if (!open) return null
@@ -870,7 +806,7 @@ export function CommsDrawer({
               <MessagesSquare size={18} strokeWidth={2.2} />
             </span>
             <span className="af-cm-brand">
-              <h2 className="af-cm-title">{coreUiCopy('Chat', language)}</h2>
+              <h2 className="af-cm-title">{coreUiCopy(tab === 'music' ? 'Music' : 'Chat', language)}</h2>
               {/*
                 Who can see what you type here. The tabs' whole distinction — so it says so, rather than
                 leaving "Just you" floating under the tabs with nothing to say what it answers.
@@ -881,29 +817,39 @@ export function CommsDrawer({
               </p>
             </span>
             {/* Contract 4: current scope, always visible. */}
-            <span className="af-cm-scopechip" data-global={scopeId == null}>
-              {scopeName ?? m.commsDrawerGlobal}
-            </span>
+            {(tab === 'league' || tab === 'chimmy' || tab === 'discord') ? (
+              <span className="af-cm-scopechip" data-global={scopeId == null}>
+                {scopeName ?? m.commsDrawerGlobal}
+              </span>
+            ) : null}
             {mode === 'overlay' ? (
               <button
                 type="button"
                 className="af-cm-headbtn af-cm-widebtn"
                 onClick={() => setWide((v) => !v)}
                 aria-pressed={wide}
-                aria-label={wide ? 'Shrink chat' : 'Expand chat'}
-                title={wide ? 'Shrink chat' : 'Expand chat'}
+                aria-label={coreUiCopy(wide ? 'Shrink chat' : 'Expand chat', language)}
               >
                 {wide ? <Minimize2 size={17} aria-hidden /> : <Maximize2 size={17} aria-hidden />}
               </button>
             ) : null}
-            <Link
-              href="/settings?tab=notifications"
-              className="af-cm-headbtn"
-              aria-label={coreUiCopy('Notification settings', language)}
-              title={coreUiCopy('Notification settings', language)}
-            >
-              <Bell size={18} aria-hidden />
-            </Link>
+            <details className="af-cm-head-tools" ref={toolsRef} data-no-swipe>
+              <summary className="af-cm-headbtn" aria-label={coreUiCopy('Chat tools', language)}>
+                <MoreHorizontal size={18} aria-hidden />
+              </summary>
+              <div className="af-cm-tool-sheet">
+                <button type="button" onClick={() => {
+                  toolsRef.current?.removeAttribute('open')
+                  setTab('music')
+                  toolsRef.current?.querySelector('summary')?.focus()
+                }}>
+                  <Music size={16} aria-hidden /> {coreUiCopy('Music', language)}
+                </button>
+                <Link href="/settings?tab=notifications">
+                  <Bell size={16} aria-hidden /> {coreUiCopy('Notification settings', language)}
+                </Link>
+              </div>
+            </details>
             <button type="button" className="af-cm-close" onClick={onClose} aria-label={coreUiCopy('Close', language)}>
               <X size={18} aria-hidden />
             </button>
@@ -916,20 +862,20 @@ export function CommsDrawer({
             role="tablist"
             aria-label={m.commsDrawerChannels}
             onKeyDown={(event) => {
-              const current = TABS.findIndex((item) => item.id === tab)
-              const next = event.key === 'ArrowRight' ? (current + 1) % TABS.length
-                : event.key === 'ArrowLeft' ? (current - 1 + TABS.length) % TABS.length
+              const current = Math.max(0, CHAT_TABS.findIndex((item) => item.id === tab))
+              const next = event.key === 'ArrowRight' ? (current + 1) % CHAT_TABS.length
+                : event.key === 'ArrowLeft' ? (current - 1 + CHAT_TABS.length) % CHAT_TABS.length
                 : event.key === 'Home' ? 0
-                : event.key === 'End' ? TABS.length - 1
+                : event.key === 'End' ? CHAT_TABS.length - 1
                 : -1
               if (next < 0) return
               event.preventDefault()
-              setTab(TABS[next].id)
+              setTab(CHAT_TABS[next].id)
               const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')
               buttons[next]?.focus()
             }}
           >
-            {TABS.map((t) => {
+            {CHAT_TABS.map((t, index) => {
               const Icon = TAB_ICONS[t.id]
               /* Not on the tab you are already reading: that number is what you are looking at. */
               const badge = tab === t.id ? null : tabBadgeText(tabCounts?.[t.id])
@@ -939,13 +885,12 @@ export function CommsDrawer({
                   type="button"
                   role="tab"
                   aria-selected={tab === t.id}
-                  tabIndex={tab === t.id ? 0 : -1}
+                  tabIndex={tab === t.id || (tab === 'music' && index === 0) ? 0 : -1}
                   className="af-cm-tab"
                   data-tab={t.id}
                   data-on={tab === t.id}
                   onClick={() => setTab(t.id)}
-                  /* Music is icon-only (af-comms.css), so its tooltip names it rather than its audience. */
-                  title={coreUiCopy(t.id === 'music' ? t.label : t.audience, language)}
+                  title={coreUiCopy(t.audience, language)}
                   aria-label={badge ? `${coreUiCopy(t.label, language)}, ${badge} unread` : undefined}
                 >
                   <Icon size={14} aria-hidden />
@@ -1019,7 +964,7 @@ export function CommsDrawer({
         ) : tab === 'music' ? (
           <MusicPanel />
         ) : (
-          <DiscordPanel leagues={leagues} scopeId={scopeId} onScope={setScopeId} />
+          <DiscordPanel key={scopeId ?? 'choose-league'} leagues={leagues} scopeId={scopeId} onScope={setScopeId} />
         )}
 
         {/* Notification settings moved to the header's bell (2026-11-01); only the fine print is left here. */}

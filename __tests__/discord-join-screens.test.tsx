@@ -276,7 +276,7 @@ describe('the drawer’s Discord tab', () => {
     expect(screen.queryByRole('link', { name: /manage discord|set up discord/i })).toBeNull()
   })
 
-  it('with a channel too, the member gets Join and Open channel, and still no Manage', async () => {
+  it('opens the channel first and keeps the member invite in Discord details', async () => {
     openDrawer({
       botConfigured: true,
       isCommissioner: false,
@@ -286,6 +286,9 @@ describe('the drawer’s Discord tab', () => {
     })
     const panel = await screen.findByText(/#sunday-squad/)
     const scope = within(panel.closest('.af-cm-panel') as HTMLElement)
+    const disclosure = scope.getByText('Discord access and message sharing', { selector: 'summary' })
+    expect(disclosure.closest('details')?.open).toBe(false)
+    fireEvent.click(disclosure)
     expect(scope.getByRole('link', { name: /join the league discord/i }).getAttribute('href')).toBe(INVITE)
     expect(scope.getByRole('link', { name: /open channel/i })).toBeTruthy()
     expect(scope.queryByRole('link', { name: /manage discord/i })).toBeNull()
@@ -293,7 +296,7 @@ describe('the drawer’s Discord tab', () => {
 
   it('no invite stored: the member is told plainly, with no link to follow', async () => {
     openDrawer({ botConfigured: true, isCommissioner: false, missingPermissions: null, inviteUrl: null, channel: null })
-    expect(await screen.findByText(/No Discord yet for Sunday Squad/)).toBeTruthy()
+    expect(await screen.findByText('Your league has no Discord connection yet.')).toBeTruthy()
     expect(screen.queryByRole('link', { name: /join/i })).toBeNull()
   })
 })

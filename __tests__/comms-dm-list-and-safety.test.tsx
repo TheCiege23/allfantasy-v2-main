@@ -269,6 +269,9 @@ describe('Report and Block in the message actions', () => {
 async function openHuddle() {
   fireEvent.click(await renderList('group'))
   await screen.findByText('claiming the kicker')
+  const summary = document.querySelector('summary[aria-label="Conversation options"]')
+  if (!summary) throw new Error('missing conversation options')
+  fireEvent.click(summary)
 }
 
 describe('huddle header: members, add people, rename, leave', () => {
