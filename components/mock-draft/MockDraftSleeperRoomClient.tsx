@@ -3192,10 +3192,7 @@ export default function MockDraftSleeperRoomClient({
                               settings: { ...current.settings, scoring: event.target.value as DraftScoring },
                               teams: current.teams.map((team) => ({
                                 ...team,
-                                rosterNeeds: computeTeamNeeds(team, {
-                                  ...current.settings,
-                                  scoring: event.target.value as DraftScoring,
-                                }),
+                                rosterNeeds: computeTeamNeeds(team, current.settings),
                               })),
                             }
                           : current,
