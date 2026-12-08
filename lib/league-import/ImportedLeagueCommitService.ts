@@ -10,6 +10,7 @@ import { SETTINGS_SNAPSHOT_VERSION } from '@/lib/league-contract/types'
 import { readBackfillOutcome, backfillSettingsPatch } from '@/lib/league-import/backfillOutcome'
 import { holdStoredConceptWhenUnconfident, isDynastyForWrite, leagueTypeForUpdate } from '@/lib/league-import/leagueTypeWrite'
 import { resolveSeasonPlacement, seasonPlacementTeamIds } from '@/lib/league-import/seasonPlacement'
+import { completedImportSeasonFields } from '@/lib/season-recap/importedSeasonFields'
 import { IMPORT_COVERAGE_SETTINGS_KEY } from '@/lib/league-import/importCoverageSummary'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { clearLeagueTombstone, tombstoneKeyFor } from '@/lib/league-delete/leagueTombstones'
@@ -1669,6 +1670,7 @@ export async function persistImportedLeagueFromNormalization(
       championName: nameForTeamId(placementIds.championTeamId ?? undefined),
       runnerUpName: nameForTeamId(placementIds.runnerUpTeamId ?? undefined),
     })
+    const completed = completedImportSeasonFields(normalized, placementIds)
     await prisma.leagueSeason.upsert({
       where: {
         leagueId_season: { leagueId: league.id, season: seasonYearForRow },
@@ -1682,10 +1684,12 @@ export async function persistImportedLeagueFromNormalization(
         scoringFormat: normalized.scoring?.scoring_format ?? null,
         isDynasty: normalized.league.isDynasty,
         status: 'active',
+        ...completed,
       },
       update: {
         platformLeagueId: normalized.source.source_league_id,
         ...placement,
+        ...completed,
         teamCount: normalized.rosters.length || normalized.league.leagueSize,
         scoringFormat: normalized.scoring?.scoring_format ?? null,
         isDynasty: normalized.league.isDynasty,

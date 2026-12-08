@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
+import { seasonRecapChatMessageId } from '@/lib/season-recap/seasonRecapPresentation'
 import {
   CHIMMY_DISPLAY_NAME,
   CHIMMY_SERVER_KEYS,
@@ -44,9 +45,10 @@ import {
  *
  * SOMETIMES, NOT CONSTANTLY. At most `CHIMMY_DAILY_CAP` (4) moments per league per US-Eastern day,
  * counted by claiming one of four numbered day slots — also a primary-key insert, so the cap holds
- * under concurrency. Three kinds are EXEMPT and do not use a slot:
+ * under concurrency. These kinds are exempt and do not use a slot:
  *   - weekly awards: one scheduled post a week that the commissioner already controls with its own
  *     switch;
+ *   - season recap: one post after the final standings are confirmed;
  *   - a playoff story: one post per sealed playoff round, and the championship. A league must not lose
  *     its title story because four trades were carded that day;
  *   - a commissioner notice: the commissioner pressed "Send notice". The cap exists so Chimmy does not
@@ -70,7 +72,7 @@ import {
 export const CHIMMY_DAILY_CAP = 4
 
 /** Kinds that neither check nor spend a daily slot. */
-const CAP_EXEMPT_KINDS: ReadonlySet<ChimmyMomentKind> = new Set<ChimmyMomentKind>(['weekly_awards', 'playoff_story', 'commissioner_notice'])
+const CAP_EXEMPT_KINDS: ReadonlySet<ChimmyMomentKind> = new Set<ChimmyMomentKind>(['weekly_awards', 'season_recap', 'playoff_story', 'commissioner_notice'])
 
 const DEDUPE_PREFIX = 'chimmy-moment:v1:'
 const SLOT_PREFIX = 'chimmy-moment-slot:v1:'
@@ -228,7 +230,9 @@ export async function postChimmyMoment(input: PostChimmyMomentInput): Promise<Po
       held.push(slotKey)
     }
 
+    const recapId = kind === 'season_recap' ? seasonRecapChatMessageId(leagueId, dedupeKey) : undefined
     const created = await createLeagueChatMessage(leagueId, league.userId, text, {
+      ...(recapId ? { idempotencyKey: recapId } : {}),
       type: typeof input.messageType === 'string' && input.messageType.trim() ? input.messageType.trim() : 'system',
       metadata: {
         ...cleanCard(input.card),
@@ -238,6 +242,7 @@ export async function postChimmyMoment(input: PostChimmyMomentInput): Promise<Po
       },
     })
     if (!created?.id) {
+      if (recapId) return { posted: false, reason: 'duplicate' }
       await release(held)
       console.warn('[chimmyMoments] post failed', { kind, error: 'no_row' })
       return { posted: false, reason: 'error' }

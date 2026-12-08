@@ -309,6 +309,9 @@ export function MiniCommissionerHub({
                     >
                       {t('tournament.miniComm.openLeague')}
                     </Link>
+                    <Link href={`/league/${encodeURIComponent(row.leagueId)}?view=history`} className="text-[11px] font-semibold text-cyan-300 hover:underline">
+                      {t('seasonRecap.open')}
+                    </Link>
                   </div>
                   <button
                     type="button"

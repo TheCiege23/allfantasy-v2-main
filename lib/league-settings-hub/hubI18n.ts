@@ -1269,6 +1269,8 @@ const ES: Record<string, string> = {
   'More league settings': 'Más ajustes de la liga',
   'More commissioner settings': 'Más ajustes del comisionado',
   'Reports and history': 'Informes e historial',
+  'Season recaps': 'Resúmenes de temporada',
+  'See the final standings and season awards.': 'Consulta la clasificación y los premios de la temporada.',
   'What runs each week': 'Lo que funciona cada semana',
   'Recaps, disputes and activity': 'Resúmenes, disputas y actividad',
   'Things AllFantasy does for you each week. Turn any of them off.': 'Lo que AllFantasy hace por ti cada semana. Desactiva lo que quieras.',

@@ -20,6 +20,10 @@ export const SEASON_RECAP_CARD_AWARDS = [
   'runnerUp',
   'topSeed',
   'mostPointsFor',
+  'highestScoringPlayer',
+  'playerOfTheYear',
+  'managerOfTheYear',
+  'worstToFirst',
   'highestWeek',
   'biggestBlowout',
   'closestGame',
@@ -57,6 +61,10 @@ const LABELS: Record<SeasonRecapCardAward, Record<Lang, string>> = {
   runnerUp: { en: 'Runner-up', es: 'Subcampeón' },
   topSeed: { en: 'Regular-season top seed', es: 'Primer cabeza de serie' },
   mostPointsFor: { en: 'Most points for', es: 'Más puntos a favor' },
+  highestScoringPlayer: { en: 'Highest-scoring player', es: 'Jugador con más puntos' },
+  playerOfTheYear: { en: 'Player of the Year', es: 'Jugador del año' },
+  managerOfTheYear: { en: 'Manager of the Year', es: 'Mánager del año' },
+  worstToFirst: { en: 'Worst to first', es: 'Del último al primero' },
   highestWeek: { en: 'Highest single week', es: 'Mayor puntuación en una semana' },
   biggestBlowout: { en: 'Biggest blowout', es: 'Mayor paliza' },
   closestGame: { en: 'Closest game', es: 'Partido más ajustado' },
@@ -107,6 +115,30 @@ export function seasonRecapCardView(recap: SeasonRecap, award: SeasonRecapCardAw
     case 'mostPointsFor': {
       const t = recap.mostPointsFor
       return t ? view(t.name, `${pts(t.points)} pts`, es ? 'En toda la temporada' : 'Across the season') : null
+    }
+    case 'highestScoringPlayer': {
+      const player = recap.highestScoringPlayer
+      return player ? view(player.playerName, `${pts(player.points)} pts`, es ? 'Puntos como titular' : 'Points from starting lineups') : null
+    }
+    case 'playerOfTheYear': {
+      const player = recap.playerOfTheYear
+      return player ? view(player.playerName, String(player.weeksLed), es ? 'Periodos de puntuación liderados' : 'Scoring periods led') : null
+    }
+    case 'managerOfTheYear': {
+      const manager = recap.managerOfTheYear
+      if (!manager) return null
+      const basis = manager.basis === 'points'
+        ? (es ? 'Más puntos de la temporada regular' : 'Most regular-season points')
+        : (es ? 'Mejor récord de la temporada regular' : 'Best regular-season record')
+      return view(manager.managerName, null, `${manager.name} · ${basis}`)
+    }
+    case 'worstToFirst': {
+      const team = recap.worstToFirst
+      if (!team) return null
+      const detail = team.basis === 'regular'
+        ? (es ? 'Último puesto en la temporada regular anterior' : 'Last in the previous regular season')
+        : (es ? 'Último puesto la temporada pasada' : 'Last place last season')
+      return view(team.name, label('champion'), detail)
     }
     case 'highestWeek': {
       const t = recap.highestWeek

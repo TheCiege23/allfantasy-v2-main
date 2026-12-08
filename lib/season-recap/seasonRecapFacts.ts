@@ -35,6 +35,14 @@ export function buildSeasonRecapFacts(recap: SeasonRecap, leagueName?: string | 
   add('teamCount', recap.teamLines.length)
   add('championTeam', recap.champion?.name)
   add('runnerUpTeam', recap.runnerUp?.name)
+  add('worstToFirstTeam', recap.worstToFirst?.name)
+  add('worstToFirstBasis', recap.worstToFirst?.basis)
+  add('managerOfTheYear', recap.managerOfTheYear?.managerName)
+  add('managerAwardBasis', recap.managerOfTheYear?.basis)
+  add('highestScoringPlayer', recap.highestScoringPlayer?.playerName)
+  if (recap.highestScoringPlayer) add('highestScoringPlayerPoints', r1(recap.highestScoringPlayer.points))
+  add('playerOfTheYear', recap.playerOfTheYear?.playerName)
+  add('playerOfTheYearPeriodsLed', recap.playerOfTheYear?.weeksLed)
 
   if (recap.topSeed) {
     add('topSeedTeam', recap.topSeed.name)

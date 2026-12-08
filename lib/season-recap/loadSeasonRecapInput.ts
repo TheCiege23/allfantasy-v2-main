@@ -26,6 +26,9 @@ import { dailySportWeekForInstant } from '@/lib/season-week/dailySportSeasonStar
 import { nflWeekForDate } from '@/lib/import-os/season'
 import { PUBLIC_RECEIPT_SELECT, publicTradeDecisionReceipt } from '@/lib/league-trade-engine/tradeDecisionReceipt'
 import type { RecapPickup, RecapTrade, SeasonRecapInput } from './computeSeasonRecap'
+import { NATIVE_PLAYER_SCORE_SOURCE } from '@/lib/redraft/nativePlayerWeeklyScores'
+import { seasonPlayerHonors } from './seasonPlayerHonors'
+import { loadArchivedSeasonRecap } from './loadArchivedSeasonRecap'
 
 type Db = PrismaClient
 
@@ -91,13 +94,15 @@ export async function loadSeasonRecapInput(
       playoffSeeds: { select: { rosterId: true } },
     },
   })
-  if (!season) return null
+  if (!season) return loadArchivedSeasonRecap(db, leagueId, seasonYear, deps.now ?? new Date())
+  if (!['complete', 'completed'].includes(season.status)) return null
 
   const nameOf = (r: { teamName: string | null; ownerName: string }) => r.teamName?.trim() || r.ownerName
   const teams = season.rosters.map((r) => ({
     rosterId: r.id,
     name: nameOf(r),
     ownerId: r.ownerId ?? null,
+    managerName: r.ownerName?.trim() || null,
     wins: r.wins,
     losses: r.losses,
     ties: r.ties,
@@ -106,23 +111,31 @@ export async function loadSeasonRecapInput(
     playoffSeed: r.playoffSeed ?? null,
   }))
 
-  const regularGames = season.schedule
-    .filter((m) => m.awayRosterId && !m.isMedianMatchup && m.week < season.playoffStartWeek && ['final', 'completed', 'complete'].includes(String(m.status).toLowerCase()))
+  const regularMatchups = season.schedule.filter((m) => !m.isMedianMatchup && m.type === 'regular' && m.week < season.playoffStartWeek)
+  const finalized = regularMatchups.filter((m) => ['final', 'completed', 'complete'].includes(String(m.status).toLowerCase()))
+  let usesCategories = finalized.some((m) => Boolean(record(m.lineupSnapshots).categoryRecordMode))
+  const regularGames = finalized
+    .filter((m) => m.awayRosterId)
     .map((m) => ({ week: m.week, homeRosterId: m.homeRosterId, awayRosterId: m.awayRosterId!, homeScore: m.homeScore, awayScore: m.awayScore }))
 
   // ── Champion and finish order ──────────────────────────────────────────────
   const structure = record(season.playoffBracket?.structure)
   let championRosterId = typeof structure.championRosterId === 'string' ? structure.championRosterId : null
   let runnerUpRosterId = typeof structure.runnerUpRosterId === 'string' ? structure.runnerUpRosterId : null
-  const finishOrder = Array.isArray(structure.finalStandings)
+  let finishOrder = Array.isArray(structure.finalStandings)
     ? structure.finalStandings
         .map(record)
         .filter((r) => typeof r.rosterId === 'string' && typeof r.finish === 'number')
         .sort((a, b) => (a.finish as number) - (b.finish as number))
         .map((r) => r.rosterId as string)
     : null
-  const archive = await db.leagueSeason.findUnique({ where: { leagueId_season: { leagueId, season: seasonYear } }, select: { teamRecords: true } })
+  const archive = await db.leagueSeason.findUnique({ where: { leagueId_season: { leagueId, season: seasonYear } }, select: { teamRecords: true, scoringFormat: true } })
+  usesCategories ||= /roto|categor/i.test(archive?.scoringFormat ?? '')
   const archivedTeams = Array.isArray(archive?.teamRecords) ? archive.teamRecords.map(record) : []
+  if (!finishOrder?.length) {
+    const placed = archivedTeams.filter((row) => typeof row.rosterId === 'string' && typeof row.rank === 'number')
+    if (placed.length) finishOrder = placed.sort((a, b) => Number(a.rank) - Number(b.rank)).map((row) => String(row.rosterId))
+  }
   if (!championRosterId) {
     championRosterId = (archivedTeams.find((r) => r.isChampion === true)?.rosterId as string | undefined) ?? null
     runnerUpRosterId = runnerUpRosterId ?? ((archivedTeams.find((r) => r.isRunnerUp === true)?.rosterId as string | undefined) ?? null)
@@ -229,16 +242,45 @@ export async function loadSeasonRecapInput(
     pickups = null
   }
 
+  // Only finalized, league-scoped starter scores can substantiate player awards.
+  let playerHonors: SeasonRecapInput['playerHonors'] = null
+  if (!usesCategories && finalized.length && finalized.length === regularMatchups.length) {
+    const rosterIds = teams.map(({ rosterId }) => rosterId)
+    const scores = await db.leaguePlayerWeeklyScore.findMany({
+      where: { leagueId, source: NATIVE_PLAYER_SCORE_SOURCE, seasonYear, isStarter: true, isFinalized: true,
+        week: { in: [...new Set(finalized.map(({ week }) => week))] } },
+      select: { playerId: true, rosterId: true, week: true, points: true },
+    }).catch(() => [])
+    if (scores.length) {
+      const rosterPlayers = await db.redraftRosterPlayer.findMany({
+        where: { rosterId: { in: rosterIds }, playerId: { in: [...new Set(scores.map(({ playerId }) => playerId))] } },
+        select: { playerId: true, playerName: true }, orderBy: [{ addedAt: 'asc' }, { id: 'asc' }],
+      }).catch(() => [])
+      const names = new Map(rosterPlayers.filter((row) => row.playerName.trim()).map((row) => [row.playerId, row.playerName.trim()]))
+      const finals = finalized.flatMap((m) => [
+        { rosterId: m.homeRosterId, week: m.week, points: m.homeScore },
+        ...(m.awayRosterId ? [{ rosterId: m.awayRosterId, week: m.week, points: m.awayScore }] : []),
+      ])
+      playerHonors = seasonPlayerHonors(finals, scores, names)
+    }
+  }
+
   // ── Prior season ──────────────────────────────────────────────────────────
   const prior = await db.leagueSeason
     .findUnique({ where: { leagueId_season: { leagueId, season: seasonYear - 1 } }, select: { teamRecords: true } })
     .catch(() => null)
   let priorSeasonByOwnerId: SeasonRecapInput['priorSeasonByOwnerId'] = null
+  let priorLastPlaceOwnerId: string | null = null
   if (Array.isArray(prior?.teamRecords)) {
+    const priorTeams = prior.teamRecords.map(record)
+    const ranks = new Set(priorTeams.map((row) => row.rank))
+    const hasRankedField = priorTeams.length > 1 && ranks.size === priorTeams.length
+      && priorTeams.every((_, i) => ranks.has(i + 1))
     priorSeasonByOwnerId = {}
-    for (const r of (prior!.teamRecords as unknown[]).map(record)) {
+    for (const r of priorTeams) {
       const owner = typeof r.ownerId === 'string' ? r.ownerId : typeof r.managerUserId === 'string' ? r.managerUserId : null
       if (owner) priorSeasonByOwnerId[owner] = { wins: num(r.wins), losses: num(r.losses), ties: num(r.ties) }
+      if (hasRankedField && r.rank === priorTeams.length && owner && !/^(orphan-|open-slot-)/.test(owner)) priorLastPlaceOwnerId = owner
     }
   }
 
@@ -259,6 +301,9 @@ export async function loadSeasonRecapInput(
     unvaluedTradeCount,
     pickups,
     priorSeasonByOwnerId,
+    priorLastPlaceOwnerId,
+    usesCategories,
+    playerHonors,
     computedAt: (deps.now ?? new Date()).toISOString(),
   }
 }

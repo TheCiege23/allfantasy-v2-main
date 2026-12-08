@@ -172,22 +172,26 @@ export function SeasonRecapView({ leagueId, season }: Props) {
   const [recap, setRecap] = useState<SeasonRecap | null>(null)
   const [writeup, setWriteup] = useState<SeasonRecapWriteupView | null>(null)
   const [writeState, setWriteState] = useState<WriteupState>({ busy: false, error: null })
+  const [canPostToChat, setCanPostToChat] = useState(false)
+  const [postState, setPostState] = useState<'idle' | 'sending' | 'posted' | 'duplicate' | 'disabled' | 'error'>('idle')
   const [state, setState] = useState<'loading' | 'ready' | 'none' | 'error'>('loading')
   const endpoint = `/api/league/${encodeURIComponent(leagueId)}/season-history`
 
   useEffect(() => {
     let cancelled = false
     setState('loading')
+    setPostState('idle')
     fetch(`${endpoint}?season=${season}&view=recap&lang=${lang}`)
       .then(async (res) => {
         if (cancelled) return
         if (res.status === 404) return setState('none')
         if (!res.ok) return setState('error')
-        const body = (await res.json()) as { recap?: SeasonRecap; writeup?: SeasonRecapWriteupView | null }
+        const body = (await res.json()) as { recap?: SeasonRecap; writeup?: SeasonRecapWriteupView | null; canPostToChat?: boolean }
         if (cancelled) return
         if (!body.recap) return setState('none')
         setRecap(body.recap)
         setWriteup(body.writeup ?? null)
+        setCanPostToChat(body.canPostToChat === true)
         setState('ready')
       })
       .catch(() => !cancelled && setState('error'))
@@ -226,6 +230,20 @@ export function SeasonRecapView({ leagueId, season }: Props) {
     }
   }
 
+  const post = async () => {
+    setPostState('sending')
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ season, action: 'post_recap' }),
+      })
+      const result = await response.json()
+      setPostState(result.posted && response.ok ? 'posted' : result.reason === 'duplicate' || result.reason === 'disabled' ? result.reason : 'error')
+    } catch {
+      setPostState('error')
+    }
+  }
+
   if (state === 'loading') return <p className="mt-3 text-[12px] text-white/50">{t('seasonRecap.loading')}</p>
   if (state === 'none') return <p className="mt-3 text-[12px] text-white/50">{t('seasonRecap.none')}</p>
   if (state === 'error' || !recap) return <p className="mt-3 text-[12px] text-red-300/80">{t('seasonRecap.error')}</p>
@@ -243,6 +261,15 @@ export function SeasonRecapView({ leagueId, season }: Props) {
     <section className="mt-3 space-y-3" aria-label={t('seasonRecap.title', { season: recap.season })}>
       <h3 className="text-sm font-bold text-white">{t('seasonRecap.title', { season: recap.season })}</h3>
 
+      {canPostToChat ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="rounded-lg bg-cyan-400/90 px-3 py-1.5 text-[12px] font-bold text-slate-950 disabled:opacity-60"
+            onClick={post} disabled={['sending', 'posted', 'duplicate'].includes(postState)}>
+            {t('seasonRecap.chat.post')}
+          </button>
+          {postState !== 'idle' ? <span className="text-[12px] text-white/75" role="status">{t(`seasonRecap.chat.${postState}`)}</span> : null}
+        </div>
+      ) : null}
       <Writeup view={writeup} state={writeState} onWrite={write} t={t} />
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -254,6 +281,14 @@ export function SeasonRecapView({ leagueId, season }: Props) {
         {recap.mostPointsFor ? (
           <Award card={card('mostPointsFor')} label={t('seasonRecap.mostPointsFor')} value={recap.mostPointsFor.name} detail={t('seasonRecap.points', { points: pts(recap.mostPointsFor.points) })} />
         ) : null}
+        {recap.highestScoringPlayer ? <Award card={card('highestScoringPlayer')} label={t('seasonRecap.highestScoringPlayer')} value={recap.highestScoringPlayer.playerName}
+          detail={t('seasonRecap.starterPoints', { points: pts(recap.highestScoringPlayer.points) })} /> : null}
+        {recap.playerOfTheYear ? <Award card={card('playerOfTheYear')} label={t('seasonRecap.playerOfTheYear')} value={recap.playerOfTheYear.playerName}
+          detail={t('seasonRecap.periodsLed', { count: recap.playerOfTheYear.weeksLed })} /> : null}
+        {recap.managerOfTheYear ? <Award card={card('managerOfTheYear')} label={t('seasonRecap.managerOfTheYear')} value={recap.managerOfTheYear.managerName}
+          detail={t(`seasonRecap.managerBasis.${recap.managerOfTheYear.basis}`)} /> : null}
+        {recap.worstToFirst ? <Award card={card('worstToFirst')} label={t('seasonRecap.worstToFirst')} value={recap.worstToFirst.name}
+          detail={t(recap.worstToFirst.basis === 'regular' ? 'seasonRecap.worstToFirstRegular' : 'seasonRecap.worstToFirstDetail')} /> : null}
         {recap.highestWeek ? (
           <Award
             card={card('highestWeek')}

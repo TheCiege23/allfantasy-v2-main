@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import ShareChimmyAnswerButton, { isShareableChimmyAnswer } from '@/components/chat/ShareChimmyAnswerButton'
 import {
   useCallback,
@@ -33,6 +34,8 @@ import { readAnswerPolish } from '@/lib/chimmy/answerPolish'
 import { readSurvivorHostCard, type SurvivorHostCard } from '@/lib/core-app/survivorChatCard'
 import { survivorChatMessages } from '@/lib/core-app/messages/survivorChat'
 import { useMessages } from '@/components/i18n/useMessages'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { seasonRecapChatHref } from '@/lib/season-recap/seasonRecapPresentation'
 import {
   describeReactors,
   avatarToneFor,
@@ -294,6 +297,7 @@ export function ChatMessageList({
   eventKindFor,
   onShareChimmyAnswer,
 }: ChatMessageListProps) {
+  const { tInterpolate } = useOptionalLanguage()
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [timeFor, setTimeFor] = useState<string | null>(null)
@@ -471,6 +475,7 @@ export function ChatMessageList({
            * never "mine" — not even for the commissioner — whatever id the wire carries.
            */
           const chimmy = isChimmyAuthored(m.metadata)
+          const recapHref = seasonRecapChatHref(m.metadata)
           /* A Survivor host line (bridge-mirrored, Chimmy-marked) is drawn as an island card. Style only. */
           const svHost = chimmy ? readSurvivorHostCard(m.metadata) : null
           const speaker = svHost?.castawayName ?? CHIMMY_DISPLAY_NAME
@@ -686,6 +691,7 @@ export function ChatMessageList({
                       ) : shown ? (
                         <p className="af-cm-bubble-text">{renderMessageText(censorProfanity(shown))}</p>
                       ) : null}
+                      {recapHref ? <Link href={recapHref} className="af-cm-link">{tInterpolate('seasonRecap.open')}</Link> : null}
                       {rich ? renderRich(m) : null}
                       {onShareChimmyAnswer && !m.pending && isShareableChimmyAnswer(m.metadata) ? (
                         <ShareChimmyAnswerButton shared={typeof m.metadata?.sharedMessageId === 'string'} onShare={() => onShareChimmyAnswer(m)} />

@@ -775,11 +775,16 @@ export function LeagueShell({
     shouldUseMatchupPrimary,
     t,
   ])
-  const tabDefs = useMemo(() => withoutClosedTradeTabs(allTabDefs, bestBallNoTrades), [allTabDefs, bestBallNoTrades])
+  const historyRequested = (searchParams?.get('view') ?? searchParams?.get('tab'))?.trim().toLowerCase() === 'history'
+  const tabDefs = useMemo(() => {
+    const tabs = withoutClosedTradeTabs(allTabDefs, bestBallNoTrades)
+    if (!historyRequested || tabs.some((tab) => tab.id === 'history')) return tabs
+    return [...tabs, { id: 'history', label: 'History' }]
+  }, [allTabDefs, bestBallNoTrades, historyRequested])
   const tabIdSet = useMemo(() => new Set(tabDefs.map((tab) => tab.id)), [tabDefs])
   const nativeEntryTab = nativeWorkspace ? nativeLeagueLandingTab(tabDefs, nativeDraftDone, keeperSelectionOpen) : null
   const defaultTab = nativeEntryTab ?? tabDefs[0]?.id ?? 'draft'
-  const [activeTab, setActiveTab] = useState<string>(() => defaultTab)
+  const [activeTab, setActiveTab] = useState<string>(() => (historyRequested ? 'history' : defaultTab))
   // "Fine-tune your league" (Simplify Phase 2): opened from the Draft tab's door, shown in the Draft tab's place.
   const [fineTuneOpen, setFineTuneOpen] = useState(false)
   useEffect(() => {
@@ -1033,6 +1038,7 @@ export function LeagueShell({
       draft_intel: 'draft_intel',
       live_intel: 'draft_intel',
       legacy: 'legacy',
+      history: 'history',
       activity: 'activity',
       news: 'news',
       league_chat: 'league_chat',

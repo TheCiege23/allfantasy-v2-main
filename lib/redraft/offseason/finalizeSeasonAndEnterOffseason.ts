@@ -264,7 +264,7 @@ async function runSeasonHistoryEngines(leagueId: string, seasonYear: number, spo
 async function publishRecap(leagueId: string, seasonYear: number, notify: boolean): Promise<void> {
   try {
     const { publishSeasonRecap } = await import('@/lib/season-recap/seasonRecapService')
-    const out = await publishSeasonRecap(leagueId, seasonYear, { notify })
+    const out = await publishSeasonRecap(leagueId, seasonYear, { notify, chat: notify })
     if (!out.ok) console.warn('[finalize-season] season recap skipped', { leagueId, season: seasonYear, reason: out.reason })
   } catch (error) {
     console.warn('[finalize-season] season recap failed', { leagueId, season: seasonYear, error })

@@ -52,6 +52,7 @@ export const CHIMMY_SERVER_KEYS = ['chimmy', 'chimmyMoment', 'chimmyPrivateReply
  */
 const CHIMMY_MOMENT_KINDS = [
   'weekly_awards',
+  'season_recap',
   'playoff_story',
   'trade',
   'close_finish',
@@ -65,6 +66,7 @@ export type ChimmyMomentKind = (typeof CHIMMY_MOMENT_KINDS)[number]
 /** A short label drawn beside Chimmy's name. Never "AI" — the post is Chimmy's. */
 const CHIMMY_MOMENT_LABELS: Record<ChimmyMomentKind, string> = {
   weekly_awards: 'Weekly awards',
+  season_recap: 'Season recap',
   playoff_story: 'Playoff story',
   trade: 'Trade take',
   close_finish: 'Close finish',

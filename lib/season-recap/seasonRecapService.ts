@@ -22,12 +22,11 @@ import { prisma } from '@/lib/prisma'
 import { computeSeasonRecap, seasonRecapHeadline, SEASON_RECAP_VERSION, type SeasonRecap } from './computeSeasonRecap'
 import { loadSeasonRecapInput } from './loadSeasonRecapInput'
 
-export const SEASON_RECAP_STORY_TYPE = 'season_recap'
+import { seasonRecapChatMessageId, seasonRecapChatText, seasonRecapHref } from './seasonRecapPresentation'
 
-/** The league's History tab, opened on that season's recap (no new page: see the route note). */
-export function seasonRecapHref(leagueId: string, season: number): string {
-  return `/league/${encodeURIComponent(leagueId)}?view=history&recap=${season}`
-}
+export { seasonRecapHref } from './seasonRecapPresentation'
+
+export const SEASON_RECAP_STORY_TYPE = 'season_recap'
 
 function isRecap(value: unknown, leagueId: string, season: number): value is SeasonRecap {
   const v = value as Partial<SeasonRecap> | null
@@ -67,7 +66,7 @@ export type PublishSeasonRecapResult =
 export async function publishSeasonRecap(
   leagueId: string,
   season: number,
-  opts: { notify?: boolean; deps?: { notify?: (recap: SeasonRecap, userIds: string[]) => Promise<boolean> } } = {},
+  opts: { notify?: boolean; chat?: boolean; deps?: { notify?: (recap: SeasonRecap, userIds: string[]) => Promise<boolean> } } = {},
 ): Promise<PublishSeasonRecapResult> {
   const input = await loadSeasonRecapInput(leagueId, season)
   if (!input) return { ok: false, reason: 'season_not_found' }
@@ -93,7 +92,21 @@ export async function publishSeasonRecap(
     const userIds = [...new Set(input.teams.map((t) => t.ownerId).filter((id): id is string => !!id && !id.startsWith('orphan-') && !id.startsWith('open-slot-')))]
     notified = await (opts.deps?.notify ?? notifySeasonRecapReady)(recap, userIds).catch(() => false)
   }
+  if (opts.chat) await postSeasonRecapToChat(recap)
   return { ok: true, recap, created: !existing, notified }
+}
+
+export async function postSeasonRecapToChat(recap: SeasonRecap) {
+  const alreadyPosted = await prisma.leagueChatMessage.findUnique({
+    where: { id: seasonRecapChatMessageId(recap.leagueId, recap.season) },
+    select: { id: true },
+  })
+  if (alreadyPosted) return { posted: false, reason: 'duplicate' } as const
+  const { postChimmyMoment } = await import('@/lib/league-chat/chimmyMoments')
+  return postChimmyMoment({
+    leagueId: recap.leagueId, kind: 'season_recap', dedupeKey: String(recap.season),
+    text: seasonRecapChatText(recap), card: { seasonRecap: { leagueId: recap.leagueId, season: recap.season } },
+  })
 }
 
 /** "Your 2026 season recap is ready" to every member, once per league and season. */

@@ -10,11 +10,14 @@ const h = vi.hoisted(() => ({
   stored: null as unknown,
   create: vi.fn(),
   update: vi.fn(),
+  findMessage: vi.fn(async () => null as null | { id: string }),
+  postMoment: vi.fn(async () => ({ posted: true, messageId: 'chat-id' })),
   ingest: vi.fn(async () => ({ dispatched: true, sourceKey: 'k' })),
 }))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    leagueChatMessage: { findUnique: h.findMessage },
     leagueStoryline: {
       findFirst: vi.fn(async ({ select }: { select: Record<string, boolean> }) =>
         select.metadata ? (h.stored ? { metadata: h.stored } : null) : h.existing),
@@ -23,6 +26,7 @@ vi.mock('@/lib/prisma', () => ({
     },
   },
 }))
+vi.mock('@/lib/league-chat/chimmyMoments', () => ({ postChimmyMoment: h.postMoment }))
 vi.mock('@/lib/notification-engine', () => ({ ingest: h.ingest }))
 vi.mock('@/lib/season-recap/loadSeasonRecapInput', () => ({
   loadSeasonRecapInput: vi.fn(async (leagueId: string, season: number) =>
@@ -69,6 +73,19 @@ describe('publishSeasonRecap', () => {
     expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'story-1' } }))
     expect(h.create).not.toHaveBeenCalled()
     expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('publishes seasonal highlights only to the recap’s league and reuses its durable chat key', async () => {
+    await publishSeasonRecap('L', 2026, { notify: false, chat: true })
+    expect(h.findMessage).toHaveBeenCalledWith({ where: { id: 'season-recap:L:2026' }, select: { id: true } })
+    expect(h.postMoment).toHaveBeenCalledWith(expect.objectContaining({
+      leagueId: 'L', kind: 'season_recap', dedupeKey: '2026',
+      text: expect.stringContaining('**Champion** · Aces'),
+      card: { seasonRecap: { leagueId: 'L', season: 2026 } },
+    }))
+    h.findMessage.mockResolvedValueOnce({ id: 'already-posted' })
+    await publishSeasonRecap('L', 2026, { notify: false, chat: true })
+    expect(h.postMoment).toHaveBeenCalledTimes(1)
   })
 
   it('a season that does not exist stores nothing', async () => {

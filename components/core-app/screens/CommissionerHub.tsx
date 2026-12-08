@@ -685,6 +685,9 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
 
       <section className="af-ch-grp" aria-labelledby="ch-group-reports-and-history">
         <h2 className="af-ch-group" id="ch-group-reports-and-history">{t('Reports and history')}</h2>
+        <Link className="af-btn af-ch-step-link" href={`/league/${encodeURIComponent(league.id)}?view=history`}>
+          {t('View season recaps')}
+        </Link>
         {depthOpen && <HubOperations key={league.id + ':automationStatus'} leagueId={league.id} panel="automationStatus" />}
 
         {/* ── 7 · Charts (item 5) — large, so below the working sections ─── */}

@@ -8,6 +8,7 @@ import { getServerSession } from 'next-auth'
 import Link from 'next/link'
 import { authOptions } from '@/lib/auth'
 import { loadSeasonReportOverview } from '@/lib/tournament/seasonReportOverview'
+import { resolveActiveLeagueId } from '@/lib/commissioner-ui/resolveActiveLeagueId'
 
 export default async function ReportsPage() {
   const depth = await resolveCommissionerOsDepth()
@@ -15,14 +16,16 @@ export default async function ReportsPage() {
 
   const adapter = await getDecisionOSAdapter()
   const session = adapter.mode === 'live' ? await getServerSession(authOptions) : null
-  const [templatesResponse, historyResponse, tournamentReports] = await Promise.all([
+  const [templatesResponse, historyResponse, tournamentReports, leagueId] = await Promise.all([
     adapter.reports.getTemplates(), adapter.reports.getHistory(),
     session?.user?.id ? loadSeasonReportOverview(session.user.id).catch(() => null) : Promise.resolve([]),
+    session?.user?.id ? resolveActiveLeagueId() : Promise.resolve(null),
   ])
 
   return (
     <CommissionerPageContainer>
       <CommissionerFreeUntilNote access={depth} />
+      {leagueId ? <Link className="my-4 inline-block underline" href={`/league/${encodeURIComponent(leagueId)}?view=history`}>View season recaps</Link> : null}
       {tournamentReports === null && <p role="status">Tournament reports are temporarily unavailable.</p>}
       {!!tournamentReports?.length && <section className="my-4 space-y-2 rounded-xl border border-current/15 p-4" aria-label="Tournament reports">
         <h2 className="text-lg font-semibold">Tournament standings</h2>

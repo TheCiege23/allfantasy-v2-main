@@ -19,6 +19,7 @@
  */
 import type { Prisma } from '@prisma/client'
 import { resolveSeasonPlacement, seasonPlacementTeamIds } from '@/lib/league-import/seasonPlacement'
+import { completedImportSeasonFields } from '@/lib/season-recap/importedSeasonFields'
 import { prisma } from '@/lib/prisma'
 import { syncFantraxRedraftLineups } from './syncFantraxRedraftLineups'
 import { planSupersededTeams, SUPERSEDED_ARCHIVE_REASON, type LiveTeam, type SupersedePlan } from './supersededTeams'
@@ -290,6 +291,7 @@ async function applyLeagueState(
       championName: nameForTeamId(placementIds.championTeamId ?? undefined),
       runnerUpName: nameForTeamId(placementIds.runnerUpTeamId ?? undefined),
     })
+    const completed = completedImportSeasonFields(normalized, placementIds)
     await prisma.leagueSeason.upsert({
       where: { leagueId_season: { leagueId, season: seasonYear } } as never,
       create: {
@@ -300,10 +302,12 @@ async function applyLeagueState(
         scoringFormat: normalized.scoring?.scoring_format ?? null,
         isDynasty: normalized.league.isDynasty,
         status: 'active',
+        ...completed,
       },
       update: {
         platformLeagueId: normalized.source.source_league_id,
         ...placement,
+        ...completed,
         teamCount: normalized.rosters.length || normalized.league.leagueSize,
         scoringFormat: normalized.scoring?.scoring_format ?? null,
         isDynasty: normalized.league.isDynasty,
