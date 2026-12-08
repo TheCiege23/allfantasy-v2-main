@@ -1,3 +1,5 @@
+import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
+import { readPirateWeekAction } from '@/lib/pirate/service'
 import 'server-only'
 
 /**
@@ -93,9 +95,24 @@ export async function resolveLeagueIntelligenceGrounding(args: {
         id: leagueId,
         OR: [{ userId }, { teams: { some: { claimedByUserId: userId } } }],
       },
-      select: { name: true, platform: true, platformLeagueId: true, leagueType: true, settings: true },
+      select: { name: true, platform: true, platformLeagueId: true, leagueType: true, leagueVariant: true, settings: true },
     })
-    if (!league || league.platform !== 'sleeper' || !league.platformLeagueId) return null
+    if (!league) return null
+    if (['af', 'manual', 'allfantasy'].includes(league.platform) && isPirateLeague(league)) {
+      const rules = readPirateRules(league.settings)
+      const action = await withTimeout(readPirateWeekAction(leagueId, userId), 2500).catch(() => null)
+      const trade = { protected_only: 'Protected players may be exchanged during the active matchup.',
+        open: 'Ordinary trading is allowed subject to existing reservations.',
+        disabled: 'Voluntary trading is disabled.' }[rules.tradePolicy]
+      return [
+        `AllFantasy Pirate League. Weekly protections cover up to ${rules.protectionLimit} players from starters, bench or IR.`,
+        rules.claimTiming === 'before_matchup' ? 'The winner’s private ranked list is used after the result.' : 'The winner can choose a player after the matchup finalizes.',
+        trade,
+        rules.playoffClaims ? 'Championship bracket matchups can award steals.' : 'Playoff matchups do not award steals.',
+        action ? `Viewer action for week ${action.week}: ${action.label}. Deadline: ${action.deadline?.toISOString() ?? 'unverified'}.` : 'No current Pirate action was found for this viewer.',
+      ].join('\\n')
+    }
+    if (league.platform !== 'sleeper' || !league.platformLeagueId) return null
     const sid = league.platformLeagueId
 
     const context = await withTimeout(getLeagueContext(sid), 3000)

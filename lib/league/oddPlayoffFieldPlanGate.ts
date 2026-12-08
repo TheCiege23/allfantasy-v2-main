@@ -1,5 +1,5 @@
 /**
- * The AF Commissioner gate on an odd redraft playoff field, for routes that take a `playoffTeams`
+ * The AF Commissioner gate on an odd Redraft or Pirate playoff field, for routes that take a `playoffTeams`
  * override and build the bracket directly (POST /api/redraft/playoff-runtime, POST
  * /api/redraft/playoffs/generate).
  *
@@ -23,11 +23,11 @@ export async function refuseOddPlayoffFieldWithoutPlan(input: {
   if (requested == null || !Number.isFinite(requested)) return null
   const league = await prisma.league.findUnique({
     where: { id: input.leagueId },
-    select: { leagueType: true, playoffTeams: true },
+    select: { leagueType: true, leagueVariant: true, playoffTeams: true },
   })
   if (!league) return null // the route's own lookup reports a missing league
   if (requested === league.playoffTeams) return null
-  if (!oddPlayoffFieldNeedsAfCommissioner(league.leagueType, requested)) return null
+  if (!oddPlayoffFieldNeedsAfCommissioner(league.leagueType, requested, league.leagueVariant)) return null
 
   let planUser: { email: string | null; username: string | null } | null = null
   try {

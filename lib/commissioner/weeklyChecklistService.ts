@@ -1,3 +1,5 @@
+import { isPirateLeague } from '@/lib/pirate/rules'
+import { pirateWeekState } from '@/lib/pirate/service'
 import { prisma } from '@/lib/prisma'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
@@ -37,6 +39,7 @@ const COVERED_VARIANTS = new Set(['', 'redraft', 'keeper', 'dynasty', 'guillotin
 
 export function checklistFormat(league: FormatFields): ChecklistFormat | null {
   if (resolveWriteAuthority(league) !== 'NATIVE') return null
+  if (isPirateLeague(league)) return 'pirate'
   const type = String(league.leagueType ?? '').trim().toLowerCase()
   const variant = String(league.leagueVariant ?? '').trim().toLowerCase()
   if (!COVERED_TYPES.has(type) || !COVERED_VARIANTS.has(variant)) return null
@@ -208,7 +211,9 @@ export async function readWeeklyChecklist(leagueId: string, now = new Date()): P
     applies: true,
     week,
     format,
-    items: buildWeeklyChecklist(
+    items: [
+      ...(format === 'pirate' ? await readPirateChecklist(leagueId, now) : []),
+      ...buildWeeklyChecklist(
       {
         leagueId,
         week,
@@ -227,8 +232,55 @@ export async function readWeeklyChecklist(leagueId: string, now = new Date()): P
         chopTiebreak,
       },
       now,
-    ),
+      ),
+    ],
   }
+}
+
+async function readPirateChecklist(leagueId: string, now: Date): Promise<ChecklistItem[]> {
+  const state = await pirateWeekState(leagueId)
+  const href = `/league/${encodeURIComponent(leagueId)}?tab=pirate`
+  const [total, protectedTeams, pending, overdue, reversedScores] = await Promise.all([
+    prisma.redraftRoster.count({ where: { seasonId: state.season.id, isEliminated: false } }),
+    prisma.pirateProtectionSet.count({ where: { leagueId, seasonId: state.season.id, week: state.week, status: 'active' } }),
+    prisma.pirateClaim.count({ where: { leagueId, seasonId: state.season.id, status: { in: ['awaiting_selection', 'pending', 'countered', 'queued'] } } }),
+    prisma.pirateClaim.count({ where: { leagueId, seasonId: state.season.id, OR: [
+      { status: 'selection_expired' },
+      { status: { in: ['pending', 'countered'] }, deadlineAt: { lte: new Date(now.getTime() - 30 * 60_000) } },
+    ] } }),
+    prisma.pirateClaim.findMany({
+      where: { leagueId, seasonId: state.season.id, status: 'transferred' },
+      select: { winnerRosterId: true,
+        matchup: { select: { status: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true } },
+        playoffMatchup: { select: { status: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true } },
+      },
+    }),
+  ])
+  const reversals = reversedScores.filter((row) => {
+    const matchup = row.matchup ?? row.playoffMatchup
+    if (!matchup || matchup.status !== 'final' || matchup.homeScore == null || matchup.awayScore == null) return false
+    const winner = matchup.homeScore === matchup.awayScore ? null
+      : matchup.homeScore > matchup.awayScore ? matchup.homeRosterId : matchup.awayRosterId
+    return winner !== row.winnerRosterId
+  }).length
+  const items: ChecklistItem[] = [{
+    id: 'pirate_claims', href, status: pending ? 'heads_up' : 'done',
+    title: { en: 'Pirate claims', es: 'Reclamos piratas' },
+    detail: { en: `${pending} awaiting a manager or automatic transfer.`, es: `${pending} en espera de un mánager o de un traspaso automático.` },
+  }]
+  if (state.enabled) items.unshift({
+    id: 'pirate_protections', href, status: state.lockAt ? protectedTeams >= total ? 'done' : 'heads_up' : 'todo',
+    title: { en: `Week ${state.week} protections`, es: `Protecciones de la semana ${state.week}` },
+    detail: state.lockAt
+      ? { en: `${protectedTeams} of ${total} teams saved a protection list.`, es: `${protectedTeams} de ${total} equipos guardaron sus protecciones.` }
+      : { en: 'The scoring schedule is missing. Confirm it before the protection deadline.', es: 'Falta el calendario. Confírmalo antes de la fecha límite de protección.' },
+  })
+  if (overdue || reversals) items.push({
+    id: 'pirate_review', href, status: 'todo',
+    title: { en: 'Review Pirate exceptions', es: 'Revisa las excepciones piratas' },
+    detail: { en: `${overdue} overdue claims and ${reversals} score correction reversals to review.`, es: `${overdue} reclamos vencidos y ${reversals} correcciones de resultados por revisar.` },
+  })
+  return items
 }
 
 const ZOMBIE_VARIANT = 'zombie'

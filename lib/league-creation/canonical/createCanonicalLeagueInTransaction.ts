@@ -1,3 +1,5 @@
+import { pirateBaseFromSetup, PIRATE_TEAM_COUNT_OPTIONS } from '@/lib/pirate/creation'
+import { isPirateProtectionLimit, readPirateRules } from '@/lib/pirate/rules'
 import { LEAGUE_LOCAL_WAIVER_CLEAR_KEY, defaultLocalWaiverClear, engineScheduleFromLocalClear } from '@/lib/waivers/leagueLocalWaiverClock'
 import { isSurvivorReleaseConcept, isSurvivorReleaseRestricted, SURVIVOR_RESERVED_RELEASE_SETTING } from '@/lib/survivor/reservedRelease'
 import { careerXpLevel, decideCareerJoin } from '@/lib/league-join/careerJoinGate'
@@ -218,6 +220,16 @@ export async function createCanonicalLeagueInTransaction(
 
   const resolution = engine.formatResolution
   const formatId = engine.leagueFormatId as LeagueFormatId
+  const pirateBase = formatId === 'pirate' ? pirateBaseFromSetup(body.conceptSetup?.pirate) : null
+  const storedLeagueType = pirateBase && pirateBase !== 'redraft' ? pirateBase : formatId
+  if (pirateBase) {
+    if (!PIRATE_TEAM_COUNT_OPTIONS[sport].includes(body.teamCount)) throw new Error('This team count is outside the Pirate range for the selected sport.')
+    const selected = body.conceptSetup?.pirate
+    if (selected && typeof selected === 'object' && 'protectionLimit' in selected &&
+        !isPirateProtectionLimit(Number(selected.protectionLimit))) {
+      throw new Error('Choose a Pirate protection limit from 2 to 5.')
+    }
+  }
   const draftDefaults = resolution.draftDefaults
   const waiverDefaults = resolution.waiverDefaults as {
     waiver_type: string
@@ -234,12 +246,15 @@ export async function createCanonicalLeagueInTransaction(
   const isOffline = body.draftType.toLowerCase() === 'offline'
   const isAuto = body.draftType.toLowerCase() === 'auto'
   const bestBallSettings =
-    formatId === 'best_ball'
+    storedLeagueType === 'best_ball'
       ? normalizeBestBallSettings({
           newLeague: true,
           teamCount: body.teamCount,
           sport,
-          conceptSetup: (body.conceptSetup ?? null) as Record<string, unknown> | null,
+          conceptSetup: pirateBase === 'best_ball'
+            ? { bestBall: { scoringPeriod: 'weekly', matchupFormat: 'h2h', playoffFormat: 'bracket',
+                contestStructure: 'season_long', tradesEnabled: true, waiversEnabled: true, tournamentEnabled: false } }
+            : (body.conceptSetup ?? null) as Record<string, unknown> | null,
           draftType: body.draftType,
           timezone: body.timezone ?? null,
           language: body.language ?? null,
@@ -260,7 +275,7 @@ export async function createCanonicalLeagueInTransaction(
   }
   const foundationDefaults = getFoundationLeagueDefaults({
     sport,
-    format: formatId,
+    format: storedLeagueType,
     draftType: body.draftType,
     managerCount: body.teamCount,
     scoringPreset: body.scoringPreset,
@@ -389,8 +404,8 @@ export async function createCanonicalLeagueInTransaction(
     scoring_mode: foundationDefaults.scoringSettings.scoringMode ?? 'points',
     category_preset_id: foundationDefaults.scoringSettings.categoryPresetId ?? null,
     category_record_mode: foundationDefaults.scoringSettings.categoryRecordMode ?? 'most',
-    league_type: formatId,
-    leagueType: formatId,
+    league_type: storedLeagueType,
+    leagueType: storedLeagueType,
     sport_type: sport,
     trade_review_mode: tradeReview,
     requested_draft_type: body.draftType,
@@ -441,7 +456,7 @@ export async function createCanonicalLeagueInTransaction(
     },
     soccer_pipeline: sport === 'SOCCER' ? soccerPipeline : undefined,
     canonical_creation_source: 'post_api_leagues_v1',
-    ...(formatId === 'pirate' ? { conceptSetup: { pirate: (body.conceptSetup?.pirate ?? {}) as Record<string, unknown> } } : {}),
+    ...(pirateBase ? { conceptSetup: { pirate: { ...readPirateRules({ conceptSetup: body.conceptSetup }), baseFormat: pirateBase, weeklyCommissionerSummary: false } } } : {}),
     constitution_request: {
       requestedAt: new Date().toISOString(),
       notes: '',
@@ -492,7 +507,7 @@ export async function createCanonicalLeagueInTransaction(
     }
   }
   const keeperBootstrap =
-    formatId === 'keeper'
+    storedLeagueType === 'keeper'
       ? mapKeeperCreationFromWizard({
           draftType: body.draftType,
           sport,
@@ -695,11 +710,11 @@ export async function createCanonicalLeagueInTransaction(
    * Keeper leagues play the same season and get the same field, start week and one shape.
    */
   const redraftShape =
-    (formatId === 'redraft' || formatId === 'keeper') && scoringMode !== 'roto'
+    (formatId === 'redraft' || formatId === 'keeper' || (pirateBase && pirateBase !== 'best_ball')) && scoringMode !== 'roto'
       ? redraftPlayoffShapeFor({
           sport,
           leagueSize: managerCount,
-          leagueType: formatId,
+          leagueType: pirateBase === 'redraft' ? 'redraft' : storedLeagueType,
           weeksPerRound: readNumber(playoffSettings, 'playoffWeeksPerRound', 1),
           championshipLength: readChampionshipLength(mergedSettings),
         })
@@ -766,7 +781,7 @@ export async function createCanonicalLeagueInTransaction(
       season: seasonYear,
       leagueSize: managerCount,
       sport,
-      leagueType: formatId,
+      leagueType: storedLeagueType,
       /*
        * ⚠ THE LEAGUE ROW CARRIES ITS OWN COPY OF THE WAIVER TYPE, AND IT DEFAULTS TO "rolling".
        * The engine reads `leagueWaiverSettings` (written below from `waiverDefaults`), but the
@@ -897,7 +912,7 @@ export async function createCanonicalLeagueInTransaction(
             guillotineFinalStageScoring: 'cumulative',
           }
         : {}),
-      ...leagueModeColumns(formatId),
+      ...leagueModeColumns(storedLeagueType),
       ...(formatId === 'survivor' ? { ...buildSurvivorLeagueColumnPatch(normalizeSurvivorFoundationSettings(mergedSettings)), leagueVariant: 'survivor', survivorPhase: 'pre_draft' } : {}),
     },
   })

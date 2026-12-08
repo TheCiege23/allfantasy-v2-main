@@ -2,6 +2,7 @@ import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { PirateHome } from '@/components/pirate/PirateHome'
+import { pirateState } from '@/app/e2e/pirate-league/fixtures'
 
 afterEach(() => {
   cleanup()
@@ -9,6 +10,52 @@ afterEach(() => {
 })
 
 describe('Pirate Deck', () => {
+  it.each(['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'])(
+    'shows only the selected scoring period and uses sport-scoped artwork for %s',
+    async (sport) => {
+      const dashboard = pirateState('winner')
+      const headshot = 'https://example.test/portrait.jpg'
+      const logo = 'https://example.test/team.png'
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          ...dashboard,
+          league: { ...dashboard.league, sport },
+          claimEligibility: { c1: ['q3'] },
+          playerPresentation: {
+            q3: { playerId: 'q3', playerName: 'Breece Hall', team: 'NYJ', position: 'RB',
+              headshotUrl: headshot, teamLogoUrl: logo,
+              weeks: { 6: { points: 0, stats: ['Recorded result'] }, 5: { points: 200, stats: [] } },
+            },
+          },
+        }),
+      }))
+      render(<PirateHome leagueId="league" isCommissioner={false} />)
+      fireEvent.change(await screen.findByLabelText('Player to claim'), { target: { value: 'q3' } })
+      expect(screen.getByText('Week 6 · 0 pts · Recorded result')).toBeTruthy()
+      expect(screen.queryByText(/200 pts/)).toBeNull()
+      expect(document.querySelector('img[src="' + headshot + '"]')).toBeTruthy()
+      expect(document.querySelector('img[src="' + logo + '"]')).toBeTruthy()
+    },
+  )
+  it('shows the saved private ranking and submits the manager’s new order', async () => {
+    const dashboard = {
+      ...pirateState('quiet'),
+      advanceClaim: { opponentId: 'r-rival', playerIds: ['q3', 'q1'] },
+    }
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => dashboard })
+    vi.stubGlobal('fetch', fetch)
+    render(<PirateHome leagueId="league" isCommissioner={false} />)
+    expect(await screen.findByText('1. Breece Hall')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move up' })[1]!)
+    expect(screen.getByText('1. Lamar Jackson')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save private picks' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/leagues/league/pirate/protections', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ action: 'rank_claim', rosterId: 'r-mine', week: 7, playerIds: ['q1', 'q3'] }),
+    })))
+  })
+
   it.each([null, 'Bench Player', 'joint'])('shows commissioner recovery and the exact verified pickup option (drop: %s)', async (dropPlayerName) => {
     const joint = dropPlayerName === 'joint'
     const dashboard = {

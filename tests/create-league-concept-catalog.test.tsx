@@ -51,21 +51,13 @@ describe('league creation concept choices', () => {
 
     expect(screen.getByTestId('g30-league-type-redraft')).toBeTruthy()
     expect(screen.queryByTestId('g30-league-type-idp')).toBeNull()
-    // Guilly runs in all seven sports since 2026-12-02; Pirate (NFL/NBA/MLB/NHL) is still not offered for Soccer.
     expect(screen.getByTestId('g30-league-type-guillotine')).toBeTruthy()
-    expect(screen.queryByTestId('g30-league-type-pirate')).toBeNull()
+    expect(screen.getByTestId('g30-league-type-pirate')).toBeTruthy()
   })
 
-  it('offers Pirate creation for each supported sport and hides it elsewhere', () => {
-    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL'] as const) {
-      const { unmount } = render(
-        <LeagueBasicsStep state={{ ...DEFAULT_V2_STATE, sport }} onChange={vi.fn()} fieldErrors={null} />,
-      )
-      expect(screen.getByTestId('g30-league-type-pirate')).toBeTruthy()
-      unmount()
-    }
-    render(<LeagueBasicsStep state={{ ...DEFAULT_V2_STATE, sport: 'SOCCER' }} onChange={vi.fn()} fieldErrors={null} />)
-    expect(screen.queryByTestId('g30-league-type-pirate')).toBeNull()
+  it.each(['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'] as const)('offers Pirate creation for %s', (sport) => {
+    render(<LeagueBasicsStep state={{ ...DEFAULT_V2_STATE, sport }} onChange={vi.fn()} fieldErrors={null} />)
+    expect(screen.getByTestId('g30-league-type-pirate')).toBeTruthy()
   })
 })
 

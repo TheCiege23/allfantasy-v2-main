@@ -474,3 +474,21 @@
 .nl-pc-tabs svg{display:none}
 .nl-workspace .nl-topbar{gap:12px}
 @media(max-width:1439px){.nl-topbar>.nl-chip{display:none}}
+
+/* Keep the Pirate workspace inside the usable display segments. The native
+   league shell has its own grid and does not inherit Core's hinged layout. */
+@media (horizontal-viewport-segments: 2) {
+  .af-core.nl-workspace[data-pirate=true]:not(.nl-embedded) {
+    display: grid;
+    grid-template-columns:
+      env(viewport-segment-width 0 0, 50vw)
+      max(0px, calc(env(viewport-segment-left 1 0, 50vw) - env(viewport-segment-right 0 0, 50vw)))
+      minmax(0, env(viewport-segment-width 1 0, 50vw));
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .nl-workspace[data-pirate=true] > .nl-rail { grid-area: 1 / 1 / -1 / 2; max-inline-size: 300px; }
+  .nl-workspace[data-pirate=true] > .nl-main { grid-area: 2 / 3 / 3 / 4; }
+  .nl-workspace[data-pirate=true] > .nl-mobile-top { grid-area: 1 / 3 / 2 / 4; }
+  .nl-workspace[data-pirate=true] > .nl-bottom-nav { grid-area: 3 / 3 / 4 / 4; }
+  .nl-workspace[data-pirate=true] .nl-content { padding-inline: 12px; }
+}

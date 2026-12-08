@@ -72,6 +72,6 @@ export function oddTeamGateLeagueWord(leagueType: string | null | undefined): st
 }
 
 /** Redraft playoff fields of an odd size need AF Commissioner (owner, 2026-11-25). */
-export function oddPlayoffFieldNeedsAfCommissioner(leagueType: string | null | undefined, playoffTeams: number): boolean {
-  return String(leagueType ?? '').toLowerCase() === 'redraft' && isOddTeamCount(playoffTeams)
+export function oddPlayoffFieldNeedsAfCommissioner(leagueType: string | null | undefined, playoffTeams: number, leagueVariant?: string | null): boolean {
+  return (['redraft', 'pirate'].includes(String(leagueType ?? '').toLowerCase()) || leagueVariant === 'pirate') && isOddTeamCount(playoffTeams)
 }

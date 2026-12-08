@@ -1,3 +1,8 @@
+import { isPirateNativeBaseFormat } from '@/lib/pirate/creation'
+import { normalizeBestBallSettings } from '@/lib/bestball/rules'
+import { mapKeeperCreationFromWizard } from '@/lib/keeper/mapKeeperCreationFromWizard'
+import { structuralPatchRefusal } from '@/lib/league/structuralSettingsLock'
+import { pirateCommissionerPlan, readPirateCommissionerReport } from '@/lib/pirate/commissionerReport'
 import { NextResponse, type NextRequest } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { getServerSession } from 'next-auth'
@@ -5,8 +10,9 @@ import { authOptions } from '@/lib/auth'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { assertLeagueCommissioner } from '@/lib/league/league-access'
 import { prisma } from '@/lib/prisma'
-import { getPirateDashboard, seedPirateClaims } from '@/lib/pirate/service'
-import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
+import { toPrismaJsonInput } from '@/lib/prisma-json'
+import { getPirateDashboard, readPirateWeekAction, seedPirateClaims } from '@/lib/pirate/service'
+import { isPirateClaimTiming, isPirateLeague, isPirateProtectionLimit, isPirateTradePolicy, readPirateRules } from '@/lib/pirate/rules'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 
 export const dynamic = 'force-dynamic'
@@ -23,13 +29,46 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ leagueId: s
   const access = await resolveLeagueMembership(leagueId, actor)
   if (!access.ok) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   try {
-    if (req.nextUrl.searchParams.get('view') === 'rules') {
+    const view = req.nextUrl.searchParams.get('view')
+    if (view === 'commissioner_report') {
+      const gate = await assertLeagueCommissioner(leagueId, actor, 'league')
+      if (!gate.ok) return NextResponse.json({ error: 'Commissioner access required.' }, { status: gate.status })
+      if (!isPirateLeague(gate.league)) return NextResponse.json({ error: 'Pirate League not found.' }, { status: 404 })
+      if (!await pirateCommissionerPlan(prisma, actor)) return NextResponse.json({ error: 'AF Commissioner is required for Pirate reports.' }, { status: 403 })
+      const requested = req.nextUrl.searchParams.get('protections')
+      const limit = requested == null ? readPirateRules(gate.league.settings).protectionLimit : Number(requested)
+      if (requested != null && !isPirateProtectionLimit(limit)) {
+        return NextResponse.json({ error: 'Choose 2 to 5 protections to preview.' }, { status: 400 })
+      }
+      return NextResponse.json(await readPirateCommissionerReport(prisma, leagueId, limit))
+    }
+    if (view === 'week') {
       const league = await prisma.league.findUnique({
-        where: { id: leagueId },
-        select: { leagueType: true, leagueVariant: true, settings: true },
+        where: { id: leagueId }, select: { season: true, leagueType: true, leagueVariant: true },
       })
       if (!league || !isPirateLeague(league)) return NextResponse.json({ error: 'Pirate League not found.' }, { status: 404 })
-      return NextResponse.json({ rules: readPirateRules(league.settings) })
+      const [previousChampion, action] = await Promise.all([
+        prisma.leagueSeason.findFirst({
+          where: { leagueId, championName: { not: null }, ...(league.season ? { season: { lt: league.season } } : {}) },
+          orderBy: { season: 'desc' }, select: { season: true, championName: true },
+        }),
+        readPirateWeekAction(leagueId, actor),
+      ])
+      return NextResponse.json({ previousChampion, action })
+    }
+    if (view === 'rules') {
+      const league = await prisma.league.findUnique({
+        where: { id: leagueId },
+        select: { leagueType: true, leagueVariant: true, settings: true, lifecycleState: true },
+      })
+      if (!league || !isPirateLeague(league)) return NextResponse.json({ error: 'Pirate League not found.' }, { status: 404 })
+      return NextResponse.json({
+        rules: readPirateRules(league.settings),
+        ...(league.lifecycleState ? {
+          baseFormat: isPirateNativeBaseFormat(league.leagueType) ? league.leagueType : 'redraft',
+          canChangeBase: league.lifecycleState === 'setup',
+        } : {}),
+      })
     }
     await seedPirateClaims(leagueId)
     return NextResponse.json(await getPirateDashboard(leagueId, actor))
@@ -53,12 +92,19 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
   const claimHours = body.claimHours == null ? current.claimHours : Number(body.claimHours)
   const selectionHours = body.selectionHours == null ? current.selectionHours : Number(body.selectionHours)
   const overflowGraceHours = body.overflowGraceHours == null ? current.overflowGraceHours : Number(body.overflowGraceHours)
-  if (!Number.isInteger(protectionLimit) || protectionLimit < 1 || protectionLimit > 10 ||
+  if (!isPirateProtectionLimit(protectionLimit, current.protectionLimit) ||
       !Number.isInteger(claimHours) || claimHours < 1 || claimHours > 72 ||
       !Number.isInteger(selectionHours) || selectionHours < 1 || selectionHours > 72 ||
       !Number.isInteger(overflowGraceHours) || overflowGraceHours < 0 || overflowGraceHours > 72 ||
-      (body.playoffClaims != null && typeof body.playoffClaims !== 'boolean')) {
+      (body.playoffClaims != null && typeof body.playoffClaims !== 'boolean') ||
+      (body.tradePolicy != null && !isPirateTradePolicy(body.tradePolicy)) ||
+      (body.claimTiming != null && !isPirateClaimTiming(body.claimTiming)) ||
+      ['forfeitIllegalLineup', 'recoveryProtection', 'stolenPlayersCanBeKept', 'weeklyCommissionerSummary'].some((field) => body[field] != null && typeof body[field] !== 'boolean')) {
     return NextResponse.json({ error: 'Invalid Pirate League settings' }, { status: 400 })
+  }
+  if (body.weeklyCommissionerSummary === true && !current.weeklyCommissionerSummary &&
+      !await pirateCommissionerPlan(prisma, actor)) {
+    return NextResponse.json({ error: 'AF Commissioner is required for weekly Pirate summaries.' }, { status: 403 })
   }
   const settings = gate.league.settings && typeof gate.league.settings === 'object' && !Array.isArray(gate.league.settings)
     ? gate.league.settings as Record<string, unknown> : {}
@@ -68,12 +114,56 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
     ? conceptRules.extensions as Record<string, unknown> : {}
   const pirate = {
     protectionLimit, claimHours, selectionHours, overflowGraceHours,
-    playoffClaims: body.playoffClaims == null ? current.playoffClaims : body.playoffClaims,
+    playoffClaims: typeof body.playoffClaims === 'boolean' ? body.playoffClaims : current.playoffClaims,
+    tradePolicy: isPirateTradePolicy(body.tradePolicy) ? body.tradePolicy : current.tradePolicy,
+    claimTiming: isPirateClaimTiming(body.claimTiming) ? body.claimTiming : current.claimTiming,
+    recoveryProtection: typeof body.recoveryProtection === 'boolean' ? body.recoveryProtection : current.recoveryProtection,
+    stolenPlayersCanBeKept: typeof body.stolenPlayersCanBeKept === 'boolean' ? body.stolenPlayersCanBeKept : current.stolenPlayersCanBeKept,
+    weeklyCommissionerSummary: typeof body.weeklyCommissionerSummary === 'boolean' ? body.weeklyCommissionerSummary : current.weeklyCommissionerSummary,
+    forfeitIllegalLineup: typeof body.forfeitIllegalLineup === 'boolean' ? body.forfeitIllegalLineup : current.forfeitIllegalLineup,
   }
-  await prisma.league.update({
-    where: { id: leagueId },
-    data: { settings: { ...settings, conceptRules: { ...conceptRules, extensions: { ...extensions, pirate } } } as Prisma.InputJsonValue },
-  })
-  await logFormatRulesChange({ leagueId, userId: actor, format: 'pirate', fields: Object.keys(body).filter((k) => k in pirate) })
-  return NextResponse.json({ rules: pirate })
+  const previousBase = isPirateNativeBaseFormat(gate.league.leagueType) ? gate.league.leagueType : 'redraft'
+  if (body.baseFormat != null && !isPirateNativeBaseFormat(body.baseFormat)) {
+    return NextResponse.json({ error: 'Choose Pirate Redraft, Best Ball, or Keeper.' }, { status: 400 })
+  }
+  const baseFormat = isPirateNativeBaseFormat(body.baseFormat) ? body.baseFormat : previousBase
+  const revised = { ...settings, conceptRules: { ...conceptRules, extensions: { ...extensions, pirate } } }
+  if (baseFormat !== previousBase) {
+    const leagueType = baseFormat === 'redraft' ? 'pirate' : baseFormat
+    const locked = await structuralPatchRefusal(leagueId, { leagueType }, gate.league)
+    if (locked) return NextResponse.json({ error: 'Pirate format can change before the first draft starts.' }, { status: 409 })
+    const draft = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: { createdAt: 'desc' }, select: { draftType: true } })
+    const draftType = draft?.draftType ?? 'snake'
+    const keeper = baseFormat === 'keeper'
+      ? mapKeeperCreationFromWizard({ draftType, sport: gate.league.sport, settings: revised })
+      : null
+    const bestBall = baseFormat === 'best_ball' ? normalizeBestBallSettings({
+      sport: gate.league.sport, teamCount: gate.league.leagueSize ?? 12, draftType, newLeague: true,
+      conceptSetup: { bestBall: {
+        scoringPeriod: 'weekly', matchupFormat: 'h2h', playoffFormat: 'bracket', contestStructure: 'season_long',
+        tradesEnabled: true, waiversEnabled: true, tournamentEnabled: false,
+      } },
+    }) : null
+    const setup = settings.conceptSetup && typeof settings.conceptSetup === 'object' && !Array.isArray(settings.conceptSetup)
+      ? settings.conceptSetup as Record<string, unknown> : {}
+    const stored = { ...revised, leagueType, best_ball_settings: bestBall,
+      conceptSetup: { ...setup, pirate: { ...pirate, baseFormat } } }
+    await prisma.$transaction(async (tx) => {
+      await tx.league.update({
+        where: { id: leagueId },
+        data: { ...(keeper?.league ?? { keeperCount: 0 }), leagueType, bestBallMode: Boolean(bestBall),
+          bestBallVariant: bestBall ? 'standard' : null, bbScoringPeriod: bestBall?.scoringPeriod ?? null,
+          bbMatchupFormat: bestBall?.matchupFormat ?? null, bbTradesEnabled: bestBall?.tradesEnabled,
+          bbWaiversEnabled: bestBall?.waiversEnabled, bbFaEnabled: bestBall?.waiversEnabled,
+          leagueVariant: 'pirate', settings: stored as Prisma.InputJsonValue },
+      })
+      await tx.draftSession.updateMany({ where: { leagueId, status: { in: ['pre_draft', 'configuring', 'configured'] } },
+        data: { keeperConfig: keeper ? toPrismaJsonInput(keeper.draftKeeperConfig) : Prisma.DbNull },
+      })
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+  } else {
+    await prisma.league.update({ where: { id: leagueId }, data: { settings: revised as Prisma.InputJsonValue } })
+  }
+  await logFormatRulesChange({ leagueId, userId: actor, format: 'pirate', fields: Object.keys(body).filter((k) => k in pirate || k === 'baseFormat') })
+  return NextResponse.json({ rules: pirate, baseFormat, canChangeBase: gate.league.lifecycleState === 'setup' })
 }

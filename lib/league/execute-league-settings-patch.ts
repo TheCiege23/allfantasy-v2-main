@@ -458,7 +458,7 @@ export async function executeLeagueSettingsPatch(
   // knowing reversal of the Oct 15 "brackets are free" rule (lib/league/oddTeamLeagues.ts). The
   // bracket engine still builds any field (pad to a power of two, byes to top seeds); this gates
   // only CHOOSING a new odd field, so a league keeps a size it already has.
-  if (body.playoffTeams != null && oddPlayoffFieldNeedsAfCommissioner(league.leagueType, Number(body.playoffTeams)) &&
+  if (body.playoffTeams != null && oddPlayoffFieldNeedsAfCommissioner(league.leagueType, Number(body.playoffTeams), league.leagueVariant) &&
       Number(body.playoffTeams) !== league.playoffTeams && !hasSub) {
     return NextResponse.json(
       {

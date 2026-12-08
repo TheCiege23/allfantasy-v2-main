@@ -134,10 +134,10 @@ async function deliver(row: OutboxRow): Promise<{ outcome: RelayRowOutcome; erro
   const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata as Record<string, unknown> : {}
   if (row.eventType.startsWith('pirate_claim_') && typeof metadata.pirateClaimId === 'string') {
     const claim = await prisma.pirateClaim.findUnique({ where: { id: metadata.pirateClaimId }, select: { status: true } })
-    const relevant = row.eventType === 'pirate_claim_created'
-      ? claim?.status === 'awaiting_selection'
-      : claim?.status === 'pending' || claim?.status === 'countered'
-    if (!relevant) return { outcome: 'skipped', error: 'pirate claim is no longer awaiting this action' }
+    const expectedStatus = row.eventType === 'pirate_claim_created' ? 'awaiting_selection'
+      : row.eventType.startsWith('pirate_claim_counter') ? 'countered'
+        : 'pending'
+    if (claim?.status !== expectedStatus) return { outcome: 'skipped', error: 'pirate claim is no longer awaiting this action' }
   }
   const deadline = gameAlertDeadline(row.eventType, row.createdAt, metadata.expiresAt)
   if (deadline !== undefined && deadline <= Date.now()) {

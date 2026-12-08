@@ -1,3 +1,4 @@
+import { isPirateLeague } from '@/lib/pirate/rules'
 import { applyLegacyWaiverToCanonical, mirrorCanonicalRosters } from '@/lib/redraft/legacyWaiverBridge'
 import { claimsRunOnAllFantasy, isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 import { prisma } from '@/lib/prisma'
@@ -684,17 +685,18 @@ async function processWaiverClaimsForLeagueLocked(
      * player never scores and the dropped one keeps scoring. Survivor Guillotine writes its own
      * rows above, so it is excluded here rather than written twice.
      */
-    const redraftMoveWrites = league.leagueVariant === 'survivor_guillotine'
-      ? []
-      : await planRedraftRosterMoveWrites(prisma, {
-          leagueId,
-          acquisitionType: 'waiver',
-          moves: [
-            { playerId: addId, fromRosterId: null, toRosterId: claim.rosterId },
-            ...(dropId ? [{ playerId: dropId, fromRosterId: claim.rosterId, toRosterId: null }] : []),
-          ],
-          playerDataByRoster: new Map([[claim.rosterId, newPlayerData]]),
-        })
+    const pirate = isPirateLeague(league)
+    const rosterMoves = {
+      leagueId,
+      acquisitionType: 'waiver' as const,
+      moves: [
+        { playerId: addId, fromRosterId: null, toRosterId: claim.rosterId },
+        ...(dropId ? [{ playerId: dropId, fromRosterId: claim.rosterId, toRosterId: null }] : []),
+      ],
+      playerDataByRoster: new Map([[claim.rosterId, newPlayerData]]),
+    }
+    const redraftMoveWrites = league.leagueVariant === 'survivor_guillotine' || pirate
+      ? [] : await planRedraftRosterMoveWrites(prisma, rosterMoves)
 
     const settlementWrites = (db: any) => [
       db.waiverClaim.update({
@@ -745,6 +747,18 @@ async function processWaiverClaimsForLeagueLocked(
       } catch (error) {
         if (isClaimSnapshotConflict(error) || isRosterSnapshotConflict(error)) throw error
         await pushFail(error instanceof Error ? error.message : 'Native waiver settlement failed; no roster changes were applied.')
+        continue
+      }
+    } else if (pirate) {
+      try {
+        await prisma.$transaction(async (tx) => {
+          const moves = await planRedraftRosterMoveWrites(tx, rosterMoves)
+          for (const write of [...settlementWrites(tx), ...moves]) await write
+        }, { isolationLevel: 'Serializable' })
+      } catch (error) {
+        if (isClaimSnapshotConflict(error) || isRosterSnapshotConflict(error) ||
+            (error instanceof Error && 'code' in error && error.code === 'P2034')) throw error
+        await pushFail(error instanceof Error ? error.message : 'Pirate waiver settlement failed.')
         continue
       }
     } else {

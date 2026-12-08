@@ -23,6 +23,16 @@ export const pirateModel: FormatValueModel = {
   canTrade(input) {
     const giver = object(input.teamState)
     const receiver = object(input.acquiringTeamState)
+    const policy = giver?.tradePolicy ?? receiver?.tradePolicy
+    const asset = object(input.assetState)
+    if (policy === 'disabled') return { ok: false, reason: 'Voluntary trades are disabled in this Pirate League.' }
+    if (asset?.reservedByPirateClaim === true) return { ok: false, reason: 'This player is reserved by an active Pirate claim.' }
+    if (policy === 'open') return { ok: true }
+    if (policy === 'protected_only' && (giver?.inLockWindow === true || receiver?.inLockWindow === true)) {
+      return asset?.protectedForThisPeriod === true
+        ? { ok: true }
+        : { ok: false, reason: 'Only protected players can be exchanged during the active matchup.' }
+    }
     if (giver?.inLockWindow === true || receiver?.inLockWindow === true) {
       return { ok: false, reason: 'Trading is locked from Thursday kickoff until the Monday games end.', reasonCode: 'pirate.locked' }
     }

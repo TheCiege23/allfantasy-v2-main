@@ -1,3 +1,4 @@
+import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
 import type { League } from '@prisma/client'
 import { countKeeperYears, keeperNameKey, keeperPlayerKeys } from '@/lib/keeper/keeperPlayerKey'
 import { prisma } from '@/lib/prisma'
@@ -98,6 +99,7 @@ export async function computeKeeperEligibility(
   // Rounds in the draft: the last draft's, else the deepest round anyone was drafted in.
   const totalRounds = latestDraft?.rounds ?? Math.max(15, ...picks.map((p) => p.round))
 
+  const blockStolen = isPirateLeague(league) && !readPirateRules(league.settings).stolenPlayersCanBeKept
   const out: KeeperEligibilityRow[] = []
 
   for (const roster of rosters) {
@@ -120,6 +122,11 @@ export async function computeKeeperEligibility(
       if (isEligible && league.keeperWaiverAllowed === false && (p.acquisitionType === 'waiver' || p.acquisitionType === 'free_agent')) {
         isEligible = false
         ineligibleReason = 'not_drafted'
+      }
+
+      if (isEligible && blockStolen && p.acquisitionType === 'pirate') {
+        isEligible = false
+        ineligibleReason = 'pirate_steal_not_keepable'
       }
 
       // The round he last cost: his keeper round if kept last year, else where he was drafted.

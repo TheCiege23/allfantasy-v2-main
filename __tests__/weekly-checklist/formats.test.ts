@@ -91,6 +91,9 @@ describe('checklistFormat', () => {
     expect(checklistFormat({ ...native, leagueVariant: 'guillotine' })).toBe('guillotine')
     expect(checklistFormat({ ...native, bestBallMode: true })).toBe('best_ball')
     expect(checklistFormat({ ...native, leagueType: 'best_ball' })).toBe('best_ball')
+    for (const leagueType of ['pirate', 'keeper', 'best_ball']) {
+      expect(checklistFormat({ ...native, leagueType, leagueVariant: 'pirate' })).toBe('pirate')
+    }
     // A best ball guillotine is a guillotine (the chop is the job); its lineups still set themselves.
     expect(checklistFormat({ ...native, guillotineMode: true, bestBallMode: true })).toBe('guillotine')
   })
@@ -99,10 +102,11 @@ describe('checklistFormat', () => {
     for (const leagueType of ['survivor_guillotine', 'salary_cap', 'devy', 'c2c', 'zombie', 'big_brother', 'some_new_type']) {
       expect(checklistFormat({ ...native, leagueType })).toBeNull()
     }
-    for (const leagueVariant of ['survivor', 'zombie', 'big_brother', 'pirate', 'devy', 'some_new_variant']) {
+    for (const leagueVariant of ['survivor', 'zombie', 'big_brother', 'devy', 'some_new_variant']) {
       expect(checklistFormat({ ...native, leagueVariant })).toBeNull()
     }
     expect(checklistFormat({ ...native, platform: 'sleeper' })).toBeNull()
+    expect(checklistFormat({ ...native, platform: 'sleeper', leagueVariant: 'pirate' })).toBeNull()
     expect(checklistFormat({ ...native, platform: 'espn', leagueType: 'keeper' })).toBeNull()
   })
 

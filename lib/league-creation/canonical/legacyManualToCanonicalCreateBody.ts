@@ -144,7 +144,7 @@ export function buildLegacyManualCanonicalCreatePayload(input: LegacyManualCanon
   const conceptSetup: Record<string, unknown> = {}
   if (ltRaw === 'pirate') {
     conceptSetup.pirate = {
-      protectionLimit: Math.max(1, Math.min(10, Math.floor(Number(sw.pirate_protection_limit) || 3))),
+      protectionLimit: Math.max(2, Math.min(5, Math.floor(Number(sw.pirate_protection_limit) || 3))),
       claimHours: Math.max(1, Math.min(72, Math.floor(Number(sw.pirate_claim_hours) || 24))),
       playoffClaims: sw.pirate_playoff_claims === true,
     }

@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
   hasPlan: false,
-  league: { leagueType: 'redraft', playoffTeams: 6 } as { leagueType: string; playoffTeams: number },
+  league: { leagueType: 'redraft', playoffTeams: 6 } as { leagueType: string; leagueVariant?: string; playoffTeams: number },
   generate: vi.fn(async () => ({ ok: true })),
 }))
 
@@ -83,7 +83,18 @@ describe.each([
     expect(m.generate).toHaveBeenCalledTimes(3)
   })
 
-  it('[control] a non-redraft league is not gated (the rule is redraft only)', async () => {
+  it.each(['pirate', 'best_ball', 'keeper'])('applies the AF Commissioner gate to Pirate %s', async (leagueType) => {
+    m.league = { leagueType, leagueVariant: 'pirate', playoffTeams: 6 }
+    const denied = await call(7)
+    expect(denied.status).toBe(403)
+    expect(m.generate).not.toHaveBeenCalled()
+
+    m.hasPlan = true
+    expect((await call(7)).status).toBe(200)
+    expect(m.generate).toHaveBeenCalledWith(expect.objectContaining({ playoffTeams: 7 }))
+  })
+
+  it('[control] a dynasty league is outside the gate', async () => {
     m.league = { leagueType: 'dynasty', playoffTeams: 6 }
     expect((await call(7)).status).toBe(200)
   })

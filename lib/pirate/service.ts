@@ -1,14 +1,31 @@
-import { Prisma, type PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient, type RedraftRosterPlayer } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import { addPlayerToRosterData, removePlayerFromRosterData } from '@/lib/waiver-wire/roster-utils'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { lastWeekOfPlayoffRound, readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
-import { isPirateLeague, isProtectionLocked, protectedIds, readPirateRules } from './rules'
+import { isPirateLeague, isProtectionLocked, PIRATE_PROTECTION_MAX, pirateClaimsEnabled, protectedIds, readPirateRules } from './rules'
+import { pirateLockAt, pirateScoringPeriod } from './period'
+import { readPiratePlayerPresentation } from './playerPresentation'
+import { piratePeriodRecordId, pirateRecordedPlayers, pirateRosterAtLock } from './periodLedger'
+import { canRunSeasonForSport, SUPPORTED_SPORTS } from '@/lib/sport-scope'
+import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
+
 import { evaluatePirateLineup } from './lineupLegality'
 import { assessPirateLineupEvidence } from './lineupEvidence'
 
+export { pirateLockAt } from './period'
+
 type Db = PrismaClient
+
+async function recordPirateManagerAction(db: Prisma.TransactionClient, input: {
+  leagueId: string; seasonId: string; rosterId: string; actorUserId: string; week: number; action: string;
+}) {
+  const { leagueId, seasonId, rosterId, actorUserId, week, action } = input
+  await db.redraftLeagueTransaction.create({
+    data: { leagueId, seasonId, rosterId, type: 'pirate_manager_action', metadata: { actorUserId, action, week } },
+  })
+}
 
 function refusal(message: string): never {
   throw new Error(message)
@@ -17,31 +34,14 @@ function refusal(message: string): never {
 async function nativePirateLeague(leagueId: string, db: Db = prisma) {
   const league = await db.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, platform: true, leagueType: true, leagueVariant: true, sport: true, season: true, settings: true, playoffStartWeek: true, playoffWeeksPerRound: true, rosterSize: true },
+    select: { id: true, userId: true, platform: true, leagueType: true, leagueVariant: true, sport: true, season: true, settings: true, playoffStartWeek: true, playoffWeeksPerRound: true, rosterSize: true },
   })
   if (!league || !isPirateLeague(league)) refusal('Pirate League not found.')
   if (league.platform !== 'manual' && league.platform !== 'allfantasy' && league.platform !== 'af') {
     refusal('Automatic claims require an AllFantasy-hosted league.')
   }
-  if (!['NFL', 'NBA', 'MLB', 'NHL'].includes(String(league.sport))) refusal('This sport is not supported by Pirate League.')
+  if (!SUPPORTED_SPORTS.includes(league.sport)) refusal('This sport is not supported by Pirate League.')
   return league
-}
-
-export async function pirateLockAt(sport: string, season: number, week: number, db: Db = prisma): Promise<Date | null> {
-  const [game, fantasy] = await Promise.all([
-    db.gameSchedule.findFirst({
-      where: { sportType: sport, season, weekOrRound: week, startTime: { not: null } },
-      orderBy: { startTime: 'asc' },
-      select: { startTime: true },
-    }),
-    db.fantasyScheduleGame.findFirst({
-      where: { sport, season: String(season), week, kickoffTime: { not: null } },
-      orderBy: { kickoffTime: 'asc' },
-      select: { kickoffTime: true },
-    }),
-  ])
-  const dates = [game?.startTime, fantasy?.kickoffTime].filter((value): value is Date => value instanceof Date)
-  return dates.length ? new Date(Math.min(...dates.map((date) => date.getTime()))) : null
 }
 
 async function activeSeason(leagueId: string, db: Db = prisma) {
@@ -57,15 +57,52 @@ async function activeSeason(leagueId: string, db: Db = prisma) {
 export async function pirateWeekState(leagueId: string, db: Db = prisma) {
   const league = await nativePirateLeague(leagueId, db)
   const season = await activeSeason(leagueId, db)
-  const current = Math.max(1, season.currentWeek)
-  const currentMatchups = await db.redraftMatchup.findMany({
-    where: { seasonId: season.id, week: current, isMedianMatchup: false },
+  const period = await pirateScoringPeriod(league, season, db)
+  const rules = readPirateRules(league.settings)
+  const enabled = canRunSeasonForSport(league.sport, season.season) &&
+    pirateClaimsEnabled(period.week, season.playoffStartWeek, rules)
+  return { league, season, ...period, rules, enabled }
+}
+
+
+export async function readPirateWeekAction(leagueId: string, userId: string, now = new Date(), db: Db = prisma) {
+  const latest = await db.redraftSeason.findFirst({
+    where: { leagueId }, orderBy: { season: 'desc' }, select: { id: true, status: true },
+  })
+  if (!latest || !['active', 'in_season', 'playoffs', 'complete'].includes(latest.status)) return null
+  const state = await pirateWeekState(leagueId, db)
+  const own = await db.redraftRoster.findFirst({
+    where: { seasonId: state.season.id, ownerId: userId }, select: { id: true },
+  })
+  if (!own) return null
+  const claim = await db.pirateClaim.findFirst({
+    where: { leagueId, seasonId: state.season.id, OR: [
+      { winnerRosterId: own.id, status: 'awaiting_selection', selectionDeadlineAt: { gt: now } },
+      { loserRosterId: own.id, status: 'pending', deadlineAt: { gt: now } },
+      { winnerRosterId: own.id, status: 'countered', deadlineAt: { gt: now } },
+    ] },
+    orderBy: { week: 'asc' }, select: { week: true, status: true, selectionDeadlineAt: true, deadlineAt: true },
+  })
+  if (claim) {
+    return {
+      label: claim.status === 'awaiting_selection' ? 'Choose your player' : 'Respond to a claim',
+      week: claim.week, deadline: claim.status === 'awaiting_selection' ? claim.selectionDeadlineAt : claim.deadlineAt,
+    }
+  }
+  if (latest.status === 'complete' || !state.enabled || isProtectionLocked(state.lockAt, now)) return null
+  const set = await db.pirateProtectionSet.findUnique({
+    where: { leagueId_seasonId_week_rosterId: { leagueId, seasonId: state.season.id, week: state.week, rosterId: own.id } },
     select: { status: true },
   })
-  const currentFinal = currentMatchups.length > 0 && currentMatchups.every((row) => row.status === 'final')
-  const week = currentFinal && current < season.totalWeeks ? current + 1 : current
-  const lockAt = await pirateLockAt(String(league.sport), season.season, week, db)
-  return { league, season, week, lockAt, rules: readPirateRules(league.settings) }
+  if (!set) return { label: 'Protect your players', week: state.week, deadline: state.lockAt }
+  if (state.rules.claimTiming === 'before_matchup' && await pirateOpponent(state, own.id, db)) {
+    const rank = await db.redraftLeagueTransaction.findUnique({
+      where: { id: piratePeriodRecordId('ranking', { leagueId, seasonId: state.season.id, week: state.week, rosterId: own.id }) },
+      select: { id: true },
+    })
+    if (!rank) return { label: 'Rank your claim picks', week: state.week, deadline: state.lockAt }
+  }
+  return null
 }
 
 export async function savePirateProtections(input: {
@@ -76,8 +113,14 @@ export async function savePirateProtections(input: {
   playerIds: string[]
   now?: Date
 }, db: Db = prisma) {
+  return db.$transaction(async (tx) => {
+    return saveProtectionsInTransaction(input, tx as Db)
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+}
+
+async function saveProtectionsInTransaction(input: Parameters<typeof savePirateProtections>[0], db: Db) {
   const state = await pirateWeekState(input.leagueId, db)
-  const now = input.now ?? new Date()
+  if (!state.enabled) refusal('Protections are closed for this scoring period.')
   if (state.week !== input.week) refusal('Protections may only be changed for the upcoming scoring period.')
   const roster = await db.redraftRoster.findFirst({
     where: { id: input.rosterId, seasonId: state.season.id, ownerId: input.actorUserId },
@@ -94,30 +137,21 @@ export async function savePirateProtections(input: {
   })
   if (existing?.status === 'void') refusal('All protections were voided for this period.')
   const effectiveLock = existing?.lockAt && existing.lockAt < state.lockAt ? existing.lockAt : state.lockAt
-  const late = isProtectionLocked(effectiveLock, now)
-  const overLimit = uniqueIds.length > state.rules.protectionLimit
+  const late = isProtectionLocked(effectiveLock, input.now)
+  const limit = await pirateProtectionLimitForRoster(db, state, input.rosterId)
+  const overLimit = uniqueIds.length > limit
   if (late && existing?.status === 'active' &&
       JSON.stringify(protectedIds(existing).slice().sort()) === JSON.stringify(uniqueIds.slice().sort())) {
     return { set: existing, message: 'Protection locks are unchanged.' }
   }
-  if (late || overLimit) {
-    const result = await db.pirateProtectionSet.upsert({
-      where: { leagueId_seasonId_week_rosterId: {
-        leagueId: input.leagueId, seasonId: state.season.id, week: input.week, rosterId: input.rosterId,
-      } },
-      create: {
-        leagueId: input.leagueId, seasonId: state.season.id, week: input.week, rosterId: input.rosterId,
-        playerIds: [], lockAt: effectiveLock, status: 'void', voidReason: late ? 'late_change' : 'over_limit', actorUserId: input.actorUserId,
-      },
-      update: { playerIds: [], status: 'void', voidReason: late ? 'late_change' : 'over_limit', actorUserId: input.actorUserId },
-    })
-    return { set: result, message: late ? 'A change after the first game voided all protections.' : 'More than the allowed number voided all protections.' }
-  }
+  if (late) refusal('The first game has started. Your saved protections are locked.')
+  if (overLimit) refusal(`Choose up to ${limit} protected players.`)
   const owned = await db.redraftRosterPlayer.findMany({
     where: { rosterId: input.rosterId, playerId: { in: uniqueIds }, droppedAt: null },
     select: { playerId: true },
   })
   if (owned.length !== uniqueIds.length) refusal('Every protected player must be active on your roster.')
+  if (isProtectionLocked(effectiveLock, input.now)) refusal('The first game has started. Your saved protections are locked.')
   const set = await db.pirateProtectionSet.upsert({
     where: { leagueId_seasonId_week_rosterId: {
       leagueId: input.leagueId, seasonId: state.season.id, week: input.week, rosterId: input.rosterId,
@@ -126,14 +160,115 @@ export async function savePirateProtections(input: {
       leagueId: input.leagueId, seasonId: state.season.id, week: input.week, rosterId: input.rosterId,
       playerIds: uniqueIds, lockAt: effectiveLock, actorUserId: input.actorUserId,
     },
-    update: { playerIds: uniqueIds, actorUserId: input.actorUserId },
+    update: { playerIds: uniqueIds, lockAt: effectiveLock, actorUserId: input.actorUserId },
   })
-  return { set, message: `${uniqueIds.length} of ${state.rules.protectionLimit} players protected.` }
+  await recordPirateManagerAction(db, { leagueId: input.leagueId, seasonId: state.season.id, rosterId: input.rosterId,
+    actorUserId: input.actorUserId, week: input.week, action: 'protection_saved' })
+  return { set, message: `${uniqueIds.length} of ${limit} players protected.` }
+}
+
+async function pirateProtectionLimitForRoster(db: Db, state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string) {
+  const limit = state.rules.protectionLimit
+  if (!state.rules.recoveryProtection || limit >= PIRATE_PROTECTION_MAX || state.week <= 1 || !state.lockAt) return limit
+  const previousLock = await pirateLockAt(state.league.sport, state.season.season, state.week - 1, db)
+  if (!previousLock) return limit
+  const loss = await db.pirateClaim.findFirst({
+    where: {
+      leagueId: state.league.id, seasonId: state.season.id, loserRosterId: rosterId, status: 'transferred',
+      transferredAt: { gte: previousLock, lt: state.lockAt },
+    },
+    select: { id: true },
+  })
+  return loss ? limit + 1 : limit
+}
+
+async function pirateOpponent(state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string, db: Db) {
+  const side = [{ homeRosterId: rosterId }, { awayRosterId: rosterId }]
+  const regular = state.week < state.season.playoffStartWeek
+  const match = regular
+    ? await db.redraftMatchup.findFirst({
+        where: { seasonId: state.season.id, week: state.week, isMedianMatchup: false, OR: side },
+        select: { homeRosterId: true, awayRosterId: true },
+      })
+    : await db.redraftPlayoffMatchup.findFirst({
+        where: { seasonId: state.season.id, status: { not: 'final' }, round: { roundNumber: { lt: 100 } }, OR: side },
+        orderBy: { round: { roundNumber: 'asc' } },
+        select: { homeRosterId: true, awayRosterId: true },
+      })
+  return (match?.homeRosterId === rosterId ? match.awayRosterId : match?.homeRosterId) ?? null
+}
+
+export async function savePirateRanking(input: {
+  leagueId: string; rosterId: string; actorUserId: string; week: number; playerIds: string[]; now?: Date
+}, db: Db = prisma) {
+  return db.$transaction(async (tx) => {
+    const readDb = tx as Db
+    const state = await pirateWeekState(input.leagueId, readDb)
+    await managedRoster(state.season.id, input.rosterId, input.actorUserId, readDb)
+    if (!state.enabled || state.rules.claimTiming !== 'before_matchup' || state.week !== input.week) {
+      refusal('Advance picks are unavailable for this matchup.')
+    }
+    if (isProtectionLocked(state.lockAt, input.now)) refusal('Advance picks are locked for this matchup.')
+    const opponentId = await pirateOpponent(state, input.rosterId, readDb)
+    if (!opponentId) refusal('There is no head-to-head opponent for these picks.')
+    const playerIds = [...new Set(input.playerIds)]
+    if (playerIds.length > 5) refusal('Rank up to five players.')
+    const owned = await tx.redraftRosterPlayer.findMany({
+      where: { rosterId: opponentId, droppedAt: null, playerId: { in: playerIds } }, select: { playerId: true },
+    })
+    if (owned.length !== playerIds.length) refusal('Choose players on your opponent’s roster.')
+    if (isProtectionLocked(state.lockAt, input.now)) refusal('Advance picks are locked for this matchup.')
+    const key = { leagueId: state.league.id, seasonId: state.season.id, rosterId: input.rosterId, week: input.week }
+    const id = piratePeriodRecordId('ranking', key)
+    const metadata = { week: key.week, opponentId, playerIds, actorUserId: input.actorUserId, savedAt: (input.now ?? new Date()).toISOString() }
+    await tx.redraftLeagueTransaction.upsert({
+      where: { id },
+      create: { id, leagueId: key.leagueId, seasonId: key.seasonId, rosterId: key.rosterId, type: 'pirate_ranked_claim', metadata },
+      update: { metadata },
+    })
+    return { message: playerIds.length ? 'Your private claim picks are saved.' : 'Your advance picks were cleared.' }
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+}
+
+async function resolvePirateAdvancePicks(leagueId: string, seasonId: string, db: Db) {
+  const claims = await db.pirateClaim.findMany({
+    where: { leagueId, seasonId, status: 'awaiting_selection' }, orderBy: { week: 'asc' }, take: 50,
+  })
+  for (const claim of claims) {
+    const key = { leagueId, seasonId, week: claim.week, rosterId: claim.winnerRosterId }
+    const ranking = await db.redraftLeagueTransaction.findUnique({
+      where: { id: piratePeriodRecordId('ranking', key) }, select: { metadata: true },
+    })
+    const metadata = ranking?.metadata
+    const candidates = metadata && typeof metadata === 'object' && 'opponentId' in metadata &&
+      metadata.opponentId === claim.loserRosterId ? pirateRecordedPlayers(metadata) : []
+    let selected: string | undefined
+    for (const playerId of candidates) {
+      try {
+        await assertClaimablePlayer(claim, playerId, db)
+        selected = playerId
+        break
+      } catch (error) {
+        if (!(error instanceof Error) || !['That player is no longer', 'That player was protected', 'That player did not belong'].some((message) => error.message.startsWith(message))) throw error
+      }
+    }
+    if (selected) {
+      const owner = await db.redraftRoster.findUnique({ where: { id: claim.winnerRosterId }, select: { ownerId: true } })
+      if (!owner) refusal('The winning team is unavailable.')
+      await selectPirateClaimInternal({ claimId: claim.id, playerId: selected, actorUserId: owner.ownerId, automatic: true }, db, false)
+    } else {
+      await db.pirateClaim.updateMany({
+        where: { id: claim.id, status: 'awaiting_selection' },
+        data: { status: 'passed', resolutionNote: 'There was no eligible player on the winner’s advance list.' },
+      })
+    }
+  }
 }
 
 export async function seedPirateClaims(leagueId: string, db: Db = prisma) {
   const league = await nativePirateLeague(leagueId, db)
   const season = await activeSeason(leagueId, db)
+  if (!canRunSeasonForSport(league.sport, season.season)) return 0
   const rules = readPirateRules(league.settings)
   const regular = await db.redraftMatchup.findMany({
     where: {
@@ -182,12 +317,9 @@ export async function seedPirateClaims(leagueId: string, db: Db = prisma) {
       selectionDeadlineAt: new Date(now.getTime() + rules.selectionHours * 60 * 60 * 1000),
     }]
   })
-  if (!rows.length) {
-    await applyAutomaticPirateLineupRulings(leagueId, db)
-    return 0
-  }
-  const created = await db.pirateClaim.createMany({ data: rows, skipDuplicates: true })
+  const created = rows.length ? await db.pirateClaim.createMany({ data: rows, skipDuplicates: true }) : { count: 0 }
   await applyAutomaticPirateLineupRulings(leagueId, db)
+  if (rules.claimTiming === 'before_matchup') await resolvePirateAdvancePicks(leagueId, season.id, db)
   if (created.count) await queuePirateClaimReminders(leagueId, db).catch((error) => console.warn('[pirate] claim reminder queue failed', error))
   return created.count
 }
@@ -218,12 +350,19 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
       players: { where: { droppedAt: null }, select: { id: true, playerId: true, playerName: true, position: true, team: true, slotType: true, injuryStatus: true, byeWeek: true } },
     },
   })
+  const ownRosterId = rosters.find((roster) => roster.ownerId === actorUserId)?.id ?? null
   const claims = await db.pirateClaim.findMany({
     where: { leagueId, seasonId: state.season.id },
     orderBy: [{ week: 'desc' }, { createdAt: 'desc' }],
     take: 50,
   })
-  const matchupRows = await Promise.all(claims.map((claim) => readClaimMatchup(claim, db)))
+  const [matchupRows, playerPresentation] = await Promise.all([
+    Promise.all(claims.map((claim) => readClaimMatchup(claim, db))),
+    readPiratePlayerPresentation(db, {
+      leagueId, seasonId: state.season.id, season: state.season.season, sport: state.league.sport,
+      week: state.week, players: rosters.flatMap((roster) => roster.players), claims,
+    }),
+  ])
   const displayedClaims = claims.map((claim, index) => {
     const matchup = matchupRows[index]
     const winner = matchup?.homeScore == null || matchup?.awayScore == null || matchup.homeScore === matchup.awayScore ? null
@@ -267,20 +406,48 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
       seasonId: state.season.id, rosterId: claim.loserRosterId, week: claim.week }, db))
     return [claim.id, await evidenceByPeriod.get(key)]
   })))
+  const lockByWeek = new Map<number, Promise<Date | null>>()
+  const claimEligibility = Object.fromEntries(await Promise.all(claims
+    .filter((claim) => claim.status === 'awaiting_selection' || claim.status === 'selection_expired')
+    .map(async (claim) => {
+      if (!lockByWeek.has(claim.week)) lockByWeek.set(claim.week, pirateLockAt(state.league.sport, state.season.season, claim.week, db))
+      const scheduled = await lockByWeek.get(claim.week)
+      if (!scheduled) return [claim.id, []]
+      const lockRoster = await pirateRosterAtLock(db, {
+        leagueId, seasonId: state.season.id, week: claim.week, rosterId: claim.loserRosterId,
+      }, scheduled)
+      const protectedPlayers = new Set(protectedIds(protections.find((set) => set.rosterId === claim.loserRosterId && set.week === claim.week)))
+      const currentRoster = new Set(rosters.find((roster) => roster.id === claim.loserRosterId)?.players.map((player) => player.playerId) ?? [])
+      return [claim.id, lockRoster.filter((id) => currentRoster.has(id) && !protectedPlayers.has(id))]
+    })))
+  const advanceOpponent = ownRosterId && state.enabled && state.rules.claimTiming === 'before_matchup'
+    ? await pirateOpponent(state, ownRosterId, db)
+    : null
+  const advanceRecord = advanceOpponent && ownRosterId
+    ? await db.redraftLeagueTransaction.findUnique({
+        where: { id: piratePeriodRecordId('ranking', { leagueId, seasonId: state.season.id, week: state.week, rosterId: ownRosterId }) },
+        select: { metadata: true },
+      })
+    : null
   return {
     league: { id: state.league.id, name: (await db.league.findUnique({ where: { id: leagueId }, select: { name: true } }))?.name, sport: state.league.sport, rosterLimit },
     rules: state.rules,
     season: state.season,
     week: state.week,
     lockAt: state.lockAt,
-    canEditProtections: !isProtectionLocked(state.lockAt),
-    myRosterId: rosters.find((roster) => roster.ownerId === actorUserId)?.id ?? null,
+    canEditProtections: state.enabled && !isProtectionLocked(state.lockAt),
+    protectionsEnabled: state.enabled,
+    myRosterId: ownRosterId,
+    protectionLimitForViewer: ownRosterId ? await pirateProtectionLimitForRoster(db, state, ownRosterId) : state.rules.protectionLimit,
+    advanceClaim: advanceOpponent ? { opponentId: advanceOpponent, playerIds: pirateRecordedPlayers(advanceRecord?.metadata) } : null,
     rosters,
-    protections,
+    playerPresentation,
+    protections: protections.filter((set) => set.week !== state.week || set.rosterId === ownRosterId || isProtectionLocked(state.lockAt)),
     lineupRulings,
     lineupPreviews,
     lineupEvidence,
     claims: displayedClaims,
+    claimEligibility,
   }
 }
 
@@ -310,6 +477,9 @@ export async function commissionerRulePirateLineup(input: {
     refusal('The matchup is not final with this winner.')
   }
   const league = await nativePirateLeague(input.leagueId, db)
+  if (input.decision === 'forfeit' && (!readPirateRules(league.settings).forfeitIllegalLineup || lineupSetsItself(league))) {
+    refusal('This league does not forfeit protections for lineup issues.')
+  }
   const season = await db.redraftSeason.findUnique({ where: { id: claim.seasonId }, select: { season: true } })
   if (!season) refusal('Claim season not found.')
   const lockAt = await pirateLockAt(String(league.sport), season.season, claim.week, db)
@@ -364,6 +534,8 @@ export async function commissionerRulePirateLineup(input: {
 
 /** Automatic evidence never replaces a commissioner's recorded ruling. */
 async function applyAutomaticPirateLineupRulings(leagueId: string, db: Db) {
+  const league = await nativePirateLeague(leagueId, db)
+  if (!readPirateRules(league.settings).forfeitIllegalLineup || lineupSetsItself(league)) return
   const claims = await db.pirateClaim.findMany({ where: { leagueId,
     status: { in: ['awaiting_selection', 'selection_expired', 'pending', 'countered'] } },
     orderBy: { createdAt: 'desc' }, take: 50 })
@@ -399,15 +571,28 @@ async function assertClaimablePlayer(claim: {
     select: { playerIds: true, status: true },
   })
   if (protectedIds(set).includes(playerId)) refusal('That player was protected for this matchup.')
+  const [league, season] = await Promise.all([
+    db.league.findUnique({ where: { id: claim.leagueId }, select: { sport: true } }),
+    db.redraftSeason.findUnique({ where: { id: claim.seasonId }, select: { season: true } }),
+  ])
+  if (!league || !season) refusal('The claim season is unavailable.')
+  const lockAt = await pirateLockAt(league.sport, season.season, claim.week, db)
+  if (!lockAt) refusal('The matchup schedule is unavailable. Try again after it is verified.')
+  const players = await pirateRosterAtLock(db, { ...claim, rosterId: claim.loserRosterId }, lockAt)
+  if (!players.includes(playerId)) refusal('That player did not belong to the losing roster at the matchup lock.')
   return player
 }
 
 async function selectPirateClaimInternal(input: {
-  claimId: string; actorUserId: string; playerId: string; offeredPlayerId?: string | null; now?: Date
+  claimId: string; actorUserId: string; playerId: string; offeredPlayerId?: string | null; now?: Date; automatic?: boolean
 }, db: Db, commissionerOverride: boolean) {
   const claim = await db.pirateClaim.findUnique({ where: { id: input.claimId } })
   if (!claim || !(claim.status === 'awaiting_selection' || commissionerOverride && claim.status === 'selection_expired')) refusal('This claim is no longer open for selection.')
   const league = await nativePirateLeague(claim.leagueId, db)
+  const rules = readPirateRules(league.settings)
+  if (!commissionerOverride && !input.automatic && rules.claimTiming === 'before_matchup') {
+    refusal('This league uses the private ranking saved before the matchup.')
+  }
   if (!commissionerOverride) await managedRoster(claim.seasonId, claim.winnerRosterId, input.actorUserId, db)
   const now = input.now ?? new Date()
   const matchup = await readClaimMatchup(claim, db)
@@ -415,10 +600,6 @@ async function selectPirateClaimInternal(input: {
     refusal('The finalized matchup no longer names this winner. Wait for score correction review.')
   }
   if (!commissionerOverride && claim.selectionDeadlineAt && now >= claim.selectionDeadlineAt) refusal('The winner selection deadline has passed. Ask the commissioner to review this claim.')
-  const season = await db.redraftSeason.findUnique({ where: { id: claim.seasonId }, select: { season: true } })
-  if (!season) refusal('The claim season is unavailable.')
-  const nextLock = await pirateLockAt(String(league.sport), season.season, claim.week + 1, db)
-  if (!commissionerOverride && nextLock && now >= nextLock) refusal('The next scoring period has started. This claim needs commissioner review.')
   await assertClaimablePlayer(claim, input.playerId, db)
   if (input.offeredPlayerId) {
     const offered = await db.redraftRosterPlayer.findFirst({
@@ -427,7 +608,7 @@ async function selectPirateClaimInternal(input: {
     })
     if (!offered) refusal('The offered player is not on your roster.')
   }
-  const hours = readPirateRules(league.settings).claimHours
+  const hours = rules.claimHours
   const timeDeadline = new Date(now.getTime() + hours * 60 * 60 * 1000)
   const deadlineAt = timeDeadline
   const updated = await db.pirateClaim.updateMany({
@@ -438,7 +619,14 @@ async function selectPirateClaimInternal(input: {
       ...(commissionerOverride ? { resolutionNote: `Commissioner ${input.actorUserId} selected a player for the winner.` } : {}),
     },
   })
-  if (updated.count !== 1) refusal('This claim was selected by another request.')
+  if (updated.count !== 1) {
+    if (input.automatic) return db.pirateClaim.findUniqueOrThrow({ where: { id: claim.id } })
+    refusal('This claim was selected by another request.')
+  }
+  if (!commissionerOverride && !input.automatic) {
+    await recordPirateManagerAction(db, { ...claim, rosterId: claim.winnerRosterId, actorUserId: input.actorUserId, action: 'claim_selected' })
+      .catch((error) => console.warn('[pirate] could not record claim selection activity', error))
+  }
   await queuePirateClaimReminders(claim.leagueId, db).catch((error) => console.warn('[pirate] claim reminder queue failed', error))
   return db.pirateClaim.findUniqueOrThrow({ where: { id: claim.id } })
 }
@@ -490,6 +678,24 @@ export async function commissionerRetryPirateClaim(input: {
   return settlePirateClaim({ claimId: input.claimId, note: `Commissioner ${input.actorUserId} retried the overdue claim.`, now }, db)
 }
 
+/** Close the old membership so a corrected box score still finds the original roster. */
+async function movePiratePlayer(
+  tx: Prisma.TransactionClient,
+  player: RedraftRosterPlayer,
+  rosterId: string,
+  acquisitionType: string,
+  now: Date,
+) {
+  await tx.redraftRosterPlayer.update({ where: { id: player.id }, data: { droppedAt: now } })
+  await tx.redraftRosterPlayer.create({
+    data: {
+      rosterId, acquisitionType, playerId: player.playerId, playerName: player.playerName,
+      position: player.position, team: player.team, sport: player.sport, slotType: 'BENCH',
+      injuryStatus: player.injuryStatus, byeWeek: player.byeWeek, isKept: player.isKept, addedAt: now,
+    },
+  })
+}
+
 export async function settlePirateClaim(input: {
   claimId: string
   returnPlayerId?: string | null
@@ -499,7 +705,12 @@ export async function settlePirateClaim(input: {
   const now = input.now ?? new Date()
   return db.$transaction(async (tx) => {
     const claim = await tx.pirateClaim.findUnique({ where: { id: input.claimId } })
-    if (!claim || !['pending', 'countered'].includes(claim.status) || !claim.playerId) refusal('This claim is not ready to settle.')
+    if (!claim || !['pending', 'countered', 'queued'].includes(claim.status) || !claim.playerId) refusal('This claim is not ready to settle.')
+    const league = await tx.league.findUniqueOrThrow({ where: { id: claim.leagueId }, select: { sport: true, settings: true, rosterSize: true } })
+    const season = await tx.redraftSeason.findUniqueOrThrow({
+      where: { id: claim.seasonId },
+      select: { id: true, season: true, currentWeek: true, totalWeeks: true, status: true },
+    })
     const matchup = await readClaimMatchup(claim, tx as unknown as Db)
     if (!matchup || matchup.status !== 'final' || winnerOfMatchup(matchup) !== claim.winnerRosterId) {
       refusal('The finalized matchup no longer names this winner. Transfer was stopped for score correction review.')
@@ -509,28 +720,36 @@ export async function settlePirateClaim(input: {
       where: { rosterId: claim.loserRosterId, playerId: claim.playerId, droppedAt: null },
     })
     if (!claimed) refusal('The claimed player has left the losing roster.')
-    const returning = input.returnPlayerId
+    const returnPlayerId = claim.status === 'queued' ? claim.settledReturnPlayerId : input.returnPlayerId
+    const returning = returnPlayerId
       ? await tx.redraftRosterPlayer.findFirst({
-          where: { rosterId: claim.winnerRosterId, playerId: input.returnPlayerId, droppedAt: null },
+          where: { rosterId: claim.winnerRosterId, playerId: returnPlayerId, droppedAt: null },
         })
       : null
-    if (input.returnPlayerId && !returning) refusal('The return player has left the winning roster.')
+    if (returnPlayerId && !returning) refusal('The return player has left the winning roster.')
+    if (season.status !== 'complete' && claim.week < season.totalWeeks) {
+      const period = await pirateScoringPeriod(league, season, tx)
+      const nextWeek = Math.max(claim.week + 1, period.week)
+      const nextLock = nextWeek === period.week ? period.lockAt : await pirateLockAt(league.sport, season.season, nextWeek, tx)
+      if (isProtectionLocked(nextLock, now)) {
+        const queued = await tx.pirateClaim.updateMany({
+          where: { id: claim.id, status: claim.status, updatedAt: claim.updatedAt },
+          data: { status: 'queued', settledReturnPlayerId: returnPlayerId ?? null,
+            deadlineAt: new Date(now.getTime() + 15 * 60_000), respondedAt: claim.respondedAt ?? now,
+            resolutionNote: claim.status === 'queued' ? claim.resolutionNote : 'Transfer queued until the next open roster period.' },
+        })
+        if (queued.count !== 1) refusal('The claim changed before its transfer was queued.')
+        return tx.pirateClaim.findUniqueOrThrow({ where: { id: claim.id } })
+      }
+    }
     const reserved = await tx.pirateClaim.updateMany({
-      where: { id: claim.id, status: { in: ['pending', 'countered'] } },
+      where: { id: claim.id, status: claim.status, updatedAt: claim.updatedAt },
       data: { status: 'processing' },
     })
     if (reserved.count !== 1) refusal('This claim is already being processed.')
 
-    await tx.redraftRosterPlayer.update({
-      where: { id: claimed.id },
-      data: { rosterId: claim.winnerRosterId, slotType: 'BENCH', acquisitionType: 'pirate', isLocked: false },
-    })
-    if (returning) {
-      await tx.redraftRosterPlayer.update({
-        where: { id: returning.id },
-        data: { rosterId: claim.loserRosterId, slotType: 'BENCH', acquisitionType: 'pirate_trade', isLocked: false },
-      })
-    }
+    await movePiratePlayer(tx, claimed, claim.winnerRosterId, 'pirate', now)
+    if (returning) await movePiratePlayer(tx, returning, claim.loserRosterId, 'pirate_trade', now)
     const mirrors = await tx.roster.findMany({
       where: { redraftRosterId: { in: [claim.winnerRosterId, claim.loserRosterId] } },
       select: { id: true, redraftRosterId: true, playerData: true },
@@ -538,8 +757,8 @@ export async function settlePirateClaim(input: {
     const winnerMirror = mirrors.find((row) => row.redraftRosterId === claim.winnerRosterId)
     const loserMirror = mirrors.find((row) => row.redraftRosterId === claim.loserRosterId)
     if (winnerMirror) {
-      const data = input.returnPlayerId
-        ? removePlayerFromRosterData(winnerMirror.playerData, input.returnPlayerId)
+      const data = returnPlayerId
+        ? removePlayerFromRosterData(winnerMirror.playerData, returnPlayerId)
         : winnerMirror.playerData
       await tx.roster.update({
         where: { id: winnerMirror.id },
@@ -550,12 +769,12 @@ export async function settlePirateClaim(input: {
       const data = removePlayerFromRosterData(loserMirror.playerData, claim.playerId)
       await tx.roster.update({
         where: { id: loserMirror.id },
-        data: { playerData: input.returnPlayerId ? addPlayerToRosterData(data, input.returnPlayerId) as Prisma.InputJsonValue : data as Prisma.InputJsonValue },
+        data: { playerData: returnPlayerId ? addPlayerToRosterData(data, returnPlayerId) as Prisma.InputJsonValue : data as Prisma.InputJsonValue },
       })
     }
     const metadata = {
       pirateClaimId: claim.id, matchupId: claim.matchupId, playoffMatchupId: claim.playoffMatchupId, week: claim.week,
-      claimedPlayerId: claim.playerId, returnPlayerId: input.returnPlayerId ?? null, note: input.note,
+      claimedPlayerId: claim.playerId, returnPlayerId: returnPlayerId ?? null, note: input.note,
     } as Prisma.InputJsonValue
     await tx.redraftLeagueTransaction.createMany({
       data: [
@@ -563,14 +782,13 @@ export async function settlePirateClaim(input: {
         { leagueId: claim.leagueId, seasonId: claim.seasonId, rosterId: claim.loserRosterId, type: 'pirate_loss', metadata },
       ],
     })
-    const league = await tx.league.findUniqueOrThrow({ where: { id: claim.leagueId }, select: { sport: true, settings: true, rosterSize: true } })
     const maxRoster = league.rosterSize && league.rosterSize > 0 ? league.rosterSize
       : resolveRedraftRosterConfig(String(league.sport), league.settings).maxRosterSize
     const winnerCount = await tx.redraftRosterPlayer.count({ where: { rosterId: claim.winnerRosterId, droppedAt: null } })
     const graceHours = readPirateRules(league.settings).overflowGraceHours
     return tx.pirateClaim.update({
       where: { id: claim.id },
-      data: { status: 'transferred', settledReturnPlayerId: input.returnPlayerId ?? null,
+      data: { status: 'transferred', settledReturnPlayerId: returnPlayerId ?? null,
         overflowGraceUntil: winnerCount > maxRoster ? new Date(now.getTime() + graceHours * 60 * 60 * 1000) : null,
         transferredAt: now, respondedAt: claim.respondedAt ?? now, resolutionNote: [claim.resolutionNote, input.note].filter(Boolean).join(' ') },
     })
@@ -601,12 +819,8 @@ export async function commissionerReversePirateClaim(input: {
     if (claim.settledReturnPlayerId && !returned) refusal('The exchanged player has moved again. Resolve the roster conflict before reversing.')
     const reserved = await tx.pirateClaim.updateMany({ where: { id: claim.id, status: 'transferred' }, data: { status: 'reversing' } })
     if (reserved.count !== 1) refusal('Another action changed this claim.')
-    await tx.redraftRosterPlayer.update({ where: { id: stolen.id }, data: {
-      rosterId: claim.loserRosterId, slotType: 'BENCH', acquisitionType: 'pirate_reversal', isLocked: false,
-    } })
-    if (returned) await tx.redraftRosterPlayer.update({ where: { id: returned.id }, data: {
-      rosterId: claim.winnerRosterId, slotType: 'BENCH', acquisitionType: 'pirate_reversal', isLocked: false,
-    } })
+    await movePiratePlayer(tx, stolen, claim.loserRosterId, 'pirate_reversal', now)
+    if (returned) await movePiratePlayer(tx, returned, claim.winnerRosterId, 'pirate_reversal', now)
     const mirrors = await tx.roster.findMany({ where: { redraftRosterId: { in: [claim.winnerRosterId, claim.loserRosterId] } },
       select: { id: true, redraftRosterId: true, playerData: true } })
     for (const mirror of mirrors) {
@@ -633,6 +847,20 @@ export async function commissionerReversePirateClaim(input: {
   return reversed
 }
 
+export async function passPirateClaim(input: { claimId: string; actorUserId: string; now?: Date }, db: Db = prisma) {
+  const claim = await db.pirateClaim.findUnique({ where: { id: input.claimId } })
+  if (!claim || claim.status !== 'awaiting_selection') refusal('There is no open claim to pass.')
+  await managedRoster(claim.seasonId, claim.winnerRosterId, input.actorUserId, db)
+  const changed = await db.pirateClaim.updateMany({
+    where: { id: claim.id, status: 'awaiting_selection' },
+    data: { status: 'passed', respondedAt: input.now ?? new Date(), resolutionNote: 'Winner passed on the claim.' },
+  })
+  if (changed.count !== 1) refusal('The claim changed before your decision was saved.')
+  await recordPirateManagerAction(db, { ...claim, rosterId: claim.winnerRosterId, actorUserId: input.actorUserId, action: 'claim_passed' })
+    .catch((error) => console.warn('[pirate] could not record claim pass activity', error))
+  return db.pirateClaim.findUniqueOrThrow({ where: { id: claim.id } })
+}
+
 export async function respondToPirateClaim(input: {
   claimId: string; actorUserId: string
   action: 'accept' | 'counter' | 'accept_counter' | 'decline_counter'
@@ -642,14 +870,20 @@ export async function respondToPirateClaim(input: {
   const claim = await db.pirateClaim.findUnique({ where: { id: input.claimId } })
   if (!claim || !claim.playerId) refusal('Claim not found.')
   const now = input.now ?? new Date()
+  if (!['pending', 'countered'].includes(claim.status)) refusal('This claim is no longer accepting responses.')
   const loserAction = input.action === 'accept' || input.action === 'counter'
   await managedRoster(claim.seasonId, loserAction ? claim.loserRosterId : claim.winnerRosterId, input.actorUserId, db)
   if (claim.deadlineAt && now >= claim.deadlineAt) {
     return settlePirateClaim({ claimId: claim.id, note: 'Automatic transfer after claim deadline', now }, db)
   }
+  const recordResponse = () => recordPirateManagerAction(db, { ...claim,
+    rosterId: loserAction ? claim.loserRosterId : claim.winnerRosterId, actorUserId: input.actorUserId, action: input.action,
+  }).catch((error) => console.warn('[pirate] could not record claim response activity', error))
   if (input.action === 'accept') {
     if (claim.status !== 'pending') refusal('The offer is not pending.')
-    return settlePirateClaim({ claimId: claim.id, returnPlayerId: claim.offeredPlayerId, note: 'Accepted by losing manager', now }, db)
+    const result = await settlePirateClaim({ claimId: claim.id, returnPlayerId: claim.offeredPlayerId, note: 'Accepted by losing manager', now }, db)
+    await recordResponse()
+    return result
   }
   if (input.action === 'counter') {
     if (claim.status !== 'pending') refusal('The offer is not pending.')
@@ -659,25 +893,30 @@ export async function respondToPirateClaim(input: {
       select: { id: true },
     })
     if (!player) refusal('Requested return player is not on the winning roster.')
-    return db.pirateClaim.update({
-      where: { id: claim.id },
+    const counter = await db.pirateClaim.updateMany({
+      where: { id: claim.id, status: 'pending', deadlineAt: { gt: now } },
       data: { counterPlayerId: input.counterPlayerId, status: 'countered', respondedAt: now },
     })
+    if (counter.count !== 1) refusal('The claim changed before the counteroffer was saved.')
+    await recordResponse()
+    return db.pirateClaim.findUniqueOrThrow({ where: { id: claim.id } })
   }
   if (claim.status !== 'countered') refusal('No counteroffer is open.')
-  return settlePirateClaim({
+  const result = await settlePirateClaim({
     claimId: claim.id,
     returnPlayerId: input.action === 'accept_counter' ? claim.counterPlayerId : null,
     note: input.action === 'accept_counter' ? 'Counteroffer accepted' : 'Counteroffer declined; winner keeps the claim',
     now,
   }, db)
+  await recordResponse()
+  return result
 }
 
 export async function maintainPirateClaims(input: { leagueId?: string; now?: Date; limit?: number } = {}, db: Db = prisma) {
   const now = input.now ?? new Date()
   const openClaims = await db.pirateClaim.findMany({ where: {
     ...(input.leagueId ? { leagueId: input.leagueId } : {}),
-    status: { in: ['awaiting_selection', 'selection_expired', 'pending', 'countered'] },
+    status: { in: ['awaiting_selection', 'selection_expired', 'pending', 'countered', 'queued'] },
   }, select: { id: true, leagueId: true, matchupId: true, playoffMatchupId: true, winnerRosterId: true, status: true, resolutionNote: true } })
   const correctedLeagues = new Set<string>()
   for (const claim of openClaims) {
@@ -693,12 +932,12 @@ export async function maintainPirateClaims(input: { leagueId?: string; now?: Dat
   for (const correctedLeagueId of correctedLeagues) await seedPirateClaims(correctedLeagueId, db)
   await db.pirateClaim.updateMany({
     where: { ...(input.leagueId ? { leagueId: input.leagueId } : {}), status: 'awaiting_selection', selectionDeadlineAt: { lte: now } },
-    data: { status: 'selection_expired', resolutionNote: 'Winner selection deadline passed; commissioner review is available.' },
+    data: { status: 'passed', resolutionNote: 'The selection deadline ended without a pick.' },
   })
   const due = await db.pirateClaim.findMany({
     where: {
       ...(input.leagueId ? { leagueId: input.leagueId } : {}),
-      status: { in: ['pending', 'countered'] },
+      status: { in: ['pending', 'countered', 'queued'] },
       deadlineAt: { lte: now },
     },
     orderBy: { deadlineAt: 'asc' },
@@ -709,8 +948,8 @@ export async function maintainPirateClaims(input: { leagueId?: string; now?: Dat
   let failed = 0
   for (const claim of due) {
     try {
-      await settlePirateClaim({ claimId: claim.id, note: 'Automatic transfer after claim deadline', now }, db)
-      transferred += 1
+      const settled = await settlePirateClaim({ claimId: claim.id, note: 'Automatic transfer after claim deadline', now }, db)
+      if (settled.status === 'transferred') transferred += 1
     } catch {
       failed += 1
     }
@@ -747,7 +986,7 @@ function reminderId(event: string, claimOrRosterId: string, userId: string, chan
 async function enqueuePirateReminder(db: Db, input: {
   leagueId: string; userId: string; event: string; key: string; title: string; body: string; sendAfter?: Date; expiresAt?: Date
 }) {
-  const actionHref = `/leagues/${encodeURIComponent(input.leagueId)}?tab=pirate`
+  const actionHref = `/league/${encodeURIComponent(input.leagueId)}?tab=pirate`
   await db.notificationOutbox.createMany({
     data: (['push', 'in_app'] as const).map((channel) => ({
       id: reminderId(input.event, input.key, input.userId, channel),
@@ -779,20 +1018,48 @@ export async function queuePirateClaimReminders(leagueId: string, db: Db = prism
       if (userId) await enqueuePirateReminder(db, { leagueId, userId, event: 'pirate_claim_created', key: claim.id,
         title: 'Your Pirate claim is ready', body: 'Choose an unprotected player before the selection deadline.', expiresAt: claim.selectionDeadlineAt ?? undefined })
     } else if (claim.deadlineAt) {
-      const userId = owner.get(claim.loserRosterId)
+      const countered = claim.status === 'countered'
+      const userId = owner.get(countered ? claim.winnerRosterId : claim.loserRosterId)
       if (!userId) continue
-      await enqueuePirateReminder(db, { leagueId, userId, event: 'pirate_claim_response', key: claim.id,
-        title: 'A player has been claimed', body: 'Accept or counter before the player transfers automatically.', expiresAt: claim.deadlineAt })
+      const event = countered ? 'pirate_claim_counter' : 'pirate_claim_response'
+      await enqueuePirateReminder(db, {
+        leagueId, userId, event, key: claim.id, expiresAt: claim.deadlineAt,
+        title: countered ? 'You received a Pirate counteroffer' : 'A player has been claimed',
+        body: countered ? 'Decide whether to send a player back before the claim closes.' : 'Accept or counter before the player transfers automatically.',
+      })
       const reminderAt = new Date(claim.deadlineAt.getTime() - 2 * 60 * 60 * 1000)
-      if (reminderAt > new Date()) await enqueuePirateReminder(db, { leagueId, userId, event: 'pirate_claim_response_reminder', key: claim.id,
-        title: 'Pirate claim closes soon', body: 'You have about two hours left to accept or counter.', sendAfter: reminderAt, expiresAt: claim.deadlineAt })
+      if (reminderAt > new Date()) await enqueuePirateReminder(db, {
+        leagueId, userId, event: event + '_reminder', key: claim.id,
+        title: 'Pirate claim closes soon', sendAfter: reminderAt, expiresAt: claim.deadlineAt,
+        body: countered ? 'You have about two hours left to answer the counteroffer.' : 'You have about two hours left to accept or counter.',
+      })
     }
   }
 }
 
 export async function queuePirateProtectionReminders(leagueId: string, db: Db = prisma) {
   const state = await pirateWeekState(leagueId, db)
-  if (!state.lockAt || state.lockAt <= new Date()) return
+  if (state.rules.weeklyCommissionerSummary && state.week > 1) {
+    const owner = state.league.userId
+    const key = `${state.season.id}:${state.week - 1}`
+    const delivered = await db.notificationOutbox.findUnique({
+      where: { id: reminderId('pirate_weekly_summary', key, owner, 'in_app') }, select: { id: true },
+    })
+    if (!delivered) {
+      const { pirateCommissionerPlan } = await import('./commissionerReport')
+      if (await pirateCommissionerPlan(db, owner)) {
+        const period = { leagueId, seasonId: state.season.id, week: state.week - 1 }
+        const counts = await db.pirateClaim.groupBy({ by: ['status'], where: period, _count: { _all: true } })
+        const count = (status: string) => counts.find((entry) => entry.status === status)?._count._all ?? 0
+        await enqueuePirateReminder(db, {
+          leagueId, userId: owner, event: 'pirate_weekly_summary', key,
+          title: `Pirate League week ${period.week}`,
+          body: `${count('transferred')} transfers, ${count('passed')} passes, and ${count('queued')} queued. Open the Deck for current status.`,
+        })
+      }
+    }
+  }
+  if (!state.enabled || !state.lockAt || state.lockAt <= new Date()) return
   const rosters = await db.redraftRoster.findMany({ where: { seasonId: state.season.id }, select: { id: true, ownerId: true } })
   const remindAt = new Date(state.lockAt.getTime() - 2 * 60 * 60 * 1000)
   for (const roster of rosters) if (roster.ownerId) {

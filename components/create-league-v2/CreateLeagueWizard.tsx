@@ -4,6 +4,7 @@ import { CoreDepthLockCta } from '@/components/core-app/CoreDepthLockCta'
 import { supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
 import { upgradePathForPlan } from '@/lib/monetization/upgradeDestination'
 
+import { isPirateNativeBaseFormat, PIRATE_NATIVE_BASE_FORMATS } from '@/lib/pirate/creation'
 import { GUILLOTINE_SINGLE_ELIMINATION_MAX_TEAMS, guillotineNeedsDoubleElimination } from '@/lib/guillotine/teamCountLimits'
 import { guillotineWizardTicks } from '@/lib/guillotine/sportCreationDefaults'
 import { SurvivorSeasonPreview } from './SurvivorSeasonPreview'
@@ -1951,7 +1952,19 @@ export function DraftStep({
         </div>
       ) : null}
 
-      {leagueType === 'keeper' ? (
+      {leagueType === 'pirate' ? (
+        <label className="block space-y-2 text-sm font-semibold">
+          Pirate format
+          <select value={state.pirateBaseFormat ?? 'redraft'} className={fieldClass(false)}
+            onChange={(event) => {
+              const base = event.target.value
+              if (isPirateNativeBaseFormat(base)) onChange({ ...state, pirateBaseFormat: base })
+            }}>
+            {PIRATE_NATIVE_BASE_FORMATS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {leagueType === 'keeper' || (leagueType === 'pirate' && state.pirateBaseFormat === 'keeper') ? (
         <div
           className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
           data-testid="g30-keeper-panel"

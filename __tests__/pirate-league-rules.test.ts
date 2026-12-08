@@ -10,8 +10,9 @@ const now = new Date('2026-10-27T18:00:00.000Z')
 
 function tradeDb(startTime: Date) {
   return {
+    pirateClaim: { findFirst: vi.fn().mockResolvedValue(null) },
     league: { findUnique: vi.fn().mockResolvedValue({ leagueType: 'pirate', leagueVariant: null, sport: 'NFL', season: 2026 }) },
-    redraftSeason: { findFirst: vi.fn().mockResolvedValue({ id: 'season', season: 2026, currentWeek: 8 }) },
+    redraftSeason: { findFirst: vi.fn().mockResolvedValue({ id: 'season', season: 2026, currentWeek: 8, totalWeeks: 18, playoffStartWeek: 15 }) },
     redraftMatchup: { findMany: vi.fn().mockResolvedValue([{ status: 'in_progress' }]) },
     gameSchedule: { findFirst: vi.fn().mockResolvedValue({ startTime }) },
     fantasyScheduleGame: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -23,7 +24,9 @@ function tradeDb(startTime: Date) {
 }
 
 function protectionDb(existing: { status: string; playerIds: string[]; lockAt: Date } | null = null) {
-  return {
+  const db = {
+    $transaction: vi.fn(async (apply: (tx: unknown) => Promise<unknown>) => apply(db)),
+    redraftLeagueTransaction: { create: vi.fn().mockResolvedValue({}) },
     league: { findUnique: vi.fn().mockResolvedValue({ id: 'league', platform: 'manual', leagueType: 'pirate', leagueVariant: null, sport: 'NFL', season: 2026, settings: null, playoffStartWeek: 15 }) },
     redraftSeason: { findFirst: vi.fn().mockResolvedValue({ id: 'season', season: 2026, currentWeek: 8, totalWeeks: 18, playoffStartWeek: 15 }) },
     redraftMatchup: { findMany: vi.fn().mockResolvedValue([{ status: 'scheduled' }]) },
@@ -36,6 +39,7 @@ function protectionDb(existing: { status: string; playerIds: string[]; lockAt: D
     },
     redraftRosterPlayer: { findMany: vi.fn().mockImplementation(async (args) => args.where.playerId.in.map((playerId: string) => ({ playerId }))) },
   }
+  return db
 }
 
 describe('Pirate League rules', () => {
@@ -156,26 +160,24 @@ describe('Pirate League rules', () => {
     await expect(assertNotReservedByPirateClaim(db as never, 'loser', 'star')).resolves.toBeUndefined()
   })
 
-  it('keeps fewer than three locks, but voids an oversized declaration', async () => {
+  it('keeps fewer than three locks and rejects an oversized declaration without writing it', async () => {
     const db = protectionDb()
     const base = { leagueId: 'league', rosterId: 'roster', actorUserId: 'manager', week: 8, now }
     const partial = await savePirateProtections({ ...base, playerIds: ['one', 'two'] }, db as never)
     expect(partial.set.playerIds).toEqual(['one', 'two'])
-    const oversized = await savePirateProtections({ ...base, playerIds: ['one', 'two', 'three', 'four'] }, db as never)
-    expect(oversized.set.status).toBe('void')
-    expect(oversized.set.playerIds).toEqual([])
+    await expect(savePirateProtections({ ...base, playerIds: ['one', 'two', 'three', 'four'] }, db as never)).rejects.toThrow('Choose up to 3')
+    expect(db.pirateProtectionSet.upsert).toHaveBeenCalledTimes(1)
   })
 
-  it('voids a changed post-lock declaration and preserves an identical retry', async () => {
+  it('rejects a changed post-lock declaration and preserves an identical retry', async () => {
     const existing = { status: 'active', playerIds: ['one'], lockAt: new Date('2026-10-27T16:00:00.000Z') }
     const db = protectionDb(existing)
     const base = { leagueId: 'league', rosterId: 'roster', actorUserId: 'manager', week: 8, now }
     const same = await savePirateProtections({ ...base, playerIds: ['one'] }, db as never)
     expect(same.set).toBe(existing)
     expect(db.pirateProtectionSet.upsert).not.toHaveBeenCalled()
-    const changed = await savePirateProtections({ ...base, playerIds: ['two'] }, db as never)
-    expect(changed.set.status).toBe('void')
-    expect(changed.set.voidReason).toBe('late_change')
+    await expect(savePirateProtections({ ...base, playerIds: ['two'] }, db as never)).rejects.toThrow('saved protections are locked')
+    expect(db.pirateProtectionSet.upsert).not.toHaveBeenCalled()
   })
 
   it('lets a commissioner select for an overdue winner and starts a full response window', async () => {
@@ -193,6 +195,7 @@ describe('Pirate League rules', () => {
       redraftMatchup: { findUnique: vi.fn().mockResolvedValue({ status: 'final', homeRosterId: 'winner', awayRosterId: 'loser', homeScore: 100, awayScore: 80 }) },
       gameSchedule: { findFirst: vi.fn().mockResolvedValue({ startTime: new Date('2026-10-29T16:00:00.000Z') }) },
       fantasyScheduleGame: { findFirst: vi.fn().mockResolvedValue(null) },
+      redraftLeagueTransaction: { findUnique: vi.fn().mockResolvedValue({ metadata: { playerIds: ['star'] } }) },
       redraftRosterPlayer: { findFirst: vi.fn().mockResolvedValue({ id: 'player', playerName: 'Star' }) },
       pirateProtectionSet: { findUnique: vi.fn().mockResolvedValue({ status: 'active', playerIds: ['safe'] }) },
     }

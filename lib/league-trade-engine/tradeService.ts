@@ -683,7 +683,7 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
     fromRosterId: asset.fromRosterId,
     assetType: asset.itemType,
     playerId: asset.itemType === 'player' ? asset.itemReference : null,
-  })))
+  })), undefined, undefined, { genericRosterIds: true })
   // Conditional and protected picks (./pickTerms.ts): checked against the league, stored in the shape
   // the settlement reads. An offer without terms is returned as it came.
   const offerAssets = await checkOfferPickTerms(input.leagueId, input.assets)
@@ -1412,7 +1412,7 @@ export async function finalizeAfLeagueTradeProcessing(input: {
       fromRosterId: asset.fromRosterId,
       assetType: asset.itemType,
       playerId: asset.itemType === 'player' ? asset.itemReference : null,
-    })), tx)
+    })), tx, undefined, { genericRosterIds: true, settle: true })
     const beforeState = await captureGenericRosterState(tx, participantRosterIds)
     const salaryEvidence = await applyTradeAssetsInTransaction(tx, {
       leagueId: trade.leagueId,

@@ -1,14 +1,14 @@
 # Pirate League
 
-Pirate League is a native weekly head-to-head format for NFL, NBA, MLB, and NHL. It shares each sport's redraft roster, scoring, draft, regular-season schedule, and playoff configuration. The Pirate Deck adds protection locks and player claims. Commissioners set the protection count (default 3), winner selection time (default 24 hours), claim response time (default 24 hours), roster overflow grace (default 24 hours), and whether claims continue in the playoffs.
+Pirate League is a native weekly head-to-head format for NFL, NBA, MLB, NHL, NCAA Football, NCAA Basketball, and Soccer. Pirate Redraft shares the standard weekly points season. Pirate Keeper retains eligible players through the keeper offseason. Pirate Best Ball scores an optimized head-to-head lineup. The Pirate Deck adds protection locks and player claims. Commissioners set the protection count (2–5 for new settings, default 3), winner selection time (default 24 hours), claim response time (default 24 hours), roster overflow grace (default 24 hours), and whether claims continue in the playoffs.
 
 ## Weekly rules
 
 1. Before the first game of a scoring period, a manager may protect up to the league limit from any roster slot, including bench and IR. Fewer locks remain valid; unused slots expire at the first game. There is no automatic carryover to the next period.
-2. The first scheduled game locks that period's declarations. Submitting more than the limit, or attempting to change a declaration after the lock, voids all its protections for that period. Repeating an identical saved declaration after lock leaves it unchanged.
-3. Once games begin, player trades must exchange protected players from both teams. The guard runs when a trade is proposed and again before settlement.
+2. The first scheduled game locks that period's declarations. Oversized or late changes are rejected and the last valid declaration stays locked. Repeating an identical saved declaration after lock leaves it unchanged.
+3. The default permits equal exchanges of protected players once games begin. Commissioners can also allow normal trading or disable voluntary trading. Claim reservations apply to roster changes. The trade guard runs at proposal and settlement.
 4. A final, non-tied head-to-head matchup gives its winner one claim against the loser. The winner selects one unprotected player and may optionally offer one of their own players in return.
-5. The winner selects within 24 hours of claim creation. An unselected claim moves to commissioner review after the deadline. The loser may accept or counter with a requested return player. The winner may accept or decline the counter. The winner's claim remains valid if a counter is declined or unanswered. An unresolved selected claim transfers automatically 24 hours after selection by the score-sync job.
+5. In after-matchup mode the winner selects within the configured window (24 hours by default) or passes. An unanswered selection expires as a pass. In advance mode a private ranking resolves to the first eligible player after the result. The loser may accept or counter with a requested return player. The winner may accept or decline the counter. The winner's claim remains valid if a counter is declined or unanswered. The score-sync job automatically moves unresolved selected claims when the response window ends and the scoring roster is open. It queues the move if the next scoring period has already locked.
 6. Claims do not run in playoffs unless the commissioner enables them. A tie does not create a claim.
 
 ### Legal-lineup protection rule
@@ -39,12 +39,30 @@ A one-way steal can put the winner over the roster limit. The manager has a 24-h
 
 Push and in-app reminders use the durable notification outbox before protection lock, when a claim is created or selected, and two hours before a response deadline. The relay rechecks claim state before delivery so a settled claim does not produce a stale reminder.
 
-## Further league ideas
+## Player context
 
-- **Anti-collusion rule:** record a snapshot of the losing roster and locked protection set at kickoff. This makes later drops, trades, and disputes easier to adjudicate.
-- **Season balance:** consider a limit on how many times one team can be raided, or a temporary shield after a loss, to keep rebuilding teams engaged.
+The Pirate Deck shows player headshots and club crests beside protections, ranked picks, claims, exchanges, and recent transfers. The claim picker uses the claim's recorded scoring period. The protection and advance-pick views use the previous period. Stored box scores include bench and IR players when available. Fantasy points come from finalized league scoring. Missing photos show initials, and missing scores stay blank.
 
-The default preserves the winner's right to a selected unprotected player without automatically choosing a player for an expired selection or cutting an overflow player.
+## League size and draft setup
+
+| Sport | Recommended range | Default |
+| --- | --- | --- |
+| NFL | 8–16 | 14 |
+| NBA | 8–14 | 12 |
+| MLB | 10–16 | 14 |
+| NHL | 8–16 | 14 |
+| NCAA Football | 10–16 | 14 |
+| NCAA Basketball | 10–16 | 14 |
+| Soccer | 8–14 | 12 |
+
+Pirate Redraft, Best Ball, and Keeper support Snake and Auction drafts, plus Offline and Auto modes. Commissioners can switch the Pirate variant before the first draft starts. Pirate Keeper can disallow keeping players the current team acquired by stealing.
+
+## Competitive balance and commissioner tools
+
+- The protection default is three. Equal exchanges of protected players are allowed during active play under the default trade policy. Open trading and trading disabled are also available in league settings.
+- Optional recovery protection grants one extra lock, up to five total, in the first scoring period that was open when an opposing team completed a steal.
+- The AF Commissioner plan adds odd playoff fields with byes, a parity report, a protection-count preview, and opt-in weekly claim summaries.
+- Commissioner Hub tracks protection participation, open and overdue claims, and disputes. League Home shows a manager's current action and the last recorded champion when season history is available.
 
 ## Staging validation and next release steps
 

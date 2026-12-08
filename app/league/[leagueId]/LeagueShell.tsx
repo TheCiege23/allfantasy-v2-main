@@ -219,6 +219,7 @@ import { ImportedGuillyChopCard } from '@/components/league/ImportedGuillyChopCa
 import { DynastyHome } from './tabs/DynastyHome'
 import { SurvivorHome } from '@/components/survivor/SurvivorHome'
 import { PirateHome } from '@/components/pirate/PirateHome'
+import { PirateWeekSummary } from '@/components/pirate/PirateWeekSummary'
 import { SurvivorLeagueDeepLinkPanel } from '@/components/survivor/SurvivorLeagueDeepLinkPanel'
 import { SurvivorFirstEntryModal } from '@/components/survivor/SurvivorFirstEntryModal'
 import { SurvivorIdolRevealModal } from '@/components/survivor/SurvivorIdolRevealModal'
@@ -2805,7 +2806,9 @@ function LeagueTabRouter({
        * "What's next?" leads League Home for every format: the phase in plain English, act-or-wait,
        * who the league is waiting on and the deadline (components/league/whats-next/WhatsNextPanel).
        */
-      const whatsNext = (
+      const pirate = importedWhatsNext == null &&
+        (selectedLeague.leagueType === 'pirate' || selectedLeague.leagueVariant === 'pirate')
+      const whatsNext = pirate ? <PirateWeekSummary leagueId={leagueId} onSelectTab={onSelectTab} /> : (
         <WhatsNextPanel
           league={selectedLeague}
           userId={viewerUserId}
@@ -2831,7 +2834,7 @@ function LeagueTabRouter({
        */
       const imported = importedWhatsNext != null
       const stakesFormat = imported ? null : stakesFormatFor(selectedLeague)
-      const plainRedraft = isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null
+      const plainRedraft = isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null && !pirate
       return oneLeagueHome(
         <NflRedraftLeagueHomeDashboard
           league={selectedLeague}

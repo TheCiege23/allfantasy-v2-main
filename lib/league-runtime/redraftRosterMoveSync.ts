@@ -1,3 +1,5 @@
+import { assertPirateDropAllowed, assertNotReservedByPirateClaim } from '@/lib/pirate/claimReservation'
+import { isPirateLeague } from '@/lib/pirate/rules'
 import type { Prisma } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
@@ -134,7 +136,7 @@ export async function planRedraftRosterMoveWrites(
 
   const league = await db.league.findUnique({
     where: { id: input.leagueId },
-    select: { platform: true, settings: true, sport: true, leagueType: true, isDynasty: true },
+    select: { platform: true, settings: true, sport: true, leagueType: true, leagueVariant: true, isDynasty: true },
   })
   if (!league || resolveWriteAuthority(league) !== 'NATIVE') return []
   const sport = String(league.sport ?? 'NFL')
@@ -161,6 +163,10 @@ export async function planRedraftRosterMoveWrites(
     const fromRedraft = link(move.fromRosterId)
     const toRedraft = link(move.toRosterId)
     if (!fromRedraft && !toRedraft) continue
+    if (fromRedraft && isPirateLeague(league)) {
+      if (!toRedraft) await assertPirateDropAllowed(db, fromRedraft, move.playerId)
+      else await assertNotReservedByPirateClaim(db, fromRedraft, move.playerId)
+    }
 
     const fromRow = fromRedraft
       ? await db.redraftRosterPlayer.findFirst({
