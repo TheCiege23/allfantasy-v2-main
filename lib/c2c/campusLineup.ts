@@ -33,11 +33,10 @@ export function isBasketballC2CLeague(league: C2CLeagueShape): boolean {
 
 export type CampusSport = 'football' | 'basketball'
 
-/** Resolve the campus sport for both variant-based leagues and football leagues created with type c2c. */
+/** Resolve the campus sport for leagues with a C2C type or variant. */
 export function campusSport(league: C2CLeagueShape): CampusSport | null {
   const sport = String(league.sport ?? '').toUpperCase()
-  if (isC2CVariant(league.leagueVariant)) return sport === 'NFL' ? 'football' : sport === 'NBA' ? 'basketball' : null
-  if (String(league.leagueType ?? '').trim().toLowerCase() !== 'c2c') return null
+  if (!isC2CVariant(league.leagueVariant) && String(league.leagueType ?? '').trim().toLowerCase() !== 'c2c') return null
   return sport === 'NFL' ? 'football' : sport === 'NBA' ? 'basketball' : null
 }
 

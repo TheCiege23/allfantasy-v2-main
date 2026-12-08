@@ -26,9 +26,9 @@ import { getC2CConfig } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 const devy = (over: Record<string, unknown> = {}) => ({ id: 'L1', platform: 'af', sport: 'NFL', leagueVariant: null, leagueType: 'devy', settings: { devy_college_scoring: true }, ...over })
 
 describe('which leagues have a scoring college lineup', () => {
-  it('a wizard-made NFL C2C league (league type, no variant) is football C2C; NBA stays variant-only', () => {
+  it('recognizes football and basketball C2C leagues with either a declared type or a variant', () => {
     expect(campusSport({ sport: 'NFL', leagueVariant: null, leagueType: 'c2c' })).toBe('football')
-    expect(campusSport({ sport: 'NBA', leagueVariant: null, leagueType: 'c2c' })).toBeNull()
+    expect(campusSport({ sport: 'NBA', leagueVariant: null, leagueType: 'c2c' })).toBe('basketball')
     expect(campusSport({ sport: 'NBA', leagueVariant: 'c2c' })).toBe('basketball')
     expect(campusSport({ sport: 'NFL', leagueVariant: null, leagueType: 'dynasty' })).toBeNull()
   })
