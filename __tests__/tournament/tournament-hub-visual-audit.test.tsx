@@ -77,10 +77,16 @@ describe('divisions & conferences screens', () => {
   })
 
   it.each([
+    'app/tournament-hub/page.tsx',
     'components/tournament/divisions/DivisionsHub.tsx',
+    'components/tournament/divisions/TournamentPlanFlow.tsx',
+  ])('%s uses the theme-aware tournament shell', (rel) => {
+    expect(read(rel)).toMatch(/<main className="af-core af-tournament-page"/)
+  })
+
+  it.each([
     'components/tournament/divisions/DivisionControl.tsx',
     'components/tournament/divisions/TournamentJoin.tsx',
-    'components/tournament/divisions/TournamentPlanFlow.tsx',
     'components/tournament/divisions/TournamentReveal.tsx',
     'components/tournament/SeasonTournamentPlanner.tsx',
     'app/tournament-trophy/[tournamentId]/page.tsx',

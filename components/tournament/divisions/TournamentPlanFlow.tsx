@@ -17,22 +17,26 @@ import { TournamentFormatPicker, type PointsRaceChoice, type TournamentFormatId 
 import { TournamentIdentityStep } from './TournamentIdentityStep'
 import { TournamentRulesStep } from './TournamentRulesStep'
 import { defaultDivisionsRules, type DivisionsRules } from '@/lib/tournament/divisions/rules'
+import '@/components/core-app/af-core.css'
+import '@/components/tournament/tournament-page.css'
 
 type Step = 'format' | 'identity' | 'rules' | 'points' | 'kbi'
 
 function StepHeader({ title, sub, onBack, right }: { title: string; sub: string; onBack?: () => void; right?: React.ReactNode }) {
   return (
-    <header className="flex flex-wrap items-center gap-4 border-b border-white/10 pb-5">
+    <header>
       {onBack ? (
-        <button type="button" onClick={onBack} aria-label="Back" className="grid h-12 w-12 place-items-center rounded-xl border border-white/15 bg-[#0e1018] text-xl text-white">‹</button>
+        <button type="button" onClick={onBack} className="af-tournament-back"><span aria-hidden="true">‹</span> Back</button>
       ) : (
-        <Link href="/tournament-hub" aria-label="Back to tournaments" className="grid h-12 w-12 place-items-center rounded-xl border border-white/15 bg-[#0e1018] text-xl text-white">‹</Link>
+        <Link href="/tournament-hub" className="af-tournament-back"><span aria-hidden="true">‹</span> Your tournaments</Link>
       )}
-      <div className="min-w-0 flex-1">
-        <h1 className="text-2xl font-bold text-white sm:text-4xl">{title}</h1>
-        <p className="text-slate-300">{sub}</p>
+      <div className="af-tournament-heading mt-2">
+        <div className="min-w-0">
+          <h1 className="af-tournament-title">{title}</h1>
+          <p className="af-tournament-subtitle">{sub}</p>
+        </div>
+        {right}
       </div>
-      {right}
     </header>
   )
 }
@@ -85,40 +89,50 @@ export function TournamentPlanFlow() {
   }
 
   return (
-    <main className="af-draft-dark mx-auto min-h-screen max-w-[1440px] space-y-6 bg-[#07080d] px-4 py-6 text-white sm:px-8">
-      {step === 'format' ? (
-        <>
-          <StepHeader title="Choose a tournament format" sub="Plan a tournament · step 1 of 4 · you can switch formats until registration opens" />
-          <button type="button" onClick={() => setStep('kbi')} className="min-h-12 rounded-xl bg-amber-400 px-5 font-bold text-slate-950">Start an NFL tournament with 12 managers per league</button>
-          <SeasonFormatPreview initialSport={format === 'points_race' ? points.sport : settings.sport}
-            onContinue={next => { setSelection(next); setStep('kbi') }} />
-          <TournamentFormatPicker format={format} onFormat={setFormat} settings={settings} onSettings={changeSettings} points={points} onPoints={setPoints}
-            onContinue={() => {
-              if (format === 'points_race') { setStep('points'); return }
-              setIdentity(i => resizeConferences(i, settings.conferencesPerDivision))
-              setStep('identity')
-            }} />
-        </>
-      ) : step === 'rules' ? (
-        <>
-          <StepHeader title="Scoring and roster" sub="Plan a tournament · step 3 of 4 · the same rules in every league and every stage" onBack={() => setStep('identity')}
-            right={<span className="rounded-lg border border-white/15 px-3 py-1 text-sm text-slate-200">Rules lock when registration opens</span>} />
-          <TournamentRulesStep sport={settings.sport} rules={rules} onRules={setRules} locked={saving || created}
-            lockedReason={created ? 'Saved. Rules lock when registration opens.' : 'Saving…'}
-            onBack={() => setStep('identity')} onSave={save} saving={saving || created} error={error} />
-        </>
-      ) : (
-        <>
-          <StepHeader title="Name your divisions and conferences" sub="Plan a tournament · step 2 of 4 · start from a preset or type your own" onBack={() => setStep('format')}
-            right={<span className="rounded-lg border border-white/15 px-3 py-1 text-sm text-slate-200">Names lock when registration opens</span>} />
-          <label className="block max-w-xl">
-            <span className="text-sm text-slate-400">Tournament name</span>
-            <input value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder={tournamentName}
-              className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#07080d] px-3 font-bold text-white" />
-          </label>
-          <TournamentIdentityStep identity={identity} onChange={changeIdentity} minConferences={4} onBack={() => setStep('format')} onSave={() => setStep('rules')} saveLabel="Continue" />
-        </>
-      )}
+    <main className="af-core af-tournament-page">
+      <div className="af-tournament-content">
+        {step === 'format' ? (
+          <>
+            <StepHeader title="Create a tournament" sub="Choose your sport, how many managers can join, and how they’ll draft." />
+            <SeasonFormatPreview initialSport={format === 'points_race' ? points.sport : settings.sport}
+              onContinue={next => { setSelection(next); setStep('kbi') }} />
+            <details className="af-tournament-disclosure">
+              <summary>Explore other formats</summary>
+              <div className="mt-2">
+                <TournamentFormatPicker format={format} onFormat={setFormat} settings={settings} onSettings={changeSettings} points={points} onPoints={setPoints}
+                  onContinue={() => {
+                    if (format === 'points_race') { setStep('points'); return }
+                    setIdentity(i => resizeConferences(i, settings.conferencesPerDivision))
+                    setStep('identity')
+                  }} />
+              </div>
+            </details>
+          </>
+        ) : step === 'rules' ? (
+          <>
+            <StepHeader title="Scoring and roster" sub="Plan a tournament · step 3 of 4 · the same rules in every league and every stage" onBack={() => setStep('identity')}
+              right={<span className="rounded-lg border border-[var(--line2)] px-3 py-1 text-sm text-[var(--muted)]">Rules lock when registration opens</span>} />
+            <div className="af-draft-dark">
+              <TournamentRulesStep sport={settings.sport} rules={rules} onRules={setRules} locked={saving || created}
+              lockedReason={created ? 'Saved. Rules lock when registration opens.' : 'Saving…'}
+                onBack={() => setStep('identity')} onSave={save} saving={saving || created} error={error} />
+            </div>
+          </>
+        ) : (
+          <>
+            <StepHeader title="Name your divisions and conferences" sub="Plan a tournament · step 2 of 4 · start from a preset or type your own" onBack={() => setStep('format')}
+              right={<span className="rounded-lg border border-[var(--line2)] px-3 py-1 text-sm text-[var(--muted)]">Names lock when registration opens</span>} />
+            <label className="block max-w-xl">
+              <span className="text-sm text-[var(--muted)]">Tournament name</span>
+              <input value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder={tournamentName}
+                className="af-tournament-field" />
+            </label>
+            <div className="af-draft-dark">
+              <TournamentIdentityStep identity={identity} onChange={changeIdentity} minConferences={4} onBack={() => setStep('format')} onSave={() => setStep('rules')} saveLabel="Continue" />
+            </div>
+          </>
+        )}
+      </div>
     </main>
   )
 }
