@@ -24,6 +24,7 @@ const outboxUpdate = vi.fn()
 const appUserFindUnique = vi.fn()
 const leagueFindUnique = vi.fn()
 const platformNotificationCreate = vi.fn()
+const pirateClaimFind = vi.fn()
 const leagueChatMessageCreate = vi.fn()
 
 const sendNotificationEmail = vi.fn()
@@ -39,6 +40,7 @@ vi.mock('@/lib/prisma', () => ({
     appUser: { findUnique: (...a: unknown[]) => appUserFindUnique(...a) },
     league: { findUnique: (...a: unknown[]) => leagueFindUnique(...a) },
     platformNotification: { create: (...a: unknown[]) => platformNotificationCreate(...a) },
+    pirateClaim: { findUnique: (...a: unknown[]) => pirateClaimFind(...a) },
     leagueChatMessage: { create: (...a: unknown[]) => leagueChatMessageCreate(...a) },
   },
 }))
@@ -121,6 +123,19 @@ describe('notification outbox relay', () => {
     const inApp = await relayNotificationOutbox()
     expect(inApp.skipped).toBe(1)
     expect(platformNotificationCreate).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['pirate_claim_response', 'countered', 0],
+    ['pirate_claim_response_reminder', 'countered', 0],
+    ['pirate_claim_counter', 'countered', 1],
+    ['pirate_claim_counter_reminder', 'pending', 0],
+  ])('relays %s only while the claim awaits that action', async (eventType, status, sent) => {
+    pirateClaimFind.mockResolvedValue({ status })
+    stageRows([row({ channel: 'in_app', eventType, metadata: { pirateClaimId: 'claim' } })])
+
+    expect((await relayNotificationOutbox()).sent).toBe(sent)
+    expect(platformNotificationCreate).toHaveBeenCalledTimes(sent)
   })
 
   it('drops a queued bracket alert after its pool opt-in is withdrawn', async () => {

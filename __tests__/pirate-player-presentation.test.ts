@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readPiratePlayerPresentation } from '@/lib/pirate/playerPresentation'
+import { formatStoredPlayerWeekStats } from '@/lib/player-data/adapters/waiverPlayerAdapter'
 
 const mocks = vi.hoisted(() => ({
   nflMedia: vi.fn(),
@@ -30,10 +31,22 @@ beforeEach(() => {
   mocks.formerPlayers.mockResolvedValue([previous])
   mocks.storedHeadshots.mockResolvedValue(new Map([['4', 'https://example.test/guard.png']]))
   mocks.leagueScores.mockResolvedValue([{ playerId: '4', week: 4, points: 0 }])
-  mocks.weeklyStats.mockResolvedValue([{ playerId: '4', week: 4, stats: { points: 28, rebounds: 9 } }])
+  mocks.weeklyStats.mockResolvedValue([{ playerId: '4', week: 4, stats: { pts: 28, reb: 9 } }])
 })
 
 describe('Pirate player presentation', () => {
+  it.each([
+    ['NFL', { rush_yds: 120 }, 'RUSH YDS 120'],
+    ['NBA', { pts: 28 }, 'PTS 28'],
+    ['MLB', { hr: 3 }, 'HR 3'],
+    ['NHL', { g: 4 }, 'G 4'],
+    ['NCAAF', { pass_yds: 215 }, 'PASS YDS 215'],
+    ['NCAAB', { reb: 11 }, 'REB 11'],
+    ['SOCCER', { shots_on_target: 6 }, 'SOT 6'],
+  ] as const)('shows recorded weekly scoring keys for %s', (sport, stats, label) => {
+    expect(formatStoredPlayerWeekStats(sport, stats)).toEqual([label])
+  })
+
   it('resolves non-NFL identities by sport, keeps former players, and combines real weekly totals with league points', async () => {
     const presentation = await readPiratePlayerPresentation(db, {
       leagueId: 'league', seasonId: 'active-season', season: 2026, sport: 'NCAAB', week: 5, players: [known],

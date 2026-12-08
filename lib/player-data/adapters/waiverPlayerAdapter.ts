@@ -96,23 +96,23 @@ type HeadlineStat = {
 }
 
 const FOOTBALL_HEADLINES: HeadlineStat[] = [
-  { label: 'PASS YDS', keys: ['passing_yards', 'passing.YDS'] },
-  { label: 'RUSH YDS', keys: ['rushing_yards', 'rushing.YDS'] },
-  { label: 'REC YDS', keys: ['receiving_yards', 'receiving.YDS'] },
+  { label: 'PASS YDS', keys: ['passing_yards', 'passing.YDS', 'pass_yds', 'pass_yd'] },
+  { label: 'RUSH YDS', keys: ['rushing_yards', 'rushing.YDS', 'rush_yds', 'rush_yd'] },
+  { label: 'REC YDS', keys: ['receiving_yards', 'receiving.YDS', 'rec_yds', 'rec_yd'] },
   { label: 'TD', keys: [], sum: [
-    ['passing_touchdowns', 'passing.TD'],
-    ['rushing_touchdowns', 'rushing.TD'],
-    ['receiving_touchdowns', 'receiving.TD'],
+    ['passing_touchdowns', 'passing.TD', 'pass_td'],
+    ['rushing_touchdowns', 'rushing.TD', 'rush_td'],
+    ['receiving_touchdowns', 'receiving.TD', 'rec_td'],
   ] },
-  { label: 'REC', keys: ['receptions', 'receiving.REC'] },
-  { label: 'TKL', keys: ['tackles', 'defensive.TOT'] },
-  { label: 'SACK', keys: ['sacks', 'defensive.SACKS', 'defensive.SACK'] },
+  { label: 'REC', keys: ['receptions', 'receiving.REC', 'rec'] },
+  { label: 'TKL', keys: ['tackles', 'defensive.TOT', 'idp_tackle'] },
+  { label: 'SACK', keys: ['sacks', 'defensive.SACKS', 'defensive.SACK', 'idp_sack'] },
 ]
 
 const BASKETBALL_HEADLINES: HeadlineStat[] = [
-  { label: 'PTS/G', keys: ['points'], perGame: true, digits: 1 },
-  { label: 'REB/G', keys: ['total_rebounds', 'rebounds'], perGame: true, digits: 1 },
-  { label: 'AST/G', keys: ['assists'], perGame: true, digits: 1 },
+  { label: 'PTS/G', keys: ['points', 'pts'], perGame: true, digits: 1 },
+  { label: 'REB/G', keys: ['total_rebounds', 'rebounds', 'reb'], perGame: true, digits: 1 },
+  { label: 'AST/G', keys: ['assists', 'ast'], perGame: true, digits: 1 },
 ]
 
 const HEADLINE_STATS: Record<string, HeadlineStat[]> = {
@@ -121,19 +121,19 @@ const HEADLINE_STATS: Record<string, HeadlineStat[]> = {
   NBA: BASKETBALL_HEADLINES,
   NCAAB: BASKETBALL_HEADLINES,
   NHL: [
-    { label: 'G', keys: ['goals'] },
-    { label: 'A', keys: ['assists'] },
-    { label: 'SOG', keys: ['shots_on_goal', 'shots'] },
-    { label: 'SV', keys: ['saves', 'goalie_saves'] },
-    { label: 'W', keys: ['goalie_wins', 'wins'] },
+    { label: 'G', keys: ['goals', 'g'] },
+    { label: 'A', keys: ['assists', 'a'] },
+    { label: 'SOG', keys: ['shots_on_goal', 'shots', 'sog'] },
+    { label: 'SV', keys: ['saves', 'goalie_saves', 'g_sv'] },
+    { label: 'W', keys: ['goalie_wins', 'wins', 'g_win'] },
   ],
   MLB: [
-    { label: 'HR', keys: ['batting.HR', 'Home Runs', 'home_runs'] },
+    { label: 'HR', keys: ['batting.HR', 'Home Runs', 'home_runs', 'hr'] },
     { label: 'RBI', keys: ['batting.RBI', 'Runs Batted In', 'rbi'] },
-    { label: 'SB', keys: ['batting.SB', 'Stolen Bases', 'stolen_bases'] },
+    { label: 'SB', keys: ['batting.SB', 'Stolen Bases', 'stolen_bases', 'sb'] },
     { label: 'ERA', keys: ['pitching.ERA', 'era'], digits: 2 },
-    { label: 'K', keys: ['pitching.K'] },
-    { label: 'W', keys: ['pitching.W'] },
+    { label: 'K', keys: ['pitching.K', 'so'] },
+    { label: 'W', keys: ['pitching.W', 'w'] },
   ],
   SOCCER: [
     { label: 'G', keys: ['goals_scored', 'goals'] },

@@ -1018,13 +1018,21 @@ export async function queuePirateClaimReminders(leagueId: string, db: Db = prism
       if (userId) await enqueuePirateReminder(db, { leagueId, userId, event: 'pirate_claim_created', key: claim.id,
         title: 'Your Pirate claim is ready', body: 'Choose an unprotected player before the selection deadline.', expiresAt: claim.selectionDeadlineAt ?? undefined })
     } else if (claim.deadlineAt) {
-      const userId = owner.get(claim.loserRosterId)
+      const countered = claim.status === 'countered'
+      const userId = owner.get(countered ? claim.winnerRosterId : claim.loserRosterId)
       if (!userId) continue
-      await enqueuePirateReminder(db, { leagueId, userId, event: 'pirate_claim_response', key: claim.id,
-        title: 'A player has been claimed', body: 'Accept or counter before the player transfers automatically.', expiresAt: claim.deadlineAt })
+      const event = countered ? 'pirate_claim_counter' : 'pirate_claim_response'
+      await enqueuePirateReminder(db, {
+        leagueId, userId, event, key: claim.id, expiresAt: claim.deadlineAt,
+        title: countered ? 'You received a Pirate counteroffer' : 'A player has been claimed',
+        body: countered ? 'Decide whether to send a player back before the claim closes.' : 'Accept or counter before the player transfers automatically.',
+      })
       const reminderAt = new Date(claim.deadlineAt.getTime() - 2 * 60 * 60 * 1000)
-      if (reminderAt > new Date()) await enqueuePirateReminder(db, { leagueId, userId, event: 'pirate_claim_response_reminder', key: claim.id,
-        title: 'Pirate claim closes soon', body: 'You have about two hours left to accept or counter.', sendAfter: reminderAt, expiresAt: claim.deadlineAt })
+      if (reminderAt > new Date()) await enqueuePirateReminder(db, {
+        leagueId, userId, event: event + '_reminder', key: claim.id,
+        title: 'Pirate claim closes soon', sendAfter: reminderAt, expiresAt: claim.deadlineAt,
+        body: countered ? 'You have about two hours left to answer the counteroffer.' : 'You have about two hours left to accept or counter.',
+      })
     }
   }
 }
