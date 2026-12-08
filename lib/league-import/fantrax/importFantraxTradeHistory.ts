@@ -81,7 +81,7 @@ export async function importFantraxTradeHistory(args: {
   const needsDirectory = assets.some(asset => asset.kind === 'player' && typeof playerOf(asset.name, asset.proTeam, asset.position) !== 'string')
   const snapshot = hasNumberedPicks || needsDirectory ? await prisma.fantraxLeague.findFirst({
     where: { OR: [{ id: league.platformLeagueId }, { sourceLeagueId: league.platformLeagueId, season: league.season }] },
-    orderBy: { updatedAt: 'desc' }, select: { sourceLeagueId: true, season: true },
+    orderBy: { updatedAt: 'desc' }, select: { sourceLeagueId: true },
   }).catch(() => null) : null
   const sourceId = snapshot?.sourceLeagueId
   const [board, sourceTeams, directory] = await Promise.all([
@@ -98,11 +98,14 @@ export async function importFantraxTradeHistory(args: {
       normalizePlayerName(fantraxDisplayName(ref.name)) === normalizePlayerName(row.canonicalName)
       ? { ...row, currentTeam: ref.team || row.currentTeam } : row
   })
+  // The saved league may still reference last year's snapshot. The draft endpoint returns the
+  // live board, so key it by the season Fantrax currently reports for that same source league.
+  const boardSeason = sourceTeams?.ok ? Number(sourceTeams.data.seasonYear) : 0
   const plan = planFantraxTradeHistoryImport({
     trades: parsed.trades, sport, teams, identities: verifiedIdentities,
     splitIds: new Set(parsed.splits.map(split => split.id)),
-    ...(board?.ok && sourceTeams?.ok && snapshot?.season === Number(sourceTeams.data.seasonYear) ? {
-      draftBoard: { season: snapshot.season, picks: board.data.picks,
+    ...(board?.ok && sourceTeams?.ok && Number.isInteger(boardSeason) && boardSeason > 0 ? {
+      draftBoard: { season: boardSeason, picks: board.data.picks,
         teamNames: new Map(Object.entries(sourceTeams.data.teamInfo).map(([id, team]) => [id, team.name])) },
     } : {}),
   })
