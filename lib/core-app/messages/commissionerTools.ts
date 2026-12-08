@@ -122,6 +122,14 @@ export const commissionerToolsMessages = defineMessages({
     signalsDraftTitle: 'No draft date set',
     signalsDraftDetail: 'Managers can’t plan around a draft that isn’t scheduled. Add the date in draft settings.',
     signalsDraftAction: 'Set the date',
+    inactivityReviewTitle: (name: string) => `${name} needs an inactivity follow-up`,
+    inactivityReviewDetail: (last: string | null, quiet: number | null, threshold: number) =>
+      `Last action ${last} · ${quiet} days quiet · ${threshold}-day threshold`,
+    inactivityReviewAction: 'Open activity calendar',
+    parityVoteReady: 'League rule vote is ready to settle',
+    parityVoteOpen: 'League rule vote is open',
+    parityVoteCloses: (day: string, season: number) => `Voting closes ${day} UTC. Target season: ${season}.`,
+    parityVoteAction: 'Review rule vote',
 
     // ── tasks.ts ──
     tasksStaleTitle: (days: number) => `This league’s data is ${days} days old`,
@@ -316,6 +324,14 @@ export const commissionerToolsMessages = defineMessages({
     signalsDraftTitle: 'No hay fecha de draft',
     signalsDraftDetail: 'Los mánagers no pueden organizarse para un draft sin fecha. Añádela en la configuración del draft.',
     signalsDraftAction: 'Poner la fecha',
+    inactivityReviewTitle: (name) => `${name} necesita seguimiento`,
+    inactivityReviewDetail: (last, quiet, threshold) =>
+      `Última acción ${last} · ${quiet} días sin actividad · límite de ${threshold} días`,
+    inactivityReviewAction: 'Ver calendario de actividad',
+    parityVoteReady: 'La votación de la liga está lista para resolverse',
+    parityVoteOpen: 'La votación de la liga está abierta',
+    parityVoteCloses: (day, season) => `La votación cierra el ${day} UTC. Temporada: ${season}.`,
+    parityVoteAction: 'Revisar la votación',
 
     // ── tasks.ts ──
     tasksStaleTitle: (days) => `Los datos de esta liga tienen ${days} días`,

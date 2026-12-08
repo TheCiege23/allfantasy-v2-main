@@ -84,6 +84,7 @@ describe('commissioner league health — one card, no second score (2026-12-05)'
     for (const available of [true, false]) {
       const { container, unmount } = render(<CommissionerHub data={harnessCommissioner(available)} />)
       expect(container.querySelector('.af-rdc-health')).toBeNull()
+      expect(container.querySelectorAll('[data-testid="hub-league-health"]')).toHaveLength(1)
       expect(container.querySelector('#ch-health [data-testid="hub-league-health"]')).toBeTruthy()
       unmount()
     }

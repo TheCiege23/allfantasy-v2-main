@@ -97,8 +97,13 @@ describe('commissioner rule decisions through the service', () => {
     vi.setSystemTime(closes)
     expect(await voteBindingRulePoll('L', poll!.id, 'c', 'approve')).toBe(409)
     expect(await settleDueParities(closes)).toMatchObject({ updated: 1 })
-    expect(mock.db.leagueChatMessage.create).toHaveBeenCalledTimes(3)
     expect(mock.league.medianGame).toBe(true)
+    expect(mock.db.leagueChatMessage.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({
+      messageSubtype: 'commissioner_rule_result',
+      message: expect.stringContaining('2 in favor, 0 to keep the current rule. Rule update for 2027: the league median game is enabled.'),
+    }) })
+    expect(await settleDueParities(closes)).toMatchObject({ updated: 0 })
+    expect(mock.db.leagueChatMessage.create).toHaveBeenCalledTimes(2)
   })
 
   it('explains a passed vote that expired before the rule could apply', async () => {

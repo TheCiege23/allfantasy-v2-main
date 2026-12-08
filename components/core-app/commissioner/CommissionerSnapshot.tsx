@@ -1,8 +1,10 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/healthHistory'
+import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
+import type { CommissionerHealthPoint } from '@/lib/core-app/commissioner/healthHistory'
+import { readHealthSummary } from '@/components/league-settings/hub/hubHealthFetch'
 import type { readActivityCalendar } from '@/lib/core-app/commissioner/activityCalendarReads'
 import type { readCommissionerRotoGrid } from '@/lib/core-app/commissioner/rotoGrid'
 import { CommissionerChartExport } from './CommissionerChartExport'
@@ -19,7 +21,6 @@ function weekStarts(today: string) {
 }
 
 function Heatmap({ data, today }: { data: Activity; today: string }) {
-  const id = useId()
   const [selected, setSelected] = useState<{ manager: string; week: string; days: string[] } | null>(null)
   const weeks = weekStarts(today)
   const cells = data.rows.map((row) => {
@@ -32,7 +33,7 @@ function Heatmap({ data, today }: { data: Activity; today: string }) {
   const unknown = (row: Activity['rows'][number]) => row.state === 'stale' || row.state === 'unverified'
 
   return <>
-    <div id={id} className="af-ch-visual-content">
+    <div className="af-ch-visual-content">
       <h3>Manager activity</h3>
       <p>Last 8 weeks · {data.source}{data.through ? ' · Data through ' + data.through.slice(0, 10) : ''}</p>
       <div className="af-ch-heatmap" tabIndex={0} role="region" aria-label="Manager activity by week">
@@ -57,14 +58,13 @@ function Heatmap({ data, today }: { data: Activity; today: string }) {
       {selected && <p role="status"><strong>{selected.manager}</strong> · Week of {selected.week} · {selected.days.length ? selected.days.join(', ') : 'No recorded activity'}</p>}
       <p>0 means no recorded action. A dash means the data is unverified or stale.</p>
     </div>
-    <CommissionerChartExport chartId={id} filename="commissioner-manager-activity" layout="activity"
+    <CommissionerChartExport title="Manager activity" filename="commissioner-manager-activity" layout="activity"
       rows={[[data.source, data.through ?? 'Date unavailable'], ['Manager', 'Week starts (UTC)', 'Status', 'Active days'],
         ...cells.flatMap(({ row, days }) => days.map((dates, i) => [row.name, weeks[i], row.state, dates.join(' ')]))]} />
   </>
 }
 
 function RotoRanks({ leagueId }: { leagueId: string }) {
-  const id = useId()
   const [data, setData] = useState<RotoGrid | null | undefined>(undefined)
   useEffect(() => {
     const controller = new AbortController()
@@ -78,7 +78,7 @@ function RotoRanks({ leagueId }: { leagueId: string }) {
   }, [leagueId])
   if (!data) return <p role={data === undefined ? 'status' : undefined}>{data === undefined ? 'Loading category ranks…' : 'Category comparisons appear when complete scoring periods are available.'}</p>
   return <>
-    <div id={id} className="af-ch-visual-content">
+    <div className="af-ch-visual-content">
       <p>{data.season} season · {data.periods} finalized periods through period {data.through} · Roto points</p>
       <div className="af-ch-heatmap" role="region" aria-label="Rotisserie category rank points" tabIndex={0}>
         <table>
@@ -89,19 +89,26 @@ function RotoRanks({ leagueId }: { leagueId: string }) {
         </table>
       </div>
     </div>
-    <CommissionerChartExport chartId={id} filename="commissioner-roto-ranks" layout="rotisserie"
+    <CommissionerChartExport title="Rotisserie category ranks" filename="commissioner-roto-ranks" layout="rotisserie"
       rows={[[data.season, 'Finalized through period', data.through], ['Team', 'Total', ...data.categories.map(({ label }) => label)],
         ...data.rows.map(({ name, total, scores }) => [name, total, ...scores])]} />
   </>
 }
 
-export function CommissionerSnapshot({ leagueId, score, history, latestDay, decision, roto, native, leagueTab = false }:
+export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, native, leagueTab = false }:
   CommissionerSnapshotData & { leagueId: string; leagueTab?: boolean }) {
-  const healthId = useId()
-  const tradeId = useId()
+  const [history, setHistory] = useState<CommissionerHealthPoint[]>([])
   const [activity, setActivity] = useState<Activity | null>(null)
   const [status, setStatus] = useState<'loading' | 'unavailable' | 'paid' | 'ready'>('loading')
   const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    let live = true
+    void readHealthSummary(leagueId).then((summary) => {
+      if (live) setHistory(summary?.measuredHistory ?? [])
+    })
+    return () => { live = false }
+  }, [leagueId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -120,12 +127,8 @@ export function CommissionerSnapshot({ leagueId, score, history, latestDay, deci
 
   return <section className="af-ch-visuals" aria-label="League at a glance" data-testid="commissioner-visuals">
     <article className="af-ch-visual">
-      <div id={healthId} className="af-ch-visual-content">
-        <h3>League health</h3>
-        {score.available ? <>
-          <p className="af-ch-health-number">{Math.round(score.data.score)}<span> / 100</span></p>
-          <p>{score.data.summary}</p>
-        </> : <p>{score.reason}</p>}
+      <div className="af-ch-visual-content">
+        <h3>League health trend</h3>
         {history.length > 1 ? <>
           <div className="af-ch-health-history" aria-label="Measured league health history">
             {history.map((point) => <span key={point.day} title={point.day + ': ' + point.score + ' out of 100'}>
@@ -136,7 +139,7 @@ export function CommissionerSnapshot({ leagueId, score, history, latestDay, deci
           <details><summary>View scores</summary><ul>{history.map((point) => <li key={point.day}>{point.day} · {point.score}/100</li>)}</ul></details>
         </> : <p>Health history appears after scores are recorded on different days.</p>}
       </div>
-      {history.length > 0 && <CommissionerChartExport chartId={healthId} filename="commissioner-league-health" layout="history"
+      {history.length > 0 && <CommissionerChartExport title="League health trend" filename="commissioner-league-health" layout="history"
         rows={[[ 'Recorded day (UTC)', 'Health score out of 100' ], ...history.map(({ day, score }) => [day, score])]} />}
       <Link href={leagueTab ? '#af-lsh-health' : '#ch-health'}>Health details</Link>
     </article>
@@ -154,12 +157,12 @@ export function CommissionerSnapshot({ leagueId, score, history, latestDay, deci
       <h3>{decision ? 'Trade to review' : roto ? 'Rotisserie' : 'Competitive balance'}</h3>
       {decision ? <><strong>{decision.title}</strong><p>{decision.detail}</p>
         {decision.comparison && <>
-          <div id={tradeId} className="af-ch-visual-content">
+          <div className="af-ch-visual-content">
             <h4>Trade value by side</h4>
             <CommissionerValueComparison label="Estimated value each team received" values={decision.comparison.amounts} />
             <p>Flag recorded {decision.comparison.measuredAt.slice(0, 10)}</p>
           </div>
-          <CommissionerChartExport chartId={tradeId} filename="commissioner-trade-value" layout="comparison"
+          <CommissionerChartExport title="Trade value by side" filename="commissioner-trade-value" layout="comparison"
             rows={[[ 'Flag recorded', decision.comparison.measuredAt.slice(0, 10) ], ['Side', 'Estimated value'],
               ...decision.comparison.amounts.map(({ label, value }) => [label, value])]} />
         </>}

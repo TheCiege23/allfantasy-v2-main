@@ -1323,8 +1323,6 @@
 .af-ch-visual h3 { margin: 0 0 0.5rem; font-size: 1rem; }
 .af-ch-visual p { margin: 0.45rem 0; }
 .af-ch-visual a { display: inline-flex; align-items: center; min-height: 44px; }
-.af-ch-health-number { font-size: 1.8rem; font-weight: 750; font-variant-numeric: tabular-nums; }
-.af-ch-health-number span { font-size: 0.8rem; }
 .af-ch-health-history {
   display: flex;
   gap: 0.25rem;

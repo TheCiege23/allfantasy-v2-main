@@ -423,18 +423,8 @@ async function trackCommissionerPhase<T>(
   run: () => Promise<T>,
   outcome: (result: T) => Parameters<typeof recordSyncJobRun>[1],
 ) {
-  const start = Date.now()
   const { COMMISSIONER_JOBS } = await import('@/lib/core-app/commissioner/automationStatus')
-  const context = { jobName: COMMISSIONER_JOBS[phase], trigger: 'cron' }
-  try {
-    const result = await run()
-    await recordSyncJobRun(context, outcome(result), Date.now() - start).catch(() => undefined)
-    return result
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    await recordSyncJobRun(context, { status: 'failed', errors: [message] }, Date.now() - start).catch(() => undefined)
-    throw error
-  }
+  return withSyncJobRun({ jobName: COMMISSIONER_JOBS[phase], trigger: 'cron' }, run, outcome)
 }
 
 /** The Storyline Studio auto-post. The heartbeat is written only when something posted or failed. */

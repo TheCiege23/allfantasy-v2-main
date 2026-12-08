@@ -74,7 +74,7 @@ import { hubCopy, hubDateLocale } from '@/lib/core-app/commissionerHubCopy'
 import { HubFold } from '@/components/core-app/commissioner/HubFold'
 import { HubFoldOpener } from '@/components/core-app/commissioner/HubFoldOpener'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
-import { readCommissionerSnapshot } from '@/lib/core-app/commissioner/healthHistory'
+import { commissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
 
 /**
  * Screen 38a·9 — Commissioner Hub, the per-league commissioner cockpit.
@@ -303,9 +303,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
 
       {/* ── 1 · Urgent work (items 1, 10) ──────────────────────────────── */}
       <TaskCards data={data} language={language} recommendations={league.native && <HubOperations key={league.id + ':parity'} leagueId={league.id} panel="parity" />} />
-      {depthOpen && !unread && <Suspense fallback={<p role="status" className="af-ch-muted">{t('Loading…')}</p>}>
-        <MeasuredCommissionerSnapshot data={data} now={now} />
-      </Suspense>}
+      {depthOpen && !unread && <CommissionerSnapshot key={league.id} leagueId={league.id} {...commissionerSnapshotData(data, now)} />}
       {/*
         ── EVERYTHING BELOW "NEEDS YOU NOW" IS FOLDED, IN FIVE GROUPS ──────────────────────────────
         2026-11-14: each section became one row that opens in place (HubFold); the jump chips and in-page
@@ -896,10 +894,6 @@ export default CommissionerHub
  * ⚠ A SERVER COMPONENT, SO NOT RENDERING A SECTION IS WHAT KEEPS ITS DATA OFF THE WIRE — nothing
  * here is serialised to the browser unless a client island below it is drawn.
  */
-async function MeasuredCommissionerSnapshot({ data, now }: { data: CommissionerHubData; now: Date }) {
-  return <CommissionerSnapshot key={data.league.id} leagueId={data.league.id} {...await readCommissionerSnapshot(data, now)} />
-}
-
 function HubDepthGate({
   depth,
   id,

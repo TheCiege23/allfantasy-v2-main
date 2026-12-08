@@ -11,8 +11,8 @@ export function commissionerChartCsv(rows: readonly (readonly ChartCell[])[]) {
     typeof cell === 'string' && /^[\s\uFEFF]*[=+@-]/.test(cell) ? "'" + cell : cell))).join('\r\n')
 }
 
-export function CommissionerChartExport({ chartId, filename, rows, layout }: {
-  chartId: string
+export function CommissionerChartExport({ title, filename, rows, layout }: {
+  title: string
   filename: string
   rows: readonly (readonly ChartCell[])[]
   layout: ChartImageLayout
@@ -20,12 +20,8 @@ export function CommissionerChartExport({ chartId, filename, rows, layout }: {
   const [image, setImage] = useState<'idle' | 'loading' | 'copied' | 'saved' | 'error'>('idle')
 
   async function copyImage() {
-    const chart = document.getElementById(chartId)
-    if (!chart) return
     setImage('loading')
     try {
-      const title = chart.querySelector('h3, h4')?.textContent?.trim() ||
-        (layout === 'rotisserie' ? 'Rotisserie category ranks' : 'Commissioner Hub')
       const canvas = renderCommissionerChartImage(title, layout, rows)
       const png = await new Promise<Blob>((resolve, reject) =>
         canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Chart image unavailable')), 'image/png'))

@@ -2,7 +2,7 @@
  * /api/leagues/[leagueId]/commissioner-hub — the "Needs you" list on Settings › Commissioner Hub
  * (owner's page review #16, Phase C).
  *
- * GET ?lang=en|es   commissioner / co-commissioner — `{ tasks: { cards, overflow }, extras }`
+ * GET ?lang=en|es   commissioner / co-commissioner — `{ tasks: { cards, overflow }, extras, snapshot, roto }`
  *
  * `extras` (2026-12-02): what the Commissioner Hub's League care card needs for the editors that lived only on the
  * old /core/commissioner?league=X screen — automation recipes, public standings, the format template and the
@@ -25,7 +25,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { getCommissionerHub } from '@/lib/core-app/commissionerHub'
-import { readCommissionerSnapshot } from '@/lib/core-app/commissioner/healthHistory'
+import { commissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
 import { resolveCommissionerOsDepth } from '@/lib/commissioner-ui/commissionerOsDepth'
 
 export const dynamic = 'force-dynamic'
@@ -53,6 +53,6 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     waiverBudget: hub.league.waiverBudget ?? null,
     depth: hub.depth ?? null,
   }
-  const snapshot = depth?.unlocked === false ? null : await readCommissionerSnapshot(hub, now)
+  const snapshot = depth?.unlocked === false ? null : commissionerSnapshotData(hub, now)
   return NextResponse.json({ tasks: hub.tasks, extras, snapshot, roto: Boolean(hub.roto) }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

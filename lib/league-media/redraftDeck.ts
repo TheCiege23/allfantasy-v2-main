@@ -156,6 +156,7 @@ export type CommishHealthSummary = {
   /** AllFantasy leagues between seasons: the return poll, or null before one is asked. */
   returnPoll?: CommishReturnPoll | null
   score: CommishHealthScore
+  measuredHistory?: Array<{ day: string; score: number }>
   source?: CommishHealthSource
   /** AllFantasy league's format (lib/commissioner/weeklyChecklistService `checklistFormat`); null for imported/uncovered. */
   format?: string | null

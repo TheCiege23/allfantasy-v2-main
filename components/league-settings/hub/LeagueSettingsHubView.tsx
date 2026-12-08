@@ -23,7 +23,7 @@ import { CommissionerSnapshot } from '@/components/core-app/commissioner/Commiss
 import { CommissionerChimmy } from '@/components/core-app/commissioner/CommissionerChimmy'
 import { HubFoldOpener } from '@/components/core-app/commissioner/HubFoldOpener'
 import { HubOperations } from '@/components/core-app/commissioner/HubOperations'
-import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/healthHistory'
+import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
 import { readHealthSummary } from './hubHealthFetch'
 import { leagueOpsViewsFor, opsExtrasOf, type LeagueOpsData, type LeagueOpsView } from '@/lib/league-settings-home/leagueOpsViews'
 import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'

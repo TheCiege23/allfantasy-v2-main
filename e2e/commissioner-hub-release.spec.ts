@@ -79,7 +79,15 @@ test.describe('Commissioner Hub release', () => {
   for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
     test('keeps chart, activity and export controls usable at width ' + viewport.width, async ({ page }) => {
       await page.setViewportSize(viewport)
-      const today = new Date().toISOString().slice(0, 10)
+      const now = new Date()
+      const today = now.toISOString().slice(0, 10)
+      const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10)
+      await page.route('**/health-summary', (route) => route.fulfill({ json: {
+        score: { available: false, reason: 'Fixture for historical scores' },
+        managersRead: true,
+        managers: [],
+        measuredHistory: [{ day: yesterday, score: 71 }, { day: today, score: 75 }],
+      } }))
       await page.route('**/commissioner-operations?panel=activity', (route) => route.fulfill({ json: {
         source: 'Recorded manager activity', through: today, inactivityDays: 14,
         rows: [
@@ -91,6 +99,7 @@ test.describe('Commissioner Hub release', () => {
       const charts = page.getByTestId('commissioner-visuals')
       await expect(charts.getByRole('button', { name: /Active Team, week of .+, 1 active day/ })).toBeVisible()
       await expect(charts.getByRole('button', { name: /Unknown Team, week of .* activity unverified/ }).first()).toHaveText('—')
+      await expect(charts.getByLabel('Measured league health history').locator('span')).toHaveCount(2)
       const chartCell = charts.getByRole('button', { name: /Active Team, week of .+, 1 active day/ })
       await chartCell.focus()
       await page.keyboard.press('Enter')
