@@ -38,10 +38,14 @@ const retry = { posted: 0, errors: ['Standings Google Sheets delivery will retry
 const idle = { posted: 0, errors: [] as string[] }
 type Target = z.infer<typeof targetsSchema>[number]
 
-async function getSheetsAccessToken() {
-  const account = accountSchema.parse(JSON.parse(process.env.TOURNAMENT_SHEETS_SERVICE_ACCOUNT ?? '{}'))
+export function getTournamentSheetsAccount() {
+  return accountSchema.parse(JSON.parse(process.env.TOURNAMENT_SHEETS_SERVICE_ACCOUNT ?? '{}'))
+}
+
+export async function getSheetsAccessToken(scope = sheetScope, signal?: AbortSignal) {
+  const account = getTournamentSheetsAccount()
   const key = await importPKCS8(account.private_key, 'RS256')
-  const assertion = await new SignJWT({ scope: sheetScope })
+  const assertion = await new SignJWT({ scope })
     .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
     .setIssuer(account.client_email)
     .setAudience(tokenEndpoint)
@@ -54,7 +58,7 @@ async function getSheetsAccessToken() {
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
       assertion,
     }),
-    signal: AbortSignal.timeout(8_000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8_000)]) : AbortSignal.timeout(8_000),
   })
   if (!response.ok) throw new Error('Google rejected Sheets authorization.')
   return z.object({ access_token: z.string().min(1) }).parse(await response.json()).access_token
@@ -117,14 +121,18 @@ async function deliverSeasonSheetReport(target: Target, now: Date, getToken: () 
   return result.reason.startsWith('Lock held') ? idle : retry
 }
 
+export function configuredSeasonSheetTargets() {
+  const singleTarget = process.env.TOURNAMENT_SHEETS_TARGET
+  const configuredTargets = process.env.TOURNAMENT_SHEETS_TARGETS
+  return targetsSchema.parse([
+    ...(singleTarget ? [pinnedTargetSchema.parse(JSON.parse(singleTarget))] : []),
+    ...(configuredTargets ? targetsSchema.parse(JSON.parse(configuredTargets)) : []),
+  ])
+}
+
 export async function deliverPendingSeasonSheetReport(now: Date): Promise<{ posted: number; errors: string[] }> {
   try {
-    const singleTarget = process.env.TOURNAMENT_SHEETS_TARGET
-    const configuredTargets = process.env.TOURNAMENT_SHEETS_TARGETS
-    const targets = targetsSchema.parse([
-      ...(singleTarget ? [pinnedTargetSchema.parse(JSON.parse(singleTarget))] : []),
-      ...(configuredTargets ? targetsSchema.parse(JSON.parse(configuredTargets)) : []),
-    ])
+    const targets = configuredSeasonSheetTargets()
     let token: Promise<string> | undefined
     const getToken = () => token ??= getSheetsAccessToken()
     const limit = pLimit(3)

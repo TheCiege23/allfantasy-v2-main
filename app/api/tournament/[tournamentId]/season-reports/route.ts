@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma'
 import { getSeasonReport, getSeasonReportAccess, listSeasonReportVersions, seasonReportView } from '@/lib/tournament/seasonReportAccess'
 import { deliverSeasonReport, seasonReportAudience } from '@/lib/tournament/seasonReportChat'
 import { seasonReportCsv } from '@/lib/tournament/seasonReportFormat'
+import { isManagedSeasonSheetReady } from '@/lib/tournament/seasonManagedSheets'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -45,10 +46,13 @@ export async function GET(request: NextRequest, context: Context) {
   }
   const view = seasonReportView(result)
   if (!access.staff) return NextResponse.json(view, { headers })
-  const receipts = await prisma.tournamentAuditLog.findMany({ where: { tournamentId, action: 'season_report_chat_delivered', targetId: result.report.id }, select: { data: true } })
+  const [receipts, sheetReady] = await Promise.all([
+    prisma.tournamentAuditLog.findMany({ where: { tournamentId, action: 'season_report_chat_delivered', targetId: result.report.id }, select: { data: true } }),
+    isManagedSeasonSheetReady(tournamentId, result.report.id),
+  ])
   const received = new Set(receipts.map(receipt => (receipt.data as { leagueId?: string } | null)?.leagueId))
   const posted = result.leagues.filter(league => received.has(league.id)).length
-  return NextResponse.json({ ...view, delivery: { posted, total: result.leagues.length } }, { headers })
+  return NextResponse.json({ ...view, sheetReady, delivery: { posted, total: result.leagues.length } }, { headers })
 }
 
 export async function POST(request: NextRequest, context: Context) {
