@@ -10,6 +10,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { computeAllTimeStandings } from '@/lib/league/history-aggregates'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
@@ -49,6 +50,8 @@ export async function GET(
       userId: true,
       settings: true,
       lifecycleState: true,
+      scoring: true,
+      isDynasty: true,
       teams: { select: { platformUserId: true } },
     },
   })
@@ -63,30 +66,46 @@ export async function GET(
   }
 
   // Fetch all LeagueSeason rows for this league (covers imported + AF-native)
-  const dbSeasons = await prisma.leagueSeason.findMany({
-    where: { leagueId },
-    orderBy: { season: 'desc' },
-    select: {
-      id: true,
-      teamRecords: true,
-      season: true,
-      championName: true,
-      championAvatar: true,
-      runnerUpName: true,
-      regularSeasonWinnerName: true,
-      teamCount: true,
-      scoringFormat: true,
-      isDynasty: true,
-      status: true,
-    },
-  })
+  const [dbSeasons, completedNative] = await Promise.all([
+    prisma.leagueSeason.findMany({
+      where: { leagueId },
+      orderBy: { season: 'desc' },
+      select: {
+        id: true,
+        teamRecords: true,
+        season: true,
+        championName: true,
+        championAvatar: true,
+        runnerUpName: true,
+        regularSeasonWinnerName: true,
+        teamCount: true,
+        scoringFormat: true,
+        isDynasty: true,
+        status: true,
+      },
+    }),
+    isNativePlatform(league.platform)
+      ? prisma.redraftSeason.findMany({
+          where: { leagueId, status: { in: ['complete', 'completed'] } },
+          select: { season: true, _count: { select: { rosters: true } } },
+          orderBy: { season: 'desc' },
+        }).catch(() => [])
+      : Promise.resolve([]),
+  ])
 
-  // Also include the current active season if not already in the DB
+  // Native season results can be finalized even when the history archive has not landed yet.
   const currentYear = league.season ?? new Date().getFullYear()
-  const hasCurrent = dbSeasons.some((s) => s.season === currentYear)
-  const seasons: HistorySeason[] = [...dbSeasons]
-
-  if (!hasCurrent) {
+  const completedYears = new Set(completedNative.map(({ season }) => season))
+  const seasons: HistorySeason[] = dbSeasons.map((row) => completedYears.has(row.season) ? { ...row, status: 'complete' } : row)
+  for (const row of completedNative) {
+    if (seasons.some((season) => season.season === row.season)) continue
+    seasons.push({
+      id: `complete:${leagueId}:${row.season}`, teamRecords: [], season: row.season,
+      championName: null, championAvatar: null, runnerUpName: null, regularSeasonWinnerName: null,
+      teamCount: row._count.rosters, scoringFormat: league.scoring, isDynasty: league.isDynasty, status: 'complete',
+    })
+  }
+  if (!seasons.some((s) => s.season === currentYear)) {
     // Add current active season as a "live" entry
     seasons.unshift({
       id: `active:${leagueId}:${currentYear}`,
