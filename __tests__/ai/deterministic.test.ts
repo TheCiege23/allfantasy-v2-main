@@ -12,6 +12,7 @@ vi.mock('@/lib/prisma', () => ({
     sportsInjury: {
       findMany: vi.fn(),
     },
+    coachStint: { findMany: vi.fn() },
     worldCupBracketMatch: {
       findFirst: vi.fn(),
     },
@@ -1099,6 +1100,30 @@ describe('evidence-required public sports events', () => {
     expect(await tryDeterministicAnswerDetailed(question)).toMatchObject({
       kind: 'refusal', publicEvent: event,
     })
+  })
+
+  it('reads every recorded head coach for a named NFL franchise and closed season', async () => {
+    const coachRows = vi.mocked(prisma.coachStint.findMany)
+    coachRows.mockResolvedValueOnce([
+      { teamRaw: 'DET', coach: { fullName: 'Coach A' } },
+      { teamRaw: 'DET', coach: { fullName: 'Coach B' } },
+    ] as never)
+    const result = await tryDeterministicAnswerDetailed('Who was the head coach of the Detroit Lions in 2020?')
+    expect(result).toMatchObject({ kind: 'answer', text: expect.stringContaining('Coach A, Coach B') })
+    expect(result?.text).toContain('Lions (DET)')
+    expect(result?.text).toContain('nflverse')
+    expect(coachRows).toHaveBeenCalledWith(expect.objectContaining({
+      where: { teamId: 'DET', season: 2020, role: 'HC', source: 'NFLVERSE', sourceConfidence: 'HIGH' },
+    }))
+  })
+
+  it('does not turn seasonal records into week-level or current coaching answers', async () => {
+    const coachRows = vi.mocked(prisma.coachStint.findMany)
+    expect(await tryDeterministicAnswerDetailed('Who was the head coach of the Detroit Lions in Week 1 of 2020?'))
+      .toMatchObject({ kind: 'refusal', publicEvent: 'coaching' })
+    expect(await tryDeterministicAnswerDetailed('Who is the Detroit Lions head coach now?'))
+      .toMatchObject({ kind: 'refusal', publicEvent: 'coaching' })
+    expect(coachRows).not.toHaveBeenCalled()
   })
 
   it('localizes a missing answer and preserves fantasy advice routing', async () => {
