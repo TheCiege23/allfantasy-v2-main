@@ -533,8 +533,8 @@ function archivedSide(players: ReadonlyArray<ArchivedPlayer>, picks: ReadonlyArr
     const year = Number(p.season)
     const drafted = p.drafted?.trim()
     if (drafted && p.numbered?.drafted) {
-      const id = p.numbered.drafted.playerId
-      out.assets.push({ kind: 'player', name: drafted, rosterPlayerId: id, providerIdentity: { provider: 'fantrax', id } })
+      // Imported NBA values match the verified Fantrax ID through the league's roster index.
+      out.assets.push({ kind: 'player', name: drafted, rosterPlayerId: p.numbered.drafted.playerId })
     } else if (p.numbered && !drafted) out.unpriceable.push(p.label)
     else if (drafted) out.assets.push(sleeperPlayerInput(drafted, p.draftedId))
     else if (Number.isFinite(year) && year >= currentSeason && p.round != null && p.round > 0) out.assets.push({ kind: 'pick', year, round: p.round })
