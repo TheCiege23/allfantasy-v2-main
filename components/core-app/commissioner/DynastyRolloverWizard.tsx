@@ -70,6 +70,9 @@ export function DynastyRolloverWizard({ leagueId, view, reload }: { leagueId: st
             {tx(`order.${input.draftOrder.source}`)}
             {input.draftOrder.source === 'live_order' && input.draftOrder.finalOrderSaved ? ` ${tx('order.saved')}` : ''}{' '}
             <a href={leagueSettingsHomeHref(leagueId, 'draft')}>{tx('order.settings')}</a>
+            {input.draftOrder.source === 'nba_lottery' && (
+              <> <a href={`/league/${id}/rookie-lottery?season=${input.nextSeason}`}>{tx('order.lotteryRoom')}</a></>
+            )}
             <div>
               {input.rookieDraft === 'complete' || input.started ? (
                 tx('draft.complete', vars)

@@ -56,7 +56,8 @@ import { logAction } from '@/server/services/auditService'
 import { CHAMPIONSHIP_ROUND_WHERE } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { resolveLiveRookieDraftSlots } from '@/lib/rookie-order/liveRookieOrderService'
 import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
-import { previewSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrderService'
+import { rookieLotteryRevealEnd } from '@/lib/rookie-order/rookieBallLottery'
+import { previewSpecialRookieOrder, storedSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrderService'
 import { automaticRookieOrderMethod } from '@/lib/rookie-order/automaticRookieOrder'
 import { engineRookieOrderForNextDraft } from '@/lib/rookie-order/nextDraftRookieOrder'
 import { ensureRookieDraftLottery } from '@/lib/draft-lottery/rookieDraftLottery'
@@ -114,6 +115,7 @@ export type CreateNextDraftResult =
         | 'NEEDS_DATABASE_UPDATE'
         | 'ROOKIE_LOTTERY_UNAVAILABLE'
         | 'ROOKIE_ORDER_UNAVAILABLE'
+        | 'ROOKIE_LOTTERY_DRAW_REQUIRED'
         | 'ROOKIE_AUCTION_PICKS_UNRESOLVED'
         | 'COMBINED_DRAFT_UNAVAILABLE'
         | 'COMBINED_DRAFT_PICKS_UNRESOLVED'
@@ -341,6 +343,18 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   const expansionFirst = <T extends SlotOrderEntry>(order: T[] | null): T[] | null =>
     withExpansionFirst(order ? order.filter((o) => !removedTeams.has(o.rosterId)).map((o, i) => ({ ...o, slot: i + 1 })) : null, expansion)
 
+  const special = kind === 'rookie' && native && outgoingId ? activeSpecialRookieOrder(leagueSettings) : null
+  if (special === 'nba_lottery') {
+    const draw = storedSpecialRookieOrder(leagueSettings).ballLotteries?.[String(incoming.season)]
+    if (!draw || rookieLotteryRevealEnd(draw) > Date.now()) {
+      return {
+        ok: false,
+        code: 'ROOKIE_LOTTERY_DRAW_REQUIRED',
+        message: 'The rookie draft is waiting for the commissioner to run Draw and finish the reveal. Open the rookie lottery to watch.',
+      }
+    }
+  }
+
   let playersCarried = 0
   if (kind === 'rookie' && outgoingId) {
     playersCarried = (await carryDynastyRostersForward(leagueId, outgoingId, incoming.id)).playersCopied
@@ -349,7 +363,6 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   // Order: worst-to-first for a rookie draft, the league's usual order otherwise.
   let slotOrder: SlotOrderEntry[] | null = null
   let orderSource: NextDraftOrderSource = 'default'
-  const special = kind === 'rookie' && native && outgoingId ? activeSpecialRookieOrder(leagueSettings) : null
   let rounds = previous.rounds
   let draftType = previous.draftType
   let thirdRoundReversal = previous.thirdRoundReversal
@@ -388,7 +401,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
      * (`rookieDraftLottery.ts`). A league that has not chosen it is not touched.
      */
     if (special) {
-      const preview = await previewSpecialRookieOrder(leagueId, special, incoming.season, true).catch(() => null)
+      const preview = await previewSpecialRookieOrder(leagueId, special, incoming.season).catch(() => null)
       const order = preview?.slots.map(({ slot, rosterId, displayName }) => ({ slot, rosterId, displayName })) ?? null
       if (!preview?.ready || !seatsEveryRoster(order, activeDraftRosters)) {
         return { ok: false, code: 'ROOKIE_ORDER_UNAVAILABLE', message: preview?.warning ?? 'The selected rookie draft order could not seat every franchise. Review Rookie Draft Order and retry.' }

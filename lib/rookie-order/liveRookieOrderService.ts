@@ -1,3 +1,4 @@
+import { activeSpecialRookieOrder } from './specialRookieOrder'
 import 'server-only'
 
 /**
@@ -140,7 +141,7 @@ export async function refreshLiveRookieOrder(
   const result = computeRookieOrder({ ...loaded.input, config })
 
   const entitled = opts.entitled ?? (await isLeagueEntitledToLiveRookieOrder(league.userId))
-  const automationActive = settings.enabled && (entitled || settings.enabledForSeason === loaded.season)
+  const automationActive = !activeSpecialRookieOrder(league.settings) && settings.enabled && (entitled || settings.enabledForSeason === loaded.season)
 
   let saved = settings
   const alreadySaved = settings.finalOrder?.basedOnSeason === loaded.season

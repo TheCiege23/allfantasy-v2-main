@@ -9,16 +9,23 @@ import { contractedRosterIds } from '@/lib/redraft/offseason/dynastyContractionR
 import { readDynastyExpansion } from '@/lib/redraft/offseason/dynastyExpansionRecord'
 import { loadRookieOrderInput } from './loadRookieOrderInput'
 import { computeRookieOrder } from './rookieOrderEngine'
-import { drawRookieBalls, rookieBallOdds } from './rookieBallLottery'
+import { drawRookieBalls, rookieBallOdds, rookieLotteryBallCount } from './rookieBallLottery'
 import { activeSpecialRookieOrder, consolationFinishOrder, rotateDraftWheel, type DraftWheel, type SpecialRookieOrderMode } from './specialRookieOrder'
 
-type StoredOrder = { wheel?: DraftWheel; ballLotteries?: Record<string, WeightedLotteryResult> }
+type StoredOrder = {
+  wheel?: DraftWheel
+  ballLotteries?: Record<string, WeightedLotteryResult>
+  ballLotterySchedules?: Record<string, string>
+}
 type Team = { rosterId: string; displayName: string; ownerName: string; avatarUrl: string | null; playoffFinish: string | null; isPlayoffTeam: boolean }
 type Preview = {
   season: number
   slots: (Team & { slot: number; orderLabel: string })[]
   warning: string | null
   lottery: WeightedLotteryResult | null
+  scheduledAt: string | null
+  ballCount: number
+  seasonComplete: boolean
   odds: { rosterId: string; displayName: string; oddsPercent: number; weight: number }[]
   ready: boolean
 }
@@ -58,13 +65,22 @@ export async function initialDraftWheel(leagueId: string): Promise<DraftWheel | 
   return { firstSeason: season, franchises: field.rosters.map((r) => r.id).filter((id) => !removed.has(id)).sort() }
 }
 
-export async function previewSpecialRookieOrder(
+export function previewSpecialRookieOrder(leagueId: string, mode: SpecialRookieOrderMode, targetSeason?: number): Promise<Preview> {
+  return buildSpecialRookieOrder(leagueId, mode, targetSeason)
+}
+
+/** Called only by the commissioner's explicit Draw action. */
+export function drawSpecialRookieLottery(leagueId: string): Promise<Preview> {
+  return buildSpecialRookieOrder(leagueId, 'nba_lottery', undefined, true)
+}
+
+async function buildSpecialRookieOrder(
   leagueId: string, mode: SpecialRookieOrderMode, targetSeason?: number, drawLottery = false,
 ): Promise<Preview> {
   const field = await readDraftField(leagueId)
   const timing = field ? await nextRookieSeason(leagueId, field.season) : { season: 0, complete: false }
   const season = targetSeason ?? timing.season
-  const result: Preview = { season, slots: [], warning: null, lottery: null, odds: [], ready: false }
+  const result: Preview = { season, slots: [], warning: null, lottery: null, scheduledAt: null, ballCount: 14, seasonComplete: timing.complete, odds: [], ready: false }
   const pending = (warning: string): Preview => ({ ...result, warning })
   if (!field) return pending('League could not be found.')
 
@@ -89,6 +105,7 @@ export async function previewSpecialRookieOrder(
   }
 
   const stored = storedSpecialRookieOrder(field.settings)
+  result.scheduledAt = stored.ballLotterySchedules?.[String(season)] ?? null
   const seats = (ids: readonly string[], label: (id: string, index: number) => string, ready: boolean) => {
     result.slots = [...expansion, ...ids].map((id, index) => ({
       ...teams.get(id)!, slot: index + 1,
@@ -159,12 +176,16 @@ export async function previewSpecialRookieOrder(
 
   let lottery = stored.ballLotteries?.[String(season)]
   const odds = lottery?.oddsSnapshot ?? rookieBallOdds(nonPlayoff)
+  result.ballCount = lottery?.ballCount ?? rookieLotteryBallCount(odds.length)
   result.odds = odds.map((entry) => ({ ...entry, displayName: teams.get(entry.rosterId)?.displayName ?? 'Open team' }))
   if (!timing.complete) return pending('The commissioner can draw the lottery balls after the playoffs finish.')
+  if (!lottery && result.scheduledAt && Date.parse(result.scheduledAt) > Date.now()) {
+    return pending('The commissioner can start the draw at the scheduled time.')
+  }
   if (!lottery && drawLottery) {
     lottery = await saveBallLottery(leagueId, season, nonPlayoff, playoff)
   }
-  if (!lottery) return { ...result, ready: true, warning: 'The lottery is ready to draw.' }
+  if (!lottery) return { ...result, ready: true, warning: 'The lottery is ready for the commissioner to draw.' }
   const order = lottery.slotOrder.map((slot) => slot.rosterId).filter((id) => rosterIds.has(id) && !expansionIds.has(id))
   if (order.length !== incumbent.length || new Set(order).size !== incumbent.length) {
     return pending('The saved draw does not cover the current franchises. Review the league’s offseason team changes.')
@@ -194,9 +215,12 @@ async function saveBallLottery(
     if (activeSpecialRookieOrder(league.settings) !== 'nba_lottery') throw new Error('Save NBA-style Ball Lottery as the active rule before drawing.')
     const settings = (league.settings ?? {}) as Prisma.JsonObject
     const config = (settings.rookie_draft_order ?? {}) as Prisma.JsonObject
-    const existing = storedSpecialRookieOrder(settings).ballLotteries ?? {}
+    const previous = storedSpecialRookieOrder(settings)
+    const existing = previous.ballLotteries ?? {}
     const official = existing[String(season)]
     if (official) return official
+    const scheduledAt = previous.ballLotterySchedules?.[String(season)]
+    if (scheduledAt && Date.parse(scheduledAt) > Date.now()) throw new Error('The scheduled lottery has not started.')
 
     const result = drawRookieBalls(nonPlayoff, playoff, randomInt, new Date().toISOString())
     await tx.league.update({
@@ -210,5 +234,31 @@ async function saveBallLottery(
       },
     })
     return result
+  })
+}
+
+/** Schedule the broadcast for the next rookie season without starting a draw. */
+export async function setRookieLotterySchedule(leagueId: string, scheduledAt: string | null) {
+  const field = await readDraftField(leagueId)
+  if (!field) return null
+  const { season } = await nextRookieSeason(leagueId, field.season)
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
+    const league = await tx.league.findUniqueOrThrow({ where: { id: leagueId }, select: { settings: true } })
+    if (activeSpecialRookieOrder(league.settings) !== 'nba_lottery') return null
+    const stored = storedSpecialRookieOrder(league.settings)
+    if (stored.ballLotteries?.[String(season)]) return null
+    const ballLotterySchedules = { ...stored.ballLotterySchedules }
+    const changed = (ballLotterySchedules[String(season)] ?? null) !== scheduledAt
+    if (!changed) return { season, changed }
+    if (scheduledAt) ballLotterySchedules[String(season)] = scheduledAt
+    else delete ballLotterySchedules[String(season)]
+    const settings = (league.settings ?? {}) as Prisma.JsonObject
+    const config = (settings.rookie_draft_order ?? {}) as Prisma.JsonObject
+    await tx.league.update({
+      where: { id: leagueId },
+      data: { settings: { ...settings, rookie_draft_order: { ...config, ballLotterySchedules } } },
+    })
+    return { season, changed }
   })
 }

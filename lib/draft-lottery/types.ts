@@ -71,6 +71,7 @@ export interface LotteryDrawResult {
   originalOrder: number
   /** Numbered balls from the official draw, when this is an NBA-style rookie lottery. */
   balls?: number[]
+  oddsPercentAtDraw?: number
 }
 
 /** Full lottery result: lottery slots + fallback order + audit. */
@@ -83,4 +84,7 @@ export interface WeightedLotteryResult {
   runAt: string
   configSnapshot: Partial<WeightedLotteryConfig>
   oddsSnapshot: { rosterId: string; weight: number; oddsPercent: number }[]
+  /** Numbered balls in the drum and playback timing for new NBA-style draws. */
+  ballCount?: number
+  revealStepMs?: number
 }

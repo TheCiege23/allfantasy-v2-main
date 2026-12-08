@@ -2,36 +2,62 @@ import type { WeightedLotteryResult } from '@/lib/draft-lottery/types'
 
 const CLASSIC_WEIGHTS = [14, 14, 14, 12.5, 10.5, 9, 7.5, 6, 4.5, 3, 2, 1.5, 1, 0.5]
 export const ROOKIE_LOTTERY_PICKS = 4
+export const ROOKIE_LOTTERY_REVEAL_STEP_MS = 3_000
 
 type Team = { rosterId: string; displayName: string }
 
-function ballCombinations(): number[][] {
-  const combos: number[][] = []
-  for (let a = 1; a <= 11; a++) {
-    for (let b = a + 1; b <= 12; b++) {
-      for (let c = b + 1; c <= 13; c++) {
-        for (let d = c + 1; d <= 14; d++) combos.push([a, b, c, d])
-      }
-    }
-  }
-  return combos.slice(0, 1000)
+function choose(n: number, k: number): number {
+  if (n < k) return 0
+  let result = 1
+  for (let i = 1; i <= k; i++) result = result * (n - i + 1) / i
+  return Math.round(result)
 }
 
-const combinations = ballCombinations()
+export function rookieLotteryBallCount(eligibleCount: number): number {
+  let balls = 14
+  // Keep enough combinations for a graduated odds table and at least one chance per team.
+  while (choose(balls, 4) - 1 < eligibleCount * 32) balls++
+  return balls
+}
 
-/** Allocate 1,000 numbered combinations to the worst 14 eligible teams, in standings order. */
+/** The combination at a zero-based position in lexicographic order. The last combination is unused. */
+function combinationAt(ballCount: number, index: number): number[] {
+  const result: number[] = []
+  let ball = 1
+  for (let slots = 3; slots >= 0; slots--) {
+    let groupSize = choose(ballCount - ball, slots)
+    while (groupSize <= index) {
+      index -= groupSize
+      groupSize = choose(ballCount - ++ball, slots)
+    }
+    result.push(ball++)
+  }
+  return result
+}
+
+function weightFor(rank: number, size: number): number {
+  if (size <= CLASSIC_WEIGHTS.length) return CLASSIC_WEIGHTS[rank]
+  const position = rank * (CLASSIC_WEIGHTS.length - 1) / (size - 1)
+  const lower = Math.floor(position)
+  const upper = Math.ceil(position)
+  return CLASSIC_WEIGHTS[lower] + (CLASSIC_WEIGHTS[upper] - CLASSIC_WEIGHTS[lower]) * (position - lower)
+}
+
 export function rookieBallOdds(eligible: readonly Team[]): WeightedLotteryResult['oddsSnapshot'] {
-  const pool = eligible.slice(0, CLASSIC_WEIGHTS.length)
-  const weights = CLASSIC_WEIGHTS.slice(0, pool.length)
+  const ballCount = rookieLotteryBallCount(eligible.length)
+  const ticketCount = choose(ballCount, 4) - 1
+  const weights = eligible.map((_, rank) => weightFor(rank, eligible.length))
   const total = weights.reduce((sum, weight) => sum + weight, 0)
+  const minimum = eligible.length > CLASSIC_WEIGHTS.length ? 1 : 0
+  const available = ticketCount - eligible.length * minimum
   let running = 0
   let assigned = 0
-  return pool.map((team, index) => {
+  return eligible.map((team, index) => {
     running += weights[index]
-    const next = Math.round(1000 * running / total)
+    const next = Math.round(available * running / total) + (index + 1) * minimum
     const weight = next - assigned
     assigned = next
-    return { rosterId: team.rosterId, weight, oddsPercent: weight / 10 }
+    return { rosterId: team.rosterId, weight, oddsPercent: 100 * weight / ticketCount }
   })
 }
 
@@ -41,26 +67,32 @@ export function drawRookieBalls(
   randomIndex: (maxExclusive: number) => number,
   runAt: string,
 ): WeightedLotteryResult {
+  const ballCount = rookieLotteryBallCount(eligible.length)
   const oddsSnapshot = rookieBallOdds(eligible)
-  const names = new Map(eligible.map((team) => [team.rosterId, team.displayName]))
   let offset = 0
-  let tickets = oddsSnapshot.flatMap(({ rosterId, weight }) => {
-    const matching = combinations.slice(offset, offset + weight)
+  const pool = oddsSnapshot.map(({ weight }, rank) => {
+    const entry = { team: eligible[rank], rank, weight, offset }
     offset += weight
-    return matching.map((balls) => ({ rosterId, balls }))
+    return entry
   })
-
-  const count = Math.min(ROOKIE_LOTTERY_PICKS, oddsSnapshot.length)
+  let remainingTickets = offset
+  const count = Math.min(ROOKIE_LOTTERY_PICKS, pool.length)
   const lotteryDraws: WeightedLotteryResult['lotteryDraws'] = []
   for (let pick = 1; pick <= count; pick++) {
-    const { rosterId, balls } = tickets[randomIndex(tickets.length)]
-    lotteryDraws.push({
-      pickSlot: pick, rosterId, balls,
-      displayName: names.get(rosterId) ?? '',
-      originalOrder: eligible.findIndex((team) => team.rosterId === rosterId) + 1,
+    let index = randomIndex(remainingTickets)
+    const winnerIndex = pool.findIndex(({ weight }) => {
+      if (index < weight) return true
+      index -= weight
+      return false
     })
-    // Sampling among remaining combinations is equivalent to redrawing combinations for previous winners.
-    tickets = tickets.filter((ticket) => ticket.rosterId !== rosterId)
+    const [winner] = pool.splice(winnerIndex, 1)
+    lotteryDraws.push({
+      pickSlot: pick, ...winner.team,
+      balls: combinationAt(ballCount, winner.offset + index),
+      originalOrder: winner.rank + 1,
+      oddsPercentAtDraw: 100 * winner.weight / remainingTickets,
+    })
+    remainingTickets -= winner.weight
   }
 
   const drawn = new Set(lotteryDraws.map((draw) => draw.rosterId))
@@ -68,7 +100,19 @@ export function drawRookieBalls(
     .map((team, index) => ({ ...team, slot: count + index + 1 }))
   return {
     lotteryDraws, fallbackOrder, oddsSnapshot, runAt, seed: '',
+    ballCount, revealStepMs: ROOKIE_LOTTERY_REVEAL_STEP_MS,
     slotOrder: [...lotteryDraws.map(({ pickSlot, rosterId, displayName }) => ({ slot: pickSlot, rosterId, displayName })), ...fallbackOrder],
     configSnapshot: { enabled: true, lotteryPickCount: count, lotteryTeamCount: oddsSnapshot.length, eligibilityMode: 'non_playoff' },
   }
+}
+
+export function rookieLotteryRevealEnd(result: WeightedLotteryResult): number {
+  return Date.parse(result.runAt) + (result.revealStepMs ?? 0) * result.lotteryDraws.length
+}
+
+export function revealedRookieLotteryPicks(result: WeightedLotteryResult, now: number): WeightedLotteryResult['lotteryDraws'] {
+  const step = result.revealStepMs
+  if (!step) return result.lotteryDraws
+  const count = Math.max(0, Math.floor((now - Date.parse(result.runAt)) / step))
+  return result.lotteryDraws.slice(0, count)
 }
