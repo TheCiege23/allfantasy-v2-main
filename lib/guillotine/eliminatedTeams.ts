@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 import { getCurrentlyEliminatedRosterIds } from '@/lib/survivor/SurvivorRosterState'
 import { importedChoppedProviderIds, importedGuillyFormat, type ImportedGuillyRow } from './importedGuillyHealth'
 
@@ -96,8 +97,14 @@ export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]):
   }))
 
   // Imported Guilly leagues, by the provider league they mirror. Two of ours can mirror one.
-  const imported = leagues.filter((league) => !isNativePlatform(league.platform) && importedGuillyFormat(league) != null)
-  const boundImports = imported.flatMap((league) => league.platformLeagueId && league.season != null
+  const imported = leagues.filter((league) => {
+    if (isNativePlatform(league.platform)) return false
+    const confirmation = (league.settings as { leagueTypeConfirmation?: { type?: unknown } } | null)?.leagueTypeConfirmation?.type
+    return typeof confirmation === 'string' ? /^(guillotine|survivor|elimination)(?:_|$)/i.test(confirmation)
+      : importedGuillyFormat(league) != null || league.survivorMode || weeklyFormat(league) === 'elimination'
+  })
+  // A survivor can return from exile. The lowest-score guillotine rule cannot determine their eligibility.
+  const boundImports = imported.flatMap((league) => importedGuillyFormat(league) && league.platformLeagueId && league.season != null
     ? [{ ...league, platformLeagueId: league.platformLeagueId, season: league.season }] : [])
   const providerKey = (leagueId: string, season: number) => `${leagueId}:${season}`
   const ourIdsByProvider = new Map<string, string[]>()

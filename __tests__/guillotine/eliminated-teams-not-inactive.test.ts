@@ -110,6 +110,14 @@ describe('readEliminatedTeams degrades instead of throwing', () => {
     expect((await readEliminatedTeams('lg')).eligibilityKnown).toBeUndefined()
   })
 
+  it('leaves imported survivor eligibility unverified and honors a commissioner correction to dynasty', async () => {
+    const source = { id: 'lg', platform: 'espn', platformLeagueId: '1234', season: 2026, leagueType: 'survivor' }
+    mocks.leagueFindMany.mockResolvedValue([{ ...source, settings: {} }])
+    expect((await readEliminatedTeams('lg')).eligibilityKnown).toBe(false)
+    mocks.leagueFindMany.mockResolvedValue([{ ...source, settings: { leagueTypeConfirmation: { type: 'dynasty' } } }])
+    expect((await readEliminatedTeams('lg')).eligibilityKnown).toBeUndefined()
+  })
+
   it('returns nobody when the read fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mocks.leagueFindMany.mockRejectedValue(new Error('db down'))
