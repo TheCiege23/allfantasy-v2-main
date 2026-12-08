@@ -24,7 +24,7 @@ export type DynastyStepKey = 'season' | 'draft_order' | 'taxi' | 'contracts' | '
 
 /** Where the rookie draft's order comes from, in createNextLeagueDraft's precedence. */
 /** `points`: a season-total best ball league, seated fewest points first (automaticRookieOrder.ts). */
-export type RookieOrderSource = 'lottery' | 'live_order' | 'max_pf' | 'points' | 'standings' | 'commissioner'
+export type RookieOrderSource = 'nba_lottery' | 'consolation_finish' | 'draft_wheel' | 'lottery' | 'live_order' | 'max_pf' | 'points' | 'standings' | 'commissioner'
 
 export type RookieDraftState = 'none' | 'open' | 'complete'
 
@@ -103,6 +103,9 @@ export function buildDynastyRolloverPlan(input: DynastyRolloverInput): DynastyRo
 }
 
 const ORDER_WORDS: Record<RookieOrderSource, { en: string; es: string }> = {
+  nba_lottery: { en: 'the NBA-style ball lottery', es: 'el sorteo con bolas al estilo NBA' },
+  consolation_finish: { en: 'the consolation bracket finish', es: 'el resultado del cuadro de consolación' },
+  draft_wheel: { en: 'the draft wheel', es: 'el orden rotativo' },
   lottery: { en: 'a weighted lottery', es: 'una lotería ponderada' },
   live_order: { en: 'the final standings and playoffs', es: 'la clasificación final y los playoffs' },
   max_pf: { en: 'fewest points first', es: 'menos puntos primero' },

@@ -18,14 +18,22 @@ import {
   computeRookieDraftOrder,
   saveRookieDraftOrderConfig,
   getRookieDraftOrderConfig,
-  type RookieDraftOrderMode,
 } from '@/lib/league/rookieDraftOrder'
 import { notifyCommissionerChange } from '@/lib/commissioner/CommissionerChangeNotifier'
 import { publishRookieDraftOrderChange } from '@/lib/league-rules-explainer/rookieOrderChange'
 import { isLeagueEntitledToLiveRookieOrder } from '@/lib/rookie-order/liveRookieOrderService'
 import { automaticRookieOrderFromSettings } from '@/lib/rookie-order/automaticRookieOrder'
 
+import { canAccessLeague } from '@/lib/draft/access'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { initialDraftWheel, previewSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrderService'
+import { activeSpecialRookieOrder, isSpecialRookieOrderMode, SPECIAL_ROOKIE_ORDER_LABELS } from '@/lib/rookie-order/specialRookieOrder'
+
 export const dynamic = 'force-dynamic'
+
+function orderLabel(mode: unknown): string {
+  return isSpecialRookieOrderMode(mode) ? SPECIAL_ROOKIE_ORDER_LABELS[mode] : mode === 'reverse_max_pf' ? 'Reverse Max PF' : 'Worst to First'
+}
 
 const VALID_VARIANTS = new Set(['dynasty', 'devy', 'c2c', 'keeper'])
 
@@ -48,7 +56,7 @@ export async function GET(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { userId: true, isDynasty: true, leagueVariant: true, settings: true, season: true },
+    select: { userId: true, isDynasty: true, leagueVariant: true, settings: true, season: true, platform: true },
   })
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
@@ -58,22 +66,30 @@ export async function GET(
   }
 
   const isCommissioner = await canCommissionerAct(leagueId, session.user.id, 'league')
+  if (!isCommissioner && !(await canAccessLeague(leagueId, session.user.id))) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
   const [savedConfig, canAutomate, dynasty] = await Promise.all([
     getRookieDraftOrderConfig(leagueId),
     isCommissioner ? isLeagueEntitledToLiveRookieOrder(league.userId) : Promise.resolve(false),
     prisma.dynastyLeagueConfig.findUnique({ where: { leagueId }, select: { rookiePickOrderMethod: true } }).catch(() => null),
   ])
-  const mode: RookieDraftOrderMode = savedConfig?.mode ?? 'worst_to_first'
-
-  // Compute the order preview
-  const url = new URL(req.url)
-  const requestedMode = url.searchParams.get('mode') as RookieDraftOrderMode | null
-  const previewMode = requestedMode === 'reverse_max_pf' ? 'reverse_max_pf' : requestedMode === 'worst_to_first' ? 'worst_to_first' : mode
-  const result = await computeRookieDraftOrder(leagueId, previewMode)
+  const supportsSpecialOrders = isNativePlatform(league.platform)
+  const requestedMode = new URL(req.url).searchParams.get('mode')
+  const previewMode = requestedMode === 'reverse_max_pf' || requestedMode === 'worst_to_first' ||
+    (supportsSpecialOrders && isSpecialRookieOrderMode(requestedMode)) ? requestedMode : savedConfig?.mode ?? 'worst_to_first'
+  const result = isSpecialRookieOrderMode(previewMode)
+    ? await previewSpecialRookieOrder(leagueId, previewMode).then((preview) => ({
+      ...preview, mode: previewMode,
+      slots: preview.slots.map((slot) => ({ ...slot, teamName: slot.displayName })),
+    }))
+    : await computeRookieDraftOrder(leagueId, previewMode)
 
   return NextResponse.json({
     ...result,
     savedMode: savedConfig?.mode ?? null,
+    supportsSpecialOrders,
+    activeSpecialMode: activeSpecialRookieOrder(league.settings),
     /** On unless the league switched it off: worst record first is the default. */
     enabled: automaticRookieOrderFromSettings(league.settings, dynasty?.rookiePickOrderMethod ?? null) !== null,
     isCommissioner,
@@ -92,7 +108,7 @@ export async function PUT(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { userId: true, isDynasty: true, leagueVariant: true, settings: true },
+    select: { userId: true, isDynasty: true, leagueVariant: true, settings: true, platform: true, playoffLowerBracket: true },
   })
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const refused = await commissionerAccessResponse(leagueId, session.user.id, 'league')
@@ -103,8 +119,14 @@ export async function PUT(
   }
 
   const body = await req.json().catch(() => ({}))
-  const mode = body.mode === 'reverse_max_pf' ? 'reverse_max_pf' : 'worst_to_first'
+  const mode = body.mode === 'reverse_max_pf' || isSpecialRookieOrderMode(body.mode) ? body.mode : 'worst_to_first'
+  if (isSpecialRookieOrderMode(mode) && !isNativePlatform(league.platform)) {
+    return NextResponse.json({ error: 'This draft order requires a league hosted on AllFantasy.' }, { status: 400 })
+  }
   const enabled = body.enabled !== false
+  if (enabled && mode === 'consolation_finish' && (league.playoffLowerBracket === 'none' || league.playoffLowerBracket === 'toilet_bowl')) {
+    return NextResponse.json({ error: 'Set the lower bracket to Consolation in Playoff Settings before enabling this draft order.' }, { status: 409 })
+  }
   if (enabled && mode === 'reverse_max_pf' && !(await isLeagueEntitledToLiveRookieOrder(league.userId))) {
     return NextResponse.json(
       {
@@ -117,15 +139,16 @@ export async function PUT(
   }
 
   const oldConfig = await getRookieDraftOrderConfig(leagueId)
-  await saveRookieDraftOrderConfig(leagueId, { mode, enabled, userId: session.user.id })
+  const wheel = mode === 'draft_wheel' && enabled ? await initialDraftWheel(leagueId) : undefined
+  await saveRookieDraftOrderConfig(leagueId, { mode, enabled, wheel, userId: session.user.id })
 
   // Notify chat
   const changes: { field: string; oldValue: string; newValue: string }[] = []
   if (oldConfig?.mode !== mode) {
     changes.push({
       field: 'Rookie Draft Order Mode',
-      oldValue: oldConfig?.mode === 'reverse_max_pf' ? 'Reverse Max PF' : 'Worst to First',
-      newValue: mode === 'reverse_max_pf' ? 'Reverse Max PF' : 'Worst to First',
+      oldValue: orderLabel(oldConfig?.mode),
+      newValue: orderLabel(mode),
     })
   }
   if (oldConfig?.enabled !== enabled) {
@@ -139,4 +162,22 @@ export async function PUT(
   await publishRookieDraftOrderChange({ leagueId: leagueId, actorUserId: session.user.id, settingsBefore: league.settings })
 
   return NextResponse.json({ ok: true, mode, enabled })
+}
+
+export async function POST(_req: NextRequest, { params }: { params: Promise<{ leagueId: string }> }) {
+  const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
+  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { leagueId } = await params
+  const refused = await commissionerAccessResponse(leagueId, session.user.id, 'league')
+  if (refused) return refused
+
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, platform: true } })
+  if (!league || !isNativePlatform(league.platform) || activeSpecialRookieOrder(league.settings) !== 'nba_lottery') {
+    return NextResponse.json({ error: 'Save NBA-style Ball Lottery as the active rule before drawing.' }, { status: 409 })
+  }
+  const preview = await previewSpecialRookieOrder(leagueId, 'nba_lottery', undefined, true).catch(() => null)
+  if (!preview?.lottery) {
+    return NextResponse.json({ error: preview?.warning ?? 'The draw could not be completed. Reload and try again.' }, { status: 409 })
+  }
+  return NextResponse.json({ lottery: preview.lottery })
 }

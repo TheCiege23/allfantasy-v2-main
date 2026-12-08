@@ -69,6 +69,8 @@ export interface LotteryDrawResult {
   rosterId: string
   displayName: string
   originalOrder: number
+  /** Numbered balls from the official draw, when this is an NBA-style rookie lottery. */
+  balls?: number[]
 }
 
 /** Full lottery result: lottery slots + fallback order + audit. */

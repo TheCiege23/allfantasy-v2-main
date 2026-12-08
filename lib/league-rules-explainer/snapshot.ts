@@ -1,3 +1,4 @@
+import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
 import { isWeightedRookieLottery, normalizeRookieOrderMethod } from '@/lib/draft-lottery/rookieOrderMethod'
 import { readVetoRule } from '@/lib/league-trade-engine/vetoRule'
 import { parseSettingsSnapshot } from '@/lib/league-contract/types'
@@ -461,6 +462,8 @@ export function tankingPenaltyRule(settings: unknown): TankingPenaltyRule {
  * the draft takes the league's own order and reads as the commissioner setting it.
  */
 export function effectiveRookieDraftOrder(configMethod: string | null | undefined, leagueSettings: unknown): string | null {
+  const special = activeSpecialRookieOrder(leagueSettings)
+  if (special) return special
   if (isWeightedRookieLottery(configMethod)) return 'weighted_lottery'
   const rookie = record(record(leagueSettings).rookie_draft_order)
   if (record(rookie.live).enabled === true) return 'live'

@@ -1,0 +1,40 @@
+export const SPECIAL_ROOKIE_ORDER_MODES = ['consolation_finish', 'draft_wheel', 'nba_lottery'] as const
+
+export type SpecialRookieOrderMode = (typeof SPECIAL_ROOKIE_ORDER_MODES)[number]
+export type DraftWheel = { firstSeason: number; franchises: string[] }
+
+export const SPECIAL_ROOKIE_ORDER_LABELS: Record<SpecialRookieOrderMode, string> = {
+  consolation_finish: 'Consolation Bracket Finish',
+  draft_wheel: 'Draft Wheel',
+  nba_lottery: 'NBA-style Ball Lottery',
+}
+
+export function isSpecialRookieOrderMode(value: unknown): value is SpecialRookieOrderMode {
+  return SPECIAL_ROOKIE_ORDER_MODES.some((mode) => mode === value)
+}
+
+export function activeSpecialRookieOrder(settings: unknown): SpecialRookieOrderMode | null {
+  const config = (settings as { rookie_draft_order?: { enabled?: boolean; mode?: unknown } } | null)?.rookie_draft_order
+  return config?.enabled === true && isSpecialRookieOrderMode(config.mode) ? config.mode : null
+}
+
+export function rotateDraftWheel(wheel: DraftWheel, franchises: readonly string[], season: number): string[] {
+  const active = new Set(franchises)
+  const order = wheel.franchises.filter((id) => active.has(id))
+  const seated = new Set(order)
+  order.push(...franchises.filter((id) => !seated.has(id)).sort())
+  if (!order.length) return []
+  const offset = Math.max(0, season - wheel.firstSeason) % order.length
+  return [...order.slice(offset), ...order.slice(0, offset)]
+}
+
+export function consolationFinishOrder(
+  nonPlayoffIds: readonly string[],
+  finishOrder: readonly string[],
+  finalistIds: readonly string[],
+): string[] {
+  const eligible = new Set(nonPlayoffIds)
+  const placed = [...new Set([...finalistIds, ...finishOrder].filter((id) => eligible.has(id)))]
+  const placedIds = new Set(placed)
+  return [...placed, ...nonPlayoffIds.filter((id) => !placedIds.has(id))]
+}

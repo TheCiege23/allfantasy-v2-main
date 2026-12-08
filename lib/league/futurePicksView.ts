@@ -4,6 +4,8 @@ import { loadLeaguePickBoard } from '@/lib/dynasty-core/leaguePickBoardService'
 import type { LeaguePickBoard } from '@/lib/dynasty-core/leaguePickBoard'
 import { matchTeamIdForRoster } from '@/lib/leagues/rosterTeamIdentity'
 import { loadRookieOrderInput } from '@/lib/rookie-order/loadRookieOrderInput'
+import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
+import { previewSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrderService'
 import { computeRookieOrder } from '@/lib/rookie-order/rookieOrderEngine'
 import { leagueDraftOrderCarriesOver } from '@/lib/playoff-runtime/consolationPlaysFor'
 import { readLiveRookieOrderSettings } from '@/lib/rookie-order/liveRookieOrderService'
@@ -72,7 +74,23 @@ export async function loadFuturePicksView(leagueId: string, userId: string | nul
   })
 
   let projection: FuturePicksView['projection'] = null
-  if (league && leagueDraftOrderCarriesOver(league)) {
+  const special = activeSpecialRookieOrder(league?.settings)
+  if (special) {
+    const preview = await previewSpecialRookieOrder(leagueId, special).catch(() => null)
+    if (preview?.slots.length) {
+      const slots: Record<string, ProjectedSlot> = {}
+      for (const slot of preview.slots) {
+        slots[slot.rosterId] = {
+          slot: slot.slot, status: preview.ready ? 'locked' : 'provisional',
+          reason: slot.orderLabel, group: slot.isPlayoffTeam ? 'playoff' : 'non_playoff',
+        }
+      }
+      projection = {
+        draftSeason: preview.season, phase: preview.ready ? 'final' : 'playoffs',
+        teamCount: preview.slots.length, slots, warnings: preview.warning ? [preview.warning] : [],
+      }
+    }
+  } else if (league && leagueDraftOrderCarriesOver(league)) {
     const loaded = await loadRookieOrderInput(leagueId).catch(() => null)
     if (loaded) {
       // The commissioner's configured ordering (or the default). The pure computation only — never

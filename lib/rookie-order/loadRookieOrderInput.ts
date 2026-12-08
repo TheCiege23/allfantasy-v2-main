@@ -68,7 +68,7 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
-export async function loadRookieOrderInput(leagueId: string): Promise<LoadedRookieOrderInput | null> {
+export async function loadRookieOrderInput(leagueId: string, options?: { skipMaxPf?: boolean }): Promise<LoadedRookieOrderInput | null> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
@@ -78,7 +78,7 @@ export async function loadRookieOrderInput(leagueId: string): Promise<LoadedRook
   })
   if (!league) return null
 
-  return isNativePlatform(league.platform) ? loadNative(league.id, league) : loadImported(league)
+  return isNativePlatform(league.platform) ? loadNative(league.id, league, options?.skipMaxPf) : loadImported(league)
 }
 
 /** Why a native league has no true Max PF; the order then uses points for. */
@@ -101,6 +101,7 @@ const SEASON_OVER: readonly string[] = [
 async function loadNative(
   leagueId: string,
   league: { settings: unknown; sport: string | null; leagueVariant: string | null; leagueType: string | null; isDynasty: boolean; bestBallMode: boolean | null },
+  skipMaxPf = false,
 ): Promise<LoadedRookieOrderInput | null> {
   // The most recent season that has started. After rollover the new season sits in `setup`, and
   // the order it needs comes from the season before it.
@@ -133,7 +134,7 @@ async function loadNative(
 
   const seedByRoster = new Map(seeds.map((s) => [s.rosterId, s.seed]))
   // A failed Max PF read must not take the whole order down: points for, with a note that says so.
-  const maxPf = await loadNativeMaxPf({
+  const maxPf = skipMaxPf ? { kind: 'unsupported' as const, reason: 'no_scoring' as const } : await loadNativeMaxPf({
     leagueId,
     league,
     seasonId: redraftSeason.id,

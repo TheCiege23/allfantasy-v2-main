@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { WeightedLotteryResult } from '@/lib/draft-lottery/types'
 
@@ -19,7 +19,22 @@ export function LotteryReveal({ result, onClose }: Props) {
   const [step, setStep] = useState(0)
   const [faceUp, setFaceUp] = useState(false)
 
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    closeButton.current?.focus()
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') onCloseRef.current() }
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('keydown', escape)
+      opener?.focus()
+    }
+  }, [])
+
   const lotteryPicks = result.lotteryDraws
+  const isBallLottery = lotteryPicks.some((pick) => pick.balls?.length)
   const runAt = useMemo(() => {
     try {
       return new Date(result.runAt).toLocaleString()
@@ -47,6 +62,7 @@ export function LotteryReveal({ result, onClose }: Props) {
         <button
           type="button"
           onClick={onClose}
+          ref={closeButton}
           className="absolute right-3 top-3 rounded-lg p-2 text-white/40 transition hover:bg-white/[0.06] hover:text-white/80"
           aria-label="Close"
         >
@@ -57,7 +73,7 @@ export function LotteryReveal({ result, onClose }: Props) {
           <h2 id="lottery-reveal-title" className="text-lg font-bold text-white">
             🎱 Rookie Draft Order Set
           </h2>
-          <p className="mt-1 text-xs text-white/50">Weighted Lottery Results — {runAt}</p>
+          <p className="mt-1 text-xs text-white/50">{isBallLottery ? 'NBA-style Ball Lottery' : 'Weighted Lottery Results'} · {runAt}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
@@ -111,6 +127,13 @@ export function LotteryReveal({ result, onClose }: Props) {
                           ? `${oddsForRoster(result, lotteryPicks[step].rosterId)!.toFixed(1)}% odds (pre-draw)`
                           : ''}
                       </p>
+                      {faceUp && lotteryPicks[step].balls && (
+                        <div className="mt-2 flex justify-center gap-2" aria-label="Drawn balls">
+                          {lotteryPicks[step].balls?.map((ball) => (
+                            <span key={ball} className="grid h-7 w-7 place-items-center rounded-full bg-cyan-100 text-xs font-bold text-slate-900">{ball}</span>
+                          ))}
+                        </div>
+                      )}
                       <p className="mt-3 text-xs text-cyan-300/90">Tap again for next pick</p>
                     </div>
                   </div>
@@ -136,6 +159,7 @@ export function LotteryReveal({ result, onClose }: Props) {
                       >
                         <span className="font-medium text-white/90">
                           #{d.pickSlot} {d.displayName}
+                          {d.balls && <span className="ml-2 text-xs text-cyan-200">{d.balls.join(' · ')}</span>}
                         </span>
                         <span className="text-xs text-white/55">
                           {oddsForRoster(result, d.rosterId) != null
@@ -151,7 +175,7 @@ export function LotteryReveal({ result, onClose }: Props) {
               {result.fallbackOrder.length > 0 && (
                 <div>
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/50">
-                    Remaining order (after lottery)
+                    Other draft slots
                   </p>
                   <div className="rounded-lg border border-white/[0.08] overflow-hidden">
                     <ul className="divide-y divide-white/[0.06]">
@@ -176,10 +200,11 @@ export function LotteryReveal({ result, onClose }: Props) {
             </div>
           )}
 
-          <p className="break-all text-[11px] text-white/35">
-            Lottery seed: {result.seed.length > 20 ? `${result.seed.slice(0, 20)}…` : result.seed} · Auditable &
-            reproducible
-          </p>
+          {result.seed && (
+            <p className="break-all text-[11px] text-white/35">
+              Lottery seed: {result.seed.length > 20 ? `${result.seed.slice(0, 20)}…` : result.seed} · Auditable & reproducible
+            </p>
+          )}
         </div>
       </div>
     </div>

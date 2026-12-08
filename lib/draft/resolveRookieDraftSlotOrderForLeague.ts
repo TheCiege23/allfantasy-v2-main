@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { getRookieDraftOrderConfig, computeRookieDraftOrder } from '@/lib/league/rookieDraftOrder'
 import { buildRosterIdResolver } from '@/lib/league/league-settings-draft-sync'
 import { resolveLiveRookieDraftSlots } from '@/lib/rookie-order/liveRookieOrderService'
+import { isSpecialRookieOrderMode } from '@/lib/rookie-order/specialRookieOrder'
 import { isRedraftPickLeague } from '@/lib/league-trade-engine/redraftDraftPicks'
 
 export type RookieDraftSlotOrderEntry = { slot: number; rosterId: string; displayName: string }
@@ -46,7 +47,7 @@ export async function resolveRookieDraftSlotOrderForLeague(
   if (live) return live
 
   const config = await getRookieDraftOrderConfig(leagueId)
-  if (!config?.enabled) return null
+  if (!config?.enabled || isSpecialRookieOrderMode(config.mode)) return null
 
   const result = await computeRookieDraftOrder(leagueId, config.mode)
   if (result.slots.length === 0) return null
