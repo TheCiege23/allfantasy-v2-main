@@ -30,11 +30,16 @@ function firstParam(value: string | string[] | undefined): string {
 export default async function MockDraftPage(props: MockDraftPageProps) {
   const searchParams = await props.searchParams
   const session = await getServerSession(authOptions)
-  if (!session?.user?.id) redirect('/login?callbackUrl=/mock-draft')
+  const initialLeagueId = firstParam(searchParams?.leagueId).trim()
+  const initialSport = firstParam(searchParams?.sport).trim()
+  if (!session?.user?.id) {
+    const params = new URLSearchParams()
+    if (initialLeagueId) params.set('leagueId', initialLeagueId)
+    if (initialSport) params.set('sport', initialSport)
+    const callbackUrl = params.size ? '/mock-draft?' + params : '/mock-draft'
+    redirect('/login?' + new URLSearchParams({ callbackUrl }))
+  }
   const enabled = await isMockDraftsEnabled()
-  const resolvedSearchParams = await Promise.resolve(searchParams ?? {})
-  const initialLeagueId = firstParam(resolvedSearchParams.leagueId).trim()
-  const initialSport = firstParam(resolvedSearchParams.sport).trim()
 
   if (!enabled) {
     return (

@@ -25,7 +25,7 @@ import { chimmyTradeTeams } from '@/lib/league-trade-engine/chimmyActor'
 // NBA, college basketball and NHL deals are priced on the league's value board (./chimmyBoardPricing.ts).
 import { priceChimmyDeal } from './chimmyBoardPricing'
 import type { TradeValueSnapshot } from '@/lib/trade-value/types'
-import { AF_MANAGED_LINEUPS_KEY, readManagedLineups } from './inactiveManagerMode'
+import { AF_MANAGED_LINEUPS_KEY, autopilotAllowsCounters, readManagedLineups } from './inactiveManagerMode'
 import { resolveManagerProfile, type ManagerProfile } from './managerProfile'
 import { TRADE_ANSWER_DELAY_MS, decideTradeOffer, planCounterOffer, type AskablePlayer, type TradeAnswer } from './autopilotTrades'
 import { isDevyFormatLeague } from '@/lib/core-app/dynastyRosterMarkers'
@@ -178,7 +178,7 @@ export async function runAutopilotLeagueTradeAnswers(opts?: { now?: Date; deadli
 
       const verdict = await decide({ ctx, leagueId: trade.leagueId, trade, chimmyId, profile, multiTeam })
       // No counter on a deal answered on the screen's grade: it grades the whole deal, so there is no per-player price to ask with.
-      const counter = verdict.code === 'not_enough' && !multiTeam && !answersOnLeagueGrade(ctx, trade.items) && !ctx.teams.has(trade.proposerRosterId)
+      const counter = autopilotAllowsCounters(entry) && verdict.code === 'not_enough' && !multiTeam && !answersOnLeagueGrade(ctx, trade.items) && !ctx.teams.has(trade.proposerRosterId)
         ? await sendCounter({ ctx, leagueId: trade.leagueId, trade, chimmyId, actorUserId: team.actorUserId, profile, now }).catch((e) => {
             console.warn('[chimmy-autopilot] league counter-offer skipped', { tradeId: trade.id, error: String(e) })
             return null

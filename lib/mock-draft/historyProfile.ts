@@ -1,4 +1,6 @@
 import type { ManagerRecord } from '@/lib/competitive-edge/managerRecord'
+import type { MockWeeklyRefreshStatus } from './weeklyRefreshTypes'
+import type { MockPlayerNewsSignal } from './mockPlayerNews'
 import { shuffleTimes } from '@/lib/draft/draftSettingsPolicy'
 
 export type MockManagerHistory = {
@@ -13,7 +15,7 @@ export type MockManagerHistory = {
 }
 
 export type MockHistoryResponse =
-  | { status: 'ready'; leagueId: string; profiles: Record<string, MockManagerHistory> }
+  | { status: 'ready'; leagueId: string; profiles: Record<string, MockManagerHistory>; weekly?: MockWeeklyRefreshStatus; playerNews?: MockPlayerNewsSignal[]; dynastyRosterDepth?: { keyedBy: "manager" | "team"; positions: Record<string, string[]> } }
   | { status: 'locked' | 'unavailable' }
 
 function positionAfter(facts: ReadonlyArray<{ key: string }>, prefix: string): string | null {

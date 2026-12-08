@@ -58,6 +58,8 @@ vi.mock('@/lib/af-projections/factors/factorLearning', () => ({ runFactorLearnin
 vi.mock('@/lib/af-projections/factors/injurySnapshots', () => ({ captureInjurySnapshots: vi.fn(async () => null) }))
 vi.mock('@/lib/chimmy/requestReceipts', () => ({ reconcileExpiredRequests: vi.fn(async () => null) }))
 vi.mock('@/lib/decision-os/core/parity/durableParityStore', () => ({ awaitPendingParityWrites: vi.fn(async () => null) }))
+const weeklyMocks = vi.fn(async () => ({ examined: 1, baselined: 0, notified: 1, retries: 0 }))
+vi.mock('@/lib/mock-draft/weeklyRefresh', () => ({ refreshWeeklyLeagueMocks: weeklyMocks }))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
 import { GET } from '@/app/api/cron/decision-os-intelligence-maintenance/route'
@@ -75,6 +77,7 @@ beforeEach(() => {
   recordRunMock.mockClear()
   tradeWatchMock.mockClear()
   tradeOffseasonMock.mockClear()
+  weeklyMocks.mockClear()
   process.env.CRON_SECRET = SECRET
   delete process.env.DECISION_OS_MAINTENANCE_ENABLED
 })
@@ -247,4 +250,11 @@ describe('decision-os maintenance cron — trade review', () => {
       warnings: ['tradeWatch: watch failed'],
     }), expect.any(Number))
   })
+})
+
+it('runs the bounded weekly mock refresh from the existing authenticated tick', async () => {
+  const response = await GET(req({ auth: 'Bearer ' + SECRET }))
+  expect(response.status).toBe(200)
+  expect(weeklyMocks).toHaveBeenCalledTimes(1)
+  expect(await response.json()).toMatchObject({ weeklyMocks: { examined: 1, notified: 1 } })
 })

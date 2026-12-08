@@ -16,7 +16,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
  */
 
 type TradeMode = 'off' | 'answer' | 'answer_and_send'
-type Chimmy = { personality: string; label: string; summary: string; trades: TradeMode; waivers: boolean; lineups: boolean }
+type Chimmy = { personality: string; label: string; summary: string; trades: TradeMode; counterOffers?: boolean; waivers: boolean; lineups: boolean }
 type View = {
   native: boolean
   autopilotEntitled: boolean
@@ -168,6 +168,16 @@ export function ChimmySeatCard({ leagueId, rosterId, teamName }: { leagueId: str
               <option value="answer_and_send">{tr('Answers and sends offers', 'Responde y envía ofertas')}</option>
             </select>
           </label>
+          {chimmy.trades !== 'off' ? (
+            <SwitchRow
+              label={tr('Counter trade offers', 'Enviar contraofertas')}
+              sub={tr('Respond to an incoming offer with a revised deal', 'Responder a una oferta con una propuesta revisada')}
+              on={chimmy.counterOffers !== false}
+              busy={busy}
+              onToggle={() => void send({ actions: { counterOffers: chimmy.counterOffers === false } }, tr('Saved.', 'Guardado.'))}
+              testid="cmt-chimmy-counters"
+            />
+          ) : null}
           <SwitchRow
             label={tr('Roster moves', 'Movimientos de plantilla')}
             sub={tr('Claims and free-agent pickups', 'Reclamos y fichajes de agentes libres')}

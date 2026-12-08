@@ -1,6 +1,10 @@
 import { isRosterManagedBy } from '@/lib/league/rosterManager'
 import crypto from 'crypto'
 import { getNativeLeagueMock } from '@/lib/mock-draft/native-league'
+import { resolveLeagueMembership } from '@/lib/league-access'
+import { sleeperKeeperReservations } from '@/lib/mock-draft/sleeperKeeperReservations'
+import type { MockPickTransfer } from '@/lib/mock-draft/mockPickOwnership'
+import { reversalRoundFrom } from '@/lib/draft-order/pickOrder'
 import { leagueMockRoomFacts } from '@/lib/mock-draft/leagueMockRoomFacts'
 import { NextRequest, NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
@@ -8,6 +12,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import {
+  getDraftPicks,
   getLeagueDrafts,
   getLeagueInfo,
   getLeagueRosters,
@@ -274,7 +279,7 @@ export async function GET(req: NextRequest) {
   if (searchParams.get('view') === 'history') {
     if (!leagueId) return NextResponse.json({ status: 'unavailable' }, { status: 400 })
     const { readLeagueMockHistory } = await import('@/lib/mock-draft/historyLoader')
-    const history = await readLeagueMockHistory(leagueId, userId).catch(() => ({ status: 'unavailable' as const }))
+    const history = await readLeagueMockHistory(leagueId, userId, true).catch(() => ({ status: 'unavailable' as const }))
     return history
       ? NextResponse.json(history, { headers: { 'Cache-Control': 'private, no-store' } })
       : NextResponse.json({ status: 'unavailable' }, { status: 404 })
@@ -292,12 +297,14 @@ export async function GET(req: NextRequest) {
       if (native.status === 200 && nativeLeague) Object.assign(nativeLeague, await leagueMockRoomFacts(nativeLeague.leagueId, nativeLeague))
       return NextResponse.json(native.body, { status: native.status })
     }
+    const membership = await resolveLeagueMembership(leagueId, userId)
+    if (!membership.ok) return NextResponse.json({ error: 'League not found' }, { status: 404 })
   }
 
   const [league, sleeperLeague] = await Promise.all([
     leagueId
       ? prisma.league.findFirst({
-          where: { id: leagueId, userId },
+          where: { id: leagueId, platform: { equals: 'sleeper', mode: 'insensitive' } },
           select: {
             id: true,
             name: true,
@@ -312,12 +319,14 @@ export async function GET(req: NextRequest) {
             rosters: {
               select: {
                 platformUserId: true,
+                managerUserId: true,
                 playerData: true,
               },
             },
             teams: {
               select: {
                 externalId: true,
+                claimedByUserId: true,
                 ownerName: true,
                 avatarUrl: true,
                 role: true,
@@ -358,7 +367,10 @@ export async function GET(req: NextRequest) {
       : Promise.resolve(null),
   ])
 
-  const resolvedPlatformLeagueId = platformLeagueId ?? league?.platformLeagueId ?? sleeperLeague?.sleeperLeagueId ?? null
+  if (leagueId && (!league || !league.platformLeagueId || (platformLeagueId && platformLeagueId !== league.platformLeagueId))) {
+    return NextResponse.json({ error: 'League not found' }, { status: 404 })
+  }
+  const resolvedPlatformLeagueId = league?.platformLeagueId ?? sleeperLeague?.sleeperLeagueId ?? platformLeagueId ?? null
   if (!resolvedPlatformLeagueId) {
     return NextResponse.json({ error: 'Could not resolve Sleeper league id' }, { status: 404 })
   }
@@ -396,13 +408,23 @@ export async function GET(req: NextRequest) {
       DEFAULT_SPORT,
   )
 
-  const draftOrder = resolveSleeperDraftOrder(sleeperDrafts, leagueInfo.draft_id, sleeperRosters)
+  const activeDraft = sleeperDrafts.map(recordFromUnknown).find((draft) =>
+    draft && typeof leagueInfo.draft_id === 'string' && draft.draft_id === leagueInfo.draft_id &&
+    (draft.status === 'pre_draft' || draft.status === 'drafting' || draft.status === 'paused'),
+  )
+  const teamCount = leagueInfo.total_rosters ?? league?.leagueSize ?? sleeperLeague?.totalTeams ?? sleeperRosters.length
+  const candidateOrder = activeDraft ? resolveSleeperDraftOrder([activeDraft], leagueInfo.draft_id, sleeperRosters) : null
+  const draftOrder = candidateOrder?.size === teamCount &&
+    new Set(candidateOrder.values()).size === teamCount &&
+    [...candidateOrder.values()].every((slot) => Number.isInteger(slot) && slot >= 1 && slot <= teamCount) &&
+    sleeperRosters.every((roster) => candidateOrder.has(roster.roster_id)) ? candidateOrder : null
   const userLookup = new Map(sleeperUsers.map((user) => [user.user_id, user]))
   const leagueTeamLookup = new Map((league?.teams ?? []).map((team) => [team.externalId, team]))
   const ownRosterData =
     (league?.rosters.find((roster) => roster.platformUserId === userId) ?? league?.rosters.find((roster) => isRosterManagedBy(roster, userId)))?.playerData ?? null
 
-  const detectedUserRosterId = inferUserRosterId({
+  const claimedTeam = league?.teams.find((team) => team.claimedByUserId === userId)
+  const detectedUserRosterId = ((claimedTeam?.externalId && numberFromUnknown(claimedTeam.externalId)) || null) ?? inferUserRosterId({
     ownRosterData,
     sleeperRosters,
     leagueTeams: (league?.teams ?? []).map((team) => ({
@@ -465,16 +487,45 @@ export async function GET(req: NextRequest) {
     league?.scoring ?? sleeperLeague?.scoringType ?? getScoringType(leagueInfo.scoring_settings),
   )
 
+  const activeSettings = recordFromUnknown(activeDraft?.settings)
   const rounds =
+    numberFromUnknown(activeSettings?.rounds) ??
     inferRoundsFromLeagueSettings(league?.settings) ??
     inferRoundsFromLeagueSettings(leagueInfo.settings) ??
     inferRoundsFromLeagueSettings(sleeperLeague?.rosterSettings) ??
     15
 
-  const draftType = normalizeDraftType(recordFromUnknown(leagueInfo.settings)?.type)
-  const teamCount = leagueInfo.total_rosters ?? league?.leagueSize ?? sleeperLeague?.totalTeams ?? orderedManagers.length
+  const draftType = normalizeDraftType(activeDraft?.type ?? recordFromUnknown(leagueInfo.settings)?.type)
+  const reversalRound = draftType === 'snake'
+    ? reversalRoundFrom({ reversalRound: numberFromUnknown(activeSettings?.reversal_round),
+        thirdRoundReversal: activeSettings?.reversal_round === 3 })
+    : null
+
   // Room v2: the league's real type, rule note and slot salaries (lib/mock-draft/leagueMockRoomFacts).
   const roomFacts = await leagueMockRoomFacts(league?.id, { draftType, rounds, teamCount })
+  const hasTimedDraft = Boolean(activeDraft && leagueInfo.draft_id && draftOrder && draftType !== 'auction')
+  const pickSeason = numberFromUnknown(activeDraft?.season)
+  const [observedPicks, savedTrades] = await Promise.all([
+    hasTimedDraft ? getDraftPicks(leagueInfo.draft_id) : Promise.resolve([]),
+    hasTimedDraft && league && pickSeason && Number.isInteger(pickSeason)
+      ? prisma.futureDraftPick.findMany({
+          where: { leagueId: league.id, pickSeason, traded: true, status: 'active', round: { lte: rounds } },
+          select: { round: true, originalRosterId: true, currentOwnerId: true }, take: 2000,
+        }).catch(() => [])
+      : Promise.resolve([]),
+  ])
+  const keeperReservations = draftOrder && draftType !== 'auction'
+    ? sleeperKeeperReservations(observedPicks, draftOrder, { teamCount, rounds, draftType, reversalRound })
+    : []
+  const pickTransfers: MockPickTransfer[] = savedTrades.flatMap((trade) => {
+    const slot = draftOrder?.get(Number(trade.originalRosterId))
+    const ownerSlot = draftOrder?.get(Number(trade.currentOwnerId))
+    return slot && ownerSlot ? [{ round: trade.round, slot, ownerSlot }] : []
+  })
+  const rosterSlots = arrayFromUnknown(leagueInfo.roster_positions).flatMap((raw) => {
+    const slot = stringFromUnknown(raw)?.toUpperCase()
+    return slot && /^[A-Z0-9_/-]{1,16}$/.test(slot) && !['IR', 'TAXI', 'NA', 'IL'].includes(slot) ? [slot] : []
+  })
 
   return NextResponse.json({
     league: {
@@ -487,10 +538,14 @@ export async function GET(req: NextRequest) {
       teamCount,
       rounds,
       draftType,
-      superflex: inferSuperflex(league?.settings) || inferSuperflex(leagueInfo.settings),
+      superflex: rosterSlots.includes('SUPER_FLEX') || inferSuperflex(league?.settings) || inferSuperflex(leagueInfo.settings),
+      ...(rosterSlots.length ? { rosterSlots } : {}),
       managers: orderedManagers,
       detectedUserSlot,
       hasExplicitDraftOrder: Boolean(draftOrder),
+      reversalRound,
+      ...(keeperReservations.length ? { keeperReservations } : {}),
+      ...(pickTransfers.length ? { pickTransfers } : {}),
       ...roomFacts,
     },
   })
@@ -509,6 +564,18 @@ export async function POST(req: NextRequest) {
 
   if (!rawBody) {
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+  }
+
+  if (rawBody.intent === 'league-mock-weekly') {
+    const leagueId = stringFromUnknown(rawBody.leagueId)
+    if (!leagueId || typeof rawBody.enabled !== 'boolean') {
+      return NextResponse.json({ error: 'League ID and refresh setting required' }, { status: 400 })
+    }
+    const { setMockWeeklyRefresh } = await import('@/lib/mock-draft/weeklyRefresh')
+    const result = await setMockWeeklyRefresh(leagueId, userId, rawBody.enabled)
+    return result.ok
+      ? NextResponse.json({ weekly: result.weekly }, { headers: { 'Cache-Control': 'private, no-store' } })
+      : NextResponse.json({ error: result.error }, { status: result.status })
   }
 
   const results = recordFromUnknown(rawBody.results)

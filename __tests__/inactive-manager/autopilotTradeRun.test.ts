@@ -145,6 +145,14 @@ describe('runAutopilotTradeAnswers', () => {
       expect(await runAutopilotTradeAnswers()).toMatchObject({ rejected: 1, countered: 0, failures: [] })
     })
 
+    it('answers a close offer without making a counter when the commissioner disables counters', async () => {
+      close()
+      m.state.settings = chimmy({ trades: 'answer_and_send', counterOffers: false })
+      expect(await runAutopilotTradeAnswers()).toMatchObject({ rejected: 1, countered: 0 })
+      expect(m.create).not.toHaveBeenCalled()
+      expect(m.reject).toHaveBeenCalled()
+    })
+
     it('does not counter an offer that is nowhere near', async () => {
       m.state.proposals = [offer(2000, 500)]
       expect(await runAutopilotTradeAnswers()).toMatchObject({ rejected: 1, countered: 0 })

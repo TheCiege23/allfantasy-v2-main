@@ -11,6 +11,7 @@ import { buildKeeperLocks } from '@/lib/live-draft-engine/keeper/KeeperDraftOrde
 import type { KeeperSelection } from '@/lib/live-draft-engine/keeper/types'
 import type { TradedPickRecord } from '@/lib/live-draft-engine/types'
 import type { MockKeeperReservation } from './keeperReservations'
+import type { MockPickTransfer } from './mockPickOwnership'
 
 type OrderSlot = { slot: number; rosterId: string; displayName: string }
 function completeOrder(value: unknown, count: number): OrderSlot[] | null {
@@ -100,16 +101,27 @@ export async function getNativeLeagueMock(leagueId: string, userId: string) {
       : { reversalRound: config.reversal_round ?? null, thirdRoundReversal: config.third_round_reversal })
     : null
   const keeperReservations: MockKeeperReservation[] = []
+  const pickTransfers: MockPickTransfer[] = []
+  const slotByRoster = new Map(savedOrder?.map((seat) => [seat.rosterId, seat.slot]))
+  const currentTrades = draft && draft.status !== 'completed' && draft.status !== 'cancelled' && Array.isArray(draft.tradedPicks)
+    ? (draft.tradedPicks as unknown as TradedPickRecord[]).filter((trade) => trade && typeof trade.originalRosterId === 'string')
+    : []
+  for (const trade of currentTrades) {
+    const slot = slotByRoster.get(trade.originalRosterId)
+    const ownerSlot = slotByRoster.get(trade.newRosterId)
+    if (slot && ownerSlot && Number.isInteger(trade.round) && trade.round > 0 && trade.round <= (draft?.rounds ?? 0)) {
+      pickTransfers.push({ round: trade.round, slot, ownerSlot })
+    }
+  }
   if (draft && draft.status !== 'completed' && draft.keeperConfig && savedOrder && roomDraftType !== 'auction' && Array.isArray(draft.keeperSelections)) {
     const locks = buildKeeperLocks(
       (draft.keeperSelections as unknown as KeeperSelection[]).filter((selection) => selection
         && typeof selection.rosterId === 'string' && Number.isInteger(selection.roundCost) && selection.roundCost > 0
         && typeof selection.playerName === 'string' && typeof selection.position === 'string'),
       savedOrder,
-      Array.isArray(draft.tradedPicks) ? (draft.tradedPicks as unknown as TradedPickRecord[]).filter((trade) => trade && typeof trade.originalRosterId === 'string') : [],
+      currentTrades,
       teamCount, draft.rounds, roomDraftType, draft.thirdRoundReversal, reversalRound,
     )
-    const slotByRoster = new Map(savedOrder.map((seat) => [seat.rosterId, seat.slot]))
     for (const lock of locks) {
       const teamSlot = slotByRoster.get(lock.rosterId)
       if (!teamSlot || !lock.playerName || !lock.position) continue
@@ -127,6 +139,7 @@ export async function getNativeLeagueMock(leagueId: string, userId: string) {
       managers, detectedUserSlot: managers.find(manager => manager.isUser)?.slot ?? 1,
       hasExplicitDraftOrder: Boolean(savedOrder),
       ...(keeperReservations.length ? { keeperReservations } : {}),
+      ...(pickTransfers.length ? { pickTransfers } : {}),
     } },
   }
 }

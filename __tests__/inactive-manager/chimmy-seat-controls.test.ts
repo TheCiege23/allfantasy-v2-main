@@ -106,12 +106,15 @@ describe('what a Chimmy team may do', () => {
 
   it('the commissioner switches roster moves off, then lineups; both survive a style change', async () => {
     await setChimmyAutopilot('L', 'commish', 'r1', 'win_now')
-    expect(await setChimmyActions('L', 'commish', 'r1', { waivers: false })).toEqual({ ok: true, waivers: false, lineups: true })
-    expect(await setChimmyActions('L', 'commish', 'r1', { lineups: false })).toEqual({ ok: true, waivers: false, lineups: false })
+    expect(await setChimmyActions('L', 'commish', 'r1', { waivers: false })).toEqual({ ok: true, waivers: false, lineups: true, counterOffers: true })
+    expect(await setChimmyActions('L', 'commish', 'r1', { lineups: false })).toEqual({ ok: true, waivers: false, lineups: false, counterOffers: true })
     expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ actionType: ACTIONS_ACTION, metadata: { rosterId: 'r1', lineups: false } }))
     await setChimmyAutopilot('L', 'commish', 'r1', 'rebuild')
     const e = readManagedLineups(m.state.settings).r1
     expect(e.autopilot).toMatchObject({ style: 'rebuild', waivers: false, lineups: false })
+    expect(await setChimmyActions('L', 'commish', 'r1', { counterOffers: false }))
+      .toMatchObject({ ok: true, waivers: false, lineups: false, counterOffers: false })
+    expect(readManagedLineups(m.state.settings).r1?.autopilot).toMatchObject({ counterOffers: false })
     expect(autopilotMakesWaiverMoves(e)).toBe(false)
     expect(managedSetsLineups(e)).toBe(false)
   })

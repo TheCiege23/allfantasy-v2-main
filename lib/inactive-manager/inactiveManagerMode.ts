@@ -47,6 +47,8 @@ export type ChimmyAutopilot = {
   byUserId: string
   personality?: NpcDraftPersonalityId
   trades?: AutopilotTradeMode
+  /** Existing teams may counter; commissioners can switch counters off independently. */
+  counterOffers?: boolean
   /** Step 4c (owner, 2026-11-29): the commissioner can stop Chimmy making waiver moves. Absent = on. */
   waivers?: boolean
   /** …or setting lineups. Absent = on. A team in lineup-only mode (no autopilot) always gets its lineup set. */
@@ -69,7 +71,7 @@ export function managedSetsLineups(entry: ManagedLineup | null | undefined): boo
 /**
  * What a Chimmy team does about trades (owner decision 2026-11-25):
  *   off              takes no offers — the offer is refused before it is made, as it always was.
- *   answer           the default. Chimmy accepts or declines offers made to the team; it sends none.
+ *   answer           the default. Chimmy handles incoming offers, including counters when allowed.
  *   answer_and_send  also sends offers of its own: at most one a day (./autopilotTradeOffers.ts).
  * A team with nothing saved is `answer`.
  */
@@ -82,6 +84,10 @@ export function isAutopilotTradeMode(v: unknown): v is AutopilotTradeMode {
 }
 
 /** How this Chimmy team handles trades; `off` for a team Chimmy is not running on autopilot. */
+export function autopilotAllowsCounters(entry: ManagedLineup | null | undefined): boolean {
+  return Boolean(entry?.autopilot) && entry?.autopilot?.counterOffers !== false
+}
+
 export function autopilotTradeMode(entry: ManagedLineup | null | undefined): AutopilotTradeMode {
   if (!entry?.autopilot) return 'off'
   return entry.autopilot.trades ?? DEFAULT_AUTOPILOT_TRADE_MODE
@@ -123,6 +129,7 @@ export function readManagedLineups(settings: unknown): ManagedLineups {
       entry.autopilot = { style: isAutopilotStyle(ap.style) ? ap.style : DEFAULT_AUTOPILOT_STYLE, since: ap.since, byUserId: ap.byUserId }
       if (isNpcDraftPersonalityId(ap.personality)) entry.autopilot.personality = ap.personality
       if (isAutopilotTradeMode(ap.trades)) entry.autopilot.trades = ap.trades
+      if (typeof ap.counterOffers === 'boolean') entry.autopilot.counterOffers = ap.counterOffers
       if (typeof ap.waivers === 'boolean') entry.autopilot.waivers = ap.waivers
       if (typeof ap.lineups === 'boolean') entry.autopilot.lineups = ap.lineups
     }

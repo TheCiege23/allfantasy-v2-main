@@ -28,7 +28,7 @@ import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidati
 import { acceptRedraftTrade, rejectRedraftTrade, type PendingTradeProposal } from '@/lib/redraft/tradeDecision'
 import { isMultiTeamTrade, tradeParticipantRosterIds } from '@/lib/redraft/tradeParticipants'
 import type { TradeValueSnapshot } from '@/lib/trade-value/types'
-import { AF_MANAGED_LINEUPS_KEY, autopilotRosterIds, autopilotTradeMode, managedForOwner, readManagedLineups } from './inactiveManagerMode'
+import { AF_MANAGED_LINEUPS_KEY, autopilotAllowsCounters, autopilotRosterIds, autopilotTradeMode, managedForOwner, readManagedLineups } from './inactiveManagerMode'
 import { planTradeOffer, sendsThisHour, teamsToShopToday, type PricedPlayer } from './autopilotTradeOffers'
 import { WEEKLY_OFFER_LIMIT } from './managerProfile'
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
@@ -100,7 +100,7 @@ export async function runAutopilotTradeAnswers(opts?: { now?: Date; deadline?: n
 
   type LeagueCtx = {
     /** Chimmy teams that answer offers, by REDRAFT roster id. */
-    teams: Map<string, { rosterId: string; ownerId: string | null; starterIds: string[]; style: Parameters<typeof resolveManagerProfile>[0]['style']; personality: unknown }>
+    teams: Map<string, { rosterId: string; ownerId: string | null; starterIds: string[]; style: Parameters<typeof resolveManagerProfile>[0]['style']; personality: unknown; allowsCounters: boolean }>
   }
   const leagues = new Map<string, LeagueCtx>()
   const leagueCtx = async (leagueId: string): Promise<LeagueCtx> => {
@@ -128,6 +128,7 @@ export async function runAutopilotTradeAnswers(opts?: { now?: Date; deadline?: n
         starterIds: getNormalizedLineupSections(r.playerData).starters.map((row) => String(row.id)).filter(Boolean),
         style: entry.autopilot!.style,
         personality: entry.autopilot!.personality,
+        allowsCounters: autopilotAllowsCounters(entry),
       })
     }
     return ctx
@@ -162,7 +163,7 @@ export async function runAutopilotTradeAnswers(opts?: { now?: Date; deadline?: n
       if (eliminated) Object.assign(verdict, { decision: 'reject', code: 'eliminated', reason: 'One of these teams is out of the league, so Chimmy passed.' })
       // Close but not enough: say what would make it work. Any failure here falls back to a plain decline.
       const chimmyTeams = (await leagueCtx(proposal.leagueId)).teams
-      const counter = verdict.code === 'not_enough' && !eliminated && !multiTeam && !chimmyTeams.has(proposal.proposerRosterId)
+      const counter = team.allowsCounters && verdict.code === 'not_enough' && !eliminated && !multiTeam && !chimmyTeams.has(proposal.proposerRosterId)
         ? await sendCounterOffer({ proposal: proposal as PendingTradeProposal, snapshot: (valueSnapshot?.payload ?? null) as TradeValueSnapshot | null, profile, now }).catch((e) => {
             console.warn('[chimmy-autopilot] counter-offer skipped', { proposalId: proposal.id, error: String(e) })
             return null

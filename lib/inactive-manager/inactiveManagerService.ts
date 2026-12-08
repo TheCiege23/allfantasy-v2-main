@@ -34,6 +34,7 @@ import {
   isAutopilotStyle,
   isAutopilotTradeMode,
   autopilotTradeMode,
+  autopilotAllowsCounters,
   autopilotMakesWaiverMoves,
   managedSetsLineups,
   type AutopilotTradeMode,
@@ -120,13 +121,13 @@ export type InactiveManagerTeam = {
    * COMMISSIONER-ONLY (owner decision 2026-11-25): this view is only ever served behind
    * `canCommissionerAct`, and the personality must not be added to any member-facing payload.
    */
-  chimmy: { personality: string; label: string; summary: string; trades: AutopilotTradeMode; waivers: boolean; lineups: boolean } | null
+  chimmy: { personality: string; label: string; summary: string; trades: AutopilotTradeMode; counterOffers: boolean; waivers: boolean; lineups: boolean } | null
 }
 
 function chimmyViewFor(rosterId: string, entry: ManagedLineup | undefined): InactiveManagerTeam['chimmy'] {
   if (!entry?.autopilot) return null
   const p = resolveManagerProfile({ rosterId, style: entry.autopilot.style, savedPersonality: entry.autopilot.personality })
-  return { personality: p.personality, label: p.label, summary: p.summary, trades: autopilotTradeMode(entry), waivers: autopilotMakesWaiverMoves(entry), lineups: managedSetsLineups(entry) }
+  return { personality: p.personality, label: p.label, summary: p.summary, trades: autopilotTradeMode(entry), counterOffers: autopilotAllowsCounters(entry), waivers: autopilotMakesWaiverMoves(entry), lineups: managedSetsLineups(entry) }
 }
 
 export async function readInactiveManagerView(
@@ -301,6 +302,7 @@ export async function applyChimmyAutopilot(
       style: nextStyle, since: kept?.since ?? now, byUserId: userId,
       ...(personality ? { personality } : {}),
       ...(kept?.trades ? { trades: kept.trades } : {}),
+      ...(typeof kept?.counterOffers === 'boolean' ? { counterOffers: kept.counterOffers } : {}),
       ...(typeof kept?.waivers === 'boolean' ? { waivers: kept.waivers } : {}),
       ...(typeof kept?.lineups === 'boolean' ? { lineups: kept.lineups } : {}),
     } } }
@@ -587,24 +589,26 @@ export async function setChimmyActions(
   userId: string,
   rosterId: unknown,
   actions: unknown,
-): Promise<{ ok: true; waivers: boolean; lineups: boolean } | { ok: false; status: number; error: string }> {
+): Promise<{ ok: true; waivers: boolean; lineups: boolean; counterOffers: boolean } | { ok: false; status: number; error: string }> {
   if (!(await isElevatedCommissioner(leagueId, userId))) return { ok: false, status: 403, error: 'Forbidden' }
   if (typeof rosterId !== 'string' || !rosterId) return { ok: false, status: 400, error: 'Name a team.' }
   const a = actions && typeof actions === 'object' ? (actions as Record<string, unknown>) : null
-  const patch: { waivers?: boolean; lineups?: boolean } = {}
+  const patch: { waivers?: boolean; lineups?: boolean; counterOffers?: boolean } = {}
   if (typeof a?.waivers === 'boolean') patch.waivers = a.waivers
   if (typeof a?.lineups === 'boolean') patch.lineups = a.lineups
-  if (Object.keys(patch).length === 0) return { ok: false, status: 400, error: 'Say whether Chimmy makes waiver moves or sets lineups.' }
+  if (typeof a?.counterOffers === 'boolean') patch.counterOffers = a.counterOffers
+  if (Object.keys(patch).length === 0) return { ok: false, status: 400, error: 'Choose a waiver, lineup, or trade counter setting.' }
   let found = false
   let changed = false
-  let result = { waivers: true, lineups: true }
+  let result = { waivers: true, lineups: true, counterOffers: true }
   await updateManaged(leagueId, (current) => {
     const entry = current[rosterId]
     if (!entry?.autopilot) return null
     found = true
     const next = { ...entry, autopilot: { ...entry.autopilot, ...patch } }
-    result = { waivers: autopilotMakesWaiverMoves(next), lineups: managedSetsLineups(next) }
-    if (result.waivers === autopilotMakesWaiverMoves(entry) && result.lineups === managedSetsLineups(entry)) return null
+    result = { waivers: autopilotMakesWaiverMoves(next), lineups: managedSetsLineups(next), counterOffers: autopilotAllowsCounters(next) }
+    if (result.waivers === autopilotMakesWaiverMoves(entry) && result.lineups === managedSetsLineups(entry) &&
+      result.counterOffers === autopilotAllowsCounters(entry)) return null
     changed = true
     return { ...current, [rosterId]: next }
   })
@@ -797,8 +801,8 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
         }
         return true
       })
+      if (!managed.length) continue
       const status = String(league.status ?? league.lifecycleState ?? '').toLowerCase()
-      const week = leagueWeekFromSettings(league.settings)
       const season = league.season
       const reason =
         resolveWriteAuthority(league) !== 'NATIVE'
@@ -809,11 +813,22 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
               ? 'not_in_season'
               : league.lockAllMoves
                 ? 'moves_locked'
-                : week == null || !season
-                  ? 'no_week'
-                  : null
+                : null
       if (reason) {
         for (const _ of managed) skip(reason)
+        continue
+      }
+      const activeSeason = season ? await prisma.redraftSeason.findUnique({
+        where: { leagueId_season: { leagueId, season } },
+        select: { status: true, currentWeek: true, totalWeeks: true },
+      }) : null
+      const week = activeSeason
+        ? (activeSeason.status === 'active' && activeSeason.currentWeek >= 1 && activeSeason.currentWeek <= activeSeason.totalWeeks
+            ? activeSeason.currentWeek
+            : null)
+        : leagueWeekFromSettings(league.settings)
+      if (week == null || !season || !Number.isInteger(week)) {
+        for (const _ of managed) skip('no_week')
         continue
       }
       const sport = String(league.sport ?? 'NFL')
@@ -922,11 +937,13 @@ export type AutopilotWaiverRunResult = {
 /** A board league's per-game rates for the waiver planner, or null when the league is not on a board. */
 async function loadBoardRates(leagueId: string): Promise<{ learn: (ids: string[]) => Promise<void>; rate: (id: string) => number | null } | null> {
   const { loadLeagueValueBoard } = await import('@/lib/sport-values/leagueValueBoard')
-  const { indexBoard } = await import('@/lib/decision-os/trade/sportPointsValue')
-  const { boardRateFor } = await import('./chimmyBoardValue')
-  const { loadRosterIdentities } = await import('./chimmyBoardPricing')
   const board = await loadLeagueValueBoard(leagueId).catch(() => null)
   if (board?.kind !== 'ok') return null
+  const [{ indexBoard }, { boardRateFor }, { loadRosterIdentities }] = await Promise.all([
+    import('@/lib/decision-os/trade/sportPointsValue'),
+    import('./chimmyBoardValue'),
+    import('./chimmyBoardPricing'),
+  ])
   const index = indexBoard(board.ctx.board)
   // An NHL TheSportsDB id is read as the same player's Rolling Insights number (our own tables, no vendor call).
   const alias = new Map<string, string>()
