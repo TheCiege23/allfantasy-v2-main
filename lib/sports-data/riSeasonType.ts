@@ -39,6 +39,20 @@ export function classifyRiSeasonType(raw: unknown): RiSeasonType | null {
 }
 
 /**
+ * The NBA Cup's measured vendor rounds 2 and 3 count toward the regular season.
+ * Round 4 is the championship and sits outside it.
+ * https://www.nba.com/news/nba-cup-frequently-asked-questions
+ */
+export function classifyRiGameSeasonType(sport: string | undefined, game: Record<string, unknown>): RiSeasonType | null {
+  if (sport === 'NBA' && game.season_type === 'In-Season Tournament' && game.event_name === 'Emirates NBA Cup') {
+    const { round } = game
+    if (round === 2 || round === '2' || round === 3 || round === '3') return 'regular'
+    if (round === 4 || round === '4') return 'post'
+  }
+  return classifyRiSeasonType(game.season_type)
+}
+
+/**
  * The season type of one stored `player_game_stats` row.
  *
  * Rows written since this module landed carry `normalizedStatMap.seasonType`. Rows written
