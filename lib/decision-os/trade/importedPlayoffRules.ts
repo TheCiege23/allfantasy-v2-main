@@ -1,4 +1,7 @@
 import { parseStandingsDivisions } from '@/lib/league-import/standingsDivisions'
+import { footballSlotSpec } from '@/lib/league/importedLineupTemplate'
+import { allowedPositionsForSlot, normalizeToken } from '@/lib/redraft/lineupValidation'
+import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import type { NflRedraftPlayoffRulesInput } from '@/lib/playoff-runtime/canonicalNflRedraftPlayoffRuntime'
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -235,6 +238,32 @@ export function importedTradeProjectionPeriod(league: { platform: string; settin
   const schedule = record(record(record(league.settings).espn_settings).scheduleSettings)
   const periods = record(schedule.matchupPeriods)[String(week)]
   return Array.isArray(periods) && periods.length === 1 && integer(periods[0]) === week
+}
+
+/** Normalize host slot names without confusing NBA small forward (SF) with football superflex. */
+export function normalizeImportedTradeSlot(sport: string, slot: string): string {
+  if (slot.trim().toUpperCase() === 'BE') return 'BENCH'
+  const football = sport === 'NFL' || sport === 'NCAAF'
+  return normalizeToken((football ? footballSlotSpec(slot)?.name : null) ?? slot)
+}
+
+/** Eligibility for provider slots that are broader than the sport’s default redraft setup. */
+export function importedTradeSlotPositions(sport: string, slot: string): string[] {
+  const football = sport === 'NFL' || sport === 'NCAAF'
+  const providerSlot = football ? footballSlotSpec(slot) : null
+  return providerSlot?.kind === 'starter' ? [...new Set(providerSlot.positions.map(normalizeToken))]
+    : allowedPositionsForSlot(sport, slot)
+}
+
+/** Read only a saved layout. Old imports can carry the counts in the saved roster configuration. */
+export function importedTradeRosterSlots(sport: string, settings: unknown, saved: unknown): string[] {
+  const expanded = expandImportedTradeSlots(settings, saved)
+  if (expanded.length) return expanded.map((slot) => normalizeImportedTradeSlot(sport, slot))
+  const config = resolveRedraftRosterConfig(sport, settings)
+  if (config.source !== 'commissioner') return []
+  const entries = [...config.starterCapacities, ['BENCH', config.benchSlots] as const]
+  if (entries.reduce((total, [, count]) => total + count, 0) > 100) return []
+  return entries.flatMap(([slot, count]) => Array<string>(count).fill(normalizeImportedTradeSlot(sport, slot)))
 }
 
 /** Imports write both repeated slots and compact provider counts such as WR:3. */

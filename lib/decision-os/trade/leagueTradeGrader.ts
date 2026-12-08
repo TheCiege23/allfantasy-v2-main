@@ -35,6 +35,9 @@ export { providerNameInChartOrder } from './tradePlayers'
 import { proposalEligibilityReason } from '@/lib/trade-value-console/tradeEligibility'
 import { createNcaafLeagueGrader } from './ncaafLeagueGrader'
 import { createSportPointsGrader } from './sportPointsGrader'
+import { importedTradeRosterSlots } from './importedPlayoffRules'
+import { nativeWeeklyLeague } from '@/lib/core-app/weeklyCapabilities'
+import { isNonStarterSlot } from '@/lib/redraft/lineupValidation'
 import { createFootballTradeFormatGrader } from './footballTradeFormatGrade'
 import { createFootballCombinedPickQuote } from './footballCampusTradeValue'
 import { createFootballCampusDraftGrader } from './footballCampusDraftGrade'
@@ -507,6 +510,11 @@ export async function createLeagueTradeGrader(args: {
    * (`./sportPointsGrader.ts`, trade grade audit 2026-10-09). Before this they had no value source at
    * all and every deal was withheld. Its view is final — it never falls through to the NFL chart.
    */
+  const needStarters = sport === 'NFL' && !nativeWeeklyLeague(leagueRow)
+    ? importedTradeRosterSlots(sport, leagueRow.settings, leagueRow.starters)
+      .filter((slot) => !isNonStarterSlot(slot))
+      .map((slot) => slot === 'FLX' ? 'FLEX' : slot)
+    : leagueRow.starters
   const sportPoints = rule.grader !== 'sport_points' ? null : createSportPointsGrader({
     sport,
     league: {
@@ -514,6 +522,7 @@ export async function createLeagueTradeGrader(args: {
       platform: leagueRow.platform,
       platformLeagueId: leagueRow.platformLeagueId,
       settings: leagueRow.settings,
+      starters: leagueRow.starters,
       leagueType: leagueType.type,
       leagueSize: leagueRow.leagueSize ?? null,
       season: leagueRow.season ?? null,
@@ -750,8 +759,8 @@ export async function createLeagueTradeGrader(args: {
         }
       }
       const [gd, td] = await Promise.all([
-        assets.priceDevy({ inputs: give, lines: g.lines, priced: g.priced }),
-        assets.priceDevy({ inputs: get, lines: t.lines, priced: t.priced }),
+        assets.priceDevy({ inputs: give, lines: g.lines, priced: g.priced, chart }),
+        assets.priceDevy({ inputs: get, lines: t.lines, priced: t.priced, chart }),
       ])
       const givePriced = applyChartTePremium(chart, gd.priced)
       const getPriced = applyChartTePremium(chart, td.priced)
@@ -786,6 +795,7 @@ export async function createLeagueTradeGrader(args: {
         lineupNote: marketOverlay?.lineupNote ?? null,
         learnedPicks: marketOverlay?.learnedPicks ?? null,
         basisNotes: [
+          ...(gd.pickNotes ?? []), ...(td.pickNotes ?? []),
           ...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []),
           ...((gd.floored ?? []).length + (td.floored ?? []).length > 0 ? [devyFloorNote([...(gd.floored ?? []), ...(td.floored ?? [])])] : []),
           ...(floorNote ? [floorNote] : []),
@@ -794,9 +804,9 @@ export async function createLeagueTradeGrader(args: {
           ...(boardNote ? [boardNote] : []),
         ],
         need: needRoster
-          ? { leagueId: args.leagueId, userId: args.userId ?? '', sport, starters: leagueRow.starters, playerData: needRoster.playerData }
+          ? { leagueId: args.leagueId, userId: args.userId ?? '', sport, starters: needStarters, playerData: needRoster.playerData }
           : viewerSide && args.userId
-            ? { leagueId: args.leagueId, userId: args.userId, sport, starters: leagueRow.starters }
+            ? { leagueId: args.leagueId, userId: args.userId, sport, starters: needStarters }
             : null,
       })
       return grade

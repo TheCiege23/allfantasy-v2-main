@@ -366,8 +366,8 @@ export async function runTradeConsoleAnalysis(
   const devyFloored: string[] = []
   if (assetPolicy) {
     const [gd, td] = await Promise.all([
-      assetPolicy.priceDevy({ inputs: give, lines: giveLines, priced: givePriced }),
-      assetPolicy.priceDevy({ inputs: get, lines: getLines, priced: getPriced }),
+      assetPolicy.priceDevy({ inputs: give, lines: giveLines, priced: givePriced, chart }),
+      assetPolicy.priceDevy({ inputs: get, lines: getLines, priced: getPriced, chart }),
     ])
     giveLines = gd.lines
     givePriced = gd.priced
@@ -931,8 +931,8 @@ export async function runTradeConsoleAnalysis(
       if (g.unresolved.length || t.unresolved.length) return { graded: false, reason: 'Counter assets could not be resolved.', basis: null }
       const [gd, td] = assetPolicy
         ? await Promise.all([
-            assetPolicy.priceDevy({ inputs: counterGive, lines: g.lines, priced: g.priced }),
-            assetPolicy.priceDevy({ inputs: counterGet, lines: t.lines, priced: t.priced }),
+            assetPolicy.priceDevy({ inputs: counterGive, lines: g.lines, priced: g.priced, chart }),
+            assetPolicy.priceDevy({ inputs: counterGet, lines: t.lines, priced: t.priced, chart }),
           ])
         : [{ ...g, devyPriced: 0, floored: [] as string[] }, { ...t, devyPriced: 0, floored: [] as string[] }]
       const { grade: counterGrade } = await gradePricedSides({

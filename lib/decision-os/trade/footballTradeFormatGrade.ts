@@ -137,7 +137,7 @@ export function createFootballTradeFormatGrader(league: League, loadCampus = loa
         }
       }
       const combinedBasis = picks.some((pick) => pick.draftSide === 'combined')
-        ? ' Combined picks rank college freshman estimates and stored Canton rookie slots on the shared league scale. Later drafts are discounted.' : ''
+        ? ' Combined picks rank available college freshmen and stored Canton rookie slots on the shared league scale. Later drafts are discounted.' : ''
       if (!view.lines.some((line) => line.valueSource === 'devy_option')) return combinedBasis ? { ...view, basis: view.basis + combinedBasis } : view
       if (dated || assets.length !== view.lines.length) return withheld('The trade-date Campus-to-Canton values could not be verified.', view.basis)
       const evidence = await (campus ??= loadCampus(league, chart).catch(() => null))

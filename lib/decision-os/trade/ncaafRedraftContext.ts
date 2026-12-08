@@ -177,6 +177,23 @@ export async function loadNcaafClassYears(
   return years
 }
 
+export async function loadNcaafCampusDraftRates(players: readonly { devyPlayerId: string; cfbdId?: string | null }[], season: number) {
+  const projectionIds = new Map<string, string>()
+  const counts = new Map<string, number>()
+  for (const player of players) if (player.cfbdId) {
+    projectionIds.set(player.devyPlayerId, player.cfbdId)
+    counts.set(player.cfbdId, (counts.get(player.cfbdId) ?? 0) + 1)
+  }
+  for (const [id, cfbdId] of projectionIds) if (counts.get(cfbdId) !== 1) projectionIds.delete(id)
+  const rules = ncaafTradeScoringRules({ platform: 'native', settings: null })
+  if (!rules || !projectionIds.size) return new Map<string, NcaafPerGame>()
+  const projections = await lookupNcaafProjectionsForCfbdLinks(projectionIds, season)
+  return new Map([...projections].flatMap(([id, projection]) => {
+    const perGame = perGameFrom(projection.componentStats, rules, projection.position)
+    return perGame != null ? [[id, { perGame, position: projection.position ?? null }] as const] : []
+  }))
+}
+
 export async function loadNcaafRedraftBase(league: {
   id: string
   platform: string | null | undefined

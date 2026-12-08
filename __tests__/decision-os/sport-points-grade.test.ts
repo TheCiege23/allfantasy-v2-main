@@ -17,6 +17,7 @@ import {
   indexBoard,
   meetsSampleBar,
   multiSeasonFormatReason,
+  priceBoardPlayer,
   replacementFromLineups,
   replacementFromRosters,
   resolveBoardPlayer,
@@ -112,6 +113,19 @@ describe('replacement level', () => {
     const repl = replacementFromLineups(board, { teams: 1, slots: [{ slot: 'C', eligible: ['C'], count: 1 }, { slot: 'PG', eligible: ['PG'], count: 1 }], benchPerTeam: 1 })
     expect(repl.get('C')).toEqual({ name: 'Waiver Center', perGame: 20 })
     expect(repl.get('PG')).toEqual({ name: 'Second Guard', perGame: 28 })
+  })
+
+  it('prices against the strongest eligible replacement for each legal starting slot', () => {
+    const swing = p('swing', 'Swing Player', 'PG', 32, { eligibleSlots: ['C', 'UTIL'] })
+    const free = [p('free-c', 'Waiver Center', 'C', 10), p('free-g', 'Waiver Guard', 'PG/SG', 25)]
+    const replacementByPosition = replacementFromRosters([...free, swing], new Set(['swing']), { splitPositions: true })
+    const league = ctx({ board: [...free, swing], replacementByPosition, replacementSlots: [
+      { slot: 'C', count: 2, eligible: ['C'] },
+      { slot: 'UTIL', count: 1, eligible: ['C', 'PG', 'SG'] },
+    ] })
+    expect(priceBoardPlayer({ playerId: 'swing' }, league)).toMatchObject({ ok: true, replacementSlot: 'C', replacementPerGame: 10, value: 22 * 79 })
+    expect(priceBoardPlayer({ playerId: 'swing' }, { ...league, replacementSlots: league.replacementSlots?.slice(1) }))
+      .toMatchObject({ ok: true, replacementSlot: 'UTIL', replacementPerGame: 25, value: 7 * 79 })
   })
 
   it('never lets a thin projection set the replacement level', () => {

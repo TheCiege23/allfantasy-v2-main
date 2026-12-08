@@ -57,16 +57,19 @@ export async function buildSportBoardValueContext(
   const price = priceBoardPlayer({ name: asked }, ctx)
   if (!price.ok) return `${sport} VALUE: not available — ${price.reason} Do NOT estimate one or give a number from general knowledge.`
 
-  const { player, replacementPerGame, replacementName, value } = price
+  const { player, replacementPerGame, replacementName, replacementSlot, value } = price
   const categories = ctx.valueKind === 'categories'
   const unit = boardUnit(ctx)
   const scoring =
     ctx.scoringBasis === 'league'
       ? categories ? `this league's categories (${ctx.categoryList ?? 'as configured'})` : "this league's own scoring"
       : `the ${sport} default scoring (this league's own rules could not be applied)`
+  const comparison = replacementSlot
+    ? `${ctx.replacementWireEstimated ? 'the estimated' : 'the available'} replacement at ${replacementSlot}`
+    : `the best free agent at ${player.position.toUpperCase()}`
   const lines = [
     `${sport} VALUE for ${player.name} (${player.position}) in this league — ${scoring}, ${ctx.window.seasonLabel}, ${boardGamesText(ctx.window)}:`,
-    `- ${fmt(player.perGame)} ${unit} per game against ${fmt(replacementPerGame)} for the best free agent at ${player.position.toUpperCase()} (${replacementName}): ${fmt(Math.max(0, player.perGame - replacementPerGame))} over replacement per game.`,
+    `- ${fmt(player.perGame)} ${unit} per game against ${fmt(replacementPerGame)} for ${comparison} (${replacementName}): ${fmt(Math.max(0, player.perGame - replacementPerGame))} over replacement per game.`,
     `- Rest of season: ${fmt(value)} ${unit} over replacement (per-game edge × ${ctx.window.gamesRemaining} games${ctx.window.scheduleKnown === false ? ', a full season — the schedule is not posted yet' : ' left'}).`,
   ]
   const sample = boardSample(player)
@@ -83,7 +86,7 @@ export async function buildSportBoardValueContext(
         : `- Dynasty (${DYNASTY_SEASONS_SHOWN} seasons, age ${age} on the ${sport} age curve, later seasons discounted): ${fmt(dynasty)} ${unit} over replacement. A model estimate, not a market price.`,
     )
   }
-  if (value <= 0) lines.push('- He is not projected above the best free agent at his position: his trade value is what a free agent costs.')
+  if (value <= 0) lines.push('- His projection is at or below replacement level.')
   lines.push(
     `UNIT: ${unit} over replacement in THIS league. It is NOT the AllFantasy 0–10000 NFL value scale and is not comparable to another league's numbers — never convert or compare them. Quote these numbers; do not invent others.`,
   )

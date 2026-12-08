@@ -75,7 +75,9 @@ export function gradeInputsOf(assets: readonly LoadedTradeAsset[]): GradeInputs 
       a.kind === 'player'
         ? gradePlayerFromRoster({ id: a.playerId, name: a.name, position: a.position, space: a.idSpace, identity: a.identity })
         : a.kind === 'pick'
-          ? { kind: 'pick' as const, year: a.season, round: a.round, label: a.label, ...(a.draftSide ? { draftSide: a.draftSide } : {}), ...(a.pool ? { pool: a.pool } : {}) }
+          ? { kind: 'pick' as const, year: a.season, round: a.round, label: a.label, ...(a.draftSide ? { draftSide: a.draftSide } : {}), ...(a.pool ? { pool: a.pool } : {}),
+            ...(a.originalExternalTeamId || a.originalTeamId ? { originalRosterId: a.originalExternalTeamId ?? a.originalTeamId ?? undefined } : {}),
+            ...(a.overall == null ? {} : { overall: a.overall }), ...(a.roundPick == null ? {} : { roundPick: a.roundPick }) }
           : { kind: 'faab' as const, amount: a.amount },
     ),
     unpriceable: [],
@@ -97,7 +99,8 @@ export function withCanonicalRosters(trade: LoadedTrade, world: CanonicalWorld |
   const side = (s: TradeSide): TradeSide => ({
     ...s,
     rosterId: s.rosterId ?? rosterFor(s.teamId),
-    gives: s.gives.map((g) => (g.kind === 'pick' ? { ...g, originalTeamId: rosterFor(g.originalTeamId) ?? g.originalTeamId } : g)),
+    gives: s.gives.map((g) => (g.kind === 'pick' ? { ...g, originalTeamId: rosterFor(g.originalTeamId) ?? g.originalTeamId,
+      originalExternalTeamId: g.originalExternalTeamId ?? g.originalTeamId ?? undefined } : g)),
   })
   return { ...trade, sideA: side(trade.sideA), sideB: side(trade.sideB) }
 }
@@ -154,7 +157,7 @@ const refRecord = (ref: TradeRef): Record<string, string> => ({ ...ref }) as Rec
 // ── Entry point ─────────────────────────────────────────────────────────────
 
 export async function evaluateStoredTrade(
-  args: { leagueId: string; ref: TradeRef; userId: string; surface?: string; persist?: boolean; includeAdvice?: boolean; alternativeGoal?: TradeGoal },
+  args: { leagueId: string; ref: TradeRef; userId: string; surface?: string; persist?: boolean; includeAdvice?: boolean; includeAlternatives?: boolean; alternativeGoal?: TradeGoal },
   deps: Partial<EvaluateStoredTradeDeps> = {},
 ): Promise<EvaluateStoredTradeResult> {
   const d: EvaluateStoredTradeDeps = { ...defaultEvaluateStoredTradeDeps, ...deps }
@@ -235,9 +238,11 @@ export async function evaluateStoredTrade(
       ...(args.includeAdvice && viewerInTrade && trade.status === 'proposed' ? {
         adviceForGrade: (grade: TradeEvaluationReceipt['grade']) =>
           import('./loadTradeAdvice').then(({ loadTradeAdvice }) => loadTradeAdvice({
-            leagueId: trade.leagueId, userId: args.userId, give: giveInputs.assets, get: getInputs.assets, grade,
+            leagueId: trade.leagueId, userId: args.userId, give: gradeInputsOf(me.gives).assets, get: getInputs.assets, grade,
+            ...(me.drops?.length || them.drops?.length ? { drops: { viewer: gradeInputsOf(me.drops ?? []).assets,
+              partner: gradeInputsOf(them.drops ?? []).assets } } : {}),
             viewerRosterId: me.rosterId, opponentRosterId: them.rosterId, stale: stored.rostersStale,
-            alternatives: { goal: args.alternativeGoal },
+            ...(args.includeAlternatives === false ? {} : { alternatives: { goal: args.alternativeGoal } }),
             ...(trade.origin.source === 'redraft' ? { redraftSides: { give: me.teamId, get: them.teamId } } : {}),
             ...(trade.origin.source === 'provider' ? { opponentTeamExternalId: them.teamId } : {}),
           })),

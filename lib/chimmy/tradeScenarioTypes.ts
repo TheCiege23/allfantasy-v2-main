@@ -11,6 +11,7 @@
  */
 
 // Client-safe: this module imports types and one string constant, nothing else.
+import type { TradeAdvice } from '@/lib/decision-os/trade/tradeAdvice'
 import type { TradeDivisionImpact } from '@/lib/decision-os/trade/tradeGrade'
 import { LEAGUE_WEEK_UNIT } from '@/lib/decision-os/trade/rosterImpactSummary'
 
@@ -82,6 +83,7 @@ export type ReadyTradeScenario = {
    */
   partners?: Array<{ teamName: string; sends: ScenarioPlayer[] }>
   recommendation?: { action: string; explanation: string }
+  leagueAdvice?: TradeAdvice
   competitiveContext?: { wins: number; losses: number; ties: number; rank: number | null }
   /** The league's trade deadline, in one sentence (`tradeDeadlineAdviceLine`), when it has one. */
   tradeDeadline?: string | null
@@ -121,6 +123,8 @@ export type ReadyTradeScenario = {
      * Empty when nothing in the grade came from the trade market. Absent on scenarios sent before 2026-11-22.
      */
     marketEvidence?: string[]
+    adjustmentReasons?: string[]
+    pickEvidence?: string[]
   }
   /**
    * The saved evaluation receipt (`evaluateTrade`), so a reply can point at the one record every

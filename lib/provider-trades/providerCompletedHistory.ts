@@ -112,6 +112,7 @@ export async function buildProviderCompletedHistory(
       return {
         id: `${platform}:${t.transactionId}`,
         receiptId,
+        impactRef: { kind: 'archive', transactionId: t.transactionId },
         direction: 'complete',
         partnerName: t.partnerName?.trim() || 'the other team',
         timestamp,

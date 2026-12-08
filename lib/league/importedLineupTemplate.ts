@@ -162,9 +162,9 @@ export function expandProviderRosterPositions(raw: unknown): string[] {
 }
 
 /** A football provider slot name in this module's vocabulary (`D/ST` → DST, `BE` → bench), or null. */
-export function footballSlotSpec(token: string): { kind: SlotKind; name: string } | null {
+export function footballSlotSpec(token: string): { kind: SlotKind; name: string; positions: readonly string[] } | null {
   const spec = FOOTBALL_SLOTS[String(token ?? '').trim().toUpperCase()]
-  return spec ? { kind: spec.kind, name: spec.name } : null
+  return spec ? { kind: spec.kind, name: spec.name, positions: spec.positions } : null
 }
 
 function count(value: unknown): number | null {

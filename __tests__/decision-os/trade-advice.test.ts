@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { compareLegalTradeLineups, loadTradeAdvice } from '@/lib/decision-os/trade/loadTradeAdvice'
 import { completeRemainingSchedule, estimateTradePlayoffChange } from '@/lib/decision-os/trade/tradeSeasonOutlook'
-import { tradeAdviceFor, type TradeAdviceTeam } from '@/lib/decision-os/trade/tradeAdvice'
+import { importedTradeRosterSlots, importedTradeSlotPositions } from '@/lib/decision-os/trade/importedPlayoffRules'
+import { tradeAdviceFor, tradeAdviceSchema, type TradeAdviceTeam } from '@/lib/decision-os/trade/tradeAdvice'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import type { SimInput } from '@/lib/core-app/outlookSim'
 
@@ -52,6 +53,43 @@ describe('received trade recommendations', () => {
   it('withholds a recommendation when ownership fails verification', () => {
     expect(tradeAdviceFor({ grade: grade(30), you: team, partner: null, canBuild: true,
       blockers: ['Outgoing player is on the other team.'] }).action).toBe('review')
+  })
+
+  it.each([
+    { provider: 'ESPN', flex: 'OP' },
+    { provider: 'Yahoo', flex: 'Q/W/R/T' },
+    { provider: 'Fantrax', flex: 'SFX' },
+  ])('keeps $provider superflex optional and counts an empty required QB slot', ({ flex }) => {
+    const before = [
+      { playerId: 'q1', name: 'Starting QB', position: 'QB', projectedPoints: 20 },
+      { playerId: 'r1', name: 'Flex RB', position: 'RB', projectedPoints: 16 },
+    ]
+    const after = [...before, { playerId: 'q2', name: 'Incoming QB', position: 'QB', projectedPoints: 14 }]
+    const compare = (slots: string[]) => compareLegalTradeLineups({ before, after, slots,
+      eligibility: Object.fromEntries(slots.map((slot) => [slot, importedTradeSlotPositions('NFL', slot)])),
+      unit: 'fantasy points', period: 'League scoring' })
+    const required = importedTradeRosterSlots('NFL', { roster_positions: ['QB:2'] }, null)
+    const superflex = importedTradeRosterSlots('NFL', { roster_positions: ['QB:1', flex + ':1'] }, null)
+    const lineup = compare(required)
+    expect(lineup).toMatchObject({ before: 20, after: 34, delta: 14, slotChanges: [
+      { slot: 'QB', before: ['Starting QB'], after: ['Incoming QB', 'Starting QB'], vacanciesBefore: 1, vacanciesAfter: 0 },
+    ] })
+    const advice = tradeAdviceFor({ grade: grade(0), you: { ...team, lineup }, partner: null, canBuild: false })
+    expect(tradeAdviceSchema.parse(advice).you?.lineup?.slotChanges).toEqual(lineup?.slotChanges)
+    expect(compare(superflex)).toMatchObject({ before: 36, after: 36, delta: 0 })
+  })
+
+  it('withholds the lineup impact when an unprojected player might fill the empty slot', () => {
+    const qb = { playerId: 'one', name: 'Starting QB', position: 'QB', projectedPoints: 20 }
+    const unknown = { playerId: 'two', name: 'Backup QB', position: 'QB', projectedPoints: null }
+    expect(compareLegalTradeLineups({ before: [qb, unknown], after: [qb, { ...unknown, projectedPoints: 10 }],
+      slots: ['QB', 'QB'], eligibility: { QB: ['QB'] }, unit: 'fantasy points', period: 'League scoring' })).toBeNull()
+  })
+
+  it('withholds the lineup impact when a custom slot has no known eligibility', () => {
+    const player = { playerId: 'one', name: 'Starting QB', position: 'QB', projectedPoints: 20 }
+    expect(compareLegalTradeLineups({ before: [player], after: [player], slots: ['QB', 'CUSTOM'],
+      eligibility: { QB: ['QB'], CUSTOM: ['CUSTOM'] }, unit: 'fantasy points', period: 'League scoring' })).toBeNull()
   })
 
   it('uses multi-position eligibility and reports category trade-offs', () => {

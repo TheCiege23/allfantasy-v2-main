@@ -10,8 +10,10 @@ import { loadTrade } from '@/lib/decision-os/trade/loadTrade'
 import { gradeInputsOf } from '@/lib/decision-os/trade/evaluateStoredTrade'
 import { evaluateTrade } from '@/lib/decision-os/trade/evaluateTrade'
 import { loadVisualImpact } from '@/lib/decision-os/trade/loadVisualImpact'
-import { resolveTradePlayers } from '@/lib/decision-os/trade/tradePlayers'
-import { gradeArchivedTradeRows } from '@/lib/core-app/archivedTradeGrade'
+import { archiveLookback, archivedTradePlayerIds, archivedTradeReviewSelect, linkedTradeSeasonId, reviewArchivedTrades } from '@/lib/core-app/archivedTradeReview'
+import { readOffseasonReviews } from '@/lib/decision-os/trade/offseasonReviewStore'
+import type { OffseasonReview } from '@/lib/decision-os/trade/offseasonReview'
+import { loadNativePickLookback } from '@/lib/decision-os/trade/nativePickLookback'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import { loadRealizedReceipt } from '@/lib/decision-os/trade/loadRealizedReceipt'
 import type { RealizedReceipt } from '@/lib/decision-os/trade/realizedReceipt'
@@ -19,7 +21,7 @@ export const dynamic = 'force-dynamic'
 const Ref = z.discriminatedUnion('kind',[
   z.object({kind:z.literal('af'),tradeId:z.string().min(1).max(128)}),
   z.object({kind:z.literal('redraft'),proposalId:z.string().min(1).max(128)}),
-  z.object({kind:z.literal('provider'),provider:z.literal('sleeper'),providerTradeId:z.string().min(1).max(128)}),
+  z.object({kind:z.literal('provider'),provider:z.enum(['sleeper','espn','yahoo']),providerTradeId:z.string().min(1).max(128)}),
   z.object({kind:z.literal('archive'),transactionId:z.string().min(1).max(128)}),
 ])
 const Body = z.object({leagueId:z.string().min(1).max(64),trade:Ref})
@@ -37,21 +39,44 @@ export async function POST(req:Request) {
     const names=new Map<string,string>()
     let nonPlayers=false
     let realized:RealizedReceipt|null=null
+    let lookback: OffseasonReview | null = null
+    let savedOriginal: TradeGradeView | undefined
+    let offseasonReviews: OffseasonReview[] = []
     if (ref.kind==='archive') {
-      const [league,viewer] = await Promise.all([prisma.league.findUnique({where:{id:leagueId},select:{platformLeagueId:true,platform:true,sport:true}}),resolveViewerLeagueRoster(leagueId,userId)])
-      if (!viewer.ok || !league?.platformLeagueId || league.platform?.toLowerCase()!=='sleeper') return NextResponse.json({error:'Claim your team in this imported league before reviewing its trades.'},{status:403})
-      // Exact league + manager + transaction: never accepts a client-supplied list of historical assets.
-      const transactionId=ref.transactionId.startsWith(`${league.platformLeagueId}:`) ? ref.transactionId.slice(league.platformLeagueId.length+1) : ref.transactionId
-      const row=await prisma.leagueTrade.findFirst({where:{transactionId,history:{sleeperLeagueId:league.platformLeagueId,sleeperUsername:viewer.team.platformUserId}},select:{transactionId:true,playersGiven:true,playersReceived:true,picksGiven:true,picksReceived:true,partnerRosterId:true,budgetGiven:true,budgetReceived:true}})
-      if (!row) return NextResponse.json({error:'This completed trade was not found in your archived league history.'},{status:404})
-      if (viewer.team.platformUserId) realized=await loadRealizedReceipt({leagueId:league.platformLeagueId,transactionId,ownerId:viewer.team.platformUserId}).catch(()=>null)
-      sent=Array.isArray(row.playersGiven)?row.playersGiven.map(String):[]
-      received=Array.isArray(row.playersReceived)?row.playersReceived.map(String):[]
-      nonPlayers=(Array.isArray(row.picksGiven)&&row.picksGiven.length>0)||(Array.isArray(row.picksReceived)&&row.picksReceived.length>0)
-      const resolved=await resolveTradePlayers([...sent,...received],{space:'sleeper',sport:league.sport})
-      for (const [id,p] of resolved) if (p.ok) names.set(id,p.name)
-      const grades=await gradeArchivedTradeRows({afLeagueId:leagueId,platformLeagueId:league.platformLeagueId,rows:[row],nameOf:id=>names.get(id)??null,freezeOriginal:false})
-      grade=grades.get(row.transactionId)?.grade??null
+      const [league, viewer] = await Promise.all([
+        prisma.league.findUnique({ where: { id: leagueId }, select: { platformLeagueId: true, platform: true, sport: true, season: true } }),
+        resolveViewerLeagueRoster(leagueId, userId),
+      ])
+      const ownerId = viewer.ok ? viewer.team.platformUserId : null
+      if (!ownerId || !league?.platformLeagueId) return NextResponse.json({ error: 'Claim your team in this imported league before reviewing its trades.' }, { status: 403 })
+      const platform = league.platform.toLowerCase()
+      // Only Sleeper's internal archive references carry a season league prefix. Yahoo's transaction ids contain punctuation.
+      const source = platform === 'sleeper' ? await linkedTradeSeasonId(leagueId, league.platformLeagueId, ref.transactionId)
+        : { platformLeagueId: league.platformLeagueId, transactionId: ref.transactionId }
+      if (!source) return NextResponse.json({ error: 'This trade belongs to an unlinked league season.' }, { status: 404 })
+      const row = await prisma.leagueTrade.findFirst({
+        where: { transactionId: source.transactionId, platform, history: { sleeperLeagueId: source.platformLeagueId, sleeperUsername: ownerId } },
+        select: archivedTradeReviewSelect,
+      })
+      if (!row) return NextResponse.json({ error: 'This completed trade was not found in your archived league history.' }, { status: 404 })
+      const [result, production, reviews] = await Promise.all([
+        reviewArchivedTrades({ leagueId, platformLeagueId: source.platformLeagueId, platform, sport: league.sport, rows: [row] }),
+        platform === 'sleeper' ? loadRealizedReceipt({ leagueId: source.platformLeagueId, transactionId: source.transactionId, ownerId }).catch(() => null) : null,
+        row.id ? readOffseasonReviews(leagueId, row.id).catch(() => []) : [],
+      ])
+      for (const [id, name] of result.names) names.set(id, name)
+      realized = production
+      offseasonReviews = reviews
+      sent = archivedTradePlayerIds(row.playersGiven)
+      received = archivedTradePlayerIds(row.playersReceived)
+      const review = result.grades.get(row.transactionId)
+      grade = review?.grade ?? null
+      savedOriginal = review?.savedOriginal
+      lookback = archiveLookback({ row, review, season: Math.max(row.season ?? 0, (league.season ?? new Date().getUTCFullYear()) - 1), now: new Date() })
+      nonPlayers = lookback.picks.length > 0 || Boolean(row.budgetGiven || row.budgetReceived)
+      if (lookback.picks.some(({ status }) => status === 'rerouted' || status === 'unavailable')) {
+        grade = { graded: false, reason: lookback.reason ?? 'Draft outcome unavailable.', basis: grade?.basis ?? null }
+      }
     } else {
       const loaded=await loadTrade({leagueId,ref,userId})
       if (!loaded.ok) return NextResponse.json({error:loaded.refusal.reason},{status:loaded.refusal.code==='not_found'?404:403})
@@ -61,14 +86,19 @@ export async function POST(req:Request) {
       received=them.gives.flatMap(a=>a.kind==='player'?[a.playerId]:[])
       for (const a of [...me.gives,...them.gives]) if (a.kind==='player') names.set(a.playerId,a.name)
       nonPlayers=[...me.gives,...them.gives].some(a=>a.kind!=='player')
-      if (ref.kind==='provider' && loaded.trade.origin?.externalLeagueId) {
+      if (ref.kind==='provider' && ref.provider==='sleeper' && loaded.trade.origin?.externalLeagueId) {
         const viewer=await resolveViewerLeagueRoster(leagueId,userId)
         if (viewer.ok && viewer.team.platformUserId) realized=await loadRealizedReceipt({leagueId:loaded.trade.origin.externalLeagueId,transactionId:ref.providerTradeId,ownerId:viewer.team.platformUserId}).catch(()=>null)
       }
-      const receipt=await evaluateTrade({surface:'impact-now',leagueId,userId,give:gradeInputsOf(me.gives),get:gradeInputsOf(them.gives),viewerSide:false,canonical:null,persist:false})
-      grade=receipt.grade
+      const result = await loadNativePickLookback({ trade: loaded.trade, viewerSide: loaded.viewer.side, grade: async (give, get) => {
+        const receipt = await evaluateTrade({ surface: 'impact-now', leagueId, userId,
+          give: gradeInputsOf(give), get: gradeInputsOf(get), viewerSide: false, canonical: null, persist: false })
+        return receipt.grade
+      } })
+      grade = result.grade
+      lookback = result.lookback
     }
     const result=await loadVisualImpact({leagueId,userId,sent,received,completed:true})
-    return NextResponse.json({ok:true,grade,realized,...result,moved:result.moved.map(id=>names.get(id)??id),returned:result.returned.map(id=>names.get(id)??id),nonPlayers,note:'Latest recorded prices and current roster fit. This hypothetical undo is separate from recorded tenure production and does not predict a championship. Original evaluations remain unchanged.'},{headers:{'Cache-Control':'private, no-store'}})
+    return NextResponse.json({ok:true,grade,realized,lookback,offseasonReviews,savedOriginal,...result,moved:result.moved.map(id=>names.get(id)??id),returned:result.returned.map(id=>names.get(id)??id),nonPlayers,note:'Latest recorded prices and current roster fit. This hypothetical undo is separate from recorded tenure production and does not predict a championship. Original evaluations remain unchanged.'},{headers:{'Cache-Control':'private, no-store'}})
   } catch {return NextResponse.json({error:'Current impact is temporarily unavailable. Your original evaluation is unchanged.'},{status:503})}
 }

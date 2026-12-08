@@ -23,6 +23,8 @@ export async function loadTradeOptions(args: Omit<Search, 'injured'> & {
   allMyPlayers: Player[]; nativeInjuries: TradeOptions['injuries']; injuryOnly: boolean; injuredPlayerName?: string;
   opponentId?: string; offeredGetIds: ReadonlySet<string>; offerLineup: TradeAdviceLineup | null; offerGrade: TradeGradeView;
   unavailableReason?: string | null; waiverPlayers?: Player[]; rosterSpace?: boolean;
+  compareRoto?: (teamId: string, giveId: string, getId: string) => Promise<{ yours: number; theirs: number } | null>;
+  offerRotoDelta?: number;
   checkCap?: (teamId: string, give: GradeInputs['assets'], get: GradeInputs['assets']) => Promise<boolean>;
 }): Promise<TradeOptions> {
   const result: TradeOptions = {
@@ -61,7 +63,7 @@ export async function loadTradeOptions(args: Omit<Search, 'injured'> & {
       args.offeredGiveIds.has(give.id) && args.offeredGetIds.has(get.id)))
   const onePerTeam = selected.filter(({ team }, index) => selected.findIndex((pair) => pair.team.id === team.id) === index)
   const candidates = [...new Set([...onePerTeam.slice(0, 8), ...selected.slice(0, 6)])]
-  const waiver = args.goal === 'rebuild' || args.checkCap ? null : bestTradeWaiver({
+  const waiver = args.goal === 'rebuild' || args.checkCap || args.compareRoto ? null : bestTradeWaiver({
     mine: args.mine.players.filter((p) => !unavailable.has(p.id)), available: (args.waiverPlayers ?? []).filter((p) => !unavailable.has(p.id)),
     slots: args.slots, eligibility: args.eligibility, hasSpace: Boolean(args.rosterSpace),
     droppableIds: new Set(args.mine.players.filter((p) => !p.young).map((p) => p.id)),
@@ -87,10 +89,14 @@ export async function loadTradeOptions(args: Omit<Search, 'injured'> & {
     return { giveValue: grade.giveValue, getValue: grade.getValue, leagueValuePct }
   }
 
-  const priced = await Promise.all(candidates.map(async (pair) => {
+  const priced = await Promise.all((args.compareRoto ? candidates.slice(0, 4) : candidates).map(async (pair) => {
     const values = await price(pair.team.id, [asset(pair.give)], [asset(pair.get)])
     if (!values) return null
-    const betterThanOffer = !args.checkCap && args.goal !== 'rebuild' && !result.injuries.length &&
+    const roto = args.compareRoto ? await args.compareRoto(pair.team.id, pair.give.id, pair.get.id).catch(() => null) : null
+    if (args.compareRoto && (!roto || args.goal !== 'rebuild' && roto.yours <= 0)) return null
+    const betterRoto = roto && args.offerRotoDelta != null && roto.yours > args.offerRotoDelta && offerPct != null &&
+      values.leagueValuePct >= offerPct && args.offeredGiveIds.size === 1 && args.offeredGiveIds.has(pair.give.id)
+    const betterThanOffer = Boolean(betterRoto) || !args.compareRoto && !args.checkCap && args.goal !== 'rebuild' && !result.injuries.length &&
       args.offerLineup != null && !args.offerLineup.missingProjectionCount &&
       args.offeredGiveIds.size === 1 && args.offeredGiveIds.has(pair.give.id) &&
       offerPct != null && pair.lineupGain > args.offerLineup.delta && values.leagueValuePct >= offerPct &&
@@ -105,7 +111,8 @@ export async function loadTradeOptions(args: Omit<Search, 'injured'> & {
       pair.team.rebuilding && pair.give.young ? 'Your outgoing player gives that team an early-career asset after playoff elimination.' : null,
     ].filter((reason): reason is string => Boolean(reason))
     return { team: pair.team.name, teamId: pair.team.id, give: pair.give, get: pair.get, lineupGain: pair.lineupGain,
-      partnerGain: pair.partnerGain, openingFilled: pair.openingFilled, ...values, betterThanOffer, reasons }
+      partnerGain: pair.partnerGain, openingFilled: pair.openingFilled, starters: pair.starters, ...(roto ? { roto } : {}),
+      ...values, betterThanOffer, reasons }
   }))
   const pickOffers = await Promise.all(pickInventory.filter((pick, index) => pickInventory.findIndex((p) =>
     p.currentOwnerId === pick.currentOwnerId) === index).slice(0, 8).map(async (pick): Promise<TradeOptions['alternatives'][number] | null> => {
@@ -139,7 +146,8 @@ export async function loadTradeOptions(args: Omit<Search, 'injured'> & {
     result.note = 'The waiver option adds more projected starter production than this offer while you keep your trade assets.'
   }
   if (!result.alternatives.length && !result.waiver) result.note = args.checkCap
-    ? 'No priceable trade in this search cleared both teams’ cap rules.' : args.goal === 'rebuild'
+    ? 'No priceable trade in this search cleared both teams’ cap rules.' : args.compareRoto
+    ? 'No reviewed alternative cleared the league-value and projected roto standings checks.' : args.goal === 'rebuild'
     ? 'No priceable prospect or pick deal cleared this search.'
     : 'No one-for-one upgrade cleared the lineup and value checks in this search.'
   return tradeOptionsSchema.parse(result)

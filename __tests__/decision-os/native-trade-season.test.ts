@@ -167,3 +167,23 @@ describe('Campus and Canton season simulations', () => {
     expect(simulateC2CDivision({ ...args, remainingWeeks: [6], shift: { week: 5, deltas: new Map([['a', 15]]) } })).toBeNull()
   })
 })
+
+
+describe('separate Campus playoff qualification', () => {
+  it('uses actual opponents, the field size, and league standings points to compare the offer', () => {
+    const rosterIds = ['a', 'b', 'c', 'd']
+    const games = [1, 2, 3, 4].flatMap((week) => [
+      { week, homeRosterId: 'a', awayRosterId: 'b', homeScore: 5, awayScore: 10, status: week === 4 ? 'scheduled' : 'final', kind: 'regular' },
+      { week, homeRosterId: 'c', awayRosterId: 'd', homeScore: 3, awayScore: 1, status: week === 4 ? 'scheduled' : 'final', kind: 'regular' },
+    ])
+    const history = games.filter((row) => row.status === 'final').flatMap((game) => [
+      { rosterId: game.homeRosterId, week: game.week, points: game.homeScore },
+      { rosterId: game.awayRosterId, week: game.week, points: game.awayScore },
+    ])
+    const result = simulateC2CDivision({ leagueId: 'separate', rosterIds, history, playedWeeks: [1, 2, 3], remainingWeeks: [4],
+      shift: { week: 4, deltas: new Map([['a', 10]]) }, competition: { games, medianGame: false, playoffTeams: 2 }, iterations: 16 })
+    expect(result?.get('a')).toMatchObject({ currentPlayoffPct: 0, offerPlayoffPct: 0, beforePoints: 20, afterPoints: 30 })
+    expect(result?.get('b')).toMatchObject({ currentPlayoffPct: 100, offerPlayoffPct: 100 })
+    expect(result?.get('c')).toMatchObject({ currentPlayoffPct: 100, offerPlayoffPct: 100 })
+  })
+})

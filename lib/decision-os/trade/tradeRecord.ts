@@ -49,7 +49,7 @@ import { c2cDraftSide, parsePickLabel, type C2CDraftSide } from '@/lib/parsePick
 
 export type LoadedTradeAsset =
   | { kind: 'player'; playerId: string; name: string; position: string | null; idSpace?: PlayerIdSpace; identity?: Extract<ResolvedTradePlayer, { ok: true }> }
-  | { kind: 'pick'; season: number; round: number; originalTeamId: string | null; label: string; draftSide?: C2CDraftSide; pool?: 'devy' }
+  | { kind: 'pick'; season: number; round: number; originalTeamId: string | null; originalExternalTeamId?: string; label: string; draftSide?: C2CDraftSide; pool?: 'devy'; overall?: number; roundPick?: number }
   | { kind: 'faab'; amount: number }
 
 export type TradeSide = {
@@ -199,7 +199,7 @@ export function providerTradeStatus(status: string): TradeStatus {
 /** Before player resolution: a player is only an id. */
 export type RawTradeAsset =
   | { kind: 'player'; playerId: string }
-  | { kind: 'pick'; season: number; round: number; originalTeamId: string | null; label: string; draftSide?: C2CDraftSide; pool?: 'devy' }
+  | { kind: 'pick'; season: number; round: number; originalTeamId: string | null; originalExternalTeamId?: string; label: string; draftSide?: C2CDraftSide; pool?: 'devy'; overall?: number; roundPick?: number }
   | { kind: 'faab'; amount: number }
 
 export type RawMovement = { fromTeamId: string; toTeamId: string; asset: RawTradeAsset }
@@ -258,7 +258,10 @@ export function afItemAsset(item: {
     )
     if (typeof pick === 'string' || pick.kind !== 'pick') return pick
     // A devy-draft pick buys a college prospect; carried so the grade does not price it as a rookie pick.
-    return { ...pick, ...(draftSide ? { draftSide } : {}), ...(type === 'devy_pick' ? { pool: 'devy' as const } : {}) }
+    const overall = num(meta.overall)
+    const roundPick = num(meta.roundPick)
+    return { ...pick, ...(draftSide ? { draftSide } : {}), ...(type === 'devy_pick' ? { pool: 'devy' as const } : {}),
+      ...(overall == null ? {} : { overall }), ...(roundPick == null ? {} : { roundPick }) }
   }
   if (type === 'player' || type === 'keeper' || type === 'devy') {
     const id = str(item.itemReference)

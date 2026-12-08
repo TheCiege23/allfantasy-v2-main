@@ -10,33 +10,39 @@ import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonS
 import { SALARY_CAP_VARIANT } from '@/lib/salary-cap/constants'
 import { readGamesLimits } from '@/lib/redraft/gamesLimits'
 import { readLineupLockSettings } from '@/lib/redraft/lineupLock'
+import { isScoringDevyLeague } from '@/lib/c2c/collegeLineupLeague'
 import { campusStarterIds, collegePlayerIds as collegeIds } from '@/lib/c2c/campusLineup'
 import type { SeasonSample } from './nativeTradeSeasonSim'
 import { getTradeManagerStrategy } from '@/lib/league-trade-engine/managerStrategy'
 import { leagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import { normalizeMatchName } from '@/lib/player-match/verifiedNameMatch'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
-import { loadNativePlayerNames } from './leagueTradeGrader'
+import { createLeagueTradeGrader, gradeDeal, loadNativePlayerNames } from './leagueTradeGrader'
+import { gradePlayerFromRoster } from './tradeGradeInputs'
+import { countTowardRosterLimit, leagueRosterLimit, uncountedPlayerIds } from '@/lib/league/rosterLimit'
 import { leagueWeekBasis, isLeagueWeekRefusal, priceLeagueWeek } from './leagueWeekPricing'
 import { loadNcaafRedraftBase } from './ncaafRedraftContext'
 import { loadSportPointsBase } from './sportPointsContext'
-import { isPointsGradedSport, meetsSampleBar } from './sportPointsValue'
+import { isPointsGradedSport, meetsSampleBar, replacementForBoardPlayer } from './sportPointsValue'
 import { isEarlyCareerPlayer, missingAgeAssumption, playerDynastyValue } from './sportDynastyValue'
 import type { ScheduledTradePlayer } from './dailyTradeSchedule'
 import { fillLineup, type SlotEligibility } from './rosterImpact'
-import { rosteredIdsOf } from './tradePlayers'
+import { playerIdSpaceFor, rosteredIdsOf } from './tradePlayers'
 import { readImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
 import type { TradeGradeView } from './tradeGrade'
 import type { TradeGoal, TradeOptionPlayer, TradeOptions } from './tradeAlternatives'
 import { tradeAdviceFor, type TradeAdviceLineup, type TradeAdviceTeam } from './tradeAdvice'
+import { tradeOfferRules } from './tradeOfferRules'
 import { adviceTeamSelect, loadTradeSeasonOutlook, teamForTradeRoster } from './tradeSeasonOutlook'
-import { expandImportedTradeSlots, importedTradeProjectionPeriod, providerTradeNames } from './importedPlayoffRules'
+import { importedTradeProjectionPeriod, importedTradeRosterSlots, importedTradeSlotPositions, normalizeImportedTradeSlot, providerTradeNames } from './importedPlayoffRules'
 import { extractScoringSettings, hasScoringRules } from '@/lib/projections/leagueScoring'
 
 const leagueSelect = {
   id: true, season: true, sport: true, status: true, settings: true, leagueType: true, leagueVariant: true,
   platform: true, platformLeagueId: true, starters: true, leagueSize: true, playoffTeams: true, rosterSize: true, lockAllMoves: true, guillotineEndgame: true,
-  playoffStartWeek: true, playoffWeeksPerRound: true, medianGame: true, guillotineMode: true, isDynasty: true, salaryCapConfig: { select: { id: true } },
+  playoffStartWeek: true, playoffWeeksPerRound: true, medianGame: true, guillotineMode: true, isDynasty: true,
+  tradeDeadlineWeek: true, tradeReviewHours: true, bestBallMode: true, draftPickTrading: true,
+  salaryCapConfig: { select: { id: true } },
 } as const
 
 type Roster = {
@@ -81,13 +87,28 @@ export function compareLegalTradeLineups(args: {
     .map((player) => player.playerId)).size
   const a = fillLineup(before, slots, eligibility)
   const b = fillLineup(after, slots, eligibility)
-  if (a.unknownSlots.length || b.unknownSlots.length || a.unfilledSlots.length || b.unfilledSlots.length) return null
+  if (a.unknownSlots.length || b.unknownSlots.length) return null
+  const unfilled = [...a.unfilledSlots, ...b.unfilledSlots]
+  const observedSlots = new Set([...a.assignments, ...b.assignments].map(({ slot }) => slot))
+  // An open roster spot has zero production only when the slot is understood and the players were priced.
+  if (unfilled.length && (missing || unfilled.some((slot) => !observedSlots.has(slot)))) return null
   const first = before.filter((player) => a.starterIds.includes(player.playerId))
   const second = after.filter((player) => b.starterIds.includes(player.playerId))
+  const namesAtSlot = (slot: string, assignments: typeof a.assignments, starters: AdvicePlayer[]) =>
+    assignments.filter((entry) => entry.slot === slot).map(({ playerId }) => starters.find((player) => player.playerId === playerId)?.name ?? playerId).sort()
+  const slotChanges = [...new Set(slots.map((slot) => slot.toUpperCase()))].flatMap((slot) => {
+    const oldNames = namesAtSlot(slot, a.assignments, first)
+    const newNames = namesAtSlot(slot, b.assignments, second)
+    const vacanciesBefore = a.unfilledSlots.filter((entry) => entry === slot).length
+    const vacanciesAfter = b.unfilledSlots.filter((entry) => entry === slot).length
+    if (vacanciesBefore === vacanciesAfter && oldNames.length === newNames.length && oldNames.every((name, index) => name === newNames[index])) return []
+    return [{ slot, before: oldNames, after: newNames, vacanciesBefore, vacanciesAfter }]
+  })
   return {
     before: round(a.points), after: round(b.points), delta: round(b.points - a.points), unit, period,
     starts: second.filter((player) => !a.starterIds.includes(player.playerId)).map((player) => player.name ?? player.playerId),
     leaves: first.filter((player) => !b.starterIds.includes(player.playerId)).map((player) => player.name ?? player.playerId),
+    ...(slotChanges.length ? { slotChanges } : {}),
     ...(missing ? { missingProjectionCount: missing } : {}),
     ...(unit === 'category index units per game' ? { categories: categoryDelta(first, second) } : {}),
   }
@@ -100,6 +121,7 @@ export async function loadTradeAdvice(input: {
   give: TradeAssetInput[]
   get: TradeAssetInput[]
   grade: TradeGradeView
+  drops?: { viewer: TradeAssetInput[]; partner: TradeAssetInput[] }
   viewerRosterId?: string | null
   opponentRosterId?: string | null
   opponentTeamExternalId?: string | null
@@ -199,19 +221,22 @@ export async function loadTradeAdvice(input: {
   let lineupGap: string | null = null
   let lineupWeek: number | null = null
   let lineupProjectionSeason: number | null = null
-  const explicitSlots = imported ? expandImportedTradeSlots(settings, league.starters).map((slot) => slot === 'BE' ? 'BENCH' : normalizeToken(slot))
+  const explicitSlots = imported ? importedTradeRosterSlots(sport, settings, league.starters)
     : Array.isArray(league.starters) && league.starters.every((slot) => typeof slot === 'string')
       ? (league.starters as string[]).map(normalizeToken) : []
   const explicitStarters = explicitSlots.filter((slot) => !isNonStarterSlot(slot))
   if ((imported || config.source === 'defaults') && explicitStarters.length) {
     slots.splice(0, slots.length, ...explicitStarters)
     for (const slot of slots) {
-      const positions = allowedPositionsForSlot(sport, slot)
+      const positions = imported ? importedTradeSlotPositions(sport, slot) : allowedPositionsForSlot(sport, slot)
       eligibility[slot] = platform === 'fantrax' ? [...new Set([slot, ...positions])] : positions
     }
   }
   if ((imported || config.source === 'defaults') && !explicitStarters.length) lineupGap = 'The saved league starting positions are unavailable.'
   const isC2C = leagueType === 'c2c'
+  const separateC2C = isC2C && sport === 'NFL' && !imported &&
+    await import('@/lib/merged-devy-c2c/C2CLeagueConfig').then(({ getC2CConfig }) => getC2CConfig(league.id))
+      .then((config) => config?.standingsModel === 'separate').catch(() => false)
   if (isC2C && !nativeWeeklyLeague(league)) lineupGap = 'Campus and Canton lineup changes require linked division rosters.'
 
   if (!lineupGap && isPointsGradedSport(sport)) {
@@ -229,7 +254,7 @@ export async function loadTradeAdvice(input: {
         const age = dynasty?.ages.get(row.id)
         const collegeYear = dynasty?.classYears?.get(row.id)
         if (dynasty && isEarlyCareerPlayer(sport, age, collegeYear)) young.add(id)
-        const replacement = dynasty ? base.ctx.replacementByPosition.get(row.position.trim().toUpperCase()) : null
+        const replacement = dynasty ? replacementForBoardPlayer(base.ctx, row) : null
         if (dynasty && replacement && meetsSampleBar(row) && (sport !== 'NCAAB' || collegeYear != null)) {
           const gamesRemaining = base.ctx.window.gamesRemaining
           const collegeSeasons = collegeYear != null ? Math.max(1, 5 - collegeYear) : undefined
@@ -242,7 +267,7 @@ export async function loadTradeAdvice(input: {
         catalog.set(id, { name: row.name, playerId: row.id, position: row.position,
           statsPerTeamGame: row.statsPerTeamGame, appearanceShare: row.appearanceShare,
           eligiblePositions: (evidence?.eligiblePositions ?? row.position.split(/[,/]/)).map(normalizeToken),
-          ...(evidence?.eligibleSlots ? { eligibleSlots: evidence.eligibleSlots.map(normalizeToken) } : {}),
+          ...(evidence?.eligibleSlots ? { eligibleSlots: evidence.eligibleSlots.map((slot) => normalizeImportedTradeSlot(sport, slot)) } : {}),
           projectedPoints: meetsSampleBar(row) ? row.perGame : null, categories: row.categoryContributions })
       }
       if (input.alternatives && base.ctx.rosterIndex) {
@@ -342,6 +367,13 @@ export async function loadTradeAdvice(input: {
   })
   const theirs = candidates.length === 1 ? candidates[0]! : null
   const idsIn = theirs ? incoming.map((asset) => match(asset, theirs)) : incoming.map(() => null)
+  const myCuts = playerAssets(input.drops?.viewer ?? []).map((asset) => match(asset, mine))
+  const theirCuts = playerAssets(input.drops?.partner ?? []).map((asset) => theirs ? match(asset, theirs) : null)
+  if (myCuts.some((id) => id == null) || theirCuts.some((id) => id == null) ||
+    new Set([...idsOut, ...myCuts]).size !== idsOut.length + myCuts.length ||
+    new Set([...idsIn, ...theirCuts]).size !== idsIn.length + theirCuts.length) {
+    reasons.push('A player listed as a conditional drop could not be verified on the releasing team.')
+  }
   if (idsIn.some((id) => id == null) || new Set(idsIn).size !== idsIn.length) {
     reasons.push('The players you would receive could not be verified on a single opponent roster.')
   }
@@ -360,15 +392,26 @@ export async function loadTradeAdvice(input: {
   const capLegal = cap?.status === 'evaluated' ? cap.legal : input.capLegal
   if (capLegal === false) reasons.push('This offer fails the configured cap or salary floor.')
   else if (capApplies && capLegal !== true) reasons.push(cap?.status === 'unavailable' ? cap.reason : 'Cap affordability needs verification before you make this trade.')
-  const campusIds = new Set(isC2C ? rosters.flatMap((row) => [...collegeIds(row.playerData)]) : [])
+  const collegeHoldings = new Set(isC2C || leagueType === 'devy' ? rosters.flatMap((row) => [...collegeIds(row.playerData)]) : [])
+  const rules = await tradeOfferRules({ league: savedLeague, leagueType, college: collegeHoldings, week: lineupWeek,
+    sides: [{ team: mine, gives: input.give, sends: [...idsOut, ...myCuts], receives: idsIn },
+      ...(theirs ? [{ team: theirs, gives: input.get, sends: [...idsIn, ...theirCuts], receives: idsOut }] : [])]
+      .map(({ team, gives, sends, receives }) => {
+        const saved = teamForTradeRoster(team, standings)
+        return { name: saved?.teamName ?? 'League team', id: team.id, playerData: team.playerData,
+          aliases: [team.id, team.redraftRosterId, saved?.externalId].filter((id): id is string => Boolean(id)),
+          gives, sends, receives }
+      }),
+  }).catch(() => ({ blocked: [], missing: ['League trade rules could not be verified just now.'], notes: [], collegeHoldings: [] }))
+  reasons.push(...rules.blocked)
   const buildTeam = (team: Roster, sends: (string | null)[], receives: (string | null)[], give: TradeAssetInput[], get: TradeAssetInput[]): TradeAdviceTeam => {
     const held = ownership.get(team.id) ?? []
-    const active = activeIds(team, held).filter((id) => !campusIds.has(id))
+    const active = activeIds(team, held).filter((id) => !collegeHoldings.has(id))
     const withoutProjection = (id: string): AdvicePlayer => ({ playerId: id, name: providerEligibility.get(id)?.name ?? null,
       position: providerEligibility.get(id)?.position ?? '', projectedPoints: null })
     const includeMissing = imported && ['MLB', 'NHL', 'NBA'].includes(sport)
     const before = active.flatMap((id) => catalog.get(id) ?? (includeMissing ? withoutProjection(id) : []))
-    const afterIds = [...active.filter((id) => !sends.includes(id)), ...receives.flatMap((id) => id == null || unavailable.has(id) || campusIds.has(id) ? [] : [id])]
+    const afterIds = [...active.filter((id) => !sends.includes(id)), ...receives.flatMap((id) => id == null || unavailable.has(id) || collegeHoldings.has(id) ? [] : [id])]
     const after = afterIds.flatMap((id) => catalog.get(id) ?? (includeMissing ? withoutProjection(id) : []))
     const bench = !imported && config.source === 'commissioner' ? config.benchSlots : explicitSlots.filter((slot) => ['BN', 'BE', 'BENCH'].includes(slot)).length
     const possibleCuts = (config.source === 'commissioner' || explicitStarters.length > 0) && after.length > slots.length + bench && after.length > before.length
@@ -388,18 +431,19 @@ export async function loadTradeAdvice(input: {
       lineup,
       season: outlook.get(team.id) ?? null,
       futureAssets: get.filter((asset) => asset.kind === 'pick').length - give.filter((asset) => asset.kind === 'pick').length,
-      earlyCareerPlayers: receives.filter((id) => id != null && young.has(id)).length - sends.filter((id) => id != null && young.has(id)).length,
+      earlyCareerPlayers: receives.filter((id) => id != null && (young.has(id) || (leagueType === 'devy' && collegeHoldings.has(id)))).length -
+        sends.filter((id) => id != null && (young.has(id) || (leagueType === 'devy' && collegeHoldings.has(id)))).length,
       faabChange: faabOf(get) - faabOf(give),
       rosterGap: rosterGap ?? (lineup ? null : unprojected > 0
         ? `League-scored projections are missing for ${unprojected} rostered ${unprojected === 1 ? 'player' : 'players'}.` :
           'There is insufficient projection or position data to compare both eligible lineups.'),
     }
   }
-  const you = buildTeam(mine, idsOut, idsIn, input.give, input.get)
+  const you = buildTeam(mine, [...idsOut, ...myCuts], idsIn, input.give, input.get)
   if (you.season?.eliminated && (league.guillotineMode || weeklyFormat(league) === 'elimination')) {
     reasons.push('Your team is eliminated under the league rules.')
   }
-  const partner = theirs ? buildTeam(theirs, idsIn, idsOut, input.get, input.give) : null
+  const partner = theirs ? buildTeam(theirs, [...idsIn, ...theirCuts], idsOut, input.get, input.give) : null
   const lockLineupForWindow = readLineupLockSettings(settings, sport).mode !== 'daily'
   const projectPeriod = async (week: number, teams: Roster[]) => {
     if (lineupProjectionSeason !== league.season) return null
@@ -420,7 +464,7 @@ export async function loadTradeAdvice(input: {
       ? result.scored.map(({ before, after }) => ({ before: before!.points, after: after!.points })) : null
   }
   const fullPeriodSupported = nativeWeeklyLeague(league) && !readGamesLimits(settings, sport)
-  if (!reasons.length && theirs && partner && !isC2C && leagueType !== 'zombie' && !league.guillotineMode &&
+  if (!reasons.length && theirs && partner && (!isC2C || separateC2C) && leagueType !== 'zombie' && !league.guillotineMode &&
     nativeWeeklyLeague(league) && (format === 'head-to-head' || format === 'categories') && mine.redraftRosterId && theirs.redraftRosterId) {
     const pair = [[mine, you], [theirs, partner]] as const
     const outcome = await import('./nativeTradeSeason').then(({ loadNativeTradeForecast }) => loadNativeTradeForecast({
@@ -611,8 +655,9 @@ export async function loadTradeAdvice(input: {
       }
     }
   }
-  const campusTrade = isC2C && [...idsOut, ...idsIn].some((id) => id != null && campusIds.has(id))
-  if (isC2C && nativeWeeklyLeague(league) && !reasons.length && theirs && partner && mine.redraftRosterId && theirs.redraftRosterId) {
+  const hasCollegeSeason = isC2C || isScoringDevyLeague(league)
+  const campusTrade = hasCollegeSeason && [...idsOut, ...idsIn].some((id) => id != null && collegeHoldings.has(id))
+  if (hasCollegeSeason && nativeWeeklyLeague(league) && !reasons.length && theirs && partner && mine.redraftRosterId && theirs.redraftRosterId) {
     const give = idsOut.filter((id): id is string => id != null)
     const get = idsIn.filter((id): id is string => id != null)
     const projections = await import('./loadC2CTradeSeason').then(({ loadC2CTradeSeason }) => loadC2CTradeSeason({
@@ -632,6 +677,9 @@ export async function loadTradeAdvice(input: {
     you.divisionForecasts = projections?.get(mine.redraftRosterId)
     partner.divisionForecasts = projections?.get(theirs.redraftRosterId)
   }
+  if (campusTrade && nativeWeeklyLeague(league) && (you.divisionForecasts?.filter((row) => row.afterPoints != null).length ?? 0) < 2) {
+    forecastGaps.push('A complete college-and-pro outlook needs the saved division scoring rules, settled scores, upcoming schedules, and eligible lineups for both sides.')
+  }
   const contracts = cap?.status === 'evaluated' ? {
     legal: cap.legal,
     players: cap.contracts.map((line) => ({ ...line,
@@ -650,6 +698,20 @@ export async function loadTradeAdvice(input: {
   const advice = tradeAdviceFor({ grade, canBuild, you, partner, blockers: reasons, contracts, contractPlayersOnly, campusTrade,
     strategy: input.alternatives?.goal ?? savedGoal, rotisserie: format === 'roto',
     rotoPlayersOnly: outgoing.length > 0 && incoming.length > 0 && outgoing.length === input.give.length && incoming.length === input.get.length })
+  const ruleNotes = [...rules.blocked, ...rules.missing, ...rules.notes]
+  for (const [team, cuts] of [[you, myCuts], [partner, theirCuts]] as const) {
+    const named = cuts.flatMap((id) => id && catalog.get(id)?.name ? [catalog.get(id)!.name] : [])
+    if (team && named.length) ruleNotes.push(`${team.name} releases ${named.join(', ')} as part of the offer. The lineup review includes those releases.`)
+  }
+  const rosterCuts = [you, partner].flatMap((team) => team?.rosterGap?.includes('require a roster cut') ? [team] : [])
+  for (const team of rosterCuts) ruleNotes.push(`${team.name} may need a roster cut before the offer can execute.`)
+  if (ruleNotes.length) advice.eligibility = { status: rules.blocked.length || capLegal === false ? 'blocked'
+    : rules.missing.length || rosterCuts.length ? 'partial' : 'checked', notes: ruleNotes }
+  if (rules.collegeHoldings.length) advice.collegeHoldings = rules.collegeHoldings
+  if (advice.action === 'accept' && (rules.missing.length || rosterCuts.length)) {
+    advice.action = 'review'
+    advice.headline = 'Verify the offer before accepting'
+  }
   if (forecastGaps.length) advice.forecastGaps = forecastGaps
   if (rotoGap) advice.rotoGap = rotoGap
   const movedPlayerIds = [...idsOut, ...idsIn]
@@ -677,6 +739,45 @@ export async function loadTradeAdvice(input: {
   }
   const search = input.alternatives
   if (!search) return advice
+  if (!rules.blocked.length && [...input.give, ...input.get].some((asset) => asset.kind === 'pick')) {
+    const scenarios = await import('./tradePickScenarios').then(({ reviewPickScenarios }) => reviewPickScenarios(input)).catch(() => null)
+    if (scenarios) advice.pickScenarios = scenarios
+  }
+
+  const currentMarket = grade.graded ? grade.market ?? grade : null
+  const reviewedLineup = teamLineups.get(mine.id)
+  if (advice.action === 'counter' && currentMarket && currentMarket.percentDiff < -10 && reviewedLineup && theirs && partner &&
+    !capApplies && !rules.blocked.length && !rules.missing.length && !input.stale && !input.drops && format !== 'roto' &&
+    (league.rosterSize != null || config.source === 'commissioner')) {
+    const capacity = leagueRosterLimit(league, config.maxRosterSize)
+    const uncounted = uncountedPlayerIds(mine.playerData, capacity.counts)
+    const sends = idsOut.filter((id) => id && !uncounted.has(id) && !collegeHoldings.has(id)).length
+    const receives = idsIn.filter((id) => id && !collegeHoldings.has(id)).length
+    const room = capacity.limit - (countTowardRosterLimit(mine.playerData, capacity.counts) - sends + receives)
+    if (room >= 1) {
+      const taken = new Set(idsIn)
+      const targets = activeIds(theirs, ownership.get(theirs.id) ?? [])
+        .map((id) => ({ id, player: catalog.get(id) }))
+        .filter(({ id, player }) => !taken.has(id) && !collegeHoldings.has(id) && !unavailable.has(id) && player?.name && player.projectedPoints != null)
+        .sort((a, b) => b.player!.projectedPoints! - a.player!.projectedPoints!)
+        .slice(0, 8)
+      const grader = targets.length ? await createLeagueTradeGrader({ leagueId: league.id }).catch(() => null) : null
+      const space = playerIdSpaceFor({ platform, sport })
+      if (grader) {
+        const candidates = await Promise.all(targets.map(async ({ id, player }) => {
+          const asset = gradePlayerFromRoster({ id, name: player!.name!, position: player!.position, space })
+          const counter = await gradeDeal(grader, { give: { assets: input.give, unpriceable: [] },
+            get: { assets: [...input.get, asset], unpriceable: [] }, viewerSide: false }).catch(() => null)
+          if (!counter?.graded || counter.percentDiff < -10 || Math.abs(counter.percentDiff) >= Math.abs(currentMarket.percentDiff)) return null
+          const lineup = compareLegalTradeLineups({ before: reviewedLineup.before, after: [...reviewedLineup.after, player!], slots, eligibility, unit, period })
+          return { partner: partner.name, add: player!.name!, letter: counter.letter, leagueValuePct: counter.percentDiff, lineup }
+        }))
+        const choices = candidates.filter((item): item is NonNullable<typeof item> => item != null)
+          .sort((a, b) => Math.abs(a.leagueValuePct) - Math.abs(b.leagueValuePct)).slice(0, 2)
+        if (choices.length) advice.packageCounters = choices
+      }
+    }
+  }
 
   const goal = search.goal ?? savedGoal ?? (canBuild && you.season?.eliminated ? 'rebuild' : 'balanced')
   const optionPlayer = (id: string) => {
@@ -687,7 +788,8 @@ export async function loadTradeAdvice(input: {
     const team = teamForTradeRoster(roster, standings)
     return { id: roster.id, name: team?.teamName ?? (roster.id === mine.id ? 'Your team' : 'League team'),
       rebuilding: canBuild && outlook.get(roster.id)?.eliminated === true,
-      players: activeIds(roster, ownership.get(roster.id) ?? []).flatMap((id) => optionPlayer(id) ?? []) }
+      players: activeIds(roster, ownership.get(roster.id) ?? []).filter((id) => !collegeHoldings.has(id))
+        .flatMap((id) => optionPlayer(id) ?? []) }
   }
   const cutoff = tradeDeadlineWeek(settings)
   const currentWeek = leagueWeekFromSettings(settings) ?? lineupWeek
@@ -697,8 +799,31 @@ export async function loadTradeAdvice(input: {
     : cutoff != null && currentWeek != null && currentWeek > cutoff ? 'The configured trade deadline has passed.'
     : goal === 'rebuild' && !canBuild ? 'This league does not carry rosters into a future season.'
     : you.season?.eliminated && goal !== 'rebuild' ? 'This team is out of contention. Use the rebuild goal in formats with future assets.'
-    : format === 'roto' ? 'Roto trade alternatives need a separate standings simulation for each offer.'
+    : format === 'roto' && !you.roto ? (rotoGap ?? 'Roto trade alternatives need verified standings and projections for every team.')
     : lineupGap
+  const compareRoto = format === 'roto' && you.roto ? async (teamId: string, giveId: string, getId: string) => {
+    const opponent = rosters.find(({ id }) => id === teamId)
+    const give = catalog.get(giveId)
+    const get = catalog.get(getId)
+    if (!opponent || !give || !get) return null
+    const keyOf = (row: Roster) => imported ? teamForTradeRoster(row, standings)?.externalId : row.redraftRosterId
+    const complete = rosters.every((row) => activeIds(row, ownership.get(row.id) ?? []).every((id) => catalog.get(id)?.projectedPoints != null))
+    if (!complete) return null
+    const teams = rosters.map((row) => {
+      const before = activeIds(row, ownership.get(row.id) ?? []).flatMap((id) => catalog.get(id) ?? [])
+      const after = row.id === mine.id ? [...before.filter((p) => p.playerId !== give.playerId), get]
+        : row.id === teamId ? [...before.filter((p) => p.playerId !== get.playerId), give] : before
+      return { before, after, redraftRosterId: keyOf(row) }
+    })
+    const yourKey = keyOf(mine), theirKey = keyOf(opponent)
+    if (!yourKey || !theirKey) return null
+    const result = imported ? await import('./importedCategoryProjection').then(({ loadImportedRotoTradeValue }) =>
+      loadImportedRotoTradeValue({ league, sides: teams, slots, eligibility }))
+      : await import('./loadRotoTradeValue').then(({ loadRotoTradeValue }) =>
+        loadRotoTradeValue({ league, sides: teams, slots, eligibility, lockLineupForWindow }))
+    const own = result.impact?.get(yourKey), other = result.impact?.get(theirKey)
+    return own && other ? { yours: own.delta, theirs: other.delta } : null
+  } : undefined
   const capByTeam = new Map<string, ReturnType<typeof prepareCapFor>>()
   return {
     ...advice,
@@ -712,7 +837,7 @@ export async function loadTradeAdvice(input: {
       offeredGetIds: new Set(idsIn.filter((id): id is string => id != null)),
       focusPositions: idsIn.flatMap((id) => id == null ? [] : catalog.get(id)?.eligiblePositions ?? [normalizeToken(catalog.get(id)?.position)]).filter(Boolean),
       offerLineup: reasons.length || input.give.length !== 1 || input.get.length !== 1 ? null : you.lineup,
-      offerGrade: grade, unavailableReason,
+      offerGrade: grade, unavailableReason, compareRoto, offerRotoDelta: you.roto?.delta,
       checkCap: capApplies ? async (teamId, give, get) => {
         const team = rosters.find((roster) => roster.id === teamId)
         if (!team) return false

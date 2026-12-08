@@ -1,4 +1,7 @@
 import 'server-only'
+import { loadAvailableDevyPool } from './leagueAssetPolicy'
+import { loadNcaafCampusDraftRates } from './ncaafRedraftContext'
+import { playerDynastyValue } from './sportDynastyValue'
 
 import type { LeagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
@@ -115,8 +118,21 @@ export function createNcaafLeagueGrader(
       if (hasPicks && (teams == null || !Number.isInteger(teams) || teams < 2)) {
         return { graded: false, reason: 'The league’s team count is needed to price its college dynasty picks.', basis: null }
       }
-      const freshmanPositions = hasPicks ? board.filter((p) => classYears.get(p.id) === 1).map((p) => p.position) : []
+      const prospects = league.campusOnly && hasPicks
+        ? await loadAvailableDevyPool(league.id, { season: window.season, held: rostered.map((player) => player.rosterPlayerId) })
+        : null
+      const rates = prospects ? await loadNcaafCampusDraftRates(prospects, window.season) : null
+      const freshmanPositions = hasPicks ? [...board, ...(rates?.values() ?? [])].flatMap((p) => p.position ? [p.position] : []) : []
       const replacementByPosition = await loaded.base.replacementFor([...new Set([...positions, ...freshmanPositions])])
+      const campusDraftValues = prospects?.flatMap((prospect) => {
+        const line = rates?.get(prospect.devyPlayerId)
+        const pos = line?.position?.toUpperCase()
+        const free = pos ? replacementByPosition.get(pos) : undefined
+        if (!line || !pos || !free) return []
+        const value = playerDynastyValue({ sport: 'NCAAF', player: { ...line, position: pos }, collegeSeasons: 4,
+          replacementPerGame: free.perGame, gamesRemaining: FULL_SEASON_GAMES.NCAAF })
+        return value > 0 ? [value] : []
+      }).sort((a, b) => b - a)
       return priceDynasty({
         give, get,
         ctx: {
@@ -124,7 +140,7 @@ export function createNcaafLeagueGrader(
           window: { season: window.season, seasonLabel: String(window.season), gamesRemaining: window.weeks },
           scoringBasis: 'league', teams: teams ?? 12, faab: leagueFaab,
         },
-        dynasty: { ages: new Map(), classYears, nextDraftYear: nextRookieDraftYear(league, window.season, window.weeks, FULL_SEASON_GAMES.NCAAF) },
+        dynasty: { ages: new Map(), classYears, campusDraftValues, nextDraftYear: nextRookieDraftYear(league, window.season, window.weeks, FULL_SEASON_GAMES.NCAAF) },
       })
     }
     const replacementByPosition = await loaded.base.replacementFor(positions)

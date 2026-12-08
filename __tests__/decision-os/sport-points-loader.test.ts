@@ -138,6 +138,21 @@ describe('loadSportPointsBase', () => {
     ])
   })
 
+  it('uses the saved Yahoo starter counts to estimate scarcity when the full roster import is unavailable', async () => {
+    for (const [index, points] of [40, 30, 25, 20, 15, 10].entries()) {
+      nbaPlayer('c' + index, 'Center ' + index, 'C', { points })
+    }
+    schedule(['T1', 'T2'], 10, null)
+    const league = { id: 'L', platform: 'yahoo', settings: hostPointsSettings('yahoo'), leagueType: 'redraft', leagueSize: 2 }
+    const one = await loadSportPointsBase({ sport: 'NBA', league: { ...league, starters: ['C:1'] }, now: NOW })
+    const two = await loadSportPointsBase({ sport: 'NBA', league: { ...league, starters: ['C:2', 'IL:1'] }, now: NOW })
+    if (!one.ok || !two.ok) throw new Error('Expected both imported league boards')
+    expect(one.ctx.replacementByPosition.get('C')?.perGame).toBe(25)
+    expect(two.ctx.replacementByPosition.get('C')?.perGame).toBe(15)
+    expect(two.ctx.replacementSlots).toEqual([{ slot: 'C', count: 2, eligible: ['C'] }])
+    expect(sportPointsBasis(two.ctx)).toContain('estimated replacements for the league’s starting slots')
+  })
+
   it('reports an assumed team count in the points grade basis', async () => {
     nbaPlayer('a', 'Alpha', 'C', { points: 30, total_rebounds: 10 })
     nbaPlayer('b', 'Beta', 'PG', { points: 20, assists: 8 })

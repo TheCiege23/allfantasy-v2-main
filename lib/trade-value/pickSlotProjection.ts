@@ -27,7 +27,7 @@
  */
 
 type PickTier = 'early' | 'mid' | 'late'
-type TierOdds = Record<PickTier, number>
+export type TierOdds = Record<PickTier, number>
 
 export type StandingsTeam = {
   /** The provider's team id (`LeagueTeam.externalId`): the id a pick's original owner is known by. */
@@ -52,6 +52,8 @@ export type PickSlotProjection = {
   /** Each team's slot (1 = first pick) when the order is KNOWN rather than projected. */
   slotByTeam?: ReadonlyMap<string, number>
   orderSource?: DraftOrderSource
+  /** Evidence for a projected distribution whose rules are on file. */
+  basis?: string
   /** Regular-season weeks left when projected. */
   weeksLeft: number
 }
@@ -374,6 +376,10 @@ export function projectedPicksNote(projections: readonly string[]): string | nul
   const list = [...new Set(projections.map((p) => p.trim()).filter(Boolean))]
   if (list.length === 0) return null
   return `Picks priced by where they land in the draft — the order the league set, else this season's standings and playoffs: ${list.join('; ')}.`
+}
+
+export function describeTierOdds(odds: TierOdds): string {
+  return `${Math.round(odds.early * 100)}% early / ${Math.round(odds.mid * 100)}% middle / ${Math.round(odds.late * 100)}% late`
 }
 
 /** "projected early (62%)" — the likeliest third and its odds. */

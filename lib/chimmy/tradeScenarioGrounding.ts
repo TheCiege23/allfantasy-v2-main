@@ -12,7 +12,9 @@ import { resolveCanonicalWorld } from '@/lib/decision-os/world'
 import type { CanonicalWorld } from '@/lib/decision-os/world/facts'
 import { createLeagueTradeGrader, gradeDeal } from '@/lib/decision-os/trade/leagueTradeGrader'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
-import { marketEvidenceOf } from './marketEvidence'
+import type { loadTradeAdvice } from '@/lib/decision-os/trade/loadTradeAdvice'
+import { sharedTradeReviewLines, tradePickBasis } from './sharedTradeReviewText'
+import { adjustmentEvidenceOf, marketEvidenceOf } from './marketEvidence'
 import { gradePlayerFromRoster, type GradeInputs } from '@/lib/decision-os/trade/tradeGradeInputs'
 import {
   allRosteredIds,
@@ -65,6 +67,12 @@ const joinNames = (names: string[]) =>
 
 /** Covers large 32-team IDP leagues without dropping the later teams' assets. */
 const MAX_LEAGUE_PLAYER_IDS = 4096
+const pickOwnerKey = (name: string | null | undefined) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
+function pickOwnerTeams(world: Pick<CanonicalWorld, 'teams'>, owner: string | null | undefined) {
+  const key = pickOwnerKey(owner)
+  return key ? world.teams.filter((team) => pickOwnerKey(team.ownerName) === key || pickOwnerKey(team.displayName) === key) : []
+}
 
 export type {
   ReadyTradeScenario,
@@ -82,6 +90,7 @@ export interface TradeScenarioDeps {
   /** THE grade for the deal, from the viewer's side. */
   grade: (args: { leagueId: string; userId: string; give: GradeInputs; get: GradeInputs }) => Promise<TradeGradeView>
   /** Save the receipt. Default: the one trade engine's own receipt store. */
+  loadAdvice?: typeof loadTradeAdvice
   saveReceipt?: (receipt: TradeEvaluationReceipt) => Promise<{ id: string }>
 }
 
@@ -94,6 +103,7 @@ const defaultDeps: TradeScenarioDeps = {
   },
   loadForeignRosterIds: loadTradeRosterIds,
   evaluate: evaluateCanonicalTrade,
+  loadAdvice: (input) => import('@/lib/decision-os/trade/loadTradeAdvice').then(({ loadTradeAdvice }) => loadTradeAdvice(input)),
   grade: async ({ leagueId, userId, give, get }) =>
     gradeDeal(await createLeagueTradeGrader({ leagueId, userId }).catch(() => null), { give, get, viewerSide: true }),
 }
@@ -136,7 +146,8 @@ export function looksLikeDescribedTrade(message: string): boolean {
  * Returns null when the message is not a described trade at all.
  */
 export async function buildTradeScenario(
-  args: { message: string; leagueId: string; userId: string; playerSides?: { give: string[]; get: string[] } },
+  args: { message: string; leagueId: string; userId: string; playerSides?: { give: string[]; get: string[] }
+    review?: { expectedAssetCount?: number; alternatives?: Parameters<typeof loadTradeAdvice>[0]['alternatives'] } },
   deps: TradeScenarioDeps = defaultDeps,
 ): Promise<TradeScenario | null> {
   const sides = splitSides(args.message)
@@ -329,7 +340,7 @@ export async function buildTradeScenario(
   const toPickAsset = (p: PickMention, from: string, to: string): TradeAssetSummary => ({
     fromRosterId: from,
     toRosterId: to,
-    assetType: 'draft_pick',
+    assetType: p.pool === 'devy' ? 'devy_pick' : 'draft_pick',
     playerId: null,
     playerName: null,
     faabAmount: null,
@@ -366,7 +377,13 @@ export async function buildTradeScenario(
           identity: { ok: true, name: p.name, position: p.position, sleeperId: identity?.sleeperId, externalId: identity?.externalId },
         })
       }),
-      ...picks.map((p) => ({ kind: 'pick' as const, year: p.season as number, round: p.round, ...(p.draftSide ? { draftSide: p.draftSide } : {}) })),
+      ...picks.map((p) => {
+        const owners = pickOwnerTeams(world, p.owner)
+        const originalRosterId = owners.length === 1 ? owners[0]?.source?.sourceTeamId : null
+        return { kind: 'pick' as const, year: p.season as number, round: p.round,
+          ...(p.draftSide ? { draftSide: p.draftSide } : {}), ...(p.pool ? { pool: p.pool } : {}),
+          ...(originalRosterId ? { originalRosterId } : {}) }
+      }),
     ],
     unpriceable: [],
   })
@@ -380,13 +397,15 @@ export async function buildTradeScenario(
    * `evaluation_failed` and drop a perfectly good grade with it; the engine now keeps the grade and
    * says why the lineup is missing (`canonicalError`).
    */
+  const give = gradeSide(chosen.give, chosen.givePicks)
+  const get = gradeSide(chosen.get, chosen.getPicks)
   const receipt = await evaluateTrade(
     {
       surface: 'chimmy',
       leagueId: args.leagueId,
       userId: args.userId,
-      give: gradeSide(chosen.give, chosen.givePicks),
-      get: gradeSide(chosen.get, chosen.getPicks),
+      give,
+      get,
       viewerSide: true,
       // The one engine's lineup half is two-team only; a multi-team lineup is computed below instead.
       canonical: foreign || multiTeam ? null : {
@@ -406,6 +425,15 @@ export async function buildTradeScenario(
     },
   )
   const grade = receipt.grade
+  const expectedAssets = args.review?.expectedAssetCount
+  const advice = !multiTeam && (args.review || foreign) &&
+    (expectedAssets == null || expectedAssets === give.assets.length + get.assets.length)
+    ? await deps.loadAdvice?.({
+        leagueId: args.leagueId, userId: args.userId, viewerRosterId: viewerRoster.rosterId, opponentRosterId: chosen.partnerRosterId,
+        grade, give: give.assets, get: get.assets, alternatives: args.review?.alternatives,
+      }).catch(() => null)
+    : null
+  const leagueAdvice = advice?.you ? advice : null
   const teamNameOf = (rosterId: string) => {
     const teamId = world.rosters.find((r) => r.rosterId === rosterId)?.teamId ?? null
     const team = world.teams.find((t) => t.teamId === teamId) ?? null
@@ -438,7 +466,7 @@ export async function buildTradeScenario(
   const impact = multiTeam
     ? multiImpact
     : receipt.canonical?.participants.find((p) => p.rosterId === viewerRoster.rosterId)?.rosterImpact ?? null
-  const lineup: TradeScenarioLineup | null =
+  const canonicalLineup: TradeScenarioLineup | null =
     impact &&
     impact.startingPointsBefore != null &&
     impact.startingPointsAfter != null &&
@@ -451,6 +479,7 @@ export async function buildTradeScenario(
         }
       : null
 
+  const lineup = leagueAdvice?.you?.lineup ?? canonicalLineup
   const strip = (p: Located): ScenarioPlayer => ({ playerId: p.playerId, name: p.name, position: p.position })
   const stripPick = (p: PickMention, owner: string): ScenarioPlayer => ({
     playerId: `pick:${p.season}:${p.round}:${owner}`,
@@ -477,9 +506,14 @@ export async function buildTradeScenario(
           })),
         }
       : {}),
-    ...(grade.graded ? { recommendation: { action: grade.action, explanation: grade.recommendation } } : {}),
+    ...(leagueAdvice ? { leagueAdvice, recommendation: {
+      action: leagueAdvice.action === 'review' ? 'hold' : leagueAdvice.action,
+      explanation: leagueAdvice.headline,
+    } } : grade.graded ? { recommendation: { action: grade.action, explanation: grade.recommendation } } : {}),
     ...(viewerTeam?.record ? { competitiveContext: { ...viewerTeam.record, rank: viewerTeam.rank } } : {}),
-    unpricedExcluded: impact?.unpricedExcluded ?? 0,
+    unpricedExcluded: leagueAdvice?.you?.lineup
+      ? leagueAdvice.you.lineup.missingProjectionCount ?? 0
+      : impact?.unpricedExcluded ?? 0,
     depthChanges: impact?.depth?.filter(d => d.rosteredDelta !== 0).map(d => ({ position: d.position,
       before: d.rosteredBefore, after: d.rosteredAfter })) ?? [],
     ...(tradedPicks > 0 ? { picks: tradedPicks } : {}),
@@ -498,6 +532,14 @@ export async function buildTradeScenario(
           partnerGrade: !multiTeam && receipt.partnerGrade.graded ? receipt.partnerGrade.letter : null,
           marketGrade: grade.letterBasis === 'your_team' && grade.market ? grade.market.letter : null,
           marketEvidence: marketEvidenceOf(grade),
+          adjustmentReasons: adjustmentEvidenceOf(grade),
+          pickEvidence: grade.lines.flatMap((line) => {
+            if (line.assetKind !== 'pick') return []
+            if (line.source === 'fantasycalc_pick_slot') return [line.name + ' uses its known draft slot.']
+            if (line.source === 'fantasycalc_pick_projected') return [line.name + ' uses a projected draft slot based on its original team.']
+            if (line.source === 'fantasycalc_pick_overall_estimate') return [line.name + ' uses an estimated overall selection for this league size.']
+            return []
+          }),
         }
       : {
           given: null,
@@ -513,8 +555,8 @@ export async function buildTradeScenario(
         },
     receiptId: receipt.receiptId,
     lineup,
-    lineupWeek: impact?.week ?? null,
-    lineupUnavailable: lineup ? null : impact?.blockedReason ?? receipt.canonicalError ?? 'The starting lineup could not be priced for this league.',
+    lineupWeek: leagueAdvice?.you?.lineup ? null : impact?.week ?? null,
+    lineupUnavailable: lineup ? null : leagueAdvice?.you?.rosterGap ?? impact?.blockedReason ?? receipt.canonicalError ?? 'The starting lineup could not be priced for this league.',
     playoffOdds: { available: false, reason: PLAYOFF_ODDS_UNAVAILABLE },
   }
 }
@@ -529,12 +571,10 @@ export function rosterNamedByPickOwners(
   picks: readonly PickMention[],
   viewerRosterId: string,
 ): string | null {
-  const key = (s: string | null | undefined) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
   if (picks.length === 0) return null
-  const owners = new Set(picks.map((p) => key(p.owner)))
+  const owners = new Set(picks.map((p) => pickOwnerKey(p.owner)))
   if (owners.size !== 1 || owners.has('')) return null
-  const want = [...owners][0]!
-  const teamIds = new Set(world.teams.filter((t) => key(t.ownerName) === want || key(t.displayName) === want).map((t) => t.teamId))
+  const teamIds = new Set(pickOwnerTeams(world, picks[0]?.owner).map((t) => t.teamId))
   const rosterIds = new Set(
     world.rosters.filter((r) => r.teamId != null && teamIds.has(r.teamId) && r.rosterId !== viewerRosterId).map((r) => r.rosterId),
   )
@@ -650,21 +690,25 @@ export function renderTradeScenarioBlock(scenario: TradeScenario): string {
           ...s.value.marketEvidence.map((e) => `  • ${e}`),
         ]
       : []),
-    s.lineup
+    ...(s.value.adjustmentReasons ?? []).map((reason) => '- League or roster adjustment · ' + reason),
+    ...(s.leagueAdvice ? sharedTradeReviewLines(s) : []),
+    !s.leagueAdvice?.you?.lineup && s.lineup
       ? `- Starting lineup, week ${s.lineupWeek ?? '(unknown)'} projections scored under this league's own rules: ${fmt(s.lineup.before)} before, ${fmt(s.lineup.after)} after (${signed(s.lineup.delta)}). This is one week, not the rest of the season — say so.`
-      : `- Starting lineup: not computed — ${s.lineupUnavailable}`,
-    s.playoffOdds.available ? `- Playoff scenario estimate: ${s.playoffOdds.before}% before, ${s.playoffOdds.after}% after. ${s.playoffOdds.reason}` : `- Playoff odds: not computed. ${s.playoffOdds.reason} Do not estimate them.`,
-    ...(s.picks && !s.value.divisionImpacts && !s.value.basis?.includes('Campus')
+      : s.lineup ? '' : `- Starting lineup unavailable · ${s.lineupUnavailable}`,
+    s.leagueAdvice ? '' : s.playoffOdds.available ? `- Playoff scenario estimate: ${s.playoffOdds.before}% before, ${s.playoffOdds.after}% after. ${s.playoffOdds.reason}` : `- Playoff odds: not computed. ${s.playoffOdds.reason} Do not estimate them.`,
+    ...(s.value.pickEvidence ?? []).map((note) => '- Draft evidence · ' + note),
+    ...(tradePickBasis(s) === 'round'
       ? [
           // A pick the AllFantasy pick market repriced is priced on what managers paid for that round and draft, not
           // the FantasyCalc average — saying "FantasyCalc average" there would contradict the evidence line above.
           s.value.marketEvidence?.some((e) => e.includes('AllFantasy pick market'))
             ? "- Draft picks are valued at that round's price for that draft — on the AllFantasy pick market where shown above, the average dynasty market price (FantasyCalc) otherwise — and the exact slot is not known. Say so, and do not quote a slot."
-            : "- Draft picks are valued as the giving team's own pick at that round's average dynasty market price (FantasyCalc) — the exact slot is not known. Say so, and do not quote a slot.",
+            : "- Draft picks are valued at that round's average dynasty market price (FantasyCalc) — the exact slot is not known. Say so, and do not quote a slot.",
         ]
       : []),
+    ...(tradePickBasis(s) === 'format' ? ['- Use the engine’s stated draft and prospect pricing basis. The comparison does not establish the final draft order.'] : []),
     // The saved evaluation, so the answer is a record every surface can read back.
     ...(s.receiptId ? [`- Evaluation receipt: ${s.receiptId}.`] : []),
   ]
-  return lines.join('\n')
+  return lines.filter(Boolean).join('\n')
 }

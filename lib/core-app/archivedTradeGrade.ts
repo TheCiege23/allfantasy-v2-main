@@ -1,9 +1,11 @@
 import 'server-only'
 
-import { completedTradeGraderFor, gradeArchivedTradeWithInputs } from '@/lib/decision-os/trade/completedTradeGrade'
+import { archivedTradeInputs, completedTradeGraderFor, gradeArchivedTradeWithInputs } from '@/lib/decision-os/trade/completedTradeGrade'
 import {
   loadFrozenCompletedGrades,
   saveFrozenCompletedGrades,
+  sleeperTradeKey,
+  withFrozenOriginal,
   type FrozenCompletedGrade,
 } from '@/lib/decision-os/trade/frozenCompletedGrade'
 import type { GradeInputs } from '@/lib/decision-os/trade/tradeGradeInputs'
@@ -58,12 +60,13 @@ export function archivedRowFaab(t: Pick<ArchivedTradeRow, 'budgetGiven' | 'budge
 }
 
 /** A printable pick with the drafted player attached where the ledger knows it. */
-export type ArchivedPick = TradeAsset & { drafted: string | null }
+export type ArchivedPick = TradeAsset & { drafted: string | null; draftedId?: string | null; rerouted?: boolean }
 
 export type ArchivedTradeGrade = {
   grade: TradeGradeView
   picksIn: ArchivedPick[]
   picksOut: ArchivedPick[]
+  savedOriginal?: TradeGradeView
   /** What was graded, in the grader's terms — so a caller can record the grade as a receipt (Trade OS). */
   give: GradeInputs
   get: GradeInputs
@@ -89,6 +92,8 @@ export async function gradeArchivedTradeRows(args: {
   currentSeason?: number
   /** Explicit current review: return a fresh grade without reading or creating an original. */
   freezeOriginal?: boolean
+  /** Read a matched stored original alongside the current grade without creating one. */
+  includeSavedOriginal?: boolean
 }): Promise<Map<string, ArchivedTradeGrade>> {
   const out = new Map<string, ArchivedTradeGrade>()
   if (args.rows.length === 0) return out
@@ -102,14 +107,14 @@ export async function gradeArchivedTradeRows(args: {
         .map((t) => ({ sleeperLeagueId: args.platformLeagueId, transactionId: t.transactionId })),
     ),
     // Each trade's frozen original on this row, one read for the whole list (`frozenCompletedGrade.ts`).
-    args.freezeOriginal === false ? Promise.resolve(new Map<string, FrozenCompletedGrade>()) : loadFrozenCompletedGrades(args.afLeagueId, args.rows.map((t) => t.transactionId)),
+    args.freezeOriginal === false && !args.includeSavedOriginal ? Promise.resolve(new Map<string, FrozenCompletedGrade>()) : loadFrozenCompletedGrades(args.afLeagueId, args.rows.map((t) => t.transactionId)),
   ])
   const toFreeze: FrozenCompletedGrade[] = []
   const now = new Date()
 
   await Promise.all(
     args.rows.map(async (t) => {
-      const pickRef = (p: { pickSeason?: string; pickRound?: number }) => ({ season: p.pickSeason ?? null, round: p.pickRound ?? null })
+      const pickRef = (p: TradeAsset) => ({ season: p.pickSeason ?? null, round: p.pickRound ?? null, originalRosterId: p.originalRosterId })
       const drafted = draftedPickNamesForRow(
         {
           picksIn: pickAssets(t.picksReceived).map(pickRef),
@@ -117,24 +122,35 @@ export async function gradeArchivedTradeRows(args: {
           partnerRosterId: t.partnerRosterId ?? null,
         },
         ledgerSides.get(ledgerKey(args.platformLeagueId, t.transactionId)),
+        true,
       )
-      const picksIn = withDraftedNames(pickAssets(t.picksReceived), drafted?.picksIn, drafted?.idsIn)
-      const picksOut = withDraftedNames(pickAssets(t.picksGiven), drafted?.picksOut, drafted?.idsOut)
+      const withOutcome = (picks: TradeAsset[], names?: Array<string | null>, ids?: Array<string | null>, rerouted?: boolean[]): ArchivedPick[] =>
+        withDraftedNames(picks, names?.map((name, index) => rerouted?.[index] ? null : name), ids)
+          .map((pick, index) => ({ ...pick, ...(rerouted?.[index] ? { rerouted: true } : {}) }))
+      const picksIn = withOutcome(pickAssets(t.picksReceived), drafted?.picksIn, drafted?.idsIn, drafted?.reroutedIn)
+      const picksOut = withOutcome(pickAssets(t.picksGiven), drafted?.picksOut, drafted?.idsOut, drafted?.reroutedOut)
       // Priced by the Sleeper id the row keys each player by, as the live paths price him — see `sleeperPlayerInput`.
       const player = (id: string) => ({ name: args.nameOf(id), sleeperId: args.sleeperIdOf ? args.sleeperIdOf(id) : id })
-      const { grade, give, get } = await gradeArchivedTradeWithInputs(grader, {
+      const terms = {
         received: idsOf(t.playersReceived).map(player),
         gave: idsOf(t.playersGiven).map(player),
         picksIn: picksIn.map((p) => ({ ...pickRef(p), label: p.name, drafted: p.drafted, draftedId: p.draftedId })),
         picksOut: picksOut.map((p) => ({ ...pickRef(p), label: p.name, drafted: p.drafted, draftedId: p.draftedId })),
         currentSeason,
         faab: archivedRowFaab(t),
+      }
+      const { grade, give, get } = await gradeArchivedTradeWithInputs(grader, {
+        ...terms,
         original: args.freezeOriginal === false ? undefined : {
           afLeagueId: args.afLeagueId, tradeId: t.transactionId, frozen, onFreeze: (f) => toFreeze.push(f), now,
           ...(args.sleeperIdOf && t.tradeDate ? { tradeAt: t.tradeDate } : {}),
         },
       })
-      out.set(t.transactionId, { grade, picksIn, picksOut, give, get })
+      const baseline = args.includeSavedOriginal ? frozen.get(sleeperTradeKey(t.transactionId)) : undefined
+      const saved = baseline ? withFrozenOriginal({ tradeId: t.transactionId, inputs: { give, get },
+        atTradeTimeInputs: archivedTradeInputs(terms).atTradeTime, current: grade, frozen: baseline, now }).view : null
+      out.set(t.transactionId, { grade, picksIn, picksOut, give, get,
+        ...(saved?.graded && saved.frozenAt ? { savedOriginal: saved } : {}) })
     }),
   )
   if (args.freezeOriginal !== false) await saveFrozenCompletedGrades(args.afLeagueId, toFreeze)

@@ -37,8 +37,8 @@ export type CampusSport = 'football' | 'basketball'
 export function campusSport(league: C2CLeagueShape): CampusSport | null {
   const sport = String(league.sport ?? '').toUpperCase()
   if (isC2CVariant(league.leagueVariant)) return sport === 'NFL' ? 'football' : sport === 'NBA' ? 'basketball' : null
-  if (sport === 'NFL' && String(league.leagueType ?? '').trim().toLowerCase() === 'c2c') return 'football'
-  return null
+  if (String(league.leagueType ?? '').trim().toLowerCase() !== 'c2c') return null
+  return sport === 'NFL' ? 'football' : sport === 'NBA' ? 'basketball' : null
 }
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})

@@ -4,6 +4,7 @@ import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import { createFootballCombinedPickQuote } from '@/lib/decision-os/trade/footballCampusTradeValue'
 import { resolveAssets, type LeagueTradeChart } from '@/lib/trade-value-console/leagueTradePricing'
 import { createFootballCampusDraftGrader } from '@/lib/decision-os/trade/footballCampusDraftGrade'
+import { gradeSportDynastyDeal } from '@/lib/decision-os/trade/sportDynastyValue'
 import { createSportPointsGrader } from '@/lib/decision-os/trade/sportPointsGrader'
 import { validateNbaProspectRanks } from '@/lib/adp/nbaProspectRanks'
 import { gradeInputsFromNativeItems } from '@/lib/decision-os/trade/tradeGradeInputs'
@@ -13,22 +14,23 @@ import { parsePickLabel } from '@/lib/parsePickLabel'
 import { combinedDraftPickValue } from '@/lib/decision-os/trade/combinedC2CDraftValue'
 import { ANNUAL_C2C_DRAFT, annualC2CDraftSeason } from '@/lib/live-draft-engine/annualC2CDraft'
 import { draftPickGradeAsset } from '@/lib/live-draft-engine/draftPickTradeGrade'
+import { completeSpecialtyDraftOrder, savedSpecialtyDraftSlot } from '@/lib/decision-os/trade/openAnnualC2CDraft'
 import { mirrorTradeGrade } from '@/lib/decision-os/trade/tradeGrade'
 
-const mocks = vi.hoisted(() => ({ config: vi.fn(), liveDraft: vi.fn(), rosters: vi.fn(), footballBoard: vi.fn(), footballClasses: vi.fn(), devyRights: vi.fn(), devyPlayers: vi.fn() }))
+const mocks = vi.hoisted(() => ({ config: vi.fn(), liveDraft: vi.fn(), rosters: vi.fn(), footballBoard: vi.fn(), footballClasses: vi.fn(), footballDraftRates: vi.fn(), devyRights: vi.fn(), devyPlayers: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: { draftSession: { findFirst: mocks.liveDraft }, roster: { findMany: mocks.rosters }, devyRights: { findMany: mocks.devyRights }, devyPlayer: { findMany: mocks.devyPlayers } } }))
 vi.mock('@/lib/merged-devy-c2c/C2CLeagueConfig', () => ({ getC2CConfig: mocks.config }))
 vi.mock('@/lib/decision-os/trade/ncaafRedraftContext', async (load) => ({
   ...await load<typeof import('@/lib/decision-os/trade/ncaafRedraftContext')>(),
-  loadNcaafRedraftBase: mocks.footballBoard, loadNcaafClassYears: mocks.footballClasses,
+  loadNcaafRedraftBase: mocks.footballBoard, loadNcaafClassYears: mocks.footballClasses, loadNcaafCampusDraftRates: mocks.footballDraftRates,
 }))
 
 const asOf = '2026-11-01T00:00:00Z'
 const now = new Date('2026-11-07T00:00:00Z')
 const campusId = (i: number) => 'espn:ncaab:' + (100 + i)
-const ranks = Array.from({ length: 12 }, (_, i) => ({ playerId: campusId(i), name: 'College ' + i, rank: i + 1 }))
-const collegeBoard: BoardPlayer[] = ranks.map((p, i) => ({ id: 'college-' + i, name: p.name, position: 'G', aliases: [], rosterAlias: String(100 + i), perGame: 32 - i, sampleGames: 16 }))
-const proBoard: BoardPlayer[] = ranks.map((_, i) => ({ id: 'nba-' + i, name: 'Pro ' + i, position: 'G', aliases: [], perGame: 46 - i, sampleGames: 30 }))
+const ranks = Array.from({ length: 24 }, (_, i) => ({ playerId: campusId(i), name: 'College ' + i, rank: i + 1 }))
+const collegeBoard: BoardPlayer[] = ranks.map((p, i) => ({ id: 'college-' + i, name: p.name, position: 'G', aliases: [], rosterAlias: String(100 + i), perGame: 32 - i / 2, sampleGames: 16 }))
+const proBoard: BoardPlayer[] = ranks.slice(0, 12).map((_, i) => ({ id: 'nba-' + i, name: 'Pro ' + i, position: 'G', aliases: [], perGame: 46 - i, sampleGames: 30 }))
 const poolContext = (sport: 'NBA' | 'NCAAB', board: BoardPlayer[], remaining: number): SportPointsContext => ({
   sport, board, teams: 8, scoringBasis: 'league',
   replacementByPosition: new Map([['G', { name: 'Replacement', perGame: 16 }]]),
@@ -53,13 +55,35 @@ const grade = () => createSportPointsGrader({ league: native, sport: 'NBA' }, {
 
 beforeEach(() => {
   mocks.liveDraft.mockResolvedValue(null)
-  mocks.rosters.mockResolvedValue([{ playerData: { lineup_sections: { devy: ranks.map((p) => p.playerId) } } }])
+  mocks.rosters.mockResolvedValue(Array.from({ length: 8 }, (_, i) => ({
+    playerData: { lineup_sections: { devy: i === 0 ? ranks.slice(0, 12).map((p) => p.playerId) : [] } },
+  })))
+  mocks.devyRights.mockResolvedValue([])
+  const free = Array.from({ length: 14 }, (_, i) => ({ id: 'free-cfb-' + i, cfbdId: String(7000 + i), name: 'Available WR ' + i, position: 'WR',
+    recruitingStars: 4, recruitingComposite: 0.93 - i * 0.01, draftEligibleYear: 2029 }))
+  mocks.devyPlayers.mockImplementation(async (args) => args.where.classYear === 1 ? free : [])
+  mocks.footballDraftRates.mockResolvedValue(new Map(free.map((player, i) => [player.id, { perGame: 19 - i / 2, position: player.position }])))
   mocks.config.mockResolvedValue({ standingsModel: 'unified', collegeScoringSystem: 'points', mergedRookieCollegeDraft: false, collegeDraftRounds: 3, rookieDraftRounds: 3 })
+})
+
+it('uses only available ranked college players to price an NBA devy selection', () => {
+  const draft = { kind: 'pick' as const, pool: 'devy' as const, year: 2027, round: 1, roundPick: 1 }
+  const ctx = { ...nba, sport: 'NBA' as const }
+  const dynasty = nba.dynasty!
+  expect(gradeSportDynastyDeal({ give: [draft], get: [p(0)], ctx, dynasty })).toMatchObject({ graded: false, reason: expect.stringContaining('verified college draft pool') })
+  const quote = (held: Set<string>) => gradeSportDynastyDeal({ give: [draft], get: [p(0)], ctx,
+    dynasty: { ...dynasty, nbaDevyDraft: { held, orderFor: (pick) => ({ pick, teams: 8, rounds: 2, nextYear: 2027 }) } } })
+  const available = quote(new Set())
+  const reserved = quote(new Set(ranks.slice(0, 4).map((row) => row.playerId)))
+  expect(available).toMatchObject({ graded: true, basis: expect.stringContaining('NBA devy pick uses known selection #1') })
+  expect(reserved).toMatchObject({ graded: true })
+  if (available.graded && reserved.graded) expect(available.giveValue).toBeGreaterThan(reserved.giveValue)
+  expect(quote(new Set(ranks.map((row) => row.playerId)))).toMatchObject({ graded: false })
 })
 
 it('requires ranked evidence with unique qualified IDs in the active draft class', () => {
   const board = { source: 'Licensed board', publishedAt: asOf, draftYear: 2027, players: ranks }
-  expect(validateNbaProspectRanks(board, 2027, now)?.board.players).toHaveLength(12)
+  expect(validateNbaProspectRanks(board, 2027, now)?.board.players).toHaveLength(ranks.length)
   expect(validateNbaProspectRanks(board, 2027, new Date('2026-12-03'))).toBeNull()
   expect(validateNbaProspectRanks({ ...board, players: [ranks[0], ...ranks] }, 2027, now)).toBeNull()
   expect(validateNbaProspectRanks({ ...board, players: [{ ...ranks[0], playerId: '100' }, ...ranks.slice(1)] }, 2027, now)).toBeNull()
@@ -129,6 +153,15 @@ it('prices NBA picks in the stored annual draft year using its seated slots', as
   expect(loadBase).toHaveBeenCalledWith(expect.objectContaining({ sport: 'NBA', league: expect.objectContaining({ season: 2027, status: 'pre_draft' }) }))
 })
 
+it('uses the original franchise’s saved seat through a snake reversal', () => {
+  const order = completeSpecialtyDraftOrder([{ rosterId: 'a', slot: 1 }, { rosterId: 'b', slot: 2 }, { rosterId: 'c', slot: 3 }], 3)
+  const annual = { year: 2027, order, snake: true, reversalRound: 3, rounds: 4, teams: 3 }
+  const selection = { kind: 'pick' as const, year: 2027, round: 3, originalRosterId: 'a' }
+  expect(savedSpecialtyDraftSlot(selection, annual)).toMatchObject({ roundPick: 3 })
+  expect(savedSpecialtyDraftSlot({ ...selection, year: 2028 }, annual)).not.toHaveProperty('roundPick')
+  expect(completeSpecialtyDraftOrder([{ rosterId: 'a', slot: 1 }, { rosterId: 'a', slot: 2 }], 2).size).toBe(0)
+})
+
 it('quotes an exact combined slot from both pools and discounts future seasons', () => {
   const args = { pick: { kind: 'pick' as const, year: 2027, round: 1, overall: 2 }, campus: [110, 75], canton: [100, 60], teams: 4, nextDraftYear: 2027, rounds: 3 }
   expect(combinedDraftPickValue(args)).toBe(100)
@@ -183,12 +216,14 @@ it('prices a numbered NFL combined pick through the saved chart and verified fre
   mocks.config.mockResolvedValue({ standingsModel: 'unified', collegeScoringSystem: 'ppr', mergedRookieCollegeDraft: true, rookieDraftType: 'snake', collegeDraftRounds: 3, rookieDraftRounds: 3 })
   const rostered = footballBoard(12)
   mocks.devyRights.mockResolvedValue(rostered.map((p) => ({ devyPlayerId: p.rosterPlayerId })))
-  mocks.devyPlayers.mockResolvedValue(rostered.map((p) => ({ id: p.rosterPlayerId, name: p.name, position: p.position, recruitingStars: 5, recruitingComposite: 0.99, draftEligibleYear: 2029 })))
   const chart = nflChart()
   const combinedPickQuote = createFootballCombinedPickQuote(native)(chart)
   const first = { kind: 'pick' as const, draftSide: 'combined' as const, year: 2027, round: 1, overall: 1 }
   const amount = await combinedPickQuote(first)
   expect(amount).toBeGreaterThanOrEqual(1200)
+  expect(mocks.devyPlayers).toHaveBeenCalledWith(expect.objectContaining({
+    where: expect.objectContaining({ classYear: 1, lastRosterYear: 2026, id: expect.objectContaining({ notIn: expect.arrayContaining(['cfb-0']) }) }),
+  }))
   expect(await combinedPickQuote({ ...first, year: 2028 })).toBeCloseTo(amount! * 0.85)
   const inputs: Parameters<typeof resolveAssets>[1] = { effectiveSport: 'NFL', nflCtx: chart.nflCtx, waiverBudget: chart.waiverBudget, dataGaps: [], fcPlayers: chart.fcPlayers }
   expect((await resolveAssets([first], { ...inputs, combinedPickQuote })).priced[0]).toMatchObject({ type: 'pick', value: amount, name: 'Combined 2027 1st' })
@@ -201,7 +236,6 @@ it('prices NFL live annual slots in the board year even when the market projects
   mocks.config.mockResolvedValue({ standingsModel: 'unified', collegeScoringSystem: 'ppr', mergedRookieCollegeDraft: true, rookieDraftType: 'snake', collegeDraftRounds: 3, rookieDraftRounds: 2 })
   const rostered = footballBoard(12)
   mocks.devyRights.mockResolvedValue(rostered.map(p => ({ devyPlayerId: p.rosterPlayerId })))
-  mocks.devyPlayers.mockResolvedValue(rostered.map(p => ({ id: p.rosterPlayerId, name: p.name, position: p.position, recruitingStars: 5, recruitingComposite: 0.99, draftEligibleYear: 2029 })))
   const chart = { ...nflChart(), pickSlots: { draftYear: 2028, oddsByTeam: new Map(), weeksLeft: 0 } }
   const combinedPickQuote = createFootballCombinedPickQuote(native)(chart)
   const first = draftPickGradeAsset({ season: annualC2CDraftSeason(draft)!, round: 1, slot: 1, overall: 1, teamCount: 8, combined: true })

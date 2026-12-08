@@ -21,14 +21,16 @@ export const MAX_MARKET_EVIDENCE = 6
  * or the hand-set roster-need rule are left out — they are not trade evidence. A combined need reason ("you cannot fill
  * 1 TE slot…; teams short at TE paid +11%…") is split so only the measured half is quoted. PURE.
  */
-export function marketEvidenceOf(grade: { moves?: ReadonlyArray<{ name: string; reasons: readonly string[] }>; rosterFit?: { moves: ReadonlyArray<{ name: string; reasons: readonly string[] }> } | null }): string[] {
+type GradeReasons = { moves?: ReadonlyArray<{ name: string; reasons: readonly string[] }>; rosterFit?: { moves: ReadonlyArray<{ name: string; reasons: readonly string[] }> } | null }
+
+function evidenceOf(grade: GradeReasons, measured: boolean): string[] {
   const out: string[] = []
   const seen = new Set<string>()
   for (const m of [...(grade.moves ?? []), ...(grade.rosterFit?.moves ?? [])]) {
     for (const reason of m.reasons) {
       for (const part of reason.split(/;\s+/)) {
         const text = part.trim().replace(/\.$/, '')
-        if (!MEASURED.test(text)) continue
+        if (!text || MEASURED.test(text) !== measured) continue
         const line = `${m.name}: ${text}`
         if (seen.has(line)) continue
         seen.add(line)
@@ -37,5 +39,13 @@ export function marketEvidenceOf(grade: { moves?: ReadonlyArray<{ name: string; 
     }
   }
   return out.slice(0, MAX_MARKET_EVIDENCE)
+}
+
+export function marketEvidenceOf(grade: GradeReasons): string[] {
+  return evidenceOf(grade, true)
+}
+
+export function adjustmentEvidenceOf(grade: GradeReasons): string[] {
+  return evidenceOf(grade, false)
 }
 

@@ -1,6 +1,6 @@
 import { roundCostOnChart } from '@/lib/keeper/roundCostOnChart'
 import { MLB_REGULAR_SEASON_GAMES } from './mlbTeamGame'
-import type { BoardPlayer, PointsGradedSport, SportPointsContext } from './sportPointsValue'
+import { replacementForBoardPlayer, type BoardPlayer, type PointsGradedSport, type SportPointsContext } from './sportPointsValue'
 
 /**
  * The keeper option for a KEEPER league in a points sport — NBA, NHL, MLB, college basketball, soccer (owner, 2026-11-30,
@@ -46,10 +46,10 @@ export function fullSeasonValue(player: Pick<BoardPlayer, 'perGame'>, replacemen
 }
 
 /** Every board player's full-season value, highest first: the chart a keeper round is priced on. */
-export function keeperCostChart(ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition' | 'sport'>): number[] {
+export function keeperCostChart(ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition' | 'replacementSlots' | 'sport'>): number[] {
   return ctx.board
     .map((p) => {
-      const replacement = ctx.replacementByPosition.get(p.position.trim().toUpperCase())
+      const replacement = replacementForBoardPlayer(ctx, p)
       return replacement ? fullSeasonValue(p, replacement.perGame, ctx.sport) : 0
     })
     .sort((a, b) => b - a)

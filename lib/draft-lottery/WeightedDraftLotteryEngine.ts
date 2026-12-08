@@ -4,6 +4,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import type { TierOdds } from '@/lib/trade-value/pickSlotProjection'
 import type {
   WeightedLotteryConfig,
   WeightedLotteryResult,
@@ -232,6 +233,43 @@ export async function previewLotteryOdds(
         ? 'No eligible teams for lottery. Check eligibility mode and lottery team count.'
         : undefined,
   }
+}
+
+/** Project tier odds with the same draw, eligibility weights and fallback used by the actual lottery. */
+export async function projectLotteryTiers(leagueId: string, season: number, config: WeightedLotteryConfig): Promise<Map<string, TierOdds> | null> {
+  if (config.eligibilityMode === 'custom' || config.weightingMode === 'custom_weights' || config.fallbackOrder === 'manual') return null
+  const standings = await getStandingsForLottery(leagueId)
+  if (standings.length < 3 || standings.some(({ wins, losses, ties, rosterId }) => !wins && !losses && !ties || rosterId.startsWith('placeholder-'))) return null
+  const playoffTeams = await getPlayoffTeamCount(leagueId)
+  const seed = `${leagueId}:trade-pick-preview:${season}`
+  const trials = 512
+  const odds = new Map<string, TierOdds>(standings.map(({ rosterId }) => [rosterId, { early: 0, mid: 0, late: 0 }]))
+  const eligibleFor = async (rows: typeof standings) => withTankingPenalties(leagueId, buildEligibleTeamsWithOdds(
+    selectEligibleTeams(rows, config.eligibilityMode, config.lotteryTeamCount, playoffTeams), config.weightingMode))
+  // In the seeded-random tiebreak case the eligible field can change with the draw's seed.
+  // Cache repeated fields so weighting and commissioner penalties remain aligned.
+  const eligibility = new Map<string, Awaited<ReturnType<typeof eligibleFor>>>()
+  for (let index = 0; index < trials; index++) {
+    const trialSeed = `${seed}:${index}`
+    const ranked = standings.map((row) => ({ ...row }))
+    applyTiebreak(ranked, config.tiebreakMode, trialSeed)
+    const key = ranked.map(({ rosterId }) => rosterId).join(',')
+    let eligible = eligibility.get(key)
+    if (!eligible) {
+      eligible = await eligibleFor(ranked)
+      eligibility.set(key, eligible)
+      if (eligibility.size > 32) return null
+    }
+    if (!eligible.length || !eligible.some(({ weight }) => weight > 0)) return null
+    const draws = runWeightedDraw(eligible, Math.min(config.lotteryPickCount, eligible.length), trialSeed)
+    const order = buildFullSlotOrder(draws, ranked, new Set(draws.map(({ rosterId }) => rosterId)), config.fallbackOrder, playoffTeams)
+    for (const { rosterId, slot } of order) {
+      const row = odds.get(rosterId)!
+      const rank = slot - 1
+      row[rank < order.length / 3 ? 'early' : rank < order.length * 2 / 3 ? 'mid' : 'late'] += 1 / trials
+    }
+  }
+  return odds
 }
 
 /**

@@ -69,7 +69,7 @@ export type ValueBook = {
  * Slots that let a quarterback start in a SECOND lineup spot — Sleeper, ESPN (`OP`, which
  * `EspnLeagueFetchService` maps to `SUPER_FLEX`), Yahoo (`Q/W/R/T`).
  */
-const SUPERFLEX_SLOTS = new Set(['SUPER_FLEX', 'SUPERFLEX', 'SF', 'OP', 'QB/RB/WR/TE', 'QB/WR/RB/TE', 'Q/W/R/T'])
+const SUPERFLEX_SLOTS = new Set(['SUPER_FLEX', 'SUPERFLEX', 'SF', 'OP', 'SFX', 'QB/RB/WR/TE', 'QB/WR/RB/TE', 'Q/W/R/T'])
 
 /**
  * Whether a league's lineup can start two quarterbacks. PURE; exported for tests.

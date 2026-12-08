@@ -19,7 +19,8 @@ import type { PricedAsset } from '@/lib/hybrid-valuation'
 import { devyOptionValue, type DevyOptionValueArgs } from '@/lib/devy/devyOptionValue'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
 import type { TradeAssetInput, TradeConsolePlayerLine } from '@/lib/trade-value-console/types'
-import { FUTURE_DISCOUNT, pickSlotInRound } from './sportDynastyValue'
+import { FUTURE_DISCOUNT } from './sportDynastyValue'
+import { prospectDraftSlot } from './prospectDraftSlot'
 
 export const REDRAFT_PICKS_REASON =
   'Draft picks are not part of a redraft league — there is no next season for them to be used in — so a deal carrying one is not graded.'
@@ -274,6 +275,7 @@ export function applyDevyPricing(args: {
   currentSeason: number
   /** Price an unmeasured held prospect at `devyProspectFloor` (a league grade). Off: he stays unpriced. */
   prospectFloor?: boolean
+  optionScale?: number | null
 }): { lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; devyPriced: number; unmeasured: string[]; floored: string[] } {
   const lines = [...args.lines]
   const priced = [...args.priced]
@@ -290,11 +292,12 @@ export function applyDevyPricing(args: {
     if (!held) return
     const option = heldDevyOptionValue(held, args.currentSeason)
     const floor = option.value == null && args.prospectFloor ? devyProspectFloor(held, nflHeld, args.currentSeason) : null
-    const value = option.value ?? floor
-    if (value == null) {
-      unmeasured.push(option.basis)
+    const base = option.value ?? floor
+    if (base == null || args.optionScale === null) {
+      unmeasured.push(base == null ? option.basis : 'The league market lacks enough comparable players to translate this devy value to its scoring and lineup format.')
       return
     }
+    const value = Math.round(base * (args.optionScale ?? 1))
     const pa = devyPricedAsset(held.name, held.position, value)
     priced[i] = pa
     const { unpriced: _u, unpricedReason: _r, ...rest } = line
@@ -346,7 +349,7 @@ type DevyPick = Extract<TradeAssetInput, { kind: 'pick' }>
 
 /** The expected option value of the prospect a devy pick selects, or why it cannot be priced. PURE. */
 export function devyDraftPickValue(args: {
-  pick: Pick<DevyPick, 'year' | 'round' | 'overall' | 'tier'>
+  pick: Pick<DevyPick, 'year' | 'round' | 'overall' | 'roundPick' | 'tier'>
   board: readonly number[]
   teams: number | null
   /** The first devy draft not yet held — the pool on file is the one it selects from. */
@@ -360,11 +363,11 @@ export function devyDraftPickValue(args: {
   if (!Number.isInteger(pick.year) || pick.year < nextDraftYear || !Number.isInteger(pick.round) || pick.round < 1) {
     return { value: null, reason: `${label} is not a future devy pick this league can still use.` }
   }
-  const before = (pick.round - 1) * teams
-  const overall = pick.overall ?? before + pickSlotInRound(pick.tier, teams) + 1
-  if (!Number.isInteger(overall) || overall <= before || overall > before + teams) {
-    return { value: null, reason: `${label}'s slot does not fall inside its round.` }
+  const slot = prospectDraftSlot(pick, teams)
+  if (!slot) {
+    return { value: null, reason: `${label} has a slot outside its round or conflicting slot numbers.` }
   }
+  const { overall, exact } = slot
   const quote = board[overall - 1]
   if (quote == null) {
     return {
@@ -377,7 +380,7 @@ export function devyDraftPickValue(args: {
   return {
     value,
     overall,
-    basis: `A devy pick is priced as the prospect it selects: about the #${overall} of ${board.length} measured undrafted prospects in this league, option value ${Math.round(quote)}${years > 0 ? `, discounted ${years} year${years === 1 ? '' : 's'} at ${FUTURE_DISCOUNT} for the later draft` : ''} — ${value} on the same board as the prospects and players beside it.`,
+    basis: `A devy pick is priced using ${exact ? 'known' : 'estimated'} selection #${overall} of ${board.length} measured undrafted prospects in this league, option value ${Math.round(quote)}${years > 0 ? `, discounted ${years} year${years === 1 ? '' : 's'} at ${FUTURE_DISCOUNT} for the later draft` : ''} — ${value} on the same board as the prospects and players beside it.`,
   }
 }
 
@@ -395,13 +398,15 @@ export function applyDevyPickPricing(args: {
   nextDraftYear: number
   /** When set, nothing can price a devy pick in this league — each one is withheld with this reason. */
   refusal?: string | null
-}): { lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; devyPicksPriced: number; refused: string[] } {
+  draftForPick?: (pick: DevyPick) => { pick: DevyPick; teams: number | null; nextDraftYear: number; rounds?: number }
+}): { lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; devyPicksPriced: number; refused: string[]; notes: string[] } {
   const lines = [...args.lines]
   const priced = [...args.priced]
   const refused: string[] = []
+  const notes: string[] = []
   let devyPicksPriced = 0
   const isDevyPick = (a: TradeAssetInput | undefined): a is DevyPick => a?.kind === 'pick' && a.pool === 'devy'
-  if (!args.inputs.some(isDevyPick)) return { lines, priced, devyPicksPriced, refused }
+  if (!args.inputs.some(isDevyPick)) return { lines, priced, devyPicksPriced, refused, notes }
 
   const withhold = (i: number, reason: string) => {
     const line = lines[i]!
@@ -416,7 +421,7 @@ export function applyDevyPickPricing(args: {
     lines.forEach((_, i) => {
       if (priced[i]?.type === 'pick') withhold(i, 'A devy-draft pick could not be matched to its line, so no pick in this deal is priced on the wrong draft.')
     })
-    return { lines, priced, devyPicksPriced, refused }
+    return { lines, priced, devyPicksPriced, refused, notes }
   }
 
   args.inputs.forEach((input, i) => {
@@ -425,7 +430,12 @@ export function applyDevyPickPricing(args: {
       withhold(i, args.refusal)
       return
     }
-    const quote = devyDraftPickValue({ pick: input, board: args.board, teams: args.teams, nextDraftYear: args.nextDraftYear })
+    const draft = args.draftForPick?.(input) ?? { pick: input, teams: args.teams, nextDraftYear: args.nextDraftYear }
+    if (draft.rounds != null && input.round > draft.rounds) {
+      withhold(i, 'This devy pick is outside the league’s configured draft rounds.')
+      return
+    }
+    const quote = devyDraftPickValue({ ...draft, board: args.board })
     if (quote.value == null) {
       withhold(i, quote.reason)
       return
@@ -446,6 +456,7 @@ export function applyDevyPickPricing(args: {
       source: 'devy-option',
     }
     devyPicksPriced += 1
+    notes.push(quote.basis)
   })
-  return { lines, priced, devyPicksPriced, refused }
+  return { lines, priced, devyPicksPriced, refused, notes }
 }
