@@ -98,7 +98,10 @@ describe('CommsDrawer — adopted behaviour', () => {
     fireEvent.click(screen.getByRole('tab', { name: /League/ }))
     fireEvent.change(screen.getByLabelText('League scope'), { target: { value: 'l0' } })
     // 🛑 It said "publicly", and nothing ever posted the answer to league chat. It says what is true.
-    expect(screen.getByRole('button', { name: /ask chimmy about this league/i })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /add a gif, poll, photo/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ask Chimmy' }))
+    expect(screen.getByPlaceholderText('Ask Chimmy about this league…')).toBeTruthy()
+    expect(screen.getByText(/Only you see this answer/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /publicly/i })).toBeNull()
   })
 })

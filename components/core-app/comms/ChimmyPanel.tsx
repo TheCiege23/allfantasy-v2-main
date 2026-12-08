@@ -1220,7 +1220,9 @@ export function ChimmyPanel({
           </summary>
           <div className="af-cm-option-body">
             <p className="af-cm-option-note">
-              {t('Ask about another league by naming it in your question.')}
+              {scope
+                  ? t('Answers default to {league}. Name another league in your question to ask about it.').replace('{league}', scope.name)
+                  : t('Ask about a league by name, or pick it above.')}
             </p>
             {!publicMode && connectedMembers.length > 1 ? (
               <fieldset className="af-cm-franchise-scope">
@@ -1684,7 +1686,7 @@ export function ChimmyPanel({
           onKeyDown={e => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); setEmojiOpen(false); send(draft) }
           }}
-          placeholder={t(publicMode ? 'Ask the league, or @chimmy…' : 'Ask Chimmy…')}
+          placeholder={t(publicMode ? 'Ask Chimmy about this league…' : 'Ask Chimmy…')}
           aria-label={t('Message')}
           /*
            * NOT disabled while Chimmy answers: disabling the box dropped the phone keyboard on every

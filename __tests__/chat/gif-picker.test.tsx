@@ -32,6 +32,30 @@ describe('GIF picker', () => {
     expect(onSelect).toHaveBeenCalledWith(cheer)
   })
 
+  it('starts at the first page when returning to a previously expanded category', async () => {
+    const fetchMock = vi.fn((input: string) => {
+      const q = new URL(input, 'https://allfantasy.test').searchParams
+      const category = q.get('category') ?? 'all'
+      const offset = Number(q.get('offset'))
+      const count = category === 'all' ? 24 : 1
+      const gifs = Array.from({ length: count }, (_, i) => {
+        const id = category + '-' + (offset + i)
+        return { ...cheer, id, giphyId: id, title: id }
+      })
+      return Promise.resolve(json({ gifs, total: category === 'all' ? 48 : 1 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<GifPicker onClose={vi.fn()} onSelect={vi.fn()} />)
+    await screen.findByRole('button', { name: 'all-0', exact: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await screen.findByRole('button', { name: 'all-24', exact: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Sports' }))
+    await screen.findByRole('button', { name: 'sports-0', exact: true })
+    fireEvent.click(screen.getByRole('button', { name: 'All', exact: true }))
+    expect(await screen.findByRole('button', { name: 'all-0', exact: true })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'all-24', exact: true })).toBeNull()
+  })
+
   it('does not append the same live batch, and ignores a response from a replaced search', async () => {
     let finishOld!: (response: Response) => void
     const old = new Promise<Response>(resolve => { finishOld = resolve })

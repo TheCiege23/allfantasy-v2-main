@@ -403,6 +403,10 @@ function DiscordPanel({
    * link without ever adding the bot — so it is checked before "is the bot configured".
    */
   const channel = status?.channel
+  const leagueName = scope?.name ?? t('League')
+  const heading = channel?.channelName
+    ? '#' + channel.channelName
+    : status?.inviteUrl || channel ? leagueName : t('No Discord yet for {league}').replace('{league}', leagueName)
   const managementHref = '/core/discord?league=' + encodeURIComponent(scopeId ?? '')
   const outbound = status?.botConfigured && channel?.syncEnabled && channel.syncOutbound
   const inbound = status?.botConfigured && channel?.syncEnabled && channel.syncInbound && status.inboundAvailable
@@ -454,8 +458,12 @@ function DiscordPanel({
       <div className="af-cm-empty af-cm-empty--grow">
         {!scopeId ? (
           <>
-            <p className="af-cm-empty-t">{t('Choose a league to find its Discord.')}</p>
-            {leagues.length === 0 ? <Link href="/import" className="af-cm-linkbtn">{t('Import a league')}</Link> : null}
+            <p className="af-cm-empty-t">{t('Give your league its own Discord')}</p>
+            {leagues.length === 0 ? (
+              <Link href="/import" className="af-cm-linkbtn af-cm-primary-action">{t('Add a league first')}</Link>
+            ) : (
+              <p className="af-cm-empty-b">{t('Choose a league to find its Discord.')}</p>
+            )}
           </>
         ) : loading || (!status && !error) ? (
           <p className="af-cm-empty-t" role="status">{t('Checking Discord…')}</p>
@@ -468,7 +476,7 @@ function DiscordPanel({
           </>
         ) : (
           <>
-            <p className="af-cm-empty-t">{channel?.channelName ? '#' + channel.channelName : scope?.name ?? 'Discord'}</p>
+            <p className="af-cm-empty-t">{heading}</p>
             {channel?.guildName ? <p className="af-cm-empty-b">{channel.guildName}</p> : null}
             {channel ? (
               <a href={channel.channelUrl} target="_blank" rel="noopener noreferrer" className="af-cm-linkbtn af-cm-primary-action">
@@ -480,9 +488,7 @@ function DiscordPanel({
               </a>
             ) : status?.isCommissioner ? (
               <Link href={managementHref} className="af-cm-linkbtn af-cm-primary-action">{t('Set up Discord')}</Link>
-            ) : (
-              <p className="af-cm-empty-b">{t('Your league has no Discord connection yet.')}</p>
-            )}
+            ) : null}
             {channel && status?.missingPermissions?.length ? (
               <p className="af-cm-empty-b af-cm-warn">
                 {t(status.isCommissioner ? 'Reconnect the bot in Manage Discord.' : 'Ask your commissioner to reconnect Discord.')}

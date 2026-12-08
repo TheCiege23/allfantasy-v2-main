@@ -115,6 +115,10 @@ export function GifPicker({ onSelect, onClose }: GifPickerProps) {
   const isLoading = loading || isSearching || (!activeResults && !activeFailure)
 
   useEffect(() => {
+    setCursor((current) => current.key === key ? current : { key, page: 0 })
+  }, [key])
+
+  useEffect(() => {
     const request = new AbortController()
     const pageSize = 24
     const offset = page * pageSize

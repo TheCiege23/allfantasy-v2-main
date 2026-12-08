@@ -296,7 +296,7 @@ describe('the drawer’s Discord tab', () => {
 
   it('no invite stored: the member is told plainly, with no link to follow', async () => {
     openDrawer({ botConfigured: true, isCommissioner: false, missingPermissions: null, inviteUrl: null, channel: null })
-    expect(await screen.findByText('Your league has no Discord connection yet.')).toBeTruthy()
+    expect(await screen.findByText('No Discord yet for Sunday Squad')).toBeTruthy()
     expect(screen.queryByRole('link', { name: /join/i })).toBeNull()
   })
 })
