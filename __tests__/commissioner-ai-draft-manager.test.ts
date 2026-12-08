@@ -62,7 +62,7 @@ describe('commissioner-ai-draft-manager', () => {
   it('canAiProposeTrade blocks AI→AI when blockAiToAi is true', () => {
     const blob = parseCommissionerAiManagers({
       assignments: [assignment('a'), assignment('b')],
-      tradeRules: { ...DEFAULT_TRADE_RULES, blockAiToAi: true },
+      tradeRules: { ...DEFAULT_TRADE_RULES, npcDraftTradingEnabled: true, blockAiToAi: true },
     })
     const r = canAiProposeTrade({
       blob,
@@ -77,7 +77,7 @@ describe('commissioner-ai-draft-manager', () => {
   it('canAiProposeTrade allows human receiver when AI proposes', () => {
     const blob = parseCommissionerAiManagers({
       assignments: [assignment('a')],
-      tradeRules: DEFAULT_TRADE_RULES,
+      tradeRules: { ...DEFAULT_TRADE_RULES, npcDraftTradingEnabled: true },
     })
     const r = canAiProposeTrade({
       blob,
@@ -88,11 +88,24 @@ describe('commissioner-ai-draft-manager', () => {
     expect(r.allowed).toBe(true)
   })
 
+  it('requires an explicit opt-in on an existing draft with no enabled flag', () => {
+    const blob = parseCommissionerAiManagers({
+      assignments: [assignment('a')],
+      tradeRules: DEFAULT_TRADE_RULES,
+    })
+    expect(canAiProposeTrade({
+      blob, proposerRosterId: 'a', receiverRosterId: 'human', now: new Date(),
+    })).toMatchObject({ allowed: false, reason: 'Chimmy draft trading is disabled.' })
+    expect(canAiProposeTrade({
+      blob, proposerRosterId: 'human', receiverRosterId: 'a', now: new Date(),
+    }).allowed).toBe(true)
+  })
+
   it('canAiProposeTrade respects cooldown', () => {
     const t0 = new Date('2026-01-01T12:00:00Z')
     const blob = parseCommissionerAiManagers({
       assignments: [assignment('a')],
-      tradeRules: { ...DEFAULT_TRADE_RULES, proposalCooldownSeconds: 60 },
+      tradeRules: { ...DEFAULT_TRADE_RULES, npcDraftTradingEnabled: true, proposalCooldownSeconds: 60 },
       _meta: {
         lastOutboundProposalAtByRosterId: { a: t0.toISOString() },
       },

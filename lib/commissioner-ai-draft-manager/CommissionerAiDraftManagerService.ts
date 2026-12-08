@@ -152,6 +152,7 @@ export function canAiProposeTrade(params: {
   const b = normalizeBlob(params.blob)
   const rules = { ...DEFAULT_TRADE_RULES, ...b.tradeRules }
   if (!isRosterAiControlled(b, params.proposerRosterId)) return { allowed: true }
+  if (rules.npcDraftTradingEnabled !== true) return { allowed: false, reason: 'Chimmy draft trading is disabled.' }
   if (rules.blockAiToAi && isRosterAiControlled(b, params.receiverRosterId)) {
     return { allowed: false, reason: 'Chimmy teams cannot trade pick proposals with each other.' }
   }

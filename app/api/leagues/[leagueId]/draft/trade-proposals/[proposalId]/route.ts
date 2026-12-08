@@ -7,9 +7,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft, getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
-import { appendDraftPickTrades, type DraftPickTradeSessionView } from '@/lib/live-draft-engine/DraftPickTradeService'
-import { resolvePickOwner } from '@/lib/live-draft-engine/PickOwnershipResolver'
-import { resolveOverallForRoundSlot } from '@/lib/live-draft-engine/draftPickTradeInventory'
+import { appendDraftPickTrades } from '@/lib/live-draft-engine/DraftPickTradeService'
+import { validateAcceptAgainstSession } from '@/lib/live-draft-engine/validateDraftTradeAccept'
 import { buildSessionSnapshot } from '@/lib/live-draft-engine/DraftSessionService'
 import { onTradeReaction } from '@/lib/commentary-engine'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
@@ -94,14 +93,12 @@ export async function POST(
     const appendResult = await appendDraftPickTrades(leagueId, newTrades as any, {
       sessionId: proposal.sessionId,
       validate: (s) => validateAcceptAgainstSession(proposal, s),
+      settleProposal: { proposalId, responsePayload: { accepted: true } },
     })
     if (!appendResult.success) {
       return NextResponse.json({ error: appendResult.error ?? 'Failed to record trade' }, { status: 400 })
     }
-    await (prisma as any).draftPickTradeProposal.update({
-      where: { id: proposalId },
-      data: { status: 'accepted', respondedAt: new Date(), responsePayload: { accepted: true }, updatedAt: new Date() },
-    })
+
     void emitAcceptedTradeCommentary({
       leagueId,
       proposerName: proposal.proposerName,
@@ -136,20 +133,22 @@ export async function POST(
 
   if (action === 'reject') {
     const reason = body.reason ?? body.declineReason ?? null
-    await (prisma as any).draftPickTradeProposal.update({
-      where: { id: proposalId },
+    const settled = await prisma.draftPickTradeProposal.updateMany({
+      where: { id: proposalId, status: 'pending' },
       data: { status: 'rejected', respondedAt: new Date(), responsePayload: { reason }, updatedAt: new Date() },
     })
+    if (!settled.count) return NextResponse.json({ error: 'Proposal already settled' }, { status: 409 })
     queueTradeStatusInDm({ source: 'draft_pick', tradeId: proposalId, status: 'rejected', actorUserId: userId })
     return NextResponse.json({ ok: true, action: 'rejected' })
   }
 
   if (action === 'counter') {
     const counterPayload = body.counterPayload ?? body.counter ?? {}
-    await (prisma as any).draftPickTradeProposal.update({
-      where: { id: proposalId },
+    const settled = await prisma.draftPickTradeProposal.updateMany({
+      where: { id: proposalId, status: 'pending' },
       data: { status: 'countered', respondedAt: new Date(), responsePayload: counterPayload, updatedAt: new Date() },
     })
+    if (!settled.count) return NextResponse.json({ error: 'Proposal already settled' }, { status: 409 })
     return NextResponse.json({ ok: true, action: 'countered' })
   }
 
@@ -185,8 +184,8 @@ export async function DELETE(
     return NextResponse.json({ error: 'Only the proposing manager can withdraw this offer' }, { status: 403 })
   }
 
-  await (prisma as any).draftPickTradeProposal.update({
-    where: { id: proposalId },
+  const settled = await prisma.draftPickTradeProposal.updateMany({
+    where: { id: proposalId, status: 'pending' },
     data: {
       status: 'cancelled',
       respondedAt: new Date(),
@@ -195,6 +194,7 @@ export async function DELETE(
     },
   })
 
+  if (!settled.count) return NextResponse.json({ error: 'Proposal already settled' }, { status: 409 })
   queueTradeStatusInDm({ source: 'draft_pick', tradeId: proposalId, status: 'cancelled', actorUserId: userId })
   return NextResponse.json({ ok: true, action: 'cancelled' })
 }
@@ -234,44 +234,4 @@ async function emitAcceptedTradeCommentary(input: {
   } catch {
     // non-fatal
   }
-}
-
-/**
- * The same checks the propose route makes, re-run against the session as it stands at accept time:
- * a pending offer can outlive its picks (made, or traded away elsewhere) and the draft itself.
- */
-function validateAcceptAgainstSession(
-  proposal: {
-    proposerRosterId: string
-    receiverRosterId: string
-    giveRound: number
-    giveSlot: number
-    receiveRound: number
-    receiveSlot: number
-  },
-  s: DraftPickTradeSessionView
-): string | null {
-  if (s.status !== 'in_progress') return 'The draft is no longer in progress.'
-  const giveOwner = resolvePickOwner(proposal.giveRound, proposal.giveSlot, s.slotOrder, s.tradedPicks)
-  const receiveOwner = resolvePickOwner(proposal.receiveRound, proposal.receiveSlot, s.slotOrder, s.tradedPicks)
-  if (!giveOwner || giveOwner.rosterId !== proposal.proposerRosterId) {
-    return 'The offered pick is no longer owned by the proposing manager.'
-  }
-  if (!receiveOwner || receiveOwner.rosterId !== proposal.receiverRosterId) {
-    return 'You no longer own the requested pick.'
-  }
-  const overallFor = (round: number, slot: number) =>
-    resolveOverallForRoundSlot({
-      round,
-      slot,
-      teamCount: s.teamCount,
-      draftType: s.draftType as 'snake' | 'linear' | 'auction',
-      thirdRoundReversal: s.thirdRoundReversal, reversalRound: s?.reversalRound ?? null,
-    })
-  const giveOverall = overallFor(proposal.giveRound, proposal.giveSlot)
-  const receiveOverall = overallFor(proposal.receiveRound, proposal.receiveSlot)
-  if ((giveOverall != null && s.draftedOveralls.has(giveOverall)) || (receiveOverall != null && s.draftedOveralls.has(receiveOverall))) {
-    return 'One of these picks has already been made.'
-  }
-  return null
 }

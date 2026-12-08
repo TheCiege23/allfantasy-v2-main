@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   status: vi.fn(),
   proposal: null as Record<string, unknown> | null,
   draftProposal: null as Record<string, unknown> | null,
+  updateDraftProposal: vi.fn(),
   myRosterId: 'r-receiver',
   isCommish: false,
 }))
@@ -89,6 +90,7 @@ vi.mock('@/lib/prisma', () => {
       draftPickTradeProposal: {
         findFirst: async () => h.draftProposal,
         update: async () => ({}),
+        updateMany: h.updateDraftProposal,
       },
       draftSession: { findUnique: async () => ({ id: 's1', tradedPicks: [], slotOrder: [] }) },
       leagueTeam: { findFirst: async () => ({ isCommissioner: true }), findMany: async () => [] },
@@ -120,6 +122,7 @@ async function vote(body: Record<string, unknown>) {
 
 beforeEach(() => {
   h.status.mockReset()
+  h.updateDraftProposal.mockReset().mockResolvedValue({ count: 1 })
   h.userId = 'u-receiver'
   h.isCommish = false
   h.proposal = pendingRedraft()
@@ -232,6 +235,15 @@ describe('draft-pick trades — every answer posts under the offer card', () => 
 
   it('a counter posts nothing: the draft room stores it as a flag, with no new offer to point "below" at', async () => {
     expect((await respond('counter')).status).toBe(200)
+    expect(h.status).not.toHaveBeenCalled()
+  })
+
+  it('does not post a decline after another decision settled the same offer', async () => {
+    h.updateDraftProposal.mockResolvedValueOnce({ count: 0 })
+    expect((await respond('reject')).status).toBe(409)
+    expect(h.updateDraftProposal).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'dp-1', status: 'pending' },
+    }))
     expect(h.status).not.toHaveBeenCalled()
   })
 

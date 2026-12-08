@@ -40,7 +40,7 @@ export async function readLeagueMockHistory(leagueId: string, userId: string, in
   }
 }
 
-async function readMockNews(sport: string, now = new Date()) {
+export async function readMockNews(sport: string, now = new Date()) {
   const articles = await prisma.playerNewsRecord.findMany({
     where: { sport: { equals: sport, mode: 'insensitive' }, fantasyRelevant: true,
       publishedAt: { gt: new Date(now.getTime() - 7 * 86_400_000), lte: now } },

@@ -68,7 +68,7 @@ describe('what a league mock is told about its league', () => {
   })
 
   it('both league-mock paths (native and imported) attach it', () => {
-    const route = src('app/api/mock-draft/route.ts')
+    const route = src('lib/mock-draft/readLeagueMockPreview.ts')
     expect(route).toContain('Object.assign(nativeLeague, await leagueMockRoomFacts(nativeLeague.leagueId, nativeLeague))')
     expect(route).toContain('const roomFacts = await leagueMockRoomFacts(league?.id, { draftType, rounds, teamCount })')
     expect(route).toContain('...roomFacts,')

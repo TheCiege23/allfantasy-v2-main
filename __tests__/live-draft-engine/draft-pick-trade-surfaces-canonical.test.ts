@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   createGrader: vi.fn(),
   session: null as any,
   prisma: {
-    draftPickTradeProposal: { findFirst: vi.fn(), update: vi.fn() },
+    draftPickTradeProposal: { findFirst: vi.fn(), updateMany: vi.fn() },
     // The startup/redraft board read (`loadLiveDraftBoard`). Unset: the read throws and the board is absent.
     draftSession: { findFirst: vi.fn() },
     aiManagerAuditLog: { create: vi.fn() },
@@ -44,6 +44,7 @@ vi.mock('@/lib/live-draft-engine/DraftSessionService', () => ({
 }))
 vi.mock('@/lib/draft-defaults/DraftUISettingsResolver', () => ({ getDraftUISettingsForLeague: vi.fn(async () => ({ pickTradeEnabled: true })) }))
 vi.mock('@/lib/tournament-mode/safety', () => ({ isDraftPickTradingAllowedForLeague: vi.fn(async () => true) }))
+vi.mock('@/lib/trade-deadline/tradeDeadlineWindow', () => ({ tradeDeadlineRefusal: vi.fn(async () => null) }))
 vi.mock('@/lib/openai-client', () => ({ openaiChatJson: vi.fn(), parseJsonContentFromChatCompletion: vi.fn() }))
 vi.mock('@/lib/provider-config', () => ({ getProviderStatus: () => ({ anyAi: false }) }))
 vi.mock('@/lib/subscription/EntitlementResolver', () => ({
@@ -57,7 +58,8 @@ vi.mock('@/lib/draft/getCanonicalDraftState', () => ({ getCanonicalDraftState: v
 vi.mock('@/lib/decision-os/trade/surfaceShadow', () => ({ recordTradeSurfaceShadow: h.shadow }))
 vi.mock('@/lib/live-draft-engine/DraftPickTradeService', () => ({ appendDraftPickTrades: h.appendDraftPickTrades }))
 vi.mock('@/lib/commissioner-ai-draft-manager/CommissionerAiDraftManagerService', () => ({
-  parseCommissionerAiManagers: () => ({ assignments: [], tradeRules: {} }),
+  parseCommissionerAiManagers: (raw: unknown) => ({ assignments: [],
+    tradeRules: { npcDraftTradingEnabled: raw !== 'disabled', allowInbound: true, acceptConfidenceMin: 0.58 } }),
   getAssignmentForRoster: (_b: unknown, rosterId: string) => (rosterId === 'rb' ? { rosterId, active: true } : null),
 }))
 
@@ -176,7 +178,7 @@ describe('trade-builder/suggestions', () => {
 
 describe('commissioner AI manager auto-answer', () => {
   const proposal = (session: Record<string, unknown>) => ({
-    id: 'p1', status: 'pending', proposerRosterId: 'ra', receiverRosterId: 'rb', proposerName: 'Alpha',
+    id: 'p1', sessionId: 's1', status: 'pending', proposerRosterId: 'ra', receiverRosterId: 'rb', proposerName: 'Alpha',
     // Alpha offers 2.02 (#7) for Beta's 1.02 (#2): Beta (the AI) would move BACK five picks.
     giveRound: 2, giveSlot: 2, receiveRound: 1, receiveSlot: 2,
     giveOriginalRosterId: 'rb', receiveOriginalRosterId: 'rb',
@@ -190,21 +192,34 @@ describe('commissioner AI manager auto-answer', () => {
     await autoRespond('L', 'p1')
     // The AI's side: it gives 1.02 and gets 2.02.
     expect(h.grade.mock.calls[0][0].give[0]).toMatchObject({ round: 1, roundPick: 2 })
-    expect(h.prisma.draftPickTradeProposal.update.mock.calls.at(-1)[0].data.status).toBe('accepted')
+    expect(h.appendDraftPickTrades).toHaveBeenCalledWith('L', expect.any(Array), expect.objectContaining({
+      sessionId: 's1', settleProposal: expect.objectContaining({ proposalId: 'p1' }), validate: expect.any(Function),
+    }))
+    expect(h.prisma.draftPickTradeProposal.updateMany).not.toHaveBeenCalled()
   })
 
   it('rejects when the grade says decline', async () => {
     h.prisma.draftPickTradeProposal.findFirst.mockResolvedValue(proposal({}))
+    h.prisma.draftSession.findFirst.mockResolvedValue({ id: 's1' })
+    h.prisma.draftPickTradeProposal.updateMany.mockResolvedValue({ count: 1 })
     h.grade.mockResolvedValue(view('decline', 'F', 'A', 6000, 1000))
     await autoRespond('L', 'p1')
-    expect(h.prisma.draftPickTradeProposal.update.mock.calls[0][0].data.status).toBe('rejected')
+    expect(h.prisma.draftPickTradeProposal.updateMany.mock.calls[0][0].data.status).toBe('rejected')
     expect(h.appendDraftPickTrades).not.toHaveBeenCalled()
+  })
+
+  it('leaves offers pending when the commissioner has switched draft trading off', async () => {
+    h.prisma.draftPickTradeProposal.findFirst.mockResolvedValue(proposal({ commissionerAiManagers: 'disabled' }))
+    await autoRespond('L', 'p1')
+    expect(h.grade).not.toHaveBeenCalled()
+    expect(h.appendDraftPickTrades).not.toHaveBeenCalled()
+    expect(h.prisma.draftPickTradeProposal.updateMany).not.toHaveBeenCalled()
   })
 
   it('leaves an UNGRADED offer pending for the commissioner — no accept, no reject', async () => {
     h.prisma.draftPickTradeProposal.findFirst.mockResolvedValue(proposal({ draftModeLabel: 'startup', playerPool: 'all' }))
     await autoRespond('L', 'p1')
-    expect(h.prisma.draftPickTradeProposal.update).not.toHaveBeenCalled()
+    expect(h.prisma.draftPickTradeProposal.updateMany).not.toHaveBeenCalled()
     expect(h.appendDraftPickTrades).not.toHaveBeenCalled()
   })
 })
@@ -217,7 +232,7 @@ describe('startup/redraft drafts: priced from the draft’s own board (2026-11-2
     h.createGrader.mockResolvedValue({ grade: h.grade, pricesDraftBoard: true })
   })
   const proposal = {
-    id: 'p1', status: 'pending', proposerRosterId: 'ra', receiverRosterId: 'rb', proposerName: 'Alpha',
+    id: 'p1', sessionId: 's1', status: 'pending', proposerRosterId: 'ra', receiverRosterId: 'rb', proposerName: 'Alpha',
     giveRound: 2, giveSlot: 2, receiveRound: 1, receiveSlot: 2,
     giveOriginalRosterId: 'rb', receiveOriginalRosterId: 'rb',
     session: { ...rookieSession(), ...STARTUP },
@@ -234,15 +249,19 @@ describe('startup/redraft drafts: priced from the draft’s own board (2026-11-2
     expect(call.get[0]).toMatchObject({ liveBoardOverall: 7 })
     expect(call.draftBoard).toMatchObject({ openOveralls: Array.from({ length: 15 }, (_, i) => i + 2), expected: null, drafted: { names: ['Top Guy'] } })
     expect(h.prisma.draftSession.findFirst.mock.calls[0][0].where).toEqual({ id: 's1', leagueId: 'L' })
-    expect(h.prisma.draftPickTradeProposal.update.mock.calls.at(-1)[0].data.status).toBe('accepted')
+    expect(h.appendDraftPickTrades).toHaveBeenCalledWith('L', expect.any(Array), expect.objectContaining({
+      sessionId: 's1', settleProposal: expect.objectContaining({ proposalId: 'p1' }), validate: expect.any(Function),
+    }))
+    expect(h.prisma.draftPickTradeProposal.updateMany).not.toHaveBeenCalled()
 
     vi.clearAllMocks()
     h.prisma.draftSession.findFirst.mockResolvedValue(boardRow)
     h.createGrader.mockResolvedValue({ grade: h.grade, pricesDraftBoard: true })
     h.prisma.draftPickTradeProposal.findFirst.mockResolvedValue(proposal)
+    h.prisma.draftPickTradeProposal.updateMany.mockResolvedValue({ count: 1 })
     h.grade.mockResolvedValueOnce(view('decline', 'F', 'A', 6000, 1000))
     await autoRespond('L', 'p1')
-    expect(h.prisma.draftPickTradeProposal.update.mock.calls[0][0].data.status).toBe('rejected')
+    expect(h.prisma.draftPickTradeProposal.updateMany.mock.calls[0][0].data.status).toBe('rejected')
   })
 
   it('the orphan manager acts on a startup grade instead of holding', async () => {
@@ -260,7 +279,7 @@ describe('startup/redraft drafts: priced from the draft’s own board (2026-11-2
     h.prisma.draftSession.findFirst.mockResolvedValue(null)
     h.prisma.draftPickTradeProposal.findFirst.mockResolvedValue(proposal)
     await autoRespond('L', 'p1')
-    expect(h.prisma.draftPickTradeProposal.update).not.toHaveBeenCalled()
+    expect(h.prisma.draftPickTradeProposal.updateMany).not.toHaveBeenCalled()
     expect(h.grade).not.toHaveBeenCalled()
   })
 })

@@ -14,6 +14,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { detectPublicSportsEvent, type PublicSportsEvent } from '@/lib/ai/publicSportsEvents'
 import { isScopedRosterReviewQuestion } from '@/lib/chimmy/rosterReviewIntent'
 import { resolveChimmyIntentRoute } from '@/lib/ai/chimmyIntentRouter'
 import { buildNflPrimetimeAnswer, hasNflPrimetimeName } from '@/lib/chimmy/nflPrimetimeScore'
@@ -29,6 +30,8 @@ import { getFantasyCalcValuesDbFirst } from '@/lib/fantasycalc-db'
 import { looksLikeTradeTargetQuestion, namesBothSidesOfTrade } from '@/lib/chimmy/tradeTargetQuestion'
 import { getEnrichedNewsFeed } from '@/lib/fantasy-news-aggregator/FantasyNewsAggregatorService'
 import { listInjuryFacts } from '@/lib/injuries/injuryReadPort'
+import { buildStoredInjuryAnswer, parseStoredInjuryQuestion } from '@/lib/chimmy/storedInjuryHistory'
+import { NFL_TEAMS } from '@/lib/sports-data-gateway/teamIdentity'
 import { getCachedGameWeather } from '@/lib/weather/weatherService'
 import { resolveLanguage } from '@/lib/i18n/constants'
 import { getFantasyDayWindowUTC } from '@/lib/time-engine/windows'
@@ -423,6 +426,49 @@ function resolveSportFromMessage(message: string): string | null {
     if (item.pattern.test(message)) return item.sport
   }
   return null
+}
+
+function namedNflTeams(message: string, sport: string | null) {
+  if (sport && sport !== 'NFL') return []
+  const words = ' ' + message.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' '
+  return NFL_TEAMS.filter((team) => {
+    const fullName = [team.city, team.currentName].join(' ').toLowerCase()
+    if (words.includes(' ' + fullName + ' ')) return true
+    // A nickname such as Giants or Cardinals needs the sport context to resolve it.
+    return sport === 'NFL' && words.includes(' ' + team.currentName.toLowerCase() + ' ')
+  })
+}
+
+export function getPublicSportsEvent(message: string): PublicSportsEvent | null {
+  return detectPublicSportsEvent(message, () => {
+    const sport = resolveSportFromMessage(message)
+    return Boolean(resolveTeamAlias(message, sport)) || namedNflTeams(message, sport).length === 1
+  })
+}
+
+async function buildHistoricalNflCoachAnswer(message: string, locale: string): Promise<string | null> {
+  // These records contain seasons rather than appointments by date or individual game assignments.
+  if (!/^(?:\s*[¿?])?\s*(?:who (?:was|were)|qui[eé]n(?:es)? (?:fue|era|fueron|eran))\b/i.test(message)) return null
+  if (/\b(?:then|replaced|hired|fired|appointed|interim|week|game|playoffs|first|last|start|end|before|after|today|now|semana|partido|interino|primero|contratado|despedido|hoy|actualmente)\b|\b\d{4}-\d{1,2}\b/i.test(message)) return null
+  const seasons = [...new Set(message.match(/\b(?:19|20)\d{2}\b/g))]
+  const season = Number(seasons[0])
+  if (seasons.length !== 1 || season >= new Date().getUTCFullYear() || !/\b(?:in|during|en) (?:the |la temporada )?(?:19|20)\d{2}\b|\b(?:19|20)\d{2} (?:NFL )?season\b/i.test(message)) return null
+  const [team, another] = namedNflTeams(message, resolveSportFromMessage(message))
+  if (!team || another) return null
+
+  // The nflverse ingest stores the relocated Rams franchise as LA.
+  const teamId = team.currentAbbreviation === 'LAR' ? 'LA' : team.currentAbbreviation
+  const rows = await prisma.coachStint.findMany({
+    where: { teamId, season, role: 'HC', source: 'NFLVERSE', sourceConfidence: 'HIGH' },
+    select: { teamRaw: true, coach: { select: { fullName: true } } },
+    orderBy: { coach: { fullName: 'asc' } },
+  }).catch(() => [])
+  const names = [...new Set(rows.map(({ coach }) => coach.fullName))]
+  if (!names.length) return null
+  const label = team.currentName + ' (' + [...new Set(rows.map((row) => row.teamRaw))].sort().join(', ') + ')'
+  return locale === 'es'
+    ? label + ' · temporada NFL ' + season + '\nEntrenadores principales registrados: ' + names.join(', ') + '.\nFuente: registros de partidos de nflverse. La ficha muestra la temporada completa y no incluye fechas de nombramiento.'
+    : label + ' · ' + season + ' NFL season\nRecorded head coaches: ' + names.join(', ') + '.\nSource: nflverse game records. The records identify the season and do not give appointment dates.'
 }
 
 function resolveTeamAlias(message: string, sport: string | null): { canonical: string; aliases: string[] } | null {
@@ -1231,7 +1277,7 @@ function buildUnsupportedLiveWorldCupAnswer(locale?: string): string {
  */
 export type DeterministicResult =
   | { kind: 'answer'; text: string }
-  | { kind: 'refusal'; text: string }
+  | { kind: 'refusal'; text: string; publicEvent?: PublicSportsEvent }
 
 /**
  * Check whether the message can be answered deterministically.
@@ -1258,10 +1304,27 @@ export async function tryDeterministicAnswerDetailed(
   leagueId?: string | null,
   /** Whether the caller named a league, regardless of whether they may read it. */
   leagueRequested: boolean = leagueId != null,
+  publicEvent = getPublicSportsEvent(message),
 ): Promise<DeterministicResult | null> {
   const answer = (text: string): DeterministicResult => ({ kind: 'answer', text })
   const refusal = (text: string): DeterministicResult => ({ kind: 'refusal', text })
   const safeLocale = resolveLanguage(locale)
+  const historyQuestion = parseStoredInjuryQuestion(message)
+  if (historyQuestion) {
+    return answer(await buildStoredInjuryAnswer(historyQuestion, safeLocale)
+      .catch(() => reliableUnavailable(safeLocale)))
+  }
+  if (publicEvent === 'coaching') {
+    const historicalCoach = await buildHistoricalNflCoachAnswer(message, safeLocale)
+    if (historicalCoach) return answer(historicalCoach)
+  }
+  if (publicEvent) return {
+    kind: 'refusal',
+    publicEvent,
+    text: safeLocale === 'es'
+      ? 'No encontré una fuente verificada para responder esta pregunta.'
+      : 'I couldn’t verify an answer to this question.',
+  }
   /*
    * 🛑 A MISS IS A REFUSAL. IT WAS BEING TYPED AS AN ANSWER, AND THAT SILENCED THE ONE
    * THING THAT CAN ACT ON IT.

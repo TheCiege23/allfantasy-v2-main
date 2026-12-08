@@ -98,7 +98,7 @@ function buildCacheLeagueId(params: MockDraftPoolRequest): string {
   return 'mock:shared'
 }
 
-function buildSourceFingerprint(params: MockDraftPoolRequest): string {
+export function buildSourceFingerprint(params: MockDraftPoolRequest): string {
   return [
     `sport:${normalizeToSupportedSport(params.sport || DEFAULT_SPORT)}`,
     `type:${params.type === 'dynasty' ? 'dynasty' : 'redraft'}`,

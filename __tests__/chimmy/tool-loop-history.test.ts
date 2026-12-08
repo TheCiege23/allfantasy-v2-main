@@ -84,6 +84,7 @@ vi.mock('@/lib/ai-tool-registry', () => ({
 vi.mock('@/lib/ai-simulation-integration', () => ({ getInsightBundle: h.getInsightBundle }))
 vi.mock('@/lib/ai/deterministic', () => ({
   isOwnRosterInjuryQuestion: () => false,
+  getPublicSportsEvent: () => null,
   tryDeterministicAnswerDetailed: h.tryDeterministicAnswerDetailed,
   DETERMINISTIC_SOURCE: 'deterministic' as const,
 }))

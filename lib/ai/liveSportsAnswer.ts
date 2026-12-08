@@ -8,6 +8,12 @@ import {
 } from '@/lib/xai-client'
 import { reportProviderFailure } from '@/lib/ai-orchestration/providerOutageAlert'
 import Anthropic from '@anthropic-ai/sdk'
+import {
+  isPrivateSportsEventQuestion,
+  NO_VERIFIED_PUBLIC_EVENT,
+  publicSportsEventEvidenceRules,
+  type PublicSportsEvent,
+} from '@/lib/ai/publicSportsEvents'
 import { isAiSpendEnabled } from '@/lib/ai/aiSpendGuard'
 import {
   CHIMMY_CLAUDE_FALLBACK_BETA,
@@ -254,7 +260,7 @@ export function claudeCitations(content: Anthropic.ContentBlock[]): LiveSportsCi
   return out
 }
 
-async function answerWithClaude(question: string): Promise<LiveSportsAnswer | null> {
+async function answerWithClaude(question: string, system: string): Promise<LiveSportsAnswer | null> {
   // A provider boundary in its own right: a disabled kill switch must look like "no answer".
   if (!isAiSpendEnabled()) return null
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
@@ -270,7 +276,7 @@ async function answerWithClaude(question: string): Promise<LiveSportsAnswer | nu
     const params = {
       model,
       max_tokens: 4000,
-      system: SYSTEM_PROMPT,
+      system,
       // A fact lookup, not a judgement call: low effort keeps a chat reply fast.
       thinking: { type: 'adaptive' as const },
       output_config: { effort: 'low' as const },
@@ -335,22 +341,26 @@ async function answerWithClaude(question: string): Promise<LiveSportsAnswer | nu
  */
 export async function answerSportsQuestionFromSearch(
   question: string,
+  publicEvent?: { event: PublicSportsEvent; locale: string },
 ): Promise<LiveSportsAnswer | null> {
-  if (!isSearchableSportsQuestion(question)) return null
-  if (hasAnthropicKey()) return answerWithClaude(question)
-  return answerWithGrok(question)
+  if (publicEvent ? question.trim().length < 8 || isPrivateSportsEventQuestion(question) : !isSearchableSportsQuestion(question)) return null
+  const system = publicEvent
+    ? [SYSTEM_PROMPT, publicSportsEventEvidenceRules(publicEvent.event, publicEvent.locale)].join('\n')
+    : SYSTEM_PROMPT
+  const result = hasAnthropicKey() ? await answerWithClaude(question, system) : await answerWithGrok(question, system, Boolean(publicEvent))
+  return result?.text.includes(NO_VERIFIED_PUBLIC_EVENT) ? null : result
 }
 
-async function answerWithGrok(question: string): Promise<LiveSportsAnswer | null> {
+async function answerWithGrok(question: string, system: string, publicEvent: boolean): Promise<LiveSportsAnswer | null> {
   try {
     const result = await Promise.race([
       xaiResponsesJson({
         model: MODEL,
         messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'system', content: system },
           { role: 'user', content: question },
         ],
-        tools: wantsRecency(question) ? RECENCY_TOOLS : BASE_TOOLS,
+        tools: !publicEvent && wantsRecency(question) ? RECENCY_TOOLS : BASE_TOOLS,
         temperature: 0,
         maxTokens: 700,
       }),

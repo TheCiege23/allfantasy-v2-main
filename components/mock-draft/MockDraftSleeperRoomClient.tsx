@@ -29,8 +29,12 @@ import { LanguageFallbackBoundary } from '@/components/i18n/LanguageProviderClie
 import { mockDraftRoomMessages } from '@/lib/core-app/messages/mockDraftRoom'
 import { prepareMockKeepers, type MockKeeperReservation } from '@/lib/mock-draft/keeperReservations'
 import { prepareMockPickOwners, type MockPickTransfer } from '@/lib/mock-draft/mockPickOwnership'
+import { WeeklyMockBoards } from './WeeklyMockBoards'
 import { bindMockPlayerNews } from '@/lib/mock-draft/mockPlayerNews'
-import { mockHistoryForManager, mockHistoryScore, randomizeMockOpponents, type MockHistoryResponse, type MockManagerHistory } from '@/lib/mock-draft/historyProfile'
+import { mockHistoryForManager, randomizeMockOpponents, type MockHistoryResponse } from '@/lib/mock-draft/historyProfile'
+import { assignRosterSlots, computeTeamNeeds, getRosterSlots, mockBestBallPool, mockStarterSlotCounts, scorePlayerForTeam } from '@/lib/mock-draft/mockCpu'
+
+export { mockBestBallPool, mockStarterSlotCounts, scorePlayerForTeam } from '@/lib/mock-draft/mockCpu'
 import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader'
 import { PlayerAvatar } from '@/components/app/draft-room/PlayerAvatar'
 import { ResultsRosterPanel, type ResultsRosterPanelPick, type ResultsRosterPanelTeam } from '@/components/app/draft-room/ResultsRosterPanel'
@@ -70,7 +74,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { isRoundReversed } from '@/lib/draft-order/pickOrder'
 import { BestBallDraftNotesBlock } from '@/components/app/draft-room/BestBallDraftNotes'
 import { bestBallDraftNotes } from '@/lib/bestball/ai/draftAssistant'
-import { bestBallDepthShortfall, mockBestBallRounds, mockBestBallStarterSlots, mockBestBallTemplate } from '@/lib/mock-draft/mockBestBall'
+import { mockBestBallRounds, mockBestBallTemplate } from '@/lib/mock-draft/mockBestBall'
 
 type EntryStep = 'entry' | 'league' | 'open' | 'draft' | 'complete'
 type DraftMode = 'league' | 'open'
@@ -555,182 +559,6 @@ function positionChipStyle(position: string, sport?: string | null): CSSProperti
     : { backgroundColor: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.75)' }
 }
 
-function getRosterSlots(settings: DraftSettings): string[] {
-  if (settings.rosterSlots?.length) return settings.rosterSlots
-  if (settings.bestBall) {
-    const bestBallSlots = mockBestBallStarterSlots(settings.sport)
-    if (bestBallSlots) return bestBallSlots
-  }
-  switch (settings.sport) {
-    case 'NHL':
-      return ['C', 'C', 'LW', 'RW', 'LW', 'RW', 'D', 'D', 'UTIL', 'G']
-    case 'NBA':
-      return ['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'UTIL']
-    case 'MLB':
-      return ['C', '1B', '2B', '3B', 'SS', 'OF', 'OF', 'OF', 'UTIL', 'P', 'P']
-    case 'NCAAB':
-      return ['G', 'G', 'F', 'F', 'C', 'UTIL']
-    case 'NCAAF':
-      return settings.superflex
-        ? ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX']
-        : ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX']
-    case 'SOCCER':
-      return ['GK', 'DEF', 'DEF', 'MID', 'MID', 'FWD', 'UTIL']
-    default:
-      return settings.superflex
-        ? ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX', 'K', 'DEF']
-        : ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'K', 'DEF']
-  }
-}
-
-/** The mock's flat slot list ("QB", "RB", "RB", …, "BN") as the counts the shared roster panel reads. */
-export function mockStarterSlotCounts(slots: readonly string[]): Record<string, number> {
-  const counts: Record<string, number> = {}
-  for (const slot of slots) {
-    const key = String(slot ?? '').trim().toUpperCase()
-    if (!key || key === 'BN' || key === 'BENCH' || key === 'IR' || key === 'TAXI') continue
-    counts[key] = (counts[key] ?? 0) + 1
-  }
-  return counts
-}
-
-function slotSupportsPosition(slot: string, position: string): boolean {
-  const normalizedSlot = slot.toUpperCase()
-  const normalizedPosition = position.toUpperCase()
-  if (normalizedSlot === normalizedPosition) return true
-
-  if (normalizedSlot === 'FLEX') {
-    return ['RB', 'WR', 'TE'].includes(normalizedPosition)
-  }
-  if (normalizedSlot === 'WRRB_FLEX') return ['WR', 'RB'].includes(normalizedPosition)
-  if (normalizedSlot === 'REC_FLEX') return ['WR', 'TE'].includes(normalizedPosition)
-  if (normalizedSlot === 'SUPER_FLEX') {
-    return ['QB', 'RB', 'WR', 'TE'].includes(normalizedPosition)
-  }
-  if (['UTIL', 'SUPER_UTIL', 'BN'].includes(normalizedSlot)) {
-    return true
-  }
-  if (normalizedSlot === 'G') {
-    return ['PG', 'SG', 'G'].includes(normalizedPosition)
-  }
-  if (normalizedSlot === 'F') {
-    return ['SF', 'PF', 'F'].includes(normalizedPosition)
-  }
-  if (normalizedSlot === 'P') {
-    return ['P', 'SP', 'RP'].includes(normalizedPosition)
-  }
-  return false
-}
-
-function assignRosterSlots<T extends { position: string }>(
-  picks: T[], settings: DraftSettings, allowUnmatched = true,
-): Array<T | null> {
-  const slots = getRosterSlots(settings)
-  const assigned = Array.from({ length: slots.length }, () => null as T | null)
-
-  for (const pick of picks) {
-    const exactIndex = slots.findIndex((slot, index) => !assigned[index] && slot.toUpperCase() === pick.position.toUpperCase())
-    if (exactIndex >= 0) {
-      assigned[exactIndex] = pick
-      continue
-    }
-
-    const flexIndex = slots.findIndex((slot, index) => !assigned[index] && slotSupportsPosition(slot, pick.position))
-    if (flexIndex >= 0) {
-      assigned[flexIndex] = pick
-      continue
-    }
-
-    const firstOpen = allowUnmatched ? assigned.findIndex((entry) => entry == null) : -1
-    if (firstOpen >= 0) assigned[firstOpen] = pick
-  }
-
-  return assigned
-}
-
-function computeTeamNeeds(team: TeamSlot, settings: DraftSettings, keeperPicks: readonly DraftPick[] = [], existingPositions: readonly string[] = []): string[] {
-  const slots = getRosterSlots(settings)
-  const reserved = keeperPicks.filter((pick) => pick.keeperOwnerSlot === team.slot)
-  const assigned = assignRosterSlots([...existingPositions.map((position) => ({ position })), ...team.picks, ...reserved], settings, false)
-  const needs = slots
-    .map((slot, index) => (assigned[index] == null ? slot : null))
-    .filter((slot): slot is string => slot != null)
-    .flatMap((slot) => {
-      switch (slot.toUpperCase()) {
-        case 'FLEX':
-          return ['RB', 'WR', 'TE']
-        case 'WRRB_FLEX':
-          return ['RB', 'WR']
-        case 'REC_FLEX':
-          return ['WR', 'TE']
-        case 'SUPER_FLEX':
-          return ['QB', 'RB', 'WR', 'TE']
-        case 'UTIL':
-        case 'SUPER_UTIL':
-        case 'BN':
-          return []
-        case 'G':
-          return ['PG', 'SG']
-        case 'F':
-          return ['SF', 'PF']
-        case 'P':
-          return ['P']
-        default:
-          return [slot]
-      }
-    })
-
-  return Array.from(new Set(needs))
-}
-
-/** How much a CPU team wants a player. Exported for tests. */
-export function scorePlayerForTeam(
-  player: AvailablePlayer,
-  team: TeamSlot,
-  needs: string[],
-  settings: DraftSettings,
-  picks: DraftPick[],
-  availablePlayers: AvailablePlayer[],
-  history?: MockManagerHistory,
-  newsAdjustment = 0,
-): number {
-  let score = Math.max(0, 200 - (player.adp ?? 9999))
-  const primaryNeed = needs[0] ?? null
-  const roundNumber = Math.ceil((picks.length + 1) / settings.teamCount)
-  score += newsAdjustment + mockHistoryScore(history, player.position, roundNumber, needs.includes(player.position))
-
-  if (needs.includes(player.position)) score += 20
-  if (primaryNeed === player.position) score += 10
-
-  if (settings.superflex && player.position === 'QB' && !team.picks.some((pick) => pick.position === 'QB')) {
-    score += 15
-  }
-
-  const remainingAtPosition = availablePlayers.filter((entry) => entry.position === player.position).length
-  if (remainingAtPosition < Math.max(3, Math.floor(settings.teamCount / 3)) && needs.includes(player.position)) {
-    score += 8
-  }
-
-  if (roundNumber > settings.rounds * 0.7) {
-    if (player.ownership < 50 && player.adp != null && player.adp > (roundNumber * settings.teamCount * 0.8)) {
-      score += 5
-    }
-    if (player.isRookie) score += 3
-  }
-
-  score += Math.min(20, player.projectedPts / 12)
-  // Best ball: no lineup moves all season, so a CPU team builds its bench to the depth targets instead of to ADP alone.
-  if (settings.bestBall) {
-    score += 18 * bestBallDepthShortfall(team.picks.map((pick) => pick.position), player.position, mockBestBallTemplate(settings.sport))
-  }
-  return score
-}
-
-/** A best ball room drafts only players its seats can hold: no kicker or defense in an NFL best ball mock. */
-export function mockBestBallPool<T extends { position: string }>(players: T[], slots: readonly string[]): T[] {
-  return players.filter((player) => slots.some((slot) => slotSupportsPosition(slot, player.position)))
-}
-
 function generatePickReason(player: AvailablePlayer, team: TeamSlot, needs: string[], round: number): string {
   if (needs.includes(player.position) && player.adp != null) {
     return `Filled a ${player.position} need with value at ${player.adp?.toFixed(1) ?? '\u2014'} ADP.`
@@ -978,10 +806,12 @@ function MockQueueCardForMessage({ message, onResolve }: { message: ChatMessage;
 export default function MockDraftSleeperRoomClient({
   initialLeagueId = '',
   initialSport = DEFAULT_SPORT,
+  initialWeekly = false,
   viewerId,
 }: {
   initialLeagueId?: string
   initialSport?: string
+  initialWeekly?: boolean
   viewerId: string
 }) {
   const queryLeagueId = initialLeagueId.trim()
@@ -1035,6 +865,14 @@ export default function MockDraftSleeperRoomClient({
     }
   }, [])
   useEffect(() => () => historyRequest.current?.abort(), [])
+  const openedWeeklyFor = useRef<string | null>(null)
+  useEffect(() => {
+    const leagueId = leaguePayload?.leagueId
+    if (initialWeekly && leagueId && leagueId === queryLeagueId && openedWeeklyFor.current !== leagueId) {
+      openedWeeklyFor.current = leagueId
+      void requestHistory(leagueId)
+    }
+  }, [initialWeekly, leaguePayload?.leagueId, queryLeagueId, requestHistory])
   const draftHistoryId = draftState?.historyLeagueId
   const historyForDraft = draftHistoryId && historyRead?.leagueId === draftHistoryId ? historyRead.result : null
   const historyForSetup = leaguePayload?.leagueId && historyRead?.leagueId === leaguePayload.leagueId ? historyRead.result : null
@@ -2376,6 +2214,10 @@ export default function MockDraftSleeperRoomClient({
                 </details>
               ) : null}
 
+              {setupHistory && settings.draftType !== 'auction' ? (
+                <WeeklyMockBoards key={setupHistory.leagueId} leagueId={setupHistory.leagueId} initiallyOpen={initialWeekly} />
+              ) : null}
+
               <div className="mt-6 grid gap-3 md:grid-cols-3 xl:grid-cols-4">
                 {leaguePayload.managers.map((manager) => {
                   const profile = settings.draftType !== 'auction' ? mockHistoryForManager(setupHistory?.profiles, manager) : undefined
@@ -3350,10 +3192,7 @@ export default function MockDraftSleeperRoomClient({
                               settings: { ...current.settings, scoring: event.target.value as DraftScoring },
                               teams: current.teams.map((team) => ({
                                 ...team,
-                                rosterNeeds: computeTeamNeeds(team, {
-                                  ...current.settings,
-                                  scoring: event.target.value as DraftScoring,
-                                }),
+                                rosterNeeds: computeTeamNeeds(team, current.settings),
                               })),
                             }
                           : current,

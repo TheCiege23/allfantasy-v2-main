@@ -32,10 +32,12 @@ export default async function MockDraftPage(props: MockDraftPageProps) {
   const session = await getServerSession(authOptions)
   const initialLeagueId = firstParam(searchParams?.leagueId).trim()
   const initialSport = firstParam(searchParams?.sport).trim()
+  const initialWeekly = firstParam(searchParams?.weekly) === '1'
   if (!session?.user?.id) {
     const params = new URLSearchParams()
     if (initialLeagueId) params.set('leagueId', initialLeagueId)
     if (initialSport) params.set('sport', initialSport)
+    if (initialWeekly) params.set('weekly', '1')
     const callbackUrl = params.size ? '/mock-draft?' + params : '/mock-draft'
     redirect('/login?' + new URLSearchParams({ callbackUrl }))
   }
@@ -77,7 +79,7 @@ export default async function MockDraftPage(props: MockDraftPageProps) {
               Run a full Sleeper-style Chimmy mock room with league import, real manager slots, and shareable results.
             </p>
           </div>
-          <MockDraftSleeperRoomClient key={`${session.user.id}:${initialLeagueId}`} viewerId={session.user.id} initialLeagueId={initialLeagueId} initialSport={initialSport} />
+          <MockDraftSleeperRoomClient key={`${session.user.id}:${initialLeagueId}`} viewerId={session.user.id} initialLeagueId={initialLeagueId} initialSport={initialSport} initialWeekly={initialWeekly} />
         </div>
       </div>
     </>

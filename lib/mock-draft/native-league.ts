@@ -38,14 +38,14 @@ export async function getNativeLeagueMock(leagueId: string, userId: string) {
     prisma.league.findUnique({
       where: { id: leagueId },
       select: {
-        id: true, name: true, platformLeagueId: true, sport: true, scoring: true, isDynasty: true, leagueSize: true,
+        id: true, name: true, platformLeagueId: true, sport: true, season: true, scoring: true, isDynasty: true, leagueSize: true,
         rosters: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, platformUserId: true } },
         teams: { select: { id: true, externalId: true, claimedByUserId: true, platformUserId: true, ownerName: true, avatarUrl: true, role: true, isOrphan: true, wins: true, losses: true, ties: true, pointsFor: true } },
         leagueEntrySlots: { orderBy: { slotNumber: 'asc' }, select: { slotNumber: true, rosterId: true, status: true } },
         leagueSettings: { select: { draftOrderSlots: true } },
       },
     }),
-    prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { status: true, teamCount: true, rounds: true, draftType: true, slotOrder: true, thirdRoundReversal: true, reversalRound: true, keeperConfig: true, keeperSelections: true, tradedPicks: true } }),
+    prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { id: true, status: true, teamCount: true, rounds: true, draftType: true, slotOrder: true, thirdRoundReversal: true, reversalRound: true, keeperConfig: true, keeperSelections: true, tradedPicks: true, playerPool: true, draftModeLabel: true } }),
     getDraftConfigForLeague(leagueId),
     getEffectiveLeagueRosterTemplate(leagueId),
   ])
@@ -132,7 +132,10 @@ export async function getNativeLeagueMock(leagueId: string, userId: string) {
     status: 200,
     body: { league: {
       leagueId: league.id, platformLeagueId: league.platformLeagueId, leagueName: league.name,
-      sport: normalizeToSupportedSport(league.sport), scoring: scoringLabel, isDynasty: league.isDynasty,
+            sport: normalizeToSupportedSport(league.sport), scoring: scoringLabel, isDynasty: league.isDynasty,
+      season: league.season,
+      ...(draft?.status !== 'completed' && draft?.id ? { draftSessionId: draft.id } : {}),
+      ...(draft?.status !== 'completed' && draft?.playerPool ? { playerPool: draft.playerPool, draftMode: draft.draftModeLabel } : {}),
       teamCount, rounds: draft?.rounds ?? config.rounds,
       draftType: roomDraftType, reversalRound,
       superflex: roster.superflexSlotNames.length > 0, rosterSlots,

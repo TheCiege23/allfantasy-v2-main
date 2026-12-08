@@ -5,15 +5,21 @@ const m = vi.hoisted(() => ({
   membership: vi.fn(), entitlement: vi.fn(), history: vi.fn(), members: vi.fn(), notify: vi.fn(),
   cache: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
   rosters: vi.fn(), pools: vi.fn(), news: vi.fn(), nativeMembers: vi.fn(), users: vi.fn(),
+  board: vi.fn(), storeBoard: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: {
   sportsDataCache: m.cache, roster: { findMany: m.rosters }, draftPoolCache: { findMany: m.pools },
   playerNewsRecord: { findMany: m.news }, redraftLeagueMember: { findMany: m.nativeMembers }, appUser: { findMany: m.users },
+  $transaction: async (run: (tx: { sportsDataCache: typeof m.cache }) => Promise<unknown>) => run({ sportsDataCache: m.cache }),
 } }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueMembership: m.membership }))
 vi.mock('@/lib/subscription/EntitlementResolver', () => ({ EntitlementResolver: class { resolveForUser = m.entitlement } }))
 vi.mock('@/lib/mock-draft/historyLoader', () => ({ readLeagueMockHistory: m.history }))
+vi.mock('@/lib/mock-draft/weeklyBoardStore', () => ({
+  buildWeeklyMockBoard: m.board,
+  storeWeeklyMockBoards: m.storeBoard,
+}))
 vi.mock('@/lib/league-chat/leagueMemberIds', () => ({ getLeagueMemberUserIds: m.members }))
 vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: m.notify }))
 
@@ -40,6 +46,7 @@ beforeEach(() => {
     : [{ platformUserId: 'roster-owner', managerUserId: null }, { platformUserId: 'provider-id', managerUserId: null }])
   m.pools.mockResolvedValue([])
   m.news.mockResolvedValue([])
+  m.board.mockResolvedValue(null)
   const matches = (where: { cacheKey: string; expiresAt?: Date; data?: { equals: string } }) =>
     row && row.cacheKey === where.cacheKey &&
       (!where.expiresAt || row.expiresAt.getTime() === where.expiresAt.getTime()) &&
@@ -104,6 +111,27 @@ describe('weekly league mock refresh', () => {
       skipChannels: { email: true, sms: true, push: true },
     }))
     expect(await readMockWeeklyRefreshStatus('league', false)).toMatchObject({ changes: ['managerHistory'] })
+  })
+
+  it('saves the first board silently and links to the saved update only after the next board is persisted', async () => {
+    const first = { savedAt: start.toISOString(), changeCount: null }
+    const next = { savedAt: nextWeek.toISOString(), changeCount: 3 }
+    m.board.mockResolvedValueOnce({ board: first, archive: { status: 'ready', boards: [first] } })
+    m.board.mockResolvedValueOnce({ board: next, archive: { status: 'ready', boards: [next, first] } })
+    await setMockWeeklyRefresh('league', 'commissioner', true, start)
+    expect(await refreshWeeklyLeagueMocks(start)).toMatchObject({ baselined: 1, notified: 0 })
+    expect(m.storeBoard).toHaveBeenCalledTimes(1)
+    expect(m.notify).not.toHaveBeenCalled()
+    m.notify.mockImplementationOnce(async () => {
+      expect(m.storeBoard).toHaveBeenCalledTimes(2)
+      return { failed: 0 }
+    })
+    expect(await refreshWeeklyLeagueMocks(nextWeek)).toMatchObject({ notified: 1 })
+    expect(m.notify).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Your weekly mock board is ready',
+      actionHref: '/mock-draft?leagueId=league&weekly=1',
+    }))
+    expect(await readMockWeeklyRefreshStatus('league', false)).toMatchObject({ changes: ['draftBoard'] })
   })
 
   it('stops work when the commissioner loses eligibility or disables it during a read', async () => {
