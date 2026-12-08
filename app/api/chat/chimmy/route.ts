@@ -69,6 +69,7 @@ import {
   resolveChimmyLeagueSelection,
 } from '@/lib/chimmy/chimmy-league-resolution'
 import { enrichChatWithData } from '@/lib/chat-data-enrichment'
+import { hasNflPrimetimeName } from '@/lib/chimmy/nflPrimetimeScore'
 import {
   buildBehaviorRulesPrompt,
   checkBehaviorRules,
@@ -485,7 +486,7 @@ const SPORTS_KEYWORDS = [
 function hasSportsContent(text: string, hasImage: boolean): boolean {
   if (hasImage) return true
   const lower = text.toLowerCase()
-  return SPORTS_KEYWORDS.some((keyword) => lower.includes(keyword)) || isLikelySportsResultQuestion(text)
+  return SPORTS_KEYWORDS.some((keyword) => lower.includes(keyword)) || isLikelySportsResultQuestion(text) || hasNflPrimetimeName(text)
 }
 
 function parseConversationPayload(raw: FormDataEntryValue | null): unknown {
