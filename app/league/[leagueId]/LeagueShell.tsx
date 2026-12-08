@@ -2834,7 +2834,7 @@ function LeagueTabRouter({
        */
       const imported = importedWhatsNext != null
       const stakesFormat = imported ? null : stakesFormatFor(selectedLeague)
-      const plainRedraft = !pirate && isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null
+      const plainRedraft = isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null && !pirate
       return oneLeagueHome(
         <NflRedraftLeagueHomeDashboard
           league={selectedLeague}

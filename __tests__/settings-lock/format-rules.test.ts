@@ -27,10 +27,6 @@ vi.mock('@/lib/league/league-access', () => ({
 }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueMembership: async () => null }))
 vi.mock('@/lib/pirate/service', () => ({ getPirateDashboard: vi.fn(), seedPirateClaims: vi.fn() }))
-vi.mock('@/lib/pirate/rules', () => ({
-  isPirateLeague: () => true,
-  readPirateRules: () => ({ protectionLimit: 3, claimHours: 24, selectionHours: 24, overflowGraceHours: 12, playoffClaims: false }),
-}))
 vi.mock('@/lib/league/settingsLockService', () => ({
   lockedGroups: async (_leagueId: string, groups: string[]) => groups.filter((g) => m.locked.includes(g)),
   lockedGroupsForPatch: async () => [],
