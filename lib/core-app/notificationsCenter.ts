@@ -435,6 +435,11 @@ export async function getNotificationsCenter(input: {
     const kind = classifyStored(n.type, n.title, n.body, n.meta)
     const metadata = n.meta && typeof n.meta === 'object' ? n.meta as Record<string, unknown> : null
     const storedHref = metadata?.actionHref
+    // Rebuild this action from the notification's own league. Only the exact saved-board variant can change the tab.
+    const mockHref = n.type === 'chimmy_mock_weekly' && n.leagueId
+      ? '/mock-draft?leagueId=' + encodeURIComponent(n.leagueId)
+      : null
+    const opensSavedMock = mockHref !== null && storedHref === mockHref + '&weekly=1'
     const isTournamentRoomAlert = n.type === 'tournament_draft_overdue' || n.type === 'tournament_scoring_blocker'
     const tournamentRoomHref = isTournamentRoomAlert && typeof storedHref === 'string' &&
       /^\/tournament-hub\/[a-z0-9_-]+\?room=(stage-[1-3]-league-[1-9][0-9]?)#room-\1$/i.test(storedHref) ? storedHref : null
@@ -497,6 +502,8 @@ export async function getNotificationsCenter(input: {
         ? { label: 'Open chat', href: chatHref, external: false }
         : storyLink
         ? { label: storyLink.label, href: storyLink.href, external: true }
+        : mockHref
+        ? { label: opensSavedMock ? 'View weekly board' : 'Open mock draft', href: opensSavedMock ? mockHref + '&weekly=1' : mockHref, external: false }
         : n.leagueId
         ? {
             label: n.type === 'trade_offer_reminder' || n.type === 'trade_offer_expiring' ? 'Respond to offer' : kind === 'lineups' ? 'Review lineup' : kind === 'trades' ? 'Review trade' : kind === 'waivers' ? 'Review waivers' : kind === 'drafts' ? 'Open Draft HQ' : 'Open league',
