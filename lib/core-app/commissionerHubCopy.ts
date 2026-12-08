@@ -26,6 +26,10 @@ const ES: Record<string, string> = {
   'Storyline Studio': 'Estudio de historias',
   // ── Fantrax trade history upload (components/core-app/commissioner/FantraxTradeHistoryUpload.tsx) ──
   'Fantrax trade history': 'Historial de intercambios de Fantrax',
+  'Preview trade history CSV': 'Vista previa del CSV del historial de intercambios',
+  'trades ready to import': 'intercambios listos para importar',
+  'Confirm these were separate trades': 'Confirma que fueron intercambios separados',
+  'Import reviewed trades': 'Importar los intercambios revisados',
   'Fantrax does not send completed trades to AllFantasy. Download the trade history from Fantrax (Transaction History, Trade) as a CSV and upload it here. Uploading the same file again does not add anything twice.':
     'Fantrax no envía los intercambios completados a AllFantasy. Descarga el historial de intercambios desde Fantrax (Transaction History, Trade) como CSV y súbelo aquí. Subir el mismo archivo otra vez no agrega nada dos veces.',
   'A trade that moved budget is graded only once this league’s waiver budget is set above.':
