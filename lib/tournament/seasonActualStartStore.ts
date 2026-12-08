@@ -1,7 +1,7 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { riFetchRows } from '@/lib/workers/providers/rollingInsightsRest'
-import { classifyRiSeasonType } from '@/lib/sports-data/riSeasonType'
+import { classifyRiGameSeasonType } from '@/lib/sports-data/riSeasonType'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 import { fetchSeasonCalendarGames, seasonContractHash } from './seasonCalendarVerification'
 import { BlueprintOperationError } from './seasonBlueprintStore'
@@ -37,7 +37,7 @@ export async function sampleSeasonGameStart(userId: string, tournamentId: string
   const rows = feed.rows.filter(row => row && typeof row === 'object' && String((row as Record<string, unknown>).game_ID ?? '') === gameId)
   if (rows.length !== 1) throw new BlueprintOperationError('The live feed does not identify this game exactly once.', 409)
   const raw = rows[0] as Record<string, unknown>
-  if (classifyRiSeasonType(raw.season_type) !== 'regular') throw new BlueprintOperationError('The live game is not verified as regular season.', 409)
+  if (classifyRiGameSeasonType(manifest.config.sport, raw) !== 'regular') throw new BlueprintOperationError('The live game is not verified as regular season.', 409)
   const observation: GameStartObservation = {
     providerGameId: gameId, sport: manifest.config.sport,
     state: classifyRiLiveStartState(raw.status ?? raw.game_status),

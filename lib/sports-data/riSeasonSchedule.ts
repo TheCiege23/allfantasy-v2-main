@@ -1,5 +1,5 @@
 import { riFetchRows } from '@/lib/workers/providers/rollingInsightsRest'
-import { classifyRiSeasonType } from '@/lib/sports-data/riSeasonType'
+import { classifyRiGameSeasonType } from '@/lib/sports-data/riSeasonType'
 import { easternCalendarDay, gameDayFromRiGameId } from '@/lib/sports-data/easternGameDay'
 import { isoDay, scheduleKeyPrefix, type ScheduleCacheDb, type ScheduleGame } from '@/lib/sports-data/riScheduleCache'
 import { RI_SOCCER_LEAGUES } from '@/lib/sports-data/rollingInsightsSupport'
@@ -43,7 +43,7 @@ const str =(v: unknown): string | null => {
   return t && t.toLowerCase() !== 'null' ? t : null
 }
 
-export function parseRiScheduleSeason(rows: unknown[]): ScheduleGame[] {
+export function parseRiScheduleSeason(rows: unknown[], sport?: string): ScheduleGame[] {
   const out: ScheduleGame[] = []
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue
@@ -60,7 +60,7 @@ export function parseRiScheduleSeason(rows: unknown[]): ScheduleGame[] {
       day: isoDay(day),
       startTime: instant ? instant.toISOString() : null,
       status: str(g.status),
-      seasonType: classifyRiSeasonType(g.season_type),
+      seasonType: classifyRiGameSeasonType(sport, g),
       eventName: str(g.event_name),
       replacedBy: str(g.replaced_by),
       homeTeam: str(g.home_team),

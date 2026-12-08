@@ -1,4 +1,4 @@
-import { classifyRiSeasonType } from '@/lib/sports-data/riSeasonType'
+import { classifyRiGameSeasonType } from '@/lib/sports-data/riSeasonType'
 import { classifyRiLiveStartState } from './seasonActualStartEvidence'
 import { seasonContractHash } from './seasonCalendarVerification'
 import type { LockedProviderPair } from './seasonLockedPlayerCoverage'
@@ -32,7 +32,7 @@ export function planSeasonObservedBoxCandidates(input: {
     seen.add(key)
     const raw = input.rawGames.get(pair.providerGameId)
     if (!raw) { missingGamePairs++; continue }
-    if (String(raw.game_ID ?? '') !== pair.providerGameId || classifyRiSeasonType(raw.season_type) !== 'regular' ||
+    if (String(raw.game_ID ?? '') !== pair.providerGameId || classifyRiGameSeasonType(input.sport, raw) !== 'regular' ||
       classifyRiLiveStartState(raw.status ?? raw.game_status) !== 'final') { nonFinalPairs++; continue }
     if (!boxes.has(pair.providerGameId)) {
       const box = record(raw.player_box), away = record(box?.away_team), home = record(box?.home_team)

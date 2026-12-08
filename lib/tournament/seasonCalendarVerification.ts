@@ -19,7 +19,7 @@ export async function fetchSeasonCalendarGames(config: SeasonBlueprint): Promise
   if (!Number.isInteger(year)) throw new Error('Set the regular-season bounds before checking the provider schedule.')
   const response = await riFetchRows('schedule_season', { sport: config.sport, season: year, timeoutMs: 15000 })
   if (response.error || response.notModified || response.unsupported) throw new Error('A fresh season schedule is unavailable. Try again after the provider feed is available.')
-  const games = parseRiScheduleSeason(response.rows)
+  const games = parseRiScheduleSeason(response.rows, config.sport)
   // The parser skips malformed vendor rows. Never certify a silently truncated schedule.
   if (games.length !== response.rows.length) throw new Error('The provider returned malformed schedule rows. Calendar verification is blocked.')
   return { games, season: year }
