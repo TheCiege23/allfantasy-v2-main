@@ -173,6 +173,7 @@ export async function getLeagueManagerHealth(leagueId: string): Promise<LeagueMa
     }),
     readEliminatedTeams(leagueId),
   ])
+  const eligibilityKnown = eliminated.eligibilityKnown !== false
   const rosters = storedRosters.filter((roster) => !eliminated.rosterIds.has(roster.id) && !eliminated.rosterIds.has(roster.redraftRosterId ?? ''))
 
   if (rosters.length === 0) return empty
@@ -283,7 +284,7 @@ export async function getLeagueManagerHealth(leagueId: string): Promise<LeagueMa
       trades,
       faabRemaining: typeof roster.faabRemaining === 'number' ? roster.faabRemaining : null,
       lastActionAt: lastActionAt?.toISOString() ?? null,
-      status: rules.inactivityExpected && hasManager ? resolveStatus({ lastActionAt, lineupRatio, moves, idleDays: rules.inactivityDays, now }) : 'unknown',
+      status: rules.inactivityExpected && eligibilityKnown && hasManager ? resolveStatus({ lastActionAt, lineupRatio, moves, idleDays: rules.inactivityDays, now }) : 'unknown',
     }
   })
 

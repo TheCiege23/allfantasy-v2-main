@@ -11,11 +11,15 @@ export type EliminatedTeams = {
   /** `Roster.id` of every eliminated team. */
   rosterIds: ReadonlySet<string>
   teamIds?: ReadonlySet<string>
+  /** False when the import cannot distinguish teams still playing from eliminated teams. */
+  eligibilityKnown?: false
   /** Team names and owner names of those teams, trimmed — for the reads that key a team by name. */
   names: ReadonlySet<string>
 }
 
 export const NO_ELIMINATED_TEAMS: EliminatedTeams = { rosterIds: new Set(), teamIds: new Set(), names: new Set() }
+
+const UNVERIFIED_ELIGIBILITY: EliminatedTeams = { ...NO_ELIMINATED_TEAMS, eligibilityKnown: false }
 
 type TeamRow = { id?: string; externalId: string | null; platformUserId: string | null; teamName: string | null; ownerName: string | null }
 type RosterRow = { id: string; platformUserId: string | null; redraftRosterId?: string | null }
@@ -65,7 +69,7 @@ export function resolveEliminatedTeams(input: {
   return rosterIds.size === 0 && teamIds.size === 0 && names.size === 0 ? NO_ELIMINATED_TEAMS : { rosterIds, teamIds, names }
 }
 
-/** Eliminated teams for several leagues in a fixed number of reads. Leagues with none are absent. */
+/** Eliminated teams or an explicit coverage gap, in a fixed number of reads. */
 export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]): Promise<Map<string, EliminatedTeams>> {
   const out = new Map<string, EliminatedTeams>()
   const ids = [...new Set(leagueIds.filter(Boolean))]
@@ -92,18 +96,18 @@ export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]):
   }))
 
   // Imported Guilly leagues, by the provider league they mirror. Two of ours can mirror one.
-  const imported = leagues.filter(
-    (l) => !isNativePlatform(l.platform) && importedGuillyFormat(l) != null && l.platformLeagueId && l.season != null,
-  )
+  const imported = leagues.filter((league) => !isNativePlatform(league.platform) && importedGuillyFormat(league) != null)
+  const boundImports = imported.flatMap((league) => league.platformLeagueId && league.season != null
+    ? [{ ...league, platformLeagueId: league.platformLeagueId, season: league.season }] : [])
   const providerKey = (leagueId: string, season: number) => `${leagueId}:${season}`
   const ourIdsByProvider = new Map<string, string[]>()
-  for (const l of imported) {
+  for (const l of boundImports) {
     const key = providerKey(l.platformLeagueId!, l.season!)
     ourIdsByProvider.set(key, [...(ourIdsByProvider.get(key) ?? []), l.id])
   }
-  const matchups = imported.length
+  const matchups = boundImports.length
     ? await prisma.weeklyMatchup.findMany({
-        where: { OR: imported.map((l) => ({ leagueId: l.platformLeagueId!, seasonYear: l.season! })) },
+        where: { OR: boundImports.map((l) => ({ leagueId: l.platformLeagueId!, seasonYear: l.season! })) },
         select: { leagueId: true, seasonYear: true, week: true, rosterId: true, pointsFor: true, matchupId: true },
       })
     : []
@@ -115,15 +119,20 @@ export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]):
       { week: m.week, rosterId: String(m.rosterId), pointsFor: m.pointsFor, matchupId: m.matchupId },
     ])
   }
+  const missingCoverage = new Set(imported.map(({ id }) => id))
   const importedByLeague = new Map<string, string[]>()
   for (const [key, rows] of rowsByProvider) {
+    if (!rows.some((row) => row.pointsFor > 0 && Number.isFinite(row.pointsFor))) continue
     const providerIds = importedChoppedProviderIds(rows)
-    if (providerIds.length === 0) continue
-    for (const id of ourIdsByProvider.get(key) ?? []) importedByLeague.set(id, providerIds)
+    for (const id of ourIdsByProvider.get(key) ?? []) {
+      missingCoverage.delete(id)
+      if (providerIds.length) importedByLeague.set(id, providerIds)
+    }
   }
 
   // Only the leagues that actually have a chop pay for the identity reads.
   const withChops = ids.filter((id) => choppedByLeague.has(id) || importedByLeague.has(id))
+  for (const id of missingCoverage) out.set(id, UNVERIFIED_ELIGIBILITY)
   if (withChops.length === 0) return out
   const [teams, rosters] = await Promise.all([
     prisma.leagueTeam.findMany({
@@ -140,7 +149,7 @@ export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]):
       teams: teams.filter((t) => t.leagueId === leagueId),
       rosters: rosters.filter((r) => r.leagueId === leagueId),
     })
-    if (resolved !== NO_ELIMINATED_TEAMS) out.set(leagueId, resolved)
+    if (resolved !== NO_ELIMINATED_TEAMS) out.set(leagueId, missingCoverage.has(leagueId) ? { ...resolved, eligibilityKnown: false } : resolved)
   }
   return out
 }
@@ -150,6 +159,6 @@ export async function readEliminatedTeams(leagueId: string): Promise<EliminatedT
     return (await readEliminatedTeamsByLeague([leagueId])).get(leagueId) ?? NO_ELIMINATED_TEAMS
   } catch (error) {
     console.warn('[guillotine] eliminated-teams read failed', error)
-    return NO_ELIMINATED_TEAMS
+    return UNVERIFIED_ELIGIBILITY
   }
 }

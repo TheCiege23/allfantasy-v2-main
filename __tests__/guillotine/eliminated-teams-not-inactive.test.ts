@@ -103,6 +103,13 @@ describe('resolveEliminatedTeams', () => {
 })
 
 describe('readEliminatedTeams degrades instead of throwing', () => {
+  it('distinguishes an ESPN guillotine with no scored weeks from a league with a verified field', async () => {
+    mocks.leagueFindMany.mockResolvedValue([{ id: 'lg', platform: 'espn', platformLeagueId: '1234', season: 2026, leagueType: 'guillotine', settings: {} }])
+    expect((await readEliminatedTeams('lg')).eligibilityKnown).toBe(false)
+    mocks.matchupFindMany.mockResolvedValue([{ leagueId: '1234', seasonYear: 2026, week: 1, rosterId: 1, pointsFor: 100, matchupId: 1 }])
+    expect((await readEliminatedTeams('lg')).eligibilityKnown).toBeUndefined()
+  })
+
   it('returns nobody when the read fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mocks.leagueFindMany.mockRejectedValue(new Error('db down'))
@@ -133,6 +140,15 @@ describe('Commissioner Hub manager table (getLeagueManagerHealth)', () => {
     expect(health.rows.find((r) => r.rosterId === 'r2')?.status).toBe('inactive')
   })
 
+  it('holds back inactivity warnings while ESPN commissioner eligibility cannot be measured', async () => {
+    mocks.leagueFindUnique.mockResolvedValue({ starters: ['QB'], platform: 'espn', status: 'in_season', leagueType: 'guillotine' })
+    mocks.leagueFindMany.mockResolvedValue([{ id: 'lg', platform: 'espn', platformLeagueId: '1234', season: 2026, leagueType: 'guillotine', settings: {} }])
+    const health = await getLeagueManagerHealth('lg')
+    expect(health.rows).toHaveLength(3)
+    expect(health.inactiveCount).toBe(0)
+    expect(health.rows.every((row) => row.status === 'unknown')).toBe(true)
+  })
+
   it('[control] without the chop, the same team reads inactive', async () => {
     const health = await getLeagueManagerHealth('lg')
     expect(health.inactiveCount).toBe(2)
@@ -159,6 +175,16 @@ describe('Commissioner Hub league health (buildCommissionerHealthSnapshot)', () 
     expect(m.inactiveTeams).toBe(0)
     expect(m.missedLineups).toBe(0)
     expect(m.activeManagers).toBe(1)
+  })
+
+  it('withholds activity and lineup metrics when the provider cannot identify eliminated teams', () => {
+    const unknown = buildCommissionerHealthSnapshot({
+      now: NOW, eliminationEligibilityKnown: false, importedActivity: { active: 1, inactive: 2 },
+      league: { id: 'lg', platform: 'espn', status: 'in_season', sport: 'NFL', leagueType: 'guillotine', leagueSize: 3, rosters, lastSyncedAt: NOW },
+    } as never)
+    expect(unknown.metrics).toMatchObject({ inactiveTeams: 0, activeManagers: 0, missedLineups: 0, lineupSubmissionRate: null })
+    expect(unknown.dataConfidence).toBe('medium')
+    expect(unknown.summary).toContain('elimination status is unavailable')
   })
 
   it('[control] without the chops, both count against the league', () => {

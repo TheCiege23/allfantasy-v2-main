@@ -148,7 +148,7 @@ export function HubOperations<P extends Panel>({ leagueId, panel, onUpdated }: {
 function Activity({ data, busy, act }: { data: Panels['activity']; busy: boolean; act: (body: Record<string, string | number>) => Promise<void> }) {
   return <>
     <p>{data.source} · dates in UTC · last 12 months</p>
-    <p>{data.inactivityDays > 0 ? 'Follow-up threshold: more than ' + data.inactivityDays + ' days without a recorded action.' : 'Inactivity follow-ups are paused for this phase.'}</p>
+    <p>{data.coverageNote ?? (data.inactivityDays > 0 ? 'Follow-up threshold: more than ' + data.inactivityDays + ' days without a recorded action.' : 'Inactivity follow-ups are paused for this phase.')}</p>
     {data.through && <p className="af-ch-muted">Data through <time dateTime={data.through}>{data.through.slice(0, 10)}</time></p>}
     {data.policy && data.canEditPolicy && <details><summary>Inactivity windows</summary>
       <form key={data.policy.inSeasonDays + ':' + data.policy.offseasonDays} onSubmit={(event) => {
