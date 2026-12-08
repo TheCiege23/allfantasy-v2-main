@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@prisma/client'
 import { computeSeasonRecap } from '@/lib/season-recap/computeSeasonRecap'
 import { loadArchivedSeasonRecap } from '@/lib/season-recap/loadArchivedSeasonRecap'
+import { loadSeasonRecapInput } from '@/lib/season-recap/loadSeasonRecapInput'
 import { seasonPlayerHonors } from '@/lib/season-recap/seasonPlayerHonors'
 import { seasonRecapChatHref, seasonRecapChatText } from '@/lib/season-recap/seasonRecapPresentation'
 import { seasonRecapCardView } from '@/lib/share/seasonRecapCard'
@@ -57,6 +58,46 @@ describe('season awards and imported history', () => {
     expect(findMatchups).toHaveBeenCalledWith(expect.objectContaining({ where: { leagueId: 'league-42', season: 2026 } }))
     findArchive.mockResolvedValueOnce({ ...current, status: 'active', league: { ...current.league, status: 'in_season' } })
     expect(await loadArchivedSeasonRecap(db, 'league-42', 2026, now)).toBeNull()
+  })
+
+  it.each(['sleeper', 'fantrax'])('uses the completed %s archive while its workspace redraft record is in season', async (platform) => {
+    const leagueId = 'imported-league'
+    const platformLeagueId = 'provider-season'
+    const archive = {
+      status: 'complete',
+      platformLeagueId,
+      teamRecords: [
+        { rosterId: '1', teamName: 'Falcons', pointsFor: 1000 },
+        { rosterId: '2', teamName: 'Lions', pointsFor: 800, isChampion: true },
+      ],
+      league: { sport: 'NFL', platform, platformLeagueId, season: 2026, status: 'complete' },
+    }
+    const workspaceSeason = vi.fn().mockResolvedValue({ status: 'in_season' })
+    const db = {
+      league: { findUnique: vi.fn().mockResolvedValue({ platform }) },
+      redraftSeason: { findUnique: workspaceSeason },
+      leagueSeason: { findUnique: vi.fn().mockResolvedValueOnce(archive).mockResolvedValueOnce(null) },
+      matchupFact: { findMany: vi.fn().mockResolvedValue([]) },
+    } as unknown as PrismaClient
+
+    const input = await loadSeasonRecapInput(leagueId, 2026, { db })
+    expect(workspaceSeason).not.toHaveBeenCalled()
+    expect(input).not.toBeNull()
+    expect(computeSeasonRecap(input!)).toMatchObject({
+      leagueId, season: 2026, champion: { name: 'Lions' }, mostPointsFor: { name: 'Falcons' },
+    })
+  })
+
+  it('does not generate a native season recap from an unfinished redraft season', async () => {
+    const archive = vi.fn()
+    const db = {
+      league: { findUnique: vi.fn().mockResolvedValue({ platform: 'manual' }) },
+      redraftSeason: { findUnique: vi.fn().mockResolvedValue({ status: 'in_season' }) },
+      leagueSeason: { findUnique: archive },
+    } as unknown as PrismaClient
+
+    expect(await loadSeasonRecapInput('native-league', 2026, { db })).toBeNull()
+    expect(archive).not.toHaveBeenCalled()
   })
 
   it('only opens a link for a verified Chimmy recap with a league and season', () => {

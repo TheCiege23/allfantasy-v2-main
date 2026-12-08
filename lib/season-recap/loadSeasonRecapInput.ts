@@ -20,6 +20,7 @@
  */
 import type { PrismaClient } from '@prisma/client'
 import { prisma as defaultPrisma } from '@/lib/prisma'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { CONSOLATION_ROUND_OFFSET } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { lowerBracketFinal } from '@/lib/playoff-runtime/consolationPlaysFor'
 import { dailySportWeekForInstant } from '@/lib/season-week/dailySportSeasonStarts'
@@ -84,6 +85,12 @@ export async function loadSeasonRecapInput(
   deps: { db?: Db; now?: Date } = {},
 ): Promise<SeasonRecapInput | null> {
   const db = deps.db ?? defaultPrisma
+  const now = deps.now ?? new Date()
+  const league = await db.league.findUnique({ where: { id: leagueId }, select: { platform: true } })
+  if (!league) return null
+  // Imported leagues can have a redraft record for the workspace. The provider archive owns their finished results.
+  if (!isNativePlatform(league.platform)) return loadArchivedSeasonRecap(db, leagueId, seasonYear, now)
+
   const season = await db.redraftSeason.findUnique({
     where: { leagueId_season: { leagueId, season: seasonYear } },
     include: {
@@ -94,7 +101,7 @@ export async function loadSeasonRecapInput(
       playoffSeeds: { select: { rosterId: true } },
     },
   })
-  if (!season) return loadArchivedSeasonRecap(db, leagueId, seasonYear, deps.now ?? new Date())
+  if (!season) return loadArchivedSeasonRecap(db, leagueId, seasonYear, now)
   if (!['complete', 'completed'].includes(season.status)) return null
 
   const nameOf = (r: { teamName: string | null; ownerName: string }) => r.teamName?.trim() || r.ownerName
