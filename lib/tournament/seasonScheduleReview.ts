@@ -31,13 +31,13 @@ export async function loadPublishedScheduleContract(userId: string, tournamentId
 export async function reviewSeasonPublishedSchedule(userId: string, tournamentId: string, freezeId: string) {
   const { manifest, calendar } = await loadPublishedScheduleContract(userId, tournamentId, freezeId)
   let games
-  try { ({ games } = await fetchSeasonCalendarGames(manifest.config)) }
+  try { ({ games } = await fetchSeasonCalendarGames(manifest.config, calendar.provider)) }
   catch (e) { throw new BlueprintOperationError(e instanceof Error ? e.message : 'Current schedule unavailable.', 409) }
   const currentCoverage = assessSeasonCalendar(manifest.config, games)
   const drift = compareSeasonScheduleDrift(manifest.config.rules!, calendar.assignments, games)
   return {
     ...drift, reconciliation: drift.changes.map(previewSeasonScheduleReconciliation),
-    checkedAt: new Date().toISOString(), provider: 'rolling_insights' as const,
+    checkedAt: new Date().toISOString(), provider: calendar.provider,
     currentCoverageReady: currentCoverage.ready,
     coverageBlockers: currentCoverage.blockers,
     pendingGames: currentCoverage.pendingGames,

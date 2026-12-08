@@ -46,6 +46,10 @@ export async function loadHistoricalPeriod(db: PrismaClient, args: {
     : pickFreshestSourceRows(games.map(game => ({ ...game, week, season })))
   const isDeferred = (status: string | null) => normalizeGameStatus(status) === 'cancelled' || /postpon/i.test(status ?? '')
   const deferredIds = new Set(scheduled.filter(game => isDeferred(game.status)).map(game => game.externalId))
+  // A regular MLB game postponed after publication still accounts for its original calendar slot.
+  const deferredFromPeriod = sport === 'MLB' ? new Set(scheduled.filter(game =>
+    game.seasonType === 'regular' && game.startTime && game.startTime >= startsAt && game.startTime < endsAt && isDeferred(game.status),
+  ).map(game => game.externalId)).size : 0
   const slate = scheduled.filter(game => {
     if (!game.startTime || game.startTime < startsAt || game.startTime >= endsAt
       || isDeferred(game.status)
@@ -167,6 +171,6 @@ export async function loadHistoricalPeriod(db: PrismaClient, args: {
       }) && statCoverageCorrectionsReady(proof, now, correctionObservationWaitMs)))
   }
   return { contributions, eligible: [...eligible.values()], missingPlayerIds: [...missing], end, correctionsReady,
-    slateFinal: allGamesLocked && correctionsReady && slate.length >= minimumGames && slate.every(game => normalizeGameStatus(game.status) === 'final')
+    slateFinal: allGamesLocked && correctionsReady && (sport !== 'MLB' || slate.length > 0) && slate.length + deferredFromPeriod >= minimumGames && slate.every(game => normalizeGameStatus(game.status) === 'final')
       && Math.max(...slate.map(game => game.startTime!.getTime())) + 12 * 3600_000 <= now.getTime() && endsAt <= now }
 }

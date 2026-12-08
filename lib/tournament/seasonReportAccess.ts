@@ -60,8 +60,8 @@ export async function getSeasonReport(tournamentId: string, reportId: string, ac
 
 export function seasonReportView(result: NonNullable<Awaited<ReturnType<typeof getSeasonReport>>>) {
   const { report, rows, leagues } = result
-  const { id, stage, period, revision, status, official, previousId, publishedAt, decisionId } = report
-  return { id, stage, period, revision, status, official, previousId, publishedAt, decisionId, leagues,
+  const { id, stage, period, revision, status, official, previousId, publishedAt, decisionId, scoringMode } = report
+  return { id, stage, period, revision, status, official, previousId, publishedAt, decisionId, scoringMode, leagues,
     rows: rows.map(({ entrantId: _id, ...row }) => row), summary: seasonReportSummary(report.rows),
   }
 }

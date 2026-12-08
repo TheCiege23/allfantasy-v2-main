@@ -38,12 +38,13 @@ import { fixtureSoccerCalendar, prepareFixtureSoccerSchedule, recordFixtureSocce
 import { loadHistoricalPeriod } from '@/lib/tournament/seasonProviderScores'
 import { hydrateRedraftLineupLocks } from '@/lib/redraft/lineupLock'
 import { assignSeasonRoomStaff, loadSeasonRoomOperations } from '@/lib/tournament/seasonRoomOperations'
-import { nextFixtureMlbYear, recordFixtureMlbWeek, verifyMlbSheetDestinations, verifyMlbCutCorrection, verifyMlbOpeningLineupReceipts, verifyMlbAutomaticLineups } from './fixtures/tournament-mlb-slate-replay'
+import { nextFixtureMlbYear, recordFixtureMlbWeek, verifyMlbSheetDestinations, verifyMlbCutCorrection, verifyMlbRotoCutCorrection, verifyMlbOpeningLineupReceipts, verifyMlbAutomaticLineups } from './fixtures/tournament-mlb-slate-replay'
 import { loadWeek5Replay, verifyWeek5CutCorrection } from './fixtures/tournament-nfl-week5-replay'
 import { startScheduledFixtureDrafts } from './fixtures/tournament-nfl-full-field'
 import { verifyFixtureChampionReport, fixtureCommissionerAlerts, verifyDraftDeadlineAlert, verifyDraftStartAlert, verifyFixtureInvite, verifyFixtureRoomTable, verifyLateFixtureCorrection, verifyMissingFixtureScore, verifyOtherSportFormatPlans, verifyOverdueDraftRooms } from './fixtures/tournament-nfl-hub-replay'
 
-const localUrl = 'postgresql://af_tournament_rehearsal@127.0.0.1:54936/tournament_rehearsal?schema=public'
+const localPort = Number(process.env.TOURNAMENT_LOCAL_REHEARSAL_PORT ?? 54936)
+const localUrl = 'postgresql://af_tournament_rehearsal@127.0.0.1:' + localPort + '/tournament_rehearsal?schema=public'
 const tenantId = 'tournament-rehearsal'
 const hour = 60 * 60 * 1000
 const requestedSport = process.env.TOURNAMENT_LOCAL_REHEARSAL_SPORT
@@ -60,12 +61,15 @@ const requestedReissueMode = process.env.TOURNAMENT_LOCAL_REISSUE_DRAFT_MODE
 const reissueMode = sport === 'NCAAF' && (requestedReissueMode === 'auction' ||
   requestedReissueMode === 'offline' || requestedReissueMode === 'auto') ? requestedReissueMode : null
 
+const mlbRotoReplay = sport === 'MLB' && process.env.TOURNAMENT_LOCAL_REHEARSAL_MLB_ROTO === '1'
+
 function makeConfig(participants: number, epoch = Date.now() + 24 * 21 * hour) {
 
   const aligned = new Date(epoch)
   if (sport === 'NHL' || sport === 'NCAAB' || sport === 'NCAAF' || sport === 'SOCCER') aligned.setUTCHours(16, 0, 0, 0)
   const at = (hours: number) => new Date(aligned.getTime() + hours * hour).toISOString()
   const config = defaultKbiSeasonBlueprint(participants, sport)
+  if (mlbRotoReplay) Object.assign(config, { mlbRoto: 'mlb_6x6_roto', firstCutWeek: 2, secondCutWeek: 4, finalWeek: 6 })
   const rules = defaultSeasonRules(sport, config.scoring)
   rules.calendar = {
     timezone: 'America/New_York', seasonLabel: 'Synthetic local rehearsal',
@@ -231,7 +235,7 @@ async function recordFixtureWeek(
 ) {
   if (sport === 'MLB') {
     const config = field.manifest.config
-    return recordFixtureMlbWeek(tournamentId, leagueId, config.rules!, period, config.firstCutWeek, now, field.manifest.stage === 3 ? config.secondCutWeek + 2 : undefined)
+    return recordFixtureMlbWeek(tournamentId, leagueId, config.rules!, period, config.firstCutWeek, now, field.manifest.stage === 3 ? config.secondCutWeek + 2 : undefined, Boolean(config.mlbRoto))
   }
   if (sport === 'NHL') {
     const config = field.manifest.config
@@ -289,7 +293,8 @@ const participants = fullField ? 240 : smallField ? requestedSize : 36
 
 rehearsal(participants + '-manager ' + sport + ' Tournament on isolated Postgres', () => {
   const scenario = reissueMode ? 'reissues ' + reissueMode + ' draft assignments until the first pick'
-    : 'registers the field, starts drafts, advances twice and publishes the points champion'
+    : mlbRotoReplay ? 'applies an MLB roto correction through the Hub and republishes the cut'
+      : 'registers the field, starts drafts, advances twice and publishes the points champion'
   it(scenario, async () => {
     for (const key of ['DATABASE_URL', 'DIRECT_URL', 'COMMISH_APP_URL']) {
       const url = new URL(process.env[key] ?? 'postgresql://unconfigured')
@@ -299,7 +304,7 @@ rehearsal(participants + '-manager ' + sport + ' Tournament on isolated Postgres
     }
     expect(process.env.COMMISH_TENANT_ID).toBe(tenantId)
     const [identity] = await prisma.$queryRaw<{ database: string; port: number }[]>`SELECT current_database() AS database, inet_server_port() AS port`
-    expect(identity).toEqual({ database: 'tournament_rehearsal', port: 54936 })
+    expect(identity).toEqual({ database: 'tournament_rehearsal', port: localPort })
 
     const run = randomUUID().slice(0, 8)
     const owner = 'fixture-' + run + '-owner'
@@ -356,7 +361,7 @@ rehearsal(participants + '-manager ' + sport + ' Tournament on isolated Postgres
     for (const entrant of syntheticSeats) {
       expect((await joinSeasonTournament(entrant, tournamentId, token, publication.id, hash)).status).toBe('registered')
     }
-    if (!fullField) await verifyOtherSportFormatPlans(owner, entrants[0]!)
+    if (!fullField && !mlbRotoReplay) await verifyOtherSportFormatPlans(owner, entrants[0]!)
     expect(await loadSeasonRegistration(owner, tournamentId)).toMatchObject({ capacity: participants, registered: participants, fullField: true })
     const { freezeId } = await freezeSeasonOpeningField(owner, tournamentId, publication.id)
     for (let index = 0; index < plan.stages[0]!.leagueCount; index++) {
@@ -475,7 +480,7 @@ rehearsal(participants + '-manager ' + sport + ' Tournament on isolated Postgres
         const finalizesAt = new Date(config.rules.calendar.periods[stage.startWeek - 1]!.finalizesAt)
         await expectWeeklyNflStatsStayProvisional(tournamentId, bindings[0]!.leagueId!, stage.startWeek, scoringStart, finalizesAt)
       }
-      const verifyOpeningScoreHold = stage.number === 1 && (sport === 'MLB' || sport === 'NCAAF' || fullField)
+      const verifyOpeningScoreHold = stage.number === 1 && ((sport === 'MLB' && !mlbRotoReplay) || sport === 'NCAAF' || fullField)
       for (let week = stage.startWeek; week <= stage.endWeek; week++) {
         const finalizesAt = new Date(config.rules.calendar.periods[week - 1]!.finalizesAt)
         if (sport === 'NHL') await prepareFixtureNhlWeek(tournamentId, bindings.map(binding => binding.leagueId!), config.rules, week, finalizesAt)
@@ -532,8 +537,12 @@ rehearsal(participants + '-manager ' + sport + ' Tournament on isolated Postgres
           console.log(sport + ' weekly update: ' + participants + ' standings rows with manager images; delivered once per opening room.')
         }
         if (sport === 'MLB' && stage.number === 1 && week === stage.endWeek) {
-          // The Hub retry publishes the restored field 25 minutes after cutoff.
+          // Leave enough time for the points rehearsal's Hub retry to publish the restored field.
           const correctionAt = new Date(finalizesAt.getTime() + 26 * 60_000)
+          if (mlbRotoReplay) {
+            await verifyMlbRotoCutCorrection(owner, entrants[0]!, tournamentId, bindings.map(room => room.leagueId!), week, correctionAt)
+            return
+          }
           verifyMlbFirstPick = await verifyMlbCutCorrection(owner, entrants[0]!, tournamentId, bindings.map(room => room.leagueId!), week, correctionAt)
         }
         if (sport === 'NCAAF' && stage.number === 1 && week === stage.endWeek) {

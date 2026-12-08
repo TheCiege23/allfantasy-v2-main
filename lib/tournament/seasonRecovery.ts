@@ -20,7 +20,7 @@ type Field = NonNullable<Awaited<ReturnType<typeof loadSeasonStage>>>
 type DraftPause = { leagueId: string; sessionId: string; version: number }
 type StoredCase = (
   Omit<Extract<RecoveryCase, { kind: 'withdrawal' }>, 'id' | 'openedAt'> & { entrantId: string; fieldId: string; replacementId?: string }
-  | Omit<Extract<RecoveryCase, { kind: 'correction' }>, 'id' | 'openedAt'> & { input: ScoreCorrection; revision: number }
+  | Omit<Extract<RecoveryCase, { kind: 'correction' }>, 'id' | 'openedAt'> & { input: ScoreCorrection; revision: number; rotoHash?: string }
 ) & { pausedDrafts?: DraftPause[]; pausedStage?: number }
 
 const conflict = (message: string) => new BlueprintOperationError(message, 409)
@@ -147,29 +147,32 @@ export async function proposeSeasonCorrection(userId: string, tournamentId: stri
   return prisma.$transaction(async tx => {
     const shell = await lockSeasonShell(tx, tournamentId)
     if (!shell || !['rules_published', 'complete'].includes(shell.status) || !await canReviewRecovery(tx, tournamentId, userId, shell.commissionerId)) throw hidden()
+    const points = 'mode' in input ? null : input
     const existing = (await findOpenSeasonRecoveries(tx, tournamentId)).find(row => {
       const data = row.data as StoredCase
-      return data.kind === 'correction' && data.matchupId === input.matchupId && data.after[0] === input.homeScore && data.after[1] === input.awayScore
+      return data.kind === 'correction' && data.matchupId === input.matchupId &&
+        (points ? !data.rotoLeague && data.after[0] === points.homeScore && data.after[1] === points.awayScore : Boolean(data.rotoLeague))
     })
     if (existing) return { caseId: existing.id, reused: true }
-    const previous = await tx.tournamentAuditLog.findFirst({
+    const previous = points ? await tx.tournamentAuditLog.findFirst({
       where: { tournamentId, action: RECOVERY_REQUESTED, targetId: input.matchupId }, orderBy: newestSeasonEvent,
-    })
+    }) : null
     const prior = previous?.data as StoredCase | undefined
-    if (previous && prior?.kind === 'correction' && prior.after[0] === input.homeScore && prior.after[1] === input.awayScore) {
+    if (points && previous && prior?.kind === 'correction' && !prior.rotoLeague && prior.after[0] === points.homeScore && prior.after[1] === points.awayScore) {
       const resolved = await tx.tournamentAuditLog.findUnique({ where: { id: seasonResourceId(previous.id, 'resolution') } })
       if ((resolved?.data as { outcome?: string } | undefined)?.outcome === 'apply') {
         const score = await tx.redraftMatchup.findUnique({ where: { id: input.matchupId }, select: { homeScore: true, awayScore: true } })
-        if (score?.homeScore === input.homeScore && score.awayScore === input.awayScore) return { caseId: previous.id, reused: true }
+        if (score?.homeScore === points.homeScore && score.awayScore === points.awayScore) return { caseId: previous.id, reused: true }
       }
     }
     const result = await analyzeSeasonScoreCorrection(tx, tournamentId, shell.currentRoundNumber, shell.status, input, now)
-    const { match, snapshot, stage, impact } = result
+    const { match, snapshot, stage, impact, after, roto } = result
     const revision = snapshot.revision ?? 1
-    const id = seasonResourceId(match.id, JSON.stringify(['score-recovery', revision, input.homeScore, input.awayScore]))
+    const id = seasonResourceId(match.id, JSON.stringify(['score-recovery', revision, ...(roto ? ['roto', roto.hash] : after)]))
     return saveCase(tx, tournamentId, userId, id, {
       kind: 'correction', stage, period: match.week, matchupId: match.id, home: match.homeRoster.ownerName,
-      away: match.awayRoster?.ownerName ?? null, before: [match.homeScore, match.awayScore], after: [input.homeScore, input.awayScore],
+      away: match.awayRoster?.ownerName ?? null, before: [match.homeScore, match.awayScore], after,
+      ...(roto ? { rotoLeague: result.league.name, rotoHash: roto.hash } : {}),
       ownerId: shell.commissionerId, reason, impact, input, revision,
     }, now, shell.currentRoundNumber)
   }, { timeout: 25_000 })
@@ -263,7 +266,8 @@ export async function resolveSeasonRecovery(userId: string, tournamentId: string
         if ((analysis.snapshot.revision ?? 1) !== data.revision || analysis.match.homeScore !== data.before[0] || analysis.match.awayScore !== data.before[1]) {
           throw conflict('The score changed since this proposal. Review the latest score.')
         }
-        await applySeasonScoreCorrection(tx, tournamentId, caseId, data.input, analysis, effectiveAt, outcome === 'reissue')
+        if (analysis.roto?.hash !== data.rotoHash) throw conflict('The category totals changed since review. Keep the saved outcome and open a fresh review.')
+        await applySeasonScoreCorrection(tx, tournamentId, caseId, analysis, effectiveAt, outcome === 'reissue')
       }
     }
     await tx.tournamentAuditLog.create({ data: {
@@ -351,7 +355,7 @@ export async function loadSeasonRecovery(userId: string, tournamentId: string, s
       select: { id: true, leagueId: true, homeScore: true, awayScore: true, homeRoster: { select: { ownerName: true } }, awayRoster: { select: { ownerName: true } } },
       orderBy: { id: 'asc' },
     })
-    matchups = scores.map(row => ({ id: row.id, leagueName: leagueById.get(row.leagueId) ?? 'League', home: row.homeRoster.ownerName,
+    matchups = scores.map(row => ({ id: row.id, leagueId: row.leagueId, leagueName: leagueById.get(row.leagueId) ?? 'League', home: row.homeRoster.ownerName,
       away: row.awayRoster?.ownerName ?? null, homeScore: row.homeScore, awayScore: row.awayScore }))
   }
   const field = shell.status === 'rules_published' ? await loadSeasonStage(tournamentId, Math.max(1, shell.currentRoundNumber)) : null
@@ -369,14 +373,17 @@ export async function loadSeasonRecovery(userId: string, tournamentId: string, s
       const { kind, stage, impact, reason, ownerId } = data
       const view = { id: row.id, openedAt: row.createdAt.toISOString(), stage, impact, reason, ownerId }
       return (kind === 'withdrawal' ? { ...view, kind, manager: data.manager, replacement: data.replacement }
-        : { ...view, kind, matchupId: data.matchupId, period: data.period, home: data.home, away: data.away, before: data.before, after: data.after }) satisfies RecoveryCase
+        : { ...view, kind, matchupId: data.matchupId, period: data.period, home: data.home, away: data.away, before: data.before, after: data.after,
+          ...(data.rotoLeague ? { rotoLeague: data.rotoLeague } : {}) }) satisfies RecoveryCase
     }),
     delays: delays.map(row => ({ id: row.id, leagueName: leagueById.get(row.targetId) ?? 'League', openedAt: row.createdAt.toISOString(),
       ...(row.data as { period: number; stage: number; ownerId: string; escalationAt: string }) })),
     resolutions: resolved.map(row => {
       const request = row.targetId ? requests.get(row.targetId) : undefined
       const summary = request?.kind === 'withdrawal' ? 'Withdrawal · ' + request.manager
-        : request?.kind === 'correction' ? 'Score correction · ' + request.home + ' · ' + request.before.join('–') + ' → ' + request.after.join('–') : null
+        : request?.kind === 'correction' ? request.rotoLeague
+          ? 'Roto correction · ' + request.rotoLeague + ' · Period ' + request.period
+          : 'Score correction · ' + request.home + ' · ' + request.before.join('–') + ' → ' + request.after.join('–') : null
       return { id: row.id, caseId: row.targetId, resolvedAt: row.createdAt.toISOString(), summary, requestReason: request?.reason,
         resumableDrafts: resumeDrafts(request).length,
         ...(row.data as { outcome: RecoveryResolution; reason: string }) }

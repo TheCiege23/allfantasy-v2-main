@@ -28,6 +28,7 @@ export type SeasonReportSnapshot = {
   revision: number
   status: 'provisional' | 'corrected' | 'final'
   official?: boolean
+  scoringMode?: 'mlb_roto'
   previousId: string | null
   decisionId: string | null
   tournamentName: string
@@ -38,7 +39,7 @@ export type SeasonReportSnapshot = {
 }
 export type SeasonReport = SeasonReportSnapshot & { id: string; publishedAt: string }
 export type SeasonReportVersion = Pick<SeasonReport, 'id' | 'stage' | 'period' | 'revision' | 'status' | 'official' | 'previousId' | 'publishedAt'>
-export type SeasonReportView = SeasonReportVersion & Pick<SeasonReport, 'decisionId' | 'leagues'> & {
+export type SeasonReportView = SeasonReportVersion & Pick<SeasonReport, 'decisionId' | 'leagues' | 'scoringMode'> & {
   rows: Omit<SeasonReportRow, 'entrantId'>[]
   summary: string
   delivery?: { posted: number; total: number }
@@ -54,15 +55,16 @@ export function seasonReportCsvPath(tournamentId: string, reportId: string, leag
 }
 
 export function seasonReportCells(report: SeasonReport, rows: SeasonReportRow[]) {
+  const roto = report.scoringMode === 'mlb_roto'
   const leagues = new Map(report.leagues.map(league => [league.id, league]))
   const cells: (string | number | null)[][] = [[
     'Report ID', 'Revision', 'Status', 'Supersedes', 'Published (UTC)', 'Stage', 'Period', 'Decision ID',
     'Division', 'League', 'Manager', 'Tournament rank or bracket seed', 'League rank', 'Division rank', 'Rank movement',
-    'Wins', 'Losses', 'Ties', 'Period points', 'Period points against', 'Stage points', 'Stage points against', 'Missing periods', 'Standing', 'Reason', 'Finalized', 'Manager image',
+    'Wins', 'Losses', 'Ties', roto ? 'Roto points through period' : 'Period points', 'Period points against', roto ? 'Round roto points' : 'Stage points', 'Stage points against', 'Missing periods', 'Standing', 'Reason', 'Finalized', 'Manager image',
   ], ...rows.map(row => [
     report.id, report.revision, report.status, report.previousId, report.publishedAt, report.stage, report.period, report.decisionId,
     row.division ?? leagues.get(row.leagueId)?.division ?? null, leagues.get(row.leagueId)?.name ?? null, row.manager, row.rank, row.leagueRank, row.divisionRank, row.seedMovement,
-    row.wins, row.losses, row.ties, row.weekPoints, row.weekAgainst, row.pointsFor, row.pointsAgainst, row.missing, row.standing, row.reason, report.status === 'final' || report.official ? 'Yes' : 'No', row.avatarUrl ?? null,
+    roto ? null : row.wins, roto ? null : row.losses, roto ? null : row.ties, row.weekPoints, row.weekAgainst, row.pointsFor, row.pointsAgainst, row.missing, row.standing, row.reason, report.status === 'final' || report.official ? 'Yes' : 'No', row.avatarUrl ?? null,
   ])]
   return cells
 }

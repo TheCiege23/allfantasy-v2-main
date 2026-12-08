@@ -8,8 +8,8 @@ export function SeasonRuleLabels({ config, compact = false }: { config: SeasonBl
   const label = seasonRuleLabels(config)
   if (!label) return <p className="text-sm text-amber-200">Scoring and roster labels appear after playing rules match the selected preset.</p>
   return <section aria-label="Tournament scoring and roster label" className="min-w-0 space-y-3 rounded-xl border border-amber-300/25 bg-slate-950/70 p-3">
-    {compact ? <span className="inline-flex rounded-full px-3 py-1 text-sm font-bold text-white" style={{ background: `linear-gradient(135deg, ${label.scoring.colors.join(',')})` }}>{label.scoring.code} · {config.sport}</span> : <img src={seasonRuleAsset('scoring', label.scoring.id)!} alt={label.scoring.name + ' scoring'} width={280} height={112} className="h-auto w-full max-w-[280px]" />}
-    <p className="font-semibold">{label.text}</p>
+    {config.mlbRoto ? <span className="inline-flex rounded-full border border-amber-300/30 px-3 py-1 text-sm font-bold text-white">MLB {config.mlbRoto === 'mlb_6x6_roto' ? '6×6' : '5×5'} roto</span> : compact ? <span className="inline-flex rounded-full px-3 py-1 text-sm font-bold text-white" style={{ background: `linear-gradient(135deg, ${label.scoring.colors.join(',')})` }}>{label.scoring.code} · {config.sport}</span> : <img src={seasonRuleAsset('scoring', label.scoring.id)!} alt={label.scoring.name + ' scoring'} width={280} height={112} className="h-auto w-full max-w-[280px]" />}
+    <p className="font-semibold">{config.mlbRoto ? 'Cumulative categories reset each round' : label.text}</p>
     <div className="flex flex-wrap gap-1.5" aria-label="Saved roster positions">{config.rules!.starters.filter(s => s.count > 0).map(s => <SeasonPositionChip key={s.position} position={s.position} count={s.count} />)}<SeasonPositionChip position="BN" count={label.bench} /><span className="inline-flex items-center rounded-md border border-dashed border-red-300/40 px-2 text-xs text-red-200">{config.sport === 'NBA' ? 'IL' : 'IR'} ×{label.ir}</span></div>
     <p className="text-xs text-slate-300">{label.starters} starters · {label.drafted} drafted slots · {label.ir} additional injured slots</p>
   </section>

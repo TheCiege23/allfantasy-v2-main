@@ -26,9 +26,9 @@ export function assessSeasonCalendar(config: SeasonBlueprint, games: CalendarGam
     unique.set(game.gameId, game)
   }
   result.regularGames = unique.size
-  const expected = config.sport === 'NBA' ? 1230 : 272
-  const minimum = config.sport === 'NBA' ? 1200 : 272
-  if (unique.size < minimum || unique.size > expected) blockers.push(`The provider must contain ${config.sport === 'NBA' ? '1200–1230' : '272'} distinct regular-season games; received ${unique.size}.`)
+  const expected = config.sport === 'NBA' ? 1230 : config.sport === 'MLB' ? 2430 : 272
+  const minimum = config.sport === 'NBA' ? 1200 : expected
+  if (unique.size < minimum || unique.size > expected) blockers.push(`The provider must contain ${config.sport === 'NBA' ? '1200–1230' : String(expected)} distinct regular-season games; received ${unique.size}.`)
   result.pendingGames = Math.max(0, expected - unique.size)
   if (result.pendingGames && config.sport === 'NBA') warnings.push(`${result.pendingGames} Cup-dependent regular-season games are not yet in the provider schedule. Their times must be rechecked before scoring opens.`)
   const periods = [...calendar.periods].sort((a, b) => a.number - b.number)
@@ -43,6 +43,10 @@ export function assessSeasonCalendar(config: SeasonBlueprint, games: CalendarGam
     if (!Number.isFinite(time)) { blockers.push(`Game ${game.gameId} has no confirmed start time.`); continue }
     if (time < Date.parse(calendar.regularSeasonStartsAt) || time >= Date.parse(calendar.regularSeasonEndsAt)) blockers.push(`Game ${game.gameId} falls outside the declared regular-season bounds.`)
     if (time < from || time >= to) continue
+    if (config.sport === 'MLB' && /^(postponed|delayed|suspended)$/i.test(game.status ?? '')) {
+      blockers.push(`Game ${game.gameId} needs a confirmed new start time.`)
+      continue
+    }
     const matches = periods.flatMap((p, i) => time >= starts[i]! && time < ends[i]! ? [i] : [])
     if (matches.length > 1) { blockers.push(`Game ${game.gameId} belongs to overlapping periods.`); continue }
     const i = matches[0]

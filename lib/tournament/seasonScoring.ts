@@ -8,12 +8,14 @@ import { NON_SCORING_LINEUP_SLOTS } from '@/lib/redraft/nonScoringLineupSlots'
 import { seasonScoringId } from './seasonDraftHandoff'
 import { loadSeasonDraftContext } from './seasonDraftRuntime'
 import { MLB_TOURNAMENT_STAT_KEYS } from './seasonMlbStats'
+import { buildTournamentRotoPeriod, rankTournamentRoto, snapshotSeasonRotoLineup, type TournamentRotoPeriod } from './seasonMlbRoto'
+import { buildSeasonBlueprint } from './seasonBlueprint'
 import { captureTournamentGameLineups, readTournamentGameLineups, tournamentGameLineupSport } from './seasonGameLineupEvidence'
 import { nbaStartCap, NHL_TOURNAMENT_STAT_KEYS, NCAAB_TOURNAMENT_STAT_KEYS, NCAAF_TOURNAMENT_STAT_KEYS, SOCCER_TOURNAMENT_STAT_KEYS, type SeasonRules } from './seasonRules'
 import { lockAndCheckSeasonRecovery, SCORE_RECOVERED } from './seasonRecoveryState'
 import { seasonContractHash } from './seasonCalendarVerification'
 import type { CalendarCoverage } from './seasonCalendarCoverage'
-import { hasSeasonOpeningScoreEvidence, persistSeasonLiveScore, readReviewedSeasonOpeningScore } from './seasonScoreLedger'
+import { hasSeasonOpeningScoreEvidence, persistSeasonLiveScore, readReviewedSeasonOpeningScore, readSeasonLiveScores, seasonLiveScoreTarget, seasonRotoProof } from './seasonScoreLedger'
 
 const NFL_KEYS: Record<string, string> = {
   passing_yards: 'pass_yds', passing_td: 'pass_td', interception: 'pass_int',
@@ -112,7 +114,7 @@ export async function scoreSeasonLeaguePeriod(
     sport: gameLineupSport, tournamentId: context.tournamentId, leagueId, seasonId, season: season.season, period: week,
     manifestHash: context.manifestHash, startsAt, endsAt,
   } : null
-  if (season.sport === 'NHL' && rules.lineupLock === 'individual_game' && !lockScope) return false
+  if ((season.sport === 'MLB' || season.sport === 'NHL') && rules.lineupLock === 'individual_game' && !lockScope) return false
   if (lockScope) await captureTournamentGameLineups(prisma, lockScope, now)
   const gameLineups = lockScope ? await readTournamentGameLineups(prisma, lockScope) : undefined
   const players = lockScope
@@ -138,7 +140,12 @@ export async function scoreSeasonLeaguePeriod(
   const providerFinal = context.config.sport !== 'NFL' && finalWindow && !!measured?.slateFinal
     && measured.correctionsReady && measured.missingPlayerIds.length === 0
   if (!openingEvidence && !providerFinal && !measured?.contributions.length) return false
-  const providerPoints = measured && scoreSeasonContributions(context.config.sport, context.config.rules!, week, rosters, measured)
+  const rotoPreset = context.config.mlbRoto
+  if (rotoPreset && openingEvidence) throw new Error('MLB roto requires verified category totals before scoring.')
+  const roto = rotoPreset && measured && providerFinal ? buildTournamentRotoPeriod(rotoPreset, rosters, measured) : undefined
+  const providerPoints = rotoPreset
+    ? roto && new Map([...rankTournamentRoto(rotoPreset, rosters, [roto])].map(([id, rank]) => [id, rank.total]))
+    : measured && scoreSeasonContributions(context.config.sport, context.config.rules!, week, rosters, measured)
   return prisma.$transaction(async tx => {
     if (await lockAndCheckSeasonRecovery(tx, context.tournamentId)) return false
     await tx.$queryRaw`SELECT id FROM redraft_seasons WHERE id = ${seasonId} FOR UPDATE`
@@ -178,7 +185,7 @@ export async function scoreSeasonLeaguePeriod(
       tournamentId: context.tournamentId, leagueId, stage: context.stage, period: week, manifestHash: context.manifestHash, now,
       scores: [...points].map(([rosterId, score]) => ({ rosterId, points: score })),
       proof: reviewed ? { source: 'reviewed_opening', evidenceHash: reviewed.evidenceHash }
-        : { source: 'verified_provider', evidenceHash: seasonContractHash({
+        : { source: 'verified_provider', ...(roto ? { roto, rotoLineup: snapshotSeasonRotoLineup(players) } : {}), evidenceHash: seasonContractHash({
           minimumGames, sport: context.config.sport, contributions: measured!.contributions.map(row => ({
             playerId: row.player.playerId, rosterId: row.player.rosterId, gameId: row.gameId, startsAt: row.gameStartsAt, stats: row.stats,
           })),
@@ -198,7 +205,19 @@ export async function scoreSeasonLeaguePeriod(
     }
     if (!final) return false
     await tx.redraftSeason.update({ where: { id: seasonId }, data: { currentWeek: week + 1 } })
-    await rebuildSeasonLeagueStandings(tx, leagueId, seasonId, rosters)
+    let rotoStandings: Map<string, number> | undefined
+    if (rotoPreset) {
+      const stage = buildSeasonBlueprint(context.config).stages[context.stage - 1]!
+      const periods = Array.from({ length: week - stage.startWeek + 1 }, (_, index) => stage.startWeek + index)
+      const receipts = await readSeasonLiveScores(tx, [leagueId], periods, context.manifestHash, context.stage)
+      const categories = periods.map(period => {
+        const proof = receipts.get(seasonLiveScoreTarget(leagueId, period))?.proof
+        return proof && seasonRotoProof(proof)
+      })
+      if (categories.some(item => !item)) throw new Error('The roto round is missing finalized category totals.')
+      rotoStandings = new Map([...rankTournamentRoto(rotoPreset, rosters, categories as TournamentRotoPeriod[])].map(([id, rank]) => [id, rank.total]))
+    }
+    await rebuildSeasonLeagueStandings(tx, leagueId, seasonId, rosters, rotoStandings)
     const incidentId = seasonResourceId(leagueId, 'score-delay:' + week)
     if (await tx.tournamentAuditLog.findUnique({ where: { id: incidentId }, select: { id: true } })) {
       const id = seasonResourceId(incidentId, 'recovered')
@@ -212,10 +231,10 @@ export async function scoreSeasonLeaguePeriod(
   }, { maxWait: 5_000, timeout: 25_000 })
 }
 
-export async function rebuildSeasonLeagueStandings(tx: Prisma.TransactionClient, leagueId: string, seasonId: string, rosters: string[]) {
-  const history = await tx.redraftMatchup.findMany({ where: { seasonId, status: 'final' } })
+export async function rebuildSeasonLeagueStandings(tx: Prisma.TransactionClient, leagueId: string, seasonId: string, rosters: string[], rotoStandings?: ReadonlyMap<string, number>) {
+  const history = rotoStandings ? [] : await tx.redraftMatchup.findMany({ where: { seasonId, status: 'final' } })
   const standings = rosters.map(id => {
-    const record = { id, pointsFor: 0, pointsAgainst: 0, wins: 0, losses: 0, ties: 0 }
+    const record = { id, pointsFor: rotoStandings?.get(id) ?? 0, pointsAgainst: 0, wins: 0, losses: 0, ties: 0 }
     for (const game of history) {
       if (game.homeRosterId !== id && game.awayRosterId !== id) continue
       const home = game.homeRosterId === id

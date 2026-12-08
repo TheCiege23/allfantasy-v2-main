@@ -6,6 +6,7 @@ import { BlueprintOperationError } from './seasonBlueprintStore'
 import { calculateSeasonQualifierCut, commitSeasonQualifierCut, frozenTieOrder, loadSeasonStage } from './seasonRounds'
 import { SEASON_BRACKET_PERIOD_FINALIZED, SEASON_CUT_FINALIZED, publishSeasonStageReports, type SeasonCutDecision } from './seasonReportPublication'
 import { readFinalSeasonStageScores } from './seasonStageScores'
+import { readSeasonRotoCorrection } from './seasonRotoRecovery'
 import { resolveSeasonDraftWindow } from './seasonRules'
 import { newestSeasonEvent } from './seasonRecoveryState'
 import { rebuildSeasonLeagueStandings } from './seasonScoring'
@@ -132,15 +133,28 @@ export async function analyzeSeasonScoreCorrection(
   const stage = league.round.roundNumber
   const field = await loadSeasonStage(tournamentId, stage, tx)
   const snapshots = match.lineupSnapshots as Record<string, unknown> | null
-  const snapshot = snapshots?.seasonTournament as { manifestHash?: string; final?: boolean; week?: number; revision?: number } | undefined
+  const snapshot = snapshots?.seasonTournament as { manifestHash?: string; final?: boolean; week?: number; revision?: number; officialScoreId?: string } | undefined
   if (!field || snapshot?.manifestHash !== field.manifest.manifestHash || !snapshot.final || snapshot.week !== match.week) {
     throw conflict('The matchup does not match the finalized scoring ledger.')
   }
-  if (!match.awayRosterId && input.awayScore !== 0) throw conflict('A bye has no opposing score.')
-  if (match.homeScore === input.homeScore && match.awayScore === input.awayScore) throw conflict('Enter a changed score.')
+  const reviewRoto = 'mode' in input
+  if (reviewRoto !== Boolean(field.manifest.config.mlbRoto)) {
+    throw conflict('Choose the correction type that matches this tournament’s scoring.')
+  }
+  const points = reviewRoto ? null : input
+  if (points && !match.awayRosterId && points.awayScore !== 0) throw conflict('A bye has no opposing score.')
+  if (points && match.homeScore === points.homeScore && match.awayScore === points.awayScore) throw conflict('Enter a changed score.')
   const periodRules = field.manifest.config.rules!.calendar.periods.filter(row => row.number >= league.round.weekStart && row.number <= league.round.weekEnd)
   const leagueIds = field.manifest.leagues.map(pool => seasonResourceId(field.id, pool.key))
-  if (!leagueIds.includes(match.leagueId) || !periodRules.some(period => period.number === match.week)) throw conflict('The matchup is outside the frozen stage.')
+  const rule = periodRules.find(period => period.number === match.week)
+  if (!leagueIds.includes(match.leagueId) || !rule) throw conflict('The matchup is outside the frozen stage.')
+  const periods = periodRules.map(period => period.number).sort((a, b) => a - b)
+  const roto = points ? null : await readSeasonRotoCorrection(tx, {
+    tournamentId, leagueId: match.leagueId, seasonId: match.seasonId, manifest: field.manifest,
+    rule, periods, now, scoreId: snapshot.officialScoreId,
+  })
+  const after: [number, number] = points ? [points.homeScore, points.awayScore]
+    : [roto!.weeklyPoints.get(match.homeRosterId)!, roto!.weeklyPoints.get(match.awayRosterId ?? '') ?? 0]
   const finalTieOrder = frozenTieOrder(field.manifest)
   const decisionEvent = stage < 3 ? await tx.tournamentAuditLog.findFirst({
     where: { tournamentId, action: SEASON_CUT_FINALIZED, targetId: league.roundId }, orderBy: newestSeasonEvent,
@@ -156,17 +170,18 @@ export async function analyzeSeasonScoreCorrection(
   const next = decisionEvent ? await loadSeasonStage(tournamentId, stage + 1, tx) : null
   let decision: ReturnType<typeof calculateSeasonQualifierCut> | undefined
   if (prior) {
-    const periods = periodRules.map(period => period.number)
-    const ledger = await readFinalSeasonStageScores(tx, field.manifest, leagueIds, periods)
-    const entries = await tx.tournamentLeagueParticipant.findMany({ where: {
+    const ledger = await readFinalSeasonStageScores(tx, field.manifest, leagueIds, periods, roto ? {
+      leagueId: match.leagueId, period: match.week, roto: roto.roto,
+    } : undefined)
+    const entries = points ? await tx.tournamentLeagueParticipant.findMany({ where: {
       tournamentLeagueId: league.id, redraftRosterId: { in: [match.homeRosterId, ...(match.awayRosterId ? [match.awayRosterId] : [])] },
-    }, select: { participantId: true, redraftRosterId: true } })
+    }, select: { participantId: true, redraftRosterId: true } }) : []
     const home = entries.find(entry => entry.redraftRosterId === match.homeRosterId)?.participantId
-    if (ledger && home && entries.length === (match.awayRosterId ? 2 : 1)) {
-      const revised = ledger.map(score => {
+    if (ledger && (roto || (home && entries.length === (match.awayRosterId ? 2 : 1)))) {
+      const revised = roto ? ledger : ledger.map(score => {
         if (score.matchupId !== match.id) return score
-        const points = score.entrantId === home ? input.homeScore : input.awayScore
-        const against = score.entrantId === home ? input.awayScore : input.homeScore
+        const points = score.entrantId === home ? after[0] : after[1]
+        const against = score.entrantId === home ? after[1] : after[0]
         return { ...score, points, against, wins: (score.played ? points === against ? 0.5 : points > against ? 1 : 0 : 0) as 0 | 0.5 | 1,
           revision: score.revision + 1 }
       })
@@ -215,28 +230,36 @@ export async function analyzeSeasonScoreCorrection(
     impact.eligible = true
     impact.explanation = 'Apply the correction and recalculate the unissued downstream assignments.'
   }
-  return { match, snapshot, snapshots, stage, league, field, next, periodRules, leagueIds, finalTieOrder, decision, decisionEvent, prior, impact, bindings }
+  return { match, snapshot, snapshots, stage, league, field, next, periodRules, leagueIds, finalTieOrder, decision, decisionEvent, prior, impact, bindings, after, roto }
 }
 
 export async function applySeasonScoreCorrection(
-  tx: Prisma.TransactionClient, tournamentId: string, caseId: string, input: ScoreCorrection,
+  tx: Prisma.TransactionClient, tournamentId: string, caseId: string,
   analysis: Awaited<ReturnType<typeof analyzeSeasonScoreCorrection>>, now: Date, reissue = false,
 ) {
-  const { match, field, league, next, decision, decisionEvent, prior, impact } = analysis
+  const { match, field, league, next, decision, decisionEvent, prior, impact, after, roto } = analysis
   if (reissue ? !impact.canReissue : !impact.eligible) throw conflict(impact.explanation)
   if (reissue) await retireIssuedDrafts(tx, tournamentId, caseId, next!, analysis.bindings, now)
   await tx.$queryRaw`SELECT id FROM redraft_seasons WHERE id = ${match.seasonId} FOR UPDATE`
   const siblings = await tx.redraftMatchup.findMany({
     where: { seasonId: match.seasonId, week: match.week, status: 'final', isMedianMatchup: false },
   })
-  const revised = siblings.map(game => ({ game, home: game.id === match.id ? input.homeScore : game.homeScore,
-    away: game.id === match.id ? input.awayScore : game.awayScore }))
+  const points = roto?.weeklyPoints
+  const revised = siblings.map(game => ({
+    game,
+    home: points ? points.get(game.homeRosterId) : game.id === match.id ? after[0] : game.homeScore,
+    away: points && game.awayRosterId ? points.get(game.awayRosterId) : game.id === match.id ? after[1] : game.awayScore,
+  }))
+  if (points && new Set(siblings.flatMap(game => [game.homeRosterId, ...(game.awayRosterId ? [game.awayRosterId] : [])])).size !== points.size) {
+    throw conflict('The saved matchups do not cover the original roto league.')
+  }
+  if (revised.some(game => game.home === undefined || game.away === undefined)) throw conflict('A roster is missing from the revised score.')
   const official = await persistSeasonLiveScore(tx, {
     tournamentId, leagueId: match.leagueId, stage: field.manifest.stage ?? 1, period: match.week,
-    manifestHash: field.manifest.manifestHash, now, proof: { source: 'approved_correction', caseId },
+    manifestHash: field.manifest.manifestHash, now, proof: { source: 'approved_correction', caseId, ...(roto ? { roto: roto.roto, ...(roto.lineup ? { rotoLineup: roto.lineup } : {}) } : {}) },
     scores: revised.flatMap(({ game, home, away }) => [
-      { rosterId: game.homeRosterId, points: home },
-      ...(game.awayRosterId ? [{ rosterId: game.awayRosterId, points: away }] : []),
+      { rosterId: game.homeRosterId, points: home! },
+      ...(game.awayRosterId ? [{ rosterId: game.awayRosterId, points: away! }] : []),
     ]),
   })
   const scores = new Map(official.scores.map(score => [score.rosterId, score.points]))
@@ -250,7 +273,7 @@ export async function applySeasonScoreCorrection(
     } })
   }
   const rosters = await tx.redraftRoster.findMany({ where: { seasonId: match.seasonId }, select: { id: true } })
-  await rebuildSeasonLeagueStandings(tx, match.leagueId, match.seasonId, rosters.map(roster => roster.id))
+  await rebuildSeasonLeagueStandings(tx, match.leagueId, match.seasonId, rosters.map(roster => roster.id), roto?.standings)
   if (decisionEvent && next && prior && decision?.cut.ok) {
     const cut = decision.cut
     const replaceField = cut.advancing.some((entrant, index) => entrant.entrantId !== prior.advancing[index]?.entrantId || entrant.seed !== prior.advancing[index]?.seed)

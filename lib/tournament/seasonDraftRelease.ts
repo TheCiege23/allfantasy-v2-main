@@ -32,7 +32,8 @@ export async function releaseSeasonOpeningDraft(userId: string, tournamentId: st
   const leagueId = selected.leagueId
   const { manifest, calendar } = await loadPublishedScheduleContract(userId, tournamentId, freezeId)
   const nba = manifest.config.sport === 'NBA'
-  if (calendar.provider !== 'rolling_insights' || !calendar.ready || calendar.regularGames < (nba ? 1200 : 1) || calendar.pendingGames > (nba ? 30 : 0)) {
+  const verifiedProvider = calendar.provider === 'rolling_insights' || (calendar.provider === 'mlb_statsapi' && manifest.config.sport === 'MLB')
+  if (!verifiedProvider || !calendar.ready || calendar.regularGames < (nba ? 1200 : 1) || calendar.pendingGames > (nba ? 30 : 0)) {
     throw new BlueprintOperationError('Publish a verified ' + manifest.config.sport + ' calendar before releasing opening drafts.', 409)
   }
   const room = manifest.leagues.find(league => league.key === key)

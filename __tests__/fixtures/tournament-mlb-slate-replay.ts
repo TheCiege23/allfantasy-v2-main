@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 import { expect, vi } from 'vitest'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -10,7 +11,7 @@ import { readSeasonGameStartImpact } from '@/lib/tournament/seasonActualStartImp
 import { seasonScoringId } from '@/lib/tournament/seasonDraftHandoff'
 import { captureSeasonOpeningLineup } from '@/lib/tournament/seasonScoreLedger'
 import { mlbTournamentStatGroup } from '@/lib/tournament/seasonMlbStats'
-import { readTournamentGameLineups, readTournamentGameLineupLocks } from '@/lib/tournament/seasonGameLineupEvidence'
+import { captureTournamentGameLineups, readTournamentGameLineups, readTournamentGameLineupLocks } from '@/lib/tournament/seasonGameLineupEvidence'
 import { loadHistoricalPeriod } from '@/lib/tournament/seasonProviderScores'
 import type { SeasonReportSnapshot } from '@/lib/tournament/seasonReportFormat'
 import { loadSeasonEntry } from '@/lib/tournament/seasonRegistration'
@@ -23,6 +24,7 @@ import { verifyFixtureCorrectedStandings, verifyFixtureCorrectionReview } from '
 
 const hour = 3_600_000
 const SOURCE = 'mlb-isolated-rehearsal'
+const SCHEDULE_SOURCE = 'rolling_insights'
 const gameKey = (run: string, period: number) => 'mlb-' + run.slice(-12) + '-' + period
 const dateAt = (value: string, hours: number) => new Date(Date.parse(value) + hours * hour)
 const pitcher = { group: 'pitching', stats: { IP: 5.2, ER: 2, K: 5, H: 2 } }
@@ -31,7 +33,7 @@ const double = { group: 'batting', stats: { '2B': 1, H: 1 } }
 const homer = { group: 'batting', stats: { HR: 1, H: 1 } }
 
 export async function nextFixtureMlbYear() {
-  const previous = await prisma.sportsGame.findFirst({ where: { source: SOURCE, sport: 'MLB' }, orderBy: { season: 'desc' }, select: { season: true } })
+  const previous = await prisma.sportsGame.findFirst({ where: { source: SCHEDULE_SOURCE, sport: 'MLB', season: { gte: 2031 }, externalId: { startsWith: 'mlb-' } }, orderBy: { season: 'desc' }, select: { season: true } })
   return Math.max(2031, (previous?.season ?? 2030) + 1)
 }
 
@@ -195,7 +197,7 @@ export async function verifyMlbAutomaticLineups(tournamentId: string, leagueId: 
       targetId: leagueId + ':' + period.number } })
   }
 }
-export async function recordFixtureMlbWeek(tournamentId: string, leagueId: string, rules: SeasonRules, period: number, cut: number, now: Date, finalStart?: number) {
+export async function recordFixtureMlbWeek(tournamentId: string, leagueId: string, rules: SeasonRules, period: number, cut: number, now: Date, finalStart?: number, roto = false) {
   const { season, players } = await readRoom(leagueId)
   const window = rules.calendar.periods.find(item => item.number === period)!
   const key = gameKey(tournamentId, period)
@@ -220,19 +222,35 @@ export async function recordFixtureMlbWeek(tournamentId: string, leagueId: strin
   const favorites = new Set(finalMatches.map(match => match.homeRosterId))
   const extraOpponent = period === finalStart ? finalMatches[0]?.awayRosterId : undefined
   if (finalStart !== undefined) expect(favorites.size).toBe(2)
+  const room = await prisma.tournamentLeague.findFirstOrThrow({ where: { tournamentId, leagueId }, select: { round: { select: { roundNumber: true } } } })
+  const stage = await loadSeasonStage(tournamentId, room.round.roundNumber)
+  if (!stage) throw new Error('Missing stage for the MLB per-game lineup replay.')
   for (const game of slate) {
-    const payload = { season: season.season, week: period, startTime: game.at, status: game.status,
+    const payload = { season: season.season, week: period, startTime: game.at, status: game.status === 'postponed' ? 'postponed' : 'scheduled',
       seasonType: 'regular', homeTeam: 'BOS', awayTeam: 'NYY', expiresAt: new Date(now.getTime() + 24 * hour) }
-    await prisma.sportsGame.upsert({
-      where: { sport_externalId_source: { sport: 'MLB', externalId: game.id, source: SOURCE } },
-      create: { ...payload, sport: 'MLB', externalId: game.id, source: SOURCE },
+    const scheduled = await prisma.sportsGame.upsert({
+      where: { sport_externalId_source: { sport: 'MLB', externalId: game.id, source: SCHEDULE_SOURCE } },
+      create: { ...payload, sport: 'MLB', externalId: game.id, source: SCHEDULE_SOURCE },
       update: payload,
     })
+    if (game.status !== 'postponed') {
+      const captureTime = new Date(game.at.getTime() - 3 * 60_000)
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(captureTime.getTime())
+      try {
+        await captureTournamentGameLineups(prisma, {
+          sport: 'MLB', tournamentId, leagueId, seasonId: season.id, season: season.season,
+          period, manifestHash: stage.manifest.manifestHash,
+          startsAt: new Date(window.startsAt), endsAt: new Date(window.endsAt),
+        }, captureTime)
+      } finally { clock.mockRestore() }
+      await prisma.sportsGame.update({ where: { id: scheduled.id }, data: { status: game.status } })
+    }
     await prisma.playerGameStat.createMany({ data: players.map(player => {
       const group = mlbTournamentStatGroup(player.slotType)
       const runs = favorites.has(player.rosterId) ? 12 : player.rosterId === extraOpponent ? 4 : 0
       const batting = runs > 0 ? { ...game.batting, stats: { ...game.batting.stats, R: runs } } : game.batting
-      const box = group === 'pitching' ? pitcher : batting
+      const box = group === 'pitching' ? (roto ? { ...pitcher, stats: { ...pitcher.stats, W: 0, S: 0, BB: 1, HLD: 0 } } : pitcher)
+        : roto ? { ...batting, stats: { AB: 4, R: 0, HR: 0, RBI: 0, SB: 0, ...batting.stats } } : batting
       return { sportType: 'MLB', playerId: player.playerId, season: season.season, weekOrRound: period,
         gameId: game.id + ':' + group, providerGameId: game.id, gameDate: easternCalendarDay(game.at)!, team: 'BOS', opponent: 'NYY',
         source: SOURCE, statPayload: box, normalizedStatMap: box,
@@ -251,6 +269,7 @@ export async function recordFixtureMlbWeek(tournamentId: string, leagueId: strin
   if (isCut || isMakeup) {
     const input = { ...historicalInput(leagueId, season.season, period, rules, players, now), seasonId: season.id }
     if (isCut) {
+      input.frozenTournament.minimumGames = 3
       const secondGame = slate[1]!
       const proof = { sport: 'MLB', source: 'rolling_insights_live', periodId: secondGame.id }
       await prisma.sportsStatCoverage.update({
@@ -268,7 +287,7 @@ export async function recordFixtureMlbWeek(tournamentId: string, leagueId: strin
     expect(new Set(measured.map(contribution => contribution.gameId)).size).toBe(2)
     if (isCut) {
       expect(measured.map(contribution => contribution.stats.tb).sort()).toEqual([1, 2])
-      expect(measured.every(contribution => contribution.stats.hr === undefined)).toBe(true)
+      expect(measured.every(contribution => contribution.stats.hr === (roto ? 0 : undefined))).toBe(true)
     } else {
       expect(measured.map(contribution => contribution.stats.tb).sort()).toEqual([1, 4])
     }
@@ -277,7 +296,7 @@ export async function recordFixtureMlbWeek(tournamentId: string, leagueId: strin
         where: { tournamentId, round: { roundNumber: 1 }, leagueId: { not: null } },
       })
       const prior = await readRoom(original.leagueId!)
-      const rainout = await prisma.sportsGame.findFirstOrThrow({ where: { sport: 'MLB', externalId: replay, source: SOURCE } })
+      const rainout = await prisma.sportsGame.findFirstOrThrow({ where: { sport: 'MLB', externalId: replay, source: SCHEDULE_SOURCE } })
       const opening = await loadHistoricalPeriod(prisma, historicalInput(
         original.leagueId!, prior.season.season, cut, rules, prior.players, now,
       ))
@@ -468,4 +487,119 @@ export async function verifyMlbSheetDestinations(tournamentId: string, champions
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
   }
+}
+
+/** Replays an earlier-period box revision after the opening cut has already issued draft rooms. */
+export async function verifyMlbRotoCutCorrection(owner: string, staff: string, tournamentId: string, leagueIds: string[], cut: number, now: Date) {
+  const before = (await provisionSeasonStage(tournamentId, 2, now))!
+  const oldField = new Set(before.manifest.leagues.flatMap(league => league.members.map(member => member.id)))
+  const target = await prisma.tournamentLeagueParticipant.findFirstOrThrow({
+    where: { league: { tournamentId, leagueId: { in: leagueIds } }, participantId: { notIn: [...oldField] } },
+    include: { league: true, participant: true },
+  })
+  const leagueId = target.league.leagueId!
+  const { players, seasonId } = await readRoom(leagueId)
+  const period = cut - 1
+  const match = await prisma.redraftMatchup.findFirstOrThrow({
+    where: { seasonId, week: period, status: 'final', isMedianMatchup: false }, orderBy: { id: 'desc' },
+  })
+  const original = await prisma.tournamentAuditLog.findFirstOrThrow({
+    where: { tournamentId, roundNumber: 1, action: 'season_standings_report_published',
+      AND: [{ data: { path: ['period'], equals: cut } }, { data: { path: ['status'], equals: 'final' } }] },
+  })
+  const hitter = players.find(player => player.rosterId === target.redraftRosterId && mlbTournamentStatGroup(player.slotType) === 'batting')!
+  const corrected = { group: 'batting', stats: { AB: 4, H: 1, HR: 1, R: 1, RBI: 1, SB: 0 } }
+  const id = { playerId: hitter.playerId, sportType: 'MLB', gameId: gameKey(tournamentId, period) + ':batting' }
+  const updateBox = (box: typeof corrected) => prisma.playerGameStat.update({
+    where: { playerId_sportType_gameId: id }, data: { normalizedStatMap: box, statPayload: box },
+  })
+  await updateBox(corrected)
+  await prisma.tournamentShellGrant.create({ data: { tournamentId, userId: staff, grantedByUserId: owner, role: 'co_commissioner', canAdvance: true } })
+  const entering = target.participant.displayName
+  let previewIn: string[] = [], previewOut: string[] = []
+  await verifyFixtureCorrectionReview(tournamentId, owner, now, {
+    matchupId: match.id, period, entering, resolution: 'reissue', staff, roto: true,
+    onMovement: (entered, exited) => { previewIn = entered; previewOut = exited },
+    staleCorrection: async () => {
+      await updateBox({ ...corrected, stats: { ...corrected.stats, RBI: 2 } })
+      return () => updateBox(corrected)
+    },
+  })
+  const field = (await loadSeasonStage(tournamentId, 2))!
+  expect(field.id).not.toBe(before.id)
+  const qualifiers = field.manifest.leagues.flatMap(league => league.members)
+  expect(qualifiers).toHaveLength(24)
+  const qualifiedNow = new Set(qualifiers.map(member => member.id))
+  const advanced = qualifiers.filter(member => !oldField.has(member.id)).map(member => member.displayName).sort()
+  const eliminated = before.manifest.leagues.flatMap(league => league.members)
+    .filter(member => !qualifiedNow.has(member.id)).map(member => member.displayName).sort()
+  expect(advanced).toContain(entering)
+  expect(advanced).toEqual([...previewIn].sort())
+  expect(eliminated).toEqual([...previewOut].sort())
+  expect(eliminated).toHaveLength(advanced.length)
+  const leaving = eliminated[0]!
+
+  const report = await prisma.tournamentAuditLog.findFirstOrThrow({
+    where: { tournamentId, roundNumber: 1, action: 'season_standings_report_published', data: { path: ['previousId'], equals: original.id } },
+  })
+  const standings = report.data as unknown as SeasonReportSnapshot
+  expect(standings).toMatchObject({ status: 'corrected', official: true, scoringMode: 'mlb_roto', period: cut })
+  expect(standings.rows).toHaveLength(36)
+  const manager = standings.rows.find(row => row.manager === entering)!
+  expect(manager).toMatchObject({ standing: 'Advanced', weekPoints: expect.any(Number), pointsFor: expect.any(Number) })
+  expect(manager.weekPoints).toBe(manager.pointsFor)
+  const roster = await prisma.redraftRoster.findUniqueOrThrow({ where: { id: hitter.rosterId } })
+  expect(roster.pointsFor).toBe(manager.pointsFor)
+
+  const messages = () => prisma.leagueChatMessage.findMany({
+    where: { metadata: { path: ['reportId'], equals: report.id } }, orderBy: { leagueId: 'asc' },
+  })
+  for (let attempt = 0; attempt <= cut + 1; attempt++) {
+    expect((await deliverPendingSeasonReports(new Date(now.getTime() + 2_000), tournamentId)).errors).toEqual([])
+    if ((await messages()).length === 3) break
+  }
+  const delivered = await messages()
+  expect(delivered.map(message => message.leagueId)).toEqual([...leagueIds].sort())
+  for (const message of delivered) {
+    const changes = message.message.split('\n')
+    expect(changes.find(line => line.startsWith('Advanced after correction'))?.split(' · ').slice(1).sort()).toEqual(advanced)
+    expect(changes.find(line => line.startsWith('Eliminated after correction'))?.split(' · ').slice(1).sort()).toEqual(eliminated)
+  }
+  expect(delivered.find(message => message.leagueId === leagueId)?.message).toContain(entering + ' ' + manager.pointsFor)
+  await verifyFixtureCorrectedStandings(tournamentId, owner, now, report.id, entering, leaving, manager.pointsFor!, true)
+
+  const targetSheet = { tournamentId, spreadsheetId: 'isolated-mlb-roto', sheetId: 42, stage: 1, period: cut }
+  vi.stubEnv('TOURNAMENT_SHEETS_TARGET', JSON.stringify(targetSheet))
+  vi.stubEnv('TOURNAMENT_SHEETS_TARGETS', '')
+  vi.stubEnv('TOURNAMENT_SHEETS_SERVICE_ACCOUNT', JSON.stringify({
+    client_email: 'mlb-roto-rehearsal@example.invalid',
+    private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  }))
+  let requestBody = ''
+  vi.stubGlobal('fetch', async (resource: string, init?: RequestInit) => {
+    if (resource === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'isolated-roto-token' })
+    expect(resource).toBe('https://sheets.googleapis.com/v4/spreadsheets/isolated-mlb-roto:batchUpdate')
+    expect(requestBody).toBe('')
+    requestBody = String(init?.body)
+    return Response.json({ replies: [{}] })
+  })
+  try {
+    expect(await deliverPendingSeasonSheetReport(now)).toEqual({ posted: 1, errors: [] })
+    expect(await deliverPendingSeasonSheetReport(now)).toEqual({ posted: 0, errors: [] })
+    const { updateCells } = JSON.parse(requestBody).requests[0]
+    const values = updateCells.rows.map((row: { values: { userEnteredValue?: { stringValue?: string; numberValue?: number } }[] }) =>
+      row.values.map(cell => cell.userEnteredValue?.numberValue ?? cell.userEnteredValue?.stringValue ?? null))
+    expect(values).toHaveLength(37)
+    expect(values[0][20]).toBe('Round roto points')
+    expect(values.slice(1).map((row: (string | number | null)[]) => [row[0], row[10], row[20], row[23]])).toEqual(
+      standings.rows.map(row => [report.id, row.manager, row.pointsFor, row.standing]),
+    )
+    const output = process.env.TOURNAMENT_LOCAL_ROTO_SHEETS_CAPTURE
+    if (output) await writeFile(output, JSON.stringify({ request: JSON.parse(requestBody), values, entering, leaving, period, cut,
+      reportId: report.id, tournamentId, points: manager.pointsFor, advanced, eliminated }), 'utf8')
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+  console.log(JSON.stringify({ scenario: 'MLB roto correction', period, cut, entering, leaving, advanced: advanced.length, eliminated: eliminated.length, points: manager.pointsFor, weeklyUpdates: 3, sheetRows: 36 }))
 }

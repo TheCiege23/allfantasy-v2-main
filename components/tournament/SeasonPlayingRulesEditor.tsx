@@ -37,9 +37,11 @@ export function SeasonPlayingRulesEditor({ config, onChange }: { config: SeasonB
     {!r ? <button type="button" className="min-h-11 rounded-xl border border-cyan-300/40 px-3" onClick={initialize}>Add playing rules and calendar</button> : <>
       {(r.sport !== config.sport || r.scoringPreset !== config.scoring) && <p className="text-amber-200">The scoring preset changed. Reset playing rules to use the new preset.</p>}
       <details>
-        <summary className="min-h-11 cursor-pointer py-2 text-cyan-200">Scoring weights and positional roster</summary>
+        <summary className="min-h-11 cursor-pointer py-2 text-cyan-200">{config.mlbRoto ? 'Roto categories and positional roster' : 'Scoring weights and positional roster'}</summary>
+        {config.mlbRoto ? <p className="my-3 text-sm text-slate-300">Hitters count runs, home runs, runs batted in, stolen bases and batting average. Pitchers count wins, saves, strikeouts, ERA and WHIP.{config.mlbRoto === 'mlb_6x6_roto' && ' The 6×6 preset adds total bases and holds.'}</p> : <>
         <p className="my-3 text-sm text-slate-400">Weights are copied from AllFantasy defaults when added. All pools use this saved snapshot; editing it makes a custom preset.</p>
         <div className="grid gap-3 sm:grid-cols-2">{r.weights.map((weight, i) => <label key={weight.statKey} className="text-sm">{weight.statKey.replaceAll('_', ' ')}<input className={field} type="number" min={-100} max={100} step="any" value={weight.points} onChange={e => update('weights', r.weights.map((w, index) => index === i ? { ...w, points: Number(e.target.value) } : w))} /></label>)}</div>
+        </>}
         <h4 className="my-3 font-medium">Starter positions</h4>
         <div className="grid grid-cols-2 gap-3">{r.starters.map((slot, i) => <label key={slot.position}>{slot.position} starters<input className={field} type="number" min={0} max={10} value={slot.count} onChange={e => update('starters', r.starters.map((s, index) => index === i ? { ...s, count: Number(e.target.value) } : s))} /></label>)}
           <label>Bench slots<input className={field} type="number" min={0} max={19} value={r.bench} onChange={e => update('bench', Number(e.target.value))} /></label>

@@ -1,16 +1,56 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { parseRiScheduleSeason } from '@/lib/sports-data/riSeasonSchedule'
+import { syncOfficialMlbSchedule } from '@/lib/workers/providers/officialMlbSchedule'
 import { completeConfig } from './helpers/seasonTournamentFixture'
-const provider = vi.hoisted(() => ({ fetch: vi.fn(), parse: vi.fn() }))
+const provider = vi.hoisted(() => ({ fetch: vi.fn(), parse: vi.fn(), readCache: vi.fn(), writeCache: vi.fn() }))
 vi.mock('@/lib/workers/providers/rollingInsightsRest', () => ({ riFetchRows: provider.fetch }))
+vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findUnique: provider.readCache, upsert: provider.writeCache } } }))
 vi.mock('@/lib/sports-data/riSeasonSchedule', () => ({ parseRiScheduleSeason: provider.parse }))
-import { verifySeasonCalendar, seasonContractHash } from '@/lib/tournament/seasonCalendarVerification'
+import { fetchSeasonCalendarGames, verifySeasonCalendar, seasonContractHash } from '@/lib/tournament/seasonCalendarVerification'
 beforeEach(() => vi.resetAllMocks())
 describe('server schedule verification', () => {
   it.each([{ error: 'no token' }, { notModified: true }, { unsupported: true }])('refuses unavailable provider responses', async flags => {
     provider.fetch.mockResolvedValue({ rows: [], ...flags })
     await expect(verifySeasonCalendar(completeConfig())).rejects.toThrow('fresh season schedule')
   })
+  it('reads the official MLB schedule with separate game IDs for a doubleheader', async () => {
+    const nba = completeConfig()
+    const config = { ...nba, sport: 'MLB' as const }
+    const games = Array.from({ length: 2430 }, (_, index) => {
+      const matchup = index % 15
+      return {
+        gamePk: index + 1, gameType: 'R', season: '2026', officialDate: '2026-04-02',
+        gameDate: index === 15 ? '2026-04-03T00:00:00Z' : '2026-04-02T20:00:00Z',
+        status: { startTimeTBD: index === 1 },
+        teams: {
+          home: { team: { id: matchup + 1, name: 'Home ' + matchup } },
+          away: { team: { id: matchup + 16, name: 'Away ' + matchup } },
+        },
+      }
+    })
+    const fetchMlb = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ dates: [{ games }] })))
+    try {
+      provider.readCache.mockResolvedValueOnce(null)
+      await expect(syncOfficialMlbSchedule({ sportsDataCache: { findUnique: provider.readCache, upsert: provider.writeCache } } as never, 2026, new Date()))
+        .resolves.toMatchObject({ status: 'updated', games: 2430 })
+      const saved = provider.writeCache.mock.calls[0]![0].create
+      provider.readCache.mockResolvedValue(saved)
+      const reply = await fetchSeasonCalendarGames(config)
+      expect(reply.provider).toBe('mlb_statsapi')
+      expect(reply.games).toHaveLength(2430)
+      expect(reply.games[0]).toMatchObject({ gameId: 'mlb-1', startTime: '2026-04-02T20:00:00.000Z' })
+      expect(reply.games[15]).toMatchObject({ gameId: 'mlb-16', startTime: '2026-04-03T00:00:00.000Z' })
+      expect(reply.games[1]).toMatchObject({ startTime: null })
+      expect(String(fetchMlb.mock.calls[0]![0])).toContain('gameType=R')
+      expect(fetchMlb).toHaveBeenCalledTimes(1)
+      provider.readCache.mockResolvedValue({ ...saved, expiresAt: new Date(0) })
+      await expect(fetchSeasonCalendarGames(config)).rejects.toThrow('has not synced')
+      expect(provider.fetch).not.toHaveBeenCalled()
+    } finally {
+      fetchMlb.mockRestore()
+    }
+  })
+
   it('blocks malformed rows rather than certifying parser truncation', async () => {
     provider.fetch.mockResolvedValue({ rows: [{}, {}] })
     provider.parse.mockReturnValue([])

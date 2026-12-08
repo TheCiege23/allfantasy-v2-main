@@ -3,6 +3,17 @@ import { isoDay, mlbOfficialSchedulePrefix, type ScheduleGame } from './riSchedu
 
 const MLB_TEAMS = 30
 const MLB_GAMES_PER_TEAM = 162
+const MLB_SEASON_GAMES = MLB_TEAMS * MLB_GAMES_PER_TEAM / 2
+
+export function officialMlbSeasonCacheKey(season: number) {
+  return mlbOfficialSchedulePrefix(season) + 'tournament-calendar-v1'
+}
+
+export function readOfficialMlbSeasonSnapshot(data: unknown): ScheduleGame[] | null {
+  const snapshot = data as { source?: string; games?: ScheduleGame[] } | null
+  if (snapshot?.source !== 'mlb_statsapi' || !Array.isArray(snapshot.games) || snapshot.games.length !== MLB_SEASON_GAMES) return null
+  return snapshot.games
+}
 const NCAAF_WEEK_13_KEY = 'NCAAF:official-scoreboard:2026:13'
 const NCAAF_WEEK_13_GAMES = 69
 
@@ -12,6 +23,7 @@ type MlbGame = {
   season?: string
   gameDate?: string
   officialDate?: string
+  status?: { startTimeTBD?: boolean; detailedState?: string }
   teams?: Record<'home' | 'away', { team?: { id?: number; name?: string } }>
 }
 
@@ -52,14 +64,16 @@ export function parsePublishedMlbSchedule(payload: unknown, season: number): Sch
       ids.add(gamePk)
       for (const team of [home.id, away.id]) teamCounts.set(team, (teamCounts.get(team) ?? 0) + 1)
       games.push({
-        gameId: 'mlb-' + gamePk, day: officialDate, startTime: start.toISOString(),
-        // An official schedule proves the matchup and time. RI and its box scores prove finalization.
-        status: 'scheduled', seasonType: 'regular', eventName: null, replacedBy: null,
+        gameId: 'mlb-' + gamePk, day: officialDate, startTime: row.status?.startTimeTBD ? null : start.toISOString(),
+        // Preserve schedule holds. A schedule status alone does not prove that a box is final.
+        status: /^(postponed|cancell?ed|delayed|suspended)$/i.test(row.status?.detailedState ?? '')
+          ? row.status!.detailedState!.toLowerCase() : 'scheduled',
+        seasonType: 'regular', eventName: null, replacedBy: null,
         homeTeam: home.name, awayTeam: away.name, homeTeamId: String(home.id), awayTeamId: String(away.id),
       })
     }
   }
-  if (teamCounts.size !== MLB_TEAMS || games.length !== MLB_TEAMS * MLB_GAMES_PER_TEAM / 2 ||
+  if (teamCounts.size !== MLB_TEAMS || games.length !== MLB_SEASON_GAMES ||
     [...teamCounts.values()].some(total => total !== MLB_GAMES_PER_TEAM)) {
     throw new Error('The official MLB schedule does not contain every regular-season game.')
   }
