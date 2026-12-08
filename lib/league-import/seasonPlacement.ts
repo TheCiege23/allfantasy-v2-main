@@ -77,7 +77,7 @@ export function seasonPlacementTeamIds(normalized: {
 const COMPLETE_LEAGUE_STATUSES = new Set(['complete', 'completed'])
 
 /** True only when the source platform says this season has actually finished. */
-function seasonIsComplete(leagueStatus: string | null | undefined): boolean {
+export function seasonIsComplete(leagueStatus: string | null | undefined): boolean {
   return COMPLETE_LEAGUE_STATUSES.has(String(leagueStatus ?? '').trim().toLowerCase())
 }
 

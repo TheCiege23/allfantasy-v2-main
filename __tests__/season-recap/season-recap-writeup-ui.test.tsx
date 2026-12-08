@@ -81,6 +81,7 @@ describe('Chimmy’s written recap on the recap screen', () => {
     await screen.findByText('2026 season recap')
     expect(screen.queryByTestId('season-recap-writeup-upsell')).toBeNull()
     expect(screen.queryByTestId('season-recap-writeup')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Post to league chat' })).toBeNull()
   })
 
   it('a member reads the written recap once the commissioner has written it', async () => {
@@ -100,6 +101,19 @@ describe('Chimmy’s written recap on the recap screen', () => {
     expect(await screen.findByText('Bears win the 2026 title')).toBeTruthy()
     const post = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST')!
     expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ season: RECAP_SEASON, lang: 'en', regenerate: false })
+  })
+
+  it('lets a commissioner post the awards and shows confirmation', async () => {
+    const fetchMock = serve({ writeup: null, isCommissioner: true, entitled: false, upgradePath: null }, () => ({
+      status: 200, body: { posted: true },
+    }))
+    render(<SeasonRecapView leagueId={RECAP_LEAGUE_ID} season={RECAP_SEASON} />)
+    const button = await screen.findByRole('button', { name: 'Post to league chat' })
+    fireEvent.click(button)
+    expect(await screen.findByText('Posted to league chat.')).toBeTruthy()
+    expect(button.hasAttribute('disabled')).toBe(true)
+    const post = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST')!
+    expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ season: RECAP_SEASON, action: 'post_recap' })
   })
 
   it('a refused draft says so and shows no text', async () => {

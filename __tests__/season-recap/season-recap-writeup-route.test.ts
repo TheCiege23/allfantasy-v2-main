@@ -11,13 +11,16 @@ const h = vi.hoisted(() => ({
   recap: vi.fn(),
   view: vi.fn(),
   generate: vi.fn(),
+  role: vi.fn(),
+  postRecap: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: h.session }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueAccess: h.access }))
-vi.mock('@/lib/season-recap/seasonRecapService', () => ({ getSeasonRecap: h.recap }))
+vi.mock('@/lib/league/permissions', () => ({ getLeagueRole: h.role }))
+vi.mock('@/lib/season-recap/seasonRecapService', () => ({ getSeasonRecap: h.recap, postSeasonRecapToChat: h.postRecap }))
 vi.mock('@/lib/season-recap/seasonRecapAiService', () => ({ seasonRecapWriteupView: h.view, generateSeasonRecapWriteup: h.generate }))
 
 import { GET, POST } from '@/app/api/league/[leagueId]/season-history/route'
@@ -55,6 +58,22 @@ describe('season-history: the written recap', () => {
       h.generate.mockResolvedValueOnce({ ok: false, error })
       expect((await POST(post({ season: 2026, lang: 'es' }), ctx)).status).toBe(status)
     }
+  })
+
+  it('only a commissioner can post the completed recap to this league', async () => {
+    h.role.mockResolvedValueOnce('member')
+    expect((await POST(post({ season: 2026, action: 'post_recap' }), ctx)).status).toBe(403)
+    expect(h.postRecap).not.toHaveBeenCalled()
+    h.role.mockResolvedValue('co_commissioner')
+    h.recap.mockResolvedValue(null)
+    expect((await POST(post({ season: 2026, action: 'post_recap' }), ctx)).status).toBe(404)
+    expect(h.postRecap).not.toHaveBeenCalled()
+    const recap = { leagueId: LEAGUE, season: 2026 }
+    h.recap.mockResolvedValue({ recap })
+    h.postRecap.mockResolvedValue({ posted: false, reason: 'duplicate' })
+    expect((await POST(post({ season: 2026, action: 'post_recap', leagueId: 'different-league' }), ctx)).status).toBe(200)
+    expect(h.postRecap).toHaveBeenCalledWith(recap)
+    expect(h.generate).not.toHaveBeenCalled()
   })
 
   it('POST signed out is a 401 and reaches nothing', async () => {

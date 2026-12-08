@@ -18,7 +18,7 @@ import type { ManagerAllTime } from '@/lib/league/history-aggregates'
 import type { LeagueSeason } from '@prisma/client'
 import { SeasonDetailView } from '@/components/league/SeasonDetailView'
 import { SeasonRecapView } from '@/components/league/SeasonRecapView'
-import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { seasonIsComplete } from '@/lib/league-import/seasonPlacement'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { HistoricalDraftBoard } from '@/components/league/HistoricalDraftBoard'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
@@ -68,14 +68,13 @@ export function HistoryTab({ league }: HistoryTabProps) {
   const [syncing, setSyncing] = useState(false)
   const [expanded, setExpanded] = useState<Record<number, boolean>>({})
   const [detailExpanded, setDetailExpanded] = useState<Record<number, boolean>>({})
-  // The season recap (lib/season-recap) — native leagues only; an import's season was not played here.
+  // A completed provider archive and a completed AllFantasy season use the same recap.
   // `?recap=<season>` is the "recap is ready" notice's deep link and opens that season's recap.
   const searchParams = useSearchParams()
   const recapParam = Number.parseInt(searchParams?.get('recap') ?? '', 10)
   const [recapExpanded, setRecapExpanded] = useState<Record<number, boolean>>(
     Number.isFinite(recapParam) ? { [recapParam]: true } : {},
   )
-  const showRecap = isNativePlatform(league.platform)
   const { t, tInterpolate } = useOptionalLanguage()
   // Dynasty only: the season clock, lucide icons in place of emoji, and each season's rookie draft.
   const dynasty = usesDynastyBackground(league)
@@ -327,6 +326,8 @@ export function HistoryTab({ league }: HistoryTabProps) {
               sorted[0],
             )
             const accent = getSeasonAccent(index)
+            const showRecap = seasonIsComplete(s.status) || (Number(league.season) === s.season && seasonIsComplete(league.status))
+              || recapParam === s.season
             const dynastyYear = dynasty ? dynastyYearOf(s.season, firstSeason) : null
             return (
               <div
@@ -429,7 +430,7 @@ export function HistoryTab({ league }: HistoryTabProps) {
                     {tInterpolate('seasonRecap.open')} {recapExpanded[s.season] ? '▲' : '▼'}
                   </button>
                 ) : null}
-                {showRecap && recapExpanded[s.season] ? <SeasonRecapView leagueId={league.id} season={s.season} /> : null}
+                {recapExpanded[s.season] ? <SeasonRecapView leagueId={league.id} season={s.season} /> : null}
                 {dynasty ? (
                   <button
                     type="button"

@@ -49,7 +49,16 @@ const text = (node: unknown): string => {
 }
 const cardUrl = (award: string, extra = '') => `kind=season_recap&leagueId=${RECAP_LEAGUE_ID}&season=${RECAP_SEASON}&award=${award}${extra}`
 
-const recap = recapFixture()
+const recap = {
+  ...recapFixture({
+    priorLastPlaceOwnerId: 'own-bears-22',
+    playerHonors: {
+      highestScoringPlayer: { playerName: 'Alex Total', points: 300 },
+      playerOfTheYear: { playerName: 'River Weekly', weeksLed: 2 },
+    },
+  }),
+  managerOfTheYear: { rosterId: 'ros-aces-11', name: 'Aces', managerName: 'Dana', basis: 'record' as const },
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -80,6 +89,10 @@ describe('season recap share cards', () => {
     runnerUp: ['RUNNER-UP', 'Aces', 'Lost the final to Bears'],
     topSeed: ['TOP SEED', 'Aces', '3-1'],
     mostPointsFor: ['MOST POINTS FOR', 'Aces', '480.4 pts'],
+    highestScoringPlayer: ['HIGHEST-SCORING PLAYER', 'Alex Total', '300.0 pts'],
+    playerOfTheYear: ['PLAYER OF THE YEAR', 'River Weekly', 'Scoring periods led'],
+    managerOfTheYear: ['MANAGER OF THE YEAR', 'Dana', 'Best regular-season record'],
+    worstToFirst: ['WORST TO FIRST', 'Bears', 'Last place last season'],
     highestWeek: ['HIGHEST SINGLE WEEK', 'Aces', '150.3 pts', 'Week 2'],
     biggestBlowout: ['BIGGEST BLOWOUT', 'by 70.2 pts', 'Aces 150.3 - Cats 80.1, week 2'],
     closestGame: ['CLOSEST GAME', 'by 0.5 pts', 'Aces 120.2 - Bears 119.7, week 1'],

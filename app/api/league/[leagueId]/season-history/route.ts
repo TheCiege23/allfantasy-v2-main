@@ -6,7 +6,8 @@ import { prisma } from '@/lib/prisma'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { loadNativeSeasonHistory } from '@/lib/redraft/offseason/nativeSeasonHistory'
-import { getSeasonRecap } from '@/lib/season-recap/seasonRecapService'
+import { getSeasonRecap, postSeasonRecapToChat } from '@/lib/season-recap/seasonRecapService'
+import { getLeagueRole } from '@/lib/league/permissions'
 import { generateSeasonRecapWriteup, seasonRecapWriteupView } from '@/lib/season-recap/seasonRecapAiService'
 import { parseFormerSleeperKey } from '@/lib/league-import/sleeper/historicalTeamIdentity'
 
@@ -460,6 +461,14 @@ export async function POST(
   const season = typeof body.season === 'number' ? body.season : Number.parseInt(String(body.season ?? ''), 10)
   if (!Number.isFinite(season)) return NextResponse.json({ error: 'season (YYYY) required' }, { status: 400 })
   try {
+    if (body.action === 'post_recap') {
+      const role = await getLeagueRole(id, userId)
+      if (role !== 'commissioner' && role !== 'co_commissioner') return NextResponse.json({ error: 'commissioner_only' }, { status: 403 })
+      const result = await getSeasonRecap(id, season)
+      if (!result) return NextResponse.json({ error: 'not_found' }, { status: 404 })
+      const posted = await postSeasonRecapToChat(result.recap)
+      return NextResponse.json(posted, { status: posted.posted || posted.reason === 'duplicate' ? 200 : posted.reason === 'disabled' ? 409 : 503 })
+    }
     const result = await generateSeasonRecapWriteup({
       leagueId: id,
       season,

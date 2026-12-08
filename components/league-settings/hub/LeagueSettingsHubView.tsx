@@ -1611,6 +1611,8 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
 
         <HubDoor id="reports" title={t('Reports and history')} open={doors.has('reports')} onToggle={(o) => setDoor('reports', o)}>
           <Card id="reports" title="Recaps, disputes and activity" sub="The weekly recap, disputes, and everything that changed in the league.">
+            <HubLinks links={[{ label: 'Season recaps', description: 'See the final standings and season awards.',
+              href: `/league/${encodeURIComponent(data.leagueId)}?view=history`, testid: 'hub-season-recaps' }]} cb={cb} />
             {has(REPORT_OPS) ? (
               <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} data={data.opsData ?? null} only={REPORT_OPS} testId="hub-league-ops-reports" />
             ) : null}

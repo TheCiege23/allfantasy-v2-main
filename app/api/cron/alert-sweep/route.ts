@@ -728,7 +728,12 @@ async function handle(req: NextRequest) {
             () => scanDueTransactionPatterns(new Date(), Math.min(5000, SWEEP_CEILING_MS - (Date.now() - startedAt))),
             (r) => ({ rowsRead: r.scanned, rowsWritten: r.flags, status: r.failed ? 'partial' : 'success' })))
           .catch(() => null)
-    // Game-window fold FIRST, so this very sweep evaluates against the fresh
+    const seasonRecapsPosted = singleUser || dryRun || Date.now() - startedAt >= SWEEP_CEILING_MS - 5000
+      ? 0
+      : await import('@/lib/season-recap/seasonRecapSweep')
+          .then(({ publishRecentSeasonRecaps }) => publishRecentSeasonRecaps(new Date(), 5000))
+          .catch(() => 0)
+    // Game-window fold refreshes the feed before this sweep evaluates against the fresh
     // statuses. Error-swallowed and time-boxed: Sleeper being slow or down must
     // never stop the sweep itself (the race leaves a late fold to finish in the
     // background; the sweep proceeds on whatever the port already has).
@@ -1184,6 +1189,7 @@ async function handle(req: NextRequest) {
       waiverEngineWeekly,
       parityDecisions,
       transactionPatterns,
+      seasonRecapsPosted,
       /** Followed players newly free in one of your leagues — `seeded` counts follows seen for the first time. */
       followFreeAgent,
       durationMs: Date.now() - startedAt,

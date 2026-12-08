@@ -17,12 +17,15 @@
  * file never rewrites a recap a league has already seen; the page reads what was stored.
  */
 
+import type { SeasonPlayerHonors } from './seasonPlayerHonors'
+
 export const SEASON_RECAP_VERSION = 1
 
 type RecapTeam = {
   rosterId: string
   name: string
   ownerId: string | null
+  managerName?: string | null
   wins: number
   losses: number
   ties: number
@@ -84,6 +87,10 @@ export type SeasonRecapInput = {
   pickups: RecapPickup[] | null
   /** Last season's records for the same managers, keyed by owner id. Null when there is none. */
   priorSeasonByOwnerId: Record<string, { wins: number; losses: number; ties: number }> | null
+  priorLastPlaceOwnerId?: string | null
+  priorLastPlaceBasis?: 'final' | 'regular'
+  playerHonors?: SeasonPlayerHonors | null
+  usesCategories?: boolean
   computedAt: string
 }
 
@@ -124,6 +131,10 @@ export type SeasonRecap = {
   runnerUp: TeamRef | null
   topSeed: (TeamRef & { wins: number; losses: number; ties: number }) | null
   mostPointsFor: (TeamRef & { points: number }) | null
+  highestScoringPlayer?: SeasonPlayerHonors['highestScoringPlayer']
+  playerOfTheYear?: SeasonPlayerHonors['playerOfTheYear']
+  managerOfTheYear?: (TeamRef & { managerName: string; basis: 'record' | 'points' }) | null
+  worstToFirst?: (TeamRef & { basis: 'final' | 'regular' }) | null
   highestWeek: (TeamRef & { week: number; points: number }) | null
   biggestBlowout: RecapGameAward | null
   closestGame: RecapGameAward | null
@@ -164,10 +175,10 @@ export function computeSeasonRecap(input: SeasonRecapInput): SeasonRecap {
   }
 
   // Games that were actually played: both scores in, not a 0-0 placeholder.
-  const games = input.regularGames.filter(
+  const games = input.usesCategories ? [] : input.regularGames.filter(
     (g) => byId.has(g.homeRosterId) && byId.has(g.awayRosterId) && Number.isFinite(g.homeScore) && Number.isFinite(g.awayScore) && g.homeScore + g.awayScore > 0,
   )
-  if (games.length === 0) missing.push('No final regular-season scores were stored, so the weekly awards are empty.')
+  if (!input.usesCategories && games.length === 0) missing.push('No final regular-season scores were stored, so the weekly awards are empty.')
 
   const award = (g: RecapGame): RecapGameAward => {
     const homeWins = g.homeScore >= g.awayScore
@@ -201,7 +212,16 @@ export function computeSeasonRecap(input: SeasonRecapInput): SeasonRecap {
     : regularSeasonOrder)
   const seeded = input.teams.filter((t) => t.playoffSeed === 1)
   const topSeedTeam = !input.rankRegularSeasonByPoints && seeded.length === 1 ? seeded[0] : regularOrder[0] ?? null
-  const mostPf = [...input.teams].sort((a, b) => b.pointsFor - a.pointsFor)[0] ?? null
+  const mostPf = input.usesCategories ? null : [...input.teams].sort((a, b) => b.pointsFor - a.pointsFor)[0] ?? null
+  const managerLeader = regularOrder[0]
+  const managerRunnerUp = regularOrder[1]
+  const managerBasis = input.rankRegularSeasonByPoints ? 'points' : 'record'
+  const managerTied = managerRunnerUp && managerLeader.pointsFor === managerRunnerUp.pointsFor
+    && (managerBasis === 'points' || winPct(managerLeader) === winPct(managerRunnerUp))
+  const manager: SeasonRecap['managerOfTheYear'] = !input.usesCategories && !managerTied && managerLeader?.managerName && managerLeader.ownerId
+    && !/^(orphan-|open-slot-)/.test(managerLeader.ownerId)
+    && (managerBasis === 'points' ? managerLeader.pointsFor > 0 : (winPct(managerLeader) ?? 0) > 0)
+    ? { ...ref(managerLeader.rosterId)!, managerName: managerLeader.managerName, basis: managerBasis } : null
 
   // ── Trades ────────────────────────────────────────────────────────────────
   type TradeAward = NonNullable<SeasonRecap['bestTrade']>
@@ -288,6 +308,10 @@ export function computeSeasonRecap(input: SeasonRecapInput): SeasonRecap {
   // ── Standings and each team's line ────────────────────────────────────────
   const champion = ref(input.championRosterId)
   const runnerUp = ref(input.runnerUpRosterId)
+  const championOwnerId = champion && byId.get(champion.rosterId)?.ownerId
+  const worstToFirst: SeasonRecap['worstToFirst'] = champion && championOwnerId && championOwnerId === input.priorLastPlaceOwnerId
+    ? { ...champion, basis: input.priorLastPlaceBasis ?? 'final' } : null
+  if (!input.usesCategories && input.playerHonors === null) missing.push('Player awards require a full season of finalized lineup scores.')
   if (!champion) missing.push('No champion is recorded for this season.')
   const head = (input.finishOrder?.length
     ? input.finishOrder
@@ -338,7 +362,11 @@ export function computeSeasonRecap(input: SeasonRecapInput): SeasonRecap {
     champion,
     runnerUp,
     topSeed: topSeedTeam ? { rosterId: topSeedTeam.rosterId, name: topSeedTeam.name, wins: topSeedTeam.wins, losses: topSeedTeam.losses, ties: topSeedTeam.ties } : null,
-    mostPointsFor: mostPf ? { rosterId: mostPf.rosterId, name: mostPf.name, points: round2(mostPf.pointsFor) } : null,
+    mostPointsFor: mostPf && mostPf.pointsFor > 0 ? { rosterId: mostPf.rosterId, name: mostPf.name, points: round2(mostPf.pointsFor) } : null,
+    highestScoringPlayer: input.playerHonors?.highestScoringPlayer ?? null,
+    playerOfTheYear: input.playerHonors?.playerOfTheYear ?? null,
+    managerOfTheYear: manager,
+    worstToFirst,
     highestWeek: highest ? { ...ref(highest.rosterId)!, week: highest.week, points: round2(highest.points) } : null,
     biggestBlowout: blowout ? award(blowout) : null,
     closestGame: closest ? award(closest) : null,
