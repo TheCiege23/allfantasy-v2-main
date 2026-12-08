@@ -67,7 +67,7 @@ export async function POST(
 
     const offerKind: unknown = proposal.responsePayload?.chimmyDraftOffer
     const chimmyOffer = offerKind === 'counter' || offerKind === 'outgoing'
-      ? { kind: offerKind, ...(await import('@/lib/commissioner-ai-draft-manager/draftChimmyOffers')) }
+      ? { kind: offerKind, ...(await import('@/lib/commissioner-ai-draft-manager/draftChimmyOffers')) } as const
       : null
     if (chimmyOffer) {
       const proposer = await prisma.roster.findFirst({
