@@ -172,6 +172,7 @@ export function SeasonRecapView({ leagueId, season }: Props) {
   const [recap, setRecap] = useState<SeasonRecap | null>(null)
   const [writeup, setWriteup] = useState<SeasonRecapWriteupView | null>(null)
   const [writeState, setWriteState] = useState<WriteupState>({ busy: false, error: null })
+  const [canPostToChat, setCanPostToChat] = useState(false)
   const [postState, setPostState] = useState<'idle' | 'sending' | 'posted' | 'duplicate' | 'disabled' | 'error'>('idle')
   const [state, setState] = useState<'loading' | 'ready' | 'none' | 'error'>('loading')
   const endpoint = `/api/league/${encodeURIComponent(leagueId)}/season-history`
@@ -185,11 +186,12 @@ export function SeasonRecapView({ leagueId, season }: Props) {
         if (cancelled) return
         if (res.status === 404) return setState('none')
         if (!res.ok) return setState('error')
-        const body = (await res.json()) as { recap?: SeasonRecap; writeup?: SeasonRecapWriteupView | null }
+        const body = (await res.json()) as { recap?: SeasonRecap; writeup?: SeasonRecapWriteupView | null; canPostToChat?: boolean }
         if (cancelled) return
         if (!body.recap) return setState('none')
         setRecap(body.recap)
         setWriteup(body.writeup ?? null)
+        setCanPostToChat(body.canPostToChat === true)
         setState('ready')
       })
       .catch(() => !cancelled && setState('error'))
@@ -259,7 +261,7 @@ export function SeasonRecapView({ leagueId, season }: Props) {
     <section className="mt-3 space-y-3" aria-label={t('seasonRecap.title', { season: recap.season })}>
       <h3 className="text-sm font-bold text-white">{t('seasonRecap.title', { season: recap.season })}</h3>
 
-      {writeup?.isCommissioner ? (
+      {canPostToChat ? (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="rounded-lg bg-cyan-400/90 px-3 py-1.5 text-[12px] font-bold text-slate-950 disabled:opacity-60"
             onClick={post} disabled={['sending', 'posted', 'duplicate'].includes(postState)}>

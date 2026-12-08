@@ -45,13 +45,13 @@ const WRITEUP = {
 
 type View = { writeup: typeof WRITEUP | null; isCommissioner: boolean; entitled: boolean; upgradePath: string | null }
 
-function serve(view: View, post?: (body: unknown) => { status: number; body: unknown }) {
+function serve(view: View & { canPostToChat?: boolean }, post?: (body: unknown) => { status: number; body: unknown }) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') {
       const r = post!(JSON.parse(String(init.body)))
       return new Response(JSON.stringify(r.body), { status: r.status })
     }
-    return new Response(JSON.stringify({ recap, stored: true, writeup: view }), { status: 200 })
+    return new Response(JSON.stringify({ recap, stored: true, writeup: view, canPostToChat: view.canPostToChat }), { status: 200 })
   })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
@@ -89,6 +89,7 @@ describe('Chimmy’s written recap on the recap screen', () => {
     render(<SeasonRecapView leagueId={RECAP_LEAGUE_ID} season={RECAP_SEASON} />)
     expect(await screen.findByText('Bears win the 2026 title')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Write it again' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Post to league chat' })).toBeNull()
   })
 
   it('a subscribed commissioner writes it, and the text appears', async () => {
@@ -104,7 +105,7 @@ describe('Chimmy’s written recap on the recap screen', () => {
   })
 
   it('lets a commissioner post the awards and shows confirmation', async () => {
-    const fetchMock = serve({ writeup: null, isCommissioner: true, entitled: false, upgradePath: null }, () => ({
+    const fetchMock = serve({ writeup: null, isCommissioner: true, entitled: false, upgradePath: null, canPostToChat: true }, () => ({
       status: 200, body: { posted: true },
     }))
     render(<SeasonRecapView leagueId={RECAP_LEAGUE_ID} season={RECAP_SEASON} />)

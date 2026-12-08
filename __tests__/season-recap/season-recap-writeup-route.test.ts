@@ -11,7 +11,8 @@ const h = vi.hoisted(() => ({
   recap: vi.fn(),
   view: vi.fn(),
   generate: vi.fn(),
-  role: vi.fn(),
+  canPost: vi.fn(),
+  commissionerRefusal: vi.fn(),
   postRecap: vi.fn(),
 }))
 
@@ -19,7 +20,7 @@ vi.mock('next-auth', () => ({ getServerSession: h.session }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueAccess: h.access }))
-vi.mock('@/lib/league/permissions', () => ({ getLeagueRole: h.role }))
+vi.mock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct: h.canPost, commissionerAccessResponse: h.commissionerRefusal }))
 vi.mock('@/lib/season-recap/seasonRecapService', () => ({ getSeasonRecap: h.recap, postSeasonRecapToChat: h.postRecap }))
 vi.mock('@/lib/season-recap/seasonRecapAiService', () => ({ seasonRecapWriteupView: h.view, generateSeasonRecapWriteup: h.generate }))
 
@@ -33,6 +34,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.session.mockResolvedValue({ user: { id: 'usr-route-802' } })
   h.access.mockResolvedValue({ isMember: true })
+  h.canPost.mockResolvedValue(false)
+  h.commissionerRefusal.mockResolvedValue(null)
 })
 
 describe('season-history: the written recap', () => {
@@ -41,7 +44,8 @@ describe('season-history: the written recap', () => {
     h.view.mockResolvedValue({ writeup: null, isCommissioner: true, entitled: false, upgradePath: '/pricing' })
     const res = await GET(new Request(`https://allfantasy.test/api/league/${LEAGUE}/season-history?season=2026&view=recap&lang=es`), ctx)
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ stored: true, writeup: { isCommissioner: true, entitled: false } })
+    expect(await res.json()).toMatchObject({ stored: true, writeup: { isCommissioner: true, entitled: false }, canPostToChat: false })
+    expect(h.canPost).toHaveBeenCalledWith(LEAGUE, 'usr-route-802', 'chat')
     expect(h.view).toHaveBeenCalledWith(LEAGUE, 2026, { season: 2026 }, 'usr-route-802', 'es')
   })
 
@@ -60,11 +64,11 @@ describe('season-history: the written recap', () => {
     }
   })
 
-  it('only a commissioner can post the completed recap to this league', async () => {
-    h.role.mockResolvedValueOnce('member')
+  it('requires the chat grant to post the completed recap to this league', async () => {
+    h.commissionerRefusal.mockResolvedValueOnce(new Response(null, { status: 403 }))
     expect((await POST(post({ season: 2026, action: 'post_recap' }), ctx)).status).toBe(403)
     expect(h.postRecap).not.toHaveBeenCalled()
-    h.role.mockResolvedValue('co_commissioner')
+    expect(h.commissionerRefusal).toHaveBeenCalledWith(LEAGUE, 'usr-route-802', 'chat')
     h.recap.mockResolvedValue(null)
     expect((await POST(post({ season: 2026, action: 'post_recap' }), ctx)).status).toBe(404)
     expect(h.postRecap).not.toHaveBeenCalled()

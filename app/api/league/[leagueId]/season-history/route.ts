@@ -7,7 +7,7 @@ import { resolveLeagueAccess } from '@/lib/league-access'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { loadNativeSeasonHistory } from '@/lib/redraft/offseason/nativeSeasonHistory'
 import { getSeasonRecap, postSeasonRecapToChat } from '@/lib/season-recap/seasonRecapService'
-import { getLeagueRole } from '@/lib/league/permissions'
+import { canCommissionerAct, commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { generateSeasonRecapWriteup, seasonRecapWriteupView } from '@/lib/season-recap/seasonRecapAiService'
 import { parseFormerSleeperKey } from '@/lib/league-import/sleeper/historicalTeamIdentity'
 
@@ -293,8 +293,11 @@ export async function GET(
       if (!out) return NextResponse.json({ error: 'No recap for this season' }, { status: 404 })
       // Chimmy's written recap, when one has been written, and whether this viewer may write it.
       const lang = url.searchParams.get('lang') === 'es' ? 'es' : 'en'
-      const writeup = await seasonRecapWriteupView(id, season, out.recap, userId, lang).catch(() => null)
-      return NextResponse.json({ ...out, writeup })
+      const [writeup, canPostToChat] = await Promise.all([
+        seasonRecapWriteupView(id, season, out.recap, userId, lang).catch(() => null),
+        canCommissionerAct(id, userId, 'chat').catch(() => false),
+      ])
+      return NextResponse.json({ ...out, writeup, canPostToChat })
     }
     const league = await prisma.league.findUnique({ where: { id }, select: { platform: true } })
     if (league && isNativePlatform(league.platform)) {
@@ -462,8 +465,8 @@ export async function POST(
   if (!Number.isFinite(season)) return NextResponse.json({ error: 'season (YYYY) required' }, { status: 400 })
   try {
     if (body.action === 'post_recap') {
-      const role = await getLeagueRole(id, userId)
-      if (role !== 'commissioner' && role !== 'co_commissioner') return NextResponse.json({ error: 'commissioner_only' }, { status: 403 })
+      const refused = await commissionerAccessResponse(id, userId, 'chat')
+      if (refused) return refused
       const result = await getSeasonRecap(id, season)
       if (!result) return NextResponse.json({ error: 'not_found' }, { status: 404 })
       const posted = await postSeasonRecapToChat(result.recap)
