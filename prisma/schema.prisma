@@ -7997,6 +7997,7 @@ model TournamentShell {
   format                  String                       @default("points_race")
   /// Divisions format: { sport, conferencesPerDivision, teamsPerConference, autoBids, wildcardSpots, regions, seasonLength }.
   formatSettings          Json?
+  googleDriveConnection   TournamentGoogleDriveConnection?
   commissionerId          String
   createdBy               String
   createdAt               DateTime                     @default(now())
@@ -8017,6 +8018,19 @@ model TournamentShell {
   @@index([status])
   @@index([commissionerId])
   @@map("tournament_shells")
+}
+
+model TournamentGoogleDriveConnection {
+  tournamentId          String          @id
+  commissionerId        String
+  googlePermissionId    String
+  refreshTokenEncrypted String?
+  spreadsheetId         String?
+  connectedAt           DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  tournament            TournamentShell @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@map("tournament_google_drive_connections")
 }
 
 /// Tournament access grants: who besides the commissioner can see and act on a tournament.

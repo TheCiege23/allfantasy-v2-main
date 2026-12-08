@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { loginUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
 import { resolveServerRenderPreferences } from '@/lib/preferences/ServerRenderPreferenceResolver'
 import { loadSeasonBlueprint } from '@/lib/tournament/seasonBlueprintStore'
+import { commissionerDriveConfig } from '@/lib/tournament/commissionerDriveOAuth'
 import { SeasonTournamentPlanner } from '@/components/tournament/SeasonTournamentPlanner'
 import { SeasonOffseasonPanel } from '@/components/tournament/SeasonOffseasonPanel'
 import { loadSeasonOffseason } from '@/lib/tournament/seasonOffseason'
@@ -50,7 +51,7 @@ export default async function TournamentHubPage({
   params, searchParams,
 }: {
   params: Promise<{ tournamentId: string }>
-  searchParams?: Promise<{ reportId?: string | string[]; room?: string | string[]; stage?: string | string[]; brief?: string | string[] }>
+  searchParams?: Promise<{ reportId?: string | string[]; room?: string | string[]; stage?: string | string[]; brief?: string | string[]; drive?: string | string[] }>
 }) {
   const { tournamentId } = await params
   const query = await searchParams
@@ -78,7 +79,9 @@ export default async function TournamentHubPage({
   const roomTable = operations && <SeasonRoomOperations key={requestedRoom ?? requestedStage} view={operations}
     initialRoomKey={requestedRoom} initialStage={requestedStage} />
   if (!blueprint && operations) return <main className="mx-auto max-w-6xl px-4 py-6">{roomTable}</main>
-  const es = blueprint?.publication ? (await resolveServerRenderPreferences()).language === 'es' : false
+  const offerDrive = !!blueprint?.isOwner && !!commissionerDriveConfig()
+  const es = blueprint?.publication || offerDrive ? (await resolveServerRenderPreferences()).language === 'es' : false
+  const driveResult = query?.drive === 'connected' || query?.drive === 'cancelled' || query?.drive === 'retry' ? query.drive : undefined
   const reportId = typeof requestedReport === 'string' ? requestedReport : undefined
   const brief = blueprint?.isOwner && operations?.isOwner && blueprint.publication ? operations : null
   const entitlement = brief && query?.brief === '1' ? await new EntitlementResolver().resolveSnapshot(userId, session?.user?.email).catch(() => null) : null
@@ -107,16 +110,16 @@ export default async function TournamentHubPage({
           </li>)}</ul> : <p className="text-sm">No overdue drafts, roster handoffs or scoring delays in this stage.</p>}
         </>}
     </section>}
-    {blueprint.publication && <div className="mx-auto max-w-6xl space-y-6 px-4 pb-6">
-      {!!blueprint.currentStage && !blueprint.championName && <SeasonLiveCutPanel tournamentId={tournamentId} />}
-      <details open={reportId ? true : undefined} className="rounded-2xl border px-4" style={{ borderColor: 'var(--border)' }}>
-        <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{es ? 'Informes y asistente' : 'Reports and assistant'}</summary>
+    {(blueprint.publication || offerDrive) && <div className="mx-auto max-w-6xl space-y-6 px-4 pb-6">
+      {blueprint.publication && !!blueprint.currentStage && !blueprint.championName && <SeasonLiveCutPanel tournamentId={tournamentId} />}
+      <details open={reportId || driveResult ? true : undefined} className="rounded-2xl border px-4" style={{ borderColor: 'var(--border)' }}>
+        <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{blueprint.publication ? (es ? 'Informes y asistente' : 'Reports and assistant') : (es ? 'Informes y Google Drive' : 'Reports and Google Drive')}</summary>
         <div className="space-y-4 pb-4">
-          <SeasonReportsPanel tournamentId={tournamentId} initialReportId={reportId} />
-          <SeasonAssistantPanel tournamentId={tournamentId} />
+          <SeasonReportsPanel tournamentId={tournamentId} initialReportId={reportId} ownerDrive={offerDrive} driveResult={blueprint.isOwner ? driveResult : undefined} />
+          {blueprint.publication && <SeasonAssistantPanel tournamentId={tournamentId} />}
         </div>
       </details>
-      {blueprint.canReviewRecovery ? (
+      {blueprint.publication && blueprint.canReviewRecovery ? (
         <details className="rounded-2xl border px-4" style={{ borderColor: 'var(--border)' }}>
           <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{es ? 'Integridad y recuperación' : 'Integrity and recovery'}</summary>
           <div className="space-y-4 pb-4">

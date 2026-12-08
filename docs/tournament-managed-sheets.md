@@ -2,7 +2,15 @@
 
 AllFantasy provisions one private Google workbook when a native season tournament has an official standings report. Commissioners do not enter IDs, connect accounts, or create spreadsheets. Imported formats that do not produce native season standings continue to use their own standings screens.
 
-## One-time platform setup
+## Commissioner-owned Drive
+
+The optional Connect Google Drive action creates the workbook in the tournament owner’s My Drive. It uses Google’s file-only Drive scope and stores the tournament’s refresh token encrypted. AllFantasy checks the tournament owner before starting consent, when consent returns, and when publishing. The owner manages any direct sharing in Google. The automated exporter stops if the workbook has public or domain-wide access.
+
+Register https://www.allfantasy.ai/api/tournament-google-drive/callback on the Web OAuth client already used by AllFantasy, keep the existing sign-in callback, and enable the Drive and Sheets APIs in that project. Deploy the additive connection-table migration before setting TOURNAMENT_SHEETS_OWNER_DRIVE_ENABLED=1 on the production web service. The application reuses its configured Google client ID, client secret, and league authentication encryption key.
+
+In a native tournament’s Commissioner Hub, open Reports and assistant and choose Connect Google Drive. The next official publication creates the workbook. Google Drive remains optional, and managers keep their own league’s authenticated AllFantasy link. Disconnecting removes the app’s refresh token and preserves the Google-owned workbook. Reconnecting the same Google account to the same tournament preserves the workbook. A different account can be connected after disconnecting, and it receives its own workbook.
+
+## AllFantasy-owned Shared Drive
 
 1. Enable the Drive API and Sheets API in the Google Cloud project that owns the tournament publisher service account.
 2. Create a dedicated folder in an AllFantasy Google Workspace Shared Drive. Grant the service account permission to create Sheets and manage individual file sharing there. Keep the folder private to the service account and individual Shared Drive organizers. Inherited groups, domain permissions, and public links cause the publisher to stop before writing.
