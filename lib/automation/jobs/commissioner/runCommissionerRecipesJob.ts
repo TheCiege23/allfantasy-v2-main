@@ -41,7 +41,7 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
 import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import { readActivityWindow, readManagerActivity } from '@/lib/league-history/leagueWarehouseReads'
-import { MANAGER_INACTIVE_AFTER_DAYS } from '@/lib/decision-os/behavioral/manager-intelligence'
+import { commissionerActivityRules } from '@/lib/commissioner-hub/activityRules'
 import { ownedTeamNames, resolveMemberActivity } from '@/lib/core-app/commissioner/activity'
 import { emptyStarterSlots } from '@/lib/core-app/commissioner/health'
 import { readRequiredStarterCount } from '@/lib/commissioner-hub/requiredStarters'
@@ -102,11 +102,18 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
       bestBallMode: true,
       leagueVariant: true,
       leagueType: true,
+      lifecycleState: true,
+      isDynasty: true,
+      guillotineMode: true,
+      lockAllMoves: true,
+      bbWaiversEnabled: true,
+      bbFaEnabled: true,
     },
   })
   if (!league?.userId) return null
   // A stored lineup has no empty-slot marker; holes are counted against the league's rules.
   const requiredStarters = readRequiredStarterCount(league)
+  const rules = commissionerActivityRules(league)
 
   const sport = String(league.sport ?? 'NFL')
   const native = resolveWriteAuthority(league) === 'NATIVE'
@@ -132,9 +139,9 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
      * lib/core-app/commissioner/activity.ts for why a synced roster's timestamp
      * says nothing about its manager.
      */
-    native ? getLeagueManagerHealth(leagueId).catch(() => null) : Promise.resolve(null),
-    native ? Promise.resolve(null) : readManagerActivity(leagueId, MANAGER_INACTIVE_AFTER_DAYS).catch(() => null),
-    native ? Promise.resolve(null) : readActivityWindow(leagueId).catch(() => null),
+    native && rules.inactivityExpected ? getLeagueManagerHealth(leagueId).catch(() => null) : Promise.resolve(null),
+    !native && rules.inactivityExpected ? readManagerActivity(leagueId, rules.inactivityDays).catch(() => null) : Promise.resolve(null),
+    !native && rules.inactivityExpected ? readActivityWindow(leagueId, true).catch(() => null) : Promise.resolve(null),
     prisma.leagueChatMessage
       .findMany({
         where: {
@@ -169,14 +176,15 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
     !native && (!league.lastSyncedAt || now.getTime() - league.lastSyncedAt.getTime() > 2 * 24 * 60 * 60 * 1000)
   const byOwner = new Map(teams.filter((t) => t.platformUserId).map((t) => [t.platformUserId as string, t]))
 
-  const emptyLineups = rosters.flatMap((r) => {
+  const eligibilityKnown = eliminated.eligibilityKnown !== false
+  const emptyLineups = eligibilityKnown && rules.lineupsExpected ? rosters.flatMap((r) => {
     const slots = starterSlots(r.playerData)
     const team = byOwner.get(r.platformUserId)
     if (!slots || slots.length === 0 || !team) return []
     if (eliminated.rosterIds.has(r.id) || eliminated.names.has(label(team))) return []
     const empty = emptyStarterSlots(slots, requiredStarters)
     return empty > 0 ? [{ name: label(team), empty }] : []
-  })
+  }) : []
 
   const openPolls = polls.flatMap((p) => {
     const poll = readViewerPoll(p.metadata, null)
@@ -185,7 +193,7 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
   })
 
   const activity = native
-    ? resolveMemberActivity({ kind: 'native', rows: managerHealth?.rows ?? null }, now, MANAGER_INACTIVE_AFTER_DAYS)
+    ? resolveMemberActivity({ kind: 'native', rows: managerHealth?.rows ?? null }, now, rules.inactivityDays)
     : importedManagers && importedWindow
       ? resolveMemberActivity(
           {
@@ -196,7 +204,7 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
             eventCount: importedWindow.eventCount,
           },
           now,
-          MANAGER_INACTIVE_AFTER_DAYS,
+          rules.inactivityDays,
         )
       : null
   /*
@@ -205,8 +213,8 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
    * twelve managers would read as an accusation of the whole league.
    */
   const quietManagers = (): string[] => {
-    if (!activity?.available) return []
-    const quiet = activity.data.rows.filter((r) => r.status === 'inactive').map((r) => r.name)
+    if (!eligibilityKnown || !rules.inactivityExpected || !activity?.available) return []
+    const quiet = activity.data.rows.filter((row) => row.status === 'inactive' && row.lastActionAt).map((row) => row.name)
     return quiet.length === activity.data.rows.length ? [] : quiet
   }
 
@@ -232,6 +240,7 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
       kickoffs: kickoffs.flatMap((k) => (k.startTime ? [k.startTime] : [])),
       emptyLineups,
       inactiveTeams: quietManagers(),
+      inactivityDays: rules.inactivityDays,
       dataStale,
       polls: openPolls,
       standings,

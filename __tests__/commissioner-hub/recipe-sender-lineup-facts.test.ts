@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  * Driven through `readRecipeFacts`, the function the daily job calls.
  */
 
-const db = vi.hoisted(() => ({ answers: {} as Record<string, (args: unknown) => unknown> }))
+const db = vi.hoisted(() => ({ answers: {} as Record<string, (args: unknown) => unknown>, managers: vi.fn(), activityWindow: vi.fn() }))
 
 vi.mock('@/lib/prisma', () => {
   const fallback = (method: string) => (method === 'count' ? 0 : method === 'findMany' ? [] : null)
@@ -33,8 +33,8 @@ vi.mock('@/lib/prisma', () => {
 
 vi.mock('@/lib/league-chat/LeagueChatMessageService', () => ({ createLeagueChatMessage: vi.fn() }))
 vi.mock('@/lib/league-history/leagueWarehouseReads', () => ({
-  readManagerActivity: vi.fn(async () => []),
-  readActivityWindow: vi.fn(async () => ({ lastActivityAt: null, tradeCount: 0, waiverCount: 0, eventCount: 0 })),
+  readManagerActivity: db.managers,
+  readActivityWindow: db.activityWindow,
 }))
 vi.mock('@/lib/commissioner-hub/managerHealth', () => ({ getLeagueManagerHealth: vi.fn(async () => null) }))
 
@@ -68,6 +68,8 @@ function league(settings: Record<string, unknown>) {
 
 beforeEach(() => {
   db.answers = {}
+  db.managers.mockReset().mockResolvedValue([])
+  db.activityWindow.mockReset().mockResolvedValue({ lastActivityAt: null, eventCount: 0 })
 })
 
 describe('lineup facts for the reminder', () => {
@@ -77,6 +79,28 @@ describe('lineup facts for the reminder', () => {
     const loaded = await readRecipeFacts('lg-1', NOW)
 
     expect(loaded?.facts.emptyLineups).toEqual([{ name: 'Short', empty: 2 }])
+  })
+
+  it('holds reminders until the imported elimination field can be verified', async () => {
+    league({ roster_positions: ['QB', 'RB', 'WR', 'FLEX'], commissionerManagerFollowUp: { inSeasonDays: 9 } })
+    db.managers.mockResolvedValue([
+      { managerName: 'Short', currentCount: 0, lastActionAt: new Date('2026-09-09T08:40:00Z') },
+      { managerName: 'Full', currentCount: 2, lastActionAt: NOW },
+    ])
+    db.activityWindow.mockResolvedValue({ lastActivityAt: NOW, eventCount: 2 })
+    db.answers['league.findMany'] = () => [
+      { id: 'lg-1', platform: 'sleeper', platformLeagueId: 'guilly', season: 2026, leagueType: 'guillotine' },
+    ]
+    const guillotine = await readRecipeFacts('lg-1', NOW)
+    expect(guillotine?.facts.emptyLineups).toEqual([])
+    expect(guillotine?.facts.inactiveTeams).toEqual([])
+    db.answers['league.findMany'] = () => [
+      { id: 'lg-1', platform: 'sleeper', leagueType: 'dynasty' },
+    ]
+    const dynasty = await readRecipeFacts('lg-1', NOW)
+    expect(dynasty?.facts.inactiveTeams).toEqual(['Short'])
+    expect(dynasty?.facts.inactivityDays).toBe(9)
+    expect(db.managers).toHaveBeenCalledWith('lg-1', 9)
   })
 
   it('names nobody when the rules cannot be read and nothing is marked empty', async () => {
