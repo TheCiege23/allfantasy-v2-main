@@ -260,6 +260,7 @@ export type CommissionerHealthBuildInput = {
    * They are out of the league, so they count as neither inactive nor a missed lineup.
    */
   eliminatedRosterIds?: ReadonlySet<string>
+  eliminationEligibilityKnown?: false
   managerActions?: ReadonlyMap<string, Date | null>
   importedActivity?: { active: number; inactive: number } | null
   counts?: Partial<{
@@ -631,25 +632,26 @@ export function buildCommissionerHealthSnapshot(
   const liveTeamCount = Math.max(0, teamCount - (rosters.length - liveRosters.length))
   const rules = commissionerActivityRules(league)
   const requiredStarters = readRequiredStarterCount(league)
-  const missedLineups = rules.lineupsExpected ? countMissedLineups(liveRosters, requiredStarters) : 0
+  const eligibilityKnown = input.eliminationEligibilityKnown !== false
+  const missedLineups = rules.lineupsExpected && eligibilityKnown ? countMissedLineups(liveRosters, requiredStarters) : 0
   const isOrphan = (roster: RosterHealthRow) => {
     const state = asRecord(roster.settings)
     return state.isOrphan === true || state.orphan === true
       || (!roster.managerUserId && (!roster.platformUserId || isSeatPlaceholderUserId(roster.platformUserId)))
   }
-  const orphanTeams = liveRosters.filter(isOrphan).length
+  const orphanTeams = eligibilityKnown ? liveRosters.filter(isOrphan).length : 0
   const measuredActions = liveRosters.filter((roster) => !isOrphan(roster)).flatMap((roster) => {
     const action = input.managerActions?.get(roster.id ?? '')
     return action ? [action] : []
   })
   const idle = measuredActions.filter((at) => isManagerInactive(at, now, rules.inactivityDays)).length
   const activity = input.importedActivity ?? { active: measuredActions.length - idle, inactive: idle }
-  const inactiveManagers = rules.inactivityExpected ? activity.inactive : 0
+  const inactiveManagers = rules.inactivityExpected && eligibilityKnown ? activity.inactive : 0
   const inactiveTeams = orphanTeams + inactiveManagers
-  const injuredStarters = rules.lineupsExpected ? countInjuredStarters(liveRosters) : 0
+  const injuredStarters = rules.lineupsExpected && eligibilityKnown ? countInjuredStarters(liveRosters) : 0
   const projectionSignals = countProjectionSignals(liveRosters)
-  const activeManagers = rules.inactivityExpected ? activity.active : 0
-  const lineupSubmissionRate = rules.lineupsExpected && liveTeamCount > 0
+  const activeManagers = rules.inactivityExpected && eligibilityKnown ? activity.active : 0
+  const lineupSubmissionRate = rules.lineupsExpected && eligibilityKnown && liveTeamCount > 0
     ? clampPct((liveTeamCount - missedLineups) / liveTeamCount)
     : null
   const projectionCoveragePct = projectionSignals.starters > 0
@@ -759,11 +761,12 @@ export function buildCommissionerHealthSnapshot(
           ? 'high'
         : syncAgeDays === null
           ? 'low'
-          : syncAgeDays > STALE_SYNC_DAYS
+          : !eligibilityKnown || syncAgeDays > STALE_SYNC_DAYS
             ? 'medium'
             : 'high'
   const leagueName = String(league.name ?? 'League')
-  const summary = health.summary
+  const summary = eligibilityKnown ? health.summary
+    : health.summary + ' Inactivity and lineup checks are paused while elimination status is unavailable.'
   const nflDataCoverage = String(league.sport ?? 'NFL').toUpperCase() === 'NFL'
     ? input.nflDataCoverage ?? null
     : null
@@ -1247,6 +1250,7 @@ export async function getCommissionerHubHealthForUser(
         now,
         source: 'database',
         eliminatedRosterIds: eliminatedByLeague?.get(leagueId)?.rosterIds,
+        eliminationEligibilityKnown: eliminatedByLeague?.get(leagueId)?.eligibilityKnown,
         managerActions: eliminatedByLeague ? actionTimes : undefined,
         importedActivity: eliminatedByLeague && leagueIds.length === 1 && !isNativePlatform(dbLeague.platform ?? null) ? importedActivity : null,
         nflDataCoverage: nflCoverageByLeague.get(leagueId) ?? null,

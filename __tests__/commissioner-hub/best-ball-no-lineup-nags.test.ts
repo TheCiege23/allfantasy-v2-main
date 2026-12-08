@@ -19,10 +19,11 @@ const h = vi.hoisted(() => {
     matchupFact: { findFirst: vi.fn(async () => null) },
     leagueTrade: { findMany: vi.fn(async () => []) },
   }
-  return { state, prisma }
+  return { state, prisma, calendar: vi.fn() }
 })
 
 vi.mock('@/lib/prisma', () => ({ prisma: h.prisma }))
+vi.mock('@/lib/core-app/commissioner/activityCalendarReads', () => ({ readActivityCalendar: h.calendar }))
 vi.mock('@/lib/commissioner-hub/managerHealth', () => ({ getLeagueManagerHealth: vi.fn(async () => null) }))
 vi.mock('@/lib/league-history/leagueWarehouseReads', () => ({
   readActivityWindow: vi.fn(async () => null),
@@ -65,6 +66,7 @@ const NORMAL = { bestBallMode: false, leagueVariant: null, leagueType: 'redraft'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.calendar.mockReset().mockResolvedValue(null)
 })
 
 describe('the commissioner lineup-reminder recipe', () => {
@@ -121,6 +123,20 @@ describe('the AI commissioner LINEUP_REMINDER alert', () => {
   it('is still generated for a league with manual lineups (control)', () => {
     expect(types(analysis({ bestBall: false }))).toEqual(['LINEUP_REMINDER', 'PLAYOFF_DEADLINE_REMINDER'])
     expect(types(analysis())).toEqual(['LINEUP_REMINDER', 'PLAYOFF_DEADLINE_REMINDER'])
+  })
+
+  it('only names managers with a verified Hub follow-up', async () => {
+    h.state.league = { id: 'L', sport: 'NFL', season: 2026, platformLeagueId: 'p', teams: [
+      { id: 'eligible', externalId: 'manager-a' },
+      { id: 'held', externalId: 'manager-b' },
+    ] }
+    h.calendar.mockResolvedValue({ rows: [
+      { id: 'eligible', followUp: true, daysSinceLast: 23 },
+      { id: 'held', followUp: false, daysSinceLast: 35 },
+    ] })
+    expect((await analyzeLeagueGovernance({ leagueId: 'L' })).inactiveManagers).toEqual([{ managerId: 'manager-a', daysSinceActivity: 23 }])
+    h.calendar.mockRejectedValue(new Error('missing activity'))
+    expect((await analyzeLeagueGovernance({ leagueId: 'L' })).inactiveManagers).toEqual([])
   })
 
   it.each([

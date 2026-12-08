@@ -4,6 +4,7 @@ import { detectCollusionSignals } from './CollusionSignalDetector'
 import { getSportGovernanceCadence, toLeagueSport } from './SportCommissionerResolver'
 import type { GovernanceAnalysis } from './types'
 import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
+import { readActivityCalendar } from '@/lib/core-app/commissioner/activityCalendarReads'
 
 export interface LeagueGovernanceAnalyzerInput {
   leagueId: string
@@ -14,10 +15,6 @@ export interface LeagueGovernanceAnalyzerInput {
 function safeObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   return value as Record<string, unknown>
-}
-
-function toDaysSince(date: Date): number {
-  return Math.max(0, Math.round((Date.now() - date.getTime()) / (1000 * 60 * 60 * 24)))
 }
 
 function resolveTradeDisputeSeverity(deltaRatio: number): 'medium' | 'high' | 'critical' {
@@ -42,9 +39,9 @@ export async function analyzeLeagueGovernance(
       leagueType: true,
       teams: {
         select: {
+          id: true,
           externalId: true,
           ownerName: true,
-          lastUpdatedAt: true,
         },
       },
     },
@@ -56,7 +53,7 @@ export async function analyzeLeagueGovernance(
   const settings = safeObject(league.settings)
   const cadence = getSportGovernanceCadence(sport)
 
-  const [pendingWaiverClaims, latestMatchup, recentTrades] = await Promise.all([
+  const [pendingWaiverClaims, latestMatchup, recentTrades, activity] = await Promise.all([
     prisma.waiverClaim
       .count({
         where: {
@@ -95,22 +92,17 @@ export async function analyzeLeagueGovernance(
         },
       })
       .catch(() => []),
+    league.teams.length ? readActivityCalendar(league.id).catch(() => null) : null,
   ])
 
-  const inactiveThresholdDays = Math.max(6, cadence.expectedPeriodCadenceDays * 2)
-  const inactiveManagers = league.teams
-    .map((team) => ({
-      managerId: team.externalId,
-      daysSinceActivity: toDaysSince(team.lastUpdatedAt),
-      ownerName: team.ownerName,
-    }))
-    .filter((row) => row.daysSinceActivity >= inactiveThresholdDays)
-    .sort((a, b) => b.daysSinceActivity - a.daysSinceActivity)
-    .slice(0, 10)
-    .map((row) => ({
-      managerId: row.managerId || row.ownerName,
-      daysSinceActivity: row.daysSinceActivity,
-    }))
+  const teamById = new Map(league.teams.map((team) => [team.id, team]))
+  const inactiveManagers = (activity?.rows ?? []).flatMap((row) => {
+    const team = teamById.get(row.id)
+    const managerId = team?.externalId || team?.ownerName
+    return row.followUp && row.daysSinceLast != null && managerId
+      ? [{ managerId, daysSinceActivity: row.daysSinceLast }]
+      : []
+  }).sort((a, b) => b.daysSinceActivity - a.daysSinceActivity).slice(0, 10)
 
   const tradeDisputes = recentTrades
     .map((trade) => {

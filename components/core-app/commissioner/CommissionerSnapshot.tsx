@@ -111,7 +111,7 @@ function RotoRanks({ leagueId }: { leagueId: string }) {
   </>
 }
 
-export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, native, leagueTab = false }:
+export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, leagueTab = false }:
   CommissionerSnapshotData & { leagueId: string; leagueTab?: boolean }) {
   const [history, setHistory] = useState<CommissionerHealthPoint[]>([])
   const [activity, setActivity] = useState<Activity | null>(null)
@@ -184,7 +184,7 @@ export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, nati
         </>}
         {decision.action && <Link href={decision.action.href}>{decision.action.label}</Link>}</>
         : roto ? <RotoRanks key={leagueId} leagueId={leagueId} /> : <p>Compare recorded results before proposing a rule change.</p>}
-      {!decision && <Link href={roto ? '/league/' + encodeURIComponent(leagueId) + '?view=standings' : native ? '#ch-parity' : leagueTab ? '#af-lsh-reports' : '#ch-reports'}>
+      {!decision && <Link href={roto ? '/league/' + encodeURIComponent(leagueId) + '?view=standings' : '#ch-parity'}>
         {roto ? 'View category ranks' : 'See scoring evidence'}
       </Link>}
     </article>

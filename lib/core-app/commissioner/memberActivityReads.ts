@@ -31,6 +31,6 @@ export async function readMemberActivityInputs(leagueId: string, native: boolean
     window,
     eliminated,
     windowDays,
-    inactivityExpected: rules?.inactivityExpected === true,
+    inactivityExpected: rules?.inactivityExpected === true && eliminated?.eligibilityKnown !== false,
   }
 }
