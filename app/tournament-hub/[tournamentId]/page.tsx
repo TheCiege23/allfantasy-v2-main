@@ -1,6 +1,6 @@
-import { getServerSession } from 'next-auth'
+import type { ReactNode } from 'react'
 import { notFound, redirect } from 'next/navigation'
-import { authOptions } from '@/lib/auth'
+import { getTournamentWorkspaceSession, TournamentWorkspace } from '@/components/tournament/TournamentWorkspace'
 import { loginUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
 import { resolveServerRenderPreferences } from '@/lib/preferences/ServerRenderPreferenceResolver'
 import { loadSeasonBlueprint } from '@/lib/tournament/seasonBlueprintStore'
@@ -58,29 +58,31 @@ export default async function TournamentHubPage({
   const requestedReport = query?.reportId
   const requestedRoom = typeof query?.room === 'string' ? query.room : undefined
   const requestedStage = typeof query?.stage === 'string' && /^[1-3]$/.test(query.stage) ? Number(query.stage) : undefined
-  const session = (await getServerSession(authOptions as never)) as { user?: { id?: string; email?: string } } | null
+  const session = await getTournamentWorkspaceSession()
   const userId = session?.user?.id
   if (!userId) {
     redirect(loginUrlWithIntent('/tournament-hub/' + encodeURIComponent(tournamentId)))
   }
 
+  const shell = (content: ReactNode) => <TournamentWorkspace viewer={{ ...session?.user, id: userId }}>{content}</TournamentWorkspace>
+
   // Divisions & conferences tournaments have their own screens (record standings,
   // wildcard pool, regional brackets). Null for any other format, or no access.
   const divisions = await loadDivisionsHub(tournamentId, userId)
-  if (divisions) return <DivisionsHub view={divisions} canManage={divisions.canManage} leagueLinks={divisions.leagueLinks} />
+  if (divisions) return shell(<DivisionsHub view={divisions} canManage={divisions.canManage} leagueLinks={divisions.leagueLinks} embedded />)
 
   const formatPlan = await loadSeasonFormatPlan(tournamentId, userId)
-  if (formatPlan) return <main className="mx-auto max-w-6xl space-y-4 p-4 text-white sm:p-6">
-    <h1 className="text-2xl font-semibold">{formatPlan.config.name}</h1>
+  if (formatPlan) return shell(<div className="af-tourney-stack">
+    <header><Link href="/tournament-hub" className="af-tourney-link">Your tournaments</Link><h1>{formatPlan.config.name}</h1></header>
     <SeasonFormatPreview initialSport={formatPlan.config.sport} saved={formatPlan} />
-  </main>
+  </div>)
   const blueprint = await loadSeasonBlueprint(tournamentId, userId)
   const operations = await loadSeasonRoomOperations(tournamentId, userId)
   const roomTable = operations && <SeasonRoomOperations key={requestedRoom ?? requestedStage} view={operations}
     initialRoomKey={requestedRoom} initialStage={requestedStage} />
-  if (!blueprint && operations) return <main className="mx-auto max-w-6xl px-4 py-6">{roomTable}</main>
+  if (!blueprint && operations) return shell(<div className="af-tourney-stack"><header><Link href="/tournament-hub" className="af-tourney-link">Your tournaments</Link><h1>{operations.name}</h1></header>{roomTable}</div>)
   const offerDrive = !!blueprint?.isOwner && !!commissionerDriveConfig()
-  const es = blueprint?.publication || offerDrive ? (await resolveServerRenderPreferences()).language === 'es' : false
+  const es = blueprint ? (await resolveServerRenderPreferences()).language === 'es' : false
   const driveResult = query?.drive === 'connected' || query?.drive === 'cancelled' || query?.drive === 'retry' ? query.drive : undefined
   const reportId = typeof requestedReport === 'string' ? requestedReport : undefined
   const brief = blueprint?.isOwner && operations?.isOwner && blueprint.publication ? operations : null
@@ -92,11 +94,38 @@ export default async function TournamentHubPage({
   const needsAttention = briefRooms.filter(item => item.deadlinePassed || item.startOverdue || item.rosterHandoffPending ||
     item.scoreDelayPeriods.length > 0 || blocked.has(item.key))
   const offseason = blueprint?.championName ? await loadSeasonOffseason(tournamentId) : null
-  if (blueprint) return <>
-    {offseason && <SeasonOffseasonPanel tournamentId={tournamentId} initial={offseason} isOwner={blueprint.isOwner} />}
-    <SeasonTournamentPlanner key={blueprint.tournamentId + blueprint.revision} saved={blueprint} />
-    {operations && <div className="mx-auto max-w-6xl px-4 pb-6">{roomTable}</div>}
-    {brief && <section id="commissioner-brief" className="mx-auto max-w-6xl space-y-3 px-4 pb-6">
+  const currentRooms = operations?.rooms.filter(room => room.stage === (operations.currentStage ?? 1)) ?? []
+  const fullRooms = currentRooms.filter(room => room.filled === room.slots).length
+  const completedDrafts = currentRooms.filter(room => room.readiness === 3).length
+  if (blueprint) return shell(<div className="af-tourney-stack">
+    <header className="af-tourney-head">
+      <div>
+        <Link href="/tournament-hub" className="af-tourney-link">{es ? 'Tus torneos' : 'Your tournaments'}</Link>
+        <p className="af-tourney-kicker">{es ? 'Centro del comisionado' : 'Commissioner Hub'}</p>
+        <h1>{blueprint.config.name}</h1>
+        <p className="af-tourney-copy">{blueprint.config.sport} · {blueprint.config.participants} {es ? 'participantes' : 'manager seats'} · {blueprint.currentStage
+          ? (es ? 'Etapa ' : 'Stage ') + blueprint.currentStage
+          : blueprint.publication ? (es ? 'Reglas publicadas' : 'Rules published') : (es ? 'En planificación' : 'Planning')}</p>
+      </div>
+      <a className="af-btn" href={blueprint.publication && operations ? '#room-operations' : '#tournament-setup'}>
+        {blueprint.publication && operations ? (es ? 'Ver ligas' : 'View leagues') : (es ? 'Revisar configuración' : 'Review setup')}
+      </a>
+    </header>
+    <nav className="af-tourney-jump" aria-label={es ? 'Secciones del torneo' : 'Tournament sections'}>
+      {operations && <a className="af-tourney-link" href="#room-operations">{es ? 'Ligas' : 'Leagues'}</a>}
+      <a className="af-tourney-link" href="#tournament-setup">{es ? 'Configuración' : 'Setup'}</a>
+      {(blueprint.publication || offerDrive) && <a className="af-tourney-link" href="#tournament-reports">{es ? 'Informes' : 'Reports'}</a>}
+      {offseason && <a className="af-tourney-link" href="#tournament-offseason">{es ? 'Fuera de temporada' : 'Offseason'}</a>}
+    </nav>
+    {operations && <dl className="af-tourney-stats">
+      <div className="af-card af-tourney-stat"><dt>{es ? 'Inscritos' : 'Registered'}</dt><dd>{operations.registered ?? '—'} / {operations.capacity}</dd></div>
+      <div className="af-card af-tourney-stat"><dt>{es ? 'Ligas llenas' : 'Leagues full'}</dt><dd>{fullRooms} / {currentRooms.length}</dd></div>
+      <div className="af-card af-tourney-stat"><dt>{es ? 'Drafts completos' : 'Drafts complete'}</dt><dd>{completedDrafts} / {currentRooms.length}</dd></div>
+    </dl>}
+    {roomTable}
+    {offseason && <div id="tournament-offseason"><SeasonOffseasonPanel tournamentId={tournamentId} initial={offseason} isOwner={blueprint.isOwner} /></div>}
+    <section id="tournament-setup"><SeasonTournamentPlanner key={blueprint.tournamentId + blueprint.revision} saved={blueprint} /></section>
+    {brief && <section id="commissioner-brief" className="af-card af-tourney-panel space-y-3">
       <h2 className="text-lg font-semibold">Commissioner brief</h2>
       {query?.brief !== '1' ? <Link href={hubPath + '?brief=1#commissioner-brief'} className="inline-flex min-h-11 items-center text-sm text-cyan-200">See which rooms need you</Link>
         : !entitlement ? <p>Subscription access could not be checked. Reload the Hub to try again.</p>
@@ -110,9 +139,9 @@ export default async function TournamentHubPage({
           </li>)}</ul> : <p className="text-sm">No overdue drafts, roster handoffs or scoring delays in this stage.</p>}
         </>}
     </section>}
-    {(blueprint.publication || offerDrive) && <div className="mx-auto max-w-6xl space-y-6 px-4 pb-6">
+    {(blueprint.publication || offerDrive) && <div id="tournament-reports" className="space-y-5">
       {blueprint.publication && !!blueprint.currentStage && !blueprint.championName && <SeasonLiveCutPanel tournamentId={tournamentId} />}
-      <details open={reportId || driveResult ? true : undefined} className="rounded-2xl border px-4" style={{ borderColor: 'var(--border)' }}>
+      <details open={reportId || driveResult ? true : undefined} className="af-card af-tourney-settings px-4">
         <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{blueprint.publication ? (es ? 'Informes y asistente' : 'Reports and assistant') : (es ? 'Informes y Google Drive' : 'Reports and Google Drive')}</summary>
         <div className="space-y-4 pb-4">
           <SeasonReportsPanel tournamentId={tournamentId} initialReportId={reportId} ownerDrive={offerDrive} driveResult={blueprint.isOwner ? driveResult : undefined} />
@@ -120,7 +149,7 @@ export default async function TournamentHubPage({
         </div>
       </details>
       {blueprint.publication && blueprint.canReviewRecovery ? (
-        <details className="rounded-2xl border px-4" style={{ borderColor: 'var(--border)' }}>
+        <details className="af-card af-tourney-settings px-4">
           <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{es ? 'Integridad y recuperación' : 'Integrity and recovery'}</summary>
           <div className="space-y-4 pb-4">
             <SeasonRecoveryPanel tournamentId={tournamentId} isOwner={blueprint.isOwner} roto={!!blueprint.config.mlbRoto} />
@@ -129,10 +158,10 @@ export default async function TournamentHubPage({
         </details>
       ) : null}
     </div>}
-  </>
+  </div>)
 
   const board = await getTournamentStandingsBoard(tournamentId, userId)
   if (!board) notFound()
 
-  return <TournamentStandingsBoard board={board} />
+  return shell(<TournamentStandingsBoard board={board} embedded />)
 }

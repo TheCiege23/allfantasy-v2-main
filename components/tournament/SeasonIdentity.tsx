@@ -15,9 +15,9 @@ export function SeasonCrest({ art, division = '', name = '', className = '' }: {
   </figure>
 }
 
-export function SeasonIdentityHero({ config, children, compact = false }: { config: SeasonBlueprint; children: ReactNode; compact?: boolean }) {
+export function SeasonIdentityHero({ config, children, compact = false, workspace = false }: { config: SeasonBlueprint; children: ReactNode; compact?: boolean; workspace?: boolean }) {
   const banner = seasonBannerPath(identityArt(config, 0))
-  return <header className={"relative isolate overflow-hidden rounded-2xl border border-amber-300/25 bg-[#0b0c12] sm:p-7 " + (compact ? "p-4" : "p-5")}>
+  return <header className={"relative isolate overflow-hidden " + (workspace ? "af-card af-tourney-panel" : "rounded-2xl border border-amber-300/25 bg-[#0b0c12] sm:p-7 " + (compact ? "p-4" : "p-5"))}>
     {banner && <img src={banner} alt="" aria-hidden="true" width={1600} height={500} className="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover opacity-25" />}
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,rgba(201,162,74,0.18),transparent_65%)]" />
     <div className={compact ? "flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5" : "flex flex-col gap-5 sm:flex-row sm:items-center"}>

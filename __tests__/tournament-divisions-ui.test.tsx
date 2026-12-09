@@ -183,7 +183,7 @@ describe('TournamentPlanFlow', () => {
     render(<TournamentPlanFlow />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Choose' })[0]!)
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByText(/One field. Three drafts. One champion./)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Tournament settings' })).toBeTruthy()
   })
 })
 

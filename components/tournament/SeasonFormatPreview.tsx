@@ -16,26 +16,27 @@ import {
   type SeasonFormatPlan,
 } from '@/lib/tournament/seasonFormatPreview'
 
-const field = 'min-h-11 w-full rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-white'
+const field = 'af-tourney-field min-h-11 w-full rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-white'
 
-export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue }: {
+export function SeasonFormatPreview({ initialSport, selection, allowSave, saved, onContinue }: {
   initialSport: TournamentPreviewSport
+  selection?: PlayableSeasonSelection
   allowSave?: boolean
   onContinue?: (selection: PlayableSeasonSelection) => void
   saved?: { tournamentId: string; revision: string; config: SeasonFormatPlan }
 }) {
   const router = useRouter()
   const id = useHydrationSafeId()
-  const [sport, setSport] = useState(saved?.config.sport ?? initialSport)
-  const [openingLeagues, setOpeningLeagues] = useState(saved?.config.openingLeagues ?? 3)
-  const [draftType, setDraftType] = useState<keyof typeof TOURNAMENT_DRAFT_PREVIEWS>(saved?.config.draftType ?? 'snake')
+  const [sport, setSport] = useState(saved?.config.sport ?? selection?.sport ?? initialSport)
+  const [openingLeagues, setOpeningLeagues] = useState(saved?.config.openingLeagues ?? selection?.openingLeagues ?? 3)
+  const [draftType, setDraftType] = useState<keyof typeof TOURNAMENT_DRAFT_PREVIEWS>(saved?.config.draftType ?? selection?.draftType ?? 'snake')
   const [name, setName] = useState(saved?.config.name ?? '')
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
-  const [fishBowl, setFishBowl] = useState(false)
+  const [fishBowl, setFishBowl] = useState(selection?.fishBowl ?? false)
   const format = TOURNAMENT_SPORT_FORMATS[sport]
-  const [mlbDates, setMlbDates] = useState(saved?.config.mlbDates ?? MLB_2027_PLANNED_DATES)
+  const [mlbDates, setMlbDates] = useState(saved?.config.mlbDates ?? selection?.mlbDates ?? MLB_2027_PLANNED_DATES)
   const validMlbDates = sport !== 'MLB' || mlbTournamentPlanningWeeks(mlbDates) >= 5
   const phases = buildSeasonFormatPreview(sport, openingLeagues, sport === 'MLB' ? mlbDates : undefined)
   const usesFishBowl = sport === 'NFL' && fishBowl
@@ -61,7 +62,7 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue
   }
 
   return (
-    <details open={allowSave || !!saved || !!onContinue} className="rounded-2xl border border-white/15 bg-slate-900/70 p-4 sm:p-6">
+    <details open={allowSave || !!saved || !!onContinue} className={onContinue ? "af-card af-tourney-panel" : "rounded-2xl border border-white/15 bg-slate-900/70 p-4 sm:p-6"}>
       <summary className="cursor-pointer text-lg font-semibold">{allowSave || saved || onContinue ? 'Plan a tournament with 12 managers per league' : 'Preview the 12-manager Tournament format'}</summary>
       {!allowSave && !saved && !onContinue && <p className="mt-2 text-sm text-slate-300">Explore field sizes and scoring weeks before configuring your saved rules.</p>}
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
@@ -135,7 +136,7 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue
         </p>
       )}
       {sport === 'SOCCER' && <p className="mt-2 text-sm text-slate-300">Use playable matchweeks for your chosen competition and account for fixture breaks.</p>}
-      {onContinue && <button type="button" className="mt-4 min-h-11 rounded-xl bg-amber-400 px-4 font-bold text-slate-950 disabled:opacity-40" disabled={!validMlbDates}
+      {onContinue && <button type="button" className="af-btn mt-4" disabled={!validMlbDates}
         onClick={() => onContinue({ sport, openingLeagues, draftType, fishBowl: usesFishBowl, ...(sport === 'MLB' ? { mlbDates } : {}) })}>Continue to tournament settings</button>}
       {canSave && <div className="mt-4 space-y-2">
         <p className="text-sm text-slate-300">This saves a private setup. Registration and competitive play require a verified calendar and scoring feed.</p>

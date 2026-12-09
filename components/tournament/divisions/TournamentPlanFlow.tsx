@@ -24,13 +24,13 @@ function StepHeader({ title, sub, onBack, right }: { title: string; sub: string;
   return (
     <header className="flex flex-wrap items-center gap-4 border-b border-white/10 pb-5">
       {onBack ? (
-        <button type="button" onClick={onBack} aria-label="Back" className="grid h-12 w-12 place-items-center rounded-xl border border-white/15 bg-[#0e1018] text-xl text-white">‹</button>
+        <button type="button" onClick={onBack} aria-label="Back" className="af-btn af-btn--ghost h-12 w-12">‹</button>
       ) : (
-        <Link href="/tournament-hub" aria-label="Back to tournaments" className="grid h-12 w-12 place-items-center rounded-xl border border-white/15 bg-[#0e1018] text-xl text-white">‹</Link>
+        <Link href="/tournament-hub" aria-label="Back to tournaments" className="af-btn af-btn--ghost h-12 w-12">‹</Link>
       )}
       <div className="min-w-0 flex-1">
-        <h1 className="text-2xl font-bold text-white sm:text-4xl">{title}</h1>
-        <p className="text-slate-300">{sub}</p>
+        <h1 >{title}</h1>
+        <p className="af-tourney-copy">{sub}</p>
       </div>
       {right}
     </header>
@@ -51,8 +51,8 @@ export function TournamentPlanFlow() {
   const [created, setCreated] = useState(false)
   const [error, setError] = useState('')
 
-  if (step === 'kbi') return <SeasonTournamentPlanner kbiPilot selection={selection} />
-  if (step === 'points') return <SeasonTournamentPlanner initial={points} />
+  if (step === 'kbi') return <SeasonTournamentPlanner kbiPilot selection={selection} onBack={() => setStep('format')} />
+  if (step === 'points') return <SeasonTournamentPlanner initial={points} onBack={() => setStep('format')} />
 
   const tournamentName = name.trim() || `${identity.divisions[0]?.name || 'Division A'} vs ${identity.divisions[1]?.name || 'Division B'}`
   const changeSettings = (s: FormatSettings) => {
@@ -85,19 +85,21 @@ export function TournamentPlanFlow() {
   }
 
   return (
-    <main className="af-draft-dark mx-auto min-h-screen max-w-[1440px] space-y-6 bg-[#07080d] px-4 py-6 text-white sm:px-8">
+    <div className="af-tourney-flow af-tourney-stack">
       {step === 'format' ? (
         <>
-          <StepHeader title="Choose a tournament format" sub="Plan a tournament · step 1 of 4 · you can switch formats until registration opens" />
-          <button type="button" onClick={() => setStep('kbi')} className="min-h-12 rounded-xl bg-amber-400 px-5 font-bold text-slate-950">Start an NFL tournament with 12 managers per league</button>
-          <SeasonFormatPreview initialSport={format === 'points_race' ? points.sport : settings.sport}
+          <StepHeader title="Choose a tournament format" sub="Choose the sport, number of leagues and draft type." />
+          <SeasonFormatPreview selection={selection} initialSport={format === 'points_race' ? points.sport : settings.sport}
             onContinue={next => { setSelection(next); setStep('kbi') }} />
-          <TournamentFormatPicker format={format} onFormat={setFormat} settings={settings} onSettings={changeSettings} points={points} onPoints={setPoints}
+          <details className="af-card af-tourney-panel">
+            <summary className="af-tourney-link cursor-pointer">Explore other tournament formats</summary>
+            <TournamentFormatPicker format={format} onFormat={setFormat} settings={settings} onSettings={changeSettings} points={points} onPoints={setPoints}
             onContinue={() => {
               if (format === 'points_race') { setStep('points'); return }
               setIdentity(i => resizeConferences(i, settings.conferencesPerDivision))
               setStep('identity')
             }} />
+          </details>
         </>
       ) : step === 'rules' ? (
         <>
@@ -119,6 +121,6 @@ export function TournamentPlanFlow() {
           <TournamentIdentityStep identity={identity} onChange={changeIdentity} minConferences={4} onBack={() => setStep('format')} onSave={() => setStep('rules')} saveLabel="Continue" />
         </>
       )}
-    </main>
+    </div>
   )
 }

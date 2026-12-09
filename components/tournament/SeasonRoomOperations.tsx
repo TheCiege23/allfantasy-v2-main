@@ -9,7 +9,7 @@ import type { loadSeasonRoomOperations } from '@/lib/tournament/seasonRoomOperat
 type View = NonNullable<Awaited<ReturnType<typeof loadSeasonRoomOperations>>>
 type RoomStage = number | 'all'
 type RoomFilters = { stage?: RoomStage; division: string; needsAttention: boolean }
-const field = 'min-h-11 rounded-lg border border-white/20 bg-slate-900 px-3 py-2'
+const field = 'af-tourney-field'
 
 export function SeasonRoomOperations({ view, initialRoomKey, initialStage }: { view: View; initialRoomKey?: string; initialStage?: number }) {
   const router = useRouter()
@@ -34,7 +34,7 @@ export function SeasonRoomOperations({ view, initialRoomKey, initialStage }: { v
   const blockersByRoom = new Map(advancement?.blockers.map(blocker => [blocker.key, blocker] as const))
   const visibleRooms = stageRooms.filter(item =>
     (!division || item.divisions.includes(division)) &&
-    (!needsAttention || item.startOverdue || item.deadlinePassed || item.scoreDelayPeriods.length > 0 || blockersByRoom.has(item.key)))
+    (!needsAttention || item.startOverdue || item.deadlinePassed || item.rosterHandoffPending || item.scoreDelayPeriods.length > 0 || blockersByRoom.has(item.key)))
   const room = visibleRooms.find(item => item.key === assignment.key) ?? visibleRooms[0]
   const username = assignment.key === room?.key ? assignment.username : ''
 
@@ -89,11 +89,11 @@ export function SeasonRoomOperations({ view, initialRoomKey, initialStage }: { v
     }
   }
 
-  return <section id="room-operations" className="space-y-4 rounded-2xl border border-white/15 bg-slate-950 p-4 text-white sm:p-6">
-    <h2 className="text-xl font-semibold">Tournament rooms · {view.name}</h2>
+  return <section id="room-operations" className="af-card af-tourney-panel space-y-4">
+    <h2 className="af-tourney-section-title">Tournament leagues</h2>
     {view.registered !== null && !view.active && <p>{view.registered} of {view.capacity} managers registered</p>}
-    {view.isOwner && <a href="#tournament-draft-windows" className="text-cyan-200">Manage draft windows</a>}
-    {advancement && <section aria-labelledby="tournament-advancement-heading" className="space-y-3 rounded-xl border border-amber-300/40 p-4">
+    {view.isOwner && <a href="#tournament-setup" className="af-tourney-link">Draft settings</a>}
+    {advancement && <section aria-labelledby="tournament-advancement-heading" className="af-card af-issue af-tourney-panel space-y-3" data-severity={advancement.blockers.length || advancement.held ? 'warn' : undefined}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 id="tournament-advancement-heading" className="font-semibold">Advancement status</h3>
@@ -102,7 +102,7 @@ export function SeasonRoomOperations({ view, initialRoomKey, initialStage }: { v
           </p>
         </div>
         {view.isOwner && !advancement.held && !advancement.waitingOnWindow &&
-          <button type="button" className={field + ' text-cyan-200 disabled:opacity-50'} disabled={busy}
+          <button type="button" className="af-btn af-btn--ghost" disabled={busy}
             onClick={() => void checkAdvancement()}>Check scoring and advancement</button>}
       </div>
       {advancement.held && <p className="text-sm"><a href="#tournament-recovery" className="text-cyan-200 underline">Resolve the open recovery case</a> before advancing.</p>}
@@ -116,15 +116,15 @@ export function SeasonRoomOperations({ view, initialRoomKey, initialStage }: { v
       </ul>}
     </section>}
     {notice && <p role="status">{notice}</p>}
-    <div className="flex flex-wrap items-center gap-2">
-      {stages.length > 1 && <label className="flex flex-wrap items-center gap-2">Room stage
+    <div className="af-tourney-fields">
+      {stages.length > 1 && <label className="af-tourney-copy">Room stage
         <select className={field} value={stage ?? 'all'} onChange={event =>
           updateFilters({ stage: event.target.value === 'all' ? 'all' : Number(event.target.value) })}>
           {stages.map(value => <option key={value} value={value}>Stage {value}{value === view.currentStage ? ' (current)' : ''}</option>)}
           <option value="all">All stages</option>
         </select>
       </label>}
-      {divisions.length > 0 && <label className="flex flex-wrap items-center gap-2">Division
+      {divisions.length > 0 && <label className="af-tourney-copy">Division
         <select className={field} value={division} onChange={event => updateFilters({ division: event.target.value })}>
           <option value="">All divisions</option>
           {divisions.map(value => <option key={value} value={value}>{value}</option>)}
@@ -135,43 +135,47 @@ export function SeasonRoomOperations({ view, initialRoomKey, initialStage }: { v
           onChange={event => updateFilters({ needsAttention: event.target.checked })} />
         Needs attention
       </label>
-      <button type="button" className={field + ' text-cyan-200'} disabled={busy} onClick={() => router.refresh()}>Refresh rooms</button>
+      <button type="button" className="af-btn af-btn--ghost" disabled={busy} onClick={() => router.refresh()}>Refresh rooms</button>
       {(division || needsAttention) && <p className="text-sm text-slate-300" aria-live="polite">
         Showing {visibleRooms.length} of {stageRooms.length} rooms
       </p>}
     </div>
-    <div className="overflow-x-auto">
-      <table aria-label="Tournament rooms" className="w-full text-left text-sm">
-        <thead><tr>{['Room', 'Seats', 'Readiness', 'Draft window', 'Co-commissioner'].map(label => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
-        <tbody>
-          {visibleRooms.length === 0 && <tr><td colSpan={5} className="p-4 text-sm text-slate-300">No rooms match these filters.</td></tr>}
-          {visibleRooms.map(item => {
-            const blocker = blockersByRoom.get(item.key)
-            const delayed = item.scoreDelayPeriods.filter(period => !blocker?.periods.includes(period))
-            return <tr key={item.key} id={'room-' + item.key} className="scroll-mt-16 border-t border-white/15">
-              <th scope="row" className="p-2 font-medium">Stage {item.stage} · {item.name}
-                {item.draftId && <Link href={'/drafts/' + encodeURIComponent(item.draftId)} className="flex min-h-11 items-center text-cyan-200 underline">Open draft room</Link>}
-                {item.divisions.length > 0 && <small className="block text-slate-300">{item.divisions.join(' · ')}</small>}
-              </th>
-              <td className="p-2">{item.filled === null ? item.slots + ' planned' : item.filled + '/' + item.slots + (item.open ? ' · ' + item.open + ' open' : '')}</td>
-              <td className="p-2">{item.health}
-                {item.startOverdue && !item.deadlinePassed && <p className="text-amber-200">Draft start overdue</p>}
-                {item.deadlinePassed && <p className="text-amber-200">Completion deadline passed</p>}
-                {item.rosterHandoffPending && <p className="text-slate-400">Roster setup pending</p>}
-                {blocker && <p className="text-amber-200">{reason(blocker)}</p>}
-                {delayed.length > 0 && <p className="text-amber-200">
-                  Final scoring delayed for {periodLabel.toLowerCase()}{delayed.length > 1 && 's'} {delayed.join(', ')}
-                </p>}
-                <meter className="block w-20" aria-label={item.name + ' draft readiness'} min={0} max={3} value={item.readiness} />
-              </td>
-              <td className="p-2">{item.startsAt ? time(item.startsAt) : 'Pending'}{item.completeBy && <small className="block">Finish by {time(item.completeBy)}</small>}</td>
-              <td className="p-2">{item.staff ? '@' + item.staff : 'Unassigned'}{item.leagueId && <button type="button" className="block py-1 text-cyan-200" disabled={busy}
-                onClick={() => void submit({ action: 'retry_report', key: item.key })}>Retry league update</button>}</td>
-            </tr>
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ul className="m-0 list-none p-0" aria-label="Tournament rooms">
+      {visibleRooms.length === 0 && <li className="af-tourney-copy py-4">No rooms match these filters.</li>}
+      {visibleRooms.map(item => {
+        const blocker = blockersByRoom.get(item.key)
+        const delayed = item.scoreDelayPeriods.filter(period => !blocker?.periods.includes(period))
+        return <li key={item.key} id={'room-' + item.key} className="af-tourney-room">
+          <header>
+            <h3>{item.name}</h3>
+            <p className="af-tourney-copy">Stage {item.stage}{item.divisions.length > 0 && ' · ' + item.divisions.join(' · ')}</p>
+            {item.leagueId ? <div className="af-tourney-room-links">
+              <Link href={'/league/' + encodeURIComponent(item.leagueId)} className="af-tourney-link" aria-label={'Open league: ' + item.name}>Open league</Link>
+              {item.draftId && <Link href={'/drafts/' + encodeURIComponent(item.draftId)} className="af-tourney-link">Open draft room</Link>}
+            </div> : <details open={item.key === initialRoomKey ? true : undefined}>
+              <summary className="af-tourney-link cursor-pointer" aria-label={'Preview league: ' + item.name}>Preview league</summary>
+              <p className="af-tourney-copy">{item.slots} seats. The league opens after managers are assigned to this stage.</p>
+            </details>}
+          </header>
+          <dl className="contents">
+            <div><dt>Seats</dt><dd>{item.filled === null ? item.slots + ' planned' : item.filled + '/' + item.slots + (item.open ? ' · ' + item.open + ' open' : '')}</dd></div>
+            <div><dt>Readiness</dt><dd>{item.health}
+              {item.startOverdue && !item.deadlinePassed && <p className="af-tourney-warning">Draft start overdue</p>}
+              {item.deadlinePassed && <p className="af-tourney-warning">Completion deadline passed</p>}
+              {item.rosterHandoffPending && <p>Roster setup pending</p>}
+              {blocker && <p className="af-tourney-warning">{reason(blocker)}</p>}
+              {delayed.length > 0 && <p className="af-tourney-warning">
+                Final scoring delayed for {periodLabel.toLowerCase()}{delayed.length > 1 && 's'} {delayed.join(', ')}
+              </p>}
+              <meter className="block w-20" aria-label={item.name + ' draft readiness'} min={0} max={3} value={item.readiness} />
+            </dd></div>
+            <div><dt>Draft window</dt><dd>{item.startsAt ? time(item.startsAt) : 'Pending'}{item.completeBy && <span className="block">Finish by {time(item.completeBy)}</span>}</dd></div>
+            <div><dt>Co-commissioner</dt><dd>{item.staff ? '@' + item.staff : 'Unassigned'}{item.leagueId && <button type="button" className="af-tourney-link text-left" disabled={busy}
+              onClick={() => void submit({ action: 'retry_report', key: item.key })}>Retry league update</button>}</dd></div>
+          </dl>
+        </li>
+      })}
+    </ul>
     {view.scoringBlockerHistory.length > 0 && <details className="rounded-xl border border-white/15 px-3">
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Scoring blocker history</summary>
       <ul aria-label="Scoring blocker history" className="divide-y divide-white/15 pb-2 text-sm">

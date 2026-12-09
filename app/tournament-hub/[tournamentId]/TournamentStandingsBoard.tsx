@@ -252,7 +252,8 @@ type CombinedRow = {
   unmatched: boolean
 }
 
-export function TournamentStandingsBoard({ board }: { board: StandingsBoard }) {
+export function TournamentStandingsBoard({ board, embedded = false }: { board: StandingsBoard; embedded?: boolean }) {
+  const Container = embedded ? 'div' : 'main'
   const router = useRouter()
   /*
    * ⚠ ONE PIECE OF STATE FOR BOTH KINDS OF TAB. A conference id and the literal
@@ -347,19 +348,19 @@ export function TournamentStandingsBoard({ board }: { board: StandingsBoard }) {
   if (!conference) {
     /* No conferences is a setup state, not a failure — say which step is missing. */
     return (
-      <main className="af-th af-draft-dark">
+      <Container className={embedded ? "af-th af-th--embedded af-draft-dark" : "af-th af-draft-dark"}>
         <HubTopBar />
         <h1 className="af-th-title">{board.name}</h1>
         <p className="af-th-note">
           This tournament has no conferences yet, so there is nothing to rank. Add them in setup and
           the standings appear here.
         </p>
-      </main>
+      </Container>
     )
   }
 
   return (
-    <main className="af-th af-draft-dark">
+    <Container className={embedded ? "af-th af-th--embedded af-draft-dark" : "af-th af-draft-dark"}>
       <HubTopBar />
 
       <header className="af-th-head">
@@ -722,6 +723,6 @@ export function TournamentStandingsBoard({ board }: { board: StandingsBoard }) {
         })}
         board={board}
       />
-    </main>
+    </Container>
   )
 }
