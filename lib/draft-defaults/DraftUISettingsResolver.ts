@@ -3,6 +3,7 @@
  * Stored in League.settings under draft_* keys.
  */
 
+import { isPirateLeague } from '@/lib/pirate/rules'
 import { prisma } from '@/lib/prisma'
 import { ABSENT_MANAGER_RULE_KEY, readAbsentManagerRule, type AbsentManagerRule } from '@/lib/draft-day/absentManager'
 import { resolveBestBallLeagueState } from '@/lib/bestball/bestBallLeagueState'
@@ -140,6 +141,7 @@ const SETTINGS_KEYS: Record<keyof DraftUISettings, string> = {
  */
 export function defaultPickTradeEnabled(league: Parameters<typeof resolveBestBallLeagueState>[0]): boolean {
   if (!league) return DRAFT_UI_DEFAULTS.pickTradeEnabled
+  if (isPirateLeague(league)) return false
   return resolveBestBallLeagueState(league).transactions.trades === false ? false : DRAFT_UI_DEFAULTS.pickTradeEnabled
 }
 
@@ -222,7 +224,8 @@ export async function getDraftUISettingsForLeague(leagueId: string): Promise<Dra
     select: PICK_TRADE_DEFAULT_LEAGUE_SELECT,
   })
   const settings = (league?.settings as Record<string, unknown>) ?? {}
-  return fromStorage(settings, defaultPickTradeEnabled(league))
+  const resolved = fromStorage(settings, defaultPickTradeEnabled(league))
+  return league && isPirateLeague(league) ? { ...resolved, pickTradeEnabled: false } : resolved
 }
 
 /**
@@ -269,7 +272,7 @@ export async function updateDraftUISettings(
     next[SETTINGS_KEYS.allowPicksDuringOvernightPause] = patch.allowPicksDuringOvernightPause
   if (patch.draftOrderRandomizationEnabled !== undefined)
     next[SETTINGS_KEYS.draftOrderRandomizationEnabled] = patch.draftOrderRandomizationEnabled
-  if (patch.pickTradeEnabled !== undefined)
+  if (patch.pickTradeEnabled !== undefined && !isPirateLeague(league))
     next[SETTINGS_KEYS.pickTradeEnabled] = patch.pickTradeEnabled
   if (patch.auctionAutoNominationEnabled !== undefined)
     next[SETTINGS_KEYS.auctionAutoNominationEnabled] = patch.auctionAutoNominationEnabled
@@ -291,5 +294,6 @@ export async function updateDraftUISettings(
     data: { settings: next as any, updatedAt: new Date() },
   })
 
-  return fromStorage(next, defaultPickTradeEnabled({ ...league, settings: next }))
+  const resolved = fromStorage(next, defaultPickTradeEnabled({ ...league, settings: next }))
+  return isPirateLeague(league) ? { ...resolved, pickTradeEnabled: false } : resolved
 }

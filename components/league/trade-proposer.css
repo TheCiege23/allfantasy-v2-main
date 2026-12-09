@@ -174,3 +174,35 @@
 @media (max-width: 600px) {
   .af-tp-sum-team[data-mirror] { display: none; }
 }
+
+/* Pirate keeps the full rosters and one summary in the same composer. */
+.af-tp-assets[data-pirate] { grid-template-columns: minmax(0, 1fr); }
+.af-tp-pirate-tools { display: grid; gap: 8px; }
+.af-tp-pirate-tools .af-tp-notice { margin: 0; }
+.af-tp-pirate-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.af-tp-pirate-filters > input,
+.af-tp-pirate-filters select,
+.af-tp-pirate-roster-tabs button { min-height: 44px; border: 1px solid var(--line2); border-radius: 8px; color: var(--text); background: var(--surface); padding: 6px 10px; }
+.af-tp-pirate-filters > input { flex: 1 1 170px; min-width: 0; }
+.af-tp-pirate-filters label { display: flex; gap: 5px; align-items: center; min-height: 44px; color: var(--text2); font-size: 12px; }
+.af-tp-pirate-roster-tabs { display: none; gap: 8px; }
+.af-tp-pirate-roster-tabs button { flex: 1; }
+.af-tp-pirate-roster-tabs button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.af-tp-assets[data-pirate] .af-tp-col { min-width: 0; border: 1px solid var(--line2); border-radius: 10px; padding: 8px; }
+.af-tp-assets[data-pirate] .af-tp-tiles { display: flex; max-height: min(49dvh, 460px); min-height: 140px; overflow-y: auto; overscroll-behavior: contain; padding: 3px; }
+.af-tp-assets[data-pirate] .af-tp-tile { min-height: 48px; }
+.af-tp-assets[data-pirate] .af-tp-tile-name { white-space: normal; }
+.af-tp-assets[data-pirate] .af-tp-aside { position: sticky; bottom: 0; z-index: 1; background: var(--surface); box-shadow: 0 -6px 18px rgb(0 0 0 / .12); }
+.af-tp-keeper-cost { display: block; font-weight: 750; color: var(--accent); overflow-wrap: anywhere; }
+
+@media (max-width: 680px) {
+  .af-tp-pirate-roster-tabs { display: flex; }
+  .af-tp-assets[data-pirate] [data-roster-tab='mine'] > .af-tp-col[data-side='first'],
+  .af-tp-assets[data-pirate] [data-roster-tab='first'] > .af-tp-col[data-side='mine'] { display: none; }
+  .af-tp-assets[data-pirate] .af-tp-tiles { max-height: min(40dvh, 360px); }
+}
+@media (horizontal-viewport-segments: 2) {
+  .af-tp-pirate-roster-tabs { display: none; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-teams='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .af-tp-assets[data-pirate] [data-roster-tab] > .af-tp-col[data-side] { display: block; }
+}

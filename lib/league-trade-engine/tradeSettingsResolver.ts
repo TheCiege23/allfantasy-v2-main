@@ -2,6 +2,7 @@
  * Resolves trade review / veto / delay from `League` row + `SettingsSnapshot` JSON.
  */
 
+import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
 import type { League } from '@prisma/client'
 import { parseSettingsSnapshot } from '@/lib/league-contract/types'
 import type { TradeReviewType } from '@/lib/league-trade-engine/types'
@@ -31,8 +32,8 @@ function num(v: unknown, fallback: number): number {
 }
 
 /** Whether draft picks may be traded. One definition: the validator and the pick picker both read it. */
-export function isDraftPickTradingAllowed(league: { draftPickTrading?: boolean | null }): boolean {
-  return league.draftPickTrading !== false
+export function isDraftPickTradingAllowed(league: { draftPickTrading?: boolean | null; leagueType?: string | null; leagueVariant?: string | null }): boolean {
+  return !isPirateLeague(league) && league.draftPickTrading !== false
 }
 
 export type LeagueTradeRuleSettings = Pick<League, 'settings' | 'platform' | 'tradeDeadlineWeek' | 'tradeReviewHours' |
@@ -97,7 +98,8 @@ export function resolveLeagueTradeSettings(league: LeagueTradeRuleSettings): Res
    * saved `bbTradesEnabled: true` earlier is still refused here. Guilly + Best Ball is not `bestBallMode`
    * and keeps the guillotine rule below.
    */
-  let tradesAllowed = !league.lockAllMoves && !nativeBestBall
+  const pirate = isPirateLeague(league)
+  let tradesAllowed = !league.lockAllMoves && (pirate ? readPirateRules(league.settings).tradePolicy !== 'disabled' : !nativeBestBall)
   if (league.guillotineMode) {
     // The commissioner's switch, and the "closed once N teams are left" mark (lib/guillotine/guillotineTrades.ts).
     const g = ((snap ?? {}) as Record<string, unknown>).guillotineSettings as { tradesAllowed?: boolean; tradesClosed?: boolean } | undefined

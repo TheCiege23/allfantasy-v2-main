@@ -110,7 +110,7 @@ export async function POST(
 
   const draftPickTradingAllowed = await isDraftPickTradingAllowedForLeague(leagueId)
   if (!draftPickTradingAllowed) {
-    return NextResponse.json({ error: 'Draft pick trading is disabled in Tournament Mode leagues.' }, { status: 403 })
+    return NextResponse.json({ error: 'Draft pick trading is disabled for this league format.' }, { status: 403 })
   }
   const uiSettings = await getDraftUISettingsForLeague(leagueId)
   if (!uiSettings.pickTradeEnabled) {

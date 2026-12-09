@@ -22,6 +22,9 @@ export async function assertPirateTradeAllowed(
     select: { leagueType: true, leagueVariant: true, sport: true, settings: true },
   })
   if (!league || !isPirateLeague(league)) return
+  if (assets.some(({ assetType }) => assetType === 'pick' || assetType.endsWith('_pick'))) {
+    throw new Error('Draft picks cannot be traded in Pirate leagues.')
+  }
   const rules = readPirateRules(league.settings)
   if (rules.tradePolicy === 'disabled') throw new Error('Voluntary trades are disabled in this Pirate League.')
   let players = assets.flatMap((asset) => asset.assetType === 'player' && asset.playerId
