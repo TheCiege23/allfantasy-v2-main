@@ -14,7 +14,8 @@ import { assembleDiscoveryLeague } from '@/lib/trade-discovery/assembleRosters'
 import { createLeagueTradeGrader, gradeDeal } from '@/lib/decision-os/trade/leagueTradeGrader'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { readPirateTradePresentation } from '@/lib/pirate/tradePresentation'
-import { readPiratePlayerPresentation } from '@/lib/pirate/playerPresentation'
+import { loadWaiverPoolEnrichment } from '@/lib/waiver-wire/waiverPoolEnrichment'
+import { formatStoredPlayerSeasonStats } from '@/lib/player-data/adapters/waiverPlayerAdapter'
 import { resolveLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import type { PirateTradeBlockPanel } from '@/lib/pirate/tradeViewTypes'
 import { tradeBlockOffers, type TradeBlockOffer } from '@/lib/trade-block/tradeBlockOffers'
@@ -52,15 +53,16 @@ export async function GET(req: NextRequest) {
       const player = market.rosters.get(item.rosterId)?.get(item.playerId)
       return player ? [{ item, player }] : []
     })
-    const media = market.season ? await readPiratePlayerPresentation(prisma, {
-      leagueId, seasonId: market.season.id, season: market.season.season, sport: gate.league.sport, week: 1, claims: [],
-      players: liveItems.map(({ item, player }) => ({ playerId: item.playerId, playerName: player.name, position: player.position, team: player.team })),
-    }).catch(() => ({} as Awaited<ReturnType<typeof readPiratePlayerPresentation>>)) : {}
+    const players = await loadWaiverPoolEnrichment(gate.league.sport, liveItems.map(({ item, player }) => ({
+      player_id: item.playerId, full_name: player.name, position: player.position, team: player.team, team_abbreviation: null,
+    }))).catch(() => null)
     const panel: PirateTradeBlockPanel = {
       items: liveItems.map(({ item, player }) => ({
         id: item.id, rosterId: mirrorById.get(item.rosterId) ?? null, playerId: item.playerId, name: player.name,
         ownerName: ownerById.get(item.rosterId) ?? 'League manager', position: player.position, team: player.team,
-        headshotUrl: media[item.playerId]?.headshotUrl ?? null, teamLogoUrl: media[item.playerId]?.teamLogoUrl ?? null,
+        headshotUrl: players?.get(item.playerId)?.metadata.headshotUrl ?? null,
+        teamLogoUrl: players?.get(item.playerId)?.metadata.teamLogoUrl ?? null,
+        seasonStatsSummary: formatStoredPlayerSeasonStats(gate.league.sport, players?.get(item.playerId)?.sportsPlayerRecord?.stats),
         positions: Array.isArray(item.askingForPositions) ? item.askingForPositions.filter((value): value is string => typeof value === 'string') : [],
         wantsFaab: faabAllowed && item.wantsFaab, note: item.note, tradeHold: player.tradeHold, mine: item.rosterId === caller.rosterId,
       })),

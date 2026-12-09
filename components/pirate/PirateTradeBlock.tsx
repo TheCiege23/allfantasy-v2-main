@@ -16,7 +16,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
   const [panel, setPanel] = useState<PirateTradeBlockPanel | null>(null)
   const [mine, setMine] = useState(false)
   const [eligibleOnly, setEligibleOnly] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState<'new' | 'existing' | null>(null)
   const [playerId, setPlayerId] = useState('')
   const [positions, setPositions] = useState<string[]>([])
   const [wantsFaab, setWantsFaab] = useState(false)
@@ -40,7 +40,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
 
   useEffect(() => {
     setPanel(null)
-    setEditing(false)
+    setEditing(null)
     setMine(false)
     setEligibleOnly(false)
     const request = new AbortController()
@@ -53,7 +53,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
     setPositions(listing?.positions ?? [])
     setWantsFaab(listing?.wantsFaab ?? false)
     setNote(listing?.note ?? '')
-    setEditing(true)
+    setEditing(listing ? 'existing' : 'new')
     setError(null)
   }
 
@@ -72,7 +72,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
         const result = await response.json().catch(() => null)
         throw new Error(result?.error ?? 'Could not save the listing.')
       }
-      setEditing(false)
+      setEditing(null)
       await load()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save the listing.')
@@ -87,7 +87,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
     try {
       const response = await fetch(endpoint + '/' + encodeURIComponent(item.id), { method: 'DELETE' })
       if (!response.ok) throw new Error('Could not remove the listing.')
-      if (playerId === item.playerId) setEditing(false)
+      if (playerId === item.playerId) setEditing(null)
       await load()
     } catch {
       setError('Could not remove the listing.')
@@ -107,7 +107,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
       {editing && panel ? (
         <form onSubmit={event => { event.preventDefault(); void save() }} className="pirate-block-form">
           <label>Offering
-            <select required value={playerId} onChange={event => setPlayerId(event.target.value)}>
+            <select required disabled={editing === 'existing'} value={playerId} onChange={event => setPlayerId(event.target.value)}>
               <option value="">Choose your player</option>
               {panel.myPlayers.map(player => <option key={player.id} value={player.id}>{player.name}{player.position ? ' · ' + player.position : ''}</option>)}
             </select>
@@ -123,7 +123,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
             <textarea value={note} onChange={event => setNote(event.target.value)} maxLength={240} rows={3} />
           </label>
           <div className="pirate-block-actions">
-            <button type="button" onClick={() => setEditing(false)}>Cancel</button>
+            <button type="button" onClick={() => setEditing(null)}>Cancel</button>
             <button type="submit" disabled={busy || !playerId}>Save listing</button>
           </div>
         </form>
@@ -140,7 +140,11 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
                 <li key={item.id}>
                   <div className="pirate-block-player">
                     <PlayerAvatar name={item.name} headshotUrl={item.headshotUrl} teamLogoUrl={item.teamLogoUrl} team={item.team} sport={sport} />
-                    <div><strong>{item.name}</strong><small>{[item.position, item.team, item.ownerName].filter(Boolean).join(' · ')}</small></div>
+                    <div>
+                      <strong>{item.name}</strong>
+                      <small>{[item.position, item.team, item.ownerName].filter(Boolean).join(' · ')}</small>
+                      {item.seasonStatsSummary.length > 0 ? <small data-stats>{item.seasonStatsSummary.join(' · ')}</small> : null}
+                    </div>
                   </div>
                   <p><strong>Looking for</strong> {[...item.positions, ...(item.wantsFaab ? ['FAAB'] : [])].join(', ') || 'Open to offers'}</p>
                   {item.note ? <p className="pirate-block-note">{item.note}</p> : null}

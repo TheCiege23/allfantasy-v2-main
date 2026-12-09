@@ -23,6 +23,7 @@ export type PirateTradeBlockPanel = {
   items: Array<{
     id: string; rosterId: string | null; playerId: string; name: string; ownerName: string;
     position: string | null; team: string | null; headshotUrl: string | null; teamLogoUrl: string | null;
+    seasonStatsSummary: string[];
     positions: string[]; wantsFaab: boolean; note: string | null; tradeHold: string | null; mine: boolean;
   }>
   myPlayers: Array<{ id: string; name: string; position: string | null; team: string | null }>
