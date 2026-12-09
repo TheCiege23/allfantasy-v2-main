@@ -14,6 +14,8 @@ const DATA_API_HOST_PATTERNS = [
   /^api\.statsguyfantasy\.com$/i,
   // Official NBA rosters and game logs are read by ingestion. League and OS surfaces read AF's stored projections.
   /^stats\.nba\.com$/i,
+  // The public NFL declaration tracker is ingested by the player import cron.
+  /^www\.nfl\.com$/i,
   // Official baseball starts and licensed ranking feeds are ingested before review.
   /^statsapi\.mlb\.com$/i,
   /^api\.fantasypros\.com$/i,
@@ -466,6 +468,7 @@ const ALLOWED_PATH_PATTERNS = [
   /^__tests__\/fantrax-browser-(context|download)\.test\.ts$/,
   /^app\/api\/sports\/news\/sync-helper\.(ts|tsx|js|jsx|mjs|cjs)$/i,
   /^app\/api\/cron\//i,
+  /^lib\/devy\/nflDraftDeclarationTracker\.ts$/i,
   /*
    * Two sync modules the `lib/.*(ingest|sync)` pattern above misses purely
    * because of how they are NAMED, not because of what they do. Listed by exact

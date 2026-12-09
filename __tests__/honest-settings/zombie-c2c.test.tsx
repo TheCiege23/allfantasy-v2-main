@@ -20,7 +20,8 @@ describe('basketball Campus to Canton', () => {
   it('knows a league that is already stuck', () => {
     expect(basketballC2CScoringBlocked({ bestBallCollege: false, standingsModel: 'unified' })).toBe(false)
     expect(basketballC2CScoringBlocked({ bestBallCollege: true, standingsModel: 'unified' })).toBe(true)
-    expect(basketballC2CScoringBlocked({ bestBallCollege: false, standingsModel: 'separate' })).toBe(true)
+    expect(basketballC2CScoringBlocked({ bestBallCollege: false, standingsModel: 'separate' })).toBe(false)
+    expect(basketballC2CScoringBlocked({ bestBallCollege: false, standingsModel: 'hybrid' })).toBe(true)
   })
 })
 

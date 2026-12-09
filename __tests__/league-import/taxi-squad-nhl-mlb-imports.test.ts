@@ -108,10 +108,11 @@ describe('Fantrax — MLB minors are the taxi squad', () => {
     expect(splitFantraxLineup(rows, 'nhl')?.taxi).toEqual(['prospect'])
   })
 
-  it('🛑 football is unchanged: MINORS stays bench, no taxi list at all', () => {
+  it('preserves football MINORS as Taxi during import', () => {
     const out = splitFantraxLineup(rows, 'nfl')
-    expect(out?.taxi).toBeUndefined()
-    expect(out?.bench).toEqual(['prospect', 'res'])
+    expect(out?.taxi).toEqual(['prospect'])
+    expect(out?.bench).toEqual(['res'])
+    expect(out?.reserve).toEqual(['hurt'])
   })
 })
 
