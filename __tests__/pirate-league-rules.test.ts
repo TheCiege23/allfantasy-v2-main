@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { isPirateLeague, protectedIds, readPirateRules } from '@/lib/pirate/rules'
+import { isDraftPickTradingAllowed } from '@/lib/league-trade-engine/tradeSettingsResolver'
+import { pirateKeeperCostLabel } from '@/lib/pirate/tradeViewTypes'
 import { assertPirateTradeAllowed } from '@/lib/pirate/tradeGuard'
 import { runsStandardWeeklySeason } from '@/lib/season-week/standardSeasonScope'
 import { assertNotReservedByPirateClaim } from '@/lib/pirate/claimReservation'
@@ -43,6 +45,19 @@ function protectionDb(existing: { status: string; playerIds: string[]; lockAt: D
 }
 
 describe('Pirate League rules', () => {
+  it.each(['draft_pick', 'future_pick', 'rookie_pick', 'devy_pick'])('refuses %s even when Pirate trading is open', async (assetType) => {
+    const db = tradeDb(new Date('2026-10-28T18:00:00.000Z'))
+    db.league.findUnique.mockResolvedValue({ leagueType: 'keeper', leagueVariant: 'pirate', sport: 'NFL', settings: { pirate: { tradePolicy: 'open' } } })
+    expect(isDraftPickTradingAllowed({ leagueType: 'keeper', leagueVariant: 'pirate', draftPickTrading: true })).toBe(false)
+    await expect(assertPirateTradeAllowed('league', [{ fromRosterId: 'winner', assetType }], db as never, now)).rejects.toThrow('Draft picks cannot be traded')
+    expect(db.pirateClaim.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('shows the next draft cost only if the incoming player can be kept', () => {
+    expect(pirateKeeperCostLabel({ season: 2027, label: 'Round 2', canKeep: true })).toBe('Round 2 · 2027 draft · If kept')
+    expect(pirateKeeperCostLabel({ season: 2027, label: '$18', canKeep: true })).toBe('$18 · 2027 draft · If kept')
+    expect(pirateKeeperCostLabel({ season: 2027, label: 'Round 2', canKeep: false })).toBe('Ineligible to keep')
+  })
   it('audits a commissioner lineup forfeiture, preserves locks for reversal, and can excuse it before selection', async () => {
     const claim = { id: 'claim', leagueId: 'league', seasonId: 'season', week: 8, matchupId: 'matchup', playoffMatchupId: null,
       loserRosterId: 'loser', winnerRosterId: 'winner', status: 'awaiting_selection' }

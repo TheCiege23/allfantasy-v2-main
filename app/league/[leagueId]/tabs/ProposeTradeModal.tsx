@@ -15,6 +15,7 @@ import {
   sourcePlatformLabel,
   writeAuthorityCopy,
 } from '@/lib/league/write-authority'
+import { pirateKeeperCostLabel, type PirateTradePlayer } from '@/lib/pirate/tradeViewTypes'
 import { AppModal } from '@/components/ui/AppModal'
 import { PlayerAvatar } from '@/components/league/native/screens/NativeScreenParts'
 import type { LeagueTeamSlot } from '@/app/dashboard/types'
@@ -129,6 +130,19 @@ export const TRADE_EXPIRY_OPTIONS: ReadonlyArray<{ hours: number; label: string 
   { hours: 168, label: '1 week' },
 ]
 
+type PirateTradeContext = { keeper: boolean; protectedOnly: boolean; disabled: boolean }
+
+function normalizeRosterQuery(value: string) {
+  return value.toLowerCase().normalize('NFD').replace(/[\p{Diacritic}’'.]/gu, '')
+}
+
+function pirateRosterSlot(slot: string | undefined) {
+  if (!slot) return null
+  if (['BENCH', 'BN'].includes(slot.toUpperCase())) return 'Bench'
+  if (['IR', 'IL', 'IL+', 'RESERVE', 'TAXI'].includes(slot.toUpperCase())) return slot.toUpperCase()
+  return 'Starter'
+}
+
 type TradeContext = {
   valueBook: string
   proposalModel?: string
@@ -170,6 +184,12 @@ export function ProposeTradeModal({
   const shadowNotice = useMemo(() => shadowDisclosure(authoritySource), [authoritySource])
   const sourceLabel = useMemo(() => sourcePlatformLabel(platform), [platform])
 
+  const [pirateTrade, setPirateTrade] = useState<PirateTradeContext | null>(null)
+  const [rosterSearch, setRosterSearch] = useState('')
+  const [rosterPosition, setRosterPosition] = useState('')
+  const [eligibleOnly, setEligibleOnly] = useState(false)
+  const [blockOnly, setBlockOnly] = useState(false)
+  const [mobileRoster, setMobileRoster] = useState<'mine' | 'first'>('mine')
   const [rosters, setRosters] = useState<TradeableRoster[] | null>(null)
   const [viewerRosterId, setViewerRosterId] = useState<string | null>(null)
   const [viewerTeamRosterId, setViewerTeamRosterId] = useState<string | null>(null)
@@ -205,8 +225,9 @@ export function ProposeTradeModal({
     try {
       const response = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/trades/rosters`)
       if (!response.ok) throw new Error('Failed to load rosters')
-      const data = (await response.json()) as { rosters?: TradeableRoster[]; viewerRosterId?: string | null; viewerTeamRosterId?: string | null; suggestions?: TradePartnerSuggestion[]; multiTeamSuggestions?: MultiTeamTradeSuggestion[]; tradeContext?: TradeContext }
+      const data = (await response.json()) as { rosters?: TradeableRoster[]; viewerRosterId?: string | null; viewerTeamRosterId?: string | null; suggestions?: TradePartnerSuggestion[]; multiTeamSuggestions?: MultiTeamTradeSuggestion[]; tradeContext?: TradeContext; pirateTrade?: PirateTradeContext }
       setRosters(Array.isArray(data.rosters) ? data.rosters : [])
+      setPirateTrade(data.pirateTrade ?? null)
       setViewerRosterId(data.viewerRosterId ?? null)
       setViewerTeamRosterId(data.viewerTeamRosterId ?? data.viewerRosterId ?? null)
       setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : [])
@@ -258,6 +279,11 @@ export function ProposeTradeModal({
       setCounterLoading(false)
       setExpiresInHours(48)
       setSendDirectMessage(true)
+      setRosterSearch('')
+      setRosterPosition('')
+      setEligibleOnly(false)
+      setBlockOnly(false)
+      setMobileRoster('mine')
       preselectApplied.current = false
       setStep(counterTradeId ? 'assets' : 'partner')
     }
@@ -280,7 +306,8 @@ export function ProposeTradeModal({
     if (!partner) return
     preselectApplied.current = true
     setPartnerIds([partner.rosterId])
-    if (initialGetPlayerId && partner.players.some((p) => p.id === initialGetPlayerId)) {
+    if (initialGetPlayerId && partner.players.some((p) => p.id === initialGetPlayerId && !p.pirate?.tradeHold)) {
+      setMobileRoster('first')
       setGetFrom({ [partner.rosterId]: { ...EMPTY_BUNDLE, players: new Set([initialGetPlayerId]) } })
     }
     setStep('assets')
@@ -312,6 +339,7 @@ export function ProposeTradeModal({
           const receiving = item.fromRosterId === partner.rosterId && item.toRosterId === myRoster.rosterId
           if (!giving && !receiving) throw new Error('This offer contains an unsupported trade leg.')
           const owner = giving ? myRoster : partner
+          if (pirateTrade && item.itemType.endsWith('_pick')) continue
           const id = item.itemReference ?? ''
           if (item.itemType === 'player' && owner.players.some(p => p.id === id)) (giving ? givePlayers : getPlayers).add(id)
           else if (['rookie_pick', 'devy_pick', 'future_pick'].includes(item.itemType) && owner.picks.some(p => p.pickId === id)) (giving ? givePicks : getPicks).add(id)
@@ -329,7 +357,7 @@ export function ProposeTradeModal({
       .catch(e => { if (active) setError(e instanceof Error ? e.message : 'Could not load the offer.') })
       .finally(() => { if (active) setCounterLoading(false) })
     return () => { active = false }
-  }, [open, counterTradeId, leagueId, myRoster, rosters, counterReady])
+  }, [open, counterTradeId, leagueId, myRoster, rosters, counterReady, pirateTrade])
 
   const partnerRoster = useMemo(
     () => (partnerRosterId ? (rosters?.find((r) => r.rosterId === partnerRosterId) ?? null) : null),
@@ -597,7 +625,7 @@ export function ProposeTradeModal({
   }
 
   async function handleSubmit(proposerDrops?: string[]) {
-    if (!myRoster || !partnerRoster) return
+    if (!myRoster || !partnerRoster || !assetsReady) return
     setSubmitting(true)
     setError(null)
     try {
@@ -733,7 +761,7 @@ export function ProposeTradeModal({
       }
       for (const id of bundle.players) {
         const p = from.players.find((x) => x.id === id)
-        legs.push({ key: `p:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'player', label: p?.name ?? id, position: p?.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, teamLogoUrl: p?.teamLogoUrl, seasonStatsSummary: p?.seasonStatsSummary, remove: drop('players', id) })
+        legs.push({ key: `p:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'player', label: p?.name ?? id, position: p?.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, teamLogoUrl: p?.teamLogoUrl, seasonStatsSummary: p?.seasonStatsSummary, pirate: p?.pirate, remove: drop('players', id) })
       }
       for (const id of bundle.picks) {
         legs.push({ key: `k:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'pick', label: from.picks.find((x) => x.pickId === id)?.label ?? id, position: null, team: null, headshotUrl: null, remove: drop('picks', id) })
@@ -750,18 +778,22 @@ export function ProposeTradeModal({
     for (const leg of directPartnerLegs) {
       const source = rosters?.find((r) => r.rosterId === leg.fromRosterId)
       const p = leg.asset.kind === 'player' ? source?.players.find((x) => x.id === leg.asset.id) : null
-      legs.push({ key: `d:${leg.fromRosterId}:${leg.toRosterId}:${leg.asset.id}`, from: leg.fromRosterId, to: leg.toRosterId, kind: leg.asset.kind === 'player' ? 'player' : leg.asset.kind === 'faab' ? 'faab' : 'pick', label: leg.asset.name, position: leg.asset.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, teamLogoUrl: p?.teamLogoUrl, seasonStatsSummary: p?.seasonStatsSummary, remove: null })
+      legs.push({ key: `d:${leg.fromRosterId}:${leg.toRosterId}:${leg.asset.id}`, from: leg.fromRosterId, to: leg.toRosterId, kind: leg.asset.kind === 'player' ? 'player' : leg.asset.kind === 'faab' ? 'faab' : 'pick', label: leg.asset.name, position: leg.asset.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, teamLogoUrl: p?.teamLogoUrl, seasonStatsSummary: p?.seasonStatsSummary, pirate: p?.pirate, remove: null })
     }
   }
 
   const partnersReady = Boolean(partnerRoster) && partnerIds.length === seats && chosenPartners.length === seats
-  const assetsReady = Boolean(myRoster && partnerRoster && everyPartnerIn)
+  const piratePlayerLegs = legs.filter(leg => leg.kind === 'player')
+  const piratePlayerCount = piratePlayerLegs.filter(leg => leg.from === myRoster?.rosterId).length
+  const pirateDealBlocked = Boolean(pirateTrade && (pirateTrade.disabled || legs.some(leg => leg.kind === 'pick' || leg.pirate?.tradeHold) ||
+    (pirateTrade.protectedOnly && piratePlayerLegs.length > 0 && (multiTeam || piratePlayerCount * 2 !== piratePlayerLegs.length))))
+  const assetsReady = Boolean(myRoster && partnerRoster && everyPartnerIn && !pirateDealBlocked)
   const title = counterTradeId
     ? 'Counter offer'
     : step === 'partner'
       ? (shadowNotice ? 'Build a shadow trade' : 'Propose a trade')
       : step === 'assets'
-        ? 'Add trade assets'
+        ? pirateTrade ? 'Build a trade' : 'Add trade assets'
         : 'Review trade offer'
   const stepNumber = step === 'partner' ? 1 : step === 'assets' ? 2 : 3
 
@@ -789,16 +821,21 @@ export function ProposeTradeModal({
       return to ? nameOf(to) : null
     }
     const sentPicks = new Set(partnerIds.flatMap((pid) => [...(giveTo[pid]?.picks ?? [])]))
+    const query = normalizeRosterQuery(rosterSearch.trim())
+    const players = pirateTrade ? roster.players.filter(player =>
+      (!query || normalizeRosterQuery([player.name, player.position, player.team].filter(Boolean).join(' ')).includes(query)) &&
+      (!rosterPosition || player.position === rosterPosition) && (!eligibleOnly || !player.pirate?.tradeHold) &&
+      (!blockOnly || player.pirate?.onTradeBlock)) : roster.players
     return (
       <section key={roster.rosterId} className="af-tp-col" data-side={side} aria-label={mine ? 'Your roster' : `${nameOf(roster.rosterId)} roster`}>
         <header className="af-tp-col-head">
           {teamBadge(roster)}
-          <strong>{nameOf(roster.rosterId)}</strong>
+          <strong>{pirateTrade ? roster.ownerName ?? nameOf(roster.rosterId) : nameOf(roster.rosterId)}</strong>
           <small>{roster.wins}-{roster.losses}{roster.ties ? `-${roster.ties}` : ''}</small>
         </header>
         {roster.players.length === 0 && roster.picks.length === 0 ? (
           <p className="af-tp-empty">
-            {predraftTrade ? 'No draft picks to trade. Before the draft only this year’s picks can be traded, and the commissioner can turn pick trading on in League settings.' : 'No tradeable players yet.'}
+            {predraftTrade && !pirateTrade ? 'No draft picks to trade. Before the draft only this year’s picks can be traded, and the commissioner can turn pick trading on in League settings.' : 'No tradeable players yet.'}
           </p>
         ) : null}
         {(() => {
@@ -832,9 +869,12 @@ export function ProposeTradeModal({
           )
         })()}
         <div className="af-tp-tiles">
-          {roster.players.map((p) => {
+          {pirateTrade && players.length === 0 && roster.players.length > 0 ? <p className="af-tp-empty">No players match these filters.</p> : null}
+          {players.map((p) => {
             const dest = mine ? destination(p.id, 'player') : null
             const on = mine ? Boolean(dest) : Boolean(get?.players.has(p.id))
+            const hold = pirateTrade?.disabled ? 'Trading is disabled' : p.pirate?.tradeHold
+            const slot = pirateRosterSlot(p.pirate?.slotType)
             return (
               <button
                 key={p.id}
@@ -842,13 +882,16 @@ export function ProposeTradeModal({
                 className="af-tp-tile"
                 data-pos={(p.position ?? '').toLowerCase() || undefined}
                 aria-pressed={on}
+                disabled={Boolean(hold) && !on}
+                title={hold ?? undefined}
                 aria-label={`${p.name}${p.position ? `, ${p.position}` : ''}${p.team ? `, ${p.team}` : ''}${multiTeam && dest ? `, to ${dest}` : ''}`}
                 onClick={() => (mine ? cycleMine('player', p.id) : toggleIn('get', roster.rosterId, 'player', p.id))}
               >
                 <PlayerAvatar name={p.name} headshotUrl={p.imageUrl} teamLogoUrl={p.teamLogoUrl} team={p.team} sport={sport} />
                 <span className="af-tp-tile-text">
                   <span className="af-tp-tile-meta">{p.position ?? '—'}{p.team ? ` · ${p.team}` : ''}</span>
-                  <span className="af-tp-tile-name">{tileName(p.name)}</span>
+                  <span className="af-tp-tile-name">{pirateTrade ? p.name : tileName(p.name)}</span>
+                  {pirateTrade && (slot || hold || p.pirate?.onTradeBlock) ? <span className="af-tp-tile-meta">{[slot, p.pirate?.onTradeBlock ? 'On the Block' : null, hold].filter(Boolean).join(' · ')}</span> : null}
                   {p.seasonStatsSummary?.length ? <span className="af-tp-tile-meta">{p.seasonStatsSummary.join(' · ')}</span> : null}
                   {multiTeam && dest ? <span className="af-tp-tile-to">To {dest}</span> : null}
                 </span>
@@ -927,7 +970,7 @@ export function ProposeTradeModal({
   function summary(editable: boolean) {
     return (
       <div className="af-tp-summary" data-testid="propose-trade-summary">
-        {participants.map((r) => {
+        {(pirateTrade && !multiTeam ? participants.slice(0, 1) : participants).map((r) => {
           const receives = legs.filter((l) => l.to === r.rosterId)
           const sends = legs.filter((l) => l.from === r.rosterId)
           const item = (l: TradeLeg, dir: 'from' | 'to') => (
@@ -944,6 +987,7 @@ export function ProposeTradeModal({
                   {dir === 'from' ? `From ${nameOf(l.from)}` : `To ${nameOf(l.to)}`}
                 </small>
                 {l.seasonStatsSummary?.length ? <small>{l.seasonStatsSummary.join(' · ')}</small> : null}
+                {pirateTrade?.keeper && l.kind === 'player' ? <small className="af-tp-keeper-cost">{pirateKeeperCostLabel(l.pirate?.keeperCost)}</small> : null}
               </span>
               {editable && l.remove ? (
                 <button type="button" className="af-tp-x" aria-label={`Remove ${l.label}`} onClick={l.remove}>×</button>
@@ -957,11 +1001,11 @@ export function ProposeTradeModal({
               <div className="af-tp-sum-cols">
                 <div>
                   {/* "Gets" / "Gives": "You Receives" read wrong (2026-12-02). */}
-                  <p className="af-tp-sum-label" data-dir="in">Gets</p>
+                  <p className="af-tp-sum-label" data-dir="in">{pirateTrade && !multiTeam ? 'You receive' : 'Gets'}</p>
                   {receives.length ? <ul>{receives.map((l) => item(l, 'from'))}</ul> : <p className="af-tp-empty">Nothing yet</p>}
                 </div>
                 <div>
-                  <p className="af-tp-sum-label" data-dir="out">Gives</p>
+                  <p className="af-tp-sum-label" data-dir="out">{pirateTrade && !multiTeam ? 'You send' : 'Gives'}</p>
                   {sends.length ? <ul>{sends.map((l) => item(l, 'to'))}</ul> : <p className="af-tp-empty">Nothing yet</p>}
                 </div>
               </div>
@@ -981,7 +1025,7 @@ export function ProposeTradeModal({
         : 'Choose who you are trading with'
       : step === 'assets'
         ? !firstHasAssets
-          ? 'Tap players or picks to add them'
+          ? pirateTrade ? 'Select players to build your offer' : 'Tap players or picks to add them'
           : (() => {
               const waiting = multiTeam ? chosenPartners.slice(1).find((r) => !partnerHasAssets(r.rosterId)) : undefined
               return waiting
@@ -1005,7 +1049,7 @@ export function ProposeTradeModal({
             className="af-tp-btn"
             data-variant="primary"
             onClick={() => void handleSubmit()}
-            disabled={!canSubmit}
+            disabled={!canSubmit || !assetsReady}
             data-testid="propose-trade-submit"
           >
             {submitting ? 'Sending…' : counterTradeId ? 'Send counteroffer' : submitLabel}
@@ -1019,7 +1063,7 @@ export function ProposeTradeModal({
             onClick={() => setStep(step === 'partner' ? 'assets' : 'review')}
             data-testid="propose-trade-next"
           >
-            Next
+            {pirateTrade && step === 'assets' ? 'Review trade' : 'Next'}
           </button>
         )}
       </div>
@@ -1031,7 +1075,7 @@ export function ProposeTradeModal({
       open={open}
       onClose={onClose}
       title={title}
-      description={`Step ${stepNumber} of 3${step === 'assets' ? ' · tap a player or pick to add it' : ''}`}
+      description={`Step ${stepNumber} of 3${step === 'assets' ? pirateTrade ? ' · choose players from either roster' : ' · tap a player or pick to add it' : ''}`}
       size="xl"
       className="af-core af-league-transactions af-transaction-dialog"
       footer={footer}
@@ -1049,6 +1093,7 @@ export function ProposeTradeModal({
           </p>
         ) : null}
         {error ? <p className="af-tp-error" role="alert">{error}</p> : null}
+        {pirateTrade?.disabled ? <p className="af-tp-notice">Trading is disabled in this Pirate league.</p> : null}
         {dropsNeeded ? (
           <TradeDropsPicker
             needed={dropsNeeded}
@@ -1199,13 +1244,30 @@ export function ProposeTradeModal({
               </details>
             ) : null}
             {myRoster && partnerRoster ? (
-              <div className="af-tp-assets">
-                <div className="af-tp-board" data-teams={participants.length}>
+              <div className="af-tp-assets" data-pirate={Boolean(pirateTrade) || undefined}>
+                {pirateTrade ? <div className="af-tp-pirate-tools">
+                  {pirateTrade.protectedOnly ? <p className="af-tp-notice">During play, trade equal numbers of protected players between two teams.</p> : null}
+                  <div className="af-tp-pirate-filters">
+                    <input type="search" aria-label="Search both rosters" placeholder="Search both rosters" value={rosterSearch} onChange={e => setRosterSearch(e.target.value)} />
+                    <select aria-label="Filter by position" value={rosterPosition} onChange={e => setRosterPosition(e.target.value)}>
+                      <option value="">All positions</option>
+                      {[...new Set(participants.flatMap(r => r.players.flatMap(p => p.position ? [p.position] : [])))].sort().map(position => <option key={position}>{position}</option>)}
+                    </select>
+                    <label><input type="checkbox" checked={eligibleOnly} onChange={e => setEligibleOnly(e.target.checked)} /> Eligible only</label>
+                    <label><input type="checkbox" checked={blockOnly} onChange={e => setBlockOnly(e.target.checked)} /> On the Block</label>
+                  </div>
+                  {!multiTeam ? <div className="af-tp-pirate-roster-tabs" aria-label="Roster to show">
+                    <button type="button" aria-pressed={mobileRoster === 'mine'} onClick={() => setMobileRoster('mine')}>Your roster · {myRoster.players.length}</button>
+                    <button type="button" aria-pressed={mobileRoster === 'first'} onClick={() => setMobileRoster('first')}>Their roster · {partnerRoster.players.length}</button>
+                  </div> : null}
+                </div> : null}
+                <div className="af-tp-board" data-teams={participants.length} data-roster-tab={pirateTrade && !multiTeam ? mobileRoster : undefined}>
                   {rosterColumn(myRoster)}
                   {(multiTeam ? chosenPartners : [partnerRoster]).map((r, i) => rosterColumn(r, i))}
                 </div>
                 <aside className="af-tp-aside" aria-label="Trade summary">
                   <h3>Trade summary</h3>
+                  {pirateDealBlocked && !pirateTrade?.disabled ? <p className="af-tp-hint" role="status">Remove locked assets and balance the number of protected players before continuing.</p> : null}
                   {multiTeam ? <p className="af-tp-hint">Tap your player again to send him to the next team.</p> : null}
                   {summary(true)}
                 </aside>
@@ -1271,5 +1333,6 @@ type TradeLeg = {
   headshotUrl: string | null
   teamLogoUrl?: string | null
   seasonStatsSummary?: string[]
+  pirate?: PirateTradePlayer
   remove: (() => void) | null
 }

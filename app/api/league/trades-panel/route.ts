@@ -1,3 +1,5 @@
+import { isPirateLeague } from '@/lib/pirate/rules'
+import { latestPirateTradeSeason, projectPirateTradeKeeperCosts } from '@/lib/pirate/tradePresentation'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -296,6 +298,7 @@ async function buildNativeActiveTrades(
   userId: string,
   sport = 'NFL',
   grader: GraderSource = lazyGrader(leagueId, userId),
+  pirateKeeper = false,
 ): Promise<LeagueTradeHistoryItem[]> {
   // Resolve the viewer's roster. Native AF leagues store the AF user id in
   // `platformUserId`; imported Sleeper leagues store the SLEEPER user id there,
@@ -382,14 +385,18 @@ async function buildNativeActiveTrades(
    * One row per id: `SportsPlayer` holds several for many players (see viewerNeedFactors).
    */
   const nameForId = await loadNativePlayerNames(active.flatMap((t) => t.items), leagueId)
-  const known = await knownPlayersFor(leagueId, sport, active.flatMap((t) => t.items))
+  const [known, keeperCosts] = await Promise.all([
+    knownPlayersFor(leagueId, sport, active.flatMap((t) => t.items)),
+    pirateKeeper ? latestPirateTradeSeason(leagueId).then(season => season ? projectPirateTradeKeeperCosts(leagueId, season) : null).catch(() => null) : null,
+  ])
   const idolPlayers = await idolRidesAlongPlayers(leagueId, userId, active.flatMap((t) => t.items))
   /* An asset as the panel draws it, marked when a player-bound Survivor idol rides along with it. */
   const nativeAsset = (item: (typeof active)[number]['items'][number]) => {
     const label = assetLabel(item, sport, storedLogo, known)
+    const keeper = pirateKeeper && label.playerId ? { keeperCost: keeperCosts?.get(label.playerId) ?? null } : {}
     return item.itemReference && String(item.itemType ?? '').toLowerCase().includes('player') && idolPlayers.has(item.itemReference)
-      ? { ...label, idol: true }
-      : label
+      ? { ...label, ...keeper, idol: true }
+      : { ...label, ...keeper }
   }
 
   return Promise.all(active
@@ -1146,7 +1153,7 @@ export async function GET(req: NextRequest) {
     const categoryUpload = ['MLB', 'NHL', 'NBA'].includes(String(league.sport)) && ['espn', 'yahoo', 'fantrax'].includes(platform) &&
       (platform === 'espn' || ['categories', 'roto'].includes((await import('@/lib/core-app/weeklyCapabilities')).weeklyFormat(league)))
     const [activeTrades, nativeHistory, providerHistory] = await Promise.all([
-      buildNativeActiveTrades(leagueId, userId, league.sport, grader),
+      buildNativeActiveTrades(leagueId, userId, league.sport, grader, isPirateLeague(league) && league.leagueType === 'keeper'),
       buildNativeTradeHistory(league, userId),
       /*
        * The league's own completed trades on ESPN / Yahoo / MFL / Fleaflicker — synced into `LeagueTrade`,

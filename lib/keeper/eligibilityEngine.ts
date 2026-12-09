@@ -40,10 +40,14 @@ function computeCost(
     : { costRound: cost.costRound, costLabel: cost.label, costAuction: null, ineligibleReason: cost.reason }
 }
 
-export async function computeKeeperEligibility(
+type KeeperProjection = Pick<KeeperEligibilityRow, 'leagueId' | 'seasonId' | 'rosterId' | 'playerId' | 'isEligible' | 'ineligibleReason' | 'yearsKept' | 'projectedCost' | 'projectedCostRound' | 'projectedCostAuction'>
+
+/** Read-only pricing from the same inputs as the offseason. A received player is recorded as a trade acquisition. */
+export async function projectKeeperEligibility(
   leagueId: string,
   outgoingSeasonId: string,
-): Promise<KeeperEligibilityRow[]> {
+  asTradeAcquisition = false,
+): Promise<KeeperProjection[]> {
   const league = await prisma.league.findFirst({ where: { id: leagueId } })
   if (!league) throw new Error('League not found')
 
@@ -100,12 +104,13 @@ export async function computeKeeperEligibility(
   const totalRounds = latestDraft?.rounds ?? Math.max(15, ...picks.map((p) => p.round))
 
   const blockStolen = isPirateLeague(league) && !readPirateRules(league.settings).stolenPlayersCanBeKept
-  const out: KeeperEligibilityRow[] = []
+  const out: KeeperProjection[] = []
 
   for (const roster of rosters) {
     for (const p of roster.players) {
       if (p.droppedAt) continue
 
+      const acquisitionType = asTradeAcquisition ? 'trade' : p.acquisitionType
       const idKey = p.playerId?.trim()
       const nKey = nameKey(p.playerName, p.position)
       const yearsKept = (idKey ? keptCount.get(idKey) : undefined) ?? keptCount.get(nKey) ?? 0
@@ -119,12 +124,12 @@ export async function computeKeeperEligibility(
       }
 
       // "Drafted players only" covers every pickup: a free-agent add was let through where a waiver claim was not.
-      if (isEligible && league.keeperWaiverAllowed === false && (p.acquisitionType === 'waiver' || p.acquisitionType === 'free_agent')) {
+      if (isEligible && league.keeperWaiverAllowed === false && (acquisitionType === 'waiver' || acquisitionType === 'free_agent')) {
         isEligible = false
         ineligibleReason = 'not_drafted'
       }
 
-      if (isEligible && blockStolen && p.acquisitionType === 'pirate') {
+      if (isEligible && blockStolen && acquisitionType === 'pirate') {
         isEligible = false
         ineligibleReason = 'pirate_steal_not_keepable'
       }
@@ -147,39 +152,27 @@ export async function computeKeeperEligibility(
         ineligibleReason = costRefusal
       }
 
-      const row = await prisma.keeperEligibility.upsert({
-        where: {
-          seasonId_rosterId_playerId: {
-            seasonId: outgoingSeasonId,
-            rosterId: roster.id,
-            playerId: p.playerId,
-          },
-        },
-        create: {
-          leagueId,
-          seasonId: outgoingSeasonId,
-          rosterId: roster.id,
-          playerId: p.playerId,
-          isEligible,
-          ineligibleReason,
-          yearsKept,
-          projectedCost: costLabel,
-          projectedCostRound: costRound,
-          projectedCostAuction: costAuction,
-        },
-        update: {
-          isEligible,
-          ineligibleReason,
-          yearsKept,
-          projectedCost: costLabel,
-          projectedCostRound: costRound,
-          projectedCostAuction: costAuction,
-          computedAt: new Date(),
-        },
+      out.push({
+        leagueId, seasonId: outgoingSeasonId, rosterId: roster.id, playerId: p.playerId,
+        isEligible, ineligibleReason, yearsKept, projectedCost: costLabel,
+        projectedCostRound: costRound, projectedCostAuction: costAuction,
       })
-      out.push(row)
     }
   }
 
+  return out
+}
+
+export async function computeKeeperEligibility(leagueId: string, outgoingSeasonId: string): Promise<KeeperEligibilityRow[]> {
+  const projections = await projectKeeperEligibility(leagueId, outgoingSeasonId)
+  const out: KeeperEligibilityRow[] = []
+  for (const projection of projections) {
+    const { leagueId, seasonId, rosterId, playerId, ...cost } = projection
+    out.push(await prisma.keeperEligibility.upsert({
+      where: { seasonId_rosterId_playerId: { seasonId, rosterId, playerId } },
+      create: projection,
+      update: { ...cost, computedAt: new Date() },
+    }))
+  }
   return out
 }

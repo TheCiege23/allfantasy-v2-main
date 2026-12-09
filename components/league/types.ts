@@ -156,6 +156,7 @@ export type LeagueActivityItem = {
 }
 
 export type LeagueTradeAsset = {
+  keeperCost?: import('@/lib/pirate/tradeViewTypes').PirateKeeperCost | null
   id: string
   label: string
   sublabel: string | null

@@ -11,11 +11,13 @@ import { tryGetSportConfig } from '@/lib/sportConfig'
 import { PICK_TRADE_DEADLINE_KEY, readPickTradeDeadline, type PickTradeDeadline } from '@/lib/trade-deadline/pickTradeDeadline'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import type { LeagueSettingsTabProps } from '../league-settings-tabs-types'
+import { isPirateLeague } from '@/lib/pirate/rules'
 import { PickTermsPanel } from '@/components/league-settings/PickTermsPanel'
 
 export function TradesTab({ ctx, canEdit }: LeagueSettingsTabProps) {
   const { t } = useLanguage()
   const leagueId = ctx.league.id
+  const pirate = isPirateLeague(ctx.league)
   const { queuePatch, saving, savedAt, lastError } = useLeagueSettingsSectionAutosave(leagueId, 'trades', { enabled: canEdit })
 
   const [tradeReviewHours, setTradeReviewHours] = useState(ctx.league.tradeReviewHours ?? 48)
@@ -77,7 +79,7 @@ export function TradesTab({ ctx, canEdit }: LeagueSettingsTabProps) {
     <div className="space-y-5">
       <p><AutosaveStatus saving={saving} savedAt={savedAt} error={lastError} /></p>
 
-      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-black/20 px-3 py-3">
+      {pirate ? <p className="text-[13px] text-white/75">Draft picks cannot be traded in Pirate leagues.</p> : <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-black/20 px-3 py-3">
         <span className="text-[13px] text-white/85">{t('lsHub.tr.pickTrading')}</span>
         <input
           type="checkbox"
@@ -90,7 +92,7 @@ export function TradesTab({ ctx, canEdit }: LeagueSettingsTabProps) {
             queuePatch({ draftPickTrading: v })
           }}
         />
-      </label>
+      </label>}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">
@@ -165,7 +167,7 @@ export function TradesTab({ ctx, canEdit }: LeagueSettingsTabProps) {
         </p>
       </div>
 
-      {dynasty ? (
+      {dynasty && !pirate ? (
         <div className="block" data-testid="pick-trade-deadline">
           <label htmlFor="pick-trade-deadline-mode" className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-white/40">
             {t('lsHub.tr.pickDeadline')}
@@ -216,7 +218,7 @@ export function TradesTab({ ctx, canEdit }: LeagueSettingsTabProps) {
         </div>
       ) : null}
       {/* Renders nothing outside dynasty leagues that play on AllFantasy. */}
-      <PickTermsPanel leagueId={leagueId} />
+      {!pirate ? <PickTermsPanel leagueId={leagueId} /> : null}
     </div>
   )
 }

@@ -44,6 +44,9 @@ import {
 import { loadImportedFuturePicks, type RosterFuturePick } from '@/lib/league-trade-engine/importedFuturePicks'
 import { inventoryPickId, roundOrdinal, type InventoryPick } from '@/lib/league-trade-engine/futurePickInventory'
 import { isNativeFuturePickLeague, loadNativeFuturePicks } from '@/lib/league-trade-engine/nativeFuturePicks'
+import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
+import { readPirateTradePresentation } from '@/lib/pirate/tradePresentation'
+import type { PirateTradePlayer } from '@/lib/pirate/tradeViewTypes'
 import { isDraftPickTradingAllowed } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import { isCurrentDraftPickLeague } from '@/lib/league/keeper-policy'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
@@ -84,6 +87,7 @@ const GRADED_COMPOSER_PACKAGES = 8
  * query; it stops discarding a payload the request already paid for.
  */
 export type TradeableRosterPlayer = {
+  pirate?: PirateTradePlayer
   id: string
   name: string
   position: string | null
@@ -320,7 +324,7 @@ export async function GET(
     await Promise.all([
       prisma.roster.findMany({
         where: { leagueId },
-        select: { id: true, platformUserId: true, managerUserId: true, playerData: true, faabRemaining: true },
+        select: { id: true, platformUserId: true, managerUserId: true, playerData: true, faabRemaining: true, redraftRosterId: true },
       }),
       /*
        * The league's own season decides rookie-vs-future on every pick below.
@@ -480,7 +484,14 @@ export async function GET(
    * ⚠ THE MAP IS SHARED AND READ-ONLY. Every roster looks up its own ids and writes nothing
    * back, which is what makes one map safe for all of them.
    */
-  const allRosterPlayerIds = [...new Set(rosters.flatMap((r) => getRosterPlayerIds(r.playerData)))]
+  const pirate = league != null && isPirateLeague(league)
+  const piratePresentation = pirate && league ? await readPirateTradePresentation(leagueId, league).catch(() => null) : null
+  const pirateRoster = (roster: (typeof rosters)[number]) => roster.redraftRosterId ? piratePresentation?.rosters.get(roster.redraftRosterId) : undefined
+  const rosterPlayerIds = (roster: (typeof rosters)[number]) => {
+    const canonical = pirateRoster(roster)
+    return canonical ? [...canonical.keys()] : getRosterPlayerIds(roster.playerData)
+  }
+  const allRosterPlayerIds = [...new Set(rosters.flatMap(rosterPlayerIds))]
   const platform = String(league?.platform ?? 'sleeper').trim().toLowerCase()
   /*
    * A REDRAFT league trades only its current draft's picks (`redraftDraftPicks.ts`): the picker lists
@@ -511,7 +522,7 @@ export async function GET(
      * The loader reads them only for the providers whose pick trades are synced (Sleeper, MFL) — so
      * never for a native league, whose picks come from `loadNativeFuturePicks` below.
      */
-    loadImportedFuturePicks({
+    pirate ? Promise.resolve({ picksByRosterId: new Map<string, RosterFuturePick[]>(), coverage: 'none' as const }) : loadImportedFuturePicks({
       leagueId,
       platform: league?.platform,
       isDynasty: Boolean(league?.isDynasty),
@@ -617,7 +628,8 @@ export async function GET(
   ])
   const result: TradeableRoster[] = await Promise.all(
     rosters.map(async (r) => {
-      const playerIds = getRosterPlayerIds(r.playerData)
+      const playerIds = rosterPlayerIds(r)
+      const piratePlayers = pirateRoster(r)
       let players: TradeableRosterPlayer[] = playerIds.map((id) => ({
         id, name: id, position: null, team: null, imageUrl: null, byeWeek: null,
         injuryStatus: null, value: null, weeklyProjection: null, unpricedReason: null,
@@ -636,15 +648,17 @@ export async function GET(
       const resolved = resolvedForLeague
       players = playerIds.map((id) => {
         const hit = resolved.get(id)
+        const piratePlayer = piratePlayers?.get(id)
         const display = playerPresentation?.get(id)
         const seasonStatsSummary = formatStoredPlayerSeasonStats(presentationSport, display?.sportsPlayerRecord?.stats)
         return {
           id,
           // Absent stays absent: the picker renders "unknown" differently from a value, and an id
           // masquerading as a name is exactly the bug this replaced.
-          name: hit?.name ?? id,
-          position: hit?.position ?? null,
-          team: hit?.team ?? null,
+          name: piratePlayer?.name ?? hit?.name ?? id,
+          position: piratePlayer?.position ?? hit?.position ?? null,
+          team: piratePlayer?.team ?? hit?.team ?? null,
+          ...(piratePlayer ? { pirate: piratePlayer } : {}),
           imageUrl: display?.metadata.headshotUrl ?? hit?.imageUrl ?? null,
           ...(display?.metadata.teamLogoUrl ? { teamLogoUrl: display.metadata.teamLogoUrl } : {}),
           ...(seasonStatsSummary.length ? { seasonStatsSummary } : {}),
@@ -675,7 +689,7 @@ export async function GET(
         playoffProbability: null,
         faabRemaining: r.faabRemaining ?? null,
         players,
-        picks: [
+        picks: pirate ? [] : [
           ...listProposablePicks(r.playerData).filter(offerablePick).map((p): TradeableRosterPick => ({
             ...p,
             itemType: itemTypeFor(p.season),
@@ -1005,6 +1019,11 @@ export async function GET(
   const simulatedSuggestions = enrichProposalSimulations({
     suggestions: rawSuggestions,
     rosters: result,
+    ...(pirate ? { pirateTrade: {
+      keeper: league?.leagueType === 'keeper',
+      protectedOnly: piratePresentation?.protectedOnly ?? false,
+      disabled: piratePresentation?.disabled ?? readPirateRules(league?.settings).tradePolicy === 'disabled',
+    } } : {}),
     viewerRosterId: viewerTeamRosterId,
     leagueMode: proposalMode,
     weeksRemaining: Math.max(1, Number(league?.playoffStartWeek ?? 14) - Number(projectionWeek?.week ?? 1)),
@@ -1121,7 +1140,7 @@ export async function GET(
    * and the grade on a deal the manager composes (`/trades/grade-preview`) are league features and stay.
    */
   const chimmyTradeHelp = await isChimmyHelperOnForLeague(leagueId, 'trade')
-  const adviceOpen = depthOpen && chimmyTradeHelp
+  const adviceOpen = depthOpen && chimmyTradeHelp && !piratePresentation?.protectedOnly && !piratePresentation?.disabled
 
   /*
    * 🛑 THE GRADE ON THE COMPOSER'S PACKAGES (2026-09-28, lib/league-trade-engine/proposalPackageGrades.ts).
@@ -1183,7 +1202,9 @@ export async function GET(
      * What the picker may offer. In a redraft league only this season's draft trades: future picks
      * are hidden and the hand-entry year is pinned, with the reason said on screen.
      */
-    pickPolicy: redraftLeague
+    pickPolicy: pirate
+      ? { mode: 'redraft_current_draft' as const, season: currentSeason, futurePicksAllowed: false, futurePicksReason: null, draftClosedReason: 'Draft picks cannot be traded in Pirate leagues.' }
+      : redraftLeague
       ? {
           mode: 'redraft_current_draft' as const,
           season: redraftBook?.season ?? currentSeason,

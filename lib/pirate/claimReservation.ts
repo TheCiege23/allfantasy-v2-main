@@ -2,7 +2,7 @@ import { isPirateLeague, isProtectionLocked, pirateClaimsEnabled, protectedIds, 
 import { pirateScoringPeriod } from './period'
 import type { Prisma } from '@prisma/client'
 
-const RESERVED_CLAIM_STATES = ['pending', 'countered', 'processing', 'queued']
+export const RESERVED_CLAIM_STATES = ['pending', 'countered', 'processing', 'queued']
 
 /** Once selected, the player and any agreed return stay available until the claim resolves. */
 export async function assertNotReservedByPirateClaim(

@@ -5351,6 +5351,8 @@ export const translationsEsParity: Record<string, string> = {
   "tradeCenter.serverError.rosters_must_differ": "Las plantillas tienen que ser distintas.",
   "tradeCenter.serverError.no_roster": "No tienes una plantilla en esta liga.",
   "tradeCenter.serverError.not_owned": "No puedes poner en el bloque de intercambios a un jugador que no es tuyo.",
+  "tradeCenter.serverError.pirate_pick_trading_disabled": "Las ligas Pirate no permiten intercambiar selecciones del draft.",
+  "tradeCenter.serverError.block_note_too_long": "La nota del anuncio debe tener un máximo de 240 caracteres.",
   "tradeCenter.serverError.block_update_failed": "No se pudo actualizar el bloque de intercambios.",
   "tradeCenter.serverError.item_not_found": "Ese jugador ya no está en el bloque de intercambios.",
   "tradeCenter.serverError.own_items_only": "Solo puedes quitar tus propios jugadores del bloque de intercambios.",

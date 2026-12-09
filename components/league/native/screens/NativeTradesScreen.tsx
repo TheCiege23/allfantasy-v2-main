@@ -1,5 +1,8 @@
 'use client'
 
+import { isPirateLeague } from '@/lib/pirate/rules'
+import { pirateKeeperCostLabel } from '@/lib/pirate/tradeViewTypes'
+import { PirateTradeBlock } from '@/components/pirate/PirateTradeBlock'
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -62,6 +65,7 @@ function AssetList({ assets, dynasty = false, teamName, sport }: { assets: Leagu
               {dynasty && a.pick ? <DynastyPickChip pick={a.pick} teamName={teamName} /> : a.label}
               {a.sublabel && !(dynasty && a.pick) ? <small>{a.sublabel}</small> : null}
               {a.seasonStatsSummary?.length ? <small>{a.seasonStatsSummary.join(' · ')}</small> : null}
+              {a.keeperCost !== undefined ? <small>{pirateKeeperCostLabel(a.keeperCost)}</small> : null}
             </span>
           </li>
         )
@@ -147,6 +151,7 @@ function AssetFaces({ assets, sport }: { assets: LeagueTradeAsset[]; sport?: str
               <span className="nls-trade-face-text">
                 <span>{isPlayer ? shortPlayerName(asset.label) : asset.label}</span>
                 {isPlayer && stat ? <small>{stat}</small> : null}
+                {asset.keeperCost !== undefined ? <small>{pirateKeeperCostLabel(asset.keeperCost)}</small> : null}
               </span>
             </li>
           )
@@ -212,7 +217,9 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
   const [counterTradeId, setCounterTradeId] = useState<string | null>(null)
   // A trade-block tile opens the builder on that player (the builder finds whose roster holds him).
   const [blockPlayerId, setBlockPlayerId] = useState<string | null>(null)
-  const openBuilder = (playerId: string | null = null) => {
+  const [blockRosterId, setBlockRosterId] = useState<string | null>(null)
+  const openBuilder = (playerId: string | null = null, rosterId: string | null = null) => {
+    setBlockRosterId(rosterId)
     setCounterTradeId(null)
     setBlockPlayerId(playerId)
     setBuilderOpen(true)
@@ -509,7 +516,7 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
               )}
             </section>
           </section>
-          <aside className="nls-trades-block" aria-label="Trade block">
+          {isPirateLeague(league) ? <PirateTradeBlock leagueId={league.id} sport={league.sport} onPropose={openBuilder} /> : <aside className="nls-trades-block" aria-label="Trade block">
             <h3 className="nls-trades-title">Trade block</h3>
             {block.length ? (
               <ul className="nls-block-tiles" data-testid="trade-block-tiles">
@@ -540,11 +547,11 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
             ) : (
               <p className="nls-trades-block-empty">Nobody has listed a player yet.</p>
             )}
-          </aside>
+          </aside>}
         </div></div>
       ) : null}
 
-      <ProposeTradeModal open={builderOpen} counterTradeId={counterTradeId} initialGetPlayerId={blockPlayerId} onClose={() => setBuilderOpen(false)} leagueId={league.id} teams={teams} platform={league.platform} leagueSettings={league.settings} sport={league.sport} onSubmitted={() => { setBuilderOpen(false); void load() }} />
+      <ProposeTradeModal open={builderOpen} counterTradeId={counterTradeId} initialGetPlayerId={blockPlayerId} initialPartnerRosterId={blockRosterId} onClose={() => setBuilderOpen(false)} leagueId={league.id} teams={teams} platform={league.platform} leagueSettings={league.settings} sport={league.sport} onSubmitted={() => { setBuilderOpen(false); void load() }} />
     </div>
     </RedraftScreen>
   )
