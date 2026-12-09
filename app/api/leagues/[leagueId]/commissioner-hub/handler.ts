@@ -54,5 +54,5 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     depth: hub.depth ?? null,
   }
   const snapshot = depth?.unlocked === false ? null : commissionerSnapshotData(hub, now)
-  return NextResponse.json({ tasks: hub.tasks, extras, snapshot, agenda: commissionerAgendaData(hub), roto: Boolean(hub.roto) }, { headers: { 'Cache-Control': 'private, no-store' } })
+  return NextResponse.json({ tasks: hub.tasks, extras, snapshot, roto: Boolean(hub.roto), agenda: commissionerAgendaData(hub) }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

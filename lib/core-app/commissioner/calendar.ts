@@ -190,8 +190,8 @@ export function buildLeagueCalendar(input: CalendarInput): LeagueCalendar {
   }
 
   const explicitDeadlines = [
-    { kind: 'lineup' as const, at: input.lineupLockAt, title: language === 'es' ? 'Cierre de alineación' : 'Lineup lock' },
-    { kind: 'keeper' as const, at: input.keeperDeadlineAt, title: language === 'es' ? 'Fecha límite de keepers' : 'Keeper deadline' },
+    { kind: 'lineup' as const, at: input.lineupLockAt, title: m.calendarLineupLock },
+    { kind: 'keeper' as const, at: input.keeperDeadlineAt, title: m.calendarKeeperDeadline },
   ]
   for (const { kind, at, title } of explicitDeadlines) {
     if (!at) continue

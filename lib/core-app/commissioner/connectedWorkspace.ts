@@ -22,7 +22,7 @@ export function parseWorkbookLayout(value: unknown) {
   const rowCount = raw.rowCount ?? DEFAULT_WORKBOOK_LAYOUT.rowCount
   const sourcePlatform = raw.sourcePlatform ?? DEFAULT_WORKBOOK_LAYOUT.sourcePlatform
   const columns = typeof raw.columns === 'string' ? raw.columns.replace(/[ ,]/g, '').toUpperCase() : ''
-  if (!tab || tab.length > 100 || /[^@-^_\u007f]/.test(tab) || typeof firstRow !== 'number' || !Number.isInteger(firstRow)
+  if (!tab || tab.length > 100 || /[\u0000-\u001f\u007f]/.test(tab) || typeof firstRow !== 'number' || !Number.isInteger(firstRow)
     || firstRow < 1 || firstRow > 1000 || !/^[A-Z]{3,4}$/.test(columns) || new Set(columns).size !== columns.length) return null
   if (typeof rowCount !== 'number' || !Number.isInteger(rowCount) || rowCount < 1 || rowCount > 1000 ||
     typeof sourcePlatform !== 'string' || !['', 'fantrax', 'sleeper', 'espn', 'yahoo', 'mfl'].includes(sourcePlatform)) return null

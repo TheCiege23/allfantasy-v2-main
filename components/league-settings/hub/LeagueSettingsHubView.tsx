@@ -1309,7 +1309,7 @@ function managerNames(names: string[], t: (s: string) => string): string {
 }
 
 function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots?: HubSlots }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const [showAll, setShowAll] = useState(false)
   const [groupOpen, setGroupOpen] = useState(false)
   const [doors, setDoors] = useState<ReadonlySet<HubDoorId>>(() => new Set())
@@ -1461,7 +1461,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       <Card
         id="needs"
         title="Needs you now"
-        sub="What needs you in this league, most urgent first."
+        sub={total === 1 ? '1 thing this week' : total > 1 ? `${total} ${t('things this week')}` : undefined}
       >
         {listLoading ? (
           <Loading lines={2} />
@@ -1494,7 +1494,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         {slots?.weeklyJobs ?? null}
         {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
       </Card>
-      {data.commissionerAgenda && <CommissionerAgenda events={data.commissionerAgenda} />}
+      {data.commissionerAgenda && <CommissionerAgenda events={data.commissionerAgenda} language={lang} />}
       {data.connected ? (
         <Card
           id="connected"

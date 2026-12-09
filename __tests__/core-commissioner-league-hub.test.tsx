@@ -93,11 +93,14 @@ function hub(over: Partial<CommissionerHubData> = {}): CommissionerHubData {
 }
 
 describe('<CommissionerHub /> in the hub dress', () => {
-  // 2026-11-14: the headline is the answer — how many things need you — and the league is named above it.
-  it('leads with the way back to every league you run, the league above the title, and the answer as the title', () => {
+  it('leads with the way back, the league name, and the Needs you queue', () => {
     render(<CommissionerHub data={hub()} />)
     expect(screen.getByRole('link', { name: '← All leagues you run' }).getAttribute('href')).toBe('/core/commissioner')
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Nothing needs you right now')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Dynasty Dragons')
+    const needs = screen.getByRole('heading', { name: 'Needs you now' })
+    const agenda = screen.getByRole('region', { name: 'League deadlines' })
+    expect(needs.compareDocumentPosition(agenda) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('Nothing outstanding')).toBeTruthy()
     expect(screen.getByText('Core · Commissioner · Dynasty Dragons · Dynasty')).toBeTruthy()
   })
 
@@ -315,28 +318,27 @@ describe('<CommissionerHub /> — commissioner depth paywall', () => {
 })
 
 /*
- * The hub, said once and folded (2026-11-14). The headline is the answer — how many things need you —
- * the tiles drop what it and the lines under them already say, and every section below "Needs you now"
- * is one folded row that opens in place. Nothing inside a section changed.
+ * The Needs you queue owns the task count. The tools below it open in place.
  */
 describe('<CommissionerHub /> — the answer up top, everything else folded', () => {
   const card = (id: string) => ({ id, severity: 'warn' as const, source: 'health' as const, title: `Task ${id}`, detail: 'detail', due: null, action: null })
 
-  it('the headline counts the task cards, and says so when there are none or the league never synced', () => {
-    const h1 = () => screen.getByRole('heading', { level: 1 }).textContent
+  it('counts visible and overflow tasks and shows when the league has never synced', () => {
     const one = render(<CommissionerHub data={hub({ tasks: { cards: [card('a')], overflow: [] } as never })} />)
-    expect(h1()).toBe('1 thing needs you')
+    expect(screen.getByText('1 thing needs you')).toBeTruthy()
     one.unmount()
     const many = render(<CommissionerHub data={hub({ tasks: { cards: [card('a'), card('b')], overflow: [card('c')] } as never })} />)
-    expect(h1()).toBe('3 things need you')
+    expect(screen.getByText('3 things need you')).toBeTruthy()
     many.unmount()
     render(<CommissionerHub data={hub({ unread: true })} />)
-    expect(h1()).toBe('This league hasn’t synced yet')
+    expect(screen.getByText('This league hasn’t synced yet')).toBeTruthy()
   })
 
   it('in Spanish too', () => {
     render(<CommissionerHub data={hub({ tasks: { cards: [card('a'), card('b')], overflow: [] } as never })} language="es" />)
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('2 cosas necesitan de ti')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Dynasty Dragons')
+    expect(screen.getByRole('heading', { name: 'Te necesita ahora' })).toBeTruthy()
+    expect(screen.getByText('2 cosas necesitan de ti')).toBeTruthy()
     expect(screen.getByTestId('hub-fold-ch-members').querySelector('summary')?.textContent).toBe('Actividad de los miembros1 sin actividad')
   })
 

@@ -80,12 +80,13 @@ describe('editors only "Advanced settings" reached now open from the hub', () =>
 })
 
 describe('the Commissioner Hub carries the full list’s extras', () => {
-  it('shows the pre-draft setup card first, when the page supplies it', () => {
+  it('shows the pre-draft setup card after Needs you when the page supplies it', () => {
     const { container } = render(
       <LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" slots={{ setupDecisions: <div data-testid="setup-card" /> }} />,
     )
     const hub = screen.getByTestId('league-settings-hub-commissioner')
-    expect(hub.firstElementChild?.getAttribute('data-testid')).toBe('setup-card')
+    expect(hub.firstElementChild?.id).toBe('af-lsh-needs')
+    expect(hub.contains(screen.getByTestId('setup-card'))).toBe(true)
     expect(container.querySelectorAll('[data-testid="setup-card"]')).toHaveLength(1)
   })
 

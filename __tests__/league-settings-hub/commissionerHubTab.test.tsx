@@ -78,9 +78,10 @@ describe('who gets the Commissioner Hub tab', () => {
   })
 })
 
-describe('N things this week (was "Needs you")', () => {
+describe('Needs you now', () => {
   it('lists the queue worst first, with each card’s own action, and hides the overflow behind a button', () => {
     render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
+    expect(screen.getByRole('heading', { name: 'Needs you now' })).toBeTruthy()
     expect(screen.getByText('3 things this week')).toBeTruthy()
     const rows = screen.getAllByTestId('hub-task')
     expect(rows.map((r) => r.querySelector('.af-lsh-task-title')?.textContent)).toEqual(['Trade waiting on your review', 'Empty starting slot'])

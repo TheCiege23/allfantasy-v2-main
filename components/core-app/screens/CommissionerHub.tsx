@@ -178,11 +178,6 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
   const activity = depthOpen ? loadActivityCharts(data.grant, now, language) : null
   const platformName = platformLabel(league.platform)
   const quiet = data.quietManagers
-  /*
-   * 2026-11-14: the headline is the answer — how many things need you — where it was the league's name over
-   * a paragraph listing everything the page holds. The count is the task cards' own (the "Needs you" tile
-   * it replaces read the same number), so the headline and the cards under it cannot disagree.
-   */
   /* The queue, deadline, and claim status have their own places on the page. */
   const shownTiles = tiles.filter((tile) => tile.key !== 'needs-you' && tile.key !== 'claimed' && tile.key !== 'deadline')
 
@@ -242,7 +237,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
       ) : null}
 
       <TaskCards data={data} language={language} recommendations={<HubOperations key={league.id + ':parity'} leagueId={league.id} panel="parity" />} />
-      <CommissionerAgenda events={commissionerAgendaData(data)} />
+      <CommissionerAgenda events={commissionerAgendaData(data)} language={language} />
 
 
       {depth && !depth.unlocked ? (

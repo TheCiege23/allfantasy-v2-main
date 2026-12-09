@@ -81,7 +81,7 @@ const health = <section className="af-lsh-card" id="af-lsh-health" data-testid="
 const doorIds = () => Array.from(document.querySelectorAll('[data-door]')).map((d) => d.getAttribute('data-door'))
 const isOpen = (id: string) => (document.querySelector(`[data-door="${id}"]`) as HTMLDetailsElement).open
 
-describe('"N things this week" leads, with the managers who need you as its first row', () => {
+describe('"Needs you now" leads, with the managers who need you as its first row', () => {
   beforeEach(() => stubHealth({ phase: 'in_season', managersRead: true, managers: ['Mike', 'Jess', 'Big Sal'].map(manager) }))
 
   it('counts the managers row as one thing, names them, and Open shows League health', async () => {
@@ -115,7 +115,7 @@ describe('"N things this week" leads, with the managers who need you as its firs
     stubHealth({ phase: 'in_season', managersRead: true, managers: [] })
     render(<LeagueSettingsHubView data={makeData({ commissionerTasks: { cards: [], overflow: [] } })} cb={cb()} initialTab="hub" slots={{ leagueHealth: health }} />)
     expect((await screen.findByTestId('hub-tasks-empty')).textContent).toBe('Nothing needs you right now.')
-    expect(screen.getByText('This week')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Needs you now' })).toBeTruthy()
   })
 })
 

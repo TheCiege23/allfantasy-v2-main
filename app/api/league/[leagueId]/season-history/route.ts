@@ -297,7 +297,9 @@ export async function GET(
       const [writeup, canPostToChat, chatPost] = await Promise.all([
         seasonRecapWriteupView(id, season, out.recap, userId, lang).catch(() => null),
         canCommissionerAct(id, userId, 'chat').catch(() => false),
-        prisma.leagueChatMessage.findUnique({ where: { id: seasonRecapChatMessageId(id, season) }, select: { createdAt: true } }).catch(() => null),
+        Promise.resolve()
+          .then(() => prisma.leagueChatMessage.findUnique({ where: { id: seasonRecapChatMessageId(id, season) }, select: { createdAt: true } }))
+          .catch(() => null),
       ])
       return NextResponse.json({ ...out, writeup, canPostToChat, chatPostedAt: chatPost?.createdAt ?? null })
     }
