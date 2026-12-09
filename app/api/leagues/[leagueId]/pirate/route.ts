@@ -11,7 +11,7 @@ import { resolveLeagueMembership } from '@/lib/league-access'
 import { assertLeagueCommissioner } from '@/lib/league/league-access'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
-import { getPirateDashboard, readPirateWeekAction, seedPirateClaims } from '@/lib/pirate/service'
+import { getPirateDashboard, readPirateWeekAction, readPirateRosterProtections, seedPirateClaims } from '@/lib/pirate/service'
 import { isPirateClaimTiming, isPirateLeague, isPirateProtectionLimit, isPirateTradePolicy, readPirateRules } from '@/lib/pirate/rules'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 
@@ -30,6 +30,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ leagueId: s
   if (!access.ok) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   try {
     const view = req.nextUrl.searchParams.get('view')
+    if (view === 'roster_protections') {
+      const rawWeek = req.nextUrl.searchParams.get('week')
+      const week = rawWeek === null ? null : Number(rawWeek)
+      if (week !== null && (!Number.isSafeInteger(week) || week < 1)) return NextResponse.json({ error: 'Invalid week' }, { status: 400 })
+      return NextResponse.json(await readPirateRosterProtections(leagueId, actor, week))
+    }
     if (view === 'commissioner_report') {
       const gate = await assertLeagueCommissioner(leagueId, actor, 'league')
       if (!gate.ok) return NextResponse.json({ error: 'Commissioner access required.' }, { status: gate.status })

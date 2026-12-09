@@ -1,5 +1,8 @@
 'use client'
 
+import { PirateProtectedBadge, usePirateRosterProtection } from '@/components/pirate/PirateRosterProtection'
+import { isPirateLeague } from '@/lib/pirate/rules'
+
 import { SLEEPER_PROJECTION_TITLE } from '@/lib/redraft/nflRosterOutlookModel'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -67,7 +70,7 @@ function slotGameLine(p: MatchupPlayerSlot): string {
   return k && Number.isFinite(k.getTime()) ? `${k.toLocaleString(undefined, { weekday: 'short', month: games ? 'numeric' : undefined, day: games ? 'numeric' : undefined, hour: 'numeric', minute: '2-digit' })} · ${vs}${games}` : `${vs}${games}`
 }
 
-function SlotCell({ p, side, sport, declarations }: { p: MatchupPlayerSlot | null; side: 'left' | 'right'; sport: string | null | undefined; declarations?: ReadonlySet<string> }) {
+function SlotCell({ p, side, sport, declarations, protectedWeek }: { protectedWeek?: number; p: MatchupPlayerSlot | null; side: 'left' | 'right'; sport: string | null | undefined; declarations?: ReadonlySet<string> }) {
   const openCard = useNativePlayerCard(sport)
   // Redraft: a live / final dot from the feed's own game state (none for an unknown state).
   const rd = useRedraftScreenContext()
@@ -108,6 +111,7 @@ function SlotCell({ p, side, sport, declarations }: { p: MatchupPlayerSlot | nul
             </PlayerNameButton>
             {p.playerId && declarations?.has(p.playerId) ? <NflDraftDeclarationBadge /> : null}
             <InjuryFlag status={p.injuryStatus} />
+            {protectedWeek ? <PirateProtectedBadge week={protectedWeek} /> : null}
           </strong>
           <small data-live={p.gameStatus === 'live' || undefined} data-game={rd ? slotGameState(p.gameStatus) ?? undefined : undefined}>
             {side === 'left' ? <>{team}{status}</> : <>{status}{p.team && !media ? <span data-long> · {p.team}</span> : null}</>}
@@ -511,6 +515,8 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
 
   // The week on screen: the one picked, else the one the routes answered for.
   const week = pickedWeek ?? payload?.week ?? boardWeek ?? Math.min(maxWeek, Math.max(1, league.currentWeek ?? 1))
+  const protections = usePirateRosterProtection(isPirateLeague(league) ? league.id : null, week)
+  const protectedWeek = (id?: string | null) => id && protections?.playerIds.has(id) ? protections.week : undefined
   const goToWeek = (next: number) => {
     setGameNumber(1)
     setPickedWeek(Math.min(maxWeek, Math.max(1, next)))
@@ -744,11 +750,11 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           {rows.map((row, i) => {
             return (
               <li key={`${row.pos}-${i}`} className="nls-mrow">
-                <SlotCell p={row.l} side="left" sport={league.sport} declarations={declarations} />
+                <SlotCell p={row.l} side="left" sport={league.sport} declarations={declarations} protectedWeek={protectedWeek(row.l?.playerId)} />
                 <SlotPoints p={row.l} other={row.r} side="left" show={showPlayerPoints} />
                 <span className="nls-matchup-position"><PosPill label={row.pos} /></span>
                 <SlotPoints p={row.r} other={row.l} side="right" show={showPlayerPoints} />
-                <SlotCell p={row.r} side="right" sport={league.sport} declarations={declarations} />
+                <SlotCell p={row.r} side="right" sport={league.sport} declarations={declarations} protectedWeek={protectedWeek(row.r?.playerId)} />
               </li>
             )
           })}
@@ -769,7 +775,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
     </section>
   ) : null
   const benchCard = !categories && (left?.bench?.players.length || right?.bench?.players.length) ? (
-    <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} sport={league.sport} declarations={declarations} />
+    <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} sport={league.sport} declarations={declarations} protectedWeek={seasonTotal ? undefined : protectedWeek} />
   ) : null
 
   return (
@@ -938,7 +944,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
 type BenchSide = NonNullable<MatchupCenterPayload['left']['bench']>
 type BenchSport = ScreenProps['league']['sport']
 
-function BenchPlayerCell({ player, side, sport, declarations }: { player: MatchupBenchPlayer | null; side: 'left' | 'right'; sport: BenchSport; declarations?: ReadonlySet<string> }) {
+function BenchPlayerCell({ player, side, sport, declarations, protectedWeek }: { protectedWeek?: number; player: MatchupBenchPlayer | null; side: 'left' | 'right'; sport: BenchSport; declarations?: ReadonlySet<string> }) {
   const openCard = useNativePlayerCard(sport)
   if (!player) return <span className="nls-player" data-side={side} />
   const cardPlayer = { id: player.playerId, name: player.name, position: player.position, team: player.team, imageUrl: player.headshotUrl }
@@ -952,6 +958,7 @@ function BenchPlayerCell({ player, side, sport, declarations }: { player: Matchu
               <span className="nls-long">{player.name}</span><span className="nls-short">{shortPlayerName(player.name)}</span>
             </PlayerNameButton>
             {declarations?.has(player.playerId) ? <NflDraftDeclarationBadge /> : null}
+            {protectedWeek ? <PirateProtectedBadge week={protectedWeek} /> : null}
           </strong>
           <small>{player.position}{player.team ? <span data-vs>{` · ${player.team}`}</span> : null}</small>
         </span>
@@ -965,7 +972,7 @@ function BenchPlayerCell({ player, side, sport, declarations }: { player: Matchu
  * total, which is shown and never counted (owner 2026-11-30: "Bench points are recorded and shown, but
  * do not count toward weekly or daily scoring"). Hosted points leagues only.
  */
-function BenchSection({ left, right, sport, declarations }: { left: BenchSide | null; right: BenchSide | null; sport: BenchSport; declarations?: ReadonlySet<string> }) {
+function BenchSection({ left, right, sport, declarations, protectedWeek }: { protectedWeek?: (id?: string | null) => number | undefined; left: BenchSide | null; right: BenchSide | null; sport: BenchSport; declarations?: ReadonlySet<string> }) {
   const n = Math.max(left?.players.length ?? 0, right?.players.length ?? 0)
   const pts = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(1))
   // One team only (a season-total best ball league has no opponent to sit beside).
@@ -980,7 +987,7 @@ function BenchSection({ left, right, sport, declarations }: { left: BenchSide | 
           {left.players.map((l, i) => (
             <li key={`bench-${i}`} className="nls-mrow" data-bench="true" data-solo="true">
               <span className="nls-muted nls-mono">BN</span>
-              <BenchPlayerCell player={l} side="left" sport={sport} declarations={declarations} />
+              <BenchPlayerCell player={l} side="left" sport={sport} declarations={declarations} protectedWeek={protectedWeek?.(l?.playerId)} />
               <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }} data-testid={`bench-points-${l.playerId}`}>{pts(l.points)}</span>
             </li>
           ))}
@@ -1002,11 +1009,11 @@ function BenchSection({ left, right, sport, declarations }: { left: BenchSide | 
           const r = right?.players[i] ?? null
           return (
             <li key={`bench-${i}`} className="nls-mrow" data-bench="true">
-              <BenchPlayerCell player={l} side="left" sport={sport} declarations={declarations} />
+              <BenchPlayerCell player={l} side="left" sport={sport} declarations={declarations} protectedWeek={protectedWeek?.(l?.playerId)} />
               <span className="nls-mono" style={{ opacity: 0.7 }} data-testid={l ? `bench-points-${l.playerId}` : undefined}>{l ? pts(l.points) : ''}</span>
               <span className="nls-muted nls-mono">BN</span>
               <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? pts(r.points) : ''}</span>
-              <BenchPlayerCell player={r} side="right" sport={sport} declarations={declarations} />
+              <BenchPlayerCell player={r} side="right" sport={sport} declarations={declarations} protectedWeek={protectedWeek?.(r?.playerId)} />
             </li>
           )
         })}

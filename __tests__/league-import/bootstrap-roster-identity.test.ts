@@ -153,6 +153,18 @@ beforeEach(() => {
   db.leagueSettings = null
 })
 
+it('preserves a known portrait across incomplete syncs without carrying it to the next manager', async () => {
+  const avatarUrl = 'https://sleepercdn.com/avatars/thumbs/manager-one'
+  await run([team('8', 'manager-one', ['p1'], { avatar_url: avatarUrl })])
+  expect(db.teams.find(t => t.externalId === '8')).toMatchObject({ avatarUrl })
+  expect(rowsOf('8')[0].playerData.import).toMatchObject({ avatarUrl })
+  await run([team('8', 'manager-one', ['p1'])])
+  expect(db.teams.find(t => t.externalId === '8')).toMatchObject({ avatarUrl })
+  await run([team('8', 'manager-two', ['p1'])])
+  expect(db.teams.find(t => t.externalId === '8')).toMatchObject({ avatarUrl: null })
+  expect(rowsOf('8')[0].playerData.import).toMatchObject({ avatarUrl: null })
+})
+
 describe('🛑 a provider that reports no commissioner cannot clear one', () => {
   it('keeps a stored commissioner flag when the provider left it undefined (Fantrax, MFL, Fleaflicker)', async () => {
     await run([team('1', 'mgr-1', ['a'])])

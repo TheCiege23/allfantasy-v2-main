@@ -19,3 +19,11 @@
 .pr-claim-check { display: grid; place-items: center; flex: none; width: 19px; height: 19px; color: var(--pr-gold); border: 1px solid var(--pr-line2); border-radius: 999px; }
 .pr-claim-option[aria-pressed='true'] { border-color: var(--pr-gold); }
 .pr-claim-option:focus-visible { outline: 2px solid var(--pr-gold); outline-offset: 2px; }
+
+.pr-roster-picker { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+.pr-roster-picker select { min-height:44px; max-width:100%; border-radius:8px; padding:6px 10px; }
+.pr-roster-identity { display:flex; align-items:center; gap:8px; margin:8px 0; }
+.pr-claim-status { color:var(--pr-text2); text-align:right; font-size:11px; max-width:7em; }
+.pr-claim-option:disabled { cursor:default; }
+
+.af-pirate-protected { display:inline-flex; align-items:center; gap:3px; margin-inline-start:4px; color:var(--accent,#f6c353); font-size:11px; white-space:nowrap; }

@@ -58,7 +58,7 @@ async function deck(payload: unknown, commissioner = true) {
 }
 
 describe('1. After the lock, a record — not an invitation', () => {
-  it('"Your locks this week", only the locked players, nothing to tap, "Locks closed"', async () => {
+  it('"Your locks this week", the full roster, with the locks marked and nothing to edit, "Locks closed"', async () => {
     await deck(data([], { canEditProtections: false, lockAt: '2026-11-22T18:00:00Z' }))
     const deckEl = screen.getByTestId('pirate-protection-deck')
     expect(within(deckEl).getByRole('heading').textContent).toBe('Your locks this week')
@@ -66,6 +66,8 @@ describe('1. After the lock, a record — not an invitation', () => {
     expect(deckEl.querySelectorAll('button')).toHaveLength(0)
     expect(screen.getByTestId('pirate-locked-p1')).toBeTruthy()
     expect(screen.queryByTestId('pirate-locked-p2')).toBeNull()
+    expect(within(deckEl).getByText('Garrett Wilson')).toBeTruthy()
+    expect(within(deckEl).getByText('WR · X · IR')).toBeTruthy()
     expect(screen.getByTestId('pirate-stats').textContent).toMatch(/Locks closed/)
   })
   it('before the lock it is still the picker', async () => {
@@ -73,6 +75,20 @@ describe('1. After the lock, a record — not an invitation', () => {
     expect(within(screen.getByTestId('pirate-protection-deck')).getByRole('heading').textContent).toBe('Lock your players')
     expect(screen.getAllByRole('button', { name: /^(Lock|Unlock) / }).length).toBe(4)
   })
+})
+
+it('shows protected opposing players in the steal picker but disables their selection', async () => {
+  const payload = data([claim({})], {
+    protections: [{ rosterId: 'rival', week: 6, playerIds: ['q1'], status: 'active', voidReason: null }],
+    claimEligibility: { c: ['q7'] },
+  })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => payload }))
+  render(<PirateHome leagueId="L" isCommissioner={false} focus="steal" />)
+  const roster = await screen.findByRole('group', { name: 'Players you can steal' })
+  const blocked = within(roster).getByRole('button', { name: /Lamar Jackson.*Starter.*Protected/i }) as HTMLButtonElement
+  const eligible = within(roster).getByRole('button', { name: /DK Metcalf.*Bench.*Eligible to steal/i }) as HTMLButtonElement
+  expect(blocked.disabled).toBe(true)
+  expect(eligible.disabled).toBe(false)
 })
 
 describe('2. Commissioner tools stay out of the way', () => {

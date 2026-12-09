@@ -30,6 +30,7 @@ import type { ExpandedStarterSlot } from '@/lib/league/lineup-expand-template'
 import { buildDisplayPlayerMap, type DisplayPlayerMap, type DisplayPlayerRecord } from '@/lib/player-data/adapters/redraftDisplayPlayers'
 import { buildPlayerRow, buildSwapCandidates, initOrSyncLineupLists, type RosterLineupLists } from '@/app/league/[leagueId]/tabs/team-tab-roster-helpers'
 import { resolveLineupMove, resolveLineupTap, seatStartersInSlots, startersOnBye, type LineupMoveContext, type LineupSpot, type LineupTap } from '@/lib/league/native/lineupMoves'
+import { PirateProtectedBadge, usePirateRosterProtection } from '@/components/pirate/PirateRosterProtection'
 import { hasPirateSurface } from '@/lib/pirate/surface'
 import { isIrEligibleStatus, type IrRules } from '@/lib/roster-lineup-engine/irEligibility'
 import { evaluateLineupLock } from '@/lib/league/lineup-lock'
@@ -499,6 +500,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   )
   const canIr = useCallback((id: string) => isIrEligibleStatus(data?.irRules ?? STRICT_IR_RULES, players[id]?.injuryStatus), [data, players])
   const pirate = hasPirateSurface(league)
+  const protections = usePirateRosterProtection(pirate ? league.id : null)
   const irReturns = pirate ? (lists?.ir ?? []).filter(id => {
     const status = players[id]?.injuryStatus?.trim().toUpperCase()
     return Boolean(status && !['UNKNOWN', 'UNDISCLOSED', 'UNAVAILABLE'].includes(status) &&
@@ -919,6 +921,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 {kind !== 'starter' && p?.position && !rdPill ? <span className="nls-player-pos"> {p.position}</span> : null}
                 <RankTag p={p} />
                 <InjuryFlag status={p?.injuryStatus} />
+                {protections?.playerIds.has(id) ? <PirateProtectedBadge week={protections.week} /> : null}
                 {irReturn ? <span className="nls-ir-return-tag">IR ineligible</span> : null}
                 {isGoalie(p) ? <GoalieStartChip entry={goalieStart(p?.name)} /> : null}
                 {dayBadge(id)}
