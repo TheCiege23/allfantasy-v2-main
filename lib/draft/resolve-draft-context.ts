@@ -69,6 +69,7 @@ export type LiveDraftRouteContext = {
   /** The session's board size; sizes the snake salary-cap slot salaries. 0 when unknown. */
   rounds: number
   teamCount: number
+  rookieDraft?: boolean
 }
 
 export type MockDraftRouteContext = {
@@ -173,6 +174,7 @@ export async function resolveLiveDraftContextByDraftId(
     status: String(session.status ?? 'pre_draft'),
     rounds: Number(session.rounds) || 0,
     teamCount: Number(session.teamCount) || 0,
+    rookieDraft: session.playerPool === 'rookies_only' || session.draftModeLabel === 'rookie',
   }
 }
 

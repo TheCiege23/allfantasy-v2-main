@@ -79,7 +79,7 @@ async function executeImmediateAddDropLocked(
     ...(opts.offseasonFreeAgency ? { offseasonFreeAgency: true } : {}),
   })
 
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, leagueType: true, leagueVariant: true } })
   // Outside the transaction (it writes the Roster rows this one locks): an unlinked team's add/drop
   // would never reach the season roster lineups and scoring read.
   await ensureSeasonRosterLinksBeforeMove(leagueId)
@@ -105,6 +105,10 @@ async function executeImmediateAddDropLocked(
     if (dropPlayerId) nextData = removePlayerFromRosterData(nextData, dropPlayerId)
     nextData = addPlayerToRosterData(nextData, addPlayerId)
 
+    if (league?.leagueType === 'salary_cap' || league?.leagueVariant === 'salary_cap') {
+      const { settleSalaryCapAcquisition } = await import('@/lib/salary-cap/ContractBidService')
+      await settleSalaryCapAcquisition(tx, { leagueId, rosterId, addPlayerId, dropPlayerId, bid: null, previousRosterData: roster.playerData })
+    }
     await tx.roster.update({ where: { id: rosterId }, data: { playerData: nextData as Prisma.InputJsonValue } })
     // Native scoring reads `RedraftRosterPlayer`; see `redraftRosterMoveSync` for why this is needed.
     await applyRedraftRosterMoves(tx, {

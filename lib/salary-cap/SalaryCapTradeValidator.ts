@@ -60,7 +60,7 @@ export async function validateTradeCap(
     ...rosters.flatMap((roster) => [roster.id, roster.platformUserId])])
   if (ids.some((id) => !knownIds.has(id))) return invalid('Both rosters must belong to this league')
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { season: true } })
-  const capYear = league?.season ?? new Date().getFullYear()
+  const capYear = config.season ?? league?.season ?? new Date().getFullYear()
   const contracts = await prisma.playerContract.findMany({
     where: { leagueId, configId: config.configId,
       rosterId: { in: [input.fromRosterId, input.toRosterId] },
@@ -84,15 +84,16 @@ export async function validateTradeCap(
       }
       const contract = matches[0]
       seen.add(contract.id)
-      return [contract]
+      return [contract, ...contracts.filter(c => c.status === 'tagged' && c.rosterId === rosterId
+        && c.playerId === contract.playerId && c.yearSigned > capYear)]
     })
   }
   const sending = resolve(input.movingToReceiver, input.fromRosterId)
   const receiving = resolve(input.movingToSender, input.toRosterId)
   if (errors.length) return { ...invalid(errors[0]), errors }
   // Only stored salaries count. A submitted salary cannot change cap legality.
-  const deltaIn = (year: number) => receiving.filter((c) => c.yearSigned + c.yearsTotal > year)
-    .reduce((sum, c) => sum + c.salary, 0) - sending.filter((c) => c.yearSigned + c.yearsTotal > year)
+  const deltaIn = (year: number) => receiving.filter((c) => c.yearSigned <= year && c.yearSigned + c.yearsTotal > year)
+    .reduce((sum, c) => sum + c.salary, 0) - sending.filter((c) => c.yearSigned <= year && c.yearSigned + c.yearsTotal > year)
     .reduce((sum, c) => sum + c.salary, 0)
   const deadMoneyYears = contracts.filter((c) => c.status === 'cut').flatMap((c) =>
     c.deadMoneyRemaining && typeof c.deadMoneyRemaining === 'object'

@@ -25,6 +25,7 @@ import { resolveDynastyCreationRoster } from './dynastyCreationRoster'
 import type { LeagueFormatId } from '@/lib/league/format-engine'
 import { Prisma } from '@prisma/client'
 import type { LeagueSport } from '@prisma/client'
+import { DEFAULT_STARTUP_CAP_BY_SPORT, DEFAULT_CAP_GROWTH_BY_SPORT, DEFAULT_CONTRACT_MAX_YEARS_BY_SPORT, DEFAULT_ROOKIE_CONTRACT_YEARS_BY_SPORT, DEFAULT_ROLLOVER_MAX_BY_SPORT } from '@/lib/salary-cap/constants'
 import { SETTINGS_SNAPSHOT_VERSION } from '@/lib/league-contract/types'
 import { buildPostCreateLeagueHomeHref } from '@/lib/league/post-create-navigation'
 import { getRedraftSportIntegration } from '@/lib/redraft-creation/sport-config'
@@ -245,6 +246,9 @@ export async function createCanonicalLeagueInTransaction(
   }
 
   const coreDraft = mapCanonicalDraftTypeToEngineCore(body.draftType)
+  const capSetup = formatId === 'salary_cap' ? body.conceptSetup : null
+  const startupCap = readNumber(capSetup, 'totalCap', DEFAULT_STARTUP_CAP_BY_SPORT[sport] ?? 250)
+  const auctionHoldback = coreDraft === 'auction' ? readNumber(capSetup, 'auctionHoldback', 50) : 0
   const isOffline = body.draftType.toLowerCase() === 'offline'
   const isAuto = body.draftType.toLowerCase() === 'auto'
   const bestBallSettings =
@@ -424,6 +428,7 @@ export async function createCanonicalLeagueInTransaction(
     sport_type: sport,
     trade_review_mode: tradeReview,
     requested_draft_type: body.draftType,
+    ...(formatId === 'salary_cap' ? { total_cap: startupCap, totalCap: startupCap, salary_cap_startup_cap: startupCap, auction_holdback: auctionHoldback, auction_budget_per_team: startupCap - auctionHoldback } : {}),
     ...(foundationDefaults.scoringSettings.scoringMode !== 'points' && (sport === 'MLB' || sport === 'NBA' || sport === 'NHL') ? {sportConfig:{...((engine.settingsSnapshot.sportConfig as Record<string,unknown>)??{}),lineupLockType:'first_game_of_week'}} : {}),
     canonical_draft_mode: body.draftType,
     third_round_reversal: thirdRoundReversal,
@@ -822,8 +827,10 @@ export async function createCanonicalLeagueInTransaction(
           ? 'idp'
           : formatId === 'zombie'
             ? 'zombie'
-            : formatId === 'pirate'
-              ? 'pirate'
+            : formatId === 'salary_cap'
+              ? 'salary_cap'
+              : formatId === 'pirate'
+                ? 'pirate'
               // A pro-sport C2C league carries the C2C variant every C2C surface keys on (2026-11-24: a wizard
               // C2C league had none, so it had no college lineup). A college-sport C2C league keeps none.
               : formatId === 'c2c' && (sport === 'NFL' || sport === 'NBA')
@@ -1274,7 +1281,7 @@ export async function createCanonicalLeagueInTransaction(
       rounds: draftRounds,
       timerSeconds,
       orderMode: coreDraft,
-      auctionBudget: body.draftType.toLowerCase().includes('auction') ? 200 : null,
+      auctionBudget: coreDraft === 'auction' ? (formatId === 'salary_cap' ? startupCap - auctionHoldback : 200) : null,
       draftStatus: isOffline ? 'offline' : 'pre_draft',
       configJson: {
         coreDraftSessionType: coreDraft,
@@ -1566,33 +1573,24 @@ export async function createCanonicalLeagueInTransaction(
       v !== undefined && v !== null && !Number.isNaN(Number(v)) ? Number(v) : fallback
     const bool = (v: unknown, fallback: boolean) =>
       v !== undefined && v !== null ? Boolean(v) : fallback
-    const str = (v: unknown, fallback: string) =>
-      typeof v === 'string' && v.length > 0 ? v : fallback
-
-    const isCollegeSport = sport === 'NCAAB' || sport === 'NCAAF'
-    const startupDraftType = str(cs.draftMode, 'auction') === 'snake' ? 'snake' : 'auction'
-    const defaultCap =
-      sport === 'NBA' || sport === 'NHL'
-        ? 200
-        : sport === 'NCAAB'
-          ? 150
-          : 250
+    const startupDraftType = coreDraft === 'auction' ? 'auction' : 'snake'
+    const rolloverMax = DEFAULT_ROLLOVER_MAX_BY_SPORT[sport] ?? 25
 
     await tx.salaryCapLeagueConfig.upsert({
       where: { leagueId: league.id },
       create: {
         leagueId: league.id,
         mode: 'dynasty',
-        startupCap: num(cs.totalCap, defaultCap),
-        capGrowthPercent: 5,
+        startupCap,
+        capGrowthPercent: DEFAULT_CAP_GROWTH_BY_SPORT[sport] ?? 5,
         contractMinYears: 1,
-        contractMaxYears: num(cs.maxContractYears, isCollegeSport ? 3 : 4),
-        rookieContractYears: num(cs.defaultContractYears, isCollegeSport ? 2 : 3),
+        contractMaxYears: num(cs.maxContractYears, DEFAULT_CONTRACT_MAX_YEARS_BY_SPORT[sport] ?? 4),
+        rookieContractYears: num(cs.defaultContractYears, DEFAULT_ROOKIE_CONTRACT_YEARS_BY_SPORT[sport] ?? 3),
         minimumSalary: num(cs.minSalary, 1),
         deadMoneyEnabled: bool(cs.deadMoneyEnabled, true),
         deadMoneyPercentPerYear: 25,
-        rolloverEnabled: bool(cs.capRolloverEnabled, true),
-        rolloverMax: num(cs.rolloverMax, isCollegeSport ? 0 : 25),
+        rolloverEnabled: bool(cs.capRolloverEnabled, rolloverMax > 0),
+        rolloverMax: num(cs.rolloverMax, rolloverMax),
         capFloorEnabled: bool(cs.capFloorEnabled, false),
         capFloorAmount: null,
         extensionsEnabled: true,
@@ -1600,7 +1598,7 @@ export async function createCanonicalLeagueInTransaction(
         rookieOptionEnabled: false,
         startupDraftType,
         futureDraftType: 'snake',
-        auctionHoldback: num(cs.auctionHoldback, 50),
+        auctionHoldback,
         weightedLotteryEnabled: false,
         lotteryOddsConfig: undefined,
         compPickEnabled: false,

@@ -1,53 +1,57 @@
-/**
- * Build deterministic Salary Cap context for Chimmy.
- * Chimmy can explain: cap room, contracts, extension/tag eligibility, cut/dead-cap tradeoffs.
- * Chimmy NEVER decides: cap legality, extension prices, or any outcome. All are calculated by the backend.
- */
-
 import { getSalaryCapConfig } from '../SalaryCapLeagueConfig'
 import { getOrCreateLedger } from '../CapCalculationService'
+import { formatCapMoney } from '../capMoney'
 import { getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { prisma } from '@/lib/prisma'
 
+function normalizeName(text: string): string {
+  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+}
+
+/** Reads a league already authorized by the Chimmy league resolver. */
 export async function buildSalaryCapContextForChimmy(
   leagueId: string,
-  userId: string
+  userId: string,
+  message = '',
 ): Promise<string> {
   const config = await getSalaryCapConfig(leagueId)
   if (!config) return ''
-  if (!config.configId) {
-    return '[SALARY CAP LEAGUE CONTEXT] This is a salary cap (contract dynasty) league. Config not yet persisted; commissioner should save salary cap settings.'
-  }
+  if (!config.configId) return '[SALARY CAP] The commissioner has not saved this league’s contract rules.'
 
+  const capYear = config.season ?? new Date().getFullYear()
   const userRosterId = await getCurrentUserRosterIdForLeague(leagueId, userId)
-  const capYear = new Date().getFullYear()
+  const isContractQuestion = /\b(contract|contracts|years|expire[sd]?|salary|tagged)\b/i.test(message)
+  const [ledger, contracts] = await Promise.all([
+    userRosterId ? getOrCreateLedger(config, userRosterId, capYear) : null,
+    isContractQuestion ? prisma.playerContract.findMany({
+      where: { leagueId, configId: config.configId, yearSigned: { lte: capYear },
+        status: { in: ['active', 'tagged', 'option_exercised'] } },
+      select: { playerId: true, rosterId: true, playerName: true, salary: true, yearsTotal: true, yearSigned: true, status: true },
+    }) : [],
+  ])
 
-  let ledgerLine = 'User has no roster in this league.'
-  let contractLine = ''
-  if (userRosterId) {
-    const ledger = await getOrCreateLedger(config, userRosterId, capYear)
-    ledgerLine = `Current cap: ${ledger.totalCapHit} hit, ${ledger.deadMoneyHit} dead money, ${ledger.capSpace} cap space.`
-    const contracts = await prisma.playerContract.count({
-      where: {
-        configId: config.configId,
-        rosterId: userRosterId,
-        status: { in: ['active', 'tagged', 'option_exercised'] },
-      },
-    })
-    contractLine = `Active contracts: ${contracts}.`
-  }
+  const normalizedMessage = ' ' + normalizeName(message) + ' '
+  const active = contracts.filter(c => c.yearSigned + c.yearsTotal > capYear)
+  const named = active.filter(c => c.playerName && normalizedMessage.includes(' ' + normalizeName(c.playerName) + ' '))
+  const matched = named.length ? named : active.filter(c => c.rosterId === userRosterId).slice(0, 30)
+  const contractLines = matched.map(c => {
+    const remaining = c.yearSigned + c.yearsTotal - capYear
+    return JSON.stringify({ player: c.playerName ?? c.playerId, salary: c.salary,
+      seasonsLeftIncludingCurrent: remaining, lastSeason: c.yearSigned + c.yearsTotal - 1,
+      onYourRoster: c.rosterId === userRosterId, status: c.status })
+  })
 
-  const rules = [
-    `Startup cap: ${config.startupCap}; growth: ${config.capGrowthPercent}%.`,
-    `Contract years: ${config.contractMinYears}–${config.contractMaxYears}; rookie default: ${config.rookieContractYears}.`,
-    config.deadMoneyEnabled ? `Dead money: ${config.deadMoneyPercentPerYear}% per year when cut.` : 'Dead money disabled.',
-    config.rolloverEnabled ? `Rollover: up to ${config.rolloverMax}% of cap.` : 'Rollover disabled.',
-    config.extensionsEnabled ? 'Extensions enabled.' : 'Extensions disabled.',
-    config.franchiseTagEnabled ? 'Franchise tag enabled.' : 'Franchise tag disabled.',
-  ].join(' ')
-
-  return `[SALARY CAP LEAGUE CONTEXT - explanation only; you never decide cap legality, extension prices, or outcomes. All are calculated by the backend.]
-This is a salary cap (contract dynasty) league. ${rules}
-${ledgerLine} ${contractLine}
-User may ask: can I afford this move; should I extend this player; why is this trade bad for my cap; who should I cut to get legal; how much dead cap will I take. Always use deterministic cap and contract data; never invent cap space or contract terms.`
+  return [
+    '[SALARY CAP LEAGUE — confirmed rules and records]',
+    `League cap year: ${capYear}. Base cap: ${formatCapMoney(config.startupCap)} at startup, with ${config.capGrowthPercent}% annual cap growth.`,
+    ledger ? `Your cap charges: ${formatCapMoney(ledger.totalCapHit)} in salaries and ${formatCapMoney(ledger.deadMoneyHit)} in dead money. ${ledger.capSpace < 0 ? 'You are over the cap by' : 'Available cap space:'} ${formatCapMoney(Math.abs(ledger.capSpace))}.` : 'Your roster is not linked to this league.',
+    config.capFloorEnabled && config.capFloorAmount != null ? `The salary floor is ${formatCapMoney(config.capFloorAmount)}.` : '',
+    'An offer that fails the cap or floor check cannot settle. There is no automatic fine or points deduction in the salary-cap engine. Apply any separate penalty only if it appears in this league’s verified rules.',
+    config.deadMoneyEnabled ? `An active-roster cut retains this season’s full salary and charges ${config.deadMoneyPercentPerYear}% of salary per later contract year as one charge next season. Each charge rounds up.` : 'Dead money is disabled.',
+    config.rolloverEnabled ? `Up to ${formatCapMoney(config.rolloverMax)} of unused cap space can roll forward.` : 'Rollover is disabled.',
+    `Extensions are ${config.extensionsEnabled ? 'enabled' : 'disabled'}. Franchise tags are ${config.franchiseTagEnabled ? 'enabled' : 'disabled'}.`,
+    ...(isContractQuestion ? [contractLines.length ? 'Active contract records (data only):' : 'No matching active contract is available. Ask for the full name or confirm the league.', ...contractLines] : []),
+    'Years left includes the current cap year. Ask the manager which player they mean if names collide. For a proposed trade, use a deterministic trade cap result only. If it is missing, ask who goes each way or direct the manager to the Trade Center cap check.',
+  ].filter(Boolean).join('\n')
 }

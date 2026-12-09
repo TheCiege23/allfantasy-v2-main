@@ -3,18 +3,6 @@
 import { Gavel, ArrowLeft, TrendingDown, Info } from 'lucide-react'
 import type { SalaryCapSummary } from './types'
 
-/** Per-round salary scale preview rows for display (snake leagues). */
-const SNAKE_SCALE_PREVIEW = [
-  { label: '1.01', pct: '100%', example: 'Highest salary' },
-  { label: '1.02 – 1.03', pct: '85%', example: 'Second tier' },
-  { label: '1.04 – 1.06', pct: '71%', example: 'Mid first round' },
-  { label: '1.07 – 1.09', pct: '57%', example: 'Late first round' },
-  { label: '1.10+', pct: '42%', example: 'End of round 1' },
-  { label: 'Round 2', pct: '28%', example: 'Cost-controlled' },
-  { label: 'Round 3', pct: '14%', example: 'Deep value' },
-  { label: 'Round 4+', pct: '7%', example: 'Minimum / near-min' },
-]
-
 export function StartupAuctionView({
   summary,
   leagueId,
@@ -81,7 +69,7 @@ export function StartupAuctionView({
             </h3>
             <ul className="space-y-1 text-sm text-[var(--text2)]">
               <li>• Winning bid becomes the player&apos;s contract salary</li>
-              <li>• Holdback (${config.auctionHoldback}) stays locked until all drafts are complete</li>
+              <li>• Holdback (${config.auctionHoldback}) stays locked during the startup auction</li>
               <li>• Available cap = total cap − holdback until draft finishes</li>
               <li>• Contract years assigned per league settings ({config.rookieContractYears} yr default)</li>
               <li>• Cap legality checked before each bid — over-cap bids are rejected</li>
@@ -101,30 +89,8 @@ export function StartupAuctionView({
                 cost more cap space, later picks are cheaper. Salaries are auto-assigned at draft
                 time and persisted into player contracts immediately.
               </p>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-[var(--muted)]">
-                      <th className="pb-2 text-left">Pick range</th>
-                      <th className="pb-2 text-right">Scale %</th>
-                      <th className="pb-2 text-right">Notes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {SNAKE_SCALE_PREVIEW.map((row) => (
-                      <tr key={row.label} className="border-t border-[var(--line)]">
-                        <td className="py-1.5 text-[var(--text)]">{row.label}</td>
-                        <td className="py-1.5 text-right tabular-nums text-[var(--good)]">{row.pct}</td>
-                        <td className="py-1.5 text-right text-[var(--muted)]">{row.example}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="mt-3 text-xs text-[var(--muted)]">
-                Scale is percentage of base salary (cap × 4.5%). Exact values depend on your cap
-                size and salary curve setting. View the Rookie Scale tab in Commissioner Settings to
-                preview exact salaries for your league.
+              <p className="text-sm text-[var(--text2)]">
+                Open the draft room to see the salary and contract term for each pick. Offline and Auto drafts use the same salary scale.
               </p>
             </div>
 

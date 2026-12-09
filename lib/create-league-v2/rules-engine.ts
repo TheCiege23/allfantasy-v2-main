@@ -47,6 +47,7 @@ export function getAllowedSportsForType(leagueType: LeagueTypeId): SupportedSpor
     return SUPPORTED_SPORTS.filter(isSurvivorCreationSportAvailable) as SupportedSport[]
   }
   const catalog = getClientLeagueCreateOptionsCatalog()
+  if (leagueType === 'salary_cap') return [...SUPPORTED_SPORTS]
   const seeded = catalog?.allowedSportsByConcept?.[leagueType]
   if (Array.isArray(seeded) && seeded.length > 0) {
     return seeded.filter((s) => (SUPPORTED_SPORTS as readonly string[]).includes(s)) as SupportedSport[]
@@ -296,7 +297,7 @@ export function getDraftTypeOptions(leagueType: LeagueTypeId, sport: SupportedSp
         .map((dt) => resolveEffectiveDraftTypeForConcept(leagueType, dt))
         .filter((dt) => sportAllowed.includes(dt as DraftTypeId))
     : []
-  const allowed = seededNormalized.length > 0 ? seededNormalized : sportAllowed
+  const allowed = leagueType !== 'salary_cap' && seededNormalized.length > 0 ? seededNormalized : sportAllowed
   const result: DraftTypeOption[] = []
   const blocked = leagueType === 'redraft' ? new Set<string>(NON_PICKABLE_REDFRAFT_DRAFT_IDS) : new Set<string>()
 
@@ -312,7 +313,7 @@ export function getDraftTypeOptions(leagueType: LeagueTypeId, sport: SupportedSp
 
   // Best Ball keeps execution modes visible on the create surface so the
   // underlying order algorithm and execution mode can both be selected up front.
-  if (leagueType === 'best_ball' || leagueType === 'redraft' || leagueType === 'keeper' || leagueType === 'survivor_guillotine') {
+  if (leagueType === 'best_ball' || leagueType === 'redraft' || leagueType === 'keeper' || leagueType === 'survivor_guillotine' || leagueType === 'salary_cap') {
     const existing = new Set(result.map((option) => option.id))
     const executionModes =
       leagueType === 'best_ball'
@@ -356,7 +357,7 @@ export function getDraftTypeOptions(leagueType: LeagueTypeId, sport: SupportedSp
         hint: mode === 'auto' ? 'The computer drafts every roster, start to finish' : 'Draft in person, then the commissioner enters the picks',
       })
     }
-  } else if (leagueType !== 'big_brother' && leagueType !== 'zombie' && leagueType !== 'salary_cap') {
+  } else if (leagueType !== 'big_brother' && leagueType !== 'zombie') {
     result.push({
       id: 'auto',
       label: 'Auto',

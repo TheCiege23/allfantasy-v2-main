@@ -106,6 +106,10 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
       enabledPremiumAdvancedSettings.map((key) => [key, true]),
     )
   }
+  if (lt === 'salary_cap' && state.salaryCap) {
+    const { auctionHoldback, ...rules } = state.salaryCap
+    Object.assign(conceptSetup, rules, state.draftType === 'auction' ? { auctionHoldback } : { auctionHoldback: 0 })
+  }
   if (lt === 'zombie') conceptSetup.zombieLeagueCount = state.zombieLeagueCount ?? 1
   // Two-week elimination periods: Guilly, any sport (owner, 2026-11-25). Sent only when chosen, so every other league's body is unchanged.
   // MLB defaults both on (lib/guillotine/sportCreationDefaults.ts); an unticked MLB box is sent as the opt-out.

@@ -30,6 +30,7 @@ import {
   normalizeDraftTypeForEngineValidation,
   resolveEffectiveDraftTypeForConcept,
 } from '@/lib/draft-types/draftTypeRegistry'
+import { DEFAULT_STARTUP_CAP_BY_SPORT } from '@/lib/salary-cap/constants'
 import { isAllowedIdpDraftType, normalizeToSupportedSport, supportsIdpLeagueSport } from '@/lib/sport-scope'
 import { normalizeConceptToFormat } from '@/lib/league-creation/canonical/normalizeConcept'
 import { checkRetiredConcept } from '@/lib/league-creation/retiredConcepts'
@@ -340,6 +341,23 @@ export function validateCreatePayload(
     }
   }
 
+  if (formatId === 'salary_cap') {
+    if (!['auction', 'snake', 'offline', 'auto'].includes(data.draftType)) {
+      const message = 'Choose auction, snake, offline, or auto for a Salary Cap draft.'
+      return { ok: false, status: 400, error: message, errors: [{ path: 'draftType', message }] }
+    }
+    const setup = data.conceptSetup ?? {}
+    const cap = setup.totalCap ?? (DEFAULT_STARTUP_CAP_BY_SPORT[sport] ?? 250)
+    const holdback = data.draftType === 'auction' ? setup.auctionHoldback ?? 50 : 0
+    if (typeof cap !== 'number' || !Number.isSafeInteger(cap) || cap < 1 || cap > 10_000) {
+      const message = 'Enter a salary cap between $1 and $10,000.'
+      return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.totalCap', message }] }
+    }
+    if (typeof holdback !== 'number' || !Number.isSafeInteger(holdback) || holdback < 0 || holdback >= cap) {
+      const message = 'The auction reserve must be a whole dollar amount below the salary cap.'
+      return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.auctionHoldback', message }] }
+    }
+  }
   const engineBase = normalizeDraftTypeForEngineValidation(data.draftType)
   if (formatId === 'devy' && !isSupportedDevyCreateDraftType(data.draftType)) {
     return {

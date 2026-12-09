@@ -1,0 +1,47 @@
+/** Shared answers for the public format guide and the league rules tab. */
+export const SALARY_CAP_FAQ = [
+  {
+    "q": "What is a contract dynasty league?",
+    "a": "Players carry a salary and a contract term from season to season. Salaries and dead money use cap space. When a deal reaches its last year, plan whether to retain the player or let the contract expire."
+  },
+  {
+    "q": "Which sports and drafts can I use?",
+    "a": "Salary Cap is available for NFL, NBA, MLB, NHL, college football, college basketball, and soccer. Auction is the default. Snake, Offline, and Auto use draft-slot salaries. In Offline, the commissioner records the picks. In Auto, the computer makes the picks."
+  },
+  {
+    "q": "How much can I spend at the startup auction?",
+    "a": "The default football example starts at $250. A $50 reserve leaves $200 available for the startup auction. The reserve becomes available after the draft. Defaults vary by sport and by league."
+  },
+  {
+    "q": "How do rookie contracts work?",
+    "a": "Draft-slot salaries generally decline as the draft advances. Rookie contracts typically start at three years. Check Contracts for the actual salary and seasons remaining."
+  },
+  {
+    "q": "What is dead money?",
+    "a": "On an active-roster cut, the full salary stays on the cap for the current season. By default, each later contract year costs 25% of the salary, combined into one charge for next season. Both charges round up. A $20 player with three seasons left costs $20 this season and $10 next season. A practice-squad cut costs 25% this season and $0 next season."
+  },
+  {
+    "q": "How do waivers and free-agent signings use the cap?",
+    "a": "A winning waiver bid sets the salary, subject to the league minimum. An immediate free-agent pickup uses the minimum salary. The player gets the minimum contract term, and the acquisition needs enough cap space after any cut charge."
+  },
+  {
+    "q": "Can unused cap space roll forward?",
+    "a": "When rollover is enabled, unused cap space can carry forward up to the limit in Cap rules. The next cap also reflects any configured annual growth."
+  },
+  {
+    "q": "What happens if my trade puts a team over the cap?",
+    "a": "The trade fails the cap check and cannot settle. The check includes both teams and future contract years. The cap engine applies no separate fine or points penalty. Check your league’s written rules for any commissioner penalties."
+  },
+  {
+    "q": "How does a franchise tag work?",
+    "a": "Tags are off by default. When enabled and the offseason window is open, a team can tag one expiring player for the next season. The salary is the greater of the average of the eight highest current salaries at that position or the player’s current salary with the league’s annual cap increase. The tag follows the player in a trade."
+  },
+  {
+    "q": "Can I extend a tagged player?",
+    "a": "A player in their tag season is in their final contract year and can be eligible for an extension if the league allows it. Review the contract status and your league’s offseason deadlines."
+  },
+  {
+    "q": "What can I ask Chimmy?",
+    "a": "Open Chimmy with your league selected. Try “How many seasons does [player] have left?”, “If I send [player] for [player], will I be over the cap?”, or “What happens if I’m over the cap?” Chimmy uses stored contracts and verified trade cap results when available."
+  }
+]

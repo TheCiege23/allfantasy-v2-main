@@ -1,3 +1,4 @@
+import { loadPlayerCardContract, type PlayerCardContract } from '@/lib/salary-cap/playerCardContract'
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
@@ -376,6 +377,7 @@ export type PlayerCardLeague = {
   isYours: boolean
   /** The id his roster row carries in this league, when he is on one. What a drop must name. */
   rosterPlayerId?: string
+  contract?: PlayerCardContract
   owner: { teamName: string | null; ownerName: string | null } | null
   /** Priced under THIS league's variant/scoring/teams, via the DB-first market value service. NFL only. */
   price: SectionState<{ value: number; mode: string; numQbs: 1 | 2; teams: number }>
@@ -1480,11 +1482,13 @@ async function loadLeague(
   season: number,
   /** The id the card was opened with, in this league's own id space (a Fantrax `04yla`). */
   rosterPlayerId: string | null = null,
+  contractPlayerIds: string[] = [],
 ): Promise<PlayerCardLeague | null> {
   const league = await prisma.league
     .findUnique({
       where: { id: leagueId },
-      select: { id: true, name: true, platform: true, sport: true, settings: true, leagueType: true, platformLeagueId: true },
+      select: { id: true, name: true, platform: true, sport: true, season: true, settings: true, leagueType: true, platformLeagueId: true,
+        salaryCapConfig: { select: { id: true } } },
     })
     .catch(() => null)
   if (!league) return null
@@ -1585,6 +1589,14 @@ async function loadLeague(
    */
   const team = holder ? teamForRoster(holder, teams) : null
   const isYours = holderKey != null && yourIds.has(holderKey)
+  const contractRead = userId && league.salaryCapConfig?.id && contractPlayerIds.length > 0
+    ? loadPlayerCardContract({
+        leagueId, configId: league.salaryCapConfig.id, season: league.season ?? new Date().getFullYear(),
+        playerIds: [heldAs, rosterPlayerId, ...contractPlayerIds,
+          !foreign ? sleeperId : null, !foreign && sleeperId ? `sleeper:${sleeperId}` : null],
+        rosterIds: [holder?.id, holderKey, team?.id, team?.externalId, team?.platformUserId],
+      }).catch(() => null)
+    : null
 
   // League-context price. `marketContextFor` lives in playerTradeVisual, which
   // also pulls the trade ENGINE — imported lazily so opening a card never drags
@@ -1766,8 +1778,10 @@ async function loadLeague(
     }
   }
 
+  const contract = await contractRead
   return {
     leagueId: league.id,
+    ...(contract ? { contract } : {}),
     leagueName: league.name ?? 'This league',
     platform: league.platform,
     slot,
@@ -1871,6 +1885,7 @@ export async function getPlayerCard(req: PlayerCardRequest): Promise<PlayerCardD
   if (!req.externalId && !req.sleeperId) return null
 
   const select = {
+    id: true,
     source: true,
     fetchedAt: true,
     externalId: true,
@@ -2055,6 +2070,7 @@ export async function getPlayerCard(req: PlayerCardRequest): Promise<PlayerCardD
              Fleaflicker card is opened with a real Sleeper id, and matching THAT against raw foreign
              rosters is the collision player-card-league-foreign-ids pins. */
           lookup.rosterId ?? null,
+          leagueMatches ? [anchor.id, player.id, givenId].filter(Boolean) : [],
         ).catch(() => null)
       : Promise.resolve(null),
     /*

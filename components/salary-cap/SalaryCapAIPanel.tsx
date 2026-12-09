@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { formatCapMoney } from '@/lib/salary-cap/capMoney'
 import { useState, useCallback } from 'react'
 import { Sparkles, ArrowLeft, Loader2, AlertCircle } from 'lucide-react'
@@ -96,6 +97,11 @@ export function SalaryCapAIPanel({
           Chimmy gives strategy and advice. Your cap numbers come straight from the league.
         </p>
 
+        <Link href={'/chimmy/chat?leagueId=' + encodeURIComponent(leagueId)}
+          className="mb-4 inline-flex min-h-11 items-center rounded-lg border border-[var(--accent-line)] px-3 text-sm font-semibold underline underline-offset-4">
+          Ask Chimmy about this league
+        </Link>
+
         {/* Deterministic data first */}
         <div className="mb-4 rounded-xl border border-[var(--line)] bg-[var(--surface2)] p-3">
           <p className="mb-2 text-xs font-semibold text-[var(--muted)]">Your cap right now</p>
@@ -110,7 +116,9 @@ export function SalaryCapAIPanel({
 
         {/* Type selector */}
         <div className="mb-4 flex flex-wrap gap-2">
-          {(Object.keys(TYPE_LABELS) as SalaryCapAIPanelType[]).map((t) => (
+          {(Object.keys(TYPE_LABELS) as SalaryCapAIPanelType[])
+            .filter(t => (t !== 'startup_auction' || summary.config.startupDraftType === 'auction') &&
+              (t !== 'bestball' || summary.config.mode === 'bestball')).map((t) => (
             <button
               key={t}
               type="button"

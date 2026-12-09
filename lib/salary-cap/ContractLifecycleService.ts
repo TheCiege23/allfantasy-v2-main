@@ -20,7 +20,7 @@ export async function processExpirations(leagueId: string, capYear: number): Pro
   let processed = 0
   for (const c of contracts) {
     const endYear = c.yearSigned + c.yearsTotal - 1
-    if (capYear > endYear || c.contractYear >= c.yearsTotal) {
+    if (capYear > endYear) {
       await prisma.playerContract.update({
         where: { id: c.id },
         data: { status: 'expired' },

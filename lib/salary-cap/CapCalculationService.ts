@@ -2,6 +2,7 @@
  * Cap calculation: current cap hit, cap space, legality (PROMPT 339). Deterministic only.
  */
 
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { SalaryCapConfig } from './types'
 import type { CapLegalityResult, TeamLedgerRow } from './types'
@@ -19,9 +20,10 @@ export function getEffectiveCap(config: SalaryCapConfig, capYear: number, rollov
 export async function getTotalCapHitForRoster(
   configId: string,
   rosterId: string,
-  capYear: number
+  capYear: number,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<{ totalCapHit: number; deadMoneyHit: number }> {
-  const contracts = await prisma.playerContract.findMany({
+  const contracts = await db.playerContract.findMany({
     where: {
       configId,
       rosterId,
@@ -35,7 +37,7 @@ export async function getTotalCapHitForRoster(
     const endYear = c.yearSigned + c.yearsTotal - 1
     if (capYear >= c.yearSigned && capYear <= endYear) totalCapHit += c.salary
   }
-  const deadRows = await prisma.playerContract.findMany({
+  const deadRows = await db.playerContract.findMany({
     where: { configId, rosterId, status: 'cut' },
     select: { deadMoneyRemaining: true },
   })

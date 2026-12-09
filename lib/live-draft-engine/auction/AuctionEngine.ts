@@ -104,7 +104,10 @@ export function getAuctionConfigFromSession(session: {
 
 export async function getAuctionConfigForLeague(leagueId: string, session: Parameters<typeof getAuctionConfigFromSession>[0]) {
   const season = await loadSeasonDraftContext(leagueId)
-  return getAuctionConfigFromSession(session, season?.config.rules?.draftPolicy)
+  const settings = getAuctionConfigFromSession(session, season?.config.rules?.draftPolicy)
+  const cap = await getSalaryCapConfig(leagueId)
+  if (!cap?.configId || cap.startupDraftType !== 'auction') return settings
+  return { ...settings, budgetPerTeam: cap.startupCap - cap.auctionHoldback, minBid: cap.minimumSalary }
 }
 
 export function getAuctionStateFromSession(session: {
@@ -749,7 +752,7 @@ async function tryAssignAuctionContract(
     if (!capConfig) return
     // Only auto-assign for startup auction drafts (not future snake drafts)
     if (capConfig.startupDraftType !== 'auction') return
-    await processWinningContractBid(
+    const result = await processWinningContractBid(
       leagueId,
       {
         rosterId,
@@ -758,8 +761,10 @@ async function tryAssignAuctionContract(
         years: capConfig.rookieContractYears,
       },
       playerName,
-      position
+      position,
+      'startup_auction',
     )
+    if (!result.ok) throw new Error(result.error ?? 'Could not sign auction contract')
   } catch (err) {
     console.error('[salary-cap] tryAssignAuctionContract failed', {
       leagueId,

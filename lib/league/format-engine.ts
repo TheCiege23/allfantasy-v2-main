@@ -389,7 +389,7 @@ export function getAllowedDraftTypesForFormat(
  * Rules (per product spec):
  * - `devy` / `c2c` — keep all specialty variants (devy_snake/linear/auction, c2c_*)
  * - `guillotine`   — keep full guillotine variants (snake/linear/auction)
- * - `salary_cap`  — auction only (that format's canonical type)
+ * - `salary_cap`  — auction and snake, with execution modes in the v2 rules engine
  * - `best_ball`    — show snake / linear / auction on create, then layer
  *   `offline` / `auto` execution modes in the v2 rules engine.
  * - All other formats — snake only at create time; linear and auction are

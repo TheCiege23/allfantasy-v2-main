@@ -10,6 +10,7 @@ export type RenewalKind =
 /** Dynasty / C2C / Devy — full roster + managers + history carry (Sleeper-style dynasty continuity). */
 const DYNASTY_FAMILY_VARIANTS = new Set([
   'dynasty',
+  'salary_cap',
   'devy',
   'merged_devy_c2c',
   'c2c',

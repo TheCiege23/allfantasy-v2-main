@@ -1,3 +1,4 @@
+import { formatCapMoney } from '@/lib/salary-cap/capMoney'
 import type { ReadyTradeScenario } from './tradeScenarioTypes'
 
 /** The same reviewed evidence feeds Chimmy’s reply and its explanation context. */
@@ -5,6 +6,12 @@ export function sharedTradeReviewLines(scenario: ReadyTradeScenario): string[] {
   const advice = scenario.leagueAdvice
   if (!advice) return []
   const lines = [...advice.reasons]
+  if (advice.contracts) {
+    lines.push(advice.contracts.legal ? 'The cap check passed for both teams in all checked years.' : 'The cap check failed. The trade cannot settle under the configured cap or floor.')
+    for (const year of advice.contracts.years) {
+      lines.push(`Salary cap ${year.year}: your team moves from ${formatCapMoney(year.yourBefore)} to ${formatCapMoney(year.yourAfter)} against a ${formatCapMoney(year.yourLimit)} limit (${year.yourLegal ? 'legal' : 'fails cap or floor'}). The other team moves from ${formatCapMoney(year.theirBefore)} to ${formatCapMoney(year.theirAfter)} against a ${formatCapMoney(year.theirLimit)} limit (${year.theirLegal ? 'legal' : 'fails cap or floor'}).`)
+    }
+  }
   const lineup = advice.you?.lineup
   const scheduled = lineup?.schedule
   if (lineup) {

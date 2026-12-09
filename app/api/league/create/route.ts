@@ -748,7 +748,7 @@ export async function POST(req: Request) {
       const isZombie =
         String(leagueVariantEffective ?? '').toLowerCase() === 'zombie' ||
         String(requestedLeagueType ?? '').toLowerCase() === 'zombie';
-      const effectiveDynasty = isGuillotine ? false : isDevy || isC2C ? true : isDynasty === true;
+      const effectiveDynasty = isGuillotine ? false : isDevy || isC2C || isSalaryCap ? true : isDynasty === true;
 
       await runLegacyWizardSpecialtyBootstrapsAfterLeagueCreate({
         league: {
@@ -1231,7 +1231,7 @@ export async function POST(req: Request) {
     const isZombie =
       String(leagueVariantEffective ?? '').toLowerCase() === 'zombie' ||
       String(requestedLeagueType ?? '').toLowerCase() === 'zombie';
-    const effectiveDynasty = isGuillotine ? false : (isDevy || isC2C ? true : isDynasty);
+    const effectiveDynasty = isGuillotine ? false : (isDevy || isC2C || isSalaryCap ? true : isDynasty);
     const resolvedVariant = isGuillotine ? 'guillotine' : isSalaryCap ? 'salary_cap' : isSurvivor ? 'survivor' : isC2C ? 'merged_devy_c2c' : isDevy ? 'devy_dynasty' : isBigBrother ? 'big_brother' : isZombie ? 'zombie' : isIdpRequested ? (effectiveDynasty ? 'DYNASTY_IDP' : 'IDP') : (leagueVariantEffective ?? null);
     // Canonical cross-module keys used by multi-sport services and downstream UIs.
     initialSettings.sport_type = sport;

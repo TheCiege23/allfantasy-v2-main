@@ -9,8 +9,7 @@ import type { Prisma } from '@prisma/client'
 import { requireOwnedSalaryContract, ownedContractVersion, ContractMutationRefused,
   type ContractMutationResult } from './ContractMutationGuard'
 
-const EXTENSION_MULTIPLIER = 1.1
-const EXTENSION_MAX_YEARS = 4
+const DEFAULT_EXTENSION_LIMIT = 3
 
 /** Check if a contract is extension-eligible and compute extension price. */
 export async function getExtensionEligibility(
@@ -24,20 +23,21 @@ export async function getExtensionEligibility(
     where: { id: contractId, leagueId, configId: config.configId },
   })
   if (!contract) return null
-  if (contract.status !== 'active' && contract.status !== 'option_exercised') {
+  if (!['active', 'option_exercised', 'tagged'].includes(contract.status) || contract.source === 'extension' || (contract.franchiseTagAt && contract.status !== 'tagged')) {
     return { eligible: false, contractId, currentSalary: contract.salary, extensionPrice: 0, maxExtensionYears: 0, reason: 'Contract not active' }
   }
-  const inFinalYear = contract.contractYear >= contract.yearsTotal
+  const capYear = config.season ?? new Date().getFullYear()
+  const inFinalYear = contract.yearSigned + contract.yearsTotal - 1 === capYear
   if (!inFinalYear) {
     return { eligible: false, contractId, currentSalary: contract.salary, extensionPrice: 0, maxExtensionYears: 0, reason: 'Not in final contract year' }
   }
-  const extensionPrice = Math.ceil(contract.salary * EXTENSION_MULTIPLIER)
+  const extensionPrice = Math.ceil(Math.max(10, contract.salary * (1 + config.capGrowthPercent / 100) - 1e-9))
   return {
     eligible: true,
     contractId,
     currentSalary: contract.salary,
     extensionPrice,
-    maxExtensionYears: Math.min(EXTENSION_MAX_YEARS, config.contractMaxYears),
+    maxExtensionYears: Math.min(DEFAULT_EXTENSION_LIMIT, config.contractMaxYears),
     reason: undefined,
   }
 }
