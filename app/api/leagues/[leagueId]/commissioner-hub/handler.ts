@@ -25,7 +25,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { getCommissionerHub } from '@/lib/core-app/commissionerHub'
-import { commissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
+import { commissionerAgendaData, commissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
 import { resolveCommissionerOsDepth } from '@/lib/commissioner-ui/commissionerOsDepth'
 
 export const dynamic = 'force-dynamic'
@@ -54,5 +54,5 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     depth: hub.depth ?? null,
   }
   const snapshot = depth?.unlocked === false ? null : commissionerSnapshotData(hub, now)
-  return NextResponse.json({ tasks: hub.tasks, extras, snapshot, roto: Boolean(hub.roto) }, { headers: { 'Cache-Control': 'private, no-store' } })
+  return NextResponse.json({ tasks: hub.tasks, extras, snapshot, agenda: commissionerAgendaData(hub), roto: Boolean(hub.roto) }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

@@ -117,8 +117,10 @@ function TaskCardView({ card, language }: { card: TaskCard; language: string }) 
         <span className="af-label af-ch-task-source">{t(SOURCE_LABEL[card.source])}</span>
         {card.due ? <span className="af-ch-task-due af-num">{t(card.due)}</span> : null}
       </div>
-      <p className="af-ch-task-title">{t(card.title)}</p>
-      <p className="af-ch-task-detail">{t(card.detail)}</p>
+      <div className="af-ch-task-copy">
+        <p className="af-ch-task-title">{t(card.title)}</p>
+        <p className="af-ch-task-detail">{t(card.detail)}</p>
+      </div>
       {card.action ? <HubAnchor link={card.action} className="af-btn af-ch-task-action" language={language} /> : null}
     </li>
   )
@@ -314,6 +316,8 @@ export function MemberActivity({ data, language = 'en' }: { data: CommissionerHu
 // ── Calendar (item 3) ───────────────────────────────────────────────────────
 
 const KIND_GLYPH: Record<CalendarEvent['kind'], string> = {
+  lineup: '◷',
+  keeper: '◇',
   draft: '◎',
   waivers: '◷',
   trade_deadline: '⇄',

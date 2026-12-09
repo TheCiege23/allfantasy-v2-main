@@ -20,6 +20,8 @@ import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCar
 import { LeagueOpsList } from './LeagueOpsList'
 import { LeagueOpsEditor } from './LeagueOpsEditor'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
+import { CommissionerAgenda } from '@/components/core-app/commissioner/CommissionerAgenda'
+import type { CalendarEvent } from '@/lib/core-app/commissioner/calendar'
 import { CommissionerChimmy } from '@/components/core-app/commissioner/CommissionerChimmy'
 import { HubFoldOpener } from '@/components/core-app/commissioner/HubFoldOpener'
 import { HubOperations } from '@/components/core-app/commissioner/HubOperations'
@@ -121,6 +123,7 @@ export type HubViewData = {
    */
   commissionerTasks?: { cards: TaskCard[]; overflow: TaskCard[] } | null
   commissionerSnapshot?: CommissionerSnapshotData | null
+  commissionerAgenda?: CalendarEvent[] | null
   roto?: boolean
   /** League care's editors that need server data (recipes, public standings, format template, waiver budget). */
   opsData?: LeagueOpsData | null
@@ -1454,26 +1457,10 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   return (
     // `display: contents` keeps the cards direct items of `.af-lsh-stack`, so they get its gap.
     <div ref={rootRef} data-testid="league-settings-hub-commissioner" data-layout={imported ? 'imported' : 'native'} style={{ display: 'contents' }}>
-      {data.connected ? (
-        <Card
-          id="connected"
-          title="Connected leagues"
-          sub={GROUP_KIND_TEXT[data.connected.kind].banner}
-          action={<button type="button" className="af-lsh-btn" data-variant="primary" data-size="sm" onClick={() => setGroupOpen(true)} data-testid="connected-open">{t('Open connected leagues')}</button>}
-        >
-          <p className="af-lsh-empty" style={{ paddingTop: 0 }}>{data.connected.name} · {t(data.connected.leagues.length === 1 ? '1 league' : `${data.connected.leagues.length} leagues`)}</p>
-          {connectedTools}
-        </Card>
-      ) : null}
-      {groupOpen && data.connected ? <ConnectedLeaguesDialog group={data.connected} cb={cb} onClose={() => setGroupOpen(false)} /> : null}
-      {slots?.importedCommish ?? null}
-      {slots?.nativeUndo ?? null}
-      {slots?.joinRequests ?? null}
-      {slots?.setupDecisions ?? null}
       {/* The one to-do list leads (simplify plan Phase 3, 2026-12-05): League health's "who needs you" is its first row. */}
       <Card
         id="needs"
-        title={listLoading || total === 0 ? 'This week' : total === 1 ? '1 thing this week' : `${total} ${t('things this week')}`}
+        title="Needs you now"
         sub="What needs you in this league, most urgent first."
       >
         {listLoading ? (
@@ -1507,6 +1494,23 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         {slots?.weeklyJobs ?? null}
         {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
       </Card>
+      {data.commissionerAgenda && <CommissionerAgenda events={data.commissionerAgenda} />}
+      {data.connected ? (
+        <Card
+          id="connected"
+          title="Connected leagues"
+          sub={GROUP_KIND_TEXT[data.connected.kind].banner}
+          action={<button type="button" className="af-lsh-btn" data-variant="primary" data-size="sm" onClick={() => setGroupOpen(true)} data-testid="connected-open">{t('Open connected leagues')}</button>}
+        >
+          <p className="af-lsh-empty" style={{ paddingTop: 0 }}>{data.connected.name} · {t(data.connected.leagues.length === 1 ? '1 league' : `${data.connected.leagues.length} leagues`)}</p>
+          {connectedTools}
+        </Card>
+      ) : null}
+      {groupOpen && data.connected ? <ConnectedLeaguesDialog group={data.connected} cb={cb} onClose={() => setGroupOpen(false)} /> : null}
+      {slots?.importedCommish ?? null}
+      {slots?.nativeUndo ?? null}
+      {slots?.joinRequests ?? null}
+      {slots?.setupDecisions ?? null}
       {liveTools && <HubFoldOpener />}
       {data.commissionerSnapshot && <CommissionerSnapshot key={data.leagueId} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
 

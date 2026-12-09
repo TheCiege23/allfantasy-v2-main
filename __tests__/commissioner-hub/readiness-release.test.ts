@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@prisma/client'
+import { buildLeagueCalendar } from '@/lib/core-app/commissioner/calendar'
 import { comparePositionScores } from '@/lib/core-app/commissioner/positionReplay'
 import { commissionerChartCsv } from '@/components/core-app/commissioner/CommissionerChartExport'
 import { readStoryPlayerIdentity } from '@/lib/storyline-studio/storyPlayerIdentity'
@@ -9,6 +10,20 @@ vi.mock('@/lib/player-identity/findSportsPlayerByLeagueId', () => ({
 }))
 
 describe('Commissioner Hub readiness', () => {
+  it('uses confirmed lineup and keeper dates and ignores invalid configuration', () => {
+    const fixture = { now: new Date('2026-10-01T12:00:00Z'), leagueId: 'league', platformLabel: 'Sleeper',
+      native: false, status: 'in_season', season: 2026, draftAt: null, waivers: null,
+      tradeDeadlineWeek: null, noTradeDeadline: false, playoffStartWeek: null, currentWeek: null,
+      weekStarts: new Map<number, Date>(), dues: null, polls: [] }
+    const calendar = buildLeagueCalendar({ ...fixture, lineupLockAt: '2026-10-01T17:00:00Z',
+      keeperDeadlineAt: '2026-10-10T02:00:00Z' })
+    expect(calendar.events.map(({ kind, status, source }) => ({ kind, status, source }))).toEqual([
+      { kind: 'lineup', status: 'soon', source: 'platform' },
+      { kind: 'keeper', status: 'upcoming', source: 'platform' },
+    ])
+    expect(buildLeagueCalendar({ ...fixture, lineupLockAt: 'bad date' }).events).toEqual([])
+  })
+
   it('compares a position increase and decrease on the same sealed scores', () => {
     const totals = new Map([['1:a', new Map([['C', 40]])], ['1:b', new Map([['C', 0]])]])
     const sample = new Map([['1:a', 95], ['1:b', 100]])

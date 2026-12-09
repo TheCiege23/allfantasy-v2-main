@@ -46,13 +46,14 @@ export async function readActivityCalendar(leagueId: string, now = new Date()) {
       bestBallMode: true, guillotineMode: true, survivorMode: true, isDynasty: true, lockAllMoves: true,
       bbWaiversEnabled: true, bbFaEnabled: true, lastSyncedAt: true,
     } }),
-    prisma.leagueTeam.findMany({ where: { leagueId, role: { not: 'viewer' }, isOrphan: false },
-      select: { id: true, externalId: true, teamName: true, platformUserId: true, claimedByUserId: true, legacyRosterId: true } }),
+    prisma.leagueTeam.findMany({ where: { leagueId, role: { not: 'viewer' } },
+      select: { id: true, externalId: true, teamName: true, platformUserId: true, claimedByUserId: true, legacyRosterId: true, isOrphan: true } }),
     readEliminatedTeams(leagueId),
   ])
   if (!league) return null
   const native = isNativePlatform(league.platform)
-  const eligible = teams.filter((team) => !(eliminated.teamIds?.has(team.id) ?? false) && !eliminated.rosterIds.has(team.legacyRosterId ?? '') && (native ? team.claimedByUserId : team.platformUserId))
+  const inPlay = teams.filter((team) => !eliminated.teamIds?.has(team.id) && !eliminated.rosterIds.has(team.legacyRosterId ?? ''))
+  const eligible = inPlay.filter((team) => !team.isOrphan && (native ? team.claimedByUserId : team.platformUserId))
   const byTeam = new Map(eligible.map((team) => [team.id, [] as Date[]]))
   const rules = commissionerActivityRules(league)
   const eligibilityKnown = eliminated.eligibilityKnown !== false
@@ -112,6 +113,8 @@ export async function readActivityCalendar(leagueId: string, now = new Date()) {
     source: native ? 'Manager lineup saves, trade proposals, and waiver submissions' : 'Synced manager activity',
     coverageNote: eligibilityKnown ? null : 'Elimination status is unavailable. The Hub is holding inactivity alerts.',
     through: (native ? now : league.lastSyncedAt)?.toISOString() ?? null,
+    syncOverdue: !current,
+    field: eligibilityKnown && current && teams.length ? { inPlay: inPlay.length, eliminated: teams.length - inPlay.length } : null,
     rows: eligible.map((team) => {
       const activity = activityCalendar(byTeam.get(team.id) ?? [], now, rules.inactivityExpected && current && eligibilityKnown)
       const record = contacts.find((entry) => entry.entityId === team.id && object(entry.afterState).manager === (team.claimedByUserId ?? team.platformUserId))

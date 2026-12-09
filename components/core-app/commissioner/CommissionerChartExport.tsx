@@ -50,24 +50,27 @@ export function CommissionerChartExport({ title, filename, rows, layout, plotRef
     }
   }
 
-  return <div className="af-ch-visual-actions">
-    <button type="button" className="af-btn af-btn--ghost" disabled={image === 'loading'} onClick={() => void copyImage()}>
-      {image === 'loading' ? 'Preparing image…' : 'Copy chart image'}
-    </button>
-    <button type="button" className="af-btn af-btn--ghost"
-      onClick={() => downloadTextFile(commissionerChartCsv(rows), filename + '.csv', 'text/csv;charset=utf-8')}>
-      Download CSV
-    </button>
-    <button type="button" className="af-btn af-btn--ghost"
-      onClick={() => {
-        const plot = plotRef?.current
-        downloadTextFile(plot ? renderVisibleChartSvg(title, plot) : renderCommissionerChartSvg(title, layout, rows),
-          filename + '.svg', 'image/svg+xml;charset=utf-8')
-      }}>
-      Download SVG for slides
-    </button>
-    {image !== 'idle' && image !== 'loading' && <span role="status">
-      {image === 'copied' ? 'Chart copied.' : image === 'saved' ? 'Chart downloaded.' : 'Could not prepare the image. Try again.'}
-    </span>}
-  </div>
+  return <details className="af-ch-export">
+    <summary aria-label={'Export chart · ' + title}>Export chart</summary>
+    <div className="af-ch-visual-actions">
+      <button type="button" className="af-btn af-btn--ghost" disabled={image === 'loading'} onClick={() => void copyImage()}>
+        {image === 'loading' ? 'Preparing image…' : 'Copy chart image'}
+      </button>
+      <button type="button" className="af-btn af-btn--ghost"
+        onClick={() => downloadTextFile(commissionerChartCsv(rows), filename + '.csv', 'text/csv;charset=utf-8')}>
+        Download CSV
+      </button>
+      <button type="button" className="af-btn af-btn--ghost"
+        onClick={() => {
+          const plot = plotRef?.current
+          downloadTextFile(plot ? renderVisibleChartSvg(title, plot) : renderCommissionerChartSvg(title, layout, rows),
+            filename + '.svg', 'image/svg+xml;charset=utf-8')
+        }}>
+        Download SVG for slides
+      </button>
+      {image !== 'idle' && image !== 'loading' && <span role="status">
+        {image === 'copied' ? 'Chart copied.' : image === 'saved' ? 'Chart downloaded.' : 'Could not prepare the image. Try again.'}
+      </span>}
+    </div>
+  </details>
 }

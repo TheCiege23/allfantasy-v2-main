@@ -7,6 +7,7 @@ import { resolveLeagueAccess } from '@/lib/league-access'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { loadNativeSeasonHistory } from '@/lib/redraft/offseason/nativeSeasonHistory'
 import { getSeasonRecap, postSeasonRecapToChat } from '@/lib/season-recap/seasonRecapService'
+import { seasonRecapChatMessageId } from '@/lib/season-recap/seasonRecapPresentation'
 import { canCommissionerAct, commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { generateSeasonRecapWriteup, seasonRecapWriteupView } from '@/lib/season-recap/seasonRecapAiService'
 import { parseFormerSleeperKey } from '@/lib/league-import/sleeper/historicalTeamIdentity'
@@ -293,11 +294,12 @@ export async function GET(
       if (!out) return NextResponse.json({ error: 'No recap for this season' }, { status: 404 })
       // Chimmy's written recap, when one has been written, and whether this viewer may write it.
       const lang = url.searchParams.get('lang') === 'es' ? 'es' : 'en'
-      const [writeup, canPostToChat] = await Promise.all([
+      const [writeup, canPostToChat, chatPost] = await Promise.all([
         seasonRecapWriteupView(id, season, out.recap, userId, lang).catch(() => null),
         canCommissionerAct(id, userId, 'chat').catch(() => false),
+        prisma.leagueChatMessage.findUnique({ where: { id: seasonRecapChatMessageId(id, season) }, select: { createdAt: true } }).catch(() => null),
       ])
-      return NextResponse.json({ ...out, writeup, canPostToChat })
+      return NextResponse.json({ ...out, writeup, canPostToChat, chatPostedAt: chatPost?.createdAt ?? null })
     }
     const league = await prisma.league.findUnique({ where: { id }, select: { platform: true } })
     if (league && isNativePlatform(league.platform)) {

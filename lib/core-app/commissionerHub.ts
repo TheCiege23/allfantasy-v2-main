@@ -38,6 +38,7 @@ import {
   type LeaguePoll,
 } from './commissioner/health'
 import { buildIcs, buildLeagueCalendar, nextDeadline, type LeagueCalendar } from './commissioner/calendar'
+import { absoluteCalendarTime } from './weeklyCalendar'
 import { buildTaskCards, type TaskCardsResult } from './commissioner/tasks'
 import {
   buildCommunities,
@@ -285,6 +286,7 @@ export type CommissionerHubData = {
     waiverBudget?: { value: number | null; settableHere: boolean }
   }
   roto?: boolean
+  visualFormat?: string
   /** The viewer's own role — drives the co-commissioner boundary note. */
   role: 'commissioner' | 'co_commissioner'
   /** `League.userId`. The Discord bridge routes accept only this person. */
@@ -433,6 +435,13 @@ function readSetting(settings: unknown, keys: string[]): number | null {
   const nested = bag.settings
   if (nested && typeof nested === 'object' && nested !== bag) return readSetting(nested, keys)
   return null
+}
+
+function readAbsoluteDeadline(settings: unknown, keys: string[]): string | null {
+  if (!settings || typeof settings !== 'object') return null
+  const bag = settings as Record<string, unknown>
+  const date = keys.map((key) => absoluteCalendarTime(bag[key])).find(Boolean)
+  return date ?? (bag.settings === bag ? null : readAbsoluteDeadline(bag.settings, keys))
 }
 
 const WAIVER_TYPE_LABEL: Record<string, string> = {
@@ -978,6 +987,8 @@ export async function getCommissionerHub(input: {
     status: league.status,
     season: league.season,
     draftAt: draftSettings?.draftDateUtc ?? null,
+    lineupLockAt: rules.lineupsExpected ? readAbsoluteDeadline(settingsJson, ['lineupLockAt', 'lineup_lock_at']) : null,
+    keeperDeadlineAt: readAbsoluteDeadline(settingsJson, ['keeperDeadlineAt', 'keeper_deadline_at']),
     waivers: waiverSettings
       ? {
           type: waiverSettings.waiverType ?? null,
@@ -1224,6 +1235,9 @@ export async function getCommissionerHub(input: {
   return {
     allowed: true,
     roto: rules.roto,
+    visualFormat: league.guillotineMode && !/survivor/i.test(profile.conceptId ?? '') ? 'guillotine'
+      : profile.conceptId === 'survivor_guillotine' ? 'survivor_guillotine'
+        : profile.canonicalFormatId ?? (eliminationFormat ? 'elimination' : undefined),
     formatCards: commissionerFormatCards(profile, league.leagueType, language, dynastyFacts ? { ...dynastyFacts, native } : null),
     formatTemplate: {
       applied: profile.template

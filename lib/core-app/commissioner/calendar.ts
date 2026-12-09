@@ -32,7 +32,7 @@ import { commissionerToolsMessages } from '@/lib/core-app/messages/commissionerT
 import { coreLocale } from '@/lib/core-app/messages/coreLocale'
 import { messagesFor } from '@/lib/i18n/messages'
 
-type CalendarKind = 'draft' | 'waivers' | 'trade_deadline' | 'playoffs' | 'dues' | 'vote' | 'renewal'
+type CalendarKind = 'lineup' | 'keeper' | 'draft' | 'waivers' | 'trade_deadline' | 'playoffs' | 'dues' | 'vote' | 'renewal'
 
 export type CalendarEvent = {
   id: string
@@ -70,6 +70,8 @@ export type CalendarInput = {
   status: string | null
   season: number | null
   draftAt: Date | null
+  lineupLockAt?: string | null
+  keeperDeadlineAt?: string | null
   waivers: {
     type: string | null
     /** 0 = Sunday … 6 = Saturday, UTC. */
@@ -185,6 +187,18 @@ export function buildLeagueCalendar(input: CalendarInput): LeagueCalendar {
         : m.calendarNoDraftDatePlatform(input.platformLabel),
       source: src,
     })
+  }
+
+  const explicitDeadlines = [
+    { kind: 'lineup' as const, at: input.lineupLockAt, title: language === 'es' ? 'Cierre de alineación' : 'Lineup lock' },
+    { kind: 'keeper' as const, at: input.keeperDeadlineAt, title: language === 'es' ? 'Fecha límite de keepers' : 'Keeper deadline' },
+  ]
+  for (const { kind, at, title } of explicitDeadlines) {
+    if (!at) continue
+    const date = new Date(at)
+    if (!Number.isFinite(date.getTime())) continue
+    events.push({ id: kind, kind, title, at, allDay: false, week: null,
+      whenLabel: formatWhen(date, false, language), status: statusFor(date, now), detail: '', source: src })
   }
 
   // ── Waivers ──────────────────────────────────────────────────────────
