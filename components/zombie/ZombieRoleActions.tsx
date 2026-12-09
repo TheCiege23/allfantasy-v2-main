@@ -94,7 +94,7 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
   return <section aria-label="Your Zombie decisions" className="space-y-4 rounded-2xl border border-emerald-400/25 bg-gradient-to-br from-emerald-950/70 to-[#090c18] p-4 text-white sm:p-5">
     <header><h2 className="font-black">Your decisions</h2><p className="mt-1 text-sm text-white/65">Choices only you can make this week.</p></header>
     {loadFailed && !pack && <p role="status" className="text-sm text-white/75">Your decisions didn’t load. Try again in a moment.</p>}
-    {message && <p role="status" aria-live="polite" className="text-sm text-emerald-100">{message}</p>}
+    {message && !preview && <p role="status" aria-live="polite" className="text-sm text-emerald-100">{message}</p>}
     {pack?.correctionHoldFromWeek != null && <p role="alert" className="text-sm text-amber-200">A stat correction from Week {pack.correctionHoldFromWeek} is awaiting commissioner recovery. Combat decisions and ambushes are held.</p>}
     {pack?.canStartDraw && <div className="space-y-3"><p className="text-sm text-white/70">Fill all seats, then run an independent random draw. Veterans receive sequential 24-hour offers; if there are no veterans, every manager is eligible.</p>
       <details className="rounded-xl border border-white/10 p-3"><summary className="min-h-11 cursor-pointer text-sm">Review returning-manager eligibility</summary><p className="mb-2 text-sm text-white/65">A veteran completed at least one full prior year in this Zombie universe. Review historical or imported membership before offers begin; eligibility is then sealed.</p>

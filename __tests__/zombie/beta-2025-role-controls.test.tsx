@@ -8,6 +8,7 @@ const base = { supported: true, owner: false, canStartDraw: false, canAmbush: fa
 let pack: typeof base
 let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
   pack = { ...base, workflows: [] }
   fetchMock = vi.fn(async () => response(pack))
   vi.stubGlobal('fetch', fetchMock)
@@ -82,12 +83,12 @@ describe('combat and Whisperer controls', () => {
       return response(url.includes('/ambush') ? preview : pack)
     })
     render(<ZombieRoleActions leagueId="L" />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Review ambush matchups' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ambush' }))
     expect(await screen.findByRole('combobox', { name: 'Matchup 1 home' })).toBeDisabled()
     fireEvent.change(screen.getByRole('combobox', { name: 'Matchup 2 home' }), { target: { value: 'e' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm remap · use 1 ambush' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Finalize schedule' }))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Connection interrupted'))
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm remap · use 1 ambush' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Finalize schedule' }))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('spent only once'))
     expect(submissions).toHaveLength(2)
     expect(submissions[0]).toEqual(submissions[1])
