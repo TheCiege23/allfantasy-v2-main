@@ -71,7 +71,7 @@ export default function ZombieMatchupsPage() {
           {rules ? (
             <p className="text-[13px] text-white/60">
               Win by {rules.bashingThreshold}+ to bash, {rules.maulingThreshold}+ to maul. The loser hands over{' '}
-              the winnings allowed by the league rules, limited to what the losing team holds.
+              the Outbreak Points allowed by the league rules, limited to the losing team’s balance.
             </p>
           ) : null}
         </div>

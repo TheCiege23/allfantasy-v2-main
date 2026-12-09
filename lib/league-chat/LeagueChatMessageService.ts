@@ -29,6 +29,7 @@ export async function getRepliesForMessage(parentMessageId: string) {
  * Used by shared chat when threadId = league:leagueId and league is main League (not BracketLeague).
  */
 
+import { removeFinancialReportCopy } from '@/lib/zombie/outbreakReport'
 import { prisma } from '@/lib/prisma'
 import { toPrismaNullableJsonInput } from '@/lib/prisma-json'
 import type { PlatformChatMessage } from '@/types/platform-shared'
@@ -157,6 +158,9 @@ export async function getLeagueChatMessages(
     take: limit,
     include: includeUser,
   })
+  const reportLeague = rows.some(row => row.type === 'host_announcement' && (row.metadata as Record<string, unknown> | null)?.zombieWeeklyUpdate === true)
+    ? await prisma.zombieLeague.findUnique({ where: { leagueId }, select: { isPaid: true } })
+    : null
   return rows.reverse().map((m) => {
     const rowPriv = m as {
       isPrivate?: boolean
@@ -169,6 +173,8 @@ export async function getLeagueChatMessages(
       string,
       unknown
     > | null
+    const outbreak = m.type === 'host_announcement' && rawMeta?.zombieWeeklyUpdate === true
+    const freeReport = outbreak && reportLeague?.isPaid === false
     const discordAuthorName =
       typeof rawMeta?.discordAuthorName === 'string' ? rawMeta.discordAuthorName : null
     const discordAuthorAvatarUrl =
@@ -188,15 +194,19 @@ export async function getLeagueChatMessages(
       parentMessageId: (m as { parentMessageId?: string | null }).parentMessageId ?? null,
       channelSource: src,
       senderUserId: m.user?.id ?? null,
-      senderName: discordAuthorName || m.user?.displayName || m.user?.username || 'Manager',
+      senderName: outbreak ? 'AllFantasy' : discordAuthorName || m.user?.displayName || m.user?.username || 'Manager',
       senderUsername: m.user?.username ?? null,
       senderAvatarUrl: discordAuthorAvatarUrl ?? m.user?.avatarUrl ?? null,
       senderAvatarPreset: m.user?.profile?.avatarPreset ?? null,
       messageType: m.type || 'text',
-      body: m.message || '',
+      body: freeReport ? removeFinancialReportCopy(m.message || '') : m.message || '',
       createdAt: m.createdAt.toISOString(),
     }
-    const baseMeta = ((m as { metadata?: Record<string, unknown> }).metadata ?? {}) as Record<string, unknown>
+    const baseMeta = { ...rawMeta }
+    if (freeReport && baseMeta.outbreakReport && typeof baseMeta.outbreakReport === 'object') {
+      const { prize: _prize, ...report } = baseMeta.outbreakReport as Record<string, unknown>
+      baseMeta.outbreakReport = report
+    }
     const withImage = (m as { imageUrl?: string | null }).imageUrl
       ? { ...baseMeta, imageUrl: (m as { imageUrl?: string | null }).imageUrl }
       : baseMeta

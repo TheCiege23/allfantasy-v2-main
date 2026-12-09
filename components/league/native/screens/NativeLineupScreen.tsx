@@ -24,6 +24,9 @@ import {
 import type { LeagueTeam } from '@prisma/client'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { UnifiedPlayerWireDto } from '@/lib/player-data/serializeUnifiedPlayerForApi'
+import { ZombieRoleActions } from '@/components/zombie/ZombieRoleActions'
+import { ZombieUseItem } from '@/components/zombie/ZombieUseItem'
+import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
 import { formatStoredPlayerSeasonStats } from '@/lib/player-data/adapters/waiverPlayerAdapter'
 import type { PlayerMap } from '@/lib/hooks/useSleeperPlayers'
 import type { ExpandedStarterSlot } from '@/lib/league/lineup-expand-template'
@@ -1185,6 +1188,13 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
         }
       />
 
+      {isZombieLeagueLike(league) && !predraft && <section className="nls-card space-y-3" aria-label="Zombie actions">
+        <div className="flex flex-wrap items-center gap-2">
+          <ZombieUseItem leagueId={league.id} onChange={() => void load()} />
+          <a className="nls-btn inline-flex min-h-11 items-center" href={'/chimmy/chat?leagueId=' + encodeURIComponent(league.id) + '&prompt=' + encodeURIComponent('Given my Zombie league rules, eligible free agents, matchup and items, what should I do before my lineup locks?')}>Ask Chimmy</a>
+        </div>
+        <ZombieRoleActions leagueId={league.id} onChanged={() => void load()} />
+      </section>}
       {!predraft ? <GuillotineTonightCard need={guillyTonight} lang={language} variant="lineup" /> : null}
       {safeOpen && safePlan && !predraft ? (
         <div className="nls-card" data-tone="accent" role="region" aria-label="Safe lineup" data-testid="lineup-safe-preview">

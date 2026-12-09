@@ -185,7 +185,7 @@ export function ZombieUniverseStandingsClient({ universeId, season }: ZombieUniv
                   <p className="mt-2 font-bold text-white">{row.totalPoints.toFixed(1)}</p>
                 </div>
                 <div className="rounded-2xl border border-white/8 bg-black/20 p-3">
-                  <p className="text-[11px] uppercase tracking-[0.18em] text-white/35">Winnings</p>
+                  <p className="text-[11px] uppercase tracking-[0.18em] text-white/35">Outbreak Points</p>
                   <p className="mt-2 font-bold text-white">{row.winnings.toFixed(1)}</p>
                 </div>
                 <div className="rounded-2xl border border-white/8 bg-black/20 p-3">
@@ -219,7 +219,7 @@ export function ZombieUniverseStandingsClient({ universeId, season }: ZombieUniv
               <th className="p-3 font-medium text-white/80">Team</th>
               <th className="p-3 font-medium text-white/80">Status</th>
               <th className="p-3 font-medium text-white/80 text-right">Points</th>
-              <th className="p-3 font-medium text-white/80 text-right">Winnings</th>
+              <th className="p-3 font-medium text-white/80 text-right">Outbreak Points</th>
               <th className="p-3 font-medium text-white/80 text-right">Serums</th>
               <th className="p-3 font-medium text-white/80 text-right">Weapons</th>
               <th className="p-3 font-medium text-white/80">Week killed</th>

@@ -69,7 +69,7 @@ export function ZombieAdvancedPanel({ leagueId, canEdit }: { leagueId: string; c
         </button>
       </section>
       <p className="text-[12px] text-white/60">
-        Use Overrides for audited manager status, item, and winnings changes. Settlement corrections are managed in Automation.
+        Use Overrides for audited manager status, item, and point changes. Settlement corrections are managed in Automation.
       </p>
       <p role="status" aria-live="polite" className="text-[12px] text-amber-200">{busy ? 'Working…' : message}</p>
     </div>

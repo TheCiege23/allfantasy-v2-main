@@ -1,10 +1,10 @@
+import type { OutbreakReport } from './outbreakReport'
+import { pinOutbreakReport } from './outbreakReportPin'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { notifyCommissioner } from '@/lib/zombie/commissionerNotificationService'
 import { queueAnimation } from '@/lib/zombie/animationEngine'
 import { isRevivedSurvivor } from '@/lib/zombie/weeklyUpdateSurvivors'
-
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 export type ZombieWeeklyUpdateDraft = {
   header: string
@@ -19,6 +19,7 @@ export type ZombieWeeklyUpdateDraft = {
   sectionDangerMatchups?: string
   sectionUniverseMovement?: string
   footer: string
+  report?: OutbreakReport
   meta: {
     hordeSize: number
     prevHordeSize: number
@@ -74,13 +75,14 @@ ${tierLabel ? `${tierLabel} | ` : ''}${z.sport} | Season ${z.season}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`
 
   const whisperers = (z.whispererRecord ? [z.whispererRecord, ...(z.coWhisperers ?? [])] : (z.coWhisperers ?? [])).filter(record => !record.wasDefeated)
-  const hiddenIds = new Set(!z.whispererIsPublic ? whisperers.map((record) => record.userId) : [])
+  const hiddenIds = new Set(whisperers.filter(record => !z.whispererIsPublic || record.isPubliclyRevealed === false).map(record => record.userId))
   const nameForUser = (userId: string) =>
     hiddenIds.has(userId) ? Promise.resolve('Hidden Whisperer') : displayNameForUser(leagueId, userId)
   const whispererLines = whisperers.map((record, index) =>
-    `${z.whispererIsPublic ? record.displayName : `Identity hidden #${index + 1}`} — ${record.ambushesRemaining} ambushes remaining`)
+    `${!hiddenIds.has(record.userId) ? record.displayName : `Identity hidden #${index + 1}`} — ${record.ambushesRemaining} ambushes remaining`)
   const hordeSize = z.teams.filter((t) => t.status === 'Zombie').length
-  const survivorCount = z.teams.filter((t) => t.status === 'Survivor').length
+  const survivors = z.teams.filter(t => t.status === 'Survivor' || t.status.toLowerCase().includes('revived'))
+  const survivorCount = survivors.length
 
   const ambushes = await prisma.zombieAmbushAction.findMany({
     where: { zombieLeagueId: z.id, week },
@@ -117,7 +119,6 @@ This week's ambush: ${ambushSummary}`
 ${zombieLines.length ? zombieLines.join('\n') : '—'}
 New this week: ${newList.length ? newList.join('; ') : 'None'}`
 
-  const survivors = z.teams.filter((t) => t.status === 'Survivor' || t.status.toLowerCase().includes('revived'))
   const survLines: string[] = []
   for (const t of survivors) {
     const uid = await rosterUserId(t.rosterId)
@@ -135,24 +136,15 @@ ${survLines.length ? survLines.join('\n') : '—'}
 ${revivedNames.length ? `⚡ REVIVED: ${revivedNames.join(', ')}` : ''}`
 
   let sectionMoney: string | undefined
-  if (z.updateIncludeMoney) {
-    if (z.isPaid) {
-      const payout = await prisma.zombieExternalWeeklyPayout.findUnique({
-        where: { zombieLeagueId_week: { zombieLeagueId: z.id, week } },
-      })
-      const winner = payout ? await prisma.roster.findUnique({ where: { id: payout.winnerRosterId }, select: { platformUserId: true } }) : null
-      const winnerName = winner?.platformUserId ? await nameForUser( winner.platformUserId) : '—'
-      sectionMoney = payout
-        ? `💰 THIRD-PARTY WEEKLY PRIZE\n${winnerName} — $${(payout.amountCents / 100).toFixed(2)} (${payout.status}; ${payout.providerName})`
-        : '💰 THIRD-PARTY WEEKLY PRIZE\nNo external prize amount recorded for this week.'
-    } else {
-      const leaders = await prisma.zombieWeeklyWinnings.findMany({ where: { leagueId, week }, orderBy: { amount: 'desc' }, take: 1 })
-      const leader = leaders[0]
-      const owner = leader ? await prisma.roster.findUnique({ where: { id: leader.rosterId }, select: { platformUserId: true } }) : null
-      sectionMoney = leader && owner?.platformUserId
-        ? `${leader.source === 'weekly_settlement_2025' ? '🏅 WEEKLY WINNINGS' : '🏅 OUTBREAK POINTS'}\n${await nameForUser( owner.platformUserId)} led Week ${week} with ${leader.amount.toFixed(2)} ${leader.source === 'weekly_settlement_2025' ? 'winnings units' : 'points'}.`
-        : '🏅 OUTBREAK POINTS\nWeekly points are pending.'
-    }
+  if (z.isPaid && z.updateIncludeMoney) {
+    const payout = await prisma.zombieExternalWeeklyPayout.findUnique({
+      where: { zombieLeagueId_week: { zombieLeagueId: z.id, week } },
+    })
+    const winner = payout ? await prisma.roster.findUnique({ where: { id: payout.winnerRosterId }, select: { platformUserId: true } }) : null
+    const winnerName = winner?.platformUserId ? await nameForUser( winner.platformUserId) : '—'
+    sectionMoney = payout
+      ? `💰 THIRD-PARTY WEEKLY PRIZE\n${winnerName} — $${(payout.amountCents / 100).toFixed(2)} (${payout.status}; ${payout.providerName})`
+      : '💰 THIRD-PARTY WEEKLY PRIZE\nNo external prize amount recorded for this week.'
   }
 
   const bash = await prisma.zombieBashingEvent.findMany({ where: { leagueId, week } })
@@ -185,6 +177,7 @@ ${[...bashLines, ...maulLines].join('\n') || '—'}`
 ${infLines.length ? infLines.join('\n') : 'None'}`
 
   let sectionInventory: string | undefined
+  const awardLines: string[] = []
   if (z.updateIncludeInventory) {
     const items = await prisma.zombieTeamItem.findMany({
       where: { team: { leagueId } },
@@ -196,7 +189,6 @@ ${infLines.length ? infLines.join('\n') : 'None'}`
       where: { leagueId, week, resourceType: 'serum', delta: { gt: 0 } },
       select: { rosterId: true, delta: true },
     })
-    const awardLines: string[] = []
     for (const item of awardedWeapons) awardLines.push(`${await nameForUser( item.userId)} won ${item.itemLabel}`)
     for (const item of awardedSerums) awardLines.push(`${await nameForUser( item.userId)} won ${item.itemLabel} (${item.acquiredReason ?? 'weekly award'})`)
     for (const award of serumAwards) {
@@ -212,14 +204,13 @@ Bomb status: ${bomb ? 'Held' : 'None'}\nThis week's awards: ${awardLines.join(';
   }
 
   let sectionDangerMatchups: string | undefined
+  const danger: string[] = []
   if (z.updateIncludeDanger) {
     const season = await prisma.redraftSeason.findFirst({ where: { leagueId, season: z.season } })
     const nextWeek = week + 1
-    const danger: string[] = []
-    if (season) {
+    if (season && z.hordeTakeoverWeek == null) {
       const mm = await prisma.redraftMatchup.findMany({
         where: { seasonId: season.id, week: nextWeek },
-        take: 12,
       })
       for (const m of mm) {
         if (!m.awayRosterId) continue
@@ -256,7 +247,7 @@ Current tier rank: (see universe hub)`
   const prevHorde = prevRes?.hordeSize ?? hordeSize
 
   const footer = `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Next update: ${footerSchedule(z)}
+Next update: After the next week settles.
 Questions? Tag @Chimmy in chat.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`
 
@@ -272,6 +263,13 @@ Questions? Tag @Chimmy in chat.
     sectionDangerMatchups,
     sectionUniverseMovement,
     footer,
+    report: {
+      week, survivors: survivorCount, zombies: hordeSize, whisperers: whisperers.length,
+      infections: infLines, revivals: revivedNames, items: awardLines, combat: [...bashLines, ...maulLines], danger,
+      roster: [...whispererLines, ...survLines, ...zombieLines],
+      extras: [z.hordeTakeoverWeek != null ? 'The Horde took over in Week ' + z.hordeTakeoverWeek + '. Regular matchups continue.' : null, sectionUniverseMovement].filter((line): line is string => Boolean(line)),
+      ...(sectionMoney ? { prize: sectionMoney } : {}),
+    },
     meta: { hordeSize, prevHordeSize: prevHorde, week, leagueName, experienceMode: z.experienceMode === 'simple' ? 'simple' : 'enhanced' },
   }
 }
@@ -318,13 +316,6 @@ function infectionRiskPair(
   return null
 }
 
-function footerSchedule(z: { weeklyUpdateDay: number | null; weeklyUpdateHour: number | null }): string {
-  if (z.weeklyUpdateDay == null || z.weeklyUpdateHour == null) {
-    return 'After each week resolves (or set a day/time in commissioner settings).'
-  }
-  return `${DAY_NAMES[z.weeklyUpdateDay]} at ${z.weeklyUpdateHour}:00 UTC`
-}
-
 export function composeWeeklyUpdateBody(d: ZombieWeeklyUpdateDraft): string {
   if (d.meta.experienceMode === 'simple') {
     return [
@@ -353,7 +344,8 @@ export async function postWeeklyUpdate(leagueId: string, week: number, draft: Zo
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (!z) throw new Error('Zombie league not found')
   if (z.correctionHoldFromWeek != null) throw new Error('Weekly reports are held during reviewed stat-correction recovery.')
-  const body = composeWeeklyUpdateBody(draft)
+  const body = composeWeeklyUpdateBody(z.isPaid ? draft : { ...draft, sectionMoney: undefined })
+  const report = draft.report && !z.isPaid ? { ...draft.report, prize: undefined } : draft.report
   const key = `zombie-weekly:${z.id}:${week}`
   const existing = await prisma.zombieAnnouncement.findUnique({ where: { idempotencyKey: key } })
   if (existing?.isPosted) return
@@ -395,7 +387,7 @@ export async function postWeeklyUpdate(leagueId: string, week: number, draft: Zo
       },
       update: { content: body },
     })
-    await tx.leagueChatMessage.upsert({
+    const message = await tx.leagueChatMessage.upsert({
       where: { zombieWeeklyAnnouncementId: ann.id },
       create: {
         leagueId, userId: lg.userId, message: body.slice(0, 100_000), type: 'host_announcement',
@@ -403,11 +395,12 @@ export async function postWeeklyUpdate(leagueId: string, week: number, draft: Zo
         metadata: toPrismaJsonInput({
           senderIsHost: true, contentType: 'host_announcement', isPinned: true,
           zombieWeeklyUpdate: true, week,
-          ...(z.bannerUrl ? { cardData: { type: 'banner_image', url: z.bannerUrl } } : {}),
+          ...(report ? { outbreakReport: report } : {}),
         }),
       },
       update: {},
     })
+    await pinOutbreakReport(tx, { leagueId, userId: lg.userId, messageId: message.id, week })
     await tx.zombieAnnouncement.update({ where: { id: ann.id }, data: { isPosted: true, postedAt: new Date() } })
   })
 
@@ -421,13 +414,11 @@ export async function postWeeklyUpdate(leagueId: string, week: number, draft: Zo
   }
 }
 
-/** Cron: post when UTC day/hour matches league schedule and resolution is complete. */
+/** Retry delivery for the most recently settled week. */
 export async function scheduleWeeklyUpdate(leagueId: string): Promise<void> {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (z?.correctionHoldFromWeek != null) return
-  if (!z || z.weeklyUpdateDay == null || z.weeklyUpdateHour == null) return
-  const now = new Date()
-  if (now.getUTCDay() !== z.weeklyUpdateDay || now.getUTCHours() !== z.weeklyUpdateHour) return
+  if (!z || (!z.weeklyUpdateAutoPost && !z.weeklyUpdateApproval)) return
 
   /*
    * 🛑 THE LATEST RESOLVED WEEK, NOT `currentWeek`. Resolution advances `currentWeek` to the week it
@@ -435,7 +426,7 @@ export async function scheduleWeeklyUpdate(leagueId: string): Promise<void> {
    * resolution — this returned before posting, every week, for every league with a set post time.
    */
   const latest = await prisma.zombieWeeklyResolution.findFirst({
-    where: { zombieLeagueId: z.id, status: 'complete' },
+    where: { zombieLeagueId: z.id, status: 'complete', requiresStatCorrection: false },
     orderBy: { week: 'desc' },
     select: { week: true },
   })
@@ -452,7 +443,7 @@ export async function scheduleWeeklyUpdate(leagueId: string): Promise<void> {
   await postWeeklyUpdate(leagueId, week, draft)
 }
 
-/** After resolution: post immediately when no day/hour schedule is set. */
+/** After resolution: publish immediately, or queue for explicitly configured review. */
 export async function tryPostWeeklyUpdateAfterResolution(
   leagueId: string,
   week: number,
@@ -460,7 +451,9 @@ export async function tryPostWeeklyUpdateAfterResolution(
 ): Promise<void> {
   const z = await prisma.zombieLeague.findUnique({ where: { id: zombieLeagueId } })
   if (!z || (!z.weeklyUpdateAutoPost && !z.weeklyUpdateApproval)) return
-  if (z.weeklyUpdateDay != null && z.weeklyUpdateHour != null) return
+  if (z.correctionHoldFromWeek != null) return
+  const result = await getResolutionForWeek(zombieLeagueId, week)
+  if (result?.status !== 'complete' || result.requiresStatCorrection) return
 
   const dup = await prisma.zombieAnnouncement.findFirst({
     where: { zombieLeagueId, week, type: 'weekly_update', isPosted: true },

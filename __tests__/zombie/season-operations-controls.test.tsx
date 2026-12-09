@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ZombieSeasonOperations } from '@/components/zombie/ZombieSeasonOperations'
 const mockFetch = vi.fn()
-const pack = { scope: 'u:test', userId: 'owner', season: 2026, canManage: true, denominator: 'votes_cast', teams: [], records: [] }
+const pack = { scope: 'u:test', userId: 'owner', season: 2026, canManage: true, isPaid: true, denominator: 'votes_cast', teams: [], records: [] }
 const response = (value: unknown, ok = true) => Promise.resolve({ ok, json: async () => value })
 beforeEach(() => { vi.stubGlobal('fetch', mockFetch); mockFetch.mockReset(); mockFetch.mockImplementation(() => response(pack)) })
 describe('Zombie season operations controls', () => {
@@ -24,6 +24,15 @@ describe('Zombie season operations controls', () => {
     render(<ZombieSeasonOperations leagueId="league1" />); fireEvent.click(await screen.findByText('Prepare season allocation'))
     expect(await screen.findByRole('alert')).toHaveTextContent('Resolve the held week first'); expect(screen.getByText('Approve reviewed allocation')).toBeDisabled()
   })
+  it('hides accounting controls for a free league commissioner', async () => {
+    mockFetch.mockImplementation(() => response({ ...pack, isPaid: false }))
+    render(<ZombieSeasonOperations leagueId="league1" />)
+    await screen.findByText('League business')
+    expect(screen.queryByText('Season money & Alpha pot')).not.toBeInTheDocument()
+    expect(screen.queryByText('Prepare season allocation')).not.toBeInTheDocument()
+    expect(screen.getByText('Review and assign replacement')).toBeInTheDocument()
+  })
+
   it('hides owner-only recovery and accounting controls from members', async () => {
     mockFetch.mockImplementation(() => response({ ...pack, canManage: false, userId: 'member' }))
     render(<ZombieSeasonOperations leagueId="league1" />); await screen.findByText('League business')

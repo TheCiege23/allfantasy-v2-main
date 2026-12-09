@@ -15,6 +15,7 @@
  *   - a DAY SEPARATOR sits before the first message of each calendar day.
  */
 
+import { readOutbreakReport } from '@/lib/zombie/outbreakReport'
 import { CHAT_THREAD_GROUP_MS } from '@/lib/chat-core/chat-timestamps'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 
@@ -193,6 +194,7 @@ export function visibleBody({ body, metadata, messageType, hasRich }: MessageBod
   const text = String(body ?? '').trim()
   if (!text) return null
   if (!hasRich) return text
+  if (readOutbreakReport(metadata as Record<string, unknown> | null, messageType)) return null
   if (FALLBACK_LABELS.has(text)) return null
   /* A type-`gif` row carries the GIF's URL as its body; the GIF itself replaces it. */
   if (messageType === 'gif' && /^https:\/\//i.test(text) && !/\s/.test(text)) return null

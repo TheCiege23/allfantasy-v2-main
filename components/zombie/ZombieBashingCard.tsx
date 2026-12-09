@@ -40,12 +40,12 @@ export function ZombieBashingCard({
   const money = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 2 })
   let caption: string
   if (m.final && m.winningsHidden) {
-    caption = 'Final. Winnings details are private.'
+    caption = 'Final. Point transfers are private.'
   } else if (m.final && m.winningsPolicy === 'beta_2025') {
     caption = m.transfer && loser && winner
-      ? `${loser.name} transfers ${money(m.transfer.amount)} accumulated winnings to ${winner.name}.${m.winAward ? ` Survivor win award: ${money(m.winAward)}.` : ''}`
+      ? `${loser.name} transfers ${money(m.transfer.amount)} Outbreak Points to ${winner.name}.${m.winAward ? ` Survivor win award: ${money(m.winAward)}.` : ''}`
       : m.winAward ? `Final. Survivor win award: ${money(m.winAward)}.`
-      : !m.leader ? 'Final. A tie moves no winnings.' : 'Final. No winnings were taken.'
+      : !m.leader ? 'Final. A tie moves no points.' : 'Final. No Outbreak Points changed hands.'
   } else if (m.final && m.transfer && loser && winner) {
     caption =
       m.outcome?.kind === 'infection'
@@ -63,7 +63,7 @@ export function ZombieBashingCard({
   } else {
     caption = 'Not final yet.'
   }
-
+
   // One marker per line: NFL's bash and maul lines are both 60, and two labels at one spot printed on top of each
   // other (and shared a React key). 2026-11-23.
   const markers = rules.bashingThreshold === rules.maulingThreshold

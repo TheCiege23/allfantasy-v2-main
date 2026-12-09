@@ -371,15 +371,19 @@ export function getLeagueDefaults(input: LeagueFoundationDefaultsInput): LeagueF
         bestBallTemplateSeats(sport)?.rounds ??
         null
       : null
-  const rounds = numericOr(canonicalDraftSettings?.rounds ?? bestBallRounds ?? resolution.draftDefaults.rounds_default, engineDraftType === 'auction' ? 15 : 15)
-  const timerSeconds = numericOr(canonicalDraftSettings?.timerSeconds ?? resolution.draftDefaults.timer_seconds_default, 90)
+  const zombieNfl = format === 'zombie' && sport === 'NFL'
+  const zombieRounds = zombieNfl
+    ? Object.values(resolution.roster.starterSlots).reduce((sum, count) => sum + count, resolution.roster.benchSlots)
+    : null
+  const rounds = numericOr(canonicalDraftSettings?.rounds ?? bestBallRounds ?? zombieRounds ?? resolution.draftDefaults.rounds_default, 15)
+  const timerSeconds = numericOr(canonicalDraftSettings?.timerSeconds ?? (zombieNfl ? 8 * 60 * 60 : resolution.draftDefaults.timer_seconds_default), 90)
   const playoff = resolution.playoffDefaults as unknown as Record<string, unknown>
   const scoring = resolution.scoring as unknown as Record<string, unknown>
   const roster = resolution.roster as unknown as Record<string, unknown>
   const waiverDefaults = resolution.waiverDefaults as unknown as Record<string, unknown>
   const scheduleDefaults = resolution.scheduleDefaults as unknown as Record<string, unknown>
   const canonicalRosterSettings = (canonicalSnapshot?.rosterSettings as Record<string, unknown> | undefined) ??
-    (sport === 'NCAAB' && format === 'zombie' ? {
+    ((sport === 'NCAAB' || sport === 'NFL') && format === 'zombie' ? {
       starter_slots: resolution.roster.starterSlots,
       rosterSlots: Object.values(resolution.roster.starterSlots).reduce((sum, count) => sum + count, 0),
       benchSlots: resolution.roster.benchSlots,

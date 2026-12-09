@@ -9,6 +9,7 @@ import { AlertTriangle, ArrowUpRight, Bomb, Crosshair, FlaskConical, Globe, Mess
 import { ZombieStatusBadge } from '@/app/zombie/components/ZombieStatusBadge'
 import { ZombieEventFeed } from '@/app/zombie/components/ZombieEventFeed'
 import { ZombieHordeBar } from '@/app/zombie/components/ZombieHordeBar'
+import { ZombieUseItem } from '@/components/zombie/ZombieUseItem'
 import { ZombieWhispererCard } from '@/app/zombie/components/ZombieWhispererCard'
 import { ZombieWinCards } from '@/app/zombie/components/ZombieWinCards'
 import { LeagueClipOverlayHost } from '@/components/league/LeagueClipOverlayHost'
@@ -70,7 +71,9 @@ export type Pack = {
     } | null
     teams: TeamRow[]
     coWhisperers?: Array<{ userId?: string | null; displayName: string | null; ambushesRemaining: number; isPubliclyRevealed: boolean }>
+    hordeTakeoverWeek?: number | null
     whispererRecord: {
+      selectionMode?: string | null
       userId?: string | null
       displayName: string
       ambushesRemaining: number
@@ -267,11 +270,12 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
       />
       <ZombieQuickAction
         href={`/zombie/${leagueId}/items`}
-        label={es ? 'Sueros y antídotos' : 'Serums & antidotes'}
+        label={es ? 'Inventario' : 'Armory'}
         icon={FlaskConical}
         kind="serum"
         data-testid="zombie-quick-serum"
       />
+      {my && z.hordeTakeoverWeek == null && <ZombieUseItem leagueId={leagueId} onChange={() => setRoleRefresh(n => n + 1)} />}
       {z.experienceMode !== 'simple' && (
         <>
         <ZombieQuickAction
@@ -356,6 +360,7 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
               <ZombieWhispererCard
                 revealed={whispererRevealed}
                 displayName={z.whispererRecord?.displayName}
+                selectionMode={z.whispererRecord?.selectionMode}
                 ambushesRemaining={z.whispererRecord?.ambushesRemaining ?? 0}
                 hordeSize={hordeCount}
               />
@@ -374,6 +379,7 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
           sceneThemeId={zombieThemeForLeague(data?.league?.backgroundTheme, leagueId)}
         />
 
+        {z.hordeTakeoverWeek != null && <p role="status" className="rounded-2xl border border-lime-300/30 bg-lime-400/10 p-4 text-sm text-lime-100"><strong>The Horde took over in Week {z.hordeTakeoverWeek}.</strong> Regular matchups continue. Serum awards have ended.</p>}
         <ZombieWinCards cards={data.winCards ?? []} />
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_0.9fr]">
@@ -524,7 +530,7 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
                 )}
                 {z.latestResolution?.requiresStatCorrection ? (
                   <div role="status" className="mt-4 rounded-2xl border border-amber-400/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
-                    Week {z.latestResolution.week ?? z.currentWeek} has a score correction under review. Role, item, and winnings changes remain on the original result until reconciliation is complete.
+                    Week {z.latestResolution.week ?? z.currentWeek} has a score correction under review. Role, item, and point changes remain on the original result until reconciliation is complete.
                   </div>
                 ) : null}
                 {z.latestResolution?.status ? (

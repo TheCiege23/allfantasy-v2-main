@@ -5133,3 +5133,9 @@ button.af-cm-ev-row:focus-visible { outline: 2px solid var(--accent-line); outli
   .af-cm [data-surface='drawer'] .af-cm-search-toggle > span { display: none; }
   .af-cm [data-surface='drawer'] .af-cm-search-toggle { min-width: 44px; }
 }
+
+.af-cm-bubble:has(> .af-cm-outbreak-report) {
+  width: min(100%, 44rem);
+  max-width: 100%;
+}
+.af-cm-outbreak-report { min-width: 0; white-space: normal; }

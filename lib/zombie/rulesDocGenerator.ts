@@ -121,11 +121,10 @@ function buildSections(
       'Weekly Win: symbolic weekly leader recognition.',
       'Season Award: symbolic season recognition.',
       'Ultimate Bonus: optional symbolic bonus.',
-      'All rewards are symbolic — no real money is involved.',
     ].join('\n')
   }
 
-  sectionWinnings += '\n\n2025 WEEKLY WINNINGS\nSurvivor beats Survivor: 2; Zombie: 4; Whisperer: 6.\nZombie beats Survivor or Whisperer: takes all accumulated winnings.\nZombie beats Zombie: takes the rounded-up winning margin, capped at the losing balance.\nWhisperer beats Survivor or Zombie: takes all accumulated winnings.\nBashings and maulings take all accumulated winnings; a Survivor also receives the normal win award.\nTies create no win award or transfer.'
+  sectionWinnings += '\n\n2025 WEEKLY OUTBREAK POINTS\nSurvivor beats Survivor: 2; Zombie: 4; Whisperer: 6.\nZombie beats Survivor or Whisperer: takes all accumulated Outbreak Points.\nZombie beats Zombie: takes the rounded-up winning margin, capped at the losing balance.\nWhisperer beats Survivor or Zombie: takes all accumulated Outbreak Points.\nBashings and maulings take all accumulated Outbreak Points; a Survivor also receives the normal win award.\nTies create no win award or transfer.'
 
   const sectionPaidVsFree =
     mode === 'paid'
@@ -135,9 +134,8 @@ function buildSections(
           'Winnings are distributed by the commissioner after verification.',
         ].join('\n')
       : [
-          'This is a FREE league. No real money is involved.',
-          `All winnings are tracked as ${freeCurrency} — symbolic rewards only.`,
-          'Gameplay mirrors paid mode for infections, items, and drama.',
+          'This is a free league.',
+          `Outbreak Points are tracked as ${freeCurrency}.`,
         ].join('\n')
 
   const sectionChimmy = [

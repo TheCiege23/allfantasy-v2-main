@@ -64,6 +64,7 @@ export async function GET() {
     { path: 'brackets', priority: '0.9', changefreq: 'weekly' },
     { path: 'world-cup', priority: '0.8', changefreq: 'weekly' },
     { path: 'discover/leagues', priority: '0.8', changefreq: 'daily' },
+    { path: 'zombie-league', priority: '0.7', changefreq: 'monthly' },
     { path: 'players', priority: '0.7', changefreq: 'daily' },
     { path: 'af-legacy', priority: '0.8', changefreq: 'weekly' },
     { path: 'trade-analyzer', priority: '0.8', changefreq: 'weekly' },

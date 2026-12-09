@@ -230,7 +230,7 @@ export async function escalateOwnerContacts() {
 export async function readSeasonOperations(leagueId: string, actor: string) {
   return combatTransaction(async tx => {
     const c = await context(tx, leagueId, actor, false), records = await tx.zombieOperationsRecord.findMany({ where: { scope: { in: [...new Set([c.scope, `l:${leagueId}`])] }, season: c.season }, orderBy: { createdAt: 'desc' }, take: 100 })
-    return { scope: c.scope, userId: actor, userNames: Object.fromEntries(c.users.map(u => [u.id, u.displayName || u.username])), season: c.season, canManage: c.owner === actor, denominator: object(c.universe?.settings).zombieGovernanceDenominator ?? 'votes_cast', teams: c.rosters.map(r => ({ id: r.id, leagueId: r.leagueId, userId: r.platformUserId })),
+    return { scope: c.scope, userId: actor, userNames: Object.fromEntries(c.users.map(u => [u.id, u.displayName || u.username])), season: c.season, canManage: c.owner === actor, isPaid: c.anchor.isPaid, denominator: object(c.universe?.settings).zombieGovernanceDenominator ?? 'votes_cast', teams: c.rosters.map(r => ({ id: r.id, leagueId: r.leagueId, userId: r.platformUserId })),
       records: records.filter(r => c.owner === actor || r.kind === 'proposal' || r.kind === 'accounting_close' || ((r.kind === 'ballot' || r.kind === 'acceptance' || r.kind === 'consent') && r.actorUserId === actor) || (r.kind === 'owner_contact' && object(r.payload).userId === actor))
         .map(r => ({ id: r.id, kind: r.kind, payload: r.kind === 'accounting_review' ? { hash: object(r.payload).hash, plan: object(r.payload).plan } : r.payload })) }
   })

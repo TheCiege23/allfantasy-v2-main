@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useZombieDmCommand } from '@/app/zombie/components/chimmy/useZombieDmCommand'
 
-const TYPES = ['Steal Winnings', 'Horde Boost', 'Intel Gather', 'Force Drop'] as const
+const TYPES = ['Steal Points', 'Horde Boost', 'Intel Gather', 'Force Drop'] as const
 
 export function AmbushConfirmationCard({
   leagueId,

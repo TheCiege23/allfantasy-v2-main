@@ -34,7 +34,7 @@ const PIPELINE_STEPS = [
   { id: 'bashing_mauling', label: 'Bashing & Mauling', icon: '🔥', description: 'Evaluate margin thresholds for combat events' },
   { id: 'serum_awards', label: 'Serum Awards', icon: '🧪', description: 'Award serums to qualifying survivors' },
   { id: 'weapon_awards', label: 'Weapon Awards', icon: '⚔️', description: 'Award weapons based on score thresholds' },
-  { id: 'winnings_transfer', label: 'Winnings Transfer', icon: '💰', description: 'Transfer pot shares / points based on outcomes' },
+  { id: 'winnings_transfer', label: 'Outbreak Points Transfer', icon: '🏅', description: 'Transfer points based on outcomes' },
   { id: 'status_changes', label: 'Status Changes', icon: '🔄', description: 'Apply all infection/revival status changes' },
   { id: 'animation_queue', label: 'Animation Queue', icon: '🎬', description: 'Queue event animations for the client' },
   { id: 'weekly_update', label: 'Weekly Update', icon: '📝', description: 'Generate and optionally post weekly report' },

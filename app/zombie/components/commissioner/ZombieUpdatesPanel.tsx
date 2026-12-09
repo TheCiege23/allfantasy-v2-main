@@ -2,14 +2,11 @@
 
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { SettingsSection, SettingsRow, Select, Input } from '@/app/league/[leagueId]/tabs/settings/components'
-
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+import { SettingsSection, SettingsRow, Input } from '@/app/league/[leagueId]/tabs/settings/components'
 
 export function ZombieUpdatesPanel({ leagueId, canEdit }: { leagueId: string; canEdit: boolean }) {
   const d = !canEdit
-  const [day, setDay] = useState('1')
-  const [hour, setHour] = useState('9')
+  const [isPaid, setIsPaid] = useState(false)
   const [autoPost, setAutoPost] = useState(true)
   const [approval, setApproval] = useState(false)
   const [incProj, setIncProj] = useState(true)
@@ -28,8 +25,7 @@ export function ZombieUpdatesPanel({ leagueId, canEdit }: { leagueId: string; ca
       .then((d: { league?: Record<string, unknown> } | null) => {
         const l = d?.league
         if (!l) return
-        if (typeof l.weeklyUpdateDay === 'number') setDay(String(l.weeklyUpdateDay))
-        if (typeof l.weeklyUpdateHour === 'number') setHour(String(l.weeklyUpdateHour))
+        setIsPaid(l.isPaid === true)
         if (typeof l.weeklyUpdateAutoPost === 'boolean') setAutoPost(l.weeklyUpdateAutoPost)
         if (typeof l.weeklyUpdateApproval === 'boolean') setApproval(l.weeklyUpdateApproval)
         if (typeof l.updateIncludeProjections === 'boolean') setIncProj(l.updateIncludeProjections)
@@ -50,12 +46,10 @@ export function ZombieUpdatesPanel({ leagueId, canEdit }: { leagueId: string; ca
       credentials: 'include',
       body: JSON.stringify({
         leagueId,
-        weeklyUpdateDay: parseInt(day, 10),
-        weeklyUpdateHour: parseInt(hour, 10),
         weeklyUpdateAutoPost: autoPost,
         weeklyUpdateApproval: approval,
         updateIncludeProjections: incProj,
-        updateIncludeMoney: incMoney,
+        ...(isPaid ? { updateIncludeMoney: incMoney } : {}),
         updateIncludeInventory: incInv,
         updateIncludeUniverse: incUni,
         updateIncludeDanger: incDanger,
@@ -146,31 +140,7 @@ export function ZombieUpdatesPanel({ leagueId, canEdit }: { leagueId: string; ca
       <div className="px-6 py-5">
         {tab === 'settings' && (
           <div className="space-y-5">
-            <SettingsSection id="zm-upd-sched" title="Weekly update schedule">
-              <SettingsRow
-                label="Update day"
-                control={
-                  <Select value={day} onChange={setDay} disabled={d}>
-                    {DAY_NAMES.map((name, i) => (
-                      <option key={i} value={String(i)}>{name}</option>
-                    ))}
-                  </Select>
-                }
-              />
-              <SettingsRow
-                label="Update hour (UTC)"
-                control={
-                  <Input
-                    type="number"
-                    min={0}
-                    max={23}
-                    value={hour}
-                    onChange={(e) => setHour(e.target.value)}
-                    disabled={d}
-                    className="w-24"
-                  />
-                }
-              />
+            <SettingsSection id="zm-upd-sched" title="Outbreak Report delivery">
               <SettingsRow
                 label="Auto-post after resolution"
                 control={
@@ -213,10 +183,10 @@ export function ZombieUpdatesPanel({ leagueId, canEdit }: { leagueId: string; ca
                 label="Universe movement projections"
                 control={<input type="checkbox" checked={incProj} onChange={(e) => setIncProj(e.target.checked)} disabled={d} />}
               />
-              <SettingsRow
-                label="Money / points report"
+              {isPaid && <SettingsRow
+                label="External weekly prize"
                 control={<input type="checkbox" checked={incMoney} onChange={(e) => setIncMoney(e.target.checked)} disabled={d} />}
-              />
+              />}
               <SettingsRow
                 label="Inventory snapshot"
                 control={<input type="checkbox" checked={incInv} onChange={(e) => setIncInv(e.target.checked)} disabled={d} />}
