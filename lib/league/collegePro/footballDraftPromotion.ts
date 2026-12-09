@@ -9,7 +9,7 @@ import { loadPairContext, readLeaguePair, teamsOf } from './leaguePair'
 import { COLLEGE_PRO_AFFILIATIONS_KEY, readCollegeAffiliations } from './affiliations'
 import { FOOTBALL_DRAFT_DECLARATIONS, readFootballDraftDeclarations } from './footballDraftDeclarations'
 import { parseStoredDraftPicks } from './pipeline'
-import { NFL_DRAFT_DECLARATIONS_CACHE } from '@/lib/devy/nflDraftDeclarationTracker'
+import { NFL_DRAFT_DECLARATIONS_CACHE, nflDraftDeclarationTrackerUrl } from '@/lib/devy/nflDraftDeclarationTracker'
 
 type Action = { type: 'declared' | 'undrafted'; athleteId: string; year: number } | { type: 'sync' }
 type Result = { ok: true; promoted: number; linked: number; declared: number; pending: string[] } | { ok: false; error: string }
@@ -102,7 +102,7 @@ export async function updateFootballDraftPromotions(proId: string, actorId: stri
     let declared = 0
     if (action.type === 'sync') for (const { data } of stored) {
       const tracker = data as { year?: number; source?: string; entries?: Array<{ athleteId: string; name: string; position: string }> } | null
-      if (!tracker?.source?.startsWith('https://www.nfl.com/news/') || !tracker.year || !Array.isArray(tracker.entries)) continue
+      if (!tracker?.year || tracker.source !== nflDraftDeclarationTrackerUrl(tracker.year) || !Array.isArray(tracker.entries)) continue
       for (const entry of tracker.entries) {
         if (collegeOwners.get(entry.athleteId)?.length !== 1 || (declarations[entry.athleteId]?.year ?? 0) >= tracker.year) continue
         declarations[entry.athleteId] = { year: tracker.year, name: entry.name, position: entry.position, status: 'declared', source: tracker.source }

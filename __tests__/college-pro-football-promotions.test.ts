@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFootballDraftDeclarations } from '@/lib/league/collegePro/footballDraftDeclarations'
+import { nflDraftDeclarationTrackerUrl } from '@/lib/devy/nflDraftDeclarationTracker'
 
 const { tx, sync, leagueRows, rosters, realPicks } = vi.hoisted(() => ({
   tx: {
@@ -130,7 +131,7 @@ describe('paired NFL draft roster moves', () => {
   })
 
   it('shows an NFL tracker declaration while its player still belongs to College', async () => {
-    const source = 'https://www.nfl.com/news/football-declarations'
+    const source = nflDraftDeclarationTrackerUrl(resultsYear + 1)
     tx.sportsDataCache.findMany.mockResolvedValue([
       { data: { year: resultsYear, picks: realPicks } },
       { data: { year: resultsYear + 1, source, entries: [{ athleteId: '102', name: 'Undrafted prospect', position: 'RB' }] } },

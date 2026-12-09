@@ -9,6 +9,11 @@ import { nflDeclarationDraftYear } from '@/lib/league/collegePro/footballDraftDe
 
 const DAY = 86_400_000
 export const NFL_DRAFT_DECLARATIONS_CACHE = 'nfl-draft-declarations:v1:'
+const TRACKER_ROOT = 'https://www.nfl.com/news/'
+
+export function nflDraftDeclarationTrackerUrl(year: number): string {
+  return `${TRACKER_ROOT}${year}-nfl-draft-underclassmen-tracker-which-college-football-players-intend-to-enter`
+}
 
 type Node = DefaultTreeAdapterMap['childNode']
 type Entry = { name: string; position: string; school: string }
@@ -48,7 +53,7 @@ export async function refreshNflDraftDeclarationTracker(now = new Date()) {
   const cached = await prisma.sportsDataCache.findUnique({ where: { cacheKey }, select: { data: true } })
   const fetchedAt = (cached?.data as { fetchedAt?: string } | null)?.fetchedAt
   if (fetchedAt && now.getTime() - Date.parse(fetchedAt) < DAY) return { skipped: 'within cadence' }
-  const source = `https://www.nfl.com/news/${year}-nfl-draft-underclassmen-tracker-which-college-football-players-intend-to-enter`
+  const source = nflDraftDeclarationTrackerUrl(year)
   const response = await fetch(source, { signal: AbortSignal.timeout(6000), redirect: 'error' })
   if (!response.ok) return { skipped: 'tracker unavailable' }
   const declarations = parseNflDraftDeclarationTracker(await response.text(), year)
