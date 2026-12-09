@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useRouter } from 'next/navigation'
+import { openTournamentHub } from '@/components/tournament/openTournamentHub'
 import type { PlayableSeasonSelection } from '@/lib/tournament/seasonBlueprint'
 import {
   buildSeasonFormatPreview,
@@ -56,7 +57,10 @@ export function SeasonFormatPreview({ initialSport, selection, allowSave, saved,
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Could not save the tournament plan.')
       if (saved) { setNotice(activate ? 'Tournament setup opened.' : 'Tournament plan saved.'); router.refresh() }
-      else router.push('/tournament-hub/' + result.tournamentId)
+      else {
+        if (typeof result.tournamentId !== 'string' || !result.tournamentId) throw new Error('The server did not return the saved tournament.')
+        openTournamentHub(result.tournamentId)
+      }
     } catch (error) { setError(error instanceof Error ? error.message : 'Could not save the tournament plan.') }
     finally { setSaving(false) }
   }

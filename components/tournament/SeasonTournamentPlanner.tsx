@@ -12,6 +12,7 @@ import { SeasonRulesPublication } from './SeasonRulesPublication'
 import { SeasonPlayingRulesEditor } from './SeasonPlayingRulesEditor'
 import { buildSeasonLeagueLayout } from '@/lib/tournament/seasonLeagueLayout'
 import { useRouter } from 'next/navigation'
+import { openTournamentHub } from '@/components/tournament/openTournamentHub'
 import { buildSeasonBlueprint, defaultKbiSeasonBlueprint, defaultSeasonBlueprint, defaultSeasonCompetition, seasonFieldShape, playableSeasonDefaults, withFishBowlSeasonPreset, type PlayableSeasonSelection, type SeasonBlueprint, type SavedSeasonBlueprint, type BlueprintStaffRole } from '@/lib/tournament/seasonBlueprint'
 
 import { isFullKingBuffaloField, KBI_FORMAT, seededRoomFieldSizes } from '@/lib/tournament/seasonKbi'
@@ -30,6 +31,7 @@ export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false, sele
   const [error, setError] = useState('')
   const [staffName, setStaffName] = useState('')
   const [staffRole, setStaffRole] = useState<BlueprintStaffRole>('viewer')
+  const [createdId, setCreatedId] = useState<string | null>(null)
   const [editing, setEditing] = useState(!saved)
   const canEdit = !saved || saved.canEditSettings
   const needsCalendar = !!saved && !saved.publication && !saved.config.rules
@@ -57,8 +59,9 @@ export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false, sele
   }
   const leagueLayout = plan ? buildSeasonLeagueLayout(plan.config) : []
   async function save() {
-    if (!plan || busy) return
+    if (!plan || busy || createdId) return
     setBusy(true); setError('')
+    let openingHub = false
     try {
       const response = await fetch('/api/tournament/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(saved ? { action: 'blueprint_update', tournamentId: saved.tournamentId, revision: saved.revision, config: plan.config } : { action: 'save_blueprint', config: plan.config }) })
@@ -67,9 +70,14 @@ export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false, sele
       if (saved) {
         setEditing(false)
         setNotice('Tournament rules saved.'); router.refresh()
-      } else { router.push('/tournament-hub/' + body.tournamentId) }
+      } else {
+        if (typeof body.tournamentId !== 'string' || !body.tournamentId) throw new Error('The server did not return the saved tournament.')
+        setCreatedId(body.tournamentId)
+        openingHub = true
+        openTournamentHub(body.tournamentId)
+      }
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save plan.') }
-    finally { setBusy(false) }
+    finally { if (!openingHub) setBusy(false) }
   }
   function cancelEditing() {
     if (!saved) return
@@ -190,7 +198,8 @@ export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false, sele
           </div>
         </fieldset>
         <p className="mt-4 text-sm text-slate-300">{config.mlbRoto ? 'Category totals accumulate within each round and reset after each redraft. Round roto points determine advancement and the champion. Ties use the published tournament draw.' : <>{kbi ? 'The qualifiers rank managers by win rate, points for and higher points against. The final ranks managers by total points, win rate and higher points against. ' : 'Stage points → ' } {!kbi && config.tiebreakers.map(t => t === 'wins' && config.competition ? 'win rate' : t.replaceAll('_', ' ')).join(' → ') + ' → '}{config.competition?.finalTiebreaker === 'frozen_draw' ? 'repeatable draw from the frozen field' : 'hold for commissioner review'}. {kbi ? ' Draft bye weeks have no scoring.' : config.competition && ' Matchup byes count for points and are excluded from win rate.'}</>}</p>
-        {canEdit && editing && <button className="af-btn mt-5 w-full" onClick={save} disabled={!plan || busy}>{busy ? 'Saving…' : saved ? 'Save rule changes' : 'Save tournament plan'}</button>}
+        {createdId && <a className="af-btn mt-5 w-full" href={'/tournament-hub/' + encodeURIComponent(createdId)}>Open Commissioner Hub</a>}
+        {canEdit && editing && !createdId && <button className="af-btn mt-5 w-full" onClick={save} disabled={!plan || busy}>{busy ? 'Saving…' : saved ? 'Save rule changes' : 'Save tournament plan'}</button>}
         {saved && editing && <button className="mt-3 min-h-11 w-full rounded-xl border border-white/20 px-4" onClick={cancelEditing} disabled={busy}>Cancel changes</button>}
       </section>
       <div className="min-w-0 space-y-6">

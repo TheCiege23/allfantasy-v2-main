@@ -95,7 +95,7 @@ export default async function TournamentHubIndex() {
             <h1>{es ? 'Tus torneos' : 'Your tournaments'}</h1>
             <p className="af-tourney-copy">{es ? 'Abre un torneo para ver tus inscripciones o administrarlo.' : 'Open a tournament to manage its leagues or check your entry.'}</p>
           </div>
-          <Link href="/tournament/create" className="af-btn"><Plus size={16} aria-hidden />{es ? 'Planear torneo' : 'Plan tournament'}</Link>
+          <a href="/tournament/create" className="af-btn"><Plus size={16} aria-hidden />{es ? 'Planear torneo' : 'Plan tournament'}</a>
         </header>
 
         <section aria-labelledby="tournament-managed">

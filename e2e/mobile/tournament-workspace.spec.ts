@@ -63,8 +63,10 @@ test('phone layout carries a new tournament from the directory through opening i
   const phase = page.waitForResponse(response => response.url().endsWith('/api/tournament/setup') && response.request().method() === 'POST', { timeout: 120_000 })
   await page.getByRole('button', { name: 'Save tournament plan' }).tap()
   const saved = await phase
-  expect(saved.ok(), await saved.text()).toBe(true)
-  const { tournamentId } = await saved.json() as { tournamentId: string }
+  expect(saved.status()).toBe(201)
+  const { id: tournamentId } = await prisma.tournamentShell.findFirstOrThrow({
+    where: { commissionerId: ownerId, name }, select: { id: true },
+  })
   await navigation(page).toHaveURL('/tournament-hub/' + tournamentId)
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
   await fits(page)
@@ -114,13 +116,13 @@ test('phone layout carries a new tournament from the directory through opening i
 
   for (const width of [390, 768, 1440]) {
     await page.setViewportSize({ width, height: 850 })
-    await page.reload()
+    await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('link', { name: 'Open league: ' + league.name })).toBeVisible()
     await fits(page)
   }
   await page.setViewportSize({ width: 390, height: 844 })
   await Promise.all([
-    page.waitForURL('**/league/' + league.leagueId, { timeout: 180_000 }),
+    page.waitForURL('**/league/' + league.leagueId, { waitUntil: 'domcontentloaded', timeout: 180_000 }),
     page.getByRole('link', { name: 'Open league: ' + league.name }).tap({ timeout: 180_000 }),
   ])
   await navigation(page.getByText(league.name, { exact: true }).first()).toBeVisible()

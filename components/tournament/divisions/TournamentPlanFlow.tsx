@@ -7,7 +7,7 @@
  */
 import { useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { openTournamentHub } from '@/components/tournament/openTournamentHub'
 import { SeasonTournamentPlanner } from '@/components/tournament/SeasonTournamentPlanner'
 import type { PlayableSeasonSelection } from '@/lib/tournament/seasonBlueprint'
 import { SeasonFormatPreview } from '@/components/tournament/SeasonFormatPreview'
@@ -38,7 +38,6 @@ function StepHeader({ title, sub, onBack, right }: { title: string; sub: string;
 }
 
 export function TournamentPlanFlow() {
-  const router = useRouter()
   const [selection, setSelection] = useState<PlayableSeasonSelection>()
   const [step, setStep] = useState<Step>('format')
   const [format, setFormat] = useState<TournamentFormatId>('divisions')
@@ -76,8 +75,9 @@ export function TournamentPlanFlow() {
       })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || 'Could not save the tournament plan.')
+      if (typeof body.tournamentId !== 'string' || !body.tournamentId) throw new Error('The server did not return the saved tournament.')
       setCreated(true)
-      router.push('/tournament-hub/' + body.tournamentId)
+      openTournamentHub(body.tournamentId)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save the tournament plan.')
       setSaving(false)

@@ -4,6 +4,7 @@ import { defaultSeasonRules } from '@/lib/tournament/seasonRules'
 import { SeasonTournamentPlanner } from '@/components/tournament/SeasonTournamentPlanner'
 import { buildSeasonBlueprint, defaultKbiSeasonBlueprint, defaultSeasonBlueprint, type SavedSeasonBlueprint } from '@/lib/tournament/seasonBlueprint'
 const nav = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }))
+vi.mock('@/components/tournament/openTournamentHub', () => ({ openTournamentHub: nav.push }))
 vi.mock('next/navigation', () => ({ useRouter: () => nav }))
 const savedPlan = (overrides: Partial<SavedSeasonBlueprint> = {}): SavedSeasonBlueprint => ({
   ...buildSeasonBlueprint({ ...defaultSeasonBlueprint(), name: 'NBA Cup' }),
@@ -54,7 +55,7 @@ describe('tournament planner interface', () => {
     render(<SeasonTournamentPlanner />)
     fireEvent.change(screen.getByLabelText('Tournament name'), { target: { value: 'NBA Cup' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save tournament plan' }))
-    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/tournament-hub/saved'))
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('saved'))
     expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string).config.name).toBe('NBA Cup')
   })
   it('takes a newly saved plan without a calendar to the editor', () => {
