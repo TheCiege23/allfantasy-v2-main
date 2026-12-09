@@ -1,4 +1,5 @@
 import 'server-only'
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 
 /**
@@ -60,44 +61,40 @@ export async function getChatUnread(userId: string | null | undefined): Promise<
 
     if (memberships.length === 0) return EMPTY
 
+    // Carry each membership's read watermark into one indexed message read.
+    const watermarks = Prisma.join(memberships.map(({ threadId, lastReadAt, isMuted }) =>
+      Prisma.sql`(${threadId}::text, ${(lastReadAt ?? new Date(0)).toISOString()}::timestamp, ${isMuted}::boolean)`))
+    const counts = await prisma.$queryRaw<Array<{ threadId: string; total: bigint; mentions: bigint }>>(Prisma.sql`
+      SELECT membership."threadId",
+             COUNT(*) AS total,
+             COUNT(*) FILTER (WHERE NOT membership."isMuted" AND ${userId} = ANY(message."mentionedUserIds")) AS mentions
+      FROM (VALUES ${watermarks}) AS membership("threadId", "readAt", "isMuted")
+      JOIN platform_chat_messages AS message
+        ON message."threadId" = membership."threadId" AND message."createdAt" > membership."readAt"
+      WHERE message."senderUserId" <> ${userId}
+        AND (NOT message."isPrivate" OR message."visibleToUserId" = ${userId})
+      GROUP BY membership."threadId"
+    `)
+    const countByThread = new Map(counts.map((count) => [count.threadId, count]))
+
     let total = 0
     let mentions = 0
     let mutedUnread = 0
     const byThreadType = { dm: 0, group: 0 }
 
-    /*
-     * One query per thread rather than one clever query over all of them: the
-     * read watermark differs per thread, so a single query would need a CASE
-     * over every membership. Bounded by the take above, and these are indexed on
-     * (threadId, createdAt).
-     */
-    for (const m of memberships) {
-      const newerThan = m.lastReadAt ?? new Date(0)
-
-      const where = {
-        threadId: m.threadId,
-        createdAt: { gt: newerThan },
-        /* Never your own, and never a private row addressed to somebody else. */
-        senderUserId: { not: userId },
-        OR: [{ isPrivate: false }, { isPrivate: true, visibleToUserId: userId }],
-      }
-
-      const count = await prisma.platformChatMessage.count({ where }).catch(() => 0)
-      if (count === 0) continue
-
-      if (m.isMuted) {
+    for (const membership of memberships) {
+      const counts = countByThread.get(membership.threadId)
+      if (!counts) continue
+      const count = Number(counts.total)
+      if (membership.isMuted) {
         mutedUnread += count
         continue
       }
 
       total += count
-      const kind = m.thread?.threadType
+      mentions += Number(counts.mentions)
+      const kind = membership.thread?.threadType
       if (kind === 'dm' || kind === 'group') byThreadType[kind] += count
-
-      const mentioned = await prisma.platformChatMessage
-        .count({ where: { ...where, mentionedUserIds: { has: userId } } })
-        .catch(() => 0)
-      mentions += mentioned
     }
 
     return { total, mentions, mutedUnread, byThreadType }
