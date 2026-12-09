@@ -204,6 +204,8 @@ export async function resolvePairedHalf(
       userId: string
       teamFor: (member: { role: string; platform: string; leagueId: string }) => string | null
       fantraxTeamId?: (member: { role: string; platform: string; leagueId: string }) => string | null
+      /** League IDs from the reciprocal league-wide pair, verified by the caller. */
+      pairedLeagueIds?: { pro: string; college: string }
     }
   },
 ): Promise<PairedHalf | null> {
@@ -307,7 +309,13 @@ export async function resolvePairedHalf(
        * The League row that mirrors this snapshot, so the side is clickable.
        * Null is fine — the panel still names the league, it just does not link.
        */
-      const mirror = snap
+      const pairedLeagueId = role === 'pro' || role === 'college' ? viewer?.pairedLeagueIds?.[role] : undefined
+      const mirror = snap && pairedLeagueId
+        ? await prisma.league.findFirst({
+            where: { id: pairedLeagueId, platform: 'fantrax', platformLeagueId: snap.id },
+            select: { id: true },
+          })
+        : snap
         ? await prisma.league.findFirst({
             where: { platform: 'fantrax', userId: ownerUserId, OR: [{ id: member.leagueId }, { platformLeagueId: snap.id }, ...(snap.sourceLeagueId ? [{ platformLeagueId: snap.sourceLeagueId }] : [])] },
             select: { id: true },

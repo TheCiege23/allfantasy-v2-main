@@ -264,7 +264,10 @@ export async function loadPairContext(leagueId: string, userId: string): Promise
   let collegeKey = collegeClaims.size === 1 ? [...collegeClaims][0] : null
   if (proKey && !collegeKey) {
     const mapped = map[proKey]
-    if (mapped && (collegeClaims.size === 0 || collegeClaims.has(mapped))) collegeKey = mapped
+    const eligible = collegeTeams.keyed.filter(({ key }) =>
+      affiliations[key] === proKey && (collegeClaims.size === 0 || collegeClaims.has(key)),
+    )
+    collegeKey = eligible.some(({ key }) => key === mapped) ? mapped : eligible.length === 1 ? eligible[0]!.key : null
   }
   if (collegeKey && !proKey) {
     const mapped = affiliations[collegeKey]
@@ -297,10 +300,10 @@ export async function resolveCollegeProPair(
   const own = await resolvePairedHalf(leagueId, userId, opts).catch(() => null)
   if (own) {
     await healLeaguePair(own, userId).catch(() => undefined)
-    if (!opts.collegeTeamKey) return own
+    if (!opts.collegeTeamKey && own.sides.every((side) => side.leagueId)) return own
   }
   const ctx = await loadPairContext(leagueId, userId)
-  if (!ctx || (!opts.collegeTeamKey && ctx.pair.linkedByUserId === userId)) return null
+  if (!ctx) return opts.collegeTeamKey ? null : own
   if (opts.collegeTeamKey && !collegeTeamChoices(ctx, userId).some(({ key }) => key === opts.collegeTeamKey)) return null
   if (!ctx.proKey && !ctx.collegeKey && !ctx.owners.some((owner) => owner.userId === userId)) return null
 
@@ -318,6 +321,7 @@ export async function resolveCollegeProPair(
     ...opts,
     viewer: {
       userId, teamFor,
+      pairedLeagueIds: { pro: ctx.pro.id, college: ctx.college.id },
       fantraxTeamId: (member) => member.role === 'pro' ? ctx.proKey : opts.collegeTeamKey ?? ctx.collegeKey,
     },
   }).catch(() => null)

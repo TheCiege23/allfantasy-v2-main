@@ -751,3 +751,33 @@ describe('resolving the other half from a league', () => {
     expect(out?.self?.avatarUrl).toBeNull()
   })
 })
+
+it('resolves verified cross-owner Fantrax imports by their exact mirror and snapshot IDs', async () => {
+  leagueFindUnique.mockResolvedValue({ id: 'af-pro', platform: 'fantrax', platformLeagueId: 'fx-pro' })
+  memberFindFirst.mockResolvedValue({
+    role: 'pro',
+    link: { id: 'pair', name: 'Road to Glory', members: [
+      { id: 'pro-member', role: 'pro', platform: 'fantrax', leagueId: 'fx-pro' },
+      { id: 'college-member', role: 'college', platform: 'fantrax', leagueId: 'fx-college' },
+    ] },
+  })
+  fantraxFindUnique.mockImplementation(async ({ where }) => ({ id: where.id, userTeam: 'Importer team', roster: [] }))
+  leagueFindFirst.mockImplementation(async ({ where }) =>
+    where.id && where.platformLeagueId ? { id: where.id } : where.platformLeagueId === 'fx-pro' ? { id: 'af-pro' } : null,
+  )
+
+  const pair = await resolvePairedHalf('af-pro', USER, {
+    includeOperationalSummary: false,
+    viewer: {
+      userId: USER,
+      teamFor: () => null,
+      pairedLeagueIds: { pro: 'af-pro', college: 'af-college' },
+    },
+  })
+
+  expect(pair?.sides.map((side) => side.leagueId)).toEqual(['af-pro', 'af-college'])
+  expect(leagueFindFirst).toHaveBeenCalledWith({
+    where: { id: 'af-college', platform: 'fantrax', platformLeagueId: 'fx-college' },
+    select: { id: true },
+  })
+})
