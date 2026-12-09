@@ -89,7 +89,7 @@ export async function loadPortfolioTeam(l: NamedLeague, userId: string, horizon:
   }
   const outStarters = injuryPlayers.filter(p => p.starter && !p.stale && /^(?:out|o|ir|injured reserve|doubtful|suspended)$/i.test(p.status))
   metrics.push({ key: 'injuries', label: 'Reported unavailable starters', value: injuries?.coverage.sourceAvailable && !injuries.feedStale ? outStarters.length : null,
-    detail: injuryPlayers.length ? injuryPlayers.map(p => p.name + ': ' + p.status + (p.stale ? ' (stale report)' : '') + ', ' + (p.reportedAt ?? 'date unknown')).join('; ') : 'No matched reports returned. This does not mean all players are healthy.' })
+    detail: outStarters.length ? outStarters.map(p => p.name + ': ' + p.status + (p.stale ? ' (stale report)' : '') + ', ' + (p.reportedAt ?? 'date unknown')).join('; ') : 'No current reports mark a starter unavailable.' })
   if (injuries?.feedStale) gaps.push('The injury feed is stale; absence of a report is not evidence of availability.')
   if (!injuries?.coverage.sourceAvailable) gaps.push('Injury report coverage is unavailable for this sport.')
   if (injuryPlayers.some(p => p.stale)) gaps.push('Some injury reports are stale.')

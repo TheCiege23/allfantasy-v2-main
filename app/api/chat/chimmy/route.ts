@@ -10,6 +10,7 @@ import { CHIMMY_CURRENT_REQUEST_POLICY, markEarlierImageTurns } from '@/lib/chim
 import { priorConversationTurns } from '@/lib/chimmy-chat/conversation-context'
 import { prepareChimmyDecisionAnswer } from '@/lib/chimmy/decisionAnswerService'
 import { preparePortfolioTurn } from '@/lib/chimmy/portfolio/service'
+import { isPostWinPickupQuestion, postWinPickupRequest } from '@/lib/chimmy/postWinPickupIntent'
 import { readPortfolioEvidence, readPortfolioState } from '@/lib/chimmy/portfolio/types'
 import { portfolioEnvelope, persistPortfolioAnswer } from '@/lib/chimmy/portfolio/delivery'
 import { renderPortfolioAnswer } from '@/lib/chimmy/portfolio/render'
@@ -1426,23 +1427,25 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
   const conversation = markEarlierImageTurns(priorConversationTurns(parsedConversation, message, MAX_CONVERSATION_CONTEXT_TURNS))
   const imageFile = imageValidation.file
   // References from the client are re-authorized against current memberships on every turn.
-  const portfolioTurn = !hasImage ? await preparePortfolioTurn({ userId, question: message,
+  const priorPickupQuestion = [...conversation].reverse().find(turn => turn.role === 'user' && isPostWinPickupQuestion(turn.content))?.content
+  const postWinPickup = postWinPickupRequest(message, priorPickupQuestion)
+  const portfolioTurn = !postWinPickup && !hasImage ? await preparePortfolioTurn({ userId, question: message,
     selectedLeagueId: leagueId, previous: readPortfolioState(formData.get('portfolioState')),
     refresh: formData.get('portfolioRefresh') === 'true' }) : null
   const portfolioReport = portfolioTurn?.kind === 'report' ? portfolioTurn.evidence : null
   if (portfolioTurn?.kind === 'action') { leagueId = portfolioTurn.leagueId; message = portfolioTurn.question }
 
-  const publicSportsEvent = !hasImage && !portfolioTurn && !teamId && !insightType && !/trade|waiver|lineup/.test(source?.toLowerCase() ?? '')
+  const publicSportsEvent = !postWinPickup && !hasImage && !portfolioTurn && !teamId && !insightType && !/trade|waiver|lineup/.test(source?.toLowerCase() ?? '')
     ? getPublicSportsEvent(message)
     : null
   const initialIntent = classifyPecrIntent(message)
-  const leagueGroundingRequired = !portfolioReport && requiresLeagueGrounding({
+  const leagueGroundingRequired = !portfolioReport && (postWinPickup || requiresLeagueGrounding({
     message,
     intent: initialIntent,
     source,
     teamId: teamId ?? undefined,
     insightType,
-  }) && !publicSportsEvent
+  })) && !publicSportsEvent
 
   let accessibleLeaguesForUser: Array<{ id: string; teams: Array<{ ownerName: string; teamName: string }> }> = []
   if (leagueGroundingRequired && !leagueId) {
@@ -1672,6 +1675,19 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     explicitConversationId,
   })
   const sessionId = String(rawSessionId ?? `${userId}-${Date.now()}`)
+  if (postWinPickup && leagueSnapshot && userId) {
+    const { buildPostWinPickupAnswer } = await import('@/lib/chimmy/postWinPickupAdvice')
+    const locale = resolveLanguage(req.cookies.get('af_lang')?.value)
+    const answer = await buildPostWinPickupAnswer(leagueSnapshot.id, userId, locale, new Date(), postWinPickup.sourceWeek).catch(() => null) ??
+      (locale === 'es' ? 'No pude cargar la evidencia del enfrentamiento. Dime a quién le ganaste y qué jugadores puedes elegir.' :
+        'I could not load the matchup evidence. Tell me who you beat and which players you can take.')
+    await Promise.allSettled([
+      appendChatHistory({ conversationId, role: 'user', content: submittedMessage, userId, leagueId: leagueSnapshot.id }),
+      appendChatHistory({ conversationId, role: 'assistant', content: answer, userId, leagueId: leagueSnapshot.id,
+        meta: { display: { cost: 0, mode: selectedAssistantMode } } }),
+    ])
+    return NextResponse.json({ response: answer, result: answer, source: 'chimmy_post_win_pickup', sessionId })
+  }
   if (portfolioReport?.status === 'blocked') {
     question.tools.push('get_my_rosters')
     await persistPortfolioAnswer({ userId, conversationId, question: submittedMessage, evidence: portfolioReport, mode: selectedAssistantMode, cost: 0 })

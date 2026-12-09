@@ -106,6 +106,7 @@ export type WireMatchup = {
   roster_id: number
   matchup_id: number | null
   points?: number | null
+  players?: string[] | null
   players_points?: Record<string, number> | null
 }
 export type WireLeagueUser = { user_id: string; display_name?: string | null; metadata?: { team_name?: string | null } | null }

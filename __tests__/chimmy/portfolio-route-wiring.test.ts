@@ -7,7 +7,7 @@ describe('portfolio route billing and scope boundaries', () => {
     const at = route.indexOf('const portfolioTurn =')
     expect(at).toBeGreaterThan(route.indexOf('const verifiedAuth = await requireAgeConfirmedUser()'))
     expect(at).toBeLessThan(route.indexOf('const leagueGroundingRequired ='))
-    expect(route).toContain('!portfolioReport && requiresLeagueGrounding(')
+    expect(route).toContain('!portfolioReport && (postWinPickup || requiresLeagueGrounding(')
   })
   it('returns a blocked report before either token or allowance consumption', () => {
     const at = route.indexOf("if (portfolioReport?.status === 'blocked')")

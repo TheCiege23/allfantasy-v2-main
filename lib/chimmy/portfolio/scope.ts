@@ -1,4 +1,5 @@
 import { readPortfolioState, type PortfolioHorizon, type PortfolioIntent, type PortfolioState } from './types'
+import { isPostWinPickupQuestion } from '@/lib/chimmy/postWinPickupIntent'
 
 type PortfolioRequest = {
   intent: PortfolioIntent
@@ -12,6 +13,7 @@ type PortfolioRequest = {
 
 /** Shared intent vocabulary, independent of provider and answer style. */
 export function portfolioRequest(question: string, previous?: PortfolioState | null): PortfolioRequest | null {
+  if (isPostWinPickupQuestion(question)) return null
   const q = question.toLowerCase().replace(/[’]/g, "'")
   const across = /\b(?:across|all|every|my|of my)\s+(?:of\s+)?(?:my\s+)?(?:leagues|teams|rosters)\b|\bwhich\s+(?:of\s+my\s+)?(?:leagues?|teams?|rosters?)\b|\bhow\s+many\s+(?:of\s+my\s+)?(?:teams|leagues)\b|\bmy\s+(?:strongest|weakest|best|most complete)\s+(?:team|roster)\b/.test(q)
   const comparison = /\b(?:compare|rank|complete|completeness|balanced|balance|strongest|weakest|best|better|depth|rate|review)\b/.test(q)
