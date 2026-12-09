@@ -3091,6 +3091,7 @@ button.af-ch-os-chip {
    They had no styles, so dark mode drew white text in a white browser box and the dues amount
    disappeared (seen 2026-12-05 on /e2e/season-total-renew-wording). Theme colours, a 44px target. */
 .af-ch-rollover-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.af-ch-waiver-budget input,
 .af-ch-rollover-field input,
 .af-ch-rollover-field select {
   min-height: 44px;
