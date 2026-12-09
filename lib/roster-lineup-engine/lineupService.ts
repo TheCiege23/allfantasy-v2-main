@@ -530,7 +530,7 @@ async function runRosterLineupWithEngine(
     source: input.source,
     beforePlayerData: before,
     afterPlayerData: input.nextPlayerData,
-    metadata: { week: input.week, season: input.season },
+    metadata: { week: input.week, season: input.season, ...(input.source === 'user_save' ? { starterIds: lineupPlayerIds(input.nextPlayerData, 'starters') } : {}) },
   })
 
   const lockCtx = await resolveFullLineupLockContext({

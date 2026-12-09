@@ -20,6 +20,8 @@ import { multiTeamManagersSupported, readAllowMultiTeamManagers } from '@/lib/le
 import { canAccessReservedSurvivorLeague, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import type { Prisma } from '@prisma/client'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
+import { FORMER_MANAGER_RELEASE_ACTION } from '@/lib/inactive-manager/formerManagerProfile'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 
 /** Drafts whose seat labels follow a claim or a release: not yet started, under way, or paused. */
@@ -238,6 +240,18 @@ export async function assignLeagueSeat(
   // Another claim may have committed after the ownership read. Never overwrite it.
   if (claimed.count !== 1) return { ok: false, code: 'ROSTER_TAKEN', message: 'That team is already claimed.' }
 
+  if (native && !alreadyHeld && isSeatPlaceholderUserId(previousOwner)) {
+    const automation = { path: ['source'], equals: 'chimmy_autopilot' }
+    await tx.waiverClaim.updateMany({
+      where: { leagueId, rosterId, status: 'pending', metadata: automation },
+      data: { status: 'cancelled', processedAt: new Date(), resultMessage: 'The team has a new manager.' },
+    })
+    await tx.afLeagueTrade.updateMany({
+      where: { leagueId, proposerRosterId: rosterId, status: 'pending', metadata: automation },
+      data: { status: 'cancelled', cancelledAt: new Date() },
+    })
+  }
+
   // A native open team takes its manager's name; an imported team keeps the name its league gave it.
   const teamName = wasOpenTeam || !team?.teamName ? `${name}'s Team` : team.teamName
   if (team) {
@@ -362,7 +376,7 @@ export async function releaseLeagueSeat(
   const { leagueId, rosterId } = args
   const [league, roster] = await Promise.all([
     tx.league.findUnique({ where: { id: leagueId }, select: { platform: true, userId: true } }),
-    tx.roster.findFirst({ where: { id: rosterId, leagueId }, select: { id: true, platformUserId: true, playerData: true } }),
+    tx.roster.findFirst({ where: { id: rosterId, leagueId }, select: { id: true, platformUserId: true, managerUserId: true, playerData: true } }),
   ])
   if (!league || !roster) return { ok: false, code: 'ROSTER_NOT_FOUND' }
 
@@ -377,8 +391,8 @@ export async function releaseLeagueSeat(
     select: { id: true, platformUserId: true, claimedByUserId: true },
   })
 
-  await tx.roster.update({
-    where: { id: rosterId },
+  const released = await tx.roster.updateMany({
+    where: { id: rosterId, leagueId, platformUserId: roster.platformUserId, managerUserId: roster.managerUserId },
     data: {
       platformUserId: vacantId,
       managerUserId: null,
@@ -392,6 +406,7 @@ export async function releaseLeagueSeat(
         : {}),
     },
   })
+  if (released.count !== 1) return { ok: false, code: 'ROSTER_NOT_FOUND' }
   if (team) {
     await tx.leagueTeam.update({
       where: { id: team.id },
@@ -419,6 +434,14 @@ export async function releaseLeagueSeat(
       })
       await tx.draftSession.update({ where: { id: draft.id }, data: { slotOrder: order as Prisma.InputJsonValue } })
     }
+  }
+
+  const formerManager = roster.managerUserId ?? team?.claimedByUserId ?? previousOwner
+  if (native && formerManager && !isSeatPlaceholderUserId(formerManager)) {
+    await tx.leagueAuditLog.create({ data: {
+      leagueId, entityType: 'roster', entityId: rosterId,
+      actionType: FORMER_MANAGER_RELEASE_ACTION, metadata: { managerUserId: formerManager },
+    } })
   }
 
   if (previousOwner) {

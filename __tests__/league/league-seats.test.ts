@@ -40,6 +40,7 @@ function matches(row: Row, where: Row | undefined): boolean {
 function table(rows: Row[]) {
   return {
     rows,
+    create: async ({ data }: { data: Row }) => { const row = { ...data }; rows.push(row); return row },
     findUnique: async ({ where }: { where: Row }) => rows.find((r) => matches(r, where)) ?? null,
     findFirst: async ({ where }: { where?: Row }) => rows.find((r) => matches(r, where)) ?? null,
     findMany: async ({ where }: { where?: Row } = {}) => rows.filter((r) => matches(r, where)),
@@ -104,6 +105,9 @@ function nativeLeague() {
     leagueEntrySlot: table([1, 2, 3, 4].map((n) => ({ id: `s${n}`, leagueId: 'L', slotNumber: n, rosterId: `r${n}`, status: n === 1 ? 'FILLED' : 'OPEN' }))),
     redraftLeagueMember: table([{ leagueId: 'L', userId: 'commish', role: 'COMMISSIONER', teamNumber: 1 }]),
     draftSession: table([]),
+    leagueAuditLog: table([]),
+    waiverClaim: table([]),
+    afLeagueTrade: table([]),
     redraftRoster: table([
       { id: 'rr1', leagueId: 'L', seasonId: 'S', ownerId: 'commish', ownerName: 'Commish' },
       ...[2, 3, 4].map((n) => ({ id: `rr${n}`, leagueId: 'L', seasonId: 'S', ownerId: `open-slot-L-${n}`, ownerName: `Open Team ${n}` })),

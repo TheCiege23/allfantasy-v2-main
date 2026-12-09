@@ -99,7 +99,7 @@ type LeagueCtx = {
 }
 
 async function loadLeague(leagueId: string): Promise<LeagueCtx> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, leagueType: true, leagueVariant: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, leagueType: true, leagueVariant: true, season: true } })
   const teams = await chimmyTradeTeams(leagueId)
   const rows = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, redraftRosterId: true, playerData: true } })
   const redraftIds = rows.map((r) => r.redraftRosterId).filter((id): id is string => Boolean(id))
@@ -115,7 +115,7 @@ async function loadLeague(leagueId: string): Promise<LeagueCtx> {
   const seasonId = [...rosters.values()].find((r) => r.seasonId)?.seasonId ?? null
   const season = seasonId ? await prisma.redraftSeason.findFirst({ where: { id: seasonId, leagueId }, select: { id: true, sport: true, season: true } }) : null
   return {
-    managed: readManagedLineups(league?.settings),
+    managed: readManagedLineups(league?.settings, league?.season),
     teams,
     rosters,
     season: season ? { id: season.id, sport: season.sport, season: season.season ?? null } : null,
@@ -172,7 +172,7 @@ export async function runAutopilotLeagueTradeAnswers(opts?: { now?: Date; deadli
       result.offers += 1
       const chimmyId = trade.receiverRosterId
       const entry = ctx.managed[chimmyId]
-      const profile = resolveManagerProfile({ rosterId: chimmyId, style: entry?.autopilot?.style, savedPersonality: entry?.autopilot?.personality })
+      const profile = resolveManagerProfile({ rosterId: chimmyId, style: entry?.autopilot?.style, savedPersonality: entry?.autopilot?.personality, formerManagerHistory: entry?.autopilot?.formerManagerHistory })
       const participants = [...new Set([trade.proposerRosterId, trade.receiverRosterId, ...trade.items.flatMap((i) => [i.fromRosterId, i.toRosterId])])]
       const multiTeam = participants.length > 2
 

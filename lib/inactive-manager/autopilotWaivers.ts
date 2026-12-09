@@ -159,6 +159,7 @@ export function autopilotFaabBid(args: {
   allowZero: boolean
   /** An upgrade pickup is optional, so it only ever bids the least the league allows. */
   minimumOnly?: boolean
+  formerMedianBid?: number | null
 }): number | null | 'unaffordable' {
   if (!args.faab) return null
   const remaining = Math.max(0, Math.floor(args.remaining ?? 0))
@@ -166,7 +167,11 @@ export function autopilotFaabBid(args: {
   if (remaining < floor) return 'unaffordable'
   if (args.minimumOnly) return floor
   const budget = args.budget != null && args.budget > 0 ? args.budget : remaining
-  return Math.min(remaining, Math.max(floor, Math.round(budget * AUTOPILOT_FAAB_SHARE[args.style])))
+  const learned = args.formerMedianBid
+  const bid = learned != null && Number.isFinite(learned) && learned >= 0
+    ? Math.min(Math.round(learned), Math.floor(budget * 0.15))
+    : Math.round(budget * AUTOPILOT_FAAB_SHARE[args.style])
+  return Math.min(remaining, Math.max(floor, bid))
 }
 
 /**
