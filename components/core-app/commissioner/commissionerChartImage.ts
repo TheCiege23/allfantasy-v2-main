@@ -129,3 +129,59 @@ export function renderCommissionerChartSvg(title: string, layout: ChartImageLayo
   })
   return new XMLSerializer().serializeToString(svg)
 }
+
+/** Export the displayed plot with its default light palette and a slide-friendly caption. */
+export function renderVisibleChartSvg(title: string, plot: SVGSVGElement) {
+  const ns = 'http://www.w3.org/2000/svg'
+  const width = Number(plot.getAttribute('width'))
+  const height = Number(plot.getAttribute('height'))
+  const svg = document.createElementNS(ns, 'svg')
+  svg.setAttribute('width', String(width))
+  svg.setAttribute('height', String(height + 44))
+  svg.setAttribute('viewBox', '0 0 ' + width + ' ' + (height + 44))
+  const background = document.createElementNS(ns, 'rect')
+  background.setAttribute('width', '100%')
+  background.setAttribute('height', '100%')
+  background.setAttribute('fill', '#ffffff')
+  const label = document.createElementNS(ns, 'text')
+  label.setAttribute('x', '16')
+  label.setAttribute('y', '30')
+  label.setAttribute('fill', '#172b46')
+  label.setAttribute('font-family', 'system-ui, sans-serif')
+  label.setAttribute('font-size', '19')
+  label.setAttribute('font-weight', '700')
+  label.textContent = title
+  const chart = plot.cloneNode(true) as SVGSVGElement
+  chart.setAttribute('y', '44')
+  // Presentation programs can import ordinary SVG fill and stroke values.
+  chart.querySelectorAll('[fill], [stroke]').forEach((node) => {
+    for (const attribute of ['fill', 'stroke']) {
+      const fallback = node.getAttribute(attribute)?.match(/^var\(--af-ch-plot-[a-z]+, (#[0-9a-f]{6})\)$/i)?.[1]
+      if (fallback) node.setAttribute(attribute, fallback)
+    }
+  })
+  chart.querySelectorAll('[tabindex]').forEach((node) => {
+    node.removeAttribute('tabindex')
+    node.removeAttribute('role')
+  })
+  svg.append(background, label, chart)
+  return new XMLSerializer().serializeToString(svg)
+}
+
+export async function rasterizeChartSvg(svg: string) {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+  try {
+    const picture = new Image()
+    picture.src = url
+    await picture.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = picture.naturalWidth * 2
+    canvas.height = picture.naturalHeight * 2
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Chart image unavailable')
+    context.drawImage(picture, 0, 0, canvas.width, canvas.height)
+    return canvas
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
