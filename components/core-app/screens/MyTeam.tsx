@@ -37,6 +37,7 @@ import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 import { clubAbbr } from '@/components/core-app/boards/PlayerFace'
 import { initialsFor } from '@/lib/draft-room/classify-avatar-source'
+import { leagueWorkspaceHref } from '@/lib/league/league-workspace-navigation'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { PROJECTION_PROVIDER_LABEL } from '@/lib/core-app/projectionProvider'
@@ -2079,7 +2080,7 @@ export function MyTeam({ data, collegeRoster, rosterOnly = false, pirate = false
           <span>Move to the bench. Free a roster spot first if your bench is full.</span>
         </div>)}
         {data.league.sourceLink ? <a href={data.league.sourceLink.href} target="_blank" rel="noopener noreferrer">Open lineup in {platform} ↗</a>
-          : <Link href={`/league/${encodeURIComponent(data.league.id)}?tab=roster`}>Manage roster</Link>}
+          : isNativePlatform(data.league.platform) ? <Link href={leagueWorkspaceHref(data.league.id) + '?view=roster'}>Manage roster</Link> : null}
       </aside> : null}
       <MyTeamGuide
         head={guideHead}
