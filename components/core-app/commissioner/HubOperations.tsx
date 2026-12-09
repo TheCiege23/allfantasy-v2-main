@@ -183,6 +183,13 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
   const specialty = data.specialty
   return <>
     {!data.groups.length && <p>{data.developmentLeague ? 'Link related Devy or Campus to Canton leagues to manage their prospect transitions together.' : 'Connect leagues to see their open commissioner work here.'}</p>}
+    {data.deadlines?.length > 0 && <section aria-label="Upcoming deadlines in connected leagues" className="af-ch-follow-up">
+      <h4>Upcoming across leagues</h4>
+      <ul className="af-ch-signal-list">{data.deadlines.map((deadline) => <li key={deadline.id}>
+        <Link href={deadline.href}>{deadline.title}</Link>
+        <span>{deadline.league} · <time dateTime={deadline.at}>{new Date(deadline.at).toLocaleString(getAppIntlLocale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}</time></span>
+      </li>)}</ul>
+    </section>}
     <p><Link href="/commissioner-os/networks">Manage league groups</Link></p>
     {data.groups.map((group) => <section key={group.key}><h4>{group.label}</h4>
       <div className="af-ch-heatmap" role="region" aria-label={group.label} tabIndex={0}>
@@ -254,10 +261,11 @@ function Parity({ data, busy, act, selectReplay }: { data: Panels['parity']; bus
   const closed = decision?.state === 'poll' && !!decision.pollClosesAt && Date.parse(decision.pollClosesAt) <= Date.now()
   const advice = data.recommendation
   const replay = data.scoringReplay
+  const changes = replay?.teams.filter((team) => team.before !== team.after).sort((a, b) => Math.abs(b.before - b.after) - Math.abs(a.before - a.after)) ?? []
   const canOffer = (offer: { id: string; targetSeason: number } | null | undefined) => offer &&
     !['waiting', 'poll'].includes(decision?.state ?? '') && decision?.id !== offer.id
   return <>
-    {decision && <p role="status">{decision.state === 'applied' && decision.label !== 'League median game' ? 'Scoring change applied.' : DECISIONS[decision.state]} {decision.pollClosesAt && decision.state === 'poll' ? 'Voting closes ' + new Date(decision.pollClosesAt).toLocaleString(getAppIntlLocale()) + '.' : ''}</p>}
+    {decision && <p className="af-ch-signal" data-tone={decision.state === 'poll' ? 'warn' : undefined} role="status">{decision.state === 'applied' && decision.label !== 'League median game' ? 'Scoring change applied.' : DECISIONS[decision.state]} {decision.pollClosesAt && decision.state === 'poll' ? 'Voting closes ' + new Date(decision.pollClosesAt).toLocaleString(getAppIntlLocale()) + '.' : ''}</p>}
     {decision && closed && data.canDecide && !decision.canRecover && <button type="button" className="af-btn" disabled={busy} onClick={() => act('finishParity', decision.id)}>Process closed vote</button>}
     {decision?.canRecover && <button type="button" className="af-btn" disabled={busy} onClick={() => act('recoverParity', decision.id)}>Take over this proposal</button>}
     {advice && canOffer(advice) ? <>
@@ -289,6 +297,11 @@ function Parity({ data, busy, act, selectReplay }: { data: Panels['parity']; bus
       {replay.changedGames.length > 0 && <details><summary>See changed matchups</summary><ul>
         {replay.changedGames.map((game, index) => <li key={game.week + ':' + index}>Week {game.week} · {game.homeName} vs {game.awayName} · {game.before.join('–')} → {game.after.join('–')}</li>)}
       </ul></details>}
+      {changes.length > 0 && <ul className="af-ch-signal-list" aria-label="Largest changes in projected standings">
+        {changes.slice(0, 3).map((team) => <li key={team.team}>
+          <strong>{team.name}</strong><span>{team.before > team.after ? 'Gains' : 'Drops'} {Math.abs(team.before - team.after)} {Math.abs(team.before - team.after) === 1 ? 'place' : 'places'} · Rank {team.before} → {team.after}</span>
+        </li>)}
+      </ul>}
       {replay.teams.length > 0 && <details><summary>See standings changes</summary><ul>
         {replay.teams.map((team) => <li key={team.team}>{team.name} · Rank {team.before} → {team.after} · {team.change > 0 ? '+' : ''}{team.change} {replay.rule.kind === 'roto' ? 'points per category' : 'win percentage points'}</li>)}
       </ul></details>}

@@ -84,6 +84,8 @@ export type StudioView = {
   phase: StoryWindow['phase']
   teams: Record<string, string>
   hooks: WeeklyHooks
+  preview: StoryHook | null
+  autoPostPaused: boolean
   settings: Omit<StorylineSettings, 'enabledByUserId'> & { enabledByYou: boolean }
 }
 
@@ -93,14 +95,21 @@ export async function readStudioView(leagueId: string, viewerUserId: string, lan
   const { league, data } = loaded
   const settings = readStorylineSettings(league.settings)
   const { enabledByUserId, ...rest } = settings
+  const phase = data.window?.phase ?? (data.week == null ? 'offseason' : 'weekly')
+  const hooks = buildWeeklyHooks(data, lang)
+  const since = Math.max(settings.offseasonAutoPostAt ? Date.parse(settings.offseasonAutoPostAt) : 0, Date.now() - 3 * 86_400_000)
+  const preview = phase === 'offseason' ? hooks.league.find((candidate) => candidate.event?.significant && candidate.event.at >= since
+    && !settings.posted[offseasonStoryKey(candidate.event.key)]) ?? hooks.league[0] ?? null : topHook(hooks)
   return {
     native: isNativePlatform(league.platform),
     platform: String(league.platform ?? ''),
     season: data.season,
     week: data.week,
-    phase: data.window?.phase ?? (data.week == null ? 'offseason' : 'weekly'),
+    phase,
     teams: Object.fromEntries([...data.teams].map(([k, t]) => [k, t.name])),
-    hooks: buildWeeklyHooks(data, lang),
+    hooks,
+    preview,
+    autoPostPaused: isAutoPostSweepDisabled(),
     settings: { ...rest, enabledByYou: enabledByUserId === viewerUserId },
   }
 }

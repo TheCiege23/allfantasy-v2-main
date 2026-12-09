@@ -3104,3 +3104,68 @@ button.af-ch-os-chip {
 .af-ch-office-plot figcaption { min-height: 1.75rem; font-size: 0.78rem; color: var(--text); }
 .af-ch-office-point { cursor: pointer; }
 .af-ch-office-point:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+
+.af-ch-agenda {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--surface2, var(--surface));
+  color: var(--text);
+}
+.af-ch-agenda h2 { margin: 0; font-size: 0.82rem; color: var(--muted); }
+.af-ch-agenda p { margin: 0; }
+.af-ch-agenda-next,
+.af-ch-agenda li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  align-items: baseline;
+}
+.af-ch-agenda ol { list-style: none; display: grid; gap: 0.6rem; margin: 0.4rem 0; padding: 0; }
+.af-ch-agenda time, .af-ch-agenda li span { color: var(--muted); font-size: 0.85rem; }
+.af-ch-agenda summary, .af-ch-export summary {
+  width: fit-content;
+  min-height: 44px;
+  padding: 0.72rem 0.3rem 0.65rem 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.af-ch-export { margin-top: 0.2rem; }
+.af-ch-export .af-ch-visual-actions { margin: 0 0 0.5rem; }
+.af-ch-health-readout > p:first-child { display: flex; align-items: baseline; gap: 0.45rem; }
+.af-ch-health-readout strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.af-ch-health-readout strong span { color: var(--muted); font-size: 0.8rem; }
+.af-ch-signal {
+  padding: 0.45rem 0.55rem;
+  border-inline-start: 2px solid var(--accent);
+  background: var(--surface, var(--surface2));
+  border-radius: 0.25rem;
+}
+.af-ch-signal[data-tone='warn'] { border-inline-start-color: var(--warn); }
+.af-ch-follow-up { padding: 0.5rem 0; }
+.af-ch-follow-up h4 { margin: 0 0 0.35rem; }
+.af-ch-signal-list { display: grid; gap: 0.45rem; list-style: none; margin: 0.45rem 0; padding: 0; }
+.af-ch-signal-list li { display: grid; gap: 0.15rem; min-width: 0; padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
+.af-ch-signal-list li > span { color: var(--muted); font-size: 0.82rem; }
+.af-core .afh-hero.af-ch-compact-hero[data-kind="league"],
+.af-core .afh-hero.af-ch-compact-hero[data-kind="league"] .afh-hero-body { min-height: 0; }
+.af-core .afh-hero.af-ch-compact-hero[data-kind="league"] .afh-hero-body { padding: 0.75rem 1rem; gap: 0.55rem; }
+.af-core .afh-hero.af-ch-compact-hero[data-kind="league"] .afh-seal { width: 48px; height: 48px; top: 0.6rem; right: 0.7rem; }
+@media (max-width: 720px) {
+  .af-core .af-ch.afh > .af-ch-agenda { order: 1; }
+  .af-core .af-ch.afh > .af-ch-back-row { order: 0; }
+}
+.af-ch-format-facts { grid-column: 1 / -1; padding: 0.6rem 0.85rem; border: 1px solid var(--line); border-radius: 0.8rem; }
+.af-ch-format-facts summary { cursor: pointer; min-height: 2.75rem; align-content: center; color: var(--accent); }
+
+.af-ch-tasks-section .af-ch-section-head h2 { font-size: 1.15rem; font-weight: 750; color: var(--text); letter-spacing: normal; text-transform: none; }
+.af-ch-task-copy { min-width: 0; }
+@media (min-width: 721px) {
+  .af-ch-tasks-section .af-ch-tasks { grid-template-columns: minmax(0, 1fr); }
+  .af-ch-tasks-section .af-ch-task { display: grid; grid-template-columns: minmax(6.5rem, auto) minmax(0, 1fr) auto; align-items: center; }
+  .af-ch-tasks-section .af-ch-task-action { justify-self: end; }
+}

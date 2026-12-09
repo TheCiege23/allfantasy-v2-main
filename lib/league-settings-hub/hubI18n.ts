@@ -1260,6 +1260,7 @@ const ES: Record<string, string> = {
   'managers need you': 'mánagers te necesitan',
   // The Commissioner Hub's "this week" list and its four sections (2026-12-05, simplify plan Phase 3).
   'This week': 'Esta semana',
+  'Needs you now': 'Te necesita ahora',
   '1 thing this week': '1 cosa esta semana',
   'things this week': 'cosas esta semana',
   and: 'y',

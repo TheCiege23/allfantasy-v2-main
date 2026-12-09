@@ -14,11 +14,12 @@ const h = vi.hoisted(() => ({
   canPost: vi.fn(),
   commissionerRefusal: vi.fn(),
   postRecap: vi.fn(),
+  chatPost: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: h.session }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
-vi.mock('@/lib/prisma', () => ({ prisma: {} }))
+vi.mock('@/lib/prisma', () => ({ prisma: { leagueChatMessage: { findUnique: h.chatPost } } }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueAccess: h.access }))
 vi.mock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct: h.canPost, commissionerAccessResponse: h.commissionerRefusal }))
 vi.mock('@/lib/season-recap/seasonRecapService', () => ({ getSeasonRecap: h.recap, postSeasonRecapToChat: h.postRecap }))
@@ -36,17 +37,27 @@ beforeEach(() => {
   h.access.mockResolvedValue({ isMember: true })
   h.canPost.mockResolvedValue(false)
   h.commissionerRefusal.mockResolvedValue(null)
+  h.chatPost.mockResolvedValue(null)
 })
 
 describe('season-history: the written recap', () => {
   it('GET ?view=recap returns the writeup view for this viewer and language', async () => {
     h.recap.mockResolvedValue({ recap: { season: 2026 }, stored: true })
     h.view.mockResolvedValue({ writeup: null, isCommissioner: true, entitled: false, upgradePath: '/pricing' })
+    h.chatPost.mockResolvedValueOnce({ createdAt: new Date('2026-12-08T21:00:00Z') })
     const res = await GET(new Request(`https://allfantasy.test/api/league/${LEAGUE}/season-history?season=2026&view=recap&lang=es`), ctx)
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ stored: true, writeup: { isCommissioner: true, entitled: false }, canPostToChat: false })
+    expect(await res.json()).toMatchObject({ stored: true, writeup: { isCommissioner: true, entitled: false }, canPostToChat: false, chatPostedAt: '2026-12-08T21:00:00.000Z' })
     expect(h.canPost).toHaveBeenCalledWith(LEAGUE, 'usr-route-802', 'chat')
     expect(h.view).toHaveBeenCalledWith(LEAGUE, 2026, { season: 2026 }, 'usr-route-802', 'es')
+  })
+
+  it('serves a recap when the chat receipt is unavailable', async () => {
+    h.recap.mockResolvedValue({ recap: { season: 2026 }, stored: true })
+    h.chatPost.mockRejectedValueOnce(new Error('Chat lookup unavailable'))
+    const res = await GET(new Request(`https://allfantasy.test/api/league/${LEAGUE}/season-history?season=2026&view=recap`), ctx)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ stored: true, chatPostedAt: null })
   })
 
   it('POST by a commissioner without the plan is a 402 with the upgrade path', async () => {

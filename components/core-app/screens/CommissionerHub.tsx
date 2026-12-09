@@ -74,7 +74,8 @@ import { hubCopy, hubDateLocale } from '@/lib/core-app/commissionerHubCopy'
 import { HubFold } from '@/components/core-app/commissioner/HubFold'
 import { HubFoldOpener } from '@/components/core-app/commissioner/HubFoldOpener'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
-import { commissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
+import { commissionerAgendaData, commissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
+import { CommissionerAgenda } from '@/components/core-app/commissioner/CommissionerAgenda'
 
 /**
  * Screen 38a·9 — Commissioner Hub, the per-league commissioner cockpit.
@@ -139,6 +140,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
           <h1 className="af-display af-ch-title">{t('Commissioner')}</h1>
         </header>
 
+
         <div className="af-ch-blocked">
           <span className="af-ch-blocked-mark" aria-hidden>
             ⚑
@@ -176,19 +178,8 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
   const activity = depthOpen ? loadActivityCharts(data.grant, now, language) : null
   const platformName = platformLabel(league.platform)
   const quiet = data.quietManagers
-  /*
-   * 2026-11-14: the headline is the answer — how many things need you — where it was the league's name over
-   * a paragraph listing everything the page holds. The count is the task cards' own (the "Needs you" tile
-   * it replaces read the same number), so the headline and the cards under it cannot disagree.
-   */
-  const taskCount = data.tasks.cards.length + data.tasks.overflow.length
-  const headline = unread
-    ? t('This league hasn’t synced yet')
-    : taskCount === 0
-      ? t('Nothing needs you right now')
-      : t(taskCount === 1 ? '1 thing needs you' : `${taskCount} things need you`)
-  /* The tiles the headline and the lines under them already say: "Needs you" and "Claimed teams". */
-  const shownTiles = tiles.filter((tile) => tile.key !== 'needs-you' && tile.key !== 'claimed')
+  /* The queue, deadline, and claim status have their own places on the page. */
+  const shownTiles = tiles.filter((tile) => tile.key !== 'needs-you' && tile.key !== 'claimed' && tile.key !== 'deadline')
 
   return (
     <div className="af-ch afh" data-format="all" data-testid="commissioner-league-hub">
@@ -209,7 +200,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
             <span className="afh-badge" aria-hidden>
               ⚑
             </span>
-            <h1 data-testid="commissioner-headline">{headline}</h1>
+            <h1 data-testid="commissioner-headline">{league.name}</h1>
             <span className="af-ch-role af-label" data-role={role}>
               {role === 'commissioner' ? t('Commissioner') : t('Co-commissioner')}
             </span>
@@ -229,6 +220,26 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         {/* "Send @everyone" moved to "More tools" at the foot (2026-12-05): not the first thing a commissioner needs. */}
       </header>
 
+      {/*
+        ⚠ THE BANNER IS THE POINT, NOT DECORATION. Without it a league nobody has
+        ever synced renders calm tiles — "0 unclaimed", "0 waiting on you", a
+        healthy-looking screen assembled entirely out of the absence of data.
+      */}
+      {unread ? (
+        <div className="af-ch-unread">
+          <span className="af-label">{t('Not measured yet')}</span>
+          <p>
+            {t(
+              'This league has never synced, so nothing below has been checked. An empty task list here means we have not looked — not that the league is quiet.',
+            )}
+          </p>
+        </div>
+      ) : null}
+
+      <TaskCards data={data} language={language} recommendations={<HubOperations key={league.id + ':parity'} leagueId={league.id} panel="parity" />} />
+      <CommissionerAgenda events={commissionerAgendaData(data)} language={language} />
+
+
       {depth && !depth.unlocked ? (
         <CoreDepthLock
           access={depth}
@@ -241,7 +252,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
 
       {/* ── Cockpit (item 1) — the tiles, carried by the key-art band ─────── */}
       <section
-        className="afh-hero"
+        className="afh-hero af-ch-compact-hero"
         data-kind="league"
         data-art={art.video ? 'loop' : 'still'}
         aria-label={t(`${league.name} right now`)}
@@ -281,28 +292,10 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
 
       <HubNav omit={lineups ? [] : ['ch-lineups']} language={language} />
 
-      {/*
-        ⚠ THE BANNER IS THE POINT, NOT DECORATION. Without it a league nobody has
-        ever synced renders calm tiles — "0 unclaimed", "0 waiting on you", a
-        healthy-looking screen assembled entirely out of the absence of data.
-      */}
-      {unread ? (
-        <div className="af-ch-unread">
-          <span className="af-label">{t('Not measured yet')}</span>
-          <p>
-            {t(
-              'This league has never synced, so nothing below has been checked. An empty task list here means we have not looked — not that the league is quiet.',
-            )}
-          </p>
-        </div>
-      ) : null}
-
       {league.native && data.role === 'commissioner' ? <div id="ch-rollover"><RolloverWizard leagueId={league.id} /></div> : null}
       {/* A private league's "Ask to join" requests from Find a League; renders nothing when there are none to show. */}
       {league.native && data.role === 'commissioner' ? <JoinRequestsCard leagueId={league.id} /> : null}
 
-      {/* ── 1 · Urgent work (items 1, 10) ──────────────────────────────── */}
-      <TaskCards data={data} language={language} recommendations={<HubOperations key={league.id + ':parity'} leagueId={league.id} panel="parity" />} />
       {depthOpen && !unread && <CommissionerSnapshot key={league.id} leagueId={league.id} {...commissionerSnapshotData(data, now)} />}
       {/*
         ── EVERYTHING BELOW "NEEDS YOU NOW" IS FOLDED, IN FIVE GROUPS ──────────────────────────────

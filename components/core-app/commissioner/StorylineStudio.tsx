@@ -7,6 +7,7 @@ import { coreLang } from '@/lib/core-app/messages/coreLocale'
 import { postWithTokenConfirm } from '@/lib/tokens/clientTokenConfirm'
 import { formatForPlatform, formatWeekForPlatform } from '@/lib/storyline-studio/copyFormat'
 import { studioCopy, WEEKDAY_NAMES } from '@/lib/storyline-studio/studioCopy'
+import { storylineWeekKey } from '@/lib/storyline-studio/storylineSettings'
 import type { StoryHook } from '@/lib/storyline-studio/types'
 
 /**
@@ -45,6 +46,8 @@ type View =
         league: StoryHook[]
       }
       settings: Settings
+      preview?: StoryHook | null
+      autoPostPaused?: boolean
     }
 
 function browserTimeZone(): string {
@@ -71,11 +74,13 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
   const [message, setMessage] = useState<string | null>(null)
   const [copiedWeek, setCopiedWeek] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [justPosted, setJustPosted] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
     setError(null)
     setCopiedWeek(false)
+    setJustPosted(null)
     fetch(`${endpoint}?lang=${lang}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => {
         const body = (await res.json().catch(() => null)) as View | { error?: string } | null
@@ -170,6 +175,15 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
   const matchupStories = view.hooks.byMatchup.filter(({ hooks }) => hooks.length > 0)
   const empty = matchupStories.length === 0 && view.hooks.league.length === 0
   const canPoll = view.hooks.byMatchup.some(({ matchup }) => Boolean(matchup.matchupId))
+  const preview = view.preview
+  const posted = preview && Object.values(s.posted).filter((row) => row.hookId === preview.id)
+    .sort((a, b) => b.at.localeCompare(a.at))[0]
+  const weekPosted = view.week != null && s.posted[storylineWeekKey(view.season, view.week)]
+  const delivery = posted || (preview && justPosted === preview.id) ? 'Posted to league chat'
+    : view.autoPostPaused ? 'Automatic posting paused'
+      : offseason && s.offseasonAutoPostAt && preview?.event?.significant && preview.event.at >= Date.parse(s.offseasonAutoPostAt)
+        && preview.event.at >= Date.now() - 3 * 86_400_000 ? 'Automatic posting enabled for this move'
+        : !offseason && s.autoPost && !weekPosted ? 'Weekly auto-post scheduled' : 'Ready to review'
 
   return (
     <div className="af-ss" data-testid="storyline-studio">
@@ -177,6 +191,17 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
         {t('Stories from your league’s results, roster moves, and player news.')}
       </p>
 
+      {preview && <article className="af-ch-agenda" aria-label="Storyline preview">
+        <strong>{t(delivery)}</strong>
+        <p>{preview.text}</p>
+        {preview.event && <time dateTime={new Date(preview.event.at).toISOString()}>{new Date(preview.event.at).toLocaleDateString(lang)}</time>}
+        {!offseason && delivery === 'Weekly auto-post scheduled' && <p>
+          {WEEKDAY_NAMES[lang][s.weekday]} · {String(s.hour).padStart(2, '0')}:00 · {s.timeZone.replaceAll('_', ' ')}
+        </p>}
+        {posted && <time dateTime={posted.at}>{new Date(posted.at).toLocaleString(lang)}</time>}
+        {delivery === 'Posted to league chat' && <Link href={'/league/' + encodeURIComponent(leagueId) + '?view=league_chat'}>{t('Open league chat')}</Link>}
+      </article>}
+      <p><Link href={'/league/' + encodeURIComponent(leagueId) + '?view=history'}>{t('View season recaps')}</Link></p>
       <details>
         <summary className="af-ch-recipe-label">{t('Posting settings')}</summary>
         <ul className="af-ch-recipe-list">
@@ -272,7 +297,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
             {view.teams[matchup.a] ?? '—'} <span className="af-ss-vs">vs</span> {view.teams[matchup.b] ?? '—'}
           </h5>
           {hooks.map((h) => (
-            <HookCard key={lang + ':' + h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} />
+            <HookCard key={lang + ':' + h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} onPosted={setJustPosted} />
           ))}
         </section>
       ))}
@@ -281,7 +306,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
         <section className="af-ss-matchup">
           <h5 className="af-ss-matchup-title">{t('League-wide')}</h5>
           {view.hooks.league.map((h) => (
-            <HookCard key={lang + ':' + h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} />
+            <HookCard key={lang + ':' + h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} onPosted={setJustPosted} />
           ))}
         </section>
       ) : null}
@@ -295,12 +320,14 @@ function HookCard({
   native,
   platform,
   lang,
+  onPosted,
 }: {
   hook: StoryHook
   leagueId: string
   native: boolean
   platform: string
   lang: 'en' | 'es'
+  onPosted: (id: string) => void
 }) {
   const t = (english: string) => studioCopy(english, lang)
   const [text, setText] = useState(hook.text)
@@ -360,7 +387,10 @@ function HookCard({
         credentials: 'same-origin',
         body: JSON.stringify({ action: 'post', hookId: hook.id, text, lang }),
       })
-      if (res.ok) setDone((d) => ({ ...d, posted: true }))
+      if (res.ok) {
+        setDone((d) => ({ ...d, posted: true }))
+        onPosted(hook.id)
+      }
       else setNote(t('Could not post.'))
     } finally {
       setState('idle')

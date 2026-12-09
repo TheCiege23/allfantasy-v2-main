@@ -117,8 +117,10 @@ function TaskCardView({ card, language }: { card: TaskCard; language: string }) 
         <span className="af-label af-ch-task-source">{t(SOURCE_LABEL[card.source])}</span>
         {card.due ? <span className="af-ch-task-due af-num">{t(card.due)}</span> : null}
       </div>
-      <p className="af-ch-task-title">{t(card.title)}</p>
-      <p className="af-ch-task-detail">{t(card.detail)}</p>
+      <div className="af-ch-task-copy">
+        <p className="af-ch-task-title">{t(card.title)}</p>
+        <p className="af-ch-task-detail">{t(card.detail)}</p>
+      </div>
       {card.action ? <HubAnchor link={card.action} className="af-btn af-ch-task-action" language={language} /> : null}
     </li>
   )
@@ -133,6 +135,7 @@ const PHONE_VISIBLE_TASKS = 3
 export function TaskCards({ data, language = 'en', recommendations }: { data: CommissionerHubData; language?: string; recommendations?: import('react').ReactNode }) {
   const t = (english: string | null | undefined) => hubCopy(english, language)
   const { cards, overflow } = data.tasks
+  const taskCount = cards.length + overflow.length
   /*
    * ⚠ CARDS 4–6 ARE RENDERED TWICE, ONE COPY PER WIDTH. Desktop keeps them in the grid; a phone
    * shows them inside the "more" disclosure instead. A server component cannot move nodes by
@@ -146,7 +149,7 @@ export function TaskCards({ data, language = 'en', recommendations }: { data: Co
     <HubSection
       id="ch-tasks"
       title={t('Needs you now')}
-      note={cards.length > 0 ? t('Most urgent first') : t('Nothing outstanding')}
+      note={taskCount > 0 ? t(taskCount === 1 ? '1 thing needs you' : `${taskCount} things need you`) : t(data.unread ? 'This league hasn’t synced yet' : 'Nothing outstanding')}
       className={data.dynasty ? 'af-ch-tasks-section af-ch-dyn' : 'af-ch-tasks-section'}
     >
       {cards.length > 0 ? (
@@ -314,6 +317,8 @@ export function MemberActivity({ data, language = 'en' }: { data: CommissionerHu
 // ── Calendar (item 3) ───────────────────────────────────────────────────────
 
 const KIND_GLYPH: Record<CalendarEvent['kind'], string> = {
+  lineup: '◷',
+  keeper: '◇',
   draft: '◎',
   waivers: '◷',
   trade_deadline: '⇄',

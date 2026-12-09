@@ -259,10 +259,11 @@ describe('the Commissioner Hub follows en → es → en', () => {
 
     rerender(view('es'))
     expect(screen.getByRole('link', { name: '← Todas las ligas que diriges' })).toBeTruthy()
-    // The headline is the answer now (2026-11-14); a never-synced league says so. The league's own name stays, above it.
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Esta liga aún no se ha sincronizado')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Dynasty Dragons')
+    expect(screen.getByText('Esta liga aún no se ha sincronizado')).toBeTruthy()
     expect(screen.getByText(/Core · Comisionado · Dynasty Dragons/)).toBeTruthy()
     expect(screen.getByText('Te necesita ahora')).toBeTruthy() // HubSections, a server section
+    expect(screen.getByRole('region', { name: 'Fechas límite de la liga' })).toBeTruthy()
     expect(screen.getByText('Aún sin medir')).toBeTruthy()
     expect(screen.getByText(/3 equipos aún no están conectados/)).toBeTruthy()
     expect(screen.getByRole('navigation', { name: 'Secciones del centro del comisionado' })).toBeTruthy()

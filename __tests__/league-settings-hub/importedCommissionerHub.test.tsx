@@ -68,12 +68,13 @@ describe('an imported league gets a Commissioner Hub tab when the league page br
     expect(screen.queryByTestId('league-settings-hub-tab-hub')).toBeNull()
   })
 
-  it('with them: the extras, then the league’s tabs as rows that switch tabs in place', () => {
+  it('leads with Needs you and keeps league tabs that switch in place', () => {
     const onOpenTab = vi.fn()
     render(<LeagueSettingsHubView data={makeData('Sleeper')} cb={cb({ onOpenTab })} initialTab="hub" slots={{ importedCommish: <div data-testid="extras" /> }} />)
     const hub = screen.getByTestId('league-settings-hub-commissioner')
     expect(hub.getAttribute('data-layout')).toBe('imported')
-    expect(hub.firstElementChild?.getAttribute('data-testid')).toBe('extras')
+    expect(hub.firstElementChild?.id).toBe('af-lsh-needs')
+    expect(hub.contains(screen.getByTestId('extras'))).toBe(true)
     fireEvent.click(screen.getByTestId('hub-tool-trades'))
     expect(onOpenTab).toHaveBeenCalledWith('trades')
     // No native editors: nothing on the host's rules opens here.
@@ -160,8 +161,10 @@ describe('the league page', () => {
     // Commissioner OS for the owner, native or imported.
     expect(src.match(/\.\.\.\(isOwner \? \{ commissionerOs: <CommissionerOsRow leagueId=\{leagueId\} \/> \} : \{\}\)/g)?.length).toBe(2)
   })
-  it('native leagues show the undo card first on the Commissioner Hub', () => {
+  it('native leagues show the undo card after Needs you', () => {
     render(<LeagueSettingsHubView data={makeData(null)} cb={cb()} initialTab="hub" slots={{ nativeUndo: <div data-testid="native-undo" /> }} />)
-    expect(screen.getByTestId('league-settings-hub-commissioner').firstElementChild?.getAttribute('data-testid')).toBe('native-undo')
+    const hub = screen.getByTestId('league-settings-hub-commissioner')
+    expect(hub.firstElementChild?.id).toBe('af-lsh-needs')
+    expect(hub.contains(screen.getByTestId('native-undo'))).toBe(true)
   })
 })

@@ -59,15 +59,37 @@ export async function readCommissionerRotoGrid(leagueId: string) {
   }
   const complete = [...standings].filter(([, teams]) => teams.size === rosters.length).sort(([a], [b]) => a - b)
   if (!complete.length) return null
-  const ranked = rankRotisserieTeams(rosters.map(({ id }) => ({
-    id, stats: accumulateTeamTotals(complete.flatMap(([, period]) => period.get(id) ? [period.get(id)!] : [])),
-  })), categories)
+  const rankPeriods = (periods: typeof complete) =>
+    rankRotisserieTeams(rosters.map(({ id }) => ({
+      id, stats: accumulateTeamTotals(periods.map(([, period]) => period.get(id)!)),
+    })), categories)
+  const ranked = rankPeriods(complete)
+  const previous = complete.length > 1 ? rankPeriods(complete.slice(0, -1)) : null
+  const rankOf = (id: string, standings: typeof ranked) => {
+    const total = standings.get(id)!.total
+    return 1 + [...standings.values()].filter((other) => other.total > total).length
+  }
   return { source: 'allfantasy' as const, season: season.season, through: complete.at(-1)![0], periods: complete.length,
+    priorPeriod: complete.at(-2)?.[0] ?? null,
     categories: categories.map(({ id, label }) => ({ id, label })),
-    rows: rosters.map(({ id, teamName }) => ({
-      id, name: teamName || 'Team', total: ranked.get(id)!.total,
-      scores: categories.map(({ id: category }) => ranked.get(id)!.categories[category]!.points),
-    })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)) }
+    rows: rosters.map(({ id, teamName }) => {
+      const current = ranked.get(id)!
+      const gaps = categories.flatMap((category) => {
+        if (category.computation.kind !== 'sum') return []
+        const value = current.categories[category.id]?.value
+        if (value == null) return []
+        const ahead = [...ranked.values()].flatMap((other) => {
+          const target = other.categories[category.id]?.value
+          if (target == null) return []
+          const gap = category.direction === 'higher' ? target - value : value - target
+          return gap > 0 ? [gap] : []
+        })
+        return ahead.length ? [{ label: category.label, toTie: Math.min(...ahead) }] : []
+      })
+      return { id, name: teamName || 'Team', total: current.total, rank: rankOf(id, ranked),
+        priorRank: previous ? rankOf(id, previous) : null, gaps,
+        scores: categories.map(({ id: category }) => current.categories[category]!.points) }
+    }).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)) }
 }
 
 async function readProviderRoto(league: { id: string; platform: string | null; sport: string | null; season: number | null; platformLeagueId: string | null }) {

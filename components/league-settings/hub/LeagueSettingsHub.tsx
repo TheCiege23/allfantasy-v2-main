@@ -56,6 +56,7 @@ import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
+import type { CalendarEvent } from '@/lib/core-app/commissioner/calendar'
 import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
 import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
@@ -185,6 +186,7 @@ export function LeagueSettingsHub({
   const [busyField, setBusyField] = useState<string | null>(null)
   const [tasks, setTasks] = useState<Loadable<TaskCardsResult>>(undefined)
   const [snapshot, setSnapshot] = useState<CommissionerSnapshotData | null>(null)
+  const [agenda, setAgenda] = useState<CalendarEvent[] | null>(null)
   const [roto, setRoto] = useState(false)
   const [queueRefresh, setQueueRefresh] = useState(0)
   /** League care's editors that need server data, from the same read as the queue (2026-12-02). */
@@ -259,17 +261,19 @@ export function LeagueSettingsHub({
     if (!canUseCommissionerHub) {
       setTasks(null)
       setSnapshot(null)
+      setAgenda(null)
       setRoto(false)
       setOpsData(null)
       return
     }
     let live = true
     const lang = language === 'es' ? 'es' : 'en'
-    void getJson<{ tasks?: TaskCardsResult; extras?: LeagueOpsData; snapshot?: CommissionerSnapshotData | null; roto?: boolean }>(`/api/leagues/${encodeURIComponent(leagueId)}/commissioner-hub?lang=${lang}`).then((d) => {
+    void getJson<{ tasks?: TaskCardsResult; extras?: LeagueOpsData; snapshot?: CommissionerSnapshotData | null; agenda?: CalendarEvent[]; roto?: boolean }>(`/api/leagues/${encodeURIComponent(leagueId)}/commissioner-hub?lang=${lang}`).then((d) => {
       if (live) {
         setTasks(d?.tasks ?? null)
         setOpsData(d?.extras ?? null)
         setSnapshot(d?.snapshot ?? null)
+        setAgenda(d?.agenda ?? null)
         setRoto(Boolean(d?.roto))
       }
     })
@@ -589,13 +593,14 @@ export function LeagueSettingsHub({
       correctionWeeks: corrections,
       commissionerTasks: tasks,
       commissionerSnapshot: snapshot,
+      commissionerAgenda: agenda,
       roto,
       opsData,
       afOptions: p ? buildAfOptions(p, kind, leagueId) : p === null ? [] : undefined,
       connected,
       dynastyTools: canEdit && native && dynastyTools,
     }
-  }, [payload, league, kind, canEdit, canUseCommissionerHub, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds, dynastyTools, opsData, snapshot, roto])
+  }, [payload, league, kind, canEdit, canUseCommissionerHub, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds, dynastyTools, opsData, snapshot, agenda, roto])
 
   const slots = useMemo(
     () => ({

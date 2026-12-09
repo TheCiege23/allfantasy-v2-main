@@ -265,7 +265,7 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
     expect(screen.queryByTestId('hub-rivalry-open')).toBeNull()
   })
 
-  it('an imported league keeps that order: its one-off card, the list, health, its host and tabs, Commissioner OS', () => {
+  it('an imported league leads with Needs you and keeps its host, tabs, and Commissioner OS', () => {
     const { container } = render(
       <LeagueSettingsHubView
         data={{ ...makeData('zombie', true), importedFrom: 'Sleeper' }}
@@ -281,7 +281,8 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
     )
     const hub = screen.getByTestId('league-settings-hub-commissioner')
     expect(hub.getAttribute('data-layout')).toBe('imported')
-    expect(hub.firstElementChild?.getAttribute('data-testid')).toBe('switch')
+    expect(hub.firstElementChild?.id).toBe('af-lsh-needs')
+    expect(hub.contains(screen.getByTestId('switch'))).toBe(true)
     // No Zombie card: the outbreak is tracked by hand on the host, so there is nothing to run here.
     expect(cardOrder(container)).toEqual(['needs', 'health', 'ops', 'host', 'tools', 'opsrules', 'afcommish', 'reports'])
     expect(screen.getByTestId('os')).toBeTruthy()

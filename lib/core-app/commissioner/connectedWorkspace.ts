@@ -117,6 +117,10 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
     Promise.resolve().then(() => connectedSpecialty([...permitted], writable, exile?.mainLeagueId ?? leagueId)).catch(() => null),
   ])
   const names = new Map(leagues.map((l) => [l.id, l.name || 'League']))
+  const deadlines = tasks.flatMap((task) => task.dueAt && task.dueAt >= now && task.leagueId !== leagueId ? [{
+    id: task.id, title: task.title, at: task.dueAt.toISOString(), league: names.get(task.leagueId) ?? 'League',
+    href: commissionerHubHref(task.leagueId, 'af-lsh-needs'),
+  }] : []).slice(0, 4)
   const queue: Array<{ id: string; leagueId: string; league: string; title: string; urgent: boolean; href: string; canComplete?: boolean }> = tasks.map((task) => ({ id: task.id, leagueId: task.leagueId, league: names.get(task.leagueId) ?? 'League',
     title: task.title, canComplete: writable.has(task.leagueId), urgent: ['urgent', 'critical', 'high'].includes(task.priority), href: commissionerHubHref(task.leagueId, 'af-lsh-needs') }))
   for (const [id, review] of signals.byLeague) {
@@ -132,6 +136,7 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
   }
   return {
     specialty,
+    deadlines,
     tournamentId: tournament && permitted.has(leagueId) ? tournament.tournamentId : null,
     zombieRenewal: zombie?.universeId && zombie.season != null && [zombie.universe?.commissionedByUserId, zombie.universe?.createdByUserId].includes(userId)
       ? { universeId: zombie.universeId, season: zombie.season } : null,
