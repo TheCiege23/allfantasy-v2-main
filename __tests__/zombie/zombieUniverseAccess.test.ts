@@ -5,6 +5,7 @@ const hm = vi.hoisted(() => ({
   zombieUniverseFindUnique: vi.fn(),
   leagueFindFirst: vi.fn(),
   rosterFindFirst: vi.fn(),
+  claimedLeagueTeam: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -12,6 +13,7 @@ vi.mock('@/lib/prisma', () => ({
     zombieUniverse: { findUnique: hm.zombieUniverseFindUnique },
     league: { findFirst: hm.leagueFindFirst },
     roster: { findFirst: hm.rosterFindFirst },
+    leagueTeam: { findFirst: hm.claimedLeagueTeam },
   },
 }))
 
@@ -32,6 +34,7 @@ describe('resolveZombieUniverseAccess', () => {
     hm.zombieUniverseFindUnique.mockResolvedValue(universe())
     hm.leagueFindFirst.mockResolvedValue(null)
     hm.rosterFindFirst.mockResolvedValue(null)
+    hm.claimedLeagueTeam.mockResolvedValue(null)
   })
 
   it('reports a missing universe', async () => {
@@ -63,6 +66,14 @@ describe('resolveZombieUniverseAccess', () => {
   it('treats the commissioner of a universe league as a member', async () => {
     hm.leagueFindFirst.mockResolvedValueOnce({ id: 'league-a' })
     expect((await resolveZombieUniverseAccess('uni-1', 'user-league-comm')).isMember).toBe(true)
+  })
+
+  it('admits a manager with a claimed imported team and no native roster', async () => {
+    hm.claimedLeagueTeam.mockResolvedValueOnce({ id: 'external-team' })
+    expect((await resolveZombieUniverseAccess('uni-1', 'user-imported')).isMember).toBe(true)
+    expect(hm.claimedLeagueTeam).toHaveBeenCalledWith(expect.objectContaining({
+      where: { leagueId: { in: ['league-a', 'league-b'] }, claimedByUserId: 'user-imported' },
+    }))
   })
 
   it('refuses anyone else', async () => {
