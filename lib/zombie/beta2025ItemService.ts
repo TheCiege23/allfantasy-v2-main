@@ -22,6 +22,7 @@ export async function lockItemLeague(tx: Db, leagueId: string) {
 /** Require an actual future starter kickoff. A bench player, bye or unknown schedule cannot extend the deadline. */
 export async function assertLastStarterWindow(tx: Db, input: { leagueId: string; userId: string; week: number }) {
   const z = await tx.zombieLeague.findUnique({ where: { leagueId: input.leagueId } })
+  if (z?.hordeTakeoverWeek != null && input.week > z.hordeTakeoverWeek) throw new Error('The Horde has taken over. Regular matchups continue.')
   if (z?.correctionHoldFromWeek != null) throw new Error('A stat correction is awaiting commissioner recovery. Item use is held.')
   if (!z || !usesBeta2025Items(z) || !['active', 'in_progress'].includes(z.status) || z.currentWeek !== input.week) throw new Error('This is not the active 2025 NFL Zombie week.')
   const resolution = await tx.zombieWeeklyResolution.findUnique({ where: { zombieLeagueId_week: { zombieLeagueId: z.id, week: input.week } } })
@@ -60,7 +61,7 @@ export async function loadBetaItemScoreReceipt(input: {
   leagueId: string; week: number; season: number; homeRosterId: string; awayRosterId: string; previousSnapshots: unknown
 }, db: Db = prisma): Promise<ItemScoreReceipt | null> {
   const z = await db.zombieLeague.findUnique({ where: { leagueId: input.leagueId } })
-  if (!z || !usesBeta2025Items(z) || z.season !== input.season) return null
+  if (!z || !usesBeta2025Items(z) || z.season !== input.season || (z.hordeTakeoverWeek != null && input.week > z.hordeTakeoverWeek)) return null
   const resolution = await db.zombieWeeklyResolution.findUnique({ where: { zombieLeagueId_week: { zombieLeagueId: z.id, week: input.week } } })
   const saved = input.previousSnapshots as { zombieItems?: ItemScoreReceipt } | null
   if (resolution?.settlementSnapshot || (resolution && resolution.status !== 'pending')) {

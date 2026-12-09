@@ -145,7 +145,7 @@ export function ZombieHowItWorks({ zombie: z }: { zombie: ZombieJoinPreview }) {
     [
       'maul',
       'Every point counts',
-      `Survivor wins earn 2, 4 or 6 winnings units by opponent. A Survivor win by ${z.bashingMargin}+ is a bashing; a Zombie win by ${z.maulingMargin}+ is a mauling. Both take all the loser’s accumulated winnings. Zombies and Whisperers can also take winnings through ordinary wins.`,
+      `Survivor wins earn 2, 4 or 6 Outbreak Points by opponent. A Survivor win by ${z.bashingMargin}+ is a bashing; a Zombie win by ${z.maulingMargin}+ is a mauling. Both take all the loser’s accumulated Outbreak Points. Zombies and Whisperers can also take points through ordinary wins.`,
     ],
     ['serum', 'Come back', `Collect ${z.reviveSerums} serums and a Zombie returns as a Survivor.`],
   ]

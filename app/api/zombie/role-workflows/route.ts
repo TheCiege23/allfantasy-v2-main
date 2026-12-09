@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   const names = rosters.length ? await prisma.zombieLeagueTeam.findMany({ where: { leagueId }, select: { rosterId: true, fantasyTeamName: true, displayName: true, isVeteran: true } }) : []
   return NextResponse.json({ supported: true, owner, nominees: rosters.map(r => ({ id: r.platformUserId, name: names.find(t => t.rosterId === r.id)?.fantasyTeamName || names.find(t => t.rosterId === r.id)?.displayName || 'Manager', veteran: names.find(t => t.rosterId === r.id)?.isVeteran ?? false })),
     canStartDraw, correctionHoldFromWeek: z.correctionHoldFromWeek,
-    canAmbush: z.correctionHoldFromWeek == null && ['active', 'in_progress'].includes(z.status) && z.experienceMode !== 'simple' && !z.whispererRecord?.wasDefeated && z.whispererRecord?.userId === session.user.id && z.whispererRecord.ambushesRemaining > 0,
+    canAmbush: z.hordeTakeoverWeek == null && z.correctionHoldFromWeek == null && ['active', 'in_progress'].includes(z.status) && z.experienceMode !== 'simple' && !z.whispererRecord?.wasDefeated && z.whispererRecord?.userId === session.user.id && z.whispererRecord.ambushesRemaining > 0,
     workflows: rows.map(row => ({ id: row.id, kind: row.kind, status: row.status, week: row.week, deadlineAt: row.deadlineAt,
       offerIndex: row.kind === 'initial_offer' && row.actorUserId === session.user!.id ? (row.state as { index?: number }).index : undefined,
       canRespond: z.correctionHoldFromWeek == null && row.actorUserId === session.user!.id && row.status === 'pending',

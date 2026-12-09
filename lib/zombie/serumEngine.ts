@@ -49,6 +49,7 @@ export async function processSerumAction(
 ): Promise<ZombieChimmyAction> {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (!z) throw new Error('Zombie league not found')
+  if (z.hordeTakeoverWeek != null && week > z.hordeTakeoverWeek) throw new Error('The Horde has taken over. Regular matchups continue.')
   if (usesBeta2025Items(z)) return processBetaItemUse(leagueId, userId, rawMessage, week, 'serum', requestId)
 
   const timing = await validatePreScoringWindow(leagueId, week, z.season)
@@ -134,6 +135,7 @@ export async function processSerumAction(
 export async function processRevive(leagueId: string, userId: string, week: number): Promise<void> {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (!z) throw new Error('Zombie league not found')
+  if (z.hordeTakeoverWeek != null && week > z.hordeTakeoverWeek) throw new Error('The Horde has taken over. Regular matchups continue.')
   if (usesBeta2025Items(z)) {
     if (!(await reviveBetaZombie(leagueId, userId, week))) throw new Error('Revival requires two serums and cannot occur in the week of infection.')
     return
@@ -217,7 +219,7 @@ export async function autoReviveEligibleZombies(leagueId: string, week: number):
 export async function awardNativeSerumsForWeek(leagueId: string, week: number, seasonYear: number): Promise<number> {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   const config = await getZombieLeagueConfig(leagueId)
-  if (!z || !config) return 0
+  if (!z || !config || (z.hordeTakeoverWeek != null && week > z.hordeTakeoverWeek)) return 0
   const results = await loadNativeWeekResults(leagueId, week, seasonYear)
   if (!results) return 0
   const final = results.filter((r) => r.final && r.homeRosterId && r.awayRosterId)

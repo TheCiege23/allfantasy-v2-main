@@ -14,6 +14,8 @@
  * inside a message list — one bad row must not blank the whole conversation.
  */
 
+import { readOutbreakReport } from '@/lib/zombie/outbreakReport'
+import { ZombieOutbreakReportCard } from '@/components/zombie/ZombieOutbreakReportCard'
 import { useState } from 'react'
 import { readViewerPoll } from '@/lib/chat-core/messagePolls'
 import { gifCredit, readGif, readSafeGif } from '@/lib/rich-message/RichMessageRenderer'
@@ -190,6 +192,8 @@ export function RichMessage({
    */
   const tradeOffer = metadata ? readTradeOffer(metadata) != null || readTradeOfferStatus(metadata) != null : false
   const viewerPoll = onVote ? readViewerPoll(metadata, viewerUserId ?? null) : null
+  const outbreakReport = readOutbreakReport(metadata, messageType)
+  if (outbreakReport) return <div className="af-cm-rich af-cm-outbreak-report"><ZombieOutbreakReportCard report={outbreakReport} /></div>
   if (!gif && attachments.length === 0 && !poll && !trade && !tradeOffer) return null
 
   return (
@@ -274,6 +278,7 @@ export function readSafeAttachments(meta: RichMetadata): Attachment[] {
 /** Whether `RichMessage` will draw anything — the bubble uses it to drop "🎬 GIF"-style fallback labels. */
 export function hasRichContent(metadata: RichMetadata, messageType?: string | null, body?: string | null): boolean {
   return Boolean(
+    readOutbreakReport(metadata, messageType) ||
     readSafeGif(metadata, messageType, body) ||
       readSafeAttachments(metadata).length > 0 ||
       readPoll(metadata) ||

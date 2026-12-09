@@ -23,6 +23,10 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
   const [veterans, setVeterans] = useState<string[] | null>(null)
   const requestId = useRef<string | null>(null)
   const generation = useRef(0)
+  const ambushDialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (preview && !ambushDialog.current?.open) ambushDialog.current?.showModal()
+  }, [preview])
   const load = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch(`/api/zombie/role-workflows?leagueId=${encodeURIComponent(leagueId)}`, { credentials: 'include', signal })
     const result = await response.json()
@@ -110,8 +114,8 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
         <button className={control} disabled={busy || !nominee || reason.trim().length < 8} onClick={() => void post({ action: 'nominate', nomineeId: nominee, reason })}>Send reviewed offer</button>
       </div>}
     </article>)}
-    {pack?.canAmbush && <div><p className="mb-2 text-sm text-white/65">Remap any unlocked matchups. Teams with a starter already playing stay in place. One confirmation uses one seasonal ambush.</p><button className={control} disabled={busy} onClick={() => void openAmbush()}>Review ambush matchups</button></div>}
-    {preview && <div className="space-y-3 rounded-xl border border-rose-400/30 p-3"><h3 className="font-bold">Week {preview.week} · {preview.remaining} ambushes remaining</h3>
+    {pack?.canAmbush && <div><p className="mb-2 text-sm text-white/65">Remap any unlocked matchups. Teams with a starter already playing stay in place. One confirmation uses one seasonal ambush.</p><button className={control} disabled={busy} onClick={() => void openAmbush()}>Ambush</button></div>}
+    {preview && <dialog ref={ambushDialog} aria-label="Ambush matchups" onClose={() => { setPreview(null); requestId.current = null }} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-[38rem] space-y-3 overflow-auto rounded-2xl border border-rose-300/40 bg-[#18121e] p-4 text-white backdrop:bg-black/75"><h3 className="font-bold">Week {preview.week} · {preview.remaining} ambushes remaining</h3>
       {preview.matches.map((m, row) => <div key={m.id} className="grid gap-2 sm:grid-cols-2">{[0, 1].map(side => {
         const index = row * 2 + side
         return <label key={side} className="text-xs text-white/65">Matchup {row + 1} · {side ? 'Away' : 'Home'}{m.locked ? ' · Locked' : ''}<select aria-label={`Matchup ${row + 1} ${side ? 'away' : 'home'}`} className={`${control} mt-1 w-full`} value={slots[index]} disabled={busy || m.locked}
@@ -119,9 +123,10 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
           {slots.filter(id => !locked.has(id) || id === slots[index]).map(id => <option key={id} value={id}>{names.get(id) || 'Team'}</option>)}
         </select></label>
       })}</div>)}
-      <button className={control} disabled={busy} onClick={() => void confirmAmbush()}>{busy ? 'Saving…' : 'Confirm remap · use 1 ambush'}</button>
+      {message && <p role="status" className="text-sm text-rose-200">{message}</p>}
+      <button className={control} disabled={busy} onClick={() => void confirmAmbush()}>{busy ? 'Saving…' : 'Finalize schedule'}</button>
       <button className={`${control} ml-2`} disabled={busy} onClick={() => { setPreview(null); requestId.current = null }}>Close editor</button>
-    </div>}
+    </dialog>}
     <button className="min-h-11 text-sm text-emerald-200 underline" disabled={busy} onClick={() => { void load().then(() => setLoadFailed(false)).catch(() => setLoadFailed(true)) }}>Refresh</button>
   </section>
 }

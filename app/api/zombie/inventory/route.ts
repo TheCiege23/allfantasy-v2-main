@@ -155,6 +155,7 @@ export async function GET(req: Request) {
     items: team?.items ?? [],
     appliedItemBonus,
     weekBecameZombie: team?.weekBecameZombie ?? null,
+    hordeTakeoverWeek: z.hordeTakeoverWeek,
     itemPolicy: z.sport.toUpperCase() === 'NFL' ? 'beta_2025' : 'legacy',
     teamStatus: team?.status ?? 'Survivor',
     rules,

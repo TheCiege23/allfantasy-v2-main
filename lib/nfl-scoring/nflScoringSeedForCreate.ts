@@ -51,11 +51,19 @@ export type NflScoringSeed = {
 export function nflScoringSeedForCreate(input: {
   scoringPresetId: string | null | undefined
   tePremiumPoints?: unknown
+  zombieBetaDefaults?: boolean
 }): NflScoringSeed {
   const platform = input.scoringPresetId ? PLATFORM_PRESET_FOR_SCORING_ID[input.scoringPresetId] : undefined
   const presetKey = platform ?? nflScoringPresetKeyForReceptionPoints(receptionPointsForScoringPresetId(input.scoringPresetId))
   const rules = buildFullNflScoringConfig(presetKey)
-  const tePremium = isValidTePremiumPoints(input.tePremiumPoints) ? input.tePremiumPoints : null
+  const beta = input.zombieBetaDefaults && (!input.scoringPresetId || input.scoringPresetId === 'fb_half_ppr')
+  if (beta) Object.assign(rules, {
+    passing_td: 4, passing_2pt: 2, passing_yards: 0.04, interception_thrown: -2,
+    rushing_td: 6, rushing_2pt: 2, rushing_yards: 0.1,
+    reception: 0.5, receiving_td: 6, receiving_2pt: 2, receiving_yards: 0.1,
+    fumble: -1, fumble_lost: -1,
+  })
+  const tePremium = isValidTePremiumPoints(input.tePremiumPoints) ? input.tePremiumPoints : beta ? 0.5 : null
   if (tePremium !== null) rules.te_premium = tePremium
   return { presetKey, rules, enableTEPremium: tePremium !== null }
 }

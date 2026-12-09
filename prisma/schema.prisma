@@ -10556,6 +10556,7 @@ model ZombieLeague {
   currentTeamCount         Int                      @default(0)
   currentWeek              Int                      @default(0)
   correctionHoldFromWeek   Int?
+  hordeTakeoverWeek        Int?
   latestCorrectionReviewId String?
   draftScheduledAt         DateTime?
   isPaid                   Boolean                  @default(false)

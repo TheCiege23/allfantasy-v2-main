@@ -169,7 +169,11 @@ export async function runLeagueBootstrap(
     try {
       // ESPN / Sleeper presets seed that site's own rules; TE premium adds its per-catch amount.
       const { applyDefaultNflScoringOnCreate, nflScoringSeedForCreate } = await import('@/lib/nfl-scoring')
-      const seed = nflScoringSeedForCreate({ scoringPresetId: leagueRow?.scoringPresetId, tePremiumPoints: settings.te_premium_points })
+      const seed = nflScoringSeedForCreate({
+        scoringPresetId: leagueRow?.scoringPresetId,
+        tePremiumPoints: settings.te_premium_points,
+        zombieBetaDefaults: (settings.league_type ?? settings.leagueType) === 'zombie',
+      })
       await applyDefaultNflScoringOnCreate(leagueId, seed.presetKey, seed.rules)
       nflTePremium = seed.enableTEPremium
       await fillEmptyScoringRulebook(leagueId, seed.rules)

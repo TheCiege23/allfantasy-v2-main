@@ -13,7 +13,7 @@ export function BombUseCard({ leagueId, hasBomb, isSurvivor }: { leagueId: strin
   return (
     <div className="rounded-xl border-2 border-red-500/50 bg-red-950/40 p-4">
       <p className="text-[14px] font-black text-red-100">💣 You hold a BOMB</p>
-      <p className="mt-1 text-[12px] text-red-200/80">Detonating can wipe the top Zombie&apos;s weekly winnings (rules apply).</p>
+      <p className="mt-1 text-[12px] text-red-200/80">Detonating can wipe the top Zombie&apos;s Outbreak Points for the week (league rules apply).</p>
       <button
         type="button"
         onClick={() => setOpen(true)}

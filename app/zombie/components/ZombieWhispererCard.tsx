@@ -1,6 +1,8 @@
 'use client'
 
 import clsx from 'clsx'
+import Image from 'next/image'
+import { useRef } from 'react'
 import { Crown, EyeOff, Sparkles } from 'lucide-react'
 
 export function ZombieWhispererCard({
@@ -8,12 +10,21 @@ export function ZombieWhispererCard({
   displayName,
   ambushesRemaining,
   hordeSize,
+  selectionMode,
 }: {
   revealed: boolean
   displayName?: string | null
   ambushesRemaining: number
   hordeSize: number
+  selectionMode?: string | null
 }) {
+  const reveal = useRef<HTMLDialogElement>(null)
+  const method = selectionMode === 'beta_2025_offer'
+    ? 'Veterans received the first offers in a draw held separately from the draft order. When no veteran qualifies, all managers are eligible.'
+    : selectionMode === 'veteran_priority' ? 'Returning eligible managers had priority in the draw.'
+    : selectionMode === 'random' ? 'The Whisperer was selected by a random draw.'
+    : selectionMode === 'manual' ? 'The commissioner selected the Whisperer.'
+    : 'The league records the Whisperer selection in its role history.'
   return (
     <div
       className={clsx(
@@ -35,7 +46,7 @@ export function ZombieWhispererCard({
             <Sparkles className="h-3.5 w-3.5" aria-hidden />
             Whisperer
           </p>
-          {revealed ? (
+          {revealed && displayName ? (
             <>
               <p className="mt-2 truncate text-lg font-black tracking-tight text-white">{displayName ?? 'Unknown'}</p>
               <p className="mt-2 text-[13px] leading-snug text-white/65">
@@ -43,6 +54,16 @@ export function ZombieWhispererCard({
                 <span className="text-white/40"> · </span>
                 Horde command: <span className="font-semibold text-lime-200/90">{hordeSize}</span>
               </p>
+              <button type="button" className="mt-2 min-h-11 rounded-lg border border-fuchsia-300/40 px-3 text-sm font-semibold text-fuchsia-100 focus-visible:outline focus-visible:outline-fuchsia-300" onClick={() => reveal.current?.showModal()}>Meet the Whisperer</button>
+              <dialog ref={reveal} aria-label="Meet the Whisperer" className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-[26rem] overflow-auto rounded-2xl border border-fuchsia-300/40 bg-[#160c20] p-5 text-white backdrop:bg-black/75">
+                <div className="flex items-center gap-3">
+                  <Image src="/zombie/art/char-whisperer.svg" width={80} height={80} alt="" className="shrink-0" />
+                  <div><p className="text-sm text-fuchsia-200">The Whisperer</p><h2 className="break-words text-xl font-bold">{displayName}</h2></div>
+                </div>
+                <p className="mt-3 text-sm leading-relaxed text-white/80">{method}</p>
+                <p className="mt-2 text-sm text-white/80">Every other team began as a Survivor.</p>
+                <form method="dialog" className="mt-4 flex justify-end"><button autoFocus className="min-h-11 rounded-lg bg-fuchsia-200 px-4 font-bold text-fuchsia-950">Close</button></form>
+              </dialog>
             </>
           ) : (
             <>

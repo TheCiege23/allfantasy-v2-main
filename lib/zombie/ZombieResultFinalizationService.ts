@@ -49,6 +49,9 @@ export async function finalizeWeek(input: FinalizeWeekInput): Promise<{
   weaponAwards: number
 }> {
   const native = await prisma.zombieLeague.findUnique({ where: { leagueId: input.leagueId } })
+  if (native?.hordeTakeoverWeek != null && input.week > native.hordeTakeoverWeek) {
+    return { infectionCount: 0, serumAwards: 0, weaponAwards: 0 }
+  }
   if (native?.sport === 'NFL' && await prisma.redraftSeason.findFirst({ where: { leagueId: input.leagueId, season: input.season ?? native.season }, select: { id: true } })) {
     const { runWeeklyResolution } = await import('./weeklyResolutionEngine')
     const result = await runWeeklyResolution(native.id, input.week)

@@ -57,13 +57,13 @@ export async function runZombieHousekeeping(): Promise<{
   let active: Array<{ id: string; leagueId: string }> = []
   try {
     active =
-      (await prisma.zombieLeague.findMany({ where: { status: 'active' }, select: { id: true, leagueId: true } })) ?? []
+      (await prisma.zombieLeague.findMany({ where: { status: { in: ['active', 'in_progress', 'complete'] } }, select: { id: true, leagueId: true } })) ?? []
   } catch (e) {
     errors.push(`leagues: ${why(e)}`)
   }
   for (const z of active) {
-    const current = await prisma.zombieLeague.findUnique({ where: { id: z.id }, select: { sport: true, currentWeek: true } })
-    if (current?.sport === 'NFL') await autoReviveBetaZombies(z.leagueId, current.currentWeek).catch((e) => errors.push(`${z.id} auto-revive: ${why(e)}`))
+    const current = await prisma.zombieLeague.findUnique({ where: { id: z.id }, select: { sport: true, currentWeek: true, status: true, hordeTakeoverWeek: true } })
+    if (current?.sport === 'NFL' && current.status !== 'complete' && current.hordeTakeoverWeek == null) await autoReviveBetaZombies(z.leagueId, current.currentWeek).catch((e) => errors.push(`${z.id} auto-revive: ${why(e)}`))
     await scheduleWeeklyUpdate(z.leagueId).catch((e) => errors.push(`${z.id} weekly-update: ${why(e)}`))
     await deliverPendingAnimations(z.leagueId).catch((e) => errors.push(`${z.id} animations: ${why(e)}`))
   }

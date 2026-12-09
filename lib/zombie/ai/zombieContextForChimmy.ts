@@ -81,6 +81,7 @@ export async function buildZombieContextForChimmy(
     `League ${leagueId}. Sport: ${ctx.sport}.`,
     phaseLine,
     weekLine,
+    'For item or ambush advice, distinguish the verified role, available items and scheduled matchup from unknown scores or deadlines. Use real eligible free agents for pickup advice and say when eligibility is unavailable. Direct the manager to My Team for item use and to the Whisperer-only Ambush control for an eligible remap.',
     `User's roster: ${ctx.myRosterId ?? 'N/A'}. User's role: ${myStatus}. Serums: ${ctx.myResources.serums}, Weapons: ${ctx.myResources.weapons}, Ambush uses this week: ${ctx.myResources.ambush}.`,
     `Survivors: ${ctx.survivors.length}. Zombies: ${ctx.zombies.length}. Config: serum revives ${ctx.config.serumReviveCount}, zombie trades blocked: ${ctx.config.zombieTradeBlocked}.`,
     whispererLine,

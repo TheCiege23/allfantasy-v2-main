@@ -1,4 +1,5 @@
 import { describeHoldReason, recordSettlementHold } from './settlementHoldReasons'
+import { hasHordeTakenOver, isAfterHordeTakeover } from './hordeTakeover'
 import { settleBetaItems } from './beta2025ItemSettlement'
 import { refreshItemScores, usesBeta2025Items, itemTransaction, lockItemLeague } from './beta2025ItemService'
 import type { ZombieWeeklyResolution } from '@prisma/client'
@@ -81,7 +82,7 @@ export async function runWeeklyResolution(
           old.homeScore === matchup.homeScore && old.awayScore === matchup.awayScore
       }))
     if (same) {
-      if (z.correctionHoldFromWeek === week && (existing.settlementSnapshot as { itemsPolicy?: string } | null)?.itemsPolicy === 'beta_2025') {
+      if (z.hordeTakeoverWeek == null && z.correctionHoldFromWeek === week && (existing.settlementSnapshot as { itemsPolicy?: string } | null)?.itemsPolicy === 'beta_2025') {
         const corrected = await reconcileBetaCorrectionAutomatically(z.leagueId, week, z.league.userId).catch(() => null)
         return corrected ? { resolution: corrected } : { resolution: existing, skipped: true, reason: 'stat_correction_reconciliation_required' }
       }
@@ -94,7 +95,7 @@ export async function runWeeklyResolution(
       }
       return { resolution: existing }
     }
-    if (opts.reason === 'stat_correction' && season && z.league.userId) {
+    if (opts.reason === 'stat_correction' && season && z.league.userId && z.hordeTakeoverWeek == null) {
       if ((existing.settlementSnapshot as { itemsPolicy?: string } | null)?.itemsPolicy === 'beta_2025') {
         const corrected = await reconcileBetaCorrectionAutomatically(z.leagueId, week, z.league.userId).catch(() => null)
         if (corrected) return { resolution: corrected }
@@ -118,13 +119,15 @@ export async function runWeeklyResolution(
       where: { zombieLeagueId, week, status: 'complete', requiresStatCorrection: false },
       data: { requiresStatCorrection: true },
     })
-    if ((existing.settlementSnapshot as { itemsPolicy?: string } | null)?.itemsPolicy === 'beta_2025') {
+    if (z.hordeTakeoverWeek == null && (existing.settlementSnapshot as { itemsPolicy?: string } | null)?.itemsPolicy === 'beta_2025') {
       await prisma.zombieLeague.updateMany({ where: { id: z.id, OR: [{ correctionHoldFromWeek: null }, { correctionHoldFromWeek: { gt: week } }] }, data: { correctionHoldFromWeek: week } })
     }
     if (marked.count > 0) {
       await notifyCommissioner(z.leagueId, 'commissioner_override_required',
         `Week ${week} score correction needs reconciliation`,
-        'A finalized matchup changed. Review roles, items, and winnings before this week is replayed.',
+        z.hordeTakeoverWeek != null && week <= z.hordeTakeoverWeek
+          ? 'A corrected result could change the Horde takeover. Review the outbreak outcome before replaying the week.'
+          : 'A finalized matchup changed. Review roles, items, and winnings before this week is replayed.',
         { urgency: 'critical', requiresAction: true, week }).catch(() => {})
     }
     return { resolution: { ...existing, requiresStatCorrection: true }, skipped: true, reason: 'stat_correction_reconciliation_required' }
@@ -137,7 +140,8 @@ export async function runWeeklyResolution(
    * league on — a week of the game silently erased. A stat-correction replay is of a sealed week, so it
    * still passes.
    */
-  if (z.sport === 'NFL' && await betaWhispererSelectionPending(z.id)) {
+  const afterTakeover = isAfterHordeTakeover(z.hordeTakeoverWeek, week)
+  if (!afterTakeover && z.sport === 'NFL' && await betaWhispererSelectionPending(z.id)) {
     return { resolution: null, skipped: true, reason: 'whisperer_offer_pending' }
   }
   const readiness = await getZombieWeekReadiness(z.leagueId, week, z.season)
@@ -149,27 +153,29 @@ export async function runWeeklyResolution(
   // Capture once. A retry of an already-resolving week must never replace the original snapshot.
   let settlementSnapshot: Awaited<ReturnType<typeof captureZombieSettlementSnapshot>> | null = null
   try {
-    if (usesBeta2025Items(z) && z.currentWeek === week && !existing?.settlementSnapshot) {
-      await refreshItemScores(z.leagueId, week)
-      if (!(await getZombieWeekReadiness(z.leagueId, week, z.season)).ready) return { resolution: null, skipped: true, reason: 'matchups_incomplete' }
+    if (!afterTakeover) {
+      if (usesBeta2025Items(z) && z.currentWeek === week && !existing?.settlementSnapshot) {
+        await refreshItemScores(z.leagueId, week)
+        if (!(await getZombieWeekReadiness(z.leagueId, week, z.season)).ready) return { resolution: null, skipped: true, reason: 'matchups_incomplete' }
+      }
+      if (usesBeta2025Items(z) && (!existing || (existing.status === 'pending' && !existing.settlementSnapshot))) {
+        settlementSnapshot = await itemTransaction(async tx => {
+          await lockItemLeague(tx, z.leagueId)
+          const liveLeague = await tx.zombieLeague.findUniqueOrThrow({ where: { id: z.id }, select: { correctionHoldFromWeek: true } })
+          if (liveLeague.correctionHoldFromWeek != null) throw new Error('ZOMBIE_CORRECTION_HOLD')
+          const live = await tx.zombieWeeklyResolution.findUnique({ where: { zombieLeagueId_week: { zombieLeagueId, week } } })
+          if (live?.status === 'review_required') throw new Error('ZOMBIE_ITEMS_REVIEW_REQUIRED')
+          const snapshot = live?.settlementSnapshot as Awaited<ReturnType<typeof captureZombieSettlementSnapshot>> | null ??
+            await captureZombieSettlementSnapshot(z.leagueId, zombieLeagueId, z.sport, week, z.season, tx)
+          await tx.zombieWeeklyResolution.upsert({ where: { zombieLeagueId_week: { zombieLeagueId, week } },
+            create: { zombieLeagueId, week, status: 'resolving', matchupResults: [], newZombies: [], settlementSnapshot: toPrismaJsonInput(snapshot) },
+            update: { status: 'resolving', settlementSnapshot: toPrismaJsonInput(snapshot) } })
+          return snapshot
+        })
+      } else settlementSnapshot = (!existing || (existing.status === 'pending' && !existing.settlementSnapshot))
+        ? await captureZombieSettlementSnapshot(z.leagueId, zombieLeagueId, z.sport, week, z.season)
+        : null
     }
-    if (usesBeta2025Items(z) && (!existing || (existing.status === 'pending' && !existing.settlementSnapshot))) {
-      settlementSnapshot = await itemTransaction(async tx => {
-        await lockItemLeague(tx, z.leagueId)
-        const liveLeague = await tx.zombieLeague.findUniqueOrThrow({ where: { id: z.id }, select: { correctionHoldFromWeek: true } })
-        if (liveLeague.correctionHoldFromWeek != null) throw new Error('ZOMBIE_CORRECTION_HOLD')
-        const live = await tx.zombieWeeklyResolution.findUnique({ where: { zombieLeagueId_week: { zombieLeagueId, week } } })
-        if (live?.status === 'review_required') throw new Error('ZOMBIE_ITEMS_REVIEW_REQUIRED')
-        const snapshot = live?.settlementSnapshot as Awaited<ReturnType<typeof captureZombieSettlementSnapshot>> | null ??
-          await captureZombieSettlementSnapshot(z.leagueId, zombieLeagueId, z.sport, week, z.season, tx)
-        await tx.zombieWeeklyResolution.upsert({ where: { zombieLeagueId_week: { zombieLeagueId, week } },
-          create: { zombieLeagueId, week, status: 'resolving', matchupResults: [], newZombies: [], settlementSnapshot: toPrismaJsonInput(snapshot) },
-          update: { status: 'resolving', settlementSnapshot: toPrismaJsonInput(snapshot) } })
-        return snapshot
-      })
-    } else settlementSnapshot = (!existing || (existing.status === 'pending' && !existing.settlementSnapshot))
-      ? await captureZombieSettlementSnapshot(z.leagueId, zombieLeagueId, z.sport, week, z.season)
-      : null
   } catch (error) {
     if (error instanceof Error && error.message === 'ZOMBIE_CORRECTION_HOLD') return { resolution: null, skipped: true, reason: 'stat_correction_reconciliation_required' }
     if (!(error instanceof Error) || (!error.message.startsWith('ZOMBIE_WINNINGS_') && !error.message.startsWith('ZOMBIE_ITEMS_'))) throw error
@@ -236,19 +242,21 @@ export async function runWeeklyResolution(
   // Before anything below names a team: a seat claimed or a team renamed since last week catches up here.
   await syncZombieTeamNames(z.leagueId).catch(() => 0)
 
-  const infection = await resolveWeeklyInfections(zombieLeagueId, week)
+  const infection = afterTakeover
+    ? { infectionsCreated: 0, infected: [] }
+    : await resolveWeeklyInfections(zombieLeagueId, week)
 
   const itemSnapshot = (settlementSnapshot ?? existing?.settlementSnapshot) as { itemsPolicy?: string } | null
   const betaItems = itemSnapshot?.itemsPolicy === 'beta_2025'
-  if (!betaItems) {
+  if (!afterTakeover && !betaItems) {
     await finalizePendingSerumsForWeek(z.leagueId, week, z.season)
     await finalizePendingWeaponsForWeek(z.leagueId, week, z.season)
   }
-  if (betaItems) {
+  if (!afterTakeover && betaItems) {
     await settleBetaItems(zombieLeagueId, week)
     await settleBetaCombat(zombieLeagueId, week)
   }
-  else {
+  else if (!afterTakeover) {
     await detectAndProcessBashings(z.leagueId, week, zombieLeagueId)
     await detectAndProcessMaulings(z.leagueId, week, zombieLeagueId)
     await checkAndAwardWeapons(z.leagueId, week, zombieLeagueId)
@@ -257,7 +265,7 @@ export async function runWeeklyResolution(
   }
   // Bank the week and move what infections, maulings and bashings take. Before this existed nothing
   // wrote the winnings the sum below reads. See lib/zombie/weeklyWinningsEngine.ts.
-  const winnings = await settleWeeklyWinnings({
+  const winnings = afterTakeover ? null : await settleWeeklyWinnings({
     zombieLeagueId,
     leagueId: z.leagueId,
     season: z.season,
@@ -369,7 +377,8 @@ export async function runWeeklyResolution(
     }
   }
 
-  const res = await prisma.zombieWeeklyResolution.update({
+  const takeover = z.hordeTakeoverWeek == null && hasHordeTakenOver(teams.map(team => team.status))
+  const resolutionUpdate = {
     where: { zombieLeagueId_week: { zombieLeagueId, week } },
     data: {
       status: 'complete',
@@ -383,7 +392,22 @@ export async function runWeeklyResolution(
         weeklyWinningsPool: Math.round(Object.values(winnings.distribution).reduce((sum, n) => sum + n, 0) * 100) / 100,
       } : {}),
     },
-  })
+  }
+  const res = takeover
+    ? await prisma.$transaction(async tx => {
+      const cutoff = await tx.zombieLeague.updateMany({
+        where: { id: zombieLeagueId, hordeTakeoverWeek: null },
+        data: { hordeTakeoverWeek: week },
+      })
+      if (cutoff.count) await tx.zombieAnnouncement.create({ data: {
+        zombieLeagueId, universeId: z.universeId, week, type: 'horde_takeover',
+        title: 'The Horde took over',
+        content: 'No Survivors remain. Regular matchups continue and serum awards have ended.',
+        scheduledFor: new Date(), idempotencyKey: 'zombie-takeover:' + zombieLeagueId,
+      } })
+      return tx.zombieWeeklyResolution.update(resolutionUpdate)
+    })
+    : await prisma.zombieWeeklyResolution.update(resolutionUpdate)
 
   /*
    * 🛑 THIS WROTE `currentWeek: week` — THE WEEK JUST RESOLVED — SO THE LEAGUE NEVER MOVED ON.

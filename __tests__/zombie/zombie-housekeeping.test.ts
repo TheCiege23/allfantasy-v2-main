@@ -39,7 +39,8 @@ vi.mock('@/lib/zombie/commissionerNotificationService', () => ({
   notifyZombiePlayer: vi.fn(async () => undefined),
 }))
 
-import { buildWeeklyUpdate, scheduleWeeklyUpdate } from '@/lib/zombie/weeklyUpdateEngine'
+import { readOutbreakReport, removeFinancialReportCopy } from '@/lib/zombie/outbreakReport'
+import { buildWeeklyUpdate, scheduleWeeklyUpdate, tryPostWeeklyUpdateAfterResolution } from '@/lib/zombie/weeklyUpdateEngine'
 import { runZombieHousekeeping } from '@/lib/zombie/zombieAutomation'
 
 // Thursday 2026-10-08 18:00 UTC — the league posts its update on Thursdays at 18:00.
@@ -80,7 +81,10 @@ describe('scheduleWeeklyUpdate', () => {
   it('posts the latest PLAYED week in its hour, not the week the league has moved on to', async () => {
     await scheduleWeeklyUpdate('L1')
     expect(created('zombieAnnouncement.upsert')).toEqual([expect.objectContaining({ type: 'weekly_update', week: 3 })])
-    expect(created('leagueChatMessage.upsert')).toHaveLength(1)
+    const messages = created('leagueChatMessage.upsert')
+    expect(messages).toHaveLength(2)
+    expect(messages[0]).toMatchObject({ type: 'host_announcement', metadata: { zombieWeeklyUpdate: true, outbreakReport: { week: 3 } } })
+    expect(messages[1]).toMatchObject({ type: 'pin' })
   })
 
   it('posts once: an update already posted for that week stops the next tick', async () => {
@@ -89,10 +93,22 @@ describe('scheduleWeeklyUpdate', () => {
     expect(created('zombieAnnouncement.upsert')).toEqual([])
   })
 
-  it('waits for its hour', async () => {
+  it('retries outside the old scheduled hour', async () => {
     vi.setSystemTime(new Date('2026-10-08T19:05:00.000Z'))
     await scheduleWeeklyUpdate('L1')
-    expect(created('zombieAnnouncement.upsert')).toEqual([])
+    expect(created('zombieAnnouncement.upsert')).toHaveLength(1)
+  })
+
+  it('publishes on settlement even when the previous schedule had a set hour', async () => {
+    overrides.set('zombieWeeklyResolution.findUnique', async () => ({ status: 'complete', requiresStatCorrection: false }))
+    await tryPostWeeklyUpdateAfterResolution('L1', 3, 'z1')
+    expect(created('leagueChatMessage.upsert')).toHaveLength(2)
+  })
+
+  it('holds a report until settlement completes', async () => {
+    overrides.set('zombieWeeklyResolution.findUnique', async () => ({ status: 'resolving' }))
+    await tryPostWeeklyUpdateAfterResolution('L1', 3, 'z1')
+    expect(created('leagueChatMessage.upsert')).toHaveLength(0)
   })
 
   it('posts nothing before any week has been resolved', async () => {
@@ -130,6 +146,21 @@ describe('runZombieHousekeeping', () => {
   })
 })
 
+
+describe('free Outbreak Reports', () => {
+  it('omits the prize section even when old options requested financial data', async () => {
+    overrides.set('zombieLeague.findUnique', async () => ({ ...zombie, updateIncludeMoney: true, isPaid: false }))
+    const result = await buildWeeklyUpdate('L1', 3)
+    expect(result.sectionMoney).toBeUndefined()
+    expect(result.report?.prize).toBeUndefined()
+    expect(calls.some(call => call.key === 'zombieWeeklyWinnings.findMany')).toBe(false)
+  })
+  it('strips legacy financial sections while preserving the report around them', () => {
+    const body = 'Report\n\n🏅 WEEKLY WINNINGS\nAlex led with 4 winnings units.\n\nNew infections\nNone';
+    expect(removeFinancialReportCopy(body)).toBe('Report\n\n\nNew infections\nNone')
+    expect(readOutbreakReport({ zombieWeeklyUpdate: true, outbreakReport: {} }, 'host_announcement')).toBeNull()
+  })
+})
 
 describe('weekly report revival', () => {
   it('lists a currently revived survivor using the stored revival timestamp', async () => {
