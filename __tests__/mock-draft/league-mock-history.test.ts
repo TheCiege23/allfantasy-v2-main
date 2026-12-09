@@ -63,11 +63,16 @@ describe('league mock with manager history', () => {
     expect(teams[0]?.managerId).toBe('a')
   })
 
-  it('withholds native owner-specific draft claims where only team-level attribution is safe', () => {
-    const profile = buildMockManagerHistory(record([2023, 2024]), true)
-    expect(profile).toMatchObject({ drafts: 0, picks: 0, earlyPosition: null, firstRoundPosition: null })
-    expect(profile.facts).toEqual([])
-    expect(profile.gaps.join(' ')).toMatch(/credited to the manager/)
+  it('uses verified native draft history and describes the team-level waiver limit', () => {
+    const verified = { ...record([2023, 2024]), trades: { available: true as const, data: {
+      facts: [{ key: 'trade.acquired.RB', text: 'An inherited trade' }],
+      coverage: { sufficient: true, stale: false },
+    } as Extract<ReturnType<typeof record>['trades'], { available: true }>['data'] } }
+    const profile = buildMockManagerHistory(verified, true)
+    expect(profile).toMatchObject({ drafts: 2, picks: 6, earlyPosition: 'WR', firstRoundPosition: 'WR', acquiredPosition: null })
+    expect(profile.facts).not.toContain('An inherited trade')
+    expect(profile.gaps.join(' ')).toContain('2021')
+    expect(profile.gaps.join(' ')).toMatch(/waiver records reflect the team/)
   })
 
 })

@@ -23,27 +23,18 @@ function positionAfter(facts: ReadonlyArray<{ key: string }>, prefix: string): s
   return suffix && /^[A-Z0-9-]{1,12}$/.test(suffix) ? suffix : null
 }
 
-export function buildMockManagerHistory(record: ManagerRecord, nativeTeamOnly = false): MockManagerHistory {
+export function buildMockManagerHistory(record: ManagerRecord, nativeLeague = false): MockManagerHistory {
   const { drafts, trades, waivers } = record
-  if (nativeTeamOnly) {
-    const waiverFacts = waivers.available ? waivers.data.facts : []
-    return {
-      drafts: 0, picks: 0, firstRoundPosition: null, earlyPosition: null, acquiredPosition: null,
-      waiverPosition: waivers.available && waivers.data.sufficient && !waivers.data.stale
-        ? positionAfter(waiverFacts, 'waiver.position.') : null,
-      facts: waiverFacts.slice(0, 3).map((fact) => fact.text),
-      gaps: ['Native team history can describe this season’s moves. Older picks and trades cannot always be credited to the manager who made them.'],
-    }
-  }
   const draftFacts = drafts.available ? drafts.data.facts : []
-  const tradeFacts = trades.available ? trades.data.facts : []
+  const tradeFacts = !nativeLeague && trades.available ? trades.data.facts : []
   const waiverFacts = waivers.available ? waivers.data.facts : []
   const gaps: string[] = []
   if (!drafts.available) gaps.push(drafts.reason)
   else if (drafts.data.unattributedSeasons.length > 0) {
     gaps.push(`Some picks could not be matched to a manager in ${drafts.data.unattributedSeasons.join(', ')}.`)
   }
-  if (!trades.available) gaps.push(trades.reason)
+  if (nativeLeague) gaps.push('Native waiver records reflect the team. Older trades cannot reliably be matched to the manager at the time.')
+  else if (!trades.available) gaps.push(trades.reason)
   if (!waivers.available) gaps.push(waivers.reason)
   return {
     drafts: drafts.available ? drafts.data.drafts : 0,
@@ -55,7 +46,7 @@ export function buildMockManagerHistory(record: ManagerRecord, nativeTeamOnly = 
     waiverPosition: waivers.available && waivers.data.sufficient && !waivers.data.stale
       ? positionAfter(waiverFacts, 'waiver.position.')
       : null,
-    acquiredPosition: trades.available && trades.data.coverage.sufficient && !trades.data.coverage.stale
+    acquiredPosition: !nativeLeague && trades.available && trades.data.coverage.sufficient && !trades.data.coverage.stale
       ? positionAfter(tradeFacts, 'trade.acquired.')
       : null,
   }
@@ -79,7 +70,7 @@ export function mockHistoryScore(
 export function matchMockHistoryProfiles(
   records: ReadonlyArray<ManagerRecord>,
   teams: ReadonlyArray<{ externalId: string; platformUserId: string | null }>,
-  nativeTeamOnly = false,
+  nativeLeague = false,
 ): Record<string, MockManagerHistory> {
   const matches = new Map<string, string[]>()
   for (const team of teams) {
@@ -92,7 +83,7 @@ export function matchMockHistoryProfiles(
   const byTeam = new Map(records.map((record) => [record.manager.teamExternalId, record]))
   return Object.fromEntries([...matches].flatMap(([owner, [externalId, ...otherTeams]]) => {
     const record = externalId !== undefined && otherTeams.length === 0 ? byTeam.get(externalId) : undefined
-    return record ? [[owner, buildMockManagerHistory(record, nativeTeamOnly)] as const] : []
+    return record ? [[owner, buildMockManagerHistory(record, nativeLeague)] as const] : []
   }))
 }
 

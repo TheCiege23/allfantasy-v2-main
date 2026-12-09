@@ -3,9 +3,8 @@
  * (2026-11-16, re-score item 11 step E: "all platforms"). The manager record (./managerRecord.ts) reads
  * a native league through this; Sleeper keeps its own readers.
  *
- * ⚠ OUR OWN TABLES, SO THE PERSON IS REAL. A native roster belongs to an AllFantasy account
- * (`Roster.platformUserId` is the AppUser id, as is `LeagueTeam.platformUserId`), so a trade side, a
- * claim and a pick are matched to a person, never to a slot.
+ * Native rosters are linked to AllFantasy accounts. Trades and waivers use current roster links.
+ * Draft preferences use the account recorded when the manager made the pick.
  *
  *   trades  — `AfLeagueTrade` with status `processed`, sides from `AfLeagueTradeItem` (to/from roster).
  *   waivers — `WaiverTransaction` rows that came from a CLAIM (`claimId` set); a free-agent add is not a
@@ -13,13 +12,13 @@
  *             winning bid. Budgets from `Roster.faabRemaining`.
  *   drafts  — `DraftPick` rows of this league's draft sessions, position as recorded on the pick.
  *
- * ⚠ ONE LEAGUE ROW, ONE SEASON. How a renewed native league links its seasons was not found
- * (census 2026-11-16), so the history is this league's own; the coverage says which season.
+ * The native draft profile covers this league's current season. Use the prior archive as a boundary.
  * DB-first: nothing here calls a provider.
  */
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { isDraftPickRowEmpty, isDraftPickSkipped } from '@/lib/live-draft-engine/draftPickEmpty'
 import type { SectionState } from '@/lib/core-app/leagueHome'
 import { playerIdSpaceFor, resolveTradePlayers } from '@/lib/decision-os/trade/tradePlayers'
 import type { EdgeTrade, EdgeTradeSide } from './tradeEdge'
@@ -137,15 +136,25 @@ export async function readNativeHistory(league: { id: string; sport: string; sea
   })().catch(() => ({ available: false as const, reason: 'Waiver history could not be read right now.' }))
 
   const drafts: NativeHistory['drafts'] = await (async () => {
+    const previousSeason = await prisma.leagueSeason.findFirst({
+      where: { leagueId: league.id, season: { lt: league.season } },
+      orderBy: { season: 'desc' },
+      select: { createdAt: true },
+    })
     const picks = await prisma.draftPick.findMany({
-      where: { session: { leagueId: league.id } },
-      select: { round: true, position: true, rosterId: true, assetType: true, playerId: true, playerName: true },
+      where: { session: {
+        leagueId: league.id, sessionKind: 'live', status: 'completed',
+        ...(previousSeason ? { completedAt: { gt: previousSeason.createdAt } } : {}),
+      } },
+      select: { round: true, position: true, ownerUserId: true, source: true, assetType: true, playerName: true, pickMetadata: true },
     })
     const out: EdgeDraftPick[] = []
     let unattributed = false
     for (const p of picks) {
       if (p.assetType && p.assetType !== 'player') continue
-      const owner = ownerByRoster.get(p.rosterId)
+      if (isDraftPickRowEmpty(p) || isDraftPickSkipped(p)) continue
+      if (p.source && p.source !== 'user') continue
+      const owner = p.source === 'user' ? p.ownerUserId?.trim() : null
       if (!owner) {
         unattributed = true
         continue

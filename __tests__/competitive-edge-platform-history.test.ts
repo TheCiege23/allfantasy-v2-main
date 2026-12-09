@@ -13,6 +13,7 @@ const db = vi.hoisted(() => ({
   trades: vi.fn(),
   waivers: vi.fn(),
   picks: vi.fn(),
+  previousSeason: vi.fn(),
   facts: vi.fn(),
   resolve: vi.fn(),
 }))
@@ -23,6 +24,7 @@ vi.mock('@/lib/prisma', () => ({
     afLeagueTrade: { findMany: db.trades },
     waiverTransaction: { findMany: db.waivers },
     draftPick: { findMany: db.picks },
+    leagueSeason: { findFirst: db.previousSeason },
     transactionFact: { findMany: db.facts },
   },
 }))
@@ -74,7 +76,7 @@ describe('native leagues', () => {
     expect(a.picksOut).toHaveLength(0)
   })
 
-  it('reads processed trades only, claims (not free-agent adds), and picks credited by roster owner', async () => {
+  it('reads processed trades only, claims (not free-agent adds), and picks credited to the recorded drafter', async () => {
     db.trades.mockResolvedValue(
       [1, 2, 3].map((n) => ({
         id: `T${n}`, proposerRosterId: 'r1', receiverRosterId: 'r2', processedAt: new Date(`2026-10-0${n}T00:00:00Z`), createdAt: new Date(`2026-09-2${n}T00:00:00Z`),
@@ -87,9 +89,17 @@ describe('native leagues', () => {
     db.waivers.mockResolvedValue([
       { rosterId: 'r2', addPlayerId: 'p4', faabSpent: 12, processedAt: new Date('2026-10-08T00:00:00Z') },
     ])
+    const archivedAt = new Date('2026-01-18T00:00:00Z')
+    db.previousSeason.mockResolvedValue({ createdAt: archivedAt })
     db.picks.mockResolvedValue([
-      { round: 1, position: 'RB', rosterId: 'r1', assetType: 'player', playerId: 'p1', playerName: 'x' },
-      { round: 2, position: 'WR', rosterId: 'r-gone', assetType: 'player', playerId: 'p2', playerName: 'y' },
+      { round: 1, position: 'RB', rosterId: 'r1', assetType: 'player', source: 'user', ownerUserId: 'previous-owner', playerName: 'x' },
+      { round: 2, position: 'WR', rosterId: 'r1', assetType: 'player', source: 'user', ownerUserId: null, playerName: 'y' },
+      { round: 2, position: 'QB', rosterId: 'r2', assetType: 'player', source: 'user', ownerUserId: 'user-b', playerName: 'q' },
+      { round: 3, position: 'WR', rosterId: 'r1', assetType: 'player', source: 'auto', ownerUserId: 'user-a', playerName: 'auto' },
+      { round: 4, position: 'TE', rosterId: 'r1', assetType: 'player', source: 'keeper', ownerUserId: 'user-a', playerName: 'keeper' },
+      { round: 5, position: 'RB', rosterId: 'r1', assetType: 'player', source: 'commissioner', ownerUserId: 'user-a', playerName: 'override' },
+      { round: 6, position: 'EMPTY', rosterId: 'r1', source: 'user', ownerUserId: 'user-a', playerName: '', pickMetadata: { pickEditorEmpty: true } },
+      { round: 7, position: 'SKIP', rosterId: 'r1', source: 'user', ownerUserId: 'user-a', playerName: '(Skipped)' },
     ])
     const h = await readNativeHistory({ id: 'L', sport: 'NFL', season: 2026, platform: 'allfantasy' })
     expect(db.trades).toHaveBeenCalledWith(expect.objectContaining({ where: { leagueId: 'L', status: 'processed' } }))
@@ -107,9 +117,13 @@ describe('native leagues', () => {
     expect(h.waivers.data.claims).toEqual([{ teamExternalId: 'r2', position: 'TE', bid: 12, atIso: '2026-10-08T00:00:00.000Z' }])
     expect(h.waivers.data.faabByTeam.get('r1')).toBe(70)
 
+    expect(db.picks).toHaveBeenCalledWith(expect.objectContaining({ where: { session: { leagueId: 'L', sessionKind: 'live', status: 'completed', completedAt: { gt: archivedAt } } } }))
     if (!h.drafts.available) throw new Error(h.drafts.reason)
-    expect(h.drafts.data.picks).toEqual([{ season: 2026, round: 1, position: 'RB', ownerSleeperId: 'user-a' }])
-    // A pick by a roster with no owner is left out AND named — never credited to someone else.
+    expect(h.drafts.data.picks).toEqual([
+      { season: 2026, round: 1, position: 'RB', ownerSleeperId: 'previous-owner' },
+      { season: 2026, round: 2, position: 'QB', ownerSleeperId: 'user-b' },
+    ])
+    // A missing drafter is surfaced even when the roster has a current manager.
     expect(h.drafts.data.unattributedSeasons).toEqual([2026])
   })
 })
