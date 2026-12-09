@@ -150,7 +150,7 @@ export function SeasonRoomOperations({ view, initialRoomKey, initialStage }: { v
             <h3>{item.name}</h3>
             <p className="af-tourney-copy">Stage {item.stage}{item.divisions.length > 0 && ' · ' + item.divisions.join(' · ')}</p>
             {item.leagueId ? <div className="af-tourney-room-links">
-              <Link href={'/league/' + encodeURIComponent(item.leagueId)} className="af-tourney-link" aria-label={'Open league: ' + item.name}>Open league</Link>
+              <a href={'/league/' + encodeURIComponent(item.leagueId)} className="af-tourney-link" aria-label={'Open league: ' + item.name}>Open league</a>
               {item.draftId && <Link href={'/drafts/' + encodeURIComponent(item.draftId)} className="af-tourney-link">Open draft room</Link>}
             </div> : <details open={item.key === initialRoomKey ? true : undefined}>
               <summary className="af-tourney-link cursor-pointer" aria-label={'Preview league: ' + item.name}>Preview league</summary>

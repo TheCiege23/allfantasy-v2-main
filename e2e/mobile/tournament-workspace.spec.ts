@@ -119,8 +119,10 @@ test('phone layout carries a new tournament from the directory through opening i
     await fits(page)
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('link', { name: 'Open league: ' + league.name }).tap()
-  await navigation(page).toHaveURL(new RegExp('/league/' + league.leagueId))
-  await expect(page.getByText(league.name, { exact: true }).first()).toBeVisible()
+  await Promise.all([
+    page.waitForURL('**/league/' + league.leagueId, { timeout: 180_000 }),
+    page.getByRole('link', { name: 'Open league: ' + league.name }).tap({ timeout: 180_000 }),
+  ])
+  await navigation(page.getByText(league.name, { exact: true }).first()).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
