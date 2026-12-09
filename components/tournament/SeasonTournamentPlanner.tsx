@@ -115,7 +115,7 @@ export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false, sele
     {saved && !saved.publication && !needsCalendar && !editing && <SeasonRulesPublication saved={saved} />}
     {saved?.isOwner && saved.publication && !saved.currentStage && <SeasonRegistrationManager tournamentId={saved.tournamentId} publicationId={saved.publication.id} />}
     {saved?.championName ? <p role="status">Champion · {saved.championName}</p> : saved?.currentStage ? <p role="status">Tournament round {saved.currentStage} of 3</p> : null}
-    {!!saved?.missedDrafts?.length && <section role="alert" className="rounded-xl border border-amber-300/40 p-4 text-amber-200">
+    {!!saved?.missedDrafts?.length && <section role="alert" className="rounded-xl border border-amber-300/40 p-4 af-tourney-warning">
       <h2 className="font-semibold">Stage scoring is held for draft review</h2>
       <ul className="mt-2 space-y-1 text-sm">{saved.missedDrafts.map(draft => {
         const name = leagueLayout.find(stage => stage.stage === draft.stage)?.leagues.find(league => league.key === draft.key)?.name ?? draft.key
@@ -124,12 +124,12 @@ export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false, sele
         return <li key={draft.key}>{name} missed its Stage {draft.stage} draft deadline at {deadline} ({timezone}).</li>
       })}</ul>
     </section>}
-    {error && <div role="alert" className="rounded-xl border border-red-400/50 p-4 text-red-200"><p>{error}</p>{saved && <button className="mt-2 min-h-11 rounded-xl border border-white/20 px-3" onClick={() => router.refresh()} disabled={busy}>Reload latest plan</button>}</div>}
-    <p role="status" className="text-sm text-cyan-200">{notice}</p>
+    {error && <div role="alert" className="rounded-xl border border-red-400/50 p-4 af-tourney-error"><p>{error}</p>{saved && <button className="mt-2 min-h-11 rounded-xl border border-white/20 px-3" onClick={() => router.refresh()} disabled={busy}>Reload latest plan</button>}</div>}
+    <p role="status" className="text-sm af-tourney-accent">{notice}</p>
     <div className="grid items-start gap-6 lg:grid-cols-2">
       <section className={panel}>
         <h2 className="mb-4 text-xl font-semibold">{saved ? 'Commissioner rules' : 'Set the rules before inviting anyone'}</h2>
-        {saved && canEdit && !editing && <button className="mb-4 min-h-11 rounded-xl border border-cyan-300/40 px-4 text-cyan-200" onClick={openRulesEditor}>Edit tournament rules</button>}
+        {saved && canEdit && !editing && <button className="mb-4 min-h-11 rounded-xl border border-cyan-300/40 px-4 af-tourney-accent" onClick={openRulesEditor}>Edit tournament rules</button>}
         <fieldset disabled={!canEdit || !editing || busy} className="min-w-0 space-y-4">
           <label className="block">Tournament name<input className={field} value={config.name} maxLength={120} onChange={e => change('name', e.target.value)} /></label>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -206,14 +206,14 @@ export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false, sele
         {saved?.publication && !editing && <SeasonRulesPublication saved={saved} />}
         <section className={panel} aria-live="polite">
           <h2 className="text-xl font-semibold">Your path to a champion</h2><div className="mt-3"><SeasonRuleLabels config={config} compact /></div>
-          {issues.length > 0 && <ul className="mt-4 list-disc space-y-2 pl-5 text-amber-200">{issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>}
+          {issues.length > 0 && <ul className="mt-4 list-disc space-y-2 pl-5 af-tourney-warning">{issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>}
           {plan && <><div className="mt-4 space-y-4">{plan.stages.map(stage => <article key={stage.number} className="rounded-xl border border-cyan-400/20 bg-cyan-950/20 p-4">
             <p className="text-sm text-cyan-300">Stage {stage.number} · periods {stage.startWeek}–{stage.endWeek} · fresh draft</p>
             <h3 className="mt-1 text-lg font-semibold">{stage.name}</h3>
             <p>{stage.participants} teams · {stage.leagueCount} leagues · {Math.min(...stage.sizes)}{Math.min(...stage.sizes) !== Math.max(...stage.sizes) ? '–' + Math.max(...stage.sizes) : ''} teams per league</p>
             <p className="mt-2 text-sm text-slate-300">{stage.qualification?.advance === stage.participants ? 'All managers advance to the next draft.' : stage.qualification ? stage.qualification.advance + ' advance · ' + stage.qualification.automaticPerLeague * stage.leagueCount + ' automatic · ' + stage.qualification.wildcards + ' wildcards.' : stage.number < 3 ? stage.participants / 2 + ' advance by global seed. League count halves.' : kbi ? (config.mlbRoto ? 'Championship roto points decide the winner.' : 'Total championship points decide the winner.') : plan.bracketWeeks + ' bracket weeks; ' + plan.byes + ' first-week byes awarded to top seeds. Eliminated rosters stay locked.'}</p>
             <details className="mt-3 rounded-lg border border-white/15 p-3">
-              <summary className="min-h-11 cursor-pointer py-2 text-sm text-cyan-200">Preview league names and seed slots</summary>
+              <summary className="min-h-11 cursor-pointer py-2 text-sm af-tourney-accent">Preview league names and seed slots</summary>
               <ul className="space-y-3 text-sm">{leagueLayout.find(layout => layout.stage === stage.number)?.leagues.map(league => <li key={league.key} className="border-t border-white/10 pt-3">
                 <SeasonCrest art={identityArt(plan.config, Number(league.key.split('-').at(-1)) - 1)} division={league.division ?? ''} className="float-left mr-3 w-16" /><p className="break-words font-medium">{league.name} · {league.slots} teams</p>
                 {league.division && <p className="text-slate-300">Division: {league.division}</p>}
@@ -228,12 +228,12 @@ export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false, sele
           <p className="my-3 text-sm text-slate-300">{saved.publication ? 'Live co-commissioners can post reports and open score correction reviews. The owner resolves cases.' : 'Staff can review the plan. You control the rules and staff access.'}</p>
           <label className="block">AllFantasy username<input className={field} value={staffName} maxLength={80} onChange={e => setStaffName(e.target.value)} disabled={busy} /></label>
           <label className="mt-3 block">New staff access<select className={field} value={staffRole} onChange={e => setStaffRole(e.target.value as BlueprintStaffRole)} disabled={busy}><option value="viewer">Reviewer — view only</option><option value="co_commissioner">Co-commissioner — review rules</option><option value="live_co_commissioner">Live co-commissioner — reports and correction review</option></select></label>
-          <button className="mt-3 min-h-11 rounded-xl border border-cyan-300/40 px-4 text-cyan-200 disabled:opacity-40" onClick={() => manageStaff('blueprint_add_staff', { username: staffName.trim(), role: staffRole })} disabled={busy || !staffName.trim()}>Add staff member</button>
+          <button className="mt-3 min-h-11 rounded-xl border border-cyan-300/40 px-4 af-tourney-accent disabled:opacity-40" onClick={() => manageStaff('blueprint_add_staff', { username: staffName.trim(), role: staffRole })} disabled={busy || !staffName.trim()}>Add staff member</button>
           {saved.staff.length === 0 ? <p className="mt-4 text-sm text-slate-400">No co-commissioners or reviewers yet.</p> : <ul className="mt-4 space-y-3" aria-label="Tournament staff">{saved.staff.map(member => <li key={member.userId} className="rounded-xl border border-white/15 p-3">
             <p className="break-words font-medium">{member.displayName}</p>
             {member.username && <p className="mb-2 text-sm text-slate-400">@{member.username}</p>}
             <label className="block">Access for {member.displayName}<select className={field} value={member.role} disabled={busy || !member.username} onChange={e => manageStaff('blueprint_add_staff', { username: member.username, role: e.target.value })}><option value="viewer">Reviewer — view only</option><option value="co_commissioner">Co-commissioner — review rules</option><option value="live_co_commissioner">Live co-commissioner — reports and correction review</option></select></label>
-            <button className="mt-2 min-h-11 rounded-xl border border-red-300/30 px-3 text-red-200" disabled={busy} onClick={() => manageStaff('blueprint_remove_staff', { assigneeId: member.userId })}>Remove {member.displayName}</button>
+            <button className="mt-2 min-h-11 rounded-xl border border-red-300/30 px-3 af-tourney-error" disabled={busy} onClick={() => manageStaff('blueprint_remove_staff', { assigneeId: member.userId })}>Remove {member.displayName}</button>
           </li>)}</ul>}
         </section>}
         {saved && <SeasonTournamentMoments config={config} />}
@@ -241,7 +241,7 @@ export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false, sele
     </div>
 
     {saved?.isOwner && <details className={panel}>
-      <summary className="min-h-11 cursor-pointer content-center text-cyan-200">Explore other tournament formats</summary>
+      <summary className="min-h-11 cursor-pointer content-center af-tourney-accent">Explore other tournament formats</summary>
       <SeasonFormatPreview initialSport={config.sport} />
     </details>}
   </div>

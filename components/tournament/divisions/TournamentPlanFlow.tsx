@@ -116,7 +116,7 @@ export function TournamentPlanFlow() {
           <label className="block max-w-xl">
             <span className="text-sm text-slate-400">Tournament name</span>
             <input value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder={tournamentName}
-              className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#07080d] px-3 font-bold text-white" />
+              className="af-tourney-field mt-1 min-h-11 w-full rounded-xl border px-3 font-bold" />
           </label>
           <TournamentIdentityStep identity={identity} onChange={changeIdentity} minConferences={4} onBack={() => setStep('format')} onSave={() => setStep('rules')} saveLabel="Continue" />
         </>

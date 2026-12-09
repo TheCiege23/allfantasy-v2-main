@@ -30,6 +30,15 @@
 .af-tourney-kicker { margin-bottom: 7px; color: var(--accent); font-size: 13px; font-weight: 800; }
 .af-tourney .af-th--embedded { min-height: 0; padding: 0; background: transparent; }
 .af-tourney-warning { color: var(--warn); }
+.af-tourney-error { color: var(--bad); }
+.af-tourney-accent { color: var(--accent); }
+.af-tourney-division-board {
+  background: #07080d;
+  color: #eef0fa;
+  border-radius: 16px;
+  padding: clamp(12px, 2cqi, 20px);
+}
+.af-tourney .af-tourney-division-board h1 { color: inherit; }
 .af-tourney .af-tourney-flow .af-tourney-field { background: var(--surface2); color: var(--text); border-color: var(--line2); }
 .af-tourney-copy { color: var(--text2); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .af-tourney-head .af-tourney-copy { margin-top: 7px; }

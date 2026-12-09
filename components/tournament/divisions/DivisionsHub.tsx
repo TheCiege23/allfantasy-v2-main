@@ -529,9 +529,8 @@ export function DivisionsHub({ view, initialScreen = 'standings', canManage = fa
   const myDivision = view.me ? view.divisions[view.me.divisionIndex] : null
   const back = () => setScreen('standings')
   const Container = embedded ? 'div' : 'main'
-  return (
-    <Container className={embedded ? 'af-tourney-flow space-y-5' : 'af-draft-dark mx-auto min-h-screen max-w-[1500px] space-y-5 bg-[#07080d] px-4 py-5 text-white sm:px-6'}>
-      {embedded && <Link href="/tournament-hub" className="af-tourney-link">Your tournaments</Link>}
+  const board = (
+    <Container className={embedded ? 'af-tourney-flow af-tourney-division-board af-draft-dark space-y-5' : 'af-draft-dark mx-auto min-h-screen max-w-[1500px] space-y-5 bg-[#07080d] px-4 py-5 text-white sm:px-6'}>
       <nav aria-label="Tournament screens" className="flex flex-wrap items-center gap-3">
         <Seg label="Tournament screens" value={screen} onChange={setScreen} options={[['standings', 'Standings'], ['wildcard', 'Wildcard'], ['bracket', 'Bracket'], ['championship', 'Championship']]} />
         {!view.sample && <span className="flex flex-wrap gap-2">
@@ -551,4 +550,8 @@ export function DivisionsHub({ view, initialScreen = 'standings', canManage = fa
       {screen === 'championship' && <ChampionshipView view={view} back={back} />}
     </Container>
   )
+  return embedded ? <>
+    <Link href="/tournament-hub" className="af-tourney-link">Your tournaments</Link>
+    {board}
+  </> : board
 }

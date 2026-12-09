@@ -10,7 +10,7 @@
  * 3. Seeding and round control scrolled the page sideways too (618px): its sections sat in a grid with columns
  *    only from xl, so the implicit column grew to a wide table. Every responsive grid in the divisions screens now
  *    has a base column.
- * 4. Light mode: every hub screen is dark-only, and the clamp blanked most of their text. Each root opts out.
+ * 4. Light mode: branded standings and standalone screens keep their dark palettes. Planners follow the app theme.
  * 5. Plan a tournament: a format card's title shared a row with its icon and button, leaving ~120px; the header
  *    now wraps.
  */
@@ -27,6 +27,12 @@ vi.mock('next/navigation', async (orig) => ({
 }))
 
 import HubPreviewPage from '@/app/dev/tournament-hub-preview/page'
+import { DivisionsHub } from '@/components/tournament/divisions/DivisionsHub'
+import { TournamentPlanFlow } from '@/components/tournament/divisions/TournamentPlanFlow'
+import { SeasonTournamentPlanner } from '@/components/tournament/SeasonTournamentPlanner'
+import { defaultFormatSettings } from '@/lib/tournament/divisions/engine'
+import { buildHubView } from '@/lib/tournament/divisions/hubView'
+import { presetIdentity } from '@/lib/tournament/divisions/identity'
 
 const ROOT = process.cwd()
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), 'utf8')
@@ -77,16 +83,45 @@ describe('divisions & conferences screens', () => {
   })
 
   it.each([
-    'components/tournament/divisions/DivisionsHub.tsx',
     'components/tournament/divisions/DivisionControl.tsx',
     'components/tournament/divisions/TournamentJoin.tsx',
-    'components/tournament/divisions/TournamentPlanFlow.tsx',
     'components/tournament/divisions/TournamentReveal.tsx',
-    'components/tournament/SeasonTournamentPlanner.tsx',
     'app/tournament-trophy/[tournamentId]/page.tsx',
   ])('%s opts its screen out of the light-mode clamp', (rel) => {
     const main = /<main className="([^"]+)"/.exec(read(rel))?.[1]
     expect(main?.split(/\s+/)).toContain('af-draft-dark')
+  })
+
+  it('keeps the division board dark inside and outside the shared shell', () => {
+    const view = buildHubView({
+      tournament: { id: 't', name: 'T', sport: 'NFL', status: 'blueprint', season: null },
+      settings: defaultFormatSettings('NFL'),
+      identity: presetIdentity('black-gold', 10),
+      teams: [],
+    })
+    const { container, rerender } = render(<DivisionsHub view={view} />)
+    expect(container.querySelector('main.af-draft-dark h1')).toBeTruthy()
+
+    rerender(<main><DivisionsHub view={view} embedded /></main>)
+    expect(container.querySelectorAll('main')).toHaveLength(1)
+    expect(container.querySelector('main .af-tourney-division-board.af-draft-dark h1')).toBeTruthy()
+    const listLink = container.querySelector('a[href="/tournament-hub"]')
+    expect(listLink).toBeTruthy()
+    expect(listLink?.closest('.af-draft-dark')).toBeNull()
+  })
+
+  it('uses the app theme for both planners inside the shell landmark', () => {
+    const { container, rerender } = render(<main><TournamentPlanFlow /></main>)
+    expect(container.querySelectorAll('main')).toHaveLength(1)
+    let heading = container.querySelector('.af-tourney-flow h1')
+    expect(heading).toBeTruthy()
+    expect(heading?.closest('.af-draft-dark')).toBeNull()
+
+    rerender(<main><SeasonTournamentPlanner /></main>)
+    expect(container.querySelectorAll('main')).toHaveLength(1)
+    heading = container.querySelector('.af-tourney-flow h1')
+    expect(heading).toBeTruthy()
+    expect(heading?.closest('.af-draft-dark')).toBeNull()
   })
 
   it('opts the share studio out too, wherever it is mounted', () => {
