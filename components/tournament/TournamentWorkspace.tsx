@@ -31,6 +31,7 @@ export async function TournamentWorkspace({ viewer, children }: { viewer: Viewer
     getPausedSyncKeys(viewer.id).catch(() => null),
   ])
   const played = toPlayedLeagues((payload?.leagues ?? []) as WorkspaceLeague[])
+    .filter((league): league is WorkspaceLeague & { name: string } => !!league.name?.trim())
   const leagues: RailLeague[] = applyLeagueOrder(played, preferences.order).map(league => ({
     id: league.id,
     name: league.name,

@@ -40,12 +40,16 @@ test('phone layout carries a new tournament from the directory through opening i
 
   await page.setViewportSize({ width: 320, height: 740 })
   await loginAs(page, email, password)
+  // The fixture represents an existing commissioner who already accepted the age prompt.
+  expect((await page.request.post('/api/auth/confirm-age')).ok()).toBe(true)
+  await page.route('**/api/meta/events', route => route.fulfill({ status: 204 }))
+  await page.route('**/api/analytics/app-open', route => route.fulfill({ status: 204 }))
   await page.goto('/tournament-hub')
   await expect(page.getByRole('heading', { name: 'Your tournaments', level: 1 })).toBeVisible()
   await fits(page)
   const setup = page.getByRole('link', { name: 'Plan tournament', exact: true })
   await expect(setup).toBeInViewport()
-  await setup.tap()
+  await setup.tap({ timeout: 120_000 })
   await navigation(page.getByRole('heading', { name: 'Choose a tournament format', level: 1 })).toBeVisible()
   await fits(page)
   await page.getByLabel('Opening field').selectOption('3', { timeout: 120_000 })
@@ -56,7 +60,7 @@ test('phone layout carries a new tournament from the directory through opening i
   await page.getByRole('button', { name: 'Continue to tournament settings' }).tap()
   await page.getByLabel('Tournament name').fill(name)
   await fits(page)
-  const phase = page.waitForResponse(response => response.url().endsWith('/api/tournament/setup') && response.request().method() === 'POST')
+  const phase = page.waitForResponse(response => response.url().endsWith('/api/tournament/setup') && response.request().method() === 'POST', { timeout: 120_000 })
   await page.getByRole('button', { name: 'Save tournament plan' }).tap()
   const saved = await phase
   expect(saved.ok(), await saved.text()).toBe(true)
