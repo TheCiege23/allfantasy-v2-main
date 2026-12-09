@@ -43,7 +43,7 @@ export async function readActivityCalendar(leagueId: string, now = new Date()) {
   const start = new Date(now.getTime() - ACTIVITY_CALENDAR_DAYS * ACTIVITY_DAY_MS)
   const [league, teams, eliminated] = await Promise.all([
     prisma.league.findUnique({ where: { id: leagueId }, select: {
-      id: true, platform: true, platformLeagueId: true, leagueType: true, leagueVariant: true, lifecycleState: true, status: true, settings: true,
+      id: true, platform: true, platformLeagueId: true, leagueType: true, leagueVariant: true, lifecycleState: true, status: true,
       bestBallMode: true, guillotineMode: true, survivorMode: true, isDynasty: true, lockAllMoves: true,
       bbWaiversEnabled: true, bbFaEnabled: true, lastSyncedAt: true, ...competitionStatusSelect,
     } }),

@@ -96,8 +96,6 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
       platform: true,
       sport: true,
       status: true,
-      season: true,
-      settings: true,
       starters: true,
       lastSyncedAt: true,
       bestBallMode: true,
