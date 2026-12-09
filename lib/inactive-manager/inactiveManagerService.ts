@@ -907,12 +907,16 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
             skip('lineup_locked')
             continue
           }
-          const rows = await getNormalizedPlayerData({ surface: 'roster', leagueId, userId: roster.platformUserId, limit: 200 })
+          const rows = (await getNormalizedPlayerData({ surface: 'roster', leagueId, userId: roster.platformUserId, limit: 200 })).map(serializeUnifiedPlayerForApi)
+          const takeover = managedEntries[rosterId]?.autopilot
+          // Use the same league scoring and daily/weekly period as My Team for an orphan takeover.
+          const forecasts = takeover?.takeoverSeason == null ? rows : await import('@/lib/af-projections/leagueRosterForecasts')
+            .then(({ leagueRosterForecasts }) => leagueRosterForecasts(rows, league, rows.map(row => row.id)))
           const players: Record<string, LineupPlayerInfo> = {}
           const byeFacts: Record<string, { byeWeek: number | null }> = {}
-          for (const p of rows.map(serializeUnifiedPlayerForApi)) {
-            const history = managedEntries[rosterId]?.autopilot?.formerManagerHistory
-            players[p.id] = { position: p.position, projectedPoints: history && isRuledOut(p.injuryStatus) ? 0 : formerLineupProjection(history, p.id, p.projectedPoints) }
+          for (const p of forecasts) {
+            const unavailable = takeover?.takeoverSeason != null && isRuledOut(p.injuryStatus)
+            players[p.id] = { position: p.position, projectedPoints: unavailable ? 0 : formerLineupProjection(takeover?.formerManagerHistory, p.id, p.projectedPoints) }
             byeFacts[p.id] = { byeWeek: p.product?.byeWeek ?? p.nflRedraftGameContext?.byeWeek ?? null }
           }
           // The lineup screen's own bye test: a starter whose bye week is this week.

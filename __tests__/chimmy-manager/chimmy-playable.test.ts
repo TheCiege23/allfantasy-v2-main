@@ -17,6 +17,7 @@ vi.mock('@/lib/subscription/EntitlementResolver', () => ({
 }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    redraftSeason: { findUnique: vi.fn(async () => ({ status: 'complete' })) },
     league: { findUnique: vi.fn(async (q: { select: Record<string, boolean> }) => (q.select.userId && !q.select.settings ? { userId: h.owner } : { settings: h.settings, userId: h.owner })) },
     roster: { findUnique: vi.fn(async () => ({ platformUserId: h.rosterOwner })) },
     liveDraftAutopickPreference: { findUnique: vi.fn(async () => null) },
@@ -59,6 +60,14 @@ describe('playableManagedLineups', () => {
 })
 
 describe('readPlayableChimmyLineups', () => {
+  it('stops a seasonal takeover as soon as the season completes', async () => {
+    const all = twoTeams()
+    all.r1.autopilot!.takeoverSeason = 2026
+    const playable = await readPlayableChimmyLineups({ id: 'L', userId: 'owner-1', season: 2026, settings: { af_managed_lineups: all } })
+    expect(playable.r1).toBeUndefined()
+    expect(playable.r2?.autopilot).toBeDefined()
+  })
+
   it('never asks about the plan for a league within the free allowance', async () => {
     h.settings = { af_managed_lineups: { r1: on('2026-10-01T00:00:00Z', 'orphan-r1') } }
     expect(Object.keys(await readPlayableChimmyLineups({ userId: 'owner-1', settings: h.settings }))).toEqual(['r1'])
