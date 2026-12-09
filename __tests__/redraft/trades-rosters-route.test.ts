@@ -199,7 +199,8 @@ describe('GET /api/leagues/[leagueId]/trades/rosters', () => {
 
   it.each([
     { platform: 'allfantasy', leagueVariant: 'pirate', name: 'The Harbor' },
-    { platform: 'sleeper', name: 'Pirate League' },
+    { platform: 'sleeper', name: 'Pirate League!' },
+    { platform: 'sleeper', name: 'Pirate League!', settings: { leagueTypeConfirmation: { type: 'redraft' } } },
   ])('returns the Pirate mode to the composer for $platform', async league => {
     assertLeagueMember.mockResolvedValue({ ok: true, league: {} })
     findUniqueLeague.mockResolvedValue({ ...league, sport: 'NFL', season: 2026, leagueType: 'redraft' })
