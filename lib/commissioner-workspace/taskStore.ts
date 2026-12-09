@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { competitionStatus, competitionStatusSelect, taskAllowedAfterCompetition } from '@/lib/league/competitionStatus'
 import { detectLeagueTasks, type WorkspaceTaskCandidate } from './taskSources'
 
 /**
@@ -124,7 +125,9 @@ function toRelatedLinks(value: unknown): StoredWorkspaceTask['relatedLinks'] {
  * items is a task list people stop opening.
  */
 export async function reconcileLeagueTasks(leagueId: string, now = new Date()): Promise<ReconcileOutcome> {
-  const candidates = await detectLeagueTasks(leagueId, now)
+  const competition = await prisma.league.findUnique({ where: { id: leagueId }, select: competitionStatusSelect }).catch(() => null)
+  const suppressed = competition && competitionStatus(competition).suppressed
+  const candidates = await detectLeagueTasks(leagueId, now, Boolean(suppressed))
   const existing = await prisma.commissionerWorkspaceTask.findMany({ where: { leagueId } })
   const byKey = new Map(existing.map((row) => [row.sourceKey, row]))
 
@@ -202,6 +205,7 @@ export async function reconcileLeagueTasks(leagueId: string, now = new Date()): 
   for (const row of existing) {
     // Reviewed weekly work is owned by the commissioner, never by a detector.
     if (row.sourceKey.startsWith('weekly:')) continue
+    if (suppressed && !taskAllowedAfterCompetition(row.sourceKey)) continue
     if (detectedKeys.has(row.sourceKey)) continue
     if (detectedKeys.has('operational:coverage:v1') && row.sourceKey.startsWith('operational:lineup:')) continue
     if (SETTLED.has(row.status)) continue
@@ -228,7 +232,10 @@ export async function readLeagueTasks(leagueId: string): Promise<StoredWorkspace
     orderBy: [{ createdAt: 'desc' }],
   })
 
+  const competition = await prisma.league.findUnique({ where: { id: leagueId }, select: competitionStatusSelect }).catch(() => null)
+  const suppressed = competition && competitionStatus(competition).suppressed
   return rows
+    .filter(row => !suppressed || !UNRESOLVED.has(row.status) || taskAllowedAfterCompetition(row.sourceKey))
     .map((row) => ({
       id: row.id,
       leagueId: row.leagueId,

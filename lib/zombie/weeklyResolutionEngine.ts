@@ -1,4 +1,5 @@
 import { describeHoldReason, recordSettlementHold } from './settlementHoldReasons'
+import { settingsObject } from '@/lib/league/competitionStatus'
 import { hasHordeTakenOver, isAfterHordeTakeover } from './hordeTakeover'
 import { settleBetaItems } from './beta2025ItemSettlement'
 import { refreshItemScores, usesBeta2025Items, itemTransaction, lockItemLeague } from './beta2025ItemService'
@@ -51,6 +52,10 @@ export async function runWeeklyResolution(
     include: { league: true },
   })
   if (!z) throw new Error('Zombie league not found')
+  const imported = settingsObject(settingsObject(z.league?.settings).zombieImportedTakeover)
+  if (z.status === 'external' || (imported.season === z.season && typeof imported.firstWeek === 'number' && week < imported.firstWeek)) {
+    return { resolution: null, skipped: true, reason: 'outside_zombie_season' }
+  }
   if (z.correctionHoldFromWeek != null && (!opts?.force || week > z.correctionHoldFromWeek)) return { resolution: null, skipped: true, reason: 'stat_correction_reconciliation_required' }
 
   const existing = await prisma.zombieWeeklyResolution.findUnique({

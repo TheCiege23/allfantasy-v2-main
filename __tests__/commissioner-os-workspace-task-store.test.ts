@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   runFindFirst: vi.fn(),
+  leagueFindUnique: vi.fn(),
   readActivityWindow: vi.fn(),
   readManagerActivity: vi.fn(),
 }))
@@ -39,6 +40,7 @@ vi.mock('@/lib/prisma', () => ({
       update: mocks.update,
     },
     automationRun: { findFirst: mocks.runFindFirst },
+    league: { findUnique: mocks.leagueFindUnique },
   },
 }))
 
@@ -85,6 +87,7 @@ beforeEach(() => {
   mocks.create.mockResolvedValue({})
   mocks.update.mockResolvedValue({})
   mocks.runFindFirst.mockResolvedValue(null)
+  mocks.leagueFindUnique.mockResolvedValue(null)
   mocks.readManagerActivity.mockResolvedValue([])
 })
 
@@ -315,6 +318,18 @@ describe('reconcileLeagueTasks', () => {
 })
 
 describe('readLeagueTasks', () => {
+  it('hides routine live work during a Horde takeover and keeps correction work visible', async () => {
+    mocks.leagueFindUnique.mockResolvedValue({
+      season: 2026, settings: {}, commissionerNetworkMembers: [], tournamentShellLeague: null,
+      zombieLeague: { season: 2026, status: 'active', hordeTakeoverWeek: 7, correctionHoldFromWeek: null },
+    })
+    mocks.findMany.mockResolvedValue([
+      storedRow({ id: 'idle', sourceKey: 'inactive-managers:v1' }),
+      storedRow({ id: 'waiver', sourceKey: 'daily-waiver-game-day-conflict:v1:2026-12-09' }),
+      storedRow({ id: 'correction', sourceKey: 'stat-correction:2026:7:v1' }),
+    ])
+    expect((await readLeagueTasks('lg-1')).map(task => task.id)).toEqual(['correction'])
+  })
   it('puts live work above settled work, newest first inside each', async () => {
     mocks.findMany.mockResolvedValue([
       storedRow({ id: 'done-new', sourceKey: 'a', status: 'completed', createdAt: daysAgo(1) }),
@@ -349,6 +364,7 @@ describe('hasEverBeenScanned', () => {
     expect(where.leagueId).toBe('lg-1')
 
     mocks.runFindFirst.mockResolvedValue(null)
+  mocks.leagueFindUnique.mockResolvedValue(null)
     await expect(hasEverBeenScanned('lg-1')).resolves.toBe(false)
   })
 })

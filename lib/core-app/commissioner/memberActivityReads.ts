@@ -1,3 +1,4 @@
+import { competitionStatus, competitionStatusSelect } from '@/lib/league/competitionStatus'
 import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import 'server-only'
 
@@ -9,6 +10,10 @@ import { MANAGER_INACTIVE_AFTER_DAYS } from '@/lib/decision-os/behavioral/manage
 import type { MemberActivityReads } from './activity'
 
 export async function readMemberActivityInputs(leagueId: string, native: boolean): Promise<MemberActivityReads> {
+  const competition = await prisma.league.findUnique({ where: { id: leagueId }, select: competitionStatusSelect }).catch(() => null)
+  if (competition && competitionStatus(competition).suppressed) {
+    return native ? { native: true, rows: [] } : { native: false, managers: null, window: null, eliminated: null, inactivityExpected: false }
+  }
   if (native) {
     const health = await getLeagueManagerHealth(leagueId).catch(() => null)
     return { native: true, rows: health?.rows ?? null }

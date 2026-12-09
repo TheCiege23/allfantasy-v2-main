@@ -1,3 +1,4 @@
+import { competitionStatus, competitionStatusSelect } from '@/lib/league/competitionStatus'
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
@@ -44,7 +45,7 @@ export async function readActivityCalendar(leagueId: string, now = new Date()) {
     prisma.league.findUnique({ where: { id: leagueId }, select: {
       id: true, platform: true, platformLeagueId: true, leagueType: true, leagueVariant: true, lifecycleState: true, status: true, settings: true,
       bestBallMode: true, guillotineMode: true, survivorMode: true, isDynasty: true, lockAllMoves: true,
-      bbWaiversEnabled: true, bbFaEnabled: true, lastSyncedAt: true,
+      bbWaiversEnabled: true, bbFaEnabled: true, lastSyncedAt: true, ...competitionStatusSelect,
     } }),
     prisma.leagueTeam.findMany({ where: { leagueId, role: { not: 'viewer' } },
       select: { id: true, externalId: true, teamName: true, platformUserId: true, claimedByUserId: true, legacyRosterId: true, isOrphan: true } }),
@@ -56,6 +57,7 @@ export async function readActivityCalendar(leagueId: string, now = new Date()) {
   const eligible = inPlay.filter((team) => !team.isOrphan && (native ? team.claimedByUserId : team.platformUserId))
   const byTeam = new Map(eligible.map((team) => [team.id, [] as Date[]]))
   const rules = commissionerActivityRules(league)
+  const suppressed = competitionStatus(league).suppressed
   const eligibilityKnown = eliminated.eligibilityKnown !== false
   if (native) {
     const rosters = (await prisma.roster.findMany({ where: { leagueId }, select: {
@@ -116,7 +118,7 @@ export async function readActivityCalendar(leagueId: string, now = new Date()) {
     syncOverdue: !current,
     field: eligibilityKnown && current && teams.length ? { inPlay: inPlay.length, eliminated: teams.length - inPlay.length } : null,
     rows: eligible.map((team) => {
-      const activity = activityCalendar(byTeam.get(team.id) ?? [], now, rules.inactivityExpected && current && eligibilityKnown)
+      const activity = activityCalendar(byTeam.get(team.id) ?? [], now, !suppressed && rules.inactivityExpected && current && eligibilityKnown)
       const record = contacts.find((entry) => entry.entityId === team.id && object(entry.afterState).manager === (team.claimedByUserId ?? team.platformUserId))
       const needsReview = activity.inactivityExpected && activity.last != null && activity.daysSinceLast! > rules.inactivityDays
       const contactedSinceAction = record && activity.last ? record.createdAt.toISOString().slice(0, 10) >= activity.last : false

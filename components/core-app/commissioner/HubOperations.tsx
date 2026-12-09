@@ -197,7 +197,7 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
           <tbody>{group.members.map((league) => <tr key={league.id}>
             {/* Tournament feeder leagues are excluded from the cross-league picker. */}
             <th scope="row"><Link href={group.key === 'tournament' ? commissionerHubHref(league.id) : '/core/commissioner?league=' + encodeURIComponent(league.id)}>{league.name || 'League'}</Link></th>
-            <td>{league.next ? <Link href={league.next}>{league.pending} to review</Link> : data.partial ? 'Unavailable' : 'Clear'}</td>
+            <td>{league.next ? <Link href={league.next}>{league.pending} to review</Link> : league.competitionClosed ? 'Competition finished' : data.partial ? 'Unavailable' : 'Clear'}{' · '}<Link href={'/league/' + encodeURIComponent(league.id) + '?view=tracker'}>Tracker</Link></td>
             <td>{league.nextDue ? <time dateTime={league.nextDue}>{new Date(league.nextDue).toLocaleDateString(getAppIntlLocale())}</time> : '—'}</td>
           </tr>)}</tbody>
         </table>
