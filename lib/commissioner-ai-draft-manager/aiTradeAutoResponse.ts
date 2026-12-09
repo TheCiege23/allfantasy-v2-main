@@ -8,11 +8,11 @@ import { tradeDeadlineRefusal } from '@/lib/trade-deadline/tradeDeadlineWindow'
 import { logAction } from '@/lib/orphan-ai-manager/OrphanAIManagerService'
 import { getAssignmentForRoster, parseCommissionerAiManagers } from './CommissionerAiDraftManagerService'
 
-function mayRespond(raw: unknown, proposerRosterId: string, receiverRosterId: string) {
+function mayRespond(raw: unknown, proposerRosterId: string, receiverRosterId: string, includeCounters = false) {
   const blob = parseCommissionerAiManagers(raw)
   const { tradeRules } = blob
   const assignment = getAssignmentForRoster(blob, receiverRosterId)
-  return tradeRules.npcDraftTradingEnabled === true && tradeRules.allowInbound &&
+  return tradeRules.npcDraftTradingEnabled === true && (tradeRules.allowInbound || (includeCounters && tradeRules.allowCounteroffers)) &&
     assignment != null && assignment.allowInbound !== false &&
     (!tradeRules.blockAiToAi || !getAssignmentForRoster(blob, proposerRosterId))
 }
@@ -25,7 +25,7 @@ export async function maybeAutoRespondToTradeProposal(leagueId: string, proposal
     if (!proposal || proposal.status !== 'pending' || !session || session.leagueId !== leagueId ||
         session.status !== 'in_progress' || session.sleeperDraftId) return
     const allowed = (raw: unknown) => mayRespond(raw, proposal.proposerRosterId, proposal.receiverRosterId)
-    if (!allowed(session.commissionerAiManagers)) return
+    if (!mayRespond(session.commissionerAiManagers, proposal.proposerRosterId, proposal.receiverRosterId, true)) return
 
     const [deadline, draftTrading, ui] = await Promise.all([
       tradeDeadlineRefusal(leagueId, {}, { picksOnly: true }),
@@ -34,12 +34,20 @@ export async function maybeAutoRespondToTradeProposal(leagueId: string, proposal
     ])
     if (deadline || !draftTrading || !ui.pickTradeEnabled) return
 
-    const { review } = await reviewDraftPickSwap(draftPickTradeGraderSource({ leagueId }), session, {
+    const grader = draftPickTradeGraderSource({ leagueId })
+    const { review } = await reviewDraftPickSwap(grader, session, {
       give: { round: proposal.receiveRound, slot: proposal.receiveSlot },
       get: { round: proposal.giveRound, slot: proposal.giveSlot },
     }, proposal.proposerName ?? null)
-    // The grade may suggest reconsidering, but only a concrete pick swap can become a counteroffer.
-    if (review.verdict === 'not_graded' || review.verdict === 'counter') return
+    if (review.verdict === 'not_graded') return
+    if (review.verdict === 'counter') {
+      if (parseCommissionerAiManagers(session.commissionerAiManagers).tradeRules.allowCounteroffers) {
+        const { tryChimmyDraftCounter } = await import('./draftChimmyOffers')
+        await tryChimmyDraftCounter(leagueId, proposalId, grader, session.version)
+      }
+      return
+    }
+    if (!allowed(session.commissionerAiManagers)) return
 
     const rules = parseCommissionerAiManagers(session.commissionerAiManagers).tradeRules
     const accepting = review.verdict === 'accept' || review.verdict === 'even'

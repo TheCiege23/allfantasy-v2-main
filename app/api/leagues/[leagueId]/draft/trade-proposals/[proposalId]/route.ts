@@ -17,6 +17,7 @@ import { isDraftPickTradingAllowedForLeague } from '@/lib/tournament-mode/safety
 import { getDraftUISettingsForLeague } from '@/lib/draft-defaults/DraftUISettingsResolver'
 import { queueTradeStatusInDm } from '@/lib/chat-notifications/tradeOfferDm'
 import { tradeDeadlineRefusal } from '@/lib/trade-deadline/tradeDeadlineWindow'
+import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 
 export const dynamic = 'force-dynamic'
 
@@ -64,6 +65,20 @@ export async function POST(
       return NextResponse.json({ error: 'Draft pick trading is disabled in draft settings.' }, { status: 403 })
     }
 
+    const offerKind: unknown = proposal.responsePayload?.chimmyDraftOffer
+    const chimmyOffer = offerKind === 'counter' || offerKind === 'outgoing'
+      ? { kind: offerKind, ...(await import('@/lib/commissioner-ai-draft-manager/draftChimmyOffers')) } as const
+      : null
+    if (chimmyOffer) {
+      const proposer = await prisma.roster.findFirst({
+        where: { id: proposal.proposerRosterId, leagueId },
+        select: { platformUserId: true, managerUserId: true },
+      })
+      if (!proposer || proposer.managerUserId || !isOrphanPlatformUserId(proposer.platformUserId)) {
+        return NextResponse.json({ error: 'Chimmy no longer manages the offering team.' }, { status: 409 })
+      }
+    }
+
     const slotOrder = (proposal.session?.slotOrder as { slot: number; rosterId: string; displayName: string }[]) ?? []
     /*
      * 🛑 THE TWO TEAMS TRADING, BY ROSTER — NOT THE ORIGINAL OWNERS OF THE TWO SLOTS. These were read
@@ -92,7 +107,12 @@ export async function POST(
     ]
     const appendResult = await appendDraftPickTrades(leagueId, newTrades as any, {
       sessionId: proposal.sessionId,
-      validate: (s) => validateAcceptAgainstSession(proposal, s),
+      validate: (s) => {
+        if (chimmyOffer && !chimmyOffer.hasChimmyOfferAuthority(
+          s.commissionerAiManagers, proposal.proposerRosterId, proposal.receiverRosterId, chimmyOffer.kind,
+        )) return 'The commissioner has disabled this Chimmy offer.'
+        return validateAcceptAgainstSession(proposal, s)
+      },
       settleProposal: { proposalId, responsePayload: { accepted: true } },
     })
     if (!appendResult.success) {

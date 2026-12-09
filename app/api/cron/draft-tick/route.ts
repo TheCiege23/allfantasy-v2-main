@@ -159,7 +159,14 @@ export async function GET(request: NextRequest) {
         // Autopick is inert until deliberately enabled — see SAFETY above.
         if (!isEnabled()) return { disabled: true as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, startErrors, summary: null }
 
-        return { disabled: false as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, startErrors, summary: await processExpiredDraftPicks({ maxLeagues }) }
+        const summary = await processExpiredDraftPicks({ maxLeagues })
+        const chimmyOffers = await import('@/lib/commissioner-ai-draft-manager/draftChimmyOffers')
+          .then(({ runChimmyOutgoingDraftOffers }) => runChimmyOutgoingDraftOffers())
+          .catch((error) => {
+            console.error('[draft-tick Chimmy offers]', error)
+            return { examined: 0, sent: 0 }
+          })
+        return { disabled: false as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, startErrors, summary, chimmyOffers }
       },
       (r) =>
         r.summary
@@ -172,6 +179,7 @@ export async function GET(request: NextRequest) {
               status: r.summary.errors.length > 0 || r.startErrors > 0 ? 'partial' : 'success',
               metadata: {
                 scanned: r.summary.scanned,
+                chimmyOffers: r.chimmyOffers,
                 processed: r.summary.processed,
                 skipped: r.summary.skipped,
                 errorCount: r.summary.errors.length,

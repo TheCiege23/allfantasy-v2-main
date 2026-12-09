@@ -87,6 +87,9 @@ export type CommissionerControlCenterModalProps = {
     assignedAiTeams: Array<{ teamId: string; teamName: string; aiStyle: string; tradeAggression: string; active: boolean }>
     tradeRules: {
       allowOutbound: boolean
+      npcDraftTradingEnabled?: boolean
+      allowCounteroffers?: boolean
+      allowProactiveOffers?: boolean
       allowInbound: boolean
       blockAiToAi: boolean
       proposalCooldownSeconds: number
@@ -1407,9 +1410,10 @@ export function CommissionerControlCenterModal({
                   <div className="divide-y divide-white/6 rounded-lg border border-white/10 bg-black/20">
                     {(
                       [
-                        ['npcDraftTradingEnabled', 'Allow Chimmy draft trading', 'Chimmy can respond to graded trade offers when enabled.'],
-                        ['allowOutbound', 'Allow outgoing trade offers', 'Allow offers sent on behalf of a Chimmy team.'],
-                        ['allowInbound', 'Chimmy answers trade offers', 'Chimmy teams accept or decline offers from people.'],
+                        ['npcDraftTradingEnabled', 'Allow Chimmy draft trading', 'Enable the actions you select below for this live draft.'],
+                        ['allowInbound', 'Answer incoming offers', 'Accept or decline graded offers.'],
+                        ['allowCounteroffers', 'Send counteroffers', 'Respond with a new pick swap for the other manager to review.'],
+                        ['allowProactiveOffers', 'Start trade offers', 'Offer an eligible pick swap without waiting for an offer.'],
                         ['blockAiToAi', 'Block Chimmy ↔ Chimmy trades', 'Two Chimmy teams never trade with each other.'],
                       ] as const
                     ).map(([key, label, helper]) => (
@@ -1422,7 +1426,12 @@ export function CommissionerControlCenterModal({
                           type="checkbox"
                           className="h-5 w-5 shrink-0 accent-emerald-400"
                           checked={Boolean(aiTradeRules[key])}
-                          onChange={(e) => setAiTradeRules((r) => ({ ...r, [key]: e.target.checked }))}
+                          onChange={(e) => {
+                            const enabled = e.target.checked
+                            setAiTradeRules((r) => ({
+                              ...r, [key]: enabled, ...(key === 'allowProactiveOffers' ? { allowOutbound: enabled } : {}),
+                            }))
+                          }}
                         />
                       </label>
                     ))}

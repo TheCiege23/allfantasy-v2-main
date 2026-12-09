@@ -399,6 +399,9 @@ export function DraftRoomPageClient({
     assignedAiTeams: Array<{ teamId: string; teamName: string; aiStyle: string; tradeAggression: string; active: boolean }>
     tradeRules: {
       allowOutbound: boolean
+      npcDraftTradingEnabled?: boolean
+      allowCounteroffers?: boolean
+      allowProactiveOffers?: boolean
       allowInbound: boolean
       blockAiToAi: boolean
       proposalCooldownSeconds: number
