@@ -893,8 +893,8 @@ export function ProposeTradeModal({
                 <span className="af-tp-tile-text">
                   <span className="af-tp-tile-meta">{p.position ?? '—'}{p.team ? ` · ${p.team}` : ''}</span>
                   <span className="af-tp-tile-name">{pirateTrade ? p.name : tileName(p.name)}</span>
-                  {pirateTrade && (slot || hold || p.pirate?.onTradeBlock) ? <span className="af-tp-tile-meta">{[slot, p.pirate?.onTradeBlock ? 'On the Block' : null, hold].filter(Boolean).join(' · ')}</span> : null}
-                  {p.seasonStatsSummary?.length ? <span className="af-tp-tile-meta">{p.seasonStatsSummary.join(' · ')}</span> : null}
+                  {pirateTrade && (slot || hold || p.pirate?.onTradeBlock) ? <span className="af-tp-tile-meta">{[p.pirate?.onTradeBlock ? 'On the Block' : slot, hold].filter(Boolean).join(' · ')}</span> : null}
+                  {p.seasonStatsSummary?.length ? <span className="af-tp-tile-meta" data-detail="stats">{p.seasonStatsSummary.join(' · ')}</span> : null}
                   {multiTeam && dest ? <span className="af-tp-tile-to">To {dest}</span> : null}
                 </span>
                 <span className="af-tp-tile-check" aria-hidden />

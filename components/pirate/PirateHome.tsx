@@ -259,9 +259,10 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
   const showPlayer = (playerId: string | null | undefined, week: number, candidate?: Player, prefix?: string, slot?: string) => {
     if (!data || !playerId) return null
     const previewHeadshot = preview ? samplePortraits[playerId] : undefined
-    const presentation = previewHeadshot ? { headshotUrl: previewHeadshot, teamLogoUrl: null, weeks: {} } : data.playerPresentation?.[playerId]
+    const presentation = data.playerPresentation?.[playerId]
+    const display = previewHeadshot ? { headshotUrl: previewHeadshot, teamLogoUrl: null, weeks: {} } : presentation
     const player = candidate ?? presentation ?? rosters.flatMap((roster) => roster.players).find((row) => row.playerId === playerId)
-    return player ? <PiratePlayerSummary player={player} presentation={presentation} sport={data.league.sport}
+    return player ? <PiratePlayerSummary player={player} presentation={display} sport={data.league.sport}
       week={week} prefix={prefix} slot={slot} /> : null
   }
   const playerOptionLabel = (player: Player, week: number) => {
@@ -275,10 +276,10 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
         <div className="flex items-start justify-between gap-3">
           <div>
             {/* 2026-11-24 audit: after the lock it still said "Lock your players · lock up to 3" over tappable rows. */}
-            <h3 className="pr-text text-xl font-black">{locksOpen ? 'Lock your players' : 'Your locks this week'}</h3>
+            <h3 className="pr-text text-xl font-black">{focus ? `Week ${data.week} · ${selected.length} of ${data.protectionLimitForViewer ?? data.rules.protectionLimit} protected` : locksOpen ? 'Lock your players' : 'Your locks this week'}</h3>
             <p className="pr-muted mt-1 text-sm leading-5">
               {locksOpen
-                ? 'Locked players can’t be taken this week. Pick from your starters, bench or IR; unused locks are lost when games start.'
+                ? focus ? 'Choose starters, bench or IR. Protections lock at the first game.' : 'Locked players can’t be taken this week. Pick from your starters, bench or IR; unused locks are lost when games start.'
                 : data.lockAt ? 'These protections are locked for the week.' : 'Protections open when the schedule is set.'}
             </p>
           </div>
@@ -290,7 +291,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
       ) : (
         <div className="p-4 sm:p-6">
           {mySet?.status === 'void' && <p className="pr-alert mb-4 rounded-xl px-4 py-3 text-sm">All your locks were cancelled for this week: {mySet.voidReason === 'over_limit' ? 'too many players were submitted' : mySet.voidReason === 'illegal_lineup' ? 'the commissioner ruled your lineup illegal when a replacement was available' : 'a change was attempted after games began'}.</p>}
-          <div className="grid gap-2">
+          <div className={focus ? 'pr-protection-options grid gap-2' : 'grid gap-2'}>
             {!locksOpen ? (
               lockedPlayers.length ? lockedPlayers.map((player) => (
                 <div key={player.id} data-testid={`pirate-locked-${player.playerId}`} className="pr-row flex min-h-[56px] items-center justify-between gap-3 rounded-xl px-3 py-2.5">

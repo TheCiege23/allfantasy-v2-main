@@ -1000,3 +1000,10 @@ html[data-mode="light"] .nls-week-alert-names { color: #c2410c; }
   .nls-table-players td[data-action] .nls-btn { min-height: 44px; font-size: 14px; }
   .nls-table-players .nls-pstats-wide { grid-column: 1 / -1; }
 }
+
+.nls-ir-return { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid #438cdd; border-radius: 14px; background: color-mix(in srgb, #1d77cd 16%, var(--surface, #111526)); }
+.nls-ir-return > strong, .nls-ir-return-tag { color: #82bdff; }
+.nls-ir-return p { margin: 0; }
+.nls-ir-return a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.nls-ir-return-tag { white-space: nowrap; font-size: 11px; }
+.nls li[data-ir-return] { scroll-margin-top: 104px; box-shadow: inset 3px 0 #5aa8ff; background: color-mix(in srgb, #1d77cd 14%, var(--surface)); }
