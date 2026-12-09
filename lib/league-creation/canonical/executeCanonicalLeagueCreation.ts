@@ -50,6 +50,7 @@ export async function executeCanonicalLeagueCreation(args: {
   appUserId: string
   body: ValidatedCreateLeagueBody
   sourceLeagueId?: string
+  prepareImportedRosters?: (tx: Prisma.TransactionClient, leagueId: string) => Promise<void>
 }): Promise<ExecuteCanonicalLeagueCreationResult> {
   const { appUserId, body } = args
   if (isSurvivorReleaseConcept(body.concept) && !canCreateSurvivorInRelease(appUserId)) {
@@ -93,7 +94,7 @@ export async function executeCanonicalLeagueCreation(args: {
   let leagueCount = 1
   try {
     leagueCount = engine.leagueFormatId === 'zombie' ? zombieCreationLeagueCount(body.conceptSetup) : 1
-    if (args.sourceLeagueId && leagueCount > 1) throw new Error('Imported rosters can carry into only one league at a time.')
+    if ((args.sourceLeagueId || args.prepareImportedRosters) && leagueCount > 1) throw new Error('Imported rosters can carry into only one league at a time.')
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Invalid Zombie universe size.'
     return { ok: false, status: 400, response: { success: false, error: message,
@@ -150,6 +151,7 @@ export async function executeCanonicalLeagueCreation(args: {
             acceptWeeklyLineups: body.conceptSetup?.acceptWeeklyLineups === true,
           })
         }
+        if (args.prepareImportedRosters) await args.prepareImportedRosters(tx as Prisma.TransactionClient, created.leagueId)
         if (sgCreate.kind === 'ok') {
           await writeSGRulesInTransaction(tx as Prisma.TransactionClient, created.leagueId, sgCreate.config, sgCreate.calendar)
           // Land on the season setup page: tribes, powers and the calendar are tuned there.
@@ -164,8 +166,8 @@ export async function executeCanonicalLeagueCreation(args: {
       {
         maxWait: 20000,
         timeout:
-          (leagueCount > 1 ? 90000 : args.sourceLeagueId ? 60000 : 25000) +
-          Math.max(0, Number(body.teamCount) - 32) * (args.sourceLeagueId ? 1500 : 500),
+          (leagueCount > 1 ? 90000 : (args.sourceLeagueId || args.prepareImportedRosters) ? 60000 : 25000) +
+          Math.max(0, Number(body.teamCount) - 32) * ((args.sourceLeagueId || args.prepareImportedRosters) ? 1500 : 500),
       }
     )
     createdLeagueId = result.leagueId

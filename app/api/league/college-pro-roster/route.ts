@@ -7,6 +7,7 @@ import { assertCommissionerAccess } from '@/lib/league/commissionerAccess'
 import { loadCollegeProRoster } from '@/lib/league/collegePro/loadCollegeProRoster'
 import { COLLEGE_PRO_SCORING_KEY, isCollegeProLeague } from '@/lib/league/collegePro/format'
 import { COLLEGE_PRO_TEAM_MAP_KEY } from '@/lib/league/collegePro/headToHead'
+import { collegeTeamChoices, loadPairContext } from '@/lib/league/collegePro/leaguePair'
 import { readTeamMap } from '@/lib/league/collegePro/teamMatch'
 
 export const dynamic = 'force-dynamic'
@@ -21,7 +22,17 @@ export async function GET(req: NextRequest) {
   if (!leagueId) return NextResponse.json({ error: 'Missing leagueId' }, { status: 400 })
 
   try {
-    return NextResponse.json(await loadCollegeProRoster(leagueId, userId))
+    const collegeTeamKey = req.nextUrl.searchParams?.get('collegeTeam')?.trim() || undefined
+    const ctx = await loadPairContext(leagueId, userId)
+    const collegeTeams = ctx ? collegeTeamChoices(ctx, userId) : []
+    if (collegeTeamKey && !collegeTeams.some(({ key }) => key === collegeTeamKey)) {
+      return NextResponse.json({ error: 'This College team is unavailable in your workspace.' }, { status: 403 })
+    }
+    const roster = await loadCollegeProRoster(leagueId, userId, undefined, { collegeTeamKey })
+    return NextResponse.json(roster.applies ? {
+      ...roster, collegeTeams, selectedCollegeTeamKey: collegeTeamKey,
+      ...(collegeTeamKey ? { combinedTotal: null, headToHead: null, teamMap: null } : {}),
+    } : roster)
   } catch {
     // The page falls back to its standard roster view rather than showing an error card.
     return NextResponse.json({ applies: false as const, error: 'Roster unavailable' }, { status: 502 })

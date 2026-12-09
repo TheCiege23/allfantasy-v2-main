@@ -518,7 +518,7 @@ export async function importFantraxLeague(args: {
       r.players.map((pl) => {
         const playerInfo = recordOf(info.data.playerInfo?.[pl.fantraxId])
         const eligiblePositions = fantraxDailyEligibility(best.sport.toUpperCase(), playerInfo.eligiblePos)
-        return { ...pl, teamName: r.teamName, ...(eligiblePositions.length ? { eligiblePositions } : {}) }
+        return { ...pl, teamName: r.teamName, ...(r.teamId ? { fantraxTeamId: r.teamId } : {}), ...(eligiblePositions.length ? { eligiblePositions } : {}) }
       }),
     ) as unknown as object,
     standings: summarise(resolved, standings.ok ? standings.data : null) as unknown as object,
@@ -703,7 +703,7 @@ function summarise(resolved: ResolvedRoster[], standings: FantraxStandingRow[] |
       /* Fantrax reports no points-against, and a zero would read as a real one. */
       pointsAgainst: null,
       /* The durable id, so a team rename does not create a new team. */
-      fantraxTeamId: row?.teamId ?? null,
+      fantraxTeamId: r.teamId ?? row?.teamId ?? null,
     }
   })
 }
@@ -723,8 +723,9 @@ export async function attachToFranchise(args: {
   platform: string
   leagueId: string
   teamExternalId: string
-}): Promise<{ ok: true; linkId: string } | { ok: false; error: string }> {
-  const claimed = await prisma.franchiseLeagueMember.findFirst({
+  mergeStandalone?: boolean
+}, db: Pick<typeof prisma, 'franchiseLeagueMember' | 'franchiseLink'> = prisma): Promise<{ ok: true; linkId: string } | { ok: false; error: string }> {
+  const claimed = await db.franchiseLeagueMember.findFirst({
     where: { platform: args.platform, leagueId: args.leagueId },
     select: { linkId: true },
   })
@@ -745,7 +746,7 @@ export async function attachToFranchise(args: {
    */
   let reclaimedLinkId: string | null = null
   if (claimed && claimed.linkId !== args.linkId) {
-    const owner = await prisma.franchiseLink.findFirst({
+    const owner = await db.franchiseLink.findFirst({
       where: { id: claimed.linkId },
       select: { id: true, ownerUserId: true },
     })
@@ -760,29 +761,49 @@ export async function attachToFranchise(args: {
   const effectiveLinkId = args.linkId ?? reclaimedLinkId
 
   const link = effectiveLinkId
-    ? await prisma.franchiseLink.findFirst({
+    ? await db.franchiseLink.findFirst({
         where: { id: effectiveLinkId, ownerUserId: args.ownerUserId },
         select: { id: true },
       })
-    : await prisma.franchiseLink.create({
+    : await db.franchiseLink.create({
         data: { ownerUserId: args.ownerUserId, name: args.franchiseName },
         select: { id: true },
       })
 
   if (!link) return { ok: false, error: 'Franchise not found' }
 
-  const existingMember = await prisma.franchiseLeagueMember.findFirst({
+  const existingMember = await db.franchiseLeagueMember.findFirst({
     where: { platform: args.platform, leagueId: args.leagueId },
     select: { id: true, linkId: true },
   })
 
-  if (existingMember?.linkId === link.id) {
-    await prisma.franchiseLeagueMember.update({
+  if (args.mergeStandalone && (args.role === 'pro' || args.role === 'college')) {
+    const existingSide = await db.franchiseLeagueMember.findFirst({
+      where: { linkId: link.id, role: args.role, ...(existingMember ? { id: { not: existingMember.id } } : {}) },
+      select: { id: true },
+    })
+    if (existingSide) return { ok: false, error: `This franchise already has a ${args.role} league.` }
+  }
+
+  if (existingMember) {
+    if (existingMember.linkId !== link.id) {
+      const previous = args.mergeStandalone ? await db.franchiseLink.findFirst({
+        where: { id: existingMember.linkId, ownerUserId: args.ownerUserId },
+        select: { primaryMemberId: true, _count: { select: { members: true, trades: true } } },
+      }) : null
+      if (!previous || previous._count.members !== 1 || previous._count.trades !== 0) {
+        return { ok: false, error: 'That league already belongs to a franchise with other leagues or trade history.' }
+      }
+      if (previous.primaryMemberId === existingMember.id) {
+        await db.franchiseLink.update({ where: { id: existingMember.linkId }, data: { primaryMemberId: null } })
+      }
+    }
+    await db.franchiseLeagueMember.update({
       where: { id: existingMember.id },
-      data: { role: args.role, teamExternalId: args.teamExternalId },
+      data: { role: args.role, linkId: link.id, ...(args.teamExternalId ? { teamExternalId: args.teamExternalId } : {}) },
     })
   } else {
-    await prisma.franchiseLeagueMember.create({
+    await db.franchiseLeagueMember.create({
       data: {
         linkId: link.id,
         role: args.role,

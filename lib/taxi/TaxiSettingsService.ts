@@ -52,6 +52,8 @@ export async function getEffectiveTaxiSettings(leagueId: string): Promise<Effect
       sport: true,
       leagueVariant: true,
       dynastyConfig: true,
+      taxiSlots: true,
+      settings: true,
     },
   })
   if (!league) return null
@@ -60,8 +62,11 @@ export async function getEffectiveTaxiSettings(leagueId: string): Promise<Effect
   const isDevy = variant === 'devy_dynasty'
   const isC2C = variant === 'merged_devy_c2c'
 
+  const conversion = (league.settings as { nativeConversion?: { fantraxReserveLimits?: boolean } } | null)?.nativeConversion
   let taxiSlotCount = league.dynastyConfig?.taxiSlots ?? TAXI_DEFAULT_CORE_DYNASTY
-  if (isDevy) {
+  if (conversion?.fantraxReserveLimits) {
+    taxiSlotCount = league.taxiSlots ?? 0
+  } else if (isDevy) {
     const devy = await prisma.devyLeagueConfig.findUnique({
       where: { leagueId },
       select: { taxiSize: true },

@@ -14,7 +14,7 @@ afterEach(cleanup)
 
 describe('readCollegeSideSettings', () => {
   it('a devy league with nothing set: scoring off, default seats, Cream Bowl season shape', () => {
-    expect(readCollegeSideSettings({}, 'devy')).toEqual({ kind: 'devy', collegeScoring: false, lineupSlots: { QB: 1, RB: 1, WR: 2, TE: 1, FLEX: 1 }, regularSeasonWeeks: 10, playoffTeams: 6 })
+    expect(readCollegeSideSettings({}, 'devy')).toEqual({ kind: 'devy', collegeScoring: false, lineupSlots: { QB: 1, RB: 1, WR: 2, TE: 1, FLEX: 1 }, regularSeasonWeeks: 10, maxRegularSeasonWeeks: 14, playoffTeams: 6 })
   })
   it('a C2C league always scores and edits its seats elsewhere', () => {
     expect(readCollegeSideSettings({ c2c_college_regular_weeks: 8 }, 'c2c')).toMatchObject({ collegeScoring: true, lineupSlots: null, regularSeasonWeeks: 8 })
@@ -61,7 +61,7 @@ describe('collegeStartWeek', () => {
 
 describe('CollegeSideSettingsForm', () => {
   const state = (over: Partial<{ collegeScoring: boolean; seasonCreated: boolean }> = {}) => ({
-    settings: { kind: 'devy' as const, collegeScoring: over.collegeScoring ?? true, lineupSlots: { QB: 1, RB: 1, WR: 2, TE: 1, FLEX: 1 }, regularSeasonWeeks: 10, playoffTeams: 6 },
+    settings: { kind: 'devy' as const, collegeScoring: over.collegeScoring ?? true, lineupSlots: { QB: 1, RB: 1, WR: 2, TE: 1, FLEX: 1 }, regularSeasonWeeks: 10, maxRegularSeasonWeeks: 14, playoffTeams: 6 },
     seasonCreated: over.seasonCreated ?? false,
     teamCount: 12,
   })

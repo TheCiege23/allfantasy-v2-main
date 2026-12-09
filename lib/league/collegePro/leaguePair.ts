@@ -1,7 +1,10 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
+import type { Prisma } from '@prisma/client'
 import { resolvePairedHalf, type PairedHalf } from '@/lib/core-app/leaguePairing'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
+import { COLLEGE_PRO_AFFILIATIONS_KEY, effectiveCollegeAffiliations, readCollegeAffiliations, type CollegeAffiliations } from './affiliations'
+import { normalizeFantraxTeamName } from '@/lib/league-import/fantrax/fantraxTeamIds'
 import { COLLEGE_PRO_TEAM_MAP_KEY } from './headToHead'
 import { COLLEGE_PRO_PAIR_KEY, readLeaguePair, type LeaguePairRecord } from './pairRecord'
 import { confidentTeamMatches, effectiveTeamMap, readTeamMap, type FantraxTeam, type SleeperTeam } from './teamMatch'
@@ -49,36 +52,55 @@ export async function recordLeaguePair(args: {
   collegeLeagueId: string
   linkedByUserId: string
   now?: Date
-}): Promise<'recorded' | 'unchanged' | 'refused'> {
+}, transaction?: Pick<Prisma.TransactionClient, 'league'>): Promise<'recorded' | 'unchanged' | 'refused'> {
   if (args.proLeagueId === args.collegeLeagueId) return 'refused'
   if (!(await canRecordLeaguePair(args.proLeagueId, args.collegeLeagueId, args.linkedByUserId))) return 'refused'
-  const rows = await prisma.league.findMany({
-    where: { id: { in: [args.proLeagueId, args.collegeLeagueId] } },
-    select: { id: true, settings: true },
-  })
-  if (rows.length !== 2) return 'refused'
-  const linkedAt = (args.now ?? new Date()).toISOString()
-  let changed = false
-  for (const row of rows) {
-    const role: LeaguePairRecord['role'] = row.id === args.proLeagueId ? 'pro' : 'college'
-    const otherLeagueId = role === 'pro' ? args.collegeLeagueId : args.proLeagueId
-    const current = readLeaguePair(row.settings)
-    if (current && current.role === role && current.otherLeagueId === otherLeagueId && current.linkedByUserId === args.linkedByUserId) continue
-    const settings = row.settings && typeof row.settings === 'object' ? (row.settings as Record<string, unknown>) : {}
-    await prisma.league.update({
-      where: { id: row.id },
-      data: { settings: { ...settings, [COLLEGE_PRO_PAIR_KEY]: { role, otherLeagueId, linkedByUserId: args.linkedByUserId, linkedAt } } as never },
+  const save = async (tx: Pick<Prisma.TransactionClient, 'league'>): Promise<'recorded' | 'unchanged' | 'refused'> => {
+    const rows = await tx.league.findMany({
+      where: { id: { in: [args.proLeagueId, args.collegeLeagueId] } },
+      select: { id: true, settings: true },
     })
-    changed = true
+    if (rows.length !== 2) return 'refused'
+
+    const halves = rows.map((row) => {
+      const role: LeaguePairRecord['role'] = row.id === args.proLeagueId ? 'pro' : 'college'
+      const otherLeagueId = role === 'pro' ? args.collegeLeagueId : args.proLeagueId
+      return { row, role, otherLeagueId, current: readLeaguePair(row.settings) }
+    })
+    if (halves.some(({ current, role, otherLeagueId }) =>
+      current && (current.role !== role || current.otherLeagueId !== otherLeagueId),
+    )) return 'refused'
+
+    const existing = halves.find(({ current }) => current)?.current
+    const linkedByUserId = existing?.linkedByUserId ?? args.linkedByUserId
+    const linkedAt = existing?.linkedAt ?? (args.now ?? new Date()).toISOString()
+    let changed = false
+    for (const { row, role, otherLeagueId, current } of halves) {
+      if (current?.linkedByUserId === linkedByUserId && current.linkedAt === linkedAt) continue
+      const settings = row.settings && typeof row.settings === 'object' ? (row.settings as Record<string, unknown>) : {}
+      await tx.league.update({
+        where: { id: row.id },
+        data: { settings: { ...settings, [COLLEGE_PRO_PAIR_KEY]: { role, otherLeagueId, linkedByUserId, linkedAt } } as never },
+      })
+      changed = true
+    }
+    return changed ? 'recorded' : 'unchanged'
   }
-  return changed ? 'recorded' : 'unchanged'
+  return transaction ? save(transaction) : prisma.$transaction(save, { isolationLevel: 'Serializable' })
 }
 
-type HalfRow = { id: string; platform: string | null; platformLeagueId: string | null; settings: unknown }
+export type HalfRow = { id: string; platform: string | null; platformLeagueId: string | null; settings: unknown }
 
 export type PairTeamRecord = { wins: number; losses: number; ties: number; pointsFor: number | null }
 export type PairTeam = { key: string; name: string; ownerName: string | null; record: PairTeamRecord | null }
-type PairTeams = { keyed: PairTeam[]; byLeagueTeamName: Map<string, string> }
+type PairTeams = { keyed: PairTeam[]; byLeagueTeamName: Map<string, string>; byExternalId: Map<string, string> }
+
+export const COLLEGE_PRO_NATIVE_TEAM_KEYS = 'collegeProNativeTeamKeys'
+
+export function pairTeamKey(teams: PairTeams, team: { externalId: string; teamName: string | null }): string | null {
+  return teams.byExternalId.get(team.externalId) ??
+    teams.byLeagueTeamName.get(normalizeFantraxTeamName(team.teamName ?? '')) ?? null
+}
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const recordOf = (w: unknown, l: unknown, t: unknown, pf: unknown): PairTeamRecord | null =>
@@ -89,11 +111,11 @@ const recordOf = (w: unknown, l: unknown, t: unknown, pf: unknown): PairTeamReco
  * snapshot — with each team's record: a Sleeper team's from its `LeagueTeam` row, a Fantrax team's
  * from the snapshot's standings.
  */
-async function teamsOf(half: HalfRow): Promise<PairTeams> {
+export async function teamsOf(half: HalfRow, db: Pick<Prisma.TransactionClient, 'fantraxLeague' | 'leagueTeam'> = prisma): Promise<PairTeams> {
   const platform = String(half.platform ?? '').toLowerCase()
-  const lower = (v: string) => v.trim().toLowerCase()
+  const lower = normalizeFantraxTeamName
   if (platform === 'fantrax' && half.platformLeagueId) {
-    const snap = await prisma.fantraxLeague.findUnique({ where: { id: half.platformLeagueId }, select: { standings: true } }).catch(() => null)
+    const snap = await db.fantraxLeague.findUnique({ where: { id: half.platformLeagueId }, select: { standings: true } }).catch(() => null)
     const keyed = (Array.isArray(snap?.standings) ? (snap!.standings as Array<Record<string, unknown>>) : [])
       .filter((t) => typeof t.team === 'string' && typeof t.fantraxTeamId === 'string')
       .map((t) => ({
@@ -102,19 +124,32 @@ async function teamsOf(half: HalfRow): Promise<PairTeams> {
         ownerName: null,
         record: recordOf(t.wins, t.losses, t.ties, t.pointsFor),
       }))
-    return { keyed, byLeagueTeamName: new Map(keyed.map((t) => [lower(t.name), t.key])) }
+    const byLeagueTeamName = new Map<string, string>()
+    const duplicates = new Set<string>()
+    for (const team of keyed) {
+      const name = lower(team.name)
+      if (byLeagueTeamName.has(name)) duplicates.add(name)
+      else byLeagueTeamName.set(name, team.key)
+    }
+    for (const name of duplicates) byLeagueTeamName.delete(name)
+    return { keyed, byLeagueTeamName, byExternalId: new Map(keyed.flatMap(({ key }) => [[key, key], ['fantrax-team:' + key, key]])) }
   }
-  const teams = await prisma.leagueTeam.findMany({
-    where: { leagueId: half.id },
+  const teams = await db.leagueTeam.findMany({
+    where: { leagueId: half.id, lifecycleState: { not: 'ARCHIVED' } },
     select: { externalId: true, teamName: true, ownerName: true, wins: true, losses: true, ties: true, pointsFor: true },
   })
+  // Native conversion changes externalId to the AF roster ID. Pair assignments and spreadsheet
+  // rows keep the provider key so they survive a switch of either half.
+  const settings = half.settings as Record<string, unknown> | null
+  const aliases = new Map(Object.entries(readTeamMap(settings?.[COLLEGE_PRO_NATIVE_TEAM_KEYS])))
+  const byExternalId = new Map(teams.map(({ externalId }) => [externalId, aliases.get(externalId) ?? externalId]))
   const keyed = teams.map((t) => ({
-    key: t.externalId,
+    key: byExternalId.get(t.externalId)!,
     name: (t.teamName ?? '').trim(),
     ownerName: t.ownerName ?? null,
     record: recordOf(t.wins, t.losses, t.ties, t.pointsFor),
   }))
-  return { keyed, byLeagueTeamName: new Map(keyed.filter((t) => t.name).map((t) => [lower(t.name), t.key])) }
+  return { keyed, byExternalId, byLeagueTeamName: new Map() }
 }
 
 /**
@@ -145,20 +180,25 @@ function sameUserPairs(
   proId: string,
   collegeId: string,
 ): Record<string, string> {
-  const byUser = new Map<string, { pro?: string | null; college?: string | null }>()
+  const byUser = new Map<string, { pro: Set<string>; college: Set<string> }>()
   for (const c of claims) {
     if (!c.claimedByUserId) continue
-    const entry = byUser.get(c.claimedByUserId) ?? {}
-    if (c.leagueId === proId) entry.pro = keyOf(c)
-    if (c.leagueId === collegeId) entry.college = keyOf(c)
+    const key = keyOf(c)
+    if (!key) continue
+    const entry = byUser.get(c.claimedByUserId) ?? { pro: new Set<string>(), college: new Set<string>() }
+    if (c.leagueId === proId) entry.pro.add(key)
+    if (c.leagueId === collegeId) entry.college.add(key)
     byUser.set(c.claimedByUserId, entry)
   }
   const out: Record<string, string> = {}
   const used = new Set<string>()
   for (const { pro, college } of byUser.values()) {
-    if (!pro || !college || pro in out || used.has(college)) continue
-    out[pro] = college
-    used.add(college)
+    if (pro.size !== 1 || college.size !== 1) continue
+    const [proKey] = pro
+    const [collegeKey] = college
+    if (proKey in out || used.has(collegeKey)) continue
+    out[proKey] = collegeKey
+    used.add(collegeKey)
   }
   return out
 }
@@ -173,6 +213,7 @@ export type PairContext = {
   map: Record<string, string>
   /** Pro team keys matched automatically rather than saved by the commissioner. */
   auto: string[]
+  affiliations: CollegeAffiliations
   /** The viewer's team key in each half, or null when unknown. */
   proKey: string | null
   collegeKey: string | null
@@ -190,7 +231,8 @@ export async function loadPairContext(leagueId: string, userId: string): Promise
   const pair = viewed ? readLeaguePair(viewed.settings) : null
   if (!viewed || !pair) return null
   const other = await prisma.league.findUnique({ where: { id: pair.otherLeagueId }, select: { id: true, platform: true, platformLeagueId: true, settings: true } })
-  if (!other) return null
+  const reverse = other ? readLeaguePair(other.settings) : null
+  if (!other || reverse?.otherLeagueId !== viewed.id || reverse.role === pair.role || reverse.linkedByUserId !== pair.linkedByUserId) return null
   const pro = pair.role === 'pro' ? viewed : other
   const college = pair.role === 'pro' ? other : viewed
   const [proTeams, collegeTeams, allClaims] = await Promise.all([
@@ -201,58 +243,84 @@ export async function loadPairContext(leagueId: string, userId: string): Promise
       select: { leagueId: true, teamName: true, externalId: true, claimedByUserId: true },
     }),
   ])
-  // A claimed row to its half's team key. Sleeper keys ARE the claimed row's externalId; a Fantrax
-  // claim reaches its team by name, which is unique inside its own league.
-  const keyOf = (claim: { leagueId: string; teamName: string | null; externalId: string }) => {
-    const half = claim.leagueId === pro.id ? pro : college
-    const teams = claim.leagueId === pro.id ? proTeams : collegeTeams
-    if (String(half.platform ?? '').toLowerCase() !== 'fantrax') return claim.externalId
-    return teams.byLeagueTeamName.get((claim.teamName ?? '').trim().toLowerCase()) ?? null
-  }
+  const keyOf = (claim: { leagueId: string; teamName: string | null; externalId: string }) =>
+    pairTeamKey(claim.leagueId === pro.id ? proTeams : collegeTeams, claim)
   const { map, auto } = pairTeamMap(pro, proTeams, collegeTeams, sameUserPairs(allClaims, keyOf, pro.id, college.id))
-  const mine = (half: HalfRow) => {
-    const claim = allClaims.find((c) => c.leagueId === half.id && c.claimedByUserId === userId)
-    return claim ? keyOf(claim) : null
+  const affiliations = effectiveCollegeAffiliations({
+    proKeys: new Set(proTeams.keyed.map((team) => team.key)),
+    collegeKeys: new Set(collegeTeams.keyed.map((team) => team.key)),
+    primary: map,
+    saved: readCollegeAffiliations((pro.settings as Record<string, unknown> | null)?.[COLLEGE_PRO_AFFILIATIONS_KEY]),
+  })
+  const claimsFor = (half: HalfRow) => new Set(
+    allClaims
+      .filter((claim) => claim.leagueId === half.id && claim.claimedByUserId === userId)
+      .map(keyOf)
+      .filter((key): key is string => key != null),
+  )
+  const proClaims = claimsFor(pro)
+  const collegeClaims = claimsFor(college)
+  let proKey = proClaims.size === 1 ? [...proClaims][0] : null
+  let collegeKey = collegeClaims.size === 1 ? [...collegeClaims][0] : null
+  if (proKey && !collegeKey) {
+    const mapped = map[proKey]
+    if (mapped && (collegeClaims.size === 0 || collegeClaims.has(mapped))) collegeKey = mapped
   }
-  let proKey = mine(pro)
-  let collegeKey = mine(college)
-  if (proKey && !collegeKey) collegeKey = map[proKey] ?? null
-  if (collegeKey && !proKey) proKey = Object.entries(map).find(([, c]) => c === collegeKey)?.[0] ?? null
+  if (collegeKey && !proKey) {
+    const mapped = affiliations[collegeKey]
+    if (mapped && (proClaims.size === 0 || proClaims.has(mapped))) proKey = mapped
+  }
   const owners: PairContext['owners'] = []
   for (const claim of allClaims) {
     const key = claim.claimedByUserId ? keyOf(claim) : null
     if (key && claim.claimedByUserId) owners.push({ role: claim.leagueId === pro.id ? 'pro' : 'college', key, userId: claim.claimedByUserId })
   }
-  return { pair, pro, college, proTeams: proTeams.keyed, collegeTeams: collegeTeams.keyed, map, auto, proKey, collegeKey, owners }
+  return { pair, pro, college, proTeams: proTeams.keyed, collegeTeams: collegeTeams.keyed, map, auto, affiliations, proKey, collegeKey, owners }
 }
 
 /**
  * The pair as THIS viewer sees it: their own link if they made one, else the league's pair described
  * with their teams. Null when the league is in no pair the viewer can see.
  */
+export function collegeTeamChoices(ctx: PairContext, userId: string) {
+  const claims = new Set(ctx.owners.filter((owner) => owner.role === 'college' && owner.userId === userId).map(({ key }) => key))
+  const manager = ctx.proKey && ctx.owners.some((owner) => owner.role === 'pro' && owner.userId === userId && owner.key === ctx.proKey)
+  return ctx.collegeTeams.filter(({ key }) => claims.has(key) || (manager && ctx.affiliations[key] === ctx.proKey))
+    .map(({ key, name }) => ({ key, name }))
+}
+
 export async function resolveCollegeProPair(
   leagueId: string,
   userId: string,
-  opts: { includeOperationalSummary?: boolean } = {},
+  opts: { includeOperationalSummary?: boolean; collegeTeamKey?: string } = {},
 ): Promise<PairedHalf | null> {
   const own = await resolvePairedHalf(leagueId, userId, opts).catch(() => null)
   if (own) {
     await healLeaguePair(own, userId).catch(() => undefined)
-    return own
+    if (!opts.collegeTeamKey) return own
   }
   const ctx = await loadPairContext(leagueId, userId)
-  if (!ctx || ctx.pair.linkedByUserId === userId) return null
-  if (!ctx.proKey && !ctx.collegeKey) return null // not a member of either half
+  if (!ctx || (!opts.collegeTeamKey && ctx.pair.linkedByUserId === userId)) return null
+  if (opts.collegeTeamKey && !collegeTeamChoices(ctx, userId).some(({ key }) => key === opts.collegeTeamKey)) return null
+  if (!ctx.proKey && !ctx.collegeKey && !ctx.owners.some((owner) => owner.userId === userId)) return null
 
   const nameOf = (teams: PairTeam[], key: string | null) => (key ? teams.find((t) => t.key === key)?.name ?? null : null)
   const teamFor = (member: { role: string; platform: string }) => {
     const isPro = member.role === 'pro'
     const fantrax = String(member.platform ?? '').toLowerCase() === 'fantrax'
-    const key = isPro ? ctx.proKey : ctx.collegeKey
-    // A Fantrax side picks its team by NAME; a League side by the team's externalId (the key itself).
-    return fantrax ? nameOf(isPro ? ctx.proTeams : ctx.collegeTeams, key) : key
+    const key = isPro ? ctx.proKey : opts.collegeTeamKey ?? ctx.collegeKey
+    if (fantrax) return nameOf(isPro ? ctx.proTeams : ctx.collegeTeams, key)
+    const settings = (isPro ? ctx.pro.settings : ctx.college.settings) as Record<string, unknown> | null
+    const aliases = readTeamMap(settings?.[COLLEGE_PRO_NATIVE_TEAM_KEYS])
+    return Object.entries(aliases).find(([, pairKey]) => pairKey === key)?.[0] ?? key
   }
-  return resolvePairedHalf(leagueId, ctx.pair.linkedByUserId, { ...opts, viewer: { userId, teamFor } }).catch(() => null)
+  return resolvePairedHalf(leagueId, ctx.pair.linkedByUserId, {
+    ...opts,
+    viewer: {
+      userId, teamFor,
+      fantraxTeamId: (member) => member.role === 'pro' ? ctx.proKey : opts.collegeTeamKey ?? ctx.collegeKey,
+    },
+  }).catch(() => null)
 }
 
 /**
@@ -266,6 +334,11 @@ async function healLeaguePair(own: PairedHalf, userId: string): Promise<void> {
   if (!pro || !college) return
   const row = await prisma.league.findUnique({ where: { id: pro }, select: { settings: true } })
   const current = row ? readLeaguePair(row.settings) : null
-  if (current?.otherLeagueId === college) return
+  if (current) {
+    if (current.otherLeagueId !== college) return
+    const collegeRow = await prisma.league.findUnique({ where: { id: college }, select: { settings: true } })
+    const reverse = collegeRow ? readLeaguePair(collegeRow.settings) : null
+    if (reverse?.otherLeagueId === pro && reverse.linkedByUserId === current.linkedByUserId) return
+  }
   await recordLeaguePair({ proLeagueId: pro, collegeLeagueId: college, linkedByUserId: userId })
 }

@@ -72,6 +72,7 @@ export function buildDraftChecklist(args: {
   collegeLeagueName: string
   /** The pro half's drafts as its provider reports them (Sleeper only today); null when unreadable. */
   proDrafts: CollegeProDraft[] | null
+  nativeMoves?: boolean
 }): ChecklistStep[] {
   const { report, ticks } = args
   const platform = args.proPlatform === 'fantrax' ? 'Fantrax' : args.proPlatform === 'sleeper' ? 'Sleeper' : 'your platform'
@@ -80,6 +81,7 @@ export function buildDraftChecklist(args: {
   }
   const moving = report.movingUp.reduce((n, f) => n + f.players.length, 0)
   const unmatched = report.movingUp.filter((f) => !f.proKey).length
+  const moved = report.movingUp.reduce((n, f) => n + f.players.filter((player) => player.moved).length, 0)
   const tick = (step: ManualStep): ChecklistStep['state'] => (ticks[step] ? 'done' : 'todo')
 
   const steps: ChecklistStep[] = [
@@ -95,9 +97,11 @@ export function buildDraftChecklist(args: {
       : {
           id: 'moveUp',
           title: `Move ${plural(moving, 'drafted player')} to ${args.proLeagueName}`,
-          detail: `Add each one to his manager's ${args.proLabel} roster on ${platform}.${unmatched ? ` ${plural(unmatched, 'college team')} ${unmatched === 1 ? 'has' : 'have'} no matching ${args.proLabel} team yet.` : ''}`,
-          state: tick('moveUp'),
-          manual: true,
+          detail: args.nativeMoves
+            ? `${moved} moved. Players with a verified NFL identity and franchise mapping move automatically.`
+            : `Add each one to his manager's ${args.proLabel} roster on ${platform}.${unmatched ? ` ${plural(unmatched, 'college team')} ${unmatched === 1 ? 'has' : 'have'} no matching ${args.proLabel} team yet.` : ''}`,
+          state: args.nativeMoves ? (moved === moving ? 'done' : 'waiting') : tick('moveUp'),
+          manual: !args.nativeMoves,
         },
     {
       id: 'rookiePool',
@@ -111,9 +115,9 @@ export function buildDraftChecklist(args: {
       : {
           id: 'collegeCleared',
           title: `Clear drafted players from ${args.collegeLeagueName}`,
-          detail: 'Drop them from their college rosters so those spots open up.',
-          state: tick('collegeCleared'),
-          manual: true,
+          detail: args.nativeMoves ? 'College spots clear when the players move to the NFL roster.' : 'Drop them from their college rosters so those spots open up.',
+          state: args.nativeMoves ? (moved === moving ? 'done' : 'waiting') : tick('collegeCleared'),
+          manual: !args.nativeMoves,
         },
     rookieDraftStep(args.proDrafts, report.year, platform),
   ]

@@ -43,8 +43,7 @@ export type ImportedRosterLayout =
 
 /**
  * `importedLineupTemplateSlots` names a few football slots differently from the roster engine's keys
- * (`lib/nfl-roster`). Everything else it names identically; a name with no engine key at all (`HC`, `P`, split IDP
- * spots like `DE`/`CB`) is caught by the known-key check below rather than guessed.
+ * (`lib/nfl-roster`). Everything else it names identically; a name with no engine key at all (`HC` or `P`) is caught by the known-key check below rather than guessed.
  */
 const TEMPLATE_TO_ENGINE_KEY: Record<string, string> = {
   DST: 'DEF',
@@ -86,6 +85,7 @@ export function planImportedRosterLayout(league: {
     add('BN', row.benchCount)
     add('IR', row.reserveCount)
     add('TAXI', row.taxiCount)
+    add('DEVY', row.devyCount)
   }
 
   // Ask first rather than catching: a broad catch here once turned a load failure into "no roster editor for NFL".
@@ -99,6 +99,13 @@ export function planImportedRosterLayout(league: {
   const validation = validateRosterConfig(sport, league.leagueType ?? 'redraft', slots, defs)
   if (!validation.valid) return { kind: 'unreadable', reason: validation.errors.join(' ') }
   return { kind: 'mapped', slots }
+}
+
+export function savedNativeRosterSlots(settings: unknown): Record<string, unknown> {
+  const roster = asRecord(asRecord(settings).roster)
+  const sections = asRecord(roster.config).sections
+  if (!Array.isArray(sections)) return asRecord(roster.slots)
+  return asRecord(asRecord(sections.find(row => asRecord(row).key === 'primary')).slots)
 }
 
 /** The per-sport scoring store a commissioner saves (`nfl_scoring_config`, `nba_scoring_config`, …). */

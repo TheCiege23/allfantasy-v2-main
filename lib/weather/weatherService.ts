@@ -150,8 +150,9 @@ export function buildWeatherCityCacheKey(city: string, date: Date): string {
   return `weather:city:${normalizeCacheText(city)}:${buildDateBucket(date)}`
 }
 
-export function buildWeatherCoordsCacheKey(lat: number, lng: number, date: Date): string {
-  return `weather:coords:${coordCachePart(lat)}:${coordCachePart(lng)}:${buildDateBucket(date)}`
+export function buildWeatherCoordsCacheKey(lat: number, lng: number, date: Date, scope?: 'kickoff'): string {
+  const key = `weather:coords:${coordCachePart(lat)}:${coordCachePart(lng)}:${buildDateBucket(date)}`
+  return scope === 'kickoff' ? `${key}:kickoff:${Math.floor(date.getTime() / MIN)}` : key
 }
 
 function buildWeatherMeta(cacheKey: string, options?: Partial<Omit<WeatherCacheMeta, 'cacheKey'>>): WeatherCacheMeta {

@@ -91,7 +91,7 @@ export function CollegeSideSettingsForm({ state, canEdit, onSave }: { state: Sta
           <legend className="px-1 text-sm text-white/80">College season</legend>
           <label className="block text-[12px] text-white/70">
             Regular-season weeks
-            <input type="number" min={1} max={14} aria-label="College regular-season weeks" value={weeks} onChange={(e) => setWeeks(e.target.value)} className="mt-1 w-full rounded border border-white/20 bg-white/5 px-2 py-1 text-white" />
+            <input type="number" min={1} max={settings.maxRegularSeasonWeeks} aria-label="College regular-season weeks" value={weeks} onChange={(e) => setWeeks(e.target.value)} className="mt-1 w-full rounded border border-white/20 bg-white/5 px-2 py-1 text-white" />
           </label>
           <label className="block text-[12px] text-white/70">
             Playoff teams

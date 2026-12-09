@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mapFantraxLineupSlots } from '@/lib/league-import/fantrax/fantraxProSports'
+import { matchesStarterPositions } from '@/lib/roster/LineupTemplateValidation'
 
 /*
  * Road To Glory NCAA Football (140 teams) starts LB 1 + OLB 1. OLB had no equivalent here, and the football
@@ -18,11 +19,15 @@ const RTG_NCAAF = {
 }
 
 describe('Fantrax linebacker seats', () => {
-  it('maps the Road To Glory NCAA Football lineup whole: OLB and LB are two LB seats', () => {
+  it('maps the Road To Glory NCAA Football lineup with one LB and one exact OLB slot', () => {
     const out = mapFantraxLineupSlots('NCAAF', RTG_NCAAF)
     expect(out.gaps).toEqual([])
     const by = Object.fromEntries(out.slots.map((s) => [s.position, s.count]))
-    expect(by.LB).toBe(2)
+    expect(by.LB).toBe(1)
+    expect(by.OLB).toBe(1)
+    expect(matchesStarterPositions(['OLB'], 'OLB')).toBe(true)
+    expect(matchesStarterPositions(['OLB'], 'LB,ILB')).toBe(false)
+    expect(matchesStarterPositions(['LB'], 'OLB')).toBe(true)
     expect(by.SUPER_FLEX).toBe(2)
     expect(by.IDP_FLEX).toBe(1)
     const starters = out.slots.filter((s) => s.position !== 'BN').reduce((n, s) => n + s.count, 0)

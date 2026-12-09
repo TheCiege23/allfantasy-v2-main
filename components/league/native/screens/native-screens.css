@@ -136,6 +136,14 @@
 .nls-mrow .nls-pts { font: 600 21px var(--nl-mono); font-variant-numeric: tabular-nums; }
 .nls-mrow .nls-pts[data-side=left] { text-align: right; }
 .nls-mrow .nls-pos { justify-self: center; }
+.nls-matchup-position { display: grid; align-self: stretch; place-items: center; border-inline: 1px solid var(--line); background: color-mix(in srgb, var(--line) 30%, transparent); }
+.nls-matchup-position > .nls-pos { max-width: 100%; }
+.nls-draft-declared { display: inline-grid; place-items: center; flex: none; padding: 1px 3px; min-width: 17px; border-radius: 4px; border: 1px solid #a855f7; color: #d8b4fe; font: 700 10px/1.1 var(--nl-mono); }
+.nls-roster-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding: 0 12px 8px; list-style: none; color: var(--muted); font-size: 11px; }
+.nls-roster-legend [data-tone]::before { content: '●'; margin-inline-end: 4px; }
+.nls-roster-legend [data-tone=good]::before { color: var(--good); }
+.nls-roster-legend [data-tone=even]::before { color: var(--tier-blue-fg); }
+.nls-roster-legend [data-tone=tough]::before { color: var(--bad); }
 /* One team's rows (a season-total best ball week, 2026-12-04): position, player, points. */
 .nls-mrow[data-solo=true] { grid-template-columns: 56px minmax(0, 1fr) 88px; }
 .nls-mrow .nls-pts { display: flex; flex-direction: column; gap: 2px; }
@@ -196,6 +204,10 @@
 .nls-player small.nls-bye { color: var(--muted); }
 .nls-player small.nls-oprank[data-tone=easy] { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); }
 .nls-player small.nls-oprank[data-tone=hard] { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.nls-player small.nls-oprank[data-tone=even] { color: var(--tier-blue-fg); border-color: color-mix(in srgb, var(--tier-blue-fg) 45%, transparent); }
+.nls-ranked-opponent[data-tone=easy] { color: var(--good); }
+.nls-ranked-opponent[data-tone=hard] { color: var(--bad); }
+.nls-ranked-opponent[data-tone=even] { color: var(--tier-blue-fg); }
 .nls-lrow .nls-proj { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .nls-lrow .nls-proj small { color: var(--muted); font: 500 11px/1 var(--nl-mono); letter-spacing: .08em; text-transform: uppercase; }
 .nls-tap .nls-pl { text-align: left; }

@@ -18,12 +18,15 @@ export interface DraftPickLike {
   round: number
   pick: number
   playerName: string
+  playerId?: string | null
+  slot?: number
   position: string
   manager: string
 }
 
 export interface RosterConstraints {
   strict: boolean
+  footballPositionCaps?: boolean
   maxPerPosition?: Partial<Record<'QB' | 'RB' | 'WR' | 'TE' | 'K' | 'DEF', number>>
 }
 
@@ -49,8 +52,9 @@ export function validateUniquePlayer(picks: DraftPickLike[]): string[] {
   const seen = new Set<string>()
   const errors: string[] = []
   for (const pick of picks) {
-    const key = pick.playerName.trim().toLowerCase()
-    if (!key) {
+    const name = pick.playerName.trim().toLowerCase()
+    const key = pick.playerId ? `id:${pick.playerId}` : name
+    if (!name) {
       errors.push(`Pick #${pick.overall} is missing player name`)
       continue
     }
@@ -67,15 +71,16 @@ export function validateRosterConstraints(
   picks: DraftPickLike[],
   constraints: RosterConstraints,
 ): { errors: string[]; warnings: string[] } {
-  const limits = { ...DEFAULT_MAX, ...(constraints.maxPerPosition || {}) }
+  const limits = { ...(constraints.footballPositionCaps === false ? {} : DEFAULT_MAX), ...constraints.maxPerPosition }
   const errors: string[] = []
   const warnings: string[] = []
   const byManager = new Map<string, Record<string, number>>()
 
   for (const pick of picks) {
-    const counts = byManager.get(pick.manager) || {}
+    const managerKey = pick.slot != null ? `slot:${pick.slot}` : pick.manager
+    const counts = byManager.get(managerKey) || {}
     counts[pick.position] = (counts[pick.position] || 0) + 1
-    byManager.set(pick.manager, counts)
+    byManager.set(managerKey, counts)
 
     const max = limits[pick.position as keyof typeof limits]
     if (max !== undefined && counts[pick.position] > max) {

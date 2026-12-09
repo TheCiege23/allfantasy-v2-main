@@ -106,6 +106,21 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
  * Inside a redraft screen the colour is read per SPORT (`redraftPositionTone`: a C is a centre in the NBA and
  * NHL but a catcher in MLB), as `data-rd-pos`; every other format keeps the football-only `data-tone`.
  */
+export function NflDraftDeclarationBadge({ decorative = false }: { decorative?: boolean }) {
+  return <span className="nls-draft-declared" aria-hidden={decorative || undefined} title={decorative ? undefined : 'Declared for the NFL Draft'}>D</span>
+}
+
+export function FootballRosterLegend() {
+  return (
+    <ul className="nls-roster-legend" aria-label="Roster legend">
+      <li data-tone="good">Favorable</li>
+      <li data-tone="even">Average</li>
+      <li data-tone="tough">Tough</li>
+      <li><NflDraftDeclarationBadge decorative /> Declared for the NFL Draft</li>
+    </ul>
+  )
+}
+
 export function PosPill({ label, tone }: { label: string | null | undefined; tone?: string | null }) {
   const rd = useRedraftScreenContext()
   const rdTone = rd ? redraftPositionTone(rd.sport, tone ?? label) : null
@@ -142,12 +157,26 @@ export function Card({ label, tone, flush, children, right, className }: { label
   )
 }
 
+/** Apply the matchup tone to the opponent only, leaving the game clock and team labels readable. */
+export function rankedOpponentText(line: string, opponent?: string | null, rank?: OpponentRank | null): ReactNode {
+  const tone = matchupTone(rank)
+  if (!opponent || !tone) return line
+
+  for (const label of [`@ ${opponent}`, `vs ${opponent}`]) {
+    const start = line.indexOf(label)
+    if (start !== -1) {
+      return <>{line.slice(0, start)}<span className="nls-ranked-opponent" data-tone={tone}>{label}</span>{line.slice(start + label.length)}</>
+    }
+  }
+  return line
+}
+
 /** "vs QB 28th": how the week's opponent ranks against this player's position. 1st allows the fewest points. */
 export function OpponentRankChip({ id, opponent, rank, testIdPrefix = 'lineup' }: { id?: string | null; opponent?: string | null; rank?: OpponentRank | null; testIdPrefix?: string }) {
   if (!id || !rank) return null
   const tone = matchupTone(rank)
-  const word = tone === 'easy' ? 'a favourable matchup' : tone === 'hard' ? 'a tough matchup' : 'an average matchup'
-  const title = `${opponent ?? 'The opponent'} rank ${ordinal(rank.rank)} of ${rank.of} against ${rank.position}: ${rank.allowedPerGame} fantasy points allowed per game over ${rank.games} games. 1st allows the fewest. This is ${word}.`
+  const word = tone === 'easy' ? 'a favourable matchup' : tone === 'hard' ? 'a tough matchup' : tone === 'even' ? 'an average matchup' : null
+  const title = `${opponent ?? 'The opponent'} rank ${ordinal(rank.rank)} of ${rank.of} against ${rank.position}: ${rank.allowedPerGame} fantasy points allowed per game over ${rank.games} games. 1st allows the fewest.${word ? ` This is ${word}.` : ''}`
   return (
     <small className="nls-oprank" data-tone={tone ?? undefined} title={title} data-testid={`${testIdPrefix}-opponent-rank-${id}`}>
       <span aria-hidden>vs {rank.position} <b>{ordinal(rank.rank)}</b></span>

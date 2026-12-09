@@ -37,11 +37,13 @@ describe('C2C multi-source merge and commit', () => {
   beforeEach(() => {
     vi.clearAllMocks()
 
-    executeCanonicalLeagueCreationMock.mockResolvedValue({
-      ok: true,
-      response: {
-        league: { id: 'league-c2c-import-1' },
-      },
+    executeCanonicalLeagueCreationMock.mockImplementation(async ({ prepareImportedRosters }) => {
+      await prepareImportedRosters({
+        roster: { create: rosterCreateMock },
+        c2CPlayerState: { createMany: c2CPlayerStateCreateManyMock },
+        league: { findUnique: leagueFindUniqueMock, update: leagueUpdateMock },
+      }, 'league-c2c-import-1')
+      return { ok: true, response: { league: { id: 'league-c2c-import-1' } } }
     })
 
     let rosterCall = 0

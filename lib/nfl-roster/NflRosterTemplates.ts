@@ -24,6 +24,14 @@ export interface NflRosterTemplate {
   description: string
 }
 
+export const FOOTBALL_FIXED_IDP_SLOTS: RosterSlotDef[] = [
+  { key: 'OLB', label: 'Outside Linebacker', shortLabel: 'OLB', color: '#34d399', category: 'idp', eligiblePositions: ['OLB'], defaultCount: 0, minCount: 0, maxCount: 4 },
+  { key: 'DE', label: 'Defensive End', shortLabel: 'DE', color: '#22d3ee', category: 'idp', eligiblePositions: ['DE'], defaultCount: 0, minCount: 0, maxCount: 4 },
+  { key: 'DT', label: 'Defensive Tackle', shortLabel: 'DT', color: '#22d3ee', category: 'idp', eligiblePositions: ['DT'], defaultCount: 0, minCount: 0, maxCount: 4 },
+  { key: 'CB', label: 'Cornerback', shortLabel: 'CB', color: '#818cf8', category: 'idp', eligiblePositions: ['CB'], defaultCount: 0, minCount: 0, maxCount: 4 },
+  { key: 'S', label: 'Safety', shortLabel: 'S', color: '#818cf8', category: 'idp', eligiblePositions: ['S'], defaultCount: 0, minCount: 0, maxCount: 4 },
+]
+
 /** All available NFL roster slot definitions. */
 export const NFL_ROSTER_SLOTS: RosterSlotDef[] = [
   // Offense
@@ -40,6 +48,7 @@ export const NFL_ROSTER_SLOTS: RosterSlotDef[] = [
   { key: 'K', label: 'Kicker', shortLabel: 'K', color: '#6b7280', category: 'kicker', eligiblePositions: ['K'], defaultCount: 1, minCount: 0, maxCount: 2 },
   { key: 'DEF', label: 'Defense / Special Teams', shortLabel: 'DEF', color: '#64748b', category: 'dst', eligiblePositions: ['DEF'], defaultCount: 1, minCount: 0, maxCount: 2 },
   // IDP
+  ...FOOTBALL_FIXED_IDP_SLOTS,
   { key: 'DL', label: 'Defensive Line', shortLabel: 'DL', color: '#22d3ee', category: 'idp', eligiblePositions: ['DE', 'DT', 'DL'], defaultCount: 0, minCount: 0, maxCount: 4 },
   { key: 'LB', label: 'Linebacker', shortLabel: 'LB', color: '#34d399', category: 'idp', eligiblePositions: ['LB', 'ILB', 'OLB'], defaultCount: 0, minCount: 0, maxCount: 4 },
   { key: 'DB', label: 'Defensive Back', shortLabel: 'DB', color: '#818cf8', category: 'idp', eligiblePositions: ['CB', 'S', 'SS', 'FS', 'DB'], defaultCount: 0, minCount: 0, maxCount: 4 },

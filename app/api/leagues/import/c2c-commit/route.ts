@@ -110,6 +110,12 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       )
     }
+    if (mergeResult.unmatched.pro.length || mergeResult.unmatched.college.length) {
+      return NextResponse.json({
+        error: 'Some source teams are unmatched. Connect the two imports for a shared workspace that keeps every team, or resolve all mappings before hosting a merged league.',
+        unmatched: mergeResult.unmatched,
+      }, { status: 409 })
+    }
     const commit = await persistC2CMultiSource({
       appUserId: resolvedUser.appUserId,
       leagueName,

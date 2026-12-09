@@ -5,11 +5,13 @@
  * a week of college matchups, the college champion and the overall title. Shows nothing for a league
  * without a college season.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-overview.css'
 import '@/components/standings/league-standings.css'
 import type { CampusSeasonView } from '@/lib/c2c/campusSeason/campusSeasonView'
+import { CollegeProLogo } from '@/components/league/college-pro/CollegeProLogo'
+import { resolveLeagueLogoSrc } from '@/lib/dashboard/league-logo-src'
 
 const pts = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const record = (w: number, l: number, t: number) => `${w}-${l}${t ? `-${t}` : ''}`
@@ -53,7 +55,7 @@ export function CollegeSeasonView({ view, onWeek }: { view: CampusSeasonView; on
             {view.standings.map((s) => (
               <tr key={s.rosterId}>
                 <td>{s.rank ?? '—'}</td>
-                <th scope="row">{name(s.rosterId)}{s.seed ? <span className="league-standings__firsts">{` · seed ${s.seed}`}</span> : null}</th>
+                <th scope="row"><span className="inline-flex items-center gap-2"><CollegeProLogo name={name(s.rosterId)} src={resolveLeagueLogoSrc(null, view.teams[s.rosterId]?.logoUrl)} />{name(s.rosterId)}</span>{s.seed ? <span className="league-standings__firsts">{` · seed ${s.seed}`}</span> : null}</th>
                 <td>{record(s.wins, s.losses, s.ties)}</td>
                 {showMedian && <td>{record(s.medianWins, s.medianLosses, s.medianTies)}</td>}
                 <td>{pts(s.pointsFor)}</td>
@@ -103,7 +105,8 @@ export function CollegeSeasonView({ view, onWeek }: { view: CampusSeasonView; on
   )
 }
 
-export function CollegeSeasonPanel({ leagueId }: { leagueId: string }) {
+export function CollegeSeasonPanel({ leagueId, children }: { leagueId: string; children?: ReactNode }) {
+  const [side, setSide] = useState<'pro' | 'college'>('pro')
   const [view, setView] = useState<CampusSeasonView | null>(null)
   const [week, setWeek] = useState<number | null>(null)
   useEffect(() => {
@@ -114,6 +117,9 @@ export function CollegeSeasonPanel({ leagueId }: { leagueId: string }) {
       .catch(() => { /* the panel simply does not show */ })
     return () => controller.abort()
   }, [leagueId, week])
-  if (!view) return null
-  return <CollegeSeasonView view={view} onWeek={setWeek} />
+  if (!view) return <>{children}</>
+  if (!children) return <CollegeSeasonView view={view} onWeek={setWeek} />
+  return <><div className="flex flex-wrap gap-2 px-3 pt-3" role="group" aria-label="Standings and playoffs side">
+    {(['pro', 'college'] as const).map((option) => <button key={option} type="button" aria-pressed={side === option} className="min-h-11 rounded-lg border border-subtle px-3 text-sm font-semibold aria-pressed:border-cyan-400" onClick={() => setSide(option)}>{option === 'pro' ? 'Pro standings and playoffs' : 'College standings and playoffs'}</button>)}
+  </div>{side === 'college' || !children ? <CollegeSeasonView view={view} onWeek={setWeek} /> : children}</>
 }

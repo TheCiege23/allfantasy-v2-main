@@ -9,6 +9,9 @@ import { applyRealtimeAdpAdjustments } from '@/lib/mock-draft/adp-realtime-adjus
 import { loadSportAwareDraftPlayerPool } from '@/lib/mock-draft/sport-player-pool'
 import { summarizeDraftValidation, type DraftType } from '@/lib/mock-draft/draft-engine'
 import { runDraft } from '@/lib/mock-draft-simulator'
+import type { DraftPlayer } from '@/lib/mock-draft-simulator/types'
+import { uniqueDraftPlayers } from '@/lib/mock-draft-simulator/MockDraftEngine'
+import { MAX_LEAGUE_MOCK_TEAMS, resolveLeagueMockTeamCount } from '@/lib/mock-draft/mockTeamCount'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { isMockDraftsEnabled } from '@/lib/feature-toggle'
 
@@ -126,10 +129,14 @@ export async function POST(req: NextRequest) {
     if (gated) return gated
 
     const body = await req.json()
-    const { leagueId, rounds = 15, refresh = false, scoringTweak = 'default', draftType = 'snake', casualMode = false, autopickMode = 'queue-first', draftPool = 'combined', replaceAbsentWithAi = true, absentManagers = [], useMeta = true } = body
+    const { leagueId, rounds: requestedRounds = 15, refresh = false, scoringTweak = 'default', draftType = 'snake', casualMode = false, autopickMode = 'queue-first', draftPool = 'combined', replaceAbsentWithAi = true, absentManagers = [], useMeta = true } = body
 
-    if (!leagueId) {
+    if (typeof leagueId !== 'string' || !leagueId.trim()) {
       return NextResponse.json({ error: 'leagueId is required' }, { status: 400 })
+    }
+    const rounds = Number(requestedRounds)
+    if (!Number.isInteger(rounds) || rounds < 1 || rounds > 40) {
+      return NextResponse.json({ error: 'Choose 1 to 40 draft rounds.' }, { status: 400 })
     }
 
     const league = await prisma.league.findFirst({
@@ -137,7 +144,7 @@ export async function POST(req: NextRequest) {
       include: {
         teams: {
           select: { id: true, ownerName: true, teamName: true, avatarUrl: true },
-          take: 20,
+          take: MAX_LEAGUE_MOCK_TEAMS,
         },
         rosters: {
           select: { platformUserId: true, playerData: true },
@@ -170,10 +177,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const numTeams = league.leagueSize || league.teams.length || 12
-    const teamNames = league.teams.length > 0
-      ? league.teams.map(t => t.teamName || t.ownerName || 'Unknown')
-      : Array.from({ length: numTeams }, (_, i) => `Team ${i + 1}`)
+    const numTeams = resolveLeagueMockTeamCount(league.leagueSize, league.teams.length)
+    if (numTeams > MAX_LEAGUE_MOCK_TEAMS) {
+      return NextResponse.json({ error: 'This league exceeds the supported draft size.' }, { status: 400 })
+    }
+    const teamNames = Array.from({ length: numTeams }, (_, i) =>
+      league.teams[i]?.teamName || league.teams[i]?.ownerName || `Team ${i + 1}`,
+    )
 
     let draftOrderContext = ''
     try {
@@ -192,7 +202,7 @@ export async function POST(req: NextRequest) {
     const userTeamIdx = 0
 
     if (draftType !== 'auction') {
-      let playerPool: Array<{ name: string; position: string; team?: string | null; adp?: number | null; value?: number | null; playerId?: string | null }> = []
+      let playerPool: DraftPlayer[] = []
       if (isNfl) {
         try {
           const adpType = league.isDynasty ? 'dynasty' : 'redraft'
@@ -219,9 +229,10 @@ export async function POST(req: NextRequest) {
         })
       }
 
+      playerPool = uniqueDraftPlayers(playerPool)
       if (playerPool.length < numTeams * rounds) {
         return NextResponse.json(
-          { error: `Player pool too small for this ${sport} mock draft size` },
+          { error: `This ${numTeams}-team ${sport} draft needs ${numTeams * rounds} players for ${rounds} rounds. This pool has ${playerPool.length}. Choose fewer rounds.` },
           { status: 400 }
         )
       }
@@ -274,7 +285,7 @@ export async function POST(req: NextRequest) {
 
       const validation = summarizeDraftValidation({
         picks: draftResults,
-        constraints: { strict: !casualMode },
+        constraints: { strict: !casualMode, footballPositionCaps: isNfl },
       })
 
       if (!validation.valid) {

@@ -48,6 +48,12 @@ const JOB = 'cron-season-week-roll'
  */
 async function run(options: { dryRun: boolean; limit?: number }) {
   const carryoverDeadline = Date.now() + 45_000
+  // Imported pair standings come from their provider snapshots. Give publication its own bounded
+  // run alongside the native season work so a large playoff roll cannot starve the workbook.
+  const sheetPublication = options.dryRun ? Promise.resolve(null) :
+    import('@/lib/core-app/commissioner/collegeProSheetPublication')
+      .then(({ publishDueCollegeProSheets }) => publishDueCollegeProSheets())
+      .catch((error: unknown) => ({ error: String(error).slice(0, 180) }))
   // Both phases in one job, in this order. A league that advances out of its
   // final regular week lands on `regular_season_complete` with a bracket
   // already generated; running the postseason pass immediately after means it
@@ -70,7 +76,8 @@ async function run(options: { dryRun: boolean; limit?: number }) {
     const { recordBestBallDraftsUnfinishedAtSeasonStart } = await import('@/lib/bestball/draftUnfinishedAtSeasonStart')
     bestBallDraftUnfinished = await recordBestBallDraftsUnfinishedAtSeasonStart({ dryRun: options.dryRun })
   } catch (err) { bestBallDraftUnfinished = { error: String(err).slice(0, 200) } }
-  return { ok: true as const, dryRun: options.dryRun, ...regular, postseason, nbaCampusCarryover, bestBallDraftUnfinished }
+  const collegeProSheets = await sheetPublication
+  return { ok: true as const, dryRun: options.dryRun, ...regular, postseason, nbaCampusCarryover, bestBallDraftUnfinished, collegeProSheets }
 }
 
 /** Counts per hold reason, plus the leagues held on an open rookie draft (the stall worth seeing). */
@@ -131,8 +138,10 @@ export async function GET(request: Request) {
       // A refusal is a degraded run, not a dead one: the sweep worked and a
       // league needs a human. Reporting it as success hides exactly the case
       // this job exists to surface.
-      status: r.failed > 0 || (r.nbaCampusCarryover && typeof r.nbaCampusCarryover === 'object' && 'error' in r.nbaCampusCarryover) ? 'partial' : 'success',
+      status: r.failed > 0 || (r.nbaCampusCarryover && typeof r.nbaCampusCarryover === 'object' && 'error' in r.nbaCampusCarryover) ||
+        (r.collegeProSheets != null && ('error' in r.collegeProSheets || r.collegeProSheets.failed > 0)) ? 'partial' : 'success',
       metadata: {
+        collegeProSheets: r.collegeProSheets,
         considered: r.considered,
         advanced: r.advanced,
         held: r.held,

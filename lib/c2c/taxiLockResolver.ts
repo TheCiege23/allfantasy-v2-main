@@ -5,7 +5,8 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
+import { fromZonedTime } from 'date-fns-tz'
+import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 
 export type TaxiLockMode = 'preseason' | 'start_of_season' | 'no_limit'
 
@@ -28,11 +29,10 @@ interface ResolvedTaxiLock {
 }
 
 /**
- * Derive a concrete preseason or start-of-season timestamp from the sport
- * profile. Falls back to the explicit `taxiLockDeadline` column when the
- * commissioner saved a custom date.
+ * An explicit deadline wins. Otherwise use the recorded season opener, with
+ * automatic locking pending until the schedule supplies opening-day evidence.
  */
-export async function resolveTaxiLock(leagueId: string): Promise<ResolvedTaxiLock> {
+export async function resolveTaxiLock(leagueId: string, now = new Date()): Promise<ResolvedTaxiLock> {
   const [league, c2c] = await Promise.all([
     prisma.league.findUnique({
       where: { id: leagueId },
@@ -56,23 +56,29 @@ export async function resolveTaxiLock(leagueId: string): Promise<ResolvedTaxiLoc
     return {
       mode,
       lockedAt: c2c.taxiLockDeadline,
-      isLocked: c2c.taxiLockDeadline.getTime() <= Date.now(),
+      isLocked: c2c.taxiLockDeadline.getTime() <= now.getTime(),
     }
   }
 
-  const profile = league?.sport ? getGuillotineSportConfig(league.sport) : undefined
-  const now = new Date()
-  // Best-effort sport-aware derivation without new schedule imports:
-  //   start_of_season → first primary game day of the current week
-  //   preseason       → 7 days before start_of_season
-  if (!profile) {
-    return { mode, lockedAt: null, isLocked: false }
+  const sport = league?.sport
+  const season = league?.season
+  if (!sport || season == null) return { mode, lockedAt: null, isLocked: false }
+
+  let start: Date | null = null
+  if (sport === 'NBA' || sport === 'NCAAB') {
+    // Daily sports use the verified Eastern opening day. Calendar-year labels in
+    // game rows can place the prior season's January games in this season.
+    const opening = await ensureDailySportSeasonStart(sport, season, { db: prisma, now })
+    if (!opening.estimated && opening.opener) start = fromZonedTime(opening.opener + 'T00:00:00', 'America/New_York')
+  } else {
+    const opener = await prisma.sportsGame.findFirst({
+      where: { sport, season, seasonType: 'regular', startTime: { not: null }, ...(sport === 'NFL' ? { week: 1 } : {}) },
+      orderBy: { startTime: 'asc' },
+      select: { startTime: true },
+    })
+    start = opener?.startTime ?? null
   }
-  const startDay = profile.primaryGameDays[0] ?? 0
-  const start = new Date(now)
-  const delta = (startDay - start.getUTCDay() + 7) % 7
-  start.setUTCDate(start.getUTCDate() + delta)
-  start.setUTCHours(12, 0, 0, 0)
+  if (!start) return { mode, lockedAt: null, isLocked: false }
   const locked = mode === 'preseason' ? new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000) : start
   return { mode, lockedAt: locked, isLocked: locked.getTime() <= now.getTime() }
 }

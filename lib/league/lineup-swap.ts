@@ -1,6 +1,6 @@
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
 import type { ExpandedStarterSlot } from '@/lib/league/lineup-expand-template'
-import { normalizePositionForStarterEligibility } from '@/lib/roster/LineupTemplateValidation'
+import { matchesStarterPositions, normalizePositionForStarterEligibility } from '@/lib/roster/LineupTemplateValidation'
 import { placeStartersBySlotIndex } from '@/lib/league/lineupSlotPositions'
 
 export type RosterLineupLists = {
@@ -104,12 +104,7 @@ export function playerEligibleForSlot(
   slot: ExpandedStarterSlot,
   playerPosition: string | undefined | null,
 ): boolean {
-  const positions = playerPositionTokens(playerPosition)
-  if (!positions.length) return false
-  const allowed = (slot.allowedPositions ?? []).map((p) =>
-    normalizePositionForStarterEligibility(String(p)),
-  )
-  return positions.some((pos) => allowed.includes(pos))
+  return matchesStarterPositions(slot.allowedPositions ?? [], playerPosition)
 }
 
 /** Remove id from first matching section list (mutates copies). */

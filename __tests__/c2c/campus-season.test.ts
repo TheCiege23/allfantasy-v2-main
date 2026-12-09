@@ -6,13 +6,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  * plus an overall title for the best combined finish.
  */
 
-const { campusPointsForCfbWeek, getC2CConfig } = vi.hoisted(() => ({
+const { campusPointsForCfbWeek, getC2CConfig, nbaCampusPointsForMatchup, loadBasketballCollegeCalendar } = vi.hoisted(() => ({
   campusPointsForCfbWeek: vi.fn(),
+  nbaCampusPointsForMatchup: vi.fn(),
+  loadBasketballCollegeCalendar: vi.fn(),
   getC2CConfig: vi.fn(async () => ({ standingsModel: 'separate' })),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/c2c/campusScoring', () => ({ campusPointsForCfbWeek }))
+vi.mock('@/lib/c2c/nbaCampusMatchupScoring', () => ({ nbaCampusPointsForMatchup }))
+vi.mock('@/lib/c2c/campusSeason/basketballCollegeCalendar', () => ({ loadBasketballCollegeCalendar }))
+vi.mock('@/lib/redraft/scoringEngine', () => ({ buildLeagueStatScorer: () => () => 0 }))
 vi.mock('@/lib/merged-devy-c2c/C2CLeagueConfig', () => ({ getC2CConfig }))
 vi.mock('@/lib/league/divisions/loadLeagueDivisions', () => ({ loadSeasonRosterDivisions: vi.fn(async () => null) }))
 
@@ -104,7 +109,7 @@ describe('overallTitleStandings', () => {
 /* ---------- A full college season through the runner, on an in-memory database ---------- */
 
 type Row = Record<string, any>
-function fakeDb(opts: { teams: number; settings: Record<string, unknown>; variant?: string | null; leagueType?: string }) {
+function fakeDb(opts: { teams: number; settings: Record<string, unknown>; variant?: string | null; leagueType?: string; sport?: 'NFL' | 'NBA' }) {
   const rosters = Array.from({ length: opts.teams }, (_, i) => ({ id: `r${i + 1}`, ownerId: `u${i + 1}` }))
   const seasons: Row[] = []
   const matchups: Row[] = []
@@ -124,11 +129,12 @@ function fakeDb(opts: { teams: number; settings: Record<string, unknown>; varian
     standings,
     seasons,
     db: {
-      league: { findUnique: async () => ({ id: 'L1', platform: 'af', sport: 'NFL', leagueVariant: opts.variant === undefined ? 'c2c' : opts.variant, leagueType: opts.leagueType ?? 'c2c', settings: opts.settings }) },
+      league: { findUnique: async () => ({ id: 'L1', platform: 'af', sport: opts.sport ?? 'NFL', leagueVariant: opts.variant === undefined ? 'c2c' : opts.variant, leagueType: opts.leagueType ?? 'c2c', settings: opts.settings }) },
       redraftSeason: { findFirst: async () => ({ id: 'S1', season: 2026, medianGame: false }) },
       redraftRoster: { findMany: async () => rosters },
       sportsGame: { findMany: async ({ where: w }: Row) => (w.sport === 'NCAAF' ? cfbGames : []) },
       c2CCampusSeason: {
+        findFirst: async () => seasons.find((season) => season.status !== 'complete') ?? null,
         findUnique: async ({ where: w }: Row) => seasons.find((s) => s.leagueId === w.leagueId_season.leagueId && s.season === w.leagueId_season.season) ?? null,
         create: async ({ data }: Row) => {
           const s = { id: id(), status: 'regular', championRosterId: null, ...data, matchups: undefined }
@@ -138,6 +144,14 @@ function fakeDb(opts: { teams: number; settings: Record<string, unknown>; varian
         },
         update: async ({ where: w, data }: Row) => Object.assign(seasons.find((s) => s.id === w.id)!, data),
       },
+      $transaction: async (run: (client: unknown) => Promise<unknown>) => run({
+        $queryRaw: async () => [{ status: seasons[0]?.status }],
+        c2CCampusMatchup: {
+          count: async ({ where: w }: Row) => matchups.filter((m) => where(m, w)).length,
+          createMany: async ({ data }: Row) => { for (const m of data) matchups.push({ id: id(), homeScore: 0, awayScore: 0, ...m }) },
+        },
+        c2CCampusSeason: { update: async ({ where: w, data }: Row) => Object.assign(seasons.find((s) => s.id === w.id)!, data) },
+      }),
       c2CCampusMatchup: {
         findMany: async ({ where: w }: Row) => matchups.filter((m) => where(m, w)).sort((a, b) => a.week - b.week),
         update: async ({ where: w, data }: Row) => Object.assign(matchups.find((m) => m.id === w.id)!, data),
@@ -234,5 +248,27 @@ describe('runCampusSeasonTick: a whole college season', () => {
     const f = fakeDb({ teams: 4, settings: { c2c_college_regular_weeks: 2, c2c_college_playoff_teams: 0 } })
     for (let k = 1; k <= 3; k++) await runCampusSeasonTick('L1', { db: f.db as never, now: new Date(f.sat(k) + 3 * 86400_000) })
     expect(f.seasons[0]).toMatchObject({ status: 'complete', championRosterId: 'r4' })
+  })
+})
+
+describe('independent basketball College season', () => {
+  it('uses its own regular season and final, while reading the frozen lineup for the actual NBA window', async () => {
+    getC2CConfig.mockResolvedValue({ standingsModel: 'separate' })
+    const f = fakeDb({ teams: 2, sport: 'NBA', settings: { c2c_college_regular_weeks: 1, c2c_college_playoff_teams: 2 } })
+    loadBasketballCollegeCalendar.mockResolvedValue(new Map([1, 2].map((week) =>
+      [week, { week, firstStart: f.sat(week), lastStart: f.sat(week) + 3600000, proWeek: week + 3, gamesFinal: true }],
+    )))
+    const points = (n: number, allFinal: boolean) => ({ points: n, missingPlayerIds: allFinal ? [] : ['pending-box'], allFinal })
+    nbaCampusPointsForMatchup.mockResolvedValue({ home: points(100, false), away: points(80, true) })
+    const tick = (at: number) => runCampusSeasonTick('L1', { db: f.db as never, now: new Date(at) })
+    await tick(f.sat(1) - 1)
+    const waiting = await tick(f.sat(1) + 3 * 86400000)
+    expect(waiting).toMatchObject({ weeksScored: [1], weeksSealed: [], playoffRoundCreated: null })
+    expect(nbaCampusPointsForMatchup).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ week: 4 }))
+    nbaCampusPointsForMatchup.mockResolvedValue({ home: points(100, true), away: points(80, true) })
+    expect(await tick(f.sat(1) + 3 * 86400000)).toMatchObject({ weeksSealed: [1], playoffRoundCreated: 1 })
+    expect(await tick(f.sat(2) + 3 * 86400000)).toMatchObject({ weeksSealed: [2], championRosterId: expect.any(String) })
+    expect(f.matchups.filter((match) => match.kind === 'playoff')).toHaveLength(1)
+    expect(nbaCampusPointsForMatchup).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ week: 5 }))
   })
 })

@@ -148,6 +148,8 @@ export type CollegeProRosterPayload =
       collegeMatchup: CollegeMatchup | null
       /** For someone allowed to change scoring, with combined on: the Sleeper-to-Fantrax team map to confirm. */
       teamMap: TeamMapEditor | null
+      collegeTeams?: { key: string; name: string }[]
+      selectedCollegeTeamKey?: string
       fetchedAt: string
     }
 
@@ -162,7 +164,7 @@ export async function loadCollegeProRoster(
   leagueId: string,
   userId: string,
   now = new Date(),
-  opts: { viewedFrom?: 'pro' | 'college' } = {},
+  opts: { viewedFrom?: 'pro' | 'college'; collegeTeamKey?: string } = {},
 ): Promise<CollegeProRosterPayload> {
   const select = { id: true, name: true, platform: true, platformLeagueId: true, leagueType: true, leagueVariant: true, sport: true, settings: true } as const
   /*
@@ -188,8 +190,8 @@ export async function loadCollegeProRoster(
 
   if (league.platform === 'fantrax') {
     // Paired is enough: a league the commissioner linked is one league whatever its import typed it as.
-    if (!collegeProFormatOf(league) && !readLeaguePair(league.settings)) return { applies: false }
-    const paired = await resolveCollegeProPair(leagueId, userId, { includeOperationalSummary: false }).catch(() => null)
+    if (!collegeProFormatOf(league) && !readLeaguePair(league.settings)) return unlinked()
+    const paired = await resolveCollegeProPair(leagueId, userId, { includeOperationalSummary: false, collegeTeamKey: opts.collegeTeamKey }).catch(() => null)
     if (!paired || paired.sides.length < 2) return unlinked()
     /*
      * OPENED FROM THE COLLEGE SIDE. Cream Bowl is the Fantrax half of the Peach Bowl franchise; the
@@ -200,17 +202,17 @@ export async function loadCollegeProRoster(
       if (opts.viewedFrom === 'college') return { applies: false }
       const proHalf = paired.sides.find((s) => s.role === 'pro' && s.leagueId)
       if (!proHalf?.leagueId) return unlinked()
-      return loadCollegeProRoster(proHalf.leagueId, userId, now, { viewedFrom: 'college' })
+      return loadCollegeProRoster(proHalf.leagueId, userId, now, { ...opts, viewedFrom: 'college' })
     }
     // This Fantrax league IS the pro half (an NBA league on Fantrax).
     return loadFantraxProPair({ league, userId, now, paired, viewedFrom: opts.viewedFrom ?? 'pro' })
   }
   if (league.platform !== 'sleeper') return { applies: false }
 
-  const paired = await resolveCollegeProPair(leagueId, userId, { includeOperationalSummary: false }).catch(() => null)
+  const paired = await resolveCollegeProPair(leagueId, userId, { includeOperationalSummary: false, collegeTeamKey: opts.collegeTeamKey }).catch(() => null)
   const collegeHalf = paired?.sides.find((s) => s.role === 'college') ?? null
   const typed = collegeProFormatOf(league)
-  if (!typed && !collegeHalf) return { applies: false }
+  if (!typed && !collegeHalf) return unlinked()
   // A pro league paired to a college league scores both halves, which is the C2C shape.
   const format: CollegeProFormat = typed ?? 'c2c'
 

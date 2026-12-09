@@ -3,9 +3,8 @@
  * import bundle into a single unified roster set by manager identity.
  *
  * Match order:
- *   1. Email (when both sides expose it)
- *   2. Normalized display name (lowercase, punctuation-stripped)
- *   3. Explicit commissioner override map (manualManagerMap)
+ * Reserve unambiguous commissioner overrides first, then match a name only
+ * when exactly one team remains on either side for that name.
  *
  * Unmatched managers are returned in `unmatched` for the commissioner UI
  * to reconcile before commit.
@@ -78,28 +77,35 @@ export function mergeC2CSources(args: {
   const { pro, college, proSource, collegeSource, manualManagerMap = {} } = args
 
   const collegeByTeamId = new Map(college.rosters.map((r) => [r.source_team_id, r]))
-  const collegeByName = new Map<string, NormalizedRoster>()
+  const nameOf = (r: NormalizedRoster) => normalizeName(r.owner_name) || normalizeName(r.team_name)
+  const overrides = new Map<string, number>()
+  for (const roster of pro.rosters) {
+    const id = manualManagerMap[roster.source_team_id]
+    if (id) overrides.set(id, (overrides.get(id) ?? 0) + 1)
+  }
+  const collegeByName = new Map<string, NormalizedRoster[]>()
   for (const r of college.rosters) {
-    const key = normalizeName(r.owner_name) || normalizeName(r.team_name)
-    if (key) collegeByName.set(key, r)
+    const key = nameOf(r)
+    if (key && !overrides.has(r.source_team_id)) collegeByName.set(key, [...(collegeByName.get(key) ?? []), r])
+  }
+  const proNameCount = new Map<string, number>()
+  for (const roster of pro.rosters) {
+    const key = nameOf(roster)
+    if (!manualManagerMap[roster.source_team_id] && key) proNameCount.set(key, (proNameCount.get(key) ?? 0) + 1)
   }
 
   const merged: MergedC2CRoster[] = []
+  const usedProTeamIds = new Set<string>()
   const usedCollegeTeamIds = new Set<string>()
 
   for (const proRoster of pro.rosters) {
-    let match: NormalizedRoster | undefined
-
     const overrideId = manualManagerMap[proRoster.source_team_id]
-    if (overrideId) {
-      match = collegeByTeamId.get(overrideId)
-    }
-    if (!match) {
-      const nameKey = normalizeName(proRoster.owner_name) || normalizeName(proRoster.team_name)
-      if (nameKey) match = collegeByName.get(nameKey)
-    }
-
-    if (!match) continue
+    const candidates = collegeByName.get(nameOf(proRoster))
+    const match = overrideId
+      ? overrides.get(overrideId) === 1 ? collegeByTeamId.get(overrideId) : undefined
+      : candidates?.length === 1 && proNameCount.get(nameOf(proRoster)) === 1 ? candidates[0] : undefined
+    if (!match || usedCollegeTeamIds.has(match.source_team_id)) continue
+    usedProTeamIds.add(proRoster.source_team_id)
     usedCollegeTeamIds.add(match.source_team_id)
 
     const proIds = applyDepthCap(proRoster.player_ids, proSource.rosterDepth)
@@ -119,9 +125,7 @@ export function mergeC2CSources(args: {
   return {
     merged,
     unmatched: {
-      pro: pro.rosters.filter(
-        (r) => !merged.some((m) => m.proSource.teamId === r.source_team_id),
-      ),
+      pro: pro.rosters.filter((r) => !usedProTeamIds.has(r.source_team_id)),
       college: college.rosters.filter((r) => !usedCollegeTeamIds.has(r.source_team_id)),
     },
   }

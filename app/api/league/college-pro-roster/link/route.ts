@@ -38,5 +38,5 @@ export async function POST(req: NextRequest) {
   const otherLeagueId = typeof body?.otherLeagueId === 'string' ? body.otherLeagueId.trim() : ''
   if (!leagueId || !otherLeagueId) return NextResponse.json({ error: 'Missing leagueId or otherLeagueId' }, { status: 400 })
   const result = await linkHalves({ leagueId, otherLeagueId, userId }).catch(() => ({ ok: false as const, error: 'Could not link these leagues.' }))
-  return result.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: result.error }, { status: 400 })
+  return result.ok ? NextResponse.json(result) : NextResponse.json({ error: result.error }, { status: 400 })
 }

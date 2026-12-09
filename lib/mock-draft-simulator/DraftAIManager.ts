@@ -147,6 +147,7 @@ export interface DraftAIManagerInput {
   draftType: 'snake' | 'linear'
   isSuperflex?: boolean
   useMeta?: boolean
+  metaBoosts?: ReadonlyMap<string, number>
 }
 
 /**
@@ -167,7 +168,15 @@ export async function makeAIPick(input: DraftAIManagerInput): Promise<DraftPlaye
   const normalizedSport = normalizeToSupportedSport(sport)
   const positionTargets = getPositionTargetsForSport(normalizedSport)
   const counts = getRosterCounts(rosterSoFar, normalizedSport)
-  let scored = availablePlayers.map((p) => {
+  let metaBoosts = input.metaBoosts
+  if (useMeta && !metaBoosts) {
+    const meta = await predictWithMeta({ sport, available: availablePlayers, round }).catch(() => null)
+    metaBoosts = new Map(meta?.playerScores.map((score) => [`${score.name}|${score.position}`, score.metaBoost]))
+  }
+
+  let best: DraftPlayer | null = null
+  let bestScore = -Infinity
+  for (const p of availablePlayers) {
     const normalizedPosition = normalizePositionForSport(p.position, normalizedSport)
     const need = getNeedScore(normalizedPosition, counts, positionTargets, isSuperflex, normalizedSport)
     const adp = p.adp ?? 999
@@ -180,24 +189,12 @@ export async function makeAIPick(input: DraftAIManagerInput): Promise<DraftPlaye
       needScore -= 24
     }
 
-    return { player: p, score: needScore + valueScore, need, value }
-  })
-
-  if (useMeta) {
-    try {
-      const meta = await predictWithMeta({ sport, available: availablePlayers, round })
-      const metaByKey = new Map(meta.playerScores.map((s) => [`${s.name}|${s.position}`, s]))
-      scored = scored.map(({ player, score, need, value }) => {
-        const m = metaByKey.get(`${player.name}|${player.position}`)
-        const boost = m?.metaBoost ?? 0
-        return { player, score: score + boost * 0.1, need, value }
-      })
-    } catch {
-      // ignore meta failure
+    const boost = metaBoosts?.get(`${p.name}|${p.position}`) ?? 0
+    const score = needScore + valueScore + boost * 0.1
+    if (score > bestScore) {
+      best = p
+      bestScore = score
     }
   }
-
-  scored.sort((a, b) => b.score - a.score)
-  const best = scored[0]?.player ?? null
   return best
 }

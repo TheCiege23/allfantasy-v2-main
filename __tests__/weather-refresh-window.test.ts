@@ -40,7 +40,7 @@ const HOUR = 60 * 60 * 1000
 function consumerKey(teamAbbrev: string, when: Date): string {
   const v = resolveVenueForTeam({ sport: 'NFL', teamAbbrev })
   if (v.kind !== 'coords') throw new Error(`no coords for ${teamAbbrev}`)
-  return buildWeatherCoordsCacheKey(v.lat, v.lng, when)
+  return buildWeatherCoordsCacheKey(v.lat, v.lng, when, 'kickoff')
 }
 
 async function run() {

@@ -10,7 +10,7 @@
  * ESPN's `EDR` (slot 24) is deliberately absent — what an ESPN edge slot accepts is not established
  * (see `importedLineupTemplate.ts` and contracts/espn/GAPS.md).
  */
-const IDP_ROSTER_SLOTS: ReadonlySet<string> = new Set(['DE', 'DT', 'LB', 'CB', 'S', 'DL', 'DB', 'IDP_FLEX', 'IDP', 'DP'])
+const IDP_ROSTER_SLOTS: ReadonlySet<string> = new Set(['DE', 'DT', 'LB', 'OLB', 'CB', 'S', 'DL', 'DB', 'IDP_FLEX', 'IDP', 'DP'])
 
 /** `lb:2` → `LB`. */
 const rosterSlotToken = (slot: unknown): string => String(slot).trim().toUpperCase().replace(/:\d+$/, '')

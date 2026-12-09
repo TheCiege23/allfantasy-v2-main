@@ -107,7 +107,7 @@ export async function getGameWeather(args: {
     }
     if (!g.kickoff) continue
 
-    const key = buildWeatherCoordsCacheKey(venue.lat, venue.lng, g.kickoff)
+    const key = buildWeatherCoordsCacheKey(venue.lat, venue.lng, g.kickoff, 'kickoff')
     const list = waiting.get(key) ?? []
     list.push(playerKey)
     waiting.set(key, list)

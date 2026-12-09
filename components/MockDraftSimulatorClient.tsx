@@ -15,6 +15,9 @@ import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { getManagerColorBySeed, withAlpha } from '@/lib/draft-room/ManagerColorResolver'
+import { FallbackImg } from '@/components/core-app/FallbackImg'
+import { PlayerHeadshot } from '@/components/league/PlayerHeadshot'
+import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 import { MOCK_DRAFT_ROSTER_HINT_DELAY_MS } from '@/lib/draft-room/mock-draft-ui-constants'
 
 interface ADPPlayer {
@@ -122,6 +125,7 @@ interface DraftPick {
   team: string
   manager: string
   managerAvatar?: string
+  imageUrl?: string | null
   confidence: number
   isUser: boolean
   value: number
@@ -472,6 +476,23 @@ export default function MockDraftSimulatorClient({
   const [secondsPerPick] = useState(10)
   const [clockSecondsLeft, setClockSecondsLeft] = useState(10)
   const [completedPicks, setCompletedPicks] = useState(0)
+  const [draftBoardRound, setDraftBoardRound] = useState<number | null>(null)
+  const draftRounds = useMemo(() => {
+    const rounds = new Map<number, DraftPick[]>()
+    for (const pick of draftResults) {
+      const existing = rounds.get(pick.round)
+      if (existing) existing.push(pick)
+      else rounds.set(pick.round, [pick])
+    }
+    return [...rounds].sort(([a], [b]) => a - b)
+  }, [draftResults])
+  const largeDraftBoard = draftRounds.some(([, picks]) => picks.length > 32)
+  const onClockRound = draftResults.find((pick) => pick.overall === completedPicks + 1)?.round
+  const focusedRound = (draftRounds.some(([round]) => round === draftBoardRound) ? draftBoardRound : onClockRound)
+    ?? draftRounds.at(-1)?.[0]
+  const displayedDraftRounds = largeDraftBoard
+    ? draftRounds.filter(([round]) => round === focusedRound)
+    : draftRounds
   const [replaceAbsentWithAi] = useState(true)
   const [absentManagers] = useState<Set<string>>(new Set())
   const [livePredictions, setLivePredictions] = useState<Array<{ manager: string; predictedPlayer: string; position: string; probability: number; reason: string }>>([])
@@ -1548,7 +1569,7 @@ export default function MockDraftSimulatorClient({
             <Select value={customRounds.toString()} onValueChange={(v) => setCustomRounds(Number(v))}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {[12, 15, 18, 20].map(r => <SelectItem key={r} value={r.toString()}>{r} Rounds</SelectItem>)}
+                {Array.from({ length: 20 }, (_, i) => i + 1).map(r => <SelectItem key={r} value={r.toString()}>{r} {r === 1 ? 'round' : 'rounds'}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -1857,12 +1878,23 @@ export default function MockDraftSimulatorClient({
           </AnimatePresence>
 
           <div className="space-y-12">
-            {Array.from({ length: Math.max(...draftResults.map(p => p.round)) }).map((_, round) => {
-              const roundPicks = draftResults.filter(p => p.round === round + 1)
-              if (roundPicks.length === 0) return null
+            {largeDraftBoard && (
+              <label className="flex flex-wrap items-center gap-3 text-sm text-white">
+                Board round
+                <select
+                  className="min-h-11 rounded-lg border border-white/20 bg-gray-950 px-3"
+                  value={draftBoardRound ?? 'live'}
+                  onChange={(event) => setDraftBoardRound(event.target.value === 'live' ? null : Number(event.target.value))}
+                >
+                  <option value="live">Follow the draft</option>
+                  {draftRounds.map(([round]) => <option key={round} value={round}>Round {round}</option>)}
+                </select>
+              </label>
+            )}
+            {displayedDraftRounds.map(([round, roundPicks]) => {
               return (
                 <div key={round}>
-                  <div className="text-cyan-400 text-sm font-mono mb-4 pl-4">ROUND {round + 1}</div>
+                  <div className="text-cyan-400 text-sm font-mono mb-4 pl-4">ROUND {round}</div>
                   <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-12 gap-4">
                     <AnimatePresence>
                       {roundPicks.map((pick, i) => {
@@ -1870,12 +1902,13 @@ export default function MockDraftSimulatorClient({
                         const isOnClockPick = livePlayback && pick.overall === completedPicks + 1
                         const isOnClockUserPick = isOnClockPick && pick.isUser
                         const isRevealedPick = !isFuturePick
+                        const logo = isRevealedPick ? teamLogoUrl(selectedSport, pick.team) : null
                         const managerColor = getManagerColorBySeed(pick.manager || `manager-${pick.overall}`)
                         const managerTint = getManagerTintStyle(pick.manager || `manager-${pick.overall}`, 0.1)
                         return (
                         <motion.div
                           key={pick.overall}
-                          initial={{ opacity: 0, y: 34, scale: 0.84, rotateX: 10 }}
+                          initial={largeDraftBoard ? false : { opacity: 0, y: 34, scale: 0.84, rotateX: 10 }}
                           animate={{
                             opacity: 1,
                             y: 0,
@@ -1887,7 +1920,7 @@ export default function MockDraftSimulatorClient({
                               isOnClockUserPick ? '0 0 28px rgba(234,179,8,0.38)' : '0 0 0px rgba(34,211,238,0)',
                             ],
                           }}
-                          transition={{ delay: (round * 12 + i) * 0.18, duration: 0.58, type: 'spring', stiffness: 210, damping: 20 }}
+                          transition={{ delay: largeDraftBoard ? 0 : Math.min(0.6, i * 0.06), duration: largeDraftBoard ? 0 : 0.58, type: 'spring', stiffness: 210, damping: 20 }}
                           className={`rounded-2xl p-5 group transition-all relative ${
                             isOnClockPick
                               ? 'border-2 border-yellow-500/70 bg-gradient-to-br from-yellow-950/30 to-black mock-on-clock-pulse'
@@ -1923,15 +1956,17 @@ export default function MockDraftSimulatorClient({
                             </div>
                           </div>
 
-                          <div className="font-bold text-lg mb-1 group-hover:text-purple-400 transition-colors">
-                            {isRevealedPick ? pick.playerName : (isOnClockPick ? 'On the Clock' : 'Pending Pick')}
+                          <div className="mb-1 flex min-w-0 items-center gap-2 text-lg font-bold transition-colors group-hover:text-purple-400">
+                            {isRevealedPick && pick.imageUrl && <PlayerHeadshot src={pick.imageUrl} alt="" size={28} className="shrink-0" />}
+                            <span className="min-w-0 break-words">{isRevealedPick ? pick.playerName : (isOnClockPick ? 'On the Clock' : 'Pending Pick')}</span>
                           </div>
                           {isRevealedPick ? (
                             <div className="flex items-center gap-2 mb-2">
                               <Badge className={`${POSITION_COLORS[pick.position] || ''} border text-[11px] px-1.5 py-0`}>
                                 {pick.position}
                               </Badge>
-                              <span className="text-sm text-gray-400">{pick.team}</span>
+                              {logo && <FallbackImg src={logo} alt="" width={16} height={16} fallback={null} />}
+                              <span className="min-w-0 break-words text-sm text-gray-400">{pick.team}</span>
                               {pick.isBotPick && (
                                 <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">Chimmy bot</span>
                               )}

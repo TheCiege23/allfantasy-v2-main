@@ -10,9 +10,12 @@ import {
   type ImportedRoster,
   type ImportedTeam,
 } from '@/lib/league-creation/canonical/importedIdentityPlan'
+import { COLLEGE_PRO_NATIVE_TEAM_KEYS, pairTeamKey, teamsOf } from '@/lib/league/collegePro/leaguePair'
+import { readLeaguePair } from '@/lib/league/collegePro/pairRecord'
 import { checkNativeReadiness, type NativeReadinessItem } from '@/lib/league/nativeReadiness'
+import { redraftSlotChanges } from '@/lib/league-runtime/redraftSlotType'
 import { copyProviderWeeklyScores, type ProviderScoreCopy } from '@/lib/league/copyProviderWeeklyScores'
-import { planImportedRosterLayout, savedInAllFantasy, sportScoringStore } from '@/lib/league/nativeScaffolding'
+import { planImportedRosterLayout, savedInAllFantasy, savedNativeRosterSlots, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import {
   importedGamesPerWeekSettings,
   importedMlbLeagueColumns,
@@ -68,8 +71,8 @@ export type NativeConversionSnapshotV1 = {
   version: 1
   league: {
     platform: string; platformLeagueId: string; syncStatus: string | null; settings: unknown
-    /** Step 6: the columns a baseball roto conversion overwrites. */
-    columns?: { playoffTeams: number | null; playoffStartWeek: number | null }
+    /** League columns that native conversion can overwrite. */
+    columns?: { playoffTeams: number | null; playoffStartWeek: number | null; irSlots?: number | null; taxiSlots?: number | null }
   }
   /** Step 6: the season the switch converted. Undo closes once the league has a newer one (Q10). */
   seasonAtSwitch?: { id: string; season: number } | null
@@ -81,7 +84,7 @@ export type NativeConversionSnapshotV1 = {
   }>
   rosters: Array<{ id: string; platformUserId: string; managerUserId: string | null; redraftRosterId: string | null; playerData: unknown; settings: unknown }>
   redraftRosters: Array<{ id: string; ownerId: string; managerUserId: string | null; ownerName?: string | null; teamName?: string | null }>
-  redraftPlayers: Array<{ id: string; playerId: string; acquisitionType: string }>
+  redraftPlayers: Array<{ id: string; playerId: string; acquisitionType: string; slotType?: string }>
   futurePicks: Array<{ id: string; originalRosterId: string; currentOwnerId: string }>
   draftSessions: Array<{ id: string; sleeperDraftId: string | null; slotOrder: unknown }>
   history: {
@@ -266,7 +269,7 @@ async function convertInTransaction(
 
   const league = await tx.league.findUnique({
     where: { id: leagueId },
-    select: { userId: true, platform: true, platformLeagueId: true, season: true, sport: true, settings: true, syncStatus: true, playoffTeams: true, playoffStartWeek: true },
+    select: { userId: true, platform: true, platformLeagueId: true, season: true, sport: true, settings: true, syncStatus: true, playoffTeams: true, playoffStartWeek: true, irSlots: true, taxiSlots: true },
   })
   if (!league) refuse('League not found.')
   const sport = String(league.sport)
@@ -284,6 +287,16 @@ async function convertInTransaction(
   // unique keys safe; this makes the MAPPINGS safe.
   const nativeIds = new Set([...seats.map((s) => s.rosterId), ...teams.map((t) => t.id)])
   if (teams.some((t) => nativeIds.has(t.externalId))) refuse('A provider team id collides with an AllFantasy id. Contact support.')
+
+  let stablePairKeys: Record<string, string> | undefined
+  if (readLeaguePair(league.settings)) {
+    const pairedTeams = await teamsOf({ id: leagueId, ...league }, tx)
+    const keys = teams.map((team) => pairTeamKey(pairedTeams, team))
+    if (keys.some((key) => !key) || new Set(keys).size !== seats.length) {
+      refuse('The College and Pro workspace cannot match every team to its source identity. Refresh the imports and review the affiliations before switching.')
+    }
+    stablePairKeys = Object.fromEntries(seats.map(({ rosterId }, index) => [rosterId, keys[index]!]))
+  }
 
   // 4. Snapshot everything the writes below change, before any of them run.
   const rosterRows = await tx.roster.findMany({
@@ -304,7 +317,7 @@ async function convertInTransaction(
   const redraftPlayers = redraftRosters.length
     ? await tx.redraftRosterPlayer.findMany({
         where: { rosterId: { in: redraftRosters.map((r) => r.id) }, droppedAt: null },
-        select: { id: true, playerId: true, acquisitionType: true },
+        select: { id: true, playerId: true, acquisitionType: true, rosterId: true, position: true, slotType: true },
       })
     : []
   const futurePicks = await tx.futureDraftPick.findMany({ where: { leagueId }, select: { id: true, originalRosterId: true, currentOwnerId: true, status: true } })
@@ -327,9 +340,11 @@ async function convertInTransaction(
   for (const seat of seats) {
     await tx.roster.update({ where: { id: seat.rosterId }, data: { platformUserId: `tmp-conv-${seat.rosterId}` } })
   }
+  const translatedRosters = new Map<string, Record<string, unknown>>()
   for (const seat of seats) {
     const row = rosterById.get(seat.rosterId)!
     const translated = translateImportedRosterData(row.playerData, plan.idMap, leagueId)
+    translatedRosters.set(seat.rosterId, translated)
     // The copy flow stamps `carriedOverFromLeagueId`; in place there is no other league to point at.
     const { carriedOverFromLeagueId: _copyOnly, ...foundation } = asRecord(translated.foundation)
     await tx.roster.update({
@@ -401,6 +416,26 @@ async function convertInTransaction(
     for (const [providerId, ids] of byProvider) {
       const written = await tx.redraftRosterPlayer.updateMany({ where: { id: { in: ids } }, data: { playerId: plan.idMap.get(providerId)! } })
       playersRewritten += written.count
+    }
+    if (league.platform === 'fantrax' && (sport === 'NFL' || sport === 'NCAAF')) {
+      const rowsByRoster = new Map<string, typeof redraftPlayers>()
+      for (const player of redraftPlayers) {
+        if (player.acquisitionType !== 'imported') continue
+        const group = rowsByRoster.get(player.rosterId) ?? []
+        group.push({ ...player, playerId: plan.idMap.get(player.playerId)! })
+        rowsByRoster.set(player.rosterId, group)
+      }
+      const changes = new Map<string, string[]>()
+      for (const { seat, redraftRosterId } of pairs) {
+        for (const change of redraftSlotChanges(translatedRosters.get(seat.rosterId), rowsByRoster.get(redraftRosterId) ?? [])) {
+          const ids = changes.get(change.to) ?? []
+          ids.push(change.id)
+          changes.set(change.to, ids)
+        }
+      }
+      for (const [slotType, ids] of changes) {
+        await tx.redraftRosterPlayer.updateMany({ where: { id: { in: ids } }, data: { slotType } })
+      }
     }
     await tx.redraftRosterPlayer.updateMany({
       where: { id: { in: redraftPlayers.map((r) => r.id) }, acquisitionType: 'imported' },
@@ -481,7 +516,11 @@ async function convertInTransaction(
   //      invite link. The roster layout was written before this transaction (prepareNativeSettings).
   const settings = asRecord(league.settings)
   const settingsPatch: Record<string, unknown> = {}
-  let leagueColumns: Record<string, unknown> = {}
+  const slots = savedNativeRosterSlots(settings)
+  const fantraxReserveLimits = league.platform === 'fantrax' && (sport === 'NFL' || sport === 'NCAAF') && Object.keys(slots).length > 0
+  let leagueColumns: Record<string, unknown> = fantraxReserveLimits ? {
+    irSlots: Number(slots.IR ?? 0), taxiSlots: Number(slots.TAXI ?? 0),
+  } : {}
   let scoring: 'converted' | 'kept_af' | 'default' = savedInAllFantasy(sportScoringStore(settings, sport)) ? 'kept_af' : 'default'
   let mlbTablesBefore: NativeConversionSnapshotV1['mlbTablesBefore']
   if (scoring !== 'kept_af' && sport === 'NFL' && source.nflScoring) {
@@ -540,13 +579,15 @@ async function convertInTransaction(
     version: 1,
     league: {
       platform: String(league.platform), platformLeagueId: league.platformLeagueId, syncStatus: league.syncStatus ?? null, settings: league.settings,
-      columns: { playoffTeams: league.playoffTeams ?? null, playoffStartWeek: league.playoffStartWeek ?? null },
+      columns: { playoffTeams: league.playoffTeams ?? null, playoffStartWeek: league.playoffStartWeek ?? null,
+        ...(fantraxReserveLimits ? { irSlots: league.irSlots, taxiSlots: league.taxiSlots } : {}),
+      },
     },
     seasonAtSwitch: season ? { id: season.id, season: season.season } : null,
     teams: teamRows,
     rosters: rosterRows,
     redraftRosters,
-    redraftPlayers,
+    redraftPlayers: redraftPlayers.map(({ id, playerId, acquisitionType, slotType }) => ({ id, playerId, acquisitionType, slotType })),
     futurePicks: futurePicks.map(({ id, originalRosterId, currentOwnerId }) => ({ id, originalRosterId, currentOwnerId })),
     draftSessions,
     history: {
@@ -582,7 +623,11 @@ async function convertInTransaction(
       platformLeagueId: `manual-${randomUUID()}`,
       syncStatus: 'manual',
       ...leagueColumns,
-      settings: { ...settings, ...settingsPatch, nativeConversion: { conversionId: conversion.id, convertedAt: now.toISOString() } } as Prisma.InputJsonValue,
+      settings: {
+        ...settings, ...settingsPatch,
+        ...(stablePairKeys ? { [COLLEGE_PRO_NATIVE_TEAM_KEYS]: stablePairKeys } : {}),
+        nativeConversion: { conversionId: conversion.id, convertedAt: now.toISOString(), ...(fantraxReserveLimits ? { fantraxReserveLimits } : {}) },
+      } as Prisma.InputJsonValue,
     },
   })
 

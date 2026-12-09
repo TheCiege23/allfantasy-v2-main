@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render } from '@testing-library/react'
+import { fireEvent, render, within } from '@testing-library/react'
 
 import { MyTeam } from '@/components/core-app/screens/MyTeam'
 import type { LineupPlayer, MyTeamData } from '@/lib/core-app/myTeam'
@@ -142,6 +142,40 @@ function data(over: Partial<MyTeamData> = {}): MyTeamData {
 function text(ui: React.ReactElement): string {
   return (render(ui).container.textContent ?? '').replace(/\s+/g, ' ')
 }
+
+it('stacks the same roster tables with collapsible Pro and per-player Taxi eligibility', () => {
+  const pro = data({
+    league: { id: 'pro', name: 'Peach Bowl', sport: 'NFL', platform: 'sleeper', format: 'c2c' },
+    taxi: { available: true, data: [
+      { ...player({ sleeperId: 'taxi-1', name: 'First Prospect' }), tenure: null, eligibilityYearsLeft: 1 },
+      { ...player({ sleeperId: 'taxi-2', name: 'Second Prospect' }), tenure: null, eligibilityYearsLeft: 0 },
+      { ...player({ sleeperId: 'taxi-3', name: 'Third Prospect' }), tenure: null, eligibilityYearsLeft: null },
+    ] },
+  })
+  const college = data({
+    league: { id: 'college', name: 'Cream Bowl', sport: 'NCAAF', platform: 'fantrax', format: 'c2c' },
+    starters: { available: true, data: [
+      { slotLabel: 'QB', player: player({ sleeperId: 'c-qb', name: 'College Quarterback', sport: 'NCAAF' }), empty: false, unresolvedId: null },
+    ] },
+  })
+  const { getByTestId } = render(<MyTeam data={pro} collegeRoster={college} />)
+  const proSection = getByTestId('my-team-pro-roster')
+  const collegeSection = getByTestId('my-team-college-roster')
+
+  expect(proSection.nextElementSibling).toBe(collegeSection)
+  const toggle = within(proSection).getByRole('button', { name: 'NFL · Peach Bowl' })
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(within(collegeSection).getByRole('heading', { name: 'NCAAF · Cream Bowl' })).toBeTruthy()
+  expect(proSection.querySelector('[data-look="h2h"] .af-mt-row')).not.toBeNull()
+  expect(collegeSection.querySelector('[data-look="h2h"] .af-mt-row')?.textContent).toContain('College Quarterback')
+  expect(proSection.querySelector('.af-mt-taxi')?.textContent).toContain('1 season left on taxi')
+  expect(proSection.querySelector('.af-mt-taxi')?.textContent).toContain('no taxi years left')
+  expect(proSection.querySelectorAll('.af-mt-taxi-years')).toHaveLength(2)
+  expect(collegeSection.querySelector('.af-mt-taxi')).toBeNull()
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(proSection.querySelector('.af-mt-paired-rows')?.hasAttribute('hidden')).toBe(true)
+})
 
 describe('My Team — the reported problems', () => {
   it('falls back to initials when a player headshot fails and removes a broken team crest', () => {

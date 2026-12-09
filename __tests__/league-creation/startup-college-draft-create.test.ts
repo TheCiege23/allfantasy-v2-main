@@ -69,7 +69,8 @@ async function create(concept: string, sport: string, conceptSetup: Obj = {}) {
   const session = tx.draftSession.create.mock.calls[0][0].data as Obj
   const planWrite = tx.league.update.mock.calls.find(([a]: [Obj]) => a.data?.settings?.startupCollegeDraft)
   const c2cRow = tx.c2CLeagueConfig.upsert.mock.calls[0]?.[0]?.create as Obj | undefined
-  return { session, plan: planWrite ? (planWrite[0].data.settings.startupCollegeDraft as Obj) : null, c2cRow }
+  const settings = tx.league.create.mock.calls[0]?.[0]?.data?.settings as Obj | undefined
+  return { settings, session, plan: planWrite ? (planWrite[0].data.settings.startupCollegeDraft as Obj) : null, c2cRow }
 }
 
 describe('a new Devy / C2C league gets a pro draft, then a college draft (owner rule, 2026-11-22)', () => {
@@ -101,6 +102,18 @@ describe('a new Devy / C2C league gets a pro draft, then a college draft (owner 
     expect(session.draftModeLabel).toBeUndefined()
     expect(plan).toBeNull()
     expect(c2cRow).toMatchObject({ startupFormat: 'merged', mergedStartupDraft: true })
+  })
+
+  it('persists the selected basketball College season through canonical creation', async () => {
+    const { c2cRow, settings } = await create('c2c', 'NBA', { standingsModel: 'separate', collegeRegularSeasonWeeks: 16, collegePlayoffTeams: 4 })
+    expect(c2cRow).toMatchObject({ standingsModel: 'separate' })
+    expect(settings).toMatchObject({ c2c_college_regular_weeks: 16, c2c_college_playoff_teams: 4 })
+  })
+
+  it('keeps prospect rights without a scoring college lineup when Devy chooses it', async () => {
+    const { plan, settings } = await create('devy', 'NFL', { devyCollegeScoring: false })
+    expect(plan).toMatchObject({ format: 'devy' })
+    expect(settings).toMatchObject({ devy_college_scoring: false })
   })
 
   it('a dynasty league is untouched', async () => {

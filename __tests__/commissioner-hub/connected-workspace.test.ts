@@ -4,6 +4,8 @@ const h = vi.hoisted(() => ({
   allowed: vi.fn(async (leagueId: string, _userId?: string, scope?: string) => leagueId !== 'private' && (leagueId !== 'college' || scope !== 'league')),
   update: vi.fn(async () => ({ count: 1 })),
   audit: vi.fn(),
+  workbookLeagues: vi.fn(),
+  workbookUpdate: vi.fn(),
   signals: vi.fn(async (_leagues: unknown) => ({
     partial: false,
     byLeague: new Map([['exile', {
@@ -29,11 +31,15 @@ vi.mock('@/lib/prisma', () => ({
     zombieLeague: { findUnique: async () => null },
     commissionerNetworkMember: { findFirst: async () => ({ network: { name: 'Devy and C2C', members: [{ leagueId: 'main' }, { leagueId: 'college' }] } }) },
     commissionerWorkspaceTask: { findMany: async () => [{ id: 'task', leagueId: 'exile', title: 'Review cut', priority: 'standard' }, { id: 'college-task', leagueId: 'college', title: 'Review prospect', priority: 'standard' }] },
-    $transaction: async (fn: (tx: unknown) => unknown) => fn({ commissionerWorkspaceTask: { updateMany: h.update }, leagueAuditLog: { create: h.audit } }),
+    $transaction: async (fn: (tx: unknown) => unknown) => fn({
+      commissionerWorkspaceTask: { updateMany: h.update }, leagueAuditLog: { create: h.audit },
+      $queryRaw: async () => [],
+      league: { findUnique: async () => (await h.workbookLeagues())[0], findMany: h.workbookLeagues, update: h.workbookUpdate },
+    }),
   },
 }))
 
-import { completeConnectedTask, parseWorkbook, readConnectedWorkspace } from '@/lib/core-app/commissioner/connectedWorkspace'
+import { completeConnectedTask, parseWorkbook, readConnectedWorkspace, saveWorkbook } from '@/lib/core-app/commissioner/connectedWorkspace'
 
 describe('connected commissioner workspace permissions', () => {
   it('groups authorized Survivor, workbook, and Devy/C2C leagues while filtering private leagues before queue reads', async () => {
@@ -50,6 +56,27 @@ describe('connected commissioner workspace permissions', () => {
     expect(await completeConnectedTask('main', 'owner', 'task')).toBe(true)
     expect(h.update).toHaveBeenCalledTimes(1)
     expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'task', leagueId: 'exile', status: 'open' } }))
+  })
+  it('saves one connection for a league-wide pair and preserves independently connected books', async () => {
+    const row = (id: string, otherLeagueId: string, role: string, workbook?: string) => ({
+      id, userId: 'owner',
+      settings: {
+        collegeProPair: { role, otherLeagueId, linkedByUserId: 'owner' },
+        ...(workbook ? { commissionerSharedWorkbook: workbook } : {}),
+      },
+    })
+    const pro = row('pro', 'college', 'pro')
+    const college = row('college', 'pro', 'college')
+    h.workbookUpdate.mockClear()
+    h.workbookLeagues.mockResolvedValue([pro, college])
+    expect(await saveWorkbook('pro', 'owner', 'shared-book_1')).toEqual({ ok: true })
+    expect(h.workbookUpdate.mock.calls.map(([input]) => input.where.id)).toEqual(['pro', 'college'])
+    expect(h.workbookUpdate.mock.calls.map(([input]) => input.data.settings.commissionerSharedWorkbook)).toEqual(['shared-book_1', 'shared-book_1'])
+
+    h.workbookUpdate.mockClear()
+    h.workbookLeagues.mockResolvedValue([pro, row('college', 'pro', 'college', 'another-book_1')])
+    expect(await saveWorkbook('pro', 'owner', 'shared-book_1')).toEqual({ ok: true })
+    expect(h.workbookUpdate.mock.calls.map(([input]) => input.where.id)).toEqual(['pro'])
   })
   it('validates a workbook reference without opening the spreadsheet', () => {
     expect(parseWorkbook('https://docs.google.com/spreadsheets/d/league-sheet_1/edit?gid=0')).toBe('league-sheet_1')

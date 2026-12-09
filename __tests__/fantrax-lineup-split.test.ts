@@ -90,6 +90,13 @@ describe('Fantrax lineup split', () => {
     ).toBeNull()
   })
 
+  it('keeps football IR, Fantrax minors, and explicit devy placements even with an empty starting lineup', () => {
+    expect(splitLineup([
+      { fantraxId: 'i', status: 'INJURED_RESERVE' }, { fantraxId: 'm', status: 'MINORS' },
+      { fantraxId: 'd', status: 'DEVY' }, { fantraxId: 'b', status: 'RESERVE' },
+    ], 'NCAAF')).toEqual({ starters: [], bench: ['b'], reserve: ['i'], taxi: ['m'], devy: ['d'] })
+  })
+
   it('skips rows with no player id rather than emitting empty strings', () => {
     const out = splitLineup([
       { fantraxId: 'a', status: 'ACTIVE' },

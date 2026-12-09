@@ -29,7 +29,7 @@
  */
 import type { RosterTemplateSlotDto } from '@/lib/multi-sport/RosterTemplateService'
 
-type SlotKind = 'starter' | 'bench' | 'ir' | 'taxi'
+type SlotKind = 'starter' | 'bench' | 'ir' | 'taxi' | 'devy'
 type SlotSpec = { kind: SlotKind; name: string; positions: string[] }
 
 const QB = ['QB']
@@ -42,6 +42,7 @@ const starter = (name: string, positions: string[]): SlotSpec => ({ kind: 'start
 const BENCH: SlotSpec = { kind: 'bench', name: 'BENCH', positions: [] }
 const IR: SlotSpec = { kind: 'ir', name: 'IR', positions: [] }
 const TAXI: SlotSpec = { kind: 'taxi', name: 'TAXI', positions: [] }
+const DEVY: SlotSpec = { kind: 'devy', name: 'DEVY', positions: [] }
 
 /**
  * Football provider slot name → our slot. Names are this template's vocabulary (`defaultNflSlots`:
@@ -91,6 +92,7 @@ const FOOTBALL_SLOTS: Record<string, SlotSpec> = {
   DE: starter('DE', ['DE']),
   DT: starter('DT', ['DT']),
   LB: starter('LB', ['LB']),
+  OLB: starter('OLB', ['OLB']),
   DB: starter('DB', DB),
   CB: starter('CB', ['CB']),
   S: starter('S', ['S']),
@@ -103,6 +105,7 @@ const FOOTBALL_SLOTS: Record<string, SlotSpec> = {
   BENCH: BENCH,
   IR: IR,
   TAXI: TAXI,
+  DEVY: DEVY,
 }
 
 /** Non-football spellings of the catalog keys (`lib/nba-roster`, `lib/mlb-roster`, `lib/nhl-roster`). */
@@ -196,6 +199,7 @@ export function importedLineupTemplateSlots(league: ImportedLineupLeague, catalo
   let bench: number | null = parsed.pairs ? null : 0
   let ir: number | null = null
   let taxi: number | null = null
+  let devy: number | null = null
   for (const { token, count: n } of parsed.entries) {
     const spec = isFootball(sport) ? FOOTBALL_SLOTS[token] ?? null : catalogSlot(token, catalog)
     if (!spec) return null
@@ -203,6 +207,7 @@ export function importedLineupTemplateSlots(league: ImportedLineupLeague, catalo
     if (spec.kind === 'bench') bench = (bench ?? 0) + n
     else if (spec.kind === 'ir') ir = (ir ?? 0) + n
     else if (spec.kind === 'taxi') taxi = (taxi ?? 0) + n
+    else if (spec.kind === 'devy') devy = (devy ?? 0) + n
     else {
       const prev = starters.get(spec.name)
       starters.set(spec.name, { positions: spec.positions, count: (prev?.count ?? 0) + n })
@@ -213,16 +218,17 @@ export function importedLineupTemplateSlots(league: ImportedLineupLeague, catalo
   // Sleeper keeps IR and taxi out of `roster_positions`; its `reserve_slots` is authoritative even at 0.
   ir ??= count(settings.reserve_slots) ?? (league.irSlots != null && league.irSlots > 0 ? league.irSlots : 0)
   taxi ??= count(settings.taxi_slots) ?? count(league.taxiSlots) ?? 0
+  devy ??= count(settings.devy_slots) ?? 0
 
   const allPositions = [...new Set([...starters.values()].flatMap((s) => s.positions))]
-  const row = (slotName: string, allowed: string[], counts: Partial<Pick<RosterTemplateSlotDto, 'starterCount' | 'benchCount' | 'reserveCount' | 'taxiCount'>>, flexible: boolean, slotOrder: number): RosterTemplateSlotDto => ({
+  const row = (slotName: string, allowed: string[], counts: Partial<Pick<RosterTemplateSlotDto, 'starterCount' | 'benchCount' | 'reserveCount' | 'taxiCount' | 'devyCount'>>, flexible: boolean, slotOrder: number): RosterTemplateSlotDto => ({
     slotName,
     allowedPositions: allowed,
     starterCount: counts.starterCount ?? 0,
     benchCount: counts.benchCount ?? 0,
     reserveCount: counts.reserveCount ?? 0,
     taxiCount: counts.taxiCount ?? 0,
-    devyCount: 0,
+    devyCount: counts.devyCount ?? 0,
     isFlexibleSlot: flexible,
     slotOrder,
   })
@@ -231,6 +237,7 @@ export function importedLineupTemplateSlots(league: ImportedLineupLeague, catalo
   if (bench > 0) slots.push(row('BENCH', allPositions, { benchCount: bench }, false, slots.length))
   if (ir > 0) slots.push(row('IR', allPositions, { reserveCount: ir }, false, slots.length))
   if (taxi > 0) slots.push(row('TAXI', allPositions, { taxiCount: taxi }, false, slots.length))
+  if (devy > 0) slots.push(row('DEVY', allPositions, { devyCount: devy }, false, slots.length))
   return slots
 }
 

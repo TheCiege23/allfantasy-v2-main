@@ -35,15 +35,23 @@ function normalizeLineupSection(section: unknown, keepSlotIndex = false): Array<
   return out
 }
 
-export function normalizePositionForStarterEligibility(position: string): string {
+export function normalizePositionForStarterEligibility(position: string, exactOutsideLinebacker = false): string {
   const pos = String(position ?? '').trim().toUpperCase()
   if (!pos) return pos
   if (pos === 'GK') return 'GKP'
   if (pos === 'EDGE') return 'DE'
+  if (pos === 'OLB' && exactOutsideLinebacker) return pos
   if (pos === 'OLB' || pos === 'ILB' || pos === 'MLB') return 'LB'
   if (pos === 'SS' || pos === 'FS') return 'S'
   if (pos === 'NT') return 'DT'
   return pos
+}
+
+export function matchesStarterPositions(allowed: readonly string[], position: string | null | undefined): boolean {
+  const exactOutsideLinebacker = allowed.length === 1 && allowed[0]?.toUpperCase() === 'OLB'
+  const eligible = allowed.map((value) => normalizePositionForStarterEligibility(value, exactOutsideLinebacker))
+  return String(position ?? '').split(',').map((value) => normalizePositionForStarterEligibility(value, exactOutsideLinebacker))
+    .some((value) => value && eligible.includes(value))
 }
 
 export function getNormalizedLineupSections(
@@ -79,12 +87,10 @@ export function getSlotLimitsFromTemplate(
   }
 }
 
-function getStarterAllowedSet(template: RosterTemplateDto): Set<string> {
-  return new Set(
-    template.slots
-      .filter((slot) => slot.starterCount > 0)
-      .flatMap((slot) => slot.allowedPositions ?? [])
-      .map((p) => normalizePositionForStarterEligibility(String(p)))
+function starterEligibility(template: RosterTemplateDto) {
+  const positionalSlots = template.slots.filter((slot) => slot.starterCount > 0 && slot.allowedPositions?.length)
+  return (position: string) => positionalSlots.length === 0 || positionalSlots.some(({ allowedPositions }) =>
+    allowedPositions.includes('*') || matchesStarterPositions(allowedPositions, position),
   )
 }
 
@@ -169,26 +175,16 @@ export function collectTemplateSectionIssues(
       })
     }
   }
-  const starterAllowed = getStarterAllowedSet(template)
-  if (starterAllowed.size > 0 && !starterAllowed.has('*')) {
-    for (const starter of sections.starters) {
-      // "PG,SF" is one player at two positions (lib/league/lineup-swap.ts playerPositionTokens); any one fits.
-      const tokens = String(starter.position ?? '')
-        .split(',')
-        .map((p) => normalizePositionForStarterEligibility(p))
-        .filter(Boolean)
-      const normalizedPosition = tokens.join(',')
-      const id = String((starter as Record<string, unknown>).id ?? '')
-      if (!normalizedPosition) continue
-      if (!tokens.some((t) => starterAllowed.has(t))) {
-        issues.push({
-          code: 'STARTER_POSITION_INELIGIBLE',
-          message: `Starter position ${normalizedPosition} is not eligible for this league template.`,
-          section: 'starters',
-          playerId: id || undefined,
-        })
-      }
-    }
+  const isStarterEligible = starterEligibility(template)
+  for (const starter of sections.starters) {
+    const position = String(starter.position ?? '').trim()
+    if (!position || isStarterEligible(position)) continue
+    issues.push({
+      code: 'STARTER_POSITION_INELIGIBLE',
+      message: `Starter position ${position} is not eligible for this league template.`,
+      section: 'starters',
+      playerId: String(starter.id ?? '') || undefined,
+    })
   }
   const totalMax =
     slotLimits.starters + slotLimits.bench + slotLimits.ir + slotLimits.taxi + slotLimits.devy
@@ -221,12 +217,8 @@ export function autoCorrectPlayerDataToTemplate(
 ): { correctedPlayerData: Record<string, unknown>; droppedPlayerIds: string[] } {
   const sections = getNormalizedLineupSections(playerData)
   const limits = getSlotLimitsFromTemplate(template)
-  const starterAllowed = getStarterAllowedSet(template)
-  const isStarterEligible = (player: Record<string, unknown>): boolean => {
-    if (starterAllowed.size === 0 || starterAllowed.has('*')) return true
-    const pos = normalizePositionForStarterEligibility(String(player.position ?? ''))
-    return Boolean(pos) && starterAllowed.has(pos)
-  }
+  const matchesPosition = starterEligibility(template)
+  const isStarterEligible = (player: Record<string, unknown>) => matchesPosition(String(player.position ?? ''))
 
   const eligibleStarters = sections.starters.filter(isStarterEligible)
   const ineligibleStarters = sections.starters.filter((p) => !isStarterEligible(p))

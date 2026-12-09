@@ -77,7 +77,15 @@ export async function connectedRosterPlayers(platform: string, sport: string, ra
    * Basketball still falls back to the team registry, which is where its crests came from before.
    */
   const riTeamByPlayer = new Map<string, string>()
+  const headshots = new Map<string, string>()
   for (const img of images) {
+    const headshot = asHeadshotUrl(img.imageUrl)
+    if (headshot) {
+      const providerKey = `${img.source}:${img.externalId}`
+      if (!headshots.has(providerKey)) headshots.set(providerKey, headshot)
+      const sleeperKey = img.sleeperId ? `sleeper-id:${img.sleeperId}` : null
+      if (sleeperKey && !headshots.has(sleeperKey)) headshots.set(sleeperKey, headshot)
+    }
     if (img.source === 'rolling_insights' && img.externalId && img.team && !riTeamByPlayer.has(img.externalId)) {
       riTeamByPlayer.set(img.externalId, img.team)
     }
@@ -95,9 +103,10 @@ export async function connectedRosterPlayers(platform: string, sport: string, ra
     return { id: ids[i], name: field(r.name) ?? p?.name ?? `Player ${ids[i]}`,
       position, team: school?.school ?? team,
       imageUrl: asHeadshotUrl(field(r.imageUrl))
-        ?? asHeadshotUrl(images.find((img) => img.source === 'cfbd' && img.externalId === p?.cfbdId)?.imageUrl)
-        ?? asHeadshotUrl(images.find((img) => img.source === 'rolling_insights' && img.externalId === p?.rollingInsightsId)?.imageUrl)
-        ?? (p?.sleeperId ? asHeadshotUrl(images.find((img) => img.sleeperId === p.sleeperId && img.imageUrl)?.imageUrl) : null),
+        ?? (p?.cfbdId ? headshots.get(`cfbd:${p.cfbdId}`) : null)
+        ?? (p?.rollingInsightsId ? headshots.get(`rolling_insights:${p.rollingInsightsId}`) : null)
+        ?? (p?.sleeperId ? headshots.get(`sleeper-id:${p.sleeperId}`) : null)
+        ?? asHeadshotUrl(p?.imageUrl),
       logoUrl: college
         ? school?.logo
           ?? (p?.rollingInsightsId ? riLogos.get(riTeamByPlayer.get(p.rollingInsightsId) ?? '') ?? null : null)

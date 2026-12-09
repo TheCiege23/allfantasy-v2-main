@@ -1280,7 +1280,7 @@ export async function scoreRosterForWeek(args: {
     if (mode !== 'points' || bestBall || useDevyEngine) return result
     const footballCampus = await loadCampusPoints(league, { leagueId: args.leagueId, season: args.seasonYear, week: args.week, homeRosterId: args.rosterId, awayRosterId: args.rosterId })
     if (!footballCampus) return result
-    return { ...result, points: Math.round((result.points + footballCampus.home.points) * 100) / 100 }
+    return { ...result, points: totalCampusScore(result.points, footballCampus.home.points, footballCampus.proWeight) }
   }
   if (mode !== 'points' || bestBall || useDevyEngine) throw new Error('NBA Campus to Canton currently requires points scoring and a manually selected lineup.')
   const campus = await loadBasketballCampusPoints(league, { leagueId: args.leagueId, season: args.seasonYear, week: args.week, homeRosterId: args.rosterId, awayRosterId: args.rosterId })
@@ -1302,13 +1302,29 @@ async function loadCampusPoints(
   if (!league || !isNativePlatform(league.platform) || campusSport(league) !== 'football') return null
   // "separate" standings: the college lineup plays its own matchups (lib/c2c/campusSeason), so the pro
   // score is the pro lineup alone. Only a league that chose it; a league with no config stays combined.
-  {
-    const { getC2CConfig } = await import('@/lib/merged-devy-c2c/C2CLeagueConfig')
-    const config = await getC2CConfig(args.leagueId).catch(() => null)
-    if (config?.standingsModel === 'separate') return null
-  }
+  const { getC2CConfig } = await import('@/lib/merged-devy-c2c/C2CLeagueConfig')
+  const config = await getC2CConfig(args.leagueId).catch(() => null)
+  if (config?.standingsModel === 'separate') return null
+  const proWeight = config?.standingsModel === 'hybrid' ? Math.max(0, Math.min(100, config.hybridProWeight ?? 60)) : null
   const { campusPointsForMatchup } = await import('@/lib/c2c/campusScoring')
-  return campusPointsForMatchup(prisma as never, { season: args.season, nflWeek: args.week, homeRosterId: args.homeRosterId, awayRosterId: args.awayRosterId })
+  const points = await campusPointsForMatchup(prisma as never, { season: args.season, nflWeek: args.week, homeRosterId: args.homeRosterId, awayRosterId: args.awayRosterId })
+  if (points) return { ...points, proWeight }
+  if (proWeight === null) return null
+  const empty = { points: 0, players: [] }
+  return { cfbWeeks: [], home: empty, away: empty, proWeight }
+}
+
+export function totalCampusScore(pro: number, college: number, proWeight: number | null): number {
+  const total = proWeight === null ? pro + college : (pro * proWeight + college * (100 - proWeight)) / 100
+  return Math.round(total * 100) / 100
+}
+
+function matchCampusWeight(scoring: unknown, previousStatus: string | null | undefined, current: number | null): number | null {
+  const stored = (scoring as { redraftScoring?: { campusProWeight?: unknown } } | null)?.redraftScoring?.campusProWeight
+  if (stored === null || (typeof stored === 'number' && Number.isFinite(stored))) return stored
+  // Existing sealed football matchups used unweighted totals. Continue to use
+  // that formula if an official correction triggers a re-score.
+  return previousStatus === 'final' ? null : current
 }
 
 async function loadBasketballCampusPoints(
@@ -1318,7 +1334,8 @@ async function loadBasketballCampusPoints(
   if (!league || !isNativePlatform(league.platform) || campusSport(league) !== 'basketball') return null
   const { getC2CConfig } = await import('@/lib/merged-devy-c2c/C2CLeagueConfig')
   const config = await getC2CConfig(args.leagueId)
-  if (!config || config.collegeScoringSystem !== 'points' || config.bestBallCollege || config.standingsModel !== 'unified') throw new Error('NBA Campus to Canton scoring requires standard college points, a manual college lineup and unified standings.')
+  if (config?.standingsModel === 'separate') return null
+  if (!config || config.collegeScoringSystem !== 'points' || config.bestBallCollege || config.standingsModel !== 'unified') throw new Error('NBA Campus to Canton scoring requires standard college points and a manual college lineup.')
   const scorer = buildLeagueStatScorer({ sport: 'NCAAB', settings: null })
   if (!scorer) throw new Error('College basketball scoring rules are unavailable.')
   const { nbaCampusPointsForMatchup } = await import('@/lib/c2c/nbaCampusMatchupScoring')
@@ -1425,10 +1442,11 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
   const basketballCampus = scoringMode === 'points' && !bestBall && !useDevyEngine
     ? await loadBasketballCampusPoints(scoringLeague, { leagueId, season: seasonYear, week, homeRosterId, awayRosterId })
     : null
+  const campusProWeight = matchCampusWeight(m.lineupSnapshots, m.status, campus?.proWeight ?? null)
   if (campus || basketballCampus) {
     const points = campus ?? basketballCampus!
-    home.points = Math.round((home.points + points.home.points) * 100) / 100
-    away.points = Math.round((away.points + points.away.points) * 100) / 100
+    home.points = totalCampusScore(home.points, points.home.points, campusProWeight)
+    away.points = totalCampusScore(away.points, points.away.points, campusProWeight)
   }
   const zombieBaseScores = { home: home.points, away: away.points }
   let zombieItems: import('@/lib/zombie/beta2025Items').ItemScoreReceipt | null = null
@@ -1508,7 +1526,7 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
                 }
               : {}),
             ...(commissionerAdjustment ? { commissionerAdjustment } : {}),
-            ...(campus ? { campus } : {}),
+            ...(campus ? { campus, campusProWeight } : {}),
             ...(basketballCampus ? { campus: basketballCampus } : {}),
             home,
             away,
@@ -1689,7 +1707,8 @@ async function updateByeRowScore(row: {
   const basketballCampus = !bestBall && !useDevyEngine
     ? await loadBasketballCampusPoints(league, { leagueId: m.leagueId, season: season.season, week: m.week, homeRosterId: m.homeRosterId, awayRosterId: m.homeRosterId })
     : null
-  if (campus || basketballCampus) home.points = Math.round((home.points + (campus ?? basketballCampus!).home.points) * 100) / 100
+  const campusProWeight = matchCampusWeight(m.lineupSnapshots, m.status, campus?.proWeight ?? null)
+  if (campus || basketballCampus) home.points = totalCampusScore(home.points, (campus ?? basketballCampus!).home.points, campusProWeight)
   const missingPlayerIds = [...home.missingPlayerIds, ...(basketballCampus?.home.missingPlayerIds ?? [])]
   const isComplete =
     missingPlayerIds.length === 0 && home.starterCount > 0 && home.scoredStarterCount === home.starterCount
@@ -1705,6 +1724,7 @@ async function updateByeRowScore(row: {
           scoredAt: new Date().toISOString(),
           isComplete,
           bye: true,
+          ...(campus ? { campusProWeight } : {}),
           ...(bestBall
             ? {
                 bestBallRules: nextBestBallRuleStamp({

@@ -252,7 +252,7 @@ export async function POST(request: NextRequest) {
       if (r.sport === 'NCAAF') {
         const res = resolveNcaafCoords(r, collegeIndex)
         if (res.kind === 'placed') {
-          ncaafKeys.add(buildWeatherCoordsCacheKey(res.lat, res.lng, r.startTime))
+          ncaafKeys.add(buildWeatherCoordsCacheKey(res.lat, res.lng, r.startTime, 'kickoff'))
           if (ncaafOn) coords = { lat: res.lat, lng: res.lng }
         } else if (res.kind === 'unknown_team') {
           ncaafUnknownTeams.add(String(r.homeTeam ?? '(none)'))
@@ -266,7 +266,7 @@ export async function POST(request: NextRequest) {
         if (r.sport === 'NFL') unresolvedNflVenues.add(r.venue?.trim() || `(no venue; home ${r.homeTeam})`)
         continue
       }
-      const cacheKey = buildWeatherCoordsCacheKey(coords.lat, coords.lng, r.startTime)
+      const cacheKey = buildWeatherCoordsCacheKey(coords.lat, coords.lng, r.startTime, 'kickoff')
       if (seenKeys.has(cacheKey)) {
         duplicates += 1
         continue

@@ -20,7 +20,7 @@ describe('my team on a narrow page leads with the lineup', () => {
     expect((before.match(/\{/g) ?? []).length).toBe((before.match(/\}/g) ?? []).length)
     const end = code.indexOf('\n}\n', start)
     const block = code.slice(start, end + 3)
-    for (const sel of ['.af-mt-decision', '#af-mt-starters', '.af-mt-bench', '.af-mt-ir', '.af-mt-taxi']) {
+    for (const sel of ['.af-mt-decision', '#af-mt-starters', '.af-mt-starters', '.af-mt-paired-roster', '.af-mt-bench', '.af-mt-ir', '.af-mt-taxi']) {
       expect(block, sel).toContain(`.af-core .af-mt ${sel}`)
     }
     expect(block).toMatch(/\{\s*order: -1;\s*\}\s*\}\s*$/)
@@ -31,7 +31,8 @@ describe('my team on a narrow page leads with the lineup', () => {
     expect(tsx).toContain('className="af-frame af-mt-section af-mt-bench"')
     expect(tsx).toContain('className="af-frame af-mt-section af-mt-ir"')
     expect(tsx).toContain('className="af-frame af-mt-section af-mt-taxi"')
-    expect(tsx).toContain('<section id="af-mt-starters"')
+    expect(tsx).toContain("id={rosterOnly ? undefined : 'af-mt-starters'}")
+    expect(tsx).toContain('className="af-frame af-mt-section af-mt-starters"')
     expect(tsx).toContain('className="af-frame af-mt-decision"')
   })
 

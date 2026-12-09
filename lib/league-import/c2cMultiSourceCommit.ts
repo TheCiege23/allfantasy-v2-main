@@ -6,7 +6,6 @@
  * via the league's invite/join flow.
  */
 
-import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@prisma/client'
 import { executeCanonicalLeagueCreation } from '@/lib/league-creation/canonical/executeCanonicalLeagueCreation'
 import type { MergedC2CRoster } from './c2cMultiSourceMerge'
@@ -45,8 +44,101 @@ export async function persistC2CMultiSource(input: C2CCommitInput): Promise<C2CC
     throw new Error('No merged managers to commit')
   }
 
+  const completed: { rostersCreated: number; playerStatesCreated: number; joinCode: string | null } = {
+    rostersCreated: 0, playerStatesCreated: 0, joinCode: null,
+  }
+
   const shell = await executeCanonicalLeagueCreation({
     appUserId,
+    prepareImportedRosters: async (tx, leagueId) => {
+      let rostersCreated = 0
+      let playerStatesCreated = 0
+
+      const collegeSport = collegeSportFor(sport)
+
+      for (const manager of merged) {
+        const roster = await tx.roster.create({
+          data: {
+            leagueId,
+            platformUserId: platformIdFor(proSource.provider, manager.proSource.teamId),
+            playerData: {
+              players: [
+                ...manager.proPlayers.map((p) => p.playerId),
+                ...manager.collegePlayers.map((p) => p.playerId),
+              ],
+              import: {
+                displayName: manager.displayName,
+                proProvider: proSource.provider,
+                proTeamId: manager.proSource.teamId,
+                proTeamName: manager.proTeamName,
+                collegeProvider: collegeSource.provider,
+                collegeTeamId: manager.collegeSource.teamId,
+                collegeTeamName: manager.collegeTeamName,
+              },
+            } as Prisma.JsonObject,
+          },
+        })
+        rostersCreated++
+
+        const playerStateRows = [
+          ...manager.proPlayers.map((p) => ({
+            leagueId,
+            rosterId: roster.id,
+            playerId: p.playerId,
+            playerName: p.name,
+            position: p.position,
+            sport,
+            playerSide: 'canton',
+            bucketState: 'bench',
+            scoringEligibility: 'display_only',
+          })),
+          ...manager.collegePlayers.map((p) => ({
+            leagueId,
+            rosterId: roster.id,
+            playerId: p.playerId,
+            playerName: p.name,
+            position: p.position,
+            sport: collegeSport,
+            playerSide: 'campus',
+            bucketState: 'bench',
+            scoringEligibility: 'display_only',
+          })),
+        ]
+
+        if (playerStateRows.length > 0) {
+          const inserted = await tx.c2CPlayerState.createMany({
+            data: playerStateRows,
+            skipDuplicates: true,
+          })
+          playerStatesCreated += inserted.count
+        }
+      }
+
+      // Stamp the import snapshot onto league settings so later flows (invite
+      // claim, roster sync) know where the data came from.
+      const current = await tx.league.findUnique({
+        where: { id: leagueId },
+        select: { settings: true, joinCode: true },
+      })
+      await tx.league.update({
+        where: { id: leagueId },
+        data: {
+          settings: {
+            ...((current?.settings as Record<string, unknown> | null) ?? {}),
+            c2cImport: {
+              pro: { provider: proSource.provider, sourceId: proSource.sourceId, depth: proSource.rosterDepth },
+              college: {
+                provider: collegeSource.provider,
+                sourceId: collegeSource.sourceId,
+                depth: collegeSource.rosterDepth,
+              },
+              committedAt: new Date().toISOString(),
+            },
+          } as Prisma.InputJsonValue,
+        },
+      })
+      Object.assign(completed, { rostersCreated, playerStatesCreated, joinCode: current?.joinCode ?? null })
+    },
     body: {
       concept: 'c2c',
       sport,
@@ -64,99 +156,6 @@ export async function persistC2CMultiSource(input: C2CCommitInput): Promise<C2CC
   if (!shell.ok) {
     throw new Error(shell.response.error ?? 'League shell creation failed')
   }
-  const leagueId = shell.response.league.id
 
-  let rostersCreated = 0
-  let playerStatesCreated = 0
-
-  const collegeSport = collegeSportFor(sport)
-
-  for (const manager of merged) {
-    const roster = await prisma.roster.create({
-      data: {
-        leagueId,
-        platformUserId: platformIdFor(proSource.provider, manager.proSource.teamId),
-        playerData: {
-          players: [
-            ...manager.proPlayers.map((p) => p.playerId),
-            ...manager.collegePlayers.map((p) => p.playerId),
-          ],
-          import: {
-            displayName: manager.displayName,
-            proProvider: proSource.provider,
-            proTeamId: manager.proSource.teamId,
-            proTeamName: manager.proTeamName,
-            collegeProvider: collegeSource.provider,
-            collegeTeamId: manager.collegeSource.teamId,
-            collegeTeamName: manager.collegeTeamName,
-          },
-        } as Prisma.JsonObject,
-      },
-    })
-    rostersCreated++
-
-    const playerStateRows = [
-      ...manager.proPlayers.map((p) => ({
-        leagueId,
-        rosterId: roster.id,
-        playerId: p.playerId,
-        playerName: p.name,
-        position: p.position,
-        sport,
-        playerSide: 'canton',
-        bucketState: 'bench',
-        scoringEligibility: 'display_only',
-      })),
-      ...manager.collegePlayers.map((p) => ({
-        leagueId,
-        rosterId: roster.id,
-        playerId: p.playerId,
-        playerName: p.name,
-        position: p.position,
-        sport: collegeSport,
-        playerSide: 'campus',
-        bucketState: 'bench',
-        scoringEligibility: 'display_only',
-      })),
-    ]
-
-    if (playerStateRows.length > 0) {
-      const inserted = await prisma.c2CPlayerState.createMany({
-        data: playerStateRows,
-        skipDuplicates: true,
-      })
-      playerStatesCreated += inserted.count
-    }
-  }
-
-  // Stamp the import snapshot onto league settings so later flows (invite
-  // claim, roster sync) know where the data came from.
-  const current = await prisma.league.findUnique({
-    where: { id: leagueId },
-    select: { settings: true, joinCode: true },
-  })
-  await prisma.league.update({
-    where: { id: leagueId },
-    data: {
-      settings: {
-        ...((current?.settings as Record<string, unknown> | null) ?? {}),
-        c2cImport: {
-          pro: { provider: proSource.provider, sourceId: proSource.sourceId, depth: proSource.rosterDepth },
-          college: {
-            provider: collegeSource.provider,
-            sourceId: collegeSource.sourceId,
-            depth: collegeSource.rosterDepth,
-          },
-          committedAt: new Date().toISOString(),
-        },
-      } as Prisma.InputJsonValue,
-    },
-  })
-
-  return {
-    leagueId,
-    rostersCreated,
-    playerStatesCreated,
-    joinCode: current?.joinCode ?? null,
-  }
+  return { leagueId: shell.response.league.id, ...completed }
 }

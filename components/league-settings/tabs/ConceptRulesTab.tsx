@@ -85,7 +85,7 @@ export function ConceptRulesTab({ ctx, canEdit }: LeagueSettingsTabProps) {
         <MergedDevyC2CCommissionerSettings leagueId={leagueId} />
       ) : null}
 
-      {String(ctx.league.sport ?? '').toUpperCase() === 'NFL' && (isC2C || isDevy) ? (
+      {(String(ctx.league.sport ?? '').toUpperCase() === 'NFL' && (isC2C || isDevy)) || (String(ctx.league.sport ?? '').toUpperCase() === 'NBA' && isC2C) ? (
         <CollegeSideSettingsPanel leagueId={leagueId} canEdit={canEdit} />
       ) : null}
 

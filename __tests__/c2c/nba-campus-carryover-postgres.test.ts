@@ -28,6 +28,7 @@ pilot('NBA campus carryover on isolated Postgres', () => {
       await prisma.redraftRoster.create({ data: { id: rr, leagueId: id, seasonId: season.id, ownerId: owner, ownerName: 'Home' } })
       await prisma.roster.create({ data: { id: roster, leagueId: id, platformUserId: owner, redraftRosterId: rr, updatedAt: beforeWeek, playerData: { lineup_sections: { devy: [player], campus: [player] } } } })
       const db = {
+        c2CCampusSeason: prisma.c2CCampusSeason,
         redraftSeason: { findMany: (args: any) => prisma.redraftSeason.findMany({ ...args, where: { ...args.where, leagueId: id } }) },
         roster: prisma.roster,
         sportsDataCache: { findUnique: (args: any) => args.where.cacheKey === 'NCAAB:rischedule:2026:meta' ? Promise.resolve({ data: { firstDay: '2026-11-01', lastDay: '2027-03-07', syncedAt: '2026-11-02T11:00:00Z' }, expiresAt: new Date('2028-01-01') }) : prisma.sportsDataCache.findUnique(args) },

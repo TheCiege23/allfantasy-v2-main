@@ -19,6 +19,8 @@ export type DraftedPlayer = {
   round: number
   pick: number
   overall: number
+  /** Successful native transfer, recorded in the College league's draft history. */
+  moved?: boolean
 }
 
 export type FranchiseMoveUp = {
@@ -54,6 +56,8 @@ export function buildDraftPipelineReport(args: {
   proTeams: ReadonlyArray<{ key: string; name: string }>
   /** Pro team key -> college team key. */
   map: Readonly<Record<string, string>>
+  affiliations?: Readonly<Record<string, string | null>>
+  movedAthletes?: ReadonlySet<string>
   unlinked?: number
 }): DraftPipelineReport {
   const pickOf = new Map(args.picks.map((p) => [p.collegeAthleteId, p]))
@@ -73,7 +77,8 @@ export function buildDraftPipelineReport(args: {
     const entry =
       byTeam.get(team.key) ??
       (() => {
-        const proKey = proByCollegeKey.get(team.key) ?? null
+        const proKey = args.affiliations && Object.hasOwn(args.affiliations, team.key)
+          ? args.affiliations[team.key] ?? null : proByCollegeKey.get(team.key) ?? null
         const created: FranchiseMoveUp = { collegeKey: team.key, collegeName: team.name, proKey, proName: proKey ? proName.get(proKey) ?? null : null, players: [] }
         byTeam.set(team.key, created)
         return created
@@ -88,6 +93,7 @@ export function buildDraftPipelineReport(args: {
       round: pick.round,
       pick: pick.pick,
       overall: pick.overall,
+      ...(args.movedAthletes?.has(athleteId) ? { moved: true } : {}),
     })
   }
 

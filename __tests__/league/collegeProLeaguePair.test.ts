@@ -12,8 +12,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
+vi.mock('@/lib/prisma', () => {
+  const db = {
     league: {
       findUnique: vi.fn(async (q: { where: { id: string } }) => h.leagues[q.where.id] ?? null),
       findMany: vi.fn(async (q: { where: { id: { in: string[] } } }) => q.where.id.in.map((id) => h.leagues[id]).filter(Boolean)),
@@ -33,12 +33,13 @@ vi.mock('@/lib/prisma', () => ({
         })),
     },
     fantraxLeague: { findUnique: vi.fn(async (q: { where: { id: string } }) => h.snapshots[q.where.id] ?? null) },
-  },
-}))
+  }
+  return { prisma: { ...db, $transaction: async (run: (tx: typeof db) => Promise<unknown>) => run(db) } }
+})
 vi.mock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct: vi.fn(async () => h.head) }))
 vi.mock('@/lib/core-app/leaguePairing', () => ({ resolvePairedHalf: h.resolve }))
 
-import { readLeaguePair, recordLeaguePair, resolveCollegeProPair } from '@/lib/league/collegePro/leaguePair'
+import { loadPairContext, readLeaguePair, recordLeaguePair, resolveCollegeProPair } from '@/lib/league/collegePro/leaguePair'
 
 const PEACH = 'peach'
 const CREAM = 'cream'
@@ -72,6 +73,26 @@ describe('recording a pair on the league', () => {
     expect(readLeaguePair(h.leagues[PEACH]!.settings)).toMatchObject({ role: 'pro', otherLeagueId: CREAM, linkedByUserId: 'commish' })
     expect(readLeaguePair(h.leagues[CREAM]!.settings)).toMatchObject({ role: 'college', otherLeagueId: PEACH })
     expect(await recordLeaguePair({ proLeagueId: PEACH, collegeLeagueId: CREAM, linkedByUserId: 'commish' })).toBe('unchanged')
+  })
+
+  it('refuses a replacement when either half already belongs to a different pair', async () => {
+    const anotherCollege = 'other-college'
+    h.leagues[anotherCollege] = { ...h.leagues[CREAM]!, id: anotherCollege, settings: {} }
+    await recordLeaguePair({ proLeagueId: PEACH, collegeLeagueId: CREAM, linkedByUserId: 'commish' })
+    expect(await recordLeaguePair({ proLeagueId: PEACH, collegeLeagueId: anotherCollege, linkedByUserId: 'commish' })).toBe('refused')
+    expect(readLeaguePair(h.leagues[PEACH]!.settings)?.otherLeagueId).toBe(CREAM)
+    expect(readLeaguePair(h.leagues[anotherCollege]!.settings)).toBeNull()
+  })
+
+  it('repairs a one-sided record without replacing the original link owner', async () => {
+    await recordLeaguePair({ proLeagueId: PEACH, collegeLeagueId: CREAM, linkedByUserId: 'commish' })
+    const original = readLeaguePair(h.leagues[PEACH]!.settings)
+    h.leagues[CREAM]!.settings = { kept: true }
+    expect(await loadPairContext(PEACH, 'connor')).toBeNull()
+    h.head = true
+    expect(await recordLeaguePair({ proLeagueId: PEACH, collegeLeagueId: CREAM, linkedByUserId: 'new-commish' })).toBe('recorded')
+    expect(readLeaguePair(h.leagues[CREAM]!.settings)).toMatchObject({ linkedByUserId: 'commish', linkedAt: original?.linkedAt })
+    expect(h.leagues[CREAM]!.settings.kept).toBe(true)
   })
 
   it('anyone else cannot make a pair the league’s', async () => {
@@ -126,6 +147,21 @@ describe('every member sees the league as one', () => {
     h.teams = h.teams.filter((t) => !(t.leagueId === CREAM && t.claimedByUserId === 'grinder'))
     await resolveCollegeProPair(PEACH, 'connor')
     expect(teamForOf().teamFor({ role: 'college', platform: 'fantrax', leagueId: 'snap-cream' })).toBe('Grindingffb')
+  })
+
+  it('does not use multiple college claims as a one-team match', async () => {
+    h.teams = h.teams.filter((team) => team.claimedByUserId !== 'grinder')
+    h.teams.push(
+      { leagueId: CREAM, externalId: '997', teamName: 'Ciege82', ownerName: null, claimedByUserId: 'connor' },
+      { leagueId: CREAM, externalId: '998', teamName: 'Grindingffb', ownerName: null, claimedByUserId: 'connor' },
+    )
+    const pair = await loadPairContext(PEACH, 'connor')
+    expect(pair?.map['5']).toBe('conn')
+    expect(pair?.collegeKey).toBeNull()
+
+    h.leagues[PEACH]!.settings.collegeProTeamMap = { '5': 'grind' }
+    expect((await loadPairContext(PEACH, 'connor'))?.collegeKey).toBe('grind')
+    expect(pair?.owners.filter((owner) => owner.role === 'college' && owner.userId === 'connor')).toHaveLength(2)
   })
 
   it('someone with a team in neither half sees no pair', async () => {

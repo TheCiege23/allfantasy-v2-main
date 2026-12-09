@@ -1,12 +1,13 @@
 import type { Prisma } from '@prisma/client'
 import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platform-label'
 import { readImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
-import { planImportedRosterLayout, savedInAllFantasy, sportScoringStore } from '@/lib/league/nativeScaffolding'
+import { planImportedRosterLayout, savedInAllFantasy, savedNativeRosterSlots, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import {
   asRecord,
   checkImportedSource,
   ImportedLeagueCarryoverError,
   importedOwnedPlayerIds,
+  importedReserveCounts,
   matchImportedRoster,
   readImportedSource,
   translateImportedPlayerIds,
@@ -47,6 +48,7 @@ export type NativeReadinessCode =
   | 'unmapped_future_picks'
   | 'stale_sync'
   | 'roster_unreadable'
+  | 'reserve_capacity'
   | 'scoring_not_carried'
   | 'scoring_inexact'
 
@@ -219,6 +221,19 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
   }
   if (unmatchedTeams.length) {
     items.push({ code: 'team_without_roster', severity: 'blocker', title: `We can't find the roster for ${plural(unmatchedTeams.length, 'team')}`, action: `Refresh the import from ${label}, then check again.`, ...capped(unmatchedTeams) })
+  }
+  if (platform === 'fantrax' && (sport === 'NFL' || sport === 'NCAAF') && roster.kind !== 'unreadable') {
+    const capacity = roster.kind === 'mapped' ? roster.slots : savedNativeRosterSlots(league.settings)
+    const limits = (['IR', 'TAXI', 'DEVY'] as const).flatMap((kind) => {
+      const required = matched.reduce((max, team) => Math.max(max, importedReserveCounts(team.roster.playerData)[kind]), 0)
+      return required > Number(capacity[kind] ?? 0) ? [kind + ' needs at least ' + required + ' slots for current lineups'] : []
+    })
+    if (limits.length) items.push({
+      code: 'reserve_capacity', severity: 'blocker',
+      title: 'The saved roster limits would strand reserve players',
+      action: 'Save the confirmed IR and developmental squad limits in Settings → Roster before switching.',
+      ...capped(limits),
+    })
   }
   const byRoster = new Map<string, string[]>()
   for (const { teamName, roster } of matched) byRoster.set(roster.id, [...(byRoster.get(roster.id) ?? []), teamName])

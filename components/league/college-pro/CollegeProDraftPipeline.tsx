@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { CollegeProDraftPayload } from '@/lib/league/collegePro/loadCollegeProDraft'
 import type { ChecklistStep, ManualStep } from '@/lib/league/collegePro/draftChecklist'
 import type { DraftedPlayer } from '@/lib/league/collegePro/draftPipeline'
+import { nflDeclarationDraftYear, type FootballDraftDeclaration } from '@/lib/league/collegePro/footballDraftDeclarations'
 
 /**
  * Draft tab, for a paired college + pro league: your drafted college players moving up, the
@@ -29,8 +30,101 @@ function PlayerRow({ p }: { p: DraftedPlayer | { name: string; position: string;
         <span className="mr-1.5 text-[11px] font-bold text-muted">{p.position || '—'}</span>
         <span className="font-semibold text-primary">{p.name}</span>
       </span>
-      <span className="shrink-0 tabular-nums text-secondary">{pickLine(p)}</span>
+      <span className="shrink-0 tabular-nums text-secondary">{'moved' in p && p.moved ? 'Moved · ' : ''}{pickLine(p)}</span>
     </li>
+  )
+}
+
+type DraftRosterPlayer = { athleteId: string; name: string; school: string; declaration: FootballDraftDeclaration | null }
+
+function NflDraftMoves({ proLeagueId }: { proLeagueId: string }) {
+  const currentYear = new Date().getFullYear()
+  const draftYear = nflDeclarationDraftYear(new Date())
+  const [year, setYear] = useState(draftYear)
+  const [query, setQuery] = useState('')
+  const [players, setPlayers] = useState<DraftRosterPlayer[]>([])
+  const [selected, setSelected] = useState<DraftRosterPlayer | null>(null)
+  const [completed, setCompleted] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [message, setMessage] = useState('')
+
+  async function search(event: React.FormEvent) {
+    event.preventDefault()
+    setPending(true)
+    setSelected(null)
+    setCompleted(false)
+    setMessage('')
+    const params = new URLSearchParams({ leagueId: proLeagueId, player: query.trim() })
+    const res = await fetch(`/api/league/college-pro-draft?${params}`, { cache: 'no-store' }).catch(() => null)
+    const rows = res?.ok ? await res.json().catch(() => null) : null
+    setPlayers(Array.isArray(rows) ? rows : [])
+    if (!rows?.length) setMessage(rows ? 'No matching players on a College roster.' : 'Player search is unavailable. Try again.')
+    setPending(false)
+  }
+
+  async function save(type: 'declared' | 'undrafted' | 'sync') {
+    if (type !== 'sync' && !selected) return
+    setPending(true)
+    setMessage('')
+    const res = await fetch('/api/league/college-pro-draft', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ leagueId: proLeagueId, type, athleteId: selected?.athleteId, year, draftComplete: completed }),
+    }).catch(() => null)
+    const result = await res?.json().catch(() => null)
+    if (!res?.ok) setMessage(result?.error || 'Draft status could not be saved. Try again.')
+    else {
+      setMessage(type === 'declared'
+        ? `${selected?.name} is marked as declared.`
+        : `${result.promoted} moved to NFL rosters.${result.pending.length ? ` Needs review: ${result.pending.join(', ')}.` : ''}`)
+      setSelected(null)
+      setPlayers([])
+      setCompleted(false)
+    }
+    setPending(false)
+  }
+
+  const button = 'rounded-md border border-subtle px-3 py-2 font-semibold disabled:opacity-45'
+  return (
+    <details className="mx-4 rounded-2xl border border-subtle bg-surface-muted/40 p-3 text-xs sm:mx-5 sm:p-4">
+      <summary className="cursor-pointer text-sm font-bold text-primary">NFL Draft roster moves</summary>
+      <p className="my-2 text-secondary">Drafted players move to their mapped NFL franchise. Record verified declarations and confirm unsigned players who went undrafted.</p>
+      <form onSubmit={search} className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1">
+          College player
+          <input className="rounded-md border border-subtle bg-surface px-2 py-2 text-primary" value={query} onChange={(event) => setQuery(event.target.value)} minLength={2} maxLength={80} required />
+        </label>
+        <button className={button} disabled={pending} type="submit">Find player</button>
+        <button className={button} disabled={pending} type="button" onClick={() => save('sync')}>Sync draft results</button>
+      </form>
+      {players.length > 0 ? (
+        <div className="mt-2 flex flex-wrap items-end gap-2">
+          <label className="grid gap-1">
+            Player
+            <select className="max-w-full rounded-md border border-subtle bg-surface px-2 py-2" value={selected?.athleteId ?? ''} onChange={(event) => {
+              const player = players.find(({ athleteId }) => athleteId === event.target.value) ?? null
+              setSelected(player)
+              setYear(player?.declaration?.year ?? draftYear)
+              setCompleted(false)
+            }}>
+              <option value="">Choose player</option>
+              {players.map((player) => <option key={player.athleteId} value={player.athleteId}>{player.name} · {player.school}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1">
+            Draft year
+            <input className="w-24 rounded-md border border-subtle bg-surface px-2 py-2" type="number" value={year} min={2000} max={currentYear + 1} onChange={(event) => setYear(event.target.valueAsNumber)} />
+          </label>
+          <button className={button} type="button" disabled={pending || !selected || !Number.isInteger(year)} onClick={() => save('declared')}>Mark declared</button>
+          {selected?.declaration?.status === 'declared' && selected.declaration.year === year ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={completed} onChange={(event) => setCompleted(event.target.checked)} /> NFL Draft finished</label>
+              <button className={button} type="button" disabled={pending || !completed} onClick={() => save('undrafted')}>Confirm undrafted</button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {message ? <p className="mt-2 text-secondary" role="status">{message}</p> : null}
+    </details>
   )
 }
 
@@ -73,6 +167,7 @@ export function CollegeProDraftPipeline({ leagueId, children }: { leagueId: stri
   const moving = data.movingUp.reduce((n, f) => n + f.players.length, 0)
   return (
     <div className="flex flex-col gap-3">
+      {data.canManageNflMoves ? <NflDraftMoves proLeagueId={data.pro.leagueId} /> : null}
       <section className="mx-4 mt-3 rounded-2xl border border-subtle bg-surface-muted/40 p-3 sm:mx-5 sm:p-4" data-testid="college-pro-draft-pipeline">
         <h2 className="text-sm font-bold text-primary">{data.year ? `${data.year} draft pipeline` : 'Draft pipeline'}</h2>
         {!data.year ? (

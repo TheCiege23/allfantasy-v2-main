@@ -42,6 +42,10 @@ export async function GET(req: Request, ctx: Ctx) {
     return NextResponse.json(await readCommissionerAutomationStatus(leagueId))
   }
   if (panel === 'connected') return NextResponse.json(await readConnectedWorkspace(leagueId, userId))
+  if (panel === 'workbookPublication') {
+    const { collegeProSheetStatus } = await import('@/lib/core-app/commissioner/collegeProSheetPublication')
+    return NextResponse.json(await collegeProSheetStatus(leagueId, userId))
+  }
   if (panel === 'workbook') {
     const result = await readRoadToGloryWorkbook(leagueId, userId)
     return NextResponse.json(result, { status: result.ok ? 200 : result.status })
@@ -160,6 +164,23 @@ export async function POST(req: Request, ctx: Ctx) {
       return NextResponse.json({ ...result, valued })
     } catch {
       return NextResponse.json({ ...result, valuationUnavailable: true })
+    }
+  }
+  if (action === 'workbookPublication') {
+    const refused = await commissionerAccessResponse(leagueId, userId, 'head')
+    if (refused) return refused
+    const publication = await import('@/lib/core-app/commissioner/collegeProSheetPublication')
+    if (typeof body.enabled === 'boolean') {
+      const ok = await publication.setCollegeProSheetPublication(leagueId, userId, body.enabled)
+      return ok ? NextResponse.json({ ok: true }) : NextResponse.json({
+        error: 'Save the shared workbook on both leagues and authorize the destination for publishing.',
+      }, { status: 409 })
+    }
+    try {
+      const result = await publication.publishCollegeProSheetNow(leagueId, userId)
+      return result ? NextResponse.json(result) : NextResponse.json({ error: 'Turn on standings publication first.' }, { status: 409 })
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not publish standings.' }, { status: 502 })
     }
   }
   if (action === 'workbook' && typeof body.sheet === 'string' && body.sheet.length <= 300) {

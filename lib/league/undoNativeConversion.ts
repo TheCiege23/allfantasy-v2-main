@@ -264,7 +264,7 @@ async function undoInTransaction(tx: Tx, args: { leagueId: string; userId: strin
   }
   let playersMissing = 0
   for (const p of s.redraftPlayers) {
-    const done = await tx.redraftRosterPlayer.updateMany({ where: { id: p.id }, data: { playerId: p.playerId, acquisitionType: p.acquisitionType, droppedAt: null } })
+    const done = await tx.redraftRosterPlayer.updateMany({ where: { id: p.id }, data: { playerId: p.playerId, acquisitionType: p.acquisitionType, slotType: p.slotType, droppedAt: null } })
     if (done.count !== 1) playersMissing++
   }
   if (playersMissing) notRestored.push(`${playersMissing} rostered ${playersMissing === 1 ? 'player was' : 'players were'} removed since the switch; the next ${providerName(s.league.platform)} sync brings rosters back.`)
@@ -328,7 +328,11 @@ async function undoInTransaction(tx: Tx, args: { leagueId: string; userId: strin
       platformLeagueId: s.league.platformLeagueId,
       syncStatus: s.league.syncStatus,
       settings: json(s.league.settings),
-      ...(s.league.columns ? { playoffTeams: s.league.columns.playoffTeams, playoffStartWeek: s.league.columns.playoffStartWeek } : {}),
+      ...(s.league.columns ? {
+        playoffTeams: s.league.columns.playoffTeams, playoffStartWeek: s.league.columns.playoffStartWeek,
+        ...(s.league.columns.irSlots !== undefined ? { irSlots: s.league.columns.irSlots } : {}),
+        ...(s.league.columns.taxiSlots !== undefined ? { taxiSlots: s.league.columns.taxiSlots } : {}),
+      } : {}),
     },
   })
 

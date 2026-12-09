@@ -226,8 +226,14 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
     {data.zombieRenewal && <details><summary>Review Zombie promotions and renewal</summary><ZombieUniverseRenewalPanel {...data.zombieRenewal} /></details>}
     {data.canEditWorkbook && <form onSubmit={(event) => {
       event.preventDefault()
-      const fields = new FormData(event.currentTarget)
-      void act({ action: 'workbook', sheet: String(fields.get('sheet') ?? ''), tab: String(fields.get('tab') ?? ''),
+      const submitter = (event.nativeEvent as SubmitEvent).submitter
+      const fields = new FormData(event.currentTarget, submitter)
+      const sheet = String(fields.get('sheet') ?? '')
+      if (fields.get('layoutPreset') === 'rtg') {
+        void act({ action: 'workbook', sheet, tab: 'League Setup', firstRow: 4, columns: 'CDF', rowCount: 50, sourcePlatform: 'fantrax' })
+        return
+      }
+      void act({ action: 'workbook', sheet, tab: String(fields.get('tab') ?? ''),
         firstRow: Number(fields.get('firstRow')), columns: String(fields.get('columns') ?? ''),
         rowCount: Number(fields.get('rowCount')), sourcePlatform: String(fields.get('sourcePlatform') ?? '') })
     }}>
@@ -243,8 +249,10 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
         <label>Columns for league ID, label, value, and optional update date <input name="columns" maxLength={12} defaultValue={data.workbookLayout?.columns ?? 'ABCD'} required /></label>
       </details>
       <button className="af-btn af-btn--ghost" type="submit" disabled={busy}>Save connection</button>
-      <p className="af-ch-muted">Save the same link in each league to group their alerts. Each league keeps its own standings and permissions.</p>
+      <button className="af-btn af-btn--ghost" type="submit" name="layoutPreset" value="rtg" disabled={busy}>Save with Road to Glory layout</button>
+      <p className="af-ch-muted">For paired imports under the same owner, save the workbook once to connect both sides.</p>
     </form>}
+    {data.workbook && data.canEditWorkbook && <WorkbookPublication endpoint={endpoint} />}
     {data.workbook && <WorkbookOverview key={data.workbook + JSON.stringify(data.workbookLayout)} endpoint={endpoint} lastReadAt={data.workbookLastReadAt} />}
   </>
 }
@@ -398,6 +406,51 @@ function PositionScenarios({ endpoint }: { endpoint: string }) {
     {option?.matchup && <p>{option.matchup.changed} matchup results changed. The win-percentage gap goes from {option.matchup.before} to {option.matchup.after} points.</p>}
     {result?.mode === 'elimination' && option && <p>{option.possibleBottomChanges.length ? 'The lowest score changes in periods ' + option.possibleBottomChanges.join(', ') + '.' : 'No outright lowest score changes in the replay.'}</p>}
     {option && <ul>{option.teams.map((team) => <li key={team.id}>{team.name} · Total points rank {team.before} → {team.after} · {team.points > 0 ? '+' : ''}{team.points} points</li>)}</ul>}
+  </details>
+}
+
+function WorkbookPublication({ endpoint }: { endpoint: string }) {
+  const [state, setState] = useState<{ available: boolean; enabled: boolean; authorized: boolean; lastPublishedAt: string | null } | null>(null)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(endpoint + '?panel=workbookPublication', { cache: 'no-store', signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => { if (!controller.signal.aborted) setState(data) })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [endpoint])
+  if (!state?.available) return null
+  const publication = state
+  async function save(enabled?: boolean) {
+    setBusy(true)
+    setMessage('')
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'workbookPublication', enabled }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error)
+      if (enabled !== undefined) setState({ ...publication, enabled })
+      else {
+        setState({ ...publication, lastPublishedAt: new Date().toISOString() })
+        setMessage(`Verified ${result.rows} teams in the workbook.`)
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not publish standings.')
+    } finally { setBusy(false) }
+  }
+  return <details>
+    <summary>Publish Pro and College standings</summary>
+    <p>AllFantasy publishes into its own standings tab and keeps the workbook’s existing tabs available.</p>
+    {!publication.authorized && <p>This destination needs edit access for the publishing service account and approval in the app configuration.</p>}
+    <label><input type="checkbox" checked={publication.enabled} disabled={busy || (!publication.authorized && !publication.enabled)}
+      onChange={(event) => void save(event.target.checked)} /> Publish on the standings schedule</label>
+    <button type="button" className="af-btn af-btn--ghost" disabled={busy || !publication.enabled || !publication.authorized} onClick={() => void save()}>Publish now</button>
+    {publication.lastPublishedAt && <p>Last verified {new Date(publication.lastPublishedAt).toLocaleString(getAppIntlLocale())}</p>}
+    <p role="status">{message}</p>
   </details>
 }
 

@@ -182,7 +182,7 @@ describe('My Team — college starters on a Fantrax roster', () => {
     weatherKeysAsked.length = 0
     const shown = await starters()
     const { buildWeatherCoordsCacheKey } = await import('@/lib/weather/weatherService')
-    const campRandall = buildWeatherCoordsCacheKey(43.06994, -89.4126943, KICKOFF)
+    const campRandall = buildWeatherCoordsCacheKey(43.06994, -89.4126943, KICKOFF, 'kickoff')
     // Keys are de-duplicated before the read, so this alone cannot see a starter who asked nothing…
     expect([...new Set(weatherKeysAsked)]).toEqual([campRandall])
     // …which is why the forecast must also land on EACH starter, the `wisc` one included.

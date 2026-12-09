@@ -3,6 +3,7 @@ import type { LeagueSport } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { attachToFranchise } from '@/lib/league-import/fantrax/importFantraxLeague'
 import { collegeSportFor } from './format'
+import { readLeaguePair } from './pairRecord'
 
 /**
  * Link the two halves of a college + pro franchise that were imported separately.
@@ -46,7 +47,7 @@ const ownedBy = (userId: string) => ({ OR: [{ userId }, { teams: { some: { claim
 /** The viewer's leagues that could be the other half of this one: the paired sport, not already linked elsewhere. */
 export async function findLinkCandidates(leagueId: string, userId: string): Promise<{ needRole: 'pro' | 'college'; candidates: LinkCandidate[] } | null> {
   const league = await prisma.league.findFirst({ where: { id: leagueId, ...ownedBy(userId) }, select: { id: true, sport: true } })
-  if (!league) return null
+  if (!league || !PAIRABLE_SPORTS.has(String(league.sport ?? '').toUpperCase())) return null
   return findLinkCandidatesForSport(userId, String(league.sport ?? ''), leagueId)
 }
 
@@ -67,7 +68,7 @@ export async function findLinkCandidatesForSport(
   if (!PAIRABLE_SPORTS.has(sport)) return { needRole, candidates: [] }
   const want = pairedSportFor(sport)
   const rows = await prisma.league.findMany({
-    where: { ...(excludeLeagueId ? { id: { not: excludeLeagueId } } : {}), sport: want as LeagueSport, ...ownedBy(userId) },
+    where: { ...(excludeLeagueId ? { id: { not: excludeLeagueId } } : {}), sport: want as LeagueSport, platform: { in: ['sleeper', 'fantrax'] }, ...ownedBy(userId) },
     select: { id: true, name: true, platform: true, platformLeagueId: true, sport: true, season: true, leagueType: true },
     orderBy: { season: 'desc' },
     take: 50,
@@ -75,9 +76,11 @@ export async function findLinkCandidatesForSport(
   // Leave out a league that is already a half of a franchise: linking it here would take it from that one.
   const taken = await prisma.franchiseLeagueMember.findMany({
     where: { leagueId: { in: rows.map(memberKeyFor) } },
-    select: { leagueId: true },
+    select: { leagueId: true, link: { select: { ownerUserId: true, _count: { select: { members: true, trades: true } } } } },
   })
-  const takenKeys = new Set(taken.map((t) => t.leagueId))
+  const takenKeys = new Set(taken.filter((row) =>
+    row.link.ownerUserId !== userId || row.link._count.members !== 1 || row.link._count.trades > 0
+  ).map((row) => row.leagueId))
   const candidates = rows
     .filter((r) => !takenKeys.has(memberKeyFor(r)))
     // C2C / Devy leagues first: the likely other half.
@@ -86,14 +89,19 @@ export async function findLinkCandidatesForSport(
   return { needRole, candidates }
 }
 
-export async function linkHalves(args: { leagueId: string; otherLeagueId: string; userId: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+class PairLinkError extends Error {}
+
+export async function linkHalves(args: { leagueId: string; otherLeagueId: string; userId: string }): Promise<
+  { ok: true; scope: 'league' | 'personal'; proLeagueId: string } | { ok: false; error: string }
+> {
   if (args.leagueId === args.otherLeagueId) return { ok: false, error: 'Pick a different league.' }
-  const select = { id: true, name: true, platform: true, platformLeagueId: true, sport: true }
+  const select = { id: true, name: true, platform: true, platformLeagueId: true, sport: true, settings: true }
   const [a, b] = await Promise.all([
     prisma.league.findFirst({ where: { id: args.leagueId, ...ownedBy(args.userId) }, select }),
     prisma.league.findFirst({ where: { id: args.otherLeagueId, ...ownedBy(args.userId) }, select }),
   ])
   if (!a || !b) return { ok: false, error: 'Both leagues must be yours.' }
+  if (![a, b].every((half) => ['sleeper', 'fantrax'].includes(half.platform.toLowerCase()))) return { ok: false, error: 'Choose two supported imported leagues.' }
   const aCollege = isCollegeSport(a.sport)
   if (aCollege === isCollegeSport(b.sport)) return { ok: false, error: 'Link one pro league with one college league.' }
   const pro = aCollege ? b : a
@@ -102,31 +110,41 @@ export async function linkHalves(args: { leagueId: string; otherLeagueId: string
     return { ok: false, error: `A ${pro.sport} league pairs with a ${pairedSportFor(String(pro.sport ?? ''))} league.` }
   }
 
-  const first = await attachToFranchise({
-    ownerUserId: args.userId,
-    franchiseName: pro.name ?? 'Franchise',
-    role: 'pro',
-    platform: pro.platform.toLowerCase(),
-    leagueId: memberKeyFor(pro),
-    teamExternalId: '',
-  })
-  if (!first.ok) return first
-  const second = await attachToFranchise({
-    ownerUserId: args.userId,
-    franchiseName: pro.name ?? 'Franchise',
-    linkId: first.linkId,
-    role: 'college',
-    platform: college.platform.toLowerCase(),
-    leagueId: memberKeyFor(college),
-    teamExternalId: '',
-  })
-  if (!second.ok) return second
-  /*
-   * The pair is the LEAGUE's when the person linking may decide that for it (the head commissioner, or
-   * whoever imported both halves): every manager then sees one league with nothing to set up. Anyone
-   * else's link stays their own view, as before. A failure here leaves their own link working.
-   */
-  const { recordLeaguePair } = await import('./leaguePair')
-  await recordLeaguePair({ proLeagueId: pro.id, collegeLeagueId: college.id, linkedByUserId: args.userId }).catch(() => 'refused')
-  return { ok: true }
+  const pairArgs = { proLeagueId: pro.id, collegeLeagueId: college.id, linkedByUserId: args.userId }
+  const { canRecordLeaguePair, recordLeaguePair } = await import('./leaguePair')
+  const share = await canRecordLeaguePair(pro.id, college.id, args.userId)
+  const scope = share ? 'league' : 'personal'
+  try {
+    await prisma.$transaction(async (tx) => {
+      for (const [current, counterpart, role] of [[pro, college, 'pro'], [college, pro, 'college']] as const) {
+        const row = await tx.league.findUnique({ where: { id: current.id }, select: { settings: true } })
+        const pair = readLeaguePair(row?.settings)
+        if (!row || (pair && (pair.otherLeagueId !== counterpart.id || pair.role !== role))) {
+          throw new PairLinkError('One of these leagues is already paired elsewhere.')
+        }
+      }
+      const attach = (half: typeof pro, role: 'pro' | 'college', linkId?: string) => attachToFranchise({
+        ownerUserId: args.userId,
+        franchiseName: pro.name ?? 'Franchise',
+        role,
+        platform: half.platform.toLowerCase(),
+        leagueId: memberKeyFor(half),
+        teamExternalId: '',
+        linkId,
+        mergeStandalone: true,
+      }, tx)
+      const first = await attach(pro, 'pro')
+      if (!first.ok) throw new PairLinkError(first.error)
+      const second = await attach(college, 'college', first.linkId)
+      if (!second.ok) throw new PairLinkError(second.error)
+
+      if (share && await recordLeaguePair(pairArgs, tx) === 'refused') {
+        throw new PairLinkError('Could not publish this pair for the league. Refresh and try again.')
+      }
+    }, { isolationLevel: 'Serializable' })
+  } catch (error) {
+    if (error instanceof PairLinkError) return { ok: false, error: error.message }
+    throw error
+  }
+  return { ok: true, scope, proLeagueId: pro.id }
 }

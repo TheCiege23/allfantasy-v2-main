@@ -87,6 +87,10 @@ export async function PATCH(req: NextRequest) {
         where: { leagueId_rosterId_playerId: { leagueId, rosterId, playerId } },
       })
       if (!cur) return NextResponse.json({ error: 'Player state not found' }, { status: 404 })
+      if (cur.bucketState === 'taxi') {
+        const playerState = await promoteToActive(leagueId, rosterId, playerId, 'active_bench')
+        return NextResponse.json({ ok: true, playerState })
+      }
       const st = await prisma.devyPlayerState.update({
         where: { leagueId_rosterId_playerId: { leagueId, rosterId, playerId } },
         data: {
@@ -101,6 +105,9 @@ export async function PATCH(req: NextRequest) {
         where: { leagueId_rosterId_playerId: { leagueId, rosterId, playerId } },
       })
       if (!cur) return NextResponse.json({ error: 'Player state not found' }, { status: 404 })
+      if (cur.bucketState === 'taxi') {
+        return NextResponse.json({ error: 'Move the player from taxi to the bench before putting them on IR.' }, { status: 400 })
+      }
       const st = await prisma.devyPlayerState.update({
         where: { leagueId_rosterId_playerId: { leagueId, rosterId, playerId } },
         data: {
@@ -111,6 +118,13 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: true, playerState: st })
     }
     if (action === 'move_to_devy') {
+      const cur = await prisma.devyPlayerState.findUnique({
+        where: { leagueId_rosterId_playerId: { leagueId, rosterId, playerId } },
+      })
+      if (!cur) return NextResponse.json({ error: 'Player state not found' }, { status: 404 })
+      if (cur.bucketState === 'taxi') {
+        return NextResponse.json({ error: 'Move the player from taxi to the bench before moving them to Devy.' }, { status: 400 })
+      }
       const st = await prisma.devyPlayerState.update({
         where: { leagueId_rosterId_playerId: { leagueId, rosterId, playerId } },
         data: {

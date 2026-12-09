@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  *
  * 🛑 THEY DID NOT, AND NOTHING SAID SO. `/api/weather/refresh-cron` wrote
  * `weather:game:{sport}:{externalId}` every three hours; `getGameWeather` — the
- * My Team surface — reads `weather:coords:{lat}:{lng}:{utcDay}`. Every prewarmed
+ * My Team surface reads the stadium and kickoff key. Every prewarmed
  * row was unreachable, and because `getGameWeather` does a bare `findMany` with
  * no fetch on miss, My Team showed no weather at all.
  *
@@ -58,7 +58,7 @@ import { NFL_TEAM_VENUES, NFL_VENUE_COORDS } from '@/lib/openweathermap'
 function consumerKey(teamAbbrev: string, when: Date): string {
   const v = resolveVenueForTeam({ sport: 'NFL', teamAbbrev })
   if (v.kind !== 'coords') throw new Error(`no coords for ${teamAbbrev}`)
-  return buildWeatherCoordsCacheKey(v.lat, v.lng, when)
+  return buildWeatherCoordsCacheKey(v.lat, v.lng, when, 'kickoff')
 }
 
 const KICKOFF = new Date(Date.now() + 60 * 60 * 1000)
@@ -124,5 +124,11 @@ describe('weather prewarm: the cron writes the key the consumer reads', () => {
     const sun = consumerKey('GB', new Date('2026-09-13T17:00:00Z'))
     const mon = consumerKey('GB', new Date('2026-09-14T17:00:00Z'))
     expect(sun).not.toBe(mon)
+  })
+
+  it('separates kickoffs in the same stadium on the same day', () => {
+    const early = consumerKey('GB', new Date('2026-09-13T17:00:00Z'))
+    const late = consumerKey('GB', new Date('2026-09-13T23:00:00Z'))
+    expect(early).not.toBe(late)
   })
 })

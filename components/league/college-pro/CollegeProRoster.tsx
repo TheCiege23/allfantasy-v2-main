@@ -1,8 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
+import { ChevronDown } from 'lucide-react'
 import { RosterRow } from '@/app/league/[leagueId]/tabs/TeamTab'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import type { DisplayPlayerMap } from '@/lib/player-data/adapters/redraftDisplayPlayers'
 import type { CollegeProLink, CollegeProRosterPayload, CollegeProSide } from '@/lib/league/collegePro/loadCollegeProRoster'
 import type { CollegeProDraft } from '@/lib/league/collegePro/drafts'
@@ -15,9 +17,7 @@ type CollegeProRosterPayloadDrafts = CollegeProDraft[]
  * The roster tab for a college + pro league (C2C / Devy): the pro lineup and the college lineup on
  * one page, each with its own bench, drawn with the same row the standard roster page uses.
  *
- * Whichever half has games today leads (see lib/league/collegePro/leadSide.ts). The manager can flip
- * the order by hand. A league this does not apply to renders `fallback`, which is the page's
- * standard roster view.
+ * The Pro lineup can collapse above the College lineup. Unpaired leagues use the standard roster.
  */
 
 const REFRESH_MS = 60_000
@@ -34,24 +34,33 @@ export function CollegeProRoster({
   fallback: ReactNode
 }) {
   const [state, setState] = useState<State>({ status: 'loading' })
-  const [manualLead, setManualLead] = useState<'pro' | 'college' | null>(null)
+  const [collegeTeam, setCollegeTeam] = useState('')
+  const [rosterError, setRosterError] = useState('')
+  const requestId = useRef(0)
+  const [visibleSide, setVisibleSide] = useState<'both' | 'pro' | 'college'>('both')
 
   const load = useCallback(async () => {
+    const id = ++requestId.current
+    setRosterError('')
     try {
-      const res = await fetch(`/api/league/college-pro-roster?leagueId=${encodeURIComponent(leagueId)}`, { cache: 'no-store' })
+      const selected = collegeTeam ? '&collegeTeam=' + encodeURIComponent(collegeTeam) : ''
+      const res = await fetch(`/api/league/college-pro-roster?leagueId=${encodeURIComponent(leagueId)}${selected}`, { cache: 'no-store' })
+      if (!res.ok) throw new Error('Could not load the paired rosters')
       const data = (await res.json()) as CollegeProRosterPayload
-      setState({ status: 'ready', data })
+      if (id === requestId.current) setState({ status: 'ready', data })
     } catch {
+      if (id !== requestId.current) return
+      setRosterError('Could not load that College lineup. Try selecting it again.')
       setState((prev) => (prev.status === 'ready' ? prev : { status: 'error' }))
     }
-  }, [leagueId])
+  }, [collegeTeam, leagueId])
 
   useEffect(() => {
     void load()
     const t = setInterval(() => {
       if (document.visibilityState === 'visible') void load()
     }, REFRESH_MS)
-    return () => clearInterval(t)
+    return () => { ++requestId.current; clearInterval(t) }
   }, [load])
 
   if (state.status === 'loading') {
@@ -77,45 +86,42 @@ export function CollegeProRoster({
   }
 
   const data = state.data
-  const lead = manualLead ?? data.lead
-  const sides = [...data.sides].sort((a, b) => (a.role === lead ? -1 : b.role === lead ? 1 : 0))
-  const leadLabel = sideTitle(sides[0]!)
+  const sides = [...data.sides].sort((a, b) => Number(a.role === 'college') - Number(b.role === 'college'))
+  const shownSides = visibleSide === 'both' ? sides : sides.filter((side) => side.role === visibleSide)
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-4 lg:px-6" data-testid="college-pro-roster" data-lead={lead}>
+    <div className="flex flex-col gap-4 px-4 py-4 lg:px-6" data-testid="college-pro-roster">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-secondary">
           <span className="mr-2 rounded-md border border-cyan-400/30 bg-cyan-400/10 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--badge-text-cyan)]">
             {data.format === 'c2c' ? 'C2C' : 'Devy'}
           </span>
-          {manualLead ? `${leadLabel} on top.` : leadMessage(data.leadReason, leadLabel)}
         </p>
-        <div className="flex gap-1" role="group" aria-label="Which lineup is on top">
-          {(['pro', 'college'] as const)
-            .map((role) => data.sides.find((s) => s.role === role))
-            .filter((side): side is CollegeProSide => side != null)
-            .map((side) => (
-              <button
-                key={side.role}
-                type="button"
-                onClick={() => setManualLead(side.role === data.lead ? null : side.role)}
-                aria-pressed={lead === side.role}
-                className={[
-                  'rounded-full border px-3 py-1 text-[11px] font-semibold transition',
-                  lead === side.role
-                    ? 'border-cyan-400/50 bg-cyan-400/15 text-[var(--badge-text-cyan)]'
-                    : 'border-subtle text-secondary hover:bg-white/[0.04]',
-                ].join(' ')}
-              >
-                {sideTitle(side)} first
-              </button>
-            ))}
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Roster view">
+          {(['both', 'pro', 'college'] as const).map((view) => (
+            <button key={view} type="button" aria-pressed={visibleSide === view}
+              onClick={() => setVisibleSide(view)}
+              className={`min-h-11 rounded-lg border px-3 text-xs font-semibold ${visibleSide === view ? 'border-cyan-400/50 text-[var(--badge-text-cyan)]' : 'border-subtle text-secondary'}`}>
+              {view === 'both' ? 'Both' : view === 'pro' ? 'Pro' : 'College'}
+            </button>
+          ))}
         </div>
       </div>
 
       {data.link ? <LinkHalfCard leagueId={leagueId} link={data.link} onLinked={load} /> : null}
 
-      <ScoringBar
+      {data.collegeTeams?.length ? <label className="block max-w-sm text-sm font-semibold">
+        College lineup
+        <select value={collegeTeam} onChange={(event) => setCollegeTeam(event.target.value)}
+          className="mt-1 block min-h-11 w-full rounded-lg border border-subtle bg-surface px-3 text-primary">
+          <option value="">Default lineup</option>
+          {data.collegeTeams.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
+        </select>
+      </label> : null}
+
+      {rosterError && <p role="alert" className="text-sm text-secondary">{rosterError}</p>}
+      {collegeTeam && data.scoring === 'combined' && <p className="text-xs text-secondary">Combined scoring uses the designated lineup. Choose Default lineup to view the weekly total.</p>}
+      {!collegeTeam && <ScoringBar
         leagueId={data.proLeagueId}
         headToHead={data.headToHead}
         teamMap={data.teamMap}
@@ -124,11 +130,13 @@ export function CollegeProRoster({
         total={data.combinedTotal}
         sides={data.sides}
         onSaved={load}
-      />
+      />}
 
-      {sides.map((side) => (
-        <HalfLineup key={side.role} side={side} format={data.format} onPlayerClick={onPlayerClick} />
-      ))}
+      <div className="flex min-w-0 flex-col gap-4">
+        {shownSides.map((side) => (
+          <HalfLineup key={side.role} side={side} format={data.format} onPlayerClick={onPlayerClick} />
+        ))}
+      </div>
 
       <DraftsCard drafts={data.drafts} pipeline={data.pipeline} proSport={data.sides.find((s) => s.role === 'pro')?.sport ?? 'NFL'} />
     </div>
@@ -337,7 +345,7 @@ function ScoringBar({
         </button>
       ) : null}
       {matching && teamMap ? <TeamMatchPanel leagueId={leagueId} editor={teamMap} onSaved={async () => { setMatching(false); await onSaved() }} /> : null}
-      {error ? <p className="mt-1.5 text-[11px] text-rose-500">{error}</p> : null}
+      {error ? <p role="alert" className="mt-2 text-sm text-rose-500">{error}</p> : null}
     </section>
   )
 }
@@ -427,7 +435,10 @@ function TeamMatchPanel({ leagueId, editor, onSaved }: { leagueId: string; edito
  * Link this league to its other half: the viewer picks it from their own leagues in the paired sport.
  * Nothing is linked on a guess.
  */
-function LinkHalfCard({ leagueId, link, onLinked }: { leagueId: string; link: CollegeProLink; onLinked: () => Promise<void> }) {
+export function LinkHalfCard({ leagueId, link, onLinked }: { leagueId: string; link: CollegeProLink; onLinked: () => Promise<void> }) {
+  const [selected, setSelected] = useState('')
+  const [notice, setNotice] = useState('')
+  const candidate = link.candidates.find((league) => league.leagueId === selected)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const half = link.needRole === 'college' ? 'college' : 'pro'
@@ -444,6 +455,9 @@ function LinkHalfCard({ leagueId, link, onLinked }: { leagueId: string; link: Co
         const body = (await res.json().catch(() => null)) as { error?: string } | null
         setError(body?.error ?? 'Could not link these leagues. Try again.')
       } else {
+        const saved = (await res.json().catch(() => null)) as { scope?: 'league' | 'personal' } | null
+        setNotice(saved?.scope === 'personal' ? 'Connected for your account.' : 'Both leagues are connected.')
+        window.dispatchEvent(new CustomEvent('college-pro-pair-changed', { detail: leagueId }))
         await onLinked()
       }
     } catch {
@@ -455,29 +469,30 @@ function LinkHalfCard({ leagueId, link, onLinked }: { leagueId: string; link: Co
   return (
     <section className="rounded-2xl border border-cyan-400/30 bg-cyan-400/[0.06] p-3 sm:p-4" data-testid="college-pro-link">
       <h2 className="text-sm font-bold text-primary">Link your {half} league</h2>
-      <p className="mt-0.5 text-xs text-secondary">See both lineups on one page, and score them together if your league does.</p>
+      <p className="mt-1 text-sm text-secondary">Choose the matching import to open both leagues in one workspace.</p>
       {link.candidates.length === 0 ? (
         <p className="mt-2 text-xs text-muted">Import your {half} league first, then link it here.</p>
       ) : (
-        <ul className="mt-2 space-y-1.5">
-          {link.candidates.map((c) => (
-            <li key={c.leagueId} className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-primary">
-                {c.name} <span className="text-muted">· {c.sport} · {c.platform === 'fantrax' ? 'Fantrax' : c.platform === 'sleeper' ? 'Sleeper' : c.platform}</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => void linkTo(c.leagueId)}
-                disabled={busy != null}
-                className="rounded-full border border-cyan-400/50 bg-cyan-400/15 px-3 py-1 text-[11px] font-semibold text-[var(--badge-text-cyan)] disabled:opacity-60"
-              >
-                {busy === c.leagueId ? 'Linking…' : 'Link'}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="mt-3 max-w-xl space-y-2">
+          <label className="block text-sm font-semibold text-primary">
+            {half === 'college' ? 'College league' : 'Pro league'}
+            <select value={selected} onChange={(event) => { setSelected(event.target.value); setError(null) }}
+              disabled={busy != null} className="mt-1 min-h-11 w-full rounded-lg border border-subtle bg-surface px-2 text-sm text-primary">
+              <option value="">Select a league</option>
+              {link.candidates.map((c) => (
+                <option key={c.leagueId} value={c.leagueId}>{c.name} · {c.sport} · {c.platform === 'fantrax' ? 'Fantrax' : c.platform === 'sleeper' ? 'Sleeper' : c.platform}{c.season ? ` · ${c.season}` : ''}</option>
+              ))}
+            </select>
+          </label>
+          {candidate ? <p className="break-words text-xs text-secondary" aria-live="polite">Pair this league with <strong>{candidate.name}</strong>. Both provider records stay available.</p> : null}
+          <button type="button" onClick={() => void linkTo(selected)} disabled={!candidate || busy != null}
+            className="min-h-11 rounded-lg border border-cyan-400/50 bg-cyan-400/15 px-3 text-sm font-semibold text-[var(--badge-text-cyan)] disabled:opacity-50">
+            {busy ? 'Connecting…' : 'Connect leagues'}
+          </button>
+        </div>
       )}
       {error ? <p className="mt-1.5 text-[11px] text-rose-500">{error}</p> : null}
+      {notice ? <p role="status" className="mt-2 text-sm text-secondary">{notice}</p> : null}
     </section>
   )
 }
@@ -485,14 +500,6 @@ function LinkHalfCard({ leagueId, link, onLinked }: { leagueId: string; link: Co
 /** "NFL" / "NBA" for the pro half, "College" for the other. */
 function sideTitle(side: Pick<CollegeProSide, 'role' | 'sport'>): string {
   return side.role === 'pro' ? side.sport || 'Pro' : 'College'
-}
-
-function leadMessage(reason: string, label: string): string {
-  // "NFL" stays capitalised mid-sentence; "College" does not.
-  const inline = label === 'College' ? 'college' : label
-  if (reason === 'live') return `${label} games are live, so your ${inline} lineup is on top.`
-  if (reason === 'today' || reason === 'next') return `${label} games are on today, so your ${inline} lineup is on top.`
-  return `${label} lineup on top.`
 }
 
 function HalfLineup({
@@ -505,6 +512,9 @@ function HalfLineup({
   onPlayerClick: (playerId: string) => void
 }) {
   const title = sideTitle(side)
+  const lineupId = useHydrationSafeId()
+  const [expanded, setExpanded] = useState(true)
+  const collapsible = side.role === 'pro'
   const players: DisplayPlayerMap = useMemo(
     () =>
       Object.fromEntries(
@@ -546,12 +556,25 @@ function HalfLineup({
 
   return (
     <section
-      className="rounded-2xl border border-subtle bg-surface-muted/40 p-3 sm:p-4"
+      className="min-w-0 rounded-2xl border border-subtle bg-surface-muted/40 p-3 sm:p-4"
       data-testid={`college-pro-half-${side.role}`}
     >
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+      <div className={'flex flex-wrap items-baseline justify-between gap-2' + (expanded ? ' mb-3' : '')}>
         <div className="min-w-0">
-          <h2 className="text-sm font-bold text-primary">{title} lineup</h2>
+          <h2 className="text-sm font-bold text-primary">
+            {collapsible ? (
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-sm text-left"
+                aria-expanded={expanded}
+                aria-controls={lineupId}
+                onClick={() => setExpanded((open) => !open)}
+              >
+                {title} lineup
+                <ChevronDown aria-hidden="true" className={'h-4 w-4 text-muted' + (expanded ? ' rotate-180' : '')} />
+              </button>
+            ) : `${title} lineup`}
+          </h2>
           <p className="truncate text-[11px] text-muted">
             {side.leagueName}
             {side.teamLabel ? ` · ${side.teamLabel}` : ''}
@@ -567,53 +590,55 @@ function HalfLineup({
           ) : null}
         </div>
       </div>
-      {side.score.note ? <p className="-mt-2 mb-3 text-[11px] text-muted">{side.score.note}</p> : null}
+      <div id={lineupId} hidden={!expanded}>
+        {side.score.note ? <p className="-mt-2 mb-3 text-[11px] text-muted">{side.score.note}</p> : null}
 
-      {side.unavailable ? (
-        <p className="mb-3 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
-          {side.unavailable}
-        </p>
-      ) : null}
+        {side.unavailable ? (
+          <p className="mb-3 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+            {side.unavailable}
+          </p>
+        ) : null}
 
-      {side.starters.length > 0 ? (
-        <div className="mb-3">
-          <div className="mb-1.5 flex items-end justify-between">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Starters</p>
-            <div className="flex gap-2 text-[11px] font-semibold uppercase tracking-wide text-white/35">
-              <span className="w-[4.5rem] text-right">Proj</span>
-              <span className="w-10 text-right">Pts</span>
+        {side.starters.length > 0 ? (
+          <div className="mb-3">
+            <div className="mb-1.5 flex items-end justify-between">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Starters</p>
+              <div className="flex gap-2 text-[11px] font-semibold uppercase tracking-wide text-white/35">
+                <span className="w-[4.5rem] text-right">Proj</span>
+                <span className="w-10 text-right">Pts</span>
+              </div>
+            </div>
+            <div className="space-y-1">
+              {side.starters.map((s, i) =>
+                s.playerId ? (
+                  row(s.playerId, s.slot, `${s.slot}-${i}`)
+                ) : (
+                  <RosterRow
+                    key={`${s.slot}-${i}`}
+                    playerId=""
+                    sport={side.sport}
+                    players={players}
+                    playersLoading={false}
+                    onPlayerClick={() => {}}
+                    slotLabel={s.slot}
+                    week={0}
+                    season={season}
+                    emptyLabel="Empty"
+                  />
+                ),
+              )}
             </div>
           </div>
-          <div className="space-y-1">
-            {side.starters.map((s, i) =>
-              s.playerId ? (
-                row(s.playerId, s.slot, `${s.slot}-${i}`)
-              ) : (
-                <RosterRow
-                  key={`${s.slot}-${i}`}
-                  playerId=""
-                  sport={side.sport}
-                  players={players}
-                  playersLoading={false}
-                  onPlayerClick={() => {}}
-                  slotLabel={s.slot}
-                  week={0}
-                  season={season}
-                  emptyLabel="Empty"
-                />
-              ),
-            )}
-          </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      <ListSection label={`Bench · ${title}`} ids={side.bench} render={(id) => row(id)} testId={`bench-${side.role}`} />
-      {showTaxi ? (
-        <ListSection label={`Taxi · ${title}`} ids={side.taxi} render={(id) => row(id)} testId={`taxi-${side.role}`} emptyText="No taxi players." />
-      ) : null}
-      {side.ir.length > 0 ? (
-        <ListSection label={`IR · ${title}`} ids={side.ir} render={(id) => row(id)} testId={`ir-${side.role}`} />
-      ) : null}
+        <ListSection label={`Bench · ${title}`} ids={side.role === 'college' ? [...new Set([...side.bench, ...side.taxi])] : side.bench} render={(id) => row(id)} testId={`bench-${side.role}`} />
+        {showTaxi ? (
+          <ListSection label={`Taxi · ${title}`} ids={side.taxi} render={(id) => row(id)} testId={`taxi-${side.role}`} emptyText="No taxi players." />
+        ) : null}
+        {side.ir.length > 0 ? (
+          <ListSection label={`IR · ${title}`} ids={side.ir} render={(id) => row(id)} testId={`ir-${side.role}`} />
+        ) : null}
+      </div>
     </section>
   )
 }

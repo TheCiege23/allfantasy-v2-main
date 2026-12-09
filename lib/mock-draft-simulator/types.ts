@@ -13,6 +13,7 @@ export interface DraftPlayer {
   adp?: number | null
   value?: number | null
   playerId?: string | null
+  imageUrl?: string | null
 }
 
 export interface MockDraftConfig {
@@ -37,6 +38,8 @@ export interface DraftPickResult {
   slot: number
   manager: string
   playerName: string
+  playerId?: string
+  imageUrl?: string
   position: string
   team?: string | null
   isUser: boolean

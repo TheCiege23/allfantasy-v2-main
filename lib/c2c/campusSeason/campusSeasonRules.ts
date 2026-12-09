@@ -17,7 +17,9 @@ export const CAMPUS_PLAYOFF_TEAMS_KEY = 'c2c_college_playoff_teams'
 export const DEFAULT_CAMPUS_REGULAR_WEEKS = 10
 export const DEFAULT_CAMPUS_PLAYOFF_TEAMS = 6
 /** CFBD's regular season runs to about week 14 with conference championships; leave room for a bracket. */
-const MAX_CAMPUS_WEEKS = 15
+export const MAX_FOOTBALL_CAMPUS_WEEKS = 15
+export const MAX_BASKETBALL_CAMPUS_WEEKS = 24
+export const DEFAULT_BASKETBALL_CAMPUS_REGULAR_WEEKS = 16
 
 const int = (v: unknown): number | null => {
   const n = typeof v === 'string' ? Number(v) : v
@@ -27,14 +29,15 @@ const int = (v: unknown): number | null => {
 export type CampusSeasonShape = { regularSeasonWeeks: number; playoffTeams: number; playoffRounds: number; lastWeek: number }
 
 /** The college season's shape for a league of `teamCount` teams, from its settings. */
-export function readCampusSeasonShape(settings: unknown, teamCount: number): CampusSeasonShape {
+export function readCampusSeasonShape(settings: unknown, teamCount: number, basketball = false): CampusSeasonShape {
   const s = settings && typeof settings === 'object' && !Array.isArray(settings) ? (settings as Record<string, unknown>) : {}
   let playoffTeams = int(s[CAMPUS_PLAYOFF_TEAMS_KEY]) ?? DEFAULT_CAMPUS_PLAYOFF_TEAMS
   playoffTeams = Math.max(0, Math.min(playoffTeams, teamCount, 32))
   if (playoffTeams === 1) playoffTeams = 0
   const playoffRounds = playoffRoundsForTeams(playoffTeams)
-  let regularSeasonWeeks = int(s[CAMPUS_REGULAR_WEEKS_KEY]) ?? DEFAULT_CAMPUS_REGULAR_WEEKS
-  regularSeasonWeeks = Math.max(1, Math.min(regularSeasonWeeks, MAX_CAMPUS_WEEKS - playoffRounds))
+  let regularSeasonWeeks = int(s[CAMPUS_REGULAR_WEEKS_KEY]) ?? (basketball ? DEFAULT_BASKETBALL_CAMPUS_REGULAR_WEEKS : DEFAULT_CAMPUS_REGULAR_WEEKS)
+  const seasonWeeks = basketball ? MAX_BASKETBALL_CAMPUS_WEEKS : MAX_FOOTBALL_CAMPUS_WEEKS
+  regularSeasonWeeks = Math.max(1, Math.min(regularSeasonWeeks, seasonWeeks - playoffRounds))
   return { regularSeasonWeeks, playoffTeams, playoffRounds, lastWeek: regularSeasonWeeks + playoffRounds }
 }
 

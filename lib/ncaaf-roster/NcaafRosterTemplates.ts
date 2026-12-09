@@ -4,7 +4,7 @@
  * College football defaults: K in redraft (team defense optional and off — none exists to draft), 2 WR, Superflex optional, IDP optional.
  */
 
-import type { RosterSlotDef } from '@/lib/nfl-roster/NflRosterTemplates'
+import { FOOTBALL_FIXED_IDP_SLOTS, type RosterSlotDef } from '@/lib/nfl-roster/NflRosterTemplates'
 export type { RosterSlotDef }
 export type NcaafRosterTemplate = { key: string; label: string; leagueTypes: string[]; slots: Record<string, number>; description: string }
 
@@ -26,6 +26,7 @@ export const NCAAF_ROSTER_SLOTS: RosterSlotDef[] = [
   // starter slot makes every lineup save fail. A commissioner can still add one.
   { key: 'DEF', label: 'Defense / Special Teams', shortLabel: 'DEF', color: '#64748b', category: 'dst', eligiblePositions: ['DEF'], defaultCount: 0, minCount: 0, maxCount: 2 },
   // IDP (optional for college)
+  ...FOOTBALL_FIXED_IDP_SLOTS,
   { key: 'DL', label: 'Defensive Line', shortLabel: 'DL', color: '#22d3ee', category: 'idp', eligiblePositions: ['DE', 'DT', 'DL'], defaultCount: 0, minCount: 0, maxCount: 4 },
   { key: 'LB', label: 'Linebacker', shortLabel: 'LB', color: '#34d399', category: 'idp', eligiblePositions: ['LB', 'ILB', 'OLB'], defaultCount: 0, minCount: 0, maxCount: 4 },
   { key: 'DB', label: 'Defensive Back', shortLabel: 'DB', color: '#818cf8', category: 'idp', eligiblePositions: ['CB', 'S', 'SS', 'FS', 'DB'], defaultCount: 0, minCount: 0, maxCount: 4 },

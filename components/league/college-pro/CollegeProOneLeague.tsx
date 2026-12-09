@@ -6,6 +6,12 @@ import type { CollegeProRosterPayload, CollegeProSide } from '@/lib/league/colle
 import type { CollegeProStandingsPayload } from '@/lib/league/collegePro/loadCollegeProStandings'
 import type { CollegeMatchup } from '@/lib/league/collegePro/headToHead'
 import type { CollegeProPairLink } from '@/lib/league/collegePro/pairLink'
+import { LinkHalfCard } from './CollegeProRoster'
+import { CollegeProLogo } from './CollegeProLogo'
+import { collegeProFormatOf } from '@/lib/league/collegePro/format'
+import { isScoringDevyLeague } from '@/lib/c2c/collegeLineupLeague'
+import { CollegeAffiliationsEditor } from './CollegeAffiliationsEditor'
+import './college-pro-layout.css'
 
 /**
  * The one-league views for a paired college + pro league (C2C / Devy), so two leagues on two platforms
@@ -33,13 +39,21 @@ function load(url: string): Promise<unknown> {
   return promise
 }
 
-function useJson<T>(url: string): T | null {
+function useJson<T>(url: string | null): T | null {
   const [data, setData] = useState<T | null>(null)
   useEffect(() => {
+    if (!url) return
     let live = true
-    load(url).then((d) => live && setData((d as T) ?? null))
+    const refresh = () => void load(url).then((d) => live && setData((d as T) ?? null))
+    const invalidate = () => {
+      shared.delete(url)
+      refresh()
+    }
+    refresh()
+    window.addEventListener('college-pro-pair-changed', invalidate)
     return () => {
       live = false
+      window.removeEventListener('college-pro-pair-changed', invalidate)
     }
   }, [url])
   return data
@@ -114,9 +128,24 @@ const rec = (r: { wins: number; losses: number; ties: number } | null) => (r ? `
 /** Standings tab: one row per franchise — the pro team and the college team it is matched to. */
 export function CollegeProStandings({ leagueId, children }: { leagueId: string; children: ReactNode }) {
   const data = useJson<CollegeProStandingsPayload>(standingsUrl(leagueId))
-  // With no franchise paired yet, the table would only repeat the pro standings below it.
-  if (!data || !data.applies || !data.rows.some((r) => r.collegeKey)) return <>{children}</>
+  const [side, setSide] = useState<'paired' | 'pro' | 'college'>('paired')
+  const [query, setQuery] = useState('')
+  if (!data?.applies) return <>{children}</>
   const proLabel = sportLabel(data.pro.sport)
+  const matches = (name: string | null | undefined) => (name ?? '').toLowerCase().includes(query.trim().toLowerCase())
+  const affiliates = new Map<string, NonNullable<typeof data.sideTeams>['college']>()
+  for (const team of data.sideTeams?.college ?? []) {
+    const franchise = data.affiliations?.[team.key]
+    if (!franchise) continue
+    const teams = affiliates.get(franchise) ?? []
+    teams.push(team)
+    affiliates.set(franchise, teams)
+  }
+  const rows = data.rows.filter((row) => matches(row.proName) || matches(row.collegeName) || affiliates.get(row.proKey)?.some((team) => matches(team.name)))
+  const teams = side === 'paired' ? null : [...(data.sideTeams?.[side] ?? [])].sort((a, b) =>
+    (b.record?.wins ?? 0) - (a.record?.wins ?? 0) || (a.record?.losses ?? 0) - (b.record?.losses ?? 0) ||
+    (b.record?.pointsFor ?? 0) - (a.record?.pointsFor ?? 0) || a.name.localeCompare(b.name)
+  ).filter((team) => matches(team.name))
   return (
     <div className="flex flex-col gap-3">
       <section className="rounded-2xl border border-subtle bg-surface-muted/40 p-3 sm:p-4" data-testid="college-pro-standings">
@@ -124,7 +153,30 @@ export function CollegeProStandings({ leagueId, children }: { leagueId: string; 
         <p className="mb-2 text-[11px] text-muted">
           Each manager&apos;s {data.pro.name} and {data.college.name} records together.
         </p>
-        <div className="overflow-x-auto">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {data.sideTeams ? <div className="flex flex-wrap gap-1" role="group" aria-label="Standings view">
+            {(['paired', 'pro', 'college'] as const).map((option) => (
+              <button key={option} type="button" aria-pressed={side === option} onClick={() => setSide(option)}
+                className={`min-h-11 rounded-lg border px-3 text-xs font-semibold ${side === option ? 'border-cyan-400/50 text-[var(--badge-text-cyan)]' : 'border-subtle text-secondary'}`}>
+                {option === 'paired' ? 'Franchise' : option === 'college' ? 'College' : 'Pro'}
+              </button>
+            ))}
+          </div> : null}
+          <label className="min-w-0 flex-1 max-w-xs">
+            <span className="sr-only">Find a team in standings</span>
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a team"
+              className="min-h-11 w-full rounded-lg border border-subtle bg-surface px-3 text-sm text-primary" />
+          </label>
+        </div>
+        {data.canEditAffiliations && data.sideTeams && data.affiliations && (
+          <CollegeAffiliationsEditor leagueId={data.pro.leagueId} pro={data.sideTeams.pro} college={data.sideTeams.college} saved={data.affiliations} />
+        )}
+        {teams ? <ul aria-label={side === 'college' ? 'College teams' : 'Pro teams'} className="max-h-[32rem] overflow-y-auto text-sm">
+          {teams.map((team) => <li key={team.key} className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 border-t border-subtle py-2">
+            <span className="break-words font-semibold text-primary">{team.name}</span><span className="tabular-nums text-secondary">{rec(team.record)}</span><span className="tabular-nums text-secondary">{pts(team.record?.pointsFor)}</span>
+          </li>)}
+          {!teams.length ? <li className="py-2 text-secondary">No matching teams.</li> : null}
+        </ul> : <div className="overflow-x-auto" role="region" aria-label="Franchise standings table" tabIndex={0}>
           <table className="w-full text-xs">
             <thead>
               <tr className="text-left text-[11px] uppercase tracking-wide text-muted">
@@ -137,7 +189,7 @@ export function CollegeProStandings({ leagueId, children }: { leagueId: string; 
               </tr>
             </thead>
             <tbody>
-              {data.rows.map((r) => (
+              {rows.map((r) => (
                 <tr
                   key={r.proKey}
                   className={['border-t border-subtle', r.isMine ? 'bg-cyan-400/10' : ''].join(' ')}
@@ -148,6 +200,9 @@ export function CollegeProStandings({ leagueId, children }: { leagueId: string; 
                   <td className="py-1.5 pr-2">
                     <span className="font-semibold text-primary">{r.proName}</span>
                     {r.collegeName ? <span className="block text-[11px] text-muted">{r.collegeName}</span> : null}
+                    {affiliates.get(r.proKey)?.filter((team) => team.key !== r.collegeKey).map((team) => (
+                      <span key={team.key} className="block break-words text-[11px] text-muted">{team.name}</span>
+                    ))}
                   </td>
                   <td className="py-1.5 pr-2 text-right tabular-nums text-secondary">{rec(r.proRecord)}</td>
                   <td className="py-1.5 pr-2 text-right tabular-nums text-secondary">{rec(r.collegeRecord)}</td>
@@ -156,9 +211,10 @@ export function CollegeProStandings({ leagueId, children }: { leagueId: string; 
                 </tr>
               ))}
             </tbody>
+            {!rows.length ? <caption className="caption-bottom py-2 text-secondary">No matching franchises.</caption> : null}
           </table>
-        </div>
-        {data.unmatchedCollege > 0 ? (
+        </div>}
+        {side === 'paired' && data.unmatchedCollege > 0 ? (
           <p className="mt-2 text-[11px] text-muted" data-testid="college-pro-standings-unmatched">
             {data.unmatchedCollege} college {data.unmatchedCollege === 1 ? 'team isn’t' : 'teams aren’t'} matched to a pro team yet, so{' '}
             {data.unmatchedCollege === 1 ? 'it isn’t' : 'they aren’t'} in this table.
@@ -199,39 +255,47 @@ export function CollegeProPairChip({ leagueId, variant = 'shell' }: { leagueId: 
 export function CollegeProFranchiseCard({ leagueId, children }: { leagueId: string; children: ReactNode }) {
   const data = useJson<CollegeProStandingsPayload>(standingsUrl(leagueId))
   const link = useJson<CollegeProPairLink>(pairUrl(leagueId))
-  const mine = data && data.applies ? data.rows.find((r) => r.isMine) : null
-  if (!data || !data.applies || !mine || !mine.collegeKey) return <>{children}</>
-  const proLabel = sportLabel(data.pro.sport)
-  const other = link && link.applies ? link.other : null
+  const roster = useJson<CollegeProRosterPayload>(`/api/league/college-pro-roster?leagueId=${encodeURIComponent(leagueId)}`)
+  const connection = roster && !roster.applies ? roster.link : null
+  if (!link?.applies) {
+    return connection ? <div className="flex min-w-0 flex-col gap-3"><LinkHalfCard leagueId={leagueId} link={connection} onLinked={async () => {}} />{children}</div> : <>{children}</>
+  }
+  const mine = data?.applies ? data.rows.find((r) => r.isMine) : null
+  const pro = link.role === 'pro' ? link.self : link.other
+  const college = link.role === 'college' ? link.self : link.other
+  const halves = [
+    { source: pro, label: 'Pro', team: mine?.proName, record: mine?.proRecord },
+    { source: college, label: 'College', team: mine?.collegeName, record: mine?.collegeRecord },
+
+  ]
   return (
     <div className="flex flex-col gap-3">
       <section className="rounded-2xl border border-subtle bg-surface-muted/40 p-3 sm:p-4" data-testid="college-pro-franchise-card">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-bold text-primary">Your franchise</h2>
-          <span className="text-xs text-secondary">
-            <span className="font-bold text-primary">#{mine.rank}</span> of {data.rows.length} · {rec(mine.total)}
-          </span>
+          <h2 className="text-base font-bold text-primary">College and Pro</h2>
+          {data?.applies ? <span className="text-xs text-secondary">{data.scoring === 'combined' ? 'Combined weekly scoring' : 'Separate competitions'}</span> : null}
         </div>
-        <ul className="mt-2 space-y-1 text-xs">
-          <li className="flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-muted">{proLabel}</span>{' '}
-              <span className="font-semibold text-primary">{mine.proName}</span>
-            </span>
-            <span className="tabular-nums text-secondary">{rec(mine.proRecord)}</span>
-          </li>
-          <li className="flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-muted">College</span>{' '}
-              <span className="font-semibold text-primary">{mine.collegeName}</span>
-            </span>
-            <span className="tabular-nums text-secondary">{rec(mine.collegeRecord)}</span>
-          </li>
+        <ul className="college-pro-split mt-3 grid gap-2 sm:grid-cols-2">
+          {halves.map(({ source, label, team, record }) => (
+            <li key={source.leagueId} className="min-w-0 rounded-xl border border-subtle p-3 text-sm">
+              <div className="flex min-w-0 items-center gap-2">
+                <CollegeProLogo name={source.name} src={source.logoUrl} />
+                <div className="min-w-0"><p className="text-xs font-bold text-muted">{label} · {source.sport}</p>
+                  <p className="mt-1 break-words font-semibold text-primary">{source.name}</p></div>
+              </div>
+              <p className="mt-1 break-words text-xs text-secondary">{team ? `${team} · ${rec(record ?? null)}` : 'Team match pending'}</p>
+              {source.canOpen ? <Link href={leagueHref(source.leagueId, 'team')} className="mt-1 inline-flex min-h-11 items-center text-xs font-semibold text-[var(--badge-text-cyan)] hover:underline">Open {label} roster ›</Link> : null}
+            </li>
+          ))}
         </ul>
-        {other?.canOpen ? (
-          <Link href={leagueHref(other.leagueId)} className="mt-2 inline-block text-xs font-semibold text-[var(--badge-text-cyan)] hover:underline">
-            Open {other.name} ›
-          </Link>
+        {data?.applies && mine && data.sideTeams && data.affiliations && (
+          <ul aria-label="Affiliated College teams" className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary">
+            {data.sideTeams.college.filter((team) => data.affiliations?.[team.key] === mine.proKey && team.key !== mine.collegeKey)
+              .map((team) => <li key={team.key}>{team.name} · {rec(team.record)}</li>)}
+          </ul>
+        )}
+        {data?.applies && data.unmatchedCollege > 0 ? (
+          <p className="mt-2 text-xs text-secondary">{data.unmatchedCollege} College teams without a Pro match can still be viewed in College standings.</p>
         ) : null}
       </section>
       {children}
@@ -316,6 +380,33 @@ export function CollegeProChat({ leagueId, children }: { leagueId: string; child
           })}
         </ul>
       </section>
+    </div>
+  )
+}
+
+export function HostedCollegeProCard({ league, onSelectTab, children }: {
+  league: { id: string; sport?: string | null; leagueVariant?: string | null; leagueType?: string | null; settings?: unknown }
+  onSelectTab: (tab: string) => void
+  children: ReactNode
+}) {
+  const format = collegeProFormatOf(league)
+  const config = useJson<{ config?: { standingsModel?: string } }>(format === 'c2c' ? `/api/leagues/${encodeURIComponent(league.id)}/merged-devy-c2c/config` : null)
+  if (!format) return <>{children}</>
+  const status = format === 'devy' ? (isScoringDevyLeague(league) ? 'Separate competitions' : 'Devy rights only')
+    : config?.config?.standingsModel === 'separate' ? 'Separate competitions'
+      : config?.config?.standingsModel === 'hybrid' ? 'Weighted weekly scoring'
+        : config?.config ? 'Combined weekly scoring' : null
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <section className="rounded-2xl border border-subtle bg-surface-muted/40 p-3 sm:p-4" data-testid="hosted-college-pro-home">
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-base font-bold text-primary">College and Pro</h2>{status ? <p className="text-xs text-secondary">{status}</p> : null}</div>
+        <div className="mt-2 flex flex-wrap gap-x-4">
+          <button type="button" onClick={() => onSelectTab('team')} className="min-h-11 text-sm font-semibold text-[var(--badge-text-cyan)]">Open rosters</button>
+          <button type="button" onClick={() => onSelectTab('draft')} className="min-h-11 text-sm font-semibold text-[var(--badge-text-cyan)]">Open draft</button>
+          <button type="button" onClick={() => onSelectTab('standings')} className="min-h-11 text-sm font-semibold text-[var(--badge-text-cyan)]">Standings and playoffs</button>
+        </div>
+      </section>
+      {children}
     </div>
   )
 }

@@ -282,39 +282,28 @@ const FANTRAX_RESERVE_STATUSES = new Set(['INJURED_RESERVE', 'INJURED RESERVE', 
 export function splitLineup(
   players: LegacyRosterPlayer[],
   sport?: string,
-): { starters: string[]; bench: string[]; reserve: string[]; taxi?: string[] } | null {
-  /*
-   * ⚠ MINORS → TAXI FOR NBA/NHL/MLB. A dynasty basketball/hockey/baseball league's
-   * minor-league stash is what our catalogs call the taxi squad, and filing it as
-   * bench made a prospect look like a rostered player and counted him against the
-   * active roster. `MINORS` is the status this file's tests already name; it is not
-   * in a captured response for any sport (contracts/fantrax/GAPS.md F-04), so a
-   * different spelling falls through to bench — the old behaviour, never IR.
-   *
-   * MLB joined 2026-10-26: it was left out because native MLB has no taxi slots, but
-   * the Team tab shows an imported roster's taxi list whatever the sport, and a taxi
-   * player is kept out of the roster limit (lib/league/rosterLimit.ts). The football
-   * sports keep their split unchanged.
-   */
-  const taxiStatuses =
-    isFantraxSplitSeasonSport(sport) || String(sport ?? '').trim().toLowerCase() === 'mlb'
-      ? FANTRAX_MINORS_STATUSES
-      : null
+): { starters: string[]; bench: string[]; reserve: string[]; taxi?: string[]; devy?: string[] } | null {
+  const normalizedSport = String(sport ?? '').trim().toUpperCase()
+  const football = ['NFL', 'NCAAF', 'NCAAFB', 'CFB'].includes(normalizedSport)
+  const taxiStatuses = football || isFantraxSplitSeasonSport(sport) || normalizedSport === 'MLB'
+    ? FANTRAX_MINORS_STATUSES : null
   const starters: string[] = []
   const bench: string[] = []
   const reserve: string[] = []
   const taxi: string[] = []
+  const devy: string[] = []
   for (const p of players) {
     const id = asString(p.fantraxId)
     if (!id) continue
     const status = asString(p.status).trim().toUpperCase()
     if (status === 'ACTIVE') starters.push(id)
     else if (FANTRAX_RESERVE_STATUSES.has(status)) reserve.push(id)
-    else if (taxiStatuses?.has(status)) taxi.push(id)
+    else if (football && status === 'DEVY') devy.push(id)
+    else if (taxiStatuses?.has(status) || (football && status === 'TAXI')) taxi.push(id)
     else bench.push(id)
   }
-  if (starters.length === 0) return null
-  return taxiStatuses ? { starters, bench, reserve, taxi } : { starters, bench, reserve }
+  if (starters.length === 0 && reserve.length === 0 && taxi.length === 0 && devy.length === 0) return null
+  return { starters, bench, reserve, ...(taxiStatuses ? { taxi } : {}), ...(devy.length ? { devy } : {}) }
 }
 
 const FANTRAX_MINORS_STATUSES = new Set(['MINORS', 'MINOR', 'MINOR_LEAGUE', 'MINOR LEAGUE'])
@@ -753,8 +742,9 @@ export async function fetchFantraxLeagueForImport(
        * to. Filing 39 healthy players as injured is not a safe default.
        */
       reservePlayerIds: lineup?.reserve ?? [],
-      /* Minor-leaguers in an NBA/NHL league; always empty for every other sport. */
+      // Fantrax MINORS is a developmental reserve. Use taxi unless the provider explicitly labels a player DEVY.
       taxiPlayerIds: lineup?.taxi ?? [],
+      devyPlayerIds: lineup?.devy ?? [],
       playerMap: teamPlayerMap,
     }
   })

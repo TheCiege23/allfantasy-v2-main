@@ -9,6 +9,7 @@ import { LineupVerification } from '@/components/core-app/LineupVerification'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
 import { PlayerCardLeagueScope } from '@/components/core-app/player-card/PlayerCardProvider'
 import { createContext, Fragment, useContext, useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { DynastyAgeKey, DynastyMarkersScope, DynastyRowMarkers } from './DynastyRosterMarkers'
 import '@/components/core-app/af-my-team.css'
@@ -71,6 +72,8 @@ const myTeamMoreDetailMessages = defineMessages({
 
 export type MyTeamProps = {
   data: MyTeamData
+  collegeRoster?: MyTeamData | null
+  rosterOnly?: boolean
 }
 
 /** A section the loader could not fill, in the reader's language — `myTeamReasonText` has why. */
@@ -485,6 +488,9 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
             team={player.team}
             imageUrl={player.imageUrl}
           />
+          {player.nflDraftDeclarationYear != null ? (
+            <span className="af-mt-draft-declared" aria-label={coreUiCopy('Declared for the NFL Draft', language)} title={coreUiCopy('Declared for the NFL Draft', language)}>D</span>
+          ) : null}
           {/*
             ⚠ BESIDE THE NAME, NOT IN THE META LINE. A bye is the single most
             important fact about a player this week — it is the difference
@@ -1371,9 +1377,15 @@ function BenchRow({
  * order pluralised on the remaining years but printed the noun after the limit, so it read wrong
  * every time the two differed (audit, 2026-10-02, live on KBFL).
  */
-function TaxiYears({ tenure }: { tenure: TaxiTenure | null }) {
+function TaxiYears({ tenure, eligibilityYearsLeft }: { tenure: TaxiTenure | null; eligibilityYearsLeft?: number | null }) {
   const m = useMessages(myTeamScreenMessages)
-  // Unknown says nothing per row (2026-11-24: "years left unknown" under every taxi player).
+  if (eligibilityYearsLeft != null && (!tenure || eligibilityYearsLeft <= tenure.yearsRemaining)) {
+    return (
+      <span className="af-mt-taxi-years af-num" data-last={eligibilityYearsLeft <= 1}>
+        {eligibilityYearsLeft === 0 ? m.taxiNone : m.taxiExperienceLeft(eligibilityYearsLeft)}
+      </span>
+    )
+  }
   if (!tenure) return null
   const n = tenure.yearsRemaining
   return (
@@ -1726,32 +1738,44 @@ function MyTeamGuide({
   )
 }
 
-export function MyTeam({ data }: MyTeamProps) {
+export function MyTeam({ data, collegeRoster, rosterOnly = false }: MyTeamProps) {
   const g = useMessages(myTeamGuideMessages)
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
   const m = useMessages(myTeamScreenMessages)
   const md = useMessages(myTeamMoreDetailMessages)
+  const [proRosterOpen, setProRosterOpen] = useState(true)
+  const proRosterId = useHydrationSafeId()
   const [decisionNow, setDecisionNow] = useState(() => data.lock?.available ? data.lock.data.asOf ?? Date.now() : Date.now())
   useEffect(() => {
+    if (rosterOnly) return
     setDecisionNow(Date.now())
     const timer = setInterval(() => setDecisionNow(Date.now()), 30_000)
     return () => clearInterval(timer)
-  }, [])
+  }, [rosterOnly])
   // A streamed roster can arrive after the browser's native fragment lookup.
   // Re-check on mount/hash changes, never on routine lineup refreshes.
   useEffect(() => {
+    if (rosterOnly) return
     let highlighted: HTMLElement | null = null
     const reveal = () => {
       highlighted?.removeAttribute('data-lineup-target')
       highlighted = null
       const id = window.location.hash.slice(1)
-      if (!/^lineup-(player|slot)-[a-zA-Z0-9_-]+$/.test(id)) return
-      const row = document.getElementById(id)
-      if (!row?.classList.contains('af-mt-row')) return
-      highlighted = row
-      row.setAttribute('data-lineup-target', 'true')
-      row.scrollIntoView({ block: 'center' })
+      const isStarterSection = id === 'af-mt-starters'
+      if (!isStarterSection && !/^lineup-(player|slot)-[a-zA-Z0-9_-]+$/.test(id)) return
+      const target = document.getElementById(id)
+      if (!target || (!isStarterSection && !target.classList.contains('af-mt-row'))) return
+      if (target.closest('.af-mt-paired-rows[hidden]')) {
+        setProRosterOpen(true)
+        requestAnimationFrame(() => target.scrollIntoView({ block: 'center' }))
+      } else if (!isStarterSection) {
+        target.scrollIntoView({ block: 'center' })
+      }
+      if (!isStarterSection) {
+        highlighted = target
+        target.setAttribute('data-lineup-target', 'true')
+      }
     }
     reveal()
     window.addEventListener('hashchange', reveal)
@@ -1759,7 +1783,7 @@ export function MyTeam({ data }: MyTeamProps) {
       window.removeEventListener('hashchange', reveal)
       highlighted?.removeAttribute('data-lineup-target')
     }
-  }, [data.league.id])
+  }, [data.league.id, rosterOnly])
 
   // "Sleeper", not "sleeper": the raw id read as a typo in "Fix in sleeper" and "Lineup from sleeper".
   /*
@@ -1787,11 +1811,163 @@ export function MyTeam({ data }: MyTeamProps) {
   const platform = data.league.platform === 'manual' ? copy('your platform') : platformLabel(data.league.platform)
   const bestBall = data.bestBall === true || data.league.bestBall === true
   const footballScoring = ['NFL', 'NCAAF'].includes((data.league.sport ?? '').toUpperCase())
+  const declaresForNfl = (data.league.sport ?? '').toUpperCase() === 'NCAAF'
 
-  if (data.preDraft || data.eliminated || data.completed) return <OffseasonView data={data} />
+  const college = collegeRoster ? (
+    <section className="af-mt-paired-roster" data-testid="my-team-college-roster">
+      <h2 className="af-label">{collegeRoster.league.sport} · {collegeRoster.league.name}</h2>
+      <MyTeam data={collegeRoster} rosterOnly />
+    </section>
+  ) : null
 
+  if (!rosterOnly && (data.preDraft || data.eliminated || data.completed)) {
+    return college ? <div className="af-mt"><OffseasonView data={data} />{college}</div> : <OffseasonView data={data} />
+  }
 
   const proj = data.projections.available ? data.projections.data : null
+  const roster = (
+    <>
+        {/* ── Starters ────────────────────────────────────────────────── */}
+        <section id={rosterOnly ? undefined : 'af-mt-starters'} className="af-frame af-mt-section af-mt-starters" {...offColumns(data.starters?.available ? data.starters.data.map((slot) => slot.player) : [])}>
+          <header className="af-mt-section-head">
+            <h2 className="af-label">{copy('Starters')}</h2>
+            <LineupPeriodChip period={data.lineupPeriod} />
+            <span className="af-mt-section-note">
+              {data.nativeLineup ? m.startersNoteNative : bestBall
+                ? m.startersNoteBestBall(platform)
+                : g.startersNote(platform)}
+            </span>
+            <ProjHeader />
+          </header>
+          {/* The dynasty age key folds in with the other abbreviations (2026-11-24): open, it was ~100px above every lineup. */}
+          <RosterKey>
+            <DynastyAgeKey />
+          </RosterKey>
+
+          {data.starterGameDay ? <StarterGameDayLine summary={data.starterGameDay} /> : null}
+
+          {data.starters.available ? (
+            <ul className="af-mt-list" data-look="h2h">
+              {data.starters.data.map((slot, i) => (
+                <SlotRow
+                  key={`${slot.slotLabel}-${i}`}
+                  anchor={rosterOnly ? undefined : slot.player ? `lineup-player-${slot.player.sleeperId}` : `lineup-slot-${i}`}
+                  slot={slot}
+                  automatic={bestBall}
+                  sourceHref={data.league.sourceLink?.href}
+                  platform={platform}
+                  leagueId={data.league.id}
+                  sourceLink={data.league.sourceLink}
+                  sport={data.league.sport}
+                />
+              ))}
+            </ul>
+          ) : (
+            <Unavailable reason={data.starters.reason} />
+          )}
+          {/*
+            The table's footer: the league-scored total of the rows above, and how many of them it was
+            built from — the same figure the lead tile shows, where the eye finishes the column. Only the
+            league-scored total: with no league scoring there is no row rather than a standard number
+            wearing its label. Shown under the redraft stamp only (af-core-redraft-myteam.css).
+          */}
+          {data.starters.available && proj?.afTotal != null ? (
+            <div className="af-mt-total" data-testid="my-team-starters-total">
+              <span className="af-mt-total-label">{m.startersTotal}</span>
+              <span className="af-mt-total-cov">{m.startersTotalCoverage(proj.afProjected, proj.projected + proj.unprojected)}</span>
+              <span className="af-mt-total-value af-num">{proj.afTotal.toFixed(1)}</span>
+            </div>
+          ) : null}
+        </section>
+
+        {/* ── Bench ───────────────────────────────────────────────────── */}
+        <section className="af-frame af-mt-section af-mt-bench" {...offColumns(data.bench?.available ? data.bench.data : [])}>
+          <header className="af-mt-section-head">
+            <h2 className="af-label">{copy('Bench')}</h2>
+            <ProjHeader />
+          </header>
+          {data.bench.available ? (
+            <>
+              <ul className="af-mt-list" data-look="h2h">
+                {data.bench.data.map((p) => (
+                  <BenchRow key={p.sleeperId} player={p} slotLabel="BN" />
+                ))}
+              </ul>
+              <UnidentifiedNote count={data.unidentified?.bench ?? 0} />
+            </>
+          ) : (
+            <Unavailable reason={data.bench.reason} />
+          )}
+        </section>
+
+        {/* ── Injured reserve ─────────────────────────────────────────── */}
+        {data.ir.available ? (
+          <section className="af-frame af-mt-section af-mt-ir" {...offColumns(data.ir.data)}>
+            <header className="af-mt-section-head">
+              <h2 className="af-label" title={copy('Injured reserve')}>IR</h2>
+            </header>
+            <ul className="af-mt-list" data-look="h2h">
+              {data.ir.data.map((p) => (
+                <BenchRow key={p.sleeperId} player={p} slotLabel="IR" />
+              ))}
+            </ul>
+            <UnidentifiedNote count={data.unidentified?.ir ?? 0} />
+          </section>
+        ) : null}
+
+        {/* ── Taxi squad ──────────────────────────────────────────────── */}
+        {/*
+          ⚠ SEPARATE FROM IR ON PURPOSE. These were one list and every row in it
+          was labelled "IR", which says a healthy taxi rookie is injured.
+        */}
+        {data.taxi.available ? (
+          <section className="af-frame af-mt-section af-mt-taxi" {...offColumns(data.taxi.data)}>
+            <header className="af-mt-section-head">
+              <h2 className="af-label">{copy('Taxi')}</h2>
+              <span className="af-mt-section-note">
+                {data.taxi.data.some((p) => p.tenure || p.eligibilityYearsLeft != null)
+                  ? m.taxiTenureNote
+                  : copy('Not eligible to start.')}
+              </span>
+            </header>
+            <ul className="af-mt-list" data-look="h2h">
+              {data.taxi.data.map((p) => (
+                <BenchRow
+                  key={p.sleeperId}
+                  player={p}
+                  slotLabel="TAXI"
+                  trailing={<TaxiYears tenure={p.tenure} eligibilityYearsLeft={p.eligibilityYearsLeft} />}
+                />
+              ))}
+            </ul>
+            <UnidentifiedNote count={data.unidentified?.taxi ?? 0} />
+          </section>
+        ) : (
+          <EmptyTaxiSquad slots={data.taxiSlots ?? 0} preDraft={false} />
+        )}
+        {declaresForNfl ? (
+          <ul className="af-mt-matchup-legend" aria-label={copy('Roster legend')}>
+            <li data-tone="easy">{copy('Favorable')}</li>
+            <li data-tone="even">{copy('Average')}</li>
+            <li data-tone="hard">{copy('Tough')}</li>
+            <li><span className="af-mt-draft-declared" aria-hidden="true">D</span> {copy('Declared for the NFL Draft')}</li>
+          </ul>
+        ) : null}
+    </>
+  )
+
+  if (rosterOnly) {
+    return (
+      <ProjectionSourceContext.Provider value={sourceKind}>
+        <PlayerCardLeagueScope leagueId={data.league.id}>
+          <DynastyMarkersScope markers={data.dynastyMarkers}>
+            <div className="af-mt-paired-rows">{roster}</div>
+          </DynastyMarkersScope>
+        </PlayerCardLeagueScope>
+      </ProjectionSourceContext.Provider>
+    )
+  }
+
   const { slot: decisionSlot, started: decisionStarted, replacementStarted, delta: leagueDelta } = lineupDecision(
     data.starters.available ? data.starters.data : [],
     data.bench.available ? data.bench.data : [],
@@ -2283,124 +2459,19 @@ export function MyTeam({ data }: MyTeamProps) {
       {!bestBall && data.lineupOptimizer ? (
         <LineupOptimizerCard result={data.lineupOptimizer} platform={platform} fixHref={data.league.sourceLink?.href ?? null} />
       ) : null}
-      {/* ── Starters ────────────────────────────────────────────────── */}
-      <section id="af-mt-starters" className="af-frame af-mt-section" {...offColumns(data.starters?.available ? data.starters.data.map((slot) => slot.player) : [])}>
-        <header className="af-mt-section-head">
-          <h2 className="af-label">{copy('Starters')}</h2>
-          <LineupPeriodChip period={data.lineupPeriod} />
-          <span className="af-mt-section-note">
-            {data.nativeLineup ? m.startersNoteNative : bestBall
-              ? m.startersNoteBestBall(platform)
-              : g.startersNote(platform)}
-          </span>
-          <ProjHeader />
-        </header>
-        {/* The dynasty age key folds in with the other abbreviations (2026-11-24): open, it was ~100px above every lineup. */}
-        <RosterKey>
-          <DynastyAgeKey />
-        </RosterKey>
-
-        {data.starterGameDay ? <StarterGameDayLine summary={data.starterGameDay} /> : null}
-
-        {data.starters.available ? (
-          <ul className="af-mt-list" data-look="h2h">
-            {data.starters.data.map((slot, i) => (
-              <SlotRow
-                key={`${slot.slotLabel}-${i}`}
-                anchor={slot.player ? `lineup-player-${slot.player.sleeperId}` : `lineup-slot-${i}`}
-                slot={slot}
-                automatic={bestBall}
-                sourceHref={data.league.sourceLink?.href}
-                platform={platform}
-                leagueId={data.league.id}
-                sourceLink={data.league.sourceLink}
-                sport={data.league.sport}
-              />
-            ))}
-          </ul>
-        ) : (
-          <Unavailable reason={data.starters.reason} />
-        )}
-        {/*
-          The table's footer: the league-scored total of the rows above, and how many of them it was
-          built from — the same figure the lead tile shows, where the eye finishes the column. Only the
-          league-scored total: with no league scoring there is no row rather than a standard number
-          wearing its label. Shown under the redraft stamp only (af-core-redraft-myteam.css).
-        */}
-        {data.starters.available && proj?.afTotal != null ? (
-          <div className="af-mt-total" data-testid="my-team-starters-total">
-            <span className="af-mt-total-label">{m.startersTotal}</span>
-            <span className="af-mt-total-cov">{m.startersTotalCoverage(proj.afProjected, proj.projected + proj.unprojected)}</span>
-            <span className="af-mt-total-value af-num">{proj.afTotal.toFixed(1)}</span>
-          </div>
-        ) : null}
-      </section>
-
-      {/* ── Bench ───────────────────────────────────────────────────── */}
-      <section className="af-frame af-mt-section af-mt-bench" {...offColumns(data.bench?.available ? data.bench.data : [])}>
-        <header className="af-mt-section-head">
-          <h2 className="af-label">{copy('Bench')}</h2>
-          <ProjHeader />
-        </header>
-        {data.bench.available ? (
-          <>
-            <ul className="af-mt-list" data-look="h2h">
-              {data.bench.data.map((p) => (
-                <BenchRow key={p.sleeperId} player={p} slotLabel="BN" />
-              ))}
-            </ul>
-            <UnidentifiedNote count={data.unidentified?.bench ?? 0} />
-          </>
-        ) : (
-          <Unavailable reason={data.bench.reason} />
-        )}
-      </section>
-
-      {/* ── Injured reserve ─────────────────────────────────────────── */}
-      {data.ir.available ? (
-        <section className="af-frame af-mt-section af-mt-ir" {...offColumns(data.ir.data)}>
-          <header className="af-mt-section-head">
-            <h2 className="af-label">{copy('Injured reserve')}</h2>
-          </header>
-          <ul className="af-mt-list" data-look="h2h">
-            {data.ir.data.map((p) => (
-              <BenchRow key={p.sleeperId} player={p} slotLabel="IR" />
-            ))}
-          </ul>
-          <UnidentifiedNote count={data.unidentified?.ir ?? 0} />
-        </section>
-      ) : null}
-
-      {/* ── Taxi squad ──────────────────────────────────────────────── */}
-      {/*
-        ⚠ SEPARATE FROM IR ON PURPOSE. These were one list and every row in it
-        was labelled "IR", which says a healthy taxi rookie is injured.
-      */}
-      {data.taxi.available ? (
-        <section className="af-frame af-mt-section af-mt-taxi" {...offColumns(data.taxi.data)}>
-          <header className="af-mt-section-head">
-            <h2 className="af-label">{copy('Taxi squad')}</h2>
-            <span className="af-mt-section-note">
-              {data.taxi.data.some((p) => p.tenure)
-                ? copy('Not eligible to start. Years left counts season-end rosters against your league’s taxi limit.')
-                : copy('Not eligible to start.')}
-            </span>
-          </header>
-          <ul className="af-mt-list" data-look="h2h">
-            {data.taxi.data.map((p) => (
-              <BenchRow
-                key={p.sleeperId}
-                player={p}
-                slotLabel="TAXI"
-                trailing={<TaxiYears tenure={p.tenure} />}
-              />
-            ))}
-          </ul>
-          <UnidentifiedNote count={data.unidentified?.taxi ?? 0} />
-        </section>
-      ) : (
-        <EmptyTaxiSquad slots={data.taxiSlots ?? 0} preDraft={false} />
-      )}
+      {college ? (
+        <>
+          <section className="af-mt-paired-roster" data-testid="my-team-pro-roster">
+            <button type="button" className="af-label af-mt-paired-toggle" aria-controls={proRosterId}
+              aria-expanded={proRosterOpen} onClick={() => setProRosterOpen((open) => !open)}>
+              <ChevronDown aria-hidden="true" size={14} />
+              {data.league.sport} · {data.league.name}
+            </button>
+            <div id={proRosterId} className="af-mt-paired-rows" hidden={!proRosterOpen}>{roster}</div>
+          </section>
+          {college}
+        </>
+      ) : roster}
 
       {data.dynasty ? <FutureDraftPicks outlook={data.dynasty} leagueId={data.league.id} /> : null}
 
