@@ -10,7 +10,7 @@ describe('Survivor Guilly commissioner workshop', () => {
     expect(screen.getByText('Season fits · three finalists remain')).toBeTruthy()
     expect((screen.getByLabelText('New tribe draft') as HTMLSelectElement).value).toBe('alternating')
     expect((screen.getByRole('button', { name: 'Export season rules' }) as HTMLButtonElement).disabled).toBe(false)
-    expect((screen.getByLabelText('Allow trading (off by default)') as HTMLInputElement).checked).toBe(false)
+    expect(screen.queryByLabelText(/allow trading/i)).toBeNull()
   })
   it('blocks exporting an impossible schedule and allows correcting it', () => {
     render(<SurvivorGuillotineSetup />)

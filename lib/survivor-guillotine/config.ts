@@ -20,7 +20,7 @@ export function parseSGLiveConfig(value: unknown): SGConfig {
   if (!isSGSport(sport)) throw new Error('Choose a Survivor Guilly sport.')
   const base = defaultSGConfig(sport)
   for (const key of Object.keys(base)) if (!(key in input)) throw new Error(`Missing rule: ${key}.`)
-  const optional = ['rosterExpansion', 'rewardChallenges', 'gauntletIdolMode', 'championRotation', 'waiverDelayHours', 'eliminationPlan']
+  const optional = ['rosterExpansion', 'rewardChallenges', 'gauntletIdolMode', 'championRotation', 'waiverDelayHours', 'eliminationPlan', 'tribeNames', 'edition']
   for (const key of Object.keys(input)) if (!(key in base) && !optional.includes(key)) throw new Error(`Unknown rule: ${key}.`)
   const integers = ['teamCount', 'tribeCount', 'championshipPeriod', 'gauntletPeriods', 'mergedChopPeriods', 'matchupBatchSize', 'faabBudget', 'nbaGameCap']
   for (const key of integers) if (!Number.isInteger(input[key]) || Number(input[key]) < 0) throw new Error(`Invalid ${key}.`)
@@ -40,10 +40,23 @@ export function parseSGLiveConfig(value: unknown): SGConfig {
   if (!Array.isArray(input.shufflePeriods) || input.shufflePeriods.some(x => !Number.isInteger(x))) throw new Error('Invalid shuffle periods.')
   if (!Array.isArray(input.enabledPowers) || input.enabledPowers.some(x => !['personal_immunity', 'ally_immunity', 'steal_player', 'tribe_swap', 'faab_bonus'].includes(x))) throw new Error('Invalid power pool.')
   for (const key of ['customImmunityDeadline', 'customPlayerPowerDeadline']) if (input[key] !== null && typeof input[key] !== 'string') throw new Error(`Invalid ${key}.`)
+  if (input.edition !== undefined && (input.edition !== 'all_stars' || sport !== 'NFL')) throw new Error('Invalid league edition.')
   const parsed = input as unknown as SGConfig
+  if (input.tribeNames !== undefined) parsed.tribeNames = parseSGTribeNames(input.tribeNames)
   const result = buildSGSchedule(parsed)
   if (result.errors.length) throw new Error(result.errors.join(' '))
   return parsed
+}
+
+export function parseSGTribeNames(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Enter tribe names.')
+  const entries = Object.entries(value)
+  if (entries.length > 18 || entries.some(([id, name]) =>
+    !/^[\p{L}\p{N}_ -]{1,48}$/u.test(id) || ['constructor', '__proto__', 'prototype'].includes(id) ||
+    typeof name !== 'string' || name.trim().length > 32 || /[\p{C}]/u.test(name))) {
+    throw new Error('Use tribe names with up to 32 characters.')
+  }
+  return Object.fromEntries(entries.flatMap(([id, name]) => (name as string).trim() ? [[id, (name as string).trim()]] : []))
 }
 
 export const SG_SPORTS: readonly SGSport[] = ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF']
@@ -82,12 +95,14 @@ export function defaultSGConfig(sport: SGSport = 'NFL', championshipPeriod = SG_
 
 /** An explicit preset: existing saved seasons retain their original rules until reviewed. */
 export function allStarsSGConfig(): SGConfig {
-  return { ...defaultSGConfig(), gauntletDraft: 'alternating', shufflePeriods: [7], gauntletIdolMode: 'retired_player',
+  return { ...defaultSGConfig(), edition: 'all_stars', gauntletDraft: 'alternating', shufflePeriods: [7], gauntletIdolMode: 'retired_player',
+    tribeNames: { 'tribe-0': 'New Era', 'tribe-1': 'Old School' },
     championRotation: true, waiverDelayHours: 24,
     rosterExpansion: { enabled: true, openingBenchSlots: null, benchPerExpansion: 1,
       steps: [{ period: 7, slot: 'FLEX', count: 1 }, { period: 9, slot: 'SUPERFLEX', count: 1 },
         { period: 11, slot: 'FLEX', count: 1 }, { period: 14, slot: 'FLEX', count: 1 }] },
-    rewardChallenges: [{ period: 5, kind: 'tribe_blowout_faab', amount: 25 },
+    rewardChallenges: [{ period: 4, kind: 'highest_score_swap', amount: 0 },
+      { period: 5, kind: 'tribe_blowout_faab', amount: 25 },
       { period: 6, kind: 'highest_score_idol', amount: 0 }, { period: 8, kind: 'highest_score_swap', amount: 0 },
       { period: 9, kind: 'tribe_blowout_faab', amount: 25 },
       // The All-Stars Gauntlet's reward challenge: each tribe's top scorer wins $20 FAAB.

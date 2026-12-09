@@ -24,7 +24,7 @@ export async function writeSGRulesInTransaction(tx: Prisma.TransactionClient, le
     select: { leagueId: true, status: true, revision: true } })
   await tx.league.update({ where: { id: leagueId }, data: { leagueVariant: 'survivor_guillotine', waiverType: 'faab', waiverBudget: config.faabBudget,
     settings: { ...settings, lineup_history_version: 1, hasPlayoffs: false, playoffStartWeek: config.championshipPeriod + 1,
-      survivorGuillotine: { ...((settings.survivorGuillotine ?? {}) as Record<string, unknown>), tradesEnabled: config.tradesEnabled } } as Prisma.InputJsonValue } })
+      survivorGuillotine: { ...((settings.survivorGuillotine ?? {}) as Record<string, unknown>), tradesEnabled: false } } as Prisma.InputJsonValue } })
   await tx.leagueWaiverSettings.upsert({ where: { leagueId },
     create: { leagueId, waiverType: 'faab', faabBudget: config.faabBudget, instantFaAfterClear: false },
     update: { waiverType: 'faab', faabBudget: config.faabBudget, instantFaAfterClear: false } })

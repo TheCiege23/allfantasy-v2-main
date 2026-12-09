@@ -54,6 +54,8 @@ export function buildSGNflCalendar(config: SGConfig, games: { week: number; star
       if (period.period === 5 && period.mode === 'match_play' && period.teamsEntering === 18) row.selectionStages = [2, 4, 3].map((count, i) => ({ count, tribeId: i === 1 ? 'tribe-1' : 'tribe-0', deadlineAt: deadlines[i] }))
       if ([6, 10].includes(period.period) && period.mode === 'tribe_champion') row.selectionStages = [
         { tribeId: 'tribe-0', count: 1, deadlineAt: deadlines[0] }, { tribeId: 'tribe-1', count: 1, deadlineAt: deadlines[2] }]
+      if (period.period === 4 && period.mode === 'tribe_champion' && config.edition === 'all_stars') row.selectionStages = [
+        { tribeId: 'tribe-1', count: 1, deadlineAt: deadlines[0] }, { tribeId: 'tribe-0', count: 1, deadlineAt: deadlines[2] }]
       if (period.period === 9 && period.mode === 'match_play' && period.teamsEntering === 14) row.orderChoice = {
         tribeId: 'tribe-0', deadlineAt: sgEasternTime(day(2), '15:00'), counts: [2, 3, 2], deadlines }
     }

@@ -25,6 +25,7 @@ export type SurvivorSeasonTribe = {
   emoji?: string | null
   colorHex?: string | null
   slotIndex?: number
+  leaderUserId?: string | null
   members?: SurvivorSeasonTribeMember[]
 }
 

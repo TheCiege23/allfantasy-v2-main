@@ -65,7 +65,7 @@ export function SurvivorGuillotineSetup() {
       else update(key, event.currentTarget.value as SGConfig[K])
     }}>{options.map(([value, text]) => <option key={String(value)} value={String(value)}>{text}</option>)}</select></label>
   }
-  function toggle(key: 'gauntletTribeImmunity' | 'gauntletIdolAuction' | 'tradesEnabled' | 'ceremonyPresentation', label: string) {
+  function toggle(key: 'gauntletTribeImmunity' | 'gauntletIdolAuction' | 'ceremonyPresentation', label: string) {
     return <label className={styles.check}><input type="checkbox" checked={config[key]} onChange={event => update(key, event.currentTarget.checked)} />{label}</label>
   }
   function exportRules() {
@@ -167,7 +167,7 @@ export function SurvivorGuillotineSetup() {
           <label className={styles.field}>Shuffle before periods (comma separated)<input value={config.shufflePeriods.join(', ')} onChange={e => update('shufflePeriods', e.target.value.split(',').map(value => Number(value.trim())).filter(Boolean))} /></label>
         </section>
         <section className={styles.card}><h2>Tribe decisions</h2><div className={styles.fields}>
-          {selectField('submissionMode', 'Submission approval', [['first_valid', 'First valid submission'], ['tribe_vote', 'Tribe vote'], ['captain', 'Captain submits'], ['commissioner', 'Commissioner resolves']])}
+          {selectField('submissionMode', 'Submission approval', [['first_valid', 'First valid submission'], ['captain', 'Captain submits'], ['commissioner', 'Commissioner resolves']])}
           {selectField('matchupOrder', 'Matchup selection order', [['alternating', 'Alternating tribes'], ['random', 'Random order'], ['commissioner', 'Commissioner choice']])}
           <label className={styles.field}>Picks per batch<select value={config.matchupBatchSize} onChange={event => update('matchupBatchSize', Number(event.currentTarget.value) as 2 | 3)}><option value={2}>2 matchups</option><option value={3}>3 matchups</option></select></label>
           {selectField('missingSubmission', 'Missed or invalid selections', [['commissioner', 'Commissioner resolves'], ['random', 'League randomizes']])}
@@ -190,7 +190,7 @@ export function SurvivorGuillotineSetup() {
             {config.immunityDeadline === 'custom' && <label className={styles.field}>Immunity deadline (UTC)<input type="datetime-local" value={config.customImmunityDeadline?.replace('Z', '') ?? ''} onChange={event => update('customImmunityDeadline', event.currentTarget.value ? `${event.currentTarget.value}Z` : null)} /></label>}
             {selectField('playerPowerDeadline', 'Player-bound power deadline', [['next_game_lock', 'Before attached player’s next game'], ['custom', 'Custom deadline']])}
             {config.playerPowerDeadline === 'custom' && <label className={styles.field}>Player power deadline (UTC)<input type="datetime-local" value={config.customPlayerPowerDeadline?.replace('Z', '') ?? ''} onChange={event => update('customPlayerPowerDeadline', event.currentTarget.value ? `${event.currentTarget.value}Z` : null)} /></label>}
-          </div>{toggle('ceremonyPresentation', 'Suspenseful chop presentation and replay')}{toggle('tradesEnabled', 'Allow trading (off by default)')}
+          </div>{toggle('ceremonyPresentation', 'Suspenseful chop presentation and replay')}
           <p className={styles.hint}>Activate privately through @Chimmy. Action powers reveal when executed; immunity reveals during the chop. All powers expire before the merge.</p>
         </section>
       </div>

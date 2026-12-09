@@ -125,7 +125,7 @@ export function SGVisualSet({
     .filter(([, r]) => !r.hostedCeremony || r.hostedCeremony.stage >= 3)
     .sort((a, b) => Number(b[0]) - Number(a[0])), [season.periodHistory])
   const latest = completed[0]
-  const steps = useMemo(() => (latest ? buildCeremony(latest[0], latest[1], input.teams) : []), [latest, input.teams])
+  const steps = useMemo(() => (latest ? buildCeremony(latest[0], latest[1], input.teams, input.season.config.tribeNames) : []), [latest, input.teams, input.season.config.tribeNames])
   const [step, setStep] = useState(0)
   const latestPeriod = latest?.[0] ?? ''
   useEffect(() => { setStep(reduced ? Math.max(0, steps.length - 1) : 0) }, [steps.length, reduced, latestPeriod])
@@ -423,7 +423,7 @@ export function SGVisualSet({
           chips={[season.config.sport, 'Survivor Guilly', `${torches.length || season.config.teamCount} managers · ${alive || season.config.teamCount} left`]}
           title="The island"
           headline={headline}
-          blurb="Survivor tribes, but nobody votes. The lowest score outside the immune tribe is chopped, unless an idol passes the blade on."
+          blurb="Weekly scores and immunity decide the chop. Your tribe board shows its elected leader or score-qualified Gauntlet captain."
           actions={actions}
           clock={lockAhead ? <SpecialtyCountdown label="Powers lock in" target={lockAt} caption={state?.ceremonyAt ? `Chop: ${fmtWhen(state.ceremonyAt)}` : ''} /> : undefined}
         />

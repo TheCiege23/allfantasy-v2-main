@@ -15,6 +15,8 @@ import type { SGCalendarEntry } from '@/lib/survivor-guillotine/operations'
 import type { SGTribeMember } from '@/lib/survivor-guillotine/live'
 import { FAAB_ON_CHOP_KEY, readFaabOnChop } from '@/lib/guillotine/faabOnChop'
 import { leagueHasPaidGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
+import { parseSGTribeNames } from '@/lib/survivor-guillotine/config'
+import { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
 type Context = { params: Promise<{ leagueId: string }> }
@@ -45,14 +47,22 @@ export async function POST(req: NextRequest, context: Context) {
   if (!await resolveLeagueAccess(leagueId, userId)) return NextResponse.json({ error: 'League access required' }, { status: 403 })
   const body = await req.json().catch(() => null) as Record<string, unknown> | null
   if (!body || typeof body.action !== 'string') return NextResponse.json({ error: 'Action required' }, { status: 400 })
-  const commissionerActions = new Set(['set_tribes', 'finalize_captains', 'save_calendar', 'advance', 'advance_hosted_ceremony', 'restart_hosted_ceremony', 'settle_auction', 'commissioner_choice', 'resolve_tie', 'audit_corrections', 'review_correction', 'award_correction_compensation', 'start_captain_draft', 'commissioner_draft_pick', 'set_faab_on_chop', 'start_gauntlet_draft', 'shuffle_tribes', 'refresh_scores', 'commissioner_order_choice', 'preview_calendar'])
+  const commissionerActions = new Set(['set_tribes', 'name_tribes', 'finalize_captains', 'save_calendar', 'advance', 'advance_hosted_ceremony', 'restart_hosted_ceremony', 'settle_auction', 'commissioner_choice', 'resolve_tie', 'audit_corrections', 'review_correction', 'award_correction_compensation', 'start_captain_draft', 'commissioner_draft_pick', 'set_faab_on_chop', 'start_gauntlet_draft', 'shuffle_tribes', 'refresh_scores', 'commissioner_order_choice', 'preview_calendar'])
   if (commissionerActions.has(body.action)) {
     const access = await assertLeagueCommissioner(leagueId, userId, 'league')
     if (!access.ok) return NextResponse.json({ error: 'Commissioner access required' }, { status: access.status })
   }
   try {
     let result: unknown
-    if (body.action === 'advance_hosted_ceremony' || body.action === 'restart_hosted_ceremony') {
+    if (body.action === 'name_tribes') {
+      const tribeNames = parseSGTribeNames(body.tribeNames)
+      const season = await prisma.survivorGuillotineLeague.findUniqueOrThrow({ where: { leagueId } })
+      if (season.revision !== body.revision) throw new Error('The league changed. Reload before saving tribe names.')
+      const saved = await prisma.survivorGuillotineLeague.updateMany({ where: { leagueId, revision: season.revision },
+        data: { config: { ...(season.config as Prisma.JsonObject), tribeNames }, revision: { increment: 1 } } })
+      if (!saved.count) throw new Error('The league changed. Reload before saving tribe names.')
+      result = { tribeNames }
+    } else if (body.action === 'advance_hosted_ceremony' || body.action === 'restart_hosted_ceremony') {
       if (!Number.isInteger(body.period) || Number(body.period) < 1) throw new Error('Choose a valid ceremony period.')
       result = body.action === 'advance_hosted_ceremony'
         ? await advanceSGHostedCeremony(leagueId, userId, Number(body.period))

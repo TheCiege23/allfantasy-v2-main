@@ -7,6 +7,7 @@ import { idolDefinition } from '@/lib/survivor/survivorIdolCatalog'
 import { SurvivorAvatar } from './SurvivorAvatar'
 import { SvkSkeleton } from '../core/SurvivorKit'
 import { SurvivorStateCard } from '../core/SurvivorStateCard'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import './survivor-weekly.css'
 
 const AVATAR_COLORS = ['#3a2410', '#1f2a4d', '#12352a', '#22314f', '#3b1f3f', '#2c3a14']
@@ -83,6 +84,8 @@ export function SurvivorVoteCast({
   const [instant, setInstant] = useState(Boolean(initialView?.you.hasVoted))
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const ballotButton = useRef<HTMLButtonElement | null>(null)
   const mounted = useRef(true)
   /*
    * ⚠ SET IT BACK ON MOUNT, NOT ONLY OFF ON UNMOUNT. React re-runs effects on a component it keeps — Strict
@@ -125,6 +128,7 @@ export function SurvivorVoteCast({
   const deadlinePassed = view?.votingDeadline ? new Date(view.votingDeadline).getTime() <= Date.now() : false
   const open = view?.status === 'voting_open' && !deadlinePassed
   const canVote = Boolean(open && view?.you.isEligibleVoter && !view?.you.isSafeFromVote)
+  const canCast = Boolean(canVote && choice?.canReceiveYourVote && !choice.isImmune && phase === 'choose')
   const canChange = Boolean(canVote && view?.you.voteChangeAllowed && !view?.you.voteLocked)
   const votesIn = view?.votesIn ?? null
   // Past the deadline an idol can no longer be played, so its "Play it before votes close" prompt is hidden.
@@ -141,8 +145,9 @@ export function SurvivorVoteCast({
   }
 
   async function drop() {
-    if (!selected || !canVote || phase !== 'choose') return
+    if (!selected || !canCast || (view?.votingDeadline && Date.parse(view.votingDeadline) <= Date.now())) return
     const reduced = prefersReducedMotion()
+    setConfirming(false)
     setError(null)
     setInstant(reduced)
     setPhase('dropping')
@@ -188,11 +193,24 @@ export function SurvivorVoteCast({
   }
 
   const headerSub = `Tribal Council · Week ${week ?? '—'}${tribeName ? ` · Tribe ${tribeName}` : ''}`
-  const castButton = <button type="button" className="swl-btn swl-btn-gold" onClick={() => void drop()} disabled={!selected || !canVote || phase !== 'choose'} data-testid="survivor-vote-drop">Drop it in the urn</button>
+  const castButton = <button type="button" className="swl-btn swl-btn-gold" onClick={event => {
+    ballotButton.current = event.currentTarget
+    setConfirming(true)
+  }} disabled={!canCast} data-testid="survivor-vote-drop">Review private ballot</button>
   const changeButton = canChange ? <button type="button" className="swl-btn" onClick={changeVote} data-testid="survivor-vote-change">Change my vote</button> : null
   const actions = phase === 'choose' ? castButton : phase === 'cast' ? changeButton : null
 
   return <div className="swl-vc" data-testid="survivor-vote-cast">
+    <Dialog open={confirming && open} onOpenChange={setConfirming}>
+      <DialogContent onCloseAutoFocus={event => { event.preventDefault(); ballotButton.current?.focus() }}>
+        <DialogTitle>Confirm your private vote</DialogTitle>
+        <DialogDescription>{choiceName ? `You are voting for ${choiceName}. Your ballot stays sealed.` : 'Choose an eligible manager before submitting.'}</DialogDescription>
+        <DialogFooter>
+          <button className="swl-btn" type="button" onClick={() => setConfirming(false)}>Back to ballot</button>
+          <button type="button" className="swl-btn swl-btn-gold" disabled={!canCast} onClick={() => void drop()}>Submit vote</button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <header className="swl-vc-head">
       <Link className="swl-vc-back" href={backHref} aria-label="Back">‹</Link>
       <div className="swl-vc-title">

@@ -16,9 +16,11 @@ import { sgRosterAtPeriod } from '@/lib/survivor-guillotine/rosterExpansion'
 import styles from './league.module.css'
 import { SGVisualSet } from './SGVisualSet'
 import { sgTribeArt } from '@/lib/survivor-guillotine/visual-model'
+import { SGSeasonBoards } from './SGSeasonBoards'
+import type { SGRundown } from '@/lib/survivor-guillotine/rundown'
+import { sgEligibleChampions, sgMatchupStage } from '@/lib/survivor-guillotine/seasonRules'
 
 /** The engine stores tribe ids (`tribe-0`); members see the Island-words name the visual set uses (Vela, Koa…). */
-const tribeName = (tribeId: string) => sgTribeArt(tribeId).name
 import type { SGReleasedPlayer, SGReversalRow } from '@/lib/survivor-guillotine/visual-boards'
 
 type Team = { legacyRosterId: string | null; teamName: string; ownerName: string; eliminatedAt: string | null }
@@ -28,9 +30,10 @@ type CorrectionCase = { period: number; result: string; changedRosterIds: string
   originalChops?: string[]; proposedChops?: string[];
   review?: { decision: string; reason: string; reviewedAt: string;
     compensations?: { recipientRosterId: string; kind: string; amount: number; reason: string }[] } | null }
-export type Data = { season: { config: SGConfig; tribes: SGTribeMember[]; periodState: SGLivePeriod | null;
+export type Data = { leagueName?: string; viewerRosterId?: string | null; rundown?: SGRundown; season: { leagueId: string; revision: number; config: SGConfig; tribes: SGTribeMember[]; periodState: SGLivePeriod | null;
   currentPeriod: number; status: string; periodHistory: Record<string, { mode: string; completedAt?: string; choppedTeamIds: string[];
     savedTeamIds: string[]; protectedTeamIds?: string[]; scores: Record<string, number>; immuneTribeId: string | null; placements?: string[]; challenge?: { kind: string; rosterIds: string[]; amount: number };
+    teams?: { id: string; tribeId: string }[];
     hostedCeremony?: { stage: number; updatedAt: string } | null }>;
   tribeDraftState: SGTribeDraftState | null };
   ownRoster: { id: string; faabRemaining: number; players: Player[]; dailyLineups: Day[];
@@ -61,6 +64,7 @@ export function SurvivorGuillotineLeague({ leagueId }: { leagueId: string }) {
   const [faabOnChop, setFaabOnChop] = useState<'keep' | 'split'>('keep')
   const [canEditPaid, setCanEditPaid] = useState(false)
   const [notice, setNotice] = useState('')
+  const [tribeNameEdits, setTribeNameEdits] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [gameDay, setGameDay] = useState(localDay)
   const [lineup, setLineup] = useState<string[]>([])
@@ -146,21 +150,55 @@ export function SurvivorGuillotineLeague({ leagueId }: { leagueId: string }) {
           : 'Saved. League state is up to date.')
       await refresh()
       if (body.action === 'start_captain_draft') setCaptainChoices({})
+      if (body.action === 'name_tribes') setTribeNameEdits({})
+      if (body.action === 'tribe_choice' || body.action === 'commissioner_choice') { setChoiceA(''); setChoiceB('') }
       if (path === '/chop' && Number.isInteger(body.period)) { setReplayPeriod(String(body.period)); setReplayStep(0) }
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Action failed') }
     finally { setBusy(false) }
   }
   const season = data?.season
+  const tribeName = (id: string) => sgTribeArt(id, season?.config.tribeNames).name
   const state = season?.periodState
   const schedule = useMemo(() => season ? buildSGSchedule(season.config).periods : [], [season])
   const current = schedule.find(row => row.period === season?.currentPeriod)
   const myTribe = season?.tribes.find(m => m.rosterId === data?.ownRoster?.id)?.tribeId
   const names = new Map(data?.teams.map(t => [t.legacyRosterId, t.teamName || t.ownerName]) ?? [])
   const alive = data?.teams.filter(t => t.legacyRosterId && !t.eliminatedAt) ?? []
+  const tribeByRoster = new Map(season?.tribes.map(member => [member.rosterId, member.tribeId]))
+  const actorTribeMember = season?.tribes.find(member => member.rosterId === data?.ownRoster?.id)
   // 2026-11-24: a chopped manager kept the lineup, bid and vote controls; a finished season kept them too.
-  const meOut = Boolean(data?.teams.find(t => t.legacyRosterId === data?.ownRoster?.id)?.eliminatedAt)
+  const meOut = Boolean(data?.teams.find(t => t.legacyRosterId === (data.viewerRosterId ?? data.ownRoster?.id))?.eliminatedAt)
   const over = data?.season.status === 'completed' || Boolean(data?.season.periodState?.placements?.length)
   const playing = Boolean(data?.ownRoster) && !meOut && !over
+  const selectionOrder = state?.selectionOrder?.length ? state.selectionOrder : [...new Set(tribeByRoster.values())]
+  const matchupStage = sgMatchupStage(state?.selectionStages, state?.matchups.length ?? 0)
+  const turn = matchupStage?.tribeId ?? (season ? selectionOrder[Math.floor((state?.matchups.length ?? 0) / season.config.matchupBatchSize) % selectionOrder.length] : undefined)
+  const championStage = state?.selectionStages?.find(stage => stage.tribeId === myTribe)
+  const stageDeadline = current?.mode === 'match_play' ? matchupStage?.deadlineAt : championStage?.deadlineAt
+  const deadlinePassed = [state?.selectionDeadlineAt, stageDeadline].some(value => value && Date.parse(value) <= Date.now())
+  const canSubmit = isCommissioner || Boolean(playing && actorTribeMember && season &&
+    !deadlinePassed && !['commissioner', 'tribe_vote'].includes(season.config.submissionMode) &&
+    (season.config.submissionMode !== 'captain' || actorTribeMember.captain) &&
+    (current?.mode !== 'match_play' || (turn === myTribe && season.config.matchupOrder !== 'commissioner')))
+  const usedInMatchups = new Set([...(state?.sitOuts ?? []), ...(state?.matchups.flatMap(pair => [pair.team1, pair.team2]) ?? [])])
+  const firstOptions = alive.filter(team => {
+    const id = team.legacyRosterId!
+    const tribe = tribeByRoster.get(id)
+    if (!tribe || (!isCommissioner && tribe !== myTribe)) return false
+    if (current?.mode !== 'tribe_champion') return !usedInMatchups.has(id)
+    return season && state && !state.champions.some(champion => tribeByRoster.get(champion) === tribe) &&
+      sgEligibleChampions(season.config, state.period, season.tribes, tribe, season.periodHistory).includes(id)
+  })
+  const firstValid = firstOptions.some(team => team.legacyRosterId === choiceA)
+  const secondOptions = alive.filter(team => firstValid && !usedInMatchups.has(team.legacyRosterId!) &&
+    tribeByRoster.has(team.legacyRosterId!) && tribeByRoster.get(team.legacyRosterId!) !== tribeByRoster.get(choiceA))
+  const secondValid = secondOptions.some(team => team.legacyRosterId === choiceB)
+  const matchupReady = current?.mode === 'match_play' && (!state?.orderChoice || Boolean(state.orderChoice.selected)) &&
+    (!state?.selectionStages?.length || Boolean(matchupStage))
+  const canSit = firstValid && !state?.priorSitOuts.includes(choiceA) && Boolean(tribeByRoster.get(choiceA)) &&
+    selectionOrder.some(id => id !== tribeByRoster.get(choiceA) &&
+      alive.filter(team => tribeByRoster.get(team.legacyRosterId!) === id).length <
+      alive.filter(team => tribeByRoster.get(team.legacyRosterId!) === tribeByRoster.get(choiceA) && !state?.sitOuts.includes(team.legacyRosterId!)).length)
   const history = Object.entries(season?.periodHistory ?? {}).sort((a, b) => Number(b[0]) - Number(a[0]))
   const resetPeriods = schedule.filter(row => row.period === (season?.currentPeriod ?? 0) + 1 && state?.ceremonyStarted &&
     (row.mode === 'gauntlet' && schedule.find(p => p.mode === 'gauntlet')?.period === row.period ||
@@ -172,16 +210,26 @@ export function SurvivorGuillotineLeague({ leagueId }: { leagueId: string }) {
     ? pickPlace : captainDraft.leaders.length * 2 - pickPlace - 1]
   const nextExpansion = season?.config.rosterExpansion?.enabled ? sgRosterAtPeriod(season.config.rosterExpansion,
     Math.max(1, season.currentPeriod), 0).next : null
-  if (!data) return <main className={styles.page}><p role="status">{notice || 'Loading Survivor Guilly…'}</p></main>
+  if (!data) return <main className={styles.page}><p role="status">{notice || 'Loading Survivor Guilly…'}</p>
+    {notice && <button type="button" onClick={() => { setNotice(''); refresh().catch(error => setNotice(error instanceof Error ? error.message : 'Could not load league')) }}>Try again</button>}
+  </main>
   return <main className={styles.page}>
+    <nav className={styles.workspaceNav} aria-label="Survivor Guillotine">
+      <strong>{data.leagueName || 'Survivor Guillotine'}</strong>
+      <a href="#sg-island">Main Island</a><a href="#sg-tribes">Tribes</a><a href="#sg-challenges">Weekly challenges</a>
+      <a href="#sg-chop">Chop Night</a><a href="#sg-vault">Idols &amp; advantages</a>
+      {isCommissioner && <a href="#sg-commissioner" onClick={() => { const panel = document.getElementById('sg-commissioner'); if (panel instanceof HTMLDetailsElement) panel.open = true }}>Commissioner hub</a>}
+    </nav>
+    <div id="sg-island" />
     <LeagueFormatFaqLink league={{ leagueVariant: 'survivor_guillotine' }} />
     <SGVisualSet leagueId={leagueId} isCommissioner={isCommissioner} input={{ season: { config: data.season.config,
       tribes: data.season.tribes, periodState: data.season.periodState, currentPeriod: data.season.currentPeriod,
-      status: data.season.status, periodHistory: data.season.periodHistory }, ownRosterId: data.ownRoster?.id ?? null,
+       status: data.season.status, periodHistory: data.season.periodHistory }, ownRosterId: data.viewerRosterId ?? data.ownRoster?.id ?? null,
       teams: data.teams, scores: data.scores, powers: data.powers }} extras={{ ownPlayers: data.ownRoster?.players ?? [],
       releasedPlayers: data.releasedPlayers ?? [], reversals: data.reversals ?? [], faabRemaining: data.ownRoster?.faabRemaining ?? null,
       onPlayPower: (powerId) => { setActivePower(powerId); setPowerTarget(''); setDropPlayer('')
         window.setTimeout(() => document.getElementById('sg-powers')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0) } }} />
+    <SGSeasonBoards data={data} canOpenDecisions={playing || isCommissioner} />
     {(playing || isCommissioner) && <h2 className={styles.opsHeading}>Your moves</h2>}
     {notice && <p className={styles.notice} role="status">{notice}</p>}
     <div className={styles.grid}><div>
@@ -197,19 +245,23 @@ export function SurvivorGuillotineLeague({ leagueId }: { leagueId: string }) {
           <button disabled={busy || !lineup.length} onClick={() => action('/operations', { action: 'daily_lineup', period: state.period, gameDay, playerIds: lineup })}>Save daily starters</button>
         </> : null}</section>}
       {!over && (!meOut || isCommissioner) && <section className={styles.card} id="sg-choose"><h2>Tribe decisions</h2>
-        {state?.orderChoice && !state.orderChoice.selected && <div className={styles.controls}><p>{state.orderChoice.tribeId} chooses bookends ({state.orderChoice.counts[0]} and {state.orderChoice.counts[2]} picks) or middle ({state.orderChoice.counts[1]} picks) by {new Date(state.orderChoice.deadlineAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.</p>{(isCommissioner || myTribe === state.orderChoice.tribeId) && <><button disabled={busy} onClick={() => action('/operations', { action: isCommissioner ? 'commissioner_order_choice' : 'order_choice', selected: 'bookends' })}>Choose bookends</button><button disabled={busy} onClick={() => action('/operations', { action: isCommissioner ? 'commissioner_order_choice' : 'order_choice', selected: 'middle' })}>Choose middle</button></>}</div>}
-        {state?.selectionStages?.length ? <ol>{state.selectionStages.map((stage, index) => <li key={index}>{stage.tribeId}: {current?.mode === 'tribe_champion' ? 'champion nomination' : `${stage.count} matchups`} due {new Date(stage.deadlineAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</li>)}</ol> : null}
+        {state?.orderChoice && !state.orderChoice.selected && <div className={styles.controls}><p>{tribeName(state.orderChoice.tribeId)} chooses bookends ({state.orderChoice.counts[0]} and {state.orderChoice.counts[2]} picks) or middle ({state.orderChoice.counts[1]} picks) by {new Date(state.orderChoice.deadlineAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.</p>{(isCommissioner || myTribe === state.orderChoice.tribeId) && <><button disabled={busy} onClick={() => action('/operations', { action: isCommissioner ? 'commissioner_order_choice' : 'order_choice', selected: 'bookends' })}>Choose bookends</button><button disabled={busy} onClick={() => action('/operations', { action: isCommissioner ? 'commissioner_order_choice' : 'order_choice', selected: 'middle' })}>Choose middle</button></>}</div>}
+        {state?.selectionStages?.length ? <ol>{state.selectionStages.map((stage, index) => <li key={index}>{tribeName(stage.tribeId)}: {current?.mode === 'tribe_champion' ? 'champion nomination' : `${stage.count} matchups`} due {new Date(stage.deadlineAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</li>)}</ol> : null}
         {season?.config.rewardChallenges?.filter(reward => reward.period === season.currentPeriod).map(reward => <p key={reward.period}>Reward challenge: {reward.kind === 'tribe_top_scorer_faab' ? `The top scorer on each tribe wins ${reward.amount} FAAB.` : reward.kind === 'tribe_blowout_faab' ? `${reward.amount} FAAB for each member of the tribe winning the biggest matchup blowout.` : reward.kind === 'highest_score_swap' ? 'Highest weekly score wins a swap token.' : 'Highest weekly score wins an immunity idol.'}</p>)}
-        {season?.currentPeriod === 0 && season.config.tribeFormation === 'manager_choice' && !season.tribes.length && data.ownRoster && <div className={styles.controls}><p>Choose your starting tribe. The league keeps tribe sizes balanced.{data.ownRoster.tribeChoice ? ` Your current choice is ${data.ownRoster.tribeChoice}.` : ''}</p><label>Starting tribe<select value={preferredTribe} onChange={e => setPreferredTribe(e.target.value)}><option value="">Choose tribe</option>{Array.from({ length: season.config.tribeCount }, (_, i) => <option key={i} value={`tribe-${i}`}>Tribe {i + 1}</option>)}</select></label><button disabled={busy || !preferredTribe} onClick={() => action('/operations', { action: 'choose_tribe', tribeId: preferredTribe })}>Choose tribe</button></div>}
+        {season?.currentPeriod === 0 && season.config.tribeFormation === 'manager_choice' && !season.tribes.length && data.ownRoster && <div className={styles.controls}><p>Choose your starting tribe. The league keeps tribe sizes balanced.{data.ownRoster.tribeChoice ? ` Your current choice is ${tribeName(data.ownRoster.tribeChoice)}.` : ''}</p><label>Starting tribe<select value={preferredTribe} onChange={e => setPreferredTribe(e.target.value)}><option value="">Choose tribe</option>{Array.from({ length: season.config.tribeCount }, (_, i) => <option key={i} value={`tribe-${i}`}>{tribeName(`tribe-${i}`)}</option>)}</select></label><button disabled={busy || !preferredTribe} onClick={() => action('/operations', { action: 'choose_tribe', tribeId: preferredTribe })}>Choose tribe</button></div>}
         {captainDraft?.status === 'active' && pickLeader && <div className={styles.controls}><h3>{captainDraft.phase === 'gauntlet' ? 'Gauntlet' : 'Captain'} draft · {tribeName(pickLeader.tribeId)} on the clock</h3><p>{captainDraft.phase === 'gauntlet' ? `Captains choose managers with ${captainDraft.pickMode === 'snake' ? 'snake' : 'alternating schoolyard'} picks. Two equal tribes enter the Gauntlet.` : 'Pick an undrafted manager. Captains will be elected by their finished tribes before Period 1.'}</p><label>Draft manager<select value={draftPick} onChange={e => setDraftPick(e.target.value)}><option value="">Choose available manager</option>{alive.filter(t => !season?.tribes.some(m => m.rosterId === t.legacyRosterId)).map(t => <option key={t.legacyRosterId} value={t.legacyRosterId!}>{t.teamName}</option>)}</select></label>{(isCommissioner || data.ownRoster?.id === pickLeader.rosterId && captainDraft.pickMode !== 'commissioner') && <button disabled={busy || !draftPick} onClick={() => action('/operations', { action: isCommissioner ? 'commissioner_draft_pick' : 'captain_draft_pick', rosterId: draftPick })}>Draft manager</button>}</div>}
-        {state?.matchups.length ? <><h3>This period’s matchups</h3><ol>{state.matchups.map((m, i) => <li key={i}>{names.get(m.team1)} vs {names.get(m.team2)}</li>)}</ol></> : season?.currentPeriod ? <p>No matchups to set this period.</p> : null}
-        {(playing || isCommissioner) && state && !state.ceremonyStarted && (current?.mode === 'match_play' || current?.mode === 'tribe_champion') && <div className={styles.controls}>
-          <label>Team 1 / nominee<select value={choiceA} onChange={e => setChoiceA(e.target.value)}><option value="">Choose manager</option>{alive.map(t => <option key={t.legacyRosterId} value={t.legacyRosterId!}>{t.teamName}</option>)}</select></label>
-          {current.mode === 'match_play' && <label>Team 2<select value={choiceB} onChange={e => setChoiceB(e.target.value)}><option value="">Choose opponent</option>{alive.map(t => <option key={t.legacyRosterId} value={t.legacyRosterId!}>{t.teamName}</option>)}</select></label>}
-          <button disabled={busy || !choiceA || (current.mode === 'match_play' && !choiceB)} onClick={() => action('/operations', { action: isCommissioner ? 'commissioner_choice' : 'tribe_choice', choice: current.mode === 'match_play' ? { kind: 'matchup', team1: choiceA, team2: choiceB } : { kind: 'champion', rosterId: choiceA } })}>Submit {current.mode === 'match_play' ? 'matchup' : 'champion'}</button>
-          {current.mode === 'match_play' && <button disabled={busy || !choiceA} onClick={() => action('/operations', { action: isCommissioner ? 'commissioner_choice' : 'tribe_choice', choice: { kind: 'sit_out', rosterId: choiceA } })}>Sit out Team 1</button>}
-        </div>}
-        {playing && myTribe && (season?.currentPeriod === 0 || current?.mode === 'match_play' || current?.mode === 'tribe_champion') && !season?.tribes.some(m => m.captain && m.tribeId === myTribe && alive.some(t => t.legacyRosterId === m.rosterId)) && <div className={styles.controls}><label>Vote for captain<select value={vote} onChange={e => setVote(e.target.value)}><option value="">Choose manager</option>{season?.tribes.filter(m => m.tribeId === myTribe && alive.some(t => t.legacyRosterId === m.rosterId)).map(m => <option key={m.rosterId} value={m.rosterId}>{names.get(m.rosterId)}</option>)}</select></label><button disabled={busy || !vote} onClick={() => action('/operations', { action: 'vote_captain', candidateRosterId: vote })}>Cast private vote</button></div>}
+        {state?.matchups.length ? <><h3>This period’s matchups</h3><ol>{state.matchups.map((m, i) => <li key={i}>{names.get(m.team1)} vs {names.get(m.team2)}</li>)}</ol></> : current?.mode === 'match_play' ? <p>Matchups have not been submitted yet.</p> : null}
+        {state?.champions.length ? <><h3>Submitted champions</h3><ul>{state.champions.map(id => <li key={id}>{names.get(id) ?? 'Manager'}</li>)}</ul></> : null}
+        {(playing || isCommissioner) && state && !state.ceremonyStarted && (current?.mode === 'match_play' || current?.mode === 'tribe_champion') && (canSubmit ? <div className={styles.controls}>
+          {firstOptions.length ? <>
+            <label>{current.mode === 'match_play' ? 'First manager' : 'Champion'}<select value={firstValid ? choiceA : ''} onChange={e => { setChoiceA(e.target.value); setChoiceB('') }}><option value="">Choose manager</option>{firstOptions.map(t => <option key={t.legacyRosterId} value={t.legacyRosterId!}>{t.teamName}</option>)}</select></label>
+            {current.mode === 'match_play' && <label>Opponent<select value={secondValid ? choiceB : ''} disabled={!firstValid} onChange={e => setChoiceB(e.target.value)}><option value="">Choose opponent</option>{secondOptions.map(t => <option key={t.legacyRosterId} value={t.legacyRosterId!}>{t.teamName}</option>)}</select></label>}
+            <button disabled={busy || !firstValid || (current.mode === 'match_play' && (!matchupReady || !secondValid))} onClick={() => action('/operations', { action: isCommissioner ? 'commissioner_choice' : 'tribe_choice', choice: current.mode === 'match_play' ? { kind: 'matchup', team1: choiceA, team2: choiceB } : { kind: 'champion', rosterId: choiceA } })}>Submit {current.mode === 'match_play' ? 'matchup' : 'champion'}</button>
+            {current.mode === 'match_play' && canSit && <button disabled={busy} onClick={() => action('/operations', { action: isCommissioner ? 'commissioner_choice' : 'tribe_choice', choice: { kind: 'sit_out', rosterId: choiceA } })}>Sit out first manager</button>}
+          </> : <p>All eligible selections have been submitted.</p>}
+          {current.mode === 'match_play' && !matchupReady && <p>{state.orderChoice && !state.orderChoice.selected ? 'Matchups open after the tribe selects its pick order.' : 'All matchup batches have been submitted.'}</p>}
+        </div> : <p>{deadlinePassed ? 'The submission deadline has passed.' : 'Your tribe’s submission controls will open when it is your turn and you have permission to submit.'}</p>)}
+        {playing && myTribe && captainDraft?.status !== 'active' && (season?.currentPeriod === 0 ? season.tribes.length === season.config.teamCount : current?.mode === 'match_play' || current?.mode === 'tribe_champion') && !season?.tribes.some(m => m.captain && m.tribeId === myTribe && alive.some(t => t.legacyRosterId === m.rosterId)) && <div className={styles.controls}><label>Vote for captain<select value={vote} onChange={e => setVote(e.target.value)}><option value="">Choose manager</option>{season?.tribes.filter(m => m.tribeId === myTribe && alive.some(t => t.legacyRosterId === m.rosterId)).map(m => <option key={m.rosterId} value={m.rosterId}>{names.get(m.rosterId)}</option>)}</select></label><button disabled={busy || !vote} onClick={() => action('/operations', { action: 'vote_captain', candidateRosterId: vote })}>Cast leader ballot</button></div>}
       </section>}
       {(isCommissioner || (season?.config.ceremonyPresentation && history.length > 0)) && <section className={styles.card}><h2>Chop Night replays</h2>
         {isCommissioner && history.filter(([period, row]) => Number(period) === season?.currentPeriod && row.hostedCeremony && row.hostedCeremony.stage < 3).map(([period, row]) => <div className={styles.controls} key={`hosted-${period}`}>
@@ -240,17 +292,26 @@ export function SurvivorGuillotineLeague({ leagueId }: { leagueId: string }) {
         })()}</section> : null}
       {playing && data.ownRoster && current?.mode === 'gauntlet' && season?.config.gauntletIdolMode === 'retired_player' && data.gauntletIdol && <section className={styles.card}><h2>Gauntlet idol waivers</h2><p>{data.gauntletIdol.name} carries the idol. Win the player through regular FAAB waivers. Play the idol before the first kickoff/tip-off to drop the player and announce immunity.</p>{data.gauntletIdol.status === 'held' && !data.ownRoster.players.some(p => p.id === data.gauntletIdol!.id) && <><label>FAAB bid<input type="number" min={0} max={data.ownRoster.faabRemaining} value={bid} onChange={e => setBid(e.target.value)} /></label><label>Player to drop if full<select value={dropPlayer} onChange={e => setDropPlayer(e.target.value)}><option value="">No drop</option>{data.ownRoster.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button disabled={busy || bid === ''} onClick={() => action('/operations', { action: 'retired_idol_bid', amount: Number(bid), dropPlayerId: dropPlayer })}>Submit FAAB waiver claim</button></>}</section>}
       {playing && data.ownRoster && current?.mode === 'gauntlet' && season?.config.gauntletIdolMode !== 'retired_player' && season?.config.gauntletIdolAuction && <section className={styles.card}><h2>Sealed Gauntlet auction</h2><p>Available FAAB: {data.ownRoster.faabRemaining}. Only your own bid is visible.</p><label>FAAB bid<input type="number" min={1} max={data.ownRoster.faabRemaining} value={bid} onChange={e => setBid(e.target.value)} /></label><button disabled={busy || !bid} onClick={() => action('/operations', { action: 'auction_bid', amount: Number(bid) })}>Submit sealed bid</button>{data.ownRoster.ownBid && <p>Your bid: {data.ownRoster.ownBid.amount} · {data.ownRoster.ownBid.status}</p>}</section>}
-      {isCommissioner && <details className={styles.card}>
+       {isCommissioner && <details id="sg-commissioner" className={styles.card}>
         <summary className="min-h-11 cursor-pointer content-center font-semibold">
           {es ? 'Herramientas del comisionado' : 'Commissioner tools'}
         </summary>
         <SurvivorGuillotineCommissionerPanel leagueId={leagueId} />
         <h2>{es ? 'Calendario y operaciones' : 'Calendar and operations'}</h2>
+        <div className={styles.controls}>
+          <h3>Tribe names</h3>
+          {[...new Set([...Array.from({ length: data.season.config.tribeCount }, (_, index) => `tribe-${index}`), ...data.season.tribes.map(member => member.tribeId)])].map(id =>
+            <label key={id}>{sgTribeArt(id).name}<input maxLength={32} placeholder={sgTribeArt(id).name} value={tribeNameEdits[id] ?? data.season.config.tribeNames?.[id] ?? ''}
+              onChange={event => setTribeNameEdits(edits => ({ ...edits, [id]: event.target.value }))} /></label>)}
+          <button disabled={busy || !Object.keys(tribeNameEdits).length} onClick={() => action('/operations', {
+            action: 'name_tribes', revision: data.season.revision, tribeNames: { ...data.season.config.tribeNames, ...tribeNameEdits },
+          })}>Save tribe names</button>
+        </div>
         <p>{es
           ? 'Define las fechas de puntuación. Las semanas con recompensas son privadas.'
           : 'Set scoring dates. Reward weeks are private.'}</p>
         {season?.currentPeriod === 0 && season.config.tribeFormation === 'captain_draft' && !captainDraft && <div className={styles.controls}><h3>Start captain draft</h3>{Array.from({ length: season.config.tribeCount }, (_, i) => <label key={i}>Tribe {i + 1} draft leader<select value={captainChoices[`tribe-${i}`] ?? ''} onChange={e => setCaptainChoices(v => ({ ...v, [`tribe-${i}`]: e.target.value }))}><option value="">Choose leader</option>{alive.map(t => <option key={t.legacyRosterId} value={t.legacyRosterId!}>{t.teamName}</option>)}</select></label>)}<label>Draft deadline<input type="datetime-local" value={captainDeadline} onChange={e => setCaptainDeadline(e.target.value)} /></label><button disabled={busy || Array.from({ length: season.config.tribeCount }, (_, i) => !captainChoices[`tribe-${i}`]).some(Boolean)} onClick={() => action('/operations', { action: 'start_captain_draft', captainRosterIds: Array.from({ length: season.config.tribeCount }, (_, i) => captainChoices[`tribe-${i}`]), deadlineAt: captainDeadline ? new Date(captainDeadline).toISOString() : null })}>Open captain draft</button></div>}
-        {season?.currentPeriod === 0 && <div className={styles.controls}><h3>Form starting tribes</h3>{data.teams.filter(t => t.legacyRosterId).map(t => <label key={t.legacyRosterId}>{t.teamName}<select value={tribeDraft[t.legacyRosterId!] ?? ''} onChange={e => setTribeDraft(v => ({ ...v, [t.legacyRosterId!]: e.target.value }))}>{Array.from({ length: season.config.tribeCount }, (_, i) => <option key={i} value={`tribe-${i}`}>Tribe {i + 1}</option>)}</select></label>)}
+        {season?.currentPeriod === 0 && <div className={styles.controls}><h3>Form starting tribes</h3>{data.teams.filter(t => t.legacyRosterId).map(t => <label key={t.legacyRosterId}>{t.teamName}<select value={tribeDraft[t.legacyRosterId!] ?? ''} onChange={e => setTribeDraft(v => ({ ...v, [t.legacyRosterId!]: e.target.value }))}>{Array.from({ length: season.config.tribeCount }, (_, i) => <option key={i} value={`tribe-${i}`}>{tribeName(`tribe-${i}`)}</option>)}</select></label>)}
           <label>Captain vote deadline<input type="datetime-local" value={captainDeadline} onChange={e => setCaptainDeadline(e.target.value)} /></label><button disabled={busy} onClick={() => action('/operations', { action: 'set_tribes', members: Object.entries(tribeDraft).map(([rosterId, tribeId]) => ({ rosterId, tribeId })), deadlineAt: captainDeadline ? new Date(captainDeadline).toISOString() : null })}>Save tribes & open captain vote</button></div>}
         {resetPeriods.length > 0 && <div className={styles.controls}><h3>Shuffle / Gauntlet draft</h3>{resetPeriods.some(p => season!.config.shufflePeriods.includes(p.period)) && <button disabled={busy} onClick={() => action('/operations', { action: 'shuffle_tribes' })}>Randomly shuffle tribes & open captain vote</button>}{resetPeriods.some(p => p.mode === 'gauntlet') && captainDraft?.phase !== 'gauntlet' && <><p>Open the captain-led Gauntlet draft. Leave captain choices blank to use the prior period’s top two scorers; resolve a true captain tie here.</p>{['gauntlet-1', 'gauntlet-2'].map(id => <label key={id}>{id} captain override / tie choice<select value={captainChoices[id] ?? ''} onChange={e => setCaptainChoices(v => ({ ...v, [id]: e.target.value }))}><option value="">Use score order</option>{alive.map(t => <option key={t.legacyRosterId} value={t.legacyRosterId!}>{t.teamName}</option>)}</select></label>)}<button disabled={busy} onClick={() => action('/operations', { action: 'start_gauntlet_draft', captainRosterIds: ['gauntlet-1', 'gauntlet-2'].map(id => captainChoices[id]).filter(Boolean), deadlineAt: captainDeadline ? new Date(captainDeadline).toISOString() : null })}>Open Gauntlet captain draft</button></>}<label>Upcoming reset<select value={retribePeriod} onChange={e => setRetribePeriod(Number(e.target.value))}><option value={0}>Choose period</option>{resetPeriods.map(p => <option key={p.period} value={p.period}>Period {p.period} · {SG_MODE_LABELS[p.mode]}</option>)}</select></label>
           {retribePeriod > 0 && <>{alive.map(t => <label key={t.legacyRosterId}>{t.teamName}<select value={retribeDraft[t.legacyRosterId!] ?? ''} onChange={e => setRetribeDraft(v => ({ ...v, [t.legacyRosterId!]: e.target.value }))}><option value="">Assign tribe</option>{Array.from({ length: schedule.find(p => p.period === retribePeriod)?.mode === 'gauntlet' ? 2 : season!.config.tribeCount }, (_, i) => <option key={i} value={schedule.find(p => p.period === retribePeriod)?.mode === 'gauntlet' ? `gauntlet-${i + 1}` : `tribe-${i}`}>Tribe {i + 1}</option>)}</select></label>)}{[...new Set(Object.values(retribeDraft).filter(Boolean))].map(id => <label key={id}>{id} captain<select value={retribeCaptains[id] ?? ''} onChange={e => setRetribeCaptains(v => ({ ...v, [id]: e.target.value }))}><option value="">Use league default / prior captain</option>{Object.entries(retribeDraft).filter(([, tribe]) => tribe === id).map(([rosterId]) => <option key={rosterId} value={rosterId}>{names.get(rosterId)}</option>)}</select></label>)}<button disabled={busy || alive.some(t => !retribeDraft[t.legacyRosterId!])} onClick={() => { setCalendar(v => ({ ...v, [retribePeriod]: { ...v[retribePeriod], ceremonyAt: v[retribePeriod]?.ceremonyAt ?? '', tribes: Object.entries(retribeDraft).map(([rosterId, tribeId]) => ({ rosterId, tribeId, captain: retribeCaptains[tribeId] === rosterId })) } })); setNotice('Assignments added to the calendar. Save the calendar to publish them.') }}>Use assignments for this reset</button></>}</div>}

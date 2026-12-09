@@ -113,6 +113,9 @@ export async function GET(req: NextRequest) {
   })
   const tribes = await prisma.survivorTribe.findMany({ where: { leagueId }, include: { members: true } })
   const players = await prisma.survivorPlayer.findMany({ where: { leagueId } })
+  const activePlayersByRoster = new Map(players.filter(player =>
+    player.redraftRosterId && ['active', 'immune', 'finalist'].includes(player.playerState),
+  ).map(player => [player.redraftRosterId, player]))
   const council = await prisma.survivorTribalCouncil.findFirst({
     where: { leagueId, status: { in: ['scheduled', 'voting_open', 'voting_closed', 'closed', 'revealing', 'revealed', 'tie_pending'] } },
     orderBy: [{ week: 'desc' }, { councilNumber: 'desc' }],
@@ -148,7 +151,10 @@ export async function GET(req: NextRequest) {
     visualThemeId: readSurvivorVisualThemeId((await prisma.survivorLeagueConfig.findUnique({ where: { leagueId }, select: { engineSpecV2: true } }))?.engineSpecV2, leagueId),
     tribes: tribes.map((tribe: (typeof tribes)[number]) => {
       const emblem = resolveTribeEmblem(tribe, String(league?.sport ?? 'NFL'))
-      return { ...tribe, emoji: extractLeadingTribeIcon(tribe.name), logoUrl: emblem.crestUrl, markUrl: emblem.markUrl, mascot: emblem.mascot }
+      const leaderRosterId = tribe.members.find(member => member.isLeader)?.rosterId
+      const leader = leaderRosterId ? activePlayersByRoster.get(leaderRosterId) : null
+      return { ...tribe, leaderUserId: leader?.tribeId === tribe.id ? leader.userId : null,
+        emoji: extractLeadingTribeIcon(tribe.name), logoUrl: emblem.crestUrl, markUrl: emblem.markUrl, mascot: emblem.mascot }
     }),
     players: access.decisions.canSeeHiddenIdolAssignments
       ? players.map(p => (canSeeExile ? p : { ...p, playerState: exileSafePlayerState(p.playerState, false) }))

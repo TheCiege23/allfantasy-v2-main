@@ -62,6 +62,7 @@ function SurvivorAppShellInner({
   const exileHot = Boolean(ctx.season?.exileStatus?.isActive && ctx.playerState === 'exile')
   const challengeHot = ctx.season?.currentChallenge?.status === 'open'
 
+  const showIdolVault = ctx.playerState === 'active' || ctx.playerState === 'immune'
   const showExileTab =
     ctx.playerState === 'exile' || ctx.isCommissioner || ctx.leaguePhase === 'merge'
   const showJuryTab =
@@ -100,6 +101,7 @@ function SurvivorAppShellInner({
       home: false,
     },
     { href: `${base}/challenges`, label: 'Challenges', icon: '⚡', show: true, dot: challengeHot, home: false },
+    { href: `${base}/idols`, label: 'Idol vault', icon: '◈', show: showIdolVault, dot: false, home: false },
     { href: `${base}/chat`, label: 'Chat', icon: '💬', show: true, dot: false, home: false },
     { href: `${base}/chimmy`, label: '@Chimmy', icon: '🤖', show: true, dot: false, home: false },
     { href: `${base}/tribal`, label: 'Tribal', icon: '🗳', show: true, dot: tribalHot, home: false },
@@ -329,6 +331,7 @@ function SurvivorAppShellInner({
               >
                 🤖 @Chimmy
               </Link>
+              {showIdolVault && <Link href={`${base}/idols`} className="rounded-xl border border-white/10 px-4 py-3 text-[14px]" onClick={() => setMoreOpen(false)}>◈ Idol vault</Link>}
               {showJuryTab ? (
                 <Link
                   href={`${base}/jury`}
@@ -354,7 +357,7 @@ function SurvivorAppShellInner({
               </Link>
               {ctx.isCommissioner ? (
                 <Link
-                  href={`/league/${leagueId}`}
+                  href={`${base}/commissioner`}
                   className="rounded-xl border border-amber-500/25 px-4 py-3 text-[14px] text-amber-100"
                   onClick={() => setMoreOpen(false)}
                 >

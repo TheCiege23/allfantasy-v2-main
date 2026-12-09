@@ -77,15 +77,15 @@ function tribeIndex(tribeId: string): number {
   return tribeId.startsWith('gauntlet-') ? Math.max(0, n - 1) : n
 }
 
-export function sgTribeArt(tribeId: string): SGTribeArt {
+export function sgTribeArt(tribeId: string, names?: Record<string, string>): SGTribeArt {
   if (tribeId === 'merged') {
-    return { tribeId, name: 'Ember', buffSrc: `${SG_ART}/buff-ember.svg`, symbolSrc: `${SG_ART}/tribes/sym-flame.svg`, color: HEX.orange }
+    return { tribeId, name: names?.[tribeId] || 'Ember', buffSrc: `${SG_ART}/buff-ember.svg`, symbolSrc: `${SG_ART}/tribes/sym-flame.svg`, color: HEX.orange }
   }
   const i = tribeIndex(tribeId) % ISLAND_WORDS.length
   const color = BUFF_COLORS[i]
   return {
     tribeId,
-    name: ISLAND_WORDS[i],
+    name: names?.[tribeId] || (/^(tribe|gauntlet)-\d+$/.test(tribeId) ? ISLAND_WORDS[i] : tribeId || 'Unassigned'),
     buffSrc: `${SG_ART}/tribes/buff-${color}.svg`,
     symbolSrc: `${SG_ART}/tribes/sym-${SYMBOLS[i]}.svg`,
     color: HEX[color],
@@ -101,7 +101,7 @@ export function sgPhase(config: SGConfig, currentPeriod: number, status: string)
   if (!currentPeriod) return { phase: 'setup', mode: null, label: 'Season setup' }
   const row = buildSGSchedule(config).periods.find((p) => p.period === currentPeriod)
   if (!row) return { phase: 'setup', mode: null, label: 'Season setup' }
-  const phase: SGPhase = row.mode === 'match_play' || row.mode === 'tribe_champion' ? 'tribal'
+  const phase: SGPhase = ['match_play', 'tribe_champion', 'tribe_score'].includes(row.mode) ? 'tribal'
     : row.mode === 'gauntlet' ? 'gauntlet' : row.mode === 'merged' ? 'merged'
       : row.mode === 'final_three' ? 'finale' : 'off'
   return { phase, mode: row.mode, label: SG_MODE_LABELS[row.mode] }
@@ -145,10 +145,14 @@ export function buildTribeRace(input: SGVisualInput): SGRace {
         you: m.rosterId === input.ownRosterId,
       }))
       .sort((a, b) => (b.points ?? -Infinity) - (a.points ?? -Infinity))
-    const totalPoints = round1(members.reduce((s, m) => s + (m.points ?? 0), 0))
+    const sum = members.reduce((s, m) => s + (m.points ?? 0), 0)
+    const totalPoints = round1(sum)
     let metric: number | null = null
     let metricLabel = 'Tribe points'
-    if (mode === 'match_play') {
+    if (mode === 'tribe_score') {
+      metricLabel = 'Average tribe score'
+      metric = members.length && members.every(member => member.points !== null) ? sum / members.length : null
+    } else if (mode === 'match_play') {
       metricLabel = 'Matchup wins'
       metric = 0
       for (const mu of state?.matchups ?? []) {
@@ -162,7 +166,7 @@ export function buildTribeRace(input: SGVisualInput): SGRace {
       const champ = (state?.champions ?? []).find((id) => season.tribes.find((m) => m.rosterId === id)?.tribeId === tribeId)
       metric = champ && pts.has(champ) ? pts.get(champ)! : null
     }
-    return { ...sgTribeArt(tribeId), members, totalPoints, metric, metricLabel, standing: 'pending' }
+    return { ...sgTribeArt(tribeId, season.config.tribeNames), members, totalPoints, metric, metricLabel, standing: 'pending' }
   })
 
   let projectedImmuneTribeId: string | null = null
@@ -174,12 +178,14 @@ export function buildTribeRace(input: SGVisualInput): SGRace {
   }
 
   const summary = phase === 'tribal'
-    ? mode === 'match_play'
+    ? mode === 'tribe_score'
+      ? 'The tribe with the highest average fantasy score earns immunity. The lowest eligible scores are on the chop line.'
+      : mode === 'match_play'
       ? projectedImmuneTribeId
-        ? `${sgTribeArt(projectedImmuneTribeId).name} leads on matchup wins. If it ends like this, the lowest score outside ${sgTribeArt(projectedImmuneTribeId).name} is chopped.`
+        ? `${sgTribeArt(projectedImmuneTribeId, season.config.tribeNames).name} leads on matchup wins. If it ends like this, the lowest score outside ${sgTribeArt(projectedImmuneTribeId, season.config.tribeNames).name} is chopped.`
         : 'Most matchup wins earns tribe immunity. A tie goes against the tribe holding the lowest weekly score.'
       : projectedImmuneTribeId
-        ? `${sgTribeArt(projectedImmuneTribeId).name}'s champion is ahead. If it ends like this, the lowest score outside ${sgTribeArt(projectedImmuneTribeId).name} is chopped.`
+        ? `${sgTribeArt(projectedImmuneTribeId, season.config.tribeNames).name}'s champion is ahead. If it ends like this, the lowest score outside ${sgTribeArt(projectedImmuneTribeId, season.config.tribeNames).name} is chopped.`
         : 'The highest-scoring tribe champion earns immunity for the whole tribe.'
     : phase === 'gauntlet'
       ? 'Gauntlet: two tribes, two chops. No tribe immunity unless the league turned it on.'
@@ -214,10 +220,11 @@ export function buildChopLine(input: SGVisualInput, race: SGRace = buildTribeRac
   }
   const eligible = [...alive].filter((id) => pts.has(id) && (phase !== 'tribal' || !race.projectedImmuneTribeId || tribeOf.get(id) !== race.projectedImmuneTribeId))
   const perTribe = phase === 'gauntlet' && season.config.gauntletElimination === 'per_tribe' && !season.config.gauntletTribeImmunity
-  const chopsPerGroup = phase === 'gauntlet' && !perTribe ? 2 : 1
+  const scheduledChops = buildSGSchedule(season.config).periods.find(row => row.period === season.currentPeriod)?.chops ?? 1
+  const chopsPerGroup = perTribe ? 1 : scheduledChops
   const buckets: { label: string; ids: string[] }[] = perTribe
-    ? [...new Set(eligible.map((id) => tribeOf.get(id) ?? ''))].map((t) => ({ label: `Inside ${sgTribeArt(t).name}`, ids: eligible.filter((id) => tribeOf.get(id) === t) }))
-    : [{ label: phase === 'merged' ? 'Whole field' : race.projectedImmuneTribeId ? `Outside ${sgTribeArt(race.projectedImmuneTribeId).name}` : 'Every tribe', ids: eligible }]
+    ? [...new Set(eligible.map((id) => tribeOf.get(id) ?? ''))].map((t) => ({ label: `Inside ${sgTribeArt(t, season.config.tribeNames).name}`, ids: eligible.filter((id) => tribeOf.get(id) === t) }))
+    : [{ label: phase === 'merged' ? 'Whole field' : race.projectedImmuneTribeId ? `Outside ${sgTribeArt(race.projectedImmuneTribeId, season.config.tribeNames).name}` : 'Every tribe', ids: eligible }]
   const groups = buckets.map(({ label, ids }) => {
     const sorted = ids.map((id) => ({ id, p: pts.get(id)! })).sort((a, b) => a.p - b.p)
     const bladeAt = sorted[Math.min(chopsPerGroup, sorted.length) - 1]?.p ?? 0
@@ -268,13 +275,13 @@ export function buildIdolVault(input: SGVisualInput): { mine: SGVaultIdol[]; rev
 type SGCeremonyStep = { key: 'race' | 'idols' | 'chop' | 'torch' | 'release'; title: string; detail: string; art: string }
 
 /** The five-beat ceremony for a completed (or host-revealed) period, from the engine's own record. */
-export function buildCeremony(period: string, row: SGVisualHistoryRow, teams: SGVisualTeam[]): SGCeremonyStep[] {
+export function buildCeremony(period: string, row: SGVisualHistoryRow, teams: SGVisualTeam[], tribeNames?: Record<string, string>): SGCeremonyStep[] {
   const names = teamNames(teams)
   const n = (ids: string[]) => ids.map((id) => names.get(id) ?? 'A manager').join(', ')
   const played = row.protectedTeamIds ?? []
   const steps: SGCeremonyStep[] = [
     { key: 'race', title: 'Race final', art: `${SG_ART}/guillotine.svg`,
-      detail: row.immuneTribeId ? `${sgTribeArt(row.immuneTribeId).name} won immunity in period ${period}.` : `Period ${period}: no tribe immunity.` },
+      detail: row.immuneTribeId ? `${sgTribeArt(row.immuneTribeId, tribeNames).name} won immunity in period ${period}.` : `Period ${period}: no tribe immunity.` },
     { key: 'idols', title: 'Idols revealed', art: `${SG_ART}/idol-block.svg`,
       detail: played.length ? `Immunity played for ${n(played)}.${row.savedTeamIds.length ? ` The blade passed over ${n(row.savedTeamIds)}.` : ' The blade never reached them.'}` : 'No immunity idol was played.' },
   ]
@@ -304,7 +311,7 @@ export function buildTimeline(input: SGVisualInput): SGTimelineEntry[] {
       period: Number(p), mode: SG_MODE_LABELS[r.mode as SGMode] ?? r.mode,
       chopped: r.choppedTeamIds.map((id) => names.get(id) ?? 'A manager'),
       saved: r.savedTeamIds.map((id) => names.get(id) ?? 'A manager'),
-      immuneTribe: r.immuneTribeId ? sgTribeArt(r.immuneTribeId).name : null,
+      immuneTribe: r.immuneTribeId ? sgTribeArt(r.immuneTribeId, input.season.config.tribeNames).name : null,
     }))
     .sort((a, b) => a.period - b.period)
 }

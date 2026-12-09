@@ -1,0 +1,30 @@
+.boards { display: grid; gap: 24px; margin-block: 24px; }
+.board { display: grid; gap: 16px; padding: clamp(16px, 3vw, 24px); border: 1px solid #574431; border-radius: 18px; background: #161815; color: #f6ebd6; scroll-margin-top: 76px; }
+.heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.heading label { display: grid; gap: 4px; font-size: .8rem; }
+.heading select { max-width: 100%; min-height: 44px; padding-inline: 12px; border: 1px solid #8e7553; border-radius: 8px; color: inherit; background: #2e271e; }
+.kicker { color: #ecc58c; text-transform: uppercase; letter-spacing: .12em; font-size: .73rem; font-weight: 750; }
+.board h2 { color: #f8ebd5; font-size: clamp(1.35rem, 3vw, 2rem); font-weight: 800; line-height: 1.15; }
+.board h3 { color: #f6d09c; font-size: 1.1rem; font-weight: 750; }
+.board p { color: #d2c7b3; line-height: 1.5; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 14px; }
+.tribe { min-width: 0; display: grid; align-content: start; gap: 10px; padding: 15px; border: 1px solid #4f4333; border-radius: 12px; background: #201f1a; }
+.tribeTitle { display: flex; gap: 12px; align-items: center; }
+.tribeTitle img { flex: 0 0 56px; object-fit: contain; }
+.rosters, .stages { display: grid; list-style: none; padding: 0; margin: 0; gap: 6px; }
+.rosters li, .stages li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; align-items: center; border-radius: 7px; background: #302a20; padding: 8px 10px; overflow-wrap: anywhere; }
+.rosters small { display: block; color: #d8c5a8; }
+.stages span, .stages time { font-size: .85rem; }
+.stages time { flex-basis: 100%; color: #efd1a1; }
+.badge { flex-shrink: 0; border: 1px solid #765c38; border-radius: 100px; padding: 2px 8px; color: #f6d6a2; font-size: .75rem; }
+.board .muted { color: #cabda7; font-size: .83rem; }
+.reserve summary { cursor: pointer; min-height: 44px; align-content: center; }
+.textLink { justify-self: start; text-decoration: underline; text-underline-offset: 4px; }
+.rundown { display: grid; align-content: center; gap: 6px; min-height: 162px; padding: 22px; border: 1px solid #655135; border-radius: 14px; background: linear-gradient(90deg,#17160ff2,#241816c4 58%,#24181660),url('/survivor/scenes/volcano.svg') center 50%/cover; }
+.rundown h3 { color: #fff0da; font-size: clamp(1.4rem, 4vw, 2.2rem); }
+:global(html[data-mode='light']) .board { color: #231a13; background: #fff9ed; border-color: #dab78c; }
+:global(html[data-mode='light']) .board :is(h2,h3,p,.kicker,.badge,small,time) { color: #492918; }
+:global(html[data-mode='light']) .tribe { background: #fff4df; border-color: #ddba8d; }
+:global(html[data-mode='light']) .rosters li, :global(html[data-mode='light']) .stages li { background: #f9e7ca; }
+:global(html[data-mode='light']) .heading select { color: #2e2114; background: #fff8ec; }
+:global(html[data-mode='light']) .rundown :is(h3,p,.kicker) { color: #fff0da; }
