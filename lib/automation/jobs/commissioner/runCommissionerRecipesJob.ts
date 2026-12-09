@@ -38,6 +38,7 @@ import type { AutomationResult } from '@/lib/automation/types'
 import { getBoolean } from '@/lib/feature-toggle'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { prisma } from '@/lib/prisma'
+import { competitionStatus, competitionStatusSelect } from '@/lib/league/competitionStatus'
 import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
 import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import { readActivityWindow, readManagerActivity } from '@/lib/league-history/leagueWarehouseReads'
@@ -95,8 +96,6 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
       platform: true,
       sport: true,
       status: true,
-      season: true,
-      settings: true,
       starters: true,
       lastSyncedAt: true,
       bestBallMode: true,
@@ -108,12 +107,15 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
       lockAllMoves: true,
       bbWaiversEnabled: true,
       bbFaEnabled: true,
+      ...competitionStatusSelect,
     },
   })
   if (!league?.userId) return null
   // A stored lineup has no empty-slot marker; holes are counted against the league's rules.
   const requiredStarters = readRequiredStarterCount(league)
-  const rules = commissionerActivityRules(league)
+  const activityRules = commissionerActivityRules(league)
+  const rules = competitionStatus(league).suppressed
+    ? { ...activityRules, inactivityExpected: false, lineupsExpected: false } : activityRules
 
   const sport = String(league.sport ?? 'NFL')
   const native = resolveWriteAuthority(league) === 'NATIVE'

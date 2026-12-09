@@ -27,7 +27,13 @@ describe('Zombie league detection', () => {
   it('recognizes a config-backed Zombie league', async () => {
     db.zombieLeagueConfig.findUnique.mockResolvedValue({ id: 'config-1' })
     await expect(isZombieLeague('league-1')).resolves.toBe(true)
-    expect(db.zombieLeague.findUnique).not.toHaveBeenCalled()
+    expect(db.league.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('keeps a tracker-only imported Zombie league out of native gameplay', async () => {
+    db.zombieLeague.findUnique.mockResolvedValue({ id: 'zombie-external', status: 'external' })
+    db.zombieLeagueConfig.findUnique.mockResolvedValue({ id: 'config-previous' })
+    await expect(isZombieLeague('league-1')).resolves.toBe(false)
   })
 
   it('does not classify an unrelated league as Zombie', async () => {

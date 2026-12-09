@@ -19,6 +19,7 @@ import {
   unownedTeamNames,
 } from './commissioner/activity'
 import { readMemberActivityInputs } from './commissioner/memberActivityReads'
+import { competitionStatus, competitionStatusSelect } from '@/lib/league/competitionStatus'
 import { buildInactiveLadder, ladderApplies, type LadderEntry, type LadderLeague } from './commissioner/inactiveLadder'
 
 /**
@@ -127,9 +128,8 @@ type LeagueRow = {
   lifecycleState: string | null
   lastSyncedAt: Date | null
   syncStatus: string | null
-  season?: number | null
   createdAt?: Date | null
-}
+} & Parameters<typeof competitionStatus>[0]
 
 function worstOf(cards: TaskCard[]): TaskCard['severity'] | null {
   return cards.reduce<TaskCard['severity'] | null>(
@@ -200,7 +200,7 @@ export async function getCommissionerOverview(input: {
               lifecycleState: true,
               lastSyncedAt: true,
               syncStatus: true,
-              season: true,
+              ...competitionStatusSelect,
               createdAt: true,
             },
           }) as Promise<LeagueRow[]>,
@@ -339,7 +339,7 @@ export async function getCommissionerOverview(input: {
      * season — while the ladder, on the same leagues, correctly said nobody was on it. Unowned seats
      * still count: a team with nobody in it needs filling before the draft too.
      */
-    const inSeason = ladderApplies(b.row)
+    const inSeason = (ladderApplies(b.row) && !competitionStatus(b.row).suppressed)
     const flag = abandonedTeamsFlag({
       managers: inSeason && members && members.available ? members.data.rows : null,
       activityReason: !inSeason ? OFF_SEASON_REASON : members && !members.available ? members.reason : null,
@@ -408,7 +408,7 @@ export async function getCommissionerOverview(input: {
    */
   const ladderInput: LadderLeague[] = shown.flatMap((b, i) => {
     const members = activity[i]
-    if (!members || !members.available || !ladderApplies(b.row)) return []
+    if (!members || !members.available || !(ladderApplies(b.row) && !competitionStatus(b.row).suppressed)) return []
     const id = encodeURIComponent(b.row.id)
     return [
       {
@@ -461,8 +461,8 @@ export async function getCommissionerOverview(input: {
 
   // ── Hero numbers ──────────────────────────────────────────────────────────
   // In-season leagues only — the ladder's set. An off-season league's quiet managers are not inactive.
-  const inactive = activity.reduce((sum, a, i) => sum + (a && a.available && ladderApplies(shown[i]!.row) ? a.data.inactive : 0), 0)
-  const checked = activity.filter((a, i) => a && a.available && ladderApplies(shown[i]!.row)).length
+  const inactive = activity.reduce((sum, a, i) => sum + (a && a.available && (ladderApplies(shown[i]!.row) && !competitionStatus(shown[i]!.row).suppressed) ? a.data.inactive : 0), 0)
+  const checked = activity.filter((a, i) => a && a.available && (ladderApplies(shown[i]!.row) && !competitionStatus(shown[i]!.row).suppressed)).length
   const trades = rows.reduce((sum, r) => sum + (signals.byLeague.get(r.id)?.tradesAwaitingReview ?? 0), 0)
   const neverSynced = staleLeagues.filter((b) => b.neverSynced).length
   const staleOnly = staleLeagues.length - neverSynced

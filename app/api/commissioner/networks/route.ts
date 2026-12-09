@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { competitionStatus, competitionStatusSelect, taskAllowedAfterCompetition } from '@/lib/league/competitionStatus'
 import { prisma } from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
@@ -35,7 +36,7 @@ export async function GET() {
   if (!ownerUserId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const [ownedLeagues, networks] = await Promise.all([
-    prisma.league.findMany({ where: { userId: ownerUserId }, select: { id: true, name: true, sport: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.league.findMany({ where: { userId: ownerUserId }, select: { id: true, name: true, sport: true, ...competitionStatusSelect }, orderBy: { createdAt: 'desc' } }),
     prisma.commissionerNetwork.findMany({ where: { ownerUserId }, include: { members: { orderBy: { createdAt: 'asc' } } }, orderBy: { createdAt: 'desc' } }),
   ])
   const leagueById = new Map(ownedLeagues.map((league) => [league.id, league]))
@@ -43,7 +44,7 @@ export async function GET() {
   const [tasks, history] = validIds.length ? await Promise.all([
     prisma.commissionerWorkspaceTask.findMany({
       where: { leagueId: { in: validIds }, status: { in: ['open', 'snoozed'] } },
-      select: { id: true, leagueId: true, title: true, priority: true, status: true, createdAt: true },
+      select: { id: true, leagueId: true, title: true, priority: true, status: true, createdAt: true, sourceKey: true },
       orderBy: { createdAt: 'desc' }, take: 200,
     }),
     prisma.auditFeedEntry.findMany({
@@ -53,15 +54,17 @@ export async function GET() {
     }),
   ]) : [[], []]
 
+  const closed = new Set(ownedLeagues.filter(league => competitionStatus(league).suppressed).map(league => league.id))
+  const basic = (league: typeof ownedLeagues[number]) => ({ id: league.id, name: league.name, sport: league.sport })
   return NextResponse.json({
-    eligibleLeagues: ownedLeagues,
+    eligibleLeagues: ownedLeagues.map(basic),
     networks: networks.map((network) => {
       const members = network.members.filter((member) => leagueById.has(member.leagueId))
-        .map((member) => ({ ...member, league: leagueById.get(member.leagueId) }))
+        .map((member) => ({ ...member, league: basic(leagueById.get(member.leagueId)!) }))
       const ids = new Set(members.map((member) => member.leagueId))
       return {
         id: network.id, name: network.name, ownerUserId: network.ownerUserId, members,
-        queue: tasks.filter((task) => ids.has(task.leagueId)).slice(0, 25),
+        queue: tasks.filter(task => ids.has(task.leagueId) && (!closed.has(task.leagueId) || taskAllowedAfterCompetition(task.sourceKey))).slice(0, 25),
         history: history.filter((event) => event.leagueId && ids.has(event.leagueId)).slice(0, 25),
       }
     }),

@@ -33,9 +33,10 @@ export async function resolveZombieUniverseAccess(universeId: string, userId: st
   const leagueIds = universe.leagues.map((league) => league.leagueId)
   if (leagueIds.length === 0) return { exists: true, isOwner: false, isMember: false }
 
-  const [commissioned, roster] = await Promise.all([
+  const [commissioned, roster, claimedTeam] = await Promise.all([
     prisma.league.findFirst({ where: { id: { in: leagueIds }, userId }, select: { id: true } }),
     prisma.roster.findFirst({ where: { leagueId: { in: leagueIds }, platformUserId: userId }, select: { id: true } }),
+    prisma.leagueTeam.findFirst({ where: { leagueId: { in: leagueIds }, claimedByUserId: userId }, select: { id: true } }),
   ])
-  return { exists: true, isOwner: false, isMember: commissioned != null || roster != null }
+  return { exists: true, isOwner: false, isMember: commissioned != null || roster != null || claimedTeam != null }
 }

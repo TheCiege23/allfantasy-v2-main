@@ -18,6 +18,7 @@ import '@/components/core-app/af-core.css'
 import '@/components/league/league-workspace.css'
 import '@/components/league/league-type-skin.css'
 import { LeagueTypeHero } from '@/components/league/LeagueTypeHero'
+import { CompetitionTracker } from '@/components/league/CompetitionTracker'
 import { LeagueActivityTab } from '@/components/league/LeagueActivityTab'
 import { LeaguePlayerNewsTab } from '@/components/league/LeaguePlayerNewsTab'
 import { redraftSkinSport, resolveLeagueSkin } from '@/lib/league/leagueTypeSkin'
@@ -367,6 +368,7 @@ export type LeagueShellProps = {
    * our snapshot uuid. Omitted (undefined) → `league.platformLeagueId`, as before.
    */
   sourceLinkLeagueId?: string | null
+  competitionTrackerEnabled?: boolean
   userId: string
   userName: string
   userImage?: string | null
@@ -406,6 +408,7 @@ export function LeagueShell({
   allLeagues,
   leagueRail = null,
   sourceLinkLeagueId,
+  competitionTrackerEnabled = false,
   userId,
   userName,
   userImage = null,
@@ -781,10 +784,11 @@ export function LeagueShell({
   ])
   const historyRequested = (searchParams?.get('view') ?? searchParams?.get('tab'))?.trim().toLowerCase() === 'history'
   const tabDefs = useMemo(() => {
-    const tabs = withoutClosedTradeTabs(allTabDefs, bestBallNoTrades)
+    const tabs = [...withoutClosedTradeTabs(allTabDefs, bestBallNoTrades)]
+    if (competitionTrackerEnabled && !tabs.some(tab => tab.id === 'tracker')) tabs.push({ id: 'tracker', label: 'Tracker' })
     if (!historyRequested || tabs.some((tab) => tab.id === 'history')) return tabs
     return [...tabs, { id: 'history', label: 'History' }]
-  }, [allTabDefs, bestBallNoTrades, historyRequested])
+  }, [allTabDefs, bestBallNoTrades, historyRequested, competitionTrackerEnabled])
   const tabIdSet = useMemo(() => new Set(tabDefs.map((tab) => tab.id)), [tabDefs])
   const nativeEntryTab = nativeWorkspace ? nativeLeagueLandingTab(tabDefs, nativeDraftDone, keeperSelectionOpen) : null
   const defaultTab = nativeEntryTab ?? tabDefs[0]?.id ?? 'draft'
@@ -1043,6 +1047,7 @@ export function LeagueShell({
       live_intel: 'draft_intel',
       legacy: 'legacy',
       history: 'history',
+      tracker: 'tracker',
       activity: 'activity',
       news: 'news',
       league_chat: 'league_chat',
@@ -2969,6 +2974,8 @@ function LeagueTabRouter({
       return <SurvivorLeagueDeepLinkPanel leagueId={leagueId} tabId="survivor_jury" />
     case 'survivor_command':
       return <SurvivorLeagueDeepLinkPanel leagueId={leagueId} tabId="survivor_command" />
+    case 'tracker':
+      return <CompetitionTracker key={leagueId} leagueId={leagueId} />
     case 'zombie':
       return <ZombieHome leagueId={leagueId} />
     case 'big_brother':

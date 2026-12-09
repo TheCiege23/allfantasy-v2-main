@@ -27,6 +27,7 @@ import {
 } from '@/lib/dashboard/runtime-issues'
 import { isAppRouterRedirectError } from '@/lib/next/is-app-router-redirect-error'
 import { resolveBracketPoolRedirectUrl } from '@/lib/league/bracketPoolGuard'
+import { competitionStatus, competitionStatusSelect } from '@/lib/league/competitionStatus'
 import { LeagueShellClient } from './LeagueShellClient'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { getRailMatchups } from '@/lib/core-app/railMatchups'
@@ -547,11 +548,14 @@ export default async function LeaguePage(
         : null
       const dispersalDraftInProgress = activeDispersal ? { draftId: activeDispersal.id, status: activeDispersal.status } : null
 
+      const competition = await prisma.league.findUnique({ where: { id: leagueId }, select: competitionStatusSelect }).catch(() => null)
+      const showTracker = Boolean((competition && competitionStatus(competition).linked) || isHeadCommissioner)
       return (
         <div className="flex min-h-0 flex-1 flex-col" data-league-id={leagueId}>
           <LeagueDisplayPreferences hidden={readHiddenLeagueSections(userProfile?.notificationPreferences)}>
           <LeagueShellClient
             league={leagueForShell}
+            competitionTrackerEnabled={showTracker}
             userTeam={userTeam}
             isOwner={isOwner}
             isCommissioner={isCommissioner}

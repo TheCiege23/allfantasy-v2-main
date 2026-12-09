@@ -28,17 +28,11 @@ function parseWeaponThresholds(raw: unknown): WeaponThreshold[] | null {
 }
 
 export async function isZombieLeague(leagueId: string): Promise<boolean> {
-  const config = await prisma.zombieLeagueConfig.findUnique({
-    where: { leagueId },
-    select: { id: true },
-  })
+  // A tracker-only link to an outside competition carries no AllFantasy gameplay authority.
+  const linked = await prisma.zombieLeague.findUnique({ where: { leagueId }, select: { id: true, status: true } })
+  if (linked) return linked.status !== 'external'
+  const config = await prisma.zombieLeagueConfig.findUnique({ where: { leagueId }, select: { id: true } })
   if (config) return true
-  // Native Zombie creation can attach the ZombieLeague row before a separate config is upserted.
-  const nativeLeague = await prisma.zombieLeague.findUnique({
-    where: { leagueId },
-    select: { id: true },
-  })
-  if (nativeLeague) return true
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: { leagueVariant: true },
@@ -81,7 +75,8 @@ export async function getZombieLeagueConfig(leagueId: string): Promise<ZombieLea
     }
   }
 
-  if (league.leagueVariant !== ZOMBIE_VARIANT && !(await prisma.zombieLeague.findUnique({ where: { leagueId }, select: { id: true } }))) return null
+  const linked = await prisma.zombieLeague.findUnique({ where: { leagueId }, select: { status: true } })
+  if (linked?.status === 'external' || (league.leagueVariant !== ZOMBIE_VARIANT && !linked)) return null
 
   return {
     leagueId: league.id,

@@ -1,3 +1,4 @@
+import { competitionStatus, competitionStatusSelect, taskAllowedAfterCompetition } from '@/lib/league/competitionStatus'
 import { readOperationalTasks } from './operationalTasks'
 import { MANAGER_INACTIVE_AFTER_DAYS } from '@/lib/decision-os/behavioral/manager-intelligence'
 import { readActivityWindow } from '@/lib/league-history/leagueWarehouseReads'
@@ -319,7 +320,16 @@ export function withSilentManagers<T extends { managerName: string; currentCount
  * Every candidate for one league. The reads are the same ones League Analytics already runs, so a
  * task can never disagree with the panel a commissioner would check to verify it.
  */
-export async function detectLeagueTasks(leagueId: string, now = new Date()): Promise<WorkspaceTaskCandidate[]> {
+export async function detectLeagueTasks(leagueId: string, now = new Date(), knownSuppressed?: boolean): Promise<WorkspaceTaskCandidate[]> {
+  const [competition, tasks] = await Promise.all([
+    knownSuppressed == null ? prisma.league.findUnique({ where: { id: leagueId }, select: competitionStatusSelect }).catch(() => null) : null,
+    detectLeagueTaskCandidates(leagueId, now),
+  ])
+  const suppressed = knownSuppressed ?? (competition && competitionStatus(competition).suppressed)
+  return suppressed ? tasks.filter(task => taskAllowedAfterCompetition(task.sourceKey)) : tasks
+}
+
+async function detectLeagueTaskCandidates(leagueId: string, now: Date): Promise<WorkspaceTaskCandidate[]> {
   /*
    * 🛑 THE FEED CHECKS ARE FOR IMPORTED LEAGUES. A league native to AllFantasy has no import feed, so
    * it always holds zero imported events and `detectNeverImported` told its commissioner "connected

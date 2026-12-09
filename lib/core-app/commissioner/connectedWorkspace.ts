@@ -3,6 +3,7 @@ import 'server-only'
 import { commissionerHubHref } from './hubLinks'
 import type { Prisma } from '@prisma/client'
 import { createHash } from 'node:crypto'
+import { competitionStatus, competitionStatusSelect, taskAllowedAfterCompetition } from '@/lib/league/competitionStatus'
 import { prisma } from '@/lib/prisma'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
@@ -102,7 +103,7 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
   const [tournamentMembers, legacyMembers, zombieMembers, sheetMembers] = await Promise.all([
     tournament ? prisma.tournamentLeague.findMany({ where: { tournamentId: tournament.tournamentId }, select: { leagueId: true } }) : [],
     legacy ? prisma.legacyTournamentLeague.findMany({ where: { tournamentId: legacy.tournamentId }, select: { leagueId: true } }) : [],
-    zombie?.universeId ? prisma.zombieLeague.findMany({ where: { universeId: zombie.universeId }, select: { leagueId: true } }) : [],
+    zombie?.universeId ? prisma.zombieLeague.findMany({ where: { universeId: zombie.universeId, season: zombie.season }, select: { leagueId: true } }) : [],
     sheet && here.userId === userId ? prisma.league.findMany({
       where: { settings: { path: [SHEET_KEY], equals: sheet } }, select: { id: true },
     }) : [],
@@ -127,23 +128,25 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
     }))
   }
   const [leagues, tasks] = permitted.size ? await Promise.all([
-    prisma.league.findMany({ where: { id: { in: [...permitted] } }, select: { id: true, name: true, sport: true, platform: true, status: true, lifecycleState: true } }),
+    prisma.league.findMany({ where: { id: { in: [...permitted] } }, select: { id: true, name: true, sport: true, platform: true, status: true, lifecycleState: true, ...competitionStatusSelect } }),
     prisma.commissionerWorkspaceTask.findMany({
       where: { leagueId: { in: [...permitted] }, status: 'open' },
       select: { id: true, leagueId: true, title: true, sourceKey: true, priority: true, dueAt: true },
       orderBy: [{ dueAt: 'asc' }, { createdAt: 'desc' }], take: 125,
     }),
   ]) : [[], []]
+  const closed = new Set(leagues.filter(league => competitionStatus(league).suppressed).map(league => league.id))
+  const actionableTasks = tasks.filter(task => !closed.has(task.leagueId) || taskAllowedAfterCompetition(task.sourceKey))
   const [signals, specialty] = await Promise.all([
-    readReviewSignals(leagues.map((league) => ({ ...league, native: isNativePlatform(league.platform) })), now, userId),
+    readReviewSignals(leagues.filter(league => !closed.has(league.id)).map((league) => ({ ...league, native: isNativePlatform(league.platform) })), now, userId),
     Promise.resolve().then(() => connectedSpecialty([...permitted], writable, exile?.mainLeagueId ?? leagueId)).catch(() => null),
   ])
   const names = new Map(leagues.map((l) => [l.id, l.name || 'League']))
-  const deadlines = tasks.flatMap((task) => task.dueAt && task.dueAt >= now && task.leagueId !== leagueId ? [{
+  const deadlines = actionableTasks.flatMap((task) => task.dueAt && task.dueAt >= now && task.leagueId !== leagueId ? [{
     id: task.id, title: task.title, at: task.dueAt.toISOString(), league: names.get(task.leagueId) ?? 'League',
     href: commissionerHubHref(task.leagueId, 'af-lsh-needs'),
   }] : []).slice(0, 4)
-  const queue: Array<{ id: string; leagueId: string; league: string; title: string; urgent: boolean; href: string; canComplete?: boolean }> = tasks.map((task) => ({ id: task.id, leagueId: task.leagueId, league: names.get(task.leagueId) ?? 'League',
+  const queue: Array<{ id: string; leagueId: string; league: string; title: string; urgent: boolean; href: string; canComplete?: boolean }> = actionableTasks.map((task) => ({ id: task.id, leagueId: task.leagueId, league: names.get(task.leagueId) ?? 'League',
     title: task.title, canComplete: writable.has(task.leagueId), urgent: ['urgent', 'critical', 'high'].includes(task.priority), href: commissionerHubHref(task.leagueId, 'af-lsh-needs') }))
   for (const [id, review] of signals.byLeague) {
     for (const flag of review.tradeFlags ?? []) {
@@ -170,8 +173,8 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
     groups: groups.flatMap((group) => {
       const members = leagues.filter((league) => group.ids.includes(league.id)).map((league) => {
         const open = queue.filter((task) => task.leagueId === league.id)
-        const nextDue = tasks.find((task) => task.leagueId === league.id && task.dueAt && task.dueAt >= now)?.dueAt
-        return { ...league, pending: open.length, nextDue: nextDue?.toISOString() ?? null, next: open[0]?.href ?? null }
+        const nextDue = actionableTasks.find((task) => task.leagueId === league.id && task.dueAt && task.dueAt >= now)?.dueAt
+        return { id: league.id, name: league.name, sport: league.sport, platform: league.platform, status: league.status, lifecycleState: league.lifecycleState, competitionClosed: closed.has(league.id), pending: open.length, nextDue: nextDue?.toISOString() ?? null, next: open[0]?.href ?? null }
       })
       return members.length > 1 ? [{ key: group.key, label: group.label, members }] : []
     }),
