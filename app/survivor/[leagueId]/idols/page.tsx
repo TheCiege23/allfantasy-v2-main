@@ -6,10 +6,11 @@ import { SurvivorIdolsView } from '@/components/survivor/SurvivorIdolsView'
 import type { SurvivorSummary } from '@/components/survivor/types'
 
 export default function SurvivorIdolVaultPage() {
-  const { leagueId } = useParams<{ leagueId: string }>()
+  const leagueId = useParams<{ leagueId: string }>()?.leagueId ?? ''
   const [summary, setSummary] = useState<SurvivorSummary | null>(null)
   const [error, setError] = useState('')
   const load = useCallback(async (signal?: AbortSignal) => {
+    if (!leagueId) return
     setError('')
     try {
       const response = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/survivor/summary`, { cache: 'no-store', signal })

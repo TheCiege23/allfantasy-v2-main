@@ -13,6 +13,7 @@
 .tribeTitle img { flex: 0 0 56px; object-fit: contain; }
 .rosters, .stages { display: grid; list-style: none; padding: 0; margin: 0; gap: 6px; }
 .rosters li, .stages li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; align-items: center; border-radius: 7px; background: #302a20; padding: 8px 10px; overflow-wrap: anywhere; }
+.managerStatus { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .rosters small { display: block; color: #d8c5a8; }
 .stages span, .stages time { font-size: .85rem; }
 .stages time { flex-basis: 100%; color: #efd1a1; }

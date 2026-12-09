@@ -41,6 +41,7 @@ function displayTribe(id: string, labels?: Record<string, string>) {
 
 export function SGSeasonBoards({ data, canOpenDecisions = false }: { data: Data; canOpenDecisions?: boolean }) {
   const { season, teams, chops, rundown } = data
+  const viewerRosterId = data.viewerRosterId ?? data.ownRoster?.id
   const { config, currentPeriod, tribes, tribeDraftState } = season
   const schedule = buildSGSchedule(config).periods
   const [requestedPeriod, setRequestedPeriod] = useState<number | null>(null)
@@ -60,6 +61,7 @@ export function SGSeasonBoards({ data, canOpenDecisions = false }: { data: Data;
     tribesById.set(member.tribeId, group)
   }
   const teamsById = new Map(teams.map(team => [team.legacyRosterId, team]))
+  const liveScores = new Map(data.scores.map(score => [score.rosterId, score.totalPoints]))
   const assigned = new Set(members.map(member => member.rosterId))
   const unassigned = teams.filter(team => {
     if (!team.legacyRosterId || assigned.has(team.legacyRosterId)) return false
@@ -95,11 +97,17 @@ export function SGSeasonBoards({ data, canOpenDecisions = false }: { data: Data;
                 const team = teamsById.get(member.rosterId)
                 const eligibleLeader = leader?.rosterId === member.rosterId
                 const isCaptain = captain?.rosterId === member.rosterId
+                const score = archived ? archived.scores[member.rosterId] : liveScores.get(member.rosterId)
+                const sittingOut = !archived && season.periodState?.sitOuts.includes(member.rosterId)
                 return <li key={member.rosterId}>
-                  <div><strong>{team?.ownerName || team?.teamName || 'Manager name unavailable'}</strong>
+                  <div><strong>{team?.ownerName || team?.teamName || 'Manager name unavailable'}{member.rosterId === viewerRosterId ? ' (you)' : ''}</strong>
                     {team?.ownerName && team.teamName && team.ownerName !== team.teamName && <small>{team.teamName}</small>}</div>
-                  {out(member.rosterId) ? <span className={styles.badge}>Chopped</span> : isCaptain ? <span className={styles.badge}>Gauntlet captain</span>
-                    : eligibleLeader ? <span className={styles.badge}>Tribe leader</span> : null}
+                  <div className={styles.managerStatus}>
+                    {out(member.rosterId) ? <span className={styles.badge}>Chopped</span> : isCaptain ? <span className={styles.badge}>Gauntlet captain</span>
+                      : eligibleLeader ? <span className={styles.badge}>Tribe leader</span> : null}
+                    {sittingOut && <span className={styles.badge}>Sitting out</span>}
+                    {currentPeriod > 0 && typeof score === 'number' && <span aria-label="Fantasy points">{score.toFixed(1)} pts</span>}
+                  </div>
                 </li>
               })}
             </ul>

@@ -222,7 +222,7 @@ export function SurvivorGuillotineLeague({ leagueId }: { leagueId: string }) {
     </nav>
     <div id="sg-island" />
     <LeagueFormatFaqLink league={{ leagueVariant: 'survivor_guillotine' }} />
-    <SGVisualSet leagueId={leagueId} isCommissioner={isCommissioner} input={{ season: { config: data.season.config,
+    <SGVisualSet leagueId={leagueId} isCommissioner={isCommissioner} tribeDirectoryHref="#sg-tribes" input={{ season: { config: data.season.config,
       tribes: data.season.tribes, periodState: data.season.periodState, currentPeriod: data.season.currentPeriod,
        status: data.season.status, periodHistory: data.season.periodHistory }, ownRosterId: data.viewerRosterId ?? data.ownRoster?.id ?? null,
       teams: data.teams, scores: data.scores, powers: data.powers }} extras={{ ownPlayers: data.ownRoster?.players ?? [],

@@ -95,11 +95,13 @@ export function SGVisualSet({
   input,
   leagueId,
   isCommissioner,
+  tribeDirectoryHref,
   extras = {},
 }: {
   input: SGVisualInput
   leagueId: string
   isCommissioner: boolean
+  tribeDirectoryHref?: string
   extras?: SGVisualExtras
 }) {
   const { season } = input
@@ -232,7 +234,7 @@ export function SGVisualSet({
                   </div>
                   {t.standing !== 'pending' ? <SpecialtyTag tone={t.standing === 'leading' ? 'safe' : t.standing === 'tied' ? 'gold' : 'danger'}>{t.standing}</SpecialtyTag> : null}
                 </div>
-                {t.members.map((m) => (
+                {!tribeDirectoryHref && t.members.map((m) => (
                   <div key={m.rosterId} className={cx(s.mrow, m.you && s.you)}>
                     <Avatar id={m.rosterId} name={m.name} />
                     <span className={s.mname}>{m.name}{m.you ? ' (you)' : ''}<small>{[m.captain && 'Captain', m.sittingOut && 'Sitting out'].filter(Boolean).join(' · ') || ' '}</small></span>
@@ -243,6 +245,7 @@ export function SGVisualSet({
             ))}
           </div>
         ) : null}
+        {tribeDirectoryHref && race.tribes.length > 0 && <a className={s.btn} href={tribeDirectoryHref}>View tribe rosters</a>}
       </SpecialtyCard>
 
       <SpecialtyCard label="Chop line" icon={`${SG_ART}/icon-zone.svg`} aside={<span style={{ fontSize: 12, color: 'var(--sp-t3, #9aa3b8)' }}>Live points</span>} testId="sg-chopline">
