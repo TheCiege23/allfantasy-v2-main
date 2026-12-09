@@ -57,6 +57,8 @@ export interface SGConfig {
   gauntletIdolMode?: 'sealed_auction' | 'retired_player'
   championRotation?: boolean
   waiverDelayHours?: number
+  tribeNames?: Record<string, string>
+  edition?: 'all_stars'
 }
 
 export interface SGPeriod {

@@ -43,6 +43,10 @@ export default function SurvivorTribePage() {
   const ours = tribe ? totals.get(tribe.id) : undefined
   const theirs = opponent ? totals.get(opponent.id) : undefined
   const share = ours != null && theirs != null && ours + theirs > 0 ? ours / (ours + theirs) : null
+  const directory = tribes.map(entry => ({
+    tribe: entry,
+    members: (ctx.season?.players ?? []).filter(player => player.tribeId === entry.id),
+  }))
 
   return (
     <div className="relative px-3 pb-28 pt-4 md:px-6 md:pb-10">
@@ -102,8 +106,9 @@ export default function SurvivorTribePage() {
         </p>
       ) : null}
 
-      <section className="mt-6">
-        <h2 className="sv-kicker mb-3 text-[12px]">Roster</h2>
+      <section className="mt-6" aria-labelledby="survivor-tribe-roster">
+        <h2 id="survivor-tribe-roster" className="sv-kicker mb-3 text-[12px]">{postMerge ? 'Merged roster' : 'Your tribe roster'}</h2>
+        {roster.length === 0 && <p className="survivor-panel rounded-xl p-4 text-sm">Tribe assignments will appear once they are published.</p>}
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           {roster.map((p) => (
             <TribeMemberCard
@@ -117,6 +122,23 @@ export default function SurvivorTribePage() {
           ))}
         </div>
       </section>
+
+      {!postMerge && directory.length > 0 && <section className="mt-7" aria-labelledby="survivor-tribe-directory">
+        <h2 id="survivor-tribe-directory" className="sv-h mb-3 text-xl">Tribes &amp; managers</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {directory.map(({ tribe: entry, members }) => <article key={entry.id} className="survivor-panel rounded-2xl p-4">
+            <h3 className="sv-h mb-2 text-lg">{entry.name || 'Tribe'}</h3>
+            {members.length ? <ul className="grid gap-2">
+              {[...members].sort((a, b) => Number(b.userId === entry.leaderUserId) - Number(a.userId === entry.leaderUserId) || a.displayName.localeCompare(b.displayName)).map(member =>
+                <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-current/10 px-3 py-2" key={member.userId}>
+                  <span className="break-all text-sm font-semibold">{member.displayName}</span>
+                  {member.userId === entry.leaderUserId ? <span className="sv-kicker">Tribe leader</span> : member.eliminatedWeek != null ?
+                    <span className="text-xs text-[var(--survivor-text-medium)]">Out · Week {member.eliminatedWeek}</span> : null}
+                </li>)}
+            </ul> : <p className="text-sm text-[var(--survivor-text-medium)]">No published members.</p>}
+          </article>)}
+        </div>
+      </section>}
 
       {/*
         The "Tribe challenge history" panel that sat here was a disclosure button that opened nothing over

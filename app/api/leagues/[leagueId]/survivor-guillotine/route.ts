@@ -12,7 +12,8 @@ import { awardSGLiveWeeklyPower, configureSGLivePeriod, readSGLivePowers, readSG
   saveSGLiveLeague, seedSGLiveDraftPowers } from '@/lib/survivor-guillotine/live'
 import type { SGTribeMember, SGLivePeriod } from '@/lib/survivor-guillotine/live'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
-import { readSGTribeDraftState } from '@/lib/survivor-guillotine/operations'
+import { readSGCalendar, readSGTribeDraftState } from '@/lib/survivor-guillotine/operations'
+import { publicSGRundown } from '@/lib/survivor-guillotine/rundown'
 import { projectSGHostedHistory } from '@/lib/survivor-guillotine/hosted-presentation'
 import { selectReleasedPlayers } from '@/lib/survivor-guillotine/visual-boards'
 
@@ -38,20 +39,22 @@ export async function GET(_req: NextRequest, context: Context) {
   const chops = await prisma.survivorGuillotineChop.findMany({ where: { leagueId, reversedAt: null },
     select: { id: true, leagueId: true, period: true, rosterId: true, score: true, tribeId: true, createdAt: true },
     orderBy: [{ period: 'desc' }, { score: 'asc' }] })
-  const league = await prisma.league.findUniqueOrThrow({ where: { id: leagueId }, select: { season: true, settings: true, sport: true } })
+  const league = await prisma.league.findUniqueOrThrow({ where: { id: leagueId }, select: { name: true, season: true, settings: true, sport: true } })
   const layout = resolveRedraftRosterConfig(league.sport, league.settings)
   const announced = await prisma.survivorGuillotinePower.findFirst({ where: { leagueId, source: 'gauntlet_retired', status: { in: ['held', 'sealed'] } }, select: { playerId: true, status: true } })
   const idolProfile = announced?.playerId ? await verifiedSGInactivePlayer(prisma, league.sport, announced.playerId) : null
   const idolPlayer = idolProfile && announced?.playerId ? { id: announced.playerId, name: idolProfile.name } : null
   const providerHealth = await readSGProviderHealth(league.sport, league.season)
-  const [teams, ownedTeam, scores] = await Promise.all([
+  const [teams, viewerTeam, scores] = await Promise.all([
     prisma.leagueTeam.findMany({ where: { leagueId }, select: { externalId: true, teamName: true,
       ownerName: true, eliminatedAt: true } }),
-    prisma.leagueTeam.findFirst({ where: { leagueId, claimedByUserId: userId, eliminatedAt: null },
-      select: { externalId: true } }),
+    prisma.leagueTeam.findFirst({ where: { leagueId, claimedByUserId: userId },
+      orderBy: [{ eliminatedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+      select: { externalId: true, eliminatedAt: true } }),
     prisma.teamWeekResult.findMany({ where: { leagueId, season: league.season, week: season.currentPeriod },
       select: { rosterId: true, totalPoints: true, status: true } }),
   ])
+  const ownedTeam = viewerTeam?.eliminatedAt ? null : viewerTeam
   const roster = ownedTeam?.externalId ? await prisma.roster.findUnique({ where: { id: ownedTeam.externalId },
     select: { playerData: true, faabRemaining: true, redraftRosterId: true } }) : null
   const playerIds = roster ? getRosterPlayerIds(roster.playerData) : []
@@ -111,7 +114,10 @@ export async function GET(_req: NextRequest, context: Context) {
   const reversals = reversalRows.filter(r => !hiddenPeriods.includes(r.period)).map(r => ({ period: r.period,
     rosterId: r.rosterId, score: r.score, reversedAt: r.reversedAt?.toISOString() ?? null, reason: r.reversalReason }))
   const players = playerRows.map(player => ({ id: player.playerId, name: player.playerName, position: player.position, team: player.team }))
-  return NextResponse.json({ releasedPlayers, reversals, providerHealth, seasonYear: league.season, rosterLayout: { starters: Object.fromEntries(layout.starterCapacities), bench: layout.benchSlots, total: layout.maxRosterSize },
+  return NextResponse.json({ releasedPlayers, reversals, providerHealth, leagueName: league.name, seasonYear: league.season,
+    viewerRosterId: viewerTeam?.externalId ?? null,
+    rundown: publicSGRundown(readSGCalendar(season.periodCalendar)),
+    rosterLayout: { starters: Object.fromEntries(layout.starterCapacities), bench: layout.benchSlots, total: layout.maxRosterSize },
     gauntletIdol: idolPlayer ? { ...idolPlayer, status: announced!.status } : null, season: { leagueId, config: season.config, tribes: readSGTribes(season.tribes),
     periodState, currentPeriod: season.currentPeriod,
     status: season.status, revision: season.revision, periodHistory: presentation.history,

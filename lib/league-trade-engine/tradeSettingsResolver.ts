@@ -105,12 +105,7 @@ export function resolveLeagueTradeSettings(league: LeagueTradeRuleSettings): Res
     const g = ((snap ?? {}) as Record<string, unknown>).guillotineSettings as { tradesAllowed?: boolean; tradesClosed?: boolean } | undefined
     tradesAllowed = tradesAllowed && Boolean(g?.tradesAllowed ?? false) && g?.tradesClosed !== true
   }
-  if (league.leagueVariant === 'survivor_guillotine') {
-    const raw = league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings)
-      ? league.settings as Record<string, unknown> : {}
-    const survivorGuillotine = raw.survivorGuillotine as { tradesEnabled?: boolean } | undefined
-    tradesAllowed = tradesAllowed && survivorGuillotine?.tradesEnabled === true
-  }
+  if (league.leagueVariant === 'survivor_guillotine') tradesAllowed = false
   /*
    * 🛑 THIS DEFAULTED TO THE DRAFT-PICK SETTING, WHICH DEFAULTS TO FALSE.
    *

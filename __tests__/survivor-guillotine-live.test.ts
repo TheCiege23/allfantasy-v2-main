@@ -5,11 +5,11 @@ import { parseSGActionCommand } from '@/lib/survivor-guillotine/powers'
 import { getRosterPlayerIds, removePlayerFromRosterData } from '@/lib/waiver-wire/roster-utils'
 
 describe('Survivor Guilly live safeguards', () => {
-  it('defaults trades off and only enables them by saved commissioner choice', () => {
+  it('keeps trades disabled even when older settings allow them', () => {
     const league = { leagueVariant: 'survivor_guillotine', settings: { survivorGuillotine: { tradesEnabled: false } },
       lockAllMoves: false, bestBallMode: false, guillotineMode: false } as unknown as League
     expect(resolveLeagueTradeSettings(league).tradesAllowed).toBe(false)
-    expect(resolveLeagueTradeSettings({ ...league, settings: { survivorGuillotine: { tradesEnabled: true } } } as League).tradesAllowed).toBe(true)
+    expect(resolveLeagueTradeSettings({ ...league, settings: { survivorGuillotine: { tradesEnabled: true } } } as League).tradesAllowed).toBe(false)
   })
 
   it('requires an explicit token id and target for player actions', () => {

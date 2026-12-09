@@ -29,18 +29,22 @@ export default function SurvivorChallengesPage() {
   }, [])
 
   const [past, setPast] = useState<PastChallenge[] | null>(null)
+  const [historyError, setHistoryError] = useState(false)
+  const [historyAttempt, setHistoryAttempt] = useState(0)
   useEffect(() => {
     if (!leagueId) return
     let live = true
+    setPast(null)
+    setHistoryError(false)
     fetch(`/api/survivor/challenge?leagueId=${encodeURIComponent(leagueId)}`, { credentials: 'include', cache: 'no-store' })
       .then(res => (res.ok ? res.json() : Promise.reject(new Error('challenges'))))
       .then((json: { challenges?: PastChallenge[] }) => {
         // The weekly call and the real-game picks have their own cards; settled slates and graded challenges are the history.
         if (live) setPast((json.challenges ?? []).filter(row => row.challengeType !== 'weekly_call' && row.challengeType !== 'real_game_pick' && ['complete', 'graded', 'resolved'].includes(row.status)))
       })
-      .catch(() => { if (live) setPast([]) })
+      .catch(() => { if (live) setHistoryError(true) })
     return () => { live = false }
-  }, [leagueId])
+  }, [leagueId, historyAttempt])
   const automatic = ch?.submissionMode === 'automatic'
 
   const end = parseDeadlineMs(ch?.locksAt ?? ch?.lockAt ?? null)
@@ -122,8 +126,14 @@ export default function SurvivorChallengesPage() {
         )}
       </div>
 
-      {leagueId ? <SurvivorChallengeBoardCard leagueId={leagueId} /> : null}
-      {leagueId ? <RealGameChallengeCard leagueId={leagueId} /> : null}
+      <nav aria-label="Challenge board sections" className="my-4 flex flex-wrap gap-2">
+        <a className="sv-btn min-h-11" href="#survivor-published-challenges">Published challenges</a>
+        <a className="sv-btn min-h-11" href="#survivor-real-games">Real game picks</a>
+        {ctx.isCommissioner && <Link className="sv-btn sv-btn-primary min-h-11" href={`/survivor/${encodeURIComponent(leagueId)}/commissioner?tab=minigames`}>Create a challenge</Link>}
+        {ctx.playerState === 'exile' && <Link className="sv-btn min-h-11" href={`/survivor/${encodeURIComponent(leagueId)}/exile`}>Exile challenge</Link>}
+      </nav>
+      {leagueId ? <section id="survivor-published-challenges" className="scroll-mt-24" aria-label="Published challenges"><SurvivorChallengeBoardCard leagueId={leagueId} /></section> : null}
+      {leagueId ? <section id="survivor-real-games" className="scroll-mt-24" aria-label="Real game picks"><RealGameChallengeCard leagueId={leagueId} /></section> : null}
       {leagueId ? <WeeklyCallCard leagueId={leagueId} /> : null}
 
       {/* Past challenges: one closed row with the count (folded in #4213). Its summary is a 44px tap target, and
@@ -133,6 +143,8 @@ export default function SurvivorChallengesPage() {
           Past challenges{past && past.length ? ` (${Math.min(past.length, 12)})` : ''}
         </summary>
         {past && past.length === 0 ? <p className="mt-3 text-[13px] text-white/50">No challenge results yet.</p> : null}
+        {historyError && <div className="mt-3"><p role="alert">Challenge history is unavailable.</p><button className="sv-btn min-h-11" type="button" onClick={() => setHistoryAttempt(attempt => attempt + 1)}>Retry history</button></div>}
+        {!past && !historyError && <p className="mt-3" role="status">Loading challenge results…</p>}
         <div className="mt-3 space-y-2">
           {(past ?? []).slice(0, 12).map((row) => (
             <div key={row.id} className="survivor-panel rounded-xl p-3">

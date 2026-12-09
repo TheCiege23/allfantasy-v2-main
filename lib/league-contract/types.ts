@@ -145,10 +145,9 @@ export function parseSettingsSnapshot(raw: unknown): SettingsSnapshot | null {
 export function guillotineTradesAllowed(league: { guillotineMode?: boolean | null; leagueVariant?: string | null; settings?: unknown }): boolean {
   const snapshot = parseSettingsSnapshot(league.settings) as (SettingsSnapshot & {
     guillotineSettings?: { tradesAllowed?: boolean }
-    survivorGuillotine?: { tradesEnabled?: boolean }
   }) | null
   return (!league.guillotineMode || snapshot?.guillotineSettings?.tradesAllowed === true)
-    && (league.leagueVariant !== 'survivor_guillotine' || snapshot?.survivorGuillotine?.tradesEnabled === true)
+    && league.leagueVariant !== 'survivor_guillotine'
 }
 
 /** Build stable preset fingerprint for League.presetKey. */

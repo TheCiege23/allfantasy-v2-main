@@ -48,7 +48,7 @@ describe('playable combined league screens', () => {
     await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => url.endsWith('/chimmy') && init?.method === 'POST' && JSON.parse(String(init.body)).message === '@chimmy use idol idol')).toBe(true))
   })
   it('opens a replacement captain election after the prior captain is chopped', async () => {
-    const data = { ...base(), season: { ...base().season, tribes: [{ rosterId: 'old', tribeId: 'A', captain: true }, { rosterId: 'mine', tribeId: 'A', captain: false }] },
+    const data = { ...base(), season: { ...base().season, currentPeriod: 4, status: 'active', tribes: [{ rosterId: 'old', tribeId: 'A', captain: true }, { rosterId: 'mine', tribeId: 'A', captain: false }] },
       teams: [{ ...team('old'), eliminatedAt: '2026-11-01T00:00:00Z' }, team('mine')], chops: [{ rosterId: 'old' }],
       ownRoster: { id: 'mine', players: [], dailyLineups: [], faabRemaining: 100, ownBid: null } }
     vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/operations') ? response({}, false) : response(data)))
