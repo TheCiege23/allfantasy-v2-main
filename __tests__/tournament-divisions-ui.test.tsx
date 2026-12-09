@@ -74,6 +74,21 @@ describe('DivisionsHub', () => {
     expect(within(chip).getByTestId('roster-label-nfl-idp')).toBeTruthy()
   })
 
+  it('defaults to all teams while the division has too few entrants for the cut view', () => {
+    const { teams, identity } = sampleDivisionsField()
+    const field = teams.filter(team => team.divisionIndex === 0).slice(0, 12)
+    const view = buildHubView({
+      tournament: { id: 't', name: 'T', sport: 'NFL', status: 'live', season: 2026 },
+      settings: defaultFormatSettings('NFL'), identity, teams: field,
+    })
+    render(<DivisionsHub view={view} />)
+    expect(screen.getByRole('tab', { name: 'All teams' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(screen.getByRole('list', { name: 'Angelic division standings' })).getAllByRole('listitem')).toHaveLength(12)
+    fireEvent.click(screen.getByRole('tab', { name: 'Around the cut' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show all teams' }))
+    expect(screen.getByRole('tab', { name: 'All teams' })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('shows an honest empty state for a tournament with no placed teams', () => {
     const view = buildHubView({ tournament: { id: 't', name: 'T', sport: 'NFL', status: 'blueprint', season: null }, settings: defaultFormatSettings('NFL'), identity: presetIdentity('black-gold', 10), teams: [] })
     render(<DivisionsHub view={view} />)
@@ -103,6 +118,8 @@ describe('TournamentPlanFlow', () => {
 
   it('defaults to divisions, warns on an invalid bracket size and blocks Continue', () => {
     render(<TournamentPlanFlow />)
+    expect(screen.getByText('Explore other formats').closest('details')).not.toHaveAttribute('open')
+    fireEvent.click(screen.getByText('Explore other formats'))
     expect(screen.getByText(/240 entrants · 20 leagues/)).toBeTruthy()
     const autoBids = screen.getByRole('radiogroup', { name: 'Automatic bids per division' })
     fireEvent.click(within(autoBids).getByRole('radio', { name: '56' }))
@@ -112,6 +129,7 @@ describe('TournamentPlanFlow', () => {
 
   it('continues to the identity step with a preset and live preview', () => {
     render(<TournamentPlanFlow />)
+    fireEvent.click(screen.getByText('Explore other formats'))
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByRole('heading', { name: 'Name your divisions and conferences' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Angelic \/ Demonic/ }))
@@ -122,6 +140,7 @@ describe('TournamentPlanFlow', () => {
 
   it('step 3 shows the real scoring and roster pickers on the NFL defaults, and they can be changed', () => {
     render(<TournamentPlanFlow />)
+    fireEvent.click(screen.getByText('Explore other formats'))
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByRole('heading', { name: 'Scoring and roster' })).toBeTruthy()
