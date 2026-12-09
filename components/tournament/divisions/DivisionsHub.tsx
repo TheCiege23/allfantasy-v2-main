@@ -523,13 +523,14 @@ export function LeagueLinks({ myLeagueId, leagueLinks }: { myLeagueId: string | 
   )
 }
 
-export function DivisionsHub({ view, initialScreen = 'standings', canManage = false, leagueLinks = [] }: { view: HubView; initialScreen?: View; canManage?: boolean; leagueLinks?: Array<{ name: string; leagueId: string }> }) {
+export function DivisionsHub({ view, initialScreen = 'standings', canManage = false, leagueLinks = [], embedded = false }: { view: HubView; initialScreen?: View; canManage?: boolean; embedded?: boolean; leagueLinks?: Array<{ name: string; leagueId: string }> }) {
   const [screen, setScreen] = useState<View>(initialScreen)
   const [divisionIndex, setDivisionIndex] = useState<0 | 1>(view.me?.divisionIndex ?? 0)
   const myDivision = view.me ? view.divisions[view.me.divisionIndex] : null
   const back = () => setScreen('standings')
-  return (
-    <main className="af-draft-dark mx-auto min-h-screen max-w-[1500px] space-y-5 bg-[#07080d] px-4 py-5 text-white sm:px-6">
+  const Container = embedded ? 'div' : 'main'
+  const board = (
+    <Container className={embedded ? 'af-tourney-flow af-tourney-division-board af-draft-dark space-y-5' : 'af-draft-dark mx-auto min-h-screen max-w-[1500px] space-y-5 bg-[#07080d] px-4 py-5 text-white sm:px-6'}>
       <nav aria-label="Tournament screens" className="flex flex-wrap items-center gap-3">
         <Seg label="Tournament screens" value={screen} onChange={setScreen} options={[['standings', 'Standings'], ['wildcard', 'Wildcard'], ['bracket', 'Bracket'], ['championship', 'Championship']]} />
         {!view.sample && <span className="flex flex-wrap gap-2">
@@ -547,6 +548,10 @@ export function DivisionsHub({ view, initialScreen = 'standings', canManage = fa
       {screen === 'wildcard' && <WildcardView view={view} divisionIndex={divisionIndex} setDivision={setDivisionIndex} back={back} />}
       {screen === 'bracket' && <BracketView view={view} divisionIndex={divisionIndex} setDivision={setDivisionIndex} back={back} openChampionship={() => setScreen('championship')} />}
       {screen === 'championship' && <ChampionshipView view={view} back={back} />}
-    </main>
+    </Container>
   )
+  return embedded ? <>
+    <Link href="/tournament-hub" className="af-tourney-link">Your tournaments</Link>
+    {board}
+  </> : board
 }

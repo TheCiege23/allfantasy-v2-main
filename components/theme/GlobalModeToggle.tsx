@@ -27,6 +27,10 @@ export function GlobalModeToggle() {
    *  copy is not needed anywhere under /core. */
   if (pathname === "/core" || pathname.startsWith("/core/")) return null
 
+  // The tournament list, wizard and main Hub have the appearance control in AfCoreShell.
+  if (pathname === '/tournament/create' || pathname === '/tournament-hub' ||
+    /^\/tournament-hub\/(?!new\/?$)[^/]+\/?$/.test(pathname)) return null
+
   /** Bug-stab: draft room mounts WarRoomPopup at fixed bottom-4 right-4 z-[60].
    *  This toggle sits at fixed bottom-4 right-4 z-40 — same coordinates, lower
    *  z-index — so the AF/light-dark button visually overlaps the War Room

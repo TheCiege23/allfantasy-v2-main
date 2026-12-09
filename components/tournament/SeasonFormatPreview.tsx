@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useRouter } from 'next/navigation'
+import { openTournamentHub } from '@/components/tournament/openTournamentHub'
 import type { PlayableSeasonSelection } from '@/lib/tournament/seasonBlueprint'
 import {
   buildSeasonFormatPreview,
@@ -16,26 +17,27 @@ import {
   type SeasonFormatPlan,
 } from '@/lib/tournament/seasonFormatPreview'
 
-const field = 'min-h-11 w-full rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-white'
+const field = 'af-tourney-field min-h-11 w-full rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-white'
 
-export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue }: {
+export function SeasonFormatPreview({ initialSport, selection, allowSave, saved, onContinue }: {
   initialSport: TournamentPreviewSport
+  selection?: PlayableSeasonSelection
   allowSave?: boolean
   onContinue?: (selection: PlayableSeasonSelection) => void
   saved?: { tournamentId: string; revision: string; config: SeasonFormatPlan }
 }) {
   const router = useRouter()
   const id = useHydrationSafeId()
-  const [sport, setSport] = useState(saved?.config.sport ?? initialSport)
-  const [openingLeagues, setOpeningLeagues] = useState(saved?.config.openingLeagues ?? 3)
-  const [draftType, setDraftType] = useState<keyof typeof TOURNAMENT_DRAFT_PREVIEWS>(saved?.config.draftType ?? 'snake')
+  const [sport, setSport] = useState(saved?.config.sport ?? selection?.sport ?? initialSport)
+  const [openingLeagues, setOpeningLeagues] = useState(saved?.config.openingLeagues ?? selection?.openingLeagues ?? 3)
+  const [draftType, setDraftType] = useState<keyof typeof TOURNAMENT_DRAFT_PREVIEWS>(saved?.config.draftType ?? selection?.draftType ?? 'snake')
   const [name, setName] = useState(saved?.config.name ?? '')
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
-  const [fishBowl, setFishBowl] = useState(false)
+  const [fishBowl, setFishBowl] = useState(selection?.fishBowl ?? false)
   const format = TOURNAMENT_SPORT_FORMATS[sport]
-  const [mlbDates, setMlbDates] = useState(saved?.config.mlbDates ?? MLB_2027_PLANNED_DATES)
+  const [mlbDates, setMlbDates] = useState(saved?.config.mlbDates ?? selection?.mlbDates ?? MLB_2027_PLANNED_DATES)
   const validMlbDates = sport !== 'MLB' || mlbTournamentPlanningWeeks(mlbDates) >= 5
   const phases = buildSeasonFormatPreview(sport, openingLeagues, sport === 'MLB' ? mlbDates : undefined)
   const usesFishBowl = sport === 'NFL' && fishBowl
@@ -55,19 +57,22 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Could not save the tournament plan.')
       if (saved) { setNotice(activate ? 'Tournament setup opened.' : 'Tournament plan saved.'); router.refresh() }
-      else router.push('/tournament-hub/' + result.tournamentId)
+      else {
+        if (typeof result.tournamentId !== 'string' || !result.tournamentId) throw new Error('The server did not return the saved tournament.')
+        openTournamentHub(result.tournamentId)
+      }
     } catch (error) { setError(error instanceof Error ? error.message : 'Could not save the tournament plan.') }
     finally { setSaving(false) }
   }
 
   return (
-    <details open={allowSave || !!saved || !!onContinue} className="rounded-2xl border border-white/15 bg-slate-900/70 p-4 sm:p-6">
+    <details open={allowSave || !!saved || !!onContinue} className={onContinue ? "af-card af-tourney-panel" : "rounded-2xl border border-white/15 bg-slate-900/70 p-4 sm:p-6"}>
       <summary className="cursor-pointer text-lg font-semibold">{allowSave || saved || onContinue ? 'Plan a tournament with 12 managers per league' : 'Preview the 12-manager Tournament format'}</summary>
       {!allowSave && !saved && !onContinue && <p className="mt-2 text-sm text-slate-300">Explore field sizes and scoring weeks before configuring your saved rules.</p>}
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
         <label>
           Sport
-          <select className={field} value={sport} onChange={event => {
+          <select className={field} disabled={!id} value={sport} onChange={event => {
             const nextSport = event.target.value as TournamentPreviewSport
             setSport(nextSport)
             setOpeningLeagues(current => Math.min(TOURNAMENT_SPORT_FORMATS[nextSport].maxOpeningLeagues, current))
@@ -77,7 +82,7 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue
         </label>
         <label>
           Opening field
-          <select className={field} value={openingLeagues} onChange={event => setOpeningLeagues(Number(event.target.value))}>
+          <select className={field} disabled={!id} value={openingLeagues} onChange={event => setOpeningLeagues(Number(event.target.value))}>
             {Array.from({ length: format.maxOpeningLeagues }, (_, index) => {
               const leagues = index + 1
               return <option key={leagues} value={leagues}>{leagues * TOURNAMENT_LEAGUE_SIZE} managers · {leagues} {leagues === 1 ? 'league' : 'leagues'}</option>
@@ -86,7 +91,7 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue
         </label>
         <label>
           Draft type
-          <select className={field} value={draftType} onChange={event => setDraftType(event.target.value as typeof draftType)}>
+          <select className={field} disabled={!id} value={draftType} onChange={event => setDraftType(event.target.value as typeof draftType)}>
             {Object.entries(TOURNAMENT_DRAFT_PREVIEWS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
@@ -94,7 +99,7 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue
       {sport === 'NFL' && (
         <div className="mt-4">
           <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input type="checkbox" checked={fishBowl} aria-controls={id} onChange={event => setFishBowl(event.target.checked)} />
+            <input type="checkbox" disabled={!id} checked={fishBowl} aria-controls={id} onChange={event => setFishBowl(event.target.checked)} />
             {onContinue ? 'Use Scott Fish Bowl–inspired rules' : 'Preview Scott Fish Bowl–inspired rules'}
           </label>
           <p id={id} hidden={!usesFishBowl} className="text-sm text-slate-300">{SFB16_PREVIEW_RULES.starters} starters, {SFB16_PREVIEW_RULES.bench} bench spots, a ${SFB16_PREVIEW_RULES.faab} waiver budget and a second matchup against the league median each scoring week.</p>
@@ -135,7 +140,7 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue
         </p>
       )}
       {sport === 'SOCCER' && <p className="mt-2 text-sm text-slate-300">Use playable matchweeks for your chosen competition and account for fixture breaks.</p>}
-      {onContinue && <button type="button" className="mt-4 min-h-11 rounded-xl bg-amber-400 px-4 font-bold text-slate-950 disabled:opacity-40" disabled={!validMlbDates}
+      {onContinue && <button type="button" className="af-btn mt-4" disabled={!id || !validMlbDates}
         onClick={() => onContinue({ sport, openingLeagues, draftType, fishBowl: usesFishBowl, ...(sport === 'MLB' ? { mlbDates } : {}) })}>Continue to tournament settings</button>}
       {canSave && <div className="mt-4 space-y-2">
         <p className="text-sm text-slate-300">This saves a private setup. Registration and competitive play require a verified calendar and scoring feed.</p>

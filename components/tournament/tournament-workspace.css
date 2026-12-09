@@ -1,0 +1,134 @@
+/* Tournament routes rendered inside AfCoreShell. Colors follow the selected app theme. */
+.af-tourney {
+  width: 100%;
+  min-width: 0;
+  max-width: 1176px;
+  margin-inline: auto;
+  color: var(--text);
+  container-type: inline-size;
+}
+
+.af-tourney-stack { display: grid; gap: 20px; }
+.af-tourney-stack > *, .af-tourney-head > *, .af-tourney-room > * { min-width: 0; }
+.af-tourney-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.af-tourney h1 {
+  color: var(--text);
+  font-size: clamp(28px, 5cqi, 44px);
+  font-weight: 900;
+  line-height: 1.09;
+  letter-spacing: -.038em;
+  overflow-wrap: anywhere;
+}
+
+.af-tourney-kicker { margin-bottom: 7px; color: var(--accent); font-size: 13px; font-weight: 800; }
+.af-tourney .af-th--embedded { min-height: 0; padding: 0; background: transparent; }
+.af-tourney-warning { color: var(--warn); }
+.af-tourney-error { color: var(--bad); }
+.af-tourney-accent { color: var(--accent); }
+.af-tourney-division-board {
+  background: #07080d;
+  color: #eef0fa;
+  border-radius: 16px;
+  padding: clamp(12px, 2cqi, 20px);
+}
+.af-tourney .af-tourney-division-board h1 { color: inherit; }
+.af-tourney .af-tourney-flow .af-tourney-field { background: var(--surface2); color: var(--text); border-color: var(--line2); }
+.af-tourney-copy { color: var(--text2); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.af-tourney-head .af-tourney-copy { margin-top: 7px; }
+.af-tourney-section-title { color: var(--text); font-size: 19px; font-weight: 800; line-height: 1.2; }
+.af-tourney-section-head, .af-tourney-actions, .af-tourney-room-links, .af-tourney-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.af-tourney-section-head { justify-content: space-between; margin-bottom: 8px; }
+.af-tourney .af-btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: center; }
+.af-tourney-link { display: inline-flex; min-height: 44px; align-items: center; gap: 7px; color: var(--accent); font-size: 13px; font-weight: 750; }
+.af-tourney-link:hover { text-decoration: underline; }
+.af-tourney :is(a, button, input, select, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.af-tourney-list { overflow: hidden; }
+.af-tourney-list-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 14px;
+  min-height: 65px;
+  text-decoration: none;
+}
+.af-tourney-list-row + .af-tourney-list-row { border-top: 1px solid var(--line); }
+.af-tourney-list-row:hover { background: var(--chip); }
+.af-tourney-list-row:focus-visible { outline-offset: -3px; }
+.af-tourney-list-row strong { display: block; font-size: 15px; color: var(--text); overflow-wrap: anywhere; }
+.af-tourney-list-row .af-tourney-copy { display: block; font-size: 13px; }
+.af-tourney-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.af-tourney-arrow { color: var(--muted); }
+.af-tourney-panel { padding: 14px 16px; min-width: 0; }
+.af-tourney-jump { border-bottom: 1px solid var(--line); }
+.af-tourney-jump a { padding-inline: 4px; }
+.af-tourney [id] { scroll-margin-top: var(--af-topbar-h, 64px); }
+.af-tourney-stats { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.af-tourney-stat { padding: 12px; margin: 0; overflow-wrap: anywhere; }
+.af-tourney-stat dt { font-size: 12px; color: var(--muted); }
+.af-tourney-stat dd { margin: 4px 0 0; color: var(--text); font-size: clamp(17px, 3cqi, 25px); font-weight: 800; }
+.af-tourney-room {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, .6fr) minmax(0, 1fr) minmax(0, .85fr) minmax(0, .75fr);
+  gap: 8px 14px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.af-tourney-room h3 { color: var(--text); font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
+.af-tourney-room summary { font-size: 13px; color: var(--accent); }
+.af-tourney-room dt { margin-bottom: 2px; color: var(--muted); font-size: 12px; }
+.af-tourney-room dd { margin: 0; color: var(--text2); font-size: 13px; overflow-wrap: anywhere; }
+.af-tourney-room details { margin-top: 5px; }
+.af-tourney-room details li { color: var(--text2); font-size: 13px; }
+.af-tourney-field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  background: var(--surface2);
+  color: var(--text);
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.af-tourney-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.af-tourney-fields > * { min-width: 0; max-width: 100%; }
+.af-tourney-checkbox { display: inline-flex; min-height: 44px; align-items: center; gap: 7px; }
+.af-tourney .af-tourney-settings > summary { color: var(--text); }
+.af-tourney .af-tourney-flow :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.af-tourney-flow { min-width: 0; overflow-wrap: anywhere; }
+.af-tourney-flow :is(h2, h3) { overflow-wrap: anywhere; }
+
+@container (max-width: 680px) {
+  .af-tourney-room { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .af-tourney-room > header { grid-column: 1 / -1; }
+}
+
+@container (max-width: 380px) {
+  .af-tourney-stat { padding: 9px 7px; }
+  .af-tourney-panel { padding-inline: 12px; }
+  .af-tourney-list-row { gap: 8px; padding-inline: 10px; }
+  .af-tourney-mark { width: 32px; height: 32px; }
+}

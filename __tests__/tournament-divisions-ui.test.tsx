@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/components/tournament/openTournamentHub', () => ({ openTournamentHub: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
 
 import { DivisionsHub } from '@/components/tournament/divisions/DivisionsHub'
@@ -183,7 +184,7 @@ describe('TournamentPlanFlow', () => {
     render(<TournamentPlanFlow />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Choose' })[0]!)
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByText(/One field. Three drafts. One champion./)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Tournament settings' })).toBeTruthy()
   })
 })
 
