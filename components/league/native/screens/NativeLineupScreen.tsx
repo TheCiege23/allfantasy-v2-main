@@ -30,6 +30,7 @@ import type { ExpandedStarterSlot } from '@/lib/league/lineup-expand-template'
 import { buildDisplayPlayerMap, type DisplayPlayerMap, type DisplayPlayerRecord } from '@/lib/player-data/adapters/redraftDisplayPlayers'
 import { buildPlayerRow, buildSwapCandidates, initOrSyncLineupLists, type RosterLineupLists } from '@/app/league/[leagueId]/tabs/team-tab-roster-helpers'
 import { resolveLineupMove, resolveLineupTap, seatStartersInSlots, startersOnBye, type LineupMoveContext, type LineupSpot, type LineupTap } from '@/lib/league/native/lineupMoves'
+import { hasPirateSurface } from '@/lib/pirate/surface'
 import { isIrEligibleStatus, type IrRules } from '@/lib/roster-lineup-engine/irEligibility'
 import { evaluateLineupLock } from '@/lib/league/lineup-lock'
 import { writeAuthorityCopy } from '@/lib/league/write-authority'
@@ -497,6 +498,12 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
     [data, players, now, serverLocked, daily],
   )
   const canIr = useCallback((id: string) => isIrEligibleStatus(data?.irRules ?? STRICT_IR_RULES, players[id]?.injuryStatus), [data, players])
+  const pirate = hasPirateSurface(league)
+  const irReturns = pirate ? (lists?.ir ?? []).filter(id => {
+    const status = players[id]?.injuryStatus?.trim().toUpperCase()
+    return Boolean(status && !['UNKNOWN', 'UNDISCLOSED', 'UNAVAILABLE'].includes(status) &&
+      !/^(IR\+|IL\+|IL\s?\d+)$|INJURED (LIST|RESERVE)/.test(status) && !canIr(id))
+  }) : []
   const irCapacity = data?.slotLimits?.ir ?? null
   /** Bench spots the commissioner set (roster positions → BN); each unfilled one shows as an open slot. */
   const benchCapacity = data?.slotLimits?.bench ?? null
@@ -837,6 +844,8 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   }
   const renderRow = (id: string, slot: { label: string; index?: number } | null, kind: RowKind, slotIndex?: number) => {
     const p = id ? players[id] : undefined
+    const irReturn = kind === 'ir' && irReturns.includes(id)
+    const showGame = !pirate || (kind !== 'ir' && !isOnBye(p, data?.leagueWeek))
     const isLocked = id ? locked(id) : false
     const reason = id && isLocked ? lockReason(id) : undefined
     const moving = Boolean(
@@ -910,11 +919,12 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 {kind !== 'starter' && p?.position && !rdPill ? <span className="nls-player-pos"> {p.position}</span> : null}
                 <RankTag p={p} />
                 <InjuryFlag status={p?.injuryStatus} />
+                {irReturn ? <span className="nls-ir-return-tag">IR ineligible</span> : null}
                 {isGoalie(p) ? <GoalieStartChip entry={goalieStart(p?.name)} /> : null}
                 {dayBadge(id)}
               </strong>
               {/* On the second line, so a long name truncating on a phone never hides them. */}
-              <small>{kind === 'taxi' && dynasty && id ? renderTaxiBadges(id) : null}{isPicked ? 'Selected · tap where he goes' : gameLineNode(p, showMedia) || (id ? '—' : 'Open slot')}</small>
+              {showGame || isPicked ? <small>{kind === 'taxi' && dynasty && id ? renderTaxiBadges(id) : null}{isPicked ? 'Selected · tap where he goes' : gameLineNode(p, showMedia) || (id ? '—' : 'Open slot')}</small> : null}
               {tournament && !isPicked && p?.fantasyPointsPerGame != null && (
                 <small title="Fantasy points per game">{fmt1(p.fantasyPointsPerGame)} avg</small>
               )}
@@ -925,8 +935,8 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
               )}
               {isPicked ? null : (
                 <span className="nls-pl-meta">
-                  <OpponentRankChip id={p?.id} opponent={p?.opponent} rank={p?.opponentRank} />
-                  <WeatherChip id={p?.id} weather={p?.gameWeather} />
+                  {showGame ? <><OpponentRankChip id={p?.id} opponent={p?.opponent} rank={p?.opponentRank} />
+                  <WeatherChip id={p?.id} weather={p?.gameWeather} /></> : null}
                   <ByeTag p={p} onBye={isOnBye(p, data?.leagueWeek)} />
                 </span>
               )}
@@ -990,7 +1000,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       </>
     )
     return (
-      <li key={`${kind}-${slotIndex ?? id}`} onClick={onRowClick} data-row-swap={rowOpensSwap || undefined} data-testid={rowOpensSwap ? 'lineup-row' : undefined}>
+      <li key={`${kind}-${slotIndex ?? id}`} id={irReturn ? 'native-ir-' + id : undefined} data-ir-return={irReturn || undefined} onClick={onRowClick} data-row-swap={rowOpensSwap || undefined} data-testid={rowOpensSwap ? 'lineup-row' : undefined}>
         {kind === 'starter' && editable ? (
           <DropZone id={`slot:${slotIndex}`} className={rowClass} row moving={moving || isPicked} state={dragId ? dropState({ kind: 'starter', slotIndex: slotIndex ?? 0 }) : tapTarget}>
             {cells}
@@ -1233,6 +1243,10 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       {data ? (
         <div>
           <div className="nls nls-stack">
+            {irReturns.length > 0 ? <aside className="nls-ir-return" aria-label="Roster change needed">
+              <strong>Roster change needed</strong>
+              <p>Move {irReturns.map((id, index) => <span key={id}>{index > 0 ? ', ' : ''}<a href={`#native-ir-${id}`}>{players[id]?.name ?? 'Player'}</a></span>)} to the bench. Free a roster spot first if your bench is full.</p>
+            </aside> : null}
             {pendingEdit ? (
               <div className="nls-lockbar" role="status" data-testid="lineup-pending-sync">
                 <span className="nls-chip" data-tone="warn">Not sent yet</span>

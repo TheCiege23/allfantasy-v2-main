@@ -391,6 +391,10 @@ function leftFor(side: { upcoming: number; live: number; unknown: number } | und
  * player who is sitting in the slot. Showing the second as the first sends a
  * manager to their platform to fix nothing.
  */
+function differentProjection(af: number | null | undefined, base: number | null | undefined): number | null {
+  return af != null && (base == null || af.toFixed(1) !== base.toFixed(1)) ? af : null
+}
+
 function PlayerHalf({
   cell,
   align,
@@ -408,6 +412,7 @@ function PlayerHalf({
   const copy = (english: string) => coreUiCopy(english, language)
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null)
+  const [failedOpponentLogo, setFailedOpponentLogo] = useState<string | null>(null)
   if (!cell) {
     return <div className="af-mu-half" data-align={align} data-state="none" />
   }
@@ -428,6 +433,8 @@ function PlayerHalf({
   }
 
   const crest = cell.team ? teamLogoUrl(cell.sport ?? 'NFL', cell.team) : null
+  const opponentCrest = cell.opponentClub ? teamLogoUrl(cell.sport ?? 'NFL', cell.opponentClub) : null
+  const af = differentProjection(cell.afEngine, cell.projected)
   const imageUrl = cell.imageUrl && cell.imageUrl !== failedImageUrl ? cell.imageUrl : null
   /*
    * 🛑 A STARTER WHOSE GAME HAS NOT KICKED OFF HAS NO POINTS, NOT ZERO POINTS. Sleeper writes a 0
@@ -546,7 +553,11 @@ function PlayerHalf({
               paints once the browser has named it — no empty pill before hydration. */}
           {cell.kickoff ? <Kickoff iso={cell.kickoff} /> : null}
             {cell.opponentClub ? (
-              <span>
+              <span className="af-mu-game-opponent">
+                {opponentCrest && opponentCrest !== failedOpponentLogo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={opponentCrest} alt="" width={16} height={16} onError={() => setFailedOpponentLogo(opponentCrest)} />
+                ) : null}
                 {cell.kickoff ? ' ' : ''}
                 {cell.home ? 'vs' : '@'} {cell.opponentClub}
               </span>
@@ -606,9 +617,9 @@ function PlayerHalf({
           AllFantasy's own engine, under the provider's number, before kickoff only — once
           points are live the board is about what happened, not about either projection.
         */}
-        {!live && cell.afEngine != null ? (
+        {!live && !cell.unavailable && af != null ? (
           <span className="af-mu-half-af" title={copy("AllFantasy engine projection, adjusted to this league's scoring")}>
-            AF {cell.afEngine.toFixed(1)}
+            AF {af.toFixed(1)}
           </span>
         ) : null}
         {/*
@@ -682,11 +693,10 @@ function LineupBoard({ data }: { data: MatchupData }) {
 
   const live = data.playerScoring.available
   const slots = data.lineups.data
-  const yoursAf = afEngineColumnTotal(slots, 'you')
-  const theirsAf = afEngineColumnTotal(slots, 'opponent')
+  const hasAfComparison = slots.some(slot => [slot.you, slot.opponent].some(cell => cell && !cell.unavailable && differentProjection(cell.afEngine, cell.projected) != null))
   // Before kickoff each cell carries two projections: Sleeper's (SLPR) and AllFantasy's (AF).
   // "SLPR/AF", not "API · AF" (2026-10-03): named for who made it, and short enough for the 62px column.
-  const heading = live ? 'PTS' : 'SLPR/AF'
+  const heading = live ? 'PTS' : hasAfComparison ? 'Proj / AF' : 'Proj'
   /* Slot-by-slot tally — only slots where both sides have a number count. */
   const tally = { you: 0, opponent: 0, even: 0 }
   for (const s of slots) {
@@ -782,16 +792,7 @@ function LineupBoard({ data }: { data: MatchupData }) {
           46.2 against 33.4 for the same side. The scoreboard is the score. The "Built from N of M starters"
           note went with it; it existed only to qualify this row.
         */}
-        {/* AllFantasy's own engine, totalled the same way, before kickoff only. */}
-        {!live && (yoursAf != null || theirsAf != null) ? (
-          <div className="af-mu-board-foot af-mu-board-foot--af" role="row">
-            <span className="af-mu-foot-total af-num">{yoursAf == null ? '—' : yoursAf.toFixed(1)}</span>
-            <span className="af-mu-foot-label af-label">{copy('AF projected')}</span>
-            <span className="af-mu-foot-total af-mu-foot-total--right af-num">
-              {theirsAf == null ? '—' : theirsAf.toFixed(1)}
-            </span>
-          </div>
-        ) : null}
+
       </div>
 
       {/*
@@ -910,7 +911,7 @@ export function Matchup({ data }: MatchupProps) {
   const compared = scored ?? projected
   /* The AF engine's totals for the banner, from the same lineups the board below prices. */
   const afTotals = data.lineups.available
-    ? { you: afEngineColumnTotal(data.lineups.data, 'you'), opponent: afEngineColumnTotal(data.lineups.data, 'opponent') }
+    ? { you: differentProjection(afEngineColumnTotal(data.lineups.data, 'you'), projected?.you), opponent: differentProjection(afEngineColumnTotal(data.lineups.data, 'opponent'), projected?.opponent) }
     : null
   const weekState: WeekState = !data.week.available
     ? 'upcoming'

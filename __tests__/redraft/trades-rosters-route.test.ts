@@ -197,6 +197,26 @@ describe('GET /api/leagues/[leagueId]/trades/rosters', () => {
     expect(res.status).toBe(403)
   })
 
+  it.each([
+    { platform: 'allfantasy', leagueVariant: 'pirate', name: 'The Harbor' },
+    { platform: 'sleeper', name: 'Pirate League!' },
+    { platform: 'sleeper', name: 'Pirate League!', settings: { leagueTypeConfirmation: { type: 'redraft' } } },
+  ])('returns the Pirate mode to the composer for $platform', async league => {
+    assertLeagueMember.mockResolvedValue({ ok: true, league: {} })
+    findUniqueLeague.mockResolvedValue({ ...league, sport: 'NFL', season: 2026, leagueType: 'redraft' })
+    findFirstRedraftSeason.mockResolvedValue(null)
+    findManyRoster.mockResolvedValue([
+      { id: 'mine', platformUserId: 'user-a', playerData: { players: ['p1'] } },
+      { id: 'theirs', platformUserId: 'user-b', playerData: { players: ['p2'] } },
+    ])
+    findManySportsPlayer.mockResolvedValue([])
+    const res = await GET(new Request('http://localhost/api/leagues/league-1/trades/rosters') as never, ctx('league-1'))
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body.pirateTrade).toEqual({ keeper: false, protectedOnly: false, disabled: false })
+    expect(body.rosters.map((row: { picks: unknown[] }) => row.picks)).toEqual([[], []])
+  })
+
   it('prices a defender from this league even when the offensive market has no match', async () => {
     assertLeagueMember.mockResolvedValue({ ok: true, league: {} })
     findUniqueLeague.mockResolvedValue({ season: 2026, sport: 'NFL', platform: 'sleeper', platformLeagueId: 'provider-league' })

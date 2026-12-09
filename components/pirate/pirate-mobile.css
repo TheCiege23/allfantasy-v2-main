@@ -1,0 +1,21 @@
+.af-pirate-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.af-pirate-actions button, .af-pirate-preview-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px;
+  border-radius: 12px; border: 1px solid var(--line2, #334155);
+  background: var(--surface, #141b2b); color: var(--text, #eff6ff); font-size: 13px; font-weight: 650;
+}
+.af-pirate-actions button svg:first-child { color: var(--accent, #47d59a); flex-shrink: 0; }
+.af-pirate-actions button svg:last-child { margin-inline-start: auto; flex-shrink: 0; }
+.af-pirate-actions button:focus-visible, .af-pirate-preview-btn:focus-visible { outline: 2px solid var(--accent, #47d59a); outline-offset: 2px; }
+.af-pirate-focused .pr-card { padding: 0; }
+.af-pirate-focused .pr-card[aria-label], .af-pirate-focused [data-testid='pirate-claim-board'] { padding: 14px; }
+@media (max-width: 600px) {
+  .af-pirate-actions button { flex: 1 1 135px; }
+  .af-pirate-focused [data-testid='pirate-protection-deck'] > div { padding: 12px; }
+}
+
+.pr-claim-options, .pr-protection-options { display: grid; gap: 6px; max-height: min(36dvh, 320px); overflow-y: auto; overscroll-behavior: contain; }
+.pr-claim-option { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; width: 100%; padding: 6px 10px; border-radius: 12px; }
+.pr-claim-check { display: grid; place-items: center; flex: none; width: 19px; height: 19px; color: var(--pr-gold); border: 1px solid var(--pr-line2); border-radius: 999px; }
+.pr-claim-option[aria-pressed='true'] { border-color: var(--pr-gold); }
+.pr-claim-option:focus-visible { outline: 2px solid var(--pr-gold); outline-offset: 2px; }

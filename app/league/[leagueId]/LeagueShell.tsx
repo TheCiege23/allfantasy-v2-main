@@ -221,6 +221,8 @@ import { ImportedGuillyChopCard } from '@/components/league/ImportedGuillyChopCa
 import { DynastyHome } from './tabs/DynastyHome'
 import { SurvivorHome } from '@/components/survivor/SurvivorHome'
 import { PirateHome } from '@/components/pirate/PirateHome'
+import { PirateActionLauncher } from '@/components/pirate/PirateActionLauncher'
+import { hasPirateSurface } from '@/lib/pirate/surface'
 import { PirateWeekSummary } from '@/components/pirate/PirateWeekSummary'
 import { SurvivorLeagueDeepLinkPanel } from '@/components/survivor/SurvivorLeagueDeepLinkPanel'
 import { SurvivorFirstEntryModal } from '@/components/survivor/SurvivorFirstEntryModal'
@@ -2193,6 +2195,10 @@ export function LeagueShell({
               platform={league.platform}
             />
 
+            {nativeWorkspace && hasPirateSurface(selectedLeague) && ['team', 'roster', 'squad', 'matchup', 'matchups'].includes(activeTab) ? (
+              <div className="px-4 pt-3 lg:px-6"><PirateActionLauncher leagueId={league.id} live isCommissioner={isCommissioner}
+                primary={activeTab === 'matchup' || activeTab === 'matchups' ? 'steal' : 'protections'} /></div>
+            ) : null}
             <LeagueTabRouter
               activeTab={activeTab}
               tabDefs={tabDefs}

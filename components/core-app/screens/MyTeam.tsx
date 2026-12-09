@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { ProjectionFactorLine } from '@/components/projections/ProjectionFactorLine'
 import MyTeamHighlights from '@/components/core-app/MyTeamHighlights'
 import MyTeamRecentClips from '@/components/core-app/highlights/MyTeamRecentClips'
+import { irReturnPlayers } from '@/lib/core-app/teamWorkspace'
 import TeamRosterWorkspace from '@/components/core-app/TeamRosterWorkspace'
 import { LineupVerification } from '@/components/core-app/LineupVerification'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
@@ -36,6 +37,7 @@ import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 import { clubAbbr } from '@/components/core-app/boards/PlayerFace'
 import { initialsFor } from '@/lib/draft-room/classify-avatar-source'
+import { leagueWorkspaceHref } from '@/lib/league/league-workspace-navigation'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { PROJECTION_PROVIDER_LABEL } from '@/lib/core-app/projectionProvider'
@@ -74,6 +76,7 @@ export type MyTeamProps = {
   data: MyTeamData
   collegeRoster?: MyTeamData | null
   rosterOnly?: boolean
+  pirate?: boolean
 }
 
 /** A section the loader could not fill, in the reader's language — `myTeamReasonText` has why. */
@@ -422,7 +425,7 @@ function PositionStrengthCard({ grade }: { grade: RosterGrade }) {
 /** Whose projection the provider column shows — decided from the rows (projectionSourceLabel.ts). */
 const ProjectionSourceContext = createContext<ProjectionSourceKind>('sleeper')
 
-function PlayerCell({ player }: { player: LineupPlayer }) {
+function PlayerCell({ player, inIr = false, irReturn = false }: { player: LineupPlayer; inIr?: boolean; irReturn?: boolean }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(myTeamScreenMessages)
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
@@ -430,6 +433,7 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
   const imageUrl = player.imageUrl && player.imageUrl !== failedImageUrl ? player.imageUrl : null
   const registryLogoUrl = player.team ? teamLogoUrl(player.sport ?? 'NFL', player.team) : null
   const logoUrl = [player.logoUrl, registryLogoUrl].find((url) => url && !failedLogoUrls.includes(url)) || ''
+  const showGame = !inIr && !player.onBye && !noGameBadge(player.noGamePeriod)
   return (
     <div className="af-mt-player">
       {/*
@@ -497,6 +501,7 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
             between a starter and a guaranteed zero — and buried on the second
             line next to a kickoff time it was being read last.
           */}
+          {irReturn ? <span className="af-mt-ir-tag">IR ineligible</span> : null}
           {player.onBye ? (
             <span
               className="af-mt-bye"
@@ -526,7 +531,7 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
             </span>
           ) : null}
         </div>
-        <div className="af-mt-player-meta">
+        {showGame ? <div className="af-mt-player-meta">
           {/*
             Dynasty leagues only: age on the career arc and ROOKIE (DynastyRosterMarkers.tsx). On the game
             line since 2026-11-24, not beside the name: there the chips took the name's room on a phone and
@@ -551,9 +556,11 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
               PRESEASON
             </span>
           ) : null}
-        </div>
+        </div> : null}
         {/* Why AF moved his weekly number (injury designation, rest, form …) — only for AF Intelligence viewers. */}
-        <ProjectionFactorLine reasons={player.afFactors?.reasons} testId={`my-team-factors-${player.sleeperId}`} />
+        {showGame && player.afFactors?.reasons.length ? <div className="af-mt-factor-wrap">
+          <ProjectionFactorLine reasons={player.afFactors.reasons} testId={`my-team-factors-${player.sleeperId}`} />
+        </div> : null}
       </div>
     </div>
   )
@@ -1343,13 +1350,15 @@ function BenchRow({
   player,
   slotLabel,
   trailing,
+  irReturn = false,
 }: {
   player: LineupPlayer
   slotLabel: string
   trailing?: React.ReactNode
+  irReturn?: boolean
 }) {
   return (
-    <li id={`lineup-player-${player.sleeperId}`} className="af-mt-row" data-game={player.gameDay?.state}>
+    <li id={`lineup-player-${player.sleeperId}`} className="af-mt-row" data-bye={player.onBye || undefined} data-ir-return={irReturn || undefined} data-game={player.gameDay?.state}>
       <span
         className="af-mt-slot af-num"
         data-pos={posGroup(player.position ?? slotLabel)}
@@ -1357,7 +1366,7 @@ function BenchRow({
       >
         {slotLabel}
       </span>
-      <PlayerCell player={player} />
+      <PlayerCell player={player} inIr={slotLabel === 'IR'} irReturn={irReturn} />
       <StatusChip status={player.injuryStatus} />
       {/*
         Bench players carry no lineup share on purpose — they contribute nothing
@@ -1738,7 +1747,7 @@ function MyTeamGuide({
   )
 }
 
-export function MyTeam({ data, collegeRoster, rosterOnly = false }: MyTeamProps) {
+export function MyTeam({ data, collegeRoster, rosterOnly = false, pirate = false }: MyTeamProps) {
   const g = useMessages(myTeamGuideMessages)
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
@@ -1825,6 +1834,8 @@ export function MyTeam({ data, collegeRoster, rosterOnly = false }: MyTeamProps)
   }
 
   const proj = data.projections.available ? data.projections.data : null
+  const irReturns = irReturnPlayers(data)
+  const irReturnIds = new Set(irReturns.map(player => player.sleeperId))
   const roster = (
     <>
         {/* ── Starters ────────────────────────────────────────────────── */}
@@ -1908,7 +1919,7 @@ export function MyTeam({ data, collegeRoster, rosterOnly = false }: MyTeamProps)
             </header>
             <ul className="af-mt-list" data-look="h2h">
               {data.ir.data.map((p) => (
-                <BenchRow key={p.sleeperId} player={p} slotLabel="IR" />
+                <BenchRow key={p.sleeperId} player={p} slotLabel="IR" irReturn={irReturnIds.has(p.sleeperId)} />
               ))}
             </ul>
             <UnidentifiedNote count={data.unidentified?.ir ?? 0} />
@@ -2061,7 +2072,16 @@ export function MyTeam({ data, collegeRoster, rosterOnly = false }: MyTeamProps)
     <ProjectionSourceContext.Provider value={sourceKind}>
     <PlayerCardLeagueScope leagueId={data.league.id}>
     <DynastyMarkersScope markers={data.dynastyMarkers}>
-    <div className="af-mt">
+    <div className="af-mt" data-pirate={pirate || undefined}>
+      {irReturns.length > 0 ? <aside className="af-mt-ir-alert" aria-label="Roster change needed">
+        <strong>Roster change needed</strong>
+        {irReturns.map(player => <div key={player.sleeperId}>
+          <a href={`#lineup-player-${player.sleeperId}`}>{player.name}</a>
+          <span>Move to the bench. Free a roster spot first if your bench is full.</span>
+        </div>)}
+        {data.league.sourceLink ? <a href={data.league.sourceLink.href} target="_blank" rel="noopener noreferrer">Open lineup in {platform} ↗</a>
+          : isNativePlatform(data.league.platform) ? <Link href={leagueWorkspaceHref(data.league.id) + '?view=roster'}>Manage roster</Link> : null}
+      </aside> : null}
       <MyTeamGuide
         head={guideHead}
         leagueName={data.league.name}
@@ -2480,7 +2500,7 @@ export function MyTeam({ data, collegeRoster, rosterOnly = false }: MyTeamProps)
         panels put the starters about three screens down on a 1440px desktop; the lineup is what
         this page is opened for, and the panels compare players the tables have just shown.
       */}
-      <TeamRosterWorkspace data={data} />
+      <TeamRosterWorkspace data={data} compact={pirate} />
 
       {/*
         Clips and highlights, one closed row (2026-11-23, "crowded"): they were two full panels that

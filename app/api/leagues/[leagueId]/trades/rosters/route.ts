@@ -45,6 +45,7 @@ import { loadImportedFuturePicks, type RosterFuturePick } from '@/lib/league-tra
 import { inventoryPickId, roundOrdinal, type InventoryPick } from '@/lib/league-trade-engine/futurePickInventory'
 import { isNativeFuturePickLeague, loadNativeFuturePicks } from '@/lib/league-trade-engine/nativeFuturePicks'
 import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
+import { hasPirateSurface } from '@/lib/pirate/surface'
 import { readPirateTradePresentation } from '@/lib/pirate/tradePresentation'
 import type { PirateTradePlayer } from '@/lib/pirate/tradeViewTypes'
 import { isDraftPickTradingAllowed } from '@/lib/league-trade-engine/tradeSettingsResolver'
@@ -339,6 +340,7 @@ export async function GET(
         .findUnique({
           where: { id: leagueId },
           select: {
+            name: true,
             season: true,
             platformLeagueId: true,
             sport: true,
@@ -484,8 +486,8 @@ export async function GET(
    * ⚠ THE MAP IS SHARED AND READ-ONLY. Every roster looks up its own ids and writes nothing
    * back, which is what makes one map safe for all of them.
    */
-  const pirate = league != null && isPirateLeague(league)
-  const piratePresentation = pirate && league ? await readPirateTradePresentation(leagueId, league).catch(() => null) : null
+  const pirate = league != null && hasPirateSurface(league)
+  const piratePresentation = league && isPirateLeague(league) && isNativePlatform(league.platform) ? await readPirateTradePresentation(leagueId, league).catch(() => null) : null
   const pirateRoster = (roster: (typeof rosters)[number]) => roster.redraftRosterId ? piratePresentation?.rosters.get(roster.redraftRosterId) : undefined
   const rosterPlayerIds = (roster: (typeof rosters)[number]) => {
     const canonical = pirateRoster(roster)
@@ -1019,11 +1021,6 @@ export async function GET(
   const simulatedSuggestions = enrichProposalSimulations({
     suggestions: rawSuggestions,
     rosters: result,
-    ...(pirate ? { pirateTrade: {
-      keeper: league?.leagueType === 'keeper',
-      protectedOnly: piratePresentation?.protectedOnly ?? false,
-      disabled: piratePresentation?.disabled ?? readPirateRules(league?.settings).tradePolicy === 'disabled',
-    } } : {}),
     viewerRosterId: viewerTeamRosterId,
     leagueMode: proposalMode,
     weeksRemaining: Math.max(1, Number(league?.playoffStartWeek ?? 14) - Number(projectionWeek?.week ?? 1)),
@@ -1165,6 +1162,11 @@ export async function GET(
 
   return await afJson(userId, {
     rosters: result,
+    ...(pirate ? { pirateTrade: {
+      keeper: league?.leagueType === 'keeper',
+      protectedOnly: piratePresentation?.protectedOnly ?? false,
+      disabled: piratePresentation?.disabled ?? readPirateRules(league?.settings).tradePolicy === 'disabled',
+    } } : {}),
     viewerRosterId: viewerRosterId?.id ?? null,
     viewerTeamRosterId,
     partnerRanking: adviceOpen ? partnerRanking : null,

@@ -792,3 +792,7 @@
 .af-core .af-wv-fold[open] { padding-bottom: 12px; }
 .af-core .af-wv-fold > .af-wv-section,
 .af-core .af-wv-fold > .af-wv-ai > section { border: 0; background: none; box-shadow: none; padding-left: 0; padding-right: 0; margin: 0; }
+
+.af-wv .af-wv-browse-first { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.af-wv-browse-first > a { min-height: 44px; }
+#af-wv-available { scroll-margin-top: 100px; }

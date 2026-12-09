@@ -92,7 +92,9 @@ import { getLeagueDataCoverage, type LeagueDataCoverageRecord } from '@/lib/core
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { resolveSleeperKeeperFlow } from '@/lib/league/sleeperKeeperFlow'
 import { SleeperKeepers } from '@/components/core-app/screens/SleeperKeepers'
-import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { isImportedPlatform, isNativePlatform } from '@/lib/league/isNativeLeague'
+import { hasPirateSurface } from '@/lib/pirate/surface'
+import { PirateActionLauncher } from '@/components/pirate/PirateActionLauncher'
 import { searchFinderPlayers, getPlayerDetail } from '@/lib/core-app/playerFinder'
 import { readFinderDynastyMarkers } from '@/lib/core-app/dynastyMarkerRead'
 import { normalizeFinderSport } from '@/lib/core-app/finderSports'
@@ -5173,7 +5175,8 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               with its "Ask Chimmy" button. Best Ball keeps its own actions card: it has no lineup to set.
             */}
             {myTeam.preDraft || myTeam.eliminated || myTeam.completed ? null : myTeam.league.bestBall ? <LineupIntelligenceActions leagueId={myTeam.league.id} leagueName={myTeam.league.name} bestBall /> : null}
-            <MyTeam data={afGate(myTeam)} collegeRoster={afGate(myTeamWorkspace?.college ?? null)} />
+            {tradeLeagueRow && hasPirateSurface(tradeLeagueRow) ? <PirateActionLauncher leagueId={myTeam.league.id} primary="protections" live={isNativePlatform(myTeam.league.platform)} /> : null}
+            <MyTeam data={afGate(myTeam)} collegeRoster={afGate(myTeamWorkspace?.college ?? null)} pirate={Boolean(tradeLeagueRow && hasPirateSurface(tradeLeagueRow))} />
             {afAccess && !afAccess.unlocked ? <CoreDepthLock access={afAccess} lang={language} source="lock_af_projections_my_team" benefit={coreDepthLockCopy(language).afProjectionsBenefit} /> : null}
           </>
         ) : myTeamLoadFailed ? (
@@ -5200,6 +5203,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           <>
             {survivorBanner('compact')}
             {chimmyMovesCard}
+            {tradeLeagueRow && hasPirateSurface(tradeLeagueRow) ? <PirateActionLauncher leagueId={matchup.league.id} primary="steal" live={isNativePlatform(matchup.league.platform)} /> : null}
             <Matchup data={afGate(matchup)} />
             {afAccess && !afAccess.unlocked ? <CoreDepthLock access={afAccess} lang={language} source="lock_af_projections_matchup" benefit={coreDepthLockCopy(language).afProjectionsBenefit} /> : null}
           </>
@@ -5246,6 +5250,8 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               deadlineCountdown={trades.deadlineCountdown ?? null}
               pickTradeDeadline={trades.pickTradeDeadline ?? null}
               platform={trades.league.platform}
+              pirate={Boolean(tradeLeagueRow && hasPirateSurface(tradeLeagueRow))}
+              leagueSettings={tradeLeagueRow?.settings}
               sourceLink={trades.league.sourceLink}
               leagueType={tradeLeagueTypeKey}
               dynasty={dynastyEra}
