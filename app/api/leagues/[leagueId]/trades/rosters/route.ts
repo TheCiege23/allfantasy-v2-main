@@ -1140,7 +1140,7 @@ export async function GET(
    * and the grade on a deal the manager composes (`/trades/grade-preview`) are league features and stay.
    */
   const chimmyTradeHelp = await isChimmyHelperOnForLeague(leagueId, 'trade')
-  const adviceOpen = depthOpen && chimmyTradeHelp
+  const adviceOpen = depthOpen && chimmyTradeHelp && !piratePresentation?.protectedOnly && !piratePresentation?.disabled
 
   /*
    * 🛑 THE GRADE ON THE COMPOSER'S PACKAGES (2026-09-28, lib/league-trade-engine/proposalPackageGrades.ts).
@@ -1171,8 +1171,8 @@ export async function GET(
     // The plan when the viewer has AF Pro; otherwise only that one exists, so the screen can say so.
     rebuildPlan: adviceOpen ? rebuildPlan : null,
     rebuildPlanLocked: chimmyTradeHelp && !depthOpen && rebuildPlan != null,
-    suggestions: adviceOpen && !piratePresentation?.protectedOnly && !piratePresentation?.disabled ? suggestions : [],
-    multiTeamSuggestions: adviceOpen && !piratePresentation?.protectedOnly && !piratePresentation?.disabled ? multiTeamSuggestions : [],
+    suggestions: adviceOpen ? suggestions : [],
+    multiTeamSuggestions: adviceOpen ? multiTeamSuggestions : [],
     /** False when the commissioner turned Chimmy's trade advice off; the composer says so in one line. */
     chimmyTradeHelp,
     depth: tradeDepth,

@@ -1,6 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { serverErrorText } from '@/lib/i18n/trade-center-server-text'
 import { PlayerAvatar } from '@/components/league/native/screens/PlayerAvatar'
 import type { PirateTradeBlockPanel } from '@/lib/pirate/tradeViewTypes'
 import './pirate-trades.css'
@@ -13,6 +15,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
   sport: string
   onPropose: (playerId: string, rosterId: string | null) => void
 }) {
+  const { t, language } = useOptionalLanguage()
   const [panel, setPanel] = useState<PirateTradeBlockPanel | null>(null)
   const [mine, setMine] = useState(false)
   const [eligibleOnly, setEligibleOnly] = useState(false)
@@ -70,7 +73,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
       })
       if (!response.ok) {
         const result = await response.json().catch(() => null)
-        throw new Error(result?.error ?? 'Could not save the listing.')
+        throw new Error(serverErrorText({ message: result?.error, code: result?.code }, 'Could not save the listing.', t, language))
       }
       setEditing(null)
       await load()

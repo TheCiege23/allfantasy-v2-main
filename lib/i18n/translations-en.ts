@@ -7535,6 +7535,8 @@ export const translationsEn: Record<string, string> = {
   "tradeCenter.serverError.rosters_must_differ": "Rosters must differ",
   "tradeCenter.serverError.no_roster": "You do not have a roster in this league",
   "tradeCenter.serverError.not_owned": "Cannot list a player you do not own on the trade block",
+  "tradeCenter.serverError.pirate_pick_trading_disabled": "Draft picks cannot be traded in Pirate leagues.",
+  "tradeCenter.serverError.block_note_too_long": "Use 240 characters or fewer for the listing note.",
   "tradeCenter.serverError.block_update_failed": "Failed to update trade block",
   "tradeCenter.serverError.item_not_found": "Trade block item not found",
   "tradeCenter.serverError.own_items_only": "You can only remove your own trade block items",

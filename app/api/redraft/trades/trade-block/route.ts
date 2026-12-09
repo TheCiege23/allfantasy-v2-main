@@ -140,10 +140,10 @@ export async function POST(req: NextRequest) {
 
   const pirate = isPirateLeague(gate.league)
   if (pirate && body.wantsDraftPicks === true) {
-    return NextResponse.json({ error: 'Draft picks cannot be traded in Pirate leagues.' }, { status: 422 })
+    return NextResponse.json({ error: 'Draft picks cannot be traded in Pirate leagues.', code: 'pirate_pick_trading_disabled' }, { status: 422 })
   }
   if (pirate && body.note != null && (typeof body.note !== 'string' || body.note.length > 240)) {
-    return NextResponse.json({ error: 'Use 240 characters or fewer for the listing note.' }, { status: 422 })
+    return NextResponse.json({ error: 'Use 240 characters or fewer for the listing note.', code: 'block_note_too_long' }, { status: 422 })
   }
   const existed = await prisma.redraftTradeBlockItem.findUnique({
     where: { leagueId_rosterId_playerId: { leagueId, rosterId: ctx.rosterId, playerId } },
