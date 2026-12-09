@@ -218,6 +218,6 @@
   .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile .nls-pavatar { width: 23px; height: 23px; }
   .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile-check { right: 4px; width: 13px; height: 13px; }
   .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile-name { font-size: 12px; }
-  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile-meta { font-size: 10px; letter-spacing: 0; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile-meta { font-size: 11px; letter-spacing: 0; }
   .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] [data-detail='stats'] { display: none; }
 }

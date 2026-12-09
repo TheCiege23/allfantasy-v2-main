@@ -2934,7 +2934,7 @@ li[data-kind='questionable'] .af-mt-check-tag {
   }
   .af-core .af-mt-row .af-mt-factor-wrap { display: none; }
   .af-core .af-mt-row > .af-mt-status:is([data-tone='none'], [data-tone='ok']:not([aria-label*=Probable])) { display: none; }
-  .af-core .af-mt-row:not(:has(.af-mt-player-meta)) > .af-mt-status { grid-row: 1; grid-column: 2; transform: translateY(8px); align-self: end; font-size: 9px; width: fit-content; min-height: 13px; z-index: 1; }
+  .af-core .af-mt-row:not(:has(.af-mt-player-meta)) > .af-mt-status { grid-row: 1; grid-column: 2; transform: translateY(8px); align-self: end; font-size: 11px; width: fit-content; min-height: 15px; z-index: 1; }
   .af-core .af-mt[data-pirate] .af-mt-row:not([data-empty='true']) { padding-block: 9px; }
 }
 
