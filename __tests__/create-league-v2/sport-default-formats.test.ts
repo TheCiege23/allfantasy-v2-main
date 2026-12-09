@@ -88,13 +88,12 @@ describe('every sport starts on its specialty default', () => {
 })
 
 describe('draft type when the format changes', () => {
-  it('a format with one draft type does not leave it selected on the next format', async () => {
+  it('defaults to Auction in Salary Cap and restores Snake on returning to Redraft', async () => {
     const { nextStateForLeagueType } = await import('@/components/create-league-v2/CreateLeagueWizard')
     const { DEFAULT_V2_STATE } = await import('@/lib/create-league-v2/state')
-    // Redraft on Snake, tap Salary Cap (auction only), then go back to Redraft.
     const redraft = { ...DEFAULT_V2_STATE, sport: 'NFL' as const, leagueType: 'redraft' as const, draftType: 'snake' as const }
     const cap = { ...redraft, ...nextStateForLeagueType(redraft, 'salary_cap') }
-    expect(cap.draftType).not.toBe('snake')
+    expect(cap.draftType).toBe('auction')
     const back = { ...cap, ...nextStateForLeagueType(cap, 'redraft') }
     expect(back.draftType).toBe('snake')
   })

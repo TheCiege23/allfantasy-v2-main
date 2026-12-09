@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { LeagueBasicsStep } from '@/components/create-league-v2/CreateLeagueWizard'
 import { DEFAULT_V2_STATE } from '@/lib/create-league-v2/state'
@@ -84,11 +84,19 @@ describe('league creation draft choices', () => {
     }
   })
 
-  it('keeps drafts the format engine rejects out of the wizard', () => {
-    expect(isDraftTypeAllowedForFormat('NFL', 'salary_cap', 'snake')).toBe(false)
-    expect(getDraftTypeOptions('salary_cap', 'NFL').map(({ id }) => id)).not.toContain('snake')
-    expect(getDraftTypeOptions('salary_cap', 'NFL').map(({ id }) => id)).not.toContain('auto')
-  })
+  it.each(['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'] as const)(
+    'lets managers select Salary Cap with the supported drafts for %s',
+    (sport) => {
+      const onChange = vi.fn()
+      render(<LeagueBasicsStep state={{ ...DEFAULT_V2_STATE, sport }} onChange={onChange} fieldErrors={null} />)
+      fireEvent.click(screen.getByTestId('g30-league-type-salary_cap'))
+
+      expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ leagueType: 'salary_cap', draftType: 'auction' }))
+      expect(getDraftTypeOptions('salary_cap', sport).map(({ id }) => id).sort()).toEqual([
+        'auction', 'auto', 'offline', 'snake',
+      ])
+    },
+  )
 
   it('keeps every offered sport, format, and draft combination acceptable to the create engine', () => {
     const catalog = LEAGUE_CREATE_OPTIONS_CATALOG_V1
