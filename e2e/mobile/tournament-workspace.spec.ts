@@ -13,7 +13,9 @@ async function fits(page: Page) {
 
 test('phone layout carries a new tournament from the directory through opening its league @db', async ({ page }) => {
   test.skip(process.env.AF_TOURNAMENT_WORKSPACE_BROWSER !== '1', 'Requires a disposable loopback tournament workspace database')
-  test.setTimeout(360_000)
+  test.setTimeout(600_000)
+  // The local dev server may compile each route on its first request.
+  const navigation = expect.configure({ timeout: 120_000 })
   const database = new URL(process.env.DATABASE_URL ?? '')
   expect([database.hostname, database.pathname]).toEqual(['127.0.0.1', '/af_tournament_workspace'])
   expect(process.env.COMMISH_TENANT_ID).toBe('tournament-workspace')
@@ -44,13 +46,13 @@ test('phone layout carries a new tournament from the directory through opening i
   const setup = page.getByRole('link', { name: 'Plan tournament', exact: true })
   await expect(setup).toBeInViewport()
   await setup.tap()
-  await expect(page.getByRole('heading', { name: 'Choose a tournament format', level: 1 })).toBeVisible()
+  await navigation(page.getByRole('heading', { name: 'Choose a tournament format', level: 1 })).toBeVisible()
   await fits(page)
-  await page.getByLabel('Opening field').selectOption('3')
-  await page.getByRole('button', { name: 'Continue to tournament settings' }).tap()
+  await page.getByLabel('Opening field').selectOption('3', { timeout: 120_000 })
+  await page.getByRole('button', { name: 'Continue to tournament settings' }).tap({ timeout: 120_000 })
   await expect(page.getByRole('heading', { name: 'Tournament settings', level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Back to tournament format' }).tap()
-  await expect(page.getByRole('heading', { name: 'Choose a tournament format', level: 1 })).toBeVisible()
+  await navigation(page.getByRole('heading', { name: 'Choose a tournament format', level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Continue to tournament settings' }).tap()
   await page.getByLabel('Tournament name').fill(name)
   await fits(page)
@@ -59,7 +61,7 @@ test('phone layout carries a new tournament from the directory through opening i
   const saved = await phase
   expect(saved.ok(), await saved.text()).toBe(true)
   const { tournamentId } = await saved.json() as { tournamentId: string }
-  await expect(page).toHaveURL('/tournament-hub/' + tournamentId)
+  await navigation(page).toHaveURL('/tournament-hub/' + tournamentId)
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
   await fits(page)
   const plannedRooms = page.getByRole('list', { name: 'Tournament rooms' })
@@ -114,7 +116,7 @@ test('phone layout carries a new tournament from the directory through opening i
   }
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('link', { name: 'Open league: ' + league.name }).tap()
-  await expect(page).toHaveURL(new RegExp('/league/' + league.leagueId))
+  await navigation(page).toHaveURL(new RegExp('/league/' + league.leagueId))
   await expect(page.getByText(league.name, { exact: true }).first()).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
