@@ -1,3 +1,4 @@
+import { rosterSourceTeamId } from '@/lib/league-import/importedRosterIdentity'
 import { isRosterManagedBy } from '@/lib/league/rosterManager'
 import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
 import { chimmyTradeTeams } from '@/lib/league-trade-engine/chimmyActor'
@@ -594,6 +595,7 @@ export async function GET(
     ]),
   )
 
+  const teamByExternalId = new Map(teams.map(team => [String(team.externalId), team]))
   const nativePicksByRoster = new Map<string, InventoryPick[]>()
   for (const p of nativePicks?.picks ?? []) {
     const list = nativePicksByRoster.get(p.ownerTeamId) ?? []
@@ -680,7 +682,8 @@ export async function GET(
         }
       })
       const account = accountById.get(r.platformUserId)
-      const meta = teamMetaByPlatformId.get(String(r.platformUserId))
+      const teamId = rosterSourceTeamId(r.playerData)
+      const meta = (teamId ? teamByExternalId.get(teamId) : undefined) ?? teamMetaByPlatformId.get(String(r.platformUserId))
       return {
         rosterId: r.id,
         platformUserId: r.platformUserId,

@@ -338,6 +338,21 @@ async function readClaimMatchup(claim: ClaimMatchupRef, db: Db) {
     : claim.matchupId ? db.redraftMatchup.findUnique({ where: { id: claim.matchupId }, select }) : null
 }
 
+export async function readPirateRosterProtections(leagueId: string, actor: string, requestedWeek: number | null, db: Db = prisma) {
+  const state = await pirateWeekState(leagueId, db)
+  const week = requestedWeek ?? state.week
+  if (week > state.week || !pirateClaimsEnabled(week, state.season.playoffStartWeek, state.rules)) return { week, playerIds: [] }
+  const lock = week === state.week ? state.lockAt : await pirateLockAt(state.league.sport, state.season.season, week, db)
+  const publicLocks = Boolean(lock && isProtectionLocked(lock))
+  const own = publicLocks && requestedWeek !== null ? null : await db.redraftRoster.findFirst({ where: { seasonId: state.season.id, ownerId: actor }, select: { id: true } })
+  if ((!publicLocks || requestedWeek === null) && !own) return { week, playerIds: [] }
+  const sets = await db.pirateProtectionSet.findMany({
+    where: { leagueId, seasonId: state.season.id, week, status: 'active', ...(own ? { rosterId: own.id } : {}) },
+    select: { playerIds: true, status: true },
+  })
+  return { week, playerIds: [...new Set(sets.flatMap(set => protectedIds(set)))] }
+}
+
 export async function getPirateDashboard(leagueId: string, actorUserId: string, db: Db = prisma) {
   const state = await pirateWeekState(leagueId, db)
   const rosterLimit = state.league.rosterSize && state.league.rosterSize > 0
@@ -346,7 +361,7 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
   const rosters = await db.redraftRoster.findMany({
     where: { seasonId: state.season.id },
     select: {
-      id: true, ownerId: true, ownerName: true, teamName: true,
+      id: true, ownerId: true, ownerName: true, teamName: true, avatarUrl: true,
       players: { where: { droppedAt: null }, select: { id: true, playerId: true, playerName: true, position: true, team: true, slotType: true, injuryStatus: true, byeWeek: true } },
     },
   })
@@ -442,7 +457,7 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
     advanceClaim: advanceOpponent ? { opponentId: advanceOpponent, playerIds: pirateRecordedPlayers(advanceRecord?.metadata) } : null,
     rosters,
     playerPresentation,
-    protections: protections.filter((set) => set.week !== state.week || set.rosterId === ownRosterId || isProtectionLocked(state.lockAt)),
+    protections: protections.filter((set) => set.week < state.week || set.rosterId === ownRosterId || Boolean(state.lockAt && isProtectionLocked(state.lockAt))),
     lineupRulings,
     lineupPreviews,
     lineupEvidence,

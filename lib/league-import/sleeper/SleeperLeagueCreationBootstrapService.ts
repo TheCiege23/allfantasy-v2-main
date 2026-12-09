@@ -168,10 +168,15 @@ export async function bootstrapLeagueFromNormalizedImport(
     }),
     prisma.leagueTeam.findMany({
       where: { leagueId },
-      select: { externalId: true, claimedByUserId: true },
+      select: { externalId: true, claimedByUserId: true, platformUserId: true, avatarUrl: true },
     }),
     loadTeamsRunOnAllFantasy(leagueId),
   ])
+  const storedTeamById = new Map(storedTeams.map(team => [team.externalId, team]))
+  const avatarFor = (r: (typeof normalized.rosters)[number]): string | null => {
+    const storedTeam = storedTeamById.get(r.source_team_id)
+    return r.avatar_url?.trim() || (r.source_manager_id && storedTeam?.platformUserId === r.source_manager_id ? storedTeam.avatarUrl : null)
+  }
   const claimByTeam = new Map(storedTeams.map((t) => [t.externalId, t.claimedByUserId]))
 
   /*
@@ -263,6 +268,7 @@ export async function bootstrapLeagueFromNormalizedImport(
     // source_manager_id is preserved on `platformUserId` (below) and in roster
     // metadata; unresolved/orphan managers are never claimed.
     const resolvedClaim = claimFor(r)
+    const avatarUrl = avatarFor(r)
 
     await prisma.leagueTeam.upsert({
       where: {
@@ -273,7 +279,7 @@ export async function bootstrapLeagueFromNormalizedImport(
         externalId: r.source_team_id,
         ownerName: r.owner_name,
         teamName: r.team_name || r.owner_name,
-        avatarUrl: r.avatar_url ?? null,
+        avatarUrl,
         wins: r.wins,
         losses: r.losses,
         ties: r.ties,
@@ -293,7 +299,7 @@ export async function bootstrapLeagueFromNormalizedImport(
       update: {
         ownerName: r.owner_name,
         teamName: r.team_name || r.owner_name,
-        avatarUrl: r.avatar_url ?? null,
+        avatarUrl,
         // Rule 3 of a switching league: once official, AllFantasy keeps every team's record.
         ...(runOnAllFantasy.official
           ? {}
@@ -390,7 +396,7 @@ export async function bootstrapLeagueFromNormalizedImport(
         displayName: r.owner_name || r.team_name || null,
         ownerName: r.owner_name || null,
         teamName: r.team_name || null,
-        avatarUrl: r.avatar_url ?? null,
+        avatarUrl: avatarFor(r),
         sourceIsCommissioner: isSourceCommissioner,
         sourceIsCoCommissioner: Boolean(r.is_co_commissioner),
         sourceIsOrphan: isOrphan,
