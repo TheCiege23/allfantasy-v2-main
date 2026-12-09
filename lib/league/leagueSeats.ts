@@ -20,7 +20,8 @@ import { multiTeamManagersSupported, readAllowMultiTeamManagers } from '@/lib/le
 import { canAccessReservedSurvivorLeague, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import type { Prisma } from '@prisma/client'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
-import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
+import { isOrphanPlatformUserId, isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
+import { AF_MANAGED_LINEUPS_KEY } from '@/lib/inactive-manager/inactiveManagerMode'
 import { FORMER_MANAGER_RELEASE_ACTION } from '@/lib/inactive-manager/formerManagerProfile'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 
@@ -156,7 +157,7 @@ export async function assignLeagueSeat(
 ): Promise<AssignLeagueSeatResult> {
   const { leagueId, rosterId, userId } = args
 
-  const [league, roster, user] = await Promise.all([
+  const [league, snapshot, user] = await Promise.all([
     tx.league.findUnique({ where: { id: leagueId }, select: { platform: true, userId: true, settings: true, leagueVariant: true, leagueType: true } }),
     tx.roster.findFirst({
       where: { id: rosterId, leagueId },
@@ -164,12 +165,20 @@ export async function assignLeagueSeat(
     }),
     tx.appUser.findUnique({ where: { id: userId }, select: { id: true, username: true, displayName: true, email: true, avatarUrl: true } }),
   ])
-  if (!league || !roster) return { ok: false, code: 'ROSTER_NOT_FOUND', message: 'Roster not found in this league.' }
+  if (!league || !snapshot) return { ok: false, code: 'ROSTER_NOT_FOUND', message: 'Roster not found in this league.' }
   if (!user) return { ok: false, code: 'USER_NOT_FOUND', message: 'That user does not exist.' }
 
   if (!canAccessReservedSurvivorLeague(league.settings, userId)) {
     return { ok: false, code: 'SURVIVOR_INVITE_ONLY', message: SURVIVOR_RESERVED_RELEASE_MESSAGE }
   }
+  const takingOrphan = isNativePlatform(league.platform) && isOrphanPlatformUserId(snapshot.platformUserId) && !isRosterManagedBy(snapshot, userId)
+  // Serialize orphan ownership with Chimmy activation and its roster writes.
+  if (takingOrphan) await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
+  const roster = takingOrphan ? await tx.roster.findFirst({
+    where: { id: rosterId, leagueId, platformUserId: snapshot.platformUserId, managerUserId: snapshot.managerUserId },
+    select: { id: true, platformUserId: true, managerUserId: true, playerData: true, settings: true },
+  }) : snapshot
+  if (!roster) return { ok: false, code: 'ROSTER_TAKEN', message: 'That team is already claimed.' }
   const previousOwner = roster.platformUserId
   const alreadyHeld = isRosterManagedBy(roster, userId)
   // The key this team is stored under: the manager's user id, or a key of its own for a further team.
@@ -240,6 +249,17 @@ export async function assignLeagueSeat(
   // Another claim may have committed after the ownership read. Never overwrite it.
   if (claimed.count !== 1) return { ok: false, code: 'ROSTER_TAKEN', message: 'That team is already claimed.' }
 
+  if (takingOrphan) {
+    const current = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+    const settings = { ...asRecord(current?.settings) }
+    const managed = { ...asRecord(settings[AF_MANAGED_LINEUPS_KEY]) }
+    if (Object.hasOwn(managed, rosterId)) {
+      delete managed[rosterId]
+      if (Object.keys(managed).length) settings[AF_MANAGED_LINEUPS_KEY] = managed
+      else delete settings[AF_MANAGED_LINEUPS_KEY]
+      await tx.league.update({ where: { id: leagueId }, data: { settings: settings as Prisma.InputJsonValue } })
+    }
+  }
   if (native && !alreadyHeld && isSeatPlaceholderUserId(previousOwner)) {
     const automation = { path: ['source'], equals: 'chimmy_autopilot' }
     await tx.waiverClaim.updateMany({

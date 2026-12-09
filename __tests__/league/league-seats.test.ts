@@ -78,6 +78,7 @@ function table(rows: Row[]) {
 
 function nativeLeague() {
   const db = {
+    $queryRaw: async () => [],
     league: table([{ id: 'L', platform: 'manual', userId: 'commish' }]),
     appUser: table([
       { id: 'commish', username: 'commish' },
@@ -325,6 +326,17 @@ describe('assignLeagueSeat — a native seat with no team row (2026-10-01)', () 
 })
 
 describe('releaseLeagueSeat', () => {
+  it('clears the old takeover on a claim so a later vacancy cannot restart it', async () => {
+    const db = nativeLeague()
+    expect((await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'amy' })).ok).toBe(true)
+    expect((await releaseLeagueSeat(db, { leagueId: 'L', rosterId: 'r2' })).ok).toBe(true)
+    db.league.rows[0].settings = { af_managed_lineups: { r2: { since: 'previous', byUserId: 'commish' } }, otherSetting: true }
+    expect((await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'ben' })).ok).toBe(true)
+    expect(db.league.rows[0].settings).toEqual({ otherSetting: true })
+    expect((await releaseLeagueSeat(db, { leagueId: 'L', rosterId: 'r2' })).ok).toBe(true)
+    expect(db.league.rows[0].settings).toEqual({ otherSetting: true })
+  })
+
   it('takes the person out of every record and leaves the seat open for the next join', async () => {
     const db = nativeLeague()
     await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'amy' })
