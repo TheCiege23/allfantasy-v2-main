@@ -138,7 +138,7 @@
 .nls-mrow .nls-pos { justify-self: center; }
 .nls-matchup-position { display: grid; align-self: stretch; place-items: center; border-inline: 1px solid var(--line); background: color-mix(in srgb, var(--line) 30%, transparent); }
 .nls-matchup-position > .nls-pos { max-width: 100%; }
-.nls-draft-declared { display: inline-grid; place-items: center; flex: none; padding: 1px 3px; min-width: 17px; border-radius: 4px; border: 1px solid #a855f7; color: #d8b4fe; font: 700 10px/1.1 var(--nl-mono); }
+.nls-draft-declared { display: inline-grid; place-items: center; flex: none; padding: 1px 3px; min-width: 17px; border-radius: 4px; border: 1px solid #a855f7; color: #d8b4fe; font: 700 11px/1.1 var(--nl-mono); }
 .nls-roster-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding: 0 12px 8px; list-style: none; color: var(--muted); font-size: 11px; }
 .nls-roster-legend [data-tone]::before { content: '●'; margin-inline-end: 4px; }
 .nls-roster-legend [data-tone=good]::before { color: var(--good); }

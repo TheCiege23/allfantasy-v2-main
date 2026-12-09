@@ -441,7 +441,7 @@ describe('My Team — the reported problems', () => {
       />,
     )
     expect(t).toContain('TAXI')
-    expect(t).toContain('Taxi squad')
+    expect(t).toContain('TaxiTaxi eligibility')
     /* The noun agrees with the count beside it — this read "1 of 2 year left" until 2026-10-03. */
     expect(t).toContain('1 year left of 2')
     expect(t).not.toContain('of 2 year left')

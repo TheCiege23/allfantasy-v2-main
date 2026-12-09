@@ -1526,7 +1526,7 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
                 }
               : {}),
             ...(commissionerAdjustment ? { commissionerAdjustment } : {}),
-            ...(campus ? { campus, campusProWeight } : {}),
+            ...(campus ? { campus: { cfbWeeks: campus.cfbWeeks, home: campus.home, away: campus.away }, campusProWeight } : {}),
             ...(basketballCampus ? { campus: basketballCampus } : {}),
             home,
             away,

@@ -163,7 +163,7 @@ describe('NativeLineupScreen taxi badges', () => {
     expect(rookies).toHaveLength(1)
     expect(rookies[0]!.closest('li')!.textContent).toContain('Rookie Back')
     expect(screen.getAllByTestId('taxi-season-badge').map((b) => b.textContent)).toEqual(['Taxi 1/2', 'Taxi 2/2'])
-    expect(screen.getByText('Taxi squad')).toBeTruthy()
+    expect(screen.getByText('Taxi', { selector: 'h3 span' })).toBeTruthy()
   })
 
   it('no limit means no season badge; a redraft league draws no badge at all', async () => {
