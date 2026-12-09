@@ -376,10 +376,12 @@ export function validateRedraftLineup(args: {
     let bench = 0
     let ir = 0
     let taxi = 0
+    let devy = 0
     for (const player of players) {
       const slot = normalizeToken(player.slotType)
       if (slot === 'BENCH') bench += 1
       else if (slot === 'IR' || slot === 'RESERVE') ir += 1
+      else if (slot === 'DEVY' && rc.devySlots !== undefined) devy += 1
       else if (slot === 'TAXI' || slot === 'DEVY') taxi += 1
     }
     // One extra bench place for each starting slot left empty; `roster_over_max` below still holds.
@@ -392,11 +394,15 @@ export function validateRedraftLineup(args: {
     if (ir > rc.irSlots) {
       issues.push(issue({ code: 'ir_slot_overflow', message: `IR has ${ir} players but only ${rc.irSlots} IR slot${rc.irSlots === 1 ? '' : 's'} are allowed.`, slotType: 'IR' }))
     }
-    if (taxi > rc.taxiSlots) {
+    const taxiCapacity = rc.taxiSlots - (rc.devySlots ?? 0)
+    if (devy > (rc.devySlots ?? 0)) {
+      issues.push(issue({ code: 'devy_slot_overflow', message: 'Devy has ' + devy + ' players and ' + rc.devySlots + ' slots.', slotType: 'DEVY' }))
+    }
+    if (taxi > taxiCapacity) {
       issues.push(
         issue({
-          code: rc.taxiSlots === 0 ? 'taxi_not_enabled' : 'taxi_slot_overflow',
-          message: rc.taxiSlots === 0 ? 'Taxi squad is not enabled for this league.' : `Taxi has ${taxi} players but only ${rc.taxiSlots} taxi slot${rc.taxiSlots === 1 ? '' : 's'} are allowed.`,
+          code: taxiCapacity === 0 ? 'taxi_not_enabled' : 'taxi_slot_overflow',
+          message: taxiCapacity === 0 ? 'Taxi squad is not enabled for this league.' : `Taxi has ${taxi} players but only ${taxiCapacity} taxi slot${taxiCapacity === 1 ? '' : 's'} are allowed.`,
           slotType: 'TAXI',
         }),
       )

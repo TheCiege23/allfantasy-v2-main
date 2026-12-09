@@ -211,6 +211,8 @@ export const myTeamScreenMessages = defineMessages({
     taxiUnknown: 'years left unknown',
     taxiNone: 'no taxi years left',
     taxiYearsLeft: (n: number, allowed: number) => `${n} ${n === 1 ? 'year' : 'years'} left of ${allowed}`,
+    taxiExperienceLeft: (n: number) => `${n} ${n === 1 ? 'season' : 'seasons'} left on taxi`,
+    taxiTenureNote: 'Taxi eligibility follows the league’s experience and season limits.',
 
     // OffseasonView
     finishedRank: (rank: number, teamCount: number) => ` · finished ${ordinalEn(rank)} of ${teamCount}`,
@@ -425,6 +427,8 @@ export const myTeamScreenMessages = defineMessages({
     taxiUnknown: 'años restantes desconocidos',
     taxiNone: 'sin años de taxi',
     taxiYearsLeft: (n, allowed) => `${n === 1 ? 'queda 1 año' : `quedan ${n} años`} de ${allowed}`,
+    taxiExperienceLeft: (n) => n === 1 ? 'queda 1 temporada en taxi' : `quedan ${n} temporadas en taxi`,
+    taxiTenureNote: 'La elegibilidad de taxi sigue los límites de experiencia y temporadas de la liga.',
 
     finishedRank: (rank, teamCount) => ` · terminó ${ordinalEs(rank)} de ${teamCount}`,
     openDraftHq: 'Abrir Draft HQ',

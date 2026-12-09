@@ -14,7 +14,7 @@ export function nativeDraftRosterTemplate(base: RosterTemplateDto, sport: string
     isFlexibleSlot: allowedPositionsForSlot(sport, slotName).length > 1, slotOrder,
   }))
   const allowed = [...new Set(slots.flatMap(slot => slot.allowedPositions))]
-  for (const [slotName, count, kind] of [['BN',config.benchSlots,'benchCount'],['IR',config.irSlots,'reserveCount'],['TAXI',config.taxiSlots,'taxiCount']] as const) {
+  for (const [slotName, count, kind] of [['BN',config.benchSlots,'benchCount'],['IR',config.irSlots,'reserveCount'],['TAXI',config.taxiSlots - (config.devySlots ?? 0),'taxiCount'],['DEVY',config.devySlots ?? 0,'devyCount']] as const) {
     if (!count) continue
     slots.push({ slotName, allowedPositions: allowed, starterCount: 0, benchCount: 0, reserveCount: 0,
       taxiCount: 0, devyCount: 0, isFlexibleSlot: true, slotOrder: slots.length, [kind]: count })

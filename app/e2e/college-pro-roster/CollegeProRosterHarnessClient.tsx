@@ -158,8 +158,9 @@ const NBA_COLLEGE: CollegeProSide = {
 }
 
 let installed = false
-function installFetch(lead: 'pro' | 'college', format: 'c2c' | 'devy', initialScoring: 'separate' | 'combined', commish: boolean, showPipeline: boolean, mapped: boolean, nba: boolean, startUnlinked: boolean) {
+function installFetch(lead: 'pro' | 'college', format: 'c2c' | 'devy', initialScoring: 'separate' | 'combined', commish: boolean, showPipeline: boolean, mapped: boolean, nba: boolean, startUnlinked: boolean, large: boolean) {
   let linked = !startUnlinked
+  let affiliations: Record<string, string | null> = Object.fromEntries(Array.from({ length: 34 }, (_, index) => [`college-${index}`, `pro-${index}`]))
   const proSide = nba ? NBA_PRO : PRO
   const collegeSide = nba ? NBA_COLLEGE : COLLEGE
   let scoring = initialScoring
@@ -228,7 +229,12 @@ function installFetch(lead: 'pro' | 'college', format: 'c2c' | 'devy', initialSc
       }
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     }
+    if (url.includes('/api/league/college-pro-affiliations') && init?.method === 'PATCH') {
+      affiliations = { ...affiliations, ...JSON.parse(String(init.body)).affiliations }
+      return Promise.resolve(Response.json({ ok: true }))
+    }
     if (url.includes('/api/league/college-pro-standings')) {
+      if (!linked) return Promise.resolve(Response.json({ applies: false }))
       // Real Peach Bowl / Cream Bowl records, 2026-11-22; you are (F) SF TEP / Ciege82.
       const r = (w: number, l: number, pf: number) => ({ wins: w, losses: l, ties: 0, pointsFor: pf })
       const rows = [
@@ -249,15 +255,24 @@ function installFetch(lead: 'pro' | 'college', format: 'c2c' | 'devy', initialSc
         applies: true, scoring,
         pro: { leagueId: 'harness', name: 'Peach Bowl (C2C)', sport: 'NFL' },
         college: { leagueId: 'harness-college', name: 'Cream Bowl', sport: 'NCAAF' },
-        rows, unmatchedCollege: 0, autoMatched: 5,
+        rows: large ? Array.from({ length: 34 }, (_, index) => ({
+          ...rows[0], rank: index + 1, proKey: 'pro-' + index, proName: 'Pro Team ' + (index + 1),
+          collegeKey: 'college-' + index, collegeName: 'College Team ' + (index + 1), isMine: index === 0,
+        })) : rows,
+        unmatchedCollege: large ? 140 - Object.values(affiliations).filter(Boolean).length : 0, autoMatched: 5,
+        ...(large ? { affiliations, canEditAffiliations: commish, sideTeams: {
+          pro: Array.from({ length: 34 }, (_, index) => ({ key: `pro-${index}`, name: `Pro Team ${index + 1}`, record: r(8, 4, 1000 - index) })),
+          college: Array.from({ length: 140 }, (_, index) => ({ key: `college-${index}`, name: `College Team ${index + 1}`, record: r(7, 5, 1000 - index) })),
+        } } : {}),
       }
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     }
     const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     if (url.includes('/api/league/college-pro-pair')) {
+      if (!linked) return json({ applies: false })
       return json({
         applies: true, role: 'pro',
-        self: { leagueId: 'harness', name: 'Peach Bowl (C2C)', platform: 'sleeper', sport: 'NFL', label: 'NFL', canOpen: true, sourceUrl: resolveSourceLink({ platform: 'sleeper', sourceLeagueId: '1312978017894563840' })?.href ?? null },
+        self: { leagueId: 'harness', name: 'Peach Bowl (C2C)', platform: 'sleeper', sport: 'NFL', label: 'NFL', canOpen: true, logoUrl: '/brand/af-shield-transparent.png', sourceUrl: resolveSourceLink({ platform: 'sleeper', sourceLeagueId: '1312978017894563840' })?.href ?? null },
         other: { leagueId: 'harness-college', name: 'Cream Bowl', platform: 'fantrax', sport: 'NCAAF', label: 'College', canOpen: true, sourceUrl: resolveSourceLink({ platform: 'fantrax', sourceLeagueId: 'v2kzedypmm8jp61b' })?.href ?? null },
       })
     }
@@ -321,7 +336,7 @@ export function CollegeProRosterHarnessClient() {
   const lead = params.get('lead') === 'college' ? 'college' : 'pro'
   const format = params.get('format') === 'devy' ? 'devy' : 'c2c'
   const scoring = params.get('scoring') === 'combined' ? 'combined' : 'separate'
-  installFetch(lead, format, scoring, params.get('commish') === '1', params.get('pipeline') !== '0', params.get('mapped') === '1', params.get('sport') === 'nba', params.get('link') === '1')
+  installFetch(lead, format, scoring, params.get('commish') === '1', params.get('pipeline') !== '0', params.get('mapped') === '1', params.get('sport') === 'nba', params.get('link') === '1', params.get('large') === '1')
   return (
     <div className="min-h-screen bg-[#07101a] text-white" data-league-skin={format}>
       <div className="mx-auto max-w-5xl">

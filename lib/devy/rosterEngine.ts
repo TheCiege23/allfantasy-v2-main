@@ -4,6 +4,10 @@ import { getScoringEligibility } from '@/lib/devy/scoringEligibilityEngine'
 
 type TaxiEligibilityCheck = { eligible: boolean; reason: string }
 
+function assertDevyTaxiUnlocked(deadline: Date | null, now = Date.now()): void {
+  if (deadline && deadline.getTime() <= now) throw new Error('Taxi lock deadline has passed')
+}
+
 function eligibilityString(bucketState: string, playerType: string): string {
   return getScoringEligibility(bucketState, playerType)
 }
@@ -53,6 +57,7 @@ export async function promoteToActive(
     throw new Error('Promotion only supported from taxi or devy')
   }
 
+  if (state.bucketState === 'taxi') assertDevyTaxiUnlocked(cfg.taxiLockDeadline)
   await assertActiveCapacity(leagueId, rosterId, cfg)
 
   const newBucket = targetSlot
@@ -79,13 +84,13 @@ export async function promoteToActive(
 async function validateTaxiEligibility(
   leagueId: string,
   playerId: string,
-  season: number,
+  rosterId: string,
 ): Promise<TaxiEligibilityCheck> {
   const cfg = await prisma.devyLeague.findUnique({ where: { leagueId } })
   if (!cfg) return { eligible: false, reason: 'Not a devy league' }
 
-  const state = await prisma.devyPlayerState.findFirst({
-    where: { leagueId, playerId },
+  const state = await prisma.devyPlayerState.findUnique({
+    where: { leagueId_rosterId_playerId: { leagueId, rosterId, playerId } },
   })
   if (!state) return { eligible: false, reason: 'Player state not found' }
 
@@ -98,11 +103,6 @@ async function validateTaxiEligibility(
     }
   }
 
-  if (cfg.taxiLockDeadline && cfg.taxiLockDeadline.getTime() < Date.now()) {
-    return { eligible: false, reason: 'Taxi lock deadline has passed' }
-  }
-
-  void season
   return { eligible: true, reason: 'ok' }
 }
 
@@ -113,6 +113,7 @@ async function moveToTaxiWithTx(
   rosterId: string,
   playerId: string,
 ): Promise<DevyTaxiSlot> {
+  assertDevyTaxiUnlocked(cfg.taxiLockDeadline)
   const inTaxi = await tx.devyTaxiSlot.count({ where: { leagueId, rosterId } })
   if (inTaxi >= cfg.taxiSlots) throw new Error('Taxi squad is full')
 
@@ -157,7 +158,7 @@ export async function moveToTaxi(
   const cfg = await prisma.devyLeague.findUnique({ where: { leagueId } })
   if (!cfg) throw new Error('Devy league not configured')
 
-  const taxiCheck = await validateTaxiEligibility(leagueId, playerId, cfg.season)
+  const taxiCheck = await validateTaxiEligibility(leagueId, playerId, rosterId)
   if (!taxiCheck.eligible) throw new Error(taxiCheck.reason)
 
   return prisma.$transaction(tx => moveToTaxiWithTx(tx as Tx, cfg, leagueId, rosterId, playerId))
@@ -183,7 +184,7 @@ export async function processDevyToRookieTransition(
         data: {
           hasEnteredNFL: true,
           nflEntryYear,
-          nflEntryStatus: nflEntryMethod.includes('draft') ? 'drafted' : 'undrafted_free_agent',
+          nflEntryStatus: ['nfl_draft', 'drafted'].includes(nflEntryMethod.trim().toLowerCase()) ? 'drafted' : 'undrafted_free_agent',
         },
       })
     }

@@ -3,8 +3,9 @@ import { rotateForFairness } from '@/lib/cron/runBudget'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { isBasketballC2CLeague } from './campusLineup'
 import { refreshNbaCampusWeek } from './refreshNbaCampusWeek'
+import { activeNbaCollegePeriods, type NbaCollegePeriodsDb } from './campusSeason/activeNbaCollegePeriods'
 
-type Db = Pick<PrismaClient, 'redraftSeason' | 'sportsDataCache' | 'teamProviderIdentity'>
+type Db = NbaCollegePeriodsDb & Pick<PrismaClient, 'redraftSeason' | 'teamProviderIdentity'>
 
 /** Refresh active weekly slates once per worker pass, with a shared time and event budget. */
 export async function refreshActiveNbaCampusWeeks(db: Db, input: { now: Date; deadlineAt: number; maxEvents: number; refresh?: typeof refreshNbaCampusWeek }) {
@@ -16,6 +17,9 @@ export async function refreshActiveNbaCampusWeeks(db: Db, input: { now: Date; de
   for (const row of seasons) {
     if (!isNativePlatform(row.league.platform) || !isBasketballC2CLeague(row.league)) continue
     for (const week of [row.currentWeek, row.currentWeek - 1]) if (week > 0) weeks.set(`${row.season}:${week}`, { season: row.season, week })
+  }
+  for (const row of await activeNbaCollegePeriods(db, input.now)) {
+    for (const week of row.scoringWeeks) weeks.set(`${row.season}:${week}`, { season: row.season, week })
   }
   const results = []
   let remaining = Math.max(0, Math.min(20, input.maxEvents))

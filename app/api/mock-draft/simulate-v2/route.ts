@@ -10,12 +10,13 @@ import { authOptions } from '@/lib/auth'
 import { loadSportAwareDraftPlayerPool } from '@/lib/mock-draft/sport-player-pool'
 import { prisma } from '@/lib/prisma'
 import { getLiveADP } from '@/lib/adp-data'
-import { runDraft } from '@/lib/mock-draft-simulator'
+import { runDraft, uniqueDraftPlayers } from '@/lib/mock-draft-simulator/MockDraftEngine'
+import { assertLeagueMember } from '@/lib/league/league-access'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import type { DraftPlayer, MockDraftConfig } from '@/lib/mock-draft-simulator/types'
 import { isMockDraftsEnabled } from '@/lib/feature-toggle'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
-import { MAX_LEAGUE_MOCK_TEAMS, normalizeMockDraftTeamCount } from '@/lib/mock-draft/mockTeamCount'
+import { MAX_LEAGUE_MOCK_TEAMS, normalizeMockDraftTeamCount, resolveLeagueMockTeamCount } from '@/lib/mock-draft/mockTeamCount'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,13 +35,12 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json().catch(() => ({}))
-    const leagueId = body.leagueId ?? null
-    const sport = normalizeToSupportedSport(body.sport ?? 'NFL')
+    const leagueId = typeof body.leagueId === 'string' ? body.leagueId.trim() || null : null
+    let sport = normalizeToSupportedSport(body.sport ?? 'NFL')
     // Any size a league of this sport and type accepts (lib/mock-draft/mockTeamCount.ts).
-    const numTeams = normalizeMockDraftTeamCount(body.numTeams, sport, body.leagueType)
-    const rounds = Math.min(Math.max(Number(body.rounds) || 15, 10), 25)
+    let numTeams = normalizeMockDraftTeamCount(body.numTeams, sport, body.leagueType)
+    const rounds = Math.min(Math.max(Math.floor(Number(body.rounds) || 15), leagueId ? 1 : 10), 25)
     const draftType = body.draftType === 'linear' ? 'linear' : 'snake'
-    const userSlot = body.userSlot != null ? Math.max(0, Math.min(numTeams - 1, Number(body.userSlot))) : null
     const userPicks = Array.isArray(body.userPicks) ? body.userPicks : []
     const isSuperflex = !!body.isSuperflex
     const isTEP = !!body.isTEP
@@ -48,33 +48,42 @@ export async function POST(req: Request) {
 
     let teamNames: string[] = []
     if (leagueId) {
-      const league = await prisma.league.findFirst({
-        where: { id: leagueId, userId: session.user.id },
-        include: {
+      const access = await assertLeagueMember(leagueId, session.user.id)
+      if (!access.ok) return NextResponse.json({ error: 'League not found' }, { status: 404 })
+      const league = await prisma.league.findUnique({
+        where: { id: leagueId },
+        select: {
+          leagueSize: true,
+          sport: true,
           teams: {
             select: { teamName: true, ownerName: true },
             take: MAX_LEAGUE_MOCK_TEAMS,
           },
         },
       })
-      if (league?.teams?.length) {
-        teamNames = league.teams.map((t) => t.teamName || t.ownerName || 'Team').slice(0, numTeams)
-      }
+      if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
+      sport = normalizeToSupportedSport(league.sport ?? sport)
+      numTeams = resolveLeagueMockTeamCount(league.leagueSize, league.teams.length)
+      if (numTeams > MAX_LEAGUE_MOCK_TEAMS) return NextResponse.json({ error: 'This league exceeds the supported draft size.' }, { status: 400 })
+      teamNames = league.teams.map((t) => t.teamName || t.ownerName || 'Team').slice(0, numTeams)
     }
     if (teamNames.length < numTeams) {
       teamNames = [...teamNames, ...Array.from({ length: numTeams - teamNames.length }, (_, i) => `Team ${teamNames.length + i + 1}`)]
     }
 
+    const requestedSlot = Number(body.userSlot)
+    const userSlot = body.userSlot != null && Number.isInteger(requestedSlot) ? Math.max(0, Math.min(numTeams - 1, requestedSlot)) : null
+
     let playerPool: DraftPlayer[] = []
     if (body.playerPool && Array.isArray(body.playerPool)) {
-      playerPool = body.playerPool.map((p: any) => ({
+      playerPool = body.playerPool.slice(0, numTeams * rounds + 200).filter((p: unknown) => p && typeof p === 'object').map((p: any) => ({
         name: p.name ?? p.playerName ?? '',
         position: p.position ?? 'WR',
         team: p.team ?? null,
-        adp: p.adp ?? null,
-        value: p.value ?? null,
+        adp: typeof p.adp === 'number' && Number.isFinite(p.adp) ? p.adp : null,
+        value: typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null,
         playerId: p.playerId ?? null,
-      })).filter((p: DraftPlayer) => p.name)
+      })).filter((p: DraftPlayer) => typeof p.name === 'string' && typeof p.position === 'string')
     }
     if (playerPool.length === 0) {
       if (sport === 'NFL') {
@@ -97,9 +106,10 @@ export async function POST(req: Request) {
       }
     }
 
-    if (playerPool.length < numTeams * rounds) {
+    playerPool = uniqueDraftPlayers(playerPool)
+    if (leagueId && playerPool.length < numTeams * rounds) {
       return NextResponse.json(
-        { error: 'Player pool too small for this draft size' },
+        { error: `This ${numTeams}-team draft needs ${numTeams * rounds} distinct players. The current pool has ${playerPool.length}. Use fewer rounds or load another eligible pool.` },
         { status: 400 }
       )
     }

@@ -20,6 +20,7 @@ export const FantraxRosterMapper: IExternalRosterMapper<FantraxImportPayload> = 
         starter_ids: team.starterPlayerIds,
         reserve_ids: team.reservePlayerIds,
         taxi_ids: team.taxiPlayerIds ?? [],
+        ...(team.devyPlayerIds?.length ? { devy_ids: team.devyPlayerIds } : {}),
         faab_remaining: team.faabRemaining,
         waiver_priority: team.waiverPriority,
       } satisfies NormalizedRoster

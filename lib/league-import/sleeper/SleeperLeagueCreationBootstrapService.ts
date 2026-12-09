@@ -344,10 +344,12 @@ export async function bootstrapLeagueFromNormalizedImport(
     const lineupStarters = (r.starter_ids ?? []).filter((id) => id && id !== '0')
     const lineupIr = r.reserve_ids ?? []
     const lineupTaxi = r.taxi_ids ?? []
+    const lineupDevy = r.devy_ids ?? []
     const lineupClaimedIds = new Set<string>([
       ...lineupStarters,
       ...lineupIr,
       ...lineupTaxi,
+      ...lineupDevy,
     ])
     const lineupBench = (r.player_ids ?? []).filter(
       (id) => !lineupClaimedIds.has(id),
@@ -362,13 +364,14 @@ export async function bootstrapLeagueFromNormalizedImport(
         ? { starter_slot_by_id: r.starter_slot_by_id }
         : {}),
       reserve: r.reserve_ids ?? [],
-      taxi: r.taxi_ids ?? [],
+      taxi: lineupTaxi,
+      ...(lineupDevy.length ? { devy: lineupDevy } : {}),
       lineup_sections: {
         starters: lineupStarters,
         bench: lineupBench,
         ir: lineupIr,
         taxi: lineupTaxi,
-        devy: [] as string[],
+        devy: lineupDevy,
       },
       source_provider: normalized.source.source_provider,
       source_league_id: normalized.source.source_league_id,

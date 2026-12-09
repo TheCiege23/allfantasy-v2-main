@@ -58,6 +58,7 @@ vi.mock('@/lib/prisma', () => ({
       findMany: (...a: unknown[]) => teamFindMany(...a),
     },
     roster: { findFirst: (...a: unknown[]) => rosterFindFirst(...a) },
+    leagueNativeConversion: { findUnique: async () => null, findMany: async () => [] },
   },
 }))
 
@@ -173,8 +174,8 @@ describe('the same Fantrax league appearing twice', () => {
     const rows = {
       pro: [],
       college: [
-        { id: 'fx-1', platform: 'fantrax', name: 'Cream Bowl', season: 2026, role: 'college' as const, roleReason: '', linkedTo: null, linkId: null },
-        { id: 'lg-9', platform: 'fantrax', name: 'Cream Bowl', season: 2026, role: 'college' as const, roleReason: '', linkedTo: null, linkId: null },
+        { id: 'fx-1', platform: 'fantrax', name: 'Cream Bowl', season: 2026, role: 'college' as const, roleReason: '', linkedTo: null, linkId: null, claimedBy: null, completeForOwner: false },
+        { id: 'lg-9', platform: 'fantrax', name: 'Cream Bowl', season: 2026, role: 'college' as const, roleReason: '', linkedTo: null, linkId: null, claimedBy: null, completeForOwner: false },
       ],
       alreadyLinked: [],
     }
@@ -186,7 +187,7 @@ describe('the same Fantrax league appearing twice', () => {
 
   it('leaves non-Fantrax leagues alone', () => {
     const rows = {
-      pro: [{ id: 'lg-1', platform: 'sleeper', name: 'Peach Bowl', season: 2026, role: 'pro' as const, roleReason: '', linkedTo: null, linkId: null }],
+      pro: [{ id: 'lg-1', platform: 'sleeper', name: 'Peach Bowl', season: 2026, role: 'pro' as const, roleReason: '', linkedTo: null, linkId: null, claimedBy: null, completeForOwner: false }],
       college: [],
       alreadyLinked: [],
     }

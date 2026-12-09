@@ -8,6 +8,7 @@ import { isPirateNativeBaseFormat, PIRATE_NATIVE_BASE_FORMATS } from '@/lib/pira
 import { GUILLOTINE_SINGLE_ELIMINATION_MAX_TEAMS, guillotineNeedsDoubleElimination } from '@/lib/guillotine/teamCountLimits'
 import { guillotineWizardTicks } from '@/lib/guillotine/sportCreationDefaults'
 import { SurvivorSeasonPreview } from './SurvivorSeasonPreview'
+import { CollegeCompetitionOptions, CollegeCompetitionReview } from './CollegeCompetitionSetup'
 import { ZombieCreationOptions } from './ZombieCreationOptions'
 import { BestBallRulesSummary, BestBallSetupPanel } from './BestBallSetupPanel'
 import { bestBallCompetitionOf, fitBestBallToTeamCount } from '@/lib/create-league-v2/bestBallWizard'
@@ -1952,6 +1953,8 @@ export function DraftStep({
         </div>
       ) : null}
 
+      <CollegeCompetitionOptions state={state} onChange={onChange} />
+
       {leagueType === 'pirate' ? (
         <label className="block space-y-2 text-sm font-semibold">
           Pirate format
@@ -2288,6 +2291,7 @@ export function ReviewCreateStep({
         </div>
       </div>
 
+      <CollegeCompetitionReview state={state} onEdit={edit('draft')} />
       <SurvivorSeasonPreview state={state} />
       {getEffectiveLeagueType(state) === 'best_ball' && !state.idpSelected ? <BestBallRulesSummary state={state} /> : null}
       {completionIssues.length > 0 ? (

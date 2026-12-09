@@ -13,7 +13,6 @@ vi.mock('@/lib/survivor-guillotine/operations', () => ({ bootstrapSGAfterDraft: 
 vi.mock('@/lib/survivor/SurvivorDraftBootstrapService', () => ({ runSurvivorPostDraftBootstrap: vi.fn(async () => undefined) }))
 vi.mock('@/lib/achievement-system', () => ({ awardAchievement: vi.fn(async () => undefined) }))
 vi.mock('@/lib/events', async load => ({ ...(await load<typeof import('@/lib/events')>()), getPlatformEvents: () => ({ emit: vi.fn(async () => undefined) }) }))
-vi.mock('@/lib/sports-data/riSeasonSchedule', async load => ({ ...(await load<typeof import('@/lib/sports-data/riSeasonSchedule')>()), readRiScheduleWindow: async () => [{ gameId: 'nba-synthetic', status: 'completed', seasonType: 'regular', startTime: '2026-11-01T18:00:00Z' }] }))
 const game = { gameId: 'ri-pilot', day: '2026-11-01', startTime: '2026-11-01T18:00:00Z', status: 'completed', seasonType: 'regular', eventName: null, replacedBy: null, homeTeamId: '1', awayTeamId: '2' }
 vi.mock('@/lib/sports-data/riScheduleCache', async (load) => ({ ...(await load<typeof import('@/lib/sports-data/riScheduleCache')>()), readRiScheduleWindow: async () => [game] }))
 vi.mock('@/lib/redraft/ncaabCampusTeamBridge', () => ({ bridgeNcaabCampusTeams: async () => ({ resolved: new Map([[harness.teamId, '1']]), unresolved: [] }) }))
@@ -125,6 +124,11 @@ pilot('NBA C2C draft and scoring rehearsal on isolated Postgres', () => {
       harness.now = now
       // Seal the pro week through the real finalizer. Missing campus evidence must still
       // keep the combined matchup open even after the pro rows are final.
+      await prisma.sportsGame.create({ data: {
+        sport: 'NBA', source: 'thesportsdb', externalId: id, season: 2026, seasonType: 'regular',
+        status: 'FT', startTime: new Date('2026-11-01T18:00:00Z'), homeTeam: 'BOS', awayTeam: 'NYK',
+        fetchedAt: now, expiresAt: new Date('2028-01-01'),
+      } })
       const sealed = await finalizeWeekWithRefresh({ seasonId: season.id, week: 2 }, { prisma, now: () => now, recalculateMatchups: async () => { await updateMatchupScores(matchup.id); return [] as never }, enqueueTankingScan: async () => {}, notifyResults: async () => {}, resolvePredictions: async () => {} })
       expect(sealed).toMatchObject({ finalized: true, refusal: null, rowsFinalized: 2 })
       expect(await prisma.playerWeeklyScore.count({ where: { playerId: { in: [proId, awayProId] }, sport: 'NBA', season: 2026, week: 2, isFinalized: true } })).toBe(2)
@@ -197,6 +201,7 @@ pilot('NBA C2C draft and scoring rehearsal on isolated Postgres', () => {
     } finally {
       harness.campusDb = null
       harness.now = null
+      await prisma.sportsGame.deleteMany({ where: { sport: 'NBA', source: 'thesportsdb', externalId: id } })
       await prisma.playerWeeklyScore.deleteMany({ where: { playerId: { in: [proId, awayProId] }, sport: 'NBA', season: 2026, week: 2 } })
       await prisma.sportsDataCache.deleteMany({ where: { cacheKey: { in: [localMappingKey, localBoxKey, ...[2, 21].flatMap(week => [nbaCampusWeekCacheKey(id, homeRoster, 2026, week), nbaCampusWeekCacheKey(id, awayRoster, 2026, week)])] } } })
       if (cleanupSeasonId) await prisma.adminAuditLog.deleteMany({ where: { targetType: 'redraft_season', targetId: cleanupSeasonId } })

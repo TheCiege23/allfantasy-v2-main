@@ -3,7 +3,21 @@
  */
 
 import { makeAIPick } from './DraftAIManager'
+import { predictWithMeta } from './MetaDraftPredictor'
 import type { MockDraftConfig, DraftPickResult, DraftPlayer, DraftType } from './types'
+
+const playerNameKey = (player: DraftPlayer) => `${player.name.trim().toLowerCase()}|${player.position.trim().toUpperCase()}`
+
+export function uniqueDraftPlayers(players: DraftPlayer[]): DraftPlayer[] {
+  const seen = new Set<string>()
+  return players.filter((player) => {
+    if (!player.name?.trim() || !player.position?.trim()) return false
+    const key = player.playerId ? `id:${player.playerId}` : playerNameKey(player)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
 
 /** Which team (1-based slot) has the k-th overall pick (0-based index). */
 function getSlotForPickIndex(pickIndex: number, numTeams: number, draftType: DraftType): number {
@@ -41,22 +55,15 @@ export async function runDraft(input: RunDraftInput): Promise<RunDraftResult> {
 
   const totalPicks = numTeams * rounds
   const picks: DraftPickResult[] = []
-  let available = playerPool.slice()
+  const available = uniqueDraftPlayers(playerPool)
+  // Meta uses a sport-wide snapshot for the entire board, including picks late in the draft.
+  const meta = useMeta
+    ? await predictWithMeta({ sport: config.sport, available, round: 1 }).catch(() => null)
+    : null
+  const metaBoosts = new Map(meta?.playerScores.map((score) => [`${score.name}|${score.position}`, score.metaBoost]))
   const rosterBySlot = new Map<number, { position: string }[]>()
   let userPickIndex = 0
 
-  const used = new Set<string>()
-  function removePlayer(name: string, position: string): DraftPlayer | null {
-    const key = `${name.trim().toLowerCase()}|${position}`
-    if (used.has(key)) return null
-    const i = available.findIndex(
-      (p) => p.name.trim().toLowerCase() === name.trim().toLowerCase() && p.position === position
-    )
-    if (i < 0) return null
-    const [p] = available.splice(i, 1)
-    used.add(key)
-    return p
-  }
 
   for (let overall = 1; overall <= totalPicks; overall++) {
     const idx = overall - 1
@@ -69,7 +76,12 @@ export async function runDraft(input: RunDraftInput): Promise<RunDraftResult> {
 
     if (isUser && userPicks.length > userPickIndex) {
       const chosen = userPicks[userPickIndex++]
-      player = removePlayer(chosen.name, chosen.position) ?? chosen
+      if (typeof chosen?.name === 'string' && typeof chosen.position === 'string') {
+        const index = chosen.playerId
+          ? available.findIndex((entry) => entry.playerId === chosen.playerId)
+          : available.findIndex((entry) => playerNameKey(entry) === playerNameKey(chosen))
+        if (index >= 0) [player] = available.splice(index, 1)
+      }
     }
 
     if (!player && available.length > 0) {
@@ -86,8 +98,9 @@ export async function runDraft(input: RunDraftInput): Promise<RunDraftResult> {
         draftType,
         isSuperflex,
         useMeta,
+        metaBoosts,
       })
-      if (player) removePlayer(player.name, player.position)
+      if (player) available.splice(available.indexOf(player), 1)
     }
 
     if (player) {
@@ -101,6 +114,8 @@ export async function runDraft(input: RunDraftInput): Promise<RunDraftResult> {
         slot: slot1Based,
         manager,
         playerName: player.name,
+        ...(player.playerId ? { playerId: player.playerId } : {}),
+        ...(player.imageUrl ? { imageUrl: player.imageUrl } : {}),
         position: player.position,
         team: player.team,
         isUser: !!isUser,

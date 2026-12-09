@@ -17,6 +17,9 @@ import { prisma as defaultPrisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { collegeLineupSport, DEVY_COLLEGE_SCORING_KEY, isScoringDevyLeague } from '@/lib/c2c/collegeLineupLeague'
 import { campusPointsForCfbWeek } from '@/lib/c2c/campusScoring'
+import { nbaCampusPointsForMatchup } from '@/lib/c2c/nbaCampusMatchupScoring'
+import { buildLeagueStatScorer } from '@/lib/redraft/scoringEngine'
+import { loadBasketballCollegeCalendar } from './basketballCollegeCalendar'
 import { cfbWeeksByNflWeek } from '@/lib/c2c/campusWeeks'
 import { getC2CConfig } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
@@ -39,7 +42,7 @@ export type CampusTickResult =
 
 type Db = PrismaClient
 
-export type CollegeWeek = { week: number; firstStart: number; lastStart: number }
+export type CollegeWeek = { week: number; firstStart: number; lastStart: number; proWeek?: number; gamesFinal?: boolean }
 
 /** College weeks of a season from the CFBD regular-season schedule, and the NFL week each one falls in. */
 export async function loadCollegeCalendar(db: Pick<PrismaClient, 'sportsGame'>, season: number): Promise<{ weeks: Map<number, CollegeWeek>; nflWeekOf: (cfbWeek: number) => number }> {
@@ -85,25 +88,40 @@ export async function runCampusSeasonTick(leagueId: string, opts: { now?: Date; 
   const now = (opts.now ?? new Date()).getTime()
 
   const league = await db.league.findUnique({ where: { id: leagueId }, select: { id: true, platform: true, sport: true, leagueVariant: true, leagueType: true, settings: true } })
-  if (!league || !isNativePlatform(league.platform) || collegeLineupSport(league) !== 'football') return { status: 'skipped', reason: 'not a native NFL C2C or scoring devy league' }
+  const sport = league ? collegeLineupSport(league) : null
+  if (!league || !isNativePlatform(league.platform) || !sport) return { status: 'skipped', reason: 'not a native NFL C2C or scoring devy league' }
+  const basketball = sport === 'basketball'
   // A scoring devy league always plays its college lineup as its own season; C2C only on "separate".
   if (!isScoringDevyLeague(league)) {
     const config = await getC2CConfig(leagueId).catch(() => null)
     if (config?.standingsModel !== 'separate') return { status: 'skipped', reason: 'standings model is not separate' }
   }
 
-  const proSeason = await db.redraftSeason.findFirst({ where: { leagueId }, orderBy: { season: 'desc' }, select: { id: true, season: true, medianGame: true } })
+  const openCollegeSeason = await db.c2CCampusSeason.findFirst({
+    where: { leagueId, status: { not: 'complete' } }, orderBy: { season: 'asc' },
+  })
+  const proSeason = await db.redraftSeason.findFirst({
+    where: { leagueId, ...(openCollegeSeason ? { id: openCollegeSeason.redraftSeasonId } : {}) },
+    orderBy: { season: 'desc' }, select: { id: true, season: true, medianGame: true },
+  })
   if (!proSeason) return { status: 'skipped', reason: 'no season yet' }
   const rosters = await db.redraftRoster.findMany({ where: { seasonId: proSeason.id }, select: { id: true, ownerId: true }, orderBy: { id: 'asc' } })
   if (rosters.length < 2) return { status: 'skipped', reason: 'fewer than two teams' }
 
-  const shape = readCampusSeasonShape(league.settings, rosters.length)
+  const shape = readCampusSeasonShape(openCollegeSeason ? {
+    c2c_college_regular_weeks: openCollegeSeason.regularSeasonWeeks,
+    c2c_college_playoff_teams: openCollegeSeason.playoffTeams,
+  } : league.settings, rosters.length, basketball)
   const medianGame = statedMedianGame(league.settings) ?? proSeason.medianGame === true
 
-  const { weeks, nflWeekOf } = await loadCollegeCalendar(db, proSeason.season)
+  const footballCalendar = basketball ? null : await loadCollegeCalendar(db, proSeason.season)
+  const weeks: Map<number, CollegeWeek> = footballCalendar?.weeks ??
+    await loadBasketballCollegeCalendar(db, proSeason.season, shape.lastWeek, new Date(now))
+  const scorer = basketball ? buildLeagueStatScorer({ sport: 'NCAAB', settings: null }) : null
+  if (basketball && (!scorer || weeks.size === 0)) return { status: 'skipped', reason: 'waiting for the College basketball schedule or scoring rules' }
 
   // 1. The season and its regular-season schedule, once.
-  let campus = await db.c2CCampusSeason.findUnique({ where: { leagueId_season: { leagueId, season: proSeason.season } } })
+  let campus = openCollegeSeason ?? await db.c2CCampusSeason.findUnique({ where: { leagueId_season: { leagueId, season: proSeason.season } } })
   let created = false
   if (!campus) {
     // A college side turned on after college games began (a commissioner switching devy college scoring
@@ -113,7 +131,7 @@ export async function runCampusSeasonTick(leagueId: string, opts: { now?: Date; 
     if (startWeek > shape.regularSeasonWeeks) return { status: 'skipped', reason: 'too late in the college season to start; it starts next season' }
     const weeksLeft = shape.regularSeasonWeeks - startWeek + 1
     const divisions = await loadSeasonRosterDivisions(leagueId, rosters).catch(() => null)
-    const slots = generateSchedule(rosters, weeksLeft, weeksLeft + 1, 'NCAAF', {
+    const slots = generateSchedule(rosters, weeksLeft, weeksLeft + 1, basketball ? 'NCAAB' : 'NCAAF', {
       medianGame: false,
       divisionByRoster: divisions?.byRoster ?? null,
       divisionRivalsTwice: divisions?.rivalsTwice === true,
@@ -143,21 +161,22 @@ export async function runCampusSeasonTick(leagueId: string, opts: { now?: Date; 
   for (const m of open) {
     const cal = weeks.get(m.week)
     if (!cal || cal.firstStart > now) continue
-    const seal = now >= cal.lastStart + SEAL_AFTER_MS
-    const points = await campusPointsForCfbWeek(db as never, {
-      season: proSeason.season,
-      cfbWeek: m.week,
-      snapshotNflWeek: nflWeekOf(m.week),
-      homeRosterId: m.homeRosterId,
-      awayRosterId: m.awayRosterId ?? m.homeRosterId,
-    })
+    const teams = { homeRosterId: m.homeRosterId, awayRosterId: m.awayRosterId ?? m.homeRosterId }
+    const basketballPoints = scorer && cal.proWeek ? await nbaCampusPointsForMatchup(db, {
+      ...teams, leagueId, season: proSeason.season, week: cal.proWeek, now: new Date(now), scorer,
+    }) : null
+    const points = footballCalendar ? await campusPointsForCfbWeek(db as never, {
+      ...teams, season: proSeason.season, cfbWeek: m.week, snapshotNflWeek: footballCalendar.nflWeekOf(m.week),
+    }) : basketballPoints
+    const seal = now >= cal.lastStart + SEAL_AFTER_MS &&
+      (!basketball || (cal.gamesFinal === true && basketballPoints?.home.allFinal === true && (!m.awayRosterId || basketballPoints.away.allFinal)))
     await db.c2CCampusMatchup.update({
       where: { id: m.id },
       data: {
         homeScore: points?.home.points ?? 0,
         awayScore: m.awayRosterId ? points?.away.points ?? 0 : 0,
         status: seal ? 'final' : 'active',
-        detail: points ? ({ cfbWeeks: points.cfbWeeks, home: points.home, ...(m.awayRosterId ? { away: points.away } : {}) } as object) : undefined,
+        detail: points ? ({ ...('cfbWeeks' in points ? { cfbWeeks: points.cfbWeeks } : { proWeek: cal.proWeek }), home: points.home, ...(m.awayRosterId ? { away: points.away } : {}) } as object) : undefined,
       },
     })
     weeksScored.add(m.week)
@@ -207,21 +226,27 @@ export async function runCampusSeasonTick(leagueId: string, opts: { now?: Date; 
           const round = lastRound + 1
           const week = shape.regularSeasonWeeks + round
           const games = campusBracketRound({ round, seeded, alive })
-          await db.c2CCampusMatchup.createMany({
-            data: games.map((g) => ({
-              campusSeasonId: campus!.id,
-              week,
-              homeRosterId: g.homeRosterId,
-              awayRosterId: g.awayRosterId,
-              kind: 'playoff',
-              playoffRound: round,
-              bracketSlot: g.bracketSlot,
-              // A first-round bye advances without playing.
-              status: g.awayRosterId ? 'scheduled' : 'final',
-            })),
+          const campusId = campus.id
+          const inserted = await db.$transaction(async (tx) => {
+            const [locked] = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM c2c_campus_seasons WHERE id = ${campusId} FOR UPDATE`
+            if (!locked || locked.status === 'complete') return false
+            if (await tx.c2CCampusMatchup.count({ where: { campusSeasonId: campusId, playoffRound: round } })) return false
+            await tx.c2CCampusMatchup.createMany({
+              data: games.map((game) => ({
+                campusSeasonId: campusId,
+                week,
+                homeRosterId: game.homeRosterId,
+                awayRosterId: game.awayRosterId,
+                kind: 'playoff',
+                playoffRound: round,
+                bracketSlot: game.bracketSlot,
+                status: game.awayRosterId ? 'scheduled' : 'final',
+              })),
+            })
+            if (locked.status !== 'playoffs') await tx.c2CCampusSeason.update({ where: { id: campusId }, data: { status: 'playoffs' } })
+            return true
           })
-          if (campus.status !== 'playoffs') await db.c2CCampusSeason.update({ where: { id: campus.id }, data: { status: 'playoffs' } })
-          playoffRoundCreated = round
+          if (inserted) playoffRoundCreated = round
         }
       }
     }

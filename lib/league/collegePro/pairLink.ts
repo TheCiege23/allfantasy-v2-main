@@ -2,6 +2,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { resolveSourceLink } from '@/lib/league-links/sourceLinkResolver'
+import { resolveLeagueLogoSrc } from '@/lib/dashboard/league-logo-src'
 import { readLeaguePair } from './pairRecord'
 import { resolveCollegeProPair } from './leaguePair'
 
@@ -28,6 +29,7 @@ export type CollegeProHalf = {
    * when we hold no provider league id for it — never the platform's homepage dressed up as the league.
    */
   sourceUrl: string | null
+  logoUrl?: string | null
 }
 
 export type CollegeProPairLink =
@@ -57,7 +59,7 @@ export async function loadCollegeProPairLink(leagueId: string, userId: string): 
   if (!pair) return { applies: false }
   const rows = await prisma.league.findMany({
     where: { id: { in: [leagueId, pair.otherLeagueId] } },
-    select: { id: true, name: true, platform: true, sport: true, platformLeagueId: true, season: true },
+    select: { id: true, name: true, platform: true, sport: true, platformLeagueId: true, season: true, logoUrl: true, avatarUrl: true },
   })
   const self = rows.find((r) => r.id === leagueId)
   const other = rows.find((r) => r.id === pair.otherLeagueId)
@@ -90,6 +92,7 @@ export async function loadCollegeProPairLink(leagueId: string, userId: string): 
     label: halfLabel(r.sport),
     canOpen,
     sourceUrl: sourceUrlOf(r),
+    ...(r.logoUrl || r.avatarUrl ? { logoUrl: resolveLeagueLogoSrc(r.logoUrl, r.avatarUrl) } : {}),
   })
   return { applies: true, role: pair.role, self: half(self, true), other: half(other, canOpenOther) }
 }

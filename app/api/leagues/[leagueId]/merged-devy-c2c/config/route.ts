@@ -113,10 +113,30 @@ export async function PATCH(
   if (formatLocked) return formatLocked
 
   const body = await req.json().catch(() => ({}))
-  // A basketball league cannot score with college best ball or non-unified standings (lib/c2c/basketballC2CRules.ts).
-  const leagueRow = await prisma.league.findUnique({ where: { id: leagueId }, select: { leagueVariant: true, sport: true } })
+  if (body.standingsModel !== undefined && !['unified', 'separate', 'hybrid'].includes(body.standingsModel)) {
+    return NextResponse.json({ error: 'Choose combined scoring, separate seasons, or weighted scoring.' }, { status: 400 })
+  }
+  if (body.hybridProWeight !== undefined && (typeof body.hybridProWeight !== 'number' || !Number.isFinite(body.hybridProWeight) || body.hybridProWeight < 0 || body.hybridProWeight > 100)) {
+    return NextResponse.json({ error: 'Pro scoring weight must be between 0 and 100 percent.' }, { status: 400 })
+  }
+  const leagueRow = await prisma.league.findUnique({ where: { id: leagueId }, select: { leagueVariant: true, leagueType: true, sport: true } })
   if (leagueRow && campusSport(leagueRow) === 'basketball' && basketballC2CConflicts(body).length) {
     return NextResponse.json({ error: BASKETBALL_C2C_RULE, fields: basketballC2CConflicts(body) }, { status: 400 })
+  }
+  if (body.standingsModel !== undefined || body.hybridProWeight !== undefined) {
+    const current = await getC2CConfig(leagueId)
+    const changed = (body.standingsModel !== undefined && body.standingsModel !== current?.standingsModel) ||
+      (body.hybridProWeight !== undefined && body.hybridProWeight !== current?.hybridProWeight)
+    if (changed) {
+      const season = await prisma.redraftSeason.findFirst({ where: { leagueId }, orderBy: { season: 'desc' }, select: { id: true, season: true } })
+      if (season) {
+        const [pro, college] = await Promise.all([
+          prisma.redraftMatchup.count({ where: { seasonId: season.id, status: { in: ['active', 'final'] } } }),
+          prisma.c2CCampusMatchup.count({ where: { campusSeason: { leagueId, season: season.season }, status: { in: ['active', 'final'] } } }),
+        ])
+        if (pro || college) return NextResponse.json({ error: 'Scoring is underway. Change the competition format before the next season starts.' }, { status: 409 })
+      }
+    }
   }
   // Fewer rookie rounds may not delete a pick someone traded for (variantRookieRoundsRefusal).
   const roundsRefusal = await variantRookieRoundsRefusal(leagueId, body)

@@ -22,6 +22,8 @@ export type ResolvedRosterConfig = {
   benchSlots: number
   irSlots: number
   taxiSlots: number
+  /** The devy allocation inside taxiSlots. */
+  devySlots?: number
   /** starters + bench + IR + taxi. */
   maxRosterSize: number
   /** Where the layout came from — 'commissioner' (league settings) or 'defaults'. */
@@ -149,6 +151,7 @@ export function resolveRedraftRosterConfig(sport: string, leagueSettings: unknow
   let benchSlots = 0
   let irSlots = 0
   let taxiSlots = 0
+  let devySlots: number | undefined
 
   for (const [rawKey, rawCount] of Object.entries(raw)) {
     const count = Math.max(0, Math.floor(Number(rawCount ?? 0)))
@@ -156,7 +159,10 @@ export function resolveRedraftRosterConfig(sport: string, leagueSettings: unknow
     const token = normalizeToken(rawKey)
     if (BENCH_TOKENS.has(token)) benchSlots += count
     else if (IR_TOKENS.has(token)) irSlots += count
-    else if (TAXI_TOKENS.has(token)) taxiSlots += count
+    else if (TAXI_TOKENS.has(token)) {
+      taxiSlots += count
+      if (token === 'DEVY') devySlots = (devySlots ?? 0) + count
+    }
     else starterCapacities.set(token, (starterCapacities.get(token) ?? 0) + count)
   }
 
@@ -184,6 +190,7 @@ export function resolveRedraftRosterConfig(sport: string, leagueSettings: unknow
     benchSlots,
     irSlots,
     taxiSlots,
+    ...(devySlots !== undefined ? { devySlots } : {}),
     maxRosterSize: starters + benchSlots + irSlots + taxiSlots,
     source: 'commissioner',
   }

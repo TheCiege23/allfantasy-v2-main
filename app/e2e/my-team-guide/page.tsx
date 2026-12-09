@@ -15,5 +15,5 @@ export default async function MyTeamGuideHarnessPage({
 }) {
   const sp = await searchParams
   const mode = sp.mode === 'fix' ? 'fix' : sp.mode === 'set' ? 'set' : 'questionable'
-  return <MyTeamGuideHarnessClient mode={mode} />
+  return <MyTeamGuideHarnessClient mode={mode} paired={sp.paired === '1'} />
 }

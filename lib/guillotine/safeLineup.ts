@@ -42,7 +42,7 @@
 import type { ExpandedStarterSlot } from '@/lib/league/lineup-expand-template'
 import type { RosterLineupLists } from '@/lib/league/lineup-swap'
 import { optimalLineupListsRespectingLocks } from '@/lib/league/native/nativeScreenModels'
-import { normalizePositionForStarterEligibility } from '@/lib/roster/LineupTemplateValidation'
+import { matchesStarterPositions } from '@/lib/roster/LineupTemplateValidation'
 import { injuryWeeklyMultiplier, positionFloorRatio } from '@/lib/redraft/projectionEngine'
 
 export type SafeLineupPlayer = { position?: string | null; projectedPoints?: number | null; injuryStatus?: string | null }
@@ -94,8 +94,7 @@ export function keepSlots(
   const out = [...after]
   const fits = (id: string, i: number) => {
     if (!id) return true
-    const pos = normalizePositionForStarterEligibility(String(positionOf(id) ?? ''))
-    return (slots[i]?.allowedPositions ?? []).some((p) => normalizePositionForStarterEligibility(String(p)) === pos)
+    return matchesStarterPositions(slots[i]?.allowedPositions ?? [], positionOf(id))
   }
   for (let pass = 0; pass < slots.length; pass++) {
     let moved = false

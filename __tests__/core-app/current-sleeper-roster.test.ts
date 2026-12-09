@@ -54,6 +54,17 @@ describe('current Sleeper lineup', () => {
     mockRosters([row])
     expect(await currentSleeperRoster('league', { platformUserId: 'owner' })).toMatchObject({ players: row.players, starters: row.starters, reserve: row.reserve, taxi: row.taxi })
   })
+  it.each([
+    [{ taxi_allow_vets: 0, taxi_years: 3 }, 0],
+    [{ taxi_allow_vets: 1, taxi_years: 2 }, 2],
+    [{ taxi_allow_vets: 1, taxi_years: 0 }, null],
+    [{}, null],
+  ])('reads the current experience cap from Sleeper settings %j', async (settings, expected) => {
+    get.mockImplementation(async (path: string) => path.endsWith('/rosters')
+      ? [{ roster_id: 3, owner_id: 'owner', players: ['taxi'], starters: [], taxi: ['taxi'] }]
+      : { status: 'pre_draft', settings })
+    expect((await currentSleeperRoster('league', { platformUserId: 'owner' }))?.taxiExperienceLimit).toBe(expected)
+  })
   it('preserves null empty-slot positions instead of shifting a FLEX player into QB', async () => {
     mockRosters([{ roster_id: 3, owner_id: 'owner', players: ['hill'], starters: [null, '', 'hill'] }])
     expect((await currentSleeperRoster('league', { platformUserId: 'owner' }))?.starters).toEqual(['0', '0', 'hill'])

@@ -37,6 +37,7 @@ import { getLeagueActivity } from './leagueActivity'
 import { leagueContextFor, type LeagueContext } from './leagueContext'
 import type { FranchiseRole } from '@/lib/franchise/franchiseLink'
 import { draftRoomHref } from '@/lib/league-chat/draftChatLink'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 
 /** One half of a franchise, described identically whichever half it is. */
 export type FranchiseSide = {
@@ -52,6 +53,8 @@ export type FranchiseSide = {
   name: string
   season: number | null
   teamLabel: string | null
+  /** The resolved provider team, when the pairing has an exact identifier. */
+  selectedTeamId?: string | null
   /** Provider teams the owner can explicitly map to this franchise member. */
   teamCandidates: Array<{ id: string; label: string }>
   /**
@@ -161,6 +164,17 @@ async function membershipKeyFor(
    * `attachToFranchise` is called with the snapshot id. Using `League.id` here
    * finds nothing and the league reports itself unpaired while it is paired.
    */
+  if (isNativePlatform(platform)) {
+    const conversion = await prisma.leagueNativeConversion.findUnique({
+      where: { leagueId }, select: { status: true, fromPlatform: true, fromPlatformLeagueId: true },
+    })
+    if (conversion?.status === 'applied') {
+      return {
+        platform: conversion.fromPlatform,
+        memberLeagueId: conversion.fromPlatform === 'fantrax' ? conversion.fromPlatformLeagueId : leagueId,
+      }
+    }
+  }
   if (platform === 'fantrax' && league.platformLeagueId) {
     return { platform, memberLeagueId: league.platformLeagueId }
   }
@@ -186,7 +200,11 @@ export async function resolvePairedHalf(
      * viewer — a Fantrax team NAME, or a League team's `externalId` — or null when the viewer has no
      * known team there, which is reported as unmatched, never filled with the owner's team.
      */
-    viewer?: { userId: string; teamFor: (member: { role: string; platform: string; leagueId: string }) => string | null }
+    viewer?: {
+      userId: string
+      teamFor: (member: { role: string; platform: string; leagueId: string }) => string | null
+      fantraxTeamId?: (member: { role: string; platform: string; leagueId: string }) => string | null
+    }
   },
 ): Promise<PairedHalf | null> {
   const includeOperationalSummary = options?.includeOperationalSummary ?? true
@@ -222,6 +240,23 @@ export async function resolvePairedHalf(
   })
   if (!membership?.link) return null
 
+  const members = membership.link.members
+  const ids = members.map((member) => member.leagueId)
+  const converted = await prisma.leagueNativeConversion.findMany({
+    where: { status: 'applied', OR: [
+      { leagueId: { in: ids } },
+      { fromPlatform: 'fantrax', fromPlatformLeagueId: { in: ids }, league: { userId: ownerUserId } },
+    ] },
+    select: { leagueId: true, fromPlatform: true, fromPlatformLeagueId: true, league: { select: { platform: true } } },
+  })
+  const nativeMembers = new Map(members.flatMap((member) => {
+    const matches = converted.filter((row) => row.fromPlatform === member.platform &&
+      (row.leagueId === member.leagueId || (member.platform === 'fantrax' && row.fromPlatformLeagueId === member.leagueId)))
+    if (matches.length !== 1 || !isNativePlatform(matches[0]!.league.platform)) return []
+    const row = matches[0]!
+    return [[member.id, { ...member, leagueId: row.leagueId, platform: row.league.platform || 'manual' }] as const]
+  }))
+
   const viewingRole = membership.role as FranchiseRole
   const selfMember = membership.link.members.find(
     (m) => m.platform === key.platform && aliases.has(m.leagueId),
@@ -254,6 +289,8 @@ export async function resolvePairedHalf(
     leagueId: string
     teamExternalId: string | null
   }): Promise<FranchiseSide> => {
+    // The link keeps its provider membership so undo can resume it. Read the current native roster if it switched.
+    member = nativeMembers.get(member.id) ?? member
     const platform = String(member.platform ?? '').toLowerCase()
     const role = member.role as FranchiseRole
     const viewer = options?.viewer ?? null
@@ -326,9 +363,13 @@ export async function resolvePairedHalf(
        * already the team.
        */
       const rowsCarryTeams = allRows?.some((r) => teamOf(r) !== '') ?? false
+      const providerTeam = viewer?.fantraxTeamId?.(member)
+      const tag = (row: unknown) => (row as { fantraxTeamId?: unknown } | null)?.fantraxTeamId
+      const usesIds = providerTeam && allRows?.some((row) => typeof tag(row) === 'string')
       const mine =
         allRows == null
           ? null
+          : usesIds ? allRows.filter((r) => tag(r) === providerTeam)
           : !rowsCarryTeams
             ? /* An older snapshot holds only its IMPORTER's roster — never someone else's to show. */
               viewer
@@ -352,6 +393,7 @@ export async function resolvePairedHalf(
         name: snap?.leagueName ?? 'Fantrax league',
         season: snap?.season ?? null,
         teamLabel: selectedTeam || null,
+        selectedTeamId: providerTeam ?? null,
         teamCandidates: teamNames.map((name) => ({ id: name, label: name })),
         /* Not a gap to be filled later: Fantrax publishes no image field at all,
            so this half renders initials. See the type for the measurement. */
@@ -460,7 +502,10 @@ export async function resolvePairedHalf(
     ].filter(
       (k): k is string => typeof k === 'string' && k.length > 0,
     )
-    const roster =
+    const nativeRoster = lg && team && isNativePlatform(platform)
+      ? await prisma.roster.findFirst({ where: { id: team.externalId, leagueId: lg.id }, select: { playerData: true } })
+      : null
+    const roster = nativeRoster ?? (
       lg && team && rosterKeys.length > 0
         ? await prisma.roster
             .findFirst({
@@ -469,6 +514,7 @@ export async function resolvePairedHalf(
             })
             .catch(() => null)
         : null
+    )
     const players = (() => {
       const data = roster?.playerData as { players?: unknown[] } | null | undefined
       return Array.isArray(data?.players) ? data.players.length : null
@@ -485,6 +531,7 @@ export async function resolvePairedHalf(
       name: lg?.name?.trim() || 'League',
       season: lg?.season ?? null,
       teamLabel: team?.teamName?.trim() || team?.ownerName?.trim() || member.teamExternalId,
+      selectedTeamId: team?.externalId ?? null,
       teamCandidates: teams.map((candidate) => ({
         id: candidate.externalId,
         label: candidate.teamName?.trim() || candidate.ownerName?.trim() || candidate.externalId,
@@ -523,7 +570,9 @@ export async function resolvePairedHalf(
             : players == null
               ? 'no roster is on file for your team'
               : null,
-      sync: {
+      sync: isNativePlatform(platform) ? {
+        lastSyncedAt: null, stale: false, refreshHref: null, detail: 'Hosted on AllFantasy.',
+      } : {
         lastSyncedAt: lg?.lastSyncedAt ?? null,
         stale: !lg?.lastSyncedAt || Date.now() - lg.lastSyncedAt.getTime() > 24 * 60 * 60 * 1000,
         refreshHref: lg?.id ? `/core/sync?league=${encodeURIComponent(lg.id)}` : null,

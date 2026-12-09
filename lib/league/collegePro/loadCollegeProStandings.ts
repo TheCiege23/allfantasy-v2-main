@@ -1,7 +1,9 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { buildFranchiseStandings, type FranchiseStandingRow } from './franchiseStandings'
-import { loadPairContext, readLeaguePair, resolveCollegeProPair } from './leaguePair'
+import { loadPairContext, readLeaguePair, resolveCollegeProPair, type PairTeam } from './leaguePair'
+import { canCommissionerAct } from '@/lib/league/commissionerAccess'
+import type { CollegeAffiliations } from './affiliations'
 import { readCollegeProScoring, type CollegeProScoring } from './format'
 
 export type CollegeProStandingsPayload =
@@ -12,6 +14,9 @@ export type CollegeProStandingsPayload =
       pro: { leagueId: string; name: string; sport: string }
       college: { leagueId: string; name: string; sport: string }
       rows: FranchiseStandingRow[]
+      sideTeams?: { pro: PairTeam[]; college: PairTeam[] }
+      affiliations?: CollegeAffiliations
+      canEditAffiliations?: boolean
       /** College teams no pro team is matched to: counted, so the page can say so rather than hide them. */
       unmatchedCollege: number
       /** How many rows were matched automatically rather than chosen by the commissioner. */
@@ -45,13 +50,17 @@ export async function loadCollegeProStandings(leagueId: string, userId: string):
   })
   const meta = (id: string) => leagues.find((l) => l.id === id)
   const standings = buildFranchiseStandings({ proTeams: ctx.proTeams, collegeTeams: ctx.collegeTeams, map: ctx.map, proKey: ctx.proKey })
+  const affiliates = ctx.affiliations ?? {}
   return {
     applies: true,
     scoring: readCollegeProScoring(ctx.pro.settings),
     pro: { leagueId: ctx.pro.id, name: meta(ctx.pro.id)?.name?.trim() || 'Pro league', sport: String(meta(ctx.pro.id)?.sport ?? '') },
     college: { leagueId: ctx.college.id, name: meta(ctx.college.id)?.name?.trim() || 'College league', sport: String(meta(ctx.college.id)?.sport ?? '') },
     rows: standings.rows,
-    unmatchedCollege: standings.unmatchedCollege,
+    sideTeams: { pro: ctx.proTeams, college: ctx.collegeTeams },
+    affiliations: affiliates,
+    canEditAffiliations: await canCommissionerAct(ctx.pro.id, userId, 'league'),
+    unmatchedCollege: ctx.collegeTeams.filter((team) => !affiliates[team.key]).length,
     autoMatched: standings.rows.filter((r) => r.collegeKey && ctx!.auto.includes(r.proKey)).length,
   }
 }

@@ -6,6 +6,7 @@ import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { loadCollegeProDraft } from '@/lib/league/collegePro/loadCollegeProDraft'
 import { MANUAL_STEPS, withChecklistTick, type ManualStep } from '@/lib/league/collegePro/draftChecklist'
 import { pairedLeagueFor } from '@/lib/league/collegePro/pairLink'
+import { searchFootballDraftRoster, updateFootballDraftPromotions } from '@/lib/league/collegePro/footballDraftPromotion'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,10 +21,40 @@ export async function GET(req: NextRequest) {
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const leagueId = req.nextUrl.searchParams?.get('leagueId')?.trim()
   if (!leagueId) return NextResponse.json({ error: 'Missing leagueId' }, { status: 400 })
+  const query = req.nextUrl.searchParams?.get('player')?.trim()
+  if (query !== undefined) {
+    if (!(await canCommissionerAct(leagueId, userId, 'rosters'))) return NextResponse.json({ error: 'Commissioner access is required.' }, { status: 403 })
+    if (query.length < 2 || query.length > 80) return NextResponse.json([])
+    return NextResponse.json(await searchFootballDraftRoster(leagueId, query))
+  }
   try {
     return NextResponse.json(await loadCollegeProDraft(leagueId, userId))
   } catch {
     return NextResponse.json({ applies: false as const }, { status: 502 })
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const userId = await viewer()
+  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const body = await req.json().catch(() => null)
+  const leagueId = typeof body?.leagueId === 'string' ? body.leagueId.trim() : ''
+  const { type, athleteId, year, draftComplete } = body ?? {}
+  if (!leagueId || !['declared', 'undrafted', 'sync'].includes(type) ||
+    (type !== 'sync' && (typeof athleteId !== 'string' || !/^\d{1,16}$/.test(athleteId) ||
+      !Number.isInteger(year) || year < 2000 || year > new Date().getUTCFullYear() + 1)) ||
+    (type === 'undrafted' && draftComplete !== true)) {
+    return NextResponse.json({ error: 'Supply a College athlete ID and draft year, and confirm the draft is complete for an undrafted result.' }, { status: 400 })
+  }
+  if (!(await canCommissionerAct(leagueId, userId, 'rosters'))) {
+    return NextResponse.json({ error: 'NFL league commissioner access is required.' }, { status: 403 })
+  }
+  try {
+    const result = await updateFootballDraftPromotions(leagueId, userId, type === 'sync' ? { type } : { type, athleteId, year })
+    return NextResponse.json(result, { status: result.ok ? 200 : 409 })
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code !== 'P2034') throw error
+    return NextResponse.json({ error: 'Draft moves could not be saved. Refresh the rosters and try again.' }, { status: 409 })
   }
 }
 

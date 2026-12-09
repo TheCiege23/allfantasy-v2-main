@@ -111,6 +111,9 @@ export interface DynastySetupState {
    * (owner's rule, 2026-11-22; lib/draft-defaults/startupCollegeDraft.ts).
    */
   mergedCollegeDraft: boolean
+  collegeScoring?: 'combined' | 'separate' | 'stash'
+  collegeRegularSeasonWeeks?: number
+  collegePlayoffTeams?: number
   waiverType: 'faab' | 'rolling' | 'reverse_standings'
   faabBudget: number
   visibility: DynastyVisibility

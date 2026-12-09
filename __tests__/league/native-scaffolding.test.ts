@@ -57,8 +57,21 @@ describe('the roster engine keys a converted layout uses', () => {
     const layout = nfl({ roster_positions: ['QB', 'RB', 'WR', 'TE', 'SUPER_FLEX', 'WRRB_FLEX', 'REC_FLEX', 'DEF', 'BN', 'BN'] })
     expect(layout).toEqual({ kind: 'mapped', slots: { QB: 1, RB: 1, WR: 1, TE: 1, SUPERFLEX: 1, FLEX_WR_RB: 1, FLEX_WR_TE: 1, DEF: 1, BN: 2 } })
   })
-  it('refuses a split-IDP slot the engine has no key for, instead of dropping it', () => {
-    expect(nfl({ roster_positions: ['QB', 'DE', 'BN'] })).toEqual({ kind: 'unreadable', reason: "Roster spots AllFantasy can't place: DE." })
+  it.each([
+    { sport: 'NFL', dt: 2, de: 2, safety: 2, corner: 2, superflex: 1, bench: 18 },
+    { sport: 'NCAAF', dt: 1, de: 1, safety: 1, corner: 1, superflex: 2, bench: 16 },
+  ])('keeps the $sport RTG split-IDP starter positions exact', ({ sport, dt, de, safety, corner, superflex, bench }) => {
+    const settings = { roster_positions: [
+      sport === 'NFL' ? 'RB:1' : 'RB:2', 'DT:' + dt, 'TE:1', 'DE:' + de, 'S:' + safety, 'SUPER_FLEX:' + superflex,
+      'LB:2', 'IDP_FLEX:1', 'WR:2', 'FLEX:2', 'CB:' + corner, 'BN:' + bench,
+    ] }
+    expect(planImportedRosterLayout({ sport, platform: 'fantrax', leagueType: 'dynasty', settings })).toEqual({
+      kind: 'mapped', slots: { DT: dt, DE: de, S: safety, CB: corner, SUPERFLEX: superflex,
+        RB: sport === 'NFL' ? 1 : 2, TE: 1, LB: 2, IDP_FLEX: 1, WR: 2, FLEX: 2, BN: bench },
+    })
+  })
+  it('refuses an unsupported slot instead of dropping it', () => {
+    expect(nfl({ roster_positions: ['QB', 'HC', 'BN'] })).toEqual({ kind: 'unreadable', reason: "Roster spots AllFantasy can't place: HC." })
   })
 })
 

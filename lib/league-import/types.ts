@@ -181,6 +181,7 @@ export interface NormalizedRoster {
    */
   reserve_ids?: string[]
   taxi_ids?: string[]
+  devy_ids?: string[]
   faab_remaining?: number | null
   waiver_priority?: number | null
   /**

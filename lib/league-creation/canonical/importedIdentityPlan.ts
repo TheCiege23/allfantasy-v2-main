@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { leagueIdentityColumns } from '@/lib/player-identity/externalIdNamespace'
+import { withImportedPlayerPositions } from '@/lib/league/importedLineupTemplate'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { rosterSourceTeamId } from '@/lib/league-import/importedRosterIdentity'
@@ -115,7 +116,7 @@ export function importedOwnedPlayerIds(data: unknown): string[] {
   const raw = asRecord(data)
   const sections = asRecord(raw.lineup_sections)
   const lineupIds = [...new Set([
-    ...rowIds(raw.starters), ...rowIds(raw.reserve), ...rowIds(raw.taxi),
+    ...rowIds(raw.starters), ...rowIds(raw.reserve), ...rowIds(raw.taxi), ...rowIds(raw.devy),
     ...Object.values(sections).flatMap(rowIds),
   ])]
   const ownedIds = [...new Set(getRosterPlayerIds(data).map(String))]
@@ -127,10 +128,35 @@ export function importedOwnedPlayerIds(data: unknown): string[] {
   return ownedIds
 }
 
+export function importedReserveCounts(data: unknown): Record<'IR' | 'TAXI' | 'DEVY', number> {
+  const raw = asRecord(data)
+  const sections = asRecord(raw.lineup_sections)
+  return {
+    IR: new Set([...rowIds(raw.reserve), ...rowIds(sections.ir)]).size,
+    TAXI: new Set([...rowIds(raw.taxi), ...rowIds(sections.taxi)]).size,
+    DEVY: new Set([...rowIds(raw.devy), ...rowIds(sections.devy)]).size,
+  }
+}
+
 export function translateImportedRosterData(data: unknown, idMap: Map<string, string>, sourceLeagueId: string): Record<string, unknown> {
   const raw = asRecord(data)
   const players = Array.isArray(data) ? data : Array.isArray(raw.players) && raw.players.length ? raw.players : importedOwnedPlayerIds(data)
-  const sections = asRecord(raw.lineup_sections)
+  const originalSections = asRecord(asRecord(withImportedPlayerPositions(raw)).lineup_sections)
+  const sections = { ...originalSections }
+  for (const [section, legacy] of [['ir', raw.reserve], ['taxi', raw.taxi], ['devy', raw.devy]] as const) {
+    if (!Array.isArray(legacy)) continue
+    const stored = Array.isArray(sections[section]) ? sections[section] as unknown[] : []
+    const known = new Set(rowIds(stored))
+    sections[section] = [...stored, ...rowIds(legacy).filter((id) => !known.has(id))]
+  }
+  if (Array.isArray(sections.bench)) {
+    const reserves = new Set([...rowIds(sections.ir), ...rowIds(sections.taxi), ...rowIds(sections.devy)])
+    sections.bench = sections.bench.filter((row) => !rowIds([row]).some((id) => reserves.has(id)))
+  }
+  const rekey = (value: unknown) => Object.fromEntries(Object.entries(asRecord(value)).flatMap(([id, row]) => {
+    const nativeId = idMap.get(id)
+    return nativeId ? [[nativeId, row]] : []
+  }))
   const { source_provider: _provider, source_league_id: _sourceId, source_team_id: _teamId,
     source_manager_id: _managerId, source_season_id: _seasonId, import_batch_id: _batchId,
     imported_at: _importedAt, import: _import,
@@ -140,8 +166,11 @@ export function translateImportedRosterData(data: unknown, idMap: Map<string, st
     ...rest,
     players: mapPlayerRows(players, idMap) ?? [],
     starters: mapPlayerRows(raw.starters, idMap) ?? [],
-    reserve: mapPlayerRows(raw.reserve, idMap) ?? [],
-    taxi: mapPlayerRows(raw.taxi, idMap) ?? [],
+    reserve: mapPlayerRows(sections.ir, idMap) ?? [],
+    taxi: mapPlayerRows(sections.taxi, idMap) ?? [],
+    devy: mapPlayerRows(sections.devy, idMap) ?? [],
+    ...(raw.player_metadata ? { player_metadata: rekey(raw.player_metadata) } : {}),
+    ...(raw.starter_slot_by_id ? { starter_slot_by_id: rekey(raw.starter_slot_by_id) } : {}),
     lineup_sections: Object.fromEntries(Object.entries(sections).map(([key, rows]) => [key, mapPlayerRows(rows, idMap)])),
     draftPicks: [],
     foundation: { ...asRecord(raw.foundation), openTeam: false, carriedOverFromLeagueId: sourceLeagueId },

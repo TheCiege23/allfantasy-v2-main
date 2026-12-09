@@ -97,7 +97,22 @@ function data(mode: 'fix' | 'questionable' | 'set'): MyTeamData {
   } as unknown as MyTeamData
 }
 
-export default function MyTeamGuideHarnessClient({ mode }: { mode: 'fix' | 'questionable' | 'set' }) {
+export default function MyTeamGuideHarnessClient({ mode, paired }: { mode: 'fix' | 'questionable' | 'set'; paired?: boolean }) {
+  const pro = data(mode)
+  const college: MyTeamData | null = paired ? {
+    ...data('set'),
+    league: { id: 'college', name: 'Cream Bowl', sport: 'NCAAF', platform: 'fantrax', format: 'c2c' },
+    starters: { available: true, data: [
+      { slotLabel: 'QB', player: player('college-qb', 'Sample College Quarterback', 'QB', { sport: 'NCAAF' }), empty: false, unresolvedId: null },
+    ] },
+  } : null
+  if (paired) {
+    pro.league = { id: 'pro', name: 'Peach Bowl', sport: 'NFL', platform: 'sleeper', format: 'c2c' }
+    pro.taxi = { available: true, data: [
+      { ...player('taxi-1', 'Sample Rookie', 'RB'), tenure: null, eligibilityYearsLeft: 1 },
+      { ...player('taxi-2', 'Sample Veteran', 'WR'), tenure: null, eligibilityYearsLeft: 0 },
+    ] }
+  }
   return (
     <AfCoreShell
       active="my-team"
@@ -108,7 +123,7 @@ export default function MyTeamGuideHarnessClient({ mode }: { mode: 'fix' | 'ques
       comms={{ leagues: [], chimmyTokenCost: null, dockable: false, supportEmail: null }}
     >
       <div data-testid="my-team-guide-harness">
-        <MyTeam data={data(mode)} />
+        <MyTeam data={pro} collegeRoster={college} />
       </div>
     </AfCoreShell>
   )

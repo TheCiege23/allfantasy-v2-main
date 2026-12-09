@@ -9,7 +9,7 @@ function makeDb() {
   const roster = { id: 'r', leagueId: 'l', updatedAt: new Date('2026-10-26T00:00:00Z'), playerData: { lineup_sections: { devy: ['espn:ncaab:12'], campus: ['espn:ncaab:12'] } } }
   const meta = { data: { firstDay: '2026-11-01', lastDay: '2027-03-07', syncedAt: '2026-10-30T11:00:00Z' }, expiresAt: new Date('2027-01-01') }
   const tx = { $queryRaw: vi.fn().mockResolvedValue([{ id: 'r' }]), sportsDataCache: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn().mockResolvedValue({}) }, afRosterLineupAssignment: { count: vi.fn().mockResolvedValue(0), createMany: vi.fn().mockResolvedValue({ count: 1 }) } }
-  const db = { redraftSeason: { findMany: vi.fn().mockResolvedValue([{ leagueId: 'l', season: 2026, currentWeek: 2, league: { platform: 'af', sport: 'NBA', leagueVariant: 'c2c' } }]) }, roster: { findMany: vi.fn().mockResolvedValue([roster]) }, sportsDataCache: { findUnique: vi.fn(async ({ where }: any) => where.cacheKey.endsWith('meta') ? meta : null) }, $transaction: vi.fn(async (f: any) => f(tx)) }
+  const db = { c2CCampusSeason: { findMany: vi.fn().mockResolvedValue([]) }, redraftSeason: { findMany: vi.fn().mockResolvedValue([{ leagueId: 'l', season: 2026, currentWeek: 2, league: { platform: 'af', sport: 'NBA', leagueVariant: 'c2c' } }]) }, roster: { findMany: vi.fn().mockResolvedValue([roster]) }, sportsDataCache: { findUnique: vi.fn(async ({ where }: any) => where.cacheKey.endsWith('meta') ? meta : null) }, $transaction: vi.fn(async (f: any) => f(tx)) }
   return { db: db as any, tx }
 }
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now) })

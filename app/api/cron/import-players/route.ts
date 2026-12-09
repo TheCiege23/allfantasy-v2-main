@@ -949,6 +949,8 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
      * same quota reserve as the other devy phases.
      */
     let cfbdDraftPicks: unknown = { skipped: 'deferred: run budget exhausted before phase start' }
+    let nflDraftDeclarations: unknown = { skipped: 'no runway' }
+    let nflDraftRosterMoves: unknown = { skipped: 'no runway' }
     if (budget.exhausted()) {
       deferredPhases.push('cfbdDraftPicks')
     } else if (!cfbdGate.allowed) {
@@ -960,6 +962,25 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
       const message = picksError instanceof Error ? picksError.message : String(picksError)
       console.error('[cron/import-players] CFBD draft picks failed:', message)
       cfbdDraftPicks = { error: message.slice(0, 200) }
+    }
+    if (budget.remainingMs() >= 45_000) {
+      try {
+        const { refreshNflDraftDeclarationTracker } = await import('@/lib/devy/nflDraftDeclarationTracker')
+        nflDraftDeclarations = await refreshNflDraftDeclarationTracker()
+      } catch (error) {
+        console.error('[cron/import-players] NFL draft declarations failed:', error)
+        nflDraftDeclarations = { error: true }
+      }
+    }
+    // Roster moves only read cached evidence, so retries also run during provider quota pauses.
+    if (budget.remainingMs() >= 35_000) {
+      try {
+        const { syncNativeFootballDraftPromotions } = await import('@/lib/league/collegePro/footballDraftPromotion')
+        nflDraftRosterMoves = await syncNativeFootballDraftPromotions(() => budget.remainingMs() < 35_000)
+      } catch (error) {
+        console.error('[cron/import-players] NFL draft roster moves failed:', error)
+        nflDraftRosterMoves = { error: true }
+      }
     }
 
     /*
@@ -1153,6 +1174,8 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
       devyIntelSources,
       devyIntel,
       cfbdDraftPicks,
+      nflDraftDeclarations,
+      nflDraftRosterMoves,
       sleeperRows,
       sleeperNbaRows,
       sleeperNbaIdentities,

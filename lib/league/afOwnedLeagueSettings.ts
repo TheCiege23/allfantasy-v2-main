@@ -68,8 +68,13 @@ export const AF_OWNED_LEAGUE_SETTINGS_KEYS = [
   'c2cImport', // lib/league-import/c2cMultiSourceCommit.ts — links the college + pro sources
   'c2cTaxiLockMode', // /api/c2c/settings
   'collegeProScoring', // lib/league/collegePro/format.ts — separate vs combined college + pro points (commissioner)
+  'collegeProNativeTeamKeys', // Stable pair team keys after switching either half to native hosting
+  'collegeProAffiliations', // College team affiliations confirmed by the commissioner
   'collegeProTeamMap', // lib/league/collegePro/headToHead.ts — Sleeper roster id -> Fantrax team id, confirmed by the commissioner
   'collegeProPair', // lib/league/collegePro/leaguePair.ts — this league's other half, so every member sees one league
+  'collegeProSheetPublication', // Opt-in, destination-bound standings sync
+  'commissionerSharedWorkbook', // Commissioner Operations workbook connection
+  'commissionerWorkbookLayout', // Workbook tab and columns selected by the owner
   'collegeProDraftChecklist', // lib/league/collegePro/draftChecklist.ts — the commissioner's ticked offseason steps, per draft year
   'collegeConferenceScope', // lib/college/conferenceScope.ts — which conferences a college league drafts from (commissioner)
   'rookieDraftDone', // lib/dynasty-core/rookieDraftDone.ts — "had this season's rookie draft?", asked at import

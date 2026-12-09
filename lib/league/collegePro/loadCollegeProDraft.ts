@@ -7,8 +7,11 @@ import { buildDraftPipelineReport, type DraftPipelineReport, type FranchiseMoveU
 import { buildDraftChecklist, readChecklistTicks, type ChecklistStep } from './draftChecklist'
 import { sleeperDraftCards } from './drafts'
 import { normalizeCollegeSport } from './format'
-import { loadPairContext, readLeaguePair, resolveCollegeProPair, type PairContext } from './leaguePair'
+import { loadPairContext, readLeaguePair, resolveCollegeProPair, teamsOf, type PairContext } from './leaguePair'
 import { halfLabel } from './pairLink'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { rosterPlayerIds } from '@/lib/league-runtime/rosterPlayerIdRewrite'
+import { readFootballDraftDeclarations } from './footballDraftDeclarations'
 
 /**
  * The Draft tab's pipeline for a paired college + pro league: your drafted college players moving
@@ -34,6 +37,7 @@ export type CollegeProDraftPayload =
       /** Only for a commissioner of the pro half. */
       checklist: ChecklistStep[] | null
       canEditChecklist: boolean
+      canManageNflMoves?: boolean
     }
 
 const collegeDraftSport = (sport: string | null | undefined): CollegeDraftSport | null => {
@@ -43,10 +47,35 @@ const collegeDraftSport = (sport: string | null | undefined): CollegeDraftSport 
 
 /** The league-wide report for a pair, or null when no draft's results are on file. Shared with the notices. */
 export async function draftReportForPair(ctx: PairContext, collegeSport: CollegeDraftSport, now: Date): Promise<DraftPipelineReport | null> {
-  if (!ctx.college.platformLeagueId || String(ctx.college.platform ?? '').toLowerCase() !== 'fantrax') return null
+  const nativeFootball = collegeSport === 'NCAAF' && isNativePlatform(ctx.college.platform) && isNativePlatform(ctx.pro.platform)
+  if (!nativeFootball && (!ctx.college.platformLeagueId || String(ctx.college.platform ?? '').toLowerCase() !== 'fantrax')) return null
   const stored = await latestDraftPicksOnFile(collegeSport, now)
   if (!stored) return null
-  const roster = await collegeSnapshotRoster(ctx.college.platformLeagueId)
+  if (nativeFootball) {
+    const [teams, rosters] = await Promise.all([
+      teamsOf(ctx.college),
+      prisma.roster.findMany({ where: { leagueId: ctx.college.id }, select: { id: true, playerData: true } }),
+    ])
+    const byTeamKey = new Map(teams.keyed.map(({ key, name }) => [key, name]))
+    const nameOf = (rosterId: string) => byTeamKey.get(teams.byExternalId.get(rosterId) ?? '')
+    const movedAthletes = new Set<string>()
+    const collegeRoster = rosters.flatMap(({ id, playerData }) => {
+      const teamName = nameOf(id)
+      return teamName ? [...rosterPlayerIds(playerData)].map((playerId) => ({ fantraxId: playerId, teamName })) : []
+    })
+    const active = new Set(collegeRoster.map(({ fantraxId }) => fantraxId))
+    for (const [athleteId, declaration] of Object.entries(readFootballDraftDeclarations(ctx.college.settings))) {
+      if (declaration.status !== 'promoted' || declaration.year !== stored.year || !declaration.collegeRosterId) continue
+      movedAthletes.add(athleteId)
+      const teamName = nameOf(declaration.collegeRosterId)
+      if (teamName && !active.has(athleteId)) collegeRoster.push({ fantraxId: athleteId, teamName })
+    }
+    return buildDraftPipelineReport({
+      ...stored, collegeRoster, athleteIdOf: new Map(stored.picks.map(({ collegeAthleteId }) => [collegeAthleteId, collegeAthleteId])),
+      collegeTeams: ctx.collegeTeams, proTeams: ctx.proTeams, map: ctx.map, affiliations: ctx.affiliations, movedAthletes,
+    })
+  }
+  const roster = await collegeSnapshotRoster(ctx.college.platformLeagueId!)
   const athleteIdOf = await athleteIdsByFantraxId(collegeSport, roster.map((r) => r.fantraxId))
   return buildDraftPipelineReport({
     year: stored.year,
@@ -56,6 +85,7 @@ export async function draftReportForPair(ctx: PairContext, collegeSport: College
     collegeTeams: ctx.collegeTeams,
     proTeams: ctx.proTeams,
     map: ctx.map,
+    affiliations: ctx.affiliations,
     unlinked: stored.unlinked,
   })
 }
@@ -82,6 +112,7 @@ export async function loadCollegeProDraft(leagueId: string, userId: string, now 
   const proName = meta(ctx.pro.id)?.name?.trim() || 'Pro league'
   const collegeName = meta(ctx.college.id)?.name?.trim() || 'College league'
   const proPlatform = String(ctx.pro.platform ?? '').toLowerCase()
+  const nativeMoves = sport === 'NCAAF' && isNativePlatform(proPlatform) && isNativePlatform(ctx.college.platform)
 
   const [report, isCommissioner, canEdit] = await Promise.all([
     draftReportForPair(ctx, sport, now),
@@ -103,10 +134,12 @@ export async function loadCollegeProDraft(leagueId: string, userId: string, now 
       proPlatform,
       collegeLeagueName: collegeName,
       proDrafts,
+      nativeMoves,
     })
   }
 
-  const mine = report?.movingUp.find((f) => (ctx!.collegeKey && f.collegeKey === ctx!.collegeKey) || (ctx!.proKey && f.proKey === ctx!.proKey)) ?? null
+  const mineRows = report?.movingUp.filter((f) => (ctx!.collegeKey && f.collegeKey === ctx!.collegeKey) || (ctx!.proKey && f.proKey === ctx!.proKey)) ?? []
+  const mine = mineRows[0] ? { ...mineRows[0], players: mineRows.flatMap(({ players }) => players).sort((a, b) => a.overall - b.overall) } : null
   return {
     applies: true,
     year: report?.year ?? null,
@@ -119,5 +152,6 @@ export async function loadCollegeProDraft(leagueId: string, userId: string, now 
     unlinked: report?.unlinked ?? 0,
     checklist,
     canEditChecklist: canEdit && report != null,
+    canManageNflMoves: canEdit && nativeMoves,
   }
 }

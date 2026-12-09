@@ -13,7 +13,7 @@
  * here — those are roster-management lists filled after the draft.
  */
 
-import { normalizePositionForStarterEligibility } from '@/lib/roster/LineupTemplateValidation'
+import { matchesStarterPositions } from '@/lib/roster/LineupTemplateValidation'
 import type { RosterTemplateDto, RosterTemplateSlotDto } from '@/lib/multi-sport/RosterTemplateService'
 
 export interface DraftPickForLineup {
@@ -61,11 +61,9 @@ function expandStarterSlots(template: RosterTemplateDto): StarterSlotInstance[] 
 }
 
 function slotAcceptsPosition(slot: RosterTemplateSlotDto, position: string): boolean {
-  const normalized = normalizePositionForStarterEligibility(position)
-  if (!normalized) return false
+  if (!position.trim()) return false
   const allowed = slot.allowedPositions ?? []
-  if (allowed.length === 0) return true
-  return allowed.some((p) => normalizePositionForStarterEligibility(String(p)) === normalized)
+  return allowed.length === 0 || matchesStarterPositions(allowed, position)
 }
 
 function toLineupRecord(pick: DraftPickForLineup): Record<string, unknown> {

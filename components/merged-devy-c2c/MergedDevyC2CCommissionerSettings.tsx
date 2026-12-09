@@ -153,9 +153,9 @@ export function MergedDevyC2CCommissionerSettings({ leagueId }: MergedDevyC2CCom
             onChange={(e) => patch({ standingsModel: e.target.value })}
             disabled={saving}
           >
-            <option value="unified">Unified</option>
-            <option value="separate" disabled={isBasketball}>Separate college + pro</option>
-            <option value="hybrid" disabled={isBasketball}>Hybrid championship</option>
+            <option value="unified">Combined weekly scoring</option>
+            <option value="separate">Separate College and Pro seasons</option>
+            <option value="hybrid" disabled={isBasketball}>Weighted weekly scoring</option>
           </select>
         </label>
       </div>

@@ -15,7 +15,7 @@ export type CampusSeasonView = {
   championRosterId: string | null
   week: number
   weeks: number[]
-  teams: Record<string, { name: string }>
+  teams: Record<string, { name: string; logoUrl?: string | null }>
   standings: Array<{ rosterId: string; rank: number | null; seed: number | null; wins: number; losses: number; ties: number; medianWins: number; medianLosses: number; medianTies: number; pointsFor: number; pointsAgainst: number }>
   matchups: Array<{ id: string; week: number; kind: string; playoffRound: number | null; status: string; homeRosterId: string; awayRosterId: string | null; homeScore: number; awayScore: number }>
   overall: Array<{ rosterId: string; rank: number; wins: number; losses: number; ties: number; pointsFor: number }>
@@ -29,14 +29,14 @@ export async function loadCampusSeasonView(leagueId: string, opts: { week?: numb
   const [standings, matchups, rosters] = await Promise.all([
     db.c2CCampusStanding.findMany({ where: { campusSeasonId: campus.id }, orderBy: [{ rank: 'asc' }] }),
     db.c2CCampusMatchup.findMany({ where: { campusSeasonId: campus.id }, orderBy: [{ week: 'asc' }, { bracketSlot: 'asc' }] }),
-    db.redraftRoster.findMany({ where: { seasonId: campus.redraftSeasonId }, select: { id: true, teamName: true, wins: true, losses: true, ties: true, pointsFor: true } }),
+    db.redraftRoster.findMany({ where: { seasonId: campus.redraftSeasonId }, select: { id: true, teamName: true, avatarUrl: true, wins: true, losses: true, ties: true, pointsFor: true } }),
   ])
   const weeks = [...new Set(matchups.map((m) => m.week))].sort((a, b) => a - b)
   // The week shown: the one asked for, else the latest week with play, else the first.
   const played = matchups.filter((m) => m.status !== 'scheduled' && m.awayRosterId).map((m) => m.week)
   const week = opts.week && weeks.includes(opts.week) ? opts.week : played.length ? Math.max(...played) : weeks[0] ?? 1
   const teams: CampusSeasonView['teams'] = {}
-  rosters.forEach((r, i) => { teams[r.id] = { name: r.teamName?.trim() || `Team ${i + 1}` } })
+  rosters.forEach((r, i) => { teams[r.id] = { name: r.teamName?.trim() || `Team ${i + 1}`, logoUrl: r.avatarUrl } })
   return {
     season: campus.season,
     status: campus.status,

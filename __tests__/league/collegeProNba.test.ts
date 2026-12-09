@@ -13,7 +13,9 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/af-projections/leaguePlayerMetrics', () => ({ loadLeaguePlayerMetrics: h.metrics }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    $transaction: async (run: (db: { league: { findUnique: Function } }) => Promise<unknown>) => run({ league: { findUnique: async (q: { where: { id: string } }) => h.leagues[q.where.id] ?? null } }),
     league: {
+      count: vi.fn(async () => 0),
       findFirst: vi.fn(async (q: { where: { id: string } }) => h.leagues[q.where.id] ?? null),
       findUnique: vi.fn(async (q: { where: { id: string } }) => (h.leagues[q.where.id] ? { settings: h.leagues[q.where.id]!.settings } : null)),
       findMany: vi.fn(async () => Object.values(h.leagues).filter((l) => l.sport === 'NCAAB')),
@@ -112,7 +114,7 @@ describe('linking two halves', () => {
   })
 
   it('links the NBA league as pro and the college league as college, in one franchise', async () => {
-    expect(await linkHalves({ leagueId: 'cbb', otherLeagueId: 'nba', userId: 'u1' })).toEqual({ ok: true })
+    expect(await linkHalves({ leagueId: 'cbb', otherLeagueId: 'nba', userId: 'u1' })).toEqual({ ok: true, scope: 'personal', proLeagueId: 'nba' })
     const calls = h.attach.mock.calls.map((c) => c[0] as { role: string; leagueId: string; linkId?: string })
     expect(calls.map((c) => [c.role, c.leagueId])).toEqual([['pro', 'snap-nba'], ['college', 'snap-cbb']])
     expect(calls[1]!.linkId).toBe('link-1')

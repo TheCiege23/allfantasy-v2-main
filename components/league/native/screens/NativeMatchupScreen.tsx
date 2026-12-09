@@ -16,7 +16,8 @@ import { isNativeGuillotineLeague } from '@/lib/guillotine/nativeGuillotineScree
 import { GuillotineMatchupScreen } from './NativeGuillotineScreens'
 import { isRotisserieLeagueSettings } from '@/lib/category-scoring/nativeCategoryScoringContext'
 import { MessageManagerButton, useLeagueManagerContacts } from './MessageManagerButton'
-import { Card, InjuryFlag, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, useNativePlayerCard } from './NativeScreenParts'
+import { Card, FootballRosterLegend, InjuryFlag, NflDraftDeclarationBadge, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, rankedOpponentText, useNativePlayerCard } from './NativeScreenParts'
+import { pendingFootballDraftDeclarations } from '@/lib/league/collegePro/footballDraftDeclarations'
 import { TournamentBracketCard } from './TournamentBracketCard'
 import { slotGameState } from '@/lib/league-media/redraftScreens'
 import { buildSurvivorMatchupView, type SurvivorMatchupInput } from '@/lib/survivor/survivorMatchupModel'
@@ -66,7 +67,7 @@ function slotGameLine(p: MatchupPlayerSlot): string {
   return k && Number.isFinite(k.getTime()) ? `${k.toLocaleString(undefined, { weekday: 'short', month: games ? 'numeric' : undefined, day: games ? 'numeric' : undefined, hour: 'numeric', minute: '2-digit' })} · ${vs}${games}` : `${vs}${games}`
 }
 
-function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left' | 'right'; sport: string | null | undefined }) {
+function SlotCell({ p, side, sport, declarations }: { p: MatchupPlayerSlot | null; side: 'left' | 'right'; sport: string | null | undefined; declarations?: ReadonlySet<string> }) {
   const openCard = useNativePlayerCard(sport)
   // Redraft: a live / final dot from the feed's own game state (none for an unknown state).
   const rd = useRedraftScreenContext()
@@ -75,8 +76,11 @@ function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left
   // On a phone only the clock / kickoff / "Final" shows: "Sun 6:00 PM · @ MIA" did not fit an 84px column, so the
   // left side was cut to "Sun 6:00 …" and the right one ran into the points (polish pass, 2026-12-02).
   const cut = line.indexOf(' · ')
-  const status = cut > 0 ? <><span data-clock>{line.slice(0, cut)}</span><span data-vs>{line.slice(cut)}</span></> : line
   const o = p.outlook ?? null
+  const rank = p.gameStatus === 'final' ? null : o?.opponentRank
+  const status = cut > 0
+    ? <><span data-clock>{rankedOpponentText(line.slice(0, cut), p.opponent, rank)}</span><span data-vs>{rankedOpponentText(line.slice(cut), p.opponent, rank)}</span></>
+    : rankedOpponentText(line, p.opponent, rank)
   // Every sport: the crest comes from the outlook (NFL / NBA) or the team registry, with the
   // abbreviation as the corner chip when neither has an image; initials stand in for a missing photo.
   const media = Boolean(p.headshotUrl || o?.teamLogoUrl || p.team || p.name)
@@ -102,6 +106,7 @@ function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left
               <span className="nls-long">{p.name}</span>
               <span className="nls-short">{shortPlayerName(p.name)}</span>
             </PlayerNameButton>
+            {p.playerId && declarations?.has(p.playerId) ? <NflDraftDeclarationBadge /> : null}
             <InjuryFlag status={p.injuryStatus} />
           </strong>
           <small data-live={p.gameStatus === 'live' || undefined} data-game={rd ? slotGameState(p.gameStatus) ?? undefined : undefined}>
@@ -422,6 +427,7 @@ function BoardSide({ side, other, winPct, categories }: { side: NativeBoardSide;
 }
 
 function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
+  const declarations = pendingFootballDraftDeclarations(league.sport, league.settings)
   const rd = useRedraftScreenContext()
   const season = useMemo(() => {
     const n = Number(league.season)
@@ -728,7 +734,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           {left.starters.map((p, i) => (
             <li key={`${p.position}-${i}`} className="nls-mrow" data-solo="true">
               <PosPill label={p.position ?? '—'} />
-              <SlotCell p={p} side="left" sport={league.sport} />
+              <SlotCell p={p} side="left" sport={league.sport} declarations={declarations} />
               <SlotPoints p={p} other={p} side="left" show={showPlayerPoints} />
             </li>
           ))}
@@ -738,11 +744,11 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           {rows.map((row, i) => {
             return (
               <li key={`${row.pos}-${i}`} className="nls-mrow">
-                <SlotCell p={row.l} side="left" sport={league.sport} />
+                <SlotCell p={row.l} side="left" sport={league.sport} declarations={declarations} />
                 <SlotPoints p={row.l} other={row.r} side="left" show={showPlayerPoints} />
-                <PosPill label={row.pos} />
+                <span className="nls-matchup-position"><PosPill label={row.pos} /></span>
                 <SlotPoints p={row.r} other={row.l} side="right" show={showPlayerPoints} />
-                <SlotCell p={row.r} side="right" sport={league.sport} />
+                <SlotCell p={row.r} side="right" sport={league.sport} declarations={declarations} />
               </li>
             )
           })}
@@ -763,7 +769,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
     </section>
   ) : null
   const benchCard = !categories && (left?.bench?.players.length || right?.bench?.players.length) ? (
-    <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} sport={league.sport} />
+    <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} sport={league.sport} declarations={declarations} />
   ) : null
 
   return (
@@ -879,11 +885,13 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
               <WeekDoor id="lineup" label="Starters and bench" doors={doors}>
                 {startersCard}
                 {benchCard}
+                {league.sport === 'NCAAF' ? <FootballRosterLegend /> : null}
               </WeekDoor>
             ) : (
               <>
                 {startersCard}
                 {benchCard}
+                {league.sport === 'NCAAF' ? <FootballRosterLegend /> : null}
               </>
             )
           ) : (
@@ -930,7 +938,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
 type BenchSide = NonNullable<MatchupCenterPayload['left']['bench']>
 type BenchSport = ScreenProps['league']['sport']
 
-function BenchPlayerCell({ player, side, sport }: { player: MatchupBenchPlayer | null; side: 'left' | 'right'; sport: BenchSport }) {
+function BenchPlayerCell({ player, side, sport, declarations }: { player: MatchupBenchPlayer | null; side: 'left' | 'right'; sport: BenchSport; declarations?: ReadonlySet<string> }) {
   const openCard = useNativePlayerCard(sport)
   if (!player) return <span className="nls-player" data-side={side} />
   const cardPlayer = { id: player.playerId, name: player.name, position: player.position, team: player.team, imageUrl: player.headshotUrl }
@@ -943,6 +951,7 @@ function BenchPlayerCell({ player, side, sport }: { player: MatchupBenchPlayer |
             <PlayerNameButton name={player.name} refAttrs={openCard.refAttrs(cardPlayer)} onOpen={(el) => openCard(cardPlayer, el)}>
               <span className="nls-long">{player.name}</span><span className="nls-short">{shortPlayerName(player.name)}</span>
             </PlayerNameButton>
+            {declarations?.has(player.playerId) ? <NflDraftDeclarationBadge /> : null}
           </strong>
           <small>{player.position}{player.team ? <span data-vs>{` · ${player.team}`}</span> : null}</small>
         </span>
@@ -956,7 +965,7 @@ function BenchPlayerCell({ player, side, sport }: { player: MatchupBenchPlayer |
  * total, which is shown and never counted (owner 2026-11-30: "Bench points are recorded and shown, but
  * do not count toward weekly or daily scoring"). Hosted points leagues only.
  */
-function BenchSection({ left, right, sport }: { left: BenchSide | null; right: BenchSide | null; sport: BenchSport }) {
+function BenchSection({ left, right, sport, declarations }: { left: BenchSide | null; right: BenchSide | null; sport: BenchSport; declarations?: ReadonlySet<string> }) {
   const n = Math.max(left?.players.length ?? 0, right?.players.length ?? 0)
   const pts = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(1))
   // One team only (a season-total best ball league has no opponent to sit beside).
@@ -971,7 +980,7 @@ function BenchSection({ left, right, sport }: { left: BenchSide | null; right: B
           {left.players.map((l, i) => (
             <li key={`bench-${i}`} className="nls-mrow" data-bench="true" data-solo="true">
               <span className="nls-muted nls-mono">BN</span>
-              <BenchPlayerCell player={l} side="left" sport={sport} />
+              <BenchPlayerCell player={l} side="left" sport={sport} declarations={declarations} />
               <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }} data-testid={`bench-points-${l.playerId}`}>{pts(l.points)}</span>
             </li>
           ))}
@@ -993,11 +1002,11 @@ function BenchSection({ left, right, sport }: { left: BenchSide | null; right: B
           const r = right?.players[i] ?? null
           return (
             <li key={`bench-${i}`} className="nls-mrow" data-bench="true">
-              <BenchPlayerCell player={l} side="left" sport={sport} />
+              <BenchPlayerCell player={l} side="left" sport={sport} declarations={declarations} />
               <span className="nls-mono" style={{ opacity: 0.7 }} data-testid={l ? `bench-points-${l.playerId}` : undefined}>{l ? pts(l.points) : ''}</span>
               <span className="nls-muted nls-mono">BN</span>
               <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? pts(r.points) : ''}</span>
-              <BenchPlayerCell player={r} side="right" sport={sport} />
+              <BenchPlayerCell player={r} side="right" sport={sport} declarations={declarations} />
             </li>
           )
         })}

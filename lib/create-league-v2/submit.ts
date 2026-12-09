@@ -165,6 +165,18 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     if (d.introVideoUrl) conceptSetup.introVideoUrl = d.introVideoUrl
     // Devy / C2C: two startup drafts unless one merged draft was chosen (lib/draft-defaults/startupCollegeDraft.ts).
     if ((lt === 'devy' || lt === 'c2c') && d.mergedCollegeDraft === true) conceptSetup.mergedCollegeDraft = true
+    if (lt === 'c2c') {
+      if (state.sport === 'NFL' && d.collegeScoring === 'combined') conceptSetup.standingsModel = 'unified'
+      if (state.sport === 'NBA' && d.collegeScoring === 'separate') conceptSetup.standingsModel = 'separate'
+    }
+    if (state.sport === 'NFL' && lt === 'devy' && d.collegeScoring === 'stash') conceptSetup.devyCollegeScoring = false
+    const separateCollege = (state.sport === 'NFL' && (
+      (lt === 'c2c' && d.collegeScoring !== 'combined') || (lt === 'devy' && d.collegeScoring !== 'stash')
+    )) || (state.sport === 'NBA' && lt === 'c2c' && d.collegeScoring === 'separate')
+    if (separateCollege) {
+      if (d.collegeRegularSeasonWeeks != null) conceptSetup.collegeRegularSeasonWeeks = d.collegeRegularSeasonWeeks
+      if (d.collegePlayoffTeams != null) conceptSetup.collegePlayoffTeams = Math.min(state.teamCount, d.collegePlayoffTeams)
+    }
     // Plain dynasty: veterans draft first, then the rookie draft (owner 2026-11-30).
     if (lt === 'dynasty' && d.splitStartupDraft === true && d.devyRoundsEnabled !== true) conceptSetup.splitStartupDraft = true
     // Taxi spots as startup rounds (off by default, owner 2026-12-01): one combined startup only.

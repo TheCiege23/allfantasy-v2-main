@@ -40,6 +40,7 @@ export interface FantraxImportTeam {
   reservePlayerIds: string[]
   /** NBA/NHL/MLB minor-league stash, carried as the taxi squad. Absent or empty for every other sport. */
   taxiPlayerIds?: string[]
+  devyPlayerIds?: string[]
   playerMap: Record<string, FantraxImportPlayer>
 }
 

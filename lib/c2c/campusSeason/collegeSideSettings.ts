@@ -13,6 +13,8 @@ import {
   CAMPUS_PLAYOFF_TEAMS_KEY,
   CAMPUS_REGULAR_WEEKS_KEY,
   DEFAULT_CAMPUS_PLAYOFF_TEAMS,
+  DEFAULT_BASKETBALL_CAMPUS_REGULAR_WEEKS,
+  MAX_BASKETBALL_CAMPUS_WEEKS,
   DEFAULT_CAMPUS_REGULAR_WEEKS,
 } from './campusSeasonRules'
 import { DEVY_COLLEGE_LINEUP_KEY, DEVY_COLLEGE_SCORING_KEY, devyCollegeLineupSlots } from '../collegeLineupLeague'
@@ -27,10 +29,12 @@ export type CollegeSideSettings = {
   /** Devy seats (C2C seats are edited in the C2C panel). */
   lineupSlots: C2CLineupSlots | null
   regularSeasonWeeks: number
+  maxRegularSeasonWeeks: number
   playoffTeams: number
 }
 
 export const MAX_COLLEGE_REGULAR_WEEKS = 14
+const maxRegularWeeks = (basketball: boolean) => basketball ? MAX_BASKETBALL_CAMPUS_WEEKS - 1 : MAX_COLLEGE_REGULAR_WEEKS
 /** Seats a devy college lineup may use, and how many of each. */
 export const DEVY_SEAT_KEYS = ['QB', 'RB', 'WR', 'TE', 'FLEX', 'SUPER_FLEX'] as const
 const MAX_PER_SEAT = 4
@@ -39,13 +43,14 @@ const MAX_SEATS = 12
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 const int = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : null)
 
-export function readCollegeSideSettings(settings: unknown, kind: CollegeSideKind): CollegeSideSettings {
+export function readCollegeSideSettings(settings: unknown, kind: CollegeSideKind, basketball = false): CollegeSideSettings {
   const s = record(settings)
   return {
     kind,
     collegeScoring: kind === 'c2c' ? true : s[DEVY_COLLEGE_SCORING_KEY] === true,
     lineupSlots: kind === 'devy' ? devyCollegeLineupSlots(settings) : null,
-    regularSeasonWeeks: int(s[CAMPUS_REGULAR_WEEKS_KEY]) ?? DEFAULT_CAMPUS_REGULAR_WEEKS,
+    regularSeasonWeeks: int(s[CAMPUS_REGULAR_WEEKS_KEY]) ?? (basketball ? DEFAULT_BASKETBALL_CAMPUS_REGULAR_WEEKS : DEFAULT_CAMPUS_REGULAR_WEEKS),
+    maxRegularSeasonWeeks: maxRegularWeeks(basketball),
     playoffTeams: int(s[CAMPUS_PLAYOFF_TEAMS_KEY]) ?? DEFAULT_CAMPUS_PLAYOFF_TEAMS,
   }
 }
@@ -60,7 +65,7 @@ export type CollegeSidePatchResult =
  * Validate an edit and turn it into League.settings keys. `seasonCreated`: the college season for this
  * year already exists, so its shape is fixed.
  */
-export function planCollegeSidePatch(input: { kind: CollegeSideKind; teamCount: number; seasonCreated: boolean; patch: CollegeSidePatch }): CollegeSidePatchResult {
+export function planCollegeSidePatch(input: { kind: CollegeSideKind; teamCount: number; seasonCreated: boolean; basketball?: boolean; patch: CollegeSidePatch }): CollegeSidePatchResult {
   const { patch } = input
   const out: Record<string, unknown> = {}
 
@@ -92,7 +97,8 @@ export function planCollegeSidePatch(input: { kind: CollegeSideKind; teamCount: 
   }
   if (patch.regularSeasonWeeks !== undefined) {
     const n = int(patch.regularSeasonWeeks)
-    if (n == null || n < 1 || n > MAX_COLLEGE_REGULAR_WEEKS) return { ok: false, status: 400, error: `The college regular season is 1 to ${MAX_COLLEGE_REGULAR_WEEKS} weeks.`, field: 'regularSeasonWeeks' }
+    const max = maxRegularWeeks(input.basketball === true)
+    if (n == null || n < 1 || n > max) return { ok: false, status: 400, error: `The college regular season is 1 to ${max} weeks.`, field: 'regularSeasonWeeks' }
     out[CAMPUS_REGULAR_WEEKS_KEY] = n
   }
   if (patch.playoffTeams !== undefined) {

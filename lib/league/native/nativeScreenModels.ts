@@ -363,7 +363,7 @@ export function optimalLineupLists(
   const pool = [...lists.starters, ...lists.bench].filter(Boolean)
   const specs: LineupSlotSpec[] = slots.map((slot, i) => ({
     slot: `S${i}`,
-    eligible: slot.allowedPositions.map((p) => normalizePositionForStarterEligibility(String(p))),
+    eligible: slot.allowedPositions.map((p) => normalizePositionForStarterEligibility(String(p), slot.allowedPositions.length === 1)),
     count: 1,
     slotOrder: i,
   }))
@@ -371,7 +371,9 @@ export function optimalLineupLists(
     slots: specs,
     players: pool.map((id) => ({
       playerId: id,
-      positions: [normalizePositionForStarterEligibility(String(players[id]?.position ?? ''))].filter(Boolean),
+      positions: [...new Set(String(players[id]?.position ?? '').split(',').flatMap((position) => [
+        normalizePositionForStarterEligibility(position), normalizePositionForStarterEligibility(position, true),
+      ]).filter(Boolean))],
       points: Number(players[id]?.projectedPoints ?? 0) || 0,
     })),
   })

@@ -84,6 +84,7 @@ export async function currentSleeperRoster(
    * then still counted for them.
    */
   weekStarters: Record<string, string[]> | null
+  taxiExperienceLimit?: number | null
 }) | null> {
   type WeekMatchups = Array<{ roster_id: number; starters: string[] }>
   const guessedWeek = lastKnownWeek.get(leagueId) ?? null
@@ -92,7 +93,7 @@ export async function currentSleeperRoster(
     guessedWeek != null ? sharedGet<WeekMatchups>(matchupsPath(leagueId, guessedWeek)).catch(() => null) : null
   const [rows, league] = await Promise.all([
     readRosters(leagueId).catch(() => null),
-    sharedGet<{ status: string; roster_positions?: string[]; settings?: { leg?: number; best_ball?: number; disable_adds?: number } }>(
+    sharedGet<{ status: string; roster_positions?: string[]; settings?: { leg?: number; best_ball?: number; disable_adds?: number; taxi_years?: number; taxi_allow_vets?: number } }>(
       `/league/${encodeURIComponent(leagueId)}`,
     ).catch(() => null),
   ])
@@ -139,8 +140,12 @@ export async function currentSleeperRoster(
       if (weekly && startersAreActive(other, weekly)) weekStarters[String(other.roster_id)] = normalizeStarters(weekly)
     }
   }
+  const taxiYears = league.settings?.taxi_years
+  const taxiExperienceLimit = league.settings?.taxi_allow_vets === 0 ? 0 :
+    typeof taxiYears === 'number' && Number.isInteger(taxiYears) && taxiYears > 0 ? taxiYears : null
   return { players: row.players ?? [], starters, reserve: row.reserve ?? [], taxi: row.taxi ?? [], weekStarters,
     leagueStatus: league.status, bestBall: league.settings?.best_ball === 1,
+    taxiExperienceLimit,
     waiversEnabled: league.settings?.disable_adds == null ? null : league.settings.disable_adds !== 1,
     eliminated: row.metadata?.eliminated === true || row.metadata?.eliminated === 'true' || row.metadata?.chopped === true,
     verification: {

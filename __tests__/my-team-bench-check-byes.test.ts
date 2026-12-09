@@ -14,9 +14,15 @@
  * it will call anything a bye.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getMyTeamWorkspace } from '@/lib/core-app/myTeam'
 
 const db = vi.hoisted(() => ({
   answers: {} as Record<string, (args: any) => unknown>,
+  pairing: null as any,
+}))
+
+vi.mock('@/lib/league/collegePro/leaguePair', () => ({
+  resolveCollegeProPair: vi.fn(async () => db.pairing),
 }))
 
 /** Permissive double: every model and method answers; unlisted reads get an empty-but-valid value. */
@@ -86,6 +92,35 @@ vi.mock('@/lib/core-app/sportsWeek', async (importOriginal) => ({
 
 const LEAGUE_ID = 'league-bye'
 const USER_ID = 'af-user-1'
+
+it('loads one Pro-first workspace from either linked league even when the other team is only mapped', async () => {
+  const collegeId = 'mapped-college'
+  const pro = { id: LEAGUE_ID, name: 'Peach Bowl', platform: 'sleeper', sport: 'NFL', leagueType: 'c2c', settings: {} }
+  const college = { id: collegeId, name: 'Cream Bowl', platform: 'fantrax', sport: 'NCAAF', leagueType: 'c2c', settings: {} }
+  db.pairing = { sides: [
+    { leagueId: collegeId, role: 'college', platform: 'fantrax', selectedTeamId: 'cfx-1' },
+    { leagueId: LEAGUE_ID, role: 'pro', platform: 'sleeper', selectedTeamId: '4' },
+  ] }
+  db.answers = {
+    'league.findUnique': ({ where }) => where.id === collegeId ? college : pro,
+    'leagueTeam.findFirst': ({ where }) => where.externalId?.in?.includes('cfx-1') ? {
+      externalId: 'fantrax-team:cfx-1', teamName: 'Mapped College team', claimedByUserId: null,
+    } : where.externalId?.in?.includes('4') ? {
+      externalId: '4', teamName: 'Pro team', claimedByUserId: USER_ID,
+    } : null,
+  }
+  try {
+    for (const id of [LEAGUE_ID, collegeId]) {
+      const roster = await getMyTeamWorkspace(id, USER_ID)
+      expect(roster.pro?.league.name).toBe('Peach Bowl')
+      expect(roster.college?.league.name).toBe('Cream Bowl')
+      expect(roster.college?.team).toMatchObject({ available: true, data: { teamName: 'Mapped College team' } })
+    }
+  } finally {
+    db.pairing = null
+    db.answers = {}
+  }
+}, 60_000)
 
 /** The club off in week 3. Every other club listed plays. */
 const BYE_CLUB = 'BUF'

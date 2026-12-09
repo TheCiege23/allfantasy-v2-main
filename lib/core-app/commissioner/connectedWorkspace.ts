@@ -9,6 +9,7 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { readReviewSignals } from './signalReads'
 import { object } from './parityWorkflow'
 import { connectedSpecialty } from './connectedSpecialty'
+import { readLeaguePair } from '@/lib/league/collegePro/pairRecord'
 
 export const WORKBOOK_READ_JOB = 'commissioner-road-to-glory-workbook'
 const SHEET_KEY = 'commissionerSharedWorkbook'
@@ -42,20 +43,41 @@ export function parseWorkbook(value: string): string | null {
   }
 }
 
+export function readLeagueWorkbookId(settings: unknown): string | null {
+  return parseWorkbook(String(object(settings)[SHEET_KEY] ?? ''))
+}
+
 export async function saveWorkbook(leagueId: string, userId: string, input: string, layout?: ReturnType<typeof parseWorkbookLayout>) {
   const id = input.trim() ? parseWorkbook(input.trim()) : null
   if (input.trim() && !id) return { ok: false as const, error: 'Enter a Google Sheets link or spreadsheet ID.' }
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
-    const league = await tx.league.findUnique({ where: { id: leagueId }, select: { userId: true, settings: true } })
-    if (!league || league.userId !== userId) return { ok: false as const, error: 'The league owner manages the workbook connection.' }
-    const settings = { ...object(league.settings) }
-    delete settings[SHEET_KEY]
-    if (id) {
-      settings[SHEET_KEY] = id
-      if (layout) settings[COLUMN_KEY] = layout
-    } else delete settings[COLUMN_KEY]
-    await tx.league.update({ where: { id: leagueId }, data: { settings: settings as Prisma.InputJsonObject } })
+    const initial = await tx.league.findUnique({ where: { id: leagueId }, select: { userId: true, settings: true } })
+    if (!initial || initial.userId !== userId) return { ok: false as const, error: 'The league owner manages the workbook connection.' }
+    const firstPair = readLeaguePair(initial.settings)
+    const otherId = firstPair?.otherLeagueId ?? leagueId
+    await tx.$queryRaw`SELECT id FROM leagues WHERE id IN (${leagueId}, ${otherId}) ORDER BY id FOR UPDATE`
+    const rows = await tx.league.findMany({ where: { id: { in: [leagueId, otherId] }, userId }, select: { id: true, settings: true } })
+    const league = rows.find((row) => row.id === leagueId)
+    if (!league) return { ok: false as const, error: 'The league owner manages the workbook connection.' }
+    const previous = object(league.settings)
+    const pair = readLeaguePair(previous)
+    const partner = rows.find((row) => row.id !== leagueId && row.id === pair?.otherLeagueId)
+    const reverse = readLeaguePair(partner?.settings)
+    const partnerSettings = object(partner?.settings)
+    const shared = partner && pair && reverse?.otherLeagueId === leagueId && reverse.role !== pair.role &&
+      (id ? !partnerSettings[SHEET_KEY] || partnerSettings[SHEET_KEY] === previous[SHEET_KEY] || partnerSettings[SHEET_KEY] === id
+        : Boolean(previous[SHEET_KEY] && partnerSettings[SHEET_KEY] === previous[SHEET_KEY]))
+    const effectiveLayout = layout ?? parseWorkbookLayout(previous[COLUMN_KEY])
+    for (const row of partner && shared ? [league, partner] : [league]) {
+      const settings = { ...object(row.settings) }
+      delete settings[SHEET_KEY]
+      delete settings[COLUMN_KEY]
+      if (id) {
+        settings[SHEET_KEY] = id
+        if (effectiveLayout) settings[COLUMN_KEY] = effectiveLayout
+      }
+      await tx.league.update({ where: { id: row.id }, data: { settings: settings as Prisma.InputJsonObject } })
+    }
     return { ok: true as const }
   })
 }

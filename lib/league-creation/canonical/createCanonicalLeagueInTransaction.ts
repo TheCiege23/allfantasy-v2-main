@@ -61,6 +61,7 @@ import { planStartupDrafts, STARTUP_COLLEGE_DRAFT_SETTINGS_KEY, supportsSeparate
 import { planSplitStartup, STARTUP_ROOKIE_DRAFT_SETTINGS_KEY, STARTUP_VETERAN_DRAFT_LABEL, wantsSplitStartup } from '@/lib/draft-defaults/startupRookieDraft'
 import { dailyLineupTablesExist, defaultsToDailyLineups, withLineupMode } from '@/lib/redraft/lineupModeSwitch'
 import { DEVY_COLLEGE_SCORING_KEY } from '@/lib/c2c/collegeLineupLeague'
+import { planCollegeSidePatch } from '@/lib/c2c/campusSeason/collegeSideSettings'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 import { STARTUP_TAXI_ROUNDS_KEY } from '@/lib/taxi/startupTaxiRounds'
 
@@ -198,6 +199,7 @@ export function inviteMaxUsesFor(teamCount: number): number {
 
 /** The C2C standings model a new league starts with. NBA C2C scoring requires unified. */
 function c2cStandingsModelFor(sport: string, requested: unknown): string {
+  if (String(sport).toUpperCase() === 'NBA') return requested === 'separate' ? 'separate' : 'unified'
   if (String(sport).toUpperCase() !== 'NFL') return 'unified'
   return requested === 'unified' || requested === 'hybrid' ? requested : 'separate'
 }
@@ -399,6 +401,19 @@ export async function createCanonicalLeagueInTransaction(
     }
   }
 
+  const collegeSetup = body.conceptSetup ?? {}
+  const separateCollege = (sport === 'NFL' && formatId === 'devy' && collegeSetup.devyCollegeScoring !== false) ||
+    (formatId === 'c2c' && c2cStandingsModelFor(sport, collegeSetup.standingsModel) === 'separate')
+  const hasCollegeSchedule = collegeSetup.collegeRegularSeasonWeeks !== undefined || collegeSetup.collegePlayoffTeams !== undefined
+  const collegeSchedule = separateCollege && hasCollegeSchedule ? planCollegeSidePatch({
+    kind: formatId === 'devy' ? 'devy' : 'c2c',
+    teamCount: managerCount,
+    seasonCreated: false,
+    basketball: sport === 'NBA',
+    patch: { regularSeasonWeeks: collegeSetup.collegeRegularSeasonWeeks, playoffTeams: collegeSetup.collegePlayoffTeams },
+  }) : null
+  if (collegeSchedule && !collegeSchedule.ok) throw new Error(collegeSchedule.error)
+
   const mergedSettings: Record<string, unknown> = {
     ...engine.settingsSnapshot,
     scoring_mode: foundationDefaults.scoringSettings.scoringMode ?? 'points',
@@ -417,7 +432,8 @@ export async function createCanonicalLeagueInTransaction(
     draftSettings: { ...engine.settingsSnapshot.draftSettings, rounds: draftRounds, thirdRoundReversal },
     // Owner's decision, 2026-11-24: a new NFL devy league's college lineup scores, as its own college season
     // (lib/c2c/collegeLineupLeague.ts). A league made before this stays stash-only until its commissioner opts in.
-    ...(formatId === 'devy' && sport === 'NFL' ? { [DEVY_COLLEGE_SCORING_KEY]: true } : {}),
+    ...(formatId === 'devy' && sport === 'NFL' ? { [DEVY_COLLEGE_SCORING_KEY]: separateCollege } : {}),
+    ...(collegeSchedule?.ok ? collegeSchedule.settingsPatch : {}),
     ...(formatId === 'dynasty' ? {
       starter_slots: foundationDefaults.rosterSettings.starter_slots,
       bench_slots: foundationDefaults.rosterSettings.benchSlots,

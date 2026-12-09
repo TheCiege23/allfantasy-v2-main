@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { ConnectC2CImports } from './ConnectC2CImports'
 import { useRouter } from 'next/navigation'
 import { Briefcase, GraduationCap, Loader2, CheckCircle2 } from 'lucide-react'
 import {
@@ -280,6 +281,8 @@ export function C2CImportClient() {
           </p>
         </header>
 
+        <ConnectC2CImports />
+
         <div className="grid gap-4 sm:grid-cols-2">
           <SourceCard side="pro" state={pro} onChange={setPro} allowedProviders={PRO_PROVIDERS.filter((p) => validProviders.includes(p))} />
           <SourceCard
@@ -347,8 +350,7 @@ export function C2CImportClient() {
                   Manual mapping — pair unmatched pro managers to their college counterparts
                 </p>
                 <p className="mb-3 text-[11px] text-amber-100/70">
-                  Name match didn’t pick these up. Pair them here, then click “Re-preview” to roll
-                  the overrides into the merge before committing.
+                  Match the remaining teams before hosting a merged league. For leagues with different team counts, use Connect imported leagues above to keep every team. Use Re-preview to check your assignments.
                 </p>
                 <div className="space-y-2">
                   {preview.unmatched.pro.map((p) => (
@@ -436,7 +438,7 @@ export function C2CImportClient() {
                 <button
                   type="button"
                   onClick={() => void commit()}
-                  disabled={committing || !leagueName.trim() || preview.merged.length === 0}
+                  disabled={committing || !leagueName.trim() || !preview.merged.length || !!preview.unmatched.pro.length || !!preview.unmatched.college.length}
                   className="mt-4 inline-flex items-center gap-2 rounded-full bg-sky-500 px-5 py-2 text-sm font-semibold text-white shadow disabled:opacity-40"
                 >
                   {committing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}

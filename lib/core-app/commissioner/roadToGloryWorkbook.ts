@@ -79,8 +79,15 @@ export async function readRoadToGloryWorkbook(leagueId: string, userId: string) 
 }
 
 async function readWorkbookExternalIds(ids: string[], platform: string) {
-  const rows = await prisma.league.findMany({ where: { id: { in: ids }, platform }, select: { id: true, platformLeagueId: true } })
-  // A Fantrax league stores the snapshot's local ID. The workbook uses the upstream league ID.
+  const [imported, converted] = await Promise.all([
+    prisma.league.findMany({ where: { id: { in: ids }, platform }, select: { id: true, platformLeagueId: true } }),
+    prisma.leagueNativeConversion.findMany({
+      where: { leagueId: { in: ids }, fromPlatform: platform, status: 'applied' },
+      select: { leagueId: true, fromPlatformLeagueId: true },
+    }),
+  ])
+  const rows = [...imported, ...converted.map((row) => ({ id: row.leagueId, platformLeagueId: row.fromPlatformLeagueId }))]
+  // A Fantrax import or conversion stores a local snapshot ID. The workbook uses the upstream league ID.
   const fantraxIds = platform === 'fantrax' ? rows.flatMap((row) => row.platformLeagueId ? [row.platformLeagueId] : []) : []
   const snapshots = fantraxIds.length ? await prisma.fantraxLeague.findMany({
     where: { id: { in: fantraxIds } }, select: { id: true, sourceLeagueId: true },
@@ -110,18 +117,22 @@ async function publicWorkbookValues(workbook: string, layout: WorkbookLayout) {
   return parse(await response.text(), { bom: true, relax_column_count: true, max_record_size: 32_768 }) as string[][]
 }
 
-async function privateWorkbookValues(workbook: string, layout: WorkbookLayout, account: string) {
+export async function commissionerSheetsToken(account: string, write = false, signal?: AbortSignal) {
   const parsed = accountSchema.parse(JSON.parse(account))
   const key = await importPKCS8(parsed.private_key, 'RS256')
-  const assertion = await new SignJWT({ scope: 'https://www.googleapis.com/auth/spreadsheets.readonly' })
+  const assertion = await new SignJWT({ scope: 'https://www.googleapis.com/auth/spreadsheets' + (write ? '' : '.readonly') })
     .setProtectedHeader({ alg: 'RS256' }).setIssuer(parsed.client_email).setAudience(tokenEndpoint)
     .setIssuedAt().setExpirationTime('5m').sign(key)
   const tokenResponse = await fetch(tokenEndpoint, {
     method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
-    signal: AbortSignal.timeout(6000), redirect: 'error',
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000), redirect: 'error',
   })
-  if (!tokenResponse.ok) throw new Error()
-  const token = tokenSchema.parse(await tokenResponse.json()).access_token
+  if (!tokenResponse.ok) throw new Error('Google Sheets rejected the service account.')
+  return tokenSchema.parse(await tokenResponse.json()).access_token
+}
+
+async function privateWorkbookValues(workbook: string, layout: WorkbookLayout, account: string) {
+  const token = await commissionerSheetsToken(account)
   const response = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + workbook + '/values/' + encodeURIComponent(workbookRange(layout)), {
     headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', signal: AbortSignal.timeout(6000), redirect: 'error',
   })

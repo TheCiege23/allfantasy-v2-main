@@ -1,0 +1,6 @@
+@media (horizontal-viewport-segments: 2) {
+  .college-pro-split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: max(1rem, calc(env(viewport-segment-left 1 0, 50vw) - env(viewport-segment-right 0 0, 50vw) + 1rem));
+  }
+}

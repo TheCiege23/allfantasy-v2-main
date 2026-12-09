@@ -21,7 +21,9 @@ import { computeLeagueProjectedPoints, extractScoringSettings, hasScoringRules }
 import { resolveVenueForTeam } from '@/lib/weather/venueResolver'
 import { resolveSportsWeek, type SportsWeek } from './sportsWeek'
 import { describeScoringDifferences, hasIdpScoring, isIdpPosition } from './scoringNotes'
-import { getTaxiTenure, type TaxiTenure } from './taxiTenure'
+import type { TaxiTenure } from './taxiTenure'
+import { loadTaxiTenureView } from '@/lib/taxi/taxiMaxYears'
+import { loadKnownYearsExp } from '@/lib/roster-lineup-engine/playerYearsExp'
 import { getNextMatchup, type MatchupLineupPricer, type NextMatchup } from './nextMatchup'
 import { getRosterGrade, type RosterGrade } from './rosterGrade'
 import { getByeWeeks } from './byeWeeks'
@@ -49,7 +51,12 @@ import { lookupNcaafProjections } from './ncaafProjections'
 import { applyDailySportToLineup, type DailyLineupPeriod } from './myTeamDailySport'
 import { kickoffClock, LOCK_ZONE } from './lineupLock'
 import { readLineupGameDay, summariseStarterGameDay, type PlayerGameDay, type StarterGameDaySummary } from './myTeamGameDay'
-import { leagueContextFor, type LeagueContext } from './leagueContext'
+import { CLAIMED_TEAM_SELECT, leagueContextFor, type ClaimedTeamRow, type LeagueContext } from './leagueContext'
+import { isCollegeProLeague, normalizeCollegeSport } from '@/lib/league/collegePro/format'
+import { resolveCollegeProPair } from '@/lib/league/collegePro/leaguePair'
+import { readFootballDraftDeclarations } from '@/lib/league/collegePro/footballDraftDeclarations'
+import { resolveNativeRosterPlayers } from '@/lib/player-identity/resolveNativeRosterPlayers'
+import type { FranchiseSide, PairedHalf } from './leaguePairing'
 import { isGuillotineLeague, isTeamEliminated } from './teamElimination'
 import { loadDynastyOutlook, type DynastyOutlook } from './dynastyOutlook'
 import { prospectIdsOf, type DynastyRosterMarker } from './dynastyRosterMarkers'
@@ -88,6 +95,7 @@ import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
  */
 
 export type LineupPlayer = {
+  nflDraftDeclarationYear?: number
   /** The learned factors that moved `afProjectedPoints` (weekly), with the numbers before them for a viewer without
    * AF Intelligence (`afIntelligenceWithhold.ts` restores them). Absent when none applied. */
   afFactors?: { multiplier: number; reasons: string[]; unadjusted?: Record<string, number | null> }
@@ -377,7 +385,7 @@ export type MyTeamData = {
    * eligibility and different deadlines, so they are different sections.
    */
   ir: SectionState<LineupPlayer[]>
-  taxi: SectionState<Array<LineupPlayer & { tenure: TaxiTenure | null }>>
+  taxi: SectionState<Array<LineupPlayer & { tenure: TaxiTenure | null; eligibilityYearsLeft?: number | null }>>
   /** Next starter kickoff, or the first kickoff when all known games have started. */
   lock: SectionState<{
     at: Date
@@ -569,11 +577,12 @@ async function resolvePlayers(
    */
   const timer = renderTimer ?? createRenderTimer('my-team-players')
   const isFantrax = platform.toLowerCase() === 'fantrax'
+  const nativeCollege = isNativePlatform(platform) && String(sport).toUpperCase() === 'NCAAF'
   const fantraxPlayersRead = isFantrax
     ? timer.time('fantraxPlayers', connectedRosterPlayers('fantrax', sport, ids).catch(() => []))
     : Promise.resolve([])
-  const collegeProjectionsRead = isFantrax && String(sport).toUpperCase() === 'NCAAF' && scoringSettings
-    ? timer.time('collegeProjections', lookupNcaafProjections(ids, null, 'fantrax').catch(() => new Map()))
+  const collegeProjectionsRead = (isFantrax || nativeCollege) && String(sport).toUpperCase() === 'NCAAF' && scoringSettings
+    ? timer.time('collegeProjections', lookupNcaafProjections(ids, null, isFantrax ? 'fantrax' : 'pool').catch(() => new Map()))
     : Promise.resolve(new Map())
 
   /*
@@ -945,7 +954,23 @@ async function resolvePlayers(
         afProjectedPoints: null, indoors: null, weather: null, market: null, onBye: false,
       })
     }
+  }
 
+  const nativeIds = isNativePlatform(platform)
+    ? ids.filter((id) => !out.has(id) && (nativeCollege || id.startsWith('cfbd-udfa:'))) : []
+  if (nativeIds.length) {
+    const players = await resolveNativeRosterPlayers(nativeIds, sport)
+    for (const [id, player] of players) {
+      out.set(id, {
+        sleeperId: id, name: player.name, position: player.position, team: player.team,
+        sport, imageUrl: player.imageUrl, gameContext: null, kickoff: null, preseason: false, venue: null,
+        injuryStatus: null, ruledOut: false, projectedPoints: null, afProjectedPoints: null,
+        indoors: null, weather: null, market: null, onBye: false,
+      })
+    }
+  }
+
+  if ((isFantrax || nativeCollege) && String(sport).toUpperCase() === 'NCAAF') {
     /*
      * 🛑 A COLLEGE STARTER'S GAME, WHICH THIS BRANCH NEVER LOOKED UP. The entries above are
      * built with `gameContext: null, kickoff: null`, and the Sleeper-id join that fills those
@@ -957,7 +982,7 @@ async function resolvePlayers(
      * Same week window as the Sleeper path: `week` comes from `resolveSportsWeek(sport)`. A
      * missing directory or week leaves every fixture null, exactly as before.
      */
-    if (String(sport).toUpperCase() === 'NCAAF' && scoringSettings) {
+    if (scoringSettings) {
       const collegeProjections = await collegeProjectionsRead
       for (const [id, projection] of collegeProjections) {
         const player = out.get(id)
@@ -967,7 +992,7 @@ async function resolvePlayers(
       }
     }
 
-    if (String(sport).toUpperCase() === 'NCAAF' && week) {
+    if (week) {
       const pending = [...out.entries()].filter(([, p]) => p.team && p.kickoff == null)
       const index = pending.length > 0 ? await loadCollegeTeamIndex().catch(() => null) : null
       if (index) {
@@ -1129,12 +1154,66 @@ async function ownNativeTeamRoster(leagueId: string, userId: string, platform: s
   })
 }
 
+type MyTeamLoadOptions = {
+  savedRosterOnly?: boolean
+  alertPreviewOnly?: boolean
+  /** Resolved server-side by getMyTeamWorkspace from the viewer's franchise pairing. */
+  pairedTeam?: ClaimedTeamRow & { claimedByUserId: string | null }
+}
+
+async function teamForPairedSide(side: FranchiseSide, leagueId: string) {
+  const select = { ...CLAIMED_TEAM_SELECT, claimedByUserId: true } as const
+  if (side.selectedTeamId) {
+    const found = await prisma.leagueTeam.findFirst({
+      where: { leagueId, externalId: { in: [side.selectedTeamId, `fantrax-team:${side.selectedTeamId}`] } },
+      select,
+    })
+    if (found || side.platform !== 'fantrax') return found
+  }
+  if (side.platform !== 'fantrax' || !side.teamLabel) return null
+  const teams = await prisma.leagueTeam.findMany({
+    where: { leagueId, teamName: { equals: side.teamLabel, mode: 'insensitive' } },
+    select,
+    take: 2,
+  })
+  return teams.length === 1 ? teams[0] : null
+}
+
+/** The same two league-scoped roster views from either half of a paired C2C or Devy franchise. */
+export async function getMyTeamWorkspace(
+  leagueId: string,
+  userId: string,
+  ctx?: LeagueContext | null,
+  personalPair?: Promise<PairedHalf | null>,
+) {
+  const context = leagueContextFor(leagueId, userId, ctx)
+  const league = await context.league()
+  const pairing = league && isCollegeProLeague(league)
+    ? await resolveCollegeProPair(leagueId, userId, { includeOperationalSummary: false }).catch(() => null)
+    : await personalPair
+  const pro = pairing?.sides.find((side) => side.role === 'pro')
+  const college = pairing?.sides.find((side) => side.role === 'college')
+  if (!pro?.leagueId || !college?.leagueId || pro.leagueId === college.leagueId) {
+    return { pro: await getMyTeamData(leagueId, userId, context), college: null }
+  }
+
+  const read = async (side: FranchiseSide, id: string) => {
+    const pairedTeam = await teamForPairedSide(side, id)
+    return getMyTeamData(id, userId, context, pairedTeam ? { pairedTeam } : undefined)
+  }
+  const [proRoster, collegeRoster] = await Promise.allSettled([read(pro, pro.leagueId), read(college, college.leagueId)])
+  if (proRoster.status === 'fulfilled' && proRoster.value && collegeRoster.status === 'fulfilled' && collegeRoster.value) {
+    return { pro: proRoster.value, college: collegeRoster.value }
+  }
+  return { pro: await getMyTeamData(leagueId, userId, context), college: null }
+}
+
 export async function getMyTeamData(
   leagueId: string,
   userId: string,
   /** The render's shared league context — see `leagueContext.ts`. */
   ctx?: LeagueContext | null,
-  options?: { savedRosterOnly?: boolean; alertPreviewOnly?: boolean },
+  options?: MyTeamLoadOptions,
 ): Promise<MyTeamData | null> {
   const timing=teamLoadTiming(options?.alertPreviewOnly?'alerts':options?.savedRosterOnly?'saved':'full')
   try{return await loadMyTeamData(leagueId,userId,ctx,options,timing)}finally{timing.finish()}
@@ -1142,7 +1221,7 @@ export async function getMyTeamData(
 
 async function loadMyTeamData(
   leagueId:string,userId:string,ctx:LeagueContext|null|undefined,
-  options:{savedRosterOnly?:boolean;alertPreviewOnly?:boolean}|undefined,
+  options:MyTeamLoadOptions|undefined,
   timing:ReturnType<typeof teamLoadTiming>,
 ):Promise<MyTeamData|null>{
   const savedRosterOnly = options?.savedRosterOnly || options?.alertPreviewOnly
@@ -1182,13 +1261,14 @@ async function loadMyTeamData(
   const fantraxIdsRead = timer.time('fantraxIds', fantraxSourceLeagueIds([league]))
   // The shared claimed-team read; `avatarUrl` is the manager's own, imported and now rendered.
   const claimedTeamRead = timer.time('claimedTeam', Promise.all([
-    lc.claimedTeam(),
+    options?.pairedTeam ?? lc.claimedTeam(),
     prisma.leagueTeam.count({ where: { leagueId } }),
   ]))
   /* Fantrax's real league id, for the "Open in Fantrax" link — `platformLeagueId` is our own snapshot uuid there. */
   const linkLeagueId = linkableSourceLeagueId(league, await fantraxIdsRead)
 
-  const sport = String(league.sport ?? 'NFL')
+  const sport = normalizeCollegeSport(league.sport) ?? 'NFL'
+  const collegeRoster = sport === 'NCAAF' || sport === 'NCAAB'
   const base = {
     preDraft: ['pre_draft', 'setup', 'drafting'].includes(String(league.status ?? league.lifecycleState ?? '').toLowerCase()),
     completed: ['complete', 'completed'].includes(String(league.status ?? league.lifecycleState ?? '').toLowerCase()),
@@ -1198,7 +1278,7 @@ async function loadMyTeamData(
      * spots, and the screen showed none, so a dynasty league's taxi squad looked like it did not exist until someone
      * was on it (owner's test, 2026-12-01). Native leagues only; an imported league's spots are the provider's.
      */
-    taxiSlots: isNativePlatform(league.platform) ? Math.max(0, Number(league.taxiSlots ?? 0) || 0) : 0,
+    taxiSlots: !collegeRoster && isNativePlatform(league.platform) ? Math.max(0, Number(league.taxiSlots ?? 0) || 0) : 0,
     league: {
       id: league.id,
       name: leagueDisplayName(league.name),
@@ -1287,7 +1367,7 @@ async function loadMyTeamData(
    * one is delicate enough that a second copy would drift into rendering "no roster imported"
    * over rosters that are sitting right there. See that file for what each candidate buys.
    */
-  const candidates = myRosterCandidates(myTeamRow, userId)
+  const candidates = myRosterCandidates(myTeamRow, options?.pairedTeam ? options.pairedTeam.claimedByUserId ?? '' : userId)
   const isSleeper = String(league.platform).toLowerCase() === 'sleeper'
   const liveRoster = isSleeper && !savedRosterOnly && league.platformLeagueId
     ? await timing.read('roster',()=>currentSleeperRoster(league.platformLeagueId!, myTeamRow))
@@ -1318,7 +1398,12 @@ async function loadMyTeamData(
   const roster = isSleeper && !savedRosterOnly
     ? (liveRoster ? { playerData: liveRoster } : null)
     : candidates.length > 0
-      ? await timing.read('roster',async()=>(await ownNativeTeamRoster(leagueId,userId,league.platform,myTeamRow.externalId)) ?? prisma.roster.findFirst({
+      ? await timing.read('roster',async()=>(options?.pairedTeam && isNativePlatform(league.platform)
+          ? await prisma.roster.findFirst({
+              where: { id: myTeamRow.externalId, leagueId },
+              select: { id: true, platformUserId: true, managerUserId: true, playerData: true },
+            })
+          : await ownNativeTeamRoster(leagueId,userId,league.platform,myTeamRow.externalId)) ?? prisma.roster.findFirst({
           where: { leagueId, platformUserId: { in: candidates } },
           /*
            * ⚠ THE NEWEST ROW, NOT WHICHEVER POSTGRES RETURNS. A re-import can leave a second roster for
@@ -1356,9 +1441,9 @@ async function loadMyTeamData(
     Array.isArray(v) ? v.map((x) => (x == null ? '' : String(x))).filter(Boolean) : []
 
   const starterIds = asIds(pd.starters)
-  const allIds = asIds(pd.players)
+  const allIds = collegeRoster ? [...new Set([...asIds(pd.players), ...asIds(pd.taxi), ...prospectIdsOf(pd)])] : asIds(pd.players)
   const reserveIds = asIds(pd.reserve)
-  const taxiIds = asIds(pd.taxi)
+  const taxiIds = collegeRoster ? [] : asIds(pd.taxi)
 
   /*
    * Null here is a real state, not a failure: plenty of imported leagues never
@@ -1402,15 +1487,24 @@ async function loadMyTeamData(
    */
   const weeksRead = timer.time('weeks', Promise.all([latestProjectionWeek(), resolveSportsWeek(sport)]))
 
-  /*
-   * Null when the question cannot be answered — no recorded taxi-years limit,
-   * or no season-end snapshots to count against it. The section then shows the
-   * players without a countdown, because a confident "1 year left" that is
-   * wrong is how someone loses a player to a deadline they thought they had.
-   */
-  const tenureRead = fullView && taxiIds.length > 0
-    ? timer.time('tenure', getTaxiTenure(leagueId, taxiIds))
+  // AF can count completed native seasons. A provider experience cap is a separate rule.
+  const tenureRead = fullView && taxiIds.length && isNativePlatform(league.platform)
+    ? timer.time('tenure', loadTaxiTenureView(prisma, leagueId, league.settings, taxiIds).then((view) => {
+        if (view?.maxYears == null) return null
+        const yearsAllowed = view.maxYears
+        return new Map(taxiIds.map((id) => {
+          const yearsUsed = view.seasonsUsed[id] ?? 0
+          return [id, { yearsAllowed, yearsUsed, yearsRemaining: Math.max(0, yearsAllowed - yearsUsed) }]
+        }))
+      }).catch(() => null))
     : Promise.resolve(null)
+  const nativeExperienceLimit = league.taxiAllowNonRookies === false ? 0 :
+    (league.taxiYearsLimit ?? 0) > 0 ? league.taxiYearsLimit : null
+  const experienceLimit = isSleeper ? liveRoster?.taxiExperienceLimit ?? null :
+    isNativePlatform(league.platform) ? nativeExperienceLimit : null
+  const taxiExperienceRead = fullView && experienceLimit != null && taxiIds.length
+    ? timer.time('taxiExperience', loadKnownYearsExp([sport], taxiIds))
+    : Promise.resolve(new Map<string, number>())
 
   /*
    * The league's own week, which is a third clock again — distinct from both
@@ -1786,6 +1880,13 @@ async function loadMyTeamData(
   const scoringNotes = describeScoringDifferences(scoringSettings)
   const nativeSections=getNormalizedLineupSections(pd)
   const nativeIdsAligned=JSON.stringify(nativeSections.starters.map(p=>String(p.id)))===JSON.stringify(starterIds)
+  if (String(sport).toUpperCase() === 'NCAAF') {
+    const declarations = readFootballDraftDeclarations(league.settings)
+    for (const [id, player] of resolved) {
+      const entry = declarations[id]
+      if (entry?.status === 'declared' || entry?.status === 'undrafted') player.nflDraftDeclarationYear = entry.year
+    }
+  }
 
   /*
    * Byes for THIS week (to flag a starter who is not playing) and the next few
@@ -1967,8 +2068,8 @@ async function loadMyTeamData(
 
   // These enrichments share the verified roster, but none depends on another's result.
   // Await the whole wave so a rejected required read cannot leave sibling promises unhandled.
-  const [tenure, leagueWeek, weather, market, grade] = await timing.read('enrichment',()=>Promise.all([
-    tenureRead, leagueWeekRead, weatherRead, marketRead, gradeRead,
+  const [tenure, taxiExperience, leagueWeek, weather, market, grade] = await timing.read('enrichment',()=>Promise.all([
+    tenureRead, taxiExperienceRead, leagueWeekRead, weatherRead, marketRead, gradeRead,
   ]))
 
   for (const [id, w] of weather) {
@@ -2196,7 +2297,10 @@ async function loadMyTeamData(
             data: taxiIds
               .map((id) => {
                 const p = resolved.get(id)
-                return p ? { ...p, tenure: tenure?.get(id) ?? null } : null
+                const yearsExp = taxiExperience.get(id)
+                const eligibilityYearsLeft = yearsExp == null || experienceLimit == null
+                  ? null : Math.max(0, experienceLimit + 1 - yearsExp)
+                return p ? { ...p, tenure: tenure?.get(id) ?? null, eligibilityYearsLeft } : null
               })
               .filter(Boolean) as Array<LineupPlayer & { tenure: TaxiTenure | null }>,
           }

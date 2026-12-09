@@ -163,6 +163,7 @@ import { CollegeProRoster } from '@/components/league/college-pro/CollegeProRost
 import {
   CollegeProChat,
   CollegeProFranchiseCard,
+  HostedCollegeProCard,
   CollegeProOtherHalf,
   CollegeProPairChip,
   CollegeProStandings,
@@ -175,6 +176,7 @@ import { WarRoomTab } from './tabs/WarRoomTab'
 import { AICoachingTab } from './tabs/AICoachingTab'
 // Deferred: tab content behind the "history" switch case below, pulls in recharts.
 const HistoryTab = dynamic(() => import('./tabs/HistoryTab').then((m) => m.HistoryTab), { ssr: false })
+import { CollegeSeasonPanel } from '@/components/c2c/CollegeSeasonPanel'
 import { StandingsTab } from './tabs/StandingsTab'
 import { normalizeBigBrotherShellLeague } from '@/lib/big-brother/shellLeague'
 import { FixturesTab } from './tabs/FixturesTab'
@@ -2772,9 +2774,15 @@ function LeagueTabRouter({
   const oneLeagueWeek = (screen: ReactNode) =>
     pairable ? <CollegeProWeek leagueId={leagueId}>{screen}</CollegeProWeek> : screen
   const oneLeagueStandings = (screen: ReactNode) =>
-    pairable ? <CollegeProStandings leagueId={leagueId}>{screen}</CollegeProStandings> : screen
+    pairable ? <CollegeProStandings leagueId={leagueId}>{screen}</CollegeProStandings>
+      : isNativePlatform(selectedLeague.platform) && isCollegeProLeague(selectedLeague)
+        ? <CollegeSeasonPanel leagueId={leagueId}>{screen}</CollegeSeasonPanel>
+        : screen
   const oneLeagueHome = (screen: ReactNode) =>
-    pairable ? <CollegeProFranchiseCard leagueId={leagueId}>{screen}</CollegeProFranchiseCard> : screen
+    pairable ? <CollegeProFranchiseCard leagueId={leagueId}>{screen}</CollegeProFranchiseCard>
+      : isNativePlatform(selectedLeague.platform) && isCollegeProLeague(selectedLeague)
+        ? <HostedCollegeProCard league={selectedLeague} onSelectTab={onSelectTab}>{screen}</HostedCollegeProCard>
+        : screen
   const otherHalf = (tab: 'draft' | 'trades' | 'waivers', screen: ReactNode) =>
     pairable ? <CollegeProOtherHalf leagueId={leagueId} tab={tab}>{screen}</CollegeProOtherHalf> : screen
   // Draft also carries the offseason pipeline: who moves up, the rookie pool, the commissioner's checklist.
@@ -2862,7 +2870,7 @@ function LeagueTabRouter({
       )
     }
     case 'home':
-      return (
+      return oneLeagueHome(
         <NflRedraftLeagueHomeDashboard
           league={selectedLeague}
           leagueId={leagueId}

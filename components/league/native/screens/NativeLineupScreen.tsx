@@ -41,7 +41,8 @@ import type { DailyLineupDay, DailyLineupView } from '@/lib/redraft/dailyLineupV
 import { lockRowLabel } from '@/lib/league/native/lockRowLabel'
 import { isGuillotineAtmosphereLeague } from '@/lib/guillotine/guillotineAtmosphere'
 import { planSafeLineup } from '@/lib/guillotine/safeLineup'
-import { Card, InjuryFlag, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, useNativePlayerCard } from './NativeScreenParts'
+import { Card, FootballRosterLegend, InjuryFlag, NflDraftDeclarationBadge, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, rankedOpponentText, useNativePlayerCard } from './NativeScreenParts'
+import { pendingFootballDraftDeclarations } from '@/lib/league/collegePro/footballDraftDeclarations'
 import { WeekByPlayerCard, WeekStripCells, WeekStripHead } from './WeekByPlayerCard'
 import { GoalieStartChip, useGoalieStarts } from './GoalieStartChip'
 import { weekByPlayer } from '@/lib/league/native/weekByPlayer'
@@ -249,8 +250,8 @@ function kickoffLabel(k: Date): string {
  */
 function gameLineNode(p: DisplayPlayerRecord | undefined, crestShown: boolean): ReactNode {
   const line = gameLine(p)
-  if (!line || !crestShown || !p?.team || !line.startsWith(`${p.team} · `)) return line
-  return line.slice(p.team.length + 3)
+  const text = crestShown && p?.team && line.startsWith(`${p.team} · `) ? line.slice(p.team.length + 3) : line
+  return rankedOpponentText(text, p?.opponent, p?.opponentRank)
 }
 
 /** `2026-10-20` → `Tue 20`, read as the calendar day it names (not shifted by the viewer's zone). */
@@ -282,6 +283,7 @@ function untilLabel(ms: number): string {
 }
 
 export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: UserLeague; userTeam: LeagueTeam | null; onSelectTab: (id: string) => void }) {
+  const declared = pendingFootballDraftDeclarations(league.sport, league.settings)
   const [data, setData] = useState<DbRoster | null>(null)
   const [lists, setLists] = useState<RosterLineupLists | null>(null)
   const { t, tInterpolate, language } = useOptionalLanguage()
@@ -904,6 +906,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 {editable && !picked && p?.name ? (
                   <PlayerNameButton name={p.name} refAttrs={openCard.refAttrs(cardPlayer)} onOpen={(el) => openCard(cardPlayer, el)}>{p.name}</PlayerNameButton>
                 ) : p?.name ?? (id ? 'Unknown player' : 'Empty')}
+                {id && declared.has(id) ? <NflDraftDeclarationBadge /> : null}
                 {kind !== 'starter' && p?.position && !rdPill ? <span className="nls-player-pos"> {p.position}</span> : null}
                 <RankTag p={p} />
                 <InjuryFlag status={p?.injuryStatus} />
@@ -1304,8 +1307,8 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                   ) : null}
                   {/* Injured reserve and taxi spots too, so the whole roster layout is visible before the draft. */}
                   {([
-                    ['ir', 'Injured reserve', irCapacity, 'IR'],
-                    ['taxi', 'Taxi squad', taxiCapacity, 'TX'],
+                    ['ir', 'IR', irCapacity, 'IR'],
+                    ['taxi', 'Taxi', taxiCapacity, 'TX'],
                   ] as const).map(([key, title, cap, pill]) =>
                     cap ? (
                       <section key={key} className="nls-card nls-card-flush" aria-label={title} data-testid={`lineup-predraft-${key}`}>
@@ -1355,7 +1358,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                   </DropZone>
                   {hasIr ? (
                     <DropZone as="section" id="ir" className="nls-card nls-card-flush nls-dropzone" label="Injured reserve" state={dragId ? dropState({ kind: 'ir' }) : tapState({ kind: 'section', section: 'ir' })}>
-                      <h3 className="nls-label nls-card-head"><span>Injured reserve</span>{sectionTap('ir', 'IR') ?? <span>{irCapacity != null ? `${lists.ir.filter(Boolean).length} / ${irCapacity}` : ''}</span>}</h3>
+                      <h3 className="nls-label nls-card-head"><span title="Injured reserve">IR</span>{sectionTap('ir', 'IR') ?? <span>{irCapacity != null ? `${lists.ir.filter(Boolean).length} / ${irCapacity}` : ''}</span>}</h3>
                       <ul className="nls-rows">
                         {lists.ir.filter(Boolean).map((id) => renderRow(id, null, 'ir'))}
                         {!lists.ir.some(Boolean) ? (
@@ -1366,7 +1369,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                   ) : null}
                   {hasTaxi ? (
                     <DropZone as="section" id="taxi" className="nls-card nls-card-flush nls-dropzone" label={t('dynasty.lineup.taxiSquad')} state={dragId ? dropState({ kind: 'taxi' }) : tapState({ kind: 'section', section: 'taxi' })}>
-                      <h3 className="nls-label nls-card-head"><span>{t('dynasty.lineup.taxiSquad')}</span>{sectionTap('taxi', 'taxi') ?? <span>{taxiCapacity != null && taxiCapacity > 0 ? `${lists.taxi.filter(Boolean).length} / ${taxiCapacity}` : ''}</span>}</h3>
+                      <h3 className="nls-label nls-card-head"><span title={t('dynasty.lineup.taxiSquad')}>Taxi</span>{sectionTap('taxi', 'taxi') ?? <span>{taxiCapacity != null && taxiCapacity > 0 ? `${lists.taxi.filter(Boolean).length} / ${taxiCapacity}` : ''}</span>}</h3>
                       <ul className="nls-rows">
                         {lists.taxi.filter(Boolean).map((id) => renderRow(id, null, 'taxi'))}
                         {!lists.taxi.some(Boolean) ? (
@@ -1414,6 +1417,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                     </details>
                   ) : null}
                   <DragOverlay dropAnimation={null}>
+                    {league.sport === 'NCAAF' ? <FootballRosterLegend /> : null}
                     {dragId ? <div className="nls-drag-overlay"><PosPill label={players[dragId]?.position ?? '—'} /><strong>{players[dragId]?.name ?? 'Player'}</strong></div> : null}
                   </DragOverlay>
                 </DndContext>

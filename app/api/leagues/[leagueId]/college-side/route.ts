@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic'
 type LeagueRow = { id: string; sport: string | null; leagueVariant: string | null; leagueType: string | null; settings: unknown; leagueSize: number | null }
 
 function kindOf(league: LeagueRow): CollegeSideKind | null {
-  if (campusSport(league) === 'football') return 'c2c'
+  if (campusSport(league)) return 'c2c'
   const devy = isDevyVariant(league.leagueVariant) || String(league.leagueType ?? '').toLowerCase() === 'devy'
   return devy && String(league.sport ?? '').toUpperCase() === 'NFL' ? 'devy' : null
 }
@@ -54,9 +54,9 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const gate = await assertLeagueMember(leagueId, userId)
   if (!gate.ok) return NextResponse.json({ error: 'Forbidden' }, { status: gate.status })
   const state = await load(leagueId)
-  if (!state?.kind) return NextResponse.json({ error: 'Not an NFL C2C or devy league' }, { status: 404 })
+  if (!state?.kind) return NextResponse.json({ error: 'College competition is unavailable for this league' }, { status: 404 })
   return NextResponse.json({
-    settings: readCollegeSideSettings(state.league.settings, state.kind),
+    settings: readCollegeSideSettings(state.league.settings, state.kind, state.league.sport === 'NBA'),
     seasonCreated: state.seasonCreated,
     teamCount: state.teamCount,
   })
@@ -68,16 +68,16 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
   const { leagueId } = await ctx.params
   if (!(await canCommissionerAct(leagueId, userId, 'league'))) return NextResponse.json({ error: 'Commissioner only' }, { status: 403 })
   const state = await load(leagueId)
-  if (!state?.kind) return NextResponse.json({ error: 'Not an NFL C2C or devy league' }, { status: 404 })
+  if (!state?.kind) return NextResponse.json({ error: 'College competition is unavailable for this league' }, { status: 404 })
   const locked = await formatRulesLockedResponse(leagueId)
   if (locked) return locked
 
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null
-  const plan = planCollegeSidePatch({ kind: state.kind, teamCount: state.teamCount, seasonCreated: state.seasonCreated, patch: body ?? {} })
+  const plan = planCollegeSidePatch({ kind: state.kind, teamCount: state.teamCount, seasonCreated: state.seasonCreated, basketball: state.league.sport === 'NBA', patch: body ?? {} })
   if (!plan.ok) return NextResponse.json({ error: plan.error, field: plan.field }, { status: plan.status })
 
   const current = state.league.settings && typeof state.league.settings === 'object' && !Array.isArray(state.league.settings) ? (state.league.settings as Record<string, unknown>) : {}
   const next = { ...current, ...plan.settingsPatch }
   await prisma.league.update({ where: { id: leagueId }, data: { settings: next as Prisma.InputJsonValue } })
-  return NextResponse.json({ settings: readCollegeSideSettings(next, state.kind), seasonCreated: state.seasonCreated, teamCount: state.teamCount })
+  return NextResponse.json({ settings: readCollegeSideSettings(next, state.kind, state.league.sport === 'NBA'), seasonCreated: state.seasonCreated, teamCount: state.teamCount })
 }

@@ -126,7 +126,7 @@ import ScreenLoadError from '@/components/core-app/ScreenLoadError'
 import { LeaguesPortfolioSwitch } from '@/components/core-app/LeaguesPortfolioSwitch'
 import { MoreToolsLinks } from '@/components/core-app/MoreToolsLinks'
 import { moreToolsScreenFor } from '@/lib/core-app/moreTools'
-import { getMyTeamData } from '@/lib/core-app/myTeam'
+import { getMyTeamWorkspace } from '@/lib/core-app/myTeam'
 import { getMyTeamPulse } from '@/lib/core-app/myTeamPulse'
 import { getMatchupData } from '@/lib/core-app/matchup'
 import { buildMatchupStrip } from '@/lib/live/matchupStrip'
@@ -3156,14 +3156,15 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * `[core/<screen>] read failed` convention career and rankings already use.
    */
   let myTeamLoadFailed = false
-  const myTeam =
+  const myTeamWorkspace =
     activeKey === 'my-team' && selectedLeagueId
-      ? await getMyTeamData(selectedLeagueId, userId, leagueCtx).catch((e: unknown) => {
+      ? await getMyTeamWorkspace(selectedLeagueId, userId, leagueCtx, connectedFranchiseRead).catch((e: unknown) => {
           console.error('[core/my-team] read failed', e)
           myTeamLoadFailed = true
           return null
         })
       : null
+  const myTeam = myTeamWorkspace?.pro ?? null
 
   /*
    * The cross-league lineup check — Your week's blueprint reads it (lineup coverage, priorities,
@@ -5172,7 +5173,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               with its "Ask Chimmy" button. Best Ball keeps its own actions card: it has no lineup to set.
             */}
             {myTeam.preDraft || myTeam.eliminated || myTeam.completed ? null : myTeam.league.bestBall ? <LineupIntelligenceActions leagueId={myTeam.league.id} leagueName={myTeam.league.name} bestBall /> : null}
-            <MyTeam data={afGate(myTeam)} />
+            <MyTeam data={afGate(myTeam)} collegeRoster={afGate(myTeamWorkspace?.college ?? null)} />
             {afAccess && !afAccess.unlocked ? <CoreDepthLock access={afAccess} lang={language} source="lock_af_projections_my_team" benefit={coreDepthLockCopy(language).afProjectionsBenefit} /> : null}
           </>
         ) : myTeamLoadFailed ? (
