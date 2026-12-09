@@ -148,6 +148,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
 }) {
   const [data, setData] = useState<Data | null>(null)
   const [viewRosterId, setViewRosterId] = useState('')
+  const [openClaimRosters, setOpenClaimRosters] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<string[]>([])
   const [chosen, setChosen] = useState<Record<string, string>>({})
   const [offered, setOffered] = useState<Record<string, string>>({})
@@ -459,7 +460,18 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
                     <option value="">Choose an unlocked player</option>
                     {claimable.map((player) => <option key={player.id} value={player.playerId}>{playerOptionLabel(player, claim.week)}</option>)}
                   </select>}
-                  {focus !== 'steal' ? <details><summary>Full opposing roster ({claimRoster.length})</summary><ul className="pr-claim-options mt-2">{claimRoster.map(player => <li key={player.id} className="pr-row pr-claim-option">{showPlayer(player.playerId, claim.week, player, undefined, slotWord(player.slotType))}<span className="pr-claim-status">{availability(player)}</span></li>)}</ul></details> : null}
+                  {focus !== 'steal' ? <details onToggle={event => {
+                    const open = event.currentTarget.open
+                    setOpenClaimRosters(current => ({ ...current, [claim.id]: open }))
+                  }}>
+                    <summary>Full opposing roster ({claimRoster.length})</summary>
+                    {openClaimRosters[claim.id] ? <ul className="pr-claim-options mt-2">
+                      {claimRoster.map(player => <li key={player.id} className="pr-row pr-claim-option">
+                        {showPlayer(player.playerId, claim.week, player, undefined, slotWord(player.slotType))}
+                        <span className="pr-claim-status">{availability(player)}</span>
+                      </li>)}
+                    </ul> : null}
+                  </details> : null}
                   {focus !== 'steal' ? showPlayer(chosen[claim.id], claim.week, claimable.find((player) => player.playerId === chosen[claim.id])) : null}
                   <select aria-label="Optional player offered in return" value={offered[claim.id] ?? ''} onChange={(e) => setOffered({ ...offered, [claim.id]: e.target.value })} className="pr-field min-h-[44px] w-full rounded-lg px-3 text-sm">
                     <option value="">Offer nobody back (optional)</option>
