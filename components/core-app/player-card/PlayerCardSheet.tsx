@@ -1,5 +1,8 @@
 'use client'
 
+import { BadgeDollarSign } from 'lucide-react'
+import { formatCapMoney } from '@/lib/salary-cap/capMoney'
+import type { PlayerCardContract } from '@/lib/salary-cap/playerCardContract'
 import { useEffect, useRef, useState } from 'react'
 import { ProjectionFactorLine } from '@/components/projections/ProjectionFactorLine'
 
@@ -30,6 +33,7 @@ import {
   insightText,
   pickLabelText,
   playerCardCopy,
+  type PlayerCardCopy,
   playerCardReasonText,
   withheldGradeText,
 } from '@/lib/core-app/playerCardCopy'
@@ -305,6 +309,31 @@ export function DropConfirmSheet({
         </div>
       </div>
     </div>
+  )
+}
+
+function ContractSection({ contract, copy }: { contract: PlayerCardContract; copy: PlayerCardCopy }) {
+  return (
+    <section className="af-pc-contract" aria-label={copy.contractTitle} data-testid="player-card-contract">
+      <div className="af-pc-contract-head">
+        <h3><BadgeDollarSign size={17} aria-hidden />{copy.contractTitle}</h3>
+        <div className="af-pc-contract-tags">
+          {contract.rookie && <span>{copy.contractRookie}</span>}
+          {contract.franchiseTagged && <span data-tag="franchise">{copy.contractFranchiseTag}</span>}
+          {contract.yearsRemaining === 1 && <span data-tag="final">{copy.contractFinalYear}</span>}
+        </div>
+      </div>
+      <dl className="af-pc-contract-terms">
+        <div><dt>{copy.contractSalary(contract.season)}</dt><dd>{formatCapMoney(contract.salary)}</dd></div>
+        <div><dt>{copy.contractYearsRemaining}</dt><dd>{contract.yearsRemaining}</dd></div>
+        <div><dt>{copy.contractFinalSeason}</dt><dd>{contract.expiresAfter}</dd></div>
+      </dl>
+      <p className="af-pc-contract-note">
+        {contract.scheduledTag
+          ? copy.contractScheduledTag(contract.scheduledTag.season, formatCapMoney(contract.scheduledTag.salary))
+          : copy.contractIncludesCurrentSeason}
+      </p>
+    </section>
   )
 }
 
@@ -816,6 +845,8 @@ export default function PlayerCardSheet({
               </span>
             </div>
           ) : null}
+
+          {league?.contract ? <ContractSection contract={league.contract} copy={c} /> : null}
 
           {data ? (
             <div className="af-pc-layout">

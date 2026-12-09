@@ -3978,7 +3978,7 @@ ${legacyEnrichmentContext}`
               }
             } catch { /* non-fatal */ }
             try {
-              const salaryCapCtx = await buildSalaryCapContextForChimmy(leagueSnapshot.id, planInput.userId)
+              const salaryCapCtx = await buildSalaryCapContextForChimmy(leagueSnapshot.id, planInput.userId, planInput.message)
               if (salaryCapCtx) {
                 legacyEnrichmentContext = legacyEnrichmentContext
                   ? `${legacyEnrichmentContext}\n\n${salaryCapCtx}`

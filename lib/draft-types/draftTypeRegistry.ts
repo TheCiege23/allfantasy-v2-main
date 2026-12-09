@@ -80,7 +80,7 @@ export const DRAFT_TYPES_BY_LEAGUE_FORMAT: Record<DraftMatrixLeagueFormatId, rea
   devy: ['devy_snake', 'devy_linear', 'devy_auction'],
   c2c: ['c2c_snake', 'c2c_linear', 'c2c_auction'],
   zombie: ['snake'],
-  salary_cap: ['auction'],
+  salary_cap: ['auction', 'snake'],
   big_brother: DRAFT_TYPES_BIG_BROTHER,
   // A redraft shell (lib/survivor-guillotine/createFit.ts), so redraft's matrix — the format engine
   // resolves it the same way. The create catalog narrows what the wizard offers, and the settings tab

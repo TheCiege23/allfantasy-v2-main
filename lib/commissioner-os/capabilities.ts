@@ -117,7 +117,7 @@ const FORMAT_CAPABILITIES: Readonly<Record<LeagueFormatId, readonly Commissioner
   devy: ['roster.dynasty_carryover', 'roster.college_assets'],
   c2c: ['roster.dynasty_carryover', 'roster.college_assets'],
   zombie: ['elimination.guillotine'],
-  salary_cap: ['governance.configurable_rules'],
+  salary_cap: ['roster.dynasty_carryover', 'governance.configurable_rules'],
   big_brother: ['phase.state_machine', 'elimination.immunity'],
 }
 

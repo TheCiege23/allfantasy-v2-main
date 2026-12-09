@@ -261,7 +261,7 @@ export function resolveConceptPreset(args: {
   const sport = String(args.sport ?? '').toUpperCase()
   const format = normalizeFormat(args.leagueType)
   const scoringPreset = String(args.scoringPreset ?? '').trim()
-  const draftType = String(args.draftType ?? 'snake').toLowerCase()
+  const draftType = String(args.draftType ?? (format === 'salary_cap' ? 'auction' : 'snake')).toLowerCase()
   const modifiers = args.modifiers ?? []
   const opts = args.options ?? {}
 
@@ -299,6 +299,7 @@ export function resolveConceptPreset(args: {
         requiredDataFeeds: [],
         aiEnabledFeatures: [],
         modifiers,
+        ...(format === 'salary_cap' && isSalaryCapEligibleSport(sport) ? buildSalaryCapSettingsSnapshot({ sport, draftType, scoringPresetId: scoringPreset }) : {}),
         readiness: 'launch_ready',
       },
       presetKey: `af:v2|concept=${format}|sport=${sport}|scoring=${scoringPreset || 'default'}|draft=${draftType}`,

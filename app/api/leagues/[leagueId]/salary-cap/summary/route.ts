@@ -9,6 +9,7 @@ import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft, getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { isSalaryCapLeague, getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 import { getOrCreateLedger } from '@/lib/salary-cap/CapCalculationService'
+import { isFranchiseTagWindowOpen } from '@/lib/salary-cap/FranchiseTagService'
 import { getFutureCapProjection } from '@/lib/salary-cap/FutureCapProjectionService'
 import { prisma } from '@/lib/prisma'
 
@@ -38,7 +39,7 @@ export async function GET(
   if (!config) return NextResponse.json({ error: 'Config not found' }, { status: 500 })
 
   const myRosterId = await getCurrentUserRosterIdForLeague(leagueId, userId)
-  const capYear = new Date().getFullYear()
+  const capYear = config.season ?? new Date().getFullYear()
 
   const [ledger, futureProjection, contracts, events, lotteryRow, leagueRow] = await Promise.all([
     myRosterId ? getOrCreateLedger(config, myRosterId, capYear) : null,
@@ -57,6 +58,7 @@ export async function GET(
             yearsTotal: true,
             yearSigned: true,
             contractYear: true,
+            franchiseTagAt: true,
             status: true,
             source: true,
             deadMoneyRemaining: true,
@@ -75,27 +77,26 @@ export async function GET(
           select: { seed: true, order: true },
         })
       : null,
-    prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, sport: true, season: true, leagueSize: true, platform: true } }),
+    prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, sport: true, season: true, leagueSize: true, platform: true, status: true, lifecycleState: true, settings: true } }),
   ])
   // League-wide, not this manager's: an import with contracts entered for other teams is not "none on file".
   const contractsOnFile = await prisma.playerContract.count({ where: { configId: config.configId } }).catch(() => 0)
 
   const activeContracts = contracts.filter(
-    (c) => c.status === 'active' || c.status === 'tagged' || c.status === 'option_exercised'
+    (c) => ['active', 'tagged', 'option_exercised'].includes(c.status) &&
+      c.yearSigned <= capYear && c.yearSigned + c.yearsTotal > capYear
   )
   const expiringCount = activeContracts.filter(
-    (c) => c.contractYear >= c.yearsTotal
+    (c) => c.yearSigned + c.yearsTotal === capYear + 1
   ).length
   let extensionCandidatesCount = 0
   let tagCandidatesCount = 0
   if (config.extensionsEnabled) {
-    // A franchise-tagged contract is not extended, so it is not a candidate (2026-11-23).
-    extensionCandidatesCount = activeContracts.filter((c) => c.contractYear >= c.yearsTotal && c.status !== 'tagged').length
+    extensionCandidatesCount = activeContracts.filter(c => c.yearSigned + c.yearsTotal === capYear + 1 &&
+      c.source !== 'extension' && (!c.franchiseTagAt || c.status === 'tagged')).length
   }
   if (config.franchiseTagEnabled) {
-    const tagged = contracts.filter((c) => c.status === 'tagged').length
-    tagCandidatesCount = activeContracts.filter((c) => c.contractYear >= c.yearsTotal).length
-    if (tagged > 0) tagCandidatesCount = 0
+    tagCandidatesCount = activeContracts.filter(c => c.yearSigned + c.yearsTotal === capYear + 1 && !c.franchiseTagAt && c.status !== 'tagged').length
   }
   const deadMoneyTotal = contracts
     .filter((c) => c.status === 'cut' && c.deadMoneyRemaining)
@@ -154,7 +155,9 @@ export async function GET(
       salary: c.salary,
       yearsTotal: c.yearsTotal,
       contractYear: c.contractYear,
-      yearsRemaining: c.yearsTotal - c.contractYear,
+      yearsRemaining: c.yearSigned + c.yearsTotal - capYear - 1,
+      canPreviewTag: isFranchiseTagWindowOpen(config, leagueRow) &&
+        !c.franchiseTagAt && c.status !== 'tagged' && c.yearSigned + c.yearsTotal === capYear + 1,
       status: c.status,
       source: c.source,
     })),

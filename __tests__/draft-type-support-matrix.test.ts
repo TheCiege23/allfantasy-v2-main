@@ -21,10 +21,10 @@ describe('draft type support matrix', () => {
     }
   })
 
-  it('exposes salary cap draft mode (auction) — not snake', () => {
+  it('exposes both Salary Cap draft engines', () => {
     const cap = getDraftTypesForConceptAndSport('NFL', 'salary_cap')
     expect(cap).toContain('auction')
-    expect(cap).not.toContain('snake')
+    expect(cap).toContain('snake')
   })
 
   it('restricts devy/c2c to specialty ids for supported sports only', () => {
@@ -35,13 +35,8 @@ describe('draft type support matrix', () => {
     )
   })
 
-  it('create-league v2 salary cap offers the supported auction draft', () => {
-    const opts = getDraftTypeOptions('salary_cap', 'NFL').map((o) => o.id)
-    expect(opts).toContain('auction')
-    expect(opts).not.toContain('auto')
-    expect(opts).not.toContain('slow_draft')
-    expect(opts).not.toContain('mock_draft')
-    expect(opts).not.toContain('offline')
+  it('create-league v2 Salary Cap offers four modes with Auction first', () => {
+    expect(getDraftTypeOptions('salary_cap', 'NFL').map(o => o.id)).toEqual(['auction', 'snake', 'auto', 'offline'])
   })
 
   it('create-league v2 Big Brother startup stays constrained to snake only', () => {
@@ -91,13 +86,23 @@ describe('draft type support matrix', () => {
     expect(r.ok).toBe(true)
   })
 
+  it.each(['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'] as const)('validates all four Salary Cap draft modes for %s', sport => {
+    const scoring = { NFL: 'fb_half_ppr', NBA: 'nba_points', MLB: 'mlb_points', NHL: 'nhl_points',
+      NCAAF: 'ncaaf_half_ppr', NCAAB: 'ncaab_points', SOCCER: 'soc_points' }
+    for (const draftType of ['auction', 'snake', 'offline', 'auto'] as const) {
+      const result = validateCreatePayload({ concept: 'salary_cap', sport, scoringPreset: scoring[sport], teamCount: 12,
+        draftType, leagueName: 'Salary Cap Matrix', ...(sport === 'SOCCER' ? { soccerPipeline: 'euro' } : {}) })
+      expect(result, sport + '/' + draftType).toMatchObject({ ok: true })
+    }
+  })
+
   it('blocks invalid concept + draft pairs consistently', () => {
     const bad = validateCreatePayload({
       concept: 'salary_cap',
       sport: 'NFL',
       scoringPreset: 'fb_half_ppr',
       teamCount: 12,
-      draftType: 'snake',
+      draftType: 'linear',
       leagueName: 'Should Fail',
     })
     expect(bad.ok).toBe(false)

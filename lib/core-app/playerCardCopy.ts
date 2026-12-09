@@ -71,6 +71,15 @@ export type PlayerCardCopy = {
   experience: string
   college: string
   rookie: string
+  contractTitle: string
+  contractRookie: string
+  contractFranchiseTag: string
+  contractFinalYear: string
+  contractSalary: (season: number) => string
+  contractYearsRemaining: string
+  contractFinalSeason: string
+  contractScheduledTag: (season: number, salary: string) => string
+  contractIncludesCurrentSeason: string
   loading: string
   loadError: string
   // availability

@@ -71,6 +71,7 @@ import { timezoneLabel, timezoneOptions } from '@/lib/create-league-v2/device-ti
 import { CheckBox, HelpTip } from '@/components/create-league-v2/WizardControls'
 import { SelectionCheck } from '@/components/ui/selection-check'
 import { TE_PREMIUM_MAX_POINTS, TE_PREMIUM_POINT_OPTIONS, normalizeTePremiumPoints, sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
+import { DEFAULT_STARTUP_CAP_BY_SPORT } from '@/lib/salary-cap/constants'
 import { getDraftTypeMedia } from '@/lib/league-media/draftTypeMedia'
 import { ScoringLabel } from '@/components/league-labels/ScoringLabel'
 import { scoringLabelIdForWizard } from '@/lib/league-labels/liveValues'
@@ -362,14 +363,11 @@ function bestBallSetupForTeamCount(sport: CreateLeagueV2State['sport'], draftTyp
 
 export function nextStateForLeagueType(state: CreateLeagueV2State, leagueType: LeagueTypeId): Partial<CreateLeagueV2State> {
   const draftTypeOptions = getDraftTypeOptions(leagueType, state.sport)
-  /*
-   * Keep the manager's draft type when the new format offers it, unless the format they are leaving
-   * gave them no choice. Salary Cap is auction-only, so tapping it and then Redraft left Auction
-   * selected: a draft type nobody picked, carried into every format and sport visited afterwards.
-   */
   const leaving = getEffectiveLeagueType(state)
-  const leftForcedDraftType = leaving != null && leaving !== leagueType && getDraftTypeOptions(leaving, state.sport).length === 1
-  const draftType = !leftForcedDraftType && draftTypeOptions.some((option) => option.id === state.draftType)
+  const leftForcedDraftType = leaving != null && leaving !== leagueType &&
+    (getDraftTypeOptions(leaving, state.sport).length === 1 || (leaving === 'salary_cap' && state.draftType === 'auction'))
+  const enteringSalaryCap = leagueType === 'salary_cap' && leaving !== leagueType
+  const draftType = !enteringSalaryCap && !leftForcedDraftType && draftTypeOptions.some((option) => option.id === state.draftType)
     ? state.draftType
     : (draftTypeOptions[0]?.id ?? 'snake') as WizardDraftType
   const scoringPresetId = resolveValidScoringPresetIdForSelection('', {
@@ -1925,6 +1923,35 @@ export function DraftStep({
             )
           })}
         </div>
+        {leagueType === 'salary_cap' && (
+          <fieldset className="grid min-w-0 gap-3 rounded-xl border border-[color:var(--border-subtle)] p-4 sm:grid-cols-2">
+            <legend className="px-2 text-sm font-bold">Salary cap rules</legend>
+            <label className="grid gap-1 text-sm font-medium">
+              Team salary cap ($)
+              <input type="number" min={1} max={10000} step={1}
+                className="min-h-11 w-full min-w-0 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-3"
+                value={state.salaryCap?.totalCap ?? ''} placeholder={String(DEFAULT_STARTUP_CAP_BY_SPORT[state.sport] ?? 250)}
+                onChange={(event) => onChange({ salaryCap: { ...state.salaryCap, totalCap: event.target.value === '' ? undefined : Number(event.target.value) } })} />
+              {fieldErrors?.['conceptSetup.totalCap'] && <span role="alert">{fieldErrors['conceptSetup.totalCap']}</span>}
+            </label>
+            {state.draftType === 'auction' && (
+              <label className="grid gap-1 text-sm font-medium">
+                Reserve for after the draft ($)
+                <input type="number" min={0} step={1}
+                  className="min-h-11 w-full min-w-0 rounded-lg border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-3"
+                  value={state.salaryCap?.auctionHoldback ?? ''} placeholder="50"
+                  onChange={(event) => onChange({ salaryCap: { ...state.salaryCap, auctionHoldback: event.target.value === '' ? undefined : Number(event.target.value) } })} />
+                {fieldErrors?.['conceptSetup.auctionHoldback'] && <span role="alert">{fieldErrors['conceptSetup.auctionHoldback']}</span>}
+              </label>
+            )}
+            <label className="flex min-h-11 items-center gap-2 text-sm font-medium sm:col-span-2">
+              <input type="checkbox" checked={state.salaryCap?.franchiseTagEnabled ?? false}
+                onChange={(event) => onChange({ salaryCap: { ...state.salaryCap, franchiseTagEnabled: event.target.checked } })} />
+              Allow franchise tags
+            </label>
+            <a className="min-h-11 content-center text-sm underline underline-offset-4 sm:col-span-2" href="/league-types/salary-cap#faq" target="_blank" rel="noreferrer">Salary Cap FAQ (opens in a new tab)</a>
+          </fieldset>
+        )}
         {fieldErrors?.draftType ? (
           <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-300">{fieldErrors.draftType}</p>
         ) : null}

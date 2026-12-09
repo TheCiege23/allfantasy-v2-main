@@ -206,7 +206,7 @@ export function SalaryCapHome({ leagueId, initialView = 'home', shellNav = false
         <CapDashboard summary={summary} leagueId={leagueId} onBack={shellNav ? undefined : () => setView('home')} />
       )}
       {view === 'contracts' && summary && (
-        <ContractsPage summary={summary} leagueId={leagueId} onBack={shellNav ? undefined : () => setView('home')} />
+        <ContractsPage summary={summary} leagueId={leagueId} onUpdated={() => void load()} onBack={shellNav ? undefined : () => setView('home')} />
       )}
       {view === 'team-builder' && summary && (
         <TeamBuilderView summary={summary} leagueId={leagueId} onBack={shellNav ? undefined : () => setView('home')} />

@@ -3,28 +3,25 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import type { Prisma } from '@prisma/client'
+import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
+import { removePlayerFromRosterData, rosterContainsPlayer } from '@/lib/waiver-wire/roster-utils'
 import type { SalaryCapConfig } from './types'
 import { requireOwnedSalaryContract, ownedContractVersion, ContractMutationRefused,
   type ContractMutationResult } from './ContractMutationGuard'
 
-/**
- * Compute dead money for cutting a player: remaining salary × (percent/100) per remaining year.
- * Returns { capYear: amount } for current and future years.
- */
+/** Compute a current-year charge and one next-year charge. Years remaining includes this season. */
 export function computeDeadMoney(
   config: SalaryCapConfig,
   salary: number,
   yearsRemaining: number,
-  fromCapYear: number
+  fromCapYear: number,
+  practiceSquad = false,
 ): Record<number, number> {
   if (!config.deadMoneyEnabled || yearsRemaining <= 0) return {}
-  const pct = config.deadMoneyPercentPerYear / 100
-  const perYear = Math.ceil(salary * pct)
-  const result: Record<number, number> = {}
-  for (let y = 0; y < yearsRemaining; y++) {
-    result[fromCapYear + y] = perYear
-  }
-  return result
+  const current = Math.ceil(salary * (practiceSquad ? 0.25 : 1))
+  const future = practiceSquad ? 0 : Math.ceil(salary * (yearsRemaining - 1) * config.deadMoneyPercentPerYear / 100)
+  return { [fromCapYear]: current, ...(future > 0 ? { [fromCapYear + 1]: future } : {}) }
 }
 
 /**
@@ -45,8 +42,12 @@ export async function applyCut(
       if (contract.status !== 'active' && contract.status !== 'tagged' && contract.status !== 'option_exercised') {
         throw new ContractMutationRefused('Contract not in cuttable state')
       }
-      const yearsRemaining = contract.yearsTotal - contract.contractYear
-      const deadMoney = computeDeadMoney(config, contract.salary, yearsRemaining, capYear)
+      const yearsRemaining = contract.yearSigned + contract.yearsTotal - capYear
+      if (contract.yearSigned > capYear || yearsRemaining <= 0) throw new ContractMutationRefused('Contract has no current commitment')
+      const roster = await tx.roster.findFirst({ where: { id: contract.rosterId, leagueId }, select: { id: true, playerData: true } })
+      const playerData = roster?.playerData as { lineup_sections?: { taxi?: unknown } } | null | undefined
+      const onPracticeSquad = rosterContainsPlayer(playerData?.lineup_sections?.taxi, contract.playerId)
+      const deadMoney = computeDeadMoney(config, contract.salary, yearsRemaining, capYear, onPracticeSquad)
       const changed = await tx.playerContract.updateMany({
         where: ownedContractVersion(contract),
         data: {
@@ -56,6 +57,17 @@ export async function applyCut(
         },
       })
       if (changed.count !== 1) throw new ContractMutationRefused('Contract changed; refresh and try again', 409)
+      if (roster && rosterContainsPlayer(roster.playerData, contract.playerId)) {
+        const playerData = removePlayerFromRosterData(roster.playerData, contract.playerId)
+        await tx.roster.update({ where: { id: roster.id }, data: { playerData: playerData as Prisma.InputJsonValue } })
+        await applyRedraftRosterMoves(tx, { leagueId, acquisitionType: 'free_agent',
+          moves: [{ playerId: contract.playerId, fromRosterId: roster.id, toRosterId: null }],
+          playerDataByRoster: new Map([[roster.id, playerData]]) })
+      }
+      if (contract.franchiseTagAt && contract.status !== 'tagged') {
+        await tx.playerContract.updateMany({ where: { leagueId, configId: config.configId, rosterId: contract.rosterId,
+          playerId: contract.playerId, status: 'tagged', yearSigned: { gt: capYear } }, data: { status: 'expired' } })
+      }
       await tx.salaryCapEventLog.create({ data: { leagueId, configId: config.configId, eventType: 'contract_cut', metadata: {
         contractId,
         rosterId: contract.rosterId,

@@ -137,7 +137,7 @@ describe('what the server reads for each league type', () => {
     const facts = await loadDraftRoomLeagueFacts({ ...base, concept: 'salary_cap' })
     expect(facts.note).toEqual({ kind: 'salary_cap', cap: 300 })
     expect(Object.keys(facts.slotSalaryByOverall ?? {})).toHaveLength(30)
-    const terms = await loadRookieContractTerms('L')
+    const terms = await loadRookieContractTerms('L', base.rounds)
     expect(facts.slotSalaryByOverall?.[1]).toEqual(terms?.termsFor(1))
     expect(facts.slotSalaryByOverall?.[30]).toEqual(terms?.termsFor(30))
   })

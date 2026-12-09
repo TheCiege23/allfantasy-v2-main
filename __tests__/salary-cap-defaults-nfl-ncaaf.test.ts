@@ -25,9 +25,8 @@ describe('isSalaryCapEligibleSport', () => {
     expect(isSalaryCapEligibleSport('NCAAF')).toBe(true)
     expect(isSalaryCapEligibleSport('nfl')).toBe(true)
   })
-  it('returns false for other sports', () => {
-    expect(isSalaryCapEligibleSport('NBA')).toBe(false)
-    expect(isSalaryCapEligibleSport('MLB')).toBe(false)
+  it('supports the other five sports and rejects unknown sport codes', () => {
+    for (const sport of ['NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER']) expect(isSalaryCapEligibleSport(sport)).toBe(true)
     expect(isSalaryCapEligibleSport('')).toBe(false)
   })
 })
@@ -38,8 +37,8 @@ describe('normalizeSalaryCapDraftType', () => {
   it('returns auction for auction input', () => {
     expect(normalizeSalaryCapDraftType('auction')).toBe('auction')
   })
-  it('rejects snake and linear back to auction', () => {
-    expect(normalizeSalaryCapDraftType('snake')).toBe('auction')
+  it('preserves snake and defaults unsupported linear to auction', () => {
+    expect(normalizeSalaryCapDraftType('snake')).toBe('snake')
     expect(normalizeSalaryCapDraftType('linear')).toBe('auction')
   })
   it('accepts valid supplementary types', () => {
@@ -83,15 +82,15 @@ describe('NFL salary cap default contract', () => {
 
   it('has correct cap policy defaults', () => {
     const cap = contract!.capPolicy
-    expect(cap.totalCap).toBe(200)
+    expect(cap.totalCap).toBe(250)
     expect(cap.maxSalary).toBe(100)
     expect(cap.minSalary).toBe(1)
     expect(cap.maxContractYears).toBe(4)
     expect(cap.defaultContractYears).toBe(1)
-    expect(cap.franchiseTagEnabled).toBe(true)
+    expect(cap.franchiseTagEnabled).toBe(false)
     expect(cap.deadMoneyEnabled).toBe(true)
     expect(cap.capRolloverEnabled).toBe(true)
-    expect(cap.capFloorEnabled).toBe(true)
+    expect(cap.capFloorEnabled).toBe(false)
     expect(cap.tradeCapValidationEnabled).toBe(true)
     expect(cap.commissionerCapOverrideEnabled).toBe(true)
   })
@@ -125,7 +124,7 @@ describe('NFL salary cap default contract', () => {
 
   it('has guardrails disabling non-salary-cap modes', () => {
     const disabled = contract!.disabledSettings
-    expect(disabled.dynasty).toBe(false)
+    expect(disabled.dynasty).toBe(true)
     expect(disabled.keeper_enabled).toBe(false)
     expect(disabled.devy).toBe(false)
     expect(disabled.taxi).toBe(false)
@@ -140,7 +139,7 @@ describe('NFL salary cap default contract', () => {
   })
 
   it('returns null for non-salary-cap sport', () => {
-    expect(getSalaryCapDefaultContract({ sport: 'NBA' })).toBeNull()
+    expect(getSalaryCapDefaultContract({ sport: 'UNKNOWN' })).toBeNull()
     expect(getSalaryCapDefaultContract({ sport: '' })).toBeNull()
   })
 })
@@ -173,7 +172,7 @@ describe('NCAAF salary cap default contract', () => {
     expect(cap.maxContractYears).toBe(3)
     expect(cap.capGrowthPercent).toBe(0)
     expect(cap.capRolloverEnabled).toBe(false)  // NCAAF resets each season
-    expect(cap.deadMoneyEnabled).toBe(false)     // disabled pending contract system
+    expect(cap.deadMoneyEnabled).toBe(true)
     expect(cap.franchiseTagEnabled).toBe(false)  // not realistic for college
     expect(cap.franchiseTagLimit).toBe(0)
   })
@@ -197,14 +196,14 @@ describe('buildSalaryCapSettingsSnapshot', () => {
     expect(snap.isSalaryCap).toBe(true)
     expect(snap.league_type).toBe('salary_cap')
     expect(snap.draft_type).toBe('auction')
-    expect(snap.total_cap).toBe(200)
+    expect(snap.total_cap).toBe(250)
     expect(snap.max_salary).toBe(100)
     expect(snap.min_salary).toBe(1)
     expect(snap.auction_budget_per_team).toBe(200)
-    expect(snap.franchise_tag_enabled).toBe(true)
+    expect(snap.franchise_tag_enabled).toBe(false)
     expect(snap.dead_money_enabled).toBe(true)
     expect(snap.cap_rollover_enabled).toBe(true)
-    expect(snap.cap_floor_enabled).toBe(true)
+    expect(snap.cap_floor_enabled).toBe(false)
     expect(snap.trade_cap_validation_enabled).toBe(true)
     expect(snap.commissioner_cap_override_enabled).toBe(true)
     expect(snap.contract_system_status).toBe('pending')
@@ -217,25 +216,25 @@ describe('buildSalaryCapSettingsSnapshot', () => {
     expect(snap.player_pool).toBe('ncaaf_active_college_fantasy_players')
     expect(snap.max_contract_years).toBe(3)
     expect(snap.cap_rollover_enabled).toBe(false)
-    expect(snap.dead_money_enabled).toBe(false)
+    expect(snap.dead_money_enabled).toBe(true)
     expect(snap.franchise_tag_enabled).toBe(false)
   })
 
   it('returns null for ineligible sport', () => {
-    expect(buildSalaryCapSettingsSnapshot({ sport: 'NBA' })).toBeNull()
+    expect(buildSalaryCapSettingsSnapshot({ sport: 'UNKNOWN' })).toBeNull()
   })
 })
 
 // ── Normalizer ────────────────────────────────────────────────────────────────
 
 describe('normalizeSalaryCapSettingsSnapshot', () => {
-  it('enforces auction draft_type even if snake is passed', () => {
+  it('preserves the snake draft engine and request', () => {
     const result = normalizeSalaryCapSettingsSnapshot({
       sport: 'NFL',
       draftType: 'snake',
     })
-    expect(result.draft_type).toBe('auction')
-    expect(result.requested_draft_type).toBe('auction')
+    expect(result.draft_type).toBe('snake')
+    expect(result.requested_draft_type).toBe('snake')
   })
 
   it('clamps total_cap to valid range', () => {
@@ -259,7 +258,7 @@ describe('normalizeSalaryCapSettingsSnapshot', () => {
       sport: 'NFL',
       settings: { dynasty: true, keeper_enabled: true, best_ball: true },
     })
-    expect(result.dynasty).toBe(false)
+    expect(result.dynasty).toBe(true)
     expect(result.keeper_enabled).toBe(false)
     expect(result.best_ball).toBe(false)
   })
@@ -281,8 +280,8 @@ describe('validateSalaryCapStructure', () => {
     expect(validateSalaryCapStructure(snap)).toHaveLength(0)
   })
 
-  it('rejects snake/linear draft types', () => {
-    const errors = validateSalaryCapStructure({ draft_type: 'snake', total_cap: 200, max_salary: 100, min_salary: 1, max_contract_years: 4, default_contract_years: 1, sport: 'NFL' })
+  it('rejects the linear draft type', () => {
+    const errors = validateSalaryCapStructure({ draft_type: 'linear', total_cap: 200, max_salary: 100, min_salary: 1, max_contract_years: 4, default_contract_years: 1, sport: 'NFL' })
     expect(errors.some(e => e.includes('auction'))).toBe(true)
   })
 
@@ -333,7 +332,7 @@ describe('concept preset catalog salary_cap seeds', () => {
   it('NFL salary cap seed exists in catalog', () => {
     expect(nflSeed).toBeDefined()
     expect(nflSeed?.draftTypesAllowed).toContain('auction')
-    expect(nflSeed?.draftTypesAllowed).not.toContain('snake')
+    expect(nflSeed?.draftTypesAllowed).toContain('snake')
     expect(nflSeed?.isLaunchReady).toBe(true)
   })
 
@@ -359,7 +358,7 @@ describe('resolveConceptPreset salary_cap', () => {
     const snap = result.settingsSnapshot
     expect(snap.salary_cap_enabled).toBe(true)
     expect(snap.draft_type).toBe('auction')
-    expect(snap.total_cap).toBe(200)
+    expect(snap.total_cap).toBe(250)
     expect(snap.player_pool).toBe('nfl_active_fantasy_players')
     expect(snap.contract_system_status).toBe('pending')
   })
@@ -380,7 +379,7 @@ describe('resolveConceptPreset salary_cap', () => {
     expect(snap.cap_rollover_enabled).toBe(false)
   })
 
-  it('NFL salary cap with snake draft type still returns auction', () => {
+  it('NFL salary cap with snake uses the snake draft engine', () => {
     const result = resolveConceptPreset({
       sport: 'NFL',
       leagueType: 'salary_cap',
@@ -389,7 +388,7 @@ describe('resolveConceptPreset salary_cap', () => {
     })
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(result.settingsSnapshot.draft_type).toBe('auction')
+    expect(result.settingsSnapshot.draft_type).toBe('snake')
   })
 
   it('NFL and NCAAF player pools do not cross-contaminate', () => {

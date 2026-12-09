@@ -1,5 +1,5 @@
 /**
- * Salary Cap League — canonical Phase 1 defaults (NFL + NCAAF).
+ * Salary Cap League — canonical creation settings.
  *
  * Follows the same pattern as redraftDefaults / dynastyDefaults / keeperDefaults.
  * Provides:
@@ -10,35 +10,38 @@
  *   - SALARY_CAP_DRAFT_TYPE_IDS
  *   - validateSalaryCapStructure()
  *
- * Salary cap leagues are ALWAYS auction. The SalaryCapLeagueConfig DB row is
+ * Auction is the default startup draft. The SalaryCapLeagueConfig DB row is
  * created separately by upsertSalaryCapConfig (lib/salary-cap/SalaryCapLeagueConfig).
  * This file seeds League.settings only.
  *
- * Phase 2 contract/ledger automation is pending; all contract-system statuses
- * are explicitly set to 'pending' below.
  */
 
 import type { LeagueSport } from '@prisma/client'
+import { SUPPORTED_SPORTS } from '@/lib/sport-scope'
+import { getRosterDefaults, getScoringDefaults } from '@/lib/sport-defaults/SportDefaultsRegistry'
+import { getDefaultScoringPresetId } from '@/lib/league-creation-preset/scoring-presets'
+import { DEFAULT_STARTUP_CAP_BY_SPORT, DEFAULT_CAP_GROWTH_BY_SPORT, DEFAULT_CONTRACT_MAX_YEARS_BY_SPORT, DEFAULT_ROLLOVER_MAX_BY_SPORT } from '@/lib/salary-cap/constants'
 
 // ── Sport eligibility ─────────────────────────────────────────────────────────
 
-type SalaryCapSport = 'NFL' | 'NCAAF'
+type SalaryCapSport = LeagueSport
+
+function isFootballSport(sport: LeagueSport): sport is 'NFL' | 'NCAAF' {
+  return sport === 'NFL' || sport === 'NCAAF'
+}
 
 export function isSalaryCapEligibleSport(sport: unknown): sport is SalaryCapSport {
   const s = String(sport ?? '').trim().toUpperCase()
-  return s === 'NFL' || s === 'NCAAF'
+  return SUPPORTED_SPORTS.includes(s as LeagueSport)
 }
 
 // ── Draft type support ────────────────────────────────────────────────────────
 
-/**
- * Salary cap is auction-only. Snake/linear drafts are not permitted.
- * Auto, offline, and mock are accepted supplementary modes.
- */
-type SalaryCapDraftType = 'auction' | 'auto' | 'offline' | 'mock_draft'
+type SalaryCapDraftType = 'auction' | 'snake' | 'auto' | 'offline' | 'mock_draft'
 
 export const SALARY_CAP_DRAFT_TYPE_IDS: readonly SalaryCapDraftType[] = [
   'auction',
+  'snake',
   'auto',
   'offline',
   'mock_draft',
@@ -50,7 +53,7 @@ export function normalizeSalaryCapDraftType(value: unknown): SalaryCapDraftType 
   if (raw === 'offline') return 'offline'
   if (raw === 'auto') return 'auto'
   if (raw === 'auction') return 'auction'
-  // snake / linear are not valid for salary cap — reject to auction
+  if (raw === 'snake') return 'snake'
   return 'auction'
 }
 
@@ -60,7 +63,7 @@ const NFL_STARTERS = { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DST: 1 } as co
 const NCAAF_STARTERS = { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1 } as const
 
 function defaultScoringPresetId(sport: SalaryCapSport): string {
-  return sport === 'NCAAF' ? 'ncaaf_half_ppr' : 'fb_half_ppr'
+  return getDefaultScoringPresetId({ sport, leagueType: 'salary_cap', idpSelected: false })
 }
 
 function scoringPprValue(presetId: string): number {
@@ -131,18 +134,18 @@ interface SalaryCapRosterTemplate {
   totalRosterSlots: number
   rosterPositions: string[]
   draftablePlayerPositions: string[]
-  defensePosition: 'DST' | 'DEF'
+  defensePosition: 'DST' | 'DEF' | null
 }
 
 interface SalaryCapDraftSettings {
-  draftType: 'auction'
+  draftType: 'auction' | 'snake'
   requestedDraftType: SalaryCapDraftType
-  engineCore: 'auction'
+  engineCore: 'auction' | 'snake'
   auctionBudgetPerTeam: number
-  nominationOrderEnabled: true
-  bidValidationEnabled: true
-  minBidEqualsMinSalary: true
-  maxBidValidatesAgainstMaxSalary: true
+  nominationOrderEnabled: boolean
+  bidValidationEnabled: boolean
+  minBidEqualsMinSalary: boolean
+  maxBidValidatesAgainstMaxSalary: boolean
   auctionResultCreatesContractRecord: boolean
   timerSeconds: number
   slowTimerSeconds: number
@@ -201,7 +204,7 @@ interface SalaryCapDefaultContract {
   sport: SalaryCapSport
   league_type: 'salary_cap'
   leagueType: 'salary_cap'
-  draft_type: 'auction'
+  draft_type: 'auction' | 'snake'
   requested_draft_type: SalaryCapDraftType
   teams: number
   timer_seconds: number
@@ -225,20 +228,23 @@ interface SalaryCapDefaultContract {
 // ── Builders ──────────────────────────────────────────────────────────────────
 
 function buildRosterTemplate(sport: SalaryCapSport): SalaryCapRosterTemplate {
-  const starterSlots = sport === 'NCAAF' ? { ...NCAAF_STARTERS } : { ...NFL_STARTERS }
-  const defensePosition = sport === 'NCAAF' ? 'DEF' : 'DST'
+  const sportRoster = getRosterDefaults(sport)
+  const football = isFootballSport(sport)
+  const starterSlots = sport === 'NCAAF' ? { ...NCAAF_STARTERS } : sport === 'NFL' ? { ...NFL_STARTERS } : sportRoster.starter_slots
+  const defensePosition = sport === 'NCAAF' ? 'DEF' : sport === 'NFL' ? 'DST' : null
   const rosterPositions = Object.keys(starterSlots)
   const draftablePlayerPositions =
     sport === 'NCAAF'
       ? ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
-      : ['QB', 'RB', 'WR', 'TE', 'K', 'DST']
-  const benchSlots = 7
-  const irSlots = 2
+      : sport === 'NFL' ? ['QB', 'RB', 'WR', 'TE', 'K', 'DST']
+        : [...new Set(rosterPositions.flatMap(position => sportRoster.flex_definitions.find(flex => flex.slotName === position)?.allowedPositions ?? [position]))]
+  const benchSlots = football ? 7 : sportRoster.bench_slots
+  const irSlots = football ? 2 : sportRoster.IR_slots
   const rosterSlots = starterCount(starterSlots)
   return {
     rosterMode: 'salary_cap',
     starterSlots,
-    flexDefinitions: [{ slotName: 'FLEX', allowedPositions: ['RB', 'WR', 'TE'] }],
+    flexDefinitions: football ? [{ slotName: 'FLEX', allowedPositions: ['RB', 'WR', 'TE'] }] : sportRoster.flex_definitions,
     benchSlots,
     irSlots,
     taxiSlots: 0,
@@ -255,6 +261,11 @@ function buildScoringSettings(
   sport: SalaryCapSport,
   scoringPresetId: string,
 ): Record<string, unknown> {
+  if (!isFootballSport(sport)) {
+    const scoring = getScoringDefaults(sport)
+    return { source: 'af', sport, preset: scoringPresetId, scoringPresetId, scoringMode: 'points',
+      scoringFormat: scoring.scoring_format, scoringTemplateId: scoring.scoring_template_id, dynasty: true, salary_cap: true }
+  }
   const format = scoringFormatForPreset(scoringPresetId)
   const ppr = scoringPprValue(scoringPresetId)
   return {
@@ -272,7 +283,7 @@ function buildScoringSettings(
     tePremiumMultiplier: 1,
     idp: false,
     keeper: false,
-    dynasty: false,
+    dynasty: true,
     salary_cap: true,
     rules: {
       ppr,
@@ -286,29 +297,30 @@ function buildScoringSettings(
 }
 
 function buildCapPolicy(sport: SalaryCapSport): SalaryCapCapPolicy {
-  const isNcaaf = sport === 'NCAAF'
+  const totalCap = DEFAULT_STARTUP_CAP_BY_SPORT[sport] ?? 250
+  const rolloverMax = DEFAULT_ROLLOVER_MAX_BY_SPORT[sport] ?? 25
   return {
     salaryCapEnabled: true,
     capPhase: 'setup',
-    totalCap: 200,
-    auctionBudgetPerTeam: 200,
+    totalCap,
+    auctionBudgetPerTeam: totalCap - 50,
     maxSalary: 100,
     minSalary: 1,
     salaryCurve: 'linear',
     defaultContractYears: 1,
-    maxContractYears: isNcaaf ? 3 : 4,
-    capGrowthPercent: isNcaaf ? 0 : 5,
+    maxContractYears: DEFAULT_CONTRACT_MAX_YEARS_BY_SPORT[sport] ?? 4,
+    capGrowthPercent: DEFAULT_CAP_GROWTH_BY_SPORT[sport] ?? 5,
     auctionHoldback: 50,
-    franchiseTagEnabled: !isNcaaf,
-    franchiseTagLimit: isNcaaf ? 0 : 1,
-    deadMoneyEnabled: !isNcaaf,   // disabled for NCAAF pending contract system
-    deadMoneyPct: 0.5,
-    capRolloverEnabled: !isNcaaf, // NCAAF cap resets each season
-    capRolloverMax: isNcaaf ? 0 : 25,
-    capFloorEnabled: true,
-    capFloorPct: 0.75,
-    contractExtensionsEnabled: false,
-    releasePenaltiesEnabled: !isNcaaf,
+    franchiseTagEnabled: false,
+    franchiseTagLimit: 0,
+    deadMoneyEnabled: true,
+    deadMoneyPct: 0.25,
+    capRolloverEnabled: rolloverMax > 0,
+    capRolloverMax: rolloverMax,
+    capFloorEnabled: false,
+    capFloorPct: 0,
+    contractExtensionsEnabled: true,
+    releasePenaltiesEnabled: true,
     tradeCapValidationEnabled: true,
     commissionerCapOverrideEnabled: true,
     // All contract-system automation is pending Phase 2
@@ -329,16 +341,18 @@ function buildDraftSettings(
   const isMock = draftType === 'mock_draft'
   const isOffline = draftType === 'offline'
   const isAuto = draftType === 'auto'
+  const core = isOffline || isAuto || draftType === 'snake' ? 'snake' : 'auction'
+  const auction = core === 'auction'
   return {
-    draftType: 'auction',
+    draftType: core,
     requestedDraftType: draftType,
-    engineCore: 'auction',
-    auctionBudgetPerTeam: capPolicy.totalCap,
-    nominationOrderEnabled: true,
-    bidValidationEnabled: true,
-    minBidEqualsMinSalary: true,
-    maxBidValidatesAgainstMaxSalary: true,
-    auctionResultCreatesContractRecord: false, // pending Phase 2
+    engineCore: core,
+    auctionBudgetPerTeam: capPolicy.auctionBudgetPerTeam,
+    nominationOrderEnabled: auction,
+    bidValidationEnabled: auction,
+    minBidEqualsMinSalary: auction,
+    maxBidValidatesAgainstMaxSalary: auction,
+    auctionResultCreatesContractRecord: auction,
     timerSeconds: 90,
     slowTimerSeconds: 28_800,
     autopickBehavior: 'queue-first',
@@ -354,7 +368,7 @@ function buildDraftSettings(
     mockDraftEnabled: isMock,
     doesNotMutateRealSalaries: isMock,
     offlineModeEnabled: isOffline,
-    commissionerBidEntryEnabled: isOffline,
+    commissionerBidEntryEnabled: isOffline && auction,
     autoDraftEnabled: isAuto,
     budgetValidationEnabled: true,
     mockAuctionBudgetValidationEnabled: true,
@@ -371,6 +385,9 @@ function buildPlayerPoolRules(
     rookieOnly: false,
     positions,
     capPoolOnly: true,
+  }
+  if (!isFootballSport(sport)) {
+    return { ...common, sport, poolKey: `${sport.toLowerCase()}_active_fantasy_players`, source: 'sports_player' }
   }
   if (sport === 'NCAAF') {
     return {
@@ -456,8 +473,8 @@ function buildDisabledSettings(): Record<string, boolean> {
     devy_enabled: false,
     c2c: false,
     c2c_enabled: false,
-    dynasty: false,
-    dynasty_carryover: false,
+    dynasty: true,
+    dynasty_carryover: true,
     full_roster_carryover: false,
     future_rookie_picks: false,
     future_rookie_picks_enabled: false,
@@ -502,7 +519,7 @@ function buildLiveDraftRules(
   return {
     enabled: true,
     surface: 'live',
-    draftType: 'auction',
+    draftType: draftSettings.draftType,
     requestedDraftType: draftSettings.requestedDraftType,
     auctionBudgetPerTeam: draftSettings.auctionBudgetPerTeam,
     bidValidationEnabled: true,
@@ -560,12 +577,12 @@ export function getSalaryCapDefaultContract(input: {
     sport,
     league_type: 'salary_cap',
     leagueType: 'salary_cap',
-    draft_type: 'auction',
+    draft_type: draftSettings.draftType,
     requested_draft_type: requestedDraftType,
     teams: asPositiveInt(input.teamCount, 12),
     timer_seconds: draftSettings.timerSeconds,
     scoring_preset_id: scoringPresetId,
-    scoringPresetAliases: scoringAliasesForPreset(sport, scoringPresetId),
+    scoringPresetAliases: isFootballSport(sport) ? scoringAliasesForPreset(sport, scoringPresetId) : [scoringPresetId],
     roster_mode: 'salary_cap',
     rosterTemplate,
     scoringSettings,
@@ -612,9 +629,9 @@ export function buildSalaryCapSettingsSnapshot(input: {
     scoring_format: contract.scoringSettings.scoringFormat,
     scoring_template_id: contract.scoringSettings.scoringTemplateId,
     // Draft
-    draft_type: 'auction',
+    draft_type: draftSettings.draftType,
     requested_draft_type: draftSettings.requestedDraftType,
-    draft_engine_core: 'auction',
+    draft_engine_core: draftSettings.engineCore,
     draft_timer_seconds: draftSettings.timerSeconds,
     draft_slow_timer_seconds: draftSettings.slowTimerSeconds,
     draft_autopick_behavior: draftSettings.autopickBehavior,
@@ -625,8 +642,8 @@ export function buildSalaryCapSettingsSnapshot(input: {
     draft_roster_fill_order: draftSettings.rosterFillOrder,
     draft_position_filter_behavior: draftSettings.positionFilterBehavior,
     // Auction
-    auction_budget_per_team: capPolicy.auctionBudgetPerTeam,
-    auctionBudgetPerTeam: capPolicy.auctionBudgetPerTeam,
+    auction_budget_per_team: draftSettings.auctionBudgetPerTeam,
+    auctionBudgetPerTeam: draftSettings.auctionBudgetPerTeam,
     nomination_order_enabled: draftSettings.nominationOrderEnabled,
     bid_validation_enabled: draftSettings.bidValidationEnabled,
     min_bid_equals_min_salary: draftSettings.minBidEqualsMinSalary,
@@ -771,10 +788,9 @@ export function normalizeSalaryCapSettingsSnapshot(input: {
 
   const merged: Record<string, unknown> = { ...defaults, ...incoming }
 
-  // Hard-enforce salary cap draft type (never allow snake/linear)
-  merged.draft_type = 'auction'
+  merged.draft_type = defaults.draft_type
   merged.requested_draft_type = requestedDraftType
-  merged.draft_engine_core = 'auction'
+  merged.draft_engine_core = defaults.draft_engine_core
   merged.leagueType = 'salary_cap'
   merged.league_type = 'salary_cap'
   merged.isSalaryCap = true
@@ -814,8 +830,10 @@ export function normalizeSalaryCapSettingsSnapshot(input: {
   merged.total_cap = totalCap
   merged.totalCap = totalCap
   merged.salary_cap_startup_cap = totalCap
-  merged.auction_budget_per_team = totalCap
-  merged.auctionBudgetPerTeam = totalCap
+  const holdback = defaults.draft_type === 'auction' ? clampInt(merged.auction_holdback, defaultCapPolicy.auctionHoldback, 0, totalCap - 1) : 0
+  merged.auction_holdback = holdback
+  merged.auction_budget_per_team = totalCap - holdback
+  merged.auctionBudgetPerTeam = totalCap - holdback
   merged.max_salary = maxSalary
   merged.maxSalary = maxSalary
   merged.min_salary = minSalary
@@ -832,9 +850,9 @@ export function normalizeSalaryCapSettingsSnapshot(input: {
   merged.contract_extension_status = 'pending'
   merged.franchise_tag_status = 'pending'
 
-  // Guardrails — always disabled
-  merged.dynasty = false
-  merged.dynasty_carryover = false
+  // Salary Cap keeps its dynasty roster from season to season.
+  merged.dynasty = true
+  merged.dynasty_carryover = true
   merged.keeper_enabled = false
   merged.devy = false
   merged.c2c = false
@@ -865,8 +883,8 @@ export function validateSalaryCapStructure(settings: Record<string, unknown>): s
   if (minSalary > maxSalary) errors.push('min_salary must not exceed max_salary')
   if (maxYears < 1) errors.push('max_contract_years must be at least 1')
   if (defaultYears > maxYears) errors.push('default_contract_years must not exceed max_contract_years')
-  if (draftType === 'snake' || draftType === 'linear') {
-    errors.push('salary_cap leagues must use auction draft type, not snake/linear')
+  if (draftType && !SALARY_CAP_DRAFT_TYPE_IDS.some(type => type === draftType)) {
+    errors.push('Choose auction, snake, offline, or auto for a Salary Cap draft')
   }
   const sport = String(settings.sport ?? settings.sport_type ?? '')
   if (sport === 'NFL' && settings.player_pool === 'ncaaf_active_college_fantasy_players') {

@@ -848,24 +848,27 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     }
   }
 
-  // ── Salary cap: auto-assign rookie contract on snake draft picks ──
-  try {
-    await signRookieContractForPick({
-      leagueId: input.leagueId,
-      rosterId: effectiveRosterId ?? null,
-      playerId: pick.playerId ?? input.playerId ?? null,
-      playerName: input.playerName,
-      position: input.position,
-      overall,
-    }).catch((err: unknown) => {
+  // Salary Cap contract writes use the same slot scale as the draft room.
+  if (namesAPlayer && !isDispersalDraft) {
+    try {
+      const signed = await signRookieContractForPick({
+        leagueId: input.leagueId,
+        rosterId: effectiveRosterId ?? null,
+        playerId: pick.playerId ?? input.playerId ?? null,
+        playerName: input.playerName,
+        position: input.position,
+        overall,
+        draftRounds: session.rounds,
+        rookieDraft: session.playerPool === 'rookies_only' || session.draftModeLabel === 'rookie',
+      })
+      if (signed && !signed.ok) throw new Error(signed.error ?? 'Could not sign the draft contract')
+    } catch (error) {
       logStructured('error', 'submit_pick', 'salary_cap_contract_failed', {
         leagueId: input.leagueId,
         overall,
-        error: String(err),
+        error: String(error),
       })
-    })
-  } catch {
-    // non-fatal: contract assignment failure should never block pick persistence
+    }
   }
 
   // ── Devy/C2C: persist the drafted college player as an owned right ──

@@ -117,6 +117,7 @@ export default async function DraftsByIdPage({
       draftType: context.draftType,
       rounds: context.rounds,
       teamCount: context.teamCount,
+      rookieDraft: context.rookieDraft,
     }).catch(() => null),
   ])
 

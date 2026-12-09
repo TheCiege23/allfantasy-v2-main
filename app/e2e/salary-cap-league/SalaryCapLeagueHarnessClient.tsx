@@ -26,10 +26,6 @@ export default function SalaryCapLeagueHarnessClient({ tab, mood }: { tab: strin
   // Synchronously, during the first render, so it is in place before any child effect fetches.
   useState(() => {
     installSalaryCapHarnessFetch(mood)
-    // The workspace restores the last section opened in this league (`af:league-section:<id>`) unless the URL names a
-    // ?view=/?tab= — which LeagueShell always mirrors and this harness has no reason to. Without this, the first
-    // harness tab visited would win every later visit in the same browser.
-    try { window.localStorage.setItem(`af:league-section:${SALARY_CAP_LEAGUE_ID}`, tab) } catch { /* storage is optional */ }
   })
   const [activeTab, setActiveTab] = useState<string>(tab)
   const isCommissioner = mood === 'commissioner' || mood === 'imported'
@@ -68,6 +64,7 @@ export default function SalaryCapLeagueHarnessClient({ tab, mood }: { tab: strin
       leagues={[league]}
       tabs={TABS}
       activeTab={activeTab}
+      selectInitialTab={false}
       isCommissioner={isCommissioner}
       onSelectTab={setActiveTab}
       onOpenSettings={() => setActiveTab('settings')}

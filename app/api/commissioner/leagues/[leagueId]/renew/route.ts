@@ -294,7 +294,8 @@ export async function POST(
       message: 'Classic Best Ball renews in the same format.',
     }, { status: 400 })
   }
-  const newLeagueType = keepBestBallFormat ? null : requestedLeagueType
+  const keepSalaryCapFormat = league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap'
+  const newLeagueType = keepBestBallFormat || keepSalaryCapFormat ? null : requestedLeagueType
   const removeMemberIds = Array.isArray(body.removeMemberIds) ? body.removeMemberIds as string[] : []
   const duesEnabled = typeof body.duesEnabled === 'boolean' ? body.duesEnabled : undefined
   const duesAmount = typeof body.duesAmount === 'number' ? body.duesAmount : undefined
@@ -638,14 +639,19 @@ export async function POST(
     }
   }
 
-  await prisma.league.update({
+  const seasonUpdate = {
     where: { id: leagueId },
-    data: {
-      season: nextSeason,
-      status: 'pre_draft',
-      settings: toPrismaJsonInput(updatedSettings),
-    },
-  })
+    data: { season: nextSeason, status: 'pre_draft', settings: toPrismaJsonInput(updatedSettings) },
+  }
+  if (keepSalaryCapFormat) {
+    const { applySalaryCapRenewal } = await import('@/lib/salary-cap/SalaryCapOffseasonCalendar')
+    await prisma.$transaction(async tx => {
+      await applySalaryCapRenewal(tx, leagueId, currentSeason, nextSeason)
+      await tx.league.update(seasonUpdate)
+    }, { isolationLevel: 'Serializable', timeout: 60_000 })
+  } else {
+    await prisma.league.update(seasonUpdate)
+  }
 
   // ─── 8. LIST in league finder if requested ───
   if (listInFinder && orphanCount > 0) {

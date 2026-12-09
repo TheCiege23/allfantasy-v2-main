@@ -17,7 +17,7 @@ export async function validateContractBid(
   bid: ContractBidInput
 ): Promise<ValidationResult> {
   const config = await getSalaryCapConfig(leagueId)
-  if (!config) return { valid: false, errors: ['Not a salary cap league'] }
+  if (!config?.configId) return { valid: false, errors: ['Not a salary cap league'] }
   const errors: string[] = []
   if (bid.salary < config.minimumSalary) {
     errors.push(`Salary below minimum ${config.minimumSalary}`)
@@ -25,7 +25,7 @@ export async function validateContractBid(
   if (bid.years < config.contractMinYears || bid.years > config.contractMaxYears) {
     errors.push(`Years must be ${config.contractMinYears}-${config.contractMaxYears}`)
   }
-  const capYear = new Date().getFullYear()
+  const capYear = config.season ?? new Date().getFullYear()
   const ledger = await getOrCreateLedger(config, bid.rosterId, capYear)
   if (bid.salary > ledger.capSpace) {
     errors.push(`Insufficient cap space (have ${ledger.capSpace}, bid ${bid.salary})`)
@@ -44,12 +44,12 @@ export async function validateAuctionBid(
   contractYears: number
 ): Promise<ValidationResult> {
   const config = await getSalaryCapConfig(leagueId)
-  if (!config) return { valid: false, errors: ['Not a salary cap league'] }
+  if (!config?.configId) return { valid: false, errors: ['Not a salary cap league'] }
   const errors: string[] = []
   if (contractYears < config.contractMinYears || contractYears > config.contractMaxYears) {
     errors.push(`Years must be ${config.contractMinYears}-${config.contractMaxYears}`)
   }
-  const capYear = new Date().getFullYear()
+  const capYear = config.season ?? new Date().getFullYear()
   const ledger = await getOrCreateLedger(config, rosterId, capYear)
   const minReserve = config.auctionHoldback
   if (ledger.capSpace - bidAmount < minReserve) {

@@ -84,6 +84,7 @@ export type RookieSlotTerms = { salary: number; years: number }
  */
 export async function loadRookieContractTerms(
   leagueId: string,
+  draftRounds = DEFAULT_DRAFT_ROUNDS,
 ): Promise<{
   configId: string
   teamCount: number
@@ -109,8 +110,18 @@ export async function loadRookieContractTerms(
     leagueId,
     String(config.sport),
     teamCount,
-    DEFAULT_DRAFT_ROUNDS
+    draftRounds,
   )
+
+  const minimum = Math.max(config.minimumSalary, scaleConfig.minSalary)
+  // Price the most expensive slot in each round so even a team always picking first can fit.
+  const maxRosterSpend = Array.from({ length: scaleConfig.draftRounds }, (_, index) =>
+    Math.max(minimum, Math.round(getSalaryForPick(index * scaleConfig.teamCount + 1, scaleConfig).salary)),
+  ).reduce((sum, salary) => sum + salary, 0)
+  const minimumSpend = minimum * scaleConfig.draftRounds
+  const scale = !scaleConfig.customScale && maxRosterSpend > config.startupCap
+    ? Math.max(0, (config.startupCap - minimumSpend) / (maxRosterSpend - minimumSpend || 1))
+    : 1
 
   return {
     configId: config.configId,
@@ -121,7 +132,7 @@ export async function loadRookieContractTerms(
       // Use league's rookieContractYears as authority over scale-derived years when configured
       const years = config.rookieContractYears > 0 ? config.rookieContractYears : contractYears
       // Enforce minimum salary from league config
-      return { salary: Math.max(config.minimumSalary, Math.round(salary)), years }
+      return { salary: minimum + Math.floor(Math.max(0, Math.round(salary) - minimum) * scale), years }
     },
   }
 }
@@ -140,9 +151,11 @@ export async function assignRookieContract(
   playerName: string | null,
   position: string | null,
   draftSlot: number,
-  capYear: number
+  capYear: number,
+  draftRounds?: number,
+  rookieDraft?: boolean,
 ): Promise<{ ok: boolean; contractId?: string; salary?: number; contractYears?: number; error?: string }> {
-  const terms = await loadRookieContractTerms(leagueId)
+  const terms = await loadRookieContractTerms(leagueId, draftRounds)
   if (!terms) return { ok: false, error: 'Not a salary cap league' }
   const { salary: finalSalary, years } = terms.termsFor(draftSlot)
   const round = Math.ceil(draftSlot / terms.teamCount)
@@ -167,7 +180,7 @@ export async function assignRookieContract(
        * true, so Prisma rejected every rookie contract (#1928 → 2026-11). The pick goes in
        * `metadata`, the model's own place for it; `source` already says rookie_draft.
        */
-      metadata: { draftPickOverall: draftSlot, draftRound: round },
+      metadata: { draftPickOverall: draftSlot, draftRound: round, ...(rookieDraft != null ? { rookieDraft } : {}) },
     },
   })
   return { ok: true, contractId: c.id, salary: finalSalary, contractYears: years }
@@ -232,10 +245,12 @@ export async function signRookieContractForPick(input: {
   playerName: string
   position: string | null
   overall: number
+  draftRounds?: number
+  rookieDraft?: boolean
 }): Promise<Awaited<ReturnType<typeof assignRookieContract>> | null> {
   if (!input.rosterId) return null
   const capConfig = await getSalaryCapConfig(input.leagueId)
-  if (capConfig?.startupDraftType !== 'snake') return null
+  if (!capConfig?.configId || (!input.rookieDraft && capConfig.startupDraftType !== 'snake')) return null
   return assignRookieContract(
     input.leagueId,
     input.rosterId,
@@ -243,6 +258,8 @@ export async function signRookieContractForPick(input: {
     input.playerName.trim(),
     input.position,
     input.overall,
-    new Date().getFullYear(),
+    capConfig.season ?? new Date().getFullYear(),
+    input.draftRounds,
+    input.rookieDraft,
   )
 }

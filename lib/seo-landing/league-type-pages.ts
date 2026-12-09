@@ -1,3 +1,4 @@
+import { SALARY_CAP_FAQ } from '@/lib/salary-cap/faq'
 /**
  * Public, indexable landers for each league format: /league-types and /league-types/<slug>.
  *
@@ -296,16 +297,11 @@ export const LEAGUE_TYPE_PAGES: LeagueTypePage[] = [
     h1: 'Salary Cap Fantasy Leagues',
     title: 'Salary Cap Fantasy Leagues – Contracts & Cap Space | AllFantasy',
     description:
-      'Start a free salary cap league. Every player has a salary and a contract, a startup auction builds the rosters, and every cut costs cap space.',
+      'Start a free salary cap league. Every player has a salary and a contract, and your startup can use auction, snake, offline, or auto.',
     intro:
-      'In a salary cap league every player has a salary and a contract. You build your team in an auction, stay under a hard cap, and live with the deals you sign.',
+      'In a salary cap league every player has a salary and a contract. Build a roster across seasons, track your cap space, and decide who to extend or release.',
     forWho: 'For managers who want to run their team like a front office, not just a roster.',
-    faqs: [
-      {
-        q: 'Can I keep my best players?',
-        a: 'Yes. Contracts carry over, and extensions and franchise tags let you keep your stars when a deal runs out.',
-      },
-    ],
+    faqs: SALARY_CAP_FAQ,
     related: ['dynasty', 'keeper', 'best-ball'],
   },
   {

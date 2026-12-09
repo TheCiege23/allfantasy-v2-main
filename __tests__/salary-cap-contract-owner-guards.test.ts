@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ db: {} as Record<string, unknown>, config: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: mocks.db }))
 vi.mock('@/lib/salary-cap/SalaryCapLeagueConfig', () => ({ getSalaryCapConfig: mocks.config }))
-import { applyCut } from '@/lib/salary-cap/DeadMoneyService'
+import { applyCut, computeDeadMoney } from '@/lib/salary-cap/DeadMoneyService'
 import { applyExtension } from '@/lib/salary-cap/ExtensionService'
-import { applyFranchiseTag } from '@/lib/salary-cap/FranchiseTagService'
+import { applyFranchiseTag, getFranchiseTagEligibility } from '@/lib/salary-cap/FranchiseTagService'
 
 const rules = { leagueId: 'L', configId: 'cfg', season: 2026, extensionsEnabled: true,
-  contractMaxYears: 4, franchiseTagEnabled: true, deadMoneyEnabled: true, deadMoneyPercentPerYear: 50 }
+  contractMaxYears: 4, startupCap: 250, capGrowthPercent: 5, offseasonPhase: 'expiration', franchiseTagEnabled: true, deadMoneyEnabled: true, deadMoneyPercentPerYear: 50 }
+
 const original = () => ({ id: 'contract', leagueId: 'L', configId: 'cfg', rosterId: 'a', playerId: 'p',
   playerName: 'Player', position: 'RB', salary: 20, yearSigned: 2026, yearsTotal: 1, contractYear: 1,
   status: 'active', deadMoneyRemaining: null, updatedAt: new Date('2026-01-01T00:00:00Z') })
@@ -30,7 +31,7 @@ function world() {
     playerContract: {
       findFirst: vi.fn(async ({ where }) => structuredClone(state.contracts.find(c => c.id === where.id
         && c.leagueId === where.leagueId && c.configId === where.configId && (!where.rosterId || c.rosterId === where.rosterId)) ?? null)),
-      count: vi.fn(async () => state.contracts.filter(c => c.status === 'tagged').length),
+      findMany: vi.fn(async () => []),
       updateMany: vi.fn(async ({ where, data }) => {
         const contract = state.contracts.find(c => c.id === where.id && c.rosterId === where.rosterId
           && c.status === where.status && c.updatedAt.getTime() === where.updatedAt.getTime())
@@ -40,7 +41,8 @@ function world() {
       }),
       create: vi.fn(async ({ data }) => { state.contracts.push({ ...original(), ...data, id: 'extension' }); return data }),
     },
-    salaryCapEventLog: { create: vi.fn(async ({ data }) => { state.events.push(data); return data }) },
+    salaryCapTeamLedger: { findUnique: vi.fn(async () => null) },
+    salaryCapEventLog: { count: vi.fn(async () => 0), create: vi.fn(async ({ data }) => { state.events.push(data); return data }) },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>, _options?: unknown) => {
       const before = structuredClone(state)
       try { return await fn(db) } catch (error) { Object.assign(state, before); throw error }
@@ -146,6 +148,24 @@ describe('salary contract mutation ownership', () => {
     const { db } = world()
     expect(await applyExtension('L', 'contract', 2, newSalary, 'owner')).toMatchObject({ ok: false, status: 400 })
     expect(db.playerContract.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('charges salary this year and groups all future dead money into one charge', () => {
+    const config = { deadMoneyEnabled: true, deadMoneyPercentPerYear: 25 } as Parameters<typeof computeDeadMoney>[0]
+    expect(computeDeadMoney(config, 20, 3, 2026)).toEqual({ 2026: 20, 2027: 10 })
+    expect(computeDeadMoney(config, 5, 2, 2026, true)).toEqual({ 2026: 2 })
+    expect(computeDeadMoney(config, 20, 1, 2026)).toEqual({ 2026: 20 })
+  })
+
+  it('prices the tag from the eight positional salaries and leaves the current salary intact', async () => {
+    const { db, state } = world()
+    const market = [45, 40, 38, 35, 32, 30, 28, 26, 25].map(salary => ({ salary, yearSigned: 2026, yearsTotal: 1 }))
+    db.playerContract.findMany.mockResolvedValueOnce(market as never)
+    expect(await getFranchiseTagEligibility('L', 'a', 'contract')).toMatchObject({ eligible: true, tagCost: 34 })
+    db.playerContract.findMany.mockResolvedValueOnce(market as never)
+    expect(await applyFranchiseTag('L', 'contract', 'owner')).toEqual({ ok: true })
+    expect(state.contracts[0]).toMatchObject({ salary: 20, yearSigned: 2026, status: 'active' })
+    expect(state.contracts[1]).toMatchObject({ salary: 34, yearSigned: 2027, yearsTotal: 1, status: 'tagged' })
   })
 
   it('prevents backdating dead money into a different season', async () => {

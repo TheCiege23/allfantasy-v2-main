@@ -123,13 +123,13 @@ function installHarnessFetch(sport: string) {
   }
 }
 
-function cardFor(sport: string, who: 'mine' | 'fa' | 'theirs'): { data: PlayerCardData; more: PlayerCardMore } {
+function cardFor(sport: string, who: 'mine' | 'fa' | 'theirs', contract: 'rookie' | 'tagged' | null): { data: PlayerCardData; more: PlayerCardMore } {
   const f = FIXTURES[sport] ?? FIXTURES.NFL!
   const rosterId = f.player.sleeperId ?? f.player.externalId
   const data = {
     context: 'league',
-    player: f.player,
-    bio: f.bio,
+    player: contract === 'rookie' ? { ...f.player, name: 'Jordan Mercer', imageUrl: null, number: 12 } : f.player,
+    bio: contract === 'rookie' ? { ...f.bio, age: 22, yearsExp: 0, college: null } : f.bio,
     market: NO('none'),
     ownership: OK({ ownPct: 0.99, startPct: 0.95, rosteredIn: 99, startedIn: 95, leaguesCounted: 100 }),
     schedule: NO('none'),
@@ -144,7 +144,10 @@ function cardFor(sport: string, who: 'mine' | 'fa' | 'theirs'): { data: PlayerCa
     follow: { following: false },
     league: {
       leagueId: 'e2e-league',
-      leagueName: `The Ciege ${sport} Redraft`,
+      leagueName: contract ? 'Cap City Dynasty' : `The Ciege ${sport} Redraft`,
+      ...(contract && who !== 'fa' ? { contract: { salary: contract === 'rookie' ? 18 : 34, season: 2026,
+        yearsRemaining: contract === 'rookie' ? 3 : 1, expiresAfter: contract === 'rookie' ? 2028 : 2026,
+        rookie: contract === 'rookie', franchiseTagged: contract === 'tagged', scheduledTag: null } } : {}),
       platform: 'allfantasy',
       slot: who === 'fa' ? 'NOT ROSTERED' : 'STARTER',
       isYours: who === 'mine',
@@ -161,8 +164,8 @@ function cardFor(sport: string, who: 'mine' | 'fa' | 'theirs'): { data: PlayerCa
   return { data, more: f.more }
 }
 
-export default function PlayerCardHarnessClient({ sport, who, confirm }: { sport: string; who: 'mine' | 'fa' | 'theirs'; confirm: boolean }) {
-  const { data, more } = cardFor(sport, who)
+export default function PlayerCardHarnessClient({ sport, who, confirm, contract }: { sport: string; who: 'mine' | 'fa' | 'theirs'; confirm: boolean; contract: 'rookie' | 'tagged' | null }) {
+  const { data, more } = cardFor(sport, who, contract)
   if (typeof window !== 'undefined') installHarnessFetch(sport)
   const [open, setOpen] = useState(true)
   useEffect(() => {

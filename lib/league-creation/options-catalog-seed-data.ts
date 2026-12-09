@@ -191,7 +191,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     keeper: ['snake', 'linear', 'auction', 'slow_draft', 'offline', 'auto', 'team'],
     best_ball: ['snake', 'linear', 'auction', 'offline', 'auto'],
     idp: ['snake', 'linear', 'auction', 'offline', 'auto'],
-    salary_cap: ['auction'],
+    salary_cap: ['auction', 'snake', 'offline', 'auto'],
     devy: ['snake', 'linear', 'auction', 'offline', 'auto'],
     c2c: ['snake', 'linear', 'auction', 'offline', 'auto'],
     // No linear for Guilly (owner, 2026-12-02): every redraft type except linear.

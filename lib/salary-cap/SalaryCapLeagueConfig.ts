@@ -32,9 +32,9 @@ export async function isSalaryCapLeague(leagueId: string): Promise<boolean> {
   if (config) return true
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { leagueVariant: true },
+    select: { leagueVariant: true, leagueType: true },
   })
-  return league?.leagueVariant === SALARY_CAP_VARIANT
+  return league?.leagueVariant === SALARY_CAP_VARIANT || league?.leagueType === SALARY_CAP_VARIANT
 }
 
 function toMode(s: unknown): SalaryCapMode {
@@ -43,7 +43,7 @@ function toMode(s: unknown): SalaryCapMode {
 }
 
 function toStartupDraftType(s: unknown): StartupDraftType {
-  if (s === 'snake') return 'snake'
+  if (s === 'snake' || s === 'offline' || s === 'auto') return 'snake'
   return 'auction'
 }
 
@@ -59,7 +59,7 @@ export async function getSalaryCapConfig(
 ): Promise<SalaryCapConfig | null> {
   const league = await db.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, sport: true, leagueVariant: true, settings: true, season: true },
+    select: { id: true, sport: true, leagueVariant: true, leagueType: true, settings: true, season: true },
   })
   if (!league) return null
   const sport = normalizeToSupportedSport(league.sport) as LeagueSport
@@ -106,10 +106,10 @@ export async function getSalaryCapConfig(
     }
   }
 
-  if (league.leagueVariant !== SALARY_CAP_VARIANT) return null
+  if (league.leagueVariant !== SALARY_CAP_VARIANT && league.leagueType !== SALARY_CAP_VARIANT) return null
 
   const startupCap =
-    (settings.startupCap as number) ??
+    ((settings.startupCap ?? settings.salary_cap_startup_cap) as number) ??
     DEFAULT_STARTUP_CAP_BY_SPORT[sport] ??
     DEFAULT_STARTUP_CAP
   return {
@@ -144,7 +144,7 @@ export async function getSalaryCapConfig(
     capFloorEnabled: (settings.capFloorEnabled as boolean) ?? false,
     capFloorAmount: (settings.capFloorAmount as number) ?? null,
     extensionsEnabled: (settings.extensionsEnabled as boolean) ?? true,
-    franchiseTagEnabled: (settings.franchiseTagEnabled as boolean) ?? true,
+    franchiseTagEnabled: (settings.franchiseTagEnabled as boolean) ?? false,
     rookieOptionEnabled: (settings.rookieOptionEnabled as boolean) ?? false,
     startupDraftType: toStartupDraftType(settings.startupDraftType ?? 'auction'),
     futureDraftType: toFutureDraftType(settings.futureDraftType ?? 'linear'),
@@ -221,7 +221,7 @@ export async function upsertSalaryCapConfig(
       capFloorEnabled: input.capFloorEnabled ?? false,
       capFloorAmount: input.capFloorAmount ?? null,
       extensionsEnabled: input.extensionsEnabled ?? true,
-      franchiseTagEnabled: input.franchiseTagEnabled ?? true,
+      franchiseTagEnabled: input.franchiseTagEnabled ?? false,
       rookieOptionEnabled: input.rookieOptionEnabled ?? false,
       startupDraftType: input.startupDraftType ?? 'auction',
       futureDraftType: input.futureDraftType ?? 'linear',

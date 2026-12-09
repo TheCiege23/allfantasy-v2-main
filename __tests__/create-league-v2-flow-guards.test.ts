@@ -17,12 +17,9 @@ describe('create-league-v2 concept-first flow guards', () => {
   it('uses concept+sport draft filtering even when catalog is loaded', () => {
     setClientLeagueCreateOptionsCatalog(LEAGUE_CREATE_OPTIONS_CATALOG_V1)
 
-    const salaryCapDrafts = getDraftTypeOptions('salary_cap', 'NFL').map((option) => option.id)
-
-    expect(salaryCapDrafts).toContain('auction')
-    expect(salaryCapDrafts).not.toContain('auto')
-    expect(salaryCapDrafts).not.toContain('snake')
-    expect(salaryCapDrafts).not.toContain('offline')
+    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'] as const) {
+      expect(getDraftTypeOptions('salary_cap', sport).map(option => option.id)).toEqual(['auction', 'snake', 'auto', 'offline'])
+    }
   })
 
   it('resets invalid draft type to first allowed value for concept+sport', () => {

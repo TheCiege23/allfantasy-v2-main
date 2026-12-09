@@ -52,6 +52,7 @@ interface ContractRowUI {
   yearsTotal: number
   contractYear: number
   yearsRemaining: number
+  canPreviewTag?: boolean
   status: string
   source: string
 }

@@ -749,16 +749,21 @@ async function processWaiverClaimsForLeagueLocked(
         await pushFail(error instanceof Error ? error.message : 'Native waiver settlement failed; no roster changes were applied.')
         continue
       }
-    } else if (pirate) {
+    } else if (pirate || league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap') {
       try {
         await prisma.$transaction(async (tx) => {
+          if (!pirate) {
+            const { settleSalaryCapAcquisition } = await import('@/lib/salary-cap/ContractBidService')
+            await settleSalaryCapAcquisition(tx, { leagueId, rosterId: claim.rosterId, addPlayerId: addId,
+              dropPlayerId: dropId, bid: faabSpent, previousRosterData: roster.playerData })
+          }
           const moves = await planRedraftRosterMoveWrites(tx, rosterMoves)
           for (const write of [...settlementWrites(tx), ...moves]) await write
         }, { isolationLevel: 'Serializable' })
       } catch (error) {
         if (isClaimSnapshotConflict(error) || isRosterSnapshotConflict(error) ||
             (error instanceof Error && 'code' in error && error.code === 'P2034')) throw error
-        await pushFail(error instanceof Error ? error.message : 'Pirate waiver settlement failed.')
+        await pushFail(error instanceof Error ? error.message : 'Waiver settlement failed.')
         continue
       }
     } else {

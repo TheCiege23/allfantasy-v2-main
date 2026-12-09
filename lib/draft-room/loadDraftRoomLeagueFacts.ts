@@ -65,10 +65,10 @@ async function readNote(leagueId: string, concept: LeagueConceptType): Promise<L
  * `assignRookieContract` (a cap config whose startup draft is snake), so the board shows a salary
  * only where a pick is signed to one, and through the same `termsFor`.
  */
-async function readSlotSalaries(leagueId: string, totalSlots: number): Promise<Record<number, SlotSalary> | null> {
+async function readSlotSalaries(leagueId: string, totalSlots: number, rounds: number, rookieDraft: boolean): Promise<Record<number, SlotSalary> | null> {
   if (totalSlots <= 0) return null
-  const terms = await loadRookieContractTerms(leagueId)
-  if (!terms || terms.startupDraftType !== 'snake') return null
+  const terms = await loadRookieContractTerms(leagueId, rounds)
+  if (!terms || (!rookieDraft && terms.startupDraftType !== 'snake')) return null
   const out: Record<number, SlotSalary> = {}
   for (let overall = 1; overall <= totalSlots; overall++) out[overall] = terms.termsFor(overall)
   return out
@@ -114,6 +114,7 @@ export async function loadDraftRoomLeagueFacts(input: {
   draftType: string
   rounds: number
   teamCount: number
+  rookieDraft?: boolean
 }): Promise<DraftRoomLeagueFacts> {
   const totalSlots = Math.max(0, Math.floor(input.rounds) * Math.floor(input.teamCount))
   const [note, slotSalaryByOverall, seedByRosterId, keeperYearsByPlayer] = await Promise.all([
@@ -121,7 +122,7 @@ export async function loadDraftRoomLeagueFacts(input: {
     // No concept gate: `submitPick` signs a contract for ANY league with a snake cap config.
     input.draftType === 'auction'
       ? Promise.resolve(null)
-      : readSlotSalaries(input.leagueId, totalSlots).catch(() => null),
+      : readSlotSalaries(input.leagueId, totalSlots, input.rounds, input.rookieDraft === true).catch(() => null),
     input.concept === 'tournament' ? readSeeds(input.leagueId).catch(() => null) : Promise.resolve(null),
     // Keepers are locked in keeper leagues; any league with locked records shows their year.
     readKeeperYears(input.leagueId).catch(() => null),

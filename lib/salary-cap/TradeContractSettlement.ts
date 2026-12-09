@@ -122,7 +122,11 @@ export async function settleTradeContracts(
       throw new SalaryCapSettlementRefused(`Player ${move.playerId} must have exactly one owned, unexpired salary contract`)
     }
     seen.add(move.playerId)
-    after.find(c => c.id === matches[0].id)!.rosterId = move.toRosterId
+    const nextTag = all.filter(c => c.status === 'tagged' && c.yearSigned > year && c.playerId === move.playerId)
+    if (nextTag.some(c => c.rosterId !== move.fromRosterId) || nextTag.length > 1) {
+      throw new SalaryCapSettlementRefused('The scheduled franchise tag has inconsistent ownership')
+    }
+    for (const row of [...matches, ...nextTag]) after.find(c => c.id === row.id)!.rosterId = move.toRosterId
   }
   await validateAndRefreshLedgers(tx, config, rosterIds, after)
   for (const original of before) {

@@ -189,6 +189,7 @@ export interface CreateLeagueV2State {
   /** Survivor-only: optional dues per manager as typed (USD), shown in League Dues. */
   survivorDuesUsd: string
   draftType: WizardDraftType
+  salaryCap?: { totalCap?: number; auctionHoldback?: number; franchiseTagEnabled?: boolean }
   /** Third-round reversal — snake drafts only. True whenever `reversalRound` is set. */
   thirdRoundReversal: boolean
   /**

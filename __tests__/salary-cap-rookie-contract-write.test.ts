@@ -93,6 +93,12 @@ describe('which picks sign a contract', () => {
     expect(h.created).toHaveLength(0)
   })
 
+  it('signs a rookie-draft pick in an Auction-startup league', async () => {
+    h.startupDraftType = 'auction'
+    expect((await signRookieContractForPick({ ...pick, rookieDraft: true, draftRounds: 4 }))?.ok).toBe(true)
+    expect(h.created[0]).toMatchObject({ rosterId: 'r1', playerId: 'p1', source: 'rookie_draft' })
+  })
+
   it('a pick with no player id signs under its slot, the key undo and the editor look for', () => {
     expect(rookieContractPlayerId(null, 7)).toBe('draft-7')
     expect(rookieContractPlayerId('  ', 7)).toBe('draft-7')

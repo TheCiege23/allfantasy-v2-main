@@ -517,7 +517,7 @@ export async function commissionerPickEdit(params: CommissionerPickEditParams): 
 
         await removeDraftCollegeRight(tx, params.leagueId, pick)
         await removeRookieDraftContract(tx, params.leagueId, pick)
-        rookieContract.toSign = { leagueId: params.leagueId, rosterId: pick.rosterId, playerId: presentation.playerId ?? null, playerName, position, overall: pick.overall }
+        rookieContract.toSign = { leagueId: params.leagueId, rosterId: pick.rosterId, playerId: presentation.playerId ?? null, playerName, position, overall: pick.overall, draftRounds: session.rounds, rookieDraft: session.playerPool === 'rookies_only' || session.draftModeLabel === 'rookie' }
         const rightId = collegeAsset ? await createDraftCollegeRight(tx, { leagueId: params.leagueId, rosterId: pick.rosterId, playerId: params.playerId!, assetType: collegeAsset, ...(annualSeason ? { seasonYear: annualSeason } : {}) }) : null
         const metadata = pick.pickMetadata && typeof pick.pickMetadata === 'object' && !Array.isArray(pick.pickMetadata) ? { ...pick.pickMetadata as Record<string, unknown> } : {}
         delete metadata.draftCollegeRightsId
@@ -657,7 +657,7 @@ export async function commissionerPickEdit(params: CommissionerPickEditParams): 
             | undefined
         }
 
-        rookieContract.toSign = { leagueId: params.leagueId, rosterId: onClockRosterId, playerId: presentation.playerId ?? null, playerName, position, overall }
+        rookieContract.toSign = { leagueId: params.leagueId, rosterId: onClockRosterId, playerId: presentation.playerId ?? null, playerName, position, overall, draftRounds: session.rounds, rookieDraft: session.playerPool === 'rookies_only' || session.draftModeLabel === 'rookie' }
         const rightId = collegeAsset ? await createDraftCollegeRight(tx, { leagueId: params.leagueId, rosterId: onClockRosterId, playerId: params.playerId!, assetType: collegeAsset, ...(annualSeason ? { seasonYear: annualSeason } : {}) }) : null
         const pickMetadata = rightId ? { draftCollegeRightsId: rightId } : {}
         let savedPickId: string
