@@ -33,6 +33,7 @@ import {
   insightText,
   pickLabelText,
   playerCardCopy,
+  type PlayerCardCopy,
   playerCardReasonText,
   withheldGradeText,
 } from '@/lib/core-app/playerCardCopy'
@@ -311,28 +312,26 @@ export function DropConfirmSheet({
   )
 }
 
-function ContractSection({ contract, language }: { contract: PlayerCardContract; language: string }) {
-  const spanish = language === 'es'
-  const label = spanish ? 'Contrato de la liga' : 'League contract'
+function ContractSection({ contract, copy }: { contract: PlayerCardContract; copy: PlayerCardCopy }) {
   return (
-    <section className="af-pc-contract" aria-label={label} data-testid="player-card-contract">
+    <section className="af-pc-contract" aria-label={copy.contractTitle} data-testid="player-card-contract">
       <div className="af-pc-contract-head">
-        <h3><BadgeDollarSign size={17} aria-hidden />{label}</h3>
+        <h3><BadgeDollarSign size={17} aria-hidden />{copy.contractTitle}</h3>
         <div className="af-pc-contract-tags">
-          {contract.rookie && <span>{spanish ? 'Contrato de novato' : 'Rookie contract'}</span>}
-          {contract.franchiseTagged && <span data-tag="franchise">{spanish ? 'Etiqueta de franquicia' : 'Franchise tag'}</span>}
-          {contract.yearsRemaining === 1 && <span data-tag="final">{spanish ? 'Último año' : 'Final year'}</span>}
+          {contract.rookie && <span>{copy.contractRookie}</span>}
+          {contract.franchiseTagged && <span data-tag="franchise">{copy.contractFranchiseTag}</span>}
+          {contract.yearsRemaining === 1 && <span data-tag="final">{copy.contractFinalYear}</span>}
         </div>
       </div>
       <dl className="af-pc-contract-terms">
-        <div><dt>{spanish ? 'Salario ' : 'Salary in '}{contract.season}</dt><dd>{formatCapMoney(contract.salary)}</dd></div>
-        <div><dt>{spanish ? 'Años restantes' : 'Years remaining'}</dt><dd>{contract.yearsRemaining}</dd></div>
-        <div><dt>{spanish ? 'Última temporada' : 'Final season'}</dt><dd>{contract.expiresAfter}</dd></div>
+        <div><dt>{copy.contractSalary(contract.season)}</dt><dd>{formatCapMoney(contract.salary)}</dd></div>
+        <div><dt>{copy.contractYearsRemaining}</dt><dd>{contract.yearsRemaining}</dd></div>
+        <div><dt>{copy.contractFinalSeason}</dt><dd>{contract.expiresAfter}</dd></div>
       </dl>
       <p className="af-pc-contract-note">
         {contract.scheduledTag
-          ? (spanish ? 'Etiqueta programada para ' : 'Franchise tag scheduled for ') + contract.scheduledTag.season + ' · ' + formatCapMoney(contract.scheduledTag.salary)
-          : spanish ? 'Incluye la temporada actual.' : 'Years remaining includes this season.'}
+          ? copy.contractScheduledTag(contract.scheduledTag.season, formatCapMoney(contract.scheduledTag.salary))
+          : copy.contractIncludesCurrentSeason}
       </p>
     </section>
   )
@@ -847,7 +846,7 @@ export default function PlayerCardSheet({
             </div>
           ) : null}
 
-          {league?.contract ? <ContractSection contract={league.contract} language={language} /> : null}
+          {league?.contract ? <ContractSection contract={league.contract} copy={c} /> : null}
 
           {data ? (
             <div className="af-pc-layout">

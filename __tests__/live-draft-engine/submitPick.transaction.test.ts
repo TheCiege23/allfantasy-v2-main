@@ -328,9 +328,10 @@ describe('PickSubmissionService.submitPick (mocked Prisma transaction)', () => {
     expect(ctx.store.session.timerEndAt!.getTime()).toBeGreaterThan(Date.now())
     expect(ctx.store.session.version).toBe(6)
     expect(completeDraftSessionMock).not.toHaveBeenCalled()
-    // The committed pick asks to sign its rookie contract (the signer decides whether the league signs one).
+    // The standard draft pick requests a contract using the four-round startup slot scale.
     expect(signRookieContractForPickMock).toHaveBeenLastCalledWith({
       leagueId: 'league-1', rosterId: 'roster-a', playerId: 'player-1', playerName: 'Josh Allen', position: 'QB', overall: 1,
+      draftRounds: 4, rookieDraft: false,
     })
   })
 

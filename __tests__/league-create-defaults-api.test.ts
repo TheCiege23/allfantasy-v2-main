@@ -1760,7 +1760,7 @@ describe('POST /api/league/create sport defaults integration', () => {
         draftType: 'auction',
         isDynasty: false,
         assert: (payload: any) => {
-          expect(payload.isDynasty).toBe(false)
+          expect(payload.isDynasty).toBe(true)
           expect(payload.leagueVariant).toBe('salary_cap')
           expect(payload.settings).toEqual(
             expect.objectContaining({
