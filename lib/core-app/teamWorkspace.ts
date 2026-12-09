@@ -1,5 +1,5 @@
 import { myTeamReasonText } from './myTeamReasonText'
-import type { MyTeamData } from './myTeam'
+import type { LineupPlayer, MyTeamData } from './myTeam'
 import { hasStarted } from './lineupDecision'
 import { isEligibleForSlot } from './rosterSlots'
 import { messagesFor } from '@/lib/i18n/messages'
@@ -22,6 +22,18 @@ export function autoSubsSetting(settings: unknown): boolean | null {
   return null
 }
 
+export function irReturnPlayers(data: MyTeamData): LineupPlayer[] {
+  if (!data.ir.available) return []
+  const eligible = data.rosterRules?.irStatuses
+  return data.ir.data.filter(player => {
+    const status = player.injuryStatus?.trim().toUpperCase()
+    if (status === 'ACTIVE' || status === 'HEALTHY' || status === 'H') return true
+    if (!status || !eligible || ['UNKNOWN', 'UNDISCLOSED', 'UNAVAILABLE'].includes(status)) return false
+    if (/^(IR\+|IL\+|IL\s?\d+)$|INJURED (LIST|RESERVE)/.test(status)) return false
+    return !eligible.includes(status)
+  })
+}
+
 export function teamHealth(data: MyTeamData, language = 'en') {
   const m = messagesFor(teamWorkspaceMessages, language)
   const checks: Array<{ id: string; label: string; detail: string; tone: 'bad' | 'warn' | 'info'; player?: { name: string; imageUrl: string | null } }> = []
@@ -36,8 +48,8 @@ export function teamHealth(data: MyTeamData, language = 'en') {
   }
   if (data.taxi.available) for (const p of data.taxi.data) if (p.tenure?.yearsRemaining === 0) checks.push({ id: `taxi-${p.sleeperId}`, label: m.taxiTenureReached(p.name), detail: m.taxiTenureDetail, tone: 'warn', player: { name: p.name, imageUrl: p.imageUrl } })
   if (data.ir.available && data.ir.data.length) {
-    if (data.rosterRules) for (const p of data.ir.data) {
-      if (p.injuryStatus && !data.rosterRules.irStatuses.includes(p.injuryStatus.toUpperCase())) checks.push({id:`ir-${p.sleeperId}`,label:m.irReview(p.name),detail:m.irReviewDetail,tone:'warn',player:{name:p.name,imageUrl:p.imageUrl}})
+    if (data.rosterRules) for (const p of irReturnPlayers(data)) {
+      checks.push({id:`ir-${p.sleeperId}`,label:m.irReview(p.name),detail:m.irReviewDetail,tone:'warn',player:{name:p.name,imageUrl:p.imageUrl}})
     }
     else checks.push({ id: 'ir', label: m.irGeneral, detail: m.irGeneralDetail, tone: 'info' })
   }

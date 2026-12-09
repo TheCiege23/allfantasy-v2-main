@@ -22,7 +22,7 @@ import TeamWeekPlanner from './TeamWeekPlanner'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import '@/components/core-app/af-team-workspace.css'
 
-export default function TeamRosterWorkspace({ data }: { data: MyTeamData }) {
+export default function TeamRosterWorkspace({ data, compact = false }: { data: MyTeamData; compact?: boolean }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(teamRosterMessages)
   const copy = (text: string) => teamWorkspaceCopy(text, language)
@@ -43,7 +43,8 @@ export default function TeamRosterWorkspace({ data }: { data: MyTeamData }) {
    * headline and "What to do" card lead with the worst one), so Roster health keeps only what it alone
    * knows — position fit, unresolved players, taxi and IR.
    */
-  const checks = teamHealth(data, language).filter((c) => automatic || !data.starters.available || !/^(slot|player)-/.test(c.id))
+  const checks = teamHealth(data, language).filter(check => !check.id.startsWith('ir-') && (automatic || !data.starters.available || !/^(slot|player)-/.test(check.id)))
+  const [toolsOpen, setToolsOpen] = useState(false)
   const comparisons = useMemo(() => eligibleComparisons(data, now), [data, now])
   const reviewAlert = useCallback((index:number)=>{setSlotIndex(index);setCandidateId('');setMessage('')},[])
   const comparison = comparisons[slotIndex]
@@ -66,7 +67,7 @@ export default function TeamRosterWorkspace({ data }: { data: MyTeamData }) {
     } catch (e) { setMessage(e instanceof Error ? e.message : copy("Could not save the lineup.")) }
     finally { setSaving(false) }
   }
-  return <section className="af-tw" aria-labelledby="af-roster-workspace-title">
+  const tools = <section className="af-tw" aria-labelledby="af-roster-workspace-title">
     <header className="af-tw-heading"><div><h2 id="af-roster-workspace-title">{automatic ? copy("Availability and depth") : copy("Roster decisions")}</h2>{automatic ? <p>{copy("Best Ball scoring selects your scoring lineup automatically.")}</p> : null}</div><Link href={`/core/sync?league=${encodeURIComponent(data.league.id)}`}>{copy("Sync this league")}</Link></header>
     <TeamAlertTarget key={data.league.id} data={data} onReview={reviewAlert} />
     {/*
@@ -89,4 +90,8 @@ export default function TeamRosterWorkspace({ data }: { data: MyTeamData }) {
     <TeamWeekPlanner data={data} automatic={automatic} />
     </div>
   </section>
+  return compact ? <details className="af-mt-team-tools" onToggle={event => setToolsOpen(event.currentTarget.open)}>
+    <summary>{copy('Roster decisions')}</summary>
+    {toolsOpen ? tools : null}
+  </details> : tools
 }

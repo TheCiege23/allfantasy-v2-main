@@ -190,7 +190,7 @@
 .af-tp-pirate-roster-tabs button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 .af-tp-assets[data-pirate] .af-tp-col { min-width: 0; border: 1px solid var(--line2); border-radius: 10px; padding: 8px; }
 .af-tp-assets[data-pirate] .af-tp-tiles { display: flex; max-height: min(49dvh, 460px); min-height: 140px; overflow-y: auto; overscroll-behavior: contain; padding: 3px; }
-.af-tp-assets[data-pirate] .af-tp-tile { min-height: 48px; }
+.af-tp-assets[data-pirate] .af-tp-tile { min-height: 48px; flex: 0 0 auto; }
 .af-tp-assets[data-pirate] .af-tp-tile-name { white-space: normal; }
 .af-tp-assets[data-pirate] .af-tp-aside { position: sticky; bottom: 0; z-index: 1; background: var(--surface); box-shadow: 0 -6px 18px rgb(0 0 0 / .12); }
 .af-tp-keeper-cost { display: block; font-weight: 750; color: var(--accent); overflow-wrap: anywhere; }
@@ -205,4 +205,18 @@
   .af-tp-pirate-roster-tabs { display: none; }
   .af-tp-assets[data-pirate] .af-tp-board[data-teams='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .af-tp-assets[data-pirate] [data-roster-tab] > .af-tp-col[data-side] { display: block; }
+}
+
+.af-tp-btn:is(a) { display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 680px) {
+  .af-tp-assets[data-pirate] .af-tp-aside { position: static; box-shadow: none; }
+  .af-tp-assets[data-pirate] .af-tp-aside[data-no-assets] { display: none; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-col { padding: 4px; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-col-head { gap: 4px; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile { padding: 5px 19px 5px 5px; gap: 6px; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile .nls-pavatar { width: 23px; height: 23px; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile-check { right: 4px; width: 13px; height: 13px; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile-name { font-size: 12px; }
+  .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile-meta { font-size: 10px; letter-spacing: 0; }
 }

@@ -102,6 +102,7 @@ export type ProposeTradeModalProps = {
   /** `League.settings`: an imported league made official on AllFantasy sends real offers. Absent reads as not official. */
   leagueSettings?: unknown
   sport?: string | null
+  connectedHandoff?: { href: string; label: string } | null
   /** Pending native offer being answered, when composing a counter. */
   counterTradeId?: string | null
   /**
@@ -166,6 +167,7 @@ export function ProposeTradeModal({
   platform,
   leagueSettings,
   sport,
+  connectedHandoff,
   counterTradeId = null,
   initialPartnerRosterId = null,
   initialGetPlayerId = null,
@@ -189,7 +191,8 @@ export function ProposeTradeModal({
   const [rosterPosition, setRosterPosition] = useState('')
   const [eligibleOnly, setEligibleOnly] = useState(false)
   const [blockOnly, setBlockOnly] = useState(false)
-  const [mobileRoster, setMobileRoster] = useState<'mine' | 'first'>('mine')
+  const [mobileRoster, setMobileRoster] = useState<'both' | 'mine' | 'first'>('both')
+  const isConnectedPlan = connectedHandoff !== undefined
   const [rosters, setRosters] = useState<TradeableRoster[] | null>(null)
   const [viewerRosterId, setViewerRosterId] = useState<string | null>(null)
   const [viewerTeamRosterId, setViewerTeamRosterId] = useState<string | null>(null)
@@ -283,7 +286,7 @@ export function ProposeTradeModal({
       setRosterPosition('')
       setEligibleOnly(false)
       setBlockOnly(false)
-      setMobileRoster('mine')
+      setMobileRoster('both')
       preselectApplied.current = false
       setStep(counterTradeId ? 'assets' : 'partner')
     }
@@ -307,7 +310,6 @@ export function ProposeTradeModal({
     preselectApplied.current = true
     setPartnerIds([partner.rosterId])
     if (initialGetPlayerId && partner.players.some((p) => p.id === initialGetPlayerId && !p.pirate?.tradeHold)) {
-      setMobileRoster('first')
       setGetFrom({ [partner.rosterId]: { ...EMPTY_BUNDLE, players: new Set([initialGetPlayerId]) } })
     }
     setStep('assets')
@@ -369,16 +371,16 @@ export function ProposeTradeModal({
     [rosters, partnerIds],
   )
   const partnerRosters = useMemo(
-    () => (rosters ?? []).filter((r) => r.rosterId !== myRoster?.rosterId && (Boolean(shadowNotice) || r.canReceiveProposal)),
-    [rosters, myRoster, shadowNotice],
+    () => (rosters ?? []).filter((r) => r.rosterId !== myRoster?.rosterId && (isConnectedPlan || Boolean(shadowNotice) || r.canReceiveProposal)),
+    [rosters, myRoster, shadowNotice, isConnectedPlan],
   )
   /*
    * Open seats (owner, 2026-11-28: "right now it doesnt show anything"). A team with no manager cannot accept an
    * offer, so it is never a partner, but it is listed, greyed out, so an empty list explains itself.
    */
   const openSeats = useMemo(
-    () => (shadowNotice ? [] : (rosters ?? []).filter((r) => r.rosterId !== myRoster?.rosterId && !r.canReceiveProposal)),
-    [rosters, myRoster, shadowNotice],
+    () => (shadowNotice || isConnectedPlan ? [] : (rosters ?? []).filter((r) => r.rosterId !== myRoster?.rosterId && !r.canReceiveProposal)),
+    [rosters, myRoster, shadowNotice, isConnectedPlan],
   )
   // Before the draft no team holds a player; this year's draft picks are what can be traded.
   const predraftTrade = useMemo(() => (rosters ?? []).length > 0 && (rosters ?? []).every((r) => r.players.length === 0), [rosters])
@@ -625,7 +627,7 @@ export function ProposeTradeModal({
   }
 
   async function handleSubmit(proposerDrops?: string[]) {
-    if (!myRoster || !partnerRoster || !assetsReady) return
+    if (isConnectedPlan || !myRoster || !partnerRoster || !assetsReady) return
     setSubmitting(true)
     setError(null)
     try {
@@ -791,7 +793,7 @@ export function ProposeTradeModal({
   const title = counterTradeId
     ? 'Counter offer'
     : step === 'partner'
-      ? (shadowNotice ? 'Build a shadow trade' : 'Propose a trade')
+      ? (isConnectedPlan ? 'Build a trade' : shadowNotice ? 'Build a shadow trade' : 'Propose a trade')
       : step === 'assets'
         ? pirateTrade ? 'Build a trade' : 'Add trade assets'
         : 'Review trade offer'
@@ -899,7 +901,7 @@ export function ProposeTradeModal({
               </button>
             )
           })}
-          {roster.picks.map((p) => {
+          {(!pirateTrade ? roster.picks : []).map((p) => {
             const dest = mine ? destination(p.pickId, 'pick') : null
             const on = mine ? Boolean(dest) : Boolean(get?.picks.has(p.pickId))
             const locked = p.proposable === false
@@ -1043,7 +1045,10 @@ export function ProposeTradeModal({
         ) : (
           <button type="button" className="af-tp-btn" onClick={() => setStep(step === 'review' ? 'assets' : 'partner')}>Back</button>
         )}
-        {step === 'review' ? (
+        {step === 'review' && isConnectedPlan ? (
+          connectedHandoff ? <a className="af-tp-btn" data-variant="primary" href={connectedHandoff.href} target="_blank" rel="noopener noreferrer">{connectedHandoff.label} ↗</a>
+            : <button type="button" className="af-tp-btn" data-variant="primary" onClick={onClose}>Done</button>
+        ) : step === 'review' ? (
           <button
             type="button"
             className="af-tp-btn"
@@ -1086,7 +1091,8 @@ export function ProposeTradeModal({
           needs to know up front that the offer stops at AllFantasy — discovering it in the
           success toast is too late to be honest about it.
         */}
-        {shadowNotice && step === 'partner' ? (
+        {isConnectedPlan && step !== 'assets' ? <p className="af-tp-notice">Compare both rosters here. Send your offer on {sourceLabel ?? 'your league platform'}.</p> : null}
+        {shadowNotice && !isConnectedPlan && step === 'partner' ? (
           <p data-testid="shadow-league-trade-notice" className="af-tp-notice">
             This proposal stays inside AllFantasy — {sourceLabel ?? 'your host platform'} is not notified.
             Use it as a plan, then send the offer in {sourceLabel ?? 'your host platform'}.
@@ -1257,15 +1263,16 @@ export function ProposeTradeModal({
                     <label><input type="checkbox" checked={blockOnly} onChange={e => setBlockOnly(e.target.checked)} /> On the Block</label>
                   </div>
                   {!multiTeam ? <div className="af-tp-pirate-roster-tabs" aria-label="Roster to show">
-                    <button type="button" aria-pressed={mobileRoster === 'mine'} onClick={() => setMobileRoster('mine')}>Your roster · {myRoster.players.length}</button>
-                    <button type="button" aria-pressed={mobileRoster === 'first'} onClick={() => setMobileRoster('first')}>Their roster · {partnerRoster.players.length}</button>
+                    <button type="button" aria-pressed={mobileRoster === 'both'} onClick={() => setMobileRoster('both')}>Both</button>
+                    <button type="button" aria-label={`Your roster · ${myRoster.players.length}`} aria-pressed={mobileRoster === 'mine'} onClick={() => setMobileRoster('mine')}>Yours · {myRoster.players.length}</button>
+                    <button type="button" aria-label={`Their roster · ${partnerRoster.players.length}`} aria-pressed={mobileRoster === 'first'} onClick={() => setMobileRoster('first')}>Theirs · {partnerRoster.players.length}</button>
                   </div> : null}
                 </div> : null}
                 <div className="af-tp-board" data-teams={participants.length} data-roster-tab={pirateTrade && !multiTeam ? mobileRoster : undefined}>
                   {rosterColumn(myRoster)}
                   {(multiTeam ? chosenPartners : [partnerRoster]).map((r, i) => rosterColumn(r, i))}
                 </div>
-                <aside className="af-tp-aside" aria-label="Trade summary">
+                <aside className="af-tp-aside" data-no-assets={pirateTrade && legs.length === 0 || undefined} aria-label="Trade summary">
                   <h3>Trade summary</h3>
                   {pirateDealBlocked && !pirateTrade?.disabled ? <p className="af-tp-hint" role="status">Remove locked assets and balance the number of protected players before continuing.</p> : null}
                   {multiTeam ? <p className="af-tp-hint">Tap your player again to send him to the next team.</p> : null}
@@ -1280,12 +1287,12 @@ export function ProposeTradeModal({
           </>
         ) : (
           <div className="af-tp-review" data-testid="propose-trade-review">
-            <label className="af-tp-row">
+            {!isConnectedPlan ? <label className="af-tp-row">
               <span>Trade expires in</span>
               <select value={expiresInHours} onChange={(e) => setExpiresInHours(Number(e.target.value))} data-testid="propose-trade-expiry">
                 {TRADE_EXPIRY_OPTIONS.map((o) => <option key={o.hours} value={o.hours}>{o.label}</option>)}
               </select>
-            </label>
+            </label> : null}
             {summary(false)}
             {/* THE grade for the deal as composed, before it is sent (2026-09-28). */}
             <div className="af-tp-grade" data-testid="composer-deal-grade-box">
@@ -1302,7 +1309,7 @@ export function ProposeTradeModal({
                 <ComposerGradeLine grade={composedGrade} partnerName={partnerRoster?.ownerName} testId="composer-deal-grade" />
               )}
             </div>
-            <label className="af-tp-row">
+            {!isConnectedPlan ? <label className="af-tp-row">
               <span>Send direct message</span>
               <input
                 type="checkbox"
@@ -1312,8 +1319,8 @@ export function ProposeTradeModal({
                 onChange={(e) => setSendDirectMessage(e.target.checked)}
                 data-testid="propose-trade-send-dm"
               />
-            </label>
-            {multiTeam ? <p className="af-tp-hint">Every manager must accept before the league reviews it. Direct messages go to two-team offers only.</p> : null}
+            </label> : null}
+            {multiTeam && !isConnectedPlan ? <p className="af-tp-hint">Every manager must accept before the league reviews it. Direct messages go to two-team offers only.</p> : null}
           </div>
         )}
       </div>

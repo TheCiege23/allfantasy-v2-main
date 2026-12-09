@@ -1948,3 +1948,6 @@
 .af-mu-more .af-md-body > .af-mu-section {
   margin: 0;
 }
+
+.af-mu-game-opponent { display: inline-flex; align-items: center; gap: 3px; min-width: 0; white-space: nowrap; }
+.af-mu-game-opponent img { display: block; flex: none; width: 16px; height: 16px; object-fit: contain; }

@@ -210,6 +210,12 @@ export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) 
           <WaiverRunClock schedule={schedule} yourTime={m.yourTime} />
         </p>
       ) : null}
+      <div className="af-wv-actions af-wv-browse-first">
+        <Link className="af-btn af-wv-browse" href={claimsHere ? `/waiver-wire?leagueId=${encodeURIComponent(data.league.id)}` : "#af-wv-available"}>
+          {copy(claimsHere ? 'Browse every available player' : 'See suggested pickups')}
+        </Link>
+        {providerClaim ? <a className="af-btn" href={providerClaim.href} target="_blank" rel="noopener noreferrer">{m.claimOn(providerClaim.platformLabel)} ↗</a> : null}
+      </div>
       <div className="af-wv-layout">
         <div className="af-wv-area-tiles">
           {/* ── Tiles ───────────────────────────────────────────────────── */}
@@ -315,6 +321,7 @@ export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) 
             and it removes itself when it cannot form an opinion rather than leaving
             an empty card above panels that work.
           */}
+          <div id="af-wv-available">
           <WaiverLineupBoard
             leagueId={data.league.id}
             faab={isFaab ? { remaining: data.budget.available ? data.budget.data.faabRemaining : null } : null}
@@ -325,6 +332,7 @@ export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) 
             }
             onPick={setPick}
           />
+          </div>
 
           {/*
             ── Waiver intelligence ──────────────────────────────────────────
@@ -343,45 +351,6 @@ export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) 
           */}
           {isFaab ? <WaiverIntel leagueId={data.league.id} surface="core" /> : null}
 
-          <div className="af-wv-actions">
-            {/*
-              The full free-agent board is a screen, not a panel — search, position and
-              status filters, roster context and a claim flow. It already exists at
-              /waiver-wire and is wired to the claim service, so this links to it
-              rather than standing up a second player browser that would drift from
-              the first.
-
-              ⚠ `leagueId`, NOT `league`. Every /core screen takes `?league=`; this
-              route reads `searchParams.get("leagueId")` and renders "No league
-              selected" for anything else. Written as `?league=` first, which sent
-              someone from a working waivers tab to an empty page.
-
-              🛑 NATIVE LEAGUES ONLY. That board reads AllFantasy's own `Roster` rows to decide who is
-              taken, and an imported league has none — so every player in the sport read as available
-              (A.J. Brown, Tom Brady, a 49ers assistant coach), every projection read 0.0, and the budget
-              fell back to a hard-coded $100 against a real $1,000 (Elimination Station 2, 2026-10-03).
-              An imported league browses on its platform: the provider handoff below IS its player list.
-            */}
-            {claimsHere ? (
-              <Link className="af-btn af-wv-browse" href={`/waiver-wire?leagueId=${encodeURIComponent(data.league.id)}`}>
-                {copy('Browse every available player')}
-              </Link>
-            ) : null}
-
-            {/*
-              An imported league's claims are made on its platform, so the screen hands over to the
-              provider's own player page rather than only saying where to go. `verifiedHandoff`, not
-              `claimLink`: it returns null unless the link lands on that league's player page — never the
-              provider's homepage, which is what the cross-league board's button used to reach. A native
-              league gets nothing here; "Browse every available player" above IS its claim flow.
-            */}
-            {providerClaim ? (
-              <a className="af-btn af-wv-browse" href={providerClaim.href} target="_blank" rel="noopener noreferrer">
-                {m.claimOn(providerClaim.platformLabel)} ↗
-              </a>
-            ) : null}
-
-          </div>
           {/*
             Where claims are made is the button above and the banner over every league tab (2026-11-14).
             The line that said it again here — "AllFantasy only reads your league" — contradicted that banner.

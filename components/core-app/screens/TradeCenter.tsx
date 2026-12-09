@@ -47,6 +47,9 @@ import { GenericTradeAnalyzer } from '@/components/core-app/screens/GenericTrade
 import { useLeagueRosters } from '@/components/core-app/screens/useLeagueRosters'
 import { TeamTradeBlock } from '@/components/core-app/screens/TeamTradeBlock'
 import { TradeCenterPanel } from '@/components/core-app/screens/TradeCenterPanel'
+import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModal'
+import { PirateTradeBlock } from '@/components/pirate/PirateTradeBlock'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { ProposeTradeFlow, ProposeTradeLaunch } from '@/components/core-app/screens/ProposeTradeFlow'
 import { useMessages } from '@/components/i18n/useMessages'
 import { tradePartnerSelectMessages } from '@/lib/core-app/messages/tradeCenterPanel'
@@ -779,6 +782,8 @@ export function TradeCenter(props: {
   pickTradeDeadline?: PickTradeDeadlineView | null
   /** Source platform id (sleeper, espn, …) — drives the platform marks. */
   platform?: string | null
+  pirate?: boolean
+  leagueSettings?: unknown
   /** Resolved league type key (redraft, dynasty, keeper, …) — scopes the asset legend. */
   leagueType?: string | null
   /**
@@ -892,7 +897,12 @@ export function TradeCenter(props: {
   /** Bumped after a send lands, so the inbox refetches what the write changed. */
   const [inboxReloadToken, setInboxReloadToken] = useState(0)
   // The guided propose flow (ProposeTradeFlow): every roster as a column, then assets, then send.
+  const [rostersOpenAtStart] = useState(
+    () => typeof window === 'undefined' || !window.matchMedia?.('(max-width: 720px)').matches,
+  )
   const [proposeOpen, setProposeOpen] = useState(false)
+  const [pirateTarget, setPirateTarget] = useState<{ playerId: string; rosterId: string | null } | null>(null)
+  const pirateNative = props.pirate && isNativePlatform(props.platform)
   /* An action in the trade center changed a trade: the inbox above re-reads too. */
   const bumpInboxReload = useCallback(() => setInboxReloadToken((n) => n + 1), [])
   const partnerSelectCopy = useMessages(tradePartnerSelectMessages)
@@ -1902,9 +1912,6 @@ export function TradeCenter(props: {
    * "Browse roster" opens the list. Read once at mount: after that the manager's toggle owns it.
    * `matchMedia` is absent under jsdom and on the server, which both read as "not a phone".
    */
-  const [rostersOpenAtStart] = useState(
-    () => typeof window === 'undefined' || !window.matchMedia?.('(max-width: 720px)').matches,
-  )
   const bothSides = giveAssets.length > 0 && getAssets.length > 0
   const analyzeLabel = busy ? 'Grading…' : result ? 'Grade again' : 'Grade with AF'
   const primary: { label: string; disabled: boolean; run: (opener: HTMLElement) => void } = bothSides
@@ -1976,7 +1983,9 @@ export function TradeCenter(props: {
             home, and renders nothing at all for a native league or an unresolved
             host — never a guessed href.
           */
-          props.sourceLink ? (
+          props.pirate ? (
+            <button type="button" className="af-btn" onClick={() => { setPirateTarget(null); setProposeOpen(true) }}>Propose a trade</button>
+          ) : props.sourceLink ? (
             <div className="af-tc-handoff">
               <SourceActionLink link={props.sourceLink} className="af-tc-handoff-link" />
             </div>
@@ -2003,7 +2012,7 @@ export function TradeCenter(props: {
       */}
 
       {/* Dynasty only: every pick you hold, by draft year; a tap puts it on your side of the deal. */}
-      {props.dynasty && props.league && myRoster ? (
+      {props.dynasty && !props.pirate && props.league && myRoster ? (
         <DynastyPickCapitalPanel
           picks={myRoster.picks ?? []}
           coverage={rosterData?.pickCoverage}
@@ -3314,12 +3323,17 @@ export function TradeCenter(props: {
             </div>
           </details>
         ) : null}
-        {props.league?.id && !props.embedded ? (
+        {props.league?.id && !props.embedded && !props.pirate ? (
           <ProposeTradeLaunch rosterData={rosterData} onOpen={() => setProposeOpen(true)} />
         ) : null}
         </MoreDetail>
       )}
-      {proposeOpen && !props.embedded && props.league?.id && rosterData?.viewerRosterId ? (
+      {proposeOpen && !props.embedded && props.league?.id && props.pirate ? (
+        <ProposeTradeModal open leagueId={props.league.id} teams={[]} platform={props.platform} leagueSettings={props.leagueSettings}
+          sport={props.sport} connectedHandoff={pirateNative ? undefined : props.sourceLink ? { href: props.sourceLink.href, label: 'Open ' + platformLabel(props.platform) } : null}
+          initialPartnerRosterId={pirateTarget?.rosterId} initialGetPlayerId={pirateTarget?.playerId}
+          onClose={() => setProposeOpen(false)} onSubmitted={bumpInboxReload} />
+      ) : proposeOpen && !props.embedded && props.league?.id && rosterData?.viewerRosterId ? (
         <ProposeTradeFlow
           leagueId={props.league.id}
           rosters={rosterData.rosters}
@@ -3348,7 +3362,9 @@ export function TradeCenter(props: {
       </div>
       {props.league?.id && !props.embedded && (
         <div className="af-tc-mstep-wrap">
-          <TeamTradeBlock key={props.league.id} leagueId={props.league.id} />
+          {pirateNative ? <PirateTradeBlock leagueId={props.league.id} sport={props.sport ?? 'NFL'} onPropose={(playerId, rosterId) => {
+            setPirateTarget({ playerId, rosterId }); setProposeOpen(true)
+          }} /> : <TeamTradeBlock key={props.league.id} leagueId={props.league.id} />}
         </div>
       )}
       {props.history ? (
