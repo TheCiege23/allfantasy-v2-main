@@ -8,6 +8,8 @@ import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AlertTriangle, Bell, RadioTower, ShieldAlert, Skull, Sparkles } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
+import { ZombieItemAwardToast } from '@/components/zombie/ZombieItemAwardToast'
+import { ZOMBIE_THEMED_BG_CLASS } from '@/lib/zombie/zombie-visual-system'
 
 type ZombiePendingSitOutResponse = {
   sitOutId: string | null
@@ -29,6 +31,7 @@ export type ZMeta = {
       horde?: number
     }
   }
+  myTeam?: { rosterId: string } | null
   myActiveItemCount?: number
   myPendingItemCount?: number
   viewerIsCommissioner?: boolean
@@ -508,9 +511,11 @@ export default function ZombieLeagueShell({
           </div>
         ) : null}
 
-        <main className="min-h-0 flex-1 overflow-y-auto bg-[linear-gradient(180deg,rgba(9,10,14,0.9),rgba(12,14,18,1))] p-4">
+        <main className={clsx(ZOMBIE_THEMED_BG_CLASS, 'min-h-0 flex-1 overflow-y-auto p-4')} data-testid="zombie-shell-main">
           {children}
         </main>
+        {/* One-time award / loot / lost-item pop-up on whichever league page the manager opens next. */}
+        {meta?.myTeam ? <ZombieItemAwardToast leagueId={leagueId} /> : null}
       </div>
     </div>
   )

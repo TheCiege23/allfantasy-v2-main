@@ -24,6 +24,8 @@ import { ZombieIntroModal } from '@/components/zombie/ZombieIntroModal'
 import { getZombieTheme } from '@/lib/zombie/zombieBackgroundThemes'
 import { ZombieRoleActions } from '@/components/zombie/ZombieRoleActions'
 import { ZombieSeasonOperations } from '@/components/zombie/ZombieSeasonOperations'
+import { ZombieItemChips } from '@/components/zombie/ZombieItemAwardToast'
+import { ZOMBIE_THEMED_BG_CLASS, zombieEventArt } from '@/lib/zombie/zombie-visual-system'
 
 const LEAGUE_SAFE_URL = 'https://www.leaguesafe.com'
 
@@ -40,6 +42,7 @@ export type TeamRow = {
   weeklyScore?: number | null
   weeklyWinnings?: number | null
   totalWinnings?: number | null
+  heldItems?: Array<{ itemType: string }>
 }
 
 export type Pack = {
@@ -54,6 +57,9 @@ export type Pack = {
     whispererIsPublic: boolean
     universeId: string | null
     status?: string | null
+    concludedAt?: string | null
+    concludeUndoUntil?: string | null
+    concludeReason?: string | null
     level?: {
       name?: string | null
       rankOrder?: number | null
@@ -104,6 +110,7 @@ export type Pack = {
   hordeSize: number
   survivorCount: number
   myTeam: TeamRow | null
+  viewerIsCommissioner?: boolean
   myActiveItemCount?: number
   myPendingItemCount?: number
   myResources?: {
@@ -275,7 +282,7 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
         kind="serum"
         data-testid="zombie-quick-serum"
       />
-      {my && z.hordeTakeoverWeek == null && <ZombieUseItem leagueId={leagueId} onChange={() => setRoleRefresh(n => n + 1)} />}
+      {my && z.hordeTakeoverWeek == null && !z.concludedAt && <ZombieUseItem leagueId={leagueId} onChange={() => setRoleRefresh(n => n + 1)} />}
       {z.experienceMode !== 'simple' && (
         <>
         <ZombieQuickAction
@@ -331,12 +338,13 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
         onClose={() => setShowIntroVideo(false)}
       />
       <LeagueClipOverlayHost leagueId={leagueId} variant="zombie" enabled={Boolean(userId)} />
+      {/* The one-time award / loot / lost-item pop-up is mounted once in ZombieLeagueShell (every league page). */}
       <div
-        className="min-h-screen transition-all duration-500"
+        data-testid="zombie-league-home"
+        className={clsx(ZOMBIE_THEMED_BG_CLASS, 'min-h-screen transition-all duration-500')}
         style={{
-          backgroundImage: backgroundTheme
-            ? `linear-gradient(135deg, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.88) 100%)`
-            : undefined,
+          // Themed CSS background (gradients + vignette + noise) with a blurred event plate behind it.
+          ['--zombie-bg-art' as string]: `url(${zombieEventArt(z.hordeTakeoverWeek != null ? 'horde_victory' : backgroundTheme ? 'ambush' : 'infection', 768)})`,
         }}
       >
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 lg:px-6">
@@ -398,6 +406,12 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
                     <p className="mt-4 text-sm text-white/70">
                       Record {my.wins}-{my.losses} with {my.pointsFor.toFixed(1)} season points.
                     </p>
+                    {my.heldItems?.length ? (
+                      <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="zombie-my-items">
+                        <ZombieItemChips items={my.heldItems} size="md" />
+                        {z.hordeTakeoverWeek == null && !z.concludedAt ? <ZombieUseItem leagueId={leagueId} onChange={() => setRoleRefresh(n => n + 1)} /> : null}
+                      </div>
+                    ) : null}
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
                       <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-3">
                         <p className="text-[11px] uppercase tracking-[0.18em] text-white/45">Serums</p>
@@ -510,6 +524,7 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
                         <div className="min-w-0 flex-1 basis-40">
                           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/35">Hot seat {index + 1}</p>
                           <p className="truncate text-sm font-semibold text-white">{teamName(team)}</p>
+                          {team.heldItems?.length ? <ZombieItemChips items={team.heldItems} /> : null}
                         </div>
                         <ZombieStatusBadge status={team.status} dangerLevel={toDangerLevel(team.riskScore)} />
                       </div>
@@ -581,6 +596,7 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
                         <div className="min-w-0">
                           <p className="text-[11px] uppercase tracking-[0.18em] text-white/35">Performer {index + 1}</p>
                           <p className="truncate text-sm font-semibold text-white">{teamName(team)}</p>
+                          {team.heldItems?.length ? <ZombieItemChips items={team.heldItems} /> : null}
                         </div>
                         <ZombieStatusBadge status={team.status} />
                       </div>

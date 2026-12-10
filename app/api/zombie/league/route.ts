@@ -217,6 +217,18 @@ export async function GET(req: Request) {
   })
   const myTeam = roster ? (z.teams.find((t) => t.rosterId === roster.id) ?? null) : null
 
+  // Held items for every team: item chips on standings / home / matchup cards (Ser./Weap. column is public in the tracker).
+  const heldRows = await prisma.zombieTeamItem
+    .findMany({ where: { zombieLeagueId: z.id, isUsed: false, isExpired: false }, select: { teamStatusId: true, itemType: true } })
+    .catch(() => [] as Array<{ teamStatusId: string; itemType: string }>)
+  const heldByTeam = new Map<string, Array<{ itemType: string }>>()
+  for (const row of heldRows ?? []) {
+    const list = heldByTeam.get(row.teamStatusId) ?? []
+    list.push({ itemType: row.itemType })
+    heldByTeam.set(row.teamStatusId, list)
+  }
+  const withItems = <T extends { id: string }>(t: T) => ({ ...t, heldItems: heldByTeam.get(t.id) ?? [] })
+
   let myActiveItemCount = 0
   let myPendingItemCount = 0
   let mySerumCount = 0
@@ -317,7 +329,7 @@ export async function GET(req: Request) {
   return NextResponse.json({
     league: {
       ...z,
-      teams: z.teams.map(team),
+      teams: z.teams.map((t) => team(withItems(t))),
       whispererRecord: viewer.canSee || z.whispererRecord?.userId === viewerUserId
         ? await withWhispererDisplayName(z.whispererRecord)
         : redactWhispererRecord(z.whispererRecord),
@@ -344,8 +356,8 @@ export async function GET(req: Request) {
         : null,
       config,
       latestResolution,
-      topPerformers: topPerformers.map(team),
-      dangerZone: dangerZone.map(team),
+      topPerformers: topPerformers.map((t) => team(withItems(t))),
+      dangerZone: dangerZone.map((t) => team(withItems(t))),
       recentInfections: recentInfections.map(event),
       recentBashings: recentBashings.map(event),
       recentMaulings: recentMaulings.map(event),
@@ -353,7 +365,7 @@ export async function GET(req: Request) {
     winCards,
     hordeSize: horde,
     survivorCount: surv,
-    myTeam: myTeam?.status === 'Whisperer' ? myTeam : (myTeam ? team(myTeam) : myTeam),
+    myTeam: myTeam ? (myTeam.status === 'Whisperer' ? withItems(myTeam) : team(withItems(myTeam))) : myTeam,
     myActiveItemCount,
     myPendingItemCount,
     myResources: {

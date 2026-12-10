@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { type ComponentProps, useCallback, useEffect, useRef, useState } from 'react'
 import { BetaItemControls } from '@/app/zombie/components/chimmy/BetaItemControls'
+import { zombieItemArt } from '@/lib/zombie/zombie-visual-system'
 
 type Inventory = ComponentProps<typeof BetaItemControls>['data'] & { itemPolicy?: string; hordeTakeoverWeek?: number | null }
 
@@ -27,9 +28,9 @@ export function ZombieUseItem({ leagueId, onChange }: { leagueId: string; onChan
       setInventory(null); setError(false); setOpen(true); dialog.current?.showModal()
     }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/zombie/art/serum.svg" alt="" aria-hidden width={20} height={20} className="h-5 w-5" />Use item
+      <img src={zombieItemArt('serum', 64)} alt="" aria-hidden width={20} height={20} className="h-5 w-5" />Use item
     </button>
-    <dialog ref={dialog} aria-label="Use item" onClose={() => setOpen(false)} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-[38rem] overflow-auto rounded-2xl border border-lime-200/30 bg-[#111822] p-4 text-white backdrop:bg-black/75">
+    <dialog ref={dialog} aria-label="Use item" onClose={() => setOpen(false)} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-[38rem] overflow-auto rounded-2xl max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none border border-lime-200/30 bg-[#111822] p-4 text-white backdrop:bg-black/75">
       <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-xl font-bold">Use item</h2><form method="dialog"><button className="min-h-11 rounded-lg border border-white/20 px-3">Close</button></form></div>
       {error ? <p role="alert">Could not load items. <button className="min-h-11 underline" onClick={refresh}>Retry</button></p>
       : !inventory ? <p role="status">Loading your items…</p>

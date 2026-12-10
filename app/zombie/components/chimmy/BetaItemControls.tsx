@@ -2,7 +2,7 @@
 import { type ReactNode, useState } from 'react'
 import { useZombieDmCommand } from './useZombieDmCommand'
 import { betaItemBonus, readyItem, WEAPON_POINTS, WEAPON_SCORE_BANDS, type BetaItem, type ItemBonus } from '@/lib/zombie/beta2025Items'
-import { zombieItemKindClasses, type ZombieItemKind } from '@/lib/zombie/zombie-visual-system'
+import { zombieItemArt, zombieItemKindClasses, type ZombieItemKind } from '@/lib/zombie/zombie-visual-system'
 
 type Inventory = {
   appliedItemBonus?: ItemBonus | null; items: Array<BetaItem & { itemLabel: string }>; teamStatus: string; week: number
@@ -12,12 +12,12 @@ type Inventory = {
 }
 
 const ITEM_ART: Record<string, { src: string; name: string; kind: ZombieItemKind }> = {
-  serum: { src: '/zombie/art/serum.svg', name: 'Serum', kind: 'serum' },
-  weapon_knife: { src: '/zombie/art/weapon-knife.svg', name: 'Knife', kind: 'weapon' },
-  weapon_axe: { src: '/zombie/art/weapon-axe.svg', name: 'Axe', kind: 'weapon' },
-  weapon_bow: { src: '/zombie/art/weapon-bow.svg', name: 'Bow', kind: 'weapon' },
-  weapon_gun: { src: '/zombie/art/weapon-gun.svg', name: 'Gun', kind: 'weapon' },
-  weapon_bomb: { src: '/zombie/art/weapon-bomb.svg', name: 'Bomb', kind: 'bomb' },
+  serum: { src: zombieItemArt('serum', 128), name: 'Serum', kind: 'serum' },
+  weapon_knife: { src: zombieItemArt('weapon_knife', 128), name: 'Knife', kind: 'weapon' },
+  weapon_axe: { src: zombieItemArt('weapon_axe', 128), name: 'Axe', kind: 'weapon' },
+  weapon_bow: { src: zombieItemArt('weapon_bow', 128), name: 'Bow', kind: 'weapon' },
+  weapon_gun: { src: zombieItemArt('weapon_gun', 128), name: 'Gun', kind: 'weapon' },
+  weapon_bomb: { src: zombieItemArt('weapon_bomb', 128), name: 'Bomb', kind: 'bomb' },
 }
 const fmt = (n: number) => Number.isInteger(n) ? String(n) : n.toFixed(n < 10 ? 2 : 1).replace(/\.?0+$/, '')
 
