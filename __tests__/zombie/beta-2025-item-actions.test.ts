@@ -40,7 +40,7 @@ vi.mock('@/lib/prisma', () => {
   h.tx = db
   return { prisma: db }
 })
-import { assertLastStarterWindow, processBetaItemUse, loadBetaItemScoreReceipt } from '@/lib/zombie/beta2025ItemService'
+import { assertLastStarterWindow, lastStarterDeadline, processBetaItemUse, loadBetaItemScoreReceipt } from '@/lib/zombie/beta2025ItemService'
 import { reviveBetaTeamInTransaction } from '@/lib/zombie/beta2025ItemSettlement'
 const serum = (id: string) => ({ id, teamStatusId: 'T', itemType: 'serum', isUsed: false, isExpired: false, activationState: 'ready' })
 beforeEach(() => {
@@ -83,6 +83,13 @@ describe('last-starter timing', () => {
   it('locks at the exact last starter kickoff', async () => { h.starts.set('LATE', new Date(Date.now())); await expect(assertLastStarterWindow(h.tx, { leagueId: 'L', userId: 'u', week: 4 })).rejects.toThrow('last starter') })
   it('a bench player cannot extend the window', async () => { h.players[1].slotType = 'BENCH'; await expect(assertLastStarterWindow(h.tx, { leagueId: 'L', userId: 'u', week: 4 })).rejects.toThrow('last starter') })
   it('a bye cannot extend the window', async () => { h.players[1].byeWeek = 4; await expect(assertLastStarterWindow(h.tx, { leagueId: 'L', userId: 'u', week: 4 })).rejects.toThrow('last starter') })
+  it('uses a verified NFL bye when the imported starter has no bye field', async () => {
+    h.players[1].team = 'DAL'
+    h.tx.$queryRaw.mockResolvedValueOnce([{ team: 'Dallas Cowboys', bye: 4 }])
+    const deadline = await lastStarterDeadline(h.tx, 'RR', 2026, 4, 'NFL')
+    expect(deadline).toEqual(h.starts.get('EARLY'))
+    expect(h.tx.$queryRaw.mock.calls[0].at(-1)).toBe(true)
+  })
   it('unknown schedule data holds the action', async () => { h.starts.delete('LATE'); await expect(assertLastStarterWindow(h.tx, { leagueId: 'L', userId: 'u', week: 4 })).rejects.toThrow('unavailable') })
   it('client-selected old weeks cannot reopen the window', async () => { await expect(assertLastStarterWindow(h.tx, { leagueId: 'L', userId: 'u', week: 3 })).rejects.toThrow('active') })
 })

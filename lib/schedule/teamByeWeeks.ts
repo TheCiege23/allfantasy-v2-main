@@ -1,5 +1,7 @@
 import 'server-only'
 
+import type { Prisma } from '@prisma/client'
+
 import { prisma } from '@/lib/prisma'
 import { getAllCanonicalTeams, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 
@@ -29,6 +31,7 @@ import { getAllCanonicalTeams, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 export async function resolveTeamByeWeeks(
   sport: string,
   season: number | null | undefined,
+  options: { db?: Pick<Prisma.TransactionClient, '$queryRaw'>; requireCompleteNflSeason?: boolean } = {},
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>()
   /*
@@ -50,7 +53,7 @@ export async function resolveTeamByeWeeks(
    * turns 32 teams into 65, makes 33 of them ambiguous, and drags in a stale "St. Louis Rams" row
    * with a gap in all 18 weeks.
    */
-  const rows = await prisma.$queryRaw<Array<{ team: string; bye: number }>>`
+  const rows = await (options.db ?? prisma).$queryRaw<Array<{ team: string; bye: number }>>`
     WITH wk AS (
       SELECT DISTINCT week FROM "SportsGame"
       WHERE sport = ${sport} AND season = ${yr} AND week > 0
@@ -84,7 +87,7 @@ export async function resolveTeamByeWeeks(
      * a "first gap" would then be a guess presented as a fact — on a screen where a manager plans
      * around it. Same rule as scheduleBye.ts: ambiguous stays absent.
      */
-    HAVING count(*) = 1
+    HAVING count(*) = 1 AND (NOT ${options.requireCompleteNflSeason ?? false} OR (SELECT count(*) FROM wk WHERE week BETWEEN 1 AND 18) = 18)
   `.catch(() => [] as Array<{ team: string; bye: number }>)
 
   const canonical = new Set(getAllCanonicalTeams().map((t) => t.abbrev))

@@ -4,6 +4,7 @@ import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { buildWeekKickoffMap, lockTeamLookupKeys } from '@/lib/redraft/lineupLock'
 import { loadWeekLineups, weekSlotType } from '@/lib/redraft/weekLineupSlots'
 import { resolveCurrentLockTeams } from '@/lib/redraft/lineupLockCurrentTeam'
+import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { betaItemBonus, itemRole, readyItem, serumQuantity, type ItemScoreReceipt } from './beta2025Items'
 import { isZombiePolicySport, normalizeZombieSport } from './zombieItemPolicy'
 
@@ -52,12 +53,17 @@ export async function lastStarterDeadline(tx: Db, rosterId: string, season: numb
   if (!starters.length) return null
   const kickoffs = await buildWeekKickoffMap(tx as never, { sport, season: season, week: week })
   const currentTeams = await resolveCurrentLockTeams(tx as never, { sport, platform: 'allfantasy', playerIds: starters.map(p => p.playerId) })
+  let nflByes: Map<string, number> | undefined
   const starts: Date[] = []
   for (const p of starters) {
     if (p.byeWeek === week) continue
     const club = currentTeams.has(p.playerId) ? currentTeams.get(p.playerId) : p.team
     const start = lockTeamLookupKeys(sport, club).map(k => kickoffs.byTeam.get(k)).find(Boolean)
     if (!start) {
+      if (sport === 'NFL' && club) {
+        nflByes ??= await resolveTeamByeWeeks(sport, season, { db: tx, requireCompleteNflSeason: true })
+        if (byeForTeam(nflByes, club) === week) continue
+      }
       // NFL: every starter must have a verified kickoff. Daily sports: a team with no game in the
       // period is an off-week (like a bye), unless the whole slate is missing.
       if (sport === 'NFL' || kickoffs.byTeam.size === 0) throw new Error('A starter game time is unavailable. Item use is held until the schedule is verified.')
