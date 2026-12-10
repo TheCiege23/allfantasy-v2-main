@@ -34,3 +34,9 @@ export function shouldApplyIncomingView(
 export function shouldMirrorActiveView(activeTab: string, pendingIncomingTab: string | null): boolean {
   return pendingIncomingTab == null || activeTab === pendingIncomingTab
 }
+
+/** Resolve the public My Team aliases against the current format's actual navigation. */
+export function resolveTeamViewTab(preferred: string, availableTabs: ReadonlySet<string>): string {
+  if (availableTabs.has(preferred)) return preferred
+  return ['team', 'roster', 'squad'].find(tab => availableTabs.has(tab)) ?? preferred
+}

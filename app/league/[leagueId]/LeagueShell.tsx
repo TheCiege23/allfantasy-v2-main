@@ -36,7 +36,7 @@ import { normalizeOpenChatQueryParam } from '@/lib/dashboard/open-chat-query'
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { fetchRedraftSeason, type RedraftSeasonClient } from '@/lib/redraft/client'
 import { readChosenPlayoffStartWeek } from '@/lib/playoff-settings/resolvePlayoffStartWeek'
-import { shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'
+import { resolveTeamViewTab, shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'
 import { LeagueLiveStrip } from '@/components/sports/LeagueLiveStrip'
 import { LeagueStoryCard } from '@/components/sports/LeagueStoryCard'
 import { createPortal } from 'react-dom'
@@ -1130,6 +1130,7 @@ export function LeagueShell({
     if (target === 'settings' && nflRedraftCore && !nativeWorkspace) return
 
     const ids = new Set(tabDefs.map((t) => t.id))
+    if (key === 'team' || key === 'roster' || key === 'squad') target = resolveTeamViewTab(target, ids)
     /*
      * ⚠ WAIVERS GOES TO THE WAIVERS TAB WHERE ONE EXISTS. dc41cea0f (2026-06-23) mapped
      * `?view=waivers` to Players when it removed a Waivers tab; aed9b1977 (2026-07-02) put a Waivers
