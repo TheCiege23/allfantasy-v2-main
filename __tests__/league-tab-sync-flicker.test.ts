@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'
+import { resolveTeamViewTab, shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'
 
 /**
  * Regression for the Draft/League flicker.
@@ -134,11 +134,19 @@ describe('Draft/League flicker — tab/URL sync state machine', () => {
   })
 })
 
+describe('My Team aliases', () => {
+  it('resolves the Team link for a converted native league that has team instead of roster', () => {
+    expect(resolveTeamViewTab('roster', new Set(['matchup', 'team', 'standings']))).toBe('team')
+    expect(resolveTeamViewTab('team', new Set(['matchup', 'roster', 'standings']))).toBe('roster')
+    expect(resolveTeamViewTab('squad', new Set(['fixtures', 'squad', 'table']))).toBe('squad')
+  })
+})
+
 describe('LeagueShell wiring (source contract)', () => {
   const shell = readFileSync(resolve(__dirname, '..', 'app/league/[leagueId]/LeagueShell.tsx'), 'utf8')
 
   it('imports and uses the echo guard, and records the synced view', () => {
-    expect(shell).toContain("import { shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'")
+    expect(shell).toContain("import { resolveTeamViewTab, shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'")
     expect(shell).toContain('lastSyncedViewRef')
     expect(shell).toContain('lastSyncedViewRef.current = activeTab')
     expect(shell).toMatch(/if \(!shouldApplyIncomingView\(key, lastSyncedViewRef\.current\)\) return/)
