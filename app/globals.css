@@ -3614,3 +3614,50 @@ html[data-mode="light"] {
   --idp-panel: #ffffff;
   --idp-border: rgba(2, 6, 23, 0.1);
 }
+
+/* Zombie themed page background (mobile + desktop). Pure CSS: gradients, vignette, subtle noise.
+   Optional event art: set --zombie-bg-art: url(/zombie/art/v2/event_infection-768.webp) on the element. */
+.zombie-themed-bg {
+  position: relative;
+  isolation: isolate;
+  background-color: #0b0a12;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% 0%, rgba(124, 58, 237, 0.28), transparent 60%),
+    radial-gradient(ellipse 70% 45% at 90% 10%, rgba(74, 222, 128, 0.14), transparent 60%),
+    radial-gradient(ellipse 60% 40% at 50% 100%, rgba(234, 88, 12, 0.12), transparent 65%),
+    linear-gradient(180deg, #12101c 0%, #0b0a12 55%, #07070b 100%);
+}
+.zombie-themed-bg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-image: var(--zombie-bg-art, none);
+  background-size: cover;
+  background-position: center top;
+  filter: blur(18px) brightness(0.28) saturate(1.2);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.zombie-themed-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.65) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.05'/%3E%3C/svg%3E");
+}
+@media (min-width: 1024px) {
+  .zombie-themed-bg {
+    background-image:
+      radial-gradient(ellipse 50% 45% at 10% 0%, rgba(124, 58, 237, 0.3), transparent 60%),
+      radial-gradient(ellipse 45% 40% at 95% 5%, rgba(74, 222, 128, 0.16), transparent 60%),
+      radial-gradient(ellipse 50% 35% at 50% 100%, rgba(234, 88, 12, 0.12), transparent 65%),
+      linear-gradient(180deg, #12101c 0%, #0b0a12 55%, #07070b 100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zombie-themed-bg::before { filter: brightness(0.28); }
+}

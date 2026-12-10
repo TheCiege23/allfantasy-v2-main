@@ -472,7 +472,8 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
                   </ZombieGlassPanel>
                 ) : null}
 
-                <ZombieGlassPanel title="Winnings pulse" eyebrow="Economy" icon={<Trophy className="h-4 w-4 text-amber-200" />} variant="reward">
+                {/* Free leagues never show money (2026-12 decision): winnings only when the commissioner marks the league paid. */}
+                {z.isPaid ? <ZombieGlassPanel title="Winnings pulse" eyebrow="Economy" icon={<Trophy className="h-4 w-4 text-amber-200" />} variant="reward">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-2xl border border-amber-500/20 bg-amber-500/8 px-3 py-2">
                       <p className="text-[11px] uppercase tracking-[0.18em] text-white/45">Week paid out</p>
@@ -483,7 +484,7 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
                       <p className="mt-1 text-lg font-black text-white">${winnings.season.toFixed(0)}</p>
                     </div>
                   </div>
-                </ZombieGlassPanel>
+                </ZombieGlassPanel> : null}
               </div>
             </div>
 

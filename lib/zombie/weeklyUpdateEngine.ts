@@ -1,4 +1,5 @@
-import type { OutbreakReport } from './outbreakReport'
+import { removeFinancialReportCopy, stripMoneyLines, type OutbreakReport } from './outbreakReport'
+import { WEAPON_LABELS } from './beta2025Items'
 import { pinOutbreakReport } from './outbreakReportPin'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
@@ -241,6 +242,47 @@ At risk of relegation: ${relegate.join(', ') || '—'}
 Current tier rank: (see universe hub)`
   }
 
+  // ── v2 Outbreak Report details: top scorer, weapons, steals, ambush note, horde status ──
+  const teamName = (rosterId: string) => {
+    const t = z.teams.find(team => team.rosterId === rosterId)
+    return t?.fantasyTeamName?.trim() || t?.displayName?.trim() || 'A team'
+  }
+  const resolutionRow = await prisma.zombieWeeklyResolution.findUnique({
+    where: { zombieLeagueId_week: { zombieLeagueId: z.id, week } },
+  }).catch(() => null)
+  const itemEvents = readItemEvents(resolutionRow?.itemEvents)
+  const weaponLines = itemEvents.awards.filter(a => a.itemType.startsWith('weapon_'))
+    .map(a => `${teamName(a.rosterId)} earned ${WEAPON_LABELS[a.itemType] ?? 'a weapon'}`)
+  const stealLines = itemEvents.transfers.map(t => `${teamName(t.toRosterId)} took an item from ${teamName(t.fromRosterId)}`)
+  const highScoreSerum = itemEvents.awards.find(a => a.reason === 'weekly_high_score')
+  let topScorer: OutbreakReport['topScorer']
+  const weekSeason = await prisma.redraftSeason.findFirst({ where: { leagueId, season: z.season } }).catch(() => null)
+  if (weekSeason) {
+    const played = await prisma.redraftMatchup.findMany({ where: { seasonId: weekSeason.id, week } }).catch(() => [])
+    let best: { rosterId: string; score: number } | null = null
+    for (const m of played ?? []) {
+      for (const [rid, score] of [[m.homeRosterId, m.homeScore], [m.awayRosterId, m.awayScore]] as const) {
+        if (rid && typeof score === 'number' && (!best || score > best.score)) best = { rosterId: rid, score }
+      }
+    }
+    if (best && best.score > 0) {
+      const owner = await redraftOwnerStatus(leagueId, best.rosterId)
+      if (owner) topScorer = { name: await nameForUser(owner.userId), points: Math.round(best.score * 100) / 100, serum: Boolean(highScoreSerum) }
+    }
+  }
+  if (!topScorer && highScoreSerum) topScorer = { name: teamName(highScoreSerum.rosterId), points: 0, serum: true }
+  const ambushNote = ambushes.length
+    ? (z.whispererIsPublic ? `The Whisperer played ${ambushSummary}.` : 'The Whisperer struck from the shadows this week.')
+    : undefined
+  const hordeStatus: NonNullable<OutbreakReport['horde']> = {
+    status: z.hordeTakeoverWeek != null ? 'takeover' : survivorCount === 0 && hordeSize > 0 ? 'takeover' : newInf.length ? 'spreading' : 'contained',
+    takeoverWeek: z.hordeTakeoverWeek ?? null,
+  }
+  const nextWeekLine = hordeStatus.status === 'takeover'
+    ? 'Outbreak complete — regular matchups continue, no serums are awarded.'
+    : danger.length ? `${danger.length} Survivor${danger.length === 1 ? '' : 's'} on the Chompin’ Block in Week ${week + 1}.`
+      : `Week ${week + 1}: no Survivor faces the Horde.`
+
   const prevRes = await prisma.zombieWeeklyResolution.findFirst({
     where: { zombieLeagueId: z.id, week: week - 1 },
   })
@@ -269,8 +311,33 @@ Questions? Tag @Chimmy in chat.
       roster: [...whispererLines, ...survLines, ...zombieLines],
       extras: [z.hordeTakeoverWeek != null ? 'The Horde took over in Week ' + z.hordeTakeoverWeek + '. Regular matchups continue.' : null, sectionUniverseMovement].filter((line): line is string => Boolean(line)),
       ...(sectionMoney ? { prize: sectionMoney } : {}),
+      leagueName, sport: String(z.sport ?? '').slice(0, 16) || undefined, ...(tierLabel ? { tier: tierLabel } : {}),
+      ...(topScorer ? { topScorer } : {}), weapons: weaponLines, steals: stealLines,
+      ...(ambushNote ? { ambush: ambushNote } : {}), horde: hordeStatus, nextWeek: nextWeekLine,
     },
     meta: { hordeSize, prevHordeSize: prevHorde, week, leagueName, experienceMode: z.experienceMode === 'simple' ? 'simple' : 'enhanced' },
+  }
+}
+
+type ItemEventsReceipt = {
+  awards: Array<{ rosterId: string; itemType: string; reason: string }>
+  transfers: Array<{ itemId: string; fromRosterId: string; toRosterId: string }>
+}
+
+/** The settlement receipt `settleBetaItems` stores on the week's resolution; anything else reads empty. */
+export function readItemEvents(value: unknown): ItemEventsReceipt {
+  const v = (value && typeof value === 'object' ? value : {}) as Partial<ItemEventsReceipt>
+  return {
+    awards: Array.isArray(v.awards) ? v.awards.filter(a => a && typeof a.rosterId === 'string' && typeof a.itemType === 'string') : [],
+    transfers: Array.isArray(v.transfers) ? v.transfers.filter(t => t && typeof t.fromRosterId === 'string' && typeof t.toRosterId === 'string') : [],
+  }
+}
+
+/** Free leagues: every money line leaves the report, not just the prize section. */
+export function freeLeagueReport(report: OutbreakReport): OutbreakReport {
+  return {
+    ...report, prize: undefined,
+    extras: stripMoneyLines(report.extras), items: stripMoneyLines(report.items), roster: stripMoneyLines(report.roster),
   }
 }
 
@@ -344,8 +411,8 @@ export async function postWeeklyUpdate(leagueId: string, week: number, draft: Zo
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (!z) throw new Error('Zombie league not found')
   if (z.correctionHoldFromWeek != null) throw new Error('Weekly reports are held during reviewed stat-correction recovery.')
-  const body = composeWeeklyUpdateBody(z.isPaid ? draft : { ...draft, sectionMoney: undefined })
-  const report = draft.report && !z.isPaid ? { ...draft.report, prize: undefined } : draft.report
+  const body = z.isPaid ? composeWeeklyUpdateBody(draft) : removeFinancialReportCopy(composeWeeklyUpdateBody({ ...draft, sectionMoney: undefined }))
+  const report = draft.report && !z.isPaid ? freeLeagueReport(draft.report) : draft.report
   const key = `zombie-weekly:${z.id}:${week}`
   const existing = await prisma.zombieAnnouncement.findUnique({ where: { idempotencyKey: key } })
   if (existing?.isPosted) return
@@ -367,8 +434,9 @@ export async function postWeeklyUpdate(leagueId: string, week: number, draft: Zo
       },
       update: { content: body },
     })
-    if (z.weeklyUpdateApproval && !existing) {
-      await notifyCommissioner(leagueId, 'weekly_resolution_complete', 'Weekly update ready', `Week ${week} update is ready to review and post.`, {
+    // Auto-post off without approval used to drop the report silently; it is now a draft the commissioner is told about.
+    if (!existing) {
+      await notifyCommissioner(leagueId, 'weekly_resolution_complete', 'Weekly update ready', `Week ${week} Outbreak Report is ready to review and post.`, {
         week, relatedEventId: ann.id, relatedEventType: 'ZombieAnnouncement', requiresAction: true,
       })
     }
@@ -404,6 +472,8 @@ export async function postWeeklyUpdate(leagueId: string, week: number, draft: Zo
     await tx.zombieAnnouncement.update({ where: { id: ann.id }, data: { isPosted: true, postedAt: new Date() } })
   })
 
+  if (z.universeId) await postUniverseWeeklySummary(z.universeId, week).catch(() => {})
+
   if (draft.meta.hordeSize - draft.meta.prevHordeSize >= 2) {
     const surv = await prisma.zombieLeagueTeam.count({ where: { leagueId, status: 'Survivor' } })
     const primaryUserId = z.commissionerId ??
@@ -418,7 +488,7 @@ export async function postWeeklyUpdate(leagueId: string, week: number, draft: Zo
 export async function scheduleWeeklyUpdate(leagueId: string): Promise<void> {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (z?.correctionHoldFromWeek != null) return
-  if (!z || (!z.weeklyUpdateAutoPost && !z.weeklyUpdateApproval)) return
+  if (!z) return
 
   /*
    * 🛑 THE LATEST RESOLVED WEEK, NOT `currentWeek`. Resolution advances `currentWeek` to the week it
@@ -432,7 +502,6 @@ export async function scheduleWeeklyUpdate(leagueId: string): Promise<void> {
   })
   if (!latest) return
   const week = latest.week
-  if (!z.weeklyUpdateAutoPost && !z.weeklyUpdateApproval) return
 
   const dup = await prisma.zombieAnnouncement.findFirst({
     where: { zombieLeagueId: z.id, week, type: 'weekly_update', isPosted: true },
@@ -450,8 +519,7 @@ export async function tryPostWeeklyUpdateAfterResolution(
   zombieLeagueId: string,
 ): Promise<void> {
   const z = await prisma.zombieLeague.findUnique({ where: { id: zombieLeagueId } })
-  if (!z || (!z.weeklyUpdateAutoPost && !z.weeklyUpdateApproval)) return
-  if (z.correctionHoldFromWeek != null) return
+  if (!z || z.correctionHoldFromWeek != null) return
   const result = await getResolutionForWeek(zombieLeagueId, week)
   if (result?.status !== 'complete' || result.requiresStatCorrection) return
 
@@ -462,4 +530,34 @@ export async function tryPostWeeklyUpdateAfterResolution(
 
   const draft = await buildWeeklyUpdate(leagueId, week)
   await postWeeklyUpdate(leagueId, week, draft)
+}
+
+/**
+ * One universe-level line per league for the universe hub, written once per universe and week
+ * (idempotency key) and refreshed as each league's report lands. Never mentions money.
+ */
+export async function postUniverseWeeklySummary(universeId: string, week: number): Promise<void> {
+  const leagues = await prisma.zombieLeague.findMany({
+    where: { universeId },
+    include: { teams: { select: { status: true } }, level: true },
+  })
+  if (!leagues?.length) return
+  const lines = leagues.map(l => {
+    const survivors = l.teams.filter(t => t.status === 'Survivor' || t.status.toLowerCase().includes('revived')).length
+    const zombies = l.teams.filter(t => t.status === 'Zombie').length
+    const ended = l.hordeTakeoverWeek != null || l.status === 'outbreak_complete' || l.status === 'concluded'
+    return `${l.level?.tierLabel ?? l.level?.name ?? 'League'} · ${l.name}: ${survivors} Survivors / ${zombies} Zombies${ended ? ' · Outbreak complete' : ''}`
+  })
+  const survivorsTotal = leagues.reduce((n, l) => n + l.teams.filter(t => t.status === 'Survivor' || t.status.toLowerCase().includes('revived')).length, 0)
+  const zombiesTotal = leagues.reduce((n, l) => n + l.teams.filter(t => t.status === 'Zombie').length, 0)
+  const content = [`🌍 Universe Outbreak Report — Week ${week}`, `${survivorsTotal} Survivors vs ${zombiesTotal} Zombies across ${leagues.length} leagues`, ...lines].join('\n')
+  const season = leagues[0]?.season ?? new Date().getFullYear()
+  const key = `zombie-universe-weekly:${universeId}:${season}:${week}`
+  const anchor = leagues[0]!
+  await prisma.zombieAnnouncement.upsert({
+    where: { idempotencyKey: key },
+    create: { zombieLeagueId: anchor.id, universeId, week, type: 'universe_weekly_summary', title: `Week ${week} — Universe Outbreak Report`,
+      content, isPublic: true, isPosted: true, postedAt: new Date(), idempotencyKey: key },
+    update: { content },
+  })
 }
