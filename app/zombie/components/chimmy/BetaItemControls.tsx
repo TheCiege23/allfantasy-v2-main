@@ -29,14 +29,14 @@ export function weaponBandText(scale = 1): string {
 function Row({ type, title, effect, status, children }: { type: string; title: string; effect: string; status?: string; children?: ReactNode }) {
   const art = ITEM_ART[type] ?? ITEM_ART.serum!
   const tone = zombieItemKindClasses(art.kind)
-  return <li className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ring-1 ${tone.bg} ${tone.ring}`}>
+  return <li className={`grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-xl border p-3 ring-1 sm:flex sm:gap-3 ${tone.bg} ${tone.ring}`}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <img src={art.src} alt="" aria-hidden width={40} height={40} className="h-10 w-10 shrink-0" />
     <div className="min-w-0 flex-1">
       <p className={`truncate font-semibold ${tone.text}`}>{title}</p>
       <p className="text-xs text-white/65"><strong className="text-white">{effect}</strong>{status ? ` · ${status}` : ''}</p>
     </div>
-    {children}
+    {children && <div className="col-start-2 min-w-0 sm:shrink-0">{children}</div>}
   </li>
 }
 
