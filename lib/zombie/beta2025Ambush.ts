@@ -7,6 +7,7 @@ import { loadWeekLineups, weekSlotType } from '@/lib/redraft/weekLineupSlots'
 import { lockItemLeague, refreshItemScores } from './beta2025ItemService'
 import { combatTransaction } from './beta2025CombatTransaction'
 import { planBetaAmbush, type AmbushPair } from './beta2025CombatPolicy'
+import { ambushRole, formatAmbushAnnouncement, namedPairs, type AmbushTeamLabel } from './ambushSchedule'
 
 type Tx = Prisma.TransactionClient
 const fingerprint = (week: number, matches: Array<{ id: string; homeRosterId: string; awayRosterId: string | null }>) =>
@@ -58,18 +59,37 @@ async function context(tx: Tx, leagueId: string, userId: string) {
   return { z, record, matches }
 }
 
+/** Team names and Zombie roles keyed by season roster id (matchups use season roster ids). */
+async function teamLabels(tx: Tx, leagueId: string, seasonRosterIds: string[]): Promise<Map<string, AmbushTeamLabel>> {
+  const rosters = await tx.redraftRoster.findMany({ where: { id: { in: seasonRosterIds } }, select: { id: true, teamName: true, ownerId: true } })
+  const owners = rosters.map(r => r.ownerId).filter((id): id is string => Boolean(id))
+  const native = owners.length ? await tx.roster.findMany({ where: { leagueId, platformUserId: { in: owners } }, select: { id: true, platformUserId: true } }) : []
+  const teams = native.length ? await tx.zombieLeagueTeam.findMany({ where: { leagueId, rosterId: { in: native.map(r => r.id) } }, select: { rosterId: true, status: true } }) : []
+  const statusByOwner = new Map(native.map(r => [r.platformUserId, teams.find(t => t.rosterId === r.id)?.status]))
+  return new Map(rosters.map(r => [r.id, { name: r.teamName || 'Team', role: ambushRole(r.ownerId ? statusByOwner.get(r.ownerId) : null) }]))
+}
+
 export async function previewBetaAmbush(leagueId: string, userId: string) {
   return combatTransaction(async tx => {
     await lockItemLeague(tx, leagueId)
     const { z, record, matches } = await context(tx, leagueId, userId)
     const locked = await lockedRosters(tx, matches.flatMap(m => [m.homeRosterId, m.awayRosterId!]), z.season, z.currentWeek)
     includeScoredLocks(matches, locked)
-    const rosters = await tx.redraftRoster.findMany({ where: { id: { in: matches.flatMap(m => [m.homeRosterId, m.awayRosterId!]) } }, select: { id: true, teamName: true } })
+    const labels = await teamLabels(tx, leagueId, matches.flatMap(m => [m.homeRosterId, m.awayRosterId!]))
     return { week: z.currentWeek, previewHash: fingerprint(z.currentWeek, matches), remaining: record.ambushesRemaining,
       matches: matches.map(m => ({ id: m.id, homeRosterId: m.homeRosterId, awayRosterId: m.awayRosterId!,
-        homeName: rosters.find(r => r.id === m.homeRosterId)?.teamName || 'Team', awayName: rosters.find(r => r.id === m.awayRosterId)?.teamName || 'Team',
+        homeName: labels.get(m.homeRosterId)?.name ?? 'Team', awayName: labels.get(m.awayRosterId!)?.name ?? 'Team',
+        homeRole: labels.get(m.homeRosterId)?.role ?? null, awayRole: labels.get(m.awayRosterId!)?.role ?? null,
         locked: locked.has(m.homeRosterId) || locked.has(m.awayRosterId!) })) }
   })
+}
+
+/** Commissioner review: every executed schedule-rewrite ambush, newest first. */
+export async function listAmbushHistory(db: Pick<Prisma.TransactionClient, 'zombieLeague' | 'zombieAuditLog'>, leagueId: string) {
+  const z = await db.zombieLeague.findUnique({ where: { leagueId }, select: { id: true } })
+  if (!z) return []
+  const rows = await db.zombieAuditLog.findMany({ where: { zombieLeagueId: z.id, eventType: 'ambush_use' }, orderBy: { createdAt: 'desc' }, take: 200 })
+  return rows.map(r => ({ id: r.id, createdAt: r.createdAt, ...(r.metadata as Record<string, unknown> | null) }))
 }
 
 export async function executeBetaAmbush(input: { leagueId: string; userId: string; week: number; requestId: string; previewHash: string; pairs: AmbushPair[] }) {
@@ -102,14 +122,25 @@ export async function executeBetaAmbush(input: { leagueId: string; userId: strin
     }
     const finalLocks = await lockedRosters(tx, plan.filter(m => m.changed).flatMap(m => [m.homeRosterId, m.awayRosterId]), z.season, z.currentWeek)
     if (finalLocks.size) throw new Error('A starter locked while the remap was being confirmed. Nothing was spent.')
+    const before = matches.map(m => ({ id: m.id, homeRosterId: m.homeRosterId, awayRosterId: m.awayRosterId! }))
+    const after = plan.map(m => ({ id: m.id, homeRosterId: m.homeRosterId, awayRosterId: m.awayRosterId, changed: m.changed }))
+    const labels = await teamLabels(tx, z.leagueId, before.flatMap(m => [m.homeRosterId, m.awayRosterId]))
+    const at = new Date()
     await tx.zombieAmbushAction.create({ data: { id: actionId, zombieLeagueId: z.id, week: z.currentWeek, whispererUserId: input.userId,
       ambushType: 'full_remap_2025', status: 'executed', submittedViaChimmy: false, validationResult: payloadHash,
-      validationNotes: JSON.stringify({ before: matches.map(m => ({ id: m.id, homeRosterId: m.homeRosterId, awayRosterId: m.awayRosterId })), after: plan }), executedAt: new Date() } })
-    await tx.zombieAuditLog.create({ data: { leagueId: z.leagueId, zombieLeagueId: z.id, eventType: 'ambush_use',
-      metadata: toPrismaJsonInput({ policy: 'beta_2025', actionId, week: z.currentWeek, plan, remaining: record.ambushesRemaining - 1 }) } })
+      validationNotes: JSON.stringify({ before, after: plan }), executedAt: at } })
+    // Commissioner review: who, when, which week, old and new pairings (zombieAuditLog + the hub's audit trail).
+    const auditRecord = { policy: 'beta_2025', actionId, whispererUserId: input.userId, at: at.toISOString(), week: z.currentWeek,
+      before: namedPairs(before, labels), after: namedPairs(after, labels), plan, remaining: record.ambushesRemaining - 1 }
+    await tx.zombieAuditLog.create({ data: { leagueId: z.leagueId, zombieLeagueId: z.id, eventType: 'ambush_use', metadata: toPrismaJsonInput(auditRecord) } })
+    await tx.zombieAuditEntry.create({ data: { zombieLeagueId: z.id, universeId: z.universeId, week: z.currentWeek, category: 'ambush_use',
+      action: 'AMBUSH_SCHEDULE_REWRITE', actorUserId: input.userId, actorRole: 'whisperer',
+      previousState: toPrismaJsonInput({ pairings: auditRecord.before }), newState: toPrismaJsonInput({ pairings: auditRecord.after, actionId, remaining: auditRecord.remaining }),
+      description: `Whisperer rewrote Week ${z.currentWeek} matchups: ` + auditRecord.after.map(p => `${p.homeName} vs ${p.awayName}`).join('; '),
+      cannotBeOverridden: true } })
     const owner = await tx.league.findUniqueOrThrow({ where: { id: z.leagueId }, select: { userId: true } })
     await tx.leagueChatMessage.create({ data: { id: `${actionId}:notice`, leagueId: z.leagueId, userId: owner.userId,
-      type: 'host_announcement', message: `Week ${z.currentWeek} matchups changed after an ambush. Review your current opponent.`,
+      type: 'host_announcement', message: formatAmbushAnnouncement(z.currentWeek, after, labels),
       metadata: { senderIsHost: true, contentType: 'host_announcement', zombieAmbush: true, week: z.currentWeek } } })
     return { actionId, week: z.currentWeek, repeated: false }
   })

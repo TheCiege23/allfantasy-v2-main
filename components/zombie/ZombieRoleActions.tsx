@@ -1,11 +1,12 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AmbushSchedulePicker, type AmbushPreview } from './AmbushSchedulePicker'
+import type { AmbushSlotPair } from '@/lib/zombie/ambushSchedule'
 
 type Workflow = { id: string; kind: string; status: string; week: number | null; deadlineAt: string | null; canRespond: boolean; choices: string[]; offerIndex?: number }
 type Pack = { supported: boolean; owner?: boolean; canStartDraw?: boolean; canAmbush?: boolean; correctionHoldFromWeek?: number | null; nominees?: Array<{ id: string; name: string; veteran?: boolean }>; workflows: Workflow[] }
-type Match = { id: string; homeRosterId: string; awayRosterId: string; homeName: string; awayName: string; locked: boolean }
-type Preview = { week: number; previewHash: string; remaining: number; matches: Match[] }
+type Preview = AmbushPreview
 const labels: Record<string, string> = { accept: 'Accept role', decline: 'Decline', spare: 'Spare', infect: 'Turn into Zombie', replace: 'Become Whisperer', become_whisperer: 'Become Whisperer' }
 const titles: Record<string, string> = { initial_offer: 'Whisperer offer', survivor_bash: 'You bashed a Survivor', whisperer_bash: 'You bashed the Whisperer', whisperer_maul: 'Whisperer succession after revival' }
 const control = 'min-h-11 rounded-xl border border-emerald-400/30 bg-[#081b18] px-3 py-2 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50'
@@ -17,16 +18,13 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
   const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
-  const [slots, setSlots] = useState<string[]>([])
+  const [ambushError, setAmbushError] = useState('')
   const [nominee, setNominee] = useState('')
   const [reason, setReason] = useState('')
   const [veterans, setVeterans] = useState<string[] | null>(null)
   const requestId = useRef<string | null>(null)
+  const lastPlan = useRef<string | null>(null)
   const generation = useRef(0)
-  const ambushDialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    if (preview && !ambushDialog.current?.open) ambushDialog.current?.showModal()
-  }, [preview])
   const load = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch(`/api/zombie/role-workflows?leagueId=${encodeURIComponent(leagueId)}`, { credentials: 'include', signal })
     const result = await response.json()
@@ -37,7 +35,7 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
   useEffect(() => {
     const controller = new AbortController()
     generation.current += 1
-    setPack(null); setPreview(null); setSlots([]); setMessage(''); setLoadFailed(false); requestId.current = null
+    setPack(null); setPreview(null); setAmbushError(''); setMessage(''); setLoadFailed(false); requestId.current = null
     void load(controller.signal).catch(() => { if (!controller.signal.aborted) setLoadFailed(true) })
     const timer = setInterval(() => { void load(controller.signal).catch(() => {}) }, 30_000)
     setNominee(''); setReason(''); setVeterans(null); setBusy(false)
@@ -64,33 +62,35 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
       const result = await response.json()
       if (version !== generation.current) return
       if (!response.ok) throw new Error(result.error || 'Could not preview matchups.')
-      setPreview(result); setSlots(result.matches.flatMap((m: Match) => [m.homeRosterId, m.awayRosterId])); requestId.current = null
+      if (!result || !Array.isArray(result.matches)) throw new Error('The matchup preview was incomplete. Try again.')
+      setPreview(result); setAmbushError(''); requestId.current = null
     } catch (error) { if (version === generation.current) setMessage(error instanceof Error ? error.message : 'Could not preview matchups.') }
     finally { if (version === generation.current) setBusy(false) }
   }
-  async function confirmAmbush() {
+  async function confirmAmbush(pairs: AmbushSlotPair[]) {
     if (!preview || busy) return
+    // Same plan → same request ID, so a retry after a dropped connection never spends a second ambush.
+    const planKey = JSON.stringify(pairs)
+    if (lastPlan.current !== planKey) { requestId.current = null; lastPlan.current = planKey }
     requestId.current ??= crypto.randomUUID()
-    setBusy(true); setMessage('')
+    setBusy(true); setMessage(''); setAmbushError('')
     const version = generation.current
     try {
       const response = await fetch('/api/zombie/ambush', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ leagueId, week: preview.week, previewHash: preview.previewHash, requestId: requestId.current,
-          pairs: preview.matches.map((_, i) => ({ homeRosterId: slots[i * 2], awayRosterId: slots[i * 2 + 1] })) }) })
+          pairs }) })
       const result = await response.json()
       if (version !== generation.current) return
       if (!response.ok) throw new Error(result.error || 'Ambush could not be confirmed.')
-      setMessage(result.scoreRefreshPending ? 'Ambush saved. Score refresh is pending; the ambush was spent only once.' : 'Ambush saved. Matchups updated.')
-      setPreview(null); requestId.current = null; await load(); onChanged?.()
-    } catch (error) { if (version === generation.current) setMessage(error instanceof Error ? error.message : 'Connection interrupted. Retry this same plan to check its saved result.') }
+      setMessage(result.scoreRefreshPending ? '🧟 Ambush posted to league chat. Score refresh is pending; the ambush was spent only once.' : '🧟 Ambush posted to league chat. Matchups updated.')
+      setPreview(null); requestId.current = null; lastPlan.current = null; await load(); onChanged?.()
+    } catch (error) { if (version === generation.current) setAmbushError(error instanceof Error ? error.message : 'Connection interrupted. Retry this same plan to check its saved result.') }
     finally { if (version === generation.current) setBusy(false) }
   }
   if (pack && !pack.supported) return null
   if (!pack && !message && !loadFailed) return null
   // Nothing to decide this week: no card at all, rather than a header over an empty box.
   if (pack && !message && !pack.workflows.length && !pack.canStartDraw && !pack.canAmbush && pack.correctionHoldFromWeek == null) return null
-  const names = new Map(preview?.matches.flatMap(m => [[m.homeRosterId, m.homeName], [m.awayRosterId, m.awayName]] as Array<[string, string]>))
-  const locked = new Set(preview?.matches.filter(m => m.locked).flatMap(m => [m.homeRosterId, m.awayRosterId]))
   return <section aria-label="Your Zombie decisions" className="space-y-4 rounded-2xl border border-emerald-400/25 bg-gradient-to-br from-emerald-950/70 to-[#090c18] p-4 text-white sm:p-5">
     <header><h2 className="font-black">Your decisions</h2><p className="mt-1 text-sm text-white/65">Choices only you can make this week.</p></header>
     {loadFailed && !pack && <p role="status" className="text-sm text-white/75">Your decisions didn’t load. Try again in a moment.</p>}
@@ -114,19 +114,12 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
         <button className={control} disabled={busy || !nominee || reason.trim().length < 8} onClick={() => void post({ action: 'nominate', nomineeId: nominee, reason })}>Send reviewed offer</button>
       </div>}
     </article>)}
-    {pack?.canAmbush && <div><p className="mb-2 text-sm text-white/65">Remap any unlocked matchups. Teams with a starter already playing stay in place. One confirmation uses one seasonal ambush.</p><button className={control} disabled={busy} onClick={() => void openAmbush()}>Ambush</button></div>}
-    {preview && <dialog ref={ambushDialog} aria-label="Ambush matchups" onClose={() => { setPreview(null); requestId.current = null }} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-[38rem] space-y-3 overflow-auto rounded-2xl border border-rose-300/40 bg-[#18121e] p-4 text-white backdrop:bg-black/75"><h3 className="font-bold">Week {preview.week} · {preview.remaining} ambushes remaining</h3>
-      {preview.matches.map((m, row) => <div key={m.id} className="grid gap-2 sm:grid-cols-2">{[0, 1].map(side => {
-        const index = row * 2 + side
-        return <label key={side} className="text-xs text-white/65">Matchup {row + 1} · {side ? 'Away' : 'Home'}{m.locked ? ' · Locked' : ''}<select aria-label={`Matchup ${row + 1} ${side ? 'away' : 'home'}`} className={`${control} mt-1 w-full`} value={slots[index]} disabled={busy || m.locked}
-          onChange={e => { const other = slots.indexOf(e.target.value); const changed = [...slots]; [changed[index], changed[other]] = [changed[other], changed[index]]; setSlots(changed); requestId.current = null }}>
-          {slots.filter(id => !locked.has(id) || id === slots[index]).map(id => <option key={id} value={id}>{names.get(id) || 'Team'}</option>)}
-        </select></label>
-      })}</div>)}
-      {message && <p role="status" className="text-sm text-rose-200">{message}</p>}
-      <button className={control} disabled={busy} onClick={() => void confirmAmbush()}>{busy ? 'Saving…' : 'Finalize schedule'}</button>
-      <button className={`${control} ml-2`} disabled={busy} onClick={() => { setPreview(null); requestId.current = null }}>Close editor</button>
-    </dialog>}
+    {pack?.canAmbush && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-400/30 bg-rose-950/30 p-3">
+      <p className="flex-1 text-sm text-white/70">🧟 Rewrite this week’s matchups. Teams with a starter already playing stay locked.</p>
+      <button className="min-h-11 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-[0_0_18px_rgba(244,63,94,0.35)] hover:bg-rose-500 disabled:opacity-50" aria-haspopup="dialog" aria-busy={busy && !preview} disabled={busy} onClick={() => void openAmbush()}>{busy && !preview ? 'Loading…' : 'Ambush'}</button>
+    </div>}
+    {preview && <AmbushSchedulePicker key={preview.previewHash} preview={preview} busy={busy} serverError={ambushError}
+      onFinalize={pairs => void confirmAmbush(pairs)} onClose={() => { setPreview(null); setAmbushError(''); requestId.current = null; lastPlan.current = null }} />}
     <button className="min-h-11 text-sm text-emerald-200 underline" disabled={busy} onClick={() => { void load().then(() => setLoadFailed(false)).catch(() => setLoadFailed(true)) }}>Refresh</button>
   </section>
 }

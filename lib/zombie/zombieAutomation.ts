@@ -1,4 +1,3 @@
-import { autoReviveBetaZombies } from './beta2025ItemSettlement'
 import { prisma } from '@/lib/prisma'
 import { runWeeklyResolution } from '@/lib/zombie/weeklyResolutionEngine'
 import { processExpiredBashingDecisionsForAll } from '@/lib/zombie/bashingEngine'
@@ -62,8 +61,7 @@ export async function runZombieHousekeeping(): Promise<{
     errors.push(`leagues: ${why(e)}`)
   }
   for (const z of active) {
-    const current = await prisma.zombieLeague.findUnique({ where: { id: z.id }, select: { sport: true, currentWeek: true, status: true, hordeTakeoverWeek: true } })
-    if (current?.sport === 'NFL' && current.status !== 'complete' && current.hordeTakeoverWeek == null) await autoReviveBetaZombies(z.leagueId, current.currentWeek).catch((e) => errors.push(`${z.id} auto-revive: ${why(e)}`))
+    // No mid-week revival here: zombies holding two serums revive at END OF WEEK in weekly resolution.
     await scheduleWeeklyUpdate(z.leagueId).catch((e) => errors.push(`${z.id} weekly-update: ${why(e)}`))
     await deliverPendingAnimations(z.leagueId).catch((e) => errors.push(`${z.id} animations: ${why(e)}`))
   }

@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   serum: vi.fn(async () => ({ id: 'a1', isValid: true, publicResponse: 'registered', privateResponse: 'ok', validationError: null })),
-  revive: vi.fn(async () => undefined),
+  revive: vi.fn(async () => ({ eligible: true, message: 'You will turn back into a Survivor when Week 3 is resolved.' })),
   itemUpdate: vi.fn(),
   itemFindFirst: vi.fn(),
   weapon: vi.fn(async () => ({ id: 'weapon-action', isValid: true, publicResponse: 'weapon used', privateResponse: null, validationError: null })),
@@ -68,10 +68,12 @@ describe('Chimmy zombie actions that have no effect this season', () => {
     expect(r.ok).toBe(true)
   })
 
-  it('a revive still goes through the real serum engine', async () => {
+  it('a revive request goes through the serum engine and reports the end-of-week revival', async () => {
     const r = await handleZombieChimmyAction('L1', 'u1', '@Chimmy revive', 3)
     expect(h.revive).toHaveBeenCalledWith('L1', 'u1', 3)
     expect(r.ok).toBe(true)
+    expect(r.privateMessage).toContain('resolved')
+    expect(r.publicMessage).toBeUndefined()
   })
 })
 

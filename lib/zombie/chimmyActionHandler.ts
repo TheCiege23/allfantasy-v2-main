@@ -153,6 +153,12 @@ async function handleQueryWeekState(leagueId: string, week: number): Promise<str
   }
 }
 
+/** Chimmy's description of the Whisperer Ambush schedule picker (components/zombie/AmbushSchedulePicker.tsx). */
+export const AMBUSH_PICKER_GUIDE = (week: number) =>
+  `🧟 Ambush: tap the Ambush button on your Zombie league page (My Team). Pair any team vs any team for Week ${week} — ` +
+  'every team plays once, teams with a starter already playing stay locked — then tap Finalize schedule. ' +
+  'One ambush is used, league chat is notified, and the commissioner can review it.'
+
 export async function handleZombieChimmyAction(
   leagueId: string,
   userId: string,
@@ -235,6 +241,12 @@ export async function handleZombieChimmyAction(
     }
 
     if (intent === 'trigger_ambush') {
+      // NFL (2025 policy): the ambush is the Whisperer's schedule rewrite. A plain "ambush" request
+      // points to the picker; only the exact "@chimmy ambush swap <team>" shortcut runs from chat.
+      const league = await prisma.zombieLeague.findUnique({ where: { leagueId }, select: { sport: true } })
+      if (league?.sport.toUpperCase() === 'NFL' && !/\bambush\s+swap\s+\S/i.test(rawMessage)) {
+        return { ok: true, privateMessage: AMBUSH_PICKER_GUIDE(week) }
+      }
       const row = await processAmbushFromChimmy(leagueId, userId, rawMessage, week, requestId)
       return {
         ok: row.isValid, chimmyActionId: row.id,
@@ -267,8 +279,8 @@ export async function handleZombieChimmyAction(
     if (intent === 'use_serum') {
       if (lower.includes('revive')) {
         try {
-          await processRevive(leagueId, userId, week)
-          return { ok: true, publicMessage: '⚡ A Zombie has been brought back from the dead.' }
+          const status = await processRevive(leagueId, userId, week)
+          return { ok: true, privateMessage: status.message }
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e)
           const row = await prisma.zombieChimmyAction.create({

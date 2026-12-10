@@ -63,7 +63,7 @@ vi.mock('@/lib/zombie/ZombieAuditLog', () => ({ appendZombieAudit: h.appendAudit
 vi.mock('@/lib/zombie/animationEngine', () => ({ queueAnimation: h.queueAnimation }))
 vi.mock('@/lib/zombie/zombieRules', () => ({ getZombieRulesForSport: vi.fn() }))
 
-import { finalizePendingSerumsForWeek, processRevive } from '@/lib/zombie/serumEngine'
+import { finalizePendingSerumsForWeek, processRevive, reviveNativeZombieAtWeekEnd } from '@/lib/zombie/serumEngine'
 import { processAmbushFromChimmy, validatePreScoringWindow } from '@/lib/zombie/ambushEngine'
 import { postWeeklyUpdate } from '@/lib/zombie/weeklyUpdateEngine'
 import { computeInfections } from '@/lib/zombie/ZombieInfectionEngine'
@@ -85,7 +85,17 @@ beforeEach(() => {
 })
 
 describe('Zombie weekly actions', () => {
-  it('historical non-NFL revival spends the configured number of native serums', async () => {
+  it('a manual revive request never revives mid-week; it reports the end-of-week revival', async () => {
+    h.transaction.mockClear()
+    const status = await processRevive('L', 'u', 3)
+    expect(status).toMatchObject({ eligible: true })
+    expect(status.message).toContain('resolved')
+    expect(h.transaction).not.toHaveBeenCalled()
+    h.zombieTeamItemCount.mockResolvedValue(1)
+    await expect(processRevive('L', 'u', 3)).resolves.toMatchObject({ eligible: false })
+  })
+
+  it('historical non-NFL end-of-week revival spends the configured number of native serums', async () => {
     h.zombieLeagueFindUnique.mockResolvedValue({ id: 'z', leagueId: 'L', sport: 'NBA', season: 2026 })
     const findMany = vi.fn().mockResolvedValue([{ id: 's1' }, { id: 's2' }])
     const spend = vi.fn().mockResolvedValue({ count: 2 })
@@ -96,7 +106,7 @@ describe('Zombie weekly actions', () => {
         zombieLeagueTeam: { updateMany: revive },
       }),
     )
-    await processRevive('L', 'u', 3)
+    await reviveNativeZombieAtWeekEnd('L', 'u', 3)
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 2 }))
     expect(spend).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: { in: ['s1', 's2'] }, isUsed: false },
