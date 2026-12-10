@@ -132,7 +132,9 @@ export async function runWeeklyResolution(
         `Week ${week} score correction needs reconciliation`,
         z.hordeTakeoverWeek != null && week <= z.hordeTakeoverWeek
           ? 'A corrected result could change the Horde takeover. Review the outbreak outcome before replaying the week.'
-          : 'A finalized matchup changed. Review roles, items, and winnings before this week is replayed.',
+          : z.isPaid
+            ? 'A finalized matchup changed. Review roles, items, and winnings before this week is replayed.'
+            : 'A finalized matchup changed. Review roles, items, and Outbreak Points before this week is replayed.',
         { urgency: 'critical', requiresAction: true, week }).catch(() => {})
     }
     return { resolution: { ...existing, requiresStatCorrection: true }, skipped: true, reason: 'stat_correction_reconciliation_required' }
@@ -498,6 +500,7 @@ export async function runWeeklyResolution(
     hordeSize,
     survivorCount,
     winningsSum,
+    z.isPaid,
     (whisperer?.ambushesRemaining ?? 0) + coWhisperers.reduce((sum, record) => sum + record.ambushesRemaining, 0),
     sitOutScoring,
   ), {
@@ -516,6 +519,7 @@ function summaryText(
   horde: number,
   survivors: number,
   winnings: number,
+  isPaid: boolean,
   ambushesLeft: number,
   sitOutScoring: {
     sitOutExcludedUserIds: string[]
@@ -530,7 +534,7 @@ function summaryText(
     `Horde: ${horde} | Survivors: ${survivors}`,
     `Horde sit-out exclusions: ${sitOutScoring.sitOutExcludedUserIds.length}`,
     `Horde score before/after sit-out: ${sitOutScoring.hordeScoreBeforeSitOut.toFixed(2)} / ${sitOutScoring.hordeScoreAfterSitOut.toFixed(2)}`,
-    `Infection winnings delta (engine): ${winnings.toFixed(2)}`,
+    `Infection ${isPaid ? 'winnings' : 'Outbreak Points'} change: ${winnings.toFixed(2)}`,
     `Ambushes remaining (Whisperer): ${ambushesLeft}`,
   ].join('\n')
 }
