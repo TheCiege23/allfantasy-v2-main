@@ -25,6 +25,7 @@ vi.mock('@/lib/prisma', () => {
       const held = h.team.items.filter((i: any) => a.where.id.in.includes(i.id) && !i.isUsed && !i.isExpired)
       held.forEach((i: any) => Object.assign(i, a.data)); return { count: held.length }
     }) },
+    zombieAuditEntry: { create: vi.fn(async () => ({})) },
     zombieChimmyAction: {
       create: vi.fn(async (a: any) => { const row = { id: `log-${h.logs.size}`, ...a.data, resolvedAt: null }; h.logs.set(row.id, row); return { ...row } }),
       upsert: vi.fn(async (a: any) => { if (!h.logs.has(a.where.id)) h.logs.set(a.where.id, { ...a.create, resolvedAt: null }); return { ...h.logs.get(a.where.id) } }),

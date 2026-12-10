@@ -303,10 +303,7 @@ function ScheduleTab({ cfg, sport }: { cfg: ReturnType<typeof getZombieSportConf
     Outbreak: 'border-l-[var(--zombie-green)]',
     Spread: 'border-l-[var(--zombie-purple)]',
     Siege: 'border-l-orange-500',
-    'Final Stand': 'border-l-[var(--zombie-red)]',
-    'March Madness': 'border-l-[var(--zombie-red)]',
-    Apocalypse: 'border-l-[var(--zombie-crimson)]',
-    'Final Four': 'border-l-[var(--zombie-crimson)]',
+    'Last Stand': 'border-l-[var(--zombie-crimson)]',
   }
 
   return (
@@ -322,12 +319,12 @@ function ScheduleTab({ cfg, sport }: { cfg: ReturnType<typeof getZombieSportConf
             <p className="text-[11px] text-[var(--zombie-text-dim)]">Total Weeks</p>
           </div>
           <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
-            <p className="text-[20px] font-black text-[var(--zombie-red)]">{fullSchedule.endgameStartWeek}</p>
-            <p className="text-[11px] text-[var(--zombie-text-dim)]">Endgame Start</p>
+            <p className="text-[20px] font-black text-[var(--zombie-red)]">None</p>
+            <p className="text-[11px] text-[var(--zombie-text-dim)]">Playoffs</p>
           </div>
           <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
-            <p className="text-[20px] font-black text-teal-300">{fullSchedule.serumExpiryWeek}</p>
-            <p className="text-[11px] text-[var(--zombie-text-dim)]">Serums Expire</p>
+            <p className="text-[20px] font-black text-teal-300">Wk {fullSchedule.totalWeeks}</p>
+            <p className="text-[11px] text-[var(--zombie-text-dim)]">Final week</p>
           </div>
         </div>
       </section>

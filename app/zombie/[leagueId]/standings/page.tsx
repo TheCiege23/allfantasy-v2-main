@@ -5,6 +5,7 @@ import { useEffect, useState, useMemo } from 'react'
 import clsx from 'clsx'
 import { ZombieStatusBadge } from '@/app/zombie/components/ZombieStatusBadge'
 import { ZombieHordeBar } from '@/app/zombie/components/ZombieHordeBar'
+import { ZombieItemChips } from '@/components/zombie/ZombieItemAwardToast'
 
 export type Row = {
   rosterId: string
@@ -23,6 +24,8 @@ export type Row = {
   /** Null when the infector is someone this viewer may not know. */
   killedByRosterId?: string | null
   revivedAt?: string | null
+  /** Held (unused, unexpired) items with their art; from /api/zombie/league. */
+  heldItems?: Array<{ itemType: string }>
 }
 
 type Filter = 'all' | 'survivors' | 'zombies' | 'whisperer'
@@ -199,12 +202,13 @@ export default function ZombieStandingsPage() {
                   </td>
                   <td className="p-2.5 text-right">
                     <div className="flex items-center justify-end gap-1 text-[11px]">
-                      {t.serumsHeld ? (
+                      {t.heldItems?.length ? <ZombieItemChips items={t.heldItems} max={4} /> : null}
+                      {!t.heldItems?.length && t.serumsHeld ? (
                         <span title={`${t.serumsHeld} serums`} className="text-teal-400">
                           🧪{t.serumsHeld}
                         </span>
                       ) : null}
-                      {t.weaponsHeld ? (
+                      {!t.heldItems?.length && t.weaponsHeld ? (
                         <span title={`${t.weaponsHeld} weapons`} className="text-white/60">
                           ⚔️{t.weaponsHeld}
                         </span>

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueMode } from '@/lib/zombie/zombieLeagueMode'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { DEFAULT_ENGINE_WEAPONS, getZombieSportConfig } from '@/lib/zombie/sportRulesConfig'
+import { isZombiePolicySport, weaponScaleForSport } from '@/lib/zombie/zombieItemPolicy'
 
 async function loadTemplate(sport: string): Promise<ZombieRulesTemplate | null> {
   const s = normalizeToSupportedSport(sport)
@@ -65,7 +66,7 @@ function buildSections(
     infectionLossToZombie
       ? '- A Survivor who loses to a Zombie becomes a Zombie when the week settles.'
       : '- Losses to Zombies do not automatically infect under this league\'s settings.',
-    z.sport.toUpperCase() === 'NFL' ? '- Serums add points against Zombies; they do not block infection after a loss.' : '- A Survivor who registers a serum before weekly scoring stays human if a Zombie or Whisperer beats them (the serum is spent only if it blocks infection).',
+    isZombiePolicySport(z.sport) ? '- Serums add points against Zombies; they do not block infection after a loss.' : '- A Survivor who registers a serum before weekly scoring stays human if a Zombie or Whisperer beats them (the serum is spent only if it blocks infection).',
     `- A Zombie who collects ${reviveSerums} serums can ${autoSerumRevive ? 'automatically return' : 'use @Chimmy revive to return'} as a Survivor.`,
     '- The week settles after final counted scores and the correction window.',
     '',
@@ -170,7 +171,8 @@ function buildSections(
     infectionLossToWhisperer ? 'The Whisperer infects Survivors it beats when the week settles, and leads the Horde.' : 'The Whisperer leads the Horde; automatic infection on its wins is disabled.',
     'Survivors and Whisperers may trade; Zombies cannot.',
     z.sport === 'NFL' ? 'Independent randomized veteran-first offers; 24 hours per offer. If there are no veterans, all managers are eligible. Exhausted offers require commissioner review.' : `Selection mode: ${z.whispererSelectionMode ?? 'random'}`,
-    ...(z.sport === 'NFL' ? ['Two seasonal ambushes may remap all unlocked matchups. A team locks when any starter begins playing; unchanged locked matchups stay intact.',
+    ...(isZombiePolicySport(z.sport) ? [`${z.sport.toUpperCase() === 'NFL' ? 'Two seasonal ambushes' : 'Each seasonal ambush'} may remap all unlocked matchups for the current ${z.sport.toUpperCase() === 'SOCCER' ? 'matchweek' : 'week'}. A team locks when any starter begins playing; unchanged locked matchups stay intact.`] : []),
+    ...(z.sport === 'NFL' ? [
       'Bashing choices close Wednesday at 9 p.m. Eastern: spare/infect a Survivor or spare/replace the Whisperer. Replacement inherits the remaining seasonal ambushes.',
       'A Zombie mauling the Whisperer must revive with two serums before choosing the role. Declining or missing the Wednesday 9 p.m. Eastern deadline leaves no replacement Whisperer.'] : []),
   ].join('\n')
@@ -198,7 +200,7 @@ function buildSections(
     z.experienceMode === 'simple' ? 'Ambushes are disabled in Simple Zombie.' : `Each Whisperer starts with ${z.whispererAmbushCount ?? 1} ambushes, at most ${ambushCountPerWeek} per week.`,
     z.experienceMode === 'simple'
       ? 'Whisperers cannot use matchup swaps in Simple Zombie.'
-      : 'Before weekly scoring begins, @Chimmy ambush swap <exact Survivor team name> swaps the Whisperer\'s opponent with that Survivor. Other ambush effects are inactive.',
+      : 'Before any starter plays, the Whisperer opens Ambush in the Zombie tab, re-pairs the matchups (anyone vs anyone) and finalizes; the league chat announces it. Single-target ambush effects are inactive.',
   ].join('\n')
 
   return {
@@ -212,13 +214,13 @@ function buildSections(
     sectionAmbush,
     sectionBashing,
     sectionMauling,
-    sectionSerums: z.sport.toUpperCase() === 'NFL' ? '2025 NFL: each serum gives +10 against a Zombie only. Survivors and Whisperers may use multiple serums before their last starter begins. Every serum used is spent. Bonuses do not earn more items. Zombies automatically spend two serums to revive; revival cannot occur in the week of infection. Highest unboosted weekly score earns a serum, as does bashing a Zombie or mauling an opponent. Eligible trades may include serums.' : `Serums to revive: ${reviveSerums}. Automatic revival: ${autoSerumRevive ? 'on' : 'off'}. Weekly serum awards: ${[
+    sectionSerums: isZombiePolicySport(z.sport) ? 'Each serum gives +10 against a Zombie only. Survivors and Whisperers may use multiple serums before their last starter begins. Every serum used is spent. Bonuses do not earn more items. Zombies automatically spend two serums to revive; revival cannot occur in the week of infection. Highest unboosted weekly score earns a serum, as does bashing a Zombie or mauling an opponent.' + (z.sport.toUpperCase() === 'NFL' ? ' Eligible trades may include serums.' : '') : `Serums to revive: ${reviveSerums}. Automatic revival: ${autoSerumRevive ? 'on' : 'off'}. Weekly serum awards: ${[
       serumAwardHighScore ? 'highest score' : null,
       serumAwardOnBashMaul ? 'Bashing or Mauling winner' : null,
     ].filter(Boolean).join(', ') || 'disabled'}.`,
     sectionWeapons: z.experienceMode === 'simple'
       ? 'Weapons are off in Simple Zombie.'
-      : z.sport.toUpperCase() === 'NFL' ? '2025 NFL unboosted score bands: 100–104.99 earns a Knife (+4); 105–109.99 an Axe (+6); 110–114.99 a Bow (+8); 115–119.99 a Gun (+10); 120+ a Bomb (+35 once). Survivors and Whisperers automatically wield their strongest two ordinary weapons against any opponent. A bomb replaces all other weapon bonuses that week and must be used before the last starter begins. Zombies may hold weapons but cannot wield them. Item bonuses do not count toward awards. An unassisted winner takes the highest eligible weapon; bashing and mauling take all held items. Eligible trades may include weapons.' : [
+      : isZombiePolicySport(z.sport) ? `Unboosted score bands: ${weaponBandsText(z.sport)}. Survivors and Whisperers automatically wield their strongest two ordinary weapons against any opponent. A bomb replaces all other weapon bonuses that week and must be used before the last starter begins. Zombies may hold weapons but cannot wield them. Item bonuses do not count toward awards. An unassisted winner takes the highest eligible weapon; bashing and mauling take all held items.${z.sport.toUpperCase() === 'NFL' ? ' Eligible trades may include weapons.' : ''}` : [
       `Weapons are earned automatically each week: a Knife for ${knifeScore}+ points, a Bow for ${bowScore}+,`,
       `an Axe for winning by ${weapons.axeWinMargin}+, a Gun after surviving 3 Zombie attacks, and a Bomb after 5 straight Survivor wins.`,
       'A Survivor can arm one held Knife, Bow, Axe, or Gun before weekly scoring. It blocks an eligible infection and is spent only when it does. Bomb effects remain inactive.',
@@ -335,4 +337,11 @@ export async function generateZombieRulesDocumentHtml(fantasyLeagueId: string, s
     config?.infectionLossToWhisperer ?? true, config?.infectionLossToZombie ?? true,
   )
   return getRulesDocAsHtml({ ...latest, ...sections, isPaid: z.isPaid })
+}
+
+/** Weapon score bands scaled to the sport's typical weekly team total (NFL = the rules-doc lines). */
+function weaponBandsText(sport: string): string {
+  const scale = weaponScaleForSport(sport)
+  const at = (n: number) => (Math.round(n * scale * 100) / 100).toLocaleString('en-US')
+  return `${at(100)}+ earns a Knife (+4); ${at(105)}+ an Axe (+6); ${at(110)}+ a Bow (+8); ${at(115)}+ a Gun (+10); ${at(120)}+ a Bomb (+35 once)`
 }

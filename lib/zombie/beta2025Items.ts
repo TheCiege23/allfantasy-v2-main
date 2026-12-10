@@ -25,11 +25,16 @@ export function itemRole(status: string): 'Survivor' | 'Zombie' | 'Whisperer' {
 export const readyItem = (item: BetaItem, week: number) =>
   !item.isUsed && !item.isExpired && (item.activatesAtWeek == null || item.activatesAtWeek <= week) &&
   (!item.activationState || item.activationState === 'ready')
-export function weaponForBaseScore(score: number): string | null {
+/** Score bands for weapon awards, written on the NFL scale; `scale` adapts them per sport (weaponScaleForSport). */
+export const WEAPON_SCORE_BANDS = [
+  { itemType: 'weapon_bomb', min: 120 }, { itemType: 'weapon_gun', min: 115 }, { itemType: 'weapon_bow', min: 110 },
+  { itemType: 'weapon_axe', min: 105 }, { itemType: 'weapon_knife', min: 100 },
+] as const
+export function weaponForBaseScore(score: number, scale = 1): string | null {
   if (!Number.isFinite(score)) throw new Error('ZOMBIE_ITEMS_INVALID_SCORE')
+  if (!Number.isFinite(scale) || scale <= 0) throw new Error('ZOMBIE_ITEMS_INVALID_SCALE')
   const cents = Math.round(score * 100)
-  return cents >= 12000 ? 'weapon_bomb' : cents >= 11500 ? 'weapon_gun' : cents >= 11000 ? 'weapon_bow' :
-    cents >= 10500 ? 'weapon_axe' : cents >= 10000 ? 'weapon_knife' : null
+  return WEAPON_SCORE_BANDS.find(b => cents >= Math.round(b.min * 100 * scale))?.itemType ?? null
 }
 /** Bonuses are separate from player points: they never award more items. */
 export function betaItemBonus(rosterId: string, status: string, items: readonly BetaItem[], week: number, weaponsEnabled = true): ItemBonus {
@@ -71,6 +76,8 @@ export function planBetaItemSettlement(input: {
   teams: ReadonlyArray<{ id: string; rosterId: string; status: string }>; items: readonly BetaItem[]
   openingByRoster: Record<string, number>; bashingThreshold: number; maulingThreshold: number
   weaponsEnabled: boolean; highScoreEnabled: boolean; combatSerumsEnabled: boolean
+  /** Sport score scale for weapon bands (NFL 1). */
+  weaponScale?: number
 }): ItemPlan {
   const { matchups, teams, items } = input
   const plan: ItemPlan = { transfers: [], awards: [] }
@@ -84,7 +91,7 @@ export function planBetaItemSettlement(input: {
       if (!teamByRoster.has(rid) || usedRosters.has(rid)) throw new Error('ZOMBIE_ITEMS_INVALID_MATCHUP')
       usedRosters.add(rid)
       if (input.highScoreEnabled && score === high) award(rid, 'serum', 'weekly_high_score')
-      const weapon = input.weaponsEnabled ? weaponForBaseScore(score) : null
+      const weapon = input.weaponsEnabled ? weaponForBaseScore(score, input.weaponScale ?? 1) : null
       if (weapon) award(rid, weapon, 'score_band')
     }
     if (m.homeScore === m.awayScore) continue

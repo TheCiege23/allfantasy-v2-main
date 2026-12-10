@@ -4,6 +4,7 @@ import { notifyCommissioner, notifyZombiePlayer } from '@/lib/zombie/commissione
 import { logAuditEntry } from '@/lib/zombie/auditService'
 import { queueAnimation } from '@/lib/zombie/animationEngine'
 import { loadZombieNames, resolveManagerName } from '@/lib/zombie/zombieTeamNames'
+import { isZombiePolicySport } from './zombieItemPolicy'
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr]
@@ -204,7 +205,9 @@ export async function applyAmbush(
 
   const z = await prisma.zombieLeague.findUnique({ where: { id: zombieLeagueId } })
   if (!z) return { ok: false, reason: 'League not found' }
-  if (z.sport === 'NFL') return { ok: false, reason: 'Use the verified matchup remap in the Zombie tab. Nothing was spent.' }
+  // Rules: an ambush rewrites the current week's matchups. Legacy single-target types stay only for
+  // historical rows and unsupported sports; every supported sport uses the verified remap.
+  if (isZombiePolicySport(z.sport)) return { ok: false, reason: 'Use the verified matchup remap in the Zombie tab. Nothing was spent.' }
 
   const left = (rec.ambushesRemaining ?? 0) - 1
   await prisma.whispererRecord.update({

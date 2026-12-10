@@ -20,6 +20,11 @@ describe('connected competition lifecycle', () => {
     expect(competitionStatus({ ...league, zombieLeague })).toMatchObject({ cause: 'horde', week: 7, suppressed: true, correctionHeld: true, canClose: false })
   })
 
+  it('requires the tournament to finish its own phase before closure', () => {
+    const tournamentShellLeague = { status: 'active', round: { status: 'active', roundNumber: 1, weekEnd: 9 } }
+    expect(competitionStatus({ ...league, tournamentShellLeague })).toMatchObject({ state: 'active', canClose: false })
+  })
+
   it('reads an imported tournament phase closure independently of the outside league status', () => {
     const tournamentShellLeague = { status: 'active', round: { status: 'complete', roundNumber: 1, weekEnd: 9 } }
     expect(competitionStatus({ ...league, tournamentShellLeague })).toMatchObject({ cause: 'phase', week: 9, suppressed: true })

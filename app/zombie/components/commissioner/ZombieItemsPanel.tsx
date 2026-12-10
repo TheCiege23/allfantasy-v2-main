@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { isZombiePolicySport } from '@/lib/zombie/zombieItemPolicy'
 import { SettingsSection, SettingsRow, Input } from '@/app/league/[leagueId]/tabs/settings/components'
 
 type Payload = {
@@ -35,7 +36,7 @@ export function ZombieItemsPanel({ leagueId, canEdit }: { leagueId: string; canE
       .then((data) => {
         if (!active) return
         setLocked(!['setup', 'registering'].includes(data.league?.status ?? ''))
-        const isBeta = data.league?.sport?.toUpperCase() === 'NFL'
+        const isBeta = isZombiePolicySport(data.league?.sport)
         setBeta(isBeta)
         setCost(isBeta ? 2 : data.league?.config?.serumReviveCount ?? 2)
         setAutomatic(isBeta || (data.league?.config?.autoSerumRevive ?? false))
@@ -69,7 +70,7 @@ export function ZombieItemsPanel({ leagueId, canEdit }: { leagueId: string; canE
 
   return (
     <div className="space-y-5 px-4 py-5 text-[13px] text-white/85 sm:px-6">
-      {beta && <p className="rounded-xl border border-teal-400/25 bg-teal-950/20 p-4 text-teal-100">2025 NFL rules: automatic revival requires two serums and cannot occur in the week of infection. Serums add +10 against Zombies; weapons equip automatically. These rules are fixed.</p>}
+      {beta && <p className="rounded-xl border border-teal-400/25 bg-teal-950/20 p-4 text-teal-100">Zombie rules (all sports): automatic revival requires two serums and cannot occur in the week of infection. Serums add +10 against Zombies; weapons equip automatically. These rules are fixed.</p>}
       <SettingsSection id="zm-serum" title="Serums">
         <SettingsRow
           label="Serums to revive"

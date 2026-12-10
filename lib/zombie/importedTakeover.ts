@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { randomUUID } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
@@ -7,6 +8,9 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { takeoverItems, takeoverItemLabel, validateTakeoverTeamIds, type TakeoverInput } from './importedTakeoverInput'
 import { settingsObject } from '@/lib/league/competitionStatus'
+import { convertImportedLeagueInPlace, NativeConversionRefusal } from '@/lib/league/convertImportedLeagueInPlace'
+import { matchImportedRoster, readImportedSource, ImportedLeagueCarryoverError } from '@/lib/league-creation/canonical/importedIdentityPlan'
+import { getZombieSportConfig } from './sportRulesConfig'
 import { trustedZombieWeekStart } from './zombieWeekGameStart'
 
 type Db = Prisma.TransactionClient
@@ -48,7 +52,24 @@ export async function readImportedTakeover(leagueId: string, userId: string) {
   const converted = isNativePlatform(league.platform) && league.nativeConversion?.status === 'applied'
     && league.nativeConversion.fromSeason === league.season
   const week = settingsObject(settingsObject(league.settings).externalOutbreakSnapshot).week
-  if (!converted) return { converted: false, teams: [], lastSettledWeek: typeof week === 'number' ? week : null, blocker: null }
+  if (!converted) {
+    const { teams, rosters } = await readImportedSource(prisma, leagueId)
+    const claimed = teams.flatMap(team => team.claimedByUserId ? [team.claimedByUserId] : [])
+    let mapped: Array<{ rosterId: string; name: string }> = []
+    let blocker: string | null = null
+    if (league.zombieLeague.hordeTakeoverWeek != null) blocker = 'The Horde already took over this league.'
+    else if (teams.length < 2 || new Set(claimed).size !== teams.length) blocker = 'Every imported team needs a distinct claimed AllFantasy manager.'
+    else {
+      try {
+        mapped = teams.map(team => ({ rosterId: matchImportedRoster(team, rosters).id, name: team.teamName || 'Team' }))
+        if (new Set(mapped.map(team => team.rosterId)).size !== teams.length) blocker = 'Refresh the import to match each team to its roster.'
+      } catch (error) {
+        if (!(error instanceof ImportedLeagueCarryoverError)) throw error
+        blocker = error.message
+      }
+    }
+    return { converted, teams: mapped, lastSettledWeek: typeof week === 'number' ? week : null, blocker }
+  }
   const seats = await readSeats(prisma, leagueId, league.season)
   const blocker = league.zombieLeague.hordeTakeoverWeek != null ? 'The Horde already took over this league.'
     : !seats?.allClaimed || seats.teams.length < 2 ? 'Every season roster must be linked to a distinct claimed AllFantasy manager.' : null
@@ -56,13 +77,41 @@ export async function readImportedTakeover(leagueId: string, userId: string) {
     teams: seats?.teams.map(({ rosterId, name }) => ({ rosterId, name })) ?? [] }
 }
 
-export async function activateImportedZombieTakeover(db: Db, leagueId: string, userId: string, input: TakeoverInput, now: Date) {
+export async function takeOverImportedZombieLeague(leagueId: string, userId: string, input: TakeoverInput) {
+  const league = await readConvertedLeague(prisma, leagueId)
+  if (!league || league.userId !== userId || league.season !== input.season || league.zombieLeague?.status !== 'external') {
+    throw new NativeConversionRefusal('This league is not waiting for an imported outbreak handoff.')
+  }
+  const now = new Date()
+  let firstWeek = input.lastSettledWeek + 1
+  async function activate(tx: Db, verifyProviderHistory: boolean) {
+    const result = await activateImportedZombieTakeover(tx, leagueId, userId, input, new Date(), verifyProviderHistory)
+    if ('error' in result) throw new NativeConversionRefusal(result.error!)
+    firstWeek = result.firstWeek
+    await tx.auditFeedEntry.create({ data: { eventId: randomUUID(), leagueId, type: 'competition.zombie_takeover',
+      summary: 'AllFantasy began settling the imported Zombie league in Week ' + firstWeek + '.',
+      sport: league!.sport, actorType: 'user', actorId: userId, occurredAt: now } })
+  }
+  if (isNativePlatform(league.platform)) {
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "leagues" WHERE "id" = ${leagueId} FOR UPDATE`
+      await activate(tx, true)
+    }, { isolationLevel: 'Serializable', timeout: 30_000 })
+  } else {
+    await convertImportedLeagueInPlace(prisma, { leagueId, userId, now }, {
+      season: input.season, lastSettledWeek: input.lastSettledWeek, activate: tx => activate(tx, true),
+    })
+  }
+  return { firstWeek }
+}
+
+export async function activateImportedZombieTakeover(db: Db, leagueId: string, userId: string, input: TakeoverInput, now: Date, verifyProviderHistory = false) {
   const league = await readConvertedLeague(db, leagueId)
   if (!league || league.userId !== userId || league.season !== input.season) return { error: 'The league or season changed. Refresh and try again.' }
   const z = league.zombieLeague
   if (!z || z.status !== 'external' || z.season !== input.season || z.hordeTakeoverWeek != null) return { error: 'This league is not waiting for an imported outbreak handoff.' }
   if (!isNativePlatform(league.platform) || league.nativeConversion?.status !== 'applied' || league.nativeConversion.fromSeason !== input.season) {
-    return { error: 'Switch the league to AllFantasy in the Commissioner tab before handing over the outbreak.' }
+    return { error: 'The native league conversion could not be verified.' }
   }
   const snapshot = settingsObject(settingsObject(league.settings).externalOutbreakSnapshot)
   if (snapshot.season === input.season && (snapshot.week !== input.lastSettledWeek ||
@@ -83,10 +132,20 @@ export async function activateImportedZombieTakeover(db: Db, leagueId: string, u
     return { error: 'NFL uses one active Whisperer. Review who holds the role before taking over.' }
   }
   const firstWeek = input.lastSettledWeek + 1
-  const finalWeek = Math.min(seats.redraft.totalWeeks, seats.redraft.playoffStartWeek - 1)
+  const finalWeek = Math.min(seats.redraft.totalWeeks, seats.redraft.playoffStartWeek - 1, getZombieSportConfig(league.sport).seasonLength)
   if (firstWeek > finalWeek) return { error: 'There are no regular-season weeks left for an outbreak handoff.' }
   const startsAt = await trustedZombieWeekStart(league.sport, input.season, firstWeek, db)
-  if (!startsAt || startsAt <= now) return { error: 'The first AllFantasy week needs verified future kickoffs. Confirm the last settled week and try before kickoff.' }
+  if (!startsAt || startsAt <= now) return { error: 'The first AllFantasy week needs a verified future kickoff. Confirm the last settled week and try before kickoff.' }
+  if (verifyProviderHistory && input.lastSettledWeek > 0) {
+    const previous = await db.redraftMatchup.findMany({
+      where: { seasonId: seats.redraft.id, week: input.lastSettledWeek, status: 'final', isMedianMatchup: false },
+      select: { homeRosterId: true, awayRosterId: true },
+    })
+    const played = new Set(previous.flatMap(match => match.awayRosterId ? [match.homeRosterId, match.awayRosterId] : [match.homeRosterId]))
+    if (seats.teams.some(team => !played.has(team.redraftRosterId))) {
+      return { error: 'Refresh the import. The last settled week needs a provider result or bye for every team.' }
+    }
+  }
   const [matches, teamCount, resolutionCount, whispererCount] = await Promise.all([
     db.redraftMatchup.findMany({ where: { seasonId: seats.redraft.id, week: { gte: firstWeek } },
       select: { week: true, type: true, status: true, homeRosterId: true, awayRosterId: true } }),
@@ -156,6 +215,9 @@ export async function activateImportedZombieTakeover(db: Db, leagueId: string, u
     whispererSelectionMode: 'imported_takeover', whispererIsPublic: whisperers.some(row => row.isPubliclyRevealed), weeklyUpdateAutoPost: true,
   } })
   await db.leagueNativeConversion.update({ where: { leagueId }, data: { undoClosedAt: now } })
+  if (verifyProviderHistory && startsAt.getTime() <= Date.now()) {
+    throw new NativeConversionRefusal('Kickoff passed during confirmation. The takeover was rolled back.')
+  }
   await db.zombieAuditLog.create({ data: { leagueId, zombieLeagueId: z.id, eventType: 'imported_takeover',
     metadata: toPrismaJsonInput({ actorUserId: userId, reason: input.reason, season: input.season,
       lastSettledWeek: input.lastSettledWeek, firstWeek, teams: input.teams, generatedMatchups: generated.length }),

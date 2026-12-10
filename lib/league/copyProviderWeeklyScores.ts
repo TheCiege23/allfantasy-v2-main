@@ -52,6 +52,11 @@ export async function copyProviderWeeklyScores(tx: Tx, args: {
   redraftRosterIdByExternalId: Map<string, string>
   /** Provider player id → native player id, already resolved for the current rosters. */
   idMap: Map<string, string>
+  /** A live Zombie cutover must not mark future provider fixtures final. */
+  throughWeek?: number
+  /** Restore complete future provider pairings with zero scores during a Zombie cutover. */
+  scheduleThroughWeek?: number
+  redraftRosterIdByTeamId?: Map<string, string>
 }): Promise<ProviderScoreCopy> {
   // A WeeklyMatchup roster id loses MFL's zero padding ("0001" → "1"); register every spelling.
   const redraftByRosterKey = new Map<string, string>()
@@ -64,15 +69,19 @@ export async function copyProviderWeeklyScores(tx: Tx, args: {
   // ── Matchups ─────────────────────────────────────────────────────────────────────────────────
   const existing = await tx.redraftMatchup.count({ where: { seasonId: args.seasonId } })
   const weekly = await tx.weeklyMatchup.findMany({
-    where: { leagueId: args.providerLeagueId, seasonYear: args.season },
+    where: { leagueId: args.providerLeagueId, seasonYear: args.season, ...(args.throughWeek == null ? {} : { week: { lte: args.throughWeek } }) },
     orderBy: [{ week: 'asc' }, { game: 'asc' }, { rosterId: 'asc' }],
     select: { week: true, game: true, matchupId: true, rosterId: true, pointsFor: true },
   })
-  if (existing > 0) result.matchupsNotCopied = 'season_already_has_matchups'
+  if (existing > 0 && args.throughWeek == null) result.matchupsNotCopied = 'season_already_has_matchups'
   else if (!weekly.length) result.matchupsNotCopied = 'no_provider_weeks'
   else {
+    const existingWeeks = existing > 0 ? new Set((await tx.redraftMatchup.findMany({
+      where: { seasonId: args.seasonId }, select: { week: true }, distinct: ['week'],
+    })).map(row => row.week)) : new Set<number>()
     const groups = new Map<string, typeof weekly>()
     for (const row of weekly) {
+      if (existingWeeks.has(row.week)) continue
       // A row with no matchup id played nobody that week (a bye, or a median-only week): it stands alone.
       const key = `${row.week}:${row.game}:${row.matchupId ?? `solo-${row.rosterId}`}`
       groups.set(key, [...(groups.get(key) ?? []), row])
@@ -105,9 +114,91 @@ export async function copyProviderWeeklyScores(tx: Tx, args: {
     }
   }
 
+  if (args.throughWeek != null && args.scheduleThroughWeek != null) {
+    const occupied = new Set((await tx.redraftMatchup.findMany({
+      where: { seasonId: args.seasonId, week: { gt: args.throughWeek } },
+      select: { week: true }, distinct: ['week'],
+    })).map(row => row.week))
+    const upcoming = await tx.weeklyMatchup.findMany({
+      where: { leagueId: args.providerLeagueId, seasonYear: args.season,
+        week: { gt: args.throughWeek, lte: args.scheduleThroughWeek } },
+      select: { week: true, game: true, rosterId: true, matchupId: true },
+      orderBy: [{ week: 'asc' }, { matchupId: 'asc' }, { rosterId: 'asc' }],
+    })
+    const weeks = new Map<number, typeof upcoming>()
+    for (const row of upcoming) weeks.set(row.week, [...(weeks.get(row.week) ?? []), row])
+    for (const [week, sides] of weeks) {
+      if (occupied.has(week) || sides.length !== args.redraftRosterIdByExternalId.size || sides.some(side => side.game !== 1)) continue
+      const seen = new Set<string>()
+      const pairs = new Map<string, string[]>()
+      for (const side of sides) {
+        const id = resolve(side.rosterId)
+        if (!id || seen.has(id)) break
+        seen.add(id)
+        const key = side.matchupId == null ? 'bye:' + id : String(side.matchupId)
+        pairs.set(key, [...(pairs.get(key) ?? []), id])
+      }
+      if (seen.size !== sides.length || [...pairs].some(([key, ids]) => ids.length !== (key.startsWith('bye:') ? 1 : 2))) continue
+      await tx.redraftMatchup.createMany({ data: [...pairs.values()].map(([home, away]) => ({
+        seasonId: args.seasonId, leagueId: args.leagueId, week, homeRosterId: home!, awayRosterId: away ?? null,
+        status: 'scheduled', type: away ? 'regular' : 'bye',
+      })) })
+    }
+  }
+
+  // Normalized imports store played scores under LeagueTeam IDs and unplayed pairings in matchup facts.
+  if (args.throughWeek != null && args.scheduleThroughWeek != null && args.redraftRosterIdByTeamId) {
+    const rosterByTeam = args.redraftRosterIdByTeamId
+    const occupied = new Set((await tx.redraftMatchup.findMany({
+      where: { seasonId: args.seasonId }, select: { week: true }, distinct: ['week'],
+    })).map(row => row.week))
+    const history = await tx.teamPerformance.findMany({
+      where: { teamId: { in: [...rosterByTeam.keys()] }, season: args.season, week: { lte: args.throughWeek } },
+      select: { week: true, teamId: true, opponent: true, result: true, points: true },
+      orderBy: [{ week: 'asc' }, { teamId: 'asc' }],
+    })
+    const performances = new Map<number, typeof history>()
+    for (const row of history) performances.set(row.week, [...(performances.get(row.week) ?? []), row])
+    for (const [week, rows] of performances) {
+      if (occupied.has(week) || rows.length !== rosterByTeam.size) continue
+      const byTeam = new Map(rows.map(row => [row.teamId, row]))
+      if (rows.some(row => row.opponent && (!row.result || row.opponent === row.teamId || byTeam.get(row.opponent)?.opponent !== row.teamId))) continue
+      for (const row of rows) {
+        if (row.opponent && row.teamId > row.opponent) continue
+        const opponent = row.opponent ? byTeam.get(row.opponent) : null
+        const created = await tx.redraftMatchup.create({ data: {
+          seasonId: args.seasonId, leagueId: args.leagueId, week, status: 'final', type: opponent ? 'regular' : 'bye',
+          homeRosterId: rosterByTeam.get(row.teamId)!, awayRosterId: opponent ? rosterByTeam.get(opponent.teamId)! : null,
+          homeScore: row.points, awayScore: opponent?.points ?? 0,
+        }, select: { id: true } })
+        result.matchupIds.push(created.id)
+        result.matchups++
+      }
+    }
+    if (result.matchups) delete result.matchupsNotCopied
+
+    const upcoming = await tx.matchupFact.findMany({
+      where: { leagueId: args.leagueId, season: args.season, weekOrPeriod: { gt: args.throughWeek, lte: args.scheduleThroughWeek },
+        scoreA: 0, scoreB: 0, winnerTeamId: null },
+      select: { weekOrPeriod: true, teamA: true, teamB: true },
+    })
+    const weeks = new Map<number, typeof upcoming>()
+    for (const row of upcoming) weeks.set(row.weekOrPeriod, [...(weeks.get(row.weekOrPeriod) ?? []), row])
+    for (const [week, rows] of weeks) {
+      if (occupied.has(week) || rows.length * 2 !== rosterByTeam.size) continue
+      const teams = rows.flatMap(row => [row.teamA, row.teamB])
+      if (new Set(teams).size !== rosterByTeam.size || teams.some(team => !rosterByTeam.has(team))) continue
+      await tx.redraftMatchup.createMany({ data: rows.map(row => ({
+        seasonId: args.seasonId, leagueId: args.leagueId, week, status: 'scheduled', type: 'regular',
+        homeRosterId: rosterByTeam.get(row.teamA)!, awayRosterId: rosterByTeam.get(row.teamB)!,
+      })) })
+    }
+  }
+
   // ── Per-player points ────────────────────────────────────────────────────────────────────────
   const playerRows = await tx.leaguePlayerWeeklyScore.findMany({
-    where: { leagueId: args.providerLeagueId, seasonYear: args.season, source: { not: NATIVE_PLAYER_SCORE_SOURCE } },
+    where: { leagueId: args.providerLeagueId, seasonYear: args.season, source: { not: NATIVE_PLAYER_SCORE_SOURCE },
+      ...(args.throughWeek == null ? {} : { week: { lte: args.throughWeek }, isFinalized: true }) },
     select: { week: true, playerId: true, rosterId: true, isStarter: true, points: true },
   })
   if (playerRows.length) {

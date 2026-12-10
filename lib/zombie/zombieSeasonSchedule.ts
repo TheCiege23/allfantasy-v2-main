@@ -1,28 +1,26 @@
 import { getZombieCreationProfile, ZOMBIE_DEFAULT_MANAGERS } from './creationPolicy'
 /**
  * Sport-specific season schedule for Zombie leagues.
- * Defines exact week counts, phase boundaries, and timing per sport.
  *
- * CRITICAL: Every sport must have defined week boundaries for:
- * - Regular season (infection active)
- * - Endgame / final phase (heightened stakes)
- * - Total weeks the zombie league runs
- *
- * Default lengths follow the shared platform calendar profiles. Review the selected season/competition.
+ * Zombie leagues have NO fantasy playoffs. Every week is a regular head-to-head week, and the season
+ * runs the sport's full regular-season calendar (`getZombieCreationProfile(sport).scoringPeriods`,
+ * the shared platform profile), so the last Zombie week ends before that sport's real playoffs begin.
+ * Serums are never frozen by calendar phase: the only serum cut-off is a Horde victory
+ * (lib/zombie/hordeTakeover.ts `serumAwardsOpen`).
  */
 
-type ZombieSeasonPhase = 'setup' | 'early' | 'mid' | 'late' | 'endgame' | 'finale' | 'complete'
+type ZombieSeasonPhase = 'setup' | 'early' | 'mid' | 'late' | 'finale' | 'complete'
+type PhaseCopy = { early: string; mid: string; late: string; finale: string }
 
 type ZombieSportSchedule = {
   sport: string
   label: string
+  /** Last Zombie week = the sport's final regular-season week. No playoffs follow inside the league. */
   totalWeeks: number
   /** Week infection mechanics begin (usually week 1) */
   infectionStartWeek: number
-  /** Week the "endgame" phase starts (heightened infection, no new serums) */
-  endgameStartWeek: number
-  /** Week idols/serums expire by default (Final N phase) */
-  serumExpiryWeek: number
+  /** Always false: Zombie leagues never run fantasy playoffs. */
+  hasPlayoffs: false
   /** Default managers per league; independent of the scoring calendar */
   defaultTeamCount: number
   /** Resolution day of the week (0=Sun, 1=Mon, ..., 6=Sat) */
@@ -33,208 +31,100 @@ type ZombieSportSchedule = {
   automationHourUtc: number
   /** Weekly update default day of week */
   weeklyUpdateDayOfWeek: number
-  /** Phases with week ranges */
-  phases: Array<{
-    phase: ZombieSeasonPhase
-    startWeek: number
-    endWeek: number
-    label: string
-    description: string
-  }>
+  /** Contiguous phases covering week 1..totalWeeks (flavor only; no rule changes by phase) */
+  phases: Array<{ phase: ZombieSeasonPhase; startWeek: number; endWeek: number; label: string; description: string }>
   /** Known bye/break weeks where scoring pauses */
   breakWeeks: number[]
   /** Notes for commissioners */
   notes: string[]
 }
 
+/** Splits the regular season into four contiguous flavor phases ending exactly at `totalWeeks`. */
+export function buildZombiePhases(totalWeeks: number, copy: PhaseCopy): ZombieSportSchedule['phases'] {
+  if (!Number.isInteger(totalWeeks) || totalWeeks < 4) throw new Error('A Zombie season needs at least 4 weeks.')
+  const earlyEnd = Math.max(1, Math.round(totalWeeks * 0.25))
+  const midEnd = Math.max(earlyEnd + 1, Math.round(totalWeeks * 0.55))
+  const lateEnd = Math.max(midEnd + 1, Math.min(totalWeeks - 1, Math.round(totalWeeks * 0.8)))
+  return [
+    { phase: 'early', startWeek: 1, endWeek: earlyEnd, label: 'Outbreak', description: copy.early },
+    { phase: 'mid', startWeek: earlyEnd + 1, endWeek: midEnd, label: 'Spread', description: copy.mid },
+    { phase: 'late', startWeek: midEnd + 1, endWeek: lateEnd, label: 'Siege', description: copy.late },
+    { phase: 'finale', startWeek: lateEnd + 1, endWeek: totalWeeks, label: 'Last Stand', description: copy.finale },
+  ]
+}
+
+const FINALE = (sport: string) => `Final regular-season weeks. No playoffs: the season ends before the ${sport} playoffs.`
+const NO_PLAYOFFS_NOTE = 'No fantasy playoffs. Every week is a regular matchup and the season ends before the real playoffs begin.'
+
+function schedule(key: string, label: string, profileSport: string, base: Omit<ZombieSportSchedule, 'sport' | 'label' | 'totalWeeks' | 'infectionStartWeek' | 'hasPlayoffs' | 'defaultTeamCount' | 'phases'>, copy: Omit<PhaseCopy, 'finale'>): ZombieSportSchedule {
+  const totalWeeks = getZombieCreationProfile(profileSport).scoringPeriods
+  return { sport: key, label, totalWeeks, infectionStartWeek: 1, hasPlayoffs: false, defaultTeamCount: ZOMBIE_DEFAULT_MANAGERS,
+    phases: buildZombiePhases(totalWeeks, { ...copy, finale: FINALE(label) }), ...base, notes: [NO_PLAYOFFS_NOTE, ...base.notes] }
+}
+
 const ZOMBIE_SEASON_SCHEDULES: Record<string, ZombieSportSchedule> = {
-  nfl: {
-    sport: 'nfl',
-    label: 'NFL',
-    totalWeeks: getZombieCreationProfile('NFL').scoringPeriods,
-    infectionStartWeek: 1,
-    endgameStartWeek: 13,
-    serumExpiryWeek: 14,
-    defaultTeamCount: ZOMBIE_DEFAULT_MANAGERS,
-    resolutionDayOfWeek: 2, // Tuesday
-    ambushDeadlineDayOfWeek: 3, // Wednesday
-    automationHourUtc: 14, // 10am ET
-    weeklyUpdateDayOfWeek: 2, // Tuesday
-    phases: [
-      { phase: 'early', startWeek: 1, endWeek: 4, label: 'Outbreak', description: 'Infection begins. First Zombies emerge.' },
-      { phase: 'mid', startWeek: 5, endWeek: 9, label: 'Spread', description: 'Horde grows. Weapons and serums appear.' },
-      { phase: 'late', startWeek: 10, endWeek: 12, label: 'Siege', description: 'Survivors consolidate. Combat intensifies.' },
-      { phase: 'endgame', startWeek: 13, endWeek: 15, label: 'Final Stand', description: 'No new serums. Heightened infection. Last chance for revivals.' },
-      { phase: 'finale', startWeek: 16, endWeek: getZombieCreationProfile('NFL').scoringPeriods, label: 'Apocalypse', description: 'Championship weeks. Ultimate Survivor crowned.' },
-    ],
-    breakWeeks: [], // NFL has no bye weeks in zombie scoring — individual player byes handled by lineup
+  nfl: schedule('nfl', 'NFL', 'NFL', {
+    resolutionDayOfWeek: 2, ambushDeadlineDayOfWeek: 3, automationHourUtc: 14, weeklyUpdateDayOfWeek: 2,
+    breakWeeks: [], // individual player byes are handled by lineups
     notes: [
       'NFL weeks run Thursday-Monday. Resolution on Tuesday after stat corrections.',
-      'Zombie leagues use all 18 regular-season scoring weeks with no fantasy playoffs.',
+      'Runs all 18 NFL regular-season weeks; the NFL playoffs start after Week 18.',
       'Bye weeks affect individual players but not the zombie scoring week.',
     ],
-  },
-  nba: {
-    sport: 'nba',
-    label: 'NBA',
-    totalWeeks: getZombieCreationProfile('NBA').scoringPeriods,
-    infectionStartWeek: 1,
-    endgameStartWeek: 17,
-    serumExpiryWeek: 18,
-    defaultTeamCount: ZOMBIE_DEFAULT_MANAGERS,
-    resolutionDayOfWeek: 1, // Monday
-    ambushDeadlineDayOfWeek: 2, // Tuesday
-    automationHourUtc: 14,
-    weeklyUpdateDayOfWeek: 1,
-    phases: [
-      { phase: 'early', startWeek: 1, endWeek: 5, label: 'Outbreak', description: 'Infection begins. Daily lineups critical.' },
-      { phase: 'mid', startWeek: 6, endWeek: 11, label: 'Spread', description: 'Horde grows. Back-to-backs create scoring variance.' },
-      { phase: 'late', startWeek: 12, endWeek: 16, label: 'Siege', description: 'Trade deadline reshuffles values. Survivors dig in.' },
-      { phase: 'endgame', startWeek: 17, endWeek: 19, label: 'Final Stand', description: 'No new serums. Last revivals possible.' },
-      { phase: 'finale', startWeek: 20, endWeek: getZombieCreationProfile('NBA').scoringPeriods, label: 'Apocalypse', description: 'Championship weeks. Ultimate Survivor crowned.' },
-    ],
-    breakWeeks: [10], // All-Star break ~week 10
+  }, { early: 'Infection begins. First Zombies emerge.', mid: 'Horde grows. Weapons and serums appear.', late: 'Survivors consolidate. Combat intensifies.' }),
+  nba: schedule('nba', 'NBA', 'NBA', {
+    resolutionDayOfWeek: 1, ambushDeadlineDayOfWeek: 2, automationHourUtc: 14, weeklyUpdateDayOfWeek: 1,
+    breakWeeks: [10],
     notes: [
       'NBA uses daily lineups. Weekly aggregate determines matchup winners.',
       'All-Star break (approx week 10) has reduced slates.',
       'Trade deadline (approx week 12-13) can shift roster values significantly.',
     ],
-  },
-  mlb: {
-    sport: 'mlb',
-    label: 'MLB',
-    totalWeeks: getZombieCreationProfile('MLB').scoringPeriods,
-    infectionStartWeek: 1,
-    endgameStartWeek: 19,
-    serumExpiryWeek: 20,
-    defaultTeamCount: ZOMBIE_DEFAULT_MANAGERS,
-    resolutionDayOfWeek: 1, // Monday
-    ambushDeadlineDayOfWeek: 2,
-    automationHourUtc: 14,
-    weeklyUpdateDayOfWeek: 1,
-    phases: [
-      { phase: 'early', startWeek: 1, endWeek: 6, label: 'Outbreak', description: 'Infection begins. Pitcher streaming matters.' },
-      { phase: 'mid', startWeek: 7, endWeek: 13, label: 'Spread', description: 'Mid-season form. Doubleheaders create spikes.' },
-      { phase: 'late', startWeek: 14, endWeek: 18, label: 'Siege', description: 'Trade deadline reshuffles. Pennant race intensity.' },
-      { phase: 'endgame', startWeek: 19, endWeek: 21, label: 'Final Stand', description: 'September callups. No new serums.' },
-      { phase: 'finale', startWeek: 22, endWeek: getZombieCreationProfile('MLB').scoringPeriods, label: 'Apocalypse', description: 'Championship weeks.' },
-    ],
-    breakWeeks: [11], // All-Star break
+  }, { early: 'Infection begins. Daily lineups critical.', mid: 'Horde grows. Back-to-backs create scoring variance.', late: 'Trade deadline reshuffles values. Survivors dig in.' }),
+  mlb: schedule('mlb', 'MLB', 'MLB', {
+    resolutionDayOfWeek: 1, ambushDeadlineDayOfWeek: 2, automationHourUtc: 14, weeklyUpdateDayOfWeek: 1,
+    breakWeeks: [11],
     notes: [
       'MLB uses daily lineups. Weekly aggregate determines matchup winners.',
       'All-Star break (approx week 11) has no games for ~4 days.',
       'Doubleheaders can create massive single-day scoring spikes.',
-      'September callups expand rosters and available players.',
     ],
-  },
-  nhl: {
-    sport: 'nhl',
-    label: 'NHL',
-    totalWeeks: getZombieCreationProfile('NHL').scoringPeriods,
-    infectionStartWeek: 1,
-    endgameStartWeek: 19,
-    serumExpiryWeek: 20,
-    defaultTeamCount: ZOMBIE_DEFAULT_MANAGERS,
-    resolutionDayOfWeek: 1,
-    ambushDeadlineDayOfWeek: 2,
-    automationHourUtc: 14,
-    weeklyUpdateDayOfWeek: 1,
-    phases: [
-      { phase: 'early', startWeek: 1, endWeek: 6, label: 'Outbreak', description: 'Infection begins. Goalie starts critical.' },
-      { phase: 'mid', startWeek: 7, endWeek: 13, label: 'Spread', description: 'Horde expands. Condensed schedule periods.' },
-      { phase: 'late', startWeek: 14, endWeek: 18, label: 'Siege', description: 'Trade deadline impact. Playoff positioning.' },
-      { phase: 'endgame', startWeek: 19, endWeek: 21, label: 'Final Stand', description: 'No new serums. Last survivors fight.' },
-      { phase: 'finale', startWeek: 22, endWeek: getZombieCreationProfile('NHL').scoringPeriods, label: 'Apocalypse', description: 'Championship weeks.' },
-    ],
+  }, { early: 'Infection begins. Pitcher streaming matters.', mid: 'Mid-season form. Doubleheaders create spikes.', late: 'Trade deadline reshuffles. Pennant race intensity.' }),
+  nhl: schedule('nhl', 'NHL', 'NHL', {
+    resolutionDayOfWeek: 1, ambushDeadlineDayOfWeek: 2, automationHourUtc: 14, weeklyUpdateDayOfWeek: 1,
     breakWeeks: [],
     notes: [
       'NHL uses daily lineups. Goalie decisions drive scoring variance.',
       'Trade deadline (approx week 14) can shift roster values.',
       'Overtime and shootout goals count toward fantasy scoring.',
     ],
-  },
-  ncaaf: {
-    sport: 'ncaaf',
-    label: 'College Football',
-    totalWeeks: getZombieCreationProfile('NCAAF').scoringPeriods,
-    infectionStartWeek: 1,
-    endgameStartWeek: 11,
-    serumExpiryWeek: 12,
-    defaultTeamCount: ZOMBIE_DEFAULT_MANAGERS,
-    resolutionDayOfWeek: 0, // Sunday
-    ambushDeadlineDayOfWeek: 1, // Monday
-    automationHourUtc: 16,
-    weeklyUpdateDayOfWeek: 0,
-    phases: [
-      { phase: 'early', startWeek: 1, endWeek: 3, label: 'Outbreak', description: 'Infection begins. Early-season chaos.' },
-      { phase: 'mid', startWeek: 4, endWeek: 7, label: 'Spread', description: 'Conference play heats up. Horde grows.' },
-      { phase: 'late', startWeek: 8, endWeek: 10, label: 'Siege', description: 'Rivalry weeks. Survivors cling on.' },
-      { phase: 'endgame', startWeek: 11, endWeek: 12, label: 'Final Stand', description: 'Conference championships. No new serums.' },
-      { phase: 'finale', startWeek: 13, endWeek: getZombieCreationProfile('NCAAF').scoringPeriods, label: 'Apocalypse', description: 'Bowl season. Ultimate Survivor crowned.' },
-    ],
+  }, { early: 'Infection begins. Goalie starts critical.', mid: 'Horde expands. Condensed schedule periods.', late: 'Trade deadline impact. Survivors dig in.' }),
+  ncaaf: schedule('ncaaf', 'College Football', 'NCAAF', {
+    resolutionDayOfWeek: 0, ambushDeadlineDayOfWeek: 1, automationHourUtc: 16, weeklyUpdateDayOfWeek: 0,
     breakWeeks: [],
     notes: [
       'College football is Saturday-focused. Resolution on Sunday.',
-      'The current college football profile has 15 scoring periods; review the selected season calendar.',
-      'Conference championship weeks and bowl games extend the endgame.',
-      'Transfer portal activity between seasons shifts values dramatically.',
+      'The current college football profile has 15 scoring periods and ends before bowl season and the College Football Playoff.',
     ],
-  },
-  ncaab: {
-    sport: 'ncaab',
-    label: 'College Basketball',
-    totalWeeks: getZombieCreationProfile('NCAAB').scoringPeriods,
-    infectionStartWeek: 1,
-    endgameStartWeek: 14,
-    serumExpiryWeek: 15,
-    defaultTeamCount: ZOMBIE_DEFAULT_MANAGERS,
-    resolutionDayOfWeek: 1, // Monday
-    ambushDeadlineDayOfWeek: 2,
-    automationHourUtc: 14,
-    weeklyUpdateDayOfWeek: 1,
-    phases: [
-      { phase: 'early', startWeek: 1, endWeek: 4, label: 'Outbreak', description: 'Infection begins. Non-conference play.' },
-      { phase: 'mid', startWeek: 5, endWeek: 10, label: 'Spread', description: 'Conference play. Mid-major upsets create scoring spikes.' },
-      { phase: 'late', startWeek: 11, endWeek: 13, label: 'Siege', description: 'Conference tournaments begin. Survivors fight for position.' },
-      { phase: 'endgame', startWeek: 14, endWeek: 16, label: 'March Madness', description: 'Tournament begins. No new serums. Maximum drama.' },
-      { phase: 'finale', startWeek: 17, endWeek: getZombieCreationProfile('NCAAB').scoringPeriods, label: 'Final Four', description: 'Championship weeks. Ultimate Survivor crowned.' },
-    ],
+  }, { early: 'Infection begins. Early-season chaos.', mid: 'Conference play heats up. Horde grows.', late: 'Rivalry weeks. Survivors cling on.' }),
+  ncaab: schedule('ncaab', 'College Basketball', 'NCAAB', {
+    resolutionDayOfWeek: 1, ambushDeadlineDayOfWeek: 2, automationHourUtc: 14, weeklyUpdateDayOfWeek: 1,
     breakWeeks: [],
     notes: [
       'College basketball uses daily lineups.',
-      'March Madness (weeks 14-18) creates extreme scheduling variance.',
-      'Eliminated tournament teams stop scoring — bench depth critical.',
+      'The season ends before the NCAA Tournament (March Madness).',
       'Default field: 20 managers. Review roster depth and infection pressure when changing field size.',
     ],
-  },
-  soccer: {
-    sport: 'soccer',
-    label: 'Soccer',
-    totalWeeks: getZombieCreationProfile('SOCCER').scoringPeriods,
-    infectionStartWeek: 1,
-    endgameStartWeek: 32,
-    serumExpiryWeek: 34,
-    defaultTeamCount: ZOMBIE_DEFAULT_MANAGERS,
-    resolutionDayOfWeek: 2, // Tuesday
-    ambushDeadlineDayOfWeek: 3, // Wednesday
-    automationHourUtc: 14,
-    weeklyUpdateDayOfWeek: 2,
-    phases: [
-      { phase: 'early', startWeek: 1, endWeek: 8, label: 'Outbreak', description: 'Infection begins. Matchweek rhythm establishes.' },
-      { phase: 'mid', startWeek: 9, endWeek: 19, label: 'Spread', description: 'International breaks. Double gameweeks create spikes.' },
-      { phase: 'late', startWeek: 20, endWeek: 31, label: 'Siege', description: 'Transfer window reshuffles. Blank gameweeks test depth.' },
-      { phase: 'endgame', startWeek: 32, endWeek: 36, label: 'Final Stand', description: 'No new serums. Relegation/title race intensity.' },
-      { phase: 'finale', startWeek: 37, endWeek: getZombieCreationProfile('SOCCER').scoringPeriods, label: 'Apocalypse', description: 'Final matchweeks. Ultimate Survivor crowned.' },
-    ],
-    breakWeeks: [], // Matchweeks already exclude calendar gaps; do not skip four scoring rounds.
+  }, { early: 'Infection begins. Non-conference play.', mid: 'Conference play. Upsets create scoring spikes.', late: 'Conference races tighten. Survivors fight for position.' }),
+  soccer: schedule('soccer', 'Soccer', 'SOCCER', {
+    resolutionDayOfWeek: 2, ambushDeadlineDayOfWeek: 3, automationHourUtc: 14, weeklyUpdateDayOfWeek: 2,
+    breakWeeks: [], // Matchweeks already exclude calendar gaps; do not skip scoring rounds.
     notes: [
       'Soccer follows matchweeks (Sat-Mon). Resolution on Tuesday.',
       'Competition calendars differ. International breaks are calendar gaps, not skipped matchweek numbers.',
-      'Double gameweeks: some teams play twice — massive scoring potential.',
-      'Blank gameweeks: some teams don\'t play — bench depth critical.',
-      'Longest zombie season (38 weeks) — slower infection spread is balanced by more total weeks.',
+      'Double and blank gameweeks test bench depth.',
     ],
-  },
+  }, { early: 'Infection begins. Matchweek rhythm establishes.', mid: 'International breaks. Double gameweeks create spikes.', late: 'Transfer window reshuffles. Blank gameweeks test depth.' }),
 }
 
 export function getZombieSeasonSchedule(sport: string): ZombieSportSchedule {
@@ -261,11 +151,7 @@ export function getScheduleSummary(sport: string): {
   const s = getZombieSeasonSchedule(sport)
   return {
     totalWeeks: s.totalWeeks,
-    phases: s.phases.map((p) => ({
-      label: p.label,
-      weeks: `Wk ${p.startWeek}-${p.endWeek}`,
-      description: p.description,
-    })),
+    phases: s.phases.map((p) => ({ label: p.label, weeks: `Wk ${p.startWeek}-${p.endWeek}`, description: p.description })),
     breakWeeks: s.breakWeeks,
     notes: s.notes,
   }

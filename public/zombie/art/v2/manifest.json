@@ -1,0 +1,24 @@
+{
+  "style": "Stylized cartoon-comic, bold black outlines, cel shading; palette: charcoal/deep purple with toxic-green and blood-orange accents; no baked-in text.",
+  "assets": {
+    "role_whisperer": {"file": "role_whisperer.png", "type": "role", "size": "1024x1024", "transparent": true, "description": "Hooded Whisperer with glowing green eyes giving a shush gesture, circular badge with green rim."},
+    "role_zombie": {"file": "role_zombie.png", "type": "role", "size": "1024x1024", "transparent": true, "description": "Goofy cartoon zombie in a torn orange-striped jersey reaching out of a green-rimmed circular badge."},
+    "role_survivor": {"file": "role_survivor.png", "type": "role", "size": "1024x1024", "transparent": true, "description": "Confident survivor with red bandana and tactical vest, circular badge with blood-orange rim."},
+    "item_serum": {"file": "item_serum.png", "type": "item", "size": "1024x1024", "transparent": true, "description": "Serum: glowing toxic-green vial with orange wax seal (+10 vs Zombies; 2 revive a Zombie)."},
+    "item_knife": {"file": "item_knife.png", "type": "item", "size": "1024x1024", "transparent": true, "description": "Knife weapon (+4), survival knife with green edge glint and orange-taped grip."},
+    "item_axe": {"file": "item_axe.png", "type": "item", "size": "1024x1024", "transparent": true, "description": "Axe weapon (+6), orange fire axe with green glinting edge."},
+    "item_bow": {"file": "item_bow.png", "type": "item", "size": "1024x1024", "transparent": true, "description": "Bow weapon (+8), recurve bow with nocked green-tipped arrow."},
+    "item_gun": {"file": "item_gun.png", "type": "item", "size": "1024x1024", "transparent": true, "description": "Gun weapon (+10), cartoon revolver with orange grip and green muzzle spark."},
+    "item_bomb": {"file": "item_bomb.png", "type": "item", "size": "1024x1024", "transparent": true, "description": "Bomb (one-time +35), round black bomb with green hazard band and lit fuse."},
+    "event_ambush": {"file": "event_ambush.png", "type": "event", "size": "1536x1024", "transparent": false, "description": "The Whisperer lurks in the shadows as zombie eyes close in on an unaware survivor in a foggy stadium."},
+    "event_infection": {"file": "event_infection.png", "type": "event", "size": "1536x1024", "transparent": false, "description": "Survivor caught mid-transformation, half human and half zombie, in swirling green mist."},
+    "event_revival": {"file": "event_revival.png", "type": "event", "size": "1536x1024", "transparent": false, "description": "Zombie gulps two serums and bursts back to human in a blast of golden-orange light."},
+    "event_bashing": {"file": "event_bashing.png", "type": "event", "size": "1536x1024", "transparent": false, "description": "Survivor swings a bat and sends a dizzy rival flying with a comic impact burst (60+ point win)."},
+    "event_mauling": {"file": "event_mauling.png", "type": "event", "size": "1536x1024", "transparent": false, "description": "Two zombies in a slapstick dust-cloud brawl on a graveyard football field (60+ point win)."},
+    "event_horde_victory": {"file": "event_horde_victory.png", "type": "event", "size": "1536x1024", "transparent": false, "description": "Whisperer triumphs atop a toppled scoreboard over a cheering zombie horde under a green moon."}
+  },
+  "pending_not_generated": {
+    "bg_desktop": {"file": "bg_desktop.png", "type": "background", "size": "16:9", "description": "Dark zombie stadium background with a calm low-detail center. NOT YET GENERATED (per-message image cap reached)."},
+    "bg_mobile": {"file": "bg_mobile.png", "type": "background", "size": "9:16", "description": "Vertical version of the stadium background with the horde along the bottom. NOT YET GENERATED (per-message image cap reached)."}
+  }
+}

@@ -26,6 +26,7 @@ import {
 import { inviteMaxUsesFor } from '@/lib/league-creation/canonical/createCanonicalLeagueInTransaction'
 import { writeLeagueRosterConfig } from '@/lib/roster-engine/UnifiedRosterConfigService'
 import { bootstrapLeagueWaiverSettings } from '@/lib/waiver-defaults/LeagueWaiverBootstrapService'
+import { getZombieSportConfig } from '@/lib/zombie/sportRulesConfig'
 import { ensureLeagueSettingsRow } from '@/lib/draft-defaults/ensureLeagueSettingsRow'
 
 /**
@@ -195,14 +196,38 @@ export type NativeConversionResult =
     }
   | { kind: 'already_converted'; conversionId: string }
 
+type ConversionArgs = { leagueId: string; userId: string; acceptWeeklyLineups?: boolean; now?: Date }
+type ZombieCutover = {
+  season: number
+  lastSettledWeek: number
+  activate: (tx: Tx) => Promise<void>
+}
+
+async function checkZombieCutover(db: Tx, args: ConversionArgs, cutover: ZombieCutover) {
+  const league = await db.league.findUnique({ where: { id: args.leagueId }, select: {
+    userId: true, season: true, zombieLeague: { select: { status: true, season: true, universeId: true } },
+  } })
+  const z = league?.zombieLeague
+  if (!league || league.userId !== args.userId || league.season !== cutover.season ||
+    !z?.universeId || z.status !== 'external' || z.season !== cutover.season) {
+    refuse('This league is not waiting for an imported outbreak handoff.')
+  }
+}
+
 export async function convertImportedLeagueInPlace(
   prisma: PrismaClient,
-  args: { leagueId: string; userId: string; acceptWeeklyLineups?: boolean; now?: Date },
+  args: ConversionArgs,
+  zombieCutover?: ZombieCutover,
 ): Promise<NativeConversionResult> {
   const teamCount = await prisma.leagueTeam.count({ where: { leagueId: args.leagueId } })
-  const roster = await prepareNativeSettings(prisma, args)
+  if (zombieCutover) await checkZombieCutover(prisma, args, zombieCutover)
+  const roster = await prepareNativeSettings(prisma, args, zombieCutover)
   try {
-    return await prisma.$transaction((tx) => convertInTransaction(tx, { ...args, roster }), {
+    return await prisma.$transaction(async tx => {
+      const result = await convertInTransaction(tx, { ...args, roster }, zombieCutover)
+      if (zombieCutover) await zombieCutover.activate(tx)
+      return result
+    }, {
       maxWait: 20_000,
       // The carryover's sizing (executeCanonicalLeagueCreation): two rows per team and then some.
       timeout: 60_000 + Math.max(0, teamCount - 32) * 1_500,
@@ -221,11 +246,13 @@ export async function convertImportedLeagueInPlace(
  */
 async function prepareNativeSettings(
   prisma: PrismaClient,
-  args: { leagueId: string; userId: string; now?: Date },
+  args: ConversionArgs,
+  zombieCutover?: ZombieCutover,
 ): Promise<'mapped' | 'af_saved' | 'mlb' | 'none'> {
   const readiness = await checkNativeReadiness(prisma as unknown as Tx, args.leagueId, args.now ?? new Date())
   if (!readiness || readiness.status === 'native') return 'none'
-  const blockers = readiness.items.filter((item) => item.severity === 'blocker')
+  const blockers = readiness.items.filter(item => item.severity === 'blocker' &&
+    !(zombieCutover && item.code === 'season_in_progress'))
   if (blockers.length) refuse(`${blockers.length} ${blockers.length === 1 ? 'thing needs' : 'things need'} fixing before this league can switch.`, blockers)
 
   const league = await prisma.league.findUnique({
@@ -249,7 +276,8 @@ async function prepareNativeSettings(
 
 async function convertInTransaction(
   tx: Tx,
-  args: { leagueId: string; userId: string; acceptWeeklyLineups?: boolean; now?: Date; roster: 'mapped' | 'af_saved' | 'mlb' | 'none' },
+  args: ConversionArgs & { roster: 'mapped' | 'af_saved' | 'mlb' | 'none' },
+  zombieCutover?: ZombieCutover,
 ): Promise<NativeConversionResult> {
   const { leagueId, userId } = args
   const now = args.now ?? new Date()
@@ -258,13 +286,15 @@ async function convertInTransaction(
   await tx.$queryRaw`SELECT "id" FROM "leagues" WHERE "id" = ${leagueId} FOR UPDATE`
 
   const existing = await tx.leagueNativeConversion.findUnique({ where: { leagueId }, select: { id: true, status: true } })
+  if (zombieCutover) await checkZombieCutover(tx, args, zombieCutover)
   if (existing?.status === 'applied') return { kind: 'already_converted', conversionId: existing.id }
 
   // 2. The same checks the commissioner saw, against the locked rows.
   const readiness = await checkNativeReadiness(tx, leagueId, now)
   if (!readiness) refuse('League not found.')
   if (readiness.status === 'native') refuse('This league already runs on AllFantasy.')
-  const blockers = readiness.items.filter((item) => item.severity === 'blocker')
+  const blockers = readiness.items.filter(item => item.severity === 'blocker' &&
+    !(zombieCutover && item.code === 'season_in_progress'))
   if (blockers.length) refuse(`${blockers.length} ${blockers.length === 1 ? 'thing needs' : 'things need'} fixing before this league can switch.`, blockers)
 
   const league = await tx.league.findUnique({
@@ -310,7 +340,8 @@ async function convertInTransaction(
       ownerName: true, teamName: true, avatarUrl: true, claimedByUserId: true, isCommissioner: true, isCoCommissioner: true,
     },
   })
-  const season = await tx.redraftSeason.findFirst({ where: { leagueId }, orderBy: [{ season: 'desc' }, { createdAt: 'desc' }], select: { id: true, season: true, playoffStartWeek: true } })
+  const season = await tx.redraftSeason.findFirst({ where: { leagueId }, orderBy: [{ season: 'desc' }, { createdAt: 'desc' }], select: { id: true, season: true, playoffStartWeek: true, totalWeeks: true } })
+  if (zombieCutover && season?.season !== zombieCutover.season) refuse('Import the current season standings before handing over the outbreak.')
   const redraftRosters = season
     ? await tx.redraftRoster.findMany({ where: { seasonId: season.id }, select: { id: true, ownerId: true, managerUserId: true, ownerName: true, teamName: true } })
     : []
@@ -384,6 +415,7 @@ async function convertInTransaction(
   let playersRewritten = 0
   /** Provider team id → this season's RedraftRoster.id, for the past-week copy (step 11c). */
   const redraftRosterIdByExternalId = new Map<string, string>()
+  const redraftRosterIdByTeamId = new Map<string, string>()
   if (season) {
     const redraftByOwner = new Map(redraftRosters.map((r) => [r.ownerId, r]))
     const redraftById = new Map(redraftRosters.map((r) => [r.id, r]))
@@ -396,6 +428,7 @@ async function convertInTransaction(
       if (!linked) refuse(`The season standings have no row for ${team.teamName}. Refresh the import, then try again.`)
       pairs.push({ seat, redraftRosterId: linked.id })
       redraftRosterIdByExternalId.set(team.externalId, linked.id)
+      redraftRosterIdByTeamId.set(team.id, linked.id)
     }
     if (new Set(pairs.map((p) => p.redraftRosterId)).size !== pairs.length) refuse('Two teams share one season-standings row. Refresh the import, then try again.')
     for (const { redraftRosterId } of pairs) {
@@ -571,6 +604,9 @@ async function convertInTransaction(
         platform: String(league.platform),
         redraftRosterIdByExternalId,
         idMap: plan.idMap,
+        throughWeek: zombieCutover?.lastSettledWeek,
+        redraftRosterIdByTeamId: zombieCutover ? redraftRosterIdByTeamId : undefined,
+        scheduleThroughWeek: zombieCutover ? Math.min(season.totalWeeks, season.playoffStartWeek - 1, getZombieSportConfig(sport).seasonLength) : undefined,
       })
     : null
 

@@ -319,6 +319,57 @@ describe.runIf(enabled)('switching an imported league to native in place, agains
     expect((await prisma.league.findUniqueOrThrow({ where: { id: league.id } })).platform).toBe('manual')
   })
 
+  it('copies normalized provider history, activates roles, and keeps unplayed pairings for a midseason outbreak', async () => {
+    const { league, commish, seats, platformLeagueId, tag } = await seedImportedLeague()
+    const lastSettledWeek = 1
+    const third = await prisma.appUser.create({ data: { email: `nc-${tag}-third@nativeconv.invalid`, username: `nc-${tag}-third` } })
+    created.userIds.push(third.id)
+    await prisma.leagueTeam.update({ where: { id: seats[2]!.teamId }, data: { claimedByUserId: third.id } })
+    await prisma.league.update({ where: { id: league.id }, data: { status: 'in_season' } })
+    await prisma.redraftSeason.update({ where: { leagueId_season: { leagueId: league.id, season: 2026 } }, data: { status: 'in_season' } })
+    await prisma.weeklyMatchup.deleteMany({ where: { leagueId: platformLeagueId, week: 1 } })
+    await prisma.teamPerformance.createMany({ data: [
+      { teamId: seats[0]!.teamId, week: 1, season: 2026, points: 101, opponent: seats[1]!.teamId, result: 'W' },
+      { teamId: seats[1]!.teamId, week: 1, season: 2026, points: 99, opponent: seats[0]!.teamId, result: 'L' },
+      { teamId: seats[2]!.teamId, week: 1, season: 2026, points: 80 },
+    ] })
+    const universe = await prisma.zombieUniverse.create({ data: { name: `Local rehearsal ${tag}`, createdByUserId: commish.id } })
+    await prisma.zombieLeague.create({ data: { leagueId: league.id, universeId: universe.id, season: 2026, status: 'external', teamCount: 3 } })
+    const kickoff = await prisma.sportsGame.create({ data: {
+      sport: 'NFL', externalId: `nc-kickoff-${tag}`, source: 'api_sports', homeTeam: 'KC', awayTeam: 'BUF',
+      season: 2026, seasonType: 'regular', week: 2, startTime: new Date(Date.now() + 86_400_000), expiresAt: new Date(Date.now() + 172_800_000),
+    } })
+    const { takeOverImportedZombieLeague } = await import('@/lib/zombie/importedTakeover')
+    const items = { serum: 0, weapon_knife: 0, weapon_axe: 0, weapon_bow: 0, weapon_gun: 0, weapon_bomb: 0 }
+    const input = { action: 'takeover', season: 2026, lastSettledWeek, confirmed: true, confirmSchedule: true,
+      reason: 'Staging review of the previous period.',
+      teams: [
+        { rosterId: seats[0]!.rosterId, role: 'Whisperer', items, ambushes: 2, revealed: false },
+        { rosterId: seats[1]!.rosterId, role: 'Survivor', items: { ...items, serum: 1, weapon_axe: 1 }, ambushes: 0, revealed: true },
+        { rosterId: seats[2]!.rosterId, role: 'Zombie', items, ambushes: 0, revealed: true },
+      ],
+    } as const
+    const request = { ...input, teams: [...input.teams] }
+    try {
+      await expect(convertImportedLeagueInPlace(prisma, { leagueId: league.id, userId: commish.id })).rejects.toMatchObject({
+        blockers: [expect.objectContaining({ code: 'season_in_progress' })],
+      })
+      await expect(takeOverImportedZombieLeague(league.id, commish.id, { ...request, confirmSchedule: false })).rejects.toThrow('round-robin')
+      expect(await prisma.leagueNativeConversion.count({ where: { leagueId: league.id } })).toBe(0)
+      expect((await prisma.league.findUniqueOrThrow({ where: { id: league.id } })).platform).toBe('sleeper')
+      await expect(takeOverImportedZombieLeague(league.id, commish.id, request)).resolves.toEqual({ firstWeek: 2 })
+      const z = await prisma.zombieLeague.findUniqueOrThrow({ where: { leagueId: league.id }, include: { whispererRecord: true } })
+      expect(z).toMatchObject({ status: 'active', currentWeek: 2, whispererRecord: { ambushesRemaining: 2, isPubliclyRevealed: false } })
+      const scheduled = await prisma.redraftMatchup.findMany({ where: { leagueId: league.id }, orderBy: { week: 'asc' } })
+      expect(scheduled.filter(row => row.status === 'final').map(row => row.homeScore)).toEqual(expect.arrayContaining([80]))
+      expect(scheduled.filter(row => row.week >= 2).every(row => row.status === 'scheduled' && row.homeScore === 0)).toBe(true)
+      expect(await prisma.zombieTeamItem.count({ where: { zombieLeagueId: z.id } })).toBe(2)
+      expect(await prisma.zombieAuditLog.count({ where: { zombieLeagueId: z.id, eventType: 'imported_takeover' } })).toBe(1)
+    } finally {
+      await prisma.sportsGame.delete({ where: { id: kickoff.id } })
+    }
+  })
+
   it('refuses while another copy of the league exists, and writes nothing', async () => {
     const { league, commish, friend, platformLeagueId } = await seedImportedLeague()
     const copy = await prisma.league.create({

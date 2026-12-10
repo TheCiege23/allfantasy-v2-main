@@ -1,5 +1,6 @@
 /** Native season results joined by owner; no current-team totals leaking into an archived season. */
 import type { Prisma } from '@prisma/client'
+import { isZombiePolicySport } from './zombieItemPolicy'
 import { prisma } from '@/lib/prisma'
 
 export interface UniverseStandingsRow {
@@ -33,8 +34,8 @@ export async function getUniverseStandings(universeId: string, season?: number, 
         status: team.status, wins: result?.wins ?? 0, losses: result?.losses ?? 0, ties: result?.ties ?? 0,
         totalPoints: result?.pointsFor ?? 0, pointsPerWeek: [],
         winnings: money.filter(r => r.rosterId === team.rosterId).reduce((n, r) => n + r.amount, 0),
-        serums: native && z.sport === 'NFL' ? (team.items ?? []).filter(i => i.itemType.includes('serum')).length : resources.filter(r => r.rosterId === team.rosterId && r.resourceType === 'serum').reduce((n, r) => n + r.balance, 0),
-        weapons: native && z.sport === 'NFL' ? (team.items ?? []).filter(i => i.itemType.startsWith('weapon_')).length : resources.filter(r => r.rosterId === team.rosterId && r.resourceType === 'weapon').reduce((n, r) => n + r.balance, 0),
+        serums: native && isZombiePolicySport(z.sport) ? (team.items ?? []).filter(i => i.itemType.includes('serum')).length : resources.filter(r => r.rosterId === team.rosterId && r.resourceType === 'serum').reduce((n, r) => n + r.balance, 0),
+        weapons: native && isZombiePolicySport(z.sport) ? (team.items ?? []).filter(i => i.itemType.startsWith('weapon_')).length : resources.filter(r => r.rosterId === team.rosterId && r.resourceType === 'weapon').reduce((n, r) => n + r.balance, 0),
         weekKilled: team.weekBecameZombie, killedByRosterId: team.killedByRosterId,
       })
     }

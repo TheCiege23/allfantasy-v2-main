@@ -1,17 +1,21 @@
 import type { Prisma } from '@prisma/client'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { queueAnimationIn } from './animationEngine'
-import { queueItemMoments } from './beta2025Moments'
+import { queueItemMoments, zombieTeamNames } from './beta2025Moments'
+import { planItemNotices, writeItemNotices } from './itemNotices'
 import { parseZombieSettlementSnapshot } from './weeklySettlementSnapshot'
 import { itemTransaction, lockItemLeague, usesBeta2025Items } from './beta2025ItemService'
-import { planBetaItemSettlement, WEAPON_LABELS, type ItemWeekMatchup } from './beta2025Items'
+import { SERUMS_TO_REVIVE, serumAwardsOpen, shouldReviveAtWeekEnd } from './hordeTakeover'
+import { weaponScaleForSport } from './zombieItemPolicy'
+import { planBetaItemSettlement, WEAPON_LABELS, type ItemPlan, type ItemWeekMatchup } from './beta2025Items'
 
 type Tx = Prisma.TransactionClient
 export async function reviveBetaTeamInTransaction(tx: Tx, teamId: string, week: number): Promise<boolean> {
   const team = await tx.zombieLeagueTeam.findUnique({ where: { id: teamId }, include: { items: true } })
-  if (!team || team.status !== 'Zombie' || team.weekBecameZombie === week || team.killedAtWeek === week) return false
-  const serums = team.items.filter(i => i.itemType.includes('serum') && !i.isUsed && !i.isExpired && i.activationState === 'ready').sort((a, b) => a.id.localeCompare(b.id)).slice(0, 2)
-  if (serums.length < 2) return false
+  if (!team) return false
+  const ready = team.items.filter(i => i.itemType.includes('serum') && !i.isUsed && !i.isExpired && i.activationState === 'ready').sort((a, b) => a.id.localeCompare(b.id))
+  if (!shouldReviveAtWeekEnd(team, ready.length, week)) return false
+  const serums = ready.slice(0, SERUMS_TO_REVIVE)
   const spent = await tx.zombieTeamItem.updateMany({ where: { id: { in: serums.map(i => i.id) }, teamStatusId: team.id, isUsed: false, isExpired: false }, data: { isUsed: true, usedAtWeek: week, usedEffect: 'beta2025_revive' } })
   if (spent.count !== 2) throw new Error('ZOMBIE_ITEMS_REVIVE_BALANCE_CHANGED')
   const changed = await tx.zombieLeagueTeam.updateMany({ where: { id: team.id, status: 'Zombie' }, data: { status: 'Survivor', revivedAt: new Date(), weekBecameZombie: null, killedByRosterId: null, isWhisperer: false } })
@@ -27,33 +31,11 @@ export async function reviveBetaTeamInTransaction(tx: Tx, teamId: string, week: 
   }
   return true
 }
-export async function reviveBetaZombie(leagueId: string, userId: string, week: number): Promise<boolean> {
-  return itemTransaction(async tx => {
-    await lockItemLeague(tx, leagueId)
-    const z = await tx.zombieLeague.findUnique({ where: { leagueId } })
-    if (z?.correctionHoldFromWeek != null) return false
-    if (!z || !usesBeta2025Items(z) || z.currentWeek !== week || !['active', 'in_progress'].includes(z.status)) return false
-    const resolution = await tx.zombieWeeklyResolution.findUnique({ where: { zombieLeagueId_week: { zombieLeagueId: z.id, week } } })
-    if (resolution && resolution.status !== 'pending') return false
-    const roster = await tx.roster.findFirst({ where: { leagueId, platformUserId: userId } })
-    const team = roster && await tx.zombieLeagueTeam.findUnique({ where: { leagueId_rosterId: { leagueId, rosterId: roster.id } } })
-    return team ? reviveBetaTeamInTransaction(tx, team.id, week) : false
-  })
-}
-export async function autoReviveBetaZombies(leagueId: string, week: number): Promise<number> {
-  return itemTransaction(async tx => {
-    await lockItemLeague(tx, leagueId)
-    const z = await tx.zombieLeague.findUnique({ where: { leagueId } })
-    if (z?.correctionHoldFromWeek != null) return 0
-    if (!z || !usesBeta2025Items(z) || z.currentWeek !== week || !['active', 'in_progress'].includes(z.status)) return 0
-    const resolution = await tx.zombieWeeklyResolution.findUnique({ where: { zombieLeagueId_week: { zombieLeagueId: z.id, week } } })
-    if (resolution && resolution.status !== 'pending') return 0
-    const teams = await tx.zombieLeagueTeam.findMany({ where: { leagueId, status: 'Zombie' }, select: { id: true } })
-    let revived = 0
-    for (const team of teams) if (await reviveBetaTeamInTransaction(tx, team.id, week)) revived++
-    return revived
-  })
-}
+/*
+ * Revival happens only at END OF WEEK, inside `settleBetaItems` (weekly resolution). The old manual
+ * (`reviveBetaZombie`) and 5-minute automation (`autoReviveBetaZombies`) paths revived mid-week and
+ * were removed: a zombie holding two serums waits for the week to resolve.
+ */
 /** Atomic, sealed item loot + awards + revival. The receipt is committed with the inventory changes. */
 export async function settleBetaItems(zombieLeagueId: string, week: number) {
   return itemTransaction(async tx => {
@@ -65,10 +47,15 @@ export async function settleBetaItems(zombieLeagueId: string, week: number) {
     if (snapshot?.itemsPolicy !== 'beta_2025' || !snapshot.itemMatchups || !snapshot.winnings) throw new Error('ZOMBIE_ITEMS_MISSING_SNAPSHOT')
     const previous = resolution?.itemEvents as { policy?: string; complete?: boolean } | null
     if (previous?.policy === 'beta_2025' && previous.complete) return previous
-    const plan = planBetaItemSettlement({ week, matchups: snapshot.itemMatchups, teams: snapshot.teams, items: snapshot.items,
+    // Horde victory gate: statuses here are live (after this week's infections ran).
+    const live = await Promise.all(snapshot.teams.map(t => tx.zombieLeagueTeam.findUnique({ where: { id: t.id }, include: { items: true } })))
+    const pendingRevivals = live.filter(t => t && shouldReviveAtWeekEnd(t, t.items.filter(i => i.itemType.includes('serum') && !i.isUsed && !i.isExpired && i.activationState === 'ready').length, week)).length
+    const serumsOpen = serumAwardsOpen({ takeoverWeek: z.hordeTakeoverWeek, week, statuses: live.map(t => t?.status ?? 'Zombie'), pendingRevivals })
+    const fullPlan = planBetaItemSettlement({ week, matchups: snapshot.itemMatchups, teams: snapshot.teams, items: snapshot.items,
       openingByRoster: snapshot.winnings.openingByRoster, ...snapshot.rules,
-      weaponsEnabled: snapshot.itemWeaponsEnabled === true, highScoreEnabled: snapshot.config?.serumAwardHighScore !== false,
-      combatSerumsEnabled: snapshot.config?.serumAwardOnBashMaul !== false })
+      weaponsEnabled: snapshot.itemWeaponsEnabled === true, weaponScale: weaponScaleForSport(z.sport), highScoreEnabled: serumsOpen && snapshot.config?.serumAwardHighScore !== false,
+      combatSerumsEnabled: serumsOpen && snapshot.config?.serumAwardOnBashMaul !== false })
+    const plan = serumsOpen ? fullPlan : withoutSerumGains(fullPlan, snapshot.items)
     for (const transfer of plan.transfers) {
       const from = snapshot.teams.find(t => t.rosterId === transfer.fromRosterId)!
       const to = snapshot.teams.find(t => t.rosterId === transfer.toRosterId)!
@@ -89,10 +76,19 @@ export async function settleBetaItems(zombieLeagueId: string, week: number) {
     // Bombs, deciding weapons and stolen weapons — the week's moments with no video (lib/zombie/beta2025Moments.ts).
     await queueItemMoments(tx, { leagueId: z.leagueId, week, matchups: snapshot.itemMatchups, teams: snapshot.teams,
       owners: snapshot.owners, items: snapshot.items, transfers: plan.transfers })
-    const receipt = { policy: 'beta_2025', complete: true, ...plan, revivedRosterIds }
+    // One-time award / loot / lost notices for the managers' next visit (same transaction).
+    await writeItemNotices(tx, planItemNotices({ zombieLeagueId: z.id, leagueId: z.leagueId, week, awards: plan.awards, transfers: plan.transfers,
+      items: snapshot.items, owners: snapshot.owners, names: await zombieTeamNames(tx, z.leagueId) }))
+    const receipt = { policy: 'beta_2025', complete: true, ...plan, revivedRosterIds, serumAwardsOpen: serumsOpen }
     await tx.zombieWeeklyResolution.update({ where: { zombieLeagueId_week: { zombieLeagueId, week } }, data: { itemEvents: toPrismaJsonInput(receipt), serumAwards: toPrismaJsonInput(plan.awards.filter(a => a.itemType === 'serum')), weaponAwards: toPrismaJsonInput(plan.awards.filter(a => a.itemType.startsWith('weapon_'))) } })
     return receipt
   })
+}
+
+/** After horde victory no serum can be won: drop serum awards and serum loot, keep weapons. */
+export function withoutSerumGains(plan: ItemPlan, items: ReadonlyArray<{ id: string; itemType: string }>): ItemPlan {
+  const serumIds = new Set(items.filter(i => i.itemType.includes('serum')).map(i => i.id))
+  return { awards: plan.awards.filter(a => a.itemType !== 'serum'), transfers: plan.transfers.filter(t => !serumIds.has(t.itemId)) }
 }
 
 export function readBetaItemMatchup(input: { matchupId: string; homeRosterId: string; awayRosterId: string; homeScore: number; awayScore: number; lineupSnapshots: unknown }): ItemWeekMatchup {

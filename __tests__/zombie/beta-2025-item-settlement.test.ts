@@ -18,6 +18,7 @@ vi.mock('@/lib/prisma', () => {
       upsert: vi.fn(async (a: any) => { const old = h.state.items.find((i: any) => i.awardKey === a.where.awardKey); if (old) return old; const item = { id: `award-${h.state.items.length}`, isUsed: false, isExpired: false, activationState: 'ready', ...a.create }; h.state.items.push(item); return item }),
     },
     zombieAuditLog: { create: vi.fn(async () => ({})) },
+    zombieItemNotice: { createMany: vi.fn(async (a: any) => { const have = new Set((h.state.notices ?? []).map((n: any) => n.noticeKey)); const fresh = a.data.filter((n: any) => !have.has(n.noticeKey)); h.state.notices = [...(h.state.notices ?? []), ...fresh]; return { count: fresh.length } }) },
     roster: { findUnique: vi.fn(async () => ({ platformUserId: null })) },
     zombieEventAnimation: { create: vi.fn(async (a: any) => { h.state.animations = [...(h.state.animations ?? []), a.data]; return a.data }) },
     $transaction: vi.fn(async (run: any) => { const before = structuredClone(h.state); try { return await run(db) } catch (e) { h.state = before; throw e } }),
@@ -42,6 +43,23 @@ describe('atomic 2025 item settlement', () => {
     // The stolen gun shows on screen, in the same transaction; the looted serums do not.
     expect(h.state.animations.map((a: any) => a.animationType)).toEqual(['weapon_stolen'])
     expect(h.state.animations[0]).toMatchObject({ primaryUserId: 'ua', secondaryUserId: 'ub', metadata: expect.objectContaining({ clipType: 'card', detail: 'Alpha took 🔫 Gun from Bravo.' }) })
+  })
+  it('after every Survivor is turned this week, no serum is won (award or loot) but play and weapons continue', async () => {
+    h.state.items = h.state.items.filter((i: any) => i.id !== 's2') // no revival is due
+    h.state.teams[0].status = 'Zombie' // live status after this week's infections
+    const receipt = await settleBetaItems('z', 4) as any
+    expect(receipt.serumAwardsOpen).toBe(false)
+    expect(h.state.items.filter((i: any) => i.itemType === 'serum' && i.acquiredReason)).toHaveLength(0)
+    expect(h.state.items.find((i: any) => i.id === 's1').teamStatusId).toBe('B')
+    expect(h.state.items.find((i: any) => i.id === 'gun').teamStatusId).toBe('A')
+  })
+  it('revives a zombie holding two serums at end-of-week settlement and consumes both', async () => {
+    h.state.resolution.settlementSnapshot.itemMatchups[0] = { ...h.state.resolution.settlementSnapshot.itemMatchups[0], homeScore: 90, homeBaseScore: 90, awayScore: 100, awayBaseScore: 100 }
+    h.state.resolution.settlementSnapshot.config = { serumAwardHighScore: false, serumAwardOnBashMaul: false }
+    const receipt = await settleBetaItems('z', 4) as any
+    expect(receipt.revivedRosterIds).toEqual(['b'])
+    expect(h.state.teams.find((t: any) => t.id === 'B').status).toBe('Survivor')
+    expect(h.state.items.filter((i: any) => ['s1', 's2'].includes(i.id)).every((i: any) => i.isUsed && i.usedAtWeek === 4)).toBe(true)
   })
   it('retries a committed settlement without new items or repeated loot', async () => {
     await settleBetaItems('z', 4); const count = h.state.items.length

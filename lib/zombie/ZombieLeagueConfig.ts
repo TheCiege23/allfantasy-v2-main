@@ -4,6 +4,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { isZombiePolicySport } from './zombieItemPolicy'
 import type { ZombieLeagueConfigLoaded, WhispererSelection, WeaponThreshold } from './types'
 
 const ZOMBIE_VARIANT = 'zombie'
@@ -58,14 +59,14 @@ export async function getZombieLeagueConfig(leagueId: string): Promise<ZombieLea
       whispererSelection: toWhispererSelection(row.whispererSelection),
       infectionLossToWhisperer: row.infectionLossToWhisperer,
       infectionLossToZombie: row.infectionLossToZombie,
-      serumReviveCount: league.sport === 'NFL' ? 2 : row.serumReviveCount,
-      autoSerumRevive: league.sport === 'NFL' || row.autoSerumRevive,
-      serumAwardHighScore: league.sport === 'NFL' || row.serumAwardHighScore,
-      serumAwardOnBashMaul: league.sport === 'NFL' || row.serumAwardOnBashMaul,
-      serumUseBeforeLastStarter: league.sport === 'NFL' || row.serumUseBeforeLastStarter,
+      serumReviveCount: isZombiePolicySport(league.sport) ? 2 : row.serumReviveCount,
+      autoSerumRevive: isZombiePolicySport(league.sport) || row.autoSerumRevive,
+      serumAwardHighScore: isZombiePolicySport(league.sport) || row.serumAwardHighScore,
+      serumAwardOnBashMaul: isZombiePolicySport(league.sport) || row.serumAwardOnBashMaul,
+      serumUseBeforeLastStarter: isZombiePolicySport(league.sport) || row.serumUseBeforeLastStarter,
       weaponScoreThresholds: parseWeaponThresholds(row.weaponScoreThresholds),
-      weaponTopTwoActive: league.sport === 'NFL' || row.weaponTopTwoActive,
-      bombOneTimeOverride: league.sport === 'NFL' || row.bombOneTimeOverride,
+      weaponTopTwoActive: isZombiePolicySport(league.sport) || row.weaponTopTwoActive,
+      bombOneTimeOverride: isZombiePolicySport(league.sport) || row.bombOneTimeOverride,
       ambushCountPerWeek: row.ambushCountPerWeek,
       ambushRemapMatchup: row.ambushRemapMatchup,
       noWaiverFreeAgency: row.noWaiverFreeAgency,
@@ -86,13 +87,13 @@ export async function getZombieLeagueConfig(leagueId: string): Promise<ZombieLea
     infectionLossToWhisperer: true,
     infectionLossToZombie: true,
     serumReviveCount: 2,
-    autoSerumRevive: league.sport === 'NFL',
+    autoSerumRevive: isZombiePolicySport(league.sport),
     serumAwardHighScore: true,
     serumAwardOnBashMaul: true,
     serumUseBeforeLastStarter: true,
     weaponScoreThresholds: null,
     weaponTopTwoActive: true,
-    bombOneTimeOverride: league.sport === 'NFL',
+    bombOneTimeOverride: isZombiePolicySport(league.sport),
     ambushCountPerWeek: 1,
     ambushRemapMatchup: true,
     noWaiverFreeAgency: true,

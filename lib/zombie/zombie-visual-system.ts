@@ -1,3 +1,4 @@
+import { zombieArt } from './zombieArt'
 /**
  * Zombie flagship homepage — sport-aware atmosphere, universe tiers, roles, and item accents.
  * Uses `normalizeToSupportedSport` for safe fallbacks (see `lib/sport-scope.ts`).
@@ -162,3 +163,49 @@ export function zombieRoleAccentClasses(statusRaw: string): { border: string; gl
   }
   return { border: 'border-white/10', glow: '' }
 }
+
+// ── v2 art (cartoon-comic set, public/zombie/art/v2; generated, see manifest.json there) ──────────
+
+export type ZombieArtSize = 64 | 128 | 256
+export type ZombieRoleArt = 'survivor' | 'zombie' | 'whisperer'
+export type ZombieItemArt = 'serum' | 'knife' | 'axe' | 'bow' | 'gun' | 'bomb'
+export type ZombieEventArt = 'ambush' | 'infection' | 'revival' | 'bashing' | 'mauling' | 'horde_victory'
+
+const ART_V2 = '/zombie/art/v2/'
+
+/** Role badge for avatars, standings, matchups and pop-ups. Revived Survivors use the Survivor badge. */
+export function zombieRoleArt(statusRaw: string | null | undefined, _size: ZombieArtSize = 64): string {
+  const s = String(statusRaw ?? '').toLowerCase()
+  const role: ZombieRoleArt = s.includes('whisper') ? 'whisperer' : s.includes('zombie') || s.includes('undead') ? 'zombie' : 'survivor'
+  return zombieArt('status-' + role)
+}
+
+/** Item icon for an itemType (`serum`, `weapon_knife` … `weapon_bomb`); unknown types fall back to the serum. */
+export function zombieItemArt(itemType: string | null | undefined, _size: ZombieArtSize = 64): string {
+  const t = String(itemType ?? '').toLowerCase().replace(/^weapon_/, '')
+  const item: ZombieItemArt = (['knife', 'axe', 'bow', 'gun', 'bomb'] as const).find(k => t.includes(k)) ?? 'serum'
+  return zombieArt(item === 'serum' ? item : 'weapon-' + item)
+}
+
+const EVENT_ART: Record<ZombieEventArt, string> = {
+  ambush: 'ambush', infection: 'turn', revival: 'char-revived', bashing: 'bash', mauling: 'maul', horde_victory: 'horde',
+}
+
+/** Event artwork for league cards and report images. */
+export function zombieEventArt(event: ZombieEventArt, width: 768 | 1536 | 'og' = 768): string {
+  return width === 'og' ? ART_V2 + 'event_' + event + '-og.jpg' : zombieArt(EVENT_ART[event])
+}
+
+export function zombieEventArtSrcSet(event: ZombieEventArt): string {
+  return zombieEventArt(event) + ' 1536w'
+}
+
+export const ZOMBIE_ITEM_NAMES: Record<string, string> = {
+  serum: 'Serum', weapon_knife: 'Knife', weapon_axe: 'Axe', weapon_bow: 'Bow', weapon_gun: 'Gun', weapon_bomb: 'Bomb',
+}
+
+/**
+ * Themed page background for zombie pages (mobile + desktop): layered CSS gradients, a vignette and
+ * a subtle noise, optionally over a blurred, darkened event image. No illustration assets needed.
+ */
+export const ZOMBIE_THEMED_BG_CLASS = 'zombie-themed-bg'

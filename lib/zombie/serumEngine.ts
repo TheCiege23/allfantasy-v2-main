@@ -1,5 +1,5 @@
 import { processBetaItemUse, usesBeta2025Items } from './beta2025ItemService'
-import { autoReviveBetaZombies, reviveBetaZombie } from './beta2025ItemSettlement'
+import { SERUMS_TO_REVIVE, serumAwardsOpen, shouldReviveAtWeekEnd } from './hordeTakeover'
 import type { ZombieChimmyAction } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getZombieLeagueConfig } from '@/lib/zombie/ZombieLeagueConfig'
@@ -132,14 +132,37 @@ export async function processSerumAction(
   return prisma.zombieChimmyAction.findUniqueOrThrow({ where: { id: log.id } })
 }
 
-export async function processRevive(leagueId: string, userId: string, week: number): Promise<void> {
+export const REVIVE_AT_WEEK_END_MESSAGE =
+  `Revival is automatic: a Zombie holding ${SERUMS_TO_REVIVE} serums turns back into a Survivor when the week is resolved.`
+
+/**
+ * Manual "revive" requests no longer revive mid-week. They report where the zombie stands; the
+ * revival itself happens in weekly resolution (`settleBetaItems` / `autoReviveEligibleZombies`).
+ */
+export async function processRevive(leagueId: string, userId: string, week: number): Promise<{ message: string; eligible: boolean }> {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (!z) throw new Error('Zombie league not found')
   if (z.hordeTakeoverWeek != null && week > z.hordeTakeoverWeek) throw new Error('The Horde has taken over. Regular matchups continue.')
-  if (usesBeta2025Items(z)) {
-    if (!(await reviveBetaZombie(leagueId, userId, week))) throw new Error('Revival requires two serums and cannot occur in the week of infection.')
-    return
+  const roster = await prisma.roster.findFirst({ where: { leagueId, platformUserId: userId } })
+  if (!roster) throw new Error('Not in league')
+  const team = await prisma.zombieLeagueTeam.findUnique({ where: { leagueId_rosterId: { leagueId, rosterId: roster.id } } })
+  if (team?.status !== 'Zombie') throw new Error('Revive only for zombies')
+  const ready = await prisma.zombieTeamItem.count({
+    where: { teamStatusId: team.id, itemType: { contains: 'serum' }, isUsed: false, isExpired: false, activationState: 'ready' },
+  })
+  const eligible = shouldReviveAtWeekEnd(team, ready, week)
+  return {
+    eligible,
+    message: eligible
+      ? `🧪 You hold ${ready} serums. You will turn back into a Survivor when Week ${week} is resolved.`
+      : `${REVIVE_AT_WEEK_END_MESSAGE} You have ${ready}.`,
   }
+}
+
+/** End-of-week revival for leagues without the 2025 item policy. Called only from weekly resolution. */
+export async function reviveNativeZombieAtWeekEnd(leagueId: string, userId: string, week: number): Promise<void> {
+  const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
+  if (!z) throw new Error('Zombie league not found')
   const config = await getZombieLeagueConfig(leagueId)
   const cost = config?.serumReviveCount ?? 2
   const roster = await prisma.roster.findFirst({ where: { leagueId, platformUserId: userId } })
@@ -193,23 +216,25 @@ export async function processRevive(leagueId: string, userId: string, week: numb
 
 export async function autoReviveEligibleZombies(leagueId: string, week: number): Promise<number> {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
-  if (z && usesBeta2025Items(z)) return autoReviveBetaZombies(leagueId, week)
+  // 2025 item leagues revive inside settleBetaItems, in the same transaction as the week's items.
+  if (!z || usesBeta2025Items(z)) return 0
+  // Revival is automatic at week end for every league (user rule), so `autoSerumRevive` no longer gates it.
   const config = await getZombieLeagueConfig(leagueId)
-  if (!config?.autoSerumRevive) return 0
+  const required = config?.serumReviveCount ?? SERUMS_TO_REVIVE
   const teams = await prisma.zombieLeagueTeam.findMany({
     where: { leagueId, status: 'Zombie' },
-    select: { id: true, rosterId: true },
+    select: { id: true, rosterId: true, status: true, weekBecameZombie: true, killedAtWeek: true },
   })
   let revived = 0
   for (const team of teams) {
     const items = await prisma.zombieTeamItem.count({
       where: { teamStatusId: team.id, itemType: { contains: 'serum' }, isUsed: false, isExpired: false, activationState: 'ready' },
     })
-    const ledger = items >= config.serumReviveCount ? 0 : await getSerumBalance(leagueId, team.rosterId)
-    if (Math.max(items, ledger) < config.serumReviveCount) continue
+    const ledger = items >= required ? 0 : await getSerumBalance(leagueId, team.rosterId)
+    if (!shouldReviveAtWeekEnd(team, Math.max(items, ledger), week, required)) continue
     const roster = await prisma.roster.findUnique({ where: { id: team.rosterId }, select: { platformUserId: true } })
     if (!roster?.platformUserId) continue
-    await processRevive(leagueId, roster.platformUserId, week)
+    await reviveNativeZombieAtWeekEnd(leagueId, roster.platformUserId, week)
     revived++
   }
   return revived
@@ -220,6 +245,14 @@ export async function awardNativeSerumsForWeek(leagueId: string, week: number, s
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   const config = await getZombieLeagueConfig(leagueId)
   if (!z || !config || (z.hordeTakeoverWeek != null && week > z.hordeTakeoverWeek)) return 0
+  // Horde victory (every Survivor turned) closes serum awards, including in the takeover week itself.
+  const liveTeams = await prisma.zombieLeagueTeam.findMany({
+    where: { leagueId },
+    select: { status: true, weekBecameZombie: true, killedAtWeek: true,
+      items: { where: { itemType: { contains: 'serum' }, isUsed: false, isExpired: false, activationState: 'ready' }, select: { id: true } } },
+  })
+  const pendingRevivals = liveTeams.filter((t) => shouldReviveAtWeekEnd(t, t.items.length, week, config.serumReviveCount ?? SERUMS_TO_REVIVE)).length
+  if (!serumAwardsOpen({ takeoverWeek: z.hordeTakeoverWeek, week, statuses: liveTeams.map((t) => t.status), pendingRevivals })) return 0
   const results = await loadNativeWeekResults(leagueId, week, seasonYear)
   if (!results) return 0
   const final = results.filter((r) => r.final && r.homeRosterId && r.awayRosterId)

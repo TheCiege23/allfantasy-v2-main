@@ -10557,6 +10557,11 @@ model ZombieLeague {
   currentWeek              Int                      @default(0)
   correctionHoldFromWeek   Int?
   hordeTakeoverWeek        Int?
+  /// Soft stop ("Conclude league"): freezes item/ambush actions and alerts; reversible until concludeUndoUntil.
+  concludedAt              DateTime?
+  concludedByUserId        String?
+  concludeReason           String?  @db.VarChar(40)
+  concludeUndoUntil        DateTime?
   latestCorrectionReviewId String?
   draftScheduledAt         DateTime?
   isPaid                   Boolean                  @default(false)
@@ -12247,6 +12252,8 @@ model ZombieLeagueTeam {
   pointsFor             Float            @default(0)
   redraftRosterId       String?
   statusHistory         Json?
+  /// Commissioner overrides shown on the Universe Tracker (projected next year, display name, notes). Audited.
+  trackerOverrides      Json?
   totalWinnings         Float            @default(0)
   universeTierId        String?
   weeklyWinnings        Float            @default(0)
@@ -12265,6 +12272,26 @@ model ZombieLeagueTeam {
   @@index([rosterId])
   @@index([status])
   @@map("zombie_league_teams")
+}
+
+/// One-time item notices (award / taken / lost) shown once on the manager's next visit.
+model ZombieItemNotice {
+  id             String    @id @default(cuid())
+  noticeKey      String    @unique
+  zombieLeagueId String
+  leagueId       String    @db.VarChar(64)
+  userId         String
+  week           Int
+  kind           String    @db.VarChar(16)
+  itemType       String    @db.VarChar(32)
+  reason         String?   @db.VarChar(40)
+  otherUserId    String?
+  otherTeamName  String?
+  seenAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([leagueId, userId, seenAt])
+  @@map("zombie_item_notices")
 }
 
 model ZombieTeamItem {

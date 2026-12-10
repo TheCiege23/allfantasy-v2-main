@@ -1,5 +1,6 @@
 'use client'
 
+import { zombieArt } from '@/lib/zombie/zombieArt'
 import clsx from 'clsx'
 import type { ZombieMatchupView } from '@/lib/zombie/zombieMatchupBoard'
 import { ZombieStatusChip, zombieChipStatus } from './ZombieStatusChip'
@@ -81,7 +82,7 @@ export function ZombieBashingCard({
       {head ? (
         <div className="mb-3 flex items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
-          <img src={`/zombie/art/${head.art}.svg`} alt="" className="h-8 w-8" />
+          <img src={zombieArt(head.art)} alt="" className="h-8 w-8" />
           <span className={clsx('text-sm font-black uppercase tracking-[0.14em]', head.tone)}>
             {m.final ? head.label : `On pace: ${m.outcome!.kind}`}
           </span>

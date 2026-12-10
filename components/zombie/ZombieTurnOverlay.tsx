@@ -1,5 +1,6 @@
 'use client'
 
+import { zombieArt } from '@/lib/zombie/zombieArt'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ZombieTurnMoment } from './types'
 
@@ -108,7 +109,7 @@ export function ZombieTurnOverlay({
   const score = `${fmt(moment.opponentScore)} to ${fmt(moment.myScore)}`
   const copy = {
     turned: {
-      art: 'char-zombie',
+      art: 'turn',
       title: 'You turned',
       tone: 'text-lime-300',
       line: opp
@@ -150,7 +151,7 @@ export function ZombieTurnOverlay({
       <div className="zombie-enter relative max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/10 bg-[#0b0d14] p-6 text-center shadow-2xl">
         <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/50">Infection night · week {moment.week}</p>
         {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
-        <img src={`/zombie/art/${copy.art}.svg`} alt="" className="zombie-float mx-auto mt-4 h-36 w-36" />
+        <img src={zombieArt(copy.art)} alt="" className="zombie-float mx-auto mt-4 h-36 w-full max-w-xs rounded-xl object-contain" />
         {moment.kind === 'turned' ? (
           <ol className="mt-3 flex justify-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em]" aria-label="Survivor, bitten, turning, Zombie">
             {['Survivor', 'Bitten', 'Turning', 'Zombie'].map((s, i) => (
