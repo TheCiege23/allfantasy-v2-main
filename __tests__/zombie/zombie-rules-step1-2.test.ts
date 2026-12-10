@@ -101,9 +101,9 @@ describe('Step 2 · Ambush schedule picker', () => {
     expect(() => planBetaAmbush(rows, current, new Set())).toThrow('at least one')
     expect(() => planBetaAmbush(rows, [{ homeRosterId: 'a', awayRosterId: 'd' }, { homeRosterId: 'c', awayRosterId: 'b' }, current[2]], new Set(['b']))).toThrow('locked')
   })
-  it('announces the ambush in chat with every new pairing', () => {
+  it('announces every new pairing in chat without exposing team roles', () => {
     const labels = new Map<string, AmbushTeamLabel>([['a', { name: 'Alpha', role: 'Whisperer' }], ['b', { name: 'Bravo', role: 'Zombie' }], ['c', { name: 'Charlie', role: 'Survivor' }], ['d', { name: 'Delta', role: null }]])
     const text = formatAmbushAnnouncement(7, [{ homeRosterId: 'a', awayRosterId: 'c' }, { homeRosterId: 'b', awayRosterId: 'd' }], labels)
-    expect(text.split('\n')).toEqual(['🧟 AMBUSH! The Whisperer has rewritten Week 7 matchups', '• 🧙 Alpha vs 🛡️ Charlie', '• 🧟 Bravo vs Delta'])
+    expect(text.split('\n')).toEqual(['🧟 AMBUSH! The Whisperer has rewritten Week 7 matchups', '• Alpha vs Charlie', '• Bravo vs Delta'])
   })
 })

@@ -39,7 +39,7 @@ describe('where it is used', () => {
     expect(home.indexOf('if (importedNote && !summary) {')).toBeLessThan(home.indexOf('if (error && !summary) {'))
   })
   it('an imported league is not sent to the Zombie tab on open', () => {
-    const shell = read('app/league/[leagueId]/LeagueShell.tsx')
+    const shell = read('app/league/[leagueId]/LeagueShell.tsx').replace(/\r\n/g, '\n')
     expect(shell).toMatch(/^\s*if \(!zombieLeague \|\| zombieLandingApplied\.current\) return\n(?:\s*\/\/.*\n)*\s*if \(!nativeWorkspace\) return$/m)
   })
 })
