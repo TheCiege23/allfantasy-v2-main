@@ -18,6 +18,7 @@ vi.mock('@/lib/prisma', () => {
       upsert: vi.fn(async (a: any) => { const old = h.state.items.find((i: any) => i.awardKey === a.where.awardKey); if (old) return old; const item = { id: `award-${h.state.items.length}`, isUsed: false, isExpired: false, activationState: 'ready', ...a.create }; h.state.items.push(item); return item }),
     },
     zombieAuditLog: { create: vi.fn(async () => ({})) },
+    zombieItemNotice: { createMany: vi.fn(async (a: any) => { const have = new Set((h.state.notices ?? []).map((n: any) => n.noticeKey)); const fresh = a.data.filter((n: any) => !have.has(n.noticeKey)); h.state.notices = [...(h.state.notices ?? []), ...fresh]; return { count: fresh.length } }) },
     roster: { findUnique: vi.fn(async () => ({ platformUserId: null })) },
     zombieEventAnimation: { create: vi.fn(async (a: any) => { h.state.animations = [...(h.state.animations ?? []), a.data]; return a.data }) },
     $transaction: vi.fn(async (run: any) => { const before = structuredClone(h.state); try { return await run(db) } catch (e) { h.state = before; throw e } }),

@@ -1,7 +1,8 @@
 import type { Prisma } from '@prisma/client'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { queueAnimationIn } from './animationEngine'
-import { queueItemMoments } from './beta2025Moments'
+import { queueItemMoments, zombieTeamNames } from './beta2025Moments'
+import { planItemNotices, writeItemNotices } from './itemNotices'
 import { parseZombieSettlementSnapshot } from './weeklySettlementSnapshot'
 import { itemTransaction, lockItemLeague, usesBeta2025Items } from './beta2025ItemService'
 import { SERUMS_TO_REVIVE, serumAwardsOpen, shouldReviveAtWeekEnd } from './hordeTakeover'
@@ -75,6 +76,9 @@ export async function settleBetaItems(zombieLeagueId: string, week: number) {
     // Bombs, deciding weapons and stolen weapons — the week's moments with no video (lib/zombie/beta2025Moments.ts).
     await queueItemMoments(tx, { leagueId: z.leagueId, week, matchups: snapshot.itemMatchups, teams: snapshot.teams,
       owners: snapshot.owners, items: snapshot.items, transfers: plan.transfers })
+    // One-time award / loot / lost notices for the managers' next visit (same transaction).
+    await writeItemNotices(tx, planItemNotices({ zombieLeagueId: z.id, leagueId: z.leagueId, week, awards: plan.awards, transfers: plan.transfers,
+      items: snapshot.items, owners: snapshot.owners, names: await zombieTeamNames(tx, z.leagueId) }))
     const receipt = { policy: 'beta_2025', complete: true, ...plan, revivedRosterIds, serumAwardsOpen: serumsOpen }
     await tx.zombieWeeklyResolution.update({ where: { zombieLeagueId_week: { zombieLeagueId, week } }, data: { itemEvents: toPrismaJsonInput(receipt), serumAwards: toPrismaJsonInput(plan.awards.filter(a => a.itemType === 'serum')), weaponAwards: toPrismaJsonInput(plan.awards.filter(a => a.itemType.startsWith('weapon_'))) } })
     return receipt

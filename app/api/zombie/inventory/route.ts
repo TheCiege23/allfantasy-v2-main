@@ -9,6 +9,7 @@ import { getZombieLeagueConfig } from '@/lib/zombie/ZombieLeagueConfig'
 import { resolveWhispererViewer } from '@/lib/zombie/whispererViewer'
 import { usesBeta2025Items } from '@/lib/zombie/beta2025ItemService'
 import { normalizeZombieSport, weaponScaleForSport, zombiePeriodLabel } from '@/lib/zombie/zombieItemPolicy'
+import { listUnseenItemNotices, markItemNoticesSeen } from '@/lib/zombie/itemNotices'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,6 +27,11 @@ export async function GET(req: Request) {
 
   const gate = await assertLeagueMember(leagueId, session.user.id)
   if (!gate.ok) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+  // `?notices=1`: the viewer's own unseen item award / loot / lost notices (shown once, then POSTed seen).
+  if (searchParams?.get('notices') === '1') {
+    return NextResponse.json({ notices: await listUnseenItemNotices(leagueId, session.user.id) })
+  }
 
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (!z) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -181,3 +187,15 @@ export async function GET(req: Request) {
   })
 }
 
+/** Mark the viewer's own item notices seen: `{ leagueId, noticeIds: string[] }`. */
+export async function POST(req: Request) {
+  const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
+  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const body = (await req.json().catch(() => null)) as { leagueId?: unknown; noticeIds?: unknown } | null
+  const leagueId = typeof body?.leagueId === 'string' ? body.leagueId : ''
+  const ids = Array.isArray(body?.noticeIds) ? body!.noticeIds.filter((v): v is string => typeof v === 'string') : []
+  if (!leagueId) return NextResponse.json({ error: 'leagueId required' }, { status: 400 })
+  const gate = await assertLeagueMember(leagueId, session.user.id)
+  if (!gate.ok) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  return NextResponse.json({ ok: true, seen: await markItemNoticesSeen(leagueId, session.user.id, ids) })
+}
