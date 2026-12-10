@@ -61,7 +61,7 @@ export async function runZombieHousekeeping(): Promise<{
     errors.push(`leagues: ${why(e)}`)
   }
   for (const z of active) {
-    // No mid-week revival here: zombies holding two serums revive at END OF WEEK in weekly resolution.
+    // The weekly item settlement owns automatic revival and its scoring receipt.
     await scheduleWeeklyUpdate(z.leagueId).catch((e) => errors.push(`${z.id} weekly-update: ${why(e)}`))
     await deliverPendingAnimations(z.leagueId).catch((e) => errors.push(`${z.id} animations: ${why(e)}`))
   }

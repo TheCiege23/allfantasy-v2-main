@@ -133,16 +133,16 @@ export function CompetitionTracker({ leagueId }: { leagueId: string }) {
 
     {tracker.takeover && <ZombieImportedTakeover leagueId={leagueId} season={tracker.season} review={tracker.takeover} onComplete={() => refresh(value => value + 1)} />}
 
-    {tracker.phases.length > 0 && <section className="space-y-3" aria-label="Drafts and advancement">
+    {tracker.rounds.length > 0 && <section className="space-y-3" aria-label="Drafts and advancement">
       <h2 className="text-lg font-bold">Drafts and advancement</h2>
       <div className="grid gap-2 sm:grid-cols-3">
-        {[...new Set(tracker.phases.map(phase => phase.round))].map(round => {
-          const slots = tracker.phases.filter(phase => phase.round === round)
+        {tracker.rounds.map(round => {
+          const slots = tracker.phases.filter(phase => phase.round === round.roundNumber)
           const my = slots.filter(phase => phase.myStatuses.length)
-          return <article className="rounded-xl border border-white/15 bg-slate-900 p-4" key={round}>
-            <p className="text-xs text-lime-300">Draft {round} · {slots[0]?.status}</p>
-            <h3 className="mt-1 font-bold">{slots[0]?.label}</h3>
-            <p className={muted}>{slots.filter(slot => slot.linked).length} of {slots.length} leagues linked</p>
+          return <article className="rounded-xl border border-white/15 bg-slate-900 p-4" key={round.roundNumber}>
+            <p className="text-xs text-lime-300">{round.roundType === 'bubble' ? 'Bubble' : 'Round ' + round.roundNumber} · {round.status}</p>
+            <h3 className="mt-1 font-bold">{round.roundLabel}</h3>
+            <p className={muted}>{slots.length ? slots.filter(slot => slot.linked).length + ' of ' + slots.length + ' leagues linked' : round.roundType === 'bubble' ? 'Qualification stage' : 'No leagues assigned yet'}</p>
             {tracker.canManage && slots.some(slot => slot.advancing > 0) && <p className={muted}>
               {slots.reduce((total, slot) => total + slot.awaitingLeague, 0)} advancing entries awaiting a linked league
             </p>}

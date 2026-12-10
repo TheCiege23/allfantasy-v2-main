@@ -9,7 +9,8 @@ import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { competitionStatus, competitionStatusSelect, settingsObject } from '@/lib/league/competitionStatus'
-import { activateImportedZombieTakeover } from '@/lib/zombie/importedTakeover'
+import { NativeConversionRefusal } from '@/lib/league/convertImportedLeagueInPlace'
+import { takeOverImportedZombieLeague } from '@/lib/zombie/importedTakeover'
 import { takeoverInput } from '@/lib/zombie/importedTakeoverInput'
 import { readCompetitionTracker } from '@/lib/league/competitionTracker'
 
@@ -45,6 +46,10 @@ export async function POST(req: Request, context: Context) {
   const change = body.data
 
   try {
+    if (change.action === 'takeover') {
+      const result = await takeOverImportedZombieLeague(leagueId, viewer, change)
+      return NextResponse.json({ ok: true, ...result })
+    }
     return await prisma.$transaction(async tx => {
       const league = await tx.league.findUnique({ where: { id: leagueId }, select: {
         ...competitionStatusSelect, id: true, userId: true, sport: true, leagueSize: true, platform: true, lockAllMoves: true,
@@ -57,13 +62,6 @@ export async function POST(req: Request, context: Context) {
       async function audit(id: string, type: string, summary: string) {
         await tx.auditFeedEntry.create({ data: { eventId: randomUUID(), leagueId: id, type, summary,
           sport: league!.sport, actorType: 'user', actorId: viewer, occurredAt: now } })
-      }
-
-      if (change.action === 'takeover') {
-        const result = await activateImportedZombieTakeover(tx, leagueId, viewer, change, now)
-        if (result.error) return message(result.error, 409)
-        await audit(leagueId, 'competition.zombie_takeover', 'AllFantasy began settling the imported Zombie league in Week ' + result.firstWeek + '.')
-        return NextResponse.json({ ok: true, firstWeek: result.firstWeek })
       }
 
       if (change.action === 'linkZombie') {
@@ -137,6 +135,7 @@ export async function POST(req: Request, context: Context) {
       return NextResponse.json({ ok: true })
     }, { isolationLevel: 'Serializable', timeout: 20_000 })
   } catch (error) {
+    if (error instanceof NativeConversionRefusal) return message(error.blockers[0]?.title ?? error.message, 409)
     if (error && typeof error === 'object' && 'code' in error && ['P2002', 'P2034'].includes(String(error.code))) {
       return message('Another update was saved first. Refresh and try again.', 409)
     }

@@ -1,3 +1,4 @@
+import { zombieArt } from '@/lib/zombie/zombieArt'
 import clsx from 'clsx'
 
 export type ZombieChipStatus = 'survivor' | 'zombie' | 'whisperer' | 'revived'
@@ -50,7 +51,7 @@ export function ZombieStatusChip({
       )}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- small local SVG */}
-      <img src={`/zombie/art/status-${status}.svg`} alt={showLabel ? '' : LABEL[status]} className={clsx(px, 'shrink-0')} />
+      <img src={zombieArt(`status-${status}`)} alt={showLabel ? '' : LABEL[status]} className={clsx(px, 'shrink-0')} />
       {showLabel && <span>{LABEL[status]}</span>}
     </span>
   )

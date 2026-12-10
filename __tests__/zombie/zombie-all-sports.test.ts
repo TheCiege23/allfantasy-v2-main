@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  z: {} as any, team: {} as any, opponent: 'Zombie', record: {} as any,
+  z: {} as any, team: {} as any, opponent: 'Zombie', record: {} as any, co: null as any,
   players: [] as any[], starts: new Map<string, Date>(), logs: new Map<string, any>(), matches: [] as any[],
   audit: [] as any[], auditLog: [] as any[], chat: [] as any[], ambushActions: new Map<string, any>(),
   score: vi.fn(), kickoff: vi.fn(), tx: null as any,
@@ -15,6 +15,12 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/redraft/lineupLock', () => ({
   buildWeekKickoffMap: vi.fn(async (_db: unknown, args: unknown) => { h.kickoff(args); return { byTeam: h.starts, firstKickoff: null, warnings: [] } }),
   lockTeamLookupKeys: (_: string, team: string) => [team],
+}))
+vi.mock('@/lib/zombie/zombieWeekGameStart', () => ({
+  trustedZombieWeekStart: vi.fn(async (sport, season, week) => {
+    h.kickoff({ sport, season, week })
+    return [...h.starts.values()].sort((a, b) => a.getTime() - b.getTime())[0] ?? null
+  }),
 }))
 vi.mock('@/lib/redraft/lineupLockCurrentTeam', () => ({ resolveCurrentLockTeams: vi.fn(async () => new Map()) }))
 vi.mock('@/lib/redraft/weekLineupSlots', () => ({ loadWeekLineups: vi.fn(async () => new Map()), weekSlotType: (p: any) => p.slotType }))
@@ -28,6 +34,10 @@ vi.mock('@/lib/prisma', () => {
     whispererRecord: {
       findUnique: vi.fn(async () => h.record),
       updateMany: vi.fn(async () => { if (h.record.ambushesRemaining <= 0) return { count: 0 }; h.record.ambushesRemaining--; h.record.ambushesUsed++; return { count: 1 } }),
+    },
+    zombieCoWhisperer: {
+      findUnique: vi.fn(async () => h.co),
+      updateMany: vi.fn(async () => { h.co.ambushesRemaining--; h.co.ambushesUsed++; return { count: 1 } }),
     },
     redraftSeason: { findFirst: vi.fn(async () => ({ id: 'season' })) },
     redraftRoster: {
@@ -90,7 +100,7 @@ function league(sport: string, extra: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  h.logs.clear(); h.ambushActions.clear(); h.audit = []; h.auditLog = []; h.chat = []; h.opponent = 'Zombie'
+  h.logs.clear(); h.ambushActions.clear(); h.audit = []; h.auditLog = []; h.chat = []; h.opponent = 'Zombie'; h.co = null
 })
 
 describe('policy covers all 7 sports', () => {
@@ -177,7 +187,7 @@ describe('Ambush finalize in every sport', () => {
     expect(h.record.ambushesRemaining).toBe(1)
   })
 
-  it.each(SPORTS)('%s: a team whose starter already played stays locked and nothing is spent', async sport => {
+  it.each(SPORTS)('%s: rejects a changed locked matchup and spends nothing', async sport => {
     setup(sport)
     h.starts.set('CLUB_A', past())
     const preview = await previewBetaAmbush('L', 'u')
@@ -204,7 +214,7 @@ describe('Ambush finalize in every sport', () => {
     await expect(previewBetaAmbush('L', 'u')).rejects.toThrow('Horde')
   })
 
-  it('missing kickoff: NFL stays locked; daily sports treat a club with no game this period as not started', async () => {
+  it('NFL locks an unknown starter and daily sports lock when the verified period slate is unavailable', async () => {
     setup('NFL'); h.starts.delete('CLUB_A')
     expect((await previewBetaAmbush('L', 'u')).matches.find(m => m.id === 'M1')?.locked).toBe(true)
     setup('NBA'); h.starts.delete('CLUB_A')
@@ -213,9 +223,20 @@ describe('Ambush finalize in every sport', () => {
     expect((await previewBetaAmbush('L', 'u')).matches.every(m => m.locked)).toBe(true)
   })
 
-  it('announcement wording uses the period label', () => {
-    const labels = new Map([['A', { name: 'Ants', role: null }], ['B', { name: 'Bees', role: null }]])
-    expect(formatAmbushAnnouncement(7, [{ homeRosterId: 'A', awayRosterId: 'B' }], labels as any, 'Matchweek')).toContain('Matchweek 7')
+  it('debits a co-Whisperer without changing the primary balance', async () => {
+    setup('NBA')
+    h.co = { id: 'co', userId: 'co-manager', wasDefeated: false, ambushesRemaining: 3, ambushesUsed: 0 }
+    const preview = await previewBetaAmbush('L', 'co-manager')
+    await executeBetaAmbush({ leagueId: 'L', userId: 'co-manager', week: 4, requestId: REQUEST(5), previewHash: preview.previewHash,
+      pairs: [{ homeRosterId: 'A', awayRosterId: 'C' }, { homeRosterId: 'B', awayRosterId: 'D' }] })
+    expect(h.co).toMatchObject({ ambushesRemaining: 2, ambushesUsed: 1 })
+    expect(h.record).toMatchObject({ ambushesRemaining: 2, ambushesUsed: 0 })
+    expect(h.audit[0]).toMatchObject({ isPublic: false, isVisibleToAffectedUser: false })
+  })
+
+  it('announces the period and team names without a secret role badge', () => {
+    const labels = new Map([['A', { name: 'Ants', role: 'Whisperer' }], ['B', { name: 'Bees', role: null }]])
+    expect(formatAmbushAnnouncement(7, [{ homeRosterId: 'A', awayRosterId: 'B' }], labels as any, 'Matchweek')).toContain('Matchweek 7 matchups\n• Ants vs Bees')
     expect(formatAmbushAnnouncement(7, [{ homeRosterId: 'A', awayRosterId: 'B' }], labels as any)).toContain('Week 7')
   })
 })

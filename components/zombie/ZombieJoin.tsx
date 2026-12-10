@@ -1,5 +1,6 @@
 'use client'
 
+import { zombieArt } from '@/lib/zombie/zombieArt'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { ZombieSceneBackground } from './ZombieSceneBackground'
@@ -156,7 +157,7 @@ export function ZombieHowItWorks({ zombie: z }: { zombie: ZombieJoinPreview }) {
         {steps.map(([art, title, body], i) => (
           <li key={title} className="flex gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
-            <img src={`/zombie/art/${art}.svg`} alt="" className="h-10 w-10 shrink-0" />
+            <img src={zombieArt(art)} alt="" className="h-10 w-10 shrink-0" />
             <div>
               <p className="font-bold">
                 <span className="mr-1.5 font-mono text-lime-300">{i + 1}</span>

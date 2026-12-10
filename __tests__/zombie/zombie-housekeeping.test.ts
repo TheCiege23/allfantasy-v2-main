@@ -135,6 +135,13 @@ describe('runZombieHousekeeping', () => {
     expect(calls.some((c) => c.key === 'zombieEventAnimation.updateMany')).toBe(true)
   })
 
+  it('leaves NFL revival to weekly settlement while the current week is open', async () => {
+    overrides.set('zombieLeague.findUnique', async () => ({ ...zombie, sport: 'NFL', status: 'active' }))
+    const result = await runZombieHousekeeping()
+    expect(result.errors).toEqual([])
+    expect(calls.some(call => call.key === 'zombieTeamItem.updateMany')).toBe(false)
+  })
+
   it('one failing step is reported and costs nothing else', async () => {
     overrides.set('zombieAnnouncement.findMany', async () => {
       throw new Error('db blip')

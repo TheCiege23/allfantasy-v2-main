@@ -115,7 +115,7 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
       </div>}
     </article>)}
     {pack?.canAmbush && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-400/30 bg-rose-950/30 p-3">
-      <p className="flex-1 text-sm text-white/70">🧟 Rewrite this week’s matchups. Teams with a starter already playing stay locked.</p>
+      <p className="flex-1 text-sm text-white/70">🧟 Rewrite this week’s matchups. Kickoff locks apply for your sport.</p>
       <button className="min-h-11 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-[0_0_18px_rgba(244,63,94,0.35)] hover:bg-rose-500 disabled:opacity-50" aria-haspopup="dialog" aria-busy={busy && !preview} disabled={busy} onClick={() => void openAmbush()}>{busy && !preview ? 'Loading…' : 'Ambush'}</button>
     </div>}
     {preview && <AmbushSchedulePicker key={preview.previewHash} preview={preview} busy={busy} serverError={ambushError}

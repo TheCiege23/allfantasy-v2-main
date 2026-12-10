@@ -67,8 +67,6 @@ function samePair(a: { homeRosterId?: string | null; awayRosterId?: string | nul
     (a.homeRosterId === b.awayRosterId && a.awayRosterId === b.homeRosterId)
 }
 
-const ROLE_ICON: Record<AmbushRole, string> = { Whisperer: '🧙', Zombie: '🧟', Survivor: '🛡️' }
-
 export function namedPairs(pairs: readonly AmbushSlotPair[], labels: ReadonlyMap<string, AmbushTeamLabel>) {
   const label = (id: string) => labels.get(id) ?? { name: 'Team', role: null }
   return pairs.map(p => ({ homeRosterId: p.homeRosterId, awayRosterId: p.awayRosterId,
@@ -78,7 +76,7 @@ export function namedPairs(pairs: readonly AmbushSlotPair[], labels: ReadonlyMap
 
 /** League chat announcement: short, visual, lists every new pairing. */
 export function formatAmbushAnnouncement(week: number, pairs: readonly AmbushSlotPair[], labels: ReadonlyMap<string, AmbushTeamLabel>, periodLabel: string = 'Week'): string {
-  const side = (name: string, role: AmbushRole | null) => `${role ? ROLE_ICON[role] + ' ' : ''}${name}`
-  const lines = namedPairs(pairs, labels).map(p => `• ${side(p.homeName, p.homeRole)} vs ${side(p.awayName, p.awayRole)}`)
+  // Public announcements contain team names only. A hidden role must not be inferred from a badge.
+  const lines = namedPairs(pairs, labels).map(p => '• ' + p.homeName + ' vs ' + p.awayName)
   return [`🧟 AMBUSH! The Whisperer has rewritten ${periodLabel} ${week} matchups`, ...lines].join('\n')
 }

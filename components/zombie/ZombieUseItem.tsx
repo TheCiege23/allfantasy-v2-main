@@ -1,11 +1,12 @@
 'use client'
 
-import Link from 'next/link'
+import { ZombieArmory, type InvPayload } from './ZombieArmory'
+import { zombieArt } from '@/lib/zombie/zombieArt'
 import { type ComponentProps, useCallback, useEffect, useRef, useState } from 'react'
 import { BetaItemControls } from '@/app/zombie/components/chimmy/BetaItemControls'
 import { zombieItemArt } from '@/lib/zombie/zombie-visual-system'
 
-type Inventory = ComponentProps<typeof BetaItemControls>['data'] & { itemPolicy?: string; hordeTakeoverWeek?: number | null }
+type Inventory = ComponentProps<typeof BetaItemControls>['data'] & InvPayload
 
 export function ZombieUseItem({ leagueId, onChange }: { leagueId: string; onChange: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -34,9 +35,12 @@ export function ZombieUseItem({ leagueId, onChange }: { leagueId: string; onChan
       <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-xl font-bold">Use item</h2><form method="dialog"><button className="min-h-11 rounded-lg border border-white/20 px-3">Close</button></form></div>
       {error ? <p role="alert">Could not load items. <button className="min-h-11 underline" onClick={refresh}>Retry</button></p>
       : !inventory ? <p role="status">Loading your items…</p>
-      : inventory.hordeTakeoverWeek != null ? <p role="status">The Horde took over in {inventory.periodLabel ?? 'Week'} {inventory.hordeTakeoverWeek}. Items are closed.</p>
+      : inventory.hordeTakeoverWeek != null ? <div className="space-y-3">
+        <img src={zombieArt('horde')} alt="" className="aspect-[3/2] w-full rounded-xl object-cover" />
+        <p role="status">The Horde took over in {inventory.periodLabel ?? 'Week'} {inventory.hordeTakeoverWeek}. Regular matchups continue.</p>
+      </div>
       : inventory.itemPolicy === 'beta_2025' ? <BetaItemControls leagueId={leagueId} data={inventory} onChange={() => { refresh(); onChange() }} />
-      : <Link className="inline-flex min-h-11 items-center underline" href={'/zombie/' + encodeURIComponent(leagueId) + '/items'}>Choose an item in the Armory</Link>}
+      : <ZombieArmory leagueId={leagueId} embedded initialData={inventory} onChange={onChange} />}
     </dialog>
   </>
 }

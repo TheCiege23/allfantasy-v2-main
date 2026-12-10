@@ -21,7 +21,11 @@ export async function GET(req: Request) {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId }, include: { league: { select: { userId: true } }, whispererRecord: true } })
   if (!z || !isZombiePolicySport(z.sport)) return NextResponse.json({ supported: false, workflows: [] })
   const owner = z.league.userId === session.user.id
-  const canAmbush = z.hordeTakeoverWeek == null && z.correctionHoldFromWeek == null && ['active', 'in_progress'].includes(z.status) && z.experienceMode !== 'simple' && !z.whispererRecord?.wasDefeated && z.whispererRecord?.userId === session.user.id && z.whispererRecord.ambushesRemaining > 0
+  const secondary = z.sport.toUpperCase() !== 'NFL' && z.whispererRecord?.userId !== session.user.id
+    ? await prisma.zombieCoWhisperer.findUnique({ where: { zombieLeagueId_userId: { zombieLeagueId: z.id, userId: session.user.id } } })
+    : null
+  const whisperer = secondary ?? z.whispererRecord
+  const canAmbush = z.concludedAt == null && z.hordeTakeoverWeek == null && z.correctionHoldFromWeek == null && ['active', 'in_progress'].includes(z.status) && z.experienceMode !== 'simple' && !whisperer?.wasDefeated && whisperer?.userId === session.user.id && whisperer.ambushesRemaining > 0
   // The Ambush schedule picker runs in every supported sport. The sealed whisperer-offer and
   // combat-decision workflows are still NFL-only; other sports resolve combat through the weekly engine.
   if (z.sport.toUpperCase() !== 'NFL') return NextResponse.json({ supported: true, owner, nominees: [], canStartDraw: false, correctionHoldFromWeek: z.correctionHoldFromWeek, canAmbush, workflows: [] })

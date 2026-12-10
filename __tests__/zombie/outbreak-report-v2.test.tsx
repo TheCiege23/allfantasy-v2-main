@@ -166,7 +166,7 @@ describe('Outbreak Report card', () => {
   it('renders bar, top scorer, weapons, steals, ambush and next week with v2 art', () => {
     const html = renderToStaticMarkup(<ZombieOutbreakReportCard report={base} />)
     for (const id of ['outbreak-counter-bar', 'outbreak-top-scorer', 'outbreak-horde-status', 'outbreak-next-week', 'outbreak-hero-art']) expect(html).toContain(id)
-    expect(html).toContain('/zombie/art/v2/event_infection-768.webp')
+    expect(html).toContain('/zombie/art/turn.webp')
     expect(html).toContain('Survivors 60%')
     expect(html).toContain('Items stolen')
     expect(html).not.toContain('outbreak-prize')

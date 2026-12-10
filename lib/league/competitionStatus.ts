@@ -27,7 +27,7 @@ export function competitionStatus(league: CompetitionInput) {
   const linked = Boolean(zombie || tournament || league.commissionerNetworkMembers?.length || readLeaguePair(league.settings))
   const preview = {
     linked, correctionHeld,
-    canClose: linked && !correctionHeld,
+    canClose: linked && !correctionHeld && !tournament,
     suppressed: false,
   }
   if (zombie?.hordeTakeoverWeek != null) return { ...preview, state: 'closed', cause: 'horde', week: zombie.hordeTakeoverWeek, suppressed: true, canClose: false } as const

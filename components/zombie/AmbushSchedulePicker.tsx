@@ -1,7 +1,9 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { checkAmbushPairing, type AmbushRole, type AmbushSlotPair } from '@/lib/zombie/ambushSchedule'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
+import { zombieArt } from '@/lib/zombie/zombieArt'
 import { zombieRoleAccentClasses } from '@/lib/zombie/zombie-visual-system'
 
 export type AmbushPreviewMatch = {
@@ -33,7 +35,7 @@ export function AmbushSchedulePicker({ preview, busy, serverError, onFinalize, o
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
+  const titleId = useHydrationSafeId('zombie-ambush-title')
   const current = useMemo(() => preview.matches.map(m => ({ homeRosterId: m.homeRosterId, awayRosterId: m.awayRosterId })), [preview])
   const [slots, setSlots] = useState<string[]>(() => current.flatMap(p => [p.homeRosterId, p.awayRosterId]))
   const [touched, setTouched] = useState(false)
@@ -72,7 +74,7 @@ export function AmbushSchedulePicker({ preview, busy, serverError, onFinalize, o
       <header className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5">
         <div>
           <h3 id={titleId} className="text-lg font-black tracking-tight">🧟 Ambush · {preview.periodLabel ?? 'Week'} {preview.week}</h3>
-          <p className="text-xs text-white/60">Pair any team vs any team. Everyone plays once.</p>
+          <p className="text-xs text-white/60">Pair any unlocked teams. Byes stay in place.</p>
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded-full border border-rose-300/40 bg-rose-500/15 px-2.5 py-1 text-xs font-bold text-rose-100" aria-label={`${preview.remaining} ambushes left`}>{preview.remaining} left</span>
@@ -81,6 +83,7 @@ export function AmbushSchedulePicker({ preview, busy, serverError, onFinalize, o
       </header>
 
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+        <img src={zombieArt('ambush')} alt="" className="aspect-[4/1] w-full rounded-lg object-cover object-[center_42%]" />
         {!preview.matches.length ? <p role="status" className="rounded-xl border border-white/10 bg-black/30 p-4 text-sm text-white/70">No matchups to rewrite this {(preview.periodLabel ?? 'Week').toLowerCase()}.</p> : <>
           <section aria-label="Teams">
             <ul className="flex flex-wrap gap-2">
@@ -88,7 +91,7 @@ export function AmbushSchedulePicker({ preview, busy, serverError, onFinalize, o
                 const unpaired = check.unpaired.includes(t.id)
                 return <li key={t.id} className={`flex items-center gap-1.5 rounded-xl border px-2 py-1 text-xs ${unpaired ? 'border-amber-400/60 bg-amber-500/10' : 'border-white/10 bg-white/[0.04]'}`}>
                   <span className="max-w-[9rem] truncate">{t.name}</span><RoleBadge role={t.role} />
-                  {t.locked && <span aria-label="locked" title="A starter is playing — locked">🔒</span>}
+                  {t.locked && <span aria-label="locked" title="Matchup locked">🔒</span>}
                   {unpaired && <span className="sr-only">not paired</span>}
                 </li>
               })}

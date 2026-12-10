@@ -16,7 +16,7 @@ export async function readCompetitionTracker(leagueId: string, userId: string, c
   const [here, zombie, tournament, network] = await Promise.all([
     prisma.league.findUnique({ where: { id: leagueId }, select: leagueFields }),
     prisma.zombieLeague.findUnique({ where: { leagueId }, select: { universeId: true, universe: { select: { name: true } } } }),
-    prisma.tournamentLeague.findUnique({ where: { leagueId }, select: { tournamentId: true, tournament: { select: { name: true } } } }),
+    prisma.tournamentLeague.findUnique({ where: { leagueId }, select: { tournamentId: true, tournament: { select: { name: true, rounds: { select: { roundNumber: true, roundLabel: true, roundType: true, status: true }, orderBy: { roundNumber: 'asc' } } } } } }),
     prisma.commissionerNetworkMember.findUnique({ where: { leagueId }, select: { network: { select: { id: true, name: true, members: { select: { leagueId: true } } } } } }),
   ])
   if (!here) return null
@@ -98,6 +98,7 @@ export async function readCompetitionTracker(leagueId: string, userId: string, c
     eligibleUniverses: eligibleUniverses.filter(universe => universe.sport === here.sport),
     standingsHref: zombie?.universeId ? '/app/zombie-universe/' + encodeURIComponent(zombie.universeId) + '/standings?season=' + here.season
       : tournament ? '/tournament-hub/' + encodeURIComponent(tournament.tournamentId) : null,
+    rounds: tournament?.tournament.rounds ?? [],
     phases: tournamentRows.map(row => {
       const next = tournamentRows.filter(slot => slot.round.roundNumber === row.round.roundNumber + 1)
       const advancing = row.participants.filter(participant => participant.advancementStatus === 'advanced')

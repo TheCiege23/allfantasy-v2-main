@@ -1,5 +1,7 @@
 'use client'
 
+import { zombieArt } from '@/lib/zombie/zombieArt'
+
 /*
  * The Whisperer's lair (design handoff ZombieWhisperer), read-only for this season: whether the league
  * knows who you are, the horde you've turned, and what you hold. Ambushes and powers are tracked but do
@@ -26,7 +28,7 @@ export function ZombieWhispererLair({
     >
       <div className="flex items-start gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
-        <img src="/zombie/art/whisperer.svg" alt="" className="zombie-float h-14 w-14 shrink-0" />
+        <img src={zombieArt('whisperer')} alt="" className="zombie-float h-14 w-14 shrink-0" />
         <div className="min-w-0">
           <h2 className="text-lg font-black uppercase tracking-tight text-violet-200">Your lair</h2>
           <p className="text-[13px] text-violet-100/80">
@@ -54,7 +56,7 @@ export function ZombieWhispererLair({
       <ul className="mt-2 grid grid-cols-2 gap-2 text-[12px]">
         <li className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/25 p-2">
           {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
-          <img src="/zombie/art/ambush.svg" alt="" className="h-8 w-8 shrink-0" />
+          <img src={zombieArt('ambush')} alt="" className="h-8 w-8 shrink-0" />
           <span className="text-white/85">
             Ambushes <span className="font-mono text-violet-200">×{ambushes}</span>
           </span>
@@ -62,7 +64,7 @@ export function ZombieWhispererLair({
         {POWERS.map((p, i) => (
           <li key={p} className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/25 p-2 opacity-70">
             {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
-            <img src={`/zombie/art/${['power-horde', 'power-whisper', 'power-override', 'power-burn'][i]}.svg`} alt="" className="h-8 w-8 shrink-0" />
+            <img src={zombieArt(['power-horde', 'power-whisper', 'power-override', 'power-burn'][i])} alt="" className="h-8 w-8 shrink-0" />
             <span className="text-white/75">{p}</span>
           </li>
         ))}

@@ -80,7 +80,7 @@ export function ZombieItemChips({ items, max = 6, size = 'sm' }: { items: Readon
   const px = size === 'md' ? 'h-6 w-6' : 'h-4 w-4'
   const entries = [...counts.entries()].slice(0, max)
   return <span className="inline-flex flex-wrap items-center gap-1" aria-label={entries.map(([t, c]) => `${c} ${t.replace('weapon_', '')}`).join(', ')} data-testid="zombie-item-chips">
-    {entries.map(([t, c]) => <span key={t} className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/40 px-1 py-0.5 text-[10px] font-bold text-white/85">
+    {entries.map(([t, c]) => <span key={t} className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/40 px-1 py-0.5 text-[11px] font-bold text-white/85">
       <img src={zombieItemArt(t, 64)} alt="" aria-hidden width={24} height={24} className={px} />{c > 1 ? c : null}
     </span>)}
   </span>

@@ -1,7 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
 import { takeoverItems, takeoverItemLabel } from '@/lib/zombie/importedTakeoverInput'
 import type { readImportedTakeover } from '@/lib/zombie/importedTakeover'
 
@@ -53,14 +52,11 @@ export function ZombieImportedTakeover({ leagueId, season, review, onComplete }:
 
   return <section className="rounded-xl border border-lime-400/25 bg-slate-900 p-4">
     <h2 className="text-lg font-bold">Move the outbreak to AllFantasy</h2>
-    {!review.converted ? <>
-      <p className="my-2 text-sm text-slate-300">Switch your league in Commissioner settings, then return here to verify each team’s outbreak state.</p>
-      <Link className={button} href={'/league/' + encodeURIComponent(leagueId) + '?view=commissioner'}>Open Commissioner settings</Link>
-    </> : review.blocker ? <p className="mt-2 text-sm text-amber-200">{review.blocker}</p> :
+    {review.blocker ? <p className="mt-2 text-sm text-amber-200">{review.blocker}</p> :
       <details className="mt-3">
         <summary className="min-h-11 cursor-pointer py-2 font-semibold">Review roles, inventory and ambushes</summary>
         <form className="space-y-4" onSubmit={event => { event.preventDefault(); void submit(new FormData(event.currentTarget)) }}>
-          <p className="text-sm text-slate-300">Enter unused inventory and remaining ambushes from the last settled week. Prior weeks stay historical. A hidden Whisperer remains hidden unless you mark them as revealed.</p>
+          <p className="text-sm text-slate-300">Enter unused inventory and remaining ambushes from the last settled week. AllFantasy takes over at the next scoring period. Final provider results stay in your league history. A hidden Whisperer remains hidden unless you mark them as revealed.</p>
           <label className="grid gap-1 sm:max-w-xs">Last settled week<input className={field} name="lastSettledWeek" type="number" min="0" max="51" required defaultValue={review.lastSettledWeek ?? undefined} /></label>
           {review.teams.map(team => <fieldset key={team.rosterId} className="rounded-xl border border-white/15 p-3">
             <legend className="px-1 font-bold">{team.name}</legend>
