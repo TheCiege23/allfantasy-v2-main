@@ -159,55 +159,17 @@ describe('Zombie weekly actions', () => {
     expect(outcome.infected).toEqual([])
   })
 
-  it('a non-NFL Whisperer swap changes both scheduled matchups and spends one ambush', async () => {
-    vi.spyOn(weekClock, 'trustedZombieWeekStart').mockResolvedValueOnce(new Date(Date.now() + 60_000)).mockResolvedValueOnce(new Date(Date.now() + 60_000))
+  it('a non-NFL Whisperer swap without a request ID is sent to the reviewed ambush editor (no legacy swap)', async () => {
     h.zombieLeagueFindUnique.mockResolvedValue({ id: 'z', leagueId: 'L', sport: 'NBA', season: 2026, status: 'active', currentWeek: 3, experienceMode: 'enhanced' })
-    h.getConfig.mockResolvedValue({ ambushRemapMatchup: true, ambushCountPerWeek: 1 })
-    h.whispererRecordFindUnique.mockResolvedValue({ id: 'rec', userId: 'whisperer', ambushesRemaining: 2 })
-    h.chimmyActionCreate.mockResolvedValue({ id: 'command' })
-    h.chimmyActionFindUniqueOrThrow.mockResolvedValue({ id: 'command', isValid: true })
-    h.redraftSeasonFindFirst.mockResolvedValue({ id: 'season' })
-    const matchups = [
-      { id: 'm1', homeRosterId: 'rr-whisperer', awayRosterId: 'rr-a', status: 'scheduled', homeScore: 0, awayScore: 0 },
-      { id: 'm2', homeRosterId: 'rr-target', awayRosterId: 'rr-b', status: 'scheduled', homeScore: 0, awayScore: 0 },
-    ]
-    h.redraftMatchupFindMany.mockResolvedValue(matchups)
-    h.weeklyResolutionFindUnique.mockResolvedValue(null)
-    h.zombieLeagueTeamFindMany.mockResolvedValue([
-      { rosterId: 'target', status: 'Survivor', fantasyTeamName: 'Survivor Team' },
-    ])
-    h.rosterFindMany.mockResolvedValue([
-      { id: 'whisperer-roster', platformUserId: 'whisperer' },
-      { id: 'target', platformUserId: 'target-user' },
-    ])
-    h.redraftRosterFindMany.mockResolvedValue([
-      { id: 'rr-whisperer', ownerId: 'whisperer' },
-      { id: 'rr-target', ownerId: 'target-user' },
-    ])
-    h.zombieAmbushActionCount.mockResolvedValue(0)
-    const debit = vi.fn().mockResolvedValue({ count: 1 })
-    const remap = vi.fn().mockResolvedValue({ count: 1 })
-    const create = vi.fn().mockResolvedValue({ id: 'ambush' })
+    const remap = vi.fn()
+    const debit = vi.fn()
     h.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
-      callback({
-        whispererRecord: { updateMany: debit },
-        sportsGame: { findMany: vi.fn().mockResolvedValue([{ startTime: new Date(Date.now() + 60_000) }]) },
-        redraftMatchup: { updateMany: remap },
-        zombieAmbushAction: { count: vi.fn().mockResolvedValue(0), create },
-        zombieChimmyAction: { update: h.chimmyActionUpdate },
-      }),
+      callback({ whispererRecord: { updateMany: debit }, redraftMatchup: { updateMany: remap } }),
     )
-    const result = await processAmbushFromChimmy('L', 'whisperer', '@Chimmy ambush swap Survivor Team', 3)
-    expect(result.isValid).toBe(true)
-    expect(remap).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      where: expect.objectContaining({ id: 'm1' }),
-      data: { awayRosterId: 'rr-target' },
-    }))
-    expect(remap).toHaveBeenNthCalledWith(2, expect.objectContaining({
-      where: expect.objectContaining({ id: 'm2' }),
-      data: { homeRosterId: 'rr-a' },
-    }))
-    expect(debit).toHaveBeenCalledOnce()
+    await expect(processAmbushFromChimmy('L', 'whisperer', '@Chimmy ambush swap Survivor Team', 3))
+      .rejects.toThrow('Use the reviewed ambush editor')
+    expect(remap).not.toHaveBeenCalled()
+    expect(debit).not.toHaveBeenCalled()
   })
 
   it('does not repost an already published weekly report', async () => {

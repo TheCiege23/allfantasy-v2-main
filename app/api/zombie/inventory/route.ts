@@ -7,6 +7,8 @@ import { assertLeagueMember } from '@/lib/league/league-access'
 import { getZombieRulesForSport } from '@/lib/zombie/zombieRules'
 import { getZombieLeagueConfig } from '@/lib/zombie/ZombieLeagueConfig'
 import { resolveWhispererViewer } from '@/lib/zombie/whispererViewer'
+import { usesBeta2025Items } from '@/lib/zombie/beta2025ItemService'
+import { normalizeZombieSport, weaponScaleForSport, zombiePeriodLabel } from '@/lib/zombie/zombieItemPolicy'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,7 +33,10 @@ export async function GET(req: Request) {
     getZombieRulesForSport(z.sport),
     getZombieLeagueConfig(leagueId),
   ])
-  const rules = { ...resolvedRules, reviveThreshold: z.sport.toUpperCase() === 'NFL' ? 2 : leagueConfig?.serumReviveCount ?? resolvedRules.reviveThreshold }
+  const betaItems = usesBeta2025Items(z)
+  // Every supported sport: two serums revive at week end.
+  const rules = { ...resolvedRules, reviveThreshold: betaItems ? 2 : leagueConfig?.serumReviveCount ?? resolvedRules.reviveThreshold }
+  const sportInfo = { sport: normalizeZombieSport(z.sport) ?? z.sport, periodLabel: zombiePeriodLabel(z.sport), weaponScale: weaponScaleForSport(z.sport) }
 
   let targetUserId = session.user.id
   if (userIdParam && userIdParam !== session.user.id) {
@@ -46,6 +51,8 @@ export async function GET(req: Request) {
     return NextResponse.json({
       items: [],
       rules,
+      ...sportInfo,
+      itemPolicy: betaItems ? 'beta_2025' : 'legacy',
       history: [],
       resolution: null,
       isCommissionerView: targetUserId !== session.user.id,
@@ -143,7 +150,7 @@ export async function GET(req: Request) {
   }
 
   let appliedItemBonus: unknown = null
-  if (z.sport === 'NFL') {
+  if (betaItems) {
     const season = await prisma.redraftSeason.findFirst({ where: { leagueId, season: z.season }, select: { id: true } })
     const nativeRoster = season && await prisma.redraftRoster.findFirst({ where: { seasonId: season.id, ownerId: targetUserId }, select: { id: true } })
     const matchup = nativeRoster && await prisma.redraftMatchup.findFirst({ where: { seasonId: season!.id, week, OR: [{ homeRosterId: nativeRoster.id }, { awayRosterId: nativeRoster.id }] }, select: { homeRosterId: true, lineupSnapshots: true } })
@@ -156,7 +163,8 @@ export async function GET(req: Request) {
     appliedItemBonus,
     weekBecameZombie: team?.weekBecameZombie ?? null,
     hordeTakeoverWeek: z.hordeTakeoverWeek,
-    itemPolicy: z.sport.toUpperCase() === 'NFL' ? 'beta_2025' : 'legacy',
+    itemPolicy: betaItems ? 'beta_2025' : 'legacy',
+    ...sportInfo,
     teamStatus: team?.status ?? 'Survivor',
     rules,
     history,

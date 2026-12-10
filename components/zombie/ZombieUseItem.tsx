@@ -23,14 +23,17 @@ export function ZombieUseItem({ leagueId, onChange }: { leagueId: string; onChan
     return () => controller.abort()
   }, [leagueId, open, revision])
   return <>
-    <button type="button" className="min-h-11 rounded-xl bg-lime-200 px-4 font-bold text-lime-950 focus-visible:outline focus-visible:outline-lime-200" onClick={() => {
+    <button type="button" aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-lime-200 px-4 font-bold text-lime-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-200" onClick={() => {
       setInventory(null); setError(false); setOpen(true); dialog.current?.showModal()
-    }}>Use item</button>
+    }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/zombie/art/serum.svg" alt="" aria-hidden width={20} height={20} className="h-5 w-5" />Use item
+    </button>
     <dialog ref={dialog} aria-label="Use item" onClose={() => setOpen(false)} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-[38rem] overflow-auto rounded-2xl border border-lime-200/30 bg-[#111822] p-4 text-white backdrop:bg-black/75">
       <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-xl font-bold">Use item</h2><form method="dialog"><button className="min-h-11 rounded-lg border border-white/20 px-3">Close</button></form></div>
       {error ? <p role="alert">Could not load items. <button className="min-h-11 underline" onClick={refresh}>Retry</button></p>
       : !inventory ? <p role="status">Loading your items…</p>
-      : inventory.hordeTakeoverWeek != null ? <p>The Horde took over in Week {inventory.hordeTakeoverWeek}. Regular matchups continue.</p>
+      : inventory.hordeTakeoverWeek != null ? <p role="status">The Horde took over in {inventory.periodLabel ?? 'Week'} {inventory.hordeTakeoverWeek}. Items are closed.</p>
       : inventory.itemPolicy === 'beta_2025' ? <BetaItemControls leagueId={leagueId} data={inventory} onChange={() => { refresh(); onChange() }} />
       : <Link className="inline-flex min-h-11 items-center underline" href={'/zombie/' + encodeURIComponent(leagueId) + '/items'}>Choose an item in the Armory</Link>}
     </dialog>

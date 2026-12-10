@@ -258,8 +258,15 @@ export async function runWeeklyResolution(
     await finalizePendingWeaponsForWeek(z.leagueId, week, z.season)
   }
   if (!afterTakeover && betaItems) {
+    // Items (loot, awards, end-of-week two-serum revival) settle the same way in every sport.
     await settleBetaItems(zombieLeagueId, week)
-    await settleBetaCombat(zombieLeagueId, week)
+    if (z.sport.toUpperCase() === 'NFL') await settleBetaCombat(zombieLeagueId, week)
+    else {
+      // The sealed 24-hour combat workflows are NFL-only; other sports keep their bashing/mauling
+      // engine at the sport's own margin lines. Item awards/revival already ran above.
+      await detectAndProcessBashings(z.leagueId, week, zombieLeagueId)
+      await detectAndProcessMaulings(z.leagueId, week, zombieLeagueId)
+    }
   }
   else if (!afterTakeover) {
     await detectAndProcessBashings(z.leagueId, week, zombieLeagueId)

@@ -8,7 +8,7 @@ export type AmbushPreviewMatch = {
   id: string; homeRosterId: string; awayRosterId: string; homeName: string; awayName: string
   homeRole?: AmbushRole | null; awayRole?: AmbushRole | null; locked: boolean
 }
-export type AmbushPreview = { week: number; previewHash: string; remaining: number; matches: AmbushPreviewMatch[] }
+export type AmbushPreview = { week: number; previewHash: string; remaining: number; matches: AmbushPreviewMatch[]; periodLabel?: string; sport?: string; byes?: Array<{ rosterId: string; name: string }> }
 
 const ROLE_ICON: Record<AmbushRole, string> = { Whisperer: '🧙', Zombie: '🧟', Survivor: '🛡️' }
 const ROLE_TEXT: Record<AmbushRole, string> = { Whisperer: 'text-fuchsia-200 bg-fuchsia-500/15', Zombie: 'text-lime-200 bg-lime-500/15', Survivor: 'text-sky-200 bg-sky-500/15' }
@@ -71,7 +71,7 @@ export function AmbushSchedulePicker({ preview, busy, serverError, onFinalize, o
     <div className="flex max-h-[92dvh] flex-col">
       <header className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5">
         <div>
-          <h3 id={titleId} className="text-lg font-black tracking-tight">🧟 Ambush · Week {preview.week}</h3>
+          <h3 id={titleId} className="text-lg font-black tracking-tight">🧟 Ambush · {preview.periodLabel ?? 'Week'} {preview.week}</h3>
           <p className="text-xs text-white/60">Pair any team vs any team. Everyone plays once.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -81,7 +81,7 @@ export function AmbushSchedulePicker({ preview, busy, serverError, onFinalize, o
       </header>
 
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
-        {!preview.matches.length ? <p role="status" className="rounded-xl border border-white/10 bg-black/30 p-4 text-sm text-white/70">No matchups to rewrite this week.</p> : <>
+        {!preview.matches.length ? <p role="status" className="rounded-xl border border-white/10 bg-black/30 p-4 text-sm text-white/70">No matchups to rewrite this {(preview.periodLabel ?? 'Week').toLowerCase()}.</p> : <>
           <section aria-label="Teams">
             <ul className="flex flex-wrap gap-2">
               {teams.map(t => {
@@ -122,6 +122,7 @@ export function AmbushSchedulePicker({ preview, busy, serverError, onFinalize, o
               </div>
             </li>)}
           </ol>
+          {!!preview.byes?.length && <p className="text-xs text-white/55">Bye: {preview.byes.map(b => b.name).join(', ')}</p>}
         </>}
       </div>
 

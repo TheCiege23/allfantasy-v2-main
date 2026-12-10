@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { isZombiePolicySport } from './zombieItemPolicy'
 import { readBetaItemMatchup } from './beta2025ItemSettlement'
 import type { ItemWeekMatchup } from './beta2025Items'
 import { loadNativeWeekResults } from './ZombieInfectionEngine'
@@ -124,7 +125,8 @@ async function readZombieOpeningState(
     items,
     whisperer,
     coWhisperers,
-    config: config && sport.toUpperCase() === 'NFL' ? { ...config, serumAwardHighScore: true, serumAwardOnBashMaul: true, autoSerumRevive: true, serumReviveCount: 2 } : config,
+    // Every supported sport: fixed serum awards and two-serum end-of-week revival.
+    config: config && isZombiePolicySport(sport) ? { ...config, serumAwardHighScore: true, serumAwardOnBashMaul: true, autoSerumRevive: true, serumReviveCount: 2 } : config,
     rules: {
       bashingThreshold: sport.toUpperCase() === 'NFL' ? 60 : rules.bashingThreshold,
       maulingThreshold: sport.toUpperCase() === 'NFL' ? 60 : rules.maulingThreshold,
@@ -148,7 +150,7 @@ export async function captureZombieSettlementSnapshot(
   const results = await loadNativeWeekResults(leagueId, week, season, db)
   // Validate roles, balances, pairings and thresholds before any infection or item side effect.
   if (results) computeBeta2025Winnings(results, beta2025ContextFromSnapshot(snapshot)!, snapshot.rules)
-  if (sport.toUpperCase() === 'NFL') {
+  if (isZombiePolicySport(sport)) {
     const z = await db.zombieLeague.findUnique({ where: { id: zombieLeagueId } })
     const raw = await db.redraftMatchup.findMany({ where: { leagueId, week }, select: { id: true, lineupSnapshots: true } })
     snapshot.itemsPolicy = 'beta_2025'

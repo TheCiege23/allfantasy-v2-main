@@ -6,6 +6,7 @@ import { appendZombieAudit } from '@/lib/zombie/ZombieAuditLog'
 import { queueAnimation } from '@/lib/zombie/animationEngine'
 import { trustedZombieWeekStart } from '@/lib/zombie/zombieWeekGameStart'
 import { previewBetaAmbush, executeBetaAmbush } from './beta2025Ambush'
+import { isZombiePolicySport } from './zombieItemPolicy'
 
 /** Current serum timing remains independent; serum registration has its own weekly rules. */
 export async function validateAmbushTiming(
@@ -75,7 +76,7 @@ export async function processAmbushFromChimmy(
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (!z) throw new Error('Zombie league not found')
   const label = targetLabel(rawMessage)
-  if (z.sport === 'NFL') {
+  if (isZombiePolicySport(z.sport)) {
     if (!requestId || !label) throw new Error('Use the reviewed ambush editor in the Zombie tab, or ambush swap with an exact team name and request ID.')
     const executedId = `ambush2025:${leagueId}:${whispererUserId}:${requestId}`
     const executed = await prisma.zombieAmbushAction.findUnique({ where: { id: executedId } })

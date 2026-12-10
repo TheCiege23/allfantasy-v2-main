@@ -77,8 +77,8 @@ export function namedPairs(pairs: readonly AmbushSlotPair[], labels: ReadonlyMap
 }
 
 /** League chat announcement: short, visual, lists every new pairing. */
-export function formatAmbushAnnouncement(week: number, pairs: readonly AmbushSlotPair[], labels: ReadonlyMap<string, AmbushTeamLabel>): string {
+export function formatAmbushAnnouncement(week: number, pairs: readonly AmbushSlotPair[], labels: ReadonlyMap<string, AmbushTeamLabel>, periodLabel: string = 'Week'): string {
   const side = (name: string, role: AmbushRole | null) => `${role ? ROLE_ICON[role] + ' ' : ''}${name}`
   const lines = namedPairs(pairs, labels).map(p => `• ${side(p.homeName, p.homeRole)} vs ${side(p.awayName, p.awayRole)}`)
-  return [`🧟 AMBUSH! The Whisperer has rewritten Week ${week} matchups`, ...lines].join('\n')
+  return [`🧟 AMBUSH! The Whisperer has rewritten ${periodLabel} ${week} matchups`, ...lines].join('\n')
 }

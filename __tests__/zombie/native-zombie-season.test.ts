@@ -49,7 +49,9 @@ vi.mock('@/lib/zombie/weeklySettlementSnapshot', async orig => {
   const actual = await orig<typeof import('@/lib/zombie/weeklySettlementSnapshot')>()
   return { ...actual, captureZombieSettlementSnapshot: vi.fn(async (leagueId: string, id: string, _sport: string, week: number, season: number) => {
     // This suite pins winnings and progression for pre-item-policy snapshots.
-    const snapshot = await actual.captureZombieSettlementSnapshot(leagueId, id, 'NBA', week, season)
+    // Every supported sport now captures the beta_2025 item policy (which needs lineup score receipts);
+    // a non-policy sport key keeps this suite pinning the pre-item-policy path.
+    const snapshot = await actual.captureZombieSettlementSnapshot(leagueId, id, 'LEGACY_PRE_POLICY', week, season)
     return { ...snapshot, rules: { ...snapshot.rules, bashingThreshold: 60, maulingThreshold: 60 } }
   }) }
 })

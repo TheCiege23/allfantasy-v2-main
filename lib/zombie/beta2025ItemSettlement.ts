@@ -5,6 +5,7 @@ import { queueItemMoments } from './beta2025Moments'
 import { parseZombieSettlementSnapshot } from './weeklySettlementSnapshot'
 import { itemTransaction, lockItemLeague, usesBeta2025Items } from './beta2025ItemService'
 import { SERUMS_TO_REVIVE, serumAwardsOpen, shouldReviveAtWeekEnd } from './hordeTakeover'
+import { weaponScaleForSport } from './zombieItemPolicy'
 import { planBetaItemSettlement, WEAPON_LABELS, type ItemPlan, type ItemWeekMatchup } from './beta2025Items'
 
 type Tx = Prisma.TransactionClient
@@ -51,7 +52,7 @@ export async function settleBetaItems(zombieLeagueId: string, week: number) {
     const serumsOpen = serumAwardsOpen({ takeoverWeek: z.hordeTakeoverWeek, week, statuses: live.map(t => t?.status ?? 'Zombie'), pendingRevivals })
     const fullPlan = planBetaItemSettlement({ week, matchups: snapshot.itemMatchups, teams: snapshot.teams, items: snapshot.items,
       openingByRoster: snapshot.winnings.openingByRoster, ...snapshot.rules,
-      weaponsEnabled: snapshot.itemWeaponsEnabled === true, highScoreEnabled: serumsOpen && snapshot.config?.serumAwardHighScore !== false,
+      weaponsEnabled: snapshot.itemWeaponsEnabled === true, weaponScale: weaponScaleForSport(z.sport), highScoreEnabled: serumsOpen && snapshot.config?.serumAwardHighScore !== false,
       combatSerumsEnabled: serumsOpen && snapshot.config?.serumAwardOnBashMaul !== false })
     const plan = serumsOpen ? fullPlan : withoutSerumGains(fullPlan, snapshot.items)
     for (const transfer of plan.transfers) {

@@ -7,6 +7,7 @@ import { processBombAction, processWeaponAction } from '@/lib/zombie/weaponEngin
 import { processAmbushFromChimmy } from '@/lib/zombie/ambushEngine'
 import { respondBetaRoleWorkflow } from './beta2025RoleWorkflows'
 import { getZombieLeagueConfig } from '@/lib/zombie/ZombieLeagueConfig'
+import { isZombiePolicySport, zombiePeriodLabel } from '@/lib/zombie/zombieItemPolicy'
 import {
   applyZombieHordeSitOutToChallenges,
   nominateZombieHordeSitOut,
@@ -123,7 +124,7 @@ async function handleQueryRules(leagueId: string): Promise<string> {
       return '⚠️ Unable to load league rules. Contact your commissioner.'
 
     const league = await prisma.zombieLeague.findUnique({ where: { leagueId }, select: { experienceMode: true, sport: true } })
-    if (league?.sport === 'NFL') return `2025 NFL: serums give +10 against Zombies before your last starter begins; multiple uses are allowed. Zombies automatically spend two serums to revive, never during their infection week. ${league.experienceMode === 'simple' ? 'Weapons are off.' : 'Your strongest two ordinary weapons equip automatically; a bomb gives +35 once instead.'}`
+    if (isZombiePolicySport(league?.sport)) return `Zombie rules: serums give +10 against Zombies before your last starter begins; multiple uses are allowed. Zombies automatically spend two serums to revive, never during their infection week. ${league?.experienceMode === 'simple' ? 'Weapons are off.' : 'Your strongest two ordinary weapons equip automatically; a bomb gives +35 once instead.'}`
     return league?.experienceMode === 'simple'
       ? `📋 **Simple Zombie**: infection on eligible loss, automatic revival at ${config.serumReviveCount} serum(s). Weapons and ambushes are off.`
       : `📋 **Enhanced Zombie**: infection on eligible loss, revival at ${config.serumReviveCount} serum(s), and defensive weapons and ambushes before lock.`
@@ -154,8 +155,8 @@ async function handleQueryWeekState(leagueId: string, week: number): Promise<str
 }
 
 /** Chimmy's description of the Whisperer Ambush schedule picker (components/zombie/AmbushSchedulePicker.tsx). */
-export const AMBUSH_PICKER_GUIDE = (week: number) =>
-  `🧟 Ambush: tap the Ambush button on your Zombie league page (My Team). Pair any team vs any team for Week ${week} — ` +
+export const AMBUSH_PICKER_GUIDE = (week: number, periodLabel: string = 'Week') =>
+  `🧟 Ambush: tap the Ambush button on your Zombie league page (My Team). Pair any team vs any team for ${periodLabel} ${week} — ` +
   'every team plays once, teams with a starter already playing stay locked — then tap Finalize schedule. ' +
   'One ambush is used, league chat is notified, and the commissioner can review it.'
 
@@ -241,11 +242,11 @@ export async function handleZombieChimmyAction(
     }
 
     if (intent === 'trigger_ambush') {
-      // NFL (2025 policy): the ambush is the Whisperer's schedule rewrite. A plain "ambush" request
+      // Every supported sport: the ambush is the Whisperer's schedule rewrite. A plain "ambush" request
       // points to the picker; only the exact "@chimmy ambush swap <team>" shortcut runs from chat.
       const league = await prisma.zombieLeague.findUnique({ where: { leagueId }, select: { sport: true } })
-      if (league?.sport.toUpperCase() === 'NFL' && !/\bambush\s+swap\s+\S/i.test(rawMessage)) {
-        return { ok: true, privateMessage: AMBUSH_PICKER_GUIDE(week) }
+      if (isZombiePolicySport(league?.sport) && !/\bambush\s+swap\s+\S/i.test(rawMessage)) {
+        return { ok: true, privateMessage: AMBUSH_PICKER_GUIDE(week, zombiePeriodLabel(league?.sport)) }
       }
       const row = await processAmbushFromChimmy(leagueId, userId, rawMessage, week, requestId)
       return {
@@ -264,7 +265,7 @@ export async function handleZombieChimmyAction(
     }
     if (intent === 'declare_bomb') {
       const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
-      if (z?.sport.toUpperCase() === 'NFL') {
+      if (isZombiePolicySport(z?.sport)) {
         const row = await processBombAction(leagueId, userId, rawMessage, week, requestId) as ZombieChimmyAction
         return { ok: row.isValid, chimmyActionId: row.id, privateMessage: row.privateResponse, error: row.validationError ?? undefined }
       }

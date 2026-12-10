@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { assertLeagueMember } from '@/lib/league/league-access'
+import { isZombiePolicySport } from '@/lib/zombie/zombieItemPolicy'
 import { respondBetaRoleWorkflow, startBetaWhispererOffers, reviewBetaVeterans } from '@/lib/zombie/beta2025RoleWorkflows'
 
 export const dynamic = 'force-dynamic'
@@ -18,8 +19,12 @@ export async function GET(req: Request) {
   const gate = await assertLeagueMember(leagueId, session.user.id)
   if (!gate.ok) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId }, include: { league: { select: { userId: true } }, whispererRecord: true } })
-  if (!z || z.sport !== 'NFL') return NextResponse.json({ supported: false, workflows: [] })
+  if (!z || !isZombiePolicySport(z.sport)) return NextResponse.json({ supported: false, workflows: [] })
   const owner = z.league.userId === session.user.id
+  const canAmbush = z.hordeTakeoverWeek == null && z.correctionHoldFromWeek == null && ['active', 'in_progress'].includes(z.status) && z.experienceMode !== 'simple' && !z.whispererRecord?.wasDefeated && z.whispererRecord?.userId === session.user.id && z.whispererRecord.ambushesRemaining > 0
+  // The Ambush schedule picker runs in every supported sport. The sealed whisperer-offer and
+  // combat-decision workflows are still NFL-only; other sports resolve combat through the weekly engine.
+  if (z.sport.toUpperCase() !== 'NFL') return NextResponse.json({ supported: true, owner, nominees: [], canStartDraw: false, correctionHoldFromWeek: z.correctionHoldFromWeek, canAmbush, workflows: [] })
   const rows = await prisma.zombieRoleWorkflow.findMany({ where: { zombieLeagueId: z.id, status: { in: ['pending', 'review_required'] },
     ...(owner ? {} : { actorUserId: session.user.id }) }, orderBy: { createdAt: 'asc' } })
   const canStartDraw = owner && !z.whispererRecord && rows.length === 0 && ['setup', 'registering', 'active', 'in_progress'].includes(z.status)
@@ -28,7 +33,7 @@ export async function GET(req: Request) {
   const names = rosters.length ? await prisma.zombieLeagueTeam.findMany({ where: { leagueId }, select: { rosterId: true, fantasyTeamName: true, displayName: true, isVeteran: true } }) : []
   return NextResponse.json({ supported: true, owner, nominees: rosters.map(r => ({ id: r.platformUserId, name: names.find(t => t.rosterId === r.id)?.fantasyTeamName || names.find(t => t.rosterId === r.id)?.displayName || 'Manager', veteran: names.find(t => t.rosterId === r.id)?.isVeteran ?? false })),
     canStartDraw, correctionHoldFromWeek: z.correctionHoldFromWeek,
-    canAmbush: z.hordeTakeoverWeek == null && z.correctionHoldFromWeek == null && ['active', 'in_progress'].includes(z.status) && z.experienceMode !== 'simple' && !z.whispererRecord?.wasDefeated && z.whispererRecord?.userId === session.user.id && z.whispererRecord.ambushesRemaining > 0,
+    canAmbush,
     workflows: rows.map(row => ({ id: row.id, kind: row.kind, status: row.status, week: row.week, deadlineAt: row.deadlineAt,
       offerIndex: row.kind === 'initial_offer' && row.actorUserId === session.user!.id ? (row.state as { index?: number }).index : undefined,
       canRespond: z.correctionHoldFromWeek == null && row.actorUserId === session.user!.id && row.status === 'pending',
