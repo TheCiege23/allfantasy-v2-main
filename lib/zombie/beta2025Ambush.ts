@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { buildWeekKickoffMap, lockTeamLookupKeys } from '@/lib/redraft/lineupLock'
 import { resolveCurrentLockTeams } from '@/lib/redraft/lineupLockCurrentTeam'
+import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { loadWeekLineups, weekSlotType } from '@/lib/redraft/weekLineupSlots'
 import { lockItemLeague, refreshItemScores } from './beta2025ItemService'
 import { trustedZombieWeekStart } from './zombieWeekGameStart'
@@ -33,11 +34,16 @@ async function lockedRosters(tx: Tx, rosterIds: string[], season: number, week: 
   const starters = players.filter(p => !['BN', 'BENCH', 'IR', 'TAXI', 'DEVY', 'RESERVE'].includes(weekSlotType(p, lineups).toUpperCase()))
   const games = await buildWeekKickoffMap(tx as never, { sport, season, week })
   const teams = await resolveCurrentLockTeams(tx as never, { sport, platform: 'allfantasy', playerIds: starters.map(p => p.playerId) })
+  let nflByes: Map<string, number> | undefined
   const locked = new Set<string>()
   for (const player of starters) {
     if (player.byeWeek === week) continue
     const club = teams.has(player.playerId) ? teams.get(player.playerId) : player.team
     const kickoff = lockTeamLookupKeys(sport, club).map(key => games.byTeam.get(key)).find(Boolean)
+    if (!kickoff && club) {
+      nflByes ??= await resolveTeamByeWeeks(sport, season, { db: tx, requireCompleteNflSeason: true })
+      if (byeForTeam(nflByes, club) === week) continue
+    }
     if (!kickoff || kickoff.getTime() <= Date.now()) locked.add(player.rosterId)
   }
   return locked

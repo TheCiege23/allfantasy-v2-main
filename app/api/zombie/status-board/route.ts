@@ -65,7 +65,7 @@ export async function GET(req: Request) {
       status: w.status,
       hordeSize: w.hordeSize,
       survivorCount: w.survivorCount,
-      weeklyWinningsPool: w.weeklyWinningsPool,
+      weeklyWinningsPool: z.isPaid ? w.weeklyWinningsPool : 0,
       resolvedAt: w.resolvedAt,
       createdAt: w.createdAt,
     })),

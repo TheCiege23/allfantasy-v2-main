@@ -171,7 +171,7 @@ function ThresholdsTab({ cfg, rules, isPaid, infectionLossToWhisperer, infection
             </div>
             <p className="mt-2 text-[11px] text-[var(--zombie-text-mid)]">
               Win by {rules.maulingThreshold}+ points for a Mauling.
-              {isPaid ? ' Double winnings transfer.' : ' Double currency transfer + mauling animation.'}
+              {isPaid ? ' Double winnings transfer.' : ' Double Outbreak Points transfer and mauling animation.'}
             </p>
           </div>
         </div>
