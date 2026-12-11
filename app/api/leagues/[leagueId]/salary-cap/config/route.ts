@@ -1,12 +1,15 @@
 /**
  * GET: Salary Cap league config. Returns 404 when not a salary cap league. PROMPT 339.
+ * PATCH: the commissioner changes the league's cap rules after creation (lib/salary-cap/configPatch.ts).
  */
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
-import { isSalaryCapLeague, getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
+import { isSalaryCapLeague, getSalaryCapConfig, upsertSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
+import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
+import { parseSalaryCapRulesPatch } from '@/lib/salary-cap/configPatch'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,4 +61,34 @@ export async function GET(
     offseasonPhase: config.offseasonPhase,
     offseasonPhaseEndsAt: config.offseasonPhaseEndsAt,
   })
+}
+
+export async function PATCH(
+  req: NextRequest,
+  ctx: { params: Promise<{ leagueId: string }> }
+) {
+  const session = (await getServerSession(authOptions as any)) as { user?: { id?: string } } | null
+  const userId = session?.user?.id
+  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const { leagueId } = await ctx.params
+  if (!leagueId) return NextResponse.json({ error: 'Missing leagueId' }, { status: 400 })
+
+  const refused = await commissionerAccessResponse(leagueId, userId, 'league')
+  if (refused) return refused
+
+  if (!(await isSalaryCapLeague(leagueId))) return NextResponse.json({ error: 'Not a salary cap league' }, { status: 404 })
+  const config = await getSalaryCapConfig(leagueId)
+  if (!config) return NextResponse.json({ error: 'Config not found' }, { status: 500 })
+
+  const body = await req.json().catch(() => null)
+  const parsed = parseSalaryCapRulesPatch(body, {
+    ...config,
+    capFloorAmount: config.capFloorAmount ?? null,
+  })
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+  if (!Object.keys(parsed.patch).length) return NextResponse.json({ ok: true, changed: [] })
+
+  await upsertSalaryCapConfig(leagueId, parsed.patch)
+  return NextResponse.json({ ok: true, changed: Object.keys(parsed.patch) })
 }

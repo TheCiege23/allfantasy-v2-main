@@ -34,7 +34,7 @@ export const pirateModel: FormatValueModel = {
         : { ok: false, reason: 'Only protected players can be exchanged during the active matchup.' }
     }
     if (giver?.inLockWindow === true || receiver?.inLockWindow === true) {
-      return { ok: false, reason: 'Trading is locked from Thursday kickoff until the Monday games end.', reasonCode: 'pirate.locked' }
+      return { ok: false, reason: 'Trading is locked until this scoring period ends.', reasonCode: 'pirate.locked' }
     }
     return { ok: true }
   },

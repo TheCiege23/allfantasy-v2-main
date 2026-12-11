@@ -173,18 +173,24 @@ export type ZombieEventArt = 'ambush' | 'infection' | 'revival' | 'bashing' | 'm
 
 const ART_V2 = '/zombie/art/v2/'
 
+/*
+ * The badge and item art comes in two forms: the full 1024px original (`/zombie/art/<name>.webp`) and the SAME
+ * artwork resized to 64/128/256 px in `/zombie/art/v2/` (checked side by side 2026-12-11). A 20-40px icon must use
+ * a resized copy: the originals are 100-260 KB each, and a standings list shows one per team.
+ */
+
 /** Role badge for avatars, standings, matchups and pop-ups. Revived Survivors use the Survivor badge. */
-export function zombieRoleArt(statusRaw: string | null | undefined, _size: ZombieArtSize = 64): string {
+export function zombieRoleArt(statusRaw: string | null | undefined, size: ZombieArtSize = 64): string {
   const s = String(statusRaw ?? '').toLowerCase()
   const role: ZombieRoleArt = s.includes('whisper') ? 'whisperer' : s.includes('zombie') || s.includes('undead') ? 'zombie' : 'survivor'
-  return zombieArt('status-' + role)
+  return ART_V2 + 'role_' + role + '-' + size + '.webp'
 }
 
 /** Item icon for an itemType (`serum`, `weapon_knife` … `weapon_bomb`); unknown types fall back to the serum. */
-export function zombieItemArt(itemType: string | null | undefined, _size: ZombieArtSize = 64): string {
+export function zombieItemArt(itemType: string | null | undefined, size: ZombieArtSize = 64): string {
   const t = String(itemType ?? '').toLowerCase().replace(/^weapon_/, '')
   const item: ZombieItemArt = (['knife', 'axe', 'bow', 'gun', 'bomb'] as const).find(k => t.includes(k)) ?? 'serum'
-  return zombieArt(item === 'serum' ? item : 'weapon-' + item)
+  return ART_V2 + 'item_' + item + '-' + size + '.webp'
 }
 
 const EVENT_ART: Record<ZombieEventArt, string> = {
@@ -193,11 +199,12 @@ const EVENT_ART: Record<ZombieEventArt, string> = {
 
 /** Event artwork for league cards and report images. */
 export function zombieEventArt(event: ZombieEventArt, width: 768 | 1536 | 'og' = 768): string {
-  return width === 'og' ? ART_V2 + 'event_' + event + '-og.jpg' : zombieArt(EVENT_ART[event])
+  if (width === 'og') return ART_V2 + 'event_' + event + '-og.jpg'
+  return width === 768 ? ART_V2 + 'event_' + event + '-768.webp' : zombieArt(EVENT_ART[event])
 }
 
 export function zombieEventArtSrcSet(event: ZombieEventArt): string {
-  return zombieEventArt(event) + ' 1536w'
+  return zombieEventArt(event, 768) + ' 768w, ' + zombieEventArt(event, 1536) + ' 1536w'
 }
 
 export const ZOMBIE_ITEM_NAMES: Record<string, string> = {

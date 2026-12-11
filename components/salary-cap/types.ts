@@ -64,6 +64,8 @@ export interface SalaryCapSummary {
   contractsNote?: string | null
   /** The viewer is the commissioner of an imported cap league and may upload its contract sheet. */
   canImportContracts?: boolean
+  /** The viewer may change the cap rules (commissioner with league-settings access). */
+  canEditRules?: boolean
   ledger: SalaryCapSummaryLedger | null
   futureProjection: FutureCapYearUI[]
   contracts: ContractRowUI[]

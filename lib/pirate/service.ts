@@ -54,6 +54,34 @@ async function activeSeason(leagueId: string, db: Db = prisma) {
   return season
 }
 
+const HOUR_MS = 60 * 60 * 1000
+/** The winner picks by 3 hours before the next lock, leaving the loser time to answer before it. */
+const SELECTION_LEAD_MS = 3 * HOUR_MS
+const SELECTION_FLOOR_MS = 2 * HOUR_MS
+/** The loser's answer is due 30 minutes before the next lock, so the steal lands before those games. */
+const RESPONSE_LEAD_MS = 30 * 60 * 1000
+const RESPONSE_FLOOR_MS = HOUR_MS
+
+/**
+ * A claim window ends at the configured length or before the next scoring period locks, whichever is
+ * sooner (never shorter than the floor). Without this, daily sports (Monday lock) and most NFL weeks
+ * finished the window after the next lock, and the steal waited a whole extra week while the stolen
+ * player kept scoring for the loser.
+ */
+export async function pirateWindowEnd(input: {
+  sport: string; season: number; week: number; totalWeeks: number
+  hours: number; now: Date; leadMs: number; floorMs: number
+}, db: Db = prisma): Promise<Date> {
+  const now = input.now.getTime()
+  const configured = now + input.hours * HOUR_MS
+  if (!Number.isFinite(input.totalWeeks) || input.week >= input.totalWeeks) return new Date(configured)
+  const nextLock = (await pirateLockAt(input.sport, input.season, input.week + 1, db).catch(() => null))?.getTime()
+  // Once even the shortest window cannot finish before the lock, the transfer waits for the next open
+  // period anyway, so the manager keeps the full configured window.
+  if (!nextLock || nextLock <= now + input.floorMs) return new Date(configured)
+  return new Date(Math.max(now + input.floorMs, Math.min(configured, nextLock - input.leadMs)))
+}
+
 export async function pirateWeekState(leagueId: string, db: Db = prisma) {
   const league = await nativePirateLeague(leagueId, db)
   const season = await activeSeason(leagueId, db)
@@ -304,6 +332,11 @@ export async function seedPirateClaims(leagueId: string, db: Db = prisma) {
   const keyOf = (claim: { matchupId: string | null; playoffMatchupId: string | null }) => claim.matchupId ?? claim.playoffMatchupId
   const blocked = new Set(existing.filter((claim) => !['reversed', 'score_corrected'].includes(claim.status)).map(keyOf))
   const now = new Date()
+  const selectionDeadlineByWeek = new Map<number, Date>()
+  for (const week of new Set(candidates.filter((matchup) => !blocked.has(matchup.id)).map((matchup) => matchup.week))) {
+    selectionDeadlineByWeek.set(week, await pirateWindowEnd({ sport: league.sport, season: season.season, week,
+      totalWeeks: season.totalWeeks, hours: rules.selectionHours, now, leadMs: SELECTION_LEAD_MS, floorMs: SELECTION_FLOOR_MS }, db))
+  }
   const rows = candidates.flatMap((matchup) => {
     if (!matchup.homeRosterId || !matchup.awayRosterId || matchup.homeScore == null || matchup.awayScore == null || matchup.homeScore === matchup.awayScore) return []
     if (blocked.has(matchup.id)) return []
@@ -314,7 +347,7 @@ export async function seedPirateClaims(leagueId: string, db: Db = prisma) {
       claimCycle: 1 + Math.max(-1, ...existing.filter((claim) => keyOf(claim) === matchup.id).map((claim) => claim.claimCycle)),
       winnerRosterId: homeWon ? matchup.homeRosterId : matchup.awayRosterId,
       loserRosterId: homeWon ? matchup.awayRosterId : matchup.homeRosterId,
-      selectionDeadlineAt: new Date(now.getTime() + rules.selectionHours * 60 * 60 * 1000),
+      selectionDeadlineAt: selectionDeadlineByWeek.get(matchup.week) ?? new Date(now.getTime() + rules.selectionHours * HOUR_MS),
     }]
   })
   const created = rows.length ? await db.pirateClaim.createMany({ data: rows, skipDuplicates: true }) : { count: 0 }
@@ -623,9 +656,11 @@ async function selectPirateClaimInternal(input: {
     })
     if (!offered) refusal('The offered player is not on your roster.')
   }
-  const hours = rules.claimHours
-  const timeDeadline = new Date(now.getTime() + hours * 60 * 60 * 1000)
-  const deadlineAt = timeDeadline
+  const season = await db.redraftSeason.findUnique({ where: { id: claim.seasonId }, select: { season: true, totalWeeks: true } })
+  const deadlineAt = season
+    ? await pirateWindowEnd({ sport: league.sport, season: season.season, week: claim.week, totalWeeks: season.totalWeeks,
+      hours: rules.claimHours, now, leadMs: RESPONSE_LEAD_MS, floorMs: RESPONSE_FLOOR_MS }, db)
+    : new Date(now.getTime() + rules.claimHours * HOUR_MS)
   const updated = await db.pirateClaim.updateMany({
     where: { id: claim.id, status: claim.status },
     data: {
@@ -889,7 +924,8 @@ export async function respondToPirateClaim(input: {
   const loserAction = input.action === 'accept' || input.action === 'counter'
   await managedRoster(claim.seasonId, loserAction ? claim.loserRosterId : claim.winnerRosterId, input.actorUserId, db)
   if (claim.deadlineAt && now >= claim.deadlineAt) {
-    return settlePirateClaim({ claimId: claim.id, note: 'Automatic transfer after claim deadline', now }, db)
+    return settlePirateClaim({ claimId: claim.id, returnPlayerId: await pirateOfferOnTimeout(claim, db),
+      note: 'Automatic transfer after claim deadline', now }, db)
   }
   const recordResponse = () => recordPirateManagerAction(db, { ...claim,
     rosterId: loserAction ? claim.loserRosterId : claim.winnerRosterId, actorUserId: input.actorUserId, action: input.action,
@@ -908,6 +944,11 @@ export async function respondToPirateClaim(input: {
       select: { id: true },
     })
     if (!player) refusal('Requested return player is not on the winning roster.')
+    const winnerLocks = await db.pirateProtectionSet.findUnique({
+      where: { leagueId_seasonId_week_rosterId: { leagueId: claim.leagueId, seasonId: claim.seasonId, week: claim.week, rosterId: claim.winnerRosterId } },
+      select: { status: true, playerIds: true },
+    })
+    if (protectedIds(winnerLocks).includes(input.counterPlayerId)) refusal('That player was protected this week. Ask for one of their unprotected players.')
     const counter = await db.pirateClaim.updateMany({
       where: { id: claim.id, status: 'pending', deadlineAt: { gt: now } },
       data: { counterPlayerId: input.counterPlayerId, status: 'countered', respondedAt: now },
@@ -957,13 +998,14 @@ export async function maintainPirateClaims(input: { leagueId?: string; now?: Dat
     },
     orderBy: { deadlineAt: 'asc' },
     take: input.limit ?? 30,
-    select: { id: true },
+    select: { id: true, status: true, winnerRosterId: true, offeredPlayerId: true },
   })
   let transferred = 0
   let failed = 0
   for (const claim of due) {
     try {
-      const settled = await settlePirateClaim({ claimId: claim.id, note: 'Automatic transfer after claim deadline', now }, db)
+      const settled = await settlePirateClaim({ claimId: claim.id, returnPlayerId: await pirateOfferOnTimeout(claim, db),
+        note: 'Automatic transfer after claim deadline', now }, db)
       if (settled.status === 'transferred') transferred += 1
     } catch {
       failed += 1
@@ -971,6 +1013,19 @@ export async function maintainPirateClaims(input: { leagueId?: string; now?: Dat
   }
   await queuePirateOverflowReminders(input.leagueId, now, db).catch((error) => console.warn('[pirate] overflow reminder queue failed', error))
   return { considered: due.length, transferred, failed }
+}
+
+/**
+ * The return player is the winner's choice, so a winner's offer still goes through when the loser
+ * never answers. A counter that nobody accepted keeps the steal one-way, as declining it does. If the
+ * offered player has since left the winner's roster, the steal settles one-way rather than failing.
+ */
+export async function pirateOfferOnTimeout(claim: { status: string; winnerRosterId: string; offeredPlayerId: string | null }, db: Db) {
+  if (claim.status !== 'pending' || !claim.offeredPlayerId) return null
+  const offered = await db.redraftRosterPlayer.findFirst({
+    where: { rosterId: claim.winnerRosterId, playerId: claim.offeredPlayerId, droppedAt: null }, select: { id: true },
+  })
+  return offered ? claim.offeredPlayerId : null
 }
 
 async function queuePirateOverflowReminders(leagueId: string | undefined, now: Date, db: Db) {

@@ -28,9 +28,10 @@ import { isSportsDataEnabled } from '@/lib/sports-evidence/gates'
 import { CertifiedLineupIntegrationService, extractPlayerRefs } from '@/lib/sports-evidence/lineupIntegration'
 
 // Guillotine: chopped (eliminated) rosters cannot change lineup/roster.
-// Salary cap: when persisting roster changes for a salary_cap league, call
-// SalaryCapTradeValidator.validateTradeCap for trades and enforce cap legality
-// (getOrCreateLedger / checkCapLegality) before saving adds/drops.
+// Salary cap (checked 2026-12): this route saves LINEUPS. It cannot acquire a player: native ownership lives in
+// RedraftRosterPlayer, and the lineup engine only re-slots players already there (syncRedraftSlotTypesForLineup
+// updates slotType, never inserts). Adds go through waivers/free agency (settleSalaryCapAcquisition) and trades
+// (settleTradeContracts), which run the cap check, so a save here cannot get past the cap.
 
 function weekFromLeagueSettings(settings: unknown): number {
   return weekFromLeagueSettingsForLineup(settings)

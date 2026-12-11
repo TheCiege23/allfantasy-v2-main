@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { BetaItemTradePanel } from '@/app/zombie/components/chimmy/BetaItemTradePanel'
-import { zombieArt } from '@/lib/zombie/zombieArt'
+import { zombieArt, zombieIcon } from '@/lib/zombie/zombieArt'
 import { BetaItemControls } from '@/app/zombie/components/chimmy/BetaItemControls'
 import { useZombieDmCommand } from '@/app/zombie/components/chimmy/useZombieDmCommand'
 import { ZombieStatusChip, zombieChipStatus } from '@/components/zombie/ZombieStatusChip'
@@ -122,7 +122,7 @@ export function ZombieArmory({ leagueId, onChange, initialData, embedded = false
       <section className="rounded-2xl border border-teal-500/25 bg-teal-950/15 p-4 sm:p-5" data-testid="armory-serums">
         <div className="flex items-start gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element -- local Zombie artwork */}
-          <img src={zombieArt('serum')} alt="" className="h-12 w-12 shrink-0" />
+          <img src={zombieIcon('serum', 128)} alt="" className="h-12 w-12 shrink-0" />
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-bold text-teal-100">Serums ×{serums.length}</h2>
             <p className="text-[13px] text-white/65">

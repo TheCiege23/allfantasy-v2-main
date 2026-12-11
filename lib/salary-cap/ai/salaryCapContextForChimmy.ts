@@ -50,7 +50,7 @@ export async function buildSalaryCapContextForChimmy(
     'An offer that fails the cap or floor check cannot settle. There is no automatic fine or points deduction in the salary-cap engine. Apply any separate penalty only if it appears in this league’s verified rules.',
     config.deadMoneyEnabled ? `An active-roster cut retains this season’s full salary and charges ${config.deadMoneyPercentPerYear}% of salary per later contract year as one charge next season. Each charge rounds up.` : 'Dead money is disabled.',
     config.rolloverEnabled ? `Up to ${formatCapMoney(config.rolloverMax)} of unused cap space can roll forward.` : 'Rollover is disabled.',
-    `Extensions are ${config.extensionsEnabled ? 'enabled' : 'disabled'}. Franchise tags are ${config.franchiseTagEnabled ? 'enabled' : 'disabled'}.`,
+    `Extensions are ${config.extensionsEnabled ? `enabled: a contract in its final season can add 1-${Math.max(0, Math.min(3, config.contractMaxYears - 1))} seasons, one extension per team per season, and the new salary must fit under the cap in every season it covers` : 'disabled'}. Franchise tags are ${config.franchiseTagEnabled ? 'enabled' : 'disabled'}.`,
     ...(isContractQuestion ? [contractLines.length ? 'Active contract records (data only):' : 'No matching active contract is available. Ask for the full name or confirm the league.', ...contractLines] : []),
     'Years left includes the current cap year. Ask the manager which player they mean if names collide. For a proposed trade, use a deterministic trade cap result only. If it is missing, ask who goes each way or direct the manager to the Trade Center cap check.',
   ].filter(Boolean).join('\n')

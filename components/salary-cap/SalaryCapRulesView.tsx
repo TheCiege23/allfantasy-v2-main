@@ -1,20 +1,27 @@
 'use client'
 
-import { Settings, ArrowLeft } from 'lucide-react'
+import { useState } from 'react'
+import { Settings, ArrowLeft, Pencil } from 'lucide-react'
 import { SALARY_CAP_FAQ } from '@/lib/salary-cap/faq'
+import { SalaryCapSettingsEditor } from './SalaryCapSettingsEditor'
 import type { SalaryCapSummary } from './types'
 
 export function SalaryCapRulesView({
   summary,
   leagueId,
   onBack,
+  onRulesChanged,
 }: {
   summary: SalaryCapSummary
   leagueId: string
   /** Absent inside the league workspace, whose sidebar already navigates (SalaryCapHome `shellNav`). */
   onBack?: () => void
+  /** Reloads the summary after the commissioner saves new rules. */
+  onRulesChanged?: () => void
 }) {
   const c = summary.config
+  const [editing, setEditing] = useState(false)
+  const extensionYears = Math.max(0, Math.min(3, c.contractMaxYears - 1))
 
   return (
     <div className="space-y-6">
@@ -28,17 +35,40 @@ export function SalaryCapRulesView({
         </button>
       ) : null}
 
+      {editing ? (
+        <SalaryCapSettingsEditor
+          leagueId={leagueId}
+          config={c}
+          onCancel={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false)
+            onRulesChanged?.()
+          }}
+        />
+      ) : (
       <section className="rounded-2xl border border-[var(--line)] bg-white/[0.03] p-4 sm:p-6">
-        <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
-          <Settings className="h-5 w-5 text-[var(--text2)]" />
-          Rules & settings
-        </h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
+            <Settings className="h-5 w-5 text-[var(--text2)]" />
+            Rules & settings
+          </h2>
+          {summary.canEditRules ? (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--line)] px-4 text-sm font-medium text-[var(--text)] hover:border-[var(--accent)]"
+            >
+              <Pencil className="h-4 w-4" /> Edit rules
+            </button>
+          ) : null}
+        </div>
 
         <h3 className="mb-2 text-sm font-medium text-[var(--text)]">Salary cap</h3>
         <dl className="mb-6 grid gap-2 text-sm sm:grid-cols-2">
           <div><dt className="text-[var(--muted)]">Startup cap</dt><dd className="text-[var(--text)]">${c.startupCap}</dd></div>
           <div><dt className="text-[var(--muted)]">Cap growth</dt><dd className="text-[var(--text)]">{c.capGrowthPercent}%</dd></div>
           <div><dt className="text-[var(--muted)]">Rollover</dt><dd className="text-[var(--text)]">{c.rolloverEnabled ? `Yes (max $${c.rolloverMax})` : 'No'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Cap floor</dt><dd className="text-[var(--text)]">{c.capFloorEnabled && c.capFloorAmount != null ? `$${c.capFloorAmount}` : 'Off'}</dd></div>
         </dl>
 
         <h3 className="mb-2 text-sm font-medium text-[var(--text)]">Contract</h3>
@@ -46,8 +76,8 @@ export function SalaryCapRulesView({
           <div><dt className="text-[var(--muted)]">Min / max years</dt><dd className="text-[var(--text)]">{c.contractMinYears}–{c.contractMaxYears}</dd></div>
           <div><dt className="text-[var(--muted)]">Rookie contract years</dt><dd className="text-[var(--text)]">{c.rookieContractYears}</dd></div>
           <div><dt className="text-[var(--muted)]">Minimum salary</dt><dd className="text-[var(--text)]">${c.minimumSalary}</dd></div>
-          <div><dt className="text-[var(--muted)]">Dead money</dt><dd className="text-[var(--text)]">{c.deadMoneyEnabled ? 'On' : 'Off'}</dd></div>
-          <div><dt className="text-[var(--muted)]">Extensions</dt><dd className="text-[var(--text)]">{c.extensionsEnabled ? 'On' : 'Off'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Dead money</dt><dd className="text-[var(--text)]">{c.deadMoneyEnabled ? `On (${c.deadMoneyPercentPerYear}% of each later year)` : 'Off'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Extensions</dt><dd className="text-[var(--text)]">{c.extensionsEnabled ? `1 per team per season, up to ${extensionYears} added season${extensionYears === 1 ? '' : 's'}` : 'Off'}</dd></div>
           <div><dt className="text-[var(--muted)]">Franchise tag</dt><dd className="text-[var(--text)]">{c.franchiseTagEnabled ? 'On' : 'Off'}</dd></div>
         </dl>
 
@@ -70,6 +100,7 @@ export function SalaryCapRulesView({
           League Settings →
         </a>
       </section>
+      )}
 
         <section className="rounded-2xl border border-[var(--line)] bg-white/[0.03] p-4 sm:p-6" aria-labelledby="salary-cap-faq">
           <h2 id="salary-cap-faq" className="mb-4 text-lg font-semibold text-[var(--text)]">Salary Cap FAQ</h2>

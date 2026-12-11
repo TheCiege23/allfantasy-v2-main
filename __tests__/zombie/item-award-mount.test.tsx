@@ -48,7 +48,7 @@ describe('item award pop-up mounted on real league pages', () => {
     const toast = await screen.findByTestId('zombie-item-award-toast')
     expect(toast.textContent).toContain('Loot!')
     const art = toast.querySelector('img') as HTMLImageElement
-    expect(art.getAttribute('src')).toBe('/zombie/art/weapon-gun.webp')
+    expect(art.getAttribute('src')).toBe('/zombie/art/v2/item_gun-256.webp')
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     expect(screen.getByTestId('zombie-item-award-toast').textContent).toContain('Item earned')
     fireEvent.click(screen.getByRole('button', { name: 'Nice!' }))
@@ -83,7 +83,7 @@ describe('item award pop-up mounted on real league pages', () => {
     render(<ZombieStandingsPage />)
     const chips = await screen.findByTestId('zombie-item-chips')
     const srcs = [...chips.querySelectorAll('img')].map((i) => i.getAttribute('src'))
-    expect(srcs).toEqual(['/zombie/art/serum.webp', '/zombie/art/weapon-gun.webp'])
+    expect(srcs).toEqual(['/zombie/art/v2/item_serum-64.webp', '/zombie/art/v2/item_gun-64.webp'])
     expect(chips.textContent).toContain('2')
   })
 })

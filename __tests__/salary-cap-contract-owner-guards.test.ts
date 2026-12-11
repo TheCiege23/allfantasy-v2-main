@@ -174,3 +174,40 @@ describe('salary contract mutation ownership', () => {
     expect(db.playerContract.updateMany).not.toHaveBeenCalled()
   })
 })
+
+describe('extension rules (2026-12 audit)', () => {
+  it('adds seasons instead of replacing the final one, and logs the extension', async () => {
+    const { db, state } = world()
+    expect(await applyExtension('L', 'contract', 2, 30, 'owner')).toEqual({ ok: true })
+    // 2026 was the final season; two added seasons means the contract now runs 2026-2028.
+    expect(db.playerContract.create.mock.calls[0][0].data).toMatchObject({ yearSigned: 2026, yearsTotal: 3, salary: 30, source: 'extension' })
+    expect(state.events).toEqual([expect.objectContaining({
+      eventType: 'contract_extended', metadata: expect.objectContaining({ rosterId: 'a', capYear: 2026, addedYears: 2 }),
+    })])
+  })
+
+  it('allows one extension per team per season', async () => {
+    const { db } = world()
+    db.salaryCapEventLog.count.mockResolvedValue(1)
+    expect(await applyExtension('L', 'contract', 2, 30, 'owner')).toMatchObject({ ok: false, error: expect.stringMatching(/already used/) })
+    expect(db.salaryCapEventLog.count.mock.calls[0][0].where).toMatchObject({ eventType: 'contract_extended', configId: 'cfg' })
+    expect(db.playerContract.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('refuses an extension that puts the team over the cap in a later season, naming the season', async () => {
+    const { db } = world()
+    mocks.config.mockResolvedValue({ ...rules, capStartYear: 2026 })
+    // $240 already committed for 2027; cap then is floor(250 * 1.05) = 262, and 240 + 30 > 262.
+    db.playerContract.findMany.mockImplementation(async ({ where }: { where: { status: unknown } }) =>
+      where.status === 'cut' ? [] : [{ salary: 240, yearSigned: 2027, yearsTotal: 1 }])
+    expect(await applyExtension('L', 'contract', 2, 30, 'owner')).toMatchObject({ ok: false, error: expect.stringMatching(/\$8 over the 2027 cap/) })
+    expect(db.playerContract.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('never extends past the longest contract the league allows', async () => {
+    world()
+    mocks.config.mockResolvedValue({ ...rules, contractMaxYears: 2 })
+    expect(await applyExtension('L', 'contract', 2, 30, 'owner')).toMatchObject({ ok: false, error: 'Years must be 1-1' })
+    expect(await applyExtension('L', 'contract', 1, 30, 'owner')).toEqual({ ok: true })
+  })
+})

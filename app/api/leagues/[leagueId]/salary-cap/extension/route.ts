@@ -47,8 +47,11 @@ export async function POST(
     const { prisma } = await import('@/lib/prisma')
     const contract = await prisma.playerContract.findUnique({ where: { id: contractId }, select: { rosterId: true } })
     if (contract) {
-      const capYear = new Date().getFullYear()
-      await getOrCreateLedger(config, contract.rosterId, capYear)
+      // Refresh every season the extension covers, keyed on the league's season rather than the calendar year.
+      const capYear = config.season ?? new Date().getFullYear()
+      for (let year = capYear; year <= capYear + Number(newYears); year += 1) {
+        await getOrCreateLedger(config, contract.rosterId, year)
+      }
     }
   }
   return NextResponse.json({ ok: true })

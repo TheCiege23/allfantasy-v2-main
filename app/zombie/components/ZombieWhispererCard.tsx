@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import Image from 'next/image'
 import { useRef } from 'react'
 import { Crown, EyeOff, Sparkles } from 'lucide-react'
+import { zombieIcon } from '@/lib/zombie/zombieArt'
 
 export function ZombieWhispererCard({
   revealed,
@@ -57,7 +58,7 @@ export function ZombieWhispererCard({
               <button type="button" className="mt-2 min-h-11 rounded-lg border border-fuchsia-300/40 px-3 text-sm font-semibold text-fuchsia-100 focus-visible:outline focus-visible:outline-fuchsia-300" onClick={() => reveal.current?.showModal()}>Meet the Whisperer</button>
               <dialog ref={reveal} aria-label="Meet the Whisperer" className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-[26rem] overflow-auto rounded-2xl border border-fuchsia-300/40 bg-[#160c20] p-5 text-white backdrop:bg-black/75">
                 <div className="flex items-center gap-3">
-                  <Image src="/zombie/art/char-whisperer.svg" width={80} height={80} alt="" className="shrink-0" />
+                  <Image src={zombieIcon('whisperer', 256)} width={80} height={80} alt="" className="shrink-0 rounded-full" />
                   <div><p className="text-sm text-fuchsia-200">The Whisperer</p><h2 className="break-words text-xl font-bold">{displayName}</h2></div>
                 </div>
                 <p className="mt-3 text-sm leading-relaxed text-white/80">{method}</p>

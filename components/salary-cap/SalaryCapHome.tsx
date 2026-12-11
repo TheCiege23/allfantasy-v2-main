@@ -218,7 +218,7 @@ export function SalaryCapHome({ leagueId, initialView = 'home', shellNav = false
         <SalaryCapAIPanel summary={summary} leagueId={leagueId} onBack={shellNav ? undefined : () => setView('home')} />
       )}
       {view === 'rules' && summary && (
-        <SalaryCapRulesView summary={summary} leagueId={leagueId} onBack={shellNav ? undefined : () => setView('home')} />
+        <SalaryCapRulesView summary={summary} leagueId={leagueId} onBack={shellNav ? undefined : () => setView('home')} onRulesChanged={load} />
       )}
       </div>
       ) : null}
