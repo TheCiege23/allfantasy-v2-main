@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { isPirateLeague, protectedIds } from '@/lib/pirate/rules'
 import { prisma } from '@/lib/prisma'
 
 /**
@@ -104,9 +106,21 @@ export async function readProtections(args: {
   const roster = await prisma.roster
     .findFirst({
       where: { leagueId: args.leagueId, platformUserId: args.platformUserId },
-      select: { settings: true },
+      select: { settings: true, redraftRosterId: true, league: { select: { leagueType: true, leagueVariant: true, platform: true, sport: true } } },
     })
     .catch(() => null)
+  if (roster?.league && isNativePlatform(roster.league.platform) && isPirateLeague(roster.league)) {
+    const { latestPirateTradeSeason } = await import('@/lib/pirate/tradePresentation')
+    const { pirateScoringPeriod } = await import('@/lib/pirate/period')
+    const season = await latestPirateTradeSeason(args.leagueId)
+    if (!season || !roster.redraftRosterId) return { protectedIds: null, basis: null }
+    const { week } = await pirateScoringPeriod(roster.league, season, prisma)
+    const set = await prisma.pirateProtectionSet.findUnique({
+      where: { leagueId_seasonId_week_rosterId: { leagueId: args.leagueId, seasonId: season.id, rosterId: roster.redraftRosterId, week } },
+    })
+    return set ? { protectedIds: protectedIds(set), basis: 'Using the saved Pirate locks for week ' + week + '.' }
+      : { protectedIds: null, basis: 'No locks saved for week ' + week + '.' }
+  }
   if (!roster) return { protectedIds: null, basis: null }
 
   const settings = (roster.settings ?? {}) as Record<string, unknown>

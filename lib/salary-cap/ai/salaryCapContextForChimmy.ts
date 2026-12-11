@@ -1,3 +1,4 @@
+import { overCapPolicy } from '../overCapPolicy'
 import { getSalaryCapConfig } from '../SalaryCapLeagueConfig'
 import { getOrCreateLedger } from '../CapCalculationService'
 import { formatCapMoney } from '../capMoney'
@@ -47,7 +48,8 @@ export async function buildSalaryCapContextForChimmy(
     `League cap year: ${capYear}. Base cap: ${formatCapMoney(config.startupCap)} at startup, with ${config.capGrowthPercent}% annual cap growth.`,
     ledger ? `Your cap charges: ${formatCapMoney(ledger.totalCapHit)} in salaries and ${formatCapMoney(ledger.deadMoneyHit)} in dead money. ${ledger.capSpace < 0 ? 'You are over the cap by' : 'Available cap space:'} ${formatCapMoney(Math.abs(ledger.capSpace))}.` : 'Your roster is not linked to this league.',
     config.capFloorEnabled && config.capFloorAmount != null ? `The salary floor is ${formatCapMoney(config.capFloorAmount)}.` : '',
-    'An offer that fails the cap or floor check cannot settle. There is no automatic fine or points deduction in the salary-cap engine. Apply any separate penalty only if it appears in this league’s verified rules.',
+    overCapPolicy,
+    'A trade that fails the cap or floor check cannot settle.',
     config.deadMoneyEnabled ? `An active-roster cut retains this season’s full salary and charges ${config.deadMoneyPercentPerYear}% of salary per later contract year as one charge next season. Each charge rounds up.` : 'Dead money is disabled.',
     config.rolloverEnabled ? `Up to ${formatCapMoney(config.rolloverMax)} of unused cap space can roll forward.` : 'Rollover is disabled.',
     `Extensions are ${config.extensionsEnabled ? 'enabled' : 'disabled'}. Franchise tags are ${config.franchiseTagEnabled ? 'enabled' : 'disabled'}.`,

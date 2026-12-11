@@ -1,5 +1,7 @@
 'use client'
 
+import { SalaryCapSettingsEditor } from './SalaryCapSettingsEditor'
+import { SalaryCapGuides } from './SalaryCapGuides'
 import { Settings, ArrowLeft } from 'lucide-react'
 import { SALARY_CAP_FAQ } from '@/lib/salary-cap/faq'
 import type { SalaryCapSummary } from './types'
@@ -7,11 +9,12 @@ import type { SalaryCapSummary } from './types'
 export function SalaryCapRulesView({
   summary,
   leagueId,
-  onBack,
+  onBack, onSaved,
 }: {
   summary: SalaryCapSummary
   leagueId: string
   /** Absent inside the league workspace, whose sidebar already navigates (SalaryCapHome `shellNav`). */
+  onSaved?: () => void
   onBack?: () => void
 }) {
   const c = summary.config
@@ -33,9 +36,11 @@ export function SalaryCapRulesView({
           <Settings className="h-5 w-5 text-[var(--text2)]" />
           Rules & settings
         </h2>
+        {summary.canEditRules && onSaved && <SalaryCapSettingsEditor leagueId={leagueId} config={c} onSaved={onSaved} />}
 
         <h3 className="mb-2 text-sm font-medium text-[var(--text)]">Salary cap</h3>
         <dl className="mb-6 grid gap-2 text-sm sm:grid-cols-2">
+          <div><dt className="text-[var(--muted)]">Salary floor</dt><dd>{c.capFloorEnabled ? '$' + c.capFloorAmount : 'Off'}</dd></div>
           <div><dt className="text-[var(--muted)]">Startup cap</dt><dd className="text-[var(--text)]">${c.startupCap}</dd></div>
           <div><dt className="text-[var(--muted)]">Cap growth</dt><dd className="text-[var(--text)]">{c.capGrowthPercent}%</dd></div>
           <div><dt className="text-[var(--muted)]">Rollover</dt><dd className="text-[var(--text)]">{c.rolloverEnabled ? `Yes (max $${c.rolloverMax})` : 'No'}</dd></div>
@@ -46,8 +51,8 @@ export function SalaryCapRulesView({
           <div><dt className="text-[var(--muted)]">Min / max years</dt><dd className="text-[var(--text)]">{c.contractMinYears}–{c.contractMaxYears}</dd></div>
           <div><dt className="text-[var(--muted)]">Rookie contract years</dt><dd className="text-[var(--text)]">{c.rookieContractYears}</dd></div>
           <div><dt className="text-[var(--muted)]">Minimum salary</dt><dd className="text-[var(--text)]">${c.minimumSalary}</dd></div>
-          <div><dt className="text-[var(--muted)]">Dead money</dt><dd className="text-[var(--text)]">{c.deadMoneyEnabled ? 'On' : 'Off'}</dd></div>
-          <div><dt className="text-[var(--muted)]">Extensions</dt><dd className="text-[var(--text)]">{c.extensionsEnabled ? 'On' : 'Off'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Dead money</dt><dd className="text-[var(--text)]">{c.deadMoneyEnabled ? c.deadMoneyPercentPerYear + '% per later year' : 'Off'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Extensions</dt><dd className="text-[var(--text)]">{c.extensionsEnabled ? 'One per team per season' : 'Off'}</dd></div>
           <div><dt className="text-[var(--muted)]">Franchise tag</dt><dd className="text-[var(--text)]">{c.franchiseTagEnabled ? 'On' : 'Off'}</dd></div>
         </dl>
 
@@ -82,6 +87,7 @@ export function SalaryCapRulesView({
             ))}
           </div>
         </section>
+        <SalaryCapGuides />
     </div>
   )
 }

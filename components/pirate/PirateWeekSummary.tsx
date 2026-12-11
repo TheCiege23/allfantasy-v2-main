@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 
 type PirateWeek = {
+  champions?: { season: number; championName: string | null }[]
   previousChampion?: { season: number; championName: string | null } | null
   action?: { label: string; week: number; deadline: string | null } | null
 }
@@ -25,6 +26,11 @@ export function PirateWeekSummary({ leagueId, onSelectTab }: { leagueId: string;
       <section className="nl-card" aria-label="Previous Pirate champion" data-testid="previous-pirate-champion">
         <p className="nl-card-label">{champion.season} Pirate champion</p>
         <h2 className="break-words">{champion.championName}</h2>
+        {data?.champions && data.champions.length > 1 && <div className="my-3">
+          <p className="nl-card-label">Pirate Kings</p>
+          <ol className="flex gap-4 overflow-x-auto pb-2">{data.champions.map(c =>
+            <li key={c.season} className="shrink-0 text-sm"><strong>{c.season}</strong> {c.championName}</li>)}</ol>
+        </div>}
         <button type="button" className="nl-text-link" onClick={() => onSelectTab('legacy')}>League history</button>
       </section>
     )}

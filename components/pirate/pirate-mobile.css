@@ -27,3 +27,15 @@
 .pr-claim-option:disabled { cursor:default; }
 
 .af-pirate-protected { display:inline-flex; align-items:center; gap:3px; margin-inline-start:4px; color:var(--accent,#f6c353); font-size:11px; white-space:nowrap; }
+
+@media (min-width: 1280px) {
+  .af-pirate-dialog { width: min(92vw, 66rem); max-width: 66rem; }
+}
+@media (horizontal-viewport-segments: 2) {
+  .pr-board { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0) + 1rem); }
+  .pr-board > [data-testid="pirate-claim-board"] { order: -1; }
+}
+@media (vertical-viewport-segments: 2) {
+  .pr-board { grid-template-columns: minmax(0, 1fr); row-gap: calc(env(viewport-segment-top 0 1) - env(viewport-segment-bottom 0 0) + 1rem); }
+  .pr-board > section { max-height: calc(env(viewport-segment-height 0 0) - 3rem); overflow: auto; }
+}

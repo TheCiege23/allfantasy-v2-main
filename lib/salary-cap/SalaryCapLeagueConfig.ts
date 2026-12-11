@@ -186,9 +186,10 @@ export async function upsertSalaryCapConfig(
     compPickFormula: object
     offseasonPhase: string | null
     offseasonPhaseEndsAt: Date | null
-  }>
+  }>,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<SalaryCapConfig | null> {
-  const league = await prisma.league.findUnique({
+  const league = await db.league.findUnique({
     where: { id: leagueId },
     select: { sport: true },
   })
@@ -203,7 +204,7 @@ export async function upsertSalaryCapConfig(
     rolloverMax: DEFAULT_ROLLOVER_MAX_BY_SPORT[sport] ?? DEFAULT_ROLLOVER_MAX,
   }
 
-  await prisma.salaryCapLeagueConfig.upsert({
+  await db.salaryCapLeagueConfig.upsert({
     where: { leagueId },
     create: {
       leagueId,
@@ -261,5 +262,5 @@ export async function upsertSalaryCapConfig(
       ...(input.offseasonPhaseEndsAt !== undefined && { offseasonPhaseEndsAt: input.offseasonPhaseEndsAt }),
     },
   })
-  return getSalaryCapConfig(leagueId)
+  return getSalaryCapConfig(leagueId, db)
 }

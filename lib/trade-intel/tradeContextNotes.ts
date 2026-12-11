@@ -831,12 +831,7 @@ async function buildFormatNotes(args: {
   }
 
   if (rules.concept === 'pirate') {
-    /*
-     * Protections live on `Roster.settings` — see lib/trade-intel/formatState.ts
-     * for why that column rather than a new table. An ABSENT list is not an
-     * empty one: a manager who has not declared protections must not be told
-     * their whole roster is exposed.
-     */
+    // Native scoring periods and imported house rules use separate protection records.
     const prot = await readProtections({
       leagueId: args.leagueId,
       platformUserId: args.platformUserId ?? null,

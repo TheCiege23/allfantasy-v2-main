@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Anchor, ChevronRight, Shield } from 'lucide-react'
 import { AppModal } from '@/components/ui/AppModal'
 import { PirateHome, type PirateAction } from './PirateHome'
@@ -11,6 +11,21 @@ export function PirateActionLauncher({ leagueId, primary, live, isCommissioner =
 }) {
   const [action, setAction] = useState<PirateAction | null>(null)
   const [preview, setPreview] = useState(false)
+  useEffect(() => {
+    if (!live || action) return
+    const controller = new AbortController()
+    void fetch('/api/leagues/' + encodeURIComponent(leagueId) + '/pirate?view=week', { signal: controller.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (controller.signal.aborted || data?.action?.label !== 'Protect your players') return
+        const key = ['pirate-protect-prompt', leagueId, data.season, data.action.week].join(':')
+        if (localStorage.getItem(key)) return
+        localStorage.setItem(key, '1')
+        setPreview(false)
+        setAction('protections')
+      }).catch(() => {})
+    return () => controller.abort()
+  }, [leagueId, live, action])
   const actions: PirateAction[] = primary === 'protections' ? ['protections', 'steal'] : ['steal', 'protections']
   function open(next: PirateAction) {
     setPreview(!live)

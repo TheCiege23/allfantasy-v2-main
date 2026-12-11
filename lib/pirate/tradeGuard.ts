@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { isPirateLeague, isProtectionLocked, pirateClaimsEnabled, protectedIds, readPirateRules } from './rules'
 import { pirateScoringPeriod } from './period'
-import { assertNotReservedByPirateClaim } from './claimReservation'
+import { assertNotReservedByPirateClaim, assertPirateSelectionAvailable } from './claimReservation'
 
 type PirateTradeAsset = {
   fromRosterId: string
@@ -44,6 +44,7 @@ export async function assertPirateTradeAllowed(
     })
   }
   await Promise.all(players.map(({ rosterId, playerId }) => assertNotReservedByPirateClaim(db, rosterId, playerId)))
+  await Promise.all(players.map(({ rosterId, playerId }) => assertPirateSelectionAvailable(db, rosterId, playerId, now)))
   if (rules.tradePolicy === 'open') return
 
   const season = await db.redraftSeason.findFirst({
@@ -53,11 +54,12 @@ export async function assertPirateTradeAllowed(
   })
   if (!season) throw new Error('Pirate trade cannot be verified without a league season.')
   const { week, lockAt } = await pirateScoringPeriod(league, season, db)
-  if (!pirateClaimsEnabled(week, season.playoffStartWeek, rules) || !isProtectionLocked(lockAt, now)) return
+  const duringPlay = pirateClaimsEnabled(week, season.playoffStartWeek, rules) && isProtectionLocked(lockAt, now)
+  if (rules.tradePolicy !== 'protected_only_always' && !duringPlay) return
 
   const fromIds = [...new Set(players.map((asset) => asset.rosterId))]
   if (fromIds.length !== 2 || players.filter((asset) => asset.rosterId === fromIds[0]).length !== players.length / 2) {
-    throw new Error('During games, a Pirate trade must exchange the same number of protected players on both sides.')
+    throw new Error('Under the current trade rules, a Pirate trade must exchange the same number of protected players on both sides.')
   }
   const sets = await db.pirateProtectionSet.findMany({
     where: { leagueId, seasonId: season.id, week, rosterId: { in: fromIds } },
@@ -65,7 +67,7 @@ export async function assertPirateTradeAllowed(
   })
   const protectedByRoster = new Map(sets.map((set) => [set.rosterId, new Set(protectedIds(set))]))
   if (players.some((asset) => !protectedByRoster.get(asset.rosterId)?.has(asset.playerId))) {
-    throw new Error('During games, only protected-for-protected player trades are allowed.')
+    throw new Error('Under the current trade rules, only protected-for-protected player trades are allowed.')
   }
   if (options.settle) {
     for (const rosterId of fromIds) {

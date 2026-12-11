@@ -1,3 +1,4 @@
+import { SalaryCapGuides } from '@/components/salary-cap/SalaryCapGuides'
 import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowRight, Check, ChevronDown, Eye } from 'lucide-react'
@@ -139,6 +140,7 @@ export default function LeagueTypeLanding({ page }: { page: LeagueTypePage }) {
 
           <BlogGuideLinks guides={LEAGUE_TYPE_GUIDES[page.slug]} testIdPrefix={`league-type-${page.slug}`} />
 
+          {page.slug === 'salary-cap' && <SalaryCapGuides />}
           <section className="mt-10" aria-labelledby="faq">
             <h2 id="faq" className="text-lg font-semibold">
               Questions

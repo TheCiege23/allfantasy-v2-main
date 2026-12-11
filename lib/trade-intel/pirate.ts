@@ -94,14 +94,17 @@ export function acquisitionSafety(args: {
   incomingValue: number | null
   /** Values of the players currently protected. */
   protectedValues: Array<number | null>
+  protectionSlots?: number
 }): AcquisitionSafety | null {
   const { incomingValue } = args
   if (incomingValue == null || incomingValue <= 0) return null
 
+  const slots = args.protectionSlots ?? PROTECTION_SLOTS
+  if (args.protectionSlots && args.protectedValues.length >= slots && args.protectedValues.some(v => v == null)) return null
   const priced = args.protectedValues.filter((v): v is number => typeof v === 'number' && v > 0)
-  const sorted = [...priced].sort((a, b) => b - a).slice(0, PROTECTION_SLOTS)
+  const sorted = [...priced].sort((a, b) => b - a).slice(0, slots)
 
-  if (sorted.length < PROTECTION_SLOTS) {
+  if (sorted.length < slots) {
     return {
       protectable: true,
       displaces: null,
@@ -121,7 +124,7 @@ export function acquisitionSafety(args: {
   return {
     protectable: false,
     displaces: null,
-    basis: `⚠ You already protect three players worth more than him, so he CANNOT be shielded. You are acquiring a player the league can take off you the first week you lose — his market price assumes you get to keep him, and here you may only be renting him.`,
+    basis: `⚠ You already protect ${slots === 3 ? 'three' : slots} players worth more than him, so he CANNOT be shielded. You are acquiring a player the league can take off you the first week you lose — his market price assumes you get to keep him, and here you may only be renting him.`,
   }
 }
 
@@ -135,7 +138,7 @@ export function tradeLockNote(args: {
   playerProtected: boolean | null
 }): string | null {
   if (!args.inLockWindow) return null
-  return 'Trading is locked for the entire league from the start of the Thursday game until the Monday games end. Protection status does not create an exception, so this deal cannot execute during the current window.'
+  return 'Trading is locked for the entire league until this scoring period ends. Protection status does not create an exception, so this deal cannot execute during the current window.'
 }
 
 /**

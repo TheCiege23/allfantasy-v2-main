@@ -18,6 +18,9 @@ export function ContractsPage({
   onBack?: () => void
   onUpdated?: () => void
 }) {
+  const [team, setTeam] = useState('')
+  const leagueContracts = summary.leagueContracts ?? []
+  const teams = new Map(leagueContracts.map(c => [c.rosterId, c.team]))
   const contracts = summary.contracts
   const tagCandidates = contracts.filter(c => c.canPreviewTag)
   const sport = summary.league?.sport
@@ -122,6 +125,20 @@ export function ContractsPage({
           You can extend a player in his final contract year. One franchise tag per team, if your league uses it.
         </p>
       </section>
+      {leagueContracts.length > 0 && <details className="rounded-2xl border border-[var(--line)] p-4">
+        <summary className="min-h-11 cursor-pointer font-semibold">League contracts</summary>
+        <select aria-label="Filter by team" className="min-h-11 w-full rounded-lg bg-[var(--surface2)] px-3 sm:w-auto" value={team} onChange={e => setTeam(e.target.value)}>
+          <option value="">All teams</option>
+          {[...teams].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        <ul className="mt-3 divide-y divide-[var(--line)]">
+          {leagueContracts.filter(c => !team || c.rosterId === team).map(c => <li key={c.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
+            <div className="min-w-0 break-words"><strong>{c.playerName}</strong> {c.position}<p>{c.team}</p></div>
+            <span>{formatCapMoney(c.salary)} · through {c.lastSeason}</span>
+          </li>)}
+        </ul>
+      </details>}
+      {summary.contracts.some(c => c.extension) && <ExtensionForm leagueId={leagueId} contracts={summary.contracts} onUpdated={onUpdated} />}
       {tagCandidates.length > 0 && <FranchiseTagForm leagueId={leagueId} contracts={tagCandidates} onUpdated={onUpdated} />}
     </div>
   )
@@ -186,4 +203,43 @@ function FranchiseTagForm({ leagueId, contracts, onUpdated }: {
       {message && <p role="status" className="text-sm">{message}</p>}
     </section>
   )
+}
+
+function ExtensionForm({ leagueId, contracts, onUpdated }: { leagueId: string; contracts: SalaryCapSummary['contracts']; onUpdated?: () => void }) {
+  const available = contracts.filter(c => c.extension)
+  const [selected, setSelected] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const current = available.find(c => c.id === selected) ?? available[0]
+  if (!current?.extension) return null
+  const { extensionPrice, maxExtensionYears } = current.extension
+  return <details className="rounded-2xl border border-[var(--line)] p-4">
+    <summary className="min-h-11 cursor-pointer font-semibold">Extend a contract</summary>
+    <form className="grid gap-3 text-sm" onSubmit={async e => {
+      e.preventDefault()
+      const newYears = Number(new FormData(e.currentTarget).get('newYears'))
+      setBusy(true)
+      setMessage('')
+      try {
+        const response = await fetch('/api/leagues/' + encodeURIComponent(leagueId) + '/salary-cap/extension', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contractId: current.id, newYears, newSalary: extensionPrice }),
+        })
+        if (!response.ok) throw Error((await response.json()).error || 'Could not extend this contract.')
+        setMessage('Contract extended.')
+        onUpdated?.()
+      } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not extend this contract.') }
+      finally { setBusy(false) }
+    }}>
+      <label>Player<select className="block min-h-11 w-full bg-[var(--surface2)]" value={current.id} onChange={e => setSelected(e.target.value)}>
+        {available.map(c => <option key={c.id} value={c.id}>{c.playerName ?? c.playerId}</option>)}
+      </select></label>
+      <label>Additional seasons<select className="block min-h-11 w-full bg-[var(--surface2)]" name="newYears">
+        {Array.from({length: maxExtensionYears}, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+      </select></label>
+      <p>This uses your one extension this season. The new salary of {formatCapMoney(extensionPrice)} applies immediately and in each added season.</p>
+      <button disabled={busy} className="min-h-11 rounded-lg border border-[var(--line)] font-semibold">{busy ? 'Saving…' : 'Confirm extension'}</button>
+      {message && <p role="status">{message}</p>}
+    </form>
+  </details>
 }

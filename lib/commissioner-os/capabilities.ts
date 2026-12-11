@@ -45,6 +45,8 @@ import type { LeagueFormatId } from '@/lib/league/format-engine'
 export type CommissionerCapabilityId =
   // --- roster lifecycle -----------------------------------------------------
   /** Rosters carry from season to season. */
+  | 'roster.weekly_protection'
+  | 'roster.matchup_transfer'
   | 'roster.dynasty_carryover'
   /** A bounded number of players carry into the next draft at a cost. */
   | 'roster.keeper_carryover'
@@ -111,7 +113,7 @@ const FORMAT_CAPABILITIES: Readonly<Record<LeagueFormatId, readonly Commissioner
   keeper: ['roster.keeper_carryover'],
   best_ball: ['lineup.best_ball'],
   guillotine: ['elimination.guillotine', 'rewards.faab'],
-  pirate: ['governance.configurable_rules'],
+  pirate: ['governance.configurable_rules', 'roster.weekly_protection', 'roster.matchup_transfer'],
   survivor: ['survivor.tribes', 'phase.state_machine'],
   tournament: ['advancement.tournament', 'phase.state_machine'],
   devy: ['roster.dynasty_carryover', 'roster.college_assets'],
@@ -154,7 +156,7 @@ const CONCEPT_CAPABILITIES: Readonly<Record<string, readonly CommissionerCapabil
     'phase.state_machine',
   ],
   royal: ['roster.dynasty_carryover', 'governance.configurable_rules'],
-  pirate_vampire: ['roster.dynasty_carryover', 'elimination.immunity'],
+  pirate_vampire: ['governance.configurable_rules', 'roster.weekly_protection', 'roster.matchup_transfer'],
   king_of_the_hill: ['phase.state_machine'],
   big_brother: ['phase.state_machine', 'elimination.immunity', 'powers.idol'],
 }

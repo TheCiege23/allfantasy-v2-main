@@ -1,3 +1,5 @@
+import { extensionTerms, countTeamExtensions } from '@/lib/salary-cap/ExtensionService'
+import { resolveRostersForTeams } from '@/lib/leagues/rosterTeamIdentity'
 /**
  * GET: Salary Cap league summary for home/dashboard (config, ledger, contracts, projection, events).
  * Returns 404 when league is not a salary cap league. PROMPT 340.
@@ -43,14 +45,14 @@ export async function GET(
 
   const [ledger, futureProjection, contracts, events, lotteryRow, leagueRow] = await Promise.all([
     myRosterId ? getOrCreateLedger(config, myRosterId, capYear) : null,
-    // Four years: the specialty home's future-years columns (handoff salary/SalaryCapHome).
-    myRosterId ? getFutureCapProjection(leagueId, myRosterId, [capYear, capYear + 1, capYear + 2, capYear + 3]) : [],
-    myRosterId
+    myRosterId ? getFutureCapProjection(leagueId, myRosterId, [capYear, capYear + 1, capYear + 2, capYear + 3, capYear + 4]) : [],
+    config.configId
       ? prisma.playerContract.findMany({
-          where: { configId: config.configId, rosterId: myRosterId },
+          where: { leagueId, configId: config.configId },
           orderBy: { salary: 'desc' },
           select: {
             id: true,
+            rosterId: true,
             playerId: true,
             playerName: true,
             position: true,
@@ -82,24 +84,33 @@ export async function GET(
   // League-wide, not this manager's: an import with contracts entered for other teams is not "none on file".
   const contractsOnFile = await prisma.playerContract.count({ where: { configId: config.configId } }).catch(() => 0)
 
-  const activeContracts = contracts.filter(
+  const [canEditRules, rosters, teams] = await Promise.all([
+    canCommissionerAct(leagueId, userId, 'league'),
+    prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true, playerData: true } }),
+    prisma.leagueTeam.findMany({ where: { leagueId }, select: { id: true, externalId: true, teamName: true, platformUserId: true, claimedByUserId: true } }),
+  ])
+  const rosterByTeam = resolveRostersForTeams(teams, rosters, t => [t.platformUserId, t.claimedByUserId, t.externalId])
+  const names = new Map(teams.map(team => [rosterByTeam.get(team.externalId)?.id, team.teamName]))
+  const activeLeagueContracts = contracts.filter(
     (c) => ['active', 'tagged', 'option_exercised'].includes(c.status) &&
       c.yearSigned <= capYear && c.yearSigned + c.yearsTotal > capYear
   )
+  const activeContracts = activeLeagueContracts.filter(c => c.rosterId === myRosterId)
   const expiringCount = activeContracts.filter(
     (c) => c.yearSigned + c.yearsTotal === capYear + 1
   ).length
   let extensionCandidatesCount = 0
   let tagCandidatesCount = 0
-  if (config.extensionsEnabled) {
-    extensionCandidatesCount = activeContracts.filter(c => c.yearSigned + c.yearsTotal === capYear + 1 &&
-      c.source !== 'extension' && (!c.franchiseTagAt || c.status === 'tagged')).length
-  }
+  const extensionAvailable = Boolean(myRosterId && config.extensionsEnabled && config.contractMaxYears > 1 &&
+    !await countTeamExtensions(prisma, leagueId, config.configId, myRosterId, capYear))
+  const canExtend = (c: typeof activeContracts[number]) => extensionAvailable && c.yearSigned + c.yearsTotal === capYear + 1 &&
+    c.source !== 'extension' && (!c.franchiseTagAt || c.status === 'tagged')
+  extensionCandidatesCount = activeContracts.filter(canExtend).length
   if (config.franchiseTagEnabled) {
     tagCandidatesCount = activeContracts.filter(c => c.yearSigned + c.yearsTotal === capYear + 1 && !c.franchiseTagAt && c.status !== 'tagged').length
   }
   const deadMoneyTotal = contracts
-    .filter((c) => c.status === 'cut' && c.deadMoneyRemaining)
+    .filter((c) => c.rosterId === myRosterId && c.status === 'cut' && c.deadMoneyRemaining)
     .reduce((sum, c) => {
       const dm = c.deadMoneyRemaining as Record<string, number> | null
       if (dm && typeof dm[String(capYear)] === 'number') return sum + dm[String(capYear)]
@@ -108,7 +119,7 @@ export async function GET(
 
   // The commissioner of an imported league may upload its contract sheet (see contracts/import).
   const canImportContracts =
-    !isNativePlatform(leagueRow?.platform) && (await canCommissionerAct(leagueId, userId, 'league').catch(() => false))
+    !isNativePlatform(leagueRow?.platform) && canEditRules
 
   return NextResponse.json({
     config: {
@@ -136,6 +147,11 @@ export async function GET(
     myRosterId: myRosterId ?? undefined,
     contractsNote: importedCapContractsNote(leagueRow?.platform, contractsOnFile),
     canImportContracts,
+    canEditRules,
+    leagueContracts: activeLeagueContracts.map(c => ({
+      id: c.id, rosterId: c.rosterId, team: names.get(c.rosterId) || 'Team ' + (rosters.findIndex(r => r.id === c.rosterId) + 1),
+      playerName: c.playerName || c.playerId, position: c.position, salary: c.salary, lastSeason: c.yearSigned + c.yearsTotal - 1,
+    })),
     ledger: ledger
       ? {
           rosterId: ledger.rosterId,
@@ -156,6 +172,7 @@ export async function GET(
       yearsTotal: c.yearsTotal,
       contractYear: c.contractYear,
       yearsRemaining: c.yearSigned + c.yearsTotal - capYear - 1,
+      extension: canExtend(c) ? extensionTerms(config, c.salary) : undefined,
       canPreviewTag: isFranchiseTagWindowOpen(config, leagueRow) &&
         !c.franchiseTagAt && c.status !== 'tagged' && c.yearSigned + c.yearsTotal === capYear + 1,
       status: c.status,
@@ -175,7 +192,7 @@ export async function GET(
       ? { name: leagueRow.name, sport: String(leagueRow.sport), season: leagueRow.season, teamCount: leagueRow.leagueSize, capYear }
       : null,
     deadContracts: contracts
-      .filter((c) => c.status === 'cut' && c.deadMoneyRemaining)
+      .filter((c) => c.rosterId === myRosterId && c.status === 'cut' && c.deadMoneyRemaining)
       .map((c) => {
         const dm = c.deadMoneyRemaining as Record<string, number> | null
         return { id: c.id, playerName: c.playerName, position: c.position, deadThisYear: dm && typeof dm[String(capYear)] === 'number' ? dm[String(capYear)] : 0 }

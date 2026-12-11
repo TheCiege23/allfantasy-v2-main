@@ -28,7 +28,7 @@ import { hasRedemptionSetting } from '@/lib/guillotine/redemption'
 import { applyDueRosterChanges } from '@/lib/guillotine/rosterScheduleApply'
 import { ROSTER_SCHEDULE_KEY } from '@/lib/guillotine/rosterSchedule'
 import { checkGuillotineStatCorrectionsForSeason } from '@/lib/guillotine/statCorrectionHandler'
-import { maintainPirateClaims, queuePirateProtectionReminders, seedPirateClaims } from '@/lib/pirate/service'
+import { syncPiratePeriod, maintainPirateClaims, queuePirateProtectionReminders, seedPirateClaims } from '@/lib/pirate/service'
 import { capturePirateLineupEvidence } from '@/lib/pirate/lineupEvidence'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { sendChopZoneWarningsForSeason } from '@/lib/guillotine/chopAlerts'
@@ -362,6 +362,7 @@ async function runRedraftReconciliation() {
       }
       if (season.league?.leagueType === 'pirate' || season.league?.leagueVariant === 'pirate') {
         try {
+          await syncPiratePeriod(season.leagueId)
           pirateClaimsCreated += await seedPirateClaims(season.leagueId)
           await queuePirateProtectionReminders(season.leagueId)
         } catch { pirateSeedFailed += 1 }
@@ -621,6 +622,7 @@ async function runRedraftReconciliation() {
     }
     if (season.league?.leagueType === 'pirate' || season.league?.leagueVariant === 'pirate') {
       try {
+        await syncPiratePeriod(season.leagueId)
         pirateClaimsCreated += await seedPirateClaims(season.leagueId)
         await queuePirateProtectionReminders(season.leagueId)
       } catch { pirateSeedFailed += 1 }

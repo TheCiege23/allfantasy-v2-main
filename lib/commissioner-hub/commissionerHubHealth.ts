@@ -266,6 +266,7 @@ export type CommissionerHealthBuildInput = {
   counts?: Partial<{
     tradeActivity: number
     pendingTrades: number
+    pirateActivity?: number
     waiverActivity: number
     pendingWaiverClaims: number
     chatMessagesLast7Days: number
@@ -685,7 +686,7 @@ export function buildCommissionerHealthSnapshot(
     waiversDisabled: rules.waiversDisabled || !rules.inSeason,
     lineupSubmissionRate,
     totalTradesThisSeason: positiveInt(counts.tradeActivity, 0),
-    totalWaiverClaims: positiveInt(counts.waiverActivity, 0),
+    totalWaiverClaims: positiveInt(counts.waiverActivity, 0) + positiveInt(counts.pirateActivity, 0),
     avgFaabSpentPct: 0,
     chatMessageCount: positiveInt(counts.chatMessagesLast7Days, 0),
     voteCount: 0,
@@ -1023,6 +1024,7 @@ export function withDynastyAlerts(alerts: readonly string[], signals: DynastyHea
 export type CommissionerHealthCounts = {
   tradeActivity: number
   pendingTrades: number
+  pirateActivity?: number
   waiverActivity: number
   pendingWaiverClaims: number
   chatMessagesLast7Days: number
@@ -1061,7 +1063,7 @@ export async function loadCommissionerHealthCounts(
     redraftPendingTrades, afPendingTrades,
     redraftClaims, wireClaims,
     redraftPendingClaims, wirePendingClaims,
-    chat, commissionerActions, openAiAlerts, imported,
+    chat, commissionerActions, openAiAlerts, imported, pirateActions,
   ] = await Promise.all([
     safeGroupCount((prisma as any).redraftTradeProposal, { ...inLeagues, createdAt: { gte: since } }),
     safeGroupCount((prisma as any).redraftLeagueTrade, { ...inLeagues, createdAt: { gte: since } }),
@@ -1076,12 +1078,14 @@ export async function loadCommissionerHealthCounts(
     safeGroupCount((prisma as any).leagueAuditLog, { ...inLeagues, createdAt: { gte: since } }),
     safeGroupCount((prisma as any).aiCommissionerAlert, { ...inLeagues, status: 'open' }),
     loadImportedActivityByLeague(leagueIds, since),
+    safeGroupCount(prisma.redraftLeagueTransaction, { ...inLeagues, createdAt: { gte: since }, type: { in: ['pirate_manager_action', 'pirate_claim', 'pirate_ranked_claim'] } }),
   ])
   const out = new Map<string, CommissionerHealthCounts>()
   for (const id of leagueIds) {
     out.set(id, {
       tradeActivity: countMapValue(redraftTrades, id) + countMapValue(legacyTrades, id) + countMapValue(afTrades, id) + countMapValue(imported.trades, id),
       pendingTrades: countMapValue(redraftPendingTrades, id) + countMapValue(afPendingTrades, id),
+      ...(countMapValue(pirateActions, id) ? { pirateActivity: countMapValue(pirateActions, id) } : {}),
       waiverActivity: countMapValue(redraftClaims, id) + countMapValue(wireClaims, id) + countMapValue(imported.waivers, id),
       pendingWaiverClaims: countMapValue(redraftPendingClaims, id) + countMapValue(wirePendingClaims, id),
       chatMessagesLast7Days: countMapValue(chat, id),

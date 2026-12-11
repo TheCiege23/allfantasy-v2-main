@@ -127,13 +127,28 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
                   const tradePolicy = event.target.value
                   if (isPirateTradePolicy(tradePolicy)) { setRules({ ...rules, tradePolicy }); setSaved(false) }
                 }}>
-                <option value="protected_only">Locked players only during games</option>
+                <option value="protected_only">Locked players only during games (recommended)</option>
+                <option value="protected_only_always">Locked players only at all times</option>
                 <option value="open">Allow normal trading</option>
                 <option value="disabled">Disable trading</option>
               </select>
             </label>
           </div>
+          <label className="pr-well pr-text flex min-h-[52px] items-center gap-3 rounded-xl px-4 text-sm font-semibold">
+            <input type="checkbox" className="size-5" checked={rules.protectionCarryover === 'previous_week'}
+              onChange={e => { setRules({ ...rules, protectionCarryover: e.target.checked ? 'previous_week' : 'none' }); setSaved(false) }} />
+            Reuse last week’s locks for players still on the team if a manager skips this week
+          </label>
+          <details>
+            <summary className="min-h-11 cursor-pointer py-3 font-semibold">Steal limits · AF Commissioner</summary>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <RuleNumber label="Season limit" unit="steals" description="Zero allows unlimited steals." value={rules.maxStealsPerSeason ?? 0} min={0} max={100} onChange={maxStealsPerSeason => { setRules({ ...rules, maxStealsPerSeason }); setSaved(false) }} />
+              <RuleNumber label="Repeat opponent cooldown" unit="weeks" description="Wait this many weeks before stealing from the same team. Zero turns this off." value={rules.stealCooldownWeeks ?? 0} min={0} max={52} onChange={stealCooldownWeeks => { setRules({ ...rules, stealCooldownWeeks }); setSaved(false) }} />
+            </div>
+          </details>
           {([
+            ['autoReverseScoreCorrections', 'Reverse a steal after a corrected final score when both rosters still match'],
+            ['exchangeRequiresConsent', 'Only send the offered player back if the losing team accepts before the deadline'],
             ['recoveryProtection', 'One extra lock in the next open period after a steal, up to five'],
             ['forfeitIllegalLineup', 'Forfeit locks when evidence proves a legal lineup was available'],
             ['stolenPlayersCanBeKept', 'Allow stolen players to be kept in Pirate Keeper'],
