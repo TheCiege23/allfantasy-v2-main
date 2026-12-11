@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { checkAmbushPairing, type AmbushRole, type AmbushSlotPair } from '@/lib/zombie/ambushSchedule'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
-import { zombieArt } from '@/lib/zombie/zombieArt'
+import { zombieIcon } from '@/lib/zombie/zombieArt'
 import { zombieRoleAccentClasses } from '@/lib/zombie/zombie-visual-system'
 
 export type AmbushPreviewMatch = {
@@ -83,7 +83,7 @@ export function AmbushSchedulePicker({ preview, busy, serverError, onFinalize, o
       </header>
 
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
-        <img src={zombieArt('ambush')} alt="" className="aspect-[4/1] w-full rounded-lg object-cover object-[center_42%]" />
+        <img src={zombieIcon('ambush')} alt="" className="aspect-[4/1] w-full rounded-lg object-cover object-[center_42%]" />
         {!preview.matches.length ? <p role="status" className="rounded-xl border border-white/10 bg-black/30 p-4 text-sm text-white/70">No matchups to rewrite this {(preview.periodLabel ?? 'Week').toLowerCase()}.</p> : <>
           <section aria-label="Teams">
             <ul className="flex flex-wrap gap-2">

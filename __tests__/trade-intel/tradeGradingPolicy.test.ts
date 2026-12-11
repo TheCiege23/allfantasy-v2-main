@@ -109,14 +109,14 @@ describe('trade grading policy', () => {
     expect(CROWN_PENALTY_PLAYERS).toBe(3)
   })
 
-  test('Pirate uses a league-wide Thursday-to-Monday lock and three protections', () => {
+  test('Pirate uses a scoring-period trade lock (protected-for-protected by default) and three protections', () => {
     const policy = resolveTradeGradingPolicy({ concept: 'pirate', bestBall: false, tradesEnabled: true })
     expect(policy.format).toBe('pirate')
     expect(policy.primaryOutcome).toBe('steal_adjusted_championship_odds')
     expect(policy.allowsFuturePicks).toBeNull()
     expect(policy.requiredEvidence).toEqual(expect.arrayContaining(['trade_window', 'protection_state', 'steal_exposure']))
     expect(PROTECTION_SLOTS).toBe(3)
-    expect(tradeLockNote({ inLockWindow: true, playerProtected: true })).toMatch(/entire league/i)
+    expect(tradeLockNote({ inLockWindow: true, playerProtected: true })).toMatch(/protected-for-protected/i)
     expect(tradeLockNote({ inLockWindow: true, playerProtected: false })).toMatch(/cannot execute/i)
   })
 

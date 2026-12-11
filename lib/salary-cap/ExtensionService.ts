@@ -1,15 +1,22 @@
 /**
  * Extension eligibility and pricing (PROMPT 339). Deterministic only.
+ *
+ * Rules (2026-12 audit): a contract in its final season may be extended by 1-3 seasons (never past the league's
+ * longest contract), one extension per team per season, and only if the team stays under the cap in every season
+ * the new contract covers. The new contract covers the current season plus the added seasons.
  */
 
 import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import type { ExtensionEligibility } from './types'
+import { getEffectiveCap, getTotalCapHitForRoster } from './CapCalculationService'
 import type { Prisma } from '@prisma/client'
 import { requireOwnedSalaryContract, ownedContractVersion, ContractMutationRefused,
   type ContractMutationResult } from './ContractMutationGuard'
 
 const DEFAULT_EXTENSION_LIMIT = 3
+export const EXTENSIONS_PER_TEAM_PER_SEASON = 1
+export const CONTRACT_EXTENDED_EVENT = 'contract_extended'
 
 /** Check if a contract is extension-eligible and compute extension price. */
 export async function getExtensionEligibility(
@@ -37,7 +44,8 @@ export async function getExtensionEligibility(
     contractId,
     currentSalary: contract.salary,
     extensionPrice,
-    maxExtensionYears: Math.min(DEFAULT_EXTENSION_LIMIT, config.contractMaxYears),
+    // The current season stays on the new contract, so the added seasons must leave room for it.
+    maxExtensionYears: Math.max(0, Math.min(DEFAULT_EXTENSION_LIMIT, config.contractMaxYears - 1)),
     reason: undefined,
   }
 }
@@ -55,6 +63,7 @@ export async function applyExtension(
       const { config, contract } = await requireOwnedSalaryContract(tx, leagueId, contractId, actorUserId)
       const elig = await getExtensionEligibility(leagueId, contractId, tx)
       if (!elig?.eligible) throw new ContractMutationRefused(elig?.reason ?? 'Not eligible')
+      if (elig.maxExtensionYears < 1) throw new ContractMutationRefused('This league\'s contracts are too short to extend')
       if (!Number.isSafeInteger(newYears) || newYears < 1 || newYears > elig.maxExtensionYears) {
         throw new ContractMutationRefused(`Years must be 1-${elig.maxExtensionYears}`)
       }
@@ -62,6 +71,34 @@ export async function applyExtension(
         throw new ContractMutationRefused(`Salary must be at least ${elig.extensionPrice}`)
       }
       const capYear = config.season ?? new Date().getFullYear()
+      const usedThisSeason = await tx.salaryCapEventLog.count({
+        where: {
+          leagueId,
+          configId: config.configId,
+          eventType: CONTRACT_EXTENDED_EVENT,
+          AND: [
+            { metadata: { path: ['rosterId'], equals: contract.rosterId } },
+            { metadata: { path: ['capYear'], equals: capYear } },
+          ],
+        },
+      })
+      if (usedThisSeason >= EXTENSIONS_PER_TEAM_PER_SEASON) {
+        throw new ContractMutationRefused('Your team already used its extension this season')
+      }
+      // The team must stay under the cap in every season the new contract covers.
+      for (let year = capYear; year <= capYear + newYears; year += 1) {
+        const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config.configId, contract.rosterId, year, tx)
+        const ledger = await tx.salaryCapTeamLedger.findUnique({
+          where: { configId_rosterId_capYear: { configId: config.configId, rosterId: contract.rosterId, capYear: year } },
+          select: { rolloverUsed: true },
+        })
+        const cap = getEffectiveCap(config, year, ledger?.rolloverUsed ?? 0)
+        const replaced = year === capYear ? contract.salary : 0
+        const after = totalCapHit - replaced + newSalary + deadMoneyHit
+        if (after > cap) {
+          throw new ContractMutationRefused(`This extension puts your team $${after - cap} over the ${year} cap`)
+        }
+      }
       const changed = await tx.playerContract.updateMany({
         where: ownedContractVersion(contract),
         data: { status: 'expired' },
@@ -76,11 +113,30 @@ export async function applyExtension(
           playerName: contract.playerName,
           position: contract.position,
           salary: newSalary,
-          yearsTotal: newYears,
+          // The current (final) season plus the added seasons. Writing only newYears dropped a season,
+          // so the "extension" ended no later than the original contract.
+          yearsTotal: newYears + 1,
           yearSigned: capYear,
           contractYear: 1,
           status: 'active',
           source: 'extension',
+        },
+      })
+      await tx.salaryCapEventLog.create({
+        data: {
+          leagueId,
+          configId: config.configId,
+          eventType: CONTRACT_EXTENDED_EVENT,
+          metadata: {
+            rosterId: contract.rosterId,
+            capYear,
+            playerId: contract.playerId,
+            previousContractId: contract.id,
+            previousSalary: contract.salary,
+            addedYears: newYears,
+            newSalary,
+            actorUserId,
+          },
         },
       })
       return { ok: true }

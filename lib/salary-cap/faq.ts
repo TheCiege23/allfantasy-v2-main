@@ -38,7 +38,11 @@ export const SALARY_CAP_FAQ = [
   },
   {
     "q": "Can I extend a tagged player?",
-    "a": "A player in their tag season is in their final contract year and can be eligible for an extension if the league allows it. Review the contract status and your league’s offseason deadlines."
+    "a": "Yes, if extensions are on. A tagged player is in his final contract season, so you can add 1 to 3 seasons (never past the league’s longest contract). Each team gets one extension per season, and the new salary must fit under the cap in every season it covers."
+  },
+  {
+    "q": "What happens if I’m over the cap?",
+    "a": "While your team is over the cap, any move that adds salary is refused: waiver claims, free-agent pickups, extensions and trades that leave you over in any contract year. Cut or trade salary to get back under. AllFantasy does not take away points or charge a fine. Your commissioner may add a written penalty in the league rules."
   },
   {
     "q": "What can I ask Chimmy?",

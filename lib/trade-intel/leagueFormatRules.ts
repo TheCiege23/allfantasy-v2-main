@@ -513,7 +513,7 @@ export function readFormatRules(league: {
      */
     futurePicksTradeable = null
     notes.push(
-      'Pirate: winning a matchup takes a player off the loser, and only your 3 protected players are safe. Anything unprotected — starter, bench, or IR — can be stolen. All trading is locked from Thursday kickoff through the end of Monday games, and the tradeable pool shrinks all season because every result moves a player and none come back.',
+      'Pirate: winning a matchup takes a player off the loser, and only your 3 protected players are safe. Anything unprotected — starter, bench, or IR — can be stolen. From the first game of each scoring period until it ends, trades follow the commissioner’s policy (by default only protected-for-protected trades go through), and the tradeable pool shrinks all season because every result moves a player and none come back.',
     )
   } else if (concept === 'tournament') {
     /*

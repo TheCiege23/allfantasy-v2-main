@@ -7576,7 +7576,7 @@ export const translationsEn: Record<string, string> = {
   "tradeCenter.value.formatReason.kingOfTheHill.lossRisk": "As the current King, this roster has a {{risk}}% modeled chance of losing this player through the rule that sends that week's top three scorers to waivers after a loss.",
   "tradeCenter.value.formatReason.kingOfTheHill.playoffs": "King of the Hill ends when playoffs start in week {{week}}.",
   "tradeCenter.value.formatReason.closedAfter": "Trades closed after week {{week}}.",
-  "tradeCenter.value.formatReason.pirate.locked": "Trading is locked from Thursday kickoff until the Monday games end.",
+  "tradeCenter.value.formatReason.pirate.locked": "Trading is locked until this scoring period ends.",
   "tradeCenter.value.formatReason.survivor.odds": "{{label}} values this deal by this roster's survival odds: {{before}}% before and {{after}}% after. Tribe, exile and immunity effects must already be included in those league-specific simulations.",
   "tradeCenter.value.formatReason.survivor.eliminated": "An eliminated Survivor roster cannot trade.",
   "tradeCenter.value.formatReason.survivor.exiled": "Exile currently removes this roster from trading under the league rules.",

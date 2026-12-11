@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { isPirateLeague, isProtectionLocked, pirateClaimsEnabled, protectedIds, readPirateRules } from './rules'
 import { pirateScoringPeriod } from './period'
-import { assertNotReservedByPirateClaim } from './claimReservation'
+import { assertNotOpenToPirateSelection, assertNotReservedByPirateClaim } from './claimReservation'
 
 type PirateTradeAsset = {
   fromRosterId: string
@@ -43,7 +43,10 @@ export async function assertPirateTradeAllowed(
       return { rosterId: nativeId, playerId }
     })
   }
-  await Promise.all(players.map(({ rosterId, playerId }) => assertNotReservedByPirateClaim(db, rosterId, playerId)))
+  await Promise.all(players.map(async ({ rosterId, playerId }) => {
+    await assertNotReservedByPirateClaim(db, rosterId, playerId)
+    await assertNotOpenToPirateSelection(db, rosterId, playerId, now)
+  }))
   if (rules.tradePolicy === 'open') return
 
   const season = await db.redraftSeason.findFirst({

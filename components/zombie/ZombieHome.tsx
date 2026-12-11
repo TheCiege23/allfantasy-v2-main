@@ -1,6 +1,6 @@
 'use client'
 
-import { zombieArt } from '@/lib/zombie/zombieArt'
+import { zombieArt, zombieIcon } from '@/lib/zombie/zombieArt'
 import { useState, useEffect, useCallback } from 'react'
 import clsx from 'clsx'
 import Link from 'next/link'
@@ -377,7 +377,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
                       {turnedThisWeek.map((e) => (
                         <li key={e.victimRosterId} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 p-3">
                           {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
-                          <img src={zombieArt('status-zombie')} alt="" className="h-9 w-9 shrink-0" />
+                          <img src={zombieIcon('status-zombie', 128)} alt="" className="h-9 w-9 shrink-0" />
                           <div className="min-w-0">
                             <p className="truncate text-sm font-bold text-white">{nameOf(e.victimRosterId)}</p>
                             <p className="text-[12px] text-white/55">
@@ -526,7 +526,7 @@ function SupplyRow({ art, label, count, note }: { art: string; label: string; co
   return (
     <li className="flex items-start gap-3">
       {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
-      <img src={zombieArt(art)} alt="" className="h-9 w-9 shrink-0" />
+      <img src={zombieIcon(art, 128)} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
       <div className="min-w-0">
         <p className="text-sm font-bold text-white">
           {label} <span className="font-mono text-lime-300">×{count}</span>

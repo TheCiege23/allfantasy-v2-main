@@ -136,6 +136,7 @@ export async function GET(
     myRosterId: myRosterId ?? undefined,
     contractsNote: importedCapContractsNote(leagueRow?.platform, contractsOnFile),
     canImportContracts,
+    canEditRules: await canCommissionerAct(leagueId, userId, 'league').catch(() => false),
     ledger: ledger
       ? {
           rosterId: ledger.rosterId,

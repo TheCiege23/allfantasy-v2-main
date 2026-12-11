@@ -14,7 +14,7 @@ import {
 /**
  * Winning a matchup takes a player off the loser. You may protect THREE; anyone
  * unprotected — starter, bench or IR — can be stolen. All trading freezes from
- * Thursday kickoff through the end of Monday games.
+ * first game of the scoring period until it ends (any sport).
  */
 
 describe('stealExposure: what losing actually costs', () => {
@@ -81,26 +81,26 @@ describe('acquisitionSafety: the question nobody asks before trading here', () =
   })
 })
 
-describe('tradeLockNote: the whole league freezes from Thursday through Monday', () => {
-  it('blocks an unprotected player during the lock', () => {
+describe('tradeLockNote: sport-neutral, follows the default protected-for-protected rule', () => {
+  it('names the scoring period, not NFL days', () => {
     const n = tradeLockNote({ inLockWindow: true, playerProtected: false })!
-    expect(n).toContain('entire league')
-    expect(n).toContain('cannot execute')
+    expect(n).toContain('until this scoring period ends')
+    expect(n).not.toMatch(/Thursday|Monday/)
   })
 
-  it('blocks a protected player too', () => {
+  it('says only protected-for-protected trades go through during games', () => {
     const n = tradeLockNote({ inLockWindow: true, playerProtected: true })!
-    expect(n).toContain('Protection status does not create an exception')
+    expect(n).toContain('protected-for-protected')
+    expect(n).toMatch(/can go through if every player in it is protected/)
   })
 
-  it('does not need protection status to enforce the lock', () => {
-    const n = tradeLockNote({ inLockWindow: true, playerProtected: null })!
-    expect(n).toContain('Thursday game')
-    expect(n).toContain('Monday games end')
+  it('says an unprotected player cannot move until the period ends', () => {
+    expect(tradeLockNote({ inLockWindow: true, playerProtected: false })).toMatch(/cannot execute until the period ends/)
+    expect(tradeLockNote({ inLockWindow: true, playerProtected: null })).not.toMatch(/cannot execute/)
   })
 
-  it('says nothing outside the window', () => {
-    expect(tradeLockNote({ inLockWindow: false, playerProtected: true })).toBeNull()
+  it('says nothing outside the lock window', () => {
+    expect(tradeLockNote({ inLockWindow: false, playerProtected: null })).toBeNull()
   })
 })
 

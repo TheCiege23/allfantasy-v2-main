@@ -7,8 +7,9 @@
  *   1. You may PROTECT 3 players. Anyone unprotected — starter, bench or IR —
  *      can be stolen.
  *   2. You may only take from an opponent you BEAT head-to-head that week.
- *   3. ALL trading is locked from the start of the Thursday game until the
- *      Monday games have ended.
+ *   3. Trading follows the commissioner's trade policy. The default lets only
+ *      protected-for-protected trades through from the week's first game until
+ *      that scoring period ends, in every sport (see `lib/pirate/tradeGuard.ts`).
  *
  * ⚠ THE CONCENTRATION ADVICE IN `lib/league-context/leagueContextService.ts` IS
  * BACKWARDS FOR THIS RULE SET, and this module exists partly to say so. That file
@@ -135,7 +136,10 @@ export function tradeLockNote(args: {
   playerProtected: boolean | null
 }): string | null {
   if (!args.inLockWindow) return null
-  return 'Trading is locked for the entire league from the start of the Thursday game until the Monday games end. Protection status does not create an exception, so this deal cannot execute during the current window.'
+  const base = 'Trading is locked until this scoring period ends. Under the default rules, only protected-for-protected trades go through during games.'
+  if (args.playerProtected === false) return base + ' This player is unprotected, so this deal cannot execute until the period ends.'
+  if (args.playerProtected === true) return base + ' This player is protected, so the deal can go through if every player in it is protected.'
+  return base
 }
 
 /**

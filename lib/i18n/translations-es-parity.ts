@@ -5392,7 +5392,7 @@ export const translationsEsParity: Record<string, string> = {
   "tradeCenter.value.formatReason.kingOfTheHill.lossRisk": "Como Rey actual, esta plantilla tiene un {{risk}}% de probabilidad estimada de perder a este jugador por la regla que manda a la agencia libre a los tres que más puntúan esa semana tras una derrota.",
   "tradeCenter.value.formatReason.kingOfTheHill.playoffs": "El Rey de la Colina termina cuando empiezan los playoffs, en la semana {{week}}.",
   "tradeCenter.value.formatReason.closedAfter": "Los intercambios se cerraron después de la semana {{week}}.",
-  "tradeCenter.value.formatReason.pirate.locked": "Los intercambios se bloquean desde el inicio del jueves hasta que terminan los partidos del lunes.",
+  "tradeCenter.value.formatReason.pirate.locked": "Los intercambios están bloqueados hasta que termine este periodo de puntuación.",
   "tradeCenter.value.formatReason.survivor.odds": "{{label}} valora este intercambio por la probabilidad de supervivencia de esta plantilla: {{before}}% antes y {{after}}% después. Los efectos de tribu, exilio e inmunidad ya deben estar incluidos en esas simulaciones de la liga.",
   "tradeCenter.value.formatReason.survivor.eliminated": "Una plantilla eliminada de Survivor no puede intercambiar.",
   "tradeCenter.value.formatReason.survivor.exiled": "Según las reglas de la liga, el exilio impide ahora que esta plantilla intercambie.",

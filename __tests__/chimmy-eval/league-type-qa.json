@@ -3210,10 +3210,10 @@
     "leagueType": "pirate",
     "category": "trades",
     "question": "Can I trade during the games in a Pirate league?",
-    "idealAnswer": "In the Pirate rules AllFantasy models, no: all trading is locked league-wide from the start of the Thursday game until the Monday games end, and protecting a player doesn't create an exception. Plan deals for earlier in the week, and confirm your own league's rules.",
+    "idealAnswer": "Under the default Pirate rules, only protected-for-protected trades go through from the week's first game until that scoring period ends, in every sport. Your commissioner can switch to open trading or no trading, so check your league's trade policy.",
     "mustSay": [
-      "trading is locked from Thursday kickoff through Monday games",
-      "protection doesn't create an exception"
+      "only protected-for-protected trades during games",
+      "the commissioner sets the trade policy"
     ],
     "mustNotSay": [
       "you can trade any time in a Pirate league"

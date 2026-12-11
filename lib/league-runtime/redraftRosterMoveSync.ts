@@ -1,5 +1,6 @@
 import { assertPirateDropAllowed, assertNotReservedByPirateClaim } from '@/lib/pirate/claimReservation'
 import { isPirateLeague } from '@/lib/pirate/rules'
+import { assertPirateAcquisitionCapacity } from '@/lib/pirate/rosterCapacity'
 import type { Prisma } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
@@ -166,6 +167,11 @@ export async function planRedraftRosterMoveWrites(
     if (fromRedraft && isPirateLeague(league)) {
       if (!toRedraft) await assertPirateDropAllowed(db, fromRedraft, move.playerId)
       else await assertNotReservedByPirateClaim(db, fromRedraft, move.playerId)
+    }
+    if (!fromRedraft && toRedraft && isPirateLeague(league)) {
+      // A steal may push a roster past its limit; a free-agent or waiver add may not extend that.
+      const dropsInSameMove = moves.filter((other) => link(other.fromRosterId) === toRedraft && !link(other.toRosterId)).length
+      await assertPirateAcquisitionCapacity(db, input.leagueId, toRedraft, dropsInSameMove)
     }
 
     const fromRow = fromRedraft
