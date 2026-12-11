@@ -193,13 +193,15 @@ async function runRosterLineupWithEngine(
   if (gameLineupSport && (input.source !== 'user_save' || roster.platformUserId !== input.actorUserId || !roster.redraftRosterId)) {
     return { ok: false, error: 'Only a tournament manager can edit their own lineup.', status: 403 }
   }
-  if (gameLineupSport) {
+  const membershipLocked = input.source !== 'import' && [league.leagueType, league.leagueVariant]
+    .some(format => format === 'salary_cap' || format === 'pirate')
+  if (gameLineupSport || membershipLocked) {
     const savedSections = getNormalizedLineupSections(roster.playerData)
     const proposal = getNormalizedLineupSections(input.nextPlayerData)
     const players = new Map(Object.values(savedSections).flat().map(player => [String(player.id), player]))
     const proposedIds = Object.values(proposal).flat().map(player => String(player.id))
     if (proposedIds.length !== players.size || new Set(proposedIds).size !== players.size || proposedIds.some(id => !players.has(id))) {
-      return { ok: false, error: 'A tournament lineup save can only move players already on this roster.', status: 409 }
+      return { ok: false, error: membershipLocked ? 'Use trades, waivers or free agency to change who is on this roster.' : 'A tournament lineup save can only move players already on this roster.', status: 409 }
     }
     for (const key of Object.keys(proposal) as RosterSectionKey[]) {
       proposal[key] = proposal[key].map(player => {

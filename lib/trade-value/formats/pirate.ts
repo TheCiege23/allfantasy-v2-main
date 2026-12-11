@@ -12,7 +12,7 @@ export const pirateModel: FormatValueModel = {
     const receiver = object(input.acquiringTeamState)
     const protectedValues = values(receiver?.protectedValues)
     if (!protectedValues) return null
-    const safety = acquisitionSafety({ incomingValue: input.base, protectedValues })
+    const safety = acquisitionSafety({ incomingValue: input.base, protectedValues, protectionSlots: typeof receiver?.protectionLimit === 'number' ? receiver.protectionLimit : undefined })
     if (!safety) return null
     const displaced = safety.displaces ?? 0
     return {
@@ -28,13 +28,13 @@ export const pirateModel: FormatValueModel = {
     if (policy === 'disabled') return { ok: false, reason: 'Voluntary trades are disabled in this Pirate League.' }
     if (asset?.reservedByPirateClaim === true) return { ok: false, reason: 'This player is reserved by an active Pirate claim.' }
     if (policy === 'open') return { ok: true }
-    if (policy === 'protected_only' && (giver?.inLockWindow === true || receiver?.inLockWindow === true)) {
+    if (policy === 'protected_only_always' || (policy === 'protected_only' && (giver?.inLockWindow === true || receiver?.inLockWindow === true))) {
       return asset?.protectedForThisPeriod === true
         ? { ok: true }
         : { ok: false, reason: 'Only protected players can be exchanged during the active matchup.' }
     }
     if (giver?.inLockWindow === true || receiver?.inLockWindow === true) {
-      return { ok: false, reason: 'Trading is locked from Thursday kickoff until the Monday games end.', reasonCode: 'pirate.locked' }
+      return { ok: false, reason: 'Trading is locked until this scoring period ends.', reasonCode: 'pirate.locked' }
     }
     return { ok: true }
   },

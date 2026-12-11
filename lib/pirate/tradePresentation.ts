@@ -34,35 +34,47 @@ export async function readPirateTradePresentation(leagueId: string, league: Pira
   const [rows, listings, claims, period, keeperCosts] = await Promise.all([
     prisma.redraftRosterPlayer.findMany({
       where: { roster: { leagueId, seasonId: season.id }, droppedAt: null },
-      select: { rosterId: true, playerId: true, playerName: true, position: true, team: true, slotType: true },
+      select: { addedAt: true, rosterId: true, playerId: true, playerName: true, position: true, team: true, slotType: true },
     }),
     prisma.redraftTradeBlockItem.findMany({
       where: { leagueId, status: 'active', visibility: 'league', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
       select: { rosterId: true, playerId: true },
     }),
     prisma.pirateClaim.findMany({
-      where: { leagueId, seasonId: season.id, status: { in: RESERVED_CLAIM_STATES } },
-      select: { loserRosterId: true, winnerRosterId: true, playerId: true, settledReturnPlayerId: true, status: true },
+      where: { leagueId, seasonId: season.id, OR: [
+        { status: { in: RESERVED_CLAIM_STATES } },
+        { status: 'awaiting_selection', selectionDeadlineAt: { gt: new Date() } },
+      ] },
+      select: { week: true, offeredPlayerId: true, loserRosterId: true, winnerRosterId: true, playerId: true, settledReturnPlayerId: true, status: true },
     }),
-    rules.tradePolicy === 'protected_only' ? pirateScoringPeriod(league, season, prisma) : null,
+    pirateScoringPeriod(league, season, prisma),
     keeper && includeKeeperCosts ? projectPirateTradeKeeperCosts(leagueId, season).catch(() => null) : null,
   ])
-  const protectedOnly = Boolean(period && pirateClaimsEnabled(period.week, season.playoffStartWeek, rules) && isProtectionLocked(period.lockAt))
-  const sets = protectedOnly && period ? await prisma.pirateProtectionSet.findMany({
-    where: { seasonId: season.id, week: period.week },
-    select: { rosterId: true, playerIds: true, status: true },
-  }) : []
-  const protectedByRoster = new Map(sets.map(set => [set.rosterId, new Set(protectedIds(set))]))
+  const protectedOnly = rules.tradePolicy === 'protected_only_always' ||
+    (rules.tradePolicy === 'protected_only' && pirateClaimsEnabled(period.week, season.playoffStartWeek, rules) && isProtectionLocked(period.lockAt))
+  const selecting = claims.filter(c => c.status === 'awaiting_selection')
+  const sets = await prisma.pirateProtectionSet.findMany({
+    where: { seasonId: season.id, week: { in: [...new Set([period.week, ...selecting.map(c => c.week)])] } },
+    select: { rosterId: true, week: true, lockAt: true, playerIds: true, status: true },
+  })
+  const protectedByRoster = new Map(sets.filter(s => s.week === period.week).map(set => [set.rosterId, new Set(protectedIds(set))]))
   const key = (rosterId: string, playerId: string) => rosterId + ':' + playerId
   const listed = new Set(listings.map(item => key(item.rosterId, item.playerId)))
   const reserved = new Set(claims.flatMap(claim => [
     ...(claim.playerId ? [key(claim.loserRosterId, claim.playerId)] : []),
+    ...(claim.status === 'pending' && claim.offeredPlayerId ? [key(claim.winnerRosterId, claim.offeredPlayerId)] : []),
     ...(claim.status === 'queued' && claim.settledReturnPlayerId ? [key(claim.winnerRosterId, claim.settledReturnPlayerId)] : []),
   ]))
   const disabled = rules.tradePolicy === 'disabled'
   for (const row of rows) {
     const roster = rosters.get(row.rosterId) ?? new Map()
     const playerKey = key(row.rosterId, row.playerId)
+    for (const claim of selecting) {
+      if (claim.loserRosterId !== row.rosterId) continue
+      const set = sets.find(s => s.rosterId === row.rosterId && s.week === claim.week)
+      if (set?.lockAt && row.addedAt > set.lockAt) continue
+      if (!protectedIds(set).includes(row.playerId)) reserved.add(playerKey)
+    }
     const tradeHold = disabled ? 'Trading is disabled'
       : reserved.has(playerKey) ? 'Reserved for a Pirate claim'
       : protectedOnly && !protectedByRoster.get(row.rosterId)?.has(row.playerId) ? 'Unprotected during play'
@@ -73,5 +85,31 @@ export async function readPirateTradePresentation(leagueId: string, league: Pira
     })
     rosters.set(row.rosterId, roster)
   }
-  return { rosters, season, keeper, protectedOnly, disabled }
+  return { rosters, season, keeper, protectedOnly, disabled, protectedByRoster }
+}
+
+/** Server-only valuation input. Never publish a manager's private lock list in a trade snapshot. */
+export async function pirateTradeState(leagueId: string, league: PirateLeague) {
+  const rules = readPirateRules(league.settings)
+  const state = await readPirateTradePresentation(leagueId, league, false)
+  const protectedByRoster = state.protectedByRoster ?? new Map<string, Set<string>>()
+  const ids = [...new Set([...protectedByRoster.values()].flatMap(set => [...set]))]
+  const prices = ids.length && league.sport === 'NFL' ? await prisma.playerValueSnapshot.findMany({
+    where: { source: 'FANTASYCALC', sleeperId: { in: ids } }, orderBy: { capturedAt: 'desc' },
+    distinct: ['sleeperId'], select: { sleeperId: true, value: true },
+  }) : []
+  const values = new Map(prices.map(p => [p.sleeperId, p.value]))
+  const teamStateByRosterId: Record<string, unknown> = {}
+  const assetStateByPlayerId: Record<string, unknown> = {}
+  for (const [rosterId, roster] of state.rosters) {
+    const locks = protectedByRoster.get(rosterId) ?? new Set<string>()
+    teamStateByRosterId[rosterId] = {
+      tradePolicy: rules.tradePolicy, inLockWindow: state.protectedOnly, protectionLimit: rules.protectionLimit,
+      protectedValues: [...locks].map(id => values.get(id) ?? null),
+    }
+    for (const [id, player] of roster) assetStateByPlayerId[id] = {
+      protectedForThisPeriod: locks.has(id), reservedByPirateClaim: player.tradeHold === 'Reserved for a Pirate claim',
+    }
+  }
+  return { teamStateByRosterId, assetStateByPlayerId }
 }

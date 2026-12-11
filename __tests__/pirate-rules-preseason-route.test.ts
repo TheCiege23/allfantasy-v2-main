@@ -33,7 +33,8 @@ describe('Pirate rules before the season exists', () => {
     const response = await GET(new NextRequest('http://localhost/api/leagues/league/pirate?view=rules'), ctx)
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ rules: { protectionLimit: 4, selectionHours: 12,
-      claimHours: 24, overflowGraceHours: 18, playoffClaims: true, tradePolicy: 'protected_only',
+      claimHours: 24, overflowGraceHours: 18, playoffClaims: true, tradePolicy: 'protected_only', exchangeRequiresConsent: false, autoReverseScoreCorrections: false,
+      protectionCarryover: 'none', maxStealsPerSeason: 0, stealCooldownWeeks: 0,
       claimTiming: 'after_matchup', recoveryProtection: false, stolenPlayersCanBeKept: true, forfeitIllegalLineup: true, weeklyCommissionerSummary: false } })
     expect(h.seedClaims).not.toHaveBeenCalled()
     expect(h.dashboard).not.toHaveBeenCalled()

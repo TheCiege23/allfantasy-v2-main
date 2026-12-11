@@ -40,7 +40,7 @@ type Claim = {
 }
 type Data = {
   league: { id: string; name: string | null; sport: string; rosterLimit: number }
-  rules: { protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
+  rules: { exchangeRequiresConsent?: boolean; protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
   season: { playoffStartWeek: number }
   week: number
   lockAt: string | null
@@ -334,7 +334,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
               type="button"
               disabled={busy || !data.lockAt}
               onClick={() => mutate(`${base}/protections`, { rosterId: myRoster.id, week: data.week, playerIds: selected })}
-              className="pr-btn-gold mt-4 min-h-[48px] w-full rounded-xl px-4 py-3 text-sm font-black disabled:cursor-not-allowed disabled:opacity-45"
+              className="pr-btn-gold sticky bottom-2 z-10 mt-4 min-h-[48px] w-full rounded-xl px-4 py-3 text-sm font-black disabled:cursor-not-allowed disabled:opacity-45"
             >{busy ? 'Saving…' : 'Save locks'}</button>
           ) : null}
         </div>
@@ -407,6 +407,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
           const isWinner = data.myRosterId === claim.winnerRosterId
           const isLoser = data.myRosterId === claim.loserRosterId
           const protection = data.protections.find((set) => set.rosterId === claim.loserRosterId && set.week === claim.week)
+          const winnerLocks = data.protections.find(set => set.rosterId === claim.winnerRosterId && set.week === claim.week && set.status === 'active')
           const lineupRuling = data.lineupRulings?.find((ruling) => ruling.claimId === claim.id)
           const evidence = data.lineupEvidence?.[claim.id]
           const preview = data.lineupPreviews?.[claim.id]
@@ -477,6 +478,9 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
                     <option value="">Offer nobody back (optional)</option>
                     {winner?.players.map((player) => <option key={player.id} value={player.playerId}>{playerOptionLabel(player, claim.week)}</option>)}
                   </select>
+                  {offered[claim.id] && <p className="pr-muted text-xs">{data.rules.exchangeRequiresConsent
+                    ? 'Your player only moves if the other team agrees.'
+                    : 'If the other team does not answer, your offered player moves at the deadline.'}</p>}
                   {showPlayer(offered[claim.id], claim.week, winner?.players.find((player) => player.playerId === offered[claim.id]))}
                   <button disabled={busy || !claimableIds.has(chosen[claim.id] ?? '')} onClick={() => mutate(claimUrl(claim.id), { action: 'select', playerId: chosen[claim.id], offeredPlayerId: offered[claim.id] || null })} className="pr-btn-gold min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-45">Send claim</button>
                   <button type="button" disabled={busy} onClick={() => mutate(claimUrl(claim.id), { action: 'pass' })}
@@ -488,7 +492,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
                   <button disabled={busy} onClick={() => mutate(claimUrl(claim.id), { action: 'accept' }, true)} className="pr-btn-good min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50">Accept {claim.offeredPlayerId ? 'trade' : 'claim'}</button>
                   <select aria-label="Player requested in counteroffer" value={counter[claim.id] ?? ''} onChange={(e) => setCounter({ ...counter, [claim.id]: e.target.value })} className="pr-field min-h-[44px] w-full rounded-lg px-3 text-sm">
                     <option value="">Or ask for a player back</option>
-                    {winner?.players.map((player) => <option key={player.id} value={player.playerId}>{playerOptionLabel(player, claim.week)}</option>)}
+                    {winner?.players.filter(player => !winnerLocks?.playerIds.includes(player.playerId)).map((player) => <option key={player.id} value={player.playerId}>{playerOptionLabel(player, claim.week)}</option>)}
                   </select>
                   {showPlayer(counter[claim.id], claim.week, winner?.players.find((player) => player.playerId === counter[claim.id]))}
                   <button disabled={busy || !counter[claim.id]} onClick={() => mutate(claimUrl(claim.id), { action: 'counter', counterPlayerId: counter[claim.id] })} className="pr-btn min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-45">Ask for this player</button>
@@ -614,7 +618,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
             <Stat icon={<Clock3 size={18} />} label={locksOpen ? 'Locks close' : 'Locks closed'} value={dateText(data.lockAt)} detail={data.lockAt ? (locksOpen ? 'When the first game starts' : 'The first game started') : 'Waiting for the schedule'} />
           </div>
 
-          <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,.88fr)]">
+          <div className="pr-board mt-6 grid items-start gap-5 md:grid-cols-[minmax(0,1.12fr)_minmax(0,.88fr)]">
             {advancePick}
             {needsMe ? [claimBoard, protectionDeck] : [protectionDeck, claimBoard]}
           </div>

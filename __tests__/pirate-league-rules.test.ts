@@ -1,3 +1,5 @@
+import { pirateDeadline } from '@/lib/pirate/rules'
+import { assertPirateSelectionAvailable } from '@/lib/pirate/claimReservation'
 import { describe, expect, it, vi } from 'vitest'
 import { isPirateLeague, protectedIds, readPirateRules } from '@/lib/pirate/rules'
 import { isDraftPickTradingAllowed } from '@/lib/league-trade-engine/tradeSettingsResolver'
@@ -12,7 +14,7 @@ const now = new Date('2026-10-27T18:00:00.000Z')
 
 function tradeDb(startTime: Date) {
   return {
-    pirateClaim: { findFirst: vi.fn().mockResolvedValue(null) },
+    pirateClaim: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
     league: { findUnique: vi.fn().mockResolvedValue({ leagueType: 'pirate', leagueVariant: null, sport: 'NFL', season: 2026 }) },
     redraftSeason: { findFirst: vi.fn().mockResolvedValue({ id: 'season', season: 2026, currentWeek: 8, totalWeeks: 18, playoffStartWeek: 15 }) },
     redraftMatchup: { findMany: vi.fn().mockResolvedValue([{ status: 'in_progress' }]) },
@@ -234,5 +236,22 @@ describe('Pirate League rules', () => {
     }))
     db.pirateClaim.findFirst.mockResolvedValue({ deadlineAt: new Date('2026-10-28T00:00:00.000Z') })
     await expect(commissionerRetryPirateClaim({ leagueId: 'league', claimId: 'claim', actorUserId: 'commissioner', now }, db as never)).rejects.toThrow('response window has not ended')
+  })
+})
+
+describe('Pirate selection windows', () => {
+  it('caps against the next lock while keeping short commissioner windows', () => {
+    const now = new Date('2026-12-01T00:00:00Z')
+    expect(pirateDeadline(now, 24, new Date('2026-12-01T08:00:00Z')).getUTCHours()).toBe(6)
+    expect(pirateDeadline(now, 8, now).getUTCHours()).toBe(2)
+    expect(pirateDeadline(now, 1, now).getUTCHours()).toBe(1)
+  })
+  it('keeps the prior loser’s exposed players off the open trade market', async () => {
+    const db = { ...tradeDb(new Date()), redraftRosterPlayer: { findFirst: vi.fn().mockResolvedValue({ addedAt: new Date(0) }) } }
+    db.league.findUnique.mockResolvedValue({ leagueType: 'pirate', settings: { pirate: { tradePolicy: 'open' } } })
+    db.pirateClaim.findMany.mockResolvedValue([{ seasonId: 's', week: 4 }])
+    db.pirateProtectionSet.findMany.mockResolvedValue([{ seasonId: 's', week: 4, status: 'active', playerIds: ['safe'] }])
+    await expect(assertPirateTradeAllowed('L', [{ assetType: 'player', fromRosterId: 'r', playerId: 'star' }], db as never)).rejects.toThrow(/eligible/)
+    await expect(assertPirateSelectionAvailable(db as never, 'r', 'safe', new Date())).resolves.toBeUndefined()
   })
 })

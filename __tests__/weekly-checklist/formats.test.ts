@@ -80,7 +80,7 @@ describe('builder: which items each format gets', () => {
 })
 
 describe('checklistFormat', () => {
-  const native = { platform: 'native', leagueType: 'redraft', leagueVariant: null, isDynasty: false, bestBallMode: false, guillotineMode: false }
+  const native = { settings: {}, platform: 'native', leagueType: 'redraft', leagueVariant: null, isDynasty: false, bestBallMode: false, guillotineMode: false }
 
   it('names each covered format', () => {
     expect(checklistFormat(native)).toBe('redraft')
@@ -91,6 +91,9 @@ describe('checklistFormat', () => {
     expect(checklistFormat({ ...native, leagueVariant: 'guillotine' })).toBe('guillotine')
     expect(checklistFormat({ ...native, bestBallMode: true })).toBe('best_ball')
     expect(checklistFormat({ ...native, leagueType: 'best_ball' })).toBe('best_ball')
+    expect(checklistFormat({ ...native, leagueType: 'salary_cap' })).toBe('salary_cap')
+    expect(checklistFormat({ ...native, leagueVariant: 'salary_cap' })).toBe('salary_cap')
+    expect(checklistFormat({ ...native, platform: 'sleeper', leagueType: 'salary_cap' })).toBeNull()
     for (const leagueType of ['pirate', 'keeper', 'best_ball']) {
       expect(checklistFormat({ ...native, leagueType, leagueVariant: 'pirate' })).toBe('pirate')
     }
@@ -99,7 +102,7 @@ describe('checklistFormat', () => {
   })
 
   it('refuses every format whose week does not run on these tables, and every imported league', () => {
-    for (const leagueType of ['survivor_guillotine', 'salary_cap', 'devy', 'c2c', 'zombie', 'big_brother', 'some_new_type']) {
+    for (const leagueType of ['survivor_guillotine', 'devy', 'c2c', 'zombie', 'big_brother', 'some_new_type']) {
       expect(checklistFormat({ ...native, leagueType })).toBeNull()
     }
     for (const leagueVariant of ['survivor', 'zombie', 'big_brother', 'devy', 'some_new_variant']) {

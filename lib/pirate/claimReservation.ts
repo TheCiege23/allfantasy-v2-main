@@ -14,12 +14,34 @@ export async function assertNotReservedByPirateClaim(
     where: {
       OR: [
         { loserRosterId: rosterId, playerId, status: { in: RESERVED_CLAIM_STATES } },
+        { winnerRosterId: rosterId, offeredPlayerId: playerId, status: 'pending' },
         { winnerRosterId: rosterId, settledReturnPlayerId: playerId, status: 'queued' },
       ],
     },
     select: { id: true },
   })
   if (claim) throw new Error('This player is reserved by a Pirate claim until it settles.')
+}
+
+/** A previous period's steal pool survives the change of scoring week. */
+export async function assertPirateSelectionAvailable(db: Prisma.TransactionClient, rosterId: string, playerId: string, now: Date) {
+  const claims = await db.pirateClaim.findMany({
+    where: { loserRosterId: rosterId, status: 'awaiting_selection', selectionDeadlineAt: { gt: now } },
+    select: { seasonId: true, week: true },
+  })
+  if (!claims.length) return
+  const [sets, player] = await Promise.all([
+    db.pirateProtectionSet.findMany({
+      where: { rosterId, OR: claims.map(({ seasonId, week }) => ({ seasonId, week })) },
+      select: { seasonId: true, week: true, lockAt: true, status: true, playerIds: true },
+    }),
+    db.redraftRosterPlayer.findFirst({ where: { rosterId, playerId, droppedAt: null }, select: { addedAt: true } }),
+  ])
+  for (const claim of claims) {
+    const set = sets.find(s => s.seasonId === claim.seasonId && s.week === claim.week)
+    if (set?.lockAt && player && player.addedAt > set.lockAt) continue
+    if (!protectedIds(set).includes(playerId)) throw new Error('This unprotected player is eligible for a Pirate claim and cannot be traded or dropped yet.')
+  }
 }
 
 /** Drops share the selected-claim reservation, and preserve the exposed pool under the default rules. */
@@ -35,16 +57,12 @@ export async function assertPirateDropAllowed(db: Prisma.TransactionClient, rost
   const season = roster?.season
   if (!season || !isPirateLeague(season.league) || season.status === 'complete') return
   const rules = readPirateRules(season.league.settings)
-  if (rules.tradePolicy !== 'protected_only') return
+  await assertPirateSelectionAvailable(db, rosterId, playerId, now)
+  if (rules.tradePolicy !== 'protected_only' && rules.tradePolicy !== 'protected_only_always') return
 
   const period = await pirateScoringPeriod(season.league, season, db)
-  const pending = await db.pirateClaim.findMany({
-    where: { seasonId: season.id, loserRosterId: rosterId, status: 'awaiting_selection', selectionDeadlineAt: { gt: now } },
-    select: { week: true },
-  })
-  const activeWeek = pirateClaimsEnabled(period.week, season.playoffStartWeek, rules) && isProtectionLocked(period.lockAt, now)
+  const weeks = pirateClaimsEnabled(period.week, season.playoffStartWeek, rules) && isProtectionLocked(period.lockAt, now)
     ? [period.week] : []
-  const weeks = [...new Set([...activeWeek, ...pending.map((claim) => claim.week)])]
   if (!weeks.length) return
 
   const player = await db.redraftRosterPlayer.findFirst({

@@ -1,3 +1,4 @@
+import { isPirateLeague } from '@/lib/pirate/rules'
 /**
  * T2 server-side snapshot capture. Enriches the proposal's assets with value sources available at
  * proposal time (projection from asset metadata, ADP from AdpDataRecord), builds team profiles, then
@@ -138,6 +139,7 @@ export async function computeRedraftTradeValueSnapshot(
    * the previous behaviour — no shape, so `applyFormatFit` returns null anyway. Substituting
    * 'redraft' for "unknown" is what created this bug the first time.
    */
+  let pirateState = {}
   let formatLeagueType: string | null = null
   /** The id space the asset ids are in. Only a known native non-NFL league changes it. */
   let idSpace: TradeIdSpace = 'sleeper'
@@ -149,7 +151,7 @@ export async function computeRedraftTradeValueSnapshot(
       where: { id: input.leagueId },
       select: {
         starters: true, settings: true, rosterSize: true, irSlots: true, taxiSlots: true,
-        leagueType: true, isDynasty: true, keeperCount: true, platform: true, sport: true,
+        leagueType: true, leagueVariant: true, isDynasty: true, keeperCount: true, platform: true, sport: true,
       },
     })
     if (league) {
@@ -157,6 +159,11 @@ export async function computeRedraftTradeValueSnapshot(
       if (isNativePlatform(league.platform) && String(league.sport ?? input.sport).toUpperCase() !== 'NFL') idSpace = 'rolling_insights'
       formatLeagueType = resolveLeagueConcept(league.settings, league.leagueType)
       formatAliasTags = readConceptAliasTags(league.settings)
+      if (isNativePlatform(league.platform) && isPirateLeague(league)) {
+        formatAliasTags = ['pirate_vampire', ...(formatAliasTags ?? [])]
+        const { pirateTradeState } = await import('@/lib/pirate/tradePresentation')
+        pirateState = await pirateTradeState(input.leagueId, league)
+      }
       formatIsDynasty = leagueVariantFor(league.settings, league.leagueType).dynasty ||
         (!readConfirmedLeagueConcept(league.settings) && league.isDynasty === true)
       formatKeeperCount = league.keeperCount ?? null
@@ -340,6 +347,7 @@ export async function computeRedraftTradeValueSnapshot(
   }
 
   const snapshot = buildTradeValueSnapshot({
+    ...pirateState,
     proposerRosterId: input.proposerRosterId,
     receiverRosterId: input.receiverRosterId,
     assets: enriched,

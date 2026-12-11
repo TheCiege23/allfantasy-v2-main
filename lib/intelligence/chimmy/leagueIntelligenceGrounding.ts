@@ -102,12 +102,15 @@ export async function resolveLeagueIntelligenceGrounding(args: {
       const rules = readPirateRules(league.settings)
       const action = await withTimeout(readPirateWeekAction(leagueId, userId), 2500).catch(() => null)
       const trade = { protected_only: 'Protected players may be exchanged during the active matchup.',
+        protected_only_always: 'Only equal exchanges of locked players are allowed at any time.',
         open: 'Ordinary trading is allowed subject to existing reservations.',
         disabled: 'Voluntary trading is disabled.' }[rules.tradePolicy]
       return [
         `AllFantasy Pirate League. Weekly protections cover up to ${rules.protectionLimit} players from starters, bench or IR.`,
         rules.claimTiming === 'before_matchup' ? 'The winner’s private ranked list is used after the result.' : 'The winner can choose a player after the matchup finalizes.',
         trade,
+        'During winner selection the exposed players from that matchup may not be traded or dropped.',
+        rules.exchangeRequiresConsent ? 'An unanswered offer settles one-way.' : 'An unanswered offer sends the winner’s offered player back at the deadline.',
         rules.playoffClaims ? 'Championship bracket matchups can award steals.' : 'Playoff matchups do not award steals.',
         action ? `Viewer action for week ${action.week}: ${action.label}. Deadline: ${action.deadline?.toISOString() ?? 'unverified'}.` : 'No current Pirate action was found for this viewer.',
       ].join('\\n')

@@ -47,7 +47,7 @@ export async function POST(
     const { prisma } = await import('@/lib/prisma')
     const contract = await prisma.playerContract.findUnique({ where: { id: contractId }, select: { rosterId: true } })
     if (contract) {
-      const capYear = new Date().getFullYear()
+      const capYear = config.season ?? new Date().getFullYear()
       await getOrCreateLedger(config, contract.rosterId, capYear)
     }
   }

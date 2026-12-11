@@ -53,14 +53,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ leagueId: s
         where: { id: leagueId }, select: { season: true, leagueType: true, leagueVariant: true },
       })
       if (!league || !isPirateLeague(league)) return NextResponse.json({ error: 'Pirate League not found.' }, { status: 404 })
-      const [previousChampion, action] = await Promise.all([
-        prisma.leagueSeason.findFirst({
+      const [champions, action] = await Promise.all([
+        prisma.leagueSeason.findMany({
+          take: 5,
           where: { leagueId, championName: { not: null }, ...(league.season ? { season: { lt: league.season } } : {}) },
           orderBy: { season: 'desc' }, select: { season: true, championName: true },
         }),
         readPirateWeekAction(leagueId, actor),
       ])
-      return NextResponse.json({ previousChampion, action })
+      return NextResponse.json({ previousChampion: champions[0] ?? null, champions, season: league.season, action })
     }
     if (view === 'rules') {
       const league = await prisma.league.findUnique({
@@ -98,6 +99,18 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
   const claimHours = body.claimHours == null ? current.claimHours : Number(body.claimHours)
   const selectionHours = body.selectionHours == null ? current.selectionHours : Number(body.selectionHours)
   const overflowGraceHours = body.overflowGraceHours == null ? current.overflowGraceHours : Number(body.overflowGraceHours)
+  const maxStealsPerSeason = body.maxStealsPerSeason ?? current.maxStealsPerSeason ?? 0
+  const stealCooldownWeeks = body.stealCooldownWeeks ?? current.stealCooldownWeeks ?? 0
+  const protectionCarryover = body.protectionCarryover ?? current.protectionCarryover
+  if (typeof maxStealsPerSeason !== 'number' || !Number.isInteger(maxStealsPerSeason) || maxStealsPerSeason < 0 || maxStealsPerSeason > 100 ||
+      typeof stealCooldownWeeks !== 'number' || !Number.isInteger(stealCooldownWeeks) || stealCooldownWeeks < 0 || stealCooldownWeeks > 52 ||
+      (protectionCarryover !== 'none' && protectionCarryover !== 'previous_week')) {
+    return NextResponse.json({ error: 'Invalid Pirate limits or weekly lock setting.' }, { status: 400 })
+  }
+  if (((maxStealsPerSeason && maxStealsPerSeason !== current.maxStealsPerSeason) ||
+      (stealCooldownWeeks && stealCooldownWeeks !== current.stealCooldownWeeks)) && !await pirateCommissionerPlan(prisma, actor)) {
+    return NextResponse.json({ error: 'AF Commissioner is required to set steal limits or cooldowns.' }, { status: 403 })
+  }
   if (!isPirateProtectionLimit(protectionLimit, current.protectionLimit) ||
       !Number.isInteger(claimHours) || claimHours < 1 || claimHours > 72 ||
       !Number.isInteger(selectionHours) || selectionHours < 1 || selectionHours > 72 ||
@@ -105,7 +118,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
       (body.playoffClaims != null && typeof body.playoffClaims !== 'boolean') ||
       (body.tradePolicy != null && !isPirateTradePolicy(body.tradePolicy)) ||
       (body.claimTiming != null && !isPirateClaimTiming(body.claimTiming)) ||
-      ['forfeitIllegalLineup', 'recoveryProtection', 'stolenPlayersCanBeKept', 'weeklyCommissionerSummary'].some((field) => body[field] != null && typeof body[field] !== 'boolean')) {
+      ['autoReverseScoreCorrections', 'exchangeRequiresConsent', 'forfeitIllegalLineup', 'recoveryProtection', 'stolenPlayersCanBeKept', 'weeklyCommissionerSummary'].some((field) => body[field] != null && typeof body[field] !== 'boolean')) {
     return NextResponse.json({ error: 'Invalid Pirate League settings' }, { status: 400 })
   }
   if (body.weeklyCommissionerSummary === true && !current.weeklyCommissionerSummary &&
@@ -126,6 +139,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
     recoveryProtection: typeof body.recoveryProtection === 'boolean' ? body.recoveryProtection : current.recoveryProtection,
     stolenPlayersCanBeKept: typeof body.stolenPlayersCanBeKept === 'boolean' ? body.stolenPlayersCanBeKept : current.stolenPlayersCanBeKept,
     weeklyCommissionerSummary: typeof body.weeklyCommissionerSummary === 'boolean' ? body.weeklyCommissionerSummary : current.weeklyCommissionerSummary,
+    maxStealsPerSeason, stealCooldownWeeks, protectionCarryover,
+    autoReverseScoreCorrections: typeof body.autoReverseScoreCorrections === 'boolean' ? body.autoReverseScoreCorrections : current.autoReverseScoreCorrections,
+    exchangeRequiresConsent: typeof body.exchangeRequiresConsent === 'boolean' ? body.exchangeRequiresConsent : current.exchangeRequiresConsent,
     forfeitIllegalLineup: typeof body.forfeitIllegalLineup === 'boolean' ? body.forfeitIllegalLineup : current.forfeitIllegalLineup,
   }
   const previousBase = isPirateNativeBaseFormat(gate.league.leagueType) ? gate.league.leagueType : 'redraft'

@@ -52,6 +52,7 @@ interface ContractRowUI {
   yearsTotal: number
   contractYear: number
   yearsRemaining: number
+  extension?: { maxExtensionYears: number; extensionPrice: number }
   canPreviewTag?: boolean
   status: string
   source: string
@@ -64,6 +65,8 @@ export interface SalaryCapSummary {
   contractsNote?: string | null
   /** The viewer is the commissioner of an imported cap league and may upload its contract sheet. */
   canImportContracts?: boolean
+  canEditRules?: boolean
+  leagueContracts?: { id: string; rosterId: string; team: string; playerName: string; position: string | null; salary: number; lastSeason: number }[]
   ledger: SalaryCapSummaryLedger | null
   futureProjection: FutureCapYearUI[]
   contracts: ContractRowUI[]

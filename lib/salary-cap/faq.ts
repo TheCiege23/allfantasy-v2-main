@@ -1,5 +1,7 @@
+import { overCapPolicy } from './overCapPolicy'
 /** Shared answers for the public format guide and the league rules tab. */
 export const SALARY_CAP_FAQ = [
+  { q: 'What happens if I’m over the cap?', a: overCapPolicy },
   {
     "q": "What is a contract dynasty league?",
     "a": "Players carry a salary and a contract term from season to season. Salaries and dead money use cap space. When a deal reaches its last year, plan whether to retain the player or let the contract expire."
@@ -38,7 +40,7 @@ export const SALARY_CAP_FAQ = [
   },
   {
     "q": "Can I extend a tagged player?",
-    "a": "A player in their tag season is in their final contract year and can be eligible for an extension if the league allows it. Review the contract status and your league’s offseason deadlines."
+    "a": "A player in their tag season is in their final contract year and can be eligible for an extension if the league allows it. Each team can extend one player per season, adding at most three years within the league term limit."
   },
   {
     "q": "What can I ask Chimmy?",

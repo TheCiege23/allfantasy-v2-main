@@ -1,3 +1,4 @@
+import { isPirateLeague } from '@/lib/pirate/rules'
 import { loadSpecialtyMetadataSnapshot } from '@/lib/specialty-automation/syncMetadata'
 import { planLeagueEvent } from '@/lib/specialty-automation/actionPlans'
 import { getConceptExtensions, notApplicableTrigger } from '@/lib/specialty-automation/conceptHandlerUtils'
@@ -17,6 +18,18 @@ const ALLOWED = new Set([
 export async function runPirateVampireHandler(ctx: HandlerContext): Promise<HandlerResult> {
   if (!ALLOWED.has(ctx.trigger)) {
     return notApplicableTrigger(ctx, 'Pirate/Vampire')
+  }
+
+  if (ctx.trigger === 'onWeekFinalized' && isPirateLeague(ctx.league)) {
+    const { seedPirateClaims, maintainPirateClaims } = await import('@/lib/pirate/service')
+    const seeded = await seedPirateClaims(ctx.leagueId)
+    const result = await maintainPirateClaims({ leagueId: ctx.leagueId })
+    return {
+      summary: 'Pirate claims opened: ' + seeded + '. Transfers completed: ' + result.transferred + '.',
+      actions: [{ actionType: 'pirate_week_finalized', metadata: { week: ctx.week, seeded, ...result } }],
+      events: [],
+      warnings: result.failed ? [result.failed + ' Pirate transfers need review.'] : [],
+    }
   }
 
   const meta = await loadSpecialtyMetadataSnapshot('pirate_vampire', ctx)

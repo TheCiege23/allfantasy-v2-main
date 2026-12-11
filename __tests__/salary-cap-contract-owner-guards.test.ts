@@ -124,6 +124,23 @@ describe('salary contract mutation ownership', () => {
     expect(await applyCut('L', 'contract', 2026, 'claimant')).toMatchObject({ ok: false, status: 403 })
   })
 
+  it('keeps the final season and logs one team extension', async () => {
+    const { state } = world()
+    expect(await applyExtension('L', 'contract', 2, 30, 'owner')).toEqual({ ok: true })
+    expect(state.contracts.at(-1)).toMatchObject({ yearSigned: 2026, yearsTotal: 3, salary: 30 })
+    expect(state.events).toMatchObject([{ eventType: 'contract_extended', metadata: { rosterId: 'a', capYear: 2026 } }])
+  })
+
+  it('declines a second extension and future cap excess before writing', async () => {
+    const { db } = world()
+    db.salaryCapEventLog.count.mockResolvedValueOnce(1)
+    expect(await applyExtension('L', 'contract', 1, 30, 'owner')).toMatchObject({ ok: false })
+    db.playerContract.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ salary: 249, yearSigned: 2027, yearsTotal: 2 }] as never)
+    expect(await applyExtension('L', 'contract', 1, 30, 'owner')).toMatchObject({ ok: false, error: expect.stringContaining('2027') })
+    expect(db.playerContract.updateMany).not.toHaveBeenCalled()
+  })
+
   it('keeps an active contract when creating its extension fails', async () => {
     const { db, state } = world()
     db.playerContract.create.mockRejectedValue(new Error('insert failed'))

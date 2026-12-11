@@ -1,0 +1,1 @@
+export const overCapPolicy = 'A signing or extension that exceeds the cap is refused. Trades must leave both teams within the cap in every affected year. There is no automatic fine or points deduction. Check your league’s written rules for any commissioner penalty.'

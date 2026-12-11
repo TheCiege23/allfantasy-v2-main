@@ -1,3 +1,4 @@
+import { assertPirateAcquisitionCapacity } from '@/lib/pirate/rosterCapacity'
 import { assertPirateDropAllowed, assertNotReservedByPirateClaim } from '@/lib/pirate/claimReservation'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import type { Prisma } from '@prisma/client'
@@ -157,6 +158,18 @@ export async function planRedraftRosterMoveWrites(
     rosters.map((r) => [r.id, r.redraftRosterId ? current.get(r.redraftRosterId) ?? r.redraftRosterId : null]),
   )
   const link = (rosterId: string | null) => (rosterId ? linkOf.get(rosterId) ?? null : null)
+
+  if (isPirateLeague(league) && ['waiver', 'free_agent'].includes(input.acquisitionType)) {
+    for (const id of new Set(moves.filter(m => !m.fromRosterId && m.toRosterId).map(m => m.toRosterId!))) {
+      const nativeId = link(id)
+      if (!nativeId) throw new Error('Link the Pirate scoring roster before adding a player.')
+      const drops = moves.filter(m => m.fromRosterId === id && !m.toRosterId).map(m => m.playerId)
+      const removed = drops.length ? await db.redraftRosterPlayer.count({
+        where: { rosterId: nativeId, droppedAt: null, playerId: { in: drops } },
+      }) : 0
+      await assertPirateAcquisitionCapacity(db, input.leagueId, nativeId, moves.filter(m => m.toRosterId === id).length - removed)
+    }
+  }
 
   const writes: Prisma.PrismaPromise<unknown>[] = []
   for (const move of moves) {

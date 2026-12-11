@@ -95,8 +95,8 @@ describe('tradeLockNote: the whole league freezes from Thursday through Monday',
 
   it('does not need protection status to enforce the lock', () => {
     const n = tradeLockNote({ inLockWindow: true, playerProtected: null })!
-    expect(n).toContain('Thursday game')
-    expect(n).toContain('Monday games end')
+    expect(n).toContain('scoring period ends')
+    expect(n).not.toMatch(/Thursday|Monday/)
   })
 
   it('says nothing outside the window', () => {

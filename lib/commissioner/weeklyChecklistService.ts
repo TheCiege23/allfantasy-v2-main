@@ -31,7 +31,7 @@ type FormatFields = {
 
 /**
  * The formats whose week runs on the redraft season tables this checklist reads. An ALLOW-list, not a
- * deny-list: survivor, zombie, Big Brother, pirate, salary cap, devy, C2C and any variant added later get no
+ * deny-list: survivor, zombie, Big Brother, devy, C2C and any variant added later get no
  * checklist rather than one built for a different week.
  */
 const COVERED_TYPES = new Set(['redraft', 'keeper', 'dynasty', 'guillotine', ...BESTBALL_VARIANTS])
@@ -42,6 +42,7 @@ export function checklistFormat(league: FormatFields): ChecklistFormat | null {
   if (isPirateLeague(league)) return 'pirate'
   const type = String(league.leagueType ?? '').trim().toLowerCase()
   const variant = String(league.leagueVariant ?? '').trim().toLowerCase()
+  if (type === 'salary_cap' || variant === 'salary_cap') return 'salary_cap'
   if (!COVERED_TYPES.has(type) || !COVERED_VARIANTS.has(variant)) return null
   // The same tests the engines use: nativeGuillotineState (lib/league/nativeFormatPatch.ts), lineupSetsItself.
   if (league.guillotineMode === true || type === 'guillotine' || variant === 'guillotine') return 'guillotine'
@@ -152,6 +153,10 @@ export async function readWeeklyChecklist(leagueId: string, now = new Date()): P
     orderBy: { season: 'desc' },
     select: { id: true, season: true, status: true, currentWeek: true, totalWeeks: true, playoffStartWeek: true },
   })
+  if (format === 'salary_cap') {
+    const { salaryChecklist } = await import('./salaryChecklist')
+    return { applies: true, format, week: season?.currentWeek ?? 1, items: await salaryChecklist(leagueId, now) }
+  }
   if (!season) return { applies: false, reason: 'no_season' }
   if (!RUNNING_SEASON.has(String(season.status).toLowerCase()) || season.currentWeek < 1) return { applies: false, reason: 'not_in_season' }
 

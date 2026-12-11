@@ -54,33 +54,15 @@ export async function runRolloverPhase(leagueId: string, fromCapYear: number): P
   })
   for (const led of ledgers) {
     const rolloverAmount = Math.min(Math.max(0, led.capSpace), config.rolloverMax)
-    if (rolloverAmount <= 0) continue
-    const existing = await prisma.salaryCapTeamLedger.findUnique({
-      where: {
-        configId_rosterId_capYear: { configId: config.configId, rosterId: led.rosterId, capYear: toCapYear },
-      },
+    // Re-running the phase replaces the credit. It must never stack another year's allowance.
+    const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config.configId, led.rosterId, toCapYear)
+    const data = { totalCapHit, deadMoneyHit, rolloverUsed: rolloverAmount,
+      capSpace: getEffectiveCap(config, toCapYear, rolloverAmount) - totalCapHit - deadMoneyHit }
+    await prisma.salaryCapTeamLedger.upsert({
+      where: { configId_rosterId_capYear: { configId: config.configId, rosterId: led.rosterId, capYear: toCapYear } },
+      create: { leagueId, configId: config.configId, rosterId: led.rosterId, capYear: toCapYear, ...data },
+      update: data,
     })
-    if (existing) {
-      await prisma.salaryCapTeamLedger.update({
-        where: {
-          configId_rosterId_capYear: { configId: config.configId, rosterId: led.rosterId, capYear: toCapYear },
-        },
-        data: { rolloverUsed: { increment: rolloverAmount }, capSpace: { increment: rolloverAmount } },
-      })
-    } else {
-      await prisma.salaryCapTeamLedger.create({
-        data: {
-          leagueId: config.leagueId,
-          configId: config.configId,
-          rosterId: led.rosterId,
-          capYear: toCapYear,
-          totalCapHit: 0,
-          deadMoneyHit: 0,
-          rolloverUsed: rolloverAmount,
-          capSpace: rolloverAmount,
-        },
-      })
-    }
   }
   await setPhase(leagueId, 'rollover')
 }
