@@ -19,6 +19,7 @@ import { selectSecondWhisperer, selectWhisperer } from '@/lib/zombie/whispererEn
 import { getZombieLeagueConfig } from '@/lib/zombie/ZombieLeagueConfig'
 import { getFirstScheduledWeek, getFirstUnplayedWeek, getLastScheduledWeek } from '@/lib/zombie/matchupCompletion'
 import { startBetaWhispererOffers } from './beta2025RoleWorkflows'
+import { applyVeteranHistory } from './whispererVeteranHistory'
 
 export type ZombieActivationResult =
   | { ok: true; activated: boolean; whispererPicked: boolean; zombieLeagueId: string }
@@ -32,7 +33,7 @@ export async function ensureZombieSeasonActivated(input: {
 }): Promise<ZombieActivationResult> {
   const z = await prisma.zombieLeague.findUnique({
     where: { leagueId: input.leagueId },
-    select: { id: true, status: true, sport: true, experienceMode: true, whispererAmbushCount: true, whispererSelectionMode: true, whispererCount: true },
+    select: { id: true, leagueId: true, universeId: true, status: true, sport: true, experienceMode: true, whispererAmbushCount: true, whispererSelectionMode: true, whispererCount: true },
   })
   if (!z) return { ok: false, reason: 'NOT_ZOMBIE' }
   if (!STARTABLE.includes(z.status)) return { ok: false, reason: 'NOT_STARTABLE' }
@@ -61,7 +62,14 @@ export async function ensureZombieSeasonActivated(input: {
   if (!existing) {
     const mode = cfg?.whispererSelection === 'veteran_priority' ? 'veteran_priority' : 'random'
     if (z.sport === 'NFL') await startBetaWhispererOffers(input.leagueId, undefined, season.season)
-    else { await selectWhisperer(z.id, mode); whispererPicked = true }
+    else {
+      // "Veteran priority" reads `isVeteran`, which nothing set, so it was a plain random pick. Mark the
+      // veterans from the league's history first (the owner's own review, if any, is kept). Measured against
+      // the season being started, not the row's stored season, which is only corrected below.
+      if (mode === 'veteran_priority') await applyVeteranHistory(prisma, { ...z, season: season.season })
+      await selectWhisperer(z.id, mode)
+      whispererPicked = true
+    }
   }
 
   if (z.whispererCount === 2) {

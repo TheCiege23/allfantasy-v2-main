@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma'
 import { assertLeagueMember } from '@/lib/league/league-access'
 import { isZombiePolicySport } from '@/lib/zombie/zombieItemPolicy'
 import { respondBetaRoleWorkflow, startBetaWhispererOffers, reviewBetaVeterans } from '@/lib/zombie/beta2025RoleWorkflows'
+import { hasOwnerVeteranReview, historyVeteranUserIds } from '@/lib/zombie/whispererVeteranHistory'
 
 export const dynamic = 'force-dynamic'
 const errorText = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError || error instanceof Prisma.PrismaClientValidationError
@@ -35,7 +36,13 @@ export async function GET(req: Request) {
   const rosters = owner && (canStartDraw || rows.some(r => r.kind === 'initial_offer' && r.status === 'review_required')) ?
     await prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true } }) : []
   const names = rosters.length ? await prisma.zombieLeagueTeam.findMany({ where: { leagueId }, select: { rosterId: true, fantasyTeamName: true, displayName: true, isVeteran: true } }) : []
-  return NextResponse.json({ supported: true, owner, nominees: rosters.map(r => ({ id: r.platformUserId, name: names.find(t => t.rosterId === r.id)?.fantasyTeamName || names.find(t => t.rosterId === r.id)?.displayName || 'Manager', veteran: names.find(t => t.rosterId === r.id)?.isVeteran ?? false })),
+  // Before the draw, the owner sees the veterans the league's history gives, plus any already marked (they are
+  // applied when the draw starts), unless the owner has already recorded a review, which stands as saved.
+  const veteranSource: 'owner_review' | 'history' | null = canStartDraw ? (await hasOwnerVeteranReview(prisma, z.id) ? 'owner_review' : 'history') : null
+  const fromHistory = veteranSource === 'history' ? (await historyVeteranUserIds(prisma, z)).veteranUserIds : null
+  return NextResponse.json({ supported: true, owner, nominees: rosters.map(r => ({ id: r.platformUserId, name: names.find(t => t.rosterId === r.id)?.fantasyTeamName || names.find(t => t.rosterId === r.id)?.displayName || 'Manager',
+      veteran: fromHistory ? fromHistory.has(r.platformUserId) : names.find(t => t.rosterId === r.id)?.isVeteran ?? false })),
+    veteranSource,
     canStartDraw, correctionHoldFromWeek: z.correctionHoldFromWeek,
     canAmbush,
     workflows: rows.map(row => ({ id: row.id, kind: row.kind, status: row.status, week: row.week, deadlineAt: row.deadlineAt,

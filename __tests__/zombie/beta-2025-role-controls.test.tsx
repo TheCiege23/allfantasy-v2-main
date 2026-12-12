@@ -30,6 +30,20 @@ describe('combat and Whisperer controls', () => {
     const body = JSON.parse(fetchMock.mock.calls.find(call => call[1]?.method === 'POST')![1].body)
     expect(body).toEqual({ leagueId: 'L', action: 'eligibility', veteranUserIds: ['returning'], reason: 'Verified a complete prior universe year' })
   })
+  it('tells the owner veterans come from past seasons and that everyone else is offered after them', async () => {
+    pack = { ...base, owner: true, canStartDraw: true, veteranSource: 'history', nominees: [{ id: 'v', name: 'Played last year', veteran: true }, { id: 'n', name: 'New manager', veteran: false }] } as typeof base
+    render(<ZombieRoleActions leagueId="L" />)
+    expect(await screen.findByText(/veterans first, then everyone else/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Review returning-manager eligibility'))
+    expect(screen.getByText(/marked from past seasons here/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Played last year' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'New manager' })).not.toBeChecked()
+  })
+  it('says a draw goes to review only once every manager has declined', async () => {
+    pack.workflows = [{ ...offer, status: 'review_required', canRespond: false, deadlineAt: null }]
+    render(<ZombieRoleActions leagueId="L" />)
+    expect(await screen.findByText('Commissioner review required: every manager declined or let the offer expire.')).toBeInTheDocument()
+  })
   it('accepts the exact reviewed offer and refreshes the league only after success', async () => {
     pack.workflows = [offer]
     const changed = vi.fn()

@@ -21,7 +21,7 @@ export function ZombieWhispererCard({
 }) {
   const reveal = useRef<HTMLDialogElement>(null)
   const method = selectionMode === 'beta_2025_offer'
-    ? 'Veterans received the first offers in a draw held separately from the draft order. When no veteran qualifies, all managers are eligible.'
+    ? 'Veterans received the first offers, then every other manager, in a draw held separately from the draft order.'
     : selectionMode === 'veteran_priority' ? 'Returning eligible managers had priority in the draw.'
     : selectionMode === 'random' ? 'The Whisperer was selected by a random draw.'
     : selectionMode === 'manual' ? 'The commissioner selected the Whisperer.'

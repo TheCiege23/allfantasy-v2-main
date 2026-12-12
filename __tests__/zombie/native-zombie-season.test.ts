@@ -183,6 +183,37 @@ describe('ensureZombieSeasonActivated', () => {
     spy.mockRestore()
   })
 
+  /*
+   * "Veteran priority" (every sport but NFL) reads `isVeteran`, which nothing set until 2026-12-12, so it was
+   * a plain random pick. Veterans are marked from the league's history first, against the season being started.
+   */
+  it('veteran priority marks veterans from the history before picking, on the draft season', async () => {
+    overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', leagueId: 'L1', universeId: 'U1', sport: 'NBA', status: 'setup' }))
+    m.getZombieLeagueConfig.mockResolvedValue({ whispererSelection: 'veteran_priority' })
+    const order: string[] = []
+    const history = vi.spyOn(await import('@/lib/zombie/whispererVeteranHistory'), 'applyVeteranHistory')
+      .mockImplementation(async () => { order.push('history'); return { applied: true, veteranUserIds: [], priorLeagueIds: [] } })
+    const pick = vi.spyOn(await import('@/lib/zombie/whispererEngine'), 'selectWhisperer')
+      .mockImplementation(async () => { order.push('pick'); return { whispererRecordId: 'w', rosterId: 'R1' } })
+
+    await ensureZombieSeasonActivated({ leagueId: 'L1', redraftSeasonId: 's1' })
+
+    expect(history).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'z1', leagueId: 'L1', universeId: 'U1', season: 2026 }))
+    expect(pick).toHaveBeenCalledWith('z1', 'veteran_priority')
+    expect(order).toEqual(['history', 'pick'])
+    history.mockRestore(); pick.mockRestore()
+  })
+
+  it('[control] a random pick does not touch veteran flags', async () => {
+    overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', leagueId: 'L1', universeId: null, sport: 'NBA', status: 'setup' }))
+    const history = vi.spyOn(await import('@/lib/zombie/whispererVeteranHistory'), 'applyVeteranHistory')
+    const pick = vi.spyOn(await import('@/lib/zombie/whispererEngine'), 'selectWhisperer').mockResolvedValue({ whispererRecordId: 'w', rosterId: 'R1' })
+    await ensureZombieSeasonActivated({ leagueId: 'L1', redraftSeasonId: 's1' })
+    expect(history).not.toHaveBeenCalled()
+    expect(pick).toHaveBeenCalledWith('z1', 'random')
+    history.mockRestore(); pick.mockRestore()
+  })
+
   it('never re-picks a Whisperer (a re-pick resets ambushes and re-rolls the role)', async () => {
     overrides.set('whispererRecord.findUnique', async () => ({ id: 'existing' }))
     const spy = vi.spyOn(await import('@/lib/zombie/whispererEngine'), 'selectWhisperer')

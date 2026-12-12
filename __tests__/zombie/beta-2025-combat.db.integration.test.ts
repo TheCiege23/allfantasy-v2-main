@@ -40,6 +40,7 @@ describe.skipIf(!enabled)('2025 combat workflows in disposable PostgreSQL', () =
       await prisma.league.deleteMany({ where: { id: { in: leagues }, userId: users[0] } })
     }
     await prisma.sportsGame.deleteMany({ where: { externalId: { in: [`${marker}-past`, `${marker}-future`] } } })
+    await prisma.zombieUniverse.deleteMany({ where: { name: marker } })
     if (users.length) await prisma.appUser.deleteMany({ where: { id: { in: users }, username: { startsWith: marker } } })
     await prisma.$disconnect(); vi.restoreAllMocks(); vi.useRealTimers()
   }, 60_000)
@@ -80,12 +81,15 @@ describe.skipIf(!enabled)('2025 combat workflows in disposable PostgreSQL', () =
     return prisma.zombieRoleWorkflow.findFirst({ where: { zombieLeagueId: f.z.id, kind: { not: 'combat_receipt' } } })
   }
 
-  it('persists an independent veteran-only order and advances declines without duplicate offers', async () => {
+  it('persists an independent veterans-first order, then every other manager, and advances declines without duplicate offers', async () => {
     const f = await fixture(undefined, [1, 3])
     await Promise.all([startBetaWhispererOffers(f.league.id), startBetaWhispererOffers(f.league.id)])
     const row = await prisma.zombieRoleWorkflow.findFirstOrThrow({ where: { zombieLeagueId: f.z.id } })
     const state = row.state as { candidates: Array<{ userId: string }>; index: number }
-    expect(state.candidates.map(c => c.userId).sort()).toEqual([users[1], users[3]].sort())
+    const order = state.candidates.map(c => c.userId)
+    expect(order).toHaveLength(4)
+    expect(order.slice(0, 2).sort()).toEqual([users[1], users[3]].sort())
+    expect(order.slice(2).sort()).toEqual([users[0], users[2]].sort())
     expect(await prisma.whispererRecord.findUnique({ where: { zombieLeagueId: f.z.id } })).toBeNull()
     await respondBetaRoleWorkflow(f.league.id, row.id, row.actorUserId!, 'decline', 0)
     await respondBetaRoleWorkflow(f.league.id, row.id, row.actorUserId!, 'decline', 0)
@@ -123,7 +127,7 @@ describe.skipIf(!enabled)('2025 combat workflows in disposable PostgreSQL', () =
     expect(await prisma.whispererRecord.findUniqueOrThrow({ where: { zombieLeagueId: f.z.id } })).toMatchObject({ wasDefeated: false, ambushesRemaining: 1 })
   })
 
-  it('falls back to all managers only when no veterans exist; 24-hour expiry advances once', async () => {
+  it('offers every manager when no veterans exist; 24-hour expiry advances once', async () => {
     const f = await fixture()
     await startBetaWhispererOffers(f.league.id)
     const row = await prisma.zombieRoleWorkflow.findFirstOrThrow({ where: { zombieLeagueId: f.z.id } })
@@ -136,16 +140,72 @@ describe.skipIf(!enabled)('2025 combat workflows in disposable PostgreSQL', () =
     expect(next.deadlineAt!.getTime() - Date.now()).toBe(24 * 3_600_000)
   })
 
-  it('sends an exhausted veteran draw to review and requires a reason and new consent for nomination', async () => {
+  it('offers the other managers after the veterans decline, and sends the draw to review only when everyone has', async () => {
     const f = await fixture(undefined, [1])
     await startBetaWhispererOffers(f.league.id)
     const row = await prisma.zombieRoleWorkflow.findFirstOrThrow({ where: { zombieLeagueId: f.z.id } })
-    await respondBetaRoleWorkflow(f.league.id, row.id, users[1], 'decline', 0)
+    expect(row.actorUserId).toBe(users[1])
+    const asked: string[] = []
+    for (let i = 0; i < 4; i++) {
+      const now = await prisma.zombieRoleWorkflow.findUniqueOrThrow({ where: { id: row.id } })
+      expect(now.status).toBe('pending')
+      asked.push(now.actorUserId!)
+      await respondBetaRoleWorkflow(f.league.id, row.id, now.actorUserId!, 'decline', i)
+    }
+    expect(asked[0]).toBe(users[1])
+    expect([...asked].sort()).toEqual([...users.slice(0, 4)].sort())
     expect(await prisma.zombieRoleWorkflow.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ status: 'review_required' })
     await expect(startBetaWhispererOffers(f.league.id, { actorId: users[2], nomineeId: users[2], reason: 'Reviewed volunteer' })).rejects.toThrow('owner')
     await startBetaWhispererOffers(f.league.id, { actorId: users[0], nomineeId: users[2], reason: 'Reviewed consenting volunteer' })
     expect(await prisma.whispererRecord.findUnique({ where: { zombieLeagueId: f.z.id } })).toBeNull()
-    await respondBetaRoleWorkflow(f.league.id, row.id, users[2], 'accept', 1)
+    await respondBetaRoleWorkflow(f.league.id, row.id, users[2], 'accept', 4)
+    expect(await prisma.whispererRecord.findUniqueOrThrow({ where: { zombieLeagueId: f.z.id } })).toMatchObject({ userId: users[2] })
+  })
+
+  /** An earlier season's league: its owner is users[0], every listed user holds a team in it. */
+  async function priorSeason(members: number[], data: { status: string; universeId?: string; season?: number }) {
+    const league = await prisma.league.create({ data: { userId: users[0], platform: 'manual', platformLeagueId: randomUUID(), name: marker, sport: 'NFL', leagueType: 'zombie', season: data.season ?? 2025 } })
+    leagues.push(league.id)
+    await prisma.zombieLeague.create({ data: { leagueId: league.id, season: data.season ?? 2025, sport: 'NFL', status: data.status, universeId: data.universeId ?? null, teamCount: members.length } })
+    for (const i of members) await prisma.roster.create({ data: { leagueId: league.id, platformUserId: users[i], playerData: {} } })
+    return league
+  }
+
+  it('marks veterans from the universe history: a completed earlier season counts, an unfinished one does not', async () => {
+    const universe = await prisma.zombieUniverse.create({ data: { name: marker } })
+    await priorSeason([2, 5], { status: 'complete', universeId: universe.id })
+    await priorSeason([3], { status: 'active', universeId: universe.id })
+    const f = await fixture()
+    await prisma.zombieLeague.update({ where: { id: f.z.id }, data: { universeId: universe.id } })
+    await startBetaWhispererOffers(f.league.id)
+    const row = await prisma.zombieRoleWorkflow.findFirstOrThrow({ where: { zombieLeagueId: f.z.id } })
+    expect(row.actorUserId).toBe(users[2])
+    const vets = await prisma.zombieLeagueTeam.findMany({ where: { leagueId: f.league.id, isVeteran: true } })
+    expect(vets.map(t => t.rosterId)).toEqual([f.rosters[2].id])
+    const history = await prisma.zombieAuditLog.findFirstOrThrow({ where: { zombieLeagueId: f.z.id, eventType: 'whisperer_veteran_history' } })
+    expect(history.metadata).toMatchObject({ veteranUserIds: [users[2]], qualification: 'one_complete_prior_universe_year' })
+    const draw = await prisma.zombieAuditLog.findFirstOrThrow({ where: { zombieLeagueId: f.z.id, eventType: 'whisperer_draw' } })
+    expect(draw.metadata).toMatchObject({ veteranUserIds: [users[2]] })
+  })
+
+  it('marks veterans from a standalone league\'s renewal chain', async () => {
+    const prior = await priorSeason([3], { status: 'complete' })
+    const f = await fixture()
+    await prisma.league.update({ where: { id: f.league.id }, data: { settings: { zombie_renewal: { version: 1, season: 2026, previousLeagueId: prior.id } } } })
+    await startBetaWhispererOffers(f.league.id)
+    expect((await prisma.zombieRoleWorkflow.findFirstOrThrow({ where: { zombieLeagueId: f.z.id } })).actorUserId).toBe(users[3])
+  })
+
+  it('keeps the owner\'s own veteran review over the history', async () => {
+    const universe = await prisma.zombieUniverse.create({ data: { name: marker } })
+    await priorSeason([2], { status: 'complete', universeId: universe.id })
+    const f = await fixture()
+    await prisma.zombieLeague.update({ where: { id: f.z.id }, data: { universeId: universe.id } })
+    await reviewBetaVeterans(f.league.id, users[0], [users[1]], 'Played the 2025 season on another site')
+    await startBetaWhispererOffers(f.league.id)
+    expect((await prisma.zombieRoleWorkflow.findFirstOrThrow({ where: { zombieLeagueId: f.z.id } })).actorUserId).toBe(users[1])
+    expect((await prisma.zombieLeagueTeam.findMany({ where: { leagueId: f.league.id, isVeteran: true } })).map(t => t.rosterId)).toEqual([f.rosters[1].id])
+    expect(await prisma.zombieAuditLog.count({ where: { zombieLeagueId: f.z.id, eventType: 'whisperer_veteran_history' } })).toBe(0)
   })
 
   it.each(['spare', 'infect'])('Survivor bashing choice %s is atomic and repeatable', async decision => {
