@@ -254,7 +254,7 @@ export const CONCEPT_GRADING_REGISTRY = {
  * them. Each grades exactly as it did before the registry — registered here so it is a decision.
  */
 const LEGACY_COLUMN_RULES: Record<string, Record<LeagueSport, ConceptGradingRule>> = {
-  /** `app/api/league/create` writes it for an imported league before a type is confirmed. */
+  /** `app/api/league/create` (deleted 2026-12-12) wrote it for an imported league before a type was confirmed; old rows still carry it. */
   imported: {
     NFL: { ...CHART, review: 'An unconfirmed imported league prices on the chart its settings imply.' },
     // Never the NFL chart for a college league, and no college basis can be chosen without the type.

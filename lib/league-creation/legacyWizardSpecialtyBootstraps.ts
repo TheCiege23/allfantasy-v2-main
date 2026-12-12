@@ -1,8 +1,9 @@
 /**
  * Concept-specific tables and configs after a league row exists (legacy wizard / compatibility).
- * Shared by:
- * - POST /api/league/create after executeCanonicalLeagueCreation (canonical pipeline)
- * - POST /api/league/create legacy Prisma league.create path (deprecated shell — kept for non-manual platforms)
+ *
+ * ⚠ NO RUNTIME CALLER. Its only callers were in POST /api/league/create, deleted 2026-12-12. POST /api/leagues
+ * does this work in its own transaction and LeagueBootstrapOrchestrator. Kept only because
+ * __tests__/league-create-c2c-startup-draft-bootstrap.test.ts still pins it; delete the two together.
  */
 
 type LegacyWizardSpecialtyBootstrapArgs = {

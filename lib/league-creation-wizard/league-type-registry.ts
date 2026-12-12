@@ -50,7 +50,7 @@ export const DRAFT_TYPE_LABELS: Record<DraftTypeId, string> = listAllFormatDraft
 )
 
 /**
- * Legacy POST /api/league/create allowlist: canonical format draft ids + execution modes
+ * Draft-type allowlist (written for the legacy POST /api/league/create, deleted 2026-12-12): canonical format draft ids + execution modes
  * (`offline` | `auto` | `team`).
  */
 export const DRAFT_TYPE_IDS: readonly string[] = listCreateLeagueWireDraftTypeIds()

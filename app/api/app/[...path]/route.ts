@@ -228,10 +228,6 @@ export async function POST(req: NextRequest, props: { params: Promise<{ path: st
   const params = await props.params
   const path = params.path || []
 
-  if (path.length === 1 && path[0] === 'leagues') {
-    return proxyToExisting(req, { targetPath: '/api/league/create' })
-  }
-
   const leagueId = leagueIdFromPath(path)
   const section = leagueSection(path)
 

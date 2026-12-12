@@ -10,7 +10,6 @@ on:
       - 'lib/league-creation/**'
       - 'lib/league-creation-preset/**'
       - 'app/api/leagues/route.ts'
-      - 'app/api/league/create/route.ts'
       - 'lib/guilly/setup.ts'
       - 'prisma/schema.prisma'
       - '__tests__/create-league-v2/create-league-db.test.ts'

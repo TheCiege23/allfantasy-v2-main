@@ -63,13 +63,13 @@ import path from 'node:path'
 const REPO_ROOT = path.resolve(__dirname, '..', '..')
 
 /**
- * The high-water mark, measured 2026-08-31.
- *
- * 21 in app/ + lib/, 25 in scripts/. Scripts are counted too: a seed script that
- * silently lands rows in the bootstrap tenant is how a "we have two tenants now"
- * migration discovers it has bad data.
+ * The high-water mark: 46 when first measured 2026-08-31 (21 in app/ + lib/, 25 in scripts/),
+ * lowered to 33 on 2026-12-12 when POST /api/league/create was deleted (34 -> 33; the other 12
+ * had already gone without the mark being lowered). Scripts are counted too: a seed script that
+ * silently lands rows in the bootstrap tenant is how a "we have two tenants now" migration
+ * discovers it has bad data.
  */
-const MAX_LEAGUE_WRITE_SITES_OUTSIDE_DOMAIN = 46
+const MAX_LEAGUE_WRITE_SITES_OUTSIDE_DOMAIN = 33
 
 /**
  * `git grep` rather than a manual walk: it respects .gitignore and never

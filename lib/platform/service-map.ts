@@ -122,7 +122,7 @@ const webappServices: PlatformServiceDefinition[] = [
     name: 'League Service',
     product: 'webapp',
     responsibility: 'League creation/list/discovery and sync.',
-    endpoints: ['/api/league/create', '/api/league/list', '/api/league/discover', '/api/league/sync'],
+    endpoints: ['/api/leagues', '/api/league/list', '/api/league/discover', '/api/league/sync'],
   },
   {
     key: 'webapp-roster',

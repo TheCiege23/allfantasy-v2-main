@@ -2,6 +2,10 @@
  * Maps the legacy League Creation Wizard payload (POST /api/league/create, platform=manual)
  * into the canonical POST /api/leagues JSON shape for validateCreatePayload + executeCanonicalLeagueCreation.
  *
+ * ⚠ NO RUNTIME CALLER since POST /api/league/create was deleted 2026-12-12. Kept as the frozen record of what that
+ * route built: tests prove callers that moved to POST /api/leagues (Guilly setup, the e2e league-shell
+ * setup) send exactly its output, so the league they get did not change.
+ *
  * Keep aligned with lib/create-league-v2/submit.ts (submitCreateLeagueV2) concept / preset selection.
  */
 

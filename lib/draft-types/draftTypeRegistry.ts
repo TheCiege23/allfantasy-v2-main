@@ -1,7 +1,7 @@
 /**
  * Canonical draft type contract — single source of truth for:
  * - create-league wizard / v2 UI options
- * - POST /api/leagues + legacy POST /api/league/create validation
+ * - POST /api/leagues validation
  * - preset engine (via format-engine resolution)
  * - persistence → live draft session core type mapping
  *

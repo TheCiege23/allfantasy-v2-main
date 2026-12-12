@@ -125,14 +125,6 @@ describe('Prompt 10 — League Creation End-to-End Sport Initialization', () => 
     })
   })
 
-  describe('API Route Integration', () => {
-    it('POST /api/league/create is exported (app route; not the /create-league page)', async () => {
-      const m = await import('@/app/api/league/create/route')
-      expect(m.POST).toBeDefined()
-      expect(typeof m.POST).toBe('function')
-    })
-  })
-
   describe('Bootstrap Result Types', () => {
     it('LeagueBootstrapOrchestrator returns proper result shape', async () => {
       const { runLeagueBootstrap } = await import('@/lib/league-creation/LeagueBootstrapOrchestrator')
@@ -159,7 +151,7 @@ describe('Prompt 10 — League Creation End-to-End Sport Initialization', () => 
   describe('Error Handling', () => {
     it('Bootstrap services handle errors gracefully', async () => {
       const { bootstrapLeaguePlayerPool } = await import('@/lib/sport-teams/LeaguePlayerPoolBootstrapService')
-      // Should handle missing league gracefully (per league/create route: .catch(() => (...)))
+      // Should handle a missing league gracefully (callers wrap it in .catch)
       expect(typeof bootstrapLeaguePlayerPool).toBe('function')
     })
   })

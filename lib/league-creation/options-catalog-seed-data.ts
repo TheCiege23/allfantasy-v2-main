@@ -413,9 +413,9 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     // same function that fits it, so the catalog cannot offer a size the server then refuses.
     survivor_guillotine: Object.fromEntries((['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF'] as const).map((s) => [s, sgCreateTeamCounts(s)])),
     zombie: Object.fromEntries(ALL_SPORTS.map(sport => [sport, getZombieCreationTeamCounts(sport)])),
-    // `SURVIVOR_CAST_SIZE_OPTIONS` is what `POST /api/league/create` clamps a submitted cast
-    // size to, so anything this catalog offers that is not in that list gets silently rewritten
-    // on save. New leagues are offered the 16 / 20 subset of it; read it rather than restating it.
+    // `SURVIVOR_CAST_SIZE_OPTIONS` is every cast size the season engine accepts (the deleted
+    // `POST /api/league/create` clamped to it, deleted 2026-12-12). New leagues are offered the 16 / 20
+    // subset of it; read it rather than restating it.
     survivor: {
       NFL: [...SURVIVOR_CREATE_CAST_SIZES],
       NCAAF: [...SURVIVOR_CREATE_CAST_SIZES],

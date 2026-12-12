@@ -1,6 +1,6 @@
 /**
  * Data-driven scoring presets for concept-first league creation.
- * Maps a stable preset id → scoring string / scoringSettings / superflex flags consumed by POST /api/league/create.
+ * Maps a stable preset id → scoring string / scoringSettings / superflex flags for league creation.
  */
 
 import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
