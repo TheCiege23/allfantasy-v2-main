@@ -66,6 +66,8 @@ export interface ZombieSummary {
   myInfections?: string[]
   /** False in a secret-Whisperer league. */
   whispererPublic?: boolean
+  /** False in Simple Zombie, where ambushes cannot be spent. */
+  enhancedMode?: boolean
   /** The engine's own numbers for this sport — never sample values. */
   rules?: {
     bashingMargin: number

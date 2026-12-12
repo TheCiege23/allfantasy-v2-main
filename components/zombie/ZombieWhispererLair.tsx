@@ -3,11 +3,14 @@
 import { zombieArt, zombieIcon } from '@/lib/zombie/zombieArt'
 
 /*
- * The Whisperer's lair (design handoff ZombieWhisperer), read-only for this season: whether the league
- * knows who you are, the horde you've turned, and what you hold. Ambushes and powers are tracked but do
- * nothing yet — the engine has no ambush re-pairing or power effects — so there is nothing to set and no
- * button promising otherwise. Rendered only for the Whisperer themself; every name in it is the viewer's
- * own doing.
+ * The Whisperer's lair (design handoff ZombieWhisperer), read-only: whether the league knows who you are,
+ * the horde you've turned, and what you hold. It has no buttons of its own.
+ *
+ * Ambushes are real in Enhanced Zombie: one rewrites the week's matchups before kickoff locks
+ * (lib/zombie/beta2025Ambush.ts), spent from the Ambush card ZombieRoleActions shows when one can be used.
+ * Simple Zombie has no ambushes. The four powers only count down when used (lib/zombie/whispererEngine.ts
+ * activateWhispererPower) and change no matchup or score, so the lair says exactly that.
+ * Rendered only for the Whisperer themself; every name in it is the viewer's own doing.
  */
 
 const POWERS = ['Horde command', 'Dark whisper', 'Infection override', 'Mass serum burn']
@@ -16,11 +19,19 @@ export function ZombieWhispererLair({
   isPublic,
   horde,
   ambushes,
+  enhancedMode = true,
 }: {
   isPublic: boolean
   horde: readonly string[]
   ambushes: number
+  /** False in Simple Zombie, where ambushes cannot be spent. */
+  enhancedMode?: boolean
 }) {
+  const ambushLine = !enhancedMode
+    ? 'Ambushes are part of Enhanced Zombie only, so they can’t be used in this league.'
+    : ambushes > 0
+      ? 'An ambush rewrites this week’s matchups before kickoff locks. Use one with the Ambush button when it appears.'
+      : 'You have no ambushes left this season.'
   return (
     <section
       className="relative overflow-hidden rounded-2xl border border-violet-400/30 bg-[linear-gradient(180deg,rgba(60,30,90,0.35),rgba(7,8,13,0.92))] p-4 sm:p-5"
@@ -54,7 +65,7 @@ export function ZombieWhispererLair({
 
       <h3 className="mt-4 text-[11px] font-bold uppercase tracking-[0.16em] text-violet-200/80">What you hold</h3>
       <ul className="mt-2 grid grid-cols-2 gap-2 text-[12px]">
-        <li className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/25 p-2">
+        <li className={`flex items-center gap-2 rounded-xl border border-white/10 bg-black/25 p-2${enhancedMode ? '' : ' opacity-70'}`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
           <img src={zombieIcon('ambush')} alt="" className="h-8 w-12 shrink-0 rounded-md object-cover object-[center_42%]" />
           <span className="text-white/85">
@@ -69,7 +80,8 @@ export function ZombieWhispererLair({
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-[12px] text-white/50">Ambushes and powers are tracked this season but don&apos;t change matchups or scores yet.</p>
+      <p className="mt-3 text-[12px] text-white/65" data-testid="zombie-lair-ambush-line">{ambushLine}</p>
+      <p className="mt-1 text-[12px] text-white/50">Powers are tracked this season but don’t change matchups or scores yet.</p>
     </section>
   )
 }
