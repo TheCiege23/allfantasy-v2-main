@@ -23,6 +23,8 @@ interface SalaryCapSummaryConfig {
   auctionHoldback: number
   weightedLotteryEnabled: boolean
   offseasonPhase: string | null
+  /** ISO time the franchise tag window closes, when the commissioner set one (lib/salary-cap/tagWindow.ts). */
+  offseasonPhaseEndsAt?: string | null
 }
 
 interface SalaryCapSummaryLedger {

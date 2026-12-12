@@ -57,6 +57,9 @@ const BASE_CONFIG: SummaryConfig = {
   offseasonPhase: null,
 }
 
+/** 11:59 PM Eastern on Feb 11 next year, as the rules editor saves a chosen day. */
+const TAG_WINDOW_ENDS_AT = `${CAP_YEAR + 1}-02-12T04:59:00.000Z`
+
 /** One PlayerContract row as the route selects it; `yearsRemaining` is derived exactly as the route derives it. */
 const k = (
   id: string,
@@ -131,6 +134,7 @@ function summaryFor(opts: {
   name: string
   contractsNote?: string | null
   canImportContracts?: boolean
+  canEditRules?: boolean
 }): SalaryCapSummary {
   const { config, contracts, cuts, rollover } = opts
   const years = [CAP_YEAR, CAP_YEAR + 1, CAP_YEAR + 2, CAP_YEAR + 3]
@@ -157,6 +161,7 @@ function summaryFor(opts: {
     myRosterId: MY_ROSTER,
     contractsNote: opts.contractsNote ?? null,
     canImportContracts: opts.canImportContracts ?? false,
+    canEditRules: opts.canEditRules ?? false,
     ledger: {
       rosterId: MY_ROSTER,
       capYear: CAP_YEAR,
@@ -201,7 +206,8 @@ export function summary(mood: SalaryCapHarnessMood): SalaryCapSummary {
       return summaryFor({ config: { ...BASE_CONFIG, startupDraftType: 'auction', offseasonPhase: 'draft' }, contracts: [], cuts: [], rollover: 0, name })
     case 'commissioner':
       // Imported, contracts on file (uploaded): the route sets no note, and canImportContracts for its commissioner.
-      return summaryFor({ config: BASE_CONFIG, contracts: IN_SEASON_CONTRACTS, cuts: CUTS, rollover: ROLLOVER_USED, name, canImportContracts: true })
+      // The commissioner may edit the rules; the franchise tag window closes on a set day (lib/salary-cap/tagWindow.ts).
+      return summaryFor({ config: { ...BASE_CONFIG, offseasonPhaseEndsAt: TAG_WINDOW_ENDS_AT }, contracts: IN_SEASON_CONTRACTS, cuts: CUTS, rollover: ROLLOVER_USED, name, canImportContracts: true, canEditRules: true })
     case 'imported':
       return summaryFor({ config: BASE_CONFIG, contracts: [], cuts: [], rollover: 0, name, contractsNote: IMPORTED_NOTE, canImportContracts: true })
     case 'empty':

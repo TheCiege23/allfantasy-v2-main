@@ -6,6 +6,7 @@
  */
 
 import { useMemo, useState } from 'react'
+import { TAG_WINDOW_MAX_AHEAD_MS, easternDayOf } from '@/lib/salary-cap/tagWindow'
 import type { SalaryCapSummary } from './types'
 
 type Config = SalaryCapSummary['config']
@@ -62,6 +63,13 @@ export function SalaryCapSettingsEditor({
   const [draft, setDraft] = useState<Config>({ ...config, capFloorEnabled: !!config.capFloorEnabled, capFloorAmount: config.capFloorAmount ?? null })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The tag window's closing day (11:59 PM Eastern), as the date field shows it; '' is no end date.
+  const savedTagDay = config.offseasonPhaseEndsAt ? easternDayOf(config.offseasonPhaseEndsAt) : ''
+  const [tagDay, setTagDay] = useState(savedTagDay)
+  const [today] = useState(() => easternDayOf(new Date()))
+  const [lastDay] = useState(() => easternDayOf(new Date(Date.now() + TAG_WINDOW_MAX_AHEAD_MS - 86_400_000)))
+  // A saved day that has already passed keeps the window shut until the commissioner moves or removes it.
+  const savedEndPassed = !!config.offseasonPhaseEndsAt && Date.parse(config.offseasonPhaseEndsAt) <= Date.now()
 
   const changed = useMemo(() => {
     const out: Record<string, unknown> = {}
@@ -69,8 +77,9 @@ export function SalaryCapSettingsEditor({
       const before = key === 'capFloorEnabled' ? !!config.capFloorEnabled : key === 'capFloorAmount' ? config.capFloorAmount ?? null : config[key]
       if (draft[key] !== before) out[key] = draft[key]
     }
+    if (tagDay !== savedTagDay) out.tagWindowEndsOn = tagDay || null
     return out
-  }, [config, draft])
+  }, [config, draft, tagDay, savedTagDay])
 
   const set = <K extends keyof Config>(key: K, value: Config[K]) => {
     setError(null)
@@ -108,7 +117,7 @@ export function SalaryCapSettingsEditor({
       <h2 id="salary-cap-edit-rules" className="text-lg font-semibold text-[var(--text)]">Edit league rules</h2>
       <p className="mt-1 text-sm text-[var(--text2)]">Changes apply right away. Contracts already signed keep their terms.</p>
 
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {NUMBERS.filter(f => !f.when || draft[f.when]).map(f => {
           const value = draft[f.key] as number | null | undefined
           const id = `sc-rule-${String(f.key)}`
@@ -143,6 +152,40 @@ export function SalaryCapSettingsEditor({
             {FUTURE_DRAFT.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </label>
+
+        {draft.franchiseTagEnabled ? (
+          <div className="block sm:col-span-2" data-testid="sc-rule-tag-window">
+            <label htmlFor="sc-rule-tagWindowEndsOn" className="text-sm text-[var(--text2)]">Franchise tag window closes</label>
+            <div className="mt-1 flex flex-wrap gap-2">
+              <input
+                id="sc-rule-tagWindowEndsOn"
+                type="date"
+                min={today}
+                max={lastDay}
+                value={tagDay}
+                aria-describedby="sc-rule-tagWindowEndsOn-hint"
+                onChange={e => { setError(null); setTagDay(e.target.value) }}
+                className="min-h-11 min-w-[10.5rem] flex-1 rounded-xl border border-[var(--line)] bg-black/20 px-3 text-base text-[var(--text)] focus:border-[var(--accent)] focus:outline-none sm:max-w-xs"
+              />
+              {tagDay ? (
+                <button
+                  type="button"
+                  onClick={() => { setError(null); setTagDay('') }}
+                  className="min-h-11 shrink-0 rounded-xl border border-[var(--line)] px-4 text-sm text-[var(--text)]"
+                >
+                  Remove
+                </button>
+              ) : null}
+            </div>
+            <p id="sc-rule-tagWindowEndsOn-hint" className="mt-1 text-xs text-[var(--muted)]">
+              {!tagDay
+                ? 'No end date: the window stays open until the league renews.'
+                : tagDay === savedTagDay && savedEndPassed
+                  ? 'This day has passed, so tagging is closed. Pick a new day or remove it to reopen the window.'
+                  : 'Closes at 11:59 PM Eastern that day. Managers with ending contracts get a reminder in the last two days.'}
+            </p>
+          </div>
+        ) : null}
       </div>
 
       <ul className="mt-5 divide-y divide-[var(--line)] rounded-xl border border-[var(--line)]">

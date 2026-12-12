@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Settings, ArrowLeft, Pencil } from 'lucide-react'
 import { SALARY_CAP_FAQ } from '@/lib/salary-cap/faq'
+import { formatTagWindowEnd } from '@/lib/salary-cap/tagWindow'
 import { SalaryCapSettingsEditor } from './SalaryCapSettingsEditor'
 import type { SalaryCapSummary } from './types'
 
@@ -78,7 +79,7 @@ export function SalaryCapRulesView({
           <div><dt className="text-[var(--muted)]">Minimum salary</dt><dd className="text-[var(--text)]">${c.minimumSalary}</dd></div>
           <div><dt className="text-[var(--muted)]">Dead money</dt><dd className="text-[var(--text)]">{c.deadMoneyEnabled ? `On (${c.deadMoneyPercentPerYear}% of each later year)` : 'Off'}</dd></div>
           <div><dt className="text-[var(--muted)]">Extensions</dt><dd className="text-[var(--text)]">{c.extensionsEnabled ? `1 per team per season, up to ${extensionYears} added season${extensionYears === 1 ? '' : 's'}` : 'Off'}</dd></div>
-          <div><dt className="text-[var(--muted)]">Franchise tag</dt><dd className="text-[var(--text)]">{c.franchiseTagEnabled ? 'On' : 'Off'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Franchise tag</dt><dd className="text-[var(--text)]">{!c.franchiseTagEnabled ? 'Off' : c.offseasonPhaseEndsAt ? `On · window ${Date.parse(c.offseasonPhaseEndsAt) <= Date.now() ? 'closed' : 'closes'} ${formatTagWindowEnd(c.offseasonPhaseEndsAt)}` : 'On'}</dd></div>
         </dl>
 
         <h3 className="mb-2 text-sm font-medium text-[var(--text)]">Draft</h3>
