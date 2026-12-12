@@ -11,7 +11,11 @@ const labels: Record<string, string> = { accept: 'Accept role', decline: 'Declin
 const titles: Record<string, string> = { initial_offer: 'Whisperer offer', survivor_bash: 'You bashed a Survivor', whisperer_bash: 'You bashed the Whisperer', whisperer_maul: 'Whisperer succession after revival' }
 const control = 'min-h-11 rounded-xl border border-emerald-400/30 bg-[#081b18] px-3 py-2 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50'
 
-export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; onChanged?: () => void }) {
+/**
+ * `ambushOnly`: just the Whisperer's Ambush card and its picker, for the chat hub's action cards, where
+ * combat decisions already have their own cards. It shows nothing unless an ambush can be used now.
+ */
+export function ZombieRoleActions({ leagueId, onChanged, ambushOnly = false }: { leagueId: string; onChanged?: () => void; ambushOnly?: boolean }) {
   const [pack, setPack] = useState<Pack | null>(null)
   const [message, setMessage] = useState('')
   /** A failed first load: said plainly, never the route's raw error text (2026-11-23). */
@@ -88,6 +92,20 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
     finally { if (version === generation.current) setBusy(false) }
   }
   if (pack && !pack.supported) return null
+  const ambushRow = <div className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-400/30 bg-rose-950/30 p-3">
+    <p className="flex-1 text-sm text-white/70">🧟 Rewrite this week’s matchups. Kickoff locks apply for your sport.</p>
+    <button className="min-h-11 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-[0_0_18px_rgba(244,63,94,0.35)] hover:bg-rose-500 disabled:opacity-50" aria-haspopup="dialog" aria-busy={busy && !preview} disabled={busy} onClick={() => void openAmbush()}>{busy && !preview ? 'Loading…' : 'Ambush'}</button>
+  </div>
+  const picker = preview && <AmbushSchedulePicker key={preview.previewHash} preview={preview} busy={busy} serverError={ambushError}
+    onFinalize={pairs => void confirmAmbush(pairs)} onClose={() => { setPreview(null); setAmbushError(''); requestId.current = null; lastPlan.current = null }} />
+  if (ambushOnly) {
+    if (!pack?.canAmbush && !message && !preview) return null
+    return <section aria-label="Whisperer ambush" className="space-y-2" data-testid="zombie-chat-ambush">
+      {message && !preview && <p role="status" aria-live="polite" className="text-sm text-emerald-100">{message}</p>}
+      {pack?.canAmbush && ambushRow}
+      {picker}
+    </section>
+  }
   if (!pack && !message && !loadFailed) return null
   // Nothing to decide this week: no card at all, rather than a header over an empty box.
   if (pack && !message && !pack.workflows.length && !pack.canStartDraw && !pack.canAmbush && pack.correctionHoldFromWeek == null) return null
@@ -114,12 +132,8 @@ export function ZombieRoleActions({ leagueId, onChanged }: { leagueId: string; o
         <button className={control} disabled={busy || !nominee || reason.trim().length < 8} onClick={() => void post({ action: 'nominate', nomineeId: nominee, reason })}>Send reviewed offer</button>
       </div>}
     </article>)}
-    {pack?.canAmbush && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-400/30 bg-rose-950/30 p-3">
-      <p className="flex-1 text-sm text-white/70">🧟 Rewrite this week’s matchups. Kickoff locks apply for your sport.</p>
-      <button className="min-h-11 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-[0_0_18px_rgba(244,63,94,0.35)] hover:bg-rose-500 disabled:opacity-50" aria-haspopup="dialog" aria-busy={busy && !preview} disabled={busy} onClick={() => void openAmbush()}>{busy && !preview ? 'Loading…' : 'Ambush'}</button>
-    </div>}
-    {preview && <AmbushSchedulePicker key={preview.previewHash} preview={preview} busy={busy} serverError={ambushError}
-      onFinalize={pairs => void confirmAmbush(pairs)} onClose={() => { setPreview(null); setAmbushError(''); requestId.current = null; lastPlan.current = null }} />}
+    {pack?.canAmbush && ambushRow}
+    {picker}
     <button className="min-h-11 text-sm text-emerald-200 underline" disabled={busy} onClick={() => { void load().then(() => setLoadFailed(false)).catch(() => setLoadFailed(true)) }}>Refresh</button>
   </section>
 }

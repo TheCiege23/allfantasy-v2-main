@@ -68,7 +68,9 @@ export function AmbushSchedulePicker({ preview, busy, serverError, onFinalize, o
   const choosable = teams.filter(t => !t.locked)
   const showErrors = touched
 
-  return <dialog ref={dialog} aria-labelledby={titleId} onClose={onClose} onCancel={e => { if (busy) e.preventDefault() }}
+  // A `close` event that arrives while the dialog is open again is stale: React's dev double-mount closes
+  // and reopens it, and the queued event used to shut the picker the moment it opened.
+  return <dialog ref={dialog} aria-labelledby={titleId} onClose={() => { if (!dialog.current?.open) onClose() }} onCancel={e => { if (busy) e.preventDefault() }}
     className="m-auto max-h-[92dvh] w-[calc(100%-1rem)] max-w-[44rem] overflow-hidden rounded-2xl border border-rose-400/40 bg-gradient-to-b from-[#1d1020] to-[#0a0c14] p-0 text-white shadow-[0_0_40px_rgba(244,63,94,0.25)] backdrop:bg-black/80">
     <div className="flex max-h-[92dvh] flex-col">
       <header className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5">
