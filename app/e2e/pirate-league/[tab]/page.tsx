@@ -7,7 +7,8 @@ import { PIRATE_HARNESS_STATES, PIRATE_HARNESS_TABS, type PirateHarnessState, ty
  * ./fixtures.ts in the browser. Production is refused by app/e2e/layout.tsx (and here, per page).
  *
  *   /e2e/pirate-league/pirate?state=winner&commish=1
- *   tab: pirate | rules      state: winner | loser | quiet | locked      commish: 1 (default) | 0
+ *   tab: pirate | rules | matchups      state: winner | loser | quiet | locked      commish: 1 (default) | 0
+ *   matchups shows the Pirate action buttons; the pop-up opens itself once per week for the state's job.
  */
 export default async function PirateLeagueHarnessPage({
   params,

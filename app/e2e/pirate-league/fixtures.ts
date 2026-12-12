@@ -5,8 +5,17 @@
  */
 export { PIRATE_LEAGUE_ID, PIRATE_HARNESS_STATES, pirateState, type PirateHarnessState } from '@/lib/pirate/demo'
 import { PIRATE_LEAGUE_ID, pirateState, type PirateHarnessState } from '@/lib/pirate/demo'
-export const PIRATE_HARNESS_TABS = ['pirate', 'rules'] as const
+export const PIRATE_HARNESS_TABS = ['pirate', 'rules', 'matchups'] as const
 export type PirateHarnessTab = (typeof PIRATE_HARNESS_TABS)[number]
+
+/** `?view=week`'s one job for the viewer, as readPirateWeekAction (lib/pirate/service.ts) would name it per state. */
+function weekAction(state: PirateHarnessState, s: ReturnType<typeof pirateState>) {
+  const claim = s.claims.find(c => c.status === 'awaiting_selection' || c.status === 'pending')
+  if (state === 'winner' && claim) return { label: 'Choose your player', week: claim.week, deadline: claim.selectionDeadlineAt }
+  if (state === 'loser' && claim) return { label: 'Respond to a claim', week: claim.week, deadline: claim.deadlineAt }
+  if (state === 'quiet') return { label: 'Protect your players', week: s.week, deadline: s.lockAt }
+  return null
+}
 
 export function installPirateHarnessFetch(state: PirateHarnessState) {
   if (typeof window === 'undefined') return
@@ -22,6 +31,7 @@ export function installPirateHarnessFetch(state: PirateHarnessState) {
     if (path === `/api/leagues/${PIRATE_LEAGUE_ID}/pirate`) {
       const s = pirateState(state)
       if ((init?.method ?? 'GET') !== 'GET') return json({ message: 'Saved.', rules: s.rules })
+      if (url.searchParams.get('view') === 'week') return json({ previousChampion: null, action: weekAction(state, s) })
       return json(url.searchParams.get('view') === 'rules' ? { rules: s.rules } : s)
     }
     if (path.startsWith(`/api/leagues/${PIRATE_LEAGUE_ID}/pirate/`)) return json({ message: 'Saved.' })
