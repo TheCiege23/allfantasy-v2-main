@@ -84,6 +84,28 @@ describe('ZombieWhispererLair', () => {
     expect(screen.getByText('Rotters')).toBeTruthy()
     expect(container.querySelectorAll('button')).toHaveLength(0)
   })
+
+  // Ambushes rewrite the week's matchups in Enhanced Zombie (lib/zombie/beta2025Ambush.ts); powers change nothing yet.
+  const lines = () => [screen.getByTestId('zombie-lair-ambush-line').textContent, screen.getByText(/Powers are tracked/).textContent]
+
+  it('says an ambush rewrites this week’s matchups, and that powers change nothing yet', () => {
+    render(<ZombieWhispererLair isPublic horde={[]} ambushes={2} />)
+    expect(lines()).toEqual([
+      'An ambush rewrites this week’s matchups before kickoff locks. Use one with the Ambush button when it appears.',
+      'Powers are tracked this season but don’t change matchups or scores yet.',
+    ])
+    expect(screen.queryByText(/Ambushes and powers are tracked/)).toBeNull()
+  })
+
+  it('says when no ambushes are left', () => {
+    render(<ZombieWhispererLair isPublic horde={[]} ambushes={0} />)
+    expect(lines()[0]).toBe('You have no ambushes left this season.')
+  })
+
+  it('says ambushes cannot be used in Simple Zombie', () => {
+    render(<ZombieWhispererLair isPublic horde={[]} ambushes={2} enhancedMode={false} />)
+    expect(lines()[0]).toBe('Ambushes are part of Enhanced Zombie only, so they can’t be used in this league.')
+  })
 })
 
 describe('shareMoment', () => {

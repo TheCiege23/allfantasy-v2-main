@@ -87,6 +87,7 @@ export async function GET(
             themeLabel: true,
             status: true,
             whispererIsPublic: true,
+            experienceMode: true,
           },
         },
       },
@@ -304,6 +305,8 @@ export async function GET(
      */
     myInfections: myRosterId ? zombieTeams.filter((t) => t.killedByRosterId === myRosterId).map((t) => t.rosterId) : [],
     whispererPublic: zl?.whispererIsPublic !== false,
+    /** Enhanced Zombie (the default). Simple Zombie has no ambushes or weapons (lib/zombie/beta2025Ambush.ts). */
+    enhancedMode: zl?.experienceMode !== 'simple',
     rules: {
       bashingMargin: rules.bashingThreshold,
       maulingMargin: rules.maulingThreshold,

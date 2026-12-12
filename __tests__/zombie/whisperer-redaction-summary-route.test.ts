@@ -154,6 +154,15 @@ describe('GET /api/leagues/[leagueId]/zombie/summary — Whisperer secrecy', () 
     expect(res.body.rules).toMatchObject({ bashingMargin: 128, maulingMargin: 211, knifeScore: 900, reviveSerums: 3, maulShare: 0.5, bashShare: 0.25 })
   })
 
+  it('says whether ambushes can be spent: Enhanced Zombie by default, not Simple Zombie', async () => {
+    hm.resolveWhispererViewer.mockResolvedValue({ canSee: false, identity: IDENTITY })
+    expect((await get()).body.enhancedMode).toBe(true)
+    const { prisma } = await import('@/lib/prisma')
+    const base = await (prisma.league.findUnique as unknown as () => Promise<{ zombieLeague: object }>)()
+    vi.mocked(prisma.league.findUnique).mockResolvedValueOnce({ ...base, zombieLeague: { ...base.zombieLeague, experienceMode: 'simple' } } as never)
+    expect((await get()).body.enhancedMode).toBe(false)
+  })
+
   it('does not identify the Whisperer to a member of a secret league, by id, status or elimination', async () => {
     hm.resolveWhispererViewer.mockResolvedValue({ canSee: false, identity: IDENTITY })
     const res = await get()

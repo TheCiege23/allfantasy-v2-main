@@ -447,6 +447,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
               isPublic={summary.whispererPublic !== false}
               horde={(summary.myInfections ?? []).map((id) => nameOf(id))}
               ambushes={items.ambush}
+              enhancedMode={summary.enhancedMode !== false}
             />
           ) : null}
           {/* Supplies — counts only in v1. */}
