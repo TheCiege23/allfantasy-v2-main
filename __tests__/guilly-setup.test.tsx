@@ -35,10 +35,10 @@ describe('Guilly setup', () => {
     expect(validateGuillySetup({ ...named, name: '  ' })).toHaveLength(1)
   })
 
-  it('creates an NBA Guilly league through the existing create route', () => {
+  it('creates an NBA Guilly league through POST /api/leagues, the main create path', () => {
     expect(buildGuillyCreateBody({ ...named, draft: 'snake', leagueSize: 14 })).toEqual({
-      platform: 'manual', name: 'Chop Night', sport: 'NBA', leagueSize: 14, leagueType: 'guillotine', draftType: 'snake',
-      settings: { teamCount: 14, roster_mode: 'redraft' },
+      concept: 'guillotine', sport: 'NBA', scoringPreset: 'nba_points', teamCount: 14, draftType: 'snake',
+      leagueName: 'Chop Night', timezone: 'America/New_York', tradeReviewMode: 'commissioner',
     })
   })
 

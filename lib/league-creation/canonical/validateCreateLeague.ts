@@ -104,10 +104,15 @@ const SPORTS = z.enum(['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'])
 const createLeagueBodySchema = z.object({
   concept: z.string().min(1).max(64),
   sport: SPORTS,
-  scoringPreset: z.string().min(1).max(96).trim(),
+  scoringPreset: z.string().trim().min(1).max(96),
   teamCount: z.number().int().min(2).max(256),
   draftType: z.string().min(1).max(32),
-  leagueName: z.string().min(1).max(100).trim(),
+  /*
+   * 🛑 TRIM FIRST. zod runs these checks in the order written, so `.min(1).trim()` measured the name
+   * BEFORE trimming: "   " passed `min(1)` and was then saved as an EMPTY league name. Only callers that
+   * skip the wizard could send it (the wizard trims), but the server is the rule. docs/STATUS.md §3 bug 9.
+   */
+  leagueName: z.string().trim().min(1).max(100),
   conceptSetup: z.record(z.string(), z.unknown()).optional().nullable(),
   soccerPipeline: z.enum(['mls', 'euro']).optional().nullable(),
   timezone: z.string().trim().min(1).max(64).refine(isValidIanaTimeZone, 'Choose a valid IANA timezone').optional(),

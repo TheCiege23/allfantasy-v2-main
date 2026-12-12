@@ -1,0 +1,54 @@
+# Create-a-league end to end against a real, disposable PostgreSQL: the wizard's own submit builds the request,
+# the real POST /api/leagues handler and transaction write the league, and the spec reads the rows back.
+# Modelled on native-conversion-db.yml: a service container, `db push` of this commit's schema, then the gated spec.
+# Never production: the spec refuses any DATABASE_URL that is not 127.0.0.1/createleague.
+name: Create league integration
+on:
+  pull_request:
+    paths:
+      - 'lib/create-league-v2/**'
+      - 'lib/league-creation/**'
+      - 'lib/league-creation-preset/**'
+      - 'app/api/leagues/route.ts'
+      - 'app/api/league/create/route.ts'
+      - 'lib/guilly/setup.ts'
+      - 'prisma/schema.prisma'
+      - '__tests__/create-league-v2/create-league-db.test.ts'
+      - '.github/workflows/create-league-db.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: create-league-db-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    name: Create a league against a real database
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: createleague
+          POSTGRES_PASSWORD: createleague-test-only
+          POSTGRES_DB: createleague
+        ports: ['55493:5432']
+        options: >-
+          --health-cmd "pg_isready -U createleague -d createleague"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55493/createleague
+      DIRECT_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55493/createleague
+      RUN_CREATE_LEAGUE_DB: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create isolated test schema
+        run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      - name: NFL redraft and dynasty through the wizard's submit, a refusal that writes nothing, and Guilly parity with the old route
+        run: npx vitest run __tests__/create-league-v2/create-league-db.test.ts
