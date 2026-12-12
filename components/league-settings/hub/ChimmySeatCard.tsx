@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Bot } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { FORMER_MANAGER_HISTORY_OPTION } from '@/lib/inactive-manager/formerManagerProfile'
 
 /**
  * Chimmy Intelligence for one team (step 4c, owner 2026-11-29), under Commissioner Tools › Member Settings:
@@ -16,7 +17,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
  */
 
 type TradeMode = 'off' | 'answer' | 'answer_and_send'
-type Chimmy = { personality: string; label: string; summary: string; trades: TradeMode; counterOffers?: boolean; waivers: boolean; lineups: boolean }
+type Chimmy = { personality: string; label: string; summary: string; trades: TradeMode; counterOffers?: boolean; waivers: boolean; lineups: boolean; learned?: { lineupWeeks: number; waiverClaims: number; completedTrades: number } }
 type View = {
   native: boolean
   autopilotEntitled: boolean
@@ -121,6 +122,7 @@ export function ChimmySeatCard({ leagueId, rosterId, teamName }: { leagueId: str
           <label className="af-cmt-chimmy-field">
             <span>{tr('Personality', 'Personalidad')}</span>
             <select className="af-lsh-input" value={choice} onChange={(e) => setChoice(e.target.value)} disabled={busy} data-testid="cmt-chimmy-personality">
+              {team?.emptySeat ? <option value={FORMER_MANAGER_HISTORY_OPTION}>{tr('Use former manager’s history', 'Usar el historial del mánager anterior')}</option> : null}
               <option value={RANDOM}>{tr('🎲 Random', '🎲 Al azar')}</option>
               {personalities.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </select>
@@ -153,6 +155,10 @@ export function ChimmySeatCard({ leagueId, rosterId, teamName }: { leagueId: str
               <option value={RANDOM}>{tr('🎲 Pick a new one at random', '🎲 Elegir otra al azar')}</option>
             </select>
             <small>{chimmy.summary}</small>
+            {chimmy.learned ? <small>{tr(
+              'Former manager evidence: ' + chimmy.learned.lineupWeeks + ' lineup weeks, ' + chimmy.learned.waiverClaims + ' waiver claims and ' + chimmy.learned.completedTrades + ' completed trades.',
+              'Historial del mánager anterior: ' + chimmy.learned.lineupWeeks + ' semanas de alineación, ' + chimmy.learned.waiverClaims + ' reclamos y ' + chimmy.learned.completedTrades + ' canjes completados.',
+            )}</small> : null}
           </label>
           <label className="af-cmt-chimmy-field">
             <span>{tr('Trades', 'Canjes')}</span>

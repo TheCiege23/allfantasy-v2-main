@@ -24,7 +24,7 @@ export type ChimmyActor = { rosterId: string; actorUserId: string; trades: Autop
 /** Chimmy's standing in this league for each team it plays and takes trades for, by `Roster.id`. */
 export async function chimmyTradeTeams(leagueId: string): Promise<Map<string, ChimmyActor>> {
   const out = new Map<string, ChimmyActor>()
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { id: true, userId: true, settings: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { id: true, userId: true, settings: true, season: true } })
   if (!league) return out
   const { readPlayableChimmyLineups } = await import('@/lib/inactive-manager/chimmyPlayable')
   const playable = await readPlayableChimmyLineups(league)
@@ -45,11 +45,11 @@ export async function chimmyTradeTeams(leagueId: string): Promise<Map<string, Ch
  */
 export async function chimmyRunTeams(leagueId: string): Promise<Map<string, AutopilotTradeMode>> {
   const out = new Map<string, AutopilotTradeMode>()
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { id: true, userId: true, settings: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { id: true, userId: true, settings: true, season: true } })
   if (!league) return out
   const { readManagedLineups } = await import('@/lib/inactive-manager/inactiveManagerMode')
   const { readPlayableChimmyLineups } = await import('@/lib/inactive-manager/chimmyPlayable')
-  const managed = readManagedLineups(league.settings)
+  const managed = readManagedLineups(league.settings, league.season)
   const ids = Object.keys(managed).filter((id) => managed[id]?.autopilot)
   if (ids.length === 0) return out
   const playable = await readPlayableChimmyLineups(league)

@@ -18,6 +18,8 @@ import { optimalLineupListsRespectingLocks, type LineupPlayerInfo } from '@/lib/
 import type { ExpandedStarterSlot } from '@/lib/league/lineup-expand-template'
 import { isNpcDraftPersonalityId, type NpcDraftPersonalityId } from '@/lib/live-draft-engine/npcDraftPersonalityTypes'
 
+import { readFormerManagerHistory, type FormerManagerHistory } from './formerManagerProfile'
+
 export const AF_MANAGED_LINEUPS_KEY = 'af_managed_lineups'
 
 /**
@@ -46,6 +48,8 @@ export type ChimmyAutopilot = {
   since: string
   byUserId: string
   personality?: NpcDraftPersonalityId
+  formerManagerHistory?: FormerManagerHistory
+  takeoverSeason?: number
   trades?: AutopilotTradeMode
   /** Existing teams may counter; commissioners can switch counters off independently. */
   counterOffers?: boolean
@@ -115,7 +119,7 @@ export function managedForOwner(entry: ManagedLineup, currentOwnerId: string | n
 /** Above this share of the open player pool without a projection, the lineup is left alone. */
 export const MAX_MISSING_PROJECTION_SHARE = 0.25
 
-export function readManagedLineups(settings: unknown): ManagedLineups {
+export function readManagedLineups(settings: unknown, season?: number | null): ManagedLineups {
   const raw = settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[AF_MANAGED_LINEUPS_KEY] : null
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: ManagedLineups = {}
@@ -127,6 +131,12 @@ export function readManagedLineups(settings: unknown): ManagedLineups {
     const ap = o.autopilot && typeof o.autopilot === 'object' ? (o.autopilot as Record<string, unknown>) : null
     if (ap && typeof ap.since === 'string' && typeof ap.byUserId === 'string') {
       entry.autopilot = { style: isAutopilotStyle(ap.style) ? ap.style : DEFAULT_AUTOPILOT_STYLE, since: ap.since, byUserId: ap.byUserId }
+      if (typeof ap.takeoverSeason === 'number' && Number.isInteger(ap.takeoverSeason)) {
+        if (season !== undefined && ap.takeoverSeason !== season) continue
+        entry.autopilot.takeoverSeason = ap.takeoverSeason
+      }
+      const history = readFormerManagerHistory(ap.formerManagerHistory)
+      if (history) entry.autopilot.formerManagerHistory = history
       if (isNpcDraftPersonalityId(ap.personality)) entry.autopilot.personality = ap.personality
       if (isAutopilotTradeMode(ap.trades)) entry.autopilot.trades = ap.trades
       if (typeof ap.counterOffers === 'boolean') entry.autopilot.counterOffers = ap.counterOffers

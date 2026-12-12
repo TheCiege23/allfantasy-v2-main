@@ -40,6 +40,7 @@ function matches(row: Row, where: Row | undefined): boolean {
 function table(rows: Row[]) {
   return {
     rows,
+    create: async ({ data }: { data: Row }) => { const row = { ...data }; rows.push(row); return row },
     findUnique: async ({ where }: { where: Row }) => rows.find((r) => matches(r, where)) ?? null,
     findFirst: async ({ where }: { where?: Row }) => rows.find((r) => matches(r, where)) ?? null,
     findMany: async ({ where }: { where?: Row } = {}) => rows.filter((r) => matches(r, where)),
@@ -77,6 +78,7 @@ function table(rows: Row[]) {
 
 function nativeLeague() {
   const db = {
+    $queryRaw: async () => [],
     league: table([{ id: 'L', platform: 'manual', userId: 'commish' }]),
     appUser: table([
       { id: 'commish', username: 'commish' },
@@ -104,6 +106,9 @@ function nativeLeague() {
     leagueEntrySlot: table([1, 2, 3, 4].map((n) => ({ id: `s${n}`, leagueId: 'L', slotNumber: n, rosterId: `r${n}`, status: n === 1 ? 'FILLED' : 'OPEN' }))),
     redraftLeagueMember: table([{ leagueId: 'L', userId: 'commish', role: 'COMMISSIONER', teamNumber: 1 }]),
     draftSession: table([]),
+    leagueAuditLog: table([]),
+    waiverClaim: table([]),
+    afLeagueTrade: table([]),
     redraftRoster: table([
       { id: 'rr1', leagueId: 'L', seasonId: 'S', ownerId: 'commish', ownerName: 'Commish' },
       ...[2, 3, 4].map((n) => ({ id: `rr${n}`, leagueId: 'L', seasonId: 'S', ownerId: `open-slot-L-${n}`, ownerName: `Open Team ${n}` })),
@@ -321,6 +326,17 @@ describe('assignLeagueSeat — a native seat with no team row (2026-10-01)', () 
 })
 
 describe('releaseLeagueSeat', () => {
+  it('clears the old takeover on a claim so a later vacancy cannot restart it', async () => {
+    const db = nativeLeague()
+    expect((await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'amy' })).ok).toBe(true)
+    expect((await releaseLeagueSeat(db, { leagueId: 'L', rosterId: 'r2' })).ok).toBe(true)
+    db.league.rows[0].settings = { af_managed_lineups: { r2: { since: 'previous', byUserId: 'commish' } }, otherSetting: true }
+    expect((await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'ben' })).ok).toBe(true)
+    expect(db.league.rows[0].settings).toEqual({ otherSetting: true })
+    expect((await releaseLeagueSeat(db, { leagueId: 'L', rosterId: 'r2' })).ok).toBe(true)
+    expect(db.league.rows[0].settings).toEqual({ otherSetting: true })
+  })
+
   it('takes the person out of every record and leaves the seat open for the next join', async () => {
     const db = nativeLeague()
     await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'amy' })
