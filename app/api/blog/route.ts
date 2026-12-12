@@ -5,6 +5,7 @@ import { normalizeToSupportedSport } from "@/lib/sport-scope"
 import { BLOG_CATEGORIES } from "@/lib/automated-blog/types"
 import { requireAdminOrBearer } from "@/lib/adminAuth"
 import { isBlogAdminRequest } from "@/lib/automated-blog/blogAdminGate"
+import { liveArticleWhere } from "@/lib/automated-blog/liveArticles"
 
 const DEFAULT_LIMIT = 50
 
@@ -17,13 +18,12 @@ export async function GET(req: NextRequest) {
     const category = u.searchParams?.get("category") ?? undefined
     const limit = Math.min(Number(u.searchParams?.get("limit")) || DEFAULT_LIMIT, 100)
 
-    const where: Record<string, unknown> = {}
-    // Drafts and scheduled articles are admin-only; everyone else sees published.
-    if (await isBlogAdminRequest(req)) {
-      if (status) where.publishStatus = status
-    } else {
-      where.publishStatus = "published"
-    }
+    // Drafts, and scheduled articles whose time has not come, are admin-only. Everyone else sees what
+    // is live, which includes a scheduled article once its time passes (lib/automated-blog/liveArticles.ts;
+    // a bare `publishStatus: "published"` here kept those hidden forever).
+    const where: Record<string, unknown> = (await isBlogAdminRequest(req))
+      ? status ? { publishStatus: status } : {}
+      : liveArticleWhere()
     if (sport) where.sport = normalizeToSupportedSport(sport)
     if (category && BLOG_CATEGORIES.includes(category as any)) where.category = category
 
