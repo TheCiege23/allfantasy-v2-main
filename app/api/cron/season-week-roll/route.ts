@@ -138,6 +138,13 @@ export async function GET(request: Request) {
       // A refusal is a degraded run, not a dead one: the sweep worked and a
       // league needs a human. Reporting it as success hides exactly the case
       // this job exists to surface.
+      // Name every refused league and the runtime's own code, so a `partial` row says what to fix
+      // (§2d). Until 2026-12-12 the row carried only `RUNTIME_REFUSED: 2`, every hour, for weeks.
+      errors: r.outcomes.flatMap((o) =>
+        o.plan.action === 'hold' && o.plan.reason === 'RUNTIME_REFUSED'
+          ? [`runtime_refused season=${o.seasonId} league=${o.leagueId} sport=${o.sport} week=${o.currentWeek} code=${o.plan.detail ?? 'unknown'}${o.applied && !o.applied.ok ? `: ${o.applied.message}` : ''}`]
+          : [],
+      ).slice(0, 10),
       status: r.failed > 0 || (r.nbaCampusCarryover && typeof r.nbaCampusCarryover === 'object' && 'error' in r.nbaCampusCarryover) ||
         (r.collegeProSheets != null && ('error' in r.collegeProSheets || r.collegeProSheets.failed > 0)) ? 'partial' : 'success',
       metadata: {
@@ -156,6 +163,11 @@ export async function GET(request: Request) {
         // A dynasty season waiting in `setup` is outside `considered`; without this a stalled one is invisible.
         dynastyKickoff: summarizeDynastyKickoff(r.dynastyKickoff ?? []),
         rookieDraftsOpened: (r.rookieDraftsOpened ?? []).filter((o) => o.action === 'opened').length,
+        // The permanent coverage gaps, by league, so they can be fixed rather than counted.
+        formatNotSupported: r.outcomes
+          .filter((o) => o.plan.action === 'hold' && o.plan.reason === 'FORMAT_NOT_SUPPORTED')
+          .slice(0, 10)
+          .map((o) => ({ leagueId: o.leagueId, sport: o.sport, detail: o.plan.action === 'hold' ? o.plan.detail ?? null : null })),
         holdReasons: r.outcomes.reduce<Record<string, number>>((acc, o) => {
           if (o.plan.action === 'hold') acc[o.plan.reason] = (acc[o.plan.reason] ?? 0) + 1
           return acc
