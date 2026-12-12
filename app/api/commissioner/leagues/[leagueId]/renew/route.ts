@@ -645,10 +645,17 @@ export async function POST(
   }
   if (keepSalaryCapFormat) {
     const { applySalaryCapRenewal } = await import('@/lib/salary-cap/SalaryCapOffseasonCalendar')
-    await prisma.$transaction(async tx => {
-      await applySalaryCapRenewal(tx, leagueId, currentSeason, nextSeason)
+    const capRenewal = await prisma.$transaction(async tx => {
+      const summary = await applySalaryCapRenewal(tx, leagueId, currentSeason, nextSeason)
       await tx.league.update(seasonUpdate)
+      return summary
     }, { isolationLevel: 'Serializable', timeout: 60_000 })
+    // After the commit: each manager hears what expired, what rollover added and what is in its final
+    // season, then the new year's over-the-cap check. Best-effort; the renewal has already happened.
+    if (capRenewal) {
+      const { notifySalaryCapRenewal } = await import('@/lib/salary-cap/capNotifications')
+      await notifySalaryCapRenewal(capRenewal).catch((error) => console.warn('[renew] salary cap notifications failed', error))
+    }
   } else {
     await prisma.league.update(seasonUpdate)
   }

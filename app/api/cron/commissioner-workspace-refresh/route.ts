@@ -12,6 +12,7 @@ import { runScheduledAiCommissionerAlerts } from '@/lib/ai-commissioner/schedule
 import { runLeagueHealthAlerts } from '@/lib/league-health/healthAlerts'
 import { scanImportedLeaguesForTanking } from '@/lib/integrity/scanImportedTanking'
 import { runWeeklyCommishDigests } from '@/lib/commissioner-workspace/weeklyDigest'
+import { runSalaryCapNotificationSweep } from '@/lib/salary-cap/capNotifications'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -168,6 +169,16 @@ export async function GET(request: Request) {
         return { discovered: 0, checked: 0, alerted: 0, skipped: 0, failed: 1 }
       })
       /*
+       * Salary Cap notifications (lib/salary-cap/capNotifications.ts, audit 2026-12): each cap league's
+       * managers hear when their team goes over the cap or back under, and once the season is over,
+       * which contracts end while there is still time to tag or extend them. Changes only, so a daily
+       * run never repeats itself.
+       */
+      const salaryCap = await runSalaryCapNotificationSweep({ leagueId }).catch((e) => {
+        console.error('[cron-commissioner] salary cap notifications failed:', toErrorMessage(e))
+        return { leagues: 0, overCap: 0, cleared: 0, expiring: 0, closing: 0, failed: 1 }
+      })
+      /*
        * The weekly commissioner digest (lib/commissioner-workspace/weeklyDigest.ts): Tuesday, with
        * Wednesday as catch-up; a no-op the other five days. LAST on purpose, so it counts the cases
        * the tanking scan above has just opened.
@@ -176,7 +187,7 @@ export async function GET(request: Request) {
         console.error('[cron-commissioner] weekly digest failed:', toErrorMessage(e))
         return { day: true, weekKey: '', candidates: 0, sent: 0, quiet: 0, alreadySent: 0, failed: 1 }
       })
-      return { ...workspace, reports, recipes, recapDrafts, aiAlerts, importedTanking, healthAlerts, digest }
+      return { ...workspace, reports, recipes, recapDrafts, aiAlerts, importedTanking, healthAlerts, salaryCap, digest }
     },
     (r) => ({
       rowsRead: r.discovered,
@@ -212,6 +223,10 @@ export async function GET(request: Request) {
         healthAlertsChecked: r.healthAlerts.checked,
         healthAlertsSent: r.healthAlerts.alerted,
         healthAlertsFailed: r.healthAlerts.failed,
+        salaryCapLeagues: r.salaryCap.leagues,
+        salaryCapOverCap: r.salaryCap.overCap,
+        salaryCapExpiring: r.salaryCap.expiring,
+        salaryCapFailed: r.salaryCap.failed,
         digestDay: r.digest.day,
         digestSent: r.digest.sent,
         digestQuiet: r.digest.quiet,
