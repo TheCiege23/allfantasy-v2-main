@@ -61,7 +61,6 @@ const signinPageSource = fs.readFileSync(path.join(process.cwd(), "app", "signin
 const authPageShellSource = fs.readFileSync(path.join(process.cwd(), "components", "auth", "AuthPageShell.tsx"), "utf8")
 // The live auth surface on both /login and /signup since the AuthV4 cutover.
 const authV4Source = fs.readFileSync(path.join(process.cwd(), "components", "core-app", "screens", "AuthV4.tsx"), "utf8")
-const clientOnlyAuthPageSource = fs.readFileSync(path.join(process.cwd(), "components", "auth", "ClientOnlyAuthPage.tsx"), "utf8")
 const authRouteGlobalChromeSource = fs.readFileSync(path.join(process.cwd(), "components", "auth", "AuthRouteGlobalChrome.tsx"), "utf8")
 const safeGlobalChromeSource = fs.readFileSync(path.join(process.cwd(), "components", "shell", "SafeGlobalChrome.tsx"), "utf8")
 const globalAppShellSource = fs.readFileSync(path.join(process.cwd(), "components", "shared", "GlobalAppShell.tsx"), "utf8")
@@ -511,53 +510,29 @@ describe("root language provider layout", () => {
     expect(signupPageSource).toContain("<AuthPageShell>")
   })
 
-  it("renders auth content as client-only islands", () => {
+  it("server-renders the auth form, with no client-only boundary", () => {
     /*
-     * ⚠ RENAMED FROM "...with ssr:false dynamic imports", BECAUSE THE MECHANISM
-     * CHANGED AND THE REQUIREMENT DID NOT. Both pages used to reach their form
-     * through `dynamic(() => import("./LoginContent"), { ssr: false })`; since
-     * the AuthV4 cutover they import <AuthV4> directly and get the client-only
-     * boundary from <ClientOnlyAuthPage> instead. Asserting `next/dynamic` was
-     * asserting the old plumbing, so it failed on a page that still satisfies
-     * the rule perfectly.
-     *
-     * What must stay true is that no auth FORM is server-rendered — that is
-     * what stopped a real hydration crash on these routes. So the boundary is
-     * asserted directly, including that ClientOnlyAuthPage still defers (it
-     * renders a boot shell until a mount effect flips it), because a component
-     * of that name that forgot to defer would satisfy a name-only check.
+     * ⚠ THIS USED TO ASSERT THE OPPOSITE. Both pages wrapped the form in <ClientOnlyAuthPage>, so the
+     * whole server response was a "Loading…" shell and the form appeared only after every script ran
+     * (a 6.2 s LCP on a phone, 2026-12-11). The boundary was added for a hydration crash whose cause —
+     * chrome gated on an `x-af-pathname` header Railway strips — SafeGlobalChrome now handles with
+     * usePathname. The form is server-rendered; __tests__/auth/auth-form-hydrates-cleanly.test.tsx
+     * renders it on the server and hydrates it, and fails on any mismatch.
      */
     for (const [file, source] of [
       ["app/login/page.tsx", loginPageSource],
       ["app/signup/page.tsx", signupPageSource],
     ] as const) {
-      expect(source, `${file} must wrap its auth form in the client-only boundary`).toContain(
-        "<ClientOnlyAuthPage>"
-      )
-      const boundaryAt = source.indexOf("<ClientOnlyAuthPage>")
-      const formAt = source.indexOf("<AuthV4")
-      expect(formAt, `${file} should render the AuthV4 form`).toBeGreaterThan(-1)
-      expect(formAt, `${file} must render the form INSIDE the boundary`).toBeGreaterThan(boundaryAt)
+      expect(source, `${file} should render the AuthV4 form`).toContain("<AuthV4")
+      expect(source, `${file} must not hide the form behind a client-only boundary`).not.toContain("<ClientOnlyAuthPage")
     }
-
-    expect(clientOnlyAuthPageSource).toContain('"use client"')
-    expect(clientOnlyAuthPageSource).toMatch(/useState\s*\(\s*false\s*\)/)
-    expect(clientOnlyAuthPageSource).toMatch(/if\s*\(\s*!\s*mounted\s*\)/)
   })
 
-  it("keeps ClientOnlyAuthPage provider-free and global-chrome-free", () => {
-    expect(clientOnlyAuthPageSource).toContain('"use client"')
-    expect(clientOnlyAuthPageSource).not.toContain("AppProviders")
-    expect(clientOnlyAuthPageSource).not.toContain("GlobalShellClient")
-    expect(clientOnlyAuthPageSource).not.toContain("useSession")
-    expect(clientOnlyAuthPageSource).not.toContain("useLanguage")
-    expect(clientOnlyAuthPageSource).not.toContain("usePathname")
-    expect(clientOnlyAuthPageSource).not.toContain("ServiceWorkerRegistration")
-    expect(clientOnlyAuthPageSource).not.toContain("AuthRouteGlobalChrome")
-    expect(clientOnlyAuthPageSource).not.toContain("ModeToggle")
-    expect(clientOnlyAuthPageSource).not.toContain("LanguageToggle")
-    expect(clientOnlyAuthPageSource).not.toContain("document.")
-    expect(clientOnlyAuthPageSource).not.toContain("window.")
+  it("decides provider buttons from the public flags, which the server and the browser both see", () => {
+    const authV4 = fs.readFileSync(path.join(process.cwd(), "components", "core-app", "screens", "AuthV4.tsx"), "utf8")
+    // Every provider check in the server-rendered form goes through providerShown (publicOnly).
+    expect(authV4).toMatch(/isSocialProviderEnabled\(id, \{ publicOnly: true \}\)/)
+    expect(authV4.match(/isSocialProviderEnabled\(/g)?.length).toBe(1)
   })
 
   it("keeps auth pages free of global chrome, toggles, and PWA install imports", () => {

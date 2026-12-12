@@ -259,6 +259,16 @@ function trackSignupMethod(method: SocialProvider | 'email' | 'phone'): void {
  */
 const LEAD_PROVIDERS: readonly SocialProvider[] = ['google', 'apple']
 
+/*
+ * 🛑 PUBLIC FLAGS ONLY, BECAUSE THIS FORM IS SERVER-RENDERED (2026-12-11). The server can see the
+ * providers' secret credentials and the browser cannot, so the full check drew a button on the
+ * server that the browser then removed — a hydration mismatch. The browser's answer is the one
+ * visitors always saw (the form used to render in the browser only), so it is the one both use.
+ */
+function providerShown(id: SocialProvider): boolean {
+  return isSocialProviderEnabled(id, { publicOnly: true })
+}
+
 function OAuthGrid({
   callbackUrl,
   lead = false,
@@ -274,7 +284,7 @@ function OAuthGrid({
   const copy = messagesFor(authOptionsMessages, useAuthLanguage())
 
   function providerButton(p: { id: SocialProvider; label: string }, fullLabel: boolean) {
-    const enabled = isSocialProviderEnabled(p.id)
+    const enabled = providerShown(p.id)
     const busy = pending === p.id
     const continueLabel = copy.continueWith(p.label)
     return (
@@ -307,7 +317,7 @@ function OAuthGrid({
   }
 
   /* Leading the page, a "soon" tile is clutter between the visitor and the form. */
-  const working = PROVIDERS.filter((p) => isSocialProviderEnabled(p.id))
+  const working = PROVIDERS.filter((p) => providerShown(p.id))
   const signin = lead === 'signin'
   // Nothing working on sign-in: no buttons, and no "Or use your email" over nothing.
   if (signin && working.length === 0) return null
@@ -1104,7 +1114,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
    * Google sign-ups confirmed their email 32 of 32, email sign-ups 33 of 71 (the measurement
    * beside OAuthGrid). With no working provider (a local build) it is simply open.
    */
-  const [emailOpen, setEmailOpen] = useState(() => !PROVIDERS.some((p) => isSocialProviderEnabled(p.id)))
+  const [emailOpen, setEmailOpen] = useState(() => !PROVIDERS.some((p) => providerShown(p.id)))
   const [error, setError] = useState<string | null>(null)
   /*
    * Which field the error is about (UX audit, 2026-12-04). It used to be one box above Create account,
