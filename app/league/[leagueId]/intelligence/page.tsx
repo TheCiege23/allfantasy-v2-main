@@ -90,6 +90,7 @@ export default async function LeagueIntelligencePage({ params }: PageProps) {
           status: true,
           lifecycleState: true,
           leagueType: true,
+          leagueVariant: true,
           isDynasty: true,
           scoring: true,
           settings: true,

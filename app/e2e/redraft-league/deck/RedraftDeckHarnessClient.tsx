@@ -130,7 +130,9 @@ export default function RedraftDeckHarnessClient(props: Props) {
             : tab === 'legacy'
               ? scroll(<LegacyHome league={league} leagueId={league.id} />)
               : tab === 'commissioner'
-                ? scroll(<NativeLeagueHealth league={league} leagueId={league.id} onOpenTab={setActiveTab} />)
+                // Inside `.af-lsh`, as every real mount is (the Settings hub view, the /core Commissioner Hub): it carries
+                // the card's colours and is the container its narrow layout queries. Without it the score drew black.
+                ? scroll(<div className="af-lsh"><NativeLeagueHealth league={league} leagueId={league.id} onOpenTab={setActiveTab} /></div>)
                 : <p className="nl-eyebrow" style={{ padding: 24 }}>Harness: “{activeTab}” is not part of this deck fixture.</p>}
       </div>
     </NativeLeagueWorkspace>

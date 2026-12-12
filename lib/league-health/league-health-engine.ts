@@ -61,6 +61,8 @@ export const LeagueHealthInputSchema = z.object({
    * claims is then the rule: claims leave the activity score, and FAAB is not a fairness question. Absent = waivers on.
    */
   waiversDisabled: z.boolean().optional(),
+  /** Pirate leagues: teams that made their own Pirate move in the window. Absent = not a Pirate league. */
+  pirateActiveTeams: z.number().nonnegative().nullable().optional(),
   // Settings quality
   playoffTeams: z.number().default(6),
   waiverType: z.string().default('FAAB'),
@@ -168,6 +170,7 @@ function computeEngagement(input: LeagueHealthInput): number {
     totalWaiverClaims: input.waiversDisabled ? null : input.totalWaiverClaims,
     chatMessageCount: input.chatMessageCount,
     lineupSubmissionRate: input.lineupSubmissionRate,
+    pirateActiveTeams: input.pirateActiveTeams ?? null,
   })
 }
 

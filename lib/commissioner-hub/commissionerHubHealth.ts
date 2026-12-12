@@ -15,6 +15,7 @@ import { readRequiredStarterCount } from '@/lib/commissioner-hub/requiredStarter
 import { getCanonicalNflDataCoverage } from '@/lib/nfl-data-foundation/nflDataCoverage'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { loadOwnerLastActions, type OwnerActionRoster } from '@/lib/commissioner-hub/ownerLastAction'
+import { isPirateLeague } from '@/lib/pirate/rules'
 // From the module rather than the behavioral barrel: the barrel re-exports the whole
 // subsystem and this file needs exactly one provider from it.
 import { realDataProvider } from '@/lib/decision-os/behavioral/api/real-data-provider'
@@ -73,6 +74,8 @@ export type CommissionerLeagueHealthMetrics = {
   lineupSubmissionRate: number | null
   projectionCoveragePct: number
   lowConfidenceProjectionStarters: number
+  /** Pirate leagues: teams that made their own Pirate move in the last 7 days. Null for every other league, or unread. */
+  pirateActiveTeams: number | null
 }
 
 export type CommissionerLeagueHealthSnapshot = {
@@ -271,6 +274,8 @@ export type CommissionerHealthBuildInput = {
     chatMessagesLast7Days: number
     commissionerActions: number
     openAiAlerts: number
+    /** Pirate leagues: teams with their own Pirate move in the window. Absent = unread, which is not zero. */
+    pirateActiveTeams: number
   }>
 }
 
@@ -669,6 +674,14 @@ export function buildCommissionerHealthSnapshot(
    * passed them in, so a league with five open collusion complaints scored as perfectly fair.
    */
   const disputes = disputeHealthSignals(readDisputes(league.settings), now)
+  /*
+   * ⚠ PIRATE MOVES ARE ACTIVITY (2026-12 audit). Protections and steals live in redraftLeagueTransaction, not the
+   * trade or claim tables, so a Pirate league whose only activity was steals scored as dormant. Counted only in
+   * season, and only when the read succeeded: an unread count leaves the term out rather than scoring it zero.
+   */
+  const pirateActiveTeams = isPirateLeague(league) && rules.inSeason && counts.pirateActiveTeams != null
+    ? Math.min(liveTeamCount, positiveInt(counts.pirateActiveTeams, 0))
+    : null
 
   const healthInput = {
     sport: String(league.sport ?? 'NFL'),
@@ -695,6 +708,7 @@ export function buildCommissionerHealthSnapshot(
     unresolvedDisputes: disputes.unresolvedDisputes,
     collusionComplaints: disputes.collusionComplaints,
     departureSignals: disputes.departureSignals,
+    pirateActiveTeams,
     playoffTeams: positiveInt(league.playoffTeams, Math.ceil(teamCount / 2)),
     waiverType: String(league.waiverType ?? settings.waiverType ?? settings.waiver_type ?? 'rolling'),
     tradeReviewProcess,
@@ -718,6 +732,7 @@ export function buildCommissionerHealthSnapshot(
     lineupSubmissionRate,
     projectionCoveragePct,
     lowConfidenceProjectionStarters: projectionSignals.lowConfidence,
+    pirateActiveTeams,
   }
 
   const source = input.source ?? 'database'
@@ -1028,11 +1043,36 @@ export type CommissionerHealthCounts = {
   chatMessagesLast7Days: number
   commissionerActions: number
   openAiAlerts: number
+  /** Teams with their own Pirate move in the window; absent when the read failed. Only Pirate leagues use it. */
+  pirateActiveTeams?: number
 }
 
 export const EMPTY_HEALTH_COUNTS: CommissionerHealthCounts = {
   tradeActivity: 0, pendingTrades: 0, waiverActivity: 0, pendingWaiverClaims: 0,
   chatMessagesLast7Days: 0, commissionerActions: 0, openAiAlerts: 0,
+}
+
+/** The rows a manager writes by their own hand in a Pirate league (lib/pirate/service.ts). Steals moved by the system are not. */
+const PIRATE_MANAGER_TYPES = ['pirate_manager_action', 'pirate_ranked_claim']
+
+/** leagueId -> teams with a Pirate move since `since`. Null when the read failed, so no league is scored on a guess. */
+async function loadPirateActiveTeams(leagueIds: string[], since: Date): Promise<Map<string, number> | null> {
+  const model = asRecord((prisma as any).redraftLeagueTransaction)
+  if (typeof model.groupBy !== 'function') return null
+  try {
+    const rows = await model.groupBy({
+      by: ['leagueId', 'rosterId'],
+      where: { leagueId: { in: leagueIds }, type: { in: PIRATE_MANAGER_TYPES }, createdAt: { gte: since } },
+    })
+    const out = new Map<string, number>()
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const leagueId = String(asRecord(row).leagueId ?? '')
+      if (leagueId) out.set(leagueId, (out.get(leagueId) ?? 0) + 1)
+    }
+    return out
+  } catch {
+    return null
+  }
 }
 
 /** Trade statuses still waiting on someone: the other manager, the commissioner, or a league vote. */
@@ -1061,7 +1101,7 @@ export async function loadCommissionerHealthCounts(
     redraftPendingTrades, afPendingTrades,
     redraftClaims, wireClaims,
     redraftPendingClaims, wirePendingClaims,
-    chat, commissionerActions, openAiAlerts, imported,
+    chat, commissionerActions, openAiAlerts, imported, pirateTeams,
   ] = await Promise.all([
     safeGroupCount((prisma as any).redraftTradeProposal, { ...inLeagues, createdAt: { gte: since } }),
     safeGroupCount((prisma as any).redraftLeagueTrade, { ...inLeagues, createdAt: { gte: since } }),
@@ -1076,6 +1116,7 @@ export async function loadCommissionerHealthCounts(
     safeGroupCount((prisma as any).leagueAuditLog, { ...inLeagues, createdAt: { gte: since } }),
     safeGroupCount((prisma as any).aiCommissionerAlert, { ...inLeagues, status: 'open' }),
     loadImportedActivityByLeague(leagueIds, since),
+    loadPirateActiveTeams(leagueIds, since),
   ])
   const out = new Map<string, CommissionerHealthCounts>()
   for (const id of leagueIds) {
@@ -1087,6 +1128,7 @@ export async function loadCommissionerHealthCounts(
       chatMessagesLast7Days: countMapValue(chat, id),
       commissionerActions: countMapValue(commissionerActions, id),
       openAiAlerts: countMapValue(openAiAlerts, id),
+      ...(pirateTeams ? { pirateActiveTeams: pirateTeams.get(id) ?? 0 } : {}),
     })
   }
   return out
