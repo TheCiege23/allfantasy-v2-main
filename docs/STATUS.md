@@ -237,6 +237,18 @@ drop them from sync.** The duplicate row-per-league is worth folding into the §
   are native (none imported). Fix the two once the next run names them.
 - Not started: adp-refresh, af-market-values, survivor feed retries, 0-row jobs, partial-without-error jobs.
 
+### §2a.1 Orphan sync rows: dropped (approved 2026-12-12)
+
+The 16 `league_sync_state` rows with synthetic ids (`commissioner-story-private-…`,
+`commissioner-private-pattern-…`, `commissioner-private-provider-roto-…`, `yahoo-private-…`;
+13 sleeper, 1 fantrax, 2 yahoo, all created 2026-12-08/09) were deleted. Before deleting, each was
+checked to have no row in `leagues`, `LeagueBinding` or `league_seasons`. The 4 real leagues that
+never synced (2 with no stored credentials, 2 gone at Sleeper) were kept. Nothing in the repo or on
+`origin/main` builds these ids, so they most likely came from a one-off test run against production,
+not a recurring job. Re-check with:
+`SELECT count(*) FROM league_sync_state WHERE "externalLeagueId" ~ '^(commissioner-story-private-|commissioner-private-pattern-|commissioner-private-provider-roto-|yahoo-private-)'`
+(0 right after the delete).
+
 ### §5 SEO (part) and §7 Security (part)
 
 - **§5.1 Scheduled blog posts:** already fixed on the read side. `lib/automated-blog/liveArticles.ts`
