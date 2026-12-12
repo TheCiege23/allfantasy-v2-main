@@ -1,17 +1,25 @@
 "use client"
 
 import { Suspense, useEffect, useState } from "react"
+import dynamic from "next/dynamic"
 import { usePathname } from "next/navigation"
 import Script from "next/script"
 import { AuthRouteGlobalChrome } from "@/components/auth/AuthRouteGlobalChrome"
-import AgeConfirmationPrompt from "@/components/legal/AgeConfirmationPrompt"
-import { OfflineLineupSync } from "@/components/pwa/OfflineLineupSync"
-import { NewVersionReload } from "@/components/shell/NewVersionReload"
 import { RouterCacheFreshness } from "@/components/shell/RouterCacheFreshness"
-import { CareerWidgetSync } from "@/components/platform/CareerWidgetSync"
 import { shouldRegisterServiceWorker } from "@/lib/pwa/shouldRegisterServiceWorker"
 import { initPWA } from "@/lib/pwa"
 import { isInIosAppClient } from "@/lib/platform/iosApp"
+
+/*
+ * ⚡ LOADED AFTER HYDRATION. These draw nothing on the first paint (a prompt or banner appears only
+ * later, if at all), and as static imports they were in the first JavaScript of every page.
+ * `ssr: false` keeps the server and first client render identical: both draw nothing.
+ * See components/shell/LazyGlobalWidgets.tsx.
+ */
+const AgeConfirmationPrompt = dynamic(() => import("@/components/legal/AgeConfirmationPrompt"), { ssr: false })
+const OfflineLineupSync = dynamic(() => import("@/components/pwa/OfflineLineupSync").then((m) => m.OfflineLineupSync), { ssr: false })
+const NewVersionReload = dynamic(() => import("@/components/shell/NewVersionReload").then((m) => m.NewVersionReload), { ssr: false })
+const CareerWidgetSync = dynamic(() => import("@/components/platform/CareerWidgetSync").then((m) => m.CareerWidgetSync), { ssr: false })
 
 const AUTH_ROUTE_PREFIXES = ["/login", "/signup", "/signin", "/auth"]
 
@@ -189,7 +197,9 @@ function FacebookSdkScript({ appId }: { appId: string }) {
   return (
     <Script
       src={`https://connect.facebook.net/en_US/sdk.js#xfbml=1&version=v25.0&appId=${appId}`}
-      strategy="afterInteractive"
+      // After the page has loaded, not as it becomes interactive: the SDK is a large third-party
+      // script nothing on the first screen needs, and running it during load is blocking time.
+      strategy="lazyOnload"
       crossOrigin="anonymous"
     />
   )

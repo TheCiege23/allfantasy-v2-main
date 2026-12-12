@@ -1,16 +1,23 @@
 "use client"
 
 import { usePathname } from "next/navigation"
+import dynamic from "next/dynamic"
 import { Toaster } from "sonner"
 import { BackToTop } from "@/components/BackToTop"
-import SyncProfilePreferences from "@/components/auth/SyncProfilePreferences"
-import SessionIdleMonitor from "@/components/auth/SessionIdleMonitor"
 import { ErrorTrackingInit } from "@/components/error-handling/ErrorTrackingInit"
-import WebVitalsTracker from "@/components/performance/WebVitalsTracker"
-import ServiceWorkerRegistration from "@/components/pwa/ServiceWorkerRegistration"
-import { ReferralTracker } from "@/components/referral/ReferralTracker"
-import { TimeEngineClientSync } from "@/components/time/TimeEngineClientSync"
 import { GlobalModeToggle } from "@/components/theme/GlobalModeToggle"
+
+/*
+ * ⚡ LOADED AFTER HYDRATION: none of these draws anything on the first paint, and as static imports
+ * they were in the first JavaScript of every page. ErrorTrackingInit stays static so errors during
+ * load are still caught. See components/shell/LazyGlobalWidgets.tsx.
+ */
+const SyncProfilePreferences = dynamic(() => import("@/components/auth/SyncProfilePreferences"), { ssr: false })
+const SessionIdleMonitor = dynamic(() => import("@/components/auth/SessionIdleMonitor"), { ssr: false })
+const WebVitalsTracker = dynamic(() => import("@/components/performance/WebVitalsTracker"), { ssr: false })
+const ServiceWorkerRegistration = dynamic(() => import("@/components/pwa/ServiceWorkerRegistration"), { ssr: false })
+const ReferralTracker = dynamic(() => import("@/components/referral/ReferralTracker").then((m) => m.ReferralTracker), { ssr: false })
+const TimeEngineClientSync = dynamic(() => import("@/components/time/TimeEngineClientSync").then((m) => m.TimeEngineClientSync), { ssr: false })
 
 const AUTH_ROUTE_PREFIXES = ["/login", "/signup", "/signin", "/auth"]
 
