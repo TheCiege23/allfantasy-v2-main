@@ -40,19 +40,32 @@ function isSuspensionOverridden(provider: SocialProvider): boolean {
   return false
 }
 
-export function isSocialProviderEnabled(provider: SocialProvider): boolean {
+export type SocialProviderCheckOptions = {
+  /**
+   * Answer from the public `NEXT_PUBLIC_ENABLE_*` flags alone, ignoring server-only credentials.
+   *
+   * 🛑 A COMPONENT THAT IS SERVER-RENDERED AND THEN HYDRATED MUST PASS THIS. The server can see
+   * `GOOGLE_CLIENT_ID`, `APPLE_*`, `DISCORD_*` and the rest; the browser cannot. Without it the
+   * server draws a provider button the browser then removes, which is a hydration mismatch — and
+   * it is the same answer the browser alone always gave, so nothing a visitor sees changes.
+   */
+  publicOnly?: boolean
+}
+
+export function isSocialProviderEnabled(provider: SocialProvider, options: SocialProviderCheckOptions = {}): boolean {
   if (MANUALLY_SUSPENDED_PROVIDERS.has(provider) && !isSuspensionOverridden(provider)) return false
+  const serverCredentials = options.publicOnly !== true
 
   if (provider === 'google') {
     // Accept either the explicit public flag OR (server-side) the presence of credentials.
     // On the client, GOOGLE_CLIENT_ID is not exposed, so the flag is the only signal.
     return (
       process.env.NEXT_PUBLIC_ENABLE_GOOGLE_AUTH === 'true' ||
-      !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
+      (serverCredentials && !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET))
     )
   }
   if (provider === 'spotify') {
-    return !!(process.env.NEXT_PUBLIC_ENABLE_SPOTIFY_AUTH === 'true' || (process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET))
+    return !!(process.env.NEXT_PUBLIC_ENABLE_SPOTIFY_AUTH === 'true' || (serverCredentials && process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET))
   }
   if (provider === 'apple') {
     // Same shape as google/spotify/facebook — lib/auth.ts only registers
@@ -62,7 +75,7 @@ export function isSocialProviderEnabled(provider: SocialProvider): boolean {
     // actually registered the provider (and signIn('apple') then errors).
     return (
       process.env.NEXT_PUBLIC_ENABLE_APPLE_AUTH === 'true' ||
-      hasAppleSignInCredentials()
+      (serverCredentials && hasAppleSignInCredentials())
     )
   }
   if (provider === 'facebook') {
@@ -70,7 +83,7 @@ export function isSocialProviderEnabled(provider: SocialProvider): boolean {
     // (Currently unreachable while 'facebook' is in MANUALLY_SUSPENDED_PROVIDERS above.)
     return (
       process.env.NEXT_PUBLIC_ENABLE_FACEBOOK_AUTH === 'true' ||
-      !!(process.env.FACEBOOK_CLIENT_ID && process.env.FACEBOOK_CLIENT_SECRET)
+      (serverCredentials && !!(process.env.FACEBOOK_CLIENT_ID && process.env.FACEBOOK_CLIENT_SECRET))
     )
   }
   if (provider === 'x') {
@@ -88,7 +101,7 @@ export function isSocialProviderEnabled(provider: SocialProvider): boolean {
     // explicit public flag is required there; same shape as google/spotify/facebook.
     return (
       process.env.NEXT_PUBLIC_ENABLE_DISCORD_AUTH === 'true' ||
-      !!(process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET)
+      (serverCredentials && !!(process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET))
     )
   }
   return false

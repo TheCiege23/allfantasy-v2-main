@@ -1,5 +1,4 @@
 import { AuthPageShell } from "@/components/auth/AuthPageShell";
-import { ClientOnlyAuthPage } from "@/components/auth/ClientOnlyAuthPage";
 import { AuthV4 } from "@/components/core-app/screens/AuthV4";
 
 
@@ -17,8 +16,16 @@ export const dynamic = "force-dynamic";
  * account is created and auto-signed-in, a wrong password returns the shared
  * message, and a correct one lands on /dashboard.
  *
- * The shells (AuthPageShell / ClientOnlyAuthPage) are kept because they carry the
- * page chrome and the client-only boundary. One-line rollback: restore the
+ * AuthPageShell carries the page chrome.
+ *
+ * ⚡ THE FORM IS SERVER-RENDERED (2026-12-11). It sat inside ClientOnlyAuthPage, so the whole
+ * server response was a "Loading…" shell and the form appeared only after every script had
+ * downloaded and run: a 6.2 s LCP on a phone (PageSpeed, mobile). That boundary was added for a
+ * hydration crash whose cause — chrome gated on an `x-af-pathname` header Railway strips — is fixed
+ * in SafeGlobalChrome (usePathname). The one real server/browser difference left inside the form,
+ * provider buttons decided from server-only credentials, now uses the public flags on both sides
+ * (AuthV4 `providerShown`). __tests__/auth/auth-form-hydrates-cleanly.test.tsx renders the form on
+ * the server and hydrates it, and fails on any mismatch. One-line rollback: restore the
  * LoginContent import and element.
  *
  * ⚠ THIS COMMENT LIVES ABOVE THE COMPONENT, NOT INSIDE THE JSX, AND MUST STAY
@@ -31,10 +38,8 @@ export const dynamic = "force-dynamic";
  */
 export default function LoginPage() {
   return (
-    <ClientOnlyAuthPage>
-      <AuthPageShell>
-        <AuthV4 mode="signin" />
-      </AuthPageShell>
-    </ClientOnlyAuthPage>
+    <AuthPageShell>
+      <AuthV4 mode="signin" />
+    </AuthPageShell>
   );
 }
