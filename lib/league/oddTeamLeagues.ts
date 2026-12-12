@@ -12,11 +12,18 @@
  * different odd size) is gated. Keeper odd sizes (5–19) were already gated; even sizes stay free.
  */
 
-/** League types whose odd sizes are an AF Commissioner option. */
-const ODD_TEAM_COUNT_GATED_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'keeper'])
+/**
+ * League types whose odd sizes are an AF Commissioner option. Pirate since 2026-12-11 (audit fix plan):
+ * odd sizes were not offered at all before, so gating them restricts nothing anyone had.
+ */
+const ODD_TEAM_COUNT_GATED_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'keeper', 'pirate'])
 
-/** League types where an odd size turns league median on by default. */
-export const ODD_TEAM_MEDIAN_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'keeper'])
+/**
+ * League types where an odd size turns league median on by default, and that may use the extra matchup.
+ * In a Pirate league neither one opens a claim: claims come from head-to-head rows only, and the median
+ * game and the extra matchup both live on the leftover team's bye row (`awayRosterId` null).
+ */
+export const ODD_TEAM_MEDIAN_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'keeper', 'pirate'])
 
 /**
  * Keeper sizes for NFL, NBA, NHL and MLB (owner's decision 2026-10-25): every size from 4 to 20. The
@@ -31,9 +38,15 @@ export function isOddTeamCount(teamCount: number | null | undefined): boolean {
   return Number.isInteger(n) && n > 0 && n % 2 === 1
 }
 
-/** True when this size, for this league type, needs AF Commissioner. */
-export function oddTeamCountNeedsAfCommissioner(leagueType: string | null | undefined, teamCount: number): boolean {
-  return isOddTeamCount(teamCount) && ODD_TEAM_COUNT_GATED_LEAGUE_TYPES.has(String(leagueType ?? '').toLowerCase())
+/**
+ * True when this size, for this league type, needs AF Commissioner. A Pirate league built on another
+ * base (Pirate Best Ball) stores that base as its type and `pirate` as its variant, so the variant counts.
+ */
+export function oddTeamCountNeedsAfCommissioner(leagueType: string | null | undefined, teamCount: number, leagueVariant?: string | null): boolean {
+  return isOddTeamCount(teamCount) && (
+    ODD_TEAM_COUNT_GATED_LEAGUE_TYPES.has(String(leagueType ?? '').toLowerCase()) ||
+    String(leagueVariant ?? '').toLowerCase() === 'pirate'
+  )
 }
 
 /** The sizes a commissioner may pick: the gated odd sizes drop out without AF Commissioner. */
@@ -65,9 +78,10 @@ export function defaultMedianGameFor(teamCount: number, explicit: boolean | null
   return isOddTeamCount(teamCount)
 }
 
-/** "redraft" / "keeper" for the upgrade message; anything else reads as plain "league". */
-export function oddTeamGateLeagueWord(leagueType: string | null | undefined): string {
+/** "redraft" / "keeper" / "Pirate" for the upgrade message; anything else reads as plain "league". */
+export function oddTeamGateLeagueWord(leagueType: string | null | undefined, leagueVariant?: string | null): string {
   const lt = String(leagueType ?? '').toLowerCase()
+  if (lt === 'pirate' || String(leagueVariant ?? '').toLowerCase() === 'pirate') return 'Pirate '
   return lt === 'redraft' || lt === 'keeper' ? `${lt} ` : ''
 }
 

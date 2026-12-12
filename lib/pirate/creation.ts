@@ -1,13 +1,20 @@
 import type { LeagueSport } from '@prisma/client'
 
+const sizes = (min: number, max: number) => Array.from({ length: max - min + 1 }, (_, i) => min + i)
+
+/**
+ * Every size in each sport's range. The even ones are free; the odd ones are AF Commissioner
+ * (lib/league/oddTeamLeagues.ts), as for redraft. An odd league has one team without an opponent each
+ * week, and that team neither makes nor loses a claim: `seedPirateClaims` only reads head-to-head rows.
+ */
 export const PIRATE_TEAM_COUNT_OPTIONS: Record<LeagueSport, number[]> = {
-  NFL: [8, 10, 12, 14, 16],
-  NBA: [8, 10, 12, 14],
-  MLB: [10, 12, 14, 16],
-  NHL: [8, 10, 12, 14, 16],
-  NCAAF: [10, 12, 14, 16],
-  NCAAB: [10, 12, 14, 16],
-  SOCCER: [8, 10, 12, 14],
+  NFL: sizes(8, 16),
+  NBA: sizes(8, 14),
+  MLB: sizes(10, 16),
+  NHL: sizes(8, 16),
+  NCAAF: sizes(10, 16),
+  NCAAB: sizes(10, 16),
+  SOCCER: sizes(8, 14),
 }
 export const PIRATE_DEFAULT_TEAM_COUNT: Record<LeagueSport, number> = {
   NFL: 14, NBA: 12, MLB: 14, NHL: 14, NCAAF: 14, NCAAB: 14, SOCCER: 12,

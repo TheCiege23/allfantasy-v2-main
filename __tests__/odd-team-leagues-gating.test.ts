@@ -262,3 +262,68 @@ describe('resizing a league to an odd size before the draft', () => {
     expect(h.resizeMock.mock.calls[0]?.[2]).not.toHaveProperty('medianGame')
   })
 })
+
+describe('odd-team Pirate leagues (audit 2026-12, AF Commissioner like redraft)', () => {
+  it('offers every size in the sport range; the odd ones are locked without the plan', () => {
+    const nfl = getTeamCountOptions('NFL', 'pirate')
+    expect(nfl).toEqual(Array.from({ length: 9 }, (_, i) => i + 8)) // 8–16
+    expect(teamCountOptionsForPlan(nfl, 'pirate', false)).toEqual([8, 10, 12, 14, 16])
+    expect(teamCountOptionsForPlan(nfl, 'pirate', true)).toEqual(nfl)
+    expect(lockedOddTeamCounts(nfl, 'pirate', false)).toEqual([9, 11, 13, 15])
+    expect(oddTeamCountNeedsAfCommissioner('pirate', 13)).toBe(true)
+    expect(oddTeamCountNeedsAfCommissioner('pirate', 12)).toBe(false)
+    // Pirate Best Ball stores its base as the type and Pirate as the variant.
+    expect(oddTeamCountNeedsAfCommissioner('best_ball', 13, 'pirate')).toBe(true)
+    expect(oddTeamCountNeedsAfCommissioner('best_ball', 13)).toBe(false)
+  })
+
+  it.each([9, 11, 13, 15])('a %i-team Pirate league needs AF Commissioner, and is created for a subscriber', async (teams) => {
+    const res = await post(body('pirate', 'NFL', teams))
+    expect(res.status).toBe(403)
+    const json = await res.json()
+    expect(json.errors[0]).toMatchObject({ path: 'teamCount', code: 'ODD_TEAM_COUNT_REQUIRES_AF_COMMISSIONER' })
+    expect(json.errors[0].message).toMatch(new RegExp(`${teams}-team Pirate league`))
+    expect(h.executeMock).not.toHaveBeenCalled()
+    h.hasPlan = true
+    expect(validateCreatePayload(body('pirate', 'NFL', teams)).ok).toBe(true)
+    expect((await post(body('pirate', 'NFL', teams))).status).toBe(200)
+    expect(h.executeMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('an even Pirate league stays free', async () => {
+    expect((await post(body('pirate', 'NFL', 12))).status).toBe(200)
+  })
+
+  describe('resizing', () => {
+    beforeEach(() => {
+      h.prismaMock.league.findUnique.mockResolvedValue({ dynastyConfig: null, settings: {} })
+      h.prismaMock.redraftSeason.findFirst.mockResolvedValue(null)
+      h.prismaMock.redraftPlayoffRound.findFirst.mockResolvedValue(null)
+      h.prismaMock.draftSession.findFirst.mockResolvedValue(null)
+      h.prismaMock.draftSession.findMany.mockResolvedValue([])
+      h.prismaMock.league.update.mockResolvedValue({})
+      h.resizeMock.mockResolvedValue(undefined)
+    })
+
+    it.each([
+      ['Pirate', { leagueType: 'pirate', leagueSize: 12 }],
+      ['Pirate Best Ball', { leagueType: 'best_ball', leagueVariant: 'pirate', leagueSize: 12 }],
+    ])('refuses a %s league resized to 13 without the plan', async (_label, row) => {
+      h.prismaMock.league.findFirst.mockResolvedValue(leagueRow(row))
+      const { executeLeagueSettingsPatch } = await import('@/lib/league/execute-league-settings-patch')
+      const res = await executeLeagueSettingsPatch('app-user-1', { leagueId: 'league-1', leagueSize: 13 })
+      expect(res.status).toBe(403)
+      expect((await res.json()).error).toMatch(/13-team Pirate league/)
+      expect(h.resizeMock).not.toHaveBeenCalled()
+    })
+
+    it('resizes a Pirate league to 13 for a subscriber, and turns league median on', async () => {
+      h.hasPlan = true
+      h.prismaMock.league.findFirst.mockResolvedValue(leagueRow({ leagueType: 'pirate', leagueSize: 12 }))
+      const { executeLeagueSettingsPatch } = await import('@/lib/league/execute-league-settings-patch')
+      const res = await executeLeagueSettingsPatch('app-user-1', { leagueId: 'league-1', leagueSize: 13 })
+      expect(res.status).toBe(200)
+      expect(h.resizeMock.mock.calls[0]?.[2]).toMatchObject({ medianGame: true })
+    })
+  })
+})
