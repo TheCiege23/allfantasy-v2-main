@@ -11,6 +11,7 @@ import { ensureLeagueTeamRows } from './ZombieOwnerStatusService'
 import { parseZombieSettlementSnapshot } from './weeklySettlementSnapshot'
 import { betaCombatDeadline, betaCombatKind, BETA_AMBUSH_LIMIT, INITIAL_WHISPERER_OFFER_HOURS } from './beta2025CombatPolicy'
 import { trustedZombieWeekStart } from './zombieWeekGameStart'
+import { applyVeteranHistory } from './whispererVeteranHistory'
 
 type Tx = Prisma.TransactionClient
 type Candidate = { userId: string; rosterId: string; name: string; veteran: boolean }
@@ -174,7 +175,18 @@ export async function reviewBetaVeterans(leagueId: string, actorId: string, user
   })
 }
 
-/** Independently randomized, durable veteran-first offers. Existing assignments are never redrawn. */
+/**
+ * Independently randomized, durable veteran-first offers. Existing assignments are never redrawn.
+ *
+ * The order is every veteran (in random order), then every other manager (in random order). Until 2026-12-12 the
+ * list held the veterans ONLY whenever there was one, so two veterans declining sent the draw to commissioner
+ * review while the rest of the league was never asked; the 2025 rules fall back to the other managers, and the
+ * Zombie audit (P1 item 12) asked for exactly that. The approved rule that an exhausted draw goes to the
+ * commissioner stands: it now means every manager declined or timed out.
+ *
+ * Veterans are marked from the league's history first (lib/zombie/whispererVeteranHistory.ts) unless the owner
+ * recorded a review, which wins.
+ */
 export async function startBetaWhispererOffers(leagueId: string, override?: { actorId: string; nomineeId: string; reason: string }, draftSeason?: number) {
   const z = await prisma.zombieLeague.findUniqueOrThrow({ where: { leagueId } })
   if (z.sport !== 'NFL' || !['setup', 'registering', 'active', 'in_progress'].includes(z.status)) throw new Error('This is not an available 2025 NFL draw.')
@@ -191,6 +203,8 @@ export async function startBetaWhispererOffers(leagueId: string, override?: { ac
     const id = `whisperer-offer:${live.id}:${live.season}`
     const existing = await tx.zombieRoleWorkflow.findUnique({ where: { id } })
     if (existing && !override) return { workflowId: existing.id, status: existing.status }
+    // A fresh draw: mark veterans from the league's history (the owner's own review, if any, is kept).
+    if (!override) await applyVeteranHistory(tx, live)
     const candidates = await candidatesFor(tx, live)
     if (override) {
       const league = await tx.league.findUniqueOrThrow({ where: { id: leagueId }, select: { userId: true } })
@@ -205,10 +219,10 @@ export async function startBetaWhispererOffers(leagueId: string, override?: { ac
     }
     for (let i = candidates.length - 1; i > 0; i--) { const j = randomInt(i + 1); [candidates[i], candidates[j]] = [candidates[j], candidates[i]] }
     const veterans = candidates.filter(c => c.veteran)
-    const eligible = veterans.length ? veterans : candidates
+    const eligible = [...veterans, ...candidates.filter(c => !c.veteran)]
     const state: State = { policy: 'beta_2025', candidates: eligible, index: 0, offers: [] }
     const row = await tx.zombieRoleWorkflow.create({ data: { id, zombieLeagueId: live.id, kind: 'initial_offer', state: toPrismaJsonInput(state) } })
-    await audit(tx, live, 'whisperer_draw', { workflowId: id, randomizedOrder: candidates.map(c => c.userId), eligibleOrder: eligible.map(c => c.userId), independentOfDraftOrder: true })
+    await audit(tx, live, 'whisperer_draw', { workflowId: id, randomizedOrder: candidates.map(c => c.userId), eligibleOrder: eligible.map(c => c.userId), veteranUserIds: veterans.map(c => c.userId), independentOfDraftOrder: true })
     await offerNext(tx, live, row, state, new Date())
     return { workflowId: id, status: 'pending' }
   })

@@ -170,7 +170,7 @@ function buildSections(
     `${z.whispererCount === 2 ? 'Two teams are' : 'One team is'} secretly (or publicly) designated as ${z.whispererCount === 2 ? 'Whisperers' : 'the Whisperer'} at the start of the season.`,
     infectionLossToWhisperer ? 'The Whisperer infects Survivors it beats when the week settles, and leads the Horde.' : 'The Whisperer leads the Horde; automatic infection on its wins is disabled.',
     'Survivors and Whisperers may trade; Zombies cannot.',
-    z.sport === 'NFL' ? 'Independent randomized veteran-first offers; 24 hours per offer. If there are no veterans, all managers are eligible. Exhausted offers require commissioner review.' : `Selection mode: ${z.whispererSelectionMode ?? 'random'}`,
+    z.sport === 'NFL' ? 'Independent randomized offers, 24 hours each: veterans (managers who finished a prior season here) first, then every other manager. If everyone declines, the commissioner reviews the draw.' : `Selection mode: ${z.whispererSelectionMode ?? 'random'}`,
     ...(isZombiePolicySport(z.sport) ? [`${z.sport.toUpperCase() === 'NFL' ? 'Two seasonal ambushes' : 'Each seasonal ambush'} may remap all unlocked matchups for the current ${z.sport.toUpperCase() === 'SOCCER' ? 'matchweek' : 'week'}. A team locks when any starter begins playing; unchanged locked matchups stay intact.`] : []),
     ...(z.sport === 'NFL' ? [
       'Bashing choices close Wednesday at 9 p.m. Eastern: spare/infect a Survivor or spare/replace the Whisperer. Replacement inherits the remaining seasonal ambushes.',
