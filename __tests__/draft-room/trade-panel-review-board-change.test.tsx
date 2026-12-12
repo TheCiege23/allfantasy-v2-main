@@ -12,6 +12,7 @@ vi.mock('@/components/app/draft-room/LazyDraftImage', () => ({ LazyDraftImage: (
 vi.mock('@/hooks/useEntitlements', () => ({ useEntitlements: () => ({ canUse: () => false }) }))
 
 import { DraftPickTradePanel } from '@/components/app/draft-room/DraftPickTradePanel'
+import { tradeDraftStateFingerprint } from '@/components/app/draft-room/tradeDraftStateFingerprint'
 
 const slotOrder = [
   { slot: 1, rosterId: 'ra', displayName: 'Alpha' },
@@ -116,5 +117,48 @@ describe('Chimmy analyze across a board change', () => {
     releaseReview[0]()
     expect(await screen.findByText(/Counter ideas/i)).toBeTruthy()
     expect(analyze.disabled).toBe(false)
+  })
+
+  /*
+   * The key the draft room actually passes in, built from a live session. Opening the draft room
+   * writes the session (page.tsx sets sportType on every load), which moves `updatedAt` and nothing
+   * on the board. That write used to drop every other manager's in-flight review.
+   */
+  const session = {
+    version: 7,
+    picks: [{ overall: 1 }, { overall: 2 }],
+    tradedPicks: [],
+    updatedAt: '2026-12-12T20:00:00.000Z',
+  }
+  const inventoryCalls = () =>
+    (fetch as unknown as { mock: { calls: Array<[string]> } }).mock.calls.filter(([u]) =>
+      u.endsWith('/trade-builder/inventory'),
+    ).length
+
+  it('a session write that leaves the board alone keeps the in-flight review', async () => {
+    const view = render(renderPanel(tradeDraftStateFingerprint(session, 3)))
+    const analyze = await openReview()
+    const inventoryBefore = inventoryCalls()
+
+    view.rerender(renderPanel(tradeDraftStateFingerprint({ ...session, updatedAt: '2026-12-12T20:00:04.000Z' }, 3)))
+    releaseReview[0]()
+
+    expect(await screen.findByText(/Counter ideas/i)).toBeTruthy()
+    expect(analyze.disabled).toBe(false)
+    expect(inventoryCalls()).toBe(inventoryBefore)
+  })
+
+  it('a real pick still drops the in-flight review and refreshes the panel', async () => {
+    const view = render(renderPanel(tradeDraftStateFingerprint(session, 3)))
+    const analyze = await openReview()
+    const inventoryBefore = inventoryCalls()
+
+    const afterPick = { ...session, version: 8, picks: [...session.picks, { overall: 3 }] }
+    view.rerender(renderPanel(tradeDraftStateFingerprint(afterPick, 4)))
+    releaseReview[0]()
+
+    await waitFor(() => expect(analyze.disabled).toBe(false))
+    expect(screen.queryByText(/Counter ideas/i)).toBeNull()
+    await waitFor(() => expect(inventoryCalls()).toBeGreaterThan(inventoryBefore))
   })
 })
