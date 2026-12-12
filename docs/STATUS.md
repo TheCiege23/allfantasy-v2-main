@@ -89,14 +89,14 @@ Cross-cutting, all confirmed:
 ## 3. Create-a-league bugs (top fix priority)
 
 1. ✔ **Server field errors never reach their field.** `lib/create-league-v2/submit.ts:329` keys each server error by the text before the first dot of its path, so `conceptSetup.totalCap` becomes `conceptSetup`, while the wizard reads `fieldErrors['conceptSetup.totalCap']` (`CreateLeagueWizard.tsx:1935`), `draftDate`, `draftTime`, `timezone`. Server uses `concept`; wizard reads `leagueType`. Only the Review banner shows them.
-2. **Server errors land on a step the user is not on.** Submit runs from Review; errors merge only into Basics/Draft, nothing navigates there, and any edit clears them.
-3. **Dynasty fields sent but never read by the server:** `playoffByeCount`, `taxiAllowNonRookies`, `taxiAllowMoveOutAfterDeadline`, `commissionerAi`, `userAi`, `introVideoUrl` (unconfirmed whether a preset keeps `conceptSetup` whole).
-4. Fields never collected or never sent (`description`, `scoringSource`, rank fields; `tradeReviewMode` always `'commissioner'`).
-5. Devy/C2C playoff/bye numbers are not refitted when team count changes, but the Draft step blocks on them with no control to fix it.
+2. ✔ **Server errors land on a step the user is not on.** Submit runs from Review; errors merge only into Basics/Draft, nothing navigates there, and any edit clears them.
+3. ✔ *No user impact (checked 2026-12-12).* Only `playoffByeCount`, `taxiAllowNonRookies` and `taxiAllowMoveOutAfterDeadline` are actually sent; `commissionerAi`, `userAi` and `introVideoUrl` live in wizard state and are never sent. The server does not keep `conceptSetup` whole for dynasty (it reads named keys). None of these has a control in the wizard, and the server defaults match what is sent (taxi rookies-only: wizard `false`, `League.taxiAllowNonRookies @default(false)`), so no choice is lost. Dead payload, not a dropped setting.
+4. *No user impact.* Same shape: state-only defaults with no wizard control.
+5. ✔ Devy/C2C playoff/bye numbers are not refitted when team count changes, but the Draft step blocks on them with no control to fix it.
 6. ✔ **C2C taxi size ignored:** client sends `taxiSlots` (`submit.ts:152`), server reads `taxiSize` (`createCanonicalLeagueInTransaction.ts:1106`).
 7. **Five create paths are live.** Deprecated `POST /api/league/create` still serves `/startup-dynasty` (toast-only errors), Guilly setup, the mobile `/api/app/leagues` proxy and the zombie universe.
-8. **No default test hits the real create API.** The g30 e2e mocks `POST /api/leagues`; the real-DB specs are env-gated.
-9. Name rule differs: client 3–100 chars, server `min(1)`.
+8. ✔ **No default test hits the real create API.** Now `__tests__/create-league-v2/create-league-db.test.ts`: the wizard's own submit → the real handler → a real Postgres, NFL redraft and dynasty, run by `.github/workflows/create-league-db.yml` on every PR touching create-league code.
+9. ✔ **Name rule.** The real defect was worse than the mismatch: the server checked length *before* trimming, so `"   "` passed and was saved as an empty name (same for `scoringPreset`). Now trimmed first. The minimum stays 1 on purpose: Survivor Guilly setup posts here and only requires a non-empty name, so raising it to the wizard's 3 would start refusing names that work today.
 
 ## 4. Site speed (PageSpeed mobile, 2026-12-11, production)
 
