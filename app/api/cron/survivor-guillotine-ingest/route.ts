@@ -5,6 +5,11 @@ import { ingestSGProviderData } from '@/lib/survivor-guillotine/providerIngestio
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 export const maxDuration = 240
+/** Games still in their grace window and nothing written: the honest status is waiting, not success. */
+function sgWaitingOnly(result: object): boolean {
+  const r = result as { waitingForGames?: unknown[]; written?: number }
+  return Array.isArray(r.waitingForGames) && r.waitingForGames.length > 0 && !(Number(r.written) > 0)
+}
 export async function GET(request: NextRequest) {
   if (!requireCronAuth(request, 'CRON_SECRET')) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (process.env.SG_PROVIDER_INGEST_ENABLED !== 'true') return NextResponse.json({ ok: false, error: 'Live provider ingestion is not enabled' }, { status: 503 })
@@ -20,7 +25,7 @@ export async function GET(request: NextRequest) {
   const run = (selected: 'NFL' | 'NBA') => withSyncJobRun(
     { jobName: `cron-survivor-guillotine-provider-${selected.toLowerCase()}`, trigger: 'cron' },
     () => ingestSGProviderData({ sport: selected, season, week, date }),
-    result => ({ status: result.ok ? 'success' : 'failed', ...(result.ok ? {} : { errors: [('error' in result ? result.error : undefined) ?? 'Provider ingestion failed'] }) }),
+    result => ({ status: !result.ok ? 'failed' : sgWaitingOnly(result) ? 'waiting' : 'success', ...(result.ok ? {} : { errors: [('error' in result ? result.error : undefined) ?? 'Provider ingestion failed'] }) }),
   )
   if (sport) {
     const result = await run(sport as 'NFL' | 'NBA')

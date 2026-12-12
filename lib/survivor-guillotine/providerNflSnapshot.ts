@@ -26,10 +26,25 @@ export function sgNflSnapshotRows(payload: ReadonlyMap<string, unknown>) {
   return rows
 }
 
+/*
+ * Retries with backoff (work order 2026-12-12 §2e). Production, 7 days to 2026-12-12: 101 of 2,037 NFL runs failed
+ * on 'NFL weekly stats could not be fetched', each a single attempt at a call that answers on the next 5-minute run.
+ * The fetcher returns null for a network error, a non-OK status and an internal rate-limit refusal alike, so all
+ * three are retried; three attempts stay well inside the route's 240 s.
+ */
+export const SG_NFL_FETCH_RETRY_DELAYS_MS = [2_000, 6_000]
+
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+
 /** Raw rows and their complete-response receipt commit together. No league-specific fantasy total is stored. */
-export async function syncSGNflWeek(season: number, week: number, now = new Date()) {
-  const payload = await fetchNflWeekPlayerMap(season, week, 'regular')
-  if (!payload?.size) throw Error('NFL weekly stats could not be fetched')
+export async function syncSGNflWeek(season: number, week: number, now = new Date(), retryDelaysMs: readonly number[] = SG_NFL_FETCH_RETRY_DELAYS_MS) {
+  let payload = await fetchNflWeekPlayerMap(season, week, 'regular')
+  for (const delay of retryDelaysMs) {
+    if (payload?.size) break
+    await sleep(delay)
+    payload = await fetchNflWeekPlayerMap(season, week, 'regular')
+  }
+  if (!payload?.size) throw Error(`NFL weekly stats could not be fetched (${retryDelaysMs.length + 1} attempts)`)
   const lines = sgNflSnapshotRows(payload)
   return prisma.$transaction(async tx => {
     const complete = await recordNflWeeklyCoverage(tx, season, week, payload, now)
