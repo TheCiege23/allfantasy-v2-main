@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { untrustedEdgeHeaderNames } from "@/lib/http/edgeHeaderTrust"
 import { isSpeculativeRequestHeaders } from "@/lib/http/speculativeRequest"
 import { hasMachineCredential } from "@/lib/http/machineCredential"
+import { crossOriginOpenerPolicyFor } from "@/lib/security/crossOriginOpener"
 import { LEAGUE_FIRST_COOKIE, LEAGUE_FIRST_PARAM, parseLeagueFirstToggle } from "@/lib/core-app/leagueFirst"
 import { SELECTABLE_LANGUAGES } from "@/lib/i18n/constants"
 import { getToken } from "next-auth/jwt"
@@ -1106,7 +1107,10 @@ export async function middleware(request: NextRequest) {
   const trusted = new NextRequest(request, { headers: cleaned, method: request.method })
 
   const response = await routeMiddleware(trusted)
-  return applyBaselineSecurityHeaders(applyAttributionCapture(trusted, response), nonce, mode)
+  const secured = applyBaselineSecurityHeaders(applyAttributionCapture(trusted, response), nonce, mode)
+  const coop = crossOriginOpenerPolicyFor(request.nextUrl.pathname, request.nextUrl.searchParams)
+  if (coop && !secured.headers.has("Cross-Origin-Opener-Policy")) secured.headers.set("Cross-Origin-Opener-Policy", coop)
+  return secured
 }
 
 /*
@@ -1125,10 +1129,14 @@ export async function middleware(request: NextRequest) {
  * an allowlist that misses one origin breaks checkout or analytics silently.
  *
  * HSTS omits includeSubDomains on purpose: it would pin every subdomain to
- * HTTPS for a year, and nothing here inventories what the subdomains serve.
+ * HTTPS for two years, and nothing here inventories what the subdomains serve.
+ * Railway serves only the apex and www (checked 2026-12-12), but DNS elsewhere —
+ * an email click-tracking host, say — is not visible from here. Adding
+ * `includeSubDomains; preload` (work order 2026-12-12 §7.5) waits on that inventory:
+ * once on the preload list it cannot be taken back quickly.
  */
 const BASELINE_SECURITY_HEADERS: Record<string, string> = {
-  "Strict-Transport-Security": "max-age=31536000",
+  "Strict-Transport-Security": "max-age=63072000",
   "X-Frame-Options": "DENY",
   // `object-src 'none'` and `base-uri 'self'` are enforced too: neither restricts what any
   // vendor script loads, and in the production report log (2026-11-11 → 11-12, 501
