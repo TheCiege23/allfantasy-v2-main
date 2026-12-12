@@ -15,14 +15,17 @@ export function AppProviders({
   children,
   session,
   initialLanguage,
+  nonce,
 }: {
   children: ReactNode
   session?: Session | null
   initialLanguage?: LanguageCode
+  /** This request's CSP nonce (the language provider writes one inline script). */
+  nonce?: string
 }) {
   return (
     <PHProvider>
-      <LanguageProviderClient initialLanguage={initialLanguage}>
+      <LanguageProviderClient initialLanguage={initialLanguage} nonce={nonce}>
         <SessionAppProvider session={session}>
           {/* PostHogUserIdentifier must be inside SessionAppProvider so useSession() works */}
           <PostHogUserIdentifier />

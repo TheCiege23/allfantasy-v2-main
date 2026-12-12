@@ -1,4 +1,14 @@
 import '@testing-library/jest-dom';
+import { loadEnglish } from './lib/i18n/englishRuntime';
+
+/**
+ * English UI copy loads as its own chunk at runtime (lib/i18n/englishRuntime.ts): a real page gets the
+ * strings its server render used inline, then the rest after hydration. Tests render components with no
+ * server render in front of them, so load the full dictionary before each test file — every component
+ * reads English synchronously, as it did when the provider imported the dictionary statically.
+ * __tests__/i18n/english-runtime-client.test.tsx resets it to cover the not-yet-loaded path.
+ */
+await loadEnglish();
 
 /**
  * jsdom does not implement ResizeObserver. cmdk (components/ui/command.tsx,
