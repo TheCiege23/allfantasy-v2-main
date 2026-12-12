@@ -40,6 +40,7 @@ import { PLAYER_VALUATION_SPORTS, syncPlayerValuations } from "@/lib/player-valu
 import type { ApiChainSport } from "@/lib/workers/api-config"
 import { redactAndCap } from "@/lib/security/redactSecrets"
 import { recordSyncJobRun } from "@/lib/production-health/syncJobRunTelemetry"
+import { ffcHeartbeatFindings } from "@/lib/adp/ffcHeartbeat"
 
 /*
  * 🛑 THIS JOB SUCCEEDS WITHOUT WRITING A ROW ON MOST DAYS, SO ITS OUTPUT TABLE CANNOT BE ITS PULSE.
@@ -64,6 +65,7 @@ async function recordAdpHeartbeat(
   durationMs: number,
 ): Promise<boolean> {
   if (sports) return false
+  const ffc = ffcHeartbeatFindings(result.ffcByFormat)
   await recordSyncJobRun(
     { jobName: ADP_REFRESH_JOB, trigger: "cron" },
     {
@@ -75,15 +77,17 @@ async function recordAdpHeartbeat(
        * dry up once NFL drafting ends: from 2026-11-02 the standard, 2QB and dynasty samples aged past
        * the 7-day freshness window every day while every feed answered (~5,500 rows read, all Fantrax
        * boards ok), so the heartbeat read FAILED and the freshness monitor reported DEGRADED all
-       * season. A warning records it as `partial`, which still names the stale formats.
-       * A format that returned NO rows is still an error: that is the feed failing, not ageing.
+       * season. A warning records it as `partial`.
+       *
+       * Since 2026-12-12 that warning fires only in NFL draft season (July–September): a `partial`
+       * twice in a row now alerts, and an off-season sample is stale by design. A format whose
+       * request got no answer is an error; one that answered with no players (dynasty, rookie: too
+       * few drafts for FFC to publish anyone) is noted in metadata. See lib/adp/ffcHeartbeat.ts.
        */
-      warnings: Object.entries(result.ffcByFormat ?? {}).flatMap(([format, sample]) =>
-        sample.rows > 0 && !sample.fresh ? ['FFC ' + format + ' draft sample is stale or undated'] : [],
-      ),
+      warnings: ffc.warnings,
       errors: [
         ...(result.providerRowsRead > 0 ? [] : ["ADP import read 0 provider rows"]),
-        ...Object.entries(result.ffcByFormat ?? {}).flatMap(([format, sample]) => sample.rows > 0 ? [] : ['FFC ' + format + ' draft sample returned no rows']),
+        ...ffc.errors,
         // A failed Fantrax feed must be visible here: the rest of the run still writes NFL rows, so the
         // row counts alone would read healthy while those boards quietly went back to name order.
         // Same for MLB and NHL, which read the same Fantrax board.
@@ -97,6 +101,7 @@ async function recordAdpHeartbeat(
         fantraxNba: result.fantraxNba,
         fantraxBySport: result.fantraxBySport,
         ffcByFormat: result.ffcByFormat,
+        ffcEmptyButAnswered: ffc.emptyButAnswered,
       },
     },
     durationMs,
