@@ -1,6 +1,6 @@
 /**
  * SportSelectorUIService — UI-facing sport labels, emojis, and selector options.
- * Use in LeagueCreationSportSelector, DashboardSportGroups, and any sport-aware UI.
+ * Use in DashboardSportGroups and any sport-aware UI.
  */
 import {
   type SportType,

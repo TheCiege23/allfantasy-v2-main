@@ -25,7 +25,7 @@ const DAYS = [
 ]
 
 const LABELS: Record<string, Record<string, string>> = {
-  // The same wording the league-creation wizard uses for these choices (LeagueFormatOptionsPanel.tsx).
+  // The wording the old league-creation wizard used for these choices (LeagueFormatOptionsPanel.tsx, deleted 2026-12-12).
   evictionTieBreakMode: { season_points: 'Season points (lowest evicted)', hoh_vote: 'HOH breaks the tie', random: 'Random (seeded)', commissioner: 'Commissioner decides' },
   challengeMode: { deterministic_score: 'Fantasy score (highest weekly score wins)', hybrid: 'Hybrid (score + challenge factor)', ai_theme: 'Themed challenges' },
   publicVoteTotalsVisibility: { exact: 'Show exact vote counts', evicted_only: 'Show only who was evicted' },
