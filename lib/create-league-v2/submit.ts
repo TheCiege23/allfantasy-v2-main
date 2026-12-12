@@ -21,6 +21,7 @@ import { getEnabledPremiumAdvancedSettings } from '@/lib/create-league-v2/simple
 import { parseSurvivorDuesUsd } from '@/lib/survivor/survivorCreationAvailability'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 import { guillotineWizardConceptSetup } from '@/lib/guillotine/sportCreationDefaults'
+import { parseServerFieldErrors } from './serverFieldErrors'
 
 export const CREATE_NETWORK_ERROR = "Couldn't reach AllFantasy, so your league wasn't created. Check your connection and try again."
 
@@ -313,25 +314,15 @@ function parseLeagueId(json: Record<string, unknown>): string | undefined {
 }
 
 function parseFieldErrors(json: Record<string, unknown>): CreateLeagueFieldErrors {
-  const out: CreateLeagueFieldErrors = {}
   const raw = Array.isArray(json.errors)
     ? json.errors
     : Array.isArray(json.issues)
       ? json.issues
       : Array.isArray(json.details)
         ? json.details
-      : []
-  for (const item of raw as { path?: string; message?: string }[]) {
-    const msg = typeof item?.message === 'string' ? item.message : ''
-    if (!msg) continue
-    let key = 'general'
-    if (typeof item.path === 'string' && item.path.length > 0) {
-      key = item.path.split('.')[0] ?? 'general'
-    }
-    if (key === 'request' || key === 'body') key = 'general'
-    if (!out[key]) out[key] = msg
-  }
-  return out
+        : []
+  // Filed under the full path AND the wizard's name for it, so the error shows beside its field.
+  return parseServerFieldErrors(raw)
 }
 
 function issuesToMessage(raw: unknown): string {

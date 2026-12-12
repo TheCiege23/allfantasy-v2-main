@@ -719,6 +719,20 @@ describe('C2C and devy leagues carry what their college side needs', () => {
     expect(tx.league.create.mock.calls[0]?.[0].data.leagueVariant).toBeNull()
   })
 
+  /* 2026-12-11: the wizard sends `taxiSlots`; both configs read only `taxiSize`, so the chosen size was dropped. */
+  it.each(['c2c', 'devy'] as const)('%s keeps the taxi squad size the wizard sent', async (concept) => {
+    const tx = buildTx()
+    await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', buildBody({ concept, sport: 'NFL', scoringPreset: 'fb_half_ppr', conceptSetup: { taxiSlots: 9 } }), buildEngine({ leagueFormatId: concept }))
+    const store = concept === 'c2c' ? tx.c2CLeagueConfig : tx.devyLeagueConfig
+    expect(store.upsert.mock.calls[0]?.[0].create.taxiSize).toBe(9)
+  })
+
+  it('[control] an explicit taxiSize still wins over taxiSlots', async () => {
+    const tx = buildTx()
+    await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', buildBody({ concept: 'c2c', sport: 'NFL', scoringPreset: 'fb_half_ppr', conceptSetup: { taxiSize: 3, taxiSlots: 9 } }), buildEngine({ leagueFormatId: 'c2c' }))
+    expect(tx.c2CLeagueConfig.upsert.mock.calls[0]?.[0].create.taxiSize).toBe(3)
+  })
+
   it('a new NFL devy league starts with college scoring on', async () => {
     const tx = buildTx()
     await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', buildBody({ concept: 'devy', sport: 'NFL', scoringPreset: 'fb_half_ppr' }), buildEngine({ leagueFormatId: 'devy' }))
