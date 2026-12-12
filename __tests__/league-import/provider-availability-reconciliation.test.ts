@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * Guards lib/league-import/provider-ui-config.ts (which gates ImportProviderSelector.tsx —
- * the real, authenticated /startup-dynasty import picker) against silently drifting from an
+ * Guards lib/league-import/provider-ui-config.ts (which decides which import providers the import
+ * screens offer) against silently drifting from an
  * actual end-to-end audit. hasFullAdapter() can't serve this role: it's a structural "is an
  * adapter class registered" check that is true for every provider here regardless of whether a
  * real user can actually complete an import today, so it always passed even while three

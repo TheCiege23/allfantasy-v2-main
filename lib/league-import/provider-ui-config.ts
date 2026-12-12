@@ -1,7 +1,7 @@
 /**
  * Client-safe config for import provider UI: which providers to show and which are wired end-to-end.
  *
- * `available` means "a real, logged-in user can select this in ImportProviderSelector and
+ * `available` means "a real, logged-in user can select this on an import screen and
  * successfully complete an import today" — it is a product/UX-readiness signal, not a backend
  * registration check. hasFullAdapter() (LeagueImportRegistry.ts) answers a narrower, structural
  * question ("is an adapter class registered") that is true for every provider below regardless of
