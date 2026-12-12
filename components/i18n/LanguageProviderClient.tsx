@@ -2,6 +2,7 @@
 
 import React, {
   createContext,
+  use,
   useContext,
   useEffect,
   useMemo,
@@ -9,7 +10,17 @@ import React, {
   useState,
 } from "react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { translationsEn } from "@/lib/i18n/translations-en";
+import * as nextNavigation from "next/navigation";
+import {
+  englishLoaded,
+  englishNamespace,
+  englishNamespaceEntries,
+  englishSeedScript,
+  loadEnglish,
+  lookupEnglish,
+  noteMissedEnglish,
+  type Dictionary,
+} from "@/lib/i18n/englishRuntime";
 import { LANG_STORAGE_KEY, DEFAULT_LANG, resolveLanguage, type LanguageCode } from "@/lib/i18n/constants";
 import { setStoredLanguage } from "@/lib/preferences/LanguagePreferenceService";
 import { applyLanguageToDocument } from "@/lib/preferences/HtmlPreferenceSync";
@@ -33,15 +44,37 @@ const LanguageContext = createContext<LanguageContextValue | undefined>(
 );
 
 /*
- * 🛑 ONLY ENGLISH IS IN THE SHARED BUNDLE (2026-11-23). This provider is in the root layout, so whatever it
- * imports statically ships on every page. It used to import every language (~1.15 MB decoded, with the
- * Spanish parity table) AND re-download the English dictionary from /api/i18n/translations on every page
- * load (510 KB) — the same strings it already had. Now English makes no request at all. Any other language
- * loads the full dictionary as its own chunk (`loadBundledDictionary`, so it still works if the API fails)
- * and then the API's Google-filled copy on top, exactly as before.
+ * 🛑 NO DICTIONARY IS IN THE SHARED BUNDLE (2026-12-12). This provider is in the root layout, so whatever it
+ * imports statically ships on every page. It used to import every language (~1.15 MB decoded), then English
+ * alone (2026-11-23, ~147 KB gzipped, still on every page and still parsed before hydration). Now the server
+ * writes only the English strings the page rendered into the HTML, and the full English dictionary loads as
+ * its own chunk after hydration — see `lib/i18n/englishRuntime.ts`. Any other language still loads its full
+ * dictionary as its own chunk (`loadBundledDictionary`, so it works if the API fails) and then the API's
+ * Google-filled copy on top, exactly as before.
  */
 function fallbackT(key: string) {
-  return translationsEn[key] ?? key;
+  return lookupEnglish(key) ?? key;
+}
+
+/*
+ * ⚠ FROM `next/navigation`, NOT next/dist/shared/lib/server-inserted-html.shared-runtime. The dist file
+ * requires the plain `react` package, while the app router renders with Next's own bundled React, so on
+ * the server its useContext had no dispatcher and every page 500'd ("reading 'useContext'"). Read
+ * defensively: many tests mock `next/navigation` with a partial factory, and vitest throws when code reads
+ * an export the mock does not define. Outside a Next server render the hook does nothing anyway.
+ */
+const useServerInsertedHTML: (callback: () => React.ReactNode) => void = (() => {
+  try {
+    return nextNavigation.useServerInsertedHTML ?? (() => {});
+  } catch {
+    return () => {};
+  }
+})();
+
+// The server reads the dictionary from disk; start that before the first request needs it. The browser
+// waits (see the provider's load effect): the page's seed covers hydration.
+if (typeof window === "undefined") {
+  loadEnglish().catch(() => {});
 }
 
 async function loadBundledDictionary(lang: Language): Promise<Record<string, string> | null> {
@@ -60,10 +93,60 @@ export const defaultLanguageValue: LanguageContextValue = {
 export function LanguageProviderClient({
   children,
   initialLanguage = DEFAULT_LANG,
+  nonce,
 }: {
   children: React.ReactNode;
   initialLanguage?: Language;
+  /** This request's CSP nonce, for the inline script that carries the page's English strings. */
+  nonce?: string;
 }) {
+  const isServer = typeof window === "undefined";
+  // Server render: wait (once per process) for the full dictionary, which is a local import.
+  if (isServer && !englishLoaded()) use(loadEnglish());
+  /*
+   * Keys this server render asked for, and what is already written into the HTML. Each flush of the
+   * streamed HTML carries what was first used since the previous one, so a Suspense boundary that streams
+   * in later brings its own strings with it. A used key brings its whole namespace (see englishRuntime.ts:
+   * the render right after mount draws on it); a key with no English is written as itself, so hydration
+   * renders exactly what the server did.
+   */
+  const usedKeysRef = useRef<Set<string> | null>(null);
+  const sentKeysRef = useRef<Set<string> | null>(null);
+  const sentNamespacesRef = useRef<Set<string> | null>(null);
+  if (isServer && !usedKeysRef.current) {
+    usedKeysRef.current = new Set();
+    sentKeysRef.current = new Set();
+    sentNamespacesRef.current = new Set();
+  }
+  useServerInsertedHTML(() => {
+    const used = usedKeysRef.current;
+    const sent = sentKeysRef.current;
+    const sentNamespaces = sentNamespacesRef.current;
+    if (!used || !sent || !sentNamespaces) return null;
+    const entries: Dictionary = {};
+    let count = 0;
+    for (const key of used) {
+      if (sent.has(key)) continue;
+      sent.add(key);
+      const namespace = englishNamespace(key);
+      if (!sentNamespaces.has(namespace)) {
+        sentNamespaces.add(namespace);
+        const all = englishNamespaceEntries(namespace);
+        for (const k of Object.keys(all)) sent.add(k);
+        Object.assign(entries, all);
+        count += Object.keys(all).length;
+      }
+      if (lookupEnglish(key) === undefined) {
+        entries[key] = key;
+        count += 1;
+      }
+    }
+    if (count === 0) return null;
+    return <script nonce={nonce} dangerouslySetInnerHTML={{ __html: englishSeedScript(entries) }} />;
+  });
+  // Browser: set when a render asked for a key before the full dictionary arrived, so it re-renders then.
+  const missedRef = useRef(false);
+  const [englishVersion, setEnglishVersion] = useState(0);
   const [language, setLanguageState] = useState<Language>(initialLanguage);
   // The API's dictionary for a non-English language (may be partial); English needs none.
   const [messages, setMessages] = useState<Record<string, string>>({});
@@ -95,6 +178,42 @@ export function LanguageProviderClient({
     activeLanguageRef.current = language;
   }, [language]);
 
+  /*
+   * The full English dictionary, in the browser. Not during hydration, which the page's seed covers and
+   * which it would compete with (~150 KB to download and parse): once the browser is idle, or at once when
+   * a key is missing (at mount, or later — `english()` below calls `startEnglishRef`). Re-renders once it
+   * is in, if anything asked for a key it did not have.
+   */
+  const startEnglishRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    let cancelled = false;
+    let started = false;
+    const start = () => {
+      if (started || cancelled) return;
+      started = true;
+      loadEnglish()
+        .then(() => {
+          if (!cancelled && missedRef.current) setEnglishVersion((v) => v + 1);
+        })
+        .catch(() => {
+          // The chunk failed: the page keeps the strings it has; the next miss or navigation retries.
+          started = false;
+        });
+    };
+    startEnglishRef.current = start;
+    let idle: number | undefined;
+    let timer: number | undefined;
+    if (englishLoaded() || missedRef.current) start();
+    else if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(start, { timeout: 3000 });
+    else timer = window.setTimeout(start, 1500);
+    return () => {
+      cancelled = true;
+      startEnglishRef.current = () => {};
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const stored = window.localStorage.getItem(LANG_STORAGE_KEY);
@@ -122,7 +241,7 @@ export function LanguageProviderClient({
     applyLanguageToDocument(language);
     setMessages({});
     setBundled({});
-    if (language === "en") return; // Bundled in full — the API would return exactly translationsEn.
+    if (language === "en") return; // English comes from lib/i18n/englishRuntime — the API would return the same strings.
 
     let cancelled = false;
     const current = () => !cancelled && activeLanguageRef.current === language;
@@ -184,10 +303,22 @@ export function LanguageProviderClient({
   };
 
   const value = useMemo<LanguageContextValue>(() => {
+    const english = (key: string) => {
+      const text = lookupEnglish(key);
+      if (text !== undefined || englishLoaded()) {
+        usedKeysRef.current?.add(key); // Server only: the page's seed.
+        return text ?? key;
+      }
+      // Browser, before the full dictionary: render nothing rather than a raw key; fill in when it lands.
+      missedRef.current = true;
+      noteMissedEnglish(key);
+      startEnglishRef.current();
+      return "";
+    };
     const t = (key: string) => {
-      if (language === "en") return translationsEn[key] ?? key;
+      if (language === "en") return english(key);
       // Remote dictionaries may be partial. Keep bundled copy for this language before English.
-      return messages[key] ?? bundled[key] ?? translationsEn[key] ?? key;
+      return messages[key] ?? bundled[key] ?? english(key);
     };
     return {
       language,
@@ -196,7 +327,9 @@ export function LanguageProviderClient({
       tInterpolate: (key: string, vars: InterpolationVars = {}) =>
         resolveTInterpolate(t, key, vars),
     };
-  }, [language, messages, bundled]);
+    // englishVersion re-renders the text once the full English dictionary arrives (see missedRef).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [language, messages, bundled, englishVersion]);
 
   return (
     <LanguageContext.Provider value={value}>

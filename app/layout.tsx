@@ -535,7 +535,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;var n=d.currentSc
             })();
           `}
         </Script>
-        <AppProviders session={initialSession} initialLanguage={htmlLang}>
+        <AppProviders session={initialSession} initialLanguage={htmlLang} nonce={nonce}>
           <ErrorBoundaryClient>
             <PlayerComparisonUIProvider>{children}</PlayerComparisonUIProvider>
           </ErrorBoundaryClient>

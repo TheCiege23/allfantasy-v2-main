@@ -288,7 +288,7 @@ describe("root language provider layout", () => {
   })
 
   it("keeps LanguageProviderClient outside all runtime providers inside AppProviders", () => {
-    const languageStart = appProvidersSource.indexOf("<LanguageProviderClient initialLanguage={initialLanguage}>")
+    const languageStart = appProvidersSource.indexOf("<LanguageProviderClient initialLanguage={initialLanguage}")
     const sessionStart = appProvidersSource.indexOf("<SessionAppProvider")
     const themeStart = appProvidersSource.indexOf("<ThemeProvider>")
     const themeEnd = appProvidersSource.indexOf("</ThemeProvider>")
