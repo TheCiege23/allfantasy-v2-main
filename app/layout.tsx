@@ -9,9 +9,8 @@ import { SpotifyMiniPlayer } from '@/components/spotify/SpotifyMiniPlayer';
 import { FloatingMusicWidget } from '@/components/MusicWidget';
 import { DefaultJsonLd } from '@/components/seo/JsonLd';
 import { SafeGlobalChrome } from '@/components/shell/SafeGlobalChrome';
-import { IosAppPushRegistrar } from '@/components/notifications/IosAppPushRegistrar';
-import { SignInPushSheet } from '@/components/notifications/SignInPushSheet';
-import { AppMusicDock } from '@/components/app-music/AppMusicDock';
+// Draw nothing on the first paint, so they load after the page is interactive (components/shell/LazyGlobalWidgets.tsx).
+import { IosAppPushRegistrar, SignInPushSheet, AppMusicDock } from '@/components/shell/LazyGlobalWidgets';
 import { IosAppLinkHandler } from '@/components/platform/IosAppLinkHandler';
 import { AppSourceCookie } from '@/components/platform/AppSourceCookie';
 import { MetaPixelPageViewTracker } from '@/components/meta/MetaPixelPageViewTracker';
