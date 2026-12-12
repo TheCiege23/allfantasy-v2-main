@@ -237,3 +237,29 @@ drop them from sync.** The duplicate row-per-league is worth folding into the §
   are native (none imported). Fix the two once the next run names them.
 - Not started: adp-refresh, af-market-values, survivor feed retries, 0-row jobs, partial-without-error jobs.
 
+### §5 SEO (part) and §7 Security (part)
+
+- **§5.1 Scheduled blog posts:** already fixed on the read side. `lib/automated-blog/liveArticles.ts`
+  makes a scheduled post live the moment its time passes, on /blog, the sitemap and the feed. The
+  audit read a stale comment. One public reader still bypassed it (`GET /api/blog`) and now uses it.
+  Production: 21 published (last Nov 17), 3 scheduled (one due Dec 3, live now), **16 drafts waiting
+  on human review**. The stall is review, not code, and the human step stays.
+- **§5.2 Sitemap:** zen, meditation, breathing and horoscope are no longer listed. The pages stay live.
+- **§5.3 / §7.8 robots.txt:** disallows /api (except the share-card image routes `/api/share/` and
+  `/api/push-card/`, which X's card crawler needs), /core, /dashboard, /admin, /settings, /messages,
+  /onboarding and other signed-in or machine routes. Blocks GPTBot, CCBot, Google-Extended and
+  Bytespider; AI search bots stay allowed. `/dev` is written as `/dev$` and `/dev/`, because a plain
+  prefix would also block the public /devy pages.
+- **§7.6 Secret comparison:** `lib/security/secretCompare.ts` (`crypto.timingSafeEqual` over SHA-256
+  digests, so length isn't leaked either) replaces `===` in 6 cron routes, internal GraphQL, and both
+  checks in `lib/ai/opponents/apiGuards.ts`. Middleware and `requireCronAuth` already used a
+  constant-time compare; middleware runs on Edge, so it keeps its own.
+- **§7.5 Headers:** HSTS max-age is now 2 years. `Cross-Origin-Opener-Policy: same-origin-allow-popups`
+  is sent everywhere EXCEPT `/import/yahoo-receive` and the login hop back to it: the Yahoo "Send to
+  AllFantasy" bookmark talks through `window.opener` from a Yahoo page, and COOP would break that import
+  silently. **Waiting on approval: `includeSubDomains; preload`.** Railway serves only the apex and
+  www, but other DNS records (e.g. an email click-tracking host) are not visible from here, and
+  preload is hard to undo. Nonce CSP mode was not switched; that needs a production probe first.
+- Not started in §7: Redis rate limiter, Chimmy cost guard, prompt-injection tests, dependency
+  updates, login protection, crypto inventory.
+
