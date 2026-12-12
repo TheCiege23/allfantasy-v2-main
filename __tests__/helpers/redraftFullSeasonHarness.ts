@@ -101,6 +101,15 @@ export type FullSeasonSimInput = {
   beforeSeason?: (ctx: SimHookContext) => Promise<void>
   /** Runs after each regular-season week is scored and its standings written (and after that week's moves). */
   afterRegularWeek?: (ctx: SimHookContext & { week: number }) => Promise<void>
+  /**
+   * A format with no fantasy playoffs (Zombie: `lib/zombie/zombieSeasonSchedule.ts`, `hasPlayoffs: false`).
+   * The season is `seasonWeeks` regular weeks (default: the sport's fitted season length) and its
+   * `playoffStartWeek` is one past the last week, as `finalizeDraftToRedraftSeason` writes it for such a
+   * league. The playoff and rollover steps are skipped: `bracket`, `finalized`, `renewal` and
+   * `playoffWeekStandings` come back as empty placeholders. Default: off (every existing caller).
+   */
+  noPlayoffs?: boolean
+  seasonWeeks?: number
 }
 
 /** What a hook needs to act on the league between weeks. */
@@ -124,7 +133,7 @@ export type SimWeekSnapshot = {
 }
 
 export type FullSeasonSimResult = {
-  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty' | 'leagueVariant' | 'extraSettings' | 'beforeSeason' | 'afterRegularWeek'>> & {
+  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty' | 'leagueVariant' | 'extraSettings' | 'beforeSeason' | 'afterRegularWeek' | 'noPlayoffs' | 'seasonWeeks'>> & {
     dynasty: boolean
     extraMatchup: ExtraMatchupSettings | null
     tieWeeks: number[]
@@ -463,10 +472,18 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
         : buildRedraftSettingsSnapshot({ sport, teamCount } as Parameters<typeof buildRedraftSettingsSnapshot>[0])
   // NCAAF is not fitted by `redraftPlayoffShapeFor`: its bracket ends on week 13 by its own rule
   // (`ncaafPlayoffWindow.ts`), and the football concept carries that shape — read it from there.
-  const shape =
+  const fittedShape =
     redraftPlayoffShapeFor({ sport, leagueSize: teamCount, leagueType: dynasty ? 'dynasty' : 'redraft' }) ??
     (sport === 'NCAAF' ? conceptPlayoffShape(concept) : null)
-  if (!shape) throw new Error(`no playoff shape for ${sport} ${teamCount}`)
+  if (!fittedShape) throw new Error(`no playoff shape for ${sport} ${teamCount}`)
+  // The season actually played. A no-playoffs format runs every week as a regular week and puts the
+  // playoff start one past the last week (`finalizeDraftToRedraftSeason`); the league row keeps the
+  // creation defaults it was made with.
+  const noPlayoffs = input.noPlayoffs === true
+  const noPlayoffWeeks = input.seasonWeeks ?? fittedShape.seasonWeeks
+  const shape: RedraftPlayoffShape = noPlayoffs
+    ? { ...fittedShape, seasonWeeks: noPlayoffWeeks, regularSeasonEndWeek: noPlayoffWeeks, playoffStartWeek: noPlayoffWeeks + 1, championshipWeek: noPlayoffWeeks, playoffWeeks: 0 }
+    : fittedShape
   const defaults = getDefaultLeagueSettings(sport) as unknown as Row
   let settings: Row = {
     ...defaults,
@@ -474,7 +491,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
     playoff_structure: { ...(defaults.playoff_structure ?? {}) },
     standings_tiebreakers: defaults.standings_tiebreakers,
   }
-  settings = applyPlayoffShapeToSettings(settings, shape)
+  settings = applyPlayoffShapeToSettings(settings, fittedShape)
   if (daily) settings.sportConfig = { ...(settings.sportConfig ?? {}), lineupLockType: 'daily', dailyLineupsEnabled: true }
   // The bench the draft below fills. The creation defaults name the starter slots only, which would size
   // a roster at its starters alone and refuse every add-and-drop as over the limit (rosterLimit.ts).
@@ -499,8 +516,8 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
       status: 'active',
       lifecycleState: 'in_season',
       medianGame,
-      playoffTeams: shape.playoffTeams,
-      playoffStartWeek: shape.playoffStartWeek,
+      playoffTeams: fittedShape.playoffTeams,
+      playoffStartWeek: fittedShape.playoffStartWeek,
       playoffWeeksPerRound: 1,
       waiverBudget: 100,
       settings,
@@ -959,6 +976,34 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   const regularSeasonFinal = db.table('redraftRoster').filter((r) => r.seasonId === seasonId).map((r) => ({ ...r }))
   // The schedule tab's own read of the same season (its leader line and playoff picture).
   const scheduleRuntime = await resolveNflRedraftScheduleRuntime({ seasonId })
+
+  if (noPlayoffs) {
+    // No bracket and no rollover: the regular season was the whole season.
+    return {
+      input: { sport, teamCount, medianGame, extraMatchup, seed, tieWeeks, tiePlayoffs, dynasty },
+      leagueId,
+      seasonId,
+      seasonYear,
+      shape,
+      regularSeasonWeeks,
+      league,
+      draft: { slotOrder, picks, rounds },
+      rosterIds,
+      schedule,
+      weeks,
+      regularSeasonFinal,
+      scheduleRuntime,
+      playoffWeekStandings: [],
+      bracket: { generated: null as never, roundsAtEnd: [], matchupsAtEnd: [], scoring: [], seedsAtBracket: [], correction: null },
+      finalized: null as never,
+      seasonAtEnd: { ...db.table('redraftSeason').find((r) => r.id === seasonId)! },
+      renewal: null as never,
+      dynastyRollover: null,
+      previousDraftSlotOrder: slotOrder.map((s) => ({ ...s, rosterId: `generic-${s.slot}` })),
+      moves: moves!,
+      db,
+    }
+  }
 
   // ─── Playoffs. ───
   await p.redraftSeason.update({ where: { id: seasonId }, data: { currentWeek: shape.playoffStartWeek } })

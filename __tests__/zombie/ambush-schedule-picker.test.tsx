@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AmbushSchedulePicker, type AmbushPreview } from '@/components/zombie/AmbushSchedulePicker'
@@ -36,5 +37,33 @@ describe('Ambush schedule picker', () => {
   it('shows an empty state when there are no matchups', () => {
     render(<AmbushSchedulePicker preview={{ ...preview, matches: [] }} busy={false} serverError="" onFinalize={vi.fn()} onClose={vi.fn()} />)
     expect(screen.getByRole('status')).toHaveTextContent('No matchups to rewrite this week.')
+  })
+})
+
+describe('Ambush schedule picker — opening and closing', () => {
+  // A browser's close() fires the `close` event later, as a task; this double does the same.
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.open = true }
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      if (!this.open) return
+      this.open = false
+      setTimeout(() => this.dispatchEvent(new Event('close')), 0)
+    }
+  })
+
+  it('stays open through React dev mode mounting it twice', async () => {
+    const onClose = vi.fn()
+    render(<StrictMode><AmbushSchedulePicker preview={preview} busy={false} serverError="" onFinalize={vi.fn()} onClose={onClose} /></StrictMode>)
+    await new Promise(r => setTimeout(r, 20))
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: /Ambush · Week 6/ })).toBeInTheDocument()
+  })
+
+  it('still reports a real close', async () => {
+    const onClose = vi.fn()
+    render(<AmbushSchedulePicker preview={preview} busy={false} serverError="" onFinalize={vi.fn()} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Close ambush editor' }))
+    await new Promise(r => setTimeout(r, 20))
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
