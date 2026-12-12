@@ -174,16 +174,23 @@ test.describe('@draft-room commissioner and queue regressions', () => {
       .locator('label', { hasText: 'Away mode' })
       .locator('input[type="checkbox"]')
 
-    // Both switches are controlled inputs that are visible in the server HTML before React attaches.
-    // A click that lands before React has attached to them can be lost, and Playwright reports
-    // "Clicking the checkbox did not change its state". On 2026-12-12 (PR #4718) that failed all
-    // three attempts; the traced one clicked 350ms after load, with nine lazy root-layout chunks
-    // still in flight.
+    // Both switches are controlled inputs that are visible in the server HTML before React attaches,
+    // so wait for React first.
+    //
+    // ⚠ Then click and WAIT for the box to read checked; do not use `.check()`. `.check()` reads the
+    // box the instant its click returns and fails with "Clicking the checkbox did not change its
+    // state" when React commits the new state a moment later. Measured 2026-12-12 on PR #4722, with
+    // the server healthy and no restart: the video frame 10ms after the click still showed the box
+    // unchecked, and the page snapshot taken after the test showed both auto-pick boxes checked. The
+    // click worked; only the read was early. The assertion below is the same one `.check()` makes,
+    // and it still fails if the click is lost.
     await waitForHydrated(autoPickToggle)
     await waitForHydrated(awayModeToggle)
-    await autoPickToggle.check()
-    await awayModeToggle.check()
+    await expect(autoPickToggle).not.toBeChecked()
+    await expect(awayModeToggle).not.toBeChecked()
+    await autoPickToggle.click()
     await expect(autoPickToggle).toBeChecked()
+    await awayModeToggle.click()
     await expect(awayModeToggle).toBeChecked()
 
     await page.getByRole('button', { name: /^Draft$/ }).click()
