@@ -16,6 +16,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { redactAndCap } from '@/lib/security/redactSecrets'
 import { rotateForFairness, remainingFor, type RunBudget } from '@/lib/cron/runBudget'
 import { buildNewsPlayerIndex, type NewsPlayerIndex } from '@/lib/player-identity/resolveNewsPlayer'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
@@ -277,17 +278,23 @@ async function searchXForNews(query: string, sport: string, timeoutMs: number): 
       signal: controller.signal,
     })
 
-    if (!result.ok) return []
+    /*
+     * 🛑 A FAILED CALL MUST NOT READ AS "NO NEWS". This returned [] on any non-OK answer, and the catch below did
+     * the same for a throw, so the job recorded success with 0 rows and no error from 2026-09-16 (the last
+     * x_grok_search row in player_news) to at least 2026-12-12. Both now reach the caller, which records the
+     * error on the run (work order 2026-12-12 §2e).
+     */
+    if (!result.ok) throw new Error(`xAI search failed (HTTP ${result.status}): ${redactAndCap(result.details, 160)}`)
 
     // Responses API returns structured output on result.json.output — pull the
     // text payload via the shared helper and hand it to the parser.
     const outputText = parseTextFromXaiResponse(result.json)
-    if (!outputText) return []
+    if (!outputText) throw new Error('xAI search answered with no text output')
 
     return parseXNewsResponse(outputText, sport)
   } catch (e) {
     console.warn(`[x-news] Search failed for ${sport}:`, e instanceof Error ? e.message : String(e))
-    return []
+    throw e
   } finally {
     // The abort must not outlive the call: a live timer holds the event loop open, and on this
     // worker that is a leak per query per run.
