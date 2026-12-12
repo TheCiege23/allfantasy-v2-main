@@ -125,18 +125,6 @@ describe('Prompt 10 — League Creation End-to-End Sport Initialization', () => 
     })
   })
 
-  describe('League Creation Wizard', () => {
-    it('LeagueCreationWizard component exists', async () => {
-      const m = await import('@/components/league-creation-wizard/LeagueCreationWizard')
-      expect(m).toBeDefined()
-    })
-
-    it('LeagueCreationSportSelector component exists', async () => {
-      const m = await import('@/components/league-creation/LeagueCreationSportSelector')
-      expect(m).toBeDefined()
-    })
-  })
-
   describe('API Route Integration', () => {
     it('POST /api/league/create is exported (app route; not the /create-league page)', async () => {
       const m = await import('@/app/api/league/create/route')

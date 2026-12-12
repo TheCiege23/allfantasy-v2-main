@@ -65,7 +65,6 @@ const config = {
     '!./app/api/zombie/universe/[universeId]/invite/route.ts',
     '!./app/api/zombie/universe/[universeId]/draft-schedule/route.ts',
     '!./app/api/zombie/universe/[universeId]/chat/route.ts',
-    '!./app/api/zombie/universe/create/route.ts',
     '!./app/api/zombie/status-board/route.ts',
     '!./app/api/zombie/status/route.ts',
     '!./app/api/zombie/settings/route.ts',

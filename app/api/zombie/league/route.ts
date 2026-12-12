@@ -30,9 +30,9 @@ export async function POST(req: Request) {
    * ⚠ Head commissioner only. This handler used to check just for a session, so any signed-in user
    * could force any league to snake drafts, clear its playoff weeks and create the ZombieLeague row
    * that on its own makes a league count as a Zombie league (lib/core-app/formatHubs.ts). Checked
-   * before the body is validated, so a stranger learns nothing about the league from a 400. The one
-   * in-repo POST caller, app/api/zombie/universe/create, forwards the cookie of the user who has just
-   * created the league through /api/league/create, so it passes as the owner.
+   * before the body is validated, so a stranger learns nothing about the league from a 400. Its one
+   * in-repo POST caller, app/api/zombie/universe/create, was deleted 2026-12-12 with the unused wizard
+   * that called it, so nothing in this repo POSTs here today.
    *
    * ⚠ The helper THROWS a Response. Next 14 route handlers convert only redirect() and notFound()
    * throws, so an uncaught Response becomes a 500 — return it as the 403 it is.

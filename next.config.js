@@ -467,6 +467,9 @@ const nextConfig = {
     return [
       // Moves folded into Trades (2026-11-14). The query string — ?league= — is passed through.
       { source: '/core/moves', destination: '/core/trades', permanent: false },
+      // /startup-dynasty retired 2026-12-12: unlinked, and the last native caller of the deprecated
+      // POST /api/league/create. /create-league creates dynasty leagues and has import.
+      { source: '/startup-dynasty', destination: '/create-league', permanent: false },
       // /demo census (2026-12-04, docs/simplify/PLAN.md): the demo shows a league and nothing else.
       // Its tool pages went to their public versions; the league-type grid went to the public hub;
       // the redraft example went to the redraft league's own screens, so the rail lists one redraft.
