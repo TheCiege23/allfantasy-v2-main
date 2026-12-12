@@ -94,6 +94,23 @@ export type FullSeasonSimInput = {
   tiePlayoffs?: boolean
   /** A dynasty league: same season, but it rolls over by carrying every roster, not by a redraft. */
   dynasty?: boolean
+  /** A league variant on top of redraft (`pirate`), and settings merged over the creation defaults. */
+  leagueVariant?: string | null
+  extraSettings?: Record<string, unknown> | null
+  /** Runs once the schedule exists, before week 1 is played. */
+  beforeSeason?: (ctx: SimHookContext) => Promise<void>
+  /** Runs after each regular-season week is scored and its standings written (and after that week's moves). */
+  afterRegularWeek?: (ctx: SimHookContext & { week: number }) => Promise<void>
+}
+
+/** What a hook needs to act on the league between weeks. */
+export type SimHookContext = {
+  leagueId: string
+  seasonId: string
+  seasonYear: number
+  rosterIds: string[]
+  regularSeasonWeeks: number
+  playoffStartWeek: number
 }
 
 type Row = Record<string, any>
@@ -107,7 +124,7 @@ export type SimWeekSnapshot = {
 }
 
 export type FullSeasonSimResult = {
-  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty'>> & {
+  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty' | 'leagueVariant' | 'extraSettings' | 'beforeSeason' | 'afterRegularWeek'>> & {
     dynasty: boolean
     extraMatchup: ExtraMatchupSettings | null
     tieWeeks: number[]
@@ -433,7 +450,8 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   const daily = isDailySport(sport)
   // The first season each daily sport's opener is recorded for (dailySportSeasonStarts.ts).
   const seasonYear = sport === 'MLB' ? 2027 : 2026
-  const leagueId = `sim-${sport.toLowerCase()}-${teamCount}${medianGame ? '-median' : ''}${extraMatchup?.enabled ? '-extra' : ''}${dynasty ? '-dynasty' : ''}`
+  const leagueVariant = input.leagueVariant ?? null
+  const leagueId = `sim-${sport.toLowerCase()}-${teamCount}${medianGame ? '-median' : ''}${extraMatchup?.enabled ? '-extra' : ''}${dynasty ? '-dynasty' : ''}${leagueVariant ? `-${leagueVariant}` : ''}`
   const commissionerId = 'user-1'
 
   // ─── League, created with the sport's real defaults. ───
@@ -464,6 +482,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
     settings.sportConfig = { ...(settings.sportConfig ?? {}), benchSlots: BENCH_COUNT }
   }
   if (extraMatchup) settings[EXTRA_MATCHUP_SETTINGS_KEY] = extraMatchup
+  if (input.extraSettings) settings = { ...settings, ...input.extraSettings }
 
   const league = await p.league.create({
     data: {
@@ -474,6 +493,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
       season: seasonYear,
       leagueType: dynasty ? 'dynasty' : 'redraft',
       isDynasty: dynasty,
+      ...(leagueVariant ? { leagueVariant } : {}),
       leagueSize: teamCount,
       platform: 'allfantasy',
       status: 'active',
@@ -633,6 +653,9 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
 
   const scorer = buildLeagueStatScorer({ sport, settings })
   if (!scorer) throw new Error(`no scorer for ${sport}`)
+  const hookContext: SimHookContext = {
+    leagueId, seasonId, seasonYear, rosterIds, regularSeasonWeeks, playoffStartWeek: shape.playoffStartWeek,
+  }
 
   // Free agents for the waiver wire.
   const freeAgents = Array.from({ length: regularSeasonWeeks * 2 }, (_, i) => ({
@@ -873,6 +896,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
     db.table('leaguePlayerWeeklyScore').filter((r) => r.leagueId === leagueId && r.seasonYear === seasonYear && r.week === week).map((r) => ({ ...r }))
 
   // ─── The regular season. ───
+  if (input.beforeSeason) await input.beforeSeason(hookContext)
   const weeks: SimWeekSnapshot[] = []
   for (let week = 1; week <= regularSeasonWeeks; week++) {
     await p.redraftSeason.update({ where: { id: seasonId }, data: { currentWeek: week } })
@@ -929,6 +953,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
         },
       }
     }
+    if (input.afterRegularWeek) await input.afterRegularWeek({ ...hookContext, week })
     clearStats()
   }
   const regularSeasonFinal = db.table('redraftRoster').filter((r) => r.seasonId === seasonId).map((r) => ({ ...r }))

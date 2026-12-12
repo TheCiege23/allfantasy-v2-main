@@ -444,10 +444,10 @@ export async function executeLeagueSettingsPatch(
   // A pre-draft resize to an odd redraft or keeper size is the same AF Commissioner option creation
   // offers (lib/league/oddTeamLeagues.ts; redraft gated by the owner 2026-11-25).
   if (body.leagueSize != null && Number(body.leagueSize) !== league.leagueSize &&
-      oddTeamCountNeedsAfCommissioner(league.leagueType, Number(body.leagueSize)) && !hasSub) {
+      oddTeamCountNeedsAfCommissioner(league.leagueType, Number(body.leagueSize), league.leagueVariant) && !hasSub) {
     return NextResponse.json(
       {
-        error: `A ${Number(body.leagueSize)}-team ${oddTeamGateLeagueWord(league.leagueType)}league is part of AF Commissioner. Choose an even team count or upgrade.`,
+        error: `A ${Number(body.leagueSize)}-team ${oddTeamGateLeagueWord(league.leagueType, league.leagueVariant)}league is part of AF Commissioner. Choose an even team count or upgrade.`,
         code: 'ODD_TEAM_COUNT_REQUIRES_AF_COMMISSIONER',
       },
       { status: 403 },
@@ -645,7 +645,7 @@ export async function executeLeagueSettingsPatch(
         const size = body.leagueSize != null ? Number(body.leagueSize) : league.leagueSize ?? league.teams.length
         if (!isOddTeamCount(size)) return jsonError('The extra matchup is for leagues with an odd number of teams.', 400)
         if (!ODD_TEAM_MEDIAN_LEAGUE_TYPES.has(String(league.leagueType ?? 'redraft'))) {
-          return jsonError('The extra matchup is available for redraft and keeper leagues.', 400)
+          return jsonError('The extra matchup is available for redraft, keeper and Pirate leagues.', 400)
         }
         const mode = String((league.settings as Record<string, unknown> | null)?.scoring_mode ?? 'points')
         if (mode !== 'points') return jsonError('The extra matchup needs a points league.', 400)

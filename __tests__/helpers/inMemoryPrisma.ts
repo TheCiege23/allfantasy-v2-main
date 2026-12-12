@@ -137,6 +137,27 @@ const DEFAULTS: Record<string, () => Row> = {
     processedAt: null,
   }),
   redraftTradeAsset: () => ({ metadata: {} }),
+  pirateClaim: () => ({
+    claimCycle: 0,
+    status: 'awaiting_selection',
+    matchupId: null,
+    playoffMatchupId: null,
+    playerId: null,
+    offeredPlayerId: null,
+    counterPlayerId: null,
+    deadlineAt: null,
+    selectionDeadlineAt: null,
+    settledReturnPlayerId: null,
+    overflowGraceUntil: null,
+    reversedAt: null,
+    reversedByUserId: null,
+    reversalReason: null,
+    selectedAt: null,
+    respondedAt: null,
+    transferredAt: null,
+    resolutionNote: null,
+  }),
+  pirateProtectionSet: () => ({ playerIds: [], status: 'active', voidReason: null, actorUserId: null }),
 }
 
 const OPERATORS = new Set(['in', 'notIn', 'not', 'lt', 'lte', 'gt', 'gte', 'equals', 'contains', 'startsWith', 'mode'])
