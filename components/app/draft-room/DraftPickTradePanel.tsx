@@ -218,6 +218,14 @@ export function DraftPickTradePanel({
       suggestSeqRef.current++
       analyzeSeqRef.current++
       reviewSeqRef.current++
+      /*
+       * Bumping a seq drops that request's answer, and its `finally` clears the spinner only when the
+       * seq still matches. So clear the spinners here too: a board change that lands while a request is
+       * in flight used to leave its button disabled on "…" until the panel was closed.
+       */
+      setSuggestLoading(false)
+      setAnalyzeLoading(false)
+      setAiLoading(false)
       setSuggestions([])
       setSuggestionsEmptyReason(null)
       setSuggestionMeta(null)

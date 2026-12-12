@@ -419,6 +419,19 @@ async function mockDraftRoomApis(
     )
   }
 
+  /*
+   * The session's write time, moved only when the mock changes the session (every such change bumps
+   * `state.version`). It used to be `new Date()` on every build, so each 2s live-sync poll looked like
+   * a fresh write. A real server's `updatedAt` moves only on writes. The trade panel keys its
+   * draft-state fingerprint on `updatedAt` and drops in-flight answers when it changes, so the old
+   * value raced the private-review POST and the review sometimes never rendered ("Counter ideas").
+   */
+  let sessionUpdatedAt = { version: -1, at: '' }
+  const sessionUpdatedAtFor = (version: number) => {
+    if (sessionUpdatedAt.version !== version) sessionUpdatedAt = { version, at: new Date().toISOString() }
+    return sessionUpdatedAt.at
+  }
+
   const buildSession = () => {
     const overall = state.picks.length + 1
     const current = getSlotForOverall(overall, slotOrder.length)
@@ -460,7 +473,7 @@ async function mockDraftRoomApis(
         remainingSeconds: state.sessionStatus === 'in_progress' || state.sessionStatus === 'paused' ? 55 : null,
         timerEndAt: state.sessionStatus === 'in_progress' ? new Date(Date.now() + 55_000).toISOString() : null,
       },
-      updatedAt: new Date().toISOString(),
+      updatedAt: sessionUpdatedAtFor(state.version),
       currentUserRosterId: 'roster-2',
       orphanRosterIds: settings.orphanTeamAiManagerEnabled ? slotOrder.map((entry) => entry.rosterId) : [],
       aiManagerEnabled: settings.orphanTeamAiManagerEnabled,
