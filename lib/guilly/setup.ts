@@ -4,7 +4,7 @@
  * Guilly is NOT a new engine. It is an NBA league on the existing guillotine engine
  * (`lib/guillotine/*`), created through the existing routes with config only:
  *
- *   1. POST /api/league/create                         sport NBA, leagueType guillotine, size, draft type
+ *   1. POST /api/leagues                               concept guillotine, sport NBA, size, draft type
  *   2. PATCH /api/leagues/[id]/guillotine/summary      first chop week (existing commissioner edit)
  *   3. PUT /api/waiver-wire/leagues/[id]/settings      FAAB waivers + season budget (owner only)
  *
@@ -122,18 +122,30 @@ export function validateGuillySetup(s: GuillySetupState): string[] {
   return errors
 }
 
-/** Body for POST /api/league/create. Only fields that route actually reads. */
+/**
+ * Body for POST /api/leagues — the same create path as the main wizard (2026-12-12).
+ *
+ * This screen used to post to the deprecated POST /api/league/create, whose manual branch translated
+ * the body (`buildLegacyManualCanonicalCreatePayload`) and then ran this same pipeline. This is that
+ * translation's exact output, sent directly, so the league is unchanged: proven field by field against
+ * a real database (__tests__/create-league-v2/create-league-db.test.ts) and pinned in
+ * __tests__/guilly/guilly-best-ball-both-paths.test.ts. The legacy route's only Guilly extra, a default
+ * guillotine config row, is written by the pipeline's own transaction.
+ *
+ * `scoringPreset`, `timezone` and `tradeReviewMode` are the values that translation filled in.
+ */
 export function buildGuillyCreateBody(s: GuillySetupState) {
   return {
-    platform: 'manual' as const,
-    name: s.name.trim(),
+    concept: 'guillotine' as const,
     sport: GUILLY_SPORT,
-    leagueSize: s.leagueSize,
-    leagueType: 'guillotine',
+    scoringPreset: 'nba_points' as const,
+    teamCount: s.leagueSize,
     draftType: s.draft,
-    // `best_ball` is carried to `conceptSetup.guillotineBestBall` -> `settings.best_ball`, exactly what
-    // the main wizard's Guilly best ball box saves.
-    settings: { teamCount: s.leagueSize, roster_mode: s.lineups === 'bestball' ? 'best_ball' : 'redraft' },
+    leagueName: s.name.trim(),
+    timezone: 'America/New_York',
+    tradeReviewMode: 'commissioner' as const,
+    // `settings.best_ball` on a guillotine league, exactly what the main wizard's Guilly best ball box saves.
+    ...(s.lineups === 'bestball' ? { conceptSetup: { guillotineBestBall: true } } : {}),
   }
 }
 

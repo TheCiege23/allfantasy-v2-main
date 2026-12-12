@@ -95,6 +95,10 @@ Cross-cutting, all confirmed:
 5. ✔ Devy/C2C playoff/bye numbers are not refitted when team count changes, but the Draft step blocks on them with no control to fix it.
 6. ✔ **C2C taxi size ignored:** client sends `taxiSlots` (`submit.ts:152`), server reads `taxiSize` (`createCanonicalLeagueInTransaction.ts:1106`).
 7. **Five create paths are live.** Deprecated `POST /api/league/create` still serves `/startup-dynasty` (toast-only errors), Guilly setup, the mobile `/api/app/leagues` proxy and the zombie universe.
+   - ✔ 2026-12-12: **Guilly setup** now posts to `POST /api/leagues`. A real-database test creates the same Guilly league through both routes and finds no field that differs except ids, timestamps and the creator's name.
+   - **`/startup-dynasty`** is not linked from anywhere in the app. Its default mode links a Sleeper or ESPN league by ID, which `POST /api/leagues` does not do, so it is not a like-for-like move. Retire it (redirect to `/create-league`, which has import) or migrate it: an owner decision.
+   - **Zombie universe** (`/api/zombie/universe/create`) is reached only from `components/league-creation-wizard/LeagueCreationWizard.tsx`, which nothing imports: dead code, safe to delete together.
+   - **`/api/app/leagues`** and `/api/app/[...path]` proxy to the old route. No caller in this repo posts to them, but a shipped mobile build may. Keep until that is known.
 8. ✔ **No default test hits the real create API.** Now `__tests__/create-league-v2/create-league-db.test.ts`: the wizard's own submit → the real handler → a real Postgres, NFL redraft and dynasty, run by `.github/workflows/create-league-db.yml` on every PR touching create-league code.
 9. ✔ **Name rule.** The real defect was worse than the mismatch: the server checked length *before* trimming, so `"   "` passed and was saved as an empty name (same for `scoringPreset`). Now trimmed first. The minimum stays 1 on purpose: Survivor Guilly setup posts here and only requires a non-empty name, so raising it to the wizard's 3 would start refusing names that work today.
 

@@ -4,9 +4,10 @@
  * into a Best Ball league everywhere.
  *
  *  - the main wizard sends `conceptSetup.guillotineBestBall` to POST /api/leagues;
- *  - the NBA Guilly setup screen (lib/guilly/setup.ts) posts `roster_mode: 'best_ball'` to the legacy
- *    POST /api/league/create, whose manual branch translates through
- *    `buildLegacyManualCanonicalCreatePayload`.
+ *  - the NBA Guilly setup screen (lib/guilly/setup.ts) does too, since 2026-12-12. It used to post
+ *    `roster_mode: 'best_ball'` to the legacy POST /api/league/create, whose manual branch translated
+ *    through `buildLegacyManualCanonicalCreatePayload`; the screen now sends that translation's output
+ *    directly, and the first describe below pins it to the old translation for every option.
  *
  * Before: GuillySetup refused best ball and double-chop weeks with stale reasons, and the legacy
  * translation dropped `roster_mode: 'best_ball'`, so that path made a managed-lineup league.
@@ -20,7 +21,8 @@ import {
   GUILLY_DEFAULTS, buildGuillyCreateBody, buildGuillyFollowUps, isGuillyOptionSupported, summarizeGuilly, validateGuillySetup,
 } from '@/lib/guilly/setup'
 import { buildLegacyManualCanonicalCreatePayload } from '@/lib/league-creation/canonical/legacyManualToCanonicalCreateBody'
-import { validateCreatePayload } from '@/lib/league-creation/canonical/validateCreateLeague'
+import { stripForbiddenCreateLeagueFields, validateCreatePayload } from '@/lib/league-creation/canonical/validateCreateLeague'
+import type { GuillySetupState } from '@/lib/guilly/setup'
 import { createCanonicalLeagueInTransaction } from '@/lib/league-creation/canonical/createCanonicalLeagueInTransaction'
 import { runPresetEngine } from '@/lib/league-creation/preset-engine/runPresetEngine'
 import { submitCreateLeagueV2 } from '@/lib/create-league-v2/submit'
@@ -69,9 +71,17 @@ async function createFromCanonicalBody(raw: unknown): Promise<Obj> {
   return tx.league.create.mock.calls[0][0].data as Obj
 }
 
-/** The legacy route's manual branch, from the body GuillySetup posts. */
-function legacyCanonicalBodyFrom(body: ReturnType<typeof buildGuillyCreateBody>) {
-  return buildLegacyManualCanonicalCreatePayload({
+/** What GuillySetup posted to the legacy POST /api/league/create before 2026-12-12 (kept as a fixture). */
+function legacyGuillyBody(s: GuillySetupState) {
+  return {
+    platform: 'manual' as const, name: s.name.trim(), sport: 'NBA', leagueSize: s.leagueSize, leagueType: 'guillotine', draftType: s.draft,
+    settings: { teamCount: s.leagueSize, roster_mode: s.lineups === 'bestball' ? 'best_ball' : 'redraft' },
+  }
+}
+
+/** The legacy route's manual branch: what it handed the shared pipeline for that body. */
+function legacyCanonicalBodyFrom(body: ReturnType<typeof legacyGuillyBody>) {
+  return stripForbiddenCreateLeagueFields(buildLegacyManualCanonicalCreatePayload({
     sport: body.sport,
     leagueName: body.name,
     teamCount: body.leagueSize,
@@ -81,12 +91,29 @@ function legacyCanonicalBodyFrom(body: ReturnType<typeof buildGuillyCreateBody>)
     soccerPipelineInput: undefined,
     settingsWizard: body.settings,
     isIdpRequested: false,
-  })
+  })).body as Obj
 }
 
 const named = { ...GUILLY_DEFAULTS, name: 'Chop Night', draft: 'snake' as const, leagueSize: 14 as const }
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe('GuillySetup posts to POST /api/leagues exactly what the legacy route used to build', () => {
+  it('for every size, draft and lineup option', () => {
+    for (const leagueSize of [12, 14, 16, 18, 20] as const) {
+      for (const draft of ['auction', 'snake'] as const) {
+        for (const lineups of ['managed', 'bestball'] as const) {
+          const s = { ...GUILLY_DEFAULTS, name: '  Chop Night ', leagueSize, draft, lineups }
+          expect(buildGuillyCreateBody(s), `${leagueSize}/${draft}/${lineups}`).toEqual(legacyCanonicalBodyFrom(legacyGuillyBody(s)))
+        }
+      }
+    }
+  })
+
+  it('and the server accepts it', () => {
+    expect(validateCreatePayload(buildGuillyCreateBody({ ...named, lineups: 'bestball' })).ok).toBe(true)
+  })
+})
 
 describe('GuillySetup: best ball and double chops are offered', () => {
   it('accepts best ball lineups and double-chop weeks', () => {
@@ -96,9 +123,9 @@ describe('GuillySetup: best ball and double chops are offered', () => {
     expect(validateGuillySetup({ ...named, doubleChop: true })).toEqual([])
   })
 
-  it('posts roster_mode best_ball for best ball lineups (and redraft otherwise)', () => {
-    expect(buildGuillyCreateBody({ ...named, lineups: 'bestball' }).settings).toEqual({ teamCount: 14, roster_mode: 'best_ball' })
-    expect(buildGuillyCreateBody(named).settings).toEqual({ teamCount: 14, roster_mode: 'redraft' })
+  it('asks for Guilly best ball for best ball lineups (and nothing otherwise)', () => {
+    expect(buildGuillyCreateBody({ ...named, lineups: 'bestball' }).conceptSetup).toEqual({ guillotineBestBall: true })
+    expect('conceptSetup' in buildGuillyCreateBody(named)).toBe(false)
   })
 
   it('a double-chop week is saved after the first chop week, as a schedule the engine accepts', () => {
@@ -115,17 +142,15 @@ describe('GuillySetup: best ball and double chops are offered', () => {
 })
 
 describe('both creation paths save the same Guilly best ball league', () => {
-  it('legacy /api/league/create carries roster_mode best_ball through to settings.best_ball', async () => {
-    const canonical = legacyCanonicalBodyFrom(buildGuillyCreateBody({ ...named, lineups: 'bestball' }))
-    expect((canonical.conceptSetup as Obj | undefined)?.guillotineBestBall).toBe(true)
-    const data = await createFromCanonicalBody(canonical)
+  it('the Guilly screen saves settings.best_ball, not bestBallMode', async () => {
+    const data = await createFromCanonicalBody(buildGuillyCreateBody({ ...named, lineups: 'bestball' }))
     expect(data.leagueType).toBe('guillotine')
     expect(data.settings.best_ball).toBe(true)
     expect(data.bestBallMode).not.toBe(true)
   })
 
-  it('[control] managed lineups stay managed on the legacy path', async () => {
-    const data = await createFromCanonicalBody(legacyCanonicalBodyFrom(buildGuillyCreateBody(named)))
+  it('[control] managed lineups stay managed', async () => {
+    const data = await createFromCanonicalBody(buildGuillyCreateBody(named))
     expect(data.settings.best_ball).toBeUndefined()
   })
 
@@ -142,7 +167,7 @@ describe('both creation paths save the same Guilly best ball league', () => {
     await submitCreateLeagueV2(state)
     expect(wizardBody).not.toBeNull()
     const fromWizard = await createFromCanonicalBody(wizardBody)
-    const fromGuilly = await createFromCanonicalBody(legacyCanonicalBodyFrom(buildGuillyCreateBody({ ...named, lineups: 'bestball' })))
+    const fromGuilly = await createFromCanonicalBody(buildGuillyCreateBody({ ...named, lineups: 'bestball' }))
     const shape = (d: Obj) => ({ leagueType: d.leagueType, bestBallMode: d.bestBallMode ?? null, best_ball: d.settings.best_ball, roster_mode: d.settings.roster_mode ?? null })
     expect(shape(fromGuilly)).toEqual(shape(fromWizard))
     expect(shape(fromWizard).best_ball).toBe(true)

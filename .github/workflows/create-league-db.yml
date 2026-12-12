@@ -10,6 +10,8 @@ on:
       - 'lib/league-creation/**'
       - 'lib/league-creation-preset/**'
       - 'app/api/leagues/route.ts'
+      - 'app/api/league/create/route.ts'
+      - 'lib/guilly/setup.ts'
       - 'prisma/schema.prisma'
       - '__tests__/create-league-v2/create-league-db.test.ts'
       - '.github/workflows/create-league-db.yml'
@@ -48,5 +50,5 @@ jobs:
       - run: npm ci
       - name: Create isolated test schema
         run: node scripts/prisma-cli-guard.cjs db push --skip-generate
-      - name: NFL redraft and dynasty through the wizard's submit, and a refusal that writes nothing
+      - name: NFL redraft and dynasty through the wizard's submit, a refusal that writes nothing, and Guilly parity with the old route
         run: npx vitest run __tests__/create-league-v2/create-league-db.test.ts

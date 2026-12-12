@@ -54,7 +54,7 @@ export function GuillySetup() {
     setBusy(true)
     setStatus('Creating your league…')
     try {
-      const res = await fetch('/api/league/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildGuillyCreateBody(s)) })
+      const res = await fetch('/api/leagues', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildGuillyCreateBody(s)) })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error ?? 'Could not create the league.')
       const leagueId: string | undefined = data.leagueId ?? data.id ?? data.league?.id
