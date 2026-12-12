@@ -9,6 +9,7 @@ import type { HubLink } from '@/lib/core-app/commissioner/areas'
 import { CalendarExportButton } from './CalendarExportButton'
 import { MemberActivityList } from './MemberActivityList'
 import { DynastyHealthPanel } from './DynastyHealthPanel'
+import { SalaryCapHealthPanel } from './SalaryCapHealthPanel'
 import { hubCopy } from '@/lib/core-app/commissionerHubCopy'
 
 /**
@@ -285,6 +286,7 @@ export function HealthPanel({
         ))}
       </ul>
       {data.dynasty ? <DynastyHealthPanel dynasty={data.dynasty} /> : null}
+      {data.salaryCap ? <SalaryCapHealthPanel cap={data.salaryCap} /> : null}
     </HubSection>
   )
 }

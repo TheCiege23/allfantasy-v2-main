@@ -3169,3 +3169,140 @@ button.af-ch-os-chip {
   .af-ch-tasks-section .af-ch-task { display: grid; grid-template-columns: minmax(6.5rem, auto) minmax(0, 1fr) auto; align-items: center; }
   .af-ch-tasks-section .af-ch-task-action { justify-self: end; }
 }
+
+/* ── Salary Cap section (Salary Cap leagues with a stored cap only) ─────────
+ * Drawn by SalaryCapHealthPanel. Uses the hub's own tokens, so it reads the same in the plain hub
+ * and inside the Dynasty Era dress (which remaps those tokens). */
+.af-ch-cap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.af-ch-cap-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface2);
+  border: 1px solid var(--line);
+}
+.af-ch-cap-eyebrow {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.af-ch-cap-caption {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.af-ch-cap-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.af-ch-cap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.af-ch-cap-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-ch-cap-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--chip);
+  overflow: hidden;
+}
+.af-ch-cap-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.af-ch-cap-row[data-over] .af-ch-cap-fill {
+  background: var(--bad);
+}
+.af-ch-cap-space {
+  text-align: right;
+  font-weight: 700;
+}
+.af-ch-cap-row[data-over] .af-ch-cap-space,
+.af-ch-cap-row[data-over] .af-ch-cap-meta {
+  color: var(--bad);
+}
+.af-ch-cap-meta {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--muted);
+}
+.af-ch-cap-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.af-ch-cap-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  font-size: 14px;
+}
+.af-ch-cap-facts dt {
+  color: var(--muted);
+}
+.af-ch-cap-facts dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.af-ch-cap-facts > div[data-open] dd {
+  color: var(--good);
+}
+.af-ch-cap-carry {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.af-ch-cap-carry li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.af-ch-cap-carry li span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-ch-cap-link {
+  align-self: flex-start;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+}

@@ -77,6 +77,10 @@ import { readDynastyRolloverView, type DynastyRolloverView } from '@/lib/season-
 import type { DynastyRolloverStep } from '@/lib/season-rollover/dynastyRolloverWizard'
 import type { DynastyPickBalance, DynastyTaxiOverLimit } from '@/lib/commissioner-hub/dynastyHealthSignals'
 import { pickBalanceFlag, rookieOrderFlag, taxiOverLimitFlag } from './commissioner/dynastyHealthFlags'
+import { capExpiringFlag, capOverFlag } from './commissioner/salaryCapHealthFlags'
+import { loadSalaryCapHubHealth } from '@/lib/commissioner-hub/salaryCapHubReads'
+import type { SalaryCapHubHealth } from '@/lib/commissioner-hub/salaryCapHubHealth'
+import { isSalaryCapWorkspaceLeague } from '@/lib/salary-cap/workspaceTabs'
 import { isBestBallLeagueRow } from './leagueBestBall'
 import { importCarriesNoWaiverBudget, waiverBudgetOnFile } from '@/lib/trade-value-console/league-loader'
 
@@ -369,6 +373,11 @@ export type CommissionerHubData = {
   /** Dynasty leagues only; null (or absent) for every other league, which renders as before. */
   dynasty?: CommissionerHubDynasty | null
   /**
+   * Salary Cap leagues with a stored cap only (lib/commissioner-hub/salaryCapHubReads.ts): each team's
+   * cap space, contracts ending, the tag/extension window and rollover. Absent everywhere else.
+   */
+  salaryCap?: SalaryCapHubHealth | null
+  /**
    * Set when the imported activity is too old to judge (`staleActivityReason`) — the same rule that
    * withholds the health score and member activity. The health breakdown and the activity charts
    * read it so they stay silent on the same leagues. Absent on a fresh or native league.
@@ -618,6 +627,10 @@ export async function getCommissionerHub(input: {
   const seasonStatus = (league.status ?? '').toLowerCase()
   // Dynasty-family leagues get the dynasty health signals; nothing else changes for anyone else.
   const dynastyLeague = usesDynastyBackground(league)
+  // Salary Cap leagues get their cap section; started here so it reads beside everything below.
+  const salaryCapRead: Promise<SalaryCapHubHealth | null> = isSalaryCapWorkspaceLeague(league)
+    ? loadSalaryCapHubHealth(leagueId)
+    : Promise.resolve(null)
 
   /*
    * ⚠ LOADED ONLY AFTER THE GATE PASSES. Reading health for a league the caller
@@ -883,6 +896,11 @@ export async function getCommissionerHub(input: {
           : null,
       }
     : null
+  const salaryCap = await salaryCapRead
+  const capLink = salaryCap ? inAppLink('', salaryCap.capHref) : null
+  const salaryCapFlags: HealthFlag[] = salaryCap
+    ? [capOverFlag(salaryCap, capLink, language), capExpiringFlag(salaryCap, inAppLink('', salaryCap.contractsHref), language)]
+    : []
   const dynastyFlags: HealthFlag[] = dynasty
     ? [
         pickBalanceFlag(dynasty.picks, inAppLink('', '#ch-dynasty-picks'), language),
@@ -973,6 +991,7 @@ export async function getCommissionerHub(input: {
       language,
     }),
     ...dynastyFlags,
+    ...salaryCapFlags,
   ])
 
   // ── Calendar ────────────────────────────────────────────────────────────
@@ -1286,6 +1305,7 @@ export async function getCommissionerHub(input: {
     health: { score: healthScore, flags },
     // Absent rather than null on every other league, so its hub data is exactly what it was.
     ...(dynasty ? { dynasty } : {}),
+    ...(salaryCap ? { salaryCap } : {}),
     members: activityStale ? { available: false, reason: stale?.reason ?? '' } : memberActivity,
     ...(stale ? { activityStale: { days: staleDays, reason: stale.reason } } : {}),
     calendar: { ...calendar, ics },

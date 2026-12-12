@@ -5,7 +5,7 @@
 import type { Prisma } from '@prisma/client'
 import { applyRedraftRosterMoves, type RedraftRosterMove } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { rosterContainsPlayer, removePlayerFromRosterData } from '@/lib/waiver-wire/roster-utils'
-import { getEffectiveCap, getTotalCapHitForRoster } from './CapCalculationService'
+import { getEffectiveCap, getTotalCapHitForRoster, rolloverCarry } from './CapCalculationService'
 import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import { processExpirations, decrementContractYears } from './ContractLifecycleService'
@@ -127,7 +127,7 @@ export async function applySalaryCapRenewal(
     ])
     const unused = getEffectiveCap(config, closingYear, priorLedger?.rolloverUsed ?? 0) -
       priorCharges.totalCapHit - priorCharges.deadMoneyHit
-    const rolloverUsed = config.rolloverEnabled ? Math.min(config.rolloverMax, Math.max(0, unused)) : 0
+    const rolloverUsed = rolloverCarry(config, unused)
     const capSpace = getEffectiveCap(config, nextYear, rolloverUsed) - nextCharges.totalCapHit - nextCharges.deadMoneyHit
     const amounts = { ...nextCharges, rolloverUsed, capSpace }
     if (rolloverUsed > 0) rollover.push({ rosterId: roster.id, amount: rolloverUsed })

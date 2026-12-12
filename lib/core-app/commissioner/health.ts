@@ -27,7 +27,7 @@ import { commissionerToolsMessages } from '@/lib/core-app/messages/commissionerT
 import { messagesFor } from '@/lib/i18n/messages'
 
 /** The last three are dynasty leagues only (./dynastyHealthFlags.ts). */
-type HealthFlagKey = 'abandoned' | 'lineups' | 'schedule' | 'dues' | 'votes' | 'picks' | 'rookie_order' | 'taxi'
+type HealthFlagKey = 'abandoned' | 'lineups' | 'schedule' | 'dues' | 'votes' | 'picks' | 'rookie_order' | 'taxi' | 'cap_over' | 'cap_expiring'
 
 export type HealthFlagAction = { label: string; href: string; external: boolean }
 
