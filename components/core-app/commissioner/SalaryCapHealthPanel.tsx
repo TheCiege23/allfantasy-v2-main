@@ -2,6 +2,7 @@
 
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { formatCapMoney } from '@/lib/salary-cap/capMoney'
+import { getIntlLocale } from '@/lib/i18n/constants'
 import type { SalaryCapHubHealth } from '@/lib/commissioner-hub/salaryCapHubHealth'
 
 /**
@@ -22,7 +23,7 @@ export function SalaryCapHealthPanel({ cap }: { cap: SalaryCapHubHealth }) {
   // A fixed zone, named: the server renders this too, so the viewer's own zone would not match it
   // (a hydration mismatch). Eastern, as the tag-window reminder notification says it.
   const endsAt = cap.window.endsAt
-    ? new Date(cap.window.endsAt).toLocaleString(language === 'es' ? 'es-US' : 'en-US', {
+    ? new Date(cap.window.endsAt).toLocaleString(getIntlLocale(language), {
         month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York', timeZoneName: 'short',
       })
     : null
