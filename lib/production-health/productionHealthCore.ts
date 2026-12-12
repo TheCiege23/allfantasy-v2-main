@@ -185,7 +185,9 @@ type NormalizedRunStatus = 'success' | 'failed' | 'partial' | 'running' | 'unkno
 
 export function normalizeRunStatus(status: string | null | undefined): NormalizedRunStatus {
   const s = String(status ?? '').trim().toLowerCase()
-  if (['success', 'completed', 'complete', 'ok', 'real', 'cached_only', 'done'].includes(s)) return 'success'
+  // `no_work` and `waiting` (work order 2026-12-12 §2d) are healthy outcomes: the job ran and was
+  // right to do nothing yet.
+  if (['success', 'completed', 'complete', 'ok', 'real', 'cached_only', 'done', 'no_work', 'waiting'].includes(s)) return 'success'
   if (['failed', 'failure', 'error', 'errored'].includes(s)) return 'failed'
   if (['partial', 'degraded', 'warning'].includes(s)) return 'partial'
   if (['running', 'pending', 'queued', 'processing', 'in_progress'].includes(s)) return 'running'

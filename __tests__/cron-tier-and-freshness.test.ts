@@ -432,3 +432,22 @@ describe('heartbeatState — arrival and outcome are separate questions', () => 
     expect(heartbeatState('OK', 'completed')).toBe('OK')
   })
 })
+
+describe('honest job statuses (work order 2026-12-12 §2d)', () => {
+  it('one partial is left to a human; two in a row is DEGRADED', () => {
+    expect(heartbeatState('OK', 'partial', 'success')).toBe('OK')
+    expect(heartbeatState('OK', 'partial', null)).toBe('OK')
+    expect(heartbeatState('OK', 'partial', 'partial')).toBe('DEGRADED')
+  })
+
+  it('staleness still wins over a repeated partial', () => {
+    expect(heartbeatState('STALE', 'partial', 'partial')).toBe('STALE')
+  })
+
+  it('no_work and waiting are healthy, here and in the canonical normalizer', () => {
+    for (const s of ['no_work', 'waiting']) {
+      expect(heartbeatState('OK', s, s)).toBe('OK')
+      expect(normalizeRunStatus(s)).toBe('success')
+    }
+  })
+})
