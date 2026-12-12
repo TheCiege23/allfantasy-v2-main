@@ -125,6 +125,34 @@ export function canRefreshInBackground(): Promise<boolean> {
   return result
 }
 
+/**
+ * Read the marker NOW, ignoring the shared 10 s cache, and say whether a new deployment is out.
+ * For a page coming back from the background, where a cached answer from before the app was
+ * closed would be exactly wrong. A failed read retries (the network is often still waking up on
+ * resume); `null` means it could not tell.
+ */
+export async function checkForNewVersionNow(opts: { retryDelaysMs?: number[] } = {}): Promise<boolean | null> {
+  if (typeof window === 'undefined') return null
+  if (newVersionReady) return true
+  const delays = opts.retryDelaysMs ?? [0, 1500, 4000]
+  for (const delay of delays) {
+    if (delay > 0) await new Promise((r) => setTimeout(r, delay))
+    await primeDeployBaseline()
+    if (baseline === undefined) continue
+    const read = await readMarker()
+    if (!read.ok) continue
+    if (baseline === null || read.marker === null) return false
+    if (read.marker !== baseline) {
+      markNewVersionReady()
+      if (baselineBuildId === null || read.buildId !== baselineBuildId) refreshWouldReload = true
+      lastCheck = null
+      return true
+    }
+    return false
+  }
+  return null
+}
+
 /** Run `refresh` only if it is safe to do so without reloading the page. */
 export async function refreshInBackground(refresh: () => void): Promise<void> {
   if (await canRefreshInBackground()) refresh()

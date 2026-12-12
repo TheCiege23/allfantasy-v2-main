@@ -2,7 +2,8 @@
 
 import { useEffect, useRef } from "react"
 import { usePathname } from "next/navigation"
-import { isNewVersionReady, subscribeNewVersionReady } from "@/lib/core-app/deployGuard"
+import { checkForNewVersionNow, isNewVersionReady, primeDeployBaseline, subscribeNewVersionReady } from "@/lib/core-app/deployGuard"
+import { showUpdateBanner } from "@/lib/core-app/chunkLoadRecovery"
 import { musicBus } from "@/components/app-music/musicBus"
 import { hasUnsavedWork } from "@/lib/core-app/unsavedWork"
 
@@ -32,7 +33,21 @@ import { hasUnsavedWork } from "@/lib/core-app/unsavedWork"
  * 🛑 NEVER WHILE SOMETHING IS BEING TYPED. A field the reader typed into that still holds text, or
  * the focused editable element, blocks the reload: a reload would throw that text away. Then the
  * next navigation picks the build up instead, which is a click they chose.
+ *
+ * 🛑 AND ON RESUME IT CHECKS BEFORE THE READER CAN TAP (2026-12-12). A phone or desktop app that is
+ * closed does not run JavaScript while it is away, so the hidden-tab reload above never fired:
+ * reopening it after a deploy showed the old build, and the first screen it lazy-loaded crashed
+ * on a chunk the new server did not have. Now, when the page comes back after RESUME_AFTER_MS in
+ * the background (or from the back/forward cache), it reads the version marker fresh and, if the
+ * deployment changed, reloads right then — the reload IS the resume, before anything is tapped.
+ * The same guards hold: where music, a draft room, unsaved work or typed text would be lost, it
+ * shows "AllFantasy updated. Tap to refresh." instead and lets the reader choose.
  */
+
+/** Hidden for at least this long before a resume counts as "the app was away". */
+export const RESUME_AFTER_MS = 2 * 60 * 1000
+/** One resume check at a time, and not again within this window. */
+const RESUME_CHECK_GAP_MS = 30_000
 
 /*
  * A draft — a live room, a mock, or Draft HQ's own board and clock — is never reloaded by this,
@@ -106,14 +121,65 @@ export function NewVersionReload() {
       if (target instanceof Element && isEditable(target)) typed.add(target)
     }
 
+    /*
+     * Record which deployment this page booted on, so a resume can tell a new one from it. The
+     * /core shell's pollers do this at their own mount; every other page relied on nothing, and
+     * a resume check there would compare the new deployment with itself. One tiny no-store read,
+     * after the page is idle.
+     */
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+    const primeTimer = idle ? null : window.setTimeout(() => void primeDeployBaseline(), 2000)
+    const primeIdle = idle ? idle(() => void primeDeployBaseline(), { timeout: 4000 }) : null
+
+    let hiddenAt: number | null = document.visibilityState === "hidden" ? Date.now() : null
+    let lastResumeCheck = 0
+
+    const checkOnResume = async () => {
+      const now = Date.now()
+      if (reloading || now - lastResumeCheck < RESUME_CHECK_GAP_MS) return
+      lastResumeCheck = now
+      const isNew = await checkForNewVersionNow()
+      if (!isNew || reloading) return
+      if (document.visibilityState === "hidden") {
+        reloadIfUnseen()
+        return
+      }
+      for (const el of typed) if (!el.isConnected) typed.delete(el)
+      if (NEVER_AUTO_RELOAD.test(pathRef.current) || wouldStopMusic() || hasUnsavedWork() || wouldLoseTyping(typed)) {
+        showUpdateBanner()
+        return
+      }
+      reloading = true
+      window.location.reload()
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now()
+        reloadIfUnseen()
+        return
+      }
+      const awayFor = hiddenAt === null ? 0 : Date.now() - hiddenAt
+      hiddenAt = null
+      if (awayFor >= RESUME_AFTER_MS) void checkOnResume()
+    }
+
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) void checkOnResume()
+    }
+
     document.addEventListener("input", onInput, true)
-    document.addEventListener("visibilitychange", reloadIfUnseen)
+    document.addEventListener("visibilitychange", onVisibility)
+    window.addEventListener("pageshow", onPageShow)
     const unsubscribe = subscribeNewVersionReady(reloadIfUnseen)
 
     return () => {
+      if (primeTimer !== null) window.clearTimeout(primeTimer)
+      if (primeIdle !== null) (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(primeIdle)
       unsubscribe()
       document.removeEventListener("input", onInput, true)
-      document.removeEventListener("visibilitychange", reloadIfUnseen)
+      document.removeEventListener("visibilitychange", onVisibility)
+      window.removeEventListener("pageshow", onPageShow)
     }
   }, [])
 
