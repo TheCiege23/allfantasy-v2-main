@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getUniverseStandings } from './ZombieUniverseStandingsService'
-import { planUniverseMovement } from './universeMovementPlan'
+import { applyLateEntryPlacement, movementRecordReason, planUniverseMovement } from './universeMovementPlan'
+import { loadLateEntryUserIds } from './lateEntryOwners'
 
 /**
  * Aggregate stats across all leagues in a universe after weekly resolutions.
@@ -153,13 +154,16 @@ export async function executePromotionRelegation(universeId: string, season: num
       select: { rosterId: true, displayName: true, fantasyTeamName: true },
     })
     const nameByRoster = new Map(names.map(t => [t.rosterId, t.displayName || t.fantasyTeamName]))
-    const plan = planUniverseMovement(standings, u.levels, u).filter(row => row.reason !== 'watch')
+    // The same Week 9+ placement renewal applies, or renewal would find this record differs from its plan.
+    const late = await loadLateEntryUserIds(tx, seasonLeagues.map(l => l.leagueId), season, owners.map(o => o.platformUserId))
+    const lateRosters = new Set(owners.filter(o => late.has(o.platformUserId)).map(o => o.id))
+    const plan = applyLateEntryPlacement(planUniverseMovement(standings, u.levels, u), u.levels, lateRosters).filter(row => row.reason !== 'watch')
     for (const row of plan) await tx.zombieMovementRecord.create({ data: {
       universeId, season, userId: ownerByRoster.get(row.rosterId)!,
       displayName: nameByRoster.get(row.rosterId) || ownerByRoster.get(row.rosterId)!,
       fromTierLabel: row.fromTierLabel, toTierLabel: row.toTierLabel,
       movementType: row.reason === 'promotion' ? 'promoted' : 'relegated',
-      reason: 'record_performance', finalRecord: row.wins + '-' + row.losses + '-' + row.ties,
+      reason: movementRecordReason(row, 'record_performance'), finalRecord: row.wins + '-' + row.losses + '-' + row.ties,
       finalPPW: row.pointsPerWeek, finalTierRank: row.finalTierRank, approvedBy: actorUserId,
     } })
     await tx.zombieAuditLog.create({ data: {
