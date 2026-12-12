@@ -176,7 +176,11 @@ export interface WizardAutomationSettings {
   draftNotificationsEnabled: boolean
   autopickFromQueueEnabled: boolean
   slowDraftRemindersEnabled: boolean
-  /** Dynasty leagues: how much AllFantasy runs (./selfRunningPreset.ts). Absent reads as recommended. */
+  /**
+   * Dynasty leagues: how much AllFantasy runs. Absent reads as recommended. The screen that set it went
+   * with the unused LeagueCreationWizard, and its helper (selfRunningPreset.ts) on 2026-12-12; nothing reads
+   * it on the live create path today.
+   */
   selfRunningPreset?: 'hands_on' | 'recommended' | 'run_it'
 }
 

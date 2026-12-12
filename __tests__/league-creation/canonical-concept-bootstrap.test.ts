@@ -3,8 +3,9 @@
  *
  * 🛑 ZOMBIE AND BIG BROTHER WERE THE ONLY TWO FORMATS THE WIZARD COULD CREATE
  * WITHOUT CONFIGURING. Their bootstrap lived only in
- * `legacyWizardSpecialtyBootstraps.ts`, whose two callers are both inside
- * `app/api/league/create/route.ts` — the DEPRECATED route. The wizard posts to
+ * `legacyWizardSpecialtyBootstraps.ts`, whose two callers were both inside
+ * `app/api/league/create/route.ts` — the DEPRECATED route (both deleted
+ * 2026-12-12). The wizard posts to
  * `POST /api/leagues`, offers both formats, and validation blocks only
  * devy/c2c. Measured 2026-09-07: `zombie_league_configs` and
  * `big_brother_league_configs` hold zero rows in production.
@@ -197,7 +198,7 @@ describe('the other concepts are untouched', () => {
 
   it('survivor still bootstraps and zombie does not run alongside it', async () => {
     // 🛑 THE WHOLESALE-CALL MISTAKE THIS GUARDS. The obvious fix was to call
-    // `runLegacyWizardSpecialtyBootstrapsAfterLeagueCreate` here — it covers
+    // `runLegacyWizardSpecialtyBootstrapsAfterLeagueCreate` (deleted 2026-12-12) here — it covered
     // nine concepts, and this path already handles seven. That would re-seed
     // survivor's exile league, FAQ and draft session on every survivor create
     // and overwrite the transaction's computed configs with bare `{}` defaults.

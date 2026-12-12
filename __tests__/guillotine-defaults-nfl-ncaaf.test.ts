@@ -2,7 +2,7 @@
  * Guillotine defaults — NFL and NCAAF canonical creation pipeline tests.
  * Covers: isGuillotineEligibleSport, getGuillotineDefaultContract,
  * buildGuillotineSettingsSnapshot, normalizeGuillotineSettingsSnapshot,
- * catalog entries, resolveConceptPreset, mergeConceptPresetSettings.
+ * catalog entries.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -14,7 +14,6 @@ import {
   GUILLOTINE_DRAFT_TYPE_IDS,
 } from '@/lib/league-concepts/guillotineDefaults'
 import { CONCEPT_PRESET_CATALOG } from '@/lib/league-concepts/conceptPresetCatalog'
-import { resolveConceptPreset, mergeConceptPresetSettings } from '@/lib/league-concepts/resolveConceptPreset'
 
 // ── isGuillotineEligibleSport ─────────────────────────────────────────────────
 
@@ -386,95 +385,3 @@ describe('CONCEPT_PRESET_CATALOG — guillotine entries', () => {
   })
 })
 
-// ── resolveConceptPreset ──────────────────────────────────────────────────────
-
-describe('resolveConceptPreset — guillotine', () => {
-  it('NFL guillotine resolves and returns guillotine snapshot', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'guillotine',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'snake',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.settingsSnapshot.league_type).toBe('guillotine')
-    expect(result.settingsSnapshot.isGuillotine).toBe(true)
-  })
-
-  it('NCAAF guillotine resolves with NCAAF pool isolation', () => {
-    const result = resolveConceptPreset({
-      sport: 'NCAAF',
-      leagueType: 'guillotine',
-      scoringPreset: 'ncaaf_half_ppr',
-      draftType: 'snake',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    const pool = result.settingsSnapshot.playerPoolRules as Record<string, unknown>
-    expect(pool.includeNflPlayers).toBe(false)
-    expect(pool.collegeOnly).toBe(true)
-  })
-
-  it('NFL guillotine auction resolves correctly', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'guillotine',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'auction',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    const draft = result.settingsSnapshot.draftSettings as Record<string, unknown>
-    expect(draft.draftType).toBe('auction')
-    expect(draft.auctionBudgetPerTeam).toBe(200)
-  })
-
-  it('NFL guillotine snapshot includes elimination settings', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'guillotine',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'snake',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.settingsSnapshot.elimination_settings).toBeDefined()
-    expect(result.settingsSnapshot.faab_enabled).toBe(true)
-  })
-})
-
-// ── mergeConceptPresetSettings ────────────────────────────────────────────────
-
-describe('mergeConceptPresetSettings — guillotine guardrails', () => {
-  it('blocks devy injection on merge', () => {
-    const preset = buildGuillotineSettingsSnapshot({ sport: 'NFL' })!
-    const merged = mergeConceptPresetSettings(preset, {
-      devy: true,
-      devy_enabled: true,
-      league_type: 'guillotine',
-      leagueType: 'guillotine',
-    })
-    expect(merged.devy).toBe(false)
-  })
-
-  it('blocks keeper injection on merge', () => {
-    const preset = buildGuillotineSettingsSnapshot({ sport: 'NFL' })!
-    const merged = mergeConceptPresetSettings(preset, {
-      keeper_dynasty_carryover_supported: true,
-      league_type: 'guillotine',
-      leagueType: 'guillotine',
-    })
-    expect(merged.keeper_dynasty_carryover_supported).toBe(false)
-  })
-
-  it('preserves leagueName through merge', () => {
-    const preset = buildGuillotineSettingsSnapshot({ sport: 'NFL' })!
-    const merged = mergeConceptPresetSettings(preset, {
-      leagueName: 'The Chop Block',
-      league_type: 'guillotine',
-      leagueType: 'guillotine',
-    })
-    expect(merged.leagueName).toBe('The Chop Block')
-  })
-})

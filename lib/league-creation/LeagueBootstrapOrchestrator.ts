@@ -314,7 +314,7 @@ export async function runLeagueBootstrap(
    * 🛑 ZOMBIE AND BIG BROTHER WERE THE ONLY TWO FORMATS THE LIVE WIZARD COULD
    * CREATE WITHOUT CONFIGURING.
    *
-   * Their bootstrap lived exclusively in `legacyWizardSpecialtyBootstraps.ts`,
+   * Their bootstrap lived exclusively in `legacyWizardSpecialtyBootstraps.ts` (deleted 2026-12-12),
    * whose only two callers were in `app/api/league/create/route.ts` (deleted 2026-12-12) — the route
    * that labels itself DEPRECATED and that the wizard does not use. The wizard
    * posts to `POST /api/leagues`, offers both formats (they have team-count

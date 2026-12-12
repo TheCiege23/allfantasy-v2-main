@@ -12,11 +12,6 @@ describe('Prompt 10 — League Creation End-to-End Sport Initialization', () => 
       expect(typeof loadSportPresetForCreation).toBe('function')
     })
 
-    it('SportAwareFrontendResolver exports context resolution functions', async () => {
-      const m = await import('@/lib/league-creation/SportAwareFrontendResolver')
-      expect(typeof m.resolveSportAwareFrontendContext).toBe('function')
-      expect(typeof m.resolveSportTeamLogos).toBe('function')
-    })
   })
 
   describe('Bootstrap Service Integration', () => {

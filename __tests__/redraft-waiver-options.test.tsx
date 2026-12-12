@@ -34,7 +34,6 @@ import {
 } from '@/lib/waiver-wire/weekly-priority-reset'
 import { buildNflRedraftPlayoffRuntimeState } from '@/lib/playoff-runtime/canonicalNflRedraftPlayoffRuntime'
 import { getWaiverDefaults } from '@/lib/sport-defaults/SportDefaultsRegistry'
-import { wizardWaiverPreviewDefaults } from '@/lib/league-creation/wizardWaiverPreview'
 import { translations } from '@/lib/i18n/translations'
 
 describe('settings validation for the new waiver fields', () => {
@@ -407,16 +406,3 @@ describe('NFL superflex redraft defaults to FAAB $100', () => {
   })
 })
 
-describe('the create wizard previews the waivers creation writes', () => {
-  const variantPreset = { waiver_type: 'rolling', faab_enabled: false, FAAB_budget_default: null, processing_days: [1, 3, 5] }
-
-  it.each(['NFL', 'NBA', 'NHL', 'MLB'])('%s redraft previews FAAB $100, as created', (sport) => {
-    const preview = wizardWaiverPreviewDefaults(variantPreset, sport, 'redraft')
-    expect(preview).toMatchObject({ waiver_type: 'faab', faab_enabled: true, FAAB_budget_default: 100 })
-    expect(preview?.waiver_type).toBe(getWaiverDefaults(sport as never, 'redraft').waiver_type)
-  })
-
-  it('other formats keep the variant preset', () => {
-    expect(wizardWaiverPreviewDefaults(variantPreset, 'NBA', 'dynasty')).toBe(variantPreset)
-  })
-})

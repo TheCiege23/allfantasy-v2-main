@@ -6,10 +6,6 @@ import {
   normalizeRedraftSettingsSnapshot,
   resolveRedraftScoringPreset,
 } from '@/lib/league-concepts/redraftDefaults'
-import {
-  mergeConceptPresetSettings,
-  resolveConceptPreset,
-} from '@/lib/league-concepts/resolveConceptPreset'
 import { runPresetEngine } from '@/lib/league-creation/preset-engine/runPresetEngine'
 import { getLeagueDefaults } from '@/lib/league-defaults/getLeagueDefaults'
 import { validateCreatePayload } from '@/lib/league-creation/canonical/validateCreateLeague'
@@ -278,43 +274,6 @@ describe('NFL/NCAAF redraft creation defaults', () => {
       collegeOnly: true,
       positions: NCAAF_POSITIONS,
     })
-  })
-
-  it('normalizes invalid redraft leakage while preserving valid draft overrides', () => {
-    const resolved = resolveConceptPreset({
-      sport: 'NCAAF',
-      leagueType: 'redraft',
-      scoringPreset: 'ncaaf_half_ppr',
-      draftType: 'linear',
-    })
-    expect(resolved.ok).toBe(true)
-    if (!resolved.ok) return
-
-    const merged = mergeConceptPresetSettings(resolved.settingsSnapshot, {
-      leagueName: 'Campus Override',
-      draft_type: 'linear',
-      draft_timer_seconds: 120,
-      draft_queue_size_limit: 65,
-      taxi_slots: 4,
-      taxi: true,
-      devy: true,
-      c2cConfig: { enabled: true, collegeRounds: [1, 2] },
-      salary_cap: true,
-    })
-
-    expect(merged).toMatchObject({
-      leagueName: 'Campus Override',
-      draft_type: 'linear',
-      requested_draft_type: 'linear',
-      draft_timer_seconds: 120,
-      draft_queue_size_limit: 65,
-      roster_mode: 'redraft',
-      taxi_slots: 0,
-      taxi: false,
-      devy: false,
-      salary_cap: false,
-    })
-    expect(merged.c2cConfig).toMatchObject({ enabled: false })
   })
 
   it('uses the same resolved draft config for mock and live surfaces', async () => {

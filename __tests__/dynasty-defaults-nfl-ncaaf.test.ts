@@ -13,8 +13,6 @@
  *  - No devy/C2C leakage into plain dynasty
  *  - normalizeDynastySettingsSnapshot invariant enforcement
  *  - CONCEPT_PRESET_CATALOG has NFL and NCAAF dynasty entries
- *  - resolveConceptPreset returns canonical dynasty snapshot
- *  - mergeConceptPresetSettings enforces dynasty invariants
  *  - SportDefaultsRegistry: NCAAF.keeper_dynasty_carryover_supported = true
  */
 import { describe, expect, it } from 'vitest'
@@ -26,10 +24,6 @@ import {
   DYNASTY_DRAFT_TYPE_IDS,
 } from '@/lib/league-concepts/dynastyDefaults'
 import { CONCEPT_PRESET_CATALOG } from '@/lib/league-concepts/conceptPresetCatalog'
-import {
-  resolveConceptPreset,
-  mergeConceptPresetSettings,
-} from '@/lib/league-concepts/resolveConceptPreset'
 import { getDraftDefaults } from '@/lib/sport-defaults/SportDefaultsRegistry'
 
 // ── isDynastyEligibleSport ────────────────────────────────────────────────────
@@ -332,79 +326,6 @@ describe('CONCEPT_PRESET_CATALOG — dynasty entries', () => {
     expect(ncaafDynasty?.readiness).toBe('launch_ready')
     expect(ncaafDynasty?.visibility).toBe('public')
     expect(ncaafDynasty?.isLaunchReady).toBe(true)
-  })
-})
-
-// ── resolveConceptPreset ──────────────────────────────────────────────────────
-
-describe('resolveConceptPreset — dynasty format', () => {
-  it('resolves NFL dynasty and returns dynasty snapshot', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'dynasty',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'snake',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.settingsSnapshot.league_type).toBe('dynasty')
-    expect(result.settingsSnapshot.isDynasty).toBe(true)
-  })
-
-  it('resolves NCAAF dynasty and returns dynasty snapshot', () => {
-    const result = resolveConceptPreset({
-      sport: 'NCAAF',
-      leagueType: 'dynasty',
-      scoringPreset: 'ncaaf_half_ppr',
-      draftType: 'snake',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.settingsSnapshot.league_type).toBe('dynasty')
-    expect(result.settingsSnapshot.isDynasty).toBe(true)
-  })
-
-  it('NFL dynasty snapshot does not include NFL-pool-leaking in NCAAF path', () => {
-    const nfl = resolveConceptPreset({ sport: 'NFL', leagueType: 'dynasty', scoringPreset: 'fb_half_ppr', draftType: 'snake' })
-    const ncaaf = resolveConceptPreset({ sport: 'NCAAF', leagueType: 'dynasty', scoringPreset: 'ncaaf_half_ppr', draftType: 'snake' })
-    if (!nfl.ok || !ncaaf.ok) return
-    const nflPool = nfl.settingsSnapshot.playerPoolRules as Record<string, unknown>
-    const ncaafPool = ncaaf.settingsSnapshot.playerPoolRules as Record<string, unknown>
-    expect(nflPool.includeNflPlayers).toBe(true)
-    expect(ncaafPool.includeNflPlayers).toBe(false)
-    expect(ncaafPool.collegeOnly).toBe(true)
-  })
-})
-
-// ── mergeConceptPresetSettings dynasty guardrails ─────────────────────────────
-
-describe('mergeConceptPresetSettings — dynasty invariants enforced', () => {
-  it('blocks devy/C2C injection when merging user settings into dynasty preset', () => {
-    const resolved = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'dynasty',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'snake',
-    })
-    expect(resolved.ok).toBe(true)
-    if (!resolved.ok) return
-
-    const merged = mergeConceptPresetSettings(resolved.settingsSnapshot, {
-      leagueName: 'Dynasty Override Test',
-      devy: true,
-      devy_enabled: true,
-      c2c: true,
-      c2c_enabled: true,
-      devyConfig: { enabled: true, devyRounds: [1, 2] },
-      salary_cap: true,
-    })
-
-    expect(merged.devy).toBe(false)
-    expect(merged.devy_enabled).toBe(false)
-    expect(merged.c2c).toBe(false)
-    expect(merged.c2c_enabled).toBe(false)
-    expect((merged.devyConfig as Record<string, unknown>)?.enabled).toBe(false)
-    expect(merged.leagueName).toBe('Dynasty Override Test')
   })
 })
 

@@ -1,7 +1,7 @@
 /**
  * Best-ball defaults — NFL and NCAAF canonical creation pipeline tests.
  * Covers: isBestBallEligibleSport, getBestBallDefaultContract, buildBestBallSettingsSnapshot,
- * normalizeBestBallSettingsSnapshot, catalog entries, resolveConceptPreset, mergeConceptPresetSettings.
+ * normalizeBestBallSettingsSnapshot, catalog entries.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -13,7 +13,6 @@ import {
   BEST_BALL_CANONICAL_DRAFT_TYPE_IDS,
 } from '@/lib/league-concepts/bestBallDefaults'
 import { CONCEPT_PRESET_CATALOG } from '@/lib/league-concepts/conceptPresetCatalog'
-import { resolveConceptPreset, mergeConceptPresetSettings } from '@/lib/league-concepts/resolveConceptPreset'
 
 // ── isBestBallEligibleSport ───────────────────────────────────────────────────
 
@@ -336,84 +335,3 @@ describe('CONCEPT_PRESET_CATALOG — best-ball entries', () => {
   })
 })
 
-// ── resolveConceptPreset ──────────────────────────────────────────────────────
-
-describe('resolveConceptPreset — best-ball', () => {
-  it('NFL best-ball resolves and returns best-ball snapshot', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'best_ball',
-      scoringPreset: 'fb_ppr',
-      draftType: 'snake',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.settingsSnapshot.league_type).toBe('best_ball')
-    expect(result.settingsSnapshot.isBestBall).toBe(true)
-  })
-
-  it('NCAAF best-ball resolves and returns NCAAF pool isolation', () => {
-    const result = resolveConceptPreset({
-      sport: 'NCAAF',
-      leagueType: 'best_ball',
-      scoringPreset: 'ncaaf_half_ppr',
-      draftType: 'snake',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.settingsSnapshot.league_type).toBe('best_ball')
-    const pool = result.settingsSnapshot.playerPoolRules as Record<string, unknown>
-    expect(pool.includeNflPlayers).toBe(false)
-    expect(pool.collegeOnly).toBe(true)
-  })
-
-  it('NFL best-ball auction resolves correctly', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'best_ball',
-      scoringPreset: 'fb_ppr',
-      draftType: 'auction',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    const draft = result.settingsSnapshot.draftSettings as Record<string, unknown>
-    expect(draft.draftType).toBe('auction')
-    expect(draft.auctionBudgetPerTeam).toBe(200)
-  })
-})
-
-// ── mergeConceptPresetSettings ────────────────────────────────────────────────
-
-describe('mergeConceptPresetSettings — best-ball guardrails', () => {
-  it('blocks devy injection on merge', () => {
-    const preset = buildBestBallSettingsSnapshot({ sport: 'NFL' })!
-    const merged = mergeConceptPresetSettings(preset, {
-      devy: true,
-      devy_enabled: true,
-      league_type: 'best_ball',
-      leagueType: 'best_ball',
-    })
-    expect(merged.devy).toBe(false)
-    expect(merged.devy_enabled).toBe(false)
-  })
-
-  it('blocks keeper carryover injection on merge', () => {
-    const preset = buildBestBallSettingsSnapshot({ sport: 'NFL' })!
-    const merged = mergeConceptPresetSettings(preset, {
-      keeper_dynasty_carryover_supported: true,
-      league_type: 'best_ball',
-      leagueType: 'best_ball',
-    })
-    expect(merged.keeper_dynasty_carryover_supported).toBe(false)
-  })
-
-  it('preserves leagueName through merge', () => {
-    const preset = buildBestBallSettingsSnapshot({ sport: 'NFL' })!
-    const merged = mergeConceptPresetSettings(preset, {
-      leagueName: 'Champs League BB',
-      league_type: 'best_ball',
-      leagueType: 'best_ball',
-    })
-    expect(merged.leagueName).toBe('Champs League BB')
-  })
-})

@@ -4,10 +4,6 @@ import {
   getKeeperDraftSettingsForSurface,
   normalizeKeeperSettingsSnapshot,
 } from '@/lib/league-concepts/keeperDefaults'
-import {
-  mergeConceptPresetSettings,
-  resolveConceptPreset,
-} from '@/lib/league-concepts/resolveConceptPreset'
 import { runPresetEngine } from '@/lib/league-creation/preset-engine/runPresetEngine'
 import { getLeagueDefaults } from '@/lib/league-defaults/getLeagueDefaults'
 import { validateCreatePayload } from '@/lib/league-creation/canonical/validateCreateLeague'
@@ -248,51 +244,6 @@ describe('NFL/NCAAF keeper creation defaults', () => {
       includeNflPlayers: false,
       collegeOnly: true,
     })
-  })
-
-  it('normalizes invalid keeper leakage while preserving valid commissioner overrides', () => {
-    const resolved = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'keeper',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'linear',
-    })
-    expect(resolved.ok).toBe(true)
-    if (!resolved.ok) return
-
-    const merged = mergeConceptPresetSettings(resolved.settingsSnapshot, {
-      leagueName: 'Keeper Override',
-      draft_type: 'linear',
-      draft_timer_seconds: 120,
-      draft_queue_size_limit: 55,
-      keeper_max_keepers: 5,
-      keeper_max_years: 4,
-      keeper_round_penalty: 2,
-      keeper_waiver_allowed: false,
-      taxi_slots: 4,
-      taxi: true,
-      devy: true,
-      c2cConfig: { enabled: true, collegeRounds: [1, 2] },
-      salary_cap: true,
-    })
-
-    expect(merged).toMatchObject({
-      leagueName: 'Keeper Override',
-      draft_type: 'linear',
-      requested_draft_type: 'linear',
-      draft_timer_seconds: 120,
-      draft_queue_size_limit: 55,
-      keeper_max_keepers: 5,
-      keeper_max_years: 4,
-      keeper_round_penalty: 2,
-      keeper_waiver_allowed: false,
-      roster_mode: 'keeper',
-      taxi_slots: 0,
-      taxi: false,
-      devy: false,
-      salary_cap: false,
-    })
-    expect(merged.c2cConfig).toMatchObject({ enabled: false })
   })
 
   it('clamps invalid keeper settings and maps them into DraftSession keeperConfig', () => {
