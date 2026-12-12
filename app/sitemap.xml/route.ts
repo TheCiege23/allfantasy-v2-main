@@ -71,10 +71,8 @@ export async function GET() {
     { path: 'waiver-ai', priority: '0.7', changefreq: 'weekly' },
     { path: 'tools-hub', priority: '0.85', changefreq: 'weekly' },
     { path: 'chimmy', priority: '0.8', changefreq: 'weekly' },
-    { path: 'zen', priority: '0.6', changefreq: 'weekly' },
-    { path: 'meditation', priority: '0.6', changefreq: 'weekly' },
-    { path: 'breathing', priority: '0.5', changefreq: 'weekly' },
-    { path: 'horoscope', priority: '0.5', changefreq: 'weekly' },
+    // zen, meditation, breathing and horoscope are left out on purpose (work order 2026-12-12 §5.2):
+    // they dilute the site's fantasy-sports topic. The pages stay live; they are just not listed.
     { path: 'pricing', priority: '0.5', changefreq: 'monthly' },
     { path: 'league-types/faq', priority: '0.7', changefreq: 'monthly' },
     { path: 'commissioners', priority: '0.7', changefreq: 'monthly' },
