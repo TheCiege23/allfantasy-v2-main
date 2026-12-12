@@ -2,7 +2,7 @@
 
 import { useEffect } from "react"
 import { reportBoundaryError } from "@/lib/observability/reportBoundaryError"
-import { reloadIfNewVersion } from "@/components/core-app/reloadAfterDeploy"
+import { hardReload, recoverFromBoundaryError } from "@/components/core-app/reloadAfterDeploy"
 
 /**
  * Root-level global error boundary.
@@ -15,7 +15,6 @@ import { reloadIfNewVersion } from "@/components/core-app/reloadAfterDeploy"
  */
 export default function GlobalError({
   error,
-  reset,
 }: {
   error: Error & { digest?: string }
   reset: () => void
@@ -24,7 +23,7 @@ export default function GlobalError({
     // To Sentry and PostHog: this console line only ever reached the viewer's own browser.
     reportBoundaryError(error, "global")
     // Usually this tab's old JavaScript meeting a new deploy; the new build is the fix.
-    reloadIfNewVersion()
+    recoverFromBoundaryError(error)
     // eslint-disable-next-line no-console
     console.error("[app/global-error] root layout boundary caught", {
       message: error?.message,
@@ -102,12 +101,13 @@ export default function GlobalError({
                 margin: "0 0 20px 0",
               }}
             >
-              We hit an unexpected error. You can retry, or head back to the dashboard.
+              We hit an unexpected error. Reload the page, or head back to the dashboard.
             </p>
             <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              {/* Reload, not `reset()`: see app/error.tsx. */}
               <button
                 type="button"
-                onClick={() => reset()}
+                onClick={hardReload}
                 style={{
                   appearance: "none",
                   cursor: "pointer",
@@ -120,7 +120,7 @@ export default function GlobalError({
                   fontSize: "13px",
                 }}
               >
-                Retry
+                Reload
               </button>
               <a
                 href="/core"
