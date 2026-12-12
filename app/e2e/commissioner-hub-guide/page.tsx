@@ -12,6 +12,8 @@ import { NO_REVIEW_SIGNALS } from '@/lib/core-app/commissioner/signals'
 import { commissionerActivityRules, isManagerInactive } from '@/lib/commissioner-hub/activityRules'
 import { resolveEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import { hasFeatureAccessForPlans } from '@/lib/subscription/feature-access'
+import { capExpiringFlag, capOverFlag } from '@/lib/core-app/commissioner/salaryCapHealthFlags'
+import { summarizeSalaryCapHub } from '@/lib/commissioner-hub/salaryCapHubHealth'
 
 const NOW = new Date('2026-10-25T15:00:00Z')
 const WEEK_TWO_ACTION = new Date('2026-10-04T15:00:00Z')
@@ -94,6 +96,41 @@ function releaseFixture(format: 'guillotine' | 'dynasty' | 'roto', supreme: bool
 }
 
 /**
+ * A Salary Cap league in its offseason: the tag window open, one team over the cap, contracts ending,
+ * rollover on — the cap flags, their "Needs you" cards and the cap panel, drawn by the real builders.
+ */
+function salaryCapFixture(language: string) {
+  const data = harnessCommissioner(true)
+  const salaryCap = summarizeSalaryCapHub({
+    leagueId: data.league.id,
+    capYear: 2026,
+    baseCap: 250,
+    rollover: { enabled: true, max: 25 },
+    window: { tagOpen: true, tagEnabled: true, extensionsEnabled: true, seasonOver: true, endsAt: '2027-02-12T04:59:00Z' },
+    carry: (unused) => Math.min(25, Math.max(0, unused)),
+    teams: [
+      { rosterId: 'r1', teamName: 'Gridiron Gurus', cap: 250, committed: 262, deadMoney: 6, expiring: 2, expiringSalary: 41 },
+      { rosterId: 'r2', teamName: 'Waiver Wire Warriors', cap: 260, committed: 231, deadMoney: 0, expiring: 1, expiringSalary: 18 },
+      { rosterId: 'r3', teamName: 'The Bye Week Bandits', cap: 250, committed: 198, deadMoney: 12, expiring: 0, expiringSalary: 0 },
+      { rosterId: 'r4', teamName: 'Fourth and Long', cap: 275, committed: 240, deadMoney: 0, expiring: 3, expiringSalary: 55 },
+    ],
+  })
+  const flags = [
+    capOverFlag(salaryCap, { label: '', href: salaryCap.capHref, external: false }, language),
+    capExpiringFlag(salaryCap, { label: '', href: salaryCap.contractsHref, external: false }, language),
+  ]
+  const tasks = buildTaskCards({ issues: [], flags, calendar: [], workspace: [], language })
+  return {
+    ...data,
+    league: { ...data.league, name: 'QA Salary Cap League' },
+    health: { score: data.health.score, flags },
+    tasks,
+    tasksEmptyReason: tasks.cards.length ? null : 'Nothing needs attention right now.',
+    salaryCap,
+  }
+}
+
+/**
  * DB-free render of one league's Commissioner Hub after the 2026-11-14 simplification — the headline
  * answer, the trimmed tiles, "Needs you now", and every other section folded — the REAL screen in the
  * REAL shell, on the redraft harness's SAMPLE league. Unlike /e2e/redraft-core/standings/commissioner it
@@ -104,6 +141,9 @@ export default async function CommissionerHubGuidePage({ searchParams }: { searc
   if (process.env.NODE_ENV === 'production') notFound()
   const language = resolveLanguage((await cookies()).get('af_lang')?.value ?? null)
   const { format, plan } = await searchParams
+  if (format === 'salary_cap') {
+    return <div className="af-core"><CommissionerHub data={salaryCapFixture(language)} language={language} /></div>
+  }
   if (format === 'guillotine' || format === 'dynasty' || format === 'roto') {
     const fixture = releaseFixture(format, plan === 'supreme')
     return <div className="af-core"><CommissionerHub data={fixture} language={language} /></div>

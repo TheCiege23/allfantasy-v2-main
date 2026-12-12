@@ -17,6 +17,7 @@ import '@/components/core-app/af-core-redraft-standings.css'
 import { HubHeroMedia } from '@/components/core-app/hubs/HubHeroMedia'
 import { LeagueHealthCard } from '@/components/league-settings/hub/LeagueHealthCard'
 import { DynastyHealthPanel } from '@/components/core-app/commissioner/DynastyHealthPanel'
+import { SalaryCapHealthPanel } from '@/components/core-app/commissioner/SalaryCapHealthPanel'
 import { CommissionerOsActionsSummary } from '@/components/league-hub/CommissionerOsActionsSummary'
 import { CommissionerChimmy } from '@/components/core-app/commissioner/CommissionerChimmy'
 import { PublishStandingsToggle } from '@/components/core-app/PublishStandingsToggle'
@@ -409,6 +410,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
             />
           </div>
           {data.dynasty ? <DynastyHealthPanel dynasty={data.dynasty} /> : null}
+          {data.salaryCap ? <SalaryCapHealthPanel cap={data.salaryCap} /> : null}
         </HubFold>
 
         {/* Recent changes moved into the audit log's fold (2026-11-14): both listed the same syncs. */}

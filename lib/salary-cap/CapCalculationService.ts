@@ -16,6 +16,15 @@ export function getEffectiveCap(config: SalaryCapConfig, capYear: number, rollov
   return cap + rolloverUsed
 }
 
+/**
+ * What a team carries into next season from this season's unused cap: nothing when rollover is off,
+ * else the unused amount capped at the league's maximum. The renewal applies exactly this, and the
+ * Commissioner Hub projects it, so the two cannot disagree.
+ */
+export function rolloverCarry(config: Pick<SalaryCapConfig, 'rolloverEnabled' | 'rolloverMax'>, unusedCap: number): number {
+  return config.rolloverEnabled ? Math.min(config.rolloverMax, Math.max(0, unusedCap)) : 0
+}
+
 /** Compute total cap hit for a roster in a cap year from active contracts + dead money. */
 export async function getTotalCapHitForRoster(
   configId: string,
