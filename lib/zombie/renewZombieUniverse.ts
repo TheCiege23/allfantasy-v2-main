@@ -7,6 +7,8 @@ import type { ValidatedCreateLeagueBody } from '@/lib/league-creation/canonical/
 import { getUniverseStandings } from './ZombieUniverseStandingsService'
 import { detachedPolicy, nextZombieSettings } from './renewalSettings'
 import { planUniverseRenewal, renewalFingerprint } from './universeRenewalPlan'
+import { entryLevelOf, movementRecordReason } from './universeMovementPlan'
+import { loadLateEntryUserIds } from './lateEntryOwners'
 import { parseUniverseRenewalProposal, planReviewedUniverseRenewal, type ReviewedRenewalPool, type UniverseRenewalProposal } from './reviewedUniverseRenewal'
 
 const EVENT = 'UNIVERSE_SEASON_RENEWED'
@@ -121,27 +123,29 @@ async function loadPlan(tx: Tx, universeId: string, season: number, actor: strin
     const saved=await tx.zombieAuditLog.findFirst({where:{universeId,eventType:'UNIVERSE_RENEWAL_DRAFT_SAVED',metadata:{path:['season'],equals:season}},orderBy:{createdAt:'desc'}})
     let savedProposal:UniverseRenewalProposal|null=null
     try { savedProposal=parseUniverseRenewalProposal((saved?.metadata as {proposal?:unknown}|null)?.proposal) } catch {}
+    const late=await loadLateEntryUserIds(tx,sources.map(z=>z.leagueId),season,managers.map(m=>m.userId))
     return {universe,sources,drafts,policies:[],plan:null,prior:null,previewHash:undefined,editor:{
-      season,nextSeason:season+1,managers,pools,levels:universe.levels.map(l=>({id:l.id,name:l.name,rankOrder:l.rankOrder,maxLeagues:l.maxLeagues})),
+      season,nextSeason:season+1,managers:managers.map(m=>({...m,mustStartGamma:late.has(m.userId)})),pools,
+      entryLevelId:entryLevelOf(universe.levels)?.id??null,
+      levels:universe.levels.map(l=>({id:l.id,name:l.name,rankOrder:l.rankOrder,maxLeagues:l.maxLeagues})),
       savedProposal,recordedMovementCount:recordedMovement.length,
     }}
   }
   if(!options.proposal && universe.promotionMode !== 'auto') fail('RENEWAL_MANUAL_REVIEW_REQUIRED')
+  // Owners who took over after Week 9 start next season in Gamma (the entry level). Read before planning, so the
+  // automatic plan places them there instead of refusing.
+  const lateOwners = await loadLateEntryUserIds(tx, sources.map(z => z.leagueId), season, managers.map(m => m.userId))
   let placement:ReturnType<typeof planUniverseRenewal>
   try { placement = options.proposal
     ? planReviewedUniverseRenewal(managers,universe.levels,universe,pools,options.proposal,universeId+':'+(season+1))
-    : planUniverseRenewal(managers,universe.levels,universe,pools,universeId+':'+(season+1))
+    : planUniverseRenewal(managers,universe.levels,universe,pools,universeId+':'+(season+1),lateOwners)
   } catch(error) { fail(error instanceof Error?error.message:'RENEWAL_CAPACITY_INVALID') }
   // The fingerprint covers copied rules as well as membership/results: an edited rule requires a fresh preview.
   const policies = await renewalPolicies(tx, sources, season, drafts)
   const assignments = withFaab(placement!.assignments, sources, placement.pools)
-  const replacements = await tx.zombieOperationsRecord.findMany({ where: { scope: { in: sources.map(z => `l:${z.leagueId}`) }, season, kind: 'replacement' } })
-  const lateOwners = new Set(replacements.flatMap(row => {
-    const r = row.payload as { newUserId?: string; mustStartGamma?: boolean }
-    return r.mustStartGamma && r.newUserId ? [r.newUserId] : []
-  }))
-  const gamma = universe.levels.find(l => (l.tierLabel ?? l.name).toLowerCase() === 'gamma')
-  if (assignments.some(a => lateOwners.has(a.userId) && a.destinationLevelId !== gamma?.id)) fail('RENEWAL_LATE_ENTRY_GAMMA_REQUIRED: place owners who joined after Week 9 in Gamma using the reviewed placement editor.')
+  // A reviewed proposal is the commissioner's own placement; it still may not lift a late owner out of Gamma.
+  const gamma = entryLevelOf(universe.levels)
+  if (assignments.some(a => lateOwners.has(a.userId) && a.destinationLevelId !== gamma?.id)) fail('RENEWAL_LATE_ENTRY_GAMMA_REQUIRED')
   const plan = { version: 1, universeId, season, nextSeason: season+1, ...placement!, assignments,
     openSeats:placement.pools.reduce((n,p)=>n+p.seats,0)-assignments.length,
     ...(options.proposal?{proposal:options.proposal,recordedMovement}:{}),
@@ -191,7 +195,7 @@ async function executeRenewal(id: string, season: number, actor: string, preview
         const manager=plan!.assignments.find(a=>a.rosterId===m.rosterId)!
         await tx.zombieMovementRecord.create({ data: { universeId, season, userId: manager.userId, displayName: manager.displayName,
           fromTierLabel: m.fromTierLabel, toTierLabel: m.toTierLabel, movementType: m.reason==='promotion'?'promoted':'relegated',
-          reason: proposal ? 'commissioner_manual_renewal' : 'record_performance', finalRecord: m.wins+'-'+m.losses+'-'+m.ties, finalPPW: m.pointsPerWeek, finalTierRank: m.finalTierRank, approvedBy: actor } })
+          reason: proposal ? 'commissioner_manual_renewal' : movementRecordReason(m, 'record_performance'), finalRecord: m.wins+'-'+m.losses+'-'+m.ties, finalPPW: m.pointsPerWeek, finalTierRank: m.finalTierRank, approvedBy: actor } })
       }
       if (!await tx.zombieAuditLog.findFirst({ where: { universeId, eventType: 'UNIVERSE_MOVEMENT_RECORDED', metadata: { path: ['season'], equals: season } } }))
         await tx.zombieAuditLog.create({ data: { universeId, leagueId: sources[0].leagueId, eventType: 'UNIVERSE_MOVEMENT_RECORDED',

@@ -40,3 +40,62 @@ export function planUniverseMovement(
     })
   })
 }
+
+/**
+ * The level an owner who took over a team after Week 9 starts in next season (2025 rules, pp. 17-19: "Gamma"):
+ * the lowest level. A universe with no level named Gamma still has a bottom level, and that is what the rule means.
+ */
+export function entryLevelOf<L extends MovementLevel>(levels: readonly L[]): L | undefined {
+  return [...levels].sort((a, b) => a.rankOrder - b.rankOrder)[0]
+}
+
+export type MovementRow = ReturnType<typeof planUniverseMovement>[number]
+/** `lateEntry`: 'entry_level' for a late owner sent to the entry level, 'backfill' for the manager moved up into their seat. */
+export type LateEntryMovementRow = MovementRow & { lateEntry?: 'entry_level' | 'backfill' }
+
+/**
+ * Owners who took over a team after Week 9 start next season in the entry level, whatever their record
+ * (until 2026-12-12 an automatic renewal refused instead, and sent the commissioner to the placement editor).
+ *
+ * Every level keeps its seat count: the seat a late owner leaves goes to the best-ranked manager STAYING in the
+ * level below (not one relegated into it, not another late owner), whose own seat goes to the next level down,
+ * until the entry level, which received the late owner, absorbs it. A late owner already headed for the entry
+ * level is left as is.
+ */
+export function applyLateEntryPlacement(
+  movement: readonly MovementRow[], levels: readonly MovementLevel[], lateRosterIds: ReadonlySet<string>,
+): LateEntryMovementRow[] {
+  const rows: LateEntryMovementRow[] = movement.map(r => ({ ...r }))
+  const entry = entryLevelOf(levels)
+  if (!lateRosterIds.size || !entry) return rows
+  const ordered = [...levels].sort((a, b) => a.rankOrder - b.rankOrder)
+  const rank = (id: string) => ordered.findIndex(l => l.id === id)
+  const place = (row: LateEntryMovementRow, level: MovementLevel, lateEntry: 'entry_level' | 'backfill') => {
+    const to = rank(level.id), from = rank(row.currentLevelId)
+    row.projectedLevelId = level.id
+    row.toTierLabel = level.tierLabel ?? level.name
+    row.reason = to > from ? 'promotion' : to < from ? 'relegation' : 'watch'
+    row.lateEntry = lateEntry
+  }
+  const late = rows.filter(r => lateRosterIds.has(r.rosterId)).sort((a, b) => a.rosterId.localeCompare(b.rosterId))
+  for (const owner of late) {
+    let vacated = rank(owner.projectedLevelId)
+    if (vacated <= 0) continue
+    place(owner, entry, 'entry_level')
+    while (vacated > 0) {
+      const below = ordered[vacated - 1].id
+      const next = rows
+        .filter(r => r.currentLevelId === below && r.projectedLevelId === below && !lateRosterIds.has(r.rosterId))
+        .sort((a, b) => a.finalTierRank - b.finalTierRank || a.rosterId.localeCompare(b.rosterId))[0]
+      if (!next) throw new Error('RENEWAL_LATE_ENTRY_BACKFILL_UNAVAILABLE')
+      place(next, ordered[vacated], 'backfill')
+      vacated -= 1
+    }
+  }
+  return rows
+}
+
+/** Movement-record reason for a planned row. */
+export function movementRecordReason(row: { lateEntry?: 'entry_level' | 'backfill' }, otherwise: string): string {
+  return row.lateEntry === 'entry_level' ? 'late_entry_gamma' : row.lateEntry === 'backfill' ? 'late_entry_backfill' : otherwise
+}
