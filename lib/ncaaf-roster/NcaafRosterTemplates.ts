@@ -73,8 +73,9 @@ export const NCAAF_ROSTER_TEMPLATES: NcaafRosterTemplate[] = [
     slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 1, BN: 5 } },
   { key: 'survivor', label: 'Survivor', leagueTypes: ['survivor'], description: 'Survivor roster.',
     slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 1, BN: 7 } },
-  { key: 'zombie', label: 'Zombie', leagueTypes: ['zombie'], description: 'Lean zombie roster.',
-    slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 2, BN: 4 } },
+  // Same as NFL Zombie, and as resolveFormatRosterDefaults: 4 FLEX + 1 Superflex, 3 bench (2026-12-12).
+  { key: 'zombie', label: 'Zombie', leagueTypes: ['zombie'], description: 'Lean zombie roster: four flex, one superflex.',
+    slots: { FLEX: 4, SUPERFLEX: 1, BN: 3 } },
   { key: 'tournament', label: 'Tournament', leagueTypes: ['tournament'], description: 'Tournament roster.',
     slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 1, BN: 6 } },
   { key: 'big_brother', label: 'Big Brother', leagueTypes: ['big_brother'], description: 'Big Brother roster.',

@@ -214,7 +214,11 @@ export default function ZombieUniverseHubPage() {
             <div className="min-w-0 flex-1">
               <h1 className="text-3xl font-black tracking-tight text-white sm:text-4xl">{u.name}</h1>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-white/70">{preset.tagline}</p>
-              <a className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-lime-200/40 px-3 font-semibold text-lime-100" href={'/app/zombie-universe/' + encodeURIComponent(universeId) + '/standings' + (selectedSeason ? '?season=' + selectedSeason : '')}>Open Universe tracker</a>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <a className="inline-flex min-h-11 items-center rounded-lg border border-lime-200/40 px-3 font-semibold text-lime-100" href={'/app/zombie-universe/' + encodeURIComponent(universeId) + '/standings' + (selectedSeason ? '?season=' + selectedSeason : '')}>Open Universe tracker</a>
+                {/* The members' page (standings, forum, Chimmy); this hub is the owner's (Zombie audit P1 item 8). */}
+                <a className="inline-flex min-h-11 items-center rounded-lg border border-white/20 px-3 font-semibold text-white/85" href={'/app/zombie-universe/' + encodeURIComponent(universeId)} data-testid="zombie-hub-members-page-link">Members&apos; page</a>
+              </div>
             </div>
           </div>
 

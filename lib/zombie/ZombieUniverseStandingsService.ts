@@ -7,11 +7,15 @@ export interface UniverseStandingsRow {
   leagueId: string; rosterId: string; levelId: string; levelName: string; status: string
   wins: number; losses: number; ties: number; totalPoints: number; pointsPerWeek: number[]
   winnings: number; serums: number; weapons: number; weekKilled: number | null; killedByRosterId: string | null
+  /** The team's and league's own names; the tracker showed raw roster and league ids without them (2026-12-12). */
+  displayName: string | null; leagueName: string | null
+  /** The tier's rank (Gamma 1 up to Alpha), so the sheet can order tiers; and the week the Horde took this league. */
+  levelRank: number; hordeTakeoverWeek: number | null
 }
 export async function getUniverseStandings(universeId: string, season?: number, db: Prisma.TransactionClient = prisma): Promise<UniverseStandingsRow[]> {
   const selectedSeason = season ?? (await db.zombieLeague.aggregate({ where: { universeId }, _max: { season: true } }))._max.season
   const leagues = await db.zombieLeague.findMany({
-    where: { universeId, ...(selectedSeason != null ? { season: selectedSeason } : {}) }, include: { level: true },
+    where: { universeId, ...(selectedSeason != null ? { season: selectedSeason } : {}) }, include: { level: true, league: { select: { name: true } } },
   })
   const out: UniverseStandingsRow[] = []
   for (const z of leagues) {
@@ -37,6 +41,8 @@ export async function getUniverseStandings(universeId: string, season?: number, 
         serums: native && isZombiePolicySport(z.sport) ? (team.items ?? []).filter(i => i.itemType.includes('serum')).length : resources.filter(r => r.rosterId === team.rosterId && r.resourceType === 'serum').reduce((n, r) => n + r.balance, 0),
         weapons: native && isZombiePolicySport(z.sport) ? (team.items ?? []).filter(i => i.itemType.startsWith('weapon_')).length : resources.filter(r => r.rosterId === team.rosterId && r.resourceType === 'weapon').reduce((n, r) => n + r.balance, 0),
         weekKilled: team.weekBecameZombie, killedByRosterId: team.killedByRosterId,
+        displayName: team.fantasyTeamName || team.displayName || null, leagueName: z.league?.name ?? null,
+        levelRank: z.level.rankOrder, hordeTakeoverWeek: z.hordeTakeoverWeek ?? null,
       })
     }
   }

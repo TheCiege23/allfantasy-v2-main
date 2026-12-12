@@ -16,7 +16,11 @@ vi.mock('@/lib/zombie/ZombieUniverseStandingsService', () => ({ getUniverseStand
 vi.mock('@/lib/zombie/ZombieMovementEngine', () => ({ getMovementProjections: hm.movement }))
 vi.mock('@/lib/zombie/whispererViewer', () => ({ resolveWhispererViewer: hm.viewer }))
 // Modules the overwritten (Whisperer-route) file imports, so the pre-fix run fails on assertions.
-vi.mock('@/lib/prisma', () => ({ prisma: { zombieLeague: { findUnique: vi.fn(async () => null) } } }))
+vi.mock('@/lib/prisma', () => ({ prisma: {
+  zombieLeague: { findUnique: vi.fn(async () => null) },
+  // The owner's rows carry each team's manager id, for the sheet's status edit.
+  roster: { findMany: vi.fn(async () => [{ id: 'roster-w', platformUserId: 'user-w' }, { id: 'roster-2', platformUserId: 'user-2' }]) },
+} }))
 vi.mock('@/lib/league/permissions', () => ({ requireCommissionerOnly: vi.fn() }))
 vi.mock('@/lib/zombie/whispererEngine', () => ({ applyAmbush: vi.fn(), selectWhisperer: vi.fn() }))
 
@@ -78,6 +82,19 @@ describe('GET /api/zombie-universe/[universeId]/standings', () => {
     const res = await get('user-owner')
     expect(res.text).toMatch(/"status":"Whisperer"/)
     expect(hm.viewer).not.toHaveBeenCalled()
+  })
+
+  it('gives the owner each team\'s manager id and the edit flag, and a member neither', async () => {
+    hm.access.mockResolvedValue({ exists: true, isOwner: true, isMember: true })
+    const owner = await get('user-owner')
+    expect(owner.body.canEdit).toBe(true)
+    expect(owner.body.standings.map((r: { ownerUserId: string }) => r.ownerUserId)).toEqual(['user-w', 'user-2'])
+
+    hm.access.mockResolvedValue(MEMBER)
+    const member = await get('user-member')
+    expect(member.body.canEdit).toBe(false)
+    expect(member.text).not.toContain('ownerUserId')
+    expect(member.text).not.toContain('user-2')
   })
 
   it('refuses a signed-out caller', async () => {

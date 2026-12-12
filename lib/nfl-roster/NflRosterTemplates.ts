@@ -90,8 +90,12 @@ export const NFL_ROSTER_TEMPLATES: NflRosterTemplate[] = [
     slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 4 } },
   { key: 'survivor', label: 'Survivor', leagueTypes: ['survivor'], description: 'Standard survivor roster.',
     slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 6 } },
-  { key: 'zombie', label: 'Zombie', leagueTypes: ['zombie'], description: 'Lean zombie roster for active churn.',
-    slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 2, K: 0, DEF: 0, BN: 3 } },
+  // The 2025 Zombie rules roster: 4 FLEX + 1 Superflex starters, 3 bench, 8 seats for an 8-round draft. It must
+  // match resolveFormatRosterDefaults (lib/league/roster-defaults.ts): this template is what a new league SAVES
+  // (applyDefaultNflRosterOnCreate), and the saved layout is what the lineup and draft read. It held an 11-seat
+  // QB/RB/WR/TE layout until 2026-12-12 (__tests__/zombie/zombie-roster-template-matches-defaults.test.ts).
+  { key: 'zombie', label: 'Zombie', leagueTypes: ['zombie'], description: 'Lean zombie roster: four flex, one superflex.',
+    slots: { QB: 0, RB: 0, WR: 0, TE: 0, FLEX: 4, SUPERFLEX: 1, K: 0, DEF: 0, BN: 3 } },
   { key: 'tournament', label: 'Tournament', leagueTypes: ['tournament'], description: 'Tournament roster with moderate bench.',
     slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 5 } },
   { key: 'big_brother', label: 'Big Brother', leagueTypes: ['big_brother'], description: 'Big Brother roster.',

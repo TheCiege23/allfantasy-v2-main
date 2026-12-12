@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
   if (!z) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-  const entries = await getFullAuditTrail(z.id)
+  const entries = await getFullAuditTrail(z)
   return NextResponse.json({ entries })
 }
 

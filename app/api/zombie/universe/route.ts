@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { createZombieUniverse } from '@/lib/zombie/setupEngine'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
+import { resolveZombieUniverseAccess } from '@/lib/zombie/zombieUniverseAccess'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,6 +43,12 @@ export async function GET(req: Request) {
   const universeId = searchParams?.get('universeId')
   if (!universeId) return NextResponse.json({ error: 'universeId required' }, { status: 400 })
 
+  // Members of the universe only (owner, a league's commissioner, or a manager in one of its leagues), as
+  // the standings and tracker routes already require. This route used to answer any signed-in user.
+  const access = await resolveZombieUniverseAccess(universeId, session.user.id)
+  if (!access.exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!access.isMember) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
   const u = await prisma.zombieUniverse.findUnique({
     where: { id: universeId },
     include: {
@@ -52,9 +59,12 @@ export async function GET(req: Request) {
   })
   if (!u) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
+  // Per-manager stats carry `isWhisperer`, `currentStatus` and `killedByUserId`, which name the Whisperer.
+  // Only the universe owner sees them here; members read standings through the redacting standings route.
+  const stats = access.isOwner ? u.universeStat : []
   return NextResponse.json({
-    universe: u,
-    topRanked: u.universeStat.slice(0, 10),
+    universe: { ...u, universeStat: stats },
+    topRanked: stats.slice(0, 10),
   })
 }
 
