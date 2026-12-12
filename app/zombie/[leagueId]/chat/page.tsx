@@ -7,7 +7,7 @@ import { useParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { SerumUseCard } from '@/app/zombie/components/chimmy/SerumUseCard'
 import { BombUseCard } from '@/app/zombie/components/chimmy/BombUseCard'
-import { AmbushConfirmationCard } from '@/app/zombie/components/chimmy/AmbushConfirmationCard'
+import { ZombieRoleActions } from '@/components/zombie/ZombieRoleActions'
 import { RevivalCard } from '@/app/zombie/components/chimmy/RevivalCard'
 import { BashingDecisionCard } from '@/app/zombie/components/chimmy/BashingDecisionCard'
 
@@ -141,11 +141,8 @@ export default function ZombieChatHubPage() {
         <SerumUseCard leagueId={leagueId} serumCount={serumCount} allies={allies} />
         <BombUseCard leagueId={leagueId} hasBomb={hasBomb} isSurvivor={isSurvivor} />
         </>}
-        <AmbushConfirmationCard
-          leagueId={leagueId}
-          isWhisperer={inv?.isWhisperer ?? false}
-          ambushesLeft={inv?.ambushesRemaining ?? 0}
-        />
+        {/* The real Whisperer ambush (pair any team against any team), not a list of ambush types. */}
+        <ZombieRoleActions leagueId={leagueId} ambushOnly onChanged={() => setRefresh(n => n + 1)} />
         {isZombie && inv?.itemPolicy !== 'beta_2025' && <RevivalCard
           leagueId={leagueId}
           serumCount={serumCount}
