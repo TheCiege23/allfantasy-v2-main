@@ -75,8 +75,50 @@ async function probe(locator: Locator): Promise<Probe> {
      * so accepting the fiber does not weaken the timing this was built for — the
      * measured 65ms gap on /pricing is a gap in BOTH keys, not just props.
      */
-    return { attached: Boolean(fiberKey) || hasHandler, reactUnknown: false }
+    if (!fiberKey) return { attached: hasHandler, reactUnknown: false }
+    /*
+     * 🛑 AND A FIBER IS NOT ENOUGH UNDER REACT 19's CONCURRENT HYDRATION. React writes
+     * `__reactFiber$` and `__reactProps$` onto each node DURING the hydration render
+     * (`hydrateInstance`), before that render commits. Until it commits, React's event
+     * dispatch (`findInstanceBlockingTarget`) blocks or drops a click on the node, because the
+     * root's COMMITTED state still reads `isDehydrated: true`. A controlled checkbox clicked in
+     * that window flips natively and is put back, and Playwright's `check()` reports "Clicking
+     * the checkbox did not change its state". Measured 2026-12-12 on the draft-queue harness:
+     * the old fiber-only probe returned at once and that check still failed, with the server
+     * healthy and no restart.
+     *
+     * So this mirrors React's own test: the element's nearest MOUNTED fiber (React's
+     * `getNearestMountedFiber`, flags 4098 = Placement | Hydrating) must be the element itself,
+     * and its root must have committed hydration. If the shape is not what React 18/19 uses,
+     * fall back to the fiber check above rather than wait for nothing.
+     */
+    try {
+      const own = (el as unknown as Record<string, ReactFiberLike>)[fiberKey]
+      let fiber: ReactFiberLike | null = own
+      let node: ReactFiberLike = own
+      let next: ReactFiberLike | null = own
+      while (next && !next.alternate) {
+        node = next
+        if ((node.flags & 4098) !== 0) fiber = node.return
+        next = node.return
+      }
+      while (node.return) node = node.return
+      if (node.tag !== 3) return { attached: false, reactUnknown: false }
+      const committed = node.stateNode?.current?.memoizedState
+      if (!committed || typeof committed.isDehydrated !== 'boolean') return { attached: true, reactUnknown: false }
+      return { attached: fiber === own && committed.isDehydrated === false, reactUnknown: false }
+    } catch {
+      return { attached: true, reactUnknown: false }
+    }
   })
+}
+
+type ReactFiberLike = {
+  tag: number
+  flags: number
+  alternate: ReactFiberLike | null
+  return: ReactFiberLike | null
+  stateNode?: { current?: { memoizedState?: { isDehydrated?: unknown } } }
 }
 
 /**
