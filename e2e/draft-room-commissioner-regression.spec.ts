@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { answerCspReportsInBrowser } from './helpers/csp-report-sink'
+import { waitForHydrated } from './helpers/hydration'
 
 // See the helper: dev-mode CSP reports otherwise saturate the shared `next dev`.
 test.beforeEach(async ({ context }) => {
@@ -173,6 +174,13 @@ test.describe('@draft-room commissioner and queue regressions', () => {
       .locator('label', { hasText: 'Away mode' })
       .locator('input[type="checkbox"]')
 
+    // Both switches are controlled inputs that are visible in the server HTML before React attaches.
+    // A click that lands before React has attached to them can be lost, and Playwright reports
+    // "Clicking the checkbox did not change its state". On 2026-12-12 (PR #4718) that failed all
+    // three attempts; the traced one clicked 350ms after load, with nine lazy root-layout chunks
+    // still in flight.
+    await waitForHydrated(autoPickToggle)
+    await waitForHydrated(awayModeToggle)
     await autoPickToggle.check()
     await awayModeToggle.check()
     await expect(autoPickToggle).toBeChecked()

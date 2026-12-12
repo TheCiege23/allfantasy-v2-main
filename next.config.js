@@ -90,13 +90,30 @@ const nextConfig = {
     // everywhere except where it was silently wrong.
     config.resolve = { ...config.resolve, roots: [] };
 
-    // The e2e dev server keeps webpack's cache in memory only. Its filesystem cache reached 1.4GB
-    // for the server compiler in one Draft Room Regression run, and webpack writes it out about a
-    // minute after the builds go quiet. Measured 2026-10-29, that write took next-server from 7.9GB
-    // to 13.5GB in 50s with nothing compiling, and the kernel killed it mid-run (ERR_CONNECTION_REFUSED
-    // for every later test). Nothing reads that cache back: each run starts from a clean dist dir.
+    // The e2e dev server runs with NO webpack cache. Nothing reads one back: each run starts from a
+    // clean dist dir.
+    //
+    // Not the filesystem cache: it reached 1.4GB for the server compiler in one Draft Room
+    // Regression run, and writing it out took next-server from 7.9GB to 13.5GB in 50s with nothing
+    // compiling, so the kernel killed it mid-run (measured 2026-10-29).
+    //
+    // 🛑 NOT `{ type: 'memory' }` EITHER, which is what replaced it. Next's own dev default is the
+    // filesystem cache with maxMemoryGenerations: 0, so it keeps nothing in the heap. A memory cache
+    // never evicts, and it lives in the same V8 heap `next dev` measures before it restarts itself
+    // at 80% of heap_size_limit ("Server is approaching the used memory threshold, restarting...").
+    // Measured 2026-12-12 with a heap probe in next's server process, same suite, 8GB heap:
+    //
+    //   cache                           restarts   peak heap after a full GC   click-audit run
+    //   { type: 'memory' }                 2          5,687 MB                   7.2m
+    //   { type: 'memory', maxGenerations: 1 }   2     5,840 MB                   9.3m
+    //   false                              0          4,144 MB                   4.0m
+    //
+    // The live heap under the memory cache climbed 1.3 -> 2.8 -> 4.0 -> 4.9GB before the first test
+    // ran. Every restart drops the routes global setup warmed and refuses connections for seconds,
+    // which is what the lane's "random" failures were. Warm-up was no slower without the cache
+    // (105s against 114s).
     if (dev && process.env.AF_PLAYWRIGHT_SERVER === '1') {
-      config.cache = { type: 'memory' };
+      config.cache = false;
     }
 
     if (!isServer) {

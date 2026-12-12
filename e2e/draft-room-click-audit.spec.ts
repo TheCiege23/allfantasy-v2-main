@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { clearPoolFilters } from './helpers/poolFilters'
 import { openCommissionerControls } from './helpers/commissioner-controls'
 import { answerCspReportsInBrowser } from './helpers/csp-report-sink'
+import { clickHydrated } from './helpers/hydration'
 import { computeUpcomingOwnedPicks } from '@/lib/live-draft-engine/draftPickTradeInventory'
 
 test.describe.configure({ mode: 'serial', timeout: 180_000 })
@@ -2174,13 +2175,19 @@ test('@draft-room NBA player cards survive mobile resize, search and queue', asy
   const search = page.getByTestId('draft-player-search-input')
   await expect(search).toBeVisible()
   await expect(page.getByTestId('draft-player-load-more')).toHaveText(/50 of 562/)
-  await page.getByTestId('draft-player-load-more').click()
+  // The search box and this button are visible in the server HTML before React attaches; a click
+  // in that window does nothing and the 100-of-562 check below times out on a slow server.
+  await clickHydrated(page.getByTestId('draft-player-load-more'))
   await expect(page.getByTestId('draft-player-load-more')).toHaveText(/100 of 562/)
   for (const width of [412, 360, 412]) {
     await page.setViewportSize({ width, height: 844 })
     await search.fill('Jokic')
     const row = page.getByTestId('draft-player-card-0')
     await expect(row).toContainText('Nikola Jokic')
+    // Jokic is row 0 with no search too, so the line above cannot tell that the filter ran. One
+    // match leaves nothing to load; until the button is gone, clearing the search below proves
+    // nothing about the reset to 50.
+    await expect(page.getByTestId('draft-player-load-more')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Something went wrong' })).toHaveCount(0)
     await search.fill('')
     await expect(row).toContainText('Nikola Jokic')
