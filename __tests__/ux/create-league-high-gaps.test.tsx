@@ -275,3 +275,48 @@ describe('Fine-tune Draft says when its settings could not be read', () => {
     })
   }
 })
+
+// ── A refused field opens the step that draws it (2026-12-11) ────────────────────────────────────────
+describe('a server refusal opens the step that shows the refused field', () => {
+  beforeEach(() => {
+    clearPersistedV2State()
+    push.mockClear()
+    submit.mockReset()
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) }) as Response))
+  })
+
+  async function submitFromQuickFlow() {
+    render(<CreateLeagueV2Client userId="u1" />)
+    await waitFor(() => expect(screen.getByTestId('quick-create-new')).toBeTruthy())
+    click('quick-create-new')
+    click('quick-create-sport-NFL')
+    click('quick-create-format-redraft')
+    fireEvent.change(screen.getByTestId('quick-create-name'), { target: { value: 'Refused' } })
+    click('quick-create-submit')
+  }
+
+  it('a refused team count opens Basics with the reason on top', async () => {
+    const { parseServerFieldErrors } = await import('@/lib/create-league-v2/serverFieldErrors')
+    submit.mockResolvedValue({ ok: false, error: 'Not enough players', fieldErrors: parseServerFieldErrors([{ path: 'teamCount', message: 'Not enough players for 32 teams' }]) })
+    await submitFromQuickFlow()
+    await waitFor(() => expect(screen.getByTestId('g30-create-league-wizard')).toBeTruthy())
+    expect(screen.getByTestId('g30-step-notice').textContent).toBe('Not enough players for 32 teams')
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('steps.basics')
+  })
+
+  it('a refused draft date opens Draft', async () => {
+    const { parseServerFieldErrors } = await import('@/lib/create-league-v2/serverFieldErrors')
+    submit.mockResolvedValue({ ok: false, error: 'Bad date', fieldErrors: parseServerFieldErrors([{ path: 'conceptSetup.draftDate', message: 'Choose a valid draft date' }]) })
+    await submitFromQuickFlow()
+    await waitFor(() => expect(screen.getByTestId('g30-create-league-wizard')).toBeTruthy())
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('steps.draft')
+  })
+
+  it('[control] a refused name stays on the quick flow, which shows it', async () => {
+    const { parseServerFieldErrors } = await import('@/lib/create-league-v2/serverFieldErrors')
+    submit.mockResolvedValue({ ok: false, error: 'Name taken', fieldErrors: parseServerFieldErrors([{ path: 'leagueName', message: 'That name is taken.' }]) })
+    await submitFromQuickFlow()
+    await waitFor(() => expect(screen.getAllByText('That name is taken.').length).toBeGreaterThan(0))
+    expect(screen.queryByTestId('g30-create-league-wizard')).toBeNull()
+  })
+})

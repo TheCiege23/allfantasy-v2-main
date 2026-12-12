@@ -1013,10 +1013,11 @@ export async function createCanonicalLeagueInTransaction(
       'devySlotCount',
       readNumber(devyConfig, 'devySlotCount', readNumber(rosterSettings, 'collegeRosterSlots', 6)),
     )
+    // The wizard sends `taxiSlots` (lib/create-league-v2/submit.ts); `taxiSize` is the stored name.
     const taxiSize = readNumber(
       setup,
       'taxiSize',
-      readNumber(devyConfig, 'taxiSize', readNumber(rosterSettings, 'taxiSlots', 6)),
+      readNumber(setup, 'taxiSlots', readNumber(devyConfig, 'taxiSize', readNumber(rosterSettings, 'taxiSlots', 6))),
     )
     const devyIRSlots = readNumber(
       setup,
@@ -1103,7 +1104,8 @@ export async function createCanonicalLeagueInTransaction(
         collegeSports: [sport === 'NFL' ? 'NCAAF' : sport === 'NBA' ? 'NCAAB' : sport] as Prisma.InputJsonValue,
         collegeScoringSystem: readString(setup, 'collegeScoringSystem', sport === 'NBA' || sport === 'NCAAB' ? 'points' : 'ppr'),
         mixProPlayers: setup.mixProPlayers !== false,
-        taxiSize: readNumber(setup, 'taxiSize', readNumber(foundationDefaults.rosterSettings, 'taxiSlots', 6)),
+        // The wizard sends `taxiSlots` (lib/create-league-v2/submit.ts); `taxiSize` is the stored name.
+        taxiSize: readNumber(setup, 'taxiSize', readNumber(setup, 'taxiSlots', readNumber(foundationDefaults.rosterSettings, 'taxiSlots', 6))),
         startupDraftType: coreDraft,
         rookieDraftType: 'linear',
         collegeDraftType: 'snake',

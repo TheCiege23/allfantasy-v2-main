@@ -52,6 +52,24 @@ describe('simple creation team choices agree with the server', () => {
       expect(patch.bestBall.playoffTeams).toBe(4)
     }
   })
+  /* 2026-12-11: only plain dynasty was refitted; devy and C2C kept a playoff count the Draft step blocked on. */
+  it.each(['devy', 'c2c'] as const)('fits playoff defaults when reducing a %s league to four teams', (concept) => {
+    const onChange = vi.fn()
+    const state = { ...DEFAULT_V2_STATE, leagueType: concept, teamCount: 12, sport: 'NFL' as const, dynasty: { ...DEFAULT_V2_STATE.dynasty, playoffTeamCount: 6, playoffByeCount: 2 } }
+    render(<LeagueBasicsStep state={state} onChange={onChange} fieldErrors={null} />)
+    fireEvent.change(screen.getByTestId('g30-team-count'), { target: { value: '4' } })
+    const patch = onChange.mock.calls[0][0]
+    expect(patch.teamCount).toBe(4)
+    expect(patch.dynasty.playoffTeamCount).toBe(4)
+    expect(patch.dynasty.playoffByeCount).toBe(0)
+  })
+  it('[control] a redraft league carries no dynasty patch', () => {
+    const onChange = vi.fn()
+    const state = { ...DEFAULT_V2_STATE, leagueType: 'redraft' as const, teamCount: 12, sport: 'NFL' as const }
+    render(<LeagueBasicsStep state={state} onChange={onChange} fieldErrors={null} />)
+    fireEvent.change(screen.getByTestId('g30-team-count'), { target: { value: '10' } })
+    expect(onChange.mock.calls[0][0].dynasty).toBeUndefined()
+  })
   it('steps from 16 to 17 in NFL dynasty', () => {
     const onChange = vi.fn()
     const state = { ...DEFAULT_V2_STATE, leagueType: 'dynasty' as const, teamCount: 16, sport: 'NFL' as const }

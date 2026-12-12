@@ -40,6 +40,7 @@ import {
   getDefaultDynastySetup,
   getDefaultKeeperSetup,
   getEffectiveLeagueType,
+  isDynastyConcept,
   resolveBestBallSetupForWizard,
   type CreateLeagueV2State,
   type SupportedSport,
@@ -1057,7 +1058,8 @@ export function LeagueBasicsStep({
     onChange({ teamCount, ...(medianFollowsSize ? { medianGame: isOddTeamCount(teamCount) } : {}),
       ...(getEffectiveLeagueType(state) === 'survivor' && !tribeOptions.includes(state.survivorTribeCount)
       ? { survivorTribeCount: tribeOptions[0] ?? 2 } : {}),
-      ...(state.leagueType === 'dynasty' ? { dynasty: fitDynastySetupToTeamCount(state.dynasty, teamCount) } : {}),
+      // Devy and C2C too: the Draft step blocks on these numbers and has no control to fix them.
+      ...(isDynastyConcept(state.leagueType) ? { dynasty: fitDynastySetupToTeamCount(state.dynasty, teamCount) } : {}),
       ...(state.leagueType === 'best_ball' ? { bestBall: fitBestBallToTeamCount(state.bestBall, teamCount) } : {}) })
   }
   const canFewer = teamCountOptions.some((count) => count < state.teamCount)

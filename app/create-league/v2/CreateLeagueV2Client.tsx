@@ -16,6 +16,7 @@ import {
 import { analyzeCreateLeagueCompletion } from '@/lib/create-league-v2/form-completion'
 import { readDeviceTimezone } from '@/lib/create-league-v2/device-timezone'
 import { submitCreateLeagueV2, type CreateLeagueFieldErrors } from '@/lib/create-league-v2/submit'
+import { stepForServerFieldErrors } from '@/lib/create-league-v2/serverFieldErrors'
 import { CreateLeagueWizard, freshCreateLeagueState, type ImportedLeagueSummary } from '@/components/create-league-v2/CreateLeagueWizard'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { setClientLeagueCreateOptionsCatalog } from '@/lib/create-league-v2/options-catalog-client'
@@ -109,6 +110,8 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
   const [mode, setMode] = useState<'quick' | 'wizard'>(importTemplate || requestedFormat || startInWizard ? 'wizard' : 'quick')
   const [wizardStep, setWizardStep] = useState<FullWizardStep>('sport')
   const [wizardNotice, setWizardNotice] = useState<string | null>(null)
+  /** Bumped to reopen the wizard on a step after a refused create, even when that step is where it opened. */
+  const [wizardMount, setWizardMount] = useState(0)
   /*
    * The three questions are not a one-way door. A template has no questions to return to; everything
    * else can go back: wizard Back on its first step, Start over, or the phone's back gesture after a
@@ -269,6 +272,22 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
         setSubmitError(result.error ?? t('createLeague.v2.submitError'))
         if (result.fieldErrors && Object.keys(result.fieldErrors).length > 0) {
           setFieldErrors(result.fieldErrors)
+          /*
+           * Create runs from Review (or the quick flow's last screen), but a refused field is drawn on
+           * Basics or Draft. Open the step that shows it, with the reason on top, rather than leaving
+           * the manager on a screen where the field is not. The quick flow keeps a name error: it shows
+           * that one itself.
+           */
+          const target = stepForServerFieldErrors(result.fieldErrors)
+          if (target && !(mode === 'quick' && result.fieldErrors.leagueName)) {
+            if (mode === 'quick') {
+              openWizard(target.step, { step: 'name', notice: target.message })
+            } else {
+              setWizardNotice(target.message)
+              setWizardStep(target.step)
+              setWizardMount((n) => n + 1)
+            }
+          }
         }
         if (!isTest) sendProductAnalyticsBeacon(CREATE_LEAGUE.FAIL_CLIENT, {
           ...funnelMeta,
@@ -287,7 +306,7 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
       submitLock.current = false
       setSubmitting(false)
     }
-  }, [router, state, t, testLeague])
+  }, [mode, openWizard, router, state, t, testLeague])
 
   if (mode === 'quick') {
     return (
@@ -314,7 +333,7 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
     <TestLeagueToggle checked={testLeague} onChange={setTestLeague} fromDemo={fromDemo === true} />
     <CreateLeagueWizard
       allowSurvivorCreation={allowSurvivorCreation}
-      key={`wizard-${wizardStep}`}
+      key={`wizard-${wizardStep}-${wizardMount}`}
       initialStep={wizardStep}
       initialNotice={wizardNotice}
       onBackToQuick={quickAllowed ? backToQuick : undefined}
