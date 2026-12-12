@@ -71,6 +71,22 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
     leagueEntrySlots: { model: 'leagueEntrySlot', kind: 'many', local: 'id', foreign: 'leagueId' },
     leagueSettings: { model: 'leagueSettings', kind: 'one', local: 'id', foreign: 'leagueId' },
   },
+  // Zombie League (lib/zombie/*): the league row, its teams and their items.
+  zombieLeague: {
+    league: { model: 'league', kind: 'one', local: 'leagueId', foreign: 'id' },
+    teams: { model: 'zombieLeagueTeam', kind: 'many', local: 'id', foreign: 'zombieLeagueId' },
+    whispererRecord: { model: 'whispererRecord', kind: 'one', local: 'id', foreign: 'zombieLeagueId' },
+    coWhisperers: { model: 'zombieCoWhisperer', kind: 'many', local: 'id', foreign: 'zombieLeagueId' },
+    level: { model: 'zombieUniverseLevel', kind: 'one', local: 'levelId', foreign: 'id' },
+    universe: { model: 'zombieUniverse', kind: 'one', local: 'universeId', foreign: 'id' },
+  },
+  zombieLeagueTeam: {
+    zombieLeague: { model: 'zombieLeague', kind: 'one', local: 'zombieLeagueId', foreign: 'id' },
+    items: { model: 'zombieTeamItem', kind: 'many', local: 'id', foreign: 'teamStatusId' },
+  },
+  zombieTeamItem: {
+    team: { model: 'zombieLeagueTeam', kind: 'one', local: 'teamStatusId', foreign: 'id' },
+  },
 }
 
 /** Schema defaults (prisma/schema.prisma) for the models the engines create. */
@@ -158,6 +174,83 @@ const DEFAULTS: Record<string, () => Row> = {
     resolutionNote: null,
   }),
   pirateProtectionSet: () => ({ playerIds: [], status: 'active', voidReason: null, actorUserId: null }),
+  // Zombie League models (prisma/schema.prisma), so the engines' `where: { isUsed: false }`-style reads match.
+  zombieLeague: () => ({
+    universeId: null, levelId: null, name: null, orderInLevel: 0, bannerUrl: null, buyInAmount: null, colorHex: null,
+    commissionerFee: 0, commissionerId: null, currentTeamCount: 0, currentWeek: 0, correctionHoldFromWeek: null,
+    hordeTakeoverWeek: null, concludedAt: null, concludedByUserId: null, concludeReason: null, concludeUndoUntil: null,
+    latestCorrectionReviewId: null, draftScheduledAt: null, isPaid: false, isSingleLeague: false, logoUrl: null,
+    namingMode: 'hybrid', potTotal: 0, season: 2026, seasonStartWeek: null, experienceMode: 'enhanced', rulesSnapshot: null,
+    slug: '', sport: 'NFL', status: 'setup', teamCount: 20, themeLabel: null, totalWeeks: 17, ultimateSurvivorPot: false,
+    weeklyPayoutEnabled: false, whispererAmbushCount: 3, whispererCount: 1, whispererIsPublic: true,
+    whispererSelectionMode: 'random', weeklyUpdateDay: null, weeklyUpdateHour: null, weeklyUpdateAutoPost: true,
+    weeklyUpdateApproval: false, updateIncludeProjections: true, updateIncludeMoney: true, updateIncludeInventory: true,
+    updateIncludeUniverse: true, updateIncludeDanger: true, commissionerUiPrefs: null,
+  }),
+  zombieLeagueConfig: () => ({
+    universeId: null, whispererSelection: 'random', infectionLossToWhisperer: true, infectionLossToZombie: true,
+    serumReviveCount: 2, autoSerumRevive: false, serumAwardHighScore: true, serumAwardOnBashMaul: true,
+    serumUseBeforeLastStarter: true, weaponScoreThresholds: null, weaponTopTwoActive: true, bombOneTimeOverride: false,
+    ambushCountPerWeek: 1, ambushRemapMatchup: true, noWaiverFreeAgency: true, statCorrectionReversal: false,
+    zombieTradeBlocked: true, dangerousDropThreshold: null,
+  }),
+  zombieLeagueTeam: () => ({
+    zombieLeagueId: null, status: 'Survivor', weekBecameZombie: null, killedByRosterId: null, revivedAt: null,
+    ambushesRemaining: 0, ambushesUsed: 0, avatarUrl: null, displayName: null, fantasyTeamName: null, infectionCount: 0,
+    isVeteran: false, isWhisperer: false, killedAtWeek: null, killedByUserId: null, losses: 0, pointsAgainst: 0,
+    pointsFor: 0, redraftRosterId: null, statusHistory: null, trackerOverrides: null, totalWinnings: 0,
+    universeTierId: null, weeklyWinnings: 0, wins: 0, yearsInLeague: 1, survivorWinStreak: 0, zombieAttacksSurvived: 0,
+  }),
+  zombieTeamItem: () => ({
+    isUsed: false, isExpired: false, acquiredAt: new Date(), acquiredReason: null, usedAtWeek: null, usedOnUserId: null,
+    usedEffect: null, activatesAtWeek: null, activationState: 'ready', acquiredAtWeek: null, awardKey: null,
+  }),
+  whispererRecord: () => ({
+    selectedAt: new Date(), isPubliclyRevealed: true, revealedAt: null, ambushesGranted: 3, ambushesUsed: 0,
+    ambushesRemaining: 3, activePowers: null, wasDefeated: false, defeatedAtWeek: null, defeatedByUserId: null,
+    postDefeatRule: null, hordeSizeAtPeak: 0, totalInfections: 0, totalWinningsStolen: 0,
+  }),
+  zombieCoWhisperer: () => ({
+    selectedAt: new Date(), isPubliclyRevealed: true, ambushesGranted: 3, ambushesUsed: 0, ambushesRemaining: 3,
+    wasDefeated: false, defeatedAtWeek: null,
+  }),
+  zombieWeeklyResolution: () => ({
+    status: 'pending', newZombies: [], infectionCount: 0, hordeSize: 0, survivorCount: 0, weeklyWinningsPool: 0,
+    winningsDistribution: null, ambushEvents: null, itemEvents: null, serumAwards: null, weaponAwards: null,
+    resolvedAt: null, requiresStatCorrection: false, settlementSnapshot: null,
+  }),
+  zombieRoleWorkflow: () => ({
+    week: null, actorUserId: null, targetUserId: null, status: 'pending', deadlineAt: null, decision: null,
+    decidedByUserId: null, decidedAt: null,
+  }),
+  zombieAnnouncement: () => ({
+    universeId: null, week: null, isPublic: true, targetUserId: null, isPosted: false, postedAt: null,
+    scheduledFor: null, idempotencyKey: null,
+  }),
+  zombieAmbushAction: () => ({
+    targetUserId: null, targetMatchupId: null, status: 'pending', submittedViaChimmy: true, chatMessageId: null,
+    validationResult: null, validationNotes: null, commissionerNotifiedAt: null, executedAt: null, rejectedReason: null,
+    auditLogId: null,
+  }),
+  zombieWeeklyWinnings: () => ({ zombieLeagueId: null, amount: 0, source: null }),
+  zombieInfectionLog: () => ({ zombieLeagueId: null, matchupId: null, reversedAt: null }),
+  zombieInfectionEvent: () => ({ winningsTransferred: 0, itemsTransferred: null, isStatCorrected: false, correctedAt: null }),
+  zombieAuditLog: () => ({ universeId: null, zombieLeagueId: null, metadata: null }),
+  zombieAuditEntry: () => ({
+    universeId: null, week: null, actorUserId: null, actorRole: null, targetUserId: null, targetStatus: null,
+    previousState: null, newState: null, amount: null, isVisibleToCommissioner: true, isVisibleToAffectedUser: true,
+    isPublic: false, isRevealablePostSeason: true, cannotBeOverridden: false,
+  }),
+  zombieBashingEvent: () => ({
+    requiresDecision: false, decisionDeadline: null, decisionMade: null, decisionMadeAt: null, defaultedToRule: false,
+    winningsTransferred: 0, itemsTransferred: null, serumAwarded: false, animationTriggered: false,
+    commissionerNotifiedAt: null, resolvedAt: null,
+  }),
+  zombieMaulingEvent: () => ({
+    winningsTransferred: 0, lootMultiplier: 2, itemsTransferred: null, serumAutoAwarded: false,
+    newWhispererTriggered: false, newWhispererUserId: null, animationTriggered: false, commissionerNotifiedAt: null,
+    resolvedAt: null,
+  }),
 }
 
 const OPERATORS = new Set(['in', 'notIn', 'not', 'lt', 'lte', 'gt', 'gte', 'equals', 'contains', 'startsWith', 'mode'])
