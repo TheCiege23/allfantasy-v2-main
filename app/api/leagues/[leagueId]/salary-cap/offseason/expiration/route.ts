@@ -38,5 +38,8 @@ export async function POST(
   }
 
   const result = await runExpirationPhase(leagueId, capYear)
+  // The expiration phase opens the franchise tag window: managers hear which contracts are ending now.
+  const { notifySeasonEndContracts } = await import('@/lib/salary-cap/capNotifications')
+  await notifySeasonEndContracts(leagueId).catch((error) => console.warn('[salary-cap expiration] notices failed', error))
   return NextResponse.json({ ok: true, processed: result.processed })
 }

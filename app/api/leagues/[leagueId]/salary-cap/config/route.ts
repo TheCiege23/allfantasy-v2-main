@@ -90,5 +90,8 @@ export async function PATCH(
   if (!Object.keys(parsed.patch).length) return NextResponse.json({ ok: true, changed: [] })
 
   await upsertSalaryCapConfig(leagueId, parsed.patch)
+  // A lower cap (or a dead-money change) can put a team over: tell its manager now, not tomorrow.
+  const { syncOverCapAlerts } = await import('@/lib/salary-cap/capNotifications')
+  await syncOverCapAlerts(leagueId).catch((error) => console.warn('[salary-cap config] over-cap alerts failed', error))
   return NextResponse.json({ ok: true, changed: Object.keys(parsed.patch) })
 }

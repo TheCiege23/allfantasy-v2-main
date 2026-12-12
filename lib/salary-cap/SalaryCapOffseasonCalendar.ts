@@ -9,6 +9,7 @@ import { getEffectiveCap, getTotalCapHitForRoster } from './CapCalculationServic
 import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import { processExpirations, decrementContractYears } from './ContractLifecycleService'
+import type { SalaryCapRenewalSummary } from './capNotifications'
 
 type OffseasonPhase =
   | 'lock'
@@ -94,24 +95,29 @@ export async function advanceToNewSeason(leagueId: string, newCapYear: number): 
   return result
 }
 
-/** Called by Commissioner OS in the transaction that advances the league season. */
+/**
+ * Called by Commissioner OS in the transaction that advances the league season. Returns what changed
+ * (expired contracts, rollover per team) so the caller can tell the managers once the transaction has
+ * committed (`notifySalaryCapRenewal`); null when the league has no cap configuration.
+ */
 export async function applySalaryCapRenewal(
   tx: Prisma.TransactionClient,
   leagueId: string,
   closingYear: number,
   nextYear: number,
-): Promise<void> {
+): Promise<SalaryCapRenewalSummary | null> {
   const config = await getSalaryCapConfig(leagueId, tx)
-  if (!config?.configId) return
+  if (!config?.configId) return null
   const active = ['active', 'tagged', 'option_exercised']
   const [rosters, contracts] = await Promise.all([
     tx.roster.findMany({ where: { leagueId }, select: { id: true, playerData: true } }),
     tx.playerContract.findMany({ where: { leagueId, configId: config.configId, status: { in: active } },
-      select: { id: true, playerId: true, rosterId: true, yearSigned: true, yearsTotal: true } }),
+      select: { id: true, playerId: true, playerName: true, salary: true, rosterId: true, yearSigned: true, yearsTotal: true } }),
   ])
   const expired = contracts.filter(c => c.yearSigned + c.yearsTotal <= nextYear)
   const retained = new Set(contracts.filter(c => c.yearSigned <= nextYear && c.yearSigned + c.yearsTotal > nextYear)
     .map(c => JSON.stringify([c.rosterId, c.playerId])))
+  const rollover: SalaryCapRenewalSummary['rollover'] = []
   for (const roster of rosters) {
     const key = (capYear: number) => ({ configId: config.configId, rosterId: roster.id, capYear })
     const [priorCharges, priorLedger, nextCharges] = await Promise.all([
@@ -124,6 +130,7 @@ export async function applySalaryCapRenewal(
     const rolloverUsed = config.rolloverEnabled ? Math.min(config.rolloverMax, Math.max(0, unused)) : 0
     const capSpace = getEffectiveCap(config, nextYear, rolloverUsed) - nextCharges.totalCapHit - nextCharges.deadMoneyHit
     const amounts = { ...nextCharges, rolloverUsed, capSpace }
+    if (rolloverUsed > 0) rollover.push({ rosterId: roster.id, amount: rolloverUsed })
     await tx.salaryCapTeamLedger.upsert({
       where: { configId_rosterId_capYear: key(nextYear) },
       create: { leagueId, ...key(nextYear), ...amounts }, update: amounts,
@@ -154,4 +161,8 @@ export async function applySalaryCapRenewal(
     }
   }
   await tx.salaryCapLeagueConfig.update({ where: { leagueId }, data: { offseasonPhase: null, offseasonPhaseEndsAt: null } })
+  return {
+    leagueId, closingYear, nextYear, rollover,
+    expired: expired.map(c => ({ rosterId: c.rosterId, playerId: c.playerId, playerName: c.playerName ?? null, salary: c.salary })),
+  }
 }

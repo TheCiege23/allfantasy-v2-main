@@ -38,5 +38,7 @@ export async function POST(
   }
 
   const result = await advanceToNewSeason(leagueId, newCapYear)
+  const { syncOverCapAlerts } = await import('@/lib/salary-cap/capNotifications')
+  await syncOverCapAlerts(leagueId, newCapYear).catch((error) => console.warn('[salary-cap advance] over-cap alerts failed', error))
   return NextResponse.json({ ok: true, updated: result.updated })
 }

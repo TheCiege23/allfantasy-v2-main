@@ -43,6 +43,9 @@ export async function POST(
     const { prisma } = await import('@/lib/prisma')
     const contract = await prisma.playerContract.findUnique({ where: { id: contractId }, select: { rosterId: true } })
     if (contract) await getOrCreateLedger(config, contract.rosterId, capYear)
+    // Dead money can leave a team over, and a cut is usually how a team gets back under.
+    const { syncOverCapAlerts } = await import('@/lib/salary-cap/capNotifications')
+    await syncOverCapAlerts(leagueId, capYear).catch((error) => console.warn('[salary-cap cut] over-cap alerts failed', error))
   }
   return NextResponse.json({ ok: true })
 }
