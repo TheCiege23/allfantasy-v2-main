@@ -48,6 +48,12 @@ interface ActivityScoreInput {
   chatMessageCount?: number | null
   /** 0–1. Null when the caller has no lineup signal at all. NOT the same as 0. */
   lineupSubmissionRate?: number | null
+  /**
+   * Pirate leagues only (2026-12-12): how many teams made their own Pirate move in the window (saved protections,
+   * ranked, chose, passed or answered a claim). Absent everywhere else, so every other league scores exactly as
+   * before. Without it a league whose only activity was steals and protections read as dormant.
+   */
+  pirateActiveTeams?: number | null
 }
 
 /** The weights, named so the normalisation below cannot drift from them. */
@@ -56,6 +62,7 @@ const W_TRADES = 20
 const W_CLAIMS = 20
 const W_CHAT = 15
 const W_LINEUP = 15
+const W_PIRATE = 20
 
 /**
  * 0–100 activity, normalised over the terms the caller can actually supply.
@@ -88,6 +95,12 @@ export function computeActivityScore(input: ActivityScoreInput): number {
   if (input.lineupSubmissionRate != null) {
     earned += input.lineupSubmissionRate >= 0.95 ? W_LINEUP : input.lineupSubmissionRate >= 0.8 ? 8 : 0
     available += W_LINEUP
+  }
+
+  // A share of teams, not a count of rows: saving protections twice is not twice the activity.
+  if (input.pirateActiveTeams != null) {
+    earned += W_PIRATE * clamp(input.pirateActiveTeams / teams, 0, 1)
+    available += W_PIRATE
   }
 
   return available > 0 ? clamp(Math.round((earned / available) * 100), 0, 100) : 0

@@ -24,6 +24,8 @@ export type HealthSnapshotFacts = {
     tradeActivity: number
     waiverActivity: number
     chatMessagesLast7Days: number
+    /** Pirate leagues only; null or absent everywhere else. */
+    pirateActiveTeams?: number | null
   }
   participation?: { activeManagers: number | null; totalManagers: number | null } | null
   scoreInputs?: {
@@ -52,6 +54,10 @@ export function healthBarFacts(snap: HealthSnapshotFacts, opts: { lineupsSetThem
       tone: m.tradeActivity + m.waiverActivity > 0 ? 'good' : 'bad',
     },
     { text: `${plural(m.chatMessagesLast7Days, 'chat message')} in the last 7 days.`, tone: m.chatMessagesLast7Days > 0 ? 'good' : 'info' },
+    ...(m.pirateActiveTeams == null ? [] : [{
+      text: `${m.pirateActiveTeams} of ${teams} teams made a Pirate move in the last 7 days.`,
+      tone: m.pirateActiveTeams >= teams ? 'good' : m.pirateActiveTeams >= teams * 0.75 ? 'info' : 'bad',
+    } as HealthFact]),
   ]
 
   const p = snap.participation
