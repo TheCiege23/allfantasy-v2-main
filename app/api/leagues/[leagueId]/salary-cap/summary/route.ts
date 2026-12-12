@@ -132,6 +132,7 @@ export async function GET(
       auctionHoldback: config.auctionHoldback,
       weightedLotteryEnabled: config.weightedLotteryEnabled,
       offseasonPhase: config.offseasonPhase,
+      offseasonPhaseEndsAt: config.offseasonPhaseEndsAt ? config.offseasonPhaseEndsAt.toISOString() : null,
     },
     myRosterId: myRosterId ?? undefined,
     contractsNote: importedCapContractsNote(leagueRow?.platform, contractsOnFile),

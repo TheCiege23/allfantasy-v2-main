@@ -2,6 +2,7 @@
  * Commissioner edits to a Salary Cap league's rules after creation. Pure: validates a PATCH body against the
  * league's current rules and returns only the fields that change. The route saves through `upsertSalaryCapConfig`.
  */
+import { TAG_WINDOW_MAX_AHEAD_MS, tagWindowEndForDay } from './tagWindow'
 
 export type SalaryCapRules = {
   startupCap: number
@@ -21,6 +22,8 @@ export type SalaryCapRules = {
   auctionHoldback: number
   weightedLotteryEnabled: boolean
   futureDraftType: string
+  /** When the franchise tag window closes. Sent as `tagWindowEndsOn` (a day); see ./tagWindow.ts. */
+  offseasonPhaseEndsAt: Date | null
 }
 
 export type SalaryCapRulesPatch = Partial<SalaryCapRules>
@@ -44,6 +47,7 @@ export const FUTURE_DRAFT_TYPES = ['snake', 'auction', 'weighted_lottery'] as co
 export function parseSalaryCapRulesPatch(
   body: unknown,
   current: SalaryCapRules,
+  now: Date = new Date(),
 ): { ok: true; patch: SalaryCapRulesPatch } | { ok: false; error: string } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'Send the rules to change.' }
   const input = body as Record<string, unknown>
@@ -71,6 +75,18 @@ export function parseSalaryCapRulesPatch(
     if (n !== null && (typeof n !== 'number' || !Number.isInteger(n) || n < 0)) return { ok: false, error: 'Cap floor must be a whole number of dollars, or empty.' }
     patch.capFloorAmount = n
   }
+  if ('tagWindowEndsOn' in input) {
+    // A day, closing at 11:59 PM Eastern; null removes the end date.
+    const day = input.tagWindowEndsOn
+    if (day === null) patch.offseasonPhaseEndsAt = null
+    else {
+      const endsAt = typeof day === 'string' ? tagWindowEndForDay(day) : null
+      if (!endsAt) return { ok: false, error: 'Pick the day the franchise tag window closes.' }
+      if (endsAt.getTime() <= now.getTime()) return { ok: false, error: 'The franchise tag window must close on a day that has not passed.' }
+      if (endsAt.getTime() - now.getTime() > TAG_WINDOW_MAX_AHEAD_MS) return { ok: false, error: 'The franchise tag window can close at most a year from now.' }
+      patch.offseasonPhaseEndsAt = endsAt
+    }
+  }
   if ('futureDraftType' in input) {
     if (!FUTURE_DRAFT_TYPES.includes(input.futureDraftType as (typeof FUTURE_DRAFT_TYPES)[number])) return { ok: false, error: 'Future draft must be snake, auction or weighted lottery.' }
     patch.futureDraftType = input.futureDraftType
@@ -87,6 +103,7 @@ export function parseSalaryCapRulesPatch(
     if (next.capFloorAmount > next.startupCap) return { ok: false, error: 'The cap floor cannot be above the salary cap.' }
   }
 
-  const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => current[key as keyof SalaryCapRules] !== value))
+  const same = (a: unknown, b: unknown) => (a instanceof Date || b instanceof Date ? (a as Date | null)?.getTime?.() === (b as Date | null)?.getTime?.() : a === b)
+  const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => !same(current[key as keyof SalaryCapRules], value)))
   return { ok: true, patch: changed as SalaryCapRulesPatch }
 }

@@ -6,7 +6,7 @@ const current: SalaryCapRules = {
   startupCap: 250, capGrowthPercent: 5, contractMinYears: 1, contractMaxYears: 4, rookieContractYears: 3,
   minimumSalary: 1, deadMoneyEnabled: true, deadMoneyPercentPerYear: 25, rolloverEnabled: true, rolloverMax: 25,
   capFloorEnabled: false, capFloorAmount: null, extensionsEnabled: true, franchiseTagEnabled: false,
-  auctionHoldback: 0, weightedLotteryEnabled: false, futureDraftType: 'snake',
+  auctionHoldback: 0, weightedLotteryEnabled: false, futureDraftType: 'snake', offseasonPhaseEndsAt: null,
 }
 
 describe('commissioner salary cap rule edits (2026-12 audit)', () => {
