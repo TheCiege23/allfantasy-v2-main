@@ -13,6 +13,7 @@ const TABS: DeckTab[] = ['decide', 'draft_intel', 'legacy', 'commissioner']
  *
  * `view` pins the tab (the workspace otherwise restores the last-open section from localStorage).
  * `leagueType=dynasty` renders a non-redraft league through the same harness, for the gate check.
+ * `state=pirate&leagueType=pirate` shows the health meter's "why" with its Pirate-moves line.
  */
 export default async function RedraftDeckHarnessPage({
   params,
@@ -28,6 +29,6 @@ export default async function RedraftDeckHarnessPage({
   if (!TABS.includes(pinned)) notFound()
   const sport = String(sp.sport ?? 'NFL').toUpperCase() as DeckSport
   if (!(sport in DECK_SPORTS)) notFound()
-  const state: DeckState = sp.state === 'empty' ? 'empty' : 'season'
+  const state: DeckState = sp.state === 'empty' ? 'empty' : sp.state === 'pirate' ? 'pirate' : 'season'
   return <RedraftDeckHarnessClient tab={pinned} sport={sport} state={state} leagueType={sp.leagueType ?? 'redraft'} />
 }

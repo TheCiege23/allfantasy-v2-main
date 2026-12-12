@@ -7,6 +7,7 @@
 import type { LeagueTeamSlot } from '@/app/dashboard/types'
 import { buildWeeklyChecklist } from '@/lib/commissioner/weeklyChecklist'
 import { managersToCheck, type CommishHealthSummary, type WeeklyChecklistResponse } from '@/lib/league-media/redraftDeck'
+import { healthBarFacts } from '@/lib/league-health/healthMeter'
 
 export const DECK_SPORTS = {
   NFL: { week: 9, total: 17, playoffStart: 15, deadline: 12, assets: [['RB', 'Bijan Robinson'], ['WR', 'Garrett Wilson'], ['TE', 'Sam LaPorta']] },
@@ -19,7 +20,8 @@ export const DECK_SPORTS = {
 } as const
 
 export type DeckSport = keyof typeof DECK_SPORTS
-export type DeckState = 'season' | 'empty'
+/** `pirate`: the in-season deck for a Pirate league, whose meter also counts Pirate moves (with ?leagueType=pirate). */
+export type DeckState = 'season' | 'empty' | 'pirate'
 
 const MANAGERS = [
   'Sunday Scaries', 'Taco Tuesday', 'Monday Night Misery', 'Waiver Wire Wizards', 'Bench Mob', 'The Commish',
@@ -137,6 +139,13 @@ export function healthSummaryResponse(state: DeckState, now: Date): CommishHealt
       totalManagers: 12,
       sub: { activity: 88, participation: 92, fairness: 78, sustainability: 74 },
       history: [],
+      // The real "why" builder, fed what a quiet-trade Pirate week looks like: few trades, most teams protecting.
+      ...(state === 'pirate' ? {
+        why: healthBarFacts({
+          teamCount: 12,
+          metrics: { activeManagers: 11, inactiveTeams: 1, lineupSubmissionRate: 0.92, tradeActivity: 0, waiverActivity: 3, chatMessagesLast7Days: 14, pirateActiveTeams: 10 },
+        }),
+      } : {}),
     },
     // Team 7 is an unclaimed seat (deckTeams), so the real rule drops it.
     managers: managersToCheck(rows, [MANAGERS[7]], now),
