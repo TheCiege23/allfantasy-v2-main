@@ -411,7 +411,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {gaMeasurementId && (
           <>
             {/* Injected here rather than as <Script src> so the iOS app can skip it (lib/platform/iosApp). */}
-            <Script id="google-gtag" nonce={nonce} strategy="afterInteractive">
+            <Script id="google-gtag" nonce={nonce} strategy="lazyOnload">
               {`if (!${IOS_APP_UA_TEST_JS} && !(${AD_OPT_OUT_TEST_JS})) {
                 var gtagJs = document.createElement('script');
                 gtagJs.async = true;
@@ -466,13 +466,20 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
           No <noscript> iframe: it only serves JS-disabled clients, who cannot use
           the app at all, and it is a documented source of hydration warnings.
+
+          ⚡ THE CONTAINER LOADS AFTER THE PAGE (`lazyOnload`, 2026-12-11), as does the Google tag
+          above. The container pulls in the Meta, TikTok and Reddit pixels, and loading them during
+          page load was most of a 760 ms blocking time on a phone (PageSpeed, the 404 page). Events
+          pushed before it arrives are NOT lost: `gtm-init` above still makes `dataLayer` an array
+          first, and GTM processes everything already queued when it loads. The accepted cost (the
+          owner's call): a visitor who leaves before the page finishes loading is not counted.
         */}
         {gtmId && (
           <>
             <Script id="gtm-init" nonce={nonce} strategy="beforeInteractive">
               {`window.dataLayer = window.dataLayer || [];`}
             </Script>
-            <Script id="gtm-loader" nonce={nonce} strategy="afterInteractive">
+            <Script id="gtm-loader" nonce={nonce} strategy="lazyOnload">
               {`if (!${IOS_APP_UA_TEST_JS} && !(${AD_OPT_OUT_TEST_JS})) (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
 new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
 j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;var n=d.currentScript&&d.currentScript.nonce;if(n)j.setAttribute('nonce',n);j.src=

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { render } from "@testing-library/react"
 
 const initMock = vi.hoisted(() => vi.fn())
@@ -19,7 +19,12 @@ import { PHProvider } from "@/components/providers/PostHogProvider"
  * replay would otherwise carry whatever the app logs to a third party.
  */
 describe("PHProvider posthog.init", () => {
+  // PostHog starts once the page has loaded and the browser is idle (lib/analytics/posthogDeferredStart).
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllEnvs()
     initMock.mockReset()
   })
@@ -27,6 +32,7 @@ describe("PHProvider posthog.init", () => {
   it("turns console-log capture off for session recordings, and keeps the /ingest proxy", () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "phc_test")
     render(<PHProvider>child</PHProvider>)
+    vi.advanceTimersByTime(10)
 
     expect(initMock).toHaveBeenCalledTimes(1)
     const [token, config] = initMock.mock.calls[0]
@@ -39,6 +45,7 @@ describe("PHProvider posthog.init", () => {
   it("labels every event with the platform once PostHog has loaded", () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "phc_test")
     render(<PHProvider>child</PHProvider>)
+    vi.advanceTimersByTime(10)
 
     const [, config] = initMock.mock.calls[0]
     const register = vi.fn()
@@ -49,6 +56,7 @@ describe("PHProvider posthog.init", () => {
   it("does not initialise without a token", () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "")
     render(<PHProvider>child</PHProvider>)
+    vi.advanceTimersByTime(10)
     expect(initMock).not.toHaveBeenCalled()
   })
 })

@@ -5,6 +5,7 @@ import { PostHogProvider } from 'posthog-js/react'
 import { useEffect } from 'react'
 import { useSession } from 'next-auth/react'
 import { appPlatformProperties } from '@/lib/platform/appPlatform'
+import { afterPageLoad, holdCallsUntilLoaded } from '@/lib/analytics/posthogDeferredStart'
 
 /**
  * Reads the authenticated session and calls posthog.identify() so that page
@@ -32,6 +33,10 @@ export function PostHogUserIdentifier() {
  * Wraps the application with the PostHog JS SDK.
  * Initialisation is deferred to a useEffect so the browser-only SDK is never
  * evaluated during server-side rendering.
+ *
+ * ⚡ AND IT WAITS FOR THE PAGE TO FINISH LOADING (2026-12-11): init, the remote config and the
+ * session recorder no longer compete with the page on a phone. Calls made before then are held and
+ * replayed — posthog-js drops them otherwise. See lib/analytics/posthogDeferredStart.
  *
  * PostHogUserIdentifier must be placed as a descendant of next-auth's
  * SessionProvider (see AppProviders.tsx).
@@ -66,26 +71,43 @@ export function PHProvider({ children }: { children: React.ReactNode }) {
       }
       return
     }
-    posthog.init(token, {
-      api_host: '/ingest',
-      ui_host: 'https://us.posthog.com',
-      defaults: '2026-01-30',
-      capture_exceptions: true,
-      // Session replays must not carry the browser console. The PostHog project has
-      // console-log recording ON, and a set client value wins over it
-      // (_isConsoleLogCaptureEnabled: client ?? server), so this is the one switch.
-      // Anything a component logs (ids, emails, API payloads) would otherwise ship to a
-      // third party inside the replay. Inputs are masked by the project's replay settings
-      // (maskAllInputs), and the Privacy Policy discloses recordings under 2.2.
-      enable_recording_console_log: false,
-      debug: process.env.NODE_ENV === 'development',
-      // Label every event as iOS app / Android app / web, so app usage can be split
-      // from browser usage (both apps are this website in a native shell).
-      loaded: (ph) => {
-        ph.register(appPlatformProperties())
-      },
+    if ((posthog as unknown as { __loaded?: boolean }).__loaded) return
+    const hold = holdCallsUntilLoaded(posthog)
+    return afterPageLoad(() => {
+      try {
+        startPostHog(token, hold)
+      } catch {
+        // Analytics must never break the page; put the real methods back so calls do not pile up.
+        hold.restore()
+      }
     })
   }, [])
 
   return <PostHogProvider client={posthog}>{children}</PostHogProvider>
+}
+
+function startPostHog(token: string, hold: ReturnType<typeof holdCallsUntilLoaded>) {
+  posthog.init(token, {
+    api_host: '/ingest',
+    ui_host: 'https://us.posthog.com',
+    defaults: '2026-01-30',
+    capture_exceptions: true,
+    // Session replays must not carry the browser console. The PostHog project has
+    // console-log recording ON, and a set client value wins over it
+    // (_isConsoleLogCaptureEnabled: client ?? server), so this is the one switch.
+    // Anything a component logs (ids, emails, API payloads) would otherwise ship to a
+    // third party inside the replay. Inputs are masked by the project's replay settings
+    // (maskAllInputs), and the Privacy Policy discloses recordings under 2.2.
+    enable_recording_console_log: false,
+    debug: process.env.NODE_ENV === 'development',
+    // Label every event as iOS app / Android app / web, so app usage can be split
+    // from browser usage (both apps are this website in a native shell).
+    // Order matters: real methods back, the platform label on, THEN the held calls — so the
+    // replayed events carry app_platform like every other event.
+    loaded: (ph) => {
+      hold.restore()
+      ph.register(appPlatformProperties())
+      hold.replay()
+    },
+  })
 }
