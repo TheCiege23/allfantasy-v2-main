@@ -127,7 +127,9 @@ export function NewVersionReload() {
      * a resume check there would compare the new deployment with itself. One tiny no-store read,
      * after the page is idle.
      */
-    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+    // Older Safari has no requestIdleCallback; the DOM typings say it always exists, so read it loosely.
+    const ric = (window as unknown as { requestIdleCallback?: Window["requestIdleCallback"] }).requestIdleCallback
+    const idle = typeof ric === "function" ? ric.bind(window) : null
     const primeTimer = idle ? null : window.setTimeout(() => void primeDeployBaseline(), 2000)
     const primeIdle = idle ? idle(() => void primeDeployBaseline(), { timeout: 4000 }) : null
 
