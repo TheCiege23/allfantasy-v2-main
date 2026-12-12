@@ -176,7 +176,7 @@ describe('leagueReadable is read by the unified preview route only', () => {
   const mustNotRead = [
     'app/api/leagues/[leagueId]/import/commit/route.ts',
     'app/api/leagues/[leagueId]/import/preview/route.ts',
-    'app/api/league/create/route.ts',
+    // app/api/league/create/route.ts was here until that route was deleted 2026-12-12.
   ]
 
   for (const rel of mustNotRead) {

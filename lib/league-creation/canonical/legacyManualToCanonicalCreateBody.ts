@@ -2,6 +2,10 @@
  * Maps the legacy League Creation Wizard payload (POST /api/league/create, platform=manual)
  * into the canonical POST /api/leagues JSON shape for validateCreatePayload + executeCanonicalLeagueCreation.
  *
+ * ⚠ NO RUNTIME CALLER since POST /api/league/create was deleted 2026-12-12. Kept as the frozen record of what that
+ * route built: tests prove callers that moved to POST /api/leagues (Guilly setup, the e2e league-shell
+ * setup) send exactly its output, so the league they get did not change.
+ *
  * Keep aligned with lib/create-league-v2/submit.ts (submitCreateLeagueV2) concept / preset selection.
  */
 
@@ -158,7 +162,7 @@ export function buildLegacyManualCanonicalCreatePayload(input: LegacyManualCanon
   }
   /*
    * Guilly with best ball lineups. The route validates `roster_mode: 'best_ball'` for a guillotine
-   * league (GuillotineValidation) and this translation used to drop it, so the league was created with
+   * league (GuillotineValidation, deleted 2026-12-12) and this translation used to drop it, so the league was created with
    * managed lineups. Carried as the same `conceptSetup.guillotineBestBall` the main wizard sends, which
    * creation saves as `settings.best_ball` (lib/guillotine/guillotineBestBall.ts).
    */

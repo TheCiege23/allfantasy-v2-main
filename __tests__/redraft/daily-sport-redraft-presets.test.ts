@@ -47,7 +47,6 @@ import {
 } from '@/lib/league-concepts/dailySportRedraftDefaults'
 import { getLeagueDefaults } from '@/lib/league-defaults/getLeagueDefaults'
 import { runPresetEngine } from '@/lib/league-creation/preset-engine/runPresetEngine'
-import { resolveConceptPreset } from '@/lib/league-concepts/resolveConceptPreset'
 import { CONCEPT_PRESET_CATALOG } from '@/lib/league-concepts/conceptPresetCatalog'
 
 const DEFAULT_SCORING: Record<DailyRedraftSport, string> = {
@@ -207,15 +206,6 @@ describe.each(DAILY_REDRAFT_SPORTS)('%s — league creation uses it', (sport) =>
     expect(snap.ir_slots).toBe(dailyRedraftReserveCount(layout))
     expect(snap.draftSettings.rounds).toBe(dailyRedraftDraftableRosterSize(layout))
     expect(snap.waiverSettings.processingDays).toEqual([1, 3, 5])
-  })
-
-  it('the concept-preset resolver (legacy create route) resolves the real preset', () => {
-    const r = resolveConceptPreset({ sport, leagueType: 'redraft', scoringPreset, draftType: 'snake' })
-    expect(r.ok).toBe(true)
-    if (!r.ok) return
-    expect(r.settingsSnapshot.conceptPresetKey).toBe(r.preset.presetKey)
-    expect(r.settingsSnapshot.starter_slots).toEqual(dailyRedraftStarterSlots(layout))
-    expect(r.settingsSnapshot.draft_rounds).toBe(dailyRedraftDraftableRosterSize(layout))
   })
 
   it('[control] football redraft is untouched by the daily contract', () => {

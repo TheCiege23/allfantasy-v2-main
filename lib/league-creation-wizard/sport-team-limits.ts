@@ -30,7 +30,7 @@ export const SURVIVOR_CREATE_CAST_SIZES = [12, 15, 16, 18, 20, 21, 22, 24] as co
 
 /**
  * Every cast size the season engine accepts: the creation sizes plus 17 and 19, which existing
- * leagues from the 16–20 era still carry. `POST /api/league/create` clamps to this list.
+ * leagues from the 16–20 era still carry. (`POST /api/league/create`, deleted 2026-12-12, clamped to this list.)
  */
 export const SURVIVOR_CAST_SIZE_OPTIONS = [12, 15, 16, 17, 18, 19, 20, 21, 22, 24] as const
 

@@ -1,6 +1,6 @@
 /**
  * Single authoritative native league creation pipeline (preset engine + canonical transaction + post-create hooks).
- * Used by POST /api/leagues and by the legacy POST /api/league/create compatibility wrapper for manual leagues.
+ * Used by POST /api/leagues. (The legacy POST /api/league/create wrapper that also called it was deleted 2026-12-12.)
  */
 
 import { readStartupRookieDraft, STARTUP_VETERAN_DRAFT_LABEL } from '@/lib/draft-defaults/startupRookieDraft'

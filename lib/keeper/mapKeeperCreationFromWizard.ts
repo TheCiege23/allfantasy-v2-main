@@ -20,7 +20,7 @@ function obj(v: unknown): Record<string, unknown> {
 
 /**
  * Maps wizard / API payload fields onto Prisma `League` keeper columns and `DraftSession.keeperConfig`.
- * Used by canonical create and legacy POST /api/league/create for keeper leagues.
+ * Used by canonical create (POST /api/leagues) for keeper leagues.
  */
 export function mapKeeperCreationFromWizard(args: {
   draftType: string

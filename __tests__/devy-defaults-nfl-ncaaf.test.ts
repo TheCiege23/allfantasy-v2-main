@@ -7,10 +7,6 @@ import {
   normalizeDevySettingsSnapshot,
 } from '@/lib/league-concepts/devyDefaults'
 import { CONCEPT_PRESET_CATALOG } from '@/lib/league-concepts/conceptPresetCatalog'
-import {
-  mergeConceptPresetSettings,
-  resolveConceptPreset,
-} from '@/lib/league-concepts/resolveConceptPreset'
 import { runPresetEngine } from '@/lib/league-creation/preset-engine/runPresetEngine'
 import { getLeagueDefaults } from '@/lib/league-defaults/getLeagueDefaults'
 import { validateCreatePayload } from '@/lib/league-creation/canonical/validateCreateLeague'
@@ -223,46 +219,6 @@ describe('NFL/NCAAF devy creation defaults', () => {
       enabled: true,
       devySlotCount: 6,
       collegeSports: ['NCAAF'],
-    })
-  })
-
-  it('resolves and merges launch-ready devy concept presets', () => {
-    const resolved = resolveConceptPreset({
-      sport: 'NCAAF',
-      leagueType: 'devy',
-      scoringPreset: 'ncaaf_half_ppr',
-      draftType: 'linear',
-    })
-
-    expect(resolved.ok).toBe(true)
-    if (!resolved.ok) return
-    expect(resolved.preset).toMatchObject({
-      sport: 'NCAAF',
-      leagueType: 'devy',
-      readiness: 'launch_ready',
-      visibility: 'public',
-    })
-    expect(resolved.settingsSnapshot).toMatchObject({
-      sport_type: 'NCAAF',
-      league_type: 'devy',
-      requested_draft_type: 'devy_linear',
-      devy: true,
-      c2c: false,
-    })
-
-    const merged = mergeConceptPresetSettings(resolved.settingsSnapshot, {
-      leagueName: 'Campus Devy',
-      c2c: true,
-      keeper_enabled: true,
-      best_ball: true,
-    })
-    expect(merged).toMatchObject({
-      leagueName: 'Campus Devy',
-      league_type: 'devy',
-      devy: true,
-      c2c: false,
-      keeper_enabled: false,
-      best_ball: false,
     })
   })
 

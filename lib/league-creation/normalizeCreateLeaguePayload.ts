@@ -1,5 +1,5 @@
 /**
- * Shared normalization for legacy POST `/api/league/create` (Quick Create, manual wizard)
+ * Shared normalization for the legacy POST `/api/league/create` body shape (deleted 2026-12-12; Quick Create, manual wizard)
  * and defensive defaults for canonical POST `/api/leagues` payloads.
  *
  * Keeps scoring tokens out of `leagueVariant` and aligns dynasty flags with `leagueType`.
@@ -111,7 +111,7 @@ type LegacyManualCreateNormalized = {
 }
 
 /**
- * Normalize Quick Create / legacy manual JSON before POST `/api/league/create`.
+ * Normalize Quick Create / legacy manual JSON (the body shape of POST `/api/league/create`, deleted 2026-12-12).
  */
 export function normalizeLegacyManualCreateBody(input: {
   name: string

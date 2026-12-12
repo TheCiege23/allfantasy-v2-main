@@ -14,7 +14,6 @@ import {
   validateSalaryCapStructure,
   SALARY_CAP_DRAFT_TYPE_IDS,
 } from '../lib/league-concepts/salaryCapDefaults'
-import { resolveConceptPreset } from '../lib/league-concepts/resolveConceptPreset'
 import { CONCEPT_PRESET_CATALOG } from '../lib/league-concepts/conceptPresetCatalog'
 
 // ── Sport eligibility ─────────────────────────────────────────────────────────
@@ -343,93 +342,5 @@ describe('concept preset catalog salary_cap seeds', () => {
   })
 })
 
-// ── resolveConceptPreset integration ─────────────────────────────────────────
-
-describe('resolveConceptPreset salary_cap', () => {
-  it('NFL salary cap resolves to complete settings snapshot', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'salary_cap',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'auction',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    const snap = result.settingsSnapshot
-    expect(snap.salary_cap_enabled).toBe(true)
-    expect(snap.draft_type).toBe('auction')
-    expect(snap.total_cap).toBe(250)
-    expect(snap.player_pool).toBe('nfl_active_fantasy_players')
-    expect(snap.contract_system_status).toBe('pending')
-  })
-
-  it('NCAAF salary cap resolves to complete settings snapshot', () => {
-    const result = resolveConceptPreset({
-      sport: 'NCAAF',
-      leagueType: 'salary_cap',
-      scoringPreset: 'ncaaf_half_ppr',
-      draftType: 'auction',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    const snap = result.settingsSnapshot
-    expect(snap.salary_cap_enabled).toBe(true)
-    expect(snap.player_pool).toBe('ncaaf_active_college_fantasy_players')
-    expect(snap.max_contract_years).toBe(3)
-    expect(snap.cap_rollover_enabled).toBe(false)
-  })
-
-  it('NFL salary cap with snake uses the snake draft engine', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'salary_cap',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'snake',
-    })
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.settingsSnapshot.draft_type).toBe('snake')
-  })
-
-  it('NFL and NCAAF player pools do not cross-contaminate', () => {
-    const nfl = resolveConceptPreset({ sport: 'NFL', leagueType: 'salary_cap', scoringPreset: 'fb_half_ppr', draftType: 'auction' })
-    const ncaaf = resolveConceptPreset({ sport: 'NCAAF', leagueType: 'salary_cap', scoringPreset: 'ncaaf_half_ppr', draftType: 'auction' })
-    expect(nfl.ok && (nfl as any).settingsSnapshot.player_pool).toBe('nfl_active_fantasy_players')
-    expect(ncaaf.ok && (ncaaf as any).settingsSnapshot.player_pool).toBe('ncaaf_active_college_fantasy_players')
-  })
-})
-
 // ── Existing format tests still pass (smoke) ──────────────────────────────────
 
-describe('existing format presets unaffected (smoke)', () => {
-  it('NFL redraft still resolves', () => {
-    const r = resolveConceptPreset({ sport: 'NFL', leagueType: 'redraft', scoringPreset: 'fb_half_ppr', draftType: 'snake' })
-    expect(r.ok).toBe(true)
-    if (!r.ok) return
-    expect(r.settingsSnapshot.league_type).toBe('redraft')
-  })
-  it('NFL dynasty still resolves', () => {
-    const r = resolveConceptPreset({ sport: 'NFL', leagueType: 'dynasty', scoringPreset: 'fb_half_ppr', draftType: 'snake' })
-    expect(r.ok).toBe(true)
-  })
-  it('NFL keeper still resolves', () => {
-    const r = resolveConceptPreset({ sport: 'NFL', leagueType: 'keeper', scoringPreset: 'fb_half_ppr', draftType: 'snake' })
-    expect(r.ok).toBe(true)
-  })
-  it('NFL best_ball still resolves', () => {
-    const r = resolveConceptPreset({ sport: 'NFL', leagueType: 'best_ball', scoringPreset: 'fb_half_ppr', draftType: 'snake' })
-    expect(r.ok).toBe(true)
-  })
-  it('NFL guillotine still resolves', () => {
-    const r = resolveConceptPreset({ sport: 'NFL', leagueType: 'guillotine', scoringPreset: 'fb_half_ppr', draftType: 'snake' })
-    expect(r.ok).toBe(true)
-  })
-  it('NFL tournament still resolves', () => {
-    const r = resolveConceptPreset({ sport: 'NFL', leagueType: 'tournament', scoringPreset: 'fb_half_ppr', draftType: 'snake' })
-    expect(r.ok).toBe(true)
-  })
-  it('NFL survivor still resolves', () => {
-    const r = resolveConceptPreset({ sport: 'NFL', leagueType: 'survivor', scoringPreset: 'fb_half_ppr', draftType: 'snake' })
-    expect(r.ok).toBe(true)
-  })
-})

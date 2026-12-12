@@ -1,7 +1,7 @@
 /**
  * C2C defaults — NFL + NCAAF Phase 1 smoke tests.
  * Tests canonical contract, snapshot builder, normalizer, guardrails,
- * draft type resolution, pool isolation, and resolveConceptPreset wiring.
+ * draft type resolution, pool isolation.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -14,7 +14,6 @@ import {
   validateC2CStructure,
   C2C_DRAFT_TYPE_IDS,
 } from '@/lib/league-concepts/c2cDefaults'
-import { resolveConceptPreset, mergeConceptPresetSettings } from '@/lib/league-concepts/resolveConceptPreset'
 
 // ── isC2CEligibleSport ────────────────────────────────────────────────────────
 
@@ -272,94 +271,5 @@ describe('validateC2CStructure', () => {
   })
 })
 
-// ── resolveConceptPreset — C2C wiring ─────────────────────────────────────────
-
-describe('resolveConceptPreset — NFL C2C', () => {
-  const result = resolveConceptPreset({
-    sport: 'NFL',
-    leagueType: 'c2c',
-    scoringPreset: 'fb_half_ppr',
-    draftType: 'c2c_snake',
-    options: { allowAdmin: true },
-  })
-
-  it('resolves ok', () => expect(result.ok).toBe(true))
-  it('preset leagueType is c2c', () => {
-    if (!result.ok) throw new Error('not ok')
-    expect(result.preset.leagueType).toBe('c2c')
-  })
-  it('settingsSnapshot.isC2C is true', () => {
-    if (!result.ok) throw new Error('not ok')
-    expect(result.settingsSnapshot.isC2C).toBe(true)
-  })
-  it('settingsSnapshot.c2c_enabled is true', () => {
-    if (!result.ok) throw new Error('not ok')
-    expect(result.settingsSnapshot.c2c_enabled).toBe(true)
-  })
-  it('settingsSnapshot.leagueType is c2c', () => {
-    if (!result.ok) throw new Error('not ok')
-    expect(result.settingsSnapshot.leagueType).toBe('c2c')
-  })
-})
-
-describe('resolveConceptPreset — NCAAF C2C', () => {
-  const result = resolveConceptPreset({
-    sport: 'NCAAF',
-    leagueType: 'c2c',
-    scoringPreset: 'ncaaf_half_ppr',
-    draftType: 'c2c_snake',
-    options: { allowAdmin: true },
-  })
-
-  it('resolves ok', () => expect(result.ok).toBe(true))
-  it('settingsSnapshot.sport is NCAAF', () => {
-    if (!result.ok) throw new Error('not ok')
-    expect(result.settingsSnapshot.sport).toBe('NCAAF')
-  })
-  it('settingsSnapshot.c2c_enabled is true', () => {
-    if (!result.ok) throw new Error('not ok')
-    expect(result.settingsSnapshot.c2c_enabled).toBe(true)
-  })
-})
-
-// ── mergeConceptPresetSettings — C2C ─────────────────────────────────────────
-
-describe('mergeConceptPresetSettings — C2C', () => {
-  it('enforces c2c identity on merge', () => {
-    const snap = buildC2CSettingsSnapshot({ sport: 'NFL', draftType: 'c2c_snake' })!
-    const result = mergeConceptPresetSettings(snap, {
-      leagueName: 'Test C2C League',
-      default_team_count: 10,
-    })
-    expect(result.leagueType).toBe('c2c')
-    expect(result.c2c_enabled).toBe(true)
-    expect(result.isC2C).toBe(true)
-    expect(result.leagueName).toBe('Test C2C League')
-  })
-})
-
 // ── Cross-format guardrails ───────────────────────────────────────────────────
 
-describe('Cross-format guardrails', () => {
-  it('plain dynasty does not accept c2c_snake draft type', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'dynasty',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'c2c_snake',
-    })
-    // Should still resolve (dynasty has fallback) but the snapshot should NOT have c2c_enabled
-    if (!result.ok) throw new Error('not ok')
-    expect(result.settingsSnapshot.c2c_enabled).not.toBe(true)
-  })
-  it('plain devy does not set c2c_enabled', () => {
-    const result = resolveConceptPreset({
-      sport: 'NFL',
-      leagueType: 'devy',
-      scoringPreset: 'fb_half_ppr',
-      draftType: 'devy_snake',
-    })
-    if (!result.ok) throw new Error('not ok')
-    expect(result.settingsSnapshot.c2c_enabled).not.toBe(true)
-  })
-})

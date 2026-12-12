@@ -22,14 +22,18 @@ test('@db player-trend indicators work in authenticated league shell tabs', asyn
 
   await registerAndLogin(page)
 
-  const created = await page.request.post('/api/league/create', {
+  // The same league the deleted POST /api/league/create built from { platform: 'manual', sport: 'NFL',
+  // leagueSize: 12, scoring: 'standard', isDynasty: true }: its translator's output, sent directly.
+  const created = await page.request.post('/api/leagues', {
     data: {
-      name: `E2E Trend Shell ${Date.now()}`,
-      platform: 'manual',
+      concept: 'dynasty',
       sport: 'NFL',
-      leagueSize: 12,
-      scoring: 'standard',
-      isDynasty: true,
+      scoringPreset: 'fb_standard',
+      teamCount: 12,
+      draftType: 'snake',
+      leagueName: `E2E Trend Shell ${Date.now()}`,
+      timezone: 'America/New_York',
+      tradeReviewMode: 'commissioner',
     },
   })
   const createdPayload = await created.json().catch(() => ({}))
