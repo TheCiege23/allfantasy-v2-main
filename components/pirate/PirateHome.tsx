@@ -553,8 +553,8 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
                   {overdue && (
                     <button disabled={busy} onClick={() => mutate(commissionerUrl(claim.id), { action: 'retry' }, true)} className="pr-btn mt-2 min-h-[44px] rounded-lg px-4 text-xs font-bold disabled:opacity-45">Retry overdue transfer</button>
                   )}
-                  <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
-                    <input aria-label="Reason for voiding claim" maxLength={500} placeholder="Reason to cancel this claim" value={reviewReason[claim.id] ?? ''} onChange={(e) => setReviewReason({ ...reviewReason, [claim.id]: e.target.value })} className="pr-field min-h-[44px] rounded-lg px-3 text-sm" />
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                    <input aria-label="Reason for voiding claim" maxLength={500} placeholder="Reason to cancel this claim" value={reviewReason[claim.id] ?? ''} onChange={(e) => setReviewReason({ ...reviewReason, [claim.id]: e.target.value })} className="pr-field min-h-[44px] min-w-0 rounded-lg px-3 text-sm" />
                     <button disabled={busy || (reviewReason[claim.id] ?? '').trim().length < 5} onClick={() => mutate(commissionerUrl(claim.id), { action: 'void', reason: reviewReason[claim.id] })} className="pr-btn-bad min-h-[44px] rounded-lg px-4 text-xs font-bold disabled:opacity-45">Void claim</button>
                   </div>
                 </details>
