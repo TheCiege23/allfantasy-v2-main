@@ -203,3 +203,37 @@ whenever that read failed or music was loaded.
 - Image size grows by the restored files, capped at 1 GB (`AF_STATIC_ARCHIVE_MAX_MB`). Measure
   after the first week.
 - Baseline metrics 1–6 from the work order were not measured in this pass.
+
+### §2 Cost and job health (in progress)
+
+**§2a.1 — tracked leagues not linked to a league row (measured 2026-12-12, read-only).** The audit's
+"2,085 tracked vs 1,036 leagues" gap is mostly NOT orphans: `league_sync_state` keeps two rows per
+Sleeper league (`sleeper:<id>:2026` and `sleeper:<id>:2026:active`), so 2,085 rows are 1,043 distinct
+leagues, and 2,072 of the rows match a `leagues` row. The true orphans are 16 rows, every one a
+synthetic id created 2026-12-08/09 (`commissioner-story-private-…`, `commissioner-private-pattern-…`,
+`commissioner-private-provider-roto-…`, `yahoo-private-…`), with "league gone at provider" or "no
+stored credentials". They look like test fixtures that reached production. **Waiting on approval to
+drop them from sync.** The duplicate row-per-league is worth folding into the §2a.5 merge.
+
+**§2d — honest job statuses (done in code, in review).**
+- `withSyncJobRun` statuses are now `success | no_work | waiting | partial | failed`. `no_work` and
+  `waiting` are opt-in, never inferred. A `partial` that names no failing step now says so in
+  `error_message` instead of leaving it empty.
+- `normalizeRunStatus` treats `no_work` and `waiting` as healthy.
+- `cron-freshness-check` alerts (DEGRADED) on `partial` twice in a row, as well as on `failed`.
+  Measured on the day, this names 4 jobs: season-week-roll, draft-analysis-maintenance, trade-agent
+  and decision-os-activity-ingest. The first three are on the §2e broken list.
+- **`cron-redraft-score-sync` was not partial because weeks were waiting.** It was partial on 726 of
+  727 runs because one of the two active zombie leagues threw on every tick and the error was
+  discarded (no log line either). The row now names the league, week and error, and the run reports
+  `waiting` only when the sole reason for no work is a week whose games are not final.
+
+**§2e — broken jobs.**
+- `draft-analysis-maintenance` (157/157 failed): the source inventory (~3,000 Sleeper NFL drafts)
+  passed a hard 2,000 cap, so every run threw before doing anything. It is now read in chunks up to
+  20,000. The cron row records a safe error class instead of dropping the error.
+- `season-week-roll` (2 `RUNTIME_REFUSED` every run): the row now names each refused league with the
+  runtime's code and message, plus the `FORMAT_NOT_SUPPORTED` leagues. All 14 leagues it considers
+  are native (none imported). Fix the two once the next run names them.
+- Not started: adp-refresh, af-market-values, survivor feed retries, 0-row jobs, partial-without-error jobs.
+
