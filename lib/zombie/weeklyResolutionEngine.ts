@@ -148,7 +148,8 @@ export async function runWeeklyResolution(
    * still passes.
    */
   const afterTakeover = isAfterHordeTakeover(z.hordeTakeoverWeek, week)
-  if (!afterTakeover && z.sport === 'NFL' && await betaWhispererSelectionPending(z.id)) {
+  // A Whisperer offer still open (every Zombie sport since 2026-12-12) holds the week: nobody plays it without the role filled.
+  if (!afterTakeover && await betaWhispererSelectionPending(z.id)) {
     return { resolution: null, skipped: true, reason: 'whisperer_offer_pending' }
   }
   const readiness = await getZombieWeekReadiness(z.leagueId, week, z.season)

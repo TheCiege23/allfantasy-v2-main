@@ -174,12 +174,13 @@ export async function handleZombieChimmyAction(
     const roleCommand = rawMessage.match(/^\s*@chimmy\s+(bashing|mauling|whisperer)\s+(spare|infect|replace|accept|decline)(?:\s+(\S+))?\s*$/i)
     if (roleCommand) {
       const z = await prisma.zombieLeague.findUnique({ where: { leagueId } })
-      if (z?.sport !== 'NFL') return { ok: false, error: 'unsupported_policy', privateMessage: 'Use this league’s existing combat controls.' }
       const kind = roleCommand[1].toLowerCase()
+      // Whisperer offers run in every Zombie sport (since 2026-12-12); bash and maul decisions are NFL-only.
+      if (!z || !isZombiePolicySport(z.sport) || (z.sport.toUpperCase() !== 'NFL' && kind !== 'whisperer')) return { ok: false, error: 'unsupported_policy', privateMessage: 'Use this league’s existing combat controls.' }
       const decision = roleCommand[2].toLowerCase()
       const rows = await prisma.zombieRoleWorkflow.findMany({ where: { zombieLeagueId: z.id, actorUserId: userId,
         status: 'pending', ...(roleCommand[3] ? { id: roleCommand[3] } : {}),
-        kind: { in: kind === 'bashing' ? ['survivor_bash', 'whisperer_bash'] : kind === 'mauling' ? ['whisperer_maul'] : ['initial_offer'] } } })
+        kind: { in: kind === 'bashing' ? ['survivor_bash', 'whisperer_bash'] : kind === 'mauling' ? ['whisperer_maul'] : ['initial_offer', 'second_offer'] } } })
       if (rows.length !== 1) return { ok: false, error: 'choose_event', privateMessage: 'Open the Zombie tab and choose the exact pending decision.' }
       await respondBetaRoleWorkflow(leagueId, rows[0].id, userId, kind === 'mauling' && decision === 'accept' ? 'become_whisperer' : decision,
         (rows[0].state as { index?: number }).index)

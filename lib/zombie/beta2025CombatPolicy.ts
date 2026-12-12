@@ -5,6 +5,19 @@ type CombatKind = 'survivor_bash' | 'whisperer_bash' | 'whisperer_maul'
 export const INITIAL_WHISPERER_OFFER_HOURS = 24
 export const BETA_AMBUSH_LIMIT = 2
 
+/**
+ * Ambushes a Whisperer starts with on accepting the offered role: the 2025 NFL rules fix two; other sports use the
+ * league's own setting. (Offers run in every Zombie sport since 2026-12-12.)
+ */
+export function offerAmbushBudget(z: { sport: string; whispererAmbushCount: number }): number {
+  return z.sport.toUpperCase() === 'NFL' ? BETA_AMBUSH_LIMIT : z.whispererAmbushCount
+}
+
+/** A second Whisperer seat (as selectSecondWhisperer allows it): NBA, NHL and MLB leagues set to two, outside simple mode. */
+export function wantsSecondWhisperer(z: { sport: string; whispererCount: number; experienceMode: string }): boolean {
+  return z.whispererCount === 2 && z.experienceMode !== 'simple' && ['NBA', 'NHL', 'MLB'].includes(z.sport.toUpperCase())
+}
+
 /** Wednesday after the scoring slate opened, at 21:00 Eastern, including DST. */
 export function betaCombatDeadline(firstKickoff: Date): Date {
   const date = formatInTimeZone(firstKickoff, 'America/New_York', 'yyyy-MM-dd')
