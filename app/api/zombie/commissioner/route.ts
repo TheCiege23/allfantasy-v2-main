@@ -26,7 +26,7 @@ export async function GET(req: Request) {
   // A week held for review, with the reason in words (lib/zombie/settlementHoldRelease.ts).
   if (type === 'settlement_hold') return NextResponse.json({ hold: await readSettlementHold(z.id) })
 
-  const entries = await getFullAuditTrail(z.id)
+  const entries = await getFullAuditTrail(z)
   return NextResponse.json({ entries })
 }
 

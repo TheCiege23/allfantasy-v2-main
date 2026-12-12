@@ -89,8 +89,14 @@ export interface ZombieUniverseStandingsRow {
   levelId: string
   levelName: string
   status: string
-  displayName?: string
-  leagueName?: string
+  displayName?: string | null
+  leagueName?: string | null
+  /** Tier rank: Gamma 1 up to Alpha. The sheet lists the top tier first. */
+  levelRank?: number
+  /** The week the Horde took this league; null while any Survivor is left. */
+  hordeTakeoverWeek?: number | null
+  /** Sent to the universe owner only: the manager the status override names. */
+  ownerUserId?: string | null
   totalPoints: number
   pointsPerWeek: number[]
   winnings: number

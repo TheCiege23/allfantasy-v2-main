@@ -15,6 +15,7 @@ import { getUniverseStandings } from '@/lib/zombie/ZombieUniverseStandingsServic
 import { getMovementProjections } from '@/lib/zombie/ZombieMovementEngine'
 import { resolveZombieUniverseAccess } from '@/lib/zombie/zombieUniverseAccess'
 import { redactUniverseRowsForViewer } from '@/lib/zombie/zombieUniverseWhisperer'
+import { prisma } from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,10 +43,24 @@ export async function GET(
     getMovementProjections(universeId, season),
   ])
 
+  const rows = await redactUniverseRowsForViewer(standings, { userId, isOwner: access.isOwner })
+  // The owner edits a team's status from the sheet (Zombie audit P1 item 7) through the guarded
+  // `override_status` action, which names the team by its manager. Members never get the ids.
+  let ownerRows: Array<(typeof rows)[number] & { ownerUserId: string | null }> | null = null
+  if (access.isOwner && rows.length) {
+    const owners = await prisma.roster.findMany({
+      where: { id: { in: [...new Set(rows.map(r => r.rosterId))] } },
+      select: { id: true, platformUserId: true },
+    })
+    const byRoster = new Map(owners.map(o => [o.id, o.platformUserId]))
+    ownerRows = rows.map(r => ({ ...r, ownerUserId: byRoster.get(r.rosterId) ?? null }))
+  }
+
   return NextResponse.json({
     universeId,
     season: season ?? new Date().getFullYear(),
-    standings: await redactUniverseRowsForViewer(standings, { userId, isOwner: access.isOwner }),
+    canEdit: access.isOwner,
+    standings: ownerRows ?? rows,
     movementProjections: movement,
   })
 }
