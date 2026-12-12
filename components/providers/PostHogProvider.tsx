@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import { useSession } from 'next-auth/react'
 import { appPlatformProperties } from '@/lib/platform/appPlatform'
 import { afterPageLoad, holdCallsUntilLoaded } from '@/lib/analytics/posthogDeferredStart'
+import { ADD_ONS_OFF_AT_START, onFirstInteraction, turnOnAddOns } from '@/lib/analytics/posthogAddOns'
 
 /**
  * Reads the authenticated session and calls posthog.identify() so that page
@@ -37,6 +38,10 @@ export function PostHogUserIdentifier() {
  * ⚡ AND IT WAITS FOR THE PAGE TO FINISH LOADING (2026-12-11): init, the remote config and the
  * session recorder no longer compete with the page on a phone. Calls made before then are held and
  * replayed — posthog-js drops them otherwise. See lib/analytics/posthogDeferredStart.
+ *
+ * ⚡ AND THE HEAVY ADD-ONS WAIT FOR THE VISITOR (2026-12-12): session recording, surveys, chat and
+ * dead-click capture start at the first tap, key press or scroll, or 10 s after PostHog starts. See
+ * lib/analytics/posthogAddOns.
  *
  * PostHogUserIdentifier must be placed as a descendant of next-auth's
  * SessionProvider (see AppProviders.tsx).
@@ -100,6 +105,8 @@ function startPostHog(token: string, hold: ReturnType<typeof holdCallsUntilLoade
     // (maskAllInputs), and the Privacy Policy discloses recordings under 2.2.
     enable_recording_console_log: false,
     debug: process.env.NODE_ENV === 'development',
+    // Recording, surveys, chat and dead clicks start later: onFirstInteraction below.
+    ...ADD_ONS_OFF_AT_START,
     // Label every event as iOS app / Android app / web, so app usage can be split
     // from browser usage (both apps are this website in a native shell).
     // Order matters: real methods back, the platform label on, THEN the held calls — so the
@@ -108,6 +115,7 @@ function startPostHog(token: string, hold: ReturnType<typeof holdCallsUntilLoade
       hold.restore()
       ph.register(appPlatformProperties())
       hold.replay()
+      onFirstInteraction(() => turnOnAddOns(ph))
     },
   })
 }
