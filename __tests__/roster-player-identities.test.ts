@@ -308,3 +308,93 @@ describe('input hygiene', () => {
     expect(mocks.identityMap.mock.calls[0][0].where.fantraxId.in).toEqual(['x'])
   })
 })
+
+/**
+ * Production 2026-12-12: every platform's team defences, a pre-2026-11-26 pasted Yahoo league and
+ * Fleaflicker players named only by the roster's labels all came back unmatched. A defence's shared
+ * id is its team code — the `SportsPlayer` row Sleeper leagues already resolve.
+ */
+describe('NFL ids named by the id itself or by the roster labels', () => {
+  const sleeperRow = (sleeperId: string, name: string, position: string, team: string) =>
+    [sleeperId, { sleeperId, name, position, team, imageUrl: null }] as const
+
+  it('maps ESPN, native and pasted Yahoo defences onto the team code', async () => {
+    const rows = [sleeperRow('BAL', 'Baltimore Ravens', 'DEF', 'BAL'), sleeperRow('CIN', 'Cincinnati Bengals', 'DEF', 'CIN'),
+      sleeperRow('ARI', 'Arizona Cardinals', 'DEF', 'ARI'), sleeperRow('SEA', 'Seattle Seahawks', 'DEF', 'SEA')]
+    mocks.sleeper.mockImplementation(async (ids: string[]) => new Map(rows.filter(([id]) => ids.includes(id))))
+    mocks.providerNames.mockResolvedValue(new Map([['-16033', { name: 'Ravens D/ST' }]]))
+    const espn = await resolveRosterPlayerIdentities('espn', 'NFL', ['-16033'])
+    expect(espn.get('-16033')).toMatchObject({ name: 'Baltimore Ravens', position: 'DEF', team: 'BAL', sleeperId: 'BAL' })
+
+    const native = await resolveRosterPlayerIdentities('manual', 'NFL', ['CIN', 'nfl:def:ARI'])
+    expect(native.get('CIN')?.sleeperId).toBe('CIN')
+    expect(native.get('nfl:def:ARI')?.sleeperId).toBe('ARI')
+
+    const yahoo = await resolveRosterPlayerIdentities('yahoo', 'NFL', ['yahoo-paste:seahawks|DEF|SEA'])
+    expect(yahoo.get('yahoo-paste:seahawks|DEF|SEA')?.sleeperId).toBe('SEA')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(mocks.queue).not.toHaveBeenCalled()
+  })
+
+  it('names a pasted Yahoo player by name, club and position', async () => {
+    mocks.identityMap.mockResolvedValue([
+      { canonicalName: "Ja'Marr Chase", currentTeam: 'CIN', position: 'WR', sleeperId: '7564' },
+    ])
+    mocks.sleeper.mockResolvedValue(new Map([sleeperRow('7564', "Ja'Marr Chase", 'WR', 'CIN')]))
+    const id = "yahoo-paste:ja'marr chase|WR|CIN"
+    const out = await resolveRosterPlayerIdentities('yahoo', 'NFL', [id])
+    expect(out.get(id)).toMatchObject({ name: "Ja'Marr Chase", team: 'CIN', sleeperId: '7564' })
+  })
+
+  it('refuses a pasted name whose club does not match the registry', async () => {
+    mocks.identityMap.mockResolvedValue([
+      { canonicalName: "Ja'Marr Chase", currentTeam: 'CIN', position: 'WR', sleeperId: '7564' },
+    ])
+    const id = "yahoo-paste:ja'marr chase|WR|DAL"
+    const out = await resolveRosterPlayerIdentities('yahoo', 'NFL', [id])
+    expect(out.get(id)).toBeUndefined()
+    expect(mocks.sleeper).not.toHaveBeenCalled()
+  })
+
+  it('names a Fleaflicker defence only from labels that agree', async () => {
+    mocks.sleeper.mockResolvedValue(new Map([sleeperRow('MIN', 'Minnesota Vikings', 'DEF', 'MIN')]))
+    const labels = { '2345': { name: 'Minnesota Vikings', team: 'Vikings', position: 'D/ST' } }
+    const out = await resolveRosterPlayerIdentities('fleaflicker', 'NFL', ['2345'], labels)
+    expect(out.get('2345')?.sleeperId).toBe('MIN')
+
+    mocks.sleeper.mockClear()
+    const none = await resolveRosterPlayerIdentities('fleaflicker', 'NFL', ['2345'])
+    expect(none.get('2345')).toBeUndefined()
+    const contradicted = await resolveRosterPlayerIdentities('fleaflicker', 'NFL', ['2345'],
+      { '2345': { name: 'Minnesota Vikings', team: 'Bears', position: 'D/ST' } })
+    expect(contradicted.get('2345')).toBeUndefined()
+    expect(mocks.sleeper).not.toHaveBeenCalled()
+  })
+
+  it('names a labelled Fleaflicker player with a real club, not the old short-name label', async () => {
+    mocks.identityMap.mockResolvedValue([
+      { canonicalName: 'Tyler Bass', currentTeam: 'BUF', position: 'K', sleeperId: '6650' },
+    ])
+    mocks.sleeper.mockResolvedValue(new Map([sleeperRow('6650', 'Tyler Bass', 'K', 'BUF')]))
+    const good = await resolveRosterPlayerIdentities('fleaflicker', 'NFL', ['15626'],
+      { '15626': { name: 'Tyler Bass', team: 'BUF', position: 'K' } })
+    expect(good.get('15626')?.sleeperId).toBe('6650')
+    const old = await resolveRosterPlayerIdentities('fleaflicker', 'NFL', ['15626'],
+      { '15626': { name: 'Tyler Bass', team: 'T. Bass', position: 'K' } })
+    expect(old.get('15626')).toBeUndefined()
+  })
+
+  it('leaves other sports alone', async () => {
+    const nba = await resolveRosterPlayerIdentities('manual', 'NBA', ['CIN'])
+    expect(nba.get('CIN')).toBeUndefined()
+    expect(mocks.sleeper).not.toHaveBeenCalled()
+  })
+})
+
+describe('review queue names a miss from the roster labels', () => {
+  it('queues an unmatched Fantrax id with the name the roster recorded', async () => {
+    await resolveRosterPlayerIdentities('fantrax', 'NBA', ['07ap6'], { '07ap6': { name: 'Some Rookie', position: 'G', team: 'BOS' } })
+    await vi.waitFor(() => expect(mocks.queue).toHaveBeenCalled())
+    expect(mocks.queue).toHaveBeenCalledWith('fantrax', 'NBA', [{ id: '07ap6', name: 'Some Rookie' }])
+  })
+})

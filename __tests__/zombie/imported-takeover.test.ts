@@ -17,7 +17,7 @@ function makeInput(): TakeoverInput {
     ],
   }
 }
-function database(sport = 'NFL', status = 'external') {
+function database(sport = 'NFL', status = 'external', redraft = { playoffStartWeek: 16, totalWeeks: 17 }) {
   const team = vi.fn(async ({ data }) => ({ id: data.rosterId }))
   const record = { season: 2026, sport, platform: 'manual', settings: {}, userId: 'u1', lockAllMoves: false,
     zombieLeague: { id: 'z1', status, season: 2026, hordeTakeoverWeek: null },
@@ -25,7 +25,7 @@ function database(sport = 'NFL', status = 'external') {
   const rosters = [1, 2, 3].map(i => ({ id: 's' + i, ownerId: 'u' + i, teamName: 'Team ' + i }))
   return {
     league: { findUnique: vi.fn(async () => record), update: vi.fn() },
-    redraftSeason: { findUnique: vi.fn(async () => ({ id: 'season', status: 'in_season', playoffStartWeek: 16, totalWeeks: 17, rosters })), update: vi.fn() },
+    redraftSeason: { findUnique: vi.fn(async () => ({ id: 'season', status: 'in_season', ...redraft, rosters })), update: vi.fn() },
     roster: { findMany: vi.fn(async () => rosters.map((row, i) => ({ id: 'r' + (i + 1), redraftRosterId: row.id, platformUserId: row.ownerId }))) },
     appUser: { findMany: vi.fn(async () => rosters.map(row => ({ id: row.ownerId }))) },
     redraftMatchup: { findMany: vi.fn(async () => []), createMany: vi.fn() },
@@ -52,6 +52,15 @@ describe('imported Zombie takeover', () => {
     const future = tx.redraftMatchup.createMany.mock.calls[0]?.[0].data as { week: number }[]
     expect(new Set(future.map(row => row.week))).toEqual(new Set([14, 15]))
     expect(tx.leagueNativeConversion.update).toHaveBeenCalledWith({ where: { leagueId: 'l1' }, data: { undoClosedAt: now } })
+  })
+
+  it('runs an imported NFL league with no playoffs through Week 18, the native Zombie season', async () => {
+    // A no-playoff import's regular season is all 18 weeks. The old hand-kept cap stopped the outbreak at 17.
+    const tx = database('NFL', 'external', { playoffStartWeek: 19, totalWeeks: 18 })
+    expect(await activateImportedZombieTakeover(tx as never, 'l1', 'u1', makeInput(), now)).toEqual({ firstWeek: 14 })
+    expect(tx.zombieLeague.update).toHaveBeenCalledWith({ where: { id: 'z1' }, data: expect.objectContaining({ seasonStartWeek: 14, totalWeeks: 18 }) })
+    const future = tx.redraftMatchup.createMany.mock.calls[0]?.[0].data as { week: number }[]
+    expect(new Set(future.map(row => row.week))).toEqual(new Set([14, 15, 16, 17, 18]))
   })
 
   it('carries non-NFL inventory into the balance ledger used by settlement', async () => {

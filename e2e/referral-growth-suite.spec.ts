@@ -6,12 +6,22 @@ type TestCredentials = {
   password: string
 }
 
+/*
+ * A password no breach list holds. Signup rejects passwords found in Have I Been Pwned (work order
+ * 2026-12-12 §7.7), and this suite registers WITHOUT the e2e header on purpose, to exercise real
+ * referral attribution, so the old shared test password (in millions of breaches) was refused with
+ * BREACHED_PASSWORD. Unique per run, and it meets the length/character rules.
+ */
+function uniqueTestPassword(): string {
+  return `Af-e2e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}!Q7`
+}
+
 function makeCredentials(prefix: string): TestCredentials {
   const now = Date.now()
   return {
     email: `${prefix}.${now}@example.com`,
     username: `${prefix}${now}`,
-    password: "Password123!",
+    password: uniqueTestPassword(),
   }
 }
 
@@ -305,7 +315,7 @@ test.describe("@growth @db referral system + growth incentives", () => {
         body: JSON.stringify({
           username: "qa106signup",
           email: "qa106signup@example.com",
-          password: "Password123!",
+          password: "Af-e2e-qa106-signup!Q7",
           ageConfirmed: true,
           verificationMethod: "EMAIL",
           timezone: "America/New_York",

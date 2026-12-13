@@ -131,7 +131,7 @@ function numericOr(value: unknown, fallback: number): number {
 /**
  * Sum whichever roster-capacity slots are actually known, matching the `totalRosterSlots`
  * convention already computed independently in redraftDefaults.ts / dynastyDefaults.ts /
- * c2cDefaults.ts / devyDefaults.ts / keeperDefaults.ts / salaryCapDefaults.ts.
+ * devyDefaults.ts / keeperDefaults.ts.
  *
  * Returns `null`, never `0`, when nothing is known — a league we have no roster-slot data for
  * is not the same fact as a zero-slot roster, and treating them alike is how a downstream

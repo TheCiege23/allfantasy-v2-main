@@ -10,7 +10,7 @@ import { takeoverItems, takeoverItemLabel, validateTakeoverTeamIds, type Takeove
 import { settingsObject } from '@/lib/league/competitionStatus'
 import { convertImportedLeagueInPlace, NativeConversionRefusal } from '@/lib/league/convertImportedLeagueInPlace'
 import { matchImportedRoster, readImportedSource, ImportedLeagueCarryoverError } from '@/lib/league-creation/canonical/importedIdentityPlan'
-import { getZombieSportConfig } from './sportRulesConfig'
+import { importedZombieFinalWeek } from './zombieSeasonSchedule'
 import { trustedZombieWeekStart } from './zombieWeekGameStart'
 
 type Db = Prisma.TransactionClient
@@ -132,7 +132,7 @@ export async function activateImportedZombieTakeover(db: Db, leagueId: string, u
     return { error: 'NFL uses one active Whisperer. Review who holds the role before taking over.' }
   }
   const firstWeek = input.lastSettledWeek + 1
-  const finalWeek = Math.min(seats.redraft.totalWeeks, seats.redraft.playoffStartWeek - 1, getZombieSportConfig(league.sport).seasonLength)
+  const finalWeek = importedZombieFinalWeek(league.sport, seats.redraft)
   if (firstWeek > finalWeek) return { error: 'There are no regular-season weeks left for an outbreak handoff.' }
   const startsAt = await trustedZombieWeekStart(league.sport, input.season, firstWeek, db)
   if (!startsAt || startsAt <= now) return { error: 'The first AllFantasy week needs a verified future kickoff. Confirm the last settled week and try before kickoff.' }
