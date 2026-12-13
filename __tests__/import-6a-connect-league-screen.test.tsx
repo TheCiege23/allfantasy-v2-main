@@ -151,6 +151,16 @@ describe('Phase 4 — the promise is one sentence, on the first screen', () => {
     expect(screen.queryByText(/What we never do/i)).toBeNull()
   })
 
+  // Work order 2026-12-12 §4.4. Privacy policy §4.2 promises league data never trains models; the
+  // owner kept that promise, so this line must say the same thing and point at that section.
+  it('says how league data is used, matching privacy policy §4.2', () => {
+    render(<ImportV4 />)
+    const line = screen.getByTestId('import-data-use')
+    expect(line.textContent).toMatch(/We never use your league data to train models\./)
+    expect(line.textContent).toMatch(/only de-identified, combined usage/)
+    expect(line.querySelector('a')?.getAttribute('href')).toBe('/privacy#section-4-2')
+  })
+
   it('offers one other way in: create a league', () => {
     render(<ImportV4 />)
     // This file's next/link double drops data-* props, so the link is found by its words.

@@ -23,6 +23,8 @@ const withSyncJobRunMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/app/api/cron/_auth', () => ({ requireCronAuth: requireCronAuthMock }))
 vi.mock('@/lib/import-os/season', () => ({ resolveCadence: resolveCadenceMock }))
+// The capacity check after each run (lib/import-os/syncCapacity) reads the database; not this test's subject.
+vi.mock('@/lib/import-os/syncCapacity', () => ({ checkSyncCapacityAndAlert: vi.fn(async () => ({ onTimeShare: 1, recentOnTimeShare: null, uniqueLeagues: 0, alerted: false })) }))
 vi.mock('@/lib/import-os/collector', () => ({
   runDueLeagues: runDueLeaguesMock,
   runExternalMatchupParity: runExternalMatchupParityMock,

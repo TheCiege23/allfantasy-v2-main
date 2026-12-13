@@ -38,6 +38,7 @@ import '@/components/core-app/home/af-home-guide.css'
 import '@/components/core-app/standings/af-standings-guide.css'
 import { DynastyStandingsHistory } from '@/components/core-app/screens/DynastyStandingsHistory'
 import type { DynastyStandingsHistory as DynastyHistory } from '@/lib/core-app/dynastyStandingsHistory'
+import { ImportOtherLeaguesCard } from '@/components/import-nudge/ImportOtherLeaguesCard'
 
 /* The "More detail" fold's note — what is inside, in a few words (2026-11-20). */
 const standingsMoreDetailMessages = defineMessages({
@@ -609,6 +610,8 @@ export function Standings({
       )}
 
       {me && board.hasHeadToHead && board.gamesRemaining > 0 ? <WeekStakes me={me} board={board} odds={odds} /> : null}
+      {/* A moment of value: re-ask once, after one dismissal, where playoff odds are read (lib/import-nudge). */}
+      {myOdds != null ? <ImportOtherLeaguesCard placement="value_moment" leagueId={league.id} /> : null}
 
       <StandingsBoardView board={board} initial={view} odds={odds} live={data.live ?? null} efficiency={efficiency} elimination={elimination} />
 

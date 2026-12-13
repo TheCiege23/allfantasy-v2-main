@@ -32,6 +32,7 @@ import { MoreDetail } from '@/components/core-app/MoreDetail'
 import '@/components/core-app/af-season-outlook-league.css'
 import '@/components/core-app/af-outlook.css'
 import '@/components/core-app/af-core-redraft-standings.css'
+import { ImportOtherLeaguesCard } from '@/components/import-nudge/ImportOtherLeaguesCard'
 
 /**
  * Screen 38a·5 — Season Outlook, scoped to one league.
@@ -317,6 +318,9 @@ export function SeasonOutlookLeague({ league, swing, basis, priorities = [], fre
           </div>
         </div>
       </section>
+
+      {/* A moment of value: re-ask once, after one dismissal, under the playoff odds (lib/import-nudge). */}
+      <ImportOtherLeaguesCard placement="value_moment" leagueId={league.leagueId} />
 
       {/* ── The working ──────────────────────────────────────────────── */}
       <div className="af-olk-tabs" role="tablist" aria-label={m.tabsAria}>

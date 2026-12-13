@@ -118,6 +118,7 @@ import { isBlockingFormatNote } from '@/lib/trade-intel/formatNoteBlocking'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { DynastyPickCapitalPanel, pickDealKey } from './DynastyPickCapitalPanel'
 import { TradeMarketMovers } from '@/components/trade-market/TradeMarketMovers'
+import { ImportOtherLeaguesCard } from '@/components/import-nudge/ImportOtherLeaguesCard'
 
 /**
  * Screen 36a — Trade Center.
@@ -2906,6 +2907,9 @@ export function TradeCenter(props: {
           ) : null}
         </section>
       ) : null}
+
+      {/* A moment of value: re-ask once, after one dismissal, under a trade grade (lib/import-nudge). */}
+      {result && !blocked && props.league?.id ? <ImportOtherLeaguesCard placement="value_moment" leagueId={props.league.id} /> : null}
 
       {/*
         The proposal sits AFTER the verdict, not beside the builder. Sending a

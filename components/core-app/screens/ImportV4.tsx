@@ -770,6 +770,10 @@ const importMessages = defineMessages({
     yahooTitle: 'Bring in your Yahoo league',
     yahooSub: 'Yahoo lists your leagues once you connect.',
     readOnly: 'We copy your league in, read-only. Nothing on your platform changes, and we never ask for your password.',
+    // Work order 2026-12-12 §4.4: privacy policy §4.2's promise in its own terms. The owner kept that
+    // promise rather than change the policy, so the two must stay in step.
+    dataUse: 'We never use your league data to train models. To improve Chimmy we use only de-identified, combined usage.',
+    dataUseLink: 'How we use data',
     choosePlatform: (name: string): string => `${name} — choose a different platform`,
     connect: (name: string): string => `Connect ${name}`,
     fieldLabel: (_provider: ImportProvider, label: string): string => label,
@@ -808,6 +812,8 @@ const importMessages = defineMessages({
     yahooTitle: 'Importa tu liga de Yahoo',
     yahooSub: 'Conecta tu cuenta para ver tus ligas.',
     readOnly: 'Importamos una copia de solo lectura. Tu liga original sigue igual y nunca te pediremos la contraseña.',
+    dataUse: 'Nunca usamos los datos de tu liga para entrenar modelos. Para mejorar Chimmy solo usamos uso combinado y anonimizado.',
+    dataUseLink: 'Cómo usamos los datos',
     choosePlatform: (name: string): string => `${name}: elige otra plataforma`,
     connect: (name: string): string => `Conecta ${name}`,
     fieldLabel: (provider: ImportProvider): string => provider === 'sleeper' ? 'Usuario de Sleeper' : 'Enlace o ID de la liga',
@@ -2391,6 +2397,10 @@ export function ImportV4({
           <h1 className="af-im-title">{copy.where}</h1>
           <p className="af-im-sub">
             {copy.readOnly}
+          </p>
+          <p className="af-im-datause" data-testid="import-data-use">
+            {copy.dataUse}{' '}
+            <a href="/privacy#section-4-2">{copy.dataUseLink}</a>
           </p>
         </header>
       ) : null}

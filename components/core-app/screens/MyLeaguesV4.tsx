@@ -29,6 +29,7 @@ import '@/components/core-app/home/af-home-guide.css'
 import { myLeaguesGuideMessages } from '@/lib/core-app/messages/myLeaguesGuide'
 import { myLeaguesHeadline } from '@/lib/core-app/myLeaguesGuide'
 import { MyLeaguesRow } from './MyLeaguesRow'
+import { ImportOtherLeaguesCard } from '@/components/import-nudge/ImportOtherLeaguesCard'
 
 /**
  * Screen 21a — "My Leagues, at 61 live".
@@ -504,6 +505,9 @@ export function MyLeaguesV4({
           </div>
         </div>
       ) : null}
+
+      {/* No league connected yet: the import card, until its second dismissal (lib/import-nudge). */}
+      {nothingMatches && counts.live === 0 ? <ImportOtherLeaguesCard placement="hub_empty" /> : null}
 
       {effectiveSort !== 'default' && sortedCards.length > 0 ? (
         <section className="af-hgl-block af-mlr-tier" id="af-ml-sorted" data-tier="quiet">

@@ -343,8 +343,27 @@ export async function GET(req: NextRequest) {
             error: mflErr instanceof Error ? mflErr.message.slice(0, 160) : 'mfl matchup parity failed',
           }
         }
+        /*
+         * Capacity check (work order 2026-12-12 §4.6): one read of the sync-state table after the run,
+         * emailing the owner when on-time syncs drop below 95% — at most once every 6 hours across
+         * replicas (lib/import-os/syncCapacity.ts). Bounded and swallowed, like the passes above.
+         */
+        let capacity: unknown = null
+        try {
+          const { checkSyncCapacityAndAlert } = await import('@/lib/import-os/syncCapacity')
+          // 15s at most: a slow or unreachable database must not stretch the heartbeat it rides on.
+          capacity = await Promise.race([
+            checkSyncCapacityAndAlert(new Date()),
+            new Promise<{ error: string }>((resolve) => setTimeout(() => resolve({ error: 'sync capacity check timed out' }), 15_000).unref?.()),
+          ])
+        } catch (capacityErr) {
+          capacity = {
+            error: capacityErr instanceof Error ? capacityErr.message.slice(0, 160) : 'sync capacity check failed',
+          }
+        }
         return {
           summary,
+          capacity,
           redraftRosterPlayers,
           tradeStarts: await tradeStartsPromise,
           fantasyPros: await fantasyProsPromise,
