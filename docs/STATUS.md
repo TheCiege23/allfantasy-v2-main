@@ -185,7 +185,10 @@ Found while measuring:
   trade screen named them through `resolveNativeRosterPlayers`. It now delegates native leagues to that
   resolver; re-measured on production, 2,198 of 2,210 (the 12 misses are team defenses).
 - **No League Tycoon importer** exists, so there are no League Tycoon ids to map.
-- **No review queue** records an id that fails to match.
+- ✔ **Review queue added 2026-12-12** (migration `20261212230000_player_id_review_queue`): the shared matcher writes
+  every rostered id with no player record to `player_id_review_items`, one row per (platform, sport, id),
+  at most once per id per process every 6 hours, never blocking the read. Team defenses are tagged
+  `team_defense`. Rows stay `open` until linked or ignored; no screen for that yet.
 
 ## 8. Work order 2026-12-12 — progress log
 
