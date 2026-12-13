@@ -7,9 +7,9 @@ import { actionKey, requireEvidence, ReviewRequired, seasonAction, type SeasonAc
 export const SEASON_JOB = 'commissioner_season_action'
 const jobSelect = { id: true, status: true, scheduledFor: true, finishedAt: true, metadata: true, lastError: true }
 
-export function listSeasonActions(leagueId: string) {
+export function listSeasonActions(leagueId: string, userId?: string) {
   return prisma.automationJob.findMany({
-    where: { leagueId, jobType: SEASON_JOB }, orderBy: { scheduledFor: 'desc' }, take: 50, select: jobSelect,
+    where: { leagueId, userId, jobType: SEASON_JOB }, orderBy: { scheduledFor: 'desc' }, take: 50, select: jobSelect,
   })
 }
 

@@ -41,6 +41,43 @@ async function create(variant: string, sport: 'NFL' | 'NBA' = 'NFL', completed =
 }
 
 describe.skipIf(!local)('one-time commissioner actions on disposable PostgreSQL', () => {
+  it('reports roster disagreements and current bench-only teams without repairing or advancing', async () => {
+    const { checkLeagueWeek } = await import('@/lib/season-week/checkLeagueWeek')
+    const { db, owner, leagueId, season, team, game } = await create('redraft')
+    const a = await team('away'), b = await team('home')
+    await game(a.id, b.id, 2, 40, 30)
+    await db.redraftRosterPlayer.updateMany({ where: { rosterId: a.id }, data: { slotType: 'bench' } })
+    await db.roster.update({ where: { id: a.generic }, data: { playerData: { players: [] } } })
+    expect(await checkLeagueWeek(leagueId, 'other')).toBeNull()
+    expect(await checkLeagueWeek(leagueId, owner)).toEqual({ kind: 'weekly', week: 2, mismatched: 1,
+      noStarters: 1, teams: 2, games: 1, unfinished: 0, providerPending: null })
+    expect((await db.redraftSeason.findUniqueOrThrow({ where: { id: season.id } })).currentWeek).toBe(2)
+    expect((await db.roster.findUniqueOrThrow({ where: { id: a.generic } })).playerData).toEqual({ players: [] })
+  }, 90000)
+
+  it('separates hosted progress and keeps ceremony content private', async () => {
+    const { checkLeagueWeek } = await import('@/lib/season-week/checkLeagueWeek')
+    const { db, owner, leagueId } = await create('survivor_guillotine', 'NBA')
+    await db.survivorGuillotineLeague.create({ data: { leagueId, currentPeriod: 1, status: 'active',
+      config: { ceremonyMode: 'hosted' }, periodState: { period: 1, ceremonyStarted: true, secret: true },
+      periodCalendar: { '2': { scoringStartsAt: '2026-12-07T05:00:00Z' } } } })
+    expect(await checkLeagueWeek(leagueId, owner)).toEqual({ kind: 'period', period: 1, hosted: true,
+      started: true, next: '2026-12-07T05:00:00Z' })
+  }, 90000)
+
+  it('restricts owner choices to their own native completed sports and season', async () => {
+    const { seasonChoices } = await import('@/lib/specialty-automation/seasonChoices')
+    const a = await create('royal', 'NFL', true)
+    const b = await create('redraft', 'NBA', true, a.owner)
+    const c = await create('royal', 'NBA', true)
+    await create('redraft', 'NFL', false, a.owner)
+    await expect(seasonChoices(a.leagueId, c.owner, 2026)).rejects.toThrow()
+    await expect(seasonChoices(a.leagueId, a.owner, 2027)).rejects.toThrow()
+    const options = await seasonChoices(a.leagueId, a.owner, 2026)
+    expect(options?.kind === 'royal_standings' && options.leagues.map(l => l.id).sort())
+      .toEqual([a.leagueId, b.leagueId].sort())
+  }, 90000)
+
   it('releases the dethroned team’s top three exactly once with waiver holds', async () => {
     const { db, jobs, leagueId, owner, now, team, game } = await create('koth')
     const a = await team('a'), b = await team('b')
@@ -50,6 +87,8 @@ describe.skipIf(!local)('one-time commissioner actions on disposable PostgreSQL'
       leagueId, playerId, rosterId: nativeRosterSeat(a.id), week: 2, seasonYear: 2026, source: 'allfantasy',
       isFinalized: true, isStarter: true, points: [30, 5, 20, 15][i]!,
     })) })
+    const { seasonChoices } = await import('@/lib/specialty-automation/seasonChoices')
+    expect(await seasonChoices(leagueId, owner, 2026)).toEqual({ kind: 'crown_release', weeks: [2] })
     const request = { kind: 'crown_release', season: 2026, week: 2, rule: 'top_three_to_waivers' } as const
     await jobs.scheduleSeasonAction(leagueId, owner, request, now)
     expect((await jobs.processSeasonActions(new Date(now.getTime() - 1))).completed).toBe(0)
@@ -68,6 +107,11 @@ describe.skipIf(!local)('one-time commissioner actions on disposable PostgreSQL'
     const request = { kind: 'vampire_swap', season: 2026, week: 2, vampireRosterId: a.id, opponentRosterId: b.id,
       takePlayerId: 'b1', givePlayerId: 'a1', rule: 'same_position_on_win' } as const
     await db.redraftRosterPlayer.updateMany({ where: { rosterId: b.id, playerId: 'b1' }, data: { isLocked: true } })
+    const { seasonChoices } = await import('@/lib/specialty-automation/seasonChoices')
+    const choices = await seasonChoices(leagueId, owner, 2026)
+    expect(choices?.kind === 'vampire_swap' && choices.games).toEqual([{ week: 2, a: a.id, b: b.id }])
+    expect(choices?.kind === 'vampire_swap' && choices.teams.find(t => t.id === b.id)?.players.map(p => p.playerId))
+      .toEqual(['b2', 'b3', 'b4'])
     await jobs.scheduleSeasonAction(leagueId, owner, request, now)
     await jobs.processSeasonActions(now)
     expect((await jobs.listSeasonActions(leagueId))[0]?.status).toBe('review')
