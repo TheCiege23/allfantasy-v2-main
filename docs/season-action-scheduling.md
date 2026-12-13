@@ -28,7 +28,17 @@ Use the signed-in owner's session at `/api/leagues/{leagueId}/specialty-automati
 
 Use the closing season for each cap action. Finalize the season first. Schedule the three phases in order at separate times and verify each receipt. A request made before finalization goes to review. These jobs do not renew the league.
 
-## Specialty actions via the API
+## Specialty actions on the league tab
+
+Open **Schedule season actions** as the native league owner. Opening the panel fetches choices for the displayed season. Refresh after changing a roster or finalizing another league. Changes to rule inputs clear the confirmation. Choose a future local time, confirm the rule and select **Schedule once**. Check the receipt after the first hourly run. Owners can still cancel pending jobs if there are no eligible choices.
+
+- In King of the Hill choose the regular week being settled. Week one establishes the initial holder.
+- In Vampire select the week and which team is the Vampire. Check both names and choose the players to give and receive. The opponent comes from the matchup. Only unlocked players outside protected slots and matching positions can be selected.
+- In Royal the home league stays selected. Choose completed leagues for the same season and give each a weight. The worker verifies the final archives and manager list before awarding points.
+
+The schedule endpoint accepts GET with a season query for owner choices. The optional GET query `check=week` powers **Check season progress**. Both responses are private and uncached. Scheduling in the past is refused.
+
+## Specialty action rules
 
 The following actions require explicit owner configuration. There is no automatic enrollment, default swap target or inferred tiebreaker. Use redraft roster IDs and the exact player IDs in the scoring roster.
 
@@ -36,9 +46,15 @@ The following actions require explicit owner configuration. There is no automati
 - `vampire_swap` takes week, vampireRosterId, opponentRosterId, givePlayerId, takePlayerId and rule `same_position_on_win`. It runs only for an explicit Vampire league. A final head-to-head win and two matching, unlocked positions are required. A tie or loss completes without transferring anyone. Pirate claims remain independent.
 - `royal_standings` takes rule `weighted_finish` and a legs array of two to seven objects with leagueId and integer weight from 1 to 100. Include the home Royal league. Each sport must have a completed native season under the same owner and a full archived ranking of the same managers. Each manager receives weight times (field size plus one minus finish rank). Tied totals require review. The job result contains the ranking. It does not issue payments or rewrite a sport's champion.
 
+## Read-only season review
+
+On the league tab choose **Check season progress**. The check runs only on demand. It compares active scoring rosters against linked roster data, reports current NFL starter gaps and counts unfinished regular head-to-head games. For open college basketball weeks it uses the same stored schedule window as the week finalizer. Missing provider data is inconclusive. Current assignments cannot establish a past lineup.
+
+Combined Survivor Guillotine uses its own calendar. In hosted mode verify the last ceremony, active team count and the scheduled start before opening the next period. The check cannot reveal hidden ceremony results, commit an elimination or advance a period.
+
 ## Operational checks
 
 - Separate regular and postseason roll passes leave combined Survivor Guillotine leagues to their own period calendar. Check hosted ceremonies, source freshness and commissioner settings before advancing a held period.
 - A standard roster readiness hold requires checking both native roster representations and lineup history. Never backfill a historical starting lineup from current bench positions.
 - NFL draft cache keys include the league's season and scoring settings. Verify coverage on newly built pools. A projected eligibility count from older snapshots is not a post-release result.
-- Run `npx vitest run __tests__/specialty-automation-season-actions.test.ts __tests__/season-action-schedule.test.tsx __tests__/season-action-schedule-route.test.ts` for the scheduling controls and deadline tests. The separate `__tests__/season-week/season-actions.integration.test.ts` needs the Prisma schema and default tenant in disposable loopback PostgreSQL named `season_actions`. Point SEASON_ACTIONS_DATABASE_URL, DATABASE_URL and DIRECT_URL at that same local database. The suite persists synthetic records.
+- Run `npx vitest run __tests__/league-week-check.test.tsx __tests__/season-action-specialty-forms.test.tsx __tests__/specialty-automation-season-actions.test.ts __tests__/season-action-schedule.test.tsx __tests__/season-action-schedule-route.test.ts` for the scheduling controls and deadline tests. The separate `__tests__/season-week/season-actions.integration.test.ts` needs the Prisma schema and default tenant in disposable loopback PostgreSQL named `season_actions`. Point SEASON_ACTIONS_DATABASE_URL, DATABASE_URL and DIRECT_URL at that same local database. The suite persists synthetic records.
