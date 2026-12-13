@@ -13,7 +13,8 @@ vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({
     return fn()
   },
 }))
-vi.mock('@/lib/prisma', () => ({ prisma: {} }))
+const prismaMock = vi.hoisted(() => ({} as Record<string, unknown>))
+vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
 vi.mock('@/lib/trade-market/scheduledMarketRecalc', () => ({ runScheduledMarketRecalc: m.tradeMarket }))
 vi.mock('@/lib/draft-archive/ingestion/referenceWriter', () => ({
   syncMarketReferences: m.market,
@@ -39,6 +40,25 @@ describe('recompute-allfantasy-adp multi-sport fire', () => {
   })
   afterEach(() => {
     delete process.env.CRON_SECRET
+    delete prismaMock.syncJobRun
+  })
+
+  it('🛑 a dispatcher retry declines while a rebuild is already running (worker OOM, 2026-12-12)', async () => {
+    const findFirst = vi.fn().mockResolvedValue({ id: 'run-1' })
+    prismaMock.syncJobRun = { findFirst }
+    const res = await GET(req(URL_ALL))
+    expect(res.status).toBe(200)
+    expect(m.tradeMarket).not.toHaveBeenCalled()
+    expect(findFirst.mock.calls[0][0]).toMatchObject({ where: { jobName: 'cron-af-market-values', status: 'running' } })
+    expect((await res.json()).tradeMarket).toMatchObject({ ran: false, reason: 'skipped: a rebuild is already running (dispatcher retry)' })
+    const skip = m.heartbeat.mock.calls.find((c) => c[0].jobName === 'cron-af-market-values')
+    expect(skip?.[1]).toMatchObject({ status: 'waiting', rowsWritten: 0 })
+  })
+
+  it('runs the rebuild when no other run is in flight', async () => {
+    prismaMock.syncJobRun = { findFirst: vi.fn().mockResolvedValue(null) }
+    await GET(req(URL_ALL))
+    expect(m.tradeMarket).toHaveBeenCalledTimes(1)
   })
 
   it('recomputes every sport, NFL first, and captures references once', async () => {

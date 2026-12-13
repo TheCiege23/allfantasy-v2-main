@@ -9,6 +9,7 @@ import { isRedraftLeagueMovesLocked } from "@/lib/redraft/tradeMoveLock"
 import { runSGAutomaticChopNight } from "@/lib/survivor-guillotine/live"
 import { runSGScoreRefresh } from '@/lib/survivor-guillotine/scoringService'
 import { runSGDueAuctions, runSGSelectionDeadlines } from "@/lib/survivor-guillotine/operations"
+import { secretsMatch } from "@/lib/security/secretCompare"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -37,11 +38,11 @@ function authorizeCron(request: Request): boolean {
 
   const auth = request.headers.get("authorization")
   const bearer = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null
-  if (bearer && bearer === secret) return true
+  if (secretsMatch(secret, bearer)) return true
 
   if (process.env.NODE_ENV !== "production") {
     const q = new URL(request.url).searchParams.get("secret")
-    if (q && q === secret) return true
+    if (secretsMatch(secret, q)) return true
   }
 
   return false

@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { pirateBaseFromSetup, PIRATE_TEAM_COUNT_OPTIONS } from '@/lib/pirate/creation'
 import { isPirateProtectionLimit, readPirateRules } from '@/lib/pirate/rules'
 import { LEAGUE_LOCAL_WAIVER_CLEAR_KEY, defaultLocalWaiverClear, engineScheduleFromLocalClear } from '@/lib/waivers/leagueLocalWaiverClock'
@@ -107,7 +108,8 @@ async function uniqueJoinCode(tx: Tx): Promise<string> {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   for (let attempt = 0; attempt < 12; attempt++) {
     let code = ''
-    for (let i = 0; i < 8; i++) code += chars[Math.floor(Math.random() * chars.length)]
+    // A join code admits whoever holds it, so it comes from the CSPRNG, not Math.random (work order §7.9).
+    for (let i = 0; i < 8; i++) code += chars[randomInt(chars.length)]
     try {
       const clash = await tx.league.findFirst({ where: { joinCode: code }, select: { id: true } })
       if (!clash) return code

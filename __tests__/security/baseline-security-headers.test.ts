@@ -78,11 +78,30 @@ describe("baseline security headers", () => {
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'")
     // No report-to: with it present Chrome ignores report-uri (see cspReportOnly.ts).
     expect(res.headers.get("content-security-policy")).not.toContain("report-to")
-    expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000")
+    expect(res.headers.get("strict-transport-security")).toBe("max-age=63072000")
+    expect(res.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups")
     expect(res.headers.get("x-content-type-options")).toBe("nosniff")
     expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin")
     expect(res.headers.get("permissions-policy")).toContain("camera=()")
     // Voice input needs the microphone on our own origin.
     expect(res.headers.get("permissions-policy")).toContain("microphone=(self)")
+  })
+})
+
+describe("Cross-Origin-Opener-Policy exemptions (Yahoo bookmark needs window.opener)", () => {
+  it.each([
+    "/import/yahoo-receive",
+    "/login?callbackUrl=%2Fimport%2Fyahoo-receive",
+    "/login?callbackUrl=https%3A%2F%2Fwww.allfantasy.ai%2Fimport%2Fyahoo-receive",
+  ])("sends no COOP on %s", async (path) => {
+    vi.stubEnv("NODE_ENV", "production")
+    const res = await middleware(from(path))
+    expect(res.headers.get("cross-origin-opener-policy")).toBeNull()
+  })
+
+  it("still sends COOP on an ordinary login", async () => {
+    vi.stubEnv("NODE_ENV", "production")
+    const res = await middleware(from("/login?callbackUrl=%2Fcore"))
+    expect(res.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups")
   })
 })

@@ -87,6 +87,21 @@ describe('runTradeAgentPass', () => {
     )
   })
 
+  it('a pass the time budget stops is a SUCCESS with a named warning, not an unnamed partial (2026-12-12)', async () => {
+    let t = 1_000_000
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => t)
+    agent.runTradeAgentForLeague.mockImplementation(async (id: string) => {
+      t += 60_000
+      return { leagueId: id, managers: 1, graded: 4, saved: 2, partial: false }
+    })
+    await runTradeAgentPass({ now: NIGHT, budgetMs: 90_000 })
+    spy.mockRestore()
+    const [, outcome] = telemetry.recordSyncJobRun.mock.calls.at(-1)! as unknown as [unknown, { status: string; warnings: string[]; metadata: { remaining: number } }]
+    expect(outcome.status).toBe('success')
+    expect(outcome.warnings).toEqual([expect.stringMatching(/time budget reached: \d+ of 3 leagues left for the next hourly pass/)])
+    expect(outcome.metadata.remaining).toBeGreaterThan(0)
+  })
+
   it('a pass with almost no time left does not start', async () => {
     expect(await runTradeAgentPass({ now: NIGHT, budgetMs: 3_000 })).toMatchObject({ ran: false })
     expect(agent.tradeAgentLeagueIds).not.toHaveBeenCalled()

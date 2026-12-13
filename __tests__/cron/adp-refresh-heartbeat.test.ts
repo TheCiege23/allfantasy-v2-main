@@ -81,7 +81,9 @@ describe('adp-refresh heartbeat', () => {
     expect(outcome.errors).toEqual(['ADP import read 0 provider rows'])
   })
 
-  it('records an old FFC sample as a WARNING, not an error, so an off-season sample does not fail the run', async () => {
+  it('records an old FFC sample as a WARNING in draft season, not an error', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-08-20T10:00:00Z'))
     h.runAdpImporter.mockResolvedValue({
       ...importResult(5589, 48),
       ffcByFormat: {
@@ -98,16 +100,58 @@ describe('adp-refresh heartbeat', () => {
       'FFC 2qb draft sample is stale or undated',
     ])
     expect(outcome.metadata.ffcByFormat.dynasty.observedThrough).toBe('2026-10-20T00:00:00.000Z')
+    vi.useRealTimers()
   })
 
-  it('⚠ still FAILS when an FFC format returned no rows — that is the feed down, not ageing', async () => {
+  it('does not warn about stale FFC samples outside draft season (partial twice in a row alerts)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-12T10:00:00Z'))
+    h.runAdpImporter.mockResolvedValue({
+      ...importResult(6149, 0),
+      ffcByFormat: { ppr: { rows: 193, observedThrough: '2026-09-15T00:00:00.000Z', fresh: false, answered: true } },
+    })
+    await call()
+    vi.useRealTimers()
+    const [, outcome] = h.recordSyncJobRun.mock.calls[0]!
+    expect(outcome.errors).toEqual([])
+    expect(outcome.warnings).toEqual([])
+  })
+
+  it('notes an FFC format that answered with no players (production dynasty, 2026-12) instead of failing', async () => {
+    h.runAdpImporter.mockResolvedValue({
+      ...importResult(6149, 0),
+      ffcByFormat: {
+        ppr: { rows: 193, observedThrough: '2026-09-15T00:00:00.000Z', fresh: false, answered: true },
+        dynasty: { rows: 0, observedThrough: '2026-10-05T00:00:00.000Z', fresh: false, answered: true },
+      },
+    })
+    await call()
+    const [, outcome] = h.recordSyncJobRun.mock.calls[0]!
+    expect(outcome.errors).toEqual([])
+    expect(outcome.metadata.ffcEmptyButAnswered).toEqual(['dynasty'])
+  })
+
+  it('⚠ FAILS when every FFC format answered but none published players', async () => {
+    h.runAdpImporter.mockResolvedValue({
+      ...importResult(6000, 0),
+      ffcByFormat: {
+        ppr: { rows: 0, observedThrough: '2026-09-15T00:00:00.000Z', fresh: false, answered: true },
+        dynasty: { rows: 0, observedThrough: '2026-10-05T00:00:00.000Z', fresh: false, answered: true },
+      },
+    })
+    await call()
+    const [, outcome] = h.recordSyncJobRun.mock.calls[0]!
+    expect(outcome.errors).toEqual(['FFC answered but published no players in any format (ppr, dynasty)'])
+  })
+
+  it('⚠ still FAILS when an FFC format got no answer — that is the feed down, not ageing', async () => {
     h.runAdpImporter.mockResolvedValue({
       ...importResult(5000, 0),
       ffcByFormat: { standard: { rows: 0, observedThrough: null, fresh: false } },
     })
     await call()
     const [, outcome] = h.recordSyncJobRun.mock.calls[0]!
-    expect(outcome.errors).toEqual(['FFC standard draft sample returned no rows'])
+    expect(outcome.errors).toEqual(['FFC standard feed did not answer'])
     expect(outcome.warnings).toEqual([])
   })
 

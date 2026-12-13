@@ -92,9 +92,18 @@ export async function runTradeAgentPass(opts: { now?: Date; budgetMs: number; fo
       rowsRead: visited,
       rowsWritten: saved,
       errors,
-      ...(stoppedEarly || failed > 0 ? { status: 'partial' as const } : {}),
-      ...(markedOk ? {} : { warnings: ['could not record visited leagues — they will be graded again next pass'] }),
-      metadata: { runDate, eligible: all.length, alreadyDone: done.size, alreadyVisited: seen.size, marked, managers, graded },
+      /*
+       * A budget stop is the design, not a failure: hourly passes share the nightly window and the rest of the
+       * queue is graded next hour. It was recorded as an unnamed `partial` (40 of 51 runs in the 7 days to
+       * 2026-12-12), which now alerts when it happens twice in a row. Partial is kept for a league that threw or
+       * a visit mark that could not be saved; a budget stop is a named warning on a successful run.
+       */
+      status: failed > 0 || !markedOk ? ('partial' as const) : ('success' as const),
+      warnings: [
+        ...(stoppedEarly ? [`time budget reached: ${queue.length - visited} of ${queue.length} leagues left for the next hourly pass`] : []),
+        ...(markedOk ? [] : ['could not record visited leagues — they will be graded again next pass']),
+      ],
+      metadata: { runDate, eligible: all.length, alreadyDone: done.size, alreadyVisited: seen.size, marked, managers, graded, remaining: queue.length - visited },
     },
     Date.now() - startedAt,
   ).catch(() => {})

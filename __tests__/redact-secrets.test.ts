@@ -236,3 +236,25 @@ describe('provider failure logging reaches for the canonical redactor', () => {
     expect(out).not.toContain('aaaaaaaaaa')
   })
 })
+
+describe('buildSyncJobRunPayload — honest statuses (work order 2026-12-12 §2d)', () => {
+  it('keeps an explicit no_work or waiting status', () => {
+    expect(buildSyncJobRunPayload({ jobName: 'x' }, { status: 'no_work' }, null, 1).status).toBe('no_work')
+    expect(buildSyncJobRunPayload({ jobName: 'x' }, { status: 'waiting' }, null, 1).status).toBe('waiting')
+  })
+
+  it('never infers no_work from empty row counts', () => {
+    expect(buildSyncJobRunPayload({ jobName: 'x' }, {}, null, 1).status).toBe('success')
+  })
+
+  it('a partial that names no failing step says so in the row', () => {
+    const p = buildSyncJobRunPayload({ jobName: 'x' }, { status: 'partial' }, null, 1)
+    expect(p.status).toBe('partial')
+    expect(p.errorMessage).toMatch(/reported no failing step/)
+  })
+
+  it('a partial that names its step keeps that error', () => {
+    const p = buildSyncJobRunPayload({ jobName: 'x' }, { status: 'partial', errors: ['step_a: boom'] }, null, 1)
+    expect(p.errorMessage).toBe('step_a: boom')
+  })
+})
