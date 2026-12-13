@@ -424,6 +424,13 @@ not a recurring job. Re-check with:
   wide-screen gutters with `.af-lp > *` child selectors, so a wrapper changes the look unless those
   rules change with it. `display: contents` would avoid that but drops the landmark in Safari.
   It goes with 3.2 into a pass with screenshots at all 19 sizes and before/after PageSpeed runs.
-- **Not started:** 3.1 iOS app-bound domains, 3.2 lazy root-layout widgets, 3.4 fonts, 3.5 videos,
+- **3.2 Root-layout JavaScript (in PR):** the Meta Pixel library now downloads when the browser is
+  idle (the `fbq` queue is still installed at once, so no event is dropped); the page-view tracker,
+  partner beacon, the flag-off Spotify widgets and the comparison drawer left the first download.
+  Push sheet, iOS push registrar and music dock were already lazy. On a dev server, before -> after:
+  `fbevents.js` started ahead of DOMContentLoaded -> after the load event; 21 -> 17 script requests;
+  landing screenshots match. Not done: analytics behind cookie consent (no consent banner exists),
+  and splitting the remaining long tasks.
+- **Not started:** 3.1 iOS app-bound domains, 3.4 fonts, 3.5 videos,
   3.6 image conversion, 3.10 unused CSS, 3.12 before/after comparison. No PageSpeed numbers have
   moved yet: nothing measured here is live.
