@@ -183,6 +183,15 @@ describe('deployGuard', () => {
       expect(reload).toHaveBeenCalledTimes(1)
     })
 
+    it('prevents a second reload when the replacement build fails to load a chunk', async () => {
+      const { recoverFromChunkError } = await import('@/lib/core-app/chunkLoadRecovery')
+      mockMarker([build('d-1', 'af-stable-1'), build('d-2', 'af-stable-1')])
+      await primeDeployBaseline()
+      expect(await reloadOntoNewVersion({ canInterrupt: () => true })).toBe(true)
+      expect(recoverFromChunkError({ canInterrupt: () => true, reload })).toBe('banner')
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
     it('🛑 never twice inside the cooldown, so a broken new build cannot loop', async () => {
       mockMarker([build('d-1', 'af-stable-1'), build('d-2', 'af-stable-1')])
       await primeDeployBaseline()

@@ -51,6 +51,16 @@ beforeEach(() => {
 })
 
 describe('error surfaces reload onto a new build', () => {
+  it('keeps a blurred draft intact until the field is reset', () => {
+    render(<textarea aria-label="Draft" defaultValue="original" />)
+    const draft = screen.getByLabelText('Draft')
+    fireEvent.change(draft, { target: { value: 'unsaved change' } })
+    fireEvent.blur(draft)
+    expect(canInterruptForReload()).toBe(false)
+    fireEvent.change(draft, { target: { value: 'original' } })
+    expect(canInterruptForReload()).toBe(true)
+  })
+
   it('the /core segment boundary asks once', () => {
     render(<AfCoreError error={failure()} reset={() => {}} />)
     expect(h.reload).toHaveBeenCalledTimes(1)

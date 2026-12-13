@@ -5,6 +5,25 @@ import { musicBus } from '@/components/app-music/musicBus'
 import { hasUnsavedWork } from '@/lib/core-app/unsavedWork'
 import { isChunkLoadError, recoverFromChunkError } from '@/lib/core-app/chunkLoadRecovery'
 
+/** Uncontrolled inputs can remain dirty after a blur or app switch. Controlled editors register their own holds. */
+function hasEditedField(): boolean {
+  if (typeof document === 'undefined') return false
+  const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input,textarea,select')
+  return Array.from(fields).some(field => {
+    if (field.disabled) return false
+    if (field instanceof HTMLSelectElement) {
+      const options = Array.from(field.options)
+      if (!field.multiple && !options.some(o => o.defaultSelected)) return field.selectedIndex > 0
+      return options.some(o => o.selected !== o.defaultSelected)
+    }
+    if (field instanceof HTMLInputElement) {
+      if (['hidden', 'button', 'submit', 'reset', 'image'].includes(field.type)) return false
+      if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked
+    }
+    return field.value !== field.defaultValue
+  })
+}
+
 /** The focused field still holds text the reader typed: a reload would throw it away. */
 function focusedFieldHoldsText(): boolean {
   if (typeof document === 'undefined') return false
@@ -33,7 +52,7 @@ function focusedFieldHoldsText(): boolean {
  */
 export function canInterruptForReload(): boolean {
   const { yt, appleNow } = musicBus.getSnapshot()
-  return yt == null && appleNow == null && !hasUnsavedWork() && !focusedFieldHoldsText()
+  return yt == null && appleNow == null && !hasUnsavedWork() && !focusedFieldHoldsText() && !hasEditedField()
 }
 
 export function reloadIfNewVersion(): void {

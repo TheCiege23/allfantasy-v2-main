@@ -1,3 +1,5 @@
+import { RELOAD_STAMP_KEY as CHUNK_RELOAD_STAMP_KEY, RELOAD_COOLDOWN_MS } from './reloadCooldown'
+
 /**
  * A chunk of JavaScript or CSS failed to load: reload once, at once — or, if a reload would lose
  * something, show "AllFantasy updated. Tap to refresh." instead of an error panel.
@@ -52,8 +54,7 @@ export function isBuildAssetElement(target: unknown): boolean {
   }
 }
 
-export const CHUNK_RELOAD_STAMP_KEY = 'af:chunk-error-reload-at'
-export const RELOAD_COOLDOWN_MS = 30_000
+export { CHUNK_RELOAD_STAMP_KEY, RELOAD_COOLDOWN_MS }
 
 let bannerVisible = false
 const listeners = new Set<() => void>()
