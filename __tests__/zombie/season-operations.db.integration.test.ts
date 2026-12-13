@@ -7,6 +7,7 @@ import { previewSeasonAccounting, approveSeasonAccounting, ownerRecoveryAction, 
 import { saveAcceptanceEvidence, sportAcceptanceEvidence } from '@/lib/zombie/acceptanceEvidence'
 import { IPHONE_CHECKS } from '@/lib/zombie/acceptanceChecklist'
 import { resolveLeagueMembership } from '@/lib/league-access'
+import { executePromotionRelegation } from '@/lib/zombie/universeStatEngine'
 
 const enabled = process.env.RUN_ZOMBIE_SEASON_DB === '1', users: string[] = [], leagues: string[] = [], universes: string[] = []
 let approved = false
@@ -30,6 +31,8 @@ describe.skipIf(!enabled)('Zombie season operations in disposable PostgreSQL', (
     await prisma.zombieTeamItem.deleteMany({ where: { userId: { in: users } } })
     await prisma.zombieLeagueTeam.deleteMany({ where: { leagueId: { in: leagues } } })
     await prisma.league.deleteMany({ where: { id: { in: leagues } } })
+    await prisma.zombieMovementRecord.deleteMany({ where: { universeId: { in: universes } } })
+    await prisma.zombieAuditLog.deleteMany({ where: { universeId: { in: universes } } })
     await prisma.zombieUniverse.deleteMany({ where: { id: { in: universes } } })
     await prisma.appUser.deleteMany({ where: { id: { in: users } } })
     await prisma.$disconnect()
@@ -56,6 +59,42 @@ describe.skipIf(!enabled)('Zombie season operations in disposable PostgreSQL', (
     }
     return { league, z, season, rosters, universe }
   }
+  /*
+   * 2025 rules, pp. 17-19: an owner who took over after Week 9 starts next season in Gamma. The season-end
+   * movement record must say so, or renewal (which plans the same rule) finds its plan differs from the record.
+   */
+  it('records a Week 9+ owner moving to Gamma and the Gamma manager who takes their Alpha seat', async () => {
+    const universe = await prisma.zombieUniverse.create({ data: { name: 'Late entry QA', sport: 'NFL', commissionedByUserId: users[0], createdByUserId: users[0],
+      promotionMode: 'auto', promotionCount: 1, relegationCount: 1 } })
+    universes.push(universe.id)
+    const gamma = await prisma.zombieUniverseLevel.create({ data: { universeId: universe.id, name: 'Gamma', tierLabel: 'Gamma', rankOrder: 1 } })
+    const alpha = await prisma.zombieUniverseLevel.create({ data: { universeId: universe.id, name: 'Alpha', tierLabel: 'Alpha', rankOrder: 2 } })
+    // Alpha: users 0 (first), 1 (second, took over in Week 11), 2 (last). Gamma: users 3 (first), 4, 5 (last).
+    const leagueIds: Record<string, string> = {}
+    for (const [level, members] of [[alpha, [0, 1, 2]], [gamma, [3, 4, 5]]] as const) {
+      const league = await prisma.league.create({ data: { userId: users[0], platformLeagueId: `late-qa-${randomUUID()}`, name: level.name, platform: 'allfantasy', sport: 'NFL', leagueVariant: 'ZOMBIE', season: 2026, leagueSize: 3 } })
+      leagues.push(league.id); leagueIds[level.name] = league.id
+      const z = await prisma.zombieLeague.create({ data: { leagueId: league.id, universeId: universe.id, levelId: level.id, name: level.name, sport: 'NFL', season: 2026, status: 'complete', totalWeeks: 17, currentWeek: 18 } })
+      const season = await prisma.redraftSeason.create({ data: { leagueId: league.id, sport: 'NFL', season: 2026, totalWeeks: 17, playoffStartWeek: 18, status: 'complete', currentWeek: 17 } })
+      for (const [place, i] of members.entries()) {
+        const native = await prisma.redraftRoster.create({ data: { leagueId: league.id, seasonId: season.id, ownerId: users[i], ownerName: `Manager ${i}`, wins: 12 - place * 4, losses: 4 + place * 4, pointsFor: 1500 - place * 100 } })
+        const roster = await prisma.roster.create({ data: { leagueId: league.id, platformUserId: users[i], redraftRosterId: native.id, playerData: {} } })
+        await prisma.zombieLeagueTeam.create({ data: { leagueId: league.id, rosterId: roster.id, zombieLeagueId: z.id, status: 'Survivor', totalWinnings: 0 } })
+      }
+    }
+    await prisma.zombieOperationsRecord.create({ data: { id: `replacement:${randomUUID()}`, scope: `l:${leagueIds.Alpha}`, season: 2026, kind: 'replacement', actorUserId: users[0],
+      payload: toPrismaJsonInput({ newUserId: users[1], startWeek: 11, mustStartGamma: true }) } })
+
+    expect(await executePromotionRelegation(universe.id, 2026, users[0])).toMatchObject({ recorded: 4 })
+    const rows = await prisma.zombieMovementRecord.findMany({ where: { universeId: universe.id, season: 2026 } })
+    const by = (i: number) => rows.find(r => r.userId === users[i])
+    expect(by(1)).toMatchObject({ fromTierLabel: 'Alpha', toTierLabel: 'Gamma', movementType: 'relegated', reason: 'late_entry_gamma' })
+    expect(by(4)).toMatchObject({ fromTierLabel: 'Gamma', toTierLabel: 'Alpha', movementType: 'promoted', reason: 'late_entry_backfill' })
+    expect(by(2)).toMatchObject({ toTierLabel: 'Gamma', reason: 'record_performance' })
+    expect(by(3)).toMatchObject({ toTierLabel: 'Alpha', reason: 'record_performance' })
+    expect(by(0)).toBeUndefined(); expect(by(5)).toBeUndefined()
+  })
+
   const saved = (row: { payload: unknown }) => row.payload as { hash: string; plan: { blockers: string[]; leagues: Array<{ result: { owners: Array<{ amountCents: number }> } }> } }
   const approve = (f: Awaited<ReturnType<typeof fixture>>, r: Awaited<ReturnType<typeof previewSeasonAccounting>>) => approveSeasonAccounting(f.league.id, users[0], r.id, saved(r).hash, 'Reviewed recorded funding and every owner allocation')
   it('seals a real season source and records exactly one approval under concurrent retries', async () => {

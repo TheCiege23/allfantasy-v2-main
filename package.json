@@ -80,6 +80,7 @@
     "backtest:trade-learning": "node --require ./scripts/_audit-preload.cjs --import tsx scripts/trade-learning-backtest.ts",
     "backtest:trade-review": "node --require ./scripts/_audit-preload.cjs --import tsx scripts/trade-review-backtest.ts",
     "audit:draft-player-pool": "node --env-file=.env --require ./scripts/_audit-preload.cjs --import tsx scripts/audit-draft-player-pool.ts",
+    "report:player-id-match-rate": "node --require ./scripts/_audit-preload.cjs --import tsx scripts/report-player-id-match-rate.ts",
     "audit:player-identity-mismatches": "node --env-file=.env --require ./scripts/_audit-preload.cjs --import tsx scripts/audit-player-identity-mismatches.ts",
     "audit:ri-mapping": "node --require ./scripts/_audit-preload.cjs --import tsx scripts/audit-rolling-insights-draft-mapping.ts",
     "prove:purchase": "node --require ./scripts/_audit-preload.cjs --import tsx scripts/prove-purchase-path.ts",

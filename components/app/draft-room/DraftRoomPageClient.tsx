@@ -4,6 +4,7 @@ import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import CommsDock from '@/components/core-app/comms/CommsDock'
 import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
 import { queueEntryFromPlayer } from '@/lib/draft-queue-engine/queueEntryFromPlayer'
+import { tradeDraftStateFingerprint as buildTradeDraftStateFingerprint } from '@/components/app/draft-room/tradeDraftStateFingerprint'
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import {
@@ -694,16 +695,11 @@ export function DraftRoomPageClient({
     () => (session ? resolveEffectiveCurrentPick(session) : null),
     [session],
   )
-  const tradeDraftStateFingerprint = useMemo(() => {
-    if (!session) return ''
-    const traded =
-      Array.isArray(session.tradedPicks) && session.tradedPicks.length > 0 ? session.tradedPicks.length : 0
-    const onClock =
-      currentPick?.overall != null && Number.isFinite(currentPick.overall)
-        ? `-o${currentPick.overall}`
-        : ''
-    return `${session.version}-${session.picks.length}-${traded}-${session.updatedAt}${onClock}`
-  }, [session, currentPick])
+  /** Board-only on purpose: see tradeDraftStateFingerprint for why `updatedAt` is not in it. */
+  const tradeDraftStateFingerprint = useMemo(
+    () => buildTradeDraftStateFingerprint(session, currentPick?.overall),
+    [session, currentPick],
+  )
   /** Fallback when Chimmy SSE has not emitted (no roster yet) or intel is idle: picks until the viewer's turn. */
   /**
    * 🛑 The LIVE session decides "You're up next", never the Chimmy intel copy. Intel only

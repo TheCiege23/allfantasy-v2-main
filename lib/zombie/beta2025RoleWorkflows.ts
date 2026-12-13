@@ -9,14 +9,18 @@ import { lockItemLeague } from './beta2025ItemService'
 import { combatTransaction } from './beta2025CombatTransaction'
 import { ensureLeagueTeamRows } from './ZombieOwnerStatusService'
 import { parseZombieSettlementSnapshot } from './weeklySettlementSnapshot'
-import { betaCombatDeadline, betaCombatKind, BETA_AMBUSH_LIMIT, INITIAL_WHISPERER_OFFER_HOURS } from './beta2025CombatPolicy'
+import { betaCombatDeadline, betaCombatKind, INITIAL_WHISPERER_OFFER_HOURS, offerAmbushBudget, wantsSecondWhisperer } from './beta2025CombatPolicy'
 import { trustedZombieWeekStart } from './zombieWeekGameStart'
 import { applyVeteranHistory } from './whispererVeteranHistory'
+import { isZombiePolicySport } from './zombieItemPolicy'
+import { getZombieLeagueConfig } from './ZombieLeagueConfig'
 
 type Tx = Prisma.TransactionClient
 type Candidate = { userId: string; rosterId: string; name: string; veteran: boolean }
 type State = {
   policy: 'beta_2025'; candidates?: Candidate[]; index?: number;
+  /** Offer order: veterans first (every NFL draw; other sports set to veteran priority), else one random order. */
+  veteransFirst?: boolean;
   offers?: Array<{ userId: string; result: string; at: string }>;
   winnerRosterId?: string; loserRosterId?: string; eventId?: string;
   remaining?: number; granted?: number; used?: number; revived?: boolean;
@@ -42,16 +46,59 @@ async function roleChat(tx: Tx, z: ZombieLeague, key: string, text: string) {
     metadata: { senderIsHost: true, contentType: 'host_announcement', zombieRoleWorkflow: true },
   }, update: {} })
 }
-async function appoint(tx: Tx, z: ZombieLeague, candidate: Candidate, budget: { remaining: number; granted: number; used: number }) {
+async function appoint(tx: Tx, z: ZombieLeague, candidate: Candidate, budget: { remaining: number; granted: number; used: number }, selectionMode = 'beta_2025_offer') {
   await tx.zombieLeagueTeam.update({ where: { leagueId_rosterId: { leagueId: z.leagueId, rosterId: candidate.rosterId } },
     data: { status: 'Whisperer', isWhisperer: true, weekBecameZombie: null, killedAtWeek: null, killedByRosterId: null,
       killedByUserId: null, revivedAt: null, ambushesRemaining: budget.remaining, ambushesUsed: budget.used } })
-  const data = { userId: candidate.userId, displayName: candidate.name, selectionMode: 'beta_2025_offer',
+  const data = { userId: candidate.userId, displayName: candidate.name, selectionMode,
     ambushesGranted: budget.granted, ambushesRemaining: budget.remaining, ambushesUsed: budget.used,
     wasDefeated: false, defeatedAtWeek: null, defeatedByUserId: null, isPubliclyRevealed: z.whispererIsPublic,
     activePowers: [], postDefeatRule: null }
   await tx.whispererRecord.upsert({ where: { zombieLeagueId: z.id }, create: { zombieLeagueId: z.id, ...data }, update: data })
 }
+/**
+ * The Whisperer role is OFFERED in every Zombie sport (2025 rules: chosen by draw, may decline). Until 2026-12-12 only
+ * NFL leagues ran offers; NBA, NHL, MLB, college and soccer leagues assigned the role outright, so a manager could be
+ * made the Whisperer without being asked. The NFL-only parts below are the combat decisions (bash and maul), which
+ * other sports settle in the weekly engine.
+ */
+const OFFER_KINDS: ReadonlySet<string> = new Set(['initial_offer', 'second_offer'])
+const offerMode = (state: State) => state.veteransFirst === false ? 'offer_random' : 'beta_2025_offer'
+
+export { offerAmbushBudget, wantsSecondWhisperer }
+
+/** Whether a league's draw offers veterans first: every NFL league, and other sports set to veteran priority. */
+export async function offersVeteransFirst(z: Pick<ZombieLeague, 'leagueId' | 'sport' | 'whispererSelectionMode'>): Promise<boolean> {
+  if (z.sport.toUpperCase() === 'NFL') return true
+  // The config row wins when there is one (as in the commissioner's Whisperer panel). Without a row the loader
+  // returns a default of 'random', which must not hide the league's own setting.
+  const cfg = await getZombieLeagueConfig(z.leagueId).catch(() => null)
+  return ((cfg?.configId ? cfg.whispererSelection : null) ?? z.whispererSelectionMode) === 'veteran_priority'
+}
+
+async function appointSecond(tx: Tx, z: ZombieLeague, candidate: Candidate, state: State) {
+  const ambushes = offerAmbushBudget(z)
+  await tx.zombieCoWhisperer.create({ data: { zombieLeagueId: z.id, userId: candidate.userId, displayName: candidate.name,
+    selectionMode: offerMode(state), ambushesGranted: ambushes, ambushesRemaining: ambushes, isPubliclyRevealed: z.whispererIsPublic } })
+  await tx.zombieLeagueTeam.update({ where: { leagueId_rosterId: { leagueId: z.leagueId, rosterId: candidate.rosterId } },
+    data: { status: 'Whisperer', isWhisperer: true, ambushesRemaining: ambushes } })
+}
+
+/**
+ * After the first Whisperer accepts in a two-Whisperer league, the second seat is offered to the managers who were
+ * still waiting in the same draw order (those who declined or let the first offer lapse are not asked again). If
+ * nobody accepts, the league plays with one Whisperer.
+ */
+async function startSecondOffers(tx: Tx, z: ZombieLeague, first: State) {
+  const id = `whisperer-second-offer:${z.id}:${z.season}`
+  if (await tx.zombieRoleWorkflow.findUnique({ where: { id } }) || await tx.zombieCoWhisperer.findFirst({ where: { zombieLeagueId: z.id } })) return
+  const candidates = (first.candidates ?? []).slice((first.index ?? 0) + 1)
+  const state: State = { policy: 'beta_2025', candidates, index: 0, offers: [], veteransFirst: first.veteransFirst }
+  const row = await tx.zombieRoleWorkflow.create({ data: { id, zombieLeagueId: z.id, kind: 'second_offer', state: toPrismaJsonInput(state) } })
+  await audit(tx, z, 'whisperer_second_draw', { workflowId: id, eligibleOrder: candidates.map(c => c.userId) })
+  await offerNext(tx, z, row, state, new Date())
+}
+
 async function defeated(tx: Tx, z: ZombieLeague, loserRosterId: string, winnerRosterId: string, week: number, winnerUserId: string) {
   await tx.zombieLeagueTeam.update({ where: { leagueId_rosterId: { leagueId: z.leagueId, rosterId: loserRosterId } }, data: {
     status: 'Zombie', isWhisperer: false, weekBecameZombie: week, killedAtWeek: week, killedByRosterId: winnerRosterId,
@@ -142,6 +189,15 @@ async function offerNext(tx: Tx, z: ZombieLeague, row: ZombieRoleWorkflow, state
     state.index = (state.index ?? 0) + 1
     candidate = state.candidates?.[state.index]
   }
+  const second = row.kind === 'second_offer'
+  if (!candidate && second) {
+    await tx.zombieRoleWorkflow.update({ where: { id: row.id }, data: { status: 'closed', actorUserId: null, deadlineAt: null, state: toPrismaJsonInput(state) } })
+    const league = await tx.league.findUniqueOrThrow({ where: { id: z.leagueId }, select: { userId: true } })
+    await privateNotice(tx, `${row.id}:exhausted:${state.index}`, league.userId, z.leagueId, 'Second Whisperer seat stays empty',
+      'Every remaining manager declined or let the offer expire. The league plays this season with one Whisperer.')
+    await roleChat(tx, z, `${row.id}:closed`, 'Nobody took the second Whisperer seat. One Whisperer leads the Horde this season.')
+    return
+  }
   if (!candidate) {
     await tx.zombieRoleWorkflow.update({ where: { id: row.id }, data: { status: 'review_required', actorUserId: null, deadlineAt: null, state: toPrismaJsonInput(state) } })
     const league = await tx.league.findUniqueOrThrow({ where: { id: z.leagueId }, select: { userId: true } })
@@ -151,8 +207,8 @@ async function offerNext(tx: Tx, z: ZombieLeague, row: ZombieRoleWorkflow, state
   }
   const deadlineAt = new Date(now.getTime() + INITIAL_WHISPERER_OFFER_HOURS * 3_600_000)
   await tx.zombieRoleWorkflow.update({ where: { id: row.id }, data: { status: 'pending', actorUserId: candidate.userId, deadlineAt, state: toPrismaJsonInput(state) } })
-  await privateNotice(tx, `${row.id}:offer:${state.index}`, candidate.userId, z.leagueId, 'Whisperer role offered',
-    `You have 24 hours to accept or decline the Whisperer role. Open the Zombie tab before ${deadlineAt.toISOString()}.`)
+  await privateNotice(tx, `${row.id}:offer:${state.index}`, candidate.userId, z.leagueId, second ? 'Second Whisperer seat offered' : 'Whisperer role offered',
+    `You have 24 hours to accept or decline ${second ? 'the second Whisperer seat' : 'the Whisperer role'}. Open the Zombie tab before ${deadlineAt.toISOString()}.`)
 }
 
 /** One-time historical eligibility review, before the independently randomized offer order is sealed. */
@@ -161,7 +217,7 @@ export async function reviewBetaVeterans(leagueId: string, actorId: string, user
   return combatTransaction(async tx => {
     await lockItemLeague(tx, leagueId)
     const z = await tx.zombieLeague.findUniqueOrThrow({ where: { leagueId }, include: { league: { select: { userId: true } } } })
-    if (z.sport !== 'NFL' || z.league.userId !== actorId || !['setup', 'registering', 'active', 'in_progress'].includes(z.status)) throw new Error('Only the league owner can review eligibility before the draw.')
+    if (!isZombiePolicySport(z.sport) || z.league.userId !== actorId || !['setup', 'registering', 'active', 'in_progress'].includes(z.status)) throw new Error('Only the league owner can review eligibility before the draw.')
     if (await tx.whispererRecord.findUnique({ where: { zombieLeagueId: z.id } }) || await tx.zombieRoleWorkflow.findFirst({ where: { zombieLeagueId: z.id, kind: 'initial_offer' } })) throw new Error('Eligibility is sealed once offers begin.')
     const rosters = await tx.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true } })
     if (userIds.some(id => !rosters.some(r => r.platformUserId === id))) throw new Error('Every reviewed manager must belong to this league.')
@@ -189,7 +245,8 @@ export async function reviewBetaVeterans(leagueId: string, actorId: string, user
  */
 export async function startBetaWhispererOffers(leagueId: string, override?: { actorId: string; nomineeId: string; reason: string }, draftSeason?: number) {
   const z = await prisma.zombieLeague.findUniqueOrThrow({ where: { leagueId } })
-  if (z.sport !== 'NFL' || !['setup', 'registering', 'active', 'in_progress'].includes(z.status)) throw new Error('This is not an available 2025 NFL draw.')
+  if (!isZombiePolicySport(z.sport) || !['setup', 'registering', 'active', 'in_progress'].includes(z.status)) throw new Error('This league has no Whisperer draw available.')
+  const veteransFirst = await offersVeteransFirst(z)
   await ensureLeagueTeamRows(leagueId, z.id)
   return combatTransaction(async tx => {
     await lockItemLeague(tx, leagueId)
@@ -204,7 +261,7 @@ export async function startBetaWhispererOffers(leagueId: string, override?: { ac
     const existing = await tx.zombieRoleWorkflow.findUnique({ where: { id } })
     if (existing && !override) return { workflowId: existing.id, status: existing.status }
     // A fresh draw: mark veterans from the league's history (the owner's own review, if any, is kept).
-    if (!override) await applyVeteranHistory(tx, live)
+    if (!override && veteransFirst) await applyVeteranHistory(tx, live)
     const candidates = await candidatesFor(tx, live)
     if (override) {
       const league = await tx.league.findUniqueOrThrow({ where: { id: leagueId }, select: { userId: true } })
@@ -218,9 +275,9 @@ export async function startBetaWhispererOffers(leagueId: string, override?: { ac
       return { workflowId: id, status: 'pending' }
     }
     for (let i = candidates.length - 1; i > 0; i--) { const j = randomInt(i + 1); [candidates[i], candidates[j]] = [candidates[j], candidates[i]] }
-    const veterans = candidates.filter(c => c.veteran)
-    const eligible = [...veterans, ...candidates.filter(c => !c.veteran)]
-    const state: State = { policy: 'beta_2025', candidates: eligible, index: 0, offers: [] }
+    const veterans = veteransFirst ? candidates.filter(c => c.veteran) : []
+    const eligible = [...veterans, ...candidates.filter(c => !veterans.includes(c))]
+    const state: State = { policy: 'beta_2025', candidates: eligible, index: 0, offers: [], veteransFirst }
     const row = await tx.zombieRoleWorkflow.create({ data: { id, zombieLeagueId: live.id, kind: 'initial_offer', state: toPrismaJsonInput(state) } })
     await audit(tx, live, 'whisperer_draw', { workflowId: id, randomizedOrder: candidates.map(c => c.userId), eligibleOrder: eligible.map(c => c.userId), veteranUserIds: veterans.map(c => c.userId), independentOfDraftOrder: true })
     await offerNext(tx, live, row, state, new Date())
@@ -349,8 +406,9 @@ export async function respondBetaRoleWorkflow(leagueId: string, workflowId: stri
     const z = await tx.zombieLeague.findUniqueOrThrow({ where: { leagueId } })
     if (z.correctionHoldFromWeek != null) throw new Error('A stat correction is awaiting commissioner recovery. Combat decisions are held.')
     const row = await tx.zombieRoleWorkflow.findUniqueOrThrow({ where: { id: workflowId } })
-    if (z.sport !== 'NFL' || row.zombieLeagueId !== z.id) throw new Error('This decision belongs to another manager or league.')
-    if (row.kind === 'initial_offer') {
+    // Offers run in every Zombie sport; bash and maul decisions are NFL-only.
+    if (!isZombiePolicySport(z.sport) || row.zombieLeagueId !== z.id || (z.sport.toUpperCase() !== 'NFL' && !OFFER_KINDS.has(row.kind))) throw new Error('This decision belongs to another manager or league.')
+    if (OFFER_KINDS.has(row.kind)) {
       const state = stateOf(row)
       if (!Number.isInteger(offerIndex)) throw new Error('Review the current offer before responding.')
       const previousResponse = state.offers?.[offerIndex!]
@@ -360,19 +418,22 @@ export async function respondBetaRoleWorkflow(leagueId: string, workflowId: stri
     if (row.actorUserId !== userId) throw new Error('This decision belongs to another manager or league.')
     if (row.status === 'complete' && row.decision === decision && row.decidedByUserId === userId) return { ok: true, alreadyResolved: true }
     if (row.status !== 'pending' || !row.deadlineAt || row.deadlineAt.getTime() <= Date.now()) throw new Error('This decision is closed or expired. Refresh the Zombie tab.')
-    if (row.kind === 'initial_offer') {
+    if (OFFER_KINDS.has(row.kind)) {
       if (!['accept', 'decline'].includes(decision)) throw new Error('Choose accept or decline.')
       const state = stateOf(row), candidate = state.candidates?.[state.index ?? 0]
       if (candidate?.userId !== userId) throw new Error('Offer order changed; refresh before responding.')
-      if (await tx.whispererRecord.findUnique({ where: { zombieLeagueId: z.id } })) throw new Error('The Whisperer has already been assigned.')
+      if (row.kind === 'second_offer' ? await tx.zombieCoWhisperer.findFirst({ where: { zombieLeagueId: z.id } }) : await tx.whispererRecord.findUnique({ where: { zombieLeagueId: z.id } })) throw new Error('The Whisperer has already been assigned.')
       state.offers = [...(state.offers ?? []), { userId, result: decision, at: new Date().toISOString() }]
       if (decision === 'accept') {
         const team = await tx.zombieLeagueTeam.findUniqueOrThrow({ where: { leagueId_rosterId: { leagueId, rosterId: candidate.rosterId } } })
         const roster = await tx.roster.findUniqueOrThrow({ where: { id: candidate.rosterId } })
         if (team.status !== 'Survivor' || roster.platformUserId !== userId) throw new Error('The offered roster changed; commissioner review is required.')
-        await appoint(tx, z, candidate, { remaining: BETA_AMBUSH_LIMIT, granted: BETA_AMBUSH_LIMIT, used: 0 })
+        const ambushes = offerAmbushBudget(z)
+        if (row.kind === 'second_offer') await appointSecond(tx, z, candidate, state)
+        else await appoint(tx, z, candidate, { remaining: ambushes, granted: ambushes, used: 0 }, offerMode(state))
         await tx.zombieRoleWorkflow.update({ where: { id: row.id }, data: { status: 'complete', decision, decidedByUserId: userId, decidedAt: new Date(), state: toPrismaJsonInput(state) } })
-        await roleChat(tx, z, `${row.id}:accepted`, 'The Whisperer offer has been accepted. The infection begins.')
+        await roleChat(tx, z, `${row.id}:accepted`, row.kind === 'second_offer' ? 'A second Whisperer has accepted the role.' : 'The Whisperer offer has been accepted. The infection begins.')
+        if (row.kind === 'initial_offer' && wantsSecondWhisperer(z)) await startSecondOffers(tx, z, state)
       } else { state.index = (state.index ?? 0) + 1; await offerNext(tx, z, row, state, new Date()) }
       await audit(tx, z, 'whisperer_offer_response', { workflowId, userId, decision })
     } else await finishChoice(tx, z, row, decision, userId, false)
@@ -392,7 +453,7 @@ export async function expireBetaRoleWorkflows() {
         if (z.correctionHoldFromWeek != null) return
         const row = await tx.zombieRoleWorkflow.findUniqueOrThrow({ where: { id: item.id } })
         if (row.status !== 'pending' || !row.deadlineAt || row.deadlineAt.getTime() > Date.now()) return
-        if (row.kind === 'initial_offer') {
+        if (OFFER_KINDS.has(row.kind)) {
           const state = stateOf(row)
           state.offers = [...(state.offers ?? []), { userId: row.actorUserId!, result: 'expired', at: new Date().toISOString() }]
           state.index = (state.index ?? 0) + 1
@@ -406,5 +467,5 @@ export async function expireBetaRoleWorkflows() {
 }
 
 export async function betaWhispererSelectionPending(zombieLeagueId: string) {
-  return Boolean(await prisma.zombieRoleWorkflow.findFirst({ where: { zombieLeagueId, kind: 'initial_offer', status: { in: ['pending', 'review_required'] } }, select: { id: true } }))
+  return Boolean(await prisma.zombieRoleWorkflow.findFirst({ where: { zombieLeagueId, kind: { in: [...OFFER_KINDS] }, status: { in: ['pending', 'review_required'] } }, select: { id: true } }))
 }

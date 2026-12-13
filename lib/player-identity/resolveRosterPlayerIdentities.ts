@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { resolveSleeperRosterPlayers } from './resolveSleeperRosterPlayers'
 import { crosswalkToSleeperIds } from '@/lib/core-app/rosterIdCrosswalk'
 import { lookupProviderIdentityNames } from '@/lib/core-app/providerIdentityNames'
+import { resolveNativeRosterPlayers } from './resolveNativeRosterPlayers'
 
 /**
  * A roster id → who it is, for ANY platform.
@@ -207,6 +208,36 @@ export async function resolveRosterPlayerIdentities(
    */
   if (provider === 'fantrax') {
     return resolveFantraxIdentities(identitySport, ids)
+  }
+
+  /*
+   * 🛑 A NATIVE LEAGUE (`platform: 'manual'`) WAS NAMED BY NOBODY HERE.
+   *
+   * There was no branch for it, so it fell through to the crosswalk, which has no `manual` column,
+   * and to the provider-name fallback, which has no `manual` rows. Measured on production 2026-12-12
+   * (scripts/report-player-id-match-rate.ts): 0 of 2,210 rostered native slots resolved, while the
+   * trade screen named 99.5% of the same slots through `resolveNativeRosterPlayers`. Chimmy's roster
+   * reader (`RosterContextProvider`) comes through here, so it saw every native roster as bare ids.
+   *
+   * Native ids are split by sport (Sleeper ids in NFL, Rolling Insights / TheSportsDB elsewhere), and
+   * that rule already lives in the native resolver. Asking it, rather than restating the split, keeps
+   * one answer for "who is on this native roster".
+   */
+  if (provider === 'manual') {
+    const found = await resolveNativeRosterPlayers(ids, identitySport).catch(() => new Map())
+    for (const [id, p] of found) {
+      if (!p?.name) continue
+      out.set(id, {
+        ...EMPTY,
+        name: p.name,
+        position: p.position ?? null,
+        team: p.team ?? null,
+        imageUrl: p.imageUrl ?? null,
+        sleeperId: p.sleeperId ?? null,
+        rollingInsightsId: p.rollingInsightsId ?? null,
+      })
+    }
+    return out
   }
 
   const direct = DIRECT_SLEEPER_PLATFORMS.has(provider)
