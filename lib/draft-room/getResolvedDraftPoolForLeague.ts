@@ -3191,6 +3191,8 @@ async function buildResolvedDraftPoolForLeague(
     await applyPositionAwareProjectionFallbacks({
       sport,
       entries,
+      leagueSeason: league?.season,
+      leagueSettings: league?.settings,
     })
   entries = sgCurrentNfl ? enforceCurrentSGNflEntries(entriesWithProjectionFallbacks, sgCurrentNfl) : entriesWithProjectionFallbacks
   perfProjectionFallbacks()

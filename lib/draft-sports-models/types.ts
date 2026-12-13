@@ -13,6 +13,7 @@ export type ProjectionSourceTag =
   | 'kicker_adp_binned_fallback'
   | 'rookie_adp_position_fallback'
   | 'team_def_baseline_fallback'
+  | 'sleeper_weekly_league_scored'
 
 export type DraftSport = LeagueSport
 

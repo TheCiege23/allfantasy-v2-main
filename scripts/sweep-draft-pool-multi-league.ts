@@ -323,7 +323,7 @@ async function evaluateLeague(
 
   if (gaps.unsupported) {
     failures.push({ check: 'unmodeled_projection_coverage', severity: 'warning', classification: 'needs_manual_review',
-      detail: gaps.unsupported + ' FB/IDP rows lack a calibrated projection' })
+      detail: gaps.unsupported + ' FB/IDP rows lack a verified league-scored projection' })
   }
   if (gaps.unexpected > 0) {
     failures.push({

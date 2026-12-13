@@ -11,8 +11,8 @@ export function checkPoolPin(rows: PoolIdentity[], name: string, id: string) {
   return names.length === 1 && ids.length === 1 && names[0] === ids[0] ? 'match' : 'conflict'
 }
 
-// Preserve the missing count for every position. The fallback engine deliberately
-// has no calibrated model for these positions. Never invent a projection for them.
+// Missing specialist lines stay visible. These positions require a verified weekly
+// stat line and league weights instead of an offensive ADP estimate.
 const unmodeled = new Set(['FB', 'DB', 'DL', 'LB', 'CB', 'S', 'DE', 'DT'])
 export function projectionGaps(rows: Array<{ position: string; fantasyPointsPerGame: number | null }>) {
   const missing = rows.filter(row => row.fantasyPointsPerGame == null)
