@@ -707,6 +707,45 @@ model PlayerIdentityMismatchStat {
   @@map("player_identity_mismatch_stats")
 }
 
+/// Review queue: rostered player ids the app could not match to a player record (build plan Phase 1).
+///
+/// One row per (platform, sport, provider id), so the table is bounded by the number of real gaps,
+/// not by traffic: a repeat sighting bumps `seen_count` and `last_seen_at`. Written by
+/// `lib/player-identity/playerIdReviewQueue.ts` from the shared roster matcher
+/// (`resolveRosterPlayerIdentities`), at most once per id per process every 6 hours.
+///
+/// A row stays `open` until someone links or ignores it; an id that later starts matching is not
+/// closed automatically, so a reader must re-check before acting on an open row.
+model PlayerIdReviewItem {
+  id                String    @id @default(cuid())
+  /// The roster's id space: sleeper, espn, fantrax, mfl, fleaflicker, yahoo, manual (native AF).
+  platform          String    @db.VarChar(32)
+  sport             String    @db.VarChar(16)
+  /// The id exactly as the roster stores it.
+  providerPlayerId  String    @map("provider_player_id") @db.VarChar(160)
+  /// A name, when one is known without a player record (a provider's own name, a pasted import).
+  displayName       String?   @map("display_name") @db.VarChar(160)
+  /// player | team_defense
+  kind              String    @default("player") @db.VarChar(24)
+  /// open | linked | ignored
+  status            String    @default("open") @db.VarChar(16)
+  seenCount         Int       @default(1) @map("seen_count")
+  firstSeenAt       DateTime  @default(now()) @map("first_seen_at")
+  lastSeenAt        DateTime  @default(now()) @map("last_seen_at")
+  /// `PlayerIdentityMap.id` once linked.
+  linkedIdentityId  String?   @map("linked_identity_id")
+  resolvedAt        DateTime? @map("resolved_at")
+  resolvedByUserId  String?   @map("resolved_by_user_id")
+  note              String?
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@unique([platform, sport, providerPlayerId], name: "uniq_player_id_review_item")
+  @@index([status, sport, platform])
+  @@index([lastSeenAt])
+  @@map("player_id_review_items")
+}
+
 model TeamAsset {
   id             String   @id @default(cuid())
   sport          String   @db.VarChar(16)
