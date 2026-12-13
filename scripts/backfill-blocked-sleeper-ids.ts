@@ -3,8 +3,8 @@
  * correct Sleeper ID can be confirmed from the draft pool cache.
  *
  * These are the "blocked" rows reported by audit-player-identity-collisions as
- * identityMissingSleeperCarryForward. The audit already validates them as
- * collision-free; this script applies the write.
+ * identityMissingSleeperCarryForward. Check cache ambiguity and target
+ * collisions again here, using the current identity rows.
  *
  * Usage (dry-run by default):
  *   npx tsx scripts/backfill-blocked-sleeper-ids.ts --leagueId=<leagueId>
@@ -29,6 +29,8 @@
 import { PrismaClient } from '@prisma/client'
 import { canonicalName, canonicalPosition, canonicalTeam } from '../lib/draft-room/player-canonical-identity'
 
+import { checkPoolPin, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
+
 const prisma = new PrismaClient()
 
 type Args = {
@@ -42,7 +44,6 @@ type BlockedRow = {
   canonicalName: string
   position: string | null
   currentTeam: string | null
-  identitySleeperId: string | null
   expectedSleeperId: string
   rollingInsightsId: string | null
 }
@@ -53,7 +54,7 @@ type RowResult = {
   position: string | null
   currentTeam: string | null
   expectedSleeperId: string
-  action: 'written' | 'skipped:already-set' | 'skipped:collision' | 'skipped:invalid-id' | 'skipped:dry-run'
+  action: 'written' | 'failed' | 'skipped:already-set' | 'skipped:collision' | 'skipped:invalid-id' | 'skipped:dry-run'
   collisionOwner?: string | null
   error?: string
 }
@@ -90,13 +91,14 @@ function readPath(obj: AnyObj, path: string[]): unknown {
   return cur
 }
 
-function extractCacheSleeperIdMap(payload: unknown): Map<string, string> {
+function extractCacheSleeperIdMap(payload: unknown) {
   /**
    * Returns a Map: strictKey → sleeperId
    * strictKey = `${canonicalName}|${canonicalPosition}|${canonicalTeam}`
    */
-  const map = new Map<string, string>()
-  if (!payload || typeof payload !== 'object') return map
+  const pairs: Array<[string, string]> = []
+  const identities: Array<{ name: string; sleeperId: string | null }> = []
+  if (!payload || typeof payload !== 'object') return uniqueSleeperLinks(pairs)
 
   const root = payload as AnyObj
   const entries = Array.isArray(root.entries) ? root.entries : []
@@ -127,13 +129,24 @@ function extractCacheSleeperIdMap(payload: unknown): Map<string, string> {
           ? rawPlayerId
           : null
 
+    identities.push({ name, sleeperId })
     if (!sleeperId) continue
 
     const key = `${canonicalName(name)}|${canonicalPosition(position)}|${canonicalTeam(team)}`
-    if (!map.has(key)) map.set(key, sleeperId)
+    pairs.push([key, sleeperId])
   }
 
-  return map
+  const result = uniqueSleeperLinks(pairs)
+  for (const [name, id] of [['Russell Wilson', '1234'], ["De'Von Achane", '9226']]) {
+    if (checkPoolPin(identities, name, id) !== 'conflict') continue
+    for (const [key, assigned] of result.links) {
+      if (key.startsWith(canonicalName(name) + '|') || assigned === id) {
+        result.conflicts.add(key)
+        result.links.delete(key)
+      }
+    }
+  }
+  return result
 }
 
 async function main(): Promise<void> {
@@ -147,6 +160,7 @@ async function main(): Promise<void> {
   const latestCache = await prisma.draftPoolCache.findFirst({
     where: {
       leagueId: args.leagueId,
+      sport: 'NFL',
       cacheKey: { contains: 'draft_pool:' },
     },
     orderBy: { syncedAt: 'desc' },
@@ -157,7 +171,8 @@ async function main(): Promise<void> {
     throw new Error(`No draft pool cache found for leagueId=${args.leagueId}`)
   }
 
-  const cacheSleeperIdByStrictKey = extractCacheSleeperIdMap(latestCache.payload)
+  const { links: cacheSleeperIdByStrictKey, conflicts } = extractCacheSleeperIdMap(latestCache.payload)
+  if (conflicts.size && args.apply) throw new Error('Ambiguous cache identities. Review a dry run before applying.')
 
   // ── 2. Load identity rows with no sleeperId ───────────────────────────────
   const identityRowsMissing = await prisma.playerIdentityMap.findMany({
@@ -170,8 +185,9 @@ async function main(): Promise<void> {
       sleeperId: true,
       rollingInsightsId: true,
     },
-    take: 10000,
+    take: 10001,
   })
+  if (identityRowsMissing.length > 10000) throw new Error('Identity sample truncated. Narrow the review before matching IDs.')
 
   // ── 3. Build blocked list (same logic as audit script) ───────────────────
   const blocked: BlockedRow[] = identityRowsMissing
@@ -185,7 +201,6 @@ async function main(): Promise<void> {
         canonicalName: row.canonicalName,
         position: row.position,
         currentTeam: row.currentTeam,
-        identitySleeperId: row.sleeperId,
         expectedSleeperId,
         rollingInsightsId: row.rollingInsightsId,
       }
@@ -195,9 +210,16 @@ async function main(): Promise<void> {
   // ── 4. Load assigned IDs to check collision risk ─────────────────────────
   const expectedIds = blocked.map((b) => b.expectedSleeperId)
 
+  const seen = new Set<string>()
+  const duplicateTargets = new Set<string>()
+  for (const id of expectedIds) {
+    if (seen.has(id)) duplicateTargets.add(id)
+    seen.add(id)
+  }
+
   const alreadyAssigned = await prisma.playerIdentityMap.findMany({
     where: {
-      sport: 'NFL',
+      // The schema makes sleeperId unique across sports.
       sleeperId: { in: expectedIds },
     },
     select: {
@@ -232,7 +254,9 @@ async function main(): Promise<void> {
     }
 
     // Guard: collision — is this sleeperId already taken by a different row?
-    const collisionOwner = assignedByExpectedId.get(blocked_row.expectedSleeperId) ?? null
+    const collisionOwner = duplicateTargets.has(blocked_row.expectedSleeperId)
+      ? 'Multiple candidate identity rows'
+      : assignedByExpectedId.get(blocked_row.expectedSleeperId) ?? null
     if (collisionOwner) {
       results.push({ ...base, action: 'skipped:collision', collisionOwner })
       continue
@@ -244,28 +268,23 @@ async function main(): Promise<void> {
     }
 
     try {
-      // Idempotent: only write if still null at write time
-      const current = await prisma.playerIdentityMap.findUnique({
-        where: { id: blocked_row.identityId },
-        select: { sleeperId: true },
+      // Bind the write to the same unassigned identity that was inspected.
+      const updated = await prisma.playerIdentityMap.updateMany({
+        where: {
+          id: blocked_row.identityId, sport: 'NFL', sleeperId: null,
+          canonicalName: blocked_row.canonicalName, position: blocked_row.position,
+          currentTeam: blocked_row.currentTeam,
+        },
+        data: { sleeperId: blocked_row.expectedSleeperId, lastSyncedAt: new Date() },
       })
-
-      if (current?.sleeperId) {
-        results.push({ ...base, action: 'skipped:already-set' })
+      if (!updated.count) {
+        results.push({ ...base, action: 'failed', error: 'Identity changed since review' })
         continue
       }
 
-      await prisma.playerIdentityMap.update({
-        where: { id: blocked_row.identityId },
-        data: {
-          sleeperId: blocked_row.expectedSleeperId,
-          lastSyncedAt: new Date(),
-        },
-      })
-
       results.push({ ...base, action: 'written' })
     } catch (err) {
-      results.push({ ...base, action: 'skipped:dry-run', error: err instanceof Error ? err.message : String(err) })
+      results.push({ ...base, action: 'failed', error: err instanceof Error ? err.message : String(err) })
     }
   }
 
@@ -281,6 +300,8 @@ async function main(): Promise<void> {
     cacheSyncedAt: latestCache.syncedAt.toISOString(),
     mode: args.apply ? 'apply' : 'dry-run',
     blockedCount: blocked.length,
+    ambiguousCacheKeys: [...conflicts],
+    failed: results.filter(r => r.action === 'failed').length,
     written,
     skipped: { dryRun, collision, alreadySet, invalidId },
     rows: results,
@@ -303,12 +324,14 @@ async function main(): Promise<void> {
       console.log(`  ${flag} ${r.canonicalName} (${r.position}/${r.currentTeam}) → ${r.expectedSleeperId} [${r.action}]${extra}`)
     }
     console.log()
-    if (!args.apply) {
-      console.log('  Run with --apply to execute the writes.')
+    if (conflicts.size) {
+      console.log('  Ambiguous identities require review:', [...conflicts])
+    } else if (!args.apply && !collision) {
+      console.log('  Review candidate IDs before applying.')
     }
   }
 
-  if (args.apply && collision > 0) {
+  if (args.apply && (collision > 0 || summary.failed > 0)) {
     process.exitCode = 1
   }
 }

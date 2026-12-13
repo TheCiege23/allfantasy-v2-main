@@ -21,6 +21,8 @@ import { PrismaClient } from '@prisma/client'
 import { canonicalName, canonicalPosition, canonicalTeam } from '../lib/draft-room/player-canonical-identity'
 import { defaultNflPlayerStatsSeason } from '../lib/draft/analytics/nfl-rolling-insights-draft-analytics'
 
+import { checkPoolPin, projectionGaps, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
+
 const prisma = new PrismaClient()
 
 type Args = { json: boolean; verbose: boolean; days: number }
@@ -159,6 +161,8 @@ type LeagueMetrics = {
   missingHeadshots: number
   trueMissingTeamLogos: number
   missingProjectionCount: number
+  unmodeledProjectionCount: number
+  absentPins: string[]
   fallbackProjectionCount: number
   fallbackBySource: Record<string, number>
   taggedRealRows: number
@@ -172,9 +176,15 @@ async function evaluateLeague(
   leagueId: string,
   cachePayload: unknown,
   cacheEntryCount: number,
+  identityMissingRows: Array<{ canonicalName: string; position: string | null; currentTeam: string | null }>,
 ): Promise<{ metrics: LeagueMetrics; pass: boolean; failures: FailureDetail[] }> {
   const rows = toPoolRows(cachePayload)
   const failures: FailureDetail[] = []
+
+  if (rows.length === 0 || rows.length !== cacheEntryCount) {
+    failures.push({ check: 'invalid_pool_size', severity: 'error', classification: 'needs_cache_rebuild',
+      detail: 'Parsed ' + rows.length + ' entries, expected ' + cacheEntryCount })
+  }
 
   // duplicate playerId groups
   const byPlayerId = new Map<string, PoolRow[]>()
@@ -253,11 +263,14 @@ async function evaluateLeague(
 
   // Russell Wilson sleeperId pin
   const russell = matchRows(rows, 'Russell Wilson')
-  if (russell.length !== 1 || (russell[0]?.sleeperId ?? null) !== '1234') {
+  const absentPins: string[] = []
+  const wilsonPin = checkPoolPin(rows, 'Russell Wilson', '1234')
+  if (wilsonPin === 'absent') absentPins.push('1234')
+  if (wilsonPin === 'conflict') {
     failures.push({
       check: 'russell_wilson_sleeper_id_1234',
       severity: 'error',
-      classification: 'backfill_resolvable',
+      classification: 'needs_manual_review',
       detail: `rows=${russell.length} sleeperId=${russell[0]?.sleeperId ?? 'null'}`,
     })
   }
@@ -265,11 +278,13 @@ async function evaluateLeague(
   // De'Von Achane sleeperId pin. 9226, NOT 7373: PlayerIdentityMap has 7373 as Gus Cumberlander
   // (DL, NO). The old 7373 pin failed this check in nearly every league.
   const achane = matchRows(rows, "De'Von Achane")
-  if (achane.length !== 1 || (achane[0]?.sleeperId ?? null) !== '9226') {
+  const achanePin = checkPoolPin(rows, "De'Von Achane", '9226')
+  if (achanePin === 'absent') absentPins.push('9226')
+  if (achanePin === 'conflict') {
     failures.push({
       check: 'devon_achane_sleeper_id_9226',
       severity: 'error',
-      classification: 'backfill_resolvable',
+      classification: 'needs_manual_review',
       detail: `rows=${achane.length} sleeperId=${achane[0]?.sleeperId ?? 'null'}`,
     })
   }
@@ -297,7 +312,8 @@ async function evaluateLeague(
   }
 
   // missing projections
-  const missingProjectionCount = rows.filter((r) => r.fantasyPointsPerGame == null).length
+  const gaps = projectionGaps(rows)
+  const missingProjectionCount = gaps.total
   const fallbackRows = rows.filter((r) => r.projectionSource != null)
   const fallbackBySource = fallbackRows.reduce((acc, row) => {
     const key = row.projectionSource as string
@@ -305,12 +321,16 @@ async function evaluateLeague(
     return acc
   }, {} as Record<string, number>)
 
-  if (missingProjectionCount > 0) {
+  if (gaps.unsupported) {
+    failures.push({ check: 'unmodeled_projection_coverage', severity: 'warning', classification: 'needs_manual_review',
+      detail: gaps.unsupported + ' FB/IDP rows lack a calibrated projection' })
+  }
+  if (gaps.unexpected > 0) {
     failures.push({
       check: 'missing_projections',
       severity: 'error',
       classification: 'needs_code_fix',
-      detail: `${missingProjectionCount} rows missing fantasyPointsPerGame`,
+      detail: gaps.unexpected + ' rows missing fantasyPointsPerGame',
     })
   }
 
@@ -376,18 +396,15 @@ async function evaluateLeague(
   }
 
   // identityMissingSleeperCarryForward — derive live from cache + identity rows
-  const cacheSleeperByKey = new Map<string, string>()
+  const pairs: Array<[string, string]> = []
   for (const row of rows) {
     if (!row.sleeperId) continue
     const key = `${canonicalName(row.name)}|${canonicalPosition(row.position)}|${canonicalTeam(row.team)}`
-    if (!cacheSleeperByKey.has(key)) cacheSleeperByKey.set(key, row.sleeperId)
+    pairs.push([key, row.sleeperId])
   }
-
-  const identityMissingRows = await prisma.playerIdentityMap.findMany({
-    where: { sport: 'NFL', sleeperId: null },
-    select: { canonicalName: true, position: true, currentTeam: true },
-    take: 10000,
-  })
+  const { links: cacheSleeperByKey, conflicts } = uniqueSleeperLinks(pairs)
+  if (conflicts.size) failures.push({ check: 'ambiguous_sleeper_links', severity: 'error',
+    classification: 'needs_manual_review', detail: conflicts.size + ' ambiguous cache identities' })
 
   const identityMissingSleeperCarryForward = identityMissingRows.filter((r) => {
     const key = `${canonicalName(r.canonicalName)}|${canonicalPosition(r.position)}|${canonicalTeam(r.currentTeam)}`
@@ -399,7 +416,7 @@ async function evaluateLeague(
       check: 'identity_missing_sleeper_carry_forward',
       severity: 'warning',
       classification: 'backfill_resolvable',
-      detail: `${identityMissingSleeperCarryForward} rows — run: npm run draft-pool:backfill-blocked-sleeper-ids -- --leagueId=<id> --apply`,
+      detail: `${identityMissingSleeperCarryForward} rows — run: npm run draft-pool:backfill-blocked-sleeper-ids -- --leagueId=<id> --json`,
     })
   }
 
@@ -410,6 +427,8 @@ async function evaluateLeague(
     missingHeadshots,
     trueMissingTeamLogos,
     missingProjectionCount,
+    unmodeledProjectionCount: gaps.unsupported,
+    absentPins,
     fallbackProjectionCount: fallbackRows.length,
     fallbackBySource,
     taggedRealRows,
@@ -424,7 +443,7 @@ async function evaluateLeague(
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-async function main(): Promise<void> {
+async function main() {
   const args = parseArgs(process.argv.slice(2))
 
   // 1. All leagues
@@ -480,13 +499,20 @@ async function main(): Promise<void> {
     failures: FailureDetail[]
   }
 
+  // Compare all pools to one identity snapshot instead of reloading it per league.
+  const identityMissingRows = await prisma.playerIdentityMap.findMany({
+    where: { sport: 'NFL', sleeperId: null },
+    select: { canonicalName: true, position: true, currentTeam: true },
+    take: 10001,
+  })
+  if (identityMissingRows.length > 10000) throw new Error('Identity sample truncated')
   const results: LeagueResult[] = []
 
   for (const leagueId of cachedLeagueIds) {
     const cache = latestCacheByLeague.get(leagueId)!
     const league = allLeagues.find((l) => l.id === leagueId)
 
-    const { metrics, pass, failures } = await evaluateLeague(leagueId, cache.payload, cache.entryCount)
+    const { metrics, pass, failures } = await evaluateLeague(leagueId, cache.payload, cache.entryCount, identityMissingRows)
 
     results.push({
       leagueId,
@@ -501,6 +527,8 @@ async function main(): Promise<void> {
     })
   }
 
+  // Keep the strict gate, but distinguish coverage-only warnings from hard errors.
+  const warningOnlyCount = results.filter(r => !r.pass && r.failures.every(f => f.severity === 'warning')).length
   const passCount = results.filter((r) => r.pass).length
   const failCount = results.filter((r) => !r.pass).length
 
@@ -515,6 +543,7 @@ async function main(): Promise<void> {
     totalUncachedLeagues: uncachedLeagues.length,
     passCount,
     failCount,
+    warningOnlyCount,
     results,
     uncachedLeagues: uncachedLeagues.map((l) => ({
       leagueId: l.id,
@@ -533,6 +562,7 @@ async function main(): Promise<void> {
   }
 
   if (failCount > 0) process.exitCode = 1
+  return report
 }
 
 function buildFixOrder(results: Array<{ leagueId: string; failures: FailureDetail[] }>): string[] {
@@ -541,35 +571,35 @@ function buildFixOrder(results: Array<{ leagueId: string; failures: FailureDetai
     results.some((r) => r.failures.some((f) => f.classification === cls))
 
   if (hasClass('backfill_resolvable'))
-    order.push('1. Run draft-pool:backfill-blocked-sleeper-ids --apply for affected leagues')
+    order.push('1. Dry-run draft-pool:backfill-blocked-sleeper-ids for affected leagues and review conflicts')
   if (hasClass('needs_cache_rebuild'))
     order.push('2. Re-warm DraftPoolCache for affected leagues (draft-pool:cache:warm)')
   if (hasClass('needs_code_fix'))
     order.push('3. Code-level fix required — see failure details above')
   if (hasClass('needs_manual_review'))
-    order.push('4. Manual identity review required — see failure details')
+    order.push('4. Manual data review required — see failure details')
   if (order.length === 0)
     order.push('All cached leagues pass — warm uncached leagues and re-sweep to extend coverage')
   return order
 }
 
-function printReport(report: ReturnType<typeof buildFixOrder> extends string[] ? never : Awaited<ReturnType<typeof main>> extends void ? never : any, verbose: boolean): void {
-  const r = report as any
+function printReport(r: Awaited<ReturnType<typeof main>>, verbose: boolean): void {
 
   console.log('\n╔══════════════════════════════════════════════════════════════')
   console.log('║  MULTI-LEAGUE DRAFT POOL DATA-QUALITY SWEEP')
   console.log(`║  ${r.sweepDate}`)
   console.log('╚══════════════════════════════════════════════════════════════\n')
 
-  console.log(`  Total leagues in DB : ${r.totalLeagues}`)
+  console.log(`  Recent leagues sampled : ${r.totalLeagues}`)
   console.log(`  Leagues with cache  : ${r.totalCachedLeagues}`)
   console.log(`  Swept (NFL, synced in last ${r.windowDays} days): ${r.sweptLeagues}`)
   console.log(`  Skipped             : ${r.skipped.notNfl} not NFL, ${r.skipped.olderThanWindow} synced before the window`)
-  console.log(`  Leagues without cache: ${r.totalUncachedLeagues}`)
+  console.log(`  Sampled leagues without a sampled cache: ${r.totalUncachedLeagues}`)
   console.log(`  Prisma validate     : ${r.prismaValidate}`)
   console.log()
   console.log(`  SWEEP RESULT: ${r.passCount} PASS / ${r.failCount} FAIL\n`)
 
+  console.log('  Strict failures with warnings only:', r.warningOnlyCount)
   for (const league of r.results) {
     const badge = league.pass ? '✓ PASS' : '✗ FAIL'
     console.log(`  [${badge}] ${league.leagueName}`)
@@ -577,7 +607,7 @@ function printReport(report: ReturnType<typeof buildFixOrder> extends string[] ?
     console.log(`         entries   : ${league.entryCount}`)
     console.log(`         syncedAt  : ${league.cacheSyncedAt}`)
     const m = league.metrics
-    console.log(`         metrics   : dupPlayerIds=${m.duplicatePlayerIdGroups}  dupSleeperIds=${m.duplicateSleeperIdGroups}  pairCollisions=${m.knownPairCollisionViolations}  missingHeadshots=${m.missingHeadshots}  missingTeamLogos=${m.trueMissingTeamLogos}  missingProjections=${m.missingProjectionCount}  identityMissingSleeperForward=${m.identityMissingSleeperCarryForward}  rookieSignalPct=${m.rookieSignalCoveragePct}  staleRiFallbackRows=${m.staleRiSupplementalRows}`)
+    console.log(`         metrics   : dupPlayerIds=${m.duplicatePlayerIdGroups}  dupSleeperIds=${m.duplicateSleeperIdGroups}  pairCollisions=${m.knownPairCollisionViolations}  missingHeadshots=${m.missingHeadshots}  missingTeamLogos=${m.trueMissingTeamLogos}  missingProjections=${m.missingProjectionCount} unmodeled=${m.unmodeledProjectionCount} absentPins=${m.absentPins.join(",") || "none"}  identityMissingSleeperForward=${m.identityMissingSleeperCarryForward}  rookieSignalPct=${m.rookieSignalCoveragePct}  staleRiFallbackRows=${m.staleRiSupplementalRows}`)
 
     if (!league.pass || verbose) {
       for (const f of league.failures) {
