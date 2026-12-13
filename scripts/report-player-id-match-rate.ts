@@ -88,7 +88,9 @@ async function main() {
 
   // The app's modules take `globalThis.prisma` when it is set (lib/prisma.ts), so they use this client.
   ;(globalThis as { prisma?: unknown }).prisma = client
-  const { resolveRosterPlayerIdentities } = await import('@/lib/player-identity/resolveRosterPlayerIdentities')
+  // The matcher queues misses for review; this report must not write, so that is switched off here.
+  process.env.PLAYER_ID_REVIEW_QUEUE = 'off'
+  const { resolveRosterPlayerIdentities, isRegistryMatch } = await import('@/lib/player-identity/resolveRosterPlayerIdentities')
   const { rosterPlayerIds } = await import('@/lib/core-app/myRoster')
 
   const leagues = await client.league.findMany({ select: { id: true, platform: true, sport: true, season: true } })
@@ -139,9 +141,7 @@ async function main() {
       const found = await resolveRosterPlayerIdentities(platform, sport, chunk)
       for (const id of chunk) {
         const hit = found.get(id)
-        const outcome: Outcome = !hit ? 'none'
-          : (hit.position || hit.team || hit.imageUrl || hit.sleeperId || hit.rollingInsightsId || hit.cfbdId) ? 'registry'
-          : hit.name ? 'nameOnly' : 'none'
+        const outcome: Outcome = isRegistryMatch(hit) ? 'registry' : hit?.name ? 'nameOnly' : 'none'
         const slots = b.ids.get(id) ?? 0
         b.slots[outcome] += slots
         if (outcome !== 'registry') unmatched.push({ platform, sport, id, rosters: slots, outcome })
