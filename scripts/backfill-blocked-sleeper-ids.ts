@@ -29,7 +29,7 @@
 import { PrismaClient } from '@prisma/client'
 import { canonicalName, canonicalPosition, canonicalTeam } from '../lib/draft-room/player-canonical-identity'
 
-import { checkPoolPin, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
+import { checkPoolPin, duplicateSleeperTargets, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
 
 const prisma = new PrismaClient()
 
@@ -210,12 +210,7 @@ async function main(): Promise<void> {
   // ── 4. Load assigned IDs to check collision risk ─────────────────────────
   const expectedIds = blocked.map((b) => b.expectedSleeperId)
 
-  const seen = new Set<string>()
-  const duplicateTargets = new Set<string>()
-  for (const id of expectedIds) {
-    if (seen.has(id)) duplicateTargets.add(id)
-    seen.add(id)
-  }
+  const duplicateTargets = duplicateSleeperTargets(expectedIds)
 
   const alreadyAssigned = await prisma.playerIdentityMap.findMany({
     where: {

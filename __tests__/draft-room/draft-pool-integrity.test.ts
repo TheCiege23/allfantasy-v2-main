@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { checkPoolPin, projectionGaps, uniqueSleeperLinks } from '@/lib/draft-room/draftPoolIntegrity'
+import { checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '@/lib/draft-room/draftPoolIntegrity'
 
 describe('draft pool integrity', () => {
   const check = (rows: Array<{ name: string; sleeperId: string | null }>) =>
@@ -18,6 +18,11 @@ describe('draft pool integrity', () => {
     const rows = ['FB', 'db', 'LB', 'WR', '', 'QB'].map(position => ({ position, fantasyPointsPerGame: null }))
     expect(projectionGaps([...rows, { position: 'RB', fantasyPointsPerGame: 0 }]))
       .toEqual({ total: 6, unsupported: 3, unexpected: 3 })
+  })
+  it('blocks every claimant to a shared ID, including the first', () => {
+    const ids = ['123', '456', '123', '123']
+    const blocked = duplicateSleeperTargets(ids)
+    expect(ids.filter(id => !blocked.has(id))).toEqual(['456'])
   })
   it('quarantines ambiguous keys and IDs in either order, preserving exact duplicates', () => {
     const pairs: Array<[string, string]> = [
