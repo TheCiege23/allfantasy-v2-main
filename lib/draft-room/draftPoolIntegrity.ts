@@ -20,6 +20,17 @@ export function projectionGaps(rows: Array<{ position: string; fantasyPointsPerG
   return { total: missing.length, unsupported: unsupported.length, unexpected: missing.length - unsupported.length }
 }
 
+/** Every matching target is blocked if more than one row would claim the same ID. */
+export function duplicateSleeperTargets(ids: string[]) {
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const id of ids) {
+    if (seen.has(id)) duplicates.add(id)
+    seen.add(id)
+  }
+  return duplicates
+}
+
 // Never let input order resolve a many-to-one or one-to-many identity match.
 export function uniqueSleeperLinks(pairs: Array<[string, string]>) {
   const byKey = new Map<string, string>()

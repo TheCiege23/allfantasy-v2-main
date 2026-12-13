@@ -21,7 +21,7 @@ import { PrismaClient } from '@prisma/client'
 import { canonicalName, canonicalPosition, canonicalTeam } from '../lib/draft-room/player-canonical-identity'
 import { defaultNflPlayerStatsSeason } from '../lib/draft/analytics/nfl-rolling-insights-draft-analytics'
 
-import { checkPoolPin, projectionGaps, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
+import { checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
 
 const prisma = new PrismaClient()
 
@@ -406,19 +406,28 @@ async function evaluateLeague(
   if (conflicts.size) failures.push({ check: 'ambiguous_sleeper_links', severity: 'error',
     classification: 'needs_manual_review', detail: conflicts.size + ' ambiguous cache identities' })
 
-  const identityMissingSleeperCarryForward = identityMissingRows.filter((r) => {
-    const key = `${canonicalName(r.canonicalName)}|${canonicalPosition(r.position)}|${canonicalTeam(r.currentTeam)}`
-    return cacheSleeperByKey.has(key)
-  }).length
-
-  if (identityMissingSleeperCarryForward > 0) {
-    failures.push({
-      check: 'identity_missing_sleeper_carry_forward',
-      severity: 'warning',
-      classification: 'backfill_resolvable',
-      detail: `${identityMissingSleeperCarryForward} rows — run: npm run draft-pool:backfill-blocked-sleeper-ids -- --leagueId=<id> --json`,
+  const candidates = identityMissingRows.flatMap(r => {
+    const key = [canonicalName(r.canonicalName), canonicalPosition(r.position), canonicalTeam(r.currentTeam)].join('|')
+    const id = cacheSleeperByKey.get(key)
+    return id ? [id] : []
+  })
+  const blocked = duplicateSleeperTargets(candidates)
+  if (candidates.length) {
+    const assigned = await prisma.playerIdentityMap.findMany({
+      where: { sleeperId: { in: [...new Set(candidates)] } }, select: { sleeperId: true },
     })
+    for (const row of assigned) if (row.sleeperId) blocked.add(row.sleeperId)
   }
+  const identityMissingSleeperCarryForward = candidates.length
+  const safeCandidates = candidates.filter(id => !blocked.has(id) && isValidSleeperId(id)).length
+  if (safeCandidates < candidates.length) failures.push({
+    check: 'identity_sleeper_assignment_conflict', severity: 'warning', classification: 'needs_manual_review',
+    detail: (candidates.length - safeCandidates) + ' targets have assigned, shared or invalid IDs. Review the identity records.',
+  })
+  if (safeCandidates) failures.push({
+    check: 'identity_missing_sleeper_carry_forward', severity: 'warning', classification: 'backfill_resolvable',
+    detail: safeCandidates + ' candidates. Dry-run npm run draft-pool:backfill-blocked-sleeper-ids -- --leagueId=' + leagueId + ' --json',
+  })
 
   const metrics: LeagueMetrics = {
     entryCount: cacheEntryCount,
