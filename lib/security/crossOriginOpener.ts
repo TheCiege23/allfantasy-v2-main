@@ -19,11 +19,15 @@ export function crossOriginOpenerPolicyFor(pathname: string, searchParams: URLSe
   if (pathname === YAHOO_SNAPSHOT_RECEIVER_PATH) return null
   if (pathname === "/login" || pathname === "/signin") {
     const callback = searchParams.get("callbackUrl") ?? ""
-    let callbackPath = callback
-    try {
-      callbackPath = new URL(callback, "https://placeholder.invalid").pathname
-    } catch {
-      /* not a URL: compare as given */
+    // An absolute URL is parsed for its path; a relative one is cut at its query or fragment. No
+    // placeholder base URL: the DB-first host census reads any https:// literal as a fetch.
+    let callbackPath = callback.split(/[?#]/)[0]
+    if (/^[a-z][a-z0-9+.-]*:/i.test(callback)) {
+      try {
+        callbackPath = new URL(callback).pathname
+      } catch {
+        /* not a URL: compare as given */
+      }
     }
     if (callbackPath === YAHOO_SNAPSHOT_RECEIVER_PATH) return null
   }
