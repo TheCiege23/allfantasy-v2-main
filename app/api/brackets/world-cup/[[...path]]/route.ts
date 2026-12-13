@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { randomInt } from "node:crypto"
 import { z } from "zod"
 import { isAuthorizedRequest } from "@/lib/adminAuth"
 import { prisma } from "@/lib/prisma"
@@ -879,7 +880,9 @@ async function adminChallengeAction(request: Request) {
       return NextResponse.json({ ok: true, action })
     }
     case "regenerate_invite": {
-      const newCode = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6)
+      // The invite code admits whoever holds it: 12 characters from the CSPRNG, not Math.random (§7.9).
+      const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+      const newCode = Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join("")
       await db.worldCupBracketChallenge.update({ where: { id: challengeId }, data: { inviteCode: newCode } })
       return NextResponse.json({ ok: true, action, inviteCode: newCode })
     }
