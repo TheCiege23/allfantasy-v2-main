@@ -414,7 +414,7 @@ async function evaluateLeague(
   const blocked = duplicateSleeperTargets(candidates)
   if (candidates.length) {
     const assigned = await prisma.playerIdentityMap.findMany({
-      where: { sleeperId: { in: [...new Set(candidates)] } }, select: { sleeperId: true },
+      where: { sport: 'NFL', sleeperId: { in: [...new Set(candidates)] } }, select: { sleeperId: true },
     })
     for (const row of assigned) if (row.sleeperId) blocked.add(row.sleeperId)
   }
