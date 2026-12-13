@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { ScrollableTabs } from '../ScrollableTabs'
 import { useEffect, useRef } from 'react'
 
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -32,22 +33,24 @@ export function HomeSportTabs({ sports, active, leagueId = null }: { sports: rea
   }, [active])
   if (tabs.length === 0) return null
   return (
-    <nav ref={rowRef} className="af-pg-chips af-pf-home-sports" data-scroll="phone" aria-label={t.sportLabel}>
-      {tabs.map((tab) => (
-        <Link
-          key={tab.id}
-          href={tab.href}
-          className="af-pg-chip"
-          aria-current={tab.active ? 'page' : undefined}
-          data-active={tab.active ? 'true' : undefined}
-          data-testid={`pf-home-sport-${tab.id}`}
-          scroll={false}
-        >
-          {tab.sport === null ? t.allSports : tab.sport === 'SOCCER' ? t.soccer : tab.sport}
-          <span className="af-pg-chip-n af-num">{tab.leagues}</span>
-        </Link>
-      ))}
-    </nav>
+    <ScrollableTabs>
+      <nav ref={rowRef} className="af-pg-chips af-pf-home-sports" data-scroll="phone" aria-label={t.sportLabel}>
+        {tabs.map((tab) => (
+          <Link
+            key={tab.id}
+            href={tab.href}
+            className="af-pg-chip"
+            aria-current={tab.active ? 'page' : undefined}
+            data-active={tab.active ? 'true' : undefined}
+            data-testid={`pf-home-sport-${tab.id}`}
+            scroll={false}
+          >
+            {tab.sport === null ? t.allSports : tab.sport === 'SOCCER' ? t.soccer : tab.sport}
+            <span className="af-pg-chip-n af-num">{tab.leagues}</span>
+          </Link>
+        ))}
+      </nav>
+    </ScrollableTabs>
   )
 }
 

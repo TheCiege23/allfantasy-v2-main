@@ -46,6 +46,7 @@ import type { RailGuillotineLine } from '@/lib/core-app/railGuillotineLine'
 import { saveRailScroll, useRailScrollMemory, type RailLayout } from './useRailScrollMemory'
 import { useTrayDrag } from './useTrayDrag'
 import { useOverlayContainment } from '@/components/core-app/useOverlayContainment'
+import { OptionalInfo } from './OptionalInfo'
 import { CoreWelcomeTour } from '@/components/core-app/CoreWelcomeTour'
 import { ScreenGuide } from '@/components/core-app/ScreenGuide'
 import { HowItWorks } from '@/components/core-app/HowItWorks'
@@ -1606,6 +1607,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     return () => window.removeEventListener(RAIL_CAREER_EVENT, onLines)
   }, [])
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
+  const [toolFilter, setToolFilter] = useState('')
+  useEffect(() => { if (!mobileMoreOpen) setToolFilter('') }, [mobileMoreOpen])
+  const toolTerm = toolFilter.trim().toLocaleLowerCase()
+  const toolSections = toolTerm ? moreSections.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => copy(item.label).toLocaleLowerCase().includes(toolTerm)),
+  })).filter((section) => section.items.length) : moreSections
   /* League-first reuses the More sheet (and its focus handling) for two menus: Me and Play. */
   const [mobileSheet, setMobileSheet] = useState<'me' | 'play'>('me')
   /* League-first phones fold the full-width search into an icon; this opens it. */
@@ -3201,21 +3209,23 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             (lib/playoffs/syncCfpPreview.ts). Outside that window nothing is drawn here.
           */}
           {active === 'home' && cfpSeasonLive ? (
-            <section className="af-core-bracket-promo" aria-labelledby="af-core-bracket-promo-title" data-testid="core-bracket-entry" data-promo="cfp" data-in-league={props.selectedLeagueId ? 'true' : undefined}>
-              <div className="af-core-bracket-promo-copy">
-                <p className="af-core-bracket-promo-kicker">{msg.cfpKicker}</p>
-                <h2 id="af-core-bracket-promo-title">{msg.cfpTitle}</h2>
-                <p>{msg.cfpBody}</p>
-              </div>
-              <div className="af-core-bracket-promo-actions">
-                <Link href="/brackets/cfp/preview" className="af-core-bracket-promo-button" data-testid="core-open-brackets">
-                  {msg.cfpPreview}
-                </Link>
-                <Link href="/brackets/leagues/new?sport=NCAAF&challengeType=playoff_challenge" className="af-core-bracket-promo-browse">
-                  {msg.cfpStart}
-                </Link>
-              </div>
-            </section>
+            <OptionalInfo storageKey="af-core-cfp">
+              <section className="af-core-bracket-promo" aria-labelledby="af-core-bracket-promo-title" data-testid="core-bracket-entry" data-promo="cfp" data-in-league={props.selectedLeagueId ? 'true' : undefined}>
+                <div className="af-core-bracket-promo-copy">
+                  <p className="af-core-bracket-promo-kicker">{msg.cfpKicker}</p>
+                  <h2 id="af-core-bracket-promo-title">{msg.cfpTitle}</h2>
+                  <p>{msg.cfpBody}</p>
+                </div>
+                <div className="af-core-bracket-promo-actions">
+                  <Link href="/brackets/cfp/preview" className="af-core-bracket-promo-button" data-testid="core-open-brackets">
+                    {msg.cfpPreview}
+                  </Link>
+                  <Link href="/brackets/leagues/new?sport=NCAAF&challengeType=playoff_challenge" className="af-core-bracket-promo-browse">
+                    {msg.cfpStart}
+                  </Link>
+                </div>
+              </section>
+            </OptionalInfo>
           ) : null}
         </main>
       </div>
@@ -3439,7 +3449,20 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   </ScopeResetLink>
                 ) : null}
               </div>
-              {moreSections.map((section) => (
+              {moreSections.length > 1 && (
+                <input
+                  className="af-tool-filter"
+                  type="search"
+                  aria-label={language === 'es' ? 'Filtrar herramientas' : 'Filter tools'}
+                  placeholder={language === 'es' ? 'Buscar herramienta' : 'Find a tool'}
+                  value={toolFilter}
+                  onChange={(e) => setToolFilter(e.target.value)}
+                />
+              )}
+              {toolTerm && !toolSections.length && (
+                <p role="status">{language === 'es' ? 'No hay coincidencias' : 'No matching tools'}</p>
+              )}
+              {toolSections.map((section) => (
                 <div className="af-mobile-more-group" key={section.id}>
                   {section.heading ? <span className="af-label">{copy(section.heading)}</span> : null}
                   {section.items.map((item) => (

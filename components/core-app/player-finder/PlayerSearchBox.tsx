@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import Link from 'next/link'
+import { CoreNavIcon } from '../CoreNavIcon'
+import './af-search-focus.css'
 import { playerRef } from '@/lib/core-app/playerRef'
 import { normalizePosition } from '@/lib/core-app/positionNormalization'
 import { suggestionChip, suggestionFact, suggestionTone, type SuggestionFact } from '@/lib/core-app/suggestionChip'
@@ -141,6 +143,14 @@ export function PlayerSearchBox({
   const leagueParam = selectedLeagueId ? `&league=${encodeURIComponent(selectedLeagueId)}` : ''
 
   const term = value.trim()
+  const focused = useRef(false)
+  useEffect(() => {
+    setValue(compare ? '' : query)
+    setTyped(false)
+    setHits([])
+    setOpen(false)
+    setActive(-1)
+  }, [query, compare, compareWith, selectedLeagueId])
 
   useEffect(() => {
     if (!typed) return
@@ -154,16 +164,21 @@ export function PlayerSearchBox({
     const cached = cache.current.get(cacheKey)
     if (cached) {
       setHits(cached)
-      setOpen(cached.length > 0)
+      setOpen(cached.length > 0 && focused.current)
       setActive(-1)
       return
     }
+    // Never leave the previous player's link selectable during a new lookup.
+    setHits([])
+    setOpen(false)
+    setActive(-1)
     if (Date.now() < cooldownUntil.current) return
 
     const ctl = new AbortController()
     const t = setTimeout(async () => {
       try {
         const res = await fetch(`/api/core/players/suggest?q=${encodeURIComponent(term)}&limit=${LIMIT}${sport ? `&sport=${sport}` : ''}`, { signal: ctl.signal })
+        if (ctl.signal.aborted) return
         if (res.status === 429) {
           const retry = Number.parseInt(res.headers.get('Retry-After') ?? '', 10)
           cooldownUntil.current = Date.now() + (Number.isFinite(retry) ? retry : 30) * 1000
@@ -173,10 +188,11 @@ export function PlayerSearchBox({
         }
         if (!res.ok) return
         const data = (await res.json()) as unknown
+        if (ctl.signal.aborted) return
         const rows = dedupe(Array.isArray(data) ? (data as SearchHit[]) : [])
         cache.current.set(cacheKey, rows)
         setHits(rows)
-        setOpen(rows.length > 0)
+        setOpen(rows.length > 0 && focused.current)
         setActive(-1)
       } catch {
         // Aborted by the next keystroke, or offline: the form still works.
@@ -194,6 +210,10 @@ export function PlayerSearchBox({
   )
   // Two boxes can share a screen (the search rail and the compare card); their listboxes must not share an id.
   const listId = compare ? 'af-pf-suggest-vs' : 'af-pf-suggest'
+
+  useEffect(() => {
+    if (open && active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, active, listId])
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (!open || hits.length === 0) return
@@ -245,19 +265,28 @@ export function PlayerSearchBox({
       <div className="af-pf-search-field">
         <label className="af-search af-pf-search">
           <span className="af-search-icon" aria-hidden>
-            {compare ? '⇄' : '○'}
+            {compare ? '⇄' : <CoreNavIcon navKey="players" size={18} />}
           </span>
           <input
+            type="search"
+            enterKeyHint={compare ? 'next' : 'search'}
             className="af-search-input"
             name={compare ? 'vsq' : 'q'}
             value={value}
             onChange={(e) => {
+              focused.current = true
               setTyped(true)
               setValue(e.target.value)
             }}
             onKeyDown={onKeyDown}
-            onFocus={() => hits.length > 0 && setOpen(true)}
-            onBlur={() => setTimeout(() => setOpen(false), 120)}
+            onFocus={() => {
+              focused.current = true
+              if (hits.length) setOpen(true)
+            }}
+            onBlur={() => {
+              focused.current = false
+              setTimeout(() => { if (!focused.current) setOpen(false) }, 120)
+            }}
             placeholder={label}
             aria-label={label}
             autoComplete="off"

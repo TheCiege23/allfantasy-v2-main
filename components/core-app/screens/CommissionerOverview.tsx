@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import '../af-commissioner-focus.css'
 import '@/components/core-app/af-format-hubs.css'
 import '@/components/core-app/hubs/af-commissioner-guide.css'
 import type { CommissionerOverviewData, OverviewLeagueCard } from '@/lib/core-app/commissionerOverview'
@@ -161,8 +162,7 @@ export function CommissionerOverview({ data }: { data: CommissionerOverviewData 
           {/* The to-do list first: one row per thing, the league, and the button that does it. */}
           <OverviewQueue rows={data.queue} title="Your to-do list" />
 
-          {/* After the chores, not before them: the Clubhouse is an extra, never the headline. */}
-          <ClubhousePromoCard variant="commish" className="afh-panel" />
+
 
           {/*
             Quiet managers in season, with a message to copy for each. Folded (2026-11-23): the to-do list
@@ -220,6 +220,7 @@ export function CommissionerOverview({ data }: { data: CommissionerOverviewData 
           <details className="cmg-more" data-testid="commissioner-more">
             <summary>More tools</summary>
             <div className="cmg-more-body">
+              <ClubhousePromoCard variant="commish" className="afh-panel" />
               {canSend ? (
                 <section className="afh-panel" aria-label="Broadcast">
                   <HubBroadcast label="Message every league you run" leagueIds={data.broadcastLeagueIds} />

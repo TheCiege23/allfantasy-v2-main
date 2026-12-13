@@ -1,0 +1,57 @@
+/* Use the same low-contrast surfaces and accent as the manager workspace. */
+.afh--guide .afh-card, .af-ch .af-ch-grp {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(12px, 2vw, 20px);
+  min-width: 0;
+}
+.afh--guide .afh-card .afh-card-actions { gap: 6px 14px; flex-wrap: wrap; }
+.afh--guide .afh-card-actions a { display: inline-flex; align-items: center; min-height: 44px; }
+.afh--guide .afh-card-actions .afh-card-commissioner {
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+.af-commish-sections {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scroll-snap-type: none;
+  scroll-padding-inline: 6px;
+  scrollbar-width: thin;
+  padding: 4px;
+  border-block: 1px solid var(--line);
+}
+.af-commish-sections a {
+  scroll-snap-align: start;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--text2);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.af-commish-sections a:is(:hover,:focus-visible) { background: var(--accent-soft); color: var(--accent); }
+.af-ch .af-ch-grp .af-ch-group { margin-top: 0; scroll-margin-block-start: 128px; }
+.af-ch .af-ch-group:target { color: var(--accent); }
+.af-ch .af-ch-grp .af-ch-fold-summary { min-height: 48px; }
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) {
+    .afh--guide .afh-grid .afh-card, .af-ch .af-ch-grp > .af-ch-group {
+      animation: af-commissioner-entry linear both;
+      animation-timeline: view(block);
+      animation-range: entry 0% entry 80%;
+    }
+    @keyframes af-commissioner-entry {
+      from { translate: 0 6px; opacity: .86; }
+      to { translate: 0 0; opacity: 1; }
+    }
+  }
+}

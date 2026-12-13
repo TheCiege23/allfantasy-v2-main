@@ -1,0 +1,45 @@
+.af-scroll-tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.af-core .af-scroll-tabs > :first-child {
+  display: flex;
+  flex-wrap: nowrap;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  scroll-padding-inline: 4px;
+  scroll-behavior: auto;
+}
+.af-core .af-scroll-tabs > :first-child > * { flex-shrink: 0; }
+.af-core .af-scroll-tabs > :first-child::-webkit-scrollbar { display: none; }
+.af-scroll-tabs > button {
+  grid-row: 1;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 24px;
+}
+.af-scroll-tabs:not([data-overflow]) > button { display: none; }
+.af-scroll-tabs[data-overflow] { grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 4px; }
+.af-scroll-tabs[data-overflow] > :first-child { grid-column: 2; grid-row: 1; }
+.af-scroll-tabs > .af-strip-before { grid-column: 1; }
+.af-scroll-tabs > .af-strip-after { grid-column: 3; }
+.af-scroll-tabs > button:disabled { color: var(--muted); cursor: default; background: transparent; }
+.af-core .af-scroll-tabs .af-pf-home-sports { margin: 0; }
+.af-core .af-scroll-tabs .af-pf-home-sports .af-pg-chip,
+.af-core .af-scroll-tabs .afh-switch a { min-height: 44px; font-size: 14px; }
+.af-core .af-scroll-tabs .afh-switch a:not([aria-current]) { color: var(--text2); }
+.af-scroll-tabs > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

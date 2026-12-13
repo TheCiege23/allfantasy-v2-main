@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { ScrollableTabs } from '../ScrollableTabs'
 import type { HubFormat } from '@/lib/core-app/formatHubs'
 import { hubCopy, hubTab } from '@/lib/core-app/formatHubCopy'
 
@@ -36,26 +37,28 @@ export function HubSwitcher({
   language?: string
 }) {
   return (
-    <nav className="afh-switch" aria-label={hubCopy('Commissioner hubs', language)}>
-      <Link href="/core/commissioner" aria-current={current === 'all' ? 'page' : undefined}>
-        {hubCopy('All leagues', language)}{runCount != null && runCount > 0 ? ` · ${runCount}` : ''}
-      </Link>
-      {ORDER.map((f) => (
-        <Link
-          key={f}
-          href={`/core/hubs/${f}`}
-          aria-current={f === current ? 'page' : undefined}
-          /*
-           * A format the reader is in no league of. On a phone these pills were two rows of dead
-           * ends above the hub, so the phone hides them (af-format-hubs.css); desktop keeps the
-           * full row, where it is how someone discovers a format. The open hub is never hidden.
-           */
-          data-empty={counts[f] > 0 || f === current ? undefined : 'true'}
-        >
-          {hubTab(f, HUB_TABS[f], language)}
-          {counts[f] > 0 && f !== current ? ` · ${counts[f]}` : ''}
+    <ScrollableTabs>
+      <nav className="afh-switch" aria-label={hubCopy('Commissioner hubs', language)}>
+        <Link href="/core/commissioner" aria-current={current === 'all' ? 'page' : undefined}>
+          {hubCopy('All leagues', language)}{runCount != null && runCount > 0 ? ` · ${runCount}` : ''}
         </Link>
-      ))}
-    </nav>
+        {ORDER.map((f) => (
+          <Link
+            key={f}
+            href={`/core/hubs/${f}`}
+            aria-current={f === current ? 'page' : undefined}
+            /*
+             * A format the reader is in no league of. On a phone these pills were two rows of dead
+             * ends above the hub, so the phone hides them (af-format-hubs.css); desktop keeps the
+             * full row, where it is how someone discovers a format. The open hub is never hidden.
+             */
+            data-empty={counts[f] > 0 || f === current ? undefined : 'true'}
+          >
+            {hubTab(f, HUB_TABS[f], language)}
+            {counts[f] > 0 && f !== current ? ` · ${counts[f]}` : ''}
+          </Link>
+        ))}
+      </nav>
+    </ScrollableTabs>
   )
 }

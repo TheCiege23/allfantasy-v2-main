@@ -3,6 +3,8 @@
 import '@/components/core-app/home/af-core-overview.css'
 
 import Link from 'next/link'
+import { ScrollableTabs } from '../ScrollableTabs'
+import { CoreNavIcon } from '../CoreNavIcon'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
@@ -146,7 +148,7 @@ export function MyLeaguesV4({
       if (!q && hiddenSet.has(l.id)) return false
       if (platform !== 'all' && String(l.platform).toLowerCase() !== platform) return false
       if (sport !== undefined && leagueSportKey(l.sport) !== sport) return false
-      if (q && ![l.name, l.hub?.name, ...(l.hub?.members.map((m) => m.name) ?? [])].filter(Boolean).join(' ').toLowerCase().includes(q)) return false
+      if (q && ![l.name, l.sport, platformLabel(l.platform), l.hub?.name, ...(l.hub?.members.map((m) => m.name) ?? [])].filter(Boolean).join(' ').toLowerCase().includes(q)) return false
       if (chip === 'needs' && l.tier !== 'needs') return false
       if (chip === 'playing' && l.tier !== 'playing') return false
       if (chip === 'quiet' && l.tier !== 'quiet') return false
@@ -173,13 +175,13 @@ export function MyLeaguesV4({
   /* History is only searched when the "+ history" toggle is on — the handoff's
      "543 past seasons searchable via + history". */
   const filteredHistory = useMemo(() => {
-    if (!showHistory) return []
+    if (!showHistory || chip === 'commissioner') return []
     return history.filter((h) => {
       if (platform !== 'all' && h.platform !== platform) return false
       if (q && !h.name.toLowerCase().includes(q)) return false
       return true
     })
-  }, [history, showHistory, platform, q])
+  }, [history, showHistory, platform, q, chip])
 
   const tiers: MyLeaguesTier[] = ['needs', 'playing', 'predraft', 'quiet']
   /*
@@ -310,47 +312,57 @@ export function MyLeaguesV4({
       <div className="af-ml-controls af-mlg-controls">
         <label className="af-ml-search">
           <span className="af-ml-search-icon" aria-hidden>
-            ⌕
+            <CoreNavIcon navKey="players" size={18} />
           </span>
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              showHistory
-                ? `Search ${counts.all} leagues and past seasons`
-                : `Search ${counts.live} live leagues`
-            }
+            placeholder={language === 'es'
+              ? (showHistory ? 'Ligas y temporadas anteriores' : 'Liga, deporte o plataforma')
+              : (showHistory ? `Search ${counts.all} leagues and past seasons` : 'League, sport or platform')}
             aria-label={copy('Search leagues')}
             className="af-ml-search-input"
           />
         </label>
       </div>
 
-      {sportTabs.length > 1 ? (
-        <div className="af-ml-chips af-ml-sports" role="group" aria-label={copy('Filter by sport')}>
-          <button
-            type="button"
-            className="af-ml-chip"
-            data-on={sport === undefined}
-            onClick={() => setSport(undefined)}
-            aria-pressed={sport === undefined}
-          >
-            {copy('All sports')}
+      {counts.commissioner > 0 && counts.live > counts.commissioner && (
+        <div className="af-ml-scope" role="group" aria-label={copy('My leagues')}>
+          <button type="button" aria-pressed={chip !== 'commissioner'} onClick={() => setChip(null)}>
+            {copy('All leagues')}
           </button>
-          {sportTabs.map((s) => (
+          <button type="button" aria-pressed={chip === 'commissioner'} onClick={() => setChip('commissioner')}>
+            {language === 'es' ? 'Ligas que administro' : 'Leagues I run'}
+          </button>
+        </div>
+      )}
+      {sportTabs.length > 1 ? (
+        <ScrollableTabs>
+          <div className="af-ml-chips af-ml-sports" role="group" aria-label={copy('Filter by sport')}>
             <button
-              key={s.key ?? 'other'}
               type="button"
               className="af-ml-chip"
-              data-on={sport === s.key}
-              onClick={() => setSport((cur) => (cur === s.key ? undefined : s.key))}
-              aria-pressed={sport === s.key}
+              data-on={sport === undefined}
+              onClick={() => setSport(undefined)}
+              aria-pressed={sport === undefined}
             >
-              {leagueSportLabel(s.key)} <span className="af-ml-chip-n af-num">{s.count}</span>
+              {copy('All sports')}
             </button>
-          ))}
-        </div>
+            {sportTabs.map((s) => (
+              <button
+                key={s.key ?? 'other'}
+                type="button"
+                className="af-ml-chip"
+                data-on={sport === s.key}
+                onClick={() => setSport((cur) => (cur === s.key ? undefined : s.key))}
+                aria-pressed={sport === s.key}
+              >
+                {leagueSportLabel(s.key)} <span className="af-ml-chip-n af-num">{s.count}</span>
+              </button>
+            ))}
+          </div>
+        </ScrollableTabs>
       ) : null}
 
       <details className="af-mlg-filters" data-testid="my-leagues-filters">
@@ -405,7 +417,7 @@ export function MyLeaguesV4({
           </div>
           {/* Filter chips — counts are the whole account, so they stay stable as you filter. */}
           <div className="af-ml-chips">
-            {CHIPS.map((c) => (
+            {CHIPS.filter((c) => c.count > 0 && !(c.key === 'commissioner' && counts.live > counts.commissioner)).map((c) => (
               <button
                 key={c.key}
                 type="button"
@@ -535,7 +547,7 @@ export function MyLeaguesV4({
               <h2>
                 {title} <span className="af-num">{all.reduce((n, l) => n + 1 + (islandsOf.get(l.id)?.length ?? 0), 0)}</span>
               </h2>
-              <p className="af-mlr-blurb">{blurb}</p>
+              <span className="sr-only">{blurb}</span>
             </div>
             <LeagueRows leagues={all} islandsOf={islandsOf} />
           </section>

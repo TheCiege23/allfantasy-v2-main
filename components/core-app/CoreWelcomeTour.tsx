@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { RememberDismissal } from './OptionalInfo'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import { useEffect, useRef, useState } from 'react'
 import { useSignInPushVisible } from '@/lib/push-notifications/signInPushVisibility'
@@ -32,6 +33,7 @@ type Step = {
 export function CoreWelcomeTour({ leagueCount }: { leagueCount: number }) {
   const m = useMessages(coreWelcomeTourMessages)
   const [open, setOpen] = useState(false)
+  const [remember, setRemember] = useState(false)
   const [step, setStep] = useState(0)
   const pushVisible = useSignInPushVisible()
   const guide = useRef<HTMLElement | null>(null)
@@ -40,7 +42,7 @@ export function CoreWelcomeTour({ leagueCount }: { leagueCount: number }) {
   useEffect(() => {
     if (pushVisible) { deferred.current = true; return }
     if (open && turn && deferred.current) {
-      guide.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+      guide.current?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
       guide.current?.focus({ preventScroll: true })
       deferred.current = false
     }
@@ -89,6 +91,11 @@ export function CoreWelcomeTour({ leagueCount }: { leagueCount: number }) {
   if (!turn || pushVisible) return null
   const current = steps[step]
 
+  function close() {
+    if (remember) finish()
+    else setOpen(false)
+  }
+
   function finish() {
     try { window.localStorage.setItem(STORAGE_KEY, 'done') } catch {}
     setOpen(false)
@@ -106,12 +113,13 @@ export function CoreWelcomeTour({ leagueCount }: { leagueCount: number }) {
       >
         {steps.map((_, index) => <i key={index} data-active={index <= step} />)}
       </div>
-      <button type="button" className="af-welcome-close" aria-label={m.dismiss} onClick={finish}>×</button>
+      <button type="button" className="af-welcome-close" aria-label={m.dismiss} onClick={close}>×</button>
       <span className="af-welcome-kicker">{current.kicker}</span>
       <h2 id="af-welcome-title">{current.title}</h2>
       <p>{current.body}</p>
       <div className="af-welcome-actions">
-        <button type="button" onClick={finish}>{m.closeGuide}</button>
+        <RememberDismissal checked={remember} change={setRemember} />
+        <button type="button" onClick={close}>{m.closeGuide}</button>
         {current.action ? <Link href={current.action.href} onClick={finish}>{current.action.label}</Link> : null}
         {step > 0 ? <button type="button" onClick={() => setStep((value) => value - 1)}>{m.back}</button> : null}
         {step < steps.length - 1 ? (

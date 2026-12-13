@@ -71,6 +71,18 @@ afterEach(() => {
 })
 
 describe('PlayerSearchBox', () => {
+  it('removes the previous result immediately while a new name is being entered', async () => {
+    fetchMock.mockResolvedValueOnce(ok([KINCAID]))
+    render(<PlayerSearchBox query="" selectedLeagueId={null} signedIn />)
+    await typeAndSettle('kin')
+    expect(screen.getByRole('listbox')).toHaveTextContent('Dalton Kincaid')
+    const box = screen.getByRole('combobox', { name: 'Search a player or team' })
+    fireEvent.keyDown(box, { key: 'ArrowDown' })
+    fireEvent.change(box, { target: { value: 'Allen' } })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(box.getAttribute('aria-activedescendant')).toBeNull()
+  })
+
   it('keeps the GET form: the query input, the held league, and the Search button', () => {
     const { container } = render(<PlayerSearchBox query="Dalton Kincaid" selectedLeagueId="L-gang" signedIn />)
     const form = container.querySelector('form') as HTMLFormElement
