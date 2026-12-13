@@ -7,7 +7,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { getDevyConfig } from '../DevyLeagueConfig'
-import { markDeclaredAndDrafted } from './DevyLifecycleEngine'
+import { canTransition } from './DevyLifecycleEngine'
 import { appendDevyLifecycleEvent } from './DevyAuditLog'
 import { executePromotion } from '../promotion/DevyPromotionService'
 import { DEVY_LIFECYCLE_STATE } from '../types'
@@ -42,6 +42,40 @@ export interface AutomationSyncResult {
   processedAt: string
 }
 
+// Guard against trades and concurrent ticks between scanning the league and writing a right.
+// Missing a declaration tick is recoverable. A missing pro mapping never authorizes promotion.
+async function recordTransitions(
+  leagueId: string,
+  right: { id: string; rosterId: string; devyPlayerId: string; state: string; seasonYear: number | null },
+  steps: DevyLifecycleState[],
+  seasonYear: number,
+): Promise<number> {
+  if (!steps.length) return 0
+  return prisma.$transaction(async tx => {
+    let from = right.state as DevyLifecycleState
+    for (const to of steps) {
+      if (!canTransition(from, to)) throw new Error(`Invalid rights transition ${from} to ${to}`)
+      const expiration = to === DEVY_LIFECYCLE_STATE.RIGHTS_EXPIRED
+      const changed = await tx.devyRights.updateMany({
+        where: { id: right.id, leagueId, rosterId: right.rosterId, devyPlayerId: right.devyPlayerId,
+          state: from, seasonYear: from === right.state ? right.seasonYear : seasonYear },
+        data: expiration ? { state: to } : { state: to, seasonYear },
+      })
+      if (!changed.count) {
+        if (from !== right.state) throw new Error('Rights changed during graduation')
+        return 0
+      }
+      await appendDevyLifecycleEvent({
+        leagueId, rosterId: right.rosterId, devyPlayerId: right.devyPlayerId,
+        eventType: expiration ? 'rights_expired' : to === DEVY_LIFECYCLE_STATE.DECLARED ? 'declare_detected' : 'draft_detected',
+        payload: expiration ? { from, to, seasonYear: right.seasonYear, expiredAtSeason: seasonYear } : { from, to, seasonYear },
+      }, tx)
+      from = to
+    }
+    return 1
+  })
+}
+
 // ─── Declare status sync ─────────────────────────────────────────────────────
 
 /**
@@ -61,7 +95,7 @@ export async function syncDeclaredStatus(
       leagueId,
       state: { in: [DEVY_LIFECYCLE_STATE.NCAA_DEVY_ACTIVE, DEVY_LIFECYCLE_STATE.NCAA_DEVY_TAXI] },
     },
-    select: { id: true, devyPlayerId: true, state: true },
+    select: { id: true, devyPlayerId: true, state: true, rosterId: true, seasonYear: true },
   })
 
   if (rights.length === 0) return { count: 0, errors }
@@ -78,18 +112,7 @@ export async function syncDeclaredStatus(
   for (const r of rights) {
     if (!declaredSet.has(r.devyPlayerId)) continue
     try {
-      await prisma.devyRights.update({
-        where: { id: r.id },
-        data: { state: DEVY_LIFECYCLE_STATE.DECLARED, seasonYear },
-      })
-      await appendDevyLifecycleEvent({
-        leagueId,
-        eventType: 'declare_detected',
-        rosterId: undefined,
-        devyPlayerId: r.devyPlayerId,
-        payload: { from: r.state, to: DEVY_LIFECYCLE_STATE.DECLARED, seasonYear, automationSource: 'syncDeclaredStatus' },
-      })
-      count++
+      count += await recordTransitions(leagueId, r, [DEVY_LIFECYCLE_STATE.DECLARED], seasonYear)
     } catch (e) {
       errors.push(`Rights ${r.id}: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -99,11 +122,7 @@ export async function syncDeclaredStatus(
 
 // ─── Drafted (graduated) status sync ─────────────────────────────────────────
 
-/**
- * Scan DevyPlayer rows that have been graduated (graduatedToNFL=true or devyEligible=false for NBA)
- * and advance any DECLARED or DRAFTED_RIGHTS_HELD rights to PROMOTION_ELIGIBLE.
- * Also handles rights still in NCAA_DEVY_* states by stepping through DECLARED first.
- */
+/** Recover verified graduations through DRAFTED_RIGHTS_HELD. Pro mapping is a separate step. */
 export async function syncDraftedStatus(
   leagueId: string,
   sport: 'NFL' | 'NBA',
@@ -111,45 +130,34 @@ export async function syncDraftedStatus(
 ): Promise<{ count: number; errors: string[] }> {
   const errors: string[] = []
 
-  // Find graduated devy players for this sport
-  const where =
-    sport === 'NBA'
-      ? { devyEligible: false }
-      : { graduatedToNFL: true, draftYear: seasonYear }
-
-  const graduated = await prisma.devyPlayer.findMany({
-    where,
-    select: { id: true },
-  })
-  if (graduated.length === 0) return { count: 0, errors }
-  const graduatedIds = new Set(graduated.map((p) => p.id))
-
   // Rights in any pre-promotion state for this league
   const transitionableStates: DevyLifecycleState[] = [
     DEVY_LIFECYCLE_STATE.NCAA_DEVY_ACTIVE,
     DEVY_LIFECYCLE_STATE.NCAA_DEVY_TAXI,
     DEVY_LIFECYCLE_STATE.DECLARED,
-    DEVY_LIFECYCLE_STATE.DRAFTED_RIGHTS_HELD,
   ]
 
   const rights = await prisma.devyRights.findMany({
     where: { leagueId, state: { in: transitionableStates } },
-    select: { id: true, devyPlayerId: true, state: true, rosterId: true },
+    select: { id: true, devyPlayerId: true, state: true, rosterId: true, seasonYear: true },
   })
+  if (!rights.length) return { count: 0, errors }
+
+  const graduated = await prisma.devyPlayer.findMany({
+    where: {
+      id: { in: [...new Set(rights.map(r => r.devyPlayerId))] }, draftYear: seasonYear,
+      ...(sport === 'NBA' ? { devyEligible: false, draftStatus: 'drafted', graduatedToNFL: false } : { graduatedToNFL: true }),
+    },
+    select: { id: true },
+  })
+  const graduatedIds = new Set(graduated.map(p => p.id))
 
   let count = 0
   for (const r of rights) {
     if (!graduatedIds.has(r.devyPlayerId)) continue
     try {
-      const result = await markDeclaredAndDrafted({
-        leagueId,
-        devyPlayerId: r.devyPlayerId,
-        seasonYear,
-        proPlayerId: undefined, // mapping resolved separately via disambiguation
-        sourceConfidence: undefined,
-      })
-      count += result.updated
-      if (result.errors.length > 0) errors.push(...result.errors)
+      const { DECLARED, DRAFTED_RIGHTS_HELD } = DEVY_LIFECYCLE_STATE
+      count += await recordTransitions(leagueId, r, r.state === DECLARED ? [DRAFTED_RIGHTS_HELD] : [DECLARED, DRAFTED_RIGHTS_HELD], seasonYear)
     } catch (e) {
       errors.push(`Rights ${r.id}: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -248,24 +256,13 @@ export async function runRightsExpiration(
       state: DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE,
       seasonYear: { lte: expirationCutoffYear },
     },
-    select: { id: true, rosterId: true, devyPlayerId: true, seasonYear: true },
+    select: { id: true, rosterId: true, devyPlayerId: true, seasonYear: true, state: true },
   })
 
   let expired = 0
   for (const r of stale) {
     try {
-      await prisma.devyRights.update({
-        where: { id: r.id },
-        data: { state: DEVY_LIFECYCLE_STATE.RIGHTS_EXPIRED },
-      })
-      await appendDevyLifecycleEvent({
-        leagueId,
-        eventType: 'rights_expired',
-        rosterId: r.rosterId,
-        devyPlayerId: r.devyPlayerId,
-        payload: { seasonYear: r.seasonYear, expiredAtSeason: currentSeasonYear },
-      })
-      expired++
+      expired += await recordTransitions(leagueId, r, [DEVY_LIFECYCLE_STATE.RIGHTS_EXPIRED], currentSeasonYear)
     } catch (e) {
       errors.push(`Rights ${r.id}: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -384,10 +381,8 @@ export async function runLifecycleAutomationSync(args: {
   const allErrors: string[] = []
   const processedAt = new Date().toISOString()
 
-  const [declareResult, draftedResult] = await Promise.all([
-    syncDeclaredStatus(leagueId, seasonYear),
-    syncDraftedStatus(leagueId, sport, seasonYear),
-  ])
+  const declareResult = await syncDeclaredStatus(leagueId, seasonYear)
+  const draftedResult = await syncDraftedStatus(leagueId, sport, seasonYear)
   allErrors.push(...declareResult.errors, ...draftedResult.errors)
 
   let autoPromoted = 0

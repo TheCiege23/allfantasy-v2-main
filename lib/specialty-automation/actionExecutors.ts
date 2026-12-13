@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { PlannedAction, PlannedEvent } from '@/lib/specialty-automation/types'
 
@@ -5,10 +6,11 @@ export async function persistLeagueEvents(
   leagueId: string,
   events: PlannedEvent[],
   runId?: string,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<string[]> {
   const ids: string[] = []
   for (const e of events) {
-    const row = await prisma.leagueEvent.create({
+    const row = await db.leagueEvent.create({
       data: {
         leagueId,
         eventType: e.eventType,
@@ -30,9 +32,10 @@ export async function persistAutomationActions(
   runId: string,
   leagueId: string,
   actions: PlannedAction[],
+  db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
   if (actions.length === 0) return
-  await prisma.specialtyAutomationAction.createMany({
+  await db.specialtyAutomationAction.createMany({
     data: actions.map((a) => ({
       runId,
       leagueId,
@@ -55,8 +58,9 @@ export async function upsertPhaseState(
     pendingActionCount?: number
     metadata?: Record<string, unknown>
   },
+  db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
-  await prisma.specialtyPhaseState.upsert({
+  await db.specialtyPhaseState.upsert({
     where: { leagueId },
     create: {
       leagueId,

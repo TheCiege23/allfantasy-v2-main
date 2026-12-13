@@ -1,3 +1,4 @@
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { prisma } from '@/lib/prisma'
 import {
   buildIdempotencyKey,
@@ -25,6 +26,7 @@ export type RunSpecialtyAutomationInput = {
   trigger: AutomationTrigger
   /** Skip idempotency (commissioner force) — creates new run with unique suffix */
   force?: boolean
+  expectedConcept?: SpecialtyConceptKey
   source?: string
 }
 
@@ -38,11 +40,25 @@ export type RunSpecialtyAutomationOutput = {
 export async function runSpecialtyAutomationOrchestrator(
   input: RunSpecialtyAutomationInput,
 ): Promise<RunSpecialtyAutomationOutput> {
+  try {
+    return await runOnce(input)
+  } catch (error) {
+    if (!(error instanceof AlreadyClaimed)) throw error
+    const { id, concept } = error.row
+    return {
+      runId: id, concept: concept as SpecialtyConceptKey, duplicate: true,
+      result: { summary: 'Another request claimed this run.', actions: [], events: [], skipped: true, skipReason: 'already_running' },
+    }
+  }
+}
+
+async function runOnce(input: RunSpecialtyAutomationInput): Promise<RunSpecialtyAutomationOutput> {
   const league = await prisma.league.findUnique({
     where: { id: input.leagueId },
     select: {
       id: true,
       name: true,
+      platform: true,
       sport: true,
       season: true,
       leagueType: true,
@@ -58,6 +74,11 @@ export async function runSpecialtyAutomationOrchestrator(
   }
 
   const conceptKey = resolveSpecialtyConceptKey(league)
+
+  if (input.expectedConcept && (conceptKey !== input.expectedConcept || league.season !== input.season ||
+      league.guillotineMode || league.survivorMode || !isNativePlatform(league.platform))) {
+    throw new Error('Specialty scope changed during dispatch')
+  }
 
   let idempotencyKey = buildIdempotencyKey({
     leagueId: input.leagueId,
@@ -236,13 +257,45 @@ export async function runSpecialtyAutomationOrchestrator(
     },
   })
 
+  const claim = { id: runRow.id, status: 'running', startedAt: runRow.startedAt }
   let handlerResult: Awaited<ReturnType<typeof dispatchConceptHandler>>
   try {
     handlerResult = await dispatchConceptHandler(conceptKey, ctx)
+    // A failed event or phase write must leave the whole receipt retryable.
+    await prisma.$transaction(async tx => {
+      await tx.specialtyAutomationRun.update({
+        where: claim,
+        data: {
+          status: handlerResult.skipped ? 'skipped' : 'completed',
+          completedAt: new Date(),
+          summary: handlerResult.summary,
+          metadata: {
+            source: input.source,
+            handlerResult,
+            warnings: handlerResult.warnings,
+          } as object,
+        },
+      })
+
+      await persistAutomationActions(runRow.id, input.leagueId, handlerResult.actions, tx)
+      await persistLeagueEvents(input.leagueId, handlerResult.events, runRow.id, tx)
+
+      if (handlerResult.phaseState) {
+        // Distinct trigger keys can finish out of order. Preserve a newer crown.
+        if (conceptKey === 'king_of_the_hill') {
+          await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${input.leagueId} FOR UPDATE`
+          const previous = await tx.specialtyPhaseState.findUnique({ where: { leagueId: input.leagueId } })
+          const season = (previous?.metadata as { season?: number } | null)?.season
+          if (season != null && (season > input.season ||
+              (season === input.season && (previous?.currentWeekContext ?? 0) > (input.week ?? 0)))) return
+        }
+        await upsertPhaseState(input.leagueId, handlerResult.phaseState, tx)
+      }
+    })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     await prisma.specialtyAutomationRun.update({
-      where: { id: runRow.id },
+      where: claim,
       data: {
         status: 'failed',
         error: msg,
@@ -251,27 +304,6 @@ export async function runSpecialtyAutomationOrchestrator(
       },
     })
     throw e
-  }
-
-  await prisma.specialtyAutomationRun.update({
-    where: { id: runRow.id },
-    data: {
-      status: handlerResult.skipped ? 'skipped' : 'completed',
-      completedAt: new Date(),
-      summary: handlerResult.summary,
-      metadata: {
-        source: input.source,
-        handlerResult,
-        warnings: handlerResult.warnings,
-      } as object,
-    },
-  })
-
-  await persistAutomationActions(runRow.id, input.leagueId, handlerResult.actions)
-  await persistLeagueEvents(input.leagueId, handlerResult.events, runRow.id)
-
-  if (handlerResult.phaseState) {
-    await upsertPhaseState(input.leagueId, handlerResult.phaseState)
   }
 
   return {
@@ -293,10 +325,26 @@ type RunCreateArgs = Parameters<typeof prisma.specialtyAutomationRun.create>[0]
  * unique, so a run that was skipped or failed must be written over, not created beside.
  */
 async function openRun(existing: RunRow | null, args: RunCreateArgs): Promise<RunRow> {
+  try {
+    return await claimRun(existing, args)
+  } catch (error) {
+    // A concurrent insert won the unique key, or a retry already reopened this version.
+    if ((error as { code?: string })?.code !== (existing ? 'P2025' : 'P2002')) throw error
+    const winner = await prisma.specialtyAutomationRun.findUnique({ where: { idempotencyKey: args.data.idempotencyKey } })
+    if (!winner) throw error
+    throw new AlreadyClaimed(winner)
+  }
+}
+
+class AlreadyClaimed extends Error {
+  constructor(readonly row: RunRow) { super('Run already claimed') }
+}
+
+async function claimRun(existing: RunRow | null, args: RunCreateArgs): Promise<RunRow> {
   if (!existing) return prisma.specialtyAutomationRun.create(args)
   const data = args.data as Record<string, unknown>
   return prisma.specialtyAutomationRun.update({
-    where: { id: existing.id },
+    where: { id: existing.id, status: existing.status, startedAt: existing.startedAt },
     data: {
       status: data.status as string,
       triggerType: data.triggerType as string,

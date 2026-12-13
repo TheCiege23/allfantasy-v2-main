@@ -41,6 +41,8 @@ export type DailySimConfig = {
   /** Odd-team leagues: the leftover team plays an extra matchup instead of a bye. */
   extraMatchup?: boolean
   seed?: number
+  /** Inject one missed scoring pass, a late provider correction and a duplicate sync. */
+  replayWeek?: number
   /** The renewal modal's draft order choice (its default is `standings`); omitted sends none. */
   renewDraftOrder?: 'random' | 'standings' | 'reverse_standings'
   /** Moves the clock the engines read (`new Date()`), e.g. `vi.setSystemTime`. */
@@ -521,7 +523,32 @@ export async function runDailyRedraftFullSeason(db: InMemoryPrisma, config: Dail
     config.setNow(new Date(window.start.getTime() + 12 * 3_600_000))
     await dailyLineupMoves(week, days)
     config.setNow(new Date(window.end.getTime() + 6 * 3_600_000))
+    if (config.replayWeek === week) {
+      // The scheduled pass did not run. Catch up a day later, before sealing the week.
+      config.setNow(new Date(window.end.getTime() + 30 * 3_600_000))
+      await recalculateMatchupsForSeasonWeek(seasonId, week)
+      const before = dailyStarterPoints(week, days)
+      const day = rowsOf(db, 'PlayerDailyScore').find(r =>
+        r.week === week && rowsOf(db, 'RedraftRosterPlayer').some(p =>
+          p.playerId === r.playerId && rosterIds.includes(p.rosterId) && isScoringStarterSlot(p.slotType) &&
+          !rowsOf(db, 'RedraftDailyLineup').some(l => l.playerId === p.playerId)))
+      if (!day) throw new Error(`No starter for correction at seed ${config.seed}`)
+      const field = sport === 'NBA' ? 'pts' : ('g_sv' in day.stats ? 'g_sv' : 'g')
+      const weekly = rowsOf(db, 'PlayerWeeklyScore').find(r => r.week === week && r.playerId === day.playerId)!
+      for (const [table, row] of [[db.playerDailyScore, day], [db.playerWeeklyScore, weekly]] as const) {
+        await table.update({ where: { id: row.id }, data: { stats: { ...row.stats, [field]: (row.stats[field] ?? 0) + 3 } } })
+      }
+      const after = dailyStarterPoints(week, days)
+      if (!rosterIds.some(id => before.get(id) !== after.get(id))) throw new Error(`Correction missed starters at seed ${config.seed}`)
+      await recalculateMatchupsForSeasonWeek(seasonId, week)
+    }
     await recalculateMatchupsForSeasonWeek(seasonId, week)
+    if (config.replayWeek) {
+      const players = rowsOf(db, 'RedraftRosterPlayer').filter(p => rosterIds.includes(p.rosterId) && !p.droppedAt)
+      const managers = rowsOf(db, 'RedraftRoster').filter(r => r.seasonId === seasonId)
+      if (new Set(players.map(p => p.playerId)).size !== draftable * teamCount || players.length !== draftable * teamCount ||
+        managers.some(r => r.faabBalance !== 100)) throw new Error(`Ownership or FAAB drift in week ${week}, seed ${config.seed}`)
+    }
     const starterPoints = dailyStarterPoints(week, days)
     const advanced = await advanceNflRedraftScheduleWeek({ seasonId, action: 'advance_week', week, actorUserId: COMMISSIONER })
     if (!advanced.ok) throw new Error(`advance week ${week} refused: ${advanced.code} ${advanced.message}`)

@@ -1,5 +1,5 @@
 import { runSpecialtyAutomationOrchestrator } from '@/lib/specialty-automation/orchestrator'
-import type { AutomationTrigger } from '@/lib/specialty-automation/types'
+import type { AutomationTrigger, SpecialtyConceptKey } from '@/lib/specialty-automation/types'
 
 /**
  * Entry point for hooks (scoring worker, waiver worker, cron, commissioner).
@@ -9,6 +9,7 @@ export async function dispatchSpecialtyAutomationTrigger(input: {
   leagueId: string
   season: number
   week: number | null
+  expectedConcept?: SpecialtyConceptKey
   source?: string
   force?: boolean
 }) {
@@ -17,6 +18,7 @@ export async function dispatchSpecialtyAutomationTrigger(input: {
     season: input.season,
     week: input.week,
     trigger: input.trigger,
+    expectedConcept: input.expectedConcept,
     source: input.source,
     force: input.force,
   })
