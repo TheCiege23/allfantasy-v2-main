@@ -1,6 +1,7 @@
 import type { LeagueSport } from '@prisma/client'
 import type { PrismaClient } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { loadSpecialistPoints } from './nflSpecialistDraftProjection'
 import type { NormalizedDraftEntry, ProjectionSourceTag } from '@/lib/draft-sports-models/types'
 
 type Baseline = {
@@ -21,6 +22,8 @@ type ApplyFallbackInput = {
   sport: LeagueSport
   entries: NormalizedDraftEntry[]
   prismaClient?: PrismaClient
+  leagueSeason?: number | null
+  leagueSettings?: unknown
 }
 
 const CORE_POSITIONS = new Set(['QB', 'RB', 'WR', 'TE'])
@@ -152,6 +155,7 @@ export async function applyPositionAwareProjectionFallbacks(
       kicker_adp_binned_fallback: 0,
       rookie_adp_position_fallback: 0,
       team_def_baseline_fallback: 0,
+      sleeper_weekly_league_scored: 0,
     },
     stillMissingProjectionCount: 0,
   }
@@ -168,6 +172,21 @@ export async function applyPositionAwareProjectionFallbacks(
   const entries = input.entries
   for (const entry of entries) {
     if (hasProjection(entry)) diagnostics.realProjectionCount += 1
+  }
+
+  if (input.leagueSeason && input.leagueSettings) {
+    const scores = await loadSpecialistPoints(prismaClient, entries.filter(e => !hasProjection(e)),
+      input.leagueSeason, input.leagueSettings).catch(() => {
+        console.warn('[draft-pool] Weekly NFL specialist projections unavailable')
+        return null
+      })
+    for (const entry of entries) {
+      const points = scores?.get(entry)
+      if (points == null || hasProjection(entry)) continue
+      writeProjection(entry, points, 'sleeper_weekly_league_scored')
+      diagnostics.fallbackProjectionCount++
+      diagnostics.fallbackBySource.sleeper_weekly_league_scored++
+    }
   }
 
   const veteransByPos = new Map<string, NormalizedDraftEntry[]>()
@@ -202,7 +221,7 @@ export async function applyPositionAwareProjectionFallbacks(
       continue
     }
 
-    // Intentionally skip IDP/other positions until explicit per-position calibration exists.
+    // A missing specialist line must never receive an offensive ADP estimate.
     if (IDP_POSITIONS.has(pos)) continue
   }
 
