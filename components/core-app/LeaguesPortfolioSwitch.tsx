@@ -1,3 +1,4 @@
+import { CoreNavIcon } from './CoreNavIcon'
 import Link from 'next/link'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import '@/components/core-app/af-core-boards.css'
@@ -32,6 +33,7 @@ export function LeaguesPortfolioSwitch({ current, language }: { current: Leagues
           data-core-nav=""
           aria-current={v.key === current ? 'page' : undefined}
         >
+          <CoreNavIcon navKey={v.key === 'leagues' ? 'my-leagues' : 'portfolio'} />
           {v.label}
         </Link>
       ))}

@@ -1,5 +1,7 @@
 'use client'
 
+import '@/components/core-app/home/af-core-overview.css'
+
 import Link from 'next/link'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'

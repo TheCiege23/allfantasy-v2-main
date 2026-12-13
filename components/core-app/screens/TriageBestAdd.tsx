@@ -78,6 +78,8 @@ export function bestAddHref(baseHref: string, add: BestAdd | null, injuredId: st
 
 // One answer per (league, injured player) for a few minutes: the shell re-renders this route every
 // couple of minutes and on every return to the app, and none of that should re-price the wire.
+// The briefing and injury report may mount together for the same roster.
+const inFlight = new Map<string, Promise<BestAdd | null>>()
 const cache = new Map<string, { at: number; add: BestAdd | null }>()
 
 export function TriageFreeAgentCta({
@@ -112,16 +114,20 @@ export function TriageFreeAgentCta({
     const url =
       `/api/idp/players?view=waiver-board&limit=1&leagueId=${encodeURIComponent(leagueId)}` +
       `&unavailable=${encodeURIComponent(injuredId)}`
-    fetch(url)
-      .then((r) => (r.ok ? (r.json() as Promise<Board>) : null))
-      .then((board) => {
-        const next = bestAddFrom(board)
-        cache.set(key, { at: Date.now(), add: next })
-        if (live) setAdd(next)
-      })
-      .catch(() => {
-        /* the button stays the plain search it started as */
-      })
+    let request = inFlight.get(key)
+    if (!request) {
+      request = fetch(url)
+        .then((r) => (r.ok ? (r.json() as Promise<Board>) : null))
+        .then((board) => {
+          const next = bestAddFrom(board)
+          cache.set(key, { at: Date.now(), add: next })
+          return next
+        })
+        .catch(() => null)
+        .finally(() => inFlight.delete(key))
+      inFlight.set(key, request)
+    }
+    void request.then((next) => { if (live) setAdd(next) })
     return () => {
       live = false
     }

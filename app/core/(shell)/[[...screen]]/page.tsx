@@ -201,6 +201,7 @@ import { readPortfolioInsights, readRecordedValueDays } from '@/lib/core-app/por
 import { parseFilter, parseView, type LineupSignal } from '@/lib/core-app/portfolioView'
 import { getTodayStrip } from '@/lib/core-app/todayStrip'
 import { getPlayFeed } from '@/lib/live/playFeedPresentation'
+import { homeTitleOdds } from '@/lib/core-app/homeTitleOdds'
 import { getRecentTrades } from '@/lib/core-app/recentTrades'
 import { getCrossLeagueValueActions } from '@/lib/core-app/crossLeagueValueActions'
 import { getSinceLastVisit, snapshotStandings } from '@/lib/core-app/sinceLastVisit'
@@ -4321,6 +4322,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
          *                        loader saying which of those happened.
          */
         let tradesFailed = false
+        const offers = new Map<string, number>()
         let tradesIncomplete = false
         const trades = traceCard('trades', () =>
           tradeWeek.then((currentWeek) =>
@@ -4349,6 +4351,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
                  * 10-minute freshness rule, and recording it must never slow the home.
                  */
                 onPendingOffers: (scanned) => {
+                  for (const row of scanned) if (row.waiting > 0) offers.set(row.leagueId, row.waiting)
                   void recordPendingOffers(userId, scanned, now).catch(() => undefined)
                 },
                 // Every way this read can come back partial — see the flag above, and the loader's
@@ -4677,6 +4680,10 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
            * from the same set-based read the "since your last visit" brief diffs (one query, plus one
            * for AllFantasy-native leagues). Skipped entirely when the section is off.
            */
+          pendingOffers: trades.then(() => Array.from(offers, ([id, count]) => ({ id, count }))),
+          titleOdds: hiddenHomeSections.has('season-pulse')
+            ? Promise.resolve([])
+            : traceCard('home-title-odds', () => homeTitleOdds(userId, [...homeIds], now)).catch(() => []),
           standings: hiddenHomeSections.has('season-pulse')
             ? Promise.resolve(null)
             : traceCard('season-pulse', () =>

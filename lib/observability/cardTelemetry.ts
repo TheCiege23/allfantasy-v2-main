@@ -50,6 +50,7 @@ export type CoreCardRead =
   | 'drafts'
   | 'urgency-badges'
   | 'season-pulse'
+  | 'home-title-odds'
   | 'commish'
   | 'formats'
   | 'calendar'
