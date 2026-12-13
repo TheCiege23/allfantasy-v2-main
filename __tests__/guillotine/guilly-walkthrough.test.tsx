@@ -6,6 +6,7 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createRoot } from 'react-dom/client'
 
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>,
@@ -153,6 +154,42 @@ describe('GuillotineWalkthrough', () => {
     expect(screen.queryByTestId('guilly-walkthrough')).toBeNull()
   })
 
+  /*
+   * The dialog used to go back to card 1 in an effect that ran AFTER it was on screen. A "Next" press landing in that
+   * gap was undone (step + 1, then the late reset to 0). On a busy CI runner the Chop page test below hit exactly that
+   * and read card 1's title after clicking Next. This drives the same order on purpose: click as soon as the dialog
+   * is in the DOM, before React runs effects.
+   */
+  it('a Next press the moment the dialog appears is not undone by the opening reset', async () => {
+    const cards = buildGuillotineWalkthrough(base)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    const prior = env.IS_REACT_ACT_ENVIRONMENT
+    env.IS_REACT_ACT_ENVIRONMENT = false
+    const root = createRoot(host)
+    try {
+      const clicked = new Promise<void>((resolve) => {
+        const watch = new MutationObserver(() => {
+          const nextButton = host.querySelector('[data-testid="guilly-walkthrough-next"]')
+          if (!nextButton) return
+          watch.disconnect()
+          nextButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+          resolve()
+        })
+        watch.observe(host, { childList: true, subtree: true })
+      })
+      root.render(<GuillotineWalkthrough cards={cards} open onClose={() => {}} />)
+      await clicked
+      await new Promise((r) => setTimeout(r, 50))
+      expect(host.querySelector('[data-testid="guilly-walkthrough-title"]')?.textContent).toBe(cards[1]!.title)
+    } finally {
+      root.unmount()
+      host.remove()
+      env.IS_REACT_ACT_ENVIRONMENT = prior
+    }
+  })
+
   it('storage that throws still shows it once per page load', () => {
     const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('denied')
@@ -231,6 +268,8 @@ describe('the Chop page', () => {
       fireEvent.click(screen.getByTestId('guilly-walkthrough-open'))
     })
     expect(screen.getByTestId('guilly-walkthrough')).toBeTruthy()
+    // Reopened after reading card 2, it starts again at card 1.
+    expect(screen.getByTestId('guilly-walkthrough-title').textContent).toBe('The lowest score is chopped')
   })
 
   it('a weekly-lineup league shows no tonight card', async () => {

@@ -39,6 +39,33 @@ describe('combat and Whisperer controls', () => {
     expect(screen.getByRole('checkbox', { name: 'Played last year' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'New manager' })).not.toBeChecked()
   })
+  /* Other sports run Whisperer offers too since 2026-12-12; their draw follows the league's selection setting. */
+  it('a random-order draw says so and offers no veteran review', async () => {
+    pack = { ...base, owner: true, canStartDraw: true, veteransFirst: false, veteranSource: null, nominees: [] } as typeof base
+    render(<ZombieRoleActions leagueId="L" />)
+    expect(await screen.findByText(/one at a time, in that order\./)).toBeInTheDocument()
+    expect(screen.queryByText(/veterans first/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Review returning-manager eligibility')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start Whisperer offers' })).toBeEnabled()
+  })
+  it("states the league's own ambush count on the offer", async () => {
+    pack = { ...base, offerAmbushes: 3, workflows: [offer] } as typeof base
+    render(<ZombieRoleActions leagueId="L" />)
+    expect(await screen.findByText(/Accepting grants three seasonal ambushes\./)).toBeInTheDocument()
+  })
+  it('[control] without a count it keeps the 2025 NFL two', async () => {
+    pack.workflows = [offer]
+    render(<ZombieRoleActions leagueId="L" />)
+    expect(await screen.findByText(/Accepting grants two seasonal ambushes\./)).toBeInTheDocument()
+  })
+  it('offers the second Whisperer seat with its own title and the same choices', async () => {
+    pack = { ...base, offerAmbushes: 1, workflows: [{ ...offer, id: 'second-1', kind: 'second_offer' }] } as typeof base
+    render(<ZombieRoleActions leagueId="L" />)
+    expect(await screen.findByRole('heading', { name: 'Second Whisperer seat' })).toBeInTheDocument()
+    expect(screen.getByText(/plays with two Whisperers\. Accepting grants one seasonal ambush of your own\./)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Accept role' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeInTheDocument()
+  })
   it('says a draw goes to review only once every manager has declined', async () => {
     pack.workflows = [{ ...offer, status: 'review_required', canRespond: false, deadlineAt: null }]
     render(<ZombieRoleActions leagueId="L" />)
