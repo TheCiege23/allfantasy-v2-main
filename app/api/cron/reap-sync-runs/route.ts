@@ -9,6 +9,7 @@ import { refreshPrivateRelayRanges } from '@/lib/geo/privateRelayIngest'
 import { prisma } from '@/lib/prisma'
 import { pruneOrphanedLeagueSyncStates } from '@/lib/import-os/collector/pruneOrphanedSyncStates'
 import { reapAllAbandonedRuns, recordSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
+import { pruneSyncJobRuns } from '@/lib/production-health/pruneSyncJobRuns'
 import { runTradeAgentPass, type TradeAgentPassResult } from '@/lib/decision-os/trade/tradeAgentPass'
 import { runComprehensiveBackgroundAnalysis, type TradeLearningPassResult } from '@/lib/comprehensive-trade-learning'
 import { runTradeCalibrationPass, type TradeCalibrationPassResult } from '@/lib/trade-engine/calibrationPass'
@@ -135,6 +136,14 @@ export async function GET(request: NextRequest) {
   const syncStatePrune = await pruneOrphanedLeagueSyncStates()
   if (!syncStatePrune.ran) purgeWarnings.push(`league sync-state prune: ${syncStatePrune.reason}`)
 
+  /*
+   * Retention for this table itself (lib/production-health/pruneSyncJobRuns, approved 2026-12-12):
+   * 30 days for clean runs, 90 for failed or partial ones, never a job's newest row. 15s of the
+   * route's budget. Same contract as the purge: a warning, never a failed reap.
+   */
+  const runPrune = await pruneSyncJobRuns(prisma)
+  if (!runPrune.available && runPrune.error !== 'disabled') purgeWarnings.push(`sync_job_runs prune: ${runPrune.error ?? 'unavailable'}`)
+
   // Play refunds, consumption retries and renewals share this existing hourly slot.
   // The pass skips immediately until configured; failures remain visible in maintenance warnings.
   const playBilling = playServerConfigured()
@@ -154,7 +163,7 @@ export async function GET(request: NextRequest) {
   // cron-trade-learning rows in production, 2026-09-30: rows_written 0, metadata.rowsUpdated 500.
   await recordSyncJobRun(
     { jobName: JOB, trigger: 'cron' },
-    { rowsWritten: reaped, rowsUpdated: reaped, warnings: purgeWarnings, metadata: { cutoff, cachePurge, privateRelay, syncStatePrune } },
+    { rowsWritten: reaped, rowsUpdated: reaped, warnings: purgeWarnings, metadata: { cutoff, cachePurge, privateRelay, syncStatePrune, runPrune } },
     Date.now() - startedAt,
   )
 

@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   purgeExpiredCache: vi.fn(),
   refreshPrivateRelayRanges: vi.fn(),
   pruneOrphanedLeagueSyncStates: vi.fn(),
+  pruneSyncJobRuns: vi.fn(),
   runTradeAgentPass: vi.fn(),
 }))
 
@@ -137,6 +138,9 @@ describe('GET /api/cron/reap-sync-runs', () => {
       pruneOrphanedLeagueSyncStates: mocks.pruneOrphanedLeagueSyncStates,
     }))
     mocks.pruneOrphanedLeagueSyncStates.mockResolvedValue({ ran: true, deleted: 0, cutoff: '2026-11-28T12:00:00.000Z' })
+    // sync_job_runs retention rides here too (2026-12-12); mocked so nothing is deleted.
+    vi.doMock('@/lib/production-health/pruneSyncJobRuns', () => ({ pruneSyncJobRuns: mocks.pruneSyncJobRuns }))
+    mocks.pruneSyncJobRuns.mockResolvedValue({ available: true, deleted: 0, batches: 1, capped: false, byStatus: {} })
     // The nightly trade agent rides this route; mocked so these tests do not depend on the clock.
     vi.doMock('@/lib/decision-os/trade/tradeAgentPass', () => ({ runTradeAgentPass: mocks.runTradeAgentPass }))
     mocks.runTradeAgentPass.mockResolvedValue({ ran: false, reason: 'outside the nightly window' })
@@ -475,6 +479,31 @@ describe('GET /api/cron/reap-sync-runs', () => {
     expect(await res.json()).toMatchObject({ ok: true, reaped: 1, syncStatePrune: { ran: false } })
     const outcome = mocks.recordSyncJobRun.mock.calls[0]![1] as { warnings: string[] }
     expect(outcome.warnings).toEqual(['league sync-state prune: db gone'])
+  })
+
+  it('prunes old sync_job_runs rows, and a failed prune is a warning, not a failed reap', async () => {
+    mocks.reapAllAbandonedRuns.mockResolvedValueOnce({ available: true, reaped: 1, cutoff: '2026-09-05T11:30:00.000Z' })
+    mocks.pruneSyncJobRuns.mockResolvedValueOnce({ available: false, deleted: 0, batches: 0, capped: false, byStatus: {}, error: 'db gone' })
+    const { GET } = await import('@/app/api/cron/reap-sync-runs/route')
+
+    const res = await GET(request(CRON_SECRET))
+
+    expect(res.status).toBe(200)
+    expect(mocks.pruneSyncJobRuns).toHaveBeenCalledTimes(1)
+    const outcome = mocks.recordSyncJobRun.mock.calls[0]![1] as { warnings: string[]; metadata: Record<string, unknown> }
+    expect(outcome.warnings).toEqual(['sync_job_runs prune: db gone'])
+    expect(outcome.metadata.runPrune).toMatchObject({ available: false })
+  })
+
+  it('does not warn when the sync_job_runs prune is switched off on purpose', async () => {
+    mocks.reapAllAbandonedRuns.mockResolvedValueOnce({ available: true, reaped: 0, cutoff: '2026-09-05T11:30:00.000Z' })
+    mocks.pruneSyncJobRuns.mockResolvedValueOnce({ available: false, deleted: 0, batches: 0, capped: false, byStatus: {}, error: 'disabled' })
+    const { GET } = await import('@/app/api/cron/reap-sync-runs/route')
+
+    await GET(request(CRON_SECRET))
+
+    const outcome = mocks.recordSyncJobRun.mock.calls[0]![1] as { warnings: string[] }
+    expect(outcome.warnings).toEqual([])
   })
 
   it('does not warn when the purge is switched off on purpose', async () => {
