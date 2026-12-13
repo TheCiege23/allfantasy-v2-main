@@ -34,7 +34,7 @@ const READS = new Set([
 ])
 
 type Outcome = 'registry' | 'nameOnly' | 'none'
-type Bucket = { leagues: Set<string>; rosters: number; unreadableRosters: number; emptySlots: number; slots: Record<Outcome, number>; ids: Map<string, number> }
+type Bucket = { leagues: Set<string>; rosters: number; emptyRosters: number; unreadableRosters: number; emptySlots: number; slots: Record<Outcome, number>; ids: Map<string, number>; labels: Record<string, Record<string, unknown>> }
 
 function directUrl(): string {
   const raw = process.env.DIRECT_URL || process.env.DATABASE_URL || ''
@@ -99,7 +99,7 @@ async function main() {
   const bucket = (platform: string, sport: string) => {
     const key = `${platform}|${sport}`
     let b = buckets.get(key)
-    if (!b) buckets.set(key, (b = { leagues: new Set(), rosters: 0, unreadableRosters: 0, emptySlots: 0, slots: { registry: 0, nameOnly: 0, none: 0 }, ids: new Map() }))
+    if (!b) buckets.set(key, (b = { leagues: new Set(), rosters: 0, emptyRosters: 0, unreadableRosters: 0, emptySlots: 0, slots: { registry: 0, nameOnly: 0, none: 0 }, ids: new Map(), labels: {} }))
     return b
   }
 
@@ -122,7 +122,17 @@ async function main() {
       b.rosters += 1
       rosterCount += 1
       const ids = rosterPlayerIds(r.playerData)
-      if (ids.length === 0) b.unreadableRosters += 1
+      // A roster with an empty player list (a league before its draft) is empty, not unreadable.
+      if (ids.length === 0) {
+        if (Array.isArray(pd?.players) && pd.players.length === 0) b.emptyRosters += 1
+        else b.unreadableRosters += 1
+      }
+      const meta = pd?.player_metadata
+      if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+        for (const [id, label] of Object.entries(meta as Record<string, unknown>)) {
+          if (label && typeof label === 'object' && !Array.isArray(label)) b.labels[id] = label as Record<string, unknown>
+        }
+      }
       for (const id of ids) {
         // Sleeper marks an empty lineup slot with the id "0"; it is not a player.
         if (id === '0') { b.emptySlots += 1; continue }
@@ -138,7 +148,7 @@ async function main() {
     const ids = [...b.ids.keys()]
     for (let i = 0; i < ids.length; i += 500) {
       const chunk = ids.slice(i, i + 500)
-      const found = await resolveRosterPlayerIdentities(platform, sport, chunk)
+      const found = await resolveRosterPlayerIdentities(platform, sport, chunk, b.labels as never)
       for (const id of chunk) {
         const hit = found.get(id)
         const outcome: Outcome = isRegistryMatch(hit) ? 'registry' : hit?.name ? 'nameOnly' : 'none'
@@ -162,13 +172,13 @@ async function main() {
   const rows = [...buckets.entries()].map(([key, b]) => {
     const [platform, sport] = key.split('|')
     const total = b.slots.registry + b.slots.nameOnly + b.slots.none
-    return { platform, sport, leagues: b.leagues.size, rosters: b.rosters, unreadableRosters: b.unreadableRosters, emptySlots: b.emptySlots, slots: total, ...b.slots, matchRate: pct(b.slots.registry, total) }
+    return { platform, sport, leagues: b.leagues.size, rosters: b.rosters, emptyRosters: b.emptyRosters, unreadableRosters: b.unreadableRosters, emptySlots: b.emptySlots, slots: total, ...b.slots, matchRate: pct(b.slots.registry, total) }
   }).sort((a, b) => b.slots - a.slots)
 
   const all = rows.reduce((t, r) => ({ slots: t.slots + r.slots, registry: t.registry + r.registry, nameOnly: t.nameOnly + r.nameOnly, none: t.none + r.none }), { slots: 0, registry: 0, nameOnly: 0, none: 0 })
-  console.log('\nplatform     sport    leagues rosters unreadable  slots  matched  name-only   none   match')
+  console.log('\nplatform     sport    leagues rosters  empty unreadable  slots  matched  name-only   none   match')
   for (const r of rows) {
-    console.log(`${r.platform.padEnd(12)} ${r.sport.padEnd(8)} ${String(r.leagues).padStart(7)} ${String(r.rosters).padStart(7)} ${String(r.unreadableRosters).padStart(10)} ${String(r.slots).padStart(6)} ${String(r.registry).padStart(8)} ${String(r.nameOnly).padStart(10)} ${String(r.none).padStart(6)} ${r.matchRate.padStart(7)}`)
+    console.log(`${r.platform.padEnd(12)} ${r.sport.padEnd(8)} ${String(r.leagues).padStart(7)} ${String(r.rosters).padStart(7)} ${String(r.emptyRosters).padStart(6)} ${String(r.unreadableRosters).padStart(10)} ${String(r.slots).padStart(6)} ${String(r.registry).padStart(8)} ${String(r.nameOnly).padStart(10)} ${String(r.none).padStart(6)} ${r.matchRate.padStart(7)}`)
   }
   console.log(`\nALL: ${all.slots} rostered slots, ${all.registry} matched (${pct(all.registry, all.slots)}), ${all.nameOnly} name-only, ${all.none} none`)
 

@@ -10,6 +10,8 @@ type FleaflickerProPlayer = {
   nameFull?: string
   position?: string
   nameShort?: string
+  /** The player's NFL club (`MIN`), `FA` for a free agent. In the committed roster fixtures. */
+  proTeamAbbreviation?: string
   /**
    * Present ONLY when the request sends `external_id_type=SPORTRADAR`.
    *

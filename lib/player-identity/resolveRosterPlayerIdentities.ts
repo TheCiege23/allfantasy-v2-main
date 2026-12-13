@@ -6,6 +6,11 @@ import { crosswalkToSleeperIds } from '@/lib/core-app/rosterIdCrosswalk'
 import { lookupProviderIdentityNames } from '@/lib/core-app/providerIdentityNames'
 import { resolveNativeRosterPlayers } from './resolveNativeRosterPlayers'
 import { queueUnmatchedPlayerIds } from './playerIdReviewQueue'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { resolveNflPlayerRefs } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIdResolver'
+import { planRosterLabelResolution, type RosterPlayerLabels } from './rosterLabelResolution'
+
+export type { RosterPlayerLabel, RosterPlayerLabels } from './rosterLabelResolution'
 
 /**
  * A roster id → who it is, for ANY platform.
@@ -192,8 +197,14 @@ export async function resolveRosterPlayerIdentities(
   platform: string | null | undefined,
   sport: string | null | undefined,
   rawIds: readonly unknown[],
+  /**
+   * What the roster itself says about its players, when the caller holds it
+   * (`Roster.playerData.player_metadata`). Optional: it only helps name ids no bridge reaches.
+   */
+  labels?: RosterPlayerLabels | null,
 ): Promise<Map<string, RosterPlayerIdentity>> {
   const out = await resolveIdentities(platform, sport, rawIds)
+  await resolveFromLabels(platform, sport, cleanIds(rawIds), out, labels).catch(() => undefined)
 
   /*
    * Build plan Phase 1: an id that matched no player record goes to the review queue, so the gaps
@@ -202,7 +213,7 @@ export async function resolveRosterPlayerIdentities(
    */
   const misses = cleanIds(rawIds)
     .filter((id) => !isRegistryMatch(out.get(id)))
-    .map((id) => ({ id, name: out.get(id)?.name ?? null }))
+    .map((id) => ({ id, name: out.get(id)?.name ?? labelName(labels?.[id]) }))
   if (misses.length > 0) {
     const provider = String(platform ?? '').trim().toLowerCase()
     void Promise.resolve()
@@ -212,6 +223,12 @@ export async function resolveRosterPlayerIdentities(
   return out
 }
 
+/** A roster label's name, so a queued miss says who it is. */
+function labelName(label: { name?: string | null } | null | undefined): string | null {
+  const name = typeof label?.name === 'string' ? label.name.trim() : ''
+  return name || null
+}
+
 /**
  * Whether a result came from a player record, as opposed to the name-only fallback (a provider's
  * own name with nothing behind it). The build plan's match rate counts only these, and so does the
@@ -219,6 +236,42 @@ export async function resolveRosterPlayerIdentities(
  */
 export function isRegistryMatch(hit: RosterPlayerIdentity | null | undefined): boolean {
   return Boolean(hit && (hit.position || hit.team || hit.imageUrl || hit.sleeperId || hit.rollingInsightsId || hit.cfbdId))
+}
+
+/**
+ * The NFL ids still unmatched that the id itself, or the roster's labels, can name: team defences
+ * (one shared id, the team code), declared `sleeper:<id>`s, pasted Yahoo players, and labelled
+ * players — see `rosterLabelResolution.ts`. Fills `out` in place; never removes or downgrades a hit.
+ */
+async function resolveFromLabels(
+  platform: string | null | undefined,
+  sport: string | null | undefined,
+  ids: readonly string[],
+  out: Map<string, RosterPlayerIdentity>,
+  labels: RosterPlayerLabels | null | undefined,
+): Promise<void> {
+  if (normalizeIdentitySport(sport) !== 'NFL') return
+  const pending = ids.filter((id) => !isRegistryMatch(out.get(id)))
+  if (pending.length === 0) return
+  const { direct, refs } = planRosterLabelResolution(platform, pending, labels)
+  const linked = new Map(direct)
+  if (refs.length > 0) {
+    for (const [id, sleeperId] of await resolveNflPlayerRefs(refs)) linked.set(id, sleeperId)
+  }
+  if (linked.size === 0) return
+  const players = await resolveSleeperRosterPlayers([...new Set(linked.values())], 'NFL')
+  for (const [id, sleeperId] of linked) {
+    const hit = players.get(sleeperId)
+    if (!hit) continue
+    out.set(id, {
+      ...EMPTY,
+      name: hit.name?.trim() || out.get(id)?.name || null,
+      position: hit.position?.trim() || null,
+      team: hit.team?.trim() || null,
+      imageUrl: hit.imageUrl ?? null,
+      sleeperId,
+    })
+  }
 }
 
 async function resolveIdentities(
@@ -257,7 +310,7 @@ async function resolveIdentities(
    * that rule already lives in the native resolver. Asking it, rather than restating the split, keeps
    * one answer for "who is on this native roster".
    */
-  if (provider === 'manual') {
+  if (isNativePlatform(provider)) {
     const found = await resolveNativeRosterPlayers(ids, identitySport).catch(() => new Map())
     for (const [id, p] of found) {
       if (!p?.name) continue
