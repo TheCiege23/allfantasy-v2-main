@@ -1,0 +1,126 @@
+/*
+ * "Play in other leagues?" — the quiet import card (components/import-nudge/ImportOtherLeaguesCard.tsx).
+ * Tokens come from af-core.css, which every /core screen loads first. One @media block, at the END,
+ * so nothing above it can be swallowed into a narrower query (CLAUDE.md, the af-matchup.css note).
+ */
+
+.af-core .af-imn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.af-core .af-imn-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.af-core .af-imn-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.af-core .af-imn-text strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.af-core .af-imn-text span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* 44px target, drawn small: the card is quiet, the tap area is not. */
+.af-core .af-imn-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -10px -10px 0 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.af-core .af-imn-close:hover,
+.af-core .af-imn-close:focus-visible {
+  color: var(--text);
+}
+
+.af-core .af-imn-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.af-core .af-imn-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.af-core .af-imn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  /* A quiet card: on a wide screen the field does not stretch across the whole page. */
+  max-width: 560px;
+}
+
+/* 16px text: iOS Safari zooms the page into any smaller input on focus. */
+.af-core .af-imn-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface2);
+  color: var(--text);
+  font-size: 16px;
+}
+
+.af-core .af-imn-input::placeholder {
+  color: var(--muted);
+}
+
+/* Two classes deep on purpose: narrow-screen `.af-core .af-btn` rules elsewhere set 36px and won the tie. */
+.af-core .af-imn .af-imn-go {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
+.af-core .af-imn-other {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.af-core .af-imn-other:hover,
+.af-core .af-imn-other:focus-visible {
+  text-decoration: underline;
+}
+
+/* Narrow phones and folded covers: the button takes the full row under the field. */
+@media (max-width: 360px) {
+  .af-core .af-imn .af-imn-go {
+    flex: 1 1 100%;
+  }
+}

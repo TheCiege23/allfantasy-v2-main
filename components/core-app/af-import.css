@@ -1122,6 +1122,22 @@
   color: var(--text2);
 }
 
+/* §4.4: how league data is used, one quiet line under the read-only promise. */
+.af-core .af-im-datause {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text2);
+}
+.af-core .af-im-datause a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 /* The commitment made at the moment of typing, directly under the connect action. */
 .af-core .af-im-account-note {
   display: flex;

@@ -418,6 +418,40 @@ not a recurring job. Re-check with:
 - **Not started:** 7.4 dependency updates and the xlsx replacement; 7.5 HSTS preload and the nonce
   CSP, both waiting on approval.
 
+### §4 Invites and importing
+
+- **4.1–4.3 The "Play in other leagues?" card (in PR):** `components/import-nudge/ImportOtherLeaguesCard.tsx`.
+  - It asks for a Sleeper username, with "Other platforms" as a link. The join flow is unchanged.
+  - Submitting opens `/import?provider=sleeper&username=…`, with the name filled in.
+  - **Who sees it:** a member of a league they do not own who has imported no league of their own
+    (`/api/import-nudge`).
+  - **Where:** first on the league home. After one dismissal it appears once more, under a trade grade or
+    under playoff odds (Standings, Season Outlook). The League Hub's empty state shows it until the second
+    dismissal. After two dismissals it never shows again on that device. It is always an inline card, never
+    a pop-up.
+- **4.4 How imported data is used (in PR):** the import screen's first page now says, under the read-only
+  promise: "We never use your league data to train models. To improve Chimmy we use only de-identified,
+  combined usage," linking to privacy policy §4.2. The work order asked for copy saying imported data is
+  used, anonymized, in AF's models. That contradicts §4.2, so you kept the current promise and the policy
+  is unchanged. The line repeats §4.2's own terms, and a test pins it.
+- **4.5 Invitee import rate:** `/admin/sync-capacity` shows the share of invitees who import a league of
+  their own within 7 days (`lib/import-nudge/inviteeImportRate.ts`).
+  - Baseline, last 60 days: **1 of 5 (20%)**.
+  - Card events are in analytics as `import_nudge_shown`, `import_nudge_dismissed`,
+    `import_nudge_submitted` and `import_nudge_other_platforms`, broken down by placement.
+- **4.6 Capacity dashboard:** `/admin/sync-capacity` shows leagues per platform, the share on time against
+  each tier's target and the average sync age.
+  - Tier targets: every league within 12 h; leagues opened in the last 30 minutes within 15 min.
+  - The 30-minute sync job checks the same numbers after each run. It emails the owner when on time drops
+    below 95%, at most once every 6 hours across replicas.
+  - Baseline today: **1,060 of 1,065 unique leagues (99.5%)** synced within 12 h.
+  - The plan to move to a queue-backed, horizontally scaled worker is in
+    `docs/scale/SYNC_WORKER_QUEUE_PLAN.md` (trigger: about 10,000 unique leagues).
+  - Not measured yet: the game-day tier (20 minutes around kickoffs).
+- **Checked:** screenshots of the card (league home, value moment, hub empty) and the import line at the 31
+  device sizes, light and dark (248 shots). No control under 44 px, no text under 12 px, nothing past the
+  edge, contrast 4.5:1 or better.
+
 ### §6 In-app ratings
 
 - **iOS (in PR):** a new app plugin, `AppReview` (`ios-app/ios/App/App/AppReviewPlugin.swift`, registered beside

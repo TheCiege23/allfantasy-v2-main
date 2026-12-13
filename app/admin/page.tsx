@@ -330,6 +330,13 @@ function AdminOverviewDeck({
             <span className="text-cyan-100/65">Open</span>
           </a>
           <a
+            href="/admin/sync-capacity"
+            className="flex items-center justify-between rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.08] px-4 py-3 text-sm font-bold text-cyan-100 transition hover:border-cyan-300/40"
+          >
+            <span>Sync capacity — leagues per platform, on-time share, invitee imports</span>
+            <span className="text-cyan-100/65">Open</span>
+          </a>
+          <a
             href="/admin/bootstrap"
             className="flex items-center justify-between rounded-2xl border border-amber-300/15 bg-amber-300/[0.08] px-4 py-3 text-sm font-bold text-amber-100 transition hover:border-amber-300/35"
           >

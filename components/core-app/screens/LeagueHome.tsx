@@ -50,6 +50,7 @@ import {
 import type { RailMatchup } from '@/lib/core-app/railMatchups'
 import '@/components/core-app/af-league-overview-guide.css'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
+import { ImportOtherLeaguesCard } from '@/components/import-nudge/ImportOtherLeaguesCard'
 
 /**
  * "Your season at a glance": record and rank, points for, FAAB left, trade deadline (the redesign's KPI
@@ -886,6 +887,12 @@ export function LeagueHome({
       </section>
       {/* When the draft is and what you owe — renders nothing when neither applies (components/league-home). */}
       <MemberStatusCard leagueId={league.id} />
+
+      {/*
+        "Play in other leagues?" (work order 2026-12-12 §4): a member who does not own this league and has
+        imported none of their own. Quiet and dismissible; renders nothing for anyone else (lib/import-nudge).
+      */}
+      <ImportOtherLeaguesCard placement="league_home" leagueId={league.id} />
 
       {/*
         Bring the rest of the league (2026-11-15): while teams still have no AllFantasy manager, the
