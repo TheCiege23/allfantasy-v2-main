@@ -348,7 +348,11 @@ not a recurring job. Re-check with:
   renders, and its links still count (`lib/seo/playerIndexing.ts`). The sitemap already listed only players with
   a team (3,596). A failed data read keeps the page indexable. How many no-team pages still have stats is not
   measured; stats are read per page, not stored on the player row.
-- **§5.4 League-type pages: not started.** §5.6: nothing here needs Search Console or Bing access yet; checking
+- **§5.4 League-type pages (part, in PR):** all 13 format pages now carry FAQPage structured data built from
+  the same list the page shows, and a test compares the two on the rendered HTML. Each page already had its
+  rules (from the demo league) and a link to a full sample season. **Not done:** a written example week and
+  longer rules on the page (that changes how the pages look), and pages for King of the Hill and tournament,
+  which have no page yet. §5.6: nothing here needs Search Console or Bing access yet; checking
   that Google honours the new noindex will.
 - **§7.6 Secret comparison:** `lib/security/secretCompare.ts` (`crypto.timingSafeEqual` over SHA-256
   digests, so length isn't leaked either) replaces `===` in 6 cron routes, internal GraphQL, and both

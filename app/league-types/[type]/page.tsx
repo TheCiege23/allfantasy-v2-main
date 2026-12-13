@@ -1,11 +1,12 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import LeagueTypeLanding from '@/components/seo/LeagueTypeLanding'
-import { buildSeoMeta } from '@/lib/seo'
+import { buildSeoMeta, getFAQPageSchema } from '@/lib/seo'
 import {
   LEAGUE_TYPE_SLUGS,
   getLeagueTypeCanonical,
   getLeagueTypeDemoMeta,
+  getLeagueTypeFaqs,
   getLeagueTypePage,
 } from '@/lib/seo-landing/league-type-pages'
 
@@ -45,6 +46,11 @@ export default async function LeagueTypePage({ params }: Params) {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }} />
+      {/* §5.4: the same questions the page shows, so the markup matches what a reader sees. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(getFAQPageSchema(getLeagueTypeFaqs(page))) }}
+      />
       <LeagueTypeLanding page={page} />
     </>
   )
