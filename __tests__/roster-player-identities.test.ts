@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   sleeper: vi.fn(),
   crosswalk: vi.fn(),
   providerNames: vi.fn(),
+  native: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -27,6 +28,9 @@ vi.mock('@/lib/core-app/rosterIdCrosswalk', () => ({ crosswalkToSleeperIds: mock
 vi.mock('@/lib/core-app/providerIdentityNames', () => ({
   lookupProviderIdentityNames: mocks.providerNames,
 }))
+vi.mock('@/lib/player-identity/resolveNativeRosterPlayers', () => ({
+  resolveNativeRosterPlayers: mocks.native,
+}))
 
 import {
   normalizeIdentitySport,
@@ -38,6 +42,7 @@ beforeEach(() => {
   mocks.sleeper.mockResolvedValue(new Map())
   mocks.crosswalk.mockResolvedValue(new Map())
   mocks.providerNames.mockResolvedValue(new Map())
+  mocks.native.mockResolvedValue(new Map())
 })
 
 /** Production 2026-11-20: the draft archive and matchup page showed "Jaxon Smith-njigba" and "James Cook Iii". */
@@ -204,6 +209,48 @@ describe('Crosswalked platforms', () => {
     await resolveRosterPlayerIdentities('espn', 'NFL', ['a'])
 
     expect(mocks.providerNames).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Production 2026-12-12 (scripts/report-player-id-match-rate.ts): this resolver matched 0 of 2,210
+ * rostered slots in native leagues (`platform: 'manual'`), while the trade screen named 99.5% of them
+ * through `resolveNativeRosterPlayers`. Chimmy's roster reader uses this resolver, so it saw every native
+ * roster as anonymous ids.
+ */
+describe('Native AF leagues', () => {
+  it('🛑 sends a native roster to the native resolver, never the crosswalk or the name fallback', async () => {
+    mocks.native.mockResolvedValue(new Map([
+      ['114', { name: 'Nikola Jokic', position: 'C', team: 'DEN', imageUrl: 'https://img/114.png', sport: 'NBA', sleeperId: null, rollingInsightsId: '114' }],
+    ]))
+
+    const out = await resolveRosterPlayerIdentities('manual', 'NBA', ['114', '999'])
+
+    expect(mocks.native).toHaveBeenCalledWith(['114', '999'], 'NBA')
+    expect(mocks.crosswalk).not.toHaveBeenCalled()
+    expect(mocks.providerNames).not.toHaveBeenCalled()
+    expect(out.get('114')).toEqual({
+      name: 'Nikola Jokic', position: 'C', team: 'DEN', imageUrl: 'https://img/114.png',
+      sleeperId: null, rollingInsightsId: '114', cfbdId: null,
+    })
+    expect(out.has('999')).toBe(false)
+  })
+
+  it('accepts the platform in any case and keeps the Sleeper id a native NFL roster links to', async () => {
+    mocks.native.mockResolvedValue(new Map([
+      ['4046', { name: 'Patrick Mahomes', position: 'QB', team: 'KC', imageUrl: null, sport: 'NFL', sleeperId: '4046' }],
+    ]))
+
+    const out = await resolveRosterPlayerIdentities(' Manual ', 'nfl', ['4046'])
+
+    expect(mocks.native).toHaveBeenCalledWith(['4046'], 'NFL')
+    expect(mocks.sleeper).not.toHaveBeenCalled()
+    expect(out.get('4046')).toMatchObject({ name: 'Patrick Mahomes', sleeperId: '4046', rollingInsightsId: null })
+  })
+
+  it('survives a native resolver failure with an empty map', async () => {
+    mocks.native.mockRejectedValue(new Error('db down'))
+    await expect(resolveRosterPlayerIdentities('manual', 'NBA', ['114'])).resolves.toEqual(new Map())
   })
 })
 

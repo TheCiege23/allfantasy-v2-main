@@ -184,11 +184,31 @@ describe('ensureZombieSeasonActivated', () => {
   })
 
   /*
-   * "Veteran priority" (every sport but NFL) reads `isVeteran`, which nothing set until 2026-12-12, so it was
-   * a plain random pick. Veterans are marked from the league's history first, against the season being started.
+   * The Whisperer role is OFFERED in every Zombie sport since 2026-12-12 (24 hours a manager, may decline). An NBA,
+   * NHL, MLB, college or soccer league used to have its Whisperer assigned outright here, without being asked.
    */
-  it('veteran priority marks veterans from the history before picking, on the draft season', async () => {
-    overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', leagueId: 'L1', universeId: 'U1', sport: 'NBA', status: 'setup' }))
+  it.each(['NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'])('a %s league starts Whisperer offers on the draft season and assigns nobody outright', async sport => {
+    overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', leagueId: 'L1', universeId: 'U1', sport, status: 'setup', whispererCount: 2 }))
+    const start = vi.spyOn(await import('@/lib/zombie/beta2025RoleWorkflows'), 'startBetaWhispererOffers').mockResolvedValue({ workflowId: 'offer', status: 'pending' })
+    const pick = vi.spyOn(await import('@/lib/zombie/whispererEngine'), 'selectWhisperer')
+    const second = vi.spyOn(await import('@/lib/zombie/whispererEngine'), 'selectSecondWhisperer')
+
+    const r = await ensureZombieSeasonActivated({ leagueId: 'L1', redraftSeasonId: 's1' })
+
+    expect(start).toHaveBeenCalledWith('L1', undefined, 2026)
+    expect(pick).not.toHaveBeenCalled()
+    // A second seat is offered once the first Whisperer accepts; it is never picked while the first offer is open.
+    expect(second).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ ok: true, whispererPicked: false })
+    start.mockRestore(); pick.mockRestore(); second.mockRestore()
+  })
+
+  /*
+   * Outside the Zombie sports (no offers there), "veteran priority" still marks veterans from the league's history
+   * before the pick, against the season being started.
+   */
+  it('outside the offer sports, veteran priority marks veterans from the history before picking, on the draft season', async () => {
+    overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', leagueId: 'L1', universeId: 'U1', status: 'setup' }))
     m.getZombieLeagueConfig.mockResolvedValue({ whispererSelection: 'veteran_priority' })
     const order: string[] = []
     const history = vi.spyOn(await import('@/lib/zombie/whispererVeteranHistory'), 'applyVeteranHistory')
@@ -205,7 +225,7 @@ describe('ensureZombieSeasonActivated', () => {
   })
 
   it('[control] a random pick does not touch veteran flags', async () => {
-    overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', leagueId: 'L1', universeId: null, sport: 'NBA', status: 'setup' }))
+    overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', leagueId: 'L1', universeId: null, status: 'setup' }))
     const history = vi.spyOn(await import('@/lib/zombie/whispererVeteranHistory'), 'applyVeteranHistory')
     const pick = vi.spyOn(await import('@/lib/zombie/whispererEngine'), 'selectWhisperer').mockResolvedValue({ whispererRecordId: 'w', rosterId: 'R1' })
     await ensureZombieSeasonActivated({ leagueId: 'L1', redraftSeasonId: 's1' })
@@ -263,6 +283,17 @@ describe('runWeeklyResolution — the league moves on to the next week', () => {
       expect(result.resolution).toBeTruthy()
       expect(argsOf('zombieWeeklyResolution.update').at(-1)?.data.status).toBe('complete')
       expect(leagueUpdate().data.currentWeek).toBe(4)
+    })
+  }
+
+  // An open Whisperer offer holds the week in every sport (NFL only until 2026-12-12): nobody plays it with the role unfilled.
+  for (const sport of ['NFL', 'NBA', 'SOCCER']) {
+    it(`holds a ${sport} week while a Whisperer offer is open`, async () => {
+      arrange(3)
+      overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', leagueId: 'L1', sport, season: 2026, currentWeek: 3, totalWeeks: 17, universeId: null, league: {} }))
+      overrides.set('zombieRoleWorkflow.findFirst', async () => ({ id: 'offer' }))
+      expect(await runWeeklyResolution('z1', 3)).toMatchObject({ skipped: true, reason: 'whisperer_offer_pending' })
+      expect(argsOf('zombieLeague.update')).toEqual([])
     })
   }
 
