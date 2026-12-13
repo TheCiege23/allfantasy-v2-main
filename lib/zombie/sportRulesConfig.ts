@@ -104,12 +104,13 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
   nba: {
     sport: 'nba',
     label: 'NBA',
-    // Zombie analogue of the NFL shape: 5 core positions + FLEX×4 + SUPER_FLEX.
-    positions: ['PG', 'SG', 'SF', 'PF', 'C', 'FLEX', 'FLEX', 'FLEX', 'FLEX', 'SUPER_FLEX'],
+    // The saved `zombie` roster template (lib/nba-roster/NbaRosterTemplates.ts), as for MLB and NHL below: owner's
+    // decision 2026-12-12. __tests__/zombie/zombie-roster-template-matches-defaults.test.ts keeps them equal.
+    positions: ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'C', 'UTIL', 'UTIL', 'UTIL'],
     rosterSize: 14,
-    starterCount: 10,
-    benchCount: 4,
-    irSlots: 2,
+    starterCount: 11,
+    benchCount: 3,
+    irSlots: 0,
     lineupFrequency: 'daily',
     scoringWindow: 'Daily slates; weekly aggregate determines matchup winner',
     lockRule: 'Tip-off locks per player per day',
@@ -160,13 +161,12 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
   mlb: {
     sport: 'mlb',
     label: 'MLB',
-    // Zombie analogue of NFL shape — core positionless skater group + FLEX×4 + SUPER_FLEX
-    // (FLEX = any non-pitcher; SUPER_FLEX = any player including pitcher).
-    positions: ['C', '1B', '2B', '3B', 'SS', 'FLEX', 'FLEX', 'FLEX', 'FLEX', 'SUPER_FLEX'],
-    rosterSize: 16,
-    starterCount: 10,
-    benchCount: 6,
-    irSlots: 3,
+    // The saved `zombie` roster template (lib/mlb-roster/MlbRosterTemplates.ts).
+    positions: ['C', '1B', '2B', '3B', 'SS', 'OF', 'OF', 'OF', 'OF', 'UTIL', 'SP', 'SP', 'RP', 'RP', 'P', 'P', 'P'],
+    rosterSize: 22,
+    starterCount: 17,
+    benchCount: 5,
+    irSlots: 0,
     lineupFrequency: 'daily',
     scoringWindow: 'Daily games; weekly aggregate determines matchup winner',
     lockRule: 'First pitch locks per player per day',
@@ -203,12 +203,12 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
   nhl: {
     sport: 'nhl',
     label: 'NHL',
-    // Zombie analogue: 5 core skater positions + FLEX×4 + SUPER_FLEX (SF allows G).
-    positions: ['C', 'LW', 'RW', 'D', 'D', 'FLEX', 'FLEX', 'FLEX', 'FLEX', 'SUPER_FLEX'],
-    rosterSize: 14,
-    starterCount: 10,
+    // The saved `zombie` roster template (lib/nhl-roster/NhlRosterTemplates.ts).
+    positions: ['C', 'C', 'LW', 'LW', 'RW', 'RW', 'D', 'D', 'D', 'D', 'UTIL', 'G', 'G'],
+    rosterSize: 17,
+    starterCount: 13,
     benchCount: 4,
-    irSlots: 2,
+    irSlots: 0,
     lineupFrequency: 'daily',
     scoringWindow: 'Daily games; weekly aggregate determines matchup winner',
     lockRule: 'Puck drop locks per player per day',
