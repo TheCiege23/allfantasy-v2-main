@@ -51,7 +51,8 @@ describe('recorded box-score replay uses authoritative per-sport scoring', () =>
   })
   it('uses actual canonical Zombie creation profiles, not stale rules-document roster shapes', () => {
     expect(resolveFormatRosterDefaults({ sport: 'NFL', formatId: 'zombie' }).starterSlots).toEqual({ FLEX: 4, SUPERFLEX: 1 })
-    expect(resolveFormatRosterDefaults({ sport: 'NHL', formatId: 'zombie' }).starterSlots).toEqual({ F: 2, D: 2, UTIL: 1, G: 1 })
+    // NBA, MLB and NHL Zombie are their saved roster templates since 2026-12-12; the replay models that roster.
+    expect(resolveFormatRosterDefaults({ sport: 'NHL', formatId: 'zombie' }).starterSlots).toEqual({ C: 2, LW: 2, RW: 2, D: 4, UTIL: 1, G: 2 })
   })
   it('does not use later scoring outcomes to select modeled rosters', () => {
     const data = new Map<string, ReplayPlayer>([1, 2, 3, 4].map(i => [`p${i}`, { id: `p${i}`, positions: ['QB'], periodPoints: new Map([[1, 50-i], [2, 50-i], [3, i]]), days: new Map() }]))
@@ -110,6 +111,7 @@ it('creates a five-starter NCAAB Zombie roster and validates recorded guard and 
   expect(validateRedraftLineup({
     ...args, players: [{ ...players[0], position: 'F' }, ...players.slice(1)],
   }).ok).toBe(false)
+  // NBA Zombie is its saved template (11 starters), not NCAAB's five.
   expect(resolveFormatRosterDefaults({ sport: 'NBA', formatId: 'zombie' }).starterSlots)
-    .toEqual({ PG: 1, SG: 1, SF: 1, PF: 1, C: 1 })
+    .toEqual({ PG: 1, SG: 1, G: 1, SF: 1, PF: 1, F: 1, C: 2, UTIL: 3 })
 })
