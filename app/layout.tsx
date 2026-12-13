@@ -5,17 +5,21 @@ import Script from 'next/script';
 import { cookies } from 'next/headers';
 import { getRequestNonce } from '@/lib/security/requestNonce';
 import { AppProviders } from '@/components/providers/AppProviders';
-import { SpotifyMiniPlayer } from '@/components/spotify/SpotifyMiniPlayer';
-import { FloatingMusicWidget } from '@/components/MusicWidget';
 import { DefaultJsonLd } from '@/components/seo/JsonLd';
 import { SafeGlobalChrome } from '@/components/shell/SafeGlobalChrome';
 // Draw nothing on the first paint, so they load after the page is interactive (components/shell/LazyGlobalWidgets.tsx).
-import { IosAppPushRegistrar, SignInPushSheet, AppMusicDock } from '@/components/shell/LazyGlobalWidgets';
+import {
+  IosAppPushRegistrar,
+  SignInPushSheet,
+  AppMusicDock,
+  MetaPixelPageViewTracker,
+  PartnerActivityBeacon,
+  SpotifyMiniPlayer,
+  FloatingMusicWidget,
+} from '@/components/shell/LazyGlobalWidgets';
 import { IosAppLinkHandler } from '@/components/platform/IosAppLinkHandler';
 import { AppSourceCookie } from '@/components/platform/AppSourceCookie';
 import { ChunkErrorRecovery } from '@/components/shell/ChunkErrorRecovery';
-import { MetaPixelPageViewTracker } from '@/components/meta/MetaPixelPageViewTracker';
-import { PartnerActivityBeacon } from '@/components/partner-codes/PartnerActivityBeacon';
 import { ErrorBoundaryClient } from '@/components/error-handling/ErrorBoundaryClient';
 import { PlayerComparisonUIProvider } from '@/components/player-comparison-ui';
 import { buildSeoMeta } from '@/lib/seo';
@@ -308,15 +312,22 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                     n=f.fbq=function(){n.callMethod?
                     n.callMethod.apply(n,arguments):n.queue.push(arguments)};
                     if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-                    n.queue=[];t=b.createElement(e);t.async=!0;
-                    t.onload=function(){f.__afMetaFbeventsLoaded=!0};
-                    t.onerror=function(){f.__afMetaFbeventsLoaded=!1};
-                    t.src=v;s=b.getElementsByTagName(e)[0];
-                    if (s && s.parentNode) {
-                      s.parentNode.insertBefore(t,s);
-                    } else {
-                      (b.head || b.body || b.documentElement).appendChild(t);
-                    }
+                    n.queue=[];
+                    // fbq queues every call from here on; only the library download waits for the
+                    // browser to go idle (3 s cap), off the first paint (work order 2026-12-12 §3.2).
+                    var load=function(){
+                      t=b.createElement(e);t.async=!0;
+                      t.onload=function(){f.__afMetaFbeventsLoaded=!0};
+                      t.onerror=function(){f.__afMetaFbeventsLoaded=!1};
+                      t.src=v;s=b.getElementsByTagName(e)[0];
+                      if (s && s.parentNode) {
+                        s.parentNode.insertBefore(t,s);
+                      } else {
+                        (b.head || b.body || b.documentElement).appendChild(t);
+                      }
+                    };
+                    if (typeof f.requestIdleCallback === 'function') f.requestIdleCallback(load,{timeout:3000});
+                    else setTimeout(load,1500);
                   }
                   f.__afMetaPixelId=pixelId;
                   f.__afMetaPixelIds=f.__afMetaPixelIds instanceof Set

@@ -32,3 +32,29 @@ export const AppMusicDock = dynamic(
   () => import('@/components/app-music/AppMusicDock').then((m) => m.AppMusicDock),
   { ssr: false },
 )
+
+/*
+ * Added 2026-12-12 (work order §3.2), same rule: each renders null. The page-view tracker only calls
+ * fbq on navigation (fbq itself queues from the inline bootstrap), the partner beacon writes once a
+ * day, and the two Spotify widgets are behind NEXT_PUBLIC_MUSIC_WIDGET_ENABLED, which is off — as
+ * static imports they were in every page's first download anyway.
+ */
+export const MetaPixelPageViewTracker = dynamic(
+  () => import('@/components/meta/MetaPixelPageViewTracker').then((m) => m.MetaPixelPageViewTracker),
+  { ssr: false },
+)
+
+export const PartnerActivityBeacon = dynamic(
+  () => import('@/components/partner-codes/PartnerActivityBeacon').then((m) => m.PartnerActivityBeacon),
+  { ssr: false },
+)
+
+export const SpotifyMiniPlayer = dynamic(
+  () => import('@/components/spotify/SpotifyMiniPlayer').then((m) => m.SpotifyMiniPlayer),
+  { ssr: false },
+)
+
+export const FloatingMusicWidget = dynamic(
+  () => import('@/components/MusicWidget').then((m) => m.FloatingMusicWidget),
+  { ssr: false },
+)

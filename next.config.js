@@ -394,6 +394,10 @@ const nextConfig = {
   },
 
   images: {
+    // Optimized images are cached for 30 days (work order 2026-12-12 §3.7). The default is 60 s, so
+    // every crest and logo was re-encoded by sharp on the web container about once a minute.
+    // Sleeper and ESPN headshots already skip the optimizer (`unoptimized` or a plain <img>).
+    minimumCacheTTL: 2592000,
     remotePatterns: [
       { protocol: "https", hostname: "sleepercdn.com" },
       { protocol: "https", hostname: "cdn.sleeper.app" },
@@ -555,6 +559,22 @@ const nextConfig = {
         source: "/vpn-blocked",
         headers: [
           { key: "Cache-Control", value: "private, no-store, max-age=0" },
+        ],
+      },
+      // Media in /public (work order §3.8). Next serves these with max-age=0, so every view of a
+      // crest, intro video or badge revalidated against the container. Their names carry no content
+      // hash, so this is one day plus a week of stale-while-revalidate rather than `immutable`: a
+      // replaced file reaches everyone within a day. It precedes the `/_next/static` rule, which
+      // matches some of the same extensions and must keep winning (the later rule wins).
+      {
+        source: "/:all*(mp4|webm|webp|avif|png|PNG|jpg|jpeg|svg|mp3|woff2|ico)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: isProd
+              ? "public, max-age=86400, stale-while-revalidate=604800"
+              : "no-cache, no-store, must-revalidate",
+          },
         ],
       },
       // Do not add `/api/:path*` here: Next/Vercel expands it to one header rule per API route

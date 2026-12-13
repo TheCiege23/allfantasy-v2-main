@@ -418,6 +418,35 @@ not a recurring job. Re-check with:
 - **Not started:** 7.4 dependency updates and the xlsx replacement; 7.5 HSTS preload and the nonce
   CSP, both waiting on approval.
 
+### §3 Performance, first pass (2026-12-12, in PR)
+
+- **3.7 Images:** `images.minimumCacheTTL` is 30 days (it was Next's 60 s default, so sharp
+  re-encoded every crest and logo about once a minute). Sleeper and ESPN headshots already skip the
+  optimizer (`unoptimized` or a plain `<img>`) in every component checked.
+- **3.8 Caching:** `/public` media (videos, crests, badges, icons) is now served with
+  `public, max-age=86400, stale-while-revalidate=604800`; it was `max-age=0`. The file names carry no
+  content hash, so this is one day rather than `immutable`. `/_next/static` stays immutable. Not done:
+  a size cap on the service worker's image cache, stale-while-revalidate for league screens.
+- **3.9 Middleware geo:** already done. Cloudflare's `cf-ipcountry` / `cf-region-code` come first;
+  the outside IP lookup runs only when no edge placed the request, cached per IP.
+- **3.3 Modern browserslist: needs a decision.** Dropping the flagged legacy transforms means a
+  Safari 16.4 floor, and an iPhone on iOS 15 or 16.0–16.3 would get JavaScript it cannot parse (a
+  blank screen, including in the iOS app). Not done without a read of real browser versions.
+- **3.11 `<main>` on the landing page: deferred.** `components/core-app/af-landing.css` lays out the
+  wide-screen gutters with `.af-lp > *` child selectors, so a wrapper changes the look unless those
+  rules change with it. `display: contents` would avoid that but drops the landmark in Safari.
+  It goes with 3.2 into a pass with screenshots at all 19 sizes and before/after PageSpeed runs.
+- **3.2 Root-layout JavaScript (in PR):** the Meta Pixel library now downloads when the browser is
+  idle (the `fbq` queue is still installed at once, so no event is dropped); the page-view tracker,
+  partner beacon, the flag-off Spotify widgets and the comparison drawer left the first download.
+  Push sheet, iOS push registrar and music dock were already lazy. On a dev server, before -> after:
+  `fbevents.js` started ahead of DOMContentLoaded -> after the load event; 21 -> 17 script requests;
+  landing screenshots match. Not done: analytics behind cookie consent (no consent banner exists),
+  and splitting the remaining long tasks.
+- **Not started:** 3.1 iOS app-bound domains, 3.4 fonts, 3.5 videos,
+  3.6 image conversion, 3.10 unused CSS, 3.12 before/after comparison. No PageSpeed numbers have
+  moved yet: nothing measured here is live.
+
 ## Decisions
 
 - **2026-12-12, owner: label generated text "Chimmy", never "AI".** Where the build plan says AI-written text
