@@ -493,10 +493,9 @@ not a recurring job. Re-check with:
 - **3.11 `<main>` on the landing page (in PR):** the landing's root element is now `<main>` instead of a
   `<div>`, so every `.af-lp > *` gutter rule still matches. The footer now sits inside `<main>`, so it no
   longer counts as the page footer landmark; Lighthouse does not require one.
-- **3.4 Fonts, first step (in PR):** `preconnect` to both Google Fonts hosts, so the render-blocking font
-  stylesheet and its font files skip one round of DNS + TLS each. Not done: splitting the rare display faces
-  (Bebas Neue, Creepster, Pirata One) into their format pages, and metric-matched fallbacks (CLS is already
-  0.004).
+- **3.4 Fonts:** done separately in #4754: the Google Fonts stylesheet is inserted by a script, so it no
+  longer blocks first paint (PageSpeed measured 750 ms on mobile), and `fonts.gstatic.com` is preconnected.
+  Not done: splitting the rare display faces into their format pages, and metric-matched fallbacks.
 - **3.6 Images, first step (in PR):** the landing's two small images were 122 KB for 36 px and 34 px
   marks (the Chimmy avatar was a 1024 px JPEG named `.png`). WebP copies at 3x display size are 4.5 KB;
   the originals stay for their other users. Not done: the other PNG/JPGs over 300 KB, the `<img>` width

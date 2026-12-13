@@ -350,6 +350,14 @@ function AdminOverviewDeck({
             <span>Duplicate-manager verification</span>
             <span className="text-emerald-100/65">Open</span>
           </a>
+          <a
+            href="/admin/player-id-review"
+            className="flex items-center justify-between rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.08] px-4 py-3 text-sm font-bold text-cyan-100 transition hover:border-cyan-300/40"
+            data-testid="admin-player-id-review-link"
+          >
+            <span>Unmatched player IDs — link imported players</span>
+            <span className="text-cyan-100/65">Open</span>
+          </a>
           <a href="/admin/adp-import" className="rounded-2xl border border-cyan-300/20 px-4 py-3 text-sm font-bold text-cyan-100">Licensed market ADP import</a>
           <a
             href="/admin/demo-league"

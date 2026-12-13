@@ -4,7 +4,7 @@ import { buildSeoMeta } from '@/lib/seo'
 export const metadata: Metadata = buildSeoMeta({
   title: 'Sign In | AllFantasy.ai',
   description:
-    'Sign in to AllFantasy.ai — AI-powered fantasy sports tools, leagues, and Chimmy coaching.',
+    'Sign in to AllFantasy.ai — fantasy sports tools, leagues, and Chimmy coaching.',
   canonicalPath: '/login',
 })
 

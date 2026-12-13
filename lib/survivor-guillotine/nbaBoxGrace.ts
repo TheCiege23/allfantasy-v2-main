@@ -1,4 +1,4 @@
-/** How long after tipoff a box may still be uncertified before it counts as missing (work order 2026-12-12 §2e). */
+/** How long after tipoff a box may still be uncertified before it counts as missing (work order 2026-12-12 section 2e). */
 export const SG_NBA_LIVE_GRACE_MS = 8 * 3600_000
 export const SG_NBA_FINAL_GRACE_MS = 5 * 3600_000
 
