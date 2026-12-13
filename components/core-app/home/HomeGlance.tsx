@@ -1,6 +1,10 @@
 'use client'
 
+import '@/components/core-app/home/af-core-overview.css'
+
 import Link from 'next/link'
+import { CoreNavIcon } from '../CoreNavIcon'
+import { COMMS_OPEN_EVENT } from '../comms/commsEvents'
 import { Fragment, type ReactNode } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
@@ -14,7 +18,7 @@ import '@/components/core-app/home/af-home-glance.css'
 
 /**
  * The top of the /core home (owner, 2026-12-03, the approved v1 mockup): how many leagues need you,
- * one button for the first of them, then every league — "Needs you" first, "All set" after. Built by
+ * the first action, score summary, discovery links and every league — "Needs you" first, "All set" after. Built by
  * `buildHomeGlance` (lib/core-app/homeGlance.ts) from the summary the home already reads.
  *
  * ⚠ NO WEEK LABEL, on purpose — the summary's `weekLabel` names the next game in ANY sport, so a mostly
@@ -24,7 +28,9 @@ export function HomeGlance({
   glance,
   leagueCount,
   streakDays,
+  briefing,
 }: {
+  briefing?: ReactNode
   glance: HomeGlanceData
   /** Leagues in scope — zero says "bring in your first league" instead of "every league is set". */
   leagueCount: number
@@ -33,35 +39,74 @@ export function HomeGlance({
 }) {
   const m = useMessages(homeGlanceMessages)
   const { needs, set, needCount, primary } = glance
+  const scores = [...needs, ...set]
+    .flatMap(({ league, islands }) => [league, ...islands])
+    .map((row) => row.score)
+    .filter((score) => score !== null && score !== undefined)
+  const ahead = scores.filter((score) => score.you > score.opponent).length
+  const destinations = [
+    ['live', '/core/live', m.live, m.liveHint],
+    ['players', '/core/players', m.players, m.playersHint],
+    leagueCount ? ['portfolio', '/core/portfolio', m.portfolio, m.portfolioHint] as const
+      : ['my-leagues', '/find-league', m.find, m.findHint] as const,
+    leagueCount ? ['career', '/core/career', m.career, m.careerHint] as const
+      : ['draft-hq', '/core/draft-hq', m.draft, m.draftHint] as const,
+  ] as const
   const title = needCount > 0 ? m.needYou(needCount) : leagueCount === 0 ? m.noLeaguesTitle : m.allSetTitle
   const sub = needCount > 0 ? (set.length > 0 ? m.restSet : null) : leagueCount === 0 ? m.noLeaguesSub : m.allSetSub
   return (
     <section className="af-hgl" aria-labelledby="af-hgl-title" data-testid="home-glance">
       <header className="af-hgl-head">
-        {streakDays != null && streakDays > 0 ? (
-          <span className="af-hgl-streak">
-            <span aria-hidden="true">●</span> {m.streak(streakDays)}
-          </span>
-        ) : null}
+        <div className="af-hgl-kicker">
+          <span>{m.headquarters}</span>
+          {streakDays != null && streakDays > 0 ? (
+            <span className="af-hgl-streak">
+              <span aria-hidden="true">●</span> {m.streak(streakDays)}
+            </span>
+          ) : null}
+        </div>
         <h1 id="af-hgl-title" className="af-hgl-title">{title}</h1>
         {sub ? <p className="af-hgl-sub">{sub}</p> : null}
-        {primary ? (
-          <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
-            {/* At most two lines, however long the league's name — the button never takes over a small screen. */}
-            <span>
-              {primary.kind === 'lineup'
-                ? m.fixLineupIn(primary.leagueName)
-                : primary.kind === 'check'
-                  ? m.checkLineupIn(primary.leagueName)
-                  : m.goToDraftIn(primary.leagueName)}
-            </span>
-          </Link>
-        ) : leagueCount === 0 ? (
-          <Link href="/import" className="af-hgl-primary" data-testid="home-glance-primary">
-            {m.createOrImport}
-          </Link>
-        ) : null}
+        <div className="af-hgl-actions">
+          {primary ? (
+            <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
+              {/* At most two lines, however long the league's name — the button never takes over a small screen. */}
+              <span>
+                {primary.kind === 'lineup'
+                  ? m.fixLineupIn(primary.leagueName)
+                  : primary.kind === 'check'
+                    ? m.checkLineupIn(primary.leagueName)
+                    : m.goToDraftIn(primary.leagueName)}
+              </span>
+            </Link>
+          ) : leagueCount === 0 ? (
+            <Link href="/import" className="af-hgl-primary" data-testid="home-glance-primary">
+              {m.createOrImport}
+            </Link>
+          ) : null}
+          <button type="button" className="af-hgl-chimmy"
+            onClick={() => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy' } }))}>
+            <CoreNavIcon navKey="chimmy" size={20} /> {m.ask}
+          </button>
+        </div>
+        {leagueCount > 0 && (
+          <div className="af-hgl-totals">
+            <Link href="/core/leagues"><strong>{leagueCount}</strong>{m.manage} <span aria-hidden>↗</span></Link>
+            {scores.length > 0 && <span><strong>{ahead}</strong>{m.ahead}</span>}
+            {scores.length > 0 && <span><strong>{scores.length}</strong>{m.scored}</span>}
+          </div>
+        )}
       </header>
+      {leagueCount > 0 ? briefing : null}
+      <nav className="af-hgl-explore" aria-label={m.explore}>
+        {destinations.map(([icon, href, label, hint]) => (
+          <Link href={href} key={href} data-core-nav="">
+            <CoreNavIcon navKey={icon} size={21} />
+            <b>{label}</b>
+            <span>{hint}</span>
+          </Link>
+        ))}
+      </nav>
 
       {needs.length > 0 ? (
         <GlanceList title={m.needsYouList} count={needCount} groups={needs} testId="home-glance-needs" />

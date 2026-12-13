@@ -1,0 +1,111 @@
+import Link from 'next/link'
+import { Suspense } from 'react'
+import { CoreNavIcon } from '../CoreNavIcon'
+import { TriageFreeAgentCta } from '../screens/TriageBestAdd'
+import type { TriageBookRow } from '../screens/Dash3ATriage'
+import type { HomeLoads } from './HomeCards'
+import { seasonLead, tradeLead, waiverLead, type LeagueNames } from '@/lib/core-app/chimmyBriefing'
+import { defineMessages, messagesFor } from '@/lib/i18n/messages'
+
+const copy = defineMessages({
+  en: {
+    heading: 'Chimmy’s briefing',
+    offers: (n: number) => n === 1 ? 'Review your incoming trade offer' : `Review ${n} incoming trade offers`,
+    trade: 'See what managers paid in a recent trade',
+    cover: (player: string) => `Check waiver options for ${player}`,
+    odds: (pct: string, week: number) => `Week ${week} model gives you a ${pct}% chance to win the title`,
+    rank: (rank: number, teams: number, record: string) => `Ranked ${rank} of ${teams} (${record}) · Check your playoff path`,
+    locale: 'en',
+  },
+  es: {
+    heading: 'Informe de Chimmy',
+    offers: (n) => n === 1 ? 'Revisa tu oferta de intercambio' : `Revisa ${n} ofertas de intercambio`,
+    trade: 'Consulta el costo de un intercambio reciente',
+    cover: (player) => `Busca reemplazos para ${player} en waivers`,
+    odds: (pct, week) => `El modelo de la semana ${week} estima un ${pct}% de probabilidad de ganar el título`,
+    rank: (rank, teams, record) => `Puesto ${rank} de ${teams} (${record}) · Consulta tu camino a playoffs`,
+    locale: 'es',
+  },
+})
+
+type Props = { loads: HomeLoads; names: LeagueNames; now: Date; language: string }
+
+export async function TradeNote({ loads, names, language, now }: Props) {
+  const [offers, trades] = await Promise.all([
+    loads.pendingOffers?.catch(() => []), loads.trades.catch(() => []),
+  ])
+  const lead = tradeLead(names, offers ?? [], trades ?? [], now)
+  if (!lead) return null
+  const m = messagesFor(copy, language)
+  return (
+    <Link className="af-brief-note" href={`/core/trades?league=${encodeURIComponent(lead.id)}`}>
+      <b>{names.get(lead.id)}</b>
+      <span>{lead.count ? m.offers(lead.count) : m.trade} →</span>
+    </Link>
+  )
+}
+
+export async function SeasonNote({ loads, names, language }: Props) {
+  const [odds, standings] = await Promise.all([
+    loads.titleOdds?.catch(() => []), loads.standings?.catch(() => null),
+  ])
+  const lead = seasonLead(names, odds ?? [], standings ?? [])
+  if (!lead) return null
+  const m = messagesFor(copy, language)
+  return (
+    <Link className="af-brief-note" href={`/core/season-outlook?league=${encodeURIComponent(lead.id)}`}>
+      <b>{names.get(lead.id)}</b>
+      <span>{lead.kind === 'odds'
+        ? m.odds(lead.pct.toLocaleString(m.locale, { maximumFractionDigits: 2 }), lead.week)
+        : m.rank(lead.rank, lead.teams, lead.record)} →</span>
+    </Link>
+  )
+}
+
+export async function WaiverNote({ loads, names, language, now }: Props) {
+  const data = await loads.dash34.catch(() => null)
+  const lead = waiverLead(names, (data?.book ?? []) as unknown as TriageBookRow[], now)
+  if (!lead) return null
+  const m = messagesFor(copy, language)
+  const href = `/core/waivers?league=${encodeURIComponent(lead.id)}`
+  const depth = await loads.playerDepth?.catch(() => null)
+  if (!depth?.unlocked || !lead.injuredId) {
+    return (
+      <Link className="af-brief-note" href={href}>
+        <b>{names.get(lead.id)}</b>
+        <span>{m.cover(lead.player)} →</span>
+      </Link>
+    )
+  }
+  return (
+    <div className="af-brief-note">
+      <b>{names.get(lead.id)}</b>
+      <span>{m.cover(lead.player)}</span>
+      <TriageFreeAgentCta
+        key={lead.id + ':' + lead.injuredId}
+        leagueId={lead.id}
+        leagueName={names.get(lead.id)!}
+        baseHref={href}
+        injuredId={lead.injuredId}
+        auto
+        es={m.locale === 'es'}
+        compact
+      />
+    </div>
+  )
+}
+
+/** The provider scan can be slow. Each note streams independently from Home and its siblings. */
+export function ChimmyBriefing({ isHidden, ...props }: Props & { isHidden: (key: string) => boolean }) {
+  if (!props.names.size) return null
+  return (
+    <section className="af-home-brief" aria-label={messagesFor(copy, props.language).heading}>
+      <h2><CoreNavIcon navKey="chimmy" />{messagesFor(copy, props.language).heading}</h2>
+      <div className="af-brief-list">
+        {!isHidden('triage') && <Suspense fallback={null}><WaiverNote {...props} /></Suspense>}
+        {!isHidden('trade-band') && <Suspense fallback={null}><TradeNote {...props} /></Suspense>}
+        {!isHidden('season-pulse') && <Suspense fallback={null}><SeasonNote {...props} /></Suspense>}
+      </div>
+    </section>
+  )
+}

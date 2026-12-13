@@ -13,6 +13,9 @@ import type { HomeCardOrder } from '@/lib/core-app/homeCardOrder'
 import { hiddenHomeCards, type HomeSectionId } from '@/lib/core-app/homeSections'
 import { homePrefetchTargets } from '@/lib/core-app/homePrefetchTargets'
 import { HomeCustomizeLink, HomeReadFailure, HomeScopeEmpty, HomeScopeNote } from '@/components/core-app/home/HomePanels'
+import { ChimmyBriefing } from './ChimmyBriefing'
+import type { HomeTitleOdds } from '@/lib/core-app/homeTitleOdds'
+import type { OfferCount } from '@/lib/core-app/chimmyBriefing'
 import { HomeAround, HomeGlance } from '@/components/core-app/home/HomeGlance'
 import { buildHomeGlance } from '@/lib/core-app/homeGlance'
 import Dashboard3A, {
@@ -98,6 +101,8 @@ const homeCalendarMessages = defineMessages({
  */
 
 export type HomeLoads = {
+  pendingOffers?: Promise<OfferCount[]>
+  titleOdds?: Promise<HomeTitleOdds[]>
   /**
    * The loader's own result — it carries `weekLabel` and `valueBasis` beyond the screens' `Dash34Data`.
    * `summary` is present when it was served from the per-user portfolio summary
@@ -396,10 +401,16 @@ async function GlanceCard({
   loads,
   scope,
   showStreak,
+  now,
+  language,
+  isHidden,
 }: {
   loads: HomeLoads
   scope: HomeScopeInfo
   showStreak: boolean
+  now: Date
+  language: string
+  isHidden: (key: string) => boolean
 }) {
   const [data, streak] = await Promise.all([
     loads.dash34.catch(() => null),
@@ -409,6 +420,15 @@ async function GlanceCard({
   return (
     <HomeGlance
       glance={buildHomeGlance(data.allLeagues ?? data.leagues ?? [])}
+      briefing={
+        <ChimmyBriefing
+          loads={loads}
+          names={new Map((data.allLeagues ?? data.leagues ?? []).map((l) => [l.id, l.name]))}
+          now={now}
+          language={language}
+          isHidden={isHidden}
+        />
+      }
       leagueCount={scope.count}
       streakDays={streak?.current ?? null}
     />
@@ -824,7 +844,7 @@ export function CoreHomeCards({
             and every league in "Needs you" and "All set". It replaced the 2026-11-12 headline, whose
             streak pill it keeps — turning the streak section off drops only the pill.
           */}
-          {card('headline', <GlanceCard loads={loads} scope={scope} showStreak={!isHidden('streak')} />, 260)}
+          {card('headline', <GlanceCard loads={loads} scope={scope} now={now} language={language} isHidden={isHidden} showStreak={!isHidden('streak')} />, 260)}
 
           {/* One upgrade ask, or none (HomeUpgradeAsk.tsx). No `data-home-card`: it is not part of the card ORDER. */}
           {upgrade ? (
