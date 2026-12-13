@@ -239,11 +239,19 @@ export class RosterContextProvider
           const { resolveRosterPlayerIdentities } = await import(
             "@/lib/player-identity/resolveRosterPlayerIdentities"
           )
-          const sourceProvider =
+          const playerData =
             roster.playerData &&
             typeof roster.playerData === "object" &&
             !Array.isArray(roster.playerData)
-              ? (roster.playerData as Record<string, unknown>).source_provider
+              ? (roster.playerData as Record<string, unknown>)
+              : null
+          const sourceProvider = playerData?.source_provider ?? null
+          // What the import recorded about each player — names defences and players no id bridge reaches.
+          const labels =
+            playerData?.player_metadata &&
+            typeof playerData.player_metadata === "object" &&
+            !Array.isArray(playerData.player_metadata)
+              ? (playerData.player_metadata as Record<string, { name?: string; position?: string; team?: string }>)
               : null
           const platform =
             (typeof sourceProvider === "string" && sourceProvider.trim()
@@ -253,6 +261,7 @@ export class RosterContextProvider
             platform,
             league?.sport ?? "NFL",
             rosterIds,
+            labels,
           )
           for (const player of [...starters, ...bench]) {
             const match = identities.get(player.playerId)
