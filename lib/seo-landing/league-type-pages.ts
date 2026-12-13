@@ -389,3 +389,22 @@ export const LEAGUE_TYPES_HUB = {
   intro:
     'Pick how your league plays. Each one below explains the rules, the sports it works in, and lets you look at a sample league before you start your own.',
 }
+
+/**
+ * The questions a format's page shows, in order: its own, then two every format shares. The page and
+ * its FAQPage structured data both read this, because Google requires the markup to match what the
+ * reader can see (work order 2026-12-12 §5.4).
+ */
+export function getLeagueTypeFaqs(page: LeagueTypePage): Array<{ q: string; a: string }> {
+  return [
+    ...page.faqs,
+    {
+      q: `Is a ${page.name} league free?`,
+      a: 'Yes. Every league on AllFantasy is free to create and play.',
+    },
+    {
+      q: 'Can I see one before I start?',
+      a: 'Yes. The sample league shows a full example season with made-up teams, so you can see how it plays before you invite anyone.',
+    },
+  ]
+}

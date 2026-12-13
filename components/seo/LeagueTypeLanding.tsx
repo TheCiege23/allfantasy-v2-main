@@ -8,6 +8,7 @@ import { LEAGUE_TYPE_GUIDES } from '@/lib/seo-landing/blog-guides'
 import {
   SPORT_DISPLAY,
   getLeagueTypeDemoMeta,
+  getLeagueTypeFaqs,
   getLeagueTypePage,
   getLeagueTypeSports,
   type LeagueTypePage,
@@ -28,17 +29,7 @@ export default function LeagueTypeLanding({ page }: { page: LeagueTypePage }) {
   const demoHref = `/demo/formats/${page.demoId}`
   const landscape = meta?.poster.includes('pirate-hero') ?? false
 
-  const faqs = [
-    ...page.faqs,
-    {
-      q: `Is a ${page.name} league free?`,
-      a: 'Yes. Every league on AllFantasy is free to create and play.',
-    },
-    {
-      q: 'Can I see one before I start?',
-      a: 'Yes. The sample league shows a full example season with made-up teams, so you can see how it plays before you invite anyone.',
-    },
-  ]
+  const faqs = getLeagueTypeFaqs(page)
 
   return (
     <main className="min-h-screen flex flex-col mode-readable" style={{ background: 'var(--bg)', color: 'var(--text)' }}>

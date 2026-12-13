@@ -180,8 +180,12 @@ export function LandingV4({
      * `lang` on the wrapper, not just on <html>: the root layout is shared with
      * every other route and cannot see this page's searchParams, so without this
      * a screen reader would announce the Spanish page in an English voice.
+     *
+     * <main>, not <div> (work order 2026-12-12 §3.11): the page had no main landmark. Making the ROOT the
+     * landmark, rather than wrapping its children, keeps every `.af-lp > *` gutter rule in af-landing.css
+     * matching exactly as before; browsers display <main> as a block, like the <div> it replaces.
      */
-    <div className="af-core af-lp" lang={c.htmlLang}>
+    <main className="af-core af-lp" lang={c.htmlLang}>
       {/* ── Nav ─────────────────────────────────────────────────────── */}
       <nav className="af-lp-nav" aria-label="Main">
         <Link href="/" className="af-lp-brand" data-testid="landing-brand">
@@ -379,7 +383,7 @@ export function LandingV4({
               <h4>Chimmy Intelligence</h4>
               <div className="af-lp-command-message">
                 {/* eslint-disable-next-line @next/next/no-img-element -- local mascot art at a fixed size */}
-                <img src="/images/chimmy-avatar.png" alt="" width={36} height={36} loading="lazy" />
+                <img src="/images/chimmy-avatar-108.webp" alt="" width={36} height={36} loading="lazy" />
                 <p>{c.commish.preview.message}</p>
               </div>
               <Link href="/demo" className="af-lp-command-demo">
@@ -435,7 +439,7 @@ export function LandingV4({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               className="af-lp-footer-mark"
-              src="/brand/brown-pig-llc.png"
+              src="/brand/brown-pig-llc-102.webp"
               alt=""
               width={34}
               height={34}
@@ -463,7 +467,7 @@ export function LandingV4({
         <p className="af-lp-footer-compliance">{c.footer.compliance}</p>
         <p className="af-lp-footer-compliance" data-testid="landing-store-trademarks">{c.footer.storeTrademarks}</p>
       </footer>
-    </div>
+    </main>
   )
 }
 
