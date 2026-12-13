@@ -214,7 +214,7 @@ async function main(): Promise<void> {
 
   const alreadyAssigned = await prisma.playerIdentityMap.findMany({
     where: {
-      // The schema makes sleeperId unique across sports.
+      sport: 'NFL',
       sleeperId: { in: expectedIds },
     },
     select: {
