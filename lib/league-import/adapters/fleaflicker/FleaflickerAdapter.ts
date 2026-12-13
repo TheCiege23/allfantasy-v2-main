@@ -152,7 +152,11 @@ export const FleaflickerAdapter: ILeagueImportAdapter<FleaflickerImportPayload> 
         player_map[id] = {
           name: p.proPlayer?.nameFull ?? id,
           position: p.proPlayer?.position ?? '?',
-          team: p.proPlayer?.nameShort ?? '',
+          /*
+           * The club, not `nameShort`. This stored "T. Bass" as Tyler Bass's team, so nothing could
+           * match a Fleaflicker kicker by name and club (production 2026-12-12).
+           */
+          team: p.proPlayer?.proTeamAbbreviation ?? '',
           ...(sportradar ? { external_ids: { sportradar } } : {}),
         }
       }
