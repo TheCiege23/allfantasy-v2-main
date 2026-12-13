@@ -348,7 +348,10 @@ export async function settleBetaCombat(zombieLeagueId: string, week: number) {
       await tx.zombieRoleWorkflow.create({ data: { id, zombieLeagueId, week, kind, actorUserId: winnerId, targetUserId: loserId,
         deadlineAt: eligible ? deadline : null, status: eligible ? 'pending' : 'complete', decision: eligible ? null : 'no_successor',
         decidedAt: eligible ? null : new Date(), state: toPrismaJsonInput(state) } })
-      if (eligible) await privateNotice(tx, `${id}:choice`, winnerId, z.leagueId, 'Combat decision available',
+      // A sealed owner can be an AI seat with no AppUser inbox. Keep the choice and its
+      // normal deadline/default. A failed FK write would abort the entire combat receipt.
+      const inbox = eligible && await tx.appUser.findUnique({ where: { id: winnerId }, select: { id: true } })
+      if (inbox) await privateNotice(tx, `${id}:choice`, winnerId, z.leagueId, 'Combat decision available',
         kind === 'survivor_bash' ? `Spare or infect your opponent before ${deadline.toISOString()}. No response means spare.` :
         kind === 'whisperer_bash' ? `Spare the Whisperer or replace them with their ${state.remaining} remaining ambushes before ${deadline.toISOString()}. No response means spare.` :
         `You revived after mauling the Whisperer. Become Whisperer with ${state.remaining} remaining ambushes or remain a Survivor. Respond by ${deadline.toISOString()}; no response leaves the seat vacant.`)

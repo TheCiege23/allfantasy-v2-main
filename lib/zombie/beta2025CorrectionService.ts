@@ -298,7 +298,11 @@ async function materialize(tx: Tx, source: Source, plan: SavedPlan, reviewId: st
       ...(typeof old?.awayBaseScore === 'number' ? { awayScore: Math.round((old.awayBaseScore + away.bonus) * 100) / 100 } : {}),
       lineupSnapshots: toPrismaJsonInput({ ...snapshots, zombieItems: { ...old, policy: 'beta_2025', home, away }, zombieCorrectionReviewId: reviewId }) } })
   }
-  for (const t of last.teams) await tx.platformNotification.upsert({ where: { sourceKey: `zombie-correction:${reviewId}:${owner(t.rosterId)}` },
+  // Correct every roster, but only registered owners can receive a private notification.
+  const inboxes = new Set((await tx.appUser.findMany({
+    where: { id: { in: last.teams.map(t => owner(t.rosterId)) } }, select: { id: true },
+  })).map(user => user.id))
+  for (const t of last.teams.filter(team => inboxes.has(owner(team.rosterId)))) await tx.platformNotification.upsert({ where: { sourceKey: `zombie-correction:${reviewId}:${owner(t.rosterId)}` },
     create: { sourceKey: `zombie-correction:${reviewId}:${owner(t.rosterId)}`, leagueId: z.leagueId, userId: owner(t.rosterId), type: 'zombie_stat_correction', severity: 'high',
       title: 'Zombie stat correction applied', body: `Your current role is ${t.status}. Your cumulative winnings are ${last.totals[t.rosterId] ?? 0}. Review the corrected reports and any pending combat choice.`, meta: { leagueId: z.leagueId, reviewId, href: `/league/${z.leagueId}?view=zombie` } }, update: {} })
   await tx.leagueChatMessage.upsert({ where: { id: `zombie-correction:${reviewId}` }, create: { id: `zombie-correction:${reviewId}`, leagueId: z.leagueId, userId: actorId, type: 'host_announcement',
