@@ -13,6 +13,7 @@ import { prisma } from '@/lib/prisma'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 import { looseNflNameKey } from '@/lib/player-identity/nflFantraxIdentityPlan'
 import { readRowsByLooseName } from '@/lib/player-identity/linkNflFantraxIdentities'
+import { declaredSleeperId } from '@/lib/core-app/declaredSleeperId'
 import type { YahooImportPayload } from '@/lib/league-import/adapters/yahoo/types'
 import {
   applyYahooSnapshotPlayerIds,
@@ -20,8 +21,43 @@ import {
   planYahooSnapshotPlayerIds,
   yahooPasteNameKeys,
   type YahooPasteIdentityRow,
+  type YahooPastePlayerRef,
   type YahooSnapshotPlayerIdCoverage,
 } from './yahooSnapshotPlayerIds'
+
+/**
+ * The NFL registry rows these players' names can reach: the exact stored `normalizedName`, then the
+ * loose read for names it did not find. Throws on a failed read; callers decide what that means.
+ */
+async function readNflIdentityRowsFor(refs: readonly YahooPastePlayerRef[]): Promise<YahooPasteIdentityRow[]> {
+  const { exact } = yahooPasteNameKeys(refs)
+  const rows: YahooPasteIdentityRow[] = exact.length
+    ? await prisma.playerIdentityMap.findMany({
+        where: { sport: 'NFL', normalizedName: { in: exact } },
+        select: { canonicalName: true, currentTeam: true, position: true, sleeperId: true },
+      })
+    : []
+  const found = new Set(rows.map((r) => looseNflNameKey(normalizePlayerName(r.canonicalName ?? ''))))
+  const looseMissing = [...new Set(exact.map((k) => looseNflNameKey(k)).filter((k) => k && !found.has(k)))]
+  const looseRows = looseMissing.length ? await readRowsByLooseName(looseMissing) : []
+  return [...rows, ...looseRows]
+}
+
+/**
+ * NFL players named by name, club and position → their Sleeper ids, by the same rule a pasted Yahoo
+ * import uses. For readers holding a roster the import could not resolve (a league pasted before
+ * 2026-11-26, or labels in `player_metadata`). Anything not resolved exactly once is absent.
+ */
+export async function resolveNflPlayerRefs(refs: readonly YahooPastePlayerRef[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  if (refs.length === 0) return out
+  const { ids } = planYahooSnapshotPlayerIds(refs, await readNflIdentityRowsFor(refs))
+  for (const [id, declared] of ids) {
+    const sleeperId = declaredSleeperId(declared)
+    if (sleeperId) out.set(id, sleeperId)
+  }
+  return out
+}
 
 export async function resolveYahooSnapshotPlayerIds(
   payload: YahooImportPayload,
@@ -29,19 +65,7 @@ export async function resolveYahooSnapshotPlayerIds(
   try {
     const refs = collectYahooPastePlayerRefs(payload)
     if (refs.length === 0) return { payload, coverage: null }
-    const { exact } = yahooPasteNameKeys(refs)
-    const rows: YahooPasteIdentityRow[] = exact.length
-      ? await prisma.playerIdentityMap.findMany({
-          where: { sport: 'NFL', normalizedName: { in: exact } },
-          select: { canonicalName: true, currentTeam: true, position: true, sleeperId: true },
-        })
-      : []
-    const found = new Set(rows.map((r) => looseNflNameKey(normalizePlayerName(r.canonicalName ?? ''))))
-    const looseMissing = [
-      ...new Set(exact.map((k) => looseNflNameKey(k)).filter((k) => k && !found.has(k))),
-    ]
-    const looseRows = looseMissing.length ? await readRowsByLooseName(looseMissing) : []
-    const { ids, coverage } = planYahooSnapshotPlayerIds(refs, [...rows, ...looseRows])
+    const { ids, coverage } = planYahooSnapshotPlayerIds(refs, await readNflIdentityRowsFor(refs))
     console.info(
       '[YahooSnapshot] player ids: %d pasted, %d resolved, %d defences, %d unmatched, %d ambiguous',
       coverage.provided,

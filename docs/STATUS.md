@@ -157,28 +157,40 @@ anything is read. It uses the app's own matcher, `resolveRosterPlayerIdentities`
 (`platform: 'manual'`) leagues. A run with any failed query prints
 no rate, because those matchers turn a failed query into "no match".
 
-**Gate: 99% or more of rostered players match a canonical ID. Overall 99.7% (382,190 of 383,405 slots)**,
-but Sleeper NFL is 93% of all slots, so the overall figure hides the weak platforms:
+**Gate: 99% or more of rostered players match a canonical ID. Overall 99.8% (382,553 of 383,387 slots),
+re-measured 2026-12-12 after the fixes below** (first run: 99.7%). Sleeper NFL is 93% of all slots, so the
+per-platform rows are what matter:
 
-| Platform · sport | Leagues | Slots | Matched | Rate | What the misses are |
-|---|---:|---:|---:|---:|---|
-| Sleeper NFL | 1,019 | 355,609 | 355,607 | 100.0% | 2 ids |
-| Sleeper NBA | 17 | 4,489 | 4,489 | 100.0% | — |
-| Fantrax NCAAB | 3 | 8,579 | 7,986 | **93.1%** | 309 Fantrax ids not linked |
-| Fantrax NCAAF | 3 | 6,717 | 6,551 | 97.5% | 152 Fantrax ids not linked |
-| ESPN NFL | 14 | 2,466 | 2,267 | **91.9%** | 199 slots are team defenses (negative ids, e.g. `-16026`), named but not linked |
-| Fantrax NFL | 2 | 1,786 | 1,784 | 99.9% | 2 ids |
-| Fantrax NBA | 3 | 1,026 | 974 | 94.9% | 52 Fantrax ids not linked |
-| Native (all sports) | 35 | 2,210 | 2,198 | 99.5% | 12 NFL team defenses (`CIN`, `nfl:def:ARI`) |
-| Fleaflicker NFL | 1 | 261 | 225 | **86.2%** | 36 Fleaflicker ids not linked |
-| Yahoo NFL | 1 | 153 | 0 | **0%** | pasted import: ids are `yahoo-paste:name\|pos\|team`; no Yahoo column exists |
-| Fantrax NHL | 1 | 109 | 109 | 100.0% | — |
-| Fantrax MLB | 1 | 0 | — | — | **36 rosters unreadable**: `rosterPlayerIds` cannot read this playerData shape |
+| Platform · sport | Leagues | Slots | Matched | Rate | Before | What the misses are |
+|---|---:|---:|---:|---:|---:|---|
+| Sleeper NFL | 1,019 | 355,589 | 355,587 | 100.0% | 100.0% | 2 ids |
+| Sleeper NBA | 17 | 4,490 | 4,490 | 100.0% | 100.0% | — |
+| Fantrax NCAAB | 3 | 8,579 | 7,986 | **93.1%** | 93.1% | 309 Fantrax ids with no player record |
+| Fantrax NCAAF | 3 | 6,717 | 6,551 | 97.5% | 97.5% | 152 Fantrax ids with no player record |
+| ESPN NFL | 14 | 2,467 | 2,467 | 100.0% | 91.9% | — (were team defenses) |
+| Fantrax NFL | 2 | 1,786 | 1,784 | 99.9% | 99.9% | 2 ids |
+| Fantrax NBA | 3 | 1,026 | 974 | **94.9%** | 94.9% | 52 Fantrax ids with no player record |
+| Native (all sports) | 35 | 2,210 | 2,210 | 100.0% | 99.5% | — (were team defenses) |
+| Fleaflicker NFL | 1 | 261 | 244 | **93.5%** | 86.2% | 17 players, mostly kickers: the import stored their club wrongly (fixed for the next import) |
+| Yahoo NFL | 1 | 153 | 151 | 98.7% | 0% | 2 players whose club differs from ours (Singletary, Dobbins): refused, not guessed |
+| Fantrax NHL | 1 | 109 | 109 | 100.0% | 100.0% | — |
+| Fantrax MLB | 1 | 0 | — | — | — | 36 rosters are empty (a 2027 league before its draft), not unreadable |
 
 Not counted as players: 1,757 Sleeper empty-slot markers (id `0`).
 
 Found while measuring:
-- **No canonical team-defense id.** ESPN and native NFL defenses miss on every platform that is not Sleeper.
+- ✔ **Fixed 2026-12-12: one shared team-defense id.** It is the team code (`MIN`), which `SportsPlayer` already
+  holds for every defense because Sleeper uses it. `lib/player-identity/rosterLabelResolution.ts` maps ESPN
+  `-16026`, native `CIN` / `nfl:def:ARI`, pasted Yahoo `seahawks|DEF|SEA` and Fleaflicker `2345` (from the
+  roster's own labels, only when they agree) onto it, inside the shared matcher.
+- ✔ **Fixed 2026-12-12: Yahoo leagues pasted before 2026-11-26** still held `yahoo-paste:` ids. The shared matcher
+  now names them by the paste import's own rule (name, current club, position; a name that fits two players is
+  refused). No Yahoo id column was needed: a pasted league carries no Yahoo ids.
+- ✔ **Fixed 2026-12-12: the Fleaflicker import stored each player's short name ("T. Bass") as his club**, so its
+  kickers could not be matched. It now stores the club (`proTeamAbbreviation`); existing rosters improve on re-import.
+- **Still open: Fantrax NCAAB, NCAAF and NBA.** Those ids have no player record to link to; the weekly Fantrax
+  linkers (`fantrax:*-identities:last-run`) report hundreds unmatched per sport. The review queue now records
+  each with the name the roster holds, so they can be worked through.
 - ✔ **Fixed 2026-12-12: Chimmy could not name players in native leagues.** `RosterContextProvider` (and
   Chimmy's injury, start/sit and portfolio tools, player cards, draft HQ) go through
   `resolveRosterPlayerIdentities`, which had no `manual` branch: it matched 0 of 2,210 native slots while the
@@ -405,3 +417,9 @@ not a recurring job. Re-check with:
   1.5 s. `BREACHED_PASSWORD_CHECK_DISABLED=true` turns it off. **Turnstile needs Cloudflare keys.**
 - **Not started:** 7.4 dependency updates and the xlsx replacement; 7.5 HSTS preload and the nonce
   CSP, both waiting on approval.
+
+## Decisions
+
+- **2026-12-12, owner: label generated text "Chimmy", never "AI".** Where the build plan says AI-written text
+  is labeled (Phase 5), the label names Chimmy (short form "CI"). The word "AI" does not appear in the product's
+  visible text, including aria labels, titles and both languages.
