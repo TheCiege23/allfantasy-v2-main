@@ -1,5 +1,9 @@
 import type { LeagueSport } from '@prisma/client'
 import { NCAAB_SLOT_MAP, NCAAB_ZOMBIE_BENCH, NCAAB_ZOMBIE_STARTERS } from '@/lib/ncaab-roster/NcaabRosterTemplates'
+import { NBA_SLOT_MAP, resolveNbaRosterTemplate } from '@/lib/nba-roster/NbaRosterTemplates'
+import { MLB_SLOT_MAP, resolveMlbRosterTemplate } from '@/lib/mlb-roster/MlbRosterTemplates'
+import { NHL_SLOT_MAP, resolveNhlRosterTemplate } from '@/lib/nhl-roster/NhlRosterTemplates'
+import type { RosterSlotDef } from '@/lib/nfl-roster/NflRosterTemplates'
 import { getRosterDefaults } from '@/lib/sport-defaults/SportDefaultsRegistry'
 import { normalizeToSupportedSport, supportsIdpLeagueSport } from '@/lib/sport-scope'
 
@@ -45,6 +49,35 @@ function normalizeVariantForRoster(
   if (formatId === 'c2c') return 'merged_devy_c2c'
   if (modifiers.includes('superflex') && sport === 'NFL') return 'SUPERFLEX'
   return undefined
+}
+
+/**
+ * NBA, MLB and NHL Zombie use their roster engine's `zombie` template, the layout a new league SAVES and the
+ * lineup and draft read (owner's decision, 2026-12-12). Until then this file listed 8 / 8 / 9 seats against
+ * templates of 14 / 22 / 17, and NHL named an `F` slot its lineup engine does not have.
+ */
+function zombieDefaultsFromTemplate(
+  sport: LeagueSport,
+  slots: Record<string, number>,
+  slotMap: ReadonlyMap<string, RosterSlotDef>,
+  modifiers: FormatRosterModifierId[],
+): FormatRosterDefaults {
+  const starterSlots = Object.fromEntries(Object.entries(slots).filter(([key, count]) => key !== 'BN' && count > 0 && slotMap.get(key)?.category !== 'reserve'))
+  const resolved: FormatRosterDefaults = {
+    sport,
+    starterSlots,
+    benchSlots: slots.BN ?? 0,
+    irSlots: 0,
+    taxiSlots: 0,
+    devySlots: 0,
+    flexDefinitions: Object.keys(starterSlots)
+      .filter(key => slotMap.get(key)?.category === 'flex')
+      .map(slotName => ({ slotName, allowedPositions: [...slotMap.get(slotName)!.eligiblePositions] })),
+    rosterSize: 0,
+    modifiers,
+  }
+  resolved.rosterSize = toRosterSize(resolved)
+  return resolved
 }
 
 function resolveZombieRosterDefaults(
@@ -107,56 +140,9 @@ function resolveZombieRosterDefaults(
     }
   }
 
-  if (sport === 'NBA') {
-    const resolved: FormatRosterDefaults = {
-      sport,
-      starterSlots: { PG: 1, SG: 1, SF: 1, PF: 1, C: 1 },
-      benchSlots: 3,
-      irSlots: 0,
-      taxiSlots: 0,
-      devySlots: 0,
-      flexDefinitions: [],
-      rosterSize: 0,
-      modifiers,
-    }
-    resolved.rosterSize = toRosterSize(resolved)
-    return resolved
-  }
-
-  if (sport === 'MLB') {
-    const resolved: FormatRosterDefaults = {
-      sport: 'MLB',
-      starterSlots: { C: 1, OF: 2, UTIL: 2 },
-      benchSlots: 3,
-      irSlots: 0,
-      taxiSlots: 0,
-      devySlots: 0,
-      flexDefinitions: [{ slotName: 'UTIL', allowedPositions: ['C', '1B', '2B', '3B', 'SS', 'OF', 'DH'] }],
-      rosterSize: 0,
-      modifiers,
-    }
-    resolved.rosterSize = toRosterSize(resolved)
-    return resolved
-  }
-
-  if (sport === 'NHL') {
-    const resolved: FormatRosterDefaults = {
-      sport: 'NHL',
-      starterSlots: { F: 2, D: 2, UTIL: 1, G: 1 },
-      benchSlots: 3,
-      irSlots: 0,
-      taxiSlots: 0,
-      devySlots: 0,
-      flexDefinitions: [
-        { slotName: 'F', allowedPositions: ['LW', 'RW', 'C'] },
-        { slotName: 'UTIL', allowedPositions: ['LW', 'RW', 'C', 'D'] },
-      ],
-      rosterSize: 0,
-      modifiers,
-    }
-    resolved.rosterSize = toRosterSize(resolved)
-    return resolved
-  }
+  if (sport === 'NBA') return zombieDefaultsFromTemplate(sport, resolveNbaRosterTemplate('zombie').slots, NBA_SLOT_MAP, modifiers)
+  if (sport === 'MLB') return zombieDefaultsFromTemplate(sport, resolveMlbRosterTemplate('zombie').slots, MLB_SLOT_MAP, modifiers)
+  if (sport === 'NHL') return zombieDefaultsFromTemplate(sport, resolveNhlRosterTemplate('zombie').slots, NHL_SLOT_MAP, modifiers)
 
   if (sport === 'NCAAF') {
     const resolved: FormatRosterDefaults = {
