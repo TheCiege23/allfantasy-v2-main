@@ -1,6 +1,6 @@
 'use client'
 
-import * as Sentry from '@sentry/nextjs'
+import { loadSentryClient } from '@/lib/observability/sentryClientStart'
 import posthog from 'posthog-js'
 
 /**
@@ -25,13 +25,20 @@ export function isNavigationDigest(error: unknown): boolean {
 export function reportBoundaryError(error: (Error & { digest?: string }) | null | undefined, boundary: string): void {
   // A `redirect()` / `notFound()` arrives as a thrown error with a digest, and is not a crash.
   if (!error || isNavigationDigest(error)) return
+  // The SDK starts after page load (sentryClientStart.ts); a crash starts it at once and waits for it.
   try {
-    Sentry.captureException(error, {
-      tags: { 'af.boundary': boundary },
-      contexts: { react: { digest: error.digest ?? '' } },
-    })
+    void loadSentryClient()
+      .then((sentry) =>
+        sentry?.captureException(error, {
+          tags: { 'af.boundary': boundary },
+          contexts: { react: { digest: error.digest ?? '' } },
+        }),
+      )
+      .catch(() => {
+        // Reporting must never turn a contained failure into an uncontained one.
+      })
   } catch {
-    // Reporting must never turn a contained failure into an uncontained one.
+    // Same rule, for a throw before the promise exists.
   }
   // Production strips the stack from a Server Components error; the digest keys the server log line.
   try {
