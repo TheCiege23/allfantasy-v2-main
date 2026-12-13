@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   crosswalk: vi.fn(),
   providerNames: vi.fn(),
   native: vi.fn(),
+  queue: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -31,6 +32,9 @@ vi.mock('@/lib/core-app/providerIdentityNames', () => ({
 vi.mock('@/lib/player-identity/resolveNativeRosterPlayers', () => ({
   resolveNativeRosterPlayers: mocks.native,
 }))
+vi.mock('@/lib/player-identity/playerIdReviewQueue', () => ({
+  queueUnmatchedPlayerIds: mocks.queue,
+}))
 
 import {
   normalizeIdentitySport,
@@ -43,6 +47,7 @@ beforeEach(() => {
   mocks.crosswalk.mockResolvedValue(new Map())
   mocks.providerNames.mockResolvedValue(new Map())
   mocks.native.mockResolvedValue(new Map())
+  mocks.queue.mockResolvedValue({ queued: 0, skipped: 0, ok: true })
 })
 
 /** Production 2026-11-20: the draft archive and matchup page showed "Jaxon Smith-njigba" and "James Cook Iii". */
@@ -251,6 +256,41 @@ describe('Native AF leagues', () => {
   it('survives a native resolver failure with an empty map', async () => {
     mocks.native.mockRejectedValue(new Error('db down'))
     await expect(resolveRosterPlayerIdentities('manual', 'NBA', ['114'])).resolves.toEqual(new Map())
+  })
+})
+
+/** Build plan Phase 1: unmatched players go to a review queue. Only misses are queued; a match never is. */
+describe('review queue', () => {
+  it('queues ids with no player record and name-only ids, never a full match', async () => {
+    mocks.crosswalk.mockResolvedValue(new Map([['e1', '4046']]))
+    mocks.sleeper.mockResolvedValue(new Map([['4046', { name: 'Patrick Mahomes', position: 'QB', team: 'KC' }]]))
+    mocks.providerNames.mockResolvedValue(new Map([['-16026', { name: 'Ravens D/ST' }]]))
+
+    await resolveRosterPlayerIdentities('espn', 'NFL', ['e1', '-16026', 'e9'])
+
+    expect(mocks.queue).toHaveBeenCalledTimes(1)
+    expect(mocks.queue).toHaveBeenCalledWith('espn', 'NFL', [
+      { id: '-16026', name: 'Ravens D/ST' },
+      { id: 'e9', name: null },
+    ])
+  })
+
+  it('queues nothing when every id matched', async () => {
+    mocks.sleeper.mockResolvedValue(new Map([['4046', { name: 'Patrick Mahomes', position: 'QB', team: 'KC' }]]))
+    await resolveRosterPlayerIdentities('sleeper', 'NFL', ['4046'])
+    expect(mocks.queue).not.toHaveBeenCalled()
+  })
+
+  it('queues native misses under the native platform', async () => {
+    await resolveRosterPlayerIdentities('manual', 'NFL', ['CIN'])
+    expect(mocks.queue).toHaveBeenCalledWith('manual', 'NFL', [{ id: 'CIN', name: null }])
+  })
+
+  it('still returns the roster when the queue write fails', async () => {
+    mocks.queue.mockRejectedValue(new Error('db down'))
+    mocks.sleeper.mockResolvedValue(new Map([['4046', { name: 'Patrick Mahomes', position: 'QB', team: 'KC' }]]))
+    const out = await resolveRosterPlayerIdentities('sleeper', 'NFL', ['4046', '999'])
+    expect(out.get('4046')?.name).toBe('Patrick Mahomes')
   })
 })
 
