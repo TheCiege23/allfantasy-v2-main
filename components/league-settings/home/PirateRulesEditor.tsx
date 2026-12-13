@@ -135,6 +135,7 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
           </div>
           {([
             ['recoveryProtection', 'One extra lock in the next open period after a steal, up to five'],
+            ['exchangeRequiresConsent', 'Require acceptance before the offered player moves in return'],
             ['forfeitIllegalLineup', 'Forfeit locks when evidence proves a legal lineup was available'],
             ['stolenPlayersCanBeKept', 'Allow stolen players to be kept in Pirate Keeper'],
             ['weeklyCommissionerSummary', 'Weekly claim summary (AF Commissioner)'],

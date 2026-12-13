@@ -105,7 +105,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
       (body.playoffClaims != null && typeof body.playoffClaims !== 'boolean') ||
       (body.tradePolicy != null && !isPirateTradePolicy(body.tradePolicy)) ||
       (body.claimTiming != null && !isPirateClaimTiming(body.claimTiming)) ||
-      ['forfeitIllegalLineup', 'recoveryProtection', 'stolenPlayersCanBeKept', 'weeklyCommissionerSummary'].some((field) => body[field] != null && typeof body[field] !== 'boolean')) {
+      ['exchangeRequiresConsent', 'forfeitIllegalLineup', 'recoveryProtection', 'stolenPlayersCanBeKept', 'weeklyCommissionerSummary'].some((field) => body[field] != null && typeof body[field] !== 'boolean')) {
     return NextResponse.json({ error: 'Invalid Pirate League settings' }, { status: 400 })
   }
   if (body.weeklyCommissionerSummary === true && !current.weeklyCommissionerSummary &&
@@ -120,6 +120,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
     ? conceptRules.extensions as Record<string, unknown> : {}
   const pirate = {
     protectionLimit, claimHours, selectionHours, overflowGraceHours,
+    exchangeRequiresConsent: typeof body.exchangeRequiresConsent === 'boolean' ? body.exchangeRequiresConsent : current.exchangeRequiresConsent,
     playoffClaims: typeof body.playoffClaims === 'boolean' ? body.playoffClaims : current.playoffClaims,
     tradePolicy: isPirateTradePolicy(body.tradePolicy) ? body.tradePolicy : current.tradePolicy,
     claimTiming: isPirateClaimTiming(body.claimTiming) ? body.claimTiming : current.claimTiming,
