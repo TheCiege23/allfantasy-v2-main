@@ -13930,6 +13930,9 @@ model PlatformNotification {
   @@index([userId, createdAt])
   @@index([userId, readAt])
   @@index([userId, leagueId, createdAt])
+  /// The player-news digest asks "which users got news in the last 36 h" across all users, which no
+  /// userId-led index can answer (migration 20261213000000).
+  @@index([createdAt])
   @@map("platform_notifications")
 }
 
@@ -15215,6 +15218,11 @@ model RedraftRosterPlayer {
 
   @@index([rosterId])
   @@index([playerId])
+  /// Also: a PARTIAL covering index Prisma's schema language cannot express, in migration
+  /// 20261213000000 only — do not "restore" it here:
+  ///   CREATE INDEX "redraft_roster_players_active_roster_player_idx"
+  ///     ON "redraft_roster_players"("rosterId", "playerId") INCLUDE ("acquisitionType")
+  ///     WHERE "droppedAt" IS NULL;
   @@map("redraft_roster_players")
 }
 
