@@ -455,7 +455,7 @@ function ScheduleTab({ cfg, sport }: { cfg: ReturnType<typeof getZombieSportConf
           ))}
         </div>
         <p className="mt-3 text-[11px] text-[var(--zombie-text-dim)]">
-          Total roster: {cfg.rosterSize} players · Season length: ~{cfg.seasonLength} weeks
+          Total roster: {cfg.rosterSize} players · Season length: {schedule.totalWeeks} weeks
         </p>
       </section>
 
