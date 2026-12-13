@@ -6,6 +6,7 @@ import { RANK_BAND_LABELS, parseLeagueSearch } from "./findLeagueFilters"
 import { platformLabel } from "./externalListing"
 import { vibeLabel } from "./vibes"
 import type { DiscoverLeaguesInput, DiscoveryCard } from "./types"
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 const SHOWN = 5
 
@@ -82,5 +83,5 @@ function describeLeague(c: DiscoveryCard): string {
     c.vibes && c.vibes.length > 0 ? c.vibes.map(vibeLabel).join(", ") : null,
     c.joinMode === "request" ? `plays on ${platformLabel(c.externalPlatform)} (ask for a spot)` : null,
   ].filter(Boolean)
-  return `${c.name} — ${facts.join(" · ")}`
+  return `${sanitizeUntrusted(c.name)} — ${facts.join(" · ")}`
 }

@@ -388,6 +388,36 @@ not a recurring job. Re-check with:
 - Not done: the SportsInjury write-on-change hash, domain_os_facts reads, the 18 test ADP-seed leagues,
   and the Neon always-on setting.
 
+### §7 Security, second pass (2026-12-12, in PR)
+
+- **7.1 Rate limiting.** `consumeSharedRateLimit` (`lib/security/sharedRateLimit.ts`) is the shared
+  limiter: Upstash REST when configured, otherwise the BullMQ Redis (`REDIS_URL`), always with an
+  in-process floor, so a Redis outage degrades to per-instance, never to unlimited. Each Redis command
+  is raced against 800 ms because the BullMQ client never gives up on a command. Signup and password
+  reset (IP and per-phone SMS budgets) moved onto it; sign-in, magic link, admin TOTP and phone-code
+  sign-in already used it. **Still on the in-process `lib/rate-limit.ts`:** ~100 importers (imports,
+  invites, most public GET routes). The full list of unprotected API routes is **not yet written**.
+- **7.2 Chimmy cost guard.** Sign-in and per-user daily caps already existed. Added: the per-minute AI
+  limit (`runAiProtection`) now counts in the shared store; a platform-wide daily ceiling of AI
+  requests (default 5,000 per UTC day, about 150x the 474 calls measured over the last 14 days;
+  `AI_PLATFORM_DAILY_CALL_CEILING` overrides) refuses with 429 and raises one alert a day through the
+  error tracker; every refusal logs one `[ai-refusal]` line with a hashed user id and no message
+  text. It is a ceiling in calls, not dollars: AF stores no token-level billing.
+- **7.3 Prompt injection.** An audit of the Chimmy chat path found ~20 sites putting league, team
+  and manager names, public league names and player-news headlines into the prompt raw. All now go
+  through `sanitizeUntrusted`. A screenshot's text can no longer close its own evidence fence. Every
+  write tool (lineup, trade, automation, league settings, draft queue) was already a confirm card:
+  only `app/api/chimmy/actions/confirm` executes, with a signed, single-use, same-user token. New
+  tests plant instructions in league data and in an image. Not covered: the free-prose fields in
+  `lib/decision-os/grounding/serialize.ts`, and live web results, which the provider's server-side
+  search tool handles on a path with no write tools.
+- **7.7 Login protection.** Per-account (`lib/auth/passwordGuessBudget.ts`) and per-IP sign-in limits
+  were already shared. Added a breached-password check on signup, reset and change: Have I Been
+  Pwned's range API, where only 5 hex characters of the SHA-1 leave the server, failing open after
+  1.5 s. `BREACHED_PASSWORD_CHECK_DISABLED=true` turns it off. **Turnstile needs Cloudflare keys.**
+- **Not started:** 7.4 dependency updates and the xlsx replacement; 7.5 HSTS preload and the nonce
+  CSP, both waiting on approval.
+
 ## Decisions
 
 - **2026-12-12, owner: label generated text "Chimmy", never "AI".** Where the build plan says AI-written text

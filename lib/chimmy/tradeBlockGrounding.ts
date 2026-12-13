@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { readTradeBlock, type TradeBlockRead } from '@/lib/trade-block/importedTradeBlock'
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 /**
  * The league's trade block, as Chimmy is told it.
@@ -28,7 +29,7 @@ export function renderTradeBlockContext(read: TradeBlockRead | null): string {
   const lines = listings.map((l) => {
     const who = [l.position, l.nflTeam].filter(Boolean).join(', ')
     const team = l.teamName ?? l.ownerName ?? 'a manager in this league'
-    return `- ${l.playerName}${who ? ` (${who})` : ''} — listed by ${team}, ${l.since.slice(0, 10)}`
+    return `- ${sanitizeUntrusted(l.playerName)}${who ? ` (${sanitizeUntrusted(who)})` : ''} — listed by ${sanitizeUntrusted(team)}, ${l.since.slice(0, 10)}`
   })
   return [`Trade block (marked in AllFantasy), ${listings.length} player${listings.length === 1 ? '' : 's'}:`, ...lines, support.note].join('\n')
 }

@@ -2,7 +2,8 @@ import { randomInt } from "node:crypto"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { sha256Hex, makeToken } from "@/lib/tokens"
-import { getClientIp, rateLimit } from "@/lib/rate-limit"
+import { getClientIp } from "@/lib/rate-limit"
+import { consumeSharedRateLimit } from "@/lib/security/sharedRateLimit"
 import { logPasswordResetAudit } from "@/lib/auth/password-reset-audit"
 import { getResendFromEmail } from "@/lib/resend-client"
 import { getServedOrigin } from "@/lib/http/served-origin"
@@ -39,7 +40,8 @@ function resolvePasswordResetAppBase(req: Request): string {
 export async function POST(req: Request) {
   try {
   const ip = getClientIp(req)
-  const rl = rateLimit(`pw-reset:${ip}`, 5, 600_000)
+  // Both budgets are shared across replicas and deploys (work order §7.1); the SMS one is billed to us.
+  const rl = await consumeSharedRateLimit(`pw-reset:${ip}`, 5, 600)
   if (!rl.success) {
     void logPasswordResetAudit({
       outcome: "rate_limited",
@@ -72,7 +74,7 @@ export async function POST(req: Request) {
      * could text a verified user's phone with reset codes without end — a harassment and
      * SMS-pumping path billed to us. Answered exactly like every other refusal here.
      */
-    const phoneRl = rateLimit(`pw-reset-sms:${phone}`, 3, 3_600_000)
+    const phoneRl = await consumeSharedRateLimit(`pw-reset-sms:${phone}`, 3, 3600)
     if (!phoneRl.success) {
       void logPasswordResetAudit({
         outcome: "rate_limited",

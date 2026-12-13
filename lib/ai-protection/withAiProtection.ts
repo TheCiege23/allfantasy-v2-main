@@ -7,7 +7,7 @@
 import { NextResponse } from 'next/server'
 import { buildRateLimit429 } from '@/lib/rate-limit'
 import type { NextRequest } from 'next/server'
-import { checkAiRateLimit } from './rate-limit'
+import { checkAiPlatformCeiling, checkAiRateLimitShared, logAiRefusal } from './rate-limit'
 import { checkTokenBalance } from './tokens'
 import type { AiProtectionAction } from './config'
 import { getAiActionConfig } from './config'
@@ -68,7 +68,9 @@ export async function runAiProtection(
   const userId = options.getUserId ? await options.getUserId(req) : null
   const sleeperUsername = options.getSleeperUsername ? await options.getSleeperUsername(req) : null
 
-  const rl = checkAiRateLimit(req, options.action, {
+  // Shared across replicas and deploys (work order 2026-12-12 §7.2); the old per-process count
+  // multiplied every limit by the number of containers and refilled on each deploy.
+  const rl = await checkAiRateLimitShared(req, options.action, {
     userId: userId ?? undefined,
     sleeperUsername: sleeperUsername ?? undefined,
     maxRequests: options.maxRequests,
@@ -77,6 +79,7 @@ export async function runAiProtection(
   })
 
   if (!rl.allowed) {
+    logAiRefusal({ action: options.action, reason: 'per_user_rate_limit', userId })
     return buildAiLimit429({
       message: DEFAULT_MESSAGE,
       retryAfterSec: rl.retryAfterSec,
@@ -85,11 +88,24 @@ export async function runAiProtection(
     })
   }
 
+  // Platform-wide daily ceiling: a runaway loop or abuse stops here for everyone, and says so.
+  const ceiling = await checkAiPlatformCeiling(options.action)
+  if (!ceiling.allowed) {
+    logAiRefusal({ action: options.action, reason: 'platform_daily_ceiling', userId, count: ceiling.count, limit: ceiling.limit })
+    return buildAiLimit429({
+      message: 'Chimmy is taking a short break. Please try again later.',
+      retryAfterSec: ceiling.retryAfterSec,
+      remaining: 0,
+      resetTimeMs: Date.now() + ceiling.retryAfterSec * 1000,
+    })
+  }
+
   if (options.enforceTokens) {
     const config = getAiActionConfig(options.action)
     const cost = config.estimatedTokenCost ?? 0
     const tokenCheck = await checkTokenBalance(userId, cost)
     if (!tokenCheck.allowed) {
+      logAiRefusal({ action: options.action, reason: 'insufficient_tokens', userId })
       return buildAiLimit429({
         message: tokenCheck.message ?? 'Insufficient balance. Please upgrade or try again later.',
         retryAfterSec: 60,

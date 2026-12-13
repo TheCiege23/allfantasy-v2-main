@@ -6,7 +6,14 @@
  * a limit whose whole job is to stop password guessing, that is a speed bump —
  * spread attempts across replicas or wait for the next deploy and the budget
  * refills. This one counts in Upstash Redis (the same REST store session
- * revocation and the reset-code budget use).
+ * revocation and the reset-code budget use) and, when Upstash is not configured, in the
+ * BullMQ Redis (`REDIS_URL`, lib/queues/bullmq.ts) — added 2026-12-12 (work order §7.1) so the
+ * limit is shared whichever of the two this deployment has.
+ *
+ * ⚠ THE BULLMQ CLIENT NEVER GIVES UP ON A COMMAND (`maxRetriesPerRequest: null`, for its
+ * workers). While Redis is unreachable a command waits for the reconnect, so every call here
+ * races it against TIMEOUT_MS and then falls back exactly as an Upstash timeout does. A sign-in
+ * must never wait on the rate limiter's store.
  *
  * HOW. INCR first, then decide — never "read, then compare", which a parallel
  * burst walks straight through. An in-process counter is ALWAYS applied too and
@@ -24,9 +31,39 @@ function redisConfig(): { url: string; token: string } | null {
   return url && token ? { url, token } : null
 }
 
+type TcpRedis = { call(command: string, ...args: (string | number)[]): Promise<unknown> }
+let tcpClientForTests: TcpRedis | null | undefined
+
+async function tcpRedis(): Promise<TcpRedis | null> {
+  if (tcpClientForTests !== undefined) return tcpClientForTests
+  if (!process.env.REDIS_URL?.trim() && !process.env.REDIS_HOST?.trim()) return null
+  // Lazy: most importers of this module never reach Redis, and ioredis is server-only weight.
+  const { getRedisClient } = await import("@/lib/queues/bullmq")
+  return getRedisClient() as unknown as TcpRedis | null
+}
+
+async function tcp(args: (string | number)[]): Promise<unknown | undefined> {
+  try {
+    const client = await tcpRedis()
+    if (!client) return undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), TIMEOUT_MS)
+    })
+    const [command, ...rest] = args
+    try {
+      return await Promise.race([client.call(String(command), ...rest).catch(() => undefined), timeout])
+    } finally {
+      clearTimeout(timer)
+    }
+  } catch {
+    return undefined
+  }
+}
+
 async function redis(args: (string | number)[]): Promise<unknown | undefined> {
   const cfg = redisConfig()
-  if (!cfg) return undefined
+  if (!cfg) return tcp(args)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   try {
@@ -84,4 +121,10 @@ export async function clearSharedRateLimit(key: string): Promise<void> {
 
 export function __resetSharedRateLimitForTests(): void {
   local.clear()
+  tcpClientForTests = undefined
+}
+
+/** Tests only: stand in for the BullMQ Redis client (`null` = not configured). */
+export function __setTcpRedisForTests(client: TcpRedis | null | undefined): void {
+  tcpClientForTests = client
 }

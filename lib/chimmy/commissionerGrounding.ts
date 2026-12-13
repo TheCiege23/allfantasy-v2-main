@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 /**
  * THE COMMISSIONER'S VIEW — everyone's league, not just yours.
@@ -74,7 +75,7 @@ export async function buildCommissionerContext(
     })
     if (league) {
       lines.push(
-        `League: ${league.name ?? leagueId} (${league.platform}${league.leagueSize ? `, ${league.leagueSize} teams` : ''}${league.status ? `, status ${league.status}` : ''}).`,
+        `League: ${sanitizeUntrusted(league.name ?? leagueId)} (${league.platform}${league.leagueSize ? `, ${league.leagueSize} teams` : ''}${league.status ? `, status ${league.status}` : ''}).`,
       )
       lines.push(
         league.lastSyncedAt
@@ -118,7 +119,7 @@ export async function buildCommissionerContext(
       `Waiver standing, all ${rosters.length} teams: ${rosters
         .map(
           (r) =>
-            `${r.teamName ?? r.ownerName} (FAAB ${r.faabBalance ?? 'n/a'}, priority ${r.waiverPriority})`,
+            `${sanitizeUntrusted(r.teamName ?? r.ownerName)} (FAAB ${r.faabBalance ?? 'n/a'}, priority ${r.waiverPriority})`,
         )
         .join('; ')}.`,
     )

@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import type { LeagueGroundingRoster } from '@/lib/ai/leagueSportsGroundingPacket'
+import { sanitizeUntrusted, sanitizeUntrustedExcerpt } from '@/lib/chimmy/sanitizeUntrusted'
 
 /**
  * WHAT MOVED THIS PLAYER — the news behind a number.
@@ -97,7 +98,7 @@ export async function buildPlayerNewsContext(args: {
   ]
   for (const r of rows) {
     lines.push(
-      `- ${r.publishedAt.toISOString().slice(0, 10)} ${r.playerName}${r.team ? ` (${r.team})` : ''}: ${r.headline} [impact: ${r.impact}${r.fantasyRelevant ? ', fantasy-relevant' : ''}; source ${r.source}]`,
+      `- ${r.publishedAt.toISOString().slice(0, 10)} ${sanitizeUntrusted(r.playerName)}${r.team ? ` (${sanitizeUntrusted(r.team)})` : ''}: ${sanitizeUntrustedExcerpt(r.headline, 200)} [impact: ${r.impact}${r.fantasyRelevant ? ', fantasy-relevant' : ''}; source ${sanitizeUntrusted(r.source)}]`,
     )
   }
 

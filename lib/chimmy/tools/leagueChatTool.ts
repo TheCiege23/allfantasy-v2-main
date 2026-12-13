@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { resolveWriteAuthority, sourcePlatformLabel } from '@/lib/league/write-authority'
 import { getBlockedUserIds } from '@/lib/moderation'
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 /**
  * "What's the trash talk in my league?" — the LEAGUE CHAT, and nothing else.
@@ -145,7 +146,7 @@ export async function buildLeagueChatContext(args: {
   if (!league) return 'League chat could not be read just now. Say so; do not describe any conversation.'
   if (resolveWriteAuthority(league) !== 'NATIVE') {
     const label = sourcePlatformLabel(league.platform) ?? 'the platform it was imported from'
-    return `League chat was NOT read: "${league.name ?? 'this league'}" is imported from ${label}, and Chimmy only reads chat in AllFantasy-hosted leagues. Its chat lives on ${label}. Say so; do not guess what anyone said.`
+    return `League chat was NOT read: "${sanitizeUntrusted(league.name ?? 'this league')}" is imported from ${label}, and Chimmy only reads chat in AllFantasy-hosted leagues. Its chat lives on ${label}. Say so; do not guess what anyone said.`
   }
 
   const blocked = await getBlockedUserIds(args.userId).catch(() => [] as string[])
@@ -187,7 +188,7 @@ export async function buildLeagueChatContext(args: {
   const visible = live.slice(0, limit).reverse()
   /* Complete only when the read returned fewer rows than it asked for AND nothing was cut. */
   const complete = rows.length < take && live.length <= limit
-  const leagueName = league.name ?? 'this league'
+  const leagueName = sanitizeUntrusted(league.name ?? 'this league')
   if (visible.length === 0) {
     return search
       ? `No league chat messages in "${leagueName}" mention "${flatten(search)}". Say so plainly; do not invent a conversation.`

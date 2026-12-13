@@ -2,6 +2,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { getLeagueH2H, type LeagueH2HPayload } from '@/lib/league-history/sleeperH2HService'
 import { getImportedLeagueH2H } from '@/lib/league-history/importedFactsH2HService'
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 /**
  * HEAD-TO-HEAD HISTORY, FOR ANSWERING "AM I ANY GOOD AGAINST HIM?"
@@ -104,16 +105,16 @@ export async function buildHeadToHeadGrounding(
 
     const parts = rivals.map((r) => {
       const opponent = nameOf.get(r.opponentOwnerId) ?? 'Unknown'
-      return `${opponent} ${record(r.wins, r.losses, r.ties)}`
+      return `${sanitizeUntrusted(opponent)} ${record(r.wins, r.losses, r.ties)}`
     })
 
     lines.push(
-      `- ${who} (${manager.games} games, ${manager.avgPoints.toFixed(1)} avg): ${parts.join('; ')}`,
+      `- ${sanitizeUntrusted(who)} (${manager.games} games, ${manager.avgPoints.toFixed(1)} avg): ${parts.join('; ')}`,
     )
   }
 
   if (viewerName) {
-    lines.push(`The person asking is ${viewerName}.`)
+    lines.push(`The person asking is ${sanitizeUntrusted(viewerName)}.`)
   }
 
   /*
