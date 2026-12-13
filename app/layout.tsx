@@ -13,6 +13,7 @@ import { SafeGlobalChrome } from '@/components/shell/SafeGlobalChrome';
 import { IosAppPushRegistrar, SignInPushSheet, AppMusicDock } from '@/components/shell/LazyGlobalWidgets';
 import { IosAppLinkHandler } from '@/components/platform/IosAppLinkHandler';
 import { AppSourceCookie } from '@/components/platform/AppSourceCookie';
+import { ChunkErrorRecovery } from '@/components/shell/ChunkErrorRecovery';
 import { MetaPixelPageViewTracker } from '@/components/meta/MetaPixelPageViewTracker';
 import { PartnerActivityBeacon } from '@/components/partner-codes/PartnerActivityBeacon';
 import { ErrorBoundaryClient } from '@/components/error-handling/ErrorBoundaryClient';
@@ -548,6 +549,15 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;var n=d.currentSc
           {/* Marks the Android app (Google Play) in a cookie so a signup there is labelled (lib/notifications/appSource). */}
           <ErrorBoundaryClient fallback={null}>
             <AppSourceCookie />
+          </ErrorBoundaryClient>
+
+          {/*
+            A lazy file from a previous build 404'd (the app was reopened after a deploy): reload
+            once, or show "AllFantasy updated. Tap to refresh." Static, on every route including
+            sign-in, because the handler must not itself be a lazy chunk. Renders nothing until needed.
+          */}
+          <ErrorBoundaryClient fallback={null}>
+            <ChunkErrorRecovery />
           </ErrorBoundaryClient>
 
           {/*

@@ -189,3 +189,92 @@ Found while measuring:
   every rostered id with no player record to `player_id_review_items`, one row per (platform, sport, id),
   at most once per id per process every 6 hours, never blocking the read. Team defenses are tagged
   `team_defense`. Rows stay `open` until linked or ignored; no screen for that yet.
+
+## 8. Work order 2026-12-12 — progress log
+
+### §1 Crash when reopening the app after a deploy (in review, not yet live)
+
+**Cause, confirmed in code:** after a deploy, a tab or suspended app still runs the previous build.
+Its next lazy screen asks for that build's hashed `/_next/static` chunk, the new container does not
+have it, and the request 404s. The build id is pinned (`af-stable-1`), so Next cannot see the skew.
+The old recovery path (`reloadIfNewVersion`) waited on a version-marker read and skipped the reload
+whenever that read failed or music was loaded.
+
+**What changed:**
+- **Old chunks stay servable for 7 days** (`scripts/lib/static-archive.cjs`, called from
+  `scripts/next-build.cjs` after a build that passed). Each web build archives its static files and
+  copies the last 7 days of older ones into its own `.next/static`, never overwriting its own.
+  Railway buckets are private-only, so `assetPrefix` pointing at a bucket (the work order's
+  suggestion) cannot work; restoring into the image keeps static serving as fast as today. A file is
+  pruned only once no build has shipped it for 7 days. This step can never fail a build. The worker
+  skips it.
+- **Reload on resume:** `NewVersionReload` reads the version marker fresh (with retries) when the
+  page comes back after more than 2 minutes in the background, or from the back/forward cache.
+  If the deployment changed, the page reloads before the reader can tap anything. Draft rooms,
+  loaded music, unsaved work and typed text get the banner instead. Every page now records the
+  deployment it booted on (one small read once the page is idle). Before this, only `/core`
+  recorded it, so a resume check anywhere else would have compared the new deployment with itself.
+- **Global chunk-error handler** (`components/shell/ChunkErrorRecovery.tsx`, imported statically in
+  the root layout). On `ChunkLoadError`, a failed dynamic import or a 404'd `/_next/static`
+  script/stylesheet, the page reloads once at once, with a 30 s loop guard. If music, unsaved work or
+  typed text would be lost, it shows "AllFantasy updated. Tap to refresh." instead of an error panel.
+- **Error panels** (`app/error.tsx`, `app/global-error.tsx`, the `/core` `error.tsx`): Reload (a
+  full reload) is the primary button, and Home / Dashboard / My leagues are secondary. A chunk
+  failure caught there reloads at once without waiting on the marker. `CoreScreenErrorBoundary`'s
+  "Try again" also reloads fully when the failure was a missing chunk.
+- **Tests:** `__tests__/static-archive.test.ts` (two-deploy simulation, retention, no overwrite, size
+  cap, failed uploads), `__tests__/core-app/reopen-after-deploy.test.tsx` (resume and global handler
+  against the real deployGuard), `__tests__/core-app/reload-after-deploy.test.tsx` (panels), and
+  `e2e/chunk-skew.spec.ts` (real browser: chunks 404 after load → reload; music → banner;
+  back/forward-cache return onto a new deployment → reload). All three browser tests pass in
+  Chromium against a dev server (2026-12-12).
+- **Banner position:** on a phone inside `/core` it sits 12 px above the tab bar (measured when it
+  appears), and elsewhere 16 px above the bottom edge.
+- **Proposal, not built:** `docs/deploys/staging-and-batched-promotion.md`.
+
+**Still open / unverified:**
+- The archive has not run on Railway yet. Its first build only seeds the archive, so protection
+  starts with the second deploy after this lands. Check that build's log for the
+  `[next-build] static archive (...)` line.
+- Where the archive lives. Without `AF_STATIC_ARCHIVE_S3_CONFIG` it lives in the Railpack build-cache
+  mount (`.next/cache/af-static-archive`). It is unproven that this mount persists between web builds,
+  and a cache can be evicted. A dedicated private bucket is the durable option and needs the
+  founder's OK: create the bucket and set the variable on `allfantasy-v2-main` (setting a variable
+  redeploys).
+- Image size grows by the restored files, capped at 1 GB (`AF_STATIC_ARCHIVE_MAX_MB`). Measure
+  after the first week.
+- Baseline metrics 1–6 from the work order were not measured in this pass.
+
+### §2 Cost and job health (in progress)
+
+**§2a.1 — tracked leagues not linked to a league row (measured 2026-12-12, read-only).** The audit's
+"2,085 tracked vs 1,036 leagues" gap is mostly NOT orphans: `league_sync_state` keeps two rows per
+Sleeper league (`sleeper:<id>:2026` and `sleeper:<id>:2026:active`), so 2,085 rows are 1,043 distinct
+leagues, and 2,072 of the rows match a `leagues` row. The true orphans are 16 rows, every one a
+synthetic id created 2026-12-08/09 (`commissioner-story-private-…`, `commissioner-private-pattern-…`,
+`commissioner-private-provider-roto-…`, `yahoo-private-…`), with "league gone at provider" or "no
+stored credentials". They look like test fixtures that reached production. **Waiting on approval to
+drop them from sync.** The duplicate row-per-league is worth folding into the §2a.5 merge.
+
+**§2d — honest job statuses (done in code, in review).**
+- `withSyncJobRun` statuses are now `success | no_work | waiting | partial | failed`. `no_work` and
+  `waiting` are opt-in, never inferred. A `partial` that names no failing step now says so in
+  `error_message` instead of leaving it empty.
+- `normalizeRunStatus` treats `no_work` and `waiting` as healthy.
+- `cron-freshness-check` alerts (DEGRADED) on `partial` twice in a row, as well as on `failed`.
+  Measured on the day, this names 4 jobs: season-week-roll, draft-analysis-maintenance, trade-agent
+  and decision-os-activity-ingest. The first three are on the §2e broken list.
+- **`cron-redraft-score-sync` was not partial because weeks were waiting.** It was partial on 726 of
+  727 runs because one of the two active zombie leagues threw on every tick and the error was
+  discarded (no log line either). The row now names the league, week and error, and the run reports
+  `waiting` only when the sole reason for no work is a week whose games are not final.
+
+**§2e — broken jobs.**
+- `draft-analysis-maintenance` (157/157 failed): the source inventory (~3,000 Sleeper NFL drafts)
+  passed a hard 2,000 cap, so every run threw before doing anything. It is now read in chunks up to
+  20,000. The cron row records a safe error class instead of dropping the error.
+- `season-week-roll` (2 `RUNTIME_REFUSED` every run): the row now names each refused league with the
+  runtime's code and message, plus the `FORMAT_NOT_SUPPORTED` leagues. All 14 leagues it considers
+  are native (none imported). Fix the two once the next run names them.
+- Not started: adp-refresh, af-market-values, survivor feed retries, 0-row jobs, partial-without-error jobs.
+

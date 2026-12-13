@@ -26,7 +26,15 @@
  * never a new way to fail. The gate also runs on that fallback: a build that
  * ships no layout CSS fails, and the deploy already serving keeps serving.
  *
+ * After a build that passed, it also restores recent builds' `/_next/static` files beside the
+ * new ones (scripts/lib/static-archive.cjs), so a tab still running the previous build can load
+ * its chunks after the deploy instead of crashing on a 404. That step can never fail the build.
+ *
  * Switches (Railway variables; ⚠ writing one redeploys the service):
+ *   AF_STATIC_ARCHIVE=0           skip the old-chunk archive (the worker skips it by name)
+ *   AF_STATIC_ARCHIVE_S3_CONFIG   keep the archive in a private bucket (JSON, CHAT_PRIVATE_S3_CONFIG
+ *                                 shape); without it the archive lives in the build cache
+ *   AF_STATIC_ARCHIVE_MAX_MB      cap on restored old files per build (default 1024)
  *   AF_WEBPACK_CACHE=0            skip the cache, run the fallback path directly
  *   AF_SKIP_LAYOUT_CSS_GATE=1     emergency only: ship without the CSS gate
  */
@@ -149,9 +157,61 @@ function runNextBuild(extraEnv) {
   return r.status === null ? 1 : r.status
 }
 
-function main() {
+/** Whether this build should carry older builds' static files. Only the web service serves them. */
+function shouldArchiveStatic(env) {
+  if (env.AF_STATIC_ARCHIVE === '0') return false
+  if (/worker/i.test(env.RAILWAY_SERVICE_NAME || '')) return false
+  return isRailwayBuild(env) || env.AF_STATIC_ARCHIVE === '1'
+}
+
+/** Never throws and never changes the exit status: the worst case is today's behaviour. */
+async function archiveStatic({ cwd, distDir, env, log }) {
+  if (!shouldArchiveStatic(env)) return
+  const t = Date.now()
+  let store
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { syncStaticArchive, storeFromEnv } = require('./lib/static-archive.cjs')
+    store = storeFromEnv(env, cwd)
+    let buildId = ''
+    try {
+      buildId = fs.readFileSync(path.join(distDir, 'BUILD_ID'), 'utf8').trim()
+    } catch {
+      /* no BUILD_ID: nothing to exclude */
+    }
+    const maxMb = Number(env.AF_STATIC_ARCHIVE_MAX_MB)
+    const stats = await syncStaticArchive({
+      staticDir: path.join(distDir, 'static'),
+      store,
+      excludeTopDirs: [buildId],
+      maxRestoreBytes: (Number.isFinite(maxMb) && maxMb > 0 ? maxMb : 1024) * 1048576,
+      log,
+    })
+    log(
+      `[next-build] static archive (${store.kind}): ${stats.local} files this build, ${stats.uploaded} archived, ` +
+        `${stats.restored} older files restored (${mb(stats.restoredBytes)}), ${stats.pruned} pruned, ` +
+        `${stats.uploadFailed + stats.restoreFailed} failed, ${stats.skippedForSize} over the size cap ` +
+        `in ${Math.round((Date.now() - t) / 1000)}s${stats.ok ? '' : ' — INCOMPLETE'}`,
+    )
+  } catch (e) {
+    log('[next-build] static archive skipped:', e && e.message)
+  } finally {
+    try {
+      if (store && store.destroy) store.destroy()
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+async function main() {
   if (!isRailwayBuild(process.env)) {
-    process.exit(runNextBuild({}))
+    const status = runNextBuild({})
+    if (status === 0 && process.env.AF_STATIC_ARCHIVE === '1') {
+      const cwd = process.cwd()
+      await archiveStatic({ cwd, distDir: path.join(cwd, process.env.AF_NEXT_DIST_DIR || '.next'), env: process.env, log: console.log })
+    }
+    process.exit(status)
   }
 
   // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -224,9 +284,10 @@ function main() {
     },
     cleanup: () => fs.rmSync(cacheDir, { recursive: true, force: true }),
   })
+  if (status === 0) await archiveStatic({ cwd, distDir, env: process.env, log })
   process.exit(status)
 }
 
-module.exports = { railwayBuild, isRailwayBuild, NEXT_BUILD_ARGS, SHARED_CACHE_SUBDIR }
+module.exports = { railwayBuild, isRailwayBuild, shouldArchiveStatic, NEXT_BUILD_ARGS, SHARED_CACHE_SUBDIR }
 
 if (require.main === module) main()

@@ -958,8 +958,15 @@ const TERMINAL_UNHEALTHY = new Set(['failed', 'failure', 'error', 'errored', 'ti
  * ⚠ STALENESS WINS WHEN BOTH ARE WRONG. A job that is late AND failing is a dead job; calling that
  * DEGRADED would understate it.
  */
-export function heartbeatState(freshness, latestStatus) {
-  return freshness === 'OK' && TERMINAL_UNHEALTHY.has(latestStatus) ? 'DEGRADED' : freshness
+export function heartbeatState(freshness, latestStatus, previousStatus = null) {
+  if (freshness !== 'OK') return freshness
+  if (TERMINAL_UNHEALTHY.has(latestStatus)) return 'DEGRADED'
+  // Work order 2026-12-12 §2d: one partial is judged by a human, two in a row is an alert. Jobs that
+  // used `partial` for a normal hold (weeks waiting on games) now write `waiting`, which is what
+  // makes this safe to alarm on. Measured the day it landed, it named four jobs, three of them on
+  // the audit's own broken-job list.
+  if (latestStatus === 'partial' && previousStatus === 'partial') return 'DEGRADED'
+  return 'OK'
 }
 
 // ───────────────────────────── formatting ────────────────────────────────
@@ -1040,19 +1047,26 @@ async function main() {
     const hbNames = [...new Set(Object.values(PROBES).map((p) => p.heartbeat).filter(Boolean))]
     const latestRows = hbNames.length
       ? await client.query(
-          `SELECT requested.job, latest.status
+          `SELECT requested.job, latest.statuses
              FROM unnest($1::text[]) AS requested(job)
              CROSS JOIN LATERAL (
-               SELECT status
-                 FROM "${HEARTBEAT_TABLE}"
-                WHERE "${HEARTBEAT_NAME_COLUMN}" = requested.job
-                ORDER BY "${HEARTBEAT_TIME_COLUMN}" DESC
-                LIMIT 1
+               -- The newest TWO, so "partial twice in a row" can be judged. Still an index walk of
+               -- two rows: no window function, which would read every row of the job first.
+               SELECT array_agg(newest.status) AS statuses
+                 FROM (
+                   SELECT status
+                     FROM "${HEARTBEAT_TABLE}"
+                    WHERE "${HEARTBEAT_NAME_COLUMN}" = requested.job
+                    ORDER BY "${HEARTBEAT_TIME_COLUMN}" DESC
+                    LIMIT 2
+                 ) AS newest
              ) AS latest`,
           [hbNames],
         )
       : { rows: [] }
-    const latestStatusByJob = new Map(latestRows.rows.map((r) => [r.job, r.status]))
+    // array_agg over an ORDER BY … LIMIT subquery keeps that order in practice; [0] is the newest.
+    const latestStatusByJob = new Map(latestRows.rows.map((r) => [r.job, r.statuses?.[0] ?? null]))
+    const previousStatusByJob = new Map(latestRows.rows.map((r) => [r.job, r.statuses?.[1] ?? null]))
 
     for (const cron of crons) {
       const probe = PROBES[cron.path]
@@ -1111,7 +1125,8 @@ async function main() {
          * job, and reporting DEGRADED there would understate it — so the outcome check only applies
          * to a job that is arriving on time.
          */
-        const state = heartbeatState(freshness, latestStatus)
+        const previousStatus = previousStatusByJob.get(probe.heartbeat) ?? null
+        const state = heartbeatState(freshness, latestStatus, previousStatus)
 
         results.push({
           ...base,
@@ -1122,7 +1137,9 @@ async function main() {
           latestStatus,
           state,
           caveat:
-            state === 'DEGRADED'
+            state === 'DEGRADED' && latestStatus === 'partial'
+              ? 'arriving on cadence and PARTIAL twice in a row — read the errors on the last two runs'
+              : state === 'DEGRADED'
               ? `arriving on cadence and FAILING — latest run status "${latestStatus}"`
               : latestStatus === 'partial'
                 ? 'heartbeat: on cadence; latest run was PARTIAL — check what the job means by that'

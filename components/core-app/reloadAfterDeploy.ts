@@ -3,6 +3,19 @@
 import { reloadOntoNewVersion } from '@/lib/core-app/deployGuard'
 import { musicBus } from '@/components/app-music/musicBus'
 import { hasUnsavedWork } from '@/lib/core-app/unsavedWork'
+import { isChunkLoadError, recoverFromChunkError } from '@/lib/core-app/chunkLoadRecovery'
+
+/** The focused field still holds text the reader typed: a reload would throw it away. */
+function focusedFieldHoldsText(): boolean {
+  if (typeof document === 'undefined') return false
+  const el = document.activeElement
+  if (el instanceof HTMLTextAreaElement) return el.value.trim().length > 0
+  if (el instanceof HTMLInputElement) {
+    const skip = ['hidden', 'checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'image']
+    return !skip.includes(el.type) && el.value.trim().length > 0
+  }
+  return el instanceof HTMLElement && el.isContentEditable && (el.textContent ?? '').trim().length > 0
+}
 
 /**
  * A screen just broke. If a newer build is out, load it, once (deployGuard's cooldown).
@@ -20,9 +33,26 @@ import { hasUnsavedWork } from '@/lib/core-app/unsavedWork'
  */
 export function canInterruptForReload(): boolean {
   const { yt, appleNow } = musicBus.getSnapshot()
-  return yt == null && appleNow == null && !hasUnsavedWork()
+  return yt == null && appleNow == null && !hasUnsavedWork() && !focusedFieldHoldsText()
 }
 
 export function reloadIfNewVersion(): void {
   void reloadOntoNewVersion({ canInterrupt: canInterruptForReload }).catch(() => {})
+}
+
+/**
+ * What every error surface calls. A failed chunk reloads at once (lib/core-app/chunkLoadRecovery),
+ * without waiting on the version marker; anything else reloads only if a newer build is out.
+ */
+export function recoverFromBoundaryError(error: unknown): void {
+  if (isChunkLoadError(error)) {
+    recoverFromChunkError({ canInterrupt: canInterruptForReload })
+    return
+  }
+  reloadIfNewVersion()
+}
+
+/** The error panels' primary button: a full reload onto whatever build the server has now. */
+export function hardReload(): void {
+  window.location.reload()
 }

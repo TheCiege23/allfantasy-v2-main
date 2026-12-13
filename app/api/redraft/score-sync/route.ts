@@ -126,6 +126,7 @@ async function runLegacyAutomationBridge() {
    */
   const zombieWeeksWaiting: Array<{ leagueId: string; week: number } & Exclude<ZombieWeekReadiness, { ready: true }>> = []
   let zombieSeasonsClosed = 0
+  let zombieWeeksResolved = 0
 
   const zombieRes = await Promise.allSettled(
     zombieLeagues.map(async ({ id, leagueId, currentWeek, season }) => {
@@ -157,6 +158,7 @@ async function runLegacyAutomationBridge() {
         force: replayOnStatCorrection,
         reason: replayOnStatCorrection ? 'stat_correction' : undefined,
       })
+      zombieWeeksResolved++
     }),
   )
 
@@ -204,8 +206,23 @@ async function runLegacyAutomationBridge() {
     zombieActivation,
     zombieResolutionAttempts: zombieRes.length,
     zombieResolutionFailed: zombieRes.filter((r) => r.status === 'rejected').length,
+    /*
+     * 🛑 THE REJECTION USED TO BE COUNTED AND THROWN AWAY. This job was `partial` on 726 of 727 runs
+     * over three days (2026-12-12) because one of the two active zombie leagues rejected every tick,
+     * and the row carried no error, no league and no step. Name all three.
+     */
+    zombieResolutionErrors: zombieRes.flatMap((r, i) =>
+      r.status === 'rejected'
+        ? [{
+            leagueId: zombieLeagues[i]?.leagueId ?? 'unknown',
+            week: Math.max(1, zombieLeagues[i]?.currentWeek || 1),
+            error: r.reason instanceof Error ? r.reason.message : String(r.reason),
+          }]
+        : [],
+    ),
     zombieWeeksWaiting,
     zombieSeasonsClosed,
+    zombieWeeksResolved,
     zombieHousekeepingLeagues: zombieHousekeeping.leaguesChecked,
     zombieHousekeepingErrors: zombieHousekeeping.errors,
     c2cLeaguesSynced: c2cLeagues.length,
@@ -791,6 +808,24 @@ export async function GET(request: Request) {
       rowsRead: r.redraft.seasonsConsidered,
       // Survivor/zombie leagues each report their own failures without throwing; a partial
       // sweep is a degraded run, not a dead one.
+      // Every failing step is named, so a `partial` row says what broke (§2d).
+      errors: [
+        ...r.zombieResolutionErrors.map((e) => `zombie_resolution league=${e.leagueId} week=${e.week}: ${e.error}`),
+        ...r.zombieActivation.failures.slice(0, 5).map((f) => `zombie_activation league=${f.leagueId}: ${f.error}`),
+        ...r.zombieHousekeepingErrors.slice(0, 5).map((e) => `zombie_housekeeping: ${e}`),
+        ...(r.survivorBridge.failed > 0 ? [`survivor_bridge: ${r.survivorBridge.failed} league(s) failed`] : []),
+        ...(r.survivorSeason.failed > 0 ? [`survivor_season_batch: ${r.survivorSeason.failed} failed${'error' in r.survivorSeason && r.survivorSeason.error ? ` (${r.survivorSeason.error})` : ''}`] : []),
+        ...(r.survivorSitOuts.failed > 0 ? [`survivor_sit_outs: ${r.survivorSitOuts.failed} failed`] : []),
+        ...(r.survivorNotifications.failed > 0 ? [`survivor_notifications: ${r.survivorNotifications.failed} failed`] : []),
+        ...(r.redraft.failed > 0 ? [`redraft_reconcile: ${r.redraft.failed} failed`] : []),
+        ...(r.redraft.finalizeFailed > 0 ? [`redraft_finalize: ${r.redraft.finalizeFailed} failed`] : []),
+        ...(r.redraft.guillotineFailed > 0 ? [`guillotine: ${r.redraft.guillotineFailed} failed`] : []),
+        ...(r.redraft.pirateSeedFailed > 0 ? [`pirate_seed: ${r.redraft.pirateSeedFailed} failed`] : []),
+        ...(r.pirateEvidence.failed > 0 ? [`pirate_evidence: ${r.pirateEvidence.failed} failed`] : []),
+        ...(r.redraft.pirateSettlements.failed > 0 ? [`pirate_settlements: ${r.redraft.pirateSettlements.failed} failed`] : []),
+        ...(r.redraft.tournamentFailed > 0 ? [`tournament: ${r.redraft.tournamentFailed} failed`] : []),
+        ...(r.redraft.playoffFailed > 0 ? [`playoff: ${r.redraft.playoffFailed} failed`] : []),
+      ],
       status:
         r.survivorBridge.failed > 0 ||
         r.survivorSeason.failed > 0 ||
@@ -808,7 +843,14 @@ export async function GET(request: Request) {
         r.redraft.tournamentFailed > 0 ||
         r.redraft.playoffFailed > 0
           ? 'partial'
-          : 'success',
+          : // Nothing to score yet only because weeks are waiting on games: a normal hold, not a
+            // degraded run (§2d). Any real work this tick keeps it `success`.
+            r.zombieWeeksWaiting.length > 0 &&
+              r.matchupsRecalculated + r.redraft.matchupsRecalculated === 0 &&
+              r.zombieWeeksResolved === 0 &&
+              r.zombieSeasonsClosed === 0
+            ? 'waiting'
+            : 'success',
       metadata: {
         matchupsRecalculated: r.matchupsRecalculated,
         survivorSynced: r.survivorBridge.synced,
@@ -819,6 +861,7 @@ export async function GET(request: Request) {
         zombieActivation: { ...r.zombieActivation, failures: r.zombieActivation.failures.slice(0, 10) },
         zombieResolutionAttempts: r.zombieResolutionAttempts,
         zombieResolutionFailed: r.zombieResolutionFailed,
+        zombieResolutionErrors: r.zombieResolutionErrors.slice(0, 10),
         zombieWeeksWaiting: r.zombieWeeksWaiting.length,
         zombieWeeksWaitingSample: r.zombieWeeksWaiting.slice(0, 10),
         zombieSeasonsClosed: r.zombieSeasonsClosed,

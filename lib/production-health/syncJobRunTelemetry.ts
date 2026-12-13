@@ -3,7 +3,7 @@
  *
  * Wrap any scheduled job body in `withSyncJobRun` and it will:
  *   1. write a `running` SyncJobRun row at start (enables the "Running" state),
- *   2. update it to `success` / `partial` / `failed` at completion with rows,
+ *   2. update it to a terminal status at completion with rows,
  *      duration, warnings, errors, retry count, sport, and provider,
  *   3. re-throw the original error so the route's own handling is unchanged.
  *
@@ -20,6 +20,18 @@ import { annotateJobTrace, jobTraceMetadata, type JobTrace } from "@/lib/observa
 import { prisma } from "@/lib/prisma"
 import { redactAndCap } from "@/lib/security/redactSecrets"
 
+/**
+ * How a run ended. Work order 2026-12-12 §2d:
+ *   success  — did its work.
+ *   no_work  — ran correctly and there was nothing to do (no live games, empty queue).
+ *   waiting  — normal hold, such as a week whose games are not final yet. Not a failure.
+ *   partial  — some steps failed. MUST name the failing step and its error (see below).
+ *   failed   — the run did not do its job.
+ * `no_work` and `waiting` are opt-in: a job that reports no row counts is not thereby idle, so they
+ * are never inferred.
+ */
+export type SyncJobStatus = "success" | "no_work" | "waiting" | "partial" | "failed"
+
 export type SyncJobOutcome = {
   rowsRead?: number
   rowsWritten?: number
@@ -29,7 +41,7 @@ export type SyncJobOutcome = {
   errors?: string[]
   retryCount?: number
   /** Force a status; otherwise inferred from errors/warnings. */
-  status?: "success" | "partial" | "failed"
+  status?: SyncJobStatus
   metadata?: Record<string, unknown>
 }
 
@@ -42,7 +54,7 @@ export type SyncJobContext = {
 }
 
 export type SyncJobRunPayload = {
-  status: "success" | "partial" | "failed"
+  status: SyncJobStatus
   rowsRead: number
   rowsWritten: number
   rowsSkipped: number
@@ -88,7 +100,7 @@ export function buildSyncJobRunPayload(
     errors.push(message)
   }
 
-  let status: "success" | "partial" | "failed"
+  let status: SyncJobStatus
   if (error || (outcome?.status === undefined && errors.length > 0)) {
     status = "failed"
   } else if (outcome?.status) {
@@ -97,6 +109,13 @@ export function buildSyncJobRunPayload(
     status = "partial"
   } else {
     status = "success"
+  }
+
+  // A partial run that names no failing step is the "partial with no error recorded" class from the
+  // 2026-12-12 audit (trade-agent, college-weekly-projections, player images, espn-ncaab-rosters):
+  // nobody can act on it. Say so in the row rather than leaving errorMessage empty.
+  if (status === "partial" && errors.length === 0 && warnings.length === 0) {
+    errors.push("partial run reported no failing step: the job must name the step and its error")
   }
 
   const metadata: Record<string, unknown> = {

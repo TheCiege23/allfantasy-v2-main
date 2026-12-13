@@ -181,6 +181,8 @@ describe('GET /api/cron/reap-sync-runs', () => {
     const result=await response.json()
     expect(result).toMatchObject({ok:true,draftMaintenance:{ran:false,reason:'draft maintenance failed'}})
     expect(JSON.stringify(result)).not.toContain('private-user-id')
+    // The telemetry row gets a class it can act on, still without the private message.
+    expect(result.draftMaintenance.errorKind).toBe('error:Error')
   })
 
   it('runs the rivalry + drama refresh LAST, on only the budget everything before it left', async () => {
