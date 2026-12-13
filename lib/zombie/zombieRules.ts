@@ -23,8 +23,10 @@ export async function getZombieRulesForSport(sportRaw: string): Promise<ZombieRu
   const sport = normalizeToSupportedSport(sportRaw)
   const row = await prisma.zombieRulesTemplate.findUnique({ where: { sport } })
   /*
-   * 🛑 THE FALLBACK WAS 30/50 FOR EVERY SPORT — NFL MARGINS. `zombie_rules_templates` is filled only by
-   * `seedZombieRulesTemplates`, which nothing calls, so a missing row is the normal case and an NBA
+   * 🛑 THE FALLBACK WAS 30/50 FOR EVERY SPORT — NFL MARGINS. Nothing in the repo writes `zombie_rules_templates`
+   * (its only seed, never called and stale in every sport, was deleted 2026-12-12), so a missing row is the
+   * normal case. A row, if one exists, still wins over the sport config below, so do not seed one without
+   * matching `sportRulesConfig`: the deleted seed would have set NHL bashing to 35 against a live 8. An NBA
    * week (team totals in the hundreds) bashed on nearly every win. The fallback is now the sport's
    * own line from `sportRulesConfig`, the same numbers the generated rules page shows the league.
    */

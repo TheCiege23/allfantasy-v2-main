@@ -2,14 +2,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({ session: vi.fn(), gate: vi.fn(), z: vi.fn(), rows: vi.fn(), owner: vi.fn(),
-  start: vi.fn(), respond: vi.fn(), preview: vi.fn(), execute: vi.fn(), rosters: vi.fn(), teams: vi.fn(), reviewed: vi.fn(), history: vi.fn() }))
+  start: vi.fn(), respond: vi.fn(), vetFirst: vi.fn(), preview: vi.fn(), execute: vi.fn(), rosters: vi.fn(), teams: vi.fn(), reviewed: vi.fn(), history: vi.fn() }))
 vi.mock('next-auth', () => ({ getServerSession: h.session }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/league/league-access', () => ({ assertLeagueMember: h.gate }))
-vi.mock('@/lib/prisma', () => ({ prisma: { zombieLeague: { findUnique: h.z }, zombieRoleWorkflow: { findMany: h.rows }, league: { findUnique: h.owner },
+vi.mock('@/lib/prisma', () => ({ prisma: { zombieLeague: { findUnique: h.z }, zombieRoleWorkflow: { findMany: h.rows }, league: { findUnique: h.owner }, zombieCoWhisperer: { findUnique: vi.fn() },
   roster: { findMany: h.rosters }, zombieLeagueTeam: { findMany: h.teams } } }))
 vi.mock('@/lib/zombie/whispererVeteranHistory', () => ({ hasOwnerVeteranReview: h.reviewed, historyVeteranUserIds: h.history }))
-vi.mock('@/lib/zombie/beta2025RoleWorkflows', () => ({ startBetaWhispererOffers: h.start, respondBetaRoleWorkflow: h.respond, reviewBetaVeterans: vi.fn() }))
+vi.mock('@/lib/zombie/beta2025RoleWorkflows', async orig => ({ offerAmbushBudget: (await orig<typeof import('@/lib/zombie/beta2025RoleWorkflows')>()).offerAmbushBudget,
+  offersVeteransFirst: h.vetFirst, startBetaWhispererOffers: h.start, respondBetaRoleWorkflow: h.respond, reviewBetaVeterans: vi.fn() }))
 vi.mock('@/lib/zombie/beta2025Ambush', () => ({ previewBetaAmbush: h.preview, executeBetaAmbush: h.execute }))
 import * as roles from '@/app/api/zombie/role-workflows/route'
 import * as ambush from '@/app/api/zombie/ambush/route'
@@ -21,9 +22,39 @@ beforeEach(() => {
   h.session.mockResolvedValue({ user: { id: 'manager' } }); h.gate.mockResolvedValue({ ok: true })
   h.z.mockResolvedValue({ id: 'Z', sport: 'NFL', status: 'active', league: { userId: 'owner' }, whispererRecord: null })
   h.rows.mockResolvedValue([]); h.owner.mockResolvedValue({ userId: 'owner' })
-  h.start.mockResolvedValue({ workflowId: 'offer', status: 'pending' }); h.respond.mockResolvedValue({ ok: true })
+  h.start.mockResolvedValue({ workflowId: 'offer', status: 'pending' }); h.respond.mockResolvedValue({ ok: true }); h.vetFirst.mockResolvedValue(true)
   h.preview.mockResolvedValue({ matches: [] }); h.execute.mockResolvedValue({ actionId: 'receipt' })
 })
+describe('Whisperer offers in every Zombie sport (NFL-only until 2026-12-12)', () => {
+  const nba = { id: 'Z', sport: 'NBA', status: 'active', whispererAmbushCount: 3, league: { userId: 'owner' }, whispererRecord: null }
+  it.each(['initial_offer', 'second_offer'])('shows an NBA manager their %s with its choices, offer index and the league ambush count', async kind => {
+    h.z.mockResolvedValue(nba)
+    h.rows.mockResolvedValue([{ id: 'offer', actorUserId: 'manager', kind, status: 'pending', deadlineAt: new Date(), state: { index: 1, candidates: [{ userId: 'hidden' }] } }])
+    const body = await (await roles.GET(get())).json()
+    expect(body.workflows).toEqual([expect.objectContaining({ id: 'offer', kind, canRespond: true, offerIndex: 1, choices: ['accept', 'decline'] })])
+    expect(JSON.stringify(body)).not.toContain('hidden')
+    expect(body.offerAmbushes).toBe(3)
+  })
+  it('[control] an NFL offer still grants the two ambushes the 2025 rules fix', async () => {
+    h.z.mockResolvedValue({ id: 'Z', sport: 'NFL', status: 'active', whispererAmbushCount: 3, league: { userId: 'owner' }, whispererRecord: null })
+    expect((await (await roles.GET(get())).json()).offerAmbushes).toBe(2)
+  })
+  it('a random-order draw shows the owner no veteran review', async () => {
+    h.session.mockResolvedValue({ user: { id: 'owner' } })
+    h.z.mockResolvedValue({ ...nba, status: 'setup' }); h.rosters.mockResolvedValue([]); h.teams.mockResolvedValue([])
+    h.vetFirst.mockResolvedValue(false)
+    const body = await (await roles.GET(get())).json()
+    expect(body).toMatchObject({ canStartDraw: true, veteransFirst: false, veteranSource: null })
+    expect(h.reviewed).not.toHaveBeenCalled(); expect(h.history).not.toHaveBeenCalled()
+  })
+  it('[control] a veteran-priority draw does show it', async () => {
+    h.session.mockResolvedValue({ user: { id: 'owner' } })
+    h.z.mockResolvedValue({ ...nba, status: 'setup' }); h.rosters.mockResolvedValue([]); h.teams.mockResolvedValue([])
+    h.reviewed.mockResolvedValue(false); h.history.mockResolvedValue({ veteranUserIds: new Set() })
+    expect(await (await roles.GET(get())).json()).toMatchObject({ canStartDraw: true, veteransFirst: true, veteranSource: 'history' })
+  })
+})
+
 describe('2025 workflow access and privacy', () => {
   it.each([roles.GET, ambush.GET])('requires a session before reading any league', async handler => {
     h.session.mockResolvedValue(null)

@@ -45,6 +45,8 @@ async function run(req:Request,context:Context,mode:'read'|'preview'|'save'|'exe
         RENEWAL_ALREADY_RENEWED:'This season has already been renewed.',
         RENEWAL_MANUAL_REVIEW_REQUIRED:'Use Plan placements and capacity to review this manual universe.',
         RENEWAL_CAPACITY_UNBALANCED:'Automatic movement cannot fill the configured levels evenly. Use Plan placements and capacity.',
+        RENEWAL_LATE_ENTRY_GAMMA_REQUIRED:'Owners who took over a team after Week 9 start next season in Gamma. Place them in a Gamma league.',
+        RENEWAL_LATE_ENTRY_BACKFILL_UNAVAILABLE:'A late owner\'s seat cannot be filled from the level below automatically. Use Plan placements and capacity.',
         RENEWAL_MOVEMENT_REVIEW_REQUIRED:'The proposal differs from recorded movement. Explicitly approve replacing that allocation; its original values will be retained in the audit trail.',
         RENEWAL_PROPOSAL_INVALID:'Provide a complete proposal, supported team counts and a reason of 10–1,000 characters.',
         RENEWAL_POOL_INVALID:'Each destination needs a unique key, an existing level and a rule template from this universe.',
