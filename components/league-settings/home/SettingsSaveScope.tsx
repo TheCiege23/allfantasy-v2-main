@@ -1,5 +1,6 @@
 'use client'
 
+import { useHoldUnsavedWork } from '@/lib/core-app/unsavedWork'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 /**
@@ -86,6 +87,7 @@ export function useSettingsSaveScope(): Store | null {
  * Outside a scope it does nothing and returns false.
  */
 export function useSaveScopeParticipant(dirty: boolean, save: () => Promise<boolean>): boolean {
+  useHoldUnsavedWork(dirty)
   const scope = useSettingsSaveScope()
   const latest = useRef({ dirty, save })
   latest.current = { dirty, save }

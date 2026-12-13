@@ -1,3 +1,5 @@
+import { RELOAD_STAMP_KEY, RELOAD_COOLDOWN_MS } from './reloadCooldown'
+
 /**
  * Keeps BACKGROUND route refreshes from turning into full page reloads.
  *
@@ -168,9 +170,6 @@ export function subscribeNewVersionReady(listener: () => void): () => void {
     listeners.delete(listener)
   }
 }
-
-const RELOAD_STAMP_KEY = 'af:new-version-reload-at'
-const RELOAD_COOLDOWN_MS = 60_000
 
 /**
  * Something on the page just broke. If a newer build is out, load it — at most once a minute.
