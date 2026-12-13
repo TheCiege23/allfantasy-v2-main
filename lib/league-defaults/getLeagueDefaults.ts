@@ -372,7 +372,10 @@ export function getLeagueDefaults(input: LeagueFoundationDefaultsInput): LeagueF
         null
       : null
   const zombieNfl = format === 'zombie' && sport === 'NFL'
-  const zombieRounds = zombieNfl
+  // A Zombie draft fills the Zombie roster: one round per seat. NBA, MLB and NHL drafted their sport's generic
+  // round count until 2026-12-12 (13 rounds into 14 NBA seats, 24 into 22 MLB seats).
+  const zombieSizedFromRoster = format === 'zombie' && ['NFL', 'NBA', 'MLB', 'NHL'].includes(sport)
+  const zombieRounds = zombieSizedFromRoster
     ? Object.values(resolution.roster.starterSlots).reduce((sum, count) => sum + count, resolution.roster.benchSlots)
     : null
   const rounds = numericOr(canonicalDraftSettings?.rounds ?? bestBallRounds ?? zombieRounds ?? resolution.draftDefaults.rounds_default, 15)
@@ -383,7 +386,7 @@ export function getLeagueDefaults(input: LeagueFoundationDefaultsInput): LeagueF
   const waiverDefaults = resolution.waiverDefaults as unknown as Record<string, unknown>
   const scheduleDefaults = resolution.scheduleDefaults as unknown as Record<string, unknown>
   const canonicalRosterSettings = (canonicalSnapshot?.rosterSettings as Record<string, unknown> | undefined) ??
-    ((sport === 'NCAAB' || sport === 'NFL') && format === 'zombie' ? {
+    ((sport === 'NCAAB' || zombieSizedFromRoster) && format === 'zombie' ? {
       starter_slots: resolution.roster.starterSlots,
       rosterSlots: Object.values(resolution.roster.starterSlots).reduce((sum, count) => sum + count, 0),
       benchSlots: resolution.roster.benchSlots,
