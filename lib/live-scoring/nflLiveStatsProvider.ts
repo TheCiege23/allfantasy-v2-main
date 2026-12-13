@@ -113,7 +113,7 @@ export class NflLiveStatsProvider implements LiveStatsProvider {
   }
 
   async fetchPlayerStatsForGames(
-    query: LiveStatsQuery & { games: readonly LiveGameLite[]; playerIds: readonly string[]; certifyAbsentPlayers?: boolean },
+    query: LiveStatsQuery & { games: readonly LiveGameLite[]; playerIds: readonly string[]; certifyAbsentPlayers?: boolean; requireFreshStats?: boolean },
   ): Promise<Map<string, Record<string, number>>> {
     const out = new Map<string, Record<string, number>>()
     if (query.playerIds.length === 0) return out
@@ -126,7 +126,7 @@ export class NflLiveStatsProvider implements LiveStatsProvider {
      * empty payload that is indistinguishable from "nobody has scored yet".
      */
     const seasonType = resolveSeasonType(query)
-    const byId = await fetchNflWeekPlayerMap(query.season, query.week, seasonType)
+    const byId = await fetchNflWeekPlayerMap(query.season, query.week, seasonType, { liveRead: !query.certifyAbsentPlayers && !query.requireFreshStats })
     if (!byId) return out
     const want = new Set(query.playerIds)
     const strict = query.certifyAbsentPlayers === true

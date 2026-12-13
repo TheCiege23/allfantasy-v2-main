@@ -110,7 +110,7 @@ type StatCorrectionCheckOutcome =
 /** Same fetcher the stat sync uses, so the comparison runs through one normalizer. */
 const defaultFetch: NflWeekStatsFetcher = async ({ season, week, playerIds }) => {
   const { NflLiveStatsProvider } = await import('@/lib/live-scoring/nflLiveStatsProvider')
-  return new NflLiveStatsProvider(prisma as never).fetchPlayerStatsForGames({ sport: 'NFL', season, week, games: [], playerIds })
+  return new NflLiveStatsProvider(prisma as never).fetchPlayerStatsForGames({ sport: 'NFL', season, week, games: [], playerIds, requireFreshStats: true })
 }
 
 function asStats(v: unknown): Record<string, number> | null {

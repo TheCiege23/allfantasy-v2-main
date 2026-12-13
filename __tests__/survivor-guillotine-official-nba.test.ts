@@ -54,6 +54,7 @@ describe('official NBA recovery of real incomplete primary boxes', () => {
    expect(()=>prepareSGOfficialNbaBox(target(box),match(box),box,mapped,now)).toThrow('UNRESOLVED_PLAYER_1631095')
  })
  it.each([
+   ['1629057','Robert Williams III','Robert Williams','817'],
    ['1629651','Nic Claxton','Nicolas Claxton','999'],
    ['1642267','Bub Carrington','Carlton Carrington','1661'],
    ['1631119','Jaylin Williams','Jaylin Williams','1449'],
