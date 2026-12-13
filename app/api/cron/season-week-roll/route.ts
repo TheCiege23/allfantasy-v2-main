@@ -76,11 +76,14 @@ async function run(options: { dryRun: boolean; limit?: number }) {
     const { recordBestBallDraftsUnfinishedAtSeasonStart } = await import('@/lib/bestball/draftUnfinishedAtSeasonStart')
     bestBallDraftUnfinished = await recordBestBallDraftsUnfinishedAtSeasonStart({ dryRun: options.dryRun })
   } catch (err) { bestBallDraftUnfinished = { error: String(err).slice(0, 200) } }
+  const seasonActions = options.dryRun ? null : await import('@/lib/specialty-automation/seasonActionJobs')
+    .then(({ processSeasonActions }) => processSeasonActions(new Date(), options.limit))
+    .catch(() => ({ failed: 1, completed: 0, review: 0 }))
   const checkpoints = options.dryRun ? null : await import('@/lib/specialty-automation/weeklyCheckpoints')
     .then(({ runWeeklyCheckpoints }) => runWeeklyCheckpoints(options.limit))
     .catch(() => ({ failed: 1, recorded: 0 }))
   const collegeProSheets = await sheetPublication
-  return { ok: true as const, dryRun: options.dryRun, ...regular, postseason, nbaCampusCarryover, bestBallDraftUnfinished, collegeProSheets, checkpoints }
+  return { ok: true as const, dryRun: options.dryRun, ...regular, postseason, nbaCampusCarryover, bestBallDraftUnfinished, collegeProSheets, checkpoints, seasonActions }
 }
 
 /** Counts per hold reason, plus the leagues held on an open rookie draft (the stall worth seeing). */
@@ -136,7 +139,7 @@ export async function GET(request: Request) {
     () => run(options),
     (r) => ({
       rowsWritten:
-        r.advanced + r.postseason.generated + r.postseason.advanced + r.postseason.finalized + (r.checkpoints?.recorded ?? 0),
+        r.advanced + r.postseason.generated + r.postseason.advanced + r.postseason.finalized + (r.checkpoints?.recorded ?? 0) + (r.seasonActions?.completed ?? 0),
       rowsRead: r.considered + r.postseason.considered,
       // A refusal is a degraded run, not a dead one: the sweep worked and a
       // league needs a human. Reporting it as success hides exactly the case
@@ -148,9 +151,10 @@ export async function GET(request: Request) {
           ? [`runtime_refused season=${o.seasonId} league=${o.leagueId} sport=${o.sport} week=${o.currentWeek} code=${o.plan.detail ?? 'unknown'}${o.applied && !o.applied.ok ? `: ${o.applied.message}` : ''}`]
           : [],
       ).slice(0, 10),
-      status: r.failed > 0 || (r.checkpoints?.failed ?? 0) > 0 || (r.nbaCampusCarryover && typeof r.nbaCampusCarryover === 'object' && 'error' in r.nbaCampusCarryover) ||
+      status: r.failed > 0 || (r.seasonActions?.failed ?? 0) > 0 || (r.seasonActions?.review ?? 0) > 0 || (r.checkpoints?.failed ?? 0) > 0 || (r.nbaCampusCarryover && typeof r.nbaCampusCarryover === 'object' && 'error' in r.nbaCampusCarryover) ||
         (r.collegeProSheets != null && ('error' in r.collegeProSheets || r.collegeProSheets.failed > 0)) ? 'partial' : 'success',
       metadata: {
+        seasonActions: r.seasonActions,
         checkpoints: r.checkpoints,
         collegeProSheets: r.collegeProSheets,
         considered: r.considered,

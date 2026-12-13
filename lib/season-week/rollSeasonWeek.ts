@@ -231,7 +231,7 @@ export async function rollSeasonWeeks(
       currentWeek: true,
       totalWeeks: true,
       playoffStartWeek: true,
-      league: { select: { bbContestId: true, bestBallMode: true, settings: true, lifecycleState: true } },
+      league: { select: { leagueVariant: true, leagueType: true, bbContestId: true, bestBallMode: true, settings: true, lifecycleState: true } },
     },
     take: options.limit ?? 200,
   })
@@ -242,6 +242,11 @@ export async function rollSeasonWeeks(
   let failed = 0
 
   for (const season of seasons) {
+    if (season.league?.leagueVariant === 'survivor_guillotine' || season.league?.leagueType === 'survivor_guillotine') {
+      held += 1
+      outcomes.push({ ...seasonFields(season), plan: { action: 'hold', reason: 'FORMAT_NOT_SUPPORTED', detail: 'survivor_guillotine_period_calendar' } })
+      continue
+    }
     if (isNativeTournamentLeague(season.league)) {
       held += 1
       outcomes.push({ ...seasonFields(season), plan: { action: 'hold', reason: 'FORMAT_NOT_SUPPORTED', detail: 'contest_advancement_owns_season' } })
@@ -379,7 +384,7 @@ export async function rollPostseason(
       includeShadowLeagues: options.includeShadowLeagues,
       statuses: [REDRAFT_SEASON_STATUS.REGULAR_SEASON_COMPLETE, REDRAFT_SEASON_STATUS.PLAYOFFS, REDRAFT_SEASON_STATUS.COMPLETE],
     }), { OR: [{ status: { not: REDRAFT_SEASON_STATUS.COMPLETE } }, { league: { lifecycleState: 'completed' } }] }] },
-    select: { id: true, leagueId: true, status: true, league: { select: { bbContestId: true, bestBallMode: true, settings: true, lifecycleState: true } } },
+    select: { id: true, leagueId: true, status: true, league: { select: { leagueVariant: true, leagueType: true, bbContestId: true, bestBallMode: true, settings: true, lifecycleState: true } } },
     take: options.limit ?? 200,
   })
 
@@ -401,6 +406,11 @@ export async function rollPostseason(
         if(outcome.ok) {finalized++;outcomes.push({...base,step:'finalized',championRosterId:outcome.championRosterId,offseasonEntered:outcome.offseasonEntered})}
         else {held++;outcomes.push({...base,step:'held',detail:outcome.code})}
       } catch(error) {held++;outcomes.push({...base,step:'held',detail:messageOf(error)})}
+      continue
+    }
+    if (season.league?.leagueVariant === 'survivor_guillotine' || season.league?.leagueType === 'survivor_guillotine') {
+      held += 1
+      outcomes.push({ ...base, step: 'held', detail: 'survivor_guillotine_period_calendar' })
       continue
     }
     if (isNativeTournamentLeague(season.league)) {

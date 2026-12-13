@@ -12,6 +12,8 @@
 import { prisma } from '@/lib/prisma'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { STARTUP_COLLEGE_DRAFT_LABEL, STARTUP_PRO_DRAFT_LABEL } from '@/lib/draft-defaults/startupCollegeDraft'
+import { createHash } from 'node:crypto'
+import { extractScoringSettings } from '@/lib/projections/leagueScoring'
 import { compactDraftPoolCacheKey } from './draftPoolCacheKey'
 import { stripPoolEntriesFallbacks } from './stripPoolEntryFallbacks'
 import { collegeScopeSignature, collegeScopeSportFor, readCollegeConferenceScope } from '@/lib/college/conferenceScope'
@@ -121,32 +123,23 @@ function resolveRosterFingerprint(effectiveLeagueTemplate: EffectiveLeagueTempla
   )}`
 }
 
-async function startupDraftPhaseSuffix(leagueId: string): Promise<string> {
-  try {
-    const session = await prisma.draftSession.findFirst({
-      where: { leagueId },
-      orderBy: CURRENT_DRAFT_SESSION_ORDER,
-      select: { draftModeLabel: true, playerPool: true },
-    })
-    const label = String(session?.draftModeLabel ?? '').toLowerCase()
-    const phase = label === STARTUP_PRO_DRAFT_LABEL || label === STARTUP_COLLEGE_DRAFT_LABEL ? `:phase-${label}` : ''
-    // A rookies-only board is a different board: one built before the pool mode was set must not be
-    // reused for it, or a veteran reads as eligible (serverRookieStatus.ts, dynastyRookieRule.ts).
-    const pool = String(session?.playerPool ?? '').toLowerCase()
-    return phase + (pool === 'rookies_only' || pool === 'veterans_only' ? `:pool-${pool}` : '')
-  } catch {
-    return ''
-  }
+function startupDraftPhaseSuffix(session?: { draftModeLabel: string | null; playerPool: string | null } | null) {
+  const label = String(session?.draftModeLabel ?? '').toLowerCase()
+  const phase = label === STARTUP_PRO_DRAFT_LABEL || label === STARTUP_COLLEGE_DRAFT_LABEL ? `:phase-${label}` : ''
+  const pool = String(session?.playerPool ?? '').toLowerCase()
+  return phase + (pool === 'rookies_only' || pool === 'veterans_only' ? `:pool-${pool}` : '')
 }
 
-async function collegeScopeCacheSuffix(leagueId: string): Promise<string> {
-  try {
-    const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, settings: true } })
-    const scope = readCollegeConferenceScope(league?.settings, collegeScopeSportFor(league?.sport))
-    return scope ? `:college-${collegeScopeSignature(scope)}` : ''
-  } catch {
-    return ''
-  }
+async function leagueScopeCacheSuffix(leagueId: string): Promise<string> {
+  if (!prisma.league?.findUnique) return ''
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, season: true, settings: true } })
+  const scope = readCollegeConferenceScope(league?.settings, collegeScopeSportFor(league?.sport))
+  const college = scope ? `:college-${collegeScopeSignature(scope)}` : ''
+  if (league?.sport !== 'NFL') return college
+  // Both exact and fallback reads must distinguish boards scored with different league rules.
+  const scoring = Object.entries(extractScoringSettings(league.settings) ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  const digest = createHash('sha256').update(JSON.stringify([league.season, scoring])).digest('hex').slice(0, 16)
+  return college + ':specialists1-' + digest
 }
 
 export async function resolveDraftPoolCacheContext(
@@ -162,7 +155,7 @@ export async function resolveDraftPoolCacheContext(
   const draft = await prisma.draftSession?.findFirst({
     where: { leagueId },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
-    select: { id: true, draftModeLabel: true },
+    select: { id: true, draftModeLabel: true, playerPool: true },
   })
   // An annual combined C2C draft gets its own pool per session; a two-draft Devy / C2C startup offers a
   // different pool in each draft, and this cache is per league: the college draft must not be served the
@@ -170,8 +163,9 @@ export async function resolveDraftPoolCacheContext(
   const scope = draft?.draftModeLabel === ANNUAL_C2C_DRAFT ? `:${draft.id}` : ''
   // A college league's conference scope changes which players the board holds, so it is part of the
   // key: changing it must never serve the board cached for the old one.
-  const collegeScope = await collegeScopeCacheSuffix(leagueId)
-  const rosterFp = resolveRosterFingerprint(effectiveLeagueTemplate) + scope + collegeScope + (await startupDraftPhaseSuffix(leagueId))
+  const suffix = await leagueScopeCacheSuffix(leagueId)
+  const fingerprint = resolveRosterFingerprint(effectiveLeagueTemplate) + scope + suffix + startupDraftPhaseSuffix(draft)
+  const rosterFp = fingerprint.length <= 191 ? fingerprint : 'sha256:' + createHash('sha256').update(fingerprint).digest('hex')
   return {
     effectiveLeagueTemplate,
     rosterFp,

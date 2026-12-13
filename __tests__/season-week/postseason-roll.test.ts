@@ -49,6 +49,17 @@ beforeEach(() => {
 })
 
 describe('rollPostseason', () => {
+  it('leaves combined Survivor Guillotine progression to its own period calendar', async () => {
+    findManySeasons.mockResolvedValue([{ ...SEASON, league: { leagueVariant: 'survivor_guillotine' } }])
+    expect(await rollSeasonWeeks({ dryRun: true })).toMatchObject({
+      held: 1, failed: 0, outcomes: [{ plan: { detail: 'survivor_guillotine_period_calendar' } }],
+    })
+    expect(await rollPostseason()).toMatchObject({ held: 1, outcomes: [{ detail: 'survivor_guillotine_period_calendar' }] })
+    expect(resolveWeek).not.toHaveBeenCalled()
+    expect(advanceWeek).not.toHaveBeenCalled()
+    expect(advanceRound).not.toHaveBeenCalled()
+  })
+
   it('scopes to postseason statuses only', async () => {
     await rollPostseason()
     const where = findManySeasons.mock.calls[0][0].where

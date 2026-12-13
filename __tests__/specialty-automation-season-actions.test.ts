@@ -1,0 +1,67 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest'
+import { actionKey, crownDrops, royalStandings, scheduleRequest } from '@/lib/specialty-automation/seasonActions'
+import { runBigBrotherAutomationTick } from '@/lib/big-brother/automation/tick'
+
+const bb = vi.hoisted(() => ({
+  cycle: vi.fn(), run: vi.fn(), setup: vi.fn(), configs: vi.fn(),
+}))
+vi.mock('@/lib/prisma', () => ({ prisma: { bigBrotherLeagueConfig: { findMany: bb.configs } } }))
+vi.mock('@/lib/big-brother/BigBrotherAutomationService', () => ({ runAutomation: bb.run }))
+vi.mock('@/lib/big-brother/bigBrotherSetupRulesApply', () => ({ applyBigBrotherSetupRules: bb.setup }))
+vi.mock('@/lib/big-brother/BigBrotherPhaseStateMachine', () => ({ getCurrentCycleForLeague: bb.cycle }))
+
+describe('season action evidence', () => {
+  it('requires a zoned date, a positive weight, and an explicit expiration decision', () => {
+    const data = { scheduledFor: '2026-12-10T10:00:00Z', action: { kind: 'devy_sync', season: 2026 } }
+    expect(scheduleRequest.safeParse(data).success).toBe(false)
+    const ok = { ...data, action: { ...data.action, expireRights: false } }
+    expect(scheduleRequest.safeParse(ok).success).toBe(true)
+    expect(scheduleRequest.safeParse({ ...ok, scheduledFor: '2026-12-10T10:00' }).success).toBe(false)
+    expect(scheduleRequest.safeParse({ ...data, action: { kind: 'royal_standings', season: 2026, rule: 'weighted_finish',
+      legs: [{ leagueId: 'L', weight: 0 }, { leagueId: 'B', weight: 1 }] } }).success).toBe(false)
+  })
+
+  it('rescheduling one cap phase cannot make a second key', () => {
+    const phase = { kind: 'cap_advance', season: 2026 } as const
+    expect(actionKey('L', phase, new Date(0))).toBe(actionKey('L', phase, new Date(90000000)))
+  })
+
+  it('holds disputed drop cutoffs and incomplete final lines', () => {
+    const scores = [10, 9, 8, 8].map((points, i) => ({ playerId: String(i), points, isFinalized: true }))
+    const players = scores.map(s => s.playerId)
+    expect(() => crownDrops(scores, players)).toThrow(/Tied/)
+    scores[3]!.points = 4
+    scores[0]!.isFinalized = false
+    expect(() => crownDrops(scores, players)).toThrow(/Incomplete/)
+    expect(() => crownDrops(scores.slice(1), players)).toThrow()
+  })
+
+  it('holds different fields, missing managers and ties without choosing by query order', () => {
+    const a = { sport: 'NFL', weight: 1, finishes: [{ userId: 'a', finalRank: 1 }, { userId: 'b', finalRank: 2 }] }
+    const b = { ...a, sport: 'NBA', finishes: [{ userId: 'b', finalRank: 1 }, { userId: 'a', finalRank: 2 }] }
+    expect(() => royalStandings([a,b])).toThrow(/Tied/)
+    expect(() => royalStandings([a,a])).toThrow(/Distinct/)
+    expect(() => royalStandings([a,{ ...b, finishes: [{ userId: null, finalRank: 1 }, b.finishes[1]!] }])).toThrow(/manager/)
+  })
+})
+
+describe('Big Brother deadline sweeps', () => {
+  it('honors the voting override and advances only one due phase, even on catch-up', async () => {
+    const now = new Date('2026-12-10T10:00:00Z')
+    bb.configs.mockResolvedValue([{ leagueId: 'L', weekProgressionPaused: false }])
+    bb.cycle.mockResolvedValue({ phase: 'VOTING_OPEN', weekStartAt: new Date(0), voteDeadlineAt: now })
+    bb.run.mockResolvedValue({ ok: true, actionTaken: 'closed' })
+    expect(await runBigBrotherAutomationTick({ now: new Date(now.getTime() - 1) })).toMatchObject({ skipped: 1 })
+    bb.setup.mockClear()
+    expect(await runBigBrotherAutomationTick({ now, dryRun: true })).toMatchObject({ processed: 1 })
+    expect(bb.setup).not.toHaveBeenCalled()
+    expect(bb.run).not.toHaveBeenCalled()
+    expect(await runBigBrotherAutomationTick({ now })).toMatchObject({ processed: 1, ok: true })
+    expect(bb.run).toHaveBeenCalledWith({ leagueId: 'L', now, action: 'close_eviction' })
+    bb.cycle.mockResolvedValue({ phase: 'VOTING_LOCKED', weekStartAt: new Date(0) })
+    await runBigBrotherAutomationTick({ now })
+    expect(bb.run).toHaveBeenLastCalledWith({ leagueId: 'L', now, action: 'tick' })
+    expect(bb.run).toHaveBeenCalledTimes(2)
+  })
+})
