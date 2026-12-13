@@ -10,6 +10,10 @@ import { loadEnglish } from './lib/i18n/englishRuntime';
  */
 await loadEnglish();
 
+// Unit tests never call the breached-password service (lib/auth/breachedPassword.ts) over the network;
+// its own test re-enables the check with a fake fetch.
+process.env.BREACHED_PASSWORD_CHECK_DISABLED ??= 'true';
+
 /**
  * jsdom does not implement ResizeObserver. cmdk (components/ui/command.tsx,
  * used by any command-palette-style UI) observes its list's size to manage

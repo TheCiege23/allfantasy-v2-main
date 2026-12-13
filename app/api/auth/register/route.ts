@@ -1,3 +1,4 @@
+import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/auth/breachedPassword"
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { getPostHogClient } from '@/lib/posthog-server'
@@ -389,6 +390,11 @@ export async function POST(req: Request) {
 
     if (!isStrongPassword(String(password ?? ""))) {
       return NextResponse.json({ error: "Password must be at least 8 characters with a letter and number." }, { status: 400 })
+    }
+
+    // Breached-password check (work order §7.7): k-anonymity range lookup, fails open.
+    if (!isE2ERequest && (await isPasswordBreached(String(password ?? "")))) {
+      return NextResponse.json({ error: BREACHED_PASSWORD_MESSAGE, code: "BREACHED_PASSWORD" }, { status: 400 })
     }
 
     if (!ageConfirmed) {

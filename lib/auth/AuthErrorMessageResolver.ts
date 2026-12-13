@@ -103,6 +103,7 @@ export function resolvePasswordResetErrorMessage(
     EXPIRED_TOKEN: 'Code expired. Request a new one.',
     TOO_MANY_ATTEMPTS: 'Too many incorrect codes. Wait 15 minutes, then request a new one.',
     WEAK_PASSWORD: 'Password must be at least 8 characters with a letter and number.',
+    BREACHED_PASSWORD: 'This password has appeared in a known data breach. Please choose a different one.',
     RESET_FAILED: 'Something went wrong. Please try again.',
     MISSING_FIELDS: 'Please complete all required fields.',
   }

@@ -40,6 +40,7 @@ type Failure = 'expired' | 'invalid' | null
 
 const ERROR_COPY: Record<string, string> = {
   WEAK_PASSWORD: 'Password must be at least 8 characters with a letter and number.',
+  BREACHED_PASSWORD: 'This password has appeared in a known data breach. Please choose a different one.',
   INVALID_OR_USED_TOKEN: 'This reset link is invalid or has already been used.',
   EXPIRED_TOKEN: 'This reset link has expired. Please request a new one.',
   MISSING_FIELDS: 'Token and new password are required.',

@@ -1,3 +1,4 @@
+import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/auth/breachedPassword"
 import { NextResponse, type NextRequest } from "next/server"
 import { getServerSession } from "next-auth"
 import { getToken } from "next-auth/jwt"
@@ -45,6 +46,10 @@ export async function POST(req: NextRequest) {
       { error: "WEAK_PASSWORD", message: "New password must be at least 8 characters and include letters and numbers." },
       { status: 400 }
     )
+  }
+  // Breached-password check (work order §7.7): k-anonymity range lookup, fails open.
+  if (await isPasswordBreached(newPassword)) {
+    return NextResponse.json({ error: "BREACHED_PASSWORD", message: BREACHED_PASSWORD_MESSAGE }, { status: 400 })
   }
 
   const user = await (prisma as any).appUser.findUnique({

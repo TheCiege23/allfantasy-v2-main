@@ -1,3 +1,4 @@
+import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/auth/breachedPassword"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import bcrypt from "bcryptjs"
@@ -38,6 +39,10 @@ export async function POST(req: Request) {
   }
   if (!isStrongPassword(newPassword)) {
     return NextResponse.json({ error: "WEAK_PASSWORD" }, { status: 400 })
+  }
+  // Breached-password check (work order §7.7): k-anonymity range lookup, fails open.
+  if (await isPasswordBreached(newPassword)) {
+    return NextResponse.json({ error: "BREACHED_PASSWORD", message: BREACHED_PASSWORD_MESSAGE }, { status: 400 })
   }
 
   let userId: string
