@@ -72,9 +72,13 @@ export function GuillotineWalkthrough({ cards, open, onClose }: { cards: readonl
   const touchX = useRef<number | null>(null)
   const last = cards.length - 1
 
-  useEffect(() => {
+  // Back to card 1 in the SAME render that opens it. An effect here ran after the dialog was on screen, so a Next
+  // press landing in between was undone (step + 1, then the late reset).
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
     if (open) setStep(0)
-  }, [open])
+  }
 
   const next = useCallback(() => setStep((s) => Math.min(last, s + 1)), [last])
   const back = useCallback(() => setStep((s) => Math.max(0, s - 1)), [])
