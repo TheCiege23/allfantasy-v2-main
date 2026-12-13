@@ -40,3 +40,43 @@ describe('combined provider schedule',()=>{
   expect(deps.ingest).not.toHaveBeenCalled()
  })
 })
+
+describe('provider evidence for recovery checks', () => {
+  it('separates observed player rows, changed rows and removals for each NFL week', async () => {
+    const weeks = [
+      { week: 14, fetched: 125, changed: 30, removed: 0, complete: false, correctionsReady: false },
+      { week: 13, fetched: 1000, changed: 0, removed: 2, complete: true, correctionsReady: true },
+    ]
+    deps.ingest.mockResolvedValue({ ok: true, sport: 'NFL', season: 2026, snapshots: weeks })
+    await GET(new NextRequest('http://localhost/api/cron/survivor-guillotine-ingest?sport=NFL'))
+    expect(deps.classified).toHaveBeenCalledWith('cron-survivor-guillotine-provider-nfl', expect.objectContaining({
+      status: 'success', rowsRead: 1125, rowsWritten: 30,
+      metadata: expect.objectContaining({ weeks, feedSeason: 2026, removed: 2 }),
+    }))
+  })
+
+  it('counts committed NBA writes without duplicating them on the combined job', async () => {
+    deps.ingest.mockImplementation(async ({ sport }: { sport: string }) => sport === 'NBA'
+      ? { ok: true, sport, games: 6, lines: 39, written: 52, officialRecoveries: [{ gameId: 'game' }] }
+      : { ok: true, sport, waitingForWeeks: [14], snapshots: [] })
+    await GET(new NextRequest('http://localhost/api/cron/survivor-guillotine-ingest'))
+    expect(deps.classified).toHaveBeenCalledWith('cron-survivor-guillotine-provider-nba', expect.objectContaining({
+      rowsRead: 39, rowsWritten: 52, metadata: expect.objectContaining({ games: 6, officialRecoveries: 1 }),
+    }))
+    expect(deps.classified).toHaveBeenCalledWith('cron-survivor-guillotine-provider-nfl',
+      expect.objectContaining({ status: 'waiting' }))
+    expect(deps.classified).toHaveBeenCalledWith('cron-survivor-guillotine-provider', { status: 'success' })
+  })
+
+  it.each([
+    [{ skipped: 'already_running' }, 'no_work'],
+    [{ waitingForRegularSeason: true }, 'waiting'],
+    [{ waitingForDates: ['2026-12-13'], written: 0 }, 'waiting'],
+  ] as const)('does not label an idle feed as an active success', async (result, status) => {
+    deps.ingest.mockResolvedValue({ ok: true, ...result })
+    expect((await GET(new NextRequest('http://localhost/api/cron/survivor-guillotine-ingest'))).status).toBe(200)
+    for (const suffix of ['', '-nfl', '-nba']) {
+      expect(deps.classified).toHaveBeenCalledWith('cron-survivor-guillotine-provider' + suffix, expect.objectContaining({ status }))
+    }
+  })
+})

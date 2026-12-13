@@ -1,14 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireCronAuth } from '@/app/api/cron/_auth'
-import { withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
+import { withSyncJobRun, type SyncJobOutcome } from '@/lib/production-health/syncJobRunTelemetry'
 import { ingestSGProviderData } from '@/lib/survivor-guillotine/providerIngestion'
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 export const maxDuration = 240
-/** Games still in their grace window and nothing written: the honest status is waiting, not success. */
-function sgWaitingOnly(result: object): boolean {
-  const r = result as { waitingForGames?: unknown[]; written?: number }
-  return Array.isArray(r.waitingForGames) && r.waitingForGames.length > 0 && !(Number(r.written) > 0)
+type Feed = Awaited<ReturnType<typeof ingestSGProviderData>>
+
+// Snapshot upserts skip unchanged players. Count source observations separately
+// from writes so a healthy repeat can be distinguished from an idle lease.
+function feedOutcome(feed: Feed): SyncJobOutcome {
+  if (!feed.ok) return { status: 'failed', errors: [('error' in feed && feed.error) || 'Provider ingestion failed'] }
+  if (feed.skipped) return { status: 'no_work', metadata: { skipped: feed.skipped } }
+  const snapshots = feed.snapshots ?? []
+  const fetched = snapshots.reduce((n, s) => n + s.fetched, 0)
+  const changed = snapshots.reduce((n, s) => n + s.changed, 0)
+  const removed = snapshots.reduce((n, s) => n + s.removed, 0)
+  const written = feed.written ?? changed
+  const waiting = (feed.waitingForGames?.length ?? 0) + (feed.waitingForWeeks?.length ?? 0) +
+    (feed.waitingForDates?.length ?? 0)
+  const status = feed.waitingForRegularSeason || (waiting && !written && !snapshots.length) ? 'waiting' : 'success'
+  return {
+    status, rowsRead: feed.lines ?? fetched, rowsWritten: written,
+    metadata: {
+      feedSeason: feed.season, waiting, removed, waitingForWeeks: feed.waitingForWeeks ?? [],
+      games: feed.games ?? 0, officialRecoveries: feed.officialRecoveries?.length ?? 0,
+      weeks: snapshots.map(s => ({ week: s.week, fetched: s.fetched, changed: s.changed, removed: s.removed,
+        complete: s.complete, correctionsReady: s.correctionsReady })),
+    },
+  }
+}
+
+function combinedOutcome(result: { ok: boolean; feeds: (Feed | { ok: false })[] }): SyncJobOutcome {
+  if (!result.ok) return { status: 'failed', errors: ['One or more Survivor provider feeds failed'] }
+  const outcomes = result.feeds.filter((f): f is Feed => f.ok).map(feedOutcome)
+  // Counts belong to the individual feeds. Summing them here would double the totals.
+  return { status: outcomes.some(o => o.status === 'success') ? 'success'
+    : outcomes.some(o => o.status === 'waiting') ? 'waiting' : 'no_work' }
 }
 export async function GET(request: NextRequest) {
   if (!requireCronAuth(request, 'CRON_SECRET')) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -23,9 +51,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Use a valid sport, season, week, and game date' }, { status: 400 })
   }
   const run = (selected: 'NFL' | 'NBA') => withSyncJobRun(
-    { jobName: `cron-survivor-guillotine-provider-${selected.toLowerCase()}`, trigger: 'cron' },
+    { jobName: `cron-survivor-guillotine-provider-${selected.toLowerCase()}`, sport: selected, trigger: 'cron' },
     () => ingestSGProviderData({ sport: selected, season, week, date }),
-    result => ({ status: !result.ok ? 'failed' : sgWaitingOnly(result) ? 'waiting' : 'success', ...(result.ok ? {} : { errors: [('error' in result ? result.error : undefined) ?? 'Provider ingestion failed'] }) }),
+    feedOutcome,
   )
   if (sport) {
     const result = await run(sport as 'NFL' | 'NBA')
@@ -37,9 +65,9 @@ export async function GET(request: NextRequest) {
     async () => {
       const results = await Promise.allSettled([run('NFL'), run('NBA')])
       return { ok: results.every(result => result.status === 'fulfilled' && result.value.ok), feeds: results.map((result, index) =>
-        result.status === 'fulfilled' ? result.value : { ok: false, sport: index === 0 ? 'NFL' : 'NBA', error: 'Provider ingestion failed' }) }
+        result.status === 'fulfilled' ? result.value : { ok: false as const, sport: index === 0 ? 'NFL' : 'NBA', error: 'Provider ingestion failed' }) }
     },
-    result => ({ status: result.ok ? 'success' : 'failed', ...(result.ok ? {} : { errors: ['One or more Survivor provider feeds failed'] }) }),
+    combinedOutcome,
   )
   return NextResponse.json(combined, { status: combined.ok ? 200 : 503 })
 }

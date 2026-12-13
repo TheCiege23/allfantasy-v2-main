@@ -267,13 +267,19 @@ async function sweepAbandonedRunsIfDue(now: number): Promise<void> {
   }
 }
 
-/** Best-effort: write the initial `running` row. Returns its id or null. */
+// Keep web and worker runs distinguishable across a rolling deployment.
+// The Railway revision belongs to the process that actually executed this job.
+function revisionMetadata(): Record<string, string> {
+  const sha = process.env.RAILWAY_GIT_COMMIT_SHA
+  return sha && /^[0-9a-f]{40}$/i.test(sha) ? { releaseSha: sha.toLowerCase() } : {}
+}
+
 /**
  * The run's trace id rides in `metadata`, so a slow or failed row can be opened in Sentry. Check
  * `traceSampled` before linking: most runs are deliberately not sampled (lib/observability/sampling.ts).
  */
 function withTrace(payload: SyncJobRunPayload, trace: JobTrace | null): SyncJobRunPayload {
-  return trace ? { ...payload, metadata: { ...payload.metadata, ...jobTraceMetadata(trace) } } : payload
+  return { ...payload, metadata: { ...payload.metadata, ...jobTraceMetadata(trace), ...revisionMetadata() } }
 }
 
 async function startRun(ctx: SyncJobContext, trace: JobTrace | null): Promise<string | null> {
@@ -290,7 +296,7 @@ async function startRun(ctx: SyncJobContext, trace: JobTrace | null): Promise<st
         trigger: ctx.trigger ?? "cron",
         status: "running",
         startedAt: new Date(),
-        metadata: { sport: ctx.sport ?? null, provider: ctx.provider ?? null, ...jobTraceMetadata(trace) },
+        metadata: { sport: ctx.sport ?? null, provider: ctx.provider ?? null, ...jobTraceMetadata(trace), ...revisionMetadata() },
       },
     })
     return row.id

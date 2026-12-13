@@ -23,7 +23,8 @@ export function compareRosters(rows: {
     const saved = getRosterPlayerIds(r.legacyRoster?.playerData)
     const ids = new Set(saved)
     if (!r.players.length || ids.size !== saved.length || ids.size !== r.players.length ||
-      r.players.some(p => !ids.has(p.playerId))) mismatched++
+      new Set(r.players.map(p => p.playerId)).size !== r.players.length ||
+      r.players.some(p => !p.playerId.trim() || !ids.has(p.playerId))) mismatched++
     if (!r.players.some(p => p.slotType && !isNonStarterSlot(p.slotType))) noStarters++
   }
   return { mismatched, noStarters }

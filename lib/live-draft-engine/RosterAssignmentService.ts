@@ -161,6 +161,7 @@ export async function finalizeRosterAssignments(
     // Unknown: keep the long-standing behaviour (an existing lineup is kept).
   }
 
+  let recovered: Map<AssignedPlayer, string> | undefined
   for (const [rosterId, players] of byRoster) {
     const roster = await prisma.roster.findFirst({
       where: { leagueId, id: rosterId },
@@ -193,9 +194,16 @@ export async function finalizeRosterAssignments(
     // An empty lineup from this draft may be intentional (for example, after a chop).
     // Only an uninitialized lineup or a different draft may materialize the board again.
     if (rosterTemplate && ((!hasExistingLineup(data) && builtBy !== session.id) || lineupFromAnotherDraft)) {
+      // Scoring can resolve a name-only pick. Without its ID here the generic
+      // lineup would skip that pick and the scoring roster would bench it.
+      if (!recovered && session.sessionKind === 'live' && session.sportType === rosterPayload?.sport &&
+          proPlayers.some(p => !p.playerId?.trim())) {
+        const { resolveDraftLineupIds } = await import('./resolveDraftLineupIds')
+        recovered = await resolveDraftLineupIds(session.sportType, [...byRoster.values()].flat())
+      }
       const sections = buildLineupSectionsFromPicks(
         proPlayers.map((p) => ({
-          playerId: p.playerId ?? null,
+          playerId: recovered?.get(p) ?? p.playerId ?? null,
           playerName: p.playerName,
           position: p.position,
           team: p.team ?? null,
