@@ -19,6 +19,7 @@ import { selectSecondWhisperer, selectWhisperer } from '@/lib/zombie/whispererEn
 import { getZombieLeagueConfig } from '@/lib/zombie/ZombieLeagueConfig'
 import { getFirstScheduledWeek, getFirstUnplayedWeek, getLastScheduledWeek } from '@/lib/zombie/matchupCompletion'
 import { startBetaWhispererOffers } from './beta2025RoleWorkflows'
+import { isZombiePolicySport } from './zombieItemPolicy'
 import { applyVeteranHistory } from './whispererVeteranHistory'
 
 export type ZombieActivationResult =
@@ -61,7 +62,8 @@ export async function ensureZombieSeasonActivated(input: {
   const existing = await prisma.whispererRecord.findUnique({ where: { zombieLeagueId: z.id }, select: { id: true } })
   if (!existing) {
     const mode = cfg?.whispererSelection === 'veteran_priority' ? 'veteran_priority' : 'random'
-    if (z.sport === 'NFL') await startBetaWhispererOffers(input.leagueId, undefined, season.season)
+    // Every Zombie sport OFFERS the role, 24 hours a manager (until 2026-12-12 only NFL did; the others assigned it).
+    if (isZombiePolicySport(z.sport)) await startBetaWhispererOffers(input.leagueId, undefined, season.season)
     else {
       // "Veteran priority" reads `isVeteran`, which nothing set, so it was a plain random pick. Mark the
       // veterans from the league's history first (the owner's own review, if any, is kept). Measured against
@@ -72,9 +74,12 @@ export async function ensureZombieSeasonActivated(input: {
     }
   }
 
-  if (z.whispererCount === 2) {
+  // A second seat is offered once the first Whisperer accepts (beta2025RoleWorkflows). This picks one only for a league
+  // whose first Whisperer was assigned before offers ran in its sport.
+  if (z.whispererCount === 2 && existing) {
     const co = await prisma.zombieCoWhisperer.findFirst({ where: { zombieLeagueId: z.id }, select: { id: true } })
-    if (!co) {
+    const offered = await prisma.zombieRoleWorkflow.findFirst({ where: { zombieLeagueId: z.id, kind: 'second_offer' }, select: { id: true } })
+    if (!co && !offered) {
       await selectSecondWhisperer(z.id, cfg?.whispererSelection === 'veteran_priority' ? 'veteran_priority' : 'random')
       whispererPicked = true
     }
