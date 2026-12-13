@@ -95,9 +95,9 @@ describe('Pirate League rules', () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 })
     const db = {
       league: { findUnique: vi.fn().mockResolvedValue({ id: 'league', platform: 'manual', leagueType: 'pirate', sport: 'NFL', settings: null }) },
-      redraftSeason: { findUnique: vi.fn().mockResolvedValue({ season: 2026 }) },
+      redraftSeason: { findUnique: vi.fn().mockResolvedValue({ season: 2026, totalWeeks: 18 }) },
       redraftMatchup: { findUnique: vi.fn().mockResolvedValue({ status: 'final', homeRosterId: 'winner', awayRosterId: 'loser', homeScore: 100, awayScore: 90 }) },
-      gameSchedule: { findFirst: vi.fn().mockResolvedValue({ startTime: new Date('2026-10-25T17:00:00Z') }) },
+      gameSchedule: { findFirst: vi.fn().mockResolvedValue({ startTime: new Date('2026-10-28T06:00:00Z') }).mockResolvedValueOnce({ startTime: new Date('2026-10-25T17:00:00Z') }) },
       fantasyScheduleGame: { findFirst: vi.fn().mockResolvedValue(null) },
       pirateClaim: { findFirst: vi.fn().mockResolvedValue(claim), findUnique: vi.fn().mockResolvedValue(claim), updateMany },
       pirateProtectionSet: { findUnique: vi.fn().mockResolvedValue(set), update: vi.fn().mockResolvedValue({ ...set, status: 'active' }) },
@@ -110,7 +110,7 @@ describe('Pirate League rules', () => {
     expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'claim', status: 'pending' },
       data: expect.objectContaining({ status: 'awaiting_selection', playerId: null, deadlineAt: null,
-        selectionDeadlineAt: new Date('2026-10-28T18:00:00.000Z') }),
+        selectionDeadlineAt: new Date('2026-10-28T03:00:00.000Z') }),
     }))
   })
 
@@ -272,6 +272,12 @@ describe('Pirate claim fixes (2026-12 audit)', () => {
     }
   }
   const window = { sport: 'NFL', season: 2026, week: 8, totalWeeks: 18, hours: 24, now, leadMs: 3 * 3_600_000, floorMs: 2 * 3_600_000 }
+
+  it('never stretches a one-hour selection to the two-hour floor', async () => {
+    const lock = new Date(now.getTime() + 10 * 3_600_000)
+    await expect(pirateWindowEnd({ ...window, hours: 1 }, lockDb(lock) as never))
+      .resolves.toEqual(new Date(now.getTime() + 3_600_000))
+  })
 
   it('ends a claim window before the next lock so the steal lands that week', async () => {
     const lock = new Date(now.getTime() + 10 * 3_600_000)

@@ -71,7 +71,7 @@ const RESPONSE_FLOOR_MS = HOUR_MS
 export async function pirateWindowEnd(input: {
   sport: string; season: number; week: number; totalWeeks: number
   hours: number; now: Date; leadMs: number; floorMs: number
-}, db: Db = prisma): Promise<Date> {
+}, db: Prisma.TransactionClient = prisma): Promise<Date> {
   const now = input.now.getTime()
   const configured = now + input.hours * HOUR_MS
   if (!Number.isFinite(input.totalWeeks) || input.week >= input.totalWeeks) return new Date(configured)
@@ -79,7 +79,7 @@ export async function pirateWindowEnd(input: {
   // Once even the shortest window cannot finish before the lock, the transfer waits for the next open
   // period anyway, so the manager keeps the full configured window.
   if (!nextLock || nextLock <= now + input.floorMs) return new Date(configured)
-  return new Date(Math.max(now + input.floorMs, Math.min(configured, nextLock - input.leadMs)))
+  return new Date(Math.min(configured, Math.max(now + input.floorMs, nextLock - input.leadMs)))
 }
 
 export async function pirateWeekState(leagueId: string, db: Db = prisma) {
@@ -528,7 +528,7 @@ export async function commissionerRulePirateLineup(input: {
   if (input.decision === 'forfeit' && (!readPirateRules(league.settings).forfeitIllegalLineup || lineupSetsItself(league))) {
     refusal('This league does not forfeit protections for lineup issues.')
   }
-  const season = await db.redraftSeason.findUnique({ where: { id: claim.seasonId }, select: { season: true } })
+  const season = await db.redraftSeason.findUnique({ where: { id: claim.seasonId }, select: { season: true, totalWeeks: true } })
   if (!season) refusal('Claim season not found.')
   const lockAt = await pirateLockAt(String(league.sport), season.season, claim.week, db)
   if (!lockAt) refusal('The period lock is unavailable. Record the game schedule before ruling.')
@@ -560,7 +560,10 @@ export async function commissionerRulePirateLineup(input: {
           where: { id: claim.id, status: current.status },
           data: { status: 'awaiting_selection', playerId: null, offeredPlayerId: null, counterPlayerId: null,
             selectedAt: null, respondedAt: null, deadlineAt: null,
-            selectionDeadlineAt: new Date(now.getTime() + readPirateRules(league.settings).selectionHours * 60 * 60 * 1000),
+            selectionDeadlineAt: await pirateWindowEnd({
+              sport: league.sport, season: season.season, week: claim.week, totalWeeks: season.totalWeeks,
+              hours: readPirateRules(league.settings).selectionHours, now, leadMs: SELECTION_LEAD_MS, floorMs: SELECTION_FLOOR_MS,
+            }, tx),
             resolutionNote: [current.resolutionNote, 'Lineup ruling restored a protected player; winner selection reopened.'].filter(Boolean).join(' ') },
         })
         if (changed.count !== 1) refusal('The claim changed while you were ruling.')
@@ -725,7 +728,7 @@ export async function commissionerRetryPirateClaim(input: {
     select: { deadlineAt: true },
   })
   if (!claim?.deadlineAt || claim.deadlineAt > now) refusal('The claim response window has not ended.')
-  return settlePirateClaim({ claimId: input.claimId, note: `Commissioner ${input.actorUserId} retried the overdue claim.`, now }, db)
+  return settlePirateClaim({ claimId: input.claimId, timeout: true, note: `Commissioner ${input.actorUserId} retried the overdue claim.`, now }, db)
 }
 
 /** Close the old membership so a corrected box score still finds the original roster. */
@@ -749,6 +752,7 @@ async function movePiratePlayer(
 export async function settlePirateClaim(input: {
   claimId: string
   returnPlayerId?: string | null
+  timeout?: boolean
   note: string
   now?: Date
 }, db: Db = prisma) {
@@ -770,7 +774,15 @@ export async function settlePirateClaim(input: {
       where: { rosterId: claim.loserRosterId, playerId: claim.playerId, droppedAt: null },
     })
     if (!claimed) refusal('The claimed player has left the losing roster.')
-    const returnPlayerId = claim.status === 'queued' ? claim.settledReturnPlayerId : input.returnPlayerId
+    // Recheck the deadline and offer here. A counter or ruling can arrive after the worker's initial read.
+    if (input.timeout && (!claim.deadlineAt || claim.deadlineAt > now)) refusal('The claim response window has not ended.')
+    let returnPlayerId = input.returnPlayerId
+    if (claim.status === 'queued') returnPlayerId = claim.settledReturnPlayerId
+    else if (input.timeout) {
+      returnPlayerId = readPirateRules(league.settings).exchangeRequiresConsent
+        ? null
+        : await pirateOfferOnTimeout(claim, tx)
+    }
     const returning = returnPlayerId
       ? await tx.redraftRosterPlayer.findFirst({
           where: { rosterId: claim.winnerRosterId, playerId: returnPlayerId, droppedAt: null },
@@ -924,7 +936,7 @@ export async function respondToPirateClaim(input: {
   const loserAction = input.action === 'accept' || input.action === 'counter'
   await managedRoster(claim.seasonId, loserAction ? claim.loserRosterId : claim.winnerRosterId, input.actorUserId, db)
   if (claim.deadlineAt && now >= claim.deadlineAt) {
-    return settlePirateClaim({ claimId: claim.id, returnPlayerId: await pirateOfferOnTimeout(claim, db),
+    return settlePirateClaim({ claimId: claim.id, timeout: true,
       note: 'Automatic transfer after claim deadline', now }, db)
   }
   const recordResponse = () => recordPirateManagerAction(db, { ...claim,
@@ -998,13 +1010,13 @@ export async function maintainPirateClaims(input: { leagueId?: string; now?: Dat
     },
     orderBy: { deadlineAt: 'asc' },
     take: input.limit ?? 30,
-    select: { id: true, status: true, winnerRosterId: true, offeredPlayerId: true },
+    select: { id: true },
   })
   let transferred = 0
   let failed = 0
   for (const claim of due) {
     try {
-      const settled = await settlePirateClaim({ claimId: claim.id, returnPlayerId: await pirateOfferOnTimeout(claim, db),
+      const settled = await settlePirateClaim({ claimId: claim.id, timeout: true,
         note: 'Automatic transfer after claim deadline', now }, db)
       if (settled.status === 'transferred') transferred += 1
     } catch {
@@ -1020,7 +1032,7 @@ export async function maintainPirateClaims(input: { leagueId?: string; now?: Dat
  * never answers. A counter that nobody accepted keeps the steal one-way, as declining it does. If the
  * offered player has since left the winner's roster, the steal settles one-way rather than failing.
  */
-export async function pirateOfferOnTimeout(claim: { status: string; winnerRosterId: string; offeredPlayerId: string | null }, db: Db) {
+export async function pirateOfferOnTimeout(claim: { status: string; winnerRosterId: string; offeredPlayerId: string | null }, db: Prisma.TransactionClient) {
   if (claim.status !== 'pending' || !claim.offeredPlayerId) return null
   const offered = await db.redraftRosterPlayer.findFirst({
     where: { rosterId: claim.winnerRosterId, playerId: claim.offeredPlayerId, droppedAt: null }, select: { id: true },

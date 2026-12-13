@@ -40,7 +40,7 @@ type Claim = {
 }
 type Data = {
   league: { id: string; name: string | null; sport: string; rosterLimit: number }
-  rules: { protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
+  rules: { exchangeRequiresConsent?: boolean; protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
   season: { playoffStartWeek: number }
   week: number
   lockAt: string | null
@@ -410,6 +410,9 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
           const lineupRuling = data.lineupRulings?.find((ruling) => ruling.claimId === claim.id)
           const evidence = data.lineupEvidence?.[claim.id]
           const preview = data.lineupPreviews?.[claim.id]
+          const winnerLocks = data.protections.find(set => set.rosterId === claim.winnerRosterId && set.week === claim.week)
+          const counterOptions = winner?.players.filter(player =>
+            winnerLocks?.status !== 'active' || !winnerLocks.playerIds.includes(player.playerId))
           const locked = new Set(protection?.status === 'active' ? protection.playerIds : [])
           const eligible = data.claimEligibility?.[claim.id]
           const claimRoster = loser?.players ?? []
@@ -431,6 +434,9 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
               {claim.playerId && <div className="mt-2">{showPlayer(claim.playerId, claim.week)}</div>}
               {lineupRuling && <p className="pr-well pr-text2 mt-2 rounded-lg px-3 py-2 text-xs">{lineupRuling.source === 'automatic' ? 'Automatic lineup ruling' : 'Lineup ruling'}: <strong className="pr-text">{lineupRuling.decision === 'forfeit' ? 'locks removed' : 'locks kept'}</strong>. {lineupRuling.reason}</p>}
               {claim.offeredPlayerId && claim.status === 'pending' && <div className="mt-2">
+                <p className="pr-text2 text-xs">{data.rules.exchangeRequiresConsent
+                  ? 'The offered player moves only if the offer is accepted.'
+                  : 'The offered player moves if the offer is accepted or goes unanswered.'}</p>
                 {showPlayer(claim.offeredPlayerId, claim.week, undefined, 'Offered back: ') ??
                   <p className="pr-text2 text-xs">Offered back: {playerName(rosters, claim.offeredPlayerId)}</p>}
               </div>}
@@ -488,10 +494,10 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
                   <button disabled={busy} onClick={() => mutate(claimUrl(claim.id), { action: 'accept' }, true)} className="pr-btn-good min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50">Accept {claim.offeredPlayerId ? 'trade' : 'claim'}</button>
                   <select aria-label="Player requested in counteroffer" value={counter[claim.id] ?? ''} onChange={(e) => setCounter({ ...counter, [claim.id]: e.target.value })} className="pr-field min-h-[44px] w-full rounded-lg px-3 text-sm">
                     <option value="">Or ask for a player back</option>
-                    {winner?.players.map((player) => <option key={player.id} value={player.playerId}>{playerOptionLabel(player, claim.week)}</option>)}
+                    {counterOptions?.map((player) => <option key={player.id} value={player.playerId}>{playerOptionLabel(player, claim.week)}</option>)}
                   </select>
-                  {showPlayer(counter[claim.id], claim.week, winner?.players.find((player) => player.playerId === counter[claim.id]))}
-                  <button disabled={busy || !counter[claim.id]} onClick={() => mutate(claimUrl(claim.id), { action: 'counter', counterPlayerId: counter[claim.id] })} className="pr-btn min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-45">Ask for this player</button>
+                  {showPlayer(counter[claim.id], claim.week, counterOptions?.find((player) => player.playerId === counter[claim.id]))}
+                  <button disabled={busy || !counterOptions?.some(player => player.playerId === counter[claim.id])} onClick={() => mutate(claimUrl(claim.id), { action: 'counter', counterPlayerId: counter[claim.id] })} className="pr-btn min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-45">Ask for this player</button>
                 </div>
               )}
               {claim.status === 'countered' && isWinner && (

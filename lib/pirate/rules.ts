@@ -28,6 +28,7 @@ export type PirateRules = {
   claimHours: number
   selectionHours: number
   overflowGraceHours: number
+  exchangeRequiresConsent?: boolean
   playoffClaims: boolean
   tradePolicy: PirateTradePolicy
   claimTiming: PirateClaimTiming
@@ -69,6 +70,7 @@ export function readPirateRules(settings: unknown): PirateRules {
     claimTiming: isPirateClaimTiming(merged.claimTiming) ? merged.claimTiming : 'after_matchup',
     recoveryProtection: merged.recoveryProtection === true,
     stolenPlayersCanBeKept: merged.stolenPlayersCanBeKept !== false,
+    exchangeRequiresConsent: merged.exchangeRequiresConsent === true,
     weeklyCommissionerSummary: merged.weeklyCommissionerSummary === true,
     forfeitIllegalLineup: merged.forfeitIllegalLineup !== false,
   }
