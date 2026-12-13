@@ -9,7 +9,8 @@ import { getPlatformEvents, EVENT } from "@/lib/events"
 import { Prisma, VerificationMethod } from "@prisma/client"
 import bcrypt from "bcryptjs"
 import { sha256Hex, makeToken, isStrongPassword } from "@/lib/tokens"
-import { getClientIp, rateLimit } from "@/lib/rate-limit"
+import { getClientIp } from "@/lib/rate-limit"
+import { consumeSharedRateLimit } from "@/lib/security/sharedRateLimit"
 import { normalizePhoneE164 } from "@/lib/phone/e164"
 import { attributeSignup } from "@/lib/referral"
 import { attachReferral, findPartnerCode } from "@/lib/partner-codes/service"
@@ -232,7 +233,8 @@ export async function POST(req: Request) {
 
     const ip = getClientIp(req)
     if (!isE2ERequest) {
-      const rl = rateLimit(`signup:${ip}`, 5, 600_000)
+      // Shared across replicas and deploys (work order §7.1): an in-process count refilled on every deploy.
+      const rl = await consumeSharedRateLimit(`signup:${ip}`, 5, 600)
       if (!rl.success) {
         return NextResponse.json({ error: "Too many signup attempts. Please wait a few minutes." }, { status: 429 })
       }
