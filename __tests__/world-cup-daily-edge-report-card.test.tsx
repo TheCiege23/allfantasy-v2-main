@@ -297,6 +297,10 @@ describe("C — paid user (aiEntitled = true)", () => {
     await waitFor(() => screen.getByTestId("edge-report-coaching-loading"))
     // coaching-included label is NOT shown while loading
     expect(screen.queryByTestId("edge-report-coaching-included")).toBeNull()
+    // Wait for the POST itself. The spinner shows before paidToolFetch has hashed and sent the
+    // request, so ending here let this POST land in the next test and C3 counted 3 fetches (CI,
+    // 2026-12-13).
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
   })
 
   it("C3: 'included' copy appears in idle state for paid users", async () => {
