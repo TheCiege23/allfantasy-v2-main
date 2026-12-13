@@ -104,7 +104,7 @@ export default function SpecialtyFields({ choices, home, es }: { choices: Choice
     <div className="space-y-3" onChange={() => setConfirmed(false)}>
       {choices.kind === 'vampire_swap' && <SwapFields choices={choices} es={es} />}
       {choices.kind === 'crown_release' && <>
-        <p>{es ? 'Si el campeón pierde incluso con la ventaja de 10 puntos, sus tres mejores anotadores, incluidos los suplentes, pasan a waivers. Los empates en el corte requieren revisión.' :
+        <p>{es ? 'Si el campeón pierde incluso con la ventaja de 10 puntos, sus tres mejores anotadores, incluidos los suplentes, quedan disponibles para reclamos. Si hay un empate por el tercer puesto, el comisionado debe revisarlo.' :
           'If the crown holder loses with the 10-point bonus, the three highest scorers go to waivers, including bench players. Ties at the cutoff require review.'}</p>
         <label className="block">{es ? 'Semana' : 'Week'}
           <select name="week" required className={field} defaultValue="">

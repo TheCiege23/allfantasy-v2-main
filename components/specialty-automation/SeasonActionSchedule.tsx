@@ -35,7 +35,7 @@ export default function SeasonActionSchedule({ leagueId, season, leagueType, var
 
   const path = '/api/leagues/' + encodeURIComponent(leagueId) + '/specialty-automation/schedule'
   const labels: Record<string, string> = {
-    crown_release: es ? 'Enviar a waivers por pérdida de la corona' : 'Release players after a crown loss',
+    crown_release: es ? 'Liberar jugadores al perder la corona' : 'Release players after a crown loss',
     vampire_swap: es ? 'Intercambio del Vampiro' : 'Vampire player swap',
     royal_standings: es ? 'Clasificación Royal' : 'Royal weighted standings',
     devy_sync: es ? 'Actualizar derechos universitarios' : 'Sync college player rights',
