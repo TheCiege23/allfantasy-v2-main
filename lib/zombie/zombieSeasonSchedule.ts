@@ -132,6 +132,19 @@ export function getZombieSeasonSchedule(sport: string): ZombieSportSchedule {
   return ZOMBIE_SEASON_SCHEDULES[key] ?? ZOMBIE_SEASON_SCHEDULES.nfl
 }
 
+/**
+ * The last week an imported league's outbreak runs: its own regular season, never past the Zombie schedule a
+ * native league of that sport plays. The in-place conversion copies the provider's schedule through this week
+ * and the takeover refuses any matchup after it, so both must read this one function.
+ *
+ * Until 2026-12-13 both capped at `seasonLength` in sportRulesConfig, a hand-kept number shorter than the real
+ * schedule in five sports (NFL 17 vs 18, NBA 23 vs 25, MLB 23 vs 27, NHL 23 vs 28, NCAAF 14 vs 15), so an
+ * imported league without playoffs lost its last 1-5 weeks.
+ */
+export function importedZombieFinalWeek(sport: string, season: { totalWeeks: number; playoffStartWeek: number }): number {
+  return Math.min(season.totalWeeks, season.playoffStartWeek - 1, getZombieSeasonSchedule(sport).totalWeeks)
+}
+
 export function getCurrentPhase(sport: string, week: number): ZombieSeasonPhase {
   const schedule = getZombieSeasonSchedule(sport)
   for (const phase of schedule.phases) {

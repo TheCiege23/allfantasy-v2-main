@@ -26,7 +26,7 @@ import {
 import { inviteMaxUsesFor } from '@/lib/league-creation/canonical/createCanonicalLeagueInTransaction'
 import { writeLeagueRosterConfig } from '@/lib/roster-engine/UnifiedRosterConfigService'
 import { bootstrapLeagueWaiverSettings } from '@/lib/waiver-defaults/LeagueWaiverBootstrapService'
-import { getZombieSportConfig } from '@/lib/zombie/sportRulesConfig'
+import { importedZombieFinalWeek } from '@/lib/zombie/zombieSeasonSchedule'
 import { ensureLeagueSettingsRow } from '@/lib/draft-defaults/ensureLeagueSettingsRow'
 
 /**
@@ -606,7 +606,7 @@ async function convertInTransaction(
         idMap: plan.idMap,
         throughWeek: zombieCutover?.lastSettledWeek,
         redraftRosterIdByTeamId: zombieCutover ? redraftRosterIdByTeamId : undefined,
-        scheduleThroughWeek: zombieCutover ? Math.min(season.totalWeeks, season.playoffStartWeek - 1, getZombieSportConfig(sport).seasonLength) : undefined,
+        scheduleThroughWeek: zombieCutover ? importedZombieFinalWeek(sport, season) : undefined,
       })
     : null
 
