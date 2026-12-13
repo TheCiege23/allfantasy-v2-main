@@ -2,6 +2,7 @@
 
 import React from 'react'
 import { captureException } from '@/lib/error-tracking'
+import { noteAppError } from '@/lib/platform/appReviewPrompt'
 import { ErrorFallback } from './ErrorFallback'
 
 type ErrorBoundaryProps = {
@@ -27,6 +28,8 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, State> {
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     captureException(error, { context: 'ErrorBoundary', componentStack: info.componentStack })
+    // No App Store rating ask in a visit where something crashed (lib/platform/appReviewPrompt).
+    noteAppError()
     this.props.onError?.(error, info)
   }
 

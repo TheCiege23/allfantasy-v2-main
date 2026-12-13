@@ -32,6 +32,7 @@ import type {
 } from '@/lib/post-draft'
 import { DraftReportCardPanel } from './DraftReportCardPanel'
 import { ClubhousePromoCard } from '@/components/community/ClubhousePromoCard'
+import { maybeAskForAppReview } from '@/lib/platform/appReviewPrompt'
 
 export type PostDraftTab = 'summary' | 'teams' | 'roster' | 'replay' | 'recap' | 'share'
 
@@ -320,6 +321,9 @@ export function PostDraftView({
         if (!cancelled) {
           if (res.ok && data && Array.isArray(data.pickLog)) {
             setSummaryPayload(data as PostDraftSummary)
+            // The draft is done and its summary loaded: a good moment for the App Store rating ask
+            // (iOS app only, at most every 60 days, never after an error: lib/platform/appReviewPrompt).
+            void maybeAskForAppReview('draft_completed')
           } else {
             setSummaryPayload(null)
             if (typeof data?.error === 'string') setSummaryError(data.error)
