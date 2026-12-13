@@ -318,13 +318,20 @@ not a recurring job. Re-check with:
     `(userId, createdAt)` on its second column: 66 ms and 13,500 pages warm, seconds cold.
   - `redraft_roster_players` (455k rows) is indexed on `rosterId` alone, but the roster-scope query's
     per-player `NOT EXISTS` filters roster + player + `droppedAt IS NULL`.
-  - **Proposed, not applied:** `("createdAt")` on platform_notifications, and a partial
-    `("rosterId", "playerId") WHERE "droppedAt" IS NULL` on redraft_roster_players. A merged migration
-    applies to production on deploy, so these wait for your OK.
+  - **Approved 2026-12-12, in PR (migration `20261213000000`), applied to production on merge:**
+    `("createdAt")` on platform_notifications, and a partial covering index
+    `("rosterId", "playerId") INCLUDE ("acquisitionType") WHERE "droppedAt" IS NULL` on
+    redraft_roster_players. EXPLAIN ANALYZE of the roster-scope query (2.8 s) put 2.26 s in 14,239
+    probes that each read ~45 heap pages only to test those three columns; the index can answer them
+    without the heap. Re-run the EXPLAIN after deploy to confirm.
 - **Retention:** `sync_job_runs` is the largest table (2.9 GB, 3.09 M rows since 2026-04-27) and
-  nothing prunes it. 1.77 M rows are older than 30 days, 167k older than 90. **Proposed, waiting on
-  approval:** keep 30 days of success/no_work/waiting rows and 90 days of failed/partial, pruned in
-  batches by a scheduled job.
+  nothing pruned it. 1.77 M rows are older than 30 days, 167k older than 90. **Approved 2026-12-12, in
+  PR:** the hourly reaper (`/api/cron/reap-sync-runs`) now deletes success/skipped/no_work/waiting rows
+  after 30 days and failed/partial/timed_out after 90, never `running`, never a job's newest row,
+  5,000 rows per batch, 15 s per run (`lib/production-health/pruneSyncJobRuns.ts`). The backlog
+  clears in about a day. The table stops growing; its on-disk size will not shrink without a
+  `VACUUM FULL`, which locks the table and would be a separate decision.
+  `SYNC_JOB_RUNS_PRUNE_DISABLED=true` turns it off.
 - Not done: the SportsInjury write-on-change hash, domain_os_facts reads, the 18 test ADP-seed leagues,
   and the Neon always-on setting.
 
