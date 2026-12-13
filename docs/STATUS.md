@@ -153,8 +153,8 @@ mobile throttling: 150 ms RTT, 1.6 Mbps, 4x CPU; 7 alternating runs each, median
 
 **Measured on production, read-only**, with `npm run report:player-id-match-rate` (`scripts/report-player-id-match-rate.ts`).
 The connection is put into `default_transaction_read_only` and the server must refuse a write before
-anything is read. It uses the app's own matchers: `resolveRosterPlayerIdentities` for imported leagues,
-`resolveNativeRosterPlayers` for native (`platform: 'manual'`) leagues. A run with any failed query prints
+anything is read. It uses the app's own matcher, `resolveRosterPlayerIdentities`, which covers imported and native
+(`platform: 'manual'`) leagues. A run with any failed query prints
 no rate, because those matchers turn a failed query into "no match".
 
 **Gate: 99% or more of rostered players match a canonical ID. Overall 99.7% (382,190 of 383,405 slots)**,
@@ -179,8 +179,10 @@ Not counted as players: 1,757 Sleeper empty-slot markers (id `0`).
 
 Found while measuring:
 - **No canonical team-defense id.** ESPN and native NFL defenses miss on every platform that is not Sleeper.
-- **Likely: Chimmy cannot name players in native leagues.** `RosterContextProvider` sends every league to
-  `resolveRosterPlayerIdentities`, which has no `manual` branch (it matched 0 of 2,210 native slots); the
-  trade screen and My Team use `resolveNativeRosterPlayers` instead. Not yet confirmed in the app.
+- ✔ **Fixed 2026-12-12: Chimmy could not name players in native leagues.** `RosterContextProvider` (and
+  Chimmy's injury, start/sit and portfolio tools, player cards, draft HQ) go through
+  `resolveRosterPlayerIdentities`, which had no `manual` branch: it matched 0 of 2,210 native slots while the
+  trade screen named them through `resolveNativeRosterPlayers`. It now delegates native leagues to that
+  resolver; re-measured on production, 2,198 of 2,210 (the 12 misses are team defenses).
 - **No League Tycoon importer** exists, so there are no League Tycoon ids to map.
 - **No review queue** records an id that fails to match.

@@ -11,8 +11,9 @@
  *   2. a Prisma extension that refuses any operation that is not a read, before it reaches the server;
  *   3. a control at start: a CREATE TEMP TABLE must be refused by the server (SQLSTATE 25006).
  *
- * It measures with the app's OWN matching code, `resolveRosterPlayerIdentities`, so the number is
- * what users see rather than a second implementation of it. That code swallows query errors and
+ * It measures with the app's OWN matching code, `resolveRosterPlayerIdentities` (which covers native
+ * `manual` leagues too, since 2026-12-12), so the number is what users and Chimmy see rather than a
+ * second implementation of it. That code swallows query errors and
  * returns "no match" (on purpose, for the app), which would make a dropped connection read as
  * unmatched players. So every failed query is counted here, and a run with any failure prints no
  * rate at all.
@@ -89,8 +90,6 @@ async function main() {
   ;(globalThis as { prisma?: unknown }).prisma = client
   const { resolveRosterPlayerIdentities } = await import('@/lib/player-identity/resolveRosterPlayerIdentities')
   const { rosterPlayerIds } = await import('@/lib/core-app/myRoster')
-  // Native AF leagues (`platform: 'manual'`) have their own matcher; the shared one has no branch for them.
-  const { resolveNativeRosterPlayers } = await import('@/lib/player-identity/resolveNativeRosterPlayers')
 
   const leagues = await client.league.findMany({ select: { id: true, platform: true, sport: true, season: true } })
   const leagueById = new Map(leagues.map((l) => [l.id, l]))
@@ -137,19 +136,9 @@ async function main() {
     const ids = [...b.ids.keys()]
     for (let i = 0; i < ids.length; i += 500) {
       const chunk = ids.slice(i, i + 500)
-      const native = platform === 'manual'
-      const found = native ? null : await resolveRosterPlayerIdentities(platform, sport, chunk)
-      const nativeFound = native ? await resolveNativeRosterPlayers(chunk, sport) : null
+      const found = await resolveRosterPlayerIdentities(platform, sport, chunk)
       for (const id of chunk) {
-        if (nativeFound) {
-          const n = nativeFound.get(id)
-          const outcome: Outcome = n?.name ? 'registry' : 'none'
-          const slots = b.ids.get(id) ?? 0
-          b.slots[outcome] += slots
-          if (outcome !== 'registry') unmatched.push({ platform, sport, id, rosters: slots, outcome })
-          continue
-        }
-        const hit = found!.get(id)
+        const hit = found.get(id)
         const outcome: Outcome = !hit ? 'none'
           : (hit.position || hit.team || hit.imageUrl || hit.sleeperId || hit.rollingInsightsId || hit.cfbdId) ? 'registry'
           : hit.name ? 'nameOnly' : 'none'
