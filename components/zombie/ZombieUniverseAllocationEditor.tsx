@@ -4,7 +4,7 @@ import { ClipboardCheck, Plus, RotateCcw, Save, Search, Trash2 } from 'lucide-re
 import { RenewalCapacity, RenewalSummary, RenewalTierBadge, renewalControl } from './ZombieRenewalVisuals'
 import type { UniverseRenewalProposal } from '@/lib/zombie/reviewedUniverseRenewal'
 type EditorData={
-  completed:boolean;managers:Array<{userId:string;displayName:string;leagueId:string;levelId:string}>;
+  completed:boolean;managers:Array<{userId:string;displayName:string;leagueId:string;levelId:string;mustStartGamma?:boolean}>;entryLevelId?:string|null;
   pools:Array<{leagueId:string;levelId:string;name:string;seats:number}>;
   levels:Array<{id:string;name:string;maxLeagues:number}>;savedProposal:UniverseRenewalProposal|null;recordedMovementCount:number
 }
@@ -29,7 +29,9 @@ export function ZombieUniverseAllocationEditor({universeId,season,onInvalidate,o
       setData(loaded)
       setProposal({version:1,reason:'',replaceRecordedMovement:false,
         pools:loaded.pools.map(p=>({key:p.leagueId,templateLeagueId:p.leagueId,levelId:p.levelId,name:p.name.slice(0,80),seats:p.seats})),
-        placements:loaded.managers.map(m=>({userId:m.userId,poolId:m.leagueId}))})
+        // An owner who took over after Week 9 starts next season in Gamma, the entry level: default them there.
+        placements:loaded.managers.map(m=>({userId:m.userId,poolId:m.mustStartGamma&&loaded.entryLevelId&&m.levelId!==loaded.entryLevelId
+          ?(loaded.pools.find(p=>p.levelId===loaded.entryLevelId)?.leagueId??m.leagueId):m.leagueId}))})
     }).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Could not load the season.')})
       .finally(()=>{if(!controller.signal.aborted)setBusy(false)})
     return ()=>{active.current=false;controller.abort()}
@@ -85,9 +87,9 @@ export function ZombieUniverseAllocationEditor({universeId,season,onInvalidate,o
       <div><h3 className="text-base font-semibold text-white">2. Place every returning manager</h3><p className="mt-1 text-xs leading-relaxed text-slate-300">Source leagues are shown below each name. Changes update the capacity cards above.</p></div>
       <label className="block space-y-1.5 text-xs font-medium text-slate-300">Find a returning manager<span className="relative block"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-slate-400" /><input type="search" className={input+' pl-10'} value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}}/></span></label>
       <div className="space-y-2">{shown.map(m=><label key={m.userId} className="grid min-w-0 items-center gap-3 rounded-xl border border-white/10 bg-slate-900/60 p-3 text-sm sm:grid-cols-2">
-        <span className="flex min-w-0 items-center gap-3"><span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan-300/20 bg-cyan-300/10 text-xs font-semibold text-cyan-100">{m.displayName.trim().slice(0,2).toUpperCase()}</span><span className="min-w-0 break-words font-medium text-white">{m.displayName}<span className="mt-1 block text-xs font-normal text-slate-400">From {data.pools.find(p=>p.leagueId===m.leagueId)?.name}</span></span></span>
+        <span className="flex min-w-0 items-center gap-3"><span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan-300/20 bg-cyan-300/10 text-xs font-semibold text-cyan-100">{m.displayName.trim().slice(0,2).toUpperCase()}</span><span className="min-w-0 break-words font-medium text-white">{m.displayName}<span className="mt-1 block text-xs font-normal text-slate-400">From {data.pools.find(p=>p.leagueId===m.leagueId)?.name}</span>{m.mustStartGamma&&<span className="mt-1 block text-xs font-normal text-amber-200">Took over after Week 9, so starts next season in Gamma</span>}</span></span>
         <select aria-label={'Destination for '+m.displayName} className={input} value={proposal.placements.find(p=>p.userId===m.userId)?.poolId||''} onChange={e=>edit({...proposal,placements:proposal.placements.map(p=>p.userId===m.userId?{...p,poolId:e.target.value}:p)})}>
-          <option value="">Choose a destination</option>{proposal.pools.map(p=><option key={p.key} value={p.key}>{p.name} ({counts.get(p.key)||0}/{p.seats})</option>)}
+          <option value="">Choose a destination</option>{proposal.pools.filter(p=>!m.mustStartGamma||!data.entryLevelId||p.levelId===data.entryLevelId).map(p=><option key={p.key} value={p.key}>{p.name} ({counts.get(p.key)||0}/{p.seats})</option>)}
         </select>
       </label>)}</div>
       {filtered.length===0&&<p role="status" className="rounded-xl border border-dashed border-white/20 p-5 text-center text-sm text-slate-300">No returning managers match your search.</p>}

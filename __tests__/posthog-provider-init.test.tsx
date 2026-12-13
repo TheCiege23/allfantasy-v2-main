@@ -53,6 +53,29 @@ describe("PHProvider posthog.init", () => {
     expect(register).toHaveBeenCalledWith({ app_platform: "web" })
   })
 
+  it("starts recording, surveys, chat and dead clicks off, and turns them on at the first interaction", () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "phc_test")
+    render(<PHProvider>child</PHProvider>)
+    vi.advanceTimersByTime(10)
+
+    const [, config] = initMock.mock.calls[0]
+    expect(config.disable_session_recording).toBe(true)
+    expect(config.disable_surveys).toBe(true)
+    expect(config.disable_conversations).toBe(true)
+    expect(config.capture_dead_clicks).toBe(false)
+
+    const ph = { register: vi.fn(), config: { capture_dead_clicks: false }, set_config: vi.fn() }
+    config.loaded(ph)
+    expect(ph.set_config).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event("pointerdown"))
+    expect(ph.set_config).toHaveBeenCalledWith({
+      disable_session_recording: false,
+      disable_surveys: false,
+      disable_conversations: false,
+    })
+    expect("capture_dead_clicks" in ph.config).toBe(false)
+  })
+
   it("does not initialise without a token", () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "")
     render(<PHProvider>child</PHProvider>)
