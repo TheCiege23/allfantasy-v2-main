@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { shouldIndexPlayerPage } from '@/lib/seo/playerIndexing'
 import { notFound, permanentRedirect } from 'next/navigation'
 import { getServerSession } from 'next-auth'
 
@@ -130,10 +131,22 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const description = bits.join(' ').slice(0, 300)
   const url = `${SITE}/players/${canonicalSlug}`
 
+  /*
+   * Work order 2026-12-12 §5.5: a page with no team, no stats and no projection is thin, so it asks
+   * not to be indexed (it still renders, and its links still count). Same line the sitemap draws.
+   */
+  const indexable = shouldIndexPlayerPage({
+    detailLoaded: detail != null,
+    team: player?.team,
+    hasSeasonStats: Boolean(detail?.seasonStats.available && detail.seasonStats.data.length > 0),
+    hasProjection: Boolean(detail?.projection.available),
+  })
+
   return {
     title,
     description,
     alternates: { canonical: url },
+    ...(indexable ? {} : { robots: { index: false, follow: true } }),
     /*
      * ⚠ ALWAYS AN IMAGE, BECAUSE DECLARING `openGraph` REPLACES THE PARENT'S.
      * Next does not deep-merge metadata objects, so omitting `images` here left

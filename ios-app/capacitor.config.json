@@ -13,7 +13,7 @@
     "appendUserAgent": "AllFantasyiOS/1.1 AFIAP/1",
     "contentInset": "never",
     "backgroundColor": "#020617",
-    "limitsNavigationsToAppBoundDomains": false
+    "limitsNavigationsToAppBoundDomains": true
   },
   "plugins": {
     "SplashScreen": {

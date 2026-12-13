@@ -343,6 +343,13 @@ not a recurring job. Re-check with:
   /onboarding and other signed-in or machine routes. Blocks GPTBot, CCBot, Google-Extended and
   Bytespider; AI search bots stay allowed. `/dev` is written as `/dev$` and `/dev/`, because a plain
   prefix would also block the public /devy pages.
+- **§5.5 Player pages (in PR):** 14,393 player identities resolve to a page; 10,791 have no team, and all
+  were indexable. A page with no team, no season stats and no projection now sends `noindex, follow`: it still
+  renders, and its links still count (`lib/seo/playerIndexing.ts`). The sitemap already listed only players with
+  a team (3,596). A failed data read keeps the page indexable. How many no-team pages still have stats is not
+  measured; stats are read per page, not stored on the player row.
+- **§5.4 League-type pages: not started.** §5.6: nothing here needs Search Console or Bing access yet; checking
+  that Google honours the new noindex will.
 - **§7.6 Secret comparison:** `lib/security/secretCompare.ts` (`crypto.timingSafeEqual` over SHA-256
   digests, so length isn't leaked either) replaces `===` in 6 cron routes, internal GraphQL, and both
   checks in `lib/ai/opponents/apiGuards.ts`. Middleware and `requireCronAuth` already used a
@@ -483,10 +490,22 @@ not a recurring job. Re-check with:
 - **3.3 Modern browserslist: needs a decision.** Dropping the flagged legacy transforms means a
   Safari 16.4 floor, and an iPhone on iOS 15 or 16.0–16.3 would get JavaScript it cannot parse (a
   blank screen, including in the iOS app). Not done without a read of real browser versions.
-- **3.11 `<main>` on the landing page: deferred.** `components/core-app/af-landing.css` lays out the
-  wide-screen gutters with `.af-lp > *` child selectors, so a wrapper changes the look unless those
-  rules change with it. `display: contents` would avoid that but drops the landmark in Safari.
-  It goes with 3.2 into a pass with screenshots at all 19 sizes and before/after PageSpeed runs.
+- **3.11 `<main>` on the landing page (in PR):** the landing's root element is now `<main>` instead of a
+  `<div>`, so every `.af-lp > *` gutter rule still matches. The footer now sits inside `<main>`, so it no
+  longer counts as the page footer landmark; Lighthouse does not require one.
+- **3.4 Fonts, first step (in PR):** `preconnect` to both Google Fonts hosts, so the render-blocking font
+  stylesheet and its font files skip one round of DNS + TLS each. Not done: splitting the rare display faces
+  (Bebas Neue, Creepster, Pirata One) into their format pages, and metric-matched fallbacks (CLS is already
+  0.004).
+- **3.6 Images, first step (in PR):** the landing's two small images were 122 KB for 36 px and 34 px
+  marks (the Chimmy avatar was a 1024 px JPEG named `.png`). WebP copies at 3x display size are 4.5 KB;
+  the originals stay for their other users. Not done: the other PNG/JPGs over 300 KB, the `<img>` width
+  and height audit, `fetchpriority` on LCP images.
+- **3.1 iOS app-bound domains (in PR, untested on a device):** `WKAppBoundDomains` lists allfantasy.ai and
+  www.allfantasy.ai, and `limitsNavigationsToAppBoundDomains` is on, so WKWebView can run the service worker.
+  Capacitor already opens hosts outside `allowNavigation` in Safari. A test keeps `server.url`'s host in the
+  list. Nothing changes until the next App Store build, and **sign-in (Google, Apple, passkey), push, Face ID
+  and in-app purchase must be tried on an iPhone before that build ships.**
 - **3.2 Root-layout JavaScript (in PR):** the Meta Pixel library now downloads when the browser is
   idle (the `fbq` queue is still installed at once, so no event is dropped); the page-view tracker,
   partner beacon, the flag-off Spotify widgets and the comparison drawer left the first download.
@@ -494,8 +513,8 @@ not a recurring job. Re-check with:
   `fbevents.js` started ahead of DOMContentLoaded -> after the load event; 21 -> 17 script requests;
   landing screenshots match. Not done: analytics behind cookie consent (no consent banner exists),
   and splitting the remaining long tasks.
-- **Not started:** 3.1 iOS app-bound domains, 3.4 fonts, 3.5 videos,
-  3.6 image conversion, 3.10 unused CSS, 3.12 before/after comparison. No PageSpeed numbers have
+- **Not started:** 3.5 videos (375 MB, needs a quality sign-off), 3.10 unused CSS, 3.12 before/after
+  comparison on live PageSpeed. No PageSpeed numbers have
   moved yet: nothing measured here is live.
 
 ## Decisions

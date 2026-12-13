@@ -267,6 +267,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         browser fetches this one small stylesheet and downloads a font file
         only when it's actually needed.
       */}
+      {/*
+        Work order 2026-12-12 §3.4: open both Google Fonts connections while the HTML is still arriving.
+        The stylesheet blocks first paint and its font files come from a second host, so without these the
+        browser pays DNS + TLS twice, one after the other, before any text can draw in its own face.
+      */}
+      <link rel="preconnect" href="https://fonts.googleapis.com" />
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
       <link
         rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800;900&family=Caveat:wght@500;600;700&family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@400;500;700;800&family=Bebas+Neue&family=Creepster&family=Pirata+One&display=swap"

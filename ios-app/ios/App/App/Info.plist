@@ -74,6 +74,13 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<!-- Work order 2026-12-12 §3.1. WKWebView runs a service worker only for app-bound domains.
+	     Must list the host of server.url in capacitor.config.json; at most 10 entries. -->
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>allfantasy.ai</string>
+		<string>www.allfantasy.ai</string>
+	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 </dict>
