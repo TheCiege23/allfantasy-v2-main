@@ -75,7 +75,7 @@ describe.skipIf(!enabled)('2025 combat workflows in disposable PostgreSQL', () =
     const teams = await prisma.zombieLeagueTeam.findMany({ where: { leagueId: f.league.id } })
     const items = await prisma.zombieTeamItem.findMany({ where: { zombieLeagueId: f.z.id } })
     const snapshot = JSON.parse(JSON.stringify({ version: 1, itemsPolicy: 'beta_2025', itemWeaponsEnabled: true, capturedAt: baseNow.toISOString(),
-      owners: f.rosters.map((r, i) => ({ rosterId: r.id, userId: users[i] })), teams, items, whisperer: null, coWhisperers: [],
+      owners: f.rosters.map(r => ({ rosterId: r.id, userId: r.platformUserId })), teams, items, whisperer: null, coWhisperers: [],
       config: { serumAwardHighScore: true, serumAwardOnBashMaul: true },
       rules: { bashingThreshold: 60, maulingThreshold: 60 }, winnings: { policy: 'beta_2025', openingByRoster: Object.fromEntries(f.rosters.map(r => [r.id, 10])) },
       itemMatchups: f.matches.map((m, i) => ({ matchupId: m.id, homeRosterId: f.rosters[i * 2].id, awayRosterId: f.rosters[i * 2 + 1].id,
@@ -86,6 +86,24 @@ describe.skipIf(!enabled)('2025 combat workflows in disposable PostgreSQL', () =
     await prisma.zombieWeeklyResolution.update({ where: { zombieLeagueId_week: { zombieLeagueId: f.z.id, week: 1 } }, data: { status: 'complete', resolvedAt: baseNow } })
     return prisma.zombieRoleWorkflow.findFirst({ where: { zombieLeagueId: f.z.id, kind: { not: 'combat_receipt' } } })
   }
+
+  it.each([true, false])('settles once and sends a decision only to an existing inbox (AI winner %s)', async aiWinner => {
+    const f = await fixture(['Survivor', 'Survivor', 'Survivor', 'Survivor'])
+    for (const i of aiWinner ? [0, 1, 2] : [1, 2, 3]) {
+      const platformUserId = 'ai-' + randomUUID()
+      f.rosters[i] = await prisma.roster.update({ where: { id: f.rosters[i].id }, data: { platformUserId, settings: { aiManaged: true } } })
+      await prisma.redraftRoster.update({ where: { id: f.seasonRosters[i].id }, data: { ownerId: platformUserId } })
+    }
+    const row = (await settled(f))!
+    expect(row).toMatchObject({ status: 'pending', actorUserId: f.rosters[0].platformUserId })
+    await settleBetaCombat(f.z.id, 1)
+    expect(await prisma.zombieBashingEvent.count({ where: { leagueId: f.league.id } })).toBe(1)
+    const notices = await prisma.platformNotification.findMany({ where: { leagueId: f.league.id, type: 'zombie_role_decision' }, select: { userId: true } })
+    expect(notices).toEqual(aiWinner ? [] : [{ userId: users[0] }])
+    vi.setSystemTime(row.deadlineAt!)
+    await expireBetaRoleWorkflows()
+    expect(await prisma.zombieBashingEvent.findFirst({ where: { leagueId: f.league.id } })).toMatchObject({ decisionMade: 'spare', defaultedToRule: true })
+  })
 
   it('persists an independent veterans-first order, then every other manager, and advances declines without duplicate offers', async () => {
     const f = await fixture(undefined, [1, 3])
