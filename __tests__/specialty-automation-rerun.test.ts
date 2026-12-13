@@ -17,6 +17,15 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+      const before = structuredClone(h.rows)
+      try {
+        return await fn((await import('@/lib/prisma')).prisma)
+      } catch (error) {
+        h.rows = before
+        throw error
+      }
+    },
     league: { findUnique: vi.fn(async () => ({ id: 'L', name: 'Chop Shop', sport: 'NFL', season: 2026, leagueType: 'guillotine', leagueVariant: null, settings: {}, guillotineMode: true, survivorMode: false, status: 'in_season' })) },
     specialtyAutomationRun: {
       findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) => h.rows.get(where.idempotencyKey) ?? null),
@@ -42,6 +51,7 @@ vi.mock('@/lib/specialty-automation/actionExecutors', () => ({ persistAutomation
 vi.mock('@/lib/specialty-automation/validation', () => ({ validateAutomationContext: () => ({ ok: true }), validateConceptRulesShape: () => ({ ok: true }) }))
 vi.mock('@/lib/engine-testing/runtime/invariantRuntime', () => ({ logEngineInvariantOptional: vi.fn() }))
 
+import { persistLeagueEvents } from '@/lib/specialty-automation/actionExecutors'
 import { runSpecialtyAutomationOrchestrator } from '@/lib/specialty-automation/orchestrator'
 
 const run = () => runSpecialtyAutomationOrchestrator({ leagueId: 'L', season: 2026, week: 3, trigger: 'onManualRun' as never, source: 'commissioner' })
@@ -69,6 +79,23 @@ describe('pressing the automation button again for the same week', () => {
     expect(h.rows.size).toBe(1)
     expect([...h.rows.values()][0].status).toBe('completed')
     expect(h.handler).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns a duplicate receipt to a simultaneous first request', async () => {
+    h.handler.mockResolvedValueOnce(chopped)
+    const pair = await Promise.all([run(), run()])
+    expect(new Set(pair.map(r => r.runId)).size).toBe(1)
+    expect(pair.filter(r => r.duplicate)).toHaveLength(1)
+    expect(h.handler).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries after a failed event write instead of caching a false completion', async () => {
+    h.handler.mockResolvedValue(chopped)
+    vi.mocked(persistLeagueEvents).mockRejectedValueOnce(new Error('event write failed'))
+    await expect(run()).rejects.toThrow('event write failed')
+    expect([...h.rows.values()][0].status).toBe('failed')
+    expect((await run()).duplicate).toBe(false)
+    expect((await run()).duplicate).toBe(true)
   })
 
   it('a run that threw can be run again', async () => {

@@ -2,6 +2,7 @@
  * PROMPT 3: Audit log for every graduation, promotion, pool assignment, and commissioner action.
  */
 
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { toPrismaNullableJsonInput } from '@/lib/prisma-json'
 
@@ -31,8 +32,8 @@ export interface AppendDevyEventInput {
   payload?: Record<string, unknown>
 }
 
-export async function appendDevyLifecycleEvent(input: AppendDevyEventInput): Promise<void> {
-  await prisma.devyLifecycleEvent.create({
+export async function appendDevyLifecycleEvent(input: AppendDevyEventInput, db: Prisma.TransactionClient = prisma): Promise<void> {
+  await db.devyLifecycleEvent.create({
     data: {
       leagueId: input.leagueId,
       eventType: input.eventType,

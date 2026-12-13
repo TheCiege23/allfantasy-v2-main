@@ -2,42 +2,38 @@
  * Contract lifecycle: expiration, year decrement, status transitions (PROMPT 339). Deterministic only.
  */
 
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 
 /** Process contract expirations for a cap year: mark expired contracts. */
-export async function processExpirations(leagueId: string, capYear: number): Promise<{ processed: number }> {
-  const config = await getSalaryCapConfig(leagueId)
-  if (!config) return { processed: 0 }
-  const contracts = await prisma.playerContract.findMany({
+export async function processExpirations(leagueId: string, capYear: number, db: Prisma.TransactionClient = prisma, knownConfigId?: string): Promise<{ processed: number }> {
+  const configId = knownConfigId ?? (await getSalaryCapConfig(leagueId, db))?.configId
+  if (!configId) return { processed: 0 }
+  const contracts = await db.playerContract.findMany({
     where: {
-      configId: config.configId,
+      leagueId, configId,
       status: { in: ['active', 'tagged', 'option_exercised'] },
       yearSigned: { lte: capYear },
     },
     select: { id: true, yearsTotal: true, contractYear: true, yearSigned: true },
   })
-  let processed = 0
-  for (const c of contracts) {
-    const endYear = c.yearSigned + c.yearsTotal - 1
-    if (capYear > endYear) {
-      await prisma.playerContract.update({
-        where: { id: c.id },
-        data: { status: 'expired' },
-      })
-      processed++
-    }
-  }
-  return { processed }
+  const ids = contracts.filter(c => capYear >= c.yearSigned + c.yearsTotal).map(c => c.id)
+  if (!ids.length) return { processed: 0 }
+  const { count } = await db.playerContract.updateMany({
+    where: { leagueId, configId, id: { in: ids }, status: { in: ['active', 'tagged', 'option_exercised'] } },
+    data: { status: 'expired' },
+  })
+  return { processed: count }
 }
 
 /** Decrement contract years for a new season (advance contractYear where still active). */
-export async function decrementContractYears(leagueId: string, newCapYear: number): Promise<{ updated: number }> {
-  const config = await getSalaryCapConfig(leagueId)
-  if (!config) return { updated: 0 }
-  const contracts = await prisma.playerContract.findMany({
+export async function decrementContractYears(leagueId: string, newCapYear: number, db: Prisma.TransactionClient = prisma, knownConfigId?: string): Promise<{ updated: number }> {
+  const configId = knownConfigId ?? (await getSalaryCapConfig(leagueId, db))?.configId
+  if (!configId) return { updated: 0 }
+  const contracts = await db.playerContract.findMany({
     where: {
-      configId: config.configId,
+      leagueId, configId,
       status: { in: ['active', 'tagged', 'option_exercised'] },
       yearSigned: { lt: newCapYear },
     },
@@ -45,13 +41,13 @@ export async function decrementContractYears(leagueId: string, newCapYear: numbe
   })
   let updated = 0
   for (const c of contracts) {
-    const endYear = c.yearSigned + c.yearsTotal - 1
-    if (newCapYear <= endYear && c.contractYear < c.yearsTotal) {
-      await prisma.playerContract.update({
-        where: { id: c.id },
-        data: { contractYear: c.contractYear + 1 },
+    const contractYear = newCapYear - c.yearSigned + 1
+    if (contractYear <= c.yearsTotal && c.contractYear < contractYear) {
+      const { count } = await db.playerContract.updateMany({
+        where: { id: c.id, leagueId, configId, contractYear: c.contractYear, status: { in: ['active', 'tagged', 'option_exercised'] } },
+        data: { contractYear },
       })
-      updated++
+      updated += count
     }
   }
   return { updated }

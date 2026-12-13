@@ -11,88 +11,65 @@ import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import { processExpirations, decrementContractYears } from './ContractLifecycleService'
 import type { SalaryCapRenewalSummary } from './capNotifications'
 
-type OffseasonPhase =
-  | 'lock'
-  | 'expiration'
-  | 'rollover'
-  | 'extension'
-  | 'tag'
-  | 'draft'
-  | 'fa_open'
-  | 'in_season'
+type ManualPhase = 'expiration' | 'rollover' | 'in_season'
+type Config = NonNullable<Awaited<ReturnType<typeof getSalaryCapConfig>>>
 
-async function setPhase(
-  leagueId: string,
-  phase: OffseasonPhase,
-  endsAt?: Date | null
-): Promise<void> {
-  const config = await getSalaryCapConfig(leagueId)
-  if (!config) return
-  await prisma.salaryCapLeagueConfig.update({
-    where: { leagueId },
-    data: { offseasonPhase: phase, offseasonPhaseEndsAt: endsAt ?? null },
-  })
-}
-
-/**
- * Transition: run expiration for cap year, then advance phase.
- */
-export async function runExpirationPhase(leagueId: string, capYear: number): Promise<{ processed: number }> {
-  const result = await processExpirations(leagueId, capYear)
-  await setPhase(leagueId, 'expiration')
-  return result
-}
-
-/**
- * Apply rollover to next season: add unused cap space (up to rollover max) to each roster's next year.
- */
-export async function runRolloverPhase(leagueId: string, fromCapYear: number): Promise<void> {
-  const config = await getSalaryCapConfig(leagueId)
-  if (!config || !config.rolloverEnabled) return
-  const toCapYear = fromCapYear + 1
-  const ledgers = await prisma.salaryCapTeamLedger.findMany({
-    where: { configId: config.configId, capYear: fromCapYear },
-  })
-  for (const led of ledgers) {
-    const rolloverAmount = Math.min(Math.max(0, led.capSpace), config.rolloverMax)
-    if (rolloverAmount <= 0) continue
-    const existing = await prisma.salaryCapTeamLedger.findUnique({
-      where: {
-        configId_rosterId_capYear: { configId: config.configId, rosterId: led.rosterId, capYear: toCapYear },
-      },
+/** Serialize commissioner retries per league. A delayed request must not rewind the phase. */
+async function runPhase(
+  leagueId: string, phase: ManualPhase, capYear: number,
+  apply: (tx: Prisma.TransactionClient, config: Config) => Promise<number>,
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM salary_cap_league_configs WHERE "leagueId" = ${leagueId} FOR UPDATE`
+    const config = await getSalaryCapConfig(leagueId, tx)
+    if (!config?.configId || (phase === 'rollover' && !config.rolloverEnabled)) return 0
+    const key = { leagueId, configId: config.configId, eventType: 'offseason_' + phase }
+    const receipt = await tx.salaryCapEventLog.findFirst({
+      where: { ...key, metadata: { path: ['capYear'], equals: capYear } }, select: { id: true },
     })
-    if (existing) {
-      await prisma.salaryCapTeamLedger.update({
-        where: {
-          configId_rosterId_capYear: { configId: config.configId, rosterId: led.rosterId, capYear: toCapYear },
-        },
-        data: { rolloverUsed: { increment: rolloverAmount }, capSpace: { increment: rolloverAmount } },
-      })
-    } else {
-      await prisma.salaryCapTeamLedger.create({
-        data: {
-          leagueId: config.leagueId,
-          configId: config.configId,
-          rosterId: led.rosterId,
-          capYear: toCapYear,
-          totalCapHit: 0,
-          deadMoneyHit: 0,
-          rolloverUsed: rolloverAmount,
-          capSpace: rolloverAmount,
-        },
+    if (receipt) return 0
+    const changed = await apply(tx, config)
+    await tx.salaryCapLeagueConfig.update({
+      where: { leagueId }, data: { offseasonPhase: phase, offseasonPhaseEndsAt: null },
+    })
+    await tx.salaryCapEventLog.create({ data: { ...key, metadata: { capYear, changed } } })
+    return changed
+  }, { timeout: 30000 })
+}
+
+export async function runExpirationPhase(leagueId: string, capYear: number): Promise<{ processed: number }> {
+  const processed = await runPhase(leagueId, 'expiration', capYear, async (tx, config) =>
+    (await processExpirations(leagueId, capYear, tx, config.configId)).processed)
+  return { processed }
+}
+
+export async function runRolloverPhase(leagueId: string, fromCapYear: number): Promise<void> {
+  const capYear = fromCapYear + 1
+  await runPhase(leagueId, 'rollover', fromCapYear, async (tx, config) => {
+    const configId = config.configId
+    const ledgers = await tx.salaryCapTeamLedger.findMany({
+      where: { configId, capYear: fromCapYear }, select: { rosterId: true, capSpace: true },
+    })
+    for (const { rosterId, capSpace } of ledgers) {
+      const rolloverUsed = rolloverCarry(config, capSpace)
+      const charges = await getTotalCapHitForRoster(configId, rosterId, capYear, tx)
+      const amounts = {
+        ...charges, rolloverUsed,
+        capSpace: getEffectiveCap(config, capYear, rolloverUsed) - charges.totalCapHit - charges.deadMoneyHit,
+      }
+      const key = { configId, rosterId, capYear }
+      await tx.salaryCapTeamLedger.upsert({
+        where: { configId_rosterId_capYear: key }, create: { leagueId, ...key, ...amounts }, update: amounts,
       })
     }
-  }
-  await setPhase(leagueId, 'rollover')
+    return ledgers.length
+  })
 }
 
-/**
- * Advance to new season: decrement contract years, set phase in_season.
- */
 export async function advanceToNewSeason(leagueId: string, newCapYear: number): Promise<{ updated: number }> {
-  const result = await decrementContractYears(leagueId, newCapYear)
-  await setPhase(leagueId, 'in_season')
-  return result
+  const updated = await runPhase(leagueId, 'in_season', newCapYear, async (tx, config) =>
+    (await decrementContractYears(leagueId, newCapYear, tx, config.configId)).updated)
+  return { updated }
 }
 
 /**

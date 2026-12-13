@@ -207,6 +207,10 @@ function assertAll(result: DailySimResult) {
   assertRollover(result)
 }
 
+it('NBA seed 303 catches up after a missed week 3 sync, corrects a starter and safely replays through renewal', async () => {
+  assertAll(await run({ sport: 'NBA', teamCount: 4, seed: 303, replayWeek: 3, renewDraftOrder: 'standings' }))
+}, 180_000)
+
 describe.each(['NBA', 'NHL'] as const)('%s redraft full season (daily lineups, daily scoring)', (sport) => {
   it.each([4, 10, 20])('%i teams, league defaults', async (teamCount) => {
     assertAll(await run({ sport, teamCount, renewDraftOrder: 'random' }))

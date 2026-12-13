@@ -1,3 +1,4 @@
+import { crownCheckpoint } from './crownCheckpoint'
 import { loadSpecialtyMetadataSnapshot } from '@/lib/specialty-automation/syncMetadata'
 import { planLeagueEvent } from '@/lib/specialty-automation/actionPlans'
 import { getConceptExtensions, notApplicableTrigger } from '@/lib/specialty-automation/conceptHandlerUtils'
@@ -22,6 +23,14 @@ export async function runKingOfTheHillHandler(ctx: HandlerContext): Promise<Hand
   const defenseCadenceWeeks =
     typeof ext.defenseCadenceWeeks === 'number' ? ext.defenseCadenceWeeks : null
 
+  const crown = ctx.week == null ? null : await crownCheckpoint(ctx.leagueId, ctx.season, ctx.week)
+  if (ctx.week != null && !crown) {
+    return {
+      skipped: true, skipReason: 'crown_unresolved', actions: [], events: [],
+      summary: 'Crown pending. Check final regular-season matchups, schedule and top-score ties.',
+    }
+  }
+
   const events = []
   if (ctx.week != null && defenseCadenceWeeks != null && ctx.week % defenseCadenceWeeks === 0) {
     events.push(
@@ -40,12 +49,12 @@ export async function runKingOfTheHillHandler(ctx: HandlerContext): Promise<Hand
 
   return {
     summary: 'King of the Hill checkpoint recorded.',
-    actions: [{ actionType: 'koth_cycle_eval', metadata: { extensions: ext, week: ctx.week } }],
+    actions: [{ actionType: 'koth_cycle_eval', metadata: { extensions: ext, week: ctx.week, crown } }],
     events,
-    phaseState: {
+    phaseState: crown ? {
       currentPhase: 'koth',
       currentWeekContext: ctx.week ?? undefined,
-      metadata: { ...meta, extensions: ext },
-    },
+      metadata: { ...meta, extensions: ext, crown, season: ctx.season },
+    } : undefined,
   }
 }
