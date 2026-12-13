@@ -5403,6 +5403,19 @@ button.af-rail-sport:focus-visible {
   }
 }
 
+/* Mark the current destination by shape as well as colour, including the phone bar. */
+.af-core.af-shell:not([data-nav-pending='true']) .af-tabbar-item[data-active='true'] {
+  box-shadow: inset 0 3px var(--accent);
+}
+.af-core.af-shell:not([data-nav-pending='true']) .af-nav-item[data-active='true'] {
+  box-shadow: inset 3px 0 var(--accent), inset 0 0 0 1px var(--accent-line);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .af-core.af-shell :is(.af-tabbar-item, .af-nav-item) {
+    transition: background-color .16s, color .16s, box-shadow .16s;
+  }
+}
+
 /*
  * ── Dual-screen phones, spanned: menus on the left screen, the page on the right (2026-12-03) ──
  *
@@ -5478,18 +5491,5 @@ button.af-rail-sport:focus-visible {
 @media (horizontal-viewport-segments: 2) and (min-width: 1281px) {
   .af-core.af-shell:not([data-rail-open]) {
     grid-template-columns: 300px calc(var(--af-seg-left) - 300px) minmax(0, 1fr);
-  }
-}
-
-/* Mark the current destination by shape as well as colour, including the phone bar. */
-.af-core.af-shell:not([data-nav-pending='true']) .af-tabbar-item[data-active='true'] {
-  box-shadow: inset 0 3px var(--accent);
-}
-.af-core.af-shell:not([data-nav-pending='true']) .af-nav-item[data-active='true'] {
-  box-shadow: inset 3px 0 var(--accent), inset 0 0 0 1px var(--accent-line);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .af-core.af-shell :is(.af-tabbar-item, .af-nav-item) {
-    transition: background-color .16s, color .16s, box-shadow .16s;
   }
 }

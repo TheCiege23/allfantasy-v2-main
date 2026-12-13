@@ -21,7 +21,7 @@ const copy = defineMessages({
     heading: 'Informe de Chimmy',
     offers: (n) => n === 1 ? 'Revisa tu oferta de intercambio' : `Revisa ${n} ofertas de intercambio`,
     trade: 'Consulta el costo de un intercambio reciente',
-    cover: (player) => `Busca reemplazos para ${player} en waivers`,
+    cover: (player) => `Busca un agente libre para sustituir a ${player}`,
     odds: (pct, week) => `El modelo de la semana ${week} estima un ${pct}% de probabilidad de ganar el título`,
     rank: (rank, teams, record) => `Puesto ${rank} de ${teams} (${record}) · Consulta tu camino a playoffs`,
     locale: 'es',
