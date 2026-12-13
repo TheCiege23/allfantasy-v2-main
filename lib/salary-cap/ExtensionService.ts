@@ -38,7 +38,7 @@ export async function getExtensionEligibility(
   if (!inFinalYear) {
     return { eligible: false, contractId, currentSalary: contract.salary, extensionPrice: 0, maxExtensionYears: 0, reason: 'Not in final contract year' }
   }
-  const extensionPrice = Math.ceil(Math.max(10, contract.salary * (1 + config.capGrowthPercent / 100) - 1e-9))
+  const extensionPrice = Math.ceil(Math.max(10, config.minimumSalary ?? 0, contract.salary * (1 + config.capGrowthPercent / 100) - 1e-9))
   return {
     eligible: true,
     contractId,
