@@ -10,6 +10,7 @@ import {
 import { withSyncJobRun } from "@/lib/production-health/syncJobRunTelemetry"
 import { followRenewedSleeperLeagues } from "@/lib/league-import/sleeper/followRenewedLeagues"
 import { backfillTradeContexts, defaultTradeContextBackfillDeps, TRADE_CONTEXT_BACKFILL_MIN_RUNWAY_MS } from "@/lib/trade-market/tradeContextBackfill"
+import { secretsMatch } from "@/lib/security/secretCompare"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -106,7 +107,7 @@ function isAuthorized(request: Request): boolean {
   if (!secret) return false
   const auth = request.headers.get("authorization")
   const bearer = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null
-  return Boolean(bearer && bearer === secret)
+  return secretsMatch(secret, bearer)
 }
 
 export async function GET(request: Request) {

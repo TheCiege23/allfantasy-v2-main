@@ -202,6 +202,185 @@ Found while measuring:
   at most once per id per process every 6 hours, never blocking the read. Team defenses are tagged
   `team_defense`. Rows stay `open` until linked or ignored; no screen for that yet.
 
+## 8. Work order 2026-12-12 — progress log
+
+### §1 Crash when reopening the app after a deploy (in review, not yet live)
+
+**Cause, confirmed in code:** after a deploy, a tab or suspended app still runs the previous build.
+Its next lazy screen asks for that build's hashed `/_next/static` chunk, the new container does not
+have it, and the request 404s. The build id is pinned (`af-stable-1`), so Next cannot see the skew.
+The old recovery path (`reloadIfNewVersion`) waited on a version-marker read and skipped the reload
+whenever that read failed or music was loaded.
+
+**What changed:**
+- **Old chunks stay servable for 7 days** (`scripts/lib/static-archive.cjs`, called from
+  `scripts/next-build.cjs` after a build that passed). Each web build archives its static files and
+  copies the last 7 days of older ones into its own `.next/static`, never overwriting its own.
+  Railway buckets are private-only, so `assetPrefix` pointing at a bucket (the work order's
+  suggestion) cannot work; restoring into the image keeps static serving as fast as today. A file is
+  pruned only once no build has shipped it for 7 days. This step can never fail a build. The worker
+  skips it.
+- **Reload on resume:** `NewVersionReload` reads the version marker fresh (with retries) when the
+  page comes back after more than 2 minutes in the background, or from the back/forward cache.
+  If the deployment changed, the page reloads before the reader can tap anything. Draft rooms,
+  loaded music, unsaved work and typed text get the banner instead. Every page now records the
+  deployment it booted on (one small read once the page is idle). Before this, only `/core`
+  recorded it, so a resume check anywhere else would have compared the new deployment with itself.
+- **Global chunk-error handler** (`components/shell/ChunkErrorRecovery.tsx`, imported statically in
+  the root layout). On `ChunkLoadError`, a failed dynamic import or a 404'd `/_next/static`
+  script/stylesheet, the page reloads once at once, with a 30 s loop guard. If music, unsaved work or
+  typed text would be lost, it shows "AllFantasy updated. Tap to refresh." instead of an error panel.
+- **Error panels** (`app/error.tsx`, `app/global-error.tsx`, the `/core` `error.tsx`): Reload (a
+  full reload) is the primary button, and Home / Dashboard / My leagues are secondary. A chunk
+  failure caught there reloads at once without waiting on the marker. `CoreScreenErrorBoundary`'s
+  "Try again" also reloads fully when the failure was a missing chunk.
+- **Tests:** `__tests__/static-archive.test.ts` (two-deploy simulation, retention, no overwrite, size
+  cap, failed uploads), `__tests__/core-app/reopen-after-deploy.test.tsx` (resume and global handler
+  against the real deployGuard), `__tests__/core-app/reload-after-deploy.test.tsx` (panels), and
+  `e2e/chunk-skew.spec.ts` (real browser: chunks 404 after load → reload; music → banner;
+  back/forward-cache return onto a new deployment → reload). All three browser tests pass in
+  Chromium against a dev server (2026-12-12).
+- **Banner position:** on a phone inside `/core` it sits 12 px above the tab bar (measured when it
+  appears), and elsewhere 16 px above the bottom edge.
+- **Proposal, not built:** `docs/deploys/staging-and-batched-promotion.md`.
+
+**Still open / unverified:**
+- The archive has not run on Railway yet. Its first build only seeds the archive, so protection
+  starts with the second deploy after this lands. Check that build's log for the
+  `[next-build] static archive (...)` line.
+- Where the archive lives. Without `AF_STATIC_ARCHIVE_S3_CONFIG` it lives in the Railpack build-cache
+  mount (`.next/cache/af-static-archive`). It is unproven that this mount persists between web builds,
+  and a cache can be evicted. A dedicated private bucket is the durable option and needs the
+  founder's OK: create the bucket and set the variable on `allfantasy-v2-main` (setting a variable
+  redeploys).
+- Image size grows by the restored files, capped at 1 GB (`AF_STATIC_ARCHIVE_MAX_MB`). Measure
+  after the first week.
+- Baseline metrics 1–6 from the work order were not measured in this pass.
+
+### §2 Cost and job health (in progress)
+
+**§2a.1 — tracked leagues not linked to a league row (measured 2026-12-12, read-only).** The audit's
+"2,085 tracked vs 1,036 leagues" gap is mostly NOT orphans: `league_sync_state` keeps two rows per
+Sleeper league (`sleeper:<id>:2026` and `sleeper:<id>:2026:active`), so 2,085 rows are 1,043 distinct
+leagues, and 2,072 of the rows match a `leagues` row. The true orphans are 16 rows, every one a
+synthetic id created 2026-12-08/09 (`commissioner-story-private-…`, `commissioner-private-pattern-…`,
+`commissioner-private-provider-roto-…`, `yahoo-private-…`), with "league gone at provider" or "no
+stored credentials". They look like test fixtures that reached production. **Waiting on approval to
+drop them from sync.** The duplicate row-per-league is worth folding into the §2a.5 merge.
+
+**§2d — honest job statuses (done in code, in review).**
+- `withSyncJobRun` statuses are now `success | no_work | waiting | partial | failed`. `no_work` and
+  `waiting` are opt-in, never inferred. A `partial` that names no failing step now says so in
+  `error_message` instead of leaving it empty.
+- `normalizeRunStatus` treats `no_work` and `waiting` as healthy.
+- `cron-freshness-check` alerts (DEGRADED) on `partial` twice in a row, as well as on `failed`.
+  Measured on the day, this names 4 jobs: season-week-roll, draft-analysis-maintenance, trade-agent
+  and decision-os-activity-ingest. The first three are on the §2e broken list.
+- **`cron-redraft-score-sync` was not partial because weeks were waiting.** It was partial on 726 of
+  727 runs because one of the two active zombie leagues threw on every tick and the error was
+  discarded (no log line either). The row now names the league, week and error, and the run reports
+  `waiting` only when the sole reason for no work is a week whose games are not final.
+
+**§2e — broken jobs.**
+- `draft-analysis-maintenance` (157/157 failed): the source inventory (~3,000 Sleeper NFL drafts)
+  passed a hard 2,000 cap, so every run threw before doing anything. It is now read in chunks up to
+  20,000. The cron row records a safe error class instead of dropping the error.
+- `season-week-roll` (2 `RUNTIME_REFUSED` every run): the row now names each refused league with the
+  runtime's code and message, plus the `FORMAT_NOT_SUPPORTED` leagues. All 14 leagues it considers
+  are native (none imported). Fix the two once the next run names them.
+- The rest of §2e is in PR #4739 (stacked on #4735). Each fix starts from production rows or logs:
+  - **adp-refresh:** failed whenever an FFC format answered with 0 players (dynasty and rookie have 62/61
+    drafts and 0 players off-season). Now it fails only when a feed does not answer; a stale sample warns
+    only in Jul–Sep.
+  - **af-market-values:** the worker was SIGKILLed at 09:03–09:08 UTC on 6 of the last 8 days (RSS
+    5.5–6.3 GB). The dispatcher's retry started a second rebuild 2 min after the first. The trade read
+    is now paged (2,000 rows), and a retry while a rebuild runs records `waiting` and exits.
+  - **Survivor feeds:** NFL failed 101/2,037 runs on single fetch errors (now 2 retries). NBA failed
+    381/2,037 on box scores still inside their normal delay (now `waiting` until a grace window passes).
+  - **Player game log import** (read 688 NHL / 308 NBA / 1,441 NCAAB rows, wrote 0, every run): the
+    cache is week-keyed and `/live` rows for daily sports carry no week. The weekly scorer reads
+    `player_game_stats` for those sports, so nothing needed this write. Removed (one fewer Rolling
+    Insights fetch per sport per run). Team lookups no longer read "ambiguous" just because `SportsTeam`
+    has one row per source.
+  - **trade-agent** (40/51 partial, no reason): a time-budget stop is by design; it is now `success` with
+    a named warning. Any `partial` that names its step only in warnings now shows it in `error_message`
+    (college-weekly-projections' 181 partials were "NCAAB final box feed unavailable for <date>").
+  - **X news is broken, not quiet:** no `x_grok_search` row since **2026-09-16**, yet every run recorded
+    success in 1–4 s. A refused xAI call was turned into "no news". It is now a recorded error with the
+    HTTP status, so the first run after deploy names the cause. Likely an xAI key or model problem; that
+    fix needs the error text.
+  - **Odds and devy-intel:** working, but their heartbeats never recorded counts (`game_odds` got 126 NFL
+    rows in 2 days while every run said 0). Counts are recorded now. Odds stay an input signal only.
+  - **ncaab-devy-pool** (failed daily): Rolling Insights rows name the player in `player`, which the seed
+    never read, so it rejected all ~21,900 rows and never wrote one. All 5,532 NCAAB devy players come
+    from `espn-ncaab-rosters`. Fixing the key would duplicate every player (RI spells schools
+    differently and the unique key includes the school), so the RI seed is stopped instead.
+- Still open in §2e: espn-ncaab-rosters (1 rejected snapshot or school per run, minor); player images
+  (the all-sports run stops after 1 of 7 sports on budget); X news root cause (after the next run).
+
+### §2a.1 Orphan sync rows: dropped (approved 2026-12-12)
+
+The 16 `league_sync_state` rows with synthetic ids (`commissioner-story-private-…`,
+`commissioner-private-pattern-…`, `commissioner-private-provider-roto-…`, `yahoo-private-…`;
+13 sleeper, 1 fantrax, 2 yahoo, all created 2026-12-08/09) were deleted. Before deleting, each was
+checked to have no row in `leagues`, `LeagueBinding` or `league_seasons`. The 4 real leagues that
+never synced (2 with no stored credentials, 2 gone at Sleeper) were kept. Nothing in the repo or on
+`origin/main` builds these ids, so they most likely came from a one-off test run against production,
+not a recurring job. Re-check with:
+`SELECT count(*) FROM league_sync_state WHERE "externalLeagueId" ~ '^(commissioner-story-private-|commissioner-private-pattern-|commissioner-private-provider-roto-|yahoo-private-)'`
+(0 right after the delete).
+
+### §5 SEO (part) and §7 Security (part)
+
+- **§5.1 Scheduled blog posts:** already fixed on the read side. `lib/automated-blog/liveArticles.ts`
+  makes a scheduled post live the moment its time passes, on /blog, the sitemap and the feed. The
+  audit read a stale comment. One public reader still bypassed it (`GET /api/blog`) and now uses it.
+  Production: 21 published (last Nov 17), 3 scheduled (one due Dec 3, live now), **16 drafts waiting
+  on human review**. The stall is review, not code, and the human step stays.
+- **§5.2 Sitemap:** zen, meditation, breathing and horoscope are no longer listed. The pages stay live.
+- **§5.3 / §7.8 robots.txt:** disallows /api (except the share-card image routes `/api/share/` and
+  `/api/push-card/`, which X's card crawler needs), /core, /dashboard, /admin, /settings, /messages,
+  /onboarding and other signed-in or machine routes. Blocks GPTBot, CCBot, Google-Extended and
+  Bytespider; AI search bots stay allowed. `/dev` is written as `/dev$` and `/dev/`, because a plain
+  prefix would also block the public /devy pages.
+- **§7.6 Secret comparison:** `lib/security/secretCompare.ts` (`crypto.timingSafeEqual` over SHA-256
+  digests, so length isn't leaked either) replaces `===` in 6 cron routes, internal GraphQL, and both
+  checks in `lib/ai/opponents/apiGuards.ts`. Middleware and `requireCronAuth` already used a
+  constant-time compare; middleware runs on Edge, so it keeps its own.
+- **§7.5 Headers:** HSTS max-age is now 2 years. `Cross-Origin-Opener-Policy: same-origin-allow-popups`
+  is sent everywhere EXCEPT `/import/yahoo-receive` and the login hop back to it: the Yahoo "Send to
+  AllFantasy" bookmark talks through `window.opener` from a Yahoo page, and COOP would break that import
+  silently. **Waiting on approval: `includeSubDomains; preload`.** Railway serves only the apex and
+  www, but other DNS records (e.g. an email click-tracking host) are not visible from here, and
+  preload is hard to undo. Nonce CSP mode was not switched; that needs a production probe first.
+- **§7.9 Crypto inventory:** `docs/crypto-inventory.md`. Fixed: league join codes and World Cup invite
+  codes came from `Math.random` (now `crypto.randomInt`, same format). Left for a decision: league
+  join passwords use PBKDF2 at 10,000 iterations (OWASP: 600,000; raising it needs rehash-on-join);
+  no key-rotation id on stored league credentials; Cloudinary upload signing is SHA-1 (needs an
+  account setting to move to SHA-256).
+- Not started in §7: Redis rate limiter, Chimmy cost guard, prompt-injection tests, dependency
+  updates, login protection.
+
+### §2f Neon (measured 2026-12-12, read-only; nothing changed)
+
+- **Slowest by total time** (pg_stat_statements): roster scope query 2.9 s mean × 3,835 calls =
+  **3.1 h**; `platform_notifications` distinct users 2.7 s × 1,013 = 46 min; the `player_game_stats`
+  stat-key scan 1.6 s × 1,365 = 37 min; `player_game_stats` JSON averages 2.4 s × 819 = 33 min.
+- **Index gaps found:**
+  - `platform_notifications` has no index that starts with `createdAt`. The digest query walks
+    `(userId, createdAt)` on its second column: 66 ms and 13,500 pages warm, seconds cold.
+  - `redraft_roster_players` (455k rows) is indexed on `rosterId` alone, but the roster-scope query's
+    per-player `NOT EXISTS` filters roster + player + `droppedAt IS NULL`.
+  - **Proposed, not applied:** `("createdAt")` on platform_notifications, and a partial
+    `("rosterId", "playerId") WHERE "droppedAt" IS NULL` on redraft_roster_players. A merged migration
+    applies to production on deploy, so these wait for your OK.
+- **Retention:** `sync_job_runs` is the largest table (2.9 GB, 3.09 M rows since 2026-04-27) and
+  nothing prunes it. 1.77 M rows are older than 30 days, 167k older than 90. **Proposed, waiting on
+  approval:** keep 30 days of success/no_work/waiting rows and 90 days of failed/partial, pruned in
+  batches by a scheduled job.
+- Not done: the SportsInjury write-on-change hash, domain_os_facts reads, the 18 test ADP-seed leagues,
+  and the Neon always-on setting.
+
 ## Decisions
 
 - **2026-12-12, owner: label generated text "Chimmy", never "AI".** Where the build plan says AI-written text

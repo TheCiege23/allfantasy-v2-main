@@ -199,7 +199,7 @@ export async function runAdpImporter(options?: {
   consensusRowsAttemptedBySport: Record<string, number>
   consensusRowsBySport: Record<string, number>
   staticAdpCoverage: StaticAdpCoverage | null
-  ffcByFormat: Record<string, { rows: number; observedThrough: string | null; fresh: boolean }>
+  ffcByFormat: Record<string, { rows: number; observedThrough: string | null; fresh: boolean; answered: boolean }>
   /** Null when the NBA Fantrax fetch did not run (sport not requested, or no `allowProviderFetch`). */
   fantraxNba: FantraxNbaAdpRunStats | null
   /** Every Fantrax ADP fetch that ran (NBA, MLB, NHL), keyed by sport. */
@@ -211,7 +211,7 @@ export async function runAdpImporter(options?: {
     new Set((options?.sports?.length ? options.sports : SUPPORTED_SPORTS).map((sport) => normalizeToSupportedSport(sport)))
   )
 
-  const ffcByFormat: Record<string, { rows: number; observedThrough: string | null; fresh: boolean }> = {}
+  const ffcByFormat: Record<string, { rows: number; observedThrough: string | null; fresh: boolean; answered: boolean }> = {}
   let imported = 0
   let providerRowsRead = 0
   let providerRowsWritten = 0
@@ -302,7 +302,7 @@ export async function runAdpImporter(options?: {
       for (const [ffcKey, format, scoring] of ffcFormats) {
         const payload = ffc[ffcKey]
         const observed = ffcObservationDate(payload?.meta)
-        ffcByFormat[ffcKey] = { rows: payload?.players?.length ?? 0, observedThrough: observed?.toISOString() ?? null, fresh: ffcObservationIsFresh(payload?.meta) }
+        ffcByFormat[ffcKey] = { rows: payload?.players?.length ?? 0, observedThrough: observed?.toISOString() ?? null, fresh: ffcObservationIsFresh(payload?.meta), answered: payload?.meta != null }
         for (const player of payload?.players ?? []) {
           const playerId = buildPlayerId(sport, player.name, player.position, player.team)
           const key = `${sport}:${format}:${scoring}:${playerId}:ffc`

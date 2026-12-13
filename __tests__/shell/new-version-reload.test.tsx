@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const guard = vi.hoisted(() => ({ ready: false, listeners: new Set<() => void>() }))
 vi.mock('@/lib/core-app/deployGuard', () => ({
   isNewVersionReady: () => guard.ready,
+  // The component primes the build baseline at idle and re-checks on return (2026-12-12): both are network
+  // calls in the real module, so the mock answers from the same `guard.ready` the other exports read.
+  primeDeployBaseline: () => Promise.resolve(),
+  checkForNewVersionNow: () => Promise.resolve(guard.ready),
   subscribeNewVersionReady: (fn: () => void) => {
     guard.listeners.add(fn)
     return () => guard.listeners.delete(fn)

@@ -23,6 +23,17 @@ describe('combined provider schedule',()=>{
   expect((await response.json()).ok).toBe(false)
   expect(deps.classified).toHaveBeenCalledWith('cron-survivor-guillotine-provider',expect.objectContaining({status:'failed'}))
  })
+ it('records waiting, not success, when games are still in their grace window and nothing was written',async()=>{
+  deps.ingest.mockResolvedValue({ok:true,sport:'NBA',written:0,waitingForGames:['g1']})
+  const response=await GET(new NextRequest('http://localhost/api/cron/survivor-guillotine-ingest?sport=NBA'))
+  expect(response.status).toBe(200)
+  expect(deps.classified).toHaveBeenCalledWith('cron-survivor-guillotine-provider-nba',expect.objectContaining({status:'waiting'}))
+ })
+ it('records success when games were written even if another is still waiting',async()=>{
+  deps.ingest.mockResolvedValue({ok:true,sport:'NBA',written:40,waitingForGames:['g1']})
+  await GET(new NextRequest('http://localhost/api/cron/survivor-guillotine-ingest?sport=NBA'))
+  expect(deps.classified).toHaveBeenCalledWith('cron-survivor-guillotine-provider-nba',expect.objectContaining({status:'success'}))
+ })
  it('requires an explicit sport for a historical period',async()=>{
   const response=await GET(new NextRequest('http://localhost/api/cron/survivor-guillotine-ingest?season=2026'))
   expect(response.status).toBe(400)

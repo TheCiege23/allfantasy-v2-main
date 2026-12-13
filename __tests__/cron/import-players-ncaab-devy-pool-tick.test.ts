@@ -1,14 +1,11 @@
 /**
  * The NCAAB devy pool phase on the `?intel=1` tick.
  *
- * It sits beside `mlb-fantrax-identities`, under its own heartbeat (`ncaab-devy-pool`), so that
- * "inside the weekly cadence", "declined for runway" and "the seed threw" each leave a row and
- * none reads like a tick that never fired.
- *
- * What is pinned, behaviourally:
- *   - admitted with runway, and handed a deadline that leaves the devy intel sweep its 150s;
- *   - declined below the runway floor, without calling the seed, and still recorded;
- *   - a seed that throws does not stop the intel sweep or the Sleeper trade-fact rotation behind it.
+ * Since 2026-12-12 the Rolling Insights seed behind it is stopped: it never wrote a row (all ~21,900 provider
+ * rows rejected on a name-key mismatch), and `espn-ncaab-rosters` is the pool's writer. What is pinned:
+ *   - the seed is never called, so no provider fetch is spent;
+ *   - the `ncaab-devy-pool` heartbeat still writes a clean row that says why;
+ *   - the intel sweep and the Sleeper trade-fact rotation behind it still run.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
@@ -95,74 +92,27 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('runs when the budget allows', () => {
-  it('calls the weekly-gated writer with a deadline that leaves the intel sweep its runway', async () => {
+describe('the stopped Rolling Insights NCAAB seed', () => {
+  it('is never called, whatever the budget', async () => {
     h.remainingMs = 230_000
-    h.ingest.mockResolvedValue({ seeded: 900, fetched: 910, totalInPool: 4000, complete: true, resumeFrom: 0, source: 'rolling_insights', errors: 0 })
-
-    // Measure the deadline contract independently of CI scheduling and async import latency.
-    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-10-20T03:00:00Z').getTime())
-    const before = Date.now()
     const body = await (await intelTick()).json()
-
-    expect(h.ingest).toHaveBeenCalledTimes(1)
-    const { deadlineAt } = h.ingest.mock.calls[0][0] as { deadlineAt: number }
-    // At most 45s, and never into the 150s the devy intel sweep refuses to start without.
-    expect(deadlineAt - before).toBeLessThanOrEqual(230_000 - 150_000)
-    expect(deadlineAt - before).toBeLessThanOrEqual(45_000)
-    expect(deadlineAt).toBeGreaterThan(before)
-
-    const row = h.heartbeats.find((b) => b.jobName === JOB)
-    expect(row).toMatchObject({ threw: false, outcome: { rowsWritten: 900 } })
-    expect(body.ncaabDevyPool).toMatchObject({ seeded: 900, complete: true })
+    expect(h.ingest).not.toHaveBeenCalled()
+    expect(body.ncaabDevyPool).toMatchObject({ skipped: expect.stringMatching(/^superseded: espn-ncaab-rosters/) })
   })
 
-  it('runs before the devy intel sweep, beside the identity phases', async () => {
-    h.ingest.mockResolvedValue({ skipped: 'weekly cadence' })
-
+  it('still leaves a clean heartbeat row that names why', async () => {
     await intelTick()
-
-    expect(h.ingest.mock.invocationCallOrder[0]).toBeLessThan(h.intel.mock.invocationCallOrder[0])
-  })
-
-  it('a weekly-cadence skip is recorded as a clean row, not a warning', async () => {
-    h.ingest.mockResolvedValue({ skipped: 'weekly cadence', lastRunAt: '2026-10-15T00:00:00.000Z' })
-
-    await intelTick()
-
     const row = h.heartbeats.find((b) => b.jobName === JOB)
-    // The row must EXIST; without this, a missing heartbeat would satisfy the check below.
+    // The row must EXIST; without this, a missing heartbeat would satisfy the checks below.
     expect(row).toBeDefined()
     expect(row!.threw).toBe(false)
     expect(row!.outcome?.warnings ?? []).toEqual([])
+    expect(row!.outcome?.metadata).toMatchObject({ skipped: expect.stringMatching(/superseded/) })
   })
-})
 
-describe('declines when the budget is short — and still leaves a record', () => {
-  it('does not call the seed and records a deferred outcome', async () => {
-    h.remainingMs = 170_000
-
-    const body = await (await intelTick()).json()
-
-    expect(h.ingest).not.toHaveBeenCalled()
-    expect(body.ncaabDevyPool).toMatchObject({ skipped: expect.stringMatching(/^deferred/) })
-    const row = h.heartbeats.find((b) => b.jobName === JOB)
-    expect(row).toBeDefined()
-    expect(row!.threw).toBe(false)
-    expect(String((row!.outcome?.warnings as string[] | undefined)?.[0])).toMatch(/deferred/)
-  })
-})
-
-describe('an error in the seed does not stop the tick', () => {
-  it('records the failure, and the intel sweep and trade-fact rotation still run', async () => {
-    h.ingest.mockRejectedValue(new Error('NCAAB players: provider chain returned no rows'))
-
+  it('does not stop the intel sweep or the trade-fact rotation', async () => {
     const res = await intelTick()
-    const body = await res.json()
-
     expect(res.status).toBe(200)
-    expect(h.heartbeats.find((b) => b.jobName === JOB)?.threw).toBe(true)
-    expect(body.ncaabDevyPool).toMatchObject({ error: expect.stringMatching(/no rows/) })
     expect(h.intel).toHaveBeenCalledTimes(1)
     expect(h.refresh).toHaveBeenCalledTimes(1)
   })

@@ -281,6 +281,25 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
           results.api_sports_odds = odds
           return odds
         },
+        /*
+         * The heartbeat recorded 0 rows on every run (160 in the 7 days to 2026-12-12) while game_odds was
+         * being written (126 NFL rows in two days): no outcome was passed, so the counts were never set.
+         * Odds stay an input signal only; this changes what the run row says, nothing else.
+         */
+        (odds) => {
+          const sums = Object.values(odds).filter(
+            (v): v is { gamesFetched: number; rowsUpserted: number; endpointFailures: number } =>
+              typeof v === "object" && v !== null && "rowsUpserted" in v,
+          )
+          const failed = Object.entries(odds).filter(([, v]) => typeof v === "object" && v !== null && "error" in v)
+          return {
+            rowsRead: sums.reduce((n, v) => n + (Number(v.gamesFetched) || 0), 0),
+            rowsWritten: sums.reduce((n, v) => n + (Number(v.rowsUpserted) || 0), 0),
+            errors: failed.map(([sport, v]) => `${sport}: ${String((v as { error: unknown }).error)}`),
+            warnings: sums.filter((v) => Number(v.endpointFailures) > 0).map((v) => `${(v as { sport?: string }).sport ?? "odds"}: ${v.endpointFailures} endpoint failures`),
+            ...(failed.length > 0 && sums.length > 0 ? { status: "partial" as const } : {}),
+          }
+        },
       )
     }
 

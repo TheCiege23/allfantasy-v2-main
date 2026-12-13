@@ -10,6 +10,7 @@ import { syncSGProviderCatalog, type SGProviderSport } from './providerCatalog'
 import { sgNbaDateAwaitingTipoff, sgNflWeekAwaitingKickoff, syncSGProviderSchedule } from './providerSchedule'
 import { syncSGNflWeek } from './providerNflSnapshot'
 import { saveSGProviderHealth } from './providerHealth'
+import { sgNbaBoxStillExpected } from './nbaBoxGrace'
 
 export type SGIngestRequest = { sport: SGProviderSport; season?: number; week?: number; date?: string; refreshCatalog?: boolean }
 /** Per-sport lease prevents overlapping scheduled/manual fetches from racing snapshots. */
@@ -77,10 +78,18 @@ export async function ingestSGProviderData(args: SGIngestRequest) {
     })
     const unresolved = gameResults.reduce((sum,game)=>sum+game.unresolved,0)
     diagnostics = { incompleteGameIds: missing.map(game => game.externalId), gameResults }
-    if ((result.errors.length && !official.length) || unresolved || missing.length) throw Error(`NBA snapshot incomplete: ${result.errors.length} errors, ${unresolved} unresolved players, ${missing.length} missing complete boxes`)
+    /*
+     * A game still being played, or one that went final minutes ago, has no certified box YET. Counting it as
+     * missing failed this job every 5 minutes through every NBA slate (381 of 2,037 runs in the 7 days to
+     * 2026-12-12, almost all '1 missing complete boxes'). It is waiting, not failed, inside a grace window;
+     * past the window a box that never certified still fails.
+     */
+    const waitingForGames = missing.filter(game => sgNbaBoxStillExpected(game, now)).map(game => game.externalId)
+    const overdue = missing.filter(game => !waitingForGames.includes(game.externalId))
+    if ((result.errors.length && !official.length) || unresolved || overdue.length) throw Error(`NBA snapshot incomplete: ${result.errors.length} errors, ${unresolved} unresolved players, ${overdue.length} missing complete boxes`)
     await saveSGProviderHealth(args.sport, season, { checkedAt: new Date().toISOString(), status: 'healthy' })
     return { ok: true, sport: args.sport, season, catalog, scheduledGames: schedule.games, dates, games: result.games, lines: result.lines,
-      written: result.written + official.reduce((sum,game)=>sum+game.lines,0), expectedGames: expected.length, gameResults, officialRecoveries: official, primaryErrors: result.errors, waitingForDates }
+      written: result.written + official.reduce((sum,game)=>sum+game.lines,0), expectedGames: expected.length, gameResults, officialRecoveries: official, primaryErrors: result.errors, waitingForDates, waitingForGames }
   } catch (error) {
     // Only owned messages leave the job. Provider URLs/tokens never enter its HTTP response.
     const message = error instanceof Error && !/https?:|token|password/i.test(error.message) ? error.message.slice(0, 180) : 'Provider ingestion failed'

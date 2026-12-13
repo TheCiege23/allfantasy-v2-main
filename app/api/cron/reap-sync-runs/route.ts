@@ -67,6 +67,15 @@ const RELATIONSHIP_MIN_BUDGET_MS = 10_000
  * reaper that can orphan itself is worse than no reaper. Its observability is this response body
  * and the GitHub Actions run log instead.
  */
+/** A coarse, non-identifying class for a draft-maintenance failure (the message can name sources). */
+function draftMaintenanceErrorKind(error: unknown): string {
+  const message = error instanceof Error ? error.message : ''
+  if (/inventory bound/.test(message)) return 'inventory_bound_exceeded'
+  if (/timed? ?out|timeout|aborted/i.test(message)) return 'timeout'
+  if (/prisma|database|P\d{4}/i.test(message) || (error instanceof Error && error.constructor.name.startsWith('Prisma'))) return 'database'
+  return error instanceof Error ? `error:${error.name}` : 'non_error_thrown'
+}
+
 export async function GET(request: NextRequest) {
   if (!requireCronAuth(request)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
@@ -285,14 +294,18 @@ export async function GET(request: NextRequest) {
   const draftBudgetMs = ROUTE_BUDGET_MS - (draftStartedAt - startedAt)
   const draftMaintenance = draftBudgetMs < 140_000
     ? { ran: false as const, reason: 'insufficient remaining maintenance budget' }
-    : await maintainDraftResults(Math.min(180_000, draftBudgetMs - 30_000)).catch(() => ({
+    : await maintainDraftResults(Math.min(180_000, draftBudgetMs - 30_000)).catch((error: unknown) => ({
         ran: false as const, reason: 'draft maintenance failed',
+        // 157 of 157 runs failed with only the line above to go on (2026-12-12). The message itself can
+        // carry private source detail, so the row gets a CLASS, never the text.
+        errorKind: draftMaintenanceErrorKind(error),
       }))
   try {
     await recordSyncJobRun({jobName:'draft-analysis-maintenance',sport:'NFL',provider:'sleeper',trigger:'cron'}, {
       rowsRead:'inventory' in draftMaintenance ? draftMaintenance.inventory : 0,
       rowsWritten:'ready' in draftMaintenance ? draftMaintenance.ready + draftMaintenance.partial : 0,
-      warnings:'failed' in draftMaintenance && draftMaintenance.failed ? ['Some draft sources need evidence or retry'] : 'ran' in draftMaintenance && !draftMaintenance.ran ? [draftMaintenance.reason] : [],
+      warnings:'failed' in draftMaintenance && draftMaintenance.failed ? ['Some draft sources need evidence or retry'] : 'ran' in draftMaintenance && !draftMaintenance.ran && !('errorKind' in draftMaintenance) ? [draftMaintenance.reason] : [],
+      errors:'errorKind' in draftMaintenance ? [`draft maintenance failed: ${draftMaintenance.errorKind}`] : [],
       metadata:{...draftMaintenance},
     },Date.now()-draftStartedAt)
   } catch {

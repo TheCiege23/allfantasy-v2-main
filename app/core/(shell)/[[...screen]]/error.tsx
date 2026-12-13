@@ -5,7 +5,7 @@ import { useEffect } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import posthog from 'posthog-js'
 import { isNavigationSignal } from '@/components/core-app/CoreScreenErrorBoundary'
-import { reloadIfNewVersion } from '@/components/core-app/reloadAfterDeploy'
+import { hardReload, recoverFromBoundaryError } from '@/components/core-app/reloadAfterDeploy'
 
 /**
  * AF Core — the segment error boundary, for a failure BEFORE the shell streams.
@@ -29,7 +29,6 @@ import { reloadIfNewVersion } from '@/components/core-app/reloadAfterDeploy'
  */
 export default function AfCoreError({
   error,
-  reset,
 }: {
   error: Error & { digest?: string }
   reset: () => void
@@ -44,7 +43,7 @@ export default function AfCoreError({
      */
     if (isNavigationSignal(error)) return
     // Usually this tab's old JavaScript meeting a new deploy; the new build is the fix.
-    reloadIfNewVersion()
+    recoverFromBoundaryError(error)
     try {
       Sentry.captureException(error, {
         tags: { 'af.boundary': 'core-segment' },
@@ -84,14 +83,15 @@ export default function AfCoreError({
       </p>
       <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {/*
-          `reset()` re-runs the server render of THIS screen only, which is the whole retry and is
-          why this one is a button rather than the plain link `ScreenLoadError` uses — there, the
-          failure was a data read and a fresh request was the only meaningful retry.
+          Reload is the one primary action (2026-12-12). `reset()` re-ran this screen's server render
+          with the tab's OWN JavaScript, so when that JavaScript was a build the server no longer
+          had — the commonest cause, after a deploy — it failed again. A full load fixes both
+          cases. "My leagues" is the quieter way out.
         */}
-        <button type="button" className="af-btn" onClick={() => reset()}>
-          Try again
+        <button type="button" className="af-btn" onClick={hardReload}>
+          Reload
         </button>
-        <Link className="af-btn" href="/core" style={{ display: 'inline-flex' }}>
+        <Link className="af-btn af-btn--ghost" href="/core" style={{ display: 'inline-flex' }}>
           My leagues
         </Link>
       </div>

@@ -102,10 +102,16 @@ describe("blog API admin gate", () => {
     expect(blogFindUniqueMock).not.toHaveBeenCalled()
   })
 
-  it("lists only published articles to a non-admin, whatever status is asked for", async () => {
+  it("lists only live articles to a non-admin, whatever status is asked for", async () => {
     const { GET } = await import("@/app/api/blog/route")
     await GET(createMockNextRequest("http://localhost/api/blog?status=draft") as any)
-    expect(blogFindManyMock.mock.calls[0][0].where.publishStatus).toBe("published")
+    const where = blogFindManyMock.mock.calls[0][0].where
+    // Published, or scheduled and due. Never a draft, never a scheduled post before its time.
+    expect(where.publishStatus).toBeUndefined()
+    expect(where.OR).toEqual([
+      { publishStatus: "published" },
+      { publishStatus: "scheduled", publishedAt: { lte: expect.any(Date) } },
+    ])
   })
 
   it("lets a Next.js dynamic-render signal through, but degrades an ordinary failure to non-admin", async () => {

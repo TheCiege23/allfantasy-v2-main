@@ -7,6 +7,7 @@ import {
 import { createDefaultBehavioralSnapshotStore } from "@/lib/decision-os/snapshot/prismaBehavioralSnapshotStore"
 import { withSyncJobRun } from "@/lib/production-health/syncJobRunTelemetry"
 import { prisma } from "@/lib/prisma"
+import { secretsMatch } from "@/lib/security/secretCompare"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -38,11 +39,11 @@ function authorizeCron(request: Request): boolean {
 
   const auth = request.headers.get("authorization")
   const bearer = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null
-  if (bearer && bearer === secret) return true
+  if (secretsMatch(secret, bearer)) return true
 
   if (process.env.NODE_ENV !== "production") {
     const q = new URL(request.url).searchParams.get("secret")
-    if (q && q === secret) return true
+    if (secretsMatch(secret, q)) return true
   }
 
   return false

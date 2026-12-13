@@ -4,7 +4,8 @@ import { Component, startTransition, type ErrorInfo, type ReactNode } from 'reac
 import { useRouter } from 'next/navigation'
 import * as Sentry from '@sentry/nextjs'
 import { isNewVersionReady } from '@/lib/core-app/deployGuard'
-import { reloadIfNewVersion } from '@/components/core-app/reloadAfterDeploy'
+import { recoverFromBoundaryError } from '@/components/core-app/reloadAfterDeploy'
+import { isChunkLoadError } from '@/lib/core-app/chunkLoadRecovery'
 
 /**
  * Keeps a failed /core screen inside the shell.
@@ -34,7 +35,7 @@ import { reloadIfNewVersion } from '@/components/core-app/reloadAfterDeploy'
  */
 
 type BoundaryProps = { resetKey: string; onRetry: () => void; children: ReactNode }
-type BoundaryState = { failed: boolean; resetKey: string }
+type BoundaryState = { failed: boolean; resetKey: string; staleBuild: boolean }
 
 /** Next's navigation signals, by the digest it stamps on them (NEXT_REDIRECT;…, NEXT_NOT_FOUND). */
 export function isNavigationSignal(error: unknown): boolean {
@@ -45,16 +46,18 @@ export function isNavigationSignal(error: unknown): boolean {
 class Boundary extends Component<BoundaryProps, BoundaryState> {
   constructor(props: BoundaryProps) {
     super(props)
-    this.state = { failed: false, resetKey: props.resetKey }
+    this.state = { failed: false, resetKey: props.resetKey, staleBuild: false }
   }
 
   static getDerivedStateFromProps(props: BoundaryProps, state: BoundaryState): Partial<BoundaryState> | null {
-    return props.resetKey === state.resetKey ? null : { failed: false, resetKey: props.resetKey }
+    return props.resetKey === state.resetKey ? null : { failed: false, resetKey: props.resetKey, staleBuild: false }
   }
 
   static getDerivedStateFromError(error: unknown): Partial<BoundaryState> {
     if (isNavigationSignal(error)) throw error
-    return { failed: true }
+    // A chunk that would not load means this tab's build is gone from the server: only a full
+    // load can fix it, so "Try again" must reload rather than soft-refresh.
+    return { failed: true, staleBuild: isChunkLoadError(error) }
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
@@ -71,9 +74,10 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
      * NEW server (the build id is pinned, so the two can run together — see next.config.js). The
      * cure is the new build, so load it, once, instead of leaving the reader on an error panel
      * whose "Try again" cannot fix it. Not while music is loaded: a reload would cut it off, and
-     * the panel's button is there for when they choose to.
+     * the panel's button is there for when they choose to. A failed chunk reloads without waiting on
+     * the version marker (lib/core-app/chunkLoadRecovery).
      */
-    reloadIfNewVersion()
+    recoverFromBoundaryError(error)
   }
 
   render() {
@@ -96,6 +100,10 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
              * Refetch and clear in ONE transition. Clearing first would re-render the same failed
              * payload and throw straight back into this panel before the refreshed render arrived.
              */
+            if (this.state.staleBuild) {
+              window.location.reload()
+              return
+            }
             startTransition(() => {
               this.props.onRetry()
               this.setState({ failed: false })

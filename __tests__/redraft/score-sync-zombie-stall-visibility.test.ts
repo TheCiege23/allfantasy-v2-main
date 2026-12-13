@@ -131,3 +131,31 @@ describe('score-sync — zombie weeks that do not resolve', () => {
     expect(closedIds).not.toContain('z-midweek')
   })
 })
+
+describe('score-sync — honest statuses (work order 2026-12-12 §2d)', () => {
+  it('reports `waiting` when the only reason for no work is a week whose games are not final', async () => {
+    m.zombieLeagues.mockResolvedValue([{ id: 'z-midweek', leagueId: 'L-midweek', currentWeek: 3, season: 2026 }])
+    const body = (await (await GET(new Request('http://localhost/api/redraft/score-sync'))).json()) as Body
+    expect(body.summary.status).toBe('waiting')
+  })
+
+  it('names the league, week and error when a zombie resolution rejects, instead of a bare `partial`', async () => {
+    m.zombieLeagues.mockResolvedValue([
+      { id: 'z-ready', leagueId: 'L-ready', currentWeek: 3, season: 2026 },
+      { id: 'z-broken', leagueId: 'L-broken', currentWeek: 12, season: 2026 },
+    ])
+    m.readiness.mockResolvedValue({ ready: true })
+    m.resolve.mockImplementation(async (id: string) => {
+      if (id === 'z-broken') throw new Error('no roster for team 7')
+      return { resolution: null }
+    })
+    const body = (await (await GET(new Request('http://localhost/api/redraft/score-sync'))).json()) as Body & {
+      summary: { errors?: string[] }
+    }
+    expect(body.summary.status).toBe('partial')
+    expect(body.summary.errors).toEqual(['zombie_resolution league=L-broken week=12: no roster for team 7'])
+    expect(body.summary.metadata.zombieResolutionErrors).toEqual([
+      { leagueId: 'L-broken', week: 12, error: 'no roster for team 7' },
+    ])
+  })
+})

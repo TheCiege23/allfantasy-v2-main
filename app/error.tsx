@@ -3,11 +3,10 @@
 import Link from "next/link"
 import { useEffect } from "react"
 import { reportBoundaryError } from "@/lib/observability/reportBoundaryError"
-import { reloadIfNewVersion } from "@/components/core-app/reloadAfterDeploy"
+import { hardReload, recoverFromBoundaryError } from "@/components/core-app/reloadAfterDeploy"
 
 export default function RootError({
   error,
-  reset,
 }: {
   error: Error & { digest?: string }
   reset: () => void
@@ -15,7 +14,7 @@ export default function RootError({
   useEffect(() => {
     reportBoundaryError(error, "app")
     // Usually this tab's old JavaScript meeting a new deploy; the new build is the fix.
-    reloadIfNewVersion()
+    recoverFromBoundaryError(error)
     try {
       // eslint-disable-next-line no-console
       console.error("[app/error] root boundary caught", {
@@ -55,12 +54,16 @@ export default function RootError({
       >
         <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Something went wrong</h1>
         <p style={{ marginTop: 8, fontSize: 13, color: "rgba(226,232,240,0.7)" }}>
-          We couldn&apos;t load this page. Try again, or head back to your dashboard.
+          We couldn&apos;t load this page. Reload it, or head back to your dashboard.
         </p>
         <div style={{ marginTop: 16, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+          {/*
+            Reload, not `reset()`: the usual cause is this tab running a build the server no longer
+            has, and only a full load fixes that. `reset` re-rendered the same stale code.
+          */}
           <button
             type="button"
-            onClick={() => reset()}
+            onClick={hardReload}
             style={{
               borderRadius: 8,
               padding: "8px 14px",
@@ -72,7 +75,7 @@ export default function RootError({
               cursor: "pointer",
             }}
           >
-            Retry
+            Reload
           </button>
           <Link
             href="/core"

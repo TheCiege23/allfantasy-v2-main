@@ -36,6 +36,7 @@ import {
 import { createIntelligenceSnapshotConsumer } from "@/lib/intelligence/projections/snapshotProjection"
 import { projectImportedManagerSnapshots } from "@/lib/intelligence/projections/importedManagerProjection"
 import { projectImportedLeagueSnapshots } from "@/lib/intelligence/projections/importedLeagueProjection"
+import { secretsMatch } from "@/lib/security/secretCompare"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -280,10 +281,10 @@ function authorizeCron(request: Request): boolean {
   if (!secret) return false
   const auth = request.headers.get("authorization")
   const bearer = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null
-  if (bearer && bearer === secret) return true
+  if (secretsMatch(secret, bearer)) return true
   if (process.env.NODE_ENV !== "production") {
     const q = new URL(request.url).searchParams.get("secret")
-    if (q && q === secret) return true
+    if (secretsMatch(secret, q)) return true
   }
   return false
 }
