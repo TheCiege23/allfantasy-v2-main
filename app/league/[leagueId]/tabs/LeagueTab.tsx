@@ -15,6 +15,7 @@ import { DraftTab } from '@/app/league/[leagueId]/tabs/DraftTab'
 import { LeagueHomeHero } from '@/components/league-home/LeagueHomeHero'
 import { LeagueHomeQuickCards } from '@/components/league-home/LeagueHomeQuickCards'
 import LeagueScoringPreviews from '@/components/league/LeagueScoringPreviews'
+import SeasonActionSchedule from '@/components/specialty-automation/SeasonActionSchedule'
 import SpecialtyLeagueAutomationSection from '@/components/specialty-automation/SpecialtyLeagueAutomationSection'
 import { isExcludedFromHomeHero, resolveLeagueAccent } from '@/lib/league-home/accent-resolver'
 import { resolveLeagueMedia } from '@/lib/league-home/league-media-resolver'
@@ -625,6 +626,8 @@ export function LeagueTab({
           guidance belongs on the trade, waiver and lineup screens that act on it. */}
       <UserOsCard snapshot={userOs} variant="league" />
       <LeagueScoringPreviews leagueId={league.id} season={previewSeason} week={previewWeek} />
+      {isCommissioner && <SeasonActionSchedule key={league.id} leagueId={league.id} season={previewSeason}
+        leagueType={(league as { leagueType?: string | null }).leagueType} variant={league.leagueVariant} />}
       {showSpecialtyAutomationStrip(league) ? (
         <SpecialtyLeagueAutomationSection
           leagueId={league.id}
