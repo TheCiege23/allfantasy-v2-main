@@ -134,9 +134,9 @@ describe('HomeGlance — what the top of the home says', () => {
     expect(pill.closest('a')?.getAttribute('data-tone')).toBe('warn')
   })
 
-  it('when nothing needs you: no button, and no "Needs you" list', () => {
+  it('limits the all-clear to lineups and drafts because trade offers can still be pending', () => {
     render(<HomeGlance glance={buildHomeGlance([league('a')])} leagueCount={1} streakDays={4} />)
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Every league is set')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No lineup or draft alerts')
     expect(screen.queryByTestId('home-glance-primary')).toBeNull()
     expect(screen.queryByTestId('home-glance-needs')).toBeNull()
     expect(screen.getByText('4-day streak')).toBeTruthy()
