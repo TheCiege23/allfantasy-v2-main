@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 /**
  * LEAGUE STANDINGS AND MANAGER PROFILES -> CHIMMY.
@@ -54,7 +55,7 @@ function hasPlayedGames(rows: RosterRow[]): boolean {
 }
 
 function describeManager(r: RosterRow, isViewer: boolean, ranks?: { pf: number; pa: number } | null): string {
-  const who = r.teamName ? `${r.teamName} (${r.ownerName})` : r.ownerName
+  const who = r.teamName ? `${sanitizeUntrusted(r.teamName)} (${sanitizeUntrusted(r.ownerName)})` : sanitizeUntrusted(r.ownerName)
   const parts = [
     `${who}${isViewer ? ' ← THIS USER' : ''}`,
     `${r.wins}-${r.losses}${r.ties > 0 ? `-${r.ties}` : ''}`,

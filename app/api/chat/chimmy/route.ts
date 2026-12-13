@@ -245,6 +245,7 @@ import { strategyPrompt } from '@/lib/decision-os/value-v2/strategyPrompt'
 import { resolvePairedHalf } from '@/lib/core-app/leaguePairing'
 import { renderConnectedFranchiseGrounding } from '@/lib/chimmy/connectedFranchiseGrounding'
 import { chimmyHelperForChatTurn, chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 type ConversationTurn = {
   role: 'user' | 'assistant'
@@ -973,7 +974,7 @@ function buildLeagueGroundingLine(args: {
         : `season=${s.season}`
 
     return [
-      `League: ${s.name ?? s.id}`,
+      `League: ${sanitizeUntrusted(s.name ?? s.id)}`,
       `id=${s.id}`,
       `sport=${s.sport}`,
       seasonLine,
@@ -3337,7 +3338,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
        */
       systemPrompt: CHIMMY_TOOL_LOOP_SYSTEM_PROMPT,
       groundingLine: [selectedLeagueRules, decisionOsGrounding && leagueSnapshot
-        ? `DECISION OS EVIDENCE for ${leagueSnapshot.name ?? leagueSnapshot.id} (${leagueSnapshot.id}). Respect its missing-data and authority limits. This snapshot applies only to this league; if you select another league, read that league's tools instead.\n${decisionOsGrounding}`
+        ? `DECISION OS EVIDENCE for ${sanitizeUntrusted(leagueSnapshot.name ?? leagueSnapshot.id)} (${leagueSnapshot.id}). Respect its missing-data and authority limits. This snapshot applies only to this league; if you select another league, read that league's tools instead.\n${decisionOsGrounding}`
         : null, mockDraftBoardBlock, draftRoomBoard
         ? `THE USER IS ASKING FROM INSIDE THEIR DRAFT ROOM. This is the current board (the same read as get_current_draft_board, so do not call it again unless they ask to refresh). To queue, unqueue or reorder players use propose_draft_queue_change — a confirm card; never say a player was queued or drafted.\n${draftRoomBoard}`
         : null, shorthandPrompt].filter(Boolean).join('\n\n') || null,

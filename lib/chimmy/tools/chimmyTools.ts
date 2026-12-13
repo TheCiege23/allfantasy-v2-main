@@ -23,6 +23,7 @@ import type { FaabBidPlan } from '@/lib/chimmy/tools/faabBidTool'
 import type { MatchupSettleRun } from '@/lib/chimmy/matchupPreviewGrounding'
 import { SUPERSEDING_TOOLS } from '@/lib/chimmy/answerPolish'
 import { cleanSearchTerm, findStation, stationMenu } from '@/lib/chimmy/musicCards'
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 /**
  * READ-ONLY TOOLS THE MODEL MAY CALL FOR ITSELF.
@@ -1203,7 +1204,7 @@ export async function executeChimmyTool(
         if (found.kind === 'match') {
           ctx.leagueId = found.league.id
           return [
-            `Selected "${found.league.name}" (${found.league.sport}, ${found.league.season} season).`,
+            `Selected "${sanitizeUntrusted(found.league.name)}" (${found.league.sport}, ${found.league.season} season).`,
             'It is now the league in scope — call the other league tools to read its actual data.',
           ].join(' ')
         }
@@ -1225,7 +1226,7 @@ export async function executeChimmyTool(
             found.candidates
               .map(
                 (c) =>
-                  `"${c.name}" (${c.sport}, ${c.season} season${
+                  `"${sanitizeUntrusted(c.name)}" (${c.sport}, ${c.season} season${
                     typeof c.teamCount === 'number' ? `, ${c.teamCount} teams imported` : ''
                   })`,
               )
@@ -1253,7 +1254,7 @@ export async function executeChimmyTool(
             f.isTep ? `TEP +${f.tepBonus ?? '?'} for tight ends` : 'no TEP',
           ].filter(Boolean)
           return [
-            `"${f.name}" (${f.season} season) is on file as a LEGACY import.`,
+            `"${sanitizeUntrusted(f.name)}" (${f.season} season) is on file as a LEGACY import.`,
             `Its format: ${bits.join(', ')}.`,
             'You may state that format. There are NO rosters, standings, records or matchups stored for it —',
             'say that plainly if asked for any of those, and do not estimate them.',
@@ -1265,7 +1266,7 @@ export async function executeChimmyTool(
         }
         return [
           `No league of theirs is called "${asked}".`,
-          `Their leagues include: ${found.known.map((c) => `"${c.name}"`).join(', ')}.`,
+          `Their leagues include: ${found.known.map((c) => `"${sanitizeUntrusted(c.name)}"`).join(', ')}.`,
           'Tell them the name did not match and offer those. Do NOT answer as though a league were selected.',
         ].join(' ')
       }

@@ -6,6 +6,7 @@ import type { AiRosterPlayerRef } from '@/lib/ai-payload/types'
 import { rosterCountEvidence } from '@/lib/chimmy/rosterCounts'
 import { checkStartedGames } from '@/lib/chimmy/actions/gameLocks'
 import { kickoffStatusLine } from '@/lib/chimmy/lineupActionEvidence'
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 /**
  * THE USER'S OWN ROSTER, FOR THE LEAGUE IN SCOPE.
@@ -85,14 +86,14 @@ export async function buildMyRosterContext(
 
   if (!team) {
     return [
-      `No team in "${league.name ?? 'this league'}" is claimed by this user, so there is no roster to read.`,
+      `No team in "${sanitizeUntrusted(league.name ?? 'this league')}" is claimed by this user, so there is no roster to read.`,
       'This is NOT a statement that the league is empty — it means their team has not been claimed or synced.',
       'Tell them to claim their team; do not name any players.',
     ].join(' ')
   }
 
   const lines: string[] = [
-    `ROSTER for ${team.teamName ?? 'this user'} in ${league.name ?? 'the league'} (${league.sport}, ${league.season}).`,
+    `ROSTER for ${sanitizeUntrusted(team.teamName ?? 'this user')} in ${sanitizeUntrusted(league.name ?? 'the league')} (${league.sport}, ${league.season}).`,
   ]
 
   if (team.record) {
@@ -109,7 +110,7 @@ export async function buildMyRosterContext(
 
   if (groups.length === 0) {
     return [
-      `${team.teamName ?? 'This team'} is claimed, but NO players are stored for it (${team.rosterPlayerCount} rows).`,
+      `${sanitizeUntrusted(team.teamName ?? 'This team')} is claimed, but NO players are stored for it (${team.rosterPlayerCount} rows).`,
       'Say the roster has not synced. Do NOT name players or suggest a lineup.',
     ].join(' ')
   }

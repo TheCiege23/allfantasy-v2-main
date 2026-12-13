@@ -4,6 +4,7 @@ import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
 import type { SectionState } from '@/lib/core-app/leagueHome'
 import type { ManagerRecord } from '@/lib/competitive-edge/managerRecord'
 import type { LeagueManagerRecords } from '@/lib/competitive-edge/managerRecordLoader'
+import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
 /**
  * A leaguemate's record for Chimmy — "what does Mike usually do in trades?" (2026-11-16, re-score
@@ -84,7 +85,7 @@ export function renderManagerRecord(r: ManagerRecord): string {
         : []),
     ]),
   ]
-  return `${r.manager.name} — ${parts.join(' | ')}`
+  return `${sanitizeUntrusted(r.manager.name)} — ${parts.join(' | ')}`
 }
 
 /** The league in one line per manager — for "who trades the most here". Volume lines only. */
@@ -95,7 +96,7 @@ function renderLeagueSummary(records: ManagerRecord[]): string {
       const claims = r.waivers.available ? `${r.waivers.data.claims} waiver claims this season` : 'waivers unknown'
       const faab = r.waivers.available && r.waivers.data.faabRemaining != null ? `, $${r.waivers.data.faabRemaining} FAAB left` : ''
       const drafts = r.drafts.available ? `${r.drafts.data.drafts} drafts on file` : 'drafts unknown'
-      return `${r.manager.name}: ${trades}, ${claims}${faab}, ${drafts}`
+      return `${sanitizeUntrusted(r.manager.name)}: ${trades}, ${claims}${faab}, ${drafts}`
     })
     .join('; ')
 }
@@ -138,13 +139,13 @@ export async function buildManagerRecordContext(
   const hits = matchManagers(records, new Map(), query)
   if (hits.length === 0) {
     return {
-      text: `MANAGER RECORD: no manager in this league matches "${query}". The managers are: ${records.map((r) => r.manager.name).join(', ')}. Ask which one they mean.`,
+      text: `MANAGER RECORD: no manager in this league matches "${sanitizeUntrusted(query)}". The managers are: ${records.map((r) => sanitizeUntrusted(r.manager.name)).join(', ')}. Ask which one they mean.`,
       locked: false,
     }
   }
   if (hits.length > 1) {
     return {
-      text: `MANAGER RECORD: "${query}" matches more than one manager (${hits.map((r) => r.manager.name).join(', ')}). Ask which one they mean; do not guess.`,
+      text: `MANAGER RECORD: "${sanitizeUntrusted(query)}" matches more than one manager (${hits.map((r) => sanitizeUntrusted(r.manager.name)).join(', ')}). Ask which one they mean; do not guess.`,
       locked: false,
     }
   }
