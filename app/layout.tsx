@@ -24,6 +24,8 @@ import { getLanguageTextDirection, resolveLanguage } from '@/lib/i18n/constants'
 import { IOS_APP_HTML_FLAG_SCRIPT, IOS_APP_UA_TEST_JS } from '@/lib/platform/iosApp';
 import { APP_STORE_APP_ID } from '@/lib/platform/iosAppStore';
 import { AD_OPT_OUT_TEST_JS } from '@/lib/privacy/adMeasurementOptOut';
+import { GOOGLE_FONTS_FILE_ORIGIN, GOOGLE_FONTS_LOADER_SCRIPT } from '@/lib/fonts/googleFontsStylesheet';
+import { preconnect } from 'react-dom';
 import './globals.css';
 
 export const viewport = {
@@ -120,6 +122,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Every inline script below carries it; under the nonce policy one that does not is
   // refused. Undefined in `next dev` and in the allowlist-only modes, where it is unused.
   const nonce = await getRequestNonce();
+  // The font files come from a second Google host; open that connection while the page parses.
+  preconnect(GOOGLE_FONTS_FILE_ORIGIN, { crossOrigin: 'anonymous' });
   const cookieLang = cookieStore.get('af_lang')?.value;
   const htmlLang = resolveLanguage(cookieLang);
   const htmlDir = getLanguageTextDirection(htmlLang);
@@ -263,11 +267,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         browser fetches this one small stylesheet and downloads a font file
         only when it's actually needed.
       */}
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800;900&family=Caveat:wght@500;600;700&family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@400;500;700;800&family=Bebas+Neue&family=Creepster&family=Pirata+One&display=swap"
-        precedence="default"
-      />
+      {/*
+        ⚠ 2026-12-12: THE <link> ABOVE IS NOW ADDED BY A SCRIPT (af-google-fonts, top of <body>).
+        As a stylesheet in the document it blocked the first paint on a third-party host: PageSpeed
+        measured 750 ms on mobile before anything drew. A script-inserted stylesheet does not block,
+        and its fetch still starts as the parser reaches it. The history above still applies to any
+        stylesheet rendered in this tree: without a precedence it breaks hydration. Do not put the
+        link back here to "simplify" this. lib/fonts/googleFontsStylesheet.ts holds the URL.
+      */}
       {/*
         Safari on iPhone shows its own "Get the app" banner ("Open" once installed), but ONLY when this tag
         is in <head>. As metadata (`itunes: { appId }`) Next 15 streamed it into <body> and Safari ignored it.
@@ -287,6 +294,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           the User-Agent on the server would make every page dynamic.
         */}
         <script id="af-ios-app-flag" nonce={nonce} dangerouslySetInnerHTML={{ __html: IOS_APP_HTML_FLAG_SCRIPT }} />
+        <script id="af-google-fonts" nonce={nonce} dangerouslySetInnerHTML={{ __html: GOOGLE_FONTS_LOADER_SCRIPT }} />
 
         {metaPixelId ? (
           <script

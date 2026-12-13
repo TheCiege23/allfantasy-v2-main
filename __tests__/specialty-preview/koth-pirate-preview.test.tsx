@@ -7,6 +7,7 @@ import { render } from '@testing-library/react'
 import { SpecialtyFormatPreview } from '@/components/specialty-preview/SpecialtyFormatPreview'
 import { SPECIALTY_THEMES } from '@/components/league/specialty/theme'
 import { SPECIALTY_PREVIEW_FORMATS, getSpecialtyPreview } from '@/lib/specialty-preview/formats'
+import { GOOGLE_FONTS_STYLESHEET_HREF } from '@/lib/fonts/googleFontsStylesheet'
 
 const ROOT = resolve(__dirname, '../..')
 const formats = Object.values(SPECIALTY_PREVIEW_FORMATS)
@@ -70,8 +71,8 @@ describe('King of the Hill preview (no engine: assets, tokens, static page only)
   })
 
   it('loads Cinzel and Pirata One from the shared Google Fonts link', () => {
-    const layout = readFileSync(resolve(ROOT, 'app/layout.tsx'), 'utf8')
-    const href = layout.match(/https:\/\/fonts\.googleapis\.com\/css2\?[^"]+/)?.[0] ?? ''
+    // The URL moved out of app/layout.tsx into the loader module (2026-12-12, non-blocking fonts).
+    const href = GOOGLE_FONTS_STYLESHEET_HREF
     expect(href).toContain('family=Cinzel')
     expect(href).toContain('family=Pirata+One')
   })
