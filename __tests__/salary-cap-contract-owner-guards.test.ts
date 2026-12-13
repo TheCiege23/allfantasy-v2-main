@@ -186,6 +186,13 @@ describe('extension rules (2026-12 audit)', () => {
     })])
   })
 
+  it('enforces a league minimum above the default extension price', async () => {
+    const { db } = world()
+    mocks.config.mockResolvedValue({ ...rules, minimumSalary: 35 })
+    expect(await applyExtension('L', 'contract', 2, 30, 'owner')).toMatchObject({ ok: false, error: 'Salary must be at least 35' })
+    expect(db.playerContract.updateMany).not.toHaveBeenCalled()
+  })
+
   it('allows one extension per team per season', async () => {
     const { db } = world()
     db.salaryCapEventLog.count.mockResolvedValue(1)
