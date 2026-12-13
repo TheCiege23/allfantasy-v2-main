@@ -251,6 +251,7 @@ const CATEGORIES: Array<{ name: string; why: string; test: RegExp }> = [
   { name: 'chat-integration', why: 'Discord OAuth, bot API and deep links — a chat platform, not a data feed', test: /^discord\.com$/i },
   { name: 'namespace', why: 'an XML/JSON-LD namespace, never fetched', test: /^(schema\.org|www\.w3\.org|www\.sitemaps\.org)$/i },
   { name: 'geo-ip', why: 'request-time geolocation, not sports data', test: /^(proxycheck\.io|ipapi\.co|ip-api\.com)$/i },
+  { name: 'security-check', why: 'breached-password k-anonymity range lookup (only a 5-char SHA-1 prefix leaves the server); a per-request security check, not a data feed', test: /^api\.pwnedpasswords\.com$/i },
   { name: 'test-fixture', why: 'appears only in fixtures and examples', test: /(^|\.)(example\.(com|org)|example|invalid)$/i },
   /*
    * ⚠ raw.githubusercontent.com WAS IN THIS LIST and did not belong. It is not a
