@@ -8,6 +8,7 @@ import { canViewerSeeWhisperer } from '@/lib/zombie/whispererVisibility'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { withWhispererDisplayName } from '@/lib/zombie/zombieTeamNames'
 import { startBetaWhispererOffers } from '@/lib/zombie/beta2025RoleWorkflows'
+import { isZombiePolicySport } from '@/lib/zombie/zombieItemPolicy'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,7 +27,8 @@ export async function POST(req: Request) {
 
   if (action === 'select') {
     await requireCommissionerAccess(leagueId, userId, 'league')
-    if (z.sport === 'NFL') {
+    // The role is offered in every Zombie sport. Outside NFL a commissioner may still name the Whisperer outright.
+    if (z.sport === 'NFL' || (isZombiePolicySport(z.sport) && body.mode !== 'manual')) {
       try { return NextResponse.json(await startBetaWhispererOffers(leagueId)) }
       catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'The draw could not be started.' }, { status: 409 }) }
     }

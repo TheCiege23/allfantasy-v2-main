@@ -4,6 +4,7 @@ import { getLeagueMode } from '@/lib/zombie/zombieLeagueMode'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { DEFAULT_ENGINE_WEAPONS, getZombieSportConfig } from '@/lib/zombie/sportRulesConfig'
 import { isZombiePolicySport, weaponScaleForSport } from '@/lib/zombie/zombieItemPolicy'
+import { wantsSecondWhisperer } from '@/lib/zombie/beta2025CombatPolicy'
 
 async function loadTemplate(sport: string): Promise<ZombieRulesTemplate | null> {
   const s = normalizeToSupportedSport(sport)
@@ -170,7 +171,10 @@ function buildSections(
     `${z.whispererCount === 2 ? 'Two teams are' : 'One team is'} secretly (or publicly) designated as ${z.whispererCount === 2 ? 'Whisperers' : 'the Whisperer'} at the start of the season.`,
     infectionLossToWhisperer ? 'The Whisperer infects Survivors it beats when the week settles, and leads the Horde.' : 'The Whisperer leads the Horde; automatic infection on its wins is disabled.',
     'Survivors and Whisperers may trade; Zombies cannot.',
-    z.sport === 'NFL' ? 'Independent randomized offers, 24 hours each: veterans (managers who finished a prior season here) first, then every other manager. If everyone declines, the commissioner reviews the draw.' : `Selection mode: ${z.whispererSelectionMode ?? 'random'}`,
+    z.sport === 'NFL' ? 'Independent randomized offers, 24 hours each: veterans (managers who finished a prior season here) first, then every other manager. If everyone declines, the commissioner reviews the draw.' :
+    // Every Zombie sport offers the role (since 2026-12-12); the order follows the league's selection setting.
+    isZombiePolicySport(z.sport) ? `Independent randomized offers, 24 hours each${z.whispererSelectionMode === 'veteran_priority' ? ': veterans (managers who finished a prior season here) first, then every other manager' : ', in one random order separate from the draft order'}. If everyone declines, the commissioner reviews the draw.${wantsSecondWhisperer(z) ? ' Once the first Whisperer accepts, the second seat is offered down the same order; if nobody takes it, the league plays with one Whisperer.' : ''}` :
+    `Selection mode: ${z.whispererSelectionMode ?? 'random'}`,
     ...(isZombiePolicySport(z.sport) ? [`${z.sport.toUpperCase() === 'NFL' ? 'Two seasonal ambushes' : 'Each seasonal ambush'} may remap all unlocked matchups for the current ${z.sport.toUpperCase() === 'SOCCER' ? 'matchweek' : 'week'}. A team locks when any starter begins playing; unchanged locked matchups stay intact.`] : []),
     ...(z.sport === 'NFL' ? [
       'Bashing choices close Wednesday at 9 p.m. Eastern: spare/infect a Survivor or spare/replace the Whisperer. Replacement inherits the remaining seasonal ambushes.',

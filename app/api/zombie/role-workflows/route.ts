@@ -5,7 +5,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { assertLeagueMember } from '@/lib/league/league-access'
 import { isZombiePolicySport } from '@/lib/zombie/zombieItemPolicy'
-import { respondBetaRoleWorkflow, startBetaWhispererOffers, reviewBetaVeterans } from '@/lib/zombie/beta2025RoleWorkflows'
+import { offerAmbushBudget, offersVeteransFirst, respondBetaRoleWorkflow, startBetaWhispererOffers, reviewBetaVeterans } from '@/lib/zombie/beta2025RoleWorkflows'
 import { hasOwnerVeteranReview, historyVeteranUserIds } from '@/lib/zombie/whispererVeteranHistory'
 
 export const dynamic = 'force-dynamic'
@@ -27,9 +27,8 @@ export async function GET(req: Request) {
     : null
   const whisperer = secondary ?? z.whispererRecord
   const canAmbush = z.concludedAt == null && z.hordeTakeoverWeek == null && z.correctionHoldFromWeek == null && ['active', 'in_progress'].includes(z.status) && z.experienceMode !== 'simple' && !whisperer?.wasDefeated && whisperer?.userId === session.user.id && whisperer.ambushesRemaining > 0
-  // The Ambush schedule picker runs in every supported sport. The sealed whisperer-offer and
-  // combat-decision workflows are still NFL-only; other sports resolve combat through the weekly engine.
-  if (z.sport.toUpperCase() !== 'NFL') return NextResponse.json({ supported: true, owner, nominees: [], canStartDraw: false, correctionHoldFromWeek: z.correctionHoldFromWeek, canAmbush, workflows: [] })
+  // The Ambush schedule picker and the Whisperer offers run in every supported sport. Combat decisions (bash and
+  // maul) are NFL-only; other sports resolve combat through the weekly engine, so they never have those rows.
   const rows = await prisma.zombieRoleWorkflow.findMany({ where: { zombieLeagueId: z.id, status: { in: ['pending', 'review_required'] },
     ...(owner ? {} : { actorUserId: session.user.id }) }, orderBy: { createdAt: 'asc' } })
   const canStartDraw = owner && !z.whispererRecord && rows.length === 0 && ['setup', 'registering', 'active', 'in_progress'].includes(z.status)
@@ -38,18 +37,20 @@ export async function GET(req: Request) {
   const names = rosters.length ? await prisma.zombieLeagueTeam.findMany({ where: { leagueId }, select: { rosterId: true, fantasyTeamName: true, displayName: true, isVeteran: true } }) : []
   // Before the draw, the owner sees the veterans the league's history gives, plus any already marked (they are
   // applied when the draw starts), unless the owner has already recorded a review, which stands as saved.
-  const veteranSource: 'owner_review' | 'history' | null = canStartDraw ? (await hasOwnerVeteranReview(prisma, z.id) ? 'owner_review' : 'history') : null
+  // A random-order draw has no veterans to review.
+  const veteransFirst = canStartDraw ? await offersVeteransFirst(z) : true
+  const veteranSource: 'owner_review' | 'history' | null = canStartDraw && veteransFirst ? (await hasOwnerVeteranReview(prisma, z.id) ? 'owner_review' : 'history') : null
   const fromHistory = veteranSource === 'history' ? (await historyVeteranUserIds(prisma, z)).veteranUserIds : null
   return NextResponse.json({ supported: true, owner, nominees: rosters.map(r => ({ id: r.platformUserId, name: names.find(t => t.rosterId === r.id)?.fantasyTeamName || names.find(t => t.rosterId === r.id)?.displayName || 'Manager',
       veteran: fromHistory ? fromHistory.has(r.platformUserId) : names.find(t => t.rosterId === r.id)?.isVeteran ?? false })),
-    veteranSource,
+    veteranSource, veteransFirst, offerAmbushes: offerAmbushBudget(z),
     canStartDraw, correctionHoldFromWeek: z.correctionHoldFromWeek,
     canAmbush,
     workflows: rows.map(row => ({ id: row.id, kind: row.kind, status: row.status, week: row.week, deadlineAt: row.deadlineAt,
-      offerIndex: row.kind === 'initial_offer' && row.actorUserId === session.user!.id ? (row.state as { index?: number }).index : undefined,
+      offerIndex: (row.kind === 'initial_offer' || row.kind === 'second_offer') && row.actorUserId === session.user!.id ? (row.state as { index?: number }).index : undefined,
       canRespond: z.correctionHoldFromWeek == null && row.actorUserId === session.user!.id && row.status === 'pending',
       // No candidate order, target ID, inventory or hidden Whisperer identity goes to another manager.
-      choices: row.kind === 'initial_offer' ? ['accept', 'decline'] : row.kind === 'survivor_bash' ? ['spare', 'infect'] :
+      choices: row.kind === 'initial_offer' || row.kind === 'second_offer' ? ['accept', 'decline'] : row.kind === 'survivor_bash' ? ['spare', 'infect'] :
         row.kind === 'whisperer_bash' ? ['spare', 'replace'] : ['decline', 'become_whisperer'] })) })
 }
 
