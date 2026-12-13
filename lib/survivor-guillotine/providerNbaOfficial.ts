@@ -21,6 +21,8 @@ const aliases: Record<string, { official: string; primary: string; riId: string 
   '1641842': { official: 'Ronald Holland II', primary: 'Ron Holland II', riId: '1640' },
   '1642449': { official: 'Tolu Smith', primary: 'Tolu Smith III', riId: '1643' },
   '1631095': { official: 'Jabari Smith Jr.', primary: 'Jabari Smith', riId: '1478' },
+  // Reviewed NBA historical games pair 1629057 with RI 817. The catalog omits the suffix.
+  '1629057': { official: 'Robert Williams III', primary: 'Robert Williams', riId: '817' },
   '1629651': { official: 'Nic Claxton', primary: 'Nicolas Claxton', riId: '999' },
   '1642267': { official: 'Bub Carrington', primary: 'Carlton Carrington', riId: '1661' },
   '1631119': { official: 'Jaylin Williams', primary: 'Jaylin Williams', riId: '1449' },
