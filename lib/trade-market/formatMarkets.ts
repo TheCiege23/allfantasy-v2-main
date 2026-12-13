@@ -485,6 +485,9 @@ async function loadTradeFaab(prisma: PrismaClient, txIds: readonly string[]): Pr
   return out
 }
 
+/** Rows per page when reading trades for the market gather. See the note inside gatherFormatObservations. */
+export const TRADE_GATHER_PAGE = 2000
+
 export async function gatherFormatObservations(
   prisma: PrismaClient,
   opts: { sinceSeason: number; now?: Date; env?: NodeJS.ProcessEnv },
@@ -492,27 +495,44 @@ export async function gatherFormatObservations(
   const skipped: Record<string, number> = {}
   const bump = (k: string) => (skipped[k] = (skipped[k] ?? 0) + 1)
 
-  const rows = (await prisma.leagueTrade.findMany({
-    where: { season: { gte: opts.sinceSeason }, sport: 'nfl' },
-    select: {
-      transactionId: true,
-      historyId: true,
-      season: true,
-      tradeDate: true,
-      playersGiven: true,
-      playersReceived: true,
-      picksGiven: true,
-      picksReceived: true,
-      week: true,
-      partnerRosterId: true,
-      contextSnapshot: true,
-      budgetGiven: true,
-      budgetReceived: true,
-    },
-  })) as TradeRow[]
+  /*
+   * 🛑 READ IN PAGES AND DEDUPE AS THEY ARRIVE. One unbounded findMany here returned every NFL trade row since
+   * `sinceSeason` with its context snapshot (`sides` alone: 244 MB of JSON text since 2020, measured 2026-12-12),
+   * BOTH side rows of each trade, and the scheduled rebuild runs it up to five times. The worker replicas were
+   * SIGKILLed at 5.5–6.3 GB RSS at ~09:05 UTC on six of the seven days to 2026-12-12, taking every in-flight cron
+   * with them. Pages bound the size of any one result; keeping only the first row per trade drops the duplicate
+   * side before the next page loads. Which side is kept was already arbitrary (the read had no ORDER BY).
+   */
   // ⚠ Every trade is stored once per side; one row describes the whole trade (see completedTradeObservations).
   const unique = new Map<string, TradeRow>()
-  for (const t of rows) if (t.transactionId && !unique.has(t.transactionId)) unique.set(t.transactionId, t)
+  let cursor: string | undefined
+  for (;;) {
+    const page = (await prisma.leagueTrade.findMany({
+      where: { season: { gte: opts.sinceSeason }, sport: 'nfl' },
+      orderBy: { id: 'asc' },
+      take: TRADE_GATHER_PAGE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: {
+        id: true,
+        transactionId: true,
+        historyId: true,
+        season: true,
+        tradeDate: true,
+        playersGiven: true,
+        playersReceived: true,
+        picksGiven: true,
+        picksReceived: true,
+        week: true,
+        partnerRosterId: true,
+        contextSnapshot: true,
+        budgetGiven: true,
+        budgetReceived: true,
+      },
+    })) as Array<TradeRow & { id: string }>
+    for (const t of page) if (t.transactionId && !unique.has(t.transactionId)) unique.set(t.transactionId, t)
+    if (page.length < TRADE_GATHER_PAGE) break
+    cursor = page[page.length - 1]!.id
+  }
 
   const leagues = await resolveTradeLeagues(prisma, [...unique.values()].map((t) => t.historyId))
   // Best-effort: a FAAB read failure prices trades as before rather than failing the whole run.

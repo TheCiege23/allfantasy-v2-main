@@ -558,13 +558,40 @@ export async function resolveProviderPlayerIdentity(input: {
   return { ok: false, reason: "unmapped" }
 }
 
+/*
+ * 🛑 TEAM CODES ARE SPORT-SPECIFIC, AND `normalizeTeamAbbrev` IS AN NFL TABLE. It rewrites STL to LAR, WSH to WAS,
+ * JAC to JAX, OAK to LV, so on an NHL or NCAAB row it turned the Blues, Capitals and Kings into NFL codes that
+ * match no team in that sport. Only NFL rows go through it.
+ */
+function teamCodeFor(sport: string, raw: string | null | undefined): string | null {
+  if (!raw?.trim()) return null
+  return sport === "NFL" ? normalizeTeamAbbrev(raw) : raw.trim().toUpperCase()
+}
+
+/*
+ * 🛑 `SportsTeam` HOLDS ONE ROW PER TEAM PER SOURCE (rolling_insights, thesportsdb, ...), so an abbreviation lookup
+ * finds the same team twice. Treating that as ambiguous skipped EVERY row: measured 2026-12-12, the import read
+ * 688 NHL, 308 NBA and 1,441 NCAAB rows and wrote 0, every run of the week, each team "ambiguous" (work order §2e).
+ * Several rows that name ONE team are one answer: the provider's own row first, else the first by source then id.
+ * Rows naming DIFFERENT teams (USC: Southern California or South Carolina) stay ambiguous.
+ */
+export function pickTeamRow<T extends { id: string; name: string; source?: string | null }>(rows: readonly T[], provider: string): T | "ambiguous" | null {
+  if (rows.length === 0) return null
+  if (rows.length === 1) return rows[0]!
+  const names = new Set(rows.map((r) => r.name.trim().toLowerCase()))
+  if (names.size > 1) return "ambiguous"
+  const own = rows.filter((r) => (r.source ?? "").toLowerCase() === provider.toLowerCase())
+  if (own.length >= 1) return [...own].sort((a, b) => a.id.localeCompare(b.id))[0]!
+  return [...rows].sort((a, b) => (a.source ?? "").localeCompare(b.source ?? "") || a.id.localeCompare(b.id))[0]!
+}
+
 export async function resolveProviderTeamIdentity(input: {
   sport: PlayerGameLogImportSport
   provider: PlayerGameLogProvider
   providerTeamId?: string | null
   team?: string | null
 }): Promise<TeamIdentityResolution> {
-  const normalizedTeam = normalizeTeamAbbrev(input.team) ?? input.team?.trim() ?? ""
+  const normalizedTeam = teamCodeFor(input.sport, input.team) ?? input.team?.trim() ?? ""
   if (!input.providerTeamId && !normalizedTeam) return { ok: false, reason: "unmapped" }
 
   if (input.providerTeamId) {
@@ -579,7 +606,7 @@ export async function resolveProviderTeamIdentity(input: {
     if (team) {
       return {
         ok: true,
-        teamCode: normalizeTeamAbbrev(team.shortName ?? team.name) ?? team.shortName ?? team.name,
+        teamCode: teamCodeFor(input.sport, team.shortName ?? team.name) ?? team.shortName ?? team.name,
         teamId: team.id,
         matchType: "provider_id",
       }
@@ -597,20 +624,21 @@ export async function resolveProviderTeamIdentity(input: {
         { externalId: { equals: normalizedTeam, mode: "insensitive" } },
       ],
     },
-    select: { id: true, shortName: true, name: true },
-    take: 3,
+    select: { id: true, shortName: true, name: true, source: true },
+    take: 10,
   }).catch(() => [])
 
-  if (matches.length === 1) {
-    const match = matches[0]
+  const picked = pickTeamRow(matches, input.provider)
+  if (picked && picked !== "ambiguous") {
+    const match = picked
     return {
       ok: true,
-      teamCode: normalizeTeamAbbrev(match.shortName ?? match.name) ?? match.shortName ?? match.name,
+      teamCode: teamCodeFor(input.sport, match.shortName ?? match.name) ?? match.shortName ?? match.name,
       teamId: match.id,
       matchType: match.shortName?.toLowerCase() === normalizedTeam.toLowerCase() ? "team_code" : "team_name",
     }
   }
-  if (matches.length > 1) return { ok: false, reason: "ambiguous", candidates: matches.map((row) => row.name) }
+  if (picked === "ambiguous") return { ok: false, reason: "ambiguous", candidates: [...new Set(matches.map((row) => row.name))] }
   return { ok: false, reason: "unmapped" }
 }
 

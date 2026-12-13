@@ -34,6 +34,30 @@ import { describeBoardSportMarket } from '@/lib/trade-market/boardSportLearner'
 const TRADE_MARKET_JOB = 'cron-af-market-values'
 const TRADE_MARKET_START_BUDGET_MS = 150_000
 
+/*
+ * 🛑 ONE REBUILD AT A TIME. The dispatcher cuts this request at 300 s and RETRIES it, and the retry lands on the
+ * other worker replica. Measured 2026-12-05 → 12-12: two `cron-af-market-values` rows started ~2 min apart every
+ * morning, and both replicas were SIGKILLed at 5.5–6.3 GB RSS between 09:03 and 09:08 UTC on six of those days,
+ * killing every other cron in flight on them. A run already `running` that started inside this window means the
+ * retry declines; the sweep marks a dead run failed after 30 min, so a crashed rebuild never blocks the next day.
+ */
+const TRADE_MARKET_SINGLE_FLIGHT_MS = 45 * 60_000
+
+async function tradeMarketAlreadyRunning(now = Date.now()): Promise<boolean> {
+  const model = (prisma as unknown as { syncJobRun?: { findFirst?: (a: unknown) => Promise<unknown> } }).syncJobRun
+  if (!model?.findFirst) return false
+  try {
+    const row = await model.findFirst({
+      where: { jobName: TRADE_MARKET_JOB, status: 'running', startedAt: { gt: new Date(now - TRADE_MARKET_SINGLE_FLIGHT_MS) } },
+      select: { id: true },
+    })
+    return row != null
+  } catch {
+    // Telemetry unreadable: run as before rather than skip the day's rebuild on a read error.
+    return false
+  }
+}
+
 async function rebuildTradeMarket(startedAt: number): Promise<
   { ran: true; result: ScheduledMarketRecalcResult } | { ran: false; reason: string }
 > {
@@ -41,6 +65,11 @@ async function rebuildTradeMarket(startedAt: number): Promise<
   if (elapsed > TRADE_MARKET_START_BUDGET_MS) {
     const reason = `skipped: ADP recompute used ${Math.round(elapsed / 1000)}s of the start budget`
     await recordHeartbeat({ jobName: TRADE_MARKET_JOB, trigger: 'cron' }, { rowsWritten: 0, rowsSkipped: 1, status: 'partial', warnings: [reason] }, 0)
+    return { ran: false, reason }
+  }
+  if (await tradeMarketAlreadyRunning()) {
+    const reason = 'skipped: a rebuild is already running (dispatcher retry)'
+    await recordHeartbeat({ jobName: TRADE_MARKET_JOB, trigger: 'cron' }, { rowsWritten: 0, rowsSkipped: 1, status: 'waiting', warnings: [reason] }, 0)
     return { ran: false, reason }
   }
   try {

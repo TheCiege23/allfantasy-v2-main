@@ -1,17 +1,18 @@
 import { NextRequest } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { getAiOpponentsSettings } from "./leagueSettings"
+import { secretsMatch } from "@/lib/security/secretCompare"
 
 export function verifyInternalAiKey(req: NextRequest): boolean {
   const key = process.env.AI_OPPONENTS_INTERNAL_KEY
   if (!key) return false
-  return req.headers.get("x-ai-opponents-key") === key
+  return secretsMatch(key, req.headers.get("x-ai-opponents-key"))
 }
 
 export function verifyCronSecret(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET || process.env.AI_OPPONENTS_CRON_SECRET
   if (!secret) return false
-  return req.headers.get("x-cron-secret") === secret
+  return secretsMatch(secret, req.headers.get("x-cron-secret"))
 }
 
 export async function assertLeagueAiAllowed(leagueId: string): Promise<{ ok: boolean; reason?: string }> {

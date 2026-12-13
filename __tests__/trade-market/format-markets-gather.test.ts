@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { bookKey, faabBudgetFromSettings, faabForTradeRow, gatherFormatObservations, resolveLeague, seasonLeagueRow, stampTradeFormats } from '@/lib/trade-market/formatMarkets'
+import { bookKey, faabBudgetFromSettings, faabForTradeRow, gatherFormatObservations, resolveLeague, seasonLeagueRow, stampTradeFormats, TRADE_GATHER_PAGE } from '@/lib/trade-market/formatMarkets'
 import { attributeTrade } from '@/lib/trade-market/completedTradeObservations'
 
 /**
@@ -237,5 +237,36 @@ describe('gatherFormatObservations — player labels are NFL rows', () => {
     expect(sf.byPlayer.get('2')).toMatchObject({ name: 'Saquon Barkley', position: 'RB' })
     // And the lineup learner sees them at their real positions (an NBA "C" was dropped from it).
     expect(g.lineupObservations.some((o) => o.position === 'TE')).toBe(true)
+  })
+})
+
+describe('gatherFormatObservations reads trades in pages (worker OOM, 2026-12-12)', () => {
+  it('walks every page and keeps one row per trade even when its two sides straddle a page boundary', async () => {
+    const base = fakePrisma()
+    const real = await base.leagueTrade.findMany()
+    // Filler rows with no transactionId are skipped by the dedupe, so only the five real rows count.
+    const filler = (n: number, from: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `r${String(from + i).padStart(6, '0')}`, transactionId: '', historyId: 'h-x', season: 2026, tradeDate: null, playersGiven: [], playersReceived: [], picksGiven: [], picksReceived: [] }))
+    const id = (n: number) => `r${String(n).padStart(6, '0')}`
+    const all = [
+      ...filler(TRADE_GATHER_PAGE - 1, 0),
+      { ...real[0]!, id: id(TRADE_GATHER_PAGE - 1) }, // sf-1, last row of page 1
+      { ...real[1]!, id: id(TRADE_GATHER_PAGE) }, // sf-1's other side, first row of page 2
+      ...filler(TRADE_GATHER_PAGE - 1, TRADE_GATHER_PAGE + 1),
+      ...real.slice(2).map((t, i) => ({ ...t, id: id(2 * TRADE_GATHER_PAGE + i) })),
+    ]
+    const calls: Array<{ take?: number; cursor?: { id: string }; skip?: number }> = []
+    const findMany = async (a: { take?: number; cursor?: { id: string }; skip?: number }) => {
+      calls.push(a)
+      const sorted = [...all].sort((x, y) => x.id.localeCompare(y.id))
+      const start = a.cursor ? sorted.findIndex((r) => r.id === a.cursor!.id) + (a.skip ?? 0) : 0
+      return sorted.slice(start, start + (a.take ?? sorted.length))
+    }
+    const g = await gatherFormatObservations({ ...base, leagueTrade: { findMany } } as never, { sinceSeason: 2024 })
+    expect(calls).toHaveLength(3)
+    expect(calls.every((c) => c.take === TRADE_GATHER_PAGE)).toBe(true)
+    // Same answer as the single-read fixture above: four trades considered, three used.
+    expect(g.tradesConsidered).toBe(4)
+    expect(g.tradesUsed).toBe(3)
   })
 })

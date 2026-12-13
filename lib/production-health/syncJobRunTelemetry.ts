@@ -133,7 +133,15 @@ export function buildSyncJobRunPayload(
     rowsRead: num(outcome?.rowsRead),
     rowsWritten: num(outcome?.rowsWritten),
     rowsSkipped: num(outcome?.rowsSkipped),
-    errorMessage: errors.length > 0 ? sanitize(errors[errors.length - 1]) : null,
+    // A partial run that named its step only in warnings left error_message empty, which is the column every
+    // dashboard shows: the 2026-12-12 audit read 181 college-projection partials as "no error recorded" while
+    // each carried "NCAAB final box feed unavailable for <date>" in metadata. The first warning is shown.
+    errorMessage:
+      errors.length > 0
+        ? sanitize(errors[errors.length - 1])
+        : status === "partial" && warnings.length > 0
+          ? sanitize(`warning: ${warnings[0]}`)
+          : null,
     durationMs: Math.max(0, Math.round(durationMs)),
     metadata,
   }

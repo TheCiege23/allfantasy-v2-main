@@ -1,6 +1,7 @@
 import { createYoga } from 'graphql-yoga'
 import { schema } from '@/graphql/schema'
 import { createSportsGraphQLContext } from '@/graphql/context'
+import { secretsMatch } from "@/lib/security/secretCompare"
 
 export const dynamic = 'force-dynamic'
 
@@ -26,12 +27,12 @@ function assertInternalGraphql(request: Request): Response | null {
         503
       )
     }
-    if (request.headers.get(INTERNAL_HEADER) !== secret) {
+    if (!secretsMatch(secret, request.headers.get(INTERNAL_HEADER))) {
       return jsonResponse({ errors: [{ message: 'Unauthorized' }] }, 401)
     }
     return null
   }
-  if (secret && request.headers.get(INTERNAL_HEADER) !== secret) {
+  if (secret && !secretsMatch(secret, request.headers.get(INTERNAL_HEADER))) {
     return jsonResponse({ errors: [{ message: 'Unauthorized' }] }, 401)
   }
   return null

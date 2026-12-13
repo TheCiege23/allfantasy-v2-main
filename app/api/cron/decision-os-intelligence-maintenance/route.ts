@@ -5,6 +5,7 @@ import { redactAndCap } from '@/lib/security/redactSecrets'
 
 import { awaitPendingParityWrites } from '@/lib/decision-os/core/parity/durableParityStore'
 import { recordSyncJobRun, type SyncJobOutcome } from '@/lib/production-health/syncJobRunTelemetry'
+import { secretsMatch } from "@/lib/security/secretCompare"
 
 /*
  * 🛑 THE FRESHNESS PROBE FOR THIS ROUTE READ A TABLE WHOSE WRITER WAS RETIRED ON 2026-09-29.
@@ -61,10 +62,10 @@ function authorizeCron(request: Request): boolean {
   if (!secret) return false
   const auth = request.headers.get('authorization')
   const bearer = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : null
-  if (bearer && bearer === secret) return true
+  if (secretsMatch(secret, bearer)) return true
   if (process.env.NODE_ENV !== 'production') {
     const q = new URL(request.url).searchParams.get('secret')
-    if (q && q === secret) return true
+    if (secretsMatch(secret, q)) return true
   }
   return false
 }
