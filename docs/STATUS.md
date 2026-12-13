@@ -148,3 +148,41 @@ mobile throttling: 150 ms RTT, 1.6 Mbps, 4x CPU; 7 alternating runs each, median
 - Whether `CRON_SCHEDULER_LIVE`, `DRAFT_TICK_CRON_ENABLED`, `SG_PROVIDER_INGEST_ENABLED` and the Big Brother capability are on in production.
 - Last successful run per cron route (the plan's Phase 0 step 1).
 - Whether each importer passes against a real league (needs committed fixtures first — Sleeper, MFL and Yahoo have none).
+
+## 7. Phase 1: player ID match rate (measured 2026-12-12)
+
+**Measured on production, read-only**, with `npm run report:player-id-match-rate` (`scripts/report-player-id-match-rate.ts`).
+The connection is put into `default_transaction_read_only` and the server must refuse a write before
+anything is read. It uses the app's own matcher, `resolveRosterPlayerIdentities`, which covers imported and native
+(`platform: 'manual'`) leagues. A run with any failed query prints
+no rate, because those matchers turn a failed query into "no match".
+
+**Gate: 99% or more of rostered players match a canonical ID. Overall 99.7% (382,190 of 383,405 slots)**,
+but Sleeper NFL is 93% of all slots, so the overall figure hides the weak platforms:
+
+| Platform · sport | Leagues | Slots | Matched | Rate | What the misses are |
+|---|---:|---:|---:|---:|---|
+| Sleeper NFL | 1,019 | 355,609 | 355,607 | 100.0% | 2 ids |
+| Sleeper NBA | 17 | 4,489 | 4,489 | 100.0% | — |
+| Fantrax NCAAB | 3 | 8,579 | 7,986 | **93.1%** | 309 Fantrax ids not linked |
+| Fantrax NCAAF | 3 | 6,717 | 6,551 | 97.5% | 152 Fantrax ids not linked |
+| ESPN NFL | 14 | 2,466 | 2,267 | **91.9%** | 199 slots are team defenses (negative ids, e.g. `-16026`), named but not linked |
+| Fantrax NFL | 2 | 1,786 | 1,784 | 99.9% | 2 ids |
+| Fantrax NBA | 3 | 1,026 | 974 | 94.9% | 52 Fantrax ids not linked |
+| Native (all sports) | 35 | 2,210 | 2,198 | 99.5% | 12 NFL team defenses (`CIN`, `nfl:def:ARI`) |
+| Fleaflicker NFL | 1 | 261 | 225 | **86.2%** | 36 Fleaflicker ids not linked |
+| Yahoo NFL | 1 | 153 | 0 | **0%** | pasted import: ids are `yahoo-paste:name\|pos\|team`; no Yahoo column exists |
+| Fantrax NHL | 1 | 109 | 109 | 100.0% | — |
+| Fantrax MLB | 1 | 0 | — | — | **36 rosters unreadable**: `rosterPlayerIds` cannot read this playerData shape |
+
+Not counted as players: 1,757 Sleeper empty-slot markers (id `0`).
+
+Found while measuring:
+- **No canonical team-defense id.** ESPN and native NFL defenses miss on every platform that is not Sleeper.
+- ✔ **Fixed 2026-12-12: Chimmy could not name players in native leagues.** `RosterContextProvider` (and
+  Chimmy's injury, start/sit and portfolio tools, player cards, draft HQ) go through
+  `resolveRosterPlayerIdentities`, which had no `manual` branch: it matched 0 of 2,210 native slots while the
+  trade screen named them through `resolveNativeRosterPlayers`. It now delegates native leagues to that
+  resolver; re-measured on production, 2,198 of 2,210 (the 12 misses are team defenses).
+- **No League Tycoon importer** exists, so there are no League Tycoon ids to map.
+- **No review queue** records an id that fails to match.
