@@ -354,7 +354,7 @@ useEffect(() => {
 **Code References:**
 - [lib/zombie/zombieRules.ts](lib/zombie/zombieRules.ts)
 - [lib/zombie/ZombieLeagueConfig.ts](lib/zombie/ZombieLeagueConfig.ts)
-- [prisma/seed/zombieRulesTemplates.ts](prisma/seed/zombieRulesTemplates.ts)
+- `prisma/seed/zombieRulesTemplates.ts` — deleted 2026-12-12: never called, and stale in every sport. The live numbers are [lib/zombie/sportRulesConfig.ts](lib/zombie/sportRulesConfig.ts).
 
 **Commissioner Access:**
 - [app/zombie/components/commissioner/ZombieSetupPanel.tsx](app/zombie/components/commissioner/ZombieSetupPanel.tsx)
