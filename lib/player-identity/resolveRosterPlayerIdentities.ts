@@ -5,6 +5,7 @@ import { resolveSleeperRosterPlayers } from './resolveSleeperRosterPlayers'
 import { crosswalkToSleeperIds } from '@/lib/core-app/rosterIdCrosswalk'
 import { lookupProviderIdentityNames } from '@/lib/core-app/providerIdentityNames'
 import { resolveNativeRosterPlayers } from './resolveNativeRosterPlayers'
+import { queueUnmatchedPlayerIds } from './playerIdReviewQueue'
 
 /**
  * A roster id → who it is, for ANY platform.
@@ -188,6 +189,39 @@ export async function resolveFantraxIdentities(
  * caller.
  */
 export async function resolveRosterPlayerIdentities(
+  platform: string | null | undefined,
+  sport: string | null | undefined,
+  rawIds: readonly unknown[],
+): Promise<Map<string, RosterPlayerIdentity>> {
+  const out = await resolveIdentities(platform, sport, rawIds)
+
+  /*
+   * Build plan Phase 1: an id that matched no player record goes to the review queue, so the gaps
+   * are visible somewhere other than a bare id on someone's roster. Not awaited, and it never throws:
+   * a roster read must not wait on, or fail because of, bookkeeping.
+   */
+  const misses = cleanIds(rawIds)
+    .filter((id) => !isRegistryMatch(out.get(id)))
+    .map((id) => ({ id, name: out.get(id)?.name ?? null }))
+  if (misses.length > 0) {
+    const provider = String(platform ?? '').trim().toLowerCase()
+    void Promise.resolve()
+      .then(() => queueUnmatchedPlayerIds(provider, normalizeIdentitySport(sport), misses))
+      .catch(() => undefined)
+  }
+  return out
+}
+
+/**
+ * Whether a result came from a player record, as opposed to the name-only fallback (a provider's
+ * own name with nothing behind it). The build plan's match rate counts only these, and so does the
+ * review queue. `scripts/report-player-id-match-rate.ts` uses this same test.
+ */
+export function isRegistryMatch(hit: RosterPlayerIdentity | null | undefined): boolean {
+  return Boolean(hit && (hit.position || hit.team || hit.imageUrl || hit.sleeperId || hit.rollingInsightsId || hit.cfbdId))
+}
+
+async function resolveIdentities(
   platform: string | null | undefined,
   sport: string | null | undefined,
   rawIds: readonly unknown[],
