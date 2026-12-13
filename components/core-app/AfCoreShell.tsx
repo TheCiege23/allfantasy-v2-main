@@ -3453,14 +3453,14 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 <input
                   className="af-tool-filter"
                   type="search"
-                  aria-label={language === 'es' ? 'Filtrar herramientas' : 'Filter tools'}
-                  placeholder={language === 'es' ? 'Buscar herramienta' : 'Find a tool'}
+                  aria-label={msg.filterTools}
+                  placeholder={msg.findTool}
                   value={toolFilter}
                   onChange={(e) => setToolFilter(e.target.value)}
                 />
               )}
               {toolTerm && !toolSections.length && (
-                <p role="status">{language === 'es' ? 'No hay coincidencias' : 'No matching tools'}</p>
+                <p role="status">{msg.noMatchingTools}</p>
               )}
               {toolSections.map((section) => (
                 <div className="af-mobile-more-group" key={section.id}>

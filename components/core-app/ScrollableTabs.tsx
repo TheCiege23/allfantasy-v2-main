@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { createCommandPort, createDOMDriver, createDomainRuntime, createEngine, createRafScheduler, expAnimator } from '@openuji/scrollcraft'
-import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { coreShellMessages } from '@/lib/core-app/messages/coreShell'
 import './af-scrollable-tabs.css'
 
 /** Keep touch, wheel and focus scrolling native. Scrollcraft handles only explicit arrow requests. */
 export function ScrollableTabs({ children }: { children: ReactElement }) {
-  const { language } = useOptionalLanguage()
-  const es = language === 'es'
+  const labels = useMessages(coreShellMessages)
   const strip = useRef<HTMLDivElement>(null)
   const move = useRef<(direction: number) => void>(() => {})
   const [edges, setEdges] = useState({ before: false, after: false })
@@ -71,8 +71,8 @@ export function ScrollableTabs({ children }: { children: ReactElement }) {
   return (
     <div className="af-scroll-tabs" ref={strip} data-overflow={edges.after || edges.before || undefined}>
       {children}
-      <button disabled={!edges.before} className="af-strip-before" type="button" aria-label={es ? 'Ver anteriores' : 'Show previous tabs'} onClick={() => move.current(-1)}>‹</button>
-      <button disabled={!edges.after} className="af-strip-after" type="button" aria-label={es ? 'Ver siguientes' : 'Show next tabs'} onClick={() => move.current(1)}>›</button>
+      <button disabled={!edges.before} className="af-strip-before" type="button" aria-label={labels.previousTabs} onClick={() => move.current(-1)}>‹</button>
+      <button disabled={!edges.after} className="af-strip-after" type="button" aria-label={labels.nextTabs} onClick={() => move.current(1)}>›</button>
     </div>
   )
 }

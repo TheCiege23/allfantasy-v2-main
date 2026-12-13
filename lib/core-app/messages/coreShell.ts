@@ -10,6 +10,13 @@ import { ageText } from '@/lib/core-app/shellCopy'
  */
 export const coreShellMessages = defineMessages({
   en: {
+    filterTools: 'Filter tools',
+    findTool: 'Find a tool',
+    noMatchingTools: 'No matching tools',
+    rememberDismissal: 'Don’t show again',
+    closeInfo: 'Close',
+    previousTabs: 'Show previous tabs',
+    nextTabs: 'Show next tabs',
     // TopSearch
     searchPlaceholder: 'Search players or leagues',
     searchAria: 'Search any player or league',
@@ -84,6 +91,13 @@ export const coreShellMessages = defineMessages({
     closeMenu: 'Close more menu',
   },
   es: {
+    filterTools: 'Filtrar herramientas',
+    findTool: 'Buscar herramienta',
+    noMatchingTools: 'No hay coincidencias',
+    rememberDismissal: 'No volver a mostrar',
+    closeInfo: 'Cerrar',
+    previousTabs: 'Ver anteriores',
+    nextTabs: 'Ver siguientes',
     searchPlaceholder: 'Busca jugadores o ligas',
     searchAria: 'Busca cualquier jugador o liga',
     searchResultsAria: 'Resultados de jugadores y ligas',

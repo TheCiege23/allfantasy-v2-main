@@ -1,15 +1,16 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { coreShellMessages } from '@/lib/core-app/messages/coreShell'
 import './af-optional-info.css'
 
 export function RememberDismissal({ checked, change }: { checked: boolean; change: (next: boolean) => void }) {
-  const { language } = useOptionalLanguage()
+  const labels = useMessages(coreShellMessages)
   return (
     <label className="af-remember-dismiss">
       <input type="checkbox" checked={checked} onChange={(e) => change(e.target.checked)} />
-      {language === 'es' ? 'No volver a mostrar' : 'Don’t show again'}
+      {labels.rememberDismissal}
     </label>
   )
 }
@@ -20,7 +21,7 @@ export function OptionalInfo({ storageKey, children, fallback = null }: {
   children: ReactNode
   fallback?: ReactNode
 }) {
-  const { language } = useOptionalLanguage()
+  const labels = useMessages(coreShellMessages)
   const [remember, setRemember] = useState(false)
   const [hiddenKey, setHiddenKey] = useState<string | null>(null)
   useEffect(() => {
@@ -42,7 +43,7 @@ export function OptionalInfo({ storageKey, children, fallback = null }: {
       <div className="af-info-options">
         <RememberDismissal checked={remember} change={setRemember} />
         <button type="button" onClick={close}>
-          {language === 'es' ? 'Cerrar' : 'Close'} <span aria-hidden>×</span>
+          {labels.closeInfo} <span aria-hidden>×</span>
         </button>
       </div>
     </div>

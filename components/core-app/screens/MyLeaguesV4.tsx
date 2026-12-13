@@ -318,9 +318,7 @@ export function MyLeaguesV4({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={language === 'es'
-              ? (showHistory ? 'Ligas y temporadas anteriores' : 'Liga, deporte o plataforma')
-              : (showHistory ? `Search ${counts.all} leagues and past seasons` : 'League, sport or platform')}
+            placeholder={showHistory ? g.historySearch(counts.all) : g.leagueSearch}
             aria-label={copy('Search leagues')}
             className="af-ml-search-input"
           />
@@ -333,7 +331,7 @@ export function MyLeaguesV4({
             {copy('All leagues')}
           </button>
           <button type="button" aria-pressed={chip === 'commissioner'} onClick={() => setChip('commissioner')}>
-            {language === 'es' ? 'Ligas que administro' : 'Leagues I run'}
+            {g.leaguesIRun}
           </button>
         </div>
       )}
