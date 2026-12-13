@@ -52,7 +52,8 @@ type ZombieSportConfig = {
   weeklySchedule: string
   challengeFrequency: string
   edgeCases: string[]
-  seasonLength: number
+  // No season length here: a Zombie season is getZombieSeasonSchedule(sport).totalWeeks (lib/zombie/zombieSeasonSchedule.ts).
+  // A hand-kept `seasonLength` sat here until 2026-12-13 and was 1-5 weeks short in five sports.
   defaultTeamCount: number
   resolutionDay: string
   ambushDeadline: string
@@ -95,7 +96,6 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
       'Bye weeks reduce active starters — bench management critical for Survivors',
       'Regular-season head-to-head only. Zombie leagues have no playoffs.',
     ],
-    seasonLength: 17,
     defaultTeamCount: 20,
     resolutionDay: 'Tuesday',
     ambushDeadline: 'Before an affected team’s first starter begins',
@@ -152,7 +152,6 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
       'Trade deadline: player movement can disrupt roster composition',
       'Daily lineup management is critical — missed starts cost points',
     ],
-    seasonLength: 23,
     defaultTeamCount: 14,
     resolutionDay: 'Monday',
     ambushDeadline: 'Tuesday 11:59pm ET',
@@ -194,7 +193,6 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
       'Daily pitcher streaming is key — SP usage limits may apply',
       'All-Star break creates a scoring gap week',
     ],
-    seasonLength: 23,
     defaultTeamCount: 12,
     resolutionDay: 'Monday',
     ambushDeadline: 'Tuesday 11:59pm ET',
@@ -236,7 +234,6 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
       'Condensed schedule periods increase daily slate sizes',
       'Trade deadline can significantly shift roster value',
     ],
-    seasonLength: 23,
     defaultTeamCount: 12,
     resolutionDay: 'Monday',
     ambushDeadline: 'Tuesday 11:59pm ET',
@@ -278,7 +275,6 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
       'Bowl games can extend the season beyond the regular fantasy playoffs',
       'Transfer portal activity between seasons can shift roster values dramatically',
     ],
-    seasonLength: 14,
     defaultTeamCount: 12,
     resolutionDay: 'Sunday',
     ambushDeadline: 'Monday 11:59pm ET',
@@ -319,7 +315,6 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
       'Mid-major players can be high-ceiling sleepers',
       'Season ends abruptly for eliminated tournament teams',
     ],
-    seasonLength: 18,
     defaultTeamCount: 10,
     resolutionDay: 'Monday',
     ambushDeadline: 'Tuesday 11:59pm ET',
@@ -361,7 +356,6 @@ export const ZOMBIE_SPORT_CONFIGS: Record<string, ZombieSportConfig> = {
       'Double gameweeks: some teams play twice — massive scoring potential',
       'Blank gameweeks: some teams don\'t play — bench depth critical',
     ],
-    seasonLength: 38,
     defaultTeamCount: 12,
     resolutionDay: 'Tuesday',
     ambushDeadline: 'Wednesday 11:59pm ET',

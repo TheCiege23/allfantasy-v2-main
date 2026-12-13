@@ -54,7 +54,6 @@ describe('Zombie League Comprehensive Test Suite', () => {
             maulingThreshold: expect.any(Number),
             weaponThresholds: expect.any(Array),
             serumAwards: expect.any(Array),
-            seasonLength: expect.any(Number),
           })
         })
 
