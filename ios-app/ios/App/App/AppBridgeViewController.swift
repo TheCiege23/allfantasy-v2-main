@@ -12,6 +12,8 @@ class AppBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(CareerWidgetPlugin())
+        // Apple's rating sheet at a good moment; the page decides when (AppReviewPlugin.swift).
+        bridge?.registerPluginInstance(AppReviewPlugin())
         if let webView = bridge?.webView {
             let appleIAP = AppleIAPHandler(webView: webView) { [weak self] in
                 self?.view.window?.windowScene

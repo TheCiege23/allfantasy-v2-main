@@ -418,6 +418,23 @@ not a recurring job. Re-check with:
 - **Not started:** 7.4 dependency updates and the xlsx replacement; 7.5 HSTS preload and the nonce
   CSP, both waiting on approval.
 
+### §6 In-app ratings
+
+- **iOS (in PR):** a new app plugin, `AppReview` (`ios-app/ios/App/App/AppReviewPlugin.swift`, registered beside
+  `CareerWidgetPlugin`), shows Apple's own rating sheet. The page decides when
+  (`lib/platform/appReviewPrompt.ts`):
+  - after a trade the manager accepted goes through, or when a finished draft's summary loads;
+  - at most once every 60 days per device, never in the first 3 days on a new install;
+  - never in a visit where something crashed (the error boundary and uncaught errors mark the visit).
+  - Apple adds its own cap (three a year) and may show nothing.
+- **Needs a new App Store build.** The Swift was written on Windows and has NOT been compiled; build it in
+  Xcode before submitting. Until that build ships, the page's request is refused by the old app and quietly
+  ignored (it does not use up the 60 days).
+- **Android: not done, and cannot be from the website.** The Play Store app is a Trusted Web Activity
+  (`docs/play-store/twa-manifest.json`): the page has no bridge to native code, and Google's in-app review
+  API is native-only. It needs a native Android wrapper (or a TWA with a custom native activity) — a
+  decision for you, not a code change here.
+
 ### §3 Performance, first pass (2026-12-12, in PR)
 
 - **3.7 Images:** `images.minimumCacheTTL` is 30 days (it was Next's 60 s default, so sharp

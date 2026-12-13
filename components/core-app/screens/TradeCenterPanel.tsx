@@ -34,6 +34,7 @@ import { adviceRecordMessages } from '@/lib/core-app/messages/adviceRecord'
 import { EvidenceLine } from '@/components/core-app/primitives'
 import { letterRecordApplies, tradeLetterRecord, tradeOutcomeRecordFor } from '@/lib/chimmy-outcomes/engineRecord'
 import { useAdviceRecord } from '@/components/core-app/useAdviceRecord'
+import { maybeAskForAppReview } from '@/lib/platform/appReviewPrompt'
 
 type PanelAsset = Pick<LeagueTradeAsset, 'id' | 'label' | 'sublabel' | 'headshotUrl'> & { pick?: LeagueTradeAsset['pick']; idol?: boolean }
 
@@ -267,6 +268,9 @@ export function TradeCenterPanel(props: {
         setActionError({ tradeId, message: j.error || m.actionFailed })
         return
       }
+      // A trade the manager accepted went through: a good moment for the App Store rating ask
+      // (iOS app only, at most every 60 days, never after an error: lib/platform/appReviewPrompt).
+      if (action === 'accept') void maybeAskForAppReview('trade_accepted')
       refresh()
     } catch {
       setActionError({ tradeId, message: m.actionFailed })
