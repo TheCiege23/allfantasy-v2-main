@@ -6,6 +6,7 @@ import { normalizeToSupportedSport } from '@/lib/sport-scope'
 
 import { normalizeLeagueScoring } from '@/lib/league-context-engine/normalizeScoring'
 import { resolveMatchupPeriod } from '@/lib/league-context-engine/resolvePeriod'
+import { rulesVersion } from '@/lib/core/data/importSnapshot'
 import { normalizeBestBallSettings } from '@/lib/bestball/rules'
 import { isDailyBestBallLeague } from '@/lib/bestball/scoringPeriod'
 import { bestBallLineupSetsItself } from '@/lib/bestball/bestBallLeagueState'
@@ -257,5 +258,13 @@ export async function resolveNormalizedLeagueContext(
     timezone: league.timezone,
   }
 
+  ctx.teamCount = league.leagueSize ?? null
+  ctx.rulesVersion = rulesVersion({
+    sport: ctx.sport, season: ctx.season, teamCount: ctx.teamCount, leagueType: ctx.leagueType,
+    variant: ctx.leagueVariant, flags, roster: ctx.roster, lineupBehavior, salaryCap,
+    scoring: { model: scoring.scoringModel, rules: scoring.pointsByStat, labels: scoring.labels,
+      details: settings?.scoringSettings, modifiers: scoring.rawSources.categoryOrModifierPayload },
+    waiver: ctx.waiver, trade: ctx.trade, playoff: ctx.playoff,
+  })
   return { ok: true, context: ctx }
 }

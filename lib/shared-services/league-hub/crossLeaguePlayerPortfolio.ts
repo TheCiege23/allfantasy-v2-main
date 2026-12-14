@@ -450,7 +450,7 @@ export async function assembleCrossLeaguePlayerPortfolio(args: {
 
   allRows.forEach((row, i) => {
     const resolution = resolutions[i]
-    const canonicalPlayerId = resolution?.player?.canonicalPlayerId ?? `unresolved:${row.provider}:${row.playerId}`
+    const canonicalPlayerId = resolution?.player?.canonicalPlayerId ?? `unresolved:${row.sport}:${row.provider}:${row.playerId}`
     const existing = byCanonicalId.get(canonicalPlayerId)
     if (existing) {
       existing.rows.push(row)

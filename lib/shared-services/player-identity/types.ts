@@ -18,6 +18,7 @@ export interface ProviderPlayerRef {
   nameHint?: string | null
   positionHint?: string | null
   teamHint?: string | null
+  birthDateHint?: string | null
   sport?: string
 }
 

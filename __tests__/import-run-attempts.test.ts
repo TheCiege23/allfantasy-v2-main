@@ -134,6 +134,14 @@ describe('failing soft — an audit row must never fail an import', () => {
 })
 
 describe('finishImportAttempt — closing the row', () => {
+  it('archives the source snapshot in the successful attempt, never the next attempt', async () => {
+    const summary = { dataSnapshot: { leagueId: 'A', rulesVersion: 'rules' } }
+    await finishImportAttempt('attempt-1', { status: 'completed', summary })
+    expect(update.mock.calls[0][0]).toMatchObject({
+      where: { id: 'attempt-1' }, data: { status: 'completed', canonicalSummary: summary },
+    })
+  })
+
   it('records success', async () => {
     await finishImportAttempt('attempt-1', { status: 'completed' })
     const arg = update.mock.calls[0][0]
@@ -183,7 +191,7 @@ describe('the service actually calls this on both paths', () => {
   it('closes it on success AND failure, on both paths', () => {
     const calls = codeOnly.match(/finishImportAttempt\(attemptId/g) ?? []
     expect(calls.length).toBe(4)
-    expect((codeOnly.match(/status: 'completed' \}\)/g) ?? []).length).toBe(2)
+    expect((codeOnly.match(/finishImportAttempt\(attemptId, \{ status: 'completed'(?:, \.\.\.\(summary \? \{ summary \} : \{\}\))? \}\)/g) ?? []).length).toBe(2)
     expect((codeOnly.match(/status: 'failed', error: msg \}\)/g) ?? []).length).toBe(2)
   })
 })

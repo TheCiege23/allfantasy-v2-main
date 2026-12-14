@@ -85,7 +85,7 @@ export async function startImportAttempt(
  */
 export async function finishImportAttempt(
   attemptId: string | null | undefined,
-  outcome: { status: 'completed' | 'failed'; error?: string | null },
+  outcome: { status: 'completed' | 'failed'; error?: string | null; summary?: unknown },
 ): Promise<void> {
   if (!attemptId) return
   await prisma.importRunAttempt
@@ -93,6 +93,7 @@ export async function finishImportAttempt(
       where: { id: attemptId },
       data: {
         status: outcome.status,
+        ...(outcome.summary ? { canonicalSummary: outcome.summary as Prisma.InputJsonValue } : {}),
         error: outcome.error ?? null,
         completedAt: new Date(),
       },

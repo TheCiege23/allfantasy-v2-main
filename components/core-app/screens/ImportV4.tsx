@@ -3486,6 +3486,7 @@ export function ImportV4({
           ) : null}
           {phase.review && !phase.importBlockedReason && !previewImportState(provider, phase).espnMember ? (
             <ImportLeagueTypePicker
+              review={phase.review}
               detectedId={phase.review.league.leagueType}
               detectedLabel={phase.review.league.leagueTypeLabel}
               value={leagueTypeChoice}

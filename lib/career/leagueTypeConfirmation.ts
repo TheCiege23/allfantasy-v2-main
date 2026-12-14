@@ -217,7 +217,7 @@ export async function confirmLeagueType(input: {
   try {
     const existing = await prisma.league.findUnique({
       where: { id: input.leagueId },
-      select: { settings: true, platform: true, leagueType: true, leagueVariant: true, isDynasty: true, guillotineMode: true, survivorMode: true, bestBallMode: true },
+      select: { season: true, settings: true, platform: true, leagueType: true, leagueVariant: true, isDynasty: true, guillotineMode: true, survivorMode: true, bestBallMode: true },
     })
     const nextType = leagueTypeColumnFor(input.type, baseFormat)
     const native = existing?.platform != null && isNativePlatform(existing.platform)
@@ -242,7 +242,14 @@ export async function confirmLeagueType(input: {
      */
     await prisma.league.update({
       where: { id: input.leagueId },
-      data: { ...runtime, settings: merged as never, leagueType: nextType },
+      data: {
+        ...runtime, settings: merged as never, leagueType: nextType,
+        auditLogs: { create: {
+          actionType: 'league_type_confirmed', entityType: 'league', userId: input.userId,
+          beforeState: { type: existing?.leagueType ?? null },
+          afterState: { type: input.type, column: nextType, season: existing?.season ?? null },
+        } },
+      },
     })
   } catch {
     return { ok: false, reason: 'write-failed' }

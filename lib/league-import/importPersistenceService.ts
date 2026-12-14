@@ -160,6 +160,18 @@ async function createImportRun(data: {
   }
 }
 
+async function snapshotForAttempt(
+  leagueId: string, input: { normalized: NormalizedImportResult; canonical: CanonicalImportBundle },
+) {
+  try {
+    const { captureImport } = await import('@/lib/core/data/archive')
+    return await captureImport(leagueId, input.normalized, input.canonical)
+  } catch {
+    console.warn('[import] Replay snapshot unavailable', input.normalized.source?.source_provider)
+    return undefined
+  }
+}
+
 export async function persistImportWithCanonicalAudit(input: {
   userId: string
   provider: ImportProvider
@@ -332,7 +344,12 @@ export async function persistImportWithCanonicalAudit(input: {
      * entire point — after this, "succeeded on the third try" and "succeeded first
      * time" stop looking identical.
      */
-    await finishImportAttempt(attemptId, { status: 'completed' })
+    // Archive the successfully applied import only. Joining another account's league
+    // does not give the importer ownership of that league's history.
+    const summary = attemptId && !persisted.joinedExisting
+      ? await snapshotForAttempt(persisted.league.id, input)
+      : undefined
+    await finishImportAttempt(attemptId, { status: 'completed', ...(summary ? { summary } : {}) })
 
     /*
      * ⚠ `persisted.incompleteSteps` JOINS THE WARNINGS THAT ALREADY PERSIST HERE, rather than
@@ -625,7 +642,8 @@ export async function recordCanonicalImportAuditForExistingLeague(input: {
         completedAt: new Date(),
       },
     })
-    await finishImportAttempt(attemptId, { status: 'completed' })
+    const summary = attemptId ? await snapshotForAttempt(input.leagueId, input) : undefined
+    await finishImportAttempt(attemptId, { status: 'completed', ...(summary ? { summary } : {}) })
 
     return { runId: run.id }
   } catch (e) {

@@ -139,6 +139,9 @@ export type MatchupPeriodContext = {
  */
 export type NormalizedLeagueContext = {
   schemaVersion: 1
+  /** Absent on older hand-built fixtures. The server resolver supplies both. */
+  rulesVersion?: string
+  teamCount?: number | null
   leagueId: string
   userId: string
   team: NormalizedUserTeamContext | null

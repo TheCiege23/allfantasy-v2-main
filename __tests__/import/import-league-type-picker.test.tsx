@@ -7,6 +7,17 @@ import { ImportLeagueTypePicker, IMPORT_LEAGUE_TYPE_OPTIONS } from '@/components
 afterEach(cleanup)
 
 describe('ImportLeagueTypePicker', () => {
+  it('shows the current correction with the detected scoring and team counts', () => {
+    const review = {
+      league: { declaredTeamCount: 12, importedTeamCount: 12 },
+      scoring: [{ label: 'Superflex', value: 'Yes' }, { label: 'Points per catch', value: 'Half PPR (0.5 points per catch)' }],
+      schedule: [{ label: 'Playoff teams', value: '6' }],
+    }
+    render(<ImportLeagueTypePicker detectedId="redraft" detectedLabel="Redraft" value="dynasty"
+      onChange={vi.fn()} review={review as React.ComponentProps<typeof ImportLeagueTypePicker>['review']} />)
+    expect(screen.getByTestId('import-rule-summary').textContent).toBe('12 teams · Superflex · Half PPR · Dynasty · 6 playoff teams')
+  })
+
   it('starts on the detected type and sends nothing until the commissioner picks', () => {
     const onChange = vi.fn()
     render(<ImportLeagueTypePicker detectedId="dynasty" detectedLabel="Dynasty" value={null} onChange={onChange} />)

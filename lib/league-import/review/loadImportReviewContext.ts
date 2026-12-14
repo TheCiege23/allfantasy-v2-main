@@ -12,8 +12,6 @@ import { resolvePlayers } from '@/lib/shared-services/player-identity/PlayerIden
 import type { ImportProvider } from '@/lib/league-import/types'
 import type { ImportReviewPreviewInput, PreviousImportSnapshot } from './types'
 
-/** Name fallback runs one query per player; past this many it costs more than it is worth. */
-const MAX_NAME_FALLBACK = 80
 const PLAYER_MATCH_BUDGET_MS = 6_000
 const SNAPSHOT_BUDGET_MS = 4_000
 
@@ -33,34 +31,12 @@ export async function matchImportedPlayers(input: {
   if (ids.length === 0) return {}
 
   const work = (async () => {
-    // Pass 1: id-only. Batched by the resolver into one query per provider column.
-    const direct = await resolvePlayers(
-      ids.map((sourceId) => ({ provider: input.provider, sourceId, sport: input.sport })),
-    )
-    const out: Record<string, boolean> = {}
-    const misses: string[] = []
-    direct.forEach((r, i) => {
-      out[ids[i]] = Boolean(r?.player)
-      if (!r?.player) misses.push(ids[i])
-    })
-    // Pass 2: name fallback for the misses, bounded. Yahoo has no id column at all, so for a
-    // Yahoo league this is the whole match.
-    const named = misses.slice(0, MAX_NAME_FALLBACK).filter((id) => input.preview.playerMap[id]?.name)
-    if (named.length > 0) {
-      const byName = await resolvePlayers(
-        named.map((id) => ({
-          provider: input.provider,
-          nameHint: input.preview.playerMap[id]?.name,
-          positionHint: input.preview.playerMap[id]?.position,
-          teamHint: input.preview.playerMap[id]?.team,
-          sport: input.sport,
-        })),
-      )
-      byName.forEach((r, i) => {
-        if (r?.player) out[named[i]] = true
-      })
-    }
-    return out
+    const results = await resolvePlayers(ids.map(sourceId => {
+      const hints = input.preview.playerMap[sourceId]
+      return { provider: input.provider, sourceId, sport: input.sport,
+        nameHint: hints?.name, positionHint: hints?.position, teamHint: hints?.team }
+    }))
+    return Object.fromEntries(ids.map((id, i) => [id, Boolean(results[i]?.player)]))
   })()
 
   try {
