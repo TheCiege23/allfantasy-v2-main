@@ -1,0 +1,168 @@
+.af-core .af-nav-scroll .af-journey-primary {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+}
+.af-core .af-journey-primary .af-journey-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  min-width: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text2);
+  text-decoration: none;
+  cursor: pointer;
+}
+.af-core .af-journey-primary .af-journey-link.is-current,
+.af-core .af-area-links a[aria-current],
+.af-core .af-areas-row > [aria-current] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.af-core.af-shell[data-journey='true'] .af-tabbar.af-journey-primary {
+  grid-template-columns: repeat(5,minmax(0,1fr));
+}
+.af-core.af-shell .af-tabbar.af-journey-primary .af-journey-link {
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 0;
+  font-size: 12px;
+  line-height: 1.2;
+}
+@media (max-width: 1150px) {
+  .af-core .af-nav-scroll .af-journey-link {
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    padding: 8px 0;
+    font-size: 13px;
+  }
+}
+.af-core[data-journey] .af-mobile-more button.af-mobile-more-link {
+  border: 0;
+  width: 100%;
+  background: transparent;
+  color: var(--text2);
+  text-align: left;
+  cursor: pointer;
+}
+.af-core[data-journey] .af-mobile-more-list .af-tool-filter { margin-bottom: 14px; }
+.af-core[data-journey] .af-mobile-more-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (min-width: 901px) {
+  .af-core[data-journey] .af-mobile-more-group:has([data-testid='af-more-leagues']) { display: none; }
+  .af-core[data-journey] .af-mobile-more-group:first-child { margin-bottom: 12px; }
+  .af-core[data-journey] .af-mobile-more-list .af-tool-filter { margin-top: 12px; }
+  .af-core[data-journey] .af-mobile-more .af-mobile-more-add {
+    background: var(--accent-soft);
+    color: var(--accent);
+    margin-inline: 3px;
+  }
+  .af-core[data-journey] .af-mobile-more {
+    left: 50%;
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    transform: translate(-50%,-50%);
+    width: min(92vw, 600px);
+    max-height: 82dvh;
+  }
+  .af-core[data-journey] .af-mobile-more-group {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .af-core[data-journey] .af-mobile-more-group > .af-label { grid-column: 1 / -1; }
+}
+#af-review-screen, #af-review-offers, #af-mt-starters { scroll-margin-top: 96px; }
+.af-core .af-areas,
+.af-core .af-review {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  margin-bottom: 14px;
+  min-width: 0;
+  color: var(--text);
+}
+.af-core .af-areas-row {
+  display: grid;
+  grid-auto-columns: minmax(0,1fr);
+  grid-auto-flow: column;
+  padding: 4px;
+}
+.af-core .af-areas-row > *,
+.af-core .af-area-links a,
+.af-core .af-review :is(a,button,summary) {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text2);
+  text-decoration: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  border: 0;
+  background: transparent;
+  border-radius: 11px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+.af-core .af-areas-row > [aria-expanded='true'] { box-shadow: inset 0 -2px var(--accent); }
+.af-core .af-area-dot { background: var(--accent); border-radius: 50%; width: 5px; height: 5px; margin-left: 4px; }
+.af-core .af-area-links, .af-core .af-review-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  padding: 6px;
+  border-top: 1px solid var(--line);
+}
+.af-core .af-area-links a { gap: 7px; padding: 0 10px; }
+.af-core .af-review {
+  border-color: var(--accent-line);
+  background: linear-gradient(110deg,var(--accent-soft),transparent 75%),var(--surface);
+  padding: 0 16px;
+  overflow-wrap: anywhere;
+}
+.af-core .af-review-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 0;
+}
+.af-core .af-review strong { font-size: 16px; line-height: 1.35; }
+.af-core .af-review p { margin: 4px 0 0; color: var(--text2); font-size: 14px; line-height: 1.45; }
+.af-core .af-review-progress { display: block; color: var(--accent); font-size: 13px; font-weight: 650; margin-bottom: 4px; }
+.af-core .af-review .af-review-go {
+  flex: none;
+  background: var(--accent);
+  color: var(--accent-ink,#09121e);
+  padding: 6px 15px;
+  text-align: center;
+}
+.af-core .af-review-tools { padding: 2px 0; }
+.af-core .af-review details { border-top: 1px solid var(--line); }
+.af-core .af-review summary { display: list-item; line-height: 44px; }
+.af-core .af-review details a { display: flex; justify-content: start; color: var(--accent); }
+.af-core :is(.af-journey-primary,.af-areas,.af-review) :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover:hover) {
+  .af-core :is(.af-journey-primary,.af-areas,.af-review,.af-mobile-more) :is(a,button,summary):hover {
+    background: var(--surface2);
+    color: var(--accent);
+  }
+}
+@media (max-width: 560px) {
+  .af-core .af-areas-row > * { padding: 0; font-size: 13px; }
+  .af-core .af-review { padding: 0 12px; }
+  .af-core .af-review-row { align-items: stretch; flex-direction: column; padding: 12px 0; }
+}

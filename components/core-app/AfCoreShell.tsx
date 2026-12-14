@@ -107,6 +107,10 @@ import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-core-shell.css'
 import './af-league-detail.css'
 import './af-core-toolbar.css'
+import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
+import { JourneyPrimary, LeagueAreas } from './JourneyNav'
+import { DecisionJourney } from './DecisionJourney'
+import './af-journey.css'
 import '@/components/league/native/redraft-identity.css'
 import '@/components/core-app/af-core-redraft.css'
 import '@/components/core-app/af-core-dynasty.css'
@@ -376,6 +380,8 @@ function urgencyBadge(count: number | null | undefined): NavItem['badge'] {
 type NavSection = { id: string; heading: string | null; items: NavItem[] }
 
 type AfCoreShellProps = {
+  /** The signed-in Core workspace supplies this. Embedded tournament shells have their own navigation. */
+  journeyViewerId?: string
   nativeLeague?: boolean
   /**
    * The redraft identity's sport theme for a native redraft `?league=` (lib/core-app/coreShellRedraftIdentity.ts).
@@ -1482,11 +1488,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * is only opened from that bar, so nothing here becomes unreachable. A group left empty is dropped.
    */
   const moreSections = useMemo(() => {
-    const onBar = new Set(mobileItems.map((i) => i.key))
+    const onBar = props.journeyViewerId
+      ? new Set(['home', 'my-leagues', 'players'])
+      : new Set(mobileItems.map((i) => i.key))
     return sections
       .map((section) => ({ ...section, items: section.items.filter((item) => !onBar.has(item.key)) }))
       .filter((section) => section.items.length > 0)
-  }, [sections, mobileItems])
+  }, [sections, mobileItems, props.journeyViewerId])
   const { leagues, syncAge, syncEligibleCount, plan, weekLabel, active, children, comms } = props
   /*
    * The nav entry to light for this screen. Portfolio has no entry of its own since 2026-11-12; it
@@ -1653,13 +1661,19 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const toolSections = toolTerm ? moreSections.map((section) => ({
     ...section,
     items: section.items.filter((item) => copy(item.label).toLocaleLowerCase().includes(toolTerm)),
-  })).filter((section) => section.items.length) : moreSections
+  })).filter((section) => section.items.length) : props.journeyViewerId && props.selectedLeagueId
+    ? moreSections.filter(section => !LEAGUE_SCOPED_SECTIONS.has(section.id))
+    : moreSections
   /* League-first reuses the More sheet (and its focus handling) for two menus: Me and Play. */
   const [mobileSheet, setMobileSheet] = useState<'me' | 'play'>('me')
   /* League-first phones fold the full-width search into an icon; this opens it. */
   const [lfSearchOpen, setLfSearchOpen] = useState(false)
   const mobileMoreRef = useRef<HTMLElement | null>(null)
   const mobileMoreButtonRef = useRef<HTMLButtonElement | null>(null)
+  const journeyNav = {
+    active: navActive, sections, inLeague: Boolean(props.selectedLeagueId),
+    moreOpen: mobileMoreOpen, toggle: () => setMobileMoreOpen(open => !open),
+  }
   const mobileMoreScrimRef = useRef<HTMLButtonElement | null>(null)
   const [railClock, setRailClock] = useState<number | null>(null)
   const [railSwings, setRailSwings] = useState<Record<string, number>>({})
@@ -1962,6 +1976,14 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     () => withoutHidden(orderedLeagues, hiddenLeagueKey ? hiddenLeagueKey.split('.') : [], props.selectedLeagueId ?? null),
     [orderedLeagues, hiddenLeagueKey, props.selectedLeagueId],
   )
+  const reviewLeagues = useMemo(() => {
+    if (!props.journeyViewerId) return []
+    const scope = props.scope
+    const allowed = !props.selectedLeagueId && scope?.value
+      ? new Set(applyHomeScope(scope.leagues, parseHomeScope(scope.value), new Set(scope.favoriteIds)).map(l => l.id))
+      : null
+    return railLeagues.filter(l => !props.archivedLeagueIds?.includes(l.id) && (!allowed || allowed.has(l.id)))
+  }, [railLeagues, props.scope, props.selectedLeagueId, props.archivedLeagueIds, props.journeyViewerId])
   const hiddenRailCount = leagues.length - railLeagues.length
   const archivedLeagueKey = (props.archivedLeagueIds ?? []).join('.')
   const searchLeagues = useMemo(
@@ -2172,6 +2194,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   return (
     <div
       className="af-core af-shell"
+      data-journey={props.journeyViewerId ? 'true' : undefined}
       data-format={props.redraftSport ? 'redraft' : undefined}
       data-sport={props.redraftSport ?? undefined}
       data-dynasty-background={props.dynastyEra && !props.redraftSport && !props.leagueTheme ? 'true' : undefined}
@@ -2687,6 +2710,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           support") were the two furthest from the fold.
         */}
         <div className="af-nav-scroll">
+        {props.journeyViewerId ? <JourneyPrimary {...journeyNav} /> : <>
         {leagueTabs ? (
           <div className="af-nav-group" data-league-tabs="">
             {selectedLeagueName ? (
@@ -2821,6 +2845,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           </div>
         ) : null}
 
+        </>}
         </div>
 
         {/*
@@ -3214,7 +3239,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               needsCount={railCounts.needs}
             />
           ) : null}
-          {activeLeagueTab && activeLeagueTab.children.length > 1 ? (
+          {props.journeyViewerId ? (props.selectedLeagueId ?
+            <LeagueAreas key={locationKey} sections={sections} active={navActive} copy={copy} /> : null
+          ) : activeLeagueTab && activeLeagueTab.children.length > 1 ? (
             <ScrollableTabs>
               <nav className="af-subtabs" aria-label={copy('Sections of this tab')} data-testid="af-subtabs">
                 {activeLeagueTab.children.map((child) => (
@@ -3233,7 +3260,21 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           {/*
             Inside a league, keep the task visible and let the reader expand help on demand.
           */}
+          {props.journeyViewerId && <DecisionJourney
+            key={JSON.stringify([props.journeyViewerId, active, props.selectedLeagueId])}
+            viewer={props.journeyViewerId}
+            active={active}
+            selected={props.selectedLeagueId}
+            leagues={reviewLeagues}
+            lineup={props.urgencyBadges?.lineupLeagueIds}
+            offers={props.urgencyBadges?.offerLeagueIds}
+            review={searchParams?.get('review')}
+            native={props.nativeLeague}
+            source={props.lineupHandoff}
+          />}
           <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId)} />
+          {props.journeyViewerId && (active === 'my-team' || active === 'trades') &&
+            <div id="af-review-screen" tabIndex={-1} />}
           <ShellSignalsContext.Provider value={setPublishedSignals}>
             <RailScoresContext.Provider value={setRailScores}>
               <CoreNavPendingContext.Provider value={navPending != null}>
@@ -3287,7 +3328,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         />
       ) : null}
       {/* ── Phone bottom bar ────────────────────────────────────────── */}
-      {props.leagueFirst ? (
+      {props.journeyViewerId ? <JourneyPrimary {...journeyNav} mobile moreRef={mobileMoreButtonRef} /> : props.leagueFirst ? (
         <nav className="af-tabbar" aria-label={msg.mainNavAria}>
           <Link
             href="/core"
@@ -3413,7 +3454,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           >
             <header className="af-mobile-more-head">
               <span>
-                <span className="af-label">{copy(props.leagueFirst ? (mobileSheet === 'play' ? 'Play' : 'Me') : 'More')}</span>
+                <span className="af-label">{copy(props.leagueFirst && !props.journeyViewerId ? (mobileSheet === 'play' ? 'Play' : 'Me') : 'More')}</span>
                 <strong>
                   {selectedLeagueName ?? (props.scope?.label ? scopeLabelText(props.scope.label, language) : copy('All leagues'))}
                 </strong>
@@ -3450,6 +3491,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   <span>{copy('Create a league')}</span>
                 </Link>
               </div>
+              {props.journeyViewerId && props.leagueFirst && <div className="af-mobile-more-group">
+                {LEAGUE_FIRST_PLAY_LINKS.filter(item => !['/create-league', '/import'].includes(item.href) &&
+                  !sections.some(s => s.items.some(link => link.href === item.href))).map(item =>
+                  <Link key={item.href} href={item.href} className="af-mobile-more-link" onClick={() => setMobileMoreOpen(false)}>
+                    <span aria-hidden>{item.glyph}</span><span>{copy(item.label)}</span>
+                  </Link>)}
+              </div>}
               {/* The league tray, which had its own bar tab until Waivers took the slot (see MOBILE_BAR_KEYS). */}
               <div className="af-mobile-more-group">
                 <button
@@ -3480,7 +3528,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   The rail's way out of a league (2026-11-15), here too: on a tablet the rail is hidden
                   and this sheet stands in for it, so its "All leagues" row has to be reachable from here.
                 */}
-                {props.selectedLeagueId ? (
+                {props.selectedLeagueId && !props.journeyViewerId ? (
                   <ScopeResetLink className="af-mobile-more-link">
                     <span className="af-mobile-more-icon" aria-hidden>
                       <CoreNavIcon navKey="portfolio" />

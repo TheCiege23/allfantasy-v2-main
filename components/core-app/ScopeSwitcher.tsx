@@ -68,9 +68,9 @@ import '@/components/core-app/af-scope-switcher.css'
  * (a bare `/core`) put it straight back. A server component cannot write the cookie, so the link
  * is a client component that does, on the click.
  */
-export function ScopeResetLink({ children, className }: { children: ReactNode; className?: string }) {
+export function ScopeResetLink({ children, className, current }: { children: ReactNode; className?: string; current?: boolean }) {
   return (
-    <Link href={`/core?view=all&${HOME_SCOPE_PARAM}=all`} className={className} onClick={() => writeCookie(SCOPE_COOKIE, null, null)}>
+    <Link href={`/core?view=all&${HOME_SCOPE_PARAM}=all`} className={className} aria-current={current ? 'page' : undefined} onClick={() => writeCookie(SCOPE_COOKIE, null, null)}>
       {children}
     </Link>
   )
