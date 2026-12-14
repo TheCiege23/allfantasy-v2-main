@@ -40,5 +40,15 @@ export async function POST(request: NextRequest) {
   const officialField = await syncCfpOfficialField({ season, apply: body.apply === true })
   const result = await syncSeasonBracketResults({ sport, season, apply })
   const experience = apply ? await sweepBracketExperience(sport, season).catch(() => ({ failures: 1, processed: 0, alerts: 0 })) : null
+  if (!officialField.ok || experience?.failures) {
+    // Cloudflare replaces this route's 502 body with its own error page, so the caller never sees the
+    // reason. Log it here, where Railway keeps it (the ncaaf run has failed every 15 min since 2026-12-14).
+    console.error("[season-bracket-results] ncaaf sync not ok", {
+      season,
+      officialField: officialField.status,
+      experienceFailures: experience?.failures ?? 0,
+      preview: (preview as { status?: string }).status ?? null,
+    })
+  }
   return NextResponse.json({ ok: officialField.ok && !experience?.failures, ...result, officialField, preview, experience }, { status: !officialField.ok || experience?.failures ? 502 : 200 })
 }
