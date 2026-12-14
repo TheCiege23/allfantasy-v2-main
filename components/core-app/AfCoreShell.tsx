@@ -48,6 +48,7 @@ import { useTrayDrag } from './useTrayDrag'
 import { useOverlayContainment } from '@/components/core-app/useOverlayContainment'
 import { OptionalInfo } from './OptionalInfo'
 import { CoreWelcomeTour } from '@/components/core-app/CoreWelcomeTour'
+import { ScrollableTabs } from './ScrollableTabs'
 import { ScreenGuide } from '@/components/core-app/ScreenGuide'
 import { HowItWorks } from '@/components/core-app/HowItWorks'
 import { HomePromptSlot } from '@/components/core-app/HomePromptSlot'
@@ -104,6 +105,7 @@ import {
 } from '@/lib/core-app/railCareerChannel'
 import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-core-shell.css'
+import './af-league-detail.css'
 import '@/components/league/native/redraft-identity.css'
 import '@/components/core-app/af-core-redraft.css'
 import '@/components/core-app/af-core-dynasty.css'
@@ -3175,25 +3177,25 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             />
           ) : null}
           {activeLeagueTab && activeLeagueTab.children.length > 1 ? (
-            <nav className="af-subtabs" aria-label={copy('Sections of this tab')} data-testid="af-subtabs">
-              {activeLeagueTab.children.map((child) => (
-                <Link key={child.key} href={child.href} className="af-subtab" data-core-nav="" prefetch={false} aria-current={child.key === navActive ? 'page' : undefined} data-subtab={child.key}>
-                  {copy(child.label)}
-                  {child.badge ? (
-                    <span className="af-nav-badge" data-tone={child.badge.tone}>
-                      {badgeText(child.badge.text, language)}
-                    </span>
-                  ) : null}
-                </Link>
-              ))}
-            </nav>
+            <ScrollableTabs>
+              <nav className="af-subtabs" aria-label={copy('Sections of this tab')} data-testid="af-subtabs">
+                {activeLeagueTab.children.map((child) => (
+                  <Link key={child.key} href={child.href} className="af-subtab" data-core-nav="" prefetch={false} aria-current={child.key === navActive ? 'page' : undefined} data-subtab={child.key}>
+                    {copy(child.label)}
+                    {child.badge ? (
+                      <span className="af-nav-badge" data-tone={child.badge.tone}>
+                        {badgeText(child.badge.text, language)}
+                      </span>
+                    ) : null}
+                  </Link>
+                ))}
+              </nav>
+            </ScrollableTabs>
           ) : null}
           {/*
-            "What's this page?" (2026-11-20, ScreenGuide.tsx): one line above every screen that
-            opens into what the page is for and where to start. Open the first time a page is seen,
-            one quiet line after that. In the shell so no screen can be left unexplained.
+            Inside a league, keep the task visible and let the reader expand help on demand.
           */}
-          <ScreenGuide path={props.screenGuidePath} />
+          <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId)} />
           <ShellSignalsContext.Provider value={setPublishedSignals}>
             <RailScoresContext.Provider value={setRailScores}>
               <CoreNavPendingContext.Provider value={navPending != null}>

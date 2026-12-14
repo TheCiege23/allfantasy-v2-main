@@ -38,7 +38,21 @@ export function ScrollableTabs({ children }: { children: ReactElement }) {
       engine = createEngine(driver, createRafScheduler(), createDomainRuntime(driver.limit))
       createCommandPort({ engine, animator: expAnimator(.28) }).scrollTo(target)
     }
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    // A narrower viewport can hide the selected link even when the route hasn't changed.
+    // Only reveal on layout changes, never while the user scrolls the row.
+    const reveal = () => {
+      const selected = row.querySelector<HTMLElement>('[aria-current="page"], [aria-pressed="true"]')
+      if (!selected) return
+      const view = row.getBoundingClientRect()
+      const tab = selected.getBoundingClientRect()
+      if (tab.left < view.left || tab.right > view.right) {
+        row.scrollLeft += tab.left - view.left - (view.width - tab.width) / 2
+      }
+    }
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      measure()
+      reveal()
+    })
     resize?.observe(box)
     resize?.observe(row)
     for (const item of Array.from(row.children)) resize?.observe(item)
@@ -48,15 +62,7 @@ export function ScrollableTabs({ children }: { children: ReactElement }) {
     motion?.addEventListener?.('change', stop)
     measure()
     // Recheck the selected destination after the arrows take their space.
-    const frame = window.requestAnimationFrame?.(() => {
-      const selected = row.querySelector<HTMLElement>('[aria-current="page"], [aria-pressed="true"]')
-      if (!selected) return
-      const view = row.getBoundingClientRect()
-      const tab = selected.getBoundingClientRect()
-      if (tab.left < view.left || tab.right > view.right) {
-        row.scrollLeft += tab.left - view.left - (view.width - tab.width) / 2
-      }
-    })
+    const frame = window.requestAnimationFrame?.(reveal)
     return () => {
       if (frame != null) window.cancelAnimationFrame?.(frame)
       stop()

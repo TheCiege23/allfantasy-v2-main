@@ -16,7 +16,7 @@ const WELCOME_TOUR_KEY = 'af-core-welcome-v1'
 /**
  * "What's this page?" — the strip at the top of every /core screen (2026-11-20).
  *
- * The first time someone opens a page it is OPEN: what the page is for, up to three things to do,
+ * Outside a selected league the guide opens on first visit. Inside a league the summary stays visible until expanded: what the page is for, up to three things to do,
  * and where to start. "Got it" folds it to one line and remembers that per page, so a regular
  * reader sees a single quiet line and the screen's own headline stays first. The line reopens it.
  *
@@ -26,7 +26,7 @@ const WELCOME_TOUR_KEY = 'af-core-welcome-v1'
  * ⚠ ONE KEY PER PAGE, NOT ONE FOR THE WHOLE APP. A reader who has learned My team has not learned
  * Waivers, and the complaint was about pages nobody had explained.
  */
-export function ScreenGuide({ path }: { path?: string } = {}) {
+export function ScreenGuide({ path, compact = false }: { path?: string; compact?: boolean } = {}) {
   const t = useMessages(screenGuideMessages)
   const { language } = useOptionalLanguage()
   const pathname = usePathname()
@@ -45,12 +45,12 @@ export function ScreenGuide({ path }: { path?: string } = {}) {
       setHiddenKey(preference === 'hidden' ? key : null)
       const seen = preference === 'seen'
       const tourShowing = key === 'home' && window.localStorage.getItem(WELCOME_TOUR_KEY) !== 'done'
-      setOpen(!seen && !tourShowing)
+      setOpen(!compact && !seen && !tourShowing)
     } catch {
       // Storage refused (private mode): stay folded rather than reopening on every visit.
       setOpen(false)
     }
-  }, [key])
+  }, [key, compact])
 
   if (!key || hiddenKey === key) return null
   const guide = screenGuide(key, language)
@@ -66,7 +66,7 @@ export function ScreenGuide({ path }: { path?: string } = {}) {
   }
 
   return (
-    <section className="af-sg" data-open={open} data-testid="screen-guide" data-guide={key} aria-label={t.whatsThis}>
+    <section className="af-sg" data-compact={compact || undefined} data-open={open} data-testid="screen-guide" data-guide={key} aria-label={t.whatsThis}>
       <button
         type="button"
         className="af-sg-line"

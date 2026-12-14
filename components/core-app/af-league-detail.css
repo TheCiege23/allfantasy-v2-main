@@ -1,0 +1,99 @@
+/* Secondary league navigation stays distinct from the primary rail and bottom bar. */
+.af-core .af-scroll-tabs:has(> .af-subtabs) {
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.af-core .af-scroll-tabs > .af-subtabs { margin: 0; padding: 0; gap: 4px; }
+.af-core .af-subtabs .af-subtab {
+  min-height: 44px;
+  padding-inline: clamp(9px, 1.4vw, 16px);
+  font-size: 14px;
+  border: 0;
+  border-radius: 9px 9px 0 0;
+}
+.af-core .af-subtabs .af-subtab[aria-current="page"] {
+  box-shadow: inset 0 -3px var(--accent);
+  background: var(--accent-soft);
+}
+.af-core .af-subtab:focus-visible,
+.af-core-league-settings .af-lsh-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* Keep a useful summary alongside the help trigger, including on narrow screens. */
+.af-core .af-sg[data-compact][data-open="false"] {
+  margin-bottom: 10px;
+  background: transparent;
+  border-color: transparent;
+}
+.af-core .af-sg[data-compact][data-open="false"] .af-sg-line {
+  padding: 6px 4px;
+  gap: 8px;
+}
+.af-core .af-sg[data-compact] .af-sg-what {
+  white-space: normal;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+.af-core .af-sg[data-compact] .af-sg-mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Use one visual hierarchy for the lineup, matchup, waiver, trade and settings headers. */
+.af-core.af-shell :is(.af-mtg-head, .af-mug-head, .af-wv-head, .af-tc-head, .af-core-league-settings .af-lsh-head) {
+  margin: 0 0 14px;
+  padding: clamp(12px, 1.5vw, 18px);
+  background: linear-gradient(110deg, var(--accent-soft), transparent 76%), var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.af-core.af-shell .af-tg-head > .af-tc-hub-head { margin: 0; padding: 0; background: none; border: 0; }
+.af-core.af-shell :is(.af-mtg-head .af-hg-title, .af-mug-head .af-hg-title, .af-wv-head .af-pg-title, .af-tc-head .af-pg-title, .af-core-league-settings .af-lsh-head-copy h1) {
+  font-size: clamp(21px, 2.2vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  white-space: normal;
+  text-wrap: balance;
+}
+.af-core.af-shell :is(.af-mtg-head, .af-mug-head, .af-wv-head, .af-tc-head) :is(.af-hg-eyebrow, .af-pg-eyebrow) {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text2);
+  letter-spacing: .05em;
+}
+.af-core .af-core-league-settings .af-lsh-head { flex-wrap: wrap; gap: 10px; }
+.af-core .af-core-league-settings .af-lsh-head-copy { flex: 1 1 160px; }
+.af-core .af-core-league-settings .af-lsh-tab,
+.af-core .af-core-league-settings .af-lsh-chips a { min-height: 44px; }
+.af-core .af-core-league-settings .af-lsh-tab { border-radius: 10px; }
+
+/* Give longer names first claim on spare width without shrinking any tap target. */
+@media (max-width: 375px) {
+  .af-core.af-shell:not([data-league-first='true']) .af-tabbar {
+    grid-template-columns: repeat(6, minmax(44px, auto));
+    gap: 0;
+    padding-inline: max(3px, env(safe-area-inset-left)) max(3px, env(safe-area-inset-right));
+  }
+  .af-core.af-shell:not([data-league-first='true']) .af-tabbar-item {
+    padding-inline: 1px;
+  }
+  .af-core.af-shell:not([data-league-first='true']) .af-tabbar-label {
+    letter-spacing: -.02em;
+    overflow-wrap: normal;
+  }
+}
+
+/* Soften the clipped edge of a tab only where more destinations are available. */
+.af-core .af-scroll-tabs:has(.af-strip-after:enabled) > .af-subtabs {
+  --tab-end: transparent;
+}
+.af-core .af-scroll-tabs:has(.af-strip-before:enabled) > .af-subtabs {
+  --tab-start: transparent;
+}
+.af-core .af-scroll-tabs[data-overflow] > .af-subtabs {
+  mask-image: linear-gradient(to right, var(--tab-start, black), black 14px, black calc(100% - 14px), var(--tab-end, black));
+}
