@@ -26,10 +26,20 @@ export function storedFeeds(source: string): DataFeeds {
     source, sport, fetchedAt: { lte: asOf }, createdAt: { lte: asOf }, updatedAt: { lte: asOf },
   })
   return {
-    players: (w, ids) => prisma.sportsPlayer.findMany({
-      where: { ...scope(w), externalId: { in: ids }, expiresAt: { gt: w.asOf } },
-      select: { ...observed, externalId: true, name: true, team: true, position: true },
-    }),
+    async players(w, ids) {
+      // Sleeper's bare provider ID lives in sleeperId. Its externalId is prefixed.
+      const rows = await prisma.sportsPlayer.findMany({
+        where: {
+          sport: w.sport, source: source,
+          createdAt: { lte: w.asOf }, fetchedAt: { lte: w.asOf }, updatedAt: { lte: w.asOf }, expiresAt: { gt: w.asOf },
+          ...(source === 'sleeper' ? { sleeperId: { in: ids } } : { externalId: { in: ids } }),
+        },
+        select: { ...observed, externalId: true, sleeperId: true, name: true, team: true, position: true },
+      })
+      return rows.map(({ sleeperId, ...row }) => ({
+        ...row, externalId: source === 'sleeper' ? sleeperId! : row.externalId,
+      }))
+    },
     games: (w, ids) => prisma.sportsGame.findMany({
       where: { ...scope(w), externalId: { in: ids }, season: w.season, week: w.week },
       select: { ...observed, externalId: true, startTime: true, homeTeam: true, awayTeam: true },

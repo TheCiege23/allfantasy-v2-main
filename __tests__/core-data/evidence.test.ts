@@ -1,20 +1,31 @@
 import { describe, expect, it, vi } from 'vitest'
+import { storedFeeds } from '@/lib/core/data/feeds'
 import { eventTimeline } from '@/lib/core/data/eventTimeline'
 import { captureImport, loadImportAt } from '@/lib/core/data/archive'
 import type { NormalizedImportResult, CanonicalImportBundle } from '@/lib/league-import/types'
 
 const db = vi.hoisted(() => ({
-  statuses: vi.fn(), attempt: vi.fn(), audit: vi.fn(), map: vi.fn(), queue: vi.fn(),
+  players: vi.fn(), statuses: vi.fn(), attempt: vi.fn(), audit: vi.fn(), map: vi.fn(), queue: vi.fn(),
   forecasts: vi.fn(), scores: vi.fn(),
 }))
 vi.mock('@/lib/player-identity/playerIdReviewQueue', () => ({ queueUnmatchedPlayerIds: db.queue }))
 vi.mock('@/lib/prisma', () => ({ prisma: {
-  playerStatusEvent: { findMany: db.statuses }, importRunAttempt: { findFirst: db.attempt },
+  sportsPlayer: { findMany: db.players }, playerStatusEvent: { findMany: db.statuses }, importRunAttempt: { findFirst: db.attempt },
   leagueAuditLog: { findFirst: db.audit }, playerIdentityMap: { findMany: db.map },
   fantasyProjection: { findMany: db.forecasts }, playerWeeklyScore: { findMany: db.scores },
 } }))
 
 describe('stored provider evidence', () => {
+  it('looks up the same number in separate provider namespaces', async () => {
+    const w = { sport: 'NFL', season: 2026, week: 4, asOf: new Date() }
+    db.players.mockResolvedValueOnce([{ sleeperId: '7', externalId: 'sleeper:7' }]).mockResolvedValueOnce([])
+    const [row] = await storedFeeds('sleeper').players(w, ['7'])
+    await storedFeeds('rolling_insights').players(w, ['7'])
+    expect(row.externalId).toBe('7')
+    expect(db.players.mock.calls[0][0].where).toMatchObject({ sport: 'NFL', source: 'sleeper', sleeperId: { in: ['7'] } })
+    expect(db.players.mock.calls[1][0].where).toMatchObject({ sport: 'NFL', source: 'rolling_insights', externalId: { in: ['7'] } })
+  })
+
   it('keeps publication and observation dates distinct and excludes later corrections', async () => {
     const asOf = new Date('2026-10-05T10:00:00Z')
     const previous = new Date('2026-10-04T00:00:00Z')
