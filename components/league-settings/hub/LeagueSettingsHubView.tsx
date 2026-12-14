@@ -167,6 +167,12 @@ export type HubSlots = {
   setupDecisions?: ReactNode
   /** Record Book: the league's player pool as a CSV (league-export/PlayerCsvDownload). */
   exportCsv?: ReactNode
+  /**
+   * Record Book: the league's all-time marks, and any two managers head to head (hub/LeagueRecordsRivalries).
+   * Each is a closed row that loads its history only when opened. Absent for a league with no weekly matchups.
+   */
+  leagueRecords?: ReactNode
+  rivalries?: ReactNode
   rivalryWeek?: ReactNode
   storyline?: ReactNode
   copyLeague?: ReactNode
@@ -2534,7 +2540,7 @@ function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; s
               {data.standings.map((s) => (
                 <div className="af-lsh-tr af-lsh-standings" key={s.rank}>
                   <span style={{ color: 'var(--lsh-muted)', fontWeight: 700 }}>{s.rank}</span>
-                  <span className="af-lsh-who"><Face name={s.name} src={s.avatar} /><span><strong>{s.name}</strong><small>{s.record}</small></span></span>
+                  <span className="af-lsh-who"><Face name={s.name} src={s.avatar} /><span><strong>{s.name}</strong><small>{s.record}</small>{/* Titles has its own column on a wide screen; on a phone that column is hidden, so a champion carries it here. */}{s.titles > 0 ? <small className="af-lsh-titles-inline">{s.titles} {t(s.titles === 1 ? 'title' : 'titles')}</small> : null}</span></span>
                   <span className="r" style={{ fontWeight: 700 }}>{s.winPct}</span>
                   <span className="r">{s.pointsFor}</span>
                   <span className="r wide">{s.seasons}</span>
@@ -2594,6 +2600,18 @@ function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; s
           </div>
         </div>
       </Card>
+
+      {slots?.leagueRecords ? (
+        <Card id="league-records" fold="closed" title="League Records" sub="The biggest weeks, blowouts and streaks, all-time">
+          {slots.leagueRecords}
+        </Card>
+      ) : null}
+
+      {slots?.rivalries ? (
+        <Card id="rivalries" fold="closed" title="Rivalries" sub="Any two managers, head to head, all-time">
+          {slots.rivalries}
+        </Card>
+      ) : null}
 
       <Card id="corrections" fold="closed" title="Stat Corrections" sub="Corrections are applied retroactively to each player’s total">
         <CorrectionWeeks data={data.correctionWeeks} />
