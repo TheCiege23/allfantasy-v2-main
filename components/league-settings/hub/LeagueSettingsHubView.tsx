@@ -8,6 +8,7 @@
  * same component from fixtures, so what the preview shows is what the league page renders.
  */
 
+import { LeagueFinder } from '@/components/core-app/LeagueFinder'
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LeagueMore } from '@/components/league/LeagueMore'
 import CommissionerWaiverControls from '@/components/waivers/CommissionerWaiverControls'
@@ -515,7 +516,10 @@ export function LeagueSettingsHubView({
       </div>
       </div>
 
-      <div className="af-lsh-body" id="af-lsh-panel" role="tabpanel" aria-labelledby={`af-lsh-tab-${tab}`}>
+      <div className="af-lsh-body" data-find-scope="" id="af-lsh-panel" role="tabpanel" aria-labelledby={`af-lsh-tab-${tab}`}>
+        {tab !== 'hub' && (
+          <LeagueFinder mode="settings" key={data.leagueId + tab} tab={t(tabs.find(item => item.id === tab)?.label ?? '')} />
+        )}
         <div className="af-lsh-stack">
           {inlineOpen?.card === DIRECT_CARD && directEditor ? (
             <Card id={DIRECT_CARD} title={directEditor.title}>{null}</Card>
@@ -1520,6 +1524,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       {liveTools && <HubFoldOpener />}
       {data.commissionerSnapshot && <CommissionerSnapshot key={data.leagueId} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
 
+      <LeagueFinder mode="tools" key={data.leagueId} onDoor={id => openDoor(id as HubDoorId)} />
       {recipes || liveTools ? (
         <HubDoor
           id="automations"
@@ -2333,7 +2338,7 @@ function MembersTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; 
           {members === undefined ? <Loading /> : (
             <div className="af-lsh-table">
               {members.map((m) => (
-                <div className="af-lsh-tr af-lsh-members" key={m.id}>
+                <div className="af-lsh-tr af-lsh-members" key={m.id} data-find-member={[t(m.name), m.teamName].filter(Boolean).join(' · ')}>
                   <span className="af-lsh-who"><Face name={m.name} src={m.avatarUrl} paid={m.paid} /><span><strong>{t(m.name)}</strong><small className="who-team">{m.teamName ?? t('Open team')}</small></span></span>
                   <span className="team">{m.teamName ?? t('Open team')}</span>
                   <span style={{ color: 'var(--lsh-muted)', fontSize: 12 }}>{t(m.isCommissioner ? 'Commissioner' : m.isCoCommissioner ? 'Co-commish' : 'Manager')}</span>

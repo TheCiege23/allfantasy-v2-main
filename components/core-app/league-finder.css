@@ -1,0 +1,69 @@
+.league-find {
+  --find-accent: var(--accent, #64e8ee);
+  min-width: 0;
+  margin-block: 10px 14px;
+  color: var(--text, #f3f6ff);
+  container-type: inline-size;
+}
+.league-find-row, .league-find-input, .league-find button { display:flex; align-items:center; gap:7px; }
+.league-find-row { flex-wrap:wrap; }
+.league-find-input {
+  flex:1 1 200px;
+  padding-inline-start:13px;
+  min-width:0;
+  border:1px solid var(--line2,#ffffff30);
+  background:var(--surface2,#172035);
+  color:var(--text2,#c5cfde);
+  border-radius:13px;
+}
+.league-find svg { flex:none; }
+.league-find .league-find-input input {
+  min-height:44px; width:100%; min-width:0; margin:0; padding:0 6px;
+  font:inherit; font-size:16px; background:transparent; color:var(--text,#fff);
+  outline:none; border:0; box-shadow:none;
+}
+.league-find input::placeholder { color:var(--text2,#c5cfde); opacity:1; }
+.league-find button {
+  justify-content:center;
+  font-size:14px;
+  font-weight:650;
+  color:var(--find-accent);
+  min-width:44px; min-height:44px;
+  border-radius:11px;
+  padding:6px 12px;
+  cursor:pointer;
+  background:color-mix(in srgb,var(--find-accent) 10%,transparent);
+}
+.league-find-input button { background:transparent; }
+.league-find-count:not(:empty) { margin:10px 4px 6px; font-size:14px; color:var(--text2,#c5cfde); }
+.league-find-results { max-height:min(38dvh,320px); overflow:auto; border-radius:12px; background:var(--surface,#14192a); }
+.league-find-results button {
+  width:100%; text-align:start; justify-content:space-between; background:transparent;
+  color:inherit; overflow-wrap:anywhere; padding-block:10px;
+}
+.league-find-results small { display:block; font-size:13px; font-weight:400; color:var(--text2,#c5cfde); }
+.league-find-results button + button { border-top:1px solid var(--line,#ffffff22); }
+.league-find button:focus-visible, .league-find-input:focus-within,
+[data-find-scope] :is([data-find-member],[data-find-team],[data-find-cut],.af-lsh-row,.af-lsh-card,.af-lsh-task,summary):focus {
+  outline:2px solid var(--accent,#64e8ee); outline-offset:-2px;
+}
+@media (hover:hover) { .league-find button:hover { background:color-mix(in srgb,var(--find-accent) 17%,transparent); } }
+@container (max-width:490px) {
+  .league-find-input { flex-basis:100%; }
+  .league-find-row > button { flex:1; padding-inline:5px; }
+}
+
+.league-find-sections .af-commish-sections {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));
+  gap:4px;
+  padding-block:8px;
+  margin-top:6px;
+}
+.league-find-sections .af-commish-sections a {
+  min-height:44px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.league-find button[aria-expanded=true] svg { transform:rotate(180deg); }
+.af-lsh-body > .league-find { margin-block:0; max-width:1100px; }
