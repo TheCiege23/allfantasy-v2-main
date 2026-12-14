@@ -35,6 +35,8 @@ import { normalizePlayerName } from '@/lib/team-abbrev'
  */
 
 export interface LiveAdpEntry {
+  /** First insertion into this period's board. This is not a vendor publication date. */
+  recordedAt?: string | null
   /** The name as `adp_data` stores it, not the normalized key. */
   name: string
   adp: number
@@ -179,6 +181,8 @@ async function loadBoard(
         week: latest.week,
       },
       select: {
+        playerId: true,
+        createdAt: true,
         playerName: true,
         position: true,
         team: true,
@@ -189,10 +193,20 @@ async function loadBoard(
       },
     })
 
+    const ids = new Map<string, string>()
+    const ambiguous = new Set<string>()
     for (const row of rows) {
-      if (!row.playerName || !Number.isFinite(row.adp)) continue
+      if (!row.playerName || !Number.isFinite(row.adp) || row.adp <= 0) continue
       const key = normalizePlayerName(row.playerName)
-      if (!key) continue
+      if (!key || ambiguous.has(key)) continue
+      // A name-only API cannot choose between different player IDs, even if
+      // one has a stronger price. Keep the collision blocked for the full scan.
+      if (row.playerId && ids.has(key) && ids.get(key) !== row.playerId) {
+        ambiguous.add(key)
+        byName.delete(key)
+        continue
+      }
+      if (row.playerId) ids.set(key, row.playerId)
       const providers = providersOf(row.providerBreakdown)
       /*
        * ⚠ DO NOT COALESCE AN UNKNOWN COUNT TO 1. A row that states neither `provider_count`
@@ -203,7 +217,7 @@ async function loadBoard(
       const providerCount = row.providerCount ?? (providers.length > 0 ? providers.length : null)
       const existing = byName.get(key)
       /*
-       * A name can appear more than once across player ids. Prefer the better-corroborated
+       * Among otherwise compatible quotes prefer the better-corroborated
        * row, then the earlier ADP — never the last one seen, which is arbitrary. An unknown
        * count ranks below any known one, so a row that states its provenance wins.
        */
@@ -217,6 +231,7 @@ async function loadBoard(
       }
       byName.set(key, {
         name: row.playerName,
+        recordedAt: row.createdAt?.toISOString() ?? null,
         adp: row.adp,
         position: row.position ?? null,
         team: row.team ?? null,

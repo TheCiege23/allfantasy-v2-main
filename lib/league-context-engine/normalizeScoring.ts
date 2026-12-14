@@ -75,6 +75,12 @@ export function normalizeLeagueScoring(args: {
   // ESPN / FantasyPros style nested objects
   const scoringSettingsNested = settings?.scoringSettings as Record<string, unknown> | undefined
   absorbNumericMap(scoringSettingsNested, pointsByStat)
+  // Import and native settings snapshots carry the weights in rules, including
+  // position-qualified keys (rec@TE). Do not flatten them to a generic rate.
+  const rules = scoringSettingsNested?.rules
+  if (rules && typeof rules === 'object' && !Array.isArray(rules)) {
+    absorbNumericMap(rules as Record<string, unknown>, pointsByStat)
+  }
 
   const rec = pointsByStat.rec ?? toFiniteNumber(embedded?.rec)
   let receptionFormat: NormalizedScoringRules['labels']['receptionFormat'] = 'unknown'

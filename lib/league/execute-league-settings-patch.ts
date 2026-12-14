@@ -134,6 +134,8 @@ import {
 } from '@/lib/redraft/lineupModeSwitch'
 import { gamesCountSportConfigError } from '@/lib/redraft/gamesCount'
 import { gamesCountChangeRefusal, gamesCountSettingOf, keepGamesCountFields } from '@/lib/redraft/gamesCountSwitch'
+import { rulesVersion } from '@/lib/core/data/importSnapshot'
+import { normalizeLeagueScoring } from '@/lib/league-context-engine/normalizeScoring'
 import { ruleSnapshotFromLeague } from '@/lib/league-rules-explainer/snapshot'
 import { diffRuleSnapshots } from '@/lib/league-rules-explainer/changeKeys'
 
@@ -1745,9 +1747,25 @@ export async function executeLeagueSettingsPatch(
   })
   const lsOut = fresh?.leagueSettings
 
+  // Persist only the member-readable rules and numeric weights. Never serialize
+  // the complete settings object, which can include private commissioner data.
+  function versionedRules(row: NonNullable<typeof fresh>) {
+    try {
+      const { pointsByStat } = normalizeLeagueScoring({
+        sport: String(row.sport), scoringColumn: row.scoring, starters: row.starters,
+        settings: row.settings as Record<string, unknown> | null,
+      })
+      const rules = { season: row.season, ...ruleSnapshotFromLeague(row), pointsByStat }
+      return { rules, rulesVersion: rulesVersion(rules) } as unknown as Prisma.InputJsonValue
+    } catch {
+      return undefined
+    }
+  }
   await logAction({
     leagueId,
     userId: actorUserId,
+    beforeState: versionedRules(league),
+    afterState: fresh ? versionedRules(fresh) : undefined,
     actionType: 'settings_patch',
     entityType: 'league',
     entityId: leagueId,

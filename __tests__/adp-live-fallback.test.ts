@@ -97,6 +97,19 @@ describe('getLiveAdpByName', () => {
     expect(await findLiveAdp('Aaron Jones')).not.toBeNull()
   })
 
+  it('quarantines name collisions across IDs even when a third quote arrives', async () => {
+    findMany.mockResolvedValue([row({ playerId: 'a' }), row({ playerId: 'b' }), row({ playerId: 'a', providerCount: 5 })])
+    expect((await getLiveAdpByName()).size).toBe(0)
+  })
+
+  it('keeps the board date and excludes zero or negative prices', async () => {
+    const createdAt = new Date('2026-12-13T10:00:00Z')
+    findMany.mockResolvedValue([row({ createdAt }), row({ playerName: 'Missing', adp: 0 }), row({ playerName: 'Bad', adp: -1 })])
+    const board = await getLiveAdpByName()
+    expect(board.size).toBe(1)
+    expect(Array.from(board.values())[0].recordedAt).toBe(createdAt.toISOString())
+  })
+
   it('prefers the better-corroborated row when a name appears twice', async () => {
     findMany.mockResolvedValue([
       row({ adp: 99, providerCount: 1, providerBreakdown: { ffc: 99 } }),

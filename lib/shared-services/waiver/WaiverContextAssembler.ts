@@ -180,7 +180,8 @@ async function toWaiverRosterPlayers(
   playerData: unknown,
   fcPlayers: FantasyCalcPlayer[],
   matchStats: { unmatched: number },
-  platform: string
+  platform: string,
+  sport: string
 ): Promise<WaiverRosterPlayer[]> {
   const sections = getNormalizedLineupSections(playerData)
   const hasNormalizedData = (Object.keys(SECTION_TO_SLOT) as RosterSectionKey[]).some((key) => sections[key].length > 0)
@@ -234,7 +235,7 @@ async function toWaiverRosterPlayers(
   if (ids.length === 0) return players
 
   const resolutions = provider
-    ? await resolvePlayers(ids.map((sourceId) => ({ provider, sourceId })))
+    ? await resolvePlayers(ids.map((sourceId) => ({ provider, sourceId, sport })))
     : ids.map((sourceId) => ({
         input: { provider: 'sleeper' as ImportProvider, sourceId },
         player: null,
@@ -300,10 +301,10 @@ export async function buildWaiverDecisionContext(input: BuildWaiverDecisionConte
   })
 
   const matchStats = { unmatched: 0 }
-  const rosterPlayers = await toWaiverRosterPlayers(targetRoster.playerData, fcPlayers, matchStats, league.platform)
+  const rosterPlayers = await toWaiverRosterPlayers(targetRoster.playerData, fcPlayers, matchStats, league.platform, league.sport)
   const allLeagueRosters = await Promise.all(
     allRosters.map(async (roster) => ({
-      players: await toWaiverRosterPlayers(roster.playerData, fcPlayers, matchStats, league.platform),
+      players: await toWaiverRosterPlayers(roster.playerData, fcPlayers, matchStats, league.platform, league.sport),
     }))
   )
 

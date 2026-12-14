@@ -6,7 +6,7 @@
 import pLimit from 'p-limit'
 
 import { runWithConcurrency } from '@/lib/async-utils'
-import { getAllPlayers } from '@/lib/sleeper-client'
+import { sleeperImportLabels } from '../adapters/sleeper/playerCatalog'
 import type { SleeperImportPayload } from '../adapters/sleeper/types'
 import { SLEEPER_DRAFT_FETCH_CONCURRENCY } from './SleeperFetchConcurrency'
 
@@ -464,6 +464,8 @@ export async function fetchSleeperLeagueForImport(
   const allPlayerIds = new Set<string>()
   rosters?.forEach((r) => {
     r.players?.forEach((p) => allPlayerIds.add(p))
+    r.reserve?.forEach((p) => allPlayerIds.add(p))
+    r.taxi?.forEach((p) => allPlayerIds.add(p))
     r.starters?.forEach((s) => s && s !== '0' && allPlayerIds.add(s))
   })
   draftPicks.forEach((p) => {
@@ -474,17 +476,7 @@ export async function fetchSleeperLeagueForImport(
 
   const playerMap: Record<string, { name: string; position: string; team: string }> = {}
   try {
-    const sleeperPlayers = await getAllPlayers()
-    allPlayerIds.forEach((pid) => {
-      const sp = sleeperPlayers[pid]
-      if (sp) {
-        playerMap[pid] = {
-          name: (sp as any).full_name || `${(sp as any).first_name ?? ''} ${(sp as any).last_name ?? ''}`.trim(),
-          position: (sp as any).position ?? '',
-          team: (sp as any).team ?? '',
-        }
-      }
-    })
+    Object.assign(playerMap, await sleeperImportLabels(league.sport, allPlayerIds))
   } catch {}
 
   draftPicks.forEach((p) => {
