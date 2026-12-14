@@ -135,6 +135,7 @@ export function PlayerSearchBox({
    * Only a keystroke asks.
    */
   const [typed, setTyped] = useState(false)
+  const [searching, setSearching] = useState(false)
   const [hits, setHits] = useState<SearchHit[]>([])
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
@@ -153,6 +154,7 @@ export function PlayerSearchBox({
   }, [query, compare, compareWith, selectedLeagueId])
 
   useEffect(() => {
+    setSearching(false)
     if (!typed) return
     if (term.length < MIN_CHARS) {
       setHits([])
@@ -176,6 +178,7 @@ export function PlayerSearchBox({
 
     const ctl = new AbortController()
     const t = setTimeout(async () => {
+      setSearching(true)
       try {
         const res = await fetch(`/api/core/players/suggest?q=${encodeURIComponent(term)}&limit=${LIMIT}${sport ? `&sport=${sport}` : ''}`, { signal: ctl.signal })
         if (ctl.signal.aborted) return
@@ -196,6 +199,8 @@ export function PlayerSearchBox({
         setActive(-1)
       } catch {
         // Aborted by the next keystroke, or offline: the form still works.
+      } finally {
+        if (!ctl.signal.aborted) setSearching(false)
       }
     }, DEBOUNCE_MS)
     return () => {
@@ -264,9 +269,13 @@ export function PlayerSearchBox({
       </label>
       <div className="af-pf-search-field">
         <label className="af-search af-pf-search">
-          <span className="af-search-icon" aria-hidden>
-            {compare ? '⇄' : <CoreNavIcon navKey="players" size={18} />}
-          </span>
+          {searching ? (
+            <span className="af-pf-searching" role="status" aria-label={t.searching} />
+          ) : (
+            <span className="af-search-icon" aria-hidden>
+              {compare ? '⇄' : <CoreNavIcon navKey="players" size={18} />}
+            </span>
+          )}
           <input
             type="search"
             enterKeyHint={compare ? 'next' : 'search'}
@@ -292,6 +301,7 @@ export function PlayerSearchBox({
             autoComplete="off"
             role="combobox"
             aria-autocomplete="list"
+            aria-busy={searching}
             aria-expanded={open}
             aria-controls={listId}
             aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}

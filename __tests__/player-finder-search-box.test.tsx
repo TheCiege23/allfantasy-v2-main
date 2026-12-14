@@ -50,6 +50,16 @@ function ok(body: unknown) {
   return { ok: true, status: 200, headers: new Headers(), json: async () => body }
 }
 
+it('shows a pending lookup without disabling search and clears it on cancellation', async () => {
+  fetchMock.mockReturnValueOnce(new Promise(() => {}))
+  render(<PlayerSearchBox query="" selectedLeagueId={null} signedIn />)
+  await typeAndSettle('Mahomes')
+  expect(screen.getByRole('status', { name: 'Searching…' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled()
+  await typeAndSettle('')
+  expect(screen.queryByRole('status', { name: 'Searching…' })).toBeNull()
+})
+
 async function typeAndSettle(text: string) {
   fireEvent.change(screen.getByRole('combobox', { name: 'Search a player or team' }), { target: { value: text } })
   await act(async () => {

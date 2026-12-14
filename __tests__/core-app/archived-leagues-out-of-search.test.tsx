@@ -107,6 +107,19 @@ describe('the top-bar search', () => {
     fireEvent.change(box, { target: { value } })
   }
 
+  it('drops the previous player and keyboard selection while the next query loads', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ id: 'p1', name: 'Patrick Mahomes', slug: 'mahomes' }])))
+    render(shell())
+    type('Mahomes')
+    const option = await screen.findByRole('option', { name: /Patrick Mahomes/ })
+    const input = screen.getByPlaceholderText('Search players or leagues')
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(input.getAttribute('aria-activedescendant')).toBe(option.id)
+    type('Jefferson')
+    expect(hitNames()).not.toContain('Patrick Mahomes')
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false)
+  })
+
   it('does not offer an archived league', () => {
     render(shell({ archivedLeagueIds: ['blah2'] }))
     type('blah')
