@@ -3960,6 +3960,66 @@ html[data-mode='light'] .af-cm-typing-dots { background: var(--surface); box-sha
 .af-cm-recap-share[data-state='shared'] { background: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .af-cm-recap-share[data-state='failed'] { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--line2); }
 
+/*
+ * ══ 2026-12-13 weekly recap: award cards ══
+ * The week's awards as cards under the recap (RecapAwardCards.tsx). The whole card is one button that
+ * shares it as an image, so a phone gets four short rows instead of four cards each carrying a button.
+ * Two across at most (never three and an orphan), one across where the bubble is narrow. A card is
+ * outlined, so "Share with your league" stays the one filled action.
+ */
+.af-cm-recap-awards {
+  display: grid;
+  /* At least half the row each, so never more than two across; `min(100%, …)` keeps one card inside a narrow bubble. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(170px, calc(50% - 4px))), 1fr));
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.af-cm-recap-awards > li { display: flex; min-width: 0; container-type: inline-size; }
+.af-cm-recap-award {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface2);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.af-cm-recap-award:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--accent); }
+.af-cm-recap-award:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.af-cm-recap-award:disabled { cursor: progress; }
+.af-cm-recap-award[data-state='shared'],
+.af-cm-recap-award[data-state='downloaded'] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.af-cm-recap-award-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.af-cm-recap-award-label { font-size: 12px; font-weight: 700; color: var(--text2); }
+/* A long team name wraps to a second line before it is cut: the card is the only place the award is named. */
+.af-cm-recap-award-name,
+.af-cm-recap-award-vs {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.af-cm-recap-award-name { font-size: 15px; font-weight: 800; line-height: 1.25; -webkit-line-clamp: 3; }
+.af-cm-recap-award-value { font-size: 13px; color: var(--text2); }
+.af-cm-recap-award-value b { font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+.af-cm-recap-award-vs { font-size: 12px; color: var(--text2); }
+.af-cm-recap-award-icon { display: inline-flex; flex: none; color: var(--text2); }
+.af-cm-recap-award[data-state='working'] .af-cm-recap-award-icon { opacity: 0.5; }
+/* A fold cover leaves a card about 114px: the icon goes so the team name gets the width. The card is still the button. */
+@container (max-width: 150px) {
+  .af-cm-recap-award-icon { display: none; }
+}
 
 /* A contained conversation on desktop; a keyboard-aware sheet on phones. */
 .af-core .af-cm[data-mode='overlay'] { left: auto; right: 20px; top: auto; bottom: 20px; margin: 0; width: min(460px, calc(100vw - 40px)); height: min(720px, calc(100dvh - 40px)); border-radius: 20px; }

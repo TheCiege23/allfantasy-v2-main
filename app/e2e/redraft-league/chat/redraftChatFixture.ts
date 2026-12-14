@@ -114,7 +114,23 @@ export function fixtureMessages(sport: string): Array<Record<string, unknown>> {
     },
     {
       id: 'fx-recap', authorId: null, authorName: 'Chimmy', authorAvatarUrl: null, createdAt: at(150), messageType: 'system', source: null, parentMessageId: null,
-      text: `Week 8 in Sunday Night Redraft\n\nTop score: Waiver Wire Wizards ${c.top}.\nWorst beat: Bench Mob lost by 0.4.\n\nEvery number here comes from your real matchups.`,
+      // The recap as the weekly-awards cron words it (lib/league-chat/weeklyRecapMoment.ts), so the award cards draw.
+      text: [
+        '📺 Week 8 recap — Sunday Night Redraft (2026)',
+        '',
+        '📈 Top of the table: 1. Waiver Wire Wizards (6-2) · 2. Fourth & Long (5-3) · 3. Bench Mob (5-3)',
+        '',
+        '🏆 Weekly awards',
+        `  🚀 Boom of the week: Waiver Wire Wizards, ${Number(c.top.replace(/,/g, '')).toFixed(1)}`,
+        `  🥀 Bust of the week: Gridiron Ghosts, ${c.their.toFixed(1)}`,
+        '  😅 Narrow escape: Taco Tuesday over Bench Mob by 0.4',
+        `  🔨 Hammer of the week: Waiver Wire Wizards over The Commissioner's Extremely Long Team Name by ${(Number(c.top.replace(/,/g, '')) / 3).toFixed(1)}`,
+        '',
+        '🎙 My call',
+        '  Taco Tuesday got past Bench Mob by 0.4. Survive and advance.',
+        '',
+        'Every number here comes from your real matchups. The full records book is in the Legacy tab.',
+      ].join('\n'),
       metadata: { chimmy: true, chimmyMoment: { v: 1, kind: 'weekly_awards' }, weeklyRecap: true, season: '2026', week: 8 },
     },
     {

@@ -129,6 +129,12 @@ export type ChatMessageListProps = {
    * says so here, or its renderer is never asked.
    */
   hasRichFor?: (m: ChatListMessage) => boolean
+  /**
+   * The text the bubble SHOWS for this message, when a surface draws part of the body another way
+   * (the weekly recap's awards become cards, so the bubble leaves those lines out). Display only:
+   * Copy, edit and the thread preview keep the message's real body.
+   */
+  displayBodyFor?: (m: ChatListMessage) => string
   /** A test id on the scrolling element itself (the draft room's specs find it by one). */
   scrollTestId?: string
   /**
@@ -291,6 +297,7 @@ export function ChatMessageList({
   renderSystem,
   tagFor,
   hasRichFor,
+  displayBodyFor,
   scrollTestId,
   onReport,
   onBlock,
@@ -486,7 +493,7 @@ export function ChatMessageList({
           const tag = tagFor ? tagFor(m) : null
           const shown = deleted
             ? null
-            : visibleBody({ body: m.body, metadata: m.metadata, messageType: m.messageType, hasRich: rich })
+            : visibleBody({ body: displayBodyFor ? displayBodyFor(m) : m.body, metadata: m.metadata, messageType: m.messageType, hasRich: rich })
           const parent = m.parentMessageId ? byId.get(m.parentMessageId) : undefined
           const reactions = deleted ? [] : reactionsFor(m)
           const ids = deleted ? {} : reactorIds(m.metadata)

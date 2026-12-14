@@ -40,6 +40,8 @@ export type ResolutionConfidence = 'direct' | 'name_match_confident' | 'name_mat
 export type ResolutionSource =
   | 'player_identity_map_direct'
   | 'sports_player_direct'
+  | 'nfl_team_defense'
+  | 'yahoo_declared_sleeper'
   | 'player_identity_map_name_match'
   | 'alias_map'
   | 'cache'

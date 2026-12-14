@@ -27,6 +27,38 @@ function detectDynasty(league: FleaflickerImportPayload['standings']['league']):
   return keepers || desc.includes('dynasty') || desc.includes('keeper')
 }
 
+// Keep the slots and totals from one response. A position with a roster maximum
+// but no start count is not a lineup seat. Preserve unfamiliar IDP labels for review.
+function nflLineup(raw: FleaflickerImportPayload) {
+  if (raw.sport !== 'NFL') return
+  const req = raw.standings.league.rosterRequirements
+  const fromStandings = Boolean(req?.positions?.length)
+  const positions = fromStandings ? req?.positions : raw.rules?.rosterPositions
+  const starters = fromStandings ? req?.starterCount : raw.rules?.numStarters
+  const bench = fromStandings ? req?.benchCount : raw.rules?.numBench
+  if (!Array.isArray(positions) || starters == null || bench == null ||
+      !Number.isSafeInteger(starters) || starters < 1 || !Number.isSafeInteger(bench) || bench < 0) return
+  const active = starters + bench
+  if ((req?.rosterSize != null && req.rosterSize !== active) ||
+      (!fromStandings && raw.rules?.maxActive != null && raw.rules.maxActive !== active)) return
+  const slots: string[] = []
+  let total = 0
+  for (const row of positions) {
+    if (row?.group !== 'START' || row.start == null || row.start === 0) continue
+    if (!Number.isSafeInteger(row.start) || row.start < 0 || typeof row.label !== 'string') return
+    const label = row.label.trim().toUpperCase()
+    if (!/^[A-Z0-9_/+-]+$/.test(label) || ['BN', 'BE', 'IR', 'TAXI'].includes(label)) return
+    const token = label === 'RB/WR/TE' ? 'FLEX' : label === 'QB/RB/WR/TE' ? 'SUPER_FLEX' : label
+    slots.push(`${token}:${row.start}`)
+    total += row.start
+  }
+  if (total !== starters) return
+  const injured = positions.filter(p => p?.group === 'INJURED')
+  const reserve = injured.length === 1 ? injured[0]?.start : undefined
+  const ir = reserve != null && Number.isSafeInteger(reserve) && reserve >= 0 ? reserve : undefined
+  return { slots: [...slots, `BN:${bench}`], starters, bench, active, ir }
+}
+
 export const FleaflickerAdapter: ILeagueImportAdapter<FleaflickerImportPayload> = {
   provider: 'fleaflicker',
 
@@ -82,15 +114,9 @@ export const FleaflickerAdapter: ILeagueImportAdapter<FleaflickerImportPayload> 
     const transactions = normalizeFleaflickerTransactions(raw.transactions, source.imported_at)
 
     const leagueSize = typeof lg.size === 'number' ? lg.size : teamsFlat.length
-    /*
-     * ⚠ THE `?? 40` WAS A GUESS, AND `FetchLeagueRules` KNOWS THE ANSWER. The
-     * standings league object carries `rosterRequirements.rosterSize` only
-     * sometimes; the rules endpoint reports `maxRosterSize` outright (68 in the
-     * committed fixture, against a hardcoded fallback of 40). Preferring the
-     * provider's own number over a constant is the whole point of reading rules.
-     * The 40 stays as the last resort for a league where NEITHER answered.
-     */
-    const rosterSize = lg.rosterRequirements?.rosterSize ?? rosterShape.maxRosterSize ?? 40
+    // A complete active lineup excludes IR and taxi from the bench calculation.
+    const lineup = nflLineup(raw)
+    const rosterSize = lineup?.active ?? lg.rosterRequirements?.rosterSize ?? rosterShape.maxRosterSize ?? 40
 
     const sportNorm = normalizeToSupportedSport(sport === 'NFL' ? 'NFL' : sport)
 
@@ -179,6 +205,8 @@ export const FleaflickerAdapter: ILeagueImportAdapter<FleaflickerImportPayload> 
         season,
         leagueSize,
         rosterSize,
+        roster_positions: lineup?.slots,
+        reserve_slots: lineup?.ir,
         scoring: lg.description ?? 'imported',
         isDynasty,
         league_type: isDynasty ? 'dynasty' : 'redraft',
@@ -222,9 +250,9 @@ export const FleaflickerAdapter: ILeagueImportAdapter<FleaflickerImportPayload> 
           fleaflicker: {
             leagueId: lg.id,
             season,
-            /* From FetchLeagueRules; null when it did not answer. */
-            starters: rosterShape.starters,
-            bench: rosterShape.bench,
+            /* Keep provider totals even when individual slots are incomplete. */
+            starters: lineup?.starters ?? rosterShape.starters,
+            bench: lineup?.bench ?? rosterShape.bench,
           },
         },
       },

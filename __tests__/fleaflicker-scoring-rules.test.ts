@@ -11,6 +11,8 @@
  * sample would test a response shape the provider does not send, which is the
  * whole reason this repo keeps contracts with real fixtures.
  */
+import { FleaflickerAdapter } from '@/lib/league-import/adapters/fleaflicker/FleaflickerAdapter'
+import { buildCanonicalImportBundle } from '@/lib/league-import/canonicalImportNormalizer'
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
@@ -181,5 +183,33 @@ describe('degenerate bodies never throw', () => {
       bench: null,
       maxRosterSize: null,
     })
+  })
+})
+
+describe('NFL starting slots', () => {
+  const standings = () => JSON.parse(readFileSync('contracts/fleaflicker/fixtures/standings.NFL.json', 'utf8'))
+  const normalize = (source: ReturnType<typeof standings>) => FleaflickerAdapter.normalize({
+    sport: 'NFL', season: 2026, standings: source, rosters: { rosters: [] }, rules: fixture,
+  })
+
+  it('keeps the complete standings lineup together even when the other fixture has different totals', async () => {
+    const data = await normalize(standings())
+    expect(data.league.roster_positions).toEqual(['QB:1', 'RB:1', 'WR:2', 'TE:1', 'FLEX:1', 'K:1', 'D/ST:1', 'BN:7'])
+    expect(buildCanonicalImportBundle(data).settingsSnapshot.rosterSettings?.benchSlots).toBe(7)
+  })
+  it('preserves defensive groups and separates active seats from injured and taxi slots', async () => {
+    const source = standings()
+    delete source.league.rosterRequirements
+    const data = await normalize(source)
+    expect(data.league.roster_positions).toContain('EDR/IL:2')
+    expect(data.league.rosterSize).toBe(40)
+    expect(data.league.reserve_slots).toBe(25)
+    expect(data.league.taxi_slots).toBe(3)
+    expect(buildCanonicalImportBundle(data).settingsSnapshot.rosterSettings?.benchSlots).toBe(24)
+  })
+  it('never invents a partial lineup', async () => {
+    const source = standings()
+    source.league.rosterRequirements.positions[0].start = 2
+    expect((await normalize(source)).league.roster_positions).toBeUndefined()
   })
 })

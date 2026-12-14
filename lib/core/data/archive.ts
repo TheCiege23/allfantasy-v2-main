@@ -2,8 +2,7 @@ import { weeklyInputs, nflFeeds } from './feeds'
 import { prisma } from '@/lib/prisma'
 import type { CanonicalImportBundle, NormalizedImportResult } from '@/lib/league-import/types'
 import { queueUnmatchedPlayerIds } from '@/lib/player-identity/playerIdReviewQueue'
-import { resolvePlayers } from '@/lib/shared-services/player-identity/PlayerIdentityResolver'
-import { InMemoryResolutionCache } from '@/lib/shared-services/player-identity/ResolutionCache'
+import { resolveImportPlayers } from './importIdentity'
 import { importedPlayerIds, importSnapshot, replayImport, type ImportSnapshot } from './importSnapshot'
 
 export async function captureImport(leagueId: string, data: NormalizedImportResult, bundle: CanonicalImportBundle) {
@@ -11,10 +10,10 @@ export async function captureImport(leagueId: string, data: NormalizedImportResu
   const sport = data.league.sport.toUpperCase()
   const ids = importedPlayerIds(data)
   // Avoid carrying prior cached resolutions across a registry correction.
-  const matches = await resolvePlayers(ids.map(sourceId => {
+  const matches = await resolveImportPlayers(ids.map(sourceId => {
     const hint = data.player_map?.[sourceId]
     return { provider, sourceId, sport, nameHint: hint?.name, positionHint: hint?.position, teamHint: hint?.team }
-  }), { cache: new InMemoryResolutionCache() }).catch(() => [])
+  })).catch(() => [])
   const { current_week: week, season } = data.league
   const verifiedIds = [...new Set(matches.flatMap(m => m.confidence === 'direct' &&
     !m.player?.canonicalPlayerId.startsWith('sportsplayer:') && m.player?.providerIds.sleeper
