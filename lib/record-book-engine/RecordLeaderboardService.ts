@@ -3,7 +3,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { RECORD_LABELS } from './types'
+import { RECORD_LABELS, activeRecordTypeFilter, isRetiredRecordType } from './types'
 import type { RecordType } from './types'
 
 export interface RecordLeaderboardRow {
@@ -30,8 +30,16 @@ export async function getRecordLeaderboard(options: {
   season?: string | null
   limit?: number
 }): Promise<RecordLeaderboardRow[]> {
-  const where: { leagueId: string; sport?: string; recordType?: string; season?: string } = {
+  // A retired type is never a record: asked for by name it has no rows, and unasked it is left out.
+  if (options.recordType && isRetiredRecordType(options.recordType)) return []
+  const where: {
+    leagueId: string
+    sport?: string
+    recordType: string | { notIn: string[] }
+    season?: string
+  } = {
     leagueId: options.leagueId,
+    recordType: activeRecordTypeFilter(),
   }
   if (options.sport) where.sport = options.sport
   if (options.recordType) where.recordType = options.recordType

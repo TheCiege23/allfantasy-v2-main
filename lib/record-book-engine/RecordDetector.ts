@@ -114,17 +114,13 @@ export async function detectRecords(
     srByHolder.set(h, cur)
   }
 
-  let bestScoreHolder = ''
-  let bestScore = -1
+  // No `highest_score` candidate: it was a season's points-for under a weekly name. See
+  // RETIRED_RECORD_TYPES in ./types.
   let bestWinsHolder = ''
   let bestWins = -1
   let bestComebackHolder = ''
   let bestComeback = -Infinity
   for (const [h, m] of srByHolder) {
-    if (m.pointsFor > bestScore) {
-      bestScore = m.pointsFor
-      bestScoreHolder = h
-    }
     if (m.wins > bestWins) {
       bestWins = m.wins
       bestWinsHolder = h
@@ -134,15 +130,6 @@ export async function detectRecords(
       bestComeback = diff
       bestComebackHolder = h
     }
-  }
-  if (bestScoreHolder && bestScore >= 0) {
-    candidates.push({
-      recordType: 'highest_score',
-      holderId: bestScoreHolder,
-      value: bestScore,
-      season,
-      context: `${bestScore} PF`,
-    })
   }
   if (bestWinsHolder && bestWins >= 0) {
     candidates.push({
