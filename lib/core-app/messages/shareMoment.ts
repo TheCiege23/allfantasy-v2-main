@@ -12,6 +12,7 @@ export const shareMomentMessages = defineMessages({
     shared: 'Shared ✓',
     retry: 'Retry share',
     share: 'Share',
+    shareCard: 'Share card',
   },
   es: {
     building: 'Creando tarjeta…',
@@ -19,5 +20,6 @@ export const shareMomentMessages = defineMessages({
     shared: 'Compartida ✓',
     retry: 'Reintentar',
     share: 'Compartir',
+    shareCard: 'Compartir tarjeta',
   },
 })

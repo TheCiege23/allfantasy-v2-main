@@ -12,7 +12,9 @@ import type { ReportReason } from '@/lib/moderation/shared'
 import { useTypingSignal } from './useTypingSignal'
 import RichMessage, { hasRichContent } from './RichMessage'
 import { RecapShareButton } from './RecapShareButton'
+import { RecapAwardCards } from './RecapAwardCards'
 import { isWeeklyRecap } from '@/lib/league-chat/recapShare'
+import { parseRecapAwards, recapTextWithoutAwards, recapWeekOf } from '@/lib/league-chat/recapAwards'
 import { PresenceStrip, type PresentViewer } from './PresenceStrip'
 import { PinnedBoard } from './PinnedBoard'
 import { LeagueMoveCard } from './LeagueMoveCard'
@@ -995,6 +997,11 @@ export function LeagueConversation({
             // commissioner announcement or the Survivor FAQ carries it. Same label the draft room uses.
             m.messageType === 'broadcast' ? 'Commissioner' : isDraftRoomSource(sourceById.get(m.id)) ? 'Draft room' : null
           }
+          /*
+           * The weekly recap's awards are drawn as cards under it (RecapAwardCards), so the bubble leaves
+           * those lines out and each award is said once.
+           */
+          displayBodyFor={(m) => (isWeeklyRecap(m.metadata) ? recapTextWithoutAwards(m.body) : m.body)}
           hasRichFor={(m) =>
             hasRichContent(m.metadata, m.messageType, m.body) ||
             readDraftPoll(m.metadata, m.messageType, viewer) != null ||
@@ -1023,6 +1030,7 @@ export function LeagueConversation({
                   {hasRichContent(m.metadata, m.messageType, m.body) ? (
                     <RichMessage metadata={m.metadata} messageType={m.messageType} body={m.body} viewerUserId={viewer} dynasty={dynasty} />
                   ) : null}
+                  <RecapAwardCards leagueId={leagueId} messageId={m.id} awards={parseRecapAwards(m.body)} week={recapWeekOf(m.metadata)} />
                   <RecapShareButton leagueId={leagueId} leagueName={leagueName} recap={m.body} />
                 </>
               )

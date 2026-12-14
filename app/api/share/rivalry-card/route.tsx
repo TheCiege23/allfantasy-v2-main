@@ -7,6 +7,8 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueH2H } from '@/lib/league-history/sleeperH2HService'
 import { getImportedLeagueH2H } from '@/lib/league-history/importedFactsH2HService'
 import { awardView, isAwardKind } from '@/lib/share/weeklyAwardCard'
+import { isRecapAwardKind, parseRecapAwards, recapSeasonOf, recapWeekOf } from '@/lib/league-chat/recapAwards'
+import { isWeeklyRecap } from '@/lib/league-chat/recapShare'
 import { getGuillotineEscapesForUser } from '@/lib/share/guillotineEscape'
 import { resolveRosterDisplayNames } from '@/lib/guillotine/rosterDisplayNames'
 import { getUpsetForCard } from '@/lib/share/weeklyUpset'
@@ -29,6 +31,10 @@ export const runtime = 'nodejs'
  * `?kind=award&leagueId=…&award=topScore|lowScore|narrowEscape|biggestBlowout` renders a weekly
  * award card from the SAME H2H payload instead (shareable moments, 2026-09-14). Folded in here rather
  * than a new route — see career-card on the route ceiling. Same auth: a signed-in member of the league.
+ *
+ * `?kind=recap_award&leagueId=…&messageId=…&award=boom|bust|escape|hammer` renders one award from a
+ * POSTED weekly recap, read from that chat message (lib/league-chat/recapAwards.ts) and never recomputed,
+ * so an old recap's card still shows its own week. League membership is the access check.
  *
  * `?kind=escape&leagueId=…&week=N` renders YOUR guillotine escape from week N's chop — only a chop that
  * happened (lib/share/guillotineEscape.ts). Your own roster in the league is the access check.
@@ -115,18 +121,22 @@ async function loadMemberLeagueH2H(leagueId: string, userId: string) {
   return { league, h2h }
 }
 
-/** The weekly award card — one superlative from the latest synced week, named from the same payload. */
-async function awardCard(req: NextRequest, userId: string) {
-  const leagueId = req.nextUrl.searchParams?.get('leagueId')?.trim()
-  const award = req.nextUrl.searchParams?.get('award')?.trim()
-  if (!leagueId || !isAwardKind(award)) {
-    return NextResponse.json({ error: 'Missing leagueId or a valid award' }, { status: 400 })
-  }
-  const { league, h2h } = await loadMemberLeagueH2H(leagueId, userId)
-  if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
-  const v = h2h ? awardView(h2h, award) : null
-  if (!v) return NextResponse.json({ error: 'No such award in the synced history' }, { status: 404 })
+type AwardImageView = {
+  leagueName: string
+  season: string | null
+  week: number | null
+  label: string
+  name: string
+  teamName: string | null
+  avatar: string | null
+  value: number
+  unit: 'pts' | 'margin'
+  opponentName: string | null
+  footnote: string
+}
 
+/** The award card's picture. One drawing for both award cards, so they cannot drift apart. */
+function awardImage(v: AwardImageView) {
   return new ImageResponse(
     (
       <div
@@ -145,11 +155,11 @@ async function awardCard(req: NextRequest, userId: string) {
         <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', fontSize: 42, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff', letterSpacing: 1 }}>
-              {`WEEK ${v.week} AWARD`}
+              {v.week ? `WEEK ${v.week} AWARD` : 'WEEKLY AWARD'}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{league.name ?? 'League'}</div>
-              <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf' }}>{`${v.season} season · week ${v.week}`}</div>
+              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{v.leagueName}</div>
+              <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf' }}>{[v.season ? `${v.season} season` : null, v.week ? `week ${v.week}` : null].filter(Boolean).join(' · ')}</div>
             </div>
           </div>
 
@@ -169,7 +179,7 @@ async function awardCard(req: NextRequest, userId: string) {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>Counted from every matchup that week</div>
+            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>{v.footnote}</div>
             <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>
               AllFantasy.ai · a Brown Pig LLC product
             </div>
@@ -179,6 +189,75 @@ async function awardCard(req: NextRequest, userId: string) {
     ),
     { width: 1200, height: 630 },
   )
+}
+
+/** The weekly award card — one superlative from the latest synced week, named from the same payload. */
+async function awardCard(req: NextRequest, userId: string) {
+  const leagueId = req.nextUrl.searchParams?.get('leagueId')?.trim()
+  const award = req.nextUrl.searchParams?.get('award')?.trim()
+  if (!leagueId || !isAwardKind(award)) {
+    return NextResponse.json({ error: 'Missing leagueId or a valid award' }, { status: 400 })
+  }
+  const { league, h2h } = await loadMemberLeagueH2H(leagueId, userId)
+  if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
+  const v = h2h ? awardView(h2h, award) : null
+  if (!v) return NextResponse.json({ error: 'No such award in the synced history' }, { status: 404 })
+
+  return awardImage({
+    leagueName: league.name ?? 'League',
+    season: v.season,
+    week: v.week,
+    label: v.label,
+    name: v.name,
+    teamName: v.teamName,
+    avatar: v.avatar,
+    value: v.value,
+    unit: v.unit,
+    opponentName: v.opponentName,
+    footnote: 'Counted from every matchup that week',
+  })
+}
+
+/**
+ * One award from a posted weekly recap, as a card: `?kind=recap_award&leagueId=…&messageId=…&award=boom|bust|escape|hammer`.
+ *
+ * Drawn from the recap MESSAGE as it was posted (lib/league-chat/recapAwards.ts reads its award lines),
+ * never recomputed: the card under a week-3 recap still says week 3 in week 9, and a recap the
+ * commissioner edited in review has cards only for the awards they kept. League membership
+ * (`resolveLeagueMembership`) is the access check, as for the chat the recap sits in. Only a row that
+ * is Chimmy's weekly recap is read; any other message id is a 404.
+ */
+async function recapAwardCard(req: NextRequest, userId: string) {
+  const leagueId = req.nextUrl.searchParams?.get('leagueId')?.trim()
+  const messageId = req.nextUrl.searchParams?.get('messageId')?.trim()
+  const award = req.nextUrl.searchParams?.get('award')?.trim()
+  if (!leagueId || !messageId || !isRecapAwardKind(award)) {
+    return NextResponse.json({ error: 'Missing leagueId, messageId or a valid award' }, { status: 400 })
+  }
+  const membership = await resolveLeagueMembership(leagueId, userId)
+  if (!membership.ok) return NextResponse.json({ error: 'Not a member of this league' }, { status: membership.status })
+  const [row, league] = await Promise.all([
+    prisma.leagueChatMessage
+      .findFirst({ where: { id: messageId, leagueId, isPrivate: false }, select: { message: true, metadata: true } })
+      .catch(() => null),
+    prisma.league.findUnique({ where: { id: leagueId }, select: { name: true } }).catch(() => null),
+  ])
+  const meta = row?.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? (row.metadata as Record<string, unknown>) : null
+  const found = row && isWeeklyRecap(meta) && !meta?.deletedAt ? parseRecapAwards(row.message).find((a) => a.kind === award) : undefined
+  if (!found) return NextResponse.json({ error: 'No such award in that recap' }, { status: 404 })
+  return awardImage({
+    leagueName: league?.name ?? 'League',
+    season: recapSeasonOf(meta),
+    week: recapWeekOf(meta),
+    label: found.label,
+    name: found.name,
+    teamName: null,
+    avatar: null,
+    value: found.value,
+    unit: found.unit,
+    opponentName: found.opponent,
+    footnote: 'From the weekly recap in your league chat',
+  })
 }
 
 /** The guillotine escape card — your survival of one week's chop, from the chop log and that week's scores. */
@@ -546,6 +625,7 @@ export async function GET(req: NextRequest) {
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   if (req.nextUrl.searchParams?.get('kind')?.trim() === 'award') return awardCard(req, userId)
+  if (req.nextUrl.searchParams?.get('kind')?.trim() === 'recap_award') return recapAwardCard(req, userId)
   if (req.nextUrl.searchParams?.get('kind')?.trim() === 'escape') return escapeCard(req, userId)
   if (req.nextUrl.searchParams?.get('kind')?.trim() === 'chop') return chopCard(req, userId)
   if (req.nextUrl.searchParams?.get('kind')?.trim() === 'upset') return upsetCard(req, userId)
