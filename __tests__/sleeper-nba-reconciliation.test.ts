@@ -40,6 +40,20 @@ describe('Sleeper NBA reconciliation', () => {
     expect(planSleeperNbaReconciliation([{ ...source, team: 'LAL' }], [provider], [target]).links).toEqual([])
   })
 
+  it('accepts two corroborating source birthdays only with the same name, club and anchored target', () => {
+    const a = sleeper('100', { position: 'PF' })
+    const b = ri('200', { position: 'SF' })
+    const c = identity('nba', '200', { position: 'SF', dob: null, currentTeam: 'BOS' })
+    expect(planSleeperNbaReconciliation([a], [b], [c]).links)
+      .toEqual([{ identityId: 'nba', sleeperId: '100', evidence: 'name_dob_team' }])
+    for (const bad of [{ ...c, currentTeam: 'NYK' }, { ...c, dob: '2001-01-01' }, { ...c, position: 'PG' }]) {
+      expect(planSleeperNbaReconciliation([a], [b], [bad]).links).toEqual([])
+    }
+    expect(planSleeperNbaReconciliation([{ ...a, name: 'Other' }], [b], [c]).links).toEqual([])
+    expect(planSleeperNbaReconciliation([{ ...a, dob: 'unknown' }], [{ ...b, dob: 'unknown' }], [c]).links).toEqual([])
+    expect(planSleeperNbaReconciliation([a, { ...a, sleeperId: '101' }], [b], [c]).links).toEqual([])
+  })
+
   it('refuses duplicate targets, conflicting owners, and teamless rows', () => {
     expect(planSleeperNbaReconciliation([sleeper('100'), sleeper('101')], [ri('200')], [identity('nba-person', '200')]).links).toEqual([])
     expect(planSleeperNbaReconciliation([sleeper('100')], [ri('200')],

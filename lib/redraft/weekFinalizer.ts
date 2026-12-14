@@ -688,6 +688,7 @@ export async function finalizeRedraftWeek(
   }
 
   const existing = new Set<string>()
+  let sealedRows = 0
   for (const [playerSport, playerIds] of bySport) {
     const rows = await prisma.playerWeeklyScore.findMany({
       where: {
@@ -696,13 +697,22 @@ export async function finalizeRedraftWeek(
         sport: playerSport,
         playerId: { in: playerIds },
       },
-      select: { playerId: true, sport: true },
+      select: { playerId: true, sport: true, isFinalized: true },
     })
-    for (const row of rows) existing.add(`${row.sport}::${row.playerId}`)
+    for (const row of rows) {
+      existing.add(`${row.sport}::${row.playerId}`)
+      if (row.isFinalized) sealedRows++
+    }
   }
 
   const startersWithStats = existing.size
   const coverage = startersWithStats / starters.size
+  // With no head-to-head rows there is no matchup status to mark a prior
+  // seal. Do not refresh an elapsed Survivor week again on every tick.
+  if (sport === 'NBA' && league?.survivorMode && isNativePlatform(league.platform) &&
+      matchupsConsidered === 0 && sealedRows === starters.size && startersWithStats === starters.size) {
+    return emptyResult(base, null, { alreadyFinal: true, slate, starters: starters.size, startersWithStats, coverage })
+  }
   // The ordinary 80% floor permits verified league starters with no box row
   // to be recorded as DNP zeroes. Exile has a smaller pool and no independent
   // participation proof yet; missing rows must remain pending, never be

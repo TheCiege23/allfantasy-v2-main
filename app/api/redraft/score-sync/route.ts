@@ -75,7 +75,7 @@ async function readBody(request: Request): Promise<ScoreSyncBody> {
 }
 
 async function runLegacyAutomationBridge() {
-  const survivorBridge = { synced: 0, failed: 0 }
+  const survivorBridge = { synced: 0, failed: 0, ready: 0, pending: 0, skipped: 0 }
 
   const survivorLeagues = await prisma.league.findMany({
     where: {
@@ -92,13 +92,16 @@ async function runLegacyAutomationBridge() {
         orderBy: { createdAt: 'desc' },
       })
       const week = Math.max(1, season?.currentWeek ?? 1)
-      await syncWeeklyScores(leagueId, week)
+      return syncWeeklyScores(leagueId, week)
     }),
   )
 
   for (const r of results) {
-    if (r.status === 'fulfilled') survivorBridge.synced++
-    else survivorBridge.failed++
+    if (r.status === 'rejected') survivorBridge.failed++
+    else {
+      survivorBridge[r.value]++
+      if (r.value !== 'skipped') survivorBridge.synced++
+    }
   }
 
   /*
@@ -268,7 +271,7 @@ async function runRedraftReconciliation() {
         ],
       }],
     },
-    select: { id: true, leagueId: true, sport: true, status: true, league: { select: { bbContestId: true, bestBallMode: true, settings: true, leagueType: true, leagueVariant: true } } },
+    select: { id: true, leagueId: true, sport: true, status: true, league: { select: { bbContestId: true, bestBallMode: true, settings: true, leagueType: true, leagueVariant: true, survivorMode: true } } },
     orderBy: { id: 'asc' },
   })
   const seasons = rotatingBatch(eligible, SCORE_SYNC_BATCH, Date.now())
@@ -279,6 +282,7 @@ async function runRedraftReconciliation() {
   let failed = 0
   let matchupsRecalculated = 0
   let weeksFinalized = 0
+  const survivorWeeks: Record<string, number> = {}
   let finalizeFailed = 0
   const finalizeRefusals: Record<string, number> = {}
   let tournamentFailed = 0
@@ -467,6 +471,11 @@ async function runRedraftReconciliation() {
           },
         },
       )
+      if (season.sport === 'NBA' && season.league?.survivorMode) {
+        const { finalizeSurvivorWeek } = await import('@/lib/survivor/finalizeSurvivorWeek')
+        const outcome = await finalizeSurvivorWeek(season.leagueId, season.id, resolved.fantasyWeek)
+        survivorWeeks[outcome] = (survivorWeeks[outcome] ?? 0) + 1
+      }
       weeksFinalized += sweep.finalized
       for (const [reason, count] of Object.entries(sweep.refusals)) {
         finalizeRefusals[reason] = (finalizeRefusals[reason] ?? 0) + count
@@ -656,6 +665,7 @@ async function runRedraftReconciliation() {
     weeksFinalized,
     finalizeFailed,
     finalizeRefusals,
+    survivorWeeks,
     tournamentFailed,
     tournamentOutcomes,
     guillotineChops,
@@ -855,6 +865,9 @@ export async function GET(request: Request) {
         matchupsRecalculated: r.matchupsRecalculated,
         survivorSynced: r.survivorBridge.synced,
         survivorFailed: r.survivorBridge.failed,
+        survivorReady: r.survivorBridge.ready,
+        survivorPending: r.survivorBridge.pending,
+        survivorSkipped: r.survivorBridge.skipped,
         survivorSeason: r.survivorSeason,
         survivorSitOuts: r.survivorSitOuts,
         survivorNotifications: r.survivorNotifications,

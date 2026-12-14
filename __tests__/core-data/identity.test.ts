@@ -45,6 +45,17 @@ describe('sport and provider identity boundaries', () => {
     expect(mocks.map).toHaveBeenCalledTimes(1)
     expect((await resolvePlayer(ref)).player).toBeNull()
   })
+  it('limits NFL club aliases to provisional matches within the same sport', async () => {
+    const ref = { provider: 'fleaflicker' as const, sport: 'NFL', sourceId: 'unused',
+      nameHint: 'Alex Jones', teamHint: 'JAC', positionHint: 'K' }
+    mocks.map.mockResolvedValue([{ ...base, position: 'K', currentTeam: 'JAX' }])
+    const [candidate, conflict] = await resolvePlayers([ref, { ...ref, teamHint: 'MIA' }])
+    expect(candidate.source).toBe('player_identity_map_name_match')
+    expect(conflict.player).toBeNull()
+    mocks.map.mockResolvedValue([{ ...base, sport: 'NBA', position: 'PG', currentTeam: 'JAX' }])
+    expect((await resolvePlayer({ ...ref, sport: 'NBA', positionHint: 'PG' })).player).toBeNull()
+  })
+
   it('skips a Sleeper lookup with no sport', async () => {
     expect((await resolvePlayer({ provider: 'sleeper', sourceId: '1466' })).player).toBeNull()
     expect(mocks.map).not.toHaveBeenCalled()
