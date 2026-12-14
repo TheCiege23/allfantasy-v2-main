@@ -174,9 +174,14 @@ export function NflRedraftLeagueHomeDashboard({
   const countdown = !seasonStarted ? draftCountdown(draftDateIso, Date.now()) : null
   /** First of `ids` this league has as a tab (every id counts when the list is not given). */
   const tab = (...ids: string[]): string | null => (availableTabIds ? ids.find((id) => availableTabIds.includes(id)) ?? null : ids[0])
-  const matchupTab = tab('matchups', 'matchup', 'fixtures') ?? 'matchups'
+  const matchupTab = tab('matchups', 'matchup', 'fixtures')
+  const draftTab = tab('draft')
+  const manageTab = tab('commissioner')
   const rosterTab = tab('roster', 'team', 'squad')
   const standingsTab = tab('standings', 'table', 'league')
+  const primaryTab = offseason ? standingsTab ?? matchupTab : seasonStarted ? matchupTab : draftTab
+  const showSeats = isCommissioner && !imported && !seasonStarted && teamCount > 0 && teamSlots.length === teamCount
+  const inviting = showSeats && joinedTeams < teamCount
   const chatTab = tab('league_chat')
   const decideTab = tab('decide', 'ai_coaching')
   const [announcementsOpen, setAnnouncementsOpen] = useState(false)
@@ -205,7 +210,7 @@ export function NflRedraftLeagueHomeDashboard({
       : `${sportLabel} · Pre-draft`
 
   const rows: (Row | null)[] = []
-  if (!imported && !seasonStarted && isCommissioner && joinedTeams < teamCount) {
+  if (nextSlot && draftTab && !imported && !seasonStarted && isCommissioner && joinedTeams < teamCount) {
     // The invite lives at the top of the Draft tab.
     rows.push({ id: 'invite', icon: UserPlus, label: 'Invite managers', value: `${joinedTeams}/${teamCount}`, onClick: () => onOpenTab('draft') })
   }
@@ -242,56 +247,42 @@ export function NflRedraftLeagueHomeDashboard({
           </button>
         </div>
 
-        {seasonStarted && !offseason ? (
+        {seasonStarted && !offseason && matchupTab ? (
           <RedraftHomeScoreBug leagueId={leagueId} week={typeof currentWeek === 'number' ? currentWeek : null} sport={String(league.sport)} onOpen={() => onOpenTab(matchupTab)} />
         ) : null}
 
         {rulesSlot}
 
-        {nextSlot ?? <section className={`${card} p-4`} data-testid="g32-home-next">
-          {offseason ? (
-            <>
-              <h2 className="text-[17px] font-bold text-white">Season complete</h2>
-              <p className="mt-0.5 text-sm text-white/55">See how everyone finished.</p>
-              <button
-                type="button"
-                onClick={() => onOpenTab(standingsTab ?? matchupTab)}
-                className="mt-4 flex min-h-12 w-full touch-manipulation items-center justify-center rounded-xl bg-[#ff3d81] text-sm font-black uppercase tracking-[0.1em] text-[#ffffff]"
-                data-testid="g32-home-next-action"
-              >
-                Final standings
-              </button>
-            </>
-          ) : seasonStarted ? (
-            <>
-              <h2 className="text-[17px] font-bold text-white">This week&apos;s matchup</h2>
-              <p className="mt-0.5 text-sm text-white/55">{currentWeek != null ? `Week ${currentWeek}` : 'In season'} · set your lineup before kickoff</p>
-              <button
-                type="button"
-                onClick={() => onOpenTab(matchupTab)}
-                className="mt-4 flex min-h-12 w-full touch-manipulation items-center justify-center rounded-xl bg-[#ff3d81] text-sm font-black uppercase tracking-[0.1em] text-[#ffffff]"
-                data-testid="g32-home-next-action"
-              >
-                Open matchup
-              </button>
-            </>
-          ) : (
-            <>
-              <h2 className="text-[17px] font-bold text-white">Draft</h2>
-              <p className="mt-0.5 text-sm text-white/55">
-                {draftDate ? (countdown ? `${draftDate} · in ${countdown.label}` : draftDate) : 'Draft time has not been set'}
-              </p>
-              <button
-                type="button"
-                onClick={() => onOpenTab('draft')}
-                className="mt-4 flex min-h-12 w-full touch-manipulation items-center justify-center rounded-xl bg-[#ff3d81] text-sm font-black uppercase tracking-[0.1em] text-[#ffffff]"
-                data-testid="g32-home-next-action"
-              >
-                Go to draft
-              </button>
-            </>
-          )}
-        </section>}
+        {nextSlot ?? (
+          <section className={card + ' league-step'} data-role={isCommissioner ? 'commissioner' : 'manager'} data-testid="g32-home-next">
+            <div className="league-step-copy">
+              <span className="league-step-role">
+                {isCommissioner ? 'Commissioner' : userTeamName || 'My team'}
+              </span>
+              <h2>{offseason ? 'Season complete' : seasonStarted ? "This week's matchup" : 'Draft'}</h2>
+              <p>{offseason ? 'See how everyone finished.' : seasonStarted
+                ? isCommissioner ? 'Check scores and review league activity.' : 'Compare your team with your opponent before lineups lock.'
+                : draftDate ? (countdown ? draftDate + ' · in ' + countdown.label : draftDate) : 'Draft time has not been set'}</p>
+              {showSeats && <div className="league-step-seats">
+                <progress value={joinedTeams} max={teamCount} aria-label="Teams claimed" />
+                <span>{joinedTeams === teamCount ? 'All teams claimed' : joinedTeams + ' of ' + teamCount + ' teams claimed'}</span>
+              </div>}
+            </div>
+            <div className="league-step-actions">
+              {primaryTab && <button type="button" data-testid="g32-home-next-action" onClick={() => onOpenTab(primaryTab)}>
+                {offseason && standingsTab ? 'Final standings' : seasonStarted ? 'Open matchup' :
+                  inviting ? 'Invite managers' : 'Go to draft'}
+              </button>}
+              {isCommissioner && !imported ? (
+                <button type="button" onClick={() => manageTab ? onOpenTab(manageTab) : onOpenSettings(null)}>
+                  {manageTab ? 'Manage league' : 'Open settings'}
+                </button>
+              ) : rosterTab && (
+                <button type="button" onClick={() => onOpenTab(rosterTab)}>View roster</button>
+              )}
+            </div>
+          </section>
+        )}
 
         {formatSlot}
 

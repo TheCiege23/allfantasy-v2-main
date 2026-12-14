@@ -53,7 +53,7 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
   const m = useMessages(journeyMessages)
   const managed = leagues.filter(l => l.isCommissioner && (!selected || l.id === selected))
   const first = managed[0]
-  const priority = !selected && task?.leagueId && managed.some(l => l.id === task.leagueId) ? task : null
+  const priority = task?.leagueId && managed.some(l => l.id === task.leagueId) ? task : null
   const storage = 'af-focus-v1:' + JSON.stringify([viewer, selected ?? null])
   const [choice, setChoice] = useState<{ key: string; manage: boolean } | null>(null)
   useEffect(() => {
@@ -92,7 +92,7 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
             ? <a className="af-review-go" target="_blank" rel="noopener noreferrer" href={action.href}>{action.label} ↗</a>
             : <Link className="af-review-go" prefetch={false} href={action?.href ?? hub}>{action?.label ?? m.openHub} →</Link>}
         </div>
-      </section> : hasReviews ? children : (
+      </section> : hasReviews || selected ? children : (
         <div className="af-team-quick">
           <Link href={selected ? '/core/my-team?league=' + encodeURIComponent(selected) : '/core/week'}>
             {selected ? m.roster : m.week} →

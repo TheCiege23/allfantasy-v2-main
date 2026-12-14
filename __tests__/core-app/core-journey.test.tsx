@@ -24,7 +24,7 @@ const sections = [
   { id: 'commish', items: [{key: 'commissioner' as const, label: 'Commissioner', href: '/manage'}] },
 ]
 it('keeps gated links intact and omits empty groups', () => {
-  expect(leagueSections(sections.slice(0,2)).map(s => s.id)).toEqual(['team','league'])
+  expect(leagueSections<typeof sections[number]["items"][number]>(sections.slice(0,2)).map(s => s.id)).toEqual(['team','league'])
   render(<LeagueAreas sections={sections} active="my-team" copy={s => s} />)
   expect(screen.getByText('Team').getAttribute('href')).toBe('/team')
   fireEvent.click(screen.getByText('League'))
@@ -138,4 +138,35 @@ it('only promotes a priority task from a league this viewer runs in scope', () =
   view.rerender(<RoleOverview {...overview} task={{...task, leagueId:'b'}} />)
   expect(screen.queryByText('Check draft time')).toBeNull()
   expect(screen.getByText('Team decision')).toBeTruthy()
+})
+
+it('distinguishes unavailable alerts from an empty league and keeps the roster scoped', () => {
+  const view = render(<DecisionJourney {...props} active="home" lineup={null} />)
+  expect(screen.getByText('Some alerts are unavailable')).toBeTruthy()
+  expect(screen.getByText(/View roster/).getAttribute('href')).toBe('/core/my-team?league=a%2Fb')
+  view.rerender(<DecisionJourney {...props} active="home" lineup={[]} />)
+  expect(screen.getByText('No lineup or trade alerts')).toBeTruthy()
+})
+it('keeps a league review separate from prior work and returns to that league', () => {
+  const view = render(<DecisionJourney {...props} active="trades" selected="b" />)
+  fireEvent.click(screen.getByText('Finish review'))
+  view.unmount()
+  const home = render(<DecisionJourney {...props} active="home" />)
+  const start = screen.getByText(/Start review/)
+  start.addEventListener('click', e => e.preventDefault())
+  fireEvent.click(start)
+  home.unmount()
+  render(<DecisionJourney {...props} review="lineup" />)
+  expect(screen.getByText('0 of 1 reviewed')).toBeTruthy()
+  fireEvent.click(screen.getByText('Finish review'))
+  expect(screen.getByText('1 of 1 reviewed')).toBeTruthy()
+  expect(screen.getByText(/Back to league/).getAttribute('href')).toBe('/core?league=a%2Fb')
+})
+it('surfaces a commissioner task only for the selected league', () => {
+  const task = {leagueId:'a/b', leagueName:'West', title:'Set draft time', severity:'bad' as const,
+    action:{label:'Schedule draft', href:'/core/draft?league=a%2Fb', external:false}}
+  const view = render(<RoleOverview {...overview} selected="a/b" task={task} />)
+  expect(screen.getByText(/Schedule draft/).getAttribute('href')).toBe(task.action.href)
+  view.rerender(<RoleOverview {...overview} selected="b" task={task} />)
+  expect(screen.queryByText(/Schedule draft/)).toBeNull()
 })

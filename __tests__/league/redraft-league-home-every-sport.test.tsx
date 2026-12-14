@@ -33,7 +33,7 @@ describe('which leagues get the simple League home', () => {
   })
 
   it('the League home button routes every league there: every format, Survivor and imports included', () => {
-    const shell = readFileSync(resolve(__dirname, '../../app/league/[leagueId]/LeagueShell.tsx'), 'utf8')
+    const shell = readFileSync(resolve(__dirname, '../../app/league/[leagueId]/LeagueShell.tsx'), 'utf8').replace(/\r\n/g, '\n')
     const nativeHome = shell.slice(shell.indexOf("case 'native_home': {"), shell.indexOf("case 'home':"))
     const simple = nativeHome.indexOf('<NflRedraftLeagueHomeDashboard')
     expect(nativeHome).toMatch(/\n\s*const imported = importedWhatsNext != null\n\s*const stakesFormat = imported \? null : stakesFormatFor\(selectedLeague\)/)
