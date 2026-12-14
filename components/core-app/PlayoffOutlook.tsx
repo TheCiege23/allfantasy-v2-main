@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { playoffOutlookMessages } from '@/lib/core-app/messages/playoffOutlook'
 import type { Outlook } from '@/lib/core/forecast/leagueOutlook'
 
 function percent(value: number) {
@@ -11,8 +12,7 @@ function percent(value: number) {
 }
 
 export function PlayoffOutlook({ leagueId }: { leagueId: string }) {
-  const { language } = useOptionalLanguage()
-  const es = language === 'es'
+  const m = useMessages(playoffOutlookMessages)
   const [snapshot, setSnapshot] = useState<{ leagueId: string; outlook: Outlook } | null>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -32,14 +32,14 @@ export function PlayoffOutlook({ leagueId }: { leagueId: string }) {
   const o = snapshot.outlook
   const record = [o.wins, o.losses, ...(o.ties ? [o.ties] : [])].join('–')
   const metrics = [
-    [es ? 'Clasificar' : 'Make playoffs', o.playoffOdds],
-    [es ? 'Ganar el título' : 'Win title', o.titleOdds],
+    [m.playoffs, o.playoffOdds],
+    [m.champion, o.titleOdds],
   ] as const
   return (
-    <section className="af-card af-lh-panel" aria-label={es ? 'Probabilidades de playoffs' : 'Playoff odds'}>
+    <section className="af-card af-lh-panel" aria-label={m.title}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">{es ? 'Probabilidades de playoffs' : 'Playoff odds'}</h3>
-        <span className="text-xs opacity-80">{es ? 'Confianza limitada' : 'Limited confidence'}</span>
+        <h3 className="font-semibold">{m.title}</h3>
+        <span className="text-xs opacity-80">{m.confidence}</span>
       </div>
       <div className="my-3 grid grid-cols-2 gap-4">
         {metrics.map(([label, value]) => (
@@ -53,18 +53,13 @@ export function PlayoffOutlook({ leagueId }: { leagueId: string }) {
         ))}
       </div>
       <p className="text-xs opacity-80">
-        {es ? `Hasta la semana ${o.through}` : `Through Week ${o.through}`}
-        {o.inProgress && (es ? ' · Sin marcadores en vivo' : ' · Excludes live scores')}
+        {m.through(o.through)}{o.inProgress && m.live}
       </p>
       <details className="mt-2 text-sm">
-        <summary className="cursor-pointer py-2 font-semibold">{es ? '¿Por qué?' : 'Why these odds?'}</summary>
-        <p>{es
-          ? `Tu equipo va ${record} y promedia ${o.mean.toFixed(1)} puntos en ${o.played} semanas. Clasifican ${o.spots} de ${o.teams} equipos.`
-          : `Your team is ${record} and averaged ${o.mean.toFixed(1)} points over ${o.played} weeks. ${o.spots} of ${o.teams} teams qualify.`}</p>
-        <p className="mt-2">{es
-          ? `Simulamos 10.000 veces las ${o.remaining} semanas restantes y los playoffs según el calendario y la variación de puntos de cada equipo. No incluimos lesiones ni cambios de alineación.`
-          : `We simulated the remaining ${o.remaining} regular-season weeks and playoffs 10,000 times using your schedule and how much each team's scores varied. Injuries and lineup changes are excluded.`}</p>
-        {o.median && <p>{es ? 'Incluye el partido contra la mediana.' : 'Includes the weekly game against the league median.'}</p>}
+        <summary className="cursor-pointer py-2 font-semibold">{m.why}</summary>
+        <p>{m.sample(record, o.mean.toFixed(1), o.played, o.spots, o.teams)}</p>
+        <p className="mt-2">{m.model(o.remaining)}</p>
+        {o.median && <p>{m.median}</p>}
       </details>
     </section>
   )
