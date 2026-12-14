@@ -25,10 +25,29 @@ worktree at `C:\Users\Guap_\af-wt\import-qa` built from the QA commit.
 |---|---|---|
 | Repo + QA branch reachable | VERIFIED COMPLETE | `ls-remote` shows `qa/import-stage-1214` at `36d727c3e` |
 | Staging DB state read (read-only) | VERIFIED COMPLETE | 2026-12-14 22:50Z: worker heartbeat 3 s old, `allfantasy` tenant present, 3 batches (0 open), 2 leagues, 3 queue indexes |
-| Worker heartbeat during long imports | IMPLEMENTED, UNVERIFIED (unit-tested; not yet deployed) | see below |
-| Remove one-time `prisma db push` from pre-deploy | VERIFIED COMPLETE (config) | Live pre-deploy is now the staging-DB/secrets guard only (set 2026-12-14 via Railway API) |
-| Stale diagnostic build command | BLOCKED on owner | Still STAGED (not live) in the Railway environment. Discarding staged changes needs your OK; it does nothing unless someone runs accept-deploy |
-| Permanent fresh-DB bootstrap (tenant + queue tables) | IMPLEMENTED, UNVERIFIED | `scripts/bootstrap-import-staging-db.mjs` |
+| Worker heartbeat during long imports | VERIFIED COMPLETE (staging) | Deployed `7d52736a8` (deployment `bc3aadd9`); live 270 s import below |
+| Remove one-time `prisma db push` from pre-deploy | VERIFIED COMPLETE | Live pre-deploy = staging-DB/secrets guard + bootstrap; ran on `bc3aadd9` |
+| Stale diagnostic build command | BLOCKED on owner | Still STAGED (not live) in the Railway environment. Discarding staged changes was refused by the session's permission check and needs your OK. It does nothing unless someone runs accept-deploy |
+| Permanent fresh-DB bootstrap (tenant + queue tables) | VERIFIED COMPLETE (staging, idempotent re-run) | `bootstrap-import-staging-db: tenant, queue tables and indexes present` in `bc3aadd9` deploy logs. Not yet run against an empty DB |
+
+### Live verification, 2026-12-14 (staging)
+
+Queued **NFC Dreaming!** (`1313588237159141376`, 16 teams) for the synthetic account `qa-import-1214-synthetic`,
+batch `7b1e4c2a-9d3f-4e8a-b5c6-1a2b3c4d5e6f`, inserted directly into the staging queue (same method as the
+earlier runs: not a browser submission).
+
+| UTC | `af_import_worker_health.seen_at` | note |
+|---|---|---|
+| 23:16:49.75 | 23:16:49.60 | batch claimed (tick start) |
+| | 23:17:49.94 | lease heartbeat +60 s |
+| | 23:18:49.82 | +120 s |
+| | 23:19:49.88 | +180 s: old code would have read **offline** from here |
+| 23:21:01 | 23:20:49.88 | `workerReady()` predicate = **true**, 4 min 12 s in |
+| 23:21:20.30 | | finished, outcome `done`, lease released (**270.5 s**) |
+| 23:22:06 | 23:22:04.67 | normal 3 s ticks resumed |
+
+Result rows: 1 league, 16 teams, 16 rosters, exactly 1 `import_complete` notification ("1 of 1 leagues in
+AllFantasy."). The earlier evidence leagues (Nfl Dreaming 2!, AFC Dreaming!) were not touched; staging holds 3 leagues.
 
 ### The heartbeat defect and fix
 
@@ -58,8 +77,29 @@ after 3 min, as before.
 - Browser auth, signup, authenticated UI submission, notification bell and browser account isolation:
   **NOT STARTED** — previous tests seeded the queue directly with synthetic accounts.
 - Fantrax authenticated import: **BLOCKED** on a real linked Fantrax account / Secret ID.
-- AFC Dreaming scoring float differences (~2e-17) on 4 keys: **NOT STARTED**.
+- AFC Dreaming scoring float differences on 4 keys: **PARTIALLY COMPLETE** — see "Scoring precision".
 - Fantrax 7 extra scoring categories: **NOT STARTED**.
+
+## Scoring precision (AFC Dreaming, 4 keys)
+
+Measured 2026-12-14, read-only:
+
+| | `rush_yd`, `rec_yd`, `idp_int_ret_yd`, `idp_fum_ret_yd` |
+|---|---|
+| Sleeper raw JSON (`/v1/league/1313582510482919424`) | `0.10000000149011612` (17 sig. digits = float32 0.1 widened to a double) |
+| Staging `leagues.settings->'scoring_settings'` | `0.1000000014901161` (16 digits; checked with a text comparison in Postgres, not via a client) |
+| Difference | 1.39e-17 |
+
+- **Cause, partly found.** Sleeper encodes "0.1 per yard" as float32, which is why the weight isn't 0.1. Our
+  stored value then loses the 17th digit. `SleeperScoringMapper` and `SleeperLeagueMapper` pass the value
+  through untouched and Postgres `jsonb` stores decimals exactly, so the loss is in a layer I have not yet
+  identified between the Sleeper fetch and the write. **Open.**
+- **Impact: none on any score.** A weight difference matters only if it can move a 2-decimal score; over a
+  10,000-unit season that takes ≥ 5e-7. Both this 1.4e-17 and float32 noise (~1.5e-9) are far below it.
+- **Regression guard added:** `lib/league-import/scoringParity.ts` (`compareScoringWeights`) classifies each
+  key as matched / representation / material / missing / extra / invalid, never reads a missing key as zero,
+  and fixes the threshold at 5e-7 with the reasoning in the file. 5 tests, mutation-checked: plain
+  equality fails 3 of them.
 
 ## ⚠ Before this ever goes toward `main`
 
@@ -67,7 +107,17 @@ after 3 min, as before.
 `railway-prod-migrate` in pre-deploy, so **merging it to `main` applies it to production**. That is a
 deploy decision for the owner, not a code review detail.
 
+## Tests run (2026-12-14, worktree at the QA branch)
+
+- `background-batch-heartbeat` (6 new), `background-batch`, `fantrax-roster-selection`,
+  `fantrax-basketball-scoring-coverage`: **22/22 pass**. Mutation (heartbeat removed from `tick`): 4 of 6 new tests fail.
+- `scoring-parity` (5 new): pass; plain equality fails 3.
+- Scoped typecheck (`backgroundBatch.ts`, both import routes): 17 errors before and after, all in unrelated
+  modules (`lib/auth.ts`, `lib/decision-os/world/*`, …); an injected error is reported in the changed file (18).
+  This is not a full-repo typecheck; the repo-wide one OOMs on this machine.
+- Bootstrap guard: refuses a non-`af_import_stage` `DATABASE_URL` and `DIRECT_URL` (exit 1).
+
 ## Next step
 
-Run the heartbeat tests and a scoped typecheck, commit to `qa/import-stage-1214`, deploy to import staging,
-then run one long import and sample `af_import_worker_health.seen_at` through it.
+Phase 2 needs real browser sign-in on staging. Then: trace the 16-vs-17-digit loss, and profile the
+181/270/280 s imports (Phase 3).
