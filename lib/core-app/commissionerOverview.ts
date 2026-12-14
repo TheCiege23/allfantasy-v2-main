@@ -8,6 +8,7 @@ import { leagueDisplayName } from './leagueHome'
 import { platformLabel } from './platformLinks'
 import { readFormatMembership, readMentions, HUB_FORMATS, type HubFormat, type HubMention, type HubStat } from './formatHubs'
 import { abandonedTeamsFlag } from './commissioner/health'
+import { scoringReview } from './commissioner/scoringReview'
 import { buildTaskCards, type TaskCard } from './commissioner/tasks'
 import { NO_REVIEW_SIGNALS } from './commissioner/signals'
 import { readReviewSignals } from './commissioner/signalReads'
@@ -114,6 +115,7 @@ export type CommissionerOverviewData = {
 const RANK: Record<TaskCard['severity'], number> = { bad: 0, warn: 1, info: 2 }
 
 type LeagueRow = {
+  sport: string
   id: string
   name: string | null
   userId: string
@@ -153,6 +155,7 @@ export async function getCommissionerOverview(input: {
   candidateLeagueIds: string[]
   /** The shell's outstanding issues, every league. */
   issues: CoreIssue[]
+  language?: string
   now: Date
 }): Promise<CommissionerOverviewData> {
   const { userId, issues, now } = input
@@ -192,6 +195,7 @@ export async function getCommissionerOverview(input: {
               platform: true,
               leagueSize: true,
               leagueType: true,
+              sport: true,
               leagueVariant: true,
               isDynasty: true,
               guillotineMode: true,
@@ -255,7 +259,7 @@ export async function getCommissionerOverview(input: {
         : []
     const days = row.lastSyncedAt ? Math.floor((now.getTime() - row.lastSyncedAt.getTime()) / 86_400_000) : 0
     const { cards, overflow } = buildTaskCards({
-      issues: [...own, ...neverRead],
+      issues: [...own, ...neverRead, ...scoringReview(row, native, name, input.language)],
       flags: extraFlags,
       calendar: [],
       workspace: [],
