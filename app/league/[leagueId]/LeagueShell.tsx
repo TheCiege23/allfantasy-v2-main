@@ -110,6 +110,7 @@ import { mapLeagueTeamsToSlots } from '@/lib/league/map-league-teams-to-slots'
 import { countAssignedManagers, leagueLifecycleLabel } from '@/lib/league/setup-readiness'
 import type { LeagueSeasonSnapshot } from '@/lib/league/sort-teams-standings'
 import type { LeagueDashboardView } from '@/app/league/[leagueId]/league-dashboard-types'
+import { LeagueActionContext } from '@/components/core-app/LeagueActions'
 import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWorkspace'
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import type { LeagueRailData } from '@/components/league/native/LeagueRail'
@@ -2205,6 +2206,7 @@ export function LeagueShell({
               <div className="px-4 pt-3 lg:px-6"><PirateActionLauncher leagueId={league.id} live isCommissioner={isCommissioner}
                 primary={activeTab === 'matchup' || activeTab === 'matchups' ? 'steal' : 'protections'} /></div>
             ) : null}
+            <LeagueActionContext.Provider value={{ tabs: tabDefs, select: selectScreenTab, commissioner: Boolean(isCommissioner) }}>
             <LeagueTabRouter
               activeTab={activeTab}
               tabDefs={tabDefs}
@@ -2248,6 +2250,7 @@ export function LeagueShell({
               // After the welcome sheet and any format intro, so the walkthrough never stacks on them.
               autoOpenFormatWalkthrough={isCommissioner && createdFromLeagueCreate && welcomeStage === 'done'}
             />
+            </LeagueActionContext.Provider>
           </div>
         </main>
         </NativeLeagueWorkspace>

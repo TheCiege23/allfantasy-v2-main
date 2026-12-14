@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeagueJump } from '@/components/core-app/LeagueJump'
 import { WhyFold } from '@/components/core-app/home/WhyFold'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -848,6 +849,7 @@ export function TradeCenter(props: {
    */
   embedded?: boolean
 }) {
+  const leagueJump = useLeagueJump()
   const language = useOptionalLanguage().language
   const tcm = useMessages(tradeCenterMessages)
   const depthCopy = coreDepthLockCopy(language)
@@ -3198,6 +3200,7 @@ export function TradeCenter(props: {
 
         {props.embedded ? null : (
         <details
+          ref={leagueJump}
           id="af-review-offers"
           className="af-tc-fold af-tc-offers"
           open={offersOpen}

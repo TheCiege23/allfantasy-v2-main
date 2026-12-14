@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeagueJump } from '@/components/core-app/LeagueJump'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
 import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { DynastyMarkersScope, DynastyNameLine } from '@/components/core-app/screens/DynastyRosterMarkers'
@@ -71,6 +72,7 @@ export type WaiverLineupBoardProps = {
 }
 
 export function WaiverLineupBoard({ leagueId, faab = null, rollingPriority = null, onPick }: WaiverLineupBoardProps) {
+  const leagueJump = useLeagueJump()
   const guide = useMessages(waiversGuideMessages)
   const [board, setBoard] = useState<WaiverBoard | null>(null)
   const [failed, setFailed] = useState(false)
@@ -165,7 +167,7 @@ export function WaiverLineupBoard({ leagueId, faab = null, rollingPriority = nul
   const sport = board.sport ?? 'NFL'
 
   return (
-    <section className="af-card af-wv-section af-wlb" data-testid="waiver-lineup-board">
+    <section ref={leagueJump} className="af-card af-wv-section af-wlb" data-testid="waiver-lineup-board">
       <div className="af-wv-section-head">
         {/* One "?" for the whole list — how +N, "over …" and AF are read — not four per row. */}
         <h2 className="af-label">
