@@ -283,6 +283,7 @@ async function runRedraftReconciliation() {
   let matchupsRecalculated = 0
   let weeksFinalized = 0
   const survivorWeeks: Record<string, number> = {}
+  const collegeEvidence = { offWeek: 0, noAppearance: 0, held: 0 }
   let finalizeFailed = 0
   const finalizeRefusals: Record<string, number> = {}
   let tournamentFailed = 0
@@ -476,6 +477,12 @@ async function runRedraftReconciliation() {
         const outcome = await finalizeSurvivorWeek(season.leagueId, season.id, resolved.fantasyWeek)
         survivorWeeks[outcome] = (survivorWeeks[outcome] ?? 0) + 1
       }
+      for (const week of sweep.results ?? []) {
+        if (!week.collegeEvidence) continue
+        collegeEvidence.offWeek += week.collegeEvidence.offWeek
+        collegeEvidence.noAppearance += week.collegeEvidence.noAppearance
+        collegeEvidence.held += week.collegeEvidence.held
+      }
       weeksFinalized += sweep.finalized
       for (const [reason, count] of Object.entries(sweep.refusals)) {
         finalizeRefusals[reason] = (finalizeRefusals[reason] ?? 0) + count
@@ -666,6 +673,7 @@ async function runRedraftReconciliation() {
     finalizeFailed,
     finalizeRefusals,
     survivorWeeks,
+    collegeEvidence,
     tournamentFailed,
     tournamentOutcomes,
     guillotineChops,
