@@ -350,7 +350,7 @@ export function PlayerSearchBox({
           </ul>
         ) : null}
       </div>
-      {compare ? null : (
+      {compare || (signedIn && selectedLeagueId) ? null : (
         <p className="af-pf-search-note">
           {signedIn ? t.noteSignedIn : t.noteSignedOut}
         </p>

@@ -2172,6 +2172,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
       source={props.lineupHandoff}
     />
   const selectedLeagueName = selectedLeague ? (railLabels.get(selectedLeague.id) ?? selectedLeague.name) : null
+  const chatBar = props.leagueFirst && props.selectedLeagueId ? (
+    <LeagueChatBar leagueId={props.selectedLeagueId} leagueName={selectedLeagueName} preview={props.leagueChatPreview ?? null} />
+  ) : null
 
   /*
    * 🛑 "MORE" WAS THE ONE /core OVERLAY THAT NEVER ADOPTED THE SHARED HOOK, AND IT HAND-ROLLED
@@ -3308,6 +3311,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               </CoreNavPendingContext.Provider>
             </RailScoresContext.Provider>
           </ShellSignalsContext.Provider>
+          {active === 'players' && chatBar && <div className="af-finder-chat">{chatBar}</div>}
           {/*
             The College Football Playoff card, AFTER the screen on home (2026-11-06 phone pass: work
             first, offers after). 2026-11-23 (owner): the generic "Bracket leagues — Explore and create"
@@ -3346,13 +3350,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         reasoning as GeoRestrictionNotice above.
       */}
       {/* ── League-first: the league's chat, pinned above the bottom bar ── */}
-      {props.leagueFirst && props.selectedLeagueId ? (
-        <LeagueChatBar
-          leagueId={props.selectedLeagueId}
-          leagueName={selectedLeagueName}
-          preview={props.leagueChatPreview ?? null}
-        />
-      ) : null}
+      {active !== 'players' ? chatBar : null}
       {/* ── Phone bottom bar ────────────────────────────────────────── */}
       {props.journeyViewerId ? <JourneyPrimary {...journeyNav} mobile moreRef={mobileMoreButtonRef} /> : props.leagueFirst ? (
         <nav className="af-tabbar" aria-label={msg.mainNavAria}>
