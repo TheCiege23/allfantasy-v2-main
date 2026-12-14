@@ -1247,12 +1247,23 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
       return
     }
     if (!open || hits.length === 0) return
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      setActive((i) => (i + 1) % hits.length)
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setActive((i) => (i <= 0 ? hits.length - 1 : i - 1))
+      const next = e.key === 'ArrowDown'
+        ? (active + 1) % hits.length
+        : active <= 0 ? hits.length - 1 : active - 1
+      setActive(next)
+
+      // Scroll only the suggestion list. Moving the page would displace the search field.
+      const list = listId ? document.getElementById(listId) : null
+      const option = document.getElementById(`${listId}-option-${next}`)
+      if (list && option) {
+        const top = list.getBoundingClientRect().top + list.clientTop
+        const bottom = top + list.clientHeight
+        const row = option.getBoundingClientRect()
+        if (row.top < top) list.scrollTop -= Math.ceil(top - row.top)
+        else if (row.bottom > bottom) list.scrollTop += Math.ceil(row.bottom - bottom)
+      }
     } else if (e.key === 'Enter' && active >= 0) {
       e.preventDefault()
       const hit = hits[active]
@@ -1261,6 +1272,31 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
   }
 
   const showList = open && q.trim().length >= 2
+
+  useEffect(() => {
+    if (!showList || !listId) return
+    const list = document.getElementById(listId)
+    if (!list) return
+    const viewport = window.visualViewport
+    const tabbar = wrapRef.current?.closest('.af-shell')?.querySelector('.af-tabbar')
+    const fitList = () => {
+      // The soft keyboard can shrink only the visual viewport, leaving CSS viewport units unchanged.
+      const screenBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight
+      const bar = tabbar?.getBoundingClientRect()
+      const bottom = bar?.height ? Math.min(screenBottom, bar.top) : screenBottom
+      const space = Math.floor(bottom - list.getBoundingClientRect().top - 8)
+      list.style.maxHeight = Math.max(50, Math.min(380, space)) + 'px'
+    }
+    fitList()
+    window.addEventListener('resize', fitList)
+    viewport?.addEventListener('resize', fitList)
+    viewport?.addEventListener('scroll', fitList)
+    return () => {
+      window.removeEventListener('resize', fitList)
+      viewport?.removeEventListener('resize', fitList)
+      viewport?.removeEventListener('scroll', fitList)
+    }
+  }, [showList, listId])
 
   return (
     <div className="af-search-wrap" ref={wrapRef}>

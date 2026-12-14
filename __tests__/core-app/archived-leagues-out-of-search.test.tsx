@@ -107,6 +107,43 @@ describe('the top-bar search', () => {
     fireEvent.change(box, { target: { value } })
   }
 
+  it('limits suggestions to the visible screen as the soft keyboard changes height', () => {
+    const viewport = Object.assign(new EventTarget(), { height: 390, offsetTop: 0 })
+    vi.stubGlobal('visualViewport', viewport)
+    render(shell())
+    type('blah')
+    const list = screen.getByRole('listbox')
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({ top: 118 } as DOMRect)
+    viewport.dispatchEvent(new Event('resize'))
+    expect(list.style.maxHeight).toBe('264px')
+    viewport.height = 844
+    viewport.dispatchEvent(new Event('resize'))
+    expect(list.style.maxHeight).toBe('380px')
+  })
+
+  it('reveals the keyboard selection in the list when wrapping to either end', () => {
+    render(shell())
+    type('blah')
+    const input = screen.getByPlaceholderText('Search players or leagues')
+    const list = screen.getByRole('listbox')
+    const [first, last] = screen.getAllByRole('option')
+    Object.defineProperty(list, 'clientHeight', { value: 80 })
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect)
+    vi.spyOn(first, 'getBoundingClientRect').mockImplementation(() => ({
+      top: 100 - list.scrollTop, bottom: 150 - list.scrollTop,
+    } as DOMRect))
+    vi.spyOn(last, 'getBoundingClientRect').mockImplementation(() => ({
+      top: 150 - list.scrollTop, bottom: 200 - list.scrollTop,
+    } as DOMRect))
+
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+    expect(input.getAttribute('aria-activedescendant')).toBe(last.id)
+    expect(list.scrollTop).toBe(20)
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(input.getAttribute('aria-activedescendant')).toBe(first.id)
+    expect(list.scrollTop).toBe(0)
+  })
+
   it('drops the previous player and keyboard selection while the next query loads', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ id: 'p1', name: 'Patrick Mahomes', slug: 'mahomes' }])))
     render(shell())
