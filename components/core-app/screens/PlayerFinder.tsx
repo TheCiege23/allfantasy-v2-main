@@ -3,6 +3,8 @@
 import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import '@/components/core-app/af-core.css'
+import { myLeaguesGuideMessages } from '@/lib/core-app/messages/myLeaguesGuide'
+import '@/components/core-app/af-league-directory.css'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
 import { StatStrip, type StatItem } from '@/components/core-app/primitives/StatStrip'
 import '@/components/core-app/af-player-finder.css'
@@ -514,6 +516,8 @@ export function PlayerFinder({
   dynastyMarkers = null,
 }: PlayerFinderProps) {
   const { language } = useOptionalLanguage()
+  const directory = messagesFor(myLeaguesGuideMessages, language)
+  const heldLeague = signedIn && selectedLeagueId ? pickLeagues.find(l => l.id === selectedLeagueId) : null
   const t = finderCopy(language)
   const g = messagesFor(finderGuideMessages, language)
   const moreDetailCopy = messagesFor(finderMoreDetailMessages, language)
@@ -784,6 +788,12 @@ export function PlayerFinder({
           layered on top (2026-09-05). See PlayerSearchBox for the rate-limit
           behaviour and why the form never depends on the suggestions.
         */}
+        {heldLeague && (
+          <div className="af-finder-context">
+            <span>{directory.inLeague} <strong>{heldLeague.name}</strong></span>
+            <Link href="/core/leagues">{directory.back} →</Link>
+          </div>
+        )}
         <PlayerSearchBox query={query} sport={sport} selectedLeagueId={selectedLeagueId} signedIn={signedIn} />
 
         {/*

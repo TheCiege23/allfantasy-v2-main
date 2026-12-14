@@ -69,7 +69,7 @@ export function DecisionJourney({ viewer, active, selected, leagues, lineup, off
   const requested = current && review === current.kind
   const currentLive = live.some(t => reviewKey(t) === key)
   const activeReview = current && (currentLive || verified || (requested && key && batch?.keys.includes(key)))
-  const startScreen = active === 'home' || active === 'my-leagues' || active === 'week'
+  const startScreen = active === 'home' || active === 'week'
   if (!startScreen && !activeReview) return null
   // Follow the selection the user started from, even after the URL switches to one league.
   const following = requested && key && batch?.keys.includes(key)

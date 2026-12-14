@@ -108,6 +108,7 @@ import '@/components/core-app/af-core-shell.css'
 import './af-league-detail.css'
 import './af-core-toolbar.css'
 import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
+import { LeagueAttention } from './LeagueAttention'
 import { LeagueTaskContext, RoleOverview, WelcomeLine, type LeagueTask } from './RoleOverview'
 import { buildReviews } from '@/lib/core-app/coreJourney'
 import { JourneyPrimary, LeagueAreas } from './JourneyNav'
@@ -3293,14 +3294,16 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             {/* The iOS push registrar is mounted once, in the root layout, so a tap is handled on every page. */}
             {active === 'home' ? <CoreWelcomeTour leagueCount={leagues.length} /> : null}
           </HomePromptSlot>
-          <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId || (props.journeyViewerId && active === 'home'))} />
+          <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId || (props.journeyViewerId && (active === 'home' || active === 'my-leagues' || active === 'players')))} />
           {props.journeyViewerId && (active === 'my-team' || active === 'trades') &&
             <div id="af-review-screen" tabIndex={-1} />}
           <ShellSignalsContext.Provider value={setPublishedSignals}>
             <RailScoresContext.Provider value={setRailScores}>
               <CoreNavPendingContext.Provider value={navPending != null}>
                 <LeagueTaskContext.Provider value={setLeagueTask}>
-                  <PlayerCardProvider>{children}</PlayerCardProvider>
+                  <LeagueAttention.Provider value={railAttention}>
+                    <PlayerCardProvider>{children}</PlayerCardProvider>
+                  </LeagueAttention.Provider>
                 </LeagueTaskContext.Provider>
               </CoreNavPendingContext.Provider>
             </RailScoresContext.Provider>
