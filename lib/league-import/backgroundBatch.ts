@@ -63,6 +63,44 @@ export function classify(status: number, data: { code?: string; requiresAttestat
   return 'failed'
 }
 
+export const HEARTBEAT_INTERVAL_MS = 60_000
+
+/**
+ * Marks the worker alive, but only while this tick still owns a live lease. A lease that
+ * expired, was taken over, or finished stops the heartbeat, so a hung provider call can keep
+ * the worker looking healthy for at most the 10-minute lease, never indefinitely. The lease
+ * itself is never extended here.
+ */
+export async function refreshLeaseHeartbeat(jobId: string, token: string) {
+  const changed = await prisma.$executeRaw`UPDATE af_import_worker_health SET seen_at = now()
+    WHERE EXISTS (SELECT 1 FROM af_import_batches WHERE id = ${jobId} AND lease_token = ${token}
+      AND finished_at IS NULL AND due_at > now())`
+  return changed > 0
+}
+
+/** Starts a periodic heartbeat; returns a stop function that is safe to call more than once. */
+export function startLeaseHeartbeat(jobId: string, token: string, intervalMs = HEARTBEAT_INTERVAL_MS) {
+  let stopped = false
+  let inFlight = false
+  const stop = () => {
+    stopped = true
+    clearInterval(timer)
+  }
+  const timer = setInterval(async () => {
+    if (stopped || inFlight) return // never overlap a slow refresh with the next one
+    inFlight = true
+    try {
+      if (!(await refreshLeaseHeartbeat(jobId, token))) stop()
+    } catch {
+      // One failed refresh is not a lost lease. Keep trying; the import itself is untouched.
+    } finally {
+      inFlight = false
+    }
+  }, intervalMs)
+  ;(timer as { unref?: () => void }).unref?.()
+  return stop
+}
+
 // One lease covers one provider call. Never keep a transaction open across the network.
 export async function tick(commit: (owner: string, provider: Provider, item: Item) => Promise<Response>) {
   await prisma.$executeRaw`INSERT INTO af_import_worker_health (seen_at) VALUES (now())
@@ -83,11 +121,16 @@ export async function tick(commit: (owner: string, provider: Provider, item: Ite
   // leaving the ambiguous result for review instead of replaying the write.
   let result: Outcome = 'unconfirmed'
   if (!job.interrupted) {
+    // A real import takes 3–5 minutes, longer than workerReady's 3-minute window. Without
+    // this the worker reads as offline mid-import and new submissions get a 503.
+    const stopHeartbeat = startLeaseHeartbeat(job.id, token)
     try {
       const response = await commit(job.owner_id, job.provider, item)
       result = classify(response.status, await response.json())
     } catch {
       result = 'unconfirmed'
+    } finally {
+      stopHeartbeat()
     }
   }
   if (result === 'provider-unavailable' && job.attempts < 2) {
