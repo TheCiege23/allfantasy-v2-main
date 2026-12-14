@@ -111,6 +111,8 @@ import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
 import { LeagueAttention } from './LeagueAttention'
 import { LeagueTaskContext, RoleOverview, WelcomeLine, type LeagueTask } from './RoleOverview'
 import { buildReviews } from '@/lib/core-app/coreJourney'
+import { LeagueJump } from './LeagueJump'
+import { CoreLeagueActions } from './LeagueActions'
 import { JourneyPrimary, LeagueAreas } from './JourneyNav'
 import { DecisionJourney } from './DecisionJourney'
 import './af-journey.css'
@@ -1454,6 +1456,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * publication instead of props — see shellSignals.tsx. Everything below reads the merged
    * `props`, so nothing downstream had to change.
    */
+  const [leagueJump, setLeagueJump] = useState<HTMLElement | null>(null)
   const [leagueTask, setLeagueTask] = useState<LeagueTask | null>(null)
   const [publishedSignals, setPublishedSignals] = useState<ShellSignals | null>(null)
   /* The rail's matchup scores arrive after the shell paints (railScores.tsx). */
@@ -3258,6 +3261,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             />
           ) : null}
           {props.journeyViewerId ? (props.selectedLeagueId ?
+            navActive === 'my-team' || navActive === 'matchup' || navActive === 'waivers' || navActive === 'trades' ?
+              <CoreLeagueActions target={leagueJump} key={locationKey} active={navActive} sections={sections} translate={copy}
+                needsLineup={Boolean(props.urgencyBadges?.lineupLeagueIds?.includes(props.selectedLeagueId))}
+                hasOffer={Boolean(props.urgencyBadges?.offerLeagueIds?.includes(props.selectedLeagueId))} /> :
             <LeagueAreas key={locationKey} sections={sections} active={navActive} copy={copy} /> : null
           ) : activeLeagueTab && activeLeagueTab.children.length > 1 ? (
             <ScrollableTabs>
@@ -3303,11 +3310,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           <ShellSignalsContext.Provider value={setPublishedSignals}>
             <RailScoresContext.Provider value={setRailScores}>
               <CoreNavPendingContext.Provider value={navPending != null}>
+                <LeagueJump.Provider value={props.journeyViewerId && props.selectedLeagueId ? setLeagueJump : null}>
                 <LeagueTaskContext.Provider value={setLeagueTask}>
                   <LeagueAttention.Provider value={railAttention}>
                     <PlayerCardProvider>{children}</PlayerCardProvider>
                   </LeagueAttention.Provider>
                 </LeagueTaskContext.Provider>
+                </LeagueJump.Provider>
               </CoreNavPendingContext.Provider>
             </RailScoresContext.Provider>
           </ShellSignalsContext.Provider>

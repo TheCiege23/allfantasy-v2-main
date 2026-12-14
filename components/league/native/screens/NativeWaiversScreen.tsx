@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueActions } from '@/components/core-app/LeagueActions'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronLeft, Star } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
@@ -640,14 +641,15 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
           title="Players"
         />
         {waiverLine && !predraftPhase ? <p className="nls-muted" data-testid="players-waiver-line">{waiverLine}</p> : null}
-        {claims.length && !predraftPhase ? (
+        {!predraftPhase && <LeagueActions screen="waivers" pending={claims.length} review={() => setClaimsOpen(true)}
+          fallback={claims.length ? (
           <button type="button" className="nls-players-claims-banner" onClick={() => setClaimsOpen(true)} data-testid="players-claims-toggle">
             <span>
               {claims.length} {claims.length === 1 ? 'claim' : 'claims'} waiting
             </span>
             <span className="nls-players-claims-see">See them</span>
           </button>
-        ) : null}
+        ) : null} />}
         {/* Commissioners only (it hides itself otherwise): run the waiver pass now, or lock claims (owner, 2026-12-01). */}
         {!predraftPhase ? <CommissionerWaiverControls leagueId={league.id} onAfterAction={() => void load()} /> : null}
 

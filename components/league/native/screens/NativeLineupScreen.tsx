@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueActions } from '@/components/core-app/LeagueActions'
 import { TeamFuturePicks } from '@/components/league/TeamFuturePicks'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
@@ -1188,6 +1189,10 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
         }
       />
 
+      {lists && !predraft && !loading && !error && !viewingOtherDay && slots.length > 0 && (
+        <LeagueActions screen="my-team" slots={slots.length} automatic={Boolean(league.bestBallMode)}
+          open={slots.filter((_, i) => !lists.starters[i]).length} />
+      )}
       {isZombieLeagueLike(league) && !predraft && <section className="nls-card space-y-3" aria-label="Zombie actions">
         <div className="flex flex-wrap items-center gap-2">
           <ZombieUseItem leagueId={league.id} onChange={() => void load()} />

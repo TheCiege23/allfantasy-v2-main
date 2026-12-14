@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueActions } from '@/components/core-app/LeagueActions'
 import { PirateProtectedBadge, usePirateRosterProtection } from '@/components/pirate/PirateRosterProtection'
 import { isPirateLeague } from '@/lib/pirate/rules'
 
@@ -869,6 +870,9 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
         </section>
       ) : null}
 
+      {payload && !loading && !error && !noGame && !seasonTotal && !cantPlay.length && (
+        <LeagueActions screen="matchup" games={games?.length ?? null} final={payload.matchupStatus === 'final'} />
+      )}
       {cantPlay.length ? (
         <section className="nls-week-alert" role="alert" data-testid="matchup-cant-play">
           <p className="nls-week-alert-title">
