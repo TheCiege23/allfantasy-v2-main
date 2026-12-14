@@ -156,6 +156,7 @@ type RefreshCounts = {
    * fire of the Eastern day, and `'unchanged_input'` the normal first fire outside a new week.
    */
   classRating: ClassRatingCounts
+  playoffOutlooks: { considered: number; failed: number }
 }
 
 export async function GET(req: NextRequest) {
@@ -210,6 +211,7 @@ export async function GET(req: NextRequest) {
           : 'success',
       metadata: {
         due: r.due,
+        playoffOutlooks: r.playoffOutlooks,
         unavailable: r.unavailable,
         writeFailed: r.writeFailed,
         failed: r.failed,
@@ -466,6 +468,7 @@ async function run(): Promise<RefreshCounts> {
     portfolio: emptyPortfolioTotalsCounts(),
     outlook: emptyOutlookPrewarmCounts(),
     classRating: emptyClassRatingCounts(),
+    playoffOutlooks: { considered: 0, failed: 0 },
   }
 
   // R3.2 — app-level sources first; see the note on refreshAppSources for why the order matters.
@@ -608,6 +611,17 @@ async function run(): Promise<RefreshCounts> {
     out.errors.push(`outlook_prewarm: ${e instanceof Error ? e.message : String(e)}`)
     return out
   })
+
+  try {
+    const { sweepOutlooks } = await import('@/lib/core/forecast/sweep')
+    counts.playoffOutlooks = await sweepOutlooks(new Date(), () => budget.remainingMs())
+  } catch {
+    counts.playoffOutlooks.failed++
+  }
+  if (counts.playoffOutlooks.failed) {
+    counts.failed += counts.playoffOutlooks.failed
+    counts.errors.push('Playoff outlook logging failed')
+  }
 
   return counts
 }
