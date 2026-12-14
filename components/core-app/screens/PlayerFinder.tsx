@@ -878,6 +878,12 @@ export function PlayerFinder({
                       // sports and opened whichever athlete came back first.
                       href={`/core/players?q=${encodeURIComponent(query)}&player=${encodeURIComponent(playerRef(m.sport, m.externalId, m.source))}${sportParam}${leagueParam}`}
                       className="af-pf-match"
+                      aria-label={[
+                        m.name,
+                        [m.position, m.team].filter(Boolean).join(' · ') || t.noPosition,
+                        m.sport !== 'NFL' && m.sport,
+                        yourLeagues(m) > 0 && g.yoursTag(yourLeagues(m)),
+                      ].filter(Boolean).join(', ')}
                       data-active={
                         detail?.player.externalId === m.externalId && detail?.player.sport === m.sport
                       }
