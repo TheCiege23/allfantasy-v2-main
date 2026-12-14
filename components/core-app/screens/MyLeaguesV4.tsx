@@ -5,7 +5,8 @@ import '@/components/core-app/home/af-core-overview.css'
 import Link from 'next/link'
 import { ScrollableTabs } from '../ScrollableTabs'
 import { CoreNavIcon } from '../CoreNavIcon'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { LeagueAttention } from '../LeagueAttention'
+import { Fragment, useContext, useEffect, useMemo, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
@@ -33,6 +34,7 @@ import '@/components/core-app/home/af-home-guide.css'
 import { myLeaguesGuideMessages } from '@/lib/core-app/messages/myLeaguesGuide'
 import { myLeaguesHeadline } from '@/lib/core-app/myLeaguesGuide'
 import { MyLeaguesRow } from './MyLeaguesRow'
+import '@/components/core-app/af-league-directory.css'
 import { ImportOtherLeaguesCard } from '@/components/import-nudge/ImportOtherLeaguesCard'
 
 /**
@@ -80,7 +82,12 @@ export type MyLeaguesV4Props = MyLeaguesData & {
   readFailed?: boolean
 }
 
-type ChipKey = 'needs' | 'playing' | 'commissioner' | 'drafting' | 'dynasty' | 'quiet'
+// Search words can span the name, provider and sport in any order.
+function searchText(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+}
+
+type ChipKey = 'needs' | 'playing' | 'drafting' | 'dynasty' | 'quiet'
 
 /** Each group's anchor. Titles and blurbs live in myLeaguesGuideMessages, in both languages. */
 const TIER_ANCHOR: Record<MyLeaguesTier, string> = {
@@ -115,6 +122,9 @@ export function MyLeaguesV4({
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
   const g = useMessages(myLeaguesGuideMessages)
+  const attention = useContext(LeagueAttention)
+  const [adding, setAdding] = useState(false)
+  const [running, setRunning] = useState(false)
   const [query, setQuery] = useState('')
   const [platform, setPlatform] = useState<string>('all')
   /** `undefined` = all sports; `null` = the leagues with no sport recorded ("Other"). */
@@ -137,22 +147,43 @@ export function MyLeaguesV4({
 
   const effectiveSort = hasLeagueSortMetric(leagues, sortMode) ? sortMode : 'default'
 
-  const q = query.trim().toLowerCase()
+  const q = searchText(query)
+  const terms = useMemo(() => q.split(/\s+/), [q])
+  const narrowed = Boolean(q || running || sport !== undefined || platform !== 'all' || chip)
+  function resetFilters() {
+    setQuery('')
+    setPlatform('all')
+    setSport(undefined)
+    setChip(null)
+    setRunning(false)
+    setShowHistory(false)
+    changeSort('default')
+  }
   const hiddenKey = hiddenIds.join('.')
   const hiddenSet = useMemo(() => new Set(hiddenKey ? hiddenKey.split('.') : []), [hiddenKey])
   // Out of the tiers unless the reader is searching — then a hidden league is found where it lives.
   const hiddenLeagues = useMemo(() => (q ? [] : leagues.filter((l) => hiddenSet.has(l.id))), [leagues, hiddenSet, q])
 
-  const filtered = useMemo(() => {
+  const candidates = useMemo(() => {
     return leagues.filter((l) => {
       if (!q && hiddenSet.has(l.id)) return false
       if (platform !== 'all' && String(l.platform).toLowerCase() !== platform) return false
       if (sport !== undefined && leagueSportKey(l.sport) !== sport) return false
-      if (q && ![l.name, l.sport, platformLabel(l.platform), l.hub?.name, ...(l.hub?.members.map((m) => m.name) ?? [])].filter(Boolean).join(' ').toLowerCase().includes(q)) return false
-      if (chip === 'needs' && l.tier !== 'needs') return false
+      if (running && !l.isCommissioner) return false
+      if (!q) return true
+      const text = searchText([l.name, l.sport, platformLabel(l.platform), l.formatLabel, l.hub?.name,
+        ...(l.hub?.members.map(m => m.name) ?? [])].filter(Boolean).join(' '))
+      return terms.every(term => text.includes(term))
+    })
+  }, [leagues, platform, sport, q, terms, running, hiddenSet])
+  const needs = useMemo(() => new Set(candidates.filter(l =>
+    l.tier === 'needs' || attention.get(l.id)?.some(kind => kind === 'offer' || kind === 'lineup')
+  ).map(l => l.id)), [candidates, attention])
+  const filtered = useMemo(() => {
+    return candidates.filter(l => {
+      if (chip === 'needs' && !needs.has(l.id)) return false
       if (chip === 'playing' && l.tier !== 'playing') return false
       if (chip === 'quiet' && l.tier !== 'quiet') return false
-      if (chip === 'commissioner' && !l.isCommissioner) return false
       if (chip === 'dynasty' && !l.isDynasty) return false
       if (
         chip === 'drafting' &&
@@ -161,8 +192,8 @@ export function MyLeaguesV4({
         return false
       }
       return true
-    })
-  }, [leagues, platform, sport, q, chip, hiddenSet])
+    }).map(l => needs.has(l.id) && l.tier !== 'needs' ? { ...l, tier: 'needs' as const } : l)
+  }, [candidates, chip, needs])
   const sortedFiltered = useMemo(() => sortLeagues(filtered, effectiveSort), [filtered, effectiveSort])
 
   /*
@@ -175,13 +206,13 @@ export function MyLeaguesV4({
   /* History is only searched when the "+ history" toggle is on — the handoff's
      "543 past seasons searchable via + history". */
   const filteredHistory = useMemo(() => {
-    if (!showHistory || chip === 'commissioner') return []
+    if (!showHistory || running || chip || sport !== undefined) return []
     return history.filter((h) => {
       if (platform !== 'all' && h.platform !== platform) return false
-      if (q && !h.name.toLowerCase().includes(q)) return false
+      if (q && !terms.every(term => searchText(h.name + ' ' + platformLabel(h.platform)).includes(term))) return false
       return true
     })
-  }, [history, showHistory, platform, q, chip])
+  }, [history, showHistory, platform, q, terms, chip, running, sport])
 
   const tiers: MyLeaguesTier[] = ['needs', 'playing', 'predraft', 'quiet']
   /*
@@ -213,18 +244,19 @@ export function MyLeaguesV4({
    * too, as the counts are). See myLeaguesGuide.ts for why "Needs you" no longer means "any warning".
    */
   const head = useMemo(() => myLeaguesHeadline(leagues), [leagues])
-  const headline =
+  const matching = filtered.length + filteredHistory.length
+  const headline = narrowed ? g.filteredTitle :
     head.lead === 'fix' ? g.headFix(head.fix)
       : head.lead === 'questionable' ? g.headQuestionable(head.questionable)
         : head.lead === 'drafting' ? g.headDrafting(head.drafting)
           : head.lead === 'empty' ? g.headEmpty
-            : g.headClear
-  const headChips = [
+            : needs.size ? g.pending(needs.size) : g.headClear
+  const headChips = narrowed || effectiveSort !== 'default' ? [] : [
     head.lead === 'fix' && head.questionable > 0 ? { key: 'questionable', text: g.chipQuestionable(head.questionable), href: '#af-ml-needs' } : null,
     head.lead !== 'drafting' && head.drafting > 0 ? { key: 'drafting', text: g.chipDrafting(head.drafting), href: '#af-ml-needs' } : null,
     head.predraft > 0 ? { key: 'predraft', text: g.chipPredraft(head.predraft), href: '#af-ml-predraft' } : null,
   ].filter((c): c is { key: string; text: string; href: string } => c !== null)
-  const why =
+  const why = narrowed || (head.lead === 'clear' && needs.size) ? null :
     head.lead === 'fix' ? g.whyFix
       : head.lead === 'questionable' ? g.whyQuestionable
         : head.lead === 'drafting' ? g.whyDrafting
@@ -233,9 +265,9 @@ export function MyLeaguesV4({
   const filtersOn = [platform !== 'all', effectiveSort !== 'default', showHistory, chip !== null].filter(Boolean).length
 
   const CHIPS: Array<{ key: ChipKey; label: string; count: number }> = [
-    { key: 'needs', label: 'Needs you', count: counts.needs },
+
     { key: 'playing', label: 'In season', count: counts.playing },
-    { key: 'commissioner', label: 'You commission', count: counts.commissioner },
+
     { key: 'drafting', label: 'Drafting soon', count: counts.drafting },
     { key: 'dynasty', label: 'Dynasty', count: counts.dynasty },
     { key: 'quiet', label: 'Quiet', count: counts.quiet },
@@ -259,13 +291,17 @@ export function MyLeaguesV4({
   }
 
   return (
-    <div className="af-core af-ml">
+    <div className="af-core af-ml af-directory">
       <PageHeader
         className="af-ml-head af-mlg-head"
         headlineClassName="af-ml-headline"
         titleClassName="af-ml-title af-mlg-title"
         subClassName="af-ml-sub af-mlg-sub"
         actionsClassName="af-ml-actions"
+        titleAside={counts.live > 0 ? (
+          <button className="af-directory-add" type="button" aria-expanded={adding} aria-controls="af-directory-create"
+            aria-label={g.addLeague} onClick={() => setAdding(v => !v)}>{adding ? '−' : '+'}</button>
+        ) : null}
         eyebrowTestId="my-leagues-eyebrow"
         testId="my-leagues-guide"
         /* The page's name and the one count of live leagues, said once. */
@@ -288,176 +324,188 @@ export function MyLeaguesV4({
           </>
         }
         actions={
-          <>
+          <div id="af-directory-create" data-open={adding || !counts.live}>
             <Link href="/create-league" className="af-ml-btn af-ml-btn--ghost">
               {g.createLeague}
             </Link>
             <Link href={importHref} className="af-ml-btn">
               {g.importLeague}
             </Link>
-          </>
+          </div>
         }
       />
 
-      {/* "Why it matters" is one closed row under the headline (2026-11-24): read once, it was a
-          paragraph on every visit. It sits outside the header because the header's sub is a <p>. */}
-      {why ? (
-        <details className="af-hg-whyfold af-mlg-whyfold" data-testid="my-leagues-why">
-          <summary>{head.lead === 'clear' ? g.whyClearLabel : g.whyLabel}</summary>
-          <p>{why}</p>
-        </details>
-      ) : null}
-
       {/* ── Search and sport stay in view; everything else folds ─────────── */}
-      <div className="af-ml-controls af-mlg-controls">
-        <label className="af-ml-search">
-          <span className="af-ml-search-icon" aria-hidden>
-            <CoreNavIcon navKey="players" size={18} />
-          </span>
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={showHistory ? g.historySearch(counts.all) : g.leagueSearch}
-            aria-label={copy('Search leagues')}
-            className="af-ml-search-input"
-          />
-        </label>
-      </div>
-
-      {counts.commissioner > 0 && counts.live > counts.commissioner && (
-        <div className="af-ml-scope" role="group" aria-label={copy('My leagues')}>
-          <button type="button" aria-pressed={chip !== 'commissioner'} onClick={() => setChip(null)}>
-            {copy('All leagues')}
-          </button>
-          <button type="button" aria-pressed={chip === 'commissioner'} onClick={() => setChip('commissioner')}>
-            {g.leaguesIRun}
-          </button>
+      <div className="af-directory-tools">
+        <div className="af-ml-controls af-mlg-controls">
+          <label className="af-ml-search">
+            <span className="af-ml-search-icon" aria-hidden>
+              <CoreNavIcon navKey="players" size={18} />
+            </span>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={showHistory ? g.historySearch(counts.all) : g.leagueSearch}
+              aria-label={copy('Search leagues')}
+              className="af-ml-search-input"
+            />
+          </label>
         </div>
-      )}
-      {sportTabs.length > 1 ? (
-        <ScrollableTabs>
-          <div className="af-ml-chips af-ml-sports" role="group" aria-label={copy('Filter by sport')}>
+
+        {leagues.length > 0 && (
+          <div className="af-ml-scope" role="group" aria-label={copy('My leagues')}>
+            <button type="button" aria-pressed={!running && !chip} onClick={() => { setRunning(false); setChip(null) }}>
+              {copy('All leagues')}
+            </button>
+            <button type="button" aria-pressed={chip === 'needs'} onClick={() => setChip(c => c === 'needs' ? null : 'needs')}>
+              {g.needsTitle} <span>{needs.size}</span>
+            </button>
+            {counts.commissioner > 0 && (
+              <button type="button" aria-pressed={running} onClick={() => setRunning(v => !v)}>
+                {g.leaguesIRun}
+              </button>
+            )}
+          </div>
+        )}
+        {sportTabs.length > 1 ? (
+          <ScrollableTabs>
+            <div className="af-ml-chips af-ml-sports" role="group" aria-label={copy('Filter by sport')}>
+              <button
+                type="button"
+                className="af-ml-chip"
+                data-on={sport === undefined}
+                onClick={() => setSport(undefined)}
+                aria-pressed={sport === undefined}
+              >
+                {copy('All sports')}
+              </button>
+              {sportTabs.map((s) => (
+                <button
+                  key={s.key ?? 'other'}
+                  type="button"
+                  className="af-ml-chip"
+                  data-on={sport === s.key}
+                  onClick={() => setSport((cur) => (cur === s.key ? undefined : s.key))}
+                  aria-pressed={sport === s.key}
+                >
+                  {leagueSportLabel(s.key)} <span className="af-ml-chip-n af-num">{s.count}</span>
+                </button>
+              ))}
+            </div>
+          </ScrollableTabs>
+        ) : null}
+
+        <details className="af-mlg-filters" data-testid="my-leagues-filters">
+          <summary>
+            {g.filterMore}
+            {filtersOn > 0 ? <span className="af-mlg-on af-num">{filtersOn}</span> : null}
+          </summary>
+          <div className="af-mlg-filters-body">
+            <div className="af-ml-controls">
+            <label className="af-ml-select">
+              <span className="af-ml-select-label">{copy('Platform')}</span>
+              <select
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value)}
+                aria-label="Filter by platform"
+              >
+                <option value="all">{copy('All platforms')}</option>
+                {platforms.map((p) => (
+                  <option key={p} value={p}>
+                    {platformLabel(p)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="af-ml-select">
+              <span className="af-ml-select-label">{copy('Sort')}</span>
+              <select
+                value={effectiveSort}
+                onChange={(event) => changeSort(event.target.value as LeagueSortMode)}
+                aria-label={copy('Sort leagues')}
+              >
+                {LEAGUE_SORT_OPTIONS.map((option) => {
+                  const available = hasLeagueSortMetric(leagues, option.value)
+                  return (
+                    <option key={option.value} value={option.value} disabled={!available}>
+                      {copy(option.value === 'default' ? 'Needs you first' : option.label)}
+                      {available ? '' : ` (${copy('data unavailable')})`}
+                    </option>
+                  )
+                })}
+              </select>
+            </label>
             <button
               type="button"
-              className="af-ml-chip"
-              data-on={sport === undefined}
-              onClick={() => setSport(undefined)}
-              aria-pressed={sport === undefined}
+              className="af-ml-toggle"
+              data-on={showHistory}
+              onClick={() => setShowHistory((v) => !v)}
+              aria-pressed={showHistory}
             >
-              {copy('All sports')}
+              {copy(showHistory ? 'Live + history' : '+ history')}
             </button>
-            {sportTabs.map((s) => (
-              <button
-                key={s.key ?? 'other'}
-                type="button"
-                className="af-ml-chip"
-                data-on={sport === s.key}
-                onClick={() => setSport((cur) => (cur === s.key ? undefined : s.key))}
-                aria-pressed={sport === s.key}
-              >
-                {leagueSportLabel(s.key)} <span className="af-ml-chip-n af-num">{s.count}</span>
-              </button>
-            ))}
-          </div>
-        </ScrollableTabs>
-      ) : null}
-
-      <details className="af-mlg-filters" data-testid="my-leagues-filters">
-        <summary>
-          {g.filterMore}
-          {filtersOn > 0 ? <span className="af-mlg-on af-num">{filtersOn}</span> : null}
-        </summary>
-        <div className="af-mlg-filters-body">
-          <div className="af-ml-controls">
-          <label className="af-ml-select">
-            <span className="af-ml-select-label">{copy('Platform')}</span>
-            <select
-              value={platform}
-              onChange={(e) => setPlatform(e.target.value)}
-              aria-label="Filter by platform"
-            >
-              <option value="all">{copy('All platforms')}</option>
-              {platforms.map((p) => (
-                <option key={p} value={p}>
-                  {platformLabel(p)}
-                </option>
+            </div>
+            {/* Filter chips — counts are the whole account, so they stay stable as you filter. */}
+            <div className="af-ml-chips">
+              {CHIPS.filter((c) => c.count > 0).map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  className="af-ml-chip"
+                  data-on={chip === c.key}
+                  onClick={() => setChip((cur) => (cur === c.key ? null : c.key))}
+                  aria-pressed={chip === c.key}
+                >
+                  {copy(c.label)} <span className="af-ml-chip-n af-num">{c.count}</span>
+                </button>
               ))}
-            </select>
-          </label>
-          <label className="af-ml-select">
-            <span className="af-ml-select-label">{copy('Sort')}</span>
-            <select
-              value={effectiveSort}
-              onChange={(event) => changeSort(event.target.value as LeagueSortMode)}
-              aria-label={copy('Sort leagues')}
-            >
-              {LEAGUE_SORT_OPTIONS.map((option) => {
-                const available = hasLeagueSortMetric(leagues, option.value)
-                return (
-                  <option key={option.value} value={option.value} disabled={!available}>
-                    {copy(option.value === 'default' ? 'Needs you first' : option.label)}
-                    {available ? '' : ` (${copy('data unavailable')})`}
-                  </option>
-                )
-              })}
-            </select>
-          </label>
-          <button
-            type="button"
-            className="af-ml-toggle"
-            data-on={showHistory}
-            onClick={() => setShowHistory((v) => !v)}
-            aria-pressed={showHistory}
-          >
-            {copy(showHistory ? 'Live + history' : '+ history')}
-          </button>
-          </div>
-          {/* Filter chips — counts are the whole account, so they stay stable as you filter. */}
-          <div className="af-ml-chips">
-            {CHIPS.filter((c) => c.count > 0 && !(c.key === 'commissioner' && counts.live > counts.commissioner)).map((c) => (
-              <button
-                key={c.key}
-                type="button"
-                className="af-ml-chip"
-                data-on={chip === c.key}
-                onClick={() => setChip((cur) => (cur === c.key ? null : c.key))}
-                aria-pressed={chip === c.key}
-              >
-                {copy(c.label)} <span className="af-ml-chip-n af-num">{c.count}</span>
-              </button>
-            ))}
-            {chip ? (
-              <button type="button" className="af-ml-chip af-ml-chip--clear" onClick={() => setChip(null)}>
-                {copy('Clear filter')}
-              </button>
+              {chip ? (
+                <button type="button" className="af-ml-chip af-ml-chip--clear" onClick={() => setChip(null)}>
+                  {copy('Clear filter')}
+                </button>
+              ) : null}
+            </div>
+            {/* "Why it matters" is one closed row under the headline (2026-11-24): read once, it was a
+                paragraph on every visit. It sits outside the header because the header's sub is a <p>. */}
+            {why ? (
+              <details className="af-hg-whyfold af-mlg-whyfold" data-testid="my-leagues-why">
+                <summary>{head.lead === 'clear' ? g.whyClearLabel : g.whyLabel}</summary>
+                <p>{why}</p>
+              </details>
             ) : null}
-          </div>
-          <div className="af-mlg-links">
-            <Link href="/brackets/my" className="af-ml-btn af-ml-btn--ghost">
-              {language?.startsWith('es') ? 'Mis cuadros' : 'My brackets'}
-            </Link>
-            {/*
-              ⚠ ONLY WHEN THERE IS SOMEWHERE TO GO. /leagues/sync is retired, so
-              this renders nothing rather than pointing at /import beside a button
-              that already says "Import a league".
-            */}
-            {syncHref ? (
-              <Link href={syncHref} className="af-ml-btn af-ml-btn--ghost">
-                {copy('Sync & connect')}
+            <div className="af-mlg-links">
+              <Link href="/brackets/my" className="af-ml-btn af-ml-btn--ghost">
+                {language?.startsWith('es') ? 'Mis cuadros' : 'My brackets'}
               </Link>
-            ) : null}
-            {/*
-              ⚠ OUTSIDE THE `syncHref` CONDITIONAL, deliberately: pairing two
-              already-imported leagues has nothing to do with whether a sync
-              destination exists.
-            */}
-            <Link href="/core/connect-leagues" className="af-ml-btn af-ml-btn--ghost">
-              {copy('Connect two leagues')}
-            </Link>
+              {/*
+                ⚠ ONLY WHEN THERE IS SOMEWHERE TO GO. /leagues/sync is retired, so
+                this renders nothing rather than pointing at /import beside a button
+                that already says "Import a league".
+              */}
+              {syncHref ? (
+                <Link href={syncHref} className="af-ml-btn af-ml-btn--ghost">
+                  {copy('Sync & connect')}
+                </Link>
+              ) : null}
+              {/*
+                ⚠ OUTSIDE THE `syncHref` CONDITIONAL, deliberately: pairing two
+                already-imported leagues has nothing to do with whether a sync
+                destination exists.
+              */}
+              <Link href="/core/connect-leagues" className="af-ml-btn af-ml-btn--ghost">
+                {copy('Connect two leagues')}
+              </Link>
+            </div>
           </div>
+        </details>
+      </div>
+      {(narrowed || showHistory || effectiveSort !== 'default') && !nothingMatches && (
+        <div className="af-directory-result">
+          <span role="status">{g.results(matching)}</span>
+          <button type="button" onClick={resetFilters}>{g.clearAll}</button>
         </div>
-      </details>
+      )}
 
       {/*
         The account-wide "nothing has ever been read" notice — one fact about the
@@ -504,12 +552,7 @@ export function MyLeaguesV4({
               <button
                 type="button"
                 className="af-ml-btn af-ml-btn--ghost"
-                onClick={() => {
-                  setQuery('')
-                  setPlatform('all')
-                  setSport(undefined)
-                  setChip(null)
-                }}
+                onClick={resetFilters}
               >
                 {copy('Reset filters')}
               </button>

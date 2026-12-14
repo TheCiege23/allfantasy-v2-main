@@ -923,6 +923,7 @@ export function TradeCenter(props: {
   /* The "More ways to find a trade" fold. A link to `#trade-finder` (the Tools hub) opens it on arrival. */
   const [moreOpen, setMoreOpen] = useState(false)
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('review') === 'offer') setOffersOpen(true)
     if (window.location.hash !== '#trade-finder') return
     setMoreOpen(true)
     requestAnimationFrame(() => document.getElementById('trade-finder')?.scrollIntoView({ block: 'start' }))
@@ -3197,6 +3198,7 @@ export function TradeCenter(props: {
 
         {props.embedded ? null : (
         <details
+          id="af-review-offers"
           className="af-tc-fold af-tc-offers"
           open={offersOpen}
           onToggle={(e) => setOffersOpen(e.currentTarget.open)}

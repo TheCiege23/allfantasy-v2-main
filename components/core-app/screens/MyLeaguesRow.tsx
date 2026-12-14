@@ -1,7 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { Fragment } from 'react'
+import { CoreNavIcon } from '../CoreNavIcon'
+import { LeagueAttention } from '../LeagueAttention'
+import { Fragment, useContext } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
@@ -40,6 +42,11 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
   const reason = reasonText(parseReason(league.reason), g)
   const name = exile ? coreUiCopy('Exile Island', language) : league.hub?.name ?? league.name
   const href = league.hub?.href ?? (isNativePlatform(league.platform) ? leagueEntryHref(league) : league.href)
+  const id = encodeURIComponent(league.id)
+  const signals = useContext(LeagueAttention).get(league.id)
+  const offer = signals?.includes('offer')
+  const issue = parseReason(league.reason)?.key
+  const lineup = signals?.includes('lineup') || issue === 'startersOut' || issue === 'startersQuestionable' || issue === 'lineupUnchecked'
   const mu = league.matchup
   // A head-to-head score sits on the right, as on the home. Anything else about the week is a note.
   const score =
@@ -129,6 +136,30 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
           <span className="af-hgl-arrow" aria-hidden="true">›</span>
         )}
       </Link>
+      {!league.hub && (
+        <nav className="af-league-actions" aria-label={g.actions(league.name)}>
+          {offer && (
+            <Link href={'/core/trades?league=' + id + '&review=offer'} prefetch={false} data-priority>
+              <CoreNavIcon navKey="trades" size={16} />{g.offers}
+            </Link>
+          )}
+          {(lineup || (!offer && league.tier !== 'predraft' && league.priority !== 'draft')) && (
+            <Link href={'/core/my-team?league=' + id + (lineup ? '&review=lineup' : '')}
+              prefetch={false} data-priority={lineup || undefined}>
+              <CoreNavIcon navKey="my-team" size={16} />
+              {lineup ? g.checkTeam : g.openTeam}
+            </Link>
+          )}
+          <Link href={'/core/players?league=' + id} prefetch={false}>
+            <CoreNavIcon navKey="players" size={16} />{g.players}
+          </Link>
+          {league.isCommissioner && (
+            <Link href={'/core/commissioner?league=' + id} prefetch={false} data-manage>
+              <CoreNavIcon navKey="commissioner" size={16} />{g.manage}
+            </Link>
+          )}
+        </nav>
+      )}
       {league.hub ? (
         <div className="af-ml-hub-members af-mlr-hub">
           {league.hub.members.map((member) => (

@@ -1,3 +1,4 @@
+import { LeagueAttention } from '@/components/core-app/LeagueAttention'
 /**
  * My Leagues board restyle (2026-11-05). Since the guide (2026-11-14) the eyebrow names the page and says
  * the live-league count once; the headline below it says which leagues need you, so the eyebrow no longer
@@ -71,4 +72,39 @@ describe('My Leagues eyebrow', () => {
     renderList([league('a', 'NFL')])
     expect(screen.getByTestId('my-leagues-eyebrow').textContent).toBe('My leagues · 1')
   })
+})
+
+it('combines commissioner and needs filters and supports accented, out-of-order searches', () => {
+  renderList([
+    { ...league('a','NFL'), name: 'Café Dynasty', reason: '1 STARTER OUT', isCommissioner:true, tier:'needs', priority:'urgent' },
+    { ...league('b','NBA'), name: 'Bench', isCommissioner:true },
+    { ...league('c','NFL'), name: 'Rivals', tier:'needs', priority:'urgent' },
+  ], {needs:2, commissioner:2})
+  fireEvent.click(screen.getByRole('button',{name:'Leagues I run'}))
+  fireEvent.click(screen.getByRole('button',{name:/^Needs you/}))
+  expect(screen.queryByText('Bench')).toBeNull()
+  expect(screen.queryByText('Rivals')).toBeNull()
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'nfl cafe sleeper'}})
+  expect(screen.getByText('Café Dynasty')).toBeTruthy()
+  expect(screen.getByText('1 match')).toBeTruthy()
+  expect(screen.getByText('Find players').getAttribute('href')).toBe('/core/players?league=a')
+  expect(screen.getByText('Manage').getAttribute('href')).toBe('/core/commissioner?league=a')
+  expect(screen.getByText('Check lineup').getAttribute('href')).toBe('/core/my-team?league=a&review=lineup')
+  fireEvent.click(screen.getByText('Reset all'))
+  expect(screen.getByText('Rivals')).toBeTruthy()
+  expect(screen.getByText('Bench')).toBeTruthy()
+  expect(screen.getAllByText('Manage')).toHaveLength(2)
+})
+
+it('surfaces a pending offer without presenting it as a lineup issue', () => {
+  render(
+    <LeagueAttention.Provider value={new Map([['x/y', ['offer']]])}>
+      <MyLeaguesV4 leagues={[league('x/y', 'NFL')]} history={[]} counts={{...COUNTS,live:1,all:1,quiet:1}}
+        platforms={['sleeper']} coverage={[]} notice={null} importHref="/import" />
+    </LeagueAttention.Provider>
+  )
+  fireEvent.click(screen.getByRole('button',{name:/Needs you/}))
+  expect(screen.getByText('Review offers').getAttribute('href')).toBe('/core/trades?league=x%2Fy&review=offer')
+  expect(screen.queryByText('Check lineup')).toBeNull()
+  expect(screen.queryByText('Nothing needs you right now')).toBeNull()
 })

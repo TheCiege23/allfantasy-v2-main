@@ -1159,6 +1159,10 @@
     gap: 6px;
   }
 
+}
+
+/* The shared More dialog also opens from desktop navigation. */
+@media all {
   .af-core .af-mobile-more-scrim {
     position: fixed;
     inset: 0;

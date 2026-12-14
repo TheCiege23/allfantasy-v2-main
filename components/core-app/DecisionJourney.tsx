@@ -1,0 +1,163 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { journeyMessages } from '@/lib/core-app/messages/coreJourney'
+import { buildReviews, reviewHref, reviewKey, VERIFIED_SWAP, type Review } from '@/lib/core-app/coreJourney'
+import { ScopeResetLink } from './ScopeSwitcher'
+import { COMMS_OPEN_EVENT } from './comms/commsEvents'
+
+type Props = {
+  viewer: string
+  active: string
+  selected?: string | null
+  leagues: { id: string; name: string }[]
+  lineup?: string[] | null
+  offers?: string[]
+  review?: string | null
+  native?: boolean
+  source?: { href: string; platformLabel: string } | null
+}
+
+type Batch = { started: number; keys: string[]; reviewed: string[] }
+const lifetime = 30 * 60_000
+
+/** A review is local to one tab. Store identifiers only, never a provider result or a completion claim. */
+function readBatch(key: string): Batch | null {
+  try {
+    const b = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+    return b && Number.isFinite(b.started) && Date.now() - b.started < lifetime &&
+      [b.keys, b.reviewed].every(a => Array.isArray(a) && a.every(k => typeof k === 'string')) ? b : null
+  } catch { return null }
+}
+
+export function DecisionJourney({ viewer, active, selected, leagues, lineup, offers, review, native, source }: Props) {
+  const m = useMessages(journeyMessages)
+  const storage = 'af-review-v1:' + viewer
+  const [batch, setBatch] = useState<Batch | null>(null)
+  const [verified, setVerified] = useState(false)
+  useEffect(() => {
+    setBatch(readBatch(storage))
+  }, [storage])
+  const started = batch?.started
+  useEffect(() => {
+    if (!started) return
+    const timer = window.setTimeout(() => setBatch(null), Math.max(0, started + lifetime - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [started])
+
+  const kind = active === 'my-team' ? 'lineup' : active === 'trades' ? 'offer' : null
+  const here = leagues.find(l => l.id === selected)
+  useEffect(() => {
+    if (kind !== 'lineup' || !native) return
+    function onSwap(e: Event) {
+      if ((e as CustomEvent).detail?.leagueId === selected) setVerified(true)
+    }
+    window.addEventListener(VERIFIED_SWAP, onSwap)
+    return () => window.removeEventListener(VERIFIED_SWAP, onSwap)
+  }, [kind, native, selected])
+
+  function save(next: Batch) {
+    setBatch(next)
+    try { sessionStorage.setItem(storage, JSON.stringify(next)) } catch { /* Keep this page usable in private mode. */ }
+  }
+
+  const live = buildReviews(leagues, lineup, offers)
+  const current: Review | null = here && kind ? { leagueId: here.id, name: here.name, kind } : null
+  const key = current && reviewKey(current)
+  const requested = current && review === current.kind
+  const currentLive = live.some(t => reviewKey(t) === key)
+  const activeReview = current && (currentLive || verified || (requested && key && batch?.keys.includes(key)))
+  const startScreen = active === 'home' || active === 'week'
+  if (!startScreen && !activeReview) return null
+  // Follow the selection the user started from, even after the URL switches to one league.
+  const following = requested && key && batch?.keys.includes(key)
+  const choices = following ? live.filter(t => batch?.keys.includes(reviewKey(t))) :
+    selected && startScreen ? live.filter(t => t.leagueId === selected) : live
+  const fresh = (): Batch => ({ started: Date.now(), keys: choices.map(reviewKey), reviewed: [] })
+  const available = new Set(leagues.map(l => l.id))
+  const done = new Set((batch?.reviewed ?? []).filter(k => {
+    try { return available.has(JSON.parse(k)[0]) } catch { return false }
+  }))
+  function begin(task: Review) {
+    const next = fresh()
+    if (batch) {
+      next.started = batch.started
+      next.reviewed = Array.from(done).filter(k => k !== reviewKey(task))
+    }
+    save(next)
+  }
+  const remaining = choices.filter(t => !done.has(reviewKey(t)))
+
+  if (!activeReview || !current || !key) {
+    if (!choices.length) return null
+    const first = remaining[0] ?? choices[0]
+    return (
+      <section className="af-review" aria-label={m.choose}>
+        <div className="af-review-row">
+          <div><strong>{remaining.length ? m.remaining(remaining.length) : m.reviewed}</strong>
+            <p>{m[first.kind]} · {first.name}</p></div>
+          <Link className="af-review-go" href={reviewHref(first)} prefetch={false}
+            onClick={() => remaining.length ? begin(first) : save(fresh())}>
+            {remaining.length ? m.start : m.reviewAgain} →
+          </Link>
+        </div>
+        {choices.length > 1 && <details>
+          <summary>{m.choose}</summary>
+          {choices.map(task => <Link key={reviewKey(task)} href={reviewHref(task)} prefetch={false}
+            onClick={() => begin(task)}>
+            {done.has(reviewKey(task)) && '✓ '}{m[task.kind]} · {task.name}
+          </Link>)}
+        </details>}
+      </section>
+    )
+  }
+
+  function showDecision() {
+    const target = document.getElementById(kind === 'offer' ? 'af-review-offers' : 'af-mt-starters')
+      ?? document.getElementById('af-review-screen')
+    if (!target) return
+    for (let el: HTMLElement | null = target; el; el = el.parentElement) {
+      if (el instanceof HTMLDetailsElement) el.open = true
+    }
+    target.tabIndex = -1
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'start' })
+  }
+
+  const checked = done.has(key)
+  const next = remaining.find(t => reviewKey(t) !== key)
+  const keys = Array.from(new Set([...choices.map(reviewKey), key, ...done]))
+  const completeData = Array.isArray(lineup) && Array.isArray(offers)
+  function toggle() {
+    if (!key) return
+    if (done.has(key)) done.delete(key)
+    else done.add(key)
+    save({ started: batch?.started ?? Date.now(), keys: following && batch ? batch.keys : keys, reviewed: Array.from(done) })
+  }
+  return (
+    <section className="af-review" aria-label={m[current.kind]}>
+      <div className="af-review-row">
+        <div role="status">
+          <span className="af-review-progress">{m.progress(done.size, keys.length)}</span>
+          <strong>{checked ? m.reviewed + ' · ' : ''}{current.name}</strong>
+          {verified && <p>{m.confirmed}</p>}
+          <p>{checked ? next ? m.nextUp + ' · ' + m[next.kind] + ' · ' + next.name : completeData ? m.done : m.partial : native ? m.native : m.pending}</p>
+        </div>
+        {checked ? next ?
+          <Link className="af-review-go" href={reviewHref(next)} prefetch={false} onClick={() => begin(next)}>{m.next} →</Link> :
+          <ScopeResetLink className="af-review-go">{m.homeLink} →</ScopeResetLink>
+          : <button type="button" className="af-review-go" onClick={showDecision}>{m[current.kind]} ↓</button>}
+      </div>
+      <div className="af-review-tools">
+        {checked ? <button type="button" onClick={toggle}>{m.undo}</button> : <>
+          <button type="button" onClick={toggle}>{m.finish}</button>
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy', prefill: m[current.kind] + ' · ' + current.name } }))}>Chimmy</button>
+          {!native && kind === 'lineup' && source && <a href={source.href} target="_blank" rel="noopener noreferrer">{m.handoff(source.platformLabel)} ↗</a>}
+          {!native && <Link href={'/core/sync?league=' + encodeURIComponent(current.leagueId)}>{m.sync}</Link>}
+        </>}
+      </div>
+    </section>
+  )
+}
