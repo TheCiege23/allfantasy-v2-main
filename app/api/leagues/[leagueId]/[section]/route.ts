@@ -92,6 +92,7 @@ const HANDLERS: Record<string, () => Promise<Record<string, unknown>>> = {
   'pick-terms': () => import('../pick-terms/handler'),
   'power-rankings': () => import('../power-rankings/handler'),
   'player-high-scores': () => import('../player-high-scores/handler'),
+  'playoff-outlook-v1': () => import('../playoff-outlook-v1/handler'),
   'predictions': () => import('../predictions/handler'),
   'prestige-context': () => import('../prestige-context/handler'),
   'prestige-governance': () => import('../prestige-governance/handler'),
