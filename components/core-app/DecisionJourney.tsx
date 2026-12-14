@@ -20,7 +20,7 @@ type Props = {
   source?: { href: string; platformLabel: string } | null
 }
 
-type Batch = { started: number; keys: string[]; reviewed: string[] }
+type Batch = { leagueId?: string; started: number; keys: string[]; reviewed: string[] }
 const lifetime = 30 * 60_000
 
 /** A review is local to one tab. Store identifiers only, never a provider result or a completion claim. */
@@ -75,7 +75,7 @@ export function DecisionJourney({ viewer, active, selected, leagues, lineup, off
   const following = requested && key && batch?.keys.includes(key)
   const choices = following ? live.filter(t => batch?.keys.includes(reviewKey(t))) :
     selected && startScreen ? live.filter(t => t.leagueId === selected) : live
-  const fresh = (): Batch => ({ started: Date.now(), keys: choices.map(reviewKey), reviewed: [] })
+  const fresh = (): Batch => ({ leagueId: startScreen ? here?.id : following ? batch?.leagueId : undefined, started: Date.now(), keys: choices.map(reviewKey), reviewed: [] })
   const available = new Set(leagues.map(l => l.id))
   const done = new Set((batch?.reviewed ?? []).filter(k => {
     try { return available.has(JSON.parse(k)[0]) } catch { return false }
@@ -91,13 +91,29 @@ export function DecisionJourney({ viewer, active, selected, leagues, lineup, off
   const remaining = choices.filter(t => !done.has(reviewKey(t)))
 
   if (!activeReview || !current || !key) {
-    if (!choices.length) return null
+    if (!choices.length) {
+      if (!here || active !== 'home') return null
+      return (
+        <section className="af-review" aria-label={m.myTeam}>
+          <div className="af-review-row">
+            <div>
+              <span className="af-review-progress">{here.name}</span>
+              <strong>{Array.isArray(lineup) && Array.isArray(offers) ? m.quiet : m.unknown}</strong>
+              <p>{m.checkTeam}</p>
+            </div>
+            <Link className="af-review-go" prefetch={false} href={'/core/my-team?league=' + encodeURIComponent(here.id)}>{m.roster} →</Link>
+          </div>
+        </section>
+      )
+    }
+    const reviewed = choices.length - remaining.length
     const first = remaining[0] ?? choices[0]
     return (
       <section className="af-review" aria-label={m.choose}>
         <div className="af-review-row">
-          <div><strong>{remaining.length ? m.remaining(remaining.length) : m.reviewed}</strong>
-            <p>{m[first.kind]} · {first.name}</p></div>
+          <div>{here && <span className="af-review-progress">{m.progress(reviewed, choices.length)}</span>}
+            <strong>{remaining.length ? m.remaining(remaining.length) : m.reviewed}</strong>
+            <p>{remaining.length ? m[first.kind] + ' · ' + first.name : Array.isArray(lineup) && Array.isArray(offers) ? m.done : m.partial}</p></div>
           <Link className="af-review-go" href={reviewHref(first)} prefetch={false}
             onClick={() => remaining.length ? begin(first) : save(fresh())}>
             {remaining.length ? m.start : m.reviewAgain} →
@@ -126,27 +142,30 @@ export function DecisionJourney({ viewer, active, selected, leagues, lineup, off
     target.scrollIntoView({ block: 'start' })
   }
 
+  // A league review may follow a wider session. Count only items in this run.
+  const scopedRun = following && batch?.leagueId === current.leagueId
   const checked = done.has(key)
   const next = remaining.find(t => reviewKey(t) !== key)
-  const keys = Array.from(new Set([...choices.map(reviewKey), key, ...done]))
+  const keys = Array.from(new Set([...choices.map(reviewKey), key, ...Array.from(done).filter(k => !following || batch?.keys.includes(k))]))
   const completeData = Array.isArray(lineup) && Array.isArray(offers)
   function toggle() {
     if (!key) return
     if (done.has(key)) done.delete(key)
     else done.add(key)
-    save({ started: batch?.started ?? Date.now(), keys: following && batch ? batch.keys : keys, reviewed: Array.from(done) })
+    save({ leagueId: following ? batch?.leagueId : undefined, started: batch?.started ?? Date.now(), keys: following && batch ? batch.keys : keys, reviewed: Array.from(done) })
   }
   return (
     <section className="af-review" aria-label={m[current.kind]}>
       <div className="af-review-row">
         <div role="status">
-          <span className="af-review-progress">{m.progress(done.size, keys.length)}</span>
+          <span className="af-review-progress">{m.progress(keys.filter(k => done.has(k)).length, keys.length)}</span>
           <strong>{checked ? m.reviewed + ' · ' : ''}{current.name}</strong>
           {verified && <p>{m.confirmed}</p>}
           <p>{checked ? next ? m.nextUp + ' · ' + m[next.kind] + ' · ' + next.name : completeData ? m.done : m.partial : native ? m.native : m.pending}</p>
         </div>
         {checked ? next ?
           <Link className="af-review-go" href={reviewHref(next)} prefetch={false} onClick={() => begin(next)}>{m.next} →</Link> :
+          scopedRun ? <Link className="af-review-go" href={'/core?league=' + encodeURIComponent(current.leagueId)}>{m.backLeague} →</Link> :
           <ScopeResetLink className="af-review-go">{m.homeLink} →</ScopeResetLink>
           : <button type="button" className="af-review-go" onClick={showDecision}>{m[current.kind]} ↓</button>}
       </div>

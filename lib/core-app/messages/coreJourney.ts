@@ -2,6 +2,8 @@ import { defineMessages } from '@/lib/i18n/messages'
 
 export const journeyMessages = defineMessages({
   en: {
+    quiet: 'No lineup or trade alerts', unknown: 'Some alerts are unavailable',
+    checkTeam: 'Check your roster and upcoming games.', backLeague: 'Back to league',
     welcome: 'Welcome', focus: 'Overview focus', myTeam: 'My team', myTeams: 'My teams',
     manageLeague: 'Manage league', manageLeagues: 'Manage leagues', attention: 'Pending league task',
     running: (n: number) => n + ' leagues you run', leagueWork: 'League activity and settings',
@@ -23,6 +25,8 @@ export const journeyMessages = defineMessages({
     choose: 'Choose a decision', reviewAgain: 'Review again',
   },
   es: {
+    quiet: 'Sin alertas de alineación ni de intercambios', unknown: 'Faltan algunas alertas',
+    checkTeam: 'Revisa tu plantilla y los próximos partidos.', backLeague: 'Volver a la liga',
     welcome: 'Te damos la bienvenida', focus: 'Enfoque del resumen', myTeam: 'Mi equipo', myTeams: 'Mis equipos',
     manageLeague: 'Gestionar liga', manageLeagues: 'Gestionar ligas', attention: 'Tarea de liga pendiente',
     running: (n: number) => n + ' ligas que administras', leagueWork: 'Actividad y ajustes de la liga',
