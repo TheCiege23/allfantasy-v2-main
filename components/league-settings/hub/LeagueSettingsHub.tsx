@@ -10,7 +10,6 @@
  *   GET   /api/commissioner/leagues/[id]/roster-settings   roster slots (member-gated)
  *   GET   /api/leagues/[id]/draft/order            draft order
  *   GET   /api/leagues/[id]/history                past seasons + all-time standings
- *   GET   /api/leagues/[id]/record-book            highest_score records
  *   GET   /api/leagues/[id]/player-high-scores     biggest starter weeks (this season + last)
  *   GET   /api/leagues/[id]/stat-corrections       per-week final/open + rescored-at + player changes
  *   GET   /api/user/profile  · PATCH { notificationPreferences }   per-league alert mutes
@@ -52,7 +51,7 @@ import type { NotificationCategoryId, NotificationPreferences } from '@/lib/noti
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
-import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
+import { weeklyHighScores, type CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
@@ -179,7 +178,6 @@ export function LeagueSettingsHub({
   const [order, setOrder] = useState<Loadable<Array<{ slot: number; name: string }>>>(undefined)
   const [orderStatus, setOrderStatus] = useState<string | null>(null)
   const [history, setHistory] = useState<Loadable<{ seasons?: Array<Record<string, unknown>>; allTimeStandings?: Parameters<typeof buildAllTimeStandings>[0] }>>(undefined)
-  const [records, setRecords] = useState<Loadable<Array<{ holderId: string; value: number; season: number | null; rank: number }>>>(undefined)
   const [playerHighs, setPlayerHighs] = useState<Loadable<HighScoresPayload>>(undefined)
   const [corrections, setCorrections] = useState<Loadable<{ season: number; weeks: CorrectionWeek[] }>>(undefined)
   const [prefs, setPrefs] = useState<Loadable<NotificationPreferences>>(undefined)
@@ -219,7 +217,6 @@ export function LeagueSettingsHub({
       setOrderStatus(d?.status ?? null)
     })
     void getJson<{ seasons?: Array<Record<string, unknown>>; allTimeStandings?: Parameters<typeof buildAllTimeStandings>[0] }>(`/api/leagues/${id}/history`).then((d) => { if (live) setHistory(d) })
-    void getJson<{ records?: Array<{ holderId: string; value: number; season: number | null; rank: number }> }>(`/api/leagues/${id}/record-book?recordType=highest_score&limit=10`).then((d) => { if (live) setRecords(d?.records ?? null) })
     void getJson<HighScoresPayload>(`/api/leagues/${id}/player-high-scores?limit=10`).then((d) => { if (live) setPlayerHighs(d) })
     void getJson<{ season: number; weeks: CorrectionWeek[] }>(`/api/leagues/${id}/stat-corrections`).then((d) => { if (live) setCorrections(d) })
     void getJson<{ notificationPreferences?: NotificationPreferences | null }>('/api/user/profile').then((d) => {
@@ -520,14 +517,11 @@ export function LeagueSettingsHub({
 
   /* ---------------------------------------------------------- view data */
 
+  const weeklyHighs = useMemo(() => weeklyHighScores(playerHighs), [playerHighs])
   const data: HubViewData = useMemo(() => {
     const p = payload
     const snap = p?.settingsSnapshot ?? {}
     const teamCount = (p?.league?.teamCount as number | undefined) ?? league.leagueSize ?? null
-    const teamName = (id: string) => {
-      const t = teams.find((x) => x.id === id || x.externalId === id || x.claimedByUserId === id)
-      return t?.teamName || t?.ownerName || null
-    }
     const leagueOn = prefs ? prefs.leagues?.[leagueId]?.enabled !== false && prefs.globalEnabled !== false : true
     const sport = (p?.league?.sport as string | undefined) ?? league.sport ?? null
     const notifGroups = buildNotificationGroups(kind, canEdit, sport)
@@ -582,15 +576,10 @@ export function LeagueSettingsHub({
         resultsHref: orderStatus === 'completed' ? `/league/${encodeURIComponent(leagueId)}/draft-results` : null } : null,
       seasons: history === undefined ? undefined : seasons ?? null,
       standings: history === undefined ? undefined : history ? buildAllTimeStandings(history.allTimeStandings) : null,
-      // Record-book entries when the engine has run (all-time); otherwise the league's own final results.
-      highScores: records?.length
-        ? records.map((r) => ({ rank: r.rank, holder: teamName(r.holderId) ?? 'Former manager', season: r.season, value: Number(r.value).toFixed(2) }))
-        : records === undefined || playerHighs === undefined
-          ? undefined
-          : playerHighs?.teamRows?.length
-            ? playerHighs.teamRows.map((r) => ({ rank: r.rank, holder: r.teamName, season: r.season, week: r.week, value: r.points.toFixed(2) }))
-            : records === null && playerHighs === null ? null : [],
-      highScoresSeasons: records?.length ? null : playerHighs?.teamRows?.length ? playerHighs.teamSeasons : null,
+      // Weekly scores from final results only. The record-book engine's `highest_score` rows are season
+      // totals (recordBookModel.weeklyHighScores says why), so this list no longer reads them.
+      highScores: weeklyHighs.rows,
+      highScoresSeasons: weeklyHighs.seasons,
       playerHighScores: playerHighs === undefined ? undefined : playerHighs ? { seasons: playerHighs.seasons, rows: playerHighs.rows.map((r) => ({ rank: r.rank, name: r.playerName, team: r.teamName, season: r.season, week: r.week, points: r.points.toFixed(2) })) } : null,
       correctionWeeks: corrections,
       commissionerTasks: tasks,
@@ -602,7 +591,7 @@ export function LeagueSettingsHub({
       connected,
       dynastyTools: canEdit && native && dynastyTools,
     }
-  }, [payload, league, kind, canEdit, canUseCommissionerHub, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds, dynastyTools, opsData, snapshot, agenda, roto])
+  }, [payload, league, kind, canEdit, canUseCommissionerHub, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, playerHighs, weeklyHighs, corrections, leagueId, tasks, connected, paidIds, dynastyTools, opsData, snapshot, agenda, roto])
 
   const slots = useMemo(
     () => ({
