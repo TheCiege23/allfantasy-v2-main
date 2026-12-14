@@ -7,6 +7,7 @@ import {
   postChimmyMoment,
   type PostChimmyMomentResult,
 } from '@/lib/league-chat/chimmyMoments'
+import { RECAP_AWARDS_HEADING, recapGameAwardLine, recapScoreAwardLine } from '@/lib/league-chat/recapAwards'
 
 /**
  * The weekly recap — results, the top of the table, the week's awards, records broken and Chimmy's
@@ -124,18 +125,29 @@ export function chimmyCall(
  * Empty when the week has no award to name.
  */
 export function weeklyAwardLines(awards: WeeklyAwards, nameOf: (ownerId: string | null | undefined) => string): string[] {
+  // Worded by lib/league-chat/recapAwards.ts, which also reads these lines back to draw the award cards.
   const lines: string[] = []
-  if (awards.topScore) lines.push(`  🚀 Boom of the week: ${nameOf(awards.topScore.ownerId)}, ${awards.topScore.points.toFixed(1)}`)
-  if (awards.lowScore) lines.push(`  🥀 Bust of the week: ${nameOf(awards.lowScore.ownerId)}, ${awards.lowScore.points.toFixed(1)}`)
+  if (awards.topScore) lines.push(recapScoreAwardLine('boom', nameOf(awards.topScore.ownerId), awards.topScore.points))
+  if (awards.lowScore) lines.push(recapScoreAwardLine('bust', nameOf(awards.lowScore.ownerId), awards.lowScore.points))
   if (awards.narrowEscape)
     lines.push(
-      `  😅 Narrow escape: ${nameOf(awards.narrowEscape.winnerOwnerId)} over ${nameOf(awards.narrowEscape.loserOwnerId)} by ${awards.narrowEscape.margin.toFixed(1)}`,
+      recapGameAwardLine(
+        'escape',
+        nameOf(awards.narrowEscape.winnerOwnerId),
+        nameOf(awards.narrowEscape.loserOwnerId),
+        awards.narrowEscape.margin,
+      ),
     )
   if (awards.biggestBlowout)
     lines.push(
-      `  🔨 Hammer of the week: ${nameOf(awards.biggestBlowout.winnerOwnerId)} over ${nameOf(awards.biggestBlowout.loserOwnerId)} by ${awards.biggestBlowout.margin.toFixed(1)}`,
+      recapGameAwardLine(
+        'hammer',
+        nameOf(awards.biggestBlowout.winnerOwnerId),
+        nameOf(awards.biggestBlowout.loserOwnerId),
+        awards.biggestBlowout.margin,
+      ),
     )
-  return lines.length > 0 ? ['', '🏆 Weekly awards', ...lines] : []
+  return lines.length > 0 ? ['', RECAP_AWARDS_HEADING, ...lines] : []
 }
 
 export function buildWeeklyRecap(input: {
