@@ -450,7 +450,12 @@ export async function assembleCrossLeaguePlayerPortfolio(args: {
 
   allRows.forEach((row, i) => {
     const resolution = resolutions[i]
-    const canonicalPlayerId = resolution?.player?.canonicalPlayerId ?? `unresolved:${row.sport}:${row.provider}:${row.playerId}`
+    // Preserve existing NFL portfolio links. Every other sport needs its own
+    // namespace, including when the registry has no match at all.
+    const fallback = row.sport === 'NFL'
+      ? `unresolved:${row.provider}:${row.playerId}`
+      : `unresolved:${row.sport}:${row.provider}:${row.playerId}`
+    const canonicalPlayerId = resolution?.player?.canonicalPlayerId ?? fallback
     const existing = byCanonicalId.get(canonicalPlayerId)
     if (existing) {
       existing.rows.push(row)

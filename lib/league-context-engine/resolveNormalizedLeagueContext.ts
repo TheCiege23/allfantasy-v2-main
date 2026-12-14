@@ -263,7 +263,7 @@ export async function resolveNormalizedLeagueContext(
     sport: ctx.sport, season: ctx.season, teamCount: ctx.teamCount, leagueType: ctx.leagueType,
     variant: ctx.leagueVariant, flags, roster: ctx.roster, lineupBehavior, salaryCap,
     scoring: { model: scoring.scoringModel, rules: scoring.pointsByStat, labels: scoring.labels,
-      details: settings?.scoringSettings, modifiers: scoring.rawSources.categoryOrModifierPayload },
+      details: settings?.scoringSettings, modifiers: scoring.rawSources?.categoryOrModifierPayload },
     waiver: ctx.waiver, trade: ctx.trade, playoff: ctx.playoff,
   })
   return { ok: true, context: ctx }
