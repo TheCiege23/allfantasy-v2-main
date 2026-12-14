@@ -40,7 +40,7 @@ export const standingsGuideMessages = defineMessages({
     why: 'Why it matters',
     stakesTeach:
       'Your own result moves your odds the most, but other games matter too. Rooting for the right teams is how a 50/50 race becomes a sure thing.',
-    deeperBoard: 'How the table got here — tiebreakers, head to head, and the season by week',
+    deeperBoard: 'How the table got here — tiebreakers, head to head, schedule swap, and the season by week',
     deeperSeason: 'Your season so far — place by week, recent scores, projected points and this week’s lineups',
     recordBook: (seasons: number) => `Franchise record book (${seasons} ${seasons === 1 ? 'season' : 'seasons'})`,
     allPlay: (record: string) => `If you played everyone each week: ${record}`,
@@ -78,7 +78,7 @@ export const standingsGuideMessages = defineMessages({
     why: 'Por qué importa',
     stakesTeach:
       'Tu propio resultado es lo que más mueve tus probabilidades, pero otros partidos también cuentan. Apoyar a los equipos correctos convierte una carrera pareja en algo seguro.',
-    deeperBoard: 'Cómo se armó la tabla: desempates, enfrentamientos directos y la temporada por semana',
+    deeperBoard: 'Cómo se armó la tabla: desempates, enfrentamientos directos, cambio de calendario y la temporada por semana',
     deeperSeason: 'Tu temporada hasta ahora: puesto por semana, puntos recientes, puntos proyectados y alineaciones de esta semana',
     recordBook: (seasons: number) => `Libro de récords de la franquicia (${seasons} ${seasons === 1 ? 'temporada' : 'temporadas'})`,
     allPlay: (record: string) => `Si jugaras contra todos cada semana: ${record}`,

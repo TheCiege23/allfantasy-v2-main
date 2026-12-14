@@ -35,6 +35,7 @@ import { messagesFor } from '@/lib/i18n/messages'
 import { useMessages } from '@/components/i18n/useMessages'
 import { standingsGuideMessages } from '@/lib/core-app/messages/standingsGuide'
 import { standingsBoardMessages } from '@/lib/core-app/messages/standingsScreen'
+import { ScheduleSwap } from './ScheduleSwap'
 import { redraftRaceTag } from '@/lib/core-app/redraftCoreRace'
 
 /**
@@ -1908,7 +1909,7 @@ export function StandingsBoardView({
       </details>
 
       {/*
-        Folded (2026-11-13 standings guide): the tiebreak picker, the head-to-head grid and both charts
+        Folded (2026-11-13 standings guide): the tiebreak picker, the head-to-head grid, the schedule swap and both charts
         explain how the table got here. The table itself is the answer; these are one tap away.
       */}
       <details className="af-stg-deeper" data-testid="standings-how-table">
@@ -1916,6 +1917,8 @@ export function StandingsBoardView({
       {board.hasHeadToHead && board.teams.length > 1 ? <WhyAbove board={board} view={view} /> : null}
 
       {board.hasHeadToHead && board.teams.length > 2 ? <HeadToHeadGrid board={board} /> : null}
+
+      {board.hasHeadToHead && board.teams.length > 2 ? <ScheduleSwap board={board} /> : null}
 
       <section className="af-stb-section" aria-labelledby="af-stb-history-title">
         <h3 id="af-stb-history-title" className="af-label">

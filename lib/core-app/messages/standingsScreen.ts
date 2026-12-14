@@ -131,6 +131,11 @@ export const standingsScreenMessages = defineMessages({
   },
 })
 
+/** English possessive: “Bench Mob’s”, but “Last Pick Legends’” — never “Legends’s”. */
+function possessive(name: string): string {
+  return /s$/i.test(name.trim()) ? `${name}’` : `${name}’s`
+}
+
 export const standingsBoardMessages = defineMessages({
   en: {
     // ── 2026-11 redesign: Diff and AF columns, the playoff picture ──
@@ -182,6 +187,24 @@ export const standingsBoardMessages = defineMessages({
       `Read across: each row’s record against the team in that column. Head-to-head games only${medianGames ? ' — median games have no opponent' : ''}.`,
     h2hAgainst: (name: string) => ` against ${name}`,
     h2hNotPlayed: (name: string) => ` — has not played ${name}`,
+    // ── ScheduleSwap ──
+    swapTitle: 'Schedule swap',
+    swapIntro: (medianGames: boolean) =>
+      `Same weekly scores, another team’s opponents.${medianGames ? ' The weekly median game is included; it is the same on any schedule.' : ''}`,
+    swapTeam: 'Team',
+    swapYou: (name: string) => `${name} (you)`,
+    swapReal: (you: boolean, name: string, record: string) =>
+      you ? `Your real record is ${record}.` : `${possessive(name)} real record is ${record}.`,
+    swapBest: (record: string, name: string) => `Best case: ${record} with ${possessive(name)} schedule.`,
+    swapWorst: (record: string, name: string) => `Worst case: ${record} with ${possessive(name)} schedule.`,
+    swapNoBetter: 'No other schedule would have done better.',
+    swapNoWorse: 'No other schedule would have done worse.',
+    swapNoChange: 'No other schedule would have changed that record.',
+    swapCaption: (name: string) => `${name}: record with each other team’s schedule, best first.`,
+    swapColSchedule: 'Whose schedule',
+    swapColRecord: 'Record',
+    swapColChange: 'Wins vs real',
+    swapSame: 'same',
     // ── WhyAbove ──
     powerWhy: (p: PowerWhy): string =>
       p.scoresDiffer
@@ -253,6 +276,23 @@ export const standingsBoardMessages = defineMessages({
       `Lee cada fila de izquierda a derecha: el récord de ese equipo contra el de cada columna. Solo partidos cara a cara${medianGames ? '; los partidos contra la mediana no tienen rival' : ''}.`,
     h2hAgainst: (name) => ` contra ${name}`,
     h2hNotPlayed: (name) => ` — no ha jugado contra ${name}`,
+    swapTitle: 'Cambio de calendario',
+    swapIntro: (medianGames) =>
+      `Los mismos puntos cada semana, con los rivales de otro equipo.${medianGames ? ' Incluye el partido semanal contra la mediana; es igual con cualquier calendario.' : ''}`,
+    swapTeam: 'Equipo',
+    swapYou: (name) => `${name} (tú)`,
+    swapReal: (you, name, record) =>
+      you ? `Tu récord real es ${record}.` : `El récord real de ${name} es ${record}.`,
+    swapBest: (record, name) => `Mejor caso: ${record} con el calendario de ${name}.`,
+    swapWorst: (record, name) => `Peor caso: ${record} con el calendario de ${name}.`,
+    swapNoBetter: 'Ningún otro calendario habría sido mejor.',
+    swapNoWorse: 'Ningún otro calendario habría sido peor.',
+    swapNoChange: 'Ningún otro calendario habría cambiado ese récord.',
+    swapCaption: (name) => `${name}: récord con el calendario de cada otro equipo, del mejor al peor.`,
+    swapColSchedule: 'Calendario de',
+    swapColRecord: 'Récord',
+    swapColChange: 'Victorias vs. real',
+    swapSame: 'igual',
     powerWhy: (p) =>
       p.scoresDiffer
         ? `${p.up} tiene ${p.upScore} puntos de rendimiento frente a ${p.lowScore} de ${p.low}: récord contra todos ${p.upAllPlay} frente a ${p.lowAllPlay}${p.weighted ? ', con más peso para las últimas tres semanas' : ''}.`

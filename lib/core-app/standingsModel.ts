@@ -542,6 +542,14 @@ export type StandingsBoard = {
   weeks: number[]
   /** h2h[a][b] = a's head-to-head record against b. */
   h2h: Record<string, Record<string, Record3>>
+  /**
+   * scheduleSwap[a][b] = a's record had it played b's schedule; [a][a] is a's real record.
+   *
+   * Absent when there is nothing honest to show: a league with no head-to-head games, or one whose
+   * records are the platform's own (they count games our synced results cannot pair, so a swap built
+   * from those results would not match the table). Also absent on a board cached before this existed.
+   */
+  scheduleSwap?: Record<string, Record<string, Record3>>
   hasHeadToHead: boolean
   medianGames: boolean
   /** How the official records relate to what the platform reports. */
@@ -636,6 +644,62 @@ function h2hThrough(snapshots: WeekSnapshot[]): Record<string, Record<string, Re
       if (t.res === 'W') cell.wins += 1
       else if (t.res === 'L') cell.losses += 1
       else cell.ties += 1
+    }
+  }
+  return out
+}
+
+/**
+ * Schedule swap: `swap[a][b]` is the record team `a` would have had it played team `b`'s schedule.
+ *
+ * Each week `a` keeps its own score and meets whoever `b` met. In the week `b` met `a` itself, `a` meets
+ * `b` — a team cannot play itself, and that is the game both of them really played.
+ *
+ * ⚠ THE DIAGONAL IS THE REAL RECORD, FROM THE STORED RESULTS, NOT RE-DERIVED. `swap[a][a]` is what the
+ * table already prints for `a`, so a reader can check every other cell against a number they trust.
+ *
+ * ⚠ A WEEK `a` DID NOT SCORE IS NOT A LOSS. With no score there is nothing to compare, so that week is
+ * left out of `a`'s swapped record rather than counted as zero points.
+ *
+ * The weekly median game does not depend on who you were drawn against, so in a league that plays it
+ * (`median`) each team's own median record is added to every cell — the cells then compare like for
+ * like with the record in the table.
+ */
+export function scheduleSwapThrough(
+  snapshots: WeekSnapshot[],
+  median = false,
+): Record<string, Record<string, Record3>> {
+  const out: Record<string, Record<string, Record3>> = {}
+  const cellOf = (a: string, b: string) => ((out[a] ??= {})[b] ??= { wins: 0, losses: 0, ties: 0 })
+  for (const snap of snapshots) {
+    const byId = new Map(snap.teams.map((t) => [t.r, t]))
+    for (const owner of snap.teams) {
+      if (!owner.opp || !owner.res) continue
+      for (const team of snap.teams) {
+        const cell = cellOf(team.r, owner.r)
+        if (team.r === owner.r) {
+          if (owner.res === 'W') cell.wins += 1
+          else if (owner.res === 'L') cell.losses += 1
+          else cell.ties += 1
+          continue
+        }
+        if (team.pts == null) continue
+        const foe = byId.get(owner.opp === team.r ? owner.r : owner.opp)
+        const foePts = foe?.pts ?? 0
+        if (team.pts > foePts) cell.wins += 1
+        else if (team.pts < foePts) cell.losses += 1
+        else cell.ties += 1
+      }
+    }
+  }
+  if (median) {
+    const latest = snapshots[snapshots.length - 1]
+    for (const t of latest?.teams ?? []) {
+      for (const cell of Object.values(out[t.r] ?? {})) {
+        cell.wins += t.mw
+        cell.losses += t.ml
+        cell.ties += t.mt
+      }
     }
   }
   return out
@@ -1075,6 +1139,7 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
     history,
     weeks: snapshots.map((s) => s.week),
     h2h,
+    ...(hasHeadToHead && !usePlatform ? { scheduleSwap: scheduleSwapThrough(snapshots, medianGames) } : {}),
     hasHeadToHead,
     medianGames,
     platformCheck,
