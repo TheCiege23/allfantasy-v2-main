@@ -1,5 +1,7 @@
-import { rescore, teamScoreDistribution, type Projection, type Scoring, type Slots } from './scoring'
+import { rescore, type Projection, type Scoring, type Slots } from './scoring'
 import { simulateSeason, type Season, type Team } from './season'
+import { teamScoreDistribution } from '@/lib/decision-os/lineup/projectedLineup'
+export * from '@/lib/decision-os/lineup/projectedLineup'
 export * from './scoring'
 export * from './season'
 

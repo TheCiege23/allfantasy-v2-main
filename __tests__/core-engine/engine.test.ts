@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { categoryScores, forecastRosters, optimizeLineup, replacementLevel, rescore, simulateSeason,
+import { categoryScores, forecastRosters, optimizeProjectedLineup, replacementLevel, rescore, simulateSeason,
   teamScoreDistribution, type Projection, type Season } from '@/lib/core/engine'
 
 const v = (mean: number, sd = 1) => ({ mean, sd })
@@ -25,13 +25,13 @@ describe('NFL scoring and replacement', () => {
   it('scores IDP sacks, tackles and a forced fumble in a flex seat', () => {
     const scored = rescore({ weights: { sack: 4, tackle: 1.5, ff: 3 } },
       [{ id: 'edge', positions: ['DL', 'LB'], components: { sack: v(2), tackle: v(5), ff: v(1) } }])
-    expect(optimizeLineup(scored, [slot('IDP_FLEX', 'LB', 'DB')]).total).toBe(18.5)
+    expect(optimizeProjectedLineup(scored, [slot('IDP_FLEX', 'LB', 'DB')]).total).toBe(18.5)
   })
   it('reassigns superflex and honors byes and injuries', () => {
     const roster = [player('q', 30, 'QB'), player('r', 25, 'RB'), player('b', 5, 'QB'),
       ...rescore({ weights: ppr }, [{ ...receiver, games: 0 }, { ...receiver, id: 'ir', unavailable: true }])]
-    expect(optimizeLineup(roster, [flex, qb]).total).toBe(55)
-    expect(optimizeLineup(roster, [slot('TE', 'TE')]).unfilledSlots).toHaveLength(1)
+    expect(optimizeProjectedLineup(roster, [flex, qb]).total).toBe(55)
+    expect(optimizeProjectedLineup(roster, [slot('TE', 'TE')]).unfilledSlots).toHaveLength(1)
     expect(() => teamScoreDistribution(roster, [slot('TE', 'TE')])).toThrow(/Incomplete/)
   })
   it('respects games per week and multiple positions, including a forced negative starter', () => {
@@ -40,7 +40,7 @@ describe('NFL scoring and replacement', () => {
       { id: 'b', positions: ['C'], games: 2, components: { pts: v(-1) } },
     ])
     expect(roster[0].sd).toBeCloseTo(Math.sqrt(12))
-    expect(optimizeLineup(roster, [slot('C', 'C'), slot('F', 'F')]).total).toBe(19)
+    expect(optimizeProjectedLineup(roster, [slot('C', 'C'), slot('F', 'F')]).total).toBe(19)
     expect(categoryScores({ era: v(2, 3) }, { era: { ...v(4, 4), lowerWins: true } }).era).toBeCloseTo(0.4)
   })
   it('computes league-specific demand and preserves the actual free-agent pool', () => {
