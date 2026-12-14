@@ -9,6 +9,9 @@
  * Returns: { leagueId: string, name: string, sport: string }
  */
 
+import { prisma } from '@/lib/prisma'
+import { tick } from '@/lib/league-import/backgroundBatch'
+import { constantTimeEqual } from '@/lib/http/machineCredential'
 import { NextRequest, NextResponse } from 'next/server'
 import {
   applyImportReviewOverrides,
@@ -251,11 +254,31 @@ export async function POST(req: NextRequest) {
   }
 }
 
+// The worker supplies no account or import parameters. Only the server's leased
+// batch can provide these. Both entry points share the provider/commissioner gate.
+export async function PATCH(req: NextRequest) {
+  const secret = process.env.IMPORT_WORKER_SECRET?.trim()
+  if (process.env.AF_BACKGROUND_IMPORTS !== '1' || !secret ||
+      !constantTimeEqual(req.headers.get('authorization') ?? '', 'Bearer ' + secret)) {
+    return new NextResponse(null, { status: 403 })
+  }
+  const worked = await tick(async (userId, provider, item) => {
+    const profile = await prisma.userProfile.findUnique({ where: { userId }, select: { ageConfirmedAt: true } })
+    if (!profile?.ageConfirmedAt) return NextResponse.json({}, { status: 403 })
+    return commitForOwner(userId, { json: async () => ({
+      provider, sourceId: item.sourceId, confirmReimportOfDeleted: item.previouslyDeleted === true,
+    }) })
+  })
+  return NextResponse.json({ worked })
+}
+
 async function handleImportCommit(req: NextRequest): Promise<Response> {
   const auth = await requireAgeConfirmedUser()
-  if (!auth.ok) {
-    return auth.response
-  }
+  if (!auth.ok) return auth.response
+  return commitForOwner(auth.userId, req)
+}
+
+async function commitForOwner(userId: string, req: Pick<NextRequest, 'json'>): Promise<Response> {
 
   let body: {
     provider?: string
@@ -326,7 +349,7 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
    * The API path for Yahoo stays refused here exactly as before.
    */
   const yahooSnapshotAllowed =
-    provider === 'yahoo' && isYahooSnapshotSourceId(sourceId) && isYahooSnapshotImportOpenFor(auth.userId)
+    provider === 'yahoo' && isYahooSnapshotSourceId(sourceId) && isYahooSnapshotImportOpenFor(userId)
   if (!isImportProviderAvailable(provider) && !yahooSnapshotAllowed) {
     return NextResponse.json(
       { error: importComingSoonMessage(provider), code: 'coming_soon' },
@@ -343,7 +366,7 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
   const attestation = yahooMember ? undefined : attestationFromRequestBody(body.attestation)
   // Only the commissioner/co-commissioner of the source league may import.
   const gate = await assertImportCommissioner({
-    appUserId: auth.userId,
+    appUserId: userId,
     provider,
     sourceLeagueId: sourceId,
     // Phase 2.2: committing a full (playable) league is commissioner-only. Enforced for
@@ -367,7 +390,7 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
         { status: 400 },
       )
     }
-    return commitPublicLeagueAsMember({ provider: 'espn', userId: auth.userId, sourceId, claimSourceTeamId: picked })
+    return commitPublicLeagueAsMember({ provider: 'espn', userId, sourceId, claimSourceTeamId: picked })
   }
 
   if (yahooMember) {
@@ -385,7 +408,7 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
     }
     return commitPublicLeagueAsMember({
       provider: 'yahoo',
-      userId: auth.userId,
+      userId,
       sourceId,
       claimSourceTeamId: picked,
       refreshExisting: Boolean(body.force),
@@ -399,7 +422,7 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
   const result = await runImportedLeagueNormalizationPipeline({
     provider,
     sourceId,
-    userId: auth.userId,
+    userId,
   })
   if (!result.success) {
     return NextResponse.json(
@@ -457,7 +480,7 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
     )
     const canonical = buildCanonicalImportBundle(normalized)
     const { persisted, runId, skipped } = await persistImportWithCanonicalAudit({
-      userId: auth.userId,
+      userId,
       provider,
       normalized,
       canonical,
@@ -496,7 +519,7 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
     if (gate.verification === 'attestation' && attestation) {
       void recordImportAttestation({
         leagueId: persisted.league.id,
-        appUserId: auth.userId,
+        appUserId: userId,
         provider,
         sourceLeagueId: sourceId,
         attestation: { accepted: true, statement: attestation.statement },
@@ -504,7 +527,7 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
       // Awaited: the response's league is what the client opens next, and it must already show
       // the C. Not for a cross-account join — that league row belongs to someone else.
       if (persisted.joinedExisting !== true) {
-        await applyAttestedCommissioner({ leagueId: persisted.league.id, appUserId: auth.userId })
+        await applyAttestedCommissioner({ leagueId: persisted.league.id, appUserId: userId })
       }
     }
 
@@ -514,7 +537,7 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
      * Only for the league's own commissioner, and never on another account's league.
      */
     if (typeof body.leagueType === 'string' && body.leagueType && persisted.joinedExisting !== true) {
-      await confirmImportedLeagueType(persisted.league.id, auth.userId, body.leagueType)
+      await confirmImportedLeagueType(persisted.league.id, userId, body.leagueType)
     }
 
     /*
@@ -526,12 +549,12 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
       typeof body.pairWithLeagueId === 'string' ? body.pairWithLeagueId.trim() : ''
     const pairLink =
       pairWithLeagueId && persisted.joinedExisting !== true
-        ? await linkImportedHalf(persisted.league.id, pairWithLeagueId, auth.userId)
+        ? await linkImportedHalf(persisted.league.id, pairWithLeagueId, userId)
         : null
 
     /* The rookie-draft answer, for a platform that cannot report it. Same owner-only rule as the type. */
     if (typeof body.rookieDraftDone === 'boolean' && persisted.joinedExisting !== true) {
-      await saveImportedRookieDraftDone(persisted.league.id, auth.userId, body.rookieDraftDone)
+      await saveImportedRookieDraftDone(persisted.league.id, userId, body.rookieDraftDone)
     }
 
     /*
@@ -550,8 +573,8 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
      * The 409/"Already imported" path is unreachable for anything imported once
      * before, which is precisely the case a re-run hits.
      */
-    await recordImportCompleted(auth.userId, provider, { existed: persisted.existed === true, joinedExisting: persisted.joinedExisting === true })
-    rewardReferredImport(auth.userId)
+    await recordImportCompleted(userId, provider, { existed: persisted.existed === true, joinedExisting: persisted.joinedExisting === true })
+    rewardReferredImport(userId)
     return NextResponse.json({
       leagueId: persisted.league.id,
       name: persisted.league.name,

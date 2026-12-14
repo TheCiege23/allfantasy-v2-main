@@ -3,6 +3,7 @@
  * Used for notification card click and "Open league" / "Open chat" links.
  */
 
+import { isImportBatchId } from '@/lib/league-import/importBatchId'
 import type { PlatformNotification } from "@/types/platform-shared"
 import { getDeepLinkRedirect } from "@/lib/routing"
 import { isSupportedSport } from "@/lib/sport-scope"
@@ -41,6 +42,9 @@ function getProductFallbackHref(
  */
 export function getNotificationDestination(n: PlatformNotification): NotificationDestination | null {
   const meta = (n.meta ?? {}) as Record<string, unknown>
+  if (n.type === "import_complete" && n.product === "app" && isImportBatchId(meta.batchId)) {
+    return { href: "/import?batch=" + meta.batchId, label: "View import results" }
+  }
   const sport = resolveMetaSport(meta)
   const actionHref = meta.actionHref as string | undefined
   const actionLabel = meta.actionLabel as string | undefined

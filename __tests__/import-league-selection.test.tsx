@@ -63,6 +63,7 @@ async function renderWithLeagues() {
     data: { leagues: FOUR_LEAGUES, accountLabel: '@guap' },
   })
   render(<ImportV4 />)
+  fireEvent.click(screen.getByTestId('import-tab-sleeper'))
   await waitFor(() => expect(screen.getByText('Dynasty Dragons')).toBeInTheDocument())
 }
 
