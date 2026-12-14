@@ -590,6 +590,12 @@ export async function advanceNflRedraftScheduleWeek(input: {
     scoringWeek: input.week ?? resolved.state.currentWeek,
   }).catch(() => null)
 
+  if (!input.commissionerOverride && resolved.rules.general.sport === 'NFL' &&
+      resolved.rules.general.format === 'redraft' && !rosterRuntime?.ok) {
+    return { ok: false, code: 'ROSTER_NOT_READY',
+      message: 'League rosters could not be verified. Check the saved lineups before advancing.' }
+  }
+
   const transition = planCanonicalScheduleWeekTransition({
     state: resolved.state,
     action: input.action,
@@ -599,7 +605,23 @@ export async function advanceNflRedraftScheduleWeek(input: {
     draftCompleted: resolved.state.status !== 'setup' && resolved.state.currentWeek > 0,
     rosterReady: rosterRuntime?.ok ? rosterRuntime.coverage.teamsWithPlayers === rosterRuntime.coverage.teams : true,
   })
-  if (!transition.ok) return { ok: false, code: transition.code, message: transition.message }
+  if (!transition.ok) {
+    if (transition.code === 'ROSTER_NOT_READY' && rosterRuntime?.ok) {
+      // The league roster and redraft storage can disagree. Describe both
+      // without turning a current bench into a historical starting lineup.
+      const { teamsWithPlayers, teams } = rosterRuntime.coverage
+      const slots = await prisma.redraftRosterPlayer.findMany({
+        where: { roster: { seasonId: input.seasonId }, droppedAt: null },
+        select: { rosterId: true, slotType: true },
+      }).catch(() => null)
+      const detail = slots
+        ? ` Redraft has ${slots.length} current players across ${new Set(slots.map(s => s.rosterId)).size} rosters, ${slots.filter(s => s.slotType.toLowerCase() === 'bench').length} benched.`
+        : ''
+      return { ok: false, code: transition.code,
+        message: `League roster records show players for ${teamsWithPlayers} of ${teams} teams.${detail} Check the saved lineup for this week before advancing.` }
+    }
+    return { ok: false, code: transition.code, message: transition.message }
+  }
 
   await prisma.redraftSeason.update({
     where: { id: input.seasonId },
