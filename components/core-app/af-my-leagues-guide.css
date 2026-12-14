@@ -151,3 +151,41 @@
     min-height: 44px;
   }
 }
+
+.af-core.af-ml .af-mlg-controls .af-ml-search { max-width: none; flex: 1; border-radius: 14px; }
+.af-core.af-ml .af-mlg-controls .af-ml-search:focus-within {
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.af-core.af-ml .af-ml-scope {
+  display: inline-flex;
+  align-self: start;
+  max-width: 100%;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.af-core.af-ml .af-ml-scope button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 6px 14px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text2);
+  border: 0;
+  border-radius: 11px;
+}
+.af-core.af-ml .af-ml-scope [aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.af-core.af-ml .af-ml-sports {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: none;
+  padding: 3px;
+  scrollbar-width: thin;
+  gap: 6px;
+}
+.af-core.af-ml .af-ml-sports .af-ml-chip { flex: none; min-height: 44px; scroll-snap-align: start; }
+.af-core.af-ml .af-mlr-tier { scroll-margin-top: 124px; }

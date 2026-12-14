@@ -401,12 +401,14 @@ async function GlanceCard({
   loads,
   scope,
   showStreak,
+  viewerId,
   now,
   language,
   isHidden,
 }: {
   loads: HomeLoads
   scope: HomeScopeInfo
+  viewerId?: string | null
   showStreak: boolean
   now: Date
   language: string
@@ -419,6 +421,7 @@ async function GlanceCard({
   if (!data) return <HomeReadFailure />
   return (
     <HomeGlance
+      viewerId={viewerId}
       glance={buildHomeGlance(data.allLeagues ?? data.leagues ?? [])}
       briefing={
         <ChimmyBriefing
@@ -844,7 +847,7 @@ export function CoreHomeCards({
             and every league in "Needs you" and "All set". It replaced the 2026-11-12 headline, whose
             streak pill it keeps — turning the streak section off drops only the pill.
           */}
-          {card('headline', <GlanceCard loads={loads} scope={scope} now={now} language={language} isHidden={isHidden} showStreak={!isHidden('streak')} />, 260)}
+          {card('headline', <GlanceCard viewerId={viewerId} loads={loads} scope={scope} now={now} language={language} isHidden={isHidden} showStreak={!isHidden('streak')} />, 260)}
 
           {/* One upgrade ask, or none (HomeUpgradeAsk.tsx). No `data-home-card`: it is not part of the card ORDER. */}
           {upgrade ? (

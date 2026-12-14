@@ -3,7 +3,7 @@
  * the live-league count once; the headline below it says which leagues need you, so the eyebrow no longer
  * repeats the needs/commissioner counts the filter chips already carry.
  */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { MyLeaguesV4 } from '@/components/core-app/screens/MyLeaguesV4'
@@ -46,6 +46,20 @@ function renderList(leagues: MyLeaguesLeague[], over: Partial<typeof COUNTS> = {
     />,
   )
 }
+
+it('filters by role and searches by sport or platform', () => {
+  renderList([{ ...league('a', 'NFL'), isCommissioner: true }, league('b', 'NBA')], { commissioner: 1 })
+  fireEvent.click(screen.getByRole('button', { name: 'Leagues I run' }))
+  expect(screen.getByText('League a')).toBeTruthy()
+  expect(screen.queryByText('League b')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'All leagues' }))
+  const input = screen.getByRole('searchbox')
+  fireEvent.change(input, { target: { value: 'NBA' } })
+  expect(screen.getByText('League b')).toBeTruthy()
+  expect(screen.queryByText('League a')).toBeNull()
+  fireEvent.change(input, { target: { value: 'sleeper' } })
+  expect(screen.getByText('League a')).toBeTruthy()
+})
 
 describe('My Leagues eyebrow', () => {
   it('names the page and the live-league count, once', () => {

@@ -1,0 +1,32 @@
+.af-optional-info { min-width: 0; }
+.af-info-options, .af-remember-dismiss, .af-info-options button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text2);
+  line-height: 1.3;
+}
+.af-info-options { justify-content: flex-end; flex-wrap: wrap; gap: 0 16px; }
+.af-remember-dismiss, .af-info-options button {
+  cursor: pointer;
+  min-height: 44px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.af-remember-dismiss input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.af-info-options button { border: 0; background: transparent; padding: 0 6px; }
+.af-info-options button span { font-size: 20px; }
+.af-info-options button:hover { color: var(--accent); }
+.af-optional-info > .af-core-bracket-promo { margin-bottom: 0; }
+.af-hgl .af-optional-info {
+  border: 1px solid var(--accent-line, var(--line));
+  border-radius: 18px;
+  background: var(--surface);
+  margin-bottom: 12px;
+}
+.af-hgl .af-optional-info > .af-hgl-head { margin-bottom: 0; padding-bottom: 6px; border: 0; }
+.af-hgl .af-info-options { padding: 0 10px; }
+.af-hgl-compact { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 16px; }
+.af-hgl-compact h1 { font-size: 18px; margin: 0; line-height: 1.25; }
+.af-hgl-compact a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 700; color: var(--accent); }

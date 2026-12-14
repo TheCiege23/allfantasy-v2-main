@@ -12,6 +12,8 @@ import { Suspense, type ReactNode } from 'react'
  */
 import '@/components/core-app/af-team-workspace.css'
 import '@/components/core-app/af-commish-hub.css'
+import '../af-commissioner-focus.css'
+import { ScrollableTabs } from '../ScrollableTabs'
 import '@/components/core-app/af-format-hubs.css'
 import '@/components/core-app/af-core-redraft-standings.css'
 import { HubHeroMedia } from '@/components/core-app/hubs/HubHeroMedia'
@@ -306,6 +308,15 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         Nothing inside a section changed, and every section keeps its id.
       */}
 
+      <ScrollableTabs>
+        <nav className="af-commish-sections" aria-label={t('Commissioner')}>
+          <a href="#ch-group-weekly-work">{t('Weekly work')}</a>
+          <a href="#ch-group-managers">{t('Managers')}</a>
+          <a href="#ch-group-rules-and-settings">{t('Rules and settings')}</a>
+          <a href="#ch-group-reports-and-history">{t('Reports and history')}</a>
+          <a href="#ch-group-help">{t('Help')}</a>
+        </nav>
+      </ScrollableTabs>
       <section className="af-ch-grp" aria-labelledby="ch-group-weekly-work">
         <h2 className="af-ch-group" id="ch-group-weekly-work">{t('Weekly work')}</h2>
 

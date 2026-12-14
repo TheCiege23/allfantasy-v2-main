@@ -26,6 +26,20 @@ import {
 import { ScreenGuide } from '@/components/core-app/ScreenGuide'
 import { HowItWorks } from '@/components/core-app/HowItWorks'
 
+it('can hide the entire guide permanently for one page without hiding other guides', () => {
+  const { unmount } = render(<ScreenGuide />)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Don’t show again' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
+  expect(screen.queryByTestId('screen-guide')).toBeNull()
+  unmount()
+  const { rerender } = render(<ScreenGuide />)
+  expect(screen.queryByTestId('screen-guide')).toBeNull()
+  rerender(<ScreenGuide path="/core/waivers" />)
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
+  rerender(<ScreenGuide path="/core/my-team" />)
+  expect(screen.queryByTestId('screen-guide')).toBeNull()
+})
+
 afterEach(() => {
   cleanup()
   window.localStorage.clear()

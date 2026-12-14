@@ -10,6 +10,9 @@ const pluralEs = plural
 
 export const myLeaguesGuideMessages = defineMessages({
   en: {
+    leaguesIRun: 'Leagues I run',
+    leagueSearch: 'League, sport or platform',
+    historySearch: (count: number) => `Search ${count} leagues and past seasons`,
     eyebrow: (n: number) => `My leagues · ${n}`,
     headFix: (n: number) => `${n} ${plural(n, 'league needs', 'leagues need')} a lineup fix`,
     headQuestionable: (n: number) => `${n} ${plural(n, 'league has', 'leagues have')} a questionable starter`,
@@ -65,6 +68,9 @@ export const myLeaguesGuideMessages = defineMessages({
     notWatched: 'Not watched yet',
   },
   es: {
+    leaguesIRun: 'Ligas que administro',
+    leagueSearch: 'Liga, deporte o plataforma',
+    historySearch: (count: number) => `Buscar en ${count} ligas y temporadas anteriores`,
     eyebrow: (n: number) => `Mis ligas · ${n}`,
     headFix: (n: number) => `${n} ${pluralEs(n, 'liga necesita', 'ligas necesitan')} arreglar la alineación`,
     headQuestionable: (n: number) => `${n} ${pluralEs(n, 'liga tiene', 'ligas tienen')} un titular en duda`,

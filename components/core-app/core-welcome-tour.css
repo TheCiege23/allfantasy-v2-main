@@ -68,3 +68,6 @@
   .af-welcome h2 { font-size: 19px; }
   .af-welcome-actions { flex-wrap: wrap; }
 }
+
+.af-welcome .af-welcome-actions { flex-wrap: wrap; }
+.af-welcome .af-remember-dismiss { margin-inline-end: auto; }

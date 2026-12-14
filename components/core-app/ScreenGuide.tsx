@@ -6,6 +6,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { screenGuide, screenGuideKeyFor } from '@/lib/core-app/screenGuides'
 import { OPEN_HOW_IT_WORKS_EVENT, screenGuideMessages } from '@/lib/core-app/messages/screenGuide'
+import { RememberDismissal } from './OptionalInfo'
 import '@/components/core-app/screen-guide.css'
 
 const SEEN_PREFIX = 'af-screen-guide-v1:'
@@ -33,11 +34,16 @@ export function ScreenGuide({ path }: { path?: string } = {}) {
   const inLeague = Boolean(params?.get('league'))
   const key = screenGuideKeyFor(path ?? pathname, inLeague)
   const [open, setOpen] = useState(false)
+  const [remember, setRemember] = useState(false)
+  const [hiddenKey, setHiddenKey] = useState<string | null>(null)
 
   useEffect(() => {
     if (!key) return
     try {
-      const seen = window.localStorage.getItem(SEEN_PREFIX + key) === 'seen'
+      setRemember(false)
+      const preference = window.localStorage.getItem(SEEN_PREFIX + key)
+      setHiddenKey(preference === 'hidden' ? key : null)
+      const seen = preference === 'seen'
       const tourShowing = key === 'home' && window.localStorage.getItem(WELCOME_TOUR_KEY) !== 'done'
       setOpen(!seen && !tourShowing)
     } catch {
@@ -46,15 +52,13 @@ export function ScreenGuide({ path }: { path?: string } = {}) {
     }
   }, [key])
 
-  if (!key) return null
+  if (!key || hiddenKey === key) return null
   const guide = screenGuide(key, language)
   const panelId = `af-sg-panel-${key}`
 
-  function markSeen() {
-    try { window.localStorage.setItem(SEEN_PREFIX + key, 'seen') } catch {}
-  }
   function close() {
-    markSeen()
+    try { window.localStorage.setItem(SEEN_PREFIX + key, remember ? 'hidden' : 'seen') } catch {}
+    if (remember) setHiddenKey(key)
     setOpen(false)
   }
   function openEveryPage() {
@@ -82,6 +86,7 @@ export function ScreenGuide({ path }: { path?: string } = {}) {
         </ul>
         <p className="af-sg-start"><b>{t.startHere}</b> {guide.start}</p>
         <div className="af-sg-actions">
+          <RememberDismissal checked={remember} change={setRemember} />
           <button type="button" className="af-sg-secondary" onClick={openEveryPage}>{t.everyPage}</button>
           <button type="button" className="af-sg-primary" onClick={close}>{t.gotIt}</button>
         </div>

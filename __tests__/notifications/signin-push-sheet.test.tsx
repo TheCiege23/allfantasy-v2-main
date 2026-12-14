@@ -99,6 +99,13 @@ describe('the sheet', () => {
     expect(screen.queryByTestId('signin-push-sheet')).toBeNull()
   })
 
+  it('closes the welcome guide just for this visit when the box is unchecked', async () => {
+    render(<CoreWelcomeTour leagueCount={1} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Close guide' }))
+    expect(screen.queryByRole('region', { name: '1 league ready' })).toBeNull()
+    expect(localStorage.getItem('af-core-welcome-v1')).toBeNull()
+  })
+
   it('defers the welcome guide until alerts are dismissed, then shows readable guide actions', async () => {
     render(<><HomePromptSlot enabled><CoreWelcomeTour leagueCount={1} /></HomePromptSlot><SignInPushSheet /></>)
     await screen.findByTestId('signin-push-sheet')
@@ -107,6 +114,7 @@ describe('the sheet', () => {
     expect(await screen.findByRole('region', { name: '1 league ready' })).toBeTruthy()
     expect(screen.getByText(/league switcher at the top/)).toBeTruthy()
     expect(localStorage.getItem('af-core-welcome-v1')).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Don’t show again' }))
     fireEvent.click(screen.getByRole('button', { name: 'Close guide' }))
     expect(localStorage.getItem('af-core-welcome-v1')).toBe('done')
     expect(screen.queryByRole('dialog')).toBeNull()

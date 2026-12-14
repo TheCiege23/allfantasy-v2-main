@@ -685,3 +685,18 @@
     flex-basis: 100%;
   }
 }
+
+.af-core .af-lt .af-lt-compact-row {
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 10px;
+}
+.af-core .af-lt .af-lt-compact-row .af-lt-tab {
+  scroll-snap-align: start;
+  min-height: 44px;
+}
+.af-core .af-lt .af-lt-tab[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.af-core .af-lt .af-lt-more-list .af-lt-tab { min-height: 44px; }

@@ -1,0 +1,33 @@
+.af-core .af-pf-search-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 10px;
+  container-type: inline-size;
+}
+.af-core .af-pf-search-wrap .af-pf-search-field { grid-column: 1; grid-row: 1; width: 100%; max-width: none; min-width: 0; }
+.af-core .af-pf-search-wrap .af-pf-sport-label { grid-column: 2; grid-row: 1; min-width: 0; }
+.af-core .af-pf-search-wrap .af-pf-sport-label span {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.af-core .af-pf-search-wrap .af-pf-sport-label select {
+  font-size: 14px; color: var(--text); min-height: 48px; padding: 0 10px; max-width: 100%;
+  border-radius: 12px; background: var(--surface);
+}
+.af-core .af-pf-search-wrap .af-pf-search {
+  display: flex; width: 100%; min-width: 0; max-width: none; min-height: 50px;
+  gap: 6px; padding: 2px 3px 2px 12px; border: 1px solid var(--line2);
+  border-radius: 14px; background: var(--surface);
+}
+.af-core .af-pf-search-wrap .af-pf-search:focus-within {
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.af-core .af-pf-search-wrap .af-search-input { width: 100%; min-width: 0; font-size: 16px; }
+.af-core .af-pf-search-wrap .af-pf-search-btn { flex: none; border-radius: 10px; }
+.af-core .af-pf-search-wrap .af-pf-search-note { grid-column: 1 / -1; margin: 0; color: var(--text2); font-size: 13px; }
+.af-core .af-pf-search-wrap .af-pf-suggest { max-height: min(46dvh, 380px); overscroll-behavior: contain; overflow-y: auto; }
+@container (max-width: 530px) {
+  .af-core .af-pf-search-wrap .af-pf-search-field { grid-column: 1 / -1; }
+  .af-core .af-pf-search-wrap .af-pf-sport-label { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
+  .af-core .af-pf-search-wrap .af-pf-sport-label select { min-height: 44px; font-size: 16px; }
+}

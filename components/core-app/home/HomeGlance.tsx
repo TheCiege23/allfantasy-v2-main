@@ -3,6 +3,7 @@
 import '@/components/core-app/home/af-core-overview.css'
 
 import Link from 'next/link'
+import { OptionalInfo } from '../OptionalInfo'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { COMMS_OPEN_EVENT } from '../comms/commsEvents'
 import { Fragment, type ReactNode } from 'react'
@@ -29,7 +30,9 @@ export function HomeGlance({
   leagueCount,
   streakDays,
   briefing,
+  viewerId,
 }: {
+  viewerId?: string | null
   briefing?: ReactNode
   glance: HomeGlanceData
   /** Leagues in scope — zero says "bring in your first league" instead of "every league is set". */
@@ -39,9 +42,9 @@ export function HomeGlance({
 }) {
   const m = useMessages(homeGlanceMessages)
   const { needs, set, needCount, primary } = glance
-  const scores = [...needs, ...set]
-    .flatMap(({ league, islands }) => [league, ...islands])
-    .map((row) => row.score)
+  const rows = [...needs, ...set].flatMap(({ league, islands }) => [league, ...islands])
+  const runsLeague = rows.some((row) => row.isCommissioner)
+  const scores = rows.map((row) => row.score)
     .filter((score) => score !== null && score !== undefined)
   const ahead = scores.filter((score) => score.you > score.opponent).length
   const destinations = [
@@ -53,50 +56,67 @@ export function HomeGlance({
       : ['draft-hq', '/core/draft-hq', m.draft, m.draftHint] as const,
   ] as const
   const title = needCount > 0 ? m.needYou(needCount) : leagueCount === 0 ? m.noLeaguesTitle : m.allSetTitle
-  const sub = needCount > 0 ? (set.length > 0 ? m.restSet : null) : leagueCount === 0 ? m.noLeaguesSub : m.allSetSub
+  const sub = leagueCount === 0 ? m.noLeaguesSub : null
   return (
     <section className="af-hgl" aria-labelledby="af-hgl-title" data-testid="home-glance">
-      <header className="af-hgl-head">
-        <div className="af-hgl-kicker">
-          <span>{m.headquarters}</span>
-          {streakDays != null && streakDays > 0 ? (
-            <span className="af-hgl-streak">
-              <span aria-hidden="true">●</span> {m.streak(streakDays)}
-            </span>
-          ) : null}
-        </div>
-        <h1 id="af-hgl-title" className="af-hgl-title">{title}</h1>
-        {sub ? <p className="af-hgl-sub">{sub}</p> : null}
-        <div className="af-hgl-actions">
-          {primary ? (
-            <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
-              {/* At most two lines, however long the league's name — the button never takes over a small screen. */}
-              <span>
-                {primary.kind === 'lineup'
-                  ? m.fixLineupIn(primary.leagueName)
-                  : primary.kind === 'check'
-                    ? m.checkLineupIn(primary.leagueName)
-                    : m.goToDraftIn(primary.leagueName)}
-              </span>
-            </Link>
-          ) : leagueCount === 0 ? (
-            <Link href="/import" className="af-hgl-primary" data-testid="home-glance-primary">
-              {m.createOrImport}
-            </Link>
-          ) : null}
-          <button type="button" className="af-hgl-chimmy"
-            onClick={() => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy' } }))}>
-            <CoreNavIcon navKey="chimmy" size={20} /> {m.ask}
-          </button>
-        </div>
-        {leagueCount > 0 && (
-          <div className="af-hgl-totals">
-            <Link href="/core/leagues"><strong>{leagueCount}</strong>{m.manage} <span aria-hidden>↗</span></Link>
-            {scores.length > 0 && <span><strong>{ahead}</strong>{m.ahead}</span>}
-            {scores.length > 0 && <span><strong>{scores.length}</strong>{m.scored}</span>}
+      <OptionalInfo
+        storageKey={`af-home-summary:${viewerId ?? 'local'}`}
+        fallback={
+          <div className="af-hgl-compact">
+            <h1 id="af-hgl-title">{m.headquarters}</h1>
+            <Link href={leagueCount ? '/core/leagues' : '/import'}>{leagueCount ? m.manage : m.createOrImport} →</Link>
           </div>
-        )}
-      </header>
+        }
+      >
+        <header className="af-hgl-head">
+          <div className="af-hgl-kicker">
+            <span>{m.headquarters}</span>
+            {streakDays != null && streakDays > 0 ? (
+              <span className="af-hgl-streak">
+                <span aria-hidden="true">●</span> {m.streak(streakDays)}
+              </span>
+            ) : null}
+          </div>
+          <h1 id="af-hgl-title" className="af-hgl-title">{title}</h1>
+          {sub ? <p className="af-hgl-sub">{sub}</p> : null}
+          <div className="af-hgl-actions">
+            {primary ? (
+              <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
+                {/* At most two lines, however long the league's name — the button never takes over a small screen. */}
+                <span>
+                  {primary.kind === 'lineup'
+                    ? m.fixLineupIn(primary.leagueName)
+                    : primary.kind === 'check'
+                      ? m.checkLineupIn(primary.leagueName)
+                      : m.goToDraftIn(primary.leagueName)}
+                </span>
+              </Link>
+            ) : leagueCount === 0 ? (
+              <Link href="/import" className="af-hgl-primary" data-testid="home-glance-primary">
+                {m.createOrImport}
+              </Link>
+            ) : null}
+            <button type="button" className="af-hgl-chimmy"
+              onClick={() => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy' } }))}>
+              <CoreNavIcon navKey="chimmy" size={20} /> {m.ask}
+            </button>
+          </div>
+          {leagueCount > 0 && (
+            <div className="af-hgl-totals">
+              <Link href="/core/leagues"><strong>{leagueCount}</strong>{m.manage} <span aria-hidden>↗</span></Link>
+              {scores.length > 0 && <span><strong>{ahead}</strong>{m.ahead}</span>}
+              {scores.length > 0 && <span><strong>{scores.length}</strong>{m.scored}</span>}
+            </div>
+          )}
+        </header>
+      </OptionalInfo>
+      {runsLeague && (
+        <Link className="af-hgl-commissioner" href="/core/commissioner">
+          <CoreNavIcon navKey="commissioner" />
+          <b>{m.commissioner}</b>
+          <span>{m.runLeagues} →</span>
+        </Link>
+      )}
       {leagueCount > 0 ? briefing : null}
       <nav className="af-hgl-explore" aria-label={m.explore}>
         {destinations.map(([icon, href, label, hint]) => (

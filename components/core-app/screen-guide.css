@@ -65,6 +65,7 @@
 .af-sg-start { margin: 10px 0 0; color: var(--text2); font-size: 13px; line-height: 1.5; }
 .af-sg-start b { color: var(--text); }
 .af-sg-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.af-sg-actions .af-remember-dismiss { margin-right: auto; }
 .af-sg-actions button {
   min-height: 44px;
   padding: 10px 14px;
@@ -86,6 +87,7 @@
    */
   .af-sg-line .af-sg-label { display: none; }
   .af-sg-panel { padding-left: 14px; }
+  .af-sg-actions .af-remember-dismiss { flex-basis: 100%; }
   .af-sg-actions button { flex: 1 1 auto; }
 }
 

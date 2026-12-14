@@ -7,6 +7,8 @@ import { defineMessages } from '@/lib/i18n/messages'
 export const homeGlanceMessages = defineMessages({
   en: {
     headquarters: 'Fantasy home',
+    commissioner: 'Commissioner',
+    runLeagues: 'Manage leagues',
     ask: 'Ask Chimmy',
     manage: 'My leagues',
     explore: 'Explore AllFantasy',
@@ -61,6 +63,8 @@ export const homeGlanceMessages = defineMessages({
   },
   es: {
     headquarters: 'Inicio de fantasy',
+    commissioner: 'Comisionado',
+    runLeagues: 'Administrar ligas',
     ask: 'Pregúntale a Chimmy',
     manage: 'Mis ligas',
     explore: 'Explora AllFantasy',
