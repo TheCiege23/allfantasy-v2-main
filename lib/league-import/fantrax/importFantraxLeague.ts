@@ -1,3 +1,4 @@
+import { matchFantraxRoster } from './matchFantraxRoster'
 /**
  * Import one Fantrax league from its id, and attach it to a franchise.
  *
@@ -371,9 +372,7 @@ export async function importFantraxLeague(args: {
   const wantedTeamId =
     String(args.teamId ?? '').trim() ||
     storedTeamIdFor(refreshTarget?.standings, refreshTarget?.userTeam ?? args.teamName)
-  const mine =
-    (wantedTeamId ? resolved.find((r) => r.teamId === wantedTeamId) : undefined) ??
-    resolved.find((r) => r.teamName.toLowerCase() === args.teamName.trim().toLowerCase())
+  const mine = matchFantraxRoster(resolved, info.data.teamInfo, args.teamName, wantedTeamId)
   if (!mine) {
     return {
       ok: false,
