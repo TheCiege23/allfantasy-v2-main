@@ -1,8 +1,9 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
 
 import { useMessages } from '@/components/i18n/useMessages'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { standingsBoardMessages } from '@/lib/core-app/messages/standingsScreen'
 import { formatRecord, type Record3, type StandingsBoard } from '@/lib/core-app/standingsModel'
 
@@ -36,8 +37,9 @@ function changeText(diff: number, same: string): string {
 
 export function ScheduleSwap({ board }: { board: StandingsBoard }) {
   const m = useMessages(standingsBoardMessages)
-  const titleId = useId()
-  const selectId = useId()
+  // Ids that cannot differ between the server and the first client render (hooks/useHydrationSafeId.ts).
+  const titleId = useHydrationSafeId()
+  const selectId = idPart(titleId, 'team')
   const teams = board.teams
   const [picked, setPicked] = useState<string>(() => teams.find((t) => t.isYou)?.rosterId ?? teams[0]?.rosterId ?? '')
 
