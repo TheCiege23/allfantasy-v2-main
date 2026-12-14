@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueFinder } from '@/components/core-app/LeagueFinder'
 import { noScheduleYet } from '@/lib/league/scheduleState'
 import { isNativeGuillotineLeague } from '@/lib/guillotine/nativeGuillotineScreens'
 import { GuillotineStandingsScreen } from './NativeGuillotineScreens'
@@ -212,8 +213,9 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
    */
   if (data?.scoringMode === 'roto') {
     return (
-      <div className="nls" data-testid="native-standings-screen">
+      <div className="nls" data-testid="native-standings-screen" data-find-scope="">
         <ScreenHead eyebrow={scored ? `After week ${scored}` : `${season} season`} title="Rotisserie standings" />
+        {rows.length > 0 && <LeagueFinder mode="teams" mine={Boolean(viewer)} />}
         <div className="nls-cols">
           <section className="nls-card nls-card-flush" aria-label="Standings">
             {!rows.length && view !== 'playoffs' ? (
@@ -231,7 +233,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
                   </thead>
                   <tbody>
                     {rows.map((r, i) => (
-                      <tr key={r.rosterId} data-viewer={r.rosterId === data.viewerRosterId || undefined}>
+                      <tr key={r.rosterId} data-find-team={r.teamName} data-viewer={r.rosterId === data.viewerRosterId || undefined}>
                         <td data-align="left" className="nls-mono nls-muted">{r.rank ?? i + 1}</td>
                         <td data-align="left">{teamCell(r, Number.POSITIVE_INFINITY)}</td>
                         <td>{fmt1(r.pointsFor)}</td>
@@ -261,7 +263,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
 
   return (
     <RedraftScreen identity={rd}>
-    <div className="nls" data-testid="native-standings-screen" data-rd-screen={rd ? 'standings' : undefined}>
+    <div className="nls" data-testid="native-standings-screen" data-find-scope="" data-rd-screen={rd ? 'standings' : undefined}>
       <ScreenHead eyebrow={scored ? `After week ${scored}` : `${season} season`} title="Standings & playoffs">
         <Segmented label="Standings view" value={view} onChange={setView} options={[{ id: 'standings', label: 'Standings' }, { id: 'playoffs', label: 'Playoffs' }]} />
       </ScreenHead>
@@ -269,6 +271,10 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
       {error ? <p className="nls-error" role="alert">{error}</p> : null}
       {loading && !data ? <p className="nls-empty" role="status">Loading standings…</p> : null}
 
+      {data && view !== 'playoffs' && rows.length > 0 && (
+        <LeagueFinder mode="teams" key={view} mine={Boolean(viewer)}
+          line={view === 'standings' && cut != null && cut > 0 && cut < rows.length} />
+      )}
       {data ? (
         <div className="nls-cols">
           <section className="nls-card nls-card-flush" aria-label={view === 'power' ? 'Power rankings' : view === 'playoffs' ? 'Playoff picture' : 'Standings'}>
@@ -298,7 +304,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
                             <td colSpan={7}><span>Playoff line · top {cut}</span></td>
                           </tr>
                         ) : null}
-                        <tr data-viewer={r.rosterId === data.viewerRosterId || undefined} data-cut={cut != null && i === cut && i > 0 ? true : undefined} data-rd-out={race(r) === 'eliminated' || undefined}>
+                        <tr data-find-team={r.teamName} data-find-cut={cut != null && i + 1 === cut || undefined} data-viewer={r.rosterId === data.viewerRosterId || undefined} data-cut={cut != null && i === cut && i > 0 ? true : undefined} data-rd-out={race(r) === 'eliminated' || undefined}>
                           <td data-align="left" className="nls-mono nls-muted">{r.rank ?? i + 1}</td>
                           <td data-align="left">{teamCell(r, i)}</td>
                           <td>{record(r)}</td>
@@ -393,7 +399,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
                     {power.map((r, i) => {
                       const share = allPlayShare(r.allPlay)
                       return (
-                        <tr key={r.rosterId} data-viewer={r.rosterId === data.viewerRosterId || undefined}>
+                        <tr key={r.rosterId} data-find-team={r.teamName} data-viewer={r.rosterId === data.viewerRosterId || undefined}>
                           <td data-align="left" className="nls-mono nls-muted">{i + 1}</td>
                           <td data-align="left">{teamCell(r, Number.POSITIVE_INFINITY)}</td>
                           <td>{r.allPlay ?? '—'}</td>

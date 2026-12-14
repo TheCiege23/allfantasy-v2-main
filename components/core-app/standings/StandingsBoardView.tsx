@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueFinder } from '@/components/core-app/LeagueFinder'
 import { TopicTip } from '@/components/core-app/TopicTip'
 import Link from 'next/link'
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -657,7 +658,7 @@ function OfficialTable({
                   : null
               return (
                 <FragmentRows key={t.rosterId} line={line} cols={cols} board={board} byes={byes} field={field}>
-                  <tr data-you={t.isYou ? 'true' : undefined} data-zone={zoneOf(t)}>
+                  <tr data-find-team={t.name} data-find-cut={line === 'playoff' || undefined} data-you={t.isYou ? 'true' : undefined} data-zone={zoneOf(t)}>
                     <td className="af-stb-sticky af-stb-sticky-rank af-num">{t.seed}</td>
                     <th scope="row" className="af-stb-sticky af-stb-sticky-team">
                       <TeamCell team={t} showTiebreak tiebreakText={t.tiebreak ? m.tiebreak(t.tiebreak, () => spanishTiebreak(board, t)) : null} />
@@ -885,7 +886,7 @@ function PowerTable({
             {g.teams.map((t) => {
               const actual = t.headToHeadWins
               return (
-                <tr key={t.rosterId} data-you={t.isYou ? 'true' : undefined}>
+                <tr key={t.rosterId} data-find-team={t.name} data-you={t.isYou ? 'true' : undefined}>
                   <td className="af-stb-sticky af-stb-sticky-rank af-num">{t.powerRank}</td>
                   <th scope="row" className="af-stb-sticky af-stb-sticky-team">
                     <TeamCell team={t} showTiebreak={false} />
@@ -968,7 +969,7 @@ function Cards({
               return (
                 <Fragment key={t.rosterId}>
                 <li>
-                  <article className="af-stb-card" data-you={t.isYou ? 'true' : undefined} data-zone={zoneOf(t)} aria-labelledby={headingId}>
+                  <article className="af-stb-card" data-find-team={t.name} data-find-cut={line === 'playoff' || undefined} data-you={t.isYou ? 'true' : undefined} data-zone={zoneOf(t)} aria-labelledby={headingId}>
                     {/*
                       ⚠ ONE ROW PER TEAM UNTIL TAPPED. Every card used to open as a full stat sheet, ~800px
                       tall on a phone, so twelve teams were a 10,000px page and nobody could see the table.
@@ -1705,7 +1706,7 @@ export function StandingsBoardView({
 
   return (
     <EliminationContext.Provider value={elimination}>
-    <div className="af-stb" ref={containerRef}>
+    <div className="af-stb" data-find-scope="" ref={containerRef}>
       {/*
         2026-11-14: six controls sat above the table (League table, AF Power, Playoff picture, Final results,
         If scores held, Table/Cards). The league table is the default and needs no button; the other two
@@ -1847,6 +1848,11 @@ export function StandingsBoardView({
         </p>
       ) : null}
 
+      {!picture && groups.some(g => g.teams.length) && (
+        <LeagueFinder mode="teams" key={[view, division, layout, sortable.key, sortable.dir].join('/')}
+          mine={groups.some(g => g.teams.some(t => t.isYou))}
+          line={plain && !elimination && field > 0 && field < board.teams.length && field !== byes} />
+      )}
       {picture ? (
         <PlayoffPicture board={board} odds={odds} field={field} byes={byes} />
       ) : layout === 'cards' ? (
