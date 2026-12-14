@@ -72,9 +72,10 @@ export type WeeklyHighScoreView = { rank: number; holder: string; season: number
  * league's final head-to-head results (`topTeamScores`), and nothing else.
  *
  * ⚠ NOT the record-book engine's `highest_score` rows. This list used to prefer them whenever the
- * engine had run, and they are not weekly scores: lib/record-book-engine/RecordDetector.ts builds
+ * engine had run, and they are not weekly scores: lib/record-book-engine/RecordDetector.ts built
  * `highest_score` from `SeasonResult.pointsFor`, a team's points for the whole season, one row per
- * season. A league that had finished a season therefore read "1,650.40" under "Weekly high scores",
+ * season (the type is retired now, see RETIRED_RECORD_TYPES; old rows remain in the table). A league
+ * that had finished a season therefore read "1,650.40" under "Weekly high scores",
  * with a season and no week. A row here must carry a week; a number with no week is not a weekly score.
  *
  * `undefined` = still loading, `null` = the read failed, `[]` = loaded and no final week yet.
