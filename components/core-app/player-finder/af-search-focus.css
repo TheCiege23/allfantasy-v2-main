@@ -31,3 +31,16 @@
   .af-core .af-pf-search-wrap .af-pf-sport-label { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
   .af-core .af-pf-search-wrap .af-pf-sport-label select { min-height: 44px; font-size: 16px; }
 }
+
+.af-pf-searching {
+  flex: 0 0 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2px solid var(--line2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .af-pf-searching { animation: af-finder-wait .8s linear infinite; }
+}
+@keyframes af-finder-wait { to { transform: rotate(360deg); } }

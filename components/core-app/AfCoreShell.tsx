@@ -106,6 +106,7 @@ import {
 import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-core-shell.css'
 import './af-league-detail.css'
+import './af-core-toolbar.css'
 import '@/components/league/native/redraft-identity.css'
 import '@/components/core-app/af-core-redraft.css'
 import '@/components/core-app/af-core-dynasty.css'
@@ -1192,8 +1193,9 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
 
   useEffect(() => {
     const term = q.trim()
+    setPlayerHits([])
+    setActive(-1)
     if (term.length < 2) {
-      setPlayerHits([])
       setLoading(false)
       return
     }
@@ -1205,17 +1207,15 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
           signal: ctl.signal,
           cache: 'no-store',
         })
-        if (!res.ok) {
-          setPlayerHits([])
-          return
-        }
+        if (!res.ok || ctl.signal.aborted) return
         const data = (await res.json()) as Omit<PlayerSearchHit, 'kind'>[]
+        if (ctl.signal.aborted) return
         setPlayerHits(Array.isArray(data) ? data.map((hit) => ({ ...hit, kind: 'player' })) : [])
         setActive(-1)
       } catch {
-        // Aborted or offline — leave the previous list rather than flashing empty.
+        // The current query still has local league matches when player search is offline.
       } finally {
-        setLoading(false)
+        if (!ctl.signal.aborted) setLoading(false)
       }
     }, 250)
     return () => {
@@ -1279,6 +1279,7 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
           role="combobox"
           aria-expanded={showList}
           aria-controls={showList ? listId : undefined}
+          aria-activedescendant={showList && hits[active] ? `${listId}-option-${active}` : undefined}
           aria-autocomplete="list"
           value={q}
           onChange={(e) => {
@@ -1312,6 +1313,7 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
                 <button
                   type="button"
                   role="option"
+                  id={`${listId}-option-${i}`}
                   aria-selected={i === active}
                   className={`af-search-ac-row${i === active ? ' is-active' : ''}`}
                   onMouseEnter={() => setActive(i)}

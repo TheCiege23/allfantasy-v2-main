@@ -1,0 +1,56 @@
+/* Size the controls against the space left by the league rail, including long plan names. */
+@media (min-width: 721px) {
+  .af-core.af-shell .af-topbar {
+    container: core-toolbar / inline-size;
+    flex-wrap: wrap;
+  }
+  .af-core.af-shell .af-topbar .af-search-wrap:not([aria-hidden]) {
+    flex: 1 1 240px;
+    min-width: 230px;
+  }
+  .af-core.af-shell .af-topbar .af-topbar-right {
+    flex: none;
+    margin-left: auto;
+    flex-wrap: nowrap;
+    overflow: visible;
+  }
+  .af-core.af-shell .af-account-menu > summary .af-account-plan {
+    max-width: 164px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@container core-toolbar (max-width: 1180px) {
+  .af-core .af-topbar .af-account-menu > summary .af-account-plan,
+  .af-core .af-topbar .af-scope-kicker { display: none; }
+}
+@container core-toolbar (max-width: 1000px) {
+  .af-core .af-topbar .af-scope-btn { max-width: 205px; }
+  .af-core .af-topbar .af-topbar-inbox-label,
+  .af-core .af-topbar .af-hiw-trigger-label { display: none; }
+  .af-core .af-topbar .af-hiw-trigger { min-width: 44px; justify-content: center; padding: 0; }
+}
+@container core-toolbar (max-width: 825px) {
+  .af-core .af-topbar .af-data-menu > summary span,
+  .af-core .af-topbar .af-search-kbd { display: none; }
+  .af-core .af-topbar .af-scope-btn { max-width: 148px; }
+  .af-core .af-topbar .af-topbar-right { gap: 6px; }
+}
+@container core-toolbar (max-width: 625px) {
+  .af-core.af-shell .af-topbar .af-search-wrap:not([aria-hidden]) { order: 2; flex-basis: 100%; }
+  .af-core.af-shell .af-topbar .af-search-wrap[aria-hidden] { display: none; }
+  .af-core .af-topbar .af-scope-btn { max-width: 124px; }
+  .af-core.af-shell .af-topbar .af-topbar-right { order: 1; }
+  .af-core .af-topbar .af-account-caret { display: none; }
+}
+
+/* Give all five settings destinations a readable label on small phones. */
+@container (max-width: 335px) {
+  .af-core-league-settings .af-lsh-tabs:has(> :nth-child(5)) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .af-core-league-settings .af-lsh-tabs:has(> :nth-child(5)) > .af-lsh-tab { grid-column: span 2; }
+  .af-core-league-settings .af-lsh-tabs:has(> :nth-child(5)) > .af-lsh-tab:nth-child(n+4) { grid-column: span 3; }
+}

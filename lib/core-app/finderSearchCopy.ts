@@ -70,6 +70,7 @@ export type SearchBoxCopy = {
   soccer: string
   compareLabel: string
   searchButton: string
+  searching: string
   suggestions: string
   playersToCompare: string
   noTeam: string
