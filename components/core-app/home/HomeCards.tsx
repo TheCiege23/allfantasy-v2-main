@@ -1,4 +1,5 @@
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
+import { PublishLeagueTask } from '@/components/core-app/RoleOverview'
 import CoreTradeRefresh from '@/components/core-app/CoreTradeRefresh'
 import { Suspense, type ComponentProps, type ReactNode } from 'react'
 import CoreCardBoundary from '@/components/core-app/CoreCardBoundary'
@@ -453,27 +454,32 @@ async function CommishCard({ commish }: { commish: HomeLoads['commish'] }) {
   const data = await (commish ?? Promise.resolve(null)).catch(() => null)
   if (!data || data.runCount === 0) return null
   return (
-    <HomeCommishCard
-      runCount={data.runCount}
-      stats={data.stats.map((s) => ({ value: s.value, label: s.label, tone: s.tone }))}
-      risks={data.queue.slice(0, 3).map((q) => ({
-        id: q.id,
-        severity: q.severity,
-        title: q.title,
-        detail: q.detail,
-        leagueName: q.leagueName,
-        action: q.action,
-      }))}
-      partial={data.partial}
-      // Null when no in-season league's activity was read — "not measured", never "everyone active".
-      ladder={
-        (data.ladderLeagues ?? 0) > 0
-          ? (data.ladder ?? [])
-          : data.activityChecked > 0
-            ? 'off-season'
-            : null
-      }
-    />
+    <>
+      {data.queue.slice(0, 1).map(({ id, leagueId, leagueName, title, severity, action }) => (
+        <PublishLeagueTask key={id} task={{ leagueId, leagueName, title, severity, action }} />
+      ))}
+      <HomeCommishCard
+        runCount={data.runCount}
+        stats={data.stats.map((s) => ({ value: s.value, label: s.label, tone: s.tone }))}
+        risks={data.queue.slice(0, 3).map((q) => ({
+          id: q.id,
+          severity: q.severity,
+          title: q.title,
+          detail: q.detail,
+          leagueName: q.leagueName,
+          action: q.action,
+        }))}
+        partial={data.partial}
+        // Null when no in-season league's activity was read — "not measured", never "everyone active".
+        ladder={
+          (data.ladderLeagues ?? 0) > 0
+            ? (data.ladder ?? [])
+            : data.activityChecked > 0
+              ? 'off-season'
+              : null
+        }
+      />
+    </>
   )
 }
 

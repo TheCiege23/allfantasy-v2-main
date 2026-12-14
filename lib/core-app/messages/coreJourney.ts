@@ -2,6 +2,10 @@ import { defineMessages } from '@/lib/i18n/messages'
 
 export const journeyMessages = defineMessages({
   en: {
+    welcome: 'Welcome', focus: 'Overview focus', myTeam: 'My team', myTeams: 'My teams',
+    manageLeague: 'Manage league', manageLeagues: 'Manage leagues', attention: 'Pending league task',
+    running: (n: number) => n + ' leagues you run', leagueWork: 'League activity and settings',
+    openHub: 'Open commissioner tools', roster: 'View roster', week: 'View my week',
     home: 'Home', leagues: 'Leagues', players: 'Players', more: 'More',
     overview: 'Overview', team: 'Team', market: 'Market', league: 'League',
     areas: 'League sections', primary: 'Main navigation',
@@ -19,6 +23,10 @@ export const journeyMessages = defineMessages({
     choose: 'Choose a decision', reviewAgain: 'Review again',
   },
   es: {
+    welcome: 'Te damos la bienvenida', focus: 'Enfoque del resumen', myTeam: 'Mi equipo', myTeams: 'Mis equipos',
+    manageLeague: 'Gestionar liga', manageLeagues: 'Gestionar ligas', attention: 'Tarea de liga pendiente',
+    running: (n: number) => n + ' ligas que administras', leagueWork: 'Actividad y ajustes de la liga',
+    openHub: 'Abrir herramientas de comisionado', roster: 'Ver plantilla', week: 'Ver mi semana',
     home: 'Inicio', leagues: 'Ligas', players: 'Jugadores', more: 'Más',
     overview: 'Resumen', team: 'Equipo', market: 'Mercado', league: 'Liga',
     areas: 'Secciones de la liga', primary: 'Navegación principal',

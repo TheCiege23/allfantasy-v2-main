@@ -1844,6 +1844,7 @@ export default async function AfCorePage({
   return (
     <AfCoreShell
       journeyViewerId={userId}
+      welcomeUsername={shellUser?.username}
       nativeLeague={!!selectedLeagueId && !!selectedLeaguePlatform && !isImportedPlatform(selectedLeaguePlatform)}
       /* Redraft identity for a native or positively-redraft imported ?league= (lib/core-app/coreShellRedraftIdentity.ts); null = default look. */
       redraftSport={coreShellRedraftSport(selectedLeagueRow, selectedLeaguePlatform, selectedLeagueRecord)}

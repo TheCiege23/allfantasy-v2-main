@@ -108,6 +108,8 @@ import '@/components/core-app/af-core-shell.css'
 import './af-league-detail.css'
 import './af-core-toolbar.css'
 import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
+import { LeagueTaskContext, RoleOverview, WelcomeLine, type LeagueTask } from './RoleOverview'
+import { buildReviews } from '@/lib/core-app/coreJourney'
 import { JourneyPrimary, LeagueAreas } from './JourneyNav'
 import { DecisionJourney } from './DecisionJourney'
 import './af-journey.css'
@@ -382,6 +384,7 @@ type NavSection = { id: string; heading: string | null; items: NavItem[] }
 type AfCoreShellProps = {
   /** The signed-in Core workspace supplies this. Embedded tournament shells have their own navigation. */
   journeyViewerId?: string
+  welcomeUsername?: string | null
   nativeLeague?: boolean
   /**
    * The redraft identity's sport theme for a native redraft `?league=` (lib/core-app/coreShellRedraftIdentity.ts).
@@ -983,7 +986,8 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
      * different question, decided server-side by `getCommissionerHub` on every
      * render — this is a nav affordance, never the gate.
      */
-    ...(props.commissionerCount && props.commissionerCount > 0
+    ...(props.commissionerCount && props.commissionerCount > 0 &&
+      (!props.journeyViewerId || !props.selectedLeagueId || props.leagues.some(l => l.id === props.selectedLeagueId && l.isCommissioner))
       ? [
           {
             key: 'commissioner' as const,
@@ -992,7 +996,7 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
             href: props.selectedLeagueId
               ? `/core/commissioner?league=${encodeURIComponent(props.selectedLeagueId)}`
               : '/core/commissioner',
-            badge: { text: navCountText(props.commissionerCount), tone: 'count' as const },
+            badge: props.journeyViewerId && props.selectedLeagueId ? undefined : { text: navCountText(props.commissionerCount), tone: 'count' as const },
           },
         ]
       : []),
@@ -1449,6 +1453,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * publication instead of props — see shellSignals.tsx. Everything below reads the merged
    * `props`, so nothing downstream had to change.
    */
+  const [leagueTask, setLeagueTask] = useState<LeagueTask | null>(null)
   const [publishedSignals, setPublishedSignals] = useState<ShellSignals | null>(null)
   /* The rail's matchup scores arrive after the shell paints (railScores.tsx). */
   const [railScores, setRailScores] = useState<RailScores | null>(null)
@@ -2153,6 +2158,18 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const railMenuIds = railMenuSection ? railMenuSection.rows.filter((r) => !r.hub).map((r) => r.id) : []
   const railMenuLeague = railMenuId ? railLeagues.find((l) => l.id === railMenuId) ?? null : null
   const selectedLeague = leagues.find((league) => league.id === props.selectedLeagueId)
+  const decision = props.journeyViewerId && <DecisionJourney
+      key={JSON.stringify([props.journeyViewerId, active, props.selectedLeagueId])}
+      viewer={props.journeyViewerId}
+      active={active}
+      selected={props.selectedLeagueId}
+      leagues={reviewLeagues}
+      lineup={props.urgencyBadges?.lineupLeagueIds}
+      offers={props.urgencyBadges?.offerLeagueIds}
+      review={searchParams?.get('review')}
+      native={props.nativeLeague}
+      source={props.lineupHandoff}
+    />
   const selectedLeagueName = selectedLeague ? (railLabels.get(selectedLeague.id) ?? selectedLeague.name) : null
 
   /*
@@ -3190,13 +3207,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           */}
           {/* A failing card, on every screen (lib/billing/retention.ts). Renders nothing unless past due. */}
           <PaymentIssueBanner />
-          <HomePromptSlot enabled={active === 'home'}>
-            {active === 'home' ? <GameDayAlertsBanner /> : null}
-            {active === 'home' ? <SmsOptInCard eligible={Boolean(props.smsOptInEligible)} /> : null}
-            {active === 'home' ? <TeamFollowPrompt eligible={Boolean(props.teamFollowPromptEligible)} initialSport={props.teamFollowPromptSport} /> : null}
-            {/* The iOS push registrar is mounted once, in the root layout, so a tap is handled on every page. */}
-            {active === 'home' ? <CoreWelcomeTour leagueCount={leagues.length} /> : null}
-          </HomePromptSlot>
+          {props.journeyViewerId && active === 'home' && (
+            <WelcomeLine username={props.welcomeUsername} displayName={props.profile?.name} />
+          )}
+
           {/*
             The VISIBLE button, on the /core home screen: a real action row
             above the dashboard rather than a chip in the chrome. This is the
@@ -3260,25 +3274,34 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           {/*
             Inside a league, keep the task visible and let the reader expand help on demand.
           */}
-          {props.journeyViewerId && <DecisionJourney
-            key={JSON.stringify([props.journeyViewerId, active, props.selectedLeagueId])}
-            viewer={props.journeyViewerId}
-            active={active}
-            selected={props.selectedLeagueId}
-            leagues={reviewLeagues}
-            lineup={props.urgencyBadges?.lineupLeagueIds}
-            offers={props.urgencyBadges?.offerLeagueIds}
-            review={searchParams?.get('review')}
-            native={props.nativeLeague}
-            source={props.lineupHandoff}
-          />}
-          <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId)} />
+          {props.journeyViewerId && active === 'home' ? (
+            <RoleOverview
+              viewer={props.journeyViewerId}
+              selected={props.selectedLeagueId}
+              leagues={reviewLeagues}
+              task={leagueTask}
+              hasReviews={buildReviews(reviewLeagues, props.urgencyBadges?.lineupLeagueIds, props.urgencyBadges?.offerLeagueIds)
+                .some(t => !props.selectedLeagueId || t.leagueId === props.selectedLeagueId)}
+            >
+              {decision}
+            </RoleOverview>
+          ) : decision}
+          <HomePromptSlot enabled={active === 'home'}>
+            {active === 'home' ? <GameDayAlertsBanner /> : null}
+            {active === 'home' ? <SmsOptInCard eligible={Boolean(props.smsOptInEligible)} /> : null}
+            {active === 'home' ? <TeamFollowPrompt eligible={Boolean(props.teamFollowPromptEligible)} initialSport={props.teamFollowPromptSport} /> : null}
+            {/* The iOS push registrar is mounted once, in the root layout, so a tap is handled on every page. */}
+            {active === 'home' ? <CoreWelcomeTour leagueCount={leagues.length} /> : null}
+          </HomePromptSlot>
+          <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId || (props.journeyViewerId && active === 'home'))} />
           {props.journeyViewerId && (active === 'my-team' || active === 'trades') &&
             <div id="af-review-screen" tabIndex={-1} />}
           <ShellSignalsContext.Provider value={setPublishedSignals}>
             <RailScoresContext.Provider value={setRailScores}>
               <CoreNavPendingContext.Provider value={navPending != null}>
-                <PlayerCardProvider>{children}</PlayerCardProvider>
+                <LeagueTaskContext.Provider value={setLeagueTask}>
+                  <PlayerCardProvider>{children}</PlayerCardProvider>
+                </LeagueTaskContext.Provider>
               </CoreNavPendingContext.Provider>
             </RailScoresContext.Provider>
           </ShellSignalsContext.Provider>

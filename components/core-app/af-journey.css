@@ -166,3 +166,71 @@
   .af-core .af-review { padding: 0 12px; }
   .af-core .af-review-row { align-items: stretch; flex-direction: column; padding: 12px 0; }
 }
+
+/* A single greeting on Home, with the focus choice reserved for people who run leagues. */
+.af-core .af-hello {
+  margin: 0 0 14px;
+  font-size: clamp(21px, 2vw, 28px);
+  line-height: 1.25;
+  font-weight: 750;
+  letter-spacing: -.025em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.af-core .af-hello bdi { color: var(--accent); }
+.af-core .af-focus-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  max-width: 100%;
+  gap: 3px;
+  margin: 0 0 12px;
+  padding: 3px;
+  background: var(--surface2);
+  border-radius: 14px;
+}
+.af-core .af-focus-switch button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  padding: 6px 14px;
+  color: var(--text2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.af-core .af-focus-switch button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.af-core .af-focus-switch button:last-child[aria-pressed=true],
+.af-core .af-run-overview .af-review-go {
+  background: #d6c5ff;
+  color: #201236;
+}
+.af-core .af-run-overview {
+  border-color: #9982cc;
+  background: linear-gradient(115deg, #9670ee20, transparent), var(--surface);
+}
+.af-core .af-run-overview .af-review-progress { color: var(--text2); }
+.af-core .af-run-overview .af-review-go { flex-shrink: 1; max-width: 48%; }
+.af-core .af-team-quick a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 650;
+  margin-bottom: 10px;
+}
+.af-core .af-focus-switch button:focus-visible { outline: 2px solid var(--accent); }
+@media (max-width: 560px) {
+  .af-core .af-focus-switch { display: grid; }
+  .af-core .af-focus-switch button { padding-inline: 5px; }
+  .af-core .af-run-overview .af-review-go { max-width: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .af-core .af-focus-switch button { transition: color 150ms, background-color 150ms; }
+}
