@@ -35,6 +35,7 @@ const H2H: LeagueH2HPayload = {
     longestWinStreak: { ownerId: 'c', length: 3, fromSeason: '2024', fromWeek: 2, toSeason: '2025', toWeek: 2, active: false },
     longestLossStreak: { ownerId: 'b', length: 4, fromSeason: '2024', fromWeek: 1, toSeason: '2025', toWeek: 2, active: true },
     bestSeasonAvg: { ownerId: 'c', season: '2024', avg: 112.2, games: 3 },
+    mostSeasonPoints: { ownerId: 'c', season: '2024', points: 336.5, games: 3 },
   },
 }
 const asAna: LeagueH2HResponse = { supported: true, viewerSleeperUserId: 'a', h2h: H2H }
@@ -65,8 +66,24 @@ describe('League Records', () => {
     expect(text(recordRow('closestGame'))).toBe('Closest gameAnaover Ben · 2025 Wk 1by 0.4')
     expect(text(recordRow('longestWinStreak'))).toBe('Longest win streakCy2024 Wk 2 to 2025 Wk 23 in a row')
     expect(text(recordRow('longestLossStreak'))).toBe('Longest losing streakBen2024 Wk 1 to 2025 Wk 2 · still going4 in a row')
-    expect(text(recordRow('bestSeasonAvg'))).toBe('Best season averageCy2024 · 3 games112.2')
+    expect(text(recordRow('mostSeasonPoints'))).toBe('Most points in a seasonCy2024 · 3 weeks336.5')
+    expect(text(recordRow('bestSeasonAvg'))).toBe('Best season averageCy2024 · 3 weeks112.2')
+    // The total sits directly above the average.
+    expect([...document.querySelectorAll('[data-record]')].map((el) => el.getAttribute('data-record')).slice(-2)).toEqual(['mostSeasonPoints', 'bestSeasonAvg'])
     expect(screen.getByText('From 6 games across 2 seasons.')).toBeTruthy()
+  })
+
+  it('prints a four-figure season total in full, and one week as “1 week”', () => {
+    const big = { ...H2H, records: { ...H2H.records, mostSeasonPoints: { ownerId: 'a', season: '2023', points: 1650.45, games: 1 } } }
+    render(<LeagueRecords leagueId="L" preload={{ supported: true, viewerSleeperUserId: null, h2h: big }} />)
+    expect(text(recordRow('mostSeasonPoints'))).toBe('Most points in a seasonAna2023 · 1 week1650.45')
+  })
+
+  it('leaves the row out, and draws the rest, for a payload cached before the record existed', () => {
+    const { mostSeasonPoints: _gone, ...older } = H2H.records
+    render(<LeagueRecords leagueId="L" preload={{ supported: true, viewerSleeperUserId: null, h2h: { ...H2H, records: older } }} />)
+    expect(recordRow('mostSeasonPoints')).toBeNull()
+    expect(document.querySelectorAll('[data-record]')).toHaveLength(7)
   })
 
   it('marks the viewer’s own records', () => {
@@ -96,6 +113,8 @@ describe('League Records', () => {
     expect(text(recordRow('biggestBlowout'))).toBe('Mayor palizaCya Ana · 2024 Sem 3por 50.0')
     expect(text(recordRow('longestLossStreak'))).toBe('Racha de derrotas más largaBen2024 Sem 1 a 2025 Sem 2 · sigue viva4 seguidas')
     expect(text(recordRow('lowestWeek'))).toContain('Ana (tú)')
+    expect(text(recordRow('mostSeasonPoints'))).toBe('Más puntos en una temporadaCy2024 · 3 semanas336.5')
+    expect(text(recordRow('bestSeasonAvg'))).toBe('Mejor promedio de temporadaCy2024 · 3 semanas112.2')
     expect(screen.getByText('De 6 partidos en 2 temporadas.')).toBeTruthy()
   })
 })

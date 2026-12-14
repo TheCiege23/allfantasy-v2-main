@@ -25,6 +25,7 @@ export type LeagueRecordKey =
   | 'closestGame'
   | 'longestWinStreak'
   | 'longestLossStreak'
+  | 'mostSeasonPoints'
   | 'bestSeasonAvg'
 
 /** One record, as data. The component turns it into words in the viewer's language. */
@@ -42,6 +43,7 @@ export type LeagueRecordRow =
       toWeek: number
       active: boolean
     }
+  | { key: 'mostSeasonPoints'; ownerId: string; holder: string; points: number; season: string; games: number }
   | { key: 'bestSeasonAvg'; ownerId: string; holder: string; avg: number; season: string; games: number }
 
 function nameOf(h2h: LeagueH2HPayload, ownerId: string | null | undefined): string | null {
@@ -76,6 +78,10 @@ export function buildLeagueRecordRows(h2h: LeagueH2HPayload): LeagueRecordRow[] 
       rows.push({ key, ownerId: rec.ownerId, holder, length: rec.length, fromSeason: rec.fromSeason, fromWeek: rec.fromWeek, toSeason: rec.toSeason, toWeek: rec.toWeek, active: rec.active })
     }
   }
+  // The two season records sit together, the total first. `games` is the weeks the manager scored in.
+  const most = r.mostSeasonPoints
+  const mostHolder = nameOf(h2h, most?.ownerId)
+  if (most && mostHolder) rows.push({ key: 'mostSeasonPoints', ownerId: most.ownerId, holder: mostHolder, points: most.points, season: most.season, games: most.games })
   const best = r.bestSeasonAvg
   const bestHolder = nameOf(h2h, best?.ownerId)
   if (best && bestHolder) rows.push({ key: 'bestSeasonAvg', ownerId: best.ownerId, holder: bestHolder, avg: best.avg, season: best.season, games: best.games })

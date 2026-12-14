@@ -16,6 +16,7 @@ export const leagueRecordsMessages = defineMessages({
         closestGame: 'Closest game',
         longestWinStreak: 'Longest win streak',
         longestLossStreak: 'Longest losing streak',
+        mostSeasonPoints: 'Most points in a season',
         bestSeasonAvg: 'Best season average',
       })[key],
     // Non-breaking spaces, so "2026 Wk 6" never splits across lines.
@@ -24,7 +25,8 @@ export const leagueRecordsMessages = defineMessages({
     marginValue: (points: string): string => `by ${points}`,
     streakSpan: (from: string, to: string, active: boolean): string => `${from} to ${to}${active ? ' · still going' : ''}`,
     streakValue: (n: number): string => `${n} in a row`,
-    seasonGames: (season: string, games: number): string => `${season} · ${games} ${games === 1 ? 'game' : 'games'}`,
+    // Weeks, not games: the count is the weeks a manager scored in, which is what both season records are over.
+    seasonWeeks: (season: string, weeks: number): string => `${season} · ${weeks} ${weeks === 1 ? 'week' : 'weeks'}`,
     you: (name: string): string => `${name} (you)`,
     recordsSource: (games: number, seasons: number): string =>
       `From ${games} ${games === 1 ? 'game' : 'games'} across ${seasons} ${seasons === 1 ? 'season' : 'seasons'}.`,
@@ -65,6 +67,7 @@ export const leagueRecordsMessages = defineMessages({
         closestGame: 'Partido más cerrado',
         longestWinStreak: 'Racha de victorias más larga',
         longestLossStreak: 'Racha de derrotas más larga',
+        mostSeasonPoints: 'Más puntos en una temporada',
         bestSeasonAvg: 'Mejor promedio de temporada',
       })[key],
     weekOf: (season, week) => `${season} Sem ${week}`,
@@ -72,7 +75,7 @@ export const leagueRecordsMessages = defineMessages({
     marginValue: (points) => `por ${points}`,
     streakSpan: (from, to, active) => `${from} a ${to}${active ? ' · sigue viva' : ''}`,
     streakValue: (n) => `${n} seguidas`,
-    seasonGames: (season, games) => `${season} · ${games} ${games === 1 ? 'partido' : 'partidos'}`,
+    seasonWeeks: (season, weeks) => `${season} · ${weeks} ${weeks === 1 ? 'semana' : 'semanas'}`,
     you: (name) => `${name} (tú)`,
     recordsSource: (games, seasons) =>
       `De ${games} ${games === 1 ? 'partido' : 'partidos'} en ${seasons} ${seasons === 1 ? 'temporada' : 'temporadas'}.`,
