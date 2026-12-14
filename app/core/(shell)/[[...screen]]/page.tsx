@@ -4175,6 +4175,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
   const commissionerOverview =
     activeKey === 'commissioner' && segment === 'commissioner' && !selectedLeagueId
       ? await getCommissionerOverview({
+          language,
           userId,
           candidateLeagueIds: playedLeagues.filter((l) => Boolean(l.isCommissioner)).map((l) => l.id),
           issues,
@@ -4711,7 +4712,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             const runIds = homePlayed.filter((l) => Boolean(l.isCommissioner)).map((l) => l.id)
             if (runIds.length === 0 || hiddenHomeSections.has('commish')) return Promise.resolve(null)
             return traceCard('commish', () =>
-              mergedIssues.then((list) => getCommissionerOverview({ userId, candidateLeagueIds: runIds, issues: list, now })),
+              mergedIssues.then((list) => getCommissionerOverview({ userId, candidateLeagueIds: runIds, issues: list, now, language })),
             ).catch(() => null)
           })(),
           /*
