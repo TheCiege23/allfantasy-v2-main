@@ -119,6 +119,13 @@ const ES: Record<string, string> = {
   Managers: 'Mánagers',
   'League History': 'Historial de la liga',
   'All-Time Standings': 'Clasificación histórica',
+  // Record Book › League Records and Rivalries (2026-12-14). Their own words live in leagueRecordsMessages.
+  'League Records': 'Récords de la liga',
+  'The biggest weeks, blowouts and streaks, all-time': 'Las mejores semanas, palizas y rachas de toda la historia',
+  'Rivalries': 'Rivalidades',
+  'Any two managers, head to head, all-time': 'Dos mánagers cualesquiera, frente a frente, en toda la historia',
+  'title': 'título',
+  'titles': 'títulos',
   'High Scores': 'Puntuaciones récord',
   'Stat Corrections': 'Correcciones de estadísticas',
   'League Legend': 'Leyenda de la liga',

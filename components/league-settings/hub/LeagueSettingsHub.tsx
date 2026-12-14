@@ -88,6 +88,8 @@ const RivalryWeekCard = dynamic(() => import('@/components/league-settings/Rival
 const StorylineStudio = dynamic(() => import('@/components/core-app/commissioner/StorylineStudio').then((m) => m.StorylineStudio), { ssr: false })
 const JoinRequestsSlot = dynamic(() => import('./JoinRequestsSlot').then((m) => m.JoinRequestsSlot), { ssr: false })
 const HubCsvDownload = dynamic(() => import('./HubCsvDownload').then((m) => m.HubCsvDownload), { ssr: false })
+const LeagueRecords = dynamic(() => import('./LeagueRecordsRivalries').then((m) => m.LeagueRecords), { ssr: false })
+const LeagueRivalries = dynamic(() => import('./LeagueRecordsRivalries').then((m) => m.LeagueRivalries), { ssr: false })
 const CopyLeaguePanel = dynamic(() => import('@/components/league-settings/CopyLeaguePanel').then((m) => m.CopyLeaguePanel), { ssr: false })
 
 type HighScoresPayload = {
@@ -618,6 +620,9 @@ export function LeagueSettingsHub({
       ...(canUseCommissionerHub && native ? { joinRequests: <JoinRequestsSlot leagueId={leagueId} /> } : {}),
       // Any member, native or imported (the export reads the league's pool either way).
       exportCsv: <HubCsvDownload leagueId={leagueId} />,
+      // Any member, any platform: the league's all-time marks and head-to-head records. A guillotine league has
+      // no weekly opponents, so it gets neither.
+      ...(kind !== 'guillotine' ? { leagueRecords: <LeagueRecords leagueId={leagueId} />, rivalries: <LeagueRivalries leagueId={leagueId} /> } : {}),
       // Copy league: the panel decides for itself (on, AllFantasy-hosted, NFL, you have a team).
       ...(native ? { copyLeague: <CopyLeaguePanel leagueId={leagueId} mode="mine" /> } : {}),
       // My Settings' own choices (redraft's Sleeper layout, 2026-11-28; the view shows them only there).

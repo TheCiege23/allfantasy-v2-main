@@ -386,6 +386,33 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 .af-lsh-members .team { display: none; }
 @container (min-width: 700px) { .af-lsh-members .team { display: block; color: var(--lsh-muted); } .af-lsh-members .who-team { display: none; } }
 .af-lsh-records { grid-template-columns: 24px minmax(0, 1fr) 84px; }
+
+/*
+ * Record Book › League Records and Rivalries (2026-12-14, hub/LeagueRecordsRivalries). A record is a label, a
+ * manager and a when on the left, the number on the right. Names wrap rather than cut off: the name IS the record.
+ */
+.af-lsh-recbook-list { list-style: none; margin: 0; padding: 0; }
+.af-lsh-recbook { grid-template-columns: minmax(0, 1fr) auto; padding-top: 10px; padding-bottom: 10px; }
+.af-lsh-recbook-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.af-lsh-recbook-what small { font-size: 12px; line-height: 1.4; color: var(--lsh-muted); overflow-wrap: anywhere; }
+.af-lsh-recbook-what strong { font-weight: 700; overflow-wrap: anywhere; }
+.af-lsh-recbook-value { font-size: 14px; font-weight: 750; text-align: right; white-space: nowrap; }
+.af-lsh-recbook-value[data-wrap=true] { max-width: 58cqw; white-space: normal; overflow-wrap: anywhere; font-size: 13px; font-weight: 700; }
+/* A row whose value is a sentence ("2024 Wk 14 · Ana by 0.2"): on a phone the value goes under its label, or it squeezes the label into one letter a line. */
+@container (max-width: 460px) {
+  .af-lsh-recbook[data-stack=true] { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .af-lsh-recbook[data-stack=true] .af-lsh-recbook-value { max-width: none; text-align: left; }
+}
+.af-lsh-rivalry-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 12px; }
+@container (min-width: 520px) { .af-lsh-rivalry-pick { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.af-lsh-rivalry-pick label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; font-weight: 700; color: var(--lsh-muted); }
+.af-lsh-rivalry-pick select { width: 100%; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--lsh-border-strong); background: var(--lsh-raised); color: var(--lsh-text); font: inherit; font-size: 16px; font-weight: 600; }
+.af-lsh-rivalry-answer { margin: 0 0 12px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.af-lsh-rivalry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.af-lsh-rivalry-actions .af-lsh-btn { min-height: 44px; }
+/* All-Time Standings on a phone: the Titles column is hidden, so a champion's count sits under their record. */
+.af-lsh-who small.af-lsh-titles-inline { font-size: 12px; font-weight: 700; color: var(--lsh-accent-ink); }
+@container (min-width: 700px) { .af-lsh-who small.af-lsh-titles-inline { display: none; } }
 .af-lsh-order { grid-template-columns: 40px minmax(0, 1fr) auto; }
 
 /* two-up layouts */
