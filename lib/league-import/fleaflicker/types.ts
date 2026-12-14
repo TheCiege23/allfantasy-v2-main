@@ -74,6 +74,8 @@ type FleaflickerLeagueCore = {
   defaultWaiverBudget?: number | null
   rosterRequirements?: {
     rosterSize?: number
+    starterCount?: number
+    benchCount?: number
     positions?: Array<{ label?: string; group?: string; start?: number }>
   }
 }
