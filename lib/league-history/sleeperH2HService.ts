@@ -226,6 +226,11 @@ export type LeagueRecords = {
   longestWinStreak: RecordStreak | null
   longestLossStreak: RecordStreak | null
   bestSeasonAvg: { ownerId: string; season: string; avg: number; games: number } | null
+  /**
+   * The most points one manager scored in one season, over every week they scored in it (`games`
+   * is that count of weeks). Optional: a payload cached before 2026-12-14 does not have it.
+   */
+  mostSeasonPoints?: { ownerId: string; season: string; points: number; games: number } | null
 }
 export type WeeklyAwards = {
   season: string
@@ -468,13 +473,23 @@ export function aggregateH2HSeasons(
   const longestWinStreak = bestStreak('W')
   const longestLossStreak = bestStreak('L')
 
+  // Both season records need three scored weeks: one week is the highest-week record, not a season.
+  // The total is over every week the manager scored, playoffs included, exactly like the average:
+  // a season's input carries no regular-season boundary. `games` is the count, so a screen can say it.
   let bestSeasonAvg: LeagueRecords['bestSeasonAvg'] = null
+  let mostSeasonPoints: NonNullable<LeagueRecords['mostSeasonPoints']> | null = null
   for (const s of syncs) {
     for (const [ownerId, weeks] of Object.entries(s.weekly)) {
       if (weeks.length < 3) continue
-      const avg = weeks.reduce((x, w) => x + w.points, 0) / weeks.length
+      const total = weeks.reduce((x, w) => x + w.points, 0)
+      const avg = total / weeks.length
       if (bestSeasonAvg == null || avg > bestSeasonAvg.avg) {
         bestSeasonAvg = { ownerId, season: s.season, avg: Math.round(avg * 10) / 10, games: weeks.length }
+      }
+      // Hundredths: 110.1 + 120.2 + 99.9 is 330.20000000000005 in floating point. A tie keeps the earlier season.
+      const points = Math.round(total * 100) / 100
+      if (mostSeasonPoints == null || points > mostSeasonPoints.points) {
+        mostSeasonPoints = { ownerId, season: s.season, points, games: weeks.length }
       }
     }
   }
@@ -522,6 +537,7 @@ export function aggregateH2HSeasons(
       longestWinStreak,
       longestLossStreak,
       bestSeasonAvg,
+      mostSeasonPoints,
     },
     latestWeekAwards,
   }

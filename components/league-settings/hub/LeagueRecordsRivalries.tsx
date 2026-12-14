@@ -149,8 +149,10 @@ function recordText(row: LeagueRecordRow, m: Messages): { detail: string; value:
     case 'longestWinStreak':
     case 'longestLossStreak':
       return { detail: m.streakSpan(m.weekOf(row.fromSeason, row.fromWeek), m.weekOf(row.toSeason, row.toWeek), row.active), value: m.streakValue(row.length) }
+    case 'mostSeasonPoints':
+      return { detail: m.seasonWeeks(row.season, row.games), value: formatPoints(row.points) }
     case 'bestSeasonAvg':
-      return { detail: m.seasonGames(row.season, row.games), value: formatPoints(row.avg) }
+      return { detail: m.seasonWeeks(row.season, row.games), value: formatPoints(row.avg) }
   }
 }
 

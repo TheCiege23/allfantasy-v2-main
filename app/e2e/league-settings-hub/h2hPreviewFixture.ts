@@ -110,11 +110,14 @@ export function previewLeagueH2H(names: readonly string[], viewerIndex = 0): Lea
     return best
   }
   let bestSeasonAvg: LeagueH2HPayload['records']['bestSeasonAvg'] = null
+  let mostSeasonPoints: NonNullable<LeagueH2HPayload['records']['mostSeasonPoints']> | null = null
   for (const season of seasons) {
     ids.forEach((ownerId, i) => {
       const pts = games.filter((g) => g.season === season && (g.a === i || g.b === i)).map((g) => (g.a === i ? g.ap : g.bp))
       const avg = Math.round((pts.reduce((s, p) => s + p, 0) / pts.length) * 100) / 100
       if (!bestSeasonAvg || avg > bestSeasonAvg.avg) bestSeasonAvg = { ownerId, season, avg, games: pts.length }
+      const points = Math.round(pts.reduce((s, p) => s + p, 0) * 100) / 100
+      if (!mostSeasonPoints || points > mostSeasonPoints.points) mostSeasonPoints = { ownerId, season, points, games: pts.length }
     })
   }
 
@@ -135,6 +138,7 @@ export function previewLeagueH2H(names: readonly string[], viewerIndex = 0): Lea
       longestWinStreak: streak(true),
       longestLossStreak: streak(false),
       bestSeasonAvg,
+      mostSeasonPoints,
     },
     latestWeekAwards: null,
     missing: [],
