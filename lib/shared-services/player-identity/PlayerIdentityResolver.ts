@@ -141,7 +141,10 @@ export function disambiguate(
     if (teamHint && c.currentTeam) {
       score += c.currentTeam.toUpperCase() === teamHint.toUpperCase() ? 4 : 0
     }
-    // Having more vendor IDs is not evidence that two people are the same.
+    // Availability readers prefer the populated twin. The canonical resolver
+    // below requires unique evidence and never uses this ranking to join IDs.
+    if (c.sleeperId) score += 1
+    if (c.espnId) score += 1
 
     if (score > bestScore) {
       best = c
