@@ -26,6 +26,18 @@ import {
 import { ScreenGuide } from '@/components/core-app/ScreenGuide'
 import { HowItWorks } from '@/components/core-app/HowItWorks'
 
+it('keeps the league guide compact until requested and folds it on navigation', () => {
+  const { rerender } = render(<ScreenGuide compact path="/core/my-team" />)
+  const toggle = () => screen.getByRole('button', { name: /What’s this page/ })
+  expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(toggle())
+  expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
+  rerender(<ScreenGuide compact path="/core/waivers" />)
+  expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+  expect(window.localStorage.getItem('af-screen-guide-v1:waivers')).toBeNull()
+})
+
 it('can hide the entire guide permanently for one page without hiding other guides', () => {
   const { unmount } = render(<ScreenGuide />)
   fireEvent.click(screen.getByRole('checkbox', { name: 'Don’t show again' }))
