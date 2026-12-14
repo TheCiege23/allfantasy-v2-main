@@ -1,7 +1,7 @@
 /** The same sport-scoped batch path serves individual players and whole rosters. */
 import { identitySleeperColumn } from '@/lib/player-identity/identityMapSleeperColumn'
 import { prisma } from '@/lib/prisma'
-import { normalizePlayerName, normalizePositionForSport } from '@/lib/team-abbrev'
+import { getTeamInfo, normalizePlayerName, normalizePositionForSport } from '@/lib/team-abbrev'
 import { getProviderCapability } from './ProviderAdapters'
 import { defaultResolutionCache, type InMemoryResolutionCache } from './ResolutionCache'
 import type { AliasMap, CanonicalPlayer, ProviderPlayerRef, ResolutionResult } from './types'
@@ -249,7 +249,7 @@ export async function resolvePlayers(refs: ProviderPlayerRef[], options: Resolve
         const eligible = named.filter(r =>
           (!ref.birthDateHint || r.dob?.slice(0, 10) === ref.birthDateHint) &&
           (!ref.positionHint || !r.position || normalizePositionForSport(sport, r.position) === normalizePositionForSport(sport, ref.positionHint)) &&
-          (!ref.teamHint || !r.currentTeam || ref.teamHint.toUpperCase() === r.currentTeam.toUpperCase()))
+          (!ref.teamHint || !r.currentTeam || sameClub(sport, ref.teamHint, r.currentTeam)))
         if (eligible.length === 1) {
           match(toCanonicalPlayer(eligible[0]), 'player_identity_map_name_match', 'normalizedName', named.length)
         } else if (!named.length && alias && candidates.some(r => r.id === alias)) {
@@ -263,4 +263,11 @@ export async function resolvePlayers(refs: ProviderPlayerRef[], options: Resolve
     }
   }
   return results
+}
+
+function sameClub(sport: string, hint: string, current: string): boolean {
+  if (hint.toUpperCase() === current.toUpperCase()) return true
+  if (sport !== 'NFL' || !/^[a-z]{2,3}$/i.test(hint) || !/^[a-z]{2,3}$/i.test(current)) return false
+  const club = getTeamInfo(hint)?.canonical
+  return !!club && club === getTeamInfo(current)?.canonical
 }

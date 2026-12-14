@@ -295,11 +295,15 @@ export async function advanceWeek(leagueId: string): Promise<void> {
   await ensureSystemWeeklyChallenge(leagueId, next).catch(() => {})
 }
 
-export async function syncWeeklyScores(leagueId: string, week: number): Promise<void> {
+export async function syncWeeklyScores(leagueId: string, week: number): Promise<'ready' | 'pending' | 'skipped'> {
   // A paused season is frozen: no rescoring, no immunity changes, and the
   // pause marker in lastError stays put until the commissioner resumes.
-  const game = await prisma.survivorGameState.findUnique({ where: { leagueId }, select: { pausedSnapshot: true } })
-  if (game?.pausedSnapshot != null) return
+  const game = await prisma.survivorGameState.findUnique({
+    where: { leagueId },
+    select: { pausedSnapshot: true, currentWeek: true, weekScoringFinalAt: true, activeCouncilId: true },
+  })
+  if (!game || game.pausedSnapshot != null || game.weekScoringFinalAt || game.activeCouncilId ||
+      (game.currentWeek > 0 && game.currentWeek !== week)) return 'skipped'
   // No lineup-lock hook exists in Survivor; the first score sync after the lock takes the
   // necklace off (each row carries the lock instant it expires at).
   await clearExpiredTribeImmunity(leagueId)
@@ -307,7 +311,7 @@ export async function syncWeeklyScores(leagueId: string, week: number): Promise<
     where: { leagueId },
     orderBy: { createdAt: 'desc' },
   })
-  if (!season) return
+  if (!season) return 'skipped'
 
   const players = await prisma.survivorPlayer.findMany({
     where: { leagueId, playerState: 'active' },
@@ -352,6 +356,12 @@ export async function syncWeeklyScores(leagueId: string, week: number): Promise<
   // an exiled manager must never win tribe or individual immunity.
   const activeUserIds = players.map(player => player.userId)
   const scores = await prisma.survivorWeeklyScore.findMany({ where: { leagueId, week, userId: { in: activeUserIds } } })
+  // Pending scores may be displayed, but cannot grant immunity. In particular
+  // an empty slate used to elect the lexicographically first tribe every tick.
+  const finalUsers = new Set(scores.filter(s => s.isFinalized).map(s => s.userId))
+  const linked = new Set(players.map(p => p.redraftRosterId).filter(Boolean))
+  const ready = players.length > 0 && linked.size === players.length &&
+    players.every(p => finalUsers.has(p.userId))
   const byTribe = new Map<string, number>()
   for (const s of scores) {
     if (!s.tribeId || !s.countedTowardTribeTotal) continue
@@ -385,12 +395,13 @@ export async function syncWeeklyScores(leagueId: string, week: number): Promise<
   await prisma.survivorGameState.update({
     where: { leagueId },
     data: {
-      immuneTribeId: postMerge ? null : bestTribe,
-      immunePlayerId: postMerge ? bestPlayer : null,
+      immuneTribeId: ready && !postMerge ? bestTribe : null,
+      immunePlayerId: ready && postMerge ? bestPlayer : null,
       lastAutomationRun: new Date(),
       lastError: null,
     },
   })
+  return ready ? 'ready' : 'pending'
 }
 
 export async function allScoresFinalizedForWeek(leagueId: string, week: number): Promise<boolean> {
@@ -401,7 +412,7 @@ export async function allScoresFinalizedForWeek(leagueId: string, week: number):
     select: { redraftRosterId: true },
   })
   const rosterIds = [...new Set(players.map((p) => p.redraftRosterId).filter(Boolean))] as string[]
-  if (rosterIds.length === 0) return false
+  if (rosterIds.length === 0 || rosterIds.length !== players.length) return false
   for (const rid of rosterIds) {
     const { allFinalized } = await sumRedraftStartersFantasy(rid, week, season)
     if (!allFinalized) return false
