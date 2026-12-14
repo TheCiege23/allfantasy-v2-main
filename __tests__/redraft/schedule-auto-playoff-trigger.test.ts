@@ -27,6 +27,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const {
   findFirstRedraftSeason,
+  findCurrentSlots,
   updateRedraftSeason,
   findManyLeagueTeam,
   resolveCanonicalLeagueRules,
@@ -37,6 +38,7 @@ const {
   planCanonicalScheduleWeekTransition,
 } = vi.hoisted(() => ({
   findFirstRedraftSeason: vi.fn(),
+  findCurrentSlots: vi.fn(),
   updateRedraftSeason: vi.fn(),
   findManyLeagueTeam: vi.fn(),
   resolveCanonicalLeagueRules: vi.fn(),
@@ -51,6 +53,7 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     redraftSeason: { findFirst: findFirstRedraftSeason, update: updateRedraftSeason },
     leagueTeam: { findMany: findManyLeagueTeam },
+    redraftRosterPlayer: { findMany: findCurrentSlots },
   },
 }))
 vi.mock('@/lib/league-runtime', () => ({ resolveCanonicalLeagueRules }))
@@ -102,6 +105,28 @@ function mockState(status: string) {
 }
 
 describe('advanceNflRedraftScheduleWeek — auto playoff bracket trigger', () => {
+  it('does not bypass the roster hold if a league roster read fails', async () => {
+    mockState('active')
+    resolveNflRedraftRosterRuntime.mockRejectedValueOnce(new Error('unavailable'))
+    expect(await advanceNflRedraftScheduleWeek({ seasonId: 'season-1', action: 'advance_week' }))
+      .toMatchObject({ ok: false, code: 'ROSTER_NOT_READY' })
+    expect(updateRedraftSeason).not.toHaveBeenCalled()
+  })
+
+  it('reports a roster mismatch without advancing or choosing starters', async () => {
+    mockState('active')
+    resolveNflRedraftRosterRuntime.mockResolvedValue({ ok: true, coverage: { teamsWithPlayers: 0, teams: 4 } })
+    planCanonicalScheduleWeekTransition.mockReturnValue({ ok: false, code: 'ROSTER_NOT_READY', message: 'Hold' })
+    findCurrentSlots.mockResolvedValue(Array.from({ length: 60 }, (_, i) => ({ rosterId: String(i % 4), slotType: 'bench' })))
+    const attempt = () => advanceNflRedraftScheduleWeek({ seasonId: 'season-1', action: 'advance_week' })
+    expect(await attempt()).toMatchObject({ ok: false, code: 'ROSTER_NOT_READY',
+      message: expect.stringContaining('0 of 4 teams. Redraft has 60 current players across 4 rosters, 60 benched.') })
+    expect(findCurrentSlots.mock.calls[0][0].where).toEqual({ roster: { seasonId: 'season-1' }, droppedAt: null })
+    findCurrentSlots.mockRejectedValueOnce(new Error('unavailable'))
+    expect(await attempt()).toMatchObject({ ok: false, code: 'ROSTER_NOT_READY' })
+    expect(updateRedraftSeason).not.toHaveBeenCalled()
+  })
+
   it('generates the bracket exactly on the transition into regular_season_complete', async () => {
     mockState('active')
     planCanonicalScheduleWeekTransition.mockReturnValue({
