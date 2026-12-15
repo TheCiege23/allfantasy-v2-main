@@ -1288,7 +1288,7 @@ export async function getCommissionerHub(input: {
       season: league.season ?? null,
       native,
       ...(platform === 'sleeper' && sport.toUpperCase() === 'NFL' && league.isDynasty
-        ? { sleeperDraftId: league.platformLeagueId } : {}),
+        ? { sleeperDraftId: leagueId } : {}),
       waiverBudget: {
         value: waiverBudgetOnFile({ platform: league.platform, waiverBudget: league.waiverBudget, settings: league.settings }),
         settableHere: importCarriesNoWaiverBudget(league.platform),

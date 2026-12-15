@@ -14,7 +14,7 @@ type User = {
   user_id: string
   display_name: string
   avatar?: string
-  metadata?: { avatar?: string; team_name?: string }
+  metadata?: { avatar?: string; team_name?: string | null }
 }
 type League = {
   avatar?: string; league_id?: string; previous_league_id?: string; draft_id?: string
@@ -136,50 +136,14 @@ export function sleeperBoard({ league, rosters, users, games, history, trades }:
 
 export type SleeperBoard = ReturnType<typeof sleeperBoard>
 
-// Historical reads are optional. Only a completed rookie draft supplies original slots.
-const cache = new Map<string, History>()
-async function readHistory(id: string, league: League): Promise<History> {
-  const cached = cache.get(id)
-  if (cached) return cached
-  const read = async (path: string) => {
-    const res = await fetch('https://api.sleeper.app/v1/' + path, { signal: AbortSignal.timeout(7000) })
-    if (!res.ok) throw new Error('Sleeper history unavailable')
-    return res.json()
-  }
-  const prev = league.previous_league_id
-  const draftId = league.draft_id
-  const [rosters, draft] = await Promise.all([
-    prev && /^\d+$/.test(prev) ? read('league/' + prev + '/rosters').catch(() => null) : null,
-    draftId && /^\d+$/.test(draftId) ? read('draft/' + draftId).catch(() => null) : null,
-  ])
-  const history: History = {}
-  if (Array.isArray(rosters) && rosters.length && rosters.every(r => r?.settings && r.league_id === prev))
-    history.rosters = rosters
-  if (draft?.status === 'complete' && draft.league_id === id && draft.season === league.season &&
-      draft.settings?.player_type === 1 && draft.slot_to_roster_id)
-    history.slots = draft.slot_to_roster_id
-  if (history.rosters && history.slots) cache.set(id, history)
-  return history
+export async function fetchSleeperBoard(id: string): Promise<SleeperBoard> {
+  const response = await fetch('/api/commissioner/leagues/' + encodeURIComponent(id) + '/rookie-draft-order/sleeper',
+    { cache: 'no-store', signal: AbortSignal.timeout(25000) })
+  const result = await response.json()
+  if (!response.ok) throw new Error(result.error || 'Sleeper unavailable.')
+  return result
 }
 
-export async function fetchSleeperBoard(id: string) {
-  if (!/^\d+$/.test(id)) throw new Error('Missing Sleeper league ID.')
-  const [league, rosters, users, games, trades] = await Promise.all(
-    ['', '/rosters', '/users', '/winners_bracket','/traded_picks'].map(async path => {
-      try {
-      const response = await fetch('https://api.sleeper.app/v1/league/' + id + path,
-        { cache: 'no-store', signal: AbortSignal.timeout(12000) })
-      if (!response.ok) throw new Error('Sleeper unavailable.')
-      return await response.json()
-      } catch (e) {
-        if (path === '/traded_picks') return null
-        throw e
-      }
-    }),
-  )
-  if (!league || !rosters || !users) throw new Error('Sleeper league unavailable.')
-  return sleeperBoard({ league, rosters, users, games, trades: Array.isArray(trades) ? trades : null, history: await readHistory(id, league) })
-}
 export type TeamRow = SleeperBoard['rows'][number]
 export const signed = (n: number, digits = 2) => (n > 0 ? '+' : '') + n.toFixed(digits)
 export const direction = (m: number | null) => m == null ? '—' : !m ? 'Same' :
