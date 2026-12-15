@@ -2670,7 +2670,7 @@
   height: 50px;
   border-radius: 14px;
   flex: none;
-  font: italic 900 25px/1 Arial, sans-serif;
+  font: italic 900 25px/1 Archivo, sans-serif;
   letter-spacing: -.06em;
   background: color-mix(in srgb, var(--mark) 17%, #07132c);
   color: color-mix(in srgb, var(--mark) 76%, white);
@@ -2936,18 +2936,35 @@
 .af-im .af-continue { min-height: 46px; justify-content: center; }
 
 /* Import entry and progress */
-.af-im-workspace:has(.af-im-flow[data-screen=pick]:not([hidden])){
- background:radial-gradient(ellipse at 73% 18%,#12346080,transparent 46%),linear-gradient(150deg,#071630,#06101f 70%);color:#f5f9ff;
- --text:#f5f9ff;--text2:#c3d1e4;--muted:#9fb3ce;--accent:#54ddff;--line:#ffffff20;--line2:#ffffff2a;--accent-ink:#04172a}
+/* LandingV4 field palette and play diagram, scoped through progress and receipts. */
+.af-core.af-im.af-im-workspace {
+  --text:#f4f9fc; --text2:#c9d9ea; --muted:#adc2d8; --surface:#0b2034; --surface2:#122b41;
+  --bg:#06111e; --line:#28445c; --line2:#35546c; --accent:#65e4fa; --accent-ink:#06111e;
+  color-scheme:dark; color:var(--text); font-family:Archivo,system-ui,sans-serif;
+  background:radial-gradient(ellipse 64% 670px at 79% 340px,#0c3953 0%,transparent 70%),var(--bg);
+  position:relative; isolation:isolate;
+}
+.af-im-workspace::before {
+  content:""; position:absolute; inset:0 0 auto 15%; height:min(640px,100%); pointer-events:none; z-index:-1;
+  background:url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%201100%20700%22%20fill%3D%22none%22%3E%3Cg%20stroke%3D%22%236dccff%22%20opacity%3D%22.13%22%20transform%3D%22translate(0%2030)%20rotate(-17%20680%20400)%22%3E%3Cpath%20d%3D%22M-200%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M-97%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M6%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M109%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M212%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M315%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M418%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M521%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M624%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M727%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M830%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M933%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M1036%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M1139%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M1242%20-220v1250%22%2F%3E%3Cpath%20stroke-dasharray%3D%222%2018.6%22%20stroke-width%3D%2215%22%20d%3D%22M-200%20178H1400M-200%20570H1400%22%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%22M90%20675%20Q350%20635%20473%20480%20T880%20107L965%2074%22%20stroke%3D%22%2358d9fc%22%20stroke-dasharray%3D%225%2012%22%20stroke-width%3D%222%22%20opacity%3D%22.32%22%2F%3E%3Cpath%20d%3D%22M941%2064l24%2010-12%2024%22%20stroke%3D%22%2358d9fc%22%20opacity%3D%22.65%22%20stroke-width%3D%223%22%2F%3E%3Ccircle%20cx%3D%22473%22%20cy%3D%22480%22%20r%3D%2211%22%20stroke%3D%22%2381e5ff%22%20stroke-width%3D%223%22%20opacity%3D%22.5%22%2F%3E%3Cpath%20stroke%3D%22%237edffc%22%20stroke-width%3D%223%22%20opacity%3D%22.5%22%20d%3D%22M875%20618l20%2020m0-20-20%2020M381%20368l20%2020m0-20-20%2020%22%2F%3E%3C%2Fsvg%3E') right top/cover no-repeat;
+  mask-image:linear-gradient(215deg,#0009,transparent 58%);
+}
+.af-im-workspace :is(button,select,input,textarea) { font-family:inherit; }
+.af-im-workspace :is(button,a,summary,input,select):focus-visible { outline:3px solid #70ebff; outline-offset:3px; }
+.af-im-workspace .af-im-flow :is(.af-btn,.af-im-league-btn,.af-im-bulk-btn) { border-radius:99px; }
 .af-im-workspace .af-im-flow[data-screen=pick]{display:flex;flex-direction:column;align-items:center;gap:24px}
 .af-im-workspace .af-im-flow[hidden]{display:none!important}
 .af-im-workspace .af-im-flow[data-screen=pick]>.af-im-head,
 .af-im-workspace .af-im-flow[data-screen=pick]>.af-im-card--connect{width:100%;max-width:1020px}
 .af-im-workspace .af-im-flow[data-screen=pick] .af-im-ask{display:flex;align-items:center;justify-content:space-between;text-align:left;padding:6px 0}
 .af-im-workspace .af-im-ask .af-im-intro{flex:1;min-width:0}
-.af-im-workspace .af-im-intro .af-im-title{font:900 clamp(42px,5.6vw,74px)/.99 'Segoe UI',system-ui,sans-serif;letter-spacing:-.063em;margin:15px 0 18px;max-width:13ch;text-wrap:balance}
-.af-im-title .af-flourish{display:inline-block;color:#64e4ff;transform:skew(-9deg);position:relative}
-.af-flourish:after{content:'';position:absolute;left:1%;right:6%;bottom:-.16em;height:.15em;background:#39cdff;clip-path:polygon(0 70%,22% 28%,61% 8%,100% 39%,70% 43%,18% 87%,5% 100%,12% 72%);transform:rotate(-3deg)}
+.af-im-workspace .af-im-intro .af-im-title{font:400 clamp(42px,5.6vw,74px)/1.14 Anton,Impact,Archivo,sans-serif;letter-spacing:0;text-transform:uppercase;margin:15px 0 23px;max-width:18ch;text-wrap:balance}
+.af-im-workspace :is(.af-im-title,.af-im-found-title) .af-flourish {
+  display:inline-block; color:#64e6ff; font:400 1.14em/1.13 'Sedgwick Ave Display',Archivo,sans-serif;
+  text-transform:none; letter-spacing:0; transform:rotate(-4deg) skewX(-3deg); text-shadow:0 4px #0b4263;
+}
+.af-im-workspace .af-im-intro .af-im-title .af-flourish { display:block; width:fit-content; font-size:1.36em; }
+.af-im-workspace .af-im-title .af-flourish::after { content:none; }
 .af-im-workspace .af-im-ask .af-im-sub{color:#b6c8de;line-height:1.5;font-size:16px;margin:0}
 .af-im-workspace .af-im-ask .af-im-network{display:grid;place-items:center;flex:0 0 48%;position:relative;background:url('/brand/import-network.svg') center/contain no-repeat;aspect-ratio:408/184;mask-image:none;isolation:isolate}
 .af-im-network:before,.af-im-network:after{content:'';position:absolute;width:26%;aspect-ratio:1;border:1px solid #65eaff77;border-radius:50%;z-index:-1}
@@ -2964,7 +2981,7 @@
 .af-im-workspace .af-im-flow .af-im-pick .af-im-pick-row{display:flex;align-items:center;flex-direction:row;min-width:0;text-align:left;gap:16px;padding:16px 6px;min-height:86px;border:0;border-bottom:1px solid #bfd7ff25;border-radius:0;background:none;box-shadow:none;font:inherit;color:var(--text);cursor:pointer}
 .af-im-workspace .af-im-flow .af-im-pick-row[data-available=true]:is(:hover,:focus-visible){background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--mark) 11%,transparent),transparent);color:var(--accent)}
 .af-im-workspace .af-im-flow .af-im-pick-row[data-available=false]{color:var(--muted);cursor:default}
-.af-im-workspace .af-im-pick .af-im-mark.af-platform{border-radius:50%;width:48px;height:48px;display:grid;place-items:center;background:color-mix(in srgb,var(--mark) 15%,#071427);color:color-mix(in srgb,var(--mark) 74%,white);font:bold italic 19px Arial;flex:none}
+.af-im-workspace .af-im-pick .af-im-mark.af-platform{border-radius:50%;width:48px;height:48px;display:grid;place-items:center;background:color-mix(in srgb,var(--mark) 15%,#071427);color:color-mix(in srgb,var(--mark) 74%,white);font:bold italic 19px Archivo;flex:none}
 .af-im-workspace .af-im-pick-row .af-im-provider-text{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
 .af-im-workspace .af-im-pick-row .af-im-provider-label{font-size:19px;font-weight:700}
 .af-im-workspace .af-im-pick-row .af-im-soon{font-size:14px;color:var(--muted)}
@@ -2974,7 +2991,7 @@
 .af-im-summary small{display:block;margin-top:4px;color:var(--muted);font-size:13px}
 .af-im-summary>span:last-child{margin-left:auto;color:var(--accent);font-size:14px;font-weight:650}
 .af-im-summary:hover>span:last-child{text-decoration:underline}
-.af-im-dial{display:inline-grid;place-items:center;position:relative;flex:none;width:48px;height:48px;border-radius:50%;background:conic-gradient(#51e4bb var(--done),#314360 0);color:white;font:bold 12px 'Segoe UI',sans-serif}
+.af-im-dial{display:inline-grid;place-items:center;position:relative;flex:none;width:48px;height:48px;border-radius:50%;background:conic-gradient(#51e4bb var(--done),#314360 0);color:white;font:bold 12px Archivo,sans-serif}
 .af-im-dial:before{content:'';position:absolute;inset:4px;background:#0a1931;border-radius:50%}
 .af-im-dial span{z-index:1}
 .af-im-workspace .af-batch-meter>div:first-child{display:flex;align-items:center;justify-content:space-between}
@@ -2986,7 +3003,7 @@
 .af-im-workspace .af-im-flow .af-im-pick{grid-template-columns:minmax(0,1fr)}
 .af-im-workspace .af-im-flow .af-im-pick .af-im-pick-row{min-height:72px;padding:12px 2px;gap:13px}
 .af-im-workspace .af-im-pick .af-im-mark.af-platform{width:42px;height:42px}
-.af-im-workspace .af-im-intro .af-im-title{font-size:clamp(35px,9.5vw,48px);margin:10px 0 15px}
+.af-im-workspace .af-im-intro .af-im-title{font-size:clamp(35px,9.5vw,48px);margin:10px 0 30px}
 .af-im-workspace .af-im-ask .af-im-sub{font-size:14px}
 .af-im-workspace .af-im-summary{gap:10px;padding:13px 0}
 .af-im-summary>span:last-child{max-width:30%;text-align:right}
@@ -3029,3 +3046,90 @@
 .af-im-workspace .af-season-lookup { width: 100%; max-width: 720px; margin: 0 auto; }
 .af-season-lookup > span { margin-right: auto; overflow-wrap: anywhere; }
 .af-season-picker select { color: var(--text); background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; padding: 8px; min-height: 44px; }
+
+/* Match account lookup and league review to the platform picker. */
+
+.af-im-workspace .af-im-flow[data-screen=field] > :is(.af-im-card--connect,.af-im-card--leagues,.af-im-card--preview,.af-im-review-nav,.af-account-bar) {
+  width: 100%; max-width: 880px; margin-inline: auto; min-width: 0;
+}
+.af-im-workspace .af-im-flow[data-screen=field] > :is(.af-im-card--connect,.af-im-card--leagues,.af-im-card--preview) {
+  background: transparent; border: none; padding: 0; box-shadow: none; gap: 18px;
+}
+.af-im-workspace .af-im-flow .af-im-ask--field {
+  position: relative; padding: 26px 0; border-block: 1px solid var(--line2);
+  background: url('/brand/import-network.svg') right center / 29% auto no-repeat;
+  padding-right: 31%; text-align: left; gap: 12px 20px;
+}
+.af-im-workspace .af-im-ask--field .af-im-title,
+.af-im-workspace .af-im-flow .af-im-found-title,
+.af-im-workspace .af-receipt header h2,
+.af-im-workspace .af-im-card--preview .af-im-preview-name {
+  font: 400 clamp(30px,4vw,48px)/1.14 Anton,Impact,Archivo,sans-serif;
+  letter-spacing: 0; text-transform: uppercase; text-align: left; margin: 0; overflow-wrap: anywhere; white-space: normal;
+}
+.af-im-workspace .af-im-ask--field .af-im-sub { font-size: 16px; line-height: 1.5; color: var(--text2); margin: 0; }
+.af-im-workspace :is(.af-im-ask--field,.af-account-bar) .af-im-mark {
+  width: 52px; height: 52px; display: grid; place-items: center; flex: none; border-radius: 50%;
+  font: italic 800 20px Archivo,sans-serif; background: var(--surface2); color: var(--accent); align-self: start;
+}
+.af-im-workspace .af-im-flow[data-platform-choice=sleeper] .af-im-field-block {
+  display: grid; grid-template-columns: auto minmax(0,1fr); gap: 16px; align-items: end;
+}
+.af-im-workspace .af-im-flow[data-platform-choice=sleeper] .af-im-field-block > * { grid-column: 1 / -1; }
+.af-im-workspace .af-im-flow[data-platform-choice=sleeper] .af-im-field-block > .af-season-picker {
+  grid-area: 1 / 1; display: grid; gap: 8px; font-weight: 600;
+}
+.af-im-workspace .af-im-flow[data-platform-choice=sleeper] .af-im-field-block > label.af-im-field { grid-area: 1 / 2; min-width: 0; }
+.af-im-workspace .af-lookup-trust { display: flex; align-items: center; gap: 8px; color: #68e6c6; font-size: 14px; }
+.af-im-workspace .af-season-picker select { min-height: 54px; padding-inline: 14px; font-size: 16px; }
+.af-im-workspace .af-im-flow .af-im-field-row input, .af-im-workspace .af-im-list-search input {
+  border-radius: 12px; border: 1px solid var(--line2); color: var(--text); background: var(--surface); min-width: 0;
+}
+.af-im-workspace .af-account-bar { display: flex; align-items: center; gap: 14px; padding: 16px 0; border-block: 1px solid var(--line2); }
+.af-account-bar div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.af-account-bar small { color: var(--muted); font-size: 13px; display: block; margin-bottom: 4px; }
+.af-im-workspace .af-account-bar .af-im-mark { width: 44px; height: 44px; }
+.af-im-workspace .af-im-result-head { align-items: center; gap: 16px; flex-wrap: wrap; }
+.af-im-workspace .af-im-flow .af-im-found-sub { color: var(--text2); font-size: 15px; margin-top: 8px; }
+.af-im-workspace .af-im-list-search { max-width: none; margin: 0; }
+.af-im-workspace .af-im-list-search input { padding: 14px 16px; width: 100%; font-size: 16px; }
+.af-filter-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.af-im-workspace .af-filter-tools .af-review-filters { display: contents; }
+.af-im-workspace .af-filter-tools :is(select,button) {
+  border: 1px solid var(--line2); border-radius: 10px; padding: 10px; min-height: 44px; min-width: 0;
+  font: 600 14px Archivo,system-ui,sans-serif; color: var(--text); background: var(--surface); flex: 1 1 130px;
+}
+.af-im-workspace .af-filter-tools button { color: var(--accent); }
+.af-filter-tools button[aria-pressed=true] { outline: 2px solid var(--accent); }
+.af-im-workspace .af-im-card--leagues .af-im-league-list { display: grid; grid-template-columns: minmax(0,1fr); gap: 0; }
+.af-im-workspace .af-im-card--leagues .af-im-league {
+  border: none; border-top: 1px solid var(--line); background: transparent; border-radius: 0; padding: 14px 8px; gap: 14px;
+}
+.af-im-workspace .af-im-card--leagues .af-im-league[data-picked=true] { background: #38cfff0f; }
+.af-im-workspace .af-im-card--leagues .af-im-league-name { font-size: 18px; }
+.af-im-workspace .af-im-card--leagues .af-im-league-meta { font-size: 14px; line-height: 1.55; }
+.af-im-workspace .af-im-card--leagues .af-im-league-btn { color: var(--accent); background: #43cfff12; border-color: #54ddff42; }
+.af-im-workspace .af-im-card--leagues .af-im-bulk { background: var(--surface); border: 1px solid var(--line2); padding: 15px; border-radius: 15px; }
+.af-im-workspace .af-import-rosters > summary { cursor: pointer; display: list-item; padding: 14px 0; }
+.af-im-workspace .af-ir-facts { background: var(--surface2); border-radius: 14px; padding: 16px; }
+.af-im-workspace .af-im-card--preview .af-im-actions { flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .af-im-workspace .af-im-flow .af-im-ask--field { padding: 18px 0; background: none; gap: 10px; }
+  .af-im-workspace .af-im-flow .af-im-ask--field .af-im-sub { grid-column: 1 / -1; font-size: 15px; }
+  .af-im-workspace .af-im-ask--field .af-im-mark { grid-row: 1; width: 40px; height: 40px; }
+  .af-im-workspace .af-im-flow[data-platform-choice=sleeper] .af-im-field-block { display: flex; flex-direction: column; align-items: stretch; }
+  .af-im-workspace .af-im-flow[data-platform-choice=sleeper] .af-im-field-block > .af-season-picker { display: flex; justify-content: space-between; order: -1; }
+  .af-im-workspace .af-lookup-trust { order: 1; }
+  .af-im-workspace .af-account-bar { flex-wrap: wrap; gap: 10px; }
+  .af-im-workspace .af-account-bar button { width: 100%; }
+  .af-im-workspace .af-im-card--leagues .af-im-league { padding: 12px 0; gap: 8px; }
+  .af-im-workspace .af-im-card--leagues .af-im-league-name { font-size: 16px; }
+  .af-im-workspace .af-im-card--leagues .af-im-league-meta { font-size: 13px; }
+  .af-im-workspace .af-im-card--leagues .af-im-league-btn { padding-inline: 10px; font-size: 13px; }
+  .af-im-workspace .af-filter-tools :is(select,button) { flex-basis: 44%; font-size: 13px; }
+}
+
+.af-im-workspace .af-im-flow :is(.af-label,.af-im-kicker,.af-im-league-meta,.af-im-field-row input,.af-im-list-search input) {
+  font-family: Archivo,system-ui,sans-serif;
+}
+.af-im-workspace .af-im-flow .af-label { color:var(--muted); font-weight:700; }

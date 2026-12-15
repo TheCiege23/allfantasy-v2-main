@@ -173,6 +173,8 @@ export type SeasonHistoryRow = {
 }
 
 export type StandingsUnavailable = {
+  /** Provider totals only. Never use these to manufacture weekly results or playoff seeds. */
+  sleeperRecords?: Array<Pick<SeasonHistoryRow, 'season' | 'teamKey' | 'name' | 'isYou' | 'wins' | 'losses' | 'ties' | 'pointsFor'>>
   available: false
   reason: string
   leagueName: string
@@ -403,12 +405,25 @@ export async function getLeagueStandings(
   // Started above under the same `platformLeagueId` condition this point has just passed, so never null here.
   const [weekStats, leagueTeams, mine] = (await boardReads)!
 
+  function importedRecords() {
+    const season = league?.season
+    if (!season || league?.platform?.toLowerCase() !== 'sleeper' ||
+        !leagueTeams.some(t => t.wins || t.losses || t.ties || t.pointsFor)) return {}
+    const claimed = new Set(mine.map(t => t.externalId))
+    const sleeperRecords = leagueTeams.filter(t => t.externalId).map(t => ({
+      season, teamKey: t.externalId, name: t.teamName?.trim() || t.ownerName?.trim() || null,
+      isYou: claimed.has(t.externalId), wins: t.wins, losses: t.losses, ties: t.ties, pointsFor: t.pointsFor,
+    })).sort((a, b) => b.wins - a.wins || b.pointsFor - a.pointsFor || a.teamKey.localeCompare(b.teamKey))
+    return { sleeperRecords }
+  }
+
   if (weekStats.length === 0) {
     timer.done({ platform: String(league.platform ?? ''), available: false })
     return {
       available: false,
       leagueName,
       history,
+      ...importedRecords(),
       reason:
         'no weekly results have been synced for this league yet — the board is built from scored weeks, and there are none on file',
     }
@@ -435,6 +450,7 @@ export async function getLeagueStandings(
       available: false,
       leagueName,
       history,
+      ...(season === league.season ? importedRecords() : {}),
       reason: `nothing has been scored in ${season} yet. The full schedule is already on file, so there are rows for every week — but ranking them would order twelve teams that have all scored nothing.`,
     }
   }

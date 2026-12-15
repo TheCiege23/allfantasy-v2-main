@@ -222,12 +222,11 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
       {review.changes ? <ChangesSection changes={review.changes} /> : null}
 
       {/* ── Teams ───────────────────────────────────────────────────────────────────────── */}
-      <section className="af-ir-section" aria-labelledby="af-ir-teams">
-        <h3 id="af-ir-teams" className="af-ir-h3">
-          Teams <span className="af-ir-count">{review.teams.length}</span>
-        </h3>
+      <details className="af-ir-section af-import-rosters" open={!props.embedded || review.teams.some(t => t.ownerMissing || t.rosterFetchFailed)}>
+        <summary className="af-ir-h3">Teams <span className="af-ir-count">{review.teams.length}</span></summary>
         <ul className="af-ir-teams">
           {review.teams.map((t) => {
+            const reserves = t.players.filter(p => p.slot === 'ir' || p.slot === 'taxi').length
             const open = openTeams[t.teamId] === true
             return (
               <li key={t.teamId} className="af-ir-team" data-testid={`import-review-team-${t.teamId}`}>
@@ -260,7 +259,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
                     aria-expanded={open}
                     onClick={() => setOpenTeams((p) => ({ ...p, [t.teamId]: !open }))}
                   >
-                    {t.rosterFetchFailed ? 'Roster not read' : `${t.rosterCount} players`} {open ? '▴' : '▾'}
+                    {t.rosterFetchFailed ? 'Roster not read' : `${t.rosterCount} players${reserves ? ` · ${t.rosterCount - reserves} active` : ''}`} {open ? '▴' : '▾'}
                   </button>
                 </div>
                 {open ? <RosterTable team={t} /> : null}
@@ -268,7 +267,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
             )
           })}
         </ul>
-      </section>
+      </details>
 
       <div className="af-ir-grid">
         <SettingsSection title="Scoring" rows={review.scoring} />

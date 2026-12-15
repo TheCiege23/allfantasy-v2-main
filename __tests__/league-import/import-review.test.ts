@@ -159,7 +159,8 @@ describe('buildImportReview — warnings', () => {
     const r = buildImportReview({ platform: 'sleeper', preview: p, playerMatches: { ...allMatched, x1: true, x2: true } })
     const over = r.warnings.find((w) => w.code === 'roster_size_mismatch' && w.severity === 'warning')
     expect(over).toMatchObject({ teamId: '1', count: 2 })
-    expect(over?.title).toContain('the league allows 2')
+    expect(over?.title).toContain('4 active players; the league allows 2')
+    expect(over?.detail).toContain('IR and taxi')
   })
 
   it('treats short rosters after a draft as information, not an error', () => {

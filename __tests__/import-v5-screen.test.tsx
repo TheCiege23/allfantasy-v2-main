@@ -82,6 +82,8 @@ describe('Select all / Clear', () => {
     discoverProviderLeagues.mockResolvedValue({ ok: true, data: { leagues: LEAGUES, accountLabel: 'me' } })
     render(<ImportV4 defaultProvider="sleeper" />)
     await screen.findByText('Dynasty Dragons')
+    expect(screen.getByText('0 of 3 selected')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Select all new leagues' }))
     expect(screen.getByText('2 of 3 selected')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
@@ -94,6 +96,22 @@ describe('Select all / Clear', () => {
       (screen.getByLabelText('Include Removed One in the import') as HTMLInputElement).checked,
     ).toBe(false)
   })
+})
+
+it('filters by size and previews only the chosen Sleeper league before any write', async () => {
+  discoverProviderLeagues.mockResolvedValue({ ok: true, data: { leagues: [...LEAGUES, {
+    sourceId: 'big', season: '2025', totalTeams: 14, name: 'Fourteen',
+  }] } })
+  fetchImportPreview.mockReturnValue(new Promise(() => {}))
+  render(<ImportV4 defaultProvider="sleeper" />)
+  fireEvent.change(await screen.findByLabelText('Team count'), { target: { value: '14' } })
+  expect(screen.queryByText('Dynasty Dragons')).toBeNull()
+  fireEvent.click(screen.getByLabelText('Include Fourteen in the import'))
+  fireEvent.click(screen.getByRole('button', { name: 'Review league' }))
+  expect(fetchImportPreview.mock.calls[0][1]).toBe('big')
+  expect(screen.getByText(/Fourteen · 2025 · 14 teams/)).toBeTruthy()
+  expect(screen.queryByText(/Dynasty Dragons/)).toBeNull()
+  expect(submitImportCreation).not.toHaveBeenCalled()
 })
 
 describe('the connect guide', () => {
@@ -238,6 +256,7 @@ describe('returning managers', () => {
     submitImportCreation.mockResolvedValueOnce({ ok: false, status: 500, error: 'Timed out' })
       .mockReturnValueOnce(pending)
     render(<ImportV4 defaultProvider="sleeper" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all new leagues' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Import 2 leagues' }))
     expect(await screen.findByTestId('import-live')).toBeTruthy()
     await waitFor(() => expect(submitImportCreation).toHaveBeenCalledTimes(2))
@@ -256,6 +275,7 @@ describe('returning managers', () => {
       .mockResolvedValueOnce({ ok: false, status: 500, error: 'Timed out' })
       .mockResolvedValueOnce({ ok: true })
     render(<ImportV4 defaultProvider="sleeper" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all new leagues' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Import 2 leagues' }))
     expect(await screen.findByText('Timed out')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))

@@ -250,3 +250,16 @@ describe('getLeagueStandings — weekly snapshots', () => {
     expect(result.board.teams.find((t) => t.rosterId === '2')).toMatchObject({ division: { name: 'North' }, divisionRank: 2 })
   })
 })
+
+it('shows imported Sleeper totals without inventing week results or ranking unplayed teams', async () => {
+  db.rows = []
+  db.teams = Array.from({ length: 14 }, (_, i) => team(String(i + 1), i, 14 - i))
+  const result = await getLeagueStandings(LEAGUE, USER, ctx())
+  expect(result.available).toBe(false)
+  if (result.available) throw new Error('No scored weeks')
+  expect(result.sleeperRecords).toHaveLength(14)
+  expect(result.sleeperRecords?.[0]).toMatchObject({ wins: 13, season: 2026 })
+  expect(result.sleeperRecords?.find(t => t.isYou)?.teamKey).toBe('2')
+  db.teams = [team('1', 0, 0), team('2', 0, 0)]
+  expect(await getLeagueStandings(LEAGUE, USER, ctx())).not.toHaveProperty('sleeperRecords')
+})

@@ -180,6 +180,14 @@ function defaultExclusionsFor(found: DiscoveredLeague[]): Record<string, true> {
   return next
 }
 
+function initialSelection(provider: ImportProvider, pending: DiscoveredLeague[]): Record<string, true> {
+  // A single preview needs no bulk opt-in. Never silently enroll an entire Sleeper account.
+  if (provider !== 'sleeper' || pending.length < 2) return defaultExclusionsFor(pending)
+  const excluded: Record<string, true> = {}
+  for (const row of pending) excluded[row.sourceId] = true
+  return excluded
+}
+
 type Phase =
   | { k: 'idle' }
   | { k: 'discovering' }
@@ -1041,6 +1049,11 @@ function verifyReturnTo(provider: ImportProvider, resume: VerifyResume, pairWith
   return `/import?${qs.toString()}`
 }
 
+function importHeadline(title: string) {
+  const split = title.lastIndexOf(' ')
+  return split < 1 ? title : <>{title.slice(0, split)} <span className="af-flourish">{title.slice(split + 1)}</span></>
+}
+
 export function ImportV4({
   state,
   defaultProvider,
@@ -1071,6 +1084,8 @@ export function ImportV4({
     ),
   )
   const [connection, setConnection] = useState<Connection>('checking')
+  const [sizeFilter, setSizeFilter] = useState('')
+  const [selectedOnly, setSelectedOnly] = useState(false)
   const [searchSeason, setSearchSeason] = useState('')
   const [filters, setFilters] = useState(clearFilters)
   const [matchedRows, setMatchedRows] = useState<DiscoveredLeague[]>([])
@@ -1094,7 +1109,12 @@ export function ImportV4({
   /* Search boxes for the two long lists. Each clears when its list is replaced. */
   const [leagueSearch, setLeagueSearch] = useState('')
   const [teamSearch, setTeamSearch] = useState('')
-  useEffect(() => { setLeagueSearch(''); setFilters(clearFilters) }, [leagues])
+  useEffect(() => {
+    setLeagueSearch('')
+    setFilters(clearFilters)
+    setSizeFilter('')
+    setSelectedOnly(false)
+  }, [leagues])
   const previewSourceId = phase.k === 'preview' ? phase.sourceId : null
   useEffect(() => setTeamSearch(''), [previewSourceId])
   /* The step an unverified account was refused at, or null. Cleared by any other outcome. */
@@ -1296,7 +1316,7 @@ export function ImportV4({
       setMatchedCount(matched)
       setLeagues(pending)
       setHandleLinkedElsewhere(provider === 'sleeper' && payload?.handleLinkedElsewhere === true)
-      setExcluded(defaultExclusionsFor(pending))
+      setExcluded(initialSelection(provider, pending))
       setAccountLabel(payload?.accountLabel ?? (provider === 'sleeper' ? identifier : null))
       /*
        * ⚠ A LOOKUP THAT SUCCEEDED AND FOUND NOTHING USED TO RENDER AS NOTHING.
@@ -1358,7 +1378,7 @@ export function ImportV4({
       setMatchedRows(payload.leagues.filter(row => !pending.includes(row)))
       setMatchedCount(matched)
       setLeagues(pending)
-      setExcluded(defaultExclusionsFor(pending))
+      setExcluded(initialSelection(provider, pending))
       setAccountLabel(payload.accountLabel ?? linked ?? null)
     })
     return () => {
@@ -1847,21 +1867,8 @@ export function ImportV4({
    * it: same sequential `submitImportCreation` loop, same per-league outcome
    * reporting, just over a chosen subset instead of everything.
    *
-   * ⚠ EVERYTHING DEFAULTS CHECKED, WHICH DEPARTS FROM 4d BUILD RULE 1. That rule
-   * says archived leagues default unchecked — and it is a good rule. But the
-   * discovery payload is `{ sourceId, name, sport?, season?, totalTeams? }` with
-   * NO archived or status field, so there is nothing to test. Inferring it from
-   * `season` would be a guess, and a wrong guess silently drops a league the
-   * user wanted while the button still reads as if it took everything. Defaulting
-   * checked fails in the recoverable direction: the rows are visible and
-   * unticking one takes a single click. Restore the rule the moment discovery
-   * carries a real status.
-   *
-   * ✅ THAT MOMENT ARRIVED for one case: discovery now carries `previouslyDeleted`,
-   * a real server-side fact rather than an inference, so a league this user
-   * deliberately deleted defaults UNCHECKED. Ticking it is the confirmation —
-   * see `defaultExclusionsFor`. The rest still default checked, for the reason
-   * above.
+   * Sleeper starts with an explicit selection. Other providers retain their
+   * defaults, excluding previously deleted leagues until explicitly picked.
    */
   const [excluded, setExcluded] = useState<Record<string, true>>({})
   const selectedLeagues = leagues.filter((l) => !excluded[l.sourceId])
@@ -2167,13 +2174,22 @@ export function ImportV4({
     document.getElementById(tabsId + '-manage-tab')?.focus()
   }
   const showFilters = provider === 'sleeper' && leagues.length + matchedRows.length > 1
+  const sizes = Array.from(new Set([...leagues, ...matchedRows].flatMap(row =>
+    row.totalTeams ? [row.totalTeams] : []))).sort((a, b) => a - b)
   const matchesRow = (row: DiscoveredLeague, imported: boolean) =>
-    (!showFilters || includesRow(row, filters, imported)) &&
+    (!showFilters || (includesRow(row, filters, imported) &&
+      (!sizeFilter || String(row.totalTeams) === sizeFilter) &&
+      (!selectedOnly || (!imported && !excluded[row.sourceId])))) &&
     matchesImportSearch(leagueSearch, [row.name, row.season, row.sport])
   const visibleRows = leagues.filter(row => matchesRow(row, false))
   const visibleImported = showFilters ? matchedRows.filter(row => matchesRow(row, true)) : []
   const hiddenSelected = selectedLeagues.length - visibleRows.filter(row => !excluded[row.sourceId]).length
-  function showAllRows() { setFilters(clearFilters); setLeagueSearch('') }
+  function showAllRows() {
+    setFilters(clearFilters)
+    setLeagueSearch('')
+    setSizeFilter('')
+    setSelectedOnly(false)
+  }
   const liveBatch = bulkRunning && !bulkDone
   const resultsVisible = bulkDone && phase.k === 'idle' && !verifyGate
   const attempted = bulkDone ? leagues.filter(l => Object.prototype.hasOwnProperty.call(bulkStatus, l.sourceId)) : []
@@ -2251,21 +2267,18 @@ export function ImportV4({
     const discovering = phase.k === 'discovering'
     const previewing = phase.k === 'previewing'
     const committing = phase.k === 'committing'
-    const found = leagues.length
-
-    const discoveryDone = !discovering && (found > 0 || previewing || committing)
-    /* Real names, capped — the detail line is one row, not a league list. */
-    const names = leagues.slice(0, 3).map((l) => l.name).join(', ')
-    const extra = found > 3 ? `, +${found - 3} more` : ''
+    const targetId = phase.k === 'previewing' || phase.k === 'committing' ? phase.sourceId : null
+    const target = leagues.find(row => row.sourceId === targetId)
+    const discoveryDone = !discovering && (leagues.length > 0 || previewing || committing)
 
     return [
       {
         key: 'discovery',
-        title: found > 0 ? `Discovery · found ${found} ${found === 1 ? 'league' : 'leagues'}` : 'Discovery',
+        title: target ? providerLabel : 'Discovery',
         detail: discovering
           ? `Asking ${providerLabel} what you play in`
-          : found > 0
-            ? `${names}${extra}`
+          : target
+            ? [target.name, target.season, target.totalTeams && copy.teamCount(target.totalTeams)].filter(Boolean).join(' · ')
             : canDiscover
               ? 'Looking up your account'
               : 'Reading the league ID you entered',
@@ -2463,7 +2476,7 @@ export function ImportV4({
   const seasonPicker = provider === 'sleeper' ? (
     <label className="af-season-picker">
       {importCopy(es).findSeason}
-      <select value={searchSeason} disabled={lookupBusy} onChange={e => setSearchSeason(e.target.value)}>
+      <select value={searchSeason} disabled={lookupBusy} onChange={e => { discoverSeq.current++; setSearchSeason(e.target.value) }}>
         <option value="">{importCopy(es).currentSeason}</option>
         {Array.from({ length: 12 }, (_, i) => new Date().getFullYear() - i - 1).map(year =>
           <option key={year} value={year}>{year}</option>)}
@@ -2599,7 +2612,7 @@ export function ImportV4({
           refresh={refreshManagement} refreshing={refreshing} canSync={canSync} goImport={() => setManaging(false)} />
       </section>
       <section role="tabpanel" id={tabsId + '-add'} aria-labelledby={tabsId + '-add-tab'} hidden={managing}
-        className="af-im af-im--simple af-im-flow" data-phase={phase.k} data-screen={onPickScreen ? 'pick' : 'field'}>
+        className="af-im af-im--simple af-im-flow" data-platform-choice={provider} data-phase={phase.k} data-screen={onPickScreen ? 'pick' : 'field'}>
       {queued?.finished && onPickScreen && (
         <div className="af-receipt af-receipt-box af-previous">
           <div><strong>{importCopy(es).finished}</strong>
@@ -2670,16 +2683,19 @@ export function ImportV4({
             onClick={changePlatform} disabled={bulkRunning}>
             <ArrowLeft size={16} aria-hidden /> {copy.change}
           </button>
-          <strong>{providerPillLabel(providerLabel)}</strong>
+          {provider !== 'sleeper' && <strong>{providerPillLabel(providerLabel)}</strong>}
         </div>
       )}
       {provider === 'sleeper' && formFolded && phase.k === 'idle' && !liveBatch && !bulkDone && (
-        <div className="af-season-lookup">
-          <span>{accountLabel || 'Sleeper'}</span>
-          {seasonPicker}
-          <button className="af-im-select-btn" type="button" onClick={() => void runDiscover(account.trim())}>
-            {importCopy(es).findLeagues}
-          </button>
+        <div className="af-account-bar">
+          <span className="af-im-mark af-platform" data-platform="sleeper" aria-hidden>S</span>
+          <div><small>{importCopy(es).sourceLabel}</small><strong>{accountLabel || account || 'Sleeper'} · {searchSeason || leagues[0]?.season || matchedRows[0]?.season || importCopy(es).currentSeason}</strong></div>
+          <button type="button" className="af-im-select-btn" onClick={() => {
+            const season = searchSeason
+            reset()
+            setSearchSeason(season)
+            requestAnimationFrame(() => fieldHeading.current?.focus())
+          }}>{importCopy(es).editLookup}</button>
         </div>
       )}
       {allExisting && formFolded && phase.k === 'idle' && (
@@ -2777,11 +2793,13 @@ export function ImportV4({
                   ? accountLabel
                     ? `Which team is yours in ${accountLabel}?`
                     : 'Which team is yours?'
+                  : provider === 'sleeper' ? importHeadline(importCopy(es).reviewHeading)
                   : matchedCount ? copy.onlyNew(leagues.length) : copy.found(leagues.length)}
               </h2>
+              {provider === 'sleeper' && <p className="af-im-found-sub">{copy.found(leagues.length)} · {importCopy(es).reviewHint}</p>}
               {matchedCount ? (
                 <p className="af-im-found-sub">{copy.accounted(matchedCount)}</p>
-              ) : leagues.length > 1 && !rowsAreTeams ? (
+              ) : leagues.length > 1 && !rowsAreTeams && provider !== 'sleeper' ? (
                 <p className="af-im-found-sub">{copy.selection}</p>
               ) : null}
             </div>
@@ -2797,7 +2815,10 @@ export function ImportV4({
                   type="button"
                   className="af-im-select-btn"
                   disabled={bulkRunning}
-                  onClick={() => setExcluded(defaultExclusionsFor(leagues))}
+                  onClick={() => {
+                    setExcluded(defaultExclusionsFor(leagues))
+                    showAllRows()
+                  }}
                 >
                   {provider === 'sleeper' ? (importCopy(es).selectNew) : copy.selectAll}
                 </button>
@@ -2809,6 +2830,7 @@ export function ImportV4({
                     const next: Record<string, true> = {}
                     for (const l of leagues) next[l.sourceId] = true
                     setExcluded(next)
+                    setSelectedOnly(false)
                   }}
                 >
                   {copy.clear}
@@ -2824,7 +2846,7 @@ export function ImportV4({
             </p>
           ) : null}
 
-          {leagues.length >= IMPORT_SEARCH_MIN_ROWS ? (
+          {showFilters || leagues.length >= IMPORT_SEARCH_MIN_ROWS ? (
             <div className="af-im-field af-im-list-search">
               <input
                 type="search"
@@ -2832,13 +2854,27 @@ export function ImportV4({
                 enterKeyHint="search"
                 value={leagueSearch}
                 onChange={(e) => setLeagueSearch(e.target.value)}
-                placeholder={rowsAreTeams ? 'Search by team name' : copy.searchLeagues}
+                placeholder={rowsAreTeams ? 'Search by team name' : provider === 'sleeper' ? importCopy(es).findByName : copy.searchLeagues}
                 aria-label={rowsAreTeams ? 'Search teams' : 'Search leagues'}
                 data-testid="import-league-search"
               />
             </div>
           ) : null}
-          {showFilters && <LeagueFilters rows={[...leagues, ...matchedRows]} filters={filters} change={setFilters} es={es} />}
+          {showFilters && (
+            <div className="af-filter-tools">
+              <LeagueFilters rows={[...leagues, ...matchedRows]} filters={filters} change={setFilters} es={es} />
+              <select aria-label={importCopy(es).teamSize} value={sizeFilter} onChange={e => setSizeFilter(e.target.value)}>
+                <option value="">{importCopy(es).anySize}</option>
+                {sizes.map(n => <option key={n} value={n}>{copy.teamCount(n)}</option>)}
+              </select>
+              {leagues.length > 1 && <button type="button" aria-pressed={selectedOnly}
+                onClick={() => setSelectedOnly(!selectedOnly)}>
+                {selectedOnly ? importCopy(es).allRows : importCopy(es).selectedOnly} · {selectedLeagues.length}
+              </button>}
+              {(filters.kind || filters.status || filters.season || sizeFilter || leagueSearch || selectedOnly) &&
+                <button type="button" onClick={showAllRows}>{importCopy(es).showAllLeagues}</button>}
+            </div>
+          )}
           {visibleRows.length + visibleImported.length === 0 ? (
             <p className="af-im-field-help" role="status" data-testid="import-league-search-empty">
               {importCopy(es).noResults}{' '}
@@ -3010,7 +3046,7 @@ export function ImportV4({
                       data-testid={`import-league-select-${l.sourceId}`}
                       onClick={() => void runPreview(l.sourceId)}
                     >
-                      {rowsAreTeams ? 'This is my team' : leagues.length > 1 ? copy.single : 'Import'}
+                      {rowsAreTeams ? 'This is my team' : provider === 'sleeper' || leagues.length > 1 ? copy.single : 'Import'}
                     </button>
                   )}
                 </li>
@@ -3045,12 +3081,17 @@ export function ImportV4({
                 type="button"
                 className="af-btn af-im-bulk-btn"
                 disabled={bulkRunning || selectedLeagues.length === 0 || hiddenSelected > 0}
-                onClick={() => canQueue ? void background.start(provider, selectedLeagues) : void runBulkImport()}
+                onClick={() => {
+                  if (provider === 'sleeper' && selectedLeagues.length === 1) void runPreview(selectedLeagues[0].sourceId)
+                  else if (canQueue) void background.start(provider, selectedLeagues)
+                  else void runBulkImport()
+                }}
               >
                 {bulkRunning
                   ? copy.importingLeague(Math.min(bulkCounts.processed + 1, selectedLeagues.length), selectedLeagues.length)
                   : selectedLeagues.length === 0
                     ? copy.pickLeague
+                    : provider === 'sleeper' && selectedLeagues.length === 1 ? importCopy(es).reviewSelected
                     : copy.importSelected(selectedLeagues.length)}
               </button>
             </div>
@@ -3145,8 +3186,8 @@ export function ImportV4({
               <span className="af-platform af-platform-mark af-im-mark" data-platform={provider} aria-hidden>
                 {PROVIDER_INITIAL[provider] ?? providerLabel.charAt(0)}
               </span>
-              <h1 className="af-im-title" ref={fieldHeading} tabIndex={-1}>{headline ? copy[headline.title] : copy.connect(providerLabel)}</h1>
-              {providerNote ? <p className="af-im-sub">{providerNote}</p> : null}
+              <h1 className="af-im-title" ref={fieldHeading} tabIndex={-1}>{provider === 'sleeper' ? importHeadline(importCopy(es).lookupTitle) : headline ? copy[headline.title] : copy.connect(providerLabel)}</h1>
+              {providerNote ? <p className="af-im-sub">{provider === 'sleeper' ? importCopy(es).lookupHelp : providerNote}</p> : null}
             </div>
           </>
         )}
@@ -3218,6 +3259,7 @@ export function ImportV4({
             so this whole block is already unmounted then and the test was dead. */}
         {selectable ? (
           <div className="af-im-field-block">
+            {provider === 'sleeper' && <div className="af-lookup-trust"><ShieldCheck size={18} aria-hidden />{importCopy(es).safeLookup}</div>}
             {seasonPicker}
             {field ? (
               <label className="af-im-field">
@@ -3242,8 +3284,10 @@ export function ImportV4({
                     aria-label={copy.fieldLabel(provider, field.label)}
                     placeholder={field.placeholder}
                     value={account}
+                    disabled={lookupBusy}
                     data-testid="import-discovery-account"
                     onChange={(e) => {
+                      if (provider === 'sleeper' && phase.k === 'idle') discoverSeq.current++
                       setAccount(e.target.value)
                       setError((prev) => (prev === EMPTY_LEAGUE_ID_ERROR ? null : prev))
                     }}
@@ -3685,6 +3729,7 @@ export function ImportV4({
       {/* ── Attestation gate ────────────────────────────────────────── */}
       {phase.k === 'attest' ? (
         <section className="af-im-card af-im-card--attest" ref={outcomeRef}>
+          <span className="af-im-kicker">{importCopy(es).previewLabel}</span>
           <header className="af-im-preview-head">
             <span className="af-im-attest-mark" aria-hidden>
               !
@@ -3737,7 +3782,7 @@ export function ImportV4({
               {previewImportState(provider, phase).blocked ? 'Preview only' : 'Ready to import'}
             </h2>
           </header>
-          <p className="af-im-league-name af-im-preview-name">{phase.leagueName}</p>
+          <h2 className="af-im-league-name af-im-preview-name">{phase.leagueName}</h2>
           <p className="af-im-field-help">
             We read this league from {providerLabel}. Importing builds a read-only copy — nothing
             changes on {providerLabel}.
