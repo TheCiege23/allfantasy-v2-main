@@ -21,10 +21,28 @@
       <circle r="19" stroke="#569ada" stroke-width=".6" opacity=".35"/>
     </g>
   </defs>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .pulse { animation: inward 3.6s ease-in-out infinite; }
+      @keyframes inward {
+        0% { stroke-dashoffset: 0; opacity: 0; }
+        40% { opacity: 1; }
+        100% { stroke-dashoffset: -100; opacity: 0; }
+      }
+    }
+  </style>
   <ellipse cx="204" cy="92" rx="185" ry="92" fill="url(#halo)"/>
   <path fill="url(#grid)" d="M0 0H408V184H0z"/>
   <g stroke="url(#line)" stroke-width="1.6">
     <path d="M83 33h33c26 0 24 42 53 42h70c29 0 27-42 53-42h33M43 92h322M83 151h33c26 0 24-42 53-42h70c29 0 27 42 53 42h33"/>
+  </g>
+  <g class="pulse" opacity="0" stroke="#97f6ff" stroke-width="2" stroke-linecap="round" stroke-dasharray="12 100">
+    <path pathLength="100" d="M83 33h33c26 0 24 42 53 42"/>
+    <path pathLength="100" d="M43 92h126"/>
+    <path pathLength="100" d="M83 151h33c26 0 24-42 53-42"/>
+    <path pathLength="100" d="M325 33h-33c-26 0-24 42-53 42"/>
+    <path pathLength="100" d="M365 92H239"/>
+    <path pathLength="100" d="M325 151h-33c-26 0-24-42-53-42"/>
   </g>
   <g fill="#9af7ff" stroke="#00c9ff" stroke-width="5" stroke-opacity=".18">
     <circle cx="129" cy="37" r="2.4"/><circle cx="300" cy="92" r="2.4"/><circle cx="114" cy="92" r="2.4"/><circle cx="267" cy="132" r="2.4"/>

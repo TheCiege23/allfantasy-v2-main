@@ -1,5 +1,6 @@
 'use client'
 
+import { PlatformMark } from './PlatformMark'
 import { importCopy, importTabs, syncMessages } from '@/lib/i18n/importMessages'
 
 import Link from 'next/link'
@@ -211,9 +212,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                       return (
                         <li className="af-mi-row" key={r.id}>
                           <Link href={href} className="af-mi-name">
-                            <span aria-hidden className="af-platform af-im-mark" data-platform={r.platform}>
-                              {r.platform === 'fleaflicker' ? 'FL' : r.platform[0].toUpperCase()}
-                            </span>
+                            <PlatformMark provider={r.platform} className="af-im-mark" />
                             <span><strong>{r.name}</strong><small>{[platformName(r), r.sport, r.season].filter(Boolean).join(' · ')}</small></span>
                           </Link>
                           <span className="af-mi-state" data-status={status}>{r.platform === 'espn' && !r.paused && connection === 'unknown'

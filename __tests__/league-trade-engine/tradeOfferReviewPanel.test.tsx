@@ -77,6 +77,25 @@ it('explains the proposed edit, the new value gap and the two projected outcomes
   expect(screen.getAllByRole('button')).toHaveLength(1)
 })
 
+it('keeps a stale edit out of the draft and asks for a new review', async () => {
+  const onApply = vi.fn(() => false)
+  const send = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    issue: null, checked: '2026-12-15T12:00:00Z', values: { give: 60, get: 100 }, lineups: { reason: 'drops' },
+    teams: [0, 1].map(() => ({ size: { before: 2, after: 2, limit: 3, drops: 0 } })),
+    guidance: { status: 'search', picks: [], counter: {
+      from: 0, add: 'Dalton Kincaid', remove: 'Jahmyr Gibbs', give: 98, get: 100, gains: [0, 9],
+      edit: { from: 0, addId: 'p2', removeId: 'p1' },
+    } },
+  }) })
+  vi.stubGlobal('fetch', send)
+  render(<TradeOfferReviewPanel {...props} onApply={onApply} />)
+  fireEvent.click(screen.getByRole('button'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply to draft' }))
+  expect(screen.getByText(/The roster or offer changed/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Apply to draft' })).toBeNull()
+  expect(send).toHaveBeenCalledOnce()
+})
+
 it('explains pick scenarios and inherited protection in Spanish without offering a counter', async () => {
   prefs.language = 'es'
   const data = { ...result, terms: true, guidance: { status: 'terms', picks: [

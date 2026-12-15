@@ -78,7 +78,9 @@ export async function findCounter(input: {
   const ranked = priced.filter(c => c != null).sort((a, b) => b.floor - a.floor || a.gap - b.gap || b.total - a.total)
   for (const c of ranked.slice(0, 2)) {
     if (await input.allowed(c.edit.assets).catch(() => false)) {
-      return { from: c.edit.from, add: c.add, remove: c.remove, give: c.give, get: c.get, gains: c.gains }
+      return { from: c.edit.from, add: c.add, remove: c.remove,
+        edit: { from: c.edit.from as 0 | 1, addId: c.edit.add, removeId: c.edit.remove },
+        give: c.give, get: c.get, gains: c.gains }
     }
   }
   return null

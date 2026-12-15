@@ -31,6 +31,7 @@
  * import to /dashboard would land them on the retired screen.
  */
 
+import { PlatformMark } from './PlatformMark'
 import Link from 'next/link'
 
 import { ChimmyNote } from '@/components/core-app/import/ChimmyNote'
@@ -47,6 +48,7 @@ export type ImportDoneStat = {
 }
 
 type ImportDoneProps = {
+  provider?: string
   providerLabel: string
   /** Where "open what I just imported" goes. Null when the run wrote nothing new. */
   leagueHref: string | null
@@ -90,6 +92,7 @@ type ImportDoneProps = {
 }
 
 export function ImportDone({
+  provider,
   providerLabel,
   leagueHref,
   stats,
@@ -108,7 +111,7 @@ export function ImportDone({
         <span className="af-done-check" aria-hidden>
           ✓
         </span>
-        <span className="af-label">{providerLabel} connected</span>
+        <span className="af-label">{provider && <PlatformMark provider={provider} />}{providerLabel} connected</span>
       </div>
 
       <h2 className="af-done-title">You&rsquo;re in. Here&rsquo;s what I found.</h2>

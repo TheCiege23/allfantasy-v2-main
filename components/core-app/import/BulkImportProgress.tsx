@@ -1,5 +1,6 @@
 'use client'
 
+import { PlatformMark } from './PlatformMark'
 import { importCopy, processedCount } from '@/lib/i18n/importMessages'
 
 import { useEffect, useRef, useState } from 'react'
@@ -17,9 +18,10 @@ export type BulkStatus =
 
 type League = { sourceId: string; name: string }
 
-export function BulkImportProgress({ leagues, status, platform, spanish: es, background, backingOff }: {
+export function BulkImportProgress({ provider, leagues, status, platform, spanish: es, background, backingOff }: {
   leagues: League[]
   status: Record<string, BulkStatus>
+  provider?: string
   platform: string
   spanish: boolean
   background?: boolean
@@ -66,7 +68,7 @@ export function BulkImportProgress({ leagues, status, platform, spanish: es, bac
   return (
     <section className="af-receipt af-batch" data-testid="import-live">
       <header>
-        <span className="af-im-kicker">{platform}</span>
+        <span className="af-im-kicker">{provider && <PlatformMark provider={provider} />}{platform}</span>
         <h2 ref={heading} tabIndex={-1}>{importCopy(es).importingLeagues}</h2>
         {background ? (
           <p>{importCopy(es).canClose}</p>

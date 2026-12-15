@@ -1,5 +1,6 @@
 'use client'
 
+import { PlatformMark } from '../import/PlatformMark'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { importCopy, isSpanish, resultCount, unconfirmedImport } from '@/lib/i18n/importMessages'
 
@@ -722,10 +723,6 @@ function Hint({ label, children }: { label: string; children: React.ReactNode })
 function providerPillLabel(label: string): string {
   const abbreviation = /\(([^)]+)\)\s*$/.exec(label)
   return abbreviation?.[1]?.trim() || label
-}
-
-const PROVIDER_INITIAL: Partial<Record<ImportProvider, string>> = {
-  fleaflicker: 'FL',
 }
 
 /*
@@ -2576,7 +2573,7 @@ export function ImportV4({
             {background.missing && <Link href="/import">{copy.change}</Link>}
           </div>}
           {queued && !queued.finished ? (
-            <BulkImportProgress leagues={queued.items} status={progress} platform={queued.provider === 'sleeper' ? 'Sleeper' : 'Fantrax'}
+            <BulkImportProgress provider={queued.provider} leagues={queued.items} status={progress} platform={queued.provider === 'sleeper' ? 'Sleeper' : 'Fantrax'}
               spanish={es} background backingOff={queued.backingOff} />
           ) : !background.loginHref && !background.offline && <p role="status">{importCopy(es).saving}</p>}
         </div>
@@ -2683,12 +2680,12 @@ export function ImportV4({
             onClick={changePlatform} disabled={bulkRunning}>
             <ArrowLeft size={16} aria-hidden /> {copy.change}
           </button>
-          {provider !== 'sleeper' && <strong>{providerPillLabel(providerLabel)}</strong>}
+          {provider !== 'sleeper' && <strong><PlatformMark provider={provider} />{providerPillLabel(providerLabel)}</strong>}
         </div>
       )}
       {provider === 'sleeper' && formFolded && phase.k === 'idle' && !liveBatch && !bulkDone && (
         <div className="af-account-bar">
-          <span className="af-im-mark af-platform" data-platform="sleeper" aria-hidden>S</span>
+          <PlatformMark provider="sleeper" className="af-im-mark" />
           <div><small>{importCopy(es).sourceLabel}</small><strong>{accountLabel || account || 'Sleeper'} · {searchSeason || leagues[0]?.season || matchedRows[0]?.season || importCopy(es).currentSeason}</strong></div>
           <button type="button" className="af-im-select-btn" onClick={() => {
             const season = searchSeason
@@ -2704,13 +2701,14 @@ export function ImportV4({
           <Link href="/core/leagues" className="af-btn af-im-alldone-go">{copy.openLeagues}</Link>
         </section>
       )}
-      {liveBatch && <BulkImportProgress leagues={selectedLeagues} status={bulkStatus}
+      {liveBatch && <BulkImportProgress provider={provider} leagues={selectedLeagues} status={bulkStatus}
         platform={providerLabel} spanish={es} />}
       {resultsVisible && !importTakeover ? (
         <section className="af-receipt" data-testid="import-results">
-          <header aria-live="polite" data-testid={bulkAllIn ? 'import-bulk-all-in' : undefined}>
-            <span className="af-im-kicker">{providerLabel} · {importCopy(es).results}</span>
+          <header aria-live="polite" data-complete={bulkAllIn} data-testid={bulkAllIn ? 'import-bulk-all-in' : undefined}>
+            <span className="af-im-kicker"><PlatformMark provider={provider} />{providerLabel} · {importCopy(es).results}</span>
             <h2 tabIndex={-1} ref={resultTitle}>
+              {bulkAllIn && <Check className="af-result-check" aria-hidden />}
               {bulkRunning ? (importCopy(es).retrying)
                 : bulkAllIn ? (importCopy(es).complete)
                 : importCopy(es).review}
@@ -3134,9 +3132,7 @@ export function ImportV4({
                       setPlatformChosen(true)
                     }}
                   >
-                    <span className="af-platform af-platform-mark af-im-mark" data-platform={opt.provider} aria-hidden>
-                      {PROVIDER_INITIAL[opt.provider] ?? opt.label.charAt(0)}
-                    </span>
+                    <PlatformMark provider={opt.provider} className="af-im-mark" />
                     <span className="af-im-provider-text">
                       <span className="af-im-provider-label">{providerPillLabel(opt.label)}
                         {opt.provider === recommended && <small className="af-recommended">{importCopy(es).recommended}</small>}
@@ -3181,9 +3177,7 @@ export function ImportV4({
               <span className="af-im-sr">{providerPillLabel(providerLabel)}</span>
             </button>
             <div className="af-im-ask af-im-ask--field">
-              <span className="af-platform af-platform-mark af-im-mark" data-platform={provider} aria-hidden>
-                {PROVIDER_INITIAL[provider] ?? providerLabel.charAt(0)}
-              </span>
+              <PlatformMark provider={provider} className="af-im-mark" />
               <h1 className="af-im-title" ref={fieldHeading} tabIndex={-1}>{provider === 'sleeper' ? importHeadline(importCopy(es).lookupTitle) : headline ? copy[headline.title] : copy.connect(providerLabel)}</h1>
               {providerNote ? <p className="af-im-sub">{provider === 'sleeper' ? importCopy(es).lookupHelp : providerNote}</p> : null}
             </div>
@@ -3508,9 +3502,7 @@ export function ImportV4({
                     : undefined
                 }
                 mark={
-                  <span className="af-platform af-platform-mark" data-platform={provider} aria-hidden>
-                    {PROVIDER_INITIAL[provider] ?? providerLabel.charAt(0)}
-                  </span>
+                  <PlatformMark provider={provider} className="af-provider-compact" />
                 }
               />
             </details>
@@ -3773,9 +3765,7 @@ export function ImportV4({
           ref={outcomeRef}
         >
           <header className="af-im-preview-head">
-            <span className="af-platform af-platform-mark" data-platform={provider} aria-hidden>
-              {PROVIDER_INITIAL[provider] ?? providerLabel.charAt(0)}
-            </span>
+            <PlatformMark provider={provider} className="af-provider-compact" />
             <h2 className="af-label">
               {previewImportState(provider, phase).blocked ? 'Preview only' : 'Ready to import'}
             </h2>
@@ -4094,6 +4084,7 @@ export function ImportV4({
       {importTakeover && phase.k !== 'done' ? (
         <section className="af-im-card">
           <ImportProgress
+            provider={provider}
             providerLabel={providerLabel}
             accountLabel={accountLabel || (provider === 'sleeper' ? account.trim() : null)}
             steps={progressSteps}
@@ -4112,6 +4103,7 @@ export function ImportV4({
       {phase.k === 'done' ? (
         <section className="af-im-card" ref={outcomeRef}>
           <ImportDone
+            provider={provider}
             providerLabel={providerLabel}
             /*
               ⚠ THE LAST STEP OF AN IMPORT MUST NOT LAND ON THE OLD SURFACE.
@@ -4282,3 +4274,4 @@ export function ImportV4({
 }
 
 export default ImportV4
+

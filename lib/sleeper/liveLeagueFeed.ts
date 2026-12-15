@@ -132,3 +132,16 @@ export function liveNflState(o: Opts = {}): Promise<WireNflState | null> {
   const f = o.fetcher ?? fetchSleeperJson
   return cached('state:nfl', NFL_STATE_TTL_MS, () => f<WireNflState>('/state/nfl'), o.now ?? Date.now)
 }
+
+/** The same shared cache backs the commissioner board. No caller-supplied URLs. */
+export function liveRookieFeed<T>(
+  id: string,
+  kind: 'league' | 'winners_bracket' | 'traded_picks' | 'draft',
+  o: Opts = {},
+): Promise<T | null> {
+  if (!/^\d{1,24}$/.test(id)) return Promise.resolve(null)
+  const path = kind === 'draft' ? '/draft/' + id : '/league/' + id + (kind === 'league' ? '' : '/' + kind)
+  const f = o.fetcher ?? fetchSleeperJson
+  return cached('rookie:' + path, ROSTER_TTL_MS, () => f<T>(path), o.now ?? Date.now)
+}
+

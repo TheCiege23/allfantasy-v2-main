@@ -1,4 +1,5 @@
 import { LeagueFinder } from '@/components/core-app/LeagueFinder'
+import { SleeperRookieBoard } from '@/components/core-app/commissioner/SleeperRookieBoard'
 import CommissionerActionQueue from '@/components/core-app/CommissionerActionQueue'
 import CommissionerWeeklyPlan from '@/components/core-app/CommissionerWeeklyPlan'
 import { NativeAutoSubsCommissioner } from '@/components/core-app/NativeAutoSubsControls'
@@ -712,6 +713,14 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
             ) : null}
           </HubDepthGate>
         </HubFold>
+
+        {league.sleeperDraftId && (
+          <HubFold id="ch-rookie-order" title={t('Rookie draft order') + (league.season ? ' · ' + (league.season + 1) : '')}>
+            <div id="ch-rookie-order">
+              <SleeperRookieBoard key={league.sleeperDraftId} id={league.sleeperDraftId} />
+            </div>
+          </HubFold>
+        )}
 
         <HubFold id="ch-intelligence" title={t('Commissioner intelligence')}>
           <HubSection id="ch-intelligence" title={t('Commissioner intelligence')}>

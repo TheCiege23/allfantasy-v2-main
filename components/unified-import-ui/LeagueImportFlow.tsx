@@ -1,5 +1,6 @@
 'use client'
 
+import { PlatformMark } from '@/components/core-app/import/PlatformMark'
 import React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -545,7 +546,7 @@ export function LeagueImportFlow({
                   }`}
                   data-testid={`import-tab-${id}`}
                 >
-                  {label}
+                  <PlatformMark provider={tabToImportProvider(id)} />{label}
                   {id === 'sleeper' ? (
                     <span
                       className="absolute -top-1.5 right-2 rounded-full border border-emerald-500/40 bg-emerald-500/[0.14] px-1.5 py-0 text-[11px] font-black uppercase tracking-wider text-emerald-300"

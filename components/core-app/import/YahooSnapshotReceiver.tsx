@@ -11,6 +11,7 @@
  * 🛑 ONLY YAHOO'S ORIGIN, ONLY THE WINDOW THAT OPENED US, ONLY ONCE PER LOAD. Anything else is ignored
  * without a word. Clicking the bookmark again reloads this window, which is a fresh "once".
  */
+import { PlatformMark } from '@/components/core-app/import/PlatformMark'
 import { useEffect, useRef, useState } from 'react'
 import {
   parseYahooPageMessage,
@@ -108,6 +109,7 @@ export function YahooSnapshotReceiver() {
   return (
     <main className="af-im-ys-recv">
       <section className="af-im-fx" aria-live="polite">
+        <h1 className="af-im-fx-h"><PlatformMark provider="yahoo" />Yahoo Fantasy</h1>
         {state.k === 'waiting' ? <p className="af-im-fx-p">Waiting for your Yahoo page…</p> : null}
         {state.k === 'waiting' && slow ? (
           <p className="af-im-fx-note">
