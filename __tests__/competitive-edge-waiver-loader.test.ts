@@ -155,7 +155,11 @@ describe('🛑 the /core page wires it through the gate', () => {
     const unconditional = /const corePaywallRead = resolveCorePaywall\(userId/.test(page)
     expect(unconditional || paywallRead.includes("activeKey === 'waivers'")).toBe(true)
     expect(page).toContain('await loadWaiverEdgeForScreen({ waivers, access: waiverEdgeAccess, userId })')
-    expect(page).toContain('<Waivers data={afGate(waivers)} edge={waiverEdge} edgeAccess={waiverEdgeAccess} />')
+    const screen = page.match(/<Waivers\s[^>]*\/>/)?.[0]
+    expect(screen).toContain('data={afGate(waivers)}')
+    expect(screen).toContain('edge={waiverEdge}')
+    expect(screen).toContain('edgeAccess={waiverEdgeAccess}')
+    expect(screen).toContain("comparison={readComparisonMove(sp, 'waivers', waivers.league.id)}")
     // Never the ungated loader straight from the page.
     expect(page).not.toMatch(/\bloadWaiverEdge\(/)
   })
