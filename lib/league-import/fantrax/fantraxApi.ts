@@ -78,8 +78,8 @@ export type FantraxFailure = {
   /**
    * ⚠ `unavailable` IS NOT A FLAVOUR OF `api_error`, AND THE SPLIT IS LOAD-BEARING.
    * `api_error` means Fantrax answered and said no — a settled response worded into a 200
-   * body, or an endpoint that returned no rows. `unavailable` means it did not answer at
-   * all: a throttle, a 5xx, or a timeout. Callers turn the first into "that league is not
+   * body, or an endpoint that returned no rows. `unavailable` means the service could not answer about
+   * the league due to an access restriction, throttle, 5xx or timeout. Callers turn the first into "that league is not
    * there" and the second into "try again shortly", and `lib/import-os/collector/
    * normalizedLoader.ts` turns them into a SKIP and a RETRY respectively.
    */
@@ -401,6 +401,17 @@ async function fxeaGet<T>(
   const asRecord = parsed as { error?: { message?: string } }
   if (asRecord && typeof asRecord === 'object' && asRecord.error) {
     const message = humanizeVendorMessage(asRecord.error.message) || 'unknown Fantrax error'
+    // Fantrax can deny the integration access in an HTTP 200 response. This
+    // says nothing about a league's existence or the user's Secret ID.
+    if (/\bthis api requires an api key\b/i.test(message)) {
+      return {
+        ok: false,
+        failure: {
+          kind: 'unavailable',
+          message: 'Fantrax requires API access for AllFantasy to read live leagues. You can still upload a Fantrax CSV export for past seasons.',
+        },
+      }
+    }
     const notFound = /not found/i.test(message)
     return {
       ok: false,
