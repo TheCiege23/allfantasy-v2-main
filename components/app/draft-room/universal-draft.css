@@ -1,0 +1,129 @@
+@font-face {font-family:"AF Archivo";src:url("/fonts/tournament/archivo.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face {
+  font-family: 'AF Draft Anton';
+  src: url('/fonts/tournament/anton.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+/* Shared live, mock and dispersal room. Keep existing position colors, locked
+   keeper stripes, traded picks and sport-specific controls on the board. */
+.af-draft-view, [data-draft-view="option-a"], .af-pick-card {
+  --draft-gold:#ffd06a;
+  --draft-ink:#0a1120;
+  font-family:Archivo,"AF Archivo",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+.af-draft-view .td-strip {
+  background:linear-gradient(105deg,#102c2e,#0a1120 48%,#292216);
+  flex:none;
+}
+.af-draft-view .td-tools {
+  background:#0a1120;
+  border-block:1px solid #293345;
+  gap:clamp(5px,3vw,42px);
+}
+.af-draft-view .td-tools>strong,
+.af-draft-view .td-turn[data-mine=true] strong,
+.af-draft-view .td-strip .td-opening,
+[data-draft-view="option-a"] [data-testid^="draft-board-cell-on-clock-"] {
+  font:400 18px/1.2 "AF Draft Anton",Impact,Archivo,sans-serif;
+  color:var(--draft-gold);
+  letter-spacing:.02em;
+  text-transform:uppercase;
+}
+.af-draft-view .td-tools button:is(:hover,:focus-visible),
+.af-draft-view .td-turn small,.af-draft-view .td-tools button b {color:var(--draft-gold)}
+.af-draft-view .td-tools button b {background:#243045}
+.af-draft-view .td-latest:disabled {opacity:1;cursor:default}
+.af-draft-view .td-latest:disabled strong {text-decoration:none}
+.af-draft-view .td-strip small:first-child:not(.td-turn small) {color:#63edc9}
+[data-draft-view="option-a"][data-testid="draft-board"] {
+  background:var(--draft-ink);border:0;border-radius:0;box-shadow:none;
+}
+[data-draft-view="option-a"] [data-overall][data-slot] {border-radius:4px}
+[data-draft-view="option-a"] [data-overall]:has([data-testid^="draft-board-cell-body-"]),
+.af-asset-cell[data-filled=true],.af-pick-head strong {
+  background-image:linear-gradient(135deg,#ffffff38,transparent 42%,#00000019),
+    repeating-linear-gradient(118deg,transparent 0 13px,#ffffff12 14px 15px);
+  border-bottom:3px solid #0002;
+}
+[data-draft-view="option-a"] [data-current=true][data-slot],.af-asset-cell[data-current=true] {
+  --af-league-accent:var(--draft-gold);
+  background:radial-gradient(ellipse at top,#594423,#111422 88%);
+  outline:2px solid var(--draft-gold);outline-offset:-2px;
+}
+[data-draft-view="option-a"] [data-testid^="draft-board-cell-on-clock-"] {font-size:13px}
+[data-draft-view="option-a"] [data-testid^="draft-board-team-header-slot-"][data-turn=true]>span:first-child {
+  border:2px solid var(--draft-gold);box-shadow:0 0 0 2px #fc6a52;
+}
+[data-draft-view="option-a"] [data-turn=true]>span:last-child {color:var(--draft-gold)}
+.af-draft-view [data-testid="mock-draft-pool-panel"],
+.af-draft-view [data-testid="draft-player-panel"] {background:#0e1422}
+.af-draft-view [data-testid^="mock-draft-pool-row-"] {border-bottom:1px solid #ffffff0d}
+.af-draft-view :is([data-testid^="mock-draft-player-draft-"],[data-testid^="draft-player-button-"],
+  [data-testid^="sleeper-pool-row-"][data-testid$="-draft"],.af-draft-action):enabled {
+  background:var(--draft-gold);border-color:transparent;color:#110e04;font-weight:800;
+}
+.af-draft-view :is(button,input,select):focus-visible,.af-pick-head button:focus-visible {
+  outline:2px solid #fff;outline-offset:-2px;
+}
+.af-pick-card[data-pick] {
+  background:radial-gradient(ellipse at 0 60%,#153336,transparent 54%),#0a1120;
+  color:#f4f7fc;border:1px solid #615237;border-radius:14px;
+  max-height:85dvh;overflow-y:auto;
+}
+.af-pick-head {
+  display:flex;align-items:center;gap:10px;padding:8px 12px;
+  background:linear-gradient(95deg,#132434,#0e1422 55%,#312918);border-bottom:1px solid #ffffff21;
+}
+.af-pick-head strong {
+  color:#090e17;font-weight:850;font-size:15px;border-radius:5px;padding:9px 12px;white-space:nowrap;
+}
+.af-pick-head span {
+  color:#6aebca;font-size:12px;letter-spacing:.07em;line-height:1.2;font-weight:800;text-transform:uppercase;flex:1;
+}
+.af-pick-head button {min-width:36px;min-height:40px;display:grid;place-items:center;font-weight:750;color:var(--draft-gold);font-size:13px}
+.af-pick-name {font:400 clamp(22px,4vw,34px)/1.15 "AF Draft Anton",Impact,Archivo,sans-serif;color:white;text-transform:uppercase;overflow-wrap:anywhere}
+.af-pick-position {display:inline-block;padding:3px 7px;color:#0a1120;font-weight:850;border-radius:4px;margin-block:4px}
+.af-asset-board {overflow:auto;max-height:38dvh;background:#0a1120;padding:8px;display:grid;gap:4px}
+.af-asset-owner {display:grid;justify-items:center;gap:4px;text-align:center;position:sticky;top:-8px;background:#0a1120;padding:5px;font-size:12px;overflow-wrap:anywhere}
+.af-asset-owner .td-portrait {width:34px;height:34px;border-radius:50%;overflow:hidden}
+.af-asset-cell {background:#292f42;min-height:70px;border-radius:4px;padding:6px;text-align:center;font-size:12px;font-weight:700;overflow-wrap:anywhere}
+.af-asset-cell small {display:block;text-align:right;font-size:11px}
+.af-asset-cell[data-filled=true] {color:#0a1120}
+.af-asset-cell[data-current=true] {color:var(--draft-gold)}
+/* Leave room for both the turn strip and player rows on short screens. */
+@media (min-width:768px) {
+  .af-draft-view.draft-touch-room[data-player-space-priority=true] [data-testid=draft-premium-main-zones][data-dock-expanded=true] {
+    min-height:clamp(220px,39dvh,400px);
+  }
+  .af-draft-view.draft-touch-room[data-player-space-priority=true] [data-testid=draft-premium-board-zone][data-dock-expanded=true][data-dock-size=tall] {
+    height:clamp(210px,35dvh,340px);
+    max-height:340px;
+    min-height:150px;
+  }
+}
+@media(max-width:767px) {
+  .af-draft-view .td-tools {gap:3px;font-size:12px}
+  .af-draft-view .td-tools>strong,.af-draft-view .td-turn[data-mine=true] strong {font-size:15px}
+  .af-draft-view [data-testid^="mock-draft-player-draft-"] {border-radius:24px}
+  .af-pick-head {gap:5px;padding:5px 8px}
+  .af-pick-head strong {padding:7px;font-size:13px}
+  .af-pick-head span {font-size:11px;letter-spacing:.02em}
+}
+
+/* Keep both lines of type below the photo in compact, 68px pick tiles.
+   Let the expanded layout choose the larger portrait when there is space. */
+[data-draft-view="option-a"] .af-tile-photo-sm {
+  width:32px;
+  height:26px;
+  transform:scale(.78);
+  transform-origin:top center;
+}
+[data-draft-view="option-a"] .af-tile-photo-sm span.absolute:not(:has(img)) {
+  display:none;
+}
+[data-draft-view="option-a"] [data-overall]:has([data-testid^="draft-board-cell-body-"]) {
+  border-bottom-width:0;
+}

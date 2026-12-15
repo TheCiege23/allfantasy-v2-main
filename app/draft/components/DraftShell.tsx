@@ -17,7 +17,7 @@ import { DraftPlayerModal } from './DraftPlayerModal'
 import { DraftResultsView } from './DraftResultsView'
 import { DraftSettingsModal } from './DraftSettingsModal'
 import { DraftTimerBar } from './DraftTimerBar'
-import { ManagerStrip } from './ManagerStrip'
+import { TournamentTools } from '@/components/app/draft-room/TournamentTools'
 import { PlayerPool } from './PlayerPool'
 import { QueuePanel } from './QueuePanel'
 import { RosterPanel } from './RosterPanel'
@@ -103,6 +103,7 @@ export function DraftShell({
   }, [])
   const [autopick, setAutopick] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const panelRef = useRef<HTMLDivElement>(null)
   const [rightTab, setRightTab] = useState<'queue' | 'roster' | 'chat' | 'ai'>('queue')
   const [activePlayerId, setActivePlayerId] = useState<string | null>(null)
   const [leagueMeta, setLeagueMeta] = useState<{
@@ -363,7 +364,7 @@ export function DraftShell({
 
   return (
     <motion.div
-      className="flex min-h-screen flex-col bg-[#0d1117] text-white"
+      className="af-draft-view flex min-h-screen flex-col bg-[#0d1117] text-white"
       initial={{ opacity: 0.96 }}
       animate={{ opacity: 1 }}
     >
@@ -425,13 +426,6 @@ export function DraftShell({
         </div>
       ) : null}
 
-      <div className="border-b border-white/[0.06] bg-[#0a1228]/40">
-        <ManagerStrip
-          slots={enrichedOrder}
-          onClockIndex={draftActive ? slotIdx : undefined}
-          selfIndex={selfIndex >= 0 ? selfIndex : undefined}
-        />
-      </div>
 
       <div className="px-2 py-2">
         <DraftBoard
@@ -441,10 +435,19 @@ export function DraftShell({
           picks={picks}
           playersById={poolPlayersById}
           sport={sport}
-          currentOverall={currentOverall}
+          roomId={sessionId}
+          manager={onClockLabel}
+          mine={canDraft}
+          selfIndex={selfIndex}
+          currentOverall={draftActive ? currentOverall : null}
         />
       </div>
 
+      <TournamentTools sport={sport} queued={queue.length} unread={0}
+        open={tool => {
+          setRightTab(tool === 'chimmy' ? 'ai' : tool)
+          panelRef.current?.scrollIntoView({block:'nearest'})
+        }}/>
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 px-2 pb-4 lg:grid-cols-2">
         <div className="min-h-[320px]">
           <PlayerPool
@@ -460,6 +463,7 @@ export function DraftShell({
           />
         </div>
         <div
+          ref={panelRef}
           className="flex min-h-[320px] flex-col rounded-lg border border-white/[0.08] bg-[#0d1117]"
           data-testid="draft-right-panel"
         >

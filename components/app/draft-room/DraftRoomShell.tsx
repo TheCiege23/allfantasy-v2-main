@@ -48,6 +48,8 @@ type DraftRoomShellProps = {
   playerSpacePriority?: boolean
   /** Keep the board, pool and queue in the phone navigation for a standard dynasty draft. */
   focusDraftActions?: boolean
+  roomTools?: (expandDock: () => void) => ReactNode
+  pickStrip?: ReactNode
   topBar: ReactNode
   managerStrip: ReactNode
   auctionStrip?: ReactNode
@@ -122,7 +124,7 @@ export function DraftRoomShell({
   leagueAccent = null,
   playerSpacePriority = false,
   focusDraftActions = false,
-  topBar,
+  topBar, roomTools, pickStrip,
   managerStrip,
   draftBoard,
   playerPanel,
@@ -185,11 +187,16 @@ export function DraftRoomShell({
       root?.style.removeProperty('--draft-visible-height')
     }
   }, [])
+  const [phoneLayout, setPhoneLayout] = useState(false)
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false)
   useEffect(() => { setMobileToolsOpen(false) }, [mobileTab])
   useEffect(() => {
     const phone = window.matchMedia(DRAFT_PHONE_LAYOUT_QUERY)
-    const closeOnDesktop = () => { if (!phone.matches) setMobileToolsOpen(false) }
+    const closeOnDesktop = () => {
+      setPhoneLayout(phone.matches)
+      if (!phone.matches) setMobileToolsOpen(false)
+    }
+    closeOnDesktop()
     phone.addEventListener('change', closeOnDesktop)
     return () => phone.removeEventListener('change', closeOnDesktop)
   }, [])
@@ -289,6 +296,7 @@ export function DraftRoomShell({
     </>
   )
 
+  const tools = roomTools?.(() => { if (!bottomDockExpanded) persistBottomDock(true) })
   const surfaceClass =
     surfaceVariant === 'redraft_snake'
       ? 'flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-gradient-to-b from-[#0d1530] via-[#0b1224] to-[#070b18] text-white shadow-[inset_0_1px_0_rgba(125,211,252,0.06)]'
@@ -300,7 +308,7 @@ export function DraftRoomShell({
     <div
       data-board-size={boardSize}
       data-player-space-priority={playerSpacePriority ? 'true' : 'false'}
-      className={`draft-touch-room af-draft-dark ${surfaceClass}`}
+      className={`af-draft-view draft-touch-room af-draft-dark ${surfaceClass}`}
       style={{
         paddingTop: 'env(safe-area-inset-top, 0px)',
         ...(leagueAccent ? ({ '--af-league-accent': leagueAccent.color } as CSSProperties) : null),
@@ -376,8 +384,10 @@ export function DraftRoomShell({
             data-dock-expanded={bottomDockExpanded ? 'true' : 'false'}
             data-dock-size={dockSize}
           >
+            {pickStrip}
             {draftBoard}
           </div>
+          {!phoneLayout && tools}
           {/* D.6.2 — collapse arrow toggle between the board and the dock.
               Two stacked chevrons that flip direction based on state. Click → toggle. */}
           {allowPremiumDockCollapse ? (
@@ -598,8 +608,10 @@ export function DraftRoomShell({
             <div className="shrink-0 border-b border-white/8 bg-[#060d1f] px-2.5 py-2" data-testid="draft-keeper-strip-slot">{keeperStrip}</div>
           ) : null}
           <div className="min-h-[180px] flex-[2] overflow-auto overscroll-contain [overflow-anchor:none] border-b border-white/8 bg-[#050c1d]">
+            {pickStrip}
             {draftBoard}
           </div>
+          {!phoneLayout && tools}
           <div className="flex min-h-0 flex-1 overflow-hidden border-b border-white/8">
             <div className="min-w-0 flex-[3] overflow-hidden border-r border-white/8">{playerPanel}</div>
             <div className="min-w-0 flex-[2] overflow-hidden">{queuePanel}</div>
@@ -645,14 +657,17 @@ export function DraftRoomShell({
           {modeBanner ? <div className="shrink-0 px-2 pt-2 sm:px-3 sm:pt-3">{modeBanner}</div> : null}
           {pickClockStrip ? <div className="shrink-0 px-2 pt-2 sm:px-3 sm:pt-3">{pickClockStrip}</div> : null}
           {keeperStrip ? <div className="shrink-0 px-2 pt-2 sm:px-3 sm:pt-3">{keeperStrip}</div> : null}
+          {pickStrip}
           <div
             className="min-w-0 overflow-x-auto overscroll-x-contain scroll-smooth p-2 sm:p-3"
             data-testid="draft-mobile-board-scroll"
           >
             {draftBoard}
           </div>
+          {phoneLayout && mobileTab === 'board' && mobileBidDock && tools}
         </div>
 
+        {phoneLayout && mobileTab === 'board' && !mobileBidDock && tools}
         <DraftMobileTray
           open={mobileTab !== 'board'}
           onRequestCollapse={collapseTray}
