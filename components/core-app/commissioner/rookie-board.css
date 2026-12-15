@@ -78,7 +78,7 @@
 @container(max-width:740px){
 .af-rookies header {padding:16px}
 .af-rookies .brand {font-size:16px}
-.af-rookies .eyebrow {font-size:9px;gap:6px}
+.af-rookies .eyebrow {font-size:11px;gap:6px}
 .af-rookies h1 {font-size:clamp(29px,8.4cqw,55px);margin:12px 0 6px}
 .af-rookies h2 {font-size:19px}
 .af-rookies h2 span {display:none}
@@ -86,7 +86,7 @@
 .af-rookies .cards {padding:9px;gap:5px}
 .af-rookies .card {padding:8px;display:flex;flex-direction:column;justify-content:space-between}
 .af-rookies .card strong {font-size:23px}
-.af-rookies .kicker, .af-rookies .card small {font-size:10px;letter-spacing:0;overflow-wrap:anywhere}
+.af-rookies .kicker, .af-rookies .card small {font-size:11px;letter-spacing:0;overflow-wrap:anywhere}
 .af-rookies .line {grid-template-columns:48px 1fr 82px;gap:4px 8px;padding:10px 12px}
 .af-rookies .cols {display:none}
 .af-rookies .row .prev, .af-rookies .row .bar {display:none}
@@ -98,14 +98,14 @@
 .af-rookies .name {font-size:14px}
 .af-rookies .team .sub, .af-rookies .owner {font-size:11px}
 .af-rookies .group {padding:10px 12px;letter-spacing:.4px;font-size:11px}
-.af-rookies .group em {font-size:10px}
+.af-rookies .group em {font-size:11px}
 .af-rookies .review {padding:12px;margin:0 6px 10px}
 .af-rookies .review table {font-size:11px}
 .af-rookies .review p {font-size:13px}
 .af-rookies td, .af-rookies th {padding:6px 2px}
 .af-rookies .review h3 {font-size:22px}
 .af-rookies footer {padding:12px}
-.af-rookies .now:before {content:'Max PF';display:block;color:var(--muted);font-size:10px}}
+.af-rookies .now:before {content:'Max PF';display:block;color:var(--muted);font-size:11px}}
 
 .af-rookies{container-type:inline-size;width:100%;min-width:0;border-radius:14px;line-height:1.25}
 .af-rookies .actions{display:flex;flex-wrap:wrap;gap:9px;padding:14px;background:#101f37}
@@ -125,8 +125,8 @@
 .af-rookies .team>div:last-child{min-width:0}
 .af-rookies .group{height:auto}
 @container(max-width:900px){.af-rookies .avatar{width:35px;height:35px}}
-@container(max-width:450px){.af-rookies .avatar{width:28px;height:28px}.af-rookies .group{flex-wrap:wrap}.af-rookies .actions button{font-size:12px;padding:8px}.af-rookies .team{gap:5px}.af-rookies .row{grid-template-columns:43px minmax(0,1fr) 74px;gap:5px;padding-inline:7px}.af-rookies .pick{width:41px;font-size:19px}}
+@container(max-width:450px){.af-rookies .avatar{width:28px;height:28px}.af-rookies .group{flex-wrap:wrap}.af-rookies .actions button{font-size:12px;padding:8px}.af-rookies .team{gap:5px}.af-rookies .row{grid-template-columns:43px minmax(0,1fr) 84px;gap:5px;padding-inline:7px}.af-rookies .pick{width:41px;font-size:19px}}
 
 .af-rookies .delta .sub{font-size:12px}
-@container(max-width:740px){.af-rookies .delta .sub{font-size:10px;white-space:nowrap}}
+@container(max-width:740px){.af-rookies .delta .sub{font-size:11px;white-space:nowrap}}
 
