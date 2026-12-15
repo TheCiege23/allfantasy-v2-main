@@ -25,19 +25,20 @@ export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[]) {
   const snapshots: Snapshot[] = []
   const issues: string[] = []
   const finished = league.status === 'complete'
-  const first = Number(league.settings?.start_week) || 1
+  const first = Math.max(1, Number(league.settings?.start_week) || 1)
   const playoffs = Number(league.settings?.playoff_week_start)
   const last = Math.max(0, ...weeks.filter(w => w.matchups.some(m => sleeperScore(m) !== 0)).map(w => w.week))
-  const requiredThrough = Math.max(last, finished && playoffs > 1 ? playoffs - 1 : 0)
+  const requiredThrough = Math.max(last, finished && playoffs > 1 && playoffs <= 19 ? playoffs - 1 : 0)
   for (let week = first; week <= requiredThrough; week++) {
-    if (!weeks.some(w => w.week === week && w.matchups.length)) issues.push('missing week ' + week)
+    if (!weeks.some(w => w.week === week && w.matchups.some(m => sleeperScore(m) !== 0))) issues.push('missing week ' + week)
   }
   if (finished && !last) issues.push('no scored weeks')
   for (const { week, matchups } of weeks) {
     if (!matchups.length || week < first || week > last) continue
+    if (!matchups.some(m => sleeperScore(m) !== 0)) continue
     const seen = new Set(matchups.map(m => m.roster_id))
     if (seen.size !== matchups.length || matchups.some(m => !Number.isInteger(m.roster_id) || m.roster_id <= 0 ||
-      !Number.isFinite(sleeperScore(m)))) {
+      !Number.isFinite(m.custom_points ?? m.points))) {
       throw new Error('Invalid or duplicate Sleeper matchup in week ' + week)
     }
     const regular = !playoffs || week < playoffs

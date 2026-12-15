@@ -175,6 +175,7 @@ export async function syncSleeperHistoricalSeasonStateAfterImport(args: {
       }
     }
 
+    const gaps: string[] = []
     let seasonsProcessed = 0
     let settingsSnapshotsPersisted = 0
     let rosterSnapshotsPersisted = 0
@@ -240,7 +241,8 @@ export async function syncSleeperHistoricalSeasonStateAfterImport(args: {
 
       if (!rosters.length || rosters.length < seasonState.league.total_rosters ||
           new Set(rosters.map(r => r.roster_id)).size !== rosters.length) {
-        throw new Error('Incomplete Sleeper roster response for ' + seasonState.season)
+        gaps.push('Incomplete Sleeper roster response for ' + seasonState.season)
+        continue
       }
       const ownerNameById = new Map<string, string>()
       const ownerAvatarById = new Map<string, string>()
@@ -350,6 +352,7 @@ export async function syncSleeperHistoricalSeasonStateAfterImport(args: {
       seasonsSkippedAlreadyComplete,
       providerCallsAvoided,
       completedSeasonsRefreshed,
+      ...(gaps.length ? { error: gaps.join('; ') } : {}),
     }
   } catch (error) {
     return {

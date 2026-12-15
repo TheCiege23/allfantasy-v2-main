@@ -219,9 +219,9 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
       const trades = feed?.feeds
         ? normalizeSleeperTrades(ref.season, feed.feeds)
         : await fetchSleeperTradesForSeason(ref.platformLeagueId, ref.season);
-      if (feed && trades.some(t => !t.rosterIds.length || t.rosterIds.some(id => !rosterToOwner.has(id)))) throw new Error("Missing trade participants");
       const count = await persistTradesForSeason(ref.platformLeagueId, ref.season, trades, rosterToOwner);
       tradesPersisted += count;
+      if (feed && trades.some(t => !t.rosterIds.length || t.rosterIds.some(id => !rosterToOwner.has(id)))) throw new Error("Missing trade participants");
       if (input.canSealArchive && feed?.feeds?.length === 18) {
         // Only seal after both fact and manager-ledger persistence. Preserve matchup and season metadata.
         const stored = await prisma.leagueDynastySeason.findUnique({

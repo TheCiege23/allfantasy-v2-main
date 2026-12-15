@@ -560,7 +560,7 @@ const transactionsMemo = new Map<string, { at: number; data: SleeperTransaction[
 export async function getLeagueTransactions(
   leagueId: string,
   week: number,
-  opts?: SleeperReadOptions
+  opts?: SleeperReadOptions & { requireWeek?: boolean }
 ): Promise<SleeperTransaction[]> {
   const key = `${leagueId}:${week}`;
   /*
@@ -584,7 +584,7 @@ export async function getLeagueTransactions(
   try {
     const response = await sleeperFetch(`${SLEEPER_API_BASE}/league/${leagueId}/transactions/${week}`);
     if (!response.ok) {
-      if (opts?.strict && response.status !== 404) {
+      if (opts?.strict && (opts.requireWeek || response.status !== 404)) {
         throw new SleeperUnavailableError(`transactions_week_${week}`, new Error(`HTTP ${response.status}`));
       }
       return [];

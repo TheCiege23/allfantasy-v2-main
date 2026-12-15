@@ -386,6 +386,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
        * the window, never narrow it — a missing state read is not evidence that nothing changed,
        * and the expensive direction is the safe one.
        */
+      // The archive also feeds the season-wide ledger. Sparse fact rows alone do not prove coverage.
       const fullRead = Boolean(entry) || args.force || seasonLeague.league.status === 'complete'
       const nflState = existingRowsForSeason && !fullRead ? await getNflState() : null
       const firstWeek = firstWeekToFetch({
@@ -397,7 +398,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
       const weeklyFeeds = await fetchSleeperTransactionWeeks({
         externalLeagueId: seasonLeague.externalLeagueId,
         firstWeek,
-        ...(entry ? { fetchWeek: (id: string, week: number) => getLeagueTransactions(id, week, { strict: true }) } : {}),
+        ...(entry ? { fetchWeek: (id: string, week: number) => getLeagueTransactions(id, week, { strict: true, requireWeek: true }) } : {}),
       }).catch(error => {
         if (!entry) throw error
         missing.push(seasonLeague.season + ': ' + getErrorMessage(error))
@@ -419,7 +420,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
            * one path produces and the other never updates would make the two diverge on
            * re-run. Failed bids are worth capturing — as their own thing, not by loosening this.
            */
-          if (tx?.status !== 'complete') continue
+          if (tx?.status !== 'complete' && !(entry && tx?.type === 'trade' && tx.status == null)) continue
           transactionCount += 1
           rows.push(
             ...buildTransactionFacts({

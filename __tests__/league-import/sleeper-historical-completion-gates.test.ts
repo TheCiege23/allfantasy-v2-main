@@ -196,6 +196,7 @@ describe('Sleeper historical roster/season-state sync — completion gate', () =
     })
     chainMock.mockResolvedValue(threeSeasonChain())
     leagueSeasonFindFirst.mockResolvedValue(null)
+    vi.mocked(getLeagueRosters).mockResolvedValue([{ roster_id: 1, owner_id: 'u1' }] as never)
     // The stored row was written after the season ended — the settled case.
     dynastySeasonFindUnique.mockResolvedValue({ metadata: { status: 'complete' } })
   })
@@ -259,6 +260,17 @@ describe('Sleeper historical roster/season-state sync — completion gate', () =
    * them, and since #995 the matchup sync no longer rewrites a settled season, so nothing would
    * put them back.
    */
+  it('preserves saved rosters on an empty response and continues with the next season', async () => {
+    vi.mocked(getLeagueRosters).mockResolvedValueOnce([])
+    const result = await syncSleeperHistoricalSeasonStateAfterImport({ leagueId: 'league-1', force: true })
+    expect(result.error).toContain('2025')
+    expect(result.seasonsProcessed).toBe(2)
+    expect(rosterSnapshotDeleteMany).toHaveBeenCalledTimes(2)
+    expect(rosterSnapshotDeleteMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ season: 2025 }) }),
+    )
+  })
+
   it('keeps the matchup sync playoff structure when it writes settings', async () => {
     rosterSnapshotFindFirst.mockResolvedValue(null)
     dynastySeasonFindUnique.mockResolvedValue({

@@ -569,7 +569,8 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
        * season's owners every game would be stored unattributed — then deleted-and-replaced over a
        * row that was right. Leave the season as it is; the next run tries again.
        */
-      if (rosters.length === 0 && weekMatchups.some((week) => week.matchups.length > 0)) {
+      if ((archive && rosters.length < seasonState.league.total_rosters) ||
+          (rosters.length === 0 && weekMatchups.some((week) => week.matchups.length > 0))) {
         seasonsSkippedNoRosters += 1
         continue
       }
