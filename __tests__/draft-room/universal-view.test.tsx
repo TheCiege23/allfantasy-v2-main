@@ -43,6 +43,7 @@ describe('Universal draft view', () => {
     const dismiss = vi.fn()
     render(<DraftRoundOneAnnouncementOverlay sportLabel={sport} onDismissFront={dismiss}
       queue={[{id:'p',pick,headshotUrl:null,teamLogoUrl:null}]}/>)
+    expect(screen.getByTestId('draft-round-one-card')).toHaveAttribute('data-pick', '1.01')
     expect(screen.getByRole('dialog')).toHaveTextContent('Jamie Bell')
     expect(screen.getByText('C')).toHaveStyle({backgroundColor:positionTintHex('C',sport)!})
     fireEvent.keyDown(window,{key:'Escape'})

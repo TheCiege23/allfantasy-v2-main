@@ -134,6 +134,7 @@ export function DraftRoundOneAnnouncementOverlay({
           toast ? 'w-[min(96vw,520px)]' : 'w-[min(96vw,680px)]'
         }`}
         style={{ ['--af-r1-team' as string]: teamColor }}
+        data-pick={pick.pickLabel ?? pick.overall}
         data-team-color={teamColor}
         data-testid="draft-round-one-card"
         onClick={(event) => event.stopPropagation()}
