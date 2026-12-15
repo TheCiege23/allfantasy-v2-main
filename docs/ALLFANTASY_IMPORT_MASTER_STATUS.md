@@ -123,9 +123,22 @@ deploy decision for the owner, not a code review detail.
 
 Two focused suites passed (43 tests) in an isolated Vitest setup using the QA checkout dependencies. Scoped TypeScript diagnostics were clear for both changed TypeScript files. The staging database accepted the lock query. No full build, browser login or hosted speedup is claimed here.
 
-For staging verification, use a fresh authorized league or an isolated fixture. Existing imports can short-circuit before the projection. Check roster counts and exact player IDs, duplicate active rows, worker health, and elapsed time against the previous 181–280 second baseline. Confirm the deployed SHA before measuring.
+### Staging benchmark on 756ea8b1
 
-## Next step
+The Deep! completed via a directly queued staging import. ImportRun measured 35.38 s, enqueue to completion took 41.79 s, and canonical season processing took 24.577 s. The worker saved 14 teams, all 604 player entries in roster order, all 61 scoring keys and one completion notice. The older 279.61 s run covered a different 14-team league with 655 entries. This comparison cannot isolate the effect of batching.
 
-Phase 2 needs real browser sign-in on staging. Then: trace the 16-vs-17-digit loss, and profile the
-181/270/280 s imports (Phase 3).
+### Bounded roster processing
+
+**IMPLEMENTED, UNVERIFIED on hosted imports.** Fresh Sleeper seasons process groups of up to three independent rosters. Existing seasons, other platforms, shared roster links and leagues with switched teams retain serial processing. All writes in a group settle before the importer propagates a failure. The per-roster locks and ordered insert chunks remain in place.
+
+Four focused suites passed 64 tests in the isolated QA harness. Scoped TypeScript diagnostics were clear for both source files and the roster suite. Next, confirm the deployed commit and time a fresh import. Compare the canonical season step separately from overall duration, check database contention, and verify saved roster order, ownership, scores and the notification.
+
+## Remaining phases
+
+2. Browser authentication, provider linking, Fantrax team selection and notification journeys.
+3. Finish performance measurements and resolve any regressions.
+4. Verify data parity across the six import platforms.
+5. Verify downstream consumption by Decision OS and related features.
+6. Complete seven-sport coverage tests.
+7. Verify synchronization, retries and freshness.
+8. Complete release checks and obtain production approval.

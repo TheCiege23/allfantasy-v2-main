@@ -110,7 +110,7 @@ type RosterPlayerMetadata = Pick<ResolvedSleeperPlayer, 'name' | 'position' | 't
  */
 export async function materializeRedraftRosterPlayersForLeague(
   leagueId: string,
-  opts?: { sport?: string | null },
+  opts?: { sport?: string | null; freshSleeperSeason?: boolean },
 ): Promise<MaterializeResult> {
   // Links first: without `redraftRosterId` there is nowhere to write, and the reconciler is cheap
   // and idempotent. See `reconcileRosterRedraftLinks` for why the link is not set at creation time.
@@ -228,7 +228,7 @@ export async function materializeRedraftRosterPlayersForLeague(
   // Whether this sync named anybody at all: an empty roster is only believed beside a populated one.
   const leagueHasPopulatedRoster = rosters.some((x) => getRosterPlayerIds(x.playerData).length > 0)
 
-  for (const r of rosters) {
+  const projectRoster = async (r: (typeof rosters)[number]) => {
     /*
      * 🛑 A SWITCHED TEAM'S STORED COPY IS FROZEN AT THE SWITCH, SO READING IT WOULD UNDO ITS MANAGER.
      * The re-sync stopped refreshing its `playerData`. Creating rows from it would bring back a player
@@ -236,11 +236,11 @@ export async function materializeRedraftRosterPlayersForLeague(
      */
     if (runOnAllFantasy.externalIds.has(sourceTeamIdOf(r.playerData))) {
       result.rostersRunOnAllFantasy = (result.rostersRunOnAllFantasy ?? 0) + 1
-      continue
+      return
     }
     if (!r.redraftRosterId) {
       result.rostersSkippedNoLink += 1
-      continue
+      return
     }
     result.rostersLinked += 1
 
@@ -260,7 +260,7 @@ export async function materializeRedraftRosterPlayersForLeague(
         })
         result.playersDropped += dropped.count
       }
-      continue
+      return
     }
 
     const existing = await prisma.redraftRosterPlayer.findMany({
@@ -438,6 +438,24 @@ export async function materializeRedraftRosterPlayersForLeague(
       result.playersCreated += created
       result.playersAlreadyPresent += chunk.length - created
     }
+  }
+
+  // Only overlap independent rosters on the initial Sleeper load. Keep refreshes,
+  // switched teams and ambiguous links serial. Drain in-flight writes before
+  // propagating an error to the caller, which may immediately retry this step.
+  const parallel = opts?.freshSleeperSeason && platform === 'sleeper'
+    && !runOnAllFantasy.externalIds.size
+    && new Set(rosters.map(r => r.redraftRosterId)).size === rosters.length
+  if (parallel) {
+    const width = 3
+    for (let i = 0; i < rosters.length; i += width) {
+      const group = await Promise.allSettled(rosters.slice(i, i + width).map(projectRoster))
+      for (const outcome of group) {
+        if (outcome.status === 'rejected') throw outcome.reason
+      }
+    }
+  } else {
+    for (const roster of rosters) await projectRoster(roster)
   }
 
   // Best-effort: the rosters are already right, and a notice that fails is retried on the next copy.

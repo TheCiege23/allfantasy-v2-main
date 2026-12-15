@@ -781,3 +781,39 @@ describe('🛑 two runs at once never give a roster the same player twice', () =
     for (let i = 1; i < times.length; i += 1) expect(times[i]).toBeGreaterThan(times[i - 1])
   })
 })
+
+describe('initial Sleeper projection', () => {
+  const teams = Array.from({ length: 7 }, (_, i) =>
+    roster({ id: 'team-' + i, redraftRosterId: 'rr-' + i, platformUserId: 'owner-' + i }))
+
+  it.each([
+    ['fresh', true, 'sleeper', false, 3],
+    ['refresh', false, 'sleeper', false, 1],
+    ['other provider', true, 'fantrax', false, 1],
+    ['shared link', true, 'sleeper', true, 1],
+  ] as const)('bounds concurrent reads for %s', async (_, freshSleeperSeason, platform, shared, expected) => {
+    h.leagueFindUnique.mockResolvedValue({ sport: 'NFL', platform })
+    h.rosterFindMany.mockResolvedValue(shared ? [...teams, teams[0]] : teams)
+    let active = 0
+    let peak = 0
+    h.rrpFindMany.mockImplementation(async () => {
+      peak = Math.max(peak, ++active)
+      await Promise.resolve()
+      active--
+      return []
+    })
+    const result = await materializeRedraftRosterPlayersForLeague('L1', { freshSleeperSeason })
+    expect(peak).toBe(expected)
+    expect(result.rostersLinked).toBe(shared ? 8 : 7)
+    if (!shared) expect(result.playersCreated).toBe(14)
+  })
+
+  it('drains the current group and stops before starting more work on failure', async () => {
+    h.rosterFindMany.mockResolvedValue(teams)
+    h.rrpFindMany.mockRejectedValueOnce(new Error('read failed'))
+    await expect(materializeRedraftRosterPlayersForLeague('L1', { freshSleeperSeason: true }))
+      .rejects.toThrow('read failed')
+    expect(h.rrpFindMany).toHaveBeenCalledTimes(3)
+    expect(h.bulkInsert).toHaveBeenCalledTimes(2)
+  })
+})
