@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
+import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import type { PickedAsset } from '@/components/core-app/screens/TradeAssetPicker'
@@ -229,6 +230,11 @@ export function TradeProposePanel(props: {
     })
   }, [reconciled, give, get])
 
+  const offerAssets = useMemo(() => reconciled?.assets.map((a) => {
+    const terms = a.itemReference ? pickTerms[a.itemReference] : undefined
+    return terms ? { ...a, metadata: { ...(a.metadata ?? {}), pickTerms: terms } } : a
+  }) ?? [], [reconciled, pickTerms])
+
   const propose = useCallback(async (proposerDrops?: string[]) => {
     if (!leagueId || !mine || !partner || !reconciled || reconciled.blocked.length > 0) return
     setSending(true)
@@ -248,10 +254,7 @@ export function TradeProposePanel(props: {
         body: JSON.stringify({
           proposerRosterId: mine.rosterId,
           receiverRosterId: partner.rosterId,
-          assets: reconciled.assets.map((a) => {
-            const terms = a.itemReference ? pickTerms[a.itemReference] : undefined
-            return terms ? { ...a, metadata: { ...(a.metadata ?? {}), pickTerms: terms } } : a
-          }),
+          assets: offerAssets,
           metadata: offerMessage.trim() ? { offerMessage: offerMessage.trim() } : undefined,
           ...(proposerDrops?.length ? { proposerDrops } : {}),
         }),
@@ -296,7 +299,7 @@ export function TradeProposePanel(props: {
     } finally {
       setSending(false)
     }
-  }, [leagueId, mine, partner, reconciled, counteringTradeId, offerMessage, pickTerms, onSent, copy])
+  }, [leagueId, mine, partner, reconciled, counteringTradeId, offerMessage, offerAssets, onSent, copy])
 
   if (!leagueId || !hasDeal) return null
 
@@ -318,6 +321,11 @@ export function TradeProposePanel(props: {
         <p><strong>{copy('League rules')}:</strong> {copy('The league validates asset ownership, eligibility and trade rules when you send. Review the result before treating this as a pending offer.')}</p>
       </div>
 
+      {mine && partner?.canReceiveProposal && reconciled && !reconciled.blocked.length && (
+        <TradeOfferReviewPanel leagueId={leagueId} proposerRosterId={mine.rosterId}
+          receiverRosterId={partner.rosterId} partnerName={partner.ownerName}
+          assets={offerAssets} parentTradeId={counteringTradeId} />
+      )}
       {counteringTradeId ? (
         /*
          * ⚠ SAYING WHICH OFFER THIS ANSWERS IS NOT DECORATION. Sending a counter

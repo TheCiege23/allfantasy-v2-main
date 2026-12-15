@@ -24,7 +24,7 @@ export async function readTradeContracts(db: Prisma.TransactionClient, leagueId:
 }
 
 /** All participants are projected together; pairwise checks misprice multi-team salary swaps. */
-async function validateAndRefreshLedgers(
+async function projectLedgers(
   tx: Prisma.TransactionClient, config: SalaryCapConfig, rosterIds: string[], contracts: TradeContractState[],
 ) {
   const capYear = config.season ?? new Date().getFullYear()
@@ -78,28 +78,22 @@ async function validateAndRefreshLedgers(
       if (!Number.isSafeInteger(rolloverUsed) || rolloverUsed < 0) throw new SalaryCapSettlementRefused('Stored rollover is invalid')
       const cap = getEffectiveCap(config, year, rolloverUsed)
       const total = totalCapHit + deadMoneyHit
-      if (!Number.isSafeInteger(cap) || !Number.isSafeInteger(total) || total > cap) {
-        throw new SalaryCapSettlementRefused(`Salary cap: roster ${rosterId} would exceed its cap in ${year}`)
+      if (!Number.isSafeInteger(cap) || !Number.isSafeInteger(total)) {
+        throw new SalaryCapSettlementRefused('Stored cap total is invalid')
       }
-      if (config.capFloorEnabled && config.capFloorAmount != null && total < config.capFloorAmount) {
-        throw new SalaryCapSettlementRefused(`Salary cap: roster ${rosterId} would fall below its cap floor in ${year}`)
-      }
-      rows.push({ where, rosterId, capYear: year, totalCapHit, deadMoneyHit, rolloverUsed, capSpace: cap - total })
+      const violation = total > cap ? 'ceiling' as const
+        : config.capFloorEnabled && config.capFloorAmount != null && total < config.capFloorAmount ? 'floor' as const : null
+      rows.push({ violation, where, rosterId, capYear: year, totalCapHit, deadMoneyHit, rolloverUsed, capSpace: cap - total })
     }
   }
-  // No ledger writes until every participant and commitment year has passed.
-  for (const { where, ...row } of rows) {
-    await tx.salaryCapTeamLedger.upsert({ where,
-      create: { ...row, leagueId: config.leagueId, configId: config.configId },
-      update: { totalCapHit: row.totalCapHit, deadMoneyHit: row.deadMoneyHit, capSpace: row.capSpace },
-    })
-  }
+  return rows
 }
 
-/** Runs only inside the same transaction as roster moves and the execution snapshot. */
-export async function settleTradeContracts(
+/** Same contract ownership, scheduled tags, dead money, rollover and commitment years
+ * for a preview and settlement. This part has no ledger or ownership writes. */
+async function planTradeContracts(
   tx: Prisma.TransactionClient, leagueId: string, rosterIds: string[], moves: ContractMove[],
-): Promise<SalarySettlementEvidence | undefined> {
+) {
   const config = await getSalaryCapConfig(leagueId, tx)
   if (!config) return undefined
   if (!config.configId) throw new SalaryCapSettlementRefused('Persist salary cap rules before processing a trade')
@@ -128,7 +122,47 @@ export async function settleTradeContracts(
     }
     for (const row of [...matches, ...nextTag]) after.find(c => c.id === row.id)!.rosterId = move.toRosterId
   }
-  await validateAndRefreshLedgers(tx, config, rosterIds, after)
+  const rows = await projectLedgers(tx, config, rosterIds, after)
+  return { before, after, rows, config, year }
+}
+
+export async function previewTradeContracts(
+  db: Prisma.TransactionClient, leagueId: string, rosterIds: string[], moves: ContractMove[],
+) {
+  const plan = await planTradeContracts(db, leagueId, rosterIds, moves)
+  if (!plan) return null
+  return rosterIds.map(rosterId => {
+    const current = plan.rows.find(r => r.rosterId === rosterId && r.capYear === plan.year)!
+    const first = plan.rows.find(r => r.rosterId === rosterId && r.violation)
+    const beforeHit = plan.before.filter(c => c.rosterId === rosterId && c.status !== 'cut' &&
+      c.yearSigned <= plan.year && c.yearSigned + c.yearsTotal > plan.year).reduce((sum, c) => sum + c.salary, 0)
+    return {
+      rosterId, year: plan.year,
+      spaceBefore: current.capSpace + current.totalCapHit - beforeHit,
+      spaceAfter: current.capSpace,
+      violation: first?.violation ?? null, violationYear: first?.capYear ?? null,
+    }
+  })
+}
+
+/** Runs only inside the same transaction as roster moves and the execution snapshot. */
+export async function settleTradeContracts(
+  tx: Prisma.TransactionClient, leagueId: string, rosterIds: string[], moves: ContractMove[],
+): Promise<SalarySettlementEvidence | undefined> {
+  const plan = await planTradeContracts(tx, leagueId, rosterIds, moves)
+  if (!plan) return undefined
+  const { config, rows, before, after } = plan
+  // No ledger writes until every participant and commitment year has passed.
+  for (const { rosterId, capYear, violation } of rows) {
+    if (violation === 'ceiling') throw new SalaryCapSettlementRefused(`Salary cap: roster ${rosterId} would exceed its cap in ${capYear}`)
+    if (violation === 'floor') throw new SalaryCapSettlementRefused(`Salary cap: roster ${rosterId} would fall below its cap floor in ${capYear}`)
+  }
+  for (const { where, violation: _violation, ...row } of rows) {
+    await tx.salaryCapTeamLedger.upsert({ where,
+      create: { ...row, leagueId: config.leagueId, configId: config.configId },
+      update: { totalCapHit: row.totalCapHit, deadMoneyHit: row.deadMoneyHit, capSpace: row.capSpace },
+    })
+  }
   for (const original of before) {
     const next = after.find(c => c.id === original.id)!
     if (original.rosterId === next.rosterId) continue

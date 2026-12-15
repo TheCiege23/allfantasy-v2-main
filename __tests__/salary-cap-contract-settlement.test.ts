@@ -6,7 +6,7 @@ vi.mock('@/lib/salary-cap/SalaryCapLeagueConfig', () => ({ getSalaryCapConfig: m
 vi.mock('@/lib/prisma', () => ({ prisma: mocks.db }))
 vi.mock('@/lib/events', () => ({ EVENT: { TRADE_CANCELED: 'transaction.trade.canceled' },
   getPlatformEvents: () => ({ emitInTx: mocks.emit }) }))
-import { settleTradeContracts } from '@/lib/salary-cap/TradeContractSettlement'
+import { previewTradeContracts, settleTradeContracts } from '@/lib/salary-cap/TradeContractSettlement'
 import { applyTradeAssetsInTransaction } from '@/lib/league-trade-engine/tradeProcessor'
 import { evaluateGenericTradeReversalReadiness, reverseGenericTrade } from '@/lib/league-trade-engine/tradeReversal'
 
@@ -59,6 +59,27 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.config.mockResolvedValue(rules)
   mocks.emit.mockResolvedValue({ eventId: 'event' })
+})
+
+describe('read-only salary review', () => {
+  it('compares both teams without moving contracts or writing ledgers', async () => {
+    const { db } = world()
+    expect(await previewTradeContracts(db as never, 'L', ['a', 'b'], moves)).toMatchObject([
+      { rosterId: 'a', spaceBefore: 70, spaceAfter: 100, violation: null },
+      { rosterId: 'b', spaceBefore: 50, spaceAfter: 20, violation: null },
+    ])
+    expect(db.playerContract.updateMany).not.toHaveBeenCalled()
+    expect(db.salaryCapTeamLedger.upsert).not.toHaveBeenCalled()
+  })
+
+  it('flags the first failing year for each roster, including future commitments', async () => {
+    mocks.config.mockResolvedValue({ ...rules, capFloorEnabled: true, capFloorAmount: 20 })
+    const { db } = world([contract('p', 'a', 30), contract('q', 'b', 80, { yearSigned: 2027 })])
+    expect(await previewTradeContracts(db as never, 'L', ['a', 'b'], moves)).toMatchObject([
+      { violation: 'floor', violationYear: 2026 }, { violation: 'ceiling', violationYear: 2027 },
+    ])
+    expect(db.salaryCapTeamLedger.upsert).not.toHaveBeenCalled()
+  })
 })
 
 describe('native salary contract settlement', () => {

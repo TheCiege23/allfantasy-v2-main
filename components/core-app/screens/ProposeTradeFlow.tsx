@@ -22,6 +22,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
@@ -409,6 +410,11 @@ export function ProposeTradeFlow(props: {
             <div className="af-ptf-review">
               {summary}
               <ValueLine assets={assets} viewerRosterId={viewerRosterId} m={m} />
+              {partners.length === 1 && (
+                <TradeOfferReviewPanel leagueId={leagueId} proposerRosterId={viewerRosterId}
+                  receiverRosterId={partners[0]!} partnerName={nameOf(partners[0]!)}
+                  assets={buildProposalBody({ viewerRosterId, partners, assets, message: '', expiresInHours: expiry }).assets} />
+              )}
               <label className="af-ptf-field">
                 <span>{m.message}</span>
                 <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder={m.messagePlaceholder} rows={3} maxLength={500} />
