@@ -21,8 +21,8 @@ const copy = defineMessages({
   es: {
     back: 'Volver a la comparación', origin: 'De tu comparación', roster: 'Ver en la plantilla',
     missing: 'No pudimos confirmar que este jugador esté en tu plantilla actual.',
-    waiver: 'Revisa la disponibilidad y las reglas de waivers antes de reclamar.',
-    review: 'Revisar solicitud', load: 'Cargar en el editor', resume: 'Ver editor',
+    waiver: 'Antes de presentar un reclamo, revisa la disponibilidad del jugador y las reglas de tu liga.',
+    review: 'Revisar reclamo', load: 'Cargar en el editor', resume: 'Ver editor',
     loading: 'Verificando las plantillas…', unavailable: 'No pudimos confirmar los jugadores en las plantillas actuales.',
     ready: 'Tu selección está en el editor. Revisa los términos antes de enviar.',
     draft: 'Tu borrador sigue guardado. Termínalo o bórralo antes de empezar otro.',

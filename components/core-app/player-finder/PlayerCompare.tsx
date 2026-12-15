@@ -41,7 +41,7 @@ const pairCopy = defineMessages({
     missing: 'No matching weekly projections for this league.',
   },
   es: {
-    'my-team': 'Revisar alineación', waivers: 'Ver waivers', trades: 'Preparar intercambio',
+    'my-team': 'Revisar alineación', waivers: 'Ver reclamos', trades: 'Preparar intercambio',
     gap: (name: string, points: string) => name + ' tiene una proyección de ' + points + ' puntos más en esta liga.',
     tie: 'Ambos jugadores tienen la misma proyección en esta liga.',
     missing: 'No hay proyecciones de la misma semana para esta liga.',
