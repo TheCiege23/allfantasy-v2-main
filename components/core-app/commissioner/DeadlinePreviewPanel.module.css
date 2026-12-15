@@ -1,0 +1,20 @@
+.wrap { flex: 1 0 100%; width: 100%; min-width: 0; }
+.wrap button { min-height: 44px; white-space: normal; }
+.preview {
+  padding: 14px; margin-top: 10px;
+  border: 1px solid var(--line, #50667d); border-radius: 12px;
+  background: var(--panel, transparent); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.preview p { margin: 4px 0 8px; }
+.windows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr)); gap: 8px; margin: 12px 0; }
+.windows > div { background: var(--accent-soft, rgba(92, 170, 213, .12)); padding: 10px; border-radius: 9px; }
+.windows p:last-child { margin-bottom: 0; }
+.preview table { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 10px 0; text-align: left; }
+.preview td, .preview th { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line, #50667d); vertical-align: top; }
+.preview td[data-eligible="true"] { font-weight: 600; }
+.preview td[data-eligible="true"]::before { content: '✓ '; }
+.preview button { margin-top: 6px; }
+@media (max-width: 500px) {
+  .preview { padding: 10px; font-size: 12px; }
+  .preview td, .preview th { padding-inline: 2px; }
+}
