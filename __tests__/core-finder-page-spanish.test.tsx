@@ -399,6 +399,16 @@ describe('Player Finder — the screen’s own words, in Spanish', () => {
     expect(out).toContain('Proy. esta semana')
     expect(out).toContain('no tenemos las reglas de puntuación de esta liga, y una proyección genérica no sería la de esta liga')
     expect(out).toContain('un rango necesita primero valorar a este jugador con la puntuación de esta liga')
+    // The scoped ownership lookup found a team even though the league table has no row.
+    expect(container.querySelector('.af-pf-lv')?.textContent).toContain("Tasha's Titans")
+    expect(out).not.toContain('No está en ninguna plantilla que podamos leer en esta liga.')
+  })
+
+  it('reports an empty Spanish league result when neither lookup has an owner', () => {
+    lang.language = 'es'
+    const { container } = renderFinder({ selectedLeagueId: 'L-nowhere', leagueView: null })
+    const out = ownText(container)
+    expectSpanish(out, 'league without ownership')
     expect(out).toContain('No está en ninguna plantilla que podamos leer en esta liga.')
   })
 

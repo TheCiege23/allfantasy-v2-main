@@ -238,3 +238,63 @@
     grid-row: auto;
   }
 }
+
+/* The phone sheet owns the league picker while a profile or pair is open. */
+.af-core.af-pf .af-pf-main > .af-player-scope { width: 100%; box-sizing: border-box; }
+.af-core.af-pf .af-profile-compare,
+.af-core.af-pf .af-pair-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+}
+.af-core.af-pf .af-pf-cmp-heads { container: pair / inline-size; }
+.af-core .af-pf-cmp-heads .af-pf-cmp-head {
+  flex-direction: column;
+  align-items: stretch;
+  background: var(--surface2);
+  border-color: var(--line);
+  overflow-wrap: anywhere;
+}
+.af-pair-identity { display: flex; gap: 10px; align-items: center; }
+.af-core .af-pf-cmp-name a { color: inherit; text-decoration: none; }
+.af-core .af-pf-cmp-name a span { color: var(--accent); }
+.af-core.af-pf .af-pair-go { text-wrap: balance; }
+.af-pair-move {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: grid;
+  margin-top: auto;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text2);
+}
+.af-core .af-pf-cmp-tile.af-pair-columns {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.af-core.af-pf .af-pf-cmp-actions .af-pf-cmp-btn { min-height: 44px; }
+.af-core.af-pf .af-pf-cmp-heads .af-pf-cmp-name a { display: inline-block; padding-block: 3px; }
+.af-core.af-pf :is(.af-profile-compare,.af-pair-go,.af-pf-cmp-name a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@container pair (max-width: 530px) {
+  .af-pair-identity { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .af-core .af-pf-cmp-heads .af-pf-cmp-head { padding: 8px; gap: 8px; }
+  .af-core.af-pf .af-pair-go { padding: 6px; font-size: 13px; }
+}

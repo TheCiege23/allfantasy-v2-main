@@ -3049,16 +3049,17 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * platform id; without the id there is no roster to look him up on, and the
    * detail's own impact section already says so.
    */
-  const playerLeagueView =
-    activeKey === 'players' && selectedLeagueId && playerDetail?.player.sleeperId
-      ? await getPlayerLeagueView(
-          selectedLeagueId,
-          playerDetail.player.sleeperId,
-          userId,
-          { position: playerDetail.player.position },
-          leagueCtx,
-        ).catch(() => null)
+  // Read both ownership states independently. A missing roster match alone cannot
+  // establish free agency. Use the same membership context and depth gate.
+  const leagueViewFor = (player: NonNullable<typeof playerDetail>['player'] | undefined) =>
+    activeKey === 'players' && selectedLeagueId && player?.sleeperId
+      ? getPlayerLeagueView(selectedLeagueId, player.sleeperId, userId, { position: player.position }, leagueCtx).catch(() => null)
       : null
+  const [playerLeagueView, comparisonLeagueView] = await Promise.all([
+    leagueViewFor(playerDetail?.player),
+    userId && playerCompare && playerCompare.player.sport === playerDetail?.player.sport
+      ? leagueViewFor(playerCompare.player) : null,
+  ])
 
   /*
    * "Trade for him" as a visual (Guap, 2026-09-02): only when the held league's
@@ -3070,7 +3071,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * line) that would have thrown on every signed-in Player Finder view.
    */
   const playerTradeVisual =
-    playerDepthOpen && playerLeagueView?.ownership.kind === 'other' && selectedLeagueId && playerDetail?.player.sleeperId
+    !playerCompare && playerDepthOpen && playerLeagueView?.ownership.kind === 'other' && selectedLeagueId && playerDetail?.player.sleeperId
       ? await getPlayerTradeVisual(selectedLeagueId, playerDetail.player.sleeperId, userId, leagueCtx).catch(
           () => null,
         )
@@ -5729,6 +5730,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           valueTrend={valueTrend}
           matchupOutlook={afGate(matchupOutlook)}
           leagueView={afGate(playerLeagueView)}
+          comparisonLeagueView={afGate(comparisonLeagueView)}
           recent={recentPlayerSearches}
           trendingAdds={trendingAdds}
           tradeVisual={playerTradeVisual}

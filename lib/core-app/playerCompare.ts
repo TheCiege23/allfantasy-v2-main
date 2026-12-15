@@ -114,7 +114,7 @@ function noteFor(parts: CompareNoteParts | null, aName: string, bName: string): 
   return parts.kind === 'start' ? `Start ${self} over ${other}` : `${self} is @${parts.ownerName}’s here`
 }
 
-export function comparePlayers(a: PlayerDetail, b: PlayerDetail): PlayerCompare {
+export function comparePlayers(a: PlayerDetail, b: PlayerDetail, selectedLeagueId?: string | null): PlayerCompare {
   const aName = last(a.player.name)
   const bName = last(b.player.name)
 
@@ -123,6 +123,7 @@ export function comparePlayers(a: PlayerDetail, b: PlayerDetail): PlayerCompare 
   const leagues: Array<{ leagueId: string; leagueName: string; platform: string }> = []
   for (const d of [a, b]) {
     for (const l of d.leagues.available ? d.leagues.data : []) {
+      if (selectedLeagueId && l.leagueId !== selectedLeagueId) continue
       if (seen.has(l.leagueId)) continue
       seen.add(l.leagueId)
       leagues.push({ leagueId: l.leagueId, leagueName: l.leagueName, platform: l.platform })
