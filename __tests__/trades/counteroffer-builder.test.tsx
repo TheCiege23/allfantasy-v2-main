@@ -10,13 +10,21 @@ import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModa
 
 const rosters = [
   { rosterId: 'r1', platformUserId: 'u1', ownerName: 'Me', wins: 0, losses: 0, canReceiveProposal: true, players: [{ id: 'p1', name: 'Alpha', position: 'RB' }], picks: [], faabRemaining: 100 },
-  { rosterId: 'r2', platformUserId: 'u2', ownerName: 'Rival', wins: 0, losses: 0, canReceiveProposal: true, players: [{ id: 'p2', name: 'Beta', position: 'WR' }], picks: [], faabRemaining: 100 },
+  { rosterId: 'r2', platformUserId: 'u2', ownerName: 'Rival', wins: 0, losses: 0, canReceiveProposal: true, players: [{ id: 'p2', name: 'Beta', position: 'WR' }, { id: 'p3', name: 'Gamma', position: 'TE' }], picks: [], faabRemaining: 100 },
 ]
 
 function setup(stale = false) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     let body: unknown
     if (url.endsWith('/rosters')) body = { rosters, viewerRosterId: 'r1', viewerTeamRosterId: 'r1' }
+    else if (url.endsWith('/offer-review')) body = {
+      issue: null, checked: '2026-12-15T12:00:00Z', values: { give: 60, get: 100 }, lineups: { reason: 'drops' },
+      teams: [0, 1].map(() => ({ size: { before: 2, after: 2, limit: 3, drops: 0 } })),
+      guidance: { status: 'search', picks: [], counter: {
+        from: 1, add: 'Gamma', remove: 'Beta', give: 98, get: 100, gains: [0, 9],
+        edit: { from: 1, addId: 'p3', removeId: 'p2' },
+      } },
+    }
     else if (url.endsWith('/t1/counter') && init?.method === 'POST') body = { ok: true, tradeId: 't2' }
     else if (url.endsWith('/t1')) body = { trade: { status: 'pending', proposerRosterId: 'r2', receiverRosterId: 'r1', items: [
       { itemType: 'player', itemReference: stale ? 'missing' : 'p1', fromRosterId: 'r1', toRosterId: 'r2' },
@@ -34,6 +42,30 @@ function setup(stale = false) {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('native counteroffer builder', () => {
+  it('rechecks the edited return with the parent attached before sending the counter', async () => {
+    const { fetchMock, onSubmitted } = setup()
+    const alpha = await screen.findByRole('button', { name: /^Alpha/ })
+    await waitFor(() => expect(alpha.getAttribute('aria-pressed')).toBe('true'))
+    fireEvent.click(screen.getByTestId('propose-trade-next'))
+    fireEvent.click(screen.getByRole('button', { name: 'Check both teams' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply to draft' }))
+    await screen.findByText('Draft updated. Nothing sent.')
+    const reviews = fetchMock.mock.calls.filter(([url]) => url.endsWith('/offer-review'))
+    expect(reviews).toHaveLength(2)
+    const assets = expect.arrayContaining([
+      expect.objectContaining({ itemReference: 'p1', fromRosterId: 'r1' }),
+      expect.objectContaining({ itemReference: 'p3', fromRosterId: 'r2' }),
+    ])
+    const revised = JSON.parse(String(reviews[1]![1]?.body))
+    expect(revised).toMatchObject({ parentTradeId: 't1', assets })
+    expect(revised.assets).toHaveLength(2)
+    expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/counter'))).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Send counteroffer' }))
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledOnce())
+    const call = fetchMock.mock.calls.find(([url]) => url.endsWith('/t1/counter'))
+    expect(JSON.parse(String(call![1]?.body)).assets).toEqual(assets)
+  })
+
   it('loads the pending offer, permits edits, and posts a linked counteroffer', async () => {
     const { fetchMock, onClose, onSubmitted } = setup()
     // A counter opens straight on step 2 — its partner is fixed, so there is no partner step to show.

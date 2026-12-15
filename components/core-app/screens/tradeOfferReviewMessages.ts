@@ -2,6 +2,8 @@ import { defineMessages } from '@/lib/i18n/messages'
 
 export const tradeOfferReviewMessages = defineMessages({
   en: {
+    applyEdit: 'Apply to draft', appliedEdit: 'Draft updated. Nothing sent.',
+    staleEdit: 'The roster or offer changed. Check both teams again before editing.',
     contend: 'Contender lean · Prioritize starter gains.',
     rebuild: 'Rebuild lean · Protect future picks and depth.',
     current: 'This season · Prioritize immediate lineup needs.',
@@ -53,6 +55,8 @@ export const tradeOfferReviewMessages = defineMessages({
     unavailable: 'Could not check this offer. Try again.',
   },
   es: {
+    applyEdit: 'Aplicar al borrador', appliedEdit: 'Borrador actualizado. No se ha enviado nada.',
+    staleEdit: 'La plantilla o la oferta cambió. Vuelve a revisar ambos equipos antes de editar.',
     contend: 'En contienda · Prioriza mejorar los titulares.',
     rebuild: 'En reconstrucción · Protege las selecciones futuras y los suplentes.',
     current: 'Esta temporada · Prioriza las necesidades inmediatas.',

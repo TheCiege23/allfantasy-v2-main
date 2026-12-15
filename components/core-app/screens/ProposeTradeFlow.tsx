@@ -23,6 +23,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
+import { editDraftPlayers, type DraftCounterEdit } from '@/lib/league-trade-engine/draftCounterEdit'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
@@ -285,6 +286,29 @@ export function ProposeTradeFlow(props: {
     setAssets((list) => list.filter((a) => a.fromRosterId !== rosterId && a.toRosterId !== rosterId))
   }
 
+  function applyCounter(edit: DraftCounterEdit) {
+    if (step !== 3 || partners.length !== 1 || sending || outcome?.ok || dropsNeeded) return false
+    const from = byId.get(dealTeams[edit.from])
+    const to = byId.get(dealTeams[1 - edit.from])
+    if (!from || !to || !byId.get(partners[0]!)?.canReceiveProposal) return false
+    const selected = assets.filter(a => a.kind === 'player' && a.fromRosterId === from.rosterId)
+    const next = editDraftPlayers(edit, selected.map(a => a.ref!), from.players, to.players)
+    if (!next) return false
+    const revised = [...assets]
+    const index = edit.removeId ? revised.findIndex(a => a.kind === 'player' &&
+      a.fromRosterId === from.rosterId && a.ref === edit.removeId) : revised.length
+    if (index < 0) return false
+    const player = next.added
+    if (edit.removeId) revised.splice(index, 1)
+    if (player) revised.splice(index, 0, {
+      key: from.rosterId + ':player:' + player.id, kind: 'player', ref: player.id, label: player.name,
+      fromRosterId: from.rosterId, toRosterId: to.rosterId, value: player.value,
+    })
+    setOutcome(null)
+    setAssets(revised)
+    return true
+  }
+
   const toggleAsset = (asset: Omit<FlowAsset, 'toRosterId'>) => {
     setAssets((list) => (list.some((a) => a.key === asset.key)
       ? list.filter((a) => a.key !== asset.key)
@@ -412,6 +436,7 @@ export function ProposeTradeFlow(props: {
               <ValueLine assets={assets} viewerRosterId={viewerRosterId} m={m} />
               {partners.length === 1 && (
                 <TradeOfferReviewPanel leagueId={leagueId} proposerRosterId={viewerRosterId}
+                  onApply={!sending && !outcome?.ok && !dropsNeeded ? applyCounter : undefined}
                   receiverRosterId={partners[0]!} partnerName={nameOf(partners[0]!)}
                   assets={buildProposalBody({ viewerRosterId, partners, assets, message: '', expiresInHours: expiry }).assets} />
               )}

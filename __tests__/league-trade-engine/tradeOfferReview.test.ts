@@ -214,6 +214,7 @@ describe('guidance on both sides of a proposal', () => {
     setupSwap()
     const result = await read({ ...offer, parentTradeId: 'parent' })
     expect(result.guidance.counter).toEqual({ from: 0, remove: 'Player a1', add: 'Player a2',
+      edit: { from: 0, addId: 'a2', removeId: 'a1' },
       give: 98, get: 100, gains: [0, 9] })
     expect(mock.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ parentTradeId: 'parent',
       assets: [{ ...assets[0], itemReference: 'a2' }, assets[1]] }), 'send')

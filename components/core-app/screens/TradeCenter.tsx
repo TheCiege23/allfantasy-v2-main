@@ -2961,6 +2961,17 @@ export function TradeCenter(props: {
         viewerRosterId={rosterData?.viewerRosterId ?? null}
         partnerRosterId={partnerRosterId}
         onChoosePartner={setPartnerRosterId}
+        sport={props.sport}
+        onDraftEdit={busy ? undefined : (side, draft) => {
+          setDraftTouched(true)
+          setRecoverableDraft(null)
+          setPicking(null)
+          setResult(null)
+          setAnalyzedAt(null)
+          setError(null)
+          if (side === 'give') setGiveAssets(draft)
+          else setGetAssets(draft)
+        }}
         counteringTradeId={countering?.tradeId ?? null}
         counteringLabel={countering?.label ?? null}
         onCancelCounter={() => setCountering(null)}

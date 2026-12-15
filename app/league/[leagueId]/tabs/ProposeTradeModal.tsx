@@ -2,6 +2,7 @@
 
 import '@/components/core-app/af-core.css'
 import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
+import { editDraftPlayers, type DraftCounterEdit } from '@/lib/league-trade-engine/draftCounterEdit'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import '@/components/league/league-transactions.css'
@@ -625,6 +626,22 @@ export function ProposeTradeModal({
     patchBundle('give', partnerIds[at]!, remove)
     const nextPartner = multiTeam ? partnerIds[at + 1] : undefined
     if (nextPartner) patchBundle('give', nextPartner, add)
+  }
+
+  function applyCounter(edit: DraftCounterEdit) {
+    if (!myRoster || !partnerRoster?.canReceiveProposal || !canSubmit || isConnectedPlan ||
+      multiTeam || directPartnerLegs.length || dropsNeeded) return false
+    const giving = edit.from === 0
+    const partnerId = partnerRoster.rosterId
+    const bundle = giving ? giveBundle(partnerId) : getBundle(partnerId)
+    const change = editDraftPlayers(edit, [...bundle.players],
+      giving ? myRoster.players : partnerRoster.players,
+      giving ? partnerRoster.players : myRoster.players)
+    if (!change || change.added?.pirate?.tradeHold) return false
+    markCustomChange()
+    setError(null)
+    patchBundle(giving ? 'give' : 'get', partnerId, b => ({ ...b, players: new Set(change.ids) }))
+    return true
   }
 
   function proposalAssets(myRoster: TradeableRoster, partnerRoster: TradeableRoster) {
@@ -1296,6 +1313,7 @@ export function ProposeTradeModal({
             {!isConnectedPlan && !multiTeam && myRoster && partnerRoster && assetsReady && (
               <TradeOfferReviewPanel leagueId={leagueId} proposerRosterId={myRoster.rosterId}
                 receiverRosterId={partnerRoster.rosterId} partnerName={partnerRoster.ownerName}
+                onApply={canSubmit && partnerRoster.canReceiveProposal && !dropsNeeded && !directPartnerLegs.length ? applyCounter : undefined}
                 assets={proposalAssets(myRoster, partnerRoster).assets} parentTradeId={counterTradeId} />
             )}
             {!isConnectedPlan ? <label className="af-tp-row">

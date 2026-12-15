@@ -75,10 +75,21 @@ export async function GET(
     explain ? {} : { spendEnabled: () => false },
   )
 
+  // Use the exact evidence behind the flags. A completed trade may have an audited historical
+  // value gap that differs from today's receipt. Never expose the managers' raw review facts.
+  const gap = result.facts?.gapPct
+  const lineup = result.facts?.lineup
+  const summary = {
+    gap: gap?.ok && Number.isFinite(gap.value) ? gap.value : null,
+    historical: Boolean(result.gapBasis && result.gapBasis !== 'today'),
+    lineup: lineup?.ok ? lineup.value.map(side => side?.startingDelta ?? null) : null,
+    hasPicks: result.sides?.some(s => s.gives.some(a => a.kind === 'pick')) ?? false,
+  }
   const imported = result.trade.origin.source === 'provider'
   return NextResponse.json({
     review: result.review,
     sides: result.sideNames,
+    summary,
     tradeGrade: receiptGradeFields(result.receipt),
     /** The receipt this review rests on. Null until the receipts migration is applied. */
     reviewId: result.receipt.receiptId,
@@ -96,5 +107,5 @@ export async function GET(
     actOn: imported
       ? { platform: result.trade.origin.platform, deepLink: result.trade.origin.deepLink, note: `Approve or veto this trade on ${result.trade.origin.platform}.` }
       : null,
-  })
+  }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

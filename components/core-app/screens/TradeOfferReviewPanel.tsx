@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { DraftCounterEdit } from '@/lib/league-trade-engine/draftCounterEdit'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { useMessages } from '@/components/i18n/useMessages'
 import type { TradeOfferReview } from '@/lib/league-trade-engine/tradeOfferReview'
@@ -8,6 +9,7 @@ import { tradeOfferReviewMessages } from './tradeOfferReviewMessages'
 import styles from './TradeOfferReviewPanel.module.css'
 
 type Props = {
+  onApply?: (edit: DraftCounterEdit) => boolean
   leagueId: string
   proposerRosterId: string
   receiverRosterId: string
@@ -23,7 +25,8 @@ type Props = {
   }[]
 }
 
-export function TradeOfferReviewPanel({ leagueId, proposerRosterId, receiverRosterId, partnerName, parentTradeId, assets }: Props) {
+export function TradeOfferReviewPanel({ leagueId, proposerRosterId, receiverRosterId, partnerName, parentTradeId, assets, onApply }: Props) {
+  const [applied, setApplied] = useState<string | null>(null)
   if (!assets.length) return null
   const body = JSON.stringify({ proposerRosterId, receiverRosterId, parentTradeId,
     assets: assets.map(({ itemType, fromRosterId, toRosterId, itemReference, faabAmount, metadata }) => {
@@ -36,22 +39,32 @@ export function TradeOfferReviewPanel({ leagueId, proposerRosterId, receiverRost
     }),
   })
   // Changing the deal discards the previous result, including any in-flight response.
-  return <Review key={leagueId + body} leagueId={leagueId} body={body} partnerName={partnerName} />
+  const scope = JSON.stringify([leagueId, proposerRosterId, receiverRosterId, parentTradeId])
+  function apply(edit: DraftCounterEdit) {
+    if (!onApply?.(edit)) return false
+    setApplied(scope)
+    return true
+  }
+  return <Review key={leagueId + body} leagueId={leagueId} body={body} partnerName={partnerName}
+    onApply={onApply ? apply : undefined} recheck={applied === scope} clearRecheck={setApplied} />
 }
 
 const issues = ['access', 'eligibility', 'protection', 'counter', 'assets', 'budget', 'deadline', 'roster', 'busy', 'unavailable'] as const
 type Issue = typeof issues[number]
 
-function Review({ leagueId, body, partnerName }: Pick<Props, 'leagueId' | 'partnerName'> & { body: string }) {
+function Review({ leagueId, body, partnerName, onApply, recheck, clearRecheck }: Pick<Props, 'leagueId' | 'partnerName' | 'onApply'> & {
+  body: string; recheck: boolean; clearRecheck: (value: null) => void
+}) {
   const m = useMessages(tradeOfferReviewMessages)
   const request = useRef<AbortController | null>(null)
   const [result, setResult] = useState<TradeOfferReview | Issue | 'loading' | null>(null)
-  useEffect(() => () => request.current?.abort(), [])
-
-  async function check() {
+  const [edited] = useState(recheck)
+  const [stale, setStale] = useState(false)
+  const check = useCallback(async () => {
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
+    setStale(false)
     setResult('loading')
     try {
       const response = await fetch('/api/leagues/' + encodeURIComponent(leagueId) + '/trades/offer-review', {
@@ -65,7 +78,16 @@ function Review({ leagueId, body, partnerName }: Pick<Props, 'leagueId' | 'partn
     } catch {
       if (!controller.signal.aborted) setResult('unavailable')
     }
-  }
+  }, [leagueId, body])
+
+  // A successful edit remounts this keyed review. Only the new draft gets a read-only refresh.
+  useEffect(() => {
+    if (edited) {
+      clearRecheck(null)
+      void check()
+    }
+    return () => request.current?.abort()
+  }, [edited, check, clearRecheck])
 
   const review = result && typeof result === 'object' ? result : null
   return (
@@ -74,6 +96,8 @@ function Review({ leagueId, body, partnerName }: Pick<Props, 'leagueId' | 'partn
         {result === 'loading' ? m.loading : result ? m.refresh : m.check}
       </button>
       <div aria-live="polite">
+        {edited && <p role="status">{m.appliedEdit}</p>}
+        {stale && <p className={styles.warning}>{m.staleEdit}</p>}
         {!result && <p>{m.intro}</p>}
         {typeof result === 'string' && result !== 'loading' && <p className={styles.warning}>{m[result]}</p>}
         {review && <>
@@ -107,7 +131,8 @@ function Review({ leagueId, body, partnerName }: Pick<Props, 'leagueId' | 'partn
           {review.capIssue && <p className={styles.warning}>{review.capIssue === 'contracts' ? m.contracts : m.capUnknown}</p>}
           {review.lineups.reason && <p>{m[review.lineups.reason]}</p>}
           {!review.values && <p>{review.terms ? m.terms : m.unpriced}</p>}
-          {review.guidance && <Guidance review={review} partner={partnerName || m.partner} />}
+          {review.guidance && <Guidance review={review} partner={partnerName || m.partner}
+            onApply={onApply && !stale ? edit => { if (!onApply(edit)) setStale(true) } : undefined} />}
         </>}
       </div>
     </section>
@@ -115,7 +140,7 @@ function Review({ leagueId, body, partnerName }: Pick<Props, 'leagueId' | 'partn
 }
 
 
-function Guidance({ review, partner }: { review: TradeOfferReview; partner: string }) {
+function Guidance({ review, partner, onApply }: { review: TradeOfferReview; partner: string; onApply?: (edit: DraftCounterEdit) => void }) {
   const m = useMessages(tradeOfferReviewMessages)
   const { values, guidance: { counter, status, picks } } = review
   const num = (n: number) => n.toLocaleString(getAppIntlLocale(), { maximumFractionDigits: 1 })
@@ -159,7 +184,9 @@ function Guidance({ review, partner }: { review: TradeOfferReview; partner: stri
         <p>{m.gap} · {num(Math.abs(values.give - values.get))} → {num(Math.abs(counter.give - counter.get))}</p>
         <p>{m.afterEdit} · {num(counter.give)} → {num(counter.get)}</p>
         <p>{m.gains}<br />{m.mine} {delta(counter.gains[0])} · {partner} {delta(counter.gains[1])}</p>
-        <p>{m.manual}</p>
+        {onApply && counter.edit && counter.edit.from === counter.from
+          ? <button type="button" className={styles.apply} onClick={() => onApply(counter.edit)}>{m.applyEdit}</button>
+          : <p>{m.manual}</p>}
       </div>}
     </>
   )

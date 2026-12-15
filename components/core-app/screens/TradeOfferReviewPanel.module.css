@@ -12,6 +12,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+.review button.apply { margin-top: 12px; }
 .review button {
   min-height: 44px;
   width: 100%;

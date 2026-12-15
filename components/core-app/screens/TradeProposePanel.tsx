@@ -2,9 +2,10 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
+import { editDraftPlayers, type DraftCounterEdit } from '@/lib/league-trade-engine/draftCounterEdit'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
-import type { PickedAsset } from '@/components/core-app/screens/TradeAssetPicker'
+import { rosterPlayerAsset, type PickedAsset } from '@/components/core-app/screens/TradeAssetPicker'
 import type { LeagueRoster, RosterPlayer } from '@/components/core-app/screens/useLeagueRosters'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
@@ -168,6 +169,8 @@ export function TradeProposePanel(props: {
   /** The counterparty chosen in the builder. One selection, one meaning. */
   partnerRosterId: string | null
   onChoosePartner: (rosterId: string) => void
+  onDraftEdit?: (side: 'give' | 'get', assets: PickedAsset[]) => void
+  sport?: string | null
   /**
    * When set, sending posts a COUNTER to this trade instead of creating a fresh
    * one — `/trades/<id>/counter` rather than `/trades`.
@@ -234,6 +237,32 @@ export function TradeProposePanel(props: {
     const terms = a.itemReference ? pickTerms[a.itemReference] : undefined
     return terms ? { ...a, metadata: { ...(a.metadata ?? {}), pickTerms: terms } } : a
   }) ?? [], [reconciled, pickTerms])
+
+  function applyCounter(edit: DraftCounterEdit) {
+    if (sending || outcome?.ok || dropsNeeded || !props.onDraftEdit || !mine ||
+      !partner?.canReceiveProposal || !reconciled || reconciled.blocked.length) return false
+    const giving = edit.from === 0
+    const from = giving ? mine : partner
+    const to = giving ? partner : mine
+    const side = reconciled.assets.filter(a => a.fromRosterId === from.rosterId)
+    const draft = [...(giving ? give : get)]
+    if (draft.length !== side.length) return false
+    const selected = side.filter(a => a.itemType === 'player').map(a => a.itemReference!)
+    const change = editDraftPlayers(edit, selected, from.players, to.players)
+    if (!change) return false
+    const index = edit.removeId ? side.findIndex(a => a.itemType === 'player' && a.itemReference === edit.removeId) : draft.length
+    if (index < 0) return false
+    if (edit.removeId) draft.splice(index, 1)
+    if (change.added) draft.splice(index, 0, rosterPlayerAsset(change.added, props.sport))
+    // The board also accepts name-only market rows. Reject ambiguous or remapped identities.
+    const checked = reconcileProposal({ give: giving ? draft : give, get: giving ? get : draft,
+      myRosterId: mine.rosterId, theirRosterId: partner.rosterId, myPlayers: mine.players, theirPlayers: partner.players })
+    const ids = checked.assets.filter(a => a.fromRosterId === from.rosterId && a.itemType === 'player').map(a => a.itemReference)
+    if (checked.blocked.length || ids.length !== change.ids.length || ids.some((id, i) => id !== change.ids[i])) return false
+    setOutcome(null)
+    props.onDraftEdit(giving ? 'give' : 'get', draft)
+    return true
+  }
 
   const propose = useCallback(async (proposerDrops?: string[]) => {
     if (!leagueId || !mine || !partner || !reconciled || reconciled.blocked.length > 0) return
@@ -324,6 +353,7 @@ export function TradeProposePanel(props: {
       {mine && partner?.canReceiveProposal && reconciled && !reconciled.blocked.length && (
         <TradeOfferReviewPanel leagueId={leagueId} proposerRosterId={mine.rosterId}
           receiverRosterId={partner.rosterId} partnerName={partner.ownerName}
+          onApply={props.onDraftEdit && !sending && !outcome?.ok && !dropsNeeded ? applyCounter : undefined}
           assets={offerAssets} parentTradeId={counteringTradeId} />
       )}
       {counteringTradeId ? (
