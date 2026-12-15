@@ -217,9 +217,9 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                             <span><strong>{r.name}</strong><small>{[platformName(r), r.sport, r.season].filter(Boolean).join(' · ')}</small></span>
                           </Link>
                           <span className="af-mi-state" data-status={status}>{r.platform === 'espn' && !r.paused && connection === 'unknown'
-                            ? (es ? 'Sin verificar' : 'Unverified')
+                            ? (importCopy(es).unverified)
                             : r.platform === 'espn' && !r.paused && connection === 'checking'
-                              ? (es ? 'Verificando…' : 'Checking…') : labels[status]}</span>
+                              ? (importCopy(es).checking) : labels[status]}</span>
                           <span className="af-mi-date">{last ? <time dateTime={last}>{date.format(new Date(last))}</time> : '—'}</span>
                           <div className="af-mi-actions">
                             {canSync && r.syncKey && !expired && !r.paused && status !== 'not_applicable' && (
