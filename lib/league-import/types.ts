@@ -374,6 +374,8 @@ export interface NormalizedStandingsEntry {
 export type ImportCoverageState = 'full' | 'partial' | 'missing'
 
 export interface ImportCoverageBucket {
+  /** Preview has current-season data only. Previous seasons load after confirmation. */
+  pendingHistory?: boolean
   state: ImportCoverageState
   count?: number | null
   note?: string | null

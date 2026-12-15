@@ -197,6 +197,16 @@ async function applyLeagueState(
     if (k in existingSettings && !(k in mergedSettings)) mergedSettings[k] = existingSettings[k]
   }
 
+  // A current-season poll has no evidence about the linked seasons already backfilled.
+  const savedCoverage = asRecord(existingSettings.import_coverage)
+  if (asRecord(savedCoverage.historicalRosterSnapshots).state === 'full') {
+    const coverage = { ...asRecord(mergedSettings.import_coverage) }
+    for (const key of ['historicalRosterSnapshots', 'previousSeasons', 'tradeHistory']) {
+      if (key in savedCoverage) coverage[key] = savedCoverage[key]
+    }
+    mergedSettings.import_coverage = coverage
+  }
+
   const rosterPositions = (normalized.league as Record<string, unknown>).roster_positions
   const tier0 = buildTier0LeagueColumnPatch(normalized)
   const data: Prisma.LeagueUpdateInput = {

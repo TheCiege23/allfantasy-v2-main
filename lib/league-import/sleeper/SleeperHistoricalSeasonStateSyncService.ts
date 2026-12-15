@@ -175,6 +175,7 @@ export async function syncSleeperHistoricalSeasonStateAfterImport(args: {
       }
     }
 
+    const gaps: string[] = []
     let seasonsProcessed = 0
     let settingsSnapshotsPersisted = 0
     let rosterSnapshotsPersisted = 0
@@ -221,7 +222,11 @@ export async function syncSleeperHistoricalSeasonStateAfterImport(args: {
          * existence freezes that roster as the season's final one, forever. The stored
          * `status` says whether the last write saw a season Sleeper called complete.
          */
-        if (existingSnapshot && storedSeasonStatusIsComplete(stored?.metadata)) {
+        const enoughRosters = !seasonState.league.total_rosters || !existingSnapshot ||
+          await prisma.rosterSnapshot.count({
+            where: { leagueId: league.id, season: seasonState.season, weekOrPeriod: SEASON_END_ROSTER_SNAPSHOT_PERIOD },
+          }) >= seasonState.league.total_rosters
+        if (existingSnapshot && enoughRosters && storedSeasonStatusIsComplete(stored?.metadata)) {
           seasonsSkippedAlreadyComplete += 1
           providerCallsAvoided += 1
           continue
@@ -234,6 +239,11 @@ export async function syncSleeperHistoricalSeasonStateAfterImport(args: {
         getLeagueRosters(seasonState.externalLeagueId),
       ])
 
+      if (!rosters.length || rosters.length < seasonState.league.total_rosters ||
+          new Set(rosters.map(r => r.roster_id)).size !== rosters.length) {
+        gaps.push('Incomplete Sleeper roster response for ' + seasonState.season)
+        continue
+      }
       const ownerNameById = new Map<string, string>()
       const ownerAvatarById = new Map<string, string>()
       for (const user of users) {
@@ -342,6 +352,7 @@ export async function syncSleeperHistoricalSeasonStateAfterImport(args: {
       seasonsSkippedAlreadyComplete,
       providerCallsAvoided,
       completedSeasonsRefreshed,
+      ...(gaps.length ? { error: gaps.join('; ') } : {}),
     }
   } catch (error) {
     return {

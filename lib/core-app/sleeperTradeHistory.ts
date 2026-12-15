@@ -210,7 +210,9 @@ export async function getSleeperTradeHistory(
   const reconciled = await getReconciledTradeGrades(leagueId)
   const grades = reconciled.grades
   if (!grades) return null
-  const trades = [...grades.trades].sort((a, b) => Date.parse(b.createdIso) - Date.parse(a.createdIso)).slice(0, 60)
+  const ledger = [...new Map(grades.trades.map(t => [t.id, t])).values()].sort((a, b) => Date.parse(b.createdIso) - Date.parse(a.createdIso))
+  // Bound expensive grade calculations without truncating the league's transaction history.
+  const trades = ledger.slice(0, 60)
   const afLeagueId = opts.afLeagueId ?? null
   const currentSeason = new Date().getUTCFullYear()
   const now = new Date()
@@ -259,8 +261,8 @@ export async function getSleeperTradeHistory(
       }
     }
   }
-  const history: TradeRecord[] = trades.map((trade, i) =>
-    toTradeRecord(trade, viewerOwnerId, graded[i].expectation, mediaByPlayerId, graded[i].leagueGrade),
+  const history: TradeRecord[] = ledger.map((trade, i) =>
+    toTradeRecord(trade, viewerOwnerId, graded[i]?.expectation ?? null, mediaByPlayerId, graded[i]?.leagueGrade ?? null),
   )
   return {
     history,

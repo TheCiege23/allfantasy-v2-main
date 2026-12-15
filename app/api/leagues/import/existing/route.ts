@@ -67,6 +67,8 @@ export async function GET(request: Request) {
       visible.map((r) => ({
         id: r.id, mine: r.userId === userId, name: r.name, sport: r.sport,
         platform: r.platform, season: r.season,
+        ...(manage && r.userId === userId && r.platform === 'sleeper' && r.sport?.toLowerCase() === 'nfl'
+          ? { canRepairHistory: true } : {}),
         syncKey: keys.get(r.id) ?? null,
         paused: paused?.has(`${r.platform}:${r.platformLeagueId}`) ?? false,
         freshness: deriveSyncFreshness({

@@ -52,6 +52,7 @@
 
 import { normalizeSportForWarehouse } from '@/lib/data-warehouse/types'
 import { runWithConcurrency } from '@/lib/async-utils'
+import type { SleeperTradeArchive } from '@/lib/dynasty-import/sleeper-historical'
 import { prisma } from '@/lib/prisma'
 import { persistMutableTransactionFacts } from '@/lib/league-import/bulkWarehouseFactPersistence'
 import { getLeagueTransactions, getNflState, type SleeperTransaction } from '@/lib/sleeper-client'
@@ -289,6 +290,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
   leagueId: string
   force?: boolean
   maxPreviousSeasons?: number
+  archive?: SleeperTradeArchive
 }): Promise<SleeperHistoricalTransactionSyncSummary> {
   const league = await prisma.league
     .findUnique({
@@ -325,7 +327,17 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
     let providerCallsAvoided = 0
     let transactionCount = 0
 
+    const missing: string[] = []
+    const archive = args.archive
+    if (archive) {
+      const tail = chain[chain.length - 1]?.league.previous_league_id
+      if (!chain.length || (tail && tail !== '0')) missing.push('Incomplete Sleeper season chain')
+      for (const { externalLeagueId, season, league: source } of chain) {
+        archive.set(externalLeagueId, { season, status: source.status, sport: source.sport?.toLowerCase() })
+      }
+    }
     for (const seasonLeague of chain) {
+      const entry = archive?.get(seasonLeague.externalLeagueId)
       seasonsConsidered += 1
 
       /*
@@ -342,7 +354,14 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
       )
 
       if (shouldSkipImportedSeason({ force: args.force, league: seasonLeague.league })) {
-        if (existingRowsForSeason) {
+        // Before archive coverage was recorded, even one waiver could freeze a whole season.
+        const saved = entry ? await prisma.leagueDynastySeason.findUnique({
+          where: { uniq_league_dynasty_season_league_season: { leagueId: league.id, season: seasonLeague.season } },
+          select: { metadata: true },
+        }) : null
+        const stamp = (saved?.metadata as { sleeperTradesV1?: string } | null)?.sleeperTradesV1
+        if (entry ? stamp === seasonLeague.externalLeagueId : existingRowsForSeason) {
+          if (entry) entry.settled = true
           seasonsSkippedAlreadyComplete += 1
           providerCallsAvoided += MAX_WEEK
           continue
@@ -367,7 +386,9 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
        * the window, never narrow it — a missing state read is not evidence that nothing changed,
        * and the expensive direction is the safe one.
        */
-      const nflState = existingRowsForSeason ? await getNflState() : null
+      // The archive also feeds the season-wide ledger. Sparse fact rows alone do not prove coverage.
+      const fullRead = Boolean(entry) || args.force || seasonLeague.league.status === 'complete'
+      const nflState = existingRowsForSeason && !fullRead ? await getNflState() : null
       const firstWeek = firstWeekToFetch({
         hasExistingRows: existingRowsForSeason,
         currentWeek: typeof nflState?.week === 'number' ? nflState.week : null,
@@ -377,7 +398,16 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
       const weeklyFeeds = await fetchSleeperTransactionWeeks({
         externalLeagueId: seasonLeague.externalLeagueId,
         firstWeek,
+        ...(entry ? { fetchWeek: (id: string, week: number) => getLeagueTransactions(id, week, { strict: true, requireWeek: true }) } : {}),
+      }).catch(error => {
+        if (!entry) throw error
+        missing.push(seasonLeague.season + ': ' + getErrorMessage(error))
+        return null
       })
+      if (!weeklyFeeds) continue
+      if (entry) entry.feeds = weeklyFeeds.map(({ week, transactions }) => ({
+        week, transactions: transactions.filter(t => t.type === 'trade'),
+      }))
       let sawAnyFeed = false
       for (const { transactions: weekly } of weeklyFeeds) {
         if (!Array.isArray(weekly)) continue
@@ -390,7 +420,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
            * one path produces and the other never updates would make the two diverge on
            * re-run. Failed bids are worth capturing — as their own thing, not by loosening this.
            */
-          if (tx?.status !== 'complete') continue
+          if (tx?.status !== 'complete' && !(entry && tx?.type === 'trade' && tx.status == null)) continue
           transactionCount += 1
           rows.push(
             ...buildTransactionFacts({
@@ -407,6 +437,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
     }
 
     if (rows.length === 0) {
+      if (missing.length) throw new Error(missing.join('; '))
       const allAlreadyComplete =
         seasonsConsidered > 0 && seasonsSkippedAlreadyComplete === seasonsConsidered
       return {
@@ -433,6 +464,8 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
      * rows every time this ran. Same id, converging writes, nothing destroyed.
      */
     const written = await persistMutableTransactionFacts(rows)
+    if (written !== rows.length) missing.push('Some Sleeper transaction facts could not be saved')
+    if (missing.length) throw new Error(missing.join('; '))
 
     return {
       attempted: true,
@@ -441,7 +474,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
       seasonsImported: seasons.length,
       importedTransactionCount: transactionCount,
       importedFactCount: written,
-      tradeCount: rows.filter((r) => r.type === 'trade').length,
+      tradeCount: new Set(rows.filter(r => r.type === 'trade').map(r => r.transactionId.split(':')[0])).size,
       waiverCount: rows.filter((r) => r.type === 'waiver').length,
       freeAgentCount: rows.filter((r) => r.type === 'free_agent').length,
       seasonsConsidered,
