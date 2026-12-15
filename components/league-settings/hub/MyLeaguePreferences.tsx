@@ -247,7 +247,7 @@ export function MyLineupHelpPanel({ leagueId, autoLineups = false }: { leagueId:
                 : row?.leagueOn === false
                 ? tr('Turned off for this league by your commissioner.', 'Tu comisionado lo desactivó en esta liga.')
                 : row && hasPro && !row.accountOn
-                  ? <a href="/settings?tab=preferences">{tr('Paused. Review AutoCoach and AI Swap in account preferences.', 'En pausa. Revisa AutoCoach y AI Swap en preferencias.')}</a>
+                  ? <a href="/settings?tab=preferences">{tr('Paused. Review Chimmy Auto Start/Sit in account preferences.', 'En pausa. Revisa los cambios automáticos de Chimmy en las preferencias de tu cuenta.')}</a>
                 : tr('Before lock, swaps a starter who is out, inactive or on IR for your best healthy option.', 'Antes del cierre, cambia a un titular que está fuera, inactivo o en IR por tu mejor opción sana.')}
             </span>
           </div>
