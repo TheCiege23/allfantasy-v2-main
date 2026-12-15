@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import type { ReviewCheck, TradeReview } from '@/lib/decision-os/trade/tradeReview'
+import { TradeReviewSummary, type ReviewSummary } from './TradeReviewSummary'
 import { rememberReviewId } from '@/lib/trade-review/reviewIdStore'
 import { commissionerLetterRecord, letterRecordApplies } from '@/lib/chimmy-outcomes/engineRecord'
 import { adviceRecordMessages } from '@/lib/core-app/messages/adviceRecord'
@@ -30,6 +31,7 @@ import {
 
 type ReviewResponse = {
   review: TradeReview
+  summary?: ReviewSummary
   sides: [string, string]
   tradeGrade: { grade: string | null; partnerGrade: string | null; gradeWithheld: string | null }
   reviewId: string | null
@@ -58,6 +60,10 @@ export function TradeReviewPanel(props: {
   kind: 'af' | 'redraft' | 'provider'
   defaultOpen?: boolean
 }) {
+  return <ReviewForTrade key={JSON.stringify([props.leagueId, props.kind, props.tradeId])} {...props} />
+}
+
+function ReviewForTrade(props: Parameters<typeof TradeReviewPanel>[0]) {
   const { leagueId, tradeId, kind } = props
   const { t, tInterpolate, language } = useOptionalLanguage()
   // The server's text, in the reader's language; outside Spanish it is the server's English unchanged.
@@ -152,6 +158,8 @@ export function TradeReviewPanel(props: {
                   </span>
                 )}
               </div>
+
+              <TradeReviewSummary summary={data.summary} sides={data.sides} checks={data.review.checks} />
 
               {letterRecord ? (
                 <p className="text-white/60" data-testid="trade-review-letter-record">
