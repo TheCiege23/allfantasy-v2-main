@@ -1,7 +1,8 @@
 'use client'
 
+import { openTarget } from './LeagueJump'
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMessages } from '@/components/i18n/useMessages'
 import { journeyMessages } from '@/lib/core-app/messages/coreJourney'
 import { buildReviews, reviewHref, reviewKey, VERIFIED_SWAP, type Review } from '@/lib/core-app/coreJourney'
@@ -33,6 +34,13 @@ function readBatch(key: string): Batch | null {
 }
 
 export function DecisionJourney({ viewer, active, selected, leagues, lineup, offers, review, native, source }: Props) {
+  const panel = useRef<HTMLElement>(null)
+  const restoreFocus = useRef(false)
+  useEffect(() => {
+    if (!restoreFocus.current) return
+    restoreFocus.current = false
+    panel.current?.querySelector<HTMLElement>('.af-review-go')?.focus()
+  })
   const m = useMessages(journeyMessages)
   const storage = 'af-review-v1:' + viewer
   const [batch, setBatch] = useState<Batch | null>(null)
@@ -133,13 +141,7 @@ export function DecisionJourney({ viewer, active, selected, leagues, lineup, off
   function showDecision() {
     const target = document.getElementById(kind === 'offer' ? 'af-review-offers' : 'af-mt-starters')
       ?? document.getElementById('af-review-screen')
-    if (!target) return
-    for (let el: HTMLElement | null = target; el; el = el.parentElement) {
-      if (el instanceof HTMLDetailsElement) el.open = true
-    }
-    target.tabIndex = -1
-    target.focus({ preventScroll: true })
-    target.scrollIntoView({ block: 'start' })
+    if (target) openTarget(target)
   }
 
   // A league review may follow a wider session. Count only items in this run.
@@ -150,12 +152,13 @@ export function DecisionJourney({ viewer, active, selected, leagues, lineup, off
   const completeData = Array.isArray(lineup) && Array.isArray(offers)
   function toggle() {
     if (!key) return
+    restoreFocus.current = true
     if (done.has(key)) done.delete(key)
     else done.add(key)
     save({ leagueId: following ? batch?.leagueId : undefined, started: batch?.started ?? Date.now(), keys: following && batch ? batch.keys : keys, reviewed: Array.from(done) })
   }
   return (
-    <section className="af-review" aria-label={m[current.kind]}>
+    <section ref={panel} className="af-review af-review-active" aria-label={m[current.kind]}>
       <div className="af-review-row">
         <div role="status">
           <span className="af-review-progress">{m.progress(keys.filter(k => done.has(k)).length, keys.length)}</span>

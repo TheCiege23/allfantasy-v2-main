@@ -58,3 +58,29 @@ html[data-mode=light] .league-flow .league-flow-manage { color: #6337a8; }
 
 
 .af-core :is(.af-mu-section,.af-wlb,.nls-trades-active,.af-mt-starters,.af-tc-offers) { scroll-margin-top: 100px; }
+
+/* The review owns the next action until it closes, including after a refresh
+   clears the alert. Keep the section picker and role-specific controls. */
+nav.league-flow:has(+ .af-review-active) {
+  margin-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  border-color: var(--accent-line);
+  border-bottom-color: var(--line);
+}
+nav.league-flow:has(+ .af-review-active) .league-flow-go { display: none; }
+.af-core nav.league-flow + .af-review-active {
+  border-radius: 0 0 16px 16px;
+  border-top: 0;
+  background: var(--surface);
+}
+@container (max-width: 555px) {
+  .league-flow:has(+ .af-review-active) .league-flow-row { padding-right: 138px; }
+  .league-flow:has(+ .af-review-active) .league-flow-row > strong { flex: 1 1 0; padding-right: 0; }
+  .league-flow:has(+ .af-review-active) .league-flow-manage { flex: 0 0 auto; min-width: 44px; }
+}
+@container (max-width: 355px) {
+  .league-flow:has(+ .af-review-active) .league-flow-manage span { display: none; }
+}
+@container (max-width: 335px) {
+  .league-flow:has(+ .af-review-active) .league-flow-row > strong svg { display: none; }
+}
