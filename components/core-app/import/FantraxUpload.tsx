@@ -1,5 +1,6 @@
 'use client'
 
+import { PlatformMark } from '@/components/core-app/import/PlatformMark'
 import { useCallback, useRef, useState } from 'react'
 
 /**
@@ -140,7 +141,7 @@ export function FantraxUpload({ onUploaded }: { onUploaded?: (snapshotId: string
         league id returns its teams. Telling people the working path does not exist sent
         them to a CSV export — which on a phone is effectively a dead end.
       */}
-      <h2 className="af-im-fx-h">Have a Fantrax CSV export?</h2>
+      <h2 className="af-im-fx-h"><PlatformMark provider="fantrax" />Have a Fantrax CSV export?</h2>
       <p className="af-im-fx-p">
         Optional. A league ID is all an import needs &mdash; we read Fantrax directly. An export is
         only worth uploading for past seasons the live API does not expose, or a league whose ID
