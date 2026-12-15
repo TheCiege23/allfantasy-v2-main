@@ -87,6 +87,7 @@ const ES: Record<string, string> = {
   'Reports and history': 'Informes e historial',
   'View season recaps': 'Ver resúmenes de temporada',
   Help: 'Ayuda',
+  'Commissioner productivity': 'Productividad del comisionado',
   'Task tracker': 'Seguimiento de tareas',
   '1 team isn’t connected to an AllFantasy account yet.': '1 equipo aún no está conectado a una cuenta de AllFantasy.',
   'Invite managers': 'Invitar mánagers',

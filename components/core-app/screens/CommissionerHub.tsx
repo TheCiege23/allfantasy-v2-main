@@ -52,6 +52,7 @@ import { AutomationRecipes } from '@/components/core-app/commissioner/Automation
 import { LineupIntegrity } from '@/components/core-app/commissioner/LineupIntegrity'
 import { EliminatedLineups } from '@/components/core-app/commissioner/EliminatedLineups'
 import { FillEmptyStarters } from '@/components/core-app/commissioner/FillEmptyStarters'
+import { CommissionerProductivity } from '@/components/core-app/commissioner/CommissionerProductivity'
 import { AutomationOverview } from '@/components/core-app/commissioner/AutomationOverview'
 import { OffseasonCalendar } from '@/components/core-app/commissioner/OffseasonCalendar'
 import { IrAutoMove } from '@/components/core-app/commissioner/IrAutoMove'
@@ -327,9 +328,14 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
           The task tracker — the same findings as "Needs you now", with their review status (in progress,
           waiting on a manager, archived). Folded 2026-11-23: open, it was a third to-do list on the page.
         */}
+        {league.native && data.role === 'commissioner' ? (
+          <HubFold id="ch-productivity" title={t('Commissioner productivity')}>
+            <CommissionerProductivity key={league.id} leagueId={league.id} language={language} />
+          </HubFold>
+        ) : null}
         {data.role === 'commissioner' ? (
           <HubFold id="ch-queue" title={t('Task tracker')}>
-            <CommissionerActionQueue leagueId={league.id} />
+            <div id="ch-queue"><CommissionerActionQueue leagueId={league.id} /></div>
           </HubFold>
         ) : null}
 
