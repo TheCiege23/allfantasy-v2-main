@@ -49,6 +49,7 @@ import { navLabel } from '@/lib/core-app/navLabels'
 import type { UserLeague } from '@/app/dashboard/types'
 import { DefenseHubClient } from '@/app/idp/defense-hub/[leagueId]/DefenseHubClient'
 import { LeagueSettingsScreen } from '@/components/core-app/screens/LeagueSettingsScreen'
+import { readScoringPreview } from '@/lib/core-app/commissioner/readScoringPreview'
 import { resolveLeagueValueSurfaces } from '@/lib/values/valueSurfaceEligibility'
 import { createLeagueContext, type LeagueContext } from '@/lib/core-app/leagueContext'
 import {
@@ -4166,6 +4167,14 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           .catch(() => null)
       : null
 
+  const settingsLeague = activeKey === 'league-settings' && selectedLeagueId
+    ? rail.find(l => l.id === selectedLeagueId)
+    : null
+  const scoringPreview = settingsLeague?.isCommissioner && settingsLeague.sport === 'NFL' &&
+    isNativePlatform(settingsLeague.platform)
+    ? await readScoringPreview(settingsLeague.id, userId, language).catch(() => null)
+    : null
+
   /*
    * The all-leagues Commissioner Hub — `/core/commissioner` with no league. Matched on
    * `segment` because /core/discord and /core/hubs share the commissioner nav key. The
@@ -5401,9 +5410,10 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
          * league. The hub reads everything else itself and degrades section by section.
          */
         (() => {
-          const settingsLeague = selectedLeagueId ? (rail.find((l) => l.id === selectedLeagueId) ?? null) : null
           return settingsLeague ? (
             <LeagueSettingsScreen
+              scoringPreview={scoringPreview}
+              language={language}
               league={{
                 id: settingsLeague.id,
                 name: settingsLeague.name,

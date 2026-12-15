@@ -1,6 +1,8 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import type { readScoringPreview } from '@/lib/core-app/commissioner/readScoringPreview'
+import { ScoringPreview } from './ScoringPreview'
 import { LeagueSettingsHub } from '@/components/league-settings/hub/LeagueSettingsHub'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 
@@ -19,7 +21,11 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 export function LeagueSettingsScreen({
   league,
   userId,
+  scoringPreview,
+  language,
 }: {
+  scoringPreview?: Awaited<ReturnType<typeof readScoringPreview>>
+  language?: string
   league: {
     id: string
     name: string
@@ -37,6 +43,9 @@ export function LeagueSettingsScreen({
 
   return (
     <div className="af-core-league-settings" data-testid="core-league-settings" data-native={native ? 'true' : 'false'}>
+      {commissioner && league.sport === 'NFL' && scoringPreview && (
+        <ScoringPreview key={league.id} preview={scoringPreview} language={language} />
+      )}
       <LeagueSettingsHub
         league={{
           id: league.id,
