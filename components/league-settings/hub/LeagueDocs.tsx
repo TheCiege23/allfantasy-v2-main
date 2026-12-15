@@ -230,7 +230,7 @@ export function LeagueDocs({ leagueId, preload }: { leagueId: string; preload?: 
         if (group.length === 0) return null
         return (
           <section key={kind} className="af-lsh-docs-group" aria-label={m.kindHeading(kind)}>
-            <h4 className="af-lsh-eyebrow">{m.kindHeading(kind)}</h4>
+            <h4 className="af-lsh-eyebrow af-lsh-docs-kind">{m.kindHeading(kind)}</h4>
             <ul className="af-lsh-docs-list">
               {group.map((doc) =>
                 draft?.id === doc.id ? (
