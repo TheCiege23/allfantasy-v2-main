@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { useMessages } from '@/components/i18n/useMessages'
 import type { TradeOfferReview } from '@/lib/league-trade-engine/tradeOfferReview'
 import { tradeOfferReviewMessages } from './tradeOfferReviewMessages'
@@ -76,7 +77,7 @@ function Review({ leagueId, body, partnerName }: Pick<Props, 'leagueId' | 'partn
         {!result && <p>{m.intro}</p>}
         {typeof result === 'string' && result !== 'loading' && <p className={styles.warning}>{m[result]}</p>}
         {review && <>
-          <p>{m.checked} {new Date(review.checked).toLocaleTimeString()} · {m.note}</p>
+          <p>{m.checked} {new Date(review.checked).toLocaleTimeString(getAppIntlLocale(), { hour: 'numeric', minute: '2-digit' })} · {m.note}</p>
           {review.held && <p className={styles.warning}>{m.held}</p>}
           {review.deadlinePassed && <p className={styles.warning}>{m.passed}</p>}
           <div className={styles.teams}>
