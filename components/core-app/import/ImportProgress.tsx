@@ -82,7 +82,11 @@ export function ImportProgress({ providerLabel, accountLabel, steps, note }: Imp
         className="af-prog-ring"
         style={{ ['--af-prog-pct' as string]: `${pct}` }}
         data-failed={failed ? 'true' : undefined}
-        role="img"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={total || 1}
+        aria-valuenow={completed}
+        aria-valuetext={`${completed} of ${total} steps complete (${pct}%)`}
         aria-label={`${completed} of ${total} steps complete`}
       >
         <span className="af-prog-ring-num af-num">{pct}%</span>
@@ -94,7 +98,7 @@ export function ImportProgress({ providerLabel, accountLabel, steps, note }: Imp
       <p className="af-prog-sub">
         {providerLabel}
         {accountLabel ? ` · ${accountLabel}` : ''} · discovery, preview, then commit.
-        {failed ? '' : ' Usually under a minute.'}
+        {failed ? '' : ' Keep this page open until the import finishes.'}
       </p>
 
       <ol className="af-prog-steps">

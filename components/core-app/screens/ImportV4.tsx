@@ -4,6 +4,8 @@ import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { importCopy, isSpanish, resultCount, unconfirmedImport } from '@/lib/i18n/importMessages'
 
 import Image from 'next/image'
+import { ImportOverview, LeagueFilters } from '@/components/core-app/import/ImportOverview'
+import { clearFilters, includesRow, orderPlatforms, type Connection } from '@/components/core-app/import/importStatus'
 import Link from 'next/link'
 import { ImportTabs, ManageImports } from '@/components/core-app/import/ManageImports'
 import { splitDiscovered, useImportHistory } from '@/components/core-app/import/useImportHistory'
@@ -141,6 +143,9 @@ function StepBar({ current, names, label, done }: { current: number; names: stri
 }
 
 type DiscoveredLeague = {
+  avatarUrl?: string | null
+  leagueType?: string
+  receptionPoints?: number | null
   sourceId: string
   name: string
   sport?: string
@@ -1065,7 +1070,11 @@ export function ImportV4({
       defaultProvider || initialAccount || initialLeagueSourceId || initialPairWith || yahooError || state,
     ),
   )
-  const { history, read: readHistory, canSync, refreshing } = useImportHistory()
+  const [connection, setConnection] = useState<Connection>('checking')
+  const [searchSeason, setSearchSeason] = useState('')
+  const [filters, setFilters] = useState(clearFilters)
+  const [matchedRows, setMatchedRows] = useState<DiscoveredLeague[]>([])
+  const { history, pausedKnown, read: readHistory, canSync, refreshing } = useImportHistory()
   const [managing, setManaging] = useState(false)
   const tabsId = useHydrationSafeId('af-import-tabs')
   const refreshManagement = useCallback(() => readHistory(true, true), [readHistory])
@@ -1085,7 +1094,7 @@ export function ImportV4({
   /* Search boxes for the two long lists. Each clears when its list is replaced. */
   const [leagueSearch, setLeagueSearch] = useState('')
   const [teamSearch, setTeamSearch] = useState('')
-  useEffect(() => setLeagueSearch(''), [leagues])
+  useEffect(() => { setLeagueSearch(''); setFilters(clearFilters) }, [leagues])
   const previewSourceId = phase.k === 'preview' ? phase.sourceId : null
   useEffect(() => setTeamSearch(''), [previewSourceId])
   /* The step an unverified account was refused at, or null. Cleared by any other outcome. */
@@ -1129,7 +1138,7 @@ export function ImportV4({
   // Keep the config order within each group. A copy-paste option is usable too.
   const canPick = (opt: (typeof IMPORT_PROVIDER_UI_OPTIONS)[number]) =>
     opt.available || (opt.provider === 'yahoo' && yahooCopyPasteEnabled)
-  const platforms = [...IMPORT_PROVIDER_UI_OPTIONS].sort((a, b) => Number(canPick(b)) - Number(canPick(a)))
+  const { sorted: platforms, recommended } = orderPlatforms(IMPORT_PROVIDER_UI_OPTIONS, history ?? [], canPick)
   const hints: Partial<Record<ImportProvider, string>> = {
     sleeper: copy.username,
     mfl: copy.apiKey,
@@ -1182,8 +1191,10 @@ export function ImportV4({
   const reset = useCallback(() => {
     setFxSecret('')
     hasPrefill.current = false
+    setSearchSeason('')
     discoverSeq.current += 1
     setMatchedCount(0)
+    setMatchedRows([])
     setBulkDone(false)
     setBulkStatus({})
     setBulkMessage({})
@@ -1217,9 +1228,13 @@ export function ImportV4({
       setLeagues([])
       setHandleLinkedElsewhere(false)
       setMatchedCount(0)
+      setMatchedRows([])
       setPhase({ k: 'discovering' })
       const seq = ++discoverSeq.current
-      const res = await discoverProviderLeagues(provider, identifier, { sport: provider === 'sleeper' ? 'all' : 'nfl' })
+      const res = await discoverProviderLeagues(provider, identifier, {
+        sport: provider === 'sleeper' ? 'all' : 'nfl',
+        ...(provider === 'sleeper' && searchSeason ? { season: searchSeason } : {}),
+      })
       if (seq !== discoverSeq.current) return
       if (!res.ok && res.verificationRequired) {
         setVerifyGate({ k: 'discover', identifier })
@@ -1277,11 +1292,12 @@ export function ImportV4({
       const existing = await readHistory()
       if (seq !== discoverSeq.current) return
       const { pending, matched } = splitDiscovered(provider, found, existing ?? [])
+      setMatchedRows(found.filter(row => !pending.includes(row)))
       setMatchedCount(matched)
       setLeagues(pending)
       setHandleLinkedElsewhere(provider === 'sleeper' && payload?.handleLinkedElsewhere === true)
       setExcluded(defaultExclusionsFor(pending))
-      setAccountLabel(payload?.accountLabel ?? null)
+      setAccountLabel(payload?.accountLabel ?? (provider === 'sleeper' ? identifier : null))
       /*
        * ⚠ A LOOKUP THAT SUCCEEDED AND FOUND NOTHING USED TO RENDER AS NOTHING.
        * This branch cleared the error, set an empty list and returned to idle, so
@@ -1299,7 +1315,7 @@ export function ImportV4({
       else if (found.length === 0) setError(emptyDiscoveryMessage(provider))
       setPhase({ k: 'idle' })
     },
-    [provider, yahooConnected, readHistory]
+    [provider, yahooConnected, readHistory, searchSeason]
   )
 
   /*
@@ -1331,16 +1347,19 @@ export function ImportV4({
         return
       }
       if (!res.ok) return
-      const payload = res.data as { leagues?: DiscoveredLeague[]; accountLabel?: string; warning?: string }
+      const payload = res.data as { leagues?: DiscoveredLeague[]; accountLabel?: string; warning?: string; account?: { accountIdentifier?: string } }
+      const linked = payload?.account?.accountIdentifier
+      if (provider === 'sleeper' && linked) setAccount(value => value || linked)
       if (payload?.warning) setError(payload.warning)
       if (!payload?.leagues?.length) return
       const existing = await readHistory()
       if (cancelled || seq !== discoverSeq.current) return
       const { pending, matched } = splitDiscovered(provider, payload.leagues, existing ?? [])
+      setMatchedRows(payload.leagues.filter(row => !pending.includes(row)))
       setMatchedCount(matched)
       setLeagues(pending)
       setExcluded(defaultExclusionsFor(pending))
-      setAccountLabel(payload.accountLabel ?? null)
+      setAccountLabel(payload.accountLabel ?? linked ?? null)
     })
     return () => {
       cancelled = true
@@ -2131,8 +2150,30 @@ export function ImportV4({
     bulkCounts.needsAttestation + bulkCounts.failed === 0 &&
     bulkCounts.done + bulkCounts.exists > 0
   const lastSpace = copy.where.lastIndexOf(' ') + 1
-  const freshCount = history?.filter(row => !row.paused && row.freshness?.state === 'fresh').length ?? 0
   const es = isSpanish(language)
+  function nextActions(id: string, sport?: string | null) {
+    const prompt = es ? 'Analiza mi plantilla y recomienda mejoras.' : 'Analyze my roster and suggest improvements.'
+    const query = new URLSearchParams({ leagueId: id, prompt })
+    if (sport) query.set('sport', sport)
+    return <div className="af-next-actions">
+      <Link href={'/chimmy/chat?' + query.toString()}>{es ? 'Analizar plantilla con Chimmy' : 'Analyze my roster with Chimmy'}</Link>
+      <Link href={'/core/rankings?scope=league&panel=power&league=' + encodeURIComponent(id)}>
+        {es ? 'Ver ranking de poder' : 'View power rankings'}
+      </Link>
+    </div>
+  }
+  function manageImports() {
+    setManaging(true)
+    document.getElementById(tabsId + '-manage-tab')?.focus()
+  }
+  const showFilters = provider === 'sleeper' && leagues.length + matchedRows.length > 1
+  const matchesRow = (row: DiscoveredLeague, imported: boolean) =>
+    (!showFilters || includesRow(row, filters, imported)) &&
+    matchesImportSearch(leagueSearch, [row.name, row.season, row.sport])
+  const visibleRows = leagues.filter(row => matchesRow(row, false))
+  const visibleImported = showFilters ? matchedRows.filter(row => matchesRow(row, true)) : []
+  const hiddenSelected = selectedLeagues.length - visibleRows.filter(row => !excluded[row.sourceId]).length
+  function showAllRows() { setFilters(clearFilters); setLeagueSearch('') }
   const liveBatch = bulkRunning && !bulkDone
   const resultsVisible = bulkDone && phase.k === 'idle' && !verifyGate
   const attempted = bulkDone ? leagues.filter(l => Object.prototype.hasOwnProperty.call(bulkStatus, l.sourceId)) : []
@@ -2166,7 +2207,8 @@ export function ImportV4({
   const formFolded = (leagues.length > 0 || allExisting) && !error && !verifyGate
   const reviewing = leagues.length > 0 || (phase.k !== 'idle' && phase.k !== 'discovering')
   const completed = phase.k === 'done' || bulkDone || (allExisting && !error && !verifyGate)
-  const step = completed ? 4 : onPickScreen ? 1 : reviewing ? 3 : 2
+  const step = completed ? 5 : liveBatch || phase.k === 'committing' ? 4 : onPickScreen ? 1 : reviewing ? 3 : 2
+  const journey = es ? ['Plataforma', 'Buscar', 'Revisar', 'Importar'] : ['Platform', 'Find leagues', 'Review', 'Import']
 
   useEffect(() => {
     if ((bulkDone && !bulkRunning) || phase.k === 'done') void readHistory(true)
@@ -2418,6 +2460,16 @@ export function ImportV4({
    * button, same handler, same disabled rule — declared once so the two
    * placements cannot drift apart.
    */
+  const seasonPicker = provider === 'sleeper' ? (
+    <label className="af-season-picker">
+      {es ? 'Buscar temporada' : 'Find season'}
+      <select value={searchSeason} disabled={lookupBusy} onChange={e => setSearchSeason(e.target.value)}>
+        <option value="">{es ? 'Actual' : 'Current'}</option>
+        {Array.from({ length: 12 }, (_, i) => new Date().getFullYear() - i - 1).map(year =>
+          <option key={year} value={year}>{year}</option>)}
+      </select>
+    </label>
+  ) : null
   const submitButton = (
     <button
       type="button"
@@ -2472,6 +2524,7 @@ export function ImportV4({
     setError(null)
     setVerifyGate(null)
     setMatchedCount(0)
+    setMatchedRows([])
     setLeagues(job.items)
     setExcluded({})
     setBulkMessage(Object.fromEntries(job.items.map((item, i) => [item.sourceId,
@@ -2498,7 +2551,7 @@ export function ImportV4({
           <Link href="/core" className="af-im-skip">{importCopy(es).dashboard} <ArrowRight size={16} aria-hidden /></Link>
         </div>
         <div className="af-im af-im--simple af-im-flow">
-          <StepBar current={3} names={[copy.pick, copy.link, copy.review]} label={copy.journey} done={copy.done} />
+          <StepBar current={4} names={journey} label={copy.journey} done={copy.done} />
           {background.loginHref && <div role="alert" className="af-receipt">
             <p>{importCopy(es).sessionExpired}</p>
             <Link href={background.loginHref}>{importCopy(es).signIn}</Link>
@@ -2542,7 +2595,7 @@ export function ImportV4({
 
       <section role="tabpanel" id={tabsId + '-manage'} aria-labelledby={tabsId + '-manage-tab'}
         hidden={!managing} className="af-im-library">
-        <ManageImports active={managing} spanish={es} leagues={history}
+        <ManageImports active={managing} connectionChanged={setConnection} spanish={es} leagues={history}
           refresh={refreshManagement} refreshing={refreshing} canSync={canSync} goImport={() => setManaging(false)} />
       </section>
       <section role="tabpanel" id={tabsId + '-add'} aria-labelledby={tabsId + '-add-tab'} hidden={managing}
@@ -2556,7 +2609,7 @@ export function ImportV4({
         </div>
       )}
       {background.offline && !queued && <p role="alert">{importCopy(es).backgroundUnavailable}</p>}
-      <StepBar current={step} names={[copy.pick, copy.link, copy.review]} label={copy.journey} done={copy.done} />
+      <StepBar current={step} names={journey} label={copy.journey} done={copy.done} />
       {onPickScreen ? (
         <header className="af-im-head af-im-ask">
           <div className="af-im-intro">
@@ -2620,6 +2673,15 @@ export function ImportV4({
           <strong>{providerPillLabel(providerLabel)}</strong>
         </div>
       )}
+      {provider === 'sleeper' && formFolded && phase.k === 'idle' && !liveBatch && !bulkDone && (
+        <div className="af-season-lookup">
+          <span>{accountLabel || 'Sleeper'}</span>
+          {seasonPicker}
+          <button className="af-im-select-btn" type="button" onClick={() => void runDiscover(account.trim())}>
+            {es ? 'Buscar ligas' : 'Find leagues'}
+          </button>
+        </div>
+      )}
       {allExisting && formFolded && phase.k === 'idle' && (
         <section className="af-im-card af-im-card--leagues" data-testid="import-all-existing">
           <h2 className="af-im-found-title" tabIndex={-1} ref={reviewRef}>{copy.upToDate}</h2>
@@ -2678,15 +2740,21 @@ export function ImportV4({
           {ready.length > 0 && (
             <details className="af-receipt-box" open={ready.length <= 6 && !problems.length}>
               <summary>{bulkCounts.done} {importCopy(es).importedCount}{bulkCounts.exists > 0 && ' · ' + bulkCounts.exists + (importCopy(es).existingCount)}</summary>
-              {ready.map(l => (
-                <div className="af-receipt-row" key={l.sourceId}>
-                  <strong>{l.name}</strong>
+              {ready.map(l => {
+                const linked = history?.find(r => r.platform === provider && r.sourceId === l.sourceId &&
+                  l.season && String(r.season) === String(l.season))
+                return <div className="af-receipt-row" key={l.sourceId}>
+                  <div>{linked ? <>
+                    <Link href={'/core?league=' + encodeURIComponent(linked.id)}>{l.name} →</Link>
+                    {nextActions(linked.id, l.sport)}
+                  </> : <strong>{l.name}</strong>}</div>
                   <span>{bulkStatus[l.sourceId] === 'exists' ? (importCopy(es).existing) : (importCopy(es).imported)}</span>
                 </div>
-              ))}
+              })}
             </details>
           )}
           <div className="af-receipt-actions">
+            <button type="button" disabled={bulkRunning} onClick={manageImports}>{es ? 'Gestionar sincronización' : 'Manage sync settings'}</button>
             {ready.length > 0 && !bulkRunning && <Link href={returnTo || '/core/leagues'} className="af-btn af-im-alldone-go">
               {returnTo ? (importCopy(es).continue) : copy.openLeagues}
             </Link>}
@@ -2696,7 +2764,7 @@ export function ImportV4({
       ) : null}
 
 
-      {leagues.length > 0 && phase.k !== 'done' && !importTakeover && !liveBatch && !bulkDone ? (
+      {leagues.length > 0 && phase.k !== 'preview' && phase.k !== 'done' && !importTakeover && !liveBatch && !bulkDone ? (
         <section
           className="af-im-card af-im-card--leagues"
           data-many={leagues.length > 4 ? 'true' : undefined}
@@ -2731,7 +2799,7 @@ export function ImportV4({
                   disabled={bulkRunning}
                   onClick={() => setExcluded(defaultExclusionsFor(leagues))}
                 >
-                  {copy.selectAll}
+                  {provider === 'sleeper' ? (es ? 'Seleccionar todas las nuevas' : 'Select all new leagues') : copy.selectAll}
                 </button>
                 <button
                   type="button"
@@ -2770,13 +2838,23 @@ export function ImportV4({
               />
             </div>
           ) : null}
-          {leagueSearch.trim() && !leagues.some((l) => matchesImportSearch(leagueSearch, [l.name, l.season, l.sport])) ? (
+          {showFilters && <LeagueFilters rows={[...leagues, ...matchedRows]} filters={filters} change={setFilters} es={es} />}
+          {visibleRows.length + visibleImported.length === 0 ? (
             <p className="af-im-field-help" role="status" data-testid="import-league-search-empty">
-              Nothing matches &ldquo;{leagueSearch.trim()}&rdquo;. Check the spelling or clear the search.
+              {es ? 'Sin resultados.' : 'No matches.'}{' '}
+              <button type="button" onClick={showAllRows}>{es ? 'Ver todas' : 'Show all leagues'}</button>
             </p>
           ) : null}
           <ul className="af-im-league-list">
-            {leagues.filter((l) => matchesImportSearch(leagueSearch, [l.name, l.season, l.sport])).map((l) => {
+            {visibleImported.map(l => (
+              <li key={l.sourceId} className="af-im-league">
+                <span className="af-im-league-main">{l.name} · {l.season}</span>
+                <button type="button" className="af-im-select-btn" onClick={manageImports}>
+                  {es ? 'Ya importada' : 'Already imported'} →
+                </button>
+              </li>
+            ))}
+            {visibleRows.map((l) => {
               const choiceId = (leagues.length > 1 || l.previouslyDeleted) && !rowsAreTeams
                 ? `${choicePrefix}-${encodeURIComponent(l.sourceId)}`
                 : undefined
@@ -2820,9 +2898,14 @@ export function ImportV4({
                     />
                   ) : null}
                   <label className="af-im-league-main" htmlFor={choiceId}>
-                    <span className="af-im-league-name">{l.name}</span>
+                    <span className="af-im-league-name">
+                      {provider === 'sleeper' && l.avatarUrl && /^https:\/\/sleepercdn\.com\/avatars\/thumbs\/[\w-]+$/.test(l.avatarUrl) &&
+                        <Image alt="" unoptimized width={28} height={28} className="af-league-avatar" src={l.avatarUrl} />}
+                      {l.name}
+                    </span>
                     <span className="af-im-league-meta af-num">
-                      {[l.season, l.sport?.toUpperCase(), l.totalTeams ? copy.teamCount(l.totalTeams) : null]
+                      {[l.season, l.sport?.toUpperCase(), l.totalTeams ? copy.teamCount(l.totalTeams) : null,
+                        l.leagueType, l.receptionPoints == null ? null : l.receptionPoints === 0 ? 'Non-PPR' : l.receptionPoints + ' PPR']
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
@@ -2943,6 +3026,9 @@ export function ImportV4({
             <div className="af-im-bulk" role="region" aria-label="Import selected leagues">
               <span className="af-im-bulk-count af-num" aria-live="polite">
                 {copy.selected(selectedLeagues.length, leagues.length)}
+                {hiddenSelected > 0 && <button type="button" className="af-im-select-btn" onClick={showAllRows}>
+                  {hiddenSelected} {es ? 'seleccionadas ocultas · Ver todas' : 'selected outside filters · Show all'}
+                </button>}
               </span>
               {/*
                 ⚠ THE LABEL COUNTS WHAT IS TICKED, NOT WHAT WAS FOUND (4d build
@@ -2958,7 +3044,7 @@ export function ImportV4({
               <button
                 type="button"
                 className="af-btn af-im-bulk-btn"
-                disabled={bulkRunning || selectedLeagues.length === 0}
+                disabled={bulkRunning || selectedLeagues.length === 0 || hiddenSelected > 0}
                 onClick={() => canQueue ? void background.start(provider, selectedLeagues) : void runBulkImport()}
               >
                 {bulkRunning
@@ -2977,28 +3063,23 @@ export function ImportV4({
       <section className="af-im-card af-im-card--connect">
         {onPickScreen ? (
           <>
-            {history && history.length > 0 && (
-              <button type="button" className="af-im-summary" onClick={() => {
-                setManaging(true)
-                document.getElementById(tabsId + '-manage-tab')?.focus()
-              }}>
-                <span className="af-im-dial" aria-hidden style={{ background: `conic-gradient(#51e4bb ${100 * freshCount / history.length}%, #314360 0)` }}>
-                  <span>{history.length}</span>
-                </span>
-                <span><strong>{copy.importedCount} · {history.length}</strong>
-                  <small>{copy.freshCount} · {freshCount} / {history.length}</small></span>
-                <span>{copy.viewSync} →</span>
-              </button>
-            )}
+            <ImportOverview rows={history} auth={connection} pausedKnown={pausedKnown} es={es}
+              manage={manageImports} retry={() => void readHistory(true)} />
+            <p className="af-import-scope">{es
+              ? 'Revisa equipos, plantillas y reglas de puntuación. El historial disponible depende de la plataforma.'
+              : 'Bring over teams, rosters and scoring rules. Available history varies by platform.'}</p>
             <div className="af-im-providers af-im-pick" role="group" aria-label={copy.platform}>
-              {platforms.map((opt) => {
+              {platforms.map((opt, index) => {
                 const enabled = canPick(opt)
                 const hint = opt.available
                   ? hints[opt.provider] ?? copy.leagueLink
                   : enabled ? copy.copyPaste : copy.comingSoon
                 return (
+                  <div className="af-platform-option" key={opt.provider} data-hide-in-ios-app={opt.available ? undefined : ''}>
+                  {!enabled && (index === 0 || canPick(platforms[index - 1])) && (
+                    <h2 className="af-upcoming">{copy.comingSoon}</h2>
+                  )}
                   <button
-                    key={opt.provider}
                     type="button"
                     className="af-im-provider af-im-pick-row"
                     ref={opt.provider === provider ? platformButton : undefined}
@@ -3020,13 +3101,16 @@ export function ImportV4({
                       {PROVIDER_INITIAL[opt.provider] ?? opt.label.charAt(0)}
                     </span>
                     <span className="af-im-provider-text">
-                      <span className="af-im-provider-label">{providerPillLabel(opt.label)}</span>
+                      <span className="af-im-provider-label">{providerPillLabel(opt.label)}
+                        {opt.provider === recommended && <small className="af-recommended">{es ? 'Sugerida' : 'Recommended'}</small>}
+                      </span>
                       <span className="af-im-soon">{hint}</span>
                     </span>
                     {enabled ? (
                       <ChevronRight className="af-im-pick-chevron" size={20} aria-hidden />
                     ) : null}
                   </button>
+                  </div>
                 )
               })}
             </div>
@@ -3136,6 +3220,7 @@ export function ImportV4({
             so this whole block is already unmounted then and the test was dead. */}
         {selectable ? (
           <div className="af-im-field-block">
+            {seasonPicker}
             {field ? (
               <label className="af-im-field">
                 <span className="af-label">
@@ -3969,7 +4054,7 @@ export function ImportV4({
         <section className="af-im-card">
           <ImportProgress
             providerLabel={providerLabel}
-            accountLabel={accountLabel || (account.trim() || null)}
+            accountLabel={accountLabel || (provider === 'sleeper' ? account.trim() : null)}
             steps={progressSteps}
             note={
               <>
@@ -4021,12 +4106,13 @@ export function ImportV4({
               never asked. `alwaysShow`: an ordinary redraft guess is exactly the one to check.
             */
             leagueTypeCheck={phase.leagueId ? <LeagueTypeConfirm leagueId={phase.leagueId} alwaysShow /> : null}
-            onImportAnother={() => {
-              setAccount('')
-              reset()
-            }}
+            onImportAnother={changePlatform}
             extraActions={
               <>
+                {phase.leagueId && nextActions(phase.leagueId, phase.sport)}
+                <button type="button" className="af-im-select-btn" onClick={manageImports}>
+                  {es ? 'Gestionar sincronización' : 'Manage sync settings'}
+                </button>
             {/*
               The other half from the confirm screen. Linked: say so, by name. Not linked: say why, and
               where to do it instead. "Import it next": the next import opens with this league waiting.

@@ -8,6 +8,7 @@ import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, CircleAlert, Layers3
 import { getImportProviderLabel } from '@/lib/league-import/provider-ui-config'
 import { matchesImportSearch } from '@/lib/league-import/importListSearch'
 import type { Existing } from './useImportHistory'
+import { needsAttention as hasIssue, type Connection } from './importStatus'
 import './manage-imports.css'
 
 export function ImportTabs({ id, spanish, managing, change, count, busy }: {
@@ -44,7 +45,8 @@ type Result = 'locked' | 'failed' | 'synced'
 const pageSize = 8
 const platformName = (l: Existing) => l.platform === 'mfl' ? 'MFL' : getImportProviderLabel(l.platform)
 
-export function ManageImports({ active, spanish: es, leagues, refresh, refreshing, canSync, goImport }: {
+export function ManageImports({ active, connectionChanged, spanish: es, leagues, refresh, refreshing, canSync, goImport }: {
+  connectionChanged?: (state: Connection) => void
   active: boolean; spanish: boolean; leagues?: Existing[] | null
   refresh: () => Promise<Existing[] | null>; refreshing: boolean; canSync?: boolean; goImport: () => void
 }) {
@@ -55,23 +57,32 @@ export function ManageImports({ active, spanish: es, leagues, refresh, refreshin
   const [page, setPage] = useState(0)
   const [busy, setBusy] = useState('')
   const [feedback, setFeedback] = useState<{ name: string; result: Result } | null>(null)
-  const [espnExpired, setEspnExpired] = useState(false)
+  const [connection, setConnection] = useState<Connection>('checking')
+  const espnExpired = connection === 'expired'
   const list = useRef<HTMLDivElement>(null)
+  const checkEspn = Boolean(leagues?.some(r => r.platform === 'espn'))
 
   useEffect(() => {
-    if (!active) return
+    if (!checkEspn || refreshing) return
     const controller = new AbortController()
-    setEspnExpired(false)
+    let current = true
+    function publish(value: Connection) {
+      if (!current) return
+      setConnection(value)
+      connectionChanged?.(value)
+    }
+    publish('checking')
+    const timer = setTimeout(() => controller.abort(), 6000)
     void fetch('/api/league/auth', { cache: 'no-store', signal: controller.signal })
-      .then((res) => res.ok ? res.json() : null)
-      .then((data) => {
-        if (!controller.signal.aborted && Array.isArray(data?.auths)) {
-          setEspnExpired(data.auths.some((a: { platform: string; needsReconnect?: boolean }) =>
-            a.platform === 'espn' && a.needsReconnect === true))
-        }
-      }).catch(() => {})
-    return () => controller.abort()
-  }, [active])
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (!Array.isArray(data?.auths)) return publish('unknown')
+        const expired = data.auths.some((a: { platform: string; needsReconnect?: boolean }) =>
+          a.platform === 'espn' && a.needsReconnect === true)
+        publish(expired ? 'expired' : 'ok')
+      }).catch(() => publish('unknown')).finally(() => clearTimeout(timer))
+    return () => { current = false; clearTimeout(timer); controller.abort() }
+  }, [checkEspn, refreshing, connectionChanged, leagues])
 
   async function sync(row: Existing) {
     // An empty "only" array means every league. Only send a single eligible key.
@@ -99,8 +110,7 @@ export function ManageImports({ active, spanish: es, leagues, refresh, refreshin
   }
 
   const rows = leagues ?? []
-  const needsAttention = (r: Existing) => !r.paused && (r.freshness?.state === 'failed' ||
-    r.freshness?.state === 'stale' || (r.platform === 'espn' && espnExpired))
+  const needsAttention = (r: Existing) => hasIssue(r, connection)
   const scopes: [Scope, string, number][] = [
     ['all', importCopy(es).allLeagues, rows.length],
     ['issues', importCopy(es).filterAttention, rows.filter(needsAttention).length],
@@ -206,7 +216,10 @@ export function ManageImports({ active, spanish: es, leagues, refresh, refreshin
                             </span>
                             <span><strong>{r.name}</strong><small>{[platformName(r), r.sport, r.season].filter(Boolean).join(' · ')}</small></span>
                           </Link>
-                          <span className="af-mi-state" data-status={status}>{labels[status]}</span>
+                          <span className="af-mi-state" data-status={status}>{r.platform === 'espn' && !r.paused && connection === 'unknown'
+                            ? (es ? 'Sin verificar' : 'Unverified')
+                            : r.platform === 'espn' && !r.paused && connection === 'checking'
+                              ? (es ? 'Verificando…' : 'Checking…') : labels[status]}</span>
                           <span className="af-mi-date">{last ? <time dateTime={last}>{date.format(new Date(last))}</time> : '—'}</span>
                           <div className="af-mi-actions">
                             {canSync && r.syncKey && !expired && !r.paused && status !== 'not_applicable' && (

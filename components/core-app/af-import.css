@@ -2936,7 +2936,7 @@
 .af-im .af-continue { min-height: 46px; justify-content: center; }
 
 /* Import entry and progress */
-.af-im-workspace:has(.af-im-flow[data-screen=pick]){
+.af-im-workspace:has(.af-im-flow[data-screen=pick]:not([hidden])){
  background:radial-gradient(ellipse at 73% 18%,#12346080,transparent 46%),linear-gradient(150deg,#071630,#06101f 70%);color:#f5f9ff;
  --text:#f5f9ff;--text2:#c3d1e4;--muted:#9fb3ce;--accent:#54ddff;--line:#ffffff20;--line2:#ffffff2a;--accent-ink:#04172a}
 .af-im-workspace .af-im-flow[data-screen=pick]{display:flex;flex-direction:column;align-items:center;gap:24px}
@@ -2999,3 +2999,33 @@
 .af-batch-meter b.af-im-dial{font-size:12px;color:white}
 .af-im-workspace .af-im-flow .af-im-pick .af-im-pick-row[aria-disabled=true]{cursor:default}
 .af-im-workspace .af-im-pick-row:focus-visible,.af-im-summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.af-im-workspace .af-platform-option { min-width: 0; }
+.af-im-workspace .af-platform-option button { width: 100%; }
+.af-im-workspace .af-platform-option:has(.af-upcoming) { grid-column: 1 / -1; }
+.af-im-workspace .af-upcoming { font-size: 14px; margin: 22px 0 0; color: var(--muted); text-align: left; }
+.af-im-workspace .af-recommended { display: inline-block; margin-inline-start: 8px; color: #51e4bb; font-size: 12px; font-weight: 600; }
+.af-im-workspace .af-import-scope { text-align: left; color: var(--text2); font-size: 14px; line-height: 1.5; margin: 0; }
+.af-im-workspace .af-health { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; margin: 6px 0; color: var(--text2); }
+.af-health span:first-child { color: #51e4bb; }
+.af-health span:nth-child(2) { color: #ffca80; }
+.af-im-workspace .af-review-filters, .af-im-workspace .af-next-actions { display: flex; gap: 6px 14px; flex-wrap: wrap; }
+.af-next-actions a { padding-block: 10px; font-size: 14px; color: var(--accent); text-decoration: underline; }
+.af-review-filters select { background: var(--surface); border: 1px solid var(--line2); border-radius: 10px; color: var(--text); font: inherit; font-size: 14px; padding: 10px; min-height: 44px; min-width: 0; flex: 1 1 140px; }
+.af-im-workspace .af-league-avatar { border-radius: 50%; vertical-align: middle; margin-right: 8px; display: inline-block; }
+.af-im-workspace .af-im-bulk-count button { display: block; white-space: normal; text-align: left; }
+@media(max-width: 620px) {
+  .af-im-workspace .af-im-route { width: 100%; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); align-items: start; }
+  .af-im-workspace .af-im-route li { flex-direction: column; text-align: center; font-size: 12px; }
+  .af-im-workspace .af-im-route li::before, .af-im-workspace .af-im-route li small { display: none; }
+  .af-im-workspace .af-im-summary { display: grid; grid-template-columns: auto 1fr; }
+  .af-im-workspace .af-im-summary > span:last-child { grid-column: 2; max-width: none; margin-left: 0; text-align: left; }
+  .af-im-workspace .af-health { gap: 4px 10px; font-size: 13px; }
+  .af-im-workspace .af-im-card--leagues .af-im-bulk { flex-wrap: wrap; position: static; }
+  .af-im-workspace .af-recommended { display: block; margin: 3px 0 0; }
+}
+
+.af-im-workspace .af-season-lookup, .af-im-workspace .af-season-picker { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text2); font-size: 14px; }
+.af-im-workspace .af-season-lookup { width: 100%; max-width: 720px; margin: 0 auto; }
+.af-season-lookup > span { margin-right: auto; overflow-wrap: anywhere; }
+.af-season-picker select { color: var(--text); background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; padding: 8px; min-height: 44px; }
