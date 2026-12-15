@@ -1,5 +1,8 @@
 'use client'
 
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
+import { importCopy, isSpanish, resultCount, unconfirmedImport } from '@/lib/i18n/importMessages'
+
 import Link from 'next/link'
 import { ImportTabs, ManageImports } from '@/components/core-app/import/ManageImports'
 import { splitDiscovered, useImportHistory } from '@/components/core-app/import/useImportHistory'
@@ -7,7 +10,7 @@ import { useBackgroundBatch, type StoredBatch } from '@/components/core-app/impo
 import { BulkImportProgress, type BulkStatus } from '@/components/core-app/import/BulkImportProgress'
 import { ArrowLeft, ArrowRight, Check, ChevronRight, ShieldCheck } from 'lucide-react'
 import posthog from 'posthog-js'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { IMPORT_SEARCH_MIN_ROWS, matchesImportSearch } from '@/lib/league-import/importListSearch'
 /*
  * ⚠ af-core.css FIRST, AND IT IS LOAD BEARING — the same omission that shipped on the landing
@@ -1057,13 +1060,13 @@ export function ImportV4({
   )
   const { history, read: readHistory, canSync, refreshing } = useImportHistory()
   const [managing, setManaging] = useState(false)
-  const tabsId = useId()
+  const tabsId = useHydrationSafeId('af-import-tabs')
   const refreshManagement = useCallback(() => readHistory(true, true), [readHistory])
   useEffect(() => {
     if (managing) void refreshManagement()
   }, [managing, refreshManagement])
   const [matchedCount, setMatchedCount] = useState(0)
-  const choicePrefix = useId()
+  const choicePrefix = useHydrationSafeId('af-import-choice')
   const platformButton = useRef<HTMLButtonElement | null>(null)
   const fieldHeading = useRef<HTMLHeadingElement | null>(null)
   const moveFocus = useRef(false)
@@ -1877,9 +1880,7 @@ export function ImportV4({
       ).catch(() => null)
       if (!res) {
         setBulkStatus(prev => ({ ...prev, [sourceId]: 'unconfirmed' }))
-        setBulkMessage(prev => ({ ...prev, [sourceId]: language === 'es'
-          ? 'No se pudo verificar el resultado. Revisa tus ligas antes de reintentar.'
-          : 'Could not verify the result. Check your leagues before retrying.' }))
+        setBulkMessage(prev => ({ ...prev, [sourceId]: unconfirmedImport(language) }))
         return { leagueId: sourceId, status: 'unconfirmed', reason: null }
       }
       /*
@@ -2122,7 +2123,7 @@ export function ImportV4({
     !bulkRunning &&
     bulkCounts.needsAttestation + bulkCounts.failed === 0 &&
     bulkCounts.done + bulkCounts.exists > 0
-  const es = language === 'es'
+  const es = isSpanish(language)
   const liveBatch = bulkRunning && !bulkDone
   const resultsVisible = bulkDone && phase.k === 'idle' && !verifyGate
   const attempted = bulkDone ? leagues.filter(l => Object.prototype.hasOwnProperty.call(bulkStatus, l.sourceId)) : []
@@ -2466,7 +2467,7 @@ export function ImportV4({
     setExcluded({})
     setBulkMessage(Object.fromEntries(job.items.map((item, i) => [item.sourceId,
       job.outcomes[i] === 'unconfirmed'
-        ? (es ? 'Verifica tus ligas antes de reintentar.' : 'Check your leagues before retrying. The outcome is unconfirmed.')
+        ? (importCopy(es).checkOutcome)
         : ''])))
     setBulkStatus(Object.fromEntries(job.items.map((item, i) => [item.sourceId, job.outcomes[i]])))
     setBulkDone(true)
@@ -2485,24 +2486,24 @@ export function ImportV4({
       <div className="af-core af-im af-im--simple af-im-workspace">
         <div className="af-im-topbar">
           <Link href="/core" className="af-im-brand"><Shield /><span className="af-im-wordmark">AllFantasy</span></Link>
-          <Link href="/core" className="af-im-skip">{es ? 'Panel' : 'Dashboard'} <ArrowRight size={16} aria-hidden /></Link>
+          <Link href="/core" className="af-im-skip">{importCopy(es).dashboard} <ArrowRight size={16} aria-hidden /></Link>
         </div>
         <div className="af-im af-im--simple af-im-flow">
           <StepBar current={3} names={[copy.pick, copy.link, copy.review]} label={copy.journey} done={copy.done} />
           {background.loginHref && <div role="alert" className="af-receipt">
-            <p>{es ? 'Tu sesión ha caducado. Inicia sesión para volver a tus importaciones.' : 'Your session expired. Sign in to return to your imports.'}</p>
-            <Link href={background.loginHref}>{es ? 'Iniciar sesión' : 'Sign in'}</Link>
+            <p>{importCopy(es).sessionExpired}</p>
+            <Link href={background.loginHref}>{importCopy(es).signIn}</Link>
           </div>}
           {background.offline && <div role="alert" className="af-receipt">
-            <p>{background.missing ? (es ? 'No se encontró la importación. Revisa tus ligas.' : 'Import not found. Check your leagues before starting again.')
-              : (es ? 'Estado sin actualizar. Intentando reconectar…' : 'Progress may be out of date. Reconnecting…')}</p>
+            <p>{background.missing ? (importCopy(es).missingImport)
+              : (importCopy(es).reconnecting)}</p>
             <button type="button" onClick={background.refresh}>{copy.retryHistory}</button>
             {background.missing && <Link href="/import">{copy.change}</Link>}
           </div>}
           {queued && !queued.finished ? (
             <BulkImportProgress leagues={queued.items} status={progress} platform={queued.provider === 'sleeper' ? 'Sleeper' : 'Fantrax'}
               spanish={es} background backingOff={queued.backingOff} />
-          ) : !background.loginHref && !background.offline && <p role="status">{es ? 'Guardando importación…' : 'Saving your import…'}</p>}
+          ) : !background.loginHref && !background.offline && <p role="status">{importCopy(es).saving}</p>}
         </div>
       </div>
     )
@@ -2523,29 +2524,29 @@ export function ImportV4({
           <Shield />
           <span className="af-im-wordmark">AllFantasy</span>
         </Link>}
-        <ImportTabs id={tabsId} spanish={language === 'es'} managing={managing} change={setManaging}
+        <ImportTabs id={tabsId} spanish={es} managing={managing} change={setManaging}
           count={liveBatch ? undefined : history?.length} busy={bulkRunning || fxSaving || phase.k === 'committing'} />
         {!liveBatch && <Link href="/core" className="af-im-skip">
-          {managing || bulkDone || phase.k === 'done' ? (es ? 'Panel' : 'Dashboard') : copy.skip} <ArrowRight size={16} aria-hidden />
+          {managing || bulkDone || phase.k === 'done' ? (importCopy(es).dashboard) : copy.skip} <ArrowRight size={16} aria-hidden />
         </Link>}
       </div>
 
       <section role="tabpanel" id={tabsId + '-manage'} aria-labelledby={tabsId + '-manage-tab'}
         hidden={!managing} className="af-im-library">
-        <ManageImports active={managing} spanish={language === 'es'} leagues={history}
+        <ManageImports active={managing} spanish={es} leagues={history}
           refresh={refreshManagement} refreshing={refreshing} canSync={canSync} goImport={() => setManaging(false)} />
       </section>
       <section role="tabpanel" id={tabsId + '-add'} aria-labelledby={tabsId + '-add-tab'} hidden={managing}
         className="af-im af-im--simple af-im-flow" data-phase={phase.k} data-screen={onPickScreen ? 'pick' : 'field'}>
       {queued?.finished && onPickScreen && (
         <div className="af-receipt af-receipt-box af-previous">
-          <div><strong>{es ? 'Importación finalizada' : 'Import finished'}</strong>
-            <p>{queued.outcomes.filter(s => s === 'done' || s === 'exists').length} {es ? 'de' : 'of'} {queued.items.length} {es ? 'en AllFantasy' : 'in AllFantasy'}</p>
+          <div><strong>{importCopy(es).finished}</strong>
+            <p>{queued.outcomes.filter(s => s === 'done' || s === 'exists').length} {importCopy(es).of} {queued.items.length} {importCopy(es).inApp}</p>
           </div>
-          <button type="button" onClick={() => restoreResults(queued)}>{es ? 'Ver resultados' : 'View results'}</button>
+          <button type="button" onClick={() => restoreResults(queued)}>{importCopy(es).viewResults}</button>
         </div>
       )}
-      {background.offline && !queued && <p role="alert">{es ? 'No se pudo iniciar. Mantén esta página abierta si reintentas.' : 'Background import unavailable. Keep this page open if you retry.'}</p>}
+      {background.offline && !queued && <p role="alert">{importCopy(es).backgroundUnavailable}</p>}
       <StepBar current={step} names={[copy.pick, copy.link, copy.review]} label={copy.journey} done={copy.done} />
       {onPickScreen ? (
         <header className="af-im-head af-im-ask">
@@ -2621,14 +2622,13 @@ export function ImportV4({
       {resultsVisible && !importTakeover ? (
         <section className="af-receipt" data-testid="import-results">
           <header aria-live="polite" data-testid={bulkAllIn ? 'import-bulk-all-in' : undefined}>
-            <span className="af-im-kicker">{providerLabel} · {es ? 'Resultados' : 'Import results'}</span>
+            <span className="af-im-kicker">{providerLabel} · {importCopy(es).results}</span>
             <h2 tabIndex={-1} ref={resultTitle}>
-              {bulkRunning ? (es ? 'Reintentando…' : 'Retrying…')
-                : bulkAllIn ? (es ? 'Importación completa' : 'Import complete')
-                : es ? 'Revisa la importación' : 'Review your import'}
+              {bulkRunning ? (importCopy(es).retrying)
+                : bulkAllIn ? (importCopy(es).complete)
+                : importCopy(es).review}
             </h2>
-            <p>{es ? `${ready.length} de ${attempted.length} ligas en AllFantasy` :
-              `${ready.length} of ${attempted.length} ${attempted.length === 1 ? 'league' : 'leagues'} in AllFantasy`}</p>
+            <p>{resultCount(es, ready.length, attempted.length)}</p>
             <div className="af-receipt-track" aria-hidden="true">
               <span style={{ width: (100 * ready.length / Math.max(1, attempted.length)) + '%' }} />
             </div>
@@ -2636,9 +2636,9 @@ export function ImportV4({
           {problems.length > 0 && (
             <div className="af-receipt-box">
               <div className="af-receipt-head">
-                <h3>{es ? 'Por revisar' : 'Needs attention'} · {problems.length}</h3>
+                <h3>{importCopy(es).attention} · {problems.length}</h3>
                 {retryable.length > 1 && <button type="button" disabled={bulkRunning} onClick={() => void retryFailed()}>
-                  {es ? 'Reintentar' : 'Retry failed'} ({retryable.length})
+                  {importCopy(es).retryFailed} ({retryable.length})
                 </button>}
               </div>
               {problems.map(({ sourceId, name }) => {
@@ -2649,17 +2649,17 @@ export function ImportV4({
                 return (
                   <div className="af-receipt-row" key={sourceId}>
                     <div><strong>{name}</strong>
-                      <small>{busy ? (es ? 'Reintentando…' : 'Retrying…')
-                        : confirm ? (es ? 'Confirma tu autorización.' : 'Confirm you have permission to import.')
-                        : missing ? (es ? 'No se encontró. Revisa el ID en la plataforma.' : 'League not found. Check the ID on ' + providerLabel + '.')
-                        : status === 'provider-unavailable' ? (es ? 'Proveedor no disponible. Inténtalo más tarde.' : providerLabel + ' is unavailable. Try again later.')
-                        : bulkMessage[sourceId] || (es ? 'Error al importar.' : 'Import failed.')}</small>
+                      <small>{busy ? (importCopy(es).retrying)
+                        : confirm ? (importCopy(es).permission)
+                        : missing ? <><span>{importCopy(es).missing}</span>{' '}<span>{bulkMessage[sourceId] || (importCopy(es).checkId)}</span></>
+                        : status === 'provider-unavailable' ? <><span>{importCopy(es).unavailable}</span>{' '}<span>{bulkMessage[sourceId] || (importCopy(es).tryLater)}</span></>
+                        : bulkMessage[sourceId] || (importCopy(es).failed)}</small>
                     </div>
                     {!missing && !busy && <button type="button" disabled={bulkRunning}
                       onClick={() => confirm
-                        ? setPhase({ k: 'attest', sourceId, message: bulkMessage[sourceId] || (es ? 'Confirma tu autorización.' : 'Confirm you are authorized to import this league.') })
+                        ? setPhase({ k: 'attest', sourceId, message: bulkMessage[sourceId] || (importCopy(es).confirmPermission) })
                         : void retryLeague(sourceId)}>
-                      {confirm ? (es ? 'Confirmar' : 'Confirm') : (es ? 'Reintentar' : 'Retry')}
+                      {confirm ? (importCopy(es).confirm) : (importCopy(es).retry)}
                     </button>}
                   </div>
                 )
@@ -2668,20 +2668,20 @@ export function ImportV4({
           )}
           {ready.length > 0 && (
             <details className="af-receipt-box" open={ready.length <= 6 && !problems.length}>
-              <summary>{bulkCounts.done} {es ? 'importadas' : 'imported'}{bulkCounts.exists > 0 && ' · ' + bulkCounts.exists + (es ? ' existentes' : ' already imported')}</summary>
+              <summary>{bulkCounts.done} {importCopy(es).importedCount}{bulkCounts.exists > 0 && ' · ' + bulkCounts.exists + (importCopy(es).existingCount)}</summary>
               {ready.map(l => (
                 <div className="af-receipt-row" key={l.sourceId}>
                   <strong>{l.name}</strong>
-                  <span>{bulkStatus[l.sourceId] === 'exists' ? (es ? 'Existente' : 'Already imported') : (es ? 'Importada' : 'Imported')}</span>
+                  <span>{bulkStatus[l.sourceId] === 'exists' ? (importCopy(es).existing) : (importCopy(es).imported)}</span>
                 </div>
               ))}
             </details>
           )}
           <div className="af-receipt-actions">
             {ready.length > 0 && !bulkRunning && <Link href={returnTo || '/core/leagues'} className="af-btn af-im-alldone-go">
-              {returnTo ? (es ? 'Volver' : 'Continue') : copy.openLeagues}
+              {returnTo ? (importCopy(es).continue) : copy.openLeagues}
             </Link>}
-            <button type="button" disabled={bulkRunning} onClick={changePlatform}>{es ? 'Importar más ligas' : 'Import more leagues'}</button>
+            <button type="button" disabled={bulkRunning} onClick={changePlatform}>{importCopy(es).importMore}</button>
           </div>
         </section>
       ) : null}

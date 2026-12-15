@@ -1,5 +1,7 @@
 'use client'
 
+import { importCopy, importTabs, syncMessages } from '@/lib/i18n/importMessages'
+
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, CircleAlert, Layers3, Pause, RefreshCw, Search, Settings2 } from 'lucide-react'
@@ -11,9 +13,9 @@ import './manage-imports.css'
 export function ImportTabs({ id, spanish, managing, change, count, busy }: {
   id: string; spanish: boolean; managing: boolean; change: (next: boolean) => void; count?: number; busy: boolean
 }) {
-  const names = spanish ? ['Importar ligas', 'Mis importaciones'] : ['Import leagues', 'Manage imports']
+  const names = importTabs(spanish)
   return (
-    <div className="af-mi-tabs" role="tablist" aria-label={spanish ? 'Importaciones' : 'League imports'}>
+    <div className="af-mi-tabs" role="tablist" aria-label={importCopy(spanish).tabs}>
       {['add', 'manage'].map((key, i) => {
         const selected = managing === Boolean(i)
         return (
@@ -100,28 +102,17 @@ export function ManageImports({ active, spanish: es, leagues, refresh, refreshin
   const needsAttention = (r: Existing) => !r.paused && (r.freshness?.state === 'failed' ||
     r.freshness?.state === 'stale' || (r.platform === 'espn' && espnExpired))
   const scopes: [Scope, string, number][] = [
-    ['all', es ? 'Todas' : 'All leagues', rows.length],
-    ['issues', es ? 'Revisar' : 'Needs attention', rows.filter(needsAttention).length],
-    ['paused', es ? 'En pausa' : 'Paused', rows.filter(r => r.paused).length],
+    ['all', importCopy(es).allLeagues, rows.length],
+    ['issues', importCopy(es).filterAttention, rows.filter(needsAttention).length],
+    ['paused', importCopy(es).paused, rows.filter(r => r.paused).length],
   ]
   const filtered = rows.filter((r) => (!platform || r.platform === platform) && (!sport || r.sport === sport)
     && (scope === 'all' || (scope === 'issues' ? needsAttention(r) : r.paused))
     && matchesImportSearch(query, [r.name, platformName(r), r.season, r.sport]))
   const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1))
   const start = current * pageSize
-  const date = new Intl.DateTimeFormat(es ? 'es' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
-  const messages = es ? {
-    synced: 'Sincronización completada.', locked: 'Ya se está sincronizando.', failed: 'No se pudo confirmar la sincronización. Inténtalo de nuevo.',
-  } : {
-    synced: 'Sync completed.', locked: 'A sync is already running.', failed: 'Couldn’t confirm the sync. Please try again.',
-  }
-  const labels = es ? {
-    fresh: 'Sincronizada', stale: 'Desactualizada', failed: 'Error', syncing: 'Sincronizando', never_synced: 'Sin sincronizar',
-    not_applicable: 'Manual', paused: 'En pausa', reconnect: 'Reconectar',
-  } : {
-    fresh: 'Synced', stale: 'Out of date', failed: 'Sync failed', syncing: 'Syncing', never_synced: 'No sync yet',
-    not_applicable: 'Manual', paused: 'Paused', reconnect: 'Reconnect',
-  }
+  const date = new Intl.DateTimeFormat(importCopy(es).locale, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+  const { messages, labels } = syncMessages(es)
   function nextPage(index: number) {
     setPage(index)
     list.current?.focus({ preventScroll: true })
@@ -132,36 +123,36 @@ export function ManageImports({ active, spanish: es, leagues, refresh, refreshin
     <>
       <header className="af-mi-heading">
         <div>
-          <h1 className="af-im-title">{es ? 'Mis importaciones' : 'Manage imports'}</h1>
-          <p>{es ? 'Consulta la última sincronización de cada liga.' : 'Check the last sync or open a league.'}</p>
+          <h1 className="af-im-title">{importCopy(es).manage}</h1>
+          <p>{importCopy(es).intro}</p>
         </div>
-        <Link href="/core/sync"><Settings2 size={17} aria-hidden />{es ? 'Ajustes de sincronización' : 'Sync settings'}</Link>
+        <Link href="/core/sync"><Settings2 size={17} aria-hidden />{importCopy(es).settings}</Link>
       </header>
-      {leagues === undefined || (!leagues && refreshing) ? <p role="status">{es ? 'Cargando…' : 'Loading your leagues…'}</p>
+      {leagues === undefined || (!leagues && refreshing) ? <p role="status">{importCopy(es).loading}</p>
         : leagues === null ? (
-          <p role="alert">{es ? 'No se pudieron cargar tus ligas.' : 'Couldn’t load your leagues.'}{' '}
-            <button type="button" className="af-im-fold-btn" onClick={() => void refresh()}>{es ? 'Reintentar' : 'Try again'}</button>
+          <p role="alert">{importCopy(es).loadFailed}{' '}
+            <button type="button" className="af-im-fold-btn" onClick={() => void refresh()}>{importCopy(es).tryAgain}</button>
           </p>
         ) : !rows.length ? (
           <div className="af-mi-empty">
             <Layers3 size={36} aria-hidden />
-            <h2>{es ? 'Aún no hay ligas importadas' : 'No imported leagues yet'}</h2>
-            <button type="button" className="af-btn" onClick={goImport}>{es ? 'Importar una liga' : 'Import a league'}</button>
+            <h2>{importCopy(es).empty}</h2>
+            <button type="button" className="af-btn" onClick={goImport}>{importCopy(es).add}</button>
           </div>
         ) : (
           <>
             {espnExpired && rows.some(r => r.platform === 'espn') && (
               <div className="af-mi-warning" role="status">
                 <CircleAlert size={18} aria-hidden />
-                {es ? 'Vuelve a conectar ESPN para actualizar tus ligas.' : 'Reconnect ESPN to refresh your leagues.'}
-                <Link href="/import?provider=espn">{es ? 'Reconectar' : 'Reconnect ESPN'} →</Link>
+                {importCopy(es).refreshEspn}
+                <Link href="/import?provider=espn">{importCopy(es).reconnectEspn} →</Link>
               </div>
             )}
             {canSync === false && !refreshing && <p role="status">
-              {es ? 'No pudimos verificar qué ligas puedes actualizar.' : 'We couldn’t verify which leagues can sync.'}{' '}
-              <button type="button" className="af-im-fold-btn" onClick={() => void refresh()}>{es ? 'Reintentar' : 'Try again'}</button>
+              {importCopy(es).unknownSync}{' '}
+              <button type="button" className="af-im-fold-btn" onClick={() => void refresh()}>{importCopy(es).tryAgain}</button>
             </p>}
-            <div className="af-mi-scopes" role="group" aria-label={es ? 'Estado' : 'Sync status'}>
+            <div className="af-mi-scopes" role="group" aria-label={importCopy(es).syncStatus}>
               {scopes.map(([value, label, count]) => (
                 <button type="button" key={value} aria-pressed={scope === value} onClick={() => { setPage(0); setScope(value) }}>
                   {value === 'issues' && <CircleAlert size={15} aria-hidden />}
@@ -172,17 +163,17 @@ export function ManageImports({ active, spanish: es, leagues, refresh, refreshin
             </div>
             <div className="af-mi-controls">
               <label><Search size={18} aria-hidden />
-                <input type="search" aria-label={es ? 'Buscar ligas' : 'Search imported leagues'}
-                  placeholder={es ? 'Buscar por liga o año' : 'Search by league or year'}
+                <input type="search" aria-label={importCopy(es).search}
+                  placeholder={importCopy(es).placeholder}
                   value={query} onChange={e => { setPage(0); setQuery(e.target.value) }} />
               </label>
-              <select value={platform} aria-label={es ? 'Plataforma' : 'Platform'} onChange={e => { setPage(0); setPlatform(e.target.value) }}>
-                <option value="">{es ? 'Plataformas' : 'All platforms'}</option>
+              <select value={platform} aria-label={importCopy(es).platform} onChange={e => { setPage(0); setPlatform(e.target.value) }}>
+                <option value="">{importCopy(es).platforms}</option>
                 {[...new Set(rows.map(r => r.platform))].sort().map(p =>
                   <option key={p} value={p}>{p === 'mfl' ? 'MFL' : getImportProviderLabel(p)}</option>)}
               </select>
-              <select value={sport} aria-label={es ? 'Deporte' : 'Sport'} onChange={e => { setPage(0); setSport(e.target.value) }}>
-                <option value="">{es ? 'Deportes' : 'All sports'}</option>
+              <select value={sport} aria-label={importCopy(es).sport} onChange={e => { setPage(0); setSport(e.target.value) }}>
+                <option value="">{importCopy(es).sports}</option>
                 {[...new Set(rows.map(r => r.sport))].filter(Boolean).sort().map(p => <option key={p}>{p}</option>)}
               </select>
             </div>
@@ -190,16 +181,16 @@ export function ManageImports({ active, spanish: es, leagues, refresh, refreshin
             <div ref={list} tabIndex={-1} className="af-mi-table" aria-busy={refreshing}>
               {!filtered.length ? (
                 <div className="af-mi-empty">
-                  <p>{es ? 'No hay coincidencias.' : 'No leagues match your filters.'}</p>
+                  <p>{importCopy(es).noMatches}</p>
                   <button type="button" className="af-im-fold-btn" onClick={() => {
                     setPage(0); setQuery(''); setPlatform(''); setSport(''); setScope('all')
-                  }}>{es ? 'Quitar filtros' : 'Clear filters'}</button>
+                  }}>{importCopy(es).clear}</button>
                 </div>
               ) : (
                 <>
                   <div className="af-mi-row af-mi-labels" aria-hidden>
-                    <span>{es ? 'Liga' : 'League'}</span><span>{es ? 'Estado' : 'Status'}</span>
-                    <span>{es ? 'Última sincronización' : 'Last sync'}</span>
+                    <span>{importCopy(es).league}</span><span>{importCopy(es).status}</span>
+                    <span>{importCopy(es).lastSync}</span>
                   </div>
                   <ul>
                     {filtered.slice(start, start + pageSize).map(r => {
@@ -220,20 +211,20 @@ export function ManageImports({ active, spanish: es, leagues, refresh, refreshin
                           <div className="af-mi-actions">
                             {canSync && r.syncKey && !expired && !r.paused && status !== 'not_applicable' && (
                               <button type="button" disabled={!!busy || refreshing || status === 'syncing'}
-                                onClick={() => void sync(r)} aria-label={(es ? 'Sincronizar ' : 'Sync ') + r.name}>
-                                <RefreshCw size={15} aria-hidden />{es ? 'Actualizar' : 'Sync'}
+                                onClick={() => void sync(r)} aria-label={(importCopy(es).syncPrefix) + r.name}>
+                                <RefreshCw size={15} aria-hidden />{importCopy(es).sync}
                               </button>
                             )}
-                            <Link href={href} aria-label={(es ? 'Abrir ' : 'Open ') + r.name}><ChevronRight size={19} aria-hidden /></Link>
+                            <Link href={href} aria-label={(importCopy(es).openPrefix) + r.name}><ChevronRight size={19} aria-hidden /></Link>
                           </div>
                         </li>
                       )
                     })}
                   </ul>
                   <footer>
-                    <span aria-live="polite">{start + 1}–{Math.min(start + pageSize, filtered.length)} {es ? 'de' : 'of'} {filtered.length}</span>
-                    <button type="button" disabled={!current} aria-label={es ? 'Anterior' : 'Previous page'} onClick={() => nextPage(current - 1)}><ChevronLeft size={17} /></button>
-                    <button type="button" disabled={start + pageSize >= filtered.length} aria-label={es ? 'Siguiente' : 'Next page'} onClick={() => nextPage(current + 1)}><ChevronRight size={17} /></button>
+                    <span aria-live="polite">{start + 1}–{Math.min(start + pageSize, filtered.length)} {importCopy(es).of} {filtered.length}</span>
+                    <button type="button" disabled={!current} aria-label={importCopy(es).previous} onClick={() => nextPage(current - 1)}><ChevronLeft size={17} /></button>
+                    <button type="button" disabled={start + pageSize >= filtered.length} aria-label={importCopy(es).nextPage} onClick={() => nextPage(current + 1)}><ChevronRight size={17} /></button>
                   </footer>
                 </>
               )}
