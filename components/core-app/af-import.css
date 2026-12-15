@@ -3140,7 +3140,10 @@
   text-transform: uppercase; letter-spacing: 0; text-wrap: balance; overflow-wrap: anywhere;
 }
 .af-core.af-im-workspace .af-done-note { color:var(--text2); }
-.af-core.af-im-workspace .af-done-actions .af-btn { border-radius:99px; }
+.af-core.af-im-workspace .af-done-actions .af-btn {
+  border-radius:99px; white-space:normal; text-align:center; text-wrap:balance;
+  height:auto; min-height:48px; line-height:1.3; padding-block:12px;
+}
 
 .af-im-workspace .af-im-flow :is(.af-ir-section,.af-ir-head,.af-ir-allclear,.af-account-bar,.af-im-field-help,.af-import-scope,.af-done-note,.af-done-stat-label) {
   font-family:Archivo,system-ui,sans-serif; line-height:1.5;
