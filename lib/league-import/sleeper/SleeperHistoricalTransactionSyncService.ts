@@ -43,11 +43,8 @@
  *
  * ── ⚠ THE KEY IS DELIBERATE: THIS CONVERGES WITH THE EXISTING WRITER RATHER THAN RACING IT ──
  *
- * `transactionId` is the model's `@id`, and `SleeperTradeFactIngest` composes it as
- * `${sleeperTransactionId}:${rosterId}`. This service uses the SAME composition, so when both
- * paths see the same trade they upsert the SAME ROW. Inventing a second key here would have put
- * duplicate trades into a warehouse table that `MetaAnalysisService` counts, and nothing would
- * have failed — the numbers would simply have been wrong.
+ * Both writers pass the same transaction and roster key through sleeperFactKeys.
+ * Ownership is local to one AllFantasy import, including for shared dynasty seasons.
  */
 
 import { normalizeSportForWarehouse } from '@/lib/data-warehouse/types'

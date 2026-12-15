@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ executeRaw: vi.fn() }))
+const mocks = vi.hoisted(() => ({ executeRaw: vi.fn(), owned: vi.fn() }))
 
 vi.mock('@/lib/prisma', () => ({
-  prisma: { $executeRaw: mocks.executeRaw },
+  prisma: { transactionFact: { findMany: mocks.owned }, $executeRaw: mocks.executeRaw },
 }))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.owned.mockResolvedValue([])
   mocks.executeRaw.mockResolvedValue(1)
 })
 
@@ -89,6 +90,19 @@ describe('bulk warehouse fact persistence', () => {
     const sql = (mocks.executeRaw.mock.calls[0][0] as TemplateStringsArray).join(' ')
     expect(sql).toContain('INSERT INTO "dw_transaction_facts"')
     expect(sql).toContain('ON CONFLICT ("transactionId") DO NOTHING')
+  })
+
+  it('keeps legacy ownership and separates the same transaction on other imports', async () => {
+    const { persistMutableTransactionFacts } = await import('@/lib/league-import/bulkWarehouseFactPersistence')
+    mocks.owned.mockResolvedValueOnce([{ transactionId: 'trade:1' }])
+    const row = { transactionId: 'trade:1', sport: 'NFL', type: 'trade', playerId: null,
+      managerId: '1', rosterId: '1', season: 2025, weekOrPeriod: 1, payload: {} }
+    await persistMutableTransactionFacts(['old', 'new', 'another'].map(leagueId => ({ ...row, leagueId })))
+    const joined = mocks.executeRaw.mock.calls[0][1] as { values: unknown[] }
+    expect(joined.values).toEqual(expect.arrayContaining(['trade:1', 'trade:1:new', 'trade:1:another']))
+    expect(mocks.owned).toHaveBeenCalledWith(expect.objectContaining({
+      where: { leagueId: 'new', transactionId: { in: ['trade:1'] } },
+    }))
   })
 
   it('bulk-updates mutable Sleeper facts and keeps the latest duplicate payload', async () => {
