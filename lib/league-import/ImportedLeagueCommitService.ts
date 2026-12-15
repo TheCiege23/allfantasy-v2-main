@@ -15,6 +15,7 @@ import { IMPORT_COVERAGE_SETTINGS_KEY } from '@/lib/league-import/importCoverage
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { clearLeagueTombstone, tombstoneKeyFor } from '@/lib/league-delete/leagueTombstones'
 import { convertedLeagueMessage, findConvertedLeague } from '@/lib/league/nativeConversionLookup'
+import { espnCommitTransactionRows } from './espn/espnTransactionFacts'
 import { persistProviderTransactionFacts, type ProviderTransactionFactInput } from '@/lib/league-import/persistProviderTransactionFacts'
 import type { ImportWarningRecord } from '@/lib/league-import/types'
 import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings'
@@ -1547,6 +1548,13 @@ export async function persistImportedLeagueFromNormalization(
           return Number.isFinite(parsed.getTime()) ? parsed : undefined
         }
         for (const transaction of normalized.transactions ?? []) {
+          if (provider === 'espn') {
+            const entries = espnCommitTransactionRows(league.id, resolvedSport, normalized.league.season ?? null, transaction)
+            if (entries) {
+              rows.push(...entries)
+              continue
+            }
+          }
           const assets = Object.entries(transaction.adds ?? {})
           const picks = Array.isArray(transaction.draft_picks) ? transaction.draft_picks : []
           const base = {
