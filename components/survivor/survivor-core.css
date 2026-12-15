@@ -9,7 +9,7 @@
 .svk-sub{color:var(--svk-text2)}
 .svk-faint{color:var(--svk-faint)}
 .svk-num{font-family:var(--font-jetbrains-mono,'JetBrains Mono',monospace);font-variant-numeric:tabular-nums}
-.svk-cinzel{font-family:'Cinzel',Georgia,serif}
+.svk-cinzel{font-family:Anton, Impact, Archivo, sans-serif}
 .svk-card{border-radius:14px;border:1px solid var(--svk-line);background:var(--svk-card)}
 .svk-card2{border-radius:14px;border:1px solid var(--svk-line);background:var(--svk-card2)}
 .svk-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:#10131c;color:var(--svk-text)!important;font:600 14px var(--font-archivo,'Archivo'),system-ui,sans-serif;cursor:pointer;text-decoration:none;white-space:nowrap}
@@ -83,7 +83,7 @@
 .svk-hero-copy{flex:1 1 420px;display:flex;flex-direction:column;gap:14px;min-width:0}
 .svk-hero-art{flex:none;width:min(240px,40vw);filter:drop-shadow(0 30px 40px rgba(0,0,0,.6))}
 .svk-hero-kicker{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--svk-gold)}
-.svk-hero h1,.svk-hero h2{margin:0;font:700 clamp(30px,4.6vw,54px)/1.05 'Cinzel',Georgia,serif;color:#f3ead6;text-wrap:balance;overflow-wrap:anywhere}
+.svk-hero h1,.svk-hero h2{margin:0;font:400 clamp(30px,4.6vw,54px)/1.05 Anton, Impact, Archivo, sans-serif;color:#f3ead6;text-wrap:balance;overflow-wrap:anywhere}
 .svk-hero-sub{font-size:16px;color:#d6d9e6;max-width:60ch}
 .svk-chips{display:flex;flex-wrap:wrap;gap:8px}
 @keyframes svkFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
@@ -112,7 +112,7 @@
 .svs-trophy-art img{height:190px}
 .svs-trophy-art::after{content:"";position:absolute;left:0;right:0;bottom:0;height:18px;background:linear-gradient(180deg,#7a4a1c,#5a3412)}
 .svs-trophy-c{display:flex;flex-direction:column;gap:8px;padding:18px 16px 22px}
-.svs-trophy-name{font:700 22px/1.15 'Cinzel',Georgia,serif;color:var(--svk-gold);overflow-wrap:anywhere}
+.svs-trophy-name{font:400 22px/1.15 Anton, Impact, Archivo, sans-serif;color:var(--svk-gold);overflow-wrap:anywhere}
 .svs-records{display:flex;flex-direction:column;padding:6px 20px}
 .svs-rec{display:flex;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.06)}
 .svs-rec:last-child{border-bottom:0}
@@ -155,13 +155,13 @@
 .svm-cols{display:flex;flex-wrap:wrap;gap:20px}
 .svm-scroll{flex:1 1 520px;display:flex;flex-direction:column;gap:14px;padding:22px}
 .svm-paper{display:flex;flex-direction:column;gap:10px;padding:22px 26px 26px;border-radius:4px;background:linear-gradient(180deg,#f3e3bd,#e8d3a3);color:#3b2a14;box-shadow:inset 0 0 40px rgba(120,80,30,.25)}
-.svm-paper-sub{text-align:center;font:600 13px 'Cinzel',Georgia,serif;letter-spacing:.18em;text-transform:uppercase;color:#7a5a2a}
+.svm-paper-sub{text-align:center;font:600 13px Archivo, system-ui, sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#7a5a2a}
 .svm-slip{position:relative;display:flex;align-items:center;gap:22px;min-height:56px;padding:8px 18px;border-radius:2px;background:#faf0d7;box-shadow:0 1px 0 rgba(120,80,30,.25),0 2px 6px rgba(80,50,10,.15)}
-.svm-slip-ord{font:600 12px 'Cinzel',Georgia,serif;letter-spacing:.14em;text-transform:uppercase;color:#7a5a2a;min-width:64px}
-.svm-slip-hand{font:700 30px/1 'Caveat',cursive;color:#1f1608;overflow-wrap:anywhere}
+.svm-slip-ord{font:600 12px Archivo, system-ui, sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#7a5a2a;min-width:64px}
+.svm-slip-hand{font:400 30px/1 'Sedgwick Ave Display', 'Permanent Marker', Archivo, cursive;color:#1f1608;overflow-wrap:anywhere}
 .svm-slip[data-x='true'] .svm-slip-hand{text-decoration:line-through;text-decoration-color:#b5322a;text-decoration-thickness:3px;opacity:.75}
-.svm-stamp{margin-left:auto;padding:4px 10px;border:2px solid #b5322a;border-radius:3px;font:700 12px 'Cinzel',Georgia,serif;letter-spacing:.12em;text-transform:uppercase;color:#b5322a;transform:rotate(-5deg);white-space:nowrap}
-.svm-verdict{align-self:center;margin-top:6px;padding:6px 18px;border:3px solid #9b231c;border-radius:4px;font:700 20px 'Cinzel',Georgia,serif;letter-spacing:.16em;text-transform:uppercase;color:#9b231c;transform:rotate(-4deg)}
+.svm-stamp{margin-left:auto;padding:4px 10px;border:2px solid #b5322a;border-radius:3px;font:700 12px Archivo, system-ui, sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#b5322a;transform:rotate(-5deg);white-space:nowrap}
+.svm-verdict{align-self:center;margin-top:6px;padding:6px 18px;border:3px solid #9b231c;border-radius:4px;font:400 20px Anton, Impact, Archivo, sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#9b231c;transform:rotate(-4deg)}
 .svm-aside{flex:1 1 380px;display:flex;flex-direction:column;gap:16px}
 .svm-torches{display:flex;flex-wrap:wrap;gap:4px}
 .svm-torches img{width:22px;height:22px}
@@ -183,7 +183,7 @@
 .svr-crest{width:190px;filter:drop-shadow(0 20px 30px rgba(0,0,0,.6));animation:svrCrest .9s cubic-bezier(.2,.8,.2,1) both}
 .svr-buff{width:150px;margin-top:-10px;animation:svrBuff .7s ease-out .8s both}
 .svr-up{animation:svrUp .5s ease-out both}
-.svr-title{margin:0;font:700 34px/1.1 'Cinzel',Georgia,serif;color:#f1d58a}
+.svr-title{margin:0;font:400 34px/1.1 Anton, Impact, Archivo, sans-serif;color:#f1d58a}
 .svr-mates{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:10px 0 0;padding:0;list-style:none}
 .svr-mates li{display:flex;flex-direction:column;align-items:center;gap:4px;width:92px;font-size:12px;font-weight:600;overflow-wrap:anywhere}
 .svr-wide{width:100%}

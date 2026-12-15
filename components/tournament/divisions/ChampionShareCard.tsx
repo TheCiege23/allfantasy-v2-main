@@ -9,6 +9,7 @@
  * conference league chat (`/api/tournament/divisions/share-to-chat`). It is shown only when the
  * server says the viewer is a member of one of the tournament's leagues; the route checks again.
  */
+import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import { useRef, useState } from 'react'
 import { crestFor } from '@/lib/tournament/divisions/identity'
 import { SHARE_SIZES, type ShareCard, type ShareSize } from '@/lib/tournament/divisions/shareCard'
@@ -25,11 +26,11 @@ function ShareCardFace({ card, view, size, showPath, showStats }: { card: ShareC
   // The story fits the whole road; shorter cards keep its last rounds.
   const rows = showPath ? card.path.slice(size === 'story' ? 0 : size === 'post' ? -3 : -1) : []
   return (
-    <div className="relative flex flex-col items-center overflow-hidden text-white" style={{ width, height, padding: 64, background: 'radial-gradient(ellipse at 50% 22%, #8a7a45 0%, #3a3320 35%, #0b0d14 75%)', fontFamily: "'Archivo', ui-sans-serif, sans-serif" }}>
+    <div className="relative flex flex-col items-center overflow-hidden text-white" style={{ width, height, padding: 64, background: 'radial-gradient(ellipse at 50% 22%, #0c3953 0%, #0a1d30 35%, #06111e 75%)', fontFamily: "'Archivo', ui-sans-serif, sans-serif" }}>
       <p style={{ fontSize: 30, letterSpacing: 10, fontWeight: 800, color: '#ffd98a' }}>{card.eyebrow.toUpperCase()}</p>
       <div style={{ marginTop: 24 }}><DivisionCrest art={crestFor(division, conference)} size={crestSize} /></div>
       {/* Solid gold, not background-clip text: the PNG export cannot render clipped gradients. */}
-      <p style={{ fontSize: (card.champion ? 120 : 84) * (size === 'square' ? 0.8 : 1), fontWeight: 900, letterSpacing: 8, lineHeight: 1.15, marginTop: 16, color: '#f2c75c', textShadow: '0 4px 0 #8a6420' }}>{card.headline}</p>
+      <p style={{ fontSize: (card.champion ? 120 : 84) * (size === 'square' ? 0.8 : 1), fontFamily: 'Anton, Impact, sans-serif', fontWeight: 400, letterSpacing: 3, lineHeight: 1.15, marginTop: 16, color: '#f2c75c', textShadow: '0 4px 0 #8a6420' }}>{card.headline}</p>
       <p style={{ fontSize: 60, fontWeight: 800, marginTop: 8 }}>{card.team}</p>
       <p style={{ fontSize: 30, color: '#c7cbe0', marginTop: 8 }}>{card.subtitle}</p>
       {showStats && (
@@ -55,7 +56,7 @@ function ShareCardFace({ card, view, size, showPath, showStats }: { card: ShareC
       )}
       <div style={{ position: 'absolute', left: 64, right: 64, bottom: 48, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
         <span style={{ fontSize: 28, letterSpacing: 4, fontWeight: 800, color: '#c7cbe0' }}>ALLFANTASY</span>
-        <span style={{ fontSize: 40, color: '#e8b84a', fontFamily: 'Caveat, cursive' }}>created by KB</span>
+        <span style={{ fontSize: 40, color: '#65e4fa', fontFamily: 'Sedgwick Ave Display, cursive' }}>created by KB</span>
       </div>
     </div>
   )
@@ -79,7 +80,8 @@ export function ChampionShareStudio({ card, view, shareUrl, chatShare }: { card:
     const el = exportRef.current?.firstElementChild as HTMLElement | null
     if (!el) return null
     const html2canvas = (await import('html2canvas')).default
-    return html2canvas(el, { scale: 1, width, height, backgroundColor: '#0b0d14', useCORS: true, logging: false })
+    await prepareCanvasFonts()
+    return html2canvas(el, { scale: 1, width, height, backgroundColor: '#06111e', useCORS: true, logging: false })
   }
 
   async function postToChat() {
@@ -126,9 +128,9 @@ export function ChampionShareStudio({ card, view, shareUrl, chatShare }: { card:
         </div>
       </section>
       <aside className="space-y-4">
-        <section className="rounded-2xl border border-white/10 bg-[#0b0d14] p-5">
+        <section className="rounded-2xl border border-white/10 bg-[#06111e] p-5">
           <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-slate-400">Size</h2>
-          <div role="radiogroup" aria-label="Card size" className="mt-2 inline-flex flex-wrap gap-1 rounded-xl border border-white/10 bg-[#07080d] p-1">
+          <div role="radiogroup" aria-label="Card size" className="mt-2 inline-flex flex-wrap gap-1 rounded-xl border border-white/10 bg-[#06111e] p-1">
             {(Object.keys(SHARE_SIZES) as ShareSize[]).map(k => <button key={k} type="button" role="radio" aria-checked={size === k} onClick={() => setSize(k)} className="min-h-11 rounded-lg px-3 text-sm font-semibold text-slate-300 aria-checked:bg-[#1a1c26] aria-checked:text-[#ffd98a]">{SHARE_SIZES[k].label}</button>)}
           </div>
           <p className="mt-2 text-sm text-slate-400">Exports at {width} × {height} · {SHARE_SIZES[size].use}.</p>

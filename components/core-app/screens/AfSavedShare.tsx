@@ -1,5 +1,6 @@
 'use client'
 
+import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import { useState } from 'react'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { receiptsCardMessages } from '@/lib/core-app/messages/receiptsCard'
@@ -50,19 +51,19 @@ function drawCard(t: SavedTip, es: boolean, link: string | null): HTMLCanvasElem
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
   const g = ctx.createLinearGradient(0, 0, 1200, 630)
-  g.addColorStop(0, '#0b1020')
-  g.addColorStop(1, '#1d1340')
+  g.addColorStop(0, '#06111e')
+  g.addColorStop(1, '#0c3953')
   ctx.fillStyle = g
   ctx.fillRect(0, 0, 1200, 630)
   const { headline, detail, footer } = savedLines(t, es)
-  ctx.fillStyle = '#3ecf8e'
-  ctx.font = 'bold 72px system-ui, sans-serif'
+  ctx.fillStyle = '#65e4fa'
+  ctx.font = '72px Anton, Impact, sans-serif'
   ctx.fillText(headline, 80, 240, 1040)
   ctx.fillStyle = '#ffffff'
-  ctx.font = '600 44px system-ui, sans-serif'
+  ctx.font = '600 44px Archivo, sans-serif'
   ctx.fillText(detail, 80, 330, 1040)
   ctx.fillStyle = '#a7b0c8'
-  ctx.font = '32px system-ui, sans-serif'
+  ctx.font = '32px Archivo, sans-serif'
   ctx.fillText(footer, 80, 540, 1040)
   /*
    * The sharer's referral link, printed on the image (2026-11-15): a screenshot or a downloaded card
@@ -70,8 +71,8 @@ function drawCard(t: SavedTip, es: boolean, link: string | null): HTMLCanvasElem
    */
   const label = referralLinkLabel(link)
   if (label) {
-    ctx.fillStyle = '#3ecf8e'
-    ctx.font = '600 30px system-ui, sans-serif'
+    ctx.fillStyle = '#65e4fa'
+    ctx.font = '600 30px Archivo, sans-serif'
     ctx.fillText(label, 80, 590, 1040)
   }
   return canvas
@@ -85,6 +86,7 @@ export function AfSavedShare({ tip, es }: { tip: SavedTip; es: boolean }) {
   const share = async () => {
     setBusy(true)
     try {
+      await prepareCanvasFonts()
       const canvas = drawCard(tip, es, referralLink)
       if (!canvas) return
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))

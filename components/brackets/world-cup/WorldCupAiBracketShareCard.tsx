@@ -106,7 +106,7 @@ export default function WorldCupAiBracketShareCard({
   return (
     <section
       data-testid="world-cup-ai-share-card"
-      className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-cyan-300/[0.09] to-white/[0.035] p-4 backdrop-blur"
+      className="rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-[#0c3953] to-[#06111e] p-4 backdrop-blur"
     >
       <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-2.5">
@@ -114,10 +114,10 @@ export default function WorldCupAiBracketShareCard({
             <Sparkles className="h-4 w-4 text-white/85" aria-hidden />
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] font-black uppercase tracking-[0.18em] text-white/50">
+            <p className="font-script text-lg text-[#65e4fa]">
               {t("wc.aiShareCard.eyebrow")}
             </p>
-            <h3 className="text-base font-black text-white sm:text-lg">{result.title}</h3>
+            <h3 className="af-display-title text-xl text-white sm:text-2xl">{result.title}</h3>
             <p className="mt-0.5 text-xs leading-5 text-white/50">
               {t("wc.aiShareCard.subtitle")}
             </p>

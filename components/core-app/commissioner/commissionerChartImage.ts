@@ -26,9 +26,9 @@ function paintCommissionerChart(title: string, layout: ChartImageLayout, rows: C
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, width, height)
   ctx.fillStyle = '#182947'
-  ctx.font = 'bold 26px Arial'
+  ctx.font = '26px Anton, Impact, sans-serif'
   ctx.fillText(title, 26, 38, width - 52)
-  ctx.font = '14px Arial'
+  ctx.font = '14px Archivo, sans-serif'
   ctx.fillStyle = '#475c78'
   const description = layout === 'history' ? 'Measured health scores · UTC'
     : rows[0]?.join(' · ') ?? ''
@@ -45,11 +45,11 @@ function paintCommissionerChart(title: string, layout: ChartImageLayout, rows: C
     const span = (width - 52 - 188) / Math.max(1, labels.length - 1)
     const x = (i: number) => i === 0 ? 26 : 214 + (i - 1) * span
     ctx.fillStyle = '#182947'
-    ctx.font = 'bold 14px Arial'
+    ctx.font = 'bold 14px Archivo, sans-serif'
     labels.forEach((label, i) => ctx.fillText(String(label), x(i), 94, i === 0 ? 176 : span - 4))
     chartRows.forEach((row, index) => {
       const y = 106 + index * 34
-      ctx.font = '14px Arial'
+      ctx.font = '14px Archivo, sans-serif'
       ctx.fillStyle = '#f4f7fb'
       ctx.fillRect(22, y, width - 44, 31)
       row.forEach((value, i) => {
@@ -65,7 +65,7 @@ function paintCommissionerChart(title: string, layout: ChartImageLayout, rows: C
     const max = layout === 'history' ? 100 : Math.max(1, ...data.map((row) => Number(row[1]) || 0))
     data.forEach(([label, value], index) => {
       const y = 91 + index * 34
-      ctx.font = '14px Arial'
+      ctx.font = '14px Archivo, sans-serif'
       ctx.fillStyle = '#182947'
       ctx.fillText(String(label), 26, y + 18, 190)
       const n = Number(value) || 0
@@ -111,13 +111,13 @@ export function renderCommissionerChartSvg(title: string, layout: ChartImageLayo
     }
     return {
       fillStyle: '#182947',
-      font: '14px Arial',
+      font: '14px Archivo, sans-serif',
       fillRect(x, y, width, height) {
         add('rect', { x, y, width, height, fill: String(this.fillStyle) })
       },
       fillText(content, x, y, maxWidth) {
         const size = Number.parseInt(this.font.match(/\d+/)?.[0] ?? '14', 10)
-        const text = add('text', { x, y, fill: String(this.fillStyle), 'font-family': 'Arial', 'font-size': size,
+        const text = add('text', { x, y, fill: String(this.fillStyle), 'font-family': this.font.includes('Anton') ? 'Anton, Impact, sans-serif' : 'Archivo, sans-serif', 'font-size': size,
           'font-weight': this.font.startsWith('bold') ? 'bold' : 'normal' })
         text.textContent = content
         if (maxWidth && content.length * size * .61 > maxWidth) {
@@ -147,9 +147,9 @@ export function renderVisibleChartSvg(title: string, plot: SVGSVGElement) {
   label.setAttribute('x', '16')
   label.setAttribute('y', '30')
   label.setAttribute('fill', '#172b46')
-  label.setAttribute('font-family', 'system-ui, sans-serif')
+  label.setAttribute('font-family', 'Anton, Impact, sans-serif')
   label.setAttribute('font-size', '19')
-  label.setAttribute('font-weight', '700')
+  label.setAttribute('font-weight', '400')
   label.textContent = title
   const chart = plot.cloneNode(true) as SVGSVGElement
   chart.setAttribute('y', '44')

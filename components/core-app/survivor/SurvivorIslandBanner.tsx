@@ -220,7 +220,7 @@ export function SurvivorEmblem({ ball, size = 132 }: { ball: SportBall; size?: n
       </g>
       <g transform="translate(100 166) scale(.95)"><Ball kind={ball} /></g>
       <path d="M30 184 L170 184 L162 206 L38 206Z" fill="#2a170b" stroke={`url(#${id}r)`} strokeWidth="2.5" />
-      <text x="100" y="200" textAnchor="middle" fontFamily="Cinzel, Georgia, serif" fontWeight="700" fontSize="13" letterSpacing="3" fill="#ead2a2">SURVIVOR</text>
+      <text x="100" y="200" textAnchor="middle" fontFamily="Anton, Impact, sans-serif" fontWeight="400" fontSize="13" letterSpacing="3" fill="#ead2a2">SURVIVOR</text>
     </svg>
   )
 }

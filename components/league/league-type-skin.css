@@ -14,7 +14,7 @@
  */
 
 [data-league-skin] {
-  --lsk-bg: #06070f;
+  --lsk-bg: #06111e;
   --lsk-surface: #0e1119;
   --lsk-surface2: #1a1f2b;
   --lsk-line: #232a38;
@@ -24,7 +24,7 @@
   --lsk-heading: #eef1f6;
   --lsk-accent: #3ddc84;
   --lsk-accent-strong: #3ddc84;
-  --lsk-accent-ink: #06070f;
+  --lsk-accent-ink: #06111e;
   --lsk-rgb: 61, 220, 132;
   --lsk-soft: rgba(var(--lsk-rgb), 0.12);
   --lsk-accent-line: rgba(var(--lsk-rgb), 0.38);

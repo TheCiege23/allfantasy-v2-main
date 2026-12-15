@@ -32,8 +32,10 @@
 /* One title size per breakpoint: --af-title-size is 30px, 26px at 760px and below (af-core.css). */
 .af-core .af-pg-title {
   color: var(--text);
-  font: 800 var(--af-title-size, 30px)/1.1 'Archivo', system-ui, sans-serif;
-  letter-spacing: -0.02em;
+  font: 400 var(--af-title-size, 30px)/1.14 var(--af-display-face, Anton, Impact, sans-serif);
+  letter-spacing: 0;
+  text-transform: uppercase;
+  text-wrap: balance;
 }
 /* `titleAside`: a chip, tip or link on the title's line, beside the heading rather than inside it. */
 .af-core .af-pg-titlerow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }

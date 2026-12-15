@@ -1,4 +1,5 @@
 'use client'
+import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import { tradeVisualCopy } from '@/lib/core-app/tradeVisualCopy'
 import { getIntlLocale, type LanguageCode } from '@/lib/i18n/constants'
 import { useTradeVisualCopy } from "./useTradeVisualCopy"
@@ -54,37 +55,37 @@ function downloadCard(item: TradeSnapshot, language: LanguageCode) {
   canvas.height = 630
   const ctx = canvas.getContext('2d')
   if (!ctx) return false
-  ctx.fillStyle = '#0b1022'
+  ctx.fillStyle = '#06111e'
   ctx.fillRect(0, 0, 1200, 630)
-  ctx.fillStyle = '#75e2dc'
-  ctx.font = '700 24px Arial'
+  ctx.fillStyle = '#65e4fa'
+  ctx.font = '700 24px Archivo, sans-serif'
   ctx.fillText(copy('ALLFANTASY · TRADE COMPARISON'), 48, 64)
   ctx.fillStyle = '#eaf1ff'
-  ctx.font = '700 36px Arial'
+  ctx.font = '36px Anton, Impact, sans-serif'
   ctx.fillText(copy(item.title).slice(0, 48), 48, 120)
   ctx.fillStyle = '#aab9d4'
-  ctx.font = '22px Arial'
+  ctx.font = '22px Archivo, sans-serif'
   ctx.fillText(`${item.sport} · ${copy(item.basis)}`.slice(0, 88), 48, 158)
   item.sides.forEach((side, index) => {
     const x = index === 0 ? 48 : 615
-    ctx.fillStyle = '#182442'
+    ctx.fillStyle = '#0a1d30'
     ctx.fillRect(x, 190, 535, 280)
     ctx.fillStyle = '#eaf1ff'
-    ctx.font = '700 28px Arial'
+    ctx.font = '700 28px Archivo, sans-serif'
     ctx.fillText(copy(side).slice(0, 25), x + 24, 230)
-    ctx.fillStyle = '#75e2dc'
-    ctx.font = '700 56px Arial'
+    ctx.fillStyle = '#65e4fa'
+    ctx.font = '700 56px "JetBrains Mono", monospace, sans-serif'
     ctx.fillText(item.grades[index], x + 24, 300)
     ctx.fillStyle = '#c8d4e7'
-    ctx.font = '22px Arial'
+    ctx.font = '22px Archivo, sans-serif'
     item.assets[index].slice(0, 4).forEach((asset, row) => ctx.fillText(copy(asset).slice(0, 36), x + 24, 345 + row * 30))
     if (item.assets[index].length > 4) ctx.fillText(copy(`+${item.assets[index].length - 4} more`), x + 24, 455)
   })
   ctx.fillStyle = '#eaf1ff'
-  ctx.font = '700 25px Arial'
+  ctx.font = '700 25px Archivo, sans-serif'
   ctx.fillText(copy(item.verdict).slice(0, 75), 48, 515)
   ctx.fillStyle = '#aab9d4'
-  ctx.font = '20px Arial'
+  ctx.font = '20px Archivo, sans-serif'
   ctx.fillText(`${copy('As of')} ${safeDate(item.at,locale)} · ${copy(item.uncertainty)}`.slice(0, 105), 48, 555)
   ctx.fillText(copy('Value comparison only · Acceptance and future performance are not predicted'), 48, 590,1104)
   const anchor = document.createElement('a')
@@ -225,9 +226,11 @@ export function TradeComparisonSnapshots({ snapshot, scope }: { snapshot: TradeS
           ))}</div>
           <p>{copy("Value verdict: ")}{copy(card.verdict)}</p>
           <small>{copy("As of ")}{copy(safeDate(card.at,locale))}{copy(" · ")}{copy(card.uncertainty)}{copy(". A fair grade doesn’t mean they’ll accept or that it will work out.")}</small>
-          <button type="button" className="af-btn af-btn-ghost" onClick={() => {
-            try { setNotice(downloadCard(card,language) ? 'Share card downloaded as PNG.' : 'The share card could not be created in this browser.') }
-            catch { setNotice('The share card could not be created in this browser.') }
+          <button type="button" className="af-btn af-btn-ghost" onClick={async () => {
+            try {
+              await prepareCanvasFonts()
+              setNotice(downloadCard(card,language) ? 'Share card downloaded as PNG.' : 'The share card could not be created in this browser.')
+            } catch { setNotice('The share card could not be created in this browser.') }
           }}>{copy("Download share card")}</button>
         </div>
       ) : null}

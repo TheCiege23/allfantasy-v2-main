@@ -202,7 +202,7 @@ html[data-mode='light'] .af-core .afh[data-format='efl'] { --afh: #82621f; --afh
   overflow: hidden;
   border: 1px solid var(--afh-line);
   min-height: 260px;
-  background: #06070f;
+  background: #06111e;
   isolation: isolate;
 }
 .af-core .afh-hero-media {
@@ -224,7 +224,7 @@ html[data-mode='light'] .af-core .afh[data-format='efl'] { --afh: #82621f; --afh
   overflow: hidden;
   border: 2px solid var(--afh);
   box-shadow: 0 0 26px var(--afh-line);
-  background: #06070f;
+  background: #06111e;
   z-index: 2;
 }
 .af-core .afh-seal img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; display: block; }
@@ -254,7 +254,7 @@ html[data-mode='light'] .af-core .afh[data-format='efl'] { --afh: #82621f; --afh
 .af-core .afh-stat b {
   font: 900 26px/1 var(--font-jetbrains-mono, 'JetBrains Mono'), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
-  color: #eef0fa;
+  color: #f4f9fc;
   white-space: nowrap;
 }
 .af-core .afh-stat b[data-tone='accent'] { color: var(--afh); }
@@ -262,7 +262,7 @@ html[data-mode='light'] .af-core .afh[data-format='efl'] { --afh: #82621f; --afh
 .af-core .afh-stat b[data-tone='good'] { color: #34d399; }
 .af-core .afh-stat span { font: 700 11px/1.3 var(--font-archivo, 'Archivo'), sans-serif; color: #98a0c4; }
 /* Light-mode accents are cut for white; inside the always-dark hero the dark cut reads. */
-html[data-mode='light'] .af-core .afh-hero { --afh: #eef0fa; }
+html[data-mode='light'] .af-core .afh-hero { --afh: #f4f9fc; }
 html[data-mode='light'] .af-core .afh[data-format='zombie'] .afh-hero { --afh: #7ee081; }
 html[data-mode='light'] .af-core .afh[data-format='tournament'] .afh-hero { --afh: #f5c451; }
 html[data-mode='light'] .af-core .afh[data-format='survivor'] .afh-hero { --afh: #ff8a4c; }
@@ -561,7 +561,7 @@ html[data-mode='light'] .af-core .afh[data-format='all'] .afh-hero { --afh: #22d
 .af-core .afh-tile b {
   font: 900 24px/1.05 var(--font-jetbrains-mono, 'JetBrains Mono'), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
-  color: #eef0fa;
+  color: #f4f9fc;
   overflow-wrap: anywhere;
 }
 .af-core .afh-tile[data-key='deadline'] b { font: 800 15px/1.25 var(--font-archivo, 'Archivo'), sans-serif; }

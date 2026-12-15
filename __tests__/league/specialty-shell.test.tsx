@@ -28,8 +28,8 @@ describe('specialty shell helpers', () => {
   })
 
   it('carries the README theme table', () => {
-    expect(SPECIALTY_THEMES.guillotine).toMatchObject({ acc: '#e0402e', disp: 'Bebas Neue' })
-    expect(SPECIALTY_THEMES.bigbrother).toMatchObject({ acc: '#3b82f6', disp: 'Archivo' })
+    expect(SPECIALTY_THEMES.guillotine).toMatchObject({ acc: '#e0402e', disp: 'Anton' })
+    expect(SPECIALTY_THEMES.bigbrother).toMatchObject({ acc: '#3b82f6', disp: 'Anton' })
     expect(specialtyAsset('guillotine', 'emblem.svg')).toBe('/specialty/guillotine/emblem.svg')
   })
 })

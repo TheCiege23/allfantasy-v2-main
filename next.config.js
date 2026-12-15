@@ -330,7 +330,9 @@ const nextConfig = {
 
   // API routes read files under ./data at runtime; keep them in the traced output.
   outputFileTracingIncludes: {
-    "/api/**": ["./data/**"],
+    "/api/**": ["./data/**", "./public/fonts/landing/*.woff"],
+    "/blog/**": ["./public/fonts/landing/*.woff"],
+    "/l/**": ["./public/fonts/landing/*.woff"],
     // The tribe emblem composer reads mascot sources and the banner font at runtime.
     "/api/survivor/tribe-emblem/**": [
       "./lib/survivor/tribe-art/mascots/*.svg",

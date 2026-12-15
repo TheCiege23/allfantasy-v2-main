@@ -36,17 +36,17 @@
    * (Profile, Preferences, Notifications save; Billing pricing) were replaced
    * by `.ns-btn-primary` on 2026-09-14 — see the tab-screens layer at the end.
    */
-  --ns-bg: #06070f;
+  --ns-bg: #06111e;
   --ns-panel: #0d1020;
-  --ns-panel-2: #0a0c1a;
-  --ns-text: #eef0fa;
-  --ns-muted: #989fc2;
+  --ns-panel-2: #081829;
+  --ns-text: #f4f9fc;
+  --ns-muted: #adc2d8;
   --ns-muted-2: #c3c9e6;
-  --ns-dim: #7d84a8;
+  --ns-dim: #98b0ca;
   --ns-border: rgba(255, 255, 255, 0.13);
   --ns-border-soft: rgba(255, 255, 255, 0.07);
-  --ns-accent: #22d3ee;
-  --ns-accent-bright: #67e8f9;
+  --ns-accent: #65e4fa;
+  --ns-accent-bright: #65e4fa;
   --ns-accent-deep: #0e7490;
   --ns-accent-ink: #04050c;
   --ns-chip: rgba(255, 255, 255, 0.05);
@@ -753,7 +753,7 @@
  * 🛑 THE CHECKBOXES HERE WERE NEARLY INVISIBLE IN BOTH STATES. `@tailwindcss/forms`
  * (tailwind.config.js) sets `appearance: none` on every checkbox and paints a
  * checked one as `background-color: currentColor` under a WHITE check glyph.
- * `currentColor` on this surface is `--ns-text` (#eef0fa), so a ticked box was a
+ * `currentColor` on this surface is `--ns-text` (#f4f9fc), so a ticked box was a
  * white check on a near-white square and an unticked one a plain white square
  * (measured: checked bg rgb(238,240,250), unchecked rgb(255,255,255)). Every
  * `accent-[…]` class and inline `accentColor` the sections carry does nothing

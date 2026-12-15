@@ -21,13 +21,13 @@ describe('King of the Hill preview (no engine: assets, tokens, static page only)
   })
 
   it('uses the shared shell theme, which carries the handoff tokens and display font', () => {
-    expect(SPECIALTY_THEMES[SPECIALTY_PREVIEW_FORMATS['king-of-the-hill'].shellFormat]).toMatchObject({ acc: '#8b5cf6', acc2: '#f2c94c', disp: 'Cinzel', displayTitle: true })
+    expect(SPECIALTY_THEMES[SPECIALTY_PREVIEW_FORMATS['king-of-the-hill'].shellFormat]).toMatchObject({ acc: '#8b5cf6', acc2: '#f2c94c', disp: 'Anton', displayTitle: true })
     // The live Pirate league still wears this theme; only its preview page was retired.
-    expect(SPECIALTY_THEMES.pirate).toMatchObject({ acc: '#d4a017', acc2: '#ffe08a', accInk: '#1a1204', disp: 'Pirata One', displayTitle: true })
+    expect(SPECIALTY_THEMES.pirate).toMatchObject({ acc: '#d4a017', acc2: '#ffe08a', accInk: '#1a1204', disp: 'Anton', displayTitle: true })
     const { container } = render(<SpecialtyFormatPreview format={SPECIALTY_PREVIEW_FORMATS['king-of-the-hill']} />)
     const root = container.querySelector<HTMLElement>('[data-specialty="koth"]')!
     expect(root.style.getPropertyValue('--acc')).toBe('#8b5cf6')
-    expect(root.style.getPropertyValue('--disp')).toBe("'Cinzel'")
+    expect(root.style.getPropertyValue('--disp')).toBe("'Anton'")
   })
 
   it('every referenced asset is shipped under public/specialty/', () => {
@@ -70,11 +70,11 @@ describe('King of the Hill preview (no engine: assets, tokens, static page only)
     expect(positioned).toEqual(['pirate'])
   })
 
-  it('loads Cinzel and Pirata One from the shared Google Fonts link', () => {
+  it('loads Anton and Sedgwick Ave Display from the shared Google Fonts link', () => {
     // The URL moved out of app/layout.tsx into the loader module (2026-12-12, non-blocking fonts).
     const href = GOOGLE_FONTS_STYLESHEET_HREF
-    expect(href).toContain('family=Cinzel')
-    expect(href).toContain('family=Pirata+One')
+    expect(href).toContain('family=Anton')
+    expect(href).toContain('family=Sedgwick+Ave+Display')
   })
 
   it('is reachable where each format is listed — Pirate now via its live lander', () => {

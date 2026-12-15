@@ -14,13 +14,13 @@ import { adpBasisLabel, type DraftReportCard, type ReportCardPick } from '@/lib/
 export const REPORT_CARD_SIZE = { width: 1080, height: 1080 } as const
 
 const C = {
-  bg: '#0a0f1f',
-  panel: '#111a33',
-  line: '#22305a',
-  text: '#f2f5ff',
-  sub: '#93a0cc',
-  faint: '#5f6b98',
-  accent: '#22d3ee',
+  bg: '#06111e',
+  panel: '#0a1d30',
+  line: '#0c3953',
+  text: '#f4f9fc',
+  sub: '#adc2d8',
+  faint: '#98b0ca',
+  accent: '#65e4fa',
   good: '#34d399',
   bad: '#fb7185',
 }
@@ -28,7 +28,7 @@ const C = {
 function gradeColor(grade: string): string {
   const l = grade.charAt(0).toUpperCase()
   if (l === 'A') return '#34d399'
-  if (l === 'B') return '#22d3ee'
+  if (l === 'B') return '#65e4fa'
   if (l === 'C') return '#fbbf24'
   return '#fb923c'
 }
@@ -45,7 +45,7 @@ function PickPanel({ title, pick, tone }: { title: string; pick: ReportCardPick 
           <div style={{ display: 'flex', fontSize: 22, color: C.sub, marginTop: 4 }}>
             {`${pick.position}${pick.team ? ` · ${pick.team}` : ''} · Rd ${pick.round}, #${pick.overall} · ADP ${pick.adp}`}
           </div>
-          <div style={{ display: 'flex', fontSize: 52, fontWeight: 900, color: tone, marginTop: 10 }}>{`${signed(pick.delta)} spots`}</div>
+          <div style={{ display: 'flex', fontSize: 52, fontFamily: 'JetBrains Mono', fontWeight: 700, color: tone, marginTop: 10 }}>{`${signed(pick.delta)} spots`}</div>
         </div>
       ) : (
         <div style={{ display: 'flex', fontSize: 26, color: C.sub, marginTop: 14 }}>None — every pick stayed near ADP</div>
@@ -57,13 +57,13 @@ function PickPanel({ title, pick, tone }: { title: string; pick: ReportCardPick 
 export function DraftReportShareCard({ card }: { card: DraftReportCard }) {
   const positions = card.positions.slice(0, 6)
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: C.bg, fontFamily: 'sans-serif' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: C.bg, fontFamily: 'Archivo, sans-serif' }}>
       <div style={{ display: 'flex', height: 10, width: '100%', background: `linear-gradient(90deg, ${C.accent}, ${gradeColor(card.grade)})` }} />
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, padding: '44px 56px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 680 }}>
-            <div style={{ display: 'flex', fontSize: 22, fontWeight: 800, letterSpacing: 3, color: C.accent }}>DRAFT REPORT CARD</div>
-            <div style={{ display: 'flex', fontSize: 56, fontWeight: 900, color: C.text, marginTop: 8 }}>{card.displayName}</div>
+            <div style={{ display: 'flex', fontSize: 28, fontFamily: 'Sedgwick Ave Display', fontWeight: 400, color: C.accent }}>DRAFT REPORT CARD</div>
+            <div style={{ display: 'flex', fontSize: 56, fontFamily: 'Anton', fontWeight: 400, color: C.text, marginTop: 8 }}>{card.displayName}</div>
             <div style={{ display: 'flex', fontSize: 24, color: C.sub, marginTop: 6 }}>
               {`${card.leagueName ?? 'League'} · ${card.sport} · ${card.season}`}
             </div>
@@ -75,7 +75,7 @@ export function DraftReportShareCard({ card }: { card: DraftReportCard }) {
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 230, height: 230, borderRadius: 40, border: `4px solid ${gradeColor(card.grade)}`, background: C.panel }}>
-            <div style={{ display: 'flex', fontSize: 130, fontWeight: 900, color: gradeColor(card.grade) }}>{card.grade}</div>
+            <div style={{ display: 'flex', fontSize: 124, fontFamily: 'Permanent Marker', fontWeight: 400, color: gradeColor(card.grade) }}>{card.grade}</div>
           </div>
         </div>
 
@@ -90,7 +90,7 @@ export function DraftReportShareCard({ card }: { card: DraftReportCard }) {
             {positions.map((p) => (
               <div key={p.position} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1, background: C.bg, borderRadius: 18, padding: '14px 8px' }}>
                 <div style={{ display: 'flex', fontSize: 24, fontWeight: 800, color: C.sub }}>{p.position}</div>
-                <div style={{ display: 'flex', fontSize: 46, fontWeight: 900, color: C.text }}>{`${p.count}`}</div>
+                <div style={{ display: 'flex', fontSize: 40, fontFamily: 'JetBrains Mono', fontWeight: 700, color: C.text }}>{`${p.count}`}</div>
                 <div style={{ display: 'flex', fontSize: 20, color: p.value > 0 ? C.good : p.value < 0 ? C.bad : C.faint }}>{signed(p.value)}</div>
               </div>
             ))}

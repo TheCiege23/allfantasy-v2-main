@@ -4,7 +4,7 @@
  * Direction approved from the A+C mockup merge: Command Deck's structure
  * (flat panels, thin solid severity rails, density, tabular numerals) in
  * Broadcast's voice (heavy italic display type, deep navy ground with corner
- * glows, magenta→orange gradient reserved for primary CTAs and section marks).
+ * glows, cyan gradient reserved for primary CTAs and section marks).
  *
  * Every rule is namespaced under .bdx so nothing leaks into the app theme.
  * Severity NEVER speaks through color alone — every severity chip carries an
@@ -12,29 +12,29 @@
  */
 
 .bdx {
-  --bdx-ground: #0b0e2a;
-  --bdx-panel: #12163e;
-  --bdx-panel-deep: #0d1132;
-  --bdx-border: #262c6a;
-  --bdx-border-soft: #1c2153;
-  --bdx-ink: #f0f2ff;
+  --bdx-ground: #06111e;
+  --bdx-panel: #0a1d30;
+  --bdx-panel-deep: #081829;
+  --bdx-border: #0c3953;
+  --bdx-border-soft: #28445c;
+  --bdx-ink: #f4f9fc;
   --bdx-ink-mid: #c9cff5;
   --bdx-ink-dim: #aab1e0;
-  --bdx-ink-faint: #7b83c4;
-  --bdx-ink-ghost: #5d64a3;
-  --bdx-grad: linear-gradient(90deg, #ff3d81, #ff8a3d);
+  --bdx-ink-faint: #98b0ca;
+  --bdx-ink-ghost: #98b0ca;
+  --bdx-grad: linear-gradient(90deg, #65e4fa, #39bedc);
   --bdx-ok: #3ddc97;
   --bdx-warn: #ffc53d;
   --bdx-crit: #ff6b8b;
   --bdx-info: #7fb3ff;
   /* The viewer's own pick / row highlight (LegacyHome's draft board). A token so a theme can re-point it. */
-  --bdx-me: #ff9d5c;
+  --bdx-me: #65e4fa;
 
   position: relative;
   color: var(--bdx-ink);
   background:
-    radial-gradient(1100px 520px at 85% -10%, #221a4e 0%, transparent 55%),
-    radial-gradient(900px 500px at -10% 110%, #2a0f33 0%, transparent 50%),
+    radial-gradient(1100px 520px at 85% -10%, #0c3953 0%, transparent 55%),
+    radial-gradient(900px 500px at -10% 110%, #0a1d30 0%, transparent 50%),
     var(--bdx-ground);
   border-radius: 14px;
   padding: 22px 24px 30px;
@@ -44,8 +44,8 @@
 
 /* ── Display voice ─────────────────────────────────────────────── */
 .bdx .bdx-disp {
-  font-weight: 900;
-  font-style: italic;
+  font-family: var(--af-display-face, Anton, Impact, sans-serif);
+  font-weight: 400;
   text-transform: uppercase;
   letter-spacing: -0.01em;
 }
@@ -122,7 +122,7 @@
 .bdx .bdx-conf { display: flex; align-items: center; gap: 8px; min-width: 190px; }
 .bdx .bdx-conf .bar { flex: 1; height: 6px; border-radius: 99px; overflow: hidden; background: var(--bdx-border-soft); }
 .bdx .bdx-conf .fill { height: 100%; border-radius: 99px; background: var(--bdx-grad); }
-.bdx .bdx-conf .pct { font-size: 12px; font-weight: 800; color: #ff9d5c; font-variant-numeric: tabular-nums; }
+.bdx .bdx-conf .pct { font-size: 12px; font-weight: 800; color: #65e4fa; font-variant-numeric: tabular-nums; }
 
 /* ── Why bullets / evidence / uncertainty ──────────────────────── */
 .bdx .bdx-why { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
@@ -130,7 +130,7 @@
 .bdx .bdx-why li::before {
   content: ""; position: absolute; left: 2px; top: 0.55em;
   width: 6px; height: 6px; border-radius: 2px;
-  background: linear-gradient(135deg, #ff3d81, #ff8a3d);
+  background: var(--bdx-grad);
 }
 .bdx .bdx-evrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .bdx .bdx-ev { font-size: 11.5px; padding: 4px 10px; border-radius: 7px; background: var(--bdx-panel-deep); border: 1px solid var(--bdx-border); color: var(--bdx-ink-dim); }
@@ -142,7 +142,7 @@
 /* ── Actions ───────────────────────────────────────────────────── */
 .bdx .bdx-acts { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
 .bdx .bdx-btn { border-radius: 8px; padding: 9px 16px; font-size: 12.5px; border: 1px solid transparent; background: transparent; cursor: pointer; color: inherit; font-family: inherit; }
-.bdx .bdx-btn.pri { background: var(--bdx-grad); color: #fff; font-weight: 800; font-style: italic; text-transform: uppercase; }
+.bdx .bdx-btn.pri { background: var(--bdx-grad); color: #06111e; font-weight: 800; font-style: italic; text-transform: uppercase; }
 .bdx .bdx-btn.sec { border-color: #343b7d; color: #d5daff; font-weight: 650; }
 .bdx .bdx-note { font-size: 11.5px; margin-left: auto; color: var(--bdx-ink-ghost); }
 
@@ -195,10 +195,10 @@
    near-black. AppShell paints background: var(--bg) / var(--panel2) inline,
    so overriding the vars here re-skins all three columns at once. ── */
 .af-league-deck-ground {
-  --bg: #0b0e2a;
-  --panel: #12163e;
-  --panel2: #0d1132;
-  --border: #262c6a;
+  --bg: #06111e;
+  --panel: #0a1d30;
+  --panel2: #081829;
+  --border: #0c3953;
 }
 
 /* ── Strip variant — compact inline strips (e.g. the My Leagues live-draft
@@ -225,7 +225,7 @@
   font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700;
   background: #181c44; border: 1px solid #2c3260; color: var(--bdx-ink-dim);
 }
-.bdx .bdx-chip.grad { background: var(--bdx-grad); border: 0; color: #fff; font-style: italic; text-transform: uppercase; }
+.bdx .bdx-chip.grad { background: var(--bdx-grad); border: 0; color: #06111e; font-style: italic; text-transform: uppercase; }
 .bdx .bdx-rail-sec {
   border: 1px solid var(--bdx-border);
   border-radius: 12px;
@@ -284,16 +284,16 @@
   border-radius: 0;
 }
 .bdx.bdx-embed-core {
-  --bdx-ground: var(--bg, #0b0e2a);
-  --bdx-panel: var(--surface, #12163e);
-  --bdx-panel-deep: var(--surface2, #0d1132);
-  --bdx-border: var(--line2, #262c6a);
-  --bdx-border-soft: var(--line, #1c2153);
-  --bdx-ink: var(--text, #f0f2ff);
+  --bdx-ground: var(--bg, #06111e);
+  --bdx-panel: var(--surface, #0a1d30);
+  --bdx-panel-deep: var(--surface2, #081829);
+  --bdx-border: var(--line2, #0c3953);
+  --bdx-border-soft: var(--line, #28445c);
+  --bdx-ink: var(--text, #f4f9fc);
   --bdx-ink-mid: var(--text2, #c9cff5);
   --bdx-ink-dim: var(--muted, #aab1e0);
-  --bdx-ink-faint: var(--faint, #7b83c4);
-  --bdx-ink-ghost: var(--faint, #5d64a3);
+  --bdx-ink-faint: var(--faint, #98b0ca);
+  --bdx-ink-ghost: var(--faint, #98b0ca);
   --bdx-ok: var(--good, #3ddc97);
   --bdx-warn: var(--warn, #ffc53d);
   --bdx-crit: var(--bad, #ff6b8b);

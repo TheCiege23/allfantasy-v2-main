@@ -42,7 +42,7 @@ export function ExileTokenWallet({ leagueId }: { leagueId: string }) {
     </div>}
     <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
       <img src="/survivor/exile/token-coin.svg" alt="Exile Island token: a gold coin with a carved E" width={160} height={160} className="h-36 w-36 shrink-0 object-contain" />
-      <div className="w-full min-w-0"><p className="text-xs uppercase tracking-widest text-amber-200">The Exile token</p><h2 className="mt-2 font-serif text-2xl font-bold text-amber-100" style={{ fontFamily: "'Cinzel', serif" }}>Earn your way back</h2>
+      <div className="w-full min-w-0"><p className="text-xs uppercase tracking-widest text-amber-200">The Exile token</p><h2 className="mt-2 af-display-title text-2xl text-amber-100">Earn your way back</h2>
         {!data && <p role="status" className="mt-3 text-sm text-white/60">Loading your token balance…</p>}
         {data?.error && <p role="alert" className="mt-3 text-sm text-rose-300">{data.error}</p>}
         {rules && <><p className="mt-3 text-sm text-white/70">{rules.enabled ? `One manager returns after Week ${rules.week}: the highest token balance meeting the ${minimum}-token minimum.` : 'Exile return is disabled for this league.'}</p>
