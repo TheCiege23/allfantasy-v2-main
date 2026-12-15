@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useMessages } from '@/components/i18n/useMessages'
 import { defineMessages } from '@/lib/i18n/messages'
 import type { DeadlinePreview } from '@/lib/deadline-autopilot/previewDeadline'
@@ -104,7 +105,7 @@ export function DeadlinePreviewPanel({ endpoint, deadline, dirty }: {
   endpoint: string; deadline: Deadline; dirty: boolean
 }) {
   const m = useMessages(messages)
-  const id = useId()
+  const id = useHydrationSafeId()
   const [request, setRequest] = useState(0)
   const [data, setData] = useState<DeadlinePreview | null>(null)
   const [error, setError] = useState<'denied' | 'changed' | 'failed' | 'expired' | null>(null)
@@ -149,7 +150,7 @@ export function DeadlinePreviewPanel({ endpoint, deadline, dirty }: {
   if (dirty) return <p className="af-ch-recipe-meta">{m.dirty}</p>
   return (
     <div className={styles.wrap}>
-      <button type="button" className="af-btn" aria-expanded={!!request} aria-controls={id}
+      <button type="button" className="af-btn" aria-expanded={!!request} aria-controls={request ? id : undefined}
         onClick={() => inspect(request ? 0 : 1)}>{request ? m.close : m.open}</button>
       {request !== 0 && (
         <section id={id} className={styles.preview} aria-label={m.title}>
