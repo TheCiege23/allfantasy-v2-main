@@ -130,8 +130,8 @@ describe('🛑 Fleaflicker: "Which team is yours?" on the preview', () => {
   it('names the provider by its label, never its internal id', async () => {
     const pick = await openFleaPreview()
     const section = pick.closest('section')!
-    expect(section.textContent).toContain('We read this league from Fleaflicker')
-    expect(section.textContent).not.toMatch(/from fleaflicker/)
+    expect(section.textContent).toContain('Your original league stays on Fleaflicker')
+    expect(section.textContent).not.toMatch(/stays on fleaflicker/)
   })
 })
 

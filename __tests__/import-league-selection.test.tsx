@@ -57,7 +57,7 @@ const FOUR_LEAGUES = [
  * yields an empty list and assertions that fail for a reason unrelated to what
  * they are testing.
  */
-async function renderWithLeagues() {
+async function renderWithLeagues(selectAll = true) {
   discoverProviderLeagues.mockResolvedValue({
     ok: true,
     data: { leagues: FOUR_LEAGUES, accountLabel: '@guap' },
@@ -65,6 +65,7 @@ async function renderWithLeagues() {
   render(<ImportV4 />)
   fireEvent.click(screen.getByTestId('import-tab-sleeper'))
   await waitFor(() => expect(screen.getByText('Dynasty Dragons')).toBeInTheDocument())
+  if (selectAll) fireEvent.click(screen.getByRole('button', { name: 'Select all new leagues' }))
 }
 
 describe('handoff 4d — choosing which discovered leagues to import', () => {
@@ -74,19 +75,14 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
     fetchImportPreview.mockReset()
   })
 
-  it('starts with every discovered league ticked', async () => {
-    await renderWithLeagues()
+  it('starts with no Sleeper leagues selected until the user chooses', async () => {
+    await renderWithLeagues(false)
     const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
     expect(boxes).toHaveLength(4)
-    expect(boxes.every((b) => b.checked)).toBe(true)
+    expect(boxes.every((b) => !b.checked)).toBe(true)
   })
 
-  /**
-   * The departure from build rule 1 is deliberate and is asserted here so it
-   * cannot be undone by accident: discovery carries no archived/status field, so
-   * an archived league is indistinguishable from a current one. Defaulting it
-   * unchecked would silently drop a league the user wanted.
-   */
+  // Explicit selection includes older seasons unless the user previously removed them.
   it('does not guess that an older season is archived', async () => {
     await renderWithLeagues()
     const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
@@ -109,14 +105,14 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
     )
   })
 
-  it('says "league" not "leagues" when one is ticked', async () => {
+  it('offers a review before saving a single league', async () => {
     await renderWithLeagues()
     const boxes = screen.getAllByRole('checkbox')
     fireEvent.click(boxes[1])
     fireEvent.click(boxes[2])
     fireEvent.click(boxes[3])
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Import 1 league$/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Review league' })).toBeInTheDocument()
     )
   })
 
@@ -251,14 +247,14 @@ describe('bulk import — per-league failure reasons + pacing', () => {
     fetchImportPreview.mockReset()
   })
 
-  /** Ticks only the first league, so the bulk run is a single iteration with no
-   *  pacing delay to wait out — isolates the classification from the pacing. */
-  async function tickOnlyFirstLeague() {
+  // Single selections now open review. Succeed once, then classify the final
+  // failure without waiting for a provider backoff after it.
+  function runTwoLeagues() {
+    submitImportCreation.mockResolvedValueOnce({ ok: true })
     const boxes = screen.getAllByRole('checkbox')
-    fireEvent.click(boxes[1])
     fireEvent.click(boxes[2])
     fireEvent.click(boxes[3])
-    fireEvent.click(screen.getByRole('button', { name: /Import 1 league$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 leagues/i }))
   }
 
   it('shows "League not found" for a 404, not a generic "Failed"', async () => {
@@ -266,14 +262,14 @@ describe('bulk import — per-league failure reasons + pacing', () => {
     submitImportCreation.mockResolvedValue({
       ok: false,
       status: 404,
-      error: 'Sleeper league l1 does not exist.',
+      error: 'Sleeper league l2 does not exist.',
     })
 
-    await tickOnlyFirstLeague()
+    runTwoLeagues()
 
     await waitFor(() => expect(screen.getByText('League not found')).toBeInTheDocument())
     expect(screen.queryByText('Failed')).not.toBeInTheDocument()
-    expect(screen.getByText('Sleeper league l1 does not exist.')).toBeInTheDocument()
+    expect(screen.getByText('Sleeper league l2 does not exist.')).toBeInTheDocument()
   })
 
   it('shows "Provider unavailable" for a 429, not a generic "Failed" — the exact distinction a bulk run needs to pace itself', async () => {
@@ -284,7 +280,7 @@ describe('bulk import — per-league failure reasons + pacing', () => {
       error: 'Sleeper is rate-limiting us right now — this league is fine. Wait about a minute and retry.',
     })
 
-    await tickOnlyFirstLeague()
+    runTwoLeagues()
 
     await waitFor(() => expect(screen.getByText(/Provider unavailable/)).toBeInTheDocument())
     expect(screen.queryByText('Failed')).not.toBeInTheDocument()
