@@ -189,20 +189,43 @@ async function loadNativeRecapAwardLines(input: {
   week: number
   extras: ReadonlyArray<{ leftoverRosterId: string; leftoverScore: number }>
 }): Promise<string[]> {
-  const [games, teams] = await Promise.all([
+  const [games, teams, playsMedian] = await Promise.all([
     prisma.redraftMatchup.findMany({
       where: { seasonId: input.seasonId, isMedianMatchup: false, type: 'regular', awayRosterId: { not: null }, week: { lte: input.week } },
       select: { week: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true, status: true, isMedianMatchup: true },
     }),
     prisma.redraftRoster.findMany({ where: { seasonId: input.seasonId }, select: { id: true, teamName: true, ownerName: true } }),
+    seasonPlaysMedianGame(input.seasonId),
   ])
   // This week's extra matchup, if the league plays one: the leftover team's score counts as its week score.
   const extraScores = input.extras.map((x) => ({ week: input.week, rosterId: x.leftoverRosterId, points: x.leftoverScore }))
-  const seasonData = nativeH2HSeasonData({ season: input.season, games, teams, throughWeek: input.week, extraScores })
+  const seasonData = nativeH2HSeasonData({
+    season: input.season,
+    games,
+    teams,
+    throughWeek: input.week,
+    extraScores,
+    // Unknown (the read failed) leaves it out, and then no table move is awarded.
+    ...(playsMedian == null ? {} : { recordFromGames: !playsMedian }),
+  })
   const awards = aggregateH2HSeasons([seasonData]).latestWeekAwards
   if (!awards || awards.week !== input.week) return []
   const nameOf = (id: string | null | undefined) => (id ? seasonData.managers[id]?.name : undefined) ?? 'Open team'
   return weeklyAwardLines(awards, nameOf)
+}
+
+/**
+ * Whether the season has any league-median game. Those count in the standings but are not head-to-head
+ * games, so a table rebuilt from head-to-head games alone would be wrong for such a league. Null when
+ * it could not be read.
+ */
+async function seasonPlaysMedianGame(seasonId: string): Promise<boolean | null> {
+  try {
+    const row = await prisma.redraftMatchup.findFirst({ where: { seasonId, isMedianMatchup: true }, select: { id: true } })
+    return row != null
+  } catch {
+    return null
+  }
 }
 
 const WEEK_MS = 7 * 86_400_000

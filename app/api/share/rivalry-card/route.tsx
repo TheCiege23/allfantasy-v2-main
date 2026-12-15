@@ -7,7 +7,7 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueH2H } from '@/lib/league-history/sleeperH2HService'
 import { getImportedLeagueH2H } from '@/lib/league-history/importedFactsH2HService'
 import { awardView, isAwardKind } from '@/lib/share/weeklyAwardCard'
-import { isRecapAwardKind, parseRecapAwards, recapSeasonOf, recapWeekOf } from '@/lib/league-chat/recapAwards'
+import { isRecapAwardKind, ordinal, parseRecapAwards, recapSeasonOf, recapWeekOf } from '@/lib/league-chat/recapAwards'
 import { isWeeklyRecap } from '@/lib/league-chat/recapShare'
 import { getGuillotineEscapesForUser } from '@/lib/share/guillotineEscape'
 import { resolveRosterDisplayNames } from '@/lib/guillotine/rosterDisplayNames'
@@ -130,8 +130,10 @@ type AwardImageView = {
   teamName: string | null
   avatar: string | null
   value: number
-  unit: 'pts' | 'margin'
+  unit: 'pts' | 'margin' | 'places'
   opponentName: string | null
+  /** A move award's line under the number: "places up, now 2nd". Null for the other units. */
+  movedLine?: string | null
   footnote: string
 }
 
@@ -170,10 +172,16 @@ function awardImage(v: AwardImageView) {
                 {v.label.toUpperCase()}
               </div>
               <div style={{ display: 'flex', fontSize: 110, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff', lineHeight: 1 }}>
-                {v.value.toFixed(1)}
+                {v.unit === 'places' ? String(v.value) : v.value.toFixed(1)}
               </div>
               <div style={{ display: 'flex', fontSize: 22, color: '#8b93cf', marginTop: 8 }}>
-                {v.unit === 'pts' ? 'points' : v.opponentName ? `point margin over ${v.opponentName}` : 'point margin'}
+                {v.unit === 'pts'
+                  ? 'points'
+                  : v.unit === 'places'
+                    ? (v.movedLine ?? 'places')
+                    : v.opponentName
+                      ? `point margin over ${v.opponentName}`
+                      : 'point margin'}
               </div>
             </div>
           </div>
@@ -219,7 +227,8 @@ async function awardCard(req: NextRequest, userId: string) {
 }
 
 /**
- * One award from a posted weekly recap, as a card: `?kind=recap_award&leagueId=…&messageId=…&award=boom|bust|escape|hammer`.
+ * One award from a posted weekly recap, as a card: `?kind=recap_award&leagueId=…&messageId=…&award=<kind>`, where
+ * the kind is one of RECAP_AWARD_KINDS (boom, bust, escape, hammer, toughLuck, luckyWin, jump, slide).
  *
  * Drawn from the recap MESSAGE as it was posted (lib/league-chat/recapAwards.ts reads its award lines),
  * never recomputed: the card under a week-3 recap still says week 3 in week 9, and a recap the
@@ -256,6 +265,10 @@ async function recapAwardCard(req: NextRequest, userId: string) {
     value: found.value,
     unit: found.unit,
     opponentName: found.opponent,
+    movedLine:
+      found.unit === 'places'
+        ? `${found.value === 1 ? 'place' : 'places'} ${found.kind === 'slide' ? 'down' : 'up'}${found.toRank ? `, now ${ordinal(found.toRank)}` : ''}`
+        : null,
     footnote: 'From the weekly recap in your league chat',
   })
 }

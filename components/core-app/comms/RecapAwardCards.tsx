@@ -5,7 +5,7 @@ import { Check, ImageDown, RotateCcw } from 'lucide-react'
 import { shareCardImage } from '@/components/decide/shareCard'
 import { useMessages } from '@/components/i18n/useMessages'
 import { shareMomentMessages } from '@/lib/core-app/messages/shareMoment'
-import type { RecapAward } from '@/lib/league-chat/recapAwards'
+import { ordinal, type RecapAward } from '@/lib/league-chat/recapAwards'
 
 /**
  * The week's awards as cards under Chimmy's weekly recap (2026-12-13).
@@ -53,7 +53,16 @@ function AwardCard({ award: a, url, filename, title }: { award: RecapAward; url:
   // While a share is in flight or just finished, the card's top line says so; it is the award's name otherwise.
   const status = state === 'working' ? m.building : state === 'downloaded' ? m.saved : state === 'shared' ? m.shared : state === 'failed' ? m.retry : null
   // Said in full for a screen reader: the card's own lines are short for the eye ("168.1 pts", "won by 0.4").
-  const spoken = `${a.label}, ${a.name}, ${a.unit === 'pts' ? `${a.value.toFixed(1)} points` : `won by ${a.value.toFixed(1)}${a.opponent ? ` over ${a.opponent}` : ''}`}`
+  // A move award: "up 3 places" / "down 1 place", then where the team finished.
+  const moved = a.unit === 'places' ? `${a.kind === 'slide' ? 'down' : 'up'} ${a.value} ${a.value === 1 ? 'place' : 'places'}` : null
+  const finished = a.unit === 'places' && a.toRank ? `to ${ordinal(a.toRank)}` : null
+  const spoken = `${a.label}, ${a.name}, ${
+    a.unit === 'pts'
+      ? `${a.value.toFixed(1)} points`
+      : a.unit === 'places'
+        ? [moved, finished].filter(Boolean).join(' ')
+        : `won by ${a.value.toFixed(1)}${a.opponent ? ` over ${a.opponent}` : ''}`
+  }`
   const Icon = state === 'failed' ? RotateCcw : state === 'shared' || state === 'downloaded' ? Check : ImageDown
   return (
     <button
@@ -83,6 +92,10 @@ function AwardCard({ award: a, url, filename, title }: { award: RecapAward; url:
             <>
               <b>{a.value.toFixed(1)}</b> pts
             </>
+          ) : a.unit === 'places' ? (
+            <>
+              {a.kind === 'slide' ? 'down' : 'up'} <b>{a.value}</b> {a.value === 1 ? 'place' : 'places'}
+            </>
           ) : (
             <>
               won by <b>{a.value.toFixed(1)}</b>
@@ -90,6 +103,7 @@ function AwardCard({ award: a, url, filename, title }: { award: RecapAward; url:
           )}
         </span>
         {a.opponent ? <span className="af-cm-recap-award-vs">over {a.opponent}</span> : null}
+        {finished ? <span className="af-cm-recap-award-vs">{finished}</span> : null}
       </span>
       <span className="af-cm-recap-award-icon" aria-hidden="true">
         <Icon size={18} />

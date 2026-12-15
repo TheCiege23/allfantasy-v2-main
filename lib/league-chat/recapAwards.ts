@@ -16,15 +16,38 @@
  * PURE and client-safe: no prisma, no fetch.
  */
 
-export const RECAP_AWARD_KINDS = ['boom', 'bust', 'escape', 'hammer'] as const
+import type { WeeklyAwards } from '@/lib/league-history/sleeperH2HService'
+
+export const RECAP_AWARD_KINDS = ['boom', 'bust', 'escape', 'hammer', 'toughLuck', 'luckyWin', 'jump', 'slide'] as const
 export type RecapAwardKind = (typeof RECAP_AWARD_KINDS)[number]
 
-/** A score award names one team and its points; a game award names a winner, a loser and the margin. */
-const AWARD: Record<RecapAwardKind, { emoji: string; label: string; shape: 'score' | 'game' }> = {
+/**
+ * A score award names one team and its points; a game award names a winner, a loser and the margin;
+ * a move award names one team, how many places it moved in the table and where it finished.
+ *
+ * The last four kinds were added 2026-12-15. A recap posted before then simply has no such lines.
+ */
+const AWARD: Record<RecapAwardKind, { emoji: string; label: string; shape: 'score' | 'game' | 'move' }> = {
   boom: { emoji: '🚀', label: 'Boom of the week', shape: 'score' },
   bust: { emoji: '🥀', label: 'Bust of the week', shape: 'score' },
   escape: { emoji: '😅', label: 'Narrow escape', shape: 'game' },
   hammer: { emoji: '🔨', label: 'Hammer of the week', shape: 'game' },
+  toughLuck: { emoji: '💔', label: 'Tough-luck loss', shape: 'score' },
+  luckyWin: { emoji: '🍀', label: 'Lucky win', shape: 'score' },
+  jump: { emoji: '📈', label: 'Biggest jump', shape: 'move' },
+  slide: { emoji: '📉', label: 'Biggest slide', shape: 'move' },
+}
+
+export type RecapScoreAwardKind = 'boom' | 'bust' | 'toughLuck' | 'luckyWin'
+export type RecapMoveAwardKind = 'jump' | 'slide'
+const MOVE_WORD: Record<RecapMoveAwardKind, 'up' | 'down'> = { jump: 'up', slide: 'down' }
+
+/** 1 -> "1st", 2 -> "2nd", 11 -> "11th", 23 -> "23rd". */
+export function ordinal(n: number): string {
+  const tens = n % 100
+  if (tens >= 11 && tens <= 13) return `${n}th`
+  const last = n % 10
+  return `${n}${last === 1 ? 'st' : last === 2 ? 'nd' : last === 3 ? 'rd' : 'th'}`
 }
 
 /** The section heading the award lines sit under in the recap text. */
@@ -41,8 +64,13 @@ export function recapAwardLabel(kind: RecapAwardKind): string {
 const prefix = (kind: RecapAwardKind) => `${AWARD[kind].emoji} ${AWARD[kind].label}: `
 
 /** "  🚀 Boom of the week: Bench Mob, 142.3" */
-export function recapScoreAwardLine(kind: 'boom' | 'bust', name: string, points: number): string {
+export function recapScoreAwardLine(kind: RecapScoreAwardKind, name: string, points: number): string {
   return `  ${prefix(kind)}${name}, ${points.toFixed(1)}`
+}
+
+/** "  📈 Biggest jump: Bench Mob, up 3 places to 2nd" */
+export function recapMoveAwardLine(kind: RecapMoveAwardKind, name: string, places: number, toRank: number): string {
+  return `  ${prefix(kind)}${name}, ${MOVE_WORD[kind]} ${places} ${places === 1 ? 'place' : 'places'} to ${ordinal(toRank)}`
 }
 
 /** "  😅 Narrow escape: Bench Mob over Taco Tuesday by 0.4" */
@@ -58,13 +86,16 @@ export type RecapAward = {
   name: string
   /** The beaten team, for a game award. Null for a score award. */
   opponent: string | null
-  /** Points for a score award; the winning margin for a game award. */
+  /** Points for a score award; the winning margin for a game award; places moved for a move award. */
   value: number
-  unit: 'pts' | 'margin'
+  unit: 'pts' | 'margin' | 'places'
+  /** Where the team finished in the table, for a move award. Absent otherwise. */
+  toRank?: number
 }
 
 const SCORE = /^(.+), (-?\d+(?:\.\d+)?)$/
 const GAME = /^(.+) by (\d+(?:\.\d+)?)$/
+const MOVE = /^(.+), (up|down) (\d+) places? to (\d+)(?:st|nd|rd|th)$/
 
 function readLine(kind: RecapAwardKind, rest: string): RecapAward | null {
   const { emoji, label, shape } = AWARD[kind]
@@ -74,6 +105,16 @@ function readLine(kind: RecapAwardKind, rest: string): RecapAward | null {
     const name = m?.[1]?.trim()
     if (!name || !Number.isFinite(value)) return null
     return { kind, emoji, label, name, opponent: null, value, unit: 'pts' }
+  }
+  if (shape === 'move') {
+    const m = MOVE.exec(rest)
+    const name = m?.[1]?.trim()
+    const value = m ? Number(m[3]) : NaN
+    const toRank = m ? Number(m[4]) : NaN
+    // A jump goes up and a slide goes down: a line that says otherwise was reworded, so it is not read.
+    if (!name || !m || m[2] !== MOVE_WORD[kind as RecapMoveAwardKind]) return null
+    if (!Number.isInteger(value) || value < 1 || !Number.isInteger(toRank) || toRank < 1) return null
+    return { kind, emoji, label, name, opponent: null, value, unit: 'places', toRank }
   }
   const m = GAME.exec(rest)
   const value = m ? Number(m[2]) : NaN
@@ -164,4 +205,42 @@ export function recapSeasonOf(metadata: Record<string, unknown> | null | undefin
   const s = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>).season : null
   const text = typeof s === 'string' ? s.trim() : typeof s === 'number' && Number.isFinite(s) ? String(s) : ''
   return text || null
+}
+
+/**
+ * The "🏆 Weekly awards" section, worded once for every recap: this Sleeper recap and the native AllFantasy recap
+ * (lib/league-chat/nativeWeeklyRecap.ts) both build `WeeklyAwards` with `aggregateH2HSeasons`
+ * (lib/league-history/sleeperH2HService.ts) and print them here, so a league reads the same awards wherever it plays.
+ * Empty when the week has no award to name.
+ */
+export function weeklyAwardLines(awards: WeeklyAwards, nameOf: (ownerId: string | null | undefined) => string): string[] {
+  // Worded by lib/league-chat/recapAwards.ts, which also reads these lines back to draw the award cards.
+  const lines: string[] = []
+  if (awards.topScore) lines.push(recapScoreAwardLine('boom', nameOf(awards.topScore.ownerId), awards.topScore.points))
+  if (awards.lowScore) lines.push(recapScoreAwardLine('bust', nameOf(awards.lowScore.ownerId), awards.lowScore.points))
+  if (awards.narrowEscape)
+    lines.push(
+      recapGameAwardLine(
+        'escape',
+        nameOf(awards.narrowEscape.winnerOwnerId),
+        nameOf(awards.narrowEscape.loserOwnerId),
+        awards.narrowEscape.margin,
+      ),
+    )
+  if (awards.biggestBlowout)
+    lines.push(
+      recapGameAwardLine(
+        'hammer',
+        nameOf(awards.biggestBlowout.winnerOwnerId),
+        nameOf(awards.biggestBlowout.loserOwnerId),
+        awards.biggestBlowout.margin,
+      ),
+    )
+  if (awards.toughLuckLoss) lines.push(recapScoreAwardLine('toughLuck', nameOf(awards.toughLuckLoss.ownerId), awards.toughLuckLoss.points))
+  if (awards.luckyWin) lines.push(recapScoreAwardLine('luckyWin', nameOf(awards.luckyWin.ownerId), awards.luckyWin.points))
+  if (awards.biggestJump)
+    lines.push(recapMoveAwardLine('jump', nameOf(awards.biggestJump.ownerId), awards.biggestJump.places, awards.biggestJump.toRank))
+  if (awards.biggestSlide)
+    lines.push(recapMoveAwardLine('slide', nameOf(awards.biggestSlide.ownerId), awards.biggestSlide.places, awards.biggestSlide.toRank))
+  return lines.length > 0 ? ['', RECAP_AWARDS_HEADING, ...lines] : []
 }

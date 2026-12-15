@@ -22,6 +22,8 @@ import { enEsLanguage } from '@/lib/i18n/bilingual'
 import type { SeasonRecap, RecapGameAward, RecapTeamLine } from '@/lib/season-recap/computeSeasonRecap'
 import type { SeasonRecapWriteupView } from '@/lib/season-recap/seasonRecapAiService'
 import { seasonRecapCardHref, type SeasonRecapCardAward } from '@/lib/share/seasonRecapCard'
+import { buildSeasonWrappedSlides } from '@/lib/season-recap/seasonWrappedSlides'
+import { SeasonWrappedDeck } from '@/components/league/SeasonWrappedDeck'
 
 type Props = { leagueId: string; season: number }
 
@@ -176,6 +178,7 @@ export function SeasonRecapView({ leagueId, season }: Props) {
   const [chatPostedAt, setChatPostedAt] = useState<string | null>(null)
   const [postState, setPostState] = useState<'idle' | 'sending' | 'posted' | 'duplicate' | 'disabled' | 'error'>('idle')
   const [state, setState] = useState<'loading' | 'ready' | 'none' | 'error'>('loading')
+  const [wrappedOpen, setWrappedOpen] = useState(false)
   const endpoint = `/api/league/${encodeURIComponent(leagueId)}/season-history`
 
   useEffect(() => {
@@ -254,6 +257,7 @@ export function SeasonRecapView({ leagueId, season }: Props) {
   const game = (g: RecapGameAward) =>
     t('seasonRecap.gameLine', { winner: g.winner.name, loser: g.loser.name, ws: pts(g.winnerScore), ls: pts(g.loserScore), week: g.week })
   const finishLabel = (f: RecapTeamLine['finish']) => t(`seasonRecap.finish.${f}`)
+  const wrappedSlides = buildSeasonWrappedSlides(recap, lang)
   const card = (award: SeasonRecapCardAward) => ({
     href: seasonRecapCardHref(leagueId, recap.season, award, lang),
     filename: `allfantasy-${recap.season}-${award}.png`,
@@ -263,6 +267,21 @@ export function SeasonRecapView({ leagueId, season }: Props) {
   return (
     <section className="mt-3 space-y-3" aria-label={t('seasonRecap.title', { season: recap.season })}>
       <h3 className="text-sm font-bold text-white">{t('seasonRecap.title', { season: recap.season })}</h3>
+
+      {wrappedSlides.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => setWrappedOpen(true)}
+          data-testid="season-wrapped-play"
+          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-cyan-300 px-4 text-[15px] font-bold text-slate-950 sm:w-auto"
+        >
+          <span aria-hidden="true">▶</span>
+          {t('seasonRecap.wrapped.play')}
+        </button>
+      ) : null}
+      {wrappedOpen ? (
+        <SeasonWrappedDeck leagueId={leagueId} season={recap.season} slides={wrappedSlides} language={lang} t={t} onClose={() => setWrappedOpen(false)} />
+      ) : null}
 
       {chatPostedAt ? <p className="flex flex-wrap items-center gap-2 text-sm text-white/80">
         <span>{t('seasonRecap.chat.posted')}</span>

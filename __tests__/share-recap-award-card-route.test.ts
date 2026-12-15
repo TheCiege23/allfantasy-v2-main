@@ -88,6 +88,31 @@ describe('/api/share/rivalry-card?kind=recap_award', () => {
     expect(card).toContain('points')
   })
 
+  it('draws a move award as places with where the team finished, not as a decimal score', async () => {
+    h.messageFind.mockResolvedValue({
+      message: [RECAP, '  📈 Biggest jump: Gooby, up 3 places to 2nd', '  📉 Biggest slide: TheCiege, down 1 place to 11th'].join('\n'),
+      metadata: RECAP_META,
+    })
+    expect(await status('kind=recap_award&leagueId=af-ice&messageId=m3&award=jump')).toBe(200)
+    const jump = text((h.images[0] as { element: unknown }).element)
+    expect(jump).toContain('BIGGEST JUMP')
+    expect(jump).toContain('Gooby')
+    expect(jump).toContain('places up, now 2nd')
+    expect(jump).not.toContain('3.0')
+    expect(jump).not.toContain('point margin')
+    expect(await status('kind=recap_award&leagueId=af-ice&messageId=m3&award=slide')).toBe(200)
+    expect(text((h.images[1] as { element: unknown }).element)).toContain('place down, now 11th')
+  })
+
+  it('draws a tough-luck loss with points', async () => {
+    h.messageFind.mockResolvedValue({ message: [RECAP, '  💔 Tough-luck loss: Gooby, 141.9'].join('\n'), metadata: RECAP_META })
+    expect(await status('kind=recap_award&leagueId=af-ice&messageId=m3&award=toughLuck')).toBe(200)
+    const card = text((h.images[0] as { element: unknown }).element)
+    expect(card).toContain('TOUGH-LUCK LOSS')
+    expect(card).toContain('141.9')
+    expect(card).toContain('points')
+  })
+
   it('🛑 401 signed out, and a non-member gets the membership status before any message is read', async () => {
     h.session.mockResolvedValueOnce(null)
     expect(await status('kind=recap_award&leagueId=af-ice&messageId=m3&award=boom')).toBe(401)

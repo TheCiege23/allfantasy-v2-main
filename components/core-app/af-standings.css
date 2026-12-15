@@ -1732,6 +1732,30 @@
 .af-stb-swap-table tbody td[data-sign='neg'] { color: var(--bad); font-weight: 700; }
 .af-stb-swap-table tbody tr[data-you='true'] th { color: var(--accent); }
 
+/*
+ * Side games (SideGames.tsx): two short lists. Each row is a week or a team, a name and one number,
+ * and wraps rather than scrolls, so it fits a 280px screen.
+ */
+.af-stb-side { display: grid; gap: 4px; margin: 12px 0 4px; }
+.af-stb-section.af-stb-side-game { margin: 12px 0; }
+.af-stb-side-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text2); }
+.af-stb-side-answer { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.af-stb-side-list { list-style: none; margin: 0; padding: 0; max-width: 560px; font-size: 13px; }
+.af-stb-side-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+.af-stb-side-wk { font-size: 12px; font-weight: 700; color: var(--text2); white-space: nowrap; }
+.af-stb-side-who { flex: 1 1 140px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.af-stb-side-quiet { font-weight: 400; color: var(--text2); }
+.af-stb-side-n { margin-left: auto; font-weight: 700; white-space: nowrap; }
+.af-stb-side-list li[data-you='true'] .af-stb-side-who { color: var(--accent); }
+
 /* ── Your row, kept in reach ────────────────────────────────────────────── */
 
 .af-stb-pinned {

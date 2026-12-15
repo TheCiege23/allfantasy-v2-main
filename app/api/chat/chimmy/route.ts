@@ -2613,7 +2613,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     )
   }
 
-  const selectedLeagueRules = leagueSnapshot && userId && /\b(?:rules?|constitution|bylaws?|scoring|tiebreakers?|playoff settings|roster slots?)\b/i.test(message)
+  const selectedLeagueRules = leagueSnapshot && userId && /\b(?:rules?|constitution|bylaws?|scoring|tiebreakers?|playoff settings|roster slots?|league docs?|lore|traditions?|punishments?)\b/i.test(message)
     ? await import('@/lib/chimmy/tools/selectedLeagueRules')
         .then(({ buildSelectedLeagueRules }) => buildSelectedLeagueRules(leagueSnapshot.id, userId))
         .catch(() => 'The selected league settings and constitution could not be verified.')

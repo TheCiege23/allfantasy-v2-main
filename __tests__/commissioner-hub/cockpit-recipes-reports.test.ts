@@ -259,6 +259,7 @@ describe('league areas, guides and connections', () => {
       'trades',
       'waivers',
       'history',
+      'docs',
       'announcements',
       'intelligence',
     ])

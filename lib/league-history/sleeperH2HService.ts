@@ -43,6 +43,8 @@ type WireLeague = {
   season: string
   status: string
   previous_league_id?: string | null
+  /** Sleeper's league settings; only the two the weekly table awards need are named. */
+  settings?: { league_average_match?: number | null; playoff_week_start?: number | null } | null
 }
 type WireUser = {
   user_id: string
@@ -71,6 +73,9 @@ type SeasonSync = {
   weekly: Record<string, { week: number; points: number; topHalf: boolean }[]>
   managers: Record<string, { name: string; avatar: string | null; teamName: string | null }>
   missingWeeks: number
+  /** See `H2HSeasonData`. Absent on a season cached before 2026-12-15, which then awards no table move. */
+  recordFromGames?: boolean
+  playoffWeekStart?: number | null
 }
 
 async function syncSeason(league: WireLeague): Promise<SeasonSync | null> {
@@ -158,6 +163,17 @@ async function syncSeason(league: WireLeague): Promise<SeasonSync | null> {
     weekly,
     managers,
     missingWeeks,
+    // A league that plays the weekly median (`league_average_match`) has results that are not in
+    // `games`. Without the settings object, say nothing rather than guess.
+    ...(league.settings
+      ? {
+          recordFromGames: Number(league.settings.league_average_match ?? 0) !== 1,
+          playoffWeekStart:
+            Number.isInteger(league.settings.playoff_week_start) && Number(league.settings.playoff_week_start) > 0
+              ? Number(league.settings.playoff_week_start)
+              : null,
+        }
+      : {}),
   }
   await prisma.sportsDataCache
     .upsert({
@@ -232,6 +248,24 @@ export type LeagueRecords = {
    */
   mostSeasonPoints?: { ownerId: string; season: string; points: number; games: number } | null
 }
+/** One team's result in one game: its points, and the opponent's. */
+export type RecordResult = {
+  ownerId: string
+  opponentOwnerId: string
+  points: number
+  opponentPoints: number
+  season: string
+  week: number
+}
+/** A team's move in the table over one week. `places` is always positive; ranks are 1-based. */
+export type RecordMove = {
+  ownerId: string
+  places: number
+  fromRank: number
+  toRank: number
+  season: string
+  week: number
+}
 export type WeeklyAwards = {
   season: string
   week: number
@@ -239,6 +273,19 @@ export type WeeklyAwards = {
   lowScore: RecordWeek | null
   narrowEscape: RecordGame | null
   biggestBlowout: RecordGame | null
+  /*
+   * The four below were added 2026-12-15 and are optional: a payload cached before then, and every
+   * caller that builds a `WeeklyAwards` by hand, does not have them. Absent and null both mean "no
+   * such award this week".
+   */
+  /** The highest-scoring team that still lost, when it scored in the top half of the week. */
+  toughLuckLoss?: RecordResult | null
+  /** The lowest-scoring team that still won, when it scored outside the top half of the week. */
+  luckyWin?: RecordResult | null
+  /** The team that rose the most places in the table this week (two or more). See `tableMoves`. */
+  biggestJump?: RecordMove | null
+  /** The team that fell the most places in the table this week (two or more). */
+  biggestSlide?: RecordMove | null
 }
 
 export type LeagueH2HPayload = {
@@ -268,6 +315,134 @@ export type H2HSeasonData = {
   games: H2HGame[]
   weekly: Record<string, { week: number; points: number; topHalf: boolean }[]>
   managers: Record<string, { name: string; avatar: string | null; teamName: string | null }>
+  /**
+   * True only when the source KNOWS this season's standings are decided by `games` alone. False when
+   * they also count results that are not in `games` (Sleeper's weekly league-median game). Absent
+   * means unknown. The weekly "biggest jump / slide" awards rebuild the table from `games`, so they
+   * are given only when this is true: a table rebuilt without the median game would disagree with
+   * the one the league sees.
+   */
+  recordFromGames?: boolean
+  /** The first playoff week, when the source knows it. The table stops moving there. */
+  playoffWeekStart?: number | null
+}
+
+/** The table after `throughWeek`: record first (a tie is half a win), then points scored. */
+function tableAfter(season: H2HSeasonData, throughWeek: number): Map<string, number> {
+  const rows = new Map<string, { wins: number; points: number }>()
+  const row = (id: string) => {
+    const cur = rows.get(id) ?? { wins: 0, points: 0 }
+    rows.set(id, cur)
+    return cur
+  }
+  for (const g of season.games) {
+    if (g.week > throughWeek) continue
+    const a = row(g.aOwnerId)
+    const b = row(g.bOwnerId)
+    a.points += g.aPoints
+    b.points += g.bPoints
+    if (g.aPoints > g.bPoints) a.wins += 1
+    else if (g.bPoints > g.aPoints) b.wins += 1
+    else {
+      a.wins += 0.5
+      b.wins += 0.5
+    }
+  }
+  const order = [...rows.entries()].sort(
+    ([idA, a], [idB, b]) => b.wins - a.wins || b.points - a.points || (idA < idB ? -1 : idA > idB ? 1 : 0),
+  )
+  return new Map(order.map(([id], i) => [id, i + 1]))
+}
+
+/**
+ * The week's tough-luck loss and lucky win.
+ *
+ * Losing with the highest score among the losers is only tough luck when that score was a good one,
+ * so it must sit in the top half of the week's scores; a week whose losers were all in the bottom
+ * half has no tough-luck loss. A lucky win is the mirror: the lowest-scoring winner, and only when
+ * it scored outside the top half. A tied game has no winner or loser and is left out.
+ */
+function luckAwards(season: H2HSeasonData, week: number): Pick<WeeklyAwards, 'toughLuckLoss' | 'luckyWin'> {
+  const topHalf = (ownerId: string): boolean =>
+    season.weekly[ownerId]?.find((w) => w.week === week)?.topHalf === true
+  let toughLuckLoss: RecordResult | null = null
+  let luckyWin: RecordResult | null = null
+  for (const g of season.games) {
+    if (g.week !== week || g.aPoints === g.bPoints) continue
+    const aWon = g.aPoints > g.bPoints
+    const winner: RecordResult = {
+      ownerId: aWon ? g.aOwnerId : g.bOwnerId,
+      opponentOwnerId: aWon ? g.bOwnerId : g.aOwnerId,
+      points: aWon ? g.aPoints : g.bPoints,
+      opponentPoints: aWon ? g.bPoints : g.aPoints,
+      season: season.season,
+      week,
+    }
+    const loser: RecordResult = {
+      ownerId: winner.opponentOwnerId,
+      opponentOwnerId: winner.ownerId,
+      points: winner.opponentPoints,
+      opponentPoints: winner.points,
+      season: season.season,
+      week,
+    }
+    if (topHalf(loser.ownerId) && (toughLuckLoss == null || loser.points > toughLuckLoss.points)) toughLuckLoss = loser
+    if (!topHalf(winner.ownerId) && (luckyWin == null || winner.points < luckyWin.points)) luckyWin = winner
+  }
+  return { toughLuckLoss, luckyWin }
+}
+
+/** A move of one place is ordinary; an award needs two or more. */
+const MIN_AWARD_MOVE = 2
+
+/**
+ * The week's biggest jump and biggest slide in the table, from `tableMoves`. When two teams moved
+ * the same distance, the jump goes to the one that finished higher and the slide to the one that
+ * finished lower.
+ */
+function moveAwards(season: H2HSeasonData, week: number): Pick<WeeklyAwards, 'biggestJump' | 'biggestSlide'> {
+  let biggestJump: RecordMove | null = null
+  let biggestSlide: RecordMove | null = null
+  for (const m of tableMoves(season, week)) {
+    if (m.places < MIN_AWARD_MOVE) continue
+    if (m.toRank < m.fromRank) {
+      if (biggestJump == null || m.places > biggestJump.places || (m.places === biggestJump.places && m.toRank < biggestJump.toRank)) biggestJump = m
+    } else if (biggestSlide == null || m.places > biggestSlide.places || (m.places === biggestSlide.places && m.toRank > biggestSlide.toRank)) {
+      biggestSlide = m
+    }
+  }
+  return { biggestJump, biggestSlide }
+}
+
+/**
+ * How far each team moved in the table over `week`, for the weekly "biggest jump" and "biggest slide".
+ *
+ * The table is rebuilt from the season's games, so a move is only reported when that rebuild is the
+ * league's real table and the week is an ordinary one:
+ *  - the source said so (`recordFromGames`); a median-game league, or an unknown one, reports nothing;
+ *  - the week is before the playoffs, when the source knows where they start;
+ *  - there was an earlier week this season to move from;
+ *  - every team that had played this season played this week (no bye week, no partial slate), so
+ *    nobody moved just because others had played a game more.
+ * Empty when any of those fails. Exported for its tests.
+ */
+export function tableMoves(season: H2HSeasonData, week: number): RecordMove[] {
+  if (season.recordFromGames !== true) return []
+  if (season.playoffWeekStart != null && week >= season.playoffWeekStart) return []
+  const earlier = season.games.filter((g) => g.week < week)
+  if (earlier.length === 0) return []
+  const playedBefore = new Set(earlier.flatMap((g) => [g.aOwnerId, g.bOwnerId]))
+  const playedThisWeek = new Set(season.games.filter((g) => g.week === week).flatMap((g) => [g.aOwnerId, g.bOwnerId]))
+  if (playedThisWeek.size !== playedBefore.size || [...playedBefore].some((id) => !playedThisWeek.has(id))) return []
+  const before = tableAfter(season, week - 1)
+  const after = tableAfter(season, week)
+  const moves: RecordMove[] = []
+  for (const [ownerId, toRank] of after) {
+    const fromRank = before.get(ownerId)
+    if (fromRank == null || fromRank === toRank) continue
+    moves.push({ ownerId, places: Math.abs(fromRank - toRank), fromRank, toRank, season: season.season, week })
+  }
+  return moves
 }
 
 /**
@@ -522,6 +697,8 @@ export function aggregateH2HSeasons(
         (best, g) => (best == null || g.margin > best.margin ? g : best),
         null,
       ),
+      ...luckAwards(s, week),
+      ...moveAwards(s, week),
     }
   }
 

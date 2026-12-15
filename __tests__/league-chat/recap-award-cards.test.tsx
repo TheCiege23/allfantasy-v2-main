@@ -49,6 +49,40 @@ describe('RecapAwardCards', () => {
     expect(screen.getByRole('list', { name: 'Weekly awards' })).toBeTruthy()
   })
 
+  it('draws a move award as places and where the team finished, never as points', () => {
+    const moves = parseRecapAwards(
+      ['  📈 Biggest jump: Bench Mob, up 3 places to 2nd', '  📉 Biggest slide: Taco Tuesday, down 1 place to 11th'].join('\n'),
+    )
+    render(<RecapAwardCards leagueId="lg" messageId="m" awards={moves} week={8} />)
+    const cards = within(screen.getByRole('list', { name: 'Week 8 awards' })).getAllByRole('listitem')
+    expect(cards[0]!.textContent).toContain('Biggest jump')
+    expect(cards[0]!.textContent).toContain('Bench Mob')
+    expect(cards[0]!.textContent).toContain('up 3 places')
+    expect(cards[0]!.textContent).toContain('to 2nd')
+    expect(cards[0]!.textContent).not.toContain('pts')
+    expect(cards[0]!.textContent).not.toContain('won by')
+    expect(cards[1]!.textContent).toContain('down 1 place')
+    expect(cards[1]!.textContent).not.toContain('1 places')
+    expect(cards[1]!.textContent).toContain('to 11th')
+    // Said in full for a screen reader, and the share request names the award.
+    fireEvent.click(screen.getByRole('button', { name: 'Share card: Biggest jump, Bench Mob, up 3 places to 2nd' }))
+    expect(share.shareCardImage).toHaveBeenCalledWith(
+      '/api/share/rivalry-card?kind=recap_award&leagueId=lg&messageId=m&award=jump',
+      'jump-week-8.png',
+      'Biggest jump — week 8',
+    )
+  })
+
+  it('draws a tough-luck loss and a lucky win with their points', () => {
+    const luck = parseRecapAwards(['  💔 Tough-luck loss: Taco Tuesday, 141.9', '  🍀 Lucky win: Bench Mob, 88.1'].join('\n'))
+    render(<RecapAwardCards leagueId="lg" messageId="m" awards={luck} week={8} />)
+    const cards = within(screen.getByRole('list', { name: 'Week 8 awards' })).getAllByRole('listitem')
+    expect(cards[0]!.textContent).toContain('Tough-luck loss')
+    expect(cards[0]!.textContent).toContain('141.9 pts')
+    expect(cards[1]!.textContent).toContain('Lucky win')
+    expect(cards[1]!.textContent).toContain('88.1 pts')
+  })
+
   it('draws nothing for a recap that names no award', () => {
     const { container } = render(<RecapAwardCards leagueId="lg" messageId="m" awards={[]} week={8} />)
     expect(container.firstChild).toBeNull()
