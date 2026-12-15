@@ -98,13 +98,13 @@ describe('Record book route contracts', () => {
       sport: 'NFL',
       leagueId: 'lg-1',
       recordType: 'longest_win_streak',
-      recordLabel: 'Longest Win Streak',
+      recordLabel: 'Most Wins (Season)',
       holderId: 'mgr-1',
       value: 11,
       season: '2025',
       createdAt: new Date(),
     })
-    resolveRecordExplanationMock.mockResolvedValue('Longest Win Streak (2025): mgr-1 set 11.')
+    resolveRecordExplanationMock.mockResolvedValue('Most Wins (Season) (2025): mgr-1 set 11.')
 
     const detail = await import('@/app/api/leagues/[leagueId]/record-book/[recordId]/route')
     const detailReq = new Request('http://localhost/api/leagues/lg-1/record-book/r-1')

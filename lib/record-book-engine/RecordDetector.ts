@@ -132,21 +132,25 @@ export async function detectRecords(
     }
   }
   if (bestWinsHolder && bestWins >= 0) {
+    // A season's win total, under its old key. See the note in ./types.
     candidates.push({
       recordType: 'longest_win_streak',
       holderId: bestWinsHolder,
       value: bestWins,
       season,
-      context: `${bestWins} wins (season proxy for streak)`,
+      context: `${bestWins} ${bestWins === 1 ? 'win' : 'wins'} in the season`,
     })
   }
   if (bestComebackHolder && bestComeback > -Infinity) {
+    // A season's points for minus points against, under its old key. See the note in ./types.
+    const differential = Math.round(bestComeback)
     candidates.push({
       recordType: 'biggest_comeback',
       holderId: bestComebackHolder,
       value: Math.round(bestComeback * 100) / 100,
       season,
-      context: `+${bestComeback.toFixed(0)} point differential`,
+      // Math.round keeps a small negative from printing as "+-0".
+      context: `${differential > 0 ? '+' : ''}${differential} point differential for the season`,
     })
   }
 

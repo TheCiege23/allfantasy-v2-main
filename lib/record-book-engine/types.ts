@@ -1,6 +1,18 @@
 /**
- * Record Books — types for historical records (longest streak, biggest comeback, etc.).
+ * Record Books — types for historical records (most wins in a season, best point differential, etc.).
  * Supports NFL, NHL, NBA, MLB, NCAAB, NCAAF, SOCCER.
+ */
+
+/**
+ * Two keys are older than what they hold, and are kept because rows are stored under them:
+ *
+ * - `longest_win_streak` is a manager's WINS IN ONE SEASON (`SeasonResult.wins`). It was never a
+ *   streak. The real streak is `longestWinStreak` in lib/league-history/sleeperH2HService.ts.
+ * - `biggest_comeback` is a manager's POINT DIFFERENTIAL FOR ONE SEASON (points for minus points
+ *   against). It was never a comeback, and nothing here knows what one would be.
+ *
+ * Renaming the keys would need a data migration for no visible gain, so only what people read
+ * changed (2026-12-15): `RECORD_LABELS` and the detector's explanation text say what the number is.
  */
 
 export const RECORD_TYPES = [
@@ -14,8 +26,8 @@ export const RECORD_TYPES = [
 export type RecordType = (typeof RECORD_TYPES)[number]
 
 export const RECORD_LABELS: Record<RecordType, string> = {
-  longest_win_streak: 'Longest Win Streak',
-  biggest_comeback: 'Biggest Comeback',
+  longest_win_streak: 'Most Wins (Season)',
+  biggest_comeback: 'Best Point Differential (Season)',
   most_trades_season: 'Most Trades (Season)',
   best_draft_class: 'Best Draft Class',
   most_championships: 'Most Championships',
