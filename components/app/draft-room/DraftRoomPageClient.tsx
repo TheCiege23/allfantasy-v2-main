@@ -5175,6 +5175,8 @@ export function DraftRoomPageClient({
       />
     ) : null}
     <DraftRoomShell
+      layout="premium"
+      leagueAccent={leagueAccent}
       roomTools={expand => (
         <TournamentTools sport={String(effectiveDraftSport)} queued={queueFiltered.length}
           commissioner={isCommissioner ? {
@@ -5203,8 +5205,6 @@ export function DraftRoomPageClient({
           mine={Boolean(isCurrentUserOnClock) && !isMirroredFromSleeper} inspect={setBoardCardOverall}
           animate={draftUISettings?.roundOnePickAnnouncementEnabled !== false && !roundOneAnnouncementQueue.length}/>
       )}
-      layout="premium"
-      leagueAccent={leagueAccent}
       playerSpacePriority={session.draftType !== 'auction'}
       focusDraftActions={focusedDynastyRoom}
       surfaceVariant={presentationVariant === 'redraft_snake' ? 'redraft_snake' : isDynasty ? 'dynasty' : 'default'}

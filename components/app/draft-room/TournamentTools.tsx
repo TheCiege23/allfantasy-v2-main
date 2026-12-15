@@ -30,7 +30,7 @@ export function TournamentTools({sport, queued, unread, open, commissioner}: {
     <button type="button" onClick={()=>open('chimmy')} title={draftFocus[code] || 'Draft intelligence'}>
       <Sparkles aria-hidden/>Chimmy<span> Intelligence</span>
     </button>
-    <button type="button" onClick={()=>open('chat')} title={code+' draft chat and pick updates'}>
+    <button type="button" aria-label="Draft chat" onClick={()=>open('chat')} title={code+' draft chat and pick updates'}>
       <MessagesSquare aria-hidden/><span>Draft </span>Chat
       {unread>0 && <b aria-label={unread+' unread'}>{unread>99?'99+':unread}</b>}
     </button>

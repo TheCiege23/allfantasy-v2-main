@@ -308,7 +308,7 @@ export function DraftRoomShell({
     <div
       data-board-size={boardSize}
       data-player-space-priority={playerSpacePriority ? 'true' : 'false'}
-      className={`af-draft-view draft-touch-room af-draft-dark ${surfaceClass}`}
+      className={`draft-touch-room af-draft-dark af-draft-view ${surfaceClass}`}
       style={{
         paddingTop: 'env(safe-area-inset-top, 0px)',
         ...(leagueAccent ? ({ '--af-league-accent': leagueAccent.color } as CSSProperties) : null),

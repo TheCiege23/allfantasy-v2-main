@@ -143,7 +143,7 @@ export function DraftRoundOneAnnouncementOverlay({
         <div className="af-r1-shine" aria-hidden />
         <div className="af-pick-head relative">
           <strong style={{ backgroundColor: tint }}>
-            {tInterpolate('draftRoom.roundOne.chipPick', { label: '' })} <b className="af-r1-stamp" data-testid="draft-round-one-stamp">{pick.pickLabel}</b>
+            {tInterpolate('draftRoom.roundOne.chipPick', { label: '' }).trimEnd()} <b className="af-r1-stamp" data-testid="draft-round-one-stamp">{pick.pickLabel}</b>
           </strong>
           <span>{tl('draftRoom.roundOne.selection')}</span>
           <button type="button" onClick={onDismissFront} aria-label={tl('draftRoom.roundOne.skipAria')}
