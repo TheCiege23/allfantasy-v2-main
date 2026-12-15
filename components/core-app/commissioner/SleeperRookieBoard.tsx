@@ -71,9 +71,8 @@ function Board({board}:{board:SleeperBoard}) {
   return <>
     <header>
       <div className="art">{board.logo ? <img crossOrigin="anonymous" src={board.logo} alt="" /> : <b>{season+1}</b>}</div>
-      <div className="slash"/>
-      <div className="eyebrow"><span className="brand">ALL<b>FANTASY</b></span> / COMMISH HUB</div>
-      <h1>{board.leagueName}</h1><h2>{season+1} rookie draft <span>Round 1 &nbsp; / &nbsp; {rows.length} teams</span></h2>
+      <div className="eyebrow"><span className="brand">All<b>Fantasy</b></span> / COMMISH HUB</div>
+      <h1>{board.leagueName}</h1><h2>{season+1} Rookie Draft <span>Round 1 &nbsp; / &nbsp; {rows.length} teams</span></h2>
     </header>
     <div className="cards">{boardHighlights(rows).map((a,i)=>
       <div key={a.label} className="card" style={{color:['var(--mint)','var(--sky)','var(--gold)'][i]}}>

@@ -21,8 +21,8 @@ async function logoFor(url:string|null) {
   return loadLogo(retry.href)
 }
 
-const mint='#67eac6', gold='#ffca73', blue='#9ac4ff', white='#f3f7ff', muted='#afc2dd', red='#ff8994'
-const ink='#0d182a', panel='#15263e'
+const mint='#64e6ff', gold='#ffca73', blue='#a3d7ff', white='#f4f9fc', muted='#adc2d8', red='#ff8994'
+const ink='#06111e', panel='#0b2034'
 
 // Fixed export dimensions keep the full board readable even from a collapsed mobile view.
 export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
@@ -30,7 +30,7 @@ export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
   const selected = team ? [team] : rows
   const [leagueLogo, logos] = await Promise.all([
     logoFor(board.logo), Promise.all(selected.map(r=>logoFor(r.image))),
-    ...['italic 800 64px RookieBarlow','700 28px RookieBarlow','600 20px RookieInter'].map(
+    ...['400 64px Anton', '400 46px "Sedgwick Ave Display"', ...[400,600,700,800,900].map(w=>w+' 20px Archivo')].map(
       f=>document.fonts.load(f).catch(()=>null)),
   ])
   const canvas=document.createElement('canvas')
@@ -51,11 +51,10 @@ export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
     c.fill()
   }
   function label(value:string,x:number,y:number,size:number,color=white,weight=600,
-    align:CanvasTextAlign='left',width=940,display=false){
+    align:CanvasTextAlign='left',width=940,family='Archivo, system-ui, sans-serif'){
     c.fillStyle=color
     c.textAlign=align
-    c.font=display ? 'italic 800 '+size+'px RookieBarlow, sans-serif' :
-      weight+' '+size+'px RookieInter, Arial, sans-serif'
+    c.font=weight+' '+size+'px '+family
     c.fillText(value,x,y,width)
   }
   function avatar(row:TeamRow,logo:HTMLImageElement|null,x:number,y:number,r:number) {
@@ -71,7 +70,7 @@ export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
     c.restore()
   }
   function paragraph(value:string,y:number,width:number,size:number){
-    c.font='500 '+size+'px RookieInter,Arial,sans-serif'
+    c.font='500 '+size+'px Archivo,system-ui,sans-serif'
     let line=''
     for(const word of value.split(' ')){
       if(line && c.measureText(line+' '+word).width>width){
@@ -84,44 +83,39 @@ export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
     label(line,48,y,size,muted,500,'left',width)
   }
   rect(0,0,1000,height,ink)
-  const gradient=c.createLinearGradient(0,0,1000,220)
-  gradient.addColorStop(0,'#122546')
-  gradient.addColorStop(1,'#183959')
+  const gradient=c.createRadialGradient(815,110,0,815,110,550)
+  gradient.addColorStop(0,'#0c3953')
+  gradient.addColorStop(1,ink)
   rect(0,0,1000,216,gradient)
-  c.save()
-  for(let i=0;i<18;i++){
-    c.beginPath()
-    c.moveTo(i*48,0)
-    c.lineTo(i*48-100,216)
-    c.strokeStyle='#ffffff0c'
-    c.stroke()
-  }
-  c.beginPath()
-  c.moveTo(724,0); c.lineTo(1000,0); c.lineTo(1000,216); c.lineTo(620,216)
-  c.closePath()
-  c.clip()
-  rect(620,0,380,216,'#e4ecf7')
   if(leagueLogo){
-    c.globalCompositeOperation='multiply'
-    c.transform(1,0,-0.13,1,0,0)
-    c.drawImage(leagueLogo,748,-26,272,272)
-  }else label(String(season+1),835,150,130,'#25476b',800,'center',240,true)
-  c.restore()
+    c.save()
+    const side=Math.min(leagueLogo.naturalWidth,leagueLogo.naturalHeight)
+    c.beginPath()
+    c.arc(865,108,91,0,2*Math.PI)
+    c.strokeStyle='#64e6ff22'
+    c.lineWidth=14
+    c.stroke()
+    c.clip()
+    c.drawImage(leagueLogo,(leagueLogo.naturalWidth-side)/2,(leagueLogo.naturalHeight-side)/2,side,side,774,17,182,182)
+    c.restore()
+  }else label(String(season+1),865,137,76,mint,900,'center',206)
+  label('AllFantasy',32,42,24,white,900)
+  label('/    COMMISH HUB',178,41,15,muted,700)
+  label(board.leagueName.toUpperCase(),31,124,68,white,400,'left',694,'Anton, Impact, Archivo, sans-serif')
   c.save()
-  c.transform(1,0,-104/216,1,0,0)
-  rect(699,0,14,216,'#ed3852')
-  rect(687,0,4,216,'#ed3852')
+  c.translate(34,196)
+  c.rotate(-4*Math.PI/180)
+  c.transform(1,0,-0.052,1,0,0)
+  c.shadowColor='#0b4263'
+  c.shadowOffsetY=8
+  label((season+1)+(team?' Team Report Card':' Rookie Draft Order'),0,0,46,mint,400,'left',668,'"Sedgwick Ave Display", Archivo, sans-serif')
   c.restore()
-  label('ALLFANTASY',32,48,24,mint,800,'left',149,true)
-  label('/    COMMISH HUB',167,47,15,muted,750)
-  label(board.leagueName.toUpperCase(),30,132,74,white,800,'left',580,true)
-  label((season+1)+(team?'   /   TEAM REPORT CARD':'   /   ROOKIE DRAFT ORDER'),32,183,33,mint,800,'left',554,true)
   if(team){
     rect(28,242,944,154,panel,18)
     avatar(team,logos[0],112,319,56)
     label(team.name,195,306,36,white,800,'left',546)
     label(team.current.record+'   /   '+team.detail,195,351,23,muted,600,'left',546)
-    label(team.pick,871,312,52,team.pending?gold:mint,800,'center',160,true)
+    label(team.pick,871,312,52,team.pending?gold:mint,800,'center',160)
     label(team.pending?'PROJECTED':'CONFIRMED',871,346,16,muted,700,'center')
     paragraph(summary,442,898,22)
     const heads=['SEASON',String(season-1),String(season),'CHANGE']
@@ -141,7 +135,7 @@ export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
       const color=[mint,blue,gold][i]
       rect(x,235,308,119,panel,14)
       label(a.label.toUpperCase(),x+18,263,14,color,700,'left',271)
-      label(a.value,x+18,307,39,color,800,'left',190,true)
+      label(a.value,x+18,307,39,color,800,'left',190)
       label(a.name,x+18,335,16,white,650,'left',270)
       c.save()
       c.translate(x+248,273)
@@ -162,22 +156,22 @@ export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
     for(const group of groups){
       const count=group.filter(r=>r.pending).length
       const accent=count?gold:mint
-      rect(0,y,1000,40,count?'#2d2730':'#123037')
+      rect(0,y,1000,40,count?'#2d2730':'#103145')
       const title=count===0?'CONFIRMED   /   '+group.length+' PICKS':count===group.length?'PROJECTED   /   '+count+' PICKS':(group.length-count)+' CONFIRMED   /   '+count+' PROJECTED'
       label(title,28,y+26,15,accent,750)
       label(group[0].playoff?'Elimination round, then seed':'Lowest Max PF first',974,y+26,14,accent,600,'right')
       y+=40
       for(const r of group){
         const i=rows.indexOf(r)
-        if(i%2) rect(0,y,1000,84,'#111f34')
-        rect(0,y,1000,1,'#28374d')
+        if(i%2) rect(0,y,1000,84,'#0b2034')
+        rect(0,y,1000,1,'#28445c')
         const medal=i<3&&!r.pending
         const fill=c.createLinearGradient(28,y+20,88,y+64)
         fill.addColorStop(0,['#ffdf87','#b3c4d9','#c4855c'][i]||white)
         fill.addColorStop(.5,['#fff0bd','#f5faff','#ffdbb6'][i]||white)
         fill.addColorStop(1,['#ecaf47','#91a8c1','#c68056'][i]||white)
-        rect(28,y+21,62,42,medal?fill:r.pending?'#392f28':'#183c40',9)
-        label(r.pick,59,y+50,22,medal?ink:r.pending?gold:mint,750,'center')
+        rect(28,y+21,62,42,medal?fill:r.pending?'#392f28':'#10394b',9)
+        label(r.pick,59,y+50,22,medal?ink:r.pending?gold:mint,750,'center',56)
         avatar(r,logos[i],133,y+42,24)
         const top=y+(r.tradedTo?25:37)
         label(r.name,170,top,18,white,730,'left',313)
