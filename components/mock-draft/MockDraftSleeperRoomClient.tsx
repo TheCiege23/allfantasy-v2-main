@@ -2729,6 +2729,8 @@ export default function MockDraftSleeperRoomClient({
                 >
                   {queued ? mockCopy.queued : mockCopy.queueAdd}
                 </button>
+                {/* Let the player wrap below the two actions before a wider Queued label
+                    or a narrow drawer can squeeze the name to zero width. */}
                 <button
                   type="button"
                   onContextMenu={(event) => {
@@ -2736,7 +2738,7 @@ export default function MockDraftSleeperRoomClient({
                     if (!drafted) addToQueue(player.id)
                   }}
                   onClick={() => pickOrNominate(player)}
-                  className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1.5 text-left transition-all ${
+                  className={`flex min-w-0 grow basis-[17rem] items-center gap-2 rounded-xl px-2 py-1.5 text-left transition-all md:basis-[30rem] ${
                     isUserTurn && !drafted ? 'hover:bg-white/8' : 'cursor-default'
                   } ${drafted ? 'opacity-45' : ''} ${player.injuryStatus === 'OUT' ? 'opacity-50' : ''}`}
                   data-testid={`mock-draft-player-row-${player.id}`}
@@ -2773,7 +2775,7 @@ export default function MockDraftSleeperRoomClient({
                     </div>
                   </div>
                   {queued ? (
-                    <span className="rounded-full bg-orange-500/20 px-2 py-0.5 text-[11px] font-black text-orange-200">{mockCopy.queued}</span>
+                    <span className="hidden rounded-full bg-orange-500/20 px-2 py-0.5 text-[11px] font-black text-orange-200 md:inline">{mockCopy.queued}</span>
                   ) : null}
                   {player.injuryStatus ? <span className="text-[11px] font-black text-red-300">{player.injuryStatus}</span> : null}
                   {/* Laptop and tablet: the sport's stat columns, each with its own label. */}
@@ -2812,8 +2814,7 @@ export default function MockDraftSleeperRoomClient({
                   </div>
                 </button>
                 {/*
-                 * Phones: the stat line gets a row of its own under the player. Beside the Draft and
-                 * Queue buttons the name column is ~75px, too narrow for any stat line to fit.
+                 * Phones keep the stat line under the player even when the actions wrap.
                  */}
                 {(() => {
                   const line = mockPoolPhoneStatLine(player, sport)

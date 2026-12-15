@@ -228,7 +228,8 @@ export function TradeComparisonSnapshots({ snapshot, scope }: { snapshot: TradeS
           <small>{copy("As of ")}{copy(safeDate(card.at,locale))}{copy(" · ")}{copy(card.uncertainty)}{copy(". A fair grade doesn’t mean they’ll accept or that it will work out.")}</small>
           <button type="button" className="af-btn af-btn-ghost" onClick={async () => {
             try {
-              await prepareCanvasFonts()
+              // Preserve immediate export and error feedback in webviews without a FontFaceSet.
+              if (typeof document.fonts?.load === 'function') await prepareCanvasFonts()
               setNotice(downloadCard(card,language) ? 'Share card downloaded as PNG.' : 'The share card could not be created in this browser.')
             } catch { setNotice('The share card could not be created in this browser.') }
           }}>{copy("Download share card")}</button>
