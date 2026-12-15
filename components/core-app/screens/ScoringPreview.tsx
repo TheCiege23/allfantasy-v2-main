@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 import type { readScoringPreview } from '@/lib/core-app/commissioner/readScoringPreview'
+import { ScoringDecision } from './ScoringDecision'
 import styles from './ScoringPreview.module.css'
 
 type Preview = NonNullable<Awaited<ReturnType<typeof readScoringPreview>>>
@@ -90,6 +91,7 @@ export function ScoringPreview({ preview, language }: { preview: Preview; langua
         <p>{window ? m.weeks(season, window.from, window.through) : m.noDates} {m.note}</p>
         <button type="button" onClick={() => setInputs({})}>{m.reset}</button>
       </div>
+      <ScoringDecision key={preview.version} preview={preview} language={language} />
     </details>
   )
 }
