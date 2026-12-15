@@ -75,7 +75,7 @@ export async function GET() {
     // they dilute the site's fantasy-sports topic. The pages stay live; they are just not listed.
     { path: 'pricing', priority: '0.5', changefreq: 'monthly' },
     { path: 'league-types/faq', priority: '0.7', changefreq: 'monthly' },
-    { path: 'commissioners', priority: '0.7', changefreq: 'monthly' },
+    { path: '?lang=es', priority: '0.9', changefreq: 'weekly' },
   ]
 
   const sportUrls = SPORT_SLUGS.map(

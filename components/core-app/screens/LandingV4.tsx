@@ -1,6 +1,10 @@
+import { HeroCrest } from './HeroCrest'
+import { HomeTour, HomePlans, EndSession } from './HomeTour'
+import { getLandingLivePlatformNames } from './landingConnectPlatforms'
+import { signupUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
 import Link from 'next/link'
 import {
-  getLandingCopy,
+  getLandingCopy, homeMessages,
   DEFAULT_LANDING_LANG,
   LANDING_LANGS,
   type LandingLang,
@@ -24,6 +28,7 @@ import { BrandShield } from '@/components/brand/BrandShield'
 import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-landing.css'
 import '@/components/core-app/screens/landing-simplify.css'
+import './home-tour.css'
 
 /** Every sport `/api/players/search` can return; the guest check lists the ones with an injury source first. */
 const GUEST_CHECK_SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'] as const
@@ -38,12 +43,7 @@ const GUEST_CHECK_SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCE
  * MOUNTED AT `/` — app/page.tsx renders this component, so it carries the SEO
  * and every acquisition link.
  *
- * 2026-12-03 SIMPLIFICATION (docs/simplify/PLAN.md, Phase 1; approved mockup in
- * artifacts/simplify-phase1). Three sections: the hero sells ONE thing — "Who’s playing tonight?" —
- * with a player check a guest can use before signing up and one example alert; then the
- * commissioner band, "Run a league? It runs itself."; then four collapsed questions. The connects
- * strip, "What you get", game day, the demo tabs and the pricing band are gone: the demo and
- * pricing are nav links, and the platform list lives in the first answer, read from the config.
+ * The root includes the league tour, commissioner dashboard and catalog in one page.
  *
  * The B2B band and its demo form live in Partners.tsx, served at /core/partners. This page is
  * B2C only.
@@ -51,12 +51,11 @@ const GUEST_CHECK_SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCE
 
 // Hrefs are language-independent; the descriptions come from the copy module.
 const NETWORK_HREFS: Record<string, string> = {
-  Gooby: 'https://gogooby.com',
-  'Cafe Con Chimmy': 'https://cafeconchimmy.com',
-  'Parent Playbook': 'https://playbook.chimaura.com',
+  Gooby: 'https://www.gogooby.com',
+  'Cafe Con Chimmy': 'https://www.cafeconchimmy.com',
+  'Parent Playbook': 'https://playbookbp.com',
   PetPass: 'https://petpass.chimaura.com',
   SideQuest: 'https://sidequest.chimaura.com',
-  StoryVault: 'https://storyvault.chimaura.com',
 }
 
 /**
@@ -141,6 +140,7 @@ export function LandingV4({
    * REQUIRES the range, so the strings cannot be rendered without the live catalog and the
    * next price change reaches them for free. A plain synchronous read of a committed constant.
    */
+  const text = homeMessages[lang]
   const c = getLandingCopy(lang, getMonthlyPriceRange(getPlanPresentations()))
 
   /*
@@ -156,7 +156,7 @@ export function LandingV4({
     : { href: '/signup', label: c.nav.getStarted }
 
   /*
-   * The hero's "Get alerts for my leagues": a stranger signs up tagged `from=alerts` (the signup page
+   * The hero's "Get lineup alerts": a stranger signs up tagged `from=alerts` (the signup page
    * matches its headline to it) and lands on the player finder, where their leagues appear.
    */
   /*
@@ -185,21 +185,21 @@ export function LandingV4({
      * landmark, rather than wrapping its children, keeps every `.af-lp > *` gutter rule in af-landing.css
      * matching exactly as before; browsers display <main> as a block, like the <div> it replaces.
      */
-    <main className="af-core af-lp" lang={c.htmlLang}>
+    <main className="af-core af-lp af-field" lang={c.htmlLang}>
       {/* ── Nav ─────────────────────────────────────────────────────── */}
-      <nav className="af-lp-nav" aria-label="Main">
-        <Link href="/" className="af-lp-brand" data-testid="landing-brand">
+      <nav className="af-lp-nav" aria-label={text.nav}>
+        <Link href={text.home} className="af-lp-brand" data-testid="landing-brand">
           <Shield />
           <span className="af-lp-wordmark">AllFantasy</span>
         </Link>
 
         <div className="af-lp-nav-links">
-          <Link href="/commissioners">{c.nav.forCommissioners}</Link>
-          <Link href="/demo">{c.nav.demo}</Link>
+          <a href="#commissioners">{c.nav.forCommissioners}</a>
+          <a href="#demo">{c.nav.demo}</a>
           {/* Out of the iOS app: it leads to prices for a purchase the app does not sell (3.1.1). */}
-          <Link href="/pricing" data-hide-in-ios-app>
+          <a href="#pricing" data-hide-in-ios-app>
             {c.nav.pricing}
-          </Link>
+          </a>
           {/* Public: anyone can read the community board before signing up. */}
           <Link href="/clubhouse" className="af-lp-nav-clubhouse" data-testid="landing-nav-clubhouse">
             {c.nav.clubhouse}
@@ -213,7 +213,7 @@ export function LandingV4({
         */}
         <div className="af-lp-nav-right">
           <LangSwitch lang={lang} label={c.nav.langLabel} />
-          {signedIn ? null : (
+          {signedIn ? <EndSession text={text} /> : (
             <Link href="/login" className="af-btn af-btn--ghost af-lp-signin" data-testid="landing-nav-sign-in">
               {c.nav.signIn}
             </Link>
@@ -229,7 +229,7 @@ export function LandingV4({
         */}
         <div className="af-lp-mobile-actions">
           <LangSwitch lang={lang} label={c.nav.langLabel} className="af-lp-lang--bar" />
-          {signedIn ? null : (
+          {signedIn ? <EndSession text={text} /> : (
             <Link
               href="/login"
               className="af-btn af-btn--ghost af-lp-mobile-signin"
@@ -252,11 +252,11 @@ export function LandingV4({
               </svg>
             </summary>
             <div className="af-lp-mobile-panel">
-              <Link href="/commissioners">{c.nav.forCommissioners}</Link>
-              <Link href="/demo">{c.nav.demo}</Link>
-              <Link href="/pricing" data-hide-in-ios-app>
+              <a href="#commissioners">{c.nav.forCommissioners}</a>
+              <a href="#demo">{c.nav.demo}</a>
+              <a href="#pricing" data-hide-in-ios-app>
                 {c.nav.pricing}
-              </Link>
+              </a>
               <Link href="/clubhouse">{c.nav.clubhouse}</Link>
               <Link href="/core/partners" className="af-lp-partners">
                 {c.nav.partners}
@@ -271,15 +271,17 @@ export function LandingV4({
 
       {/* ── Hero: one question, answered before signup ─────────────── */}
       <header className="af-lp-hero af-lp-hero--check">
+        <HeroCrest text={text} />
         <div className="af-lp-hero-text">
           {/*
             THE PERFORMANCE GATE LOOKS FOR THIS TEST ID. A test id rather than the class:
             `af-lp-h1` is a styling hook and renaming it during a redesign is legitimate.
           */}
+          <span className="aft-kicker">{c.commish.label}</span>
           <h1 className="af-lp-h1" data-testid="landing-hero-headline">
-            {c.hero.h1}
+            {text.headline} <em>{text.tonight}</em>
           </h1>
-          <p className="af-lp-sub">{c.hero.sub}</p>
+          <p className="af-lp-sub"><strong>{text.heroLead}</strong> {c.hero.sub}</p>
           <LandingPlayerCheck
             copy={c.hero.check}
             sports={alertSports}
@@ -321,6 +323,7 @@ export function LandingV4({
         <LaunchBanner startsAt={launch.startsAt} lang={lang} signedIn={signedIn} founding={launch.founding} />
       ) : null}
 
+      <HomeTour key={lang} text={text} platforms={getLandingLivePlatformNames()} />
       {/* ── For commissioners ───────────────────────────────────────── */}
       {/*
         Every tool named here is live (see the `commish` note in landing-copy.ts). The founder line is
@@ -332,9 +335,9 @@ export function LandingV4({
         data-testid="landing-commish-line"
         aria-labelledby="af-lp-commish-h2"
       >
-        <span className="af-lp-commish-label af-num">{c.commish.label}</span>
+        <span className="af-lp-commish-label af-num">{text.commishLead}</span>
         <h2 className="af-lp-commish-h2" id="af-lp-commish-h2">
-          <NoBreakHyphens text={c.commish.h2} />
+          {text.get} <em>{text.sundays}</em>{text.back}
         </h2>
         <p className="af-lp-commish-body">{c.commish.body}</p>
         <figure className="af-lp-founder">
@@ -347,8 +350,8 @@ export function LandingV4({
           </span>
         </figure>
         <div className="af-lp-commish-ctas">
-          <Link href="/commissioners" className="af-lp-commish-btn" data-testid="landing-commish-primary">
-            {c.commish.ctaPrimary}
+          <Link href={signedIn ? "/import" : signupUrlWithIntent("/import")} className="af-lp-commish-btn" data-testid="landing-commish-primary">
+            {text.importLeague}
           </Link>
         </div>
         <div className="af-lp-command" role="group" aria-labelledby="af-lp-command-title">
@@ -392,8 +395,14 @@ export function LandingV4({
             </div>
           </div>
         </div>
+        <div className="aft-tools">
+          {text.tools.map(([title,body]) => <details key={title}><summary>{title}</summary><p>{body}</p></details>)}
+        </div>
       </section>
 
+      <HomePlans text={text} plans={getPlanPresentations().map(p => ({
+        name: p.name, month: p.monthly?.amountUsd ?? null, year: p.yearly?.amountUsd ?? null
+      }))} />
       {/* ── Questions ───────────────────────────────────────────────── */}
       <section className="af-lp-faq af-lp-faq--simple" id="faq">
         <h2 className="af-lp-h2">{c.faq.h2}</h2>
@@ -419,12 +428,14 @@ export function LandingV4({
             <Shield />
             <span className="af-lp-wordmark">AllFantasy</span>
           </span>
-          <nav className="af-lp-footer-links" aria-label="Footer">
-            <Link href="/commissioners">{c.nav.forCommissioners}</Link>
+          <nav className="af-lp-footer-links" aria-label={text.footer}>
+            <a href="#commissioners">{c.nav.forCommissioners}</a>
+            <a href="#demo">{c.nav.demo}</a>
+            <a href="#pricing" data-hide-in-ios-app>{c.nav.pricing}</a>
             <Link href="/clubhouse">{c.nav.clubhouse}</Link>
-            <Link href="/core/players">{c.footer.playerFinder}</Link>
+            <Link href={signedIn ? '/core/players' : '/login?callbackUrl=%2Fcore%2Fplayers'}>{c.footer.playerFinder}</Link>
             <Link href="/blog">{c.footer.blog}</Link>
-            <Link href="/core">{c.footer.dashboard}</Link>
+            <Link href={signedIn ? '/core' : '/login?callbackUrl=%2Fcore'}>{c.footer.dashboard}</Link>
             <Link href="/league-types/faq">{c.footer.leagueTypesFaq}</Link>
             <Link href="/core/partners">{c.nav.partners}</Link>
             <Link href="/privacy">{c.footer.privacy}</Link>
