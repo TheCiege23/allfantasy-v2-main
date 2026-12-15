@@ -2777,8 +2777,51 @@ li[data-kind='questionable'] .af-mt-check-tag {
   gap: 8px;
   flex-wrap: wrap;
 }
-.af-mt-opt-head .af-label {
+.af-core .af-mt-opt {
+  padding: clamp(16px, 3vw, 24px);
+  gap: 12px;
+  background: radial-gradient(ellipse at 95% 0%, var(--accent-soft), transparent 72%), var(--surface);
+  border-color: var(--line2);
+  overflow-wrap: anywhere;
+}
+.af-mt-opt .af-mt-opt-title {
   margin: 0;
+  font: 400 clamp(24px, 2.5vw, 32px)/1.16 var(--af-display-face, Anton, Impact, Archivo, sans-serif);
+  letter-spacing: 0;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.af-mt-opt-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.af-mt-opt-next {
+  margin: 0;
+  color: var(--text2);
+  font-size: 14px;
+}
+.af-mt-opt .af-mt-opt-list li { padding-block: 9px; font-size: 15px; }
+.af-mt-opt .af-mt-opt-in strong {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--accent);
+  font: 400 clamp(23px, 2.4vw, 30px)/1.25 var(--af-script-face, 'Sedgwick Ave Display', Archivo, sans-serif);
+}
+.af-mt-opt .af-mt-opt-list li[data-kind='start'] .af-mt-opt-tag {
+  font: 400 15px/1.4 var(--af-marker-face, 'Permanent Marker', Archivo, sans-serif);
+  letter-spacing: 0;
+  transform: rotate(-3deg);
+}
+@media (max-width: 520px) {
+  .af-mt-opt .af-mt-opt-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .af-mt-opt-list li :is(.af-mt-opt-in, .af-mt-opt-out) { grid-column: 1 / -1; grid-row: 2; }
+  .af-mt-opt-list li .af-mt-opt-slot { grid-area: 1 / 2; }
 }
 .af-mt-opt-gain {
   padding: 2px 8px;

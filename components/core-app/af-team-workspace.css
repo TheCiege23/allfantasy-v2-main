@@ -19,6 +19,16 @@
 .af-tw :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .af-tw-links { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
 .af-tw-links > a { min-height:48px; display:inline-flex; align-items:center; }
+.af-tw-verdict {
+  margin-block: 12px;
+  padding: 14px 16px;
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--af-radius-inner) var(--af-radius-inner) 0;
+  overflow-wrap: anywhere;
+}
+.af-tw-verdict strong.af-script { font-size: clamp(24px, 2.6vw, 30px); }
+.af-tw-verdict .af-btn { min-height: 44px; white-space: normal; }
 .af-tw-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 .af-tw-compare > div { border:1px solid var(--line); border-radius:var(--af-radius-inner, 12px); padding:14px; }
 .af-tw-health-row,.af-tw-player-heading { display:flex; align-items:center; gap:10px; min-width:0; }

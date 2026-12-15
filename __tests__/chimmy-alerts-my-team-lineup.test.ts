@@ -95,6 +95,17 @@ describe('the lineup alerts answer from My Team', () => {
     expect(none.status === 'ready' && none.lockedPlayers).toBeFalsy()
   })
 
+  it('does not bench a FLEX starter who moves to WR or choose by display name', () => {
+    const d = data([slot('WR', player('1', 'WR', 6)), slot('FLEX', player('2', 'WR', 18))],
+      [player('3', 'RB', 12, { name: 'Player 1' })])
+    const out = lineupOptimizationFromMyTeam(d, NOW)
+    if (out.status !== 'ready') throw new Error('expected ready')
+    expect(out.startInstead.map(p => p.playerId)).toEqual(['3'])
+    expect(out.benchInstead.map(p => p.playerId)).toEqual(['1'])
+    expect(out.best.slots.map(s => s.player.playerId)).toEqual(['2', '3'])
+    expect(out.bench?.map(p => p.playerId)).toEqual(['1'])
+  })
+
   it('both scheduled alerts default to My Team\'s optimizer', async () => {
     const { readFileSync } = await import('node:fs')
     for (const f of ['lib/chimmy-alerts/runLineupCheck.ts', 'lib/chimmy-alerts/runSlateLockCheck.ts']) {

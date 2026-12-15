@@ -12,7 +12,7 @@ import TeamRosterWorkspace from '@/components/core-app/TeamRosterWorkspace'
 import { LineupVerification } from '@/components/core-app/LineupVerification'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
 import { PlayerCardLeagueScope } from '@/components/core-app/player-card/PlayerCardProvider'
-import { createContext, Fragment, useContext, useEffect, useState } from 'react'
+import { createContext, Fragment, useContext, useEffect, useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { DynastyAgeKey, DynastyMarkersScope, DynastyRowMarkers } from './DynastyRosterMarkers'
@@ -29,7 +29,7 @@ import { summariseLineupCheck, type LineupCheck, type LineupCheckItem } from '@/
 import { DISTANT_LOCK_DAYS } from '@/lib/core-app/lockLabel'
 import { SourceActionLink } from '@/components/league-links/SourceActionLink'
 import type { BenchCheck, LineupPlayer, LineupSlot, MyTeamData } from '@/lib/core-app/myTeam'
-import type { LineupOptimization } from '@/lib/decision-os/lineup/bestLineup'
+import { lineupReviewAt, reviewedSlots, type LineupReview } from '@/lib/decision-os/lineup/lineupReview'
 import type { TaxiTenure } from '@/lib/core-app/taxiTenure'
 import type { MatchupSide, NextMatchup } from '@/lib/core-app/nextMatchup'
 import type { RosterGrade } from '@/lib/core-app/rosterGrade'
@@ -1091,24 +1091,45 @@ function LineupCheckCard({ check, platform, fixHref, leagueId, embedded = false,
   )
 }
 
-/**
- * The whole-lineup best answer (lib/core-app/lineupOptimizer.ts): the total gain once, then each
- * seat that changes. Recommendation only; the platform link is where the lineup is actually set.
- */
-function LineupOptimizerCard({ result, platform, fixHref }: { result: LineupOptimization; platform: string; fixHref: string | null }) {
+function LineupOptimizerCard({ review, data, platform, fixHref }: {
+  review: LineupReview
+  data: MyTeamData
+  platform: string
+  fixHref: string | null
+}) {
+  const { result } = review
+  const { language } = useOptionalLanguage()
+  const checked = useLocalWhen(data.lineupReadAt != null ? new Date(data.lineupReadAt).toISOString() : null, language)
   const m = useMessages(myTeamScreenMessages)
   const g = useMessages(myTeamGuideMessages)
   const pts = (n: number) => n.toFixed(1)
+  const evidence = (
+    <footer className="af-mt-opt-source">
+      <span>{m.lineupMethod}</span>
+      {data.projections.available && <span>{m.lineupWeek(data.projections.data.week, String(data.projections.data.season))}</span>}
+      {checked && <span>{m.lineupRead(checked)}</span>}
+    </footer>
+  )
+  if (!result) {
+    const why = review.reason === 'locked' ? m.lineupAllLocked
+      : review.reason === 'identity' ? m.lineupIdentity
+      : review.missing ? m.lineupMissing(review.missing) : m.lineupUnavailable
+    return <section className="af-frame af-mt-opt" data-state="held" data-testid="mt-optimizer-held">
+      <h2 className="af-mt-opt-title">{m.lineupHeld}</h2>
+      <p className="af-mt-opt-clear">{why}</p>
+      {evidence}
+    </section>
+  }
   return (
     <section className="af-frame af-mt-opt" aria-label={m.optimizerTitle} data-state={result.state} data-testid="mt-optimizer">
       <header className="af-mt-opt-head">
-        <h2 className="af-label">{m.optimizerTitle}</h2>
+        <h2 className="af-mt-opt-title">{m.optimizerTitle}</h2>
         {result.state === 'improve' ? (
           <span className="af-mt-opt-gain af-num" data-verdict={result.verdict}>{m.optimizerGain(pts(result.gain))}</span>
         ) : null}
       </header>
       {result.state === 'optimal' ? (
-        <p className="af-mt-opt-clear">{g.bestAlready}</p>
+        <p className="af-mt-opt-clear">{review.unpriced ? m.lineupPartial : g.bestAlready}</p>
       ) : (
         <>
           <p className="af-mt-opt-totals af-num">{m.optimizerTotals(pts(result.currentTotal), pts(result.bestTotal))}</p>
@@ -1120,8 +1141,8 @@ function LineupOptimizerCard({ result, platform, fixHref }: { result: LineupOpti
             return (
               <>
                 <ul className="af-mt-opt-list">
-                  {starts.map((s) => (
-                    <li key={`in-${s.name}`} data-kind="start" data-testid="mt-optimizer-change">
+                  {starts.map((s, i) => (
+                    <li key={`in-${i}-${s.name}`} data-kind="start" data-testid="mt-optimizer-change">
                       <span className="af-mt-opt-tag">{m.optimizerStart}</span>
                       <span className="af-mt-opt-in">
                         <strong>{s.name}</strong>
@@ -1130,8 +1151,8 @@ function LineupOptimizerCard({ result, platform, fixHref }: { result: LineupOpti
                       <span className="af-mt-opt-slot af-num">{s.emptySeat ? m.optimizerEmptySeatAt(s.slotLabel) : s.slotLabel}</span>
                     </li>
                   ))}
-                  {benches.map((b) => (
-                    <li key={`out-${b.name}`} data-kind="bench" data-testid="mt-optimizer-change">
+                  {benches.map((b, i) => (
+                    <li key={`out-${i}-${b.name}`} data-kind="bench" data-testid="mt-optimizer-change">
                       <span className="af-mt-opt-tag">{m.optimizerBench}</span>
                       <span className="af-mt-opt-out">
                         {b.name}
@@ -1153,6 +1174,7 @@ function LineupOptimizerCard({ result, platform, fixHref }: { result: LineupOpti
               </>
             )
           })()}
+          <p className="af-mt-opt-next">{m.lineupNext}</p>
           {fixHref ? (
             <a className="af-btn af-mt-check-fix" href={fixHref} target="_blank" rel="noopener noreferrer">
               {m.fixInPlatform(platform)}
@@ -1160,6 +1182,9 @@ function LineupOptimizerCard({ result, platform, fixHref }: { result: LineupOpti
           ) : null}
         </>
       )}
+      {review.unpriced > 0 && <p className="af-mt-footnote">{m.lineupExcluded(review.unpriced)}</p>}
+      {review.unknownKickoff && <p className="af-mt-footnote">{m.lineupUnverified}</p>}
+      {evidence}
       {result.lockedSeats > 0 ? <p className="af-mt-footnote">{m.optimizerLocked(result.lockedSeats)}</p> : null}
     </section>
   )
@@ -1760,13 +1785,40 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
   const md = useMessages(myTeamMoreDetailMessages)
   const [proRosterOpen, setProRosterOpen] = useState(true)
   const proRosterId = useHydrationSafeId()
-  const [decisionNow, setDecisionNow] = useState(() => data.lock?.available ? data.lock.data.asOf ?? Date.now() : Date.now())
+  const [decisionNow, setDecisionNow] = useState(() => data.lineupReadAt ?? (data.lock?.available ? data.lock.data.asOf : null) ?? Date.now())
   useEffect(() => {
-    if (rosterOnly) return
-    setDecisionNow(Date.now())
-    const timer = setInterval(() => setDecisionNow(Date.now()), 30_000)
-    return () => clearInterval(timer)
-  }, [rosterOnly])
+    if (rosterOnly || data.preDraft || !data.starters?.available) return
+    // Recheck at kickoff, when returning from a background tab, and on the countdown tick.
+    let timer: ReturnType<typeof setTimeout>
+    const players = [...(data.starters.available ? data.starters.data.map(s => s.player) : []),
+      ...(data.bench?.available ? data.bench.data : [])]
+    function tick() {
+      clearTimeout(timer)
+      const now = Date.now()
+      setDecisionNow(now)
+      let delay = 30_000
+      for (const p of players) {
+        if (p?.kickoff == null) continue
+        const remaining = new Date(p.kickoff).getTime() - now
+        if (remaining > 0) delay = Math.min(delay, remaining)
+      }
+      timer = setTimeout(tick, delay)
+    }
+    tick()
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [rosterOnly, data])
+  const review = useMemo(() => {
+    if (data.lineupReadAt == null) return {
+      result: data.lineupOptimizer ?? null, unpriced: 0, unknownKickoff: false, reason: null, missing: undefined,
+    }
+    return lineupReviewAt(data, Math.max(decisionNow, data.lineupReadAt))
+  }, [data, decisionNow])
+  const slots = data.starters?.available ? data.starters.data : []
+  const visibleSlots = data.lineupReadAt == null ? slots : reviewedSlots(slots, review.result)
   // A streamed roster can arrive after the browser's native fragment lookup.
   // Re-check on mount/hash changes, never on routine lineup refreshes.
   useEffect(() => {
@@ -1823,7 +1875,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
     return { 'data-proj-engine': off.engine ? 'off' : undefined, 'data-proj-market': off.market ? 'off' : undefined }
   }
   const platform = data.league.platform === 'manual' ? copy('your platform') : platformLabel(data.league.platform)
-  const bestBall = data.bestBall === true || data.league.bestBall === true
+  const bestBall = data.bestBall === true || data.league.bestBall === true || data.league.lineupMode === 'automatic'
   const footballScoring = ['NFL', 'NCAAF'].includes((data.league.sport ?? '').toUpperCase())
   const declaresForNfl = (data.league.sport ?? '').toUpperCase() === 'NCAAF'
 
@@ -1873,7 +1925,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
 
           {data.starters.available ? (
             <ul className="af-mt-list" data-look="h2h">
-              {data.starters.data.map((slot, i) => (
+              {visibleSlots.map((slot, i) => (
                 <SlotRow
                   key={`${slot.slotLabel}-${i}`}
                   anchor={rosterOnly ? undefined : slot.player ? `lineup-player-${slot.player.sleeperId}` : `lineup-slot-${i}`}
@@ -1994,7 +2046,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
   }
 
   const { slot: decisionSlot, started: decisionStarted, replacementStarted, delta: leagueDelta } = lineupDecision(
-    data.starters.available ? data.starters.data : [],
+    visibleSlots,
     data.bench.available ? data.bench.data : [],
     decisionNow,
   )
@@ -2026,7 +2078,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
     )
     return i < 0 ? lineupCheck : { ...lineupCheck, items: lineupCheck.items.filter((_, k) => k !== i) }
   })()
-  const guideHead = myTeamHeadline({ bestBall, check: lineupCheck, optimizer: data.lineupOptimizer ?? null })
+  const guideHead = myTeamHeadline({ bestBall, check: lineupCheck, optimizer: review.result })
   const guideKickoff = data.lock?.available && data.lock.data.daysAway < DISTANT_LOCK_DAYS ? new Date(data.lock.data.at).toISOString() : null
   const guideProjected =
     data.nextMatchup.available && data.nextMatchup.data.you.projected != null
@@ -2098,7 +2150,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
           : isNativePlatform(data.league.platform) ? <Link href={leagueWorkspaceHref(data.league.id) + '?view=roster'}>Manage roster</Link> : null}
       </aside> : null}
       <MyTeamGuide
-        head={guideHead}
+        head={guideHead.kind === 'set' && (review.reason || review.unpriced) ? { kind: 'unknown' } : guideHead}
         leagueName={data.league.name}
         leagueId={data.league.id}
         kickoffAt={guideKickoff}
@@ -2491,8 +2543,8 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
       <div className="af-mt-main">
       {/* ── Lineup check: rendered inside the decision card above. ─────── */}
       {/* ── Best lineup: every open seat solved at once ──────────────── */}
-      {!bestBall && data.lineupOptimizer ? (
-        <LineupOptimizerCard result={data.lineupOptimizer} platform={platform} fixHref={data.league.sourceLink?.href ?? null} />
+      {!bestBall && (review.result || (data.lineupReadAt != null && slots.length > 0)) ? (
+        <LineupOptimizerCard review={review} data={data} platform={platform} fixHref={data.league.sourceLink?.href ?? null} />
       ) : null}
       {college ? (
         <>
@@ -2515,7 +2567,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
         panels put the starters about three screens down on a 1440px desktop; the lineup is what
         this page is opened for, and the panels compare players the tables have just shown.
       */}
-      <TeamRosterWorkspace data={data} compact={pirate} />
+      <TeamRosterWorkspace data={data} compact={pirate} review={review} reviewedAt={decisionNow} />
 
       {/*
         Clips and highlights, one closed row (2026-11-23, "crowded"): they were two full panels that

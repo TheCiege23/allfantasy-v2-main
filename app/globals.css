@@ -4,6 +4,15 @@
 @tailwind utilities;
 
 :root {
+  /* Shared with the homepage. Compact controls and scores keep their own legible faces. */
+  --af-body-face: Archivo, system-ui, 'Segoe UI', sans-serif;
+  --af-display-face: Anton, Impact, Archivo, sans-serif;
+  --af-script-face: 'Sedgwick Ave Display', 'Permanent Marker', Archivo, sans-serif;
+  --af-marker-face: 'Permanent Marker', 'Sedgwick Ave Display', Archivo, sans-serif;
+  --af-night: #06111e;
+  --af-card-blue: #0a1d30;
+  --af-raised-blue: #081829;
+  --af-ice: #64e6ff;
   --foreground-rgb: 2, 6, 23;
   --background-rgb: 247, 248, 251;
 
@@ -873,15 +882,15 @@ html[data-mode="legacy"] .mode-readable [class*="text-black"]:where(:not(.af-dra
 
 
 html[data-mode="dark"] {
-  --foreground-rgb: 255, 255, 255;
-  --background-rgb: 0, 0, 0;
-  --bg: #000000;
-  --panel: #0A0A0A;
-  --panel2: #141414;
-  --border: rgba(255,255,255,0.10);
-  --text: rgba(255,255,255,0.92);
-  --muted: rgba(255,255,255,0.68);
-  --muted2: rgba(255,255,255,0.48);
+  --foreground-rgb: 244, 249, 252;
+  --background-rgb: 6, 17, 30;
+  --bg: var(--af-night);
+  --panel: var(--af-card-blue);
+  --panel2: var(--af-raised-blue);
+  --border: #28445c;
+  --text: #f4f9fc;
+  --muted: #adc2d8;
+  --muted2: #98b0ca;
   --accent: #7C3AED;
 
   /* Phase 2 mockup token bridge — real values from _design-mocks/*.html's own dark :root (the
@@ -1056,7 +1065,7 @@ body {
   -webkit-tap-highlight-color: rgba(6, 182, 212, 0.15);
   font-size: 18px;
   line-height: 1.6;
-  font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+  font-family: var(--af-body-face);
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -1105,6 +1114,30 @@ html[data-mode="legacy"] .gradient-overlay:where(:not(.af-draft-dark, .af-draft-
 h1, h2, h3 {
   letter-spacing: -0.01em;
 }
+
+h1:where(:not(.af-label, .af-num, .af-lp-wordmark)), .af-display-title {
+  font-family: var(--af-display-face);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.14;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.af-script, h1 em:where(:not(.af-num)) {
+  color: var(--accent-cyan-strong, currentColor);
+  font: 400 1.14em/1.15 var(--af-script-face);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.af-action-card {
+  background: radial-gradient(ellipse at 95% 0%, #0c3953, transparent 72%), var(--af-card-blue);
+  color: #f4f9fc;
+  font-family: var(--af-body-face);
+  overflow-wrap: anywhere;
+}
+.af-action-card .af-script { color: var(--af-ice); font-size: 22px; }
+.af-action-card .af-display-title { font-size: clamp(22px, 2vw, 30px); margin-top: 6px; }
+.af-action-card .af-action-in { font: 400 18px/1.4 var(--af-marker-face); color: var(--af-ice); }
 
 /* 🛑 CHECKBOXES AND RADIOS ARE EXCLUDED HERE ON PURPOSE. `@tailwindcss/forms` draws them with
    `appearance: none`, fills a CHECKED box with `currentColor` and paints a WHITE tick on top. This

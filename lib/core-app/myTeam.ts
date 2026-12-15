@@ -63,6 +63,7 @@ import { prospectIdsOf, type DynastyRosterMarker } from './dynastyRosterMarkers'
 import { readDynastyMarkers } from './dynastyMarkerRead'
 import { isDynastyLeague as isDynastyFormatLeague } from '@/lib/league/isDynastyLeague'
 import { getTeamActivity, type TeamActivity } from './teamActivity'
+import { hasStarted } from './lineupDecision'
 import { optimizeLineup, type LineupOptimization } from '@/lib/decision-os/lineup/bestLineup'
 import { createRenderTimer, type RenderTimer } from './renderTiming'
 import {
@@ -248,6 +249,7 @@ export type LineupPlayer = {
  */
 export type BenchCheck = {
   verdict: 'swap' | 'close'
+  benchId?: string
   benchName: string
   benchProjected: number
   starterName: string
@@ -374,6 +376,8 @@ export type MyTeamData = {
    * answered honestly — best ball, every seat locked, or an open starter we cannot price. Optional so
    * every other constructor of MyTeamData keeps compiling unchanged.
    */
+  /** Time this roster snapshot was evaluated, distinct from projection feed freshness. */
+  lineupReadAt?: number
   lineupOptimizer?: LineupOptimization | null
   bench: SectionState<LineupPlayer[]>
   /**
@@ -1285,7 +1289,7 @@ async function loadMyTeamData(
       sport,
       platform: String(league.platform ?? 'manual').toLowerCase(),
       format: league.leagueType ?? null,
-      bestBall: isBestBallSettings(league.settings),
+      bestBall: Boolean(league.bestBallMode || automaticLineup(league.leagueType, league.settings) || isBestBallSettings(league.settings)),
       lineupMode: league.bestBallMode || automaticLineup(league.leagueType, league.settings) ? 'automatic' as const : 'manual' as const,
       sourceLink: resolveSourceLink({
         platform: league.platform,
@@ -1767,7 +1771,7 @@ async function loadMyTeamData(
     const starter = slot.player
     if (!starter || slot.empty) return
     // Kickoff applies to the individual player, not the whole lineup.
-    if (starter.kickoff && starter.kickoff.getTime() <= adviceAt) return
+    if (hasStarted(starter, adviceAt)) return
 
     /*
      * A starter on bye or ruled OUT is scored at 0 rather than skipped. That is
@@ -1789,7 +1793,7 @@ async function loadMyTeamData(
        *     the screen reports that your kicker outprojects your quarterback.
        */
       if (benchProj == null || bench.onBye || bench.ruledOut) continue
-      if (bench.kickoff && bench.kickoff.getTime() <= adviceAt) continue
+      if (hasStarted(bench, adviceAt)) continue
       if (!isEligibleForSlot(slot.slotLabel, bench.position, sport)) continue
       if (benchProj <= starterProj) continue
       benchCandidates.push({
@@ -1819,6 +1823,7 @@ async function loadMyTeamData(
     const record = swap ? benchCallRecord(c.gap, benchCalibration, { scale: benchEdgeScaleFor(sport), starterProjected: c.starterProj }) : null
     checkBySlot.set(c.slotIndex, {
       verdict: swap ? 'swap' : 'close',
+      benchId: c.bench.sleeperId,
       benchName: c.bench.name,
       benchProjected: c.benchProj,
       starterName: c.starter.name,
@@ -2244,6 +2249,7 @@ async function loadMyTeamData(
       starters.length > 0
         ? { available: true, data: starters }
         : { available: false, reason: 'no starting lineup recorded on this roster' },
+    lineupReadAt: adviceAt,
     lineupOptimizer: optimizeLineup({ starters, bench: benchPlayers, sport, bestBall: Boolean(base.league.bestBall), now: new Date(adviceAt) }),
     /*
      * Counted over filled starting slots only. An EMPTY slot is a hole in the

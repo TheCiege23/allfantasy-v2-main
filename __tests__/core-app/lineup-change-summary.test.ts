@@ -24,6 +24,16 @@ describe('summarizeLineupChanges', () => {
     ])
   })
 
+  it('keeps different players with identical names distinct', () => {
+    const out = summarizeLineupChanges([{
+      slotIndex: 0, slotLabel: 'RB', outName: 'Alex Lee', outId: 'old', outProjected: 3,
+      inName: 'Alex Lee', inId: 'new', inProjected: 8,
+    }])
+    expect(out.moves).toEqual([])
+    expect(out.starts[0]?.projected).toBe(8)
+    expect(out.benches[0]?.projected).toBe(3)
+  })
+
   it('a start into an empty seat benches nobody', () => {
     const out = summarizeLineupChanges([
       { slotIndex: 0, slotLabel: 'K', outName: null, outProjected: null, inName: 'Brandon Aubrey', inProjected: 9.1 },

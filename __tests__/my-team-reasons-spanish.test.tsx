@@ -14,7 +14,7 @@ import React from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, waitFor } from '@testing-library/react'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
@@ -198,9 +198,11 @@ describe('My Team, rendered in Spanish, in every state that prints these', () =>
     window.removeEventListener('af-comms-open', on)
     expect(questions[0]).toContain('compara Bo Nix con Jo Reyes')
     expect(questions[0]).not.toMatch(ENGLISH)
-    fireEvent.change(r.getByLabelText('Semana prevista'), { target: { value: '7' } })
-    await waitFor(() => expect(r.getByRole('button', { name: 'Guardar plan personal' })).not.toBeDisabled())
-    fireEvent.click(r.getByRole('button', { name: 'Guardar plan personal' }))
+    // Finish the mocked plan load before walking the full roster's accessibility tree.
+    await act(async () => { fireEvent.change(r.getByLabelText('Semana prevista'), { target: { value: '7' } }) })
+    const save = r.getByRole('button', { name: 'Guardar plan personal' })
+    expect(save).toBeEnabled()
+    await act(async () => { fireEvent.click(save) })
     await waitFor(() => expect(r.container.textContent).toContain('Guardado en tu cuenta.'))
     expect(englishIn(r.container)).toEqual([])
     lang.language = 'en'
