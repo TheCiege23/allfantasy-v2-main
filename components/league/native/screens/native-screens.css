@@ -28,7 +28,7 @@
 .nls-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .nls-head-text { min-width: 0; }
 .nls-eyebrow { margin: 0 0 6px; color: var(--faint); font: 700 11px/1 var(--nl-mono); letter-spacing: .12em; text-transform: uppercase; }
-.nls-title { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; color: var(--text); }
+.nls-title { margin: 0; font-size: 34px; font-family: var(--af-display-face, Anton, Impact, sans-serif); font-weight: 400; letter-spacing: 0; text-transform: uppercase; overflow-wrap: anywhere; line-height: 1.14; color: var(--text); }
 .nls-sub { margin: 8px 0 0; color: var(--muted); font: 14px var(--nl-mono); font-variant-numeric: tabular-nums; }
 .nls-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 

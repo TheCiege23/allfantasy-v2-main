@@ -426,8 +426,10 @@
 }
 .nocturne-settings .ns-hub-title {
   margin: 0;
-  font: 900 24px/1.1 var(--ns-sans);
-  letter-spacing: -0.03em;
+  font: 400 24px/1.15 var(--af-display-face, Anton, Impact, sans-serif);
+  letter-spacing: 0;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
   color: var(--ns-text);
 }
 
