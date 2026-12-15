@@ -26,18 +26,27 @@ const messages = defineMessages({
   },
 })
 
-// The overview already checked commissioner access. Never change a scoring
-// rule or show this for an imported, elimination or unverified league.
-export function scoringReview(row: {
-  id: string; sport: string; season: number; settings: unknown; leagueType: string | null
+type ReviewLeague = {
+  sport: string; season: number; settings: unknown; leagueType: string | null
   platform: string | null; leagueVariant: string | null
-}, native: boolean, name: string, language?: string): CoreIssue[] {
-  if (!native || !isNativePlatform(row.platform) || row.sport !== 'NFL' || row.leagueType !== 'redraft' ||
+  guillotineMode?: boolean | null; bestBallMode?: boolean | null; isDynasty?: boolean
+}
+
+export function scoringReviewDifferences(row: ReviewLeague, language?: string) {
+  if (!isNativePlatform(row.platform) || row.sport !== 'NFL' || row.leagueType !== 'redraft' ||
+    row.guillotineMode || row.bestBallMode || row.isDynasty ||
     !['', 'standard', 'redraft'].includes(row.leagueVariant ?? '')) return []
-  const differences = nflScoringDifferences(row.settings, row.season)
+  const m = messagesFor(messages, language)
+  return nflScoringDifferences(row.settings, row.season).map(d => ({ ...d, label: m[d.field] }))
+}
+
+// The overview already checked commissioner access. Never change a scoring rule.
+export function scoringReview(row: ReviewLeague & { id: string }, native: boolean, name: string, language?: string): CoreIssue[] {
+  if (!native) return []
+  const differences = scoringReviewDifferences(row, language)
   if (!differences.length) return []
   const m = messagesFor(messages, language)
-  const details = differences.slice(0, 2).map(d => m.rule(m[d.field], d.effective, d.stored))
+  const details = differences.slice(0, 2).map(d => m.rule(d.label, d.effective, d.stored))
   if (differences.length > 2) details.push(m.more(differences.length - 2))
   return [{
     id: 'scoring-differences', severity: 'warn', glyph: '≠', title: m.title,

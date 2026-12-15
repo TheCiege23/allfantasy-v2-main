@@ -1,0 +1,43 @@
+.review {
+  color: var(--text, inherit);
+  background: var(--accent-soft, rgba(38, 191, 208, .08));
+  border: 1px solid var(--accent-line, #2d8793);
+  border-radius: 14px;
+  margin: 0 0 16px;
+  padding: 4px 16px;
+  font-size: 14px;
+}
+.review summary { cursor: pointer; font-weight: 700; padding: 12px 0; min-height: 44px; }
+.review p { margin: 0 0 10px; line-height: 1.5; }
+.review table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.review caption { text-align: left; font-size: 12px; margin: 6px 0; }
+.review th, .review td { padding: 6px 3px; text-align: right; overflow-wrap: anywhere; }
+.review thead th { white-space: nowrap; }
+.review tr { border-top: 1px solid var(--line, #475569); }
+.review th:first-child { text-align: left; width: 39%; }
+.review tbody th { font-weight: 500; }
+.review tbody th::first-letter { text-transform: uppercase; }
+.review input, .review button {
+  border: 1px solid var(--accent-line, #2d8793);
+  color: inherit;
+  background: var(--panel, transparent);
+  border-radius: 8px;
+  min-height: 44px;
+}
+.review input { text-align: center; width: 54px; font-size: 16px; }
+.review input[aria-invalid="true"] { border-color: #e28258; }
+.review button { padding: 0 12px; font-weight: 600; cursor: pointer; }
+.review :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.example, .footer { display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; margin: 12px 0; }
+.example { padding: 12px; border-radius: 10px; background: rgba(126, 148, 170, .14); font-variant-numeric: tabular-nums; }
+.example strong { margin-right: auto; }
+.footer p { flex: 1 1 280px; margin: 0; font-size: 13px; }
+@media (max-width: 540px) {
+  .review { padding: 4px 10px; font-size: 13px; }
+  .review th:first-child { width: auto; }
+  .review thead th { font-size: 12px; }
+  .review input { width: 46px; }
+  .review th, .review td { padding-inline: 2px; }
+  .review thead th + th { padding-inline-start: 9px; }
+  .example strong { flex-basis: 100%; }
+}
