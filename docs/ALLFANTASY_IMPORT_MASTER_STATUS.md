@@ -3,7 +3,7 @@
 Running record for the import project. Classifications: **VERIFIED COMPLETE**, **IMPLEMENTED, UNVERIFIED**,
 **PARTIALLY COMPLETE**, **BLOCKED**, **NOT STARTED**. Nothing is marked complete because its code exists.
 
-_Last updated: 2026-12-14 (Claude Code, taking over from ChatGPT/Codex)._
+_Last updated December 15, 2026._
 
 ## Where things are
 
@@ -27,7 +27,7 @@ worktree at `C:\Users\Guap_\af-wt\import-qa` built from the QA commit.
 | Staging DB state read (read-only) | VERIFIED COMPLETE | 2026-12-14 22:50Z: worker heartbeat 3 s old, `allfantasy` tenant present, 3 batches (0 open), 2 leagues, 3 queue indexes |
 | Worker heartbeat during long imports | VERIFIED COMPLETE (staging) | Deployed `7d52736a8` (deployment `bc3aadd9`); live 270 s import below |
 | Remove one-time `prisma db push` from pre-deploy | VERIFIED COMPLETE | Live pre-deploy = staging-DB/secrets guard + bootstrap; ran on `bc3aadd9` |
-| Stale diagnostic build command | BLOCKED on owner | Still STAGED (not live) in the Railway environment. Discarding staged changes was refused by the session's permission check and needs your OK. It does nothing unless someone runs accept-deploy |
+| Diagnostic build command | VERIFIED COMPLETE | Railway showed no staged changes and no build command override on December 15. |
 | Permanent fresh-DB bootstrap (tenant + queue tables) | VERIFIED COMPLETE (staging, idempotent re-run) | `bootstrap-import-staging-db: tenant, queue tables and indexes present` in `bc3aadd9` deploy logs. Not yet run against an empty DB |
 
 ### Live verification, 2026-12-14 (staging)
@@ -116,6 +116,14 @@ deploy decision for the owner, not a code review detail.
   modules (`lib/auth.ts`, `lib/decision-os/world/*`, …); an injected error is reported in the changed file (18).
   This is not a full-repo typecheck; the repo-wide one OOMs on this machine.
 - Bootstrap guard: refuses a non-`af_import_stage` `DATABASE_URL` and `DIRECT_URL` (exit 1).
+
+## December 15 — roster write performance
+
+**IMPLEMENTED, UNVERIFIED on hosted imports.** The projection opened one transaction per new player. It now locks up to 64 player IDs per roster in sorted hash order, checks active rows again after acquiring the locks under READ COMMITTED, then inserts only missing rows. Existing repair and drop logic stays separate. For a 130-player test roster the projection used three write transactions, skipping one concurrent insert.
+
+Two focused suites passed (43 tests) in an isolated Vitest setup using the QA checkout dependencies. Scoped TypeScript diagnostics were clear for both changed TypeScript files. The staging database accepted the lock query. No full build, browser login or hosted speedup is claimed here.
+
+For staging verification, use a fresh authorized league or an isolated fixture. Existing imports can short-circuit before the projection. Check roster counts and exact player IDs, duplicate active rows, worker health, and elapsed time against the previous 181–280 second baseline. Confirm the deployed SHA before measuring.
 
 ## Next step
 

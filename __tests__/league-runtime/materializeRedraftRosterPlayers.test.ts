@@ -33,7 +33,8 @@ const h = vi.hoisted(() => ({
   rrpFindMany: vi.fn(),
   rrpCreate: vi.fn(),
   rrpUpdateMany: vi.fn(),
-  rrpFindFirst: vi.fn(),
+  liveRows: vi.fn(),
+  bulkInsert: vi.fn(),
   executeRaw: vi.fn(),
   reconcile: vi.fn(),
   leagueTeamFindMany: vi.fn(),
@@ -60,7 +61,7 @@ vi.mock('@/lib/prisma', () => ({
      */
     $transaction: (fn: (tx: unknown) => Promise<unknown>) => {
       const run = txQueue.then(() =>
-        fn({ $executeRaw: h.executeRaw, redraftRosterPlayer: { findFirst: h.rrpFindFirst, create: h.rrpCreate } }),
+        fn({ $executeRaw: h.executeRaw, redraftRosterPlayer: { findMany: h.liveRows, createMany: h.bulkInsert } }),
       )
       txQueue = run.catch(() => undefined)
       return run
@@ -96,7 +97,11 @@ beforeEach(() => {
   h.rrpFindMany.mockResolvedValue([])
   h.rrpCreate.mockResolvedValue({})
   h.rrpUpdateMany.mockResolvedValue({ count: 0 })
-  h.rrpFindFirst.mockResolvedValue(null)
+  h.liveRows.mockResolvedValue([])
+  h.bulkInsert.mockImplementation(async ({ data }) => {
+    for (const row of data) await h.rrpCreate({ data: row })
+    return { count: data.length }
+  })
   h.executeRaw.mockResolvedValue(1)
   h.leagueFindUnique.mockResolvedValue({ sport: 'NFL', platform: 'sleeper' })
   h.sportsPlayerFindMany.mockResolvedValue([])
@@ -714,8 +719,9 @@ describe('🛑 two runs at once never give a roster the same player twice', () =
   it('creates each missing player once when two runs overlap on a stale read', async () => {
     // A tiny live-row store: what the in-transaction re-check reads and the create writes.
     const live = new Set<string>()
-    h.rrpFindFirst.mockImplementation(async ({ where }: { where: { rosterId: string; playerId: string } }) =>
-      live.has(`${where.rosterId}:${where.playerId}`) ? { id: 'x' } : null)
+    h.liveRows.mockImplementation(async ({ where }) =>
+      where.playerId.in.filter((id: string) => live.has(`${where.rosterId}:${id}`))
+        .map((playerId: string) => ({ playerId })))
     h.rrpCreate.mockImplementation(async ({ data }: { data: { rosterId: string; playerId: string } }) => {
       live.add(`${data.rosterId}:${data.playerId}`)
       return {}
@@ -740,10 +746,24 @@ describe('🛑 two runs at once never give a roster the same player twice', () =
 
     await materializeRedraftRosterPlayersForLeague('L1')
 
-    expect(h.executeRaw).toHaveBeenCalledTimes(2)
+    expect(h.executeRaw).toHaveBeenCalledTimes(1)
     const [strings, rosterId, playerId] = h.executeRaw.mock.calls[0]
     expect((strings as string[]).join('?')).toContain('pg_advisory_xact_lock')
-    expect([rosterId, playerId]).toEqual(['rr-a', 'p1'])
-    expect(h.executeRaw.mock.invocationCallOrder[0]).toBeLessThan(h.rrpFindFirst.mock.invocationCallOrder[0])
+    expect([rosterId, JSON.parse(playerId)]).toEqual(['rr-a', ['p1', 'p2']])
+    expect(strings.join('?')).toContain('ORDER BY lock_key')
+    expect(h.liveRows.mock.calls[0][0].where.droppedAt).toBeNull()
+    expect(h.bulkInsert).toHaveBeenCalledTimes(1)
+    expect(h.executeRaw.mock.invocationCallOrder[0]).toBeLessThan(h.liveRows.mock.invocationCallOrder[0])
+  })
+
+  it('bounds transaction sizes and skips players added during the stale read', async () => {
+    const players = Array.from({ length: 130 }, (_, i) => 'p' + i)
+    h.rosterFindMany.mockResolvedValue([roster({ playerData: { players } })])
+    h.liveRows.mockResolvedValueOnce([{ playerId: 'p3' }])
+    const result = await materializeRedraftRosterPlayersForLeague('L1')
+    expect(h.bulkInsert.mock.calls.map(([arg]) => arg.data.length)).toEqual([63, 64, 2])
+    expect(h.executeRaw).toHaveBeenCalledTimes(3)
+    expect(result.playersCreated).toBe(129)
+    expect(result.playersAlreadyPresent).toBe(1)
   })
 })
