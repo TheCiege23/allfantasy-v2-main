@@ -48,7 +48,7 @@ export const tradeOfferReviewMessages = defineMessages({
     drops: 'Las proyecciones dependen de las bajas.',
     access: 'Verifica tu acceso a la liga y el equipo.', eligibility: 'Las reglas de la liga o del equipo restringen este intercambio.',
     protection: 'Verifica las protecciones y condiciones del draft.', counter: 'Verifica que la oferta original siga abierta.',
-    assets: 'Verifica los activos, sus dueños, los duplicados y los destinos.', budget: 'Verifica los presupuestos de waivers.',
+    assets: 'Verifica los activos, sus dueños, los duplicados y los destinos.', budget: 'Verifica el presupuesto disponible para reclamos de cada equipo.',
     deadline: 'Los plazos de la liga restringen este intercambio.', busy: 'Demasiadas consultas. Vuelve a intentarlo en un minuto.',
     unavailable: 'No se pudo revisar la oferta. Inténtalo de nuevo.',
   },
