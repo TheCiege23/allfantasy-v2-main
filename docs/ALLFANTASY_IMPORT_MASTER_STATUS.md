@@ -133,6 +133,48 @@ The Deep! completed via a directly queued staging import. ImportRun measured 35.
 
 Four focused suites passed 64 tests in the isolated QA harness. Scoped TypeScript diagnostics were clear for both source files and the roster suite. Next, confirm the deployed commit and time a fresh import. Compare the canonical season step separately from overall duration, check database contention, and verify saved roster order, ownership, scores and the notification.
 
+### Why imports are slow: round trips, and the staging DB is across the country
+
+**VERIFIED (staging).** `pg_stat_statements` was installed on `af_import_stage` (staging only) and reset
+before each run.
+
+- **KBI Smoke Black** (12 teams, 192 roster players) on `7d52736a8`: 96 s, **1,848 statements, 0.1 s of
+  total database execution time.** The time is network round trips, not database work. 960 of the
+  statements were the one-transaction-per-player roster write that `11cddae5c` replaced.
+- **The staging app and database are in different regions.** Railway runs in `us-east4` and the Neon
+  project `sparkling-sun-33833746` is `aws-us-west-2`, so every query crosses the country. Staging import
+  times therefore **overstate production** if the production database is near its app. Read staging
+  numbers as relative, not absolute, until the regions match.
+- **Guillotine League 26** (18 teams, 81 players: chopped teams are empty) on `756ea8b1e`: 32 s end to
+  end, 81 live players matching the 81 in `playerData`, 0 duplicate live pairs, 81 distinct `addedAt`.
+  Not comparable to the 96 s run (far fewer players). From the `[import-timing]` lines:
+
+  | phase | ms |
+  |---|---|
+  | commissioner gate | 364 |
+  | Sleeper fetch + normalize | 1,631 |
+  | persist | 29,960 |
+  | ↳ canonical season (roster projection) | 15,097 |
+  | ↳ teams and rosters | 4,990 |
+  | ↳ trade history | 1,403 |
+  | ↳ draft/waiver/playoff/schedule defaults | 970 |
+
+- The history backfill runs after the batch reports done. Its legacy-score work is about 8 statements per
+  manager (72 managers, roughly 600 statements in the Guillotine run) and does not delay the import result.
+
+`[import-timing]` log lines (from `756ea8b1e`): one per bootstrap step, and one per commit with
+`gate / fetch_normalize / persist / after_persist` milliseconds. Phase names and numbers only.
+
+### Staging test accounts (Phase 2)
+
+Three accounts were created on staging through the normal `/api/auth/register` route:
+`qa-import-a@example.com` (commissioner role), `-b` (member), `-c` (outsider). Staging has no email
+provider, so the verification email cannot arrive; `emailVerified` was set directly on those three rows
+in `af_import_stage` only, and the email-verification flow itself is **not** tested by this. All three
+signed in through NextAuth credentials and reached `/api/leagues/import/batches` (200). The passwords are
+in the git-ignored `.env.staging-test-accounts.local` in the QA worktree, never in the repository. None of
+the three has a linked Sleeper or Fantrax identity yet.
+
 ## Remaining phases
 
 2. Browser authentication, provider linking, Fantrax team selection and notification journeys.
