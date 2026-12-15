@@ -5,10 +5,12 @@ import { canCommissionerAct, commissionerAccess } from '@/lib/league/commissione
 import { decideSettingsEdit } from '@/lib/league/settingsLifecycleGate'
 import { userHasAdvancedScoring } from '@/lib/league/applySportScoring'
 import { loadReview } from './readScoringPreview'
+import { scoringInUse } from './scoringReceipts'
 import { reviewAction } from './scoringReviewVersion'
 
 const common = { version: z.string().regex(/^[a-f0-9]{64}$/), confirmed: z.literal(true) }
 const decision = z.discriminatedUnion('choice', [
+  z.object({ ...common, choice: z.literal('cancel'), proposalId: z.string().regex(/^score-review-[a-f0-9]{64}$/) }).strict(),
   z.object({ ...common, choice: z.literal('keep') }).strict(),
   z.object({ ...common, choice: z.literal('defer') }).strict(),
   z.object({ ...common, choice: z.literal('propose'), week: z.number().int().min(1).max(18),
@@ -35,9 +37,16 @@ export async function confirmScoringReview(leagueId: string, userId: string, bod
       const access = await commissionerAccess(leagueId, userId, 'scoring', tx)
       if (!access.ok) return denied
       const view = await loadReview(tx, leagueId)
-      if (!view || view.version !== input.version || view.choice === input.choice || view.choice === 'propose') return stale
-      const date = input.choice === 'propose' ? view.dates.find(d => d.week === input.week) : null
-      if (input.choice === 'propose' && (view.locked || !date || Date.parse(date.kickoff) <= Date.now())) return stale
+      if (!view?.rows.length || view.version !== input.version) return stale
+      if (input.choice === 'cancel') {
+        if (view.choice !== 'propose' || input.proposalId !== view.cancelId) return stale
+      } else if (view.choice === input.choice || view.choice === 'propose') return stale
+      const week = input.choice === 'propose' ? input.week : input.choice === 'cancel' ? view.proposedWeek : null
+      const date = view.dates.find(d => d.week === week)
+      if (input.choice === 'propose' && view.window &&
+        await scoringInUse(tx, leagueId, view.season, input.week, view.window.through)) return stale
+      if ((input.choice === 'cancel' || input.choice === 'propose') &&
+        (view.locked || !date || Date.parse(date.kickoff) <= Date.now())) return stale
 
       // Exactly one successor per reviewed version, even when two commissioners
       // submit different choices at once. A conflicting insert rolls back.
@@ -46,6 +55,7 @@ export async function confirmScoringReview(leagueId: string, userId: string, bod
           id: 'score-review-' + input.version, leagueId, userId,
           actionType: reviewAction, entityType: 'nfl_scoring', entityId: view.rules,
           metadata: {
+            ...(input.choice === 'cancel' ? { proposalId: input.proposalId } : {}),
             choice: input.choice, scope: view.scope, season: view.season,
             week: date?.week ?? null, kickoff: date?.kickoff ?? null,
             through: date ? view.window?.through ?? null : null,
