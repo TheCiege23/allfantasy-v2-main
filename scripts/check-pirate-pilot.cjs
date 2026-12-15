@@ -327,26 +327,23 @@ async function run() {
   const users = []
   for (let i = 0; i < 14; i++) users.push(await addManager(i))
   console.log('14 independent password sessions authenticated')
-  const league = await db.league.create({
-    data: {
-      userId: users[0].id,
-      tenantId: tenant.id,
-      platform: 'manual',
-      platformLeagueId: 'manual-' + key,
-      isCommissioner: true,
-      leagueSize: 14,
-      name: upcoming ? 'Pirate upcoming' : 'Pirate replay',
-      sport: 'NFL',
-      leagueType: 'pirate',
-      season: 2026,
-      rosterSize: 4,
-      status: 'in_season',
-      settings: {
-        trade_review_mode: 'instant',
-        starter_slots: { FLEX: 1 },
-        pirate: { protectionLimit: 2, tradePolicy: 'protected_only' },
-        roster: { config: { sections: [{ slots: upcoming ? { FLEX: 1, BN: 3 } : { FLEX: 1, BN: 2, IR: 1 } }] } },
-      },
+  const { createLocalPirateFixture } = require('../lib/domain/localPirateFixture.ts')
+  const league = await createLocalPirateFixture(db, { tenantId: tenant.id, userId: users[0].id }, {
+    platform: 'manual',
+    platformLeagueId: 'manual-' + key,
+    isCommissioner: true,
+    leagueSize: 14,
+    name: upcoming ? 'Pirate upcoming' : 'Pirate replay',
+    sport: 'NFL',
+    leagueType: 'pirate',
+    season: 2026,
+    rosterSize: 4,
+    status: 'in_season',
+    settings: {
+      trade_review_mode: 'instant',
+      starter_slots: { FLEX: 1 },
+      pirate: { protectionLimit: 2, tradePolicy: 'protected_only' },
+      roster: { config: { sections: [{ slots: upcoming ? { FLEX: 1, BN: 3 } : { FLEX: 1, BN: 2, IR: 1 } }] } },
     },
   })
   const leagueId = league.id

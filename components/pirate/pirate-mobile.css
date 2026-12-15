@@ -109,7 +109,7 @@
 
 .pr-dialog-body .pr-pirate-focused [data-testid='pirate-protection-deck'] { overflow:clip; }
 .pr-dialog-body .nls-pavatar { font:700 12px/1 system-ui,sans-serif; }
-.pr-dialog-body .nls-pavatar-crest-text { font:700 9px/1 system-ui,sans-serif; bottom:-3px; height:14px; }
+.pr-dialog-body .nls-pavatar-crest-text { font:700 11px/1 system-ui,sans-serif; bottom:-3px; height:16px; }
 .pr-pirate-focused .pr-claim-option:disabled .pr-claim-check { border:0; }
 .pr-pirate-focused .pr-claim-option:disabled .pr-claim-check:empty { visibility:hidden; }
 .pr-pirate-focused .pr-protection-options > button { scroll-margin-block:65px 105px; }

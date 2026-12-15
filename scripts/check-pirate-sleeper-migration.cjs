@@ -216,25 +216,22 @@ module.exports = async function checkMigration({ db, tenant, key, addManager, ca
     })),
   })
   // Local equivalent of the existing import shell. No live provider, backfill, or avatar downloads.
-  const row = await db.league.create({
-    data: {
-      tenantId: tenant.id,
-      userId,
-      platform: 'sleeper',
-      platformLeagueId: league.league_id,
-      name: league.name,
-      sport: 'NFL',
-      season: 2026,
-      status: 'complete',
-      leagueSize: 14,
-      leagueType: 'redraft',
-      isDynasty: false,
-      isCommissioner: true,
-      lastSyncedAt: new Date(),
-      syncStatus: 'synced',
-      rosterSize: 4,
-      settings: { roster_positions: league.roster_positions, scoringSettings: { rules: league.scoring_settings } },
-    },
+  const { createLocalPirateFixture } = require('../lib/domain/localPirateFixture.ts')
+  const row = await createLocalPirateFixture(db, { tenantId: tenant.id, userId }, {
+    platform: 'sleeper',
+    platformLeagueId: league.league_id,
+    name: league.name,
+    sport: 'NFL',
+    season: 2026,
+    status: 'complete',
+    leagueSize: 14,
+    leagueType: 'redraft',
+    isDynasty: false,
+    isCommissioner: true,
+    lastSyncedAt: new Date(),
+    syncStatus: 'synced',
+    rosterSize: 4,
+    settings: { roster_positions: league.roster_positions, scoringSettings: { rules: league.scoring_settings } },
   })
   const leagueId = row.id
   await bootstrapLeagueFromImport(leagueId, normalized, { userId, sourceManagerId: owners[0].user_id })

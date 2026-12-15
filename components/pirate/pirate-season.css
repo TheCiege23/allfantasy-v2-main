@@ -91,7 +91,7 @@
 }
 @container (max-width:420px) {
   .ps-heading { gap:0; }
-  .ps-heading>span { font-size:10px; letter-spacing:.045em; flex:1; }
+  .ps-heading>span { font-size:11px; letter-spacing:.045em; flex:1; }
   .ps-heading>span svg { display:none; }
   .ps-picker label { font-size:13px; }
   .ps .ps-picker button { width:36px; }
