@@ -379,11 +379,12 @@ function readPreviewTeams(raw: unknown): PreviewTeam[] {
 interface PreviewCoverageRow {
   key: string
   label: string
-  state: 'full' | 'partial' | 'missing'
+  state: 'full' | 'partial' | 'missing' | 'pending'
   count: number | null
 }
 
 const COVERAGE_STATE_TEXT: Record<PreviewCoverageRow['state'], string> = {
+  pending: 'Loads after import',
   full: 'Included',
   partial: 'Partial',
   missing: 'Not included',
@@ -403,7 +404,8 @@ function readPreviewCoverageRows(raw: unknown): PreviewCoverageRow[] {
     const key = typeof r.key === 'string' ? r.key : ''
     const noun = key && key in IMPORT_COVERAGE_LABELS ? IMPORT_COVERAGE_LABELS[key as ImportCoverageKey] : ''
     if (!noun) continue
-    const state = r.state === 'full' || r.state === 'partial' || r.state === 'missing' ? r.state : null
+    const state = r.pendingHistory === true && r.state === 'partial' ? 'pending'
+      : r.state === 'full' || r.state === 'partial' || r.state === 'missing' ? r.state : null
     if (!state) continue
     const count = typeof r.count === 'number' && Number.isFinite(r.count) ? r.count : null
     out.push({ key, label: noun.charAt(0).toUpperCase() + noun.slice(1), state, count })
@@ -3852,6 +3854,9 @@ export function ImportV4({
             <p className="af-im-coverage-tally af-num" aria-hidden>
               {[
                 `${phase.coverageRows.filter((r) => r.state === 'full').length} included`,
+                phase.coverageRows.some((r) => r.state === 'pending')
+                  ? `${phase.coverageRows.filter((r) => r.state === 'pending').length} after import`
+                  : null,
                 phase.coverageRows.some((r) => r.state === 'partial')
                   ? `${phase.coverageRows.filter((r) => r.state === 'partial').length} partial`
                   : null,
@@ -3872,7 +3877,9 @@ export function ImportV4({
               {phase.coverageRows.map((row) => (
                 <li key={row.key} className="af-im-field-help" data-state={row.state}>
                   <strong>{row.label}</strong>: {COVERAGE_STATE_TEXT[row.state]}
-                  {row.count != null && row.state !== 'missing' ? ` (${row.count})` : ''}
+                  {row.state === 'pending' && row.count != null
+                    ? row.key === 'tradeHistory' ? ` (${row.count} this season)` : ` (${row.count} prior seasons)`
+                    : row.count != null && row.state !== 'missing' ? ` (${row.count})` : ''}
                 </li>
               ))}
             </ul>

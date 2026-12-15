@@ -3,7 +3,7 @@
  * Uses existing sleeper-client; no duplicate fetch logic.
  */
 
-import { getLeagueHistory, getLeagueRosters, getLeagueTransactions, getPlayoffBracket, type SleeperRoster } from "@/lib/sleeper-client";
+import { getLeagueHistory, getLeagueRosters, getLeagueTransactions, getPlayoffBracket, type SleeperRoster, type SleeperTransaction } from "@/lib/sleeper-client";
 import type { HistoricalSeasonRef, NormalizedStandingRow, NormalizedTradeFact } from "./types";
 import { sleeperTradeWaiverBudget } from "@/lib/league-import/adapters/sleeper/types";
 
@@ -139,9 +139,25 @@ export async function fetchSleeperTradesForSeason(
   season: number,
   totalWeeks: number = DEFAULT_WEEKS
 ): Promise<NormalizedTradeFact[]> {
-  const facts: NormalizedTradeFact[] = [];
+  const feeds = [];
   for (let week = 1; week <= totalWeeks; week++) {
-    const txList = await getLeagueTransactions(platformLeagueId, week);
+    feeds.push({ week, transactions: await getLeagueTransactions(platformLeagueId, week) });
+  }
+  return normalizeSleeperTrades(season, feeds);
+}
+
+export type SleeperTradeArchive = Map<string, {
+  season: number;
+  status: string;
+  sport?: string;
+  settled?: boolean;
+  feeds?: Array<{ week: number; transactions: SleeperTransaction[] }>;
+}>;
+
+export function normalizeSleeperTrades(season: number, feeds: Array<{ week: number; transactions: SleeperTransaction[] }>): NormalizedTradeFact[] {
+  const facts: NormalizedTradeFact[] = [];
+  const seen = new Set<string>();
+  for (const { week, transactions: txList } of feeds) {
     /*
      * ⚠ A STATUS OTHER THAN `complete` IS A TRADE THAT DID NOT HAPPEN. This backfill runs on the
      * CURRENT season too (sleeper-historical-refresh), where a failed trade can still be in the
@@ -153,6 +169,8 @@ export async function fetchSleeperTradesForSeason(
       (t: any) => t.type === "trade" && (t.status == null || t.status === "complete")
     );
     for (const t of trades) {
+      if (!t.transaction_id || seen.has(t.transaction_id)) continue;
+      seen.add(t.transaction_id);
       facts.push({
         transactionId: t.transaction_id,
         season,

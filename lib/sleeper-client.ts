@@ -91,7 +91,7 @@ export async function getLeagueHistory(leagueId: string, userIdentifier?: string
   let currentLeagueId: string | null = leagueId;
   
   // First, follow the previous_league_id chain
-  while (currentLeagueId) {
+  while (currentLeagueId && currentLeagueId !== '0' && !seenLeagueIds.has(currentLeagueId)) {
     const league = await getLeagueInfo(currentLeagueId);
     if (!league) break;
     history.push(league);
@@ -168,6 +168,7 @@ export interface SleeperRoster {
 }
 
 export interface SleeperMatchup {
+  custom_points?: number | null;
   matchup_id: number;
   roster_id: number;
   points: number;
@@ -288,12 +289,15 @@ export async function getLeagueUsers(leagueId: string): Promise<SleeperUser[]> {
   }
 }
 
-export async function getLeagueMatchups(leagueId: string, week: number): Promise<SleeperMatchup[]> {
+export async function getLeagueMatchups(leagueId: string, week: number, opts?: SleeperReadOptions): Promise<SleeperMatchup[]> {
   try {
     const response = await sleeperFetch(`${SLEEPER_API_BASE}/league/${leagueId}/matchups/${week}`);
-    if (!response.ok) return [];
-    return await response.json();
-  } catch {
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    if (!Array.isArray(data)) throw new Error('Expected a matchup list');
+    return data;
+  } catch (error) {
+    if (opts?.strict) throw new SleeperUnavailableError('matchups_week_' + week, error);
     return [];
   }
 }
@@ -586,6 +590,7 @@ export async function getLeagueTransactions(
       return [];
     }
     const data = (await response.json()) as SleeperTransaction[];
+    if (opts?.strict && !Array.isArray(data)) throw new Error('Expected a transaction list');
     if (Array.isArray(data)) {
       // Bounded so a long-running process cannot grow this without limit. Oldest-inserted goes
       // first, which is what Map iteration order gives for free.

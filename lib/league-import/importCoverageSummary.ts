@@ -151,7 +151,7 @@ export function summarizeImportCoverage(
   for (const key of USER_FACING_KEYS) {
     const state = stateOf(coverage, key)
     if (state === 'missing') missing.push(key)
-    else if (state === 'partial') partial.push(key)
+    else if (state === 'partial' && !(provider === 'sleeper' && coverage[key]?.pendingHistory)) partial.push(key)
   }
 
   const capabilities: ImportCapabilityFlags = {
