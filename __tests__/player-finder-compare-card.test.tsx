@@ -226,3 +226,49 @@ describe('PlayerCompare — AllFantasy projection', () => {
     expect(within(af).getAllByRole('cell')[0]).not.toHaveAttribute('data-lead')
   })
 })
+
+describe('Selected league comparison', () => {
+  const view: import('@/lib/core-app/playerLeagueView').PlayerLeagueView = {
+    leagueId: 'a/b', leagueName: 'West', platform: 'sleeper', platformLeagueId: '123', season: 2026,
+    format: null, ownership: { kind: 'other', owner: null, slot: 'BENCH' },
+    afPoints: { available: true, data: { points: 17.3, week: 12, season: '2026', matchedKeys: 2, scoredKeys: 3 } },
+    positionRank: { available: false, reason: 'fixture' }, yourTeam: null, rosterCount: 10,
+    coverage: { sampled: 10, matched: 10, fraction: 1, usable: true },
+  }
+  it('opens each profile with the same league and sport and limits actions to known ownership', () => {
+    renderCard({ selectedLeagueId: 'a/b', sport: 'NFL', viewA: view, viewB: { ...view, ownership: { kind: 'unknown', reason: 'missing' } } })
+    const heads = document.querySelectorAll('.af-pf-cmp-head')
+    for (const [i, id] of ['ri-1','ri-2'].entries()) {
+      const url = new URL(heads[i].querySelector('h2 a,h3 a')!.getAttribute('href')!, 'https://example.org')
+      expect(url.searchParams.get('player')).toContain(id)
+      expect(url.searchParams.get('sport')).toBe('NFL')
+      expect(url.searchParams.get('league')).toBe('a/b')
+      expect(url.searchParams.has('vs')).toBe(false)
+    }
+    expect(screen.queryByText(/Dynasty Dragons/)).toBeNull()
+    expect(heads[0].querySelector('.af-pair-go')).toBeTruthy()
+    expect(heads[1].querySelector('.af-pair-go')).toBeNull()
+    expect(within(screen.getByRole('table',{name:'Side by side'})).getAllByText('17.3')).toHaveLength(2)
+  })
+  it('ignores a stale league view', () => {
+    renderCard({ selectedLeagueId: 'another', viewA: view })
+    expect(document.querySelector('.af-pair-move')).toBeNull()
+  })
+  it('compares projections using the selected league scoring', () => {
+    renderCard({ selectedLeagueId: 'a/b', viewA: view, viewB: { ...view, afPoints: {available:true, data:{
+      points: 22, week: 12, season: '2026', matchedKeys: 2, scoredKeys: 3,
+    }}} })
+    expect(screen.getByText(/Jake Ferguson projects 4.7 points higher/)).toBeTruthy()
+  })
+  it('does not compare league points from different weeks', () => {
+    renderCard({ selectedLeagueId: 'a/b', viewA: view, viewB: { ...view, afPoints: {available:true, data:{
+      points: 22, week: 13, season: '2026', matchedKeys: 2, scoredKeys: 3,
+    }}} })
+    expect(screen.getByText(/No matching weekly projections/)).toBeTruthy()
+    expect(screen.queryByText('17.3')).toBeNull()
+  })
+  it('hides both league actions when signed out', () => {
+    renderCard({ signedIn: false, selectedLeagueId: 'a/b', viewA: view, viewB: view })
+    expect(document.querySelector('.af-pair-move')).toBeNull()
+  })
+})
