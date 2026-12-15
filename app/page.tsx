@@ -1,3 +1,4 @@
+import { getPublicSiteOrigin } from '@/lib/site-public-origin'
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
 import { PageJsonLd } from '@/components/seo/JsonLd'
@@ -21,22 +22,6 @@ import { getPlanPresentations, getMonthlyPriceRange } from '@/lib/monetization/p
 import { getPaywallStartsAt, isPaywallLive } from '@/lib/monetization/paywallLaunch'
 import { foundingOfferBeforeLaunch } from '@/lib/monetization/foundingMember'
 
-/**
- * Landing page (Nocturne "1a" design). Replaces the legacy scrollytelling
- * `LandingPageClient`, which stays on disk for one-line rollback.
- *
- * Server-rendered: `LandingNocturne` is a client component but is now STATICALLY
- * imported (not `dynamic(..., { ssr: false })`), so its full marketing HTML —
- * headline, platform copy, features, pricing, commissioner content — ships in the
- * server response for crawlers and link previews instead of a "Loading…" shell.
- *
- * The prior `ssr: false` existed only to dodge a Windows Next 14.2 webpack crash
- * (`reading 'call'` at `next/image`) when SSR-bundling this module. That trigger is
- * gone: the Nocturne components now use plain <img> for their few brand PNGs rather
- * than next/image, so the module SSR-bundles cleanly. If that webpack crash ever
- * resurfaces, the one-line rollback is to wrap this import in
- * `dynamic(() => import(...), { ssr: false })` again.
- */
 
 type HomeSearchParams = { [key: string]: string | string[] | undefined }
 
@@ -101,21 +86,6 @@ export async function generateMetadata(
   })
 }
 
-const HOME_WEBPAGE_SCHEMA = getWebPageSchema({
-  name: 'AllFantasy.ai',
-  description:
-    'Create or connect fantasy leagues, manage teams, drafts, trades and waivers, and get Chimmy help with decisions.',
-  url: '/',
-})
-
-const HOME_SOFTWARE_APP_SCHEMA = getSoftwareApplicationSchema({
-  name: 'AllFantasy.ai',
-  description:
-    'Fantasy sports app for creating or connecting leagues, managing teams, and getting Chimmy help with lineup, waiver and trade decisions.',
-  url: 'https://allfantasy.ai/',
-  applicationCategory: 'SportsApplication',
-})
-
 export default async function HomePage(
   props: {
     searchParams?: Promise<HomeSearchParams>
@@ -173,6 +143,14 @@ export default async function HomePage(
    */
   const copy = getLandingCopy(lang, getMonthlyPriceRange(getPlanPresentations()))
   const faqSchema = getFAQPageSchema(copy.faq.items)
+  const url = new URL(lang === 'es' ? '/?lang=es' : '/', getPublicSiteOrigin()).href
+  const webpage = {
+    ...getWebPageSchema({ name: copy.meta.title, description: copy.meta.description, url }),
+    inLanguage: copy.htmlLang,
+  }
+  const application = getSoftwareApplicationSchema({
+    name: 'AllFantasy', description: copy.meta.description, url, applicationCategory: 'SportsApplication',
+  })
 
   /*
    * The launch banner ("Everything's free until Oct 15" + countdown), only while the paywall has
@@ -188,7 +166,7 @@ export default async function HomePage(
 
   return (
     <>
-      <PageJsonLd schemas={[HOME_WEBPAGE_SCHEMA, HOME_SOFTWARE_APP_SCHEMA, faqSchema]} />
+      <PageJsonLd schemas={[webpage, application, faqSchema]} />
       <Suspense fallback={null}>
         <LandingInviteCapture />
       </Suspense>

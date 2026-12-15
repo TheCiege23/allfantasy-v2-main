@@ -4,7 +4,7 @@
  * font loader: see the comment above its use in app/layout.tsx.
  */
 export const GOOGLE_FONTS_STYLESHEET_HREF =
-  'https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800;900&family=Caveat:wght@500;600;700&family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@400;500;700;800&family=Bebas+Neue&family=Creepster&family=Pirata+One&display=swap'
+  'https://fonts.googleapis.com/css2?family=Anton&family=Sedgwick+Ave+Display&family=Archivo:wght@400;600;700;800;900&family=Caveat:wght@500;600;700&family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@400;500;700;800&family=Bebas+Neue&family=Creepster&family=Pirata+One&display=swap'
 
 /** Where the font files themselves come from; connecting early saves a round trip per page. */
 export const GOOGLE_FONTS_FILE_ORIGIN = 'https://fonts.gstatic.com'

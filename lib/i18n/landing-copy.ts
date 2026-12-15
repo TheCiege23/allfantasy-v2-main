@@ -204,8 +204,8 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
     htmlLang: 'en',
     ogLocale: 'en_US',
     meta: {
-      title: 'Fantasy Sports Lineup Alerts & League Tools | AllFantasy',
-      description: `Check player injuries and connect leagues from ${platforms}. Get fantasy lineup alerts and advice from Chimmy Intelligence.`,
+      title: 'Fantasy Sports, Lineup Alerts & Commissioner Tools | AllFantasy',
+      description: 'Import your fantasy leagues, check injuries, compare trades and run drafts across seven sports. Explore Commissioner Hub and Chimmy Intelligence.',
       ogTitle: 'One lineup alert across your fantasy leagues | AllFantasy',
       ogDescription: 'See who’s out, which leagues need a lineup change, and who to start. Explore commissioner tools and Chimmy Intelligence.',
     },
@@ -231,8 +231,8 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         { code: 'NCAAB', label: 'College hoops' },
         { code: 'NFL', label: 'NFL' },
       ],
-      h1: 'Who’s playing tonight?',
-      sub: 'Check a player’s latest injury status by sport. Get fantasy lineup alerts and see who to start when a player is ruled out.',
+      h1: 'Who’s starting tonight?',
+      sub: 'Check the latest injury update, see which fantasy lineups need a change and find a replacement before the game starts.',
       check: {
         placeholder: 'Search any player',
         filterLabel: 'Filter players by sport',
@@ -249,12 +249,12 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         unclear: 'There’s injury news for more than one {name}, and we can’t tell which one is him.',
         reported: 'Reported {time}',
         gate: "See which of your leagues he's in, and who to start instead.",
-        gateCta: 'Get alerts for my leagues',
+        gateCta: 'Get lineup alerts',
         gateCtaSignedIn: 'See him in my leagues',
         tooMany: 'Too many checks. Try again in a minute.',
         error: 'Could not check right now. Try again.',
       },
-      ctaPrimary: 'Get alerts for my leagues',
+      ctaPrimary: 'Get lineup alerts',
       freeNote: 'Free. No credit card.',
       stores: { label: 'Get the app', appStoreAlt: 'Download on the App Store', playAlt: 'Get it on Google Play' },
       exampleLabel: 'example',
@@ -304,23 +304,23 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
       ],
     },
     commish: {
-      label: 'Built by a long-time commissioner, for commissioners.',
-      h2: 'Run a league? It runs itself.',
-      body: 'The weekly chores happen on their own. You hear about the few things that need you.',
+      label: 'Built for commissioners by one who’s been there for 10+ years.',
+      h2: 'Get your Sundays back.',
+      body: 'You’ve got a lineup to set, too. Let AllFantasy handle the weekly reminders and draft prep. You decide when to step in.',
       quote: '“I run 28 leagues. I built AllFantasy because running them was taking over my week.”',
       quoteBy: 'Founder of AllFantasy, commissioner of 28 leagues',
       items: [
         {
-          title: 'Specialty leagues on autopilot',
-          body: 'Guillotine chops, Survivor votes and the other weekly steps run by themselves.',
+          title: 'Let the weekly rounds run',
+          body: 'AllFantasy handles Guillotine eliminations and Survivor votes each week.',
         },
         {
-          title: 'Draft prep done for you',
-          body: 'Keepers land in the right round on the board. Dynasty rookie draft order sets itself.',
+          title: 'Skip the draft-day spreadsheet',
+          body: 'Your keepers go into the right rounds, and your dynasty rookie draft order is ready when you are.',
         },
         {
-          title: "Know who's checked out",
-          body: "See who has gone quiet, what to send them, and whether you'll need a replacement.",
+          title: "Know when to check in",
+          body: "See who’s missed lineup updates and review a reminder before you send it.",
         },
       ],
       preview: {
@@ -328,13 +328,13 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         health: 'League health',
         leagues: '6 leagues in this example',
         actions: 'Commissioner tools',
-        message: "One manager has gone quiet. Here's a reminder you can review and send.",
+        message: "One manager still has an empty lineup spot. Want to review a quick reminder?",
         demo: 'Explore the live demo',
       },
       ctaPrimary: 'See commissioner tools',
     },
     faq: {
-      h2: 'Questions',
+      h2: 'Before you join',
       items: [
         {
           q: 'Which apps does it work with?',
@@ -342,7 +342,7 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         },
         {
           q: 'Which sports get alerts?',
-          a: 'NFL, NBA, NHL and MLB. Daily sports alert you on game day only. College sports and soccer do not publish injury reports, so we cannot alert on them, but you can still run those leagues here.',
+          a: 'Injury alerts cover the NFL, NBA, NHL and MLB. For sports with daily lineups, alerts arrive on game days. You can also run college and soccer leagues here, though injury alerts aren’t available for them yet.',
         },
         {
           q: 'Is this gambling?',
@@ -365,7 +365,6 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         { name: 'Parent Playbook', body: 'Practical plays for parents, one situation at a time.' },
         { name: 'PetPass', body: 'Every pet record, vet visit and reminder in one pass.' },
         { name: 'SideQuest', body: 'Turn the side hustle into a tracked, finishable quest.' },
-        { name: 'StoryVault', body: 'Record and keep the family stories before they are gone.' },
       ],
     },
     footer: {
@@ -379,7 +378,7 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
       privacyChoices: 'Do Not Sell or Share My Personal Information',
       builtByLabel: 'Built by',
       compliance:
-        'Not available in WA. Paid leagues restricted in HI, ID, MT, NV. 100% fantasy sports — no gambling, no DFS.',
+        'Paid leagues restricted in HI, ID, MT, NV. 100% fantasy sports — no gambling, no DFS.',
       storeTrademarks:
         'Apple and the Apple logo are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc. Google Play and the Google Play logo are trademarks of Google LLC.',
     },
@@ -408,7 +407,7 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
     ogLocale: 'es_US',
     meta: {
       title: 'Alertas de alineación y herramientas de fantasy | AllFantasy',
-      description: `Consulta lesiones y conecta ligas de ${platforms}. Recibe alertas de alineación y consejos de fantasy con Chimmy Intelligence.`,
+      description: 'Importa tus ligas de fantasy, consulta lesiones y evalúa cambios en siete deportes. Descubre las herramientas para comisionados y Chimmy Intelligence.',
       ogTitle: 'Una alerta de alineación para tus ligas de fantasy | AllFantasy',
       ogDescription: 'Descubre quién no juega, en qué ligas debes cambiar tu alineación y a quién poner. Conoce Chimmy Intelligence.',
     },
@@ -434,8 +433,8 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
         { code: 'NCAAB', label: 'Básquet universitario' },
         { code: 'NFL', label: 'NFL' },
       ],
-      h1: '¿Quién juega esta noche?',
-      sub: 'Consulta el último reporte de lesiones por deporte. Recibe alertas para tus ligas de fantasy y descubre a quién poner si descartan a un jugador.',
+      h1: '¿Quién será titular esta noche?',
+      sub: 'Consulta el parte de lesiones, descubre qué alineaciones de fantasy debes cambiar y elige un sustituto antes del partido.',
       check: {
         placeholder: 'Busca a cualquier jugador',
         filterLabel: 'Filtra jugadores por deporte',
@@ -452,12 +451,12 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
         unclear: 'Hay noticias de lesiones de más de un {name} y no podemos saber cuál es él.',
         reported: 'Reportado {time}',
         gate: 'Mira en cuáles de tus ligas lo tienes y a quién poner en su lugar.',
-        gateCta: 'Recibe avisos para mis ligas',
+        gateCta: 'Recibir alertas de alineación',
         gateCtaSignedIn: 'Verlo en mis ligas',
         tooMany: 'Demasiadas búsquedas. Intenta en un minuto.',
         error: 'No pudimos revisarlo ahora. Intenta otra vez.',
       },
-      ctaPrimary: 'Recibe avisos para mis ligas',
+      ctaPrimary: 'Recibir alertas de alineación',
       freeNote: 'Gratis. Sin tarjeta de crédito.',
       stores: { label: 'Descarga la app', appStoreAlt: 'Descárgalo en el App Store', playAlt: 'Descargar en Google Play' },
       exampleLabel: 'ejemplo',
@@ -507,9 +506,9 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
       ],
     },
     commish: {
-      label: 'Hecho por un comisionado de muchos años, para comisionados.',
-      h2: '¿Diriges una liga? Se maneja sola.',
-      body: 'Las tareas de cada semana se hacen solas. Solo te avisamos de lo poco que te necesita.',
+      label: 'Para comisionados, por alguien que lleva más de 10 años dirigiendo ligas.',
+      h2: 'Recupera tus domingos.',
+      body: 'Tú también tienes que armar tu equipo. AllFantasy se ocupa de los recordatorios y prepara el draft. Tú decides cuándo intervenir.',
       quote: '“Dirijo 28 ligas. Creé AllFantasy porque dirigirlas me estaba quitando la semana.”',
       quoteBy: 'Fundador de AllFantasy, comisionado de 28 ligas',
       items: [
@@ -518,12 +517,12 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
           body: 'Las eliminaciones de Guillotine, las votaciones de Survivor y los demás pasos de cada semana se hacen solos.',
         },
         {
-          title: 'El draft, preparado por ti',
+          title: 'Tu tablero listo para el draft',
           body: 'Los keepers quedan en la ronda correcta del tablero. El orden del draft de novatos en dynasty se arma solo.',
         },
         {
-          title: 'Sabe quién se desconectó',
-          body: 'Mira quién lleva tiempo sin aparecer, qué mandarle y si vas a necesitar un reemplazo.',
+          title: '¿A quién le vendría bien un aviso?',
+          body: 'Revisa quién dejó su alineación incompleta y decide si quieres enviarle un aviso.',
         },
       ],
       preview: {
@@ -531,13 +530,13 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
         health: 'Estado de las ligas',
         leagues: '6 ligas en este ejemplo',
         actions: 'Herramientas para comisionados',
-        message: 'Un mánager lleva tiempo sin aparecer. Puedes revisar y enviar este recordatorio.',
+        message: 'A un mánager le falta un titular. ¿Quieres revisar el aviso antes de enviarlo?',
         demo: 'Explora la demo en vivo',
       },
       ctaPrimary: 'Ver herramientas para comisionados',
     },
     faq: {
-      h2: 'Preguntas',
+      h2: 'Antes de empezar',
       items: [
         {
           q: '¿Con qué apps funciona?',
@@ -545,10 +544,10 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
         },
         {
           q: '¿Qué deportes tienen avisos?',
-          a: 'NFL, NBA, NHL y MLB. En los deportes diarios te avisamos solo el día del partido. Los deportes universitarios y el fútbol no publican reportes de lesiones, así que no podemos avisarte, pero igual puedes dirigir esas ligas aquí.',
+          a: 'Hay alertas de lesiones para NFL, NBA, NHL y MLB. Si la alineación cambia a diario, solo te avisamos los días de partido. También puedes gestionar ligas universitarias y de fútbol, aunque aún no tienen alertas de lesiones.',
         },
         {
-          q: '¿Esto es apuestas?',
+          q: '¿Hay apuestas?',
           a: 'No. AllFantasy es solo fantasy de temporada completa. Sin apuestas, sin fantasy diario, y nunca guardamos el dinero de la liga.',
         },
         {
@@ -571,7 +570,6 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
           body: 'Cada registro, visita al veterinario y recordatorio de tu mascota en un solo lugar.',
         },
         { name: 'SideQuest', body: 'Convierte ese proyecto extra en una misión medible y terminable.' },
-        { name: 'StoryVault', body: 'Graba y guarda las historias de tu familia antes de que se pierdan.' },
       ],
     },
     footer: {
@@ -585,7 +583,7 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
       privacyChoices: 'No vender ni compartir mi información personal',
       builtByLabel: 'Hecho por',
       compliance:
-        'No disponible en WA. Ligas de pago restringidas en HI, ID, MT y NV. 100% fantasy de temporada — sin apuestas, sin DFS.',
+        'Ligas de pago restringidas en HI, ID, MT y NV. 100% fantasy de temporada — sin apuestas, sin DFS.',
       storeTrademarks:
         'Apple y el logotipo de Apple son marcas comerciales de Apple Inc., registradas en EE. UU. y otros países. App Store es una marca de servicio de Apple Inc. Google Play y el logotipo de Google Play son marcas comerciales de Google LLC.',
     },
