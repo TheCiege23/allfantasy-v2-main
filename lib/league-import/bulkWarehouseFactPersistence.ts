@@ -1,3 +1,4 @@
+import { sleeperFactKeys } from './sleeper/sleeperFactKeys'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -111,8 +112,17 @@ export async function persistImmutableTransactionFacts(
 export async function persistMutableTransactionFacts(
   rows: ImmutableTransactionFactWrite[],
 ): Promise<number> {
-  const deduplicated = new Map<string, { row: ImmutableTransactionFactWrite; inputCount: number }>()
+  const keys = new Map<string, string[]>()
   for (const row of rows) {
+    const list = keys.get(row.leagueId) ?? []
+    list.push(row.transactionId)
+    keys.set(row.leagueId, list)
+  }
+  const resolve = new Map<string, (key: string) => string>()
+  for (const [id, ids] of keys) resolve.set(id, await sleeperFactKeys(id, ids))
+  const deduplicated = new Map<string, { row: ImmutableTransactionFactWrite; inputCount: number }>()
+  for (const input of rows) {
+    const row = { ...input, transactionId: resolve.get(input.leagueId)!(input.transactionId) }
     const previous = deduplicated.get(row.transactionId)
     deduplicated.set(row.transactionId, {
       row,
@@ -141,7 +151,6 @@ export async function persistMutableTransactionFacts(
           VALUES ${Prisma.join(values)}
           ON CONFLICT ("transactionId")
           DO UPDATE SET
-            "leagueId" = EXCLUDED."leagueId",
             "sport" = EXCLUDED."sport",
             "type" = EXCLUDED."type",
             "playerId" = EXCLUDED."playerId",
@@ -150,6 +159,7 @@ export async function persistMutableTransactionFacts(
             "payload" = EXCLUDED."payload",
             "season" = EXCLUDED."season",
             "weekOrPeriod" = EXCLUDED."weekOrPeriod"
+          WHERE "dw_transaction_facts"."leagueId" = EXCLUDED."leagueId"
         `
       },
       (successfulBatch) => successfulBatch.reduce((sum, entry) => sum + entry.inputCount, 0),
