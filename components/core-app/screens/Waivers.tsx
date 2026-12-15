@@ -21,7 +21,8 @@ import AIWaiverRecommendationsPanel from '@/components/waivers/AIWaiverRecommend
 import type { WaiversData } from '@/lib/core-app/waivers'
 import type { SectionState } from '@/lib/core-app/leagueHome'
 import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
-import { platformLabel, verifiedHandoff } from '@/lib/core-app/platformLinks'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { verifiedHandoff } from '@/lib/core-app/platformLinks'
 import { WaiverCompetitiveEdge, type WaiverEdgeState } from '@/components/core-app/screens/WaiverCompetitiveEdge'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
@@ -152,7 +153,7 @@ export function Waivers({ data, comparison, edge = null, edgeAccess = null }: Wa
           : guide.headNone
         : guide.headPending(data.league.name)
   /** A league AllFantasy runs takes its claims (and its free-agent board) here; any other is only read. */
-  const claimsHere = data.league.platform !== 'manual' && platformLabel(data.league.platform) === 'AllFantasy'
+  const claimsHere = isNativePlatform(data.league.platform)
   const providerClaim = verifiedHandoff(
     { id: data.league.id, platform: data.league.platform, platformLeagueId: data.league.platformLeagueId ?? null, name: data.league.name },
     'waivers',
