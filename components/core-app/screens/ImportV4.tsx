@@ -754,7 +754,7 @@ const importMessages = defineMessages({
     pick: 'Platform',
     link: 'Connect',
     review: 'Leagues',
-    intro: 'Choose your platform to find your leagues.',
+    intro: 'Pick the platform you use to manage your league.',
     change: 'Change platform',
     selection: 'Choose which leagues to bring into AllFantasy.',
     teamCount: (count: number): string => count + ' teams',
@@ -791,7 +791,7 @@ const importMessages = defineMessages({
     fleaflickerSub: 'Or just the league ID number.',
     yahooTitle: 'Bring in your Yahoo league',
     yahooSub: 'Yahoo lists your leagues once you connect.',
-    readOnly: 'We copy your league in, read-only. Nothing on your platform changes, and we never ask for your password.',
+    readOnly: 'Your original league stays exactly as it is. AllFantasy saves a read-only copy and never asks for your platform password.',
     // Work order 2026-12-12 §4.4: privacy policy §4.2's promise in its own terms. The owner kept that
     // promise rather than change the policy, so the two must stay in step.
     dataUse: 'We never use your league data to train models. To improve Chimmy we use only de-identified, combined usage.',
@@ -823,7 +823,7 @@ const importMessages = defineMessages({
     pick: 'Plataforma',
     link: 'Conectar',
     review: 'Ligas',
-    intro: 'Elige tu plataforma para buscar tus ligas.',
+    intro: 'Elige la plataforma donde gestionas tu liga.',
     change: 'Cambiar plataforma',
     selection: 'Elige las ligas que quieres importar a AllFantasy.',
     teamCount: (count: number): string => count + ' equipos',
@@ -2796,7 +2796,7 @@ export function ImportV4({
                   : provider === 'sleeper' ? importHeadline(importCopy(es).reviewHeading)
                   : matchedCount ? copy.onlyNew(leagues.length) : copy.found(leagues.length)}
               </h2>
-              {provider === 'sleeper' && <p className="af-im-found-sub">{copy.found(leagues.length)} · {importCopy(es).reviewHint}</p>}
+              {provider === 'sleeper' && <p className="af-im-found-sub">{copy.found(leagues.length)}. {leagues.length > 1 ? importCopy(es).reviewHint : importCopy(es).singleHint}</p>}
               {matchedCount ? (
                 <p className="af-im-found-sub">{copy.accounted(matchedCount)}</p>
               ) : leagues.length > 1 && !rowsAreTeams && provider !== 'sleeper' ? (
@@ -2804,10 +2804,7 @@ export function ImportV4({
               ) : null}
             </div>
             {/*
-              Select all / clear. A 55-league Sleeper account was the case that asked for it: the
-              only way to import three of them was to untick fifty-two boxes. "Select all" goes
-              back to the DEFAULT ticks, so a previously-deleted league stays unticked — its tick
-              is still the confirmation and a bulk control must not sweep it back in.
+              Select all skips previously deleted leagues. Only an explicit check can restore one.
             */}
             {leagues.length > 1 && !rowsAreTeams ? (
               <span className="af-im-select-tools">
@@ -2871,7 +2868,8 @@ export function ImportV4({
                 onClick={() => setSelectedOnly(!selectedOnly)}>
                 {selectedOnly ? importCopy(es).allRows : importCopy(es).selectedOnly} · {selectedLeagues.length}
               </button>}
-              {(filters.kind || filters.status || filters.season || sizeFilter || leagueSearch || selectedOnly) &&
+              {visibleRows.length + visibleImported.length > 0 &&
+                (filters.kind || filters.status || filters.season || sizeFilter || leagueSearch || selectedOnly) &&
                 <button type="button" onClick={showAllRows}>{importCopy(es).showAllLeagues}</button>}
             </div>
           )}
@@ -3784,12 +3782,12 @@ export function ImportV4({
           </header>
           <h2 className="af-im-league-name af-im-preview-name">{phase.leagueName}</h2>
           <p className="af-im-field-help">
-            We read this league from {providerLabel}. Importing builds a read-only copy — nothing
-            changes on {providerLabel}.
+            {importCopy(es).previewCopy} {providerLabel}.
           </p>
           {phase.review ? (
             <ImportReviewPanel
               embedded
+              guidance={importCopy(es)}
               review={phase.review}
               provider={provider}
               blockedReason={phase.importBlockedReason}
@@ -4135,7 +4133,7 @@ export function ImportV4({
                     : `${phase.leagueName} was already on AllFantasy — you've been added as your team. Nothing was changed on ${providerLabel}, and nothing of yours was re-imported.`
                 : phase.skipped
                   ? 'This league was already imported, so nothing was re-read and nothing was overwritten. Re-import it below if it is missing data.'
-                  : `${phase.leagueName} is in. Nothing was changed on ${providerLabel}.`
+                  : `${phase.leagueName} is ready in AllFantasy. Your league on ${providerLabel} is unchanged.`
             }
             sourceLink={doneSourceLink}
             note={doneChimmyNote}

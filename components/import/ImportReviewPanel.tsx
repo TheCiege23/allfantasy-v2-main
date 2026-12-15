@@ -39,6 +39,7 @@ interface ImportReviewPanelProps {
    * "did not come across" list, and reports its state through `onReviewStateChange` instead.
    */
   embedded?: boolean
+  guidance?: { checkDetails: string; checksClear: string; refreshPreview: string }
   onReviewStateChange?: (state: ImportReviewState) => void
 }
 
@@ -167,7 +168,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
           />
         </dl>
         <p className="af-im-field-help">
-          Nothing is live in AF yet. Check the details below, fix anything that looks wrong, then confirm.
+          {props.guidance?.checkDetails ?? 'Check your teams, scoring and playoff settings before you import.'}
         </p>
       </header>
 
@@ -214,7 +215,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
         </section>
       ) : (
         <p className="af-ir-allclear" data-testid="import-review-clear">
-          Everything we checked came across cleanly.
+          {props.guidance?.checksClear ?? 'Our checks found no issues.'}
         </p>
       )}
 
@@ -346,7 +347,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
             props.onRerun()
           }}
         >
-          Re-run import
+          {props.guidance?.refreshPreview ?? 'Re-run import'}
         </button>
         {props.embedded || !props.onBack ? null : (
           <button type="button" className="af-btn af-btn--ghost" disabled={props.busy} onClick={props.onBack}>
