@@ -25,15 +25,15 @@ import type { ShareCardData } from '@/lib/core-app/shareCard'
  */
 
 const C = {
-  bg: '#0b1020',
-  bgTo: '#070a16',
-  panel: '#11162c',
+  bg: '#06111e',
+  bgTo: '#06111e',
+  panel: '#0a1d30',
   line: 'rgba(255,255,255,0.09)',
   line2: 'rgba(255,255,255,0.14)',
-  text: '#eef0fa',
-  muted: '#989fc2',
-  faint: '#7d84a8',
-  accent: '#22d3ee',
+  text: '#f4f9fc',
+  muted: '#adc2d8',
+  faint: '#98b0ca',
+  accent: '#65e4fa',
   warn: '#fbbf24',
   good: '#34d399',
 } as const
@@ -65,7 +65,7 @@ export function ShareCard({ data }: { data: ShareCardData }) {
         border: `1px solid ${C.line2}`,
         borderRadius: 22,
         padding: 30,
-        fontFamily: 'sans-serif',
+        fontFamily: 'Archivo, sans-serif',
         color: C.text,
       }}
     >
@@ -122,7 +122,7 @@ export function ShareCard({ data }: { data: ShareCardData }) {
           ★
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', fontSize: 44, fontWeight: 800, letterSpacing: -1.5, color: C.text }}>
+          <div style={{ display: 'flex', fontSize: 44, fontFamily: 'Anton', fontWeight: 400, letterSpacing: 0, color: C.text }}>
             {data.handle}
           </div>
           {data.subtitle ? (
@@ -264,7 +264,7 @@ function ScorePanel({ label, value, color }: { label: string; value: string; col
       <div style={{ display: 'flex', fontSize: 11, letterSpacing: 2.4, color: C.faint, fontWeight: 700 }}>
         {label}
       </div>
-      <div style={{ display: 'flex', fontSize: 52, fontWeight: 800, color, letterSpacing: -2, marginTop: 10 }}>
+      <div style={{ display: 'flex', fontSize: 52, fontFamily: 'JetBrains Mono', fontWeight: 700, color, letterSpacing: 0, marginTop: 10 }}>
         {value}
       </div>
     </div>

@@ -12,7 +12,7 @@ export function DivisionPresetsGallery({ selectedId, onSelect, sampleConference 
   return (
     <section aria-labelledby="presets-title" className="space-y-5">
       <header>
-        <h2 id="presets-title" className="text-2xl font-bold text-white">Division presets <span className="ml-2 text-lg font-normal italic text-slate-400" style={{ fontFamily: 'Caveat, cursive' }}>created by KB</span></h2>
+        <h2 id="presets-title" className="text-2xl font-bold text-white">Division presets <span className="ml-2 text-lg font-normal text-cyan-200" style={{ fontFamily: 'Sedgwick Ave Display, cursive' }}>created by KB</span></h2>
         <p className="text-slate-300">20 contrasting pairs to start from. Every name is editable, and every image is unnamed so it fits any league.</p>
       </header>
       {selected && (

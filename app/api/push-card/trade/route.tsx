@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og'
+import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyTradeCard, type TradeCardAsset, type TradeCardSide } from '@/lib/push-notifications/tradeCard'
 import { headshotUrl } from '@/lib/media-url'
@@ -71,7 +72,7 @@ function AssetRow({ asset, photo }: { asset: TradeCardAsset; photo: string | nul
     <div style={{ display: 'flex', alignItems: 'center', marginTop: 18 }}>
       {photo ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={photo} alt="" width={76} height={76} style={{ borderRadius: 76, objectFit: 'cover', background: '#1b2050' }} />
+        <img src={photo} alt="" width={76} height={76} style={{ borderRadius: 76, objectFit: 'cover', background: '#0c3953' }} />
       ) : (
         <div
           style={{
@@ -79,7 +80,7 @@ function AssetRow({ asset, photo }: { asset: TradeCardAsset; photo: string | nul
             width: 76,
             height: 76,
             borderRadius: 76,
-            background: '#262c6a',
+            background: '#0c3953',
             color: '#d5daff',
             alignItems: 'center',
             justifyContent: 'center',
@@ -90,8 +91,8 @@ function AssetRow({ asset, photo }: { asset: TradeCardAsset; photo: string | nul
         </div>
       )}
       <div style={{ display: 'flex', flexDirection: 'column', marginLeft: 18 }}>
-        <div style={{ display: 'flex', fontSize: 34, color: '#f0f2ff' }}>{asset.n}</div>
-        {asset.d ? <div style={{ display: 'flex', fontSize: 21, color: '#8b93cf' }}>{asset.d}</div> : null}
+        <div style={{ display: 'flex', fontSize: 34, color: '#f4f9fc' }}>{asset.n}</div>
+        {asset.d ? <div style={{ display: 'flex', fontSize: 21, color: '#adc2d8' }}>{asset.d}</div> : null}
       </div>
     </div>
   )
@@ -105,29 +106,29 @@ function SideColumn({ side, photos }: { side: TradeCardSide; photos: (string | n
         display: 'flex',
         flexDirection: 'column',
         flex: 1,
-        background: side.you ? '#161b4d' : '#12163e',
-        border: side.you ? '2px solid #4f5bd5' : '1px solid #262c6a',
+        background: side.you ? '#0a1d30' : '#0a1d30',
+        border: side.you ? '2px solid #4f5bd5' : '1px solid #0c3953',
         borderRadius: 22,
         padding: '22px 28px',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ display: 'flex', fontSize: 32, color: '#f0f2ff' }}>
+          <div style={{ display: 'flex', fontSize: 32, color: '#f4f9fc' }}>
             {side.you ? 'You get' : `${side.name} gets`}
           </div>
         </div>
         {side.letter ? (
-          <div style={{ display: 'flex', fontSize: 84, fontWeight: 900, color, lineHeight: 1 }}>{side.letter}</div>
+          <div style={{ display: 'flex', fontSize: 84, fontFamily: 'Permanent Marker', fontWeight: 400, color, lineHeight: 1 }}>{side.letter}</div>
         ) : null}
       </div>
       {side.gets.length === 0 ? (
-        <div style={{ display: 'flex', fontSize: 24, color: '#8b93cf', marginTop: 18 }}>Nothing</div>
+        <div style={{ display: 'flex', fontSize: 24, color: '#adc2d8', marginTop: 18 }}>Nothing</div>
       ) : (
         side.gets.map((asset, i) => <AssetRow key={i} asset={asset} photo={photos[i] ?? null} />)
       )}
       {side.more ? (
-        <div style={{ display: 'flex', fontSize: 20, color: '#8b93cf', marginTop: 12 }}>+{side.more} more</div>
+        <div style={{ display: 'flex', fontSize: 20, color: '#adc2d8', marginTop: 12 }}>+{side.more} more</div>
       ) : null}
     </div>
   )
@@ -156,26 +157,27 @@ export async function GET(req: NextRequest) {
           flexDirection: 'column',
           width: '100%',
           height: '100%',
-          background: '#0b0e2a',
+          background: '#06111e',
           padding: '30px 40px',
-          fontFamily: 'sans-serif',
+          fontFamily: 'Archivo',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', fontSize: 34, fontWeight: 900, color: '#f0f2ff' }}>{heading}</div>
-          <div style={{ display: 'flex', fontSize: 22, color: '#8b93cf' }}>{card.league}</div>
+          <div style={{ display: 'flex', fontSize: 38, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc' }}>{heading}</div>
+          <div style={{ display: 'flex', fontSize: 22, color: '#adc2d8' }}>{card.league}</div>
         </div>
         <div style={{ display: 'flex', flex: 1, marginTop: 22 }}>
           <SideColumn side={card.sides[0]} photos={photosA} />
           <div style={{ display: 'flex', width: 24 }} />
           <SideColumn side={card.sides[1]} photos={photosB} />
         </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14, fontSize: 18, color: '#5b63a8' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14, fontSize: 18, color: '#98b0ca' }}>
           AllFantasy
         </div>
       </div>
     ),
     {
+      ...await shareFontOptions(),
       width: 1200,
       height: 600,
       // The image is fully determined by its signed URL, so it can be cached as long as anyone likes.

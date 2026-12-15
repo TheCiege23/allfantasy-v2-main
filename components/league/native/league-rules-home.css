@@ -18,7 +18,7 @@
 .nl-rules-modal-change{color:rgba(255,255,255,.88)}
 .nl-rules-modal-empty{color:rgba(255,255,255,.55)}
 .nl-rules-modal-chimmy{border:1px solid rgba(255,255,255,.15);color:rgba(255,255,255,.85)}
-.nl-rules-modal-gotit{background:#ff3d81;color:#fff}
+.nl-rules-modal-gotit{background:#65e4fa;color:#06111e}
 
 .nl-workspace[data-format=redraft] .nl-rules-modal{border-color:var(--rd-accent-line);background:var(--surface);color:var(--text)}
 .nl-workspace[data-format=redraft] :is(.nl-rules-modal-head,.nl-rules-modal-foot){border-color:var(--line)}

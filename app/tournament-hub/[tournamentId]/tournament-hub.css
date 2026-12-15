@@ -25,14 +25,14 @@
 
 .af-th {
   /* Surfaces */
-  --afth-bg: #06070f;
-  --afth-surface: #0d1020;
-  --afth-surface2: #0a0c1a;
+  --afth-bg: #06111e;
+  --afth-surface: #0a1d30;
+  --afth-surface2: #081829;
   --afth-line: rgba(255, 255, 255, 0.07);
   --afth-line2: rgba(255, 255, 255, 0.14);
 
   /* Type */
-  --afth-text: #eef0fa;
+  --afth-text: #f4f9fc;
   --afth-text2: #c3c9e6;
   --afth-muted: #8f97bd;
   /*

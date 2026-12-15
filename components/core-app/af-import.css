@@ -2128,7 +2128,7 @@
   height: 22px;
   border-radius: 50%;
   border: 1.5px solid var(--line2);
-  font: 800 12px/1 system-ui, sans-serif;
+  font: 800 12px/1 Archivo, system-ui, sans-serif;
   color: transparent;
 }
 .af-im-ys-mark--done { border-color: var(--good); background: var(--good-soft); color: var(--good); }

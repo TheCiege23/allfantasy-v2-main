@@ -247,7 +247,7 @@ describe('no stylesheet still sizes a migrated screen’s title', () => {
 
   it('the title size is the one token, read by the primitive', () => {
     const prim = read('components/core-app/primitives/af-primitives.css').replace(/\/\*[\s\S]*?\*\//g, '')
-    expect(prim).toMatch(/\.af-core \.af-pg-title \{[^}]*font: 800 var\(--af-title-size, 30px\)/)
+    expect(prim).toMatch(/\.af-core \.af-pg-title \{[^}]*font: 400 var\(--af-title-size, 30px\)[^}]*var\(--af-display-face/)
   })
 
   it('keeps the redraft sport bar under the Waivers and Player Finder titles, on their new classes', () => {

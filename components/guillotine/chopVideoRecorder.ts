@@ -14,6 +14,7 @@
  * 12 seconds to make; the button says it is recording for that long. The frames are drawn against the clock, not
  * counted, so a slow device drops frames rather than stretching the clip.
  */
+import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import {
   CHOP_VIDEO_DURATION_MS,
   CHOP_VIDEO_FPS,
@@ -27,8 +28,8 @@ import {
 } from '@/lib/guillotine/chopVideo'
 import { shareChopCard, type ChopShareResult } from './shareChopCard'
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
-const COLORS = { bg: '#0b0d14', glow: 'rgba(224,64,46,0.22)', text: '#e8eaf2', dim: '#a3a9c2', red: '#e0402e', redSoft: '#ff9a8a', steel: '#cfd5de', wood: '#3a1e12', card: '#161a26' }
+const FONT = 'Archivo, system-ui, sans-serif'
+const COLORS = { bg: '#06111e', glow: 'rgba(224,64,46,0.22)', text: '#e8eaf2', dim: '#a3a9c2', red: '#e0402e', redSoft: '#ff9a8a', steel: '#cfd5de', wood: '#3a1e12', card: '#161a26' }
 
 /** Draws one frame. Reads only the frame, so what is drawn is exactly what the timeline model says. */
 export function drawChopVideoFrame(ctx: CanvasRenderingContext2D, f: ChopVideoFrame): void {
@@ -47,7 +48,7 @@ export function drawChopVideoFrame(ctx: CanvasRenderingContext2D, f: ChopVideoFr
 
   ctx.globalAlpha = f.title.opacity
   ctx.fillStyle = COLORS.text
-  ctx.font = `800 84px ${FONT}`
+  ctx.font = `84px Anton, Impact, sans-serif`
   ctx.fillText(f.title.text, W / 2, 230, W - 120)
   ctx.fillStyle = COLORS.dim
   ctx.font = `600 46px ${FONT}`
@@ -106,7 +107,7 @@ export function drawChopVideoFrame(ctx: CanvasRenderingContext2D, f: ChopVideoFr
       ctx.lineWidth = 10
       ctx.strokeRect(-260, -70, 520, 140)
       ctx.fillStyle = COLORS.red
-      ctx.font = `900 96px ${FONT}`
+      ctx.font = `96px Anton, Impact, sans-serif`
       ctx.fillText('CHOPPED', 0, 4)
       ctx.restore()
     }
@@ -189,6 +190,7 @@ export async function recordChopVideo(input: ChopVideoInput, env: ChopVideoEnv =
   const mime = pickChopVideoMime(e.MediaRecorder.isTypeSupported?.bind(e.MediaRecorder))
   const canvas = e.createCanvas()
   if (!mime || !canvas || typeof canvas.captureStream !== 'function') return null
+  await prepareCanvasFonts()
   canvas.width = CHOP_VIDEO_WIDTH
   canvas.height = CHOP_VIDEO_HEIGHT
   const ctx = canvas.getContext('2d')

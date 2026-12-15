@@ -67,14 +67,14 @@ html[data-mode='light'] .mode-readable .af-legal [class*='bg-slate-'] {
 }
 
 .af-legal {
-  --lg-bg: #06070f;
-  --lg-surface: #0d1020;
-  --lg-surface2: #0a0c1a;
+  --lg-bg: #06111e;
+  --lg-surface: #0a1d30;
+  --lg-surface2: #081829;
   --lg-line: rgba(255, 255, 255, 0.09);
-  --lg-text: #eef0fa;
+  --lg-text: #f4f9fc;
   --lg-body: #c3c9e6;
-  --lg-muted: #989fc2;
-  --lg-faint: #7d84a8;
+  --lg-muted: #adc2d8;
+  --lg-faint: #98b0ca;
   --lg-accent: #22d3ee;
   --lg-good: #34d399;
   --lg-warn: #fbbf24;

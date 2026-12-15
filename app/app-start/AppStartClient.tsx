@@ -31,9 +31,9 @@ export function AppStartClient({ text }: { text: string }) {
         alignItems: 'center',
         justifyContent: 'center',
         gap: 16,
-        background: '#020617',
+        background: '#06111e',
         color: '#eef0fa',
-        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontFamily: 'Archivo, system-ui, -apple-system, sans-serif',
       }}
     >
       <AfCrest size={64} />

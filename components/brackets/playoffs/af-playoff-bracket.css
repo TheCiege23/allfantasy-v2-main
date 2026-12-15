@@ -27,12 +27,12 @@
  */
 .af-pb,
 .af-pb-overlay {
-  --pb-bg: #06070f;
-  --pb-surface: #0d1020;
-  --pb-surface2: #0a0c1a;
+  --pb-bg: #06111e;
+  --pb-surface: #0a1d30;
+  --pb-surface2: #081829;
   --pb-line: rgba(255, 255, 255, 0.07);
   --pb-line2: rgba(255, 255, 255, 0.13);
-  --pb-text: #eef0fa;
+  --pb-text: #f4f9fc;
   --pb-text2: #c3c9e6;
   --pb-muted: #8f97bd;
   --pb-faint: #5d648a;

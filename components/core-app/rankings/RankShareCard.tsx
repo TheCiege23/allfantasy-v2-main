@@ -4,8 +4,7 @@ import type { RankCardData } from '@/lib/core-app/rankings'
  * The rank share card — 1200×630, rendered by `next/og` (satori).
  *
  * ⚠ SATORI RULES: every element with more than one child is `display: flex`, no
- * CSS variables, no external fonts. The sibling career card documents why no
- * custom face is loaded.
+ * CSS variables, the same local fonts as the browser preview.
  *
  * ⚠ CONTEXT TRAVELS WITH THE NUMBER. A bare "#2" invites the reader to assume a
  * global ladder, so the card always carries the board, the filters, the
@@ -15,14 +14,14 @@ import type { RankCardData } from '@/lib/core-app/rankings'
 export const RANK_CARD_SIZE = { width: 1200, height: 630 } as const
 
 const C = {
-  bg: '#0b0e2a',
-  panel: '#12163e',
-  line: '#262c6a',
-  text: '#f0f2ff',
-  sub: '#8b93cf',
-  faint: '#5d64a3',
-  accent: '#7c8cff',
-  warm: '#ff8a3d',
+  bg: '#06111e',
+  panel: '#0a1d30',
+  line: '#0c3953',
+  text: '#f4f9fc',
+  sub: '#adc2d8',
+  faint: '#98b0ca',
+  accent: '#65e4fa',
+  warm: '#65e4fa',
   good: '#3ddc97',
 }
 
@@ -34,21 +33,21 @@ function fmt(iso: string | null): string {
 export function RankShareCard({ data }: { data: RankCardData }) {
   const shown = data.components.filter((c) => c.available)
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: C.bg, fontFamily: 'sans-serif' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: C.bg, fontFamily: 'Archivo, sans-serif' }}>
       <div style={{ display: 'flex', height: 8, width: '100%', background: `linear-gradient(90deg, ${C.accent}, ${C.warm})` }} />
       <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, letterSpacing: 2, color: C.warm }}>
+            <div style={{ display: 'flex', fontSize: 24, fontFamily: 'Sedgwick Ave Display', fontWeight: 400, color: C.warm }}>
               {`ALLFANTASY RANKING · ${data.scopeLabel.toUpperCase()}`}
             </div>
-            <div style={{ display: 'flex', fontSize: 46, fontWeight: 900, color: C.text, marginTop: 4 }}>{`@${data.handle}`}</div>
+            <div style={{ display: 'flex', fontSize: 46, fontFamily: 'Anton', fontWeight: 400, color: C.text, marginTop: 4 }}>{`@${data.handle}`}</div>
             <div style={{ display: 'flex', fontSize: 18, color: C.sub, marginTop: 2 }}>
               {`Level ${data.level} ${data.levelName} · ${data.tier} tier`}
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-            <div style={{ display: 'flex', fontSize: 96, fontWeight: 900, color: C.text, lineHeight: 1 }}>
+            <div style={{ display: 'flex', fontSize: 96, fontFamily: 'Anton', fontWeight: 400, color: C.text, lineHeight: 1 }}>
               {data.rank ? `#${data.rank.rank}` : data.metric}
             </div>
             <div style={{ display: 'flex', fontSize: 18, color: C.sub }}>
@@ -60,7 +59,7 @@ export function RankShareCard({ data }: { data: RankCardData }) {
         <div style={{ display: 'flex', gap: 18, marginTop: 30, flex: 1 }}>
           <div style={{ display: 'flex', flexDirection: 'column', width: 280, background: C.panel, border: `1px solid ${C.line}`, borderRadius: 18, padding: '22px 26px' }}>
             <div style={{ display: 'flex', fontSize: 14, fontWeight: 700, color: C.faint, letterSpacing: 1 }}>{data.rank ? data.boardLabel.toUpperCase() : 'AF MANAGER SCORE'}</div>
-            <div style={{ display: 'flex', fontSize: 64, fontWeight: 900, color: C.accent, marginTop: 10 }}>{data.metric}</div>
+            <div style={{ display: 'flex', fontSize: 64, fontFamily: 'JetBrains Mono', fontWeight: 700, color: C.accent, marginTop: 10 }}>{data.metric}</div>
             <div style={{ display: 'flex', fontSize: 16, color: C.sub, marginTop: 6 }}>{data.score == null ? 'Score not measured' : `AF manager score ${data.score.toFixed(1)} / 100`}</div>
             <div style={{ display: 'flex', fontSize: 15, color: C.faint, marginTop: 'auto' }}>{`${data.sample}`}</div>
             <div style={{ display: 'flex', fontSize: 15, color: C.faint, marginTop: 4 }}>{`${data.confidence} confidence · ${data.filtersLabel}`}</div>

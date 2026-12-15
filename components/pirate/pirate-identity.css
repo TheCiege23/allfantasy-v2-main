@@ -14,8 +14,8 @@
 
 .pr{
   --pr-gold:#fbbf24;--pr-gold-ink:#1a1203;--pr-gold-soft:rgba(251,191,36,.12);--pr-gold-line:rgba(251,191,36,.45);
-  --pr-text:var(--text,#eef0fa);--pr-text2:var(--text2,#c3c9e6);--pr-muted:var(--muted,#989fc2);
-  --pr-surface:var(--surface,#0d1020);--pr-surface2:var(--surface2,#0a0c1a);--pr-field:var(--bg,#06070f);
+  --pr-text:var(--text,#f4f9fc);--pr-text2:var(--text2,#c3c9e6);--pr-muted:var(--muted,#adc2d8);
+  --pr-surface:var(--surface,#0a1d30);--pr-surface2:var(--surface2,#081829);--pr-field:var(--bg,#06111e);
   --pr-line:var(--line,rgba(255,255,255,.07));--pr-line2:var(--line2,rgba(255,255,255,.13));
   --pr-accent:var(--accent,#22d3ee);--pr-good:var(--good,#34d399);--pr-warn:var(--warn,#fbbf24);--pr-bad:var(--bad,#fb5b78);
   --pr-on-art:#f8fafc;--pr-gold-on-art:#fbbf24;--pr-scrim:rgba(3,16,30,.86);

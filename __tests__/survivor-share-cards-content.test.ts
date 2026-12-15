@@ -52,7 +52,7 @@ describe('share card content', () => {
     expect(c.stats[2].value).toBe('1,412.6')
   })
 
-  it('steps the Cinzel size down for long names', () => {
+  it('steps the Anton size down for long names', () => {
     expect(headlineFontSize('post', 'Open Team 5 is safe')).toBe(84)
     expect(headlineFontSize('story', 'Open Team 5 is safe')).toBe(100)
     expect(headlineFontSize('link', 'Open Team 5 is safe')).toBe(54)

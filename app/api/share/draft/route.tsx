@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og'
+import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -48,6 +49,7 @@ export async function GET(req: Request) {
   if (!card) return NextResponse.json({ error: 'No report card for this draft yet' }, { status: 404 })
 
   return new ImageResponse(<DraftReportShareCard card={card} />, {
+    ...await shareFontOptions(),
     width: REPORT_CARD_SIZE.width,
     height: REPORT_CARD_SIZE.height,
     headers: { 'Cache-Control': 'private, max-age=300' },

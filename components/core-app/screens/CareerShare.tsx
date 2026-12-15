@@ -1,5 +1,6 @@
 'use client'
 
+import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import Link from 'next/link'
 import { AfCrest } from '@/components/core-app/AfCrest'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -193,7 +194,7 @@ export function CareerShare({
     if (!ctx) throw new Error('Your browser could not create the share card.')
 
     const palettes: Record<CardStyleId, [string, string, string]> = {
-      nocturne: ['#070a18', '#0d1730', '#27d3ea'],
+      nocturne: ['#06111e', '#0c3953', '#65e4fa'],
       mono: ['#090a0d', '#242831', '#f4f7fb'],
       gold: ['#130d05', '#38260c', '#f7c85c'],
     }
@@ -209,14 +210,14 @@ export function CareerShare({
     const titleSize = Math.round(width * (compact ? 0.055 : 0.075))
     const bodySize = Math.round(width * (compact ? 0.025 : 0.037))
     ctx.fillStyle = accent
-    ctx.font = `800 ${Math.round(bodySize * 0.72)}px Arial, sans-serif`
+    ctx.font = `800 ${Math.round(bodySize * 0.72)}px Archivo, sans-serif`
     ctx.fillText('ALLFANTASY LEAGUE WRAPPED', pad, pad)
 
     ctx.fillStyle = '#ffffff'
-    ctx.font = `900 ${titleSize}px Arial, sans-serif`
+    ctx.font = `400 ${titleSize}px Anton, Impact, sans-serif`
     ctx.fillText(league?.name ?? 'Your league', pad, pad + titleSize * 1.3, width - pad * 2)
     ctx.fillStyle = 'rgba(255,255,255,.68)'
-    ctx.font = `700 ${bodySize}px Arial, sans-serif`
+    ctx.font = `700 ${bodySize}px Archivo, sans-serif`
     ctx.fillText(`${wrapped?.season ?? new Date().getFullYear()} · ${edition === 'commissioner' ? 'Commissioner edition' : 'Manager edition'}`, pad, pad + titleSize * 2.05)
 
     const managerMetrics = [
@@ -252,10 +253,10 @@ export function CareerShare({
       ctx.fill()
       ctx.stroke()
       ctx.fillStyle = accent
-      ctx.font = `800 ${Math.round(bodySize * 0.66)}px Arial, sans-serif`
+      ctx.font = `800 ${Math.round(bodySize * 0.66)}px Archivo, sans-serif`
       ctx.fillText(label, x + gap, y + Math.round(boxHeight * 0.3))
       ctx.fillStyle = '#ffffff'
-      ctx.font = `900 ${Math.round(titleSize * 0.72)}px Arial, sans-serif`
+      ctx.font = `400 ${Math.round(titleSize * 0.72)}px Anton, Impact, sans-serif`
       ctx.fillText(value, x + gap, y + Math.round(boxHeight * 0.72), boxWidth - gap * 2)
     })
     ctx.globalAlpha = 1
@@ -266,17 +267,18 @@ export function CareerShare({
         ? `League leader: ${wrapped.commissioner.leader.teamId} · ${wrapped.commissioner.leader.record}`
         : 'Built for every manager in the league.'
     ctx.fillStyle = 'rgba(255,255,255,.82)'
-    ctx.font = `600 ${bodySize}px Arial, sans-serif`
+    ctx.font = `600 ${bodySize}px Archivo, sans-serif`
     ctx.fillText(footer.slice(0, 92), pad, height - pad * 1.45, width - pad * 2)
     ctx.fillStyle = accent
-    ctx.font = `900 ${Math.round(bodySize * 0.8)}px Arial, sans-serif`
+    ctx.font = `900 ${Math.round(bodySize * 0.8)}px Archivo, sans-serif`
     ctx.fillText('allfantasy.ai', pad, height - pad * 0.65)
   }, [aspect, cardStyle, career.games, career.losses, career.wins, edition, league?.name, wrapped])
 
-  const downloadImage = useCallback(() => {
+  const downloadImage = useCallback(async () => {
     try {
       setDownloadError(null)
       setDownloadState('image')
+      await prepareCanvasFonts()
       const canvas = document.createElement('canvas')
       drawDownloadCard(canvas)
       canvas.toBlob((blob) => {
@@ -308,6 +310,7 @@ export function CareerShare({
     try {
       setDownloadError(null)
       setDownloadState('video')
+      await prepareCanvasFonts()
       drawDownloadCard(canvas, 0)
       if (
         typeof MediaRecorder === 'undefined' ||
