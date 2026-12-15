@@ -15,6 +15,8 @@ import { CHIMMY_PRO_TOOL_UPGRADE_HREF, proUpsellLine, readProUpsell, type Chimmy
 import { ManagerRoleBadge } from '@/components/ManagerRoleBadge'
 import { DEFAULT_SPORT, SUPPORTED_SPORTS, normalizeToSupportedSport, type SupportedSport } from '@/lib/sport-scope'
 import { getMockDraftTeamCountOptions } from '@/lib/mock-draft/mockTeamCount'
+import { TournamentTools } from '@/components/app/draft-room/TournamentTools'
+import { TournamentPickStrip } from '@/components/app/draft-room/TournamentPickStrip'
 import { DraftBoardPreview } from '@/components/app/draft-room/DraftBoardPreview'
 import { DraftRoomShell, type MobileDraftTab } from '@/components/app/draft-room/DraftRoomShell'
 import { DraftTopBar } from '@/components/app/draft-room/DraftTopBar'
@@ -2552,7 +2554,7 @@ export default function MockDraftSleeperRoomClient({
       teamCount={draftState.settings.teamCount} rounds={draftState.settings.rounds}
       draftType={draftState.settings.draftType} sport={draftState.settings.sport}
       reversalRound={draftState.settings.draftType === 'snake' ? draftState.settings.reversalRound ?? null : null}
-      currentOverall={draftState.status === 'drafting' ? draftState.currentPick : null}
+      currentOverall={!draftState.auction && draftState.status === 'drafting' ? draftState.currentPick : null}
       slotSalaryByOverall={draftState.settings.draftType === 'auction' ? null : leaguePayload?.leagueFacts?.slotSalaryByOverall ?? null}
       signatureByOverall={signatureByOverall}
     />
@@ -3117,6 +3119,21 @@ export default function MockDraftSleeperRoomClient({
           layout="premium"
           leagueAccent={leagueAccent}
           topBar={topBar}
+          pickStrip={!draftState.auction && status === 'drafting' && (
+            <TournamentPickStrip
+              picks={draftState.picks.slice(-1).map(pick => toPickSnapshot(pick, draftState.settings.teamCount))}
+              turn={{pickLabel: mockPickLabel(draftState.currentPick, draftState.settings.teamCount), displayName: onTheClockTeam?.managerName}}
+              mine={isUserTurn} animate={!roundOneQueue.length}
+            />
+          )}
+          roomTools={expand => (
+            <TournamentTools sport={sport} queued={queuePlayers.length} unread={0} open={tool => {
+              expand()
+              if (tool === 'chimmy') return openChimmy()
+              selectDockTab(tool)
+              setMobileTab(tool)
+            }}/>
+          )}
           managerStrip={null}
           modeBanner={<DraftModeBanner mode="mock" />}
           auctionStrip={auctionPanelProps ? <div data-testid="mock-draft-auction-stage"><AuctionSpotlightPanel {...auctionPanelProps} /></div> : undefined}

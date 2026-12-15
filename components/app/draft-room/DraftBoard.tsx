@@ -1,5 +1,8 @@
 'use client'
 
+import './universal-draft.css'
+import { ManagerPortrait } from './TournamentTools'
+
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { SurvivorTribeBadge, SurvivorTribeMark } from '@/components/league/survivor/SurvivorTribeBadge'
 import { ArrowLeft, ArrowLeftRight, ArrowRight, ChevronLeft, ChevronRight, Gavel, Lock, UserRound } from 'lucide-react'
@@ -589,6 +592,7 @@ function DraftBoardInner({
           ? 'relative flex flex-col overflow-hidden rounded-2xl border border-cyan-400/20 bg-[linear-gradient(165deg,rgba(15,23,42,0.92)_0%,rgba(6,13,26,0.98)_45%,rgba(4,9,17,1)_100%)] shadow-[0_24px_72px_rgba(0,0,0,0.55),0_0_0_1px_rgba(34,211,238,0.06),inset_0_1px_0_rgba(255,255,255,0.06)]'
           : 'relative flex flex-col overflow-hidden rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#070f22] via-[#060d1e] to-[#050a14] shadow-[0_20px_60px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.04)]'
       }
+      data-draft-view="option-a" data-draft-format={draftType}
       data-testid="draft-board"
     >
       <div
@@ -769,6 +773,9 @@ function DraftBoardInner({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="min-w-0 truncate text-sm font-semibold text-white">
+                      <span className="mr-1 inline-flex h-6 w-6 overflow-hidden rounded-full align-middle">
+                        <ManagerPortrait name={column.displayName || 'Open seat'} url={teamMetaByRoster?.[column.rosterId]?.avatarUrl}/>
+                      </span>
                       {column.displayName}
                       {currentUserRosterId && column.rosterId === currentUserRosterId ? <span className="ml-1 text-[11px] font-bold uppercase text-cyan-300">You</span> : null}
                     </p>
@@ -904,6 +911,7 @@ function DraftBoardInner({
                 return (
                 <div
                   key={entry.rosterId}
+                  data-turn={currentOwnerSlot === entry.slot}
                   data-testid={`draft-board-team-header-slot-${entry.slot}`}
                   title={[headerName, entry.tribe ? `${entry.tribe.name} tribe` : null, meta?.aiArchetypeLabel ?? null].filter(Boolean).join(' · ')}
                   className={`group relative flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 transition duration-150 ${
