@@ -137,10 +137,12 @@ export async function publishSleeperCoverage(
   // Update only these keys. An overlapping sync may have changed unrelated settings.
   const rosters = verified ? { state: snapshots ? 'full' : 'missing', count: snapshots } : { state: 'partial' }
   const history = verified ? { state: 'full', count: trades } : { state: 'partial' }
+  const prior = verified ? { state: 'full', count: archive.size - 1 } : { state: 'partial' }
   await prisma.$executeRaw`
-    UPDATE "leagues" SET settings = jsonb_set(jsonb_set(settings,
+    UPDATE "leagues" SET settings = jsonb_set(jsonb_set(jsonb_set(settings,
       '{import_coverage,historicalRosterSnapshots}', ${JSON.stringify(rosters)}::jsonb, true),
-      '{import_coverage,tradeHistory}', ${JSON.stringify(history)}::jsonb, true)
+      '{import_coverage,tradeHistory}', ${JSON.stringify(history)}::jsonb, true),
+      '{import_coverage,previousSeasons}', ${JSON.stringify(prior)}::jsonb, true)
     WHERE id = ${leagueId} AND platform = 'sleeper' AND jsonb_typeof(settings->'import_coverage') = 'object'
   `
   return verified

@@ -29,6 +29,17 @@ describe('Sleeper weekly history', () => {
     expect(result.snapshots[0].starters.map(p => p.id)).toEqual(['b'])
   })
 
+  it('does not invent a weekly lineup for an empty playoff bye', () => {
+    const bye = { ...team(1, 0, 0), players: [], starters: [] }
+    const result = buildWeeklyArchive(league, [
+      { week: 1, matchups: [team(1, 11), team(2, 9)] },
+      { week: 2, matchups: [bye, team(2, 4, 0)] },
+    ])
+    expect(result.issues).toEqual([])
+    expect(result.snapshots).toHaveLength(3)
+    expect(result.games.find(g => g.week === 2 && g.rosterId === '1')?.win).toBe(0)
+  })
+
   it('leaves missing weeks, lineups and incomplete rosters retryable', () => {
     expect(buildWeeklyArchive(league, []).issues).toContain('missing week 1')
     expect(buildWeeklyArchive(league, [{ week: 1, matchups: [team(1, 10)] }]).games).toEqual([])
@@ -59,6 +70,6 @@ describe('Sleeper weekly history', () => {
     expect(await publishSleeperCoverage('internal', archive, true)).toBe(false)
     expect(await publishSleeperCoverage('internal', archive, true)).toBe(true)
     expect(execute).toHaveBeenLastCalledWith(expect.anything(), JSON.stringify({ state: 'full', count: 28 }),
-      JSON.stringify({ state: 'full', count: 3 }), 'internal')
+      JSON.stringify({ state: 'full', count: 3 }), JSON.stringify({ state: 'full', count: 0 }), 'internal')
   })
 })
