@@ -21,6 +21,7 @@ import AIWaiverRecommendationsPanel from '@/components/waivers/AIWaiverRecommend
 import type { WaiversData } from '@/lib/core-app/waivers'
 import type { SectionState } from '@/lib/core-app/leagueHome'
 import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { platformLabel, verifiedHandoff } from '@/lib/core-app/platformLinks'
 import { WaiverCompetitiveEdge, type WaiverEdgeState } from '@/components/core-app/screens/WaiverCompetitiveEdge'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -152,7 +153,7 @@ export function Waivers({ data, comparison, edge = null, edgeAccess = null }: Wa
           : guide.headNone
         : guide.headPending(data.league.name)
   /** A league AllFantasy runs takes its claims (and its free-agent board) here; any other is only read. */
-  const claimsHere = data.league.platform !== 'manual' && platformLabel(data.league.platform) === 'AllFantasy'
+  const claimsHere = isNativePlatform(data.league.platform)
   const providerClaim = verifiedHandoff(
     { id: data.league.id, platform: data.league.platform, platformLeagueId: data.league.platformLeagueId ?? null, name: data.league.name },
     'waivers',
@@ -218,7 +219,7 @@ export function Waivers({ data, comparison, edge = null, edgeAccess = null }: Wa
         <Link className="af-btn af-wv-browse" href={claimsHere ? `/waiver-wire?leagueId=${encodeURIComponent(data.league.id)}` : "#af-wv-available"}>
           {copy(claimsHere ? 'Browse every available player' : 'See suggested pickups')}
         </Link>
-        {providerClaim ? <a className="af-btn" href={providerClaim.href} target="_blank" rel="noopener noreferrer">{m.claimOn(providerClaim.platformLabel)} ↗</a> : null}
+        {providerClaim ? <a className="af-btn" href={providerClaim.href} target="_blank" rel="noopener noreferrer">{m.claimOn(platformLabel(data.league.platform))} ↗</a> : null}
       </div>
       <div className="af-wv-layout">
         <div className="af-wv-area-tiles">

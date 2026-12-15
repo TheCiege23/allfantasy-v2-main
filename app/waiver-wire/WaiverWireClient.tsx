@@ -229,7 +229,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
       {/* Header */}
       <div className="sticky top-0 z-10 border-b border-white/5 bg-[#0a0a0a]/95 px-4 py-4 backdrop-blur-sm">
         <div className="mx-auto max-w-7xl">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h1 className="text-2xl font-bold">Waiver Wire</h1>
               <p className="text-sm text-white/50">
@@ -265,7 +265,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
         )}
 
         {/* Tabs */}
-        <div className="mb-6 flex gap-2 border-b border-white/5">
+        <div className="mb-6 grid grid-cols-2 gap-1 border-b sm:flex sm:flex-wrap sm:gap-2 border-white/5">
           {[
             { id: "available", label: "Available Players" },
             { id: "myClaims", label: "My Claims" },
@@ -277,7 +277,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
               // "AI Recommendations" only says "Coming soon" — a placeholder, not in the iOS app (2.1).
               data-hide-in-ios-app={tab.id === "recommendations" ? "" : undefined}
               onClick={() => setActiveTab(tab.id as TabType)}
-              className={`px-4 py-2 text-sm transition ${
+              className={`min-h-11 min-w-0 break-words px-2 py-2 text-sm transition sm:px-4 ${
                 activeTab === tab.id
                   ? "border-b-2 border-cyan-500 text-white"
                   : "text-white/40 hover:text-white/60"
@@ -331,7 +331,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
 
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Main Content */}
-          <div className="lg:col-span-2">
+          <div className="min-w-0 lg:col-span-2">
             {/* Available Players */}
             {activeTab === "available" && (
               <div className="rounded-lg border border-white/10 bg-white/5">
@@ -340,7 +340,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                     <div className="col-span-5">Player</div>
                     <div className="col-span-3">Pos • Team</div>
                     <div className="col-span-2 text-right">Pts</div>
-                    <div className="col-span-2 text-right">Action</div>
+                    <div className="col-span-2 text-right">Bid</div>
                   </div>
                 </div>
                 <div className="max-h-[600px] overflow-y-auto">
@@ -358,7 +358,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                         onClick={() => setSelectedPlayer(player)}
                       >
                         <div className="grid w-full grid-cols-12 items-center gap-2">
-                          <div className="col-span-5 flex items-center gap-3">
+                          <div className="col-span-5 flex min-w-0 flex-wrap items-center gap-1 [overflow-wrap:anywhere] sm:gap-3">
                             {player.imageUrl ? (
                               <img
                                 src={player.imageUrl}
@@ -380,7 +380,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                               </span>
                             )}
                           </div>
-                          <div className="col-span-3 text-sm text-white/60">
+                          <div className="col-span-3 break-words text-sm text-white/60">
                             {player.position} • {player.team || "FA"}
                           </div>
                           <div className="col-span-2 text-right text-sm text-white/60">
@@ -392,7 +392,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                                 e.stopPropagation()
                                 setSelectedPlayer(player)
                               }}
-                              className="rounded border border-white/10 px-3 py-1 text-xs text-cyan-400 transition hover:bg-white/10"
+                              className="rounded border border-white/10 min-h-11 min-w-11 px-1 py-1 text-xs text-cyan-400 sm:px-3 transition hover:bg-white/10"
                             >
                               Bid
                             </button>
@@ -456,7 +456,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
           </div>
 
           {/* Bid Panel */}
-          <div className="lg:col-span-1">
+          <div className={selectedPlayer && preselectPlayerId === selectedPlayer.id && activeTab === "available" ? "order-first min-w-0 lg:order-none" : "min-w-0"}>
             <div className="sticky top-24 rounded-lg border border-white/10 bg-white/5 p-4">
               <h2 className="mb-4 text-sm font-medium uppercase tracking-wider text-white/50">
                 {selectedPlayer ? "Place Bid" : "Select a Player"}
