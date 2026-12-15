@@ -1,0 +1,238 @@
+/* Shared product styling from the homepage (home-tour.css). Keep scoreboards,
+   player data, buttons and the wordmark out of the display typefaces. */
+:root {
+  --field-lines: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%201100%20700%22%20fill%3D%22none%22%3E%3Cg%20stroke%3D%22%236dccff%22%20opacity%3D%22.13%22%20transform%3D%22translate(0%2030)%20rotate(-17%20680%20400)%22%3E%3Cpath%20d%3D%22M-200%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M-97%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M6%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M109%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M212%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M315%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M418%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M521%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M624%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M727%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M830%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M933%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M1036%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M1139%20-220v1250%22%2F%3E%3Cpath%20d%3D%22M1242%20-220v1250%22%2F%3E%3Cpath%20stroke-dasharray%3D%222%2018.6%22%20stroke-width%3D%2215%22%20d%3D%22M-200%20178H1400M-200%20570H1400%22%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%22M90%20675%20Q350%20635%20473%20480%20T880%20107L965%2074%22%20stroke%3D%22%2358d9fc%22%20stroke-dasharray%3D%225%2012%22%20stroke-width%3D%222%22%20opacity%3D%22.32%22%2F%3E%3Cpath%20d%3D%22M941%2064l24%2010-12%2024%22%20stroke%3D%22%2358d9fc%22%20opacity%3D%22.65%22%20stroke-width%3D%223%22%2F%3E%3Ccircle%20cx%3D%22473%22%20cy%3D%22480%22%20r%3D%2211%22%20stroke%3D%22%2381e5ff%22%20stroke-width%3D%223%22%20opacity%3D%22.5%22%2F%3E%3Cpath%20stroke%3D%22%237edffc%22%20stroke-width%3D%223%22%20opacity%3D%22.5%22%20d%3D%22M875%20618l20%2020m0-20-20%2020M381%20368l20%2020m0-20-20%2020%22%2F%3E%3C%2Fsvg%3E');
+  --field-body: Archivo, system-ui, sans-serif;
+  --field-display: Anton, Impact, Archivo, sans-serif;
+  --field-script: 'Sedgwick Ave Display', Archivo, sans-serif;
+  --field-night: #06111e;
+  --field-panel: #0b2034;
+  --field-raised: #122b41;
+  --field-edge: #28445c;
+  --field-edge-strong: #35546c;
+  --field-white: #f4f9fc;
+  --field-copy: #c9d9ea;
+  --field-muted: #adc2d8;
+  --field-ice: #65e4fa;
+  --field-action: #53e2fc;
+  --field-emphasis: #64e6ff;
+  --field-ink: #031427;
+  --field-glow: radial-gradient(ellipse 64% 670px at 79% 340px, #0c3953, transparent 70%);
+}
+
+html body, html body .font-sans, html body .af-core {
+  font-family: var(--field-body);
+}
+
+html:root[data-mode='dark'], html:root[data-mode='af'] {
+  --bg: var(--field-night);
+  --panel: var(--field-panel);
+  --panel2: var(--field-raised);
+  --panel-2: var(--field-raised);
+  --border: var(--field-edge);
+  --border-2: var(--field-edge-strong);
+  --text: var(--field-white);
+  --muted: var(--field-muted);
+  --accent: var(--field-action);
+  --accent-ink: var(--field-ink);
+}
+
+/* Core screens often nest inside another .af-core. Set the palette on
+   each scope so opening a player sheet doesn't restore the old colors. */
+html:not([data-mode='light']) body .af-core:not(.af-field),
+html:not([data-mode='light']) body .af-wire {
+  --bg: var(--field-night);
+  --rail: var(--field-night);
+  --surface: var(--field-panel);
+  --surface2: var(--field-raised);
+  --line: var(--field-edge);
+  --line2: var(--field-edge-strong);
+  --text: var(--field-white);
+  --text2: var(--field-copy);
+  --muted: var(--field-muted);
+  --faint: #9bb5cb;
+  --accent: var(--field-action);
+  --accent-ink: var(--field-ink);
+  --accent-soft: rgb(83 226 252 / 12%);
+  --accent-line: rgb(101 228 250 / 39%);
+  --hero: var(--field-glow);
+}
+html[data-mode='light'] body {
+  --field-emphasis: #096785;
+}
+html[data-mode='light'] .af-core:not(.af-field) {
+  --bg: #f1f7fc;
+  --surface: #fff;
+  --surface2: #e6f2fb;
+  --rail: #f6fbff;
+  --line: #cedfeb;
+  --line2: #a7c4d8;
+  --text: #061d31;
+  --text2: #26435b;
+  --accent: #086583;
+  --accent-ink: #fff;
+}
+
+/* Match the two levels of landing page typography without increasing
+   the height of data rows or squeezing the actions next to a heading. */
+html body :is(main h1, .af-core h1, .af-core .af-hg-title, .af-core .af-pg-title, .af-core .af-hello,
+  .af-core .af-pf-home-title, .af-core .af-pf-name, .af-core .af-pf-cmp-name,
+  .af-core .af-lho-title, .af-core .af-tc-create-title, .af-wire h1, .af-wire h2):where(:not(.af-field *, .af-num, .af-label)) {
+  font-family: var(--field-display);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0;
+  line-height: 1.14;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+html body :is(h1,.af-pg-title) :is(button,input,select) {
+  font-family: var(--field-body);
+  text-transform: none;
+}
+html body .af-core.af-shell .af-hello {
+  font-size: clamp(28px, 3.3vw, 44px);
+  line-height: 1.22;
+}
+html body .af-core.af-shell .af-hello bdi,
+html body .af-core:not(.af-field) .af-pg-title em {
+  font: 400 1.14em/1.13 var(--field-script);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--field-emphasis);
+}
+html body .af-core .af-pg-head .af-pg-eyebrow {
+  font: 650 13px/1.45 var(--field-body);
+  text-transform: none;
+  letter-spacing: .018em;
+  color: var(--field-emphasis);
+}
+.af-core .af-pg-eyebrow:not(:empty)::before {
+  content: '';
+  display: inline-block;
+  width: 22px;
+  height: 2px;
+  background: currentColor;
+  margin-inline-end: 10px;
+  vertical-align: middle;
+}
+.af-core.af-shell .af-btn, .af-core.af-league-workspace .af-btn,
+.af-core .af-from-pair .af-from-pair-go, .af-core .af-pair-move .af-pair-go {
+  font-family: var(--field-body);
+  border-radius: 12px;
+}
+.af-core.af-shell .af-card, .af-core.af-league-workspace .af-card,
+.af-core.af-shell .af-from-pair {
+  border-radius: 18px;
+  border-color: var(--line);
+}
+.af-core .af-focus-switch button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+html body :is(.af-shell,.af-league-workspace,.af-wire) :is(a,button,input,select,summary):focus-visible {
+  outline: 3px solid var(--field-emphasis);
+  outline-offset: 3px;
+}
+
+/* The standalone claim page sits outside the Core shell. */
+html body .af-wire {
+  color-scheme: dark;
+  color: var(--field-white);
+  background: var(--field-glow) no-repeat, var(--field-night);
+  --field-emphasis: var(--field-ice);
+}
+.af-wire .af-wire-bar {
+  background: rgb(6 17 30 / 95%);
+  border-color: var(--field-edge);
+}
+.af-wire :is(button,input,select,label) {
+  font-family: var(--field-body);
+}
+.af-wire :is(.text-white\/30,.text-white\/40,.text-white\/50,.text-white\/60) {
+  color: var(--field-muted);
+}
+.af-wire :is(.border-white\/10,.border-white\/5) { border-color: var(--field-edge); }
+.af-wire :is(.bg-white\/5,.bg-black\/50) { background-color: var(--field-panel); }
+.af-wire .rounded-lg { border-radius: 12px; }
+.af-wire .af-wire-panel {
+  border-radius: 18px;
+  background: linear-gradient(150deg, #123653, #0a172f);
+  border-color: var(--field-edge-strong);
+}
+.af-wire .af-wire-panel h2 {
+  font-size: 22px;
+  color: var(--field-white);
+}
+.af-wire .af-wire-submit {
+  min-height: 44px;
+  background: var(--field-action);
+  color: var(--field-ink);
+  font-weight: 800;
+}
+.af-wire .af-wire-submit:hover:not(:disabled) { background: #89edff; }
+.af-wire .af-wire-tabs button {
+  border-radius: 12px;
+  color: var(--field-copy);
+  font-weight: 600;
+}
+.af-wire .af-wire-tabs button[aria-pressed=true] {
+  color: var(--field-ink);
+  background: var(--field-action);
+  border-color: transparent;
+}
+
+/* Keep the pitch behind the heading, away from long lists and tables. */
+html:not([data-mode='light']) .af-core.af-shell .af-content,
+html:not([data-mode='light']) .af-core.af-league-workspace [data-testid='league-command-center-surface'] {
+  background-image: linear-gradient(180deg, rgb(6 17 30 / 30%), var(--bg)), var(--field-lines), radial-gradient(ellipse 82% 340px at 80% 0, #0c3953, transparent 84%);
+  background-position: right top;
+  background-repeat: no-repeat;
+  background-size: 100% 440px, min(680px, 90%) auto, 100% 440px;
+}
+html body .af-core.af-shell :is(.af-pg-head .af-pg-title, .af-mtg-head .af-hg-title, .af-mug-head .af-hg-title) {
+  font: 400 clamp(26px, 2.8vw, 38px)/1.16 var(--field-display);
+  letter-spacing: 0;
+}
+html body .af-core.af-shell .af-pf-cmp-head .af-pf-cmp-name {
+  font-size: clamp(17px, 1.65vw, 24px);
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+.af-core.af-shell .af-pf-cmp-head {
+  background: linear-gradient(145deg, var(--surface2), var(--surface));
+}
+@media (min-width: 960px) {
+  .af-core.af-shell .af-pf-rail {
+    border: 1px solid var(--line);
+    border-radius: 18px;
+  }
+}
+
+/* Keep league-specific badge colors while matching the shared page surfaces. */
+html:not([data-mode='light']) body [data-league-skin] {
+  --lsk-bg: var(--field-night);
+  --lsk-surface: var(--field-panel);
+  --lsk-surface2: var(--field-raised);
+  --lsk-line: var(--field-edge);
+  --lsk-text: var(--field-white);
+  --lsk-text2: var(--field-copy);
+  --lsk-muted: var(--field-muted);
+  --lsk-heading: var(--field-white);
+}
+html:not([data-mode='light']) body [data-league-skin] .af-core.af-league-workspace {
+  --accent: var(--field-action);
+  --accent-ink: var(--field-ink);
+  --accent-soft: rgb(83 226 252 / 12%);
+  --accent-line: rgb(101 228 250 / 39%);
+}
+body [data-league-skin] .af-lsk-hero-title {
+  font-family: var(--field-display);
+  font-weight: 400;
+  line-height: 1.14;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+.af-shell .af-content :is(.af-core.af-directory, .af-core.af-pf, .af-core.af-triage) {
+  background-color: transparent;
+}
