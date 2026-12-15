@@ -461,13 +461,34 @@ export function Standings({
           own — lowercase, beside a dash — it read as a fault. When the board is only waiting for a
           scored week, say that it will fill in, and when.
         */}
-        <EmptyState
+        {data.sleeperRecords?.length ? (
+          <section className="af-st-history" data-testid="standings-imported">
+            <h2 className="af-label af-st-history-title">{m.importedRecords} · {data.sleeperRecords[0].season}</h2>
+            <p className="af-st-history-note">{m.importedNote}</p>
+            <div className="af-st-history-scroll" role="region" aria-label={m.importedRecords} tabIndex={0}>
+              <table className="af-st-history-table">
+                <thead><tr>
+                  <th scope="col">{copy('Team')}</th>
+                  <th scope="col">{copy('Record')}</th>
+                  <th scope="col">PF</th>
+                </tr></thead>
+                <tbody>{data.sleeperRecords.map(t => (
+                  <tr key={t.teamKey} data-you={t.isYou ? 'true' : undefined}>
+                    <th scope="row">{t.name ?? t.teamKey}</th>
+                    <td className="af-num">{t.wins}-{t.losses}{t.ties > 0 ? '-' + t.ties : ''}</td>
+                    <td className="af-num">{t.pointsFor}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </section>
+        ) : <EmptyState
           testId="standings-empty"
           mark="—"
           title={m.emptyTitle}
           body={copy(data.reason)}
           hint={standingsWaitForScores(data.reason) ? m.emptyHintScores : null}
-        />
+        />}
         {/* An offseason dynasty league is exactly when its history matters most. */}
         {dynasty ? <DynastyStandingsHistory history={dynasty} /> : null}
         {/* The live board cannot be drawn, but the imported seasons still can. */}

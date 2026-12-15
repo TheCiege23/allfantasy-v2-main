@@ -81,6 +81,8 @@ export const standingsScreenMessages = defineMessages({
     barsWeekPrefix: 'W',
     barsCaption: (best: number, now: number, ordinal: (n: number) => string) =>
       `Taller bar = better rank. Best ${ordinal(best)} · now ${ordinal(now)}. Positions only move on final results, never estimated between weeks.`,
+    importedRecords: 'Sleeper records',
+    importedNote: 'Season totals from Sleeper, sorted by wins and points scored. Weekly breakdowns are unavailable.',
     emptyTitle: 'No standings to show yet',
     emptyHintScores: 'The table fills in here once the first week of the season has been scored.',
   },
@@ -126,6 +128,8 @@ export const standingsScreenMessages = defineMessages({
     barsWeekPrefix: 'S',
     barsCaption: (best, now) =>
       `Una barra más alta indica mejor posición. Mejor: ${best}; ahora: ${now}. Las posiciones solo cambian con resultados finales.`,
+    importedRecords: 'Resultados de Sleeper',
+    importedNote: 'Totales de temporada de Sleeper, ordenados por victorias y puntos a favor. No hay datos semanales.',
     emptyTitle: 'Todavía no hay clasificación',
     emptyHintScores: 'La tabla aparecerá aquí en cuanto se puntúe la primera semana de la temporada.',
   },

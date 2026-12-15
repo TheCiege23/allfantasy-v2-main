@@ -263,8 +263,8 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
         warnings.push({
           code: 'roster_size_mismatch',
           severity: 'warning',
-          title: `${t.teamName || t.ownerName || 'A team'} has ${active} players; the league allows ${expected}`,
-          detail: 'AF imports every player, but this team will be over the roster limit and must drop players before it can make moves.',
+          title: `${t.teamName || t.ownerName || 'A team'} has ${active} active players; the league allows ${expected}`,
+          detail: 'IR and taxi players are excluded from this limit. All players are included in the copy. Check the roster settings before making moves.',
           teamId: t.teamId,
           count: active - expected,
         })
@@ -278,7 +278,7 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
         code: 'roster_size_mismatch',
         severity: 'info',
         title: `${pluralize(short.length, 'team has', 'teams have')} open roster spots`,
-        detail: `${short.slice(0, 4).join(', ')}${short.length > 4 ? ` and ${short.length - 4} more` : ''} ${short.length === 1 ? 'has' : 'have'} fewer than ${expected} players. That is normal after drops; it only matters if a roster should be full.`,
+        detail: `${short.slice(0, 4).join(', ')}${short.length > 4 ? ` and ${short.length - 4} more` : ''} ${short.length === 1 ? 'has' : 'have'} fewer than ${expected} active players, excluding IR and taxi slots. That is normal after drops; it only matters if a roster should be full.`,
         count: short.length,
       })
     }

@@ -144,7 +144,7 @@ describe('Phase 4 — the promise is one sentence, on the first screen', () => {
     expect(screen.getByRole('heading', { name: 'Where do you play?' })).toBeTruthy()
     expect(
       screen.getByText(
-        /We copy your league in, read-only\. Nothing on your platform changes, and we never ask for your password\./,
+        /Your original league stays exactly as it is\. AllFantasy saves a read-only copy and never asks for your platform password\./,
       ),
     ).toBeTruthy()
     expect(screen.queryByText(/^Read-only$/i)).toBeNull()
@@ -172,7 +172,7 @@ describe('Phase 4 — the promise is one sentence, on the first screen', () => {
     render(<ImportV4 />)
     expect(document.querySelector('.af-im-field-row input')).toBeNull()
     fireEvent.click(pill(/^Sleeper/))
-    expect(screen.getByRole('heading', { name: 'Your Sleeper username' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Find your leagues' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Find my leagues/ })).toBeTruthy()
     // The how-to is behind a closed door.
     const door = screen.getByTestId('import-where-door') as HTMLDetailsElement
@@ -380,3 +380,4 @@ describe('the Yahoo pause notice', () => {
     expect(screen.queryByText(YAHOO_PAUSED)).toBeNull()
   })
 })
+
