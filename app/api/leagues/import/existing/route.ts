@@ -33,9 +33,10 @@ export async function GET(request: Request) {
     // Match the shell's sync permissions by native league ID. Never offer the
     // fallback that creates a league from a platform ID or a historical snapshot.
     const manage = request?.url && new URL(request.url).searchParams.get('manage') === '1'
+    const summary = request?.url && new URL(request.url).searchParams.get('summary') === '1'
     const [candidates, paused, rows] = await Promise.all([
       manage ? collectResyncCandidates(userId).catch(() => null) : null,
-      manage ? getPausedSyncKeys(userId).catch(() => null) : null,
+      manage || summary ? getPausedSyncKeys(userId).catch(() => null) : null,
       prisma.league.findMany({
         where: {
           platform: { in: IMPORT_PROVIDER_UI_OPTIONS.map((p) => p.provider) },
@@ -77,6 +78,7 @@ export async function GET(request: Request) {
       (next, held) => next.mine && !held.mine,
     )
     return NextResponse.json({ leagues: leagues.map(({ mine: _mine, ...league }) => league),
+      ...(summary ? { pausedKnown: paused !== null } : {}),
       syncAvailable: candidates !== null && paused !== null, }, { headers })
   } catch {
     return NextResponse.json({ error: 'Import history unavailable' }, { status: 503, headers })

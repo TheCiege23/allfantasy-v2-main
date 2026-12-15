@@ -32,20 +32,22 @@ export function splitDiscovered<T extends { sourceId: string; season?: string | 
 export function useImportHistory() {
   const [history, setHistory] = useState<Existing[] | null | undefined>()
   const [canSync, setCanSync] = useState<boolean | undefined>()
+  const [pausedKnown, setPausedKnown] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const request = useRef<Promise<Existing[] | null> | null>(null)
   const read = useCallback((refresh = false, manage = false) => {
     if (request.current && !refresh) return request.current
     setRefreshing(true)
-    let available = false
+    let available = false, pauseData = false
     const pending = (async (): Promise<Existing[] | null> => {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), manage ? 15000 : 6000)
       try {
-        const res = await fetch('/api/leagues/import/existing' + (manage ? '?manage=1' : ''), { cache: 'no-store', signal: controller.signal })
+        const res = await fetch('/api/leagues/import/existing' + (manage ? '?manage=1' : '?summary=1'), { cache: 'no-store', signal: controller.signal })
         if (!res.ok) return null
         const body = await res.json()
         available = body?.syncAvailable === true
+        pauseData = manage ? available : body?.pausedKnown === true
         return Array.isArray(body?.leagues) ? body.leagues : null
       } catch {
         return null
@@ -59,10 +61,11 @@ export function useImportHistory() {
       if (!rows) request.current = null
       setRefreshing(false)
       setCanSync(manage ? available : undefined)
+      setPausedKnown(pauseData)
       setHistory(rows)
     })
     return pending
   }, [])
   useEffect(() => { void read() }, [read])
-  return { history, read, canSync, refreshing }
+  return { history, pausedKnown, read, canSync, refreshing }
 }

@@ -47,7 +47,7 @@ export function BulkImportProgress({ leagues, status, platform, spanish: es, bac
   const imported = finished.filter(l => status[l.sourceId] === 'done').length
   const existing = finished.filter(l => status[l.sourceId] === 'exists').length
   const issues = processed - imported - existing
-  const percent = Math.floor(processed * 100 / leagues.length)
+  const percent = leagues.length ? Math.floor(processed * 100 / leagues.length) : 0
   const waiting = backingOff || !active && status[finished[0]?.sourceId] === 'provider-unavailable'
   const labels: Record<BulkStatus, string> = {
     done: importCopy(es).imported,
@@ -74,9 +74,9 @@ export function BulkImportProgress({ leagues, status, platform, spanish: es, bac
       </header>
       <div className="af-receipt-box">
         <div className="af-batch-meter">
-          <div><strong>{count}</strong><b>{percent}%</b></div>
+          <div><strong>{count}</strong><b aria-hidden className="af-im-dial" style={{ background: `conic-gradient(#51e4bb ${percent}%, #314360 0)` }}><span>{percent}%</span></b></div>
           <div className="af-receipt-track" role="progressbar" aria-label={importCopy(es).progress}
-            aria-valuenow={processed} aria-valuemin={0} aria-valuemax={leagues.length} aria-valuetext={count}>
+            aria-valuenow={processed} aria-valuemin={0} aria-valuemax={leagues.length} aria-valuetext={count + ' · ' + percent + '%'}>
             <span style={{ width: percent + '%' }} />
           </div>
           <dl>
