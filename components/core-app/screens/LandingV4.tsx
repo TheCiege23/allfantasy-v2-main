@@ -51,9 +51,9 @@ const GUEST_CHECK_SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCE
 
 // Hrefs are language-independent; the descriptions come from the copy module.
 const NETWORK_HREFS: Record<string, string> = {
-  Gooby: 'https://gogooby.com',
-  'Cafe Con Chimmy': 'https://cafeconchimmy.com',
-  'Parent Playbook': 'https://playbook.chimaura.com',
+  Gooby: 'https://www.gogooby.com',
+  'Cafe Con Chimmy': 'https://www.cafeconchimmy.com',
+  'Parent Playbook': 'https://playbookbp.com',
   PetPass: 'https://petpass.chimaura.com',
   SideQuest: 'https://sidequest.chimaura.com',
 }

@@ -20,6 +20,11 @@ describe('landing: try before you sign up', () => {
     const doc = page(lang)
     expect(doc.querySelector('#demo a[href="/demo"]')).not.toBeNull()
     expect(doc.querySelector('#pricing a[href="/pricing"]')).not.toBeNull()
+    expect(doc.querySelector('a[href="https://www.cafeconchimmy.com"]')).not.toBeNull()
+    expect(doc.querySelector('a[href="https://playbookbp.com"]')).not.toBeNull()
+    expect(doc.querySelector('a[href*="storyvault"]')).toBeNull()
+    expect(doc.querySelector('a[href="/login?callbackUrl=%2Fcore%2Fplayers"]')).not.toBeNull()
+    expect(doc.querySelector('a[href="/login?callbackUrl=%2Fcore"]')).not.toBeNull()
     for (const link of doc.querySelectorAll('a[href^="#"]')) {
       expect(doc.getElementById(link.getAttribute('href')!.slice(1))).not.toBeNull()
     }
