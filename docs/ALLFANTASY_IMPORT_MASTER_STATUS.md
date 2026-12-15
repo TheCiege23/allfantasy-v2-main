@@ -183,6 +183,12 @@ Expired batch reads and submissions now offer sign-in. Only a valid existing rec
 
 Hosted login, the notification bell, cross-account isolation through the browser, and a linked Fantrax import remain open. Chrome could not resolve the staging hostname from the test workspace. Use the staging test accounts in a network-connected QA environment and check the login redirect back to an owned receipt and the missing-receipt state for an outsider.
 
+### Repeatable browser check
+
+Run `node scripts/verify-import-staging.mjs` from the QA checkout after deploying the session fix. Use Node 22+ and Playwright Chromium, or set `QA_USE_CHROME=1` for installed Chrome. Keep the existing ignored test credentials local. The script is restricted to the import staging URL. It uses accounts A and C and a fixed test batch UUID. It may enqueue one Fantrax request for the unlinked test account, expects an authorization prompt, and never accepts it. Opening the test receipt dismisses it from the default queue view.
+
+The checks cover guest denial, a desktop login, owner receipt recovery, an outsider opening the same URL, a fresh mobile login, and a simulated 401 while viewing the receipt. The local Chrome fixture passed these assertions with simulated HTTP responses. The hosted attempt stopped at DNS resolution before any sign-in. No hosted success is claimed. A linked Fantrax import and notification bell click still require separate tests.
+
 ## Remaining phases
 
 2. Browser authentication, provider linking, Fantrax team selection and notification journeys.
