@@ -3,6 +3,7 @@
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { importCopy, isSpanish, resultCount, unconfirmedImport } from '@/lib/i18n/importMessages'
 
+import Image from 'next/image'
 import Link from 'next/link'
 import { ImportTabs, ManageImports } from '@/components/core-app/import/ManageImports'
 import { splitDiscovered, useImportHistory } from '@/components/core-app/import/useImportHistory'
@@ -726,6 +727,9 @@ const importMessages = defineMessages({
     checkLeague: 'Check my league',
     skip: 'Skip for now',
     where: 'Where do you play?',
+    importedCount: 'Imported leagues',
+    freshCount: 'Up to date',
+    viewSync: 'View sync status',
     journey: 'League import',
     done: 'Done',
     onlyNew: (n: number): string => n + (n === 1 ? ' league to import' : ' leagues to import'),
@@ -792,6 +796,9 @@ const importMessages = defineMessages({
     checkLeague: 'Comprobar mi liga',
     skip: 'Omitir por ahora',
     where: '¿Dónde juegas?',
+    importedCount: 'Ligas importadas',
+    freshCount: 'Al día',
+    viewSync: 'Ver sincronización',
     journey: 'Importar liga',
     done: 'Listo',
     onlyNew: (n: number): string => n + (n === 1 ? ' liga para importar' : ' ligas para importar'),
@@ -2123,6 +2130,8 @@ export function ImportV4({
     !bulkRunning &&
     bulkCounts.needsAttestation + bulkCounts.failed === 0 &&
     bulkCounts.done + bulkCounts.exists > 0
+  const lastSpace = copy.where.lastIndexOf(' ') + 1
+  const freshCount = history?.filter(row => !row.paused && row.freshness?.state === 'fresh').length ?? 0
   const es = isSpanish(language)
   const liveBatch = bulkRunning && !bulkDone
   const resultsVisible = bulkDone && phase.k === 'idle' && !verifyGate
@@ -2552,10 +2561,10 @@ export function ImportV4({
         <header className="af-im-head af-im-ask">
           <div className="af-im-intro">
             <span className="af-im-kicker">{copy.journey}</span>
-            <h1 className="af-im-title">{copy.where}</h1>
+            <h1 className="af-im-title" aria-label={copy.where}>{copy.where.slice(0, lastSpace)}<span className="af-flourish">{copy.where.slice(lastSpace)}</span></h1>
             <p className="af-im-sub">{copy.intro}</p>
           </div>
-          <div className="af-im-network" aria-hidden />
+          <div className="af-im-network" aria-hidden><Image unoptimized width={110} height={110} src="/brand/af-shield-transparent.png" alt="" /></div>
         </header>
       ) : null}
 
@@ -2968,6 +2977,19 @@ export function ImportV4({
       <section className="af-im-card af-im-card--connect">
         {onPickScreen ? (
           <>
+            {history && history.length > 0 && (
+              <button type="button" className="af-im-summary" onClick={() => {
+                setManaging(true)
+                document.getElementById(tabsId + '-manage-tab')?.focus()
+              }}>
+                <span className="af-im-dial" aria-hidden style={{ background: `conic-gradient(#51e4bb ${100 * freshCount / history.length}%, #314360 0)` }}>
+                  <span>{history.length}</span>
+                </span>
+                <span><strong>{copy.importedCount} · {history.length}</strong>
+                  <small>{copy.freshCount} · {freshCount} / {history.length}</small></span>
+                <span>{copy.viewSync} →</span>
+              </button>
+            )}
             <div className="af-im-providers af-im-pick" role="group" aria-label={copy.platform}>
               {platforms.map((opt) => {
                 const enabled = canPick(opt)

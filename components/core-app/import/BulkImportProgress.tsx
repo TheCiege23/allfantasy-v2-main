@@ -74,7 +74,7 @@ export function BulkImportProgress({ leagues, status, platform, spanish: es, bac
       </header>
       <div className="af-receipt-box">
         <div className="af-batch-meter">
-          <div><strong>{count}</strong><b>{percent}%</b></div>
+          <div><strong>{count}</strong><b className="af-im-dial" style={{ background: `conic-gradient(#51e4bb ${percent}%, #314360 0)` }}><span>{percent}%</span></b></div>
           <div className="af-receipt-track" role="progressbar" aria-label={importCopy(es).progress}
             aria-valuenow={processed} aria-valuemin={0} aria-valuemax={leagues.length} aria-valuetext={count}>
             <span style={{ width: percent + '%' }} />
