@@ -94,6 +94,30 @@ describe('the stuck-chop watch', () => {
     expect(isStuckChopResult({ seasonId: 's1', outcome: 'waiting', week: 9, reason: 'stat_coverage_below_floor' })).toBe(true)
   })
 
+  /*
+   * 🛑 A WEEK THAT WAS STILL FINISHING ALERTED AS STUCK (NBA guilly, weeks 7 and 8, December 2026). The finalizer's
+   * `week_window_open` (the week's last day is still running) and `within_grace_period` (its last game started under
+   * 12 hours ago) started the 12-hour clock, so the commissioner was told a chop that was not even due had failed.
+   */
+  it('a week that is still finishing never starts the clock, however long it lasts', async () => {
+    for (const reason of ['week_window_open', 'within_grace_period']) {
+      const waiting = { ...refused, outcome: 'waiting', reason }
+      expect(isStuckChopResult(waiting)).toBe(false)
+      expect(await track(waiting, T0)).toBe('not_stuck')
+      expect(await track(waiting, at(CHOP_STUCK_ESCALATE_MS * 2))).toBe('not_stuck')
+    }
+    expect(state.events).toHaveLength(0)
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('[control] a game the feed never closes is still stuck: it does not end on its own', async () => {
+    const waiting = { ...refused, outcome: 'waiting', reason: 'games_not_final' }
+    expect(isStuckChopResult(waiting)).toBe(true)
+    await track(waiting, T0)
+    expect(await track(waiting, at(CHOP_STUCK_ESCALATE_MS))).toBe('escalated')
+    expect(dispatch).toHaveBeenCalledTimes(1)
+  })
+
   it('never throws: an unreadable event table reports an error and the run carries on', async () => {
     db.redraftSeason.findUnique.mockRejectedValue(new Error('db down'))
     vi.spyOn(console, 'warn').mockImplementation(() => {})

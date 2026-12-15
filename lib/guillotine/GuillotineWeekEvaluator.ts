@@ -21,7 +21,15 @@ export interface WeekEvaluatorInput {
    * PREVIOUS period when the scores are read from the DB: a week ago, or two for an MLB two-week league.
    */
   periodWeeks?: number
+  /**
+   * The correction wait the CALLER already applied, when it is not the league's saved one. The weekly driver
+   * shortens the wait before a bye day (./byeDay.ts); without this the cutoff was worked out twice, from two
+   * different waits, and the engine refused a chop the driver had just said was due.
+   */
+  correctionOverride?: CorrectionOverride
 }
+
+export type CorrectionOverride = { correctionWindow: string; statCorrectionHours: number | null }
 
 /**
  * Check if the league is past the stat-correction cutoff for the given period.
@@ -125,9 +133,9 @@ export async function evaluateWeek(input: WeekEvaluatorInput): Promise<Guillotin
 
   const pastCutoff = input.periodEndedAt
     ? isPastCorrectionCutoff({
-        correctionWindow: config.correctionWindow,
+        correctionWindow: input.correctionOverride?.correctionWindow ?? config.correctionWindow,
         periodEndedAt: input.periodEndedAt,
-        statCorrectionHours: config.statCorrectionHours,
+        statCorrectionHours: input.correctionOverride ? input.correctionOverride.statCorrectionHours : config.statCorrectionHours,
         customCutoffDayOfWeek: config.customCutoffDayOfWeek,
         customCutoffTimeUtc: config.customCutoffTimeUtc,
       })

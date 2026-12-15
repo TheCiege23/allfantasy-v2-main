@@ -11,7 +11,8 @@ import { acquireAutomationLock, releaseAutomationLock } from '@/lib/automation/l
 import { prisma } from '@/lib/prisma'
 import { getGuillotineConfig } from './GuillotineLeagueConfig'
 import { resolveTiebreak } from './GuillotineTiebreakResolver'
-import { evaluateWeek, getDraftSlotByRoster } from './GuillotineWeekEvaluator'
+import { evaluateWeek, getDraftSlotByRoster, type CorrectionOverride } from './GuillotineWeekEvaluator'
+import { BEFORE_CORRECTION_CUTOFF_REASON } from './correctionCutoffReason'
 import { releaseChoppedRosters } from './GuillotineRosterReleaseEngine'
 import { IMPORTED_CHOP_REASON, isImportedLeague } from './importedLeagueGuard'
 import { appendEvent } from './GuillotineEventLog'
@@ -38,6 +39,8 @@ export interface RunEliminationInput {
   weekOrPeriod: number
   season?: number | null
   periodEndedAt?: Date
+  /** The correction wait the caller already applied, when it differs from the league's saved one (bye day). */
+  correctionOverride?: CorrectionOverride
   /** Pre-computed period scores (optional). If not provided, evaluator reads from DB. */
   periodScores?: PeriodScoreRow[]
   /** Commissioner override: exact roster IDs to chop (audit logged). */
@@ -177,6 +180,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
     season: input.season,
     periodScores: input.periodScores,
     periodEndedAt: input.periodEndedAt,
+    correctionOverride: input.correctionOverride,
     periodWeeks: readPeriodWeeks(endgameLeague?.settings),
   })
   const evalResult = evaluated && recoveryScores ? { ...evaluated, scores: recoveryScores, activeRosterIds: recoveryScores.map(row => row.rosterId) } : evaluated
@@ -187,7 +191,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       weekOrPeriod: input.weekOrPeriod,
       choppedRosterIds: [],
       tiebreakStepUsed: null,
-      reason: 'before stat correction cutoff',
+      reason: BEFORE_CORRECTION_CUTOFF_REASON,
     }
   }
   if (evalResult.scores.length === 0) {
