@@ -422,6 +422,16 @@ export async function materializeRedraftRosterPlayersForLeague(
         acquisitionType: 'imported',
       })
     }
+    /*
+     * ⚠ A DISTINCT `addedAt` PER ROW, IN ROSTER ORDER. One transaction per player gave every row its own
+     * increasing `addedAt`. A batch insert gives a whole chunk one shared default, and the trade, waiver
+     * and live-scoring runtimes and the season recap read `orderBy: { addedAt: 'asc' }`, so the roster's
+     * order would be left to the planner. Stamped here, before chunking, so it also holds across chunks.
+     */
+    const stampedAt = Date.now()
+    pending.forEach((row, i) => {
+      row.addedAt ??= new Date(stampedAt + i)
+    })
     for (let i = 0; i < pending.length; i += 64) {
       const chunk = pending.slice(i, i + 64)
       const created = await createMissingPlayers(r.redraftRosterId, chunk)

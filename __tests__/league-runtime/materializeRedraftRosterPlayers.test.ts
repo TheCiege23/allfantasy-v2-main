@@ -766,4 +766,18 @@ describe('🛑 two runs at once never give a roster the same player twice', () =
     expect(result.playersCreated).toBe(129)
     expect(result.playersAlreadyPresent).toBe(1)
   })
+
+  it('🛑 keeps roster order: increasing addedAt in roster order, across chunks', async () => {
+    // The runtimes read `orderBy: { addedAt: 'asc' }`; one shared default per insert would scramble a roster.
+    const players = ['p9', 'p1', 'p5', ...Array.from({ length: 70 }, (_, i) => 'q' + i)]
+    h.rosterFindMany.mockResolvedValue([roster({ playerData: { players } })])
+
+    await materializeRedraftRosterPlayersForLeague('L1')
+
+    const rows = h.rrpCreate.mock.calls.map(([{ data }]) => data as { playerId: string; addedAt: Date })
+    expect(rows).toHaveLength(73)
+    expect(rows.slice(0, 3).map((r) => r.playerId)).toEqual(['p9', 'p1', 'p5'])
+    const times = rows.map((r) => r.addedAt.getTime())
+    for (let i = 1; i < times.length; i += 1) expect(times[i]).toBeGreaterThan(times[i - 1])
+  })
 })

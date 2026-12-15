@@ -760,9 +760,12 @@ export async function runBootstrapStep(
   into: ImportWarningRecord[],
   fn: () => Promise<void>,
 ): Promise<void> {
+  const startedAt = Date.now()
+  let failed = false
   try {
     await fn()
   } catch (err) {
+    failed = true
     const detail = err instanceof Error ? err.message : String(err)
     console.warn(`[ImportedLeagueCommitService] ${code} non-fatal:`, err)
     into.push({
@@ -771,6 +774,14 @@ export async function runBootstrapStep(
       severity,
       metadata: { step: code },
     })
+  } finally {
+    /*
+     * One line per step so an import's time can be read from the logs. Several steps share a failure
+     * code, so the message names which one. No league, user or provider data goes in this line.
+     */
+    console.info(
+      `[import-timing] step=${code} what="${message.slice(0, 60)}" ms=${Date.now() - startedAt}${failed ? ' failed' : ''}`,
+    )
   }
 }
 

@@ -278,6 +278,27 @@ async function handleImportCommit(req: NextRequest): Promise<Response> {
   return commitForOwner(auth.userId, req)
 }
 
+/**
+ * Wall-clock time of each phase of one commit, logged as one line so a slow import says where its
+ * time went (measured 2026-12-15: a 12-team Sleeper import spent its time on database round trips,
+ * not database work). Phase names and milliseconds only: no league, user or provider data.
+ */
+function importPhaseTimer() {
+  const started = Date.now()
+  let last = started
+  const parts: string[] = []
+  return {
+    mark(phase: string) {
+      const now = Date.now()
+      parts.push(`${phase}=${now - last}`)
+      last = now
+    },
+    log(provider: string) {
+      console.info(`[import-timing] commit provider=${provider} ${parts.join(' ')} total=${Date.now() - started}`)
+    },
+  }
+}
+
 async function commitForOwner(userId: string, req: Pick<NextRequest, 'json'>): Promise<Response> {
 
   let body: {
@@ -365,6 +386,7 @@ async function commitForOwner(userId: string, req: Pick<NextRequest, 'json'>): P
   const yahooMember = yahooSnapshotAllowed && parseEspnLeagueRunBy(body.yahooLeagueRunBy) === 'member'
   const attestation = yahooMember ? undefined : attestationFromRequestBody(body.attestation)
   // Only the commissioner/co-commissioner of the source league may import.
+  const timer = importPhaseTimer()
   const gate = await assertImportCommissioner({
     appUserId: userId,
     provider,
@@ -418,12 +440,14 @@ async function commitForOwner(userId: string, req: Pick<NextRequest, 'json'>): P
   if (!gate.ok) {
     return commissionerGateFailureResponse(gate)
   }
+  timer.mark('gate')
 
   const result = await runImportedLeagueNormalizationPipeline({
     provider,
     sourceId,
     userId,
   })
+  timer.mark('fetch_normalize')
   if (!result.success) {
     return NextResponse.json(
       { error: result.error },
@@ -514,6 +538,7 @@ async function commitForOwner(userId: string, req: Pick<NextRequest, 'json'>): P
       /* One copy per league: an importer who cannot be placed in another account's copy gets the invite pointer, not a duplicate. */
       refuseSecondCopy: true,
     })
+    timer.mark('persist')
 
     // Stamp the attestation on the new league so the gate is auditable.
     if (gate.verification === 'attestation' && attestation) {
@@ -575,6 +600,8 @@ async function commitForOwner(userId: string, req: Pick<NextRequest, 'json'>): P
      */
     await recordImportCompleted(userId, provider, { existed: persisted.existed === true, joinedExisting: persisted.joinedExisting === true })
     rewardReferredImport(userId)
+    timer.mark('after_persist')
+    timer.log(provider)
     return NextResponse.json({
       leagueId: persisted.league.id,
       name: persisted.league.name,
