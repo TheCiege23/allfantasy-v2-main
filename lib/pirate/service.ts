@@ -131,9 +131,9 @@ export async function readPirateWeekAction(leagueId: string, userId: string, now
   if (state.rules.claimTiming === 'before_matchup' && await pirateOpponent(state, own.id, db)) {
     const rank = await db.redraftLeagueTransaction.findUnique({
       where: { id: piratePeriodRecordId('ranking', { leagueId, seasonId: state.season.id, week: state.week, rosterId: own.id }) },
-      select: { id: true },
+      select: { metadata: true },
     })
-    if (!rank) return { label: 'Rank your claim picks', week: state.week, deadline: state.lockAt }
+    if (!pirateRecordedPlayers(rank?.metadata).length) return { label: 'Rank your claim picks', week: state.week, deadline: state.lockAt }
   }
   return null
 }
@@ -215,20 +215,28 @@ async function pirateProtectionLimitForRoster(db: Db, state: Awaited<ReturnType<
   return loss ? limit + 1 : limit
 }
 
-async function pirateOpponent(state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string, db: Db) {
+async function pirateMatchup(state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string, db: Db) {
   const side = [{ homeRosterId: rosterId }, { awayRosterId: rosterId }]
   const regular = state.week < state.season.playoffStartWeek
   const match = regular
     ? await db.redraftMatchup.findFirst({
         where: { seasonId: state.season.id, week: state.week, isMedianMatchup: false, OR: side },
-        select: { homeRosterId: true, awayRosterId: true },
+        select: { homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true },
       })
     : await db.redraftPlayoffMatchup.findFirst({
         where: { seasonId: state.season.id, status: { not: 'final' }, round: { roundNumber: { lt: 100 } }, OR: side },
         orderBy: { round: { roundNumber: 'asc' } },
-        select: { homeRosterId: true, awayRosterId: true },
+        select: { homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true },
       })
-  return (match?.homeRosterId === rosterId ? match.awayRosterId : match?.homeRosterId) ?? null
+  if (!match) return null
+  const home = match.homeRosterId === rosterId
+  const opponentId = home ? match.awayRosterId : match.homeRosterId
+  if (!opponentId) return null
+  return { opponentId, mine: home ? match.homeScore : match.awayScore, theirs: home ? match.awayScore : match.homeScore }
+}
+
+async function pirateOpponent(state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string, db: Db) {
+  return (await pirateMatchup(state, rosterId, db))?.opponentId ?? null
 }
 
 export async function savePirateRanking(input: {
@@ -475,9 +483,8 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
       const currentRoster = new Set(rosters.find((roster) => roster.id === claim.loserRosterId)?.players.map((player) => player.playerId) ?? [])
       return [claim.id, lockRoster.filter((id) => currentRoster.has(id) && !protectedPlayers.has(id))]
     })))
-  const advanceOpponent = ownRosterId && state.enabled && state.rules.claimTiming === 'before_matchup'
-    ? await pirateOpponent(state, ownRosterId, db)
-    : null
+  const matchup = ownRosterId ? await pirateMatchup(state, ownRosterId, db) : null
+  const advanceOpponent = state.enabled && state.rules.claimTiming === 'before_matchup' ? matchup?.opponentId : null
   const advanceRecord = advanceOpponent && ownRosterId
     ? await db.redraftLeagueTransaction.findUnique({
         where: { id: piratePeriodRecordId('ranking', { leagueId, seasonId: state.season.id, week: state.week, rosterId: ownRosterId }) },
@@ -492,6 +499,7 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
     lockAt: state.lockAt,
     canEditProtections: state.enabled && !isProtectionLocked(state.lockAt),
     protectionsEnabled: state.enabled,
+    matchup,
     myRosterId: ownRosterId,
     protectionLimitForViewer: ownRosterId ? await pirateProtectionLimitForRoster(db, state, ownRosterId) : state.rules.protectionLimit,
     advanceClaim: advanceOpponent ? { opponentId: advanceOpponent, playerIds: pirateRecordedPlayers(advanceRecord?.metadata) } : null,

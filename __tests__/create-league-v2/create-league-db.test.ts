@@ -80,7 +80,7 @@ describe.skipIf(!enabled)('create a league against a real database', () => {
     return user
   }
 
-  function wizardState(leagueType: 'redraft' | 'dynasty', name: string) {
+  function wizardState(leagueType: 'redraft' | 'dynasty' | 'pirate', name: string) {
     return {
       ...DEFAULT_V2_STATE,
       leagueType,
@@ -92,6 +92,24 @@ describe.skipIf(!enabled)('create a league against a real database', () => {
       scoringPresetId: getDefaultScoringPresetId({ leagueType, sport: 'NFL', idpSelected: false }),
       dynasty: getDefaultDynastySetup('NFL', 'snake'),
     }
+  }
+
+  for (const draftType of ['snake', 'auction', 'offline', 'auto'] as const) {
+    it('persists the Pirate draft mode from the wizard: ' + draftType, async () => {
+      await signIn()
+      const result = await submitCreateLeagueV2({
+        ...wizardState('pirate', 'Pirate draft ' + draftType), teamCount: 14, draftType,
+      })
+      expect(result, JSON.stringify(result)).toMatchObject({ ok: true })
+      const leagueId = (result as { leagueId?: string }).leagueId!
+      const draft = await prisma.redraftLeagueDraftProfile.findFirstOrThrow({ where: { leagueId } })
+      expect(draft).toMatchObject({
+        draftType, isAuto: draftType === 'auto', isOffline: draftType === 'offline',
+        draftStatus: draftType === 'offline' ? 'offline' : 'pre_draft',
+        orderMode: draftType === 'auction' ? 'auction' : 'snake',
+        auctionBudget: draftType === 'auction' ? 200 : null,
+      })
+    })
   }
 
   it('NFL redraft: the wizard creates a 12-team league owned by the signed-in user', async () => {
@@ -150,7 +168,7 @@ describe.skipIf(!enabled)('create a league against a real database', () => {
   })
 
   it('never sends a real Meta conversion event (stubbed), one per league created', () => {
-    expect(metaEvents.length).toBe(2)
+    expect(metaEvents.length).toBe(6) // Four Pirate draft modes, redraft and dynasty.
   })
 })
 

@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { requireEntitlement } from '@/lib/subscription/requireEntitlement'
+import { readAiSwapPreference } from '@/lib/lineup-automation/aiSwapPolicy'
 import { assertLeagueMember } from '@/lib/league/league-access'
 import { bestBallLineupSetsItself } from '@/lib/bestball/bestBallLeagueState'
 import { parseAutoCoachUserPreferences } from '@/lib/autocoach/autoCoachPreferences'
@@ -22,13 +23,29 @@ export async function GET(req: NextRequest) {
     const userId = session?.user?.id
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+    const leagueId = req.nextUrl.searchParams.get('leagueId')
+    let policy
+    if (leagueId) {
+      const gate = await assertLeagueMember(leagueId, userId)
+      if (!gate.ok) return NextResponse.json({ error: 'League unavailable' }, { status: gate.status })
+      const league = await prisma.league.findUnique({
+        where: { id: leagueId },
+        select: { autoCoachEnabled: true, leagueVariant: true, bestBallMode: true, leagueType: true, guillotineMode: true, settings: true },
+      })
+      if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
+      policy = {
+        leagueOn: league.autoCoachEnabled !== false,
+        autoLineups: bestBallLineupSetsItself(league),
+        aiSwapOn: (await readAiSwapPreference(userId)).on,
+      }
+    }
     const profile = await prisma.userProfile.findUnique({
       where: { userId },
       select: { autoCoachGlobalEnabled: true, autoCoachPreferences: true },
     })
 
     const settings = await prisma.autoCoachSetting.findMany({
-      where: { userId },
+      where: leagueId ? { userId, leagueId } : { userId },
       include: {
         league: {
           select: {
@@ -53,6 +70,7 @@ export async function GET(req: NextRequest) {
       : undefined
 
     return NextResponse.json({
+      policy,
       globalEnabled: profile?.autoCoachGlobalEnabled ?? true,
       preferences: parseAutoCoachUserPreferences(profile?.autoCoachPreferences ?? null),
       settings: settings.map((s) => ({

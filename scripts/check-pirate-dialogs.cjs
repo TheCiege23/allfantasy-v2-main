@@ -5,14 +5,14 @@ const { build } = require('esbuild')
 const postcss = require('postcss')
 const tailwind = require('tailwindcss')
 
-async function bundle(leagueId = 'test') {
+async function bundle(leagueId = 'test', home = false) {
   const files = await build({
     stdin: { contents: `
       import { createRoot } from 'react-dom/client'
       import { PirateActionLauncher } from './components/pirate/PirateActionLauncher'
       import './components/league/league-transactions.css'
       createRoot(document.getElementById('root')).render(
-        <PirateActionLauncher leagueId={${JSON.stringify(leagueId)}} primary="protections" live />
+        <PirateActionLauncher leagueId={${JSON.stringify(leagueId)}} primary="protections" live home={${home}} isCommissioner={window.pilotCommissioner === true} />
       )`, resolveDir: process.cwd(), loader: 'tsx' },
     external: ['/images/*', '/league-art/*'], plugins: [{
       name: 'local-links',

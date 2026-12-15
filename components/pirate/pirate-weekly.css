@@ -1,0 +1,74 @@
+.pr .pw {
+  --pw-tint: color-mix(in srgb,var(--pr-accent) 8%,transparent);
+  color:var(--pr-text); font-size:14px; line-height:1.5; overflow-wrap:anywhere;
+  min-width:0; max-width:100%; font-variant-numeric:tabular-nums;
+}
+.pr .pw small { font-size:11px; letter-spacing:.11em; text-transform:uppercase; font-weight:800; color:var(--pr-accent) }
+.pr .pw p,.pr .pw em { display:block; margin:3px 0; font:inherit; font-size:13px; color:var(--pr-text2) }
+.pr .pw h2 { font-size:clamp(21px,3vw,30px); line-height:1.18; font-weight:800; letter-spacing:-.035em; margin:6px 0 }
+.pr .pw :is(button,summary) {
+  display:inline-flex; align-items:center; justify-content:flex-start; gap:8px; min-height:44px;
+  max-width:100%; color:var(--pr-accent); font-size:13px; font-weight:700; text-align:left;
+  cursor:pointer; background:transparent; padding:5px 0; border:0; list-style:none;
+}
+.pr .pw summary { width:100% }
+.pr .pw summary::-webkit-details-marker { display:none }
+.pr .pw svg { flex:none }
+.pr .pw summary svg:last-child { margin-left:auto }
+.pr .pw details[open]>summary svg:last-child,.pr details.pw[open]>summary svg:last-child { transform:rotate(180deg) }
+.pr .pw :is(button,summary):hover { text-decoration:underline; text-underline-offset:4px }
+.pr .pw :is(button,summary):focus-visible { outline:2px solid var(--pr-accent); outline-offset:2px; border-radius:6px }
+.pr .pw button:disabled { opacity:.62; cursor:default }
+.pr [id^=pw-] { scroll-margin-top:86px }
+.pr .pw-line { display:flex; justify-content:space-between; align-items:center; gap:6px 12px; flex-wrap:wrap; min-width:0 }
+.pr .pw-score { color:var(--pr-text2); font-size:13px }
+.pr .pw-score b { margin-inline-start:8px; color:var(--pr-text) }
+.pr .pw-deck {
+  position:relative; margin:0 0 12px; padding:clamp(14px,3vw,24px);
+  background:linear-gradient(115deg,var(--pw-tint),transparent 80%); border-bottom:1px solid var(--pr-line);
+}
+.pr .pw .pw-go { background:var(--pr-gold-on-art); color:#132033; padding:9px 15px; border-radius:24px }
+.pr .pw-steps { display:flex; flex-wrap:wrap; margin-top:14px; padding:8px 0; gap:4px 16px; border-block:1px solid var(--pr-line) }
+.pr .pw-steps button { flex:1 1 112px; font-size:15px; color:var(--pr-text); font-weight:750 }
+.pr .pw-steps em { font-size:12px; font-weight:500; margin:0 }
+.pr .pw-steps svg { color:var(--pr-accent) }
+.pr .pw-tour { padding-inline:2px }
+.pr .pw-ops { border-top:1px solid var(--pr-line); padding-top:12px }
+.pr .pw-ops>button { display:flex; width:100%; justify-content:space-between; color:var(--pr-warn) }
+.pr .pw-team { padding-block:7px; border-bottom:1px solid var(--pr-line); font-size:13px }
+.pr .pw-advice,.pr .pw-impact { padding:6px 14px; margin-block:12px; border-left:3px solid var(--pr-accent); background:var(--pw-tint); border-radius:0 12px 12px 0 }
+.pr .pw-pick { padding-block:8px; border-bottom:1px solid var(--pr-line) }
+.pr .pw-impact { padding-block:12px }
+.pr .pw-impact strong { display:block; margin:4px 0 10px; font-size:16px }
+.pr .pw-impact p.pr-warn { color:var(--pr-warn) }
+.pr .pw-impact .pw-line { margin-bottom:6px }
+.pr-dialog-body .pr-pirate-deck { container-type:inline-size }
+@container (max-width: 780px) {
+  .pr-pirate-deck .pw-columns { grid-template-columns:minmax(0,1fr) }
+  .pr-pirate-deck .pr-card { min-width:0 }
+}
+@media (max-width:480px) {
+  .pr-dialog-body .pw-deck { padding:12px 6px }
+  .pr .pw-steps { gap:4px 8px }
+  .pr .pw-steps button { font-size:14px }
+  .pr .pw .pw-go { width:100%; justify-content:space-between }
+}
+
+.pr .pw { --pr-accent: #62dfef }
+html[data-mode='light'] .pr .pw { --pr-accent:#07667a }
+.pr .pw-recovery { grid-template-columns:minmax(0,1fr) }
+.pr .pw-manager { min-width:0 }
+.pr.pr-pirate-deck>.pr-banner { border-bottom-left-radius:0; border-bottom-right-radius:0; border-bottom:0 }
+.pr .pw-deck { border-radius:0 0 22px 22px; background:linear-gradient(125deg,var(--pw-tint),transparent 85%),var(--pr-surface) }
+.pr .pw-ops .pw-line b { white-space:nowrap }
+@container (min-width: 880px) {
+  .pr .pw-deck[data-commissioner] { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:24px }
+  .pr .pw-deck .pw-ops { border-top:0; border-inline-start:1px solid var(--pr-line2); padding:0 0 0 22px }
+}
+
+html[data-mode='light'] .pr .pw { --pr-warn:#884600 }
+.pr .pw-bars { display:inline-flex; gap:3px; margin-right:8px; vertical-align:middle }
+.pr .pw-bars i { height:12px; width:5px; border-radius:2px; background:var(--pr-line2) }
+.pr .pw-bars i[data-filled=true] { background:var(--pr-accent) }
+.pr .pw-bars i[data-filled=true]:nth-child(n+3) { background:var(--pr-warn) }
+.pr.pr-pirate-deck [data-testid^=pirate-commish-review-] > summary { color:var(--pr-text2) }

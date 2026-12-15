@@ -538,6 +538,7 @@ export function LeagueSettingsHub({
     return {
       leagueId,
       kind,
+      pirateVariant: String(league.leagueVariant ?? p?.league?.leagueVariant ?? '').toLowerCase() === 'pirate',
       leagueName: (p?.league?.name as string | undefined) ?? league.name ?? 'League',
       leagueAvatarUrl: (p?.league?.logoUrl as string | undefined) ?? league.logoUrl ?? league.avatarUrl ?? null,
       sport,
@@ -618,7 +619,7 @@ export function LeagueSettingsHub({
       ...(native && myTeam
         ? {
             myDraftMusic: <MyDraftMusicPanel leagueId={leagueId} />,
-            myLineupHelp: <MyLineupHelpPanel leagueId={leagueId} autoLineups={HUB_KIND_META[kind].autoLineups} />,
+            myLineupHelp: <MyLineupHelpPanel key={leagueId} leagueId={leagueId} autoLineups={HUB_KIND_META[kind].autoLineups} />,
           }
         : {}),
     }),

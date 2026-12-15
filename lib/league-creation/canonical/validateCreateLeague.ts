@@ -297,6 +297,10 @@ export function validateCreatePayload(
   }
   const idpRequested = normalized.aliasTags.includes('idp')
   const rawDraftType = String(data.draftType ?? '').trim().toLowerCase()
+  if (formatId === 'pirate' && !['snake', 'auction', 'offline', 'auto'].includes(rawDraftType)) {
+    const message = 'Choose snake, auction, offline, or auto for a Pirate draft.'
+    return { ok: false, status: 400, error: message, errors: [{ path: 'draftType', message }] }
+  }
   if (isSurvivorFormat && !isSurvivorCreationDraftMode(rawDraftType)) {
     const message = 'Choose snake, auction, offline, or auto for a Survivor draft.'
     return { ok: false, status: 400, error: message, errors: [{ path: 'draftType', message }] }

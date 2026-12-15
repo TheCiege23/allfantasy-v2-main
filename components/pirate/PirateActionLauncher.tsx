@@ -27,6 +27,7 @@ export function PirateActionLauncher(props: Props) {
 }
 
 function Launcher({ leagueId, primary, live, home, onSelectTab, onExampleComplete, isCommissioner = false }: Props) {
+  const [deck, setDeck] = useState(false)
   const [action, setAction] = useState<PirateAction | null>(null)
   const [preview, setPreview] = useState(!live)
   const [week, setWeek] = useState<Week | null>(null)
@@ -62,7 +63,7 @@ function Launcher({ leagueId, primary, live, home, onSelectTab, onExampleComplet
   // A welcome dialog can still be open on a manager's first visit. Wait until
   // it closes, and never consume a prompt while another dialog owns focus.
   useEffect(() => {
-    if (!live || !due || !week?.action) return
+    if (!live || !due || !week?.action || deck) return
     const task = week.action
     const blocked = () => document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')
     function show() {
@@ -85,7 +86,7 @@ function Launcher({ leagueId, primary, live, home, onSelectTab, onExampleComplet
     })
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'role'] })
     return () => observer.disconnect()
-  }, [leagueId, live, action, preview, due, week])
+  }, [leagueId, live, action, preview, due, week, deck])
 
   function actionLabel(item: PirateAction) {
     if (live && item === due) return week?.action?.label
@@ -118,13 +119,17 @@ function Launcher({ leagueId, primary, live, home, onSelectTab, onExampleComplet
           {buttons}
           {!live && <small>Practice only. Your league stays unchanged.</small>}
         </div>
-        {onSelectTab && <div className="pr-home-links">
-          {champion?.championName && <button type="button" data-testid="previous-pirate-champion" onClick={() => onSelectTab('legacy')}>
+        {live && <div className="pr-home-links">
+          {onSelectTab && champion?.championName && <button type="button" data-testid="previous-pirate-champion" onClick={() => onSelectTab?.('legacy')}>
             <Trophy size={15} aria-hidden /> {champion.season} Pirate champion · {champion.championName} · League history
           </button>}
-          <button type="button" onClick={() => onSelectTab('pirate')}>Open Pirate Deck <ChevronRight size={14} aria-hidden /></button>
+          <button type="button" onClick={() => onSelectTab ? onSelectTab('pirate') : setDeck(true)}>Open Pirate Deck <ChevronRight size={14} aria-hidden /></button>
         </div>}
       </section> : buttons}
+      {deck && <AppModal open onClose={() => setDeck(false)} size="lg" title="Pirate Deck"
+        className="af-core af-league-transactions af-transaction-dialog af-pirate-dialog" bodyClassName="pr-dialog-body">
+        <PirateHome leagueId={leagueId} isCommissioner={isCommissioner} />
+      </AppModal>}
       {action ? <AppModal open onClose={() => setAction(null)} size="lg"
         className="af-core af-league-transactions af-transaction-dialog af-pirate-dialog" bodyClassName="pr-dialog-body"
         title={action === 'protections' ? 'Protect your players' : 'Pirate steals'}

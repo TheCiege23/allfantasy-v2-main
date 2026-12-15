@@ -15,12 +15,14 @@ import { piratePracticeRosters, pirateState } from '@/lib/pirate/demo'
  *   - the rules editor lives in Settings only (it had a second, differently-labelled copy here);
  *   - one headline: the page header already names the league, so the banner does not repeat it.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Anchor, Clock3, LockKeyhole, Shield, Skull, Sparkles, X } from 'lucide-react'
+import { Anchor, LockKeyhole, Shield, Skull, Sparkles, X } from 'lucide-react'
 import { PlayerAvatar } from '@/components/league/native/screens/PlayerAvatar'
 import type { PiratePlayerPresentation } from '@/lib/pirate/playerPresentation'
 import './pirate-identity.css'
+import { WeeklyDeck, WeekGuide, ProtectionCoach, StealPreview } from './PirateWeekly'
+import { reviewReasonFor } from '@/lib/pirate/weeklyGuide'
 
 type Player = { id: string; playerId: string; playerName: string; position: string; team: string | null; slotType: string; injuryStatus?: string | null; byeWeek?: number | null }
 type Roster = { id: string; ownerId: string; ownerName: string; teamName: string | null; avatarUrl?: string | null; players: Player[] }
@@ -38,10 +40,12 @@ type Claim = {
   status: string; deadlineAt: string | null; selectionDeadlineAt: string | null; overflowGraceUntil: string | null
   transferredAt: string | null; resolutionNote: string | null; scoreCorrectionNeedsReversal: boolean
 }
+export type PirateDashboard = Data
 type Data = {
   league: { id: string; name: string | null; sport: string; rosterLimit: number }
-  rules: { exchangeRequiresConsent?: boolean; protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
-  season: { playoffStartWeek: number }
+  matchup?: { opponentId: string; mine: number | null; theirs: number | null } | null
+  rules: { claimTiming?: string; recoveryProtection?: boolean; exchangeRequiresConsent?: boolean; protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
+  season: { season?: number; playoffStartWeek: number }
   week: number
   lockAt: string | null
   canEditProtections: boolean
@@ -210,6 +214,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
   const [viewRosterId, setViewRosterId] = useState('')
   const [openClaimRosters, setOpenClaimRosters] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<string[]>([])
+  const [commissionerPicks, setCommissionerPicks] = useState<Record<string, string>>({})
   const [chosen, setChosen] = useState<Record<string, string>>({})
   const [offered, setOffered] = useState<Record<string, string>>({})
   const [ranking, setRanking] = useState<string[]>([])
@@ -224,7 +229,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
   const [celebration, setCelebration] = useState<{ winner: string; loser: string } | null>(null)
   const [loading, setLoading] = useState(true)
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (preserve?: { week: number; picks?: string[]; ranks?: string[] }) => {
     let next: Data
     if (preview) {
       const example = pirateState(focus === 'steal' ? 'winner' : 'quiet')
@@ -243,9 +248,12 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
       next = payload as Data
     }
     setData(next)
-    setRanking(next.advanceClaim?.playerIds ?? [])
+    const keep = next.canEditProtections && preserve?.week === next.week ? preserve : null
+    const rankedTeam = next.rosters.find(r => r.id === next.advanceClaim?.opponentId)
+    setRanking((keep?.ranks ?? next.advanceClaim?.playerIds ?? []).filter(id => rankedTeam?.players.some(p => p.playerId === id)))
     const own = next.protections.find((set) => set.rosterId === next.myRosterId && set.week === next.week)
-    setSelected(own?.status === 'active' && Array.isArray(own.playerIds) ? own.playerIds : [])
+    const mine = next.rosters.find(r => r.id === next.myRosterId)
+    setSelected(keep?.picks?.filter(id => mine?.players.some(p => p.playerId === id)) ?? (own?.status === 'active' && Array.isArray(own.playerIds) ? own.playerIds : []))
   }, [focus, leagueId, preview])
 
   useEffect(() => {
@@ -285,7 +293,11 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Action failed')
       setMessage(payload.message || 'Saved.')
-      await refresh()
+      await refresh(data ? {
+        week: data.week,
+        picks: url.endsWith('/protections') && !body.action ? undefined : selected,
+        ranks: body.action === 'rank_claim' ? undefined : ranking,
+      } : undefined)
       window.dispatchEvent(new Event('pirate-protections-updated'))
       if (celebrate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         const claim = payload.claim as Claim | undefined
@@ -333,7 +345,22 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
     || (claim.status === 'pending' && claim.loserRosterId === data?.myRosterId)
     || (claim.status === 'countered' && claim.winnerRosterId === data?.myRosterId))
 
-  const locksOpen = Boolean(data?.canEditProtections)
+  const draftChoices = useRef({ picks: selected, ranks: ranking })
+  useEffect(() => { draftChoices.current = { picks: selected, ranks: ranking } }, [selected, ranking])
+  const [expiredLock, setExpiredLock] = useState<string | null>(null)
+  useEffect(() => {
+    if (!data || preview) return
+    const now = Date.now()
+    const times = [data.lockAt, ...data.claims.flatMap(c => [c.selectionDeadlineAt, c.deadlineAt])]
+      .map(d => Date.parse(d ?? '')).filter(t => t > now)
+    if (!times.length) return
+    const timer = setTimeout(() => {
+      if (data.lockAt && Date.parse(data.lockAt) <= Date.now()) setExpiredLock(data.lockAt)
+      refresh({ week: data.week, ...draftChoices.current }).catch(() => setError('Deadline reached. Reload to check the current week.'))
+    }, Math.min(2147483647, Math.min(...times) - now + 150))
+    return () => clearTimeout(timer)
+  }, [data, preview, refresh])
+  const locksOpen = Boolean(data?.canEditProtections && (preview || !expiredLock || expiredLock !== data.lockAt))
   const showPlayer = (playerId: string | null | undefined, week: number, candidate?: Player, prefix?: string, slot?: string, statusWeek = week) => {
     if (!data || !playerId) return null
     const previewHeadshot = preview ? samplePortraits[playerId] : undefined
@@ -354,7 +381,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
   const published = Boolean(data?.lockAt && new Date(data.lockAt).getTime() <= Date.now())
   const viewingLocks = new Set(viewedSet?.status === 'active' && (viewingOwn || published) ? viewedSet.playerIds : [])
   const protectionDeck = data && data.protectionsEnabled !== false ? (
-    <section key="deck" data-testid="pirate-protection-deck" className="pr-card overflow-hidden rounded-[20px]">
+    <section id="pw-protect" key="deck" data-testid="pirate-protection-deck" className="pr-card overflow-hidden rounded-[20px]">
       <div className="p-5 sm:p-6" style={{ borderBottom: '1px solid var(--pr-line)' }}>
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -377,6 +404,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
           {viewedRoster?.avatarUrl ? <div className="pr-roster-identity"><PlayerAvatar name={nameOf(viewedRoster)} headshotUrl={viewedRoster.avatarUrl} /><strong>{nameOf(viewedRoster)}</strong></div> : null}
           {!viewingOwn && !published ? <p className="pr-muted text-sm">This team’s choices are private until the first game starts.</p> : null}
           {viewingOwn && mySet?.status === 'void' && <p className="pr-alert mb-4 rounded-xl px-4 py-3 text-sm">All your locks were cancelled for this week: {mySet.voidReason === 'over_limit' ? 'too many players were submitted' : mySet.voidReason === 'illegal_lineup' ? 'the commissioner ruled your lineup illegal when a replacement was available' : 'a change was attempted after games began'}.</p>}
+          {viewingOwn && myRoster && locksOpen && mySet?.status !== 'void' && <ProtectionCoach data={data} team={myRoster} selected={selected} busy={busy} apply={ids => { setSelected(ids); setError(''); setMessage('') }} />}
           <p className="pr-muted mb-2 text-xs">Full roster · {viewedRoster?.players.length ?? 0} players</p>
           <div className="pr-protection-options grid gap-2">
             {!locksOpen || !viewingOwn || mySet?.status === 'void' ? (
@@ -406,7 +434,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
             })}
             {locksOpen && !myRoster.players.length && <p className="pr-muted py-6 text-sm">Your roster is empty. Draft players before locking any.</p>}
           </div>
-          {viewingOwn && data.canEditProtections && mySet?.status !== 'void' ? (
+          {viewingOwn && locksOpen && mySet?.status !== 'void' ? (
             <div className={focus ? 'pr-save' : undefined}>
             {focus && <span aria-live="polite">{selected.length} of {data.protectionLimitForViewer ?? data.rules.protectionLimit} selected</span>}
             <button
@@ -424,7 +452,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
 
   const advanceRoster = data?.advanceClaim ? byId.get(data.advanceClaim.opponentId) : null
   const advancePick = data && advanceRoster ? (
-    <section className="pr-card min-w-0 rounded-[20px] p-5 sm:p-6" aria-label="Advance claims">
+    <section className="pr-card min-w-0 rounded-[20px] p-5 sm:p-6" id="pw-rank" aria-label="Advance claims">
       <h3 className="pr-text text-xl font-black">Rank your claim picks</h3>
       <p className="pr-muted mt-1 text-sm">If you win, your highest eligible pick from {nameOf(advanceRoster)} is claimed. Your list is private.</p>
       <ol className="mt-3 space-y-2">
@@ -452,6 +480,8 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
               .map((player) => <option key={player.id} value={player.playerId}>{playerOptionLabel(player, data.week - 1, data.week)}</option>)}
           </select>
           {showPlayer(rankCandidate, data.week - 1, advanceRoster.players.find((player) => player.playerId === rankCandidate), undefined, undefined, data.week)}
+          {myRoster && advanceRoster.players.some(p => p.playerId === rankCandidate) && <StealPreview data={data}
+            team={myRoster} incoming={advanceRoster.players.find(p => p.playerId === rankCandidate)!} week={data.week - 1} advance />}
           <button type="button" className="pr-btn min-h-[44px] rounded-lg" disabled={!rankCandidate || ranking.length >= 5}
             onClick={() => { setRanking([...ranking, rankCandidate]); setRankCandidate('') }}>Add to ranking</button>
           <button type="button" className="pr-btn-gold min-h-[44px] rounded-lg" disabled={busy}
@@ -477,7 +507,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
 
   const visibleClaims = focus === 'steal' ? activeClaims.filter(claim => claim.winnerRosterId === data?.myRosterId || claim.loserRosterId === data?.myRosterId) : activeClaims
   const claimBoard = data ? (
-    <section key="claims" data-testid="pirate-claim-board" className="pr-card rounded-[20px] p-5 sm:p-6">
+    <section id="pw-claims" key="claims" data-testid="pirate-claim-board" className="pr-card rounded-[20px] p-5 sm:p-6">
       {!focus ? <><h3 className="pr-text text-xl font-black">Claims</h3>
       <p className="pr-muted mt-1 text-sm leading-6">When a matchup ends, the winner takes one unlocked player from the team they beat. That team can accept, or ask for a player back.</p></> : null}
       <div className={focus ? 'space-y-3' : 'mt-5 space-y-3'}>
@@ -501,10 +531,10 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
           const availability = (player: Player) => locked.has(player.playerId) ? 'Protected' : claimableIds.has(player.playerId) ? 'Eligible to steal' : 'Ineligible for this claim'
           const overdue = ['pending', 'countered'].includes(claim.status) && Boolean(claim.deadlineAt) && new Date(claim.deadlineAt!).getTime() <= Date.now()
           // Review opens itself only when there is something to review.
-          const reviewNeeded = Boolean(evidence) || (lineupPreview?.issues.length ?? 0) > 0 || claim.status === 'selection_expired' || overdue
+          const reviewNeeded = Boolean(reviewReasonFor(data, claim, Date.now()))
           const reviewOpen = reviewNeeded && !isWinner && !isLoser
           return (
-            <div key={claim.id} data-testid={`pirate-claim-${claim.id}`} className="pr-well rounded-2xl p-4">
+            <div id={`pw-claim-${claim.id}`} key={claim.id} data-testid={`pirate-claim-${claim.id}`} className="pr-well rounded-2xl p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="pr-gold text-xs font-bold">Week {claim.week} · {statusWord(claim, isWinner, isLoser)}</span>
                 <Skull size={16} className="pr-gold" aria-hidden />
@@ -572,6 +602,8 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
                       Claim {playerName(rosters, chosen[claim.id])}{offered[claim.id] ? ' · Offer ' + playerName(rosters, offered[claim.id]) : ' · No player offered back'}
                     </p>
                   )}
+                  {winner && claimableIds.has(chosen[claim.id]) && <StealPreview data={data} team={winner} week={claim.week}
+                    incoming={claimable.find(p => p.playerId === chosen[claim.id])!} outgoing={winner.players.find(p => p.playerId === offered[claim.id])} />}
                   <button disabled={busy || !claimableIds.has(chosen[claim.id] ?? '')} onClick={() => mutate(claimUrl(claim.id), { action: 'select', playerId: chosen[claim.id], offeredPlayerId: offered[claim.id] || null })} className="pr-btn-gold min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-45">Send claim</button>
                   <button type="button" disabled={busy} onClick={() => mutate(claimUrl(claim.id), { action: 'pass' })}
                     className="pr-btn min-h-[44px] w-full rounded-lg px-4 py-2 text-sm">Pass on this claim</button>
@@ -595,7 +627,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
                 </div>
               )}
               {isCommissioner && (
-                <details data-testid={`pirate-commish-review-${claim.id}`} open={reviewOpen} className="mt-4 pt-3" style={{ borderTop: '1px solid var(--pr-line)' }}>
+                <details id={`pw-review-${claim.id}`} data-testid={`pirate-commish-review-${claim.id}`} open={reviewOpen} className="mt-4 pt-3" style={{ borderTop: '1px solid var(--pr-line)' }}>
                   <summary className="pr-accent min-h-[36px] cursor-pointer text-xs font-bold">Commissioner review{reviewNeeded && !reviewOpen ? ' · needs a look' : ''}</summary>
                   {!evidence && (lineupPreview?.issues.length ?? 0) > 0 && <p className="pr-note mt-2 rounded-lg px-3 py-2 text-xs leading-5">Flagged now: {lineupPreview!.issues.join('; ')}. {lineupPreview!.reason}</p>}
                   {evidence && <details className="pr-well mt-3 rounded-xl p-3">
@@ -636,12 +668,12 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
                     </div>
                   )}
                   {['awaiting_selection', 'selection_expired'].includes(claim.status) && (
-                    <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
-                      <select aria-label="Commissioner player selection" value={chosen[claim.id] ?? ''} onChange={(e) => setChosen({ ...chosen, [claim.id]: e.target.value })} className="pr-field min-h-[44px] rounded-lg px-3 text-sm">
+                    <div className="pw-recovery mt-2 grid min-w-0 gap-2">
+                      <select aria-label="Commissioner player selection" value={commissionerPicks[claim.id] ?? ''} onChange={(e) => setCommissionerPicks({ ...commissionerPicks, [claim.id]: e.target.value })} className="pr-field min-h-[44px] w-full min-w-0 rounded-lg px-3 text-sm">
                         <option value="">Pick for the winner</option>
                         {claimable.map((player) => <option key={player.id} value={player.playerId}>{playerOptionLabel(player, claim.week)}</option>)}
                       </select>
-                      <button disabled={busy || !chosen[claim.id]} onClick={() => mutate(commissionerUrl(claim.id), { action: 'select', playerId: chosen[claim.id] })} className="pr-btn min-h-[44px] rounded-lg px-4 text-xs font-bold disabled:opacity-45">Start response window</button>
+                      <button disabled={busy || !claimableIds.has(commissionerPicks[claim.id])} onClick={() => mutate(commissionerUrl(claim.id), { action: 'select', playerId: commissionerPicks[claim.id] })} className="pr-btn min-h-[44px] rounded-lg px-4 text-xs font-bold disabled:opacity-45">Start response window</button>
                     </div>
                   )}
                   {overdue && (
@@ -678,6 +710,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
       {loading ? <p role="status" className="pr-muted">Loading Pirate actions…</p> : null}
       {error ? <p role="alert" className="pr-alert rounded-xl p-3">{error}</p> : null}
       {message ? <p role="status" className="pr-ok rounded-xl p-3">{message}</p> : null}
+      {data && !preview && <WeekGuide data={data}/>}
       {focus === 'protections' ? protectionDeck ?? (data ? <p className="pr-muted">Protections are unavailable for this week.</p> : null) : <>
         {needsMe && claimBoard}
         {advancePick}
@@ -692,7 +725,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
       <div className="pr-banner relative isolate overflow-hidden rounded-[24px]">
         <div className="relative flex min-h-[150px] flex-col justify-end gap-2 p-5 sm:min-h-[190px] sm:p-8">
           <p className="pr-banner-gold inline-flex items-center gap-2 text-xs font-bold"><Anchor size={14} aria-hidden /> Pirate League{data ? ` · Week ${data.week}` : ''}</p>
-          <p className="pr-on-art max-w-xl text-sm leading-6 sm:text-base">Lock your best players before the first game. Win your matchup, then take one unlocked player from the team you beat.</p>
+          <p className="pr-on-art max-w-xl text-sm leading-6 sm:text-base">{data?.rules.claimTiming === 'before_matchup' ? 'Lock your players and rank your targets before play. Win to claim your highest eligible pick.' : 'Lock your best players before the first game. Win your matchup, then take one unlocked player from the team you beat.'}</p>
         </div>
       </div>
 
@@ -701,8 +734,9 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
       {message && <p role="status" className="pr-ok mt-5 rounded-xl px-4 py-3 text-sm">{message}</p>}
       {data && (
         <>
+          <WeeklyDeck data={data} commissioner={isCommissioner} selected={selected} ranking={ranking}/>
           {myRoster && data.league.rosterLimit > 0 && rosterOverflow > 0 && (
-            <div role="status" data-testid="pirate-roster-overflow" className="pr-alert mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl px-4 py-3 text-sm leading-6">
+            <div role="status" id="pw-over" data-testid="pirate-roster-overflow" className="pr-alert mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl px-4 py-3 text-sm leading-6">
               <p>
                 You have {myRoster.players.length} players and room for {data.league.rosterLimit}. Free {rosterOverflow} {rosterOverflow === 1 ? 'spot' : 'spots'}
                 {overflowGraceUntil ? ` by ${dateText(overflowGraceUntil)}` : ''} — nobody is dropped for you.
@@ -710,12 +744,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
               <Link href={`/league/${encodeURIComponent(leagueId)}?tab=roster`} className="pr-link inline-flex min-h-[40px] items-center text-sm font-bold">Free a spot</Link>
             </div>
           )}
-          <div className="mt-5 grid grid-cols-2 gap-3" data-testid="pirate-stats">
-            <Stat icon={<Shield size={18} />} label="Locked" value={`${selected.length} of ${(data.protectionLimitForViewer ?? data.rules.protectionLimit)}`} detail={mySet?.status === 'void' ? 'Cancelled this week' : locksOpen ? 'Change them until games start' : 'Set for this week'} />
-            <Stat icon={<Clock3 size={18} />} label={locksOpen ? 'Locks close' : 'Locks closed'} value={dateText(data.lockAt)} detail={data.lockAt ? (locksOpen ? 'When the first game starts' : 'The first game started') : 'Waiting for the schedule'} />
-          </div>
-
-          <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,.88fr)]">
+          <div className="pw-columns mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,.88fr)]">
             {advancePick}
             {needsMe ? [claimBoard, protectionDeck] : [protectionDeck, claimBoard]}
           </div>
@@ -730,7 +759,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
                     <p className="pr-text mt-1 text-sm font-semibold">{nameOf(byId.get(claim.winnerRosterId))} took {data.playerPresentation?.[claim.playerId ?? '']?.playerName ?? playerName(rosters, claim.playerId)} from {nameOf(byId.get(claim.loserRosterId))}</p>
                     <div className="mt-2">{showPlayer(claim.playerId, claim.week)}</div>
                     {claim.settledReturnPlayerId && <div className="mt-2">{showPlayer(claim.settledReturnPlayerId, claim.week, undefined, 'Returned: ')}</div>}
-                    {isCommissioner && claim.scoreCorrectionNeedsReversal && <details data-testid={`pirate-reversal-${claim.id}`} className="mt-3 space-y-2">
+                    {isCommissioner && claim.scoreCorrectionNeedsReversal && <details id={`pw-review-${claim.id}`} data-testid={`pirate-reversal-${claim.id}`} className="mt-3 space-y-2">
                       <summary className="pr-bad min-h-[36px] cursor-pointer text-xs font-semibold">The final score changed — review this steal</summary>
                       <p className="pr-muted text-xs">Reverse it after checking both rosters.</p>
                       <input aria-label="Score correction reversal reason" maxLength={500} placeholder="Reason for reversal" value={reviewReason[claim.id] ?? ''} onChange={(e) => setReviewReason({ ...reviewReason, [claim.id]: e.target.value })} className="pr-field min-h-[44px] w-full rounded-lg px-3 text-sm" />
@@ -773,16 +802,6 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
           </div>
         </div>
       )}
-    </div>
-  )
-}
-
-function Stat({ icon, label, value, detail }: { icon: ReactNode; label: string; value: string; detail: string }) {
-  return (
-    <div className="pr-card rounded-2xl px-4 py-4">
-      <div className="pr-gold flex items-center gap-2">{icon}<span className="text-xs font-bold">{label}</span></div>
-      <p className="pr-text mt-2 text-lg font-black">{value}</p>
-      <p className="pr-muted mt-1 text-xs">{detail}</p>
     </div>
   )
 }

@@ -52,6 +52,7 @@ const { scores, schedule, next } = migration ? {} : JSON.parse(readFileSync(proc
 if (!migration) assert.equal(new Set(scores.map((p) => p.playerId)).size, 56)
 assert([undefined, 'replay', 'upcoming'].includes(process.argv[4]))
 const upcoming = process.argv[4] === 'upcoming'
+const weekly = process.argv.includes('--weekly-deck') && !upcoming && !migration
 const projectionFile = process.argv[5]
 assert(!(upcoming && projectionFile), 'Projection input is only used for the Week 13 replay')
 if (upcoming) {
@@ -423,6 +424,7 @@ async function run() {
     })
     teams.push({
       api: user.api,
+      index: i, userId: user.id,
       id: roster.id,
       returnIndex: irIndex === 2 ? 1 : 2,
       ids: players.map((p) => p.playerId),
@@ -467,7 +469,7 @@ async function run() {
           source: 'sim',
           providerGameId: key + offset,
           expiresAt: new Date(Date.now() + 9 * 86400000),
-          kickoffTime: new Date(Date.now() + 25000 + offset * 7 * 86400000),
+          kickoffTime: new Date(Date.now() + (weekly ? 1800000 : 25000) + offset * 7 * 86400000),
         },
       })
   }
@@ -491,7 +493,8 @@ async function run() {
   const save = (actor, team, idx, status = 200) =>
     call(actor.api, path + '/protections', { week, rosterId: team.id, playerIds: idx.map((j) => team.ids[j]) }, status)
   await save(a, b, [0, 1], 400)
-  for (const team of teams) {
+  if (weekly) await require('./check-pirate-weekly.cjs').protectAll(leagueId, teams)
+  else for (const team of teams) {
     if (upcoming && team === b) await require('./check-pirate-manager-actions.cjs').protect(leagueId, team)
     else await save(team, team, [0, 3])
   }
@@ -506,7 +509,12 @@ async function run() {
     console.log('Upcoming Week 15 ready locally, awaiting real kickoff')
     return
   }
-  await sleep(Math.max(0, Date.parse(board.lockAt) - Date.now() + 150))
+  if (weekly) {
+    const kickoffTime = new Date(Date.now() + 3000)
+    const moved = await db.fantasyScheduleGame.updateMany({ where: { providerGameId: key + '0' }, data: { kickoffTime } })
+    assert.equal(moved.count, 1)
+    await sleep(3250)
+  } else await sleep(Math.max(0, Date.parse(board.lockAt) - Date.now() + 150))
   const locked = await masks()
   assert.equal(Object.keys(locked.byRoster).length, 14)
   assert.deepEqual(locked.byRoster[a.id].sort(), [a.ids[0], a.ids[3]].sort())
@@ -567,7 +575,8 @@ async function run() {
       )
     await select(l, 1, 400)
     assert.match((await select(w, 0, 400)).error, /protected/i)
-    if (i < 2) await require('./check-pirate-manager-actions.cjs').settle(leagueId, claim, w, l, i === 1)
+    if (weekly) await require('./check-pirate-weekly.cjs').steal(leagueId, claim, w, l, i)
+    else if (i < 2) await require('./check-pirate-manager-actions.cjs').settle(leagueId, claim, w, l, i === 1)
     else assert.equal((await select(w, 1)).claim.status, 'pending')
   }
   const auto = { leagueId, now: new Date(Date.now() + 25 * 3600000) }
@@ -607,6 +616,7 @@ async function run() {
   assert.equal(managers.totalManagers, 14)
   assert(managers.rows.every((r) => r.lastActionAt))
   console.log('14 manager activity timestamps verified')
+  if (weekly) await require('./check-pirate-weekly.cjs').review(leagueId, teams)
   // Fixture for the last round only. No regular-season game or series is treated as a real playoff.
   const seasonId = season.id
   await db.redraftSeason.update({ where: { id: seasonId }, data: { status: 'playoffs', currentWeek: 17 } })
@@ -663,6 +673,7 @@ run()
     process.exitCode = 1
   })
   .finally(async () => {
+    if (weekly) await require('./check-pirate-weekly.cjs').close()
     server?.kill()
     await Promise.all(contexts.map((c) => c.dispose()))
     await db.$disconnect()
