@@ -47,6 +47,7 @@ import { coinFlipDraw, readTiebreakerOrder, TIEBREAKER_LABELS, type TiebreakerKe
 import { isPointsOnlySeeding, resolveConfiguredPlayoffSeedingRule } from '@/lib/playoff-defaults/seedingRule'
 import { standingsModelMessages } from '@/lib/core-app/messages/standingsModel'
 import { messagesFor } from '@/lib/i18n/messages'
+import { lastTeamStanding, type ScoredWeek } from '@/lib/side-games/lastTeamStanding'
 
 // ── Inputs ─────────────────────────────────────────────────────────────────
 
@@ -707,48 +708,32 @@ export type SideGames = {
 export function sideGamesThrough(snapshots: WeekSnapshot[], ids: string[]): SideGames | null {
   if (ids.length < 3) return null
   const field = new Set(ids)
-  const alive = new Set(ids)
-  const out: SideGames['survivor']['out'] = []
-  const skipped: SideGames['survivor']['skipped'] = []
   const tops = new Map<string, number[]>()
-  let scoredWeeks = 0
+  const weeks: ScoredWeek[] = []
   for (const snap of snapshots) {
     const pts = new Map<string, number>()
     for (const t of snap.teams) if (t.pts != null && field.has(t.r)) pts.set(t.r, t.pts)
     if (pts.size === 0) continue
-    scoredWeeks += 1
+    weeks.push({ week: snap.week, points: pts })
 
     const top = Math.max(...pts.values())
     if (top > 0) {
       for (const [id, p] of pts) {
         if (p !== top) continue
-        const weeks = tops.get(id) ?? []
-        weeks.push(snap.week)
-        tops.set(id, weeks)
+        const won = tops.get(id) ?? []
+        won.push(snap.week)
+        tops.set(id, won)
       }
     }
-
-    if (alive.size <= 1) continue
-    const still = ids.filter((id) => alive.has(id))
-    if (still.some((id) => !pts.has(id))) {
-      skipped.push({ week: snap.week, reason: 'unscored' })
-      continue
-    }
-    const low = Math.min(...still.map((id) => pts.get(id)!))
-    const lowest = still.filter((id) => pts.get(id) === low)
-    if (lowest.length > 1) {
-      skipped.push({ week: snap.week, reason: 'tie' })
-      continue
-    }
-    alive.delete(lowest[0]!)
-    out.push({ week: snap.week, rosterId: lowest[0]!, points: low })
   }
-  if (scoredWeeks === 0) return null
+  if (weeks.length === 0) return null
+  // The elimination rule lives in one place (lib/side-games/lastTeamStanding.ts): native leagues read it too.
+  const survivor = lastTeamStanding(weeks, ids)
   const order = new Map(ids.map((id, i) => [id, i]))
   const highScores = [...tops.entries()]
     .map(([rosterId, weeks]) => ({ rosterId, weeks }))
     .sort((a, b) => b.weeks.length - a.weeks.length || (order.get(a.rosterId) ?? 0) - (order.get(b.rosterId) ?? 0))
-  return { survivor: { out, alive: ids.filter((id) => alive.has(id)), skipped }, highScores }
+  return { survivor, highScores }
 }
 
 function scheduleSwapCells(

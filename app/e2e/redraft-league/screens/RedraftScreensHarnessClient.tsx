@@ -23,6 +23,7 @@ import { guillotineSummaryResponse,
   rosterResponse,
   scoreboardResponse,
   seedsResponse,
+  sideContestsResponse,
   standingsResponse,
   weekCardsResponse,
   activityResponse,
@@ -117,6 +118,7 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage, leagueTyp
     if (path.endsWith('/future-picks')) return json(futurePicksResponse())
     if (path.endsWith('/scoring/matchups')) return json(scoreboardResponse(s))
     if (path.endsWith('/scoring/standings')) return json(standingsResponse(s))
+    if (path.endsWith('/side-contests')) return json(sideContestsResponse())
     if (path.endsWith('/week-cards')) return json(weekCardsResponse(s))
     // The League page's story section: a real build from SAMPLE results (lib/redraft/weeklyStoryline.ts).
     if (path.endsWith('/stories')) {

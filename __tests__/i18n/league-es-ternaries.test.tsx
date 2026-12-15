@@ -51,7 +51,8 @@ const SAME_IN_SPANISH = new Set(['league.payouts.final'])
 
 describe('league catalog keys', () => {
   it('finds every key the migration added (the prefix filter is not silently empty)', () => {
-    expect(NEW_KEYS).toHaveLength(82)
+    // 82 from the migration, plus the 8 `league.sideContests.last.*` keys (Last team standing, 2026-12-15).
+    expect(NEW_KEYS).toHaveLength(90)
   })
 
   it.each(NEW_KEYS)('%s has English and natural Spanish', (key) => {

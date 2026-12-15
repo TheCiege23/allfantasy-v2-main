@@ -81,7 +81,8 @@ describe('weekly prizes card', () => {
     await screen.findByText('Saved.')
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
     expect(put[0]).toBe('/api/leagues/L/side-contests')
-    expect(JSON.parse(String(put[1]!.body))).toEqual({ high_score: { enabled: true, prize: '20' }, closest_loss: { enabled: false, prize: '' } })
+    // The third switch (Last team standing, 2026-12-15) rides in the same save, off unless ticked.
+    expect(JSON.parse(String(put[1]!.body))).toEqual({ high_score: { enabled: true, prize: '20' }, closest_loss: { enabled: false, prize: '' }, last_standing: { enabled: false } })
     expect(screen.getByText('Winners appear here once the first week is final.')).toBeTruthy()
   })
 
