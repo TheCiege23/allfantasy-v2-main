@@ -37,7 +37,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ leagueI
     liveRookieFeed<Input['league']>(id,'league'), liveLeagueRosters(id), liveLeagueUsers(id),
     liveRookieFeed<Input['games']>(id,'winners_bracket'), liveRookieFeed<Input['trades']>(id,'traded_picks'),
   ])
-  if (!league || !rosters || !users || !games)
+  // All-roster playoffs can be projected before Sleeper publishes the first matchup.
+  if (!league || !rosters || !users || (!games && league.settings.playoff_teams !== league.total_rosters))
     return NextResponse.json({ error: 'Waiting for the Sleeper playoff bracket and rosters.' }, { status: 503 })
   const [prior,draft] = await Promise.all([
     league.previous_league_id ? liveLeagueRosters(league.previous_league_id) : null,
@@ -51,7 +52,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ leagueI
   if (!hasStats(rosters)) return NextResponse.json({ error: 'Waiting for roster stats.' }, { status: 503 })
   try {
     const board = sleeperBoard({
-      league, rosters, games, trades: Array.isArray(trades) ? trades : null,
+      league, rosters, games: games ?? [], trades: Array.isArray(trades) ? trades : null,
       users: users.map(u => ({...u, display_name: u.display_name ?? '', metadata: u.metadata ?? undefined})),
       history: { rosters: prior && hasStats(prior) ? prior : undefined, slots },
     })
