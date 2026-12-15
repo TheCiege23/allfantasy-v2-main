@@ -5,6 +5,8 @@ import { prisma } from '@/lib/prisma'
 import { parseSections } from '@/lib/constitution/constitutionBuilder'
 import { resolveNormalizedLeagueContext } from '@/lib/league-context-engine'
 import { sanitizeUntrusted, sanitizeUntrustedExcerpt } from '@/lib/chimmy/sanitizeUntrusted'
+import { leagueDocsGroundingLines } from '@/lib/chimmy/leagueDocsGrounding'
+import { listLeagueDocs } from '@/lib/league-docs/leagueDocsService'
 
 /** Membership is checked before reading any published text. */
 export async function buildSelectedLeagueRules(leagueId: string, userId: string): Promise<string> {
@@ -23,6 +25,8 @@ export async function buildSelectedLeagueRules(leagueId: string, userId: string)
     : null
   const validVersion = typeof metadata === 'object' && metadata !== null &&
     !Array.isArray(metadata) && typeof metadata.version === 'number'
+  // The commissioner's own docs and lore (lib/league-docs). Read only here, after membership is proven above.
+  const docs = await listLeagueDocs(leagueId).catch(() => null)
   const category = nativeCategoryScoringContext(scoring?.rawSources?.settingsJson, sport)
   /*
    * 🛑 NOT `rawSources`. It carries the league's WHOLE stored settings blob (`settingsJson`), and the
@@ -44,5 +48,6 @@ export async function buildSelectedLeagueRules(leagueId: string, userId: string)
           ...sections.map(({ title, body }) => JSON.stringify({ title: sanitizeUntrusted(title), body: sanitizeUntrustedExcerpt(body, 600) })),
         ]
       : [published === null ? 'No published constitution was found for this season.' : 'The published constitution could not be verified.']),
+    ...leagueDocsGroundingLines(docs),
   ].join('\n')
 }

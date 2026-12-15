@@ -61,6 +61,7 @@ export type LeagueArea = {
     | 'trades'
     | 'waivers'
     | 'history'
+    | 'docs'
     | 'announcements'
     | 'intelligence'
   label: string
@@ -149,6 +150,16 @@ export function buildLeagueAreas(league: HubLeague, language = 'en'): LeagueArea
       label: m.areaHistoryLabel,
       description: m.areaHistoryDescription,
       link: { label: m.areaHistoryLink, href: core('career'), external: false },
+      changeOn: null,
+      note: null,
+    },
+    {
+      // The league's own handbook (lib/league-docs): written by the commissioner, read by every member
+      // and by Chimmy. The link lands on its card in the league's Record Book.
+      key: 'docs',
+      label: m.areaDocsLabel,
+      description: m.areaDocsDescription,
+      link: { label: m.areaDocsLink, href: `${leaguePage(league.id, 'settings')}#af-lsh-league-docs`, external: false },
       changeOn: null,
       note: null,
     },

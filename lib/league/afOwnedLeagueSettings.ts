@@ -87,6 +87,10 @@ export const AF_OWNED_LEAGUE_SETTINGS_KEYS = [
   'idpChimmyPrefs', // lib/idp/ai/idpChimmy.ts
   'chimmySpeaksUp', // lib/league-chat/chimmyIdentity.ts — "Chimmy speaks up in league chat" (Commissioner Hub)
 
+  // ── The league constitution (written on AllFantasy; no platform has one) ─────
+  'constitution_answers', // lib/constitution/constitutionService.ts — house rules and the answers a draft is written from
+  'constitution_amendments', // ditto — every amendment, its vote and its status
+
   // ── AllFantasy commissioner tools and their state ─────────────────────────
   'commissioner_ratings', // /api/leagues/[id]/commissioner-rating
   'last_rating_prompt_season', // lib/commissioner/CommissionerRatingTrigger.ts

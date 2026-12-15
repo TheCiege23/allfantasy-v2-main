@@ -205,6 +205,22 @@ export const standingsBoardMessages = defineMessages({
     swapColRecord: 'Record',
     swapColChange: 'Wins vs real',
     swapSame: 'same',
+    // ── Side games ──
+    sideSummary: 'Side games — last team standing and weekly high scores',
+    sideIntro: 'Scored from each week’s final points. Nothing to enter, nothing at stake.',
+    sideUnknownTeam: 'A team no longer in the league',
+    sideSurvivorTitle: 'Last team standing',
+    sideSurvivorRule: 'Each week, the lowest scorer still in goes out. A tie for lowest sends nobody out.',
+    sideSurvivorWinner: (name: string) => `${name} is the last team standing.`,
+    sideSurvivorAlive: (count: number, names: string[]) => `Still in (${count}): ${names.join(', ')}.`,
+    sideSurvivorListLabel: 'Who went out, week by week',
+    sideWeek: (week: number) => `Week ${week}`,
+    sideOut: (name: string) => `${name} out`,
+    sideNobodyTie: 'Nobody out — tie for the lowest score',
+    sideNobodyUnscored: 'Nobody out — a team still in had no score',
+    sideHighTitle: 'Weekly high scores',
+    sideHighRule: 'How many weeks each team had the top score in the league.',
+    sideHighWeeks: (weeks: number[]) => `${weeks.length === 1 ? 'Week' : 'Weeks'} ${weeks.join(', ')}`,
     // ── WhyAbove ──
     powerWhy: (p: PowerWhy): string =>
       p.scoresDiffer
@@ -293,6 +309,21 @@ export const standingsBoardMessages = defineMessages({
     swapColRecord: 'Récord',
     swapColChange: 'Victorias vs. real',
     swapSame: 'igual',
+    sideSummary: 'Juegos paralelos: último equipo en pie y mejores puntuaciones semanales',
+    sideIntro: 'Se calculan con los puntos finales de cada semana. No hay que apuntarse ni hay nada en juego.',
+    sideUnknownTeam: 'Un equipo que ya no está en la liga',
+    sideSurvivorTitle: 'Último equipo en pie',
+    sideSurvivorRule: 'Cada semana queda fuera el equipo con menos puntos entre los que siguen. Si hay empate, nadie queda fuera.',
+    sideSurvivorWinner: (name) => `${name} es el último equipo en pie.`,
+    sideSurvivorAlive: (count, names) => `Siguen (${count}): ${names.join(', ')}.`,
+    sideSurvivorListLabel: 'Quién quedó fuera, semana a semana',
+    sideWeek: (week) => `Semana ${week}`,
+    sideOut: (name) => `${name}, fuera`,
+    sideNobodyTie: 'Nadie fuera: empate en la puntuación más baja',
+    sideNobodyUnscored: 'Nadie fuera: un equipo que sigue no tuvo puntuación',
+    sideHighTitle: 'Mejores puntuaciones semanales',
+    sideHighRule: 'Cuántas semanas tuvo cada equipo la mejor puntuación de la liga.',
+    sideHighWeeks: (weeks) => `${weeks.length === 1 ? 'Semana' : 'Semanas'} ${weeks.join(', ')}`,
     powerWhy: (p) =>
       p.scoresDiffer
         ? `${p.up} tiene ${p.upScore} puntos de rendimiento frente a ${p.lowScore} de ${p.low}: récord contra todos ${p.upAllPlay} frente a ${p.lowAllPlay}${p.weighted ? ', con más peso para las últimas tres semanas' : ''}.`

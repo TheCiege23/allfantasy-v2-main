@@ -37,6 +37,7 @@ import { useMessages } from '@/components/i18n/useMessages'
 import { standingsGuideMessages } from '@/lib/core-app/messages/standingsGuide'
 import { standingsBoardMessages } from '@/lib/core-app/messages/standingsScreen'
 import { ScheduleSwap } from './ScheduleSwap'
+import { SideGames } from './SideGames'
 import { redraftRaceTag } from '@/lib/core-app/redraftCoreRace'
 
 /**
@@ -1941,6 +1942,18 @@ export function StandingsBoardView({
         <StandingsPointsChart board={board} teams={board.teams} />
       </section>
       </details>
+
+      {/*
+        Side games (2026-12-15): scored from the weekly points, folded so the table stays the answer.
+        Not in an elimination league (guillotine, survivor): "last team standing" beside the league's
+        own elimination table would be a second, different answer to who is out.
+      */}
+      {board.sideGames && !elimination ? (
+        <details className="af-stg-deeper" data-testid="standings-side-games-fold">
+          <summary>{m.sideSummary}</summary>
+          <SideGames board={board} />
+        </details>
+      ) : null}
     </div>
     </EliminationContext.Provider>
   )

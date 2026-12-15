@@ -410,6 +410,24 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 .af-lsh-rivalry-answer { margin: 0 0 12px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .af-lsh-rivalry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .af-lsh-rivalry-actions .af-lsh-btn { min-height: 44px; }
+/*
+ * League Docs and Lore (LeagueDocs.tsx). Each doc is a row that opens to its text; the text keeps its
+ * line breaks and wraps, so a pasted wall of rules never scrolls sideways.
+ */
+.af-lsh-docs-group + .af-lsh-docs-group { margin-top: 16px; }
+.af-lsh-docs-group h4 { margin: 0 0 4px; }
+.af-lsh-docs-list { list-style: none; margin: 0; padding: 0; }
+.af-lsh-docs-list > li { border-bottom: 1px solid var(--lsh-rule); }
+.af-lsh-doc > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-height: 44px; padding: 10px 0; cursor: pointer; }
+.af-lsh-doc > summary:focus-visible { outline: 2px solid var(--lsh-accent-ink); outline-offset: 2px; border-radius: 8px; }
+.af-lsh-doc-title { flex: 1 1 160px; min-width: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.af-lsh-doc > summary small { font-size: 12px; color: var(--lsh-muted); white-space: nowrap; }
+.af-lsh-doc-body { margin: 0 0 12px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.af-lsh-docs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.af-lsh-docs-actions .af-lsh-btn { min-height: 44px; }
+.af-lsh-docs-form { display: flex; flex-direction: column; gap: 14px; padding: 12px 0; }
+.af-lsh-docs-form .af-lsh-field { flex: 0 0 auto; }
+.af-lsh-input.af-lsh-docs-text { min-height: 180px; padding: 12px 14px; line-height: 1.5; resize: vertical; font-family: inherit; }
 /* All-Time Standings on a phone: the Titles column is hidden, so a champion's count sits under their record. */
 .af-lsh-who small.af-lsh-titles-inline { font-size: 12px; font-weight: 700; color: var(--lsh-accent-ink); }
 @container (min-width: 700px) { .af-lsh-who small.af-lsh-titles-inline { display: none; } }

@@ -550,6 +550,12 @@ export type StandingsBoard = {
    * from those results would not match the table). Also absent on a board cached before this existed.
    */
   scheduleSwap?: Record<string, Record<string, Record3>>
+  /**
+   * Side games scored from the weekly points alone (see `sideGamesThrough`). Absent with fewer than
+   * three teams, with no scored week, on an "if scores held" board (a week still being played must
+   * not knock anyone out), and on a board cached before this existed.
+   */
+  sideGames?: SideGames
   hasHeadToHead: boolean
   medianGames: boolean
   /** How the official records relate to what the platform reports. */
@@ -666,6 +672,86 @@ function h2hThrough(snapshots: WeekSnapshot[]): Record<string, Record<string, Re
  * like with the record in the table.
  */
 export function scheduleSwapThrough(
+  snapshots: WeekSnapshot[],
+  median = false,
+): Record<string, Record<string, Record3>> {
+  return scheduleSwapCells(snapshots, median)
+}
+
+export type SideGames = {
+  /** Last team standing: each week the lowest scorer still in goes out. */
+  survivor: {
+    /** Who went out, oldest first. */
+    out: Array<{ week: number; rosterId: string; points: number }>
+    /** Still in, in the order the ids were given (the table's order). One id means a winner. */
+    alive: string[]
+    /** Weeks nobody went out: a tie for the lowest score, or a team still in had no score that week. */
+    skipped: Array<{ week: number; reason: 'tie' | 'unscored' }>
+  }
+  /** Weekly high scores: the weeks each roster topped the league, most first. A tie counts for each. */
+  highScores: Array<{ rosterId: string; weeks: number[] }>
+}
+
+/**
+ * Side games from the weekly scores, for the rosters in `ids`.
+ *
+ * Last team standing: everyone starts in. Each scored week, oldest first, the lowest scorer among
+ * the teams still in goes out, until one is left.
+ *
+ * ⚠ NOBODY GOES OUT ON A COIN FLIP OR A GAP IN THE DATA. A tie for the lowest score sends nobody out
+ * that week, and so does a week in which a team still in has no score (a bye, or a week the sync has
+ * not filled in): being unscored is not the same as scoring zero. Both are reported in `skipped`.
+ *
+ * Null with fewer than three rosters or no scored week.
+ */
+export function sideGamesThrough(snapshots: WeekSnapshot[], ids: string[]): SideGames | null {
+  if (ids.length < 3) return null
+  const field = new Set(ids)
+  const alive = new Set(ids)
+  const out: SideGames['survivor']['out'] = []
+  const skipped: SideGames['survivor']['skipped'] = []
+  const tops = new Map<string, number[]>()
+  let scoredWeeks = 0
+  for (const snap of snapshots) {
+    const pts = new Map<string, number>()
+    for (const t of snap.teams) if (t.pts != null && field.has(t.r)) pts.set(t.r, t.pts)
+    if (pts.size === 0) continue
+    scoredWeeks += 1
+
+    const top = Math.max(...pts.values())
+    if (top > 0) {
+      for (const [id, p] of pts) {
+        if (p !== top) continue
+        const weeks = tops.get(id) ?? []
+        weeks.push(snap.week)
+        tops.set(id, weeks)
+      }
+    }
+
+    if (alive.size <= 1) continue
+    const still = ids.filter((id) => alive.has(id))
+    if (still.some((id) => !pts.has(id))) {
+      skipped.push({ week: snap.week, reason: 'unscored' })
+      continue
+    }
+    const low = Math.min(...still.map((id) => pts.get(id)!))
+    const lowest = still.filter((id) => pts.get(id) === low)
+    if (lowest.length > 1) {
+      skipped.push({ week: snap.week, reason: 'tie' })
+      continue
+    }
+    alive.delete(lowest[0]!)
+    out.push({ week: snap.week, rosterId: lowest[0]!, points: low })
+  }
+  if (scoredWeeks === 0) return null
+  const order = new Map(ids.map((id, i) => [id, i]))
+  const highScores = [...tops.entries()]
+    .map(([rosterId, weeks]) => ({ rosterId, weeks }))
+    .sort((a, b) => b.weeks.length - a.weeks.length || (order.get(a.rosterId) ?? 0) - (order.get(b.rosterId) ?? 0))
+  return { survivor: { out, alive: ids.filter((id) => alive.has(id)), skipped }, highScores }
+}
+
+function scheduleSwapCells(
   snapshots: WeekSnapshot[],
   median = false,
 ): Record<string, Record<string, Record3>> {
@@ -989,6 +1075,8 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
   }
 
   const power = powerOrder(snapshots, ids)
+  // A week still being played must not knock anyone out, so an "if scores held" board has no side games.
+  const sideGames = input.asIfFinal ? null : sideGamesThrough(snapshots, ids)
   const pfRank = pointsRanks(latest, ids)
 
   /*
@@ -1140,6 +1228,7 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
     weeks: snapshots.map((s) => s.week),
     h2h,
     ...(hasHeadToHead && !usePlatform ? { scheduleSwap: scheduleSwapThrough(snapshots, medianGames) } : {}),
+    ...(sideGames ? { sideGames } : {}),
     hasHeadToHead,
     medianGames,
     platformCheck,
