@@ -46,3 +46,22 @@
   padding-inline-start: 8px;
   font-weight: 600;
 }
+.analysis {
+  border-top: 1px solid var(--line, #737e90);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.pick {
+  margin-top: 10px;
+  border-inline-start: 3px solid #739edb;
+  padding-inline-start: 10px;
+}
+
+.suggestion {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #259b85;
+  background: color-mix(in srgb, #259b85 9%, transparent);
+}

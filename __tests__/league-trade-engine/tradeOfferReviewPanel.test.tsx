@@ -52,3 +52,41 @@ it('localizes refusals, preserves pick terms and aborts a pending retry on unmou
   unmount()
   expect(send.mock.calls[1][1].signal.aborted).toBe(true)
 })
+
+it('explains the proposed edit, the new value gap and the two projected outcomes without sending it', async () => {
+  const data = { ...result, values: { give: 60, get: 100 },
+    lineups: { reason: null, season: '2026', week: 9, points: [
+      { before: 100, after: 95, delta: -5, uncovered: ['RB'] }, { before: 100, after: 110, delta: 10, covered: ['QB'] },
+    ] },
+    teams: [{ size: result.teams[0].size, focus: { wins: 7, losses: 1, ties: 0, focus: 'contend' } },
+      { size: result.teams[0].size }],
+    guidance: { status: 'search', picks: [], counter: {
+      from: 0, add: 'Bench QB', remove: 'Starting QB', give: 98, get: 100, gains: [0, 9],
+    } },
+  }
+  const send = vi.fn().mockResolvedValue({ ok: true, json: async () => data })
+  vi.stubGlobal('fetch', send)
+  render(<TradeOfferReviewPanel {...props} />)
+  fireEvent.click(screen.getByRole('button'))
+  expect(await screen.findByText('Replace Starting QB with Bench QB')).toBeTruthy()
+  expect(screen.getByText(/Contender lean/)).toBeTruthy()
+  expect(screen.getByText(/Loses its last backup · RB/)).toBeTruthy()
+  expect(screen.getByText('League value gap · 40 → 2')).toBeTruthy()
+  expect(screen.getByText(/Rivals \+9/)).toBeTruthy()
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(screen.getAllByRole('button')).toHaveLength(1)
+})
+
+it('explains pick scenarios and inherited protection in Spanish without offering a counter', async () => {
+  prefs.language = 'es'
+  const data = { ...result, terms: true, guidance: { status: 'terms', picks: [
+    { index: 0, sent: true, year: 2027, round: 2, terms: { kind: 'protected', top: 4, action: 'rolls_over' } },
+    { index: 1, sent: false, year: 2028, round: 1, terms: { kind: 'conditional', event: 'makes_playoffs', action: 'becomes_round', round: 2 } },
+  ] } }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => data }))
+  render(<TradeOfferReviewPanel {...props} />)
+  fireEvent.click(screen.getByRole('button'))
+  expect(await screen.findByText(/primeras 4/)).toBeTruthy()
+  expect(screen.getByText(/la selección cambia a la ronda 2/)).toBeTruthy()
+  expect(screen.queryByText('Contraoferta sugerida')).toBeNull()
+})

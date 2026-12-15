@@ -3,16 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from '@/app/api/leagues/[leagueId]/trades/offer-review/route'
 
 const mock = vi.hoisted(() => ({
-  prepare: vi.fn(), grade: vi.fn(), salary: vi.fn(), basis: vi.fn(), prices: vi.fn(), period: vi.fn(),
+  teams: vi.fn(), prepare: vi.fn(), grade: vi.fn(), salary: vi.fn(), basis: vi.fn(), prices: vi.fn(), period: vi.fn(),
   session: vi.fn(), access: vi.fn(), limit: vi.fn(), conflicts: vi.fn(),
 }))
 vi.mock('next-auth', () => ({ getServerSession: mock.session }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
-vi.mock('@/lib/prisma', () => ({ prisma: {} }))
+vi.mock('@/lib/prisma', () => ({ prisma: { leagueTeam: { findMany: mock.teams } } }))
 vi.mock('@/lib/league/league-access', () => ({ assertLeagueMember: mock.access }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: mock.limit }))
 vi.mock('@/lib/league-trade-engine/tradeService', () => ({ prepareTradeOffer: mock.prepare }))
-vi.mock('@/lib/league-trade-engine/serverTradeDecision', () => ({ proposalOneGrade: mock.grade }))
+vi.mock('@/lib/decision-os/trade/leagueTradeGrader', () => ({
+  createLeagueTradeGrader: async () => ({}),
+  loadNativePlayerNames: async () => (id: string) => 'Player ' + id,
+  gradeDeal: mock.grade,
+}))
 vi.mock('@/lib/core/forecast/scoringDifferences', () => ({ nflScoringDifferences: mock.conflicts }))
 vi.mock('@/lib/salary-cap/TradeContractSettlement', () => ({
   previewTradeContracts: mock.salary, SalaryCapSettlementRefused: class extends Error {},
@@ -30,8 +34,8 @@ const assets = [
 const offer = { proposerRosterId: 'a', receiverRosterId: 'b', assets }
 const prepared = () => ({
   league: { id: 'L', settings: {}, rosterSize: 3, sport: 'NFL', starters: ['QB'], season: 2026, platform: 'manual' },
-  proposer: { id: 'a', playerData: { players: ['a1', 'a2'] } },
-  receiver: { id: 'b', playerData: { players: ['b1', 'b2'] } },
+  proposer: { id: 'a', platformUserId: 'first', playerData: { players: ['a1', 'a2'] } },
+  receiver: { id: 'b', platformUserId: 'second', playerData: { players: ['b1', 'b2'] } },
   offerAssets: assets, deadline: { passed: false }, held: false,
 })
 function request(body: unknown = offer) {
@@ -46,13 +50,14 @@ beforeEach(() => {
   mock.session.mockResolvedValue({ user: { id: 'manager' } })
   mock.limit.mockReturnValue({ success: true })
   mock.access.mockResolvedValue({ ok: true })
+  mock.teams.mockResolvedValue([])
   mock.prepare.mockResolvedValue(prepared())
   mock.conflicts.mockReturnValue([])
   mock.period.mockResolvedValue({ week: 9, inSeason: true })
   mock.basis.mockResolvedValue({ week: { season: '2026', week: 9 } })
   mock.prices.mockResolvedValue(new Map(Object.entries({ a1: 20, a2: 19, b1: 10, b2: 5 })
     .map(([playerId, projectedPoints]) => [playerId, { playerId, projectedPoints, position: 'QB' }])))
-  mock.grade.mockResolvedValue({ graded: true, giveValue: 10, getValue: 15, letter: 'A' })
+  mock.grade.mockResolvedValue({ graded: true, giveValue: 10, getValue: 15, letter: 'A', sideAdvantage: 'you', percentDiff: 40, lines: [] })
   mock.salary.mockResolvedValue(null)
 })
 
@@ -108,7 +113,7 @@ describe('unsent offer review', () => {
   })
 
   it('keeps conditional pick terms out of unconditional valuations and shows a commissioner hold', async () => {
-    const pick = { ...assets[0], itemType: 'future_pick', metadata: { pickTerms: { type: 'protected' } } }
+    const pick = { ...assets[0], itemType: 'future_pick', metadata: { pickTerms: { kind: 'protected', top: 3, ifProtected: 'stays' } } }
     mock.prepare.mockResolvedValue({ ...prepared(), offerAssets: [pick], held: true })
     expect(await read({ ...offer, assets: [pick] })).toMatchObject({ held: true, terms: true, values: null, lineups: { reason: 'noPlayers' } })
     expect(mock.grade).not.toHaveBeenCalled()
@@ -137,5 +142,107 @@ describe('unsent offer review', () => {
     mock.prepare.mockRejectedValue(Object.assign(new Error('private roster identifier'), { code }))
     expect(await read()).toEqual({ issue })
     expect(mock.salary).not.toHaveBeenCalled()
+  })
+})
+
+describe('guidance on both sides of a proposal', () => {
+  it('uses a single unambiguous record and reserves rebuild advice for dynasty leagues', async () => {
+    const first = { platformUserId: 'first', wins: 8, losses: 2, ties: 0 }
+    const second = { claimedByUserId: 'second', wins: 1, losses: 8, ties: 1 }
+    mock.teams.mockResolvedValue([first, second])
+    const p = prepared()
+    mock.prepare.mockResolvedValueOnce({ ...p, league: { ...p.league, isDynasty: true } })
+    expect((await read()).teams.map((t: any) => t.focus.focus)).toEqual(['contend', 'rebuild'])
+    expect((await read()).teams[1].focus.focus).toBe('current')
+    mock.teams.mockResolvedValue([first, first, { ...second, losses: 0 }])
+    expect((await read()).teams.map((t: any) => t.focus)).toEqual([null, null])
+  })
+
+  const future = { ...assets[0], itemType: 'future_pick', itemReference: 'fdp:2027:2:original' }
+  it('compares three prices for a future pick, leaving the actual offer unchanged', async () => {
+    mock.prepare.mockResolvedValue({ ...prepared(), offerAssets: [future, assets[1]] })
+    mock.grade.mockImplementation(async (_, input) => {
+      const tier = input.give.assets[0].tier
+      const value = tier === 'early' ? 90 : tier === 'late' ? 40 : 70
+      return { graded: true, giveValue: value, getValue: 100, percentDiff: 30, sideAdvantage: 'you',
+        lines: [{ side: 'give', assetKind: 'pick', leagueValue: value }] }
+    })
+    const result = await read({ ...offer, assets: [future, assets[1]] })
+    expect(result.guidance).toMatchObject({ status: 'picks', counter: null, picks: [
+      { year: 2027, round: 2, sent: true, value: 70, range: { early: 90, mid: 70, late: 40 } },
+    ] })
+    expect(result.values.give).toBe(70)
+    expect(mock.grade).toHaveBeenCalledTimes(4)
+  })
+
+  it('keeps the exact board slot and never simulates its tier', async () => {
+    const pick = { ...future, itemReference: 'rdp:d:2:original', itemType: 'rookie_pick' }
+    mock.prepare.mockResolvedValue({ ...prepared(), offerAssets: [pick, assets[1]],
+      redraftPicks: { picks: [{ pickId: pick.itemReference, round: 2, season: 2026, overall: 14 }] } })
+    const result = await read({ ...offer, assets: [pick, assets[1]] })
+    expect(result.guidance.picks[0]).toMatchObject({ year: 2026, overall: 14, range: null })
+    expect(mock.grade).toHaveBeenCalledTimes(1)
+  })
+
+  it('carries existing protections forward, even without new offer terms', async () => {
+    const p = prepared()
+    p.league.settings = { pick_terms: { [future.itemReference]: {
+      tradeId: 'private-trade', terms: { kind: 'protected', top: 4, ifProtected: 'rolls_over' },
+    } } }
+    mock.prepare.mockResolvedValue({ ...p, offerAssets: [future, assets[1]] })
+    const result = await read({ ...offer, assets: [future, assets[1]] })
+    expect(result.guidance).toMatchObject({ status: 'terms', counter: null, picks: [
+      { value: null, range: null, terms: { kind: 'protected', top: 4, action: 'rolls_over' } },
+    ] })
+    expect(JSON.stringify(result)).not.toContain('private-trade')
+    expect(mock.grade).not.toHaveBeenCalled()
+  })
+
+  function setupSwap() {
+    const p = prepared()
+    p.league.rosterSize = 2
+    mock.prepare.mockImplementation(async input => ({ ...p, offerAssets: input.assets }))
+    // Each side has a backup. Replacing a1 with a2 gives the other team a new starter.
+    mock.grade.mockResolvedValueOnce({ graded: true, sideAdvantage: 'you', giveValue: 60, getValue: 100, percentDiff: 50, lines: [] })
+      .mockResolvedValue({ graded: true, sideAdvantage: 'even', giveValue: 98, getValue: 100, percentDiff: 2, lines: [] })
+    mock.prices.mockResolvedValue(new Map(Object.entries({ a1: 20, a2: 19, b1: 10, b2: 10 })
+      .map(([playerId, projectedPoints]) => [playerId, { playerId, projectedPoints, position: 'QB' }])))
+    return p
+  }
+
+  it('rechecks a balanced swap with the original counter link and shows both gains without sending', async () => {
+    setupSwap()
+    const result = await read({ ...offer, parentTradeId: 'parent' })
+    expect(result.guidance.counter).toEqual({ from: 0, remove: 'Player a1', add: 'Player a2',
+      give: 98, get: 100, gains: [0, 9] })
+    expect(mock.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ parentTradeId: 'parent',
+      assets: [{ ...assets[0], itemReference: 'a2' }, assets[1]] }), 'send')
+    expect(mock.salary).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['protection', 'cap', 'hold', 'changed', 'deadline', 'unknown'])('suppresses the alternative after a %s refusal', async reason => {
+    const p = setupSwap()
+    mock.prepare.mockResolvedValueOnce(p).mockImplementationOnce(async input => {
+      if (reason === 'protection') throw new Error('protected')
+      return { ...p, offerAssets: input.assets, held: reason === 'hold', deadline: { passed: reason === 'deadline' },
+        receiver: reason === 'changed' ? { ...p.receiver, playerData: [] } : p.receiver }
+    })
+    if (reason === 'cap') mock.salary.mockResolvedValueOnce(null).mockResolvedValueOnce([
+      { rosterId: 'a', violation: null }, { rosterId: 'b', violation: 'ceiling', violationYear: 2028 },
+    ])
+    if (reason === 'unknown') mock.salary.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('unavailable'))
+    expect((await read()).guidance.counter).toBeNull()
+    expect(mock.prepare).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not call a smaller value gap fair if one lineup loses points', async () => {
+    setupSwap()
+    mock.prices.mockResolvedValue(new Map(Object.entries({ a1: 20, a2: 19, b1: 10, b2: 5 })
+      .map(([playerId, projectedPoints]) => [playerId, { playerId, projectedPoints, position: 'QB' }])))
+    // Sending a2 keeps a1 starting, so make the other roster lose its best QB in the replacement.
+    mock.prices.mockResolvedValueOnce(new Map(Object.entries({ a1: 20, a2: 5, b1: 10, b2: 4 })
+      .map(([playerId, projectedPoints]) => [playerId, { playerId, projectedPoints, position: 'QB' }])))
+    expect((await read()).guidance.counter).toBeNull()
+    expect(mock.prepare).toHaveBeenCalledTimes(1)
   })
 })
