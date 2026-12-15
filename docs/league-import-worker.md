@@ -13,3 +13,9 @@ Use the dedicated worker Dockerfile at scripts/Dockerfile.import-worker with AF_
 Every minute the worker sends an authenticated PATCH to /api/leagues/import/batches. Look for consecutive "Import verification heartbeat" log entries with advancing database timestamps and enrollment false. This probe only reads the queue tables. It never refreshes processing readiness or calls commit. A missing processing heartbeat during verification is expected.
 
 For a separate approved rollout, switch the worker to process and enable AF_BACKGROUND_IMPORTS=1 on web. The app keeps foreground behavior until a real processing heartbeat arrives. An unset worker mode preserves legacy processing behavior. Drain before rollback as described above.
+
+## Single production test
+
+Set AF_BACKGROUND_IMPORTS=canary on web with AF_IMPORT_CANARY_BATCH (one UUID), AF_IMPORT_CANARY_OWNER (dedicated account ID) and AF_IMPORT_CANARY_LEAGUE (Sleeper league ID). Use an authorized QA account and a fresh league. Public batch GET and POST stay disabled. Queue only the matching single-item test through the internal enqueue function. No previously deleted imports or attestations are supported. The normal account and commissioner checks still apply.
+
+Run the dedicated worker in process mode for the test. Verify the batch outcome, one in-app receipt, roster and scoring parity, and unchanged public readiness. After the job finishes, return the worker to verify mode and remove the canary settings. Never set the public flag to 1 for this test.

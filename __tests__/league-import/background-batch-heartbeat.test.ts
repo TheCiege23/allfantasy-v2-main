@@ -8,7 +8,7 @@ const db = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
 
-import { HEARTBEAT_INTERVAL_MS, startLeaseHeartbeat, tick } from '@/lib/league-import/backgroundBatch'
+import { importCanary, HEARTBEAT_INTERVAL_MS, startLeaseHeartbeat, tick } from '@/lib/league-import/backgroundBatch'
 
 const sql = (call: unknown[]) => (call[0] as TemplateStringsArray).join('?')
 const isLeaseHeartbeat = (call: unknown[]) => /UPDATE af_import_worker_health[\s\S]*EXISTS/.test(sql(call))
@@ -127,5 +127,54 @@ describe('worker heartbeat during long imports', () => {
     stop() // idempotent
     expect(peak).toBe(1)
     expect(leaseHeartbeats().length).toBeGreaterThan(1)
+  })
+})
+
+describe('isolated import canary', () => {
+  const batchId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+  const scope = { batchId, owner: job.owner_id, leagueId: job.items[0].sourceId }
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  it('requires explicit mode and a valid scope', () => {
+    vi.stubEnv('AF_BACKGROUND_IMPORTS', 'canary')
+    vi.stubEnv('AF_IMPORT_CANARY_OWNER', job.owner_id)
+    vi.stubEnv('AF_IMPORT_CANARY_LEAGUE', scope.leagueId)
+    vi.stubEnv('AF_IMPORT_CANARY_BATCH', '')
+    expect(importCanary()).toBeNull()
+    vi.stubEnv('AF_IMPORT_CANARY_BATCH', batchId)
+    expect(importCanary()).toEqual(scope)
+    vi.stubEnv('AF_BACKGROUND_IMPORTS', '0')
+    expect(importCanary()).toBeNull()
+  })
+
+  it('filters before leasing and never signals public readiness or cleans other jobs', async () => {
+    db.$queryRaw.mockResolvedValue([])
+    expect(await tick(vi.fn(), scope)).toBe(false)
+    const call = db.$queryRaw.mock.calls[0]
+    expect(call.slice(1)).toEqual(expect.arrayContaining([false, batchId, scope.owner, scope.leagueId]))
+    expect(sql(call)).toContain("provider = 'sleeper'")
+    expect(db.$executeRaw).not.toHaveBeenCalled()
+  })
+
+  it('will not commit another owner, source, provider, deleted or multi-league job', async () => {
+    const commit = vi.fn()
+    for (const change of [{ owner_id: 'other' }, { id: 'other' }, { provider: 'fantrax' },
+      { items: [{ sourceId: 'other' }] }, { items: [...job.items, ...job.items] },
+      { items: [{ ...job.items[0], previouslyDeleted: true }] }]) {
+      db.$queryRaw.mockResolvedValue([{ ...job, id: batchId, ...change }])
+      expect(await tick(commit, scope)).toBe(false)
+    }
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('completes the matching job with one receipt and no public heartbeat', async () => {
+    db.$queryRaw.mockResolvedValue([{ ...job, id: batchId }])
+    const commit = slowCommit(90000)
+    const run = tick(commit, scope)
+    await vi.advanceTimersByTimeAsync(90000)
+    expect(await run).toBe(true)
+    expect(commit).toHaveBeenCalledWith(scope.owner, 'sleeper', job.items[0])
+    expect(db.platformNotification.upsert).toHaveBeenCalledTimes(1)
+    expect(db.$executeRaw.mock.calls.map(sql).join(' ')).not.toContain('af_import_worker_health')
   })
 })

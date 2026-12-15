@@ -10,7 +10,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { tick } from '@/lib/league-import/backgroundBatch'
+import { importCanary, tick } from '@/lib/league-import/backgroundBatch'
 import { constantTimeEqual } from '@/lib/http/machineCredential'
 import { NextRequest, NextResponse } from 'next/server'
 import {
@@ -258,7 +258,8 @@ export async function POST(req: NextRequest) {
 // batch can provide these. Both entry points share the provider/commissioner gate.
 export async function PATCH(req: NextRequest) {
   const secret = process.env.IMPORT_WORKER_SECRET?.trim()
-  if (process.env.AF_BACKGROUND_IMPORTS !== '1' || !secret ||
+  const scope = importCanary()
+  if ((process.env.AF_BACKGROUND_IMPORTS !== '1' && !scope) || !secret ||
       !constantTimeEqual(req.headers.get('authorization') ?? '', 'Bearer ' + secret)) {
     return new NextResponse(null, { status: 403 })
   }
@@ -268,7 +269,7 @@ export async function PATCH(req: NextRequest) {
     return commitForOwner(userId, { json: async () => ({
       provider, sourceId: item.sourceId, confirmReimportOfDeleted: item.previouslyDeleted === true,
     }) })
-  })
+  }, scope)
   return NextResponse.json({ worked })
 }
 
