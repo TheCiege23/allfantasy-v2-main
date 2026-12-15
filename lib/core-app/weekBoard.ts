@@ -72,16 +72,8 @@ import type { ExtraMatchupView } from '@/lib/redraft/oddTeamExtraMatchupRules'
  */
 export { COIN_FLIP_POINTS } from './weekBoardRules'
 
-/**
- * Guillotine and survivor leagues eliminate the LOWEST score each week, so the
- * weekly stake is existential rather than a head-to-head result. Read off
- * `League.leagueType`, where the create wizard and the importers both record
- * the format — no new query, no guess.
- */
-export function isEliminationFormat(leagueType: string | null | undefined): boolean {
-  const t = String(leagueType ?? '').toLowerCase()
-  return t.includes('guillotine') || t.includes('guilly') || t.includes('survivor')
-}
+// The rule itself lives in ./eliminationFormat.ts (pure, loadable on its own); this stays the import callers use.
+export { isEliminationFormat } from './eliminationFormat'
 
 // ── Types ──────────────────────────────────────────────────────────────
 

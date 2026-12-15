@@ -6,6 +6,7 @@ import { shareCardImage } from '@/components/decide/shareCard'
 import { useMessages } from '@/components/i18n/useMessages'
 import { shareMomentMessages } from '@/lib/core-app/messages/shareMoment'
 import { ordinal, type RecapAward } from '@/lib/league-chat/recapAwards'
+import './recap-award-cards.css'
 
 /**
  * The week's awards as cards under Chimmy's weekly recap (2026-12-13).

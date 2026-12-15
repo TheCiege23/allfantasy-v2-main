@@ -13,7 +13,7 @@ import { CONTEST_KINDS, CONTEST_LABELS, formatPrize, type SideContestsView } fro
 
 export type LeagueOfficeInput = {
   viewerRole: 'commissioner' | 'member'
-  prizes: Pick<SideContestsView, 'config' | 'weeks' | 'totals'> | null
+  prizes: (Pick<SideContestsView, 'config' | 'weeks' | 'totals'> & Partial<Pick<SideContestsView, 'lastStanding'>>) | null
   /** Trades the viewer can see in review, each already explained (lib/redraft/tradeReviewWindow.ts). */
   trades: ReadonlyArray<{ teams: string; explainer: string }>
   /** Commissioners only: the latest stat-correction review. */
@@ -52,9 +52,29 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 const list = (names: readonly string[]) =>
   names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
+/**
+ * Last team standing (lib/side-contests), when the commissioner has switched it on: who is still in and
+ * who went out, exactly as the standings card shows it. Team names are league-written, so they are data.
+ */
+function lastStandingLines(p: NonNullable<LeagueOfficeInput['prizes']>): string[] {
+  const last = p.lastStanding
+  if (!last?.enabled) return []
+  const rule = 'Last team standing is on: each finished regular-season week the lowest scorer still in goes out; a tie for the lowest score, or a team still in with no score that week, sends nobody out. It has no weekly prize.'
+  if (!last.game) return [rule, 'No week has finished yet, so everyone is still in.']
+  const { alive, out } = last.game
+  const lines = [rule]
+  lines.push(
+    alive.length === 1
+      ? `Last team standing winner: ${alive[0].teamName}.`
+      : `Still in (${alive.length}): ${list(alive.map((a) => a.teamName))}.`,
+  )
+  if (out.length) lines.push(`Out so far: ${out.map((o) => `week ${o.week} ${o.teamName} (${fmt(o.points)})`).join('; ')}.`)
+  return lines
+}
+
 function prizeLines(p: NonNullable<LeagueOfficeInput['prizes']>): string[] {
   const on = CONTEST_KINDS.filter((k) => p.config[k].enabled)
-  if (on.length === 0) return []
+  if (on.length === 0) return lastStandingLines(p)
   const lines = [
     `Weekly prizes: ${on.map((k) => `${CONTEST_LABELS[k].en.toLowerCase()}${p.config[k].prizeCents ? ` (${formatPrize(p.config[k].prizeCents)} a week)` : ''}`).join(' and ')}. Regular-season weeks only; a tie splits the prize.`,
   ]
@@ -73,7 +93,7 @@ function prizeLines(p: NonNullable<LeagueOfficeInput['prizes']>): string[] {
   }
   const money = p.totals.filter((t) => t.prizeCents > 0)
   if (money.length) lines.push(`Season prize money so far: ${money.map((t) => `${t.teamName} ${formatPrize(t.prizeCents)}`).join(', ')}.`)
-  return lines
+  return [...lines, ...lastStandingLines(p)]
 }
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`

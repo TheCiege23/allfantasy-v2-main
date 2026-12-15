@@ -10,7 +10,9 @@ import { notifyMentions, leagueMentionRoomId } from '@/lib/chat-core/notifyMenti
 import { CHIMMY_DISPLAY_NAME, chimmyMomentLabelOf, isChimmyAuthored } from '@/lib/league-chat/chimmyIdentity'
 import { MessageModerationMenu } from '@/components/moderation/MessageModerationMenu'
 import { RecapShareButton } from '@/components/core-app/comms/RecapShareButton'
+import { RecapAwardCards } from '@/components/core-app/comms/RecapAwardCards'
 import { isWeeklyRecap } from '@/lib/league-chat/recapShare'
+import { parseRecapAwards, recapTextWithoutAwards, recapWeekOf } from '@/lib/league-chat/recapAwards'
 import { survivorIdolArt } from '@/lib/survivor/survivorIdolTypes'
 import ShareChimmyAnswerButton, { isShareableChimmyAnswer, postChimmyShare } from '@/components/chat/ShareChimmyAnswerButton'
 
@@ -691,15 +693,25 @@ export function LeagueChatInPanel({
                         </span>
                       </div>
                       <div className="mt-1 max-w-[92%] whitespace-pre-wrap rounded-[18px] rounded-tl-md bg-[#0f1a2e] px-3 py-2 text-[15px] leading-[1.42] text-white ring-1 ring-inset ring-cyan-400/25">
-                        {message.text}
+                        {/* A weekly recap's awards are drawn as cards under it, so the bubble leaves those lines out: each award is said once. */}
+                        {isWeeklyRecap(meta) ? recapTextWithoutAwards(message.text) : message.text}
                       </div>
                       {isWeeklyRecap(meta) ? (
-                        <RecapShareButton
-                          leagueId={selectedLeague.id}
-                          leagueName={selectedLeague.name}
-                          recap={message.text}
-                          className="mt-1.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#22d3ee] px-3.5 text-[13px] font-semibold text-[#04050c] transition hover:brightness-110 disabled:opacity-60"
-                        />
+                        <>
+                          {/* The same cards as the core app's league chat (2026-12-15): tap one to share that award as an image. */}
+                          <RecapAwardCards
+                            leagueId={selectedLeague.id}
+                            messageId={message.id}
+                            awards={parseRecapAwards(message.text)}
+                            week={recapWeekOf(meta)}
+                          />
+                          <RecapShareButton
+                            leagueId={selectedLeague.id}
+                            leagueName={selectedLeague.name}
+                            recap={message.text}
+                            className="mt-1.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#22d3ee] px-3.5 text-[13px] font-semibold text-[#04050c] transition hover:brightness-110 disabled:opacity-60"
+                          />
+                        </>
                       ) : null}
                     </div>
                   </div>

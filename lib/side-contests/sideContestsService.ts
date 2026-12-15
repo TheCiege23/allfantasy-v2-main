@@ -8,9 +8,12 @@ import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { getLeagueRole } from '@/lib/league/permissions'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
+import { isEliminationFormat } from '@/lib/core-app/eliminationFormat'
 import {
   CONTEST_KINDS,
+  lastStandingFromMatchups,
   prizeTotals,
+  readLastStandingOn,
   readSideContests,
   weeklyResults,
   type ContestWinner,
@@ -26,12 +29,16 @@ export async function readSideContestsView(leagueId: string, userId: string | nu
   const role = await getLeagueRole(leagueId, userId!)
   const canEdit = role === 'commissioner' || role === 'co_commissioner'
 
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, leagueType: true, leagueVariant: true } })
   if (!league) return { ok: false, status: 404 }
   const config = readSideContests(league.settings)
-  const empty = { ok: true as const, canEdit, config, season: null, weeks: [], totals: [] }
+  // A guillotine or survivor league already has its own answer to "who is out". Last team standing beside
+  // it would name different teams, so it is not offered there, and a stored switch reads as off.
+  const lastAvailable = !isEliminationFormat(league.leagueType) && !isEliminationFormat(league.leagueVariant)
+  const lastOn = lastAvailable && readLastStandingOn(league.settings)
+  const empty = { ok: true as const, canEdit, config, season: null, weeks: [], totals: [], lastStanding: { enabled: lastOn, available: lastAvailable, game: null } }
   if (resolveWriteAuthority(league) !== 'NATIVE') return { ...empty, native: false }
-  if (!CONTEST_KINDS.some((k) => config[k].enabled)) return { ...empty, native: true }
+  if (!lastOn && !CONTEST_KINDS.some((k) => config[k].enabled)) return { ...empty, native: true }
 
   const season = await prisma.redraftSeason.findFirst({ where: { leagueId }, orderBy: { season: 'desc' }, select: { id: true, season: true } })
   if (!season) return { ...empty, native: true }
@@ -54,11 +61,27 @@ export async function readSideContestsView(leagueId: string, userId: string | nu
     ...(w.opponentRosterId ? { opponentName: nameOf(w.opponentRosterId) } : {}),
   })
 
+  // Last team standing, from the same stored scores. The field is ordered by team name, so who is "still
+  // in" reads the same on every load whatever order the rows came back in.
+  const byName = [...rosterIds].sort((a, b) => nameOf(a).localeCompare(nameOf(b)) || a.localeCompare(b))
+  const last = lastOn ? lastStandingFromMatchups(matchups, byName) : null
+
   return {
     ok: true,
     native: true,
     canEdit,
     config,
+    lastStanding: {
+      enabled: lastOn,
+      available: lastAvailable,
+      game: last
+        ? {
+            alive: last.alive.map((rosterId) => ({ rosterId, teamName: nameOf(rosterId) })),
+            out: last.out.map((o) => ({ ...o, teamName: nameOf(o.rosterId) })),
+            skipped: last.skipped,
+          }
+        : null,
+    },
     season: season.season,
     weeks: [...results].reverse().map((w) => ({
       week: w.week,

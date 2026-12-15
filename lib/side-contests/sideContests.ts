@@ -17,9 +17,16 @@
  * The prize totals per team (`prizeTotals`) are what the payout calculator sums. AllFantasy tracks
  * the money; it does not move it.
  *
+ * LAST TEAM STANDING (2026-12-15) is a third game the commissioner can switch on, stored beside the two
+ * above under `last_standing`. It is a season-long game with no weekly prize, so it is NOT a
+ * `ContestKind`: `CONTEST_KINDS`, the prize totals and the payout calculator are untouched by it. Each
+ * finished regular-season week the lowest scorer still in goes out (lib/side-games/lastTeamStanding.ts,
+ * the same rule the Standings side games use).
+ *
  * Pure.
  */
 import { isSealedWeek } from '@/lib/redraft/weekSealed'
+import { lastTeamStanding, type LastTeamStanding, type ScoredWeek } from '@/lib/side-games/lastTeamStanding'
 
 /**
  * League.settings key. "prize" in the name puts it under the co-commissioner MONEY scope
@@ -51,6 +58,19 @@ export const CONTEST_LABELS: Record<ContestKind, { en: string; es: string; helpE
   },
 }
 
+/** The season-long game's key inside the stored object. Not a `ContestKind`: it carries no weekly prize. */
+export const LAST_STANDING_KEY = 'last_standing'
+
+export const LAST_STANDING_LABEL = {
+  en: 'Last team standing',
+  es: 'Último equipo en pie',
+  helpEn: 'Each week the lowest scorer still in goes out. The last team left wins.',
+  helpEs: 'Cada semana queda fuera el equipo con menos puntos de los que siguen. Gana el último que quede.',
+} as const
+
+/** What a save writes: the two weekly contests, and the season-long game only when the save named it. */
+export type StoredSideContests = SideContestsConfig & { [LAST_STANDING_KEY]?: { enabled: boolean } }
+
 const OFF: ContestConfig = { enabled: false, prizeCents: 0 }
 
 function readOne(raw: unknown): ContestConfig {
@@ -66,20 +86,37 @@ export function readSideContests(settings: unknown): SideContestsConfig {
   return { high_score: readOne(o.high_score), closest_loss: readOne(o.closest_loss) }
 }
 
-type ParseResult = { ok: true; value: SideContestsConfig } | { ok: false; error: string }
+/** Whether the commissioner has switched Last team standing on. Anything but a stored `true` is off. */
+export function readLastStandingOn(settings: unknown): boolean {
+  const raw = settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[SIDE_CONTESTS_KEY] : null
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>)[LAST_STANDING_KEY] : null
+  return Boolean(o && typeof o === 'object' && !Array.isArray(o) && (o as Record<string, unknown>).enabled === true)
+}
+
+type ParseResult = { ok: true; value: StoredSideContests } | { ok: false; error: string }
 
 /**
  * A commissioner's save. Each contest is `{ enabled, prize }` where `prize` is dollars (a number, or a
  * string like "25" or "12.50"); empty means no prize. A contest left out is saved as off; an unknown
- * one is refused rather than kept.
+ * one is refused rather than kept. `last_standing` is `{ enabled }` only: a prize sent with it is
+ * refused, because the game has no weekly prize and silently dropping money someone typed would lie.
  */
 export function parseSideContestsInput(body: unknown): ParseResult {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'Send the contests to save.' }
   const o = body as Record<string, unknown>
   for (const key of Object.keys(o)) {
-    if (!(CONTEST_KINDS as readonly string[]).includes(key)) return { ok: false, error: `Unknown contest: ${key}.` }
+    if (key !== LAST_STANDING_KEY && !(CONTEST_KINDS as readonly string[]).includes(key)) return { ok: false, error: `Unknown contest: ${key}.` }
   }
-  const value = { high_score: OFF, closest_loss: OFF } as SideContestsConfig
+  const value: StoredSideContests = { high_score: OFF, closest_loss: OFF }
+  const last = o[LAST_STANDING_KEY]
+  if (last != null) {
+    if (typeof last !== 'object' || Array.isArray(last)) return { ok: false, error: `${LAST_STANDING_LABEL.en}: send whether it is on.` }
+    const keys = Object.keys(last as Record<string, unknown>)
+    if (keys.some((k) => k !== 'enabled')) return { ok: false, error: `${LAST_STANDING_LABEL.en}: it has no weekly prize; send only whether it is on.` }
+    const { enabled } = last as Record<string, unknown>
+    if (typeof enabled !== 'boolean') return { ok: false, error: `${LAST_STANDING_LABEL.en}: say whether it is on.` }
+    value[LAST_STANDING_KEY] = { enabled }
+  }
   for (const kind of CONTEST_KINDS) {
     const c = o[kind]
     if (c == null) continue
@@ -188,6 +225,43 @@ export function weeklyResults(matchups: readonly ContestMatchup[], config: SideC
   return out
 }
 
+/**
+ * Last team standing for the season so far, from the same stored final scores, or null with fewer than
+ * three teams or no finished week.
+ *
+ *   counted        regular-season weeks whose real matchups are all final, oldest first
+ *   the field      every roster that has played a real regular-season game, in the order `order` gives
+ *                  (rosters it does not name follow, by id), so the answer does not depend on row order
+ *   a bye          that team has no score that week, so NOBODY goes out (see lastTeamStanding.ts)
+ *   a tie for low  nobody goes out
+ */
+export function lastStandingFromMatchups(matchups: readonly ContestMatchup[], order: readonly string[] = []): LastTeamStanding | null {
+  const byWeek = new Map<number, ContestMatchup[]>()
+  for (const m of matchups) if (isRegular(m)) byWeek.set(m.week, [...(byWeek.get(m.week) ?? []), m])
+
+  const field = new Set<string>()
+  const weeks: ScoredWeek[] = []
+  for (const week of [...byWeek.keys()].sort((a, b) => a - b)) {
+    const rows = byWeek.get(week)!
+    const games = rows.filter(isRealGame)
+    for (const g of games) {
+      field.add(g.homeRosterId)
+      field.add(g.awayRosterId!)
+    }
+    if (games.length === 0 || !isSealedWeek(rows)) continue
+    const points = new Map<string, number>()
+    for (const g of games) {
+      points.set(g.homeRosterId, Math.max(points.get(g.homeRosterId) ?? -Infinity, round2(g.homeScore)))
+      points.set(g.awayRosterId!, Math.max(points.get(g.awayRosterId!) ?? -Infinity, round2(g.awayScore)))
+    }
+    weeks.push({ week, points })
+  }
+  if (field.size < 3 || weeks.length === 0) return null
+  const rank = new Map(order.map((id, i) => [id, i]))
+  const ids = [...field].sort((a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity) || a.localeCompare(b))
+  return lastTeamStanding(weeks, ids)
+}
+
 type PrizeTotal = { rosterId: string; wins: Record<ContestKind, number>; prizeCents: number }
 
 /**
@@ -224,4 +298,17 @@ export type SideContestsView = {
   /** Newest week first. */
   weeks: Array<{ week: number; contests: Partial<Record<ContestKind, NamedWinner[]>> }>
   totals: Array<{ rosterId: string; teamName: string; wins: Record<ContestKind, number>; prizeCents: number }>
+  /** Last team standing. `game` is null until a week is final, or with fewer than three teams. */
+  lastStanding: {
+    enabled: boolean
+    /** False in a guillotine or survivor league, which has its own eliminations: the game is not offered. */
+    available: boolean
+    game: null | {
+      /** Still in, by team name. One team means a winner. */
+      alive: Array<{ rosterId: string; teamName: string }>
+      /** Who went out, oldest week first. */
+      out: Array<{ week: number; rosterId: string; teamName: string; points: number }>
+      skipped: LastTeamStanding['skipped']
+    }
+  }
 }

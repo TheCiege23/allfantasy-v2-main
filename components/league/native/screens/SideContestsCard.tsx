@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   CONTEST_KINDS,
   CONTEST_LABELS,
+  LAST_STANDING_LABEL,
   formatPrize,
   type ContestKind,
   type SideContestsConfig,
@@ -19,14 +20,60 @@ import { Card } from './NativeScreenParts'
  * turns a contest on; the commissioner sets them up here. Hidden for everyone else until then.
  * English and Spanish. A message the server sends back (a refused save) is shown as it comes.
  */
-type Draft = Record<ContestKind, { enabled: boolean; prize: string }>
+type Draft = Record<ContestKind, { enabled: boolean; prize: string }> & { last_standing: { enabled: boolean } }
 
-const toDraft = (c: SideContestsConfig): Draft => ({
+const toDraft = (c: SideContestsConfig, lastOn: boolean): Draft => ({
   high_score: { enabled: c.high_score.enabled, prize: c.high_score.prizeCents ? (c.high_score.prizeCents / 100).toFixed(2) : '' },
   closest_loss: { enabled: c.closest_loss.enabled, prize: c.closest_loss.prizeCents ? (c.closest_loss.prizeCents / 100).toFixed(2) : '' },
+  last_standing: { enabled: lastOn },
 })
 
 const fmt = (n: number) => n.toFixed(2)
+
+/**
+ * Last team standing (lib/side-games/lastTeamStanding.ts): who is still in, and under a fold who went
+ * out each week. Season-long and with no weekly prize, so it sits under the weekly winners.
+ */
+function LastStandingBlock({ game }: { game: SideContestsView['lastStanding']['game'] }) {
+  const { language, t, tInterpolate } = useOptionalLanguage()
+  const timeline = game
+    ? [
+        ...game.out.map((o) => ({ week: o.week, out: o as (typeof game.out)[number] | null, reason: null as 'tie' | 'unscored' | null })),
+        ...game.skipped.map((s) => ({ week: s.week, out: null, reason: s.reason as 'tie' | 'unscored' | null })),
+      ].sort((a, b) => a.week - b.week)
+    : []
+  return (
+    <div data-testid="side-contest-last-standing">
+      <p className="nls-label">{pickEnEs(LAST_STANDING_LABEL, language)}</p>
+      {!game ? (
+        <p className="nls-muted">{t('league.sideContests.last.notYet')}</p>
+      ) : (
+        <>
+          <p data-testid="side-contest-last-standing-answer">
+            {game.alive.length === 1
+              ? tInterpolate('league.sideContests.last.winner', { name: game.alive[0].teamName })
+              : tInterpolate('league.sideContests.last.stillIn', { count: String(game.alive.length), names: game.alive.map((a) => a.teamName).join(', ') })}
+          </p>
+          {timeline.length ? (
+            <details>
+              <summary className="cursor-pointer py-3">{t('league.sideContests.last.wentOut')}</summary>
+              <ul className="space-y-1 pt-2">
+                {timeline.map((w) => (
+                  <li key={w.week}>
+                    <strong>{t('league.sideContests.week')} {w.week}:</strong>{' '}
+                    {w.out
+                      ? tInterpolate('league.sideContests.last.outLine', { name: w.out.teamName, points: fmt(w.out.points) })
+                      : t(w.reason === 'tie' ? 'league.sideContests.last.nobodyTie' : 'league.sideContests.last.nobodyUnscored')}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}
 
 export function SideContestsCard({ leagueId }: { leagueId: string }) {
   const { language, t, tInterpolate } = useOptionalLanguage()
@@ -54,7 +101,10 @@ export function SideContestsCard({ leagueId }: { leagueId: string }) {
   }, [load])
 
   if (!view || !view.native) return null
-  const anyOn = CONTEST_KINDS.some((k) => view.config[k].enabled)
+  const weeklyOn = CONTEST_KINDS.some((k) => view.config[k].enabled)
+  // Read defensively: a response from before the field existed has no `lastStanding` at all.
+  const lastOn = view.lastStanding?.enabled === true
+  const anyOn = weeklyOn || lastOn
   if (!anyOn && !view.canEdit) return null
   const hasPrizes = CONTEST_KINDS.some((k) => view.config[k].enabled && view.config[k].prizeCents > 0)
 
@@ -109,7 +159,7 @@ export function SideContestsCard({ leagueId }: { leagueId: string }) {
     <Card
       label={t('league.common.weeklyPrizes')}
       right={view.canEdit && !editing ? (
-        <button type="button" className="nl-text-link" onClick={() => { setDraft(toDraft(view.config)); setEditing(true); setMessage(null) }}>
+        <button type="button" className="nl-text-link" onClick={() => { setDraft(toDraft(view.config, lastOn)); setEditing(true); setMessage(null) }}>
           {anyOn ? t('league.common.edit') : t('league.common.setUp')}
         </button>
       ) : null}
@@ -119,7 +169,7 @@ export function SideContestsCard({ leagueId }: { leagueId: string }) {
           <div className="space-y-3" data-testid="side-contests-edit">
             {CONTEST_KINDS.map((k) => (
               <fieldset key={k} className="space-y-1">
-                <label className="flex items-center gap-2">
+                <label className="flex min-h-[44px] items-center gap-2">
                   <input
                     type="checkbox"
                     checked={draft[k].enabled}
@@ -130,11 +180,11 @@ export function SideContestsCard({ leagueId }: { leagueId: string }) {
                 </label>
                 <p className="nls-muted">{help(k)}</p>
                 {draft[k].enabled ? (
-                  <label className="flex items-center gap-2">
+                  <label className="flex min-h-[44px] items-center gap-2">
                     <span>{t('league.sideContests.prizePerWeek')}</span>
                     <input
                       inputMode="decimal"
-                      className="w-24"
+                      className="min-h-[44px] w-24"
                       placeholder="0"
                       value={draft[k].prize}
                       aria-label={t(`league.sideContests.prizeAria.${k}`)}
@@ -145,9 +195,25 @@ export function SideContestsCard({ leagueId }: { leagueId: string }) {
                 ) : null}
               </fieldset>
             ))}
+            {/* Not offered in a guillotine or survivor league: it has its own eliminations. */}
+            {view.lastStanding?.available === false ? null : (
+            <fieldset className="space-y-1">
+              <label className="flex min-h-[44px] items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={draft.last_standing.enabled}
+                  onChange={(e) => setDraft({ ...draft, last_standing: { enabled: e.target.checked } })}
+                  data-testid="side-contest-toggle-last_standing"
+                />
+                <span>{pickEnEs(LAST_STANDING_LABEL, language)}</span>
+              </label>
+              <p className="nls-muted">{pickEnEs({ en: LAST_STANDING_LABEL.helpEn, es: LAST_STANDING_LABEL.helpEs }, language)}</p>
+            </fieldset>
+            )}
             <p className="nls-muted">
               {t('league.sideContests.rules')}
             </p>
+            {draft.last_standing.enabled ? <p className="nls-muted">{t('league.sideContests.last.rules')}</p> : null}
             <div className="flex gap-2">
               <button type="button" className="nls-btn" data-variant="primary" disabled={saving} onClick={() => void save()}>
                 {saving ? t('league.common.saving') : t('league.common.save')}
@@ -161,7 +227,9 @@ export function SideContestsCard({ leagueId }: { leagueId: string }) {
           <p className="nls-muted">
             {t('league.sideContests.intro')}
           </p>
-        ) : !latest ? (
+        ) : (
+          <>
+          {!weeklyOn ? null : !latest ? (
           <p className="nls-muted">{t('league.sideContests.firstWeek')}</p>
         ) : (
           <>
@@ -182,7 +250,7 @@ export function SideContestsCard({ leagueId }: { leagueId: string }) {
             ) : null}
             {earlier.length ? (
               <details>
-                <summary>{t('league.sideContests.earlier')}</summary>
+                <summary className="cursor-pointer py-3">{t('league.sideContests.earlier')}</summary>
                 {earlier.map((w) => (
                   <div key={w.week} className="pt-2">
                     <p className="nls-label">{t('league.sideContests.week')} {w.week}</p>
@@ -191,6 +259,13 @@ export function SideContestsCard({ leagueId }: { leagueId: string }) {
                 ))}
               </details>
             ) : null}
+          </>
+        )}
+          {lastOn ? (
+            <div className={weeklyOn ? 'pt-3' : undefined}>
+              <LastStandingBlock game={view.lastStanding.game} />
+            </div>
+          ) : null}
           </>
         )}
         {message ? (

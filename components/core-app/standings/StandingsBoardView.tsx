@@ -36,7 +36,7 @@ import { messagesFor } from '@/lib/i18n/messages'
 import { useMessages } from '@/components/i18n/useMessages'
 import { standingsGuideMessages } from '@/lib/core-app/messages/standingsGuide'
 import { standingsBoardMessages } from '@/lib/core-app/messages/standingsScreen'
-import { ScheduleSwap } from './ScheduleSwap'
+import { hasScheduleSwap, ScheduleSwap } from './ScheduleSwap'
 import { SideGames } from './SideGames'
 import { redraftRaceTag } from '@/lib/core-app/redraftCoreRace'
 
@@ -1597,6 +1597,25 @@ export function StandingsBoardView({
   /* 2026-11-14: the table opens short; this shows every column. */
   const [moreCols, setMoreCols] = useState(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
+  /*
+   * Schedule swap sits two taps deep ("How the table got here", then down the fold), so "More views"
+   * carries a plain-worded way straight to it (2026-12-15). It opens the fold, closes the menu it was
+   * in, brings the section to the top and puts focus on its team picker. Offered only when the section
+   * will actually draw (`hasScheduleSwap`), so it never opens onto nothing.
+   */
+  const howRef = useRef<HTMLDetailsElement | null>(null)
+  const viewsRef = useRef<HTMLDetailsElement | null>(null)
+  const openScheduleSwap = () => {
+    const how = howRef.current
+    if (!how) return
+    how.open = true
+    if (viewsRef.current) viewsRef.current.open = false
+    const section = how.querySelector<HTMLElement>('[data-testid="standings-schedule-swap"]')
+    if (!section) return
+    const calm = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    section.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' })
+    section.querySelector<HTMLElement>('select')?.focus({ preventScroll: true })
+  }
 
   /*
    * ⚠ THE LIVE BOARD DROPS THE ODDS. Season Outlook simulates from FINAL results, so its percentages
@@ -1604,6 +1623,8 @@ export function StandingsBoardView({
    * as a forecast of the hypothetical. The switch says so.
    */
   const board = asIf && live ? live : finalBoard
+  // Same condition the fold uses to draw <ScheduleSwap>, plus the component's own "will it draw" check.
+  const canSwap = board.hasHeadToHead && hasScheduleSwap(board)
   const odds = asIf && live ? null : finalOdds
   const explanation = standingsBoardCopy(board, language)
 
@@ -1741,7 +1762,7 @@ export function StandingsBoardView({
             {moreCols ? guideCopy.fewerColumns : guideCopy.moreColumns}
           </button>
         ) : null}
-        <details className="af-stg-views" data-testid="standings-more-views">
+        <details className="af-stg-views" data-testid="standings-more-views" ref={viewsRef}>
           <summary>{guideCopy.moreViews}</summary>
           <div className="af-stb-seg" role="radiogroup" aria-label={copy('Which table')}>
             <button type="button" role="radio" aria-checked={view === 'official' || (view === 'playoffs' && !canPicture)} onClick={() => setView('official')}>
@@ -1756,6 +1777,11 @@ export function StandingsBoardView({
               </button>
             ) : null}
           </div>
+          {canSwap ? (
+            <button type="button" className="af-stg-btn af-stg-jump" data-testid="standings-open-schedule-swap" onClick={openScheduleSwap}>
+              {guideCopy.openSwap}
+            </button>
+          ) : null}
         </details>
         {board.divisions.length > 0 ? (
           <label className="af-stb-select">
@@ -1919,7 +1945,7 @@ export function StandingsBoardView({
         Folded (2026-11-13 standings guide): the tiebreak picker, the head-to-head grid, the schedule swap and both charts
         explain how the table got here. The table itself is the answer; these are one tap away.
       */}
-      <details className="af-stg-deeper" data-testid="standings-how-table">
+      <details className="af-stg-deeper" data-testid="standings-how-table" ref={howRef}>
         <summary>{guideCopy.deeperBoard}</summary>
       {board.hasHeadToHead && board.teams.length > 1 ? <WhyAbove board={board} view={view} /> : null}
 
