@@ -264,7 +264,14 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
           </div>
         )}
 
-        {/* Tabs */}
+        {preselectPlayerId && !selectedPlayer && !error && !success && activeTab === "available" &&
+        !players.some(player => player.id === preselectPlayerId) && (
+          <p role="status" className="mb-4 text-sm text-white/80">
+            That player isn’t on this league’s available list. Choose another player below.
+          </p>
+        )}
+
+      {/* Tabs */}
         <div className="af-wire-tabs mb-6 grid grid-cols-2 gap-1 border-b sm:flex sm:flex-wrap sm:gap-2 border-white/5">
           {[
             { id: "available", label: "Available Players" },
