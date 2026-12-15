@@ -2477,7 +2477,7 @@ export function ImportV4({
   const queued = background.job
   const canQueue = background.ready && (provider === 'sleeper' || provider === 'fantrax') &&
     selectedLeagues.length <= 250 && selectedLeagues.every(l => /^[a-zA-Z0-9_-]{1,100}$/.test(l.sourceId))
-  if (background.sending || background.uncertain || (queued && !queued.finished)) {
+  if (background.loginHref || background.sending || background.uncertain || (queued && !queued.finished)) {
     const progress: Record<string, BulkStatus> = {}
     queued?.outcomes.forEach((value, i) => { progress[queued.items[i].sourceId] = value })
     if (queued?.active && queued.items[queued.outcomes.length]) progress[queued.items[queued.outcomes.length].sourceId] = 'importing'
@@ -2489,6 +2489,10 @@ export function ImportV4({
         </div>
         <div className="af-im af-im--simple af-im-flow">
           <StepBar current={3} names={[copy.pick, copy.link, copy.review]} label={copy.journey} done={copy.done} />
+          {background.loginHref && <div role="alert" className="af-receipt">
+            <p>{es ? 'Tu sesión ha caducado. Inicia sesión para volver a tus importaciones.' : 'Your session expired. Sign in to return to your imports.'}</p>
+            <Link href={background.loginHref}>{es ? 'Iniciar sesión' : 'Sign in'}</Link>
+          </div>}
           {background.offline && <div role="alert" className="af-receipt">
             <p>{background.missing ? (es ? 'No se encontró la importación. Revisa tus ligas.' : 'Import not found. Check your leagues before starting again.')
               : (es ? 'Estado sin actualizar. Intentando reconectar…' : 'Progress may be out of date. Reconnecting…')}</p>
@@ -2498,7 +2502,7 @@ export function ImportV4({
           {queued && !queued.finished ? (
             <BulkImportProgress leagues={queued.items} status={progress} platform={queued.provider === 'sleeper' ? 'Sleeper' : 'Fantrax'}
               spanish={es} background backingOff={queued.backingOff} />
-          ) : !background.offline && <p role="status">{es ? 'Guardando importación…' : 'Saving your import…'}</p>}
+          ) : !background.loginHref && !background.offline && <p role="status">{es ? 'Guardando importación…' : 'Saving your import…'}</p>}
         </div>
       </div>
     )

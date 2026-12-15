@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { isImportBatchId } from '@/lib/league-import/importBatchId'
 import type { BulkStatus } from './BulkImportProgress'
 
 export type StoredBatch = {
@@ -24,6 +25,14 @@ export function useBackgroundBatch(onFinish: (job: StoredBatch) => void) {
   const [offline, setOffline] = useState(false)
   const [check, setCheck] = useState(0)
   const [missing, setMissing] = useState(false)
+  const [loginHref, setLoginHref] = useState<string | null>(null)
+  function requireLogin(id: string) {
+    const target = isImportBatchId(id) ? '/import?batch=' + id : '/import'
+    setLoginHref('/login?callbackUrl=' + encodeURIComponent(target))
+    setJob(null)
+    setReady(false)
+    setOffline(false)
+  }
   const finish = useRef(onFinish)
   useEffect(() => { finish.current = onFinish })
   const requestId = useRef('')
@@ -39,6 +48,11 @@ export function useBackgroundBatch(onFinish: (job: StoredBatch) => void) {
       try {
         const id = requestId.current || query || ''
         const res = await fetch(path + (id ? '?id=' + encodeURIComponent(id) : ''), { cache: 'no-store' })
+        if (version !== generation.current) return
+        if (res.status === 401) {
+          requireLogin(id)
+          return
+        }
         if (!res.ok) throw new Error()
         const data = await res.json()
         if (version !== generation.current) return
@@ -80,6 +94,12 @@ export function useBackgroundBatch(onFinish: (job: StoredBatch) => void) {
       requestId.current = crypto.randomUUID()
       const response = await send({ id: requestId.current, provider,
         items: items.map(({ name, sourceId, previouslyDeleted }) => ({ name, sourceId, previouslyDeleted })) })
+      if (response.status === 401) {
+        // The enqueue request was refused. No receipt exists to reopen.
+        requestId.current = ''
+        requireLogin('')
+        return
+      }
       const data = await response.json()
       if (!data.job) {
         if ((!response.ok && response.status < 500) || response.status === 503) {
@@ -116,5 +136,5 @@ export function useBackgroundBatch(onFinish: (job: StoredBatch) => void) {
     }
   }
 
-  return { ready, job, start, sending, offline, missing, dismiss, refresh: () => setCheck(n => n + 1), uncertain }
+  return { loginHref, ready, job, start, sending, offline, missing, dismiss, refresh: () => setCheck(n => n + 1), uncertain }
 }

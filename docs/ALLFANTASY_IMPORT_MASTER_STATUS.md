@@ -175,6 +175,14 @@ signed in through NextAuth credentials and reached `/api/leagues/import/batches`
 in the git-ignored `.env.staging-test-accounts.local` in the QA worktree, never in the repository. None of
 the three has a linked Sleeper or Fantrax identity yet.
 
+### Phase 2 session recovery — December 15
+
+The import worker on 264833e5 completed a 14-team test with 552 player entries in 22.14 seconds (29.58 seconds including queue time). The season step took 12.526 seconds. All player lists in order, starters, reserves, taxi lists, owners, and 61 scoring settings matched Sleeper. One receipt was recorded. This was a synthetic queue submission.
+
+Expired batch reads and submissions now offer sign-in. Only a valid existing receipt ID is retained in the login destination. Three hook tests and five local Chrome scenarios passed with simulated responses at 320, 390 and 1366 pixels. The local fixture reported missing assets, so this is not a visual asset certification.
+
+Hosted login, the notification bell, cross-account isolation through the browser, and a linked Fantrax import remain open. Chrome could not resolve the staging hostname from the test workspace. Use the staging test accounts in a network-connected QA environment and check the login redirect back to an owned receipt and the missing-receipt state for an outsider.
+
 ## Remaining phases
 
 2. Browser authentication, provider linking, Fantrax team selection and notification journeys.
