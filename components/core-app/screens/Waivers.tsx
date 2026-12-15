@@ -1,5 +1,7 @@
 'use client'
 
+import { ComparisonArrival } from '../ComparisonArrival'
+import type { ComparisonIntent } from '@/lib/core-app/comparisonMove'
 import Link from 'next/link'
 import { useState } from 'react'
 import { waiversGuideMessages } from '@/lib/core-app/messages/waiversGuide'
@@ -41,6 +43,7 @@ import type { HelpTopicId } from '@/lib/core-app/helpTopics'
  */
 
 export type WaiversProps = {
+  comparison?: ComparisonIntent | null
   data: WaiversData
   /** Competitive Edge — loaded by the page only when the viewer's plan includes it. */
   edge?: WaiverEdgeState | null
@@ -130,7 +133,7 @@ function tileItem({
   }
 }
 
-export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) {
+export function Waivers({ data, comparison, edge = null, edgeAccess = null }: WaiversProps) {
   const { language } = useOptionalLanguage()
   const m = useMessages(waiversMessages)
   const guide = useMessages(waiversGuideMessages)
@@ -185,6 +188,7 @@ export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) 
       width — a container query — because the core shell's rail takes a slice of the viewport.
     */
     <div className="af-wv" data-details-scope>
+      {comparison?.league === data.league.id && <ComparisonArrival mode="waiver" move={comparison} hosted={claimsHere} />}
       {/*
         2026-11-13 guide: the title said only "Waivers". It now says who to pick up, and one line says what
         the page is for — the "Priced for this league" box that sat in the side column is that line's

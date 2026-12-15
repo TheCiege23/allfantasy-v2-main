@@ -1048,3 +1048,11 @@ describe('an empty taxi squad in season (owner, 2026-12-01)', () => {
     expect(queryByTestId('my-team-taxi-empty')).toBeNull()
   })
 })
+
+it('links both comparison players to real lineup rows and keeps the way back', () => {
+  const lineup = data({starters:{available:true,data:[{slotLabel:'QB',player:player({sleeperId:'p1'}),empty:false,unresolvedId:null}]}})
+  const { container } = render(<MyTeam data={lineup} comparison={{league:'l1',player:'p1',name:'Starter',teammate:'b1',back:'/core/players'}} />)
+  const links = Array.from(container.querySelectorAll('.af-from-pair-actions a'))
+  expect(links.map(l => l.getAttribute('href'))).toEqual(['#lineup-player-p1','#lineup-player-b1'])
+  for (const link of links) expect(container.querySelector(link.getAttribute('href')!)).toBeTruthy()
+})

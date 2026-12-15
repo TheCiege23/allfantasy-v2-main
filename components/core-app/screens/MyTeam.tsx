@@ -1,5 +1,7 @@
 'use client'
 
+import { ComparisonArrival } from '../ComparisonArrival'
+import type { ComparisonIntent } from '@/lib/core-app/comparisonMove'
 import { useLeagueJump } from '@/components/core-app/LeagueJump'
 import Link from 'next/link'
 import { ProjectionFactorLine } from '@/components/projections/ProjectionFactorLine'
@@ -74,6 +76,7 @@ const myTeamMoreDetailMessages = defineMessages({
 })
 
 export type MyTeamProps = {
+  comparison?: ComparisonIntent | null
   data: MyTeamData
   collegeRoster?: MyTeamData | null
   rosterOnly?: boolean
@@ -1748,7 +1751,7 @@ function MyTeamGuide({
   )
 }
 
-export function MyTeam({ data, collegeRoster, rosterOnly = false, pirate = false }: MyTeamProps) {
+export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pirate = false }: MyTeamProps) {
   const leagueJump = useLeagueJump()
   const g = useMessages(myTeamGuideMessages)
   const { language } = useOptionalLanguage()
@@ -1831,8 +1834,17 @@ export function MyTeam({ data, collegeRoster, rosterOnly = false, pirate = false
     </section>
   ) : null
 
+  const arrival = comparison && !rosterOnly && comparison.league === data.league.id && (
+    <ComparisonArrival mode="lineup" move={comparison} players={[
+      ...(data.starters.available ? data.starters.data.flatMap(s => s.player ? [s.player] : []) : []),
+      ...(data.bench.available ? data.bench.data : []),
+      ...(data.ir.available ? data.ir.data : []),
+      ...(data.taxi.available ? data.taxi.data : []),
+    ]} />
+  )
+
   if (!rosterOnly && (data.preDraft || data.eliminated || data.completed)) {
-    return college ? <div className="af-mt"><OffseasonView data={data} />{college}</div> : <OffseasonView data={data} />
+    return college || comparison ? <div className="af-mt">{comparison && <ComparisonArrival mode="lineup" move={comparison} players={[]} />}<OffseasonView data={data} />{college}</div> : <OffseasonView data={data} />
   }
 
   const proj = data.projections.available ? data.projections.data : null
@@ -2075,6 +2087,7 @@ export function MyTeam({ data, collegeRoster, rosterOnly = false, pirate = false
     <PlayerCardLeagueScope leagueId={data.league.id}>
     <DynastyMarkersScope markers={data.dynastyMarkers}>
     <div className="af-mt" data-pirate={pirate || undefined}>
+      {arrival}
       {irReturns.length > 0 ? <aside className="af-mt-ir-alert" aria-label="Roster change needed">
         <strong>Roster change needed</strong>
         {irReturns.map(player => <div key={player.sleeperId}>

@@ -1,5 +1,8 @@
 'use client'
 
+import { ComparisonArrival } from '../ComparisonArrival'
+import type { ComparisonIntent } from '@/lib/core-app/comparisonMove'
+import { resolveComparisonTrade } from '@/lib/core-app/comparisonMove'
 import { useLeagueJump } from '@/components/core-app/LeagueJump'
 import { WhyFold } from '@/components/core-app/home/WhyFold'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -770,6 +773,7 @@ export function useCompletedHistory(
 }
 
 export function TradeCenter(props: {
+  comparison?: ComparisonIntent | null
   /** Authenticated account identity, supplied by the server for device draft isolation. */
   viewerId?: string | null
   league: { id: string; name: string; format: string | null; teamCount: number | null } | null
@@ -996,7 +1000,7 @@ export function TradeCenter(props: {
     return m
   }, [result])
 
-  const { data: rosterData } = useLeagueRosters(
+  const { data: rosterData, state: rosterState } = useLeagueRosters(
     props.league?.id ?? null,
     Boolean(props.league?.id),
     props.viewerId,
@@ -1916,6 +1920,26 @@ export function TradeCenter(props: {
    * "Browse roster" opens the list. Read once at mount: after that the manager's toggle owns it.
    * `matchMedia` is absent under jsdom and on the server, which both read as "not a phone".
    */
+  const comparison = props.comparison?.league === props.league?.id && !props.embedded ? props.comparison : null
+  const offer = comparison && rosterData
+    ? resolveComparisonTrade(comparison, rosterData.rosters, rosterData.viewerTeamRosterId) : null
+  const activeDraft = Boolean(giveAssets.length || getAssets.length || countering || partnerRosterId || tradeMode !== 'two')
+  const occupied = activeDraft || Boolean(recoverableDraft?.give.length || recoverableDraft?.get.length)
+  const inBuilder = Boolean(offer && tradeMode === 'two' && partnerRosterId === offer.partner &&
+    getAssets.some(a => a.kind === 'player' && a.playerId === offer.receive.id) &&
+    (!offer.give || giveAssets.some(a => a.kind === 'player' && a.playerId === offer.give?.id)))
+  function loadComparison() {
+    if (!offer || occupied || busy || hydratedDraftKey !== workingDraftKey) return
+    setPartnerRosterId(offer.partner)
+    setGiveAssets(offer.give ? [rosterPlayerAsset(offer.give, props.sport)] : [])
+    setGetAssets([rosterPlayerAsset(offer.receive, props.sport)])
+    setDraftTouched(true)
+    setDraftNote(null)
+    setResult(null)
+    setError(null)
+    revealBuilder()
+  }
+
   const bothSides = giveAssets.length > 0 && getAssets.length > 0
   const analyzeLabel = busy ? 'Grading…' : result ? 'Grade again' : 'Grade with AF'
   const primary: { label: string; disabled: boolean; run: (opener: HTMLElement) => void } = bothSides
@@ -1957,6 +1981,9 @@ export function TradeCenter(props: {
 
   return (
     <div className="af-tc">
+      {comparison && <ComparisonArrival mode="trade" move={comparison} offer={offer}
+        inBuilder={inBuilder} occupied={occupied} active={activeDraft} onLoad={loadComparison} onView={revealBuilder}
+        loading={rosterState === 'loading' || hydratedDraftKey !== workingDraftKey || busy} />}
       <TradeTranslationStatus state={translationState} language={language} retry={retryTranslation} />
       <Suspense fallback={null}><TradeEvaluationReceipt leagueId={props.league?.id ?? null} viewerId={props.viewerId} /></Suspense>
       {props.embedded ? null : (

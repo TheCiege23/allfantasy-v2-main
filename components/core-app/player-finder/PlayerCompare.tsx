@@ -6,6 +6,7 @@ import { leagueViewActions } from '@/lib/core-app/leagueViewActions'
 import { defineMessages } from '@/lib/i18n/messages'
 import { useMessages } from '@/components/i18n/useMessages'
 import { tradeValueCopy } from '@/lib/core-app/finderTradeValueCopy'
+import { comparisonMove } from '@/lib/core-app/comparisonMove'
 import { ActionLink } from './ActionLink'
 import { PlayerAvatar, TeamLogo } from '@/components/core-app/player-finder/PlayerMarks'
 import { PlayerSearchBox } from '@/components/core-app/player-finder/PlayerSearchBox'
@@ -34,11 +35,13 @@ import { slotText } from '@/lib/core-app/playerMovesCopy'
 
 const pairCopy = defineMessages({
   en: {
+    'my-team': 'Review lineup', waivers: 'Check waivers', trades: 'Build trade',
     gap: (name: string, points: string) => name + ' projects ' + points + ' points higher in this league.',
     tie: 'Both players project for the same points in this league.',
     missing: 'No matching weekly projections for this league.',
   },
   es: {
+    'my-team': 'Revisar alineación', waivers: 'Ver reclamos', trades: 'Preparar intercambio',
     gap: (name: string, points: string) => name + ' tiene una proyección de ' + points + ' puntos más en esta liga.',
     tie: 'Ambos jugadores tienen la misma proyección en esta liga.',
     missing: 'No hay proyecciones de la misma semana para esta liga.',
@@ -52,13 +55,15 @@ function slotTone(slot: string | null): 'good' | 'warn' | 'bad' | 'none' {
   return 'none'
 }
 
-function Head({ d, level, language, href, view }: {
+function Head({ d, level, language, href, view, move }: {
+  move: ReturnType<typeof comparisonMove>
   d: PlayerDetail
   level: 2 | 3
   language: string
   href?: string
   view?: PlayerLeagueView | null
 }) {
+  const m = useMessages(pairCopy)
   const actions = view && viewActionsText(view, leagueViewActions(view, d.player.name), d.player.name, language)
   const ready = readiness(d.injury.available ? d.injury.data.status : null, d.injury.available)
   const H = level === 2 ? 'h2' : 'h3'
@@ -89,7 +94,8 @@ function Head({ d, level, language, href, view }: {
       </div>
       {actions && <div className="af-pair-move">
         <span>{actions.status}</span>
-        {actions.primary && <ActionLink action={actions.primary} className="af-pair-go" />}
+        {move ? <Link className="af-pair-go" prefetch={false} href={move.href}>{m[move.route]} →</Link> :
+          actions.primary && <ActionLink action={actions.primary} className="af-pair-go" />}
       </div>}
     </div>
   )
@@ -234,8 +240,8 @@ export function PlayerCompare({
       </header>
 
       <div className="af-pf-cmp-heads">
-        <Head d={a} href={profile(a)} view={left} level={2} language={language} />
-        <Head d={b} href={profile(b)} view={right} level={3} language={language} />
+        <Head d={a} move={comparisonMove(a.player, b.player, 'a', left, right, query, sport)} href={profile(a)} view={left} level={2} language={language} />
+        <Head d={b} move={comparisonMove(a.player, b.player, 'b', right, left, query, sport)} href={profile(b)} view={right} level={3} language={language} />
       </div>
 
       <p className="af-pf-cmp-verdict">{verdict}</p>

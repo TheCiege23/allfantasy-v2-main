@@ -99,6 +99,7 @@ import { PirateActionLauncher } from '@/components/pirate/PirateActionLauncher'
 import { searchFinderPlayers, getPlayerDetail } from '@/lib/core-app/playerFinder'
 import { readFinderDynastyMarkers } from '@/lib/core-app/dynastyMarkerRead'
 import { normalizeFinderSport } from '@/lib/core-app/finderSports'
+import { readComparisonMove } from '@/lib/core-app/comparisonMove'
 import { getPlayerLeagueView } from '@/lib/core-app/playerLeagueView'
 import { getPlayerTradeVisual } from '@/lib/core-app/playerTradeVisual'
 import { getManagerPresence } from '@/lib/core-app/managerPresence'
@@ -5196,7 +5197,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             */}
             {myTeam.preDraft || myTeam.eliminated || myTeam.completed ? null : myTeam.league.bestBall ? <LineupIntelligenceActions leagueId={myTeam.league.id} leagueName={myTeam.league.name} bestBall /> : null}
             {tradeLeagueRow && hasPirateSurface(tradeLeagueRow) ? <PirateActionLauncher leagueId={myTeam.league.id} primary="protections" live={isNativePlatform(myTeam.league.platform)} /> : null}
-            <MyTeam data={afGate(myTeam)} collegeRoster={afGate(myTeamWorkspace?.college ?? null)} pirate={Boolean(tradeLeagueRow && hasPirateSurface(tradeLeagueRow))} />
+            <MyTeam comparison={readComparisonMove(sp, 'my-team', myTeam.league.id)} data={afGate(myTeam)} collegeRoster={afGate(myTeamWorkspace?.college ?? null)} pirate={Boolean(tradeLeagueRow && hasPirateSurface(tradeLeagueRow))} />
             {afAccess && !afAccess.unlocked ? <CoreDepthLock access={afAccess} lang={language} source="lock_af_projections_my_team" benefit={coreDepthLockCopy(language).afProjectionsBenefit} /> : null}
           </>
         ) : myTeamLoadFailed ? (
@@ -5248,6 +5249,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               works is lost while the new surface settles.
             */}
             <TradeCenter
+              comparison={readComparisonMove(sp, 'trades', trades.league.id)}
               viewerId={userId}
               league={{
                 id: trades.league.id,
@@ -5319,7 +5321,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         )
       ) : activeKey === 'waivers' ? (
         waivers ? (
-          <Waivers data={afGate(waivers)} edge={waiverEdge} edgeAccess={waiverEdgeAccess} />
+          <Waivers comparison={readComparisonMove(sp, 'waivers', waivers.league.id)} data={afGate(waivers)} edge={waiverEdge} edgeAccess={waiverEdgeAccess} />
         ) : waiversLoadFailed ? (
           <ScreenLoadError screen={navLabel('waivers')} retryHref={retryHref} language={language} />
         ) : (
