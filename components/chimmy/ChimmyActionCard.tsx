@@ -63,7 +63,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
   }, [expiresAt, expired, now])
 
   const settled = phase.kind === 'done' || (phase.kind === 'failed' && phase.final)
-  const disabled = phase.kind === 'sending' || settled || (expired && phase.kind === 'idle')
+  const disabled = phase.kind === 'sending' || settled || expired
   /*
    * A mid-season settings card needs TWO taps (owner's rule, stage 5): the first only arms it and says
    * what a mid-season change means; the second sends. Nothing is sent on the first.
@@ -73,6 +73,11 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
 
   async function onConfirm() {
     if (disabled) return
+    // A background tab may resume after expiry before its timer has fired.
+    if (!Number.isFinite(expiresAt) || expiresAt <= now()) {
+      setExpired(true)
+      return
+    }
     if (needsSecondTap && !armed) {
       setArmed(true)
       return
@@ -93,14 +98,14 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
 
   return (
     <div
-      className="rounded-2xl border border-cyan-400/30 bg-cyan-500/[0.06] p-4 text-sm text-white/90"
+      className="af-action-card rounded-2xl border border-cyan-400/30 p-4 text-sm"
       data-testid="chimmy-action-card"
       data-action-kind={card.kind}
     >
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-wide text-cyan-200/80">Chimmy is ready — your call</p>
-          <h3 className="text-base font-semibold text-white">{card.title}</h3>
+          <p className="af-script">Chimmy is ready — your call</p>
+          <h3 className="af-display-title">{card.title}</h3>
           {leagueLine ? <p className="text-xs text-white/60">{leagueLine}</p> : null}
         </div>
         {onDismiss && !settled ? (
@@ -121,7 +126,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
             <div key={`in-${p.name}`} className="flex items-center gap-2">
               <ArrowUpFromLine className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden />
               <span>
-                Start <strong>{who(p)}</strong>
+                Start <strong className="af-action-in">{who(p)}</strong>
                 {p.slot ? <span className="text-white/60"> in {p.slot}</span> : null}
               </span>
             </div>
@@ -230,12 +235,12 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
               onClick={onConfirm}
               disabled={disabled}
               data-testid="chimmy-action-confirm"
-              className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {phase.kind === 'sending' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
               {needsSecondTap && armed ? 'Yes — change it mid-season' : CONFIRM_LABEL[card.kind]}
             </button>
-            {expired && phase.kind === 'idle' ? (
+            {expired && !settled && phase.kind !== 'sending' ? (
               <span className="text-xs text-white/60">This card expired. Ask Chimmy again for a fresh one.</span>
             ) : needsSecondTap && armed && phase.kind === 'idle' ? (
               <span className="text-xs text-amber-100/90" data-testid="chimmy-action-second-tap">

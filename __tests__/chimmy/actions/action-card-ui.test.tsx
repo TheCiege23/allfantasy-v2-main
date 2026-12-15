@@ -103,6 +103,17 @@ describe('ChimmyActionCard', () => {
     expect(screen.getByTestId('chimmy-action-confirm')).toBeDisabled()
   })
 
+  it('rechecks the clock when a sleeping tab resumes before the expiry timer runs', () => {
+    const confirm = vi.fn()
+    const expiresAt = new Date('2026-11-01T18:00:00Z')
+    let time = expiresAt.getTime() - 30000
+    render(<ChimmyActionCard card={{ ...LINEUP, expiresAt: expiresAt.toISOString() }} now={() => time} confirm={confirm} />)
+    time = expiresAt.getTime()
+    fireEvent.click(screen.getByTestId('chimmy-action-confirm'))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(screen.getByTestId('chimmy-action-confirm')).toBeDisabled()
+  })
+
   it('will not confirm an expired card', () => {
     const confirm = vi.fn()
     render(<ChimmyActionCard card={{ ...LINEUP, expiresAt: '2000-01-01T00:00:00.000Z' }} confirm={confirm} />)

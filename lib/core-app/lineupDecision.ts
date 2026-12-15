@@ -14,7 +14,8 @@ export function lineupDecision(slots: LineupSlot[], bench: LineupPlayer[], now: 
   const slot = candidates.find(slot => !hasStarted(slot.player, now) && (slot.empty || slot.player?.ruledOut || slot.player?.onBye))
     ?? candidates.find(slot => !hasStarted(slot.player, now))
     ?? candidates[0] ?? null
-  const matches = slot?.benchCheck ? bench.filter(player => player.name === slot.benchCheck?.benchName) : []
+  const matches = slot?.benchCheck ? bench.filter(player => slot.benchCheck?.benchId
+    ? player.sleeperId === slot.benchCheck.benchId : player.name === slot.benchCheck?.benchName) : []
   // Names alone are not an identity when more than one roster player matches.
   const replacement = matches.length === 1 ? matches[0] : null
   const started = hasStarted(slot?.player ?? null, now)

@@ -1,7 +1,10 @@
 import 'server-only'
 
-import { getMyTeamData, type LineupPlayer, type LineupSlot, type MyTeamData } from '@/lib/core-app/myTeam'
-import { optimizeLineup, type LineupOptimization } from '@/lib/decision-os/lineup/bestLineup'
+import { getMyTeamData, type LineupPlayer, type MyTeamData } from '@/lib/core-app/myTeam'
+import { hasStarted } from '@/lib/core-app/lineupDecision'
+import { compareLineupPair, lineupReviewAt, type LineupReview } from '@/lib/decision-os/lineup/lineupReview'
+import { summarizeLineupChanges } from '@/lib/core-app/lineupChangeSummary'
+import { lineupPoints as valueOf } from '@/lib/decision-os/lineup/bestLineup'
 import { BENCH_SWAP_POINTS } from '@/lib/core-app/rosterSlots'
 import { normalizePlayerName } from '@/lib/player-identity/playerIdentityResolution'
 import type { ChatStartCall } from './tools/chimmyTools'
@@ -67,12 +70,6 @@ const defaultDeps: MyTeamLineupDeps = { load: (leagueId, userId) => loadShared(l
 
 const BENCH_SHOWN = 6
 
-/** The value My Team prices a player at: 0 for a bye or a ruled-out player, else AllFantasy's league projection. */
-function valueOf(p: LineupPlayer): number | null {
-  if (p.onBye || p.ruledOut) return 0
-  return p.afProjectedPoints
-}
-
 const pts = (n: number | null) => (n == null ? 'no projection' : `${Math.round(n * 10) / 10} pts`)
 
 function flags(p: LineupPlayer, now: number): string {
@@ -80,7 +77,7 @@ function flags(p: LineupPlayer, now: number): string {
   if (p.onBye) out.push('BYE')
   if (p.ruledOut) out.push('OUT')
   else if (p.injuryStatus) out.push(p.injuryStatus)
-  if (p.kickoff instanceof Date && p.kickoff.getTime() <= now) out.push('game started — locked')
+  if (hasStarted(p, now)) out.push('game started — locked')
   return out.length ? ` [${out.join(', ')}]` : ''
 }
 
@@ -96,31 +93,19 @@ async function loadMyTeam(args: { leagueId: string; userId: string }, d: MyTeamL
   const data = await d.load(args.leagueId, args.userId).catch(() => null)
   if (!data) return { fallback: 'no_my_team' }
   const sport = String(data.league.sport ?? 'NFL').toUpperCase()
-  if (sport === 'NFL') return data
+  if (sport === 'NFL' || data.bestBall || data.league.bestBall || data.league.lineupMode === 'automatic') return data
   return data.lineupOptimizer ? data : { fallback: 'not_nfl' }
 }
 
 const isFallback = (x: MyTeamData | MyTeamFallback): x is MyTeamFallback => 'fallback' in x
 
-/**
- * My Team's best lineup, re-run at the moment of ANSWERING (2026-11-20 re-score).
- *
- * 🛑 THE SHARED LOAD IS UP TO 60 SECONDS OLD, AND SO WAS ITS VERDICT. `getMyTeamData` runs the optimizer with the clock
- * of the load (`adviceAt`), and the load is shared for a minute (`loadShared`). The "locked" flags below are drawn with
- * the clock of the answer. So in the minute a game kicks off — when the question is asked most — the block could say
- * "start X instead of Y" while labelling X or Y "game started — locked". The optimizer is pure and cheap, so it runs
- * again here over the same starters and bench with the same clock the flags use: one answer, one moment.
- * No answer at load time (best ball, no starters, an unpriced seat) stays no answer.
- */
-function optimizationAt(data: MyTeamData, now: number): LineupOptimization | null {
-  if (!data.lineupOptimizer) return null
-  return optimizeLineup({
-    starters: data.starters.available ? data.starters.data : [],
-    bench: data.bench.available ? data.bench.data : [],
-    sport: data.league.sport ?? null,
-    bestBall: Boolean(data.league.bestBall),
-    now: new Date(now),
-  })
+function evidence(data: MyTeamData, review: LineupReview, now: number) {
+  const notes = ['Lock check ' + new Date(now).toISOString() + '.']
+  if (data.lineupReadAt != null) notes.push('Roster checked ' + new Date(data.lineupReadAt).toISOString() + '.')
+  if (review.result?.lockedSeats) notes.push('Projected totals cover unlocked slots only.')
+  if (review.unpriced) notes.push('Bench players excluded for missing identity or projection: ' + review.unpriced + '. Limit the verdict to priced players.')
+  if (review.unknownKickoff) notes.push('Some game times are unavailable. Confirm locks on the platform before moving anyone.')
+  return notes.join(' ')
 }
 
 function weekOf(data: MyTeamData): string {
@@ -129,26 +114,14 @@ function weekOf(data: MyTeamData): string {
 }
 
 /** Why My Team has no best lineup to give, in its own words where it has them. */
-function noAnswerReason(data: MyTeamData): string {
-  if (data.bestBall || data.league.bestBall) return 'this is a best-ball league: the lineup is set automatically each week, so there is nothing to set'
+function noAnswerReason(data: MyTeamData, review: LineupReview): string {
+  if (review.reason === 'locked') return 'all starting slots have kicked off'
+  if (review.reason === 'identity') return 'a roster player could not be identified uniquely'
+  if (review.reason === 'projection') return 'no league projection is available for ' + review.missing
+  if (review.reason === 'auto') return 'this is a best-ball league: the lineup is set automatically each week, so there is nothing to set'
   if (!data.starters.available) return data.starters.reason
   if (data.projections && !data.projections.available) return data.projections.reason
   return 'a starter has no projection this week or could not be identified, so no honest total exists'
-}
-
-/** The best lineup after My Team's changes: slot index → player id. */
-function bestSeats(starters: readonly LineupSlot[], bench: readonly LineupPlayer[], opt: LineupOptimization): Set<string> {
-  const ids = new Set(starters.flatMap((s) => (s.player ? [s.player.sleeperId] : [])))
-  if (opt.state === 'improve') {
-    const byName = new Map([...starters.flatMap((s) => (s.player ? [s.player] : [])), ...bench].map((p) => [p.name, p.sleeperId]))
-    for (const c of opt.changes) {
-      const outId = c.outName ? byName.get(c.outName) : undefined
-      if (outId) ids.delete(outId)
-      const inId = byName.get(c.inName)
-      if (inId) ids.add(inId)
-    }
-  }
-  return ids
 }
 
 /**
@@ -170,13 +143,14 @@ export async function buildMyTeamLineupContext(
   const now = (args.now ?? new Date()).getTime()
   const starters = data.starters.available ? data.starters.data : []
   const bench = data.bench.available ? data.bench.data : []
-  const opt = optimizationAt(data, now)
+  const review = lineupReviewAt(data, now)
+  const opt = review.result
 
   const lines = [
     `BEST LINEUP for ${data.league.name} (${weekOf(data)}) — THE SAME ANSWER THE MY TEAM SCREEN SHOWS: the exact lineup optimizer on AllFantasy projections under this league's scoring. A bye or ruled-out player counts 0; a player whose game has started is locked.`,
   ]
   if (!opt) {
-    lines.push(`My Team has no best lineup to give right now: ${noAnswerReason(data)}. Say so; do not build a lineup of your own.`)
+    lines.push(`My Team has no best lineup to give right now: ${noAnswerReason(data, review)}. Say so; do not build a lineup of your own.`)
   } else if (opt.state === 'optimal') {
     lines.push(
       `Verdict: the current lineup is already the best one — ${pts(opt.currentTotal)} projected.` +
@@ -188,7 +162,17 @@ export async function buildMyTeamLineupContext(
         `Current ${pts(opt.currentTotal)}, best ${pts(opt.bestTotal)} (+${opt.gain}).` +
         (opt.lockedSeats ? ` ${opt.lockedSeats} locked seat(s) left as they are.` : ''),
     )
+    const summary = summarizeLineupChanges(opt.changes)
+    if (summary.moves.length) {
+      lines.push('One coordinated change. Start: ' + summary.starts.map(p => p.name).join(', ') +
+        '. Bench: ' + (summary.benches.map(p => p.name).join(', ') || 'nobody') +
+        '. Keep starting: ' + summary.moves.map(p => p.name + ' to ' + p.toSlot).join(', ') + '.')
+    }
     for (const c of opt.changes) {
+      if (summary.moves.length) {
+        lines.push(`- Final ${c.slotLabel}: ${c.inName} (${pts(c.inProjected)}).`)
+        continue
+      }
       lines.push(`- ${c.slotLabel}: start ${c.inName} (${pts(c.inProjected)}) instead of ${c.outName ? `${c.outName} (${pts(c.outProjected)})` : 'the empty seat'}.`)
     }
     // One clear swap is a start/sit call worth grading later (the advice ledger); a reshuffle or a close call is not.
@@ -220,15 +204,15 @@ export async function buildMyTeamLineupContext(
       }
     }
     if (args.onStartCall && opt.verdict === 'swap' && only?.outName && p && p.available) {
-      const idOf = (name: string) => [...starters.flatMap((s) => (s.player ? [s.player] : [])), ...bench].find((x) => x.name === name)?.sleeperId
-      const recId = idOf(only.inName)
-      const altId = idOf(only.outName)
+      const recId = only.inId
+      const altId = only.outId
       const season = Number(p.data.season)
       if (recId && altId && Number.isInteger(season)) {
         args.onStartCall({ leagueId: args.leagueId, season, week: p.data.week, rec: { key: recId, name: only.inName }, alt: { key: altId, name: only.outName }, slot: only.slotLabel })
       }
     }
   }
+  lines.push(evidence(data, review, now))
   if (starters.length) {
     lines.push('Starters now:')
     for (const s of starters) {
@@ -240,7 +224,7 @@ export async function buildMyTeamLineupContext(
     lines.push(`Bench (top ${benchShown.length} by projection): ` + benchShown.map((p) => `${p.name} (${p.position ?? '?'}) ${pts(valueOf(p))}${flags(p, now)}`).join('; ') + '.')
   }
   lines.push(
-    'RULES: this is the My Team recommendation; never recommend a different lineup or quote different numbers. AllFantasy never sets the lineup — the user makes the change (a confirm card may offer it).',
+    'RULES: lead with the verdict and next step. Any lineup write needs explicit confirmation. This is the My Team recommendation; never recommend a different lineup or quote different numbers. AllFantasy never sets the lineup — the user makes the change (a confirm card may offer it).',
   )
   return lines.join('\n')
 }
@@ -262,50 +246,43 @@ export async function buildMyTeamStartSitContext(
   const find = (name: string) => {
     const key = normalizePlayerName(name)
     const hits = everyone.filter((p) => normalizePlayerName(p.name) === key)
-    return hits.length === 1 ? hits[0]! : null
+    return hits.length > 1 ? 'ambiguous' as const : hits[0] ?? null
   }
   const a = find(args.players[0])
   const b = find(args.players[1])
+  if (a === 'ambiguous' || b === 'ambiguous') return 'Multiple roster players match that name. Ask for the team and position before comparing. Do not recommend a swap.'
   // A name not on this roster is the scenario tool's question to answer (it says so); not a My Team failure.
-  if (!a || !b || a.sleeperId === b.sleeperId) return { fallback: 'not_nfl' }
+  if (!a || !b) return { fallback: 'not_nfl' }
+  if (a.sleeperId === b.sleeperId) return 'These names refer to the same roster player. Ask for two different players.'
 
-  const opt = optimizationAt(data, (args.now ?? new Date()).getTime())
+  const now = (args.now ?? new Date()).getTime()
+  const review = lineupReviewAt(data, now)
+  const opt = review.result
   const head = `START/SIT: ${a.name} or ${b.name} (${weekOf(data)}) — FROM MY TEAM'S BEST LINEUP, the same answer the My Team screen shows (AllFantasy projections under this league's scoring).`
-  const line = (p: LineupPlayer) => `${p.name} (${p.position ?? '?'}): ${pts(valueOf(p))}${flags(p, (args.now ?? new Date()).getTime())}`
-  if (!opt) {
-    return [head, line(a), line(b), `My Team cannot decide this right now: ${noAnswerReason(data)}. Say so; do not pick one yourself.`].join('\n')
-  }
-  const best = bestSeats(starters, bench, opt)
-  const inA = best.has(a.sleeperId)
-  const inB = best.has(b.sleeperId)
-  const va = valueOf(a)
-  const vb = valueOf(b)
+  const line = (p: LineupPlayer) => `${p.name} (${p.position ?? '?'}): ${pts(valueOf(p))}${flags(p, now)}`
+  const context = [head, line(a), line(b), evidence(data, review, now)]
+  const stop = (reason: string) => [...context, 'My Team cannot decide this right now: ' + reason + '. Do not recommend or record a swap.'].join('\n')
+  if (!opt) return stop(noAnswerReason(data, review))
+  const pair = compareLineupPair(starters, opt, a, b, now)
+  if (pair.kind === 'locked') return stop('game started — locked: ' + pair.players.map(p => p.name).join(', '))
+  if (pair.kind === 'missing') return stop('no league projection for ' + pair.players.map(p => p.name).join(', '))
+  if (pair.kind === 'unknown') return stop(noAnswerReason(data, review))
   let verdict: string
-  let pick: LineupPlayer | null = null
-  if (inA && inB) verdict = 'BOTH START — both are in the best lineup; this is not an either/or this week.'
-  else if (!inA && !inB) verdict = 'NEITHER STARTS — neither is in the best lineup; other players outscore both for these seats.'
+  if (pair.kind === 'both') verdict = 'BOTH START — both are in the best lineup; this is not an either/or this week.'
+  else if (pair.kind === 'neither') verdict = 'NEITHER STARTS — neither is in the best lineup under this league’s slot rules.'
+  else if (pair.kind === 'fit') verdict = pair.pick.name + ' is in the best lineup under the slot rules. The other player has an equal or higher projection.'
   else {
-    pick = inA ? a : b
-    const other = pick === a ? b : a
-    const gap = va != null && vb != null ? Math.abs(va - vb) : null
-    verdict =
-      `START ${pick.name} over ${other.name}` +
-      (gap != null ? ` (${Math.round(gap * 10) / 10} pts${gap < BENCH_SWAP_POINTS ? ` — CLOSE CALL, under ${BENCH_SWAP_POINTS} points; say it is close` : ''})` : '') +
-      '.'
-  }
-  const p = data.projections
-  if (pick && args.onStartCall && p && p.available) {
-    const season = Number(p.data.season)
-    const other = pick === a ? b : a
-    if (Number.isInteger(season)) {
-      args.onStartCall({ leagueId: args.leagueId, season, week: p.data.week, rec: { key: pick.sleeperId, name: pick.name }, alt: { key: other.sleeperId, name: other.name }, slot: null })
+    const { pick, other, gap, close } = pair
+    verdict = `START ${pick.name} over ${other.name} (${gap} pts${close ? ` — CLOSE CALL, under ${BENCH_SWAP_POINTS} points; say it is close` : ''}).`
+    const p = data.projections
+    if (!close && args.onStartCall && p?.available && Number.isInteger(Number(p.data.season))) {
+      args.onStartCall({ leagueId: args.leagueId, season: Number(p.data.season), week: p.data.week, rec: { key: pick.sleeperId, name: pick.name }, alt: { key: other.sleeperId, name: other.name }, slot: null })
     }
   }
   return [
     head,
-    line(a),
-    line(b),
     `Verdict: ${verdict}`,
+    ...context.slice(1),
     'RULES: this is My Team\'s call; never recommend the other player or quote different numbers. AllFantasy never sets the lineup.',
   ].join('\n')
 }

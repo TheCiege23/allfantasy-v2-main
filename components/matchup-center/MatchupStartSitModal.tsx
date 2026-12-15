@@ -34,11 +34,11 @@ export function MatchupStartSitModal({
   return (
     <div className="fixed inset-0 z-[100] flex items-end justify-center p-3 sm:items-center" role="dialog" aria-modal="true">
       <button type="button" className="absolute inset-0 bg-black/70 backdrop-blur-[2px]" aria-label="Close" onClick={onClose} />
-      <div className="relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#060b18] p-4 shadow-2xl">
+      <div className="af-action-card relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-cyan-300/25 p-4 shadow-2xl">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Scale className="h-5 w-5 text-[#ff9ec0]/90" />
-            <h2 className="text-sm font-bold text-white">Start / sit — Chimmy</h2>
+            <Scale className="h-5 w-5 text-cyan-300" />
+            <h2 className="af-display-title">Opposing starters</h2>
           </div>
           <button
             type="button"
@@ -49,14 +49,14 @@ export function MatchupStartSitModal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <p className="mt-1 text-[11px] text-white/45">
-          {left.name} vs {right.name}
+        <p className="mt-1 text-sm text-white/80">
+          {left.name} vs {right.name} · These players are on different teams.
         </p>
 
         {loading ? (
-          <div className="flex items-center gap-2 py-10 text-[#ff9ec0]/90">
+          <div className="flex items-center gap-2 py-10 text-cyan-200">
             <Loader2 className="h-6 w-6 animate-spin" />
-            <span className="text-sm">Running multi-model analysis…</span>
+            <span className="text-sm">Comparing this matchup…</span>
           </div>
         ) : null}
 
@@ -67,14 +67,9 @@ export function MatchupStartSitModal({
         ) : null}
 
         {result && !loading ? (
-          <div className="mt-3 space-y-2 text-[12px] leading-snug text-white/80">
-            <p>
-              <span className="font-semibold text-[#ffb8d1]/90">Pick: </span>
-              {pickName}{' '}
-              <span className="text-white/45">
-                ({result.confidencePct}% confidence · {result.recommendation})
-              </span>
-            </p>
+          <div className="mt-3 space-y-2 text-sm leading-snug text-white/80">
+            <p>Matchup edge</p>
+            <p className="af-script">{pickName}</p>
             <div className="rounded-lg border border-white/[0.06] bg-white/[0.03] p-2 text-[11px]">
               <p>
                 <span className="text-white/50">Matchup: </span>

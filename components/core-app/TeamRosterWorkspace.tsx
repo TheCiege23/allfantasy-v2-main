@@ -16,6 +16,8 @@ import type { MyTeamData } from '@/lib/core-app/myTeam'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { scoringNoteText } from '@/lib/core-app/myTeamReasonText'
 import { automaticLineup, eligibleComparisons, teamHealth } from '@/lib/core-app/teamWorkspace'
+import { lineupPoints } from '@/lib/decision-os/lineup/bestLineup'
+import { compareLineupPair, type LineupReview } from '@/lib/decision-os/lineup/lineupReview'
 import { hasStarted } from '@/lib/core-app/lineupDecision'
 import { COMMS_OPEN_EVENT } from './comms/commsEvents'
 import LocalDateTime from './LocalDateTime'
@@ -23,18 +25,30 @@ import TeamWeekPlanner from './TeamWeekPlanner'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import '@/components/core-app/af-team-workspace.css'
 
-export default function TeamRosterWorkspace({ data, compact = false }: { data: MyTeamData; compact?: boolean }) {
+export default function TeamRosterWorkspace({ data, compact = false, review, reviewedAt }: {
+  data: MyTeamData
+  compact?: boolean
+  review?: LineupReview
+  reviewedAt?: number
+}) {
   const { language } = useOptionalLanguage()
   const m = useMessages(teamRosterMessages)
   const copy = (text: string) => teamWorkspaceCopy(text, language)
   const router = useRouter()
-  const [now, setNow] = useState(0)
+  const [staged, setStaged] = useState<string | null>(null)
+  const [localNow, setNow] = useState(0)
+  const now = reviewedAt ?? localNow
   const [slotIndex, setSlotIndex] = useState(0)
   const [candidateId, setCandidateId] = useState('')
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const automatic = !!data.bestBall || !!data.league.bestBall || data.league.lineupMode === 'automatic' || automaticLineup(data.league.format)
-  useEffect(() => { setNow(Date.now()); const id = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(id) }, [])
+  useEffect(() => {
+    if (reviewedAt != null) return
+    setNow(Date.now())
+    const id = setInterval(() => setNow(Date.now()), 30000)
+    return () => clearInterval(id)
+  }, [reviewedAt])
   const [pendingVerification,setPendingVerification] = useState<{index:number;id:string;leagueId:string}|null>(null)
   useEffect(()=>{if(pendingVerification && pendingVerification.leagueId === data.league.id && data.starters.available && data.starters.data[pendingVerification.index]?.player?.sleeperId===pendingVerification.id){setMessage("Verified: the refreshed roster contains your saved change.")
       window.dispatchEvent(new CustomEvent(VERIFIED_SWAP, { detail: { leagueId: data.league.id } }))
@@ -54,9 +68,28 @@ export default function TeamRosterWorkspace({ data, compact = false }: { data: M
   const selected = comparison?.candidates.find(c => c.player.sleeperId === candidateId)
   const unavailable = selected?.player.ruledOut || selected?.player.onBye
   const started = comparison ? hasStarted(comparison.slot.player, now) || selected?.started : false
+  const starter = comparison?.slot.player
+  const pair = starter && selected && data.starters.available && review
+    ? compareLineupPair(data.starters.data, review.result, starter, selected.player, now) : null
+  const verdict = pair?.kind === 'both' ? m.bothStart : pair?.kind === 'neither' ? m.neitherStarts
+    : pair?.kind === 'fit' ? m.fit(pair.pick.name)
+    : pair?.kind === 'pick' ? m.pick(pair.pick.name) : m.noPick
+  // A different player, roster, week or starter list invalidates the pending confirmation.
+  const swapKey = data.nativeLineup && selected ? JSON.stringify([
+    data.league.id, data.nativeLineup.rosterId, data.nativeLineup.week, data.nativeLineup.starterIds,
+    slotIndex, starter?.sleeperId, candidateId, data.nativeLineup.benchIds[candidateId],
+  ]) : null
+  useEffect(() => { setStaged(null) }, [swapKey])
   const ask = () => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy', prefill: m.askPrefill(data.league.name, comparison?.slot.player?.name, comparison?.slot.slotLabel, selected?.player.name) } }))
   const save = async () => {
     if (!data.nativeLineup || !data.starters.available || !selected || started || unavailable || automatic) return
+    if (saving || pendingVerification || !swapKey || staged !== swapKey) return
+    setStaged(null)
+    const at = Date.now()
+    if (hasStarted(starter ?? null, at) || hasStarted(selected.player, at)) {
+      setMessage(m.kickoffPassed)
+      return
+    }
     setSaving(true); setMessage('')
     try {
       const expectedStarters = data.nativeLineup.starterIds
@@ -82,7 +115,24 @@ export default function TeamRosterWorkspace({ data, compact = false }: { data: M
     <div className="af-tw-group">
     {checks.length > 0 && <details className="af-tw-panel" open={checks.some(c => c.tone === 'bad')}><summary>{m.rosterHealth(checks.length)}</summary><ul>{checks.map(check => <li key={check.id} data-tone={check.tone}><div className="af-tw-health-row">{check.player && <MiniPlayerImg avatarUrl={check.player.imageUrl} suppress={!check.player.imageUrl} name={check.player.name} size={36} />}<div><strong>{check.label}</strong><p>{check.detail}</p></div></div></li>)}</ul></details>}
     {!automatic && comparisons.length > 0 && <details className="af-tw-panel"><summary>{copy("Start/sit comparison")}</summary><div className="af-tw-filters"><label>{copy("Starting slot")}<select value={slotIndex} onChange={e => { setSlotIndex(Number(e.target.value)); setCandidateId(''); setMessage('') }}>{comparisons.map(c => <option key={c.index} value={c.index}>{c.slot.slotLabel} · {c.slot.player?.name ?? copy("Empty")}</option>)}</select></label><label>{copy("Eligible bench player")}<select value={candidateId} onChange={e => setCandidateId(e.target.value)}><option value="">{copy("Choose a player")}</option>{comparison?.candidates.map(c => <option key={c.player.sleeperId} value={c.player.sleeperId}>{c.player.name}{c.started ? copy(" · game started") : ''}{c.player.ruledOut ? copy(" · unavailable") : ''}</option>)}</select></label></div>
-      {selected && <><div className="af-tw-compare"><div><div className="af-tw-player-heading">{comparison.slot.player && <MiniPlayerImg key={comparison.slot.player.sleeperId} avatarUrl={comparison.slot.player.imageUrl} suppress={!comparison.slot.player.imageUrl} name={comparison.slot.player.name} size={42} />}<h3>{comparison.slot.player?.name ?? copy("Empty slot")}</h3></div><p>{m.projected}{comparison.slot.player?.afProjectedPoints?.toFixed(1) ?? copy("Unavailable")}</p><LocalDateTime value={comparison.slot.player?.kickoff ?? null} /></div><div><div className="af-tw-player-heading"><MiniPlayerImg key={selected.player.sleeperId} avatarUrl={selected.player.imageUrl} suppress={!selected.player.imageUrl} name={selected.player.name} size={42} /><h3>{selected.player.name}</h3></div><p>{m.projected}{selected.player.afProjectedPoints?.toFixed(1) ?? copy("Unavailable")}</p><LocalDateTime value={selected.player.kickoff} /><p>{selected.player.injuryStatus ? coreUiCopy(selected.player.injuryStatus, language) : copy("No injury designation on file")}</p></div></div><p>{selected.delta == null ? copy("League-scored difference unavailable.") : `${selected.delta > 0 ? '+' : ''}${selected.delta.toFixed(1)} ${m.projectedUnder}`} {m.estimates}</p><p>{started ? copy("A game has started. Check provider locks; this is a review, not an actionable swap.") : unavailable ? copy("This bench player is unavailable or on bye.") : copy("Position eligibility matches. Provider rules, roster limits, and locks must also permit the move.")}</p><div className="af-tw-links"><button type="button" className="af-btn" onClick={ask}>{copy("Ask Chimmy to explain")}</button>{data.nativeLineup && <button type="button" className="af-btn" disabled={!now || saving || !!started || !!unavailable} onClick={save}>{saving ? copy("Saving…") : m.saveIn(selected.player.name, comparison.slot.slotLabel)}</button>}</div></>}
+      {selected && <>
+        {pair && !started && !unavailable && <div className="af-tw-verdict" data-testid="lineup-pair-verdict" aria-live="polite">
+          <strong className={pair.kind === 'pick' ? 'af-script' : undefined}>{verdict}</strong>
+          {pair.kind === 'pick' && pair.close && <p>{m.close}</p>}
+        </div>}
+        <div className="af-tw-compare"><div><div className="af-tw-player-heading">{comparison.slot.player && <MiniPlayerImg key={comparison.slot.player.sleeperId} avatarUrl={comparison.slot.player.imageUrl} suppress={!comparison.slot.player.imageUrl} name={comparison.slot.player.name} size={42} />}<h3>{comparison.slot.player?.name ?? copy("Empty slot")}</h3></div><p>{m.projected}{(starter ? lineupPoints(starter) : null)?.toFixed(1) ?? copy("Unavailable")}</p><LocalDateTime value={comparison.slot.player?.kickoff ?? null} /></div><div><div className="af-tw-player-heading"><MiniPlayerImg key={selected.player.sleeperId} avatarUrl={selected.player.imageUrl} suppress={!selected.player.imageUrl} name={selected.player.name} size={42} /><h3>{selected.player.name}</h3></div><p>{m.projected}{selected.points?.toFixed(1) ?? copy("Unavailable")}</p><LocalDateTime value={selected.player.kickoff} /><p>{selected.player.injuryStatus ? coreUiCopy(selected.player.injuryStatus, language) : copy("No injury designation on file")}</p></div></div><p>{selected.delta == null ? copy("League-scored difference unavailable.") : `${selected.delta > 0 ? '+' : ''}${selected.delta.toFixed(1)} ${m.projectedUnder}`} {m.estimates}</p><p>{started ? copy("A game has started. Check provider locks; this is a review, not an actionable swap.") : unavailable ? copy("This bench player is unavailable or on bye.") : copy("Position eligibility matches. Provider rules, roster limits, and locks must also permit the move.")}</p><div className="af-tw-links"><button type="button" className="af-btn" onClick={ask}>{copy("Ask Chimmy to explain")}</button>{data.nativeLineup && (
+          staged && staged === swapKey && !started && !unavailable ? <div className="af-tw-verdict" role="group" aria-label={m.reviewSwap}>
+            <p>{starter ? m.confirmSwap(selected.player.name, comparison.slot.slotLabel, starter.name)
+              : m.confirmEmpty(selected.player.name, comparison.slot.slotLabel)}</p>
+            <div className="af-tw-links">
+              <button type="button" className="af-btn" disabled={saving} onClick={save}>
+                {m.saveIn(selected.player.name, comparison.slot.slotLabel)}
+              </button>
+              <button type="button" className="af-btn af-btn--ghost" onClick={() => setStaged(null)}>{m.cancel}</button>
+            </div>
+          </div> : <button type="button" className="af-btn" disabled={!now || saving || !!started || !!unavailable || !!pendingVerification}
+            onClick={() => setStaged(swapKey)}>{saving ? copy("Saving…") : m.reviewSwap}</button>
+        )}</div></>}
       {comparison && !comparison.candidates.length && <p>{copy("No position-eligible bench alternatives found.")}</p>}<p role="status">{copy(message)}</p>
     </details>}
     <details className="af-tw-panel"><summary>{copy("Scoring and lineup rules")}</summary><p>{data.projectionBasis.scoringKnown ? data.projections.available && data.projections.data.afTotal != null ? copy("League rules are applied to the projected numbers shown here.") : copy("League scoring rules are saved; a compatible projection feed is needed for comparisons.") : copy("Scoring rules are unavailable; comparisons may be incomplete.")}</p><ul>{data.projectionBasis.notes.map(note => <li key={note}>{scoringNoteText(note, language)}</li>)}</ul><p>AutoSubs: {data.autoSubs?.enabled === true ? copy("Enabled by this league. Review assigned substitutes and provider lock rules.") : data.autoSubs?.enabled === false ? copy("Disabled by this league.") : copy("The provider has not supplied a verified AutoSubs setting.")}</p>{data.league.sourceLink && <a href={data.league.sourceLink.href} target="_blank" rel="noopener noreferrer">{m.reviewIn}{platformLabel(data.league.platform)} ↗</a>}</details>

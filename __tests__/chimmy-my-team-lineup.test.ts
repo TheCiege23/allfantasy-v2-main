@@ -124,6 +124,48 @@ describe('start A or B: derived from My Team’s best lineup, so it cannot contr
     expect(await ss(data, ['Wade Hands', 'Ronnie Backup'])).toContain('NEITHER STARTS')
   })
 
+  it('refuses to call or grade a locked, missing or ambiguous choice', async () => {
+    const onCall = vi.fn()
+    for (const [p, reason] of [
+      [{ ...wr2, kickoff: NOW.toISOString() } as unknown as LineupPlayer, 'game started'],
+      [{ ...wr2, gameDay: { state: 'live' } } as LineupPlayer, 'game started'],
+      [{ ...wr2, afProjectedPoints: null }, 'no league projection'],
+      [{ ...wr2, afProjectedPoints: NaN }, 'no league projection'],
+    ] as const) {
+      const out = await ss(myTeam([slot('WR', wr1)], [p]), [wr1.name, wr2.name], onCall)
+      expect(out).toContain(reason)
+      expect(out).not.toContain('Verdict: START')
+    }
+    expect(await ss(myTeam([slot('WR', wr1)], [wr2, { ...wr2, sleeperId: 'another' }]),
+      [wr1.name, wr2.name], onCall)).toContain('Multiple roster players')
+    expect(onCall).not.toHaveBeenCalled()
+  })
+
+  it('does not invent an advantage for a lower-scoring player in another position', async () => {
+    const call = vi.fn()
+    const out = await ss(myTeam([slot('QB', { ...qb, afProjectedPoints: 6 })], [wr2]), [qb.name, wr2.name], call)
+    expect(out).toContain('slot rules')
+    expect(out).not.toContain('(9 pts)')
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('describes a FLEX move as one substitution and retains the starter who changed seats', async () => {
+    const d = myTeam([slot('WR', wr1), slot('FLEX', wr2)], [rb], { lineupReadAt: NOW.getTime() })
+    const text = await run(d)
+    expect(text).toContain('Start: Rex Legs. Bench: Wade Hands. Keep starting: Benchy Burner to WR.')
+    expect(text).toContain('Roster checked ' + NOW.toISOString())
+    expect(await ss(d, [wr2.name, rb.name])).toContain('BOTH START')
+  })
+
+  it('separates close calls from graded advice and excludes missing bench projections', async () => {
+    const call = vi.fn()
+    const close = myTeam([slot('WR', wr1)], [{ ...wr2, afProjectedPoints: 10 }, { ...rb, afProjectedPoints: null }])
+    const out = await ss(close, [wr1.name, wr2.name], call)
+    expect(out).toContain('CLOSE CALL')
+    expect(out).toContain('missing identity or projection: 1')
+    expect(call).not.toHaveBeenCalled()
+  })
+
   it('another sport with a My Team best lineup is answered from it too', async () => {
     const nhl = { league: { id: 'L', name: 'Ice League', platform: 'sleeper', sport: 'NHL', format: 'redraft', sourceLink: null } }
     const out = (await ss(myTeam([slot('QB', qb), slot('WR', wr1), slot('RB', rb)], [wr2, rbBench], nhl as never), ['Wade Hands', 'Benchy Burner'])) as string

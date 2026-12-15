@@ -1,5 +1,6 @@
 import { myTeamReasonText } from './myTeamReasonText'
 import type { LineupPlayer, MyTeamData } from './myTeam'
+import { lineupPoints } from '@/lib/decision-os/lineup/bestLineup'
 import { hasStarted } from './lineupDecision'
 import { isEligibleForSlot } from './rosterSlots'
 import { messagesFor } from '@/lib/i18n/messages'
@@ -59,5 +60,17 @@ export function teamHealth(data: MyTeamData, language = 'en') {
 
 export function eligibleComparisons(data: MyTeamData, now: number) {
   if (!data.starters.available || !data.bench.available) return []
-  return data.starters.data.map((slot, index) => ({ slot, index, candidates: data.bench.available ? data.bench.data.filter(p => isEligibleForSlot(slot.slotLabel, p.position, data.league.sport)).map(p => ({ player: p, started: hasStarted(p, now), delta: slot.player?.afProjectedPoints != null && p.afProjectedPoints != null ? p.afProjectedPoints - slot.player.afProjectedPoints : null })).sort((a,b) => (b.player.afProjectedPoints ?? -Infinity) - (a.player.afProjectedPoints ?? -Infinity)) : [] }))
+  const bench = data.bench.data
+  return data.starters.data.map((slot, index) => {
+    const current = slot.player && lineupPoints(slot.player)
+    const candidates = bench
+      .filter(p => isEligibleForSlot(slot.slotLabel, p.position, data.league.sport))
+      .map(player => {
+        const points = lineupPoints(player)
+        return { player, points, started: hasStarted(player, now),
+          delta: current != null && points != null ? points - current : null }
+      })
+      .sort((a, b) => (b.points ?? -Infinity) - (a.points ?? -Infinity))
+    return { slot, index, candidates }
+  })
 }
