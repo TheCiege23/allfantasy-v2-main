@@ -102,20 +102,47 @@ export function startLeaseHeartbeat(jobId: string, token: string, intervalMs = H
 }
 
 // One lease covers one provider call. Never keep a transaction open across the network.
-export async function tick(commit: (owner: string, provider: Provider, item: Item) => Promise<Response>) {
-  await prisma.$executeRaw`INSERT INTO af_import_worker_health (seen_at) VALUES (now())
-    ON CONFLICT (singleton) DO UPDATE SET seen_at = now()`
-  await prisma.$executeRaw`DELETE FROM af_import_batches WHERE finished_at < now() - interval '7 days'`
+type Canary = { batchId: string; owner: string; leagueId: string }
+
+// Only server configuration selects the job. No request can supply a target.
+export function importCanary(): Canary | null {
+  if (process.env.AF_BACKGROUND_IMPORTS !== 'canary') return null
+  const batchId = process.env.AF_IMPORT_CANARY_BATCH
+  const owner = process.env.AF_IMPORT_CANARY_OWNER?.trim()
+  const leagueId = process.env.AF_IMPORT_CANARY_LEAGUE
+  if (!isImportBatchId(batchId) || !owner || !leagueId || !/^[0-9]{1,24}$/.test(leagueId)) return null
+  return { batchId, owner, leagueId }
+}
+
+export async function tick(
+  commit: (owner: string, provider: Provider, item: Item) => Promise<Response>,
+  scope?: Canary | null,
+) {
+  if (!scope) {
+    await prisma.$executeRaw`INSERT INTO af_import_worker_health (seen_at) VALUES (now())
+      ON CONFLICT (singleton) DO UPDATE SET seen_at = now()`
+    await prisma.$executeRaw`DELETE FROM af_import_batches WHERE finished_at < now() - interval '7 days'`
+  }
   const token = randomUUID()
   const [job] = await prisma.$queryRaw<(Batch & { interrupted: boolean })[]>`
     WITH candidate AS (
       SELECT id, lease_token IS NOT NULL AS interrupted FROM af_import_batches
       WHERE finished_at IS NULL AND due_at <= now()
+        AND (${!scope} OR (
+          id = ${scope?.batchId ?? ''} AND owner_id = ${scope?.owner ?? ''}
+          AND provider = 'sleeper' AND jsonb_array_length(items) = 1
+          AND items->0->>'sourceId' = ${scope?.leagueId ?? ''}
+          AND COALESCE(items->0->>'previouslyDeleted', 'false') = 'false'
+          AND outcomes = '[]'::jsonb
+        ))
       ORDER BY due_at FOR UPDATE SKIP LOCKED LIMIT 1
     )
     UPDATE af_import_batches b SET lease_token = ${token}, due_at = now() + interval '10 minutes'
     FROM candidate c WHERE b.id = c.id RETURNING b.*, c.interrupted`
   if (!job) return false
+  if (scope && (job.id !== scope.batchId || job.owner_id !== scope.owner || job.provider !== 'sleeper' ||
+      job.items.length !== 1 || job.items[0]?.sourceId !== scope.leagueId ||
+      job.items[0]?.previouslyDeleted || job.outcomes.length !== 0)) return false
   const item = job.items[job.outcomes.length]
   // A crashed process may already have persisted the league. Continue with the next one,
   // leaving the ambiguous result for review instead of replaying the write.
@@ -123,14 +150,14 @@ export async function tick(commit: (owner: string, provider: Provider, item: Ite
   if (!job.interrupted) {
     // A real import takes 3–5 minutes, longer than workerReady's 3-minute window. Without
     // this the worker reads as offline mid-import and new submissions get a 503.
-    const stopHeartbeat = startLeaseHeartbeat(job.id, token)
+    const stopHeartbeat = scope ? null : startLeaseHeartbeat(job.id, token)
     try {
       const response = await commit(job.owner_id, job.provider, item)
       result = classify(response.status, await response.json())
     } catch {
       result = 'unconfirmed'
     } finally {
-      stopHeartbeat()
+      stopHeartbeat?.()
     }
   }
   if (result === 'provider-unavailable' && job.attempts < 2) {
