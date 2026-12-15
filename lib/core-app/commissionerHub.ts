@@ -281,6 +281,7 @@ export type CommissionerHubData = {
     name: string
     platform: string
     sport?: string
+    sleeperDraftId?: string
     season: number | null
     native: boolean
     /**
@@ -1286,6 +1287,8 @@ export async function getCommissionerHub(input: {
       sport,
       season: league.season ?? null,
       native,
+      ...(platform === 'sleeper' && sport.toUpperCase() === 'NFL' && league.isDynasty
+        ? { sleeperDraftId: league.platformLeagueId } : {}),
       waiverBudget: {
         value: waiverBudgetOnFile({ platform: league.platform, waiverBudget: league.waiverBudget, settings: league.settings }),
         settableHere: importCarriesNoWaiverBudget(league.platform),
