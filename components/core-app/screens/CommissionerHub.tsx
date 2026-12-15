@@ -715,7 +715,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         </HubFold>
 
         {league.sleeperDraftId && (
-          <HubFold id="ch-rookie-order" title={league.season ? (league.season + 1) + ' rookie draft order' : 'Rookie draft order'}>
+          <HubFold id="ch-rookie-order" title={t('Rookie draft order') + (league.season ? ' · ' + (league.season + 1) : '')}>
             <div id="ch-rookie-order">
               <SleeperRookieBoard key={league.sleeperDraftId} id={league.sleeperDraftId} />
             </div>
