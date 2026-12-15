@@ -1,5 +1,6 @@
 'use client'
 
+import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { boardHighlights, direction, fetchSleeperBoard, reviewMetrics, reviewSummary, signed, type SleeperBoard, type TeamRow } from '@/lib/rookie-order/sleeperBoard'
 import { rookieBoardPng } from './rookieBoardPng'
@@ -137,7 +138,7 @@ export function SleeperRookieBoard({ id, initial, asOf }: {
     try {
       const next = await fetchSleeperBoard(id)
       setBoard(next)
-      setStamp(new Date().toLocaleString())
+      setStamp(new Date().toLocaleString(getAppIntlLocale()))
       setError('')
       setCopy('')
 
