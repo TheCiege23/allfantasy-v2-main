@@ -20,6 +20,8 @@
 import { NPC_DRAFT_PERSONALITIES, isNpcDraftPersonalityId, type NpcDraftPersonalityId } from '@/lib/live-draft-engine/npcDraftPersonalityTypes'
 import { DEFAULT_AUTOPILOT_STYLE, type AutopilotStyle } from './inactiveManagerMode'
 
+import type { FormerManagerHistory } from './formerManagerProfile'
+
 export const MANAGER_ACTIVITY = ['quiet', 'normal', 'busy'] as const
 export type ManagerActivity = (typeof MANAGER_ACTIVITY)[number]
 
@@ -124,6 +126,7 @@ export function resolveManagerProfile(args: {
   style?: AutopilotStyle | null
   savedPersonality?: unknown
   draftPersonality?: unknown
+  formerManagerHistory?: FormerManagerHistory
 }): ManagerProfile {
   const style = args.style ?? DEFAULT_AUTOPILOT_STYLE
   const [personality, source]: [NpcDraftPersonalityId, ManagerProfile['source']] = isNpcDraftPersonalityId(args.savedPersonality)
@@ -131,7 +134,11 @@ export function resolveManagerProfile(args: {
     : isNpcDraftPersonalityId(args.draftPersonality)
       ? [args.draftPersonality, 'draft']
       : [assignedPersonalityFor(args.rosterId), 'assigned']
-  return { personality, style, source, horizon: STYLE_HORIZON[style], ...PERSONALITY_TRAITS[personality] }
+  const traits = PERSONALITY_TRAITS[personality]
+  const learnedPositions = args.formerManagerHistory?.preferredTradePositions ?? []
+  const positionBias = { ...traits.positionBias }
+  for (const position of learnedPositions) positionBias[position] = Math.max(0.12, positionBias[position] ?? 0)
+  return { personality, style, source, horizon: STYLE_HORIZON[style], ...traits, positionBias }
 }
 
 /** How much Chimmy likes holding this position: 0 for one it has no view on. */

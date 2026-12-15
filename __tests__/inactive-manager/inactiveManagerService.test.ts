@@ -27,6 +27,7 @@ const m = vi.hoisted(() => {
     health: vi.fn(),
     lock: vi.fn(),
     players: vi.fn(),
+    forecasts: vi.fn(),
     persist: vi.fn(),
     template: vi.fn(async () => ({ slots: [] })),
     notify: vi.fn(async () => ({})),
@@ -43,12 +44,15 @@ vi.mock('@/server/services/auditService', () => ({ logAction: m.log }))
 vi.mock('@/lib/commissioner-hub/managerHealth', () => ({ getLeagueManagerHealth: m.health }))
 vi.mock('@/lib/roster-lineup-engine/lineupLockService', () => ({ resolveFullLineupLockContext: m.lock }))
 vi.mock('@/lib/roster-lineup-engine/lineupService', () => ({ persistRosterLineupWithEngine: m.persist }))
+vi.mock('@/lib/af-projections/leagueRosterForecasts', () => ({ leagueRosterForecasts: m.forecasts }))
 vi.mock('@/lib/player-data/getNormalizedPlayerData', () => ({ getNormalizedPlayerData: m.players }))
 vi.mock('@/lib/player-data/serializeUnifiedPlayerForApi', () => ({ serializeUnifiedPlayerForApi: (r: unknown) => r }))
 vi.mock('@/lib/multi-sport/MultiSportRosterService', () => ({ getRosterTemplateForLeague: m.template }))
 vi.mock('@/lib/sport-defaults/LeagueVariantRegistry', () => ({ getFormatTypeForVariant: () => 'standard' }))
 vi.mock('@/lib/league/lineupStarterSlots', () => ({
-  resolveLineupStarterSlots: () => [
+  resolveLineupStarterSlots: (league: { sport: string }) => league.sport === 'MLB' ? [
+    { index: 0, label: '1B', allowedPositions: ['1B'], isFlexible: false },
+  ] : [
     { index: 0, label: 'QB', allowedPositions: ['QB'], isFlexible: false },
     { index: 1, label: 'RB', allowedPositions: ['RB'], isFlexible: false },
   ],
@@ -212,6 +216,29 @@ describe('the hourly run', () => {
     m.state.settings = { current_week: 7, af_managed_lineups: { r1: { since: 's', byUserId: 'c' } } }
     await runInactiveManagerLineups()
     expect(m.persist.mock.calls[0][0].automationAudit.message).toMatch(/^AllFantasy set the best lineup/)
+  })
+
+  it('uses the native MLB points forecast at a midseason orphan handoff', async () => {
+    m.state.league.sport = 'MLB'
+    m.state.settings = { current_week: 7, af_managed_lineups: {
+      r1: { since: 's', byUserId: 'c', ownerUserId: 'orphan-r1',
+        autopilot: { style: 'win_now', since: 's', byUserId: 'c', takeoverSeason: 2026 } },
+    } }
+    m.prisma.roster.findFirst.mockResolvedValue({ id: 'r1', platformUserId: 'orphan-r1', playerData: {
+      starters: ['one'], lineup_sections: {
+        starters: [{ id: 'one', position: '1B', slotIndex: 0 }], bench: [{ id: 'two', position: '1B' }], ir: [], taxi: [], devy: [],
+      },
+    } })
+    m.players.mockResolvedValue([{ id: 'one', position: '1B', projectedPoints: 20 }, { id: 'two', position: '1B', projectedPoints: 5 }])
+    m.forecasts.mockResolvedValueOnce([{ id: 'one', position: '1B', projectedPoints: 2 }, { id: 'two', position: '1B', projectedPoints: 8 }])
+    expect(await runInactiveManagerLineups()).toMatchObject({ set: 1 })
+    expect(m.forecasts).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ sport: 'MLB' }), ['one', 'two'])
+    expect(m.persist.mock.calls[0][0].automationAudit.metadata.changes).toEqual([{ slot: '1B', in: 'two', out: 'one' }])
+
+    m.persist.mockClear()
+    m.forecasts.mockResolvedValueOnce([{ id: 'one', position: '1B', projectedPoints: null }, { id: 'two', position: '1B', projectedPoints: null }])
+    expect(await runInactiveManagerLineups()).toMatchObject({ set: 0, skipped: { projections_missing: 1 } })
+    expect(m.persist).not.toHaveBeenCalled()
   })
 
   it('writes nothing when the lineup is already the best', async () => {

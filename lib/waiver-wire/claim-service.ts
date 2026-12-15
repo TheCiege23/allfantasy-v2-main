@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma"
+import type { Prisma } from "@prisma/client"
 import { recordAfLearningEvent } from "@/lib/ai-learning-system/recordEvent"
 import { normalizeToSupportedSport } from "@/lib/sport-scope"
 import type { WaiverClaimInput } from "./types"
@@ -28,7 +29,8 @@ import { DROPPER_RECLAIM_MESSAGE, droppedPlayerHoldPolicy, loadDroppedPlayerHold
 export async function createClaim(
   leagueId: string,
   rosterId: string,
-  input: WaiverClaimInput
+  input: WaiverClaimInput,
+  authorizeAutopilot?: (tx: Prisma.TransactionClient) => Promise<string | null>
 ) {
   const roster = await (prisma as any).roster.findFirst({
     where: { id: rosterId, leagueId },
@@ -138,24 +140,28 @@ export async function createClaim(
   const priorityOrder = (maxOrder?._max?.priorityOrder ?? -1) + 1
   const submitterId =
     typeof input.userId === "string" && input.userId.trim() ? input.userId.trim() : null
-  const created = await (prisma as any).waiverClaim.create({
-    data: {
-      leagueId,
-      sportType: league?.sport ?? null,
-      rosterId,
-      userId: submitterId,
-      addPlayerId: input.addPlayerId,
-      dropPlayerId: input.dropPlayerId ?? null,
-      faabBid: input.faabBid ?? null,
-      priorityOrder: input.priorityOrder ?? priorityOrder,
-      claimType: input.claimType ?? "add_drop",
-      status: "pending",
-      metadata: input.metadata === undefined || input.metadata === null ? undefined : (input.metadata as object),
-    },
-  })
+  const data: Prisma.WaiverClaimUncheckedCreateInput = {
+    leagueId,
+    sportType: league?.sport ?? null,
+    rosterId,
+    userId: submitterId,
+    addPlayerId: input.addPlayerId,
+    dropPlayerId: input.dropPlayerId ?? null,
+    faabBid: input.faabBid ?? null,
+    priorityOrder: input.priorityOrder ?? priorityOrder,
+    claimType: input.claimType ?? "add_drop",
+    status: "pending",
+    metadata: input.metadata === undefined || input.metadata === null ? undefined : (input.metadata as Prisma.InputJsonValue),
+  }
+  const created = authorizeAutopilot
+    ? await prisma.$transaction(async tx => {
+        const userId = await authorizeAutopilot(tx)
+        return tx.waiverClaim.create({ data: { ...data, userId } })
+      })
+    : await prisma.waiverClaim.create({ data })
 
   const uid = typeof roster.platformUserId === "string" ? roster.platformUserId.trim() : ""
-  if (uid) {
+  if (uid && !authorizeAutopilot) {
     const sport = normalizeToSupportedSport(league?.sport ?? undefined)
     void recordAfLearningEvent({
       eventType: "waiver_claim_submitted",

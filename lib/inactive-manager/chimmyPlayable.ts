@@ -52,10 +52,21 @@ async function ownerEntitled(ownerUserId: string | null | undefined, now: number
  * A league running no more than the free allowance never asks about the plan at all.
  */
 export async function readPlayableChimmyLineups(
-  league: { id?: string; userId?: string | null; settings: unknown },
+  league: { id?: string; userId?: string | null; season?: number | null; settings: unknown },
   now = Date.now(),
 ): Promise<ManagedLineups> {
-  const managed = readManagedLineups(league.settings)
+  let season = league.season
+  let managed = readManagedLineups(league.settings, season)
+  if (league.id && Object.values(managed).some(entry => entry.autopilot?.takeoverSeason != null)) {
+    if (season === undefined) {
+      const current = await prisma.league.findUnique({ where: { id: league.id }, select: { season: true } })
+      season = current?.season ?? null
+    }
+    const finished = season == null ? false : await prisma.redraftSeason.findUnique({
+      where: { leagueId_season: { leagueId: league.id, season } }, select: { status: true },
+    }).then(row => row?.status === 'complete').catch(() => true)
+    managed = readManagedLineups(league.settings, finished ? null : season)
+  }
   if (autopilotRosterIds(managed).length <= CHIMMY_FREE_TEAMS) return managed
   let ownerUserId = league.userId
   if (ownerUserId === undefined && league.id) {
