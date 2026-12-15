@@ -27,7 +27,13 @@ const h = vi.hoisted(() => {
         return { count: 1 }
       },
     },
-    automationAuditLog: { create: async (args: AnyArgs) => { state.audit.push({ ...args.data, createdAt: new Date() }); return args.data } },
+    leagueAuditLog: {
+      findFirst: async (args: AnyArgs) => state.leagueAudit.find(r => r.entityId === args.where.entityId) ?? null,
+      create: async (args: AnyArgs) => { state.leagueAudit.push(args.data); return args.data },
+    },
+    automationAuditLog: {
+      findFirst: async () => state.audit.at(-1) ?? null,
+      create: async (args: AnyArgs) => { state.audit.push({ ...args.data, createdAt: new Date() }); return args.data } },
     afRosterLineupAssignment: { deleteMany: async () => ({ count: 0 }), createMany: async () => ({ count: 0 }) },
   }
   // The owner a roster query asks for: the plain field, or the first-team half of "first team or managed by".
@@ -67,8 +73,13 @@ vi.mock('@/lib/roster-lineup-engine/lineupLockService', () => ({
 }))
 vi.mock('@/lib/league-events/publisher', () => ({ publishLeagueFanoutEvent: vi.fn(async () => {}) }))
 vi.mock('@/lib/inactive-manager/inactiveManagerService', () => ({ endInactiveManagerModeOnOwnerSave: vi.fn(async () => true) }))
-vi.mock('@/server/services/permissionService', () => ({ isElevatedCommissioner: vi.fn(async (_l: string, u: string) => h.state.commissioners.has(u)) }))
-vi.mock('@/server/services/auditService', () => ({ logAction: vi.fn(async (row: AnyArgs) => { h.state.leagueAudit.push(row) }) }))
+vi.mock('@/lib/league/commissionerAccess', () => ({
+  commissionerAccess: async (_league: string, user: string, need: string) => {
+    if (h.state.commissioners.has(user)) return { ok: true, scopes: ['rosters'] }
+    if (user === 'chat' && need === 'view') return { ok: true, scopes: ['chat'] }
+    return { ok: false }
+  },
+}))
 
 import { persistRosterLineupWithEngine } from '@/lib/roster-lineup-engine/lineupService'
 import { lineupLayout, readAutomaticChangeUndo, restoreLineupLayout } from '@/lib/lineup-automation/automaticChangeUndo'
@@ -165,6 +176,22 @@ describe('automatic lineup change undo — through the lineup engine', () => {
     await automaticSave()
     h.state.lockedPlayerIds = ['qb2']
     expect(await undoAutomaticChange('league-1', 'owner', 'auto-1')).toMatchObject({ ok: false, status: 403 })
+    expect(starter()).toEqual(['qb2'])
+  })
+
+  it('keeps the log readable for a chat-only co-commissioner without granting a roster override', async () => {
+    await automaticSave()
+    expect(await readAutomaticChanges('league-1', 'chat')).toMatchObject({ ok: true, rows: [{ undoable: false }] })
+    expect(await undoAutomaticChange('league-1', 'chat', 'auto-1')).toMatchObject({ ok: false, status: 403 })
+    expect(starter()).toEqual(['qb2'])
+    expect(h.state.leagueAudit).toHaveLength(0)
+  })
+
+  it('refuses an old receipt even if another save recreated the identical lineup', async () => {
+    await automaticSave()
+    h.state.audit.push({ ...h.state.audit[0], id: 'auto-2' })
+    expect(await undoAutomaticChange('league-1', 'commish', 'auto-1')).toMatchObject({ ok: false, status: 409 })
+    expect(h.state.leagueAudit).toHaveLength(0)
     expect(starter()).toEqual(['qb2'])
   })
 

@@ -300,7 +300,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
       {/* A private league's "Ask to join" requests from Find a League; renders nothing when there are none to show. */}
       {league.native && data.role === 'commissioner' ? <JoinRequestsCard leagueId={league.id} /> : null}
 
-      {depthOpen && !unread && <CommissionerSnapshot key={league.id} leagueId={league.id} {...commissionerSnapshotData(data, now)} />}
+      {depthOpen && !unread && <CommissionerSnapshot key={`snapshot-${league.id}`} leagueId={league.id} {...commissionerSnapshotData(data, now)} />}
       {/*
         ── EVERYTHING BELOW "NEEDS YOU NOW" IS FOLDED, IN FIVE GROUPS ──────────────────────────────
         2026-11-14: each section became one row that opens in place (HubFold); the jump chips and in-page
@@ -335,7 +335,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         ) : null}
         {data.role === 'commissioner' ? (
           <HubFold id="ch-queue" title={t('Task tracker')}>
-            <div id="ch-queue"><CommissionerActionQueue leagueId={league.id} /></div>
+            <div id="ch-queue"><CommissionerActionQueue key={league.id} leagueId={league.id} /></div>
           </HubFold>
         ) : null}
 

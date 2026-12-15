@@ -8,7 +8,7 @@ vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useOptionalLanguage
 
 const deadline = { key: 'custom:example', label: 'Trade deadline', kind: 'trade', at: '2099-06-11T14:00:00.000Z',
   targeted: false, recipients: 2, manualAllowed: true, lastSent: null }
-const view = { enabled: true, entitled: true, sendEnabled: false, custom: [], deadlines: [deadline] }
+const view = { canManage: true, enabled: true, entitled: true, sendEnabled: false, custom: [], deadlines: [deadline] }
 const data = { ...deadline, enabled: true, entitled: true, sendEnabled: false,
   checkedAt: '2099-06-11T10:00:00.000Z', next: { stage: '24h', due: true, at: '2099-06-11T10:00:00.000Z' },
   audience: [{ name: 'Jules', now: 'custom', next: 'custom' }, { name: 'Avery', now: 'preferences', next: 'preferences' }],
@@ -78,4 +78,12 @@ it('hides a loaded audience when the commissioner starts changing deadlines', as
   expect(screen.queryByText('Jules')).toBeNull()
   expect(screen.getByText('Save deadline edits before previewing.')).toBeTruthy()
   expect(request).toHaveBeenCalledTimes(2)
+})
+
+it('shows the schedule without management controls for a co-commissioner without league access', async () => {
+  request.mockReset().mockResolvedValue(response({ ...view, canManage: false }))
+  const { container } = render(<DeadlineAutopilot leagueId="one" />)
+  await screen.findByText('Trade deadline')
+  expect(container.querySelector('button, input, select')).toBeNull()
+  expect(request).toHaveBeenCalledTimes(1)
 })

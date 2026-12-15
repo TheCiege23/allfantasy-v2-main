@@ -9,7 +9,8 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
-import { countRecapActions, isRecapDay, previousRecapWeek, quietTeamsSentence, RECAP_ACTIONS, recapLines, recapMessage } from './weeklyAutomationRecap'
+import { readAutomationReceipts } from './readAutomationReceipts'
+import { countRecapReceipts, isRecapDay, previousRecapWeek, quietTeamsSentence, RECAP_ACTIONS, recapLines, recapMessage } from './weeklyAutomationRecap'
 import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
 import { readManagedLineups } from '@/lib/inactive-manager/inactiveManagerMode'
 import { readAutoHandover } from '@/lib/inactive-manager/autoHandover'
@@ -59,18 +60,8 @@ export async function runWeeklyAutomationRecaps(opts?: { now?: Date; limit?: num
         result.alreadySent += 1
         continue
       }
-      const [automationRows, auditRows, autoPicks] = await Promise.all([
-        prisma.automationAuditLog.groupBy({ by: ['action'], where: { leagueId, action: { in: ACTIONS }, createdAt: { gte: start, lt: end } }, _count: { _all: true } }),
-        prisma.leagueAuditLog.groupBy({ by: ['actionType'], where: { leagueId, actionType: { in: ACTIONS }, createdAt: { gte: start, lt: end } }, _count: { _all: true } }),
-        prisma.draftPick.count({ where: { source: 'auto', createdAt: { gte: start, lt: end }, session: { leagueId } } }),
-      ])
-      const counts = countRecapActions(
-        [
-          ...automationRows.map((r) => ({ action: r.action, n: r._count._all })),
-          ...auditRows.map((r) => ({ action: r.actionType, n: r._count._all })),
-        ],
-        autoPicks,
-      )
+      const receipts = await readAutomationReceipts(leagueId, start, end)
+      const counts = countRecapReceipts(receipts)
       const profile = await prisma.userProfile.findUnique({ where: { userId: league.userId }, select: { preferredLanguage: true } }).catch(() => null)
       const lang = profile?.preferredLanguage?.toLowerCase().startsWith('es') ? 'es' : 'en'
       const lines = recapLines(counts, lang)
