@@ -28,6 +28,15 @@ export function CommissionerProductivity({ leagueId, language }: Props) {
   }, [])
 
   useEffect(() => {
+    if (!open) return
+    const refreshQueue = (event: Event) => {
+      if ((event as CustomEvent).detail?.leagueId === leagueId) setRefresh(n => n + 1)
+    }
+    window.addEventListener('af-commissioner-queue-refresh', refreshQueue)
+    return () => window.removeEventListener('af-commissioner-queue-refresh', refreshQueue)
+  }, [open, leagueId])
+
+  useEffect(() => {
     setReport(null)
     setFailed(false)
     if (!open) return

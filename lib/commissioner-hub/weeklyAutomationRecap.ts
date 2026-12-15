@@ -65,6 +65,12 @@ export function countRecapActions(actions: ReadonlyArray<{ action: string; n: nu
   return out
 }
 
+export function countRecapReceipts(receipts: ReadonlyArray<{ kind: keyof RecapCounts }>): RecapCounts {
+  const counts = { ...EMPTY_RECAP }
+  for (const receipt of receipts) counts[receipt.kind]++
+  return counts
+}
+
 type RecapLanguage = 'en' | 'es'
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

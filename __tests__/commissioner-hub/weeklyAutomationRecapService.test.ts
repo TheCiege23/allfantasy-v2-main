@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
+const week = vi.hoisted(() => ({ empty: false }))
 const m = vi.hoisted(() => ({
   notify: vi.fn(async () => ({})),
   sent: null as null | { id: string },
@@ -10,15 +11,29 @@ const m = vi.hoisted(() => ({
   prisma: {
     $queryRaw: vi.fn(async () => [] as Array<{ id: string }>),
     automationAuditLog: {
-      findMany: vi.fn(async () => [{ leagueId: 'L' }]),
-      groupBy: vi.fn(async () => [{ action: 'fill_empty_starters.applied', _count: { _all: 2 } }]),
+      findMany: vi.fn(async (args: { distinct?: string[] }) => {
+        if (args.distinct) return [{ leagueId: 'L' }]
+        if (week.empty) return []
+        const base = { action: 'fill_empty_starters.applied', createdAt: new Date('2026-10-30'), entityId: 'team', metadata: {} }
+        return [
+          { ...base, id: 'one', jobId: 'first' }, { ...base, id: 'two', jobId: 'second' },
+          { ...base, id: 'retry', jobId: 'first' }, { ...base, id: 'preview', metadata: { preview: true } },
+          { ...base, id: 'reversed' },
+        ]
+      }),
     },
     leagueAuditLog: {
-      findMany: vi.fn(async () => []),
-      groupBy: vi.fn(async () => [{ actionType: 'chimmy_autopilot.claim', _count: { _all: 1 } }]),
+      findMany: vi.fn(async (args: { distinct?: string[]; where: { actionType: unknown } }) => {
+        if (args.distinct || week.empty) return []
+        if (args.where.actionType === 'automatic_lineup_change.undone') return [{ entityId: 'reversed' }]
+        const base = { createdAt: new Date('2026-10-30'), metadata: {} }
+        return [{ ...base, id: 'claim', actionType: 'chimmy_autopilot.claim' },
+          { ...base, id: 'manual', actionType: 'integrity.tanking_strike' }]
+      }),
     },
-    draftPick: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
-    league: { findUnique: vi.fn(async () => ({ userId: 'commish', name: 'Dyn', platform: 'allfantasy' })) },
+    draftPick: { findMany: vi.fn(async () => []) },
+    league: { findUnique: vi.fn(async (): Promise<{ userId: string; name: string; platform: string; settings?: unknown }> =>
+      ({ userId: 'commish', name: 'Dyn', platform: 'allfantasy' })) },
     platformNotification: { findUnique: vi.fn(async () => m.sent) },
     userProfile: { findUnique: vi.fn(async () => ({ preferredLanguage: m.lang })) },
   },
@@ -33,6 +48,7 @@ const MONDAY = new Date('2026-11-02T15:00:00Z')
 
 beforeEach(() => {
   vi.clearAllMocks()
+  week.empty = false
   m.sent = null
   m.lang = 'en'
 })
@@ -46,6 +62,15 @@ describe('runWeeklyAutomationRecaps', () => {
       type: 'weekly_automation_recap',
       dedupePrefix: 'automation-recap:L:2026-10-26',
       body: 'This week AllFantasy filled 2 empty starting spots; and made 1 waiver claim for teams on Chimmy autopilot. Every action is in the league log.',
+    }))
+  })
+
+  it('matches net receipts after retries, previews, manual strikes and lineup reversals', async () => {
+    await runWeeklyAutomationRecaps({ now: MONDAY })
+    expect(m.notify).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({ counts: expect.objectContaining({
+        emptySpotsFilled: 2, autopilotClaims: 1, tankingWarnings: 0,
+      }) }),
     }))
   })
 
@@ -75,8 +100,7 @@ describe('runWeeklyAutomationRecaps', () => {
   })
 
   it('a week where AllFantasy did nothing but a team went quiet still sends the recap', async () => {
-    m.prisma.automationAuditLog.groupBy.mockResolvedValueOnce([])
-    m.prisma.leagueAuditLog.groupBy.mockResolvedValueOnce([])
+    week.empty = true
     m.health.mockResolvedValueOnce({ rows: [{ rosterId: 'r1', teamName: 'Ghosts', managerName: null, status: 'inactive' }] })
     expect(await runWeeklyAutomationRecaps({ now: MONDAY })).toMatchObject({ sent: 1 })
     expect(m.notify).toHaveBeenCalledWith(expect.objectContaining({ body: 'One team looks inactive: Ghosts. You can hand it to AllFantasy from the Commissioner Hub.' }))
@@ -84,8 +108,7 @@ describe('runWeeklyAutomationRecaps', () => {
 
   it('finds an in-season league where no automation acted at all, for its quiet teams', async () => {
     m.prisma.automationAuditLog.findMany.mockResolvedValueOnce([])
-    m.prisma.automationAuditLog.groupBy.mockResolvedValueOnce([])
-    m.prisma.leagueAuditLog.groupBy.mockResolvedValueOnce([])
+    week.empty = true
     m.prisma.$queryRaw.mockResolvedValueOnce([{ id: 'L' }])
     m.health.mockResolvedValueOnce({ rows: [{ rosterId: 'r1', teamName: 'Ghosts', managerName: null, status: 'inactive' }] })
     expect(await runWeeklyAutomationRecaps({ now: MONDAY })).toMatchObject({ leagues: 1, sent: 1 })
