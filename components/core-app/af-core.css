@@ -66,10 +66,11 @@
  */
 
 .af-core {
-  --bg: var(--af-night, #06111e);
-  --surface: var(--af-card-blue, #0b2034);
-  --surface2: var(--af-raised-blue, #122b41);
-  --rail: var(--af-night, #06111e);
+  /* Keep these landing page colors literal for the league contrast checks. */
+  --bg: #06111e;
+  --surface: #0a1d30;
+  --surface2: #081829;
+  --rail: #06111e;
   --line: #28445c;
   --line2: #35546c;
   --text: #f4f9fc;
@@ -114,7 +115,7 @@
   --text2: #c9d9ea;
   --muted: #adc2d8;
   --faint: #98b0ca;
-  --accent: var(--af-ice, #64e6ff);
+  --accent: #64e6ff;
   --accent-ink: #031427;
   --accent-soft: rgba(100, 230, 255, 0.10);
   --accent-line: rgba(100, 230, 255, 0.32);

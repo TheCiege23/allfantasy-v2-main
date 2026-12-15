@@ -1787,11 +1787,11 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
   const proRosterId = useHydrationSafeId()
   const [decisionNow, setDecisionNow] = useState(() => data.lineupReadAt ?? (data.lock?.available ? data.lock.data.asOf : null) ?? Date.now())
   useEffect(() => {
-    if (rosterOnly) return
+    if (rosterOnly || data.preDraft || !data.starters?.available) return
     // Recheck at kickoff, when returning from a background tab, and on the countdown tick.
     let timer: ReturnType<typeof setTimeout>
     const players = [...(data.starters.available ? data.starters.data.map(s => s.player) : []),
-      ...(data.bench.available ? data.bench.data : [])]
+      ...(data.bench?.available ? data.bench.data : [])]
     function tick() {
       clearTimeout(timer)
       const now = Date.now()
@@ -1817,7 +1817,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
     }
     return lineupReviewAt(data, Math.max(decisionNow, data.lineupReadAt))
   }, [data, decisionNow])
-  const slots = data.starters.available ? data.starters.data : []
+  const slots = data.starters?.available ? data.starters.data : []
   const visibleSlots = data.lineupReadAt == null ? slots : reviewedSlots(slots, review.result)
   // A streamed roster can arrive after the browser's native fragment lookup.
   // Re-check on mount/hash changes, never on routine lineup refreshes.

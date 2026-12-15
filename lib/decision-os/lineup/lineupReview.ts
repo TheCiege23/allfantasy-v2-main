@@ -7,8 +7,8 @@ import { lineupPoints, optimizeLineup, type LineupOptimization } from './bestLin
  * The stored answer gates availability. A kickoff can invalidate it while the page or chat stays open.
  */
 export function lineupReviewAt(data: MyTeamData, now: number) {
-  const starters = data.starters.available ? data.starters.data : []
-  const bench = data.bench.available ? data.bench.data : []
+  const starters = data.starters?.available ? data.starters.data : []
+  const bench = data.bench?.available ? data.bench.data : []
   const bestBall = Boolean(data.bestBall || data.league.bestBall || data.league.lineupMode === 'automatic')
   const players = [...starters.flatMap(s => s.player ? [s.player] : []), ...bench]
   const uncertain = players.some(p => !p.sleeperId) || new Set(players.map(p => p.sleeperId)).size !== players.length
