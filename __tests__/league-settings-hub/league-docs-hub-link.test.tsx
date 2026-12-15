@@ -8,12 +8,18 @@
  */
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueSettingsHubView, type HubCallbacks, type HubViewData } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTypeRuleGroups, buildWaiverGroups, type HubKind } from '@/lib/league-settings-hub/hubModel'
 import { buildLeagueAreas } from '@/lib/core-app/commissioner/areas'
 
+// jsdom has no layout, so the jump itself is recorded: which elements were asked to scroll into view.
+let scrolled: Element[] = []
+beforeEach(() => {
+  scrolled = []
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this) }
+})
 afterEach(() => {
   cleanup()
   window.location.hash = ''
@@ -60,10 +66,15 @@ describe('the Commissioner Hub tab', () => {
     await waitFor(() => expect(document.getElementById('af-lsh-league-docs')).not.toBeNull())
     expect(onTabChange).toHaveBeenCalledWith('record')
     await waitFor(() => {
-      const fold = document.getElementById('af-lsh-league-docs')!.querySelector<HTMLDetailsElement>(':scope > details.af-lsh-fold')
-      // A folded card is opened; a card with no fold simply shows its slot.
-      if (fold) expect(fold.open).toBe(true)
+      const card = document.getElementById('af-lsh-league-docs')!
+      const fold = card.querySelector<HTMLDetailsElement>(':scope > details.af-lsh-fold')
+      // This layout folds the card, so the link has to open it. (Asserted, not assumed: no fold fails here.)
+      expect(fold).not.toBeNull()
+      expect(fold!.open).toBe(true)
       expect(screen.getByTestId('docs-slot')).toBeTruthy()
+      // The page jumps to the card, and focus goes with it.
+      expect(scrolled).toContain(card)
+      expect(document.activeElement).toBe(fold!.querySelector(':scope > summary'))
     })
   })
 
@@ -93,6 +104,7 @@ describe('a link that names the card', () => {
     render(<LeagueSettingsHubView data={makeData('redraft', false)} cb={cb()} initialTab="setup" slots={docsSlot} onTabChange={onTabChange} />)
     await waitFor(() => expect(document.getElementById('af-lsh-league-docs')).not.toBeNull())
     expect(onTabChange).toHaveBeenCalledWith('record')
+    await waitFor(() => expect(scrolled).toContain(document.getElementById('af-lsh-league-docs')))
   })
 
   it('does nothing for any other address', async () => {

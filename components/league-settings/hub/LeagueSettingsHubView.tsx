@@ -445,19 +445,49 @@ export function LeagueSettingsHubView({
     if (nextTab !== tab && !mayLeaveEditor()) return
     setTab(nextTab)
     onTabChange?.(nextTab)
-    const show = (tries: number) => {
+    // The other tab's cards are drawn after the switch, and on a slow phone that is not the next frame:
+    // look for the card for up to five seconds, by the clock and not by a count of frames.
+    const started = Date.now()
+    const show = () => {
       const el = document.getElementById(`af-lsh-${card}`)
       if (!el) {
-        // The other tab's cards are drawn after the switch.
-        if (tries > 0) requestAnimationFrame(() => show(tries - 1))
+        if (Date.now() - started < 5000) requestAnimationFrame(show)
         return
       }
       const fold = el.querySelector<HTMLDetailsElement>(':scope > details.af-lsh-fold')
       if (fold) fold.open = true
-      el.scrollIntoView?.({ block: 'start' })
-      fold?.querySelector<HTMLElement>(':scope > summary')?.focus?.()
+      // Focus goes with the jump, so a keyboard or screen-reader user lands on the card too.
+      const heading = fold?.querySelector<HTMLElement>(':scope > summary') ?? el.querySelector<HTMLElement>('h2')
+      if (heading && !fold) heading.tabIndex = -1
+      heading?.focus?.({ preventScroll: true })
+      /*
+       * The cards above this one (League Records, Rivalries) load after the tab opens and push it
+       * down, so one jump lands short. Jump, then jump again while the page settles, and stop the
+       * moment the person scrolls or taps: the page is theirs from then on.
+       */
+      let theirs = false
+      const stop = () => { theirs = true }
+      const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const
+      for (const e of events) window.addEventListener(e, stop, { once: true, passive: true })
+      // Later jumps only correct a card that has drifted; the first always goes.
+      const jump = (always: boolean) => {
+        if (theirs || !el.isConnected) return
+        const top = el.getBoundingClientRect().top
+        if (always || top < 0 || top > 96) el.scrollIntoView?.({ block: 'start' })
+      }
+      jump(true)
+      // Each time the page above changes height, correct the jump; a few timed checks cover a browser
+      // without ResizeObserver. Four seconds is long enough for the cards to load and short enough
+      // that the page never fights someone who has started reading.
+      const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => jump(false))
+      watcher?.observe(document.body)
+      for (const ms of [250, 700, 1500, 3000]) window.setTimeout(() => jump(false), ms)
+      window.setTimeout(() => {
+        watcher?.disconnect()
+        for (const e of events) window.removeEventListener(e, stop)
+      }, 4000)
     }
-    requestAnimationFrame(() => show(30))
+    requestAnimationFrame(show)
   }, [tab, mayLeaveEditor, onTabChange])
   const hubCb = useMemo<HubCallbacks>(() => ({ ...viewCb, onOpenHubCard: openHubCard }), [viewCb, openHubCard])
   // A link from outside (the Commissioner hub's "Docs and lore" area) names the card in the address.

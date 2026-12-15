@@ -127,14 +127,19 @@ export function SeasonWrappedDeck({ leagueId, season, slides, language, t, onClo
         </button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-5 text-center" aria-live="polite" data-testid="season-wrapped-slide" data-slide={slide.id}>
+      {/*
+        A phone held sideways leaves the slide about 200px. The type scales with the height as well as
+        the width, the gaps tighten, and "safe center" keeps the top reachable if a very long name still
+        runs over (plain centering would cut the top off where no scroll can reach it).
+      */}
+      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-5 text-center [justify-content:safe_center]" aria-live="polite" data-testid="season-wrapped-slide" data-slide={slide.id}>
         <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-cyan-200">{slide.kicker}</p>
-        <h2 className="mt-3 max-w-full break-words text-[clamp(1.6rem,8vw,3rem)] font-black leading-tight">
+        <h2 className="mt-3 max-w-full break-words text-[clamp(min(1.6rem,8vh),min(8vw,8vh),3rem)] font-black leading-tight [@media(max-height:480px)]:mt-1">
           {slide.champion ? <span aria-hidden="true">🏆 </span> : null}
           {slide.title}
         </h2>
-        {slide.value ? <p className="mt-4 max-w-full break-words text-[clamp(2rem,13vw,4.5rem)] font-black leading-none text-amber-300">{slide.value}</p> : null}
-        {slide.detail ? <p className="mt-4 max-w-[34rem] break-words text-[15px] leading-snug text-white/85">{slide.detail}</p> : null}
+        {slide.value ? <p className="mt-4 max-w-full break-words text-[clamp(min(2rem,12vh),min(13vw,12vh),4.5rem)] font-black leading-none text-amber-300 [@media(max-height:480px)]:mt-1.5">{slide.value}</p> : null}
+        {slide.detail ? <p className="mt-4 max-w-[34rem] break-words text-[15px] leading-snug text-white/85 [@media(max-height:480px)]:mt-1.5">{slide.detail}</p> : null}
       </div>
 
       <div className="mx-auto w-full max-w-[34rem] px-4">
