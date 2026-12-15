@@ -1,8 +1,10 @@
 'use client'
 
+import type { HomeMessages } from '@/lib/i18n/landing-copy'
+
 import { useEffect, useRef } from 'react'
 
-export function mountCrest(layer:HTMLElement,es:boolean){
+export function mountCrest(layer:HTMLElement,text:HomeMessages){
   const hero=layer.parentElement!
   const toggle=layer.querySelector('button')!
   const art=layer.querySelector<HTMLElement>('.af-ghost')!
@@ -39,7 +41,7 @@ export function mountCrest(layer:HTMLElement,es:boolean){
     clearTimeout(timer)
     aim(0,0)
     toggle.setAttribute('aria-pressed','false')
-    toggle.textContent=unavailable?(es?'Sin sensor · Reintentar':'Tilt unavailable · Retry'):(es?'Activar inclinación':'Enable tilt')
+    toggle.textContent=unavailable?(text.retryTilt):(text.enableTilt)
   }
   function refresh(){
     stop()
@@ -52,7 +54,7 @@ export function mountCrest(layer:HTMLElement,es:boolean){
       if(controller.signal.aborted||reduce.matches||document.hidden)return
       on=true
       toggle.setAttribute('aria-pressed','true')
-      toggle.textContent=es?'Desactivar inclinación':'Turn tilt off'
+      toggle.textContent=text.disableTilt
       window.addEventListener('deviceorientation',orientation,opt)
       timer=window.setTimeout(()=>stop(true),3500)
     }catch{stop(true)}
@@ -86,11 +88,11 @@ export function mountCrest(layer:HTMLElement,es:boolean){
   return ()=>{controller.abort();clearTimeout(timer);cancelAnimationFrame(frame)}
 }
 
-export function HeroCrest({es}:{es:boolean}){
+export function HeroCrest({text}:{text:HomeMessages}){
   const layer=useRef<HTMLDivElement>(null)
-  useEffect(()=>layer.current?mountCrest(layer.current,es):undefined,[es])
+  useEffect(()=>layer.current?mountCrest(layer.current,text):undefined,[text])
   return <div ref={layer} className="af-crest-layer">
     <span className="af-ghost" aria-hidden="true"/>
-    <button type="button" hidden aria-pressed="false">{es?'Activar inclinación':'Enable tilt'}</button>
+    <button type="button" hidden aria-pressed="false">{text.enableTilt}</button>
   </div>
 }

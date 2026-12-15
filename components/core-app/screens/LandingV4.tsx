@@ -4,7 +4,7 @@ import { getLandingLivePlatformNames } from './landingConnectPlatforms'
 import { signupUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
 import Link from 'next/link'
 import {
-  getLandingCopy,
+  getLandingCopy, homeMessages,
   DEFAULT_LANDING_LANG,
   LANDING_LANGS,
   type LandingLang,
@@ -140,6 +140,7 @@ export function LandingV4({
    * REQUIRES the range, so the strings cannot be rendered without the live catalog and the
    * next price change reaches them for free. A plain synchronous read of a committed constant.
    */
+  const text = homeMessages[lang]
   const c = getLandingCopy(lang, getMonthlyPriceRange(getPlanPresentations()))
 
   /*
@@ -186,8 +187,8 @@ export function LandingV4({
      */
     <main className="af-core af-lp af-field" lang={c.htmlLang}>
       {/* ── Nav ─────────────────────────────────────────────────────── */}
-      <nav className="af-lp-nav" aria-label={lang === "es" ? "Principal" : "Main"}>
-        <Link href={lang === 'es' ? '/?lang=es' : '/'} className="af-lp-brand" data-testid="landing-brand">
+      <nav className="af-lp-nav" aria-label={text.nav}>
+        <Link href={text.home} className="af-lp-brand" data-testid="landing-brand">
           <Shield />
           <span className="af-lp-wordmark">AllFantasy</span>
         </Link>
@@ -212,7 +213,7 @@ export function LandingV4({
         */}
         <div className="af-lp-nav-right">
           <LangSwitch lang={lang} label={c.nav.langLabel} />
-          {signedIn ? <EndSession es={lang === "es"} /> : (
+          {signedIn ? <EndSession text={text} /> : (
             <Link href="/login" className="af-btn af-btn--ghost af-lp-signin" data-testid="landing-nav-sign-in">
               {c.nav.signIn}
             </Link>
@@ -228,7 +229,7 @@ export function LandingV4({
         */}
         <div className="af-lp-mobile-actions">
           <LangSwitch lang={lang} label={c.nav.langLabel} className="af-lp-lang--bar" />
-          {signedIn ? <EndSession es={lang === "es"} /> : (
+          {signedIn ? <EndSession text={text} /> : (
             <Link
               href="/login"
               className="af-btn af-btn--ghost af-lp-mobile-signin"
@@ -270,7 +271,7 @@ export function LandingV4({
 
       {/* ── Hero: one question, answered before signup ─────────────── */}
       <header className="af-lp-hero af-lp-hero--check">
-        <HeroCrest es={lang === 'es'} />
+        <HeroCrest text={text} />
         <div className="af-lp-hero-text">
           {/*
             THE PERFORMANCE GATE LOOKS FOR THIS TEST ID. A test id rather than the class:
@@ -278,9 +279,9 @@ export function LandingV4({
           */}
           <span className="aft-kicker">{c.commish.label}</span>
           <h1 className="af-lp-h1" data-testid="landing-hero-headline">
-            {lang === 'es' ? <>¿Quién será titular <em>esta noche?</em></> : <>Who’s starting <em>tonight?</em></>}
+            {text.headline} <em>{text.tonight}</em>
           </h1>
-          <p className="af-lp-sub"><strong>{lang === 'es' ? 'Un titular descartado. Dos ligas en juego.' : 'One player ruled out. Two lineups to fix.'}</strong> {c.hero.sub}</p>
+          <p className="af-lp-sub"><strong>{text.heroLead}</strong> {c.hero.sub}</p>
           <LandingPlayerCheck
             copy={c.hero.check}
             sports={alertSports}
@@ -322,7 +323,7 @@ export function LandingV4({
         <LaunchBanner startsAt={launch.startsAt} lang={lang} signedIn={signedIn} founding={launch.founding} />
       ) : null}
 
-      <HomeTour key={lang} es={lang === 'es'} platforms={getLandingLivePlatformNames()} />
+      <HomeTour key={lang} text={text} platforms={getLandingLivePlatformNames()} />
       {/* ── For commissioners ───────────────────────────────────────── */}
       {/*
         Every tool named here is live (see the `commish` note in landing-copy.ts). The founder line is
@@ -334,9 +335,9 @@ export function LandingV4({
         data-testid="landing-commish-line"
         aria-labelledby="af-lp-commish-h2"
       >
-        <span className="af-lp-commish-label af-num">{lang === 'es' ? 'Entre comisionados' : 'From one commissioner to another'}</span>
+        <span className="af-lp-commish-label af-num">{text.commishLead}</span>
         <h2 className="af-lp-commish-h2" id="af-lp-commish-h2">
-          {lang === 'es' ? <>Recupera <em>tus domingos.</em></> : <>Get <em>your Sundays</em> back.</>}
+          {text.get} <em>{text.sundays}</em>{text.back}
         </h2>
         <p className="af-lp-commish-body">{c.commish.body}</p>
         <figure className="af-lp-founder">
@@ -350,7 +351,7 @@ export function LandingV4({
         </figure>
         <div className="af-lp-commish-ctas">
           <Link href={signedIn ? "/import" : signupUrlWithIntent("/import")} className="af-lp-commish-btn" data-testid="landing-commish-primary">
-            {lang === 'es' ? 'Importar una liga' : 'Import a league'}
+            {text.importLeague}
           </Link>
         </div>
         <div className="af-lp-command" role="group" aria-labelledby="af-lp-command-title">
@@ -395,25 +396,11 @@ export function LandingV4({
           </div>
         </div>
         <div className="aft-tools">
-          {(lang === 'es' ? [
-            ['Salud de la liga', 'Detecta problemas de participación antes de perder equipos para la próxima temporada.'],
-            ['Alertas de alineación', 'Chimmy avisa al mánager si deja un puesto vacío o un titular descartado. Recibes un aviso si se repite.'],
-            ['Evaluación de cambios', 'Revisa la oferta según las reglas de tu liga y comparte los motivos de la calificación.'],
-            ['Integridad', 'Revisa las señales de posibles acuerdos indebidos o derrotas intencionales antes de tomar una decisión.'],
-            ['Panel de ligas', 'Importa tus ligas y consulta a Chimmy sobre cada una desde el mismo panel.'],
-            ['Cuotas', 'Consulta fechas y pagos pendientes. AllFantasy no guarda ni transfiere dinero.'],
-          ] : [
-            ['League health', 'Spot declining participation while there’s still time to bring managers back next season.'],
-            ['Lineup alerts', 'Chimmy flags empty slots, byes and ruled-out starters for the manager. You hear about repeat issues.'],
-            ['Trade reviews', 'See how your scoring rules shape a trade grade and share the reasoning with your league.'],
-            ['League integrity', 'Review evidence of unusual trades or lineups before deciding whether to intervene.'],
-            ['League Hub', 'Import your leagues once and ask Chimmy about each one from the same dashboard.'],
-            ['Dues tracker', 'Track due dates and outstanding payments. AllFantasy never holds or transfers league funds.'],
-          ]).map(([title,body]) => <details key={title}><summary>{title}</summary><p>{body}</p></details>)}
+          {text.tools.map(([title,body]) => <details key={title}><summary>{title}</summary><p>{body}</p></details>)}
         </div>
       </section>
 
-      <HomePlans es={lang === 'es'} plans={getPlanPresentations().map(p => ({
+      <HomePlans text={text} plans={getPlanPresentations().map(p => ({
         name: p.name, month: p.monthly?.amountUsd ?? null, year: p.yearly?.amountUsd ?? null
       }))} />
       {/* ── Questions ───────────────────────────────────────────────── */}
@@ -441,7 +428,7 @@ export function LandingV4({
             <Shield />
             <span className="af-lp-wordmark">AllFantasy</span>
           </span>
-          <nav className="af-lp-footer-links" aria-label={lang === "es" ? "Pie de página" : "Footer"}>
+          <nav className="af-lp-footer-links" aria-label={text.footer}>
             <a href="#commissioners">{c.nav.forCommissioners}</a>
             <a href="#demo">{c.nav.demo}</a>
             <a href="#pricing" data-hide-in-ios-app>{c.nav.pricing}</a>

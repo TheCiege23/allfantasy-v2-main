@@ -611,3 +611,175 @@ export function getLandingCopy(
 ): LandingCopy {
   return (LANDING_COPY[lang] ?? EN)(prices)
 }
+
+// Copy for the interactive homepage. Both locales must supply the same fields.
+const homeEn = {
+  "nav": "Main",
+  "home": "/",
+  "heroLead": "One player ruled out. Two lineups to fix.",
+  "commishLead": "From one commissioner to another",
+  "importLeague": "Import a league",
+  "footer": "Footer",
+  "tools": [
+    [
+      "League health",
+      "Spot declining participation while there’s still time to bring managers back next season."
+    ],
+    [
+      "Lineup alerts",
+      "Chimmy flags empty slots, byes and ruled-out starters for the manager. You hear about repeat issues."
+    ],
+    [
+      "Trade reviews",
+      "See how your scoring rules shape a trade grade and share the reasoning with your league."
+    ],
+    [
+      "League integrity",
+      "Review evidence of unusual trades or lineups before deciding whether to intervene."
+    ],
+    [
+      "League Hub",
+      "Import your leagues once and ask Chimmy about each one from the same dashboard."
+    ],
+    [
+      "Dues tracker",
+      "Track due dates and outstanding payments. AllFantasy never holds or transfers league funds."
+    ]
+  ],
+  "headline": "Who’s starting",
+  "tonight": "tonight?",
+  "get": "Get",
+  "sundays": "your Sundays",
+  "back": " back.",
+  "sports": "Seven sports · One dashboard",
+  "intro": "Keep playing where you do now. Import your leagues to check lineups, weigh trade offers and prep for the draft. Or start a new league here. Features vary by sport and platform.",
+  "college": "NCAAB · Men",
+  "soccer": "Soccer",
+  "imports": "Imports",
+  "sample": "Try the demo · Sample data",
+  "skip": "Skip tour",
+  "offer": "Would you take this trade?",
+  "tradeBody": "You give up Rivers for Cole. Both fit your FLEX. Cole is projected for six catches. Turn on the tight end bonus and see who comes out ahead.",
+  "points": "points this week",
+  "gradeLimit": "This shows the change in projected FLEX points. A full grade also considers the rest of your roster.",
+  "waiver": "What’s four extra points worth?",
+  "waiverBody": "Your backup is projected for 8 points. There’s a free agent projected for 12. How much of your remaining 40 FAAB credits would you bid?",
+  "bid": "Your bid",
+  "balance": "FAAB credits left if you win",
+  "schedule": "Was it your team or the schedule?",
+  "scheduleBody": "You’re 5–5. What if you’d played the Foxes’ opponents each week? Swap schedules to find out.",
+  "swap": "Swap schedules",
+  "same": "Same ten scores. Only the opponents change.",
+  "grade": "What goes into a trade grade?",
+  "gradeBody": "A second quarterback might sit on your bench in one league and start every week in Superflex. Decision OS weighs your scoring rules, roster needs and draft picks. Ask Chimmy what tipped the grade, then revisit the deal in the offseason.",
+  "fullDemo": "Open the full demo league",
+  "steps": [
+    "Trades",
+    "Waivers",
+    "Standings"
+  ],
+  "leagues": "All your leagues,",
+  "place": "one place to check.",
+  "create": "Start a league",
+  "free": "for free.",
+  "retry": "Retry sign out",
+  "signOut": "Sign out",
+  "teLabel": "Extra half point per tight end reception",
+  "leagueValue": "Your league changes what a player is worth. ",
+  "pricing": "Pricing · USD",
+  "monthlySwitch": "Show monthly prices",
+  "annualSwitch": "Show yearly prices",
+  "annual": "per year",
+  "monthly": "per month",
+  "compare": "Compare plans and benefits",
+  "retryTilt": "Tilt unavailable · Retry",
+  "enableTilt": "Enable tilt",
+  "disableTilt": "Turn tilt off"
+}
+export type HomeMessages = typeof homeEn
+export const homeMessages: Record<LandingLang, HomeMessages> = {
+  en: homeEn,
+  es: {
+    "nav": "Principal",
+    "home": "/?lang=es",
+    "heroLead": "Un titular descartado. Dos ligas en juego.",
+    "commishLead": "Entre comisionados",
+    "importLeague": "Importar una liga",
+    "footer": "Pie de página",
+    "tools": [
+      [
+        "Salud de la liga",
+        "Detecta problemas de participación antes de perder equipos para la próxima temporada."
+      ],
+      [
+        "Alertas de alineación",
+        "Chimmy avisa al mánager si deja un puesto vacío o un titular descartado. Recibes un aviso si se repite."
+      ],
+      [
+        "Evaluación de cambios",
+        "Revisa la oferta según las reglas de tu liga y comparte los motivos de la calificación."
+      ],
+      [
+        "Integridad",
+        "Revisa las señales de posibles acuerdos indebidos o derrotas intencionales antes de tomar una decisión."
+      ],
+      [
+        "Panel de ligas",
+        "Importa tus ligas y consulta a Chimmy sobre cada una desde el mismo panel."
+      ],
+      [
+        "Cuotas",
+        "Consulta fechas y pagos pendientes. AllFantasy no guarda ni transfiere dinero."
+      ]
+    ],
+    "headline": "¿Quién será titular",
+    "tonight": "esta noche?",
+    "get": "Recupera",
+    "sundays": "tus domingos.",
+    "back": "",
+    "sports": "Siete deportes · Un panel",
+    "intro": "Sigue jugando donde siempre. Importa tus ligas para revisar alineaciones, evaluar ofertas y preparar el draft, o crea una liga aquí. Las funciones varían según el deporte y la plataforma.",
+    "college": "NCAAB · Masculino",
+    "soccer": "Fútbol",
+    "imports": "Importaciones",
+    "sample": "Prueba la demo · Datos de ejemplo",
+    "skip": "Saltar recorrido",
+    "offer": "¿Aceptarías este cambio?",
+    "tradeBody": "¿Cambiar a Rivers por Cole? Ambos caben en FLEX. Se proyectan seis recepciones para Cole. Prueba medio punto extra por recepción para alas cerradas.",
+    "points": "puntos esta semana",
+    "gradeLimit": "Ejemplo de puntuación, sin calificar toda la oferta.",
+    "waiver": "¿Cuánto pagarías por cuatro puntos?",
+    "waiverBody": "Tu suplente proyecta 8 puntos y un agente libre, 12. Ajusta tu oferta con un presupuesto de 40 créditos FAAB.",
+    "bid": "Tu oferta",
+    "balance": "créditos FAAB si ganas la puja",
+    "schedule": "¿Mal equipo o calendario difícil?",
+    "scheduleBody": "Mantén tus puntos semanales y cambia de rivales con los Foxes.",
+    "swap": "Cambiar calendario",
+    "same": "Diez semanas con los mismos puntos anotados.",
+    "grade": "¿Cómo se evalúa un cambio?",
+    "gradeBody": "Decision OS considera la puntuación, las necesidades del equipo y el valor de jugadores y selecciones. Superflex permite un segundo quarterback. Una selección futura puede valer más en reconstrucción. Consulta a Chimmy y revisa los cambios al acabar la temporada.",
+    "fullDemo": "Abrir la liga de demostración",
+    "steps": [
+      "Cambios",
+      "Waivers",
+      "Récord"
+    ],
+    "leagues": "Todas tus ligas,",
+    "place": "en un solo lugar.",
+    "create": "Crear una liga es",
+    "free": "gratis.",
+    "retry": "Reintentar",
+    "signOut": "Salir",
+    "teLabel": "Bonificación de medio punto por recepción para alas cerradas",
+    "leagueValue": "Tu liga cambia el valor de cada jugador. ",
+    "pricing": "Precios · USD",
+    "monthlySwitch": "Ver precios mensuales",
+    "annualSwitch": "Ver precios anuales",
+    "annual": "al año",
+    "monthly": "al mes",
+    "compare": "Comparar planes y prestaciones",
+    "retryTilt": "Sin sensor · Reintentar",
+    "enableTilt": "Activar inclinación",
+    "disableTilt": "Desactivar inclinación"
+  }
+}
