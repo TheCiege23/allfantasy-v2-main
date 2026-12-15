@@ -33,7 +33,7 @@ const BODY = {
 }
 
 async function open(body: unknown, ok = true, tradeId = 't1') {
-  const fetchMock = vi.fn(async () => ({ ok, json: async () => body }))
+  const fetchMock = vi.fn(async (_url: string) => ({ ok, json: async () => body }))
   vi.stubGlobal('fetch', fetchMock)
   render(<TradeReviewPanel leagueId="L1" tradeId={tradeId} kind="af" />)
   await act(async () => { fireEvent.click(screen.getByTestId('trade-review-toggle')) })
