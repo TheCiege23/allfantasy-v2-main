@@ -447,7 +447,8 @@ function GuideScreenshot({ shot }: { shot: GuideShot }) {
     const img = imgRef.current
     if (img && img.complete) setState(img.naturalWidth > 0 ? 'ok' : 'missing')
   }, [shot.src])
-  if (state === 'missing') {
+  const available = process.env.NEXT_PUBLIC_ESPN_GUIDE_IMAGES?.split(',').includes(shot.src)
+  if (!available || state === 'missing') {
     if (process.env.NODE_ENV === 'production') return null
     return (
       <figure className="af-guide-shot af-guide-shot--placeholder" data-testid="guide-shot-placeholder">
