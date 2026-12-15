@@ -1,6 +1,7 @@
 'use client'
 
 import '@/components/core-app/af-core.css'
+import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import '@/components/league/league-transactions.css'
@@ -626,68 +627,73 @@ export function ProposeTradeModal({
     if (nextPartner) patchBundle('give', nextPartner, add)
   }
 
+  function proposalAssets(myRoster: TradeableRoster, partnerRoster: TradeableRoster) {
+    const findPlayer = (roster: TradeableRoster, id: string): TradeableRosterPlayer | undefined =>
+      roster.players.find((p) => p.id === id)
+    const legAssets = (partner: TradeableRoster, state: {
+      givePlayers: ReadonlySet<string>; getPlayers: ReadonlySet<string>; givePicks: ReadonlySet<string>; getPicks: ReadonlySet<string>; giveFaab: string; getFaab: string
+    }) => [
+      ...[...state.givePlayers].map((id) => {
+        const player = findPlayer(myRoster, id)
+        return {
+          itemType: 'player' as const,
+          itemReference: id,
+          fromRosterId: myRoster.rosterId,
+          toRosterId: partner.rosterId,
+          metadata: { playerName: player?.name ?? id, position: player?.position ?? null, team: player?.team ?? null, headshotUrl: player?.imageUrl ?? null },
+        }
+      }),
+      ...[...state.getPlayers].map((id) => {
+        const player = findPlayer(partner, id)
+        return {
+          itemType: 'player' as const,
+          itemReference: id,
+          fromRosterId: partner.rosterId,
+          toRosterId: myRoster.rosterId,
+          metadata: { playerName: player?.name ?? id, position: player?.position ?? null, team: player?.team ?? null, headshotUrl: player?.imageUrl ?? null },
+        }
+      }),
+      ...[...state.givePicks].map((id) => {
+        const pick = myRoster.picks.find((p) => p.pickId === id)
+        return { itemType: pick?.itemType ?? 'future_pick' as const, itemReference: id, fromRosterId: myRoster.rosterId, toRosterId: partner.rosterId, metadata: { label: pick?.label ?? id } }
+      }),
+      ...[...state.getPicks].map((id) => {
+        const pick = partner.picks.find((p) => p.pickId === id)
+        return { itemType: pick?.itemType ?? 'future_pick' as const, itemReference: id, fromRosterId: partner.rosterId, toRosterId: myRoster.rosterId, metadata: { label: pick?.label ?? id } }
+      }),
+      ...(Number(state.giveFaab) > 0 ? [{ itemType: 'faab' as const, fromRosterId: myRoster.rosterId, toRosterId: partner.rosterId, faabAmount: Math.floor(Number(state.giveFaab)), metadata: { amount: Math.floor(Number(state.giveFaab)) } }] : []),
+      ...(Number(state.getFaab) > 0 ? [{ itemType: 'faab' as const, fromRosterId: partner.rosterId, toRosterId: myRoster.rosterId, faabAmount: Math.floor(Number(state.getFaab)), metadata: { amount: Math.floor(Number(state.getFaab)) } }] : []),
+    ]
+    // Every team and every asset: what you send each partner and get from it, then legs between partners.
+    const dealPartners = multiTeam ? chosenPartners : [partnerRoster]
+    const assets = [
+      ...dealPartners.flatMap((partner) => {
+        const give = giveBundle(partner.rosterId)
+        const get = getBundle(partner.rosterId)
+        return legAssets(partner, { givePlayers: give.players, getPlayers: get.players, givePicks: give.picks, getPicks: get.picks, giveFaab: give.faab, getFaab: get.faab })
+      }),
+      ...directPartnerLegs.map((leg) => {
+        const sourceRoster = [myRoster, ...dealPartners].find((roster) => roster?.rosterId === leg.fromRosterId)
+        const player = leg.asset.kind === 'player' ? sourceRoster?.players.find((row) => row.id === leg.asset.id) : null
+        return {
+          itemType: leg.asset.itemType,
+          itemReference: leg.asset.kind === 'faab' ? undefined : leg.asset.id,
+          fromRosterId: leg.fromRosterId,
+          toRosterId: leg.toRosterId,
+          ...(leg.asset.kind === 'faab' ? { faabAmount: leg.asset.amount ?? 0 } : {}),
+          metadata: { playerName: leg.asset.name, position: leg.asset.position, team: player?.team ?? null, headshotUrl: player?.imageUrl ?? null, amount: leg.asset.amount },
+        }
+      }),
+    ]
+    return { assets, dealPartners }
+  }
+
   async function handleSubmit(proposerDrops?: string[]) {
     if (isConnectedPlan || !myRoster || !partnerRoster || !assetsReady) return
     setSubmitting(true)
     setError(null)
     try {
-      const findPlayer = (roster: TradeableRoster, id: string): TradeableRosterPlayer | undefined =>
-        roster.players.find((p) => p.id === id)
-      const legAssets = (partner: TradeableRoster, state: {
-        givePlayers: ReadonlySet<string>; getPlayers: ReadonlySet<string>; givePicks: ReadonlySet<string>; getPicks: ReadonlySet<string>; giveFaab: string; getFaab: string
-      }) => [
-        ...[...state.givePlayers].map((id) => {
-          const player = findPlayer(myRoster, id)
-          return {
-            itemType: 'player' as const,
-            itemReference: id,
-            fromRosterId: myRoster.rosterId,
-            toRosterId: partner.rosterId,
-            metadata: { playerName: player?.name ?? id, position: player?.position ?? null, team: player?.team ?? null, headshotUrl: player?.imageUrl ?? null },
-          }
-        }),
-        ...[...state.getPlayers].map((id) => {
-          const player = findPlayer(partner, id)
-          return {
-            itemType: 'player' as const,
-            itemReference: id,
-            fromRosterId: partner.rosterId,
-            toRosterId: myRoster.rosterId,
-            metadata: { playerName: player?.name ?? id, position: player?.position ?? null, team: player?.team ?? null, headshotUrl: player?.imageUrl ?? null },
-          }
-        }),
-        ...[...state.givePicks].map((id) => {
-          const pick = myRoster.picks.find((p) => p.pickId === id)
-          return { itemType: pick?.itemType ?? 'future_pick' as const, itemReference: id, fromRosterId: myRoster.rosterId, toRosterId: partner.rosterId, metadata: { label: pick?.label ?? id } }
-        }),
-        ...[...state.getPicks].map((id) => {
-          const pick = partner.picks.find((p) => p.pickId === id)
-          return { itemType: pick?.itemType ?? 'future_pick' as const, itemReference: id, fromRosterId: partner.rosterId, toRosterId: myRoster.rosterId, metadata: { label: pick?.label ?? id } }
-        }),
-        ...(Number(state.giveFaab) > 0 ? [{ itemType: 'faab' as const, fromRosterId: myRoster.rosterId, toRosterId: partner.rosterId, faabAmount: Math.floor(Number(state.giveFaab)), metadata: { amount: Math.floor(Number(state.giveFaab)) } }] : []),
-        ...(Number(state.getFaab) > 0 ? [{ itemType: 'faab' as const, fromRosterId: partner.rosterId, toRosterId: myRoster.rosterId, faabAmount: Math.floor(Number(state.getFaab)), metadata: { amount: Math.floor(Number(state.getFaab)) } }] : []),
-      ]
-      // Every team and every asset: what you send each partner and get from it, then legs between partners.
-      const dealPartners = multiTeam ? chosenPartners : [partnerRoster]
-      const assets = [
-        ...dealPartners.flatMap((partner) => {
-          const give = giveBundle(partner.rosterId)
-          const get = getBundle(partner.rosterId)
-          return legAssets(partner, { givePlayers: give.players, getPlayers: get.players, givePicks: give.picks, getPicks: get.picks, giveFaab: give.faab, getFaab: get.faab })
-        }),
-        ...directPartnerLegs.map((leg) => {
-          const sourceRoster = [myRoster, ...dealPartners].find((roster) => roster?.rosterId === leg.fromRosterId)
-          const player = leg.asset.kind === 'player' ? sourceRoster?.players.find((row) => row.id === leg.asset.id) : null
-          return {
-            itemType: leg.asset.itemType,
-            itemReference: leg.asset.kind === 'faab' ? undefined : leg.asset.id,
-            fromRosterId: leg.fromRosterId,
-            toRosterId: leg.toRosterId,
-            ...(leg.asset.kind === 'faab' ? { faabAmount: leg.asset.amount ?? 0 } : {}),
-            metadata: { playerName: leg.asset.name, position: leg.asset.position, team: player?.team ?? null, headshotUrl: player?.imageUrl ?? null, amount: leg.asset.amount },
-          }
-        }),
-      ]
+      const { assets, dealPartners } = proposalAssets(myRoster, partnerRoster)
       const selectedPackage = suggestions.flatMap((suggestion) => suggestion.packages).find((proposal) => proposal.id === selectedSuggestionId)
       const selectedMultiPackage = multiTeamSuggestions.find((proposal) => proposal.id === selectedSuggestionId)
 
@@ -1287,6 +1293,11 @@ export function ProposeTradeModal({
           </>
         ) : (
           <div className="af-tp-review" data-testid="propose-trade-review">
+            {!isConnectedPlan && !multiTeam && myRoster && partnerRoster && assetsReady && (
+              <TradeOfferReviewPanel leagueId={leagueId} proposerRosterId={myRoster.rosterId}
+                receiverRosterId={partnerRoster.rosterId} partnerName={partnerRoster.ownerName}
+                assets={proposalAssets(myRoster, partnerRoster).assets} parentTradeId={counterTradeId} />
+            )}
             {!isConnectedPlan ? <label className="af-tp-row">
               <span>Trade expires in</span>
               <select value={expiresInHours} onChange={(e) => setExpiresInHours(Number(e.target.value))} data-testid="propose-trade-expiry">
