@@ -154,6 +154,7 @@ const ES: Record<string, string> = {
   'Latest trades': 'Últimos intercambios',
   'No trade records on file.': 'No hay intercambios registrados.',
   'Trade history unavailable.': 'El historial de intercambios no está disponible.',
+  'Rookie draft order': 'Orden del draft de novatos',
   'Draft archive': 'Archivo de drafts',
   'Season unknown': 'Temporada desconocida',
   ' (year inferred)': ' (año deducido)',

@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest'
+import { sleeperBoard } from '@/lib/rookie-order/sleeperBoard'
+
+function fixture() {
+  return {
+    league: { name: 'Dynasty', season: '2026', total_rosters: 6, settings: { playoff_teams: 4, type: 2 } },
+    users: [],
+    rosters: [1,2,3,4,5,6].map(id => ({
+      roster_id: id, owner_id: null,
+      settings: { wins: 10-id, losses: id, ties: 0, fpts: 500+id, ppts: 800, ppts_decimal: 10-id },
+    })),
+    games: [
+      { r: 1, t1: 1, t2: 4, w: null as number | null },
+      { r: 1, t1: 2, t2: 3, w: null as number | null },
+      { r: 2, t1: null as number | null, t2: null as number | null, w: null as number | null, p: 1 },
+    ],
+  }
+}
+
+describe('Sleeper commissioner draft board', () => {
+  it('uses Max PF cents, waits for the round, and keeps the finalists last', () => {
+    const input = fixture()
+    input.games[0].w = 4
+    const live = sleeperBoard(input)
+    expect(live.rows[0].max).toBe('800.04')
+    expect(live.rows[2].pending).toBe(true)
+    expect(live.chat).toContain('1.03*')
+    input.games[1].w = 2
+    expect(sleeperBoard(input).rows[2].pending).toBe(false)
+    input.games[2] = { r: 2, t1: 4, t2: 2, w: 4, p: 1 }
+    input.games.push({ r: 2, t1: 3, t2: 1, w: 3, p: 3 })
+    const final = sleeperBoard(input)
+    expect(final.rows.map(r => r.name)).toEqual([6,5,3,1,2,4].map(id => 'Roster ' + id))
+    expect(final.chat).toContain('1.06 Roster 4')
+    expect(final.chat).not.toContain('Projected')
+  })
+  it('never substitutes PF or classifies missing playoff teams as eliminated', () => {
+    const input = fixture()
+    input.games.pop()
+    input.games.pop()
+    expect(() => sleeperBoard(input)).toThrow(/field/)
+    const missing = fixture()
+    Reflect.deleteProperty(missing.rosters[0].settings, 'ppts')
+    expect(() => sleeperBoard(missing)).toThrow(/Max PF/)
+  })
+})
+
+describe('franchise reviews', () => {
+  it('compares the same roster after a manager change, independently of pick trades', () => {
+    const x = fixture()
+    const rosters = x.rosters.map(r => ({...r, owner_id: 'old', settings: {...r.settings}}))
+    rosters[5].settings.ppts = 700
+    const row = sleeperBoard({...x, history:{rosters, slots:{'4':6}}}).rows[0]
+    expect(row.managerChanged).toBe(true)
+    expect(row.change).toBe(100)
+    expect(row.movement).toBe(3)
+    expect(row.oldPick).toBe('1.04')
+    expect(row.previous?.rank).toBe(1)
+  })
+
+  it('keeps unavailable comparisons blank and ranks ties equally', () => {
+    const x = fixture()
+    const rosters = x.rosters.map(r => ({...r, settings: {...r.settings, ppts_decimal: 10}}))
+    const board = sleeperBoard({...x, history:{rosters}})
+    expect(board.rows.every(r => r.previous?.rank === 1 && r.movement == null)).toBe(true)
+    expect(sleeperBoard(x).rows[0].change).toBeNull()
+  })
+})
+
+describe('original slots and traded 2027 first-rounders', () => {
+  const trade = { season:'2027', round:1, roster_id:6, owner_id:2 }
+  it('shows the current holder without changing the original order', () => {
+    const board = sleeperBoard({...fixture(), trades:[trade,{...trade,round:2},{...trade,season:'2028'}]})
+    expect(board.rows[0].id).toBe(6)
+    expect(board.rows[0].tradedTo).toBe('Roster 2')
+    expect(board.rows[0].held).toEqual([])
+    expect(board.rows.find(r=>r.id===2)?.held).toEqual(['1.01','1.05*'])
+    expect(board.chat).toContain('Roster 6 → Roster 2')
+  })
+  it('follows original rosters after upsets and marks undecided slots', () => {
+    const x=fixture()
+    x.games[0].w=4
+    x.games[1].w=2
+    const board = sleeperBoard({...x,trades:[{...trade,roster_id:1}]})
+    expect(board.rows.find(r=>r.id===2)?.held).toEqual(['1.04','1.06*'])
+  })
+  it('distinguishes missing or inconsistent ownership data from no trades', () => {
+    expect(sleeperBoard(fixture()).rows[0].held).toBeNull()
+    expect(sleeperBoard({...fixture(),trades:[trade,trade]}).ownershipKnown).toBe(false)
+    expect(sleeperBoard({...fixture(),trades:[]}).rows[0].held).toEqual(['1.01'])
+  })
+})
+
