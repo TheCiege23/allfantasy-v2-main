@@ -10,7 +10,7 @@
  *  - a bulk run stops at the first refusal instead of failing every row.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { inboxShortcutFor, readSendOutcome } from '@/lib/core-app/importVerifyGate'
 
 const discoverProviderLeagues = vi.fn()
@@ -123,7 +123,8 @@ describe('sending the link', () => {
   it('uses the existing send route with this screen as returnTo, then points at the inbox', async () => {
     render(<ImportV4 defaultProvider="sleeper" viewerEmail="manager@gmail.com" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Email me the link' }))
-    expect((await screen.findByText(/Sent to manager@gmail\.com/)).closest('[role="status"]')).toBeInTheDocument()
+    const card = within(screen.getByTestId('import-verify-gate'))
+    expect(await card.findByRole('status')).toHaveTextContent('Sent to manager@gmail.com')
     const [, init] = calls('/api/auth/verify-email/send')[0]
     expect(JSON.parse((init as { body: string }).body)).toEqual({ returnTo: '/import?provider=sleeper' })
     expect(screen.getByRole('link', { name: 'Open Gmail' }).getAttribute('href')).toContain('mail.google.com')
