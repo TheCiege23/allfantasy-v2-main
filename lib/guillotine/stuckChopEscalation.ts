@@ -24,8 +24,22 @@ export const CHOP_STUCK_ESCALATE_MS = 12 * 60 * 60 * 1000
 
 export const CHOP_STUCK_EVENT = 'chop_stuck' as const
 
-/** `waiting` reasons that are the driver doing its job, not a stuck chop. */
-const NORMAL_WAITS: ReadonlySet<string> = new Set(['week_in_progress', 'stat_correction_window', 'commissioner_tiebreak'])
+/**
+ * `waiting` reasons that are the driver doing its job, not a stuck chop.
+ *
+ * 🛑 `week_window_open` AND `within_grace_period` WERE COUNTED AS STUCK. Both are the week finalizer saying the week
+ * is not over yet (its last calendar day is still running; its last game started under 12 hours ago). Both end by
+ * the clock, on their own. Counting them started the 12-hour timer while the week was still being played, so a
+ * commissioner was told the chop was "stuck" on a week that was simply finishing. `games_not_final` is left out
+ * on purpose: a game the feed never closes does not end on its own.
+ */
+const NORMAL_WAITS: ReadonlySet<string> = new Set([
+  'week_in_progress',
+  'week_window_open',
+  'within_grace_period',
+  'stat_correction_window',
+  'commissioner_tiebreak',
+])
 
 type DriverResult = { seasonId: string; outcome: string; week?: number; reason?: string }
 

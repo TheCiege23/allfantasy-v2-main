@@ -29,6 +29,7 @@ import { prisma } from '@/lib/prisma'
 import { getGuillotineConfig, isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { isPastCorrectionCutoff, savePeriodScores } from '@/lib/guillotine/GuillotineWeekEvaluator'
 import { runElimination } from '@/lib/guillotine/GuillotineEliminationEngine'
+import { BEFORE_CORRECTION_CUTOFF_REASON } from '@/lib/guillotine/correctionCutoffReason'
 import { AWAITING_COMMISSIONER_TIEBREAK_REASON } from '@/lib/guillotine/commissionerTiebreakStore'
 import { ensureGuillotineSeason } from '@/lib/guillotine/ensureGuillotineSeason'
 import { finalizeRedraftWeek, readWeekSlate, WEEK_KEYED_SPORTS } from '@/lib/redraft/weekFinalizer'
@@ -244,12 +245,21 @@ async function runNativeGuillotineWeekOnce(
       endWeek: config.eliminationEndWeek ?? null,
       periodWeeks,
     })
-  const pastCutoff = isPastCorrectionCutoff({
+  /*
+   * 🛑 THE ENGINE WORKED THE CUTOFF OUT AGAIN FROM THE LEAGUE'S SAVED WAIT, so before a bye day it refused the chop
+   * this pass had just called due ("before stat correction cutoff") for another 12 hours: the chop landed that night
+   * instead of the morning of the bye day, and the refusals ran the stuck-chop clock out. One wait, decided here,
+   * handed to the engine with every call.
+   */
+  const correctionOverride = {
     correctionWindow: byeNext ? 'after_stat_corrections' : config.correctionWindow,
-    periodEndedAt,
     statCorrectionHours: byeNext
       ? Math.min(config.statCorrectionHours ?? BYE_DAY_MAX_CORRECTION_HOURS, BYE_DAY_MAX_CORRECTION_HOURS)
       : config.statCorrectionHours,
+  }
+  const pastCutoff = isPastCorrectionCutoff({
+    ...correctionOverride,
+    periodEndedAt,
     customCutoffDayOfWeek: config.customCutoffDayOfWeek,
     customCutoffTimeUtc: config.customCutoffTimeUtc,
     now,
@@ -267,7 +277,7 @@ async function runNativeGuillotineWeekOnce(
     })
     if (already) {
       if (recoveryWeek == null) return { ...base, outcome: 'already_chopped', week }
-      const repair = await runElimination({ leagueId: season.leagueId, weekOrPeriod: week, season: season.season, periodEndedAt, skipChat: true })
+      const repair = await runElimination({ leagueId: season.leagueId, weekOrPeriod: week, season: season.season, periodEndedAt, correctionOverride, skipChat: true })
       const repairedIds = repair?.eliminationFlagged?.marked ?? []
       if (!repairedIds.length) return { ...base, outcome: 'refused', week, reason: repair?.reason ?? 'audit recovery required' }
       /*
@@ -505,6 +515,7 @@ async function runNativeGuillotineWeekOnce(
       weekOrPeriod: week,
       season: season.season,
       periodEndedAt,
+      correctionOverride,
       periodScores: tiebreakScores,
       skipChat: !owner?.userId,
       systemUserId: owner?.userId ?? undefined,
@@ -517,6 +528,9 @@ async function runNativeGuillotineWeekOnce(
     if (result?.reason === 'no chop scheduled') return { ...base, outcome: 'no_chop', week }
     // A tie is waiting on the commissioner's pick (./commissionerTiebreak.ts); the next run chops once they decide.
     if (result?.reason === AWAITING_COMMISSIONER_TIEBREAK_REASON) return { ...base, outcome: 'waiting', week, reason: 'commissioner_tiebreak' }
+    // The engine still inside the correction wait is that wait, not a refused chop: reported as a refusal it ran
+    // the stuck-chop clock and told the commissioner a chop that was only waiting had failed.
+    if (result?.reason === BEFORE_CORRECTION_CUTOFF_REASON) return { ...base, outcome: 'waiting', week, reason: 'stat_correction_window' }
     if (!result || result.choppedRosterIds.length === 0) {
       return { ...base, outcome: 'refused', week, reason: result?.reason ?? 'engine_returned_nothing' }
     }

@@ -481,6 +481,42 @@ describe('runNativeGuillotineWeek', () => {
     expect(m.runElimination).not.toHaveBeenCalled()
   })
 
+  /*
+   * 🛑 THE ENGINE REFUSED A CHOP THE DRIVER HAD CALLED DUE. Before a bye day the driver waits 12 hours, not the
+   * league's 24; the engine worked the cutoff out again from the league's 24 and answered "before stat correction
+   * cutoff" for 12 more hours (NBA guilly, weeks 7 and 8, December 2026). The driver's wait travels with the call.
+   */
+  describe('one stat-correction wait, shared with the engine', () => {
+    const THIRTEEN_HOURS_AFTER = new Date(new Date(LAST_KICKOFF).getTime() + 13 * 3600 * 1000)
+    const byeDayLeague = () => {
+      db.redraftSeason.findFirst.mockResolvedValue({ id: 's1', leagueId: 'L1', sport: 'NBA', season: 2026, status: 'active', currentWeek: 1, totalWeeks: 17 })
+      db.league.findUnique.mockResolvedValue({ userId: 'owner-1', settings: { guillotine_bye_day: { enabled: true, fromWeek: 1 } } })
+    }
+
+    it('before a bye day the engine is handed the shortened 12-hour wait, and the chop runs that morning', async () => {
+      arrange()
+      byeDayLeague()
+      const r = await runNativeGuillotineWeek({ seasonId: 's1', currentFantasyWeek: 4 }, { now: () => THIRTEEN_HOURS_AFTER })
+      expect(r).toMatchObject({ outcome: 'chopped', week: 3 })
+      expect(m.runElimination.mock.calls[0]![0].correctionOverride).toEqual({ correctionWindow: 'after_stat_corrections', statCorrectionHours: 12 })
+    })
+
+    it('[control] with no bye day the league’s own 24 hours still apply: 13 hours in, it waits', async () => {
+      arrange()
+      const r = await runNativeGuillotineWeek({ seasonId: 's1', currentFantasyWeek: 4 }, { now: () => THIRTEEN_HOURS_AFTER })
+      expect(r).toMatchObject({ outcome: 'waiting', reason: 'stat_correction_window' })
+      expect(m.runElimination).not.toHaveBeenCalled()
+      expect((await run()).outcome).toBe('chopped')
+      expect(m.runElimination.mock.calls[0]![0].correctionOverride).toEqual({ correctionWindow: 'after_stat_corrections', statCorrectionHours: 24 })
+    })
+
+    it('an engine still inside the wait is reported as the wait, never as a refused chop', async () => {
+      arrange()
+      m.runElimination.mockResolvedValue({ leagueId: 'L1', weekOrPeriod: 3, choppedRosterIds: [], tiebreakStepUsed: null, reason: 'before stat correction cutoff' })
+      expect(await run()).toMatchObject({ outcome: 'waiting', week: 3, reason: 'stat_correction_window' })
+    })
+  })
+
   it('never chops the same week twice', async () => {
     arrange()
     db.guillotineRosterState.findFirst.mockImplementation(async ({ where }: { where: { choppedInPeriod: unknown } }) =>
