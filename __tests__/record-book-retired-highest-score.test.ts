@@ -194,9 +194,9 @@ describe('the engine stops writing it', () => {
     const { detectRecords } = await import('@/lib/record-book-engine/RecordDetector')
     const candidates = await detectRecords('lg-1', '2024', { sport: 'NFL' })
     expect(candidates).toEqual([
-      { recordType: 'longest_win_streak', holderId: 'mgr-b', value: 11, season: '2024', context: '11 wins (season proxy for streak)' },
+      { recordType: 'longest_win_streak', holderId: 'mgr-b', value: 11, season: '2024', context: '11 wins in the season' },
       // 1588.12 - 1300.02 = 288.10 against mgr-a's 150.30
-      { recordType: 'biggest_comeback', holderId: 'mgr-b', value: 288.1, season: '2024', context: '+288 point differential' },
+      { recordType: 'biggest_comeback', holderId: 'mgr-b', value: 288.1, season: '2024', context: '+288 point differential for the season' },
     ])
   })
 })
@@ -208,7 +208,7 @@ describe('rows written before the retirement are never shown', () => {
     const { getRecordLeaderboard } = await import('@/lib/record-book-engine/RecordLeaderboardService')
     const rows = await getRecordLeaderboard({ leagueId: 'lg-1' })
     expect(rows.map((r) => r.recordId)).toEqual(['r-diff', 'r-wins'])
-    expect(rows.map((r) => r.recordLabel)).toEqual(['Biggest Comeback', 'Longest Win Streak'])
+    expect(rows.map((r) => r.recordLabel)).toEqual(['Best Point Differential (Season)', 'Most Wins (Season)'])
     expect(rows.map((r) => r.rank)).toEqual([1, 2])
   })
 
@@ -238,8 +238,8 @@ describe('rows written before the retirement are never shown', () => {
 
   it('a live row still opens by its id', async () => {
     const q = await import('@/lib/record-book-engine/RecordQueryService')
-    expect(await q.getRecordByIdInLeague('lg-1', 'r-wins')).toMatchObject({ recordId: 'r-wins', recordLabel: 'Longest Win Streak', value: 11 })
-    expect(await q.getRecordById('r-diff')).toMatchObject({ recordId: 'r-diff', recordLabel: 'Biggest Comeback' })
+    expect(await q.getRecordByIdInLeague('lg-1', 'r-wins')).toMatchObject({ recordId: 'r-wins', recordLabel: 'Most Wins (Season)', value: 11 })
+    expect(await q.getRecordById('r-diff')).toMatchObject({ recordId: 'r-diff', recordLabel: 'Best Point Differential (Season)' })
   })
 
   it('a season whose only row is the old one is not a season with records', async () => {
@@ -251,7 +251,7 @@ describe('rows written before the retirement are never shown', () => {
   it('the career timeline names the live record and never the old one', async () => {
     const { getUnifiedCareerProfile } = await import('@/lib/career-prestige/UnifiedCareerQueryService')
     const profile = await getUnifiedCareerProfile('mgr-a', { leagueId: 'lg-1', sport: 'NFL' })
-    expect(profile.timelineHints).toEqual(['2024 Longest Win Streak'])
+    expect(profile.timelineHints).toEqual(['2024 Most Wins (Season)'])
     expect(profile.timelineHints.join(' ')).not.toMatch(/highest/i)
   })
 })
