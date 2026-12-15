@@ -1,3 +1,4 @@
+import { isImportBatchId } from '@/lib/league-import/importBatchId'
 import { redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -136,6 +137,8 @@ export default async function ImportPage(
 
   if (!session?.user?.id) {
     const qs = new URLSearchParams();
+    const batchId = pickQuery(sp, "batch");
+    if (isImportBatchId(batchId)) qs.set("batch", batchId);
     if (returnTo) qs.set("returnTo", returnTo);
     if (providerRaw) qs.set("provider", providerRaw);
     if (initialSleeperUsername) qs.set("username", initialSleeperUsername);

@@ -110,7 +110,7 @@ type RosterPlayerMetadata = Pick<ResolvedSleeperPlayer, 'name' | 'position' | 't
  */
 export async function materializeRedraftRosterPlayersForLeague(
   leagueId: string,
-  opts?: { sport?: string | null },
+  opts?: { sport?: string | null; freshSleeperSeason?: boolean },
 ): Promise<MaterializeResult> {
   // Links first: without `redraftRosterId` there is nowhere to write, and the reconciler is cheap
   // and idempotent. See `reconcileRosterRedraftLinks` for why the link is not set at creation time.
@@ -228,7 +228,7 @@ export async function materializeRedraftRosterPlayersForLeague(
   // Whether this sync named anybody at all: an empty roster is only believed beside a populated one.
   const leagueHasPopulatedRoster = rosters.some((x) => getRosterPlayerIds(x.playerData).length > 0)
 
-  for (const r of rosters) {
+  const projectRoster = async (r: (typeof rosters)[number]) => {
     /*
      * 🛑 A SWITCHED TEAM'S STORED COPY IS FROZEN AT THE SWITCH, SO READING IT WOULD UNDO ITS MANAGER.
      * The re-sync stopped refreshing its `playerData`. Creating rows from it would bring back a player
@@ -236,11 +236,11 @@ export async function materializeRedraftRosterPlayersForLeague(
      */
     if (runOnAllFantasy.externalIds.has(sourceTeamIdOf(r.playerData))) {
       result.rostersRunOnAllFantasy = (result.rostersRunOnAllFantasy ?? 0) + 1
-      continue
+      return
     }
     if (!r.redraftRosterId) {
       result.rostersSkippedNoLink += 1
-      continue
+      return
     }
     result.rostersLinked += 1
 
@@ -260,7 +260,7 @@ export async function materializeRedraftRosterPlayersForLeague(
         })
         result.playersDropped += dropped.count
       }
-      continue
+      return
     }
 
     const existing = await prisma.redraftRosterPlayer.findMany({
@@ -331,6 +331,7 @@ export async function materializeRedraftRosterPlayersForLeague(
       // Dormant is the normal case; an outage here must not keep the roster empty.
     }
 
+    const pending: LiveRowData[] = []
     for (const playerId of playerIds) {
       const imported = platformOwnsRoster ? (readImportedPlayerMetadata(r.playerData, platform, playerId) ?? snapshotMetadata[playerId] ?? null) : null
       const canonical = byPlatformId.get(playerId)
@@ -388,7 +389,7 @@ export async function materializeRedraftRosterPlayersForLeague(
         continue
       }
       const position = dto?.position ?? null
-      const created = await createLiveRowIfAbsent({
+      pending.push({
         rosterId: r.redraftRosterId,
         playerId,
         playerName: dto?.name ?? playerId,
@@ -420,9 +421,41 @@ export async function materializeRedraftRosterPlayersForLeague(
         // Matches the 2,110 rows already in this table that came from an import.
         acquisitionType: 'imported',
       })
-      if (created) result.playersCreated += 1
-      else result.playersAlreadyPresent += 1
     }
+    /*
+     * ⚠ A DISTINCT `addedAt` PER ROW, IN ROSTER ORDER. One transaction per player gave every row its own
+     * increasing `addedAt`. A batch insert gives a whole chunk one shared default, and the trade, waiver
+     * and live-scoring runtimes and the season recap read `orderBy: { addedAt: 'asc' }`, so the roster's
+     * order would be left to the planner. Stamped here, before chunking, so it also holds across chunks.
+     */
+    const stampedAt = Date.now()
+    pending.forEach((row, i) => {
+      row.addedAt ??= new Date(stampedAt + i)
+    })
+    for (let i = 0; i < pending.length; i += 64) {
+      const chunk = pending.slice(i, i + 64)
+      const created = await createMissingPlayers(r.redraftRosterId, chunk)
+      result.playersCreated += created
+      result.playersAlreadyPresent += chunk.length - created
+    }
+  }
+
+  // Only overlap independent rosters on the initial Sleeper load. Keep refreshes,
+  // switched teams and ambiguous links serial. Drain in-flight writes before
+  // propagating an error to the caller, which may immediately retry this step.
+  const parallel = opts?.freshSleeperSeason && platform === 'sleeper'
+    && !runOnAllFantasy.externalIds.size
+    && new Set(rosters.map(r => r.redraftRosterId)).size === rosters.length
+  if (parallel) {
+    const width = 3
+    for (let i = 0; i < rosters.length; i += width) {
+      const group = await Promise.allSettled(rosters.slice(i, i + width).map(projectRoster))
+      for (const outcome of group) {
+        if (outcome.status === 'rejected') throw outcome.reason
+      }
+    }
+  } else {
+    for (const roster of rosters) await projectRoster(roster)
   }
 
   // Best-effort: the rosters are already right, and a notice that fails is retried on the next copy.
@@ -431,38 +464,31 @@ export async function materializeRedraftRosterPlayersForLeague(
   return result
 }
 
-type LiveRowData = Parameters<typeof prisma.redraftRosterPlayer.create>[0]['data'] & {
-  rosterId: string
-  playerId: string
-}
+type LiveRowData = import('@prisma/client').Prisma.RedraftRosterPlayerCreateManyInput
 
-/**
- * Create a player's live row on a roster unless one already exists, atomically.
- *
- * 🛑 WHY (2026-11-29). The loop above reads the roster's live rows once, then creates what is missing.
- * Two runs on the same league at once both read "missing" and both create, and nothing in the schema
- * stops it: `redraft_roster_players` has no unique key on a live (rosterId, playerId). This module has
- * several callers that can overlap — the after-sync refresh on each worker replica, import-time
- * season materialization, the backfill script. Measured in production: 33 imported players with two
- * live rows on the SAME roster across 18 leagues, each pair created 2-951 ms apart, the newest that
- * day. A duplicate counts the player twice wherever rows are counted or summed.
- *
- * So the check and the create happen in one transaction, behind an advisory lock on the pair. The lock
- * is transaction-scoped (`pg_advisory_xact_lock`) and released on commit, so it is safe with a pooled
- * connection, and it serializes only writers of the SAME (roster, player) — everything else runs as before.
- * Only the rare create path pays for it; a player already present never gets here.
- */
-async function createLiveRowIfAbsent(data: LiveRowData): Promise<boolean> {
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${data.rosterId}), hashtext(${data.playerId}))`
-    const live = await tx.redraftRosterPlayer.findFirst({
-      where: { rosterId: data.rosterId, playerId: data.playerId, droppedAt: null },
-      select: { id: true },
+// Serialize overlapping imports with the same advisory keys used by single-player writers.
+// Lock in database hash order so two differently ordered rosters cannot deadlock.
+// The separate read after lock acquisition needs a fresh READ COMMITTED snapshot.
+async function createMissingPlayers(rosterId: string, rows: LiveRowData[]): Promise<number> {
+  const unique = new Map(rows.map(row => [row.playerId, row]))
+  const ids = [...unique.keys()]
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtext(${rosterId}), lock_key)
+      FROM (
+        SELECT DISTINCT hashtext(value) AS lock_key
+        FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)
+      ) AS keys
+      ORDER BY lock_key`
+    const live = await tx.redraftRosterPlayer.findMany({
+      where: { rosterId, playerId: { in: ids }, droppedAt: null },
+      select: { playerId: true },
     })
-    if (live) return false
-    await tx.redraftRosterPlayer.create({ data })
-    return true
-  })
+    for (const row of live) unique.delete(row.playerId)
+    if (!unique.size) return 0
+    const inserted = await tx.redraftRosterPlayer.createMany({ data: [...unique.values()] })
+    return inserted.count
+  }, { isolationLevel: 'ReadCommitted' })
 }
 
 function sourceTeamIdOf(playerData: unknown): string {

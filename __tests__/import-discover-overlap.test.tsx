@@ -49,9 +49,10 @@ beforeEach(() => {
 
 async function renderAndSettle() {
   render(<ImportV4 />)
-  await waitFor(() => expect(discoverProviderLeagues).toHaveBeenCalledTimes(1))
+  expect(discoverProviderLeagues).not.toHaveBeenCalled()
   // Phase 4: the screen opens on "Where do you play?"; tapping a platform opens its field.
   fireEvent.click(screen.getByTestId('import-tab-sleeper'))
+  await waitFor(() => expect(discoverProviderLeagues).toHaveBeenCalledTimes(1))
   return screen.getByTestId('import-discovery-account') as HTMLInputElement
 }
 

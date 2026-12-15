@@ -63,6 +63,7 @@ async function renderWithLeagues() {
     data: { leagues: FOUR_LEAGUES, accountLabel: '@guap' },
   })
   render(<ImportV4 />)
+  fireEvent.click(screen.getByTestId('import-tab-sleeper'))
   await waitFor(() => expect(screen.getByText('Dynasty Dragons')).toBeInTheDocument())
 }
 
@@ -147,17 +148,18 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
    * Phase 4: a run where every ticked league made it in ends on its own screen, which says how
    * many and offers the league list and another platform. Nothing to confirm, nothing failed.
    */
-  it('ends on "Your N leagues are in" when every ticked league imported', async () => {
+  it('shows the completed receipt when every ticked league imported', async () => {
     await renderWithLeagues()
     submitImportCreation.mockResolvedValue({ ok: true })
     fireEvent.click(screen.getAllByRole('checkbox')[3])
     fireEvent.click(screen.getByRole('button', { name: /Import 3 leagues/i }))
 
-    expect(await screen.findByRole('heading', { name: 'Your 3 leagues are in' })).toBeInTheDocument()
-    expect(screen.getByText('Go to my leagues').closest('a')?.getAttribute('href')).toBe('/core/leagues')
-    expect(screen.queryByText('Dynasty Dragons')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Import complete' })).toBeInTheDocument()
+    expect(screen.getByText('View my leagues').closest('a')?.getAttribute('href')).toBe('/core/leagues')
+    expect(screen.getByText('3 of 3 leagues in AllFantasy')).toBeInTheDocument()
+    expect(screen.getByText('Dynasty Dragons')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add a league from another platform' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Import more leagues' }))
     expect(screen.getByRole('heading', { name: 'Where do you play?' })).toBeInTheDocument()
   })
 
@@ -171,7 +173,7 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
     fireEvent.click(screen.getByRole('button', { name: /Import 2 leagues/i }))
 
     await waitFor(() => expect(screen.getByText('League not found')).toBeInTheDocument())
-    expect(screen.queryByRole('heading', { name: /are in$/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: "Import complete" })).not.toBeInTheDocument()
   })
 
   /**
@@ -188,16 +190,20 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
     fireEvent.click(screen.getAllByRole('checkbox')[3])
     fireEvent.click(screen.getByRole('button', { name: /Import 3 leagues/i }))
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Importing league 1 of 3/i })).toBeInTheDocument(),
-    )
+    function checkProgress(completed: number, active: string) {
+      const bar = screen.getByRole('progressbar', { name: 'Import progress' })
+      expect(bar).toHaveAttribute('aria-valuemax', '3')
+      expect(bar).toHaveAttribute('aria-valuenow', String(completed))
+      expect(screen.getByTestId('import-live').querySelector('.af-batch-active strong')).toHaveTextContent(active)
+    }
+    await waitFor(() => checkProgress(0, 'Dynasty Dragons'))
     pending[0]({ ok: true })
     await waitFor(() => expect(submitImportCreation).toHaveBeenCalledTimes(2))
-    expect(screen.getByRole('button', { name: /Importing league 2 of 3/i })).toBeInTheDocument()
+    await waitFor(() => checkProgress(1, 'Sunday Scaries'))
 
     pending[1]({ ok: true })
     await waitFor(() => expect(submitImportCreation).toHaveBeenCalledTimes(3))
-    expect(screen.getByRole('button', { name: /Importing league 3 of 3/i })).toBeInTheDocument()
+    await waitFor(() => checkProgress(2, 'The Bench Mob'))
     pending[2]({ ok: true })
   })
 

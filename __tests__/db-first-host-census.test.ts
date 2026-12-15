@@ -98,6 +98,7 @@ const CATEGORIES: Array<{ name: string; why: string; test: RegExp }> = [
   { name: 'share-link', why: 'official athlete biography/season evidence links, never fetched at runtime', test: /^(broncosports\.com|byucougars\.com|gseagles\.com|hawaiiathletics\.com|hokiesports\.com|miamiredhawks\.com|msuspartans\.com|southernmiss\.com|txst\.com|utahstateaggies\.com|www\.bengals\.com|www\.chiefs\.com|www\.raiders\.com|www\.vikings\.com)$/i },
   { name: 'namespace', why: 'OOXML chart, drawing and relationship identifiers in locally generated Excel files; never fetched', test: /^schemas\.openxmlformats\.org$/i },
   { name: 'share-link', why: 'Stats Guy public attribution website; the separate API host is monitored', test: /^statsguyfantasy\.com$/i },
+  { name: 'first-party', why: 'isolated AllFantasy import browser QA', test: /^allfantasy-import-staging-staging\.up\.railway\.app$/i },
   { name: 'first-party', why: 'our own origins', test: /(^|\.)allfantasy\.(ai|app|com|io|local)$/i },
   { name: 'first-party', why: 'isolated AllFantasy Pirate rehearsal cron calls to our authenticated staging app', test: /^pirate-web-staging\.up\.railway\.app$/i },
   { name: 'first-party', why: 'isolated AllFantasy Bracket staging gateway for authenticated Chimmy QA', test: /^bracket-qa-gateway-staging\.up\.railway\.app$/i },

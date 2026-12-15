@@ -10,7 +10,7 @@
  *  - a bulk run stops at the first refusal instead of failing every row.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { inboxShortcutFor, readSendOutcome } from '@/lib/core-app/importVerifyGate'
 
 const discoverProviderLeagues = vi.fn()
@@ -59,6 +59,9 @@ beforeEach(() => {
   sendResponse = { status: 200, body: { ok: true } }
   fetchMock.mockReset()
   fetchMock.mockImplementation(async (url: string) => {
+    if (url === '/api/leagues/import/existing') {
+      return { ok: true, status: 200, json: async () => ({ leagues: [], syncAvailable: false }) }
+    }
     if (url === '/api/auth/verify-email/send') {
       return { ok: sendResponse.status < 300, status: sendResponse.status, json: async () => sendResponse.body }
     }
@@ -120,7 +123,8 @@ describe('sending the link', () => {
   it('uses the existing send route with this screen as returnTo, then points at the inbox', async () => {
     render(<ImportV4 defaultProvider="sleeper" viewerEmail="manager@gmail.com" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Email me the link' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Sent to manager@gmail.com')
+    const card = within(screen.getByTestId('import-verify-gate'))
+    expect(await card.findByRole('status')).toHaveTextContent('Sent to manager@gmail.com')
     const [, init] = calls('/api/auth/verify-email/send')[0]
     expect(JSON.parse((init as { body: string }).body)).toEqual({ returnTo: '/import?provider=sleeper' })
     expect(screen.getByRole('link', { name: 'Open Gmail' }).getAttribute('href')).toContain('mail.google.com')

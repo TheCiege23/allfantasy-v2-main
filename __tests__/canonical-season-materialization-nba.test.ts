@@ -54,4 +54,14 @@ describe('imported NBA season materialization', () => {
     expect(mocks.reconcile).toHaveBeenCalledWith('nba-league')
     expect(mocks.materializePlayers).toHaveBeenCalledWith('nba-league', { sport: 'NBA' })
   })
+
+  it('enables bounded roster projection for a newly created Sleeper season', async () => {
+    mocks.leagueFindUnique.mockResolvedValueOnce({
+      id: 'nba-league', sport: 'NBA', platform: 'sleeper', season: 2026, status: 'in_season',
+    })
+    await materializeRedraftSeasonForImportedLeague('nba-league')
+    expect(mocks.materializePlayers).toHaveBeenCalledWith('nba-league', {
+      sport: 'NBA', freshSleeperSeason: true,
+    })
+  })
 })

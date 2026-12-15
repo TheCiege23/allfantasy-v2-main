@@ -86,7 +86,7 @@ describe('⚠ the redirect loop', () => {
   })
 
   it('recomputes when that flag changes, or the guard reads a stale value', () => {
-    expect(SCREEN).toContain('[provider, yahooConnected]')
+    expect(SCREEN).toContain('[provider, yahooConnected, readHistory]')
   })
 })
 
