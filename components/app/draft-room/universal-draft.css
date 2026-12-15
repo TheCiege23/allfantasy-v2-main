@@ -96,12 +96,12 @@
 /* Leave room for both the turn strip and player rows on short screens. */
 @media (min-width:768px) {
   .af-draft-view.draft-touch-room[data-player-space-priority=true] [data-testid=draft-premium-main-zones][data-dock-expanded=true] {
-    min-height:clamp(220px,39dvh,400px);
+    min-height:clamp(220px,46dvh,400px);
   }
   .af-draft-view.draft-touch-room[data-player-space-priority=true] [data-testid=draft-premium-board-zone][data-dock-expanded=true][data-dock-size=tall] {
     height:clamp(210px,35dvh,340px);
     max-height:340px;
-    min-height:150px;
+    min-height:120px;
   }
 }
 @media(max-width:767px) {
