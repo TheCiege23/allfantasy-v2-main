@@ -129,7 +129,7 @@ export function HomeGlance({
       </nav>
 
       {needs.length > 0 ? (
-        <GlanceList title={m.needsYouList} count={needCount} groups={needs} testId="home-glance-needs" />
+        <GlanceList title={m.needsYouList} count={needCount} groups={needs} testId="home-glance-needs" limit={NEEDS_SHOWN} />
       ) : null}
       {set.length > 0 ? (
         <GlanceList
@@ -138,9 +138,53 @@ export function HomeGlance({
           groups={set}
           testId="home-glance-set"
           link={{ href: '/import', label: m.createOrImport }}
+          folded
         />
       ) : null}
     </section>
+  )
+}
+
+/**
+ * How many "Needs you" rows show before the rest fold away (2026-12-14 audit). A 94-league account
+ * rendered every league inline — 23 "Needs you" rows and 71 "All set" rows, a 9,272px home on desktop —
+ * repeating the Leagues directory a tap away. The most urgent rows lead (the list is already sorted);
+ * the remainder stays in the DOM inside a native <details>, so find-in-page and screen readers still
+ * reach every league, and no row is dropped.
+ */
+const NEEDS_SHOWN = 5
+/** Never fold away a single row: "Show 1 more" costs the same tap as the row itself. */
+const FOLD_AT = 7
+
+function rowCount(groups: GlanceGroup[]): number {
+  return groups.reduce((n, g) => n + 1 + g.islands.length, 0)
+}
+
+/** Split at a league boundary, so an Exile Island row always stays under its main league. */
+function splitGroups(groups: GlanceGroup[], limit: number): [GlanceGroup[], GlanceGroup[]] {
+  if (rowCount(groups) < FOLD_AT) return [groups, []]
+  const shown: GlanceGroup[] = []
+  let rows = 0
+  for (const group of groups) {
+    if (rows >= limit) break
+    shown.push(group)
+    rows += 1 + group.islands.length
+  }
+  return [shown, groups.slice(shown.length)]
+}
+
+function GlanceRows({ groups, className = 'af-hgl-list' }: { groups: GlanceGroup[]; className?: string }) {
+  return (
+    <ul className={className}>
+      {groups.map(({ league, islands }) => (
+        <Fragment key={league.id}>
+          <li><GlanceRowView row={league} /></li>
+          {islands.map((island) => (
+            <li key={island.id} data-exile="true"><GlanceRowView row={island} /></li>
+          ))}
+        </Fragment>
+      ))}
+    </ul>
   )
 }
 
@@ -150,31 +194,59 @@ function GlanceList({
   groups,
   testId,
   link,
+  limit,
+  folded = false,
 }: {
   title: string
   count: number
   groups: GlanceGroup[]
   testId: string
   link?: { href: string; label: string }
+  /** Show this many rows, then fold the rest behind "Show all". */
+  limit?: number
+  /** Fold the whole list behind its heading — for rows that need nothing ("All set"). */
+  folded?: boolean
 }) {
+  const m = useMessages(homeGlanceMessages)
+  const linkEl = link ? <Link href={link.href} className="af-hgl-block-link">{link.label}</Link> : null
+  if (folded && rowCount(groups) >= FOLD_AT) {
+    return (
+      <details className="af-hgl-block af-hgl-fold" data-testid={testId}>
+        <summary className="af-hgl-block-head">
+          <h2>
+            {title} <span>{count}</span>
+          </h2>
+          <span className="af-hgl-fold-hint">
+            <span className="af-hgl-when-closed">{m.showAll}</span>
+            <span className="af-hgl-when-open">{m.showFewer}</span>
+            <i aria-hidden="true">›</i>
+          </span>
+        </summary>
+        <GlanceRows groups={groups} />
+        {linkEl ? <div className="af-hgl-fold-foot">{linkEl}</div> : null}
+      </details>
+    )
+  }
+  const [shown, rest] = limit ? splitGroups(groups, limit) : [groups, []]
   return (
     <div className="af-hgl-block" data-testid={testId}>
       <div className="af-hgl-block-head">
         <h2>
           {title} <span>{count}</span>
         </h2>
-        {link ? <Link href={link.href} className="af-hgl-block-link">{link.label}</Link> : null}
+        {linkEl}
       </div>
-      <ul className="af-hgl-list">
-        {groups.map(({ league, islands }) => (
-          <Fragment key={league.id}>
-            <li><GlanceRowView row={league} /></li>
-            {islands.map((island) => (
-              <li key={island.id} data-exile="true"><GlanceRowView row={island} /></li>
-            ))}
-          </Fragment>
-        ))}
-      </ul>
+      <GlanceRows groups={shown} className={rest.length ? 'af-hgl-list af-hgl-list--head' : 'af-hgl-list'} />
+      {rest.length ? (
+        <details className="af-hgl-more">
+          <summary>
+            <span className="af-hgl-when-closed">{m.showMore(rowCount(rest))}</span>
+            <span className="af-hgl-when-open">{m.showFewer}</span>
+            <i aria-hidden="true">›</i>
+          </summary>
+          <GlanceRows groups={rest} className="af-hgl-list af-hgl-list--tail" />
+        </details>
+      ) : null}
     </div>
   )
 }

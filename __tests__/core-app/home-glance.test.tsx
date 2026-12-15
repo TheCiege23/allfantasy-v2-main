@@ -142,6 +142,48 @@ describe('HomeGlance — what the top of the home says', () => {
     expect(screen.getByText('4-day streak')).toBeTruthy()
   })
 
+  it('a long account folds: five "Needs you" rows lead and "All set" closes behind its heading (2026-12-14)', () => {
+    // A 94-league account rendered every row inline — a 9,272px home. Every row is still in the DOM.
+    const many = [
+      ...Array.from({ length: 12 }, (_, i) => league(`n${i}`, { name: `Need ${i}`, hurtStarters: 1 })),
+      ...Array.from({ length: 20 }, (_, i) => league(`s${i}`, { name: `Set ${i}` })),
+    ]
+    render(<HomeGlance glance={buildHomeGlance(many)} leagueCount={32} streakDays={null} />)
+    const needs = screen.getByTestId('home-glance-needs')
+    const shown = needs.querySelector('.af-hgl-list--head')!
+    const more = needs.querySelector('details.af-hgl-more') as HTMLDetailsElement
+    expect(shown.querySelectorAll('a.af-hgl-row')).toHaveLength(5)
+    expect(shown.textContent).toContain('Need 0')
+    expect(more.open).toBe(false)
+    expect(more.querySelector('summary')!.textContent).toContain('Show 7 more')
+    expect(more.querySelectorAll('a.af-hgl-row')).toHaveLength(7)
+    const set = screen.getByTestId('home-glance-set') as HTMLDetailsElement
+    expect(set.tagName).toBe('DETAILS')
+    expect(set.open).toBe(false)
+    expect(set.querySelector('summary')!.textContent).toContain('All set')
+    expect(set.querySelector('summary')!.textContent).toContain('20')
+    expect(set.querySelectorAll('a.af-hgl-row')).toHaveLength(20)
+    // The import link never sits inside the summary — a link inside a toggle is two controls in one.
+    expect(set.querySelector('summary a')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Create or import' })).toBeTruthy()
+  })
+
+  it('a short list never folds — "Show 1 more" would cost the same tap as the row', () => {
+    const six = Array.from({ length: 6 }, (_, i) => league(`n${i}`, { hurtStarters: 1 }))
+    render(<HomeGlance glance={buildHomeGlance([...six, league('s')])} leagueCount={7} streakDays={null} />)
+    expect(screen.getByTestId('home-glance-needs').querySelector('details')).toBeNull()
+    expect(screen.getByTestId('home-glance-set').tagName).toBe('DIV')
+  })
+
+  it('an Exile Island never splits from its league at the fold', () => {
+    const rows = Array.from({ length: 8 }, (_, i) => league(`n${i}`, { hurtStarters: 1 }))
+    rows.splice(5, 0, league('isle', { exileOf: 'n4', hurtStarters: 1 }))
+    render(<HomeGlance glance={buildHomeGlance(rows)} leagueCount={9} streakDays={null} />)
+    const shown = screen.getByTestId('home-glance-needs').querySelector('.af-hgl-list--head')!
+    expect(shown.querySelectorAll('li[data-exile]')).toHaveLength(1)
+    expect(shown.querySelectorAll('a.af-hgl-row')).toHaveLength(6)
+  })
+
   it('"Around your leagues" is a fold whose cards are rendered while it is closed', () => {
     render(<HomeAround><p>a card</p></HomeAround>)
     const fold = screen.getByTestId('home-around') as HTMLDetailsElement

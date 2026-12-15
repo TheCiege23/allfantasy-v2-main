@@ -264,3 +264,66 @@
 @media (max-width: 480px) {
   .af-hgl-around > summary span { display: none; }
 }
+
+/*
+ * Folded lists (2026-12-14 audit). "Needs you" shows its first rows and folds the rest behind
+ * "Show N more"; "All set" folds whole behind its own heading. Both are native <details>, so every
+ * league stays in the DOM for find-in-page and assistive tech, and nothing here needs JavaScript.
+ * The summary reads as part of the list card, not as one more bordered box.
+ */
+.af-hgl-when-open { display: none; }
+details[open] > summary .af-hgl-when-open { display: inline; }
+details[open] > summary .af-hgl-when-closed { display: none; }
+
+.af-hgl-list--head { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.af-hgl-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 16px 16px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+.af-hgl-more[open] > summary { border-radius: 0; }
+.af-hgl-list--tail { border-top: 0; border-radius: 0 0 16px 16px; }
+.af-hgl-list--tail > li:first-child { border-top: 1px solid var(--line); }
+
+.af-hgl-fold > summary {
+  min-height: 52px;
+  margin: 0;
+  padding: 0 16px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  cursor: pointer;
+  list-style: none;
+}
+.af-hgl-fold[open] > summary { margin-bottom: 8px; }
+.af-hgl-fold-hint { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); font-size: 14px; font-weight: 700; }
+.af-hgl-fold-foot { display: flex; justify-content: flex-end; padding: 12px 4px 0; }
+.af-hgl-fold-foot .af-hgl-block-link { margin: 0; }
+
+.af-hgl-more > summary::-webkit-details-marker,
+.af-hgl-fold > summary::-webkit-details-marker { display: none; }
+.af-hgl-more > summary:hover,
+.af-hgl-fold > summary:hover { background: var(--surface2); }
+.af-hgl-more > summary:focus-visible,
+.af-hgl-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.af-hgl-more > summary i,
+.af-hgl-fold-hint i { font-style: normal; font-size: 18px; line-height: 1; transform: rotate(90deg); transition: transform 0.15s; }
+.af-hgl-more[open] > summary i,
+.af-hgl-fold[open] .af-hgl-fold-hint i { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .af-hgl-more > summary i,
+  .af-hgl-fold-hint i { transition: none; }
+}
