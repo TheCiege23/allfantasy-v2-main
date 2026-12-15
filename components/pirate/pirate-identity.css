@@ -78,9 +78,3 @@ html[data-mode='light'] .pr{
   height: 36px;
 }
 .pr-pirate-deck { container-type: inline-size; }
-@media (horizontal-viewport-segments: 2) {
-  .pr-pirate-deck [role=dialog][aria-modal=true] {
-    inset-inline-start: env(viewport-segment-left 1 0, 0px);
-    inset-inline-end: max(0px, calc(100vw - env(viewport-segment-right 1 0, 100vw)));
-  }
-}

@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   seasonFindUnique: vi.fn(),
   seasonCreate: vi.fn(),
   rosterCreate: vi.fn(),
+  missing: vi.fn(),
+  update: vi.fn(),
   reconcile: vi.fn(),
   materializePlayers: vi.fn(),
 }))
@@ -15,7 +17,7 @@ vi.mock('@/lib/prisma', () => ({
     league: { findUnique: mocks.leagueFindUnique },
     leagueTeam: { findMany: mocks.teamFindMany },
     redraftSeason: { findUnique: mocks.seasonFindUnique, create: mocks.seasonCreate },
-    redraftRoster: { create: mocks.rosterCreate },
+    redraftRoster: { create: mocks.rosterCreate, count: async () => 4, findMany: mocks.missing, updateMany: mocks.update },
   },
 }))
 vi.mock('@/lib/league-runtime/reconcileRosterRedraftLinks', () => ({
@@ -42,6 +44,25 @@ describe('imported NBA season materialization', () => {
     mocks.rosterCreate.mockResolvedValue({ id: 'roster' })
     mocks.reconcile.mockResolvedValue(undefined)
     mocks.materializePlayers.mockResolvedValue(undefined)
+  })
+
+  it('fills blank portraits by claimed and source IDs only on unambiguous re-imports', async () => {
+    mocks.seasonFindUnique.mockResolvedValue({ id: 'season' })
+    mocks.teamFindMany.mockResolvedValue([
+      { id: 'a', platformUserId: 'a1', claimedByUserId: 'u', avatarUrl: 'https://img/a' },
+      { id: 'b', platformUserId: 'b1', avatarUrl: 'https://img/b' },
+      { id: 'c', platformUserId: 'shared', avatarUrl: 'https://img/c' },
+      { id: 'd', platformUserId: 'shared', avatarUrl: 'https://img/d' },
+    ])
+    mocks.missing.mockResolvedValue(['u', 'b1', 'shared', 'unknown'].map(ownerId => ({ id: 'r-' + ownerId, ownerId })))
+    await materializeRedraftSeasonForImportedLeague('nba-league')
+    expect(mocks.update).toHaveBeenCalledTimes(2)
+    for (const [ownerId, image] of [['u', 'a'], ['b1', 'b']]) {
+      expect(mocks.update).toHaveBeenCalledWith({
+        where: { id: 'r-' + ownerId, ownerId, leagueId: 'nba-league', seasonId: 'season', OR: [{ avatarUrl: null }, { avatarUrl: '' }] },
+        data: { avatarUrl: 'https://img/' + image },
+      })
+    }
   })
 
   it('creates the NBA season and both teams, then projects their players for trade analysis', async () => {

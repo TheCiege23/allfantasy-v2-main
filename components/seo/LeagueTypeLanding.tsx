@@ -2,6 +2,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowRight, Check, ChevronDown, Eye } from 'lucide-react'
 import HomeTopNav from '@/components/navigation/HomeTopNav'
+import { PublicPirateDemo } from '@/components/pirate/PublicPirateDemo'
 import SeoLandingFooter from '@/components/landing/SeoLandingFooter'
 import BlogGuideLinks from '@/components/seo/BlogGuideLinks'
 import { LEAGUE_TYPE_GUIDES } from '@/lib/seo-landing/blog-guides'
@@ -27,7 +28,8 @@ export default function LeagueTypeLanding({ page }: { page: LeagueTypePage }) {
   const related = page.related.map((s) => getLeagueTypePage(s)).filter((p): p is LeagueTypePage => Boolean(p))
   const createHref = `/create-league?type=${page.wizardType}`
   const demoHref = `/demo/formats/${page.demoId}`
-  const landscape = meta?.poster.includes('pirate-hero') ?? false
+  const pirate = page.slug === 'pirate'
+  const landscape = pirate || Boolean(meta?.poster.includes('pirate-hero'))
 
   const faqs = getLeagueTypeFaqs(page)
 
@@ -62,17 +64,17 @@ export default function LeagueTypeLanding({ page }: { page: LeagueTypePage }) {
                   <ArrowRight className="h-4 w-4" aria-hidden />
                 </Link>
                 <Link
-                  href={demoHref}
+                  href={pirate ? '#demo' : demoHref}
                   data-testid="league-type-demo"
                   className="inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium min-h-[44px]"
                   style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
                 >
                   <Eye className="h-4 w-4" aria-hidden />
-                  See a sample league
+                  {pirate ? 'Play the demo' : 'See a sample league'}
                 </Link>
               </div>
             </div>
-            {meta ? (
+            {pirate ? <PublicPirateDemo /> : meta ? (
               <div
                 className={`relative overflow-hidden rounded-2xl border ${
                   landscape ? 'aspect-[16/9] w-full' : 'aspect-[16/9] w-full sm:aspect-[2/3] sm:w-[200px]'
@@ -90,6 +92,10 @@ export default function LeagueTypeLanding({ page }: { page: LeagueTypePage }) {
               </div>
             ) : null}
           </header>
+
+          {pirate && <Link href={demoHref} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold hover:underline">
+            Explore the full sample season <ArrowRight className="size-4" aria-hidden />
+          </Link>}
 
           {meta && meta.rules.length > 0 ? (
             <section className="mt-10" aria-labelledby="how-it-works">

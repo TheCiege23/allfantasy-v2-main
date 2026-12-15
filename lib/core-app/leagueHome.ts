@@ -40,6 +40,9 @@ import { describeAge } from '@/lib/sports-data/freshnessPolicy'
 import { resolveLeagueStage, isPreDraftOrDrafting } from '@/lib/league-stage/leagueStage'
 import { rosterIdsMatch } from './rosterIdMatch'
 import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
+import { hasPirateSurface } from '@/lib/pirate/surface'
+import { buildPirateMirror, type PirateMirror } from '@/lib/pirate/sleeperMirror'
+import { readPirateStarters } from '@/lib/pirate/readPirateStarters'
 import { gradeMoment } from '@/lib/decision-os/trade/gradeMoment'
 import { draftRoomHref } from '@/lib/league-chat/draftChatLink'
 import { myRosterCandidates, rosterPlayerIds } from './myRoster'
@@ -152,6 +155,7 @@ export type LeagueStanding = {
 export type SeasonStage = TimelinePhase
 
 export type LeagueHomeData = {
+  pirateMirror?: PirateMirror | null
   /**
    * The redraft season-race deck for an imported league whose stored data positively says redraft
    * (lib/core-app/redraftLeagueHome.ts). Absent or null: every other league — Home renders as before.
@@ -620,6 +624,7 @@ export async function getLeagueHomeData(
       claimedByUserId: true,
       // The platform's roster id, so the scoreboard can mark your own game.
       externalId: true,
+      avatarUrl: true,
       // Both flags: a co-commissioner is exactly who the hub preview is for.
       isCommissioner: true,
       isCoCommissioner: true,
@@ -964,6 +969,12 @@ export async function getLeagueHomeData(
         : timer.time('recapScoreboard', recapBoard())
       : Promise.resolve(null)
   const board = await boardRead
+  const mirror = board && league.platform?.toLowerCase() === 'sleeper' &&
+    league.sport?.toUpperCase() === 'NFL' && hasPirateSurface(league) ? board : null
+  const starterRead = mirror && !mirror.allUnplayed && league.platformLeagueId &&
+    (currentWeek == null || mirror.week <= currentWeek)
+    ? readPirateStarters(league.platformLeagueId, mirror.seasonYear, mirror.week).catch(() => new Map())
+    : null
   const lastWeekBoard = await lastWeekBoardRead
   const redraft = redraftIdentity
     ? buildRedraftHomeDeck({
@@ -1069,8 +1080,13 @@ export async function getLeagueHomeData(
           reason: rivalData?.reason ?? 'no scored weeks are stored for this league yet',
         }
 
+  const pirateMirror = mirror ? buildPirateMirror({
+    board: mirror, seats: teams, mine: yours?.externalId ?? null, current: currentWeek,
+    weeks: weekOptions ?? [], starters: await starterRead ?? new Map(), syncedAt: mirror.syncedAt ?? null,
+  }) : null
   timer.done({ platform: String(league.platform ?? ''), preSeason })
   return {
+    pirateMirror,
     redraft,
     dynasty,
     stage,

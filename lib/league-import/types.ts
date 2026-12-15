@@ -281,7 +281,7 @@ export interface NormalizedTransaction {
   /** Provider completion time, separate from proposal creation. */
   completed_at?: string
   source_transaction_id: string
-  type: 'waiver' | 'trade' | 'free_agent' | 'drop'
+  type: 'waiver' | 'trade' | 'free_agent' | 'drop' | 'commissioner'
   status: string
   created_at: string
   /** Provider-reported status change time; distinct from when a trade was proposed. */

@@ -78,6 +78,7 @@ type YahooStandingDetails = {
   managerId: string
   managerGuid: string | null
   managerName: string
+  managerAvatarUrl: string | null
   teamName: string
   logoUrl: string | null
 }
@@ -89,6 +90,7 @@ type YahooTeamMetadata = {
   managerId: string
   managerGuid: string | null
   managerName: string
+  managerAvatarUrl: string | null
   isCommissioner: boolean
   /** Strictly Yahoo's own `is_commissioner` — see `isYahooHeadCommissionerManager`. */
   isHeadCommissioner: boolean
@@ -385,6 +387,7 @@ function buildManagerIdentity(source: unknown, fallback: string): {
   managerId: string
   managerGuid: string | null
   managerName: string
+  managerAvatarUrl: string | null
 } {
   const manager = getYahooManagers(source)[0] ?? {}
   const managerId = String(manager.manager_id ?? manager.guid ?? fallback)
@@ -395,7 +398,9 @@ function buildManagerIdentity(source: unknown, fallback: string): {
       : typeof manager.guid === 'string'
         ? manager.guid
         : fallback
-  return { managerId, managerGuid, managerName }
+  const image = typeof manager.image_url === 'string' ? manager.image_url.trim() : ''
+  const managerAvatarUrl = image.startsWith('https://') ? image : null
+  return { managerId, managerGuid, managerName, managerAvatarUrl }
 }
 
 function createImportTeam(
@@ -410,6 +415,9 @@ function createImportTeam(
     teamKey,
     teamId: teamKey.split('.t.')[1] ?? teamKey,
     managerId: manager?.managerId ?? teamKey,
+    managerAvatarUrl: manager?.managerAvatarUrl ?? (
+      metadata?.managerGuid && metadata.managerGuid === standing?.managerGuid ? standing.managerAvatarUrl : null
+    ),
     managerGuid: manager?.managerGuid ?? null,
     managerName: manager?.managerName ?? standing?.teamName ?? metadata?.teamName ?? teamKey,
     teamName: standing?.teamName ?? metadata?.teamName ?? teamKey,
@@ -810,6 +818,7 @@ function parseYahooStandings(standingsData: any): Map<string, YahooStandingDetai
       managerId: managerIdentity.managerId,
       managerGuid: managerIdentity.managerGuid,
       managerName: managerIdentity.managerName,
+      managerAvatarUrl: managerIdentity.managerAvatarUrl,
       teamName: typeof team.name === 'string' ? team.name : managerIdentity.managerName,
       logoUrl: getYahooLogoUrl(team),
     })
@@ -837,6 +846,7 @@ function parseYahooTeamsMetadata(teamsData: any): Map<string, YahooTeamMetadata>
       managerId: managerIdentity.managerId,
       managerGuid: managerIdentity.managerGuid,
       managerName: managerIdentity.managerName,
+      managerAvatarUrl: managerIdentity.managerAvatarUrl,
       isCommissioner,
       isHeadCommissioner,
     })

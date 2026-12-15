@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
  */
 
 const m = vi.hoisted(() => ({
+  router: { replace: vi.fn() },
   auth: 'authenticated' as 'authenticated' | 'unauthenticated' | 'loading',
   params: new URLSearchParams('code=BBALL1'),
   joinResponse: { status: 409, body: { error: 'This Best Ball league has already drafted, so there is no team left to join.', code: 'DRAFT_STARTED' } as Record<string, unknown> },
@@ -17,7 +18,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/lib/analytics/client', () => ({ sendProductAnalyticsBeacon: vi.fn() }))
 vi.mock('next-auth/react', () => ({ useSession: () => ({ status: m.auth, data: null }) }))
-vi.mock('next/navigation', () => ({ useSearchParams: () => m.params }))
+vi.mock('next/navigation', () => ({ useSearchParams: () => m.params, useRouter: () => m.router }))
 vi.mock('@/components/league-join/SleeperTeamClaim', () => ({ SleeperTeamClaim: () => null }))
 vi.mock('@/components/league-join/ClassGateNotice', () => ({ ClassGateNotice: () => null, isClassGateBlocked: () => false }))
 

@@ -1,5 +1,5 @@
 /**
- * Pirate League, a whole NFL season through the real engines (audit 2026-12, "full-season test").
+ * Pirate League, whole seasons across all seven sports through the real engines (audit 2026-12, "full-season test").
  *
  * The redraft full-season harness (`__tests__/helpers/redraftFullSeasonHarness.ts`) plays the league:
  * draft, every regular-season week (scoring, standings, the week-2 waiver claim and trade), playoffs,
@@ -12,14 +12,13 @@
  *     and is declined (a one-way steal that leaves the winner over the roster limit), or the winner never
  *     picks at all; then `maintainPirateClaims` runs past every deadline, like the cron.
  *
- * Three leagues: 12 teams (week 1 tied, so it opens no claims; a tie later in the season is not
+ * Three NFL leagues: 12 teams (week 1 tied, so it opens no claims; a tie later in the season is not
  * possible here, because steals change the lineups the harness ties), 13 teams with the bye and league
  * median, and 13 teams with the extra matchup in place of the bye. The odd ones pin the audit's rule:
  * no claim for or against the bye team, and the extra game never opens a second claim.
  *
- * The clock: the harness drafts at the real "now". Week N's first kickoff is put N weeks after that
- * (`fantasyScheduleGame`, the row `pirateLockAt` reads for NFL), and each between-weeks step runs on a
- * pinned clock four days after that week's kickoff, before the next one.
+ * Six more leagues use 14 teams. Football uses numbered weeks. The other sports use dated
+ * windows with games on two days. The settlement clock runs after the last synthetic game.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -44,6 +43,7 @@ import {
   type SimHookContext,
 } from '../helpers/redraftFullSeasonHarness'
 import {
+  readPirateRosterProtections,
   maintainPirateClaims,
   passPirateClaim,
   respondToPirateClaim,
@@ -51,6 +51,10 @@ import {
   seedPirateClaims,
   selectPirateClaim,
 } from '@/lib/pirate/service'
+import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
+import { scheduleKeyPrefix } from '@/lib/sports-data/riScheduleCache'
+import { LIVE_SCORE_SOURCES } from '@/lib/scores/liveSourceSelection'
+import { RI_SCHEDULE_SLATE_SPORTS } from '@/lib/redraft/weekGames'
 import { protectedIds } from '@/lib/pirate/rules'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 
@@ -91,7 +95,9 @@ function pirateRun(input: FullSeasonSimInput) {
   const table = (name: string) => inMemoryPrisma.table(name)
   const logs: WeekLog[] = []
   let kickoff1 = 0
-  const kickoff = (week: number) => new Date(kickoff1 + (week - 1) * 7 * DAY_MS)
+  const { sport } = input
+  const starts = new Map<number, Date>()
+  const kickoff = (week: number) => starts.get(week) ?? new Date(kickoff1 + (week - 1) * 7 * DAY_MS)
 
   const live = (rosterId: string) => table('redraftRosterPlayer').filter((r) => r.rosterId === rosterId && r.droppedAt == null)
   const ownerOf = (rosterId: string) => table('redraftRoster').find((r) => r.id === rosterId)!.ownerId as string
@@ -115,7 +121,30 @@ function pirateRun(input: FullSeasonSimInput) {
   const beforeSeason = async (ctx: SimHookContext) => {
     kickoff1 = Date.now() + 2 * DAY_MS
     const season = table('redraftSeason').find((s) => s.id === ctx.seasonId)!
+    const prefix = scheduleKeyPrefix(sport, ctx.seasonYear)
+    const cached = RI_SCHEDULE_SLATE_SPORTS.includes(sport)
+    if (cached) await p.sportsDataCache.create({ data: { cacheKey: prefix + 'meta', data: {} } })
     for (let week = 1; week <= season.totalWeeks; week++) {
+      if (sport !== 'NFL') {
+        // Seed the same calendar paths used by the scoring and lock engines.
+        const window = resolveDailySportWeekWindow(sport, ctx.seasonYear, week)
+        if (sport !== 'NCAAF' && !window) throw new Error('No scoring window for ' + sport + ' week ' + week)
+        if (window) starts.set(week, new Date(window.start.getTime() + 18 * HOUR_MS))
+        for (const offset of window ? [0, 3] : [0]) {
+          const startTime = new Date(kickoff(week).getTime() + offset * DAY_MS)
+          const day = startTime.toISOString().slice(0, 10)
+          const game = { sport, season: ctx.seasonYear, week, seasonType: 'regular', status: 'scheduled',
+            homeTeam: 'BOS', awayTeam: 'NYK', startTime }
+          if (cached) {
+            await p.sportsDataCache.create({ data: { cacheKey: prefix + day, data: { games: [
+              { ...game, day, startTime: startTime.toISOString(), homeTeamId: '101', awayTeamId: '102' },
+            ] } } })
+          } else {
+            await p.sportsGame.create({ data: { ...game, source: sport === 'NCAAF' ? 'cfbd' : LIVE_SCORE_SOURCES[0], fetchedAt: startTime } })
+          }
+        }
+        continue
+      }
       await p.fantasyScheduleGame.create({
         data: {
           sport: 'NFL', season: String(ctx.seasonYear), week, kickoffTime: kickoff(week), homeTeam: 'SIM', awayTeam: 'SIM2',
@@ -123,7 +152,13 @@ function pirateRun(input: FullSeasonSimInput) {
         },
       })
     }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(kickoff(1).getTime() - DAY_MS)
     await protectAll(ctx, 1)
+    const mine = ctx.rosterIds[0]!
+    const privateView = await readPirateRosterProtections(ctx.leagueId, ownerOf(mine), 1, p)
+    expect(privateView.byRoster).toEqual({ [mine]: protectionsFor(ctx, 1).get(mine) })
+    vi.useRealTimers()
   }
 
   const afterRegularWeek = async (ctx: SimHookContext & { week: number }) => {
@@ -137,7 +172,10 @@ function pirateRun(input: FullSeasonSimInput) {
       const rows = table('redraftMatchup').filter((m) => m.seasonId === ctx.seasonId && m.week === week)
       const byeRow = rows.find((m) => !m.awayRosterId) ?? null
       const protections = protectionsFor(ctx, week)
+      const published = await readPirateRosterProtections(ctx.leagueId, ownerOf(ctx.rosterIds[0]!), week, p)
+      expect(published.byRoster).toEqual(Object.fromEntries(protections))
       await seedPirateClaims(ctx.leagueId, p)
+      expect(await seedPirateClaims(ctx.leagueId, p)).toBe(0)
       const weekClaims = () => table('pirateClaim').filter((c) => c.leagueId === ctx.leagueId && c.week === week).sort((a, b) => String(a.id).localeCompare(String(b.id)))
       const seeded = weekClaims().map((c) => ({ ...c }))
 
@@ -168,7 +206,9 @@ function pirateRun(input: FullSeasonSimInput) {
 
       // The cron, a day later: every window that was left to run has ended.
       vi.setSystemTime(new Date(at.getTime() + 25 * HOUR_MS))
-      await maintainPirateClaims({ leagueId: ctx.leagueId, now: new Date() }, p)
+      const settled = await maintainPirateClaims({ leagueId: ctx.leagueId, now: new Date() }, p)
+      expect(settled.failed).toBe(0)
+      expect(await maintainPirateClaims({ leagueId: ctx.leagueId }, p)).toMatchObject({ transferred: 0, failed: 0 })
 
       logs.push({
         week,
@@ -190,7 +230,8 @@ function pirateRun(input: FullSeasonSimInput) {
     }
   }
 
-  return { logs, beforeSeason, afterRegularWeek }
+  return { logs, beforeSeason, afterRegularWeek,
+    footballKickoff: sport === 'NFL' || sport === 'NCAAF' ? kickoff : undefined }
 }
 
 const PIRATE_SETTINGS = { conceptSetup: { pirate: { protectionLimit: PROTECTION_LIMIT } } }
@@ -206,6 +247,7 @@ function describePirateSeason(label: string, base: Omit<FullSeasonSimInput, 'lea
       logs = run.logs
       sim = await runRedraftFullSeasonSimulation(inMemoryPrisma, {
         ...base, leagueVariant: 'pirate', extraSettings: PIRATE_SETTINGS,
+        footballKickoff: run.footballKickoff,
         beforeSeason: run.beforeSeason, afterRegularWeek: run.afterRegularWeek,
       })
     }, 600_000)
@@ -320,7 +362,7 @@ function describePirateSeason(label: string, base: Omit<FullSeasonSimInput, 'lea
     })
 
     it('lets a one-way steal take a roster over the limit, flags it, and reminds the manager instead of dropping anyone', () => {
-      const max = resolveRedraftRosterConfig('NFL', sim.league.settings).maxRosterSize
+      const max = resolveRedraftRosterConfig(base.sport, sim.league.settings).maxRosterSize
       const oneWay = logs.flatMap((l) => l.settled.filter((c) => c.status === 'transferred' && !c.settledReturnPlayerId).map((c) => ({ log: l, claim: c })))
       expect(oneWay.length).toBeGreaterThan(0)
       for (const { log, claim } of oneWay) {
@@ -349,11 +391,29 @@ function describePirateSeason(label: string, base: Omit<FullSeasonSimInput, 'lea
       }
     })
 
+    it('preserves the original player ownership when rescoring after a trade', () => {
+      const { rescore, trade } = sim.moves
+      for (const id of [trade.proposerSends, trade.receiverSends]) {
+        const owners = (rows: Row[]) => rows.filter(row => row.playerId === id).map(row => row.rosterId).sort()
+        expect(owners(rescore.playerRowsAfter)).toEqual(owners(rescore.playerRowsBefore))
+      }
+    })
+
     it('still plays the playoffs to a champion', () => {
       expect(sim.seasonAtEnd.status).toMatch(/complete/i)
-      expect(sim.finalized).toBeTruthy()
+      expect(sim.finalized.ok).toBe(true)
+      if (!sim.finalized.ok) return
+      const champions = sim.finalized.finalStandings.filter(team => team.champion)
+      expect(champions).toHaveLength(1)
+      expect(champions[0]!.rosterId).toBe(sim.finalized.championRosterId)
+      expect(sim.renewal.ok).toBe(true)
+      if (sim.renewal.ok) expect(sim.renewal.season).toBe(sim.seasonYear + 1)
     })
   })
+}
+
+for (const sport of ['NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'] as const) {
+  describePirateSeason('Pirate League full season — ' + sport + ', 14 teams', { sport, teamCount: 14 })
 }
 
 describePirateSeason('Pirate League full season — NFL, 12 teams, a tied opening week', { sport: 'NFL', teamCount: 12, tieWeeks: [1] })

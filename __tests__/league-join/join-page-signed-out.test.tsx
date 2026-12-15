@@ -9,6 +9,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react'
  */
 
 const m = vi.hoisted(() => ({
+  router: { replace: vi.fn() },
   auth: 'unauthenticated' as 'authenticated' | 'unauthenticated' | 'loading',
   params: new URLSearchParams('code=ABC123'),
 }))
@@ -16,7 +17,7 @@ const m = vi.hoisted(() => ({
 const beacon = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/analytics/client', () => ({ sendProductAnalyticsBeacon: beacon }))
 vi.mock('next-auth/react', () => ({ useSession: () => ({ status: m.auth, data: null }) }))
-vi.mock('next/navigation', () => ({ useSearchParams: () => m.params }))
+vi.mock('next/navigation', () => ({ useSearchParams: () => m.params, useRouter: () => m.router }))
 vi.mock('@/components/league-join/SleeperTeamClaim', () => ({ SleeperTeamClaim: ({ leagueId }: { leagueId: string }) => <div data-testid="claim-card">{leagueId}</div> }))
 vi.mock('@/components/league-join/ClassGateNotice', () => ({
   ClassGateNotice: () => null,

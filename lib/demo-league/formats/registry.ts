@@ -498,9 +498,9 @@ const ENTRIES: Entry[] = [
     id: 'pirate', wizardType: 'pirate', title: 'Pirate', subtitle: 'Win matchups and steal unprotected players', poster: '/images/league-types/pirate-hero.png',
     pitch: 'Win your matchup and steal one unprotected player from the team you beat.',
     rules: [
-      'Before kickoff each week, protect up to 3 players.',
-      'A win earns one claim: take an unprotected player from the team you beat.',
-      'The winner may offer a player back; the loser can accept or counter.',
+      'Choose your protections before the first game. The commissioner sets the limit from two to five players.',
+      'A win earns one claim on an unprotected player. Rank targets in advance or pick after the win, depending on league settings.',
+      'Offer a player back if you like. The other manager can accept or counter.',
       'No claims on ties, and none in the playoffs unless the commissioner turns them on.',
     ],
     build: () => {

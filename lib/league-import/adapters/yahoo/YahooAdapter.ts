@@ -87,7 +87,7 @@ export const YahooAdapter: ILeagueImportAdapter<YahooImportPayload> = {
       owner_name: team.managerName || team.teamName,
       team_name: team.teamName,
       is_commissioner: commissionerTeams.has(team.teamKey),
-      avatar_url: team.logoUrl,
+      avatar_url: team.managerAvatarUrl || team.logoUrl,
       wins: team.wins,
       losses: team.losses,
       ties: team.ties,

@@ -3,6 +3,7 @@
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
 import { MemberStatusCard } from '@/components/league-home/MemberStatusCard'
+import { ConnectedPirateSeason } from '@/components/pirate/ConnectedPirateSeason'
 import { LeagueInvitePanel } from '@/components/core-app/LeagueInvitePanel'
 import Link from 'next/link'
 import { LeagueDisplayPreferences, LeagueSection, CustomizeLeagueLink } from '@/components/league/LeagueDisplayPreferences'
@@ -264,6 +265,7 @@ export type LeagueHomeProps = {
    * platform named the same way, and saying it twice is noise.
    */
   coverageSlot?: React.ReactNode
+  pirateSlot?: React.ReactNode
   /**
    * The rail's row for THIS league (lib/core-app/railMatchups.ts) — the same standing the left rail draws.
    * The guide's headline reads it so an elimination league says "6th of 7 alive · 12.4 over the cut" on
@@ -577,6 +579,7 @@ export function LeagueHome({
   identityInShell = false,
   hiddenSections = [],
   coverageSlot,
+  pirateSlot,
   lineups = null,
   tradeDeadline = null,
   rail = null,
@@ -679,6 +682,7 @@ export function LeagueHome({
   /** The redraft deck's playoff race lists every team: Home then carries no second standings table. */
   const raceShown = Boolean(data.redraft?.playoffRace)
   const weekLine = betweenSeasons ? null : overviewWeekLine(head)
+  const mirror = !betweenSeasons && !elimination ? data.pirateMirror : null
   const winPct = pWin != null ? Math.round(Math.max(0, Math.min(1, pWin)) * 100) : null
   const chips: Array<{ key: string; label: string; href: string }> = []
   // The win chance is said once, on the week's Matchup cell below — not again as a chip here.
@@ -857,16 +861,17 @@ export function LeagueHome({
         {!identityInShell && <LeagueFormatFaqLink href={league.formatFaqHref} league={{ leagueType: league.format, leagueVariant: league.variant }} />}
         {toolsAtFoot ? null : <div className="af-lh-headside">{headActions}</div>}
       </header>
-      <section className="af-lho-head" data-testid="league-overview-guide" data-format={elimination ? 'elimination' : 'h2h'}>
+      {mirror ? <ConnectedPirateSeason leagueId={league.id} data={mirror} /> : null}
+      {!mirror || chips.length > 0 ? <section className="af-lho-head" data-testid="league-overview-guide" data-format={elimination ? 'elimination' : 'h2h'}>
         {/* No "League overview" label in the shell (2026-11-23, "crowded"): the Home tab already says where you are. */}
-        {identityInShell ? null : <span className="af-label">{g.eyebrow}</span>}
-        <p className="af-display af-lho-title">{headline}</p>
+        {identityInShell || mirror ? null : <span className="af-label">{g.eyebrow}</span>}
+        {!mirror && <p className="af-display af-lho-title">{headline}</p>}
         {/*
           2026-11-14: the intro ("This league at a glance … Official moves are made on Sleeper") and the
           "Why it matters" paragraph are gone. Where official moves happen is said once, by the banner
           above every league tab; what this week is, is said here.
         */}
-        {weekLine ? (
+        {!mirror && weekLine ? (
           <Link
             className="af-lho-week"
             data-testid="league-overview-week"
@@ -885,7 +890,8 @@ export function LeagueHome({
             ))}
           </div>
         ) : null}
-      </section>
+      </section> : null}
+      {!mirror && pirateSlot}
       {/* When the draft is and what you owe — renders nothing when neither applies (components/league-home). */}
       <MemberStatusCard leagueId={league.id} />
 
@@ -949,7 +955,9 @@ export function LeagueHome({
         </div>
       </section></LeagueSection>}
 
-      {elimination || betweenSeasons ? null : scoreboardSection}
+      {elimination || betweenSeasons ? null : mirror ? (
+        <details><summary className="af-label">Week {mirror.week} projections and scoring details</summary>{scoreboardSection}</details>
+      ) : scoreboardSection}
 
       {/* ── Main / side ─────────────────────────────────────────────── */}
       <div className="af-lh-grid">

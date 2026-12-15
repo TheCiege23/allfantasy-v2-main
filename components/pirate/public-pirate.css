@@ -1,0 +1,19 @@
+.pirate-public { scroll-margin-top:88px; min-width:0; }
+.pirate-public h2 { font-size:clamp(19px,3vw,23px); font-weight:750; line-height:1.25; letter-spacing:-.025em; }
+.pirate-public > p { font-size:14px; line-height:1.55; max-width:72ch; margin:7px 0 16px; }
+.pirate-public .ps { --ps-quiet:var(--muted,#b9c8dd); --ps-rule:var(--border,#334155); --ps-accent:var(--accent-cyan,#6de2da); }
+.pirate-public .ps-horizon { padding-bottom:1px; }
+.pirate-public .pirate-play { padding:2px 16px 14px; background:#0a1726; color:#e5f1fc; }
+.pirate-play, .pirate-play .af-pirate-actions { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; margin:0; }
+.pirate-play .af-pirate-actions { width:100%; }
+.pirate-public .pirate-play button { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:46px; border-radius:24px; padding:8px 20px; font-size:14px; font-weight:750; border:1px solid #657790; background:#102239; color:#f7faff; }
+.pirate-public .pirate-play button:first-of-type { background:#ffcf75; color:#231609; border-color:#ffcf75; }
+.pirate-public .pirate-play button svg:first-child { color:inherit; }
+.pirate-public .pirate-play button svg:last-child { display:none; }
+.pirate-public .pirate-play button:hover { filter:brightness(1.1); }
+.pirate-public .pirate-play button:focus-visible { outline:2px solid #fff; outline-offset:3px; }
+.pirate-play > span { text-align:center; font-size:14px; }
+@container (max-width:470px) {
+  .pirate-public .pirate-play { padding-inline:10px; }
+  .pirate-public .pirate-play button { flex:1 1 auto; font-size:13px; padding-inline:10px; gap:5px; }
+}

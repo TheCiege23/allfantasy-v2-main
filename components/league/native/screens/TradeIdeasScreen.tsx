@@ -1,6 +1,11 @@
 'use client'
 
-import type { UserLeague } from '@/app/dashboard/types'
+import { useState } from 'react'
+import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModal'
+import { PirateTradeBlock } from '@/components/pirate/PirateTradeBlock'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { isPirateLeague } from '@/lib/pirate/rules'
+import type { LeagueTeamSlot, UserLeague } from '@/app/dashboard/types'
 import { TradeFinder } from '@/components/decide/TradeFinder'
 import { noScheduleYet } from '@/lib/league/scheduleState'
 import { ScreenHead } from './NativeScreenParts'
@@ -12,8 +17,13 @@ import { ScreenHead } from './NativeScreenParts'
  * likely to accept, each with its reasons. The old page (`decide`, DecideHome) mixed league KPIs, pulse, matchup
  * and waiver panels into the Trade tab. It still opens by its id, and is still an imported league's overview.
  */
-export function TradeIdeasScreen({ league, onOpenTab }: { league: UserLeague; onOpenTab: (tabId: string) => void }) {
+type Props = { league: UserLeague; teams?: LeagueTeamSlot[]; onOpenTab: (tabId: string) => void }
+
+export function TradeIdeasScreen({ league, teams, onOpenTab }: Props) {
   const predraft = noScheduleYet(league)
+  if (!predraft && isNativePlatform(league.platform) && isPirateLeague(league)) {
+    return <PirateIdeas key={league.id} league={league} teams={teams} onOpenTab={onOpenTab} />
+  }
   return (
     <div className="nls" data-testid="trade-ideas-screen">
       <ScreenHead eyebrow="Trades" title="Trade ideas" />
@@ -28,6 +38,28 @@ export function TradeIdeasScreen({ league, onOpenTab }: { league: UserLeague; on
       ) : (
         <TradeFinder leagueId={league.id} onOpenTab={onOpenTab} />
       )}
+    </div>
+  )
+}
+
+// The general finder is Sleeper-only. Hosted leagues can use actual listings.
+function PirateIdeas({ league, teams = [], onOpenTab }: Props) {
+  const [target, setTarget] = useState<{ playerId: string; rosterId: string | null } | null>(null)
+  return (
+    <div className="nls" data-testid="trade-ideas-screen">
+      <ScreenHead eyebrow="Trades" title="Trade ideas">
+        <button className="nls-btn" type="button" onClick={() => onOpenTab('trades')}>Trade center</button>
+      </ScreenHead>
+      <p className="nls-muted" data-testid="trade-ideas-what">
+        See players other managers listed. Requests for positions on your roster appear first.
+        The trade builder checks which players you can offer this week.
+      </p>
+      <PirateTradeBlock ideas leagueId={league.id} sport={league.sport}
+        onPropose={(playerId, rosterId) => setTarget({ playerId, rosterId })} />
+      {target && <ProposeTradeModal open leagueId={league.id} teams={teams} platform={league.platform}
+        sport={league.sport} leagueSettings={league.settings} initialGetPlayerId={target.playerId}
+        initialPartnerRosterId={target.rosterId} onClose={() => setTarget(null)}
+        onSubmitted={() => { setTarget(null); onOpenTab('trades') }} />}
     </div>
   )
 }

@@ -10,7 +10,8 @@ import './pirate-trades.css'
 const endpoint = '/api/redraft/trades/trade-block'
 type Listing = PirateTradeBlockPanel['items'][number]
 
-export function PirateTradeBlock({ leagueId, sport, onPropose }: {
+export function PirateTradeBlock({ leagueId, sport, onPropose, ideas = false }: {
+  ideas?: boolean
   leagueId: string
   sport: string
   onPropose: (playerId: string, rosterId: string | null) => void
@@ -99,12 +100,19 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
     }
   }
 
-  const shown = panel?.items.filter(item => (!mine || item.mine) && (!eligibleOnly || !item.tradeHold)) ?? []
+  // Matching a position is a starting point. The builder checks which players can move.
+  const positionsOnRoster = new Set(panel?.myPlayers.map(player => player.position).filter(Boolean))
+  const matches = (item: Listing) => item.positions.some(position => positionsOnRoster.has(position))
+  const shown = ideas
+    ? (panel?.items ?? []).filter(item => !item.mine && !item.tradeHold)
+        .sort((a, b) => Number(matches(b)) - Number(matches(a)))
+    : panel?.items.filter(item => (!mine || item.mine) && (!eligibleOnly || !item.tradeHold)) ?? []
+  const title = ideas ? 'Available from other teams' : 'On the Block'
   return (
-    <aside className="nls-trades-block pirate-trade-block" aria-label="On the Block">
+    <aside className="nls-trades-block pirate-trade-block" aria-label={title}>
       <div className="pirate-block-heading">
-        <h3 className="nls-trades-title">On the Block</h3>
-        {panel?.myPlayers.length && !editing ? <button type="button" onClick={() => edit()}>Post a listing</button> : null}
+        <h3 className="nls-trades-title">{title}</h3>
+        {!ideas && panel?.myPlayers.length && !editing ? <button type="button" onClick={() => edit()}>Post a listing</button> : null}
       </div>
       {error ? <p className="nls-muted" role="alert">{error}</p> : null}
       {editing && panel ? (
@@ -133,10 +141,10 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
       ) : null}
       {panel ? (
         <>
-          <div className="pirate-block-actions">
+          {!ideas && <div className="pirate-block-actions">
             <label><input type="checkbox" checked={mine} onChange={event => setMine(event.target.checked)} /> My listings</label>
             <label><input type="checkbox" checked={eligibleOnly} onChange={event => setEligibleOnly(event.target.checked)} /> Eligible only</label>
-          </div>
+          </div>}
           {shown.length ? (
             <ul className="pirate-block-list">
               {shown.map(item => (
@@ -150,6 +158,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
                     </div>
                   </div>
                   <p><strong>Looking for</strong> {[...item.positions, ...(item.wantsFaab ? ['FAAB'] : [])].join(', ') || 'Open to offers'}</p>
+                  {ideas && matches(item) && <p className="pirate-fit">On your roster · {item.positions.filter(position => positionsOnRoster.has(position)).join(', ')}</p>}
                   {item.note ? <p className="pirate-block-note">{item.note}</p> : null}
                   {item.tradeHold ? <p className="nls-muted">{item.tradeHold}</p> : null}
                   <div className="pirate-block-actions">
@@ -161,7 +170,7 @@ export function PirateTradeBlock({ leagueId, sport, onPropose }: {
                 </li>
               ))}
             </ul>
-          ) : <p className="nls-muted">{panel.items.length ? 'No listings match these filters.' : 'Nobody has listed a player yet.'}</p>}
+          ) : <p className="nls-muted">{ideas ? 'No other team has an available listing right now. Check the trade center for offers.' : panel.items.length ? 'No listings match these filters.' : 'Nobody has listed a player yet.'}</p>}
         </>
       ) : !error ? <p className="nls-muted" role="status">Loading listings…</p> : null}
     </aside>

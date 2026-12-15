@@ -11,6 +11,9 @@ export function gameAlertDeadline(type: string | undefined, createdAt: Date, exp
 }
 
 /** Zero means deliver now or discard; never replay game updates when a device reconnects. */
-export function pushRetentionSeconds(type: string | undefined): number {
-  return isLiveGameAlert(type) ? 0 : 86400
+export function pushRetentionSeconds(type: string | undefined, expiresAt?: string, now = Date.now()): number {
+  if (isLiveGameAlert(type)) return 0
+  // Do not let a provider replay a queued reminder after its decision window closed.
+  const deadline = expiresAt ? Date.parse(expiresAt) : NaN
+  return Number.isFinite(deadline) ? Math.max(0, Math.min(86400, Math.floor((deadline - now) / 1000))) : 86400
 }

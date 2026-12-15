@@ -90,8 +90,10 @@ describe('LeagueHome redraft deck', () => {
     expect(phone).toMatch(/\.af-lh-rd-recap-grid\{grid-template-columns:minmax\(0,1fr\)/)
     expect(phone).toMatch(/\.af-lh-rd-recap-grid dd\{display:contents\}/)
     const og = strip('components/core-app/af-league-overview-guide.css')
-    const narrow = og.slice(og.indexOf('@media (max-width: 800px)'))
-    expect(narrow.slice(0, narrow.indexOf('}\n}'))).not.toContain('grid-template-columns: minmax(0, 1fr)')
+    const narrow = og.slice(og.indexOf('@media (max-width: 800px)')).replace(/\r\n/g, '\n')
+    const end = narrow.indexOf('\n}')
+    expect(end).toBeGreaterThan(0)
+    expect(narrow.slice(0, end)).not.toContain('grid-template-columns: minmax(0, 1fr)')
   })
 
   it('puts the page tools at the foot of a redraft Home in the shell, and names the platform properly', () => {

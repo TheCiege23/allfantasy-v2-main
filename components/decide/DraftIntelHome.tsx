@@ -19,6 +19,9 @@ import type {
 } from '@/lib/draft-intel/sleeperDraftIntelService'
 import { sleeperPlayerHeadshot } from '@/lib/sports-data/headshots'
 import { rdDeckAttrs, useRedraftDeck } from '@/components/decide/redraftDeck'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { isPirateLeague } from '@/lib/pirate/rules'
+import { leagueSectionHref } from '@/lib/league/nativeLeagueNavigation'
 import './broadcast-deck.css'
 
 type ListResponse =
@@ -177,6 +180,7 @@ export function DraftIntelHome({
 
   const rd = useRedraftDeck(league)
   const drafts = list && list.linked ? list.drafts ?? [] : []
+  const hostedPirate = league && isNativePlatform(league.platform) && isPirateLeague(league)
   const activeRuns = useMemo(() => (intel ? intel.runs.filter((r) => r.active) : []), [intel])
 
   // ── Asset enrichment: TheSportsDB headshot fallbacks + injury flags ──
@@ -252,6 +256,7 @@ export function DraftIntelHome({
         <span className="bdx-sub">
           {intel?.draft.status === 'drafting'
             ? `polling every ${POLL_MS / 1000}s${agoText ? ` · updated ${agoText}` : ''}`
+            : hostedPirate && !drafts.length ? 'Pirate League'
             : rd
               ? 'for drafts held in Sleeper rooms'
               : 'structural read from the live Sleeper feed'}
@@ -274,6 +279,15 @@ export function DraftIntelHome({
           <div className="bdx-skel" />
           <div className="bdx-skel" style={{ marginTop: 12 }} />
         </>
+      ) : hostedPirate && league && drafts.length === 0 ? (
+        <section className="pirate-draft-links" data-testid="pirate-intel-home">
+          <h3>Follow your draft on AllFantasy</h3>
+          <p>Review the board and picks in your league’s draft room. Open War Room to plan your next move.</p>
+          <div>
+            <a href={`/league/${encodeURIComponent(league.id)}/draft`}>Draft room</a>
+            <a href={leagueSectionHref(league, 'war_room')}>War Room</a>
+          </div>
+        </section>
       ) : rd && drafts.length === 0 ? (
         /* Redraft: an AllFantasy league drafts in its own room, which this Sleeper cockpit cannot
            read — so it points at the room instead of asking for a Sleeper link it does not need. */

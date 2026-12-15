@@ -282,7 +282,7 @@ async function undoInTransaction(tx: Tx, args: { leagueId: string; userId: strin
   for (const f of s.history.seasonStandingFacts) await tx.seasonStandingFact.updateMany({ where: { standingId: f.id }, data: { teamId: f.teamId } })
   for (const f of s.history.rosterSnapshots) await tx.rosterSnapshot.updateMany({ where: { snapshotId: f.id }, data: { teamId: f.teamId } })
   for (const f of s.history.seasonResults) await tx.seasonResult.updateMany({ where: { id: f.id }, data: { rosterId: f.rosterId } })
-  for (const f of s.history.leagueSeasons) await tx.leagueSeason.updateMany({ where: { id: f.id }, data: { teamRecords: json(f.teamRecords) } })
+  for (const f of s.history.leagueSeasons) await tx.leagueSeason.updateMany({ where: { id: f.id }, data: { teamRecords: json(f.teamRecords), ...(f.championTeamId !== undefined ? { championTeamId: f.championTeamId } : {}) } })
   for (const e of s.entrySlotsBefore) {
     await tx.leagueEntrySlot.updateMany({ where: { id: e.id }, data: { rosterId: e.rosterId, status: e.status as never } })
   }
@@ -329,6 +329,7 @@ async function undoInTransaction(tx: Tx, args: { leagueId: string; userId: strin
       syncStatus: s.league.syncStatus,
       settings: json(s.league.settings),
       ...(s.league.columns ? {
+        ...(s.league.columns.leagueVariant !== undefined ? { leagueVariant: s.league.columns.leagueVariant } : {}),
         playoffTeams: s.league.columns.playoffTeams, playoffStartWeek: s.league.columns.playoffStartWeek,
         ...(s.league.columns.irSlots !== undefined ? { irSlots: s.league.columns.irSlots } : {}),
         ...(s.league.columns.taxiSlots !== undefined ? { taxiSlots: s.league.columns.taxiSlots } : {}),

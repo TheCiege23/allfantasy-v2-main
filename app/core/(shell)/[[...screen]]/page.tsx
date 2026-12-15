@@ -5085,6 +5085,9 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         {segment === 'schedule' ? <LeagueSchedule data={leagueHome} gamesLeft={scheduleGamesLeft} /> : segment === 'moves' ? <LeagueMoves data={leagueHome} /> :         <LeagueHome
           hiddenSections={hiddenLeagueSections}
           data={leagueHome}
+          pirateSlot={tradeLeagueRow && tradeLeagueRow.id === leagueHome.league.id && hasPirateSurface(tradeLeagueRow)
+            ? <PirateActionLauncher home leagueId={leagueHome.league.id} primary="protections" live={isNativePlatform(tradeLeagueRow.platform)} />
+            : undefined}
           identityInShell={leagueHeaderShown}
           tradeDeadline={homeTradeDeadline}
           lineups={afGate(homeLineups)}

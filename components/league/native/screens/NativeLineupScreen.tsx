@@ -925,12 +925,11 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 {kind !== 'starter' && p?.position && !rdPill ? <span className="nls-player-pos"> {p.position}</span> : null}
                 <RankTag p={p} />
                 <InjuryFlag status={p?.injuryStatus} />
-                {protections?.playerIds.has(id) ? <PirateProtectedBadge week={protections.week} /> : null}
                 {irReturn ? <span className="nls-ir-return-tag">IR ineligible</span> : null}
                 {isGoalie(p) ? <GoalieStartChip entry={goalieStart(p?.name)} /> : null}
                 {dayBadge(id)}
               </strong>
-              {/* On the second line, so a long name truncating on a phone never hides them. */}
+              {protections?.playerIds.has(id) ? <PirateProtectedBadge week={protections.week} /> : null}
               {showGame || isPicked ? <small>{kind === 'taxi' && dynasty && id ? renderTaxiBadges(id) : null}{isPicked ? 'Selected · tap where he goes' : gameLineNode(p, showMedia) || (id ? '—' : 'Open slot')}</small> : null}
               {tournament && !isPicked && p?.fantasyPointsPerGame != null && (
                 <small title="Fantasy points per game">{fmt1(p.fantasyPointsPerGame)} avg</small>

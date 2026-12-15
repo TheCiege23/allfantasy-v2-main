@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { readSavedRosterLayout } from '@/lib/redraft-core-contract/savedRosterLayout'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { getWeekBoard } from '@/lib/core-app/weekBoard'
@@ -16,6 +17,15 @@ import { isPirateLeague } from '@/lib/pirate/rules'
 import { liveLeagueMatchups } from '@/lib/sleeper/liveLeagueFeed'
 
 type Candidate = ImpactPlayer & { name: string }
+// Hosted Pirate leagues can keep the lineup in the saved redraft layout only.
+// Keep an unknown layout unknown so advice never assumes default starter slots.
+export function pirateAdviceSlots(slots: string[] | null | undefined, settings: unknown) {
+  if (slots?.length) return slots
+  return readSavedRosterLayout('NFL', settings)?.starterOrder.map(slot =>
+    slot === 'FLX' ? 'FLEX' : slot === 'SF' ? 'SUPERFLEX' : slot,
+  )
+}
+
 export function rankPostWinAdds(own: readonly ImpactPlayer[], candidates: readonly Candidate[], slots: readonly string[]) {
   const base = fillLineup(own, slots)
   if (base.unknownSlots.length || base.assignments.length === 0) return []
@@ -142,9 +152,16 @@ export async function buildPostWinPickupAnswer(leagueId: string, userId: string,
   if (league.sport !== 'NFL') return [outcome, tr('I need league-scored projections for next period to compare the eligible players.', 'Necesito proyecciones con la puntuación de tu liga para comparar a los jugadores elegibles.'), externalRules].filter(Boolean).join('\n\n')
   const world = await resolveCanonicalWorld(leagueId)
   const own = world ? viewerRosterOf(world, userId) : null
-  const ownSlots = world?.league.rosterSettings.starterSlots
+  const storedSlots = world?.league.rosterSettings.starterSlots
+  const ownSlots = pirate ? pirateAdviceSlots(storedSlots, league.settings) : storedSlots
+  // The Pirate matchup points at RedraftRoster. The decision engine indexes Roster.
+  const linkedRoster = pirate
+    ? await prisma.roster.findFirst({ where: { leagueId, redraftRosterId: opponentId }, select: { id: true } })
+    : null
   const foeTeams = world?.teams.filter(t => t.teamId === opponentId || t.source.sourceTeamId === opponentId) ?? []
-  const foeRosters = world?.rosters.filter(r => r.rosterId === opponentId || r.teamId && foeTeams.some(t => t.teamId === r.teamId)) ?? []
+  const foeRosters = world?.rosters.filter(r => linkedRoster
+    ? r.rosterId === linkedRoster.id
+    : r.rosterId === opponentId || r.teamId && foeTeams.some(t => t.teamId === r.teamId)) ?? []
   const distinctRosters = new Map(foeRosters.map(r => [JSON.stringify([...r.playerIds].sort()), r]))
   const foe = distinctRosters.size === 1 ? distinctRosters.values().next().value : undefined
   if (!world || !own || !foe || !ownSlots?.length || own.rosterId === foe.rosterId) return [outcome, tr(

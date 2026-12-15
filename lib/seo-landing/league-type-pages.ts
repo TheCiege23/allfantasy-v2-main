@@ -310,16 +310,28 @@ export const LEAGUE_TYPE_PAGES: LeagueTypePage[] = [
     wizardType: 'pirate',
     name: 'Pirate',
     h1: 'Pirate Fantasy Leagues',
-    title: 'Pirate Fantasy League – Win and Steal a Player | AllFantasy',
+    title: 'Pirate Fantasy League Demo & Rules | AllFantasy',
     description:
-      'Start a free Pirate league. Protect a few players before kickoff, then win your matchup to steal an unprotected player from the team you beat.',
+      'Play a free Pirate fantasy football demo. Protect your stars, win a matchup and steal a player. Explore scores and standings without signing in.',
     intro:
-      'A Pirate league is a head-to-head league where winning pays twice: you get the win, and you get to take one unprotected player from the team you beat.',
-    forWho: 'For leagues that want every matchup to have something more than a win on the line.',
+      'Win your weekly matchup and you can steal one unprotected player from the team you beat.',
+    forWho: 'Protect your stars before kickoff. After a win, take a player outright or offer one of yours in return.',
     faqs: [
       {
-        q: 'Can I get a stolen player back?',
-        a: 'The winner can offer a player back, and the losing manager can accept or counter.',
+        q: 'How many players can I protect in a Pirate fantasy league?',
+        a: 'The commissioner sets a limit of two to five players. You can protect starters, bench players and players on injured reserve. The demo gives you three protections.',
+      },
+      {
+        q: 'When do I choose a player to steal?',
+        a: 'The commissioner can let winners pick after a matchup or require everyone to rank targets before it starts. With advance rankings, your highest eligible target becomes your claim if you win.',
+      },
+      {
+        q: 'Do commissioners have to move players manually?',
+        a: 'AllFantasy transfers the player when the claim settles. The winner can also offer a player in return. The other manager can accept the offer or propose a different player.',
+      },
+      {
+        q: 'Will trying the demo change my Sleeper league?',
+        a: 'No. The demo uses sample rosters and scores. Your picks only affect the example on this page.',
       },
     ],
     related: ['zombie', 'guillotine', 'survivor'],
@@ -404,7 +416,9 @@ export function getLeagueTypeFaqs(page: LeagueTypePage): Array<{ q: string; a: s
     },
     {
       q: 'Can I see one before I start?',
-      a: 'Yes. The sample league shows a full example season with made-up teams, so you can see how it plays before you invite anyone.',
+      a: page.slug === 'pirate'
+        ? 'Yes. Try protections and steals on this page without an account. You can also browse six weeks of example matchups, starters and standings.'
+        : 'Yes. The sample league shows a full example season with made-up teams, so you can see how it plays before you invite anyone.',
     },
   ]
 }

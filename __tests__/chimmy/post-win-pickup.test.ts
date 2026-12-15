@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import { isPostWinPickupQuestion, postWinPickupRequest, postWinPickupSourceWeek } from '@/lib/chimmy/postWinPickupIntent'
 import { portfolioRequest } from '@/lib/chimmy/portfolio/scope'
-import { importedPostWinPair, importedPostWinSourceWeek, rankPostWinAdds } from '@/lib/chimmy/postWinPickupAdvice'
+import { importedPostWinPair, importedPostWinSourceWeek, pirateAdviceSlots, rankPostWinAdds } from '@/lib/chimmy/postWinPickupAdvice'
 
 vi.mock('server-only', () => ({}))
 
 describe('post-win pickups', () => {
+  it('uses the saved NFL Pirate lineup when the legacy starters field is empty', () => {
+    const settings = { starter_slots: { QB: 1, WR: 2, FLEX: 1, SF: 1, BN: 3, IR: 1 } }
+    expect(pirateAdviceSlots(null, settings)).toEqual(['QB', 'WR', 'WR', 'FLEX', 'SUPERFLEX'])
+    expect(pirateAdviceSlots(['RB'], settings)).toEqual(['RB'])
+    expect(pirateAdviceSlots([], {})).toBeUndefined()
+  })
+
   it('checks the matchup before the roster comparison', () => {
     const question = 'I won my competition this week, looking at my team and who I beat, who should I take for a better chance next week?'
     expect(isPostWinPickupQuestion(question)).toBe(true)

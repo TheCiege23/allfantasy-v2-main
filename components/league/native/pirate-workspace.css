@@ -1,0 +1,428 @@
+/* Shared Pirate shell. Keep the league palette, sport-specific colors, and status tones. */
+.nl-workspace[data-pirate=true] {
+  --sea-gold: #ffd18a;
+  --sea-rule: color-mix(in srgb, var(--text) 13%, transparent);
+  --sea-wash: color-mix(in srgb, var(--sea-gold) 8%, transparent);
+  --sea-ship: url('/league-art/pirate-hero.webp');
+}
+html[data-mode=light] .nl-workspace[data-pirate=true] { --sea-gold: #825000; }
+.nl-workspace[data-pirate=true] .nl-content {
+  background: radial-gradient(ellipse at 15% 0, var(--sea-wash), transparent 540px);
+  padding-top: 0;
+}
+.nl-workspace[data-pirate=true] .nl-league-heading {
+  background: none;
+  padding: 16px 0;
+  margin: 0;
+  gap: 12px;
+  border: 0;
+  border-bottom: 1px solid var(--sea-rule);
+  border-radius: 0;
+}
+.nl-workspace[data-pirate=true] .nl-heading-avatar {
+  width: 52px;
+  height: 52px;
+  font-size: 18px;
+  border-radius: 50%;
+  border-color: var(--sea-gold);
+  background: var(--sea-wash);
+  color: var(--sea-gold);
+  overflow: hidden;
+}
+.nl-workspace[data-pirate=true] .nl-badges { align-items: center; }
+.nl-pirate-season {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--sea-gold);
+}
+.nl-workspace[data-pirate=true] .nl-heading-name h1 {
+  font-size: clamp(18px, 2vw, 24px);
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+.nl-workspace[data-pirate=true] .nl-heading-name > p { color: var(--text2); font-size: 12px; }
+.nl-workspace[data-pirate=true] .nl-heading-name { flex-basis: min(280px, 60%); }
+.nl-workspace[data-pirate=true] .nl-sport-week { display: none; }
+.nl-workspace[data-pirate=true] .nl-topbar .nl-search { flex: none; white-space: nowrap; }
+@media (min-width: 768px) and (max-width: 1023px) {
+  .nl-workspace[data-pirate=true] .nl-pc-tabs .nl-nav-group button { font-size: 13px; padding-inline: 8px; }
+}
+.nl-workspace[data-pirate=true] .nl-pc-tabs .nl-nav-group [data-nav-tab=pirate] svg { display: block; color: var(--sea-gold); }
+.nl-workspace[data-pirate=true] .nl-pc-tabs .nl-nav-group button[aria-current=page],
+.nl-workspace[data-pirate=true] .nl-subtabs button[aria-current=page] {
+  color: var(--sea-gold);
+  border-bottom-color: currentColor;
+}
+.nl-workspace[data-pirate=true] .nl-subtabs {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--sea-rule);
+  gap: clamp(10px, 2vw, 24px);
+}
+.nl-workspace[data-pirate=true] .nl-subtabs button {
+  min-height: 46px;
+  background: transparent;
+  padding: 0 3px;
+  font-size: 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+}
+.nl-workspace[data-pirate=true] .nl-subtabs button[aria-current=page] { border-bottom-color: currentColor; }
+.nl-workspace[data-pirate=true] .nl-subtabs button:hover { color: var(--text); }
+.nl-workspace[data-pirate=true] :is(.nl-pc-tabs,.nl-subtabs,.nl-bottom-nav,.af-pirate-actions) button:focus-visible,
+.nl-pirate-deck-link:focus-visible { outline: 2px solid var(--sea-gold); outline-offset: -3px; }
+.nl-workspace[data-pirate=true] .nl-tab-content { padding-top: 16px; min-width: 0; }
+.nl-workspace[data-pirate=true] .nl-bottom-nav button[aria-current=page],
+.nl-workspace[data-pirate=true] .nl-pirate-deck-link { color: var(--sea-gold); }
+.nl-workspace[data-pirate=true] .nl-pirate-deck-link {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.nl-pirate-deck-link[aria-current=page] { background: var(--sea-wash); border-radius: 12px; }
+
+/* Only the inline weekly controls, never the home hero or a practice dialog. */
+.nl-workspace[data-pirate=true] .nl-tab-content > div:has(> .af-pirate-actions[data-weekly]) { padding: 0; }
+.nl-workspace[data-pirate=true] .af-pirate-actions[data-weekly] {
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--sea-rule);
+  margin: 0 0 16px;
+}
+.nl-workspace[data-pirate=true] .pr-week-due {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-inline-end: auto;
+  font-weight: 750;
+  font-size: 14px;
+}
+.nl-workspace[data-pirate=true] .pr-week-due time { color: var(--text2); font-size: 13px; font-weight: 500; }
+.nl-workspace[data-pirate=true] .af-pirate-actions[data-weekly] button {
+  border-radius: 24px;
+  min-height: 44px;
+  background: transparent;
+  font-size: 14px;
+  justify-content: center;
+  padding: 8px 16px;
+}
+.nl-workspace[data-pirate=true] .af-pirate-actions[data-weekly] button[data-due] {
+  background: #ffcf75;
+  border-color: #ffcf75;
+  color: #241707;
+}
+.nl-workspace[data-pirate=true] .af-pirate-actions[data-weekly] button[data-due]:focus-visible { outline-color: #241707; }
+.nl-workspace[data-pirate=true] .af-pirate-actions[data-weekly] button:not([data-due]):hover { background: var(--sea-wash); }
+.nl-workspace[data-pirate=true] .af-pirate-actions[data-weekly] svg:first-child { color: inherit; }
+.nl-workspace[data-pirate=true] .af-pirate-actions[data-weekly] svg:last-child { display: none; }
+
+/* Deck stats and weekly player lists share a baseline instead of separate tiles. */
+.nl-workspace[data-pirate=true] .pr-pirate-deck { max-width: none; }
+.nl-workspace[data-pirate=true] [data-testid=pirate-stats] {
+  margin-top: 0;
+  gap: 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--sea-rule);
+}
+.nl-workspace[data-pirate=true] [data-testid=pirate-stats] > .pr-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding-block: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nl-workspace[data-pirate=true] [data-testid=pirate-stats] > .pr-card + .pr-card { border-inline-start: 1px solid var(--sea-rule); }
+.nl-workspace[data-pirate=true] .pr-pirate-deck > section.pr-card { border-radius: 0; background: transparent; border-width: 1px 0 0; padding-inline: 0; }
+.nl-workspace[data-pirate=true] .nls { gap: 16px; min-width: 0; }
+.nl-workspace[data-pirate=true] .nls-head { gap: 12px; align-items: center; }
+.nl-workspace[data-pirate=true] .nls-title { font-size: clamp(21px, 2.4vw, 28px); letter-spacing: -.025em; }
+.nl-workspace[data-pirate=true] .nls-eyebrow { color: var(--sea-gold); font-size: 12px; font-weight: 700; line-height: 1.4; letter-spacing: .04em; }
+.nl-workspace[data-pirate=true] .nls-head-actions { max-width: 100%; min-width: 0; }
+.nl-workspace[data-pirate=true] :is(.nls-seg button, .nls-btn, .rdt-tile, .nls-players-search input) { min-height: 44px; }
+.nl-workspace[data-pirate=true] .nls-seg { padding: 0; border: none; border-radius: 0; background: transparent; max-width: 100%; overflow-x: auto; }
+.nl-workspace[data-pirate=true] .nls-seg button { padding-inline: 12px; flex-shrink: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+.nl-workspace[data-pirate=true] .nls-seg button:is([aria-pressed=true],[aria-selected=true]) { color: var(--sea-gold); border-color: currentColor; background: var(--sea-wash); }
+.nl-workspace[data-pirate=true] .nls-card.nls-card-flush:not(:has(> .nls-score)) {
+  background: transparent;
+  border: 0;
+  border-block: 1px solid var(--sea-rule);
+  border-radius: 0;
+  box-shadow: none;
+}
+.nl-workspace[data-pirate=true] .nls-card-head { padding-block: 13px; background: var(--sea-wash); color: var(--text); }
+.nl-workspace[data-pirate=true] :is(.nls-lrow,.nls-mrow,.nls-prow,.nls-lp-row) { min-height: 56px; font-variant-numeric: tabular-nums; }
+.nl-workspace[data-pirate=true] :is(.nls-lrow,.nls-mrow,.nls-prow,.nls-lp-row):focus-within { background-color: var(--sea-wash); }
+.nl-workspace[data-pirate=true] .af-pirate-protected { color: var(--sea-gold); font-weight: 750; gap: 4px; }
+.nl-workspace[data-pirate=true] .nls-players-claims { padding-block: 0; min-width: 0; }
+.nl-workspace[data-pirate=true] .nls-players-claims .nls-claim { padding-block: 12px; border-radius: 0; border-width: 0 0 1px; }
+.nl-workspace[data-pirate=true] .nls-players-pos { gap: 8px; }
+/* Keep the claim action visible at tablet widths. A narrow display segment
+   can be smaller than the viewport that selected the desktop columns. */
+.nl-workspace[data-pirate=true] .nls-card:has(.nls-table-players) {
+  container-type: inline-size;
+  overflow-x: auto;
+  padding-inline: 0;
+}
+.nl-workspace[data-pirate=true] .nls-table-players .nls-sr { inset-inline-start: 0; }
+@media (min-width: 768px) {
+  @container (max-width: 850px) {
+    .nl-workspace[data-pirate=true] .nls-table-players tr > :is(td,th) { padding-inline: 5px; }
+    .nl-workspace[data-pirate=true] .nls-table-players :is(.nls-pcell,.nls-prow) { gap: 8px; }
+    .nl-workspace[data-pirate=true] .nls-table-players .nls-pstats-wide { margin-inline-start: 0; white-space: normal; }
+  }
+  @container (max-width: 650px) {
+    .nl-workspace[data-pirate=true] .nls-table-players [data-hide=phone] { display: none; }
+    .nl-workspace[data-pirate=true] .nls-table-players .nls-pstat[data-phone-only] { display: inline; }
+  }
+}
+
+/* Matchup. Keep the scene behind the score and use the league's own live values. */
+.nl-workspace[data-pirate=true] .nls-card:has(> .nls-score) {
+  container-type: inline-size;
+  border: 0;
+  border-radius: 16px;
+  background: linear-gradient(90deg,#091727f5,#0b192ad1 38%,#09172794 50%,#0b192ad1 62%,#091727f5),
+    linear-gradient(0deg,#0a1726,transparent), var(--sea-ship) center 48% / cover no-repeat, #0a1726;
+  color: #f8fafc;
+  --text: #f8fafc; --text2: #e2e8f0; --muted: #c4d1e1; --faint: #c4d1e1;
+}
+.nl-workspace[data-pirate=true] .nls-score { gap: 14px; padding: 24px 18px; }
+.nl-workspace[data-pirate=true] .nls-score .nls-avatar { border-radius: 50%; border: 1px solid #ffd18a; background: #16293e; color: #ffd18a; }
+.nl-workspace[data-pirate=true] .nls-score-mid { min-width: 0; }
+.nl-workspace[data-pirate=true] .nls-score-nums { gap: 12px; font-family: inherit; }
+.nl-workspace[data-pirate=true] .nls-score-nums b { color: #fff; font-size: clamp(24px, 4.6cqi, 56px); }
+.nl-workspace[data-pirate=true] .nls-score-nums:not([data-tied]) b[data-lead=true] { color: #ffd18a; }
+.nl-workspace[data-pirate=true] .nls-score-nums span { color: #e2e8f0; display: inline; }
+@container (max-width: 840px) {
+  .nl-workspace[data-pirate=true] .nls-score { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 18px 10px; }
+  .nl-workspace[data-pirate=true] .nls-score .nls-side { grid-row: 1; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
+  .nl-workspace[data-pirate=true] .nls-score .nls-side-name strong { overflow-wrap: anywhere; white-space: normal; }
+  .nl-workspace[data-pirate=true] .nls-score-mid { grid-area: 2 / 1 / 3 / -1; width: 100%; }
+  .nl-workspace[data-pirate=true] .nls-score-nums { display: grid; grid-template-columns: 1fr auto 1fr; width: 100%; text-align: center; gap: 0; }
+  .nl-workspace[data-pirate=true] .nls-score-nums b { font-size: clamp(22px, 8cqi, 40px); }
+  .nl-workspace[data-pirate=true] .nls-score > .nls-prob { grid-area: 3 / 1 / 4 / -1; }
+}
+
+/* Calendar, War Room, and the league table use separators instead of nested boxes. */
+.nl-workspace[data-pirate=true] :is([data-testid=canonical-redraft-schedule-tab],[data-testid=league-war-room-tab]) { padding: 0; }
+.nl-workspace[data-pirate=true] [data-testid=redraft-schedule-view] {
+  background: transparent; border: 0; padding-inline: 0; box-shadow: none;
+}
+.nl-workspace[data-pirate=true] :is([data-testid=redraft-schedule-matchup],[data-testid=redraft-schedule-bye]),
+.nl-workspace[data-pirate=true] [data-testid=league-war-room-tab] .rdt-tile,
+.nl-workspace[data-pirate=true] .nls-lp-card {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-top: 1px solid var(--sea-rule);
+  border-radius: 0;
+}
+.nl-workspace[data-pirate=true] [data-testid=league-war-room-tab] .rdt-tile:hover { background: var(--sea-wash); }
+.nl-workspace[data-pirate=true] .rdt-cal-cell { min-height: 46px; }
+.nl-workspace[data-pirate=true] .nls-lp-card[data-mine=true] { background: var(--sea-wash); box-shadow: inset 3px 0 var(--sea-gold); }
+.nl-workspace[data-pirate=true] .nls-lp-score { font-variant-numeric: tabular-nums; }
+.nl-workspace[data-pirate=true] .nls-lp-head { letter-spacing: -.025em; }
+
+/* Trade Center, trade ideas and the Live Intel feed keep their status labels. */
+.nl-workspace[data-pirate=true] :is(.nls-trades-active,.pirate-trade-block,.nls-trade-row) {
+  box-shadow: none; background: transparent; border: 0; border-radius: 0; padding-inline: 0;
+}
+.nl-workspace[data-pirate=true] .nls-trade-row { border-top: 1px solid var(--sea-rule); padding-block: 14px; }
+.nl-workspace[data-pirate=true] .nls-trades-empty {
+  min-height: 0; padding: 10px 0 18px; border: none; align-items: flex-start; text-align: start;
+}
+.nl-workspace[data-pirate=true] [data-testid=native-trades-screen]:has(.nls-head [data-variant=primary]) .nls-trades-empty :is(.nls-trades-link,.nls-trades-empty-icon) { display: none; }
+.nl-workspace[data-pirate=true] .nls-trades-title { color: var(--text); font-size: 17px; letter-spacing: -.015em; }
+.nl-workspace[data-pirate=true] .nls-trades-count { background: var(--sea-wash); color: var(--sea-gold); }
+.nl-workspace[data-pirate=true] .pirate-block-heading { align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--sea-rule); }
+.nl-workspace[data-pirate=true] [data-testid=trade-ideas-what] { max-width: 74ch; line-height: 1.55; }
+.nl-workspace[data-pirate=true] .nl-tab-content[data-view=draft_intel] > div:has(> .bdx) { padding: 0; }
+.nl-workspace[data-pirate=true] :is([data-testid=trade-ideas-screen],[data-testid=draft-intel-home]) .bdx-card:not(.c-bad,.c-warn) {
+  border-radius: 0; border-width: 1px 0 0; padding-inline: 4px; box-shadow: none;
+}
+.nl-workspace[data-pirate=true] :is([data-testid=trade-ideas-screen],[data-testid=draft-intel-home]) .bdx-btn { min-height: 44px; }
+
+.nl-workspace[data-pirate=true] .bdx:has(> .pirate-draft-links) {
+  --bdx-ink: #ffd18a; --bdx-ink-faint: #d5e3f1;
+  min-height: 0;
+  background: linear-gradient(90deg, #081527 4%, #081527e8 46%, #08152785),
+    var(--sea-ship) right 42% / cover no-repeat, #081527;
+  padding: clamp(18px, 4vw, 42px);
+}
+.nl-workspace[data-pirate=true] .bdx:has(> .pirate-draft-links) .bdx-kick { flex-wrap: wrap; gap: 6px 12px; }
+.nl-workspace[data-pirate=true] .bdx:has(> .pirate-draft-links) .bdx-disp { font-size: 13px; font-style: normal; letter-spacing: .04em; }
+.nl-workspace[data-pirate=true] .bdx:has(> .pirate-draft-links) .bdx-disp::after { display: none; }
+.nl-workspace[data-pirate=true] .pirate-draft-links { color: #fff; }
+.nl-workspace[data-pirate=true] .pirate-draft-links a:last-child { border-color: #94a9c2; background: #102239; color: #fff; }
+.nl-workspace[data-pirate=true] .pirate-block-list > li { border: 0; border-bottom: 1px solid var(--sea-rule); border-radius: 0; background: transparent; padding: 14px 4px; gap: 10px; }
+.nl-workspace[data-pirate=true] .pirate-block-actions button { min-height: 44px; }
+.nl-workspace[data-pirate=true] [data-testid=trade-ideas-screen] .pirate-block-actions button { border-radius: 24px; padding-inline: 18px; font-weight: 700; color: #241707; background: #ffcf75; }
+.nl-workspace[data-pirate=true] .pirate-draft-links h3 { font-size: 21px; letter-spacing: -.02em; }
+.nl-workspace[data-pirate=true] .pirate-draft-links p { margin: 6px 0 16px; max-width: 50ch; color: #e0e9f6; font-size: 15px; }
+.nl-workspace[data-pirate=true] .pirate-draft-links div { display: flex; flex-wrap: wrap; gap: 10px; }
+.nl-workspace[data-pirate=true] .pirate-draft-links a { display: inline-flex; align-items: center; padding-inline: 18px; min-height: 44px; border-radius: 24px; border: 1px solid var(--line2); font-weight: 750; }
+.nl-workspace[data-pirate=true] .pirate-draft-links a:first-child { background: #ffcf75; color: #241707; }
+.nl-workspace[data-pirate=true] .pirate-block-list .pirate-fit { color: var(--sea-gold); font-weight: 650; }
+.nl-workspace[data-pirate=true] [data-testid=trade-ideas-screen] .pirate-block-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr)); gap: 12px; }
+.nl-workspace[data-pirate=true] [data-testid=native-standings-screen] .nls-card-flush { overflow-x: auto; padding-inline: 0; }
+.nl-workspace[data-pirate=true] [data-testid=native-standings-screen] tr > :is(td,th) { padding-inline: clamp(4px,1vw,12px); }
+
+/* News uses inline style tokens. Keep the share popover opaque in both themes. */
+.nl-workspace[data-pirate=true] [data-testid=league-news-tab] {
+  --lsk-text: var(--text); --lsk-text2: var(--text2); --lsk-muted: var(--muted);
+  --lsk-line: var(--sea-rule); --lsk-surface: var(--surface); --lsk-surface2: var(--surface2);
+  padding: 0;
+  gap: 12px;
+}
+.nl-workspace[data-pirate=true] [data-testid=league-news-filters] { gap: 6px; }
+.nl-workspace[data-pirate=true] [data-testid=league-news-filters] button {
+  min-height: 44px;
+  border-radius: 8px;
+  border-width: 0;
+  padding-inline: 12px;
+}
+.nl-workspace[data-pirate=true] [data-testid=league-news-filters] button[aria-pressed=true] {
+  background: var(--sea-wash) !important;
+  color: var(--sea-gold) !important;
+  box-shadow: inset 0 -2px currentColor;
+}
+.nl-workspace[data-pirate=true] [data-testid=league-news-item] {
+  background: transparent !important;
+  border-radius: 0;
+  border-width: 1px 0 0;
+  padding: 16px 0 6px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+/* Retain the hub’s edit, warning and health colors and give the queue priority. */
+.nl-workspace[data-pirate=true] .nl-tab-content > div:has(> .af-lsh) { padding: 0; }
+.nl-workspace[data-pirate=true] .af-lsh {
+  --lsh-accent: #ffd18a; --lsh-on-accent: #241707;
+  border-radius: 14px; padding: clamp(10px, 2vw, 20px);
+}
+.nl-workspace[data-pirate=true] .af-lsh-head { padding-top: 0; padding-bottom: 10px; }
+.nl-workspace[data-pirate=true] .af-lsh-head-copy h1 { font-size: 19px; overflow-wrap: anywhere; }
+.nl-workspace[data-pirate=true] .af-lsh-tabs { gap: 12px; padding-bottom: 4px; }
+.nl-workspace[data-pirate=true] .af-lsh-tab {
+  min-height: 44px; border: 0; border-radius: 0; background: transparent; padding: 0 6px;
+}
+.nl-workspace[data-pirate=true] .af-lsh-tab[aria-selected=true] {
+  color: var(--sea-gold); box-shadow: inset 0 -3px currentColor;
+}
+.nl-workspace[data-pirate=true] .af-lsh-stack { gap: 10px; }
+@container (max-width: 699px) {
+  .nl-workspace[data-pirate=true] .af-lsh-tabs {
+    grid-auto-columns: minmax(max-content,1fr);
+    gap: 2px;
+    padding: 2px;
+    overflow-x: auto;
+  }
+  .nl-workspace[data-pirate=true] .af-lsh-tab { padding: 0 3px; font-size: 12px; }
+}
+.nl-workspace[data-pirate=true] .af-lsh-card:not(.af-lsh-health,#af-lsh-needs) {
+  border-radius: 0; border-width: 1px 0 0; box-shadow: none;
+}
+.nl-workspace[data-pirate=true] :is(#af-lsh-needs,.af-lsh-health) { border-radius: 12px; }
+.nl-workspace[data-pirate=true] #af-lsh-needs { border-top: 2px solid var(--lsh-accent); }
+.nl-workspace[data-pirate=true] .af-lsh-health { border-top: 2px solid var(--health); }
+.nl-workspace[data-pirate=true] :is(.af-lsh-health-mgr,.af-lsh-task) { overflow-wrap: anywhere; }
+.nl-workspace[data-pirate=true] .af-lsh-health-mgr { flex-wrap: wrap; gap: 8px; padding-block: 12px; }
+
+@media (max-width: 767px) {
+  /* Keep navigation at the bottom even when a feed has only a few rows. */
+  .nl-workspace[data-pirate=true]:not(.nl-embedded) > .nl-main { flex: 1 1 0%; }
+  /* More exposes every destination outside the phone bar. Keep the picker for embeds. */
+  .nl-workspace[data-pirate=true]:not(.nl-embedded) .nl-section-picker { display: none; }
+  .nl-workspace[data-pirate=true] .nl-mobile-top { gap: 3px; padding-inline: 8px; border-bottom: 1px solid var(--sea-rule); }
+  .nl-workspace[data-pirate=true] .nl-mobile-top .nl-mobile-league { gap: 5px; padding-inline: 2px; }
+  .nl-workspace[data-pirate=true] .nl-content { padding-inline: 12px; }
+  .nl-workspace[data-pirate=true] .nl-league-heading { padding: 12px 0; }
+  .nl-workspace[data-pirate=true] .nl-tab-content { padding-top: 12px; }
+  .nl-workspace[data-pirate=true] .nl-subtabs { gap: 4px; }
+  .nl-workspace[data-pirate=true] .nls-card.nls-card-flush:has(> .nls-score, > .nls-rows) { padding: 0; }
+  .nl-workspace[data-pirate=true] .nl-subtabs button { padding-inline: 8px; font-size: 13px; }
+  .nl-workspace[data-pirate=true] .pr-week-due { width: 100%; }
+  .nl-workspace[data-pirate=true] .af-pirate-actions[data-weekly] button { flex: 1 1 118px; font-size: 13px; padding: 6px 8px; gap: 5px; }
+  .nl-workspace[data-pirate=true] .nls-trades-block { border-top: 1px solid var(--sea-rule); padding-top: 16px; }
+  .nl-workspace[data-pirate=true] .nls-head { gap: 8px; }
+  .nl-workspace[data-pirate=true] [data-testid=pirate-stats] > .pr-card { padding-inline: 9px; }
+  .nl-workspace[data-pirate=true] .af-lsh-health-section { padding-inline: 12px; }
+}
+@media (max-width: 380px) {
+  .nl-workspace[data-pirate=true] .nl-subtabs button { padding-inline: 4px; }
+  .nl-workspace[data-pirate=true] .nl-mobile-crest { display: none; }
+}
+@media (forced-colors: active) {
+  .nl-workspace[data-pirate=true] :is(.af-lsh-tab[aria-selected=true],[data-testid=league-news-filters] button[aria-pressed=true]) { border-bottom: 3px solid Highlight; }
+}
+
+/* On a spanned display the shell already reserves the hinge. Reuse its first
+   pane for the league switcher and navigation, and its last pane for play. */
+@media (horizontal-viewport-segments: 2) {
+  .af-core.nl-workspace[data-pirate=true]:not(.nl-embedded) { --sea-rail: 68px; }
+  .nl-workspace[data-pirate=true]:not(.nl-embedded) > .nl-rail { width: var(--sea-rail); }
+  .nl-workspace[data-pirate=true]:not(.nl-embedded) > .nl-main { display: contents; }
+  .nl-workspace[data-pirate=true]:not(.nl-embedded) .nl-content { grid-area: 2 / 3 / 3 / 4; min-width: 0; }
+  .nl-workspace[data-pirate=true]:not(.nl-embedded) .nl-topbar {
+    grid-area: 1 / 1 / -1 / 2;
+    margin-left: var(--sea-rail);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    padding: 0 16px 16px;
+    background: var(--bg);
+    overflow: auto;
+  }
+  .nl-workspace[data-pirate=true] .nl-topbar::before {
+    content: '';
+    display: block;
+    flex: none;
+    height: clamp(72px, 18dvh, 180px);
+    margin-inline: -16px;
+    background: linear-gradient(transparent 40%, var(--bg)), var(--sea-ship) center 45% / cover;
+  }
+  .nl-workspace[data-pirate=true] .nl-pc-tabs {
+    flex-direction: column; flex: none; margin: 0; overflow: visible;
+  }
+  .nl-workspace[data-pirate=true] .nl-pc-tabs .nl-nav-group {
+    flex-direction: column; padding: 0; margin: 0; box-shadow: none;
+  }
+  .nl-workspace[data-pirate=true] .nl-pc-tabs .nl-nav-group h2 {
+    position: static; width: auto; height: auto; clip: auto; padding: 12px 8px;
+    color: var(--muted); font-size: 12px; letter-spacing: .07em;
+  }
+  .nl-workspace[data-pirate=true] .nl-pc-tabs .nl-nav-group :is(button,a) {
+    font-size: 15px; text-align: start; min-height: 46px; border: 0; gap: 12px;
+    padding: 8px 12px; border-inline-start: 3px solid transparent; white-space: normal;
+  }
+  .nl-workspace[data-pirate=true] .nl-pc-tabs .nl-nav-group button[aria-current=page] {
+    border-inline-start-color: currentColor; background: var(--sea-wash);
+  }
+  .nl-workspace[data-pirate=true] .nl-pc-tabs .nl-nav-group svg { display: block; }
+  .nl-workspace[data-pirate=true] .nl-heading-name { flex-basis: 50%; }
+  .nl-workspace[data-pirate=true] .nl-league-heading .nl-button > span { display: none; }
+  .nl-workspace[data-pirate=true] .pr-pirate-deck > .grid:not([data-testid=pirate-stats]),
+  .nl-workspace[data-pirate=true] :is(.nls-cols,.nls-trades-split) { grid-template-columns: minmax(0,1fr); }
+}
+@media (horizontal-viewport-segments: 2) and (max-width: 767px) {
+  .af-core.nl-workspace[data-pirate=true]:not(.nl-embedded) { --sea-rail: 0px; }
+}
+@media (horizontal-viewport-segments: 2) and (min-width: 1200px) {
+  .af-core.nl-workspace[data-pirate=true]:not(.nl-embedded):not([data-rail-collapsed=true]) { --sea-rail: 300px; }
+}

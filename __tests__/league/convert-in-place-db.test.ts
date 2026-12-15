@@ -168,6 +168,84 @@ describe.runIf(enabled)('switching an imported league to native in place, agains
   afterEach(clean)
   afterAll(async () => { await prisma.$disconnect() })
 
+  it.each(['undo', 'next season'])('keeps a confirmed Sleeper Pirate redraft on conversion and checks %s', async (step) => {
+    const { league, commish, seats } = await seedImportedLeague()
+    const history = await prisma.leagueSeason.create({ data: {
+      leagueId: league.id, season: 2023, platformLeagueId: 'old-' + league.id,
+      championTeamId: seats[0]!.teamId, championName: 'Former captain',
+      teamRecords: [
+        { rosterId: 1, ownerId: 'gone', isChampion: true },
+        { rosterId: 3, ownerId: 'sl-user-2', isChampion: false },
+        { rosterId: 2, ownerId: null, isChampion: false },
+      ],
+    } })
+    await prisma.league.update({
+      where: { id: league.id },
+      data: { leagueType: 'redraft', leagueVariant: null, isDynasty: false },
+    })
+    const { confirmLeagueType } = await import('@/lib/career/leagueTypeConfirmation')
+    const { isPirateLeague, isPirateHistorySeason } = await import('@/lib/pirate/rules')
+    const result = await confirmLeagueType({ leagueId: league.id, userId: commish.id, type: 'pirate', baseFormat: 'redraft' })
+    expect(result.ok).toBe(true)
+    const source = await prisma.league.findUniqueOrThrow({ where: { id: league.id } })
+    const before = await captureLeague(league.id)
+    expect(source.platform).toBe('sleeper')
+    expect(source.leagueType).toBe('redraft')
+    expect(isPirateLeague(source)).toBe(false)
+    await convertImportedLeagueInPlace(prisma, { leagueId: league.id, userId: commish.id })
+    const hosted = await prisma.league.findUniqueOrThrow({ where: { id: league.id } })
+    expect(hosted.platform).toBe('manual')
+    expect(hosted.leagueType).toBe('redraft')
+    expect(isPirateLeague(hosted)).toBe(true)
+    const archived = await prisma.leagueSeason.findUniqueOrThrow({ where: { id: history.id } })
+    expect(archived.championTeamId).toBeNull()
+    expect(archived.championName).toBe('Former captain')
+    expect(archived.teamRecords).toMatchObject([
+      { rosterId: 'former:sleeper:gone', sourceRosterId: 1 },
+      { rosterId: seats[1]!.rosterId, sourceRosterId: 3 },
+      { rosterId: 'former:sleeper:slot:2023:2', sourceRosterId: 2 },
+    ])
+    const { seedPirateClaims } = await import('@/lib/pirate/service')
+    expect(isPirateHistorySeason(hosted.settings, 2026)).toBe(true)
+    expect(isPirateHistorySeason(hosted.settings, 2027)).toBe(false)
+    const season = await prisma.redraftSeason.findFirstOrThrow({ where: { leagueId: league.id } })
+    const teams = await prisma.redraftRoster.findMany({ where: { seasonId: season.id } })
+    const final = await prisma.redraftMatchup.create({ data: {
+      seasonId: season.id, leagueId: league.id, week: 1, status: 'final',
+      homeRosterId: teams[0]!.id, awayRosterId: teams[1]!.id, homeScore: 99, awayScore: 80,
+    } })
+    expect(await seedPirateClaims(league.id, prisma)).toBe(0)
+    expect(await prisma.pirateClaim.count({ where: { leagueId: league.id } })).toBe(0)
+    if (step === 'next season') {
+      const next = await prisma.redraftSeason.create({ data: {
+        leagueId: league.id, sport: 'NFL', season: 2027, status: 'active', totalWeeks: 14, playoffStartWeek: 15, currentWeek: 1,
+      } })
+      const sides = await Promise.all(teams.slice(0, 2).map(({ ownerId, ownerName, teamName }) =>
+        prisma.redraftRoster.create({ data: { leagueId: league.id, seasonId: next.id, ownerId, ownerName, teamName } })))
+      const game = await prisma.redraftMatchup.create({ data: {
+        seasonId: next.id, leagueId: league.id, week: 1, status: 'final',
+        homeRosterId: sides[0]!.id, awayRosterId: sides[1]!.id, homeScore: 83, awayScore: 95,
+      } })
+      expect(await seedPirateClaims(league.id, prisma)).toBe(1)
+      expect(await seedPirateClaims(league.id, prisma)).toBe(0)
+      const claims = await prisma.pirateClaim.findMany({ where: { leagueId: league.id } })
+      expect(claims).toHaveLength(1)
+      expect(claims[0]).toMatchObject({ matchupId: game.id, seasonId: next.id, winnerRosterId: sides[1]!.id })
+      return
+    }
+    await prisma.redraftMatchup.delete({ where: { id: final.id } })
+    const preview = await previewNativeUndo(prisma, league.id)
+    if (preview.status !== 'open') throw new Error('Expected conversion to be reversible')
+    await undoNativeConversion(prisma, { leagueId: league.id, userId: commish.id, token: preview.token })
+    const restored = await prisma.league.findUniqueOrThrow({ where: { id: league.id } })
+    expect(restored.platform).toBe('sleeper')
+    expect(restored.leagueVariant).toBe(source.leagueVariant)
+    expect(await prisma.leagueSeason.findUniqueOrThrow({ where: { id: history.id } })).toMatchObject({
+      championTeamId: history.championTeamId, teamRecords: history.teamRecords,
+    })
+    expect(await captureLeague(league.id)).toEqual(before)
+  })
+
   it('rewrites every id space on the same row and keeps names, logos, chat and history', async () => {
     const { league, commish, friend, seats, platformLeagueId, firstPlayer } = await seedImportedLeague()
     // Positive control: before the switch every native gate says imported.

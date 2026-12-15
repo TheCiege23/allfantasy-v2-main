@@ -40,6 +40,9 @@ export default async function DemoFormatPage(props: { params: Promise<{ format: 
             {demo.rules.map((r) => <li key={r}>{r}</li>)}
           </ul>
           <div className="mt-4 flex flex-wrap gap-2">
+            {demo.id === 'pirate' && <Link href="/league-types/pirate#demo" className="af-button-secondary inline-flex min-h-11 items-center rounded-xl px-5 text-sm font-semibold">
+              Try protections and steals
+            </Link>}
             <Link href={createHref} className="af-button-primary inline-flex min-h-11 items-center rounded-xl px-5 text-sm font-semibold" data-testid="format-create-league">
               Create a {demo.title} league
             </Link>

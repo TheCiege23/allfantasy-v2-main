@@ -52,7 +52,7 @@ export function weeklyFormat(league: { leagueType?: string | null; leagueVariant
  */
 export function nativeWeeklyLeague(league: { platform?: string | null; platformLeagueId?: string | null }): boolean {
   const platform = String(league.platform ?? '').toLowerCase()
-  if (['allfantasy', 'native'].includes(platform)) return true
+  if (['allfantasy', 'af', 'native'].includes(platform)) return true
   if (!['manual', ''].includes(platform)) return false
   return !league.platformLeagueId || league.platformLeagueId.startsWith('manual-')
 }

@@ -100,6 +100,19 @@ describe.skipIf(!local)('one-time commissioner actions on disposable PostgreSQL'
     await expect(jobs.scheduleSeasonAction(leagueId, owner, request, now)).rejects.toThrow('already')
   }, 90000)
 
+  it('keeps Vampire swaps out of Pirate leagues even after a final matchup', async () => {
+    const { seasonChoices } = await import('@/lib/specialty-automation/seasonChoices')
+    const { jobs, leagueId, owner, now, team, game } = await create('pirate')
+    const a = await team('a'), b = await team('b')
+    await game(a.id, b.id, 2, 90, 72)
+    expect(await seasonChoices(leagueId, owner, 2026)).toBeNull()
+    await expect(jobs.scheduleSeasonAction(leagueId, owner, {
+      kind: 'vampire_swap', season: 2026, week: 2, vampireRosterId: a.id, opponentRosterId: b.id,
+      takePlayerId: 'b1', givePlayerId: 'a1', rule: 'same_position_on_win',
+    }, now)).rejects.toThrow('Action does not match this league format')
+    expect(await jobs.listSeasonActions(leagueId)).toEqual([])
+  }, 90000)
+
   it('holds a locked Vampire swap, then uses the confirmed pair and keeps prior ownership history', async () => {
     const { db, jobs, leagueId, owner, now, team, game } = await create('vampire')
     const a = await team('a'), b = await team('b')
