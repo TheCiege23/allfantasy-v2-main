@@ -112,9 +112,9 @@ export function HomeTour({es,platforms}:{es:boolean,platforms:readonly string[]}
             <p>TE · Cole <b data-score="">{premium?'14.0':'11.0'}</b></p><meter data-meter="" min="0" max="16" value={premium?14:11}/>
             <p>{t('This shows the change in projected FLEX points. A full grade also considers the rest of your roster.','Ejemplo de puntuación, sin calificar toda la oferta.')}</p></div>
           </article>
-          <article><div><h3>{t('What’s four extra points worth?','¿Cuánto pagarías por cuatro puntos?')}</h3><p>{t('Your backup is projected for 8 points. There’s a free agent projected for 12. How much of your last $40 would you bid?','Tu suplente proyecta 8 puntos y un agente libre, 12. Ajusta tu oferta con un presupuesto de $40.')}</p></div>
-          <div><label>{t('Your bid','Tu oferta')} <b data-bid="">${bid}</b><input type="range" min="0" max="40" value={bid} onChange={e=>setBid(+e.target.value)}/></label>
-          <strong data-left="">${40-bid}</strong> {t('left if you win','si ganas la puja')}</div></article>
+          <article><div><h3>{t('What’s four extra points worth?','¿Cuánto pagarías por cuatro puntos?')}</h3><p>{t('Your backup is projected for 8 points. There’s a free agent projected for 12. How much of your remaining 40 FAAB credits would you bid?','Tu suplente proyecta 8 puntos y un agente libre, 12. Ajusta tu oferta con un presupuesto de 40 créditos FAAB.')}</p></div>
+          <div><label>{t('Your bid','Tu oferta')} <b data-bid="">{bid} FAAB</b><input type="range" min="0" max="40" value={bid} onChange={e=>setBid(+e.target.value)}/></label>
+          <strong data-left="">{40-bid}</strong> {t('FAAB credits left if you win','créditos FAAB si ganas la puja')}</div></article>
           <article><div><h3>{t('Was it your team or the schedule?','¿Mal equipo o calendario difícil?')}</h3><p>{t('You’re 5–5. What if you’d played the Foxes’ opponents each week? Swap schedules to find out.','Mantén tus puntos semanales y cambia de rivales con los Foxes.')}</p>
           <button data-swap="" aria-pressed={swap} onClick={()=>setSwap(!swap)}>{t('Swap schedules','Cambiar calendario')}</button></div>
           <div aria-live="polite"><strong data-record="">{swap?'8–2':'5–5'}</strong><p>{t('Same ten scores. Only the opponents change.','Diez semanas con los mismos puntos anotados.')}</p></div></article>
