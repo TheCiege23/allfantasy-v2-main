@@ -14,6 +14,7 @@ import { seasonSportToLeagueSport } from '@/lib/season-week/standardSeasonScope'
 import { enqueueTankingScan } from '@/lib/integrity/enqueueTankingScan'
 import { loadWeekLineups, weekSlotType } from './weekLineupSlots'
 import { dailySlotFor, daysInWindow, daysOnRoster, droppedInWindow, isDailyLineupScoringEnabled, loadDailyLineups } from './dailyLineups'
+import { classifyCollegeWeek, type CollegeEvidenceCounts } from './ncaabWeekEvidence'
 import { isSealedWeek } from './weekSealed'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { loadBestBallWeekRosterRows } from '@/lib/redraft/bestBallWeekRoster'
@@ -100,6 +101,8 @@ export const WEEK_STAT_GAP_ESCALATE_MS = 24 * 60 * 60 * 1000
 export const WEEK_STAT_GAP_ACTION = 'week_stat_gap'
 
 /**
+ * Native NCAAB uses school and box evidence instead of this timeout. An incomplete
+ * college box remains a commissioner review item while the sweep retries it.
  * The hard cap on waiting, counted from the END of the grace period. A box score the provider never
  * delivers must not freeze a league: the sweep only looks back {@link WEEK_FINALIZE_LOOKBACK_WEEKS}
  * weeks, so an unsealed week past that would never close, its matchups would never go final and the
@@ -205,6 +208,7 @@ export type WeekFinalizeResult = {
   /** Present only on a `game_stats_missing*` refusal: the players and teams whose box score is absent. */
   statGapPlayerIds?: string[]
   statGapTeams?: string[]
+  collegeEvidence?: CollegeEvidenceCounts
 }
 
 export type WeekFinalizerDeps = {
@@ -574,7 +578,7 @@ export async function finalizeRedraftWeek(
   const rosterPlayers = rosterIds.length
     ? await prisma.redraftRosterPlayer.findMany({
         where: { rosterId: { in: rosterIds }, droppedAt: null },
-        select: { rosterId: true, playerId: true, position: true, sport: true, slotType: true, team: true },
+        select: { rosterId: true, playerId: true, playerName: true, position: true, sport: true, slotType: true, team: true },
       })
     : []
   /*
@@ -603,7 +607,7 @@ export async function finalizeRedraftWeek(
    * One row per (playerId, sport): the score table is keyed that way, and two managers
    * starting the same player must not be counted as two starters to cover.
    */
-  const starters = new Map<string, { playerId: string; sport: string; team: string | null; position: string | null }>()
+  const starters = new Map<string, { playerId: string; playerName?: string | null; sport: string; team: string | null; position: string | null }>()
   const exileStarterKeys = new Set<string>()
   /*
    * 🛑 A DAILY-LINEUP LEAGUE'S STARTERS ARE EVERYONE WHO STARTED ON ANY DAY OF THE WEEK. The daily
@@ -620,13 +624,13 @@ export async function finalizeRedraftWeek(
     const dailyLineups = await loadDailyLineups(prisma, { redraftRosterIds: rosterIds, window: dateWindow })
     const weekPlayers = await prisma.redraftRosterPlayer.findMany({
       where: { rosterId: { in: rosterIds }, ...droppedInWindow(dateWindow) },
-      select: { rosterId: true, playerId: true, position: true, sport: true, slotType: true, team: true, addedAt: true, droppedAt: true },
+      select: { rosterId: true, playerId: true, playerName: true, position: true, sport: true, slotType: true, team: true, addedAt: true, droppedAt: true },
     })
     for (const p of weekPlayers) {
       const started = daysOnRoster(p, days).some((day) =>
         countsTowardScore(dailySlotFor(dailyLineups, p.rosterId, p.playerId, day) ?? weekSlotType(p, weekLineups), false),
       )
-      if (started) starters.set(`${p.sport}::${p.playerId}`, { playerId: p.playerId, sport: p.sport, team: p.team ?? null, position: p.position ?? null })
+      if (started) starters.set(`${p.sport}::${p.playerId}`, { playerId: p.playerId, playerName: p.playerName, sport: p.sport, team: p.team ?? null, position: p.position ?? null })
     }
   } else {
     /*
@@ -647,8 +651,8 @@ export async function finalizeRedraftWeek(
       : rosterPlayers
     for (const p of sealRows) {
       if (!countsTowardScore(weekSlotType(p, weekLineups), bestBall)) continue
-      const row = p as { team?: string | null; position?: string | null }
-      starters.set(`${p.sport}::${p.playerId}`, { playerId: p.playerId, sport: p.sport, team: row.team ?? null, position: row.position ?? null })
+      const row = p as { playerName?: string | null; team?: string | null; position?: string | null }
+      starters.set(`${p.sport}::${p.playerId}`, { playerId: p.playerId, playerName: row.playerName, sport: p.sport, team: row.team ?? null, position: row.position ?? null })
     }
   }
   // Closed Exile lineups are separate from the main league roster. They must
@@ -688,6 +692,7 @@ export async function finalizeRedraftWeek(
   }
 
   const existing = new Set<string>()
+  let sealedRows = 0
   for (const [playerSport, playerIds] of bySport) {
     const rows = await prisma.playerWeeklyScore.findMany({
       where: {
@@ -696,13 +701,22 @@ export async function finalizeRedraftWeek(
         sport: playerSport,
         playerId: { in: playerIds },
       },
-      select: { playerId: true, sport: true },
+      select: { playerId: true, sport: true, isFinalized: true },
     })
-    for (const row of rows) existing.add(`${row.sport}::${row.playerId}`)
+    for (const row of rows) {
+      existing.add(`${row.sport}::${row.playerId}`)
+      if (row.isFinalized) sealedRows++
+    }
   }
 
   const startersWithStats = existing.size
   const coverage = startersWithStats / starters.size
+  // With no head-to-head rows there is no matchup status to mark a prior
+  // seal. Do not refresh an elapsed Survivor week again on every tick.
+  if (sport === 'NBA' && league?.survivorMode && isNativePlatform(league.platform) &&
+      matchupsConsidered === 0 && sealedRows === starters.size && startersWithStats === starters.size) {
+    return emptyResult(base, null, { alreadyFinal: true, slate, starters: starters.size, startersWithStats, coverage })
+  }
   // The ordinary 80% floor permits verified league starters with no box row
   // to be recorded as DNP zeroes. Exile has a smaller pool and no independent
   // participation proof yet; missing rows must remain pending, never be
@@ -735,7 +749,13 @@ export async function finalizeRedraftWeek(
       coverage,
     })
   }
-  const { verdicts, gapTeams } = await classifyMissingStatPlayers(prisma as never, {
+  // A college team can play multiple times or have finals week off. A teammate's
+  // weekly score alone cannot distinguish either case from a partial box.
+  const college = sport === 'NCAAB' && dateWindow && missing.length && league && isNativePlatform(league.platform)
+    ? await classifyCollegeWeek(prisma, season.season, dateWindow, missing, now)
+    : null
+  const evidence = college ? { collegeEvidence: college.counts } : {}
+  const { verdicts, gapTeams } = college ?? await classifyMissingStatPlayers(prisma as never, {
     sport,
     season: season.season,
     week: params.week,
@@ -760,7 +780,7 @@ export async function finalizeRedraftWeek(
   // Measured from the end of the grace period: before it, waiting is the ordinary state.
   const gapAnchor = lastStart ? lastStart.getTime() + graceMs : dateWindow ? dateWindow.end.getTime() : null
   const gapCapReached =
-    gapPlayers.length > 0 && gapAnchor != null && now.getTime() >= gapAnchor + (params.statGapSealMs ?? WEEK_STAT_GAP_SEAL_MS)
+    !college && gapPlayers.length > 0 && gapAnchor != null && now.getTime() >= gapAnchor + (params.statGapSealMs ?? WEEK_STAT_GAP_SEAL_MS)
   if (gapCapReached && !params.dryRun) {
     await recordStatGapEscalation(
       prisma,
@@ -800,6 +820,7 @@ export async function finalizeRedraftWeek(
       coverage,
       statGapPlayerIds,
       statGapTeams,
+      ...evidence,
     })
   }
   // Past the cap the gap players seal at 0 too — reported here, never folded silently into the zeros.
@@ -826,6 +847,7 @@ export async function finalizeRedraftWeek(
       zeroedPlayerIds: missing.map((m) => m.playerId),
       matchupsFinal: 0,
       matchupsConsidered,
+      ...evidence,
       ...unverified,
     }
   }
@@ -982,6 +1004,7 @@ export async function finalizeRedraftWeek(
     zeroedPlayerIds: missing.map((m) => m.playerId),
     matchupsFinal,
     matchupsConsidered: after.length,
+    ...evidence,
     ...unverified,
   }
 }

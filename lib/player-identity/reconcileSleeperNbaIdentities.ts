@@ -5,7 +5,7 @@ import { proTeamCode } from './proFantraxIdentityPlan'
 
 type SleeperRow = { sleeperId: string | null; name: string; position: string | null; team: string | null; dob: string | null }
 type RiRow = { externalId: string; name: string; position: string | null; team: string | null; dob: string | null }
-type IdentityRow = { id: string; rollingInsightsId: string | null; sleeperNbaId: string | null; canonicalName: string; position: string | null; dob: string | null }
+type IdentityRow = { id: string; currentTeam?: string | null; rollingInsightsId: string | null; sleeperNbaId: string | null; canonicalName: string; position: string | null; dob: string | null }
 
 export type NbaReconciliationPlan = {
   links: Array<{ identityId: string; sleeperId: string; evidence: 'name_position_team' | 'dob_position_team' | 'name_dob_team' }>
@@ -35,6 +35,11 @@ export function planSleeperNbaReconciliation(
   const sourceCounts = new Map<string, number>()
   for (const row of sleeperRows) if (row.sleeperId) sourceCounts.set(row.sleeperId, (sourceCounts.get(row.sleeperId) ?? 0) + 1)
 
+  const byTeam = new Map<string, RiRow[]>()
+  for (const row of riRows) {
+    const club = team(row.team)
+    if (club) byTeam.set(club, [...(byTeam.get(club) ?? []), row])
+  }
   const tentative: NbaReconciliationPlan['links'] = []
   for (const sleeper of sleeperRows) {
     const sleeperId = sleeper.sleeperId?.trim()
@@ -43,8 +48,8 @@ export function planSleeperNbaReconciliation(
     if (ownedSleeperIds.has(sleeperId)) { count('already_linked'); continue }
     const sourceTeam = team(sleeper.team)
     if (!sourceTeam || !basketballPosition(sleeper.position) || !sleeper.name) { count('missing_match_evidence'); continue }
-    const candidates = riRows.flatMap((ri) => {
-      if (team(ri.team) !== sourceTeam || !basketballPosition(ri.position)) return []
+    const candidates = (byTeam.get(sourceTeam) ?? []).flatMap((ri) => {
+      if (!basketballPosition(ri.position)) return []
       const matches = byRi.get(ri.externalId) ?? []
       if (matches.length !== 1) return []
       const identity = matches[0]
@@ -53,7 +58,16 @@ export function planSleeperNbaReconciliation(
       const exactName = key(sleeper.name) === key(ri.name)
       const sameDob = Boolean(sleeper.dob && identity.dob && ri.dob && sleeper.dob === identity.dob && sleeper.dob === ri.dob)
       const samePosition = key(sleeper.position) === key(ri.position) && key(identity.position) === key(ri.position)
-      if (!((exactName && samePosition) || (sameDob && (exactName || samePosition)))) return []
+      // The registry is often missing a birthday, even when both source
+      // catalogs agree. Position labels drift between NBA providers. Only
+      // tolerate that drift with an exact name, date and club across sources.
+      const birthday = sleeper.dob
+      const verifiedPair = identity.dob == null && exactName && !!birthday &&
+        /^\d{4}-\d{2}-\d{2}$/.test(birthday) && Number.isFinite(Date.parse(birthday)) &&
+        new Date(birthday).toISOString().slice(0, 10) === birthday &&
+        birthday === ri.dob && team(identity.currentTeam) === sourceTeam &&
+        key(identity.position) === key(ri.position)
+      if (!((exactName && samePosition) || (sameDob && (exactName || samePosition)) || verifiedPair)) return []
       const evidence = !samePosition ? 'name_dob_team' as const : exactName ? 'name_position_team' as const : 'dob_position_team' as const
       return [{ identityId: identity.id, sleeperId, evidence }]
     })
@@ -75,20 +89,24 @@ export function planSleeperNbaReconciliation(
 
 /** Repeatable, bounded reconciliation after the NBA Sleeper and RI source rows have refreshed. */
 export async function reconcileSleeperNbaIdentities(args: { isExhausted?: () => boolean; limit?: number } = {}) {
+  const now = new Date()
   const [sleeperRows, riRows, identities] = await Promise.all([
-    prisma.sportsPlayer.findMany({ where: { sport: 'NBA', source: 'sleeper' }, select: { sleeperId: true, name: true, position: true, team: true, dob: true } }),
-    prisma.sportsPlayer.findMany({ where: { sport: 'NBA', source: 'rolling_insights' }, select: { externalId: true, name: true, position: true, team: true, dob: true } }),
-    prisma.playerIdentityMap.findMany({ where: { sport: 'NBA' }, select: { id: true, rollingInsightsId: true, sleeperNbaId: true, canonicalName: true, position: true, dob: true } }),
+    prisma.sportsPlayer.findMany({ where: { sport: 'NBA', source: 'sleeper', expiresAt: { gt: now } }, select: { sleeperId: true, name: true, position: true, team: true, dob: true } }),
+    prisma.sportsPlayer.findMany({ where: { sport: 'NBA', source: 'rolling_insights', expiresAt: { gt: now } }, select: { externalId: true, name: true, position: true, team: true, dob: true } }),
+    prisma.playerIdentityMap.findMany({ where: { sport: 'NBA' }, select: { id: true, rollingInsightsId: true, sleeperNbaId: true, canonicalName: true, currentTeam: true, position: true, dob: true } }),
   ])
   const plan = planSleeperNbaReconciliation(sleeperRows, riRows, identities)
+  const targets = new Map(identities.map(row => [row.id, row]))
   let linked = 0
   let errors = 0
   const limit = Math.max(1, args.limit ?? 600)
   for (const proposal of plan.links.slice(0, limit)) {
     if (args.isExhausted?.()) break
     try {
+      const target = targets.get(proposal.identityId)
+      if (!target) continue
       const result = await prisma.playerIdentityMap.updateMany({
-        where: { id: proposal.identityId, sport: 'NBA', sleeperNbaId: null },
+        where: { ...target, sport: 'NBA', sleeperNbaId: null },
         data: { sleeperNbaId: proposal.sleeperId },
       })
       linked += result.count

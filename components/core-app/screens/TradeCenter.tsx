@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeagueJump } from '@/components/core-app/LeagueJump'
 import { WhyFold } from '@/components/core-app/home/WhyFold'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -848,6 +849,7 @@ export function TradeCenter(props: {
    */
   embedded?: boolean
 }) {
+  const leagueJump = useLeagueJump()
   const language = useOptionalLanguage().language
   const tcm = useMessages(tradeCenterMessages)
   const depthCopy = coreDepthLockCopy(language)
@@ -923,6 +925,7 @@ export function TradeCenter(props: {
   /* The "More ways to find a trade" fold. A link to `#trade-finder` (the Tools hub) opens it on arrival. */
   const [moreOpen, setMoreOpen] = useState(false)
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('review') === 'offer') setOffersOpen(true)
     if (window.location.hash !== '#trade-finder') return
     setMoreOpen(true)
     requestAnimationFrame(() => document.getElementById('trade-finder')?.scrollIntoView({ block: 'start' }))
@@ -3197,6 +3200,8 @@ export function TradeCenter(props: {
 
         {props.embedded ? null : (
         <details
+          ref={leagueJump}
+          id="af-review-offers"
           className="af-tc-fold af-tc-offers"
           open={offersOpen}
           onToggle={(e) => setOffersOpen(e.currentTarget.open)}

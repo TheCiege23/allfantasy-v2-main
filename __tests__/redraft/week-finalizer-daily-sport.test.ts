@@ -387,6 +387,25 @@ const NBA_GAMES = [
 const NBA_AFTER_GRACE = new Date('2026-10-27T18:00:00.000Z')
 
 describe('finalizeRedraftWeek — NBA', () => {
+  it('only seals a matchup-free Survivor week once, after all starter rows arrive', async () => {
+    const { prisma } = makeNbaPrisma(NBA_GAMES)
+    prisma.league.findFirst.mockResolvedValue({ survivorMode: true, platform: 'manual', settings: {} })
+    prisma.exileWeeklyEntry = { findMany: vi.fn(async () => []) }
+    prisma.redraftMatchup.findMany.mockResolvedValue([])
+    const attempt = () => finalizeRedraftWeek(
+      { seasonId: NBA_SEASON.id, week: 1, coverageFloor: 1 },
+      { prisma, now: () => NBA_AFTER_GRACE, recalculateMatchups: vi.fn(async () => ({ updated: 0 })) as any },
+    )
+    const rows = ['p1', 'p2'].map(playerId => ({ playerId, sport: 'NBA', isFinalized: true }))
+    prisma.playerWeeklyScore.findMany.mockResolvedValueOnce(rows.slice(0, 1))
+      .mockResolvedValueOnce([rows[0], { ...rows[1], isFinalized: false }]).mockResolvedValue(rows)
+    expect((await attempt()).refusal).toBe('stat_coverage_below_floor')
+    expect((await attempt()).finalized).toBe(true)
+    expect((await attempt()).alreadyFinal).toBe(true)
+    expect(prisma.playerWeeklyScore.updateMany).toHaveBeenCalledTimes(1)
+    expect(prisma.playerWeeklyScore.createMany).not.toHaveBeenCalled()
+  })
+
   it('lists NBA as date-windowed, read from SportsGame rather than the RI schedule', () => {
     expect(DATE_WINDOWED_SPORTS).toContain('NBA')
     expect(WEEK_KEYED_SPORTS).not.toContain('NBA')

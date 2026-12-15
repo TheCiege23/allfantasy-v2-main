@@ -3,12 +3,15 @@
 import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import '@/components/core-app/af-core.css'
+import { PlayerLeagueSwitch, type PlayerLeague } from '../player-finder/PlayerLeagueSwitch'
+import '@/components/core-app/af-league-directory.css'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
 import { StatStrip, type StatItem } from '@/components/core-app/primitives/StatStrip'
 import '@/components/core-app/af-player-finder.css'
 import '@/components/core-app/af-core-redraft-waivers-finder.css'
 import '@/components/core-app/af-player-finder-redesign.css'
 import '@/components/core-app/player-finder/af-finder-guide.css'
+import '@/components/core-app/player-finder/af-player-workspace.css'
 import { finderGuideMessages } from '@/lib/core-app/messages/finderGuide'
 import { leagueCountOf } from '@/lib/core-app/finderGuide'
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
@@ -249,7 +252,7 @@ export type PlayerFinderProps = {
   /** League mode: the same players read in the held league (holder, value, season points). */
   leagueShares?: LeagueShareView | null
   /** Every league the account plays, for the "pick leagues" control. */
-  pickLeagues?: Array<{ id: string; name: string; platform: string | null }>
+  pickLeagues?: PlayerLeague[]
   /** The account's saved pick (already intersected with `pickLeagues`); null = all. */
   savedPicks?: string[] | null
   /**
@@ -470,6 +473,25 @@ function rowAction(r: LeagueRow, last: string, t: FinderCopy, language: string):
 }
 
 /* 2026-11-20: what the player's "More detail" fold holds, named in a few words (MoreDetail `note`). */
+const workspaceMessages = defineMessages({
+  en: {
+    compare: 'Compare', cancel: 'Cancel', choose: 'Choose', selected: 'Selected',
+    pairing: (name: string) => 'Compare ' + name + ' with another player',
+    clear: 'Clear search',
+    comparePair: (name: string, other: string) => 'Compare ' + name + ' with ' + other,
+  },
+  es: {
+    compare: 'Comparar', cancel: 'Cancelar', choose: 'Elegir', selected: 'Elegido',
+    pairing: (name: string) => 'Compara a ' + name + ' con otro jugador',
+    clear: 'Borrar búsqueda',
+    comparePair: (name: string, other: string) => 'Comparar a ' + name + ' con ' + other,
+  },
+})
+
+function matchRef(match: PlayerMatch) {
+  return playerRef(match.sport, match.externalId, match.source)
+}
+
 const finderMoreDetailMessages = defineMessages({
   en: { note: 'Market value · this season · season stats' },
   es: { note: 'Valor de mercado · esta temporada · estadísticas por temporada' },
@@ -514,13 +536,18 @@ export function PlayerFinder({
   dynastyMarkers = null,
 }: PlayerFinderProps) {
   const { language } = useOptionalLanguage()
+  const workspace = messagesFor(workspaceMessages, language)
   const t = finderCopy(language)
   const g = messagesFor(finderGuideMessages, language)
   const moreDetailCopy = messagesFor(finderMoreDetailMessages, language)
   /* The home's headline: how many of your starters may not play, when the game-day read is on the page. */
   const flaggedStarters = triage?.available ? triage.data.rows.length : null
   const homeTitle = flaggedStarters == null ? g.homeTitle : flaggedStarters > 0 ? g.homeFlagged(flaggedStarters) : g.homeClear
-  const [matchPos, setMatchPos] = useState<string | null>(null)
+  const [selection, setSelection] = useState<{ key: string; ref: string } | null>(null)
+  const [position, setPosition] = useState<{ key: string; value: string | null } | null>(null)
+  const resultKey = JSON.stringify([query, sport, selectedLeagueId, signedIn, detail?.player.externalId])
+  const matchPos = position?.key === resultKey ? position.value : null
+  function setMatchPos(value: string | null) { setPosition({ key: resultKey, value }) }
   /** A loader's reason, in the reader's language (whole, or English as written). */
   const why = (reason: string) => reasonText(reason, language)
   const depthLocked = depthAccess?.unlocked === false
@@ -753,8 +780,24 @@ export function PlayerFinder({
     : matches
 
   const sheet = Boolean(detail && signedIn)
-  const sheetCloseHref = `/core/players${query.trim() ? `?q=${encodeURIComponent(query)}${leagueParam}` : selectedLeagueId ? `?league=${encodeURIComponent(selectedLeagueId)}` : ''}`
-  const posOptions = matchPositions(matches)
+  const searchParams = new URLSearchParams()
+  if (query.trim()) searchParams.set('q', query)
+  if (sport) searchParams.set('sport', sport)
+  if (selectedLeagueId) searchParams.set('league', selectedLeagueId)
+  const sheetCloseHref = '/core/players' + (searchParams.size ? '?' + searchParams.toString() : '')
+  searchParams.delete('q')
+  const resetHref = '/core/players' + (searchParams.size ? '?' + searchParams.toString() : '')
+  const searching = myPlayersHome && Boolean(query.trim())
+  const first = searching && !depthLocked && selection?.key === resultKey
+    ? matches.find(m => matchRef(m) === selection.ref) : null
+  const pool = first ? matches.filter(m => m.sport === first.sport) : matches
+  const comparable = new Set<string>()
+  const seenSport = new Set<string>()
+  for (const m of matches) {
+    if (seenSport.has(m.sport)) comparable.add(m.sport)
+    seenSport.add(m.sport)
+  }
+  const posOptions = matchPositions(pool)
   // A new search keeps the component mounted; a pick that matches nobody in it falls back to All.
   const activePos = matchPos && posOptions.includes(matchPos) ? matchPos : null
   /*
@@ -765,10 +808,10 @@ export function PlayerFinder({
   const yourLeaguesBy = new Map<string, number>()
   if (shares?.available) for (const r of shares.data.rows) if (r.player.sleeperId) yourLeaguesBy.set(`${r.player.sport}|${r.player.sleeperId}`, r.leagues)
   const yourLeagues = (m: PlayerMatch) => (m.sleeperId ? yourLeaguesBy.get(`${m.sport}|${m.sleeperId}`) ?? 0 : 0)
-  const filteredMatches = activePos ? matches.filter((m) => (m.position ?? '').trim().toUpperCase() === activePos) : matches
+  const filteredMatches = activePos ? pool.filter((m) => (m.position ?? '').trim().toUpperCase() === activePos) : pool
   const shownMatches = yourLeaguesBy.size > 0 ? [...filteredMatches].sort((a, b) => Number(yourLeagues(b) > 0) - Number(yourLeagues(a) > 0)) : filteredMatches
   return (
-    <div className={`af-core af-pf af-pf--2a${myPlayersHome ? ' af-pf--home' : ''}`} data-public={!signedIn} data-has-detail={Boolean(detail)} data-sheet={sheet || undefined}>
+    <div className={`af-core af-pf af-pf--2a${myPlayersHome ? ' af-pf--home' : ''}`} data-workspace={myPlayersHome ? searching ? "results" : "home" : undefined} data-public={!signedIn} data-has-detail={Boolean(detail)} data-sheet={sheet || undefined}>
       {/* Phones: the search, within thumb reach once it scrolls away. The league-mode bar and the sheet own that lane. */}
       {(detail && leagueView) || sheet ? null : <PhoneSearchDock />}
       {/* ── Search rail (360px) ─────────────────────────────────────── */}
@@ -784,6 +827,10 @@ export function PlayerFinder({
           layered on top (2026-09-05). See PlayerSearchBox for the rate-limit
           behaviour and why the form never depends on the suggestions.
         */}
+        {signedIn && (pickLeagues.length > 0 || selectedLeagueId) && (
+          <PlayerLeagueSwitch key={resultKey} leagues={pickLeagues} selected={selectedLeagueId}
+            saved={savedPicks} query={query} sport={sport} player={detailRef} vs={compareRef} />
+        )}
         <PlayerSearchBox query={query} sport={sport} selectedLeagueId={selectedLeagueId} signedIn={signedIn} />
 
         {/*
@@ -801,7 +848,8 @@ export function PlayerFinder({
         {(signedIn || matches.length > 0) && !(myPlayersHome && matches.length === 0 && query.trim() === '') ? (
           <section className={`af-card af-pf-matches${detail ? ' af-pf-d-only' : ''}`}>
             <header className="af-pf-section-head">
-              <h2 className="af-label">{t.matches(matches.length)}</h2>
+              <h2 className="af-label">{t.matches(shownMatches.length)}</h2>
+              {searching && <Link className="af-pick-reset" href={resetHref}>{workspace.clear}</Link>}
             </header>
 
             {matches.length === 0 ? (
@@ -810,16 +858,28 @@ export function PlayerFinder({
               </p>
             ) : (
               <>
-              {posOptions.length > 1 ? <MatchPositionFilter options={posOptions} value={activePos} onChange={setMatchPos} total={matches.length} /> : null}
+              {first && (
+                <div className="af-pick-pair">
+                  <span role="status">{workspace.pairing(first.name)}</span>
+                  <button type="button" onClick={() => setSelection(null)}>{workspace.cancel}</button>
+                </div>
+              )}
+              {posOptions.length > 1 ? <MatchPositionFilter options={posOptions} value={activePos} onChange={setMatchPos} total={pool.length} /> : null}
               <DynastyMarkersScope markers={dynastyMarkers}>
               <ul className="af-pf-match-list">
                 {shownMatches.map((m) => (
-                  <li key={`${m.sport}-${m.externalId}`} className="af-pf-match-li">
+                  <li key={matchRef(m)} className="af-pf-match-li" data-selected={first === m || undefined}>
                     <Link
                       // Sport-qualified: `externalId` alone is ambiguous across
                       // sports and opened whichever athlete came back first.
                       href={`/core/players?q=${encodeURIComponent(query)}&player=${encodeURIComponent(playerRef(m.sport, m.externalId, m.source))}${sportParam}${leagueParam}`}
                       className="af-pf-match"
+                      aria-label={[
+                        m.name,
+                        [m.position, m.team].filter(Boolean).join(' · ') || t.noPosition,
+                        m.sport !== 'NFL' && m.sport,
+                        yourLeagues(m) > 0 && g.yoursTag(yourLeagues(m)),
+                      ].filter(Boolean).join(', ')}
                       data-active={
                         detail?.player.externalId === m.externalId && detail?.player.sport === m.sport
                       }
@@ -836,8 +896,7 @@ export function PlayerFinder({
                         <span className="af-pf-match-meta">
                           {m.position || m.team ? (
                             <>
-                              {m.position ?? ''}
-                              {m.position && m.team ? ' · ' : ''}
+                              <span className="af-pick-meta-position">{m.position ?? ''}{m.position && m.team ? ' · ' : ''}</span>
                               {m.team ? (
                                 <>
                                   <TeamLogo sport={m.sport} team={m.team} />
@@ -853,6 +912,20 @@ export function PlayerFinder({
                         </span>
                       </span>
                     </Link>
+                    {searching && !depthLocked && comparable.has(m.sport) && (
+                      first && first !== m ? (
+                        <Link className="af-pick-compare" prefetch={false}
+                          href={`/core/players?q=${encodeURIComponent(query)}&player=${encodeURIComponent(matchRef(first))}&vs=${encodeURIComponent(matchRef(m))}${sportParam}${leagueParam}`}
+                          aria-label={workspace.comparePair(first.name, m.name)}>{workspace.choose} →</Link>
+                      ) : (
+                        <button type="button" className="af-pick-compare" aria-pressed={Boolean(first)}
+                          aria-label={t.compareWithName(m.name)}
+                          onClick={() => {
+                            setMatchPos(null)
+                            setSelection(first ? null : { key: resultKey, ref: matchRef(m) })
+                          }}>{first ? workspace.selected : workspace.compare}</button>
+                      )
+                    )}
                     {/* The row as the second name — only while another player is open. */}
                     {detail && !(detail.player.externalId === m.externalId && detail.player.sport === m.sport) && vsHref(playerRef(m.sport, m.externalId, m.source)) ? (
                       <Link href={vsHref(playerRef(m.sport, m.externalId, m.source)) as string} className="af-pf-match-vs" aria-label={t.compareWithName(m.name)}>
@@ -966,7 +1039,7 @@ export function PlayerFinder({
           you roster most, who you follow — instead of an empty search card. On a phone the rail's
           recent and trending lists drop below this (af-player-finder.css `.af-pf--home`).
         */}
-        {myPlayersHome ? (
+        {myPlayersHome && (!searching || matches.length === 0 || flaggedStarters != null) && (!leagueMode || flaggedStarters != null) ? (
           <header className="af-pf-home-head">
             {/* What the page is for (2026-11-13 guide): game-day alerts land here; search by name or team. */}
             <h2 className="af-display af-pf-home-title" data-testid="pf-home-title">{homeTitle}</h2>
@@ -978,11 +1051,12 @@ export function PlayerFinder({
         {myPlayersHome ? <HomeSportTabs sports={homeSports} active={sport} leagueId={selectedLeagueId} /> : null}
         {/* Game day first (2026-11-13 guide): your flagged starters sit right under the search; extras below. */}
         {!detail && signedIn && triage ? <GameDayTriage state={triage} nowIso={nowIso} leagueCount={leagueCount} /> : null}
-        {myPlayersHome ? <PushAsk placement="finder_home" notOnGameDays /> : null}
+        {/* Keep search results ahead of optional notifications. */}
         {!detail && signedIn && shares ? <PlayerSharesBoard state={shares} league={leagueShares} valuesLocked={depthLocked} /> : null}
         {myPlayersHome ? <FollowingBoard data={following} /> : null}
         {!detail && signedIn && !selectedLeagueId && pickLeagues.length > 1 ? <LeaguePicker leagues={pickLeagues} saved={savedPicks} /> : null}
         {myPlayersHome ? <WeeklyMvpCard mvp={weeklyMvp} /> : null}
+        {myPlayersHome && !searching ? <PushAsk placement="finder_home" notOnGameDays /> : null}
 
         {/* ── The league in context: who has him HERE ─────────────────── */}
         {detail && leagueView ? <LeagueOwnershipCard view={leagueView} playerName={detail.player.name} /> : null}

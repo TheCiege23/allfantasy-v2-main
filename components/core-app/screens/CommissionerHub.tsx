@@ -1,3 +1,4 @@
+import { LeagueFinder } from '@/components/core-app/LeagueFinder'
 import CommissionerActionQueue from '@/components/core-app/CommissionerActionQueue'
 import CommissionerWeeklyPlan from '@/components/core-app/CommissionerWeeklyPlan'
 import { NativeAutoSubsCommissioner } from '@/components/core-app/NativeAutoSubsControls'
@@ -13,7 +14,6 @@ import { Suspense, type ReactNode } from 'react'
 import '@/components/core-app/af-team-workspace.css'
 import '@/components/core-app/af-commish-hub.css'
 import '../af-commissioner-focus.css'
-import { ScrollableTabs } from '../ScrollableTabs'
 import '@/components/core-app/af-format-hubs.css'
 import '@/components/core-app/af-core-redraft-standings.css'
 import { HubHeroMedia } from '@/components/core-app/hubs/HubHeroMedia'
@@ -185,7 +185,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
   const shownTiles = tiles.filter((tile) => tile.key !== 'needs-you' && tile.key !== 'claimed' && tile.key !== 'deadline')
 
   return (
-    <div className="af-ch afh" data-format="all" data-testid="commissioner-league-hub">
+    <div className="af-ch afh" data-format="all" data-testid="commissioner-league-hub" data-find-scope="">
       <HubFoldOpener />
       <div className="af-ch-back-row">
         <Link className="afh-back" href="/core/commissioner">
@@ -308,7 +308,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         Nothing inside a section changed, and every section keeps its id.
       */}
 
-      <ScrollableTabs>
+      <LeagueFinder mode="tools" key={league.id}>
         <nav className="af-commish-sections" aria-label={t('Commissioner')}>
           <a href="#ch-group-weekly-work">{t('Weekly work')}</a>
           <a href="#ch-group-managers">{t('Managers')}</a>
@@ -316,7 +316,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
           <a href="#ch-group-reports-and-history">{t('Reports and history')}</a>
           <a href="#ch-group-help">{t('Help')}</a>
         </nav>
-      </ScrollableTabs>
+      </LeagueFinder>
       <section className="af-ch-grp" aria-labelledby="ch-group-weekly-work">
         <h2 className="af-ch-group" id="ch-group-weekly-work">{t('Weekly work')}</h2>
 

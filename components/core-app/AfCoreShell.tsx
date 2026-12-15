@@ -107,6 +107,15 @@ import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-core-shell.css'
 import './af-league-detail.css'
 import './af-core-toolbar.css'
+import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
+import { LeagueAttention } from './LeagueAttention'
+import { LeagueTaskContext, RoleOverview, WelcomeLine, type LeagueTask } from './RoleOverview'
+import { buildReviews } from '@/lib/core-app/coreJourney'
+import { LeagueJump } from './LeagueJump'
+import { CoreLeagueActions } from './LeagueActions'
+import { JourneyPrimary, LeagueAreas } from './JourneyNav'
+import { DecisionJourney } from './DecisionJourney'
+import './af-journey.css'
 import '@/components/league/native/redraft-identity.css'
 import '@/components/core-app/af-core-redraft.css'
 import '@/components/core-app/af-core-dynasty.css'
@@ -376,6 +385,9 @@ function urgencyBadge(count: number | null | undefined): NavItem['badge'] {
 type NavSection = { id: string; heading: string | null; items: NavItem[] }
 
 type AfCoreShellProps = {
+  /** The signed-in Core workspace supplies this. Embedded tournament shells have their own navigation. */
+  journeyViewerId?: string
+  welcomeUsername?: string | null
   nativeLeague?: boolean
   /**
    * The redraft identity's sport theme for a native redraft `?league=` (lib/core-app/coreShellRedraftIdentity.ts).
@@ -977,7 +989,8 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
      * different question, decided server-side by `getCommissionerHub` on every
      * render — this is a nav affordance, never the gate.
      */
-    ...(props.commissionerCount && props.commissionerCount > 0
+    ...(props.commissionerCount && props.commissionerCount > 0 &&
+      (!props.journeyViewerId || !props.selectedLeagueId || props.leagues.some(l => l.id === props.selectedLeagueId && l.isCommissioner))
       ? [
           {
             key: 'commissioner' as const,
@@ -986,7 +999,7 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
             href: props.selectedLeagueId
               ? `/core/commissioner?league=${encodeURIComponent(props.selectedLeagueId)}`
               : '/core/commissioner',
-            badge: { text: navCountText(props.commissionerCount), tone: 'count' as const },
+            badge: props.journeyViewerId && props.selectedLeagueId ? undefined : { text: navCountText(props.commissionerCount), tone: 'count' as const },
           },
         ]
       : []),
@@ -1247,12 +1260,23 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
       return
     }
     if (!open || hits.length === 0) return
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      setActive((i) => (i + 1) % hits.length)
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setActive((i) => (i <= 0 ? hits.length - 1 : i - 1))
+      const next = e.key === 'ArrowDown'
+        ? (active + 1) % hits.length
+        : active <= 0 ? hits.length - 1 : active - 1
+      setActive(next)
+
+      // Scroll only the suggestion list. Moving the page would displace the search field.
+      const list = listId ? document.getElementById(listId) : null
+      const option = document.getElementById(`${listId}-option-${next}`)
+      if (list && option) {
+        const top = list.getBoundingClientRect().top + list.clientTop
+        const bottom = top + list.clientHeight
+        const row = option.getBoundingClientRect()
+        if (row.top < top) list.scrollTop -= Math.ceil(top - row.top)
+        else if (row.bottom > bottom) list.scrollTop += Math.ceil(row.bottom - bottom)
+      }
     } else if (e.key === 'Enter' && active >= 0) {
       e.preventDefault()
       const hit = hits[active]
@@ -1261,6 +1285,31 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
   }
 
   const showList = open && q.trim().length >= 2
+
+  useEffect(() => {
+    if (!showList || !listId) return
+    const list = document.getElementById(listId)
+    if (!list) return
+    const viewport = window.visualViewport
+    const tabbar = wrapRef.current?.closest('.af-shell')?.querySelector('.af-tabbar')
+    const fitList = () => {
+      // The soft keyboard can shrink only the visual viewport, leaving CSS viewport units unchanged.
+      const screenBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight
+      const bar = tabbar?.getBoundingClientRect()
+      const bottom = bar?.height ? Math.min(screenBottom, bar.top) : screenBottom
+      const space = Math.floor(bottom - list.getBoundingClientRect().top - 8)
+      list.style.maxHeight = Math.max(50, Math.min(380, space)) + 'px'
+    }
+    fitList()
+    window.addEventListener('resize', fitList)
+    viewport?.addEventListener('resize', fitList)
+    viewport?.addEventListener('scroll', fitList)
+    return () => {
+      window.removeEventListener('resize', fitList)
+      viewport?.removeEventListener('resize', fitList)
+      viewport?.removeEventListener('scroll', fitList)
+    }
+  }, [showList, listId])
 
   return (
     <div className="af-search-wrap" ref={wrapRef}>
@@ -1407,6 +1456,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * publication instead of props — see shellSignals.tsx. Everything below reads the merged
    * `props`, so nothing downstream had to change.
    */
+  const [leagueJump, setLeagueJump] = useState<HTMLElement | null>(null)
+  const [leagueTask, setLeagueTask] = useState<LeagueTask | null>(null)
   const [publishedSignals, setPublishedSignals] = useState<ShellSignals | null>(null)
   /* The rail's matchup scores arrive after the shell paints (railScores.tsx). */
   const [railScores, setRailScores] = useState<RailScores | null>(null)
@@ -1446,11 +1497,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * is only opened from that bar, so nothing here becomes unreachable. A group left empty is dropped.
    */
   const moreSections = useMemo(() => {
-    const onBar = new Set(mobileItems.map((i) => i.key))
+    const onBar = props.journeyViewerId
+      ? new Set(['home', 'my-leagues', 'players'])
+      : new Set(mobileItems.map((i) => i.key))
     return sections
       .map((section) => ({ ...section, items: section.items.filter((item) => !onBar.has(item.key)) }))
       .filter((section) => section.items.length > 0)
-  }, [sections, mobileItems])
+  }, [sections, mobileItems, props.journeyViewerId])
   const { leagues, syncAge, syncEligibleCount, plan, weekLabel, active, children, comms } = props
   /*
    * The nav entry to light for this screen. Portfolio has no entry of its own since 2026-11-12; it
@@ -1617,13 +1670,19 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const toolSections = toolTerm ? moreSections.map((section) => ({
     ...section,
     items: section.items.filter((item) => copy(item.label).toLocaleLowerCase().includes(toolTerm)),
-  })).filter((section) => section.items.length) : moreSections
+  })).filter((section) => section.items.length) : props.journeyViewerId && props.selectedLeagueId
+    ? moreSections.filter(section => !LEAGUE_SCOPED_SECTIONS.has(section.id))
+    : moreSections
   /* League-first reuses the More sheet (and its focus handling) for two menus: Me and Play. */
   const [mobileSheet, setMobileSheet] = useState<'me' | 'play'>('me')
   /* League-first phones fold the full-width search into an icon; this opens it. */
   const [lfSearchOpen, setLfSearchOpen] = useState(false)
   const mobileMoreRef = useRef<HTMLElement | null>(null)
   const mobileMoreButtonRef = useRef<HTMLButtonElement | null>(null)
+  const journeyNav = {
+    active: navActive, sections, inLeague: Boolean(props.selectedLeagueId),
+    moreOpen: mobileMoreOpen, toggle: () => setMobileMoreOpen(open => !open),
+  }
   const mobileMoreScrimRef = useRef<HTMLButtonElement | null>(null)
   const [railClock, setRailClock] = useState<number | null>(null)
   const [railSwings, setRailSwings] = useState<Record<string, number>>({})
@@ -1926,6 +1985,14 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     () => withoutHidden(orderedLeagues, hiddenLeagueKey ? hiddenLeagueKey.split('.') : [], props.selectedLeagueId ?? null),
     [orderedLeagues, hiddenLeagueKey, props.selectedLeagueId],
   )
+  const reviewLeagues = useMemo(() => {
+    if (!props.journeyViewerId) return []
+    const scope = props.scope
+    const allowed = !props.selectedLeagueId && scope?.value
+      ? new Set(applyHomeScope(scope.leagues, parseHomeScope(scope.value), new Set(scope.favoriteIds)).map(l => l.id))
+      : null
+    return railLeagues.filter(l => !props.archivedLeagueIds?.includes(l.id) && (!allowed || allowed.has(l.id)))
+  }, [railLeagues, props.scope, props.selectedLeagueId, props.archivedLeagueIds, props.journeyViewerId])
   const hiddenRailCount = leagues.length - railLeagues.length
   const archivedLeagueKey = (props.archivedLeagueIds ?? []).join('.')
   const searchLeagues = useMemo(
@@ -2095,7 +2162,22 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const railMenuIds = railMenuSection ? railMenuSection.rows.filter((r) => !r.hub).map((r) => r.id) : []
   const railMenuLeague = railMenuId ? railLeagues.find((l) => l.id === railMenuId) ?? null : null
   const selectedLeague = leagues.find((league) => league.id === props.selectedLeagueId)
+  const decision = props.journeyViewerId && <DecisionJourney
+      key={JSON.stringify([props.journeyViewerId, active, props.selectedLeagueId])}
+      viewer={props.journeyViewerId}
+      active={active}
+      selected={props.selectedLeagueId}
+      leagues={reviewLeagues}
+      lineup={props.urgencyBadges?.lineupLeagueIds}
+      offers={props.urgencyBadges?.offerLeagueIds}
+      review={searchParams?.get('review')}
+      native={props.nativeLeague}
+      source={props.lineupHandoff}
+    />
   const selectedLeagueName = selectedLeague ? (railLabels.get(selectedLeague.id) ?? selectedLeague.name) : null
+  const chatBar = props.leagueFirst && props.selectedLeagueId ? (
+    <LeagueChatBar leagueId={props.selectedLeagueId} leagueName={selectedLeagueName} preview={props.leagueChatPreview ?? null} />
+  ) : null
 
   /*
    * 🛑 "MORE" WAS THE ONE /core OVERLAY THAT NEVER ADOPTED THE SHARED HOOK, AND IT HAND-ROLLED
@@ -2136,6 +2218,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   return (
     <div
       className="af-core af-shell"
+      data-journey={props.journeyViewerId ? 'true' : undefined}
       data-format={props.redraftSport ? 'redraft' : undefined}
       data-sport={props.redraftSport ?? undefined}
       data-dynasty-background={props.dynastyEra && !props.redraftSport && !props.leagueTheme ? 'true' : undefined}
@@ -2651,6 +2734,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           support") were the two furthest from the fold.
         */}
         <div className="af-nav-scroll">
+        {props.journeyViewerId ? <JourneyPrimary {...journeyNav} /> : <>
         {leagueTabs ? (
           <div className="af-nav-group" data-league-tabs="">
             {selectedLeagueName ? (
@@ -2785,6 +2869,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           </div>
         ) : null}
 
+        </>}
         </div>
 
         {/*
@@ -3129,13 +3214,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           */}
           {/* A failing card, on every screen (lib/billing/retention.ts). Renders nothing unless past due. */}
           <PaymentIssueBanner />
-          <HomePromptSlot enabled={active === 'home'}>
-            {active === 'home' ? <GameDayAlertsBanner /> : null}
-            {active === 'home' ? <SmsOptInCard eligible={Boolean(props.smsOptInEligible)} /> : null}
-            {active === 'home' ? <TeamFollowPrompt eligible={Boolean(props.teamFollowPromptEligible)} initialSport={props.teamFollowPromptSport} /> : null}
-            {/* The iOS push registrar is mounted once, in the root layout, so a tap is handled on every page. */}
-            {active === 'home' ? <CoreWelcomeTour leagueCount={leagues.length} /> : null}
-          </HomePromptSlot>
+          {props.journeyViewerId && active === 'home' && (
+            <WelcomeLine username={props.welcomeUsername} displayName={props.profile?.name} />
+          )}
+
           {/*
             The VISIBLE button, on the /core home screen: a real action row
             above the dashboard rather than a chip in the chrome. This is the
@@ -3178,7 +3260,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               needsCount={railCounts.needs}
             />
           ) : null}
-          {activeLeagueTab && activeLeagueTab.children.length > 1 ? (
+          {props.journeyViewerId ? (props.selectedLeagueId ?
+            navActive === 'my-team' || navActive === 'matchup' || navActive === 'waivers' || navActive === 'trades' ?
+              <CoreLeagueActions target={leagueJump} key={locationKey} active={navActive} sections={sections} translate={copy}
+                needsLineup={Boolean(props.urgencyBadges?.lineupLeagueIds?.includes(props.selectedLeagueId))}
+                hasOffer={Boolean(props.urgencyBadges?.offerLeagueIds?.includes(props.selectedLeagueId))} /> :
+            <LeagueAreas key={locationKey} sections={sections} active={navActive} copy={copy} /> : null
+          ) : activeLeagueTab && activeLeagueTab.children.length > 1 ? (
             <ScrollableTabs>
               <nav className="af-subtabs" aria-label={copy('Sections of this tab')} data-testid="af-subtabs">
                 {activeLeagueTab.children.map((child) => (
@@ -3197,14 +3285,42 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           {/*
             Inside a league, keep the task visible and let the reader expand help on demand.
           */}
-          <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId)} />
+          {props.journeyViewerId && active === 'home' ? (
+            <RoleOverview
+              viewer={props.journeyViewerId}
+              selected={props.selectedLeagueId}
+              leagues={reviewLeagues}
+              task={leagueTask}
+              hasReviews={buildReviews(reviewLeagues, props.urgencyBadges?.lineupLeagueIds, props.urgencyBadges?.offerLeagueIds)
+                .some(t => !props.selectedLeagueId || t.leagueId === props.selectedLeagueId)}
+            >
+              {decision}
+            </RoleOverview>
+          ) : decision}
+          <HomePromptSlot enabled={active === 'home'}>
+            {active === 'home' ? <GameDayAlertsBanner /> : null}
+            {active === 'home' ? <SmsOptInCard eligible={Boolean(props.smsOptInEligible)} /> : null}
+            {active === 'home' ? <TeamFollowPrompt eligible={Boolean(props.teamFollowPromptEligible)} initialSport={props.teamFollowPromptSport} /> : null}
+            {/* The iOS push registrar is mounted once, in the root layout, so a tap is handled on every page. */}
+            {active === 'home' ? <CoreWelcomeTour leagueCount={leagues.length} /> : null}
+          </HomePromptSlot>
+          <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId || (props.journeyViewerId && (active === 'home' || active === 'my-leagues' || active === 'players')))} />
+          {props.journeyViewerId && (active === 'my-team' || active === 'trades') &&
+            <div id="af-review-screen" tabIndex={-1} />}
           <ShellSignalsContext.Provider value={setPublishedSignals}>
             <RailScoresContext.Provider value={setRailScores}>
               <CoreNavPendingContext.Provider value={navPending != null}>
-                <PlayerCardProvider>{children}</PlayerCardProvider>
+                <LeagueJump.Provider value={props.journeyViewerId && props.selectedLeagueId ? setLeagueJump : null}>
+                <LeagueTaskContext.Provider value={setLeagueTask}>
+                  <LeagueAttention.Provider value={railAttention}>
+                    <PlayerCardProvider>{children}</PlayerCardProvider>
+                  </LeagueAttention.Provider>
+                </LeagueTaskContext.Provider>
+                </LeagueJump.Provider>
               </CoreNavPendingContext.Provider>
             </RailScoresContext.Provider>
           </ShellSignalsContext.Provider>
+          {active === 'players' && chatBar && <div className="af-finder-chat">{chatBar}</div>}
           {/*
             The College Football Playoff card, AFTER the screen on home (2026-11-06 phone pass: work
             first, offers after). 2026-11-23 (owner): the generic "Bracket leagues — Explore and create"
@@ -3243,15 +3359,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         reasoning as GeoRestrictionNotice above.
       */}
       {/* ── League-first: the league's chat, pinned above the bottom bar ── */}
-      {props.leagueFirst && props.selectedLeagueId ? (
-        <LeagueChatBar
-          leagueId={props.selectedLeagueId}
-          leagueName={selectedLeagueName}
-          preview={props.leagueChatPreview ?? null}
-        />
-      ) : null}
+      {active !== 'players' ? chatBar : null}
       {/* ── Phone bottom bar ────────────────────────────────────────── */}
-      {props.leagueFirst ? (
+      {props.journeyViewerId ? <JourneyPrimary {...journeyNav} mobile moreRef={mobileMoreButtonRef} /> : props.leagueFirst ? (
         <nav className="af-tabbar" aria-label={msg.mainNavAria}>
           <Link
             href="/core"
@@ -3377,7 +3487,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           >
             <header className="af-mobile-more-head">
               <span>
-                <span className="af-label">{copy(props.leagueFirst ? (mobileSheet === 'play' ? 'Play' : 'Me') : 'More')}</span>
+                <span className="af-label">{copy(props.leagueFirst && !props.journeyViewerId ? (mobileSheet === 'play' ? 'Play' : 'Me') : 'More')}</span>
                 <strong>
                   {selectedLeagueName ?? (props.scope?.label ? scopeLabelText(props.scope.label, language) : copy('All leagues'))}
                 </strong>
@@ -3414,6 +3524,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   <span>{copy('Create a league')}</span>
                 </Link>
               </div>
+              {props.journeyViewerId && props.leagueFirst && <div className="af-mobile-more-group">
+                {LEAGUE_FIRST_PLAY_LINKS.filter(item => !['/create-league', '/import'].includes(item.href) &&
+                  !sections.some(s => s.items.some(link => link.href === item.href))).map(item =>
+                  <Link key={item.href} href={item.href} className="af-mobile-more-link" onClick={() => setMobileMoreOpen(false)}>
+                    <span aria-hidden>{item.glyph}</span><span>{copy(item.label)}</span>
+                  </Link>)}
+              </div>}
               {/* The league tray, which had its own bar tab until Waivers took the slot (see MOBILE_BAR_KEYS). */}
               <div className="af-mobile-more-group">
                 <button
@@ -3444,7 +3561,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   The rail's way out of a league (2026-11-15), here too: on a tablet the rail is hidden
                   and this sheet stands in for it, so its "All leagues" row has to be reachable from here.
                 */}
-                {props.selectedLeagueId ? (
+                {props.selectedLeagueId && !props.journeyViewerId ? (
                   <ScopeResetLink className="af-mobile-more-link">
                     <span className="af-mobile-more-icon" aria-hidden>
                       <CoreNavIcon navKey="portfolio" />

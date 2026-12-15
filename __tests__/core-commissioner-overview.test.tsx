@@ -97,6 +97,30 @@ describe('getCommissionerOverview', () => {
     expect(data.ownsAny).toBe(true)
   })
 
+  it('shows both scoring conflicts only in the authorized native league queue', async () => {
+    run.listBroadcastLeagues.mockResolvedValue([
+      { id: 'N', platform: 'native', native: true },
+      { id: 'I', platform: 'sleeper', native: false },
+    ])
+    const nfl = {
+      sport: 'NFL', season: 2026,
+      settings: {
+        scoringSettings: { rules: { ppr: 1, interceptionThrown: -2 } },
+        nfl_scoring_config: { rules: { reception: 0.5, interception_thrown: -1 } },
+      },
+    }
+    m.league.findMany.mockResolvedValue([row('N', { ...nfl, platform: 'native' }), row('I', nfl)])
+    const data = await getCommissionerOverview({
+      userId: USER, candidateLeagueIds: ['N', 'I', 'X'], issues: [], now: NOW, language: 'es',
+    })
+    expect(m.league.findMany.mock.calls[0][0].where.id.in).toEqual(['N', 'I'])
+    const warnings = data.queue.filter(q => q.id.includes('scoring-differences'))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0].detail).toContain('0.5 por recepción')
+    expect(warnings[0].detail).toContain('-1 por intercepción lanzada')
+    expect(warnings[0].action?.href).toBe('/core/league-settings?league=N')
+  })
+
   it('reads no candidates at all for someone who runs nothing', async () => {
     const data = await getCommissionerOverview({ userId: USER, candidateLeagueIds: [], issues: [], now: NOW })
     expect(run.listBroadcastLeagues).not.toHaveBeenCalled()
@@ -251,6 +275,9 @@ function fixture(over: Partial<CommissionerOverviewData> = {}): CommissionerOver
       {
         leagueId: 'A',
         name: 'Dynasty Dragons',
+        variant: null,
+        topItem: null,
+        offSeason: false,
         platform: 'sleeper',
         sub: 'Sleeper · 12 managers · Dynasty',
         activity: { active: 11, total: 12, tone: 'warn' },
@@ -262,6 +289,9 @@ function fixture(over: Partial<CommissionerOverviewData> = {}): CommissionerOver
       {
         leagueId: 'B',
         name: 'Sunday Syndicate',
+        variant: null,
+        topItem: null,
+        offSeason: false,
         platform: 'yahoo',
         sub: 'Yahoo · 14 managers',
         activity: { reason: 'Not measured: this league has never synced' },
@@ -309,6 +339,7 @@ function fixture(over: Partial<CommissionerOverviewData> = {}): CommissionerOver
     partial: false,
     ladder: [],
     ladderLeagues: 0,
+    summary: { todo: 2, trades: 0, quiet: 0, resync: 1, leaguesWithNothing: 0 },
     ...over,
   }
 }

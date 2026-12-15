@@ -53,6 +53,7 @@ function renderHome(overrides: { commissioner?: boolean } = {}) {
       leagueId="league-g32"
       teamSlots={teams}
       userTeamName="User Team"
+      hasActiveRedraftSeason={false}
       isCommissioner={overrides.commissioner ?? false}
       draftDateIso={null}
       onOpenSettings={vi.fn()}
@@ -104,8 +105,8 @@ describe('G32 NFL redraft league home dashboard', () => {
       <NflRedraftLeagueHomeDashboard league={league} leagueId="league-g32" teamSlots={teams} isCommissioner
         draftDateIso={null} hasActiveRedraftSeason={false} onOpenSettings={vi.fn()} onOpenTab={onOpenTab} />,
     )
-    expect(screen.getByTestId('g32-home-row-invite')).toHaveTextContent('8/12')
-    fireEvent.click(screen.getByTestId('g32-home-row-invite'))
+    expect(screen.getByTestId('g32-home-next')).toHaveTextContent('8 of 12 teams claimed')
+    fireEvent.click(screen.getByRole('button', { name: 'Invite managers' }))
     expect(onOpenTab).toHaveBeenLastCalledWith('draft')
     expect(screen.getByTestId('g32-home-row-intelligence')).toHaveTextContent('AF Commissioner')
   })
@@ -200,4 +201,20 @@ describe('G32 concept intro overlay motion behavior', () => {
     expect((video as HTMLVideoElement).muted).toBe(true)
     expect((video as HTMLVideoElement).playsInline).toBe(true)
   })
+})
+
+it('shows actual seat progress and routes commissioners to available tools', () => {
+  const onOpenTab = vi.fn()
+  const props = { league, leagueId:'league-g32', teamSlots:teams, userTeamName:'Team', draftDateIso:null, hasActiveRedraftSeason:false,
+    onOpenTab, onOpenSettings:vi.fn(), availableTabIds:['commissioner','draft','roster'] }
+  const view = render(<NflRedraftLeagueHomeDashboard {...props} isCommissioner />)
+  expect(screen.getByRole('progressbar')).toHaveAttribute('value','8')
+  fireEvent.click(screen.getByRole('button', { name:'Manage league' }))
+  expect(onOpenTab).toHaveBeenCalledWith('commissioner')
+  view.rerender(<NflRedraftLeagueHomeDashboard {...props} isCommissioner={false} availableTabIds={['roster']} />)
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  expect(screen.queryByText('Manage league')).toBeNull()
+  expect(screen.queryByTestId('g32-home-next-action')).toBeNull()
+  fireEvent.click(screen.getByText('View roster'))
+  expect(onOpenTab).toHaveBeenCalledWith('roster')
 })

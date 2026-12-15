@@ -3,7 +3,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { RECORD_LABELS } from './types'
+import { RECORD_LABELS, activeRecordTypeFilter, isRetiredRecordType } from './types'
 import type { RecordType, RecordBookEntryView } from './types'
 import { detectRecords } from './RecordDetector'
 
@@ -11,7 +11,7 @@ export async function getRecordById(recordId: string): Promise<RecordBookEntryVi
   const r = await prisma.recordBookEntry.findUnique({
     where: { id: recordId },
   })
-  if (!r) return null
+  if (!r || isRetiredRecordType(r.recordType)) return null
   return {
     recordId: r.id,
     sport: r.sport,
@@ -32,7 +32,7 @@ export async function getRecordByIdInLeague(
   const r = await prisma.recordBookEntry.findFirst({
     where: { id: recordId, leagueId },
   })
-  if (!r) return null
+  if (!r || isRetiredRecordType(r.recordType)) return null
   return {
     recordId: r.id,
     sport: r.sport,
@@ -53,8 +53,15 @@ export async function listRecords(options: {
   season?: string | null
   limit?: number
 }): Promise<RecordBookEntryView[]> {
-  const where: { leagueId: string; sport?: string; recordType?: string; season?: string } = {
+  if (options.recordType && isRetiredRecordType(options.recordType)) return []
+  const where: {
+    leagueId: string
+    sport?: string
+    recordType: string | { notIn: string[] }
+    season?: string
+  } = {
     leagueId: options.leagueId,
+    recordType: activeRecordTypeFilter(),
   }
   if (options.sport) where.sport = options.sport
   if (options.recordType) where.recordType = options.recordType
@@ -82,7 +89,7 @@ export async function listRecords(options: {
 
 export async function getSeasonsWithRecords(leagueId: string): Promise<string[]> {
   const rows = await prisma.recordBookEntry.findMany({
-    where: { leagueId },
+    where: { leagueId, recordType: activeRecordTypeFilter() },
     distinct: ['season'],
     select: { season: true },
     orderBy: { season: 'desc' },

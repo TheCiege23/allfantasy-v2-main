@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeagueJump } from '@/components/core-app/LeagueJump'
 import Link from 'next/link'
 import { ProjectionFactorLine } from '@/components/projections/ProjectionFactorLine'
 import MyTeamHighlights from '@/components/core-app/MyTeamHighlights'
@@ -1748,6 +1749,7 @@ function MyTeamGuide({
 }
 
 export function MyTeam({ data, collegeRoster, rosterOnly = false, pirate = false }: MyTeamProps) {
+  const leagueJump = useLeagueJump()
   const g = useMessages(myTeamGuideMessages)
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
@@ -1839,7 +1841,7 @@ export function MyTeam({ data, collegeRoster, rosterOnly = false, pirate = false
   const roster = (
     <>
         {/* ── Starters ────────────────────────────────────────────────── */}
-        <section id={rosterOnly ? undefined : 'af-mt-starters'} className="af-frame af-mt-section af-mt-starters" {...offColumns(data.starters?.available ? data.starters.data.map((slot) => slot.player) : [])}>
+        <section ref={rosterOnly ? null : leagueJump} id={rosterOnly ? undefined : 'af-mt-starters'} className="af-frame af-mt-section af-mt-starters" {...offColumns(data.starters?.available ? data.starters.data.map((slot) => slot.player) : [])}>
           <header className="af-mt-section-head">
             <h2 className="af-label">{copy('Starters')}</h2>
             <LineupPeriodChip period={data.lineupPeriod} />

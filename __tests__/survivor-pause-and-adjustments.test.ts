@@ -25,7 +25,7 @@ vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/league/permissions', () => ({ requireCommissionerRole: vi.fn(async () => undefined) }))
 vi.mock('@/lib/survivor/survivorHostGuard', () => ({ survivorHostGuard: vi.fn(async () => null) }))
 
-import { syncWeeklyScores } from '@/lib/survivor/gameStateMachine'
+import { allScoresFinalizedForWeek, syncWeeklyScores } from '@/lib/survivor/gameStateMachine'
 import { POST } from '@/app/api/survivor/commissioner/route'
 
 function adjust(amount: number) {
@@ -70,6 +70,35 @@ describe('commissioner score adjustments', () => {
     await syncWeeklyScores('league-1', 3)
     expect(store.scores.get('league-1:user-1:3')).toMatchObject({ finalScore: 97, pointBoostApplied: 5, pointPenaltyApplied: 8 })
   })
+})
+
+describe('weekly immunity', () => {
+  it('does not elect a tribe on placeholder zeros or partial points', async () => {
+    store.game.immuneTribeId = 'stale'
+    nbaScore.mockResolvedValueOnce({ pts: 0, allFinalized: false })
+    expect(await syncWeeklyScores('league-1', 3)).toBe('pending')
+    expect(store.game.immuneTribeId).toBeNull()
+    expect(await syncWeeklyScores('league-1', 3)).toBe('pending')
+    expect(store.game.immuneTribeId).toBeNull()
+    nbaScore.mockResolvedValueOnce({ pts: 12, allFinalized: true })
+    expect(await syncWeeklyScores('league-1', 3)).toBe('ready')
+    expect(store.game.immuneTribeId).toBe('tribe-a')
+  })
+
+  it('does not finalize with a missing or duplicate roster link', async () => {
+    for (const missing of [null, 'roster-1']) {
+      db.survivorPlayer.findMany.mockResolvedValueOnce([{ redraftRosterId: 'roster-1' }, { redraftRosterId: missing }])
+      expect(await allScoresFinalizedForWeek('league-1', 3)).toBe(false)
+    }
+  })
+
+  it.each([{ weekScoringFinalAt: new Date() }, { activeCouncilId: 'c' }, { currentWeek: 4 }])(
+    'preserves immunity during a sealed, active council or different week', async guard => {
+      store.game = { ...guard, immuneTribeId: 'winner' }
+      await syncWeeklyScores('league-1', 3)
+      expect(db.survivorWeeklyScore.upsert).not.toHaveBeenCalled()
+      expect(store.game.immuneTribeId).toBe('winner')
+    })
 })
 
 describe('a paused season', () => {

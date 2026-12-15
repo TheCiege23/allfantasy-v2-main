@@ -10,9 +10,15 @@ import { syncCfpPreview } from "@/lib/playoffs/syncCfpPreview"
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
 
+const SYNC_REPORT_STATUS = 200
+
 /**
  * Railway invokes this with POST and CRON_SECRET. NBA Cup automatically publishes
  * schedules and results when apply=true. CFP retains its existing opt-in guard.
+ *
+ * A sync that ran but did not succeed answers 200 with `ok: false` and the reason in
+ * the body. It used to answer 502, and Cloudflare replaces an origin 502 with its own
+ * HTML error page, so the reason never reached the caller. The cron script reads `ok`.
  */
 export async function POST(request: NextRequest) {
   if (!requireCronAuth(request, "CRON_SECRET")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -28,27 +34,17 @@ export async function POST(request: NextRequest) {
     const experience = body.apply === true && result.applied
       ? await sweepBracketExperience(sport, season).catch(() => ({ failures: 1, processed: 0, alerts: 0 }))
       : null
-    return NextResponse.json({ ok: result.failures.length === 0 && !experience?.failures, ...result, experience }, { status: result.failures.length || experience?.failures ? 502 : 200 })
+    return NextResponse.json({ ok: result.failures.length === 0 && !experience?.failures, ...result, experience }, { status: SYNC_REPORT_STATUS })
   }
   if (sport === "nba_cup") {
     const result = await syncNbaCupTournament({ season, apply: body.apply === true })
     const experience = body.apply === true ? await sweepBracketExperience(sport, season).catch(() => ({ failures: 1, processed: 0, alerts: 0 })) : null
-    return NextResponse.json({ ok: result.failures.length === 0 && !experience?.failures, ...result, experience }, { status: result.failures.length || experience?.failures ? 502 : 200 })
+    return NextResponse.json({ ok: result.failures.length === 0 && !experience?.failures, ...result, experience }, { status: SYNC_REPORT_STATUS })
   }
   const apply = process.env.BRACKET_AUTO_RESULT_SYNC_ENABLED === "true" && body.apply === true
   const preview = await syncCfpPreview({ season, apply: body.apply === true }).catch(() => ({ status: "unavailable" }))
   const officialField = await syncCfpOfficialField({ season, apply: body.apply === true })
   const result = await syncSeasonBracketResults({ sport, season, apply })
   const experience = apply ? await sweepBracketExperience(sport, season).catch(() => ({ failures: 1, processed: 0, alerts: 0 })) : null
-  if (!officialField.ok || experience?.failures) {
-    // Cloudflare replaces this route's 502 body with its own error page, so the caller never sees the
-    // reason. Log it here, where Railway keeps it (the ncaaf run has failed every 15 min since 2026-12-14).
-    console.error("[season-bracket-results] ncaaf sync not ok", {
-      season,
-      officialField: officialField.status,
-      experienceFailures: experience?.failures ?? 0,
-      preview: (preview as { status?: string }).status ?? null,
-    })
-  }
-  return NextResponse.json({ ok: officialField.ok && !experience?.failures, ...result, officialField, preview, experience }, { status: !officialField.ok || experience?.failures ? 502 : 200 })
+  return NextResponse.json({ ok: officialField.ok && !experience?.failures, ...result, officialField, preview, experience }, { status: SYNC_REPORT_STATUS })
 }

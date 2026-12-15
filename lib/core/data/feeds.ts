@@ -7,7 +7,7 @@ type Lookup<T> = (window: DataWindow, ids: string[]) => Promise<T[]>
 
 /** Each feed can be replaced independently. The IDs passed to a feed belong to its own namespace. */
 export interface DataFeeds {
-  players: Lookup<Observed & { externalId: string; name: string; team: string | null; position: string | null }>
+  players: Lookup<Observed & { externalId: string; name: string; team: string | null; position: string | null; status?: string | null }>
   games: Lookup<Observed & { externalId: string; startTime: Date | null; homeTeam: string; awayTeam: string }>
   lines: Lookup<Weekly>
   projections: Lookup<Weekly>
@@ -34,7 +34,7 @@ export function storedFeeds(source: string): DataFeeds {
           createdAt: { lte: w.asOf }, fetchedAt: { lte: w.asOf }, updatedAt: { lte: w.asOf }, expiresAt: { gt: w.asOf },
           ...(source === 'sleeper' ? { sleeperId: { in: ids } } : { externalId: { in: ids } }),
         },
-        select: { ...observed, externalId: true, sleeperId: true, name: true, team: true, position: true },
+        select: { ...observed, externalId: true, sleeperId: true, name: true, team: true, position: true, status: true },
       })
       return rows.map(({ sleeperId, ...row }) => ({
         ...row, externalId: source === 'sleeper' ? sleeperId! : row.externalId,

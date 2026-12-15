@@ -1,11 +1,12 @@
 'use client'
 
+import { LeagueActions } from '@/components/core-app/LeagueActions'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { pirateKeeperCostLabel } from '@/lib/pirate/tradeViewTypes'
 import { PirateTradeBlock } from '@/components/pirate/PirateTradeBlock'
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LeagueTeamSlot, UserLeague } from '@/app/dashboard/types'
 import type { LeagueTradeAsset, LeagueTradeBlockPanelItem, LeagueTradeHistoryItem } from '@/components/league/types'
 import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModal'
@@ -257,6 +258,7 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
   }, [load])
   useVisibleRefresh(() => load(true))
 
+  const activeTrades = useRef<HTMLElement>(null)
   const active = useMemo(() => panel?.activeTrades ?? [], [panel])
   const offers = useMemo(
     () => active.filter((t) => (t.viewerIsReceiver && t.status === 'pending') || (t.viewerIsCommissioner && t.status === 'awaiting_commissioner')),
@@ -424,9 +426,17 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
       {actionErr ? <p className="nls-error" role="alert">{actionErr}</p> : null}
       {loading && !panel ? <p className="nls-empty" role="status">Loading trades…</p> : null}
 
+      {panel && !error && !loading && (
+        <LeagueActions screen="trades" incoming={offers.filter(t => t.status === 'pending').length}
+          outgoing={outgoing.length} approvals={offers.filter(t => t.status === 'awaiting_commissioner').length}
+          review={() => {
+            activeTrades.current?.focus({ preventScroll: true })
+            activeTrades.current?.scrollIntoView({ block: 'start' })
+          }} />
+      )}
       {panel ? (
         <div className="nls-trades-wrap"><div className="nls-trades-split">
-          <section className="nls-trades-active" aria-label="Active trades">
+          <section ref={activeTrades} tabIndex={-1} className="nls-trades-active" aria-label="Active trades">
             <h3 className="nls-trades-title">Active trades <span className="nls-trades-count">{offers.length + outgoing.length}</span></h3>
             {offerCards}
             {outgoing.length ? (

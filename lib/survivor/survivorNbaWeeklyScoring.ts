@@ -4,7 +4,8 @@ import { fromZonedTime } from 'date-fns-tz'
 import { prisma } from '@/lib/prisma'
 import { readWeekGames, type WeekGameRow } from '@/lib/redraft/weekGames'
 import { loadWeekLineups, weekSlotType } from '@/lib/redraft/weekLineupSlots'
-import { calculateScoreFromSportConfig, isScoringStarterSlot } from '@/lib/redraft/scoringEngine'
+import { loadNbaSurvivorBoxes } from './nbaSurvivorBoxes'
+import { calculateScoreForLeague, calculateScoreFromSportConfig, isScoringStarterSlot } from '@/lib/redraft/scoringEngine'
 import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 import { nbaTeamKey } from '@/lib/roster-lineup-engine/lineupLockService'
@@ -37,7 +38,7 @@ function readPickState(value: unknown): { playerId: string; gameKey: string; sta
 
 async function loadRosterWeek(leagueId: string, legacyRosterId: string, week: number, now: Date, includeHistory = false) {
   const [league, roster] = await Promise.all([
-    prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, season: true, survivorMode: true, settings: true } }),
+    prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, season: true, survivorMode: true, settings: true, platform: true } }),
     prisma.roster.findFirst({ where: { id: legacyRosterId, leagueId }, select: { redraftRosterId: true, platformUserId: true } }),
   ])
   if (!league?.survivorMode || league.sport !== 'NBA' || !roster?.redraftRosterId || !roster.platformUserId) return null
@@ -56,7 +57,7 @@ async function loadRosterWeek(leagueId: string, legacyRosterId: string, week: nu
     prisma.survivorCommissionerAction.findMany({ where: { leagueId, week, actionType: 'nba_game_pick', targetUserId: roster.platformUserId }, select: { newState: true }, orderBy: { executedAt: 'asc' } }),
   ])
   const pickByPlayer = new Map(picks.map(pick => readPickState(pick.newState)).filter((pick): pick is NonNullable<typeof pick> => Boolean(pick)).map(pick => [pick.playerId, pick]))
-  return { league, roster, games, players, pickByPlayer }
+  return { league, roster, games, players, pickByPlayer, window }
 }
 
 export async function getNbaSurvivorGameOptions(input: { leagueId: string; rosterId: string; week: number; now?: Date }): Promise<{ ok: true; season: number; week: number; players: PlayerOption[] } | { ok: false; error: string }> {
@@ -127,6 +128,8 @@ async function scoreNbaSurvivorRoster(
   const benched = await loadForcedBench(input.leagueId, input.legacyRosterId, input.week).catch(() => new Set<string>())
   const starters = week.players.filter(player => isScoringStarterSlot(weekSlotType({ ...player, rosterId: week.roster.redraftRosterId! }, lineups)) && !benched.has(player.playerId))
   if (!starters.length) return { pts: 0, allFinalized: false }
+  const lookup = await loadNbaSurvivorBoxes(starters, week.league.platform, input.season, input.week,
+    week.window.start, week.window.end)
   let points = 0
   let allFinalized = true
   /*
@@ -140,12 +143,17 @@ async function scoreNbaSurvivorRoster(
     const fixtures = gamesForTeam(week.games, player.team, player.addedAt, player.droppedAt)
     const pick = week.pickByPlayer.get(player.playerId)
     const countingGames = oneGamePerPlayer ? [pick ? fixtures.find(game => gameKey(game) === pick.gameKey) : fixtures[0]].filter((game): game is WeekGameRow => Boolean(game)) : fixtures
+    if (!countingGames.length && (!nbaTeamKey(player.team) ||
+        (!player.droppedAt && (pick || (/^\d+$/.test(player.playerId) && !gamesForTeam(week.games, player.team).length))))) {
+      allFinalized = false
+      continue
+    }
     if (!countingGames.length) {
       byPlayer?.set(player.playerId, { points: 0, final: true, games: 0 })
       continue
     }
     const weekly = await prisma.playerWeeklyScore.findUnique({ where: { playerId_week_season_sport: { playerId: player.playerId, week: input.week, season: input.season, sport: 'NBA' } }, select: { isFinalized: true } })
-    const final = Boolean(weekly?.isFinalized)
+    let final = Boolean(weekly?.isFinalized)
     if (!final) {
       allFinalized = false
       if (!byPlayer) continue
@@ -154,20 +162,27 @@ async function scoreNbaSurvivorRoster(
     let played = 0
     for (const fixture of countingGames) {
       const gameDate = fixture.startTime && easternCalendarDay(fixture.startTime)
-      if (!gameDate) { allFinalized = false; continue }
-      const stats = await prisma.playerGameStat.findMany({ where: { playerId: player.playerId, sportType: 'NBA', season: input.season, gameDate }, select: { normalizedStatMap: true, team: true, opponent: true, gameId: true } })
+      if (!gameDate) { allFinalized = false; final = false; continue }
       const team = nbaTeamKey(player.team)
       const opponent = nbaTeamKey(fixture.homeTeam) === team ? nbaTeamKey(fixture.awayTeam) : nbaTeamKey(fixture.homeTeam)
+      if (/^\d+$/.test(player.playerId)) {
+        const box = lookup?.(player.playerId, gameDate, team, opponent)
+        if (!box?.verified) { final = false; allFinalized = false }
+        if (!box?.stats) continue
+        playerPoints += calculateScoreForLeague(week.league, box.stats, player.position)
+        played += 1
+        continue
+      }
+      const stats = await prisma.playerGameStat.findMany({ where: { playerId: player.playerId, sportType: 'NBA', season: input.season, gameDate }, select: { normalizedStatMap: true, team: true, opponent: true, gameId: true } })
       const matched = stats.filter(row => nbaTeamKey(row.team) === team && nbaTeamKey(row.opponent) === opponent)
-      if (matched.length > 1) { allFinalized = false; continue }
-      // A finalized week with no line for this game means a DNP, worth zero.
+      if (matched.length > 1) { final = false; allFinalized = false; continue }
       if (matched.length === 1) {
         const value = await calculateScoreFromSportConfig(input.leagueId, player.playerId, input.week, matched[0].normalizedStatMap as Record<string, number>, player.position)
         playerPoints += value
         played += 1
-        if (final) points += value
       }
     }
+    if (final) points += playerPoints
     byPlayer?.set(player.playerId, { points: Math.round(playerPoints * 100) / 100, final, games: played })
   }
   return { pts: Math.round(points * 100) / 100, allFinalized, ...(byPlayer ? { byPlayer } : {}) }

@@ -1,0 +1,151 @@
+import type { PrismaClient } from '@prisma/client'
+import { isoDay, scheduleKeyPrefix, type ScheduleGame } from '@/lib/sports-data/riScheduleCache'
+import { normalizeGameStatus } from '@/lib/sports/gameStatus'
+import type { MissingStatVerdict } from './weekStatEvidence'
+
+type Starter = { playerId: string; sport: string; team: string | null; playerName?: string | null }
+type Db = Pick<PrismaClient, 'sportsDataCache' | 'sportsPlayer' | 'playerIdentityMap' | 'sportsGame' | 'playerGameStat'>
+type Result = { homeTeam: string; awayTeam: string; homeScore: number | null; awayScore: number | null; status: string | null }
+type Line = { team: string | null; opponent: string | null; providerPlayerId: string | null; normalizedStatMap: unknown }
+const dayMs = 86_400_000
+const key = (s?: string | null) => s?.trim().toUpperCase()
+const numeric = (s?: string | null) => !!s && /^\d+$/.test(s)
+const record = (v: unknown) => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
+
+// A teammate's weekly points cannot establish coverage of a particular game.
+// Refuse partial boxes, including a missing scoreless contributor. The feed
+// rounds minutes, so even a one-minute discrepancy must wait for better evidence.
+export function completeCollegeBox(game: Result, rows: Line[]) {
+  if (normalizeGameStatus(game.status) !== 'final' || !game.homeTeam || !game.awayTeam ||
+      game.homeTeam === game.awayTeam || !validCount(game.homeScore) || !validCount(game.awayScore) ||
+      game.homeScore === game.awayScore || !game.homeScore || !game.awayScore) return false
+  const ids = new Set<string>()
+  const sides = [game.homeTeam, game.awayTeam]
+  const points = [0, 0], minutes = [0, 0], participants = [0, 0]
+  for (const row of rows) {
+    const side = sides.indexOf(row.team ?? '')
+    const id = row.providerPlayerId
+    const stats = record(record(row.normalizedStatMap).stats)
+    if (side < 0 || row.opponent !== sides[1 - side] || !id || !numeric(id) || ids.has(id) ||
+        !validCount(stats.points) || !validCount(stats.minutes) || String(stats.player_id) !== id) return false
+    ids.add(id)
+    points[side] += stats.points
+    minutes[side] += stats.minutes
+    if (stats.minutes > 0) participants[side]++
+  }
+  return points[0] === game.homeScore && points[1] === game.awayScore && participants.every(n => n >= 5) &&
+    minutes[0] === minutes[1] && minutes[0] >= 200 && (minutes[0] - 200) % 25 === 0
+}
+
+export type CollegeEvidenceCounts = { offWeek: number; noAppearance: number; held: number }
+
+/** Only called for elapsed native college basketball weeks with missing starter scores.
+ * Require a provider team ID and the same school in both neighboring fortnight windows.
+ * A current roster status cannot establish a player's historical availability. */
+export async function classifyCollegeWeek(db: Db, season: number, window: { start: Date; end: Date },
+  missing: Starter[], now: Date) {
+  const verdicts = new Map<string, MissingStatVerdict>()
+  const counts: CollegeEvidenceCounts = { offWeek: 0, noAppearance: 0, held: missing.length }
+  const finish = () => ({ verdicts, counts, gapTeams: [...new Set(missing
+    .filter(m => verdicts.get(m.sport + '::' + m.playerId) === 'game_box_missing')
+    .map(m => m.team).filter((t): t is string => !!t))] })
+  for (const p of missing) verdicts.set(p.sport + '::' + p.playerId, 'game_box_missing')
+  const ids = missing.filter(p => p.sport === 'NCAAB' && numeric(p.playerId)).map(p => p.playerId)
+  const { start, end } = window
+  if (!ids.length || end.getTime() - start.getTime() !== 7 * dayMs || now < end) return finish()
+  const prefix = scheduleKeyPrefix('NCAAB', season)
+  const days = Array.from({ length: 35 }, (_, i) => isoDay(new Date(start.getTime() + (i - 14) * dayMs)))
+  const week = days.slice(14, 21)
+  const cache = await db.sportsDataCache.findMany({
+    where: { cacheKey: { in: [prefix + 'meta', ...days.map(day => prefix + day)] } },
+    select: { cacheKey: true, data: true },
+  })
+  const byKey = new Map(cache.map(row => [row.cacheKey.slice(prefix.length), record(row.data)]))
+  const refreshed = Date.parse(String(byKey.get('meta')?.syncedAt))
+  if (!Number.isFinite(refreshed) || refreshed < end.getTime() || refreshed > now.getTime()) return finish()
+  const fixtures: ScheduleGame[] = []
+  const seen = new Set<string>()
+  for (const day of days) {
+    const games = byKey.get(day)?.games
+    if (!Array.isArray(games) || !games.length) {
+      if (week.includes(day)) return finish()
+      continue
+    }
+    for (const g of games as ScheduleGame[]) {
+      if (!g || g.day !== day || !g.homeTeam || !g.awayTeam || !numeric(g.homeTeamId) || !numeric(g.awayTeamId) ||
+          g.gameId !== [day.replace(/-/g, ''), g.awayTeamId, g.homeTeamId].join('-') || seen.has(g.gameId)) {
+        if (week.includes(day)) return finish()
+        continue
+      }
+      seen.add(g.gameId)
+      fixtures.push(g)
+    }
+  }
+
+  const [identities, catalog, results] = await Promise.all([
+    db.playerIdentityMap.findMany({
+      where: { sport: 'NCAAB', OR: [{ rollingInsightsId: { in: ids } }, { sleeperId: { in: ids } }] },
+      select: { id: true, rollingInsightsId: true, sleeperId: true, canonicalName: true, currentTeam: true },
+    }),
+    db.sportsPlayer.findMany({
+      where: { sport: 'NCAAB', source: 'rolling_insights', externalId: { in: ids }, expiresAt: { gt: now } },
+      select: { externalId: true, name: true, team: true, teamId: true },
+    }),
+    db.sportsGame.findMany({
+      where: { sport: 'NCAAB', season, source: 'rolling_insights',
+        OR: week.map(day => ({ externalId: { startsWith: day.replace(/-/g, '') + '-' } })) },
+      select: { externalId: true, status: true, homeTeam: true, awayTeam: true, homeScore: true, awayScore: true },
+    }),
+  ])
+  const inWeek = fixtures.filter(g => week.includes(g.day))
+  const teamIds = new Set(catalog.map(p => p.teamId))
+  const relevant = inWeek.filter(g => teamIds.has(g.homeTeamId ?? null) || teamIds.has(g.awayTeamId ?? null))
+  const lines = await db.playerGameStat.findMany({
+    where: { sportType: 'NCAAB', season, gameDate: { gte: start, lt: end },
+      OR: [{ playerId: { in: [...ids, ...identities.map(p => p.id)] } }, { providerPlayerId: { in: ids } },
+        { gameId: { in: relevant.map(g => g.gameId) } }] },
+    select: { playerId: true, providerPlayerId: true, team: true, opponent: true, source: true,
+      gameId: true, gameDate: true, normalizedStatMap: true },
+  })
+  const complete = new Set<string>()
+  for (const g of relevant) {
+    const result = results.find(r => r.externalId === g.gameId)
+    if (!result || normalizeGameStatus(g.status) !== 'final' || g.replacedBy) continue
+    const box = lines.filter(row => row.gameId === g.gameId && row.source === 'rolling_insights_live' &&
+      row.gameDate && isoDay(row.gameDate) === g.day)
+    if (completeCollegeBox(result, box)) complete.add(g.gameId)
+  }
+  for (const p of missing) {
+    const id = p.playerId
+    const registry = identities.filter(r => r.rollingInsightsId === id || r.sleeperId === id)
+    const player = catalog.find(r => r.externalId === id)
+    const club = key(p.team), name = key(p.playerName)
+    if (p.sport !== 'NCAAB' || !player?.teamId || !numeric(player.teamId) || !name || !club ||
+        registry.length !== 1 || registry[0].rollingInsightsId !== id ||
+        key(registry[0].canonicalName) !== name || key(player.name) !== name ||
+        key(player.team) !== club || key(registry[0].currentTeam) !== club ||
+        lines.some(l => l.playerId === id || l.providerPlayerId === id || l.playerId === registry[0].id)) continue
+    const tid = player.teamId
+    const games = fixtures.filter(g => g.homeTeamId === tid || g.awayTeamId === tid ||
+      key(g.homeTeam) === club || key(g.awayTeam) === club)
+    if (games.some(g => (g.homeTeamId === tid) !== (key(g.homeTeam) === club) ||
+        (g.awayTeamId === tid) !== (key(g.awayTeam) === club))) continue
+    const slate = games.filter(g => week.includes(g.day))
+    // A result absent from the cached schedule is a contradiction, even on a supposed bye.
+    if (results.some(r => r.externalId.split('-').slice(1).includes(tid) &&
+        !slate.some(g => g.gameId === r.externalId))) continue
+    if (!slate.length) {
+      const anchored = games.filter(g => !g.replacedBy && ['scheduled', 'final'].includes(normalizeGameStatus(g.status)))
+      if (!anchored.some(g => g.day < week[0]) || !anchored.some(g => g.day > week[6])) continue
+      verdicts.set(p.sport + '::' + id, 'no_game')
+      counts.offWeek++
+    } else {
+      if (!slate.every(g => complete.has(g.gameId))) continue
+      verdicts.set(p.sport + '::' + id, 'did_not_play')
+      counts.noAppearance++
+    }
+    counts.held--
+  }
+  return finish()
+}

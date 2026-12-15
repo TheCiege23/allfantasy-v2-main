@@ -64,6 +64,33 @@ export function topTeamScores(data: Pick<StoryData, 'fixtures' | 'teams'>, limit
     .map((s, i) => ({ rank: i + 1, teamName: data.teams.get(s.team)!.name, season: s.season, week: s.week, points: Math.round(s.points * 100) / 100 }))
 }
 
+/** One row of the Record Book's "Weekly high scores" list. */
+export type WeeklyHighScoreView = { rank: number; holder: string; season: number; week: number; value: string }
+
+/**
+ * What the Record Book shows under "Weekly high scores": one team's score in ONE week, from the
+ * league's final head-to-head results (`topTeamScores`), and nothing else.
+ *
+ * ⚠ NOT the record-book engine's `highest_score` rows. This list used to prefer them whenever the
+ * engine had run, and they are not weekly scores: lib/record-book-engine/RecordDetector.ts built
+ * `highest_score` from `SeasonResult.pointsFor`, a team's points for the whole season, one row per
+ * season (the type is retired now, see RETIRED_RECORD_TYPES; old rows remain in the table). A league
+ * that had finished a season therefore read "1,650.40" under "Weekly high scores",
+ * with a season and no week. A row here must carry a week; a number with no week is not a weekly score.
+ *
+ * `undefined` = still loading, `null` = the read failed, `[]` = loaded and no final week yet.
+ */
+export function weeklyHighScores(
+  loaded: { teamRows?: readonly TeamHighScoreRow[]; teamSeasons?: readonly number[] } | null | undefined,
+): { rows: WeeklyHighScoreView[] | null | undefined; seasons: number[] | null } {
+  if (loaded === undefined) return { rows: undefined, seasons: null }
+  if (loaded === null) return { rows: null, seasons: null }
+  const rows = (loaded.teamRows ?? [])
+    .filter((r) => Number.isFinite(r.points) && Number.isInteger(r.week) && r.week > 0)
+    .map((r, i) => ({ rank: i + 1, holder: r.teamName, season: r.season, week: r.week, value: r.points.toFixed(2) }))
+  return { rows, seasons: rows.length && loaded.teamSeasons?.length ? [...loaded.teamSeasons] : null }
+}
+
 /** One starter whose points the league office's stats changed after the week sealed. */
 export type CorrectionChange = {
   player: string

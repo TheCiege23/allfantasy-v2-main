@@ -26,6 +26,7 @@ import { SUPPORT_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { ConnectedRoster } from './ConnectedRoster'
 import { RedraftHomeDeck } from './RedraftHomeDeck'
 import { DynastyHomeDeck } from './DynastyHomeDeck'
+import { PlayoffOutlook } from '@/components/core-app/PlayoffOutlook'
 import { PredictionLeaderboard } from '@/components/core-app/PredictionLeaderboard'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { platformLabel as platformName } from '@/lib/core-app/platformLinks'
@@ -1360,7 +1361,12 @@ export function LeagueHome({
             )}
           </StatePanel></LeagueSection>
       {/* The league chat's prediction polls, scored over the season. AF-hosted leagues only. */}
-      <LeagueSection id="insights">{isNativePlatform(league.platform) ? <PredictionLeaderboard leagueId={league.id} /> : null}</LeagueSection>
+      <LeagueSection id="insights">
+        {league.sport === 'NFL' && !elimination && !betweenSeasons && isNativePlatform(league.platform)
+          ? <PlayoffOutlook key={league.id + '-' + league.currentWeek} leagueId={league.id} />
+          : null}
+        {isNativePlatform(league.platform) ? <PredictionLeaderboard leagueId={league.id} /> : null}
+      </LeagueSection>
 
         </div>
       </MoreDetail>

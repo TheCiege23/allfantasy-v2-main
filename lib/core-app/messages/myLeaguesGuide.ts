@@ -10,6 +10,14 @@ const pluralEs = plural
 
 export const myLeaguesGuideMessages = defineMessages({
   en: {
+    addLeague: 'Add a league',
+    pending: (n: number) => n === 1 ? '1 league to review' : n + ' leagues to review',
+    offers: 'Review offers', filteredTitle: 'League results',
+    results: (n: number) => n === 1 ? '1 match' : n + ' matches',
+    clearAll: 'Reset all', actions: (name: string) => 'Actions for ' + name,
+    checkTeam: 'Check lineup', openTeam: 'My team', manage: 'Manage', players: 'Find players',
+    savedScope: 'Saved leagues', changeScope: 'Change league', removeFilter: (label: string) => 'Remove ' + label,
+    inLeague: 'Searching in', back: 'All leagues',
     leaguesIRun: 'Leagues I run',
     leagueSearch: 'League, sport or platform',
     historySearch: (count: number) => `Search ${count} leagues and past seasons`,
@@ -31,7 +39,7 @@ export const myLeaguesGuideMessages = defineMessages({
     whyClear: 'Lineups look set everywhere we can see. Check back before kickoff — injury news changes this list.',
     importLeague: 'Import a league',
     createLeague: 'Create a league',
-    filterMore: 'Filter & more',
+    filterMore: 'Filters',
     // Groups
     needsTitle: 'Needs you',
     needsBlurb: 'A starter who is out or questionable, an empty slot, waivers to review, a draft under way, or a lineup we could not check.',
@@ -68,6 +76,14 @@ export const myLeaguesGuideMessages = defineMessages({
     notWatched: 'Not watched yet',
   },
   es: {
+    addLeague: 'Añadir liga',
+    pending: (n: number) => n === 1 ? '1 liga por revisar' : n + ' ligas por revisar',
+    offers: 'Ver ofertas', filteredTitle: 'Resultados de ligas',
+    results: (n: number) => n === 1 ? '1 resultado' : n + ' resultados',
+    clearAll: 'Restablecer', actions: (name: string) => 'Acciones para ' + name,
+    checkTeam: 'Revisar alineación', openTeam: 'Mi equipo', manage: 'Gestionar', players: 'Buscar jugadores',
+    savedScope: 'Ligas guardadas', changeScope: 'Cambiar liga', removeFilter: (label: string) => 'Quitar ' + label,
+    inLeague: 'Buscando en', back: 'Todas las ligas',
     leaguesIRun: 'Ligas que administro',
     leagueSearch: 'Liga, deporte o plataforma',
     historySearch: (count: number) => `Buscar en ${count} ligas y temporadas anteriores`,
@@ -89,7 +105,7 @@ export const myLeaguesGuideMessages = defineMessages({
     whyClear: 'Las alineaciones se ven bien en todo lo que vemos. Vuelve antes del partido: las lesiones cambian esta lista.',
     importLeague: 'Importar una liga',
     createLeague: 'Crear una liga',
-    filterMore: 'Filtrar y más',
+    filterMore: 'Filtros',
     needsTitle: 'Te necesitan',
     needsBlurb: 'Un titular baja o en duda, un puesto vacío, reclamos por revisar, un draft en curso o una alineación que no pudimos revisar.',
     playingTitle: 'En temporada',
