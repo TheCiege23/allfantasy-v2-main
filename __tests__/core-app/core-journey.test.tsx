@@ -170,3 +170,19 @@ it('surfaces a commissioner task only for the selected league', () => {
   view.rerender(<RoleOverview {...overview} selected="b" task={task} />)
   expect(screen.queryByText(/Schedule draft/)).toBeNull()
 })
+
+it('opens the offers disclosure and keeps keyboard focus through finish and undo', () => {
+  render(<><DecisionJourney {...props} active="trades" selected="b" />
+    <details id="af-review-offers"><summary>Incoming</summary></details></>)
+  const incoming = screen.getByText('Incoming')
+  const scroll = vi.fn()
+  incoming.parentElement!.scrollIntoView = scroll
+  fireEvent.click(screen.getByText(/Review offers/))
+  expect(incoming.closest('details')?.open).toBe(true)
+  expect(document.activeElement).toBe(incoming)
+  expect(scroll).toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Finish review'))
+  expect(document.activeElement).toBe(screen.getByText(/Next review/))
+  fireEvent.click(screen.getByText('Reopen review'))
+  expect(document.activeElement).toBe(screen.getByText(/Review offers/))
+})

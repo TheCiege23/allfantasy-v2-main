@@ -114,17 +114,13 @@ export async function detectRecords(
     srByHolder.set(h, cur)
   }
 
-  let bestScoreHolder = ''
-  let bestScore = -1
+  // No `highest_score` candidate: it was a season's points-for under a weekly name. See
+  // RETIRED_RECORD_TYPES in ./types.
   let bestWinsHolder = ''
   let bestWins = -1
   let bestComebackHolder = ''
   let bestComeback = -Infinity
   for (const [h, m] of srByHolder) {
-    if (m.pointsFor > bestScore) {
-      bestScore = m.pointsFor
-      bestScoreHolder = h
-    }
     if (m.wins > bestWins) {
       bestWins = m.wins
       bestWinsHolder = h
@@ -135,31 +131,26 @@ export async function detectRecords(
       bestComebackHolder = h
     }
   }
-  if (bestScoreHolder && bestScore >= 0) {
-    candidates.push({
-      recordType: 'highest_score',
-      holderId: bestScoreHolder,
-      value: bestScore,
-      season,
-      context: `${bestScore} PF`,
-    })
-  }
   if (bestWinsHolder && bestWins >= 0) {
+    // A season's win total, under its old key. See the note in ./types.
     candidates.push({
       recordType: 'longest_win_streak',
       holderId: bestWinsHolder,
       value: bestWins,
       season,
-      context: `${bestWins} wins (season proxy for streak)`,
+      context: `${bestWins} ${bestWins === 1 ? 'win' : 'wins'} in the season`,
     })
   }
   if (bestComebackHolder && bestComeback > -Infinity) {
+    // A season's points for minus points against, under its old key. See the note in ./types.
+    const differential = Math.round(bestComeback)
     candidates.push({
       recordType: 'biggest_comeback',
       holderId: bestComebackHolder,
       value: Math.round(bestComeback * 100) / 100,
       season,
-      context: `+${bestComeback.toFixed(0)} point differential`,
+      // Math.round keeps a small negative from printing as "+-0".
+      context: `${differential > 0 ? '+' : ''}${differential} point differential for the season`,
     })
   }
 

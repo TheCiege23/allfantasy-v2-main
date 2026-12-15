@@ -12,7 +12,7 @@ import { getLeaderboard as getXPLeaderboard } from '@/lib/xp-progression/Manager
 import { prisma } from '@/lib/prisma'
 import { resolveSportForCareer } from './SportPrestigeResolver'
 import { AWARD_LABELS } from '@/lib/awards-engine/types'
-import { RECORD_LABELS } from '@/lib/record-book-engine/types'
+import { RECORD_LABELS, activeRecordTypeFilter } from '@/lib/record-book-engine/types'
 import type {
   UnifiedCareerProfile,
   LeaguePrestigeSummary,
@@ -66,7 +66,9 @@ export async function getUnifiedCareerProfile(
         : Promise.resolve([]),
       leagueId
         ? prisma.recordBookEntry.findMany({
-            where: { leagueId, holderId: managerId },
+            // Named in the timeline, so retired types are left out. The counts beside this read stay
+            // as they were: see RETIRED_RECORD_TYPES.
+            where: { leagueId, holderId: managerId, recordType: activeRecordTypeFilter() },
             orderBy: [{ season: 'desc' }, { value: 'desc' }],
             select: { season: true, recordType: true },
             take: 5,

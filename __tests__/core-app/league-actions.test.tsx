@@ -26,7 +26,7 @@ it('keeps related links scoped and all permitted destinations reachable by keybo
   expect(screen.getByText('Review lineup')).toHaveAttribute('href','/core/my-team?league=west')
   view.rerender(<CoreLeagueActions {...props} active="matchup" sections={[...sections,
     {id:'commish', items:[{key:'commissioner', label:'Commissioner', href:'/core/commissioner?league=west'}]}]} />)
-  expect(screen.getByText('Manage')).toHaveAttribute('href','/core/commissioner?league=west')
+  expect(screen.getByRole('link', { name: 'Manage' })).toHaveAttribute('href','/core/commissioner?league=west')
 })
 
 it('prioritizes open slots, hides commissioner controls from managers and respects unavailable destinations', () => {

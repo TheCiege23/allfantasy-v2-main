@@ -2918,6 +2918,8 @@ html[data-mode='light'] .af-core {
     align-items: center;
     gap: 6px;
     min-width: 0;
+    /* Reserve space for search and inbox before sizing the league name. */
+    flex: 1 1 0;
     max-width: 58vw;
     min-height: 44px;
     padding: 0 12px;

@@ -33,7 +33,7 @@ describe('RecordBookEngine', () => {
       if (season === '2025') {
         return [
           {
-            recordType: 'highest_score',
+            recordType: 'longest_win_streak',
             holderId: 'mgr-1',
             value: 190.2,
             season: '2025',
@@ -58,14 +58,14 @@ describe('RecordBookEngine', () => {
       where: {
         uniq_record_book_league_type_season: {
           leagueId: 'lg-1',
-          recordType: 'highest_score',
+          recordType: 'longest_win_streak',
           season: '2025',
         },
       },
       create: expect.objectContaining({
         sport: 'NHL',
         leagueId: 'lg-1',
-        recordType: 'highest_score',
+        recordType: 'longest_win_streak',
         holderId: 'mgr-1',
         value: 190.2,
         season: '2025',

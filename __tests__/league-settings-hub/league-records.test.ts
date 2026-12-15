@@ -66,8 +66,8 @@ describe('league records', () => {
   const rows = buildLeagueRecordRows(payload())
   const row = (key: string) => rows.find((r) => r.key === key)
 
-  it('lists the seven records in reading order', () => {
-    expect(rows.map((r) => r.key)).toEqual(['highestWeek', 'lowestWeek', 'biggestBlowout', 'closestGame', 'longestWinStreak', 'longestLossStreak', 'bestSeasonAvg'])
+  it('lists the eight records in reading order, the two season records together', () => {
+    expect(rows.map((r) => r.key)).toEqual(['highestWeek', 'lowestWeek', 'biggestBlowout', 'closestGame', 'longestWinStreak', 'longestLossStreak', 'mostSeasonPoints', 'bestSeasonAvg'])
   })
 
   it('names the highest and lowest week with the manager, the score and when', () => {
@@ -89,6 +89,11 @@ describe('league records', () => {
     })
   })
 
+  it('names the most points in a season with its season and how many weeks it is over', () => {
+    // 2024: Ana 305, Ben 289, Cy 111 + 95.5 + 130 = 336.5.   2025: Ana 311, Ben 294.6, Cy 329.
+    expect(row('mostSeasonPoints')).toEqual({ key: 'mostSeasonPoints', ownerId: 'c', holder: 'Cy', points: 336.5, season: '2024', games: 3 })
+  })
+
   it('names the best season average with its season and games', () => {
     // Cy 2024: (111 + 95.5 + 130) / 3 = 112.17
     expect(row('bestSeasonAvg')).toEqual({ key: 'bestSeasonAvg', ownerId: 'c', holder: 'Cy', avg: 112.2, season: '2024', games: 3 })
@@ -104,11 +109,77 @@ describe('league records', () => {
     const p = payload()
     const ghost = { ...p, records: { ...p.records, highestWeek: { ownerId: 'gone', points: 999, season: '2020', week: 1 } } }
     expect(buildLeagueRecordRows(ghost).map((r) => r.key)).not.toContain('highestWeek')
-    expect(buildLeagueRecordRows(ghost)).toHaveLength(6)
+    expect(buildLeagueRecordRows(ghost)).toHaveLength(7)
+  })
+
+  it('leaves out the season total when its holder is not one of the league’s managers', () => {
+    const p = payload()
+    const ghost = { ...p, records: { ...p.records, mostSeasonPoints: { ownerId: 'gone', season: '2020', points: 9999, games: 14 } } }
+    expect(buildLeagueRecordRows(ghost).map((r) => r.key)).not.toContain('mostSeasonPoints')
+    expect(buildLeagueRecordRows(ghost)).toHaveLength(7)
+  })
+
+  it('draws the other seven from a payload cached before the season total existed', () => {
+    const p = payload()
+    const { mostSeasonPoints: _gone, ...older } = p.records
+    const keys = buildLeagueRecordRows({ ...p, records: older }).map((r) => r.key)
+    expect(keys).toEqual(['highestWeek', 'lowestWeek', 'biggestBlowout', 'closestGame', 'longestWinStreak', 'longestLossStreak', 'bestSeasonAvg'])
   })
 
   it('has nothing to list for a league with no games', () => {
     expect(buildLeagueRecordRows(payload([]))).toEqual([])
+  })
+})
+
+/*
+ * Most points in a season: the calculation (aggregateH2HSeasons), on leagues built to separate it from
+ * its neighbours. Every expected total is added up in the comment beside it.
+ */
+describe('most points in a season (the calculation)', () => {
+  const most = (seasons: H2HSeasonData[]) => aggregateH2HSeasons(seasons).records.mostSeasonPoints
+  const flat = (year: string, weeks: number, scores: Record<string, number>) =>
+    season(year, Array.from({ length: weeks }, (_, i) => ({ week: i + 1, scores, game: ['a', 'b'] as [string, string] })))
+
+  it('is a total, not an average: the longer season wins it while the shorter one keeps the average', () => {
+    // 2023, four weeks: Ana 100 a week = 400 (average 100). 2024, three weeks: Cy 120 a week = 360 (average 120).
+    const records = aggregateH2HSeasons([flat('2023', 4, { a: 100, b: 60, c: 70 }), flat('2024', 3, { a: 90, b: 60, c: 120 })]).records
+    expect(records.mostSeasonPoints).toEqual({ ownerId: 'a', season: '2023', points: 400, games: 4 })
+    expect(records.bestSeasonAvg).toMatchObject({ ownerId: 'c', season: '2024', avg: 120 })
+  })
+
+  it('adds up one season at a time, never a manager’s seasons together', () => {
+    // Ben: 100 a week in both seasons = 300 each, 600 across them. Cy: 110 a week in 2024 only = 330.
+    expect(most([flat('2023', 3, { a: 50, b: 100, c: 60 }), flat('2024', 3, { a: 50, b: 100, c: 110 })])).toEqual({ ownerId: 'c', season: '2024', points: 330, games: 3 })
+  })
+
+  it('counts only the weeks a manager scored in', () => {
+    // Ana scores in all three weeks: 80 + 80 + 80 = 240. Cy joins for the last two: 130 + 130 = 260, but two weeks is not a season.
+    const s = season('2024', [
+      { week: 1, scores: { a: 80, b: 70 }, game: ['a', 'b'] },
+      { week: 2, scores: { a: 80, b: 70, c: 130 }, game: ['a', 'b'] },
+      { week: 3, scores: { a: 80, b: 70, c: 130 }, game: ['a', 'b'] },
+    ])
+    expect(most([s])).toEqual({ ownerId: 'a', season: '2024', points: 240, games: 3 })
+  })
+
+  it('needs three scored weeks: a week or two is not a season', () => {
+    expect(most([flat('2024', 2, { a: 150, b: 140 })])).toBeNull()
+    expect(most([])).toBeNull()
+  })
+
+  it('rounds to hundredths, so a float sum cannot print as 330.20000000000005', () => {
+    // 110.1 + 120.2 + 99.9 = 330.2; in floating point the sum is 330.20000000000005 (the control below).
+    const s = season('2025', [
+      { week: 1, scores: { a: 10, b: 110.1 }, game: ['a', 'b'] },
+      { week: 2, scores: { a: 10, b: 120.2 }, game: ['a', 'b'] },
+      { week: 3, scores: { a: 10, b: 99.9 }, game: ['a', 'b'] },
+    ])
+    expect(110.1 + 120.2 + 99.9).not.toBe(330.2)
+    expect(most([s])).toEqual({ ownerId: 'b', season: '2025', points: 330.2, games: 3 })
+  })
+
+  it('keeps the earlier season on a tie', () => {
+    expect(most([flat('2023', 3, { a: 100, b: 60 }), flat('2024', 3, { a: 60, b: 100 })])).toEqual({ ownerId: 'a', season: '2023', points: 300, games: 3 })
   })
 })
 

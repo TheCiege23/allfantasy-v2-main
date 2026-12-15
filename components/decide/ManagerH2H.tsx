@@ -313,6 +313,8 @@ export function ManagerH2H({ leagueId }: { leagueId: string }) {
           {/* ── Scoring profiles ── */}
           <div className="bdx-panelbox">
             <h3>Scoring profiles · all synced seasons</h3>
+            {/* Eight columns do not fit a phone: the table scrolls inside its box, never the page. */}
+            <div role="region" aria-label="Scoring profiles" tabIndex={0} data-testid="h2h-scoring-scroll" style={{ overflowX: 'auto' }}>
             <table className="bdx-stand">
               <thead>
                 <tr>
@@ -349,6 +351,7 @@ export function ManagerH2H({ leagueId }: { leagueId: string }) {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
 
           {/* ── Records book ── */}
@@ -378,6 +381,16 @@ export function ManagerH2H({ leagueId }: { leagueId: string }) {
                     {h2h.records.longestLossStreak.fromSeason} wk {h2h.records.longestLossStreak.fromWeek} →{' '}
                     {h2h.records.longestLossStreak.toSeason} wk {h2h.records.longestLossStreak.toWeek})
                     {h2h.records.longestLossStreak.active ? ' · ACTIVE' : ''}
+                  </span>
+                </div>
+              ) : null}
+              {h2h.records.mostSeasonPoints ? (
+                <div className="bdx-row" data-testid="h2h-record-most-season-points">
+                  <span className="k">🏆 Most points in a season</span>
+                  <span className="x">
+                    {nameOf(h2h.records.mostSeasonPoints.ownerId)} · {h2h.records.mostSeasonPoints.points.toFixed(2)} in{' '}
+                    {h2h.records.mostSeasonPoints.season} ({h2h.records.mostSeasonPoints.games}{' '}
+                    {h2h.records.mostSeasonPoints.games === 1 ? 'week' : 'weeks'})
                   </span>
                 </div>
               ) : null}

@@ -9,6 +9,7 @@ import { journeyMessages } from '@/lib/core-app/messages/coreJourney'
 import { leagueSections } from '@/lib/core-app/coreJourney'
 import { CoreNavIcon } from './CoreNavIcon'
 import type { CoreNavKey } from './AfCoreShell'
+import { openTarget } from './LeagueJump'
 import './league-actions.css'
 
 const copy = defineMessages({
@@ -51,16 +52,6 @@ type Item = { key: CoreNavKey; href: string; label: string; badge?: { text: stri
 
 const jumpLabels = { 'my-team': 'starters', matchup: 'compare', waivers: 'pickups', trades: 'offers' } as const
 
-function openTarget(target: HTMLElement) {
-  for (let el: HTMLElement | null = target; el; el = el.parentElement) {
-    if (el instanceof HTMLDetailsElement) el.open = true
-  }
-  const focus = target instanceof HTMLDetailsElement ? target.querySelector('summary') ?? target : target
-  if (focus === target) focus.tabIndex = -1
-  focus.focus({ preventScroll: true })
-  target.scrollIntoView({ block: 'start' })
-}
-
 export function CoreLeagueActions({ target, active, sections, translate, needsLineup, hasOffer }: {
   target?: HTMLElement | null; active: Screen; sections: { id: string; items: Item[] }[]; translate: (label: string) => string
   needsLineup: boolean; hasOffer: boolean
@@ -88,8 +79,8 @@ export function CoreLeagueActions({ target, active, sections, translate, needsLi
           </button> : next && <Link className="league-flow-go" href={find(next)!.href} data-core-nav="" prefetch={false}>
           {next === 'my-team' && needsLineup ? m.lineup : m[actions[next]]}<ArrowRight size={16} aria-hidden />
         </Link>}
-        {manage && <Link className="league-flow-manage" href={manage.href} data-core-nav="" prefetch={false}>
-          <ShieldCheck size={17} aria-hidden />{m.manage}
+        {manage && <Link className="league-flow-manage" aria-label={m.manage} title={m.manage} href={manage.href} data-core-nav="" prefetch={false}>
+          <ShieldCheck size={17} aria-hidden /><span>{m.manage}</span>
         </Link>}
       </div>
       <details onClick={e => { if ((e.target as Element).closest('a')) e.currentTarget.open = false }}>

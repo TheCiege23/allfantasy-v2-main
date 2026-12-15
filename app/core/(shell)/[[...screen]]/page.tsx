@@ -49,6 +49,7 @@ import { navLabel } from '@/lib/core-app/navLabels'
 import type { UserLeague } from '@/app/dashboard/types'
 import { DefenseHubClient } from '@/app/idp/defense-hub/[leagueId]/DefenseHubClient'
 import { LeagueSettingsScreen } from '@/components/core-app/screens/LeagueSettingsScreen'
+import { readScoringPreview } from '@/lib/core-app/commissioner/readScoringPreview'
 import { resolveLeagueValueSurfaces } from '@/lib/values/valueSurfaceEligibility'
 import { createLeagueContext, type LeagueContext } from '@/lib/core-app/leagueContext'
 import {
@@ -4166,6 +4167,14 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           .catch(() => null)
       : null
 
+  const settingsLeague = activeKey === 'league-settings' && selectedLeagueId
+    ? rail.find(l => l.id === selectedLeagueId)
+    : null
+  const scoringPreview = settingsLeague?.isCommissioner && settingsLeague.sport === 'NFL' &&
+    isNativePlatform(settingsLeague.platform)
+    ? await readScoringPreview(settingsLeague.id, userId, language).catch(() => null)
+    : null
+
   /*
    * The all-leagues Commissioner Hub — `/core/commissioner` with no league. Matched on
    * `segment` because /core/discord and /core/hubs share the commissioner nav key. The
@@ -4175,6 +4184,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
   const commissionerOverview =
     activeKey === 'commissioner' && segment === 'commissioner' && !selectedLeagueId
       ? await getCommissionerOverview({
+          language,
           userId,
           candidateLeagueIds: playedLeagues.filter((l) => Boolean(l.isCommissioner)).map((l) => l.id),
           issues,
@@ -4711,7 +4721,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             const runIds = homePlayed.filter((l) => Boolean(l.isCommissioner)).map((l) => l.id)
             if (runIds.length === 0 || hiddenHomeSections.has('commish')) return Promise.resolve(null)
             return traceCard('commish', () =>
-              mergedIssues.then((list) => getCommissionerOverview({ userId, candidateLeagueIds: runIds, issues: list, now })),
+              mergedIssues.then((list) => getCommissionerOverview({ userId, candidateLeagueIds: runIds, issues: list, now, language })),
             ).catch(() => null)
           })(),
           /*
@@ -5403,9 +5413,10 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
          * league. The hub reads everything else itself and degrades section by section.
          */
         (() => {
-          const settingsLeague = selectedLeagueId ? (rail.find((l) => l.id === selectedLeagueId) ?? null) : null
           return settingsLeague ? (
             <LeagueSettingsScreen
+              scoringPreview={scoringPreview}
+              language={language}
               league={{
                 id: settingsLeague.id,
                 name: settingsLeague.name,
@@ -5712,7 +5723,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           weeklyMvp={afGate(weeklyMvp)}
           trendingFreeIn={trendingFreeIn}
           leagueShares={playerLeagueShares}
-          pickLeagues={playedLeagues.filter((l) => !playerDetail || String(l.sport ?? 'NFL').toUpperCase() === playerDetail.player.sport).map((l) => ({ id: l.id, name: String(l.name ?? 'League'), platform: (l as { platform?: string | null }).platform ?? null }))}
+          pickLeagues={playedLeagues.filter((l) => !playerDetail || String(l.sport ?? 'NFL').toUpperCase() === playerDetail.player.sport).map((l) => ({ id: l.id, isCommissioner: Boolean(l.isCommissioner), sport: l.sport ?? null, name: String(l.name ?? 'League'), platform: (l as { platform?: string | null }).platform ?? null }))}
           savedPicks={finderScope.picked ? finderPlayerLeagueIds : null}
           freeAgentBids={freeAgentBids}
           liveGame={playerLiveGame}

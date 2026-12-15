@@ -48,14 +48,14 @@ describe('Record book route contracts', () => {
     getRecordLeaderboardMock.mockResolvedValue([])
     const { GET } = await import('@/app/api/leagues/[leagueId]/record-book/handler')
     const req = new Request(
-      'http://localhost/api/leagues/lg-1/record-book?recordType=highest_score&season=2025&sport=nba&limit=15'
+      'http://localhost/api/leagues/lg-1/record-book?recordType=longest_win_streak&season=2025&sport=nba&limit=15'
     )
 
     const res = await GET(req, { params: Promise.resolve({ leagueId: 'lg-1' }) })
     expect(res.status).toBe(200)
     expect(getRecordLeaderboardMock).toHaveBeenCalledWith({
       leagueId: 'lg-1',
-      recordType: 'highest_score',
+      recordType: 'longest_win_streak',
       season: '2025',
       sport: 'NBA',
       limit: 15,
@@ -74,6 +74,16 @@ describe('Record book route contracts', () => {
     expect(invalidTypeRes.status).toBe(400)
     await expect(invalidTypeRes.json()).resolves.toEqual({ error: 'Invalid recordType' })
 
+    // Retired 2026-12-14: it held season totals under a weekly name. Asking for it by name is refused
+    // out loud, so a caller cannot be handed season totals as scores again.
+    const retiredTypeRes = await GET(
+      new Request('http://localhost/api/leagues/lg-1/record-book?recordType=highest_score'),
+      { params: Promise.resolve({ leagueId: 'lg-1' }) }
+    )
+    expect(retiredTypeRes.status).toBe(400)
+    await expect(retiredTypeRes.json()).resolves.toEqual({ error: 'Invalid recordType' })
+    expect(getRecordLeaderboardMock).not.toHaveBeenCalled()
+
     const invalidSportReq = new Request('http://localhost/api/leagues/lg-1/record-book?sport=bad')
     const invalidSportRes = await GET(invalidSportReq, {
       params: Promise.resolve({ leagueId: 'lg-1' }),
@@ -87,14 +97,14 @@ describe('Record book route contracts', () => {
       recordId: 'r-1',
       sport: 'NFL',
       leagueId: 'lg-1',
-      recordType: 'highest_score',
-      recordLabel: 'Highest Score',
+      recordType: 'longest_win_streak',
+      recordLabel: 'Most Wins (Season)',
       holderId: 'mgr-1',
-      value: 201.4,
+      value: 11,
       season: '2025',
       createdAt: new Date(),
     })
-    resolveRecordExplanationMock.mockResolvedValue('Highest Score (2025): mgr-1 set 201.4.')
+    resolveRecordExplanationMock.mockResolvedValue('Most Wins (Season) (2025): mgr-1 set 11.')
 
     const detail = await import('@/app/api/leagues/[leagueId]/record-book/[recordId]/route')
     const detailReq = new Request('http://localhost/api/leagues/lg-1/record-book/r-1')
