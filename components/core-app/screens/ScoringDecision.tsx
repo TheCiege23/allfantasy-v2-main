@@ -7,10 +7,14 @@ import type { readScoringPreview } from '@/lib/core-app/commissioner/readScoring
 import styles from './ScoringPreview.module.css'
 
 type Preview = NonNullable<Awaited<ReturnType<typeof readScoringPreview>>>
-type Choice = 'keep' | 'defer' | 'propose'
+type Choice = 'keep' | 'defer' | 'propose' | 'cancel'
 
 const messages = defineMessages({
   en: {
+    withdraw: 'Cancel proposal', confirmCancel: 'Confirm cancellation', back: 'Keep proposal',
+    cancelNotice: (week: number) => `Cancel the Week ${week} proposal for every team? The original receipt will remain. Game rules and past scores will stay unchanged.`,
+    cancelled: 'Proposal cancelled. No scores or rules changed.',
+    blocked: 'This proposal cannot be cancelled here. Review the league activity before making a correction.',
     title: 'Commissioner decision', keep: 'Keep game rules', defer: 'Decide later', propose: 'Propose setup rules',
     kept: 'Game rules acknowledged. This warning will reopen if the rules change.',
     deferred: 'Decision deferred. The review stays open.',
@@ -31,6 +35,10 @@ const messages = defineMessages({
     locale: 'en-US',
   },
   es: {
+    withdraw: 'Cancelar propuesta', confirmCancel: 'Confirmar cancelación', back: 'Conservar propuesta',
+    cancelNotice: week => `¿Cancelar la propuesta de la semana ${week} para todos los equipos? Se conservará el comprobante original. Las reglas y los resultados anteriores no cambiarán.`,
+    cancelled: 'Propuesta cancelada. Las reglas y los resultados no cambiaron.',
+    blocked: 'Esta propuesta no se puede cancelar aquí. Revisa la actividad de la liga antes de realizar una corrección.',
     title: 'Decisión del comisionado', keep: 'Mantener reglas de juego', defer: 'Decidir después', propose: 'Proponer los ajustes',
     kept: 'Se mantienen las reglas de juego. El aviso volverá si cambian las reglas.',
     deferred: 'Decisión aplazada. La revisión sigue abierta.',
@@ -75,6 +83,7 @@ export function ScoringDecision({ preview, language }: { preview: Preview; langu
       const response = await fetch('/api/commissioner/leagues/' + encodeURIComponent(preview.leagueId) + '/scoring-review', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ version: preview.version, confirmed: true, choice,
+          ...(choice === 'cancel' ? { proposalId: preview.cancelId } : {}),
           ...(choice === 'propose' ? { week, confirmMidSeasonChange: true } : {}) }),
       })
       const result = await response.json()
@@ -97,6 +106,7 @@ export function ScoringDecision({ preview, language }: { preview: Preview; langu
     <section className={styles.decision} aria-label={m.title}>
       <strong>{m.title}</strong>
       <p role="status">
+        {current === 'cancel' && m.cancelled}
         {current === 'keep' && m.kept}
         {current === 'defer' && m.deferred}
         {current === 'propose' && m.pending(week)}
@@ -115,7 +125,7 @@ export function ScoringDecision({ preview, language }: { preview: Preview; langu
       )}
       {!error && (choice === 'propose' || current === 'propose') && date && preview.window && (
         <>
-          {choice ? <label>{m.date}
+          {choice === 'propose' ? <label>{m.date}
             <select disabled={busy} value={week} onChange={e => select(Number(e.target.value))}>
               {preview.dates.map(d => <option key={d.week} value={d.week}>{m.week(d.week)}</option>)}
             </select>
@@ -123,14 +133,19 @@ export function ScoringDecision({ preview, language }: { preview: Preview; langu
           <p><time dateTime={date.kickoff}>{kickoff(date.kickoff)}</time></p>
           <p>{m.scope(preview.teams.length, preview.window.through)}</p>
           <ul>{preview.teams.map((team, i) => <li key={team.id}>{team.teamName || m.team(i + 1)}</li>)}</ul>
+          {current === 'propose' && !choice && !recorded && (
+            preview.cancelId
+              ? <button type="button" onClick={() => choose('cancel')}>{m.withdraw}</button>
+              : <p>{m.blocked}</p>
+          )}
         </>
       )}
       {!error && choice && (
         <>
-          <p>{choice === 'keep' ? m.keepNotice : choice === 'defer' ? m.deferNotice : m.notice}</p>
+          <p>{choice === 'cancel' ? m.cancelNotice(week) : choice === 'keep' ? m.keepNotice : choice === 'defer' ? m.deferNotice : m.notice}</p>
           <div className={styles.actions}>
-            <button type="button" disabled={busy} onClick={() => choose(null)}>{m.cancel}</button>
-            <button type="button" className={styles.confirm} disabled={busy} onClick={confirm}>{busy ? m.busy : m.confirm}</button>
+            <button type="button" disabled={busy} onClick={() => choose(null)}>{choice === 'cancel' ? m.back : m.cancel}</button>
+            <button type="button" className={styles.confirm} disabled={busy} onClick={confirm}>{busy ? m.busy : choice === 'cancel' ? m.confirmCancel : m.confirm}</button>
           </div>
         </>
       )}

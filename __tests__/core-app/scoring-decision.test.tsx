@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readScoringPreview } from '@/lib/core-app/commissioner/readScoringPreview'
 import { keptScoring } from '@/lib/core-app/commissioner/scoringReviewVersion'
 import { confirmScoringReview } from '@/lib/core-app/commissioner/confirmScoringReview'
+import { ScoringPreview } from '@/components/core-app/screens/ScoringPreview'
 import { ScoringDecision } from '@/components/core-app/screens/ScoringDecision'
 import { POST } from '@/app/api/commissioner/leagues/[leagueId]/scoring-review/route'
 import type { NextRequest } from 'next/server'
 
 const mocks = vi.hoisted(() => ({
+  snapshot: vi.fn(), score: vi.fn(), result: vi.fn(),
   session: vi.fn(), access: vi.fn(), check: vi.fn(), gate: vi.fn(), premium: vi.fn(), refresh: vi.fn(),
   league: vi.fn(), season: vi.fn(), games: vi.fn(), log: vi.fn(), locked: vi.fn(),
 }))
@@ -21,6 +23,8 @@ vi.mock('@/lib/league/applySportScoring', () => ({ userHasAdvancedScoring: mocks
 vi.mock('@/lib/league/settingsLock', () => ({ isGroupLocked: mocks.locked, readSettingsLock: () => null }))
 vi.mock('@/lib/prisma', () => {
   const tx = { league: { findUnique: mocks.league }, redraftSeason: { findUnique: mocks.season },
+    lineupLockSnapshot: { findFirst: mocks.snapshot }, leaguePlayerWeeklyScore: { findFirst: mocks.score },
+    teamWeekResult: { findFirst: mocks.result },
     sportsGame: { findMany: mocks.games }, leagueAuditLog: { create: mocks.log } }
   return { prisma: { ...tx, $transaction: (fn: (db: typeof tx) => unknown) => fn(tx) } }
 })
@@ -178,5 +182,135 @@ describe('Scoring review decisions', () => {
     fireEvent.click(screen.getByText('Confirmar decisión'))
     expect((await screen.findByRole('alert')).textContent).toContain('desactualizada')
     expect(mocks.refresh).not.toHaveBeenCalled()
+  })
+})
+
+async function pendingReview() {
+  const form = proposal((await load()).version)
+  expect((await submit(form)).status).toBe(200)
+  const entry = { ...mocks.log.mock.calls[0][0].data, createdAt: new Date('2099-12-02T19:00:00Z'),
+    user: { displayName: 'Alex', username: 'alex', email: 'private@example.org' } }
+  mocks.league.mockResolvedValue({ ...row, auditLogs: [entry] })
+  const view = await load()
+  expect(view.cancelId).toBe(entry.id)
+  const body = { choice: 'cancel', proposalId: entry.id, confirmed: true, version: view.version }
+  return { entry, body, view }
+}
+
+describe('Scoring receipts and cancellation', () => {
+  it('appends a linked cancellation receipt, rejects replays and reopens the decision', async () => {
+    const { entry, body, view } = await pendingReview()
+    expect(view.receipts[0]).toMatchObject({ actor: 'Alex', teamCount: 2, choice: 'propose', week: 15, through: 17 })
+    expect(JSON.stringify(view.receipts)).not.toContain('private@example.org')
+    expect((await route(body)).status).toBe(200)
+    const cancellation = { ...mocks.log.mock.calls[1][0].data, createdAt: new Date('2099-12-03T10:00:00Z'), user: null }
+    expect(cancellation).toMatchObject({ leagueId: 'A', userId: 'owner', metadata: {
+      ...entry.metadata, choice: 'cancel', proposalId: entry.id,
+    } })
+    expect(entry.metadata.choice).toBe('propose')
+    mocks.league.mockResolvedValue({ ...row, auditLogs: [cancellation, entry] })
+    const after = await load()
+    expect(after.receipts.map(r => r.choice)).toEqual(['cancel', 'propose'])
+    expect(after.receipts[0].actor).toBeNull()
+    expect(after.cancelId).toBeNull()
+    expect(after.choice).toBeNull()
+    expect((await submit(body)).status).toBe(409)
+    expect((await submit({ ...body, version: after.version })).status).toBe(409)
+    expect(mocks.log).toHaveBeenCalledTimes(2)
+  })
+
+  it('requires exact identity, explicit confirmation and current scoring permission', async () => {
+    const { body, entry } = await pendingReview()
+    for (const patch of [{ confirmed: false }, { proposalId: undefined }, { week: 15 }]) {
+      expect((await submit({ ...body, ...patch })).status).toBe(400)
+    }
+    expect((await submit({ ...body, proposalId: 'score-review-' + '0'.repeat(64) })).status).toBe(409)
+    mocks.check.mockResolvedValueOnce({ ok: false })
+    expect((await submit(body)).status).toBe(403)
+    const newer = { ...entry, id: 'score-review-' + '1'.repeat(64), metadata: { ...entry.metadata, choice: 'approve' } }
+    mocks.league.mockResolvedValue({ ...row, auditLogs: [newer, entry] })
+    expect((await submit(body)).status).toBe(409)
+    expect((await submit({ ...body, version: (await load()).version })).status).toBe(409)
+    expect(mocks.log).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses changed team scope, rule versions, locks, active games, missing dates and expired weeks', async () => {
+    const { body, entry } = await pendingReview()
+    mocks.season.mockResolvedValueOnce({ ...season, rosters: [{ id: 'other' }, season.rosters[1]] })
+    expect((await submit(body)).status).toBe(409)
+    mocks.league.mockResolvedValueOnce({ ...row, auditLogs: [entry],
+      settings: { ...settings, scoringSettings: { rules: { ppr: 0.75 } } } })
+    expect((await submit(body)).status).toBe(409)
+    mocks.locked.mockReturnValueOnce(true)
+    expect((await submit(body)).status).toBe(409)
+    for (const patch of [{ schedule: [{ week: 16 }] }, { currentWeek: 15 }, { playoffMatchups: [{ id: 'used' }] }]) {
+      mocks.season.mockResolvedValueOnce({ ...season, ...patch })
+      expect((await submit(body)).status).toBe(409)
+    }
+    for (const patch of [{ status: 'live' }, { startTime: null }, { startTime: new Date(0) }]) {
+      mocks.games.mockResolvedValueOnce([{ ...games[0], ...patch }])
+      expect((await submit(body)).status).toBe(409)
+    }
+    expect(mocks.log).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows an earlier playoff round but blocks any that overlap the proposed weeks', async () => {
+    const { body } = await pendingReview()
+    const round = (endsAt: Date) => ({ ...season, playoffMatchups: [{ round: { endsAt } }] })
+    mocks.season.mockResolvedValueOnce(round(new Date('2099-12-16T18:30:00Z')))
+    expect((await submit(body)).status).toBe(409)
+    mocks.season.mockResolvedValueOnce(round(new Date('2099-12-14T10:00:00Z')))
+    expect((await submit(body)).status).toBe(200)
+  })
+
+  it('refuses a new proposal if a zero-point result is already in use', async () => {
+    mocks.score.mockResolvedValueOnce({ id: 'zero' })
+    expect((await submit(proposal((await load()).version))).status).toBe(409)
+    expect(mocks.log).not.toHaveBeenCalled()
+  })
+
+  it.each(['snapshot', 'score', 'result'] as const)('fails closed on a recorded %s even if the matchup still says scheduled', async dependency => {
+    const { body } = await pendingReview()
+    mocks[dependency].mockResolvedValue({ id: 'used' })
+    expect((await load()).cancelId).toBeNull()
+    expect((await submit(body)).status).toBe(409)
+    expect(mocks[dependency]).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ leagueId: 'A', week: { gte: 15, lte: 17 } }),
+    }))
+    expect(mocks.log).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps historical values readable once rules agree without allowing edits or exposing imported history', async () => {
+    const { entry, body } = await pendingReview()
+    const resolved = { ...row, auditLogs: [entry], settings: {} }
+    mocks.league.mockResolvedValue(resolved)
+    const history = (await readScoringPreview('A', 'owner', 'es'))!
+    expect(history.rows).toHaveLength(0)
+    render(<ScoringPreview preview={history} language="es" />)
+    fireEvent.click(screen.getByText(/Comprobantes de puntuación/))
+    expect(screen.getByText('recepción')).toBeTruthy()
+    expect(screen.getByText('0,5')).toBeTruthy()
+    expect(screen.getByText(/Alex/)).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect((await submit({ ...body, version: history.version })).status).toBe(409)
+    mocks.league.mockResolvedValue({ ...resolved, platform: 'sleeper' })
+    expect(await load()).toBeNull()
+  })
+
+  it('allows backing out, then confirms the exact pending proposal without repeating the write', async () => {
+    const { body, view } = await pendingReview()
+    const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ code: 'recorded' }) })
+    vi.stubGlobal('fetch', request)
+    render(<ScoringDecision preview={view} />)
+    fireEvent.click(screen.getByText('Cancel proposal'))
+    expect(screen.queryByRole('combobox')).toBeNull()
+    fireEvent.click(screen.getByText('Keep proposal'))
+    expect(request).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Cancel proposal'))
+    fireEvent.click(screen.getByText('Confirm cancellation'))
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled())
+    expect(screen.getByText(/Proposal cancelled/)).toBeTruthy()
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(request.mock.calls[0][1].body)).toEqual(body)
   })
 })
