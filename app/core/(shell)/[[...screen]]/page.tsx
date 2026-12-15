@@ -5710,7 +5710,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           weeklyMvp={afGate(weeklyMvp)}
           trendingFreeIn={trendingFreeIn}
           leagueShares={playerLeagueShares}
-          pickLeagues={playedLeagues.filter((l) => !playerDetail || String(l.sport ?? 'NFL').toUpperCase() === playerDetail.player.sport).map((l) => ({ id: l.id, name: String(l.name ?? 'League'), platform: (l as { platform?: string | null }).platform ?? null }))}
+          pickLeagues={playedLeagues.filter((l) => !playerDetail || String(l.sport ?? 'NFL').toUpperCase() === playerDetail.player.sport).map((l) => ({ id: l.id, isCommissioner: Boolean(l.isCommissioner), sport: l.sport ?? null, name: String(l.name ?? 'League'), platform: (l as { platform?: string | null }).platform ?? null }))}
           savedPicks={finderScope.picked ? finderPlayerLeagueIds : null}
           freeAgentBids={freeAgentBids}
           liveGame={playerLiveGame}

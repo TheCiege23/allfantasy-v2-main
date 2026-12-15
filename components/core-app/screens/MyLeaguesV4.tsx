@@ -2,11 +2,12 @@
 
 import '@/components/core-app/home/af-core-overview.css'
 
+import { searchText } from '@/lib/core-app/leagueSearchText'
 import Link from 'next/link'
 import { ScrollableTabs } from '../ScrollableTabs'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { LeagueAttention } from '../LeagueAttention'
-import { Fragment, useContext, useEffect, useMemo, useState } from 'react'
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
@@ -82,10 +83,6 @@ export type MyLeaguesV4Props = MyLeaguesData & {
   readFailed?: boolean
 }
 
-// Search words can span the name, provider and sport in any order.
-function searchText(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
-}
 
 type ChipKey = 'needs' | 'playing' | 'drafting' | 'dynasty' | 'quiet'
 
@@ -123,6 +120,7 @@ export function MyLeaguesV4({
   const copy = (english: string) => coreUiCopy(english, language)
   const g = useMessages(myLeaguesGuideMessages)
   const attention = useContext(LeagueAttention)
+  const searchInput = useRef<HTMLInputElement>(null)
   const [adding, setAdding] = useState(false)
   const [running, setRunning] = useState(false)
   const [query, setQuery] = useState('')
@@ -262,7 +260,7 @@ export function MyLeaguesV4({
         : head.lead === 'drafting' ? g.whyDrafting
           : head.lead === 'clear' ? g.whyClear
             : null
-  const filtersOn = [platform !== 'all', effectiveSort !== 'default', showHistory, chip !== null].filter(Boolean).length
+
 
   const CHIPS: Array<{ key: ChipKey; label: string; count: number }> = [
 
@@ -272,6 +270,18 @@ export function MyLeaguesV4({
     { key: 'dynasty', label: 'Dynasty', count: counts.dynasty },
     { key: 'quiet', label: 'Quiet', count: counts.quiet },
   ]
+
+  const activeChip = CHIPS.find(c => c.key === chip)
+  const sortOption = LEAGUE_SORT_OPTIONS.find(o => o.value === effectiveSort)
+  const applied = [
+    ...(platform !== 'all' ? [{ label: platformLabel(platform), clear: () => setPlatform('all') }] : []),
+    ...(activeChip ? [{ label: copy(activeChip.label), clear: () => setChip(null) }] : []),
+    ...(effectiveSort !== 'default' && sortOption ? [{ label: copy(sortOption.label), clear: () => changeSort('default') }] : []),
+    ...(showHistory ? [{ label: copy('Live + history'), clear: () => setShowHistory(false) }] : []),
+  ]
+
+  const showNeeds = needs.size > 0 || chip === 'needs'
+  const showScope = leagues.length > 0 && (showNeeds || counts.commissioner > 0)
 
   if (readFailed) {
     return (
@@ -344,7 +354,19 @@ export function MyLeaguesV4({
             </span>
             <input
               type="search"
+              ref={searchInput}
               value={query}
+              onKeyDown={e => {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Escape' && query) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setQuery('')
+                }
+                if (e.key === 'Enter' && q) {
+                  e.currentTarget.closest('.af-directory')?.querySelector<HTMLElement>('a[data-league-id]')?.focus()
+                }
+              }}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={showHistory ? g.historySearch(counts.all) : g.leagueSearch}
               aria-label={copy('Search leagues')}
@@ -353,17 +375,17 @@ export function MyLeaguesV4({
           </label>
         </div>
 
-        {leagues.length > 0 && (
+        {showScope && (
           <div className="af-ml-scope" role="group" aria-label={copy('My leagues')}>
             <button type="button" aria-pressed={!running && !chip} onClick={() => { setRunning(false); setChip(null) }}>
               {copy('All leagues')}
             </button>
-            <button type="button" aria-pressed={chip === 'needs'} onClick={() => setChip(c => c === 'needs' ? null : 'needs')}>
+            {showNeeds && <button type="button" aria-pressed={chip === 'needs'} onClick={() => setChip(c => c === 'needs' ? null : 'needs')}>
               {g.needsTitle} <span>{needs.size}</span>
-            </button>
+            </button>}
             {counts.commissioner > 0 && (
               <button type="button" aria-pressed={running} onClick={() => setRunning(v => !v)}>
-                {g.leaguesIRun}
+                {g.leaguesIRun} <span aria-hidden="true">{counts.commissioner}</span>
               </button>
             )}
           </div>
@@ -399,7 +421,7 @@ export function MyLeaguesV4({
         <details className="af-mlg-filters" data-testid="my-leagues-filters">
           <summary>
             {g.filterMore}
-            {filtersOn > 0 ? <span className="af-mlg-on af-num">{filtersOn}</span> : null}
+            {applied.length > 0 ? <span className="af-mlg-on af-num">{applied.length}</span> : null}
           </summary>
           <div className="af-mlg-filters-body">
             <div className="af-ml-controls">
@@ -500,10 +522,18 @@ export function MyLeaguesV4({
           </div>
         </details>
       </div>
-      {(narrowed || showHistory || effectiveSort !== 'default') && !nothingMatches && (
-        <div className="af-directory-result">
-          <span role="status">{g.results(matching)}</span>
-          <button type="button" onClick={resetFilters}>{g.clearAll}</button>
+      {(narrowed || showHistory || effectiveSort !== 'default') && (
+        <div className="af-directory-summary">
+          {applied.map(({ label, clear }) => (
+            <button type="button" key={label} aria-label={g.removeFilter(label)}
+              onClick={() => { clear(); searchInput.current?.focus() }}>
+              {label} <span aria-hidden>×</span>
+            </button>
+          ))}
+          <div className="af-directory-result">
+            <span role="status">{g.results(matching)}</span>
+            {!nothingMatches && <button type="button" onClick={() => { resetFilters(); searchInput.current?.focus() }}>{g.clearAll}</button>}
+          </div>
         </div>
       )}
 

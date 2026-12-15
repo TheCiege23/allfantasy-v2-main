@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import '@/components/core-app/af-core.css'
-import { myLeaguesGuideMessages } from '@/lib/core-app/messages/myLeaguesGuide'
+import { PlayerLeagueSwitch, type PlayerLeague } from '../player-finder/PlayerLeagueSwitch'
 import '@/components/core-app/af-league-directory.css'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
 import { StatStrip, type StatItem } from '@/components/core-app/primitives/StatStrip'
@@ -252,7 +252,7 @@ export type PlayerFinderProps = {
   /** League mode: the same players read in the held league (holder, value, season points). */
   leagueShares?: LeagueShareView | null
   /** Every league the account plays, for the "pick leagues" control. */
-  pickLeagues?: Array<{ id: string; name: string; platform: string | null }>
+  pickLeagues?: PlayerLeague[]
   /** The account's saved pick (already intersected with `pickLeagues`); null = all. */
   savedPicks?: string[] | null
   /**
@@ -477,13 +477,13 @@ const workspaceMessages = defineMessages({
   en: {
     compare: 'Compare', cancel: 'Cancel', choose: 'Choose', selected: 'Selected',
     pairing: (name: string) => 'Compare ' + name + ' with another player',
-    clear: 'Clear search', change: 'Change league',
+    clear: 'Clear search',
     comparePair: (name: string, other: string) => 'Compare ' + name + ' with ' + other,
   },
   es: {
     compare: 'Comparar', cancel: 'Cancelar', choose: 'Elegir', selected: 'Elegido',
     pairing: (name: string) => 'Compara a ' + name + ' con otro jugador',
-    clear: 'Borrar búsqueda', change: 'Cambiar liga',
+    clear: 'Borrar búsqueda',
     comparePair: (name: string, other: string) => 'Comparar a ' + name + ' con ' + other,
   },
 })
@@ -537,8 +537,6 @@ export function PlayerFinder({
 }: PlayerFinderProps) {
   const { language } = useOptionalLanguage()
   const workspace = messagesFor(workspaceMessages, language)
-  const directory = messagesFor(myLeaguesGuideMessages, language)
-  const heldLeague = signedIn && selectedLeagueId ? pickLeagues.find(l => l.id === selectedLeagueId) : null
   const t = finderCopy(language)
   const g = messagesFor(finderGuideMessages, language)
   const moreDetailCopy = messagesFor(finderMoreDetailMessages, language)
@@ -829,11 +827,9 @@ export function PlayerFinder({
           layered on top (2026-09-05). See PlayerSearchBox for the rate-limit
           behaviour and why the form never depends on the suggestions.
         */}
-        {heldLeague && (
-          <div className="af-finder-context">
-            <span><span className="af-finder-in">{directory.inLeague} </span><strong>{heldLeague.name}</strong></span>
-            <Link href="/core/leagues">{workspace.change} →</Link>
-          </div>
+        {signedIn && (pickLeagues.length > 0 || selectedLeagueId) && (
+          <PlayerLeagueSwitch key={resultKey} leagues={pickLeagues} selected={selectedLeagueId}
+            saved={savedPicks} query={query} sport={sport} player={detailRef} vs={compareRef} />
         )}
         <PlayerSearchBox query={query} sport={sport} selectedLeagueId={selectedLeagueId} signedIn={signedIn} />
 
