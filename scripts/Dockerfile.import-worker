@@ -1,0 +1,7 @@
+FROM node:22-alpine
+WORKDIR /app
+COPY scripts/league-import-worker.mjs ./
+RUN node --check league-import-worker.mjs
+ENV AF_IMPORT_WORKER_MODE=verify
+USER node
+CMD ["node", "league-import-worker.mjs"]

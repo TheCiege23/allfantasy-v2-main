@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAgeConfirmedUser } from '@/lib/auth-guard'
+import { constantTimeEqual } from '@/lib/http/machineCredential'
 import { prisma } from '@/lib/prisma'
 import { enqueue, parseBatch, readBatch, workerReady } from '@/lib/league-import/backgroundBatch'
 
@@ -33,4 +34,18 @@ export async function POST(req: Request) {
   const job = await enqueue(auth.userId, batch)
   if (!job) return reply({ job: await readBatch(auth.userId) }, 409)
   return reply({ job }, 202)
+}
+
+// Read-only machine probe. Never refresh the lease worker's readiness here.
+// A separate path keeps probe requests away from the commit handler during rollouts.
+export async function PATCH(req: Request) {
+  const secret = process.env.IMPORT_WORKER_SECRET?.trim()
+  if (!secret || !constantTimeEqual('Bearer ' + secret, req.headers.get('authorization') ?? '')) {
+    return reply({}, 403)
+  }
+  const [probe] = await prisma.$queryRaw<{ checked_at: Date }[]>`
+    SELECT now() AS checked_at, EXISTS (SELECT 1 FROM af_import_batches LIMIT 1) AS queue_present,
+      EXISTS (SELECT 1 FROM af_import_worker_health LIMIT 1) AS health_present`
+  return reply({ mode: 'verify', checkedAt: probe.checked_at.toISOString(),
+    enrollmentEnabled: process.env.AF_BACKGROUND_IMPORTS === '1' })
 }
