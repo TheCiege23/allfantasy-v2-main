@@ -81,12 +81,14 @@ function Review({ leagueId, body, partnerName }: Pick<Props, 'leagueId' | 'partn
           {review.held && <p className={styles.warning}>{m.held}</p>}
           {review.deadlinePassed && <p className={styles.warning}>{m.passed}</p>}
           <div className={styles.teams}>
-            {review.teams.map(({ size, cap }, i) => {
+            {review.teams.map(({ size, cap, focus }, i) => {
               const points = review.lineups.points?.[i]
               const value = review.values
               return (
                 <div key={i}>
                   <strong>{i === 0 ? m.mine : partnerName || m.partner}</strong>
+                  {focus ? <p>{m.record} · {focus.wins}–{focus.losses}–{focus.ties}<br />{m[focus.focus]}</p>
+                    : <p>{m.noFocus}</p>}
                   <p>{m.size} · {size.before ?? '—'} → {size.after ?? '—'}<br />{m.limit} · {size.limit ?? '—'}</p>
                   {!!size.drops && <p className={styles.warning}>{i === 0 ? m.send(size.drops) : m.accept(size.drops)}</p>}
                   {cap && <p>{m.cap} · {cap.year}<br />{cap.spaceBefore} → {cap.spaceAfter}</p>}
@@ -95,6 +97,8 @@ function Review({ leagueId, body, partnerName }: Pick<Props, 'leagueId' | 'partn
                     {m.starters} · {review.lineups.season} · {m.weekLabel(review.lineups.week)}<br />
                     {points.before.toFixed(1)} → {points.after.toFixed(1)} ({points.delta > 0 ? '+' : ''}{points.delta.toFixed(1)})
                   </p>}
+                  {!!points?.covered?.length && <p>{m.covered} · {points.covered.join(', ')}</p>}
+                  {!!points?.uncovered?.length && <p className={styles.warning}>{m.uncovered} · {points.uncovered.join(', ')}</p>}
                   {value && <p>{m.value}<br />{i === 0 ? value.give : value.get} → {i === 0 ? value.get : value.give}</p>}
                 </div>
               )
@@ -103,8 +107,60 @@ function Review({ leagueId, body, partnerName }: Pick<Props, 'leagueId' | 'partn
           {review.capIssue && <p className={styles.warning}>{review.capIssue === 'contracts' ? m.contracts : m.capUnknown}</p>}
           {review.lineups.reason && <p>{m[review.lineups.reason]}</p>}
           {!review.values && <p>{review.terms ? m.terms : m.unpriced}</p>}
+          {review.guidance && <Guidance review={review} partner={partnerName || m.partner} />}
         </>}
       </div>
     </section>
+  )
+}
+
+
+function Guidance({ review, partner }: { review: TradeOfferReview; partner: string }) {
+  const m = useMessages(tradeOfferReviewMessages)
+  const { values, guidance: { counter, status, picks } } = review
+  const num = (n: number) => n.toLocaleString(getAppIntlLocale(), { maximumFractionDigits: 1 })
+  const delta = (n: number) => n.toLocaleString(getAppIntlLocale(), { maximumFractionDigits: 1, signDisplay: 'exceptZero' })
+  const reason = {
+    search: m.noCounter, rules: m.rulesStop, terms: m.priceStop, unpriced: m.priceStop,
+    lineups: m.noLineup, picks: m.pickStop, even: null,
+  }[status]
+  return (
+    <>
+      {picks.length > 0 && <div className={styles.analysis}>
+        <strong>{m.pickTitle}</strong>
+        {picks.map(({ index, sent, year, round, overall, terms, range, value }) => (
+          <div key={index} className={styles.pick}>
+            <b>{sent ? m.sentPick : m.receivedPick} · {year ?? '—'} · {m.round} {round ?? '—'}</b>
+            {overall != null && <p>{m.selection} · {overall}</p>}
+            {terms?.kind === 'protected' && <p>{terms.action === 'stays' ? m.stays(terms.top) : m.rolls(terms.top)}</p>}
+            {terms?.kind === 'conditional' && <p>
+              {terms.event === 'makes_playoffs' ? m.makes : m.misses},{' '}
+              {terms.action === 'does_not_convey' ? m.noPick : m.becomes + ' ' + terms.round}. {m.otherwise}
+            </p>}
+            {value != null && <p>{m.estimate} · {num(value)}</p>}
+            {range ? <p>{m.tiers} · {num(range.early)} / {num(range.mid)} / {num(range.late)}</p>
+              : !terms && !overall && <p>{m.uncertain}</p>}
+          </div>
+        ))}
+        {picks.some(p => p.range) && <p>{m.scenarios}</p>}
+      </div>}
+      <div className={styles.analysis}>
+        <strong>{m.balanceTitle}</strong>
+        {values && <p>{review.guidance.even ? m.equal : m.leans + ' · ' + (values.get > values.give ? m.mine : partner)}</p>}
+        {review.lineups.points?.some(p => p.delta < 0) && <p className={styles.warning}>{m.depthCost}</p>}
+        {reason && !counter && <p>{reason}</p>}
+      </div>
+      {counter && values && <div className={styles.suggestion}>
+        <strong>{m.counterTitle}</strong>
+        <p>{counter.from === 0 ? m.yourSide : m.theirSide}</p>
+        <b>{counter.add && counter.remove
+          ? [m.replace, counter.remove, m.withPlayer, counter.add].join(' ')
+          : counter.add ? m.add + ' ' + counter.add : m.remove + ' ' + counter.remove}</b>
+        <p>{m.gap} · {num(Math.abs(values.give - values.get))} → {num(Math.abs(counter.give - counter.get))}</p>
+        <p>{m.afterEdit} · {num(counter.give)} → {num(counter.get)}</p>
+        <p>{m.gains}<br />{m.mine} {delta(counter.gains[0])} · {partner} {delta(counter.gains[1])}</p>
+        <p>{m.manual}</p>
+      </div>}
+    </>
   )
 }
