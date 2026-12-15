@@ -53,6 +53,8 @@ export type LeagueDeadline = {
   at: Date
   /** Who still has to act. Empty means nobody to remind. */
   recipientUserIds: string[]
+  /** Keeper managers omitted from the audience because they already submitted. */
+  submittedUserIds?: string[]
   /** True when the recipients are exactly the managers who have not acted. */
   targeted: boolean
 }
@@ -136,6 +138,19 @@ export function dueReminders(deadlines: LeagueDeadline[], sent: Record<string, s
     out.push({ deadline: d, stage: stage.key, marks: STAGES.slice(0, idx + 1).map((s) => `${d.key}:${s.key}`) })
   }
   return out
+}
+
+/** Simulate the planner now and at each remaining threshold. No markers are claimed. */
+export function nextReminderWindow(deadline: LeagueDeadline, sent: AutopilotSettings['sent'], now: Date) {
+  const due = dueReminders([deadline], sent, now)[0]
+  if (due) return { stage: due.stage, at: now.toISOString(), due: true }
+  for (const stage of STAGES) {
+    const at = new Date(deadline.at.getTime() - stage.ms)
+    if (at <= now) continue
+    const next = dueReminders([deadline], sent, at)[0]
+    if (next) return { stage: next.stage, at: at.toISOString(), due: false }
+  }
+  return null
 }
 
 /** Whether a manual "remind now" is allowed for this deadline yet. */

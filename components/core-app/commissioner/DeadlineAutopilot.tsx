@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { DeadlinePreviewPanel } from './DeadlinePreviewPanel'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { commissionerScreensMessages } from '@/lib/core-app/messages/commissionerScreens'
@@ -45,10 +46,15 @@ function toLocalInput(iso: string): string {
 }
 
 export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
+  return <LeagueDeadlines key={leagueId} leagueId={leagueId} />
+}
+
+function LeagueDeadlines({ leagueId }: { leagueId: string }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(commissionerScreensMessages)
   const endpoint = `/api/commissioner/leagues/${encodeURIComponent(leagueId)}/deadline-autopilot`
 
+  const [revision, setRevision] = useState(0)
   const [view, setView] = useState<AutopilotView | null>(null)
   const [rows, setRows] = useState<Row[]>([])
   const [dirty, setDirty] = useState(false)
@@ -56,6 +62,7 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
   const [message, setMessage] = useState<string | null>(null)
 
   const adopt = useCallback((v: AutopilotView) => {
+    setRevision(n => n + 1)
     setView(v)
     setRows(v.custom.map((c) => ({ id: c.id, kind: c.kind, label: c.label, local: toLocalInput(c.at) })))
     setDirty(false)
@@ -161,7 +168,7 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
           </li>
         ) : (
           view.deadlines.map((d) => (
-            <li key={d.key}>
+            <li key={d.key} style={{ flexWrap: 'wrap' }}>
               <div className="af-ch-recipe-body">
                 <p className="af-ch-recipe-label">{d.kind === 'keeper' && d.targeted ? m.autopilotKeeperDeadline : d.label}</p>
                 <p className="af-ch-recipe-meta">
@@ -170,9 +177,10 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
                   {d.lastSent ? m.autopilotLastReminder(d.lastSent) : ''}
                 </p>
               </div>
-              <button type="button" className="af-btn" disabled={busy || !d.manualAllowed || d.recipients === 0} onClick={() => remindNow(d.key)}>
+              <button type="button" className="af-btn" disabled={dirty || busy || !d.manualAllowed || d.recipients === 0} onClick={() => remindNow(d.key)}>
                 {m.autopilotRemindNow}
               </button>
+              <DeadlinePreviewPanel key={revision} endpoint={endpoint} deadline={d} dirty={dirty} />
             </li>
           ))
         )}

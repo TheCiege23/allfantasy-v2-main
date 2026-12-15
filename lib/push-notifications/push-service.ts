@@ -178,7 +178,7 @@ async function sendToSubscription(
   }
 }
 
-function pushDevice(subscription: { endpoint: string; userAgent?: string | null }): 'mobile' | 'desktop' {
+export function pushDevice(subscription: { endpoint: string; userAgent?: string | null }): 'mobile' | 'desktop' {
   return isIosEndpoint(subscription.endpoint) || /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(subscription.userAgent ?? '')
     ? 'mobile'
     : 'desktop'
