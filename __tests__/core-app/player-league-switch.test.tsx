@@ -32,3 +32,13 @@ it('only shows tools for the selected commissioner league and supports keyboard 
   fireEvent.keyDown(input,{key:'Escape'})
   expect(document.activeElement).toBe(summary)
 })
+
+it('keeps team and commissioner shortcuts without offering a switch to the only league', () => {
+  render(<PlayerLeagueSwitch {...props} leagues={[leagues[0]]} selected="a/b" />)
+  fireEvent.click(document.querySelector('summary')!)
+  expect(screen.getByText('Café Club')).toBeTruthy()
+  expect(screen.queryByRole('searchbox')).toBeNull()
+  expect(screen.getByText('Manage')).toBeTruthy()
+  expect(screen.getByText('My team')).toBeTruthy()
+  expect(screen.getByText('All leagues')).toBeTruthy()
+})

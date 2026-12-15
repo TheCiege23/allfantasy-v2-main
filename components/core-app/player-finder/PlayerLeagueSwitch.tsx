@@ -32,6 +32,7 @@ export function PlayerLeagueSwitch({ leagues, selected, saved, query, sport, pla
   const [running, setRunning] = useState(false)
   const labels = useMemo(() => distinctLeagueLabels(leagues), [leagues])
   const current = leagues.find(l => l.id === selected)
+  const canSwitch = leagues.some(l => l.id !== selected)
   const scope = saved?.length ? g.savedScope : g.back
   const terms = searchText(filter).split(/\s+/)
   const shown = leagues.filter(l => {
@@ -65,19 +66,19 @@ export function PlayerLeagueSwitch({ leagues, selected, saved, query, sport, pla
       {current.isCommissioner && <Link href={'/core/commissioner?league=' + encodeURIComponent(current.id)}>
         <ShieldCheck size={16} aria-hidden />{g.manage}</Link>}
     </div>}
-    <input type="search" value={filter} placeholder={g.leagueSearch} aria-label={g.leagueSearch}
-      onChange={e => setFilter(e.target.value)} />
+    {canSwitch && <input type="search" value={filter} placeholder={g.leagueSearch} aria-label={g.leagueSearch}
+      onChange={e => setFilter(e.target.value)} />}
     <div className="af-scope-shortcuts">
       <Link href={href()} prefetch={false} aria-current={!selected ? 'page' : undefined}>{scope}</Link>
-      {leagues.some(l => l.isCommissioner) && <button type="button" aria-pressed={running}
+      {canSwitch && leagues.some(l => l.isCommissioner) && <button type="button" aria-pressed={running}
         onClick={() => setRunning(v => !v)}>{g.leaguesIRun}</button>}
     </div>
-    <div className="af-scope-options">
+    {canSwitch && <div className="af-scope-options">
       {shown.map(l => <Link key={l.id} prefetch={false} href={href(l.id)} aria-current={l.id === selected ? 'page' : undefined}>
         <span>{labels.get(l.id) ?? l.name}<small>{[l.sport, platformLabel(l.platform)].filter(Boolean).join(' · ')}</small></span>
         {l.isCommissioner && <ShieldCheck size={16} aria-label={g.leaguesIRun} />}
       </Link>)}
       {!shown.length && <p role="status">{g.results(0)}</p>}
-    </div>
+    </div>}
   </details>
 }
