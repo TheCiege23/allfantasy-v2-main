@@ -2568,7 +2568,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
         panels put the starters about three screens down on a 1440px desktop; the lineup is what
         this page is opened for, and the panels compare players the tables have just shown.
       */}
-      <WaiverDecisionCard leagueId={data.league.id} rosterId={data.nativeLineup?.rosterId} es={language === 'es'} />
+      <WaiverDecisionCard leagueId={data.league.id} rosterId={data.nativeLineup?.rosterId} language={language} />
       <TeamRosterWorkspace data={data} compact={pirate} review={review} reviewedAt={decisionNow} />
 
       {/*

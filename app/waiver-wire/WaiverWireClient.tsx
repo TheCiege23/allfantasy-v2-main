@@ -236,7 +236,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
   return (
     <div className="min-h-screen bg-[var(--af-night)] text-white">
       {/* Header */}
-      <div className="sticky top-0 z-10 border-b border-white/5 bg-[var(--af-night)]/95 px-4 py-4 backdrop-blur-sm">
+      <div className="sticky top-0 z-10 border-b border-white/5 bg-[color:color-mix(in_srgb,var(--af-night)_95%,transparent)] px-4 py-4 backdrop-blur-sm">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>

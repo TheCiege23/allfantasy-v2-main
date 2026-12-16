@@ -13,9 +13,9 @@ const spanishReviewMessage: Record<string, string> = {
   'The drop limit has been reached.': 'Se alcanzó el límite de bajas.',
   'Waiver claims are closed right now.': 'El plazo de solicitudes está cerrado.',
   'The claim limit has been reached.': 'Se alcanzó el límite de solicitudes.',
-  'Waiver moves are locked right now.': 'Los movimientos de waivers están bloqueados.',
+  'Waiver moves are locked right now.': 'Los reclamos están bloqueados.',
   'Resolve your roster restrictions first.': 'Resuelve primero las restricciones de plantilla.',
-  'Eligibility could not be confirmed. Check the waiver wire.': 'No se pudo verificar la elegibilidad. Revisa los waivers.',
+  'Eligibility could not be confirmed. Check the waiver wire.': 'No se pudo verificar la elegibilidad. Revisa los reclamos.',
   'Watch this player. Hold your claim.': 'Sigue a este jugador. Espera antes de solicitarlo.',
   'Pending claims could not be verified.': 'No se pudieron verificar las solicitudes pendientes.',
   'You already have a pending claim for this player.': 'Ya tienes una solicitud pendiente para este jugador.',
@@ -25,7 +25,7 @@ const spanishReviewMessage: Record<string, string> = {
   'Your roster is over the limit.': 'Tu plantilla supera el límite.',
   'Your roster is full. Choose an eligible bench player to drop.': 'Tu plantilla está llena. Elige a un suplente que puedas dar de baja.',
   'Verify availability, pending claims and eligibility on your league platform. Submit there.': 'Verifica la disponibilidad, las solicitudes pendientes y las reglas en la plataforma de tu liga. Envía la solicitud allí.',
-  'The player could not be matched to the waiver wire.': 'No se pudo identificar al jugador en waivers.',
+  'The player could not be matched to the waiver wire.': 'No se pudo identificar al jugador en la lista de agentes libres.',
   'Another pending claim uses this drop.': 'Ya hay otra solicitud pendiente con esta baja.',
   'Review before confirming. This move may process immediately.': 'Revisa antes de confirmar. El movimiento podría procesarse de inmediato.',
   'Review before confirming. Nothing has been submitted.': 'Revisa antes de confirmar. Todavía no se ha enviado nada.',
@@ -62,8 +62,8 @@ export function WaiverReviewDetails({ review: r, es }: { review: WaiverReview; e
   )
 }
 
-export function WaiverDecisionCard(props: Props) {
-  return <ScopedCard key={JSON.stringify([props.leagueId, props.rosterId])} {...props} />
+export function WaiverDecisionCard({ language, ...props }: Omit<Props, 'es'> & { language: string }) {
+  return <ScopedCard key={JSON.stringify([props.leagueId, props.rosterId])} {...props} es={language === 'es'} />
 }
 
 function ScopedCard({ leagueId, rosterId, es }: Props) {
@@ -93,7 +93,7 @@ function ScopedCard({ leagueId, rosterId, es }: Props) {
       if (!response.ok) {
         setReview(null)
         setNotice(response.status === 402 ? copy('Chimmy recommendations require AF Pro.', 'Las recomendaciones de Chimmy requieren AF Pro.') :
-          response.status === 403 ? copy('Waiver help is disabled for this league.', 'La ayuda de waivers está desactivada en esta liga.') :
+          response.status === 403 ? copy('Waiver help is disabled for this league.', 'La ayuda para reclamos está desactivada en esta liga.') :
           copy('Waiver review unavailable. Try again.', 'No se pudo revisar. Vuelve a intentarlo.'))
         return
       }
@@ -125,7 +125,7 @@ function ScopedCard({ leagueId, rosterId, es }: Props) {
       }
       setReview(null)
       setNotice(result.ok ? copy('Claim submitted for ', 'Solicitud enviada para ') + next.player +
-        (body.fcfsProcessWarning ? copy('. Check processing on the waiver wire.', '. Revisa el proceso en waivers.') : '') :
+        (body.fcfsProcessWarning ? copy('. Check processing on the waiver wire.', '. Revisa el estado del reclamo.') : '') :
         body.error || copy('Claim rejected. Refresh the review.', 'Solicitud rechazada. Actualiza la propuesta.'))
     } catch {
       setReview(null)
@@ -150,8 +150,8 @@ function ScopedCard({ leagueId, rosterId, es }: Props) {
         <button type="button" disabled={busy} onClick={() => setConfirm(true)}>{copy('Review claim', 'Revisar solicitud')}</button>)}
       {confirm ? <button type="button" onClick={() => { setConfirm(false); setWarning(null) }}>{copy('Cancel', 'Cancelar')}</button> :
         <button type="button" disabled={busy} onClick={() => run(false)}>{busy ? copy('Checking…', 'Verificando…') :
-          review ? copy('Refresh', 'Actualizar') : copy('Check waivers', 'Revisar waivers')}</button>}
-      <a href={'/core/waivers?league=' + encodeURIComponent(leagueId)}>{copy('Open waivers', 'Abrir waivers')}</a>
+          review ? copy('Refresh', 'Actualizar') : copy('Check waivers', 'Revisar reclamos')}</button>}
+      <a href={'/core/waivers?league=' + encodeURIComponent(leagueId)}>{copy('Open waivers', 'Abrir reclamos')}</a>
     </div>
   </section>
 }

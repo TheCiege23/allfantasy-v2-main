@@ -14,7 +14,7 @@ const review = {
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
 const mount = async () => {
-  const view = render(<WaiverDecisionCard leagueId="L" rosterId="R" es={false} />)
+  const view = render(<WaiverDecisionCard leagueId="L" rosterId="R" language="en" />)
   await click('Check waivers')
   await click('Review claim')
   return view
@@ -41,7 +41,7 @@ describe('waiver confirmation', () => {
     await click('Confirm and submit claim')
     expect(await screen.findByText(/review changed/)).toBeTruthy()
     expect(fetch).toHaveBeenCalledTimes(2)
-    view.rerender(<WaiverDecisionCard leagueId="other" es={false} />)
+    view.rerender(<WaiverDecisionCard leagueId="other" language="en" />)
     expect(screen.queryByText(/Jordan Test/)).toBeNull()
     expect(screen.queryByText(/Confirm and submit/)).toBeNull()
   })
@@ -62,7 +62,7 @@ describe('waiver confirmation', () => {
     vi.stubGlobal('fetch', fetch)
     const view = await mount()
     await click('Cancel')
-    view.rerender(<WaiverDecisionCard leagueId="L" rosterId="wrong" es={false} />)
+    view.rerender(<WaiverDecisionCard leagueId="L" rosterId="wrong" language="en" />)
     await click('Check waivers')
     expect(await screen.findByText(/No verified recommendation/)).toBeTruthy()
     expect(screen.queryByText(/Jordan Test/)).toBeNull()
