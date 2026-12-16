@@ -163,7 +163,7 @@ export async function runWeeklyResolution(
   try {
     if (!afterTakeover) {
       if (usesBeta2025Items(z) && z.currentWeek === week && !existing?.settlementSnapshot) {
-        await refreshItemScores(z.leagueId, week)
+        await refreshItemScores(z.leagueId, week, z.season)
         if (!(await getZombieWeekReadiness(z.leagueId, week, z.season)).ready) return { resolution: null, skipped: true, reason: 'matchups_incomplete' }
       }
       if (usesBeta2025Items(z) && (!existing || (existing.status === 'pending' && !existing.settlementSnapshot))) {
@@ -172,6 +172,9 @@ export async function runWeeklyResolution(
           const liveLeague = await tx.zombieLeague.findUniqueOrThrow({ where: { id: z.id }, select: { correctionHoldFromWeek: true } })
           if (liveLeague.correctionHoldFromWeek != null) throw new Error('ZOMBIE_CORRECTION_HOLD')
           const live = await tx.zombieWeeklyResolution.findUnique({ where: { zombieLeagueId_week: { zombieLeagueId, week } } })
+          // Another worker may have claimed or finished this week while we
+          // refreshed scores. Never overwrite its receipt with 'resolving'.
+          if (live?.status === 'complete' || live?.status === 'resolving') throw new Error('ZOMBIE_WEEK_ALREADY_CLAIMED')
           if (live?.status === 'review_required') throw new Error('ZOMBIE_ITEMS_REVIEW_REQUIRED')
           const snapshot = live?.settlementSnapshot as Awaited<ReturnType<typeof captureZombieSettlementSnapshot>> | null ??
             await captureZombieSettlementSnapshot(z.leagueId, zombieLeagueId, z.sport, week, z.season, tx)
@@ -185,6 +188,9 @@ export async function runWeeklyResolution(
         : null
     }
   } catch (error) {
+    if (error instanceof Error && error.message === 'ZOMBIE_WEEK_ALREADY_CLAIMED') {
+      return { resolution: null, skipped: true, reason: 'week_already_claimed' }
+    }
     if (error instanceof Error && error.message === 'ZOMBIE_CORRECTION_HOLD') return { resolution: null, skipped: true, reason: 'stat_correction_reconciliation_required' }
     if (!(error instanceof Error) || (!error.message.startsWith('ZOMBIE_WINNINGS_') && !error.message.startsWith('ZOMBIE_ITEMS_'))) throw error
     const held = await prisma.zombieWeeklyResolution.upsert({

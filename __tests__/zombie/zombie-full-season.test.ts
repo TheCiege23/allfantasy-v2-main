@@ -184,10 +184,21 @@ describe('Zombie League: a whole NFL season through the real engines', () => {
         const recordBefore = clone(table('whispererRecord').find((r) => r.zombieLeagueId === zid)!)
         // Copied now: the ambush rewrites these rows in place.
         const rowsBefore = clone(table('redraftMatchup').filter((m) => m.seasonId === ctx.seasonId && m.week === AMBUSH_WEEK && m.awayRosterId))
-        const executed = await executeBetaAmbush({
+        const request = {
           leagueId: ctx.leagueId, userId: WHISPERER, week: preview.week, requestId: 'sim-ambush-week-3-request',
           previewHash: preview.previewHash, pairs,
-        })
+        }
+        await expect(executeBetaAmbush({ ...request, userId: 'user-2' })).rejects.toThrow('Only the current Whisperer')
+        await expect(executeBetaAmbush({ ...request, pairs: [pairs[1]!, ...pairs.slice(1)] })).rejects.toThrow('exactly once')
+        // A preview is not authorization to change a starter after kickoff.
+        const previewTime = Date.now()
+        vi.setSystemTime(kickoff(AMBUSH_WEEK))
+        await expect(executeBetaAmbush(request)).rejects.toThrow('already locked')
+        expect(table('redraftMatchup').filter((m) => m.seasonId === ctx.seasonId && m.week === AMBUSH_WEEK && m.awayRosterId)).toEqual(rowsBefore)
+        expect(table('whispererRecord').find((r) => r.zombieLeagueId === zid)).toEqual(recordBefore)
+        vi.setSystemTime(previewTime)
+        const executed = await executeBetaAmbush(request)
+        await expect(executeBetaAmbush(request)).resolves.toMatchObject({ repeated: true, actionId: executed.actionId })
         ambush = {
           preview, result: executed, recordBefore, victimRedraftId: victim, whispererRedraftId,
           pairsBefore: rowsBefore.map((m) => pairKey(m.homeRosterId, m.awayRosterId)).sort(),
@@ -301,6 +312,34 @@ describe('Zombie League: a whole NFL season through the real engines', () => {
     const z = table('zombieLeague').find((r) => r.id === zid)!
     const after = await getZombieWeekReadiness(result.leagueId, SEASON_WEEKS + 1, z.season)
     expect(after).toMatchObject({ ready: false, reason: 'NO_SCHEDULED_MATCHUPS', lastScheduledWeek: SEASON_WEEKS })
+  })
+
+  it('leaves sealed weeks and their effects unchanged on an ordinary retry and an unchanged correction', async () => {
+    const effects = () => clone([
+      'zombieWeeklyResolution', 'zombieWeeklyWinnings', 'zombieLeagueTeam', 'zombieTeamItem',
+      'zombieInfectionEvent', 'zombieBashingEvent', 'zombieMaulingEvent', 'zombieRoleWorkflow',
+      'zombieAmbushAction', 'whispererRecord', 'zombieInfectionLog', 'leagueChatMessage',
+      'zombieAnnouncement', 'zombieCommissionerNotification', 'zombieAuditEntry', 'zombieLeague', 'redraftSeason',
+    ].map(name => table(name)))
+    const before = effects()
+    for (const week of [3, 12, 13]) {
+      const retry = await runWeeklyResolution(zid, week)
+      expect(retry.resolution?.status).toBe('complete')
+      const checked = await runWeeklyResolution(zid, week, { force: true, reason: 'stat_correction' })
+      expect(checked.skipped).toBeFalsy()
+      expect(checked.resolution?.status).toBe('complete')
+    }
+    // Simulate a stale first read. By the time the item lock is acquired,
+    // the other resolver's completion is visible.
+    const reads = vi.spyOn(inMemoryPrisma.client.zombieWeeklyResolution, 'findUnique').mockResolvedValueOnce(null)
+    try {
+      await expect(runWeeklyResolution(zid, AMBUSH_WEEK)).resolves.toMatchObject({
+        skipped: true, reason: 'week_already_claimed',
+      })
+    } finally {
+      reads.mockRestore()
+    }
+    expect(effects()).toEqual(before)
   })
 
   it('infects every Survivor who loses to a Zombie or the Whisperer, nobody else, and statuses carry from week to week', () => {
@@ -505,7 +544,10 @@ describe('Zombie League: a whole NFL season through the real engines', () => {
     expect(table('zombieAuditEntry').filter((r) => r.zombieLeagueId === zid && r.category === 'ambush_use')).toEqual([
       expect.objectContaining({ week: AMBUSH_WEEK, action: 'AMBUSH_SCHEDULE_REWRITE', actorUserId: WHISPERER, actorRole: 'whisperer' }),
     ])
-    const notice = table('leagueChatMessage').find((c) => c.id === `${actionId}:notice`)
+    const notices = table('leagueChatMessage').filter((c) => c.metadata?.zombieAmbush === true && c.metadata.week === AMBUSH_WEEK)
+    expect(notices).toHaveLength(1)
+    const notice = notices[0]
+    expect(notice!.id).toBe(`${actionId}:notice`)
     expect(notice).toMatchObject({ leagueId: result.leagueId, type: 'host_announcement' })
     expect(notice!.metadata).toMatchObject({ zombieAmbush: true, week: AMBUSH_WEEK, sport: 'NFL' })
   })
