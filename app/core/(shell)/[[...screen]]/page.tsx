@@ -1941,8 +1941,7 @@ export default async function AfCorePage({
         unread: chatUnread.total,
         mentions: chatUnread.mentions,
       }}
-    >
-      {selectedLeagueId && selectedLeagueRow && (activeKey !== 'commissioner' || isDynastyLeague(selectedLeagueRecord)) && (
+      leagueActions={selectedLeagueId && selectedLeagueRow && (activeKey !== 'commissioner' || isDynastyLeague(selectedLeagueRecord)) && (
         <Suspense key={`league-actions|${selectedLeagueId}`} fallback={null}>
           <CoreLeagueActions
             leagueId={selectedLeagueId}
@@ -1953,6 +1952,7 @@ export default async function AfCorePage({
           />
         </Suspense>
       )}
+    >
       {/*
        * 38a's in-league tab bar. Rendered once here rather than inside each of
        * the twelve screens: every screen would otherwise grow its own copy, and
