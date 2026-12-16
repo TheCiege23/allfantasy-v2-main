@@ -167,7 +167,8 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
   const refresh = useCallback(async () => {
     let next: Data
     if (preview) {
-      next = pirateState(focus === 'steal' ? 'winner' : 'quiet')
+      // The whole deck (no focus) shows every part at once: locks, a steal to choose and an earlier steal.
+      next = pirateState(focus === 'steal' ? 'winner' : focus ? 'quiet' : 'tour')
     } else {
       const response = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/pirate`, { cache: 'no-store' })
       const payload = await response.json()
@@ -197,7 +198,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
   async function mutate(url: string, body: Record<string, unknown>, celebrate = false) {
     if (preview) {
       setError('')
-      setMessage(focus === 'protections' ? 'Example protections saved.' : 'Example claim recorded.')
+      setMessage(url.endsWith('/protections') && body.action !== 'rank_claim' ? 'Example protections saved.' : 'Example claim recorded.')
       return
     }
     setBusy(true)
@@ -603,7 +604,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
 
       {loading && <p className="pr-card pr-text2 mt-6 rounded-2xl p-6 text-sm">Loading the Pirate Deck…</p>}
       {error && <p role="alert" className="pr-alert mt-5 rounded-xl px-4 py-3 text-sm">{error}</p>}
-      {message && <p role="status" className="pr-ok mt-5 rounded-xl px-4 py-3 text-sm">{message}</p>}
+      {message && <p role="status" className={`pr-ok mt-5 rounded-xl px-4 py-3 text-sm${preview ? ' pr-toast' : ''}`}>{message}</p>}
       {data && (
         <>
           {myRoster && data.league.rosterLimit > 0 && rosterOverflow > 0 && (
@@ -644,7 +645,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
                     <button onClick={() => {
                       setCelebration({ winner: nameOf(byId.get(claim.winnerRosterId)), loser: nameOf(byId.get(claim.loserRosterId)) })
                       setShowVideo(true)
-                    }} className="pr-accent mt-3 min-h-[40px] text-xs font-bold underline underline-offset-4">Replay the steal</button>
+                    }} className="pr-accent mt-3 min-h-[44px] text-xs font-bold underline underline-offset-4">Replay the steal</button>
                   </div>
                 ))}
               </div>
