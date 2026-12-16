@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useRef } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { RotateCcw, X } from 'lucide-react'
 import { usePrefersReducedMotion } from '@/components/league/specialty/SpecialtyShell'
 import { GuillyRig, GuillySceneBox } from './GuillyStage'
@@ -46,7 +47,7 @@ function ChopDialog({ displayName, sport, heads = 1, onComplete, onLanded, reduc
   const prefersStill = usePrefersReducedMotion()
   const reduced = reducedMotion || prefersStill
   const { rig, drop, arm } = useChopDrop('armed', reduced)
-  const titleId = useId()
+  const titleId = useHydrationSafeId()
   const boxRef = useRef<HTMLDivElement | null>(null)
   const done = rig !== 'armed'
 

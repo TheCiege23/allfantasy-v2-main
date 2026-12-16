@@ -10,9 +10,10 @@ import { useParams } from 'next/navigation'
 import { ChopUndoCard } from '@/components/guillotine/ChopUndoCard'
 import { CommissionerTiebreakDesk } from '@/components/guillotine/CommissionerTiebreakDesk'
 import { GuillyPage } from '@/components/guillotine/GuillyPage'
-import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { defineMessages } from '@/lib/i18n/messages'
 
-const COPY = {
+const copy = defineMessages({
   en: {
     back: 'Back to the league',
     title: 'Decide the chop',
@@ -23,12 +24,11 @@ const COPY = {
     title: 'Decide la eliminación',
     intro: 'Cuando el orden de desempate de tu liga te deja un empate, elige quién cae. La eliminación ocurre en unos minutos.',
   },
-}
+})
 
 export default function GuillotineTiebreakPage() {
   const params = useParams<{ leagueId: string }>()
-  const { language } = useOptionalLanguage()
-  const c = language === 'es' ? COPY.es : COPY.en
+  const c = useMessages(copy)
   const leagueId = params?.leagueId ?? ''
   return (
     <GuillyPage leagueId={leagueId} backLabel={c.back} title={c.title} intro={c.intro} testId="guilly-tiebreak-page">
