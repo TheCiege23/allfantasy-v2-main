@@ -212,7 +212,7 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
 
       const [standingsRes, rosterOwners] = await Promise.all([
         fetchSleeperStandings(ref.platformLeagueId),
-        fetchSleeperRosterToOwner(ref.platformLeagueId),
+        feed?.seasonOwners ?? fetchSleeperRosterToOwner(ref.platformLeagueId),
       ]);
       if (feed && !standingsRes.rows.length) throw new Error("Missing season rosters");
       await persistStandings(leagueId, ref.season, standingsRes.rows);
@@ -221,7 +221,7 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
       const trades = feed?.feeds
         ? normalizeSleeperTrades(ref.season, feed.feeds)
         : await fetchSleeperTradesForSeason(ref.platformLeagueId, ref.season);
-      const rosterToOwner = feed?.moves?.length && trades.some(t => t.rosterIds.some(id => !rosterOwners.has(id)))
+      const rosterToOwner = !feed?.seasonOwners && feed?.moves?.length && trades.some(t => t.rosterIds.some(id => !rosterOwners.has(id)))
         ? await recoverOwners(ref.platformLeagueId, rosterOwners, feed.moves).catch(() => rosterOwners)
         : rosterOwners;
       const count = await persistTradesForSeason(ref.platformLeagueId, ref.season, trades, rosterToOwner);
@@ -237,6 +237,7 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
         const meta = stored?.metadata;
         await persistDynastySeason(leagueId, ref.season, ref.platformLeagueId, ref.provider, {
           ...(meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}),
+          ...(feed.currentOwnersHash ? { sleeperTransactionOwnersV1: feed.currentOwnersHash } : {}),
           sleeperTradeScanV1: ref.platformLeagueId,
           sleeperTradesV1: !unresolved && isSeasonComplete({ status: ref.status }) ? ref.platformLeagueId : null,
           completedTrades: trades.length,

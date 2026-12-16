@@ -1,11 +1,13 @@
-import { getLeagueDrafts, getDraftPicks, type SleeperTransaction } from '@/lib/sleeper-client'
+import { withSleeperHistoricalRequestLimit } from './SleeperFetchConcurrency'
+import { getLeagueMatchups, getLeagueDrafts, getDraftPicks, type SleeperTransaction } from '@/lib/sleeper-client'
 
-type Selection = { roster_id?: number; draft_slot?: number; picked_by?: string }
+type Selection = { player_id?: string; roster_id?: number; draft_slot?: number; picked_by?: string }
 
 // Never equate a draft slot with a roster ID. Require repeated self-selections
 // at the manager's assigned slot AND independent activity on the same roster.
 export function corroboratedOwners(owners: Map<string, string>, moves: SleeperTransaction[],
-  selections: Array<{ order: Record<string, number>; picks: Selection[] }>) {
+  selections: Array<{ order: Record<string, number>; picks: Selection[] }>,
+  opening: Array<{ roster_id: number; players?: string[] | null }> = []) {
   const evidence = new Map<string, Map<string, Set<string>>>()
   for (const move of moves) {
     if (!['waiver', 'free_agent'].includes(move.type) || move.status !== 'complete' ||
@@ -37,11 +39,29 @@ export function corroboratedOwners(owners: Map<string, string>, moves: SleeperTr
   for (const [slot, users] of evidence) {
     if (owners.has(slot) || users.size !== 1) continue
     const [[user, actions]] = users
-    if (actions.size < 2 || [...owners.values()].includes(user) ||
+    if ([...result.values()].includes(user) ||
+        moves.some(m => m.status === 'complete' && m.type === 'trade' && m.creator === user &&
+          m.roster_ids?.length && !m.roster_ids.map(String).includes(slot)) ||
         [...evidence].some(([other, ids]) => other !== slot && ids.has(user))) continue
     const matches = selections.flatMap(({ order, picks }) => picks.filter(p =>
       String(p.roster_id) === slot && p.picked_by && p.draft_slot && order[p.picked_by] === p.draft_slot))
-    if (matches.length >= 2 && matches.every(p => p.picked_by === user)) result.set(slot, user)
+    // Sleeper can reassign draft roster numbers after eliminations. Cross-check
+    // actual player IDs in the opening lineup against the drafter's own picks.
+    // Never infer a manager from a slot, commissioner action or lone trade.
+    const roster = opening.filter(m => String(m.roster_id) === slot)
+    const players = new Set((roster.length === 1 ? roster[0].players ?? [] : []).filter(id => id && id !== '0'))
+    const claimed = moves.filter(m => m.creator === user && m.status === 'complete' &&
+      ['free_agent', 'waiver'].includes(m.type) && m.roster_ids?.length === 1 &&
+      String(m.roster_ids[0]) === slot && actions.has(m.transaction_id))
+    const weeks = new Set(claimed.map(m => m.leg).filter(week => week > 0))
+    const supported = claimed.length > 0 && selections.some(({ order, picks }) => {
+      const overlap = new Set(picks.filter(p => p.player_id && players.has(p.player_id) &&
+        p.picked_by === user && p.draft_slot && order[user] === p.draft_slot).map(p => p.player_id))
+      return overlap.size >= 3 && (overlap.size > players.size / 2 || (weeks.size >= 2 && actions.size >= 3))
+    })
+    if (supported || (actions.size >= 2 && matches.length >= 2 && matches.every(p => p.picked_by === user))) {
+      result.set(slot, user)
+    }
   }
   return result
 }
@@ -53,5 +73,8 @@ export async function recoverOwners(id: string, owners: Map<string, string>, mov
       selections.push({ order: draft.draft_order, picks: await getDraftPicks(draft.draft_id) })
     }
   }
-  return corroboratedOwners(owners, moves, selections)
+  const opening = selections.length
+    ? await withSleeperHistoricalRequestLimit(() => getLeagueMatchups(id, 1)).catch(() => [])
+    : []
+  return corroboratedOwners(owners, moves, selections, opening)
 }

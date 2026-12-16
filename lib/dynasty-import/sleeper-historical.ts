@@ -152,6 +152,8 @@ export type SleeperTradeArchive = Map<string, {
   sport?: string;
   settled?: boolean;
   moves?: SleeperTransaction[];
+  seasonOwners?: Map<string, string>;
+  currentOwnersHash?: string;
   expectedTeams?: number;
   feeds?: Array<{ week: number; transactions: SleeperTransaction[] }>;
 }>;

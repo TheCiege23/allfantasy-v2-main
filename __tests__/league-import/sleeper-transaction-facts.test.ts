@@ -236,3 +236,24 @@ describe('firstWeekToFetch — the incremental window', () => {
     expect(narrow).toBeGreaterThan(wide)
   })
 })
+
+it('keeps franchise slots stable while managers move, leave or take over', () => {
+  const trade = tx({ type: 'trade', roster_ids: [4, 7, 8] })
+  const currentSlot = new Map([['replacement', '4'], ['returning', '9'], ['new', '8']])
+  const rows = buildTransactionFacts({ ...CTX, tx: trade, historicalOwners: {
+    byRoster: new Map([['4', 'departed'], ['7', 'returning']]), currentSlot,
+  } })
+  expect(rows).toMatchObject([
+    { transactionId: 't1:4', rosterId: '4', managerId: 'former:sleeper:departed', payload: { ownerSleeperId: 'departed' } },
+    { transactionId: 't1:7', rosterId: '7', managerId: '9', payload: { ownerSleeperId: 'returning' } },
+    { transactionId: 't1:8', rosterId: '8', managerId: 'former:sleeper:slot:2025:8', payload: { ownerSleeperId: null } },
+  ])
+  expect(buildTransactionFacts({ ...CTX, tx: trade })[0].managerId).toBe('4')
+})
+
+it('preserves the submitting account separately when a co-manager places a claim', () => {
+  const [claim] = buildTransactionFacts({ ...CTX, tx: tx({ type: 'waiver', roster_ids: [4], creator: 'submitter' }),
+    historicalOwners: { byRoster: new Map([['4', 'season-owner']]), currentSlot: new Map([['replacement', '4']]) } })
+  expect(claim).toMatchObject({ managerId: 'former:sleeper:season-owner', rosterId: '4',
+    payload: { creator: 'submitter', ownerSleeperId: 'season-owner' } })
+})
