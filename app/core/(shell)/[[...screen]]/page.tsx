@@ -291,6 +291,7 @@ import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
 import { planAllowanceMeta, readChimmyAnswerAllowance } from '@/lib/chimmy/planAllowance'
 import { getCoreActivitySnapshot } from '@/lib/core-app/coreActivity'
 import { isCoreSurfaceKey, type CoreSurfaceKey } from '@/lib/core-app/coreSurface'
+import { CoreLeagueActions } from '@/components/core-app/CoreLeagueActions'
 import CoreLeagueContextBar, {
   CoreLeagueDecisionChip,
   CoreLeagueRecommendation,
@@ -1939,6 +1940,17 @@ export default async function AfCorePage({
         mentions: chatUnread.mentions,
       }}
     >
+      {selectedLeagueId && selectedLeagueRow && activeKey !== 'commissioner' && (
+        <Suspense key={`league-actions|${selectedLeagueId}`} fallback={null}>
+          <CoreLeagueActions
+            leagueId={selectedLeagueId}
+            name={selectedLeagueName ?? selectedLeagueRow.name ?? 'League'}
+            league={selectedLeagueRecord}
+            userId={userId}
+            home={activeKey === 'home'}
+          />
+        </Suspense>
+      )}
       {/*
        * 38a's in-league tab bar. Rendered once here rather than inside each of
        * the twelve screens: every screen would otherwise grow its own copy, and

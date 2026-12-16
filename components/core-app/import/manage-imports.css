@@ -188,3 +188,22 @@ html[data-mode=light] .af-mi-state:is([data-status=failed],[data-status=reconnec
 .af-mi-date .af-mi-repair:hover { text-decoration: underline; }
 .af-mi-date .af-mi-repair:disabled { opacity: .55; cursor: wait; }
 @media (max-width: 800px) { .af-mi-date .af-mi-repair { margin-left: auto; } }
+
+.af-mi-history-overview {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--line2);
+  border-radius: 16px;
+  background: var(--surface2);
+}
+.af-mi-history-overview dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.af-mi-history-overview dd { margin: 0; font-size: 22px; font-weight: 700; }
+.af-mi-history-overview dt, .af-mi-history-overview small, .af-mi-history p { color: var(--muted); }
+.af-mi-history { grid-column: 1 / -1; font-size: 14px; }
+.af-mi-history summary { padding: 12px 0; cursor: pointer; color: var(--accent); min-height: 44px; }
+.af-mi-history p { margin: 0 0 8px; line-height: 1.5; }

@@ -330,13 +330,15 @@ describe('🛑 Sleeper historical draft sync — each pick records who owned the
       { player_id: 'p1', round: 1, pick_no: 1, roster_id: 1, picked_by: 'sl-commish' },
       // An orphaned team that season: the commissioner picked for it.
       { player_id: 'p2', round: 1, pick_no: 2, roster_id: 2, picked_by: 'sl-commish' },
+      { player_id: 'p3', round: 1, pick_no: 3, picked_by: 'sl-commish' },
     ] as never)
 
     const result = await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })
 
     expect(result.refreshed).toBe(true)
     const rows = (draftFactCreateMany.mock.calls[0]![0] as { data: Array<Record<string, unknown>> }).data
-    expect(rows.map((r) => r.playerId)).toEqual(['p1', 'p2'])
+    expect(rows.map((r) => r.playerId)).toEqual(['p1', 'p2', 'p3'])
+    expect(rows[2]!.managerId).toBeUndefined()
     expect(rows[0]!.metadata).toMatchObject({ ownerSleeperId: 'sl-a' })
     expect(rows[1]!.metadata).not.toHaveProperty('ownerSleeperId')
   })
@@ -510,6 +512,8 @@ describe('Sleeper archive failed refresh', () => {
     vi.mocked(getDraftPicks).mockResolvedValueOnce([])
     const empty = await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1', force: true })
     expect(empty.error).toContain('selections unavailable')
+    expect(empty.unavailableSeasons).toEqual([2025])
+    expect(result.unavailableSeasons).toBeUndefined()
     expect(draftFactDeleteMany).not.toHaveBeenCalled()
   })
 })

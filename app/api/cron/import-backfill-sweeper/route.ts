@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
 import { requireCronAuth } from '@/app/api/cron/_auth'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { createRunBudget, rotateForFairness } from '@/lib/cron/runBudget'
 import { readBackfillOutcome, backfillSettingsPatch } from '@/lib/league-import/backfillOutcome'
@@ -137,15 +138,14 @@ export async function GET(req: NextRequest) {
   const budget = createRunBudget()
   const now = Date.now()
 
-  /*
-   * `historicalBackfillStatus` lives inside the `settings` JSON blob rather than in a
-   * column, so the status cannot be a `where` clause without a JSON path filter whose
-   * shape varies by provider. Narrowing on `platform` first keeps the scan bounded, and
-   * the staleness test runs in memory over that set.
-   */
+  // All providers write the same status key. Apply the limit to pending
+  // imports so recent, healthy imports cannot crowd older repairs out.
   const candidates = await prisma.league
     .findMany({
-      where: { platform: { in: [...BACKFILLABLE] } },
+      where: {
+        platform: { in: [...BACKFILLABLE] },
+        settings: { path: ['historicalBackfillStatus'], equals: 'pending' },
+      },
       select: { id: true, userId: true, platform: true, settings: true, importedAt: true },
       orderBy: { importedAt: 'desc' },
       take: 500,
@@ -182,9 +182,9 @@ export async function GET(req: NextRequest) {
      * this must not do, and without this the next fire would see the same original
      * timestamp and consider the league stale all over again.
      */
-    await prisma.league
-      .update({
-        where: { id: league.id },
+    const claimed = await prisma.league
+      .updateMany({
+        where: { id: league.id, settings: { equals: settings as Prisma.InputJsonObject } },
         data: {
           settings: {
             ...settings,
@@ -195,6 +195,7 @@ export async function GET(req: NextRequest) {
         },
       })
       .catch(() => null)
+    if (claimed?.count !== 1) continue
 
     try {
       const result = await runBackfillForProvider({

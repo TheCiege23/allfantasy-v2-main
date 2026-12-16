@@ -128,3 +128,30 @@ describe('Sleeper historical backfill orchestration', () => {
     })
   })
 })
+
+const proof = vi.hoisted(() => ({ read: vi.fn(), publish: vi.fn() }))
+vi.mock('@/lib/league-import/sleeper/SleeperHistoryVerification', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/league-import/sleeper/SleeperHistoryVerification')>(),
+  readHistoryProof: proof.read,
+}))
+vi.mock('@/lib/league-import/sleeper/SleeperWeeklyArchive', () => ({ publishSleeperCoverage: proof.publish }))
+
+it.each([0, 4])('keeps verified scopes when a draft is empty and %i trades are unresolved', async unresolved => {
+  mocks.drafts.mockResolvedValue({ seasonsConsidered: 1, unavailableSeasons: [2025], error: 'Sleeper selections unavailable for 2025' })
+  mocks.seasonState.mockResolvedValue({ seasonsProcessed: 1 })
+  mocks.matchups.mockResolvedValue({ seasonsProcessed: 1 })
+  mocks.transactions.mockImplementation(async ({ archive }) => {
+    archive.set('old', { season: 2025, sport: 'nfl', status: 'complete' })
+    return { attempted: true }
+  })
+  mocks.backfill.mockResolvedValue({ success: true, seasonsImported: 0, seasonsSkipped: 0, seasonsDiscovered: 1 })
+  proof.read.mockResolvedValue([{ ext: 'old', season: 2025, players: 90, trades: 10, teams: 12, standings: 12,
+    hs: 's', hp: 'p', hl: 'l', ht: 't', ha: 'a', standingHash: 'st', managerHash: 'm',
+    weeks: { id: 'old', hs: 's', hp: 'p', hl: 'l', eliminatedSlots: 19, issues: [] },
+    proof: { id: 'old', teams: 12, standingHash: 'st', managerHash: 'm', ht: 't', ha: 'a', unresolved } }])
+  const result = await syncSleeperHistoricalBackfillAfterImport({ leagueId: 'lg', isDynasty: true })
+  expect(result.historyStatus).toBe(unresolved ? 'partial' : 'source_unavailable')
+  expect(result.historyCoverage).toEqual({ verifiedLineups: 90, verifiedTradeIds: 10, unresolvedTrades: unresolved,
+    eliminatedSlots: 19, unavailableDraftSeasons: [2025] })
+  expect(result.backfill?.success).toBe(false)
+})
