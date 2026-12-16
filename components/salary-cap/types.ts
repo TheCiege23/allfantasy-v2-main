@@ -8,6 +8,8 @@ interface SalaryCapSummaryConfig {
   capGrowthPercent: number
   contractMinYears: number
   contractMaxYears: number
+  tagWindowOpen?: boolean
+  rookieOptionEnabled?: boolean
   rookieContractYears: number
   minimumSalary: number
   deadMoneyEnabled: boolean
@@ -55,6 +57,7 @@ interface ContractRowUI {
   contractYear: number
   yearsRemaining: number
   canPreviewTag?: boolean
+  extension?: { extensionPrice: number; maxExtensionYears: number }
   status: string
   source: string
 }
@@ -62,6 +65,9 @@ interface ContractRowUI {
 export interface SalaryCapSummary {
   config: SalaryCapSummaryConfig
   myRosterId?: string
+  leagueTeams?: Array<{ rosterId: string; teamName: string; contracts: ContractRowUI[] }>
+  canManageContracts?: boolean
+  bidProjection?: FutureCapYearUI[]
   /** An imported league with no contracts on file: why the cap screens are empty (lib/salary-cap/importedContractsNote.ts). */
   contractsNote?: string | null
   /** The viewer is the commissioner of an imported cap league and may upload its contract sheet. */
@@ -76,7 +82,7 @@ export interface SalaryCapSummary {
   tagCandidatesCount: number
   deadMoneyTotal: number
   rookieContractCount: number
-  events: { eventType: string; metadata: unknown; createdAt: string }[]
+  events: { eventType: string; metadata?: unknown; createdAt: string }[]
   lottery: { seed: string | null; order: unknown } | null
   /** League identity for the specialty hero; absent on older responses. */
   league?: { name: string | null; sport: string; season: number; teamCount: number | null; capYear: number } | null

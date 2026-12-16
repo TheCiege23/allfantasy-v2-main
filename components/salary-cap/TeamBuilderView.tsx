@@ -27,7 +27,7 @@ export function TeamBuilderView({
     return acc
   }, {})
   const over = isOverCap(ledger?.capSpace)
-  const cap = summary.config.startupCap + (ledger?.rolloverUsed ?? 0)
+  const cap = ledger ? ledger.capSpace + ledger.totalCapHit + ledger.deadMoneyHit : 0
 
   return (
     <div className="space-y-6">

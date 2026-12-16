@@ -6,7 +6,7 @@ import { applyExtension } from '@/lib/salary-cap/ExtensionService'
 import { applyCut } from '@/lib/salary-cap/DeadMoneyService'
 import { applyFranchiseTag } from '@/lib/salary-cap/FranchiseTagService'
 import { settleSalaryCapAcquisition } from '@/lib/salary-cap/ContractBidService'
-import { runRolloverPhase } from '@/lib/salary-cap/SalaryCapOffseasonCalendar'
+import { applySalaryCapRenewal, runRolloverPhase } from '@/lib/salary-cap/SalaryCapOffseasonCalendar'
 import { settleTradeContracts } from '@/lib/salary-cap/TradeContractSettlement'
 
 const state = vi.hoisted(() => ({
@@ -60,7 +60,7 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
       salary, yearsTotal, yearSigned, position: 'WR', source: 'startup_auction' } })
   const snapshot = async () => Promise.all([
     prisma.playerContract.findMany({ where: { configId }, orderBy: { id: 'asc' } }),
-    prisma.salaryCapTeamLedger.findMany({ where: { configId }, orderBy: { capYear: 'asc' } }),
+    prisma.salaryCapTeamLedger.findMany({ where: { configId }, orderBy: [{ capYear: 'asc' }, { rosterId: 'asc' }] }),
     prisma.salaryCapEventLog.findMany({ where: { configId }, orderBy: { id: 'asc' } }),
     prisma.roster.findUnique({ where: { id: rosterId } }),
   ])
@@ -270,6 +270,37 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
     expect(ledgers.map(l => [l.totalCapHit, l.deadMoneyHit, l.capSpace])).toEqual([[0, 20, 83], [0, 0, 100]])
     expect(events).toHaveLength(2)
     expect(roster?.playerData).toMatchObject({ players: [] })
+  })
+
+  it('renews two seasons, rolls back on failure and ignores concurrent and delayed retries', async () => {
+    const renew = (year: number) => prisma.$transaction(async tx => {
+      const result = await applySalaryCapRenewal(tx, leagueId, year, year + 1)
+      if (result) await tx.league.update({ where: { id: leagueId }, data: { season: year + 1 } })
+      return result
+    }, { timeout: 30000 })
+    await sign('stays', 75, 2)
+    const initial = await snapshot()
+    state.failAfterEvent = true
+    await expect(renew(season)).rejects.toThrow('Injected failure')
+    state.failAfterEvent = false
+    expect(await snapshot()).toEqual(initial)
+    const first = await Promise.all([renew(season), renew(season)])
+    expect(first.filter(Boolean)).toHaveLength(1)
+    expect(first.find(Boolean)?.expired.map(c => c.playerId)).toEqual(['a'])
+    const afterFirst = await snapshot()
+    expect(afterFirst[1]).toContainEqual(expect.objectContaining({
+      rosterId, capYear: season + 1, rolloverUsed: 8, totalCapHit: 75, capSpace: 33,
+    }))
+    expect((await renew(season + 1))?.expired.map(c => c.playerId)).toEqual(['stays'])
+    const final = await snapshot()
+    expect(final[1]).toContainEqual(expect.objectContaining({
+      rosterId, capYear: season + 2, rolloverUsed: 25, totalCapHit: 0, capSpace: 125,
+    }))
+    expect(final[2].filter(e => e.eventType === 'salary_cap_renewed')).toHaveLength(2)
+    expect(await renew(season + 1)).toBeNull()
+    expect(await renew(season)).toBeNull()
+    await runRolloverPhase(leagueId, season)
+    expect(await snapshot()).toEqual(final)
   })
 
   it('applies only the capped surplus on rollover and leaves a single receipt on retry', async () => {

@@ -1,0 +1,111 @@
+/* Landing tokens live in app/globals.css. Keep these rules local to the Salary Cap workspace. */
+[data-specialty="salary"] {
+  --cap-key: var(--af-ice);
+  --cap-edge: rgb(148 207 238 / 18%);
+}
+html:not([data-mode="light"]) [data-specialty="salary"] {
+  --sp-bg: var(--af-night);
+  --sp-card: var(--af-card-blue);
+  --sp-card2: var(--af-raised-blue);
+  --sp-chip: #112d44;
+  --sp-track: #112d44;
+  --sp-t2: #c5d8e6;
+  --sp-t3: #a3bdcf;
+  --sp-line: rgb(139 203 230 / 18%);
+  --sp-clock: #081829de;
+  --sp-btn: #0d283d;
+  --sp-btn-hover: #133953;
+  --sp-acc-text: var(--af-ice);
+  --text: #f4fbff;
+  --text2: #c5d8e6;
+  --muted: #a3bdcf;
+  --line: var(--cap-edge);
+  --line2: rgb(148 207 238 / 32%);
+  --accent: var(--af-ice);
+  --chip: #102c43;
+  --surface: var(--af-card-blue);
+  --surface2: var(--af-raised-blue);
+}
+html[data-mode="light"] [data-specialty="salary"] {
+  --cap-key: #00647a;
+  --cap-edge: rgb(7 64 96 / 18%);
+}
+html[data-mode="light"] [data-specialty="salary"] > div { --sp-acc-text: var(--cap-key); }
+[data-specialty="salary"] :is(button,a,select,input,summary,textarea):focus-visible {
+  outline: 3px solid var(--cap-key);
+  outline-offset: 2px;
+}
+[data-specialty="salary"] [data-cap-subview] {
+  padding: clamp(10px, 2cqi, 24px);
+  font: 400 15px/1.55 var(--af-body-face);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+[data-specialty="salary"] [data-cap-subview] section {
+  background-color: var(--surface);
+  border: 1px solid var(--cap-edge);
+  border-radius: 16px;
+}
+html:not([data-mode="light"]) [data-specialty="salary"] [data-cap-subview] section:first-of-type {
+  background: linear-gradient(180deg, transparent, var(--af-card-blue) 200px),
+    var(--af-field-art) center top / 100% auto no-repeat, var(--af-card-blue);
+}
+[data-specialty="salary"] [data-cap-subview] h2 {
+  font: 400 clamp(26px, 4cqi, 38px)/1.2 var(--af-display-face);
+  text-transform: uppercase;
+  letter-spacing: .02em;
+}
+[data-specialty="salary"] [data-cap-subview] h2 svg { color: var(--cap-key); }
+[data-specialty="salary"] [data-cap-subview] h3 {
+  font: 400 21px/1.25 var(--af-marker-face);
+  color: var(--cap-key);
+}
+[data-specialty="salary"] [data-cap-subview] :is(input,select,textarea) {
+  max-width: 100%;
+  min-width: 0;
+  color: var(--text);
+  background-color: var(--surface2);
+  border-color: var(--line2);
+  font-family: var(--af-body-face);
+}
+[data-specialty="salary"] [data-cap-subview] :is(th,dt) {
+  font: 700 11px/1.45 var(--af-body-face);
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+[data-specialty="salary"] [data-cap-subview] :is(.tabular-nums,.text-2xl,.text-xl) {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+[data-specialty="salary"] [data-cap-subview="rules"] dl > div {
+  border-bottom: 1px solid var(--cap-edge);
+  padding: 8px 0;
+}
+[data-specialty="salary"] [data-cap-subview="rules"] dd { margin-top: 4px; font-weight: 600; }
+.cap-guide { background: var(--surface2); border-radius: 12px; padding: 12px 18px; }
+.cap-guide summary { font: 400 25px/1.4 var(--af-script-face); color: var(--cap-key); cursor: pointer; }
+.cap-guide ol { list-style: decimal; padding-inline-start: 20px; font-size: 14px; }
+.cap-guide li::marker { color: var(--cap-key); font-weight: 800; }
+.cap-filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.cap-filters label { display: grid; gap: 5px; min-width: 0; flex: 1 1 190px; font-size: 13px; font-weight: 700; }
+.cap-filters :is(input,select,button), .cap-action {
+  min-height: 44px;
+  border-radius: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line2);
+  font-size: 15px;
+  font-weight: 500;
+}
+.cap-filters button:hover { border-color: var(--cap-key); }
+.cap-filters button[aria-pressed="true"], [data-specialty="salary"] .cap-action {
+  background: var(--af-ice);
+  color: var(--af-night);
+  font-weight: 800;
+}
+.cap-tally { color: var(--cap-key); font-weight: 700; margin: 15px 0; font-size: 14px; }
+.cap-dates { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-top: 18px; color: var(--text2); font-size: 14px; }
+.cap-dates strong { display: block; color: var(--text); }
+@container (max-width: 530px) {
+  .cap-filters > * { flex-basis: 100%; }
+  .cap-filters :is(input,select) { font-size: 16px; }
+}

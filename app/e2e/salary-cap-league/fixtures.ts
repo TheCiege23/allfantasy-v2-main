@@ -137,9 +137,9 @@ function summaryFor(opts: {
   canEditRules?: boolean
 }): SalaryCapSummary {
   const { config, contracts, cuts, rollover } = opts
-  const years = [CAP_YEAR, CAP_YEAR + 1, CAP_YEAR + 2, CAP_YEAR + 3]
+  const years = [CAP_YEAR, CAP_YEAR + 1, CAP_YEAR + 2, CAP_YEAR + 3, CAP_YEAR + 4]
   const futureProjection = years.map((y, i) => {
-    const capCeiling = Math.round(config.startupCap * (1 + config.capGrowthPercent / 100) ** i * 10) / 10 + (i === 0 ? rollover : 0)
+    const capCeiling = Math.floor(config.startupCap * (1 + config.capGrowthPercent / 100) ** i) + (i === 0 ? rollover : 0)
     const totalCapHit = capHitIn(contracts, y)
     const deadMoney = deadIn(cuts, y)
     return {
@@ -162,7 +162,7 @@ function summaryFor(opts: {
     contractsNote: opts.contractsNote ?? null,
     canImportContracts: opts.canImportContracts ?? false,
     canEditRules: opts.canEditRules ?? false,
-    ledger: {
+    ledger: opts.contractsNote ? null : {
       rosterId: MY_ROSTER,
       capYear: CAP_YEAR,
       totalCapHit,
@@ -170,7 +170,7 @@ function summaryFor(opts: {
       rolloverUsed: rollover,
       capSpace: Math.round((config.startupCap + rollover - totalCapHit - deadMoneyHit) * 10) / 10,
     },
-    futureProjection,
+    futureProjection: opts.contractsNote ? [] : futureProjection,
     contracts: active,
     expiringCount: finalYear.length,
     extensionCandidatesCount: config.extensionsEnabled ? finalYear.filter((c) => c.status !== 'tagged').length : 0,
@@ -191,7 +191,7 @@ function summaryFor(opts: {
 }
 
 const IMPORTED_NOTE =
-  'This league’s contracts are not in AllFantasy. It was imported from Sleeper, which does not carry salaries or contract years, so the cap space, contracts and team builder here show an empty cap, not your league’s real one.'
+  'This league’s contracts are not in AllFantasy. Ask your commissioner to upload the contract sheet for this Sleeper league to see team budgets.'
 
 export function leagueNameFor(mood: SalaryCapHarnessMood) {
   return mood === 'empty' || mood === 'auction' ? 'Cap Space Rookies' : 'Contract Year Dynasty of the Greater Northeast Ohio Cap-Space Accountants'
