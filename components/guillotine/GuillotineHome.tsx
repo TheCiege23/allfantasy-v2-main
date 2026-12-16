@@ -9,7 +9,7 @@ import { ChoppedReveal } from './ChoppedReveal'
 import { GuillotineAIPanel } from './GuillotineAIPanel'
 import { shareCardImage } from '@/components/decide/shareCard'
 import { GuillotineChopExtras } from './GuillotineSpecialtyHome'
-import { GuillySurvivalBoard, type BoardAction, type BoardWeekPicker } from './GuillySurvivalBoard'
+import { GuillyBoardLoading, GuillySurvivalBoard, type BoardAction, type BoardWeekPicker } from './GuillySurvivalBoard'
 import { GuillotineSurvivalHistory } from './GuillotineSurvivalHistory'
 import { GuillotineNextChopPick } from './GuillotineNextChopPick'
 import { GuillotineGhostLeague } from './GuillotineGhostLeague'
@@ -125,7 +125,7 @@ type Summary = {
 
 interface GuillotineHomeProps {
   leagueId: string
-  /** Passed to the Chimmy panel's links (tab availability varies by sport). */
+  /** Whose ball the heads are (lib/guillotine/guillyArt.ts). */
   sport: string
   leagueName?: string | null
 }
@@ -133,11 +133,13 @@ interface GuillotineHomeProps {
 /** How often the Chop page re-reads the live chop line while it is open. */
 export const GUILLOTINE_HOME_REFRESH_MS = 60_000
 
-export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
+export function GuillotineHome({ leagueId, leagueName, sport }: GuillotineHomeProps) {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [replayChop, setReplayChop] = useState<{ play: boolean; name?: string }>({ play: false })
+  const [replayChop, setReplayChop] = useState<{ play: boolean; name?: string; heads?: number }>({ play: false })
+  // The chopped manager's reveal is on screen: the walkthrough waits its turn, and the chop moment below follows it.
+  const [reveal, setReveal] = useState<{ open: boolean; seenWeek: number | null }>({ open: false, seenWeek: null })
   // null = the week being played; a number = a week already chopped, replayed from the season's history.
   const [pastWeek, setPastWeek] = useState<number | null>(null)
   const [escapeShare, setEscapeShare] = useState<'idle' | 'working' | 'shared' | 'downloaded' | 'failed'>('idle')
@@ -188,6 +190,10 @@ export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
   // Who a replayed chop names. The overlay reads "Chopped @name"; it was handed "Week 3" and read "Chopped @Week 3".
   const choppedNames = useCallback(
     (week: number) => choppedTeamNames(summary?.home?.chopped, week),
+    [summary],
+  )
+  const choppedCount = useCallback(
+    (week: number) => Math.max(1, (summary?.home?.chopped ?? []).filter((c) => c.week === week).length),
     [summary],
   )
   // Last words just written or taken down show at once, without another summary request.
@@ -257,23 +263,15 @@ export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
     : null
 
   if (loading && !summary) {
-    return (
-      <div className="gl gl-card flex min-h-[200px] items-center justify-center rounded-xl border p-8">
-        <p className="gl-text2 text-sm">Loading Guilly League…</p>
-      </div>
-    )
+    return <div className="gl"><GuillyBoardLoading /></div>
   }
 
   if (error && !summary) {
     return (
       <div className="gl gl-card-warn rounded-xl border p-4">
         <p className="text-sm">{error}</p>
-        <button
-          type="button"
-          onClick={() => load()}
-          className="gl-accent-text mt-2 text-xs hover:underline"
-        >
-          Retry
+        <button type="button" onClick={() => load()} className="gl-btn-quiet mt-3 min-h-[44px] rounded-full border px-5 text-sm font-semibold">
+          Try again
         </button>
       </div>
     )
@@ -304,12 +302,21 @@ export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
   return (
     <div className="gl space-y-6">
       {/* The chopped manager's own moment, once (./ChoppedReveal.tsx); the replay below is on demand. */}
-      {!replayChop.play ? <ChoppedReveal leagueId={leagueId} board={liveBoard} /> : null}
+      {!replayChop.play ? (
+        <ChoppedReveal
+          leagueId={leagueId}
+          board={liveBoard}
+          sport={sport}
+          onOpenChange={(open) => setReveal((r) => ({ open, seenWeek: open ? r.seenWeek : liveBoard?.graveyard.find((g) => g.isMe)?.week ?? r.seenWeek }))}
+        />
+      ) : null}
       <GuillotineTonightCard need={tonight} lang={language} />
-      <GuillotineWalkthrough cards={walkthroughCards} open={walkthrough.open} onClose={walkthrough.close} />
+      <GuillotineWalkthrough cards={walkthroughCards} open={walkthrough.open && !reveal.open && !replayChop.play} onClose={walkthrough.close} />
       <GuillotineChopAnimation
         play={replayChop.play}
         displayName={replayChop.name}
+        heads={replayChop.heads}
+        sport={sport}
         onComplete={() => setReplayChop({ play: false })}
       />
 
@@ -318,12 +325,13 @@ export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
 
       <GuillySurvivalBoard
         board={board}
+        sport={sport}
         actions={actions}
         weekLabel={shownWeek != null ? guillotineWeekLabel(shownWeek, endWeek, summary?.config?.periodWeeks) : null}
         chopAt={pastWeek == null ? summary?.home?.nextChopAt ?? null : null}
         weekPicker={weekPicker}
         // The latest chop's moment sits with this week's list, not with a replayed one.
-        extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} leagueName={leagueName} home={summary?.home} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
+        extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} leagueName={leagueName} home={summary?.home} sport={sport} seenWeek={reveal.seenWeek} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
         onRemoveLastWords={summary?.lastWords?.canRemove ? removeLastWords : undefined}
         // The Ghost league: chopped managers' season of "Who's next?" calls, for everyone, under the graveyard.
         afterGraveyard={
@@ -385,7 +393,7 @@ export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
                 `Survived week ${myEscape.weekOrPeriod}'s chop`,
               ).then(setEscapeShare)
             }}
-            className="gl-btn-good min-h-[36px] rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-60"
+            className="gl-btn-good min-h-[44px] rounded-full border px-5 text-sm font-semibold disabled:opacity-60"
           >
             {escapeShare === 'working'
               ? 'Building card…'
@@ -421,7 +429,7 @@ export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
                 history={history}
                 myRosterId={summary?.myRosterId}
                 closeCallMargin={summary?.config?.dangerMarginPoints ?? 10}
-                onReplay={(week) => setReplayChop({ play: true, name: choppedNames(week) })}
+                onReplay={(week) => setReplayChop({ play: true, name: choppedNames(week), heads: choppedCount(week) })}
               />
             ) : (
               <ul className="space-y-2">
@@ -436,10 +444,10 @@ export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setReplayChop({ play: true, name: choppedNames(ev.weekOrPeriod) })}
-                      className="gl-accent-text text-xs hover:underline"
+                      onClick={() => setReplayChop({ play: true, name: choppedNames(ev.weekOrPeriod), heads: ev.choppedRosterIds.length })}
+                      className="gl-accent-text min-h-[44px] px-2 text-sm font-semibold hover:underline"
                     >
-                      Replay animation
+                      Replay the chop
                     </button>
                   </li>
                 ))}

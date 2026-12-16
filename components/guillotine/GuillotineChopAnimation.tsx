@@ -1,168 +1,131 @@
 'use client'
 
-import { useState, useCallback, useEffect } from 'react'
+import { useEffect, useId, useRef } from 'react'
+import { RotateCcw, X } from 'lucide-react'
+import { usePrefersReducedMotion } from '@/components/league/specialty/SpecialtyShell'
+import { GuillyRig, GuillySceneBox } from './GuillyStage'
+import { useChopDrop } from './useChopDrop'
+import './guilly-moment.css'
 
 export interface GuillotineChopAnimationProps {
-  /** When true, play the animation once. */
+  /** While true the chop is on screen. The blade drops by itself. */
   play: boolean
-  /** Team/roster display name being chopped. */
+  /** Who lost their head: a team name, or two joined for a double chop. */
   displayName?: string
+  /** Whose ball the head is (lib/guillotine/guillyArt.ts). */
+  sport?: string | null
+  /** How many teams this chop took. */
+  heads?: number
+  /** Called when the viewer closes it. It never closes by itself: it is read at the viewer's own speed. */
   onComplete?: () => void
-  /** Optional: reduce motion for low-performance. */
+  /** Called once the blade has dropped: the chop has been seen, even if the tab is closed on it. */
+  onLanded?: () => void
+  /** Forces the still version. The viewer's own reduced-motion setting does too. */
   reducedMotion?: boolean
   className?: string
-  /** Shown above the name tag, for the chopped manager's own reveal ("You've been chopped"). */
+  /** "You've been chopped", for the chopped manager. Default: "Off with their head!". */
   headline?: string
-  /** The line under the name tag. Default: "Eliminated from the league". */
+  /** The line under the name. Default: "Chopped from the league." */
   subline?: string
-  /** How long the final frame stays up after the blade lands, ms. Default 800; the chopped manager's reveal holds longer. */
-  holdMs?: number
-  /** A solid backdrop, so the page behind does not compete with the message. */
-  solid?: boolean
 }
 
+/** How long the head waits under the blade before it drops by itself. */
+const HOLD_MS = 900
+
 /**
- * Guillotine blade-drop animation. Plays a framed SVG with falling blade +
- * head silhouette tagged with the eliminated manager's username. CSS-only
- * so it works in any browser; reduced-motion skips the animation and
- * shows the final state.
+ * The chop, full screen: the head under the blade, the drop, the basket, and who it was. A dialog: focus goes to it,
+ * Esc, the close button and a tap outside all close it, and Replay plays it again.
  */
-export function GuillotineChopAnimation({
-  play,
-  displayName,
-  onComplete,
-  reducedMotion = false,
-  className = '',
-  headline,
-  subline,
-  holdMs = 800,
-  solid = false,
-}: GuillotineChopAnimationProps) {
-  const [visible, setVisible] = useState(false)
-  const [phase, setPhase] = useState<'idle' | 'drop' | 'done'>('idle')
+export function GuillotineChopAnimation(props: GuillotineChopAnimationProps) {
+  // Mounted only while it plays, so every play starts from the raised blade.
+  return props.play ? <ChopDialog {...props} /> : null
+}
 
-  const run = useCallback(() => {
-    if (reducedMotion) {
-      setVisible(true)
-      setPhase('done')
-      const t = setTimeout(() => {
-        setVisible(false)
-        setPhase('idle')
-        onComplete?.()
-      }, Math.max(900, holdMs))
-      return () => clearTimeout(t)
-    }
-    setVisible(true)
-    setPhase('drop')
-    const t = setTimeout(() => {
-      setPhase('done')
-      const t2 = setTimeout(() => {
-        setVisible(false)
-        setPhase('idle')
-        onComplete?.()
-      }, holdMs)
-      return () => clearTimeout(t2)
-    }, 1400)
-    return () => clearTimeout(t)
-  }, [onComplete, reducedMotion, holdMs])
+function ChopDialog({ displayName, sport, heads = 1, onComplete, onLanded, reducedMotion = false, className = '', headline, subline }: GuillotineChopAnimationProps) {
+  const prefersStill = usePrefersReducedMotion()
+  const reduced = reducedMotion || prefersStill
+  const { rig, drop, arm } = useChopDrop('armed', reduced)
+  const titleId = useId()
+  const boxRef = useRef<HTMLDivElement | null>(null)
+  const closeRef = useRef<HTMLButtonElement | null>(null)
+  const done = rig !== 'armed'
 
+  // Armed, a beat, then the drop. Replay arms it again and this runs again.
   useEffect(() => {
-    if (play) run()
-  }, [play, run])
+    if (rig !== 'armed') return
+    const t = setTimeout(drop, reduced ? 0 : HOLD_MS)
+    return () => clearTimeout(t)
+  }, [rig, drop, reduced])
 
-  if (!visible) return null
+  const landed = useRef(onLanded)
+  landed.current = onLanded
+  useEffect(() => {
+    if (done) landed.current?.()
+  }, [done])
 
-  const bladeDropping = phase === 'drop' && !reducedMotion
+  const close = useRef(onComplete)
+  close.current = onComplete
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null
+    closeRef.current?.focus()
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        close.current?.()
+        return
+      }
+      if (e.key !== 'Tab' || !boxRef.current) return
+      // Keep Tab inside: the page behind is covered.
+      const stops = [...boxRef.current.querySelectorAll<HTMLElement>('button:not([disabled])')]
+      const first = stops[0]
+      const last = stops[stops.length - 1]
+      if (!first || !last) return
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = overflow
+      before?.focus?.()
+    }
+  }, [])
 
   return (
     <div
-      className={`pointer-events-none fixed inset-0 z-[90] flex items-center justify-center ${solid ? 'bg-black/95 backdrop-blur-sm' : 'bg-black/80'} ${className}`}
-      aria-hidden="true"
+      className={`gcm-overlay ${className}`}
       data-testid="guillotine-chop-animation"
+      data-state={done ? 'chopped' : 'armed'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onComplete?.()
+      }}
     >
-      <style>{`
-        @keyframes gc-blade-drop {
-          0% { transform: translateY(-180px); }
-          70% { transform: translateY(150px); }
-          85% { transform: translateY(135px); }
-          100% { transform: translateY(150px); }
-        }
-        @keyframes gc-head-fall {
-          0%, 60% { transform: translate(-50%, 0) rotate(0deg); opacity: 1; }
-          75% { transform: translate(-50%, 40px) rotate(-18deg); opacity: 1; }
-          100% { transform: translate(-50%, 220px) rotate(-90deg); opacity: 0; }
-        }
-        @keyframes gc-flash {
-          0%, 65% { background-color: transparent; }
-          70% { background-color: rgba(190, 18, 60, 0.35); }
-          100% { background-color: transparent; }
-        }
-      `}</style>
-
-      <div
-        className="absolute inset-0"
-        style={{ animation: bladeDropping ? 'gc-flash 1.4s ease-out forwards' : 'none' }}
-      />
-
-      <div className="relative flex flex-col items-center">
-        <div className="relative h-[360px] w-[280px]">
-          {/* Frame uprights */}
-          <div className="absolute left-[30px] top-0 h-full w-[16px] rounded-sm bg-gradient-to-b from-amber-900 via-amber-950 to-amber-900 shadow-[inset_-2px_0_0_rgba(0,0,0,0.4)]" />
-          <div className="absolute right-[30px] top-0 h-full w-[16px] rounded-sm bg-gradient-to-b from-amber-900 via-amber-950 to-amber-900 shadow-[inset_2px_0_0_rgba(0,0,0,0.4)]" />
-          {/* Top crossbeam */}
-          <div className="absolute left-[24px] right-[24px] top-0 h-[18px] rounded-sm bg-gradient-to-b from-amber-800 to-amber-950 shadow-md" />
-          {/* Bottom block */}
-          <div className="absolute left-[10px] right-[10px] bottom-0 h-[40px] rounded-sm bg-gradient-to-b from-amber-900 to-amber-950 shadow-[0_4px_0_0_rgba(0,0,0,0.4)]" />
-          {/* Lunette (neck hole) */}
-          <div className="absolute left-1/2 -translate-x-1/2 bottom-[32px] h-[18px] w-[90px] rounded-t-full border-2 border-amber-950/80 bg-black/60" />
-
-          {/* Blade — drops from inside the frame */}
-          <div
-            className="absolute left-[46px] right-[46px] top-[18px] h-[90px]"
-            style={{
-              animation: bladeDropping
-                ? 'gc-blade-drop 1.4s cubic-bezier(0.55, 0.055, 0.675, 0.19) forwards'
-                : 'none',
-              // Down once it has landed: removing the drop animation at 'done' used to snap the blade back to the top.
-              transform: reducedMotion || phase === 'done' ? 'translateY(150px)' : undefined,
-            }}
-          >
-            {/* Blade body */}
-            <div className="h-full w-full rounded-sm bg-gradient-to-b from-zinc-200 via-zinc-400 to-zinc-600 shadow-[inset_-4px_0_0_rgba(0,0,0,0.25),0_4px_10px_rgba(0,0,0,0.6)]">
-              {/* Blade edge — diagonal red stain */}
-              <div
-                className="absolute bottom-0 left-0 right-0 h-[18px]"
-                style={{
-                  background:
-                    'linear-gradient(180deg, transparent 0%, rgba(120,0,0,0.4) 60%, rgba(190,18,60,0.9) 100%)',
-                  clipPath: 'polygon(0 40%, 100% 0, 100% 100%, 0 100%)',
-                }}
-              />
-            </div>
+      <div ref={boxRef} role="dialog" aria-modal="true" aria-labelledby={titleId} className="gcm-dialog">
+        <GuillySceneBox scene="square-night" state={rig} className="gcm-dialog-scene">
+          <button ref={closeRef} type="button" className="gcm-close" onClick={() => onComplete?.()} aria-label="Close" data-testid="guillotine-chop-close">
+            <X aria-hidden />
+          </button>
+          <GuillyRig sport={sport} state={rig} heads={heads} className="gcm-dialog-rig" />
+          {/* In the page from the first frame, so a screen reader hears who it was without waiting for the blade. */}
+          <div className="gcm-verdict" data-shown={done || undefined} data-still={reduced || undefined}>
+            <h2 id={titleId} className="gcm-headline" data-testid="guillotine-chop-headline">{headline ?? 'Off with their head!'}</h2>
+            {displayName ? <p className="gcm-name">{displayName}</p> : null}
+            <p className="gcm-sub">{subline ?? 'Chopped from the league.'}</p>
           </div>
-
-          {/* Head silhouette — sits in the lunette until blade hits, then falls */}
-          <div
-            className="absolute left-1/2 bottom-[36px] h-[28px] w-[28px] -translate-x-1/2 rounded-full bg-gradient-to-b from-zinc-300 to-zinc-500 shadow-md"
-            style={{
-              animation: bladeDropping
-                ? 'gc-head-fall 1.4s cubic-bezier(0.55, 0.055, 0.675, 0.19) forwards'
-                : 'none',
-              opacity: phase === 'done' ? 0 : 1,
-            }}
-          />
-        </div>
-
-        {headline ? <p className="mt-6 text-2xl font-extrabold tracking-tight text-rose-300 drop-shadow" data-testid="guillotine-chop-headline">{headline}</p> : null}
-        {displayName && (
-          <div className="mt-6 flex items-center gap-3 rounded-full border border-rose-500/40 bg-rose-950/60 px-4 py-1.5 shadow-lg">
-            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-rose-200/90">
-              Chopped
-            </span>
-            <span className="text-base font-bold text-white drop-shadow">@{displayName}</span>
+          <div className="gcm-dialog-actions">
+            <button type="button" className="gcm-btn" onClick={arm} disabled={rig !== 'down'} data-testid="guillotine-chop-replay">
+              <RotateCcw aria-hidden /> Replay
+            </button>
+            <button type="button" className="gcm-btn" data-primary onClick={() => onComplete?.()}>Back to the league</button>
           </div>
-        )}
-        <p className="mt-2 text-sm font-medium text-white/70">{subline ?? 'Eliminated from the league'}</p>
+        </GuillySceneBox>
       </div>
     </div>
   )

@@ -2,22 +2,27 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { Axe, ChevronLeft, ChevronRight, Receipt, Skull, Shield, Target } from 'lucide-react'
+import { Axe, ChevronLeft, ChevronRight, Receipt, Skull, Target } from 'lucide-react'
 import { formatSpecialtyCountdown } from '@/components/league/specialty/theme'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
 import { fmtPts, type BoardRow, type BoardTier, type ChopReceipt, type ChoppingBlockRow, type SurvivalBoard } from '@/lib/guillotine/survivalBoardModel'
+import { guillyHead, guillyMood, guillyRig, type GuillyMood, type GuillyScene } from '@/lib/guillotine/guillyArt'
+import { GuillyRig, GuillySceneBox, type GuillyRigState } from './GuillyStage'
 import './guilly-survival-board.css'
 
 /**
  * The Chop page of a Guilly league (lib/guillotine/survivalBoardModel.ts): you against the whole league,
  * not against one opponent. Every sport; native and imported leagues alike.
  *
- *   1. One number — your gap to the chop line — one clock and one action.
- *   2. The blade: every team placed on a single score strip, the chop line drawn across it, you ringed.
+ *   1. One number — your gap to the chop line — one clock and one action, in front of the guillotine, with the
+ *      team the chop would take right now under the blade.
+ *   2. The blade: every team placed on a single score strip, the chop line drawn across it, you ringed. Wide
+ *      screens only: on a phone the marks sit on top of each other and the list below says the same thing.
  *   1b. What you need: the points your players left must score to clear the projected chop line, and, in a
  *       daily sport, the rivals near the line with more games left than you (2026-12-02).
  *   1c. A week already chopped: its receipt — the bottom scores, the line, the tiebreak, corrections, when it ran.
- *   2b. The chopping block: the four lowest projected finishers, the lowest LAST (owner, 2026-12-02).
+ *   2b. The chopping block: the four lowest projected finishers, the lowest LAST (owner, 2026-12-02), queueing
+ *       for the blade.
  *   3. The race either side of you: the team you must pass, and the team chasing you.
  *   4. The list: every team alive, in zones, with the chop zone on top or at the bottom as the league
  *      chose (lib/guillotine/chopListOrder.ts). Before anyone scores the zones are the projection's, and say so.
@@ -60,6 +65,23 @@ function initials(name: string): string {
   const parts = name.replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean)
   if (!parts.length) return '?'
   return (parts.length === 1 ? parts[0].slice(0, 2) : parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+}
+
+/** What the hero shows: the sky for this point of the season, and who is under the blade. */
+export function boardScene(b: SurvivalBoard): { scene: GuillyScene; rig: GuillyRigState; underBlade: ChoppingBlockRow | null } {
+  if (b.final) return { scene: 'square-night', rig: 'down', underBlade: null }
+  const noChop = b.chopCount === 0 || b.notCountingWeek != null
+  const underBlade = noChop ? null : b.choppingBlock[b.choppingBlock.length - 1] ?? null
+  const rig: GuillyRigState = underBlade ? 'armed' : 'idle'
+  if (b.status === 'chopped') return { scene: 'graveyard', rig, underBlade }
+  // Nobody has lost their head yet: morning.
+  if (noChop || (!b.scored && !b.graveyard.length)) return { scene: 'square-dawn', rig, underBlade }
+  return { scene: b.scored ? 'square-night' : 'square-dusk', rig, underBlade }
+}
+
+function Head({ sport, mood, className }: { sport: string | null | undefined; mood: GuillyMood; className: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className={className} src={guillyHead(sport, mood)} alt="" aria-hidden="true" loading="lazy" />
 }
 
 /** "Chop locks in 2d 04:10". Renders nothing time-dependent until mounted, so server and client markup agree. */
@@ -128,10 +150,10 @@ function ByeDayBanner({ byeDay }: { byeDay: SurvivalBoard['byeDay'] }) {
 }
 
 /**
- * The chopping block: the lowest projected finishers this week, the highest of them first and the team the chop
- * would take last, each row hotter than the one above it. A projection, and it says so.
+ * The chopping block: the lowest projected finishers this week, queueing for the blade. The highest of them is first
+ * and the team the chop would take is last, each face more scared than the one before. A projection, and it says so.
  */
-function ChoppingBlock({ board }: { board: SurvivalBoard }) {
+function ChoppingBlock({ board, sport }: { board: SurvivalBoard; sport: string | null | undefined }) {
   const rows = board.choppingBlock
   if (!rows.length) return null
   const projected = board.choppingBlockBasis === 'projected'
@@ -143,31 +165,23 @@ function ChoppingBlock({ board }: { board: SurvivalBoard }) {
         <span className="gsb-block-title"><Axe aria-hidden className="gsb-block-axe" />On the chopping block</span>
         <span>{projected ? 'Lowest projected' : board.roto ? 'Lowest roto totals' : 'Lowest scores so far'}</span>
       </h3>
-      <ol className="gsb-block-rows">
+      <ol className="gsb-queue" data-count={rows.length}>
         {rows.map((r: ChoppingBlockRow) => (
           <li
             key={r.rosterId}
-            className="gsb-block-row"
+            className="gsb-queue-spot"
             data-heat={r.fromBottom}
             data-blade={r.onTheBlade || undefined}
             data-me={r.isMe || undefined}
             data-testid={`gsb-block-${r.rosterId}`}
           >
-            <span className="gsb-block-pos">{r.onTheBlade ? <Skull aria-hidden /> : r.fromBottom}</span>
-            <span className="gsb-block-name">
-              <strong>{r.name}{r.isMe ? <em>You</em> : null}</strong>
-              <small>
-                {r.onTheBlade
-                  ? projected ? 'Projected to be chopped' : 'Chopped if it ended now'
-                  : `${fmtPts(r.value - lowest.value)} above the bottom`}
-                {r.playersLeft != null ? ` · ${r.playersLeft === 0 ? 'done' : `${r.playersLeft} to play`}` : ''}
-              </small>
-            </span>
-            <span className="gsb-block-pts">
-              <b>{fmtPts(r.value)}</b>
-              <small>{projected ? (r.points != null && r.points > 0 ? `${fmtPts(r.points)} now` : 'proj') : board.roto ? 'roto' : 'pts'}</small>
-            </span>
-            {r.safePct != null ? <span className="gsb-block-odds" data-band={oddsBand(r.safePct)}>{r.safePct}%<small>safe</small></span> : null}
+            <Head className="gsb-queue-face" sport={sport} mood={r.onTheBlade ? 'terrified' : r.fromBottom >= 4 ? 'calm' : 'nervous'} />
+            <strong>{r.name}</strong>
+            {r.isMe ? <em>You</em> : null}
+            <b>{fmtPts(r.value)}</b>
+            <small>
+              {r.onTheBlade ? (projected ? 'Next to go' : 'Chopped if it ended now') : <>+{fmtPts(r.value - lowest.value)}<span className="gsb-sr"> above the bottom</span></>}
+            </small>
           </li>
         ))}
       </ol>
@@ -207,7 +221,9 @@ function NeedCard({ board }: { board: SurvivalBoard }) {
               <><b>Already clear.</b> You finish above the projected line even if your players score nothing more.</>
             )}
           </p>
-          <div className="gsb-need-figs">
+          <details className="gsb-door">
+            <summary>See the numbers</summary>
+            <div className="gsb-need-figs">
             <span><small>You have</small><b>{fmtPts(need.current)}</b></span>
             <span><small>Projected to add</small><b>{fmtPts(need.projected)}</b></span>
             {need.required > 0 ? (
@@ -218,7 +234,8 @@ function NeedCard({ board }: { board: SurvivalBoard }) {
             {need.safePct != null ? (
               <span data-band={oddsBand(need.safePct)} data-testid="gsb-need-odds"><small>Chance you do</small><b>{need.safePct}%</b></span>
             ) : null}
-          </div>
+            </div>
+          </details>
         </div>
       ) : null}
       {edges.length ? (
@@ -319,13 +336,17 @@ function WeekPicker({ picker }: { picker: BoardWeekPicker }) {
   )
 }
 
-export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, error, weekLabel, chopAt, weekPicker, extra, afterGraveyard, onRemoveLastWords }: {
+export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, loading, error, onRetry, weekLabel, chopAt, weekPicker, extra, afterGraveyard, onRemoveLastWords }: {
   board: SurvivalBoard | null
+  /** Whose ball the heads are (lib/guillotine/guillyArt.ts). Absent: the football. */
+  sport?: string | null
   actions?: BoardAction[]
   /** Imported leagues: "Scores from Sleeper" — the provider runs the chop. */
   sourceNote?: string | null
   loading?: boolean
   error?: string | null
+  /** Try the load again. Absent: the error is only said. */
+  onRetry?: () => void
   /** "Week 7 of 24" for the eyebrow; the board's own "Week 7" when absent. */
   weekLabel?: string | null
   /** When this week's chop locks (ISO). Draws the countdown; nothing for a week already chopped. */
@@ -338,9 +359,17 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
   /** The commissioner taking a chopped team's last words down. Absent for everyone else: no button is drawn. */
   onRemoveLastWords?: (rosterId: string) => void
 }) {
-  if (error) return <p className="gsb-error" role="alert">{error}</p>
-  if (loading || !board) return <div className="gsb gsb-loading" data-testid="gsb-loading">Loading the chop line…</div>
+  if (error) {
+    return (
+      <div className="gsb gsb-error-box">
+        <p className="gsb-error" role="alert">{error}</p>
+        {onRetry ? <button type="button" className="gsb-btn" onClick={onRetry}>Try again</button> : null}
+      </div>
+    )
+  }
+  if (loading || !board) return <GuillyBoardLoading />
   const b = board
+  const art = boardScene(b)
   const zoned = b.scored || b.projected
   const listNote = b.final
     ? 'Final'
@@ -354,61 +383,66 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
   return (
     <div className="gsb" data-testid="guilly-survival-board" data-status={b.status} data-source={b.source} data-order={b.order}>
       <ByeDayBanner byeDay={b.byeDay} />
-      <section className="gsb-hero" data-status={b.status}>
-        <div className="gsb-hero-top">
-          <span className="gsb-eyebrow" data-testid="gsb-eyebrow">
-            {weekLabel ?? (b.week != null ? `Week ${b.week}` : 'This week')}{b.notCountingWeek != null ? ' preview' : ''} · You vs. the league
-          </span>
-          <span className="gsb-alive">{b.alive} {b.final ? 'played' : 'alive'}{b.graveyard.length ? ` · ${b.graveyard.length} chopped` : ''}</span>
-        </div>
-        <div className="gsb-hero-body">
+      <GuillySceneBox scene={art.scene} className="gsb-hero" data-status={b.status} role="region" aria-label="Your week">
+        <div className="gsb-hero-grid">
           <div className="gsb-hero-text">
-            <div className="gsb-hero-main">
-              {b.status === 'chopped' ? <Skull className="gsb-hero-icon" aria-hidden /> : b.status === 'immune' ? <Shield className="gsb-hero-icon" aria-hidden /> : null}
-              <h2 className="gsb-headline" data-testid="gsb-headline">{b.headline}</h2>
-            </div>
+            <p className="gsb-eyebrow" data-testid="gsb-eyebrow">
+              {weekLabel ?? (b.week != null ? `Week ${b.week}` : 'This week')}{b.notCountingWeek != null ? ' preview' : ''} · You vs. the league
+            </p>
+            <h2 className="gsb-headline" data-testid="gsb-headline">{b.headline}</h2>
             <p className="gsb-detail">{b.detail}</p>
+            {b.me && (b.me.safePct != null || b.me.playersLeft != null || b.scored) ? (
+              <div className="gsb-score-row">
+                {b.me.safePct != null ? (
+                  <span className="gsb-odds" data-testid="gsb-my-odds" data-band={oddsBand(b.me.safePct)}><small>Chance safe</small><b>{b.me.safePct}%</b></span>
+                ) : null}
+                {b.scored ? <span><small>Your score</small><b>{fmtPts(b.me.points)}</b></span> : null}
+                {b.scored ? (
+                  b.status === 'chop_zone'
+                    ? <span><small>Safe at</small><b>{fmtPts(b.safeScore)}</b></span>
+                    : <span><small>Chop line</small><b>{fmtPts(b.cutScore)}</b></span>
+                ) : null}
+                {b.me.playersLeft != null ? (
+                  <span data-testid="gsb-my-left">
+                    <small>Players left</small>
+                    {/* The games, only when they say more than the players do: a daily sport. */}
+                    <b>{b.me.playersLeft}{(b.me.gamesLeft ?? 0) > b.me.playersLeft ? <i> · {b.me.gamesLeft} games</i> : null}</b>
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            {actions.length ? (
+              <div className="gsb-actions">
+                {actions.map((a) =>
+                  a.href != null ? (
+                    <Link key={a.label} href={a.href} className="gsb-btn" data-primary={a.primary || undefined}>{a.label}</Link>
+                  ) : (
+                    <button key={a.label} type="button" className="gsb-btn" data-primary={a.primary || undefined} onClick={a.onClick}>{a.label}</button>
+                  ),
+                )}
+              </div>
+            ) : null}
           </div>
-          {chopAt && !b.final ? <ChopClock target={chopAt} caption={b.chopLabel} /> : null}
+          <div className="gsb-hero-art">
+            <GuillyRig sport={sport} state={art.rig} heads={b.final ? Math.max(1, b.chopCount) : 1} className="gsb-hero-rig" />
+            <div className="gsb-plate">
+              {art.underBlade ? (
+                <p className="gsb-under" data-testid="gsb-under-blade">
+                  <small>{b.choppingBlockBasis === 'projected' ? 'Next to go' : 'Under the blade'}</small>
+                  <strong>{art.underBlade.isMe ? 'You' : art.underBlade.name}</strong>
+                </p>
+              ) : null}
+              {chopAt && !b.final ? <ChopClock target={chopAt} caption={b.chopLabel} /> : null}
+              <p className="gsb-alive">{b.alive} {b.final ? 'played' : 'alive'}{b.graveyard.length ? ` · ${b.graveyard.length} chopped` : ''}</p>
+            </div>
+          </div>
         </div>
-        {b.me && (b.me.safePct != null || b.me.playersLeft != null) ? (
-          <div className="gsb-score-row">
-            {b.me.safePct != null ? (
-              <span className="gsb-odds" data-testid="gsb-my-odds" data-band={oddsBand(b.me.safePct)}><small>Chance safe</small><b>{b.me.safePct}%</b></span>
-            ) : null}
-            {b.me.playersLeft != null ? (
-              <span data-testid="gsb-my-left"><small>Players left</small><b>{b.me.playersLeft}<i> · {b.me.gamesLeft ?? 0} {b.me.gamesLeft === 1 ? 'game' : 'games'}</i></b></span>
-            ) : null}
-          </div>
-        ) : null}
-        {b.me && b.scored ? (
-          <div className="gsb-score-row">
-            <span><small>Your score</small><b>{fmtPts(b.me.points)}</b></span>
-            {b.status === 'chop_zone' ? (
-              <span><small>Safe at</small><b>{fmtPts(b.safeScore)}</b></span>
-            ) : (
-              <span><small>Chop line</small><b>{fmtPts(b.cutScore)}</b></span>
-            )}
-            <span><small>Your rank</small><b>{b.me.rank ?? '—'}<i>/{b.alive}</i></b></span>
-          </div>
-        ) : null}
         <Strip board={b} />
-        {actions.length ? (
-          <div className="gsb-actions">
-            {actions.map((a) =>
-              a.href != null ? (
-                <Link key={a.label} href={a.href} className="gsb-btn" data-primary={a.primary || undefined}>{a.label}</Link>
-              ) : (
-                <button key={a.label} type="button" className="gsb-btn" data-primary={a.primary || undefined} onClick={a.onClick}>{a.label}</button>
-              ),
-            )}
-          </div>
-        ) : null}
-      </section>
+      </GuillySceneBox>
 
       {b.receipt ? <ReceiptCard receipt={b.receipt} roto={b.roto} /> : null}
       <NeedCard board={b} />
-      <ChoppingBlock board={b} />
+      <ChoppingBlock board={b} sport={sport} />
 
       {b.me && b.scored && !b.final && (b.above || b.below) ? (
         <section className="gsb-race" aria-label="The race around you">
@@ -443,7 +477,7 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
                 ) : null}
                 <div className="gsb-row" data-tier={zoned ? r.tier : undefined} data-me={r.isMe || undefined} data-testid={`gsb-row-${r.rosterId}`}>
                   <span className="gsb-rank">{r.rank ?? ''}</span>
-                  <span className="gsb-avatar">{initials(r.name)}</span>
+                  <span className="gsb-avatar"><Head className="gsb-face" sport={sport} mood={b.final && r.tier === 'chop_zone' ? 'ko' : zoned ? guillyMood(r.tier) : 'calm'} /></span>
                   <span className="gsb-name">
                     <strong>{r.name}{r.isMe ? <em>You</em> : null}</strong>
                     {rowNote(b, r) ? <small>{rowNote(b, r)}</small> : null}
@@ -458,28 +492,34 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
             ))}
           </ol>
         )}
-        {b.hasOdds ? <p className="gsb-foot gsb-foot-note">% safe plays out the rest of the week 4,000 times from each team&apos;s score and the projection for the games it has left. It is a projection, not a promise.</p> : null}
         {b.final ? null : (
           <p className="gsb-foot">
             {sourceNote ?? (b.chopLabel ? `Chop runs after stat corrections · ${b.chopLabel}` : 'Chop runs after stat corrections')}
           </p>
         )}
+        {b.hasOdds ? (
+          <details className="gsb-door gsb-door-foot">
+            <summary>What “% safe” means</summary>
+            <p>We play out the rest of the week 4,000 times from each team&apos;s score and the projection for the games it has left. It is a projection, not a promise.</p>
+          </details>
+        ) : null}
       </section>
 
       {extra}
 
       {b.graveyard.length ? (
-        <section className="gsb-card" aria-label="Chopped teams">
-          <h3 className="gsb-card-head"><span>Graveyard</span><span>{b.graveyard.length} chopped</span></h3>
-          <ol className="gsb-grave" data-testid="gsb-graveyard">
-            {b.graveyard.map((g) => (
-              <li key={g.rosterId} data-me={g.isMe || undefined}>
-                <span className="gsb-grave-week">{g.week != null ? `Wk ${g.week}` : '—'}</span>
-                <Skull className="gsb-grave-icon" aria-hidden />
-                <span className="gsb-grave-name">{g.name}{g.isMe ? ' (you)' : ''}</span>
-              </li>
-            ))}
-          </ol>
+        <section className="gsb-card gsb-yard-card" aria-label="Chopped teams">
+          <GuillySceneBox scene="graveyard" className="gsb-yard">
+            <h3 className="gsb-yard-head">Graveyard <span>{b.graveyard.length} chopped</span></h3>
+            <ol className="gsb-grave" data-testid="gsb-graveyard" tabIndex={b.graveyard.length > 3 ? 0 : undefined} aria-label="Chopped teams, newest first">
+              {[...b.graveyard].sort((x, y) => (y.week ?? 0) - (x.week ?? 0)).map((g) => (
+                <li key={g.rosterId} data-me={g.isMe || undefined} style={{ backgroundImage: `url(${guillyRig('stone')})` }}>
+                  <span className="gsb-grave-week">{g.week != null ? `Wk ${g.week}` : 'RIP'}</span>
+                  <span className="gsb-grave-name">{g.name}{g.isMe ? ' (you)' : ''}</span>
+                </li>
+              ))}
+            </ol>
+          </GuillySceneBox>
           {/* Last words (lib/guillotine/lastWords.ts): what each chopped manager left the league, newest chop first. */}
           {b.graveyard.some((g) => g.lastWords) ? (
             <ul className="gsb-words" data-testid="gsb-last-words">
@@ -500,6 +540,29 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
       ) : null}
 
       {afterGraveyard}
+    </div>
+  )
+}
+
+/** The shape of the page while the league loads: the empty guillotine and the list to come, so nothing jumps. */
+export function GuillyBoardLoading() {
+  return (
+    <div className="gsb gsb-loading" data-testid="gsb-loading" role="status">
+      <GuillySceneBox scene="square-dusk" className="gsb-hero">
+        <div className="gsb-hero-grid">
+          <div className="gsb-hero-text">
+            <p className="gsb-headline">Sharpening the blade…</p>
+            <span className="gsb-bone" style={{ width: '70%' }} />
+            <span className="gsb-bone" style={{ width: '46%' }} />
+          </div>
+          <div className="gsb-hero-art"><GuillyRig sport={null} state="idle" className="gsb-hero-rig" /></div>
+        </div>
+      </GuillySceneBox>
+      <div className="gsb-card" aria-hidden="true">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className="gsb-row"><span /><span className="gsb-avatar gsb-bone" /><span className="gsb-bone" style={{ width: `${62 - i * 6}%` }} /><span className="gsb-bone" style={{ width: 44 }} /></div>
+        ))}
+      </div>
     </div>
   )
 }
