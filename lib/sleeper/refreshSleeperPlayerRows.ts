@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { classRow, NFL_CLASS_KEY } from '@/lib/draft-room/nflDraftClass'
 import { prisma } from '@/lib/prisma'
 import { getPlayersBySport } from '@/lib/sleeper-client'
 import { teamDisplayNameForSport } from '@/lib/team-abbrev'
@@ -50,6 +51,7 @@ export type SleeperRowRefreshResult = {
 }
 
 type FeedPlayer = {
+  metadata?: { rookie_year?: unknown } | null
   player_id?: string
   full_name?: string | null
   first_name?: string | null
@@ -160,6 +162,18 @@ export async function refreshSleeperPlayerRows(args: {
 
   const now = new Date()
   const expiresAt = new Date(now.getTime() + TTL_MS)
+  // Snapshot the entire feed before the incremental row refresh exhausts its budget.
+  if (sport === 'NFL') {
+    const data = [...byId].flatMap(([id, player]) => {
+      const row = classRow(id, fullName(player), player)
+      return row ? [row] : []
+    })
+    const cacheKey = NFL_CLASS_KEY
+    const expiry = new Date(now.getTime() + 24 * 60 * 60 * 1000)
+    await prisma.sportsDataCache.upsert({
+      where: { cacheKey }, create: { cacheKey, data, expiresAt: expiry }, update: { data, expiresAt: expiry },
+    })
+  }
 
   /*
    * The rows we already hold, stalest first. Selected before any write so the

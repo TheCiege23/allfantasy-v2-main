@@ -1295,7 +1295,7 @@ export function DraftRoomPageClient({
               ? data.entries.length
               : 0
         setDraftPool((prev) => {
-          if (nextPool.entries.length === 0 && prev && prev.entries.length > 0) {
+          if (nextPool.rookieFilterState !== 'applied' && nextPool.entries.length === 0 && prev && prev.entries.length > 0) {
             return prev
           }
           // The live-sync refetch usually returns the copy the room already holds; keeping the old
@@ -1304,7 +1304,7 @@ export function DraftRoomPageClient({
           return nextPool
         })
         setPoolReadiness((prev) => {
-          if (nextEntryCount === 0 && prev?.ready) return prev
+          if (nextPool.rookieFilterState !== 'applied' && nextEntryCount === 0 && prev?.ready) return prev
           return {
             ready: nextEntryCount > 0,
             entryCount: nextEntryCount,
@@ -5579,7 +5579,7 @@ export function DraftRoomPageClient({
             poolReadiness={poolReadiness}
             poolIssue={!poolFetching && !draftPool?.entries.length
               ? poolError ? 'Could not load the player pool.'
-                : session.draftModeLabel === 'rookie' ? 'No eligible rookies available yet.' : 'No eligible players available yet.'
+                : session.draftModeLabel === 'rookie' ? leagueSeasonYear ? `No verified ${leagueSeasonYear} rookies available yet.` : 'No eligible rookies available yet.' : 'No eligible players available yet.'
               : undefined}
             onRetryPool={fetchDraftPool}
             dynastySkin={isDynasty}
