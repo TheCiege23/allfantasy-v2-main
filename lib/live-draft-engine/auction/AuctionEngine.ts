@@ -28,7 +28,7 @@ import type {
 } from '@/lib/live-draft-engine/types'
 import { computeTimerEndAt } from '@/lib/live-draft-engine/DraftTimerService'
 import { getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
-import { processWinningContractBid } from '@/lib/salary-cap/ContractBidService'
+import { AuctionContractRefused, signStartupAuctionPick, validAuctionPlayerId } from '@/lib/salary-cap/AuctionStartupService'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { recordArchiveEvent, updateSessionWithArchive, json } from '@/lib/draft-archive/events'
 import { isEligibleForPlayerPool, isRookieRestrictedPlayerPool, resolveServerRookieStatus } from '@/lib/live-draft-engine/serverRookieStatus'
@@ -81,6 +81,7 @@ function timerHasExpired(timerEndAt: Date | null | undefined, now: Date): boolea
 }
 
 export interface AuctionConfig {
+  salaryCapStartup?: boolean
   budgetPerTeam: number
   minBid: number
   minBidIncrement: number
@@ -102,12 +103,16 @@ export function getAuctionConfigFromSession(session: {
   }
 }
 
-export async function getAuctionConfigForLeague(leagueId: string, session: Parameters<typeof getAuctionConfigFromSession>[0]) {
+export async function getAuctionConfigForLeague(leagueId: string, session: Parameters<typeof getAuctionConfigFromSession>[0] & {
+  draftModeLabel?: string | null; sessionKind?: string | null
+}): Promise<AuctionConfig> {
   const season = await loadSeasonDraftContext(leagueId)
   const settings = getAuctionConfigFromSession(session, season?.config.rules?.draftPolicy)
   const cap = await getSalaryCapConfig(leagueId)
-  if (!cap?.configId || cap.startupDraftType !== 'auction') return settings
-  return { ...settings, budgetPerTeam: cap.startupCap - cap.auctionHoldback, minBid: cap.minimumSalary }
+  if (!cap || cap.startupDraftType !== 'auction' || season || (session.sessionKind && session.sessionKind !== 'live')
+    || ['rookie', 'dispersal', 'supplemental'].includes(session.draftModeLabel ?? '')) return settings
+  return { ...settings, salaryCapStartup: true, budgetPerTeam: cap.startupCap - cap.auctionHoldback,
+    minBid: Math.max(1, cap.minimumSalary) }
 }
 
 export function getAuctionStateFromSession(session: {
@@ -236,6 +241,9 @@ async function _nominatePlayerCore(
   }
   const seasonError = await validateSeasonDraftPlayer(leagueId, season && options?.autoMinimumBid ? nominatorRosterId : null, session.picks, nomination)
   if (seasonError) return { success: false, error: seasonError }
+  if (config.salaryCapStartup && !validAuctionPlayerId(nomination.playerId)) {
+    return { success: false, error: 'Select a player with a player ID for a Salary Cap auction.' }
+  }
   const playerName = nomination.playerName?.trim()
   if (!playerName) return { success: false, error: 'Player name required' }
 
@@ -434,6 +442,7 @@ async function _resolveAuctionWinCore(
   success: boolean
   error?: string
   sold?: boolean
+  rosterUpdated?: boolean
   winnerRosterId?: string
   amount?: number
 }> {
@@ -571,7 +580,7 @@ async function _resolveAuctionWinCore(
       const slot = ((overall - 1) % teamCount) + 1
 
       const archived = await recordArchiveEvent(tx, session, 'selection', { overall, nextOverall: overall + 1, winnerRosterId, amount }, now)
-      await (tx as any).draftPick.create({
+      const pick = await tx.draftPick.create({
         data: {
           sessionId: session.id,
           sportType: (session as any).sportType ?? null,
@@ -592,6 +601,11 @@ async function _resolveAuctionWinCore(
           pickMetadata: json({ archive: { eventId: archived.eventId, context: archived.context, timing: archived.selected, clockAllowanceSeconds: session.timerSeconds, selectionRosterId: winnerRosterId, auctionBudgetPerTeam: session.auctionBudgetPerTeam ?? DEFAULT_BUDGET, auctionEvidence: { version: 'auction-award-v1', capturedAt: now.toISOString(), rosterId: winnerRosterId, budgetBefore: budgets[winnerRosterId], slotsRemaining: auctionRosterSpotsRemaining(session, winnerRosterId, session.picks.filter(p => p.rosterId === winnerRosterId).length), minimumBid: config.minBid } } }),
         },
       })
+
+      if (config.salaryCapStartup) {
+        if (!winnerEntry) throw new AuctionContractRefused('The winning team is missing from the draft order.')
+        await signStartupAuctionPick(tx, leagueId, pick)
+      }
 
       await (tx as any).draftSession.update({
         where: { id: session.id },
@@ -629,7 +643,11 @@ async function _resolveAuctionWinCore(
       const { applyPostDraftLifecycleInTransaction } = await import('@/server/services/leagueLifecycleService')
       await applyPostDraftLifecycleInTransaction(tx, leagueId)
     }
-  }) } catch (error) {
+  }, config.salaryCapStartup ? { isolationLevel: 'Serializable', timeout: 20_000 } : undefined) } catch (error) {
+    if (error instanceof AuctionContractRefused) return { success: false, error: error.message }
+    if (config.salaryCapStartup && error && typeof error === 'object' && 'code' in error && error.code === 'P2034') {
+      return { success: false, error: 'Auction or salary commitments changed. Reload and retry.' }
+    }
     if (error instanceof Error && error.message === 'AUCTION_STALE') return { success: false, error: 'Auction changed. Reload and retry.' }
     throw error
   }
@@ -649,21 +667,10 @@ async function _resolveAuctionWinCore(
     try { await completeSeasonDraft(leagueId) } catch (error) { console.error('[seasonDraftCompletion] Auction checkpoint pending', error) }
   }
 
-
-  if (sold && winnerRosterId && amount > 0 && nomination) {
-    void tryAssignAuctionContract(
-      leagueId,
-      winnerRosterId,
-      nomination.playerId ?? null,
-      nomination.playerName,
-      nomination.position,
-      amount
-    )
-  }
-
   return {
     success: true,
     sold,
+    ...(sold && config.salaryCapStartup ? { rosterUpdated: true } : {}),
     winnerRosterId: winnerRosterId ?? undefined,
     amount: amount > 0 ? amount : undefined,
   }
@@ -724,7 +731,7 @@ export async function placeBid(
 export async function resolveAuctionWin(
   leagueId: string,
   options?: ResolveAuctionOptions
-): Promise<{ success: boolean; error?: string; sold?: boolean; winnerRosterId?: string; amount?: number }> {
+): Promise<{ success: boolean; error?: string; sold?: boolean; rosterUpdated?: boolean; winnerRosterId?: string; amount?: number }> {
   const poolError = await prepareSeasonDraftPool(leagueId)
   if (poolError) return { success: false, error: poolError }
   const result = await withAuctionLock(leagueId, () =>
@@ -735,42 +742,6 @@ export async function resolveAuctionWin(
     return { success: false, error: 'Auction busy; another action is in progress. Please retry.' }
   }
   return result.value
-}
-
-// ── Salary cap: assign contract when auction bid wins ────────────────────────
-// Called outside the transaction so a contract write failure never rolls back the pick.
-async function tryAssignAuctionContract(
-  leagueId: string,
-  rosterId: string,
-  playerId: string | null,
-  playerName: string,
-  position: string,
-  salary: number
-): Promise<void> {
-  try {
-    const capConfig = await getSalaryCapConfig(leagueId)
-    if (!capConfig) return
-    // Only auto-assign for startup auction drafts (not future snake drafts)
-    if (capConfig.startupDraftType !== 'auction') return
-    const result = await processWinningContractBid(
-      leagueId,
-      {
-        rosterId,
-        playerId: playerId ?? `auction-${Date.now()}`,
-        salary,
-        years: capConfig.rookieContractYears,
-      },
-      playerName,
-      position,
-      'startup_auction',
-    )
-    if (!result.ok) throw new Error(result.error ?? 'Could not sign auction contract')
-  } catch (err) {
-    console.error('[salary-cap] tryAssignAuctionContract failed', {
-      leagueId,
-      error: String(err),
-    })
-  }
 }
 
 /** Build the initial auction values for the same conditional write that starts the session. */

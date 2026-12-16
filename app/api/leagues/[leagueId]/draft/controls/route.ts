@@ -22,6 +22,7 @@ import {
   setTimerSeconds,
   startDraftSession,
 } from '@/lib/live-draft-engine/DraftSessionService'
+import { AuctionContractRefused } from '@/lib/salary-cap/AuctionStartupService'
 import { resolveAuctionWin } from '@/lib/live-draft-engine/auction/AuctionEngine'
 import { runAuctionAutomationTick } from '@/lib/live-draft-engine/auction'
 import { runKeeperAutomationTick } from '@/lib/live-draft-engine/keeper'
@@ -887,30 +888,6 @@ async function handleDraftControl(
     if (action === 'resolve_auction') {
       const result = await resolveAuctionWin(leagueId, { force: true, now: new Date() })
       if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
-      if (result.sold) {
-        try {
-          const { isSalaryCapLeague, getSalaryCapConfig } = await import('@/lib/salary-cap/SalaryCapLeagueConfig')
-          const { assignStartupAuctionContract } = await import('@/lib/salary-cap/AuctionStartupService')
-          if (await isSalaryCapLeague(leagueId)) {
-            const draftSession = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
-            if (draftSession) {
-              const latestPick = await prisma.draftPick.findFirst({
-                where: { sessionId: draftSession.id },
-                orderBy: { overall: 'desc' },
-                select: { id: true },
-              })
-              if (latestPick) {
-                const config = await getSalaryCapConfig(leagueId)
-                const contractYears = config?.contractMaxYears ?? 4
-                const assign = await assignStartupAuctionContract(leagueId, latestPick.id, contractYears)
-                if (!assign.ok) console.warn('[draft/controls] assignStartupAuctionContract:', assign.error)
-              }
-            }
-          }
-        } catch (e) {
-          console.warn('[draft/controls] Salary cap assign startup contract non-fatal:', e)
-        }
-      }
       const snapshot = await buildSessionSnapshot(leagueId)
       if (snapshot?.status === 'completed') {
         await finalizeRosterAssignments(leagueId).catch(() => {})
@@ -973,6 +950,7 @@ async function handleDraftControl(
       })
     }
   } catch (e) {
+    if (e instanceof AuctionContractRefused) return NextResponse.json({ error: e.message }, { status: 409 })
     console.error('[draft/controls POST]', e)
     return NextResponse.json({ error: (e as Error).message ?? 'Server error' }, { status: 500 })
   }
