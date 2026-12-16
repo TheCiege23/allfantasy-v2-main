@@ -1368,6 +1368,9 @@ async function buildResolvedDraftPoolForLeague(
       : null
   // A two-draft startup (lib/draft-defaults/startupCollegeDraft.ts): the pro draft offers pros only, the
   // college draft college players only, so the board and auto-pick match what each round accepts.
+  if (poolType == null && (isDevyDynasty || isC2C) && draftSession?.draftModeLabel === 'rookie') {
+    poolType = 'rookie'
+  }
   if (poolType == null) poolType = poolTypeForStartupDraftLabel(draftSession?.draftModeLabel, { isC2C, isDevy: isDevyDynasty })
   if (isDevyDynasty && !isC2C && poolType == null && !liveDraftUsesDevyPools) poolType = 'startup_vet'
   if (isC2C && poolType == null && !liveDraftUsesDevyPools) poolType = 'startup_merged'
@@ -1843,7 +1846,7 @@ async function buildResolvedDraftPoolForLeague(
 
   const proNames = new Set(rawList.map((r) => normalizeDraftPoolNameForDedupe(r.name ?? r.playerName ?? r.full_name ?? '')))
   const includeCollegeInPool =
-    mergeCollegePool && !(strictPoolSeparation && (poolType === 'startup_vet' || poolType === 'startup_pro'))
+    mergeCollegePool && poolType !== 'rookie' && !(strictPoolSeparation && (poolType === 'startup_vet' || poolType === 'startup_pro'))
 
   if (includeCollegeInPool) {
     // Same sport scoping as the strict path above. `mergeCollegePool` is NFL/NBA only.

@@ -1250,7 +1250,7 @@ export function DraftRoomPageClient({
     const endpoint = `/api/leagues/${encodeURIComponent(leagueId)}/draft/pool`
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
     try {
-      const res = await fetch(endpoint, { cache: 'no-store' })
+      const res = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(60000) })
       const elapsedMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
       const data = await res.json().catch(() => ({}))
       if (process.env.NODE_ENV !== 'production') {
@@ -4680,7 +4680,7 @@ export function DraftRoomPageClient({
     session?.status === 'in_progress' &&
     currentPick?.overall != null &&
     youreUpDismissedOverall !== currentPick.overall
-  const showMobileStickyBar = !youreUpAlertShown
+  const showMobileStickyBar = !youreUpAlertShown && !(session?.status === 'pre_draft' && !currentPick && !draftRoomState.isAuction)
 
   const mobileStickyBar =
     showMobileStickyBar ? (
@@ -5577,6 +5577,11 @@ export function DraftRoomPageClient({
             extraMenuItems={simpleRoom ? simpleRoomMenuItems : undefined}
             showAiOverlays={showAiOverlays}
             poolReadiness={poolReadiness}
+            poolIssue={!poolFetching && !draftPool?.entries.length
+              ? poolError ? 'Could not load the player pool.'
+                : session.draftModeLabel === 'rookie' ? 'No eligible rookies available yet.' : 'No eligible players available yet.'
+              : undefined}
+            onRetryPool={fetchDraftPool}
             dynastySkin={isDynasty}
             dynastyDraftKindLabel={dynastyDraftKindLabel}
             rookieAuctionNote={rookieAuctionNote}

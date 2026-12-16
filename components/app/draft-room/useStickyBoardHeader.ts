@@ -34,7 +34,7 @@ function isScrollableY(el: Element): boolean {
 }
 
 /** Nearest ancestor that actually scrolls vertically, or null for the window. */
-function findVerticalScroller(start: Element | null): HTMLElement | null {
+export function findVerticalScroller(start: Element | null): HTMLElement | null {
   let el = start?.parentElement ?? null
   while (el && el !== document.body && el !== document.documentElement) {
     if (isScrollableY(el)) return el
@@ -44,7 +44,7 @@ function findVerticalScroller(start: Element | null): HTMLElement | null {
 }
 
 /** Height of sticky bars pinned at the top of the scroller (the phone room has one). */
-function pinnedBarHeight(scroller: HTMLElement): number {
+export function pinnedBarHeight(scroller: HTMLElement): number {
   let h = 0
   for (const child of Array.from(scroller.children)) {
     if (!(child instanceof HTMLElement)) continue

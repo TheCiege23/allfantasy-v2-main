@@ -160,7 +160,8 @@ export async function resolveDraftPoolCacheContext(
   // An annual combined C2C draft gets its own pool per session; a two-draft Devy / C2C startup offers a
   // different pool in each draft, and this cache is per league: the college draft must not be served the
   // pro draft's board (lib/draft-defaults/startupCollegeDraft.ts).
-  const scope = draft?.draftModeLabel === ANNUAL_C2C_DRAFT ? `:${draft.id}` : ''
+  const scope = draft?.draftModeLabel === ANNUAL_C2C_DRAFT ? `:${draft.id}`
+    : draft?.playerPool === 'rookies_only' ? `:rookie-v2:${draft.id}` : ''
   // A college league's conference scope changes which players the board holds, so it is part of the
   // key: changing it must never serve the board cached for the old one.
   const suffix = await leagueScopeCacheSuffix(leagueId)

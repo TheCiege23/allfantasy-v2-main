@@ -23,7 +23,7 @@ import { keeperPlayerKeys } from '@/lib/keeper/keeperPlayerKey'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader'
-import { useStickyBoardHeader } from './useStickyBoardHeader'
+import { findVerticalScroller, pinnedBarHeight, useStickyBoardHeader } from './useStickyBoardHeader'
 import { OPEN_SEAT_LABEL, seatDisplayName } from '@/lib/draft-room/seatLabel'
 import { tradeForPickTileEligible } from '@/lib/draft-room/tradeForPick'
 import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
@@ -290,7 +290,21 @@ function DraftBoardInner({
   }, [draftType])
   const pickRound = (manual: (prev: number) => number) => {
     setFollowLive(false)
-    setSelectedRound(manual)
+    const next = Math.min(rounds, Math.max(1, manual(selectedRound)))
+    setSelectedRound(next)
+    // Scroll the vertical pane only. scrollIntoView also resets the team column on phones.
+    window.requestAnimationFrame(() => {
+      const grid = teamGridRef.current
+      const row = grid?.querySelector<HTMLElement>(`[data-testid="draft-board-round-${next}"]`)
+      if (!grid || !row) return
+      const pane = findVerticalScroller(grid)
+      const bounds = row.getBoundingClientRect()
+      const top = (pane ? pane.getBoundingClientRect().top + pinnedBarHeight(pane) : 0)
+        + (teamHeaderRef.current?.offsetHeight ?? 0)
+      const bottom = pane ? pane.getBoundingClientRect().top + pane.clientHeight : window.innerHeight
+      const delta = bounds.top < top ? bounds.top - top : Math.max(0, bounds.bottom - bottom + 4)
+      if (delta) (pane ?? window).scrollBy({ top: delta, behavior: 'instant' })
+    })
   }
   const scrollToLivePick = () => {
     if (currentOverallPick == null) return
@@ -876,7 +890,7 @@ function DraftBoardInner({
             ⚠ PHONE COLUMNS ARE CAPPED (2026-10-29). Below sm the grid is `min-w-max`, and a `1fr`
             track there grows to its longest content — one "steve21011gmailcom's Team" made every
             column ~157px, so a phone showed 2.6 teams. Below md `--af-board-col-max` pins a column
-            to 84px (names truncate; the header cell's `title` keeps the full name). md+ leaves it
+            to 84px (names wrap; the header cell's `title` keeps the full name). md+ leaves it
             unset, so BOARD_COLUMN resolves to its plain `minmax(84px, 1fr)`.
           */}
           <div ref={teamGridRef} className="min-w-max sm:min-w-full max-md:[--af-board-col-max:84px]" data-testid="draft-board-grid">
@@ -914,7 +928,7 @@ function DraftBoardInner({
                   data-turn={currentOwnerSlot === entry.slot}
                   data-testid={`draft-board-team-header-slot-${entry.slot}`}
                   title={[headerName, entry.tribe ? `${entry.tribe.name} tribe` : null, meta?.aiArchetypeLabel ?? null].filter(Boolean).join(' · ')}
-                  className={`group relative flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 transition duration-150 ${
+                  className={`group relative flex min-h-12 md:h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 transition duration-150 ${
                     currentOwnerSlot === entry.slot ? 'text-cyan-100' : 'text-white/85'
                   } ${isUser ? 'bg-white/[0.16] ring-1 ring-inset ring-white/70' : ''}`}
                   data-viewer={isUser ? 'true' : undefined}
@@ -970,7 +984,7 @@ function DraftBoardInner({
                     ) : null}
                   </span>
                   <span
-                    className={`w-full truncate text-center text-[11px] leading-none ${
+                    className={`w-full md:truncate max-md:[overflow-wrap:anywhere] max-md:leading-[12px] text-center text-[11px] leading-none ${
                       isUser ? 'font-bold text-white' : 'font-medium text-white/72'
                     }`}
                   >
