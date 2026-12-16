@@ -16,7 +16,7 @@ import { homePrefetchTargets } from '@/lib/core-app/homePrefetchTargets'
 import { HomeCustomizeLink, HomeReadFailure, HomeScopeEmpty, HomeScopeNote } from '@/components/core-app/home/HomePanels'
 import { ChimmyBriefing } from './ChimmyBriefing'
 import type { HomeTitleOdds } from '@/lib/core-app/homeTitleOdds'
-import type { OfferCount } from '@/lib/core-app/chimmyBriefing'
+import type { ActivityFeed } from '@/lib/core-app/homeActivity'
 import { HomeAround, HomeGlance } from '@/components/core-app/home/HomeGlance'
 import { buildHomeGlance } from '@/lib/core-app/homeGlance'
 import Dashboard3A, {
@@ -101,8 +101,7 @@ const homeCalendarMessages = defineMessages({
  *     Back (`homeViewState.ts`). The scroll position already does — see HomeClientEffects' header.
  */
 
-export type HomeLoads = {
-  pendingOffers?: Promise<OfferCount[]>
+export type HomeLoads = ActivityFeed & {
   titleOdds?: Promise<HomeTitleOdds[]>
   /**
    * The loader's own result — it carries `weekLabel` and `valueBasis` beyond the screens' `Dash34Data`.
@@ -280,7 +279,13 @@ function Stamps({ stamps }: { stamps: CardFreshnessStamp[] }) {
  * The decision queue — the home's first card. Also decides what to prewarm, because the queue is
  * what the reader is most likely to act on (lib/core-app/homePrefetchTargets.ts).
  */
+function activityFeed(loads: HomeLoads): ActivityFeed {
+  const { pendingOffers, nativeActivity, waiverWindows } = loads
+  return { pendingOffers, nativeActivity, waiverWindows }
+}
+
 async function DecisionsCard({
+  feed,
   dash34,
   issues,
   trades,
@@ -290,6 +295,7 @@ async function DecisionsCard({
   prefetch,
   injuryReportOn,
 }: Pick<HomeLoads, 'dash34' | 'issues' | 'trades'> & {
+  feed: ActivityFeed
   now: Date
   scope: HomeScopeInfo
   rostersStamp: CardFreshnessStamp
@@ -298,7 +304,9 @@ async function DecisionsCard({
   injuryReportOn: boolean
 }) {
   const [data, raw] = await Promise.all([dash34, issues])
-  const list = data ? foldInjuredStarters(raw, injuryReportOn && injuryReportRenders(data)) : raw
+  const eliminated = new Set((data?.allLeagues ?? data?.leagues ?? []).filter(l => l.survival?.eliminated).map(l => l.id))
+  const active = raw.filter(issue => !issue.leagueId || !eliminated.has(issue.leagueId))
+  const list = data ? foldInjuredStarters(active, injuryReportOn && injuryReportRenders(data)) : active
   if (!data) {
     // The panel that used to replace the whole home when this read failed — see the header. Its
     // words are said in the reader's language by a client panel (HomePanels.tsx).
@@ -306,6 +314,8 @@ async function DecisionsCard({
   }
   return (
     <DecisionQueue
+      feed={feed}
+      base={buildHomeGlance(data.allLeagues ?? data.leagues ?? [], now.getTime())}
       issues={list}
       // The headline above says the count; the queue does not say it a second time.
       showCount={false}
@@ -420,14 +430,17 @@ async function GlanceCard({
     showStreak ? loads.streak.catch(() => null) : Promise.resolve(null),
   ])
   if (!data) return <HomeReadFailure />
+  const glance = buildHomeGlance(data.allLeagues ?? data.leagues ?? [], now.getTime())
   return (
     <HomeGlance
       viewerId={viewerId}
-      glance={buildHomeGlance(data.allLeagues ?? data.leagues ?? [])}
+      feed={activityFeed(loads)}
+      nowMs={now.getTime()}
+      glance={glance}
       briefing={
         <ChimmyBriefing
           loads={loads}
-          names={new Map((data.allLeagues ?? data.leagues ?? []).map((l) => [l.id, l.name]))}
+          names={new Map((data.allLeagues ?? data.leagues ?? []).filter(l => !l.survival?.eliminated).map(l => [l.id, l.name]))}
           now={now}
           language={language}
           isHidden={isHidden}
@@ -772,6 +785,7 @@ export function CoreHomeCards({
       card(
         'issues',
         <DecisionsCard
+          feed={activityFeed(loads)}
           dash34={loads.dash34}
           issues={loads.issues}
           trades={loads.trades}

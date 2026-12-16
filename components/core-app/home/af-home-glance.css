@@ -36,6 +36,16 @@
   font-size: 15px;
   line-height: 1.45;
 }
+.af-hgl-priority {
+  font-family: var(--af-body-face);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.af-hgl-priority b {
+  margin-inline-end: .35rem;
+  color: var(--accent);
+  font: 400 1.16rem/1.35 var(--af-script-face);
+}
 .af-hgl-primary {
   display: flex;
   align-items: center;
@@ -57,6 +67,11 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+/* Give the league name both lines when two actions crowd the same row. */
+@container (max-width: 375px) {
+  .af-hgl .af-hgl-actions { flex-direction: column; }
+  .af-hgl .af-hgl-actions .af-hgl-chimmy { max-width: none; }
 }
 .af-hgl-primary:hover { filter: brightness(1.06); }
 .af-hgl-primary:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }

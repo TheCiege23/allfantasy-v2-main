@@ -26,25 +26,20 @@ export async function getSleeperHistoricalLeagueChain(
   let currentLeagueId: string | null = startingLeagueId
   const maxHistoryDepth = Math.max(maxPreviousSeasons, 0) + 1
 
-  while (currentLeagueId && chain.length < maxHistoryDepth) {
+  while (currentLeagueId && currentLeagueId !== '0' && chain.length < maxHistoryDepth) {
     if (seenLeagueIds.has(currentLeagueId)) {
       break
     }
     seenLeagueIds.add(currentLeagueId)
 
     const league = await getLeagueInfo(currentLeagueId)
-    if (!league?.league_id) {
+    if (!league?.league_id || league.league_id !== currentLeagueId) {
       break
     }
 
     const season = parseSeasonNumber(league.season)
-    if (season != null) {
-      chain.push({
-        externalLeagueId: league.league_id,
-        season,
-        league,
-      })
-    }
+    if (season == null || chain.some(s => s.season === season)) break
+    chain.push({ externalLeagueId: league.league_id, season, league })
 
     currentLeagueId = league.previous_league_id ?? null
   }

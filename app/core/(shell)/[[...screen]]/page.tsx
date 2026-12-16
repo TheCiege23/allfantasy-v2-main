@@ -168,6 +168,8 @@ import ImportV4, { type ImportPreviewState } from '@/components/core-app/screens
 import { getCareerData } from '@/lib/core-app/career'
 import { leagueArtUrl } from '@/lib/core-app/leagueArt'
 import { getRailMatchups } from '@/lib/core-app/railMatchups'
+import { playoffPosition } from '@/lib/core-app/playoffPosition'
+import type { RailRecord } from '@/lib/core-app/railRecordRank'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import type { WeekLineups } from '@/lib/core-app/weekLineups'
 import {
@@ -210,7 +212,8 @@ import { getSinceLastVisit, snapshotStandings } from '@/lib/core-app/sinceLastVi
 import { countFormats } from '@/lib/core-app/homeFormats'
 import { buildPlatformCalendar, platformKey } from '@/lib/core-app/platformCalendar'
 import { loadSleeperWaiverSchedules } from '@/lib/waivers/sleeperWaiverSchedule'
-import { scheduleLabel } from '@/lib/core-app/waiverRunClock'
+import { scheduleLabel, nextWaiverRunMs } from '@/lib/core-app/waiverRunClock'
+import { nativeHomeActivity } from '@/lib/core-app/nativeHomeActivity'
 import { getUrgencyBadges, recordPendingOffers } from '@/lib/core-app/urgencyBadges'
 import { isSpeculativeRequestHeaders } from '@/lib/http/speculativeRequest'
 import { getFirstStatedKickoff, hasRegularSeasonStarted } from '@/lib/core-app/seasonPhase'
@@ -291,6 +294,8 @@ import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
 import { planAllowanceMeta, readChimmyAnswerAllowance } from '@/lib/chimmy/planAllowance'
 import { getCoreActivitySnapshot } from '@/lib/core-app/coreActivity'
 import { isCoreSurfaceKey, type CoreSurfaceKey } from '@/lib/core-app/coreSurface'
+import { CoreLeagueActions } from '@/components/core-app/CoreLeagueActions'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import CoreLeagueContextBar, {
   CoreLeagueDecisionChip,
   CoreLeagueRecommendation,
@@ -1877,6 +1882,12 @@ export default async function AfCorePage({
       /* The rail's scores arrive after the shell paints, published by `RailScoresSlot` below. */
       railMatchups={undefined}
       railRecords={railRecords}
+      playoffPositions={Object.fromEntries(playedLeagues.map(l => [
+        l.id,
+        pausedSyncLeagueIds?.has(l.id) ? null : playoffPosition(
+          l, resolveLeagueCardTypeKey(l), (railRecords as Record<string, RailRecord>)[l.id],
+        ),
+      ]))}
       railUnread={chatUnread?.byLeague ?? null}
       railWeekLabel={null}
       plan={plan}
@@ -1938,6 +1949,17 @@ export default async function AfCorePage({
         unread: chatUnread.total,
         mentions: chatUnread.mentions,
       }}
+      leagueActions={selectedLeagueId && selectedLeagueRow && (activeKey !== 'commissioner' || isDynastyLeague(selectedLeagueRecord)) && (
+        <Suspense key={`league-actions|${selectedLeagueId}`} fallback={null}>
+          <CoreLeagueActions
+            leagueId={selectedLeagueId}
+            name={selectedLeagueName ?? selectedLeagueRow.name ?? 'League'}
+            league={selectedLeagueRecord}
+            userId={userId}
+            home={activeKey === 'home'}
+          />
+        </Suspense>
+      )}
     >
       {/*
        * 38a's in-league tab bar. Rendered once here rather than inside each of
@@ -4337,6 +4359,15 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
          */
         let tradesFailed = false
         const offers = new Map<string, number>()
+        // One shared schedule read. Preserve the per-league keys before the
+        // calendar groups schedules by platform and truncates the display.
+        const schedulesForHome = hiddenHomeSections.has('calendar')
+          ? Promise.resolve(null)
+          : traceCard('calendar', async () => {
+              const ids = homePlayed.filter(l => platformKey(String(l.platform ?? '')) === 'sleeper').map(l => l.id)
+              const loaded = await loadSleeperWaiverSchedules(prisma, ids)
+              return new Map([...loaded].map(([id, s]) => [id, s.schedule] as const))
+            }).catch(() => null)
         let tradesIncomplete = false
         const trades = traceCard('trades', () =>
           tradeWeek.then((currentWeek) =>
@@ -4694,6 +4725,13 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
            * from the same set-based read the "since your last visit" brief diffs (one query, plus one
            * for AllFantasy-native leagues). Skipped entirely when the section is off.
            */
+          nativeActivity: nativeHomeActivity(userId, homePlayed.map(l => ({
+            id: l.id, platform: String(l.platform ?? ''),
+            platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId,
+          })), now).catch(() => ({ offers: [], windows: [] })),
+          waiverWindows: schedulesForHome.then(schedules => Array.from(schedules ?? [], ([id, schedule]) => ({
+            id, runAt: nextWaiverRunMs(schedule, now.getTime()) ?? undefined,
+          }))).catch(() => []),
           pendingOffers: trades.then(() => Array.from(offers, ([id, count]) => ({ id, count }))),
           titleOdds: hiddenHomeSections.has('season-pulse')
             ? Promise.resolve([])
@@ -4746,23 +4784,19 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
            * ones stored (observed from processed claims, else Sleeper's own setting); every other
            * platform's row says it is not readable. See lib/core-app/platformCalendar.ts.
            */
-          calendar: hiddenHomeSections.has('calendar')
-            ? Promise.resolve(null)
-            : traceCard('calendar', async () => {
-                const sleeperIds = homePlayed.filter((l) => platformKey(String(l.platform ?? '')) === 'sleeper').map((l) => l.id)
-                const loaded = await loadSleeperWaiverSchedules(prisma, sleeperIds)
-                const schedules = new Map([...loaded].map(([id, s]) => [id, s.schedule] as const))
-                const rows = buildPlatformCalendar(
-                  homePlayed.map((l) => ({ id: l.id, platform: String(l.platform ?? '') })),
-                  schedules,
-                  now.getTime(),
-                )
-                return rows.map((r) => ({
-                  ...r,
-                  label: platformLabel(r.platform === 'allfantasy' ? null : r.platform),
-                  serverLabels: r.waivers.map((w) => scheduleLabel(w.schedule)),
-                }))
-              }).catch(() => null),
+          calendar: schedulesForHome.then(schedules => {
+            if (!schedules) return null
+            const rows = buildPlatformCalendar(
+              homePlayed.map((l) => ({ id: l.id, platform: String(l.platform ?? '') })),
+              schedules,
+              now.getTime(),
+            )
+            return rows.map((r) => ({
+              ...r,
+              label: platformLabel(r.platform === 'allfantasy' ? null : r.platform),
+              serverLabels: r.waivers.map((w) => scheduleLabel(w.schedule)),
+            }))
+          }).catch(() => null),
         }
       })()
 

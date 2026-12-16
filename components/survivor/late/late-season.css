@@ -4,7 +4,7 @@
 .svl *{box-sizing:border-box}
 .svl p{margin:0}
 .svl-h1{margin:0;font:700 clamp(22px,3vw,28px)/1.15 'Archivo',sans-serif;color:#f4f5fa}
-.svl-display{margin:0;font:700 clamp(22px,3.4vw,34px)/1.12 'Cinzel',Georgia,serif;color:var(--svl-gold);letter-spacing:.02em;text-wrap:balance;overflow-wrap:anywhere}
+.svl-display{margin:0;font:400 clamp(22px,3.4vw,34px)/1.12 Anton, Impact, Archivo, sans-serif;color:var(--svl-gold);letter-spacing:.02em;text-wrap:balance;overflow-wrap:anywhere}
 .svl-lbl{font:700 11px/1.3 'Archivo',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--svl-t3)}
 .svl-t2{color:var(--svl-t2);font-size:14px;line-height:1.45}
 .svl-t3{color:var(--svl-t3);font-size:12.5px}
@@ -37,7 +37,7 @@
 .svl-eb-track{position:relative;height:16px;border-radius:99px;background:#151926}
 .svl-eb-fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;transition:width .8s cubic-bezier(.2,.8,.2,1)}
 .svl-eb-line{position:absolute;top:-8px;bottom:-8px;width:3px;margin-left:-1.5px;background:var(--svl-red);border-radius:2px;box-shadow:0 0 10px rgba(255,74,47,.7)}
-.svl-stamp{display:inline-block;white-space:nowrap;padding:4px 10px;border:3px double;font:700 12px 'Cinzel',serif;letter-spacing:.14em;text-transform:uppercase;transform:rotate(-4deg);border-radius:4px;animation:svlPop .45s ease-out both}
+.svl-stamp{display:inline-block;white-space:nowrap;padding:4px 10px;border:3px double;font:700 12px Archivo, system-ui, sans-serif;letter-spacing:.14em;text-transform:uppercase;transform:rotate(-4deg);border-radius:4px;animation:svlPop .45s ease-out both}
 .svl-toast{flex:1 1 260px;padding:16px;display:flex;gap:12px;align-items:center;border-radius:12px;background:#0e1018;border:1px solid var(--svl-line);animation:svlPop .5s ease-out both}
 @media (max-width:760px){.svl-eb-row{grid-template-columns:1fr}.svl-eb-row>:last-child{text-align:left!important}}
 
@@ -54,7 +54,7 @@
 .svl-banner-pop{animation:svlPop .6s cubic-bezier(.2,.8,.2,1) both}
 .svl-member{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:10px;background:#0f1119;border:1px solid var(--svl-line);min-height:72px}
 .svl-member-buff{width:96px;flex:none;margin-left:auto}
-.svl-name{min-height:48px;padding:0 18px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:#10131c;color:#d6d9e6;font:700 18px 'Cinzel',serif;letter-spacing:.06em;cursor:pointer}
+.svl-name{min-height:48px;padding:0 18px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:#10131c;color:#d6d9e6;font:400 18px Anton, Impact, Archivo, sans-serif;letter-spacing:.06em;cursor:pointer}
 .svl-name[aria-pressed="true"],.svl-name[aria-checked="true"]{border-color:var(--svl-gold2);color:var(--svl-gold);box-shadow:inset 0 0 0 1px rgba(217,180,90,.35)}
 
 /* ---------- Final Tribal Council ---------- */
@@ -66,11 +66,11 @@
 .svl-juror-seat{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:96px;text-align:center}
 .svl-juror-badge{position:absolute;right:-6px;bottom:-4px;width:24px;height:24px}
 .svl-parchment{position:relative;padding:22px 20px 26px;color:#3b2a14;background:linear-gradient(180deg,#efe0bd,#e3cd9c 60%,#d8bd84);border-radius:6px;clip-path:polygon(0 1%,4% 0,12% 1.2%,22% 0,34% .9%,48% 0,60% 1.1%,72% 0,86% 1%,100% 0,99.2% 12%,100% 26%,99% 40%,100% 56%,99.1% 72%,100% 88%,99% 100%,86% 99%,70% 100%,54% 99.2%,38% 100%,22% 99%,8% 100%,0 99%,.9% 84%,0 66%,1% 48%,0 30%,.8% 14%)}
-.svl-parchment-title{text-align:center;font:600 14px 'Cinzel',serif;letter-spacing:.24em;text-transform:uppercase;color:#7a5a2a}
+.svl-parchment-title{text-align:center;font:600 14px Archivo, system-ui, sans-serif;letter-spacing:.24em;text-transform:uppercase;color:#7a5a2a}
 .svl-slip{display:flex;align-items:center;gap:16px;padding:12px 18px;border-radius:4px;background:linear-gradient(180deg,#fbf3dc,#f1e3bc);box-shadow:0 2px 6px rgba(60,40,10,.25);animation:svlPop .4s ease-out both}
-.svl-slip-lbl{flex:none;min-width:96px;font:600 11.5px 'Cinzel',serif;letter-spacing:.18em;text-transform:uppercase;color:#7a5a2a}
-.svl-hand{font:600 26px/1.1 'Caveat','Segoe Print','Bradley Hand',cursive;color:#1f1408;overflow-wrap:anywhere}
-.svl-tally{font:600 30px/1 'Caveat','Segoe Print',cursive;color:var(--svl-gold);letter-spacing:.08em}
+.svl-slip-lbl{flex:none;min-width:96px;font:600 11.5px Archivo, system-ui, sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#7a5a2a}
+.svl-hand{font:400 26px/1.1 'Sedgwick Ave Display', 'Permanent Marker', Archivo, cursive;color:#1f1408;overflow-wrap:anywhere}
+.svl-tally{font:400 30px/1 'Sedgwick Ave Display', 'Permanent Marker', Archivo, cursive;color:var(--svl-gold);letter-spacing:.08em}
 .svl-champ{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:24px 40px;padding:28px;border-color:rgba(217,180,90,.45);animation:svlPop .7s cubic-bezier(.2,.8,.2,1) both;background:radial-gradient(ellipse at 25% 50%,rgba(255,214,107,.14),transparent 55%),var(--svl-card)}
 .svl-finalist{padding:18px;display:flex;flex-direction:column;gap:12px}
 .svl-finalist[data-winner="true"]{border-color:rgba(217,180,90,.6);background:#10131d}

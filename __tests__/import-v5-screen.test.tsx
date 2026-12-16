@@ -123,6 +123,24 @@ describe('the connect guide', () => {
     expect(screen.getByText(/Phone browsers can.t show cookies/)).toBeTruthy()
   })
 
+  it('only requests ESPN guide images included in the build', () => {
+    const src = '/import-guides/espn/02-chrome-devtools-application-cookies.png'
+    vi.stubEnv('NEXT_PUBLIC_ESPN_GUIDE_IMAGES', src)
+    try {
+      render(<ImportV4 defaultProvider="espn" />)
+      const images = () => Array.from(document.querySelectorAll('img[src^="/import-guides/espn/"]'), img => img.getAttribute('src'))
+      expect(images()).toEqual([src])
+      for (const name of ['Safari', 'Firefox']) {
+        fireEvent.click(screen.getByRole('tab', { name }))
+        expect(images()).toEqual([])
+      }
+      fireEvent.click(screen.getByRole('tab', { name: 'Chrome / Edge' }))
+      expect(images()).toEqual([src])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('offers Fantrax both ways in', () => {
     render(<ImportV4 defaultProvider="fantrax" />)
     expect(screen.getByRole('tab', { name: /Secret ID/ })).toBeTruthy()

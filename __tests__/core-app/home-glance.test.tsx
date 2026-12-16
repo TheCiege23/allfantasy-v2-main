@@ -105,6 +105,24 @@ describe('buildHomeGlance — who needs you', () => {
 describe('HomeGlance — what the top of the home says', () => {
   afterEach(cleanup)
 
+  it('shows the next kickoff without promising a lineup lock and offers the correct league', () => {
+    const now = Date.parse('2026-12-13T12:00:00Z')
+    const g = buildHomeGlance([
+      league('later', { hurtStarters: 2, hurtStarterKickoffAt: '2026-12-13T19:00:00Z' }),
+      league('early', { hurtStarters: 1, hurtStarterKickoffAt: '2026-12-13T14:00:00Z' }),
+    ], now)
+    render(<HomeGlance glance={g} leagueCount={2} streakDays={null} />)
+    expect(screen.getByTestId('home-glance-primary').getAttribute('href')).toBe('/core/my-team?league=early')
+    expect(screen.getByText(/First affected kickoff/).textContent).toMatch(/UTC.*Check league locks/)
+  })
+
+  it('sends a best-ball coverage gap directly to the waiver screen', () => {
+    const g = buildHomeGlance([league('West & East', { needsWaivers: true, bestBallMissing: ['TE'] })])
+    render(<HomeGlance glance={g} leagueCount={1} streakDays={null} />)
+    expect(screen.getByTestId('home-glance-primary').getAttribute('href')).toBe('/core/waivers?league=West%20%26%20East')
+    expect(screen.getByText(/Missing cover at TE/)).toBeTruthy()
+  })
+
   it('says the count once, offers one button, and lists both groups', () => {
     const g = buildHomeGlance([
       league('a', { name: 'Dynasty Warlords', hurtStarters: 2 }),

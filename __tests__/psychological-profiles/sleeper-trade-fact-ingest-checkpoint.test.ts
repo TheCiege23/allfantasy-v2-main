@@ -26,7 +26,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findMany: h.leagueFindMany },
-    transactionFact: { findFirst: h.factFindFirst, upsert: h.factUpsert },
+    transactionFact: { findMany: vi.fn(async () => []), findFirst: h.factFindFirst, upsert: h.factUpsert },
     $queryRaw: h.queryRaw,
   },
 }))
@@ -342,4 +342,15 @@ describe('the FAAB refill — a finished season stored without FAAB is re-read o
     expect(weeksFetchedFor(calls, 'S-2025')).toEqual([])
     expect(result.faabSeasonsRefilled).toBe(0)
   })
+})
+
+it('keeps the repaired manager when a scheduled trade refresh revisits a former roster', async () => {
+  installFetch({
+    'S-2026': { season: '2026', status: 'in_season', previous_league_id: 'S-2025' },
+    'S-2025': { season: '2025', status: 'complete', previous_league_id: null },
+  }, { 'S-2025': [3] })
+  await ingestSleeperTradeFacts({ leagueIds: ['af-league'], force: true })
+  const [write] = h.factUpsert.mock.calls[0]
+  expect(write.create).toMatchObject({ rosterId: '1', managerId: 'former:sleeper:slot:2025:1' })
+  expect(write.update).not.toHaveProperty('managerId')
 })

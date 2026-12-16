@@ -1,3 +1,4 @@
+import type { SleeperTradeArchive } from '@/lib/dynasty-import/sleeper-historical'
 import { runDynastyBackfill } from '@/lib/dynasty-import'
 import { refreshHistoricalDerivedData } from '@/lib/league-import/refreshHistoricalDerivedData'
 import {
@@ -18,6 +19,8 @@ import {
 } from './SleeperHistoricalTransactionSyncService'
 
 export interface SleeperHistoricalBackfillSummary {
+  historyCoverage?: import('./historyHealth').HistoryCoverage
+  historyStatus?: 'partial' | 'source_unavailable'
   attempted: boolean
   skipped: boolean
   reason?: string
@@ -76,10 +79,13 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
    * lose one service's metadata.
    */
   const draftsPromise = syncSleeperHistoricalDraftFactsAfterImport({
+    verify: true,
+    maxPreviousSeasons: 32,
     leagueId: args.leagueId,
     force: args.force,
   })
   const seasonStatePromise = syncSleeperHistoricalSeasonStateAfterImport({
+    maxPreviousSeasons: 32,
     leagueId: args.leagueId,
     force: args.force,
   })
@@ -92,13 +98,32 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
    * Carries `force` like the draft and season-state siblings so the completion gate can be
    * overridden deliberately rather than by accident.
    */
+  const archive: SleeperTradeArchive = new Map()
   const transactionsPromise = syncSleeperHistoricalTransactionsAfterImport({
+    maxPreviousSeasons: 32,
+    archive,
     leagueId: args.leagueId,
     force: args.force,
   })
 
   const seasonState = await seasonStatePromise
   const matchupsPromise = syncSleeperHistoricalMatchupsAfterImport({
+    maxPreviousSeasons: 32,
+    archiveWeekly: true,
+    loadMoves: async id => {
+      await transactionsPromise
+      const feed = archive.get(id)?.evidence
+      if (feed) return feed
+      // A settled trade receipt may have skipped the transaction fetch.
+      const { fetchSleeperTransactionWeeks } = await import('./SleeperHistoricalTransactionSyncService')
+      const { getLeagueTransactions } = await import('@/lib/sleeper-client')
+      const weeks = await fetchSleeperTransactionWeeks({
+        externalLeagueId: id, firstWeek: 1,
+        fetchWeek: (key, week) => getLeagueTransactions(key, week, { strict: true, requireWeek: true }),
+      }).catch(() => [])
+      return weeks.length === 18 ? weeks.flatMap(w => w.transactions) : null
+    },
+    force: args.force,
     leagueId: args.leagueId,
   })
   const [drafts, matchups, transactions] = await Promise.all([
@@ -111,10 +136,78 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
     const backfill = await runDynastyBackfill({
       leagueId: args.leagueId,
       force: !args.isDynasty,
-      skipExistingSeasons: true,
+      skipExistingSeasons: !args.force,
+      archive,
+      canSealArchive: !transactions.error,
     })
 
+    let historyCoverage: SleeperHistoricalBackfillSummary['historyCoverage']
+    const unavailableDraftSeasons = drafts.unavailableSeasons ?? []
+    const gaps = [unavailableDraftSeasons.length ? null : drafts.error, drafts.seasonsSkippedNoRosters ? 'Missing draft rosters' : null, transactions.error, matchups.error, seasonState.error,
+      matchups.seasonsSkippedNoRosters ? 'Missing historical rosters' : null,
+      matchups.attempted === false ? matchups.reason : null].filter(Boolean)
+    if (archive.size && archive.values().next().value?.sport === 'nfl') {
+      if (drafts.seasonsConsidered !== archive.size) gaps.push('Incomplete draft season chain')
+      if ((!matchups.error && (matchups.seasonsProcessed ?? 0) + (matchups.seasonsSkippedComplete ?? 0) !== archive.size) ||
+          (seasonState.seasonsProcessed ?? 0) + (seasonState.seasonsSkippedAlreadyComplete ?? 0) !== archive.size) {
+        gaps.push('Incomplete Sleeper season chain')
+      }
+      const { readHistoryProof, weekMatches, tradesMatch, saveDraftOrders } = await import('./SleeperHistoryVerification')
+      if (drafts.recoveredOrders?.length && !(await saveDraftOrders(args.leagueId, drafts.recoveredOrders))) {
+        gaps.push('Draft order could not be verified')
+      }
+      const saved = (await readHistoryProof(args.leagueId)).filter(r => archive.get(r.ext)?.season === r.season)
+      let weeksVerified = !matchups.error && !matchups.seasonsSkippedNoRosters &&
+        (matchups.seasonsProcessed ?? 0) + (matchups.seasonsSkippedComplete ?? 0) === archive.size
+      let idsVerified = !transactions.error
+      let managersChecked = idsVerified
+      for (const [id, source] of archive) {
+        const row = saved.find(r => r.season === source.season && r.ext === id)
+        if (!weekMatches(row, id) || row?.weeks?.issues?.length) weeksVerified = false
+        if (!row || row.proof?.id !== id || row.ht !== row.proof.ht) idsVerified = false
+        if (!tradesMatch(row, id) || row?.proof?.unresolved == null) managersChecked = false
+        if (!weekMatches(row, id) || row?.weeks?.issues?.length || !tradesMatch(row, id)) gaps.push(source.season + ': history verification incomplete')
+        if (row?.proof?.unresolved) gaps.push(source.season + ': ' + row.proof.unresolved + (row.proof.unresolved === 1 ? ' trade lacks a verified manager' : ' trades lack a verified manager'))
+      }
+      const { publishSleeperCoverage } = await import('./SleeperWeeklyArchive')
+      const totals = {
+        snapshots: saved.reduce((n, r) => n + (r.players ?? 0), 0),
+        trades: saved.reduce((n, r) => n + (r.trades ?? 0), 0),
+      }
+      const orders = saved.flatMap(row => Object.values(row.orders ?? {}).filter(o =>
+        o.leagueId === row.ext && o.season === row.season && unavailableDraftSeasons.includes(row.season)))
+      const emptyWeeks = saved.flatMap(r => r.weeks?.vacancies ?? [])
+        .reduce((n, v) => n + v.through - v.from + 1, 0)
+      const inactiveSeasons = saved.filter(r => r.weeks?.inactive && weekMatches(r, r.ext) &&
+        !r.scores && !r.players && !r.trades).map(r => r.season)
+      const openingManagers = saved.flatMap(r => r.opening && weekMatches(r, r.ext)
+        ? [{ season: r.season, rosterId: r.opening.rosterId, matched: r.opening.matched }] : [])
+      historyCoverage = {
+        ...(inactiveSeasons.length ? { inactiveSeasons } : {}),
+        ...(openingManagers.length ? { openingManagers } : {}),
+        ...(emptyWeeks ? { emptyWeeks } : {}),
+        ...(orders.length ? { draftOrders: orders.map(o => ({
+          season: o.season, draftId: o.draftId, rosters: o.slots.map(x => x.rosterId),
+          accounts: o.slots.filter(x => x.accountId).length,
+        })) } : {}),
+        verifiedLineups: weeksVerified ? totals.snapshots : null,
+        verifiedTradeIds: idsVerified ? totals.trades : null,
+        unresolvedTrades: managersChecked && idsVerified ? saved.reduce((n, r) => n + (r.proof?.unresolved ?? 0), 0) : null,
+        eliminatedSlots: weeksVerified && saved.every(r => r.weeks?.eliminatedSlots != null)
+          ? saved.reduce((n, r) => n + (r.weeks?.eliminatedSlots ?? 0), 0) : null,
+        unavailableDraftSeasons,
+      }
+      const verified = await publishSleeperCoverage(args.leagueId, archive, backfill.success && !gaps.length && !unavailableDraftSeasons.length, {
+        ...totals, weeksVerified, tradesVerified: historyCoverage.unresolvedTrades === 0,
+      })
+      if (!verified && backfill.success && !gaps.length && !unavailableDraftSeasons.length) gaps.push('Unverified Sleeper archive')
+    }
+    const onlyDraftGap = unavailableDraftSeasons.length > 0 && !gaps.length && backfill.success
+    if (unavailableDraftSeasons.length) gaps.push(drafts.error ?? 'Sleeper selections unavailable')
     const summary: SleeperHistoricalBackfillSummary = {
+      historyCoverage,
+      historyStatus: transactions.unavailable || onlyDraftGap ? 'source_unavailable' :
+        archive.size && (gaps.length || !backfill.success) ? 'partial' : undefined,
       attempted: true,
       skipped: false,
       drafts,
@@ -122,13 +215,13 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
       matchups,
       transactions,
       backfill: {
-        success: backfill.success,
-        status: backfill.status,
+        success: backfill.success && !gaps.length,
+        status: gaps.length ? 'partial' : backfill.status,
         seasonsDiscovered: backfill.seasonsDiscovered,
         seasonsImported: backfill.seasonsImported,
         seasonsSkipped: backfill.seasonsSkipped,
         tradesPersisted: backfill.tradesPersisted,
-        failureMessage: backfill.failureMessage,
+        failureMessage: gaps.length ? gaps.join('; ') : backfill.failureMessage,
       },
     }
 
@@ -158,6 +251,7 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
     return summary
   } catch (error) {
     return {
+      ...(transactions.unavailable ? { historyStatus: "source_unavailable" as const } : {}),
       attempted: true,
       skipped: false,
       backfill: {
@@ -167,7 +261,7 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
         seasonsImported: 0,
         seasonsSkipped: 0,
         tradesPersisted: 0,
-        failureMessage: getErrorMessage(error),
+        failureMessage: transactions.unavailable ? transactions.error : getErrorMessage(error),
       },
       drafts,
       seasonState,

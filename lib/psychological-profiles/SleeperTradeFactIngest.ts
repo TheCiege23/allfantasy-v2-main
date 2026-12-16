@@ -1,7 +1,9 @@
 import 'server-only'
+import { formerSleeperSlotKey } from '@/lib/league-import/sleeper/historicalTeamIdentity'
 
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { sleeperFactKeys } from '@/lib/league-import/sleeper/sleeperFactKeys'
 import { jitterSleep, runWithConcurrency, sleep } from '@/lib/async-utils'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { shouldSkipImportedSeason } from '@/lib/league-import/seasonCompletion'
@@ -519,7 +521,26 @@ export async function ingestSleeperTradeFacts(input?: {
         (week) => getWeek(link.leagueId, week),
       )
       if (weeks.some((w) => w != null)) anyFeed = true
+      const factKey = await sleeperFactKeys(league.id, weeks.flatMap(week => (week ?? []).flatMap(tx =>
+        tx.type === 'trade' && tx.status === 'complete' && Array.isArray(tx.roster_ids)
+          ? tx.roster_ids.map(id => tx.transaction_id + ':' + id) : [],
+      )))
 
+      // This writer only sees moves. Preserve the historical import's
+      // season-specific identity and actor metadata during FAAB refreshes.
+      const historical = link.leagueId !== externalId && sport.toLowerCase() === 'nfl'
+      const prior = new Map<string, Prisma.JsonObject>()
+      if (historical) {
+        const stored = await prisma.transactionFact.findMany({
+          where: { leagueId: league.id, season: linkSeason, type: 'trade' },
+          select: { transactionId: true, payload: true },
+        })
+        for (const fact of stored) {
+          if (fact.payload && typeof fact.payload === 'object' && !Array.isArray(fact.payload)) {
+            prior.set(fact.transactionId, fact.payload)
+          }
+        }
+      }
       for (let i = 0; i < weeks.length; i += 1) {
       /*
        * ⚠ PAIRED WITH `weekNumbers`, NOT WITH `i + 1`. The window no longer starts at week 1,
@@ -535,24 +556,25 @@ export async function ingestSleeperTradeFacts(input?: {
         leagueTrades += 1
 
         for (const rosterId of rosterIds) {
-          const managerId = String(rosterId)
+          const slot = String(rosterId)
+          const key = factKey(transactionId + ':' + slot)
           const row = {
             leagueId: league.id,
             sport,
             type: 'trade',
-            managerId,
-            rosterId: managerId,
+            rosterId: slot,
             season: linkSeason,
             weekOrPeriod: week,
-            payload: toPrismaJsonInput(
-              buildTradeFactPayload(tx, rosterId, transactionId, rosterIds),
-            ),
+            payload: toPrismaJsonInput({
+              ...prior.get(key),
+              ...buildTradeFactPayload(tx, rosterId, transactionId, rosterIds),
+            }),
           }
           try {
             await prisma.transactionFact.upsert({
-              where: { transactionId: `${transactionId}:${managerId}` },
-              create: { transactionId: `${transactionId}:${managerId}`, ...row },
-              update: row,
+              where: { transactionId: key },
+              create: { transactionId: key, ...row, managerId: historical ? formerSleeperSlotKey(linkSeason, slot) : slot },
+              update: historical ? row : { ...row, managerId: slot },
             })
             result.factsWritten += 1
           } catch (e) {

@@ -65,7 +65,7 @@
 
   /* Match the app's existing Inter-first stack (app does not self-host a
      webfont; this keeps the landing visually consistent with the product). */
-  --font-nocturne: 'Inter', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  --font-nocturne: Archivo, system-ui, sans-serif;
 
   position: relative;
   isolation: isolate;

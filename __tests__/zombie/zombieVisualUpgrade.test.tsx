@@ -27,7 +27,7 @@ describe('light mode: the Zombie scene stays dark', () => {
     const ws = read('components/league/native/NativeLeagueWorkspace.tsx')
     expect(ws).toMatch(/nl-tab-content\$\{zombieBanner \? ' af-draft-dark' : ''\}/)
     expect(ws).toMatch(/nl-league-heading\$\{zombieBanner \? ' af-draft-dark' : ''\}/)
-    expect(read('components/league/native/zombie-workspace.css')).toMatch(/\.nl-workspace\[data-format=zombie\] \.nl-tab-content,[^{]*\{[^}]*--text:\s*#eef0fa/)
+    expect(read('components/league/native/zombie-workspace.css')).toMatch(/\.nl-workspace\[data-format=zombie\] \.nl-tab-content,[^{]*\{[^}]*--surface:\s*#0a1d30[^}]*--text:\s*#f4f9fc/)
   })
 })
 

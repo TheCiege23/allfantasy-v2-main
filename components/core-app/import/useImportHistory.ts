@@ -5,6 +5,8 @@ import type { ImportProvider } from '@/lib/league-import/types'
 import type { SyncFreshness } from '@/lib/shared-services/league-hub/types'
 
 export type Existing = {
+  canRepairHistory?: boolean
+  historyHealth?: import("@/lib/league-import/sleeper/historyHealth").SleeperHistoryHealth
   syncKey: string | null
   paused: boolean
   freshness: SyncFreshness

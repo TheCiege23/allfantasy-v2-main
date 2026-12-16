@@ -1,13 +1,16 @@
+import { comparePriorities, nextKickoff, type Priority } from './managerPriorities'
+import { openOffers, type OfferCount } from './homeActivity'
+export type { OfferCount } from './homeActivity'
 import type { RecentTrade } from './recentTrades'
 import type { TriageBookRow } from '@/components/core-app/screens/Dash3ATriage'
 import type { HomeTitleOdds } from './homeTitleOdds'
 import { buildSeasonPulse, type PulseLeague } from './homeGuide'
 
-export type OfferCount = { id: string; count: number }
 export type LeagueNames = ReadonlyMap<string, string>
 
 export function tradeLead(names: LeagueNames, offers: OfferCount[], trades: RecentTrade[], now: Date) {
-  const offer = offers.filter((o) => names.has(o.id) && o.count > 0).sort((a, b) => b.count - a.count)[0]
+  const offer = [...openOffers(offers, now.getTime()).values()].filter(o => names.has(o.id))
+    .sort((a, b) => comparePriorities(a.priority, b.priority))[0]
   if (offer) return { id: offer.id, count: offer.count }
   // A completed deal is a price comparison, never an offer addressed to the viewer.
   const recent = trades.filter((t) => {
@@ -18,17 +21,20 @@ export function tradeLead(names: LeagueNames, offers: OfferCount[], trades: Rece
 }
 
 export function waiverLead(names: LeagueNames, book: TriageBookRow[], now: Date) {
-  for (const player of book) {
-    if (player.tone !== 'bad' || !player.startingIn) continue
-    if (player.nextKickoffAt && Date.parse(player.nextKickoffAt) <= now.getTime()) continue
-    const league = player.leagues.find((l) =>
-      names.has(l.id) && l.slot === 'starter' && !l.bench?.length && !l.cover?.fill)
-    if (league) return {
-      id: league.id, player: player.name,
-      injuredId: player.sport?.toUpperCase() === 'NFL' ? player.sleeperId ?? null : null,
-    }
-  }
-  return null
+  const candidates = book.flatMap(player => {
+    if (player.tone !== 'bad' || !(player.startingIn > 0)) return []
+    const kickoff = nextKickoff(player.nextKickoffAt, now.getTime())
+    if (player.nextKickoffAt && Date.parse(player.nextKickoffAt) <= now.getTime()) return []
+    const uncovered = player.leagues.filter(l =>
+      names.has(l.id) && l.slot === 'starter' && Array.isArray(l.bench) && l.bench.length === 0 && !l.cover?.fill)
+    if (!uncovered.length) return []
+    const priority: Priority = { kind: 'lineup', impact: new Set(uncovered.map(l => l.id)).size, kickoff }
+    return [{ priority, id: uncovered[0].id, player }]
+  })
+  const best = candidates.sort((a, b) => comparePriorities(a.priority, b.priority))[0]
+  if (!best) return null
+  const { player, id } = best
+  return { id, player: player.name, injuredId: player.sport?.toUpperCase() === 'NFL' ? player.sleeperId ?? null : null }
 }
 
 export function seasonLead(names: LeagueNames, odds: HomeTitleOdds[], standings: PulseLeague[]) {

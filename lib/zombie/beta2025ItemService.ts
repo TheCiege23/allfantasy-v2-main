@@ -163,8 +163,35 @@ export async function processBetaItemUse(leagueId: string, userId: string, rawMe
   }
   return result
 }
-export async function refreshItemScores(leagueId: string, week: number) {
+/** Item refreshes (including retried commands and settlement) must not
+ * reopen a sealed game using today's roster or a
+ * provisional player feed. The settlement snapshot still validates the
+ * saved base scores and bonuses before any awards or infections. */
+function hasFrozenFinal(status: string, snapshots: unknown): boolean {
+  const saved = snapshots as {
+    redraftScoring?: { isComplete?: boolean; finalizedAt?: string; missingPlayerIds?: unknown[] }
+    zombieItems?: { policy?: string; home?: { frozen?: boolean }; away?: { frozen?: boolean } }
+  } | null
+  const scoring = saved?.redraftScoring
+  const items = saved?.zombieItems
+  return status === 'final' && scoring?.isComplete === true &&
+    typeof scoring.finalizedAt === 'string' && Number.isFinite(Date.parse(scoring.finalizedAt)) &&
+    Array.isArray(scoring.missingPlayerIds) && scoring.missingPlayerIds.length === 0 &&
+    items?.policy === 'beta_2025' && items.home?.frozen === true && items.away?.frozen === true
+}
+
+export async function refreshItemScores(leagueId: string, week: number, settlementSeason?: number) {
+  const settling = settlementSeason != null
+  const season = settling ? await prisma.redraftSeason.findFirst({
+    where: { leagueId, season: settlementSeason }, select: { id: true },
+  }) : null
+  if (settling && !season) throw new Error('ZOMBIE_ITEMS_MISSING_SEASON')
+  const matches = await prisma.redraftMatchup.findMany({
+    where: { leagueId, week, ...(season ? { seasonId: season.id } : {}), awayRosterId: { not: null } },
+    select: { id: true, status: true, lineupSnapshots: true },
+  })
+  const refresh = matches.filter(m => !hasFrozenFinal(m.status, m.lineupSnapshots))
+  if (!refresh.length) return
   const { updateMatchupScores } = await import('@/lib/redraft/scoringEngine')
-  const matches = await prisma.redraftMatchup.findMany({ where: { leagueId, week, awayRosterId: { not: null } }, select: { id: true } })
-  for (const m of matches) await updateMatchupScores(m.id)
+  for (const m of refresh) await updateMatchupScores(m.id)
 }

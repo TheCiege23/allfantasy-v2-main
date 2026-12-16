@@ -108,6 +108,8 @@ import '@/components/core-app/af-core-shell.css'
 import './af-league-detail.css'
 import './af-core-toolbar.css'
 import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
+import { PlayoffPositions } from './PlayoffPositionLabel'
+import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
 import { LeagueAttention } from './LeagueAttention'
 import { LeagueTaskContext, RoleOverview, WelcomeLine, type LeagueTask } from './RoleOverview'
 import { buildReviews } from '@/lib/core-app/coreJourney'
@@ -491,6 +493,7 @@ type AfCoreShellProps = {
   leagueTheme?: LeagueTheme | null
   /** Your record and place per league — the "6-3 · 2nd" line on the list (lib/core-app/railRecords.ts). */
   railRecords?: Record<string, RailRecord> | null
+  playoffPositions?: Record<string, PlayoffPosition | null>
   /** Unread league-chat messages per league — the chat bubble's own count (getChatBadge `byLeague`). */
   railUnread?: Record<string, number> | null
   /**
@@ -607,6 +610,7 @@ type AfCoreShellProps = {
   liveGameCount?: number | null
   /** Expected active-game window, including a provider status that is one poll late. */
   gameDayActive?: boolean
+  leagueActions?: React.ReactNode
   children: React.ReactNode
   /**
    * The /core path the "What's this page?" strip explains. Unset in the app, where it reads the URL;
@@ -2625,6 +2629,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   attention={attention}
                   matchupHref={matchupHref}
                   record={record}
+                  playoffPosition={isExile || l.hub || !record ? null : props.playoffPositions?.[l.id]}
                 />
               </Link>
             )
@@ -3200,6 +3205,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             one remembering.
           */}
           <GeoRestrictionNotice />
+          {props.leagueActions}
           {/*
             Game-day nudge, in the shell for the same reason the notice above is: every
             /core screen inherits it rather than each one remembering. It renders itself to
@@ -3313,7 +3319,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 <LeagueJump.Provider value={props.journeyViewerId && props.selectedLeagueId ? setLeagueJump : null}>
                 <LeagueTaskContext.Provider value={setLeagueTask}>
                   <LeagueAttention.Provider value={railAttention}>
-                    <PlayerCardProvider>{children}</PlayerCardProvider>
+                    <PlayoffPositions.Provider value={props.playoffPositions ?? {}}>
+                      <PlayerCardProvider>{children}</PlayerCardProvider>
+                    </PlayoffPositions.Provider>
                   </LeagueAttention.Provider>
                 </LeagueTaskContext.Provider>
                 </LeagueJump.Provider>

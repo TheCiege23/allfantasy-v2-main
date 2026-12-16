@@ -3,7 +3,10 @@
 import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { CoreIssue } from '@/lib/core-app/outstandingIssues'
-import { splitDecisionQueue, TOP_DECISION_LIMIT } from '@/lib/core-app/decisionQueue'
+import { useHomeActivity } from './useHomeActivity'
+import type { ActivityFeed } from '@/lib/core-app/homeActivity'
+import type { HomeGlance } from '@/lib/core-app/homeGlance'
+import { homeDecisions, splitDecisionQueue, TOP_DECISION_LIMIT } from '@/lib/core-app/decisionQueue'
 import { usePersistentDisclosure } from '@/components/core-app/home/homeViewState'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { WhyFold } from '@/components/core-app/home/WhyFold'
@@ -152,6 +155,8 @@ function tierText(tier: DecisionTier, g: GuideText): { title: string; hint: stri
 }
 
 export function DecisionQueue({
+  base,
+  feed,
   issues,
   scopeLabel,
   scopeKey,
@@ -165,6 +170,8 @@ export function DecisionQueue({
   /** Draw the "N OPEN" pill. Off on the /core home, whose headline already says the count. */
   showCount?: boolean
   issues: CoreIssue[]
+  base?: HomeGlance
+  feed?: ActivityFeed
   /** "All leagues", "NFL leagues"… — the queue always says what it covers. */
   scopeLabel: string
   /** Separates the remembered "show all" per scope. */
@@ -187,7 +194,8 @@ export function DecisionQueue({
     return () => window.clearInterval(timer)
   }, [])
   const [showAll, setShowAll] = usePersistentDisclosure('decisions', scopeKey)
-  const { top, rest, total } = splitDecisionQueue(issues)
+  const glance = useHomeActivity(base, feed, nowMs)
+  const { top, rest, total } = splitDecisionQueue(glance ? homeDecisions(issues, glance, nowMs) : issues)
   const restId = 'af-decisions-rest'
   const { language } = useOptionalLanguage()
   const t = useMessages(decisionQueueMessages)

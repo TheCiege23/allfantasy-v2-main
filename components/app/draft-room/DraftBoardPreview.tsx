@@ -1,6 +1,9 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { TournamentPickStrip } from './TournamentPickStrip'
+import { DraftRoundOneAnnouncementOverlay } from './DraftRoundOneAnnouncementOverlay'
+import type { RoundOneAnnouncementQueueItem } from '@/lib/draft-room/resolvePickAnnouncementAssets'
 import { DraftBoard } from './DraftBoard'
 import type { DraftPickSnapshot, DraftType, SlotOrderEntry, TradedPickRecord } from '@/lib/live-draft-engine/types'
 import type { SlotSalary } from '@/lib/draft-room/leagueNote'
@@ -44,6 +47,8 @@ type Props = {
   reversalRound?: number | null
   currentOverall?: number | null
   poolPlayerById?: Record<string, DraftRoomDisplayPlayerLike>
+  /** Only standalone rooms need their own strip. The main mock shell supplies its own. */
+  room?: { id:string; manager?:string|null; mine:boolean }
   orderSourceLabel?: string | null
   /** League mock of a snake salary-cap league: what each slot signs for (same terms as the live room). */
   slotSalaryByOverall?: Record<number, SlotSalary> | null
@@ -53,7 +58,7 @@ type Props = {
 
 /** Display adapter for the mock engines. Pick ownership and turn timing remain with the caller. */
 export function DraftBoardPreview({
-  teams, picks, teamCount, rounds, sport, draftType = 'snake',
+  room, teams, picks, teamCount, rounds, sport, draftType = 'snake',
   thirdRoundReversal = false, reversalRound = null, currentOverall = null, orderSourceLabel, slotSalaryByOverall = null,
   signatureByOverall = null, poolPlayerById,
 }: Props) {
@@ -85,7 +90,37 @@ export function DraftBoardPreview({
       newOwnerName: teams.find((team) => team.id === pick.rosterId)?.name ?? 'New owner',
     })), [picks, teams])
 
-  return <DraftBoard
+  const [announcement, setAnnouncement] = useState<RoundOneAnnouncementQueueItem[]>([])
+  const previous = useRef<{id:string; overall:number} | null>(null)
+  const dismiss = useCallback(() => setAnnouncement([]), [])
+  const ordered = draftType !== 'auction'
+  const roomId = room?.id
+  useEffect(() => {
+    if (!roomId || !ordered) {
+      previous.current = null
+      setAnnouncement(items => items.length ? [] : items)
+      return
+    }
+    const last = boardPicks.reduce<DraftPickSnapshot | undefined>((p, next) =>
+      !p || next.overall > p.overall ? next : p, undefined)
+    const before = previous.current
+    previous.current = {id:roomId, overall:last?.overall ?? 0}
+    if (!before || before.id !== roomId || !last || last.overall < before.overall) {
+      if (before) dismiss()
+      return
+    }
+    if (last.overall === before.overall || last.round !== 1 || last.source === 'keeper') return
+    setAnnouncement([{id:last.id, pick:last, headshotUrl:last.playerImageUrl ?? null, teamLogoUrl:null}])
+  }, [boardPicks, roomId, ordered, dismiss])
+
+  return <>
+    {room && ordered && currentOverall != null && <TournamentPickStrip
+      picks={boardPicks} animate={!announcement.length} mine={room.mine}
+      turn={{displayName:room.manager, pickLabel: Math.ceil(currentOverall / teamCount)+'.'+String((currentOverall-1)%teamCount+1).padStart(2,'0')}}
+    />}
+    {room && ordered && <DraftRoundOneAnnouncementOverlay variant="toast"
+      sportLabel={sport} queue={announcement} onDismissFront={dismiss}/>}
+    <DraftBoard
     picks={boardPicks} slotOrder={slotOrder} tradedPicks={tradedPicks}
     teamCount={teamCount} rounds={rounds} sport={sport} draftType={draftType}
     thirdRoundReversal={thirdRoundReversal || reversalRound != null} reversalRound={reversalRound}
@@ -95,5 +130,6 @@ export function DraftBoardPreview({
     teamMetaByRoster={teamMetaByRoster} orderSourceLabel={orderSourceLabel} poolPlayerById={poolPlayerById}
     slotSalaryByOverall={slotSalaryByOverall ?? undefined}
     signatureByOverall={signatureByOverall ?? undefined}
-  />
+    />
+  </>
 }

@@ -795,7 +795,7 @@ th[aria-sort="descending"] .af-rk-sortlink { color: var(--accent); }
 .af-rk-cellsub {
   display: block;
   margin-top: 3px;
-  font: 500 11px/1.35 system-ui, sans-serif;
+  font: 500 11px/1.35 Archivo, system-ui, sans-serif;
   color: var(--faint);
   letter-spacing: 0;
   text-transform: none;

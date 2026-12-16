@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { CoreNavIcon } from '../CoreNavIcon'
+import { PlayoffPositionLabel, PlayoffPositions } from '../PlayoffPositionLabel'
 import { LeagueAttention } from '../LeagueAttention'
 import { Fragment, useContext } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -43,6 +44,9 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
   const name = exile ? coreUiCopy('Exile Island', language) : league.hub?.name ?? league.name
   const href = league.hub?.href ?? (isNativePlatform(league.platform) ? leagueEntryHref(league) : league.href)
   const id = encodeURIComponent(league.id)
+  const position = useContext(PlayoffPositions)[league.id]
+  const showPosition = position && !exile && !league.hub && league.tier !== 'predraft' &&
+    !league.survival?.guillotine && !league.survival?.eliminated
   const signals = useContext(LeagueAttention).get(league.id)
   const offer = signals?.includes('offer')
   const issue = parseReason(league.reason)?.key
@@ -97,6 +101,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
               </Fragment>
             ))}
           </em>
+          {showPosition ? <PlayoffPositionLabel position={position} /> : null}
           {reason || league.standing || league.health ? (
             <span className="af-hgl-reasons">
               {reason ? (
@@ -107,7 +112,9 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
               {/* In or out, on every group: the first thing a manager scans for. */}
               {league.standing ? (
                 <span className="af-hgl-reason" data-tone={league.standing.tone === 'warn' ? 'warn' : league.standing.tone === 'good' ? 'good' : 'muted'} data-testid="ml-league-standing">
-                  {league.standing.label}
+                  {league.viewerPlayoffOdds != null && !league.survival?.guillotine && !league.survival?.eliminated
+                    ? coreUiCopy('Playoff odds', language) + ' · ' + Math.round(league.viewerPlayoffOdds) + '%'
+                    : league.standing.label}
                 </span>
               ) : null}
               {/*

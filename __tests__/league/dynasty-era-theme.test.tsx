@@ -125,8 +125,8 @@ describe('native-league.css: the token block is scoped to the dynasty attribute'
 })
 
 describe('SPECIALTY_THEMES.dynasty', () => {
-  it('is gold on ink, Archivo, no display title', () => {
-    expect(SPECIALTY_THEMES.dynasty).toEqual({ acc: '#D4A24C', acc2: '#F3D79F', accInk: '#0B0F17', disp: 'Archivo', displayTitle: false })
+  it('keeps gold on ink with the landing page display title', () => {
+    expect(SPECIALTY_THEMES.dynasty).toEqual({ acc: '#D4A24C', acc2: '#F3D79F', accInk: '#0B0F17', disp: 'Anton', displayTitle: true })
   })
 })
 

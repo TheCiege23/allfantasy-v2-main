@@ -90,13 +90,32 @@ beforeEach(() => {
     return { ready: false, reason: 'NO_SCHEDULED_MATCHUPS', lastScheduledWeek: null }
   })
   m.zombieUpdateMany.mockResolvedValue({ count: 1 })
-  m.resolve.mockResolvedValue({ resolution: null })
+  m.resolve.mockResolvedValue({ resolution: { status: 'complete', resolvedAt: new Date() } })
 })
 
 describe('score-sync — zombie weeks that do not resolve', () => {
   it('resolves only the ready league', async () => {
     await GET(new Request('http://localhost/api/redraft/score-sync'))
     expect(m.resolve.mock.calls.map((c) => [c[0], c[1]])).toEqual([['z-ready', 3]])
+  })
+
+  it.each([
+    ['matchups_incomplete', { skipped: true, reason: 'matchups_incomplete', resolution: null }],
+    ['whisperer_offer_pending', { skipped: true, reason: 'whisperer_offer_pending', resolution: null }],
+    ['week_already_claimed', { skipped: true, reason: 'week_already_claimed', resolution: null }],
+    ['stat_correction_reconciliation_required', { skipped: true, reason: 'stat_correction_reconciliation_required',
+      resolution: { status: 'complete', resolvedAt: new Date() } }],
+    ['missing_completion_receipt', { resolution: { status: 'complete', resolvedAt: null } }],
+    ['missing_completion_receipt', { resolution: null }],
+  ])('does not count a resolution hold as a completed week (%s)', async (reason, outcome) => {
+    m.zombieLeagues.mockResolvedValue([{ id: 'z-ready', leagueId: 'L-ready', currentWeek: 14, season: 2026 }])
+    m.resolve.mockResolvedValue(outcome)
+    const body = (await (await GET(new Request('http://localhost/api/redraft/score-sync'))).json()) as Body
+    expect(body.summary.status).toBe('waiting')
+    expect(body.summary.metadata.zombieWeeksResolved).toBe(0)
+    expect(body.summary.metadata.zombieWeeksWaitingSample).toEqual([
+      { leagueId: 'L-ready', week: 14, ready: false, stage: 'resolution', reason },
+    ])
   })
 
   it('reports every waiting league with its reason instead of skipping it silently', async () => {
@@ -106,6 +125,7 @@ describe('score-sync — zombie weeks that do not resolve', () => {
       { leagueId: 'L-midweek', week: 3, ready: false, reason: 'MATCHUPS_NOT_FINAL', pending: 4 },
       { leagueId: 'L-unscheduled', week: 1, ready: false, reason: 'NO_SCHEDULED_MATCHUPS', lastScheduledWeek: null },
     ])
+    expect(body.summary.metadata.zombieWeeksResolved).toBe(1)
     expect(body.summary.metadata.zombieWeeksWaiting).toBe(2)
     expect(body.summary.metadata.zombieWeeksWaitingSample).toHaveLength(2)
     // Waiting is normal while games are in progress; it is reported, not escalated.

@@ -19,7 +19,7 @@
 
 /* ── Shared: head, cards, segmented controls, chips ─────────────────────────────────────────────── */
 .nl-workspace[data-format=redraft] .nls-eyebrow { color: var(--rd-accent-text); }
-.nl-workspace[data-format=redraft] .nls-title { font-weight: 800; letter-spacing: -.025em; }
+.nl-workspace[data-format=redraft] .nls-title { font-weight: 400; letter-spacing: 0; }
 .nl-workspace[data-format=redraft] .nls-card { border-radius: 14px; }
 .nl-workspace[data-format=redraft] .nls-card[data-tone=accent] { border-color: var(--rd-accent-line); background: var(--rd-surface-elev); }
 .nl-workspace[data-format=redraft] .nls-card[data-tone=accent] .nls-label { color: var(--rd-accent-text); }

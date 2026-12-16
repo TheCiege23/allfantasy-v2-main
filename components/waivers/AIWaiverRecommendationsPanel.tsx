@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { WaiverReviewDetails } from './WaiverDecisionCard'
+import type { WaiverReview } from '@/lib/decision-os/waiver/claimReview'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { Loader2, Sparkles } from 'lucide-react'
 import { z } from 'zod'
 import { useMessages } from '@/components/i18n/useMessages'
@@ -35,6 +38,7 @@ type Recommendation = {
 }
 
 type RecommendResponse = {
+  review?: WaiverReview
   ok?: boolean
   recommendations?: Recommendation[]
   generatedAt?: string
@@ -126,6 +130,8 @@ function LeagueWaiverRecommendationsPanel({
   surface?: 'default' | 'core'
 }) {
   const cx = surface === 'core' ? SKIN_CORE : SKIN_DEFAULT
+  const [review, setReview] = useState<WaiverReview | null>(null)
+  const { language } = useOptionalLanguage()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>('')
   const [locked, setLocked] = useState<LockedResponse | null>(null)
@@ -180,9 +186,14 @@ function LeagueWaiverRecommendationsPanel({
       if (!response.ok) {
         if (payload?.error === 'AF_PRO_REQUIRED') {
           setLocked(payload)
+          setReview(null)
           setRecommendations([])
           setGeneratedAt(null)
           return
+        }
+        if (response.status === 401 || response.status === 403) {
+          setReview(null)
+          setRecommendations([])
         }
         setError(payload?.message || payload?.error || "Chimmy's waiver recommendations could not load.")
         return
@@ -194,6 +205,7 @@ function LeagueWaiverRecommendationsPanel({
         return
       }
       setRecommendations(payload.recommendations)
+      setReview(payload.review?.leagueId === leagueId ? payload.review : null)
       setAvailability(
         payload.availability && typeof payload.availability.unmatchedRostered === 'number' ? payload.availability : null,
       )
@@ -262,6 +274,7 @@ function LeagueWaiverRecommendationsPanel({
         </p>
       ) : null}
 
+      {review && <WaiverReviewDetails review={review} es={language === 'es'} />}
       {hasResults && (
         <div className={cx.results} data-testid="ai-waiver-recommendations-results">
           <div className={cx.meta}>
@@ -295,7 +308,7 @@ function LeagueWaiverRecommendationsPanel({
               >
                 <div className={cx.recHead}>
                   <p className={cx.recTitle}>
-                    #{rec.priority} Add <span className="font-semibold">{rec.addPlayerName}</span>
+                    #{rec.priority} {review && index > 0 ? 'Compare' : 'Add'} <span className="font-semibold">{rec.addPlayerName}</span>
                     {rec.dropPlayerName ? <> · Drop <span className="font-semibold">{rec.dropPlayerName}</span></> : null}
                   </p>
                   <div className={cx.chips}>

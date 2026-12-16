@@ -4,7 +4,7 @@
  * token contract WITH its fallback, so the ledger looks the same inside the dynasty workspace
  * (where the tokens are defined) and outside it (the legacy shell, a test page).
  */
-.dyn-pl{color:var(--dyn-text,#E8ECF2);font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;gap:16px;min-width:0}
+.dyn-pl{color:var(--dyn-text,#E8ECF2);font-family:Archivo, system-ui, sans-serif;display:flex;flex-direction:column;gap:16px;min-width:0}
 .dyn-pl-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
 .dyn-pl-title{margin:0;font-family:var(--font-archivo,'Archivo'),system-ui,sans-serif;font-stretch:112%;font-weight:800;font-size:28px;line-height:1.05}
 .dyn-pl-sub{margin:6px 0 0;font-size:14px;color:var(--dyn-text2,#C3CAD5);max-width:62ch}

@@ -4,6 +4,7 @@
  * Read-only, accessible to all league members. No commissioner restriction.
  * Unified list — no differentiation between imported and AF-native records.
  */
+import { readSleeperHistoryHealth } from '@/lib/league-import/sleeper/historyHealth'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -163,6 +164,7 @@ export async function GET(
      */
     historicalBackfill: {
       status:
+        league.platform === 'sleeper' ? readSleeperHistoryHealth(settings).status :
         (settings.historicalBackfillStatus as string | undefined) ??
         (unique.length > 1 ? 'complete' : 'unknown'),
       startedAt: (settings.historicalBackfillStartedAt as string | undefined) ?? null,

@@ -309,7 +309,7 @@ export function PlayerPool({ sport, mockDraftId, rookiePool = false, draftedIds,
                       disabled={!canDraft || draftedIds.has(p.id)}
                       onClick={() => onDraft(p)}
                       className={cn(
-                        'rounded px-2 py-0.5 font-bold',
+                        'af-draft-action rounded px-2 py-0.5 font-bold',
                         canDraft && !draftedIds.has(p.id)
                           ? 'bg-cyan-500 text-black'
                           : 'cursor-not-allowed bg-white/10 text-white/30',

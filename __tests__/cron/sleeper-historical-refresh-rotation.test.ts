@@ -10,6 +10,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const db = vi.hoisted(() => ({
+  $queryRaw: vi.fn(),
   dynastyBackfillStatus: { findMany: vi.fn(), updateMany: vi.fn() },
   league: { findMany: vi.fn() },
 }))
@@ -46,6 +47,7 @@ function seed(args: { live: string[]; viewed: string[]; statuses: Array<{ league
 
 beforeEach(() => {
   process.env.CRON_SECRET = SECRET
+  db.$queryRaw.mockReset().mockResolvedValue([])
   db.league.findMany.mockReset()
   db.dynastyBackfillStatus.findMany.mockReset()
   db.dynastyBackfillStatus.updateMany.mockReset().mockResolvedValue({ count: 1 })
@@ -53,6 +55,22 @@ beforeEach(() => {
 })
 
 describe('sleeper-historical-refresh rotation', () => {
+  it('retries overdue source gaps once and keeps the reserved tail intact', async () => {
+    const live = ids('L', 100)
+    seed({
+      live, viewed: live.slice(76),
+      statuses: live.map((leagueId, i) => ({ leagueId, updatedAt: new Date(Date.UTC(2026, 8, 1, i)) })),
+    })
+    db.$queryRaw.mockResolvedValueOnce([{ id: 'L70' }, { id: 'L80' }])
+    const body = await fire()
+    expect(body.metadata.providerRetriesDue).toBe(2)
+    expect(refreshed().slice(0, 36)).toEqual(ids('L', 36))
+    expect(refreshed()).toContain('L70')
+    expect(refreshed()).toContain('L80')
+    expect(refreshed()).toHaveLength(60)
+    expect(new Set(refreshed()).size).toBe(60)
+  })
+
   it('status rows of deleted leagues take no slots: a full fire of real leagues is refreshed', async () => {
     const live = ids('L', 100)
     const gone = ids('GONE', 30)

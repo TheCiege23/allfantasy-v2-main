@@ -1,3 +1,4 @@
+import { readSleeperHistoryHealth } from '@/lib/league-import/sleeper/historyHealth'
 import { NextResponse } from 'next/server'
 import { requireAgeConfirmedUser } from '@/lib/auth-guard'
 import { prisma } from '@/lib/prisma'
@@ -67,6 +68,8 @@ export async function GET(request: Request) {
       visible.map((r) => ({
         id: r.id, mine: r.userId === userId, name: r.name, sport: r.sport,
         platform: r.platform, season: r.season,
+        ...(manage && r.userId === userId && r.platform === 'sleeper' && r.sport?.toLowerCase() === 'nfl'
+          ? { canRepairHistory: true, historyHealth: readSleeperHistoryHealth(r.settings) } : {}),
         syncKey: keys.get(r.id) ?? null,
         paused: paused?.has(`${r.platform}:${r.platformLeagueId}`) ?? false,
         freshness: deriveSyncFreshness({

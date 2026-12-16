@@ -7,6 +7,7 @@
  * suggestions (optional AI prose is ignored), and maps the output into a Decision Object that answers
  * the four contract questions.
  */
+import { describeReview, type WaiverReview } from './claimReview'
 import { assertFourAnswers, isLegal, type Decision, type RuleVerdict } from '@/lib/decision-os/core/decision'
 import { emitDecisionTelemetry } from '@/lib/decision-os/core/telemetry'
 import type { WaiverAIServiceInput, WaiverAIServiceOutput } from '@/lib/waiver-ai-engine'
@@ -34,6 +35,7 @@ export interface WaiverDecisionDeps {
   /** The canonical recommender (runWaiverAIService) — injected; does the deterministic scoring. */
   recommend: (input: WaiverAIServiceInput) => Promise<WaiverAIServiceOutput>
   ruleDeps: WaiverRuleDeps
+  review?: (top: WaiverClaimRecommendation) => Promise<WaiverReview>
   newId?: () => string
   lifecyclePhase?: string
   /**
@@ -79,7 +81,9 @@ function howConfident(confidence: number, dataCompleteness: number, uncertainty:
 /**
  * Produce the `manager.waiver.claim` Decision from the DCO. Consumes only the DCO + deps.
  */
-export async function decideWaiverClaim(dco: WaiverDCO, deps: WaiverDecisionDeps): Promise<Decision<WaiverClaimRecommendation>> {
+export type WaiverDecision = Decision<WaiverClaimRecommendation> & { review?: WaiverReview }
+
+export async function decideWaiverClaim(dco: WaiverDCO, deps: WaiverDecisionDeps): Promise<WaiverDecision> {
   const newId = deps.newId ?? (() => `dec_${Math.random().toString(36).slice(2)}`)
 
   // 1) Recommendation (canonical recommender, injected) — deterministic suggestions ONLY.
@@ -90,7 +94,12 @@ export async function decideWaiverClaim(dco: WaiverDCO, deps: WaiverDecisionDeps
 
   // 2) Rules (validity before optimality) — gate the TOP candidate claim against the World.
   let verdicts: RuleVerdict[] = []
-  if (top) {
+  const review = top && deps.review ? await deps.review(top) : undefined
+  if (review) {
+    if (review.status === 'blocked') verdicts.push({
+      rule: 'waiver.claim.review', verdict: 'illegal', severity: 'critical', message: review.message,
+    })
+  } else if (top) {
     verdicts = await evaluateWaiverRules(
       { claim: { addPlayerId: top.addPlayerId, dropPlayerId: top.dropPlayerId, faabBid: top.faabBid }, world: dco.world },
       deps.ruleDeps,
@@ -138,20 +147,29 @@ export async function decideWaiverClaim(dco: WaiverDCO, deps: WaiverDecisionDeps
         ? blocked[0].message
         : `Claim ${top.addPlayerName}${top.faabBid != null ? ` for $${top.faabBid} FAAB` : ''}${top.dropPlayerName ? `, dropping ${top.dropPlayerName}` : ''}.`
 
-  const decision: Decision<WaiverClaimRecommendation> = {
+  // Disallow advice receipts and actionable panel rows for a refused or watch-only move.
+  const reviewed = review && (review.status === 'ready' || review.status === 'provider')
+    ? [{ ...top, faabBid: review.bid, dropPlayerName: review.drop, dropPlayerId: review.claim?.dropPlayerId ?? null }, ...recommendations.slice(1)]
+    : []
+  const instruction = review ? describeReview(review) : what_to_do
+  const decision: WaiverDecision = {
+    ...(review ? { review } : {}),
     decision_id: newId(),
     decision_type: 'manager.waiver.claim',
     decider_scope: 'user',
     lifecycle_phase: deps.lifecyclePhase ?? 'active',
-    four_answers: { what_happened, why_it_matters, how_confident, what_to_do },
-    recommended_actions: recommendations,
+    four_answers: {
+      what_happened: review ? 'Waiver review for ' + review.player + ' (' + review.position + ').' : what_happened,
+      why_it_matters: review?.reason || why_it_matters, how_confident, what_to_do: instruction,
+    },
+    recommended_actions: review ? reviewed : recommendations,
     rule_verdicts: verdicts,
     confidence,
     data_completeness,
     uncertainty_sources: Array.from(new Set(uncertainty)),
     provenance: dco.provenance,
     automation_capable: false, // Slice 2: Decision OS never executes a claim (shadow-only)
-    explanation: !top ? what_happened : `${why_it_matters} ${what_to_do}`,
+    explanation: review ? instruction + ' ' + review.reason : !top ? what_happened : `${why_it_matters} ${what_to_do}`,
     telemetry: {
       dco_consumed: true,
       rule_gated: true,

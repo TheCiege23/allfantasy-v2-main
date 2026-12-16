@@ -233,7 +233,7 @@ export function MockDraftSessionBoard({ draftId, canManage = false }: MockDraftS
   if (!draft) return null
 
   return (
-    <section className="af-draft-dark space-y-3 rounded-2xl border border-white/12 bg-[#08101f] p-4 text-xs text-white/80" data-testid="mock-draft-session-board">
+    <section className="af-draft-view af-draft-dark space-y-3 rounded-2xl border border-white/12 bg-[#08101f] p-4 text-xs text-white/80" data-testid="mock-draft-session-board">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold text-white">
           Mock Session - {draft.settings.sport} - {draft.status.replace('_', ' ')}
@@ -253,6 +253,18 @@ export function MockDraftSessionBoard({ draftId, canManage = false }: MockDraftS
       </div>
 
       <DraftModeBanner mode={resolveDraftRoomMode({ isMock: true })} />
+
+      <DraftBoardPreview
+        room={{id:draft.id, manager:draft.progress?.currentManager, mine:!!draft.progress?.isViewerOnClock}}
+        teams={Array.from({ length: draft.settings.numTeams }, (_, index) => {
+          const seat = draft.slotConfig.find((entry) => entry.slot === index + 1)
+          return { id: String(index + 1), slot: index + 1, name: seat?.displayName || ('Team ' + (index + 1)), isCpu: seat?.type === 'cpu' }
+        })}
+        picks={draft.results.map((pick) => ({ ...pick, rosterId: String(pick.slot) }))}
+        teamCount={draft.settings.numTeams} rounds={draft.settings.rounds} sport={draft.settings.sport}
+        draftType={draft.settings.draftType === 'auction' ? 'auction' : draft.settings.draftType === 'linear' ? 'linear' : 'snake'}
+        currentOverall={draft.status === 'in_progress' ? draft.progress?.currentOverall : null}
+      />
 
       {draft.progress?.currentOverall && draft.status === 'in_progress' && (
         <div className="rounded-xl border border-white/10 bg-black/30 px-3 py-2">
@@ -385,16 +397,7 @@ export function MockDraftSessionBoard({ draftId, canManage = false }: MockDraftS
         </div>
       )}
 
-      <DraftBoardPreview
-        teams={Array.from({ length: draft.settings.numTeams }, (_, index) => {
-          const seat = draft.slotConfig.find((entry) => entry.slot === index + 1)
-          return { id: String(index + 1), slot: index + 1, name: seat?.displayName || ('Team ' + (index + 1)), isCpu: seat?.type === 'cpu' }
-        })}
-        picks={draft.results.map((pick) => ({ ...pick, rosterId: String(pick.slot) }))}
-        teamCount={draft.settings.numTeams} rounds={draft.settings.rounds} sport={draft.settings.sport}
-        draftType={draft.settings.draftType === 'auction' ? 'auction' : draft.settings.draftType === 'linear' ? 'linear' : 'snake'}
-        currentOverall={draft.status === 'in_progress' ? draft.progress?.currentOverall : null}
-      />
+
 
       <div className="rounded-xl border border-white/10 bg-black/30 p-3">
         <p className="mb-2 text-[11px] font-semibold text-white/90">Recent picks</p>
@@ -434,4 +437,3 @@ export function MockDraftSessionBoard({ draftId, canManage = false }: MockDraftS
     </section>
   )
 }
-

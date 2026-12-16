@@ -278,6 +278,8 @@ export interface NormalizedDraftPick {
 
 /** Normalized transaction (waiver/trade). */
 export interface NormalizedTransaction {
+  /** Preserve ESPN message type, direction and bid details for the shared transaction writer. */
+  espn_transaction?: import('./adapters/espn/types').EspnImportTransaction
   /** Provider completion time, separate from proposal creation. */
   completed_at?: string
   source_transaction_id: string
@@ -374,6 +376,8 @@ export interface NormalizedStandingsEntry {
 export type ImportCoverageState = 'full' | 'partial' | 'missing'
 
 export interface ImportCoverageBucket {
+  /** Preview has current-season data only. Previous seasons load after confirmation. */
+  pendingHistory?: boolean
   state: ImportCoverageState
   count?: number | null
   note?: string | null

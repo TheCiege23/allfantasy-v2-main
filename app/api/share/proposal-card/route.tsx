@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og'
+import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -24,23 +25,23 @@ function Side({ title, letter, assets, language }: { title: string; letter: stri
   const format=(n:number)=>Math.round(n).toLocaleString(getIntlLocale(language))
   const total = sideTotal(assets)
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, background: '#12163e', border: '1px solid #262c6a', borderRadius: 18, padding: '22px 28px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, background: '#0a1d30', border: '1px solid #0c3953', borderRadius: 18, padding: '22px 28px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ display: 'flex', fontSize: 16, color: '#8b93cf', letterSpacing: 2 }}>{language==='es'?'RECIBE':'GETS'}</div>
-          <div style={{ display: 'flex', fontSize: 28, fontWeight: 800, color: '#f0f2ff' }}>{title}</div>
+          <div style={{ display: 'flex', fontSize: 16, color: '#adc2d8', letterSpacing: 2 }}>{language==='es'?'RECIBE':'GETS'}</div>
+          <div style={{ display: 'flex', fontSize: 28, fontWeight: 800, color: '#f4f9fc' }}>{title}</div>
         </div>
-        {letter ? <div style={{ display: 'flex', fontSize: 64, fontWeight: 900, color: '#ff8a3d' }}>{letter}</div> : null}
+        {letter ? <div style={{ display: 'flex', fontSize: 64, fontWeight: 900, color: '#65e4fa' }}>{letter}</div> : null}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', marginTop: 14 }}>
         {assets.map((a, i) => (
-          <div key={`${a.name}-${i}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 22, color: '#c6cbf5', marginTop: 6 }}>
+          <div key={`${a.name}-${i}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 22, color: '#adc2d8', marginTop: 6 }}>
             <span style={{ display: 'flex' }}>{a.name}</span>
-            <span style={{ display: 'flex', color: '#8b93cf' }}>{a.value == null ? '—' : format(a.value)}</span>
+            <span style={{ display: 'flex', color: '#adc2d8' }}>{a.value == null ? '—' : format(a.value)}</span>
           </div>
         ))}
       </div>
-      <div style={{ display: 'flex', marginTop: 'auto', paddingTop: 12, fontSize: 18, color: '#8b93cf' }}>
+      <div style={{ display: 'flex', marginTop: 'auto', paddingTop: 12, fontSize: 18, color: '#adc2d8' }}>
         {total == null ? copy('Some assets unpriced') : `Total ${format(total)}`}
       </div>
     </div>
@@ -71,22 +72,22 @@ export async function POST(req: NextRequest) {
 
   return new ImageResponse(
     (
-      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: '#0b0e2a', fontFamily: 'sans-serif' }}>
-        <div style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#22d3ee,#a855f7)' }} />
+      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: '#06111e', fontFamily: 'Archivo' }}>
+        <div style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#65e4fa,#a855f7)' }} />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '28px 44px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', fontSize: es?32:40, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff' }}>{es?'ANÁLISIS DEL INTERCAMBIO':'TRADE CHECK'}</div>
-              <div style={{ display: 'flex', fontSize: 18, color: '#8b93cf' }}>{league.name ?? (es?'Liga fantasy':'Fantasy league')} · {league.sport?.toUpperCase() ?? 'FANTASY'}</div>
+              <div style={{ display: 'flex', fontSize: es?32:40, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc' }}>{es?'ANÁLISIS DEL INTERCAMBIO':'TRADE CHECK'}</div>
+              <div style={{ display: 'flex', fontSize: 18, color: '#adc2d8' }}>{league.name ?? (es?'Liga fantasy':'Fantasy league')} · {league.sport?.toUpperCase() ?? 'FANTASY'}</div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
               {card.score != null ? (
-                <div style={{ display: 'flex', alignItems: 'flex-end', color: '#22d3ee' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-end', color: '#65e4fa' }}>
                   <span style={{ display: 'flex', fontSize: 56, fontWeight: 900 }}>{Math.round(card.score)}</span>
-                  <span style={{ display: 'flex', fontSize: 22, marginBottom: 10, color: '#8b93cf' }}>/100</span>
+                  <span style={{ display: 'flex', fontSize: 22, marginBottom: 10, color: '#adc2d8' }}>/100</span>
                 </div>
               ) : null}
-              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#f0f2ff' }}>{copy(card.verdict)}</div>
+              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#f4f9fc' }}>{copy(card.verdict)}</div>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 22, marginTop: 22, flex: 1 }}>
@@ -98,11 +99,11 @@ export async function POST(req: NextRequest) {
               <span style={{ display: 'flex' }}>{es?'Intercambio propuesto':'Proposed trade'} · {copy(card.basis ?? 'League value').slice(0, 65)} · {copy(card.uncertainty ?? 'Value estimate')}</span>
               <span style={{ display: 'flex', maxWidth:960 }}>{es?'A fecha de':'As of'} {card.asOf ? new Date(card.asOf).toLocaleString(getIntlLocale(card.language), { timeZone: 'UTC' }) + ' UTC' : (es?'hora desconocida':'time unavailable')} · {es?'Valor estimado, no resultado ni predicción de aceptación':'Projected value, not a result or acceptance prediction'}</span>
             </div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>AllFantasy.ai</div>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>AllFantasy.ai</div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }

@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og'
+import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -61,8 +62,8 @@ function SideCol({ side, provisional, tie, language }: { side: TradeSideGrade; p
         display: 'flex',
         flexDirection: 'column',
         flex: 1,
-        background: '#12163e',
-        border: '1px solid #262c6a',
+        background: '#0a1d30',
+        border: '1px solid #0c3953',
         borderRadius: 18,
         padding: '26px 30px',
         alignItems: 'center',
@@ -84,7 +85,7 @@ function SideCol({ side, provisional, tie, language }: { side: TradeSideGrade; p
             width: 64,
             height: 64,
             borderRadius: 64,
-            background: '#262c6a',
+            background: '#0c3953',
             color: '#d5daff',
             alignItems: 'center',
             justifyContent: 'center',
@@ -95,18 +96,18 @@ function SideCol({ side, provisional, tie, language }: { side: TradeSideGrade; p
           {initials(side.managerName)}
         </div>
       )}
-      <div style={{ display: 'flex', fontSize: 28, fontWeight: 800, color: '#f0f2ff', marginTop: 10 }}>
+      <div style={{ display: 'flex', fontSize: 28, fontWeight: 800, color: '#f4f9fc', marginTop: 10 }}>
         {side.managerName}
       </div>
       {side.teamName ? (
-        <div style={{ display: 'flex', fontSize: 16, color: '#8b93cf' }}>{side.teamName}</div>
+        <div style={{ display: 'flex', fontSize: 16, color: '#adc2d8' }}>{side.teamName}</div>
       ) : null}
       <div
         style={{
           display: 'flex',
           fontSize: es?64:96,
-          fontWeight: 900,
-          fontStyle: 'italic',
+          fontFamily: 'Anton',
+          fontWeight: 400,
           color: display.color,
           marginTop: 4,
           lineHeight: 1,
@@ -114,7 +115,7 @@ function SideCol({ side, provisional, tie, language }: { side: TradeSideGrade; p
       >
         {es?(marks[display.mark]??display.mark):display.mark}
       </div>
-      <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf', marginTop: 6 }}>{es?(provisional?'sin puntos registrados todavía':`resultado hasta ahora · ${trends[side.trend]??'estable'}`):display.caption}</div>
+      <div style={{ display: 'flex', fontSize: 17, color: '#adc2d8', marginTop: 6 }}>{es?(provisional?'sin puntos registrados todavía':`resultado hasta ahora · ${trends[side.trend]??'estable'}`):display.caption}</div>
       {provisional ? null : (
         <div
           style={{
@@ -130,11 +131,11 @@ function SideCol({ side, provisional, tie, language }: { side: TradeSideGrade; p
         </div>
       )}
       {trail && !provisional ? (
-        <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3', marginTop: 4 }}>{trail}</div>
+        <div style={{ display: 'flex', fontSize: 15, color: '#98b0ca', marginTop: 4 }}>{trail}</div>
       ) : null}
       <div style={{ display: 'flex', flexDirection: 'column', marginTop: 14, alignItems: 'center' }}>
         {topIn.map((a) => (
-          <div key={a.name} style={{ display: 'flex', fontSize: 16, color: '#c6cbf5' }}>
+          <div key={a.name} style={{ display: 'flex', fontSize: 16, color: '#adc2d8' }}>
             {a.name} · {number(a.pts)}
           </div>
         ))}
@@ -195,9 +196,9 @@ export async function GET(req: NextRequest) {
           flexDirection: 'column',
           width: '100%',
           height: '100%',
-          background: '#0b0e2a',
+          background: '#06111e',
           padding: 0,
-          fontFamily: 'sans-serif',
+          fontFamily: 'Archivo',
         }}
       >
         <div
@@ -205,7 +206,7 @@ export async function GET(req: NextRequest) {
             display: 'flex',
             height: 8,
             width: '100%',
-            background: 'linear-gradient(90deg,#ff3d81,#ff8a3d)',
+            background: 'linear-gradient(90deg,#65e4fa,#0c3953)',
           }}
         />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '30px 44px', flex: 1 }}>
@@ -214,19 +215,19 @@ export async function GET(req: NextRequest) {
               style={{
                 display: 'flex',
                 fontSize: 42,
-                fontWeight: 900,
-                fontStyle: 'italic',
-                color: '#f0f2ff',
+                fontFamily: 'Anton',
+                fontWeight: 400,
+                color: '#f4f9fc',
                 letterSpacing: 1,
               }}
             >
               {es?'¿QUIÉN GANÓ EL INTERCAMBIO?':'WHO WON THIS TRADE?'}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>
+              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#adc2d8' }}>
                 {league.name}
               </div>
-              <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf' }}>
+              <div style={{ display: 'flex', fontSize: 17, color: '#adc2d8' }}>
                 {trade.season} · {es?'semana':'week'} {trade.week}
                 {/* "Dead even" is a result. With nothing credited there is no result yet. */}
                 {provisional ? (es?' · sin puntos todavía':' · not scored yet') : trade.tie ? (es?' · EMPATE (hasta ahora)':' · DEAD EVEN (so far)') : ''}
@@ -246,16 +247,16 @@ export async function GET(req: NextRequest) {
               alignItems: 'center',
             }}
           >
-            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>
+            <div style={{ display: 'flex', fontSize: 15, color: '#98b0ca' }}>
               {es?'Puntos reales mientras se conservó cada activo · selecciones vinculadas al jugador elegido':'Scored on real points while each asset was held · picks tracked to who they became'}
             </div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>
               AllFantasy.ai · a Brown Pig LLC product
             </div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }

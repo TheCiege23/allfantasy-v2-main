@@ -1,36 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { ImageResponse } from 'next/og'
-import { parseGoogleFontCss } from '@/lib/survivor/shareCards/renderCard'
+import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
 import { SHARE_FORMATS, SHARE_LOOKS, type ShareFormatKey, type ShareLookKey } from './shareLooks'
-
-type Font = { name: string; data: ArrayBuffer; weight: 600 | 800 | 900; style: 'normal' }
-let fontsPromise: Promise<Font[] | null> | null = null
-
-/**
- * Inter, fetched once per process the same way lib/survivor/shareCards/renderCard.tsx does (the repo
- * ships no font files). On any failure the image still renders in the built-in sans, and the next
- * request tries again.
- */
-async function loadFonts(): Promise<Font[] | null> {
-  if (fontsPromise) return fontsPromise
-  fontsPromise = (async () => {
-    const css = await fetch('https://fonts.googleapis.com/css2?family=Inter:wght@600;800;900&display=swap', { signal: AbortSignal.timeout(4000) }).then((r) => r.text())
-    const faces = parseGoogleFontCss(css)
-    return Promise.all(
-      faces.map(async (f) => ({
-        name: 'Inter',
-        data: await fetch(f.url, { signal: AbortSignal.timeout(4000) }).then((r) => r.arrayBuffer()),
-        weight: f.weight as Font['weight'],
-        style: 'normal' as const,
-      })),
-    )
-  })().catch(() => {
-    fontsPromise = null
-    return null
-  })
-  return fontsPromise
-}
 
 type Badges = { apple: string; google: string }
 let badgesPromise: Promise<Badges | null> | null = null
@@ -84,7 +56,7 @@ export async function renderShareCard(args: {
   const scale = wide ? format.height / 820 : (format.width / 1080) * (format.height > format.width * 1.5 ? 1.5 : 1)
   const px = (n: number) => Math.round(n * scale)
   const initials = args.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'AF'
-  const [fonts, badges] = await Promise.all([loadFonts(), loadBadges()])
+  const [options, badges] = await Promise.all([shareFontOptions(), loadBadges()])
   const badgeH = px(wide ? 70 : 78)
 
   const logo =
@@ -115,14 +87,13 @@ export async function renderShareCard(args: {
             ? { backgroundImage: `repeating-linear-gradient(0deg, rgba(255,255,255,0.09) 0px, rgba(255,255,255,0.09) ${px(4)}px, transparent ${px(4)}px, transparent ${px(110)}px)` }
             : {}),
           color: look.text,
-          // Satori calls .split on fontFamily, so an undefined value crashes the render: omit the key instead.
-          ...(fonts ? { fontFamily: 'Inter' } : {}),
+          fontFamily: 'Archivo',
         }}
       >
         {logo}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: wide ? 'flex-start' : 'center', textAlign: wide ? 'left' : 'center', gap: px(wide ? 14 : 22) }}>
           <div style={{ fontSize: px(40), fontWeight: 600, color: look.sub }}>{`${args.name} invites you to`}</div>
-          <div style={{ fontSize: px(wide ? 96 : 120), fontWeight: 900, lineHeight: 1 }}>AllFantasy</div>
+          <div style={{ fontFamily: 'Anton', fontSize: px(wide ? 96 : 120), fontWeight: 400, lineHeight: 1 }}>AllFantasy</div>
           <div style={{ fontSize: px(36), fontWeight: 700, color: look.sub, marginTop: px(wide ? 8 : 24) }}>Use code</div>
           <div style={{ display: 'flex', padding: `${px(20)}px ${px(44)}px`, borderRadius: px(28), background: look.pillBg, color: look.pillText, fontSize: px(84), fontWeight: 900 }}>{args.code}</div>
           {/* The discount is web-only (owner's call 2026-11-23), so the line says so now that the app is on the card too. */}
@@ -143,6 +114,6 @@ export async function renderShareCard(args: {
         </div>
       </div>
     ),
-    { width: format.width, height: format.height, ...(fonts ? { fonts } : {}) },
+    { width: format.width, height: format.height, ...options },
   )
 }

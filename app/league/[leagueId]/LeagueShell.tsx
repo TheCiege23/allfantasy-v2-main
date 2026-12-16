@@ -1,6 +1,8 @@
 'use client'
 
 import { confirmLeaveFineTune } from '@/lib/league-settings-home/fineTuneUnsaved'
+import { LeagueHomeActions } from '@/components/league-home/LeagueHomeActions'
+import { homeRookieOrder } from '@/lib/rookie-order/homeRookieOrder'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 
@@ -1901,6 +1903,21 @@ export function LeagueShell({
           selectInitialTab={!nativeWorkspace}
           keeperSelectionOpen={keeperSelectionOpen}
           sourceLeagueId={sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null}
+          leagueActions={
+            (activeTab !== 'commissioner' || isDynastyLeague(league)) && (
+              <LeagueHomeActions
+                key={league.id}
+                leagueId={league.id}
+                name={selectedLeague.name ?? 'League'}
+                commissioner={isCommissioner}
+                // A Guilly league has no rookie draft: the order button would only open to say so.
+                home={guillyTab === null && [defaultTab, tabDefs[0]?.id, 'native_home', 'home', 'league', 'dynasty', 'devy', 'c2c'].includes(activeTab)}
+                dynasty={isDynastyLeague(league)}
+                sleeperBoard={Boolean(league.isDynasty && league.platform?.toLowerCase() === 'sleeper' && String(league.sport ?? 'NFL').toUpperCase() === 'NFL')}
+                order={homeRookieOrder(league.settings)}
+              />
+            )
+          }
           headingBadges={isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={league.id} variant="native" /> : null}
           importActions={
             !isAfHostedPlatform(league.platform) ? (

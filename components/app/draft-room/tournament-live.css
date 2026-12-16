@@ -1,0 +1,71 @@
+.td-strip {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:5px clamp(8px,2vw,22px);min-width:0;
+  background:linear-gradient(105deg,#103043,#0d1020 47%,#101935);color:white;
+  border-bottom:1px solid #ffffff1e;font-family:var(--font-archivo, "Archivo", "AF Archivo", system-ui, sans-serif)
+}
+.td-latest {display:flex;align-items:center;gap:10px;text-align:left;min-width:0;flex:1;min-height:44px}
+.td-latest>span:last-child,.td-turn {min-width:0}
+.td-face {flex:none;filter:drop-shadow(0 2px 6px #29d6a339)}
+.td-strip :is(strong,small) {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.td-strip small {font-size:11px;letter-spacing:.06em;font-weight:750;color:#34d399;text-transform:uppercase}
+.td-strip strong {font-size:17px;line-height:1.3;font-weight:750}
+.td-strip .td-opening {font:900 24px var(--font-archivo, "Archivo", "AF Archivo", system-ui, sans-serif);color:#22d3ee}
+.td-turn {text-align:right;max-width:43%;padding-left:10px;border-left:1px solid #ffffff26}
+.td-turn small {color:#22d3ee}
+.td-turn[data-mine=true] strong {color:#22d3ee;text-transform:none;letter-spacing:-.035em;font:900 20px var(--font-archivo, "Archivo", "AF Archivo", system-ui, sans-serif)}
+.td-latest:is(:hover,:focus-visible) strong {text-decoration:underline}
+.td-queued,.td-no-queue button {min-height:44px;padding:0 10px;font:650 13px var(--font-archivo, "Archivo", "AF Archivo", system-ui, sans-serif);color:#22d3ee;border:1px solid #22d3ee66;border-radius:24px}
+.td-queued[aria-pressed=true],.td-no-queue button {background:#22d3ee;color:#160f04}
+.td-no-queue {display:grid;justify-items:center;gap:10px;text-align:center;padding:16px;color:#c6d5ec}
+[data-tournament=true][data-testid=draft-player-panel] {font-family:var(--font-archivo, "Archivo", "AF Archivo", system-ui, sans-serif);background:#06070f;border-radius:0}
+[data-tournament=true] [data-draft-player-card][data-variant=row] {
+  border-radius:0;border:0;border-bottom:1px solid #263347;
+  background:linear-gradient(105deg,#19253a,#0c1321 55%);padding:7px 8px
+}
+[data-tournament=true] [data-draft-player-card]:has([data-queued=true]) {box-shadow:inset 3px 0 #22d3ee;background:linear-gradient(90deg,#352b1d,#0c1321 62%)}
+[data-tournament=true] [data-draft-player-card]:is(:hover,:focus-within) {background-color:#233049;outline:1px solid #f4cc7180;outline-offset:-1px}
+[data-tournament=true] [data-draft-player-card] button {border-radius:22px;touch-action:manipulation}
+[data-tournament=true] :is([data-testid^=draft-player-button-],[data-testid^=sleeper-pool-row-][data-testid$=-draft]):enabled {
+  background:#22d3ee;color:#180f00;border-color:transparent;font-weight:800
+}
+[data-tournament=true] [data-testid^=draft-queue-add-][data-queued=true] {color:#ffdb85;background:#523b1666}
+[data-tournament=true] [data-draft-player-card] img {object-position:center 20%}
+[data-tournament=true] [data-testid^=sleeper-pool-row-][data-testid$=-name] {font-weight:750;letter-spacing:0}
+[data-tournament=true][data-phone-layout=true] [data-testid=draft-player-toolbar]>div:first-child {min-width:100px;min-height:44px}
+[data-tournament=true] [data-testid=draft-mobile-filters-toggle] {min-height:44px;border-radius:22px;padding-inline:8px}
+[data-tournament=true] [data-testid=draft-player-search-input] {font-size:16px}
+@media(max-width:600px) {
+ .td-strip {gap:6px;padding-block:2px}
+ .td-strip small {font-size:11px;letter-spacing:0}
+ .td-strip strong {font-size:14px}
+ .td-latest {gap:6px}
+ .td-turn {padding-left:6px;max-width:40%}
+}
+@media(prefers-reduced-motion:no-preference){
+ .td-strip[data-animate=true] .td-latest :is(.td-face,strong) {animation:td-picked .42s cubic-bezier(.16,.8,.3,1)}
+}
+@keyframes td-picked {from {opacity:.3;transform:translateY(5px) scale(.96)}}
+/* Keep position colors intact, with the current slot and most recent pick distinct. */
+div:has(> .td-guidance) [data-overall][data-slot] {
+  font-family:var(--font-archivo, "Archivo", "AF Archivo", system-ui, sans-serif);border-radius:4px
+}
+div:has(> .td-guidance) [data-overall]:has([data-testid^=draft-board-cell-body-]) {
+  background-image:linear-gradient(135deg,#ffffff38,transparent 42%,#00000019),
+    repeating-linear-gradient(118deg,transparent 0 13px,#ffffff12 14px 15px);
+  border-bottom:3px solid #0002
+}
+div:has(> .td-guidance) [data-overall][data-current=true] {
+  --af-league-accent:#22d3ee;
+  background:radial-gradient(ellipse at top,#574221,#111422 85%)
+}
+div:has(> .td-guidance) [data-testid^=draft-board-cell-headshot-wrap-] {
+  transform:scale(1.12);transform-origin:bottom center
+}
+div:has(> .td-guidance) [data-testid=draft-topbar-on-clock-manager] {color:#ffdc86;font-weight:800}
+[data-tournament=true] [data-draft-player-card] [title="On your queue"] {display:none}
+[data-tournament=true][data-phone-layout=true] [data-draft-player-card] [data-testid$="-name"] {
+  white-space:normal;line-height:1.15;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical
+}
+[data-tournament=true] [data-draft-player-card] [data-queued=true] {outline:1px solid #eabd61}
+[data-tournament=true] [data-draft-player-card] [data-testid$="-avatar"] {filter:drop-shadow(0 2px 5px #0005)}

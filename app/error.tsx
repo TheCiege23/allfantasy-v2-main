@@ -36,8 +36,8 @@ export default function RootError({
         justifyContent: "center",
         padding: 24,
         fontFamily:
-          'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
-        background: "#020617",
+          'Archivo, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+        background: "#06111e",
         color: "#e2e8f0",
       }}
     >

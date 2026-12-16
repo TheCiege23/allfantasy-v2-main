@@ -77,7 +77,13 @@ describe('/api/share/rivalry-card?kind=recap_award', () => {
     expect(card).toContain('point margin over Gooby')
     expect(card).toContain('TheCiege')
     expect(card).toContain('Ice Kings')
-    expect((h.images[0] as { opts: unknown }).opts).toEqual({ width: 1200, height: 630 })
+    expect((h.images[0] as { opts: unknown }).opts).toEqual({
+      width: 1200, height: 630,
+      fonts: expect.arrayContaining([
+        expect.objectContaining({ name: 'Anton', weight: 400 }),
+        expect.objectContaining({ name: 'Archivo', weight: 700 }),
+      ]),
+    })
   })
 
   it('draws a score award with points', async () => {

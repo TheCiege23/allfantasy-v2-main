@@ -11,6 +11,7 @@ import { guillyBall, guillyHead, guillyMood, guillyRig, guillyScene, guillyScene
 import { boardScene } from '@/components/guillotine/GuillySurvivalBoard'
 import { GuillyRig } from '@/components/guillotine/GuillyStage'
 import { GuillyPage } from '@/components/guillotine/GuillyPage'
+import { LeagueHomeActions } from '@/components/league-home/LeagueHomeActions'
 import { GuillotinePostDraftIntro } from '@/components/guillotine/GuillotinePostDraftIntro'
 import { HallOfFameBody } from '@/components/guillotine/GuillotineHallOfFame'
 import { boardFromNativeSummary, type NativeBoardSummary } from '@/lib/guillotine/survivalBoardModel'
@@ -126,6 +127,17 @@ describe('the Hall of Fame', () => {
     const row = screen.getByTestId('hof-champions-list').querySelector('li')!
     expect(row.querySelector('img')!.getAttribute('src')).toBe(guillyHead('MLB', 'crown'))
     expect(row.textContent).toBe('Blitz Brigade20251432.6 pts')
+  })
+})
+
+describe('the league tools row', () => {
+  it('a Guilly league offers no Rookie Draft Order (it has no rookie draft); the Commissioner Hub stays', () => {
+    const row = <LeagueHomeActions leagueId="L1" name="Guilly" commissioner home={false} dynasty={false} sleeperBoard={false} />
+    render(row)
+    expect(screen.getByRole('button', { name: 'Commissioner Hub' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Rookie Draft Order' })).toBeNull()
+    // The shell is what says "not a home with a rookie order" for a Guilly league, hosted here or imported.
+    expect(readFileSync(join(process.cwd(), 'app/league/[leagueId]/LeagueShell.tsx'), 'utf8')).toMatch(/home=\{guillyTab === null && \[/)
   })
 })
 

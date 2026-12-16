@@ -72,8 +72,8 @@ export function drawWeeklyShareCard(canvas: HTMLCanvasElement, data: WeeklyBluep
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas unavailable')
   const c = copy(es)
-  ctx.fillStyle = '#0b1423'; ctx.fillRect(0,0,1080,1350)
-  ctx.fillStyle = '#66e5c1'; ctx.font = 'bold 32px sans-serif'; ctx.fillText(c.cardTitle,64,90)
+  ctx.fillStyle = '#06111e'; ctx.fillRect(0,0,1080,1350)
+  ctx.fillStyle = '#65e4fa'; ctx.font = '36px "Sedgwick Ave Display", Archivo, sans-serif'; ctx.fillText(c.cardTitle,64,90)
   let y = 180
   const wrap = (text: string, font: string, color: string, lineHeight: number, maxLines: number, x = 64, width = 930) => {
     ctx.font = font; ctx.fillStyle = color
@@ -95,46 +95,46 @@ export function drawWeeklyShareCard(canvas: HTMLCanvasElement, data: WeeklyBluep
       ctx.fillText(text,x,y); y += lineHeight
     })
   }
-  wrap(data.teamName || c.myFantasyWeek, 'bold 62px sans-serif','#ffffff',72,2)
+  wrap(data.teamName || c.myFantasyWeek, '62px Anton, Impact, sans-serif','#ffffff',72,2)
   y = 285
-  wrap([data.sports.join(' · '),data.matchup?.season ? String(data.matchup.season) : ''].filter(Boolean).join(' · '),'24px sans-serif','#66e5c1',30,1)
+  wrap([data.sports.join(' · '),data.matchup?.season ? String(data.matchup.season) : ''].filter(Boolean).join(' · '),'24px Archivo, sans-serif','#65e4fa',30,1)
   y = 315
-  wrap(data.matchup?.leagueName || `${data.leagueCount} ${c.leagues} · ${data.sports.join(', ')}`, '32px sans-serif','#aabbd3',40,2)
-  ctx.fillStyle = '#16283a'; ctx.fillRect(64,375,952,120)
+  wrap(data.matchup?.leagueName || `${data.leagueCount} ${c.leagues} · ${data.sports.join(', ')}`, '32px Archivo, sans-serif','#adc2d8',40,2)
+  ctx.fillStyle = '#0a1d30'; ctx.fillRect(64,375,952,120)
   y = 425
-  wrap(data.matchup ? `${c.period} ${data.matchup.period} · vs ${data.matchup.opponent}` : c.myPlanThisWeek,'38px sans-serif','#ffffff',48,2)
-  const panel = (top: number,height: number) => { ctx.fillStyle = '#16283a'; ctx.fillRect(64,top,952,height) }
+  wrap(data.matchup ? `${c.period} ${data.matchup.period} · vs ${data.matchup.opponent}` : c.myPlanThisWeek,'38px Archivo, sans-serif','#ffffff',48,2)
+  const panel = (top: number,height: number) => { ctx.fillStyle = '#0a1d30'; ctx.fillRect(64,top,952,height) }
   panel(520,265); y = 565
-  wrap(c.myPlayoffPath,'bold 26px sans-serif','#aabbd3',34,1,92,880)
+  wrap(c.myPlayoffPath,'bold 26px Archivo, sans-serif','#adc2d8',34,1,92,880)
   const probability = data.playoff?.probability
   const valid = probability != null && Number.isFinite(probability) && probability >= 0 && probability <= 100 && (!data.matchup || (data.playoff?.leagueId === data.matchup.leagueId && data.playoff?.season === data.matchup.season && data.playoff?.period === data.matchup.period))
   ctx.lineWidth = 16; ctx.strokeStyle = '#30475c'; ctx.beginPath(); ctx.arc(192,672,70,0,Math.PI*2); ctx.stroke()
-  if (valid && probability > 0) { ctx.strokeStyle = '#66e5c1'; ctx.beginPath(); ctx.arc(192,672,70,-Math.PI/2,-Math.PI/2+Math.PI*2*probability/100); ctx.stroke() }
+  if (valid && probability > 0) { ctx.strokeStyle = '#65e4fa'; ctx.beginPath(); ctx.arc(192,672,70,-Math.PI/2,-Math.PI/2+Math.PI*2*probability/100); ctx.stroke() }
   y = 678
-  wrap(valid ? `${formatPct1(probability)}%` : c.estimateUnavailable,'bold 62px sans-serif','#66e5c1',70,1,300,680)
+  wrap(valid ? `${formatPct1(probability)}%` : c.estimateUnavailable,'700 58px "JetBrains Mono", monospace, sans-serif','#65e4fa',70,1,300,680)
   y = 727
-  wrap(valid ? `${c.estimate} · ${data.playoff!.leagueName}` : c.reviewStandingsRules,'26px sans-serif','#d8e2f1',32,1,300,680)
+  wrap(valid ? `${c.estimate} · ${data.playoff!.leagueName}` : c.reviewStandingsRules,'26px Archivo, sans-serif','#d8e2f1',32,1,300,680)
   const scenario = weeklyCardScenarios(data,path)
   panel(815,150)
   y = 852
-  wrap(scenario ? `${c.oddsByResult} ${scenario.period}` : c.prepareNextDecision,'bold 24px sans-serif','#aabbd3',30,1,92,880)
+  wrap(scenario ? `${c.oddsByResult} ${scenario.period}` : c.prepareNextDecision,'bold 24px Archivo, sans-serif','#adc2d8',30,1,92,880)
   if (scenario) {
-    y = 908; wrap(`${c.ifIWin}: ${formatPct1(scenario.ifWin)}%`,'bold 34px sans-serif','#66e5c1',42,1,92,420)
-    y = 908; wrap(`${c.ifILose}: ${formatPct1(scenario.ifLose)}%`,'bold 34px sans-serif','#f6bf87',42,1,552,420)
-    for (const [x,value,color] of [[92,scenario.ifWin,'#66e5c1'],[552,scenario.ifLose,'#f6bf87']] as const) { ctx.fillStyle='#30475c';ctx.fillRect(x,930,420,12);ctx.fillStyle=color;ctx.fillRect(x,930,420*value/100,12) }
+    y = 908; wrap(`${c.ifIWin}: ${formatPct1(scenario.ifWin)}%`,'bold 34px Archivo, sans-serif','#65e4fa',42,1,92,420)
+    y = 908; wrap(`${c.ifILose}: ${formatPct1(scenario.ifLose)}%`,'bold 34px Archivo, sans-serif','#f6bf87',42,1,552,420)
+    for (const [x,value,color] of [[92,scenario.ifWin,'#65e4fa'],[552,scenario.ifLose,'#f6bf87']] as const) { ctx.fillStyle='#30475c';ctx.fillRect(x,930,420,12);ctx.fillStyle=color;ctx.fillRect(x,930,420*value/100,12) }
   } else {
-    y = 900; wrap(c.compareOptions,'30px sans-serif','#d8e2f1',38,2,92,880)
+    y = 900; wrap(c.compareOptions,'30px Archivo, sans-serif','#d8e2f1',38,2,92,880)
   }
   panel(990,185); y = 1030
-  wrap(c.myNextPriority,'bold 26px sans-serif','#aabbd3',34,1,92,880)
+  wrap(c.myNextPriority,'bold 26px Archivo, sans-serif','#adc2d8',34,1,92,880)
   y = 1080
-  wrap(data.actions[0] ? weeklyActionText(data.actions[0],es) : c.reviewMyTeam,'34px sans-serif','#ffffff',42,2,92,880)
+  wrap(data.actions[0] ? weeklyActionText(data.actions[0],es) : c.reviewMyTeam,'34px Archivo, sans-serif','#ffffff',42,2,92,880)
   y = 1152
-  if (data.actions[0]) wrap(data.actions[0].leagueName,'24px sans-serif','#aabbd3',30,1,92,880)
+  if (data.actions[0]) wrap(data.actions[0].leagueName,'24px Archivo, sans-serif','#adc2d8',30,1,92,880)
   const story = rivalryNarrative(data,es,true)
   y = 1210
-  wrap(story || c.cardTagline,'26px sans-serif','#d8e2f1',32,2)
-  ctx.font = '24px sans-serif'; ctx.fillStyle = '#aabbd3'
+  wrap(story || c.cardTagline,'26px Archivo, sans-serif','#d8e2f1',32,2)
+  ctx.font = '24px Archivo, sans-serif'; ctx.fillStyle = '#adc2d8'
   ctx.fillText(c.cardDisclaimer,64,1280)
   ctx.fillText('allfantasy.ai · #AllFantasy',64,1322)
 }

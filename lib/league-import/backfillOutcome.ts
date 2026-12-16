@@ -1,3 +1,5 @@
+import { readCoverage, type HistoryCoverage } from './sleeper/historyHealth'
+
 /**
  * Reads the real outcome of a historical backfill run.
  *
@@ -33,9 +35,10 @@
  * `seasonsDiscovered` and `seasonsImported` can.
  */
 
-type BackfillStatus = 'complete' | 'failed' | 'skipped' | 'unknown'
+type BackfillStatus = 'partial' | 'source_unavailable' | 'complete' | 'failed' | 'skipped' | 'unknown'
 
 type BackfillOutcome = {
+  historyCoverage?: HistoryCoverage
   status: BackfillStatus
   /** Prior seasons the provider chain turned up. Null when unreadable. */
   seasonsDiscovered: number | null
@@ -93,7 +96,9 @@ export function readBackfillOutcome(result: unknown): BackfillOutcome {
   if (typeof success !== 'boolean') return drafts ? { ...unreadable, drafts } : unreadable
 
   return {
-    status: success ? 'complete' : 'failed',
+    ...(summary.historyCoverage ? { historyCoverage: readCoverage(summary.historyCoverage) } : {}),
+    status: success ? 'complete' :
+      summary.historyStatus === 'partial' || summary.historyStatus === 'source_unavailable' ? summary.historyStatus : 'failed',
     seasonsDiscovered: num(backfill.seasonsDiscovered),
     seasonsImported: num(backfill.seasonsImported),
     seasonsSkipped: num(backfill.seasonsSkipped),
@@ -132,6 +137,7 @@ export function backfillSettingsPatch(
   completedAtIso: string,
 ): Record<string, unknown> {
   return {
+    ...(outcome.historyCoverage || outcome.drafts ? { sleeperHistoryCoverage: outcome.historyCoverage ?? null } : {}),
     historicalBackfillStatus: outcome.status,
     historicalBackfillCompletedAt: completedAtIso,
     historicalBackfillError: outcome.failureMessage,

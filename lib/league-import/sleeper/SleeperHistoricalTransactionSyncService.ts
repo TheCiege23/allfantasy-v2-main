@@ -1,3 +1,6 @@
+import { formerSleeperManagerKey, formerSleeperSlotKey } from './historicalTeamIdentity'
+import { recoverOwners } from './SleeperOwnerEvidence'
+import { historyDigest, readHistoryProof, tradesMatch } from './SleeperHistoryVerification'
 /**
  * The fourth sibling: Sleeper transactions -> `TransactionFact`.
  *
@@ -43,18 +46,16 @@
  *
  * ── ⚠ THE KEY IS DELIBERATE: THIS CONVERGES WITH THE EXISTING WRITER RATHER THAN RACING IT ──
  *
- * `transactionId` is the model's `@id`, and `SleeperTradeFactIngest` composes it as
- * `${sleeperTransactionId}:${rosterId}`. This service uses the SAME composition, so when both
- * paths see the same trade they upsert the SAME ROW. Inventing a second key here would have put
- * duplicate trades into a warehouse table that `MetaAnalysisService` counts, and nothing would
- * have failed — the numbers would simply have been wrong.
+ * Both writers pass the same transaction and roster key through sleeperFactKeys.
+ * Ownership is local to one AllFantasy import, including for shared dynasty seasons.
  */
 
 import { normalizeSportForWarehouse } from '@/lib/data-warehouse/types'
 import { runWithConcurrency } from '@/lib/async-utils'
+import type { SleeperTradeArchive } from '@/lib/dynasty-import/sleeper-historical'
 import { prisma } from '@/lib/prisma'
 import { persistMutableTransactionFacts } from '@/lib/league-import/bulkWarehouseFactPersistence'
-import { getLeagueTransactions, getNflState, type SleeperTransaction } from '@/lib/sleeper-client'
+import { getLeagueRosters, getLeagueTransactions, getNflState, type SleeperTransaction } from '@/lib/sleeper-client'
 import { getSleeperHistoricalLeagueChain } from './SleeperHistoricalLeagueChain'
 import {
   SLEEPER_HISTORY_FETCH_CONCURRENCY,
@@ -114,6 +115,7 @@ export function firstWeekToFetch(args: {
 }
 
 export interface SleeperHistoricalTransactionSyncSummary {
+  unavailable?: boolean
   attempted: boolean
   refreshed: boolean
   skipped: boolean
@@ -223,6 +225,7 @@ function budgetFor(tx: SleeperTransaction, rosterId: string): number | null {
 
 export function buildTransactionFacts(args: {
   tx: SleeperTransaction
+  historicalOwners?: { byRoster: ReadonlyMap<string, string>; currentSlot: ReadonlyMap<string, string> }
   internalLeagueId: string
   sport: string
   season: number
@@ -232,6 +235,12 @@ export function buildTransactionFacts(args: {
 
   for (const rosterId of rostersInvolved(tx)) {
     const { adds, drops } = playersFor(tx, rosterId)
+    // A franchise slot can pass to a new person each year. Keep the source
+    // slot in the fact key and only join managers across years by user ID.
+    const owner = args.historicalOwners?.byRoster.get(rosterId)
+    const managerId = !args.historicalOwners ? rosterId : owner
+      ? args.historicalOwners.currentSlot.get(owner) ?? formerSleeperManagerKey(owner)
+      : formerSleeperSlotKey(season, rosterId)
     /*
      * ⚠ ONE ROW PER (TRANSACTION, ROSTER), NOT PER PLAYER — because that is the shape
      * `SleeperTradeFactIngest` already writes, and the id must collide with it to converge.
@@ -247,11 +256,12 @@ export function buildTransactionFacts(args: {
       // column is an index, and guessing a representative for a 3-player trade would make that
       // index lie. The full list is always in the payload.
       playerId: adds.length + drops.length === 1 ? (adds[0] ?? drops[0] ?? null) : null,
-      managerId: rosterId,
+      managerId,
       rosterId,
       season,
       weekOrPeriod: tx.leg,
       payload: {
+        ...(args.historicalOwners ? { ownerSleeperId: owner ?? null } : {}),
         sleeperTransactionId: tx.transaction_id,
         status: tx.status,
         adds,
@@ -289,6 +299,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
   leagueId: string
   force?: boolean
   maxPreviousSeasons?: number
+  archive?: SleeperTradeArchive
 }): Promise<SleeperHistoricalTransactionSyncSummary> {
   const league = await prisma.league
     .findUnique({
@@ -325,7 +336,39 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
     let providerCallsAvoided = 0
     let transactionCount = 0
 
+    const missing: string[] = []
+    const archive = args.archive
+    if (archive) {
+      if (!chain.length) {
+        const { sleeperLeagueUnavailable } = await import('@/lib/sleeper-client')
+        if (await sleeperLeagueUnavailable(league.platformLeagueId)) {
+          return { attempted: true, refreshed: false, skipped: false, unavailable: true,
+            error: 'Sleeper no longer returns this league. Saved seasons have been preserved.' }
+        }
+      }
+      const tail = chain[chain.length - 1]?.league.previous_league_id
+      if (!chain.length || (tail && tail !== '0')) missing.push('Incomplete Sleeper season chain')
+      for (const { externalLeagueId, season, league: source } of chain) {
+        archive.set(externalLeagueId, { season, expectedTeams: source.total_rosters, status: source.status, sport: source.sport?.toLowerCase() })
+      }
+    }
+    const currentSlot = new Map<string, string>()
+    const currentId = league.platformLeagueId
+    const readRosters = (id: string) => withSleeperHistoricalRequestLimit(() => getLeagueRosters(id, { strict: true }))
+    if (archive && chain.some(s => s.externalLeagueId !== currentId && s.league.sport?.toLowerCase() === 'nfl')) {
+      const current = await readRosters(currentId)
+      if (!current.length) throw new Error('Missing current Sleeper rosters')
+      for (const roster of current) {
+        if (!roster.owner_id) continue
+        if (currentSlot.has(roster.owner_id)) throw new Error('Ambiguous current Sleeper manager')
+        currentSlot.set(roster.owner_id, String(roster.roster_id))
+      }
+    }
+    const currentOwnersHash = historyDigest([...currentSlot].map(([owner, slot]) => owner + ':' + slot))
     for (const seasonLeague of chain) {
+      const entry = archive?.get(seasonLeague.externalLeagueId)
+      const historical = entry?.sport === 'nfl' && seasonLeague.externalLeagueId !== currentId
+      if (historical) entry.currentOwnersHash = currentOwnersHash
       seasonsConsidered += 1
 
       /*
@@ -342,7 +385,17 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
       )
 
       if (shouldSkipImportedSeason({ force: args.force, league: seasonLeague.league })) {
-        if (existingRowsForSeason) {
+        // Before archive coverage was recorded, even one waiver could freeze a whole season.
+        const saved = entry ? await prisma.leagueDynastySeason.findUnique({
+          where: { uniq_league_dynasty_season_league_season: { leagueId: league.id, season: seasonLeague.season } },
+          select: { metadata: true },
+        }) : null
+        const stamp = (saved?.metadata as { sleeperTradesV1?: string } | null)?.sleeperTradesV1
+        const identityCurrent = !historical ||
+          (saved?.metadata as { sleeperTransactionOwnersV1?: string } | null)?.sleeperTransactionOwnersV1 === currentOwnersHash
+        if (entry ? identityCurrent && stamp === seasonLeague.externalLeagueId && (entry.sport !== 'nfl' ||
+          tradesMatch((await readHistoryProof(league.id, seasonLeague.season))[0], seasonLeague.externalLeagueId)) : existingRowsForSeason) {
+          if (entry) entry.settled = true
           seasonsSkippedAlreadyComplete += 1
           providerCallsAvoided += MAX_WEEK
           continue
@@ -367,7 +420,9 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
        * the window, never narrow it — a missing state read is not evidence that nothing changed,
        * and the expensive direction is the safe one.
        */
-      const nflState = existingRowsForSeason ? await getNflState() : null
+      // The archive also feeds the season-wide ledger. Sparse fact rows alone do not prove coverage.
+      const fullRead = Boolean(entry) || args.force || seasonLeague.league.status === 'complete'
+      const nflState = existingRowsForSeason && !fullRead ? await getNflState() : null
       const firstWeek = firstWeekToFetch({
         hasExistingRows: existingRowsForSeason,
         currentWeek: typeof nflState?.week === 'number' ? nflState.week : null,
@@ -377,7 +432,33 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
       const weeklyFeeds = await fetchSleeperTransactionWeeks({
         externalLeagueId: seasonLeague.externalLeagueId,
         firstWeek,
+        ...(entry ? { fetchWeek: (id: string, week: number) => getLeagueTransactions(id, week, { strict: true, requireWeek: true }) } : {}),
+      }).catch(error => {
+        if (!entry) throw error
+        missing.push(seasonLeague.season + ': ' + getErrorMessage(error))
+        return null
       })
+      if (!weeklyFeeds) continue
+      if (entry && firstWeek === 1 && weeklyFeeds.length === MAX_WEEK) {
+        entry.evidence = weeklyFeeds.flatMap(w => w.transactions)
+      }
+      if (entry) entry.moves = weeklyFeeds.flatMap(w => w.transactions.filter(t =>
+        t.type === 'free_agent' || t.type === 'waiver' || t.type === 'trade'))
+      if (historical) {
+        const id = seasonLeague.externalLeagueId
+        const rosters = await readRosters(id)
+        if (!rosters.length || (entry.expectedTeams && entry.expectedTeams !== rosters.length)) {
+          throw new Error('Incomplete historical Sleeper rosters for ' + seasonLeague.season)
+        }
+        const owners = new Map<string, string>()
+        for (const r of rosters) if (r.owner_id) owners.set(String(r.roster_id), r.owner_id)
+        const moves = entry.moves ?? []
+        const incomplete = moves.some(m => m.status === 'complete' && m.roster_ids?.some(slot => !owners.has(String(slot))))
+        entry.seasonOwners = incomplete ? await recoverOwners(id, owners, moves).catch(() => owners) : owners
+      }
+      if (entry) entry.feeds = weeklyFeeds.map(({ week, transactions }) => ({
+        week, transactions: transactions.filter(t => t.type === 'trade'),
+      }))
       let sawAnyFeed = false
       for (const { transactions: weekly } of weeklyFeeds) {
         if (!Array.isArray(weekly)) continue
@@ -390,11 +471,12 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
            * one path produces and the other never updates would make the two diverge on
            * re-run. Failed bids are worth capturing — as their own thing, not by loosening this.
            */
-          if (tx?.status !== 'complete') continue
+          if (tx?.status !== 'complete' && !(entry && tx?.type === 'trade' && tx.status == null)) continue
           transactionCount += 1
           rows.push(
             ...buildTransactionFacts({
               tx,
+              ...(entry?.seasonOwners ? { historicalOwners: { byRoster: entry.seasonOwners, currentSlot } } : {}),
               internalLeagueId: league.id,
               sport,
               season: seasonLeague.season,
@@ -407,6 +489,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
     }
 
     if (rows.length === 0) {
+      if (missing.length) throw new Error(missing.join('; '))
       const allAlreadyComplete =
         seasonsConsidered > 0 && seasonsSkippedAlreadyComplete === seasonsConsidered
       return {
@@ -433,6 +516,8 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
      * rows every time this ran. Same id, converging writes, nothing destroyed.
      */
     const written = await persistMutableTransactionFacts(rows)
+    if (written !== rows.length) missing.push('Some Sleeper transaction facts could not be saved')
+    if (missing.length) throw new Error(missing.join('; '))
 
     return {
       attempted: true,
@@ -441,7 +526,7 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
       seasonsImported: seasons.length,
       importedTransactionCount: transactionCount,
       importedFactCount: written,
-      tradeCount: rows.filter((r) => r.type === 'trade').length,
+      tradeCount: new Set(rows.filter(r => r.type === 'trade').map(r => r.transactionId.split(':')[0])).size,
       waiverCount: rows.filter((r) => r.type === 'waiver').length,
       freeAgentCount: rows.filter((r) => r.type === 'free_agent').length,
       seasonsConsidered,

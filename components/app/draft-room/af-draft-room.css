@@ -42,15 +42,15 @@
  * scope, so dark mode is unchanged.
  */
 .af-draft-dark .af-core.af-dr {
-  --bg: #06070f;
-  --surface: #0d1020;
-  --surface2: #0a0c1a;
+  --bg: #06111e;
+  --surface: #0a1d30;
+  --surface2: #081829;
   --line: rgba(255, 255, 255, 0.07);
   --line2: rgba(255, 255, 255, 0.13);
-  --text: #eef0fa;
+  --text: #f4f9fc;
   --text2: #c3c9e6;
-  --muted: #989fc2;
-  --faint: #7d84a8;
+  --muted: #adc2d8;
+  --faint: #98b0ca;
   --accent: #22d3ee;
   --accent-ink: #04050c;
   --accent-soft: rgba(34, 211, 238, 0.12);

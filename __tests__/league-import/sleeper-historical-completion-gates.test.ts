@@ -196,6 +196,7 @@ describe('Sleeper historical roster/season-state sync — completion gate', () =
     })
     chainMock.mockResolvedValue(threeSeasonChain())
     leagueSeasonFindFirst.mockResolvedValue(null)
+    vi.mocked(getLeagueRosters).mockResolvedValue([{ roster_id: 1, owner_id: 'u1' }] as never)
     // The stored row was written after the season ended — the settled case.
     dynastySeasonFindUnique.mockResolvedValue({ metadata: { status: 'complete' } })
   })
@@ -259,6 +260,17 @@ describe('Sleeper historical roster/season-state sync — completion gate', () =
    * them, and since #995 the matchup sync no longer rewrites a settled season, so nothing would
    * put them back.
    */
+  it('preserves saved rosters on an empty response and continues with the next season', async () => {
+    vi.mocked(getLeagueRosters).mockResolvedValueOnce([])
+    const result = await syncSleeperHistoricalSeasonStateAfterImport({ leagueId: 'league-1', force: true })
+    expect(result.error).toContain('2025')
+    expect(result.seasonsProcessed).toBe(2)
+    expect(rosterSnapshotDeleteMany).toHaveBeenCalledTimes(2)
+    expect(rosterSnapshotDeleteMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ season: 2025 }) }),
+    )
+  })
+
   it('keeps the matchup sync playoff structure when it writes settings', async () => {
     rosterSnapshotFindFirst.mockResolvedValue(null)
     dynastySeasonFindUnique.mockResolvedValue({
@@ -318,13 +330,15 @@ describe('🛑 Sleeper historical draft sync — each pick records who owned the
       { player_id: 'p1', round: 1, pick_no: 1, roster_id: 1, picked_by: 'sl-commish' },
       // An orphaned team that season: the commissioner picked for it.
       { player_id: 'p2', round: 1, pick_no: 2, roster_id: 2, picked_by: 'sl-commish' },
+      { player_id: 'p3', round: 1, pick_no: 3, picked_by: 'sl-commish' },
     ] as never)
 
     const result = await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })
 
     expect(result.refreshed).toBe(true)
     const rows = (draftFactCreateMany.mock.calls[0]![0] as { data: Array<Record<string, unknown>> }).data
-    expect(rows.map((r) => r.playerId)).toEqual(['p1', 'p2'])
+    expect(rows.map((r) => r.playerId)).toEqual(['p1', 'p2', 'p3'])
+    expect(rows[2]!.managerId).toBeUndefined()
     expect(rows[0]!.metadata).toMatchObject({ ownerSleeperId: 'sl-a' })
     expect(rows[1]!.metadata).not.toHaveProperty('ownerSleeperId')
   })
@@ -498,6 +512,8 @@ describe('Sleeper archive failed refresh', () => {
     vi.mocked(getDraftPicks).mockResolvedValueOnce([])
     const empty = await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1', force: true })
     expect(empty.error).toContain('selections unavailable')
+    expect(empty.unavailableSeasons).toEqual([2025])
+    expect(result.unavailableSeasons).toBeUndefined()
     expect(draftFactDeleteMany).not.toHaveBeenCalled()
   })
 })

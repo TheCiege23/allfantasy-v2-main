@@ -69,7 +69,7 @@
 .af-lh-dy-draft-year{padding-top:6px;color:var(--text2);font:700 13px/1 var(--font-jetbrains-mono,'JetBrains Mono',ui-monospace,monospace);font-variant-numeric:tabular-nums}
 .af-lh-dy-chips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .af-lh-dy-chip{display:inline-flex;flex-direction:column;justify-content:center;min-height:28px;padding:4px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--surface2);color:var(--text2);font:800 12px/1.15 var(--font-archivo,'Archivo',system-ui,sans-serif);font-stretch:88%;letter-spacing:.03em;text-transform:uppercase;max-width:100%}
-.af-lh-dy-chip small{color:var(--muted);font:600 11px/1.2 system-ui,sans-serif;letter-spacing:0;text-transform:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
+.af-lh-dy-chip small{color:var(--muted);font:600 11px/1.2 Archivo, system-ui, sans-serif;letter-spacing:0;text-transform:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
 .af-lh-dy-chip[data-round="1"]{border-color:var(--dyn-gold,#D4A24C);background:var(--accent-soft);color:var(--accent)}
 
 /* Roster age: the median on a 21–33 scale; the band runs rising → prime → veteran in colour only. */
@@ -131,7 +131,7 @@ html[data-mode='light'] .af-lh-dy-stats dd[data-tone=aging]{color:#b4441a}
 .af-lh-dy[data-phase=offseason] .af-lh-dy-drafts li{grid-template-columns:74px minmax(0,1fr)}
 .af-lh-dy-drafts li[data-next=true]{margin:0 -8px;padding:8px;border-radius:10px;background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--dyn-gold,#D4A24C)}
 .af-lh-dy-drafts li[data-next=true] .af-lh-dy-draft-year{display:flex;flex-direction:column;gap:3px;color:var(--accent)}
-.af-lh-dy-draft-year small{color:var(--accent);font:800 11px/1.15 system-ui,sans-serif;letter-spacing:0;white-space:normal}
+.af-lh-dy-draft-year small{color:var(--accent);font:800 11px/1.15 Archivo, system-ui, sans-serif;letter-spacing:0;white-space:normal}
 
 @media (max-width:1100px){
   /* Tablet: capital across the top, age and taxi side by side under it. */

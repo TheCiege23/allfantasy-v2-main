@@ -127,6 +127,7 @@ interface ImportPreviewDataQuality {
   signals: string[]
   coverageSummary: Array<{
     key: ImportCoverageKey
+    pendingHistory?: boolean
     label: string
     state: ImportCoverageState
     count?: number | null
@@ -252,6 +253,7 @@ function buildDataQuality(normalized: NormalizedImportResult): ImportPreviewData
     state: value.state,
     count: value.count ?? null,
     note: value.note ?? null,
+    ...(value.pendingHistory ? { pendingHistory: true } : {}),
   }))
   const weightedCoverage = coverageSummary.reduce(
     (total, item) => total + COVERAGE_WEIGHTS[item.key] * getCoverageStateScore(item.state),
@@ -263,7 +265,7 @@ function buildDataQuality(normalized: NormalizedImportResult): ImportPreviewData
   const tier: 'FULL' | 'PARTIAL' | 'MINIMAL' =
     completenessScore >= 80 ? 'FULL' : completenessScore >= 50 ? 'PARTIAL' : 'MINIMAL'
   const signals: string[] = coverageSummary.flatMap((item) => {
-    if (item.state === 'full') {
+    if (item.state === 'full' || item.pendingHistory) {
       return []
     }
 

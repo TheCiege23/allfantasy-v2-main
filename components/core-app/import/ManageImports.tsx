@@ -1,5 +1,6 @@
 'use client'
 
+import { HistoryDetails, HistoryOverview } from './HistoryHealth'
 import { PlatformMark } from './PlatformMark'
 import { importCopy, importTabs, syncMessages } from '@/lib/i18n/importMessages'
 
@@ -56,6 +57,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
   const [platform, setPlatform] = useState('')
   const [sport, setSport] = useState('')
   const [page, setPage] = useState(0)
+  const [repairing, setRepairing] = useState(false)
   const [busy, setBusy] = useState('')
   const [feedback, setFeedback] = useState<{ name: string; result: Result } | null>(null)
   const [connection, setConnection] = useState<Connection>('checking')
@@ -85,11 +87,50 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
     return () => { current = false; clearTimeout(timer); controller.abort() }
   }, [checkEspn, refreshing, connectionChanged, leagues])
 
+  const [repairNotice, setRepairNotice] = useState('')
+  const repairAbort = useRef<AbortController | null>(null)
+  useEffect(() => () => repairAbort.current?.abort(), [])
+
+  async function repair(row: Existing) {
+    if (busy || refreshing || !row.canRepairHistory) return
+    const controller = new AbortController()
+    repairAbort.current = controller
+    const { signal } = controller
+    const base = '/api/leagues/' + encodeURIComponent(row.id)
+    const labels = importCopy(es)
+    const notify = (message: string) => setRepairNotice(row.name + ' · ' + message)
+    setBusy(row.id)
+    setFeedback(null)
+    setRepairing(true)
+    notify(labels.repairingHistory)
+    try {
+      const response = await fetch(base + '/backfill/retry', { method: 'POST', signal })
+      if (!response.ok || !(await response.json()).ok) throw new Error()
+      for (let poll = 0; poll < 24 && !signal.aborted; poll++) {
+        await new Promise(resolve => setTimeout(resolve, 5000))
+        const status = await fetch(base + '/history', { cache: 'no-store', signal })
+        if (!status.ok) throw new Error()
+        const result = (await status.json()).historicalBackfill?.status
+        if (result === 'pending') continue
+        notify(result === 'complete' ? labels.historyDone :
+          result === 'partial' ? labels.historyPartial : result === 'source_unavailable' ? labels.historyUnavailable : labels.historyError)
+        await refresh()
+        return
+      }
+      if (!signal.aborted) notify(labels.historyPending)
+    } catch {
+      if (!signal.aborted) notify(labels.historyError)
+    } finally {
+      if (!signal.aborted) { setBusy(''); setRepairing(false) }
+    }
+  }
+
   async function sync(row: Existing) {
     // An empty "only" array means every league. Only send a single eligible key.
     if (!canSync || !row.syncKey?.trim() || row.paused || busy || refreshing) return
     setBusy(row.id)
     setFeedback(null)
+    setRepairNotice('')
     let result: Result = 'failed'
     try {
       const response = await fetch('/api/core/sync', {
@@ -112,6 +153,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
 
   const rows = leagues ?? []
   const needsAttention = (r: Existing) => hasIssue(r, connection)
+    || r.historyHealth?.status === 'partial' || r.historyHealth?.status === 'failed' || r.historyHealth?.status === 'source_unavailable'
   const scopes: [Scope, string, number][] = [
     ['all', importCopy(es).allLeagues, rows.length],
     ['issues', importCopy(es).filterAttention, rows.filter(needsAttention).length],
@@ -163,6 +205,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
               {importCopy(es).unknownSync}{' '}
               <button type="button" className="af-im-fold-btn" onClick={() => void refresh()}>{importCopy(es).tryAgain}</button>
             </p>}
+            <HistoryOverview rows={rows} es={es} />
             <div className="af-mi-scopes" role="group" aria-label={importCopy(es).syncStatus}>
               {scopes.map(([value, label, count]) => (
                 <button type="button" key={value} aria-pressed={scope === value} onClick={() => { setPage(0); setScope(value) }}>
@@ -188,6 +231,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                 {[...new Set(rows.map(r => r.sport))].filter(Boolean).sort().map(p => <option key={p}>{p}</option>)}
               </select>
             </div>
+            {repairNotice && <p role="status" className="af-mi-feedback">{repairNotice}</p>}
             {feedback && <p role="status" className="af-mi-feedback">{feedback.name} · {messages[feedback.result]}</p>}
             <div ref={list} tabIndex={-1} className="af-mi-table" aria-busy={refreshing}>
               {!filtered.length ? (
@@ -206,7 +250,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                   <ul>
                     {filtered.slice(start, start + pageSize).map(r => {
                       const expired = espnExpired && r.platform === 'espn'
-                      const status = busy === r.id ? 'syncing' : r.paused ? 'paused' : expired ? 'reconnect' : r.freshness?.state ?? 'never_synced'
+                      const status = !repairing && busy === r.id ? 'syncing' : r.paused ? 'paused' : expired ? 'reconnect' : r.freshness?.state ?? 'never_synced'
                       const last = r.freshness?.lastSyncedAt
                       const href = '/core?league=' + encodeURIComponent(r.id)
                       return (
@@ -219,7 +263,14 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                             ? (importCopy(es).unverified)
                             : r.platform === 'espn' && !r.paused && connection === 'checking'
                               ? (importCopy(es).checking) : labels[status]}</span>
-                          <span className="af-mi-date">{last ? <time dateTime={last}>{date.format(new Date(last))}</time> : '—'}</span>
+                          <span className="af-mi-date">{last ? <time dateTime={last}>{date.format(new Date(last))}</time> : '—'}
+                            {r.canRepairHistory && (
+                              <button className="af-mi-repair" type="button" disabled={!!busy || refreshing || status === 'syncing'}
+                                aria-label={importCopy(es).repairHistory + ' · ' + r.name} onClick={() => void repair(r)}>
+                                {importCopy(es).repairHistory}
+                              </button>
+                            )}
+                          </span>
                           <div className="af-mi-actions">
                             {canSync && r.syncKey && !expired && !r.paused && status !== 'not_applicable' && (
                               <button type="button" disabled={!!busy || refreshing || status === 'syncing'}
@@ -229,6 +280,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                             )}
                             <Link href={href} aria-label={(importCopy(es).openPrefix) + r.name}><ChevronRight size={19} aria-hidden /></Link>
                           </div>
+                          {r.historyHealth && <HistoryDetails health={r.historyHealth} es={es} />}
                         </li>
                       )
                     })}

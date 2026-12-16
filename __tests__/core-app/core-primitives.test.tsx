@@ -149,7 +149,7 @@ describe('af-primitives.css', () => {
   const core = readFileSync(join(process.cwd(), 'components/core-app/af-core.css'), 'utf8')
 
   it('sizes every page title from the one token, 30px and 26px at phone width', () => {
-    expect(css).toMatch(/\.af-core \.af-pg-title \{[^}]*font: 800 var\(--af-title-size, 30px\)/)
+    expect(css).toMatch(/\.af-core \.af-pg-title \{[^}]*font: 400 var\(--af-title-size, 30px\)[^}]*var\(--af-display-face/)
     expect(core).toMatch(/--af-title-size: 30px;/)
     expect(core).toMatch(/@media \(max-width: 760px\) \{\s*\.af-core \{ --af-title-size: 26px; \}/)
   })

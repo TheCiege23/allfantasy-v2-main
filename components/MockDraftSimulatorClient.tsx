@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { DraftBoardPreview } from '@/components/app/draft-room/DraftBoardPreview'
+import '@/components/app/draft-room/universal-draft.css'
 import NextLink from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Badge } from '@/components/ui/badge'
@@ -649,6 +651,16 @@ export default function MockDraftSimulatorClient({
     () => (onClockOverall ? draftResults.find((p) => p.overall === onClockOverall) || null : null),
     [draftResults, onClockOverall],
   )
+  const playbackTeams = useMemo(() => {
+    const managers = new Map<string, DraftPick>()
+    for (const pick of draftResults) {
+      if (!managers.has(pick.manager)) managers.set(pick.manager, pick)
+    }
+    return Array.from(managers.values(), (pick, index) => ({
+      id: pick.manager, name: pick.manager, slot: index + 1,
+      avatarUrl: pick.managerAvatar, isUser: pick.isUser,
+    }))
+  }, [draftResults])
   const draftedSoFar = useMemo(
     () => (livePlayback ? draftResults.filter((p) => p.overall <= completedPicks) : draftResults),
     [livePlayback, draftResults, completedPicks],
@@ -1773,6 +1785,25 @@ export default function MockDraftSimulatorClient({
             </div>
           </div>
 
+          <div className="af-draft-view mb-4 min-w-0 overflow-auto rounded-xl bg-[#0a1120]">
+            <DraftBoardPreview
+              room={livePlayback ? {
+                id: currentDraftId ?? 'simulator',
+                manager: currentOnClockPick?.manager,
+                mine: Boolean(currentOnClockPick?.isUser),
+              } : undefined}
+              teams={playbackTeams}
+              teamCount={playbackTeams.length}
+              sport={selectedSport}
+              draftType={draftType}
+              rounds={Math.max(...draftResults.map(p => p.round))}
+              currentOverall={onClockOverall}
+              picks={draftedSoFar.map(p => ({
+                ...p, rosterId: p.manager,
+                slot: playbackTeams.find(t => t.id === p.manager)?.slot ?? p.pick,
+              }))}
+            />
+          </div>
           {livePlayback && (
             <div className="mb-6 rounded-2xl border border-cyan-700/40 bg-cyan-950/20 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1891,7 +1922,11 @@ export default function MockDraftSimulatorClient({
                 </select>
               </label>
             )}
-            {displayedDraftRounds.map(([round, roundPicks]) => {
+            <h3 className="text-lg font-bold text-amber-200">Pick analysis and trades</h3>
+            {displayedDraftRounds.map(([round, allPicks]) => {
+              const roundPicks = allPicks.filter(p => !livePlayback || p.overall <= completedPicks + 1 ||
+                (p.isUser && tradeProposals[p.overall] && !dismissedProposals.has(p.overall)))
+              if (!roundPicks.length) return null
               return (
                 <div key={round}>
                   <div className="text-cyan-400 text-sm font-mono mb-4 pl-4">ROUND {round}</div>

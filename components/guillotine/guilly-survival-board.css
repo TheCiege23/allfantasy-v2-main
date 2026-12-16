@@ -6,7 +6,7 @@
   --gsb-faint: var(--faint, #67738a);
   --gsb-line: var(--line2, rgba(255, 255, 255, 0.1));
   --gsb-card: var(--panel, rgba(255, 255, 255, 0.03));
-  --gsb-accent: var(--accent, #ff8a3d);
+  --gsb-accent: var(--accent, #65e4fa);
   --gsb-bad: var(--bad, #ff5d6c);
   --gsb-warn: var(--warn, #ffc46b);
   --gsb-good: var(--good, #3ee0a1);

@@ -1,6 +1,6 @@
 /* Guilly (NBA guillotine). Layered on components/league/specialty with child selectors. */
 .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-.bebas { font-family: 'Bebas Neue', sans-serif; letter-spacing: .04em; }
+.bebas { font-family: Anton, Impact, Archivo, sans-serif; letter-spacing: .04em; }
 .top { display: flex; align-items: center; gap: 14px; margin: 0 0 18px; }
 .top h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); }
 .top p { margin: 2px 0 0; color: #9aa3b8; font-size: 14px; }
@@ -43,7 +43,7 @@
 
 .neck { display: flex; gap: 14px; align-items: center; }
 .neck img { width: 64px; height: 64px; }
-.neck strong { display: block; font-family: 'Bebas Neue', sans-serif; font-size: 44px; line-height: 1; }
+.neck strong { display: block; font-family: Anton, Impact, Archivo, sans-serif; font-size: 44px; line-height: 1; }
 .meter { position: relative; height: 12px; border-radius: 999px; background: linear-gradient(90deg, #e0402e, #f2c94c 55%, #3aa86a); margin: 14px 0 6px; }
 .meter > i { position: absolute; top: -4px; width: 6px; height: 20px; border-radius: 3px; background: #fff; transform: translateX(-50%); }
 .meterLbl { display: flex; justify-content: space-between; font-size: 11px; color: #9aa3b8; letter-spacing: .1em; }

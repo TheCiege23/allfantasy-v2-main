@@ -93,7 +93,7 @@ function escapeEmailHtml(value: string): string {
 }
 
 /**
- * The 600px email: mood banner with the hero art, kicker, Cinzel headline, one paragraph, one
+ * The 600px email: mood banner with the hero art, kicker, Anton headline, one paragraph, one
  * button and a link to notification settings. Built only from the stored push title/body (already
  * spoiler-safe) plus fixed per-kind art, so the email can never say more than the push.
  */
@@ -107,14 +107,14 @@ export function renderSurvivorNotificationEmail(kind: SurvivorNotificationKind, 
   const e = escapeEmailHtml
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#07080d">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#07080d"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:100%;background:#0b0d14;border:1px solid #1e2333;border-radius:14px;overflow:hidden;font-family:Archivo,Helvetica,Arial,sans-serif;color:#e8eaf2">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:100%;background:#06111e;border:1px solid #1e2333;border-radius:14px;overflow:hidden;font-family:Archivo,Helvetica,Arial,sans-serif;color:#e8eaf2">
 <tr><td style="background:#1a1630 url('${e(bg)}') center/cover no-repeat;height:220px;text-align:center;vertical-align:middle"><img src="${e(hero)}" alt="" width="150" height="150" style="display:inline-block;width:150px;height:150px"/></td></tr>
 <tr><td style="padding:28px 32px 8px">
 <div style="font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#f2c94c">${e(spec.kicker)} · ${e(input.leagueName)}</div>
-<h1 style="margin:10px 0 0;font-family:Cinzel,Georgia,serif;font-size:30px;line-height:1.15;color:#f3ead6">${e(input.title)}</h1>
+<h1 style="margin:10px 0 0;font-family:Anton,Impact,Archivo,sans-serif;font-size:30px;line-height:1.15;color:#f4f9fc">${e(input.title)}</h1>
 <p style="margin:14px 0 0;font-size:16px;line-height:1.5;color:#d6d9e6">${e(input.body)}</p>
 </td></tr>
-<tr><td style="padding:20px 32px 28px"><a href="${e(href)}" style="display:inline-block;padding:14px 26px;border-radius:9px;background:#d9b45a;color:#1d1406;font-weight:700;font-size:15px;text-decoration:none">${e(spec.cta)}</a></td></tr>
+<tr><td style="padding:20px 32px 28px"><a href="${e(href)}" style="display:inline-block;padding:14px 26px;border-radius:9px;background:#65e4fa;color:#06111e;font-weight:700;font-size:15px;text-decoration:none">${e(spec.cta)}</a></td></tr>
 <tr><td style="padding:16px 32px 24px;border-top:1px solid #1e2333;font-size:12px;color:#8d93ad">AllFantasy Survivor · <a href="${e(settings)}" style="color:#a3a9c2">Notification settings</a></td></tr>
 </table></td></tr></table></body></html>`
   return { subject: input.title, html }

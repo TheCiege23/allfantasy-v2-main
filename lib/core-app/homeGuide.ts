@@ -40,6 +40,13 @@ function deadlineMs(issue: CoreIssue): number | null {
  * it is `now` — the same reading `rankDecisions` gives it.
  */
 export function decisionTier(issue: CoreIssue, nowMs: number): DecisionTier {
+  // Keep the shared action order intact when the queue is grouped for display.
+  const priority = issue.priority
+  if (priority?.kind === 'lineup' || priority?.kind === 'draft') return 'now'
+  if (priority?.kind === 'waiver' || priority?.kind === 'trade') {
+    return priority.at && priority.at - nowMs < DAY_MS ? 'now' : 'week'
+  }
+  if (priority?.kind === 'check') return 'week'
   const at = deadlineMs(issue)
   const left = at == null ? null : at - nowMs
   if (issue.severity === 'bad') {
