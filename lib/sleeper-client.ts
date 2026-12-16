@@ -426,11 +426,11 @@ export async function getSleeperDraftDetail(id: string): Promise<unknown> {
   return response.ok ? response.json() : null
 }
 
-export async function getDraftPicks(draftId: string, opts?: SleeperReadOptions): Promise<any[]> {
+export async function getDraftPicks(draftId: string, opts?: SleeperReadOptions & { requireResponse?: boolean }): Promise<any[]> {
   try {
     const response = await sleeperFetch(`${SLEEPER_API_BASE}/draft/${draftId}/picks`);
     if (!response.ok) {
-      if (opts?.strict && response.status !== 404) {
+      if (opts?.strict && (opts.requireResponse || response.status !== 404)) {
         throw new SleeperUnavailableError('draft_picks', new Error(`HTTP ${response.status}`));
       }
       return [];

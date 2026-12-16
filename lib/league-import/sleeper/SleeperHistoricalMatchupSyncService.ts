@@ -374,7 +374,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
   leagueId: string
   maxPreviousSeasons?: number
   archiveWeekly?: boolean
-  loadMoves?: (externalId: string) => Promise<import('@/lib/sleeper-client').SleeperTransaction[]>
+  loadMoves?: (externalId: string) => Promise<import('@/lib/sleeper-client').SleeperTransaction[] | null>
   force?: boolean
 }): Promise<SleeperHistoricalMatchupSyncSummary> {
   const league = await prisma.league.findUnique({
@@ -601,7 +601,17 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
           // Preserve previously imported matchups and the bracket until the feed is complete.
           continue
         }
-        metadata = mergeSeasonMetadata(metadata, { sleeperWeeksV1: stamp })
+        metadata = mergeSeasonMetadata(metadata, {
+          sleeperWeeksV1: stamp,
+          ...(stamp.openingLink ? { sleeperOpeningManagerV1: stamp.openingLink } : {}),
+        })
+        if (stamp.inactive) {
+          // Do not run the delete-and-replace path for an unplayed season.
+          await persistDynastySeason(league.id, seasonState.season, seasonState.externalLeagueId,
+            'sleeper', mergeSeasonMetadata(metadata, { seasonStatusAtSync: 'complete' }))
+          seasonsProcessed++
+          continue
+        }
       }
 
       const matchupRows = buildSeasonMatchupFacts({

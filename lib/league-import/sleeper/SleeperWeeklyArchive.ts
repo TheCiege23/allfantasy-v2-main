@@ -115,12 +115,19 @@ export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[], vacanci
 // WeeklyMatchup is shared by external league ID. Warehouse snapshots belong
 // to one AllFantasy league. Retry only updates our own deterministic snapshot IDs.
 export async function persistWeeklyArchive(leagueId: string, source: SleeperLeague, weeks: Week[], sport: string,
-  evidence?: { rosters: SleeperRoster[]; load: () => Promise<SleeperTransaction[]> }) {
+  evidence?: { rosters: SleeperRoster[]; load: () => Promise<SleeperTransaction[] | null> }) {
   let archive = buildWeeklyArchive(source, weeks)
+  const extra = evidence && ((!archive.games.length && source.status === 'complete') ||
+    (archive.games.length && evidence.rosters.some(t => !t.owner_id)))
+    ? await import('./readSleeperSeasonEvidence').then(m =>
+      m.readSeasonEvidence(leagueId, source, evidence.rosters, weeks, evidence.load))
+      .catch((): import('./SleeperSeasonEvidence').SeasonEvidence => ({}))
+    : undefined
+  if (extra?.inactive) archive.issues = []
   let vacancies: Vacancy[] = []
   if (evidence && archive.issues.some(i => i.startsWith('missing roster '))) {
     const feed = await evidence.load()
-    vacancies = proveVacancies(weeks, evidence.rosters, feed).filter(v =>
+    vacancies = proveVacancies(weeks, evidence.rosters, feed ?? []).filter(v =>
       archive.issues.some(issue => {
         const prefix = 'missing roster ' + v.rosterId + ' in week '
         const week = Number(issue.slice(prefix.length))
@@ -155,7 +162,7 @@ export async function persistWeeklyArchive(leagueId: string, source: SleeperLeag
       "lineup_players"=EXCLUDED."lineup_players", "bench_players"=EXCLUDED."bench_players"
   `)
   if (writes.length) await prisma.$transaction(writes)
-  return { id: externalId, complete: source.status === 'complete' && issues.length === 0,
+  return { ...extra, id: externalId, complete: source.status === 'complete' && issues.length === 0,
     hs: historyDigest(games.map(g => g.week + ':' + g.rosterId + ':' + Math.round(g.pointsFor * 100))),
     hp: historyDigest(snapshots.map(s => s.week + ':' + s.rosterId + ':' + s.players.map(p => p.id).sort().join(','))),
     hl: historyDigest(snapshots.map(s => s.week + ':' + s.rosterId + ':' + s.starters.map(p => p.id).sort().join(','))),

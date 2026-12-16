@@ -31,6 +31,10 @@ export function HistoryDetails({ health: h, es }: { health: SleeperHistoryHealth
       <summary>{copy.heading} · {h.verified ? (copy.verified) : labels[h.status]}</summary>
       {c?.verifiedLineups != null && <p>{copy.lineups} · {c.verifiedLineups}</p>}
       {!!c?.eliminatedSlots && <p>{copy.eliminated} · {c.eliminatedSlots}</p>}
+      {!!c?.inactiveSeasons?.length && <p>{copy.inactive} · {c.inactiveSeasons.join(', ')}</p>}
+      {c?.openingManagers?.map(m => (
+        <p key={m.season}>{m.season} · {copy.opening} {m.rosterId} · {m.matched} {copy.matchingPicks}</p>
+      ))}
       {!!c?.emptyWeeks && <p>{copy.emptyWeeks} · {c.emptyWeeks}</p>}
       {c?.draftOrders?.map(order => (
         <details key={order.draftId} className="mt-2">
@@ -45,7 +49,7 @@ export function HistoryDetails({ health: h, es }: { health: SleeperHistoryHealth
       {c?.verifiedTradeIds != null && <p>{copy.trades} · {c.verifiedTradeIds}</p>}
       {h.unresolvedTrades != null && <p>{copy.unresolved} · {h.unresolvedTrades}</p>}
       {h.draftUnavailable && <p>{copy.picks}{years && ' · ' + years}</p>}
-      {h.status === 'source_unavailable' && <p>{copy.wait}</p>}
+      {(h.status === 'source_unavailable' || h.draftUnavailable) && <p>{copy.wait}</p>}
       {!h.verified && h.status !== 'pending' && h.status !== 'source_unavailable' &&
         <p>{copy.repair}</p>}
       {h.status === 'pending' && <p>{copy.checking}</p>}

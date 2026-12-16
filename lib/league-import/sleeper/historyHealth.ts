@@ -1,4 +1,6 @@
 export type HistoryCoverage = {
+  inactiveSeasons?: number[]
+  openingManagers?: { season: number; rosterId: number; matched: number }[]
   draftOrders?: { season: number; draftId: string; rosters: number[]; accounts: number }[]
   emptyWeeks?: number
   verifiedLineups: number | null
@@ -16,6 +18,12 @@ export function readCoverage(value: unknown): HistoryCoverage | undefined {
   if (!value || typeof value !== 'object') return
   const data = value as Record<string, unknown>
   if (!Array.isArray(data.unavailableDraftSeasons)) return
+  const inactiveSeasons = Array.isArray(data.inactiveSeasons) ? data.inactiveSeasons
+    .filter(y => Number.isInteger(y) && y >= 2000 && y < 3000).map(Number) : []
+  const openingManagers = Array.isArray(data.openingManagers) ? data.openingManagers.flatMap(m =>
+    m && Number.isInteger(m.season) && m.season >= 2000 && m.season < 3000 &&
+      (count(m.rosterId) ?? 0) > 0 && (count(m.matched) ?? 0) >= 3
+      ? [{ season: Number(m.season), rosterId: Number(m.rosterId), matched: Number(m.matched) }] : []) : []
   const orders = Array.isArray(data.draftOrders) ? data.draftOrders.flatMap(order => {
     if (!order || typeof order.draftId !== 'string' || !/^\d+$/.test(order.draftId) ||
         !Number.isInteger(order.season) || !Array.isArray(order.rosters) || !order.rosters.length ||
@@ -24,6 +32,8 @@ export function readCoverage(value: unknown): HistoryCoverage | undefined {
       rosters: order.rosters.map(Number), accounts: count(order.accounts) ?? 0 }]
   }) : []
   return {
+    ...(inactiveSeasons.length ? { inactiveSeasons } : {}),
+    ...(openingManagers.length ? { openingManagers } : {}),
     ...(orders.length ? { draftOrders: orders } : {}),
     ...(count(data.emptyWeeks) ? { emptyWeeks: Number(data.emptyWeeks) } : {}),
     verifiedLineups: count(data.verifiedLineups),

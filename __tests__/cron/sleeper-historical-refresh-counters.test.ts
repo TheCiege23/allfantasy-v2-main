@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const db = vi.hoisted(() => ({
+  $queryRaw: vi.fn(),
   dynastyBackfillStatus: { findMany: vi.fn(), updateMany: vi.fn() },
   league: { findMany: vi.fn() },
 }))
@@ -38,6 +39,7 @@ function request(auth = `Bearer ${SECRET}`) {
 
 beforeEach(() => {
   process.env.CRON_SECRET = SECRET
+  db.$queryRaw.mockReset().mockResolvedValue([])
   telemetry.outcomes.length = 0
   db.dynastyBackfillStatus.findMany.mockReset()
   db.dynastyBackfillStatus.updateMany.mockReset().mockResolvedValue({ count: 1 })
