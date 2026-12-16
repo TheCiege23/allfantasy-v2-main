@@ -13,10 +13,18 @@
  *    gone would rewrite who was eligible to be chopped. ANY of the three chop records counts,
  *    because two chop pipelines write different tables (event log + roster state for the native
  *    engine, `GuillotineElimination` for the season engine).
+ *  - 2026-12-16: refused when the season could not finish from that week, when it would leave Redemption
+ *    before the first chop, or when a multi-week period would strand a special week. A 17-team NFL league
+ *    could be moved to week 10 and end week 18 with 8 teams alive.
  */
 
 import { prisma } from '@/lib/prisma'
 import { getGuillotineConfig, upsertGuillotineConfig } from '@/lib/guillotine/GuillotineLeagueConfig'
+import { calendarFitMessage, guillotineCalendarFit, latestFirstChopWeek, scheduleForFirstChopWeek } from '@/lib/guillotine/calendarFit'
+import { ADVANCED_KEY, readAdvanced, type GuillotineAdvanced } from '@/lib/guillotine/chopSchedule'
+import { isPeriodEndWeek } from '@/lib/guillotine/eliminationPeriods'
+import type { LeagueCalendar } from '@/lib/guillotine/leagueCalendar'
+import { firstRedemptionWeek } from '@/lib/guillotine/redemption'
 import type { GuillotineConfig } from '@/lib/guillotine/types'
 import { resolveGuillySeasonScope, type GuillySeasonScopeDb } from '@/lib/guillotine/guillySeasonScope'
 
@@ -33,13 +41,66 @@ export type FirstChopDeps = {
   db: FirstChopDb
   getConfig: (leagueId: string) => Promise<GuillotineConfig | null>
   upsert: typeof upsertGuillotineConfig
+  /** The league's saved calendar, to check the new week against. Absent or null = no check. */
+  loadCalendar?: (leagueId: string) => Promise<LeagueCalendar | null>
+  /** Save the opening chops at their new week. */
+  saveSchedule?: (leagueId: string, from: GuillotineAdvanced, to: GuillotineAdvanced) => Promise<void>
 }
 
 const defaultDeps = (): FirstChopDeps => ({
   db: prisma as unknown as FirstChopDb,
   getConfig: getGuillotineConfig,
   upsert: upsertGuillotineConfig,
+  loadCalendar: async (leagueId) => (await import('@/lib/guillotine/leagueCalendar')).loadLeagueCalendar(leagueId),
+  saveSchedule: saveMovedSchedule,
 })
+
+/** Written under the league row lock, and only while the stored steps are still the ones that were moved. */
+async function saveMovedSchedule(leagueId: string, from: GuillotineAdvanced, to: GuillotineAdvanced): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
+    const row = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+    const stored = readAdvanced(row?.settings)
+    if (!row || JSON.stringify(stored.steps) !== JSON.stringify(from.steps)) return
+    const settings = { ...((row.settings as Record<string, unknown> | null) ?? {}), [ADVANCED_KEY]: { ...stored, steps: to.steps } }
+    await tx.league.update({ where: { id: leagueId }, data: { settings: settings as object } })
+  })
+}
+
+/**
+ * Can the season run from `week`? The refusal to show, or the chop schedule to save beside it when the opening double
+ * chops have to move with the first chop week (./calendarFit.ts `scheduleForFirstChopWeek`). Pure.
+ */
+export function checkFirstChopWeek(loaded: LeagueCalendar, week: number): { ok: true; schedule: GuillotineAdvanced | null } | { ok: false; error: string } {
+  const { calendar, redemption, wipeout } = loaded
+  if (week === calendar.startWeek) return { ok: true, schedule: null }
+  const deadWeek = Object.keys(calendar.advanced.overrides).map(Number).find((w) => w >= week && !isPeriodEndWeek(w, week, calendar.periodWeeks))
+  if (deadWeek != null) {
+    return { ok: false, error: `Week ${deadWeek} has its own chop count, and from week ${week} a ${calendar.periodWeeks}-week period no longer ends there. Move or clear that special week first.` }
+  }
+  // Wipeout (./wipeout.ts) eliminates nobody: no field to shrink, and nobody to bring back.
+  if (wipeout) return { ok: true, schedule: null }
+  const firstBack = firstRedemptionWeek(week, calendar.periodWeeks)
+  if (redemption.enabled && redemption.week != null && redemption.week < firstBack) {
+    return { ok: false, error: `Redemption is set for week ${redemption.week}, before the first chop would happen. Move Redemption to week ${firstBack} or later, or turn it off, then move the first chop week.` }
+  }
+  const moved = { ...calendar, startWeek: week }
+  const advanced = scheduleForFirstChopWeek(moved, calendar.startWeek)
+  const fit = guillotineCalendarFit({ ...moved, advanced })
+  // An earlier start only adds chops. It is never refused, even in a league that still cannot finish.
+  if (!fit.fits && week > calendar.startWeek) {
+    const latest = latestFirstChopWeek(calendar, calendar.startWeek)
+    const advice = latest != null ? ` The latest first chop week that finishes the season is week ${latest}.` : ''
+    const left = fit.survivorsAtEnd > calendar.threshold
+    return {
+      ok: false,
+      error: left
+        ? `Starting in week ${week} would leave ${fit.survivorsAtEnd} teams alive after week ${calendar.endWeek}.${advice}`
+        : `${calendarFitMessage({ ...moved, advanced }, fit)}${advice}`,
+    }
+  }
+  return { ok: true, schedule: advanced === calendar.advanced ? null : advanced }
+}
 
 export type FirstChopValidation =
   | { ok: true; week: number }
@@ -91,7 +152,7 @@ export async function hasFirstChopHappened(leagueId: string, db: FirstChopDb = d
 }
 
 export type UpdateFirstChopResult =
-  | { ok: true; eliminationStartWeek: number; eliminationEndWeek: number }
+  | { ok: true; eliminationStartWeek: number; eliminationEndWeek: number; /** The chop schedule, when its opening chops moved too. */ advanced?: GuillotineAdvanced }
   | { ok: false; status: 400 | 404 | 409; error: string }
 
 /**
@@ -118,6 +179,12 @@ export async function updateGuillotineFirstChopWeek(
     return { ok: false, status: 409, error: 'The first chop has already happened — the first chop week can no longer change.' }
   }
 
+  const loaded = deps.loadCalendar ? await deps.loadCalendar(leagueId).catch(() => null) : null
+  const check = loaded ? checkFirstChopWeek(loaded, validation.week) : null
+  if (check && !check.ok) return { ok: false, status: 400, error: check.error }
+  // The schedule first: opening chops a few weeks ahead of the season still finish it, and chops behind it do not.
+  if (loaded && check?.schedule) await deps.saveSchedule?.(leagueId, loaded.calendar.advanced, check.schedule)
+
   const row = await deps.db.guillotineLeagueConfig.findUnique({ where: { leagueId }, select: { id: true } })
   const input = row
     ? { eliminationStartWeek: validation.week }
@@ -136,5 +203,10 @@ export async function updateGuillotineFirstChopWeek(
       }
   const saved = await deps.upsert(leagueId, input)
   if (!saved) return { ok: false, status: 404, error: 'League not found' }
-  return { ok: true, eliminationStartWeek: saved.eliminationStartWeek, eliminationEndWeek: saved.eliminationEndWeek ?? endWeek }
+  return {
+    ok: true,
+    eliminationStartWeek: saved.eliminationStartWeek,
+    eliminationEndWeek: saved.eliminationEndWeek ?? endWeek,
+    ...(check?.schedule ? { advanced: check.schedule } : {}),
+  }
 }

@@ -8,6 +8,7 @@
  * last team standing wins). NFL = 17 teams, NCAAF = 13 teams.
  */
 import type { LeagueSport } from '@prisma/client'
+import { DRAFT_TYPES_BY_LEAGUE_FORMAT } from '@/lib/draft-types/draftTypeRegistry'
 import {
   DEFAULT_TIEBREAKER_ORDER,
   DEFAULT_STAT_CORRECTION_HOURS,
@@ -19,9 +20,10 @@ import type { TiebreakStep } from '@/lib/guillotine/types'
 
 type GuillotineEligibleSport = 'NFL' | 'NCAAF'
 
-export const GUILLOTINE_DRAFT_TYPE_IDS = ['snake', 'linear', 'auction'] as const
+type GuillotineDraftType = 'snake' | 'auction'
 
-type GuillotineDraftType = (typeof GUILLOTINE_DRAFT_TYPE_IDS)[number]
+/** The registry's list, not a copy: a copy here still offered linear after Guilly dropped it (2026-12-02). */
+export const GUILLOTINE_DRAFT_TYPE_IDS = DRAFT_TYPES_BY_LEAGUE_FORMAT.guillotine as readonly GuillotineDraftType[]
 
 type EngineDraftType = 'snake' | 'linear' | 'auction'
 

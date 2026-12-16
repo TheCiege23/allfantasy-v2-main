@@ -164,6 +164,52 @@ describe('🛑 an auction never runs on Auto', () => {
   })
 })
 
+/**
+ * A type the league's format does not have used to be dropped in silence: the save answered 200, wrote the rest
+ * of the form (pick order included), and the draft kept its old type. `isDraftTypeAllowedOnSettingsTab` is real here.
+ */
+describe('a draft type the league cannot have', () => {
+  const league = (leagueType: string, leagueVariant: string | null = null) =>
+    m.prisma.league.findUnique.mockResolvedValue({ leagueType, leagueVariant, timezone: 'America/New_York', leagueSize: 12, settings: {} })
+  const writtenConfig = () => m.updateVariant.mock.calls[0]?.[1]?.config
+
+  it.each([
+    ['Guilly', 'guillotine', 'guillotine'],
+    ['Survivor Guilly (a redraft shell)', 'redraft', 'survivor_guillotine'],
+  ])('🛑 %s: changing to linear is refused and nothing is saved', async (_label, type, leagueVariant) => {
+    league(type, leagueVariant)
+    given('snake', 'live')
+    const res = await patch({ draft_type: 'linear', snake_or_linear: 'linear', pick_order_rules: 'linear', timer_seconds: 120 })
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.code).toBe('DRAFT_TYPE_NOT_ALLOWED')
+    expect(body.error).toBe('Draft type "linear" is not available in this league.')
+    expect(body.allowed).toEqual(expect.arrayContaining(['snake', 'auction']))
+    expect(body.allowed).not.toContain('linear')
+    expect(wroteNothing()).toBe(true)
+  })
+
+  // The Draft tab sends its whole form with every save, the draft's own type included.
+  it.each([
+    ['a Guilly league already on linear', 'guillotine', 'linear'],
+    ['a devy league, whose stored type reads back as plain snake', 'devy', 'snake'],
+    ['a C2C league', 'c2c', 'snake'],
+  ])('%s still saves the rest of the form', async (_label, type, stored) => {
+    league(type)
+    given(stored, 'live')
+    expect((await patch({ draft_type: stored, snake_or_linear: stored, timer_seconds: 120 })).status).toBe(200)
+    expect(writtenConfig()).toMatchObject({ timer_seconds: 120 })
+    expect(writtenConfig()).not.toHaveProperty('draft_type')
+  })
+
+  it('[control] a type the league has is saved', async () => {
+    league('guillotine', 'guillotine')
+    given('snake', 'live')
+    expect((await patch({ draft_type: 'auction' })).status).toBe(200)
+    expect(writtenConfig()).toMatchObject({ draft_type: 'auction' })
+  })
+})
+
 describe('once the draft starts', () => {
   it.each(['in_progress', 'paused', 'completed'])('a %s draft keeps its mode', async (status) => {
     given('snake', 'live', status)

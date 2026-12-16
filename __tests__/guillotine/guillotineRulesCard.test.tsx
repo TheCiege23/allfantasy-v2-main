@@ -92,11 +92,11 @@ describe('Guilly Rules & Settings, in words', () => {
 
   it('the waiver card words the release timing the way the settings editor does', async () => {
     await rulesCard(CONFIG)
-    expect(screen.getByTestId('guillotine-release-timing').textContent).toBe('Chopped players are released: At the next waiver run')
+    expect(screen.getByTestId('guillotine-release-timing').textContent).toBe('Chopped players can be picked up: At the next waiver run')
     cleanup()
     vi.unstubAllGlobals()
     await rulesCard({ ...CONFIG, rosterReleaseTiming: 'immediate' })
-    expect(screen.getByTestId('guillotine-release-timing').textContent).toBe('Chopped players are released: Right after the chop')
+    expect(screen.getByTestId('guillotine-release-timing').textContent).toBe('Chopped players can be picked up: Right after the chop')
   })
 })
 

@@ -1,5 +1,6 @@
 import { readAllowMultiTeamManagers } from '@/lib/league/multiTeamManagers'
 import { NextRequest, NextResponse } from 'next/server'
+import type { Prisma } from '@prisma/client'
 import { getServerSession } from 'next-auth'
 import { z } from 'zod'
 
@@ -18,6 +19,37 @@ const claimSchema = z.object({
   token: z.string().min(1),
   teamExternalId: z.string().min(1),
 })
+
+class InviteUsedUpError extends Error {}
+
+/**
+ * Takes one use of the invite inside the claim's transaction; throws, undoing the whole claim, when none is left.
+ *
+ * 🛑 THE LIMIT WAS CHECKED ON A ROW READ BEFORE THE TRANSACTION, so two people claiming the last use at once both
+ * passed. The limit is in the `where`: the second claim waits for the first, then is judged on the count it left.
+ * `isActive` is only ever turned off here. Writing it from the old read could switch a revoked invite back on.
+ */
+async function takeInviteUse(tx: Prisma.TransactionClient, invite: { id: string; maxUses: number }) {
+  const taken = await tx.leagueInvite.updateMany({
+    where: { id: invite.id, isActive: true, useCount: { lt: invite.maxUses } },
+    data: { useCount: { increment: 1 } },
+  })
+  if (taken.count !== 1) throw new InviteUsedUpError()
+  await tx.leagueInvite.updateMany({
+    where: { id: invite.id, useCount: { gte: invite.maxUses } },
+    data: { isActive: false },
+  })
+}
+
+/** The claim's transaction; null when the invite ran out while it was being claimed. */
+async function claimInTransaction<T>(run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T | null> {
+  try {
+    return await prisma.$transaction(run)
+  } catch (err) {
+    if (err instanceof InviteUsedUpError) return null
+    throw err
+  }
+}
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions)
@@ -141,7 +173,7 @@ export async function POST(req: NextRequest) {
       { status: gate.code === 'LEAGUE_NOT_FOUND' ? 404 : 402 },
     )
 
-  const nextUseCount = invite.useCount + 1
+  const refuseUsedUp = () => NextResponse.json({ error: 'Invite expired' }, { status: 410 })
 
   /**
    * A team in a league created on AllFantasy is keyed by its roster id (`LeagueTeam.externalId`),
@@ -150,7 +182,7 @@ export async function POST(req: NextRequest) {
    * could see the draft and never pick. The seat writer takes every table together.
    */
   if (isNativePlatform(invite.league.platform)) {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await claimInTransaction(async (tx) => {
       // Inside the seat transaction, as the join route checks it.
       const paid = await assertPaidJoinAllowed({ leagueId: invite.leagueId, userId, tx })
       if (!paid.ok) return { ok: false as const, code: paid.code, message: paid.message, payment: true as const }
@@ -166,10 +198,7 @@ export async function POST(req: NextRequest) {
           isConfirmed: true,
         },
       })
-      await tx.leagueInvite.update({
-        where: { id: invite.id },
-        data: { useCount: { increment: 1 }, isActive: nextUseCount < invite.maxUses },
-      })
+      await takeInviteUse(tx, invite)
       const draft = await tx.draftSession.findFirst({
         where: { leagueId: invite.leagueId },
         orderBy: CURRENT_DRAFT_SESSION_ORDER,
@@ -177,6 +206,7 @@ export async function POST(req: NextRequest) {
       })
       return { ...seat, preDraft: !draftHasStarted(draft?.status) }
     })
+    if (!result) return refuseUsedUp()
     if (!result.ok) {
       if ('payment' in result) return refusePayment(result)
       const status = result.code === 'ROSTER_NOT_FOUND' ? 404 : 409
@@ -203,33 +233,31 @@ export async function POST(req: NextRequest) {
     return sourceTeamId === teamExternalId
   })
 
-  await prisma.$transaction([
-    prisma.leagueTeam.update({
+  const claimed = await claimInTransaction(async (tx) => {
+    await tx.leagueTeam.update({
       where: { id: team.id },
       data: {
         claimedByUserId: userId,
         isOrphan: false,
       },
-    }),
-    ...(rosterToClaim
-      ? [
-          prisma.roster.update({
-            where: { id: rosterToClaim.id },
-            data: {
-              platformUserId: userId,
-              playerData: {
-                ...((rosterToClaim.playerData as Record<string, unknown> | null) ?? {}),
-                import: {
-                  ...((((rosterToClaim.playerData as Record<string, unknown> | null)?.import as Record<string, unknown> | null) ?? {})),
-                  afUserId: userId,
-                  claimedAt: new Date().toISOString(),
-                },
-              },
+    })
+    if (rosterToClaim) {
+      await tx.roster.update({
+        where: { id: rosterToClaim.id },
+        data: {
+          platformUserId: userId,
+          playerData: {
+            ...((rosterToClaim.playerData as Record<string, unknown> | null) ?? {}),
+            import: {
+              ...((((rosterToClaim.playerData as Record<string, unknown> | null)?.import as Record<string, unknown> | null) ?? {})),
+              afUserId: userId,
+              claimedAt: new Date().toISOString(),
             },
-          }),
-        ]
-      : []),
-    prisma.leagueManagerClaim.create({
+          },
+        },
+      })
+    }
+    await tx.leagueManagerClaim.create({
       data: {
         leagueId: invite.leagueId,
         afUserId: userId,
@@ -237,20 +265,16 @@ export async function POST(req: NextRequest) {
         platformUserId: team.platformUserId,
         isConfirmed: true,
       },
-    }),
-    prisma.redraftLeagueMember.upsert({
+    })
+    await tx.redraftLeagueMember.upsert({
       where: { leagueId_userId: { leagueId: invite.leagueId, userId } },
       create: { leagueId: invite.leagueId, userId, role: 'MEMBER' },
       update: {},
-    }),
-    prisma.leagueInvite.update({
-      where: { id: invite.id },
-      data: {
-        useCount: { increment: 1 },
-        isActive: nextUseCount < invite.maxUses,
-      },
-    }),
-  ])
+    })
+    await takeInviteUse(tx, invite)
+    return true
+  })
+  if (!claimed) return refuseUsedUp()
   if (rosterToClaim) await linkDuesToRoster({ leagueId: invite.leagueId, userId, rosterId: rosterToClaim.id })
   notifyCommissionerOfInviteRankGap(invite.leagueId, userId)
 

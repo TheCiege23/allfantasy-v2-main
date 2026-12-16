@@ -37,10 +37,15 @@ export function nextLeagueWaiverRunAt(now: Date, schedule: NextRunInput, league:
  * a weekly league's run moved the clock a week on and the bids on a chopped roster waited that week.
  * Pure. No `notAfter` — every league with no hold in force — returns the schedule untouched, and so does
  * a league with no scheduled run at all (it has no clock to bring forward).
+ *
+ * 2026-12-16: a run scheduled EARLIER ON THE SAME UTC DAY moves to the end of the hold. The cron runs a league once
+ * per UTC day, so that run would find every bid held, spend the day, and leave the bids to the next day: a Guilly
+ * league on daily waivers (every Wipeout league) settled its NFL bids on Friday, after the Thursday game.
  */
 export function capNextRunAt(scheduled: Date | null, notAfter: Date | null | undefined): Date | null {
   if (!scheduled || !notAfter) return scheduled
-  return notAfter.getTime() < scheduled.getTime() ? notAfter : scheduled
+  const sameUtcDay = scheduled.toISOString().slice(0, 10) === notAfter.toISOString().slice(0, 10)
+  return sameUtcDay || notAfter.getTime() < scheduled.getTime() ? notAfter : scheduled
 }
 
 /**

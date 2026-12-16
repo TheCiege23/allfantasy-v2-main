@@ -55,9 +55,14 @@ export async function ensureGuillotineSeason(input: {
 
   const existing = await prisma.guillotineSeason.findFirst({
     where: { redraftSeasonId: redraftSeason.id },
-    select: { id: true },
+    select: { id: true, currentScoringPeriod: true, totalTeamsStarted: true },
   })
-  if (existing) return { ok: true, created: false, seasonId: existing.id }
+  if (existing) {
+    if (existing.currentScoringPeriod === 0) {
+      await refreshTeamCountsBeforeFirstPeriod(existing.id, redraftSeason.id, existing.totalTeamsStarted)
+    }
+    return { ok: true, created: false, seasonId: existing.id }
+  }
 
   const rosters = await prisma.redraftRoster.count({ where: { seasonId: redraftSeason.id } })
   // A guillotine season is defined by how many teams it starts with — that is
@@ -93,6 +98,26 @@ export async function ensureGuillotineSeason(input: {
   // Outside the try: a failure here is not a lost create race, and must not be read as one.
   await clearPriorSeasonChops(input.leagueId, created.id, created.createdAt)
   return { ok: true, created: true, seasonId: created.id }
+}
+
+/**
+ * The starting team counts follow the season's rosters until the first period is recorded.
+ *
+ * 🛑 THEY WERE WRITTEN ONCE, WHEN THE ROW WAS CREATED. The season's rosters are written one team at a
+ * time, so a row created while the draft was still being written (a score-sync tick, the commissioner's
+ * button) or before a team's failed roster write was retried kept the smaller number for good.
+ * `recordChopAudit` counts down from it, so the final stage opened that many teams early.
+ *
+ * Period 0 is in the `where` as well as checked by the caller: the first chop's audit sets the period
+ * and subtracts from the count in one update, so a late refresh can never undo that subtraction.
+ */
+async function refreshTeamCountsBeforeFirstPeriod(seasonId: string, redraftSeasonId: string, counted: number): Promise<void> {
+  const rosters = await prisma.redraftRoster.count({ where: { seasonId: redraftSeasonId } })
+  if (rosters === 0 || rosters === counted) return
+  await prisma.guillotineSeason.updateMany({
+    where: { id: seasonId, currentScoringPeriod: 0 },
+    data: { totalTeamsStarted: rosters, currentTeamsActive: rosters },
+  })
 }
 
 /**

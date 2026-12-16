@@ -27,7 +27,9 @@
 .kv > dd { margin: 0; font-family: 'JetBrains Mono', monospace; text-align: right; }
 .warn { display: inline-block; font-size: 12px; color: #f2c94c; border: 1px dashed rgba(242,201,76,.6); border-radius: 8px; padding: 4px 8px; }
 .create { width: 100%; min-height: 48px; border-radius: 12px; border: 0; background: #ff3b2f; color: #fff; font-weight: 800; font-size: 16px; cursor: pointer; margin-top: 14px; }
+a.create { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .create:disabled { opacity: .5; cursor: not-allowed; }
+.link { color: #f2c94c; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .errs { margin: 10px 0 0; padding-left: 18px; color: #ff9a8a; font-size: 13px; }
 
 /* Blade line */

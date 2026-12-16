@@ -11,18 +11,28 @@
  *
  * The draft's week comes from `guillotineFantasyWeekAt`, the calendar the seat math and the stat
  * sync use (0 = before week 1), at the moment the league's draft completed.
+ *
+ * 2026-12-16: A LEAGUE WITH NO FINISHED DRAFT ON RECORD FELL BACK TO WEEK 1, which is the same run of chops on weeks
+ * nobody played. Its season row is the next best answer: no team held a player in this season before that season
+ * existed, so the season's own creation stands in for the draft.
  */
 import { prisma } from '@/lib/prisma'
 import { guillotineFantasyWeekAt } from './lateStartSeats'
 
-/** Null when it cannot tell (no completed draft, an unknown calendar): the configured week stands. */
-export async function firstChopWeekAfterDraft(input: { leagueId: string; sport: string; season: number }): Promise<number | null> {
+/**
+ * Null when there is no date to place or the sport's calendar is unknown: the configured week stands. A read that
+ * fails THROWS, and the driver then waits for the next run rather than chop a week it could not check.
+ */
+export async function firstChopWeekAfterDraft(input: { leagueId: string; sport: string; season: number; redraftSeasonId?: string }): Promise<number | null> {
   const draft = await prisma.draftSession.findFirst({
     where: { leagueId: input.leagueId, status: 'completed', completedAt: { not: null } },
     orderBy: { completedAt: 'desc' },
     select: { completedAt: true },
   })
-  if (!draft?.completedAt) return null
-  const week = await guillotineFantasyWeekAt(input.sport, input.season, draft.completedAt)
+  const began =
+    draft?.completedAt ??
+    (input.redraftSeasonId ? (await prisma.redraftSeason.findUnique({ where: { id: input.redraftSeasonId }, select: { createdAt: true } }))?.createdAt : null)
+  if (!began) return null
+  const week = await guillotineFantasyWeekAt(input.sport, input.season, began)
   return week == null ? null : week + 1
 }

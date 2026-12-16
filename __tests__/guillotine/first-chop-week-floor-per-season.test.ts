@@ -146,6 +146,58 @@ describe('season one: a league set to chop from week 1 that drafted in week 6', 
   })
 })
 
+describe('a large league’s opening double chops move with the floor (2026-12-16)', () => {
+  // 20 teams in weeks 1-17: creation plans double chops for weeks 1 to 3.
+  const CALENDAR = { teamCount: 20, endWeek: 17, baseChops: 1, threshold: 1, finalPeriods: 0, periodWeeks: 1 }
+  const PLANNED = { steps: [{ fromWeek: 1, chops: 2 }, { fromWeek: 4, chops: 1 }], overrides: {}, immunity: 'off' as const, faab: { mode: 'unchanged' as const, amount: 0 } }
+  const LONGER = { ...PLANNED, steps: [{ fromWeek: 1, chops: 2 }, { fromWeek: 8, chops: 1 }] }
+  const raise = (to: number, calendar: typeof CALENDAR | null = CALENDAR) =>
+    raiseFirstChopWeekToDraftFloor({ leagueId: 'L1', redraftSeasonId: 's1', season: 2026, from: state.startWeek!, to, calendar })
+  const stepsNow = () => (state.settings!.guillotine_advanced as typeof PLANNED).steps
+
+  it('🛑 a league that drafted in week 3 chops two a week from week 4, not from the weeks behind it', async () => {
+    state.settings = { keep: 'me', guillotine_advanced: PLANNED }
+    await raise(4)
+    expect(state.startWeek).toBe(4)
+    expect(stepsNow()).toEqual([{ fromWeek: 4, chops: 2 }, { fromWeek: 7, chops: 1 }])
+    expect(state.settings).toMatchObject({ keep: 'me' })
+    // A later floor the same season moves them again, and still remembers where they began.
+    await raise(6)
+    expect(stepsNow()[0]).toEqual({ fromWeek: 6, chops: 2 })
+    expect(readFirstChopFloor(state.settings)?.opening?.from).toEqual(PLANNED.steps)
+  })
+
+  it('the next season gets the week AND its opening chops back', async () => {
+    state.settings = { keep: 'me', guillotine_advanced: PLANNED }
+    await raise(4)
+    state.seasons = [S1, S2]
+    expect(await restoreConfiguredFirstChopWeek({ leagueId: 'L1', redraftSeasonId: 's2', season: 2027, settings: state.settings })).toBe(1)
+    expect(state.startWeek).toBe(1)
+    expect(state.settings).toEqual({ keep: 'me', guillotine_advanced: PLANNED })
+  })
+
+  it('a schedule the commissioner changed since is theirs, and is not put back', async () => {
+    state.settings = { keep: 'me', guillotine_advanced: PLANNED }
+    await raise(4)
+    const own = { ...PLANNED, steps: [{ fromWeek: 5, chops: 3 }] }
+    state.settings = { ...state.settings, guillotine_advanced: own }
+    state.seasons = [S1, S2]
+    await restoreConfiguredFirstChopWeek({ leagueId: 'L1', redraftSeasonId: 's2', season: 2027, settings: state.settings })
+    expect(stepsNow()).toEqual(own.steps)
+  })
+
+  it('[control] a schedule that still finishes, and a league whose calendar is unknown, keep their weeks', async () => {
+    // Enough doubles left after week 3 to finish anyway.
+    state.settings = { guillotine_advanced: { ...LONGER, steps: [{ fromWeek: 1, chops: 2 }] } }
+    await raise(4)
+    expect(stepsNow()).toEqual([{ fromWeek: 1, chops: 2 }])
+    state.startWeek = 1
+    state.settings = { guillotine_advanced: PLANNED }
+    await raise(4, null)
+    expect(stepsNow()).toEqual(PLANNED.steps)
+  })
+})
+
 describe('season two', () => {
   beforeEach(async () => {
     await beforeFirstChop(S1, 7)

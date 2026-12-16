@@ -123,7 +123,7 @@ describe('one page, grouped by question', () => {
 
 describe('one Save sends only what changed, to the writer that owns it', () => {
   it('🛑 a change to each part goes out as three requests, in order: first chop week, rules, chop schedule', async () => {
-    const { patches, onSaved } = mount(view())
+    const { patches, onSaved } = mount(view({ startWeek: 5 }))
     await ready()
     set('lsh-first-chop-input', 3)
     set('guillotine-rules-endgame', 'final_four')
@@ -180,7 +180,7 @@ describe('one Save sends only what changed, to the writer that owns it', () => {
   })
 
   it('🛑 when one part is refused it stops, and says what was saved and what was not', async () => {
-    const { patches, onSaved } = mount(view(), (body) => ('rules' in body ? { status: 400, body: { error: 'With 12 teams this chop schedule still has 5 alive after week 8.' } } : null))
+    const { patches, onSaved } = mount(view({ startWeek: 3 }), (body) => ('rules' in body ? { status: 400, body: { error: 'With 12 teams this chop schedule still has 5 alive after week 8.' } } : null))
     await ready()
     set('lsh-first-chop-input', 2)
     set('guillotine-rules-end-week', 8)
@@ -202,6 +202,116 @@ describe('one Save sends only what changed, to the writer that owns it', () => {
     set('guillotine-rules-list-order', 'chop_bottom')
     fireEvent.click(save())
     expect((await screen.findByTestId('guillotine-rules-error')).textContent).toBe('These rules are part of AF Commissioner.')
+  })
+})
+
+describe('a later first chop week is checked after what makes it possible (2026-12-16)', () => {
+  const LATE = { status: 400, body: { error: 'Starting in week 6 would leave 5 teams alive after week 18. The latest first chop week that finishes the season is week 2.' } }
+
+  it('🛑 the rules go first: two chops a week is what lets an 18-team league start in week 6', async () => {
+    let chops = 1
+    const { patches } = mount(view({ teamCount: 18 }), (body) => {
+      if ('rules' in body) chops = (body.rules as { teamsPerChop: number }).teamsPerChop
+      return 'eliminationStartWeek' in body && chops < 2 ? LATE : null
+    })
+    await ready()
+    set('lsh-first-chop-input', 6)
+    set('guillotine-rules-teams-per-chop', 2)
+    expect(screen.getByTestId('guillotine-season-preview').getAttribute('data-fits')).toBe('true')
+    fireEvent.click(save())
+    await screen.findByTestId('guillotine-rules-saved')
+    expect(patches()).toEqual([{ rules: { teamsPerChop: 2 } }, { eliminationStartWeek: 6 }])
+  })
+
+  it('refused before the schedule that fixes it is saved, it is sent once more after it', async () => {
+    let doubled = false
+    const { patches } = mount(view({ teamCount: 18 }), (body) => {
+      if ('advanced' in body) doubled = true
+      return 'eliminationStartWeek' in body && !doubled ? LATE : null
+    })
+    await ready()
+    set('lsh-first-chop-input', 6)
+    set('guillotine-pattern-kind', 'every_week')
+    set('guillotine-pattern-from', 6)
+    set('guillotine-pattern-to', 11)
+    set('guillotine-pattern-chops', 2)
+    fireEvent.click(screen.getByTestId('guillotine-pattern-apply'))
+    fireEvent.click(save())
+    await screen.findByTestId('guillotine-rules-saved')
+    expect(patches().map((p) => Object.keys(p)[0])).toEqual(['eliminationStartWeek', 'advanced', 'eliminationStartWeek'])
+  })
+
+  it('[control] a start nothing can save says the server’s words, once, and nothing was saved', async () => {
+    const { patches } = mount(view({ teamCount: 18 }), () => LATE)
+    await ready()
+    set('lsh-first-chop-input', 6)
+    fireEvent.click(save())
+    expect((await screen.findByTestId('guillotine-rules-error')).textContent).toBe(LATE.body.error)
+    expect(patches()).toHaveLength(1)
+  })
+
+  it('🛑 a large league’s opening double chops move on screen with the first chop week, and the saved schedule is shown', async () => {
+    const opening: GuillotineAdvanced = { ...DEFAULT_ADVANCED, steps: [{ fromWeek: 1, chops: 2 }, { fromWeek: 5, chops: 1 }] }
+    const moved: GuillotineAdvanced = { ...DEFAULT_ADVANCED, steps: [{ fromWeek: 2, chops: 2 }, { fromWeek: 6, chops: 1 }] }
+    // 22 teams, weeks 2 to 18: four doubles and thirteen singles is exactly enough.
+    const { patches } = mount(view({ teamCount: 22, advanced: opening }), (body) =>
+      'eliminationStartWeek' in body ? { body: { ok: true, config: { eliminationStartWeek: 2, eliminationEndWeek: 18 }, advanced: moved } } : null)
+    await ready()
+    set('lsh-first-chop-input', 2)
+    expect(screen.getByTestId('guillotine-season-preview').getAttribute('data-fits')).toBe('true')
+    expect(screen.getByTestId('guillotine-preview-week-5').textContent).toContain('−2')
+    fireEvent.click(save())
+    await screen.findByTestId('guillotine-rules-saved')
+    // The server moved them with the week; the page has nothing left to send.
+    expect(patches()).toEqual([{ eliminationStartWeek: 2 }])
+    expect(save().disabled).toBe(true)
+  })
+})
+
+describe('Redemption on the season preview', () => {
+  it('🛑 shows the teams coming back, and says when the season no longer has the chops for them', async () => {
+    const back = { enabled: true, week: 6, lookbackWeeks: 3, returningTeams: 2, pickSeconds: 120 }
+    mount(view({ rules: { ...RULES, redemption: back } }))
+    await ready()
+    expect(screen.getByTestId('guillotine-preview-week-6').textContent).toContain('+2 back')
+    expect(screen.getByTestId('guillotine-preview-result').textContent).toBe('The last team standing is decided in week 13.')
+    cleanup()
+    mount(view({ teamCount: 18, rules: { ...RULES, redemption: back } }))
+    await ready()
+    expect(screen.getByTestId('guillotine-season-preview').getAttribute('data-fits')).toBe('false')
+  })
+})
+
+describe('a Wipeout league sees only the rules that do something (2026-12-16)', () => {
+  const wipeoutView = (over: Record<string, unknown> = {}) => view({ rules: { ...RULES, mode: 'wipeout' }, ...over })
+
+  it('🛑 hides the rules about teams leaving, and keeps the rest', async () => {
+    mount(wipeoutView())
+    await ready()
+    for (const id of ['guillotine-presets', 'guillotine-rules-teams-per-chop', 'guillotine-add-step', 'guillotine-pattern', 'guillotine-season-preview', 'guillotine-rules-redemption', 'guillotine-rules-faab-on-chop', 'guillotine-faab-mode', 'guillotine-immunity', 'guillotine-rules-endgame', 'guillotine-group-ending']) {
+      expect(screen.queryByTestId(id), id).toBeNull()
+    }
+    for (const id of ['lsh-first-chop-input', 'guillotine-rules-end-week', 'guillotine-add-special', 'guillotine-rules-release', 'guillotine-rules-stat-hours', 'guillotine-rules-danger-margin', 'guillotine-rules-list-order', 'guillotine-rules-trades']) {
+      expect(screen.getByTestId(id), id).toBeTruthy()
+    }
+  })
+
+  it('previews the season as it runs: one more team wiped each week, and who wins', async () => {
+    mount(wipeoutView({ teamCount: 6, advanced: { ...DEFAULT_ADVANCED, overrides: { 3: 0 } } }))
+    await ready()
+    const week = (w: number) => screen.getByTestId(`guillotine-wipeout-week-${w}`).textContent
+    expect([week(1), week(2), week(3), week(4), week(9)]).toEqual(['Wk 11wiped', 'Wk 22wiped', 'Wk 3Nonesafe', 'Wk 44wiped', 'Wk 95wiped'])
+    expect(screen.getByTestId('guillotine-wipeout-preview').textContent).toContain('All 6 teams play to week 18. The most points over the season wins.')
+  })
+
+  it('a special week is a week nobody is wiped', async () => {
+    const { patches } = mount(wipeoutView())
+    await ready()
+    fireEvent.click(screen.getByTestId('guillotine-add-special'))
+    fireEvent.click(save())
+    await screen.findByTestId('guillotine-rules-saved')
+    const sent = (patches()[0] as { advanced: GuillotineAdvanced }).advanced.overrides
+    expect(Object.values(sent)).toEqual([0])
   })
 })
 
@@ -308,6 +418,34 @@ describe('what a commissioner cannot change is locked, not hidden', () => {
     fireEvent.click(save())
     await screen.findByTestId('guillotine-rules-saved')
     expect(patches()).toEqual([{ advanced: DEFAULT_ADVANCED }])
+  })
+
+  it('🛑 a large league’s way back is the schedule it was created with, which can finish; one already on it has no button', async () => {
+    const own: GuillotineAdvanced = { ...DEFAULT_ADVANCED, steps: [{ fromWeek: 1, chops: 3 }, { fromWeek: 9, chops: 1 }] }
+    const { patches } = mount(view({ canEditPaid: false, teamCount: 22, advanced: own }))
+    await ready()
+    fireEvent.click(screen.getByTestId('guillotine-schedule-reset'))
+    expect(screen.getByTestId('guillotine-season-preview').getAttribute('data-fits')).toBe('true')
+    fireEvent.click(save())
+    await screen.findByTestId('guillotine-rules-saved')
+    const standard = (patches()[0] as { advanced: GuillotineAdvanced }).advanced
+    expect(standard.steps[0]).toEqual({ fromWeek: 1, chops: 2 })
+    cleanup()
+    mount(view({ canEditPaid: false, teamCount: 22, advanced: standard }))
+    await ready()
+    expect(screen.queryByTestId('guillotine-schedule-reset')).toBeNull()
+  })
+
+  it('🛑 a "few teams left" rule cannot be removed without the plan: the save would be refused', async () => {
+    const few: GuillotineAdvanced = { ...DEFAULT_ADVANCED, remaining: [{ teamsLeft: 5, chops: 1 }] }
+    const remove = () => screen.getAllByRole('button', { name: 'Remove' }) as HTMLButtonElement[]
+    mount(view({ canEditPaid: false, advanced: few }))
+    await ready()
+    expect(remove().map((b) => b.disabled)).toEqual([true])
+    cleanup()
+    mount(view({ advanced: few }))
+    await ready()
+    expect(remove().map((b) => b.disabled)).toEqual([false])
   })
 
   it('[control] with the plan there is no reset button and no upgrade note', async () => {

@@ -11,13 +11,20 @@
  *
  * What is NOT stuck: the week still being played, the stat-correction window (the chop is waiting on purpose), the
  * commissioner's own tiebreak decision (they were already asked), and a lock held by another run (5-minute TTL).
- * Seeing the correction window again clears an un-escalated record, so a stat-feed hiccup at the end of the week
- * does not start a clock that the deliberate correction wait then runs out.
+ * Seeing any of those waits that follow the week's last game clears an un-escalated record, so a stat-feed hiccup at
+ * the end of the week does not start a clock that the deliberate wait then runs out.
+ *
+ * Two that looked normal or said nothing: the season's LAST week, where a game the feed never closes leaves the
+ * driver answering "still being played" for good (`lastWeekOverdue`), and a run that throws (`trackThrownChop`).
  *
  * Never throws: an alert that cannot be recorded must not stop the score sync.
  */
 import { prisma } from '@/lib/prisma'
 import type { DispatchNotificationParams } from '@/lib/notifications/NotificationDispatcher'
+import { DATE_WINDOWED_SPORTS } from '@/lib/redraft/weekGames'
+import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
+import { seasonSportToLeagueSport } from '@/lib/season-week/standardSeasonScope'
+import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 
 /** A chop stuck this long past the first time it was seen stuck is escalated. */
 export const CHOP_STUCK_ESCALATE_MS = 12 * 60 * 60 * 1000
@@ -41,7 +48,7 @@ const NORMAL_WAITS: ReadonlySet<string> = new Set([
   'commissioner_tiebreak',
 ])
 
-type DriverResult = { seasonId: string; outcome: string; week?: number; reason?: string }
+type DriverResult = { seasonId: string; outcome: string; week?: number; reason?: string; seasonLastWeek?: boolean }
 
 /** Pure. Whether this driver result is a finished week's chop that is not happening. */
 export function isStuckChopResult(result: DriverResult): boolean {
@@ -51,9 +58,39 @@ export function isStuckChopResult(result: DriverResult): boolean {
   return false
 }
 
-/** Pure. A waiting result that says the week is not overdue (yet): the deliberate correction wait, or a tiebreak. */
+/**
+ * The waits that say a chop is not overdue yet, so a clock started before them was started early. `week_in_progress`
+ * is left out: it is every ordinary tick of the season, and reading the record on each would cost two queries apiece.
+ */
+const CLEARS_CLOCK: ReadonlySet<string> = new Set(['week_window_open', 'within_grace_period', 'stat_correction_window', 'commissioner_tiebreak'])
+
+/** Pure. A waiting result that says the week is not overdue (yet). */
 function clearsStuckClock(result: DriverResult): boolean {
-  return result.week != null && result.outcome === 'waiting' && (result.reason === 'stat_correction_window' || result.reason === 'commissioner_tiebreak')
+  return result.week != null && result.outcome === 'waiting' && CLEARS_CLOCK.has(String(result.reason ?? ''))
+}
+
+/** Pure. "Still being played", in a week that no later week may ever overtake. */
+function isOpenLastWeek(result: DriverResult): boolean {
+  return result.week != null && result.outcome === 'waiting' && result.reason === 'week_in_progress' && result.seasonLastWeek === true
+}
+
+/**
+ * The season's last week, with its last game long since started (the finalizer's own grace) and, in a daily sport,
+ * its last calendar day over. Any other week stops being "in progress" when the next one starts; after this one nothing
+ * may start, so only the schedule can say it is over. A game moved to a later date moves this with it.
+ */
+async function lastWeekOverdue(season: { sport: string; season: number }, week: number, now: Date): Promise<boolean> {
+  const sport = seasonSportToLeagueSport(season.sport) || 'NFL'
+  let dateWindow: { start: Date; end: Date } | null = null
+  if (DATE_WINDOWED_SPORTS.includes(sport)) {
+    dateWindow = resolveDailySportWeekWindow(sport, season.season, week)
+    const today = easternCalendarDay(now)
+    if (!dateWindow || !today || today < dateWindow.end) return false
+  }
+  const { readWeekSlate, WEEK_FINALIZE_GRACE_MS } = await import('@/lib/redraft/weekFinalizer')
+  const slate = await readWeekSlate(prisma as never, { sport, season: season.season, week, seasonType: 'regular', now, dateWindow })
+  const lastStart = slate.lastStartTime ? Date.parse(slate.lastStartTime) : Number.NaN
+  return Number.isFinite(lastStart) && now.getTime() >= lastStart + WEEK_FINALIZE_GRACE_MS
 }
 
 type StuckRecord = { key: string; seasonId: string; week: number; firstSeenAt: string; reason: string | null; escalatedAt?: string }
@@ -73,18 +110,40 @@ async function defaultDispatch(params: DispatchNotificationParams): Promise<unkn
 
 export type StuckChopOutcome = 'not_stuck' | 'cleared' | 'tracking' | 'escalated' | 'already_escalated' | 'error'
 
-export async function trackStuckChop(
-  result: DriverResult,
-  deps: { now?: Date; dispatch?: Dispatch; commissioners?: (leagueId: string, ownerId: string | null) => Promise<string[]> } = {},
-): Promise<StuckChopOutcome> {
-  const stuck = isStuckChopResult(result)
-  if (!stuck && !clearsStuckClock(result)) return 'not_stuck'
+type TrackDeps = { now?: Date; dispatch?: Dispatch; commissioners?: (leagueId: string, ownerId: string | null) => Promise<string[]> }
+
+/**
+ * 🛑 A RUN THAT THREW WAS COUNTED AND NEVER TRACKED: it has no result, so a driver failing on every tick alerted
+ * nobody. The week it owes is the one waivers are held for (./chopBeforeWaivers.ts, the driver's own week rule). A
+ * throw with no finished week owed a chop (the next week is being played, not a Guilly league, season over) starts no
+ * clock. Never throws.
+ */
+export async function trackThrownChop(seasonId: string, deps: TrackDeps = {}): Promise<StuckChopOutcome> {
+  try {
+    const season = await prisma.redraftSeason.findUnique({ where: { id: seasonId }, select: { leagueId: true } })
+    if (!season) return 'not_stuck'
+    const { guillotineChopPendingForWaivers } = await import('./chopBeforeWaivers')
+    const owed = await guillotineChopPendingForWaivers(season.leagueId)
+    if (!owed.hold) return 'not_stuck'
+    return await trackStuckChop({ seasonId, outcome: 'refused', week: owed.week, reason: 'driver_error' }, deps)
+  } catch (error) {
+    console.warn('[guillotine] a failed chop run could not be tracked; the next run tries again', JSON.stringify({ seasonId, error: error instanceof Error ? error.message : String(error) }))
+    return 'error'
+  }
+}
+
+export async function trackStuckChop(result: DriverResult, deps: TrackDeps = {}): Promise<StuckChopOutcome> {
+  const openLastWeek = isOpenLastWeek(result)
+  if (!openLastWeek && !isStuckChopResult(result) && !clearsStuckClock(result)) return 'not_stuck'
   const now = deps.now ?? new Date()
   const key = `${result.seasonId}:w${result.week}`
   try {
-    const season = await prisma.redraftSeason.findUnique({ where: { id: result.seasonId }, select: { leagueId: true } })
+    const season = await prisma.redraftSeason.findUnique({ where: { id: result.seasonId }, select: { leagueId: true, sport: true, season: true } })
     if (!season) return 'not_stuck'
     const leagueId = season.leagueId
+    const overdue = openLastWeek && (await lastWeekOverdue(season, result.week!, now))
+    const stuck = overdue || isStuckChopResult(result)
+    const reason = overdue ? 'last_week_never_closed' : result.reason ?? result.outcome
     const row = await prisma.guillotineEventLog.findFirst({
       where: { leagueId, eventType: CHOP_STUCK_EVENT, metadata: { path: ['key'], equals: key } },
       orderBy: { createdAt: 'asc' },
@@ -101,7 +160,7 @@ export async function trackStuckChop(
     }
 
     if (!row || !record) {
-      const fresh: StuckRecord = { key, seasonId: result.seasonId, week: result.week!, firstSeenAt: now.toISOString(), reason: result.reason ?? result.outcome }
+      const fresh: StuckRecord = { key, seasonId: result.seasonId, week: result.week!, firstSeenAt: now.toISOString(), reason }
       await prisma.guillotineEventLog.create({ data: { leagueId, eventType: CHOP_STUCK_EVENT, metadata: fresh as unknown as object } })
       return 'tracking'
     }
@@ -112,10 +171,9 @@ export async function trackStuckChop(
     // Claimed BEFORE anything is sent, so a second replica on the same tick finds it escalated.
     await prisma.guillotineEventLog.update({
       where: { id: row.id },
-      data: { metadata: { ...record, escalatedAt: now.toISOString(), lastReason: result.reason ?? result.outcome } as unknown as object },
+      data: { metadata: { ...record, escalatedAt: now.toISOString(), lastReason: reason } as unknown as object },
     })
     const hours = Math.floor(stuckFor / 3_600_000)
-    const reason = result.reason ?? result.outcome
     console.error('[guillotine] chop stuck — commissioner alerted', JSON.stringify({ leagueId, seasonId: result.seasonId, week: result.week, reason, stuckForHours: hours }))
 
     const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, userId: true } })

@@ -5,7 +5,7 @@ import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import type { LeagueSport } from '@prisma/client'
 import { DEFAULT_END_WEEK_BY_SPORT, getGuillotineConfig, upsertGuillotineConfig } from './GuillotineLeagueConfig'
 import { resolveGuillotineEndgame } from './endgameRules'
-import { calendarFitMessage, guillotineCalendarFit } from './calendarFit'
+import { calendarFitMessage, calendarReturning, guillotineCalendarFit } from './calendarFit'
 import { DAILY_WAIVER_DAYS, GUILLOTINE_MODE_KEY, readGuillotineMode } from './wipeout'
 import { readGuillotineAdvanced } from './guillotineAdvancedSettings'
 import { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
@@ -61,7 +61,7 @@ export type GuillotineRulesView = {
   rotoChopCategories: string[]
   /** The viewer can change the AF Commissioner fields — the same check the save enforces. */
   canEditPaid: boolean
-  /** The viewer's plan includes Chimmy recaps (AF Pro or AF Commissioner), so `aiRecapAuto` takes effect. */
+  /** The league owner's plan includes Chimmy recaps (AF Pro or AF Commissioner), so `aiRecapAuto` takes effect. */
   aiRecapAvailable: boolean
   /**
    * The chop schedule, special weeks, immunity and FAAB after a chop (./chopSchedule.ts), as saved. The one Guilly
@@ -90,7 +90,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
 async function loadGuillotineRules(leagueId: string, userId: string): Promise<{ view: GuillotineRulesView; scope: GuillySeasonScope | null } | null> {
   const [config, league, scope] = await Promise.all([
     getGuillotineConfig(leagueId),
-    prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, settings: true, guillotineEndgame: true, status: true, lifecycleState: true } }),
+    prisma.league.findUnique({ where: { id: leagueId }, select: { userId: true, sport: true, settings: true, guillotineEndgame: true, status: true, lifecycleState: true } }),
     resolveGuillySeasonScope(leagueId),
   ])
   if (!config || !league) return null
@@ -99,7 +99,8 @@ async function loadGuillotineRules(leagueId: string, userId: string): Promise<{ 
   const [endgameLocked, canEditPaid, aiRecapAvailable, teamCount] = await Promise.all([
     hasFirstChopHappened(leagueId).catch(() => false),
     leagueHasPaidGuillotineRules(leagueId),
-    hasGuillotineAiRecapPlan(userId).catch(() => false),
+    // The LEAGUE OWNER's plan: the automatic recap is written on it (./weeklyRecap.ts), whoever has this page open.
+    league.userId ? hasGuillotineAiRecapPlan(league.userId).catch(() => false) : Promise.resolve(false),
     // The same count the calendar check below uses. Never fails the page: 0 simply draws no preview.
     Promise.resolve().then(() => prisma.roster.count({ where: { leagueId } })).then((n) => n ?? 0).catch(() => 0),
   ])
@@ -298,8 +299,10 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
   // The calendar must still reach a champion with the patched end week, chops a week and endgame
   // (lib/guillotine/calendarFit.ts). Checked against the league's chop schedule and team count.
   // A Wipeout league eliminates nobody, so there is no field to shrink and nothing for the calendar to fit.
+  // 2026-12-16: a team that comes back through Redemption needs another chop, so switching Redemption on is checked too.
   const wipeoutAfter = (patch.mode ?? current.rules.mode) === 'wipeout'
-  if (!wipeoutAfter && (patch.eliminationEndWeek !== undefined || patch.teamsPerChop !== undefined || patch.endgame !== undefined || patch.periodWeeks !== undefined || patch.mode !== undefined)) {
+  const redemptionMoved = patch.redemption !== undefined && JSON.stringify(patch.redemption) !== JSON.stringify(current.rules.redemption)
+  if (!wipeoutAfter && (redemptionMoved || patch.eliminationEndWeek !== undefined || patch.teamsPerChop !== undefined || patch.endgame !== undefined || patch.periodWeeks !== undefined || patch.mode !== undefined)) {
     const nextEndgame = resolveGuillotineEndgame({ settings: { guillotineEndgame: patch.endgame ?? current.rules.endgame } })
     // The count `readGuillotineRules` took above. It reads 0 when that count failed, and then this asks again, so
     // a count that cannot be made still fails the save rather than skipping the check.
@@ -314,6 +317,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       threshold: nextEndgame.threshold,
       finalPeriods: nextEndgame.cumulativePeriods,
       periodWeeks: patch.periodWeeks ?? current.rules.periodWeeks,
+      returning: calendarReturning(nextRedemption),
     }
     const deadWeek = Object.keys(calendar.advanced.overrides).map(Number).find((w) => !isPeriodEndWeek(w, calendar.startWeek, calendar.periodWeeks))
     if (deadWeek != null) {
@@ -321,7 +325,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
     const fit = teamCount > 0 ? guillotineCalendarFit(calendar) : null
     if (fit && !fit.fits) {
-      return { ok: false, status: 400, error: calendarFitMessage(calendar, fit), field: patch.eliminationEndWeek !== undefined ? 'eliminationEndWeek' : patch.teamsPerChop !== undefined ? 'teamsPerChop' : patch.endgame !== undefined ? 'endgame' : 'periodWeeks' }
+      return { ok: false, status: 400, error: calendarFitMessage(calendar, fit), field: patch.eliminationEndWeek !== undefined ? 'eliminationEndWeek' : patch.teamsPerChop !== undefined ? 'teamsPerChop' : patch.endgame !== undefined ? 'endgame' : redemptionMoved ? 'redemption' : 'periodWeeks' }
     }
   }
 

@@ -23,6 +23,11 @@
  *   - the weekly driver then writes it back to the row and drops the note, before that season's first chop and
  *     before its own draft floor is applied.
  *
+ * 2026-12-16: A LARGE LEAGUE'S OPENING DOUBLE CHOPS MOVE WITH THE FLOOR. Creation plans them for weeks 1, 2, ... by
+ * number, so a league that drafted in week 3 started in week 4 with its extra chops already behind it, and could not
+ * reach a champion. The raise moves that opening run (./calendarFit.ts `scheduleForFirstChopWeek`) and remembers it in
+ * the same note (`opening`), and the next season puts it back.
+ *
  * ⚠ ONLY WHILE THE ROW STILL HOLDS `raisedTo`. A first chop week saved since is a decision; it stands, and saving
  * one drops the note (`forgetFirstChopFloorOnSave`, called by `upsertGuillotineConfig`).
  *
@@ -31,6 +36,10 @@
  */
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { scheduleForFirstChopWeek, type CalendarFitInput } from './calendarFit'
+import { ADVANCED_KEY, normalizeAdvanced, readAdvanced, type GuillotineAdvanced } from './chopSchedule'
+
+type ChopSteps = GuillotineAdvanced['steps']
 
 export const FIRST_CHOP_FLOOR_KEY = 'guillotineFirstChopFloor'
 
@@ -43,6 +52,8 @@ export type FirstChopFloor = {
   redraftSeasonId: string
   /** That season's year. */
   season: number | null
+  /** The opening chops the raise moved: as they were, and as saved. Absent when none moved. */
+  opening?: { from: ChopSteps; to: ChopSteps }
 }
 
 /** A season, as the note is compared with it: its `RedraftSeason` id and year. */
@@ -50,6 +61,11 @@ export type FloorSeason = { id: string; season: number | null }
 
 const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? { ...(v as Record<string, unknown>) } : {})
 const week = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : null)
+
+const steps = (v: unknown): ChopSteps | null => {
+  const n = normalizeAdvanced({ steps: v })
+  return Array.isArray(v) && n.ok ? n.value.steps : null
+}
 
 /** The stored note; null when absent or malformed (a malformed note is never acted on). Pure. */
 export function readFirstChopFloor(settings: unknown): FirstChopFloor | null {
@@ -60,7 +76,16 @@ export function readFirstChopFloor(settings: unknown): FirstChopFloor | null {
   const raisedTo = week(r.raisedTo)
   if (configured == null || raisedTo == null || raisedTo <= configured) return null
   if (typeof r.redraftSeasonId !== 'string' || !r.redraftSeasonId) return null
-  return { week: configured, raisedTo, redraftSeasonId: r.redraftSeasonId, season: typeof r.season === 'number' && Number.isInteger(r.season) ? r.season : null }
+  const moved = asRecord(r.opening)
+  const from = steps(moved.from)
+  const to = steps(moved.to)
+  return {
+    week: configured,
+    raisedTo,
+    redraftSeasonId: r.redraftSeasonId,
+    season: typeof r.season === 'number' && Number.isInteger(r.season) ? r.season : null,
+    ...(from && to ? { opening: { from, to } } : {}),
+  }
 }
 
 /**
@@ -79,8 +104,14 @@ export function nextFirstChopFloor(
 ): FirstChopFloor {
   const prior = readFirstChopFloor(settings)
   // The floor moved again (a later draft finished): the configured week is still the first one it replaced.
-  const configured = prior && prior.raisedTo === input.from ? prior.week : input.from
-  return { week: configured, raisedTo: input.to, redraftSeasonId: input.redraftSeasonId, season: input.season }
+  const again = prior != null && prior.raisedTo === input.from
+  return {
+    week: again ? prior.week : input.from,
+    raisedTo: input.to,
+    redraftSeasonId: input.redraftSeasonId,
+    season: input.season,
+    ...(again && prior.opening ? { opening: prior.opening } : {}),
+  }
 }
 
 /**
@@ -116,6 +147,8 @@ export async function raiseFirstChopWeekToDraftFloor(input: {
   from: number
   /** The week after the draft. */
   to: number
+  /** The rest of the season's calendar, so the opening chops can move with it. Absent (Wipeout, unknown) = they stay. */
+  calendar?: Omit<CalendarFitInput, 'advanced' | 'startWeek'> | null
 }): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${input.leagueId} FOR UPDATE`
@@ -126,7 +159,16 @@ export async function raiseFirstChopWeekToDraftFloor(input: {
     if (!((raised?.count ?? 0) > 0)) return
     const row = await tx.league.findUnique({ where: { id: input.leagueId }, select: { settings: true } })
     const settings = asRecord(row?.settings)
-    settings[FIRST_CHOP_FLOOR_KEY] = nextFirstChopFloor(settings, input)
+    const note = nextFirstChopFloor(settings, input)
+    if (input.calendar) {
+      const saved = readAdvanced(settings)
+      const moved = scheduleForFirstChopWeek({ ...input.calendar, startWeek: input.to, advanced: saved }, input.from)
+      if (moved !== saved) {
+        settings[ADVANCED_KEY] = moved
+        note.opening = { from: note.opening?.from ?? saved.steps, to: moved.steps }
+      }
+    }
+    settings[FIRST_CHOP_FLOOR_KEY] = note
     await tx.league.update({ where: { id: input.leagueId }, data: { settings: settings as Prisma.InputJsonValue } })
   })
 }
@@ -162,6 +204,11 @@ export async function restoreConfiguredFirstChopWeek(input: {
     })
     const settings = asRecord(row?.settings)
     delete settings[FIRST_CHOP_FLOOR_KEY]
+    const saved = readAdvanced(settings)
+    // Only while the schedule is still the one the raise saved; a schedule changed since is a decision, and stands.
+    if (note.opening && (restored?.count ?? 0) > 0 && JSON.stringify(saved.steps) === JSON.stringify(note.opening.to)) {
+      settings[ADVANCED_KEY] = { ...saved, steps: note.opening.from }
+    }
     await tx.league.update({ where: { id: input.leagueId }, data: { settings: settings as Prisma.InputJsonValue } })
     return (restored?.count ?? 0) > 0 ? note.week : null
   })

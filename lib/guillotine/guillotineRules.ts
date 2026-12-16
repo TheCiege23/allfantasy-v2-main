@@ -160,9 +160,13 @@ export function tiebreakLabel(step: string, periodWeeks?: number): string {
   return TIEBREAK_OPTIONS.find((o) => o.value === step)?.label ?? step
 }
 
+/**
+ * When a chopped team's players can be PICKED UP, not when they leave the team: every chop empties the roster at once
+ * (./GuillotineRosterReleaseEngine.ts), and this decides whether the players then sit on waivers.
+ */
 export const RELEASE_OPTIONS: ReadonlyArray<{ value: GuillotineRules['rosterReleaseTiming']; label: string; help: string }> = [
-  { value: 'next_waiver_run', label: 'At the next waiver run', help: 'Everyone bids on the chopped roster at the same time.' },
-  { value: 'immediate', label: 'Right after the chop', help: 'Players hit free agency as soon as the chop is final.' },
+  { value: 'next_waiver_run', label: 'At the next waiver run', help: 'They go on waivers and everyone claims them at the same time. In a first-come league there is no waiver run, so they are free agents at once.' },
+  { value: 'immediate', label: 'Right after the chop', help: 'They are free agents as soon as the chop is final.' },
 ]
 
 export const RULE_LIMITS = {

@@ -86,7 +86,8 @@ export async function loadRuleSnapshot(leagueId: string, row: RulesLeagueRow): P
     snapshot.statCorrectionHours = guillotine.statCorrectionHours
     snapshot.dangerMarginPoints = guillotine.dangerMarginPoints
     // `custom_time` has no editor or sentence; the rules page shows it as the default, and so does this.
-    snapshot.releaseTiming = guillotine.rosterReleaseTiming === 'immediate' ? 'immediate' : 'next_waiver_run'
+    // A first-come league has no waiver run (as lib/guillotine/releaseTiming.ts reads it): its chopped players are free agents at once.
+    snapshot.releaseTiming = guillotine.rosterReleaseTiming === 'immediate' || waivers?.normalizedWaiverType === 'fcfs' ? 'immediate' : 'next_waiver_run'
   }
   return snapshot
 }
