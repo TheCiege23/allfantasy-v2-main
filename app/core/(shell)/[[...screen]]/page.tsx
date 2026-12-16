@@ -1941,7 +1941,7 @@ export default async function AfCorePage({
       }}
     >
       {selectedLeagueId && selectedLeagueRow && activeKey !== 'commissioner' && (
-        <Suspense key={selectedLeagueId} fallback={null}>
+        <Suspense key={`league-actions|${selectedLeagueId}`} fallback={null}>
           <CoreLeagueActions
             leagueId={selectedLeagueId}
             name={selectedLeagueName ?? selectedLeagueRow.name ?? 'League'}
