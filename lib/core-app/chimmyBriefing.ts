@@ -1,14 +1,16 @@
 import { comparePriorities, nextKickoff, type Priority } from './managerPriorities'
+import { openOffers, type OfferCount } from './homeActivity'
+export type { OfferCount } from './homeActivity'
 import type { RecentTrade } from './recentTrades'
 import type { TriageBookRow } from '@/components/core-app/screens/Dash3ATriage'
 import type { HomeTitleOdds } from './homeTitleOdds'
 import { buildSeasonPulse, type PulseLeague } from './homeGuide'
 
-export type OfferCount = { id: string; count: number }
 export type LeagueNames = ReadonlyMap<string, string>
 
 export function tradeLead(names: LeagueNames, offers: OfferCount[], trades: RecentTrade[], now: Date) {
-  const offer = offers.filter((o) => names.has(o.id) && o.count > 0).sort((a, b) => b.count - a.count)[0]
+  const offer = [...openOffers(offers, now.getTime()).values()].filter(o => names.has(o.id))
+    .sort((a, b) => comparePriorities(a.priority, b.priority))[0]
   if (offer) return { id: offer.id, count: offer.count }
   // A completed deal is a price comparison, never an offer addressed to the viewer.
   const recent = trades.filter((t) => {

@@ -6,7 +6,10 @@ import Link from 'next/link'
 import { OptionalInfo } from '../OptionalInfo'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { COMMS_OPEN_EVENT } from '../comms/commsEvents'
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { useHomeActivity } from './useHomeActivity'
+import { BriefContext, activityReason } from './BriefActions'
+import type { ActivityFeed } from '@/lib/core-app/homeActivity'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { homeGlanceMessages } from '@/lib/core-app/messages/homeGlance'
@@ -26,7 +29,9 @@ import '@/components/core-app/home/af-home-glance.css'
  * NFL portfolio read "NHL WK 7" (measured 2026-11-12; see HeadlineCard's note). The top bar carries it.
  */
 export function HomeGlance({
-  glance,
+  glance: base,
+  feed,
+  nowMs,
   leagueCount,
   streakDays,
   briefing,
@@ -35,12 +40,24 @@ export function HomeGlance({
   viewerId?: string | null
   briefing?: ReactNode
   glance: HomeGlanceData
+  feed?: ActivityFeed
+  nowMs?: number
   /** Leagues in scope — zero says "bring in your first league" instead of "every league is set". */
   leagueCount: number
   /** The daily check-in streak, when its section is on and the read succeeded. */
   streakDays: number | null
 }) {
   const m = useMessages(homeGlanceMessages)
+  const [clock, setClock] = useState(nowMs)
+  useEffect(() => {
+    if (!feed) return
+    const tick = () => setClock(Date.now())
+    tick()
+    const timer = window.setInterval(tick, 60_000)
+    return () => window.clearInterval(timer)
+  }, [feed])
+  const now = clock ?? nowMs ?? 0
+  const glance = useHomeActivity(base, feed, now) ?? base
   const { needs, set, needCount, primary, firstReason } = glance
   const kickoff = firstReason?.kickoff == null ? null : new Intl.DateTimeFormat(m.clockLocale, {
     weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
@@ -48,7 +65,9 @@ export function HomeGlance({
   const reason = !firstReason ? null : firstReason.kind === 'lineup'
     ? m.lineupImpact(firstReason.impact) + ' ' + (kickoff ? m.nextGame(kickoff) : m.noGame)
     : firstReason.kind === 'draft' ? m.draftImpact
-    : firstReason.kind === 'waiver' ? m.waiverImpact : m.checkImpact
+    : firstReason.kind === 'check' ? m.checkImpact
+    : activityReason(firstReason, m, firstReason.kind === 'waiver' && needs[0] != null &&
+      [needs[0].league, ...needs[0].islands].some(row => row.href === primary?.href && row.reasons.some(r => r.kind === 'waiver')))
   const rows = [...needs, ...set].flatMap(({ league, islands }) => [league, ...islands])
   const runsLeague = rows.some((row) => row.isCommissioner)
   const scores = rows.map((row) => row.score)
@@ -98,6 +117,7 @@ export function HomeGlance({
                     ? m.fixLineupIn(primary.leagueName)
                     : primary.kind === 'check'
                       ? m.checkLineupIn(primary.leagueName)
+                      : primary.kind === 'trade' ? m.tradeIn(primary.leagueName)
                       : primary.kind === 'waiver' ? m.waiverIn(primary.leagueName) : m.goToDraftIn(primary.leagueName)}
                 </span>
               </Link>
@@ -127,7 +147,7 @@ export function HomeGlance({
           <span>{m.runLeagues} →</span>
         </Link>
       )}
-      {leagueCount > 0 ? briefing : null}
+      {leagueCount > 0 ? <BriefContext.Provider value={{ glance, now }}>{briefing}</BriefContext.Provider> : null}
       <nav className="af-hgl-explore" aria-label={m.explore}>
         {destinations.map(([icon, href, label, hint]) => (
           <Link href={href} key={href} data-core-nav="">
@@ -263,7 +283,7 @@ function GlanceList({
 
 /** One colour per meaning, as on /leagues: red = act now, cyan = drafting, amber = check. */
 function pillTone(r: GlanceReason): 'bad' | 'warn' | 'info' {
-  return r.kind === 'drafting' ? 'info' : r.kind === 'questionable' ? 'warn' : 'bad'
+  return r.kind === 'drafting' ? 'info' : r.kind === 'questionable' || r.kind === 'trade' || r.kind === 'claims' ? 'warn' : 'bad'
 }
 
 function reasonTone(reasons: GlanceReason[]): 'bad' | 'warn' | 'info' | null {
@@ -291,6 +311,8 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
         ? m.emptySlots(r.count)
         : r.kind === 'questionable'
           ? m.startersQuestionable(r.count)
+          : r.kind === 'trade' ? m.offers(r.count)
+          : r.kind === 'claims' ? m.claims(r.count)
           : r.kind === 'waiver' ? m.waiverGap(r.missing.join(', ')) : m.drafting
   return (
     <Link href={row.href} className="af-hgl-row" data-tone={tone ?? undefined} data-league-id={row.id} aria-label={row.island ? `${m.exileIsland} · ${row.name}` : undefined}>

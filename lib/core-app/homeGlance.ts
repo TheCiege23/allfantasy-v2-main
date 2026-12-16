@@ -20,8 +20,8 @@ import { parseReason } from '@/lib/core-app/myLeaguesGuide'
  * ("N STARTERS FLAGGED" — dash34 only emits it when no starter is out) and drawn amber: a check,
  * not an alarm.
  *
- * Every number here comes from the summary the home already reads (`dash34.allLeagues`, every league
- * in scope, uncapped). A league you are out of has no lineup to fix, so it is never "needs you".
+ * The initial numbers come from the league summary (`dash34.allLeagues`, every league
+ * in scope, uncapped). Activity reads add offers and waiver runs. Eliminated leagues have no actions.
  */
 
 export type GlanceReason =
@@ -29,6 +29,8 @@ export type GlanceReason =
   | { kind: 'empty'; count: number }
   | { kind: 'questionable'; count: number }
   | { kind: 'waiver'; missing: string[] }
+  | { kind: 'trade'; count: number; at: number | null }
+  | { kind: 'claims'; count: number }
   | { kind: 'drafting' }
 
 export type GlanceRow = {
@@ -43,6 +45,7 @@ export type GlanceRow = {
   island: boolean
   href: string
   reasons: GlanceReason[]
+  runAt?: number | null
   kickoff?: string | null
   score: { you: number; opponent: number; opponentName: string } | null
   /** Guillotine and elimination only — the home holds no playoff odds. */
@@ -126,6 +129,10 @@ export function buildHomeGlance(leagues: readonly Dash34League[], nowMs = Date.n
     league: rowOf(league, false),
     islands: islands.map((i) => rowOf(i, true)),
   }))
+  return rankGroups(groups, nowMs)
+}
+
+export function rankGroups(groups: GlanceGroup[], nowMs: number): HomeGlance {
   const needsOf = (g: GlanceGroup) => g.league.reasons.length > 0 || g.islands.some((i) => i.reasons.length > 0)
   // Keep each Survivor family together, but let a more urgent island set
   // its family's position and be the actual destination of the first action.
