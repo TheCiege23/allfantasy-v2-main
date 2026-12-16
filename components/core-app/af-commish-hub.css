@@ -3173,7 +3173,12 @@ button.af-ch-os-chip {
 /* ── Salary Cap section (Salary Cap leagues with a stored cap only) ─────────
  * Drawn by SalaryCapHealthPanel. Uses the hub's own tokens, so it reads the same in the plain hub
  * and inside the Dynasty Era dress (which remaps those tokens). */
+html:not([data-mode="light"]) .af-ch-cap-card {
+  background: var(--af-field-art, none) center top / cover, var(--af-card-blue, #0a1d30);
+  --accent: var(--af-ice, #65e4fa);
+}
 .af-ch-cap-grid {
+  font-family: var(--af-body-face, 'Archivo'), sans-serif;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 14px;
@@ -3191,11 +3196,10 @@ button.af-ch-os-chip {
 }
 .af-ch-cap-eyebrow {
   margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font: 400 21px/1.2 var(--af-display-face, 'Anton'), sans-serif;
+  letter-spacing: .025em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--text);
 }
 .af-ch-cap-caption {
   margin: 0;

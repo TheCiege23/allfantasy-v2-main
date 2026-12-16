@@ -16,7 +16,7 @@ export function CapDashboard({
 }) {
   const ledger = summary.ledger
   const config = summary.config
-  const effectiveCap = config.startupCap + (ledger?.rolloverUsed ?? 0)
+  const effectiveCap = ledger ? ledger.capSpace + ledger.totalCapHit + ledger.deadMoneyHit : 0
   const totalHit = (ledger?.totalCapHit ?? 0) + (ledger?.deadMoneyHit ?? 0)
   const overCap = totalHit > effectiveCap
   const underFloor =
@@ -61,8 +61,8 @@ export function CapDashboard({
             </p>
           </div>
           <div className="rounded-xl border border-[var(--line)] bg-[var(--surface2)] p-4">
-            <p className="text-xs text-[var(--muted)]">Effective cap (with rollover)</p>
-            <p className="text-xl font-semibold text-[var(--text)]">{formatCapMoney(effectiveCap)}</p>
+            <p className="text-xs text-[var(--muted)]">Effective cap with growth and rollover</p>
+            <p className="text-xl font-semibold text-[var(--text)]">{ledger ? formatCapMoney(effectiveCap) : '—'}</p>
           </div>
           <div className="rounded-xl border border-[var(--line)] bg-[var(--surface2)] p-4">
             <p className="text-xs text-[var(--muted)]">Rollover used</p>

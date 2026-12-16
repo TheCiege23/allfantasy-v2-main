@@ -2,6 +2,7 @@
 
 import { contractStatusLabel, formatCapMoney, yearsLeftIncludingThisSeason } from '@/lib/salary-cap/capMoney'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
+import { formatTagWindowEnd } from '@/lib/salary-cap/tagWindow'
 import { useState } from 'react'
 import { FileText, ArrowLeft } from 'lucide-react'
 import type { SalaryCapSummary } from './types'
@@ -18,11 +19,26 @@ export function ContractsPage({
   onBack?: () => void
   onUpdated?: () => void
 }) {
-  const contracts = summary.contracts
-  const tagCandidates = contracts.filter(c => c.canPreviewTag)
+  const teams = summary.leagueTeams ?? []
+  const mine = summary.myRosterId
+  const [team, setTeam] = useState(mine ?? (teams.length ? '' : 'own'))
+  const [query, setQuery] = useState('')
+  const [ending, setEnding] = useState(false)
+  const own = team === mine || !teams.length
+  const editable = own && summary.canManageContracts !== false
+  const visible = own ? summary.contracts.map(c => ({ ...c, teamName: '' }))
+    : teams.filter(t => !team || t.rosterId === team).flatMap(t => t.contracts.map(c => ({ ...c, teamName: t.teamName })))
+  const contracts = visible.filter(c => (!ending || c.yearsRemaining === 0) &&
+    [c.playerName ?? c.playerId, c.position, c.teamName].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => b.salary - a.salary)
+  const tagCandidates = editable ? contracts.filter(c => c.canPreviewTag) : []
+  const extensions = editable ? contracts.filter(c => c.extension) : []
+  const cfg = summary.config
+  const year = summary.league?.capYear ?? summary.ledger?.capYear
+  const end = cfg.offseasonPhaseEndsAt
   const sport = summary.league?.sport
   const playerName = (contract: SalaryCapSummary['contracts'][number]) => {
-    const name = contract.playerName ?? 'Player'
+    const name = contract.playerName ?? contract.playerId ?? 'Player'
     if (!sport || !contract.playerId || /^draft-\d+$/.test(contract.playerId)) return name
     return <PlayerName sport={sport} name={name} leagueId={leagueId} position={contract.position}
       {...(sport === 'NFL' ? { sleeperId: contract.playerId.replace(/^sleeper:/, '') } : { externalId: contract.playerId })} />
@@ -46,8 +62,30 @@ export function ContractsPage({
           Contracts
         </h2>
 
+        {teams.length > 0 && <>
+          <div className="cap-filters">
+            <label>Team
+              <select value={team} onChange={e => setTeam(e.target.value)}>
+                <option value="">All teams</option>
+                {teams.map(t => <option key={t.rosterId} value={t.rosterId}>
+                  {t.rosterId === mine ? 'My team · ' : ''}{t.teamName}
+                </option>)}
+              </select>
+            </label>
+            <label>Find a contract
+              <input type="search" value={query} placeholder="Player, position or team" onChange={e => setQuery(e.target.value)} />
+            </label>
+            <button type="button" aria-pressed={ending} onClick={() => setEnding(!ending)}>Expiring only</button>
+          </div>
+          <p className="cap-tally" role="status">
+            {contracts.length} {contracts.length === 1 ? 'contract' : 'contracts'}
+            {contracts.length > 0 && <> · {formatCapMoney(contracts.reduce((total, c) => total + c.salary, 0))} in salary
+              {' · '}{contracts.filter(c => !c.yearsRemaining).length} ending after {year}</>}
+            {!editable && ' · Read only'}
+          </p>
+        </>}
         {contracts.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">No active contracts.</p>
+          <p className="text-sm text-[var(--muted)]">{visible.length ? 'No contracts match these filters.' : 'No active contracts.'}</p>
         ) : (
           <>
           {/* Phone (2026-11-23): one line per contract. The 600px table showed only the Player column at 390px. */}
@@ -61,8 +99,10 @@ export function ContractsPage({
                     <span className="shrink-0 font-semibold tabular-nums text-[var(--text)]">{formatCapMoney(c.salary)}</span>
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text2)]">
+                    {!team && <span>{c.teamName} · </span>}
                     <span>{c.position ?? '—'}</span>
                     <span>· {yrs} {yrs === 1 ? 'yr' : 'yrs'} left</span>
+                    {year && <span>· Ends {year + c.yearsRemaining}</span>}
                     {c.status !== 'active' ? (
                       <span className={`rounded px-1.5 py-0.5 ${c.status === 'tagged' ? 'bg-[var(--warn-soft)] text-[var(--warn)]' : 'bg-[var(--chip)] text-[var(--text2)]'}`}>{contractStatusLabel(c.status)}</span>
                     ) : null}
@@ -88,11 +128,12 @@ export function ContractsPage({
                   <tr key={c.id} className="border-b border-[var(--line)]">
                     <td className="py-2 pr-2 font-medium text-[var(--text)]">
                       {playerName(c)}
+                      {!team && <div className="text-xs text-[var(--muted)]">{c.teamName}</div>}
                     </td>
                     <td className="py-2 pr-2 text-[var(--text2)]">{c.position ?? '—'}</td>
                     <td className="py-2 pr-2 text-right tabular-nums text-[var(--text)]">{formatCapMoney(c.salary)}</td>
                     <td className="py-2 pr-2 text-right tabular-nums text-[var(--text)]">
-                      {yearsLeftIncludingThisSeason(c)}
+                      {yearsLeftIncludingThisSeason(c)}{year && <small className="block text-[var(--muted)]">Ends {year + c.yearsRemaining}</small>}
                     </td>
                     <td className="py-2 pr-2 text-[var(--text2)] text-xs">
                       {c.source.replace(/_/g, ' ')}
@@ -118,12 +159,75 @@ export function ContractsPage({
           </>
         )}
 
-        <p className="mt-4 text-xs text-[var(--muted)]">
-          You can extend a player in his final contract year. One franchise tag per team, if your league uses it.
-        </p>
+        <div className="cap-dates">
+          <p><strong>Extensions</strong> {cfg.extensionsEnabled ? 'Final season, before renewal' : 'Off'}</p>
+          <p><strong>Franchise tag</strong> {!cfg.franchiseTagEnabled ? 'Off' :
+            <>{cfg.tagWindowOpen ? 'Open' : 'Closed'}{end && <> · {Date.parse(end) <= Date.now() ? 'Ended' : 'Deadline'} {formatTagWindowEnd(end)}</>}</>}</p>
+        </div>
       </section>
+      {extensions.length > 0 && <ExtensionForm leagueId={leagueId} contracts={extensions} onUpdated={onUpdated}
+        minimum={Math.max(1, cfg.contractMinYears - 1)} year={year} />}
       {tagCandidates.length > 0 && <FranchiseTagForm leagueId={leagueId} contracts={tagCandidates} onUpdated={onUpdated} />}
     </div>
+  )
+}
+
+function ExtensionForm({ leagueId, contracts, minimum, year, onUpdated }: {
+  leagueId: string
+  contracts: SalaryCapSummary['contracts']
+  minimum: number
+  year?: number
+  onUpdated?: () => void
+}) {
+  const [selection, setSelection] = useState('')
+  const [years, setYears] = useState(minimum)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const player = contracts.find(c => c.id === selection) ?? contracts[0]
+  const terms = player.extension!
+  const salary = terms.extensionPrice
+
+  async function extend() {
+    setBusy(true)
+    setMessage('')
+    try {
+      const response = await fetch('/api/leagues/' + encodeURIComponent(leagueId) + '/salary-cap/extension', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contractId: player.id, newYears: years, newSalary: salary }),
+      })
+      const result = await response.json()
+      if (response.ok && result.ok) {
+        setMessage('Extension saved.')
+        onUpdated?.()
+        return
+      }
+      setMessage(result.error ?? 'Extension unavailable.')
+    } catch {
+      setMessage('Could not verify the extension. Refresh before trying again.')
+    }
+    setBusy(false)
+  }
+
+  return (
+    <section className="space-y-3 rounded-xl border border-[var(--line)] p-4" aria-labelledby="cap-extend">
+      <h3 id="cap-extend">Extend a contract</h3>
+      <div className="cap-filters">
+        <label>Player to extend
+          <select disabled={busy} value={player.id} onChange={e => { setSelection(e.target.value); setMessage('') }}>
+            {contracts.map(c => <option key={c.id} value={c.id}>{c.playerName ?? c.playerId}</option>)}
+          </select>
+        </label>
+        <label>Added seasons
+          <select disabled={busy} value={years} onChange={e => { setYears(Number(e.target.value)); setMessage('') }}>
+            {Array.from({ length: terms.maxExtensionYears - minimum + 1 }, (_, i) =>
+              <option key={i} value={minimum + i}>{minimum + i}</option>)}
+          </select>
+        </label>
+        <button className="cap-action" type="button" disabled={busy} onClick={() => void extend()}>Confirm extension</button>
+      </div>
+      <p>{formatCapMoney(salary)} per season starting now{year && <> through {year + years}</>}. This uses your team’s one extension this season.</p>
+      {message && <p role="status">{message}</p>}
+    </section>
   )
 }
 

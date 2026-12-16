@@ -963,6 +963,7 @@ export const translationsEn: Record<string, string> = {
   "commishHub.capHealth.expiring.action": "Open contracts",
   "commishHub.capHealth.panel.unnamed": "Unnamed team",
   "commishHub.capHealth.panel.spaceTitle": "Cap space · {{year}}",
+  "commishHub.capHealth.panel.missingTeams": "Teams missing current contracts • {{count}}. Upload their contracts to see cap space and rollover.",
   "commishHub.capHealth.panel.spaceCaption": "Base cap {{cap}} a team, plus any rollover. Most over the cap first.",
   "commishHub.capHealth.panel.bar": "{{team}}: {{used}} of {{cap}} used",
   "commishHub.capHealth.panel.over": "{{amount}} over",

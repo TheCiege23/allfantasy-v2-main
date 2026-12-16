@@ -38,7 +38,8 @@ export function SalaryCapHealthPanel({ cap }: { cap: SalaryCapHubHealth }) {
     <div className="af-ch-cap-grid" data-testid="salary-cap-health">
       <section id="ch-cap-space" className="af-ch-cap-card" aria-labelledby="ch-cap-space-h" data-testid="salary-cap-space">
         <h3 id="ch-cap-space-h" className="af-ch-cap-eyebrow">{tx('spaceTitle', { year: cap.capYear })}</h3>
-        <p className="af-ch-cap-caption">{tx('spaceCaption', { cap: formatCapMoney(cap.baseCap) })}</p>
+        {!!cap.missingTeams && <p className="af-ch-cap-caption" role="note">{tx('missingTeams', { count: cap.missingTeams })}</p>}
+        {cap.teams.length > 0 && <p className="af-ch-cap-caption">{tx('spaceCaption', { cap: formatCapMoney(cap.baseCap) })}</p>}
         <ul className="af-ch-cap-rows">
           {cap.teams.map((team) => {
             const over = team.space < 0
@@ -87,7 +88,7 @@ export function SalaryCapHealthPanel({ cap }: { cap: SalaryCapHubHealth }) {
             </dd>
           </div>
         </dl>
-        {cap.rollover.enabled ? (
+        {cap.rollover.enabled && cap.teams.length > 0 ? (
           carrying.length > 0 ? (
             <>
               <p className="af-ch-cap-caption">{tx('carryCaption', { next })}</p>
@@ -100,9 +101,9 @@ export function SalaryCapHealthPanel({ cap }: { cap: SalaryCapHubHealth }) {
                 ))}
               </ul>
             </>
-          ) : (
+          ) : !cap.missingTeams ? (
             <p className="af-ch-cap-caption">{tx('carryNone', { next })}</p>
-          )
+          ) : null
         ) : null}
         <a className="af-ch-cap-link" href={cap.contractsHref}>{tx('openContracts')}</a>
       </section>

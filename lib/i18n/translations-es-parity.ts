@@ -3313,6 +3313,7 @@ export const translationsEsParity: Record<string, string> = {
   "commishHub.capHealth.expiring.action": "Abrir contratos",
   "commishHub.capHealth.panel.unnamed": "Equipo sin nombre",
   "commishHub.capHealth.panel.spaceTitle": "Espacio salarial · {{year}}",
+  "commishHub.capHealth.panel.missingTeams": "Equipos sin contratos vigentes • {{count}}. Sube sus contratos para ver el espacio salarial y el saldo transferible.",
   "commishHub.capHealth.panel.spaceCaption": "Tope base de {{cap}} por equipo, más lo transferido. Primero los que más superan el tope.",
   "commishHub.capHealth.panel.bar": "{{team}}: {{used}} de {{cap}} usados",
   "commishHub.capHealth.panel.over": "{{amount}} por encima",

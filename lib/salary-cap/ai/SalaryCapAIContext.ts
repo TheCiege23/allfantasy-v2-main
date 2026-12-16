@@ -5,8 +5,8 @@
 
 import type { LeagueSport } from '@prisma/client'
 import { getSalaryCapConfig } from '../SalaryCapLeagueConfig'
-import { getOrCreateLedger } from '../CapCalculationService'
-import { getFutureCapProjection } from '../FutureCapProjectionService'
+import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { projectSalaryBook } from '../FutureCapProjectionService'
 import { getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { prisma } from '@/lib/prisma'
 
@@ -97,27 +97,13 @@ export async function buildSalaryCapAIContext(args: {
   if (!config) return null
 
   const userRosterId = await getCurrentUserRosterIdForLeague(leagueId, userId)
-  const capYear = new Date().getFullYear()
+  const capYear = config.season ?? new Date().getFullYear()
+  if (!userRosterId || !config.configId) return null
+  const where = { leagueId, configId: config.configId, rosterId: userRosterId }
 
-  const ledger = userRosterId
-    ? await getOrCreateLedger(config, userRosterId, capYear)
-    : null
-
-  const futureProjection = userRosterId
-    ? await getFutureCapProjection(leagueId, userRosterId, [
-        capYear,
-        capYear + 1,
-        capYear + 2,
-        capYear + 3,
-        capYear + 4,
-      ])
-    : []
-
-  const contracts = userRosterId
-    ? await prisma.playerContract.findMany({
+  const contracts = await prisma.playerContract.findMany({
         where: {
-          configId: config.configId,
-          rosterId: userRosterId,
+          ...where,
           status: { in: ['active', 'tagged', 'option_exercised'] },
         },
         orderBy: { salary: 'desc' },
@@ -126,14 +112,17 @@ export async function buildSalaryCapAIContext(args: {
           position: true,
           salary: true,
           yearsTotal: true,
-          contractYear: true,
+          yearSigned: true,
+          deadMoneyRemaining: true,
           status: true,
           source: true,
         },
       })
-    : []
 
-  const activeContracts = contracts
+  const activeContracts = contracts.filter(c => c.yearSigned <= capYear && c.yearSigned + c.yearsTotal > capYear)
+    .map(c => ({ ...c, contractYear: capYear - c.yearSigned + 1 }))
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true } })
+  if (isImportedPlatform(league?.platform) && !activeContracts.length) return null
   const yearsRemaining = (c: { yearsTotal: number; contractYear: number }) =>
     Math.max(0, c.yearsTotal - c.contractYear)
   const expiringCount = activeContracts.filter((c) => c.contractYear >= c.yearsTotal).length
@@ -144,25 +133,24 @@ export async function buildSalaryCapAIContext(args: {
   }
   if (config.franchiseTagEnabled && userRosterId) {
     const tagged = await prisma.playerContract.count({
-      where: { configId: config.configId, rosterId: userRosterId, status: 'tagged' },
+      where: { ...where, status: 'tagged', yearSigned: capYear + 1 },
     })
     tagCandidatesCount = tagged > 0 ? 0 : activeContracts.filter((c) => c.contractYear >= c.yearsTotal).length
   }
 
-  const cutContracts = userRosterId
-    ? await prisma.playerContract.findMany({
-        where: { configId: config.configId, rosterId: userRosterId, status: 'cut' },
-        select: { deadMoneyRemaining: true },
-      })
-    : []
-  let deadMoneyTotal = 0
-  for (const c of cutContracts) {
-    const dm = c.deadMoneyRemaining as Record<string, number> | null
-    if (dm && typeof dm[String(capYear)] === 'number') deadMoneyTotal += dm[String(capYear)]
-  }
+  const [cuts, credits] = await Promise.all([
+    prisma.playerContract.findMany({ where: { ...where, status: 'cut' },
+      select: { yearSigned: true, yearsTotal: true, salary: true, status: true, deadMoneyRemaining: true } }),
+    prisma.salaryCapTeamLedger.findMany({ where, select: { capYear: true, rolloverUsed: true } }),
+  ])
+  const futureProjection = projectSalaryBook(config, capYear, [...contracts, ...cuts], credits).slice(0, 5)
+  const current = futureProjection[0]
+  const deadMoneyTotal = current.deadMoney
+  const ledger = { totalCapHit: current.totalCapHit, deadMoneyHit: current.deadMoney,
+    rolloverUsed: credits.find(c => c.capYear === capYear)?.rolloverUsed ?? 0, capSpace: current.projectedSpace }
 
   const recentEvents = await prisma.salaryCapEventLog.findMany({
-    where: { leagueId },
+    where: { leagueId, configId: config.configId },
     orderBy: { createdAt: 'desc' },
     take: 10,
     select: { eventType: true, createdAt: true },

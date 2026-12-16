@@ -41,21 +41,33 @@ export async function getTotalCapHitForRoster(
     },
     select: { salary: true, yearsTotal: true, yearSigned: true },
   })
-  let totalCapHit = 0
-  for (const c of contracts) {
-    const endYear = c.yearSigned + c.yearsTotal - 1
-    if (capYear >= c.yearSigned && capYear <= endYear) totalCapHit += c.salary
-  }
   const deadRows = await db.playerContract.findMany({
     where: { configId, rosterId, status: 'cut' },
     select: { deadMoneyRemaining: true },
   })
+  const { totalCapHit, deadMoneyHit } = contractCharges(contracts, deadRows, capYear)
+  return { totalCapHit, deadMoneyHit }
+}
+
+export function contractCharges(
+  contracts: readonly { yearSigned: number; yearsTotal: number; salary: number }[],
+  deadRows: readonly { deadMoneyRemaining: unknown }[],
+  capYear: number,
+) {
+  let totalCapHit = 0
+  let contractCount = 0
+  for (const c of contracts) {
+    if (c.yearSigned <= capYear && capYear < c.yearSigned + c.yearsTotal) {
+      totalCapHit += c.salary
+      contractCount++
+    }
+  }
   let deadMoneyHit = 0
   for (const r of deadRows) {
     const dm = r.deadMoneyRemaining as Record<string, number> | null
     if (dm && typeof dm[String(capYear)] === 'number') deadMoneyHit += dm[String(capYear)]
   }
-  return { totalCapHit, deadMoneyHit }
+  return { totalCapHit, deadMoneyHit, contractCount }
 }
 
 /** Get or create ledger row for roster + cap year; recompute cap space. */

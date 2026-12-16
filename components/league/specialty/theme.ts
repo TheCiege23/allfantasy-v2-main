@@ -38,7 +38,7 @@ export const SPECIALTY_THEMES: Record<SpecialtyFormat, SpecialtyTheme> = {
   bigbrother: { acc: '#3b82f6', acc2: '#9fd0ff', accInk: '#fff', disp: 'Anton', displayTitle: true },
   survguil: { acc: '#e2672a', acc2: '#ffc08a', accInk: '#1a0a04', disp: 'Anton', displayTitle: true },
   zombie: { acc: '#8be03a', acc2: '#c8f08a', accInk: '#0a1a04', disp: 'Anton', displayTitle: true },
-  salary: { acc: '#3aa86a', acc2: '#9be3b8', accInk: '#04100a', disp: 'Anton', displayTitle: true },
+  salary: { acc: '#65e4fa', acc2: '#65e4fa', accInk: '#06111e', disp: 'Anton', displayTitle: true },
   devy: { acc: '#e8701e', acc2: '#ffb36a', accInk: '#1a0a04', disp: 'Anton', displayTitle: true },
   c2c: { acc: '#c9a24a', acc2: '#f1d58a', accInk: '#1a1204', disp: 'Anton', displayTitle: true },
   koth: { acc: '#8b5cf6', acc2: '#f2c94c', accInk: '#fff', disp: 'Anton', displayTitle: true },

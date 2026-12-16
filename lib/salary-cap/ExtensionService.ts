@@ -18,6 +18,13 @@ const DEFAULT_EXTENSION_LIMIT = 3
 export const EXTENSIONS_PER_TEAM_PER_SEASON = 1
 export const CONTRACT_EXTENDED_EVENT = 'contract_extended'
 
+export function extensionTerms(config: { minimumSalary: number; capGrowthPercent: number; contractMaxYears: number }, salary: number) {
+  return {
+    extensionPrice: Math.ceil(Math.max(10, config.minimumSalary ?? 0, salary * (1 + config.capGrowthPercent / 100) - 1e-9)),
+    maxExtensionYears: Math.max(0, Math.min(DEFAULT_EXTENSION_LIMIT, config.contractMaxYears - 1)),
+  }
+}
+
 /** Check if a contract is extension-eligible and compute extension price. */
 export async function getExtensionEligibility(
   leagueId: string,
@@ -38,14 +45,12 @@ export async function getExtensionEligibility(
   if (!inFinalYear) {
     return { eligible: false, contractId, currentSalary: contract.salary, extensionPrice: 0, maxExtensionYears: 0, reason: 'Not in final contract year' }
   }
-  const extensionPrice = Math.ceil(Math.max(10, config.minimumSalary ?? 0, contract.salary * (1 + config.capGrowthPercent / 100) - 1e-9))
+  const terms = extensionTerms(config, contract.salary)
   return {
     eligible: true,
     contractId,
     currentSalary: contract.salary,
-    extensionPrice,
-    // The current season stays on the new contract, so the added seasons must leave room for it.
-    maxExtensionYears: Math.max(0, Math.min(DEFAULT_EXTENSION_LIMIT, config.contractMaxYears - 1)),
+    ...terms,
     reason: undefined,
   }
 }

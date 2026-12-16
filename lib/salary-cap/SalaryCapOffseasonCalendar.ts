@@ -24,6 +24,7 @@ async function runPhase(
     const config = await getSalaryCapConfig(leagueId, tx)
     if (!config?.configId || (phase === 'rollover' && !config.rolloverEnabled)) return 0
     const key = { leagueId, configId: config.configId, eventType: 'offseason_' + phase }
+    if (await renewed(tx, leagueId, config.configId, phase === 'in_season' ? capYear - 1 : capYear)) return 0
     const receipt = await tx.salaryCapEventLog.findFirst({
       where: { ...key, metadata: { path: ['capYear'], equals: capYear } }, select: { id: true },
     })
@@ -72,10 +73,17 @@ export async function advanceToNewSeason(leagueId: string, newCapYear: number): 
   return { updated }
 }
 
+function renewed(tx: Prisma.TransactionClient, leagueId: string, configId: string, closingYear: number) {
+  return tx.salaryCapEventLog.findFirst({
+    where: { leagueId, configId, eventType: 'salary_cap_renewed', metadata: { path: ['closingYear'], equals: closingYear } },
+    select: { id: true },
+  })
+}
+
 /**
  * Called by Commissioner OS in the transaction that advances the league season. Returns what changed
  * (expired contracts, rollover per team) so the caller can tell the managers once the transaction has
- * committed (`notifySalaryCapRenewal`); null when the league has no cap configuration.
+ * committed (`notifySalaryCapRenewal`); null when already applied or unconfigured.
  */
 export async function applySalaryCapRenewal(
   tx: Prisma.TransactionClient,
@@ -83,8 +91,13 @@ export async function applySalaryCapRenewal(
   closingYear: number,
   nextYear: number,
 ): Promise<SalaryCapRenewalSummary | null> {
+  await tx.$queryRaw`SELECT id FROM salary_cap_league_configs WHERE "leagueId" = ${leagueId} FOR UPDATE`
   const config = await getSalaryCapConfig(leagueId, tx)
-  if (!config?.configId) return null
+  if (!config?.configId || await renewed(tx, leagueId, config.configId, closingYear)) return null
+  const rolled = await tx.salaryCapEventLog.findFirst({
+    where: { leagueId, configId: config.configId, eventType: 'offseason_rollover', metadata: { path: ['capYear'], equals: closingYear } },
+    select: { id: true },
+  })
   const active = ['active', 'tagged', 'option_exercised']
   const [rosters, contracts] = await Promise.all([
     tx.roster.findMany({ where: { leagueId }, select: { id: true, playerData: true } }),
@@ -104,7 +117,10 @@ export async function applySalaryCapRenewal(
     ])
     const unused = getEffectiveCap(config, closingYear, priorLedger?.rolloverUsed ?? 0) -
       priorCharges.totalCapHit - priorCharges.deadMoneyHit
-    const rolloverUsed = rolloverCarry(config, unused)
+    const credited = rolled && await tx.salaryCapTeamLedger.findUnique({
+      where: { configId_rosterId_capYear: key(nextYear) }, select: { rolloverUsed: true },
+    })
+    const rolloverUsed = credited?.rolloverUsed ?? rolloverCarry(config, unused)
     const capSpace = getEffectiveCap(config, nextYear, rolloverUsed) - nextCharges.totalCapHit - nextCharges.deadMoneyHit
     const amounts = { ...nextCharges, rolloverUsed, capSpace }
     if (rolloverUsed > 0) rollover.push({ rosterId: roster.id, amount: rolloverUsed })
@@ -138,6 +154,9 @@ export async function applySalaryCapRenewal(
     }
   }
   await tx.salaryCapLeagueConfig.update({ where: { leagueId }, data: { offseasonPhase: null, offseasonPhaseEndsAt: null } })
+  await tx.salaryCapEventLog.create({
+    data: { leagueId, configId: config.configId, eventType: 'salary_cap_renewed', metadata: { closingYear, nextYear } },
+  })
   return {
     leagueId, closingYear, nextYear, rollover,
     expired: expired.map(c => ({ rosterId: c.rosterId, playerId: c.playerId, playerName: c.playerName ?? null, salary: c.salary })),

@@ -1,5 +1,6 @@
 'use client'
 
+import './salary-cap.css'
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import {
@@ -104,7 +105,8 @@ export function SalaryCapHome({ leagueId, initialView = 'home', shellNav = false
     )
   }
 
-  if (bidOpen && summary) {
+  const noBudget = !!summary && !summary.ledger && !!(summary.leagueTeams || summary.contractsNote)
+  if (bidOpen && summary && !noBudget) {
     return (
       <SpecialtyShell format="salary" testId="salary-specialty">
         <SalaryCapBidCheck summary={summary} onBack={() => setBidOpen(false)} waiversHref={`/league/${leagueId}?tab=Waivers`} />
@@ -202,6 +204,13 @@ export function SalaryCapHome({ leagueId, initialView = 'home', shellNav = false
           /core tokens, so the af-draft-dark opt-out (2026-11-07) is gone. */}
       {view !== 'home' ? (
       <div data-cap-subview={view}>
+      {noBudget && ['cap-dashboard', 'team-builder', 'ai'].includes(view) ? (
+        <section className="rounded-2xl border border-[var(--line)] p-6">
+          <h2>Team budget unavailable</h2>
+          <p className="mt-3">{summary?.contractsNote ? 'Projections will appear when the contracts are on file.' : 'Select a team with a salary cap to see its budget.'}</p>
+          <button type="button" className="cap-action mt-4" onClick={() => setView('contracts')}>Browse contracts</button>
+        </section>
+      ) : <>
       {view === 'cap-dashboard' && summary && (
         <CapDashboard summary={summary} leagueId={leagueId} onBack={shellNav ? undefined : () => setView('home')} />
       )}
@@ -220,6 +229,7 @@ export function SalaryCapHome({ leagueId, initialView = 'home', shellNav = false
       {view === 'rules' && summary && (
         <SalaryCapRulesView summary={summary} leagueId={leagueId} onBack={shellNav ? undefined : () => setView('home')} onRulesChanged={load} />
       )}
+      </>}
       </div>
       ) : null}
     </div>

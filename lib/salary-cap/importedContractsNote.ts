@@ -16,6 +16,6 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 export function importedCapContractsNote(platform: string | null | undefined, contractsOnFile: number): string | null {
   if (isNativePlatform(platform) || contractsOnFile > 0) return null
   const p = String(platform ?? '').trim().toLowerCase()
-  const label = ({ sleeper: 'Sleeper', espn: 'ESPN', yahoo: 'Yahoo', mfl: 'MyFantasyLeague', fleaflicker: 'Fleaflicker', fantrax: 'Fantrax' } as Record<string, string>)[p] ?? 'the platform it was imported from'
-  return `This league’s contracts are not in AllFantasy. It was imported from ${label}, which does not carry salaries or contract years, so the cap space, contracts and team builder here show an empty cap, not your league’s real one.`
+  const label = ({ sleeper: 'Sleeper', espn: 'ESPN', yahoo: 'Yahoo', mfl: 'MyFantasyLeague', fleaflicker: 'Fleaflicker', fantrax: 'Fantrax' } as Record<string, string>)[p] ?? ''
+  return `This league’s contracts are not in AllFantasy. Ask your commissioner to upload the contract sheet for this ${label || 'imported'} league to see team budgets.`
 }

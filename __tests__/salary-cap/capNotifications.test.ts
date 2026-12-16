@@ -132,6 +132,18 @@ describe('over the cap / back under', () => {
 })
 
 describe('contracts ending, once the season is over', () => {
+  it('keeps the expiry reminder available for late imports even after tags close', async () => {
+    await seed({ lifecycleState: 'offseason', offseasonPhaseEndsAt: new Date('2027-02-01T00:00:00Z') })
+    const now = new Date('2027-02-02T00:00:00Z')
+    expect(await notifySeasonEndContracts(LEAGUE, now)).toEqual({ expiring: 0, closing: 0 })
+    expect(inMemoryPrisma.table('salaryCapEventLog')).toHaveLength(0)
+    await p.salaryCapEventLog.create({ data: { leagueId: LEAGUE, configId: 'cfg-1', eventType: CAP_EVENT.expiring,
+      metadata: { capYear: YEAR, contracts: 0 } } })
+    await contract('r-a', 30, YEAR, 1, 'Ending')
+    expect(await notifySeasonEndContracts(LEAGUE, now)).toEqual({ expiring: 1, closing: 0 })
+    expect(ofType('salary_cap_contracts_expiring')[0]!.body).not.toContain('franchise-tag')
+  })
+
   it('says nothing while the season is still being played', async () => {
     await seed({ lifecycleState: 'in_season' })
     await contract('r-a', 20, YEAR - 1, 2)

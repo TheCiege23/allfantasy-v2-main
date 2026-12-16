@@ -8,9 +8,10 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft, getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { isSalaryCapLeague, getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
-import { getOrCreateLedger } from '@/lib/salary-cap/CapCalculationService'
+import { canManageSalaryRoster } from '@/lib/salary-cap/ContractMutationGuard'
+import { extensionTerms, CONTRACT_EXTENDED_EVENT } from '@/lib/salary-cap/ExtensionService'
 import { isFranchiseTagWindowOpen } from '@/lib/salary-cap/FranchiseTagService'
-import { getFutureCapProjection } from '@/lib/salary-cap/FutureCapProjectionService'
+import { projectSalaryBook } from '@/lib/salary-cap/FutureCapProjectionService'
 import { prisma } from '@/lib/prisma'
 
 import { importedCapContractsNote } from '@/lib/salary-cap/importedContractsNote'
@@ -41,35 +42,35 @@ export async function GET(
   const myRosterId = await getCurrentUserRosterIdForLeague(leagueId, userId)
   const capYear = config.season ?? new Date().getFullYear()
 
-  const [ledger, futureProjection, contracts, events, lotteryRow, leagueRow] = await Promise.all([
-    myRosterId ? getOrCreateLedger(config, myRosterId, capYear) : null,
-    // Four years: the specialty home's future-years columns (handoff salary/SalaryCapHome).
-    myRosterId ? getFutureCapProjection(leagueId, myRosterId, [capYear, capYear + 1, capYear + 2, capYear + 3]) : [],
-    myRosterId
-      ? prisma.playerContract.findMany({
-          where: { configId: config.configId, rosterId: myRosterId },
-          orderBy: { salary: 'desc' },
-          select: {
-            id: true,
-            playerId: true,
-            playerName: true,
-            position: true,
-            salary: true,
-            yearsTotal: true,
-            yearSigned: true,
-            contractYear: true,
-            franchiseTagAt: true,
-            status: true,
-            source: true,
-            deadMoneyRemaining: true,
-          },
-        })
-      : [],
+  const scope = { leagueId, configId: config.configId }
+  const used = (eventType: string, year: number) => myRosterId ? prisma.salaryCapEventLog.count({
+    where: { ...scope, eventType, AND: [
+      { metadata: { path: ['rosterId'], equals: myRosterId } },
+      { metadata: { path: ['capYear'], equals: year } },
+    ] },
+  }) : 0
+  const [rosters, teams, book, credits, canManage, extended, tagged, events, lotteryRow, leagueRow] = await Promise.all([
+    prisma.roster.findMany({ where: { leagueId }, orderBy: { id: 'asc' },
+      select: { id: true, platformUserId: true, redraftRoster: { select: { teamName: true } } } }),
+    prisma.leagueTeam.findMany({ where: { leagueId }, select: { platformUserId: true, teamName: true } }),
+    prisma.playerContract.findMany({
+      where: { ...scope, status: { in: ['active', 'tagged', 'option_exercised', 'cut'] } },
+      orderBy: { salary: 'desc' },
+      select: {
+        id: true, rosterId: true, playerId: true, playerName: true, position: true, salary: true,
+        yearsTotal: true, yearSigned: true, franchiseTagAt: true, status: true, source: true, deadMoneyRemaining: true,
+      },
+    }),
+    myRosterId ? prisma.salaryCapTeamLedger.findMany({ where: { ...scope, rosterId: myRosterId, capYear: { gte: capYear } },
+      select: { capYear: true, rolloverUsed: true } }) : [],
+    myRosterId ? canManageSalaryRoster(prisma, leagueId, myRosterId, userId) : false,
+    config.extensionsEnabled ? used(CONTRACT_EXTENDED_EVENT, capYear) : 0,
+    config.franchiseTagEnabled ? used('franchise_tag', capYear + 1) : 0,
     prisma.salaryCapEventLog.findMany({
-      where: { leagueId },
+      where: scope,
       orderBy: { createdAt: 'desc' },
       take: 30,
-      select: { eventType: true, metadata: true, createdAt: true },
+      select: { eventType: true, createdAt: true },
     }),
     config.weightedLotteryEnabled
       ? prisma.salaryCapLotteryResult.findUnique({
@@ -79,36 +80,39 @@ export async function GET(
       : null,
     prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, sport: true, season: true, leagueSize: true, platform: true, status: true, lifecycleState: true, settings: true } }),
   ])
-  // League-wide, not this manager's: an import with contracts entered for other teams is not "none on file".
-  const contractsOnFile = await prisma.playerContract.count({ where: { configId: config.configId } }).catch(() => 0)
-
-  const activeContracts = contracts.filter(
-    (c) => ['active', 'tagged', 'option_exercised'].includes(c.status) &&
-      c.yearSigned <= capYear && c.yearSigned + c.yearsTotal > capYear
-  )
-  const expiringCount = activeContracts.filter(
-    (c) => c.yearSigned + c.yearsTotal === capYear + 1
-  ).length
-  let extensionCandidatesCount = 0
-  let tagCandidatesCount = 0
-  if (config.extensionsEnabled) {
-    extensionCandidatesCount = activeContracts.filter(c => c.yearSigned + c.yearsTotal === capYear + 1 &&
-      c.source !== 'extension' && (!c.franchiseTagAt || c.status === 'tagged')).length
-  }
-  if (config.franchiseTagEnabled) {
-    tagCandidatesCount = activeContracts.filter(c => c.yearSigned + c.yearsTotal === capYear + 1 && !c.franchiseTagAt && c.status !== 'tagged').length
-  }
-  const deadMoneyTotal = contracts
-    .filter((c) => c.status === 'cut' && c.deadMoneyRemaining)
-    .reduce((sum, c) => {
-      const dm = c.deadMoneyRemaining as Record<string, number> | null
-      if (dm && typeof dm[String(capYear)] === 'number') return sum + dm[String(capYear)]
-      return sum
-    }, 0)
-
-  // The commissioner of an imported league may upload its contract sheet (see contracts/import).
-  const canImportContracts =
-    !isNativePlatform(leagueRow?.platform) && (await canCommissionerAct(leagueId, userId, 'league').catch(() => false))
+  const current = book.filter(c => c.status !== 'cut' && c.yearSigned <= capYear && c.yearSigned + c.yearsTotal > capYear)
+  const imported = !isNativePlatform(leagueRow?.platform)
+  const names = new Map(teams.filter(t => t.platformUserId).map(t => [t.platformUserId, t.teamName]))
+  const row = (c: typeof current[number]) => ({
+    id: c.id, playerId: c.playerId, playerName: c.playerName, position: c.position, salary: c.salary,
+    yearsTotal: c.yearsTotal, contractYear: capYear - c.yearSigned + 1,
+    yearsRemaining: c.yearSigned + c.yearsTotal - capYear - 1, status: c.status, source: c.source,
+  })
+  // Explicit display fields only. The league book never carries action permissions, owner IDs or event payloads.
+  const leagueTeams = rosters.map((roster, index) => ({
+    rosterId: roster.id,
+    teamName: roster.redraftRoster?.teamName?.trim() || names.get(roster.platformUserId)?.trim() || 'Team ' + (index + 1),
+    contracts: current.filter(c => c.rosterId === roster.id).map(row),
+  }))
+  const contracts = book.filter(c => c.rosterId === myRosterId)
+  const activeContracts = current.filter(c => c.rosterId === myRosterId)
+  const missing = imported && activeContracts.length === 0
+  const projection = myRosterId && config.configId && !missing ? projectSalaryBook(config, capYear, contracts, credits) : []
+  const first = projection[0]
+  const tagWindowOpen = isFranchiseTagWindowOpen(config, leagueRow)
+  const own = activeContracts.map(c => {
+    const display = row(c)
+    const final = display.yearsRemaining === 0
+    const terms = extensionTerms(config, c.salary)
+    const canExtend = final && config.extensionsEnabled && !extended && c.source !== 'extension'
+      && (!c.franchiseTagAt || c.status === 'tagged') && terms.maxExtensionYears >= Math.max(1, config.contractMinYears - 1)
+    return {
+      ...display,
+      canPreviewTag: canManage && final && tagWindowOpen && !tagged && !c.franchiseTagAt && c.status !== 'tagged',
+      extension: canManage && canExtend ? terms : undefined,
+    }
+  })
+  const canEditRules = await canCommissionerAct(leagueId, userId, 'league').catch(() => false)
 
   return NextResponse.json({
     config: {
@@ -117,6 +121,8 @@ export async function GET(
       capGrowthPercent: config.capGrowthPercent,
       contractMinYears: config.contractMinYears,
       contractMaxYears: config.contractMaxYears,
+      tagWindowOpen,
+      rookieOptionEnabled: config.rookieOptionEnabled,
       rookieContractYears: config.rookieContractYears,
       minimumSalary: config.minimumSalary,
       deadMoneyEnabled: config.deadMoneyEnabled,
@@ -135,42 +141,26 @@ export async function GET(
       offseasonPhaseEndsAt: config.offseasonPhaseEndsAt ? config.offseasonPhaseEndsAt.toISOString() : null,
     },
     myRosterId: myRosterId ?? undefined,
-    contractsNote: importedCapContractsNote(leagueRow?.platform, contractsOnFile),
-    canImportContracts,
-    canEditRules: await canCommissionerAct(leagueId, userId, 'league').catch(() => false),
-    ledger: ledger
-      ? {
-          rosterId: ledger.rosterId,
-          capYear: ledger.capYear,
-          totalCapHit: ledger.totalCapHit,
-          deadMoneyHit: ledger.deadMoneyHit,
-          rolloverUsed: ledger.rolloverUsed,
-          capSpace: ledger.capSpace,
-        }
-      : null,
-    futureProjection,
-    contracts: activeContracts.map((c) => ({
-      id: c.id,
-      playerId: c.playerId,
-      playerName: c.playerName,
-      position: c.position,
-      salary: c.salary,
-      yearsTotal: c.yearsTotal,
-      contractYear: c.contractYear,
-      yearsRemaining: c.yearSigned + c.yearsTotal - capYear - 1,
-      canPreviewTag: isFranchiseTagWindowOpen(config, leagueRow) &&
-        !c.franchiseTagAt && c.status !== 'tagged' && c.yearSigned + c.yearsTotal === capYear + 1,
-      status: c.status,
-      source: c.source,
-    })),
-    expiringCount,
-    extensionCandidatesCount,
-    tagCandidatesCount,
-    deadMoneyTotal,
+    leagueTeams,
+    canManageContracts: canManage,
+    contractsNote: importedCapContractsNote(leagueRow?.platform, current.length)
+      ?? (missing && myRosterId ? 'Your team has no current contracts on file. Ask your commissioner to check the import before planning bids.' : null),
+    canImportContracts: imported && canEditRules,
+    canEditRules,
+    ledger: first ? {
+      rosterId: myRosterId, capYear, totalCapHit: first.totalCapHit, deadMoneyHit: first.deadMoney,
+      rolloverUsed: credits.find(c => c.capYear === capYear)?.rolloverUsed ?? 0, capSpace: first.projectedSpace,
+    } : null,
+    futureProjection: projection.slice(0, 5),
+    bidProjection: projection.length > 5 ? projection : undefined,
+    contracts: own,
+    expiringCount: own.filter(c => c.yearsRemaining === 0).length,
+    extensionCandidatesCount: own.filter(c => c.extension).length,
+    tagCandidatesCount: own.filter(c => c.canPreviewTag).length,
+    deadMoneyTotal: first?.deadMoney ?? 0,
     rookieContractCount: activeContracts.filter((c) => c.source === 'rookie_draft').length,
     events: events.map((e) => ({
       eventType: e.eventType,
-      metadata: e.metadata,
       createdAt: e.createdAt,
     })),
     league: leagueRow

@@ -16,8 +16,8 @@ const ACTIVE_STATUSES = ['active', 'tagged', 'option_exercised']
 
 export function isFranchiseTagWindowOpen(config: SalaryCapConfig, league?: {
   status?: string | null; lifecycleState?: string | null; settings?: unknown
-} | null): boolean {
-  if (!config.franchiseTagEnabled || (config.offseasonPhaseEndsAt && config.offseasonPhaseEndsAt <= new Date())) return false
+} | null, now = new Date()): boolean {
+  if (!config.franchiseTagEnabled || (config.offseasonPhaseEndsAt && config.offseasonPhaseEndsAt <= now)) return false
   if (config.offseasonPhase === 'tag' || config.offseasonPhase === 'expiration') return true
   if (!league || ['pre_draft', 'setup', 'drafting'].includes(league.status ?? '')) return false
   const settings = league.settings as Record<string, unknown> | null

@@ -29,7 +29,7 @@ export function SalaryCapBidCheck({
   waiversHref: string
 }) {
   const cfg = summary.config
-  const projection = summary.futureProjection
+  const projection = summary.bidProjection ?? summary.futureProjection
   const minYears = Math.max(1, cfg.contractMinYears)
   const maxYears = Math.max(minYears, cfg.contractMaxYears)
   const thisYearSpace = projection.length ? [...projection].sort((a, b) => a.capYear - b.capYear)[0].projectedSpace : 0
@@ -55,9 +55,9 @@ export function SalaryCapBidCheck({
   }
 
   return (
-    <div className={spStyles.page} style={{ padding: 0 }} data-testid="salary-bid-check">
+    <div className={spStyles.page} style={{ padding: 'clamp(10px, 2cqi, 24px)' }} data-testid="salary-bid-check">
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <button type="button" className={spStyles.btn} onClick={onBack} aria-label="Back to the cap home" style={{ width: 44, padding: 0 }}>
+        <button type="button" className={spStyles.btn} onClick={onBack} aria-label="Back to the cap home" style={{ flex: '0 0 44px', padding: 0, fontSize: 24 }}>
           ‹
         </button>
         <div style={{ minWidth: 0 }}>
