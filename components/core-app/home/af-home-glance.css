@@ -68,6 +68,11 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+/* Give the league name both lines when two actions crowd the same row. */
+@container (max-width: 375px) {
+  .af-hgl .af-hgl-actions { flex-direction: column; }
+  .af-hgl .af-hgl-actions .af-hgl-chimmy { max-width: none; }
+}
 .af-hgl-primary:hover { filter: brightness(1.06); }
 .af-hgl-primary:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 @media (min-width: 721px) {
