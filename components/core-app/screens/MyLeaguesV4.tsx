@@ -6,6 +6,10 @@ import { searchText } from '@/lib/core-app/leagueSearchText'
 import Link from 'next/link'
 import { ScrollableTabs } from '../ScrollableTabs'
 import { CoreNavIcon } from '../CoreNavIcon'
+import { railRowMessages } from '@/lib/core-app/messages/railRow'
+import { PlayoffPositions } from '../PlayoffPositionLabel'
+import { PlayoffFilterSelect } from '../PlayoffFilterSelect'
+import { directoryPosition, playoffCounts, playoffSide, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
 import { LeagueAttention } from '../LeagueAttention'
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -119,6 +123,9 @@ export function MyLeaguesV4({
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
   const g = useMessages(myLeaguesGuideMessages)
+  const playoffCopy = useMessages(railRowMessages)
+  const positions = useContext(PlayoffPositions)
+  const [playoffs, setPlayoffs] = useState<PlayoffFilter>('all')
   const attention = useContext(LeagueAttention)
   const searchInput = useRef<HTMLInputElement>(null)
   const [adding, setAdding] = useState(false)
@@ -147,8 +154,9 @@ export function MyLeaguesV4({
 
   const q = searchText(query)
   const terms = useMemo(() => q.split(/\s+/), [q])
-  const narrowed = Boolean(q || running || sport !== undefined || platform !== 'all' || chip)
+  const narrowed = Boolean(playoffs !== 'all' || q || running || sport !== undefined || platform !== 'all' || chip)
   function resetFilters() {
+    setPlayoffs('all')
     setQuery('')
     setPlatform('all')
     setSport(undefined)
@@ -160,7 +168,7 @@ export function MyLeaguesV4({
   const hiddenKey = hiddenIds.join('.')
   const hiddenSet = useMemo(() => new Set(hiddenKey ? hiddenKey.split('.') : []), [hiddenKey])
   // Out of the tiers unless the reader is searching — then a hidden league is found where it lives.
-  const hiddenLeagues = useMemo(() => (q ? [] : leagues.filter((l) => hiddenSet.has(l.id))), [leagues, hiddenSet, q])
+  const hiddenLeagues = useMemo(() => (q || playoffs !== 'all' ? [] : leagues.filter((l) => hiddenSet.has(l.id))), [leagues, hiddenSet, q, playoffs])
 
   const candidates = useMemo(() => {
     return leagues.filter((l) => {
@@ -177,7 +185,7 @@ export function MyLeaguesV4({
   const needs = useMemo(() => new Set(candidates.filter(l =>
     l.tier === 'needs' || attention.get(l.id)?.some(kind => kind === 'offer' || kind === 'lineup')
   ).map(l => l.id)), [candidates, attention])
-  const filtered = useMemo(() => {
+  const scoped = useMemo(() => {
     return candidates.filter(l => {
       if (chip === 'needs' && !needs.has(l.id)) return false
       if (chip === 'playing' && l.tier !== 'playing') return false
@@ -192,6 +200,10 @@ export function MyLeaguesV4({
       return true
     }).map(l => needs.has(l.id) && l.tier !== 'needs' ? { ...l, tier: 'needs' as const } : l)
   }, [candidates, chip, needs])
+  const countsByPosition = useMemo(() => playoffCounts(scoped.map(l => directoryPosition(l, positions[l.id]))), [scoped, positions])
+  const filtered = useMemo(() => playoffs === 'all' ? scoped :
+    scoped.filter(l => playoffSide(directoryPosition(l, positions[l.id])) === playoffs),
+  [scoped, positions, playoffs])
   const sortedFiltered = useMemo(() => sortLeagues(filtered, effectiveSort), [filtered, effectiveSort])
 
   /*
@@ -204,13 +216,13 @@ export function MyLeaguesV4({
   /* History is only searched when the "+ history" toggle is on — the handoff's
      "543 past seasons searchable via + history". */
   const filteredHistory = useMemo(() => {
-    if (!showHistory || running || chip || sport !== undefined) return []
+    if (playoffs !== 'all' || !showHistory || running || chip || sport !== undefined) return []
     return history.filter((h) => {
       if (platform !== 'all' && h.platform !== platform) return false
       if (q && !terms.every(term => searchText(h.name + ' ' + platformLabel(h.platform)).includes(term))) return false
       return true
     })
-  }, [history, showHistory, platform, q, terms, chip, running, sport])
+  }, [history, showHistory, platform, q, terms, chip, running, sport, playoffs])
 
   const tiers: MyLeaguesTier[] = ['needs', 'playing', 'predraft', 'quiet']
   /*
@@ -243,7 +255,9 @@ export function MyLeaguesV4({
    */
   const head = useMemo(() => myLeaguesHeadline(leagues), [leagues])
   const matching = filtered.length + filteredHistory.length
-  const headline = narrowed ? g.filteredTitle :
+  const headline = playoffs === 'inside' ? playoffCopy.playoffInside :
+    playoffs === 'outside' ? playoffCopy.playoffOutside :
+    narrowed ? g.filteredTitle :
     head.lead === 'fix' ? g.headFix(head.fix)
       : head.lead === 'questionable' ? g.headQuestionable(head.questionable)
         : head.lead === 'drafting' ? g.headDrafting(head.drafting)
@@ -368,16 +382,17 @@ export function MyLeaguesV4({
                 }
               }}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={showHistory ? g.historySearch(counts.all) : g.leagueSearch}
+              placeholder={playoffs !== 'all' || countsByPosition.inside || countsByPosition.outside ? copy('Search leagues') : showHistory ? g.historySearch(counts.all) : g.leagueSearch}
               aria-label={copy('Search leagues')}
               className="af-ml-search-input"
             />
           </label>
+          <PlayoffFilterSelect value={playoffs} counts={countsByPosition} onChange={setPlayoffs} />
         </div>
 
         {showScope && (
           <div className="af-ml-scope" role="group" aria-label={copy('My leagues')}>
-            <button type="button" aria-pressed={!running && !chip} onClick={() => { setRunning(false); setChip(null) }}>
+            <button type="button" aria-pressed={!running && !chip && playoffs === 'all'} onClick={() => { setRunning(false); setChip(null); setPlayoffs('all') }}>
               {copy('All leagues')}
             </button>
             {showNeeds && <button type="button" aria-pressed={chip === 'needs'} onClick={() => setChip(c => c === 'needs' ? null : 'needs')}>

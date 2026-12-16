@@ -1,5 +1,6 @@
 import React from 'react'
-import { render } from '@testing-library/react'
+import { PlayoffPositions } from '@/components/core-app/PlayoffPositionLabel'
+import { fireEvent, render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 /**
@@ -65,17 +66,19 @@ describe('leagueDot — one colour, one meaning', () => {
   })
 })
 
-function renderList(leagues: MyLeaguesLeague[]) {
+function renderList(leagues: MyLeaguesLeague[], positions: React.ContextType<typeof PlayoffPositions> = {}) {
   return render(
-    <MyLeaguesV4
-      leagues={leagues}
-      history={[]}
-      counts={{ live: leagues.length, history: 0, all: leagues.length, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
-      platforms={['sleeper']}
-      coverage={[]}
-      notice={null}
-      importHref="/import"
-    />,
+    <PlayoffPositions.Provider value={positions}>
+      <MyLeaguesV4
+        leagues={leagues}
+        history={[]}
+        counts={{ live: leagues.length, history: 0, all: leagues.length, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
+        platforms={['sleeper']}
+        coverage={[]}
+        notice={null}
+        importHref="/import"
+      />
+    </PlayoffPositions.Provider>,
   )
 }
 
@@ -183,5 +186,29 @@ describe('a league you run shows its health score on its row', () => {
     expect(pills[0].textContent).toBe('League health 72 ↓4')
     expect(pills[0].getAttribute('data-tone')).toBe('warn')
     expect(pills[0].closest('a')?.getAttribute('data-league-id')).toBe('run')
+  })
+})
+
+describe('Playoff filter', () => {
+  it('uses the actual cutoff, excludes unknowns from both groups and clears without losing leagues', () => {
+    const { container, getByLabelText } = renderList(
+      [league('in'), league('out'), league('unknown')],
+      { in: { rank: 6, spots: 6 }, out: { rank: 5, spots: 4 } },
+    )
+    const control = getByLabelText('Filter by playoff position')
+    const ids = () => [...container.querySelectorAll('a.af-mlr')].map(a => a.getAttribute('data-league-id'))
+    expect(control.textContent).toContain('In playoff position (1)')
+    expect(control.textContent).toContain('Outside playoff spots (1)')
+    fireEvent.change(control, { target: { value: 'inside' } })
+    expect(ids()).toEqual(['in'])
+    fireEvent.change(control, { target: { value: 'outside' } })
+    expect(ids()).toEqual(['out'])
+    fireEvent.change(control, { target: { value: 'all' } })
+    expect(ids().sort()).toEqual(['in', 'out', 'unknown'])
+  })
+
+  it('does not offer the filter when no league has a known playoff line', () => {
+    const { container } = renderList([league('no-data')])
+    expect(container.querySelector('.af-playoff-filter')).toBeNull()
   })
 })

@@ -269,3 +269,37 @@
 }
 .af-core .af-playoff-position[data-position=outside] { color: var(--text2); }
 .af-core .af-rail-row .af-playoff-position { margin-top: 4px; }
+
+/* Playoff position stays beside search and inside the switcher's sticky controls. */
+.af-core .af-playoff-filter {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 6px;
+  color: var(--text2);
+  font: 700 13px/1.25 var(--field-body);
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.af-core .af-playoff-filter > span { display: inline-flex; align-items: center; gap: 6px; }
+.af-core .af-playoff-filter[data-active=true] { color: var(--accent); border-color: currentColor; }
+.af-core .af-playoff-filter:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.af-core .af-playoff-filter select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  font-size: 16px;
+  opacity: 0;
+  cursor: pointer;
+}
+.af-core.af-directory .af-directory-tools .af-mlg-controls:has(.af-playoff-filter) {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.af-core.af-directory .af-mlg-controls:has(.af-playoff-filter) .af-ml-search { flex: 1 1 145px; }
+.af-core.af-directory .af-mlg-controls .af-playoff-filter { min-height: 50px; }
