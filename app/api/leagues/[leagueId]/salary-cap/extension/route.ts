@@ -8,8 +8,6 @@ import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
 import { isSalaryCapLeague } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 import { applyExtension } from '@/lib/salary-cap/ExtensionService'
-import { getOrCreateLedger } from '@/lib/salary-cap/CapCalculationService'
-import { getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,17 +40,5 @@ export async function POST(
   const result = await applyExtension(leagueId, String(contractId), Number(newYears), Number(newSalary), userId)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status ?? 400 })
 
-  const config = await getSalaryCapConfig(leagueId)
-  if (config) {
-    const { prisma } = await import('@/lib/prisma')
-    const contract = await prisma.playerContract.findUnique({ where: { id: contractId }, select: { rosterId: true } })
-    if (contract) {
-      // Refresh every season the extension covers, keyed on the league's season rather than the calendar year.
-      const capYear = config.season ?? new Date().getFullYear()
-      for (let year = capYear; year <= capYear + Number(newYears); year += 1) {
-        await getOrCreateLedger(config, contract.rosterId, year)
-      }
-    }
-  }
   return NextResponse.json({ ok: true })
 }

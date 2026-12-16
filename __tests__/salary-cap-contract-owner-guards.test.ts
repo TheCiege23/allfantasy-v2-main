@@ -41,7 +41,7 @@ function world() {
       }),
       create: vi.fn(async ({ data }) => { state.contracts.push({ ...original(), ...data, id: 'extension' }); return data }),
     },
-    salaryCapTeamLedger: { findUnique: vi.fn(async () => null) },
+    salaryCapTeamLedger: { findUnique: vi.fn(async () => null), upsert: vi.fn() },
     salaryCapEventLog: { count: vi.fn(async () => 0), create: vi.fn(async ({ data }) => { state.events.push(data); return data }) },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>, _options?: unknown) => {
       const before = structuredClone(state)
