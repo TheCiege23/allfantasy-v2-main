@@ -84,14 +84,19 @@ describe('LeagueHome redraft deck', () => {
   })
 
   it('on a phone the recap is three rows and "This week" keeps its two cells side by side (2026-11-24)', () => {
-    const strip = (f: string) => readFileSync(join(process.cwd(), f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    // Line endings normalised first: on a Windows checkout the files are CRLF, and the `}\n}` marker below
+    // then matched nothing, so the check read to the end of the file and failed on a rule outside the query.
+    const strip = (f: string) => readFileSync(join(process.cwd(), f), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
     const rd = strip('components/core-app/af-league-home-redraft.css')
     const phone = rd.slice(rd.lastIndexOf('@media (max-width:720px)'))
     expect(phone).toMatch(/\.af-lh-rd-recap-grid\{grid-template-columns:minmax\(0,1fr\)/)
     expect(phone).toMatch(/\.af-lh-rd-recap-grid dd\{display:contents\}/)
     const og = strip('components/core-app/af-league-overview-guide.css')
     const narrow = og.slice(og.indexOf('@media (max-width: 800px)'))
-    expect(narrow.slice(0, narrow.indexOf('}\n}'))).not.toContain('grid-template-columns: minmax(0, 1fr)')
+    const end = narrow.indexOf('}\n}')
+    // The query's own closing brace must be found, or the slice below is not the query.
+    expect(end).toBeGreaterThan(0)
+    expect(narrow.slice(0, end)).not.toContain('grid-template-columns: minmax(0, 1fr)')
   })
 
   it('puts the page tools at the foot of a redraft Home in the shell, and names the platform properly', () => {

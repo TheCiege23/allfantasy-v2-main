@@ -105,7 +105,7 @@ export type HubViewData = {
   coOwners: { rosterId: string; invitations: HubCoOwner[] } | null | undefined
   invite: { link: string | null; filled: number; capacity: number | null } | null | undefined
   draftHistory: { title: string; status: string; resultsHref?: string | null } | null | undefined
-  seasons: Array<{ year: number; champion: string | null; runnerUp: string | null }> | null | undefined
+  seasons: Array<{ year: number; champion: string | null; runnerUp: string | null; championAvatar?: string | null }> | null | undefined
   standings: HubStandingRow[] | null | undefined
   highScores: Array<{ rank: number; holder: string; season: number | null; week?: number | null; value: string }> | null | undefined
   /** Set when team highs come from final results rather than the record-book engine: the seasons covered. */
@@ -2599,10 +2599,21 @@ function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; s
               {data.seasons === undefined ? <Loading lines={2} /> : !data.seasons?.length ? (
                 <p className="af-lsh-note" style={{ marginTop: 0 }}>{t('Past seasons appear here once one is complete.')}</p>
               ) : data.seasons.map((s) => (
-                <div className="af-lsh-season" key={s.year}>
+                /*
+                 * A season with a champion hangs a pennant (2026-12-15): the year on the pennant, the
+                 * champion's picture and name beside it. A season with no champion on record keeps the
+                 * plain row, so a pennant always means a title.
+                 */
+                <div className="af-lsh-season" key={s.year} data-testid="record-book-past-season" data-pennant={s.champion ? 'true' : undefined}>
+                  {s.champion ? (
+                    <>
+                      <span className="af-lsh-pennant" data-testid="record-book-pennant">{s.year}</span>
+                      <Face name={s.champion} src={s.championAvatar} />
+                    </>
+                  ) : null}
                   <div>
-                    <strong>{t(`${s.year} Season`)}</strong>
-                    <span>{s.champion ? `${t(championWord(data.kind))} · ${s.champion}` : t('Champion not recorded')}{s.runnerUp ? ` · ${t(`Runner-up ${s.runnerUp}`)}` : ''}</span>
+                    <strong>{s.champion ?? t(`${s.year} Season`)}</strong>
+                    <span>{s.champion ? t(championWord(data.kind)) : t('Champion not recorded')}{s.runnerUp ? ` · ${t(`Runner-up ${s.runnerUp}`)}` : ''}</span>
                   </div>
                 </div>
               ))}
