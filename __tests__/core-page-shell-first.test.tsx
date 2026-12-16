@@ -334,6 +334,9 @@ describe('/core renders the shell first', () => {
     const boundary = findElement(tree, (el) => el.type === Suspense && el.key === 'trades|L1')
     expect(boundary, 'a Suspense boundary keyed on screen|league').not.toBeNull()
 
+    // League actions resolve separately from the context bar, even outside Home.
+    expect(findElement(tree, (el) => el.type === Suspense && el.key === 'league-actions|L1')).not.toBeNull()
+
     // Both context-bar slots stream behind their own boundaries, keyed on the league.
     const slots = findAll(tree, (el) => el.type === Suspense && el.key === 'L1')
     expect(slots, 'context-bar slot boundaries keyed on the league').toHaveLength(2)
