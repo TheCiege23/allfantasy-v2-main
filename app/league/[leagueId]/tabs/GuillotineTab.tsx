@@ -17,7 +17,7 @@ type GuillotineTabProps = {
  */
 export function GuillotineTab({ leagueId, sport, leagueName }: GuillotineTabProps) {
   return (
-    <div className="gl flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4" data-testid="guillotine-chop-tab">
+    <div className="gl flex min-h-0 flex-1 flex-col gap-3 sm:p-2" data-testid="guillotine-chop-tab">
       <GuillotineHome leagueId={leagueId} sport={String(sport)} leagueName={leagueName ?? undefined} />
     </div>
   )

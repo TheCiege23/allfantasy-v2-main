@@ -1,90 +1,77 @@
 /**
- * The chop moment (2026-11-06): the CHOPPED stamp, the slash and the dropped blade land on the chopped
- * team's AVATAR, never on its name or score. Before, the stamp's wrapper filled the whole card (`inset: 0`,
- * centred), so it covered 100% of the name box at 820 and 1440px and 72% at 390, and the slash ran through
- * the card's middle — the one team the moment is about could not be read.
+ * The chop lands on the head, never on the chopped team's name or score (2026-11-06), and the still picture is the
+ * animation's last frame (2026-12-16).
  *
- * Geometry by arithmetic, from the same CSS the browser reads: the "avatar zone" is the card's top padding
- * plus the avatar (GuillotineChopMoment renders it at size 56), and the name starts below it. Checked at the
- * default size and inside the `@container (max-width: 640px)` block.
+ * First drawn, the CHOPPED stamp filled the team's whole card and covered the name it was about. The drawing is new
+ * (components/guillotine/GuillyStage.tsx, guilly-stage.css, guilly-moment.css); the rule is the same, so it is held
+ * here from the CSS the browser reads: the stamp is a cell of the team's row, with nothing laid over the row at any
+ * width, and the blade falls in the picture beside it.
+ *
+ * Reduced motion and a return visit never play the drop: they draw `data-rig=down`. Those rules and the keyframes'
+ * 100% are two copies of one position, so they are compared.
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const CSS = readFileSync(join(process.cwd(), 'components/guillotine/guillotine-specialty.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-const TSX = readFileSync(join(process.cwd(), 'components/guillotine/GuillotineSpecialtyHome.tsx'), 'utf8')
+const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
+const MOMENT = read('components/guillotine/guilly-moment.css')
+const STAGE = read('components/guillotine/guilly-stage.css')
+const TSX = read('components/guillotine/GuillotineSpecialtyHome.tsx')
 
-/** Split into the top level and the body of the one 640px container block, by brace depth. */
-function split(css: string) {
-  const at = css.indexOf('@container (max-width: 640px)')
-  expect(at, 'no 640px container block').toBeGreaterThan(-1)
-  const open = css.indexOf('{', at)
-  let depth = 0
-  let end = open
-  for (let i = open; i < css.length; i++) {
-    if (css[i] === '{') depth++
-    else if (css[i] === '}' && --depth === 0) { end = i; break }
-  }
-  return { top: css.slice(0, at) + css.slice(end + 1), narrow: css.slice(open + 1, end) }
-}
-const { top, narrow } = split(CSS)
-
-function decls(css: string, selector: string): string {
+/** Every body of `selector { … }`, wherever it is (top level or inside a query). */
+function bodies(css: string, selector: string): string[] {
   const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const found = [...css.matchAll(new RegExp(`(?:^|[};])\\s*${esc}\\s*\\{([^}]*)\\}`, 'gm'))].map((m) => m[1])
-  return found.join(';')
+  return [...css.matchAll(new RegExp(`(?<=^|[};{])\\s*${esc}\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1]!)
 }
-function px(d: string, name: string): number | null {
-  const m = d.match(new RegExp(`(?:^|;|\\s)${name}\\s*:\\s*(-?[\\d.]+)px`))
-  return m ? Number(m[1]) : null
+const value = (body: string, name: string) => body.match(new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`))?.[1]?.trim() ?? null
+
+/** A keyframe's body at `stop`. */
+function frame(name: string, stop: string): string {
+  const at = STAGE.indexOf(`@keyframes ${name} {`)
+  expect(at, name).toBeGreaterThan(-1)
+  const body = STAGE.slice(at, STAGE.indexOf('\n}', at))
+  const m = body.match(new RegExp(`(?:^|\\n)\\s*${stop}\\s*\\{([^}]*)\\}`))
+  expect(m, `${name} ${stop}`).toBeTruthy()
+  return m![1]!
 }
-function paddingTop(d: string): number | null {
-  const m = d.match(/(?:^|;|\s)padding\s*:\s*([\d.]+)px/)
-  return m ? Number(m[1]) : null
-}
-const translateY = (d: string) => Number(d.match(/translateY\((-?[\d.]+)px\)/)?.[1] ?? NaN)
 
-// Size of the chop card's avatar, read from the component so the two cannot drift apart.
-const AVATAR = Number(TSX.match(/<Avatar id=\{b\.rosterId\} name=\{b\.name\} size=\{(\d+)\} \/>/)?.[1] ?? NaN)
-/** The blade SVG's viewBox is 200×110, drawn at the blade's width. */
-const BLADE_RATIO = 110 / 200
-
-const sizes = [
-  { label: 'default', css: top, fallback: top },
-  { label: 'narrow (≤640px container)', css: narrow, fallback: top },
-]
-
-describe.each(sizes)('the chop lands on the avatar, $label', ({ css, fallback }) => {
-  const pick = (sel: string, fn: (d: string) => number | null) => fn(decls(css, sel)) ?? fn(decls(fallback, sel))
-  const zone = () => {
-    const pad = pick('.card', paddingTop)
-    expect(pad, 'card padding').not.toBeNull()
-    expect(AVATAR, 'avatar size').toBeGreaterThan(0)
-    return pad! + AVATAR
-  }
-
-  it('the stamp is confined to the avatar zone, not centred on the whole card', () => {
-    const wrap = decls(top, '.stampWrap')
-    expect(wrap).not.toMatch(/inset\s*:\s*0\s*[;}]?/)
-    expect(wrap).toMatch(/(?:^|;|\s)top\s*:\s*0(?:px)?\s*;/)
-    const h = pick('.stampWrap', (d) => px(d, 'height'))
-    expect(h, 'stamp zone height').not.toBeNull()
-    expect(h!).toBeLessThanOrEqual(zone())
+describe('the stamp sits beside the name', () => {
+  it('is a cell of the row, between the name and the score, at every width', () => {
+    const stamps = bodies(MOMENT, '.gcm-stamp')
+    expect(stamps.length, 'the base rule and the narrow ones').toBeGreaterThanOrEqual(2)
+    for (const b of stamps) {
+      expect(value(b, 'position')).toBeNull()
+      expect(value(b, 'inset')).toBeNull()
+    }
+    const rows = bodies(MOMENT, '.gcm-bottom li')
+    for (const b of rows) expect(value(b, 'position')).toBeNull()
+    expect(value(rows[0]!, 'display')).toBe('grid')
+    const row = TSX.slice(TSX.indexOf('<span className="gcm-team">'), TSX.indexOf('<b>{fmt(b.points)}</b>'))
+    expect(row).toContain('className="gcm-stamp"')
   })
 
-  it('the slash cuts through the avatar, above the name', () => {
-    expect(decls(top, '.slash')).not.toMatch(/top\s*:\s*50%/)
-    const t = pick('.slash', (d) => px(d, 'top'))
-    expect(t, 'slash top').not.toBeNull()
-    expect(t!).toBeLessThan(zone())
+  it('a long team name wraps in its own column instead of running under it', () => {
+    expect(bodies(MOMENT, '.gcm-team')[0]).toMatch(/min-width:\s*0/)
+    expect(bodies(MOMENT, '.gcm-team strong')[0]).toMatch(/overflow-wrap:\s*anywhere/)
+    expect(bodies(MOMENT, '.gcm-bottom li')[0]).toMatch(/minmax\(0, 1fr\)/)
+  })
+})
+
+describe('the still picture is where the drop ends', () => {
+  it('the blade', () => {
+    const down = bodies(STAGE, '.gys-rig[data-rig=down] .gys-blade')[0]!
+    const end = frame('gys-drop', '100%')
+    for (const p of ['transform', 'clip-path']) expect(value(end, p), p).toBe(value(down, p))
+    // Reduced motion, caught mid-fall by a state change, shows the same.
+    const still = bodies(STAGE, '.gys-rig[data-rig=falling] .gys-blade').at(-1)!
+    for (const p of ['transform', 'clip-path']) expect(value(still, p), `reduced ${p}`).toBe(value(down, p))
   })
 
-  it('the dropped blade stops above the name', () => {
-    const bladeTop = pick('.blade', (d) => px(d, 'top'))!
-    const bladeWidth = pick('.blade', (d) => px(d, 'width'))!
-    const drop = translateY(decls(css, '.chopped .blade') || decls(fallback, '.chopped .blade'))
-    expect(Number.isFinite(drop)).toBe(true)
-    expect(bladeTop + drop + bladeWidth * BLADE_RATIO).toBeLessThanOrEqual(zone())
+  it('the head, one full turn later', () => {
+    const turn = (t: string | null) => (t ?? '').replace(/rotate\((-?[\d.]+)deg\)/, (_, d) => `rotate(${((Number(d) % 360) + 360) % 360}deg)`)
+    const heads = bodies(STAGE, '.gys-rig[data-rig=down] .gys-head').map((b) => value(b, 'transform')).filter(Boolean)
+    expect(heads).toHaveLength(1)
+    expect(turn(value(frame('gys-toss', '100%'), 'transform'))).toBe(turn(heads[0]!))
   })
 })

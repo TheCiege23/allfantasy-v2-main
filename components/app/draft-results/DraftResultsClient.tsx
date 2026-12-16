@@ -184,7 +184,7 @@ export function DraftResultsClient({
 
       {/* Guillotine post-draft intro (after rankings, before recap) */}
       {isGuillotine && (
-        <GuillotinePostDraftIntro leagueId={leagueId} onContinue={() => {}} />
+        <GuillotinePostDraftIntro leagueId={leagueId} sport={sport} onContinue={() => {}} />
       )}
 
       {/* Draft board recap */}

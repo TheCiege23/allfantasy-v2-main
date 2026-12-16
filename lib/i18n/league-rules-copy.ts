@@ -40,7 +40,7 @@ export const leagueRulesCopyEn: Record<string, string> = {
   'leagueRules.overview.teams.one': '{{n}} team competes in this league.',
   'leagueRules.overview.teams.other': '{{n}} teams compete in this league.',
   'leagueRules.overview.format.redraft': 'Redraft: every team drafts a new roster each season. Nothing carries over.',
-  'leagueRules.overview.format.guillotine': 'Guillotine: there are no playoffs. Each week the lowest-scoring team is chopped and its players go back into the pool. The last team standing wins.',
+  'leagueRules.overview.format.guillotine': 'Guilly: each week the lowest-scoring team is chopped and its players go back into the pool. The last team standing wins.',
   'leagueRules.overview.median': 'Each week you also play against the league median score, so a week can count as two results in the standings.',
 
   'leagueRules.scoring.points': 'Points league: your starters earn fantasy points for their real stats, and the higher total wins the week.',
@@ -647,7 +647,7 @@ export const leagueRulesCopyEs: Record<string, string> = {
   'leagueRules.overview.teams.one': 'En esta liga compite {{n}} equipo.',
   'leagueRules.overview.teams.other': 'En esta liga compiten {{n}} equipos.',
   'leagueRules.overview.format.redraft': 'Redraft: cada equipo hace un draft nuevo cada temporada. No se conserva nada.',
-  'leagueRules.overview.format.guillotine': 'Guillotina: no hay playoffs. Cada semana se elimina al equipo con menos puntos y sus jugadores vuelven a quedar disponibles. Gana el último equipo en pie.',
+  'leagueRules.overview.format.guillotine': 'Guilly: cada semana se elimina al equipo con menos puntos y sus jugadores vuelven a quedar disponibles. Gana el último equipo en pie.',
   'leagueRules.overview.median': 'Cada semana también juegas contra la puntuación mediana de la liga, así que una semana puede contar como dos resultados en la clasificación.',
 
   'leagueRules.scoring.points': 'Liga por puntos: tus titulares suman puntos fantasy por sus estadísticas reales y el total más alto gana la semana.',

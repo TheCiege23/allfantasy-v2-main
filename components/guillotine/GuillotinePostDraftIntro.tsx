@@ -1,69 +1,71 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { GuillyRig, GuillySceneBox } from './GuillyStage'
+import './guilly-moment.css'
 
 const STORAGE_KEY_PREFIX = 'guillotine_post_draft_intro_seen_'
-const INTRO_VIDEO_SRC = '/guillotine/Guillotine%20League%20Intro.mp4'
 
 interface GuillotinePostDraftIntroProps {
   leagueId: string
-  /** Call when user dismisses (Continue). */
+  /** Whose ball the head is (lib/guillotine/guillyArt.ts). */
+  sport?: string | null
+  /** Called when the viewer is done with it. */
   onContinue: () => void
 }
 
-export function GuillotinePostDraftIntro({ leagueId, onContinue }: GuillotinePostDraftIntroProps) {
+/**
+ * After the draft, on the results page: what happens now. It pointed at an intro video that was never in the repo,
+ * so every manager got a black box with a play button; this is the league's own guillotine and the three rules.
+ * Shown until dismissed, once per league on this device.
+ */
+export function GuillotinePostDraftIntro({ leagueId, sport, onContinue }: GuillotinePostDraftIntroProps) {
   const [show, setShow] = useState(false)
-  const [checked, setChecked] = useState(false)
 
   useEffect(() => {
-    if (!leagueId || typeof window === 'undefined') {
-      setChecked(true)
-      return
-    }
+    if (!leagueId) return
     try {
-      const seen = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${leagueId}`)
-      setShow(!seen)
+      setShow(!window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${leagueId}`))
     } catch {
       setShow(true)
     }
-    setChecked(true)
   }, [leagueId])
 
-  const handleContinue = useCallback(() => {
-    if (typeof window !== 'undefined' && leagueId) {
-      try {
-        window.localStorage.setItem(`${STORAGE_KEY_PREFIX}${leagueId}`, '1')
-      } catch {}
+  const dismiss = useCallback(() => {
+    try {
+      window.localStorage.setItem(`${STORAGE_KEY_PREFIX}${leagueId}`, '1')
+    } catch {
+      /* it shows again next visit */
     }
     setShow(false)
     onContinue()
   }, [leagueId, onContinue])
 
-  if (!checked || !show) return null
+  if (!show) return null
 
   return (
-    <section className="mt-8 rounded-2xl border border-white/10 bg-white/[0.03] p-6">
-      <h2 className="mb-3 text-lg font-semibold text-white">Guilly League — Intro</h2>
-      <p className="mb-4 text-sm text-white/70">
-        Your draft is complete. Watch a quick intro to how your Guilly League works.
-      </p>
-      <div className="rounded-xl overflow-hidden bg-black">
-        <video
-          className="w-full aspect-video"
-          src={INTRO_VIDEO_SRC}
-          controls
-          playsInline
-        />
-      </div>
-      <div className="mt-4 flex justify-end">
-        <button
-          type="button"
-          onClick={handleContinue}
-          className="rounded-lg bg-cyan-500/90 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
-        >
-          Continue
-        </button>
-      </div>
+    <section className="gcm mt-8" data-testid="guilly-post-draft" aria-labelledby="guilly-post-draft-title">
+      <GuillySceneBox scene="square-dusk" className="gcm-scene">
+        <div className="gcm-grid">
+          <GuillyRig sport={sport} state="armed" mood="nervous" className="gcm-rig" />
+          <div className="gcm-words">
+            <p className="gcm-kicker">Your draft is done</p>
+            <h2 id="guilly-post-draft-title" className="gcm-headline">Now keep your <em>head</em></h2>
+            <ul className="gcm-rules">
+              <li>Each chop, the lowest score is out.</li>
+              <li>A chopped team&rsquo;s players go back to the pool for everyone else.</li>
+              <li>The last team standing wins.</li>
+            </ul>
+            <div className="gcm-actions">
+              <Link className="gcm-btn" data-primary href={`/league/${encodeURIComponent(leagueId)}?tab=guillotine`} onClick={dismiss}>
+                See the Chop page
+              </Link>
+              <button type="button" className="gcm-btn" onClick={dismiss}>Got it</button>
+            </div>
+          </div>
+        </div>
+      </GuillySceneBox>
     </section>
   )
 }

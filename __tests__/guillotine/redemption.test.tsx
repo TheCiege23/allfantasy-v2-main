@@ -114,12 +114,14 @@ describe('the Chop page card', () => {
   it('🛑 once it has run: who came back, and the draft room link while it is live', () => {
     const reentry = { status: 'opened' as const, returned: [{ rosterId: 'a', name: 'Axes', isMe: true }], draftId: 'd1', draftStatus: 'in_progress' as const, href: '/league/L1/dispersal-draft/d1' }
     render(<GuillotineRedemptionCard view={view({ reentry, returning: null, standings: [] })} />)
-    expect(screen.getByTestId('guillotine-redemption-reentry').textContent).toBe('You · Axes is back. Your re-entry draft is on — pick your new roster. Draft now')
+    expect(screen.getByTestId('guillotine-redemption-reentry').textContent).toBe('You · Axes is back. Your re-entry draft is on — pick your new roster.')
+    expect(screen.getByTestId('guillotine-redemption-draft-link').textContent).toBe('Draft now')
     expect(screen.getByTestId('guillotine-redemption-draft-link').getAttribute('href')).toBe('/league/L1/dispersal-draft/d1')
     expect(screen.queryByTestId('guillotine-redemption-leader')).toBeNull()
     cleanup()
     render(<GuillotineRedemptionCard view={view({ reentry: { ...reentry, draftStatus: 'completed', returned: [{ rosterId: 'a', name: 'Axes', isMe: false }] } })} />)
-    expect(screen.getByTestId('guillotine-redemption-reentry').textContent).toBe('Axes is back. The re-entry draft is done. See the picks')
+    expect(screen.getByTestId('guillotine-redemption-reentry').textContent).toBe('Axes is back. The re-entry draft is done.')
+    expect(screen.getByTestId('guillotine-redemption-draft-link').textContent).toBe('See the picks')
     cleanup()
     render(<GuillotineRedemptionCard view={view({ reentry: { status: 'nobody', returned: [], draftId: null, draftStatus: null, href: null } })} />)
     expect(screen.getByTestId('guillotine-redemption-reentry').textContent).toContain('Nobody came back')

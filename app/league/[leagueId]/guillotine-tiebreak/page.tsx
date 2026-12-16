@@ -6,27 +6,38 @@
  * here; the API refuses anyone but the commissioner.
  */
 
-import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { ChopUndoCard } from '@/components/guillotine/ChopUndoCard'
 import { CommissionerTiebreakDesk } from '@/components/guillotine/CommissionerTiebreakDesk'
-import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { GuillyPage } from '@/components/guillotine/GuillyPage'
+import { useMessages } from '@/components/i18n/useMessages'
+import { defineMessages } from '@/lib/i18n/messages'
+
+const copy = defineMessages({
+  en: {
+    back: 'Back to the league',
+    title: 'Decide the chop',
+    intro: "When your league's tiebreak order leaves a tie to you, pick who goes. The chop happens within a few minutes.",
+  },
+  es: {
+    back: 'Volver a la liga',
+    title: 'Decide la eliminación',
+    intro: 'Cuando el orden de desempate de tu liga te deja un empate, elige quién cae. La eliminación ocurre en unos minutos.',
+  },
+})
 
 export default function GuillotineTiebreakPage() {
   const params = useParams<{ leagueId: string }>()
-  const { t } = useOptionalLanguage()
+  const c = useMessages(copy)
   const leagueId = params?.leagueId ?? ''
   return (
-    <main className="mx-auto max-w-2xl px-4 py-6">
-      <Link href={`/league/${encodeURIComponent(leagueId)}`} className="text-sm text-white/60 underline">
-        {t('league.common.backToLeague')}
-      </Link>
-      {leagueId && (
-        <div className="mt-4 space-y-6">
+    <GuillyPage leagueId={leagueId} backLabel={c.back} title={c.title} intro={c.intro} testId="guilly-tiebreak-page">
+      {leagueId ? (
+        <>
           <CommissionerTiebreakDesk leagueId={leagueId} />
           <ChopUndoCard leagueId={leagueId} />
-        </div>
-      )}
-    </main>
+        </>
+      ) : null}
+    </GuillyPage>
   )
 }
