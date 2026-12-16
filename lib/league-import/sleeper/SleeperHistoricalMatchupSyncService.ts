@@ -374,6 +374,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
   leagueId: string
   maxPreviousSeasons?: number
   archiveWeekly?: boolean
+  loadMoves?: (externalId: string) => Promise<import('@/lib/sleeper-client').SleeperTransaction[]>
   force?: boolean
 }): Promise<SleeperHistoricalMatchupSyncSummary> {
   const league = await prisma.league.findUnique({
@@ -585,11 +586,18 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
 
       let metadata: unknown = existingSeason?.metadata
       if (archive) {
-        const stamp = await persistWeeklyArchive(league.id, seasonState.league, weekMatchups, sport)
+        const load = args.loadMoves
+        const stamp = await persistWeeklyArchive(league.id, seasonState.league, weekMatchups, sport,
+          load ? { rosters, load: () => load(seasonState.externalLeagueId) } : undefined)
         weeklyRows += stamp.games
         weeklyRosters += stamp.snapshots
         if (stamp.issues.length) {
           gaps.push(seasonState.season + ': ' + stamp.issues[0])
+          // Keep the supporting events even if the elimination week itself is missing.
+          if (stamp.vacancies?.length) {
+            await persistDynastySeason(league.id, seasonState.season, seasonState.externalLeagueId,
+              'sleeper', mergeSeasonMetadata(metadata, { sleeperWeeksV1: stamp }))
+          }
           // Preserve previously imported matchups and the bracket until the feed is complete.
           continue
         }

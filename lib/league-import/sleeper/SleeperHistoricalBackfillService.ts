@@ -110,6 +110,19 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
   const matchupsPromise = syncSleeperHistoricalMatchupsAfterImport({
     maxPreviousSeasons: 32,
     archiveWeekly: true,
+    loadMoves: async id => {
+      await transactionsPromise
+      const feed = archive.get(id)?.evidence
+      if (feed) return feed
+      // A settled trade receipt may have skipped the transaction fetch.
+      const { fetchSleeperTransactionWeeks } = await import('./SleeperHistoricalTransactionSyncService')
+      const { getLeagueTransactions } = await import('@/lib/sleeper-client')
+      const weeks = await fetchSleeperTransactionWeeks({
+        externalLeagueId: id, firstWeek: 1,
+        fetchWeek: (key, week) => getLeagueTransactions(key, week, { strict: true, requireWeek: true }),
+      }).catch(() => [])
+      return weeks.length === 18 ? weeks.flatMap(w => w.transactions) : []
+    },
     force: args.force,
     leagueId: args.leagueId,
   })
@@ -135,11 +148,14 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
       matchups.attempted === false ? matchups.reason : null].filter(Boolean)
     if (archive.size && archive.values().next().value?.sport === 'nfl') {
       if (drafts.seasonsConsidered !== archive.size) gaps.push('Incomplete draft season chain')
-      if ((matchups.seasonsProcessed ?? 0) + (matchups.seasonsSkippedComplete ?? 0) !== archive.size ||
+      if ((!matchups.error && (matchups.seasonsProcessed ?? 0) + (matchups.seasonsSkippedComplete ?? 0) !== archive.size) ||
           (seasonState.seasonsProcessed ?? 0) + (seasonState.seasonsSkippedAlreadyComplete ?? 0) !== archive.size) {
         gaps.push('Incomplete Sleeper season chain')
       }
-      const { readHistoryProof, weekMatches, tradesMatch } = await import('./SleeperHistoryVerification')
+      const { readHistoryProof, weekMatches, tradesMatch, saveDraftOrders } = await import('./SleeperHistoryVerification')
+      if (drafts.recoveredOrders?.length && !(await saveDraftOrders(args.leagueId, drafts.recoveredOrders))) {
+        gaps.push('Draft order could not be verified')
+      }
       const saved = (await readHistoryProof(args.leagueId)).filter(r => archive.get(r.ext)?.season === r.season)
       let weeksVerified = !matchups.error && !matchups.seasonsSkippedNoRosters &&
         (matchups.seasonsProcessed ?? 0) + (matchups.seasonsSkippedComplete ?? 0) === archive.size
@@ -151,14 +167,23 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
         if (!row || row.proof?.id !== id || row.ht !== row.proof.ht) idsVerified = false
         if (!tradesMatch(row, id) || row?.proof?.unresolved == null) managersChecked = false
         if (!weekMatches(row, id) || row?.weeks?.issues?.length || !tradesMatch(row, id)) gaps.push(source.season + ': history verification incomplete')
-        if (row?.proof?.unresolved) gaps.push(source.season + ': ' + row.proof.unresolved + ' trades lack a verified manager')
+        if (row?.proof?.unresolved) gaps.push(source.season + ': ' + row.proof.unresolved + (row.proof.unresolved === 1 ? ' trade lacks a verified manager' : ' trades lack a verified manager'))
       }
       const { publishSleeperCoverage } = await import('./SleeperWeeklyArchive')
       const totals = {
         snapshots: saved.reduce((n, r) => n + (r.players ?? 0), 0),
         trades: saved.reduce((n, r) => n + (r.trades ?? 0), 0),
       }
+      const orders = saved.flatMap(row => Object.values(row.orders ?? {}).filter(o =>
+        o.leagueId === row.ext && o.season === row.season && unavailableDraftSeasons.includes(row.season)))
+      const emptyWeeks = saved.flatMap(r => r.weeks?.vacancies ?? [])
+        .reduce((n, v) => n + v.through - v.from + 1, 0)
       historyCoverage = {
+        ...(emptyWeeks ? { emptyWeeks } : {}),
+        ...(orders.length ? { draftOrders: orders.map(o => ({
+          season: o.season, draftId: o.draftId, rosters: o.slots.map(x => x.rosterId),
+          accounts: o.slots.filter(x => x.accountId).length,
+        })) } : {}),
         verifiedLineups: weeksVerified ? totals.snapshots : null,
         verifiedTradeIds: idsVerified ? totals.trades : null,
         unresolvedTrades: managersChecked && idsVerified ? saved.reduce((n, r) => n + (r.proof?.unresolved ?? 0), 0) : null,

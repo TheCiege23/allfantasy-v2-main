@@ -1,9 +1,10 @@
+import { recoverDraftOrder, type DraftOrder } from './SleeperRecoveryEvidence'
 import type { Prisma } from '@prisma/client'
 import { sleeperDraftArchiveMetadata } from './draftArchiveMetadata'
 import { normalizeSportForWarehouse } from '@/lib/data-warehouse/types'
 import { runWithConcurrency } from '@/lib/async-utils'
 import { prisma } from '@/lib/prisma'
-import { getDraftPicks, getLeagueDrafts, getLeagueRosters } from '@/lib/sleeper-client'
+import { getSleeperDraftDetail, getDraftPicks, getLeagueDrafts, getLeagueRosters } from '@/lib/sleeper-client'
 import {
   SLEEPER_DRAFT_FETCH_CONCURRENCY,
   withSleeperHistoricalRequestLimit,
@@ -46,6 +47,7 @@ export interface SleeperHistoricalDraftSyncSummary {
   seasonsReplaced?: number
   importedDraftCount?: number
   unavailableSeasons?: number[]
+  recoveredOrders?: DraftOrder[]
   importedPickCount?: number
   error?: string
   /** Completion-gate counters (P0-D). */
@@ -119,6 +121,7 @@ async function collectSleeperDraftFacts(args: {
   seasonsSkippedAlreadyComplete: number
   providerCallsAvoided: number
   picksRemapped: number
+  recoveredOrders: DraftOrder[]
   missingDrafts: number[]
   seasonsSkippedNoRosters: number
 }> {
@@ -152,6 +155,7 @@ async function collectSleeperDraftFacts(args: {
   let seasonsSkippedAlreadyComplete = 0
   let providerCallsAvoided = 0
   let picksRemapped = 0
+  const recoveredOrders: DraftOrder[] = []
   const missingDrafts: number[] = []
   let seasonsSkippedNoRosters = 0
 
@@ -261,6 +265,12 @@ async function collectSleeperDraftFacts(args: {
         const sourceDraft = drafts.find((draft) => draft?.draft_id === sourceDraftId)
         if (!Array.isArray(picks)) throw new Error('Invalid Sleeper draft selections')
         if (sourceDraft?.status === 'complete' && picks.length === 0) {
+          if (args.verify) {
+            const detail = await withSleeperHistoricalRequestLimit(() =>
+              getSleeperDraftDetail(sourceDraftId)).catch(() => null)
+            const order = recoverDraftOrder(detail, seasonLeague.externalLeagueId, seasonLeague.season, sourceDraftId)
+            if (order) recoveredOrders.push(order)
+          }
           return null
         }
         const tradedPicks = Array.isArray(picks) && picks.length > 0
@@ -366,6 +376,7 @@ async function collectSleeperDraftFacts(args: {
 
   return {
     missingDrafts,
+    recoveredOrders,
     rows: dedupedRows,
     seasons: Array.from(seasonsWithDrafts).sort((a, b) => b - a),
     importedDraftCount,
@@ -445,7 +456,7 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
     })
 
     const warning = collected.missingDrafts.length
-      ? { unavailableSeasons: collected.missingDrafts, error: 'Sleeper selections unavailable for ' + collected.missingDrafts.join(', ') } : {}
+      ? { recoveredOrders: collected.recoveredOrders, unavailableSeasons: collected.missingDrafts, error: 'Sleeper selections unavailable for ' + collected.missingDrafts.join(', ') } : {}
     if (args.verify) {
       const counts = new Map<number, number>()
       for (const row of collected.rows) counts.set(row.season, (counts.get(row.season) ?? 0) + 1)
