@@ -26,6 +26,7 @@ import { automaticRookieOrderFromSettings } from '@/lib/rookie-order/automaticRo
 
 import { listHeldTeams } from '@/lib/league/viewerTeams'
 import { canAccessLeague } from '@/lib/draft/access'
+import { loadLeaguePickBoard } from '@/lib/dynasty-core/leaguePickBoardService'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import {
   drawSpecialRookieLottery, initialDraftWheel, previewSpecialRookieOrder, setRookieLotterySchedule, storedSpecialRookieOrder,
@@ -34,12 +35,31 @@ import { rookieLotteryBroadcast } from '@/lib/rookie-order/rookieLotteryBroadcas
 import { rookieLotteryRevealEnd } from '@/lib/rookie-order/rookieBallLottery'
 import { postRookieLotteryResults, rookieLotteryChatId } from '@/lib/rookie-order/rookieLotteryChat'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
-import { activeSpecialRookieOrder, isSpecialRookieOrderMode, SPECIAL_ROOKIE_ORDER_LABELS } from '@/lib/rookie-order/specialRookieOrder'
+import {
+  activeSpecialRookieOrder, isSpecialRookieOrderMode, rookieLotterySettings, SPECIAL_ROOKIE_ORDER_LABELS, type RookieLotteryFormat, type RookieLotteryRanking,
+} from '@/lib/rookie-order/specialRookieOrder'
 
 export const dynamic = 'force-dynamic'
 
 function orderLabel(mode: unknown): string {
   return isSpecialRookieOrderMode(mode) ? SPECIAL_ROOKIE_ORDER_LABELS[mode] : mode === 'reverse_max_pf' ? 'Reverse Max PF' : 'Worst to First'
+}
+
+const LOTTERY_FORMAT_LABELS: Record<RookieLotteryFormat, string> = { nba_2027: 'New NBA format (2027)', classic: 'Classic NBA odds' }
+const LOTTERY_RANKING_LABELS: Record<RookieLotteryRanking, string> = { record: 'Standings', max_pf: 'Max PF' }
+
+/** First-round picks of this draft that changed hands: the team whose balls they ride on → who makes the pick. */
+async function tradedFirsts(leagueId: string, userId: string, season: number) {
+  const board = await loadLeaguePickBoard(leagueId, userId).then((read) => (read.ok ? read.board : null)).catch(() => null)
+  const owners: Record<string, { rosterId: string; name: string }> = {}
+  for (const team of board?.teams ?? []) {
+    for (const pick of team.bySeason[season] ?? []) {
+      if (pick.round === 1 && pick.originalRosterId && pick.originalRosterId !== team.rosterId) {
+        owners[pick.originalRosterId] = { rosterId: team.rosterId, name: team.name }
+      }
+    }
+  }
+  return owners
 }
 
 const VALID_VARIANTS = new Set(['dynasty', 'devy', 'c2c', 'keeper'])
@@ -81,7 +101,12 @@ export async function GET(
   const liveSeason = Number(search.get('liveSeason'))
   if (liveSeason > 0 && Number.isInteger(liveSeason) && isNativePlatform(league.platform)) {
     const stored = storedSpecialRookieOrder(league.settings)
-    const lottery = stored.ballLotteries?.[String(liveSeason)] ?? null
+    const saved = stored.ballLotteries?.[String(liveSeason)] ?? null
+    // The stored playoff slots are placeholders when the draw ran before the playoffs ended.
+    const lotteryTeams = new Set(saved?.oddsSnapshot.map((team) => team.rosterId))
+    const lottery = saved?.playoffPending
+      ? { ...saved, slotOrder: saved.slotOrder.filter((slot) => lotteryTeams.has(slot.rosterId)) }
+      : saved
     const broadcast = rookieLotteryBroadcast(lottery)
     return NextResponse.json({
       active: activeSpecialMode === 'nba_lottery',
@@ -105,11 +130,14 @@ export async function GET(
       const chatPosted = broadcast?.result ? Boolean(await prisma.leagueChatMessage.findUnique({
         where: { id: rookieLotteryChatId(leagueId, preview.season) }, select: { id: true },
       })) : false
-      const viewerRosterIds = previewMode === 'nba_lottery'
-        ? (await listHeldTeams(leagueId, session.user!.id!)).map((team) => team.rosterId)
-        : []
+      const [viewerRosterIds, pickOwners] = previewMode === 'nba_lottery'
+        ? await Promise.all([
+          listHeldTeams(leagueId, session.user!.id!).then((teams) => teams.map((team) => team.rosterId)),
+          tradedFirsts(leagueId, session.user!.id!, preview.season),
+        ])
+        : [[], {}]
       return {
-        ...preview, mode: previewMode, broadcast, chatPosted, viewerRosterIds,
+        ...preview, pickOwners, mode: previewMode, broadcast, chatPosted, viewerRosterIds,
         lottery: broadcast?.result ?? null,
         slots: revealing ? [] : preview.slots.map((slot) => ({ ...slot, teamName: slot.displayName })),
       }
@@ -119,6 +147,7 @@ export async function GET(
   return NextResponse.json({
     ...result,
     savedMode: savedConfig?.mode ?? null,
+    lotterySettings: rookieLotterySettings(league.settings),
     supportsSpecialOrders,
     activeSpecialMode,
     /** On unless the league switched it off: worst record first is the default. */
@@ -155,10 +184,19 @@ export async function PUT(
     return NextResponse.json({ error: 'This draft order requires a league hosted on AllFantasy.' }, { status: 400 })
   }
   const enabled = body.enabled !== false
+  const before = rookieLotterySettings(league.settings)
+  const lottery = mode === 'nba_lottery'
+    ? {
+      format: body.lotteryFormat === 'classic' || body.lotteryFormat === 'nba_2027' ? body.lotteryFormat as RookieLotteryFormat : before.format,
+      ranking: body.lotteryRanking === 'max_pf' || body.lotteryRanking === 'record' ? body.lotteryRanking as RookieLotteryRanking : before.ranking,
+    }
+    : null
   if (enabled && mode === 'consolation_finish' && (league.playoffLowerBracket === 'none' || league.playoffLowerBracket === 'toilet_bowl')) {
     return NextResponse.json({ error: 'Set the lower bracket to Consolation in Playoff Settings before enabling this draft order.' }, { status: 409 })
   }
-  if (enabled && mode === 'reverse_max_pf' && !(await isLeagueEntitledToLiveRookieOrder(league.userId))) {
+  // Max PF is the paid part of the rookie order wherever it is used. A league already on it keeps it.
+  const choosesMaxPf = mode === 'reverse_max_pf' || (lottery?.ranking === 'max_pf' && before.ranking !== 'max_pf')
+  if (enabled && choosesMaxPf && !(await isLeagueEntitledToLiveRookieOrder(league.userId))) {
     return NextResponse.json(
       {
         error: 'AF Commissioner is required to order the rookie draft by lowest max points for.',
@@ -171,7 +209,7 @@ export async function PUT(
 
   const oldConfig = await getRookieDraftOrderConfig(leagueId)
   const wheel = mode === 'draft_wheel' && enabled ? await initialDraftWheel(leagueId) : undefined
-  await saveRookieDraftOrderConfig(leagueId, { mode, enabled, wheel, userId: session.user.id })
+  await saveRookieDraftOrderConfig(leagueId, { mode, enabled, wheel, ...(lottery ? { lottery } : {}), userId: session.user.id })
 
   // Notify chat
   const changes: { field: string; oldValue: string; newValue: string }[] = []
@@ -184,6 +222,12 @@ export async function PUT(
   }
   if (oldConfig?.enabled !== enabled) {
     changes.push({ field: 'Rookie Draft Auto-Order', oldValue: oldConfig?.enabled ? 'On' : 'Off', newValue: enabled ? 'On' : 'Off' })
+  }
+  if (lottery && lottery.format !== before.format) {
+    changes.push({ field: 'Rookie Lottery Format', oldValue: LOTTERY_FORMAT_LABELS[before.format], newValue: LOTTERY_FORMAT_LABELS[lottery.format] })
+  }
+  if (lottery && lottery.ranking !== before.ranking) {
+    changes.push({ field: 'Rookie Lottery Ranking', oldValue: LOTTERY_RANKING_LABELS[before.ranking], newValue: LOTTERY_RANKING_LABELS[lottery.ranking] })
   }
   if (changes.length > 0) {
     await notifyCommissionerChange(leagueId, session.user.id, 'Rookie Draft Settings', changes).catch(() => {})
@@ -230,7 +274,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ le
   if (saved.changed) {
     const url = lotteryViewerUrl(leagueId, saved.season)
     const message = scheduledAt
-      ? `The ${saved.season} rookie draft lottery is scheduled for ${scheduledAt.slice(0, 16).replace('T', ' ')} UTC. See your local time, ball combinations, and odds in the lottery room: ${url}`
+      ? `The ${saved.season} rookie draft lottery is scheduled for ${scheduledAt.slice(0, 16).replace('T', ' ')} UTC. See your local time, ball count, and odds in the lottery room: ${url}`
       : `The ${saved.season} rookie draft lottery is awaiting a new time. Lottery room: ${url}`
     try {
       await createLeagueChatMessage(leagueId, userId, message, { type: 'system', metadata: { actionHref: url, rookieLotterySeason: saved.season } })

@@ -17,8 +17,9 @@ export async function postRookieLotteryResults(input: {
 }): Promise<void> {
   const { leagueId, userId, season, result, viewerUrl } = input
   if (Date.now() < rookieLotteryRevealEnd(result)) return
-  const picks = result.lotteryDraws.map((draw) =>
-    `1.${String(draw.pickSlot).padStart(2, '0')} ${draw.displayName} (${draw.balls?.join(', ')})`,
+  // A large league's full list stays in the lottery room.
+  const picks = result.lotteryDraws.slice(0, 16).map((draw) =>
+    `1.${String(draw.pickSlot).padStart(2, '0')} ${draw.displayName} (${draw.balls ? draw.balls.join(', ') : `ball ${draw.ball}`})`,
   )
   await createLeagueChatMessage(
     leagueId, userId,

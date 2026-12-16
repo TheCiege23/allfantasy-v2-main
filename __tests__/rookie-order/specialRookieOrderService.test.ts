@@ -88,6 +88,79 @@ describe('special rookie draft preview and seating', () => {
     expect(db.league.update).toHaveBeenCalledTimes(1)
   })
 
+  function stateful(config: Record<string, unknown>) {
+    let current = league({ enabled: true, mode: 'nba_lottery', ...config })
+    db.league.findUnique.mockImplementation(async () => current)
+    db.league.findUniqueOrThrow.mockImplementation(async () => current)
+    db.league.update.mockImplementation(async ({ data }) => { current = { ...current, settings: data.settings } })
+  }
+  const withTeams = (patch: Record<string, object>, input: object = {}) => ({
+    ...completed,
+    input: { ...completed.input, ...input, teams: completed.input.teams.map((team) => ({ ...team, ...patch[team.teamId] })) },
+  })
+
+  it('defaults to the 2027 format and lets the commissioner pick classic', async () => {
+    stateful({})
+    expect(await previewSpecialRookieOrder('league', 'nba_lottery')).toMatchObject({ format: 'nba_2027', ranking: 'record', ballCount: 8, drawCount: 4 })
+    stateful({ lotteryFormat: 'classic' })
+    const classic = await previewSpecialRookieOrder('league', 'nba_lottery')
+    expect(classic.odds.map((row) => row.weight)).toEqual([48, 33, 15, 4])
+    expect((await drawSpecialRookieLottery('league')).lottery).toMatchObject({ format: 'classic', ballCount: 100 })
+  })
+
+  it('ranks by record, then head-to-head, then points for', async () => {
+    stateful({})
+    // b scored more than a, but a won their game.
+    loadInput.mockResolvedValue(withTeams({ a: { wins: 2, losses: 11, pointsFor: 900 }, b: { wins: 2, losses: 11, pointsFor: 1000 } }))
+    const order = async () => (await previewSpecialRookieOrder('league', 'nba_lottery')).odds.map((row) => row.rosterId)
+    expect(await order()).toEqual(['a', 'b', 'c', 'd'])
+    const game = (week: number) => ({ week, homeRosterId: 'a', awayRosterId: 'b', homeScore: 100, awayScore: 90 })
+    db.redraftSeason.findFirst.mockResolvedValue({ season: 2027, status: 'complete', playoffStartWeek: 15, schedule: [game(3)] })
+    expect(await order()).toEqual(['b', 'a', 'c', 'd'])
+    db.redraftSeason.findFirst.mockResolvedValue({ season: 2027, status: 'complete', playoffStartWeek: 15, schedule: [game(16)] })
+    expect(await order()).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('ranks by Max PF when chosen, and says so when a team has none', async () => {
+    stateful({ lotteryRanking: 'max_pf' })
+    const values = { a: { maxPf: 1900 }, b: { maxPf: 1500 }, c: { maxPf: 1700 }, d: { maxPf: 1600 }, e: { maxPf: 2000 }, f: { maxPf: 2100 } }
+    loadInput.mockResolvedValue(withTeams(values))
+    const preview = await previewSpecialRookieOrder('league', 'nba_lottery')
+    expect(loadInput).toHaveBeenCalledWith('league', { skipMaxPf: false })
+    expect(preview.odds.map((row) => row.rosterId)).toEqual(['b', 'd', 'c', 'a'])
+    expect(preview).toMatchObject({ ranking: 'max_pf', rankedByPointsFor: false })
+    loadInput.mockResolvedValue(withTeams({ ...values, c: { maxPf: null } }))
+    expect(await previewSpecialRookieOrder('league', 'nba_lottery')).toMatchObject({ rankedByPointsFor: true })
+  })
+
+  it('can draw before the playoffs end, and the playoff slots follow the bracket afterwards', async () => {
+    stateful({})
+    db.redraftSeason.findFirst.mockResolvedValue({ season: 2027, status: 'playoffs', playoffStartWeek: 15, schedule: [] })
+    loadInput.mockResolvedValue(withTeams({}, { playoffGames: [] }))
+    const early = await drawSpecialRookieLottery('league')
+    expect(early).toMatchObject({ ready: false, lottery: { playoffPending: true } })
+    const drawn = early.slots.slice(0, 4).map((slot) => slot.rosterId)
+
+    // The lower seed wins the title, so it now picks last.
+    db.redraftSeason.findFirst.mockResolvedValue({ season: 2027, status: 'complete', playoffStartWeek: 15, schedule: [] })
+    loadInput.mockResolvedValue(withTeams({}, { playoffGames: [{ round: 1, teamA: 'e', teamB: 'f', winner: 'e', kind: 'championship' }] }))
+    const final = await previewSpecialRookieOrder('league', 'nba_lottery')
+    expect(final).toMatchObject({ ready: true, lottery: { playoffPending: false } })
+    expect(final.slots.map((slot) => slot.rosterId)).toEqual([...drawn, 'f', 'e'])
+    expect(db.league.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows where the balls stand during the season and refuses to draw', async () => {
+    stateful({})
+    db.league.findUnique.mockImplementation(async () => ({ ...league({ enabled: true, mode: 'nba_lottery' }), playoffTeams: 2 }))
+    db.redraftSeason.findFirst.mockResolvedValue({ season: 2027, status: 'active', playoffStartWeek: 15, schedule: [] })
+    loadInput.mockResolvedValue(withTeams({ e: { playoffSeed: null }, f: { playoffSeed: null } }, { regularSeasonComplete: false, playoffGames: [] }))
+    const preview = await drawSpecialRookieLottery('league')
+    expect(preview).toMatchObject({ projected: true, ready: false, lottery: null })
+    expect(preview.odds.map((row) => row.rosterId)).toEqual(['a', 'b', 'c', 'd'])
+    expect(db.league.update).not.toHaveBeenCalled()
+  })
+
   it('stores the time and waits for Draw even after the scheduled time', async () => {
     const now = Date.now()
     const scheduledAt = new Date(now + 60_000).toISOString()
