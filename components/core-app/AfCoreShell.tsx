@@ -607,6 +607,7 @@ type AfCoreShellProps = {
   liveGameCount?: number | null
   /** Expected active-game window, including a provider status that is one poll late. */
   gameDayActive?: boolean
+  leagueActions?: React.ReactNode
   children: React.ReactNode
   /**
    * The /core path the "What's this page?" strip explains. Unset in the app, where it reads the URL;
@@ -3200,6 +3201,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             one remembering.
           */}
           <GeoRestrictionNotice />
+          {props.leagueActions}
           {/*
             Game-day nudge, in the shell for the same reason the notice above is: every
             /core screen inherits it rather than each one remembering. It renders itself to
