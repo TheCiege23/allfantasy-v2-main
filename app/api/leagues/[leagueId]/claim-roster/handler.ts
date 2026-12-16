@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { assignLeagueSeat } from '@/lib/league/leagueSeats'
+import { assignLeagueSeat, choppedSeatRosterIds } from '@/lib/league/leagueSeats'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,7 +60,10 @@ export async function GET(
     select: { id: true },
   })
   const realUserIds = new Set(realUsers.map((u) => u.id))
-  const placeholders = allRosters.filter((r) => !realUserIds.has(r.platformUserId))
+  // A chopped team is out for the season and is not offered (2026-12-15): a native Guilly chop leaves an unclaimed
+  // team marked open, so this list showed it and the claim below seated a manager on it. Empty for other leagues.
+  const chopped = await choppedSeatRosterIds(prisma, leagueId)
+  const placeholders = allRosters.filter((r) => !realUserIds.has(r.platformUserId) && !chopped.has(r.id))
 
   const teams = await prisma.leagueTeam.findMany({
     where: { leagueId, externalId: { in: placeholders.map((r) => r.id) } },

@@ -20,6 +20,10 @@ const m = vi.hoisted(() => ({
   draftStatus: null as string | null,
   claim: { claimed: false } as { claimed: boolean; rosterId?: string },
   unclaimed: 0,
+  // Teams no person holds, by id, when a test needs the count to honour the ids the route leaves out.
+  unclaimedIds: null as string[] | null,
+  rosterRows: [] as Array<{ id: string; platformUserId: string; redraftRosterId: string | null }>,
+  chops: [] as Array<{ rosterId: string; choppedAt: Date }>,
   rosterCreate: vi.fn(async () => ({ id: 'roster-new' })),
   validate: vi.fn(async () => ({ valid: true, preview: { leagueId: 'L1' } })),
   gate: vi.fn(async () => ({ outcome: 'allow' })),
@@ -59,10 +63,17 @@ const tx = {
   $queryRaw: vi.fn(async () => []),
   roster: {
     findUnique: vi.fn(async (args: { where: { id?: string } }) => (args.where.id ? { id: args.where.id } : null)),
-    findMany: vi.fn(async () => []),
-    count: vi.fn(async () => m.unclaimed),
+    findMany: vi.fn(async () => m.rosterRows),
+    count: vi.fn(async (args?: { where?: { id?: { notIn?: string[] } } }) =>
+      m.unclaimedIds ? m.unclaimedIds.filter((id) => !(args?.where?.id?.notIn ?? []).includes(id)).length : m.unclaimed,
+    ),
     create: m.rosterCreate,
   },
+  // What a native Guilly league's chopped-team read touches (lib/league/leagueSeats.ts). No season row here, so
+  // every chop a test adds counts as this season's.
+  redraftSeason: { findFirst: vi.fn(async () => null) },
+  guillotineRosterState: { findMany: vi.fn(async () => m.chops) },
+  redraftRoster: { findMany: vi.fn(async () => []) },
   league: { findUnique: vi.fn(async () => m.league) },
   draftSession: { findFirst: vi.fn(async () => (m.draftStatus ? { status: m.draftStatus } : null)) },
   userProfile: { findFirst: vi.fn(async () => ({ displayName: 'Pat', sleeperUsername: null })) },
@@ -108,6 +119,10 @@ beforeEach(() => {
   m.draftStatus = null
   m.claim = { claimed: false }
   m.unclaimed = 0
+  m.unclaimedIds = null
+  m.rosterRows = []
+  m.chops = []
+  tx.guillotineRosterState.findMany.mockClear()
   m.request = null
   m.existingRoster = null
   m.outerLeague = { id: 'L1', platform: 'manual', settings: {} }
@@ -182,6 +197,53 @@ describe.each([
     const res = await POST(req({ code: 'ABC123' }))
     expect(res.status).toBe(200)
     expect(m.rosterCreate).toHaveBeenCalledTimes(1)
+  })
+})
+
+/*
+ * A chop leaves an unclaimed team marked open. The automatic claim skips a chopped team, and so must the count
+ * that decides whether to send the manager to the team picker: counted, a league whose only unclaimed teams were
+ * chopped opened a picker with nothing in it (2026-12-15).
+ */
+describe('a Guilly league mid-season whose open teams have been chopped', () => {
+  const open = (id: string) => ({ id, platformUserId: `open-slot-${id}`, redraftRosterId: null })
+
+  beforeEach(() => {
+    m.league = nativeLeague({ guillotineMode: true, leagueType: 'guillotine' })
+    m.draftStatus = 'completed'
+  })
+
+  it('says there is no team left when every unclaimed team was chopped', async () => {
+    m.rosterRows = [open('r-chopped')]
+    m.unclaimedIds = ['r-chopped']
+    m.chops = [{ rosterId: 'r-chopped', choppedAt: new Date('2026-10-06T08:00:00Z') }]
+    const res = await POST(req({ code: 'ABC123' }))
+    const body = await res.json()
+    expect(res.status).toBe(409)
+    expect(body.code).toBe('DRAFT_STARTED')
+    expect(body.error).toMatch(/no team left to join/)
+    expect(body.claimPrompt).toBeUndefined()
+    expect(m.rosterCreate).not.toHaveBeenCalled()
+  })
+
+  // CONTROL. A live unclaimed team beside the chopped one still sends the manager to the picker.
+  it('still offers the team picker when a live unclaimed team remains', async () => {
+    m.rosterRows = [open('r-chopped'), open('r-live')]
+    m.unclaimedIds = ['r-chopped', 'r-live']
+    m.chops = [{ rosterId: 'r-chopped', choppedAt: new Date('2026-10-06T08:00:00Z') }]
+    const res = await POST(req({ code: 'ABC123' }))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ success: true, claimPrompt: true })
+  })
+
+  // CONTROL. A league that is not a Guilly league never reads the chop table.
+  it('does not read chops for a redraft league', async () => {
+    m.league = nativeLeague()
+    m.unclaimedIds = ['r-open']
+    m.chops = [{ rosterId: 'r-open', choppedAt: new Date('2026-10-06T08:00:00Z') }]
+    const res = await POST(req({ code: 'ABC123' }))
+    expect(await res.json()).toMatchObject({ success: true, claimPrompt: true })
+    expect(tx.guillotineRosterState.findMany).not.toHaveBeenCalled()
   })
 })
 

@@ -5,7 +5,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { classifyDevice } from '@/lib/observability/requestContext'
-import { countSeatsHeldByPeople } from '@/lib/league/leagueSeats'
+import { choppedSeatRosterIds, countSeatsHeldByPeople } from '@/lib/league/leagueSeats'
 import { claimPlaceholderRoster } from '@/lib/league-import/placeholderClaim'
 import { assertPaidJoinAllowed, linkDuesToRoster } from '@/lib/league-finance/joinGate'
 import { validateInviteCode, validateFantasyInviteCode } from '@/lib/league-invite'
@@ -305,6 +305,17 @@ export async function createFantasyLeagueRoster(
         email: userEmail,
       },
     })
+
+    /*
+     * 🛑 NO NEW TEAM IN A GUILLY LEAGUE THAT HAS STARTED CHOPPING (2026-12-15). The claim above no longer hands
+     * out a chopped team, so when every unclaimed team left has been chopped it finds nothing, and the create
+     * below would then add a brand-new empty team to a league mid-season. A league roster with no season roster
+     * is exactly what stops the weekly chop for everyone (roster_mapping_incomplete), so the join is refused
+     * instead. The set is empty for a league that is not a native Guilly league and for one with no chop yet.
+     */
+    if (!claim.claimed && (await choppedSeatRosterIds(tx as Prisma.TransactionClient, leagueId)).size > 0) {
+      return { ok: false as const, error: 'This Guilly league has no open team left to join. Teams that have been chopped are out for the season.' }
+    }
 
     const roster = claim.claimed && claim.rosterId
       ? { id: claim.rosterId }

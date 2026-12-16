@@ -40,11 +40,22 @@ const WAIVER_SKIP_MESSAGES: Record<WaiverRunSkipReason, string> = {
   not_a_waiver_day: "League skipped: today is not a waiver day on the league's schedule. Pending claims settle on the next waiver day.",
   claims_not_due:
     "League skipped: every pending claim is still waiting (a dropped player's hold, or a blind-bid window). They settle on the first run after it ends.",
+  guillotine_state_unreadable:
+    "League skipped: the list of chopped Guilly teams could not be read, so no claim was settled. Pending claims stay pending and the next run tries again.",
 }
 
 function mapRunType(trigger: ProcessLeagueWaiversInput["trigger"]): string {
   if (trigger === "manual" || trigger === "admin") return "manual"
   return "scheduled"
+}
+
+/** Runs a reporting write (realtime row, audit line) that must never decide the job's outcome. */
+async function bestEffort(what: string, leagueId: string, write: () => Promise<unknown>): Promise<void> {
+  try {
+    await write()
+  } catch (error: unknown) {
+    console.warn(`[waivers.processLeague] ${what} not written`, { leagueId, error: toErrorMessage(error) })
+  }
 }
 
 async function notifyClaimOutcomes(leagueId: string, rawResults: ProcessedClaimResult[]): Promise<void> {
@@ -115,16 +126,20 @@ async function executeLockedWaiverProcess(input: {
   const { leagueId, trigger, dryRun, actorUserId, scheduledFor, idempotencyKey } = input
 
   try {
-    await publishRealtimeEvent({
-      leagueId,
-      eventType: "waivers.processing.started",
-      payload: {
-        automationJobId: input.jobId,
-        trigger,
-        dryRun,
-        scheduledFor: scheduledFor.toISOString(),
-      },
-    })
+    // Best-effort (2026-12-15): this row is written before the engine says whether the run is a skip, so
+    // a failed write here failed a job that had nothing to do. It announces the run; it is not the run.
+    await bestEffort("waivers.processing.started event", leagueId, () =>
+      publishRealtimeEvent({
+        leagueId,
+        eventType: "waivers.processing.started",
+        payload: {
+          automationJobId: input.jobId,
+          trigger,
+          dryRun,
+          scheduledFor: scheduledFor.toISOString(),
+        },
+      })
+    )
 
     if (dryRun) {
       const summary = summarizeWaiverProcessingResults([], {
@@ -187,20 +202,30 @@ async function executeLockedWaiverProcess(input: {
         ...summarizeWaiverProcessingResults([], { extraMetadata: { trigger, skippedReason } }),
         message,
       }
-      await publishRealtimeEvent({
-        leagueId,
-        eventType: "waivers.processing.completed",
-        payload: { processedCount: 0, awarded: 0, failed: 0, skippedReason },
-      })
-      await writeAutomationAuditLog({
-        leagueId,
-        action: "waivers.skipped",
-        entityType: "league",
-        entityId: leagueId,
-        jobId: input.jobId,
-        message,
-        metadata: { trigger, skippedReason },
-      })
+      /*
+       * 🛑 A SKIP MUST STAY A SKIP (2026-12-15). These two writes only report it. Un-caught, one failed
+       * write threw out of a run that had settled nothing, and the job was marked failed instead of
+       * skipped — during a Guilly hold this path runs every 5 minutes for a day or more, so it was the
+       * likeliest way for a held league's waiver job to use up its attempts and stop for good.
+       */
+      await bestEffort("waivers.processing.completed event (skip)", leagueId, () =>
+        publishRealtimeEvent({
+          leagueId,
+          eventType: "waivers.processing.completed",
+          payload: { processedCount: 0, awarded: 0, failed: 0, skippedReason },
+        })
+      )
+      await bestEffort("waivers.skipped audit log", leagueId, () =>
+        writeAutomationAuditLog({
+          leagueId,
+          action: "waivers.skipped",
+          entityType: "league",
+          entityId: leagueId,
+          jobId: input.jobId,
+          message,
+          metadata: { trigger, skippedReason },
+        })
+      )
       return {
         result: { status: "skipped", message, metadata: { summary } },
         rawResults: [],

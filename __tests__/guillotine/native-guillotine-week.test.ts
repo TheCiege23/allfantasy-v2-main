@@ -15,9 +15,14 @@ const db = vi.hoisted(() => ({
   guillotinePeriodScore: { findMany: vi.fn() },
   guillotineSeason: { updateMany: vi.fn(), findUnique: vi.fn() },
   roster: { findMany: vi.fn() },
-  league: { findUnique: vi.fn() },
+  league: { findUnique: vi.fn(), update: vi.fn() },
   guillotineLeagueConfig: { updateMany: vi.fn() },
+  // The draft floor saves the first chop week and what it replaced in one transaction, under the league row lock
+  // (lib/guillotine/firstChopWeekFloor.ts). The transaction client is this same double.
+  $queryRaw: vi.fn(async () => []),
+  $transaction: vi.fn(),
 }))
+db.$transaction.mockImplementation(async (fn: (tx: typeof db) => Promise<unknown>) => fn(db))
 const m = vi.hoisted(() => ({
   isGuillotineLeague: vi.fn(),
   getGuillotineConfig: vi.fn(),
@@ -669,6 +674,114 @@ describe('runNativeGuillotineWeek', () => {
       const afterDraft = vi.fn(async () => 11)
       await run(4, { firstChopWeekAfterDraft: afterDraft })
       expect(afterDraft).not.toHaveBeenCalled()
+    })
+  })
+
+  /*
+   * 2026-12-15: the saved first chop week belongs to the league, and the draft floor only ever raised it, so a league
+   * set to chop from week 1 that drafted late started its NEXT season from the late week too. The raise now remembers
+   * the week it replaced (lib/guillotine/firstChopWeekFloor.ts), and a later season puts it back.
+   */
+  describe('the draft floor belongs to one season (2026-12-15)', () => {
+    const FRESH_ROSTERS = LEAGUE_ROSTERS.filter((r) => r.id !== 'R-gone')
+    const config = (eliminationStartWeek: number) => ({
+      eliminationStartWeek, eliminationEndWeek: 17, teamsPerChop: 1, correctionWindow: 'after_stat_corrections',
+      statCorrectionHours: 24, customCutoffDayOfWeek: null, customCutoffTimeUtc: null,
+    })
+    // Last season (2025, season row s0): set to chop from week 1, drafted in week 6, saved as week 7.
+    const LAST_SEASON = { week: 1, raisedTo: 7, redraftSeasonId: 's0', season: 2025 }
+    const stored = (note: unknown) => db.league.findUnique.mockResolvedValue({ userId: 'owner-1', settings: { guillotineFirstChopFloor: note, keep: 'me' } })
+
+    it('the raise remembers the week it replaced, in the same transaction', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      db.league.findUnique.mockResolvedValue({ userId: 'owner-1', settings: { keep: 'me' } })
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 1 })
+      await run(11, { firstChopWeekAfterDraft: vi.fn(async () => 11) })
+      expect(db.$transaction).toHaveBeenCalledTimes(1)
+      expect(db.league.update).toHaveBeenCalledWith({
+        where: { id: 'L1' },
+        data: { settings: { keep: 'me', guillotineFirstChopFloor: { week: 1, raisedTo: 11, redraftSeasonId: 's1', season: 2026 } } },
+      })
+    })
+
+    it('a league with no config row saves no floor, so it remembers none', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 0 })
+      await run(11, { firstChopWeekAfterDraft: vi.fn(async () => 11) })
+      expect(db.league.update).not.toHaveBeenCalled()
+    })
+
+    it('🛑 the next season starts from the configured first chop week, not from last season’s draft', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored(LAST_SEASON)
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 1 })
+      // This season the league drafted on time. Before: week 7 was still the first chop, so nothing was chopped here.
+      expect(await run(4, { firstChopWeekAfterDraft: vi.fn(async () => 1) })).toMatchObject({ outcome: 'chopped', week: 1 })
+      expect(db.guillotineLeagueConfig.updateMany).toHaveBeenCalledTimes(1)
+      expect(db.guillotineLeagueConfig.updateMany).toHaveBeenCalledWith({ where: { leagueId: 'L1', eliminationStartWeek: 7 }, data: { eliminationStartWeek: 1 } })
+      // The note is used once: it goes with the restore, and nothing else in the settings is touched.
+      expect(db.league.update).toHaveBeenCalledWith({ where: { id: 'L1' }, data: { settings: { keep: 'me' } } })
+    })
+
+    it('and this season’s own late draft is then applied on top of the configured week', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored(LAST_SEASON)
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 })
+      expect(await run(6, { firstChopWeekAfterDraft: vi.fn(async () => 5) })).toMatchObject({ outcome: 'chopped', week: 5 })
+      expect(db.guillotineLeagueConfig.updateMany).toHaveBeenNthCalledWith(1, { where: { leagueId: 'L1', eliminationStartWeek: 7 }, data: { eliminationStartWeek: 1 } })
+      expect(db.guillotineLeagueConfig.updateMany).toHaveBeenNthCalledWith(2, { where: { leagueId: 'L1', eliminationStartWeek: { lt: 5 } }, data: { eliminationStartWeek: 5 } })
+      // What is remembered now is the configured week 1 and THIS season's floor.
+      expect(db.league.update).toHaveBeenLastCalledWith({
+        where: { id: 'L1' },
+        data: { settings: { keep: 'me', guillotineFirstChopFloor: { week: 1, raisedTo: 5, redraftSeasonId: 's1', season: 2026 } } },
+      })
+    })
+
+    it('a first chop week the commissioner saved since is left alone, and the old note is dropped', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(3))
+      stored(LAST_SEASON)
+      // The row no longer holds the floor's week 7, so the restore matches nothing.
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 0 })
+      expect(await run(4, { firstChopWeekAfterDraft: vi.fn(async () => 1) })).toMatchObject({ outcome: 'chopped', week: 3 })
+      expect(db.league.update).toHaveBeenCalledWith({ where: { id: 'L1' }, data: { settings: { keep: 'me' } } })
+    })
+
+    it('the season the floor was raised for keeps it: nothing is put back (this season is unchanged)', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored({ ...LAST_SEASON, redraftSeasonId: 's1', season: 2026 })
+      expect(await run(4, { firstChopWeekAfterDraft: vi.fn(async () => 7) })).toMatchObject({ outcome: 'waiting', week: 7 })
+      expect(db.$transaction).not.toHaveBeenCalled()
+      expect(db.guillotineLeagueConfig.updateMany).not.toHaveBeenCalled()
+      expect(db.league.update).not.toHaveBeenCalled()
+      // Once week 7 is over it is the first chop, as it was.
+      vi.clearAllMocks()
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored({ ...LAST_SEASON, redraftSeasonId: 's1', season: 2026 })
+      expect(await run(8, { firstChopWeekAfterDraft: vi.fn(async () => 7) })).toMatchObject({ outcome: 'chopped', week: 7 })
+      expect(db.$transaction).not.toHaveBeenCalled()
+    })
+
+    it('a season row re-made within the same year is not a new season: the floor holds', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored({ ...LAST_SEASON, redraftSeasonId: 's1-old', season: 2026 })
+      expect(await run(4, { firstChopWeekAfterDraft: vi.fn(async () => 7) })).toMatchObject({ outcome: 'waiting', week: 7 })
+      expect(db.$transaction).not.toHaveBeenCalled()
+    })
+
+    it('after the first chop nothing is put back or raised: the floor holds for the rest of the season', async () => {
+      arrange({ lastChopWeek: 2 })
+      stored(LAST_SEASON)
+      const afterDraft = vi.fn(async () => 11)
+      expect(await run(4, { firstChopWeekAfterDraft: afterDraft })).toMatchObject({ outcome: 'chopped', week: 3 })
+      expect(afterDraft).not.toHaveBeenCalled()
+      expect(db.$transaction).not.toHaveBeenCalled()
+      expect(db.guillotineLeagueConfig.updateMany).not.toHaveBeenCalled()
     })
   })
 

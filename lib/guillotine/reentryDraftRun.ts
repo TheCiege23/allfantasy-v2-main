@@ -27,7 +27,9 @@ import { leagueRosterLimit } from '@/lib/league/rosterLimit'
 import { resolveRedraftRosterIds } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 import { planRedemption, readRedemption, type GuillotineRedemption } from './redemption'
-import { filterReentryPool, readReentryRun, REENTRY_RUN_KEY, reentryDraftDecision, reentryFaab, type ReentryRun } from './reentryDraft'
+import { filterReentryPool, REENTRY_RUN_KEY, reentryDraftDecision, reentryFaab, reentryRunForSeason, type ReentryRun, type ReentrySeasonRef } from './reentryDraft'
+import { readPeriodWeeks } from './eliminationPeriods'
+import { getGuillotineConfig } from './GuillotineLeagueConfig'
 import { isImportedLeague } from './importedLeagueGuard'
 import { resolveRosterDisplayNames } from './rosterDisplayNames'
 import { loadPickemSeasonPoints } from './nextChopPickStore'
@@ -41,11 +43,14 @@ export type ReentryDraftOutcome =
 
 const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? { ...(v as Record<string, unknown>) } : {})
 
-/** Takes the league row lock and says whether this week's run is still unrecorded. */
-async function claimRun(leagueId: string, week: number, tx: Prisma.TransactionClient): Promise<boolean> {
+/**
+ * Takes the league row lock and says whether this week's run is still unrecorded THIS SEASON. A record left by an
+ * earlier season does not count (2026-12-15: it used to block the next season's comeback for the same week).
+ */
+async function claimRun(leagueId: string, week: number, season: ReentrySeasonRef, tx: Prisma.TransactionClient): Promise<boolean> {
   await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
   const row = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
-  return readReentryRun(row?.settings)?.week !== week
+  return reentryRunForSeason(row?.settings, season)?.week !== week
 }
 
 /** Writes the run record (the caller holds the league row lock). */
@@ -56,9 +61,9 @@ async function writeRun(leagueId: string, run: ReentryRun, tx: Prisma.Transactio
   await tx.league.update({ where: { id: leagueId }, data: { settings: settings as Prisma.InputJsonValue } })
 }
 
-async function recordRun(leagueId: string, run: ReentryRun): Promise<void> {
+async function recordRun(leagueId: string, run: ReentryRun, season: ReentrySeasonRef): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    if (await claimRun(leagueId, run.week, tx)) await writeRun(leagueId, run, tx)
+    if (await claimRun(leagueId, run.week, season, tx)) await writeRun(leagueId, run, tx)
   })
 }
 
@@ -160,20 +165,37 @@ export async function runReentryDraftForSeason(args: { seasonId: string; now?: D
     const gSeason = await prisma.guillotineSeason.findFirst({
       where: { leagueId },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, status: true, currentScoringPeriod: true, createdAt: true },
+      select: { id: true, status: true, currentScoringPeriod: true, createdAt: true, redraftSeasonId: true },
     })
     if (!gSeason) return { outcome: 'wait' }
+    // 2026-12-15: the newest Guilly season can belong to ANOTHER season of this league (a renewed league that has
+    // not drafted yet only has last year's). Nothing of this season has been chopped, so there is nothing to decide:
+    // judged on last year's final week, the comeback was recorded as missed before the season began.
+    if (gSeason.redraftSeasonId && gSeason.redraftSeasonId !== season.id) return { outcome: 'wait' }
+    // The run record belongs to a season: one left by an earlier season reads as absent (./reentryDraft.ts).
+    const seasonRef: ReentrySeasonRef = { seasonId: gSeason.id, startedAt: gSeason.createdAt }
+    const run = reentryRunForSeason(league.settings, seasonRef)
+    // Multi-week periods are counted from the first chop week (./eliminationPeriods.ts), so the decision needs it.
+    // A one-week league does not, and reads nothing more than it did.
+    const periodWeeks = readPeriodWeeks(league.settings)
+    let startWeek: number | undefined
+    if (periodWeeks > 1 && !(run && run.week === redemption.week)) {
+      const config = await getGuillotineConfig(leagueId)
+      if (!config) throw new Error('The league has no first chop week on file, so the redemption week cannot be placed.')
+      startWeek = config.eliminationStartWeek
+    }
     const decision = reentryDraftDecision({
       redemption,
-      run: readReentryRun(league.settings),
+      run,
       currentScoringPeriod: gSeason.currentScoringPeriod,
       seasonComplete: season.status === 'complete' || gSeason.status === 'complete',
+      periodWeeks,
+      startWeek,
     })
     if (decision === 'done') {
       // The teams came back but the draft did not open (a failed tick): open it now, never revive again.
-      const run = readReentryRun(league.settings)
       if (run?.status === 'opened' && !run.draftId && run.rosterIds.length && season.status !== 'complete') {
-        const draftId = await openReentryDraft({ leagueId, seasonId: season.id, league, week: run.week, rosterIds: run.rosterIds, pickSeconds: redemption.pickSeconds })
+        const draftId = await openReentryDraft({ leagueId, seasonId: season.id, league, week: run.week, rosterIds: run.rosterIds, pickSeconds: redemption.pickSeconds, seasonRef })
         return { outcome: 'opened', week: run.week, draftId, rosterIds: run.rosterIds }
       }
       return { outcome: 'done' }
@@ -181,13 +203,13 @@ export async function runReentryDraftForSeason(args: { seasonId: string; now?: D
     if (decision === 'off' || decision === 'wait') return { outcome: decision }
     const W = redemption.week!
     if (decision === 'missed') {
-      await recordRun(leagueId, { week: W, status: 'missed', draftId: null, rosterIds: [], at: now.toISOString() })
+      await recordRun(leagueId, { week: W, status: 'missed', draftId: null, rosterIds: [], at: now.toISOString(), seasonId: gSeason.id }, seasonRef)
       return { outcome: 'missed', week: W }
     }
 
     const back = await returningTeams(leagueId, gSeason.createdAt, league.season ?? null, redemption)
     if (!back.length) {
-      await recordRun(leagueId, { week: W, status: 'nobody', draftId: null, rosterIds: [], at: now.toISOString() })
+      await recordRun(leagueId, { week: W, status: 'nobody', draftId: null, rosterIds: [], at: now.toISOString(), seasonId: gSeason.id }, seasonRef)
       return { outcome: 'nobody', week: W }
     }
     const rosterIds = back.map((c) => c.rosterId)
@@ -197,7 +219,7 @@ export async function runReentryDraftForSeason(args: { seasonId: string; now?: D
 
     // 1–2. Back in, with the survivors' lowest FAAB. One transaction, under the league row lock, recorded LAST.
     const opened = await prisma.$transaction(async (tx) => {
-      if (!(await claimRun(leagueId, W, tx))) return false
+      if (!(await claimRun(leagueId, W, seasonRef, tx))) return false
       const survivors = await tx.roster.findMany({
         where: { leagueId, id: { notIn: rosterIds }, redraftRosterId: { not: null } },
         select: { faabRemaining: true, redraftRosterId: true },
@@ -233,11 +255,11 @@ export async function runReentryDraftForSeason(args: { seasonId: string; now?: D
           afterState: { rosterIds, faab },
         },
       })
-      await writeRun(leagueId, { week: W, status: 'opened', draftId: null, rosterIds, at: now.toISOString() }, tx)
+      await writeRun(leagueId, { week: W, status: 'opened', draftId: null, rosterIds, at: now.toISOString(), seasonId: gSeason.id }, tx)
       return true
     })
     if (!opened) return { outcome: 'done' }
-    const draftId = await openReentryDraft({ leagueId, seasonId: season.id, league, week: W, rosterIds, pickSeconds: redemption.pickSeconds })
+    const draftId = await openReentryDraft({ leagueId, seasonId: season.id, league, week: W, rosterIds, pickSeconds: redemption.pickSeconds, seasonRef })
     return { outcome: 'opened', week: W, draftId, rosterIds }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -257,6 +279,8 @@ async function openReentryDraft(args: {
   week: number
   rosterIds: string[]
   pickSeconds: number
+  /** The season whose run record gets the draft id; an earlier season's record is never touched. */
+  seasonRef: ReentrySeasonRef
 }): Promise<string> {
     const { leagueId, league, rosterIds } = args
     const W = args.week
@@ -286,7 +310,7 @@ async function openReentryDraft(args: {
       await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
       const row = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
       const settings = asRecord(row?.settings)
-      const run = readReentryRun(settings)
+      const run = reentryRunForSeason(settings, args.seasonRef)
       if (run && run.week === W) {
         settings[REENTRY_RUN_KEY] = { ...run, draftId: draft.id }
         await tx.league.update({ where: { id: leagueId }, data: { settings: settings as Prisma.InputJsonValue } })

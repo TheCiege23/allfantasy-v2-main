@@ -18,6 +18,7 @@
 import { prisma } from '@/lib/prisma'
 import { getGuillotineConfig, upsertGuillotineConfig } from '@/lib/guillotine/GuillotineLeagueConfig'
 import type { GuillotineConfig } from '@/lib/guillotine/types'
+import { resolveGuillySeasonScope, type GuillySeasonScopeDb } from '@/lib/guillotine/guillySeasonScope'
 
 type CountDelegate = { count: (args: { where: Record<string, unknown> }) => Promise<number> }
 
@@ -57,13 +58,34 @@ export function validateFirstChopWeek(raw: unknown, endWeek: number): FirstChopV
   return { ok: true, week: n }
 }
 
-/** True once any chop has been recorded for this league, by either chop engine. */
+/**
+ * True once any chop has been recorded for this league IN ITS CURRENT SEASON, by either chop engine.
+ *
+ * 2026-12-15: this counted every chop the league ever had. The event log and the per-season elimination rows are
+ * never cleared, so from its second season on a league read as "already chopped" before a single team had gone:
+ * the first chop week, the period length, Chop or Wipeout, how the season ends, the bye day and the chop auction
+ * were all locked for good. The counts are now bounded to the current season (./guillySeasonScope.ts):
+ *
+ *   - a league in its first season, or one whose season cannot be told: every record counts, exactly as before;
+ *   - a league with an earlier season: only records dated on or after the current Guilly season began, plus its own
+ *     elimination rows. A chopped roster row with no date cannot be placed, so it still counts;
+ *   - a league renewed for a new season that has not drafted yet: only records dated after that season was created
+ *     (none, in practice), so the commissioner can set the new season up.
+ */
 export async function hasFirstChopHappened(leagueId: string, db: FirstChopDb = defaultDeps().db): Promise<boolean> {
+  const scope = await resolveGuillySeasonScope(leagueId, db as unknown as GuillySeasonScopeDb)
+  const since = scope?.since ?? null
   const [events, states, eliminations] = await Promise.all([
     // A Wipeout period (./wipeoutRun.ts) removes no team, so it leaves only its event: it locks the rules all the same.
-    db.guillotineEventLog.count({ where: { leagueId, eventType: { in: ['chop', 'wipeout'] } } }),
-    db.guillotineRosterState.count({ where: { leagueId, OR: [{ choppedAt: { not: null } }, { choppedInPeriod: { not: null } }] } }),
-    db.guillotineElimination.count({ where: { leagueId } }),
+    db.guillotineEventLog.count({ where: { leagueId, eventType: { in: ['chop', 'wipeout'] }, ...(since ? { createdAt: { gte: since } } : {}) } }),
+    db.guillotineRosterState.count({
+      where: since
+        ? { leagueId, OR: [{ choppedAt: { gte: since } }, { choppedAt: null, choppedInPeriod: { not: null } }] }
+        : { leagueId, OR: [{ choppedAt: { not: null } }, { choppedInPeriod: { not: null } }] },
+    }),
+    db.guillotineElimination.count({
+      where: !since ? { leagueId } : scope?.seasonId ? { leagueId, seasonId: scope.seasonId } : { leagueId, eliminatedAt: { gte: since } },
+    }),
   ])
   return events > 0 || states > 0 || eliminations > 0
 }

@@ -195,11 +195,12 @@ function int(raw: unknown): number | null {
 
 /**
  * Validate a partial patch. `bounds` comes from the league: the first chop week (the end week cannot
- * precede it) and the sport's season length (it cannot run past it).
+ * precede it) and the sport's season length (it cannot run past it). `periodWeeks` is the league's saved chop
+ * period length (absent = one week): a redemption week must come after the whole first period (./redemption.ts).
  */
 export function normalizeGuillotineRulesPatch(
   raw: unknown,
-  bounds: { startWeek: number; seasonWeeks: number },
+  bounds: { startWeek: number; seasonWeeks: number; periodWeeks?: number },
 ): { ok: true; value: Partial<GuillotineRules> } | { ok: false; error: RulesPatchError } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: { field: null, message: 'Nothing to save.' } }
@@ -316,7 +317,8 @@ export function normalizeGuillotineRulesPatch(
   }
   if ('redemption' in r) {
     // The upper bound here is the season; the save checks it against the league's last chop week.
-    const red = normalizeRedemption(r.redemption, { startWeek: bounds.startWeek, endWeek: bounds.seasonWeeks })
+    // 2026-12-15: the lower bound follows the period length this save ends up with (sent in this patch, else saved).
+    const red = normalizeRedemption(r.redemption, { startWeek: bounds.startWeek, endWeek: bounds.seasonWeeks, periodWeeks: out.periodWeeks ?? bounds.periodWeeks ?? 1 })
     if (!red.ok) return { ok: false, error: { field: 'redemption', message: red.message } }
     out.redemption = red.value
   }
