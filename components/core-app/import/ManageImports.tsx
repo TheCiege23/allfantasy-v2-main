@@ -109,7 +109,8 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
         if (!status.ok) throw new Error()
         const result = (await status.json()).historicalBackfill?.status
         if (result === 'pending') continue
-        notify(result === 'complete' ? labels.historyDone : labels.historyError)
+        notify(result === 'complete' ? labels.historyDone :
+          result === 'partial' ? labels.historyPartial : result === 'source_unavailable' ? labels.historyUnavailable : labels.historyError)
         return
       }
       if (!signal.aborted) notify(labels.historyPending)

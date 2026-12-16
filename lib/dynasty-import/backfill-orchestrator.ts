@@ -1,3 +1,5 @@
+import { historyDigest } from "@/lib/league-import/sleeper/SleeperHistoryVerification";
+import { recoverOwners } from "@/lib/league-import/sleeper/SleeperOwnerEvidence";
 /**
  * Dynasty historical import — orchestrate backfill: discover seasons, persist incrementally, track status.
  */
@@ -208,7 +210,7 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
         }
       }
 
-      const [standingsRes, rosterToOwner] = await Promise.all([
+      const [standingsRes, rosterOwners] = await Promise.all([
         fetchSleeperStandings(ref.platformLeagueId),
         fetchSleeperRosterToOwner(ref.platformLeagueId),
       ]);
@@ -219,9 +221,13 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
       const trades = feed?.feeds
         ? normalizeSleeperTrades(ref.season, feed.feeds)
         : await fetchSleeperTradesForSeason(ref.platformLeagueId, ref.season);
+      const rosterToOwner = feed?.moves?.length && trades.some(t => t.rosterIds.some(id => !rosterOwners.has(id)))
+        ? await recoverOwners(ref.platformLeagueId, rosterOwners, feed.moves).catch(() => rosterOwners)
+        : rosterOwners;
       const count = await persistTradesForSeason(ref.platformLeagueId, ref.season, trades, rosterToOwner);
       tradesPersisted += count;
-      if (feed && trades.some(t => !t.rosterIds.length || t.rosterIds.some(id => !rosterToOwner.has(id)))) throw new Error("Missing trade participants");
+      const unresolved = trades.filter(t => !t.rosterIds.length || t.rosterIds.some(id => !rosterToOwner.has(id))).length;
+      if (feed?.expectedTeams && standingsRes.rows.length !== feed.expectedTeams) throw new Error("Incomplete season standings");
       if (input.canSealArchive && feed?.feeds?.length === 18) {
         // Only seal after both fact and manager-ledger persistence. Preserve matchup and season metadata.
         const stored = await prisma.leagueDynastySeason.findUnique({
@@ -232,8 +238,13 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
         await persistDynastySeason(leagueId, ref.season, ref.platformLeagueId, ref.provider, {
           ...(meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}),
           sleeperTradeScanV1: ref.platformLeagueId,
-          sleeperTradesV1: isSeasonComplete({ status: ref.status }) ? ref.platformLeagueId : null,
+          sleeperTradesV1: !unresolved && isSeasonComplete({ status: ref.status }) ? ref.platformLeagueId : null,
           completedTrades: trades.length,
+          historyProof: {
+            id: ref.platformLeagueId, teams: standingsRes.rows.length, unresolved,
+            ht: historyDigest(trades.map(t => t.transactionId)),
+            ha: historyDigest(trades.filter(t => t.rosterIds.some(id => rosterToOwner.has(id))).map(t => t.transactionId)),
+          },
         });
       }
       observability.seasonsImported.push(ref.season);

@@ -11,6 +11,7 @@
 
 import { useEffect, useState } from 'react'
 import { Trophy } from 'lucide-react'
+import { importCopy } from '@/lib/i18n/importMessages'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 
 // ---------------------------------------------------------------------------
@@ -59,7 +60,9 @@ type BackfillStatus = {
 }
 
 export function LeagueHistoryPanel({ leagueId }: Props) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const labels = importCopy(language === 'es')
+  const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [seasons, setSeasons] = useState<HistorySeason[]>([])
@@ -91,7 +94,7 @@ export function LeagueHistoryPanel({ leagueId }: Props) {
       active = false
       if (timer) clearTimeout(timer)
     }
-  }, [leagueId])
+  }, [leagueId, attempt])
 
   if (loading) {
     return <div className="py-8 text-center text-sm text-white/50">{t('common.loading')}</div>
@@ -112,17 +115,24 @@ export function LeagueHistoryPanel({ leagueId }: Props) {
           {t('history.backfillPending')}
         </div>
       )}
-      {backfill?.status === 'failed' && backfill.error && (
-        <div className="rounded-lg border border-rose-500/30 bg-rose-500/[0.06] px-3 py-2 text-[12px] text-rose-100">
-          <p>{t('history.backfillFailed')} {backfill.error}</p>
+      {backfill?.status === 'complete' && (
+        <p className="text-xs text-emerald-200">{labels.historyDone}</p>
+      )}
+      {backfill && ['partial', 'source_unavailable', 'failed'].includes(backfill.status) && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2 text-[12px] text-amber-100">
+          <p>{backfill.status === 'source_unavailable' ? labels.historyUnavailable :
+            backfill.status === 'partial' ? labels.historyPartial : t('history.backfillFailed')}</p>
+          <p>{backfill.error}</p>
           <button
             type="button"
             onClick={async () => {
-              await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/backfill/retry`, {
+              const response = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/backfill/retry`, {
                 method: 'POST',
                 credentials: 'include',
               })
+              if (!response.ok) return
               setBackfill({ ...backfill, status: 'pending', error: null })
+              setAttempt(n => n + 1)
             }}
             className="mt-2 inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-400/10 px-3 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-400/20"
           >

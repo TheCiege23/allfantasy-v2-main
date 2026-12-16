@@ -1,3 +1,4 @@
+import { readHistoryProof, tradesMatch } from './SleeperHistoryVerification'
 /**
  * The fourth sibling: Sleeper transactions -> `TransactionFact`.
  *
@@ -112,6 +113,7 @@ export function firstWeekToFetch(args: {
 }
 
 export interface SleeperHistoricalTransactionSyncSummary {
+  unavailable?: boolean
   attempted: boolean
   refreshed: boolean
   skipped: boolean
@@ -327,10 +329,17 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
     const missing: string[] = []
     const archive = args.archive
     if (archive) {
+      if (!chain.length) {
+        const { sleeperLeagueUnavailable } = await import('@/lib/sleeper-client')
+        if (await sleeperLeagueUnavailable(league.platformLeagueId)) {
+          return { attempted: true, refreshed: false, skipped: false, unavailable: true,
+            error: 'Sleeper no longer returns this league. Saved seasons have been preserved.' }
+        }
+      }
       const tail = chain[chain.length - 1]?.league.previous_league_id
       if (!chain.length || (tail && tail !== '0')) missing.push('Incomplete Sleeper season chain')
       for (const { externalLeagueId, season, league: source } of chain) {
-        archive.set(externalLeagueId, { season, status: source.status, sport: source.sport?.toLowerCase() })
+        archive.set(externalLeagueId, { season, expectedTeams: source.total_rosters, status: source.status, sport: source.sport?.toLowerCase() })
       }
     }
     for (const seasonLeague of chain) {
@@ -357,7 +366,8 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
           select: { metadata: true },
         }) : null
         const stamp = (saved?.metadata as { sleeperTradesV1?: string } | null)?.sleeperTradesV1
-        if (entry ? stamp === seasonLeague.externalLeagueId : existingRowsForSeason) {
+        if (entry ? stamp === seasonLeague.externalLeagueId && (entry.sport !== 'nfl' ||
+          tradesMatch((await readHistoryProof(league.id, seasonLeague.season))[0], seasonLeague.externalLeagueId)) : existingRowsForSeason) {
           if (entry) entry.settled = true
           seasonsSkippedAlreadyComplete += 1
           providerCallsAvoided += MAX_WEEK
@@ -402,6 +412,8 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
         return null
       })
       if (!weeklyFeeds) continue
+      if (entry) entry.moves = weeklyFeeds.flatMap(w => w.transactions.filter(t =>
+        t.type === 'free_agent' || t.type === 'waiver'))
       if (entry) entry.feeds = weeklyFeeds.map(({ week, transactions }) => ({
         week, transactions: transactions.filter(t => t.type === 'trade'),
       }))

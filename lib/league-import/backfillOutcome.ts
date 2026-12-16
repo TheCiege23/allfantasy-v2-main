@@ -33,7 +33,7 @@
  * `seasonsDiscovered` and `seasonsImported` can.
  */
 
-type BackfillStatus = 'complete' | 'failed' | 'skipped' | 'unknown'
+type BackfillStatus = 'partial' | 'source_unavailable' | 'complete' | 'failed' | 'skipped' | 'unknown'
 
 type BackfillOutcome = {
   status: BackfillStatus
@@ -93,7 +93,8 @@ export function readBackfillOutcome(result: unknown): BackfillOutcome {
   if (typeof success !== 'boolean') return drafts ? { ...unreadable, drafts } : unreadable
 
   return {
-    status: success ? 'complete' : 'failed',
+    status: success ? 'complete' :
+      summary.historyStatus === 'partial' || summary.historyStatus === 'source_unavailable' ? summary.historyStatus : 'failed',
     seasonsDiscovered: num(backfill.seasonsDiscovered),
     seasonsImported: num(backfill.seasonsImported),
     seasonsSkipped: num(backfill.seasonsSkipped),
