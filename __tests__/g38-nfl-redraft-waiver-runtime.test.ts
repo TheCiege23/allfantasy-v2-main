@@ -155,6 +155,21 @@ function state(args: {
 }
 
 describe('G38 canonical NFL redraft waiver runtime', () => {
+  it('rejects a Pirate overflow swap without stopping a second valid waiver bid', () => {
+    const s = state({ claims: [
+      claim({ rosterId: 'alpha', dropPlayerId: 'alpha-bn', bidAmount: 12 }),
+      claim({ rosterId: 'beta', dropPlayerId: 'beta-rb', bidAmount: 5 }),
+    ] })
+    s.pirateRosterLimit = 2
+    const add = { rosterId: 'alpha', addPlayerId: 'target-b', dropPlayerId: 'alpha-bn' }
+    expect(validateNflRedraftFreeAgentAdd({ state: s, add })).toMatchObject({ ok: false, code: 'ROSTER_FULL' })
+    const processed = processNflRedraftWaiverClaims({ state: s })
+    expect(processed.results).toMatchObject([
+      { rosterId: 'alpha', success: false },
+      { rosterId: 'beta', success: true },
+    ])
+  })
+
   it('validates roster capacity, duplicate claims, locked drops, and FAAB bids', () => {
     const s = state({ claims: [claim({ claimId: 'existing', addPlayerId: 'target-a' })] })
 

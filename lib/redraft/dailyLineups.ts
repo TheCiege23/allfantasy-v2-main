@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 
+import { isRosterTransfer } from './rosterTransferAcquisition'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { buildWeekKickoffMap, lockTeamLookupKeys, readLineupLockSettings } from './lineupLock'
@@ -226,7 +227,7 @@ export function daysOnRoster(
      * split the day both rows hold it and the player would score twice. The day stays the sender's — the
      * team that held him when the day began — and the receiver's first day is the next one.
      */
-    if (!lock && addDay && String(player.acquisitionType ?? '').toLowerCase() === 'trade') return false
+    if (!lock && addDay && isRosterTransfer(player.acquisitionType)) return false
     if (!lock) return true
     if (addDay && player.addedAt!.getTime() >= lock.getTime()) return false
     if (dropDay && player.droppedAt!.getTime() < lock.getTime()) return false

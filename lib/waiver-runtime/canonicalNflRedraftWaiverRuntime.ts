@@ -206,6 +206,8 @@ export type NflRedraftFreeAgentAddResult =
   | { ok: false; validation: NflRedraftWaiverValidationResult; events: CanonicalLeagueRuntimeEvent[] }
 
 export type NflRedraftWaiverRuntimeState = {
+  /** A successful Pirate steal may temporarily exceed this roster cap. */
+  pirateRosterLimit?: number
   leagueId: string
   seasonId: string
   season: number
@@ -566,6 +568,11 @@ export function validateNflRedraftWaiverClaim(input: {
   }
   if (dropPlayer?.isLocked && !input.commissionerOverride) {
     return { ok: false, code: 'LOCKED_PLAYER', message: 'Drop player is locked and cannot be moved.' }
+  }
+  // Reject this bid before choosing the winner, so a roster in overflow
+  // cannot block another manager's valid bid for the same player.
+  if (input.state.pirateRosterLimit != null && team.activeRosterCount + 1 - (dropPlayer ? 1 : 0) > input.state.pirateRosterLimit) {
+    return { ok: false, code: 'ROSTER_FULL', message: 'Clear the Pirate roster overflow before adding a player.' }
   }
   if (team.activeRosterCount >= team.activeRosterLimit && !dropPlayerId) {
     return { ok: false, code: 'ROSTER_FULL', message: 'Roster is full; a drop is required.' }

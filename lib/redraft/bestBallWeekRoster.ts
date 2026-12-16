@@ -32,6 +32,7 @@
  * roster exactly as before.
  */
 import type { PrismaClient } from '@prisma/client'
+import { isRosterTransfer } from './rosterTransferAcquisition'
 import { buildWeekKickoffMap, lockTeamLookupKeys, type WeekKickoffs } from '@/lib/redraft/lineupLock'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 
@@ -57,7 +58,7 @@ export function heldFromSeasonStart(row: Pick<BestBallRosterRow, 'isKept' | 'acq
    * sender's row still held those weeks too: one player counting for two teams. The receiver holds
    * him from `addedAt`, like any other acquisition.
    */
-  if (how === 'trade') return false
+  if (isRosterTransfer(how)) return false
   return row.isKept === true || HELD_FROM_SEASON_START.has(how)
 }
 
