@@ -33,14 +33,34 @@ export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[]) {
   // a real earlier lineup and a continuous empty suffix, even for paired games.
   const active = (m: SleeperMatchup) => sleeperScore(m) !== 0 ||
     [...(m.players ?? []), ...(m.starters ?? [])].some(id => id && id !== '0')
+  // Some leagues reset eliminated teams for a consolation week. Only
+  // recognize a group return after several separate rounds of cuts.
+  const returns = new Set<number>()
+  const firstAbsences = new Set<number>()
+  const played = new Set<number>()
+  let absent = new Set<number>()
+  for (const { week, matchups } of [...weeks].sort((a, b) => a.week - b.week)) {
+    if (week < first || week > last || !matchups.some(m => sleeperScore(m) !== 0)) continue
+    const returning = matchups.filter(m => active(m) && absent.has(m.roster_id))
+    if (returning.length >= 3 && firstAbsences.size >= 3) returns.add(week)
+    const next = new Set<number>()
+    for (const m of matchups) {
+      if (active(m)) played.add(m.roster_id)
+      else if (played.has(m.roster_id)) {
+        next.add(m.roster_id)
+        if (!absent.has(m.roster_id)) firstAbsences.add(week)
+      }
+    }
+    absent = next
+  }
   const cuts = new Map<number, number>()
   for (const { week, matchups } of weeks) {
-    if (week <= last) for (const m of matchups) {
+    if (week >= first && week <= last && !returns.has(week)) for (const m of matchups) {
       if (active(m)) cuts.set(m.roster_id, Math.max(week, cuts.get(m.roster_id) ?? 0))
     }
   }
   const cutWeeks = new Set([...cuts.values()].filter(w => w < last))
-  const elimination = /guillotine|chopping block/i.test(league.name ?? '') || cutWeeks.size >= 4
+  const elimination = /guillotine|chopping block/i.test(league.name ?? '') || cutWeeks.size >= 4 || returns.size > 0
   const requiredThrough = Math.max(last, finished && playoffs > 1 && playoffs <= 19 ? playoffs - 1 : 0)
   for (let week = first; week <= requiredThrough; week++) {
     if (!weeks.some(w => w.week === week && w.matchups.some(m => sleeperScore(m) !== 0))) issues.push('missing week ' + week)

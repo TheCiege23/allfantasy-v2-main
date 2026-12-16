@@ -15,6 +15,24 @@ export function corroboratedOwners(owners: Map<string, string>, moves: SleeperTr
     users.set(move.creator, (users.get(move.creator) ?? new Set<string>()).add(move.transaction_id))
     evidence.set(slot, users)
   }
+  // Across trades with different partners, only the initiating manager's
+  // roster should recur. A single trade never identifies which side proposed it.
+  const proposals = new Map<string, Map<string, string[]>>()
+  for (const move of moves) {
+    if (move.type !== 'trade' || move.status !== 'complete' || !move.creator ||
+        !move.transaction_id || !move.roster_ids || move.roster_ids.length < 2) continue
+    const byUser = proposals.get(move.creator) ?? new Map<string, string[]>()
+    byUser.set(move.transaction_id, move.roster_ids.map(String))
+    proposals.set(move.creator, byUser)
+  }
+  for (const [user, trades] of proposals) {
+    const [first, ...rest] = [...trades.values()]
+    const common = first.filter(id => rest.every(ids => ids.includes(id)))
+    if (!rest.length || common.length !== 1) continue
+    const users = evidence.get(common[0]) ?? new Map<string, Set<string>>()
+    users.set(user, new Set([...(users.get(user) ?? []), ...trades.keys()]))
+    evidence.set(common[0], users)
+  }
   const result = new Map(owners)
   for (const [slot, users] of evidence) {
     if (owners.has(slot) || users.size !== 1) continue

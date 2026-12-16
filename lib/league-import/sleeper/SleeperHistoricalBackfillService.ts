@@ -131,12 +131,13 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
       matchups.seasonsSkippedNoRosters ? 'Missing historical rosters' : null,
       matchups.attempted === false ? matchups.reason : null].filter(Boolean)
     if (archive.size && archive.values().next().value?.sport === 'nfl') {
+      if (drafts.seasonsConsidered !== archive.size) gaps.push('Incomplete draft season chain')
       if ((matchups.seasonsProcessed ?? 0) + (matchups.seasonsSkippedComplete ?? 0) !== archive.size ||
           (seasonState.seasonsProcessed ?? 0) + (seasonState.seasonsSkippedAlreadyComplete ?? 0) !== archive.size) {
         gaps.push('Incomplete Sleeper season chain')
       }
       const { readHistoryProof, weekMatches, tradesMatch } = await import('./SleeperHistoryVerification')
-      const saved = await readHistoryProof(args.leagueId)
+      const saved = (await readHistoryProof(args.leagueId)).filter(r => archive.get(r.ext)?.season === r.season)
       for (const [id, source] of archive) {
         const row = saved.find(r => r.season === source.season && r.ext === id)
         if (!weekMatches(row, id) || !tradesMatch(row, id)) gaps.push(source.season + ': history verification incomplete')

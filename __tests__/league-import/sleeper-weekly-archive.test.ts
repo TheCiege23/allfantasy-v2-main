@@ -89,14 +89,26 @@ describe('automatic history checks', () => {
     expect(buildWeeklyArchive(league, weeks).issues).toHaveLength(1)
   })
 
+  it('retains a consolation round after several weeks of cuts', () => {
+    const weeks = [1, 2, 3, 4, 5].map(week => ({
+      week, matchups: [1, 2, 3, 4].map(id => id >= week || week === 5 ? team(id, 9) :
+        { ...team(id, 0), players: [], starters: [] }),
+    }))
+    const result = buildWeeklyArchive({ ...league, total_rosters: 4, settings: {} }, weeks)
+    expect(result.issues).toEqual([])
+    expect(result.games).toHaveLength(20)
+    expect(result.snapshots.filter(s => s.week === 5)).toHaveLength(4)
+  })
+
   it('rejects stale checksums and missing manager trades even at equal counts', () => {
-    const row = { ext: 'x', season: 2024, teams: 2, standings: 2, scores: 2, players: 2,
+    const row = { standingHash: 'table', managerHash: 'pairs', ext: 'x', season: 2024, teams: 2, standings: 2, scores: 2, players: 2,
       hs: 's', hp: 'p', hl: 'l', ht: 't', ha: 'a', weeks: { id: 'x', hs: 's', hp: 'p', hl: 'l' },
-      proof: { id: 'x', ht: 't', ha: 'a', teams: 2, unresolved: 0 } }
+      proof: { standingHash: 'table', managerHash: 'pairs', id: 'x', ht: 't', ha: 'a', teams: 2, unresolved: 0 } }
     expect(historyDigest(['2', '1'])).toBe(historyDigest(['1', '2']))
     expect(weekMatches(row, 'x')).toBe(true)
     expect(weekMatches({ ...row, hl: 'changed' }, 'x')).toBe(false)
     expect(tradesMatch(row, 'x')).toBe(true)
+    expect(tradesMatch({ ...row, managerHash: 'one side removed' }, 'x')).toBe(false)
     expect(tradesMatch({ ...row, ha: '' }, 'x')).toBe(false)
     expect(tradesMatch({ ...row, standings: 1 }, 'x')).toBe(false)
   })
@@ -106,6 +118,9 @@ describe('automatic history checks', () => {
       status: 'complete', roster_ids: [8] } as SleeperTransaction))
     const draft = [{ order: { u: 2 }, picks: [1, 2].map(() => ({ roster_id: 8, draft_slot: 2, picked_by: 'u' })) }]
     expect(corroboratedOwners(new Map(), moves, draft).get('8')).toBe('u')
+    const trades = moves.map((m, i) => ({ ...m, type: 'trade' as const, roster_ids: [8, i + 1] }))
+    expect(corroboratedOwners(new Map(), trades, draft).get('8')).toBe('u')
+    expect(corroboratedOwners(new Map(), [trades[0]], draft).size).toBe(0)
     expect(corroboratedOwners(new Map(), moves, []).size).toBe(0)
     expect(corroboratedOwners(new Map(), [...moves, { ...moves[0], creator: 'v' }], draft).size).toBe(0)
   })

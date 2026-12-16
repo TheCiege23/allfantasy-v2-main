@@ -8,9 +8,9 @@ export function historyDigest(values: string[]) {
 
 type ProofRow = {
   season: number; ext: string; teams: number; standings: number
-  trades?: number; players: number; scores: number; hp: string; hl: string; hs: string; ht: string; ha: string
+  standingHash: string; managerHash: string; trades?: number; players: number; scores: number; hp: string; hl: string; hs: string; ht: string; ha: string
   weeks: { id: string; hp: string; hl: string; hs: string } | null
-  proof: { id: string; ht: string; ha: string; teams: number; unresolved: number } | null
+  proof: { standingHash: string; managerHash: string; id: string; ht: string; ha: string; teams: number; unresolved: number } | null
 }
 
 export function weekMatches(row: ProofRow | undefined, id: string) {
@@ -20,7 +20,8 @@ export function weekMatches(row: ProofRow | undefined, id: string) {
 
 export function tradesMatch(row: ProofRow | undefined, id: string) {
   return !!row && row.ext === id && row.proof?.id === id && row.ht === row.proof.ht &&
-    row.ha === row.proof.ha && row.teams === row.proof.teams && row.standings === row.proof.teams
+    row.standingHash === row.proof.standingHash && row.ha === row.proof.ha && row.managerHash === row.proof.managerHash &&
+    row.teams === row.proof.teams && row.standings === row.proof.teams
 }
 
 // Re-read the actual tables before accepting an old completion marker and after
@@ -53,17 +54,23 @@ tx as (SELECT t."leagueId" id,t.season,count(distinct t.payload->>'sleeperTransa
     WHERE t."leagueId" in(SELECT id
     FROM season) and t.type='trade' and t.payload ? 'sleeperTransactionId' group by 1,2),
 ledger as (SELECT h."sleeperLeagueId" ext,
+    md5(string_agg(t."transactionId" || ':' || h."sleeperUsername", '|'
+      order by (t."transactionId" || ':' || h."sleeperUsername") collate "C")) manager_digest,
     md5(string_agg(distinct t."transactionId" collate "C",'|' order by t."transactionId" collate "C")) ha
     FROM "LeagueTradeHistory" h join "LeagueTrade" t on t."historyId"=h.id
     WHERE h."sleeperLeagueId" in(SELECT ext
     FROM season) group by 1)
 SELECT s.season,s.ext,s.metadata->'sleeperWeeksV1' weeks,s.metadata->'historyProof' proof,
+ (SELECT md5(coalesce(string_agg(sr."rosterId" || ':' || coalesce(sr.wins::text,'') || ':' ||
+    coalesce(sr.losses::text,'') || ':' || coalesce((sr."pointsFor"*100)::bigint::text,'') || ':' ||
+    coalesce((sr."pointsAgainst"*100)::bigint::text,''), '|' order by sr."rosterId" || ':' collate "C"),''))
+    FROM season_results sr WHERE sr."leagueId"=s.id and sr.season=s.season::text) "standingHash",
  (SELECT count(*)::int
     FROM season_results sr
     WHERE sr."leagueId"=s.id and sr.season=s.season::text) standings,snap.teams,snap.players,snap.hp,snap.hl,coalesce(games.scores,0) scores,coalesce(games.hs,
     md5('')) hs,coalesce(tx.trades,0) trades,coalesce(tx.ht,
     md5('')) ht,coalesce(ledger.ha,
-    md5('')) ha
+    md5('')) ha, coalesce(ledger.manager_digest, md5('')) "managerHash"
     FROM season s
     LEFT JOIN snap using(id,season)
     LEFT JOIN games using(ext)

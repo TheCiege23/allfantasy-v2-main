@@ -468,7 +468,7 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
         providerCallsAvoided: collected.providerCallsAvoided,
         picksRemapped: collected.picksRemapped,
         seasonsSkippedNoRosters: collected.seasonsSkippedNoRosters,
-      ...warning,
+        ...warning,
       }
     }
 

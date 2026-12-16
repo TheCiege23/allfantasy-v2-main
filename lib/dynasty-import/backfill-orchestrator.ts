@@ -242,6 +242,11 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
           completedTrades: trades.length,
           historyProof: {
             id: ref.platformLeagueId, teams: standingsRes.rows.length, unresolved,
+            standingHash: historyDigest(standingsRes.rows.map(r => [r.rosterId, r.wins, r.losses,
+              r.pointsFor == null ? '' : Math.round(r.pointsFor * 100),
+              r.pointsAgainst == null ? '' : Math.round(r.pointsAgainst * 100)].join(':'))),
+            managerHash: historyDigest(trades.flatMap(t => [...new Set(t.rosterIds)]
+              .filter(id => rosterToOwner.has(id)).map(id => t.transactionId + ':' + rosterToOwner.get(id)))),
             ht: historyDigest(trades.map(t => t.transactionId)),
             ha: historyDigest(trades.filter(t => t.rosterIds.some(id => rosterToOwner.has(id))).map(t => t.transactionId)),
           },
