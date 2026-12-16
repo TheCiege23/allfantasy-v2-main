@@ -675,18 +675,16 @@ describe('rookies-only drafts: the server decides, for manager picks and autopic
     expect(ctx.store.picks).toHaveLength(0)
   })
 
-  // Owner 2026-11-30: a commissioner-entered veteran is blocked like a manager's, unless the
-  // commissioner confirms the override, which the pick records.
-  it('a commissioner pick of a veteran is refused until the override is confirmed', async () => {
+  it('a commissioner cannot enter an NFL veteran in a rookie pool', async () => {
     const r = await submitPick(vetPick('commissioner'))
-    expect(r).toMatchObject({ success: false, code: 'DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED' })
+    expect(r).toMatchObject({ success: false, error: 'Select an available NFL rookie from this draft year.' })
     expect(ctx.store.picks).toHaveLength(0)
   })
 
-  it('a confirmed commissioner override enters him and records it on the pick', async () => {
+  it('a legacy commissioner override cannot bypass NFL class verification', async () => {
     const r = await submitPick({ ...vetPick('commissioner'), rookieOverride: true })
-    expect(r.success).toBe(true)
-    expect(ctx.store.picks[0]!.pickMetadata).toMatchObject({ rookiePoolOverride: true })
+    expect(r.success).toBe(false)
+    expect(ctx.store.picks).toHaveLength(0)
   })
 
   it('a commissioner pick of a rookie needs no override', async () => {

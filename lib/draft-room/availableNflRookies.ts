@@ -30,9 +30,17 @@ export async function availableNflRookies(leagueId: string, year: number) {
     for (const key of ['players', 'devy', 'taxi', 'reserve', 'ir', 'starters', 'bench']) held.add(data?.[key])
   }
   held.add([rights, devy, taxi, states, campus])
-  if (season) held.add(await prisma.redraftRosterPlayer.findMany({
-    where: { droppedAt: null, roster: { leagueId, seasonId: season.id } }, select,
-  }))
+  if (season) {
+    const players = await prisma.redraftRosterPlayer.findMany({
+      where: { droppedAt: null, roster: { leagueId, seasonId: season.id } },
+      select: { ...select, slotType: true },
+    })
+    // Distinct pro IDs can share a name. College and taxi records may still
+    // carry the old provider ID, so keep the name fallback for those slots.
+    for (const player of players) {
+      held.add(!player.playerId || /devy|taxi|college/i.test(player.slotType) ? player : player.playerId)
+    }
+  }
   const ids = [...held.ids]
   if (ids.length) {
     const [college, linked, pros] = await Promise.all([

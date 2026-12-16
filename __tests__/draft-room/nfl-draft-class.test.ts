@@ -38,8 +38,12 @@ describe('NFL rookie draft', () => {
     expect((await read()).size).toBe(0)
   })
   it.each(['devyTaxiSlot','devyDevySlot','devyPlayerState','c2CPlayerState','redraftRosterPlayer'] as const)('excludes %s by name across providers', async key => {
-    db[key].findMany.mockResolvedValueOnce([{ playerId: 'other', playerName: 'New Player' }])
+    db[key].findMany.mockResolvedValueOnce([{ playerId: 'other', playerName: 'New Player', slotType: 'devy' }])
     expect((await read()).size).toBe(0)
+  })
+  it('distinguishes two pros sharing a name', async () => {
+    db.redraftRosterPlayer.findMany.mockResolvedValueOnce([{ playerId: '456', playerName: 'New Player', slotType: 'bench' }])
+    expect((await read()).size).toBe(1)
   })
   it('checks embedded Devy rosters and fails closed on errors or stale evidence', async () => {
     db.roster.findMany.mockResolvedValueOnce([{ playerData: { devy: ['123'] } }])

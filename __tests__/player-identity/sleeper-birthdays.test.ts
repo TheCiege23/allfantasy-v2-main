@@ -37,6 +37,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/sleeper-client', () => ({ getPlayersBySport: vi.fn(async () => h.feed) }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    sportsDataCache: { upsert: vi.fn(async () => ({})) },
     sportsPlayer: {
       findMany: vi.fn(async ({ where }: { where: Where }) => h.sportsPlayers.filter((r) => matches(r, where))),
       update: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
