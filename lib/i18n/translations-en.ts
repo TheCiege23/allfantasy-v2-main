@@ -1,3 +1,4 @@
+import { rookieLotteryCopyEn } from "./rookie-lottery-copy"
 import { leagueRulesCopyEn } from "./league-rules-copy"
 
 /**
@@ -70,6 +71,7 @@ export const translationsEn: Record<string, string> = {
 
   // League rules popup + "What changed" card (lib/league-rules-explainer/). Copy in ./league-rules-copy.ts.
   ...leagueRulesCopyEn,
+  ...rookieLotteryCopyEn,
   // Conditional and protected picks (lib/league-trade-engine/pickTerms.ts): Trade Center, Trades page, Trade settings.
   "pickTerms.title": "Pick terms (optional)",
   "pickTerms.intro": "Give a future pick in this deal protection or a condition. Terms are settled on the final draft order when that rookie draft is created, and travel with the pick if it is traded again.",
@@ -5074,7 +5076,19 @@ export const translationsEn: Record<string, string> = {
   "lsEd.dr.rookie.draft_wheel": "Draft Wheel",
   "lsEd.dr.rookie.draft_wheel.desc": "Each franchise moves through every draft slot on a fixed yearly schedule.",
   "lsEd.dr.rookie.nba_lottery": "NBA-style Ball Lottery",
-  "lsEd.dr.rookie.nba_lottery.desc": "Up to four early slots are drawn from numbered balls. The lowest-ranked teams that miss the playoffs get the best odds.",
+  "lsEd.dr.rookie.nba_lottery.desc": "Teams that miss the playoffs get numbered balls in a glass drum, and a live draw sets their rookie picks.",
+  "lsEd.dr.lottery.title": "Lottery format",
+  "lsEd.dr.lottery.nba_2027": "New NBA format (2027)",
+  "lsEd.dr.lottery.nba_2027.desc": "Every lottery pick is drawn. Most teams get 3 balls, and the worst teams get 2 but cannot fall far. No one wins the first pick two years in a row.",
+  "lsEd.dr.lottery.classic": "Classic NBA odds",
+  "lsEd.dr.lottery.classic.desc": "The worst teams get the most balls. Only the top few picks are drawn, then the order follows the ranking.",
+  "lsEd.dr.lottery.ranking": "Rank lottery teams by",
+  "lsEd.dr.lottery.record": "Standings",
+  "lsEd.dr.lottery.record.desc": "Worst record first. Ties go to head-to-head, then points for.",
+  "lsEd.dr.lottery.max_pf": "Max PF",
+  "lsEd.dr.lottery.max_pf.desc": "Lowest Max PF first. Playoff teams still pick by finish, then seed.",
+  "lsEd.dr.lottery.balls": "Balls per team, worst team first: {{balls}}",
+  "lsEd.dr.lottery.nextDraw": "Changes apply to the next draw. A finished draw never changes.",
   "draft.worstToFirst": "Worst to First",
   "draft.reverseMaxPF": "Reverse Max PF",
   "draft.autoSetOrder": "Auto-Set Draft Order",

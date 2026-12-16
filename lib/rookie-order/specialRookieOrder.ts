@@ -3,6 +3,19 @@ export const SPECIAL_ROOKIE_ORDER_MODES = ['consolation_finish', 'draft_wheel', 
 export type SpecialRookieOrderMode = (typeof SPECIAL_ROOKIE_ORDER_MODES)[number]
 export type DraftWheel = { firstSeason: number; franchises: string[] }
 
+/** `nba_2027` is the default; `classic` is the 2019 to 2026 NBA odds. */
+export type RookieLotteryFormat = 'nba_2027' | 'classic'
+/** How the teams that missed the playoffs are ranked, which sets their ball counts. */
+export type RookieLotteryRanking = 'record' | 'max_pf'
+
+export function rookieLotterySettings(settings: unknown): { format: RookieLotteryFormat; ranking: RookieLotteryRanking } {
+  const config = (settings as { rookie_draft_order?: { lotteryFormat?: unknown; lotteryRanking?: unknown } } | null)?.rookie_draft_order
+  return {
+    format: config?.lotteryFormat === 'classic' ? 'classic' : 'nba_2027',
+    ranking: config?.lotteryRanking === 'max_pf' ? 'max_pf' : 'record',
+  }
+}
+
 export const SPECIAL_ROOKIE_ORDER_LABELS: Record<SpecialRookieOrderMode, string> = {
   consolation_finish: 'Consolation Bracket Finish',
   draft_wheel: 'Draft Wheel',

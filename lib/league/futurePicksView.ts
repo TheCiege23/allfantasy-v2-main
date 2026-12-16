@@ -82,7 +82,7 @@ export async function loadFuturePicksView(leagueId: string, userId: string | nul
       const slots: Record<string, ProjectedSlot> = {}
       for (const slot of preview.slots) {
         slots[slot.rosterId] = {
-          slot: slot.slot, status: preview.ready ? 'locked' : 'provisional',
+          slot: slot.slot, status: preview.ready || (preview.lottery && !slot.isPlayoffTeam) ? 'locked' : 'provisional',
           reason: slot.orderLabel, group: slot.isPlayoffTeam ? 'playoff' : 'non_playoff',
         }
       }

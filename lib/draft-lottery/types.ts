@@ -69,9 +69,13 @@ export interface LotteryDrawResult {
   rosterId: string
   displayName: string
   originalOrder: number
-  /** Numbered balls from the official draw, when this is an NBA-style rookie lottery. */
+  /** Four-number combination, on rookie lotteries drawn before every team had its own balls. */
   balls?: number[]
+  /** The number on the ball that came out of the drum; it belongs to this team alone. */
+  ball?: number
   oddsPercentAtDraw?: number
+  /** 2027 format: the pick went to a protected team because it could not fall any further. */
+  floorReached?: boolean
 }
 
 /** Full lottery result: lottery slots + fallback order + audit. */
@@ -87,4 +91,9 @@ export interface WeightedLotteryResult {
   /** Numbered balls in the drum and playback timing for new NBA-style draws. */
   ballCount?: number
   revealStepMs?: number
+  /** Rookie lottery countdown: when each pick is shown, last lottery pick first, 1.01 last. */
+  revealOffsetsMs?: number[]
+  format?: 'nba_2027' | 'classic'
+  /** Drawn before the playoffs finished, so the playoff teams' slots are read live until they do. */
+  playoffPending?: boolean
 }
