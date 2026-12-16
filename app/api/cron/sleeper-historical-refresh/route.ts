@@ -237,6 +237,7 @@ export async function GET(request: Request) {
           continue
         }
         try {
+          const startedAt = new Date().toISOString()
           const result = await syncSleeperHistoricalBackfillAfterImport({
             leagueId: league.id,
             isDynasty: Boolean(league.isDynasty),
@@ -246,6 +247,17 @@ export async function GET(request: Request) {
              * avoid. A human repairing one league passes it from the retry route.
              */
           })
+          if (result?.transactions?.attempted && result.backfill) {
+            const { readBackfillOutcome, backfillSettingsPatch } = await import('@/lib/league-import/backfillOutcome')
+            const patch = backfillSettingsPatch(readBackfillOutcome(result), new Date().toISOString())
+            await prisma.$executeRaw`
+              UPDATE leagues SET settings = coalesce(settings, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb
+              WHERE id = ${league.id} AND platform = 'sleeper'
+              AND coalesce(settings->>'historicalBackfillStatus', '') <> 'pending'
+              AND coalesce(settings->>'historicalBackfillStartedAt', '') < ${startedAt}
+              AND coalesce(settings->>'historicalBackfillCompletedAt', '') < ${startedAt}
+            `
+          }
           addMatchupSeasonCounters(matchupSeasons, result?.matchups)
           /*
            * 🛑 THE SERVICE CATCHES ITS OWN BACKFILL ERROR and returns `backfill.success === false`

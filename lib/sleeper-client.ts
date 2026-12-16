@@ -352,6 +352,16 @@ export async function getLosersBracket(leagueId: string): Promise<SleeperPlayoff
  * second copy of it.
  */
 
+/** Confirm a missing league separately from rate limits and network failures. */
+export async function sleeperLeagueUnavailable(id: string) {
+  try {
+    const response = await sleeperFetch(`${SLEEPER_API_BASE}/league/${encodeURIComponent(id)}`)
+    return response.status === 404 || response.status === 410
+  } catch {
+    return false
+  }
+}
+
 export async function getLeagueInfo(leagueId: string): Promise<SleeperLeague | null> {
   try {
     const response = await sleeperFetch(`${SLEEPER_API_BASE}/league/${leagueId}`);
