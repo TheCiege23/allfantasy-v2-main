@@ -121,7 +121,7 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
         externalLeagueId: id, firstWeek: 1,
         fetchWeek: (key, week) => getLeagueTransactions(key, week, { strict: true, requireWeek: true }),
       }).catch(() => [])
-      return weeks.length === 18 ? weeks.flatMap(w => w.transactions) : []
+      return weeks.length === 18 ? weeks.flatMap(w => w.transactions) : null
     },
     force: args.force,
     leagueId: args.leagueId,
@@ -178,7 +178,13 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
         o.leagueId === row.ext && o.season === row.season && unavailableDraftSeasons.includes(row.season)))
       const emptyWeeks = saved.flatMap(r => r.weeks?.vacancies ?? [])
         .reduce((n, v) => n + v.through - v.from + 1, 0)
+      const inactiveSeasons = saved.filter(r => r.weeks?.inactive && weekMatches(r, r.ext) &&
+        !r.scores && !r.players && !r.trades).map(r => r.season)
+      const openingManagers = saved.flatMap(r => r.opening && weekMatches(r, r.ext)
+        ? [{ season: r.season, rosterId: r.opening.rosterId, matched: r.opening.matched }] : [])
       historyCoverage = {
+        ...(inactiveSeasons.length ? { inactiveSeasons } : {}),
+        ...(openingManagers.length ? { openingManagers } : {}),
         ...(emptyWeeks ? { emptyWeeks } : {}),
         ...(orders.length ? { draftOrders: orders.map(o => ({
           season: o.season, draftId: o.draftId, rosters: o.slots.map(x => x.rosterId),

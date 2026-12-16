@@ -1,3 +1,4 @@
+import { readCoverage } from './historyHealth'
 import { recoverDraftOrder, type DraftOrder } from './SleeperRecoveryEvidence'
 import type { Prisma } from '@prisma/client'
 import { sleeperDraftArchiveMetadata } from './draftArchiveMetadata'
@@ -111,6 +112,8 @@ async function collectSleeperDraftFacts(args: {
   startingLeagueId: string
   maxPreviousSeasons: number
   verify?: boolean
+  retryOrders?: { season: number; draftId: string }[]
+  retryDrafts?: number[]
   force: boolean
   currentSlotByOwner: ReadonlyMap<string, string>
 }): Promise<{
@@ -171,7 +174,8 @@ async function collectSleeperDraftFacts(args: {
      * named `seasonsSkippedAlreadyComplete` reported it as finished. See `seasonCompletion.ts`.
      */
     const isCurrentSeason = seasonLeague.externalLeagueId === args.startingLeagueId
-    if (shouldSkipImportedSeason({ force: args.force, league: seasonLeague.league })) {
+    const retry = args.retryDrafts?.includes(seasonLeague.season)
+    if (!retry && shouldSkipImportedSeason({ force: args.force, league: seasonLeague.league })) {
       const existing = await prisma.draftFact.findFirst({
         where: { leagueId: args.internalLeagueId, season: seasonLeague.season },
         select: { draftId: true, metadata: true },
@@ -290,7 +294,11 @@ async function collectSleeperDraftFacts(args: {
       },
     )
 
-    if (loadedDrafts.includes(null)) {
+    // A shortened draft list is not proof the previously missing draft returned.
+    const prior = args.retryOrders?.filter(o => o.season === seasonLeague.season) ?? []
+    if (loadedDrafts.includes(null) || (retry && (!sourceDraftIds.length ||
+        !drafts.some(d => d.status === 'complete') ||
+        prior.some(o => !drafts.some(d => d.draft_id === o.draftId && d.status === 'complete'))))) {
       // Keep every draft in this season intact. Other seasons can still be repaired.
       missingDrafts.push(seasonLeague.season)
       continue
@@ -402,6 +410,7 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
       platform: true,
       platformLeagueId: true,
       sport: true,
+      settings: true,
     },
   })
 
@@ -445,12 +454,16 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
       }
     }
 
+    const previous = args.verify ? readCoverage((league.settings as { sleeperHistoryCoverage?: unknown } | null)
+      ?.sleeperHistoryCoverage) : undefined
     const collected = await collectSleeperDraftFacts({
       internalLeagueId: league.id,
       sport: normalizeSportForWarehouse(league.sport),
       startingLeagueId: league.platformLeagueId,
       maxPreviousSeasons: args.maxPreviousSeasons ?? 10,
       force: args.force ?? false,
+      retryDrafts: previous?.unavailableDraftSeasons,
+      retryOrders: previous?.draftOrders,
       verify: args.verify && league.sport?.toLowerCase() === 'nfl',
       currentSlotByOwner,
     })

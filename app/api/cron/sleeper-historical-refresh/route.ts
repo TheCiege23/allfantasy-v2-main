@@ -1,3 +1,4 @@
+import { retryDemand } from "@/lib/league-import/sleeper/SleeperSeasonEvidence"
 import { NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
@@ -183,9 +184,19 @@ export async function GET(request: Request) {
       const statusRowsWithoutLeague = statusRows.length - eligibleLeagueIds.filter((id) => refreshedAtByLeagueId.has(id)).length
       const starvedRows = orderByStaleness({ eligibleLeagueIds, refreshedAtByLeagueId, olderThan: starvedBefore })
 
+      // Give old provider gaps up to three demand slots per fire. The existing
+      // starvation reserve, run budget and completion gates still apply.
+      const due = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM leagues WHERE platform='sleeper' AND "platformLeagueId" <> ''
+          AND (settings->>'historicalBackfillStatus' = 'source_unavailable'
+            OR (settings->>'historicalBackfillStatus' = 'partial' AND
+              settings->'sleeperHistoryCoverage'->'unavailableDraftSeasons'->0 IS NOT NULL))
+          AND coalesce(settings->>'historicalBackfillCompletedAt','') < ${new Date(Date.now() - 86400000).toISOString()}
+        ORDER BY settings->>'historicalBackfillCompletedAt' ASC NULLS FIRST, id LIMIT 3
+      `
       const rotation = mergeRotation({
         starvedLeagueIds: starvedRows.slice(0, LEAGUE_CAP).map((r) => r.leagueId),
-        demandLeagueIds: demandRows.map((r) => r.id),
+        demandLeagueIds: retryDemand(due.map(r => r.id), demandRows.map((r) => r.id), eligibleLeagueIds),
         cap: LEAGUE_CAP,
         starvedReserve: STARVED_SLOTS,
       })
@@ -319,6 +330,7 @@ export async function GET(request: Request) {
         elapsedMs: budget.elapsedMs(),
         metadata: {
           leagueCap: LEAGUE_CAP,
+          providerRetriesDue: due.length,
           /* Watch these two: a fire that selects fewer than the cap while leagues are starved is the jam this replaced. */
           leaguesSelected: stale.length,
           leaguesStarved: starvedRows.length,

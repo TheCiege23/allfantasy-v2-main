@@ -17,7 +17,10 @@ const english = {
   trades: 'Verified trade IDs',
   unresolved: 'Trades with unverified managers',
   picks: 'Sleeper marked a draft complete but returned no picks.',
-  wait: 'Wait for Sleeper to provide the missing data.',
+  inactive: 'Inactive seasons with no draft or games',
+  opening: 'Your Week 1 roster',
+  matchingPicks: 'draft picks matched',
+  wait: 'We automatically recheck missing Sleeper data.',
   repair: 'Use Repair history to check available records.',
   checking: 'Checking previous seasons…',
 }
@@ -41,7 +44,10 @@ const spanish: typeof english = {
   trades: 'IDs de intercambios verificados',
   unresolved: 'Intercambios con mánager sin verificar',
   picks: 'Sleeper indica que el draft terminó, pero no envió selecciones.',
-  wait: 'Espera a que Sleeper publique los datos.',
+  inactive: 'Temporadas inactivas sin draft ni partidos',
+  opening: 'Tu equipo de la semana 1',
+  matchingPicks: 'selecciones del draft coincidentes',
+  wait: 'Volvemos a consultar automáticamente los datos que faltan en Sleeper.',
   repair: 'Usa Reparar historial para revisar los datos disponibles.',
   checking: 'Comprobando temporadas anteriores…',
 }

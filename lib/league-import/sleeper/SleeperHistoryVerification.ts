@@ -9,8 +9,9 @@ export function historyDigest(values: string[]) {
 type ProofRow = {
   season: number; ext: string; teams: number; standings: number
   standingHash: string; managerHash: string; trades?: number; players: number; scores: number; hp: string; hl: string; hs: string; ht: string; ha: string
+  opening?: import('./SleeperSeasonEvidence').OpeningLink | null
   orders?: Record<string, import('./SleeperRecoveryEvidence').DraftOrder> | null
-  weeks: { vacancies?: import('./SleeperRecoveryEvidence').Vacancy[]; issues?: string[]; eliminatedSlots?: number; id: string; hp: string; hl: string; hs: string } | null
+  weeks: { inactive?: boolean; vacancies?: import('./SleeperRecoveryEvidence').Vacancy[]; issues?: string[]; eliminatedSlots?: number; id: string; hp: string; hl: string; hs: string } | null
   proof: { standingHash: string; managerHash: string; id: string; ht: string; ha: string; teams: number; unresolved: number } | null
 }
 
@@ -61,7 +62,7 @@ ledger as (SELECT h."sleeperLeagueId" ext,
     FROM "LeagueTradeHistory" h join "LeagueTrade" t on t."historyId"=h.id
     WHERE h."sleeperLeagueId" in(SELECT ext
     FROM season) group by 1)
-SELECT s.season,s.ext,s.metadata->'sleeperDraftOrdersV1' orders,s.metadata->'sleeperWeeksV1' weeks,s.metadata->'historyProof' proof,
+SELECT s.season,s.ext,s.metadata->'sleeperOpeningManagerV1' opening,s.metadata->'sleeperDraftOrdersV1' orders,s.metadata->'sleeperWeeksV1' weeks,s.metadata->'historyProof' proof,
  (SELECT md5(coalesce(string_agg(sr."rosterId" || ':' || coalesce(sr.wins::text,'') || ':' ||
     coalesce(sr.losses::text,'') || ':' || coalesce((sr."pointsFor"*100)::bigint::text,'') || ':' ||
     coalesce((sr."pointsAgainst"*100)::bigint::text,''), '|' order by sr."rosterId" || ':' collate "C"),''))
