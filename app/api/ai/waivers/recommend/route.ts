@@ -24,6 +24,7 @@ export const dynamic = "force-dynamic"
 
 const bodySchema = z.object({
   leagueId: z.string().min(1),
+  reviewOnly: z.boolean().optional(),
   mode: z.enum(["quick", "deep"]).default("quick"),
   includeFaab: z.boolean().optional(),
   week: z.number().int().positive().optional(),
@@ -149,6 +150,9 @@ export async function POST(request: Request) {
       // The engine's graded record — only in a redraft full-PPR NFL league; elsewhere nothing changes.
       loadWaiverCalibrationForLeague(leagueId),
     ])
+    if ((pool.untranslatedRostered?.unnamed ?? 0) > 0 || pool.declaredRostered?.verified === false) {
+      return empty(['availability_unverified'], context, availability)
+    }
     if (pool.availablePlayers.length === 0) {
       return empty([pool.leagueRosterCount === 0 ? "league_rosters_not_loaded" : "free_agent_pool_empty"], context, availability)
     }
@@ -164,16 +168,23 @@ export async function POST(request: Request) {
         poolIncomplete: pool.poolIncomplete,
         pricing: pool.pricing,
       },
-      { decision: buildLiveWaiverDecisionDeps(facts, calibration.calibration) },
+      { decision: buildLiveWaiverDecisionDeps(facts, calibration.calibration, pool, userId) },
     )
 
     // The advice ledger: the #1 pickup this panel shows, recorded to be graded later. Background only.
+    if (parsed.data.reviewOnly) {
+      const review = result.decision?.review ?? null
+      return NextResponse.json({
+        review, generatedAt,
+        insufficientData: !review && (!result.decision || pool.pricing.priced === 0),
+      }, { headers: { 'Cache-Control': 'private, no-store' } })
+    }
     schedulePanelWaiverAdvice({ userId, leagueId, claims: result.decision?.recommended_actions ?? [], scored: calibration.inScope })
 
     const isFaab = context.waiverType === "faab"
     const recommendations = claimsToPanelRecommendations(result.decision?.recommended_actions ?? [], {
       leagueId,
-      includeFaab: includeFaab ?? isFaab,
+      includeFaab: isFaab && includeFaab !== false,
       limit: mode === "quick" ? 3 : 5,
       calibration: calibration.calibration,
     })
@@ -194,6 +205,7 @@ export async function POST(request: Request) {
       ok: true,
       insufficientData: recommendations.length === 0 && (unpriced || !result.decision),
       recommendations,
+      review: result.decision?.review,
       rosterNeeds,
       // The sport lets the panel decide whether the ledger's NFL record belongs beside this list.
       leagueContext: { leagueId, sport: facts.sport, ...context },

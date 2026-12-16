@@ -24,7 +24,7 @@ export function waiverEngineInputFrom(facts: WaiverWorldFacts, pool: WaiverPool)
     sport: facts.sport,
     leagueSettings: {
       faabBudget: facts.settings.faabBudget ?? null,
-      faabRemaining: facts.faabRemaining,
+      faabRemaining: pool.claimContext ? pool.claimContext.balance : facts.faabRemaining,
       numTeams: pool.leagueTraits.numTeams,
       isSF: pool.leagueTraits.isSF,
       isTEP: pool.leagueTraits.isTEP,

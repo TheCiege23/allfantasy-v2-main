@@ -5,13 +5,12 @@
  * optional Parity (shadow, wrap-fidelity). Prisma reads happen in an injected loader at the route
  * seam (loader.ts), never here — so the whole orchestrator unit-tests without a DB.
  */
-import type { Decision } from '@/lib/decision-os/core/decision'
 import { emitShadowParity } from '@/lib/decision-os/core/parity'
 import type { WaiverAIServiceInput } from '@/lib/waiver-ai-engine'
 import type { ScoredWaiverTarget } from '@/lib/waiver-engine/waiver-scoring'
 import { resolveWaiverWorld, type WaiverWorld, type WaiverWorldInput } from './world'
 import { buildWaiverDCO } from './dco'
-import { decideWaiverClaim, type WaiverClaimRecommendation, type WaiverDecisionDeps } from './decision'
+import { decideWaiverClaim, type WaiverDecision, type WaiverDecisionDeps } from './decision'
 import { compareWaiverParity, type WaiverParityResult } from './parity'
 
 export * from './world'
@@ -42,7 +41,7 @@ export interface RunWaiverClaimDeps {
 
 export interface RunWaiverClaimResult {
   world: WaiverWorld
-  decision: Decision<WaiverClaimRecommendation>
+  decision: WaiverDecision
   parity?: WaiverParityResult
 }
 
