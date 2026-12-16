@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { resolveDraftPoolCacheContext } from '@/lib/draft-room/ensureDraftPoolReady'
 
 const db = vi.hoisted(() => ({
+  sportsDataCache: { findUnique: vi.fn().mockResolvedValue(null) },
   league: { findUnique: vi.fn() },
   draftSession: { findFirst: vi.fn().mockResolvedValue({ id: 'D', draftModeLabel: '', playerPool: 'rookies_only' }) },
 }))

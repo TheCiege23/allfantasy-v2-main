@@ -26,6 +26,8 @@ import { normalizePlayer, type NormalizedDraftEntry } from '@/lib/draft-asset-pi
 import { cooperativeMap } from '@/lib/async-cooperative-map'
 import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
 import { entryRookieVerdict, hasRookieVerdicts, resolveRookieFilterState, type RookieFilterState } from '@/lib/draft-room/rookieFilterState'
+import { availableNflRookies } from '@/lib/draft-room/availableNflRookies'
+import { isClassMember } from '@/lib/draft-room/nflDraftClass'
 import { isRookieDraftEligible, type RookieRuleEntry } from '@/lib/draft-room/dynastyRookieRule'
 import { resolveDraftIdProvenance, type DraftIdProvenance } from './draftIdProvenance'
 import { applySoccerClubNames, applyStoredTeamLogos, loadDraftPoolTeamLogoResolver, loadSoccerClubNames } from '@/lib/draft-room/draftPoolTeamLogos'
@@ -3176,6 +3178,16 @@ async function buildResolvedDraftPoolForLeague(
     rookieFilterState = filtered.rookieFilterState
     provenNonRookies = filtered.provenNonRookies
     strictRookieBoard = filtered.strictRookieBoard === true
+  }
+
+  if (sport === 'NFL' && !annualCombined &&
+      (draftSession?.playerPool === 'rookies_only' || draftSession?.draftModeLabel === 'rookie')) {
+    const available = await availableNflRookies(leagueId, Number(league?.season))
+    entries = entries.filter(e => e.draftIdProvenance?.namespace === 'sleeper' &&
+      e.rookieVerdict !== 'not_rookie' && !(Number(e.yearsExp) > 0) &&
+      isClassMember(available, e.playerId, e.name))
+    strictRookieBoard = true
+    rookieFilterState = 'applied'
   }
 
   // Phase 2: filter out teamless (free-agent/released) players from the live pool.

@@ -15,7 +15,13 @@ vi.mock('@/lib/draft-room/ensureDraftPoolReady', () => ({
 }))
 
 vi.mock('@/lib/roster-lineup-engine/playerYearsExp', () => ({ loadKnownYearsExp: vi.fn(async () => h.experience) }))
-vi.mock('@/lib/prisma', () => ({ prisma: { league: { findUnique: vi.fn(async () => ({ sport: 'NFL' })) } } }))
+const currentDraft = vi.hoisted(() => vi.fn().mockResolvedValue(null))
+vi.mock('@/lib/prisma', () => ({ prisma: {
+  league: { findUnique: vi.fn(async () => ({ sport: 'NFL', season: 2028 })) },
+  draftSession: { findFirst: currentDraft },
+  sportsDataCache: { findUnique: vi.fn(async () => ({ expiresAt: new Date(Date.now() + 60000),
+    data: [{ id: '123', name: 'Past Rookie', year: 2026 }] })) },
+} }))
 
 import {
   filterCandidatesForPlayerPool,
@@ -32,6 +38,13 @@ const POOL = [
   { playerId: 'd1', name: 'Same Name', isRookie: true },
   { playerId: 'd2', name: 'Same Name', isRookie: false },
 ]
+
+it('rejects a stale NFL rookie board and zero-experience fallback in a later rookie draft', async () => {
+  h.snapshot = { warm: true, payload: { entries: [{ playerId: '123', name: 'Past Rookie', isRookie: true }] } }
+  h.experience.set('123', 0)
+  currentDraft.mockResolvedValueOnce({ playerPool: 'rookies_only' })
+  expect(await resolveServerRookieStatus({ leagueId: 'league', playerId: '123', playerName: 'Past Rookie' })).toBe(false)
+})
 
 beforeEach(() => {
   h.experience = new Map()

@@ -1487,10 +1487,10 @@ function PlayerPanelInner({
                     className="text-sm font-medium text-white/75"
                     data-testid="draft-pool-empty-unloaded"
                   >
-                    No players loaded for this pool.
+                    {rookieFilterState === 'applied' ? 'No eligible rookies available yet.' : 'No players loaded for this pool.'}
                   </p>
                   <p className="max-w-xs text-xs text-white/45">
-                    Wait for the pool to finish loading, or refresh the draft room if this persists.
+                    {rookieFilterState === 'applied' ? 'Only verified, unrostered rookies are eligible.' : 'Wait for the pool to finish loading, or refresh the draft room if this persists.'}
                   </p>
                 </>
               )

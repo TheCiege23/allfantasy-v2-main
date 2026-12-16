@@ -377,13 +377,18 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   // Manager picks and autopicks. Autopick filters its candidates with the same resolver
   // (`filterCandidatesForPlayerPool`), because a refused autopick retries the same player.
   const pickSource = input.source ?? 'user'
+  const strictNfl = league?.sport === 'NFL' && !annualCombined &&
+    (session.playerPool === 'rookies_only' || session.draftModeLabel === 'rookie')
   const serverRookieStatus =
-    !annualCombined && isRookieRestrictedPlayerPool(session.playerPool) &&
+    (strictNfl || (!annualCombined && isRookieRestrictedPlayerPool(session.playerPool) &&
     (pickSource === 'user' || pickSource === 'auto') &&
-    assetType === 'player'
+    assetType === 'player'))
       ? await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName, sport: league?.sport })
         ?? (session.playerPool === 'rookies_only' ? false : null)
       : null
+  if (strictNfl && (serverRookieStatus !== true || assetType !== 'player')) {
+    return { success: false, error: 'Select an available NFL rookie from this draft year.' }
+  }
   const specialtyPool = validateSpecialtyDraftPools({
     draftModeLabel: (session as { draftModeLabel?: string | null }).draftModeLabel,
     dispersalPoolConfig: (session as { dispersalPoolConfig?: unknown }).dispersalPoolConfig,
