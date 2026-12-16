@@ -4,7 +4,7 @@
  * The room's states depend on a once-a-season draw, so on a real league a reviewer can see each one
  * only once. This answers the room's own API reads from sample data and runs the real draw engine.
  *
- *   ?teams=6&format=nba_2027|classic&phase=ready|projected|scheduled|done&role=commish|member&ranking=record|max_pf
+ *   ?teams=6&format=nba_2027|classic&phase=early|ready|projected|scheduled|done|none&role=commish|member&ranking=record|max_pf
  *
  * ⚠ PRODUCTION-SAFE: 404s outside development, and nothing links to it. Same guard as /dev/devy-preview.
  */

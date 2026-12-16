@@ -33,6 +33,8 @@ type LotteryView = {
   protectedTeams?: number
   protectedFloor?: number
   drawCount?: number
+  finishBalls?: number[]
+  supportsSpecialOrders?: boolean
   broadcast: RookieLotteryBroadcast
 }
 
@@ -80,6 +82,30 @@ function Avatar({ name, src, color }: { name: string; src?: string | null; color
   )
 }
 
+/** Finishes in a row that earn the same number of balls, worst first. */
+function groupFinishes(balls: readonly number[]): { from: number; to: number; balls: number }[] {
+  const groups: { from: number; to: number; balls: number }[] = []
+  balls.forEach((count, index) => {
+    const last = groups.at(-1)
+    if (last?.balls === count) last.to = index + 1
+    else groups.push({ from: index + 1, to: index + 1, balls: count })
+  })
+  return groups
+}
+
+/** The room has no draw to show: say why, and give a way out. */
+function Notice({ title, children, links }: { title: string; children?: ReactNode; links: { href: string; label: string }[] }) {
+  return (
+    <section className="af-lotto notice">
+      <header>
+        <p role="status">{title}</p>
+        {children}
+        <div className="row">{links.map((link) => <Link key={link.href} className="button" href={link.href}>{link.label}</Link>)}</div>
+      </header>
+    </section>
+  )
+}
+
 export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false }: {
   leagueId: string
   requestedSeason?: number
@@ -93,6 +119,8 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Signed in, but not in this league: its page would turn them away too. */
+  const [outsider, setOutsider] = useState(false)
   const [loading, setLoading] = useState(true)
   const still = useStill()
   /** Server clock minus this device's clock, so every screen in the league reveals together. */
@@ -100,7 +128,11 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
 
   const refresh = useCallback(async () => {
     const response = await fetch(`${endpoint}?mode=nba_lottery`, { cache: 'no-store' })
-    if (!response.ok) throw new Error(text('membersOnly'))
+    if (!response.ok) {
+      const closed = response.status === 401 || response.status === 403 || response.status === 404
+      setOutsider(closed)
+      throw new Error(text(closed ? 'membersOnly' : response.status === 400 ? 'none' : 'unavailable'))
+    }
     const next = await response.json() as LotteryView
     if (!next.broadcast) throw new Error(text('none'))
     if (requestedSeason && requestedSeason !== next.season) {
@@ -248,7 +280,11 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
   const odds = useMemo(() => view?.odds ?? [], [view?.odds])
   const teamIndex = useMemo(() => new Map(odds.map((row, index) => [row.rosterId, index])), [odds])
   const ownBalls = !result || Boolean(replaySteps)
-  const contents = JSON.stringify(odds.map((row) => [row.rosterId, row.displayName, row.avatarUrl ?? null, row.weight]))
+  const early = useMemo(() => groupFinishes(odds.length || result ? [] : view?.finishBalls ?? []), [odds.length, result, view?.finishBalls])
+  // Before the season no ball has a team yet, so the drum colors them by what each finish earns.
+  const contents = JSON.stringify(early.length
+    ? early.map((group) => [`finish-${group.from}`, '', null, group.balls * (group.to - group.from + 1)])
+    : odds.map((row) => [row.rosterId, row.displayName, row.avatarUrl ?? null, row.weight]))
   const drum = useMemo(() => {
     const rows = JSON.parse(contents) as [string, string, string | null, number][]
     const teams: DrumTeam[] = rows.map(([id, name, logo], index) => ({ id, name, logo, color: teamColor(index) }))
@@ -287,9 +323,23 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
     }
   }
 
+  const leagueHref = `/league/${encodeURIComponent(leagueId)}`
+  const back = { href: leagueHref, label: t('league.common.backToLeague') }
   if (loading) return <p role="status" className="text-sm text-white/70">{text('loading')}</p>
-  if (!view) return <p role="status" className="text-sm text-amber-200">{error ?? text('unavailable')}</p>
-  if (view.activeSpecialMode !== 'nba_lottery' && !result) return <p className="text-sm text-white/70">{text('none')}</p>
+  if (!view) {
+    const title = error ?? text('unavailable')
+    if (embedded) return <p role="status" className="text-sm text-amber-200">{title}</p>
+    return <Notice title={title} links={[outsider ? { href: '/core', label: text('leagues') } : back]} />
+  }
+  if (view.activeSpecialMode !== 'nba_lottery' && !result) {
+    if (embedded) return <p className="text-sm text-white/70">{text('none')}</p>
+    const settings = { href: `${leagueHref}?view=settings&settingsPanel=draft`, label: text('setup') }
+    return (
+      <Notice title={text('none')} links={view.isCommissioner && view.supportsSpecialOrders ? [back, settings] : [back]}>
+        {view.supportsSpecialOrders && <p>{text('none.help')}</p>}
+      </Notice>
+    )
+  }
 
   const { broadcast, scheduledAt, isCommissioner, viewerRosterIds = [], pickOwners = {} } = view
   const format = view.format ?? 'nba_2027'
@@ -307,7 +357,7 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
     : minutes >= 60 ? text('time.hours', { h: Math.floor(minutes / 60), m: minutes % 60 })
       : text('time.minutes', { m: minutes, s: Math.floor(remaining / 1000) % 60 })
   const status = replaying ? text('status.replay') : rolling ? text('status.live') : complete ? text('status.done')
-    : view.projected ? text('status.projected') : counting ? text('status.in', { time: countdown }) : text('status.waiting')
+    : view.projected ? text('status.projected') : counting ? text('status.in', { time: countdown }) : text(early.length ? 'status.early' : 'status.waiting')
 
   // The board beside the drum: every drawn slot, 1.01 on top, filled from the bottom up.
   const countdownOrder = replaying || broadcast.countdown
@@ -334,14 +384,15 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
   }
 
   const canDraw = isCommissioner && !started && view.ready && odds.length > 0 && !counting
-  const lotteryHref = `/league/${encodeURIComponent(leagueId)}/rookie-lottery?season=${view.season}`
+  const lotteryHref = `${leagueHref}/rookie-lottery?season=${view.season}`
   const settledOrder = complete && !replaying && landed >= total ? result : null
   const lotteryIds = new Set(odds.map((row) => row.rosterId))
   const rankedBy = view.rankedByPointsFor ? 'ranked.points' : `ranked.${view.ranking ?? 'record'}`
   const floor = view.protectedFloor ?? 0
 
   // Before the draw there is nothing to list, so what a manager came for sits beside the drum.
-  const beside = !embedded && odds.length > 0 && !started && !replaying
+  const field = odds.length || early.at(-1)?.to || 0
+  const beside = !embedded && field > 0 && !started && !replaying
   const controls = isCommissioner && (!started || settledOrder) && (
         <div className="card commish">
           <h3>{text('commish')}</h3>
@@ -409,23 +460,44 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
       ) : viewerRosterIds.length > 0 && odds.length > 0 && (
         <p className="card quiet">{text(view.projected ? 'yours.zeroProjected' : 'yours.zero')}</p>
       )
+  const finishes = early.length > 0 && (
+        <div className="card finishes">
+          <h3>{text('early')}</h3>
+          <p>{text('early.lead')}</p>
+          <table>
+            <thead><tr><th scope="col">{text('early.rank')}</th><th scope="col">{text('early.balls')}</th><th scope="col">{text('early.first')}</th></tr></thead>
+            <tbody>
+              {early.map((group, index) => (
+                <tr key={group.from}>
+                  <th scope="row"><i style={{ background: teamColor(index) }} aria-hidden />{group.to > group.from ? `${group.from}–${group.to}` : group.from === 1 ? text('early.worst') : group.from}</th>
+                  <td>{number(group.balls)}</td>
+                  <td>{percent(100 * group.balls / view.ballCount)}</td>
+                </tr>
+              ))}
+              <tr><th scope="row"><i aria-hidden />{text('order.playoff')}</th><td>0</td><td>—</td></tr>
+            </tbody>
+          </table>
+          <p>{text(`ranked.${view.ranking ?? 'record'}`)}</p>
+        </div>
+      )
 
   return (
     <section className={`af-lotto${embedded ? ' embedded' : ''}`} aria-label={text('title', { season: view.season })}>
       <header>
+        {!embedded && <Link className="back" href={back.href}>{back.label}</Link>}
         <p className="eyebrow"><span className="brand">All<b>Fantasy</b></span><span>{text('eyebrow')}</span></p>
         <h2>{text('title', { season: view.season })}</h2>
         <div className="statusline">
           <p className={`status${rolling ? ' live' : ''}`} role="status">{status}</p>
           <p className="chips"><span>{text(`format.${format}`)}</span>
-            {odds.length > 0 && <><span>{text('stage.teams', { n: odds.length })}</span><span>{text('stage.balls', { n: number(view.ballCount) })}</span></>}
+            {field > 0 && <><span>{text('stage.teams', { n: field })}</span><span>{text('stage.balls', { n: number(view.ballCount) })}</span></>}
           </p>
         </div>
         {scheduledAt && !started && <p className="when">{localTime(scheduledAt)}</p>}
         {embedded && <Link className="button" href={lotteryHref}>{text('open')}</Link>}
       </header>
 
-      {!embedded && odds.length > 0 && (
+      {!embedded && field > 0 && (
         <div className={`stage${finalLanded ? ' final' : ''}`}>
           <div className="show">
             <RookieLotteryDrum teams={drum.teams} balls={drum.balls} mixing={rolling} out={out} draw={rolling || finalLanded ? drop : null} still={still} />
@@ -442,7 +514,7 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
               ) : rolling && nextSlot ? <p className="next">{text('stage.next', { pick: pickLabel(nextSlot) })}</p> : null}
             </div>
           </div>
-          {beside ? <div className="beside">{controls}{yourBalls}</div> : total > 0 && (
+          {beside ? <div className="beside">{controls}{yourBalls}{finishes}</div> : total > 0 && (
             <ol className="ladder" aria-label={text('picks')}>
               {ladder.map(({ slot, pick, next }) => (
                 <li key={slot} className={`${pick ? 'in' : ''}${next ? ' next' : ''}${slot === 1 ? ' top' : ''}${pick && viewerRosterIds.includes(pickOwners[pick.rosterId]?.rosterId ?? pick.rosterId) ? ' mine' : ''}`}>
@@ -505,8 +577,8 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
         </details>
       )}
 
-      {ownBalls && odds.length > 0 && (
-        <details className="card">
+      {ownBalls && field > 0 && (
+        <details className="card" open={early.length > 0 && !embedded ? true : undefined}>
           <summary>{text('how')}</summary>
           <ul className="how">
             <li>{text('how.balls')}</li>

@@ -277,7 +277,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         setRookieEnabled(data.enabled ?? false)
         if (data.lotterySettings) { setLottery(data.lotterySettings); setSavedLottery(data.lotterySettings) }
       }
-      if (data.mode === 'nba_lottery') setLotteryTeams(data.odds?.length ?? 0)
+      if (data.mode === 'nba_lottery') setLotteryTeams(data.odds?.length || data.finishBalls?.length || 0)
       setRookiePreviewMode(data.mode)
       setSupportsSpecialOrders(Boolean(data.supportsSpecialOrders))
       setActiveSpecialMode(data.activeSpecialMode ?? null)

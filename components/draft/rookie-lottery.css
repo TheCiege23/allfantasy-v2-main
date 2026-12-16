@@ -21,6 +21,10 @@
 .af-lotto .status.live::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 10px; border-radius: 50%; background: #ff5d68; vertical-align: 2px; animation: af-lotto-live 1.2s ease-in-out infinite; }
 .af-lotto .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .af-lotto .chips span { padding: 4px 11px; border: 1px solid #35546c; border-radius: 99px; background: #0b2034; font-size: 13px; font-weight: 650; color: #dcebf7; }
+.af-lotto .back { display: inline-flex; align-items: center; min-height: 44px; margin: -14px 0 2px; font-size: 15px; font-weight: 650; color: #cfe8f7; text-decoration: none; }
+.af-lotto .back:hover { color: #fff; text-decoration: underline; }
+.af-lotto.notice > header { display: grid; gap: 10px; padding-bottom: 12px; font-size: 16px; color: #cfe0ef; }
+.af-lotto.notice [role=status] { font-size: 20px; font-weight: 700; color: #fff; }
 .af-lotto .when { margin-top: 6px; font-size: 15px; color: #dcebf7; }
 
 /* The stage */
@@ -126,6 +130,11 @@
 .af-lotto tbody small { display: block; color: var(--muted); }
 .af-lotto tbody small.owner { color: #a9ceff; }
 .af-lotto tr.mine { background: linear-gradient(90deg, #64e6ff17, transparent); }
+.af-lotto .finishes h3 { margin-bottom: 6px; }
+.af-lotto .finishes table { margin-bottom: 10px; }
+.af-lotto .finishes thead th { vertical-align: bottom; line-height: 1.25; }
+.af-lotto .finishes tbody th { font-size: 16px; font-weight: 650; }
+.af-lotto .finishes tbody th i { display: inline-block; width: 16px; height: 16px; margin-right: 10px; border-radius: 50%; background: #23394c; vertical-align: -2px; box-shadow: inset -2px -3px 4px #0006, inset 2px 2px 3px #fff5; }
 .af-lotto .how { display: grid; gap: 8px; padding-left: 18px; list-style: disc; font-size: 15px; color: #cfe0ef; }
 .af-lotto .order li { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; overflow-wrap: anywhere; }
 .af-lotto .order .slot { flex: none; width: 46px; color: var(--cyan); font-weight: 750; }

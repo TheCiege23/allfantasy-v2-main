@@ -99,6 +99,29 @@ describe('special rookie draft preview and seating', () => {
     input: { ...completed.input, ...input, teams: completed.input.teams.map((team) => ({ ...team, ...patch[team.teamId] })) },
   })
 
+  it('says what each finish earns before any game is played', async () => {
+    const fresh = withTeams(Object.fromEntries(teams.map((id) => [id, { wins: 0, losses: 0 }])), { regularSeasonComplete: false, playoffGames: [] })
+    loadInput.mockResolvedValue(fresh)
+    db.redraftSeason.findFirst.mockResolvedValue({ season: 2027, status: 'active' })
+    const read = async (patch: object) => {
+      db.league.findUnique.mockResolvedValue({ ...league({ enabled: true, mode: 'nba_lottery' }), ...patch })
+      return previewSpecialRookieOrder('league', 'nba_lottery')
+    }
+    // Six teams, four of them in the playoffs.
+    expect(await read({ playoffTeams: 4 })).toMatchObject({ ready: false, odds: [], finishBalls: expect.objectContaining({ length: 2 }) })
+    // Seats still open count, because they fill before the draft.
+    const open = await read({ playoffTeams: 4, leagueSize: 12 })
+    expect(open.finishBalls).toHaveLength(8)
+    expect(open.ballCount).toBe(open.finishBalls.reduce((sum, balls) => sum + balls, 0))
+    expect(open.protectedFloor).toBe(6)
+    expect((await read({ playoffTeams: 6 })).finishBalls).toEqual([])
+    // Once games are played the teams' own odds take over.
+    loadInput.mockResolvedValue(withTeams({}, { regularSeasonComplete: false, playoffGames: [] }))
+    const later = await read({ playoffTeams: 4 })
+    expect(later).toMatchObject({ projected: true, finishBalls: [] })
+    expect(later.odds).toHaveLength(2)
+  })
+
   it('defaults to the 2027 format and lets the commissioner pick classic', async () => {
     stateful({})
     expect(await previewSpecialRookieOrder('league', 'nba_lottery')).toMatchObject({ format: 'nba_2027', ranking: 'record', ballCount: 8, drawCount: 4 })

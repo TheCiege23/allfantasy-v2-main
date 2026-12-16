@@ -53,6 +53,8 @@ type Preview = {
   protectedTeams: number
   protectedFloor: number
   drawCount: number
+  /** Before any game is played there are no standings: the balls each lottery finish will earn, worst first. */
+  finishBalls: number[]
   ready: boolean
 }
 
@@ -64,7 +66,7 @@ async function readDraftField(leagueId: string) {
   return prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      season: true, settings: true, leagueType: true, bestBallMode: true, playoffTeams: true,
+      season: true, settings: true, leagueType: true, bestBallMode: true, leagueSize: true, playoffTeams: true,
       rosters: { select: { id: true, platformUserId: true } },
       teams: { select: { id: true, externalId: true, claimedByUserId: true, platformUserId: true, teamName: true, ownerName: true, avatarUrl: true } },
     },
@@ -126,7 +128,7 @@ async function buildSpecialRookieOrder(
   const { format, ranking } = rookieLotterySettings(field?.settings)
   const result: Preview = {
     season, slots: [], warning: null, lottery: null, scheduledAt: null, ballCount: 0, seasonComplete: timing.complete,
-    odds: [], format, ranking, rankedByPointsFor: false, projected: false, protectedTeams: 0, protectedFloor: 0, drawCount: 0, ready: false,
+    odds: [], format, ranking, rankedByPointsFor: false, projected: false, protectedTeams: 0, protectedFloor: 0, drawCount: 0, finishBalls: [], ready: false,
   }
   const pending = (warning: string): Preview => ({ ...result, warning })
   if (!field) return pending('League could not be found.')
@@ -175,6 +177,15 @@ async function buildSpecialRookieOrder(
   const projected = mode === 'nba_lottery' && loaded?.input.regularSeasonComplete === false &&
     loaded.input.teams.some((team) => team.wins + team.losses + team.ties > 0)
   if (!loaded || loaded.season !== season - 1 || (!loaded.input.regularSeasonComplete && !projected)) {
+    if (mode === 'nba_lottery' && !timing.complete) {
+      // Seats fill up before the draft, so a league counts at its full size unless it has cut teams.
+      const size = Math.max(incumbent.length, removed.size ? 0 : (field.leagueSize ?? 0) - expansion.length)
+      const plan = rookieLotteryPlan(format, size - (field.playoffTeams ?? 4))
+      Object.assign(result, {
+        finishBalls: plan.balls, ballCount: plan.ballCount, drawCount: plan.drawCount,
+        protectedTeams: plan.protectedTeams, protectedFloor: plan.protectedFloor,
+      })
+    }
     return pending('The order will be available after the regular season ends.')
   }
   const engine = computeRookieOrder({
