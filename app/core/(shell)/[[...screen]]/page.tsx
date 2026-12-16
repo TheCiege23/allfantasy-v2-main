@@ -292,6 +292,7 @@ import { planAllowanceMeta, readChimmyAnswerAllowance } from '@/lib/chimmy/planA
 import { getCoreActivitySnapshot } from '@/lib/core-app/coreActivity'
 import { isCoreSurfaceKey, type CoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import { CoreLeagueActions } from '@/components/core-app/CoreLeagueActions'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import CoreLeagueContextBar, {
   CoreLeagueDecisionChip,
   CoreLeagueRecommendation,
@@ -1940,7 +1941,7 @@ export default async function AfCorePage({
         mentions: chatUnread.mentions,
       }}
     >
-      {selectedLeagueId && selectedLeagueRow && activeKey !== 'commissioner' && (
+      {selectedLeagueId && selectedLeagueRow && (activeKey !== 'commissioner' || isDynastyLeague(selectedLeagueRecord)) && (
         <Suspense key={`league-actions|${selectedLeagueId}`} fallback={null}>
           <CoreLeagueActions
             leagueId={selectedLeagueId}

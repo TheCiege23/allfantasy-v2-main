@@ -27,7 +27,7 @@ export async function CoreLeagueActions({ leagueId, name, userId, home, league }
       home={home}
       dynasty={isDynastyLeague(current)}
       sleeperBoard={Boolean(current?.isDynasty && current.platform?.toLowerCase() === 'sleeper' && String(current.sport ?? 'NFL').toUpperCase() === 'NFL')}
-      order={home ? homeRookieOrder(current?.settings) : null}
+      order={homeRookieOrder(current?.settings)}
     />
   )
 }

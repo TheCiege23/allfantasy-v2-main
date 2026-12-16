@@ -1904,7 +1904,7 @@ export function LeagueShell({
           keeperSelectionOpen={keeperSelectionOpen}
           sourceLeagueId={sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null}
           leagueActions={
-            activeTab !== 'commissioner' && (
+            (activeTab !== 'commissioner' || isDynastyLeague(league)) && (
               <LeagueHomeActions
                 key={league.id}
                 leagueId={league.id}
