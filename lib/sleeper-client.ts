@@ -420,6 +420,12 @@ export async function getLeagueDrafts(leagueId: string, opts?: SleeperReadOption
   }
 }
 
+/** Draft list responses often omit the actual slot-to-roster assignment. */
+export async function getSleeperDraftDetail(id: string): Promise<unknown> {
+  const response = await sleeperFetch(`${SLEEPER_API_BASE}/draft/${encodeURIComponent(id)}`)
+  return response.ok ? response.json() : null
+}
+
 export async function getDraftPicks(draftId: string, opts?: SleeperReadOptions): Promise<any[]> {
   try {
     const response = await sleeperFetch(`${SLEEPER_API_BASE}/draft/${draftId}/picks`);

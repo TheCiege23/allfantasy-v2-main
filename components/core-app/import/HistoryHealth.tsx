@@ -31,6 +31,16 @@ export function HistoryDetails({ health: h, es }: { health: SleeperHistoryHealth
       <summary>{copy.heading} · {h.verified ? (copy.verified) : labels[h.status]}</summary>
       {c?.verifiedLineups != null && <p>{copy.lineups} · {c.verifiedLineups}</p>}
       {!!c?.eliminatedSlots && <p>{copy.eliminated} · {c.eliminatedSlots}</p>}
+      {!!c?.emptyWeeks && <p>{copy.emptyWeeks} · {c.emptyWeeks}</p>}
+      {c?.draftOrders?.map(order => (
+        <details key={order.draftId} className="mt-2">
+          <summary className="cursor-pointer">{order.season} · {copy.draftOrder} ({order.rosters.length})</summary>
+          <p>{copy.draftLinks} · {order.accounts}</p>
+          <ol className="grid grid-cols-2 gap-1 py-2">
+            {order.rosters.map((id, i) => <li key={id}>#{i + 1} · {copy.rosterSlot} {id}</li>)}
+          </ol>
+        </details>
+      ))}
       {!!h.recheckSlots && <p>{copy.empty} · {h.recheckSlots}</p>}
       {c?.verifiedTradeIds != null && <p>{copy.trades} · {c.verifiedTradeIds}</p>}
       {h.unresolvedTrades != null && <p>{copy.unresolved} · {h.unresolvedTrades}</p>}

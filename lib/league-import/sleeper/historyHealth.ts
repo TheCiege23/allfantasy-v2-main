@@ -1,4 +1,6 @@
 export type HistoryCoverage = {
+  draftOrders?: { season: number; draftId: string; rosters: number[]; accounts: number }[]
+  emptyWeeks?: number
   verifiedLineups: number | null
   verifiedTradeIds: number | null
   unresolvedTrades: number | null
@@ -14,7 +16,16 @@ export function readCoverage(value: unknown): HistoryCoverage | undefined {
   if (!value || typeof value !== 'object') return
   const data = value as Record<string, unknown>
   if (!Array.isArray(data.unavailableDraftSeasons)) return
+  const orders = Array.isArray(data.draftOrders) ? data.draftOrders.flatMap(order => {
+    if (!order || typeof order.draftId !== 'string' || !/^\d+$/.test(order.draftId) ||
+        !Number.isInteger(order.season) || !Array.isArray(order.rosters) || !order.rosters.length ||
+        order.rosters.length > 256 || !order.rosters.every((id: unknown) => (count(id) ?? 0) > 0)) return []
+    return [{ season: Number(order.season), draftId: String(order.draftId),
+      rosters: order.rosters.map(Number), accounts: count(order.accounts) ?? 0 }]
+  }) : []
   return {
+    ...(orders.length ? { draftOrders: orders } : {}),
+    ...(count(data.emptyWeeks) ? { emptyWeeks: Number(data.emptyWeeks) } : {}),
     verifiedLineups: count(data.verifiedLineups),
     verifiedTradeIds: count(data.verifiedTradeIds),
     unresolvedTrades: count(data.unresolvedTrades),

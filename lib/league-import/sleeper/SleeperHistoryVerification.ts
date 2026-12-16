@@ -9,7 +9,8 @@ export function historyDigest(values: string[]) {
 type ProofRow = {
   season: number; ext: string; teams: number; standings: number
   standingHash: string; managerHash: string; trades?: number; players: number; scores: number; hp: string; hl: string; hs: string; ht: string; ha: string
-  weeks: { issues?: string[]; eliminatedSlots?: number; id: string; hp: string; hl: string; hs: string } | null
+  orders?: Record<string, import('./SleeperRecoveryEvidence').DraftOrder> | null
+  weeks: { vacancies?: import('./SleeperRecoveryEvidence').Vacancy[]; issues?: string[]; eliminatedSlots?: number; id: string; hp: string; hl: string; hs: string } | null
   proof: { standingHash: string; managerHash: string; id: string; ht: string; ha: string; teams: number; unresolved: number } | null
 }
 
@@ -60,7 +61,7 @@ ledger as (SELECT h."sleeperLeagueId" ext,
     FROM "LeagueTradeHistory" h join "LeagueTrade" t on t."historyId"=h.id
     WHERE h."sleeperLeagueId" in(SELECT ext
     FROM season) group by 1)
-SELECT s.season,s.ext,s.metadata->'sleeperWeeksV1' weeks,s.metadata->'historyProof' proof,
+SELECT s.season,s.ext,s.metadata->'sleeperDraftOrdersV1' orders,s.metadata->'sleeperWeeksV1' weeks,s.metadata->'historyProof' proof,
  (SELECT md5(coalesce(string_agg(sr."rosterId" || ':' || coalesce(sr.wins::text,'') || ':' ||
     coalesce(sr.losses::text,'') || ':' || coalesce((sr."pointsFor"*100)::bigint::text,'') || ':' ||
     coalesce((sr."pointsAgainst"*100)::bigint::text,''), '|' order by sr."rosterId" || ':' collate "C"),''))
@@ -77,4 +78,28 @@ SELECT s.season,s.ext,s.metadata->'sleeperWeeksV1' weeks,s.metadata->'historyPro
     LEFT JOIN tx using(id,season)
     LEFT JOIN ledger using(ext)
   `
+}
+
+/** Merge after the season writers finish. Never replace picks or another draft. */
+export async function saveDraftOrders(leagueId: string, orders: import('./SleeperRecoveryEvidence').DraftOrder[]) {
+  for (const order of orders) {
+    const written = await prisma.$executeRaw`
+      UPDATE league_dynasty_seasons SET metadata = jsonb_set(coalesce(metadata, '{}'::jsonb),
+        '{sleeperDraftOrdersV1}', coalesce(metadata->'sleeperDraftOrdersV1', '{}'::jsonb)
+          || ${JSON.stringify({ [order.draftId]: order })}::jsonb, true)
+      WHERE "leagueId"=${leagueId} AND provider='sleeper' AND "platformLeagueId"=${order.leagueId}
+        AND season=${order.season}::int
+        AND NOT EXISTS (
+          SELECT 1 FROM jsonb_array_elements(coalesce(
+            metadata->'sleeperDraftOrdersV1'->(${order.draftId}::text)->'slots','[]'::jsonb)) prev
+          WHERE NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(${JSON.stringify(order.slots)}::jsonb) candidate
+            WHERE candidate->>'slot'=prev->>'slot' AND candidate->>'rosterId'=prev->>'rosterId'
+              AND (prev->>'accountId' IS NULL OR prev->>'accountId'=candidate->>'accountId')
+          )
+        )
+    `
+    if (!written) return false
+  }
+  return true
 }

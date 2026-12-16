@@ -439,6 +439,9 @@ export async function syncSleeperHistoricalTransactionsAfterImport(args: {
         return null
       })
       if (!weeklyFeeds) continue
+      if (entry && firstWeek === 1 && weeklyFeeds.length === MAX_WEEK) {
+        entry.evidence = weeklyFeeds.flatMap(w => w.transactions)
+      }
       if (entry) entry.moves = weeklyFeeds.flatMap(w => w.transactions.filter(t =>
         t.type === 'free_agent' || t.type === 'waiver' || t.type === 'trade'))
       if (historical) {
