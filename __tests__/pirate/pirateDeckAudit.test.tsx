@@ -82,6 +82,13 @@ describe('A claim you must act on comes first (3)', () => {
 })
 
 describe('Commissioner review folds away until it is needed (4)', () => {
+  it('offers retry and void for an overdue queue without offering another lineup ruling', async () => {
+    await deck(data([claim({ winnerRosterId: 'other', status: 'queued', playerId: 'q7', deadlineAt: '2026-11-22T20:00:00Z' })]))
+    expect(screen.getByText(/Transfer paused/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retry overdue transfer' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Void claim' })).toBeTruthy()
+    expect(screen.queryByLabelText('Lock-time lineup and replacement evidence')).toBeNull()
+  })
   it('is closed on a claim with nothing flagged', async () => {
     await deck(data([claim({ winnerRosterId: 'other', status: 'pending', playerId: 'q7', deadlineAt: NOT_YET_DUE })]))
     const review = screen.getByTestId('pirate-commish-review-c') as HTMLDetailsElement

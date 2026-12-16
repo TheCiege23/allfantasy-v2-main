@@ -7,9 +7,22 @@ Pirate League is a native weekly head-to-head format for NFL, NBA, MLB, NHL, NCA
 1. Before the first game of a scoring period, a manager may protect up to the league limit from any roster slot, including bench and IR. Fewer locks remain valid; unused slots expire at the first game. There is no automatic carryover to the next period.
 2. The first scheduled game locks that period's declarations. Oversized or late changes are rejected and the last valid declaration stays locked. Repeating an identical saved declaration after lock leaves it unchanged.
 3. The default permits equal exchanges of protected players once games begin. Commissioners can also allow normal trading or disable voluntary trading. Claim reservations apply to roster changes. The trade guard runs at proposal and settlement.
-4. A final, non-tied head-to-head matchup gives its winner one claim against the loser. The winner selects one unprotected player and may optionally offer one of their own players in return.
-5. In after-matchup mode the winner selects within the configured window (24 hours by default) or passes. An unanswered selection expires as a pass. In advance mode a private ranking resolves to the first eligible player after the result. The loser may accept or counter with a requested return player. The winner may accept or decline the counter. The winner's claim remains valid if a counter is declined or unanswered. The score-sync job automatically moves unresolved selected claims when the response window ends and the scoring roster is open. It queues the move if the next scoring period has already locked.
+4. A final, non-tied head-to-head matchup gives its winner one claim against the loser. Pre-league backfills never authorize steals. The winner selects one unprotected player and may optionally offer one of their own players in return.
+5. In after-matchup mode the winner selects within the configured window (24 hours by default) or passes. An unanswered selection expires as a pass. In advance mode a private ranking resolves to the first eligible player after the result. The loser may accept or counter with a requested return player. The winner may accept or decline the counter. The winner's claim remains valid if a counter is declined or unanswered. When the response deadline arrives, a pending offer goes with the steal unless the league requires consent or the offered player has left. An unanswered counter settles one-way. Active protections prevent counter requests and are checked again at acceptance. A winner may voluntarily offer a player.
+
+   A known next kickoff allows a bench transfer even after lock. The outgoing membership closes at the instant the new one begins. Earlier game locks stay with the original roster, including keepers. On a daily scoring day with no known game time, the original team keeps that day. If the required next schedule is missing, the agreed return is saved and score sync retries the queued transfer after 15 minutes.
 6. Claims do not run in playoffs unless the commissioner enables them. A tie does not create a claim.
+
+### Verify and recover a claim
+
+Run [the read-only diagnostic](../scripts/audits/pirate-claims-readonly.sql) before and after the next scheduled score sync. It returns aggregate historical counts. An empty population offers no evidence of live settlement. An elapsed grace window alone does not prove a team is still over its limit.
+
+1. Compare the original final score, matchup, winner, losing roster at lock and protection set. Review the lineup ruling ledger. Excusing a forfeiture that restores the target clears the selection and both proposals. Require a fresh pick.
+2. For a pending or countered claim, check the response deadline, consent setting and current ownership. An old Deck response should be refreshed after a different decision. A queued claim keeps its saved return. Verify schedule availability and the retry time before using **Retry overdue transfer**. A commissioner can void an unresolved claim with a recorded reason.
+3. Confirm one claim and one loss entry, matching native and mirrored rosters, bench arrivals and unchanged scoring ownership at past locks. Recheck after a second cycle. Do not retry a completed claim. Investigate duplicate or partial receipts before considering reversal. A corrected winner requires the score correction workflow.
+4. During overflow, a free-agent add or waiver must finish within the roster limit. A batch can count only distinct active drops. Never choose a drop on the manager's behalf.
+
+The isolated regression suites are in `__tests__/pirate/claim-recovery.test.ts`, `__tests__/pirate/roster-recovery.test.ts` and `__tests__/pirate/pirate-full-season.test.ts`. In-memory fixtures do not exercise database transaction rollback or live push delivery.
 
 ### Legal-lineup protection rule
 

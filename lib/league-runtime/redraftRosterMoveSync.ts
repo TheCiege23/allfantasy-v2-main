@@ -1,4 +1,4 @@
-import { assertPirateDropAllowed, assertNotReservedByPirateClaim } from '@/lib/pirate/claimReservation'
+import { assertPirateDropAllowed, assertNotOpenToPirateSelection, assertNotReservedByPirateClaim } from '@/lib/pirate/claimReservation'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { assertPirateAcquisitionCapacity } from '@/lib/pirate/rosterCapacity'
 import type { Prisma } from '@prisma/client'
@@ -159,6 +159,17 @@ export async function planRedraftRosterMoveWrites(
   )
   const link = (rosterId: string | null) => (rosterId ? linkOf.get(rosterId) ?? null : null)
 
+  if (isPirateLeague(league)) {
+    if (rosterIds.some(id => !link(id))) throw new Error('Pirate moves require a linked scoring roster.')
+    const acquiring = new Set(moves.filter(m => !m.fromRosterId && m.toRosterId).map(m => link(m.toRosterId)!))
+    for (const rosterId of acquiring) {
+      await assertPirateAcquisitionCapacity(db, input.leagueId, rosterId, {
+        adds: moves.filter(m => link(m.toRosterId) === rosterId).map(m => m.playerId),
+        drops: moves.filter(m => link(m.fromRosterId) === rosterId).map(m => m.playerId),
+      })
+    }
+  }
+
   const writes: Prisma.PrismaPromise<unknown>[] = []
   for (const move of moves) {
     const fromRedraft = link(move.fromRosterId)
@@ -166,12 +177,10 @@ export async function planRedraftRosterMoveWrites(
     if (!fromRedraft && !toRedraft) continue
     if (fromRedraft && isPirateLeague(league)) {
       if (!toRedraft) await assertPirateDropAllowed(db, fromRedraft, move.playerId)
-      else await assertNotReservedByPirateClaim(db, fromRedraft, move.playerId)
-    }
-    if (!fromRedraft && toRedraft && isPirateLeague(league)) {
-      // A steal may push a roster past its limit; a free-agent or waiver add may not extend that.
-      const dropsInSameMove = moves.filter((other) => link(other.fromRosterId) === toRedraft && !link(other.toRosterId)).length
-      await assertPirateAcquisitionCapacity(db, input.leagueId, toRedraft, dropsInSameMove)
+      else {
+        await assertNotReservedByPirateClaim(db, fromRedraft, move.playerId)
+        await assertNotOpenToPirateSelection(db, fromRedraft, move.playerId)
+      }
     }
 
     const fromRow = fromRedraft
