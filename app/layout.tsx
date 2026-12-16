@@ -31,6 +31,7 @@ import { AD_OPT_OUT_TEST_JS } from '@/lib/privacy/adMeasurementOptOut';
 import { GOOGLE_FONTS_FILE_ORIGIN, GOOGLE_FONTS_LOADER_SCRIPT } from '@/lib/fonts/googleFontsStylesheet';
 import { preconnect } from 'react-dom';
 import './globals.css';
+import './field-brand.css';
 
 export const viewport = {
   width: 'device-width',
