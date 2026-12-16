@@ -10,7 +10,7 @@
  */
 import { prisma } from '@/lib/prisma'
 import { LATE_CHOP_HOLD_HOURS, getChopHoldStart, getNextWaiverTime, getWaiverBlindWindowStart } from './sportConfig'
-import { byeDayEnabled, byeDayHoldEndsAt, supportsByeDay } from './byeDay'
+import { byeDayAwardAt, byeDayEnabled, supportsByeDay } from './byeDay'
 import { guillotineByeDayKey } from './byeDayLoad'
 
 /**
@@ -64,29 +64,40 @@ export function blindWaiverReleaseAt(league: BlindWaiverLeague, lastChopAt: Date
   return null
 }
 
-/** What both readers below need: the league, its latest chop, and the bye-day hold (undefined = no bye-day rule). */
-type ClaimsHoldRead = { league: BlindWaiverLeague; lastChopAt: Date | null; bye: Date | null | undefined }
+/** What the readers below need: the league, its latest chop, and the bye-day hold (undefined = no bye-day rule). */
+type ClaimsHoldRead = { league: BlindWaiverLeague; lastChopAt: Date | null; bye: { cutoff: Date; awardAt: Date } | null | undefined }
 
 /** Reads the league and its latest chop. Never throws: an unreadable row means no hold, as before. */
 export async function guillotineClaimsCutoff(leagueId: string, now: Date, known?: BlindWaiverLeague | null): Promise<Date | null> {
   const read = await readClaimsHold(leagueId, now, known)
   if (!read) return null
-  if (read.bye !== undefined) return read.bye
+  if (read.bye !== undefined) return read.bye?.cutoff ?? null
   return isBlindAuctionLeague(read.league) ? blindWaiverCutoff(read.league, read.lastChopAt, now) : null
 }
 
 /**
  * When the hold `guillotineClaimsCutoff` reports at `now` releases its claims (2026-12-15). Never throws.
  *
- * ⚠ NULL FOR A BYE-DAY HOLD, ON PURPOSE. That hold lifts at the end of the bye day, but its claims are awarded by
- * the league's own run the next morning (./byeDay.ts `byeDayAwardAt`, which `withByeDayAwardRun` adds to the
- * league's run days). Reporting the lift here would move the award to the evening before, twelve hours ahead of
- * the time the league page shows.
+ * A bye-day hold ends at the award time the league page shows (./byeDay.ts `byeDayAwardAt`), so a run planned
+ * around the hold lands on that time and not before it.
  */
 export async function guillotineClaimsReleaseAt(leagueId: string, now: Date, known?: BlindWaiverLeague | null): Promise<Date | null> {
   const read = await readClaimsHold(leagueId, now, known)
-  if (!read || read.bye !== undefined) return null
+  if (!read) return null
+  if (read.bye !== undefined) return read.bye?.awardAt ?? null
   return isBlindAuctionLeague(read.league) ? blindWaiverReleaseAt(read.league, read.lastChopAt, now) : null
+}
+
+/**
+ * A bye-day league between its chop and its award (2026-12-16): the cron runs no waivers for it until the award.
+ *
+ * The cron runs a league once per UTC day (lib/waiver-wire/guilly-held-claims.ts). A run in between, for a claim made
+ * before the chop, can spend the award day, and the bids on the chopped team's players would then wait until after
+ * the next day's games. Nothing is lost by waiting: the day in between counts for no one.
+ */
+export async function byeDayAwardPending(leagueId: string, now: Date, known?: BlindWaiverLeague | null): Promise<boolean> {
+  const read = await readClaimsHold(leagueId, now, known)
+  return read?.bye != null
 }
 
 async function readClaimsHold(leagueId: string, now: Date, known?: BlindWaiverLeague | null): Promise<ClaimsHoldRead | null> {
@@ -127,7 +138,7 @@ async function readClaimsHold(leagueId: string, now: Date, known?: BlindWaiverLe
  */
 export function byeDayClaimsCutoff(args: { choppedAt: Date | null | undefined; byeDayKey: string | null; now: Date }): Date | null | undefined {
   if (!args.byeDayKey || !args.choppedAt) return undefined
-  return args.now < byeDayHoldEndsAt(args.byeDayKey) ? args.choppedAt : null
+  return args.now < byeDayAwardAt(args.byeDayKey) ? args.choppedAt : null
 }
 
 async function byeDayHold(
@@ -135,7 +146,7 @@ async function byeDayHold(
   sport: string | null,
   lastChop: { choppedAt: Date | null; choppedInPeriod: number | null } | null,
   now: Date,
-): Promise<Date | null | undefined> {
+): Promise<ClaimsHoldRead['bye']> {
   if (!lastChop?.choppedAt || lastChop.choppedInPeriod == null || !supportsByeDay(sport)) return undefined
   let row: { settings: unknown; season: number | null } | null = null
   try {
@@ -145,5 +156,6 @@ async function byeDayHold(
   }
   if (!row?.season || !byeDayEnabled(row.settings, sport)) return undefined
   const byeDayKey = await guillotineByeDayKey({ leagueId, sport, settings: row.settings, season: row.season, week: lastChop.choppedInPeriod + 1 }).catch(() => null)
-  return byeDayClaimsCutoff({ choppedAt: lastChop.choppedAt, byeDayKey, now })
+  const cutoff = byeDayClaimsCutoff({ choppedAt: lastChop.choppedAt, byeDayKey, now })
+  return cutoff && byeDayKey ? { cutoff, awardAt: byeDayAwardAt(byeDayKey) } : cutoff === undefined ? undefined : null
 }

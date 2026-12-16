@@ -80,7 +80,7 @@ export function GuillotineAIPanel({
     explanation: string
     type: string
   } | null>(null)
-  const { handleApiResponse } = useAfSubGate('commissioner_ai_tools')
+  const { handleApiResponse } = useAfSubGate('guillotine_ai')
 
   const runAI = useCallback(async () => {
     setLoading(true)

@@ -8,7 +8,7 @@ import {
   BYE_DAY_KEY,
   byeDayAwardAt,
   byeDayEnabled,
-  byeDayHoldEndsAt,
+  byeDayAwardShownAt,
   byeDaySettingFor,
   kickoffsWithoutDay,
   subtractDayLine,
@@ -39,6 +39,14 @@ describe('which leagues and weeks have a bye day', () => {
     expect([1, 2, 3].map((x) => w(x))).toEqual([false, false, false]) // no chop before week 3 ends
     expect([4, 5, 21].map((x) => w(x))).toEqual([true, true, true]) // week 20's chop is followed by one too
     expect(w(22)).toBe(false) // past the last chop week
+  })
+
+  it('🛑 not after a week set to "no chop": nobody left, so there is nothing to bid on and no reason to lose a day', () => {
+    const settings = { ...on, guillotine_advanced: { steps: [], overrides: { 5: 0, 7: 2 }, immunity: 'off' } }
+    const w = (week: number, s: Record<string, unknown> = settings) => weekHasByeDay({ settings: s, sport: 'NBA', week, startWeek: 3, periodWeeks: 1, endWeek: 20 })
+    expect([5, 6, 7, 8].map((x) => w(x))).toEqual([true, false, true, true])
+    // [control] the same weeks with no special weeks.
+    expect([5, 6, 7, 8].map((x) => w(x, on))).toEqual([true, true, true, true])
   })
 
   it('a two-week league: only after the second week of each period', () => {
@@ -74,12 +82,22 @@ describe('scoring without the bye day', () => {
 
 describe('claims on the chopped team are settled before the next counting game', () => {
   const bye = '2026-12-08' // a Tuesday: NBA weeks run Tuesday to Monday
-  it('held from the chop until the end of the bye day; the run the next morning settles them', () => {
+  it('🛑 held from the chop until the announced award, the morning after the bye day, and not one hour less', () => {
     const choppedAt = new Date('2026-12-08T15:30:00Z')
-    expect(byeDayClaimsCutoff({ choppedAt, byeDayKey: bye, now: new Date('2026-12-08T22:00:00Z') })).toEqual(choppedAt)
-    expect(byeDayClaimsCutoff({ choppedAt, byeDayKey: bye, now: new Date('2026-12-09T12:00:00Z') })).toBeNull()
-    expect(byeDayHoldEndsAt(bye).toISOString()).toBe('2026-12-09T00:00:00.000Z')
     expect(byeDayAwardAt(bye).toISOString()).toBe('2026-12-09T12:00:00.000Z')
+    expect(byeDayClaimsCutoff({ choppedAt, byeDayKey: bye, now: new Date('2026-12-08T22:00:00Z') })).toEqual(choppedAt)
+    // The evening of the bye day in the US: the hold used to lift here, twelve hours before the time the page shows.
+    expect(byeDayClaimsCutoff({ choppedAt, byeDayKey: bye, now: new Date('2026-12-09T00:00:00Z') })).toEqual(choppedAt)
+    expect(byeDayClaimsCutoff({ choppedAt, byeDayKey: bye, now: new Date('2026-12-09T11:59:59Z') })).toEqual(choppedAt)
+    expect(byeDayClaimsCutoff({ choppedAt, byeDayKey: bye, now: byeDayAwardAt(bye) })).toBeNull()
+  })
+
+  it("the time shown is the award, or the league's own run when that is later", () => {
+    expect(byeDayAwardShownAt(bye, null).toISOString()).toBe('2026-12-09T12:00:00.000Z')
+    // The run planned before the chop has passed, or is earlier that morning: the bids still settle at the award.
+    expect(byeDayAwardShownAt(bye, new Date('2026-12-08T12:00:00Z')).toISOString()).toBe('2026-12-09T12:00:00.000Z')
+    expect(byeDayAwardShownAt(bye, new Date('2026-12-09T10:00:00Z')).toISOString()).toBe('2026-12-09T12:00:00.000Z')
+    expect(byeDayAwardShownAt(bye, new Date('2026-12-09T20:00:00Z')).toISOString()).toBe('2026-12-09T20:00:00.000Z')
   })
 
   it('[control] no bye day: the rule does not apply and the sport window decides, as before', () => {

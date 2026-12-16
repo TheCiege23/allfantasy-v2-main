@@ -11,11 +11,13 @@ import {
   type GuillotineRuleField,
   type GuillotineRules,
 } from '@/lib/guillotine/guillotineRules'
-import { DEFAULT_ADVANCED, MAX_CHOPS_PER_WEEK, MAX_FAAB_AMOUNT, MAX_TEAMS_LEFT, isDefault, type FaabAfterChop, type GuillotineAdvanced } from '@/lib/guillotine/chopSchedule'
+import { DEFAULT_ADVANCED, MAX_CHOPS_PER_WEEK, MAX_FAAB_AMOUNT, MAX_TEAMS_LEFT, type FaabAfterChop, type GuillotineAdvanced } from '@/lib/guillotine/chopSchedule'
 import { DEFAULT_FAAB_ON_CHOP_PERCENT, FAAB_ON_CHOP_OPTIONS, FAAB_ON_CHOP_PERCENT_CHOICES, movesChoppedFaab, type FaabOnChop } from '@/lib/guillotine/faabOnChop'
 import { CHOP_LIST_ORDER_OPTIONS, DEFAULT_CHOP_LIST_ORDER, type ChopListOrder } from '@/lib/guillotine/chopListOrder'
 import { CHOP_PATTERN_OPTIONS, applyChopPattern, chopPatternWeeks, describeWeeks, type ChopPatternKind } from '@/lib/guillotine/chopPatterns'
-import { calendarFitMessage, guillotineSeasonPreview, type CalendarFitInput } from '@/lib/guillotine/calendarFit'
+import { calendarFitMessage, calendarReturning, guillotineSeasonPreview, scheduleForFirstChopWeek, standardChopSchedule, type CalendarFitInput } from '@/lib/guillotine/calendarFit'
+import { BYE_DAY_MAX_CORRECTION_HOURS } from '@/lib/guillotine/byeDay'
+import { wipesForPeriod } from '@/lib/guillotine/wipeout'
 import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
 import { RULES_PRESETS, applyRulesPreset, type PresetResult, type RulesPresetId } from '@/lib/guillotine/rulesPresets'
 import { NFL_BYE_HEAVY_WEEKS, applyChaosWeek, applyDoubleChopWeeks, isCollegeSport, suggestDoubleChopWeeks, type ChaosWeekMode } from '@/lib/guillotine/doubleChopSuggestions'
@@ -44,7 +46,7 @@ import {
  * weeks that change it on another. They are one page now, grouped by the question a commissioner asks:
  *
  *   1. When teams get chopped    first and last week, teams a week, later changes, special weeks, the season preview
- *   2. After a chop              when players are released, the chopped team's FAAB, the survivors' FAAB
+ *   2. After a chop              when players can be picked up, the chopped team's FAAB, the survivors' FAAB
  *   +  Roster changes            starting or bench spots added on a set week (lib/guillotine/rosterSchedule.ts)
  *   3. Ties and fairness         tiebreak order, the stat-correction wait, top-scorer immunity
  *   4. How the season ends       last team standing or a Final N
@@ -52,7 +54,7 @@ import {
  *
  * ONE Save. The server keeps its writers — each with its own lock and plan check (app/api/leagues/[leagueId]/
  * guillotine/summary PATCH: `{ eliminationStartWeek }`, `{ rules }`, `{ advanced }`, `{ rosterSchedule }`)
- * — and this page sends only the ones that changed, in that order, stopping at the first refusal and saying what
+ * — and this page sends only the ones that changed, in the order `submit` explains, stopping at the first refusal and saying what
  * was and was not saved. Nothing about who may change what is decided here: every refusal is the server's.
  *
  * The season preview is the save's own calendar check (lib/guillotine/calendarFit.ts) run on what is on screen,
@@ -89,6 +91,34 @@ const inputClass = 'w-full min-w-0 rounded-lg border border-white/15 bg-[#0d1526
 const ghostBtn = 'rounded-lg border border-white/15 px-3 py-2 text-[12px] font-semibold text-white/85 disabled:opacity-40'
 const CHOPS = Array.from({ length: MAX_CHOPS_PER_WEEK }, (_, i) => i + 1)
 const teams = (n: number) => (n === 1 ? '1 team' : `${n} teams`)
+
+/** A Wipeout season, period by period: nobody leaves, and one more team loses its players each time (lib/guillotine/wipeout.ts). */
+function WipeoutPreview({ calendar }: { calendar: CalendarFitInput }) {
+  const period = Math.max(1, calendar.periodWeeks ?? 1)
+  const ends = Array.from({ length: Math.max(0, Math.floor((calendar.endWeek - calendar.startWeek + 1) / period)) }, (_, i) => calendar.startWeek + (i + 1) * period - 1)
+  return (
+    <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3" data-testid="guillotine-wipeout-preview">
+      <h4 className="text-[12px] font-semibold uppercase tracking-wide text-white/50">Your season, {period > 1 ? 'period by period' : 'week by week'}</h4>
+      <ol className="flex flex-wrap gap-1.5">
+        {ends.map((w, i) => {
+          const wipes = calendar.advanced.overrides[w] === 0 ? 0 : wipesForPeriod(i + 1, calendar.teamCount)
+          return (
+            <li
+              key={w}
+              data-testid={`guillotine-wipeout-week-${w}`}
+              className={`flex w-[62px] flex-none flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 text-center ${wipes > 0 ? 'border-white/15 bg-white/[0.04]' : 'border-dashed border-white/15'}`}
+            >
+              <span className="text-[11px] uppercase tracking-wide text-white/45">Wk {w}</span>
+              <span className={`text-[13px] font-semibold ${wipes > 0 ? 'text-white' : 'text-white/55'}`}>{wipes > 0 ? wipes : 'None'}</span>
+              <span className="text-[11px] text-white/50">{wipes > 0 ? 'wiped' : 'safe'}</span>
+            </li>
+          )
+        })}
+      </ol>
+      <p className="text-[12px] text-white/60">All {calendar.teamCount} teams play to week {calendar.endWeek}. The most points over the season wins.</p>
+    </div>
+  )
+}
 
 /** Sticky footer for the Save button (it lived in the old settings list's file, removed 2026-12-02). */
 function SettingsSubPageFooter({ children }: { children: ReactNode }) {
@@ -159,7 +189,7 @@ export function GuillotineRulesPage({
   const calendar: CalendarFitInput | null = useMemo(() => {
     if (!view || !rules || !(view.teamCount && view.teamCount > 0)) return null
     const endgame = resolveGuillotineEndgame({ settings: { guillotineEndgame: rules.endgame } })
-    return {
+    const base: CalendarFitInput = {
       teamCount: view.teamCount,
       startWeek: firstWeek,
       endWeek: rules.eliminationEndWeek,
@@ -168,9 +198,13 @@ export function GuillotineRulesPage({
       threshold: endgame.threshold,
       finalPeriods: endgame.cumulativePeriods,
       periodWeeks: rules.periodWeeks,
+      returning: calendarReturning(rules.redemption),
     }
+    // Moving the first chop week takes a large league's opening double chops with it, as the save does.
+    return { ...base, advanced: scheduleForFirstChopWeek(base, view.startWeek) }
   }, [view, rules, advanced, firstWeek])
-  const preview = useMemo(() => (calendar ? guillotineSeasonPreview(calendar) : null), [calendar])
+  // Wipeout chops nobody, so the chop calendar says nothing about its season (its own preview is below).
+  const preview = useMemo(() => (calendar && rules?.mode !== 'wipeout' ? guillotineSeasonPreview(calendar) : null), [calendar, rules?.mode])
 
   if (loadError) return <p role="alert" className="text-[13px] text-red-300">{loadError}</p>
   if (!view || !rules) return <p className="text-[13px] text-white/50">Loading Guilly rules…</p>
@@ -207,6 +241,11 @@ export function GuillotineRulesPage({
   // The schedule, special weeks, immunity and FAAB after a chop are AF Commissioner as a block. Without it the
   // controls are locked, except the one that puts the league back on the standard schedule.
   const scheduleLocked = !paid
+  // Wipeout (lib/guillotine/wipeout.ts): nobody leaves and the count is the period's own number, so the rules about how
+  // many teams go, how the field shrinks and how it ends do nothing. They are not shown; a saved one is kept.
+  const wipeout = rules.mode === 'wipeout'
+  // One chop a week, or the opening double chops a league this size is created with. Always free to go back to.
+  const standardSchedule = (calendar ? standardChopSchedule(calendar) : null) ?? DEFAULT_ADVANCED
   const weeks = Array.from({ length: Math.max(1, rules.eliminationEndWeek - firstWeek + 1) }, (_, i) => firstWeek + i)
   const overrides = Object.entries(advanced.overrides).map(([w, n]) => ({ week: Number(w), chops: n })).sort((a, b) => a.week - b.week)
   const listOrder: ChopListOrder = rules.chopListOrder ?? DEFAULT_CHOP_LIST_ORDER
@@ -304,39 +343,80 @@ export function GuillotineRulesPage({
     }
     let current = view
     let savedFirst = view.startWeek
-    // 1. The first chop week, so the rules below are checked against the week the season now starts.
-    if (firstDirty) {
-      const r = await patch({ eliminationStartWeek: firstWeek })
-      if (!r.ok) return fail('first chop week', r.error)
-      savedFirst = Number((r.data.config as { eliminationStartWeek?: number } | undefined)?.eliminationStartWeek ?? firstWeek)
-      current = { ...current, startWeek: savedFirst }
-      setView(current)
-      setFirstWeek(savedFirst)
-      done.push('first chop week')
-    }
-    // 2. The rules: only what changed, so a field this viewer cannot edit is never part of the request.
-    if (changedRules.length > 0) {
-      const r = await patch({ rules: Object.fromEntries(changedRules.map((k) => [k, rules[k]])) })
-      if (!r.ok) return fail('league rules', r.error)
-      const next = r.data as unknown as RulesView
-      // The rules answer carries no roster schedule; keep the one this page loaded.
-      current = { ...current, ...next, startWeek: next.startWeek ?? savedFirst, roster: current.roster }
-      setView(current)
-      setRules(next.rules)
-      done.push('league rules')
-    }
-    // 3. The chop schedule, special weeks, immunity and FAAB after a chop.
-    let nextAdvanced = advanced
-    if (advancedDirty) {
-      const r = await patch({ advanced })
-      if (!r.ok) return fail('chop schedule', r.error)
-      nextAdvanced = { ...DEFAULT_ADVANCED, ...((r.data.advanced as GuillotineAdvanced | undefined) ?? advanced) }
-      scheduleLines.current = Array.isArray(r.data.scheduleLines) ? (r.data.scheduleLines as string[]) : undefined
+    // The schedule as it would run from the week on screen: its opening double chops move with the first chop week.
+    let nextAdvanced = firstDirty && calendar ? calendar.advanced : advanced
+    const keepAdvanced = (saved: unknown) => {
+      nextAdvanced = { ...DEFAULT_ADVANCED, ...((saved as GuillotineAdvanced | undefined) ?? nextAdvanced) }
       setAdvanced(nextAdvanced)
       setSavedAdvanced(JSON.stringify(nextAdvanced))
-      done.push('chop schedule')
     }
-    // 4. Scheduled roster changes.
+    type Step = { what: string; run: () => Promise<string | null> }
+    const firstChop: Step = {
+      what: 'first chop week',
+      run: async () => {
+        const r = await patch({ eliminationStartWeek: firstWeek })
+        if (!r.ok) return r.error
+        savedFirst = Number((r.data.config as { eliminationStartWeek?: number } | undefined)?.eliminationStartWeek ?? firstWeek)
+        current = { ...current, startWeek: savedFirst }
+        setView(current)
+        setFirstWeek(savedFirst)
+        if (advancedDirty) setAdvanced(nextAdvanced)
+        else if (r.data.advanced) keepAdvanced(r.data.advanced)
+        return null
+      },
+    }
+    // Only what changed, so a field this viewer cannot edit is never part of the request.
+    const ruleChanges: Step = {
+      what: 'league rules',
+      run: async () => {
+        const r = await patch({ rules: Object.fromEntries(changedRules.map((k) => [k, rules[k]])) })
+        if (!r.ok) return r.error
+        const next = r.data as unknown as RulesView
+        // The rules answer carries no roster schedule; keep the one this page loaded.
+        current = { ...current, ...next, startWeek: next.startWeek ?? savedFirst, roster: current.roster }
+        setView(current)
+        setRules(next.rules)
+        return null
+      },
+    }
+    // The chop schedule, special weeks, immunity and FAAB after a chop.
+    const schedule: Step = {
+      what: 'chop schedule',
+      run: async () => {
+        const r = await patch({ advanced: nextAdvanced })
+        if (!r.ok) return r.error
+        keepAdvanced(r.data.advanced)
+        scheduleLines.current = Array.isArray(r.data.scheduleLines) ? (r.data.scheduleLines as string[]) : undefined
+        return null
+      },
+    }
+    const waiting: Step[] = [...(changedRules.length > 0 ? [ruleChanges] : []), ...(advancedDirty ? [schedule] : [])]
+    /*
+     * Each save is checked on its own against what is already stored, so the order matters. An EARLIER first chop week
+     * goes first: the rest is then checked from the week the season now starts. A LATER one has fewer weeks left, so
+     * whatever makes it possible (more teams a week, a later Redemption) is saved first. If the first chop week is still
+     * refused before the schedule, it is tried once more after it: special weeks are checked against the saved first
+     * week, so neither order works for every change.
+     */
+    if (firstDirty) {
+      if (firstWeek < view.startWeek) waiting.unshift(firstChop)
+      else waiting.splice(changedRules.length > 0 ? 1 : 0, 0, firstChop)
+    }
+    while (waiting.length > 0) {
+      const step = waiting.shift()!
+      const refused = await step.run()
+      if (refused == null) {
+        done.push(step.what)
+        continue
+      }
+      if (step === firstChop && waiting[0] === schedule && (await schedule.run()) == null) {
+        waiting[0] = firstChop
+        done.push(schedule.what)
+        continue
+      }
+      return fail(step.what, refused)
+    }
+    // Then the scheduled roster changes.
     if (rosterDirty) {
       const r = await patch({ rosterSchedule: rosterChanges })
       if (!r.ok) return fail('roster changes', r.error)
@@ -391,14 +471,15 @@ export function GuillotineRulesPage({
         {chopLabel ? ` The chop runs ${chopLabel.replace(/^By /, 'by ')}${waiverLabel ? `; waivers run ${waiverLabel}` : ''}.` : ''}
       </p>
       {!paid && (
-        <p className="rounded-lg border border-violet-400/30 bg-violet-950/30 px-3 py-2 text-[12px] text-violet-200" data-testid="guillotine-rules-upgrade">
+        <p className="rounded-lg border border-violet-400/30 bg-white/[0.04] px-3 py-2 text-[12px] text-white/80" data-testid="guillotine-rules-upgrade">
           Rules marked <Lock className="inline h-3 w-3" aria-hidden /> are part of AF Commissioner.{' '}
           <a href="/upgrade?plan=commissioner" className="font-semibold underline">Upgrade</a>
         </p>
       )}
 
-      {/* Presets (lib/guillotine/rulesPresets.ts): fill existing settings in one click, shown before they apply. */}
-      <section className="space-y-2" data-testid="guillotine-presets" aria-labelledby="guillotine-presets-title">
+      {/* Presets (lib/guillotine/rulesPresets.ts): fill existing settings in one click, shown before they apply. Every one
+          is about chops, so a Wipeout league has none. */}
+      {wipeout ? null : <section className="space-y-2" data-testid="guillotine-presets" aria-labelledby="guillotine-presets-title">
         <h2 id="guillotine-presets-title" className="text-[13px] font-semibold text-white">Presets</h2>
         <div className="flex flex-wrap gap-2">
           {RULES_PRESETS.map((p) => (
@@ -453,12 +534,16 @@ export function GuillotineRulesPage({
             <p className="text-[11px] text-white/45">Nothing is saved until you press Save.</p>
           </div>
         ) : null}
-      </section>
+      </section>}
 
       {/* ---------- 1. When teams get chopped ---------- */}
-      <Group id="chops" title="When teams get chopped" sub="The weeks the chop runs, and how many teams go each time.">
+      <Group
+        id="chops"
+        title={wipeout ? 'When rosters are wiped' : 'When teams get chopped'}
+        sub={wipeout ? 'The weeks it runs, and what decides who loses their players.' : 'The weeks the chop runs, and how many teams go each time.'}
+      >
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="First chop week" help={view.endgameLocked ? 'Fixed for this season: the first chop has happened.' : 'No team is chopped before this week.'}>
+          <Field label="First chop week" help={view.endgameLocked ? 'Fixed for this season: the first chop has happened.' : wipeout ? 'No team is wiped before this week.' : 'No team is chopped before this week.'}>
             <select
               className={inputClass}
               value={firstWeek}
@@ -492,17 +577,19 @@ export function GuillotineRulesPage({
           </Field>
         </div>
 
-        <Field label={`Teams chopped each ${week}`} paid={paidLocked('teamsPerChop')}>
-          <select
-            className={inputClass}
-            value={rules.teamsPerChop}
-            disabled={paidLocked('teamsPerChop')}
-            onChange={(e) => update({ teamsPerChop: Number(e.target.value) })}
-            data-testid="guillotine-rules-teams-per-chop"
-          >
-            {CHOPS.map((n) => <option key={n} value={n}>{teams(n)}</option>)}
-          </select>
-        </Field>
+        {wipeout ? null : (
+          <Field label={`Teams chopped each ${week}`} paid={paidLocked('teamsPerChop')}>
+            <select
+              className={inputClass}
+              value={rules.teamsPerChop}
+              disabled={paidLocked('teamsPerChop')}
+              onChange={(e) => update({ teamsPerChop: Number(e.target.value) })}
+              data-testid="guillotine-rules-teams-per-chop"
+            >
+              {CHOPS.map((n) => <option key={n} value={n}>{teams(n)}</option>)}
+            </select>
+          </Field>
+        )}
 
         {/* Chop or Wipeout (lib/guillotine/wipeout.ts): every sport, fixed once the first period has run. */}
         <Field
@@ -536,7 +623,7 @@ export function GuillotineRulesPage({
                 ? 'Fixed for this season: the first chop has happened.'
                 : (rules.periodWeeks ?? 1) > 1
                   ? periodHelp(rules.periodWeeks ?? 1, firstWeek)
-                  : 'One chop at the end of every week.'
+                  : wipeout ? 'One wipe at the end of every week.' : 'One chop at the end of every week.'
             }
           >
             <select
@@ -608,7 +695,7 @@ export function GuillotineRulesPage({
           </Field>
         )}
 
-        <Field label="Change it later in the season" paid={scheduleLocked} help="For example: one team a week, then two a week from week 10.">
+        {wipeout ? null : <Field label="Change it later in the season" paid={scheduleLocked} help="For example: one team a week, then two a week from week 10.">
           {advanced.steps.map((s, i) => (
             <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2" data-testid="guillotine-step">
               <label className="text-[11px] text-white/50">From week
@@ -637,10 +724,10 @@ export function GuillotineRulesPage({
           >
             Add a change
           </button>
-        </Field>
+        </Field>}
 
         {/* "When N teams remain" (lib/guillotine/chopSchedule.ts `remaining`): the field size, not the calendar. */}
-        <Field
+        {wipeout ? null : <Field
           label="When only a few teams are left"
           paid={scheduleLocked}
           help="For example: two a week until 8 teams are left, then one a week; or no more chops once 3 are left. Beats a change set by week; a special week still beats both."
@@ -670,7 +757,7 @@ export function GuillotineRulesPage({
                   {CHOPS.map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
-              <button type="button" className={ghostBtn} onClick={() => updateAdvanced({ ...advanced, remaining: (advanced.remaining ?? []).filter((_, j) => j !== i) })}>Remove</button>
+              <button type="button" className={ghostBtn} disabled={scheduleLocked} onClick={() => updateAdvanced({ ...advanced, remaining: (advanced.remaining ?? []).filter((_, j) => j !== i) })}>Remove</button>
             </div>
           ))}
           <button
@@ -686,11 +773,15 @@ export function GuillotineRulesPage({
           >
             Add a rule
           </button>
-        </Field>
+        </Field>}
 
-        <Field label="Special weeks" paid={scheduleLocked} help="A week with no chop, or a double chop. A special week wins over everything above.">
+        <Field
+          label="Special weeks"
+          paid={scheduleLocked}
+          help={wipeout ? 'Weeks when nobody loses their players. The count keeps growing, so the next wipe is as big as it would have been.' : 'A week with no chop, or a double chop. A special week wins over everything above.'}
+        >
           {/* Repeating weeks, set in one go (lib/guillotine/chopPatterns.ts): they are written as special weeks. */}
-          <div className="grid grid-cols-2 items-end gap-2 rounded-lg border border-white/10 p-3 sm:grid-cols-[1.4fr_1fr_1fr_1.2fr_auto]" data-testid="guillotine-pattern">
+          {wipeout ? null : <div className="grid grid-cols-2 items-end gap-2 rounded-lg border border-white/10 p-3 sm:grid-cols-[1.4fr_1fr_1fr_1.2fr_auto]" data-testid="guillotine-pattern">
             <label className="text-[11px] text-white/50">Repeat
               <select className={inputClass} value={pattern.kind} disabled={scheduleLocked} onChange={(e) => setPattern({ ...pattern, kind: e.target.value as ChopPatternKind })} data-testid="guillotine-pattern-kind">
                 {CHOP_PATTERN_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -718,8 +809,9 @@ export function GuillotineRulesPage({
             <p className="col-span-full text-[12px] text-white/50" data-testid="guillotine-pattern-weeks">
               {patternWeeks.length === 0 ? 'No week in that range matches.' : `${describeWeeks(patternWeeks)}: ${pattern.chops === 0 ? 'no chop' : `${teams(pattern.chops)} chopped`}.`}
             </p>
-          </div>
-          {overrides.map((o) => (
+          </div>}
+          {/* Only "no wipe" does anything in Wipeout, so a saved double chop is not listed there. */}
+          {overrides.filter((o) => !wipeout || o.chops === 0).map((o) => (
             <div key={o.week} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2" data-testid={`guillotine-special-${o.week}`}>
               <label className="text-[11px] text-white/50">Week
                 <select className={inputClass} value={o.week} disabled={scheduleLocked} onChange={(e) => {
@@ -731,12 +823,12 @@ export function GuillotineRulesPage({
                   {[...new Set([o.week, ...weeks.filter((w) => !(w in advanced.overrides))])].sort((a, b) => a - b).map((w) => <option key={w} value={w}>{w}</option>)}
                 </select>
               </label>
-              <label className="text-[11px] text-white/50">Chop
+              {wipeout ? <p className="pb-2 text-[13px] text-white/70">Nobody is wiped</p> : <label className="text-[11px] text-white/50">Chop
                 <select className={inputClass} value={o.chops} disabled={scheduleLocked} onChange={(e) => updateAdvanced({ ...advanced, overrides: { ...advanced.overrides, [o.week]: Number(e.target.value) } })}>
                   <option value={0}>No chop</option>
                   {CHOPS.map((n) => <option key={n} value={n}>{teams(n)}</option>)}
                 </select>
-              </label>
+              </label>}
               <button type="button" className={ghostBtn} disabled={scheduleLocked} onClick={() => {
                 const next = { ...advanced.overrides }
                 delete next[o.week]
@@ -760,7 +852,7 @@ export function GuillotineRulesPage({
           </div>
         </Field>
 
-        {byeSuggestion || byeDoubles.length > 0 ? (
+        {!wipeout && (byeSuggestion || byeDoubles.length > 0) ? (
           <Field label="NFL bye weeks" paid={scheduleLocked}>
             <div className="space-y-2 rounded-lg border border-white/10 p-3" data-testid="guillotine-bye-suggestion">
               {byeDoubles.length > 0 ? (
@@ -783,7 +875,7 @@ export function GuillotineRulesPage({
           </Field>
         ) : null}
 
-        {college ? (
+        {college && !wipeout ? (
           <Field label="Chaos week" paid={scheduleLocked} help="Rivalry week, a bowl or tournament week: pick one week to pause the chop or chop two teams. It is saved as a special week above.">
             <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2" data-testid="guillotine-chaos-week">
               <label className="text-[11px] text-white/50">Week
@@ -805,8 +897,8 @@ export function GuillotineRulesPage({
         ) : null}
 
         {/* A league left on a schedule by a lapsed plan can always go back to the standard one. */}
-        {scheduleLocked && !isDefault(advanced) ? (
-          <button type="button" className={ghostBtn} onClick={() => updateAdvanced(DEFAULT_ADVANCED)} data-testid="guillotine-schedule-reset">
+        {scheduleLocked && !wipeout && JSON.stringify(advanced) !== JSON.stringify(standardSchedule) ? (
+          <button type="button" className={ghostBtn} onClick={() => updateAdvanced(standardSchedule)} data-testid="guillotine-schedule-reset">
             Back to the standard schedule
           </button>
         ) : null}
@@ -830,6 +922,7 @@ export function GuillotineRulesPage({
                     {w.kind === 'chop' ? `−${w.chops}` : w.kind === 'final' ? 'Final' : w.kind === 'waiting' ? '·' : 'None'}
                   </span>
                   <span className="text-[11px] text-white/50">{w.aliveAfter} left</span>
+                  {w.returned ? <span className="text-[11px] font-semibold text-emerald-300">+{w.returned} back</span> : null}
                 </li>
               ))}
             </ol>
@@ -844,11 +937,16 @@ export function GuillotineRulesPage({
             )}
           </div>
         ) : null}
+        {wipeout && calendar ? <WipeoutPreview calendar={calendar} /> : null}
       </Group>
 
       {/* ---------- 2. After a chop ---------- */}
-      <Group id="after" title="After a chop" sub="What happens to the chopped team's players and money.">
-        <Field label="When chopped players are released" help={releaseHelp}>
+      <Group
+        id="after"
+        title={wipeout ? 'After a wipe' : 'After a chop'}
+        sub={wipeout ? "What happens to the players a team loses. The team stays in and keeps its FAAB." : "What happens to the chopped team's players and money."}
+      >
+        <Field label={wipeout ? 'When wiped players can be picked up' : 'When chopped players can be picked up'} help={releaseHelp}>
           <select className={inputClass} value={rules.rosterReleaseTiming} onChange={(e) => update({ rosterReleaseTiming: e.target.value as GuillotineRules['rosterReleaseTiming'] })} data-testid="guillotine-rules-release">
             {RELEASE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -859,7 +957,7 @@ export function GuillotineRulesPage({
           label="Trades"
           help={
             !rules.tradesAllowed
-              ? 'No trades. Teams build through waivers and the chopped rosters.'
+              ? wipeout ? 'No trades. Teams build through waivers and the wiped rosters.' : 'No trades. Teams build through waivers and the chopped rosters.'
               : rules.tradesCloseAtTeamsLeft != null
                 ? `Teams still alive can trade until only ${rules.tradesCloseAtTeamsLeft} are left.`
                 : 'Teams still alive can trade. A chopped team never can.'
@@ -875,7 +973,7 @@ export function GuillotineRulesPage({
               <option value="off">Off</option>
               <option value="on">On</option>
             </select>
-            {rules.tradesAllowed ? (
+            {rules.tradesAllowed && !wipeout ? (
               <label className="text-[11px] text-white/50">Trades close once
                 <select
                   className={inputClass}
@@ -897,7 +995,7 @@ export function GuillotineRulesPage({
           lib/guillotine/redemption.ts + reentryDraftRun.ts: Redemption with a re-entry draft. Off by default; free.
           The best chopped team(s) come back after the chop before the chosen week and draft free agents.
         */}
-        <Toggle
+        {wipeout ? null : <Toggle
           label="Redemption: re-entry draft"
           help={
             view.redemptionLocked
@@ -921,8 +1019,8 @@ export function GuillotineRulesPage({
             })
           }
           testId="guillotine-rules-redemption"
-        />
-        {redemption.enabled ? (
+        />}
+        {redemption.enabled && !wipeout ? (
           <div className="grid items-end gap-2 sm:grid-cols-2 lg:grid-cols-4" data-testid="guillotine-rules-redemption-options">
             <label className="text-[11px] text-white/50">Comeback in
               <select
@@ -979,7 +1077,7 @@ export function GuillotineRulesPage({
             </label>
           </div>
         ) : null}
-        {redemptionWeekTooEarly ? (
+        {redemptionWeekTooEarly && !wipeout ? (
           <p role="alert" className="text-[12px] text-red-300" data-testid="guillotine-rules-redemption-too-early">
             {redemptionWeeks.length > 0
               ? `Week ${redemption.week} comes before the first chop, so nobody could come back. Pick week ${redemptionWeeks[0]} or later.`
@@ -1041,7 +1139,7 @@ export function GuillotineRulesPage({
         {rules.rosterReleaseTiming !== 'immediate' ? (
           <Field
             label="Skip waivers late in the season"
-            help={rules.freeAgencyFromWeek != null ? `From week ${rules.freeAgencyFromWeek}, chopped players are free agents as soon as the chop is final.` : 'Every chop goes to the waiver run.'}
+            help={rules.freeAgencyFromWeek != null ? wipeout ? `From week ${rules.freeAgencyFromWeek}, wiped players are free agents as soon as the wipe is final.` : `From week ${rules.freeAgencyFromWeek}, chopped players are free agents as soon as the chop is final.` : wipeout ? 'Wiped players always go to the waiver run.' : 'Every chop goes to the waiver run.'}
           >
             <select
               className={inputClass}
@@ -1057,6 +1155,7 @@ export function GuillotineRulesPage({
           </Field>
         ) : null}
 
+        {wipeout ? null : <>
         <Field label="A chopped team's unspent FAAB" help={faabHelp} paid={paidLocked('faabOnChop')}>
           <div className="grid items-end gap-2 sm:grid-cols-[2fr_1fr]">
             <select className={inputClass} value={rules.faabOnChop} onChange={(e) => update({ faabOnChop: e.target.value as FaabOnChop })} data-testid="guillotine-rules-faab-on-chop">
@@ -1117,6 +1216,7 @@ export function GuillotineRulesPage({
             ))}
           </select>
         </Field>
+        </>}
       </Group>
 
       {/* ---------- Roster changes during the season ---------- */}
@@ -1150,9 +1250,11 @@ export function GuillotineRulesPage({
                     <optgroup label="In week">
                       {[...new Set([...rosterWeeks, c.week])].sort((a, b) => a - b).map((w) => <option key={w} value={w}>Week {w}</option>)}
                     </optgroup>
-                    <optgroup label="When only this many are left">
-                      {teamsLeftChoices.map((n) => <option key={`t${n}`} value={`t${n}`}>{n} teams left</option>)}
-                    </optgroup>
+                    {wipeout && c.teamsLeft == null ? null : (
+                      <optgroup label="When only this many are left">
+                        {teamsLeftChoices.map((n) => <option key={`t${n}`} value={`t${n}`}>{n} teams left</option>)}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
                 <label className="order-3 col-span-2 text-[11px] text-white/50 sm:order-none sm:col-span-1">What happens
@@ -1219,12 +1321,12 @@ export function GuillotineRulesPage({
           </ol>
         </Field>
 
-        <Field label="Wait for stat corrections" paid={paidLocked('statCorrectionHours')} help="Hours after a week's last game before the chop is final. Longer is fairer; shorter is faster.">
+        <Field label="Wait for stat corrections" paid={paidLocked('statCorrectionHours')} help={`Hours after a week's last game before the chop is final. Longer is fairer; shorter is faster.${view.byeDayAvailable === true && rules.byeDay ? ` With the bye day on, the chop never waits more than ${BYE_DAY_MAX_CORRECTION_HOURS} hours, so it lands on the bye day.` : ''}`}>
           <input type="number" inputMode="numeric" min={RULE_LIMITS.statCorrectionHours.min} max={RULE_LIMITS.statCorrectionHours.max} className={inputClass} value={rules.statCorrectionHours} disabled={paidLocked('statCorrectionHours')}
             onChange={(e) => update({ statCorrectionHours: Math.round(Number(e.target.value) || 0) })} data-testid="guillotine-rules-stat-hours" />
         </Field>
 
-        <Toggle
+        {wipeout ? null : <Toggle
           label="Top-scorer immunity"
           help="A reward for the week's best team: it cannot be chopped the next week, so a big week buys a safe one. Skipped in a week it would leave too few teams to chop."
           paid={scheduleLocked}
@@ -1232,11 +1334,11 @@ export function GuillotineRulesPage({
           disabled={scheduleLocked}
           onChange={(on) => updateAdvanced({ ...advanced, immunity: on ? 'top_scorer' : 'off' })}
           testId="guillotine-immunity"
-        />
+        />}
       </Group>
 
       {/* ---------- 4. How the season ends ---------- */}
-      <Group id="ending" title="How the season ends" sub="Last team standing, or stop the chops early and play a final.">
+      {wipeout ? null : <Group id="ending" title="How the season ends" sub="Last team standing, or stop the chops early and play a final.">
         {/* Discoverability only (owner's list, 2026-12-02): the Final N already exists; nothing here changes it. */}
         {rules.endgame === 'last_team_standing' && !view.endgameLocked ? (
           <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-100" data-testid="guillotine-endgame-promo">
@@ -1248,7 +1350,7 @@ export function GuillotineRulesPage({
             {ENDGAME_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </Field>
-      </Group>
+      </Group>}
 
       {/* ---------- 5. Lineups and the page ---------- */}
       <Group id="page" title="Lineups and the Chop page">
@@ -1270,7 +1372,7 @@ export function GuillotineRulesPage({
           help={
             view.aiRecapAvailable
               ? 'After every chop, Chimmy posts a story-style recap to league chat. Off = the standard recap.'
-              : 'Included with AF Pro or AF Commissioner. Without one, the standard recap posts after every chop.'
+              : 'Included when the league owner has AF Pro or AF Commissioner. Without one, the standard recap posts after every chop.'
           }
           checked={rules.aiRecapAuto && view.aiRecapAvailable}
           disabled={!view.aiRecapAvailable}

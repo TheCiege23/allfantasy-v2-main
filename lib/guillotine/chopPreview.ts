@@ -93,7 +93,8 @@ export type ChopPreview = {
   /** How the boundary was settled when teams tied on it. */
   tiebreak: string | null
   faab: { mode: FaabOnChop; pool: number; note: string } | null
-  release: { players: number; when: string } | null
+  /** `freeAgents`: they never reach waivers; anyone can add them the moment the chop is final. */
+  release: { players: number; when: string; freeAgents?: boolean } | null
   announcement: string | null
   notes: string[]
   blockers: string[]
@@ -234,6 +235,7 @@ export function buildChopPreview(input: ChopPreviewInput): ChopPreview {
     release: {
       players: choppedRosterIds.reduce((sum, id) => sum + byId.get(id)!.playerCount, 0),
       when: RELEASE_OPTIONS.find((o) => o.value === input.rosterReleaseTiming)?.label ?? RELEASE_OPTIONS[0].label,
+      ...(input.rosterReleaseTiming === 'immediate' ? { freeAgents: true } : {}),
     },
     announcement: chopAnnouncementText(input.week, names, previewChopLineMargin(rows)),
     notes,

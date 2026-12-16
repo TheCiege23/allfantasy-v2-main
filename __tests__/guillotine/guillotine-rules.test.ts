@@ -14,7 +14,8 @@ const rosterCount = vi.fn(async () => 0)
 const waiverUpdateMany = vi.fn(async () => ({ count: 1 }))
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/guillotine/weeklyRecap', () => ({ hasGuillotineAiRecapPlan: async () => false }))
+const recapPlan = vi.fn(async (_userId: string) => false)
+vi.mock('@/lib/guillotine/weeklyRecap', () => ({ hasGuillotineAiRecapPlan: (u: string) => recapPlan(u) }))
 vi.mock('@/lib/prisma', () => {
   const tx = {
     $queryRaw: (...a: unknown[]) => queryRaw(...a),
@@ -46,7 +47,7 @@ vi.mock('@/lib/subscription/FeatureGateService', () => ({
 }))
 
 import { normalizeGuillotineRulesPatch, paidFieldsChanged, GUILLOTINE_PAID_RULE_FIELDS, type GuillotineRules } from '@/lib/guillotine/guillotineRules'
-import { saveGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
+import { readGuillotineRules, saveGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
 
 const CONFIG = {
   leagueId: 'L1',
@@ -220,6 +221,31 @@ describe('saveGuillotineRules', () => {
     expect(r).toMatchObject({ ok: false, status: 400, field: 'eliminationEndWeek' })
     expect((r as { error: string }).error).toMatch(/still has [0-9]+ alive after week 14/)
     expect(upsertGuillotineConfig).not.toHaveBeenCalled()
+  })
+
+  const nbaLeague = (over: Record<string, unknown> = {}) => ({ sport: 'NBA', settings: {}, guillotineEndgame: 'last_team_standing', status: 'pre_draft', lifecycleState: null, ...over })
+  it('🛑 refuses a Redemption that leaves more teams alive than the season has chops for', async () => {
+    // 24 NBA weeks chop 24 of 25 teams. Two coming back are two too many.
+    evaluateUserFeatureAccess.mockResolvedValue({ allowed: true })
+    leagueFindUnique.mockResolvedValue(nbaLeague())
+    rosterCount.mockResolvedValue(25 as never)
+    const r = await saveGuillotineRules('L1', 'u1', { redemption: { enabled: true, week: 8, lookbackWeeks: 3, returningTeams: 2 } })
+    expect(r).toMatchObject({ ok: false, status: 400, field: 'redemption' })
+    expect((r as { error: string }).error).toMatch(/2 coming back in week 8/)
+    expect(leagueUpdate).not.toHaveBeenCalled()
+    // [control] with room for both, the same Redemption saves.
+    rosterCount.mockResolvedValue(12 as never)
+    expect(await saveGuillotineRules('L1', 'u1', { redemption: { enabled: true, week: 8, lookbackWeeks: 3, returningTeams: 2 } })).toMatchObject({ ok: true })
+    rosterCount.mockResolvedValue(0 as never)
+  })
+
+  it('🛑 "Chimmy recaps are included" asks about the league OWNER, whose plan writes them, not whoever opened the page', async () => {
+    recapPlan.mockImplementation(async (id: string) => id === 'owner-1')
+    leagueFindUnique.mockResolvedValue(nbaLeague({ userId: 'owner-1' }))
+    expect((await readGuillotineRules('L1', 'co-commish'))?.aiRecapAvailable).toBe(true)
+    leagueFindUnique.mockResolvedValue(nbaLeague({ userId: 'free-owner' }))
+    expect((await readGuillotineRules('L1', 'owner-1'))?.aiRecapAvailable).toBe(false)
+    recapPlan.mockImplementation(async () => false)
   })
 
   it('writes the endgame where resolveGuillotineEndgame reads it first (settings.guillotineEndgame) and keeps the column in step', async () => {

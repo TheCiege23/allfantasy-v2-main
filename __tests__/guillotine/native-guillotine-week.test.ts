@@ -41,6 +41,7 @@ const m = vi.hoisted(() => ({
   recordBaseline: vi.fn(),
   retryFaab: vi.fn(async () => 0),
   trackStuck: vi.fn(async () => 'tracking'),
+  trackThrown: vi.fn(async () => 'tracking'),
   rotoCats: vi.fn((): string[] | null => null),
   rotoTotals: vi.fn(),
   wipeout: vi.fn(),
@@ -51,7 +52,7 @@ vi.mock('@/lib/guillotine/rotoChop', async (orig) => ({
   rotoChopCategories: () => m.rotoCats(),
   rotoPeriodTotals: (...a: unknown[]) => m.rotoTotals(...a),
 }))
-vi.mock('@/lib/guillotine/stuckChopEscalation', () => ({ trackStuckChop: m.trackStuck }))
+vi.mock('@/lib/guillotine/stuckChopEscalation', () => ({ trackStuckChop: m.trackStuck, trackThrownChop: m.trackThrown }))
 vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ retryPendingFaabPayouts: m.retryFaab }))
 vi.mock('@/lib/guillotine/finishGuillotineSeason', async (orig) => ({
   ...(await orig<typeof import('@/lib/guillotine/finishGuillotineSeason')>()),
@@ -547,6 +548,16 @@ describe('runNativeGuillotineWeek', () => {
     arrange()
     expect((await run()).outcome).toBe('chopped')
     expect(m.trackStuck).not.toHaveBeenCalled()
+    expect(m.trackThrown).not.toHaveBeenCalled()
+  })
+
+  it('🛑 a run that throws reaches the stuck-chop watch, and still throws its own error', async () => {
+    arrange()
+    m.finalizeRedraftWeek.mockRejectedValue(new Error('finalizer exploded'))
+    m.trackThrown.mockRejectedValueOnce(new Error('the watch failed too'))
+    await expect(run()).rejects.toThrow('finalizer exploded')
+    expect(m.trackThrown).toHaveBeenCalledWith('s1', { now: NOW })
+    expect(m.trackStuck).not.toHaveBeenCalled()
   })
 
   it('does no work while another run holds the week', async () => {
@@ -648,7 +659,7 @@ describe('runNativeGuillotineWeek', () => {
       // Week 11 is the current week: nothing can be chopped yet — before, week 1 was chopped here.
       expect(await run(11, { firstChopWeekAfterDraft: afterDraft })).toMatchObject({ outcome: 'waiting', week: 11, reason: 'week_in_progress' })
       expect(m.finalizeRedraftWeek).not.toHaveBeenCalled()
-      expect(afterDraft).toHaveBeenCalledWith({ leagueId: 'L1', sport: 'NFL', season: 2026 })
+      expect(afterDraft).toHaveBeenCalledWith({ leagueId: 'L1', sport: 'NFL', season: 2026, redraftSeasonId: 's1' })
       expect(db.guillotineLeagueConfig.updateMany).toHaveBeenCalledWith({
         where: { leagueId: 'L1', eliminationStartWeek: { lt: 11 } },
         data: { eliminationStartWeek: 11 },
@@ -666,6 +677,14 @@ describe('runNativeGuillotineWeek', () => {
       vi.clearAllMocks()
       arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
       expect(await run(4, { firstChopWeekAfterDraft: vi.fn(async () => null) })).toMatchObject({ outcome: 'chopped', week: 1 })
+      expect(db.guillotineLeagueConfig.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('🛑 waits when the draft week cannot be read: a chop in week 1 of a league that drafted in week 10 cannot be taken back', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      const failed = vi.fn(async () => { throw new Error('connection lost') })
+      expect(await run(4, { firstChopWeekAfterDraft: failed })).toMatchObject({ outcome: 'waiting', week: 1, reason: 'draft_week_unknown' })
+      expect(m.finalizeRedraftWeek).not.toHaveBeenCalled()
       expect(db.guillotineLeagueConfig.updateMany).not.toHaveBeenCalled()
     })
 
@@ -799,6 +818,17 @@ describe('runNativeGuillotineWeek', () => {
         outcome: 'waiting', week: 4, reason: 'week_in_progress',
       })
       expect(m.finalizeRedraftWeek).not.toHaveBeenCalled()
+    })
+
+    it('🛑 only the last week of the season says so while it waits: no later week will ever end it', async () => {
+      arrange({ lastChopWeek: 16 })
+      expect(await run(17)).toEqual(expect.objectContaining({ outcome: 'waiting', week: 17, reason: 'week_in_progress', seasonLastWeek: true }))
+      expect(m.trackStuck).toHaveBeenCalledWith(expect.objectContaining({ seasonLastWeek: true }), expect.anything())
+      arrange({ lastChopWeek: 3 })
+      expect(await run(4)).not.toHaveProperty('seasonLastWeek')
+      // The calendar has not reached it: week 16 is still being played, so 17 is simply not due.
+      arrange({ lastChopWeek: 16 })
+      expect(await run(16)).not.toHaveProperty('seasonLastWeek')
     })
 
     it('past the last chop week with teams still standing, the season is finished ranked by survival, not left hanging', async () => {

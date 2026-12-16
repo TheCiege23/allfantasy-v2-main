@@ -4,7 +4,7 @@ import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressP
 import { planRookieAuction, type RookieAuctionTrade } from './rookieAuctionPickPolicy'
 import { parseRookieAuctionSettings } from './rookieAuctionSettings'
 import { seasonDraftSessionError } from '@/lib/tournament/seasonDraftBoard'
-import { completeSeasonDraft } from '@/lib/tournament/seasonDraftCompletion'
+import { completeSeasonDraftWithOutcome } from '@/lib/tournament/seasonDraftCompletion'
 import { prepareSeasonDraftPool } from '@/lib/tournament/seasonDraftRefresh'
 import { isLeagueRosterDraftReady } from '@/lib/league/league-roster-draft-gate'
 import { loadSeasonDraftContext, validateSeasonDraftPlayer } from '@/lib/tournament/seasonDraftRuntime'
@@ -422,6 +422,15 @@ async function _placeBidCore(
 }
 
 /**
+ * The "draft ended" notice. An auction completes its own session with its final sale, so `completeDraftSession`,
+ * which sends it for every other draft type, only ever finds it already completed and stays quiet. Call it
+ * only from the resolution that committed the completion: the claim in its transaction lets one through.
+ */
+async function announceDraftEnded(leagueId: string, sessionId?: string): Promise<void> {
+  await import('@/lib/draft-notifications').then(m => m.notifyDraftLifecycle(leagueId, 'draft_ended', sessionId)).catch(err => console.error('[auction] completion notification failed', err))
+}
+
+/**
  * Resolve the current auction: assign player to high bidder, deduct budget, create pick, advance nominator.
  * Called when bid timer expires or commissioner forces sell. With no bids the nominator wins at the
  * minimum; the player passes unsold only when the nominator cannot afford it.
@@ -660,11 +669,23 @@ async function _resolveAuctionWinCore(
     } catch (error) {
       console.error('[auction] post-draft finalization pending', { leagueId, error: String(error) })
     }
+    // Survivor Guilly's tribes and hidden idols, which `completeDraftSession` sets up for every other draft type. It
+    // answers "not applicable" for any other league and can be repeated.
+    try {
+      const { bootstrapSGAfterDraft } = await import('@/lib/survivor-guillotine/operations')
+      await bootstrapSGAfterDraft(leagueId)
+    } catch (error) {
+      console.error('[auction] Survivor Guilly setup failed', { leagueId, error: String(error) })
+    }
+    await announceDraftEnded(leagueId, session.id)
   }
 
   if (season && shouldCompleteAfterResolution) {
     // Sale is already committed. Failed checkpoint remains recoverable through completion repair.
-    try { await completeSeasonDraft(leagueId) } catch (error) { console.error('[seasonDraftCompletion] Auction checkpoint pending', error) }
+    try {
+      const outcome = await completeSeasonDraftWithOutcome(leagueId)
+      if (outcome?.transitioned) await announceDraftEnded(leagueId, outcome.sessionId ?? undefined)
+    } catch (error) { console.error('[seasonDraftCompletion] Auction checkpoint pending', error) }
   }
 
   return {

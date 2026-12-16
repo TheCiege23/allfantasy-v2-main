@@ -114,7 +114,7 @@ function PreviewBody({ preview }: { preview: ChopPreview }) {
             <li className="flex gap-2"><Axe size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>Chop line: {preview.chopLine.toFixed(1)} points{preview.tiebreak ? `. A tie on the line goes to: ${preview.tiebreak}.` : '.'}</span></li>
           ) : null}
           {preview.release ? (
-            <li className="flex gap-2"><Users size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>{preview.release.players} {preview.release.players === 1 ? 'player goes' : 'players go'} to waivers — {preview.release.when.toLowerCase()}.</span></li>
+            <li className="flex gap-2"><Users size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>{preview.release.players} {preview.release.freeAgents ? (preview.release.players === 1 ? 'player becomes a free agent' : 'players become free agents') : preview.release.players === 1 ? 'player goes to waivers and can be claimed' : 'players go to waivers and can be claimed'} {preview.release.when.toLowerCase()}.</span></li>
           ) : null}
           {preview.faab ? (
             <li className="flex gap-2" data-testid="guillotine-chop-preview-faab"><Wallet size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>{preview.faab.note}</span></li>

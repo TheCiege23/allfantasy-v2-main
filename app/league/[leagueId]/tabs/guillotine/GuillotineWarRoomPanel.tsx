@@ -32,6 +32,7 @@ import type { GuillotineTradeAnalysis } from '@/lib/guillotine-war-room/guilloti
 import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { WarRoomTradeAnalysisView } from '@/lib/decision-os/trade/warRoomTradeView'
 import { WarRoomTradeGradeLine } from '../WarRoomTradeGradeLine'
+import { PlanLockedButton } from '@/components/subscription/PlanLockedButton'
 
 type Tool = 'roster-risk' | 'lineup-safety' | 'faab-plan' | 'waivers' | 'dropped-players' | 'trade-analyze' | null
 
@@ -337,10 +338,19 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
         <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--muted)]"><ShieldQuestion className="h-3.5 w-3.5" /> Ask Chimmy about surviving the chop</p>
         <textarea value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. Am I at risk of elimination, and should I spend FAAB?" rows={2} data-testid="guillotine-war-room-ask-input"
           className="w-full resize-none rounded-md border border-[var(--line2)] bg-[var(--surface)] px-2 py-1.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent-line)] focus:outline-none" />
-        <button type="button" onClick={() => void onAsk()} disabled={askBusy || !question.trim()} data-testid="guillotine-war-room-ask-submit"
-          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-line)] bg-[var(--accent-soft)] px-3 py-1.5 text-[13px] font-semibold text-[var(--accent)] transition disabled:opacity-50">
-          {askBusy && <Loader2 className="h-3 w-3 animate-spin" />} Ask
-        </button>
+        {/* The plan shows before the press (2026-12-16): the server's refusal named no plan and had nowhere to go. */}
+        <PlanLockedButton
+          featureId="war_room_draft_strategy"
+          label="Ask Chimmy"
+          testId="guillotine-war-room-ask-locked"
+          className="mt-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--line2)] bg-[var(--surface)] px-3 text-[13px] font-semibold text-[var(--text)]"
+          planClassName="font-normal text-[var(--muted)]"
+        >
+          <button type="button" onClick={() => void onAsk()} disabled={askBusy || !question.trim()} data-testid="guillotine-war-room-ask-submit"
+            className="mt-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--accent-line)] bg-[var(--accent-soft)] px-4 text-[13px] font-semibold text-[var(--accent)] transition disabled:opacity-50">
+            {askBusy && <Loader2 className="h-3 w-3 animate-spin" />} Ask
+          </button>
+        </PlanLockedButton>
         {askNote && <p className="mt-2 text-[12px] text-[var(--warn)]" data-testid="guillotine-war-room-ask-note">{askNote}</p>}
         {answer && <p className="mt-2 whitespace-pre-wrap text-[12px] leading-relaxed text-[var(--text)]" data-testid="guillotine-war-room-answer">{answer}</p>}
       </div>

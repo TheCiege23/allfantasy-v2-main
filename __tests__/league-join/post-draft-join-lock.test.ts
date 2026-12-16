@@ -157,8 +157,8 @@ describe('the post-draft lock, as a rule', () => {
 describe.each([
   ['Best Ball (bestBallMode)', { bestBallMode: true, leagueType: 'best_ball' }, /Best Ball league has already drafted/],
   ['Best Ball tournament (leagueType only)', { leagueType: 'best_ball', bestBallVariant: 'tournament' }, /Best Ball league has already drafted/],
-  ['Guillotine (guillotineMode)', { guillotineMode: true, leagueType: 'guillotine' }, /Guillotine league has already drafted/],
-  ['Guillotine (leagueVariant)', { leagueVariant: 'guillotine' }, /Guillotine league has already drafted/],
+  ['Guillotine (guillotineMode)', { guillotineMode: true, leagueType: 'guillotine' }, /This Guilly league has already drafted/],
+  ['Guillotine (leagueVariant)', { leagueVariant: 'guillotine' }, /This Guilly league has already drafted/],
 ])('%s after the draft has started', (_label, fields, message) => {
   beforeEach(() => {
     m.league = nativeLeague(fields)

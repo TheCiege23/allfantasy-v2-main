@@ -120,6 +120,18 @@ describe('presets', () => {
     expect(r.edits.map((e) => e.status)).toEqual(['apply', 'apply', 'apply'])
   })
 
+  it('🛑 Classic on a large league is its standard schedule, which finishes and is free', () => {
+    const own: GuillotineAdvanced = { ...DEFAULT_ADVANCED, overrides: { 5: 3 }, steps: [{ fromWeek: 1, chops: 3 }] }
+    const big = calendar({ teamCount: 22, advanced: own })
+    const r = applyRulesPreset('classic', RULES, own, ctx({ canEditPaid: false, savedAdvanced: own, calendar: big }))
+    expect(r.advanced.steps).toEqual([{ fromWeek: 1, chops: 2 }, { fromWeek: 4, chops: 1 }])
+    expect(guillotineSeasonPreview({ ...big, advanced: r.advanced }).fit.fits).toBe(true)
+    expect(r.edits).toEqual([{ label: 'Schedule: the standard one for a league this size', status: 'apply' }])
+    // Already on it: nothing to change. And one chop a week from there cannot crown anyone.
+    expect(applyRulesPreset('classic', RULES, r.advanced, ctx({ calendar: { ...big, advanced: r.advanced } })).edits).toEqual([])
+    expect(guillotineSeasonPreview({ ...big, advanced: DEFAULT_ADVANCED }).fit.fits).toBe(false)
+  })
+
   it('lists only what it changes: a league already on Classic gets no edits', () => {
     expect(applyRulesPreset('classic', RULES, DEFAULT_ADVANCED, ctx()).edits).toEqual([])
   })

@@ -14,6 +14,7 @@
  *
  * Stored as `League.settings.guillotine_bye_day = { enabled, fromWeek }`. Pure.
  */
+import { readAdvanced } from './chopSchedule'
 import { isPeriodEndWeek } from './eliminationPeriods'
 
 export const BYE_DAY_KEY = 'guillotine_bye_day'
@@ -48,6 +49,10 @@ export function byeDayEnabled(settings: unknown, sport: string | null | undefine
 /**
  * Whether week `week` opens with a bye day: the setting is on and applies to the week, and the week before it ended
  * a chop period (so there was a chop to bid on). Week 1, and a week after a period's first week, never do.
+ *
+ * 2026-12-16: nor does the week after one the commissioner set to "no chop" (./chopSchedule.ts, an override of 0).
+ * Nobody left, so there was nothing to bid on, and the league lost a day of scoring for it. A week already decided
+ * cannot be switched to or from "no chop" (./guillotineAdvancedSettings.ts), so no week being played changes.
  */
 export function weekHasByeDay(args: {
   settings: unknown
@@ -63,6 +68,7 @@ export function weekHasByeDay(args: {
   const prev = args.week - 1
   if (prev < args.startWeek) return false
   if (args.endWeek != null && prev > args.endWeek) return false
+  if (readAdvanced(args.settings).overrides[prev] === 0) return false
   return isPeriodEndWeek(prev, args.startWeek, args.periodWeeks)
 }
 
@@ -73,7 +79,11 @@ export function byeDayKeyOf(window: { start: Date } | null | undefined): string 
 
 /**
  * When the chopped team's players are awarded: 12:00 UTC on the day after the bye day — 7 AM Eastern in winter,
- * 8 AM in summer, before any game that day.
+ * 8 AM in summer, before any game that day. Every bid made since the chop is held until then.
+ *
+ * 2026-12-16: the hold used to lift at the end of the bye day in UTC, twelve hours earlier. A league whose daily run
+ * had nothing pending that morning was still "due", so its bids settled on the first tick of the evening while the
+ * Chop page said they were open until the next morning.
  */
 export function byeDayAwardAt(byeDayKey: string): Date {
   const d = new Date(`${byeDayKey}T12:00:00.000Z`)
@@ -82,14 +92,12 @@ export function byeDayAwardAt(byeDayKey: string): Date {
 }
 
 /**
- * When the hold on the chopped team's players lifts: the end of the bye day in UTC (the evening of the bye day in
- * Eastern time). Any waiver run from then until the next day's first game settles them, whatever time of day the
- * league runs its waivers.
+ * The award time to show a manager. The bids are held until `byeDayAwardAt`, and the league's next run settles them:
+ * that instant, or later the same day when the commissioner's own run time is later (`nextRunAt`).
  */
-export function byeDayHoldEndsAt(byeDayKey: string): Date {
-  const d = new Date(`${byeDayKey}T00:00:00.000Z`)
-  d.setUTCDate(d.getUTCDate() + 1)
-  return d
+export function byeDayAwardShownAt(byeDayKey: string, nextRunAt: Date | null | undefined): Date {
+  const award = byeDayAwardAt(byeDayKey)
+  return nextRunAt && nextRunAt.getTime() > award.getTime() ? nextRunAt : award
 }
 
 /** The chop lands on the bye day: the stat-correction wait is capped so it does (the week seals ~12h after its last start). */

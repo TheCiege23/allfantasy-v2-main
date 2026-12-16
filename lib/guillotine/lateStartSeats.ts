@@ -20,6 +20,8 @@ import { getGuillotineConfig, DEFAULT_END_WEEK_BY_SPORT } from '@/lib/guillotine
 import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
 import { readAdvanced, type GuillotineAdvanced } from '@/lib/guillotine/chopSchedule'
 import { readPeriodWeeks } from '@/lib/guillotine/eliminationPeriods'
+import { calendarReturning, type CalendarFitInput } from '@/lib/guillotine/calendarFit'
+import { readRedemption } from '@/lib/guillotine/redemption'
 import { readGuillotineMode } from '@/lib/guillotine/wipeout'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { countSeatsHeldByPeople } from '@/lib/league/leagueSeats'
@@ -99,6 +101,8 @@ export type GuillotineSeatState = {
    */
   advanced?: GuillotineAdvanced
   periodWeeks?: number
+  /** Redemption's returning teams (./redemption.ts). */
+  returning?: CalendarFitInput['returning']
   wipeout?: boolean
 }
 
@@ -139,6 +143,7 @@ export async function loadGuillotineSeatState(leagueId: string): Promise<Guillot
     endgame: resolveGuillotineEndgame(league),
     advanced: readAdvanced(league.settings),
     periodWeeks: readPeriodWeeks(league.settings),
+    returning: calendarReturning(readRedemption(league.settings)),
     wipeout: readGuillotineMode(league.settings) === 'wipeout',
   }
 }
@@ -161,6 +166,7 @@ export async function guillotineSeatsAt(
     endgame: state.endgame,
     advanced: state.advanced,
     periodWeeks: state.periodWeeks,
+    returning: state.returning,
     wipeout: state.wipeout,
     teamCeiling: configuredSize,
   })

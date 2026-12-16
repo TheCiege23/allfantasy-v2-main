@@ -98,6 +98,14 @@ import {
   prepareGuillotineSeatsForManualStart,
 } from '@/lib/guillotine/lateStartSeats'
 
+describe('Redemption takes seats (2026-12-16)', () => {
+  it('🛑 two teams coming back leave room for two fewer at the start', () => {
+    const base = { eliminationStartWeek: 1, eliminationEndWeek: 18, teamsPerChop: 1, draftWeek: 2, teamCeiling: 24 }
+    expect(guillotineChopWindow(base).maxTeams).toBe(17)
+    expect(guillotineChopWindow({ ...base, returning: { week: 8, teams: 2 } }).maxTeams).toBe(15)
+  })
+})
+
 const LEAGUE = 'guilly-schedule-league'
 const schedule = (over: Partial<GuillotineAdvanced>): GuillotineAdvanced => ({ ...DEFAULT_ADVANCED, ...over })
 
@@ -173,9 +181,11 @@ describe('the seat count follows the chop schedule', () => {
     expect(guillotineChopWindow({ ...base, advanced: NFL_20 }).maxTeams).toBe(20)
   })
 
-  it('a draft held after the double-chop week loses that week: 17 single chops, 18 teams', () => {
+  // 2026-12-16: it used to lose the double chop with the week (18 teams). The opening double chops now move to the first
+  // chop the draft allows (firstChopWeekFloor.ts), so only the week itself is lost.
+  it('a draft held after the double-chop week loses the week, not the double chop: 16 singles and a double, 19 teams', () => {
     expect(guillotineChopWindow({ eliminationStartWeek: 1, eliminationEndWeek: 18, teamsPerChop: 1, draftWeek: 1, advanced: NFL_20, teamCeiling: 20 }))
-      .toEqual({ draftWeek: 1, firstChopWeek: 2, chopWeeks: 17, maxTeams: 18 })
+      .toEqual({ draftWeek: 1, firstChopWeek: 2, chopWeeks: 17, maxTeams: 19 })
   })
 
   it('counts a week with no chop and a week with a triple chop', () => {

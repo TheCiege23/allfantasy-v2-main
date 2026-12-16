@@ -22,7 +22,7 @@
 import { ENDGAME_OPTIONS, paidFieldsChanged, tiebreakLabel, type GuillotineRules } from './guillotineRules'
 import { isDefault, type GuillotineAdvanced } from './chopSchedule'
 import { FAAB_ON_CHOP_OPTIONS } from './faabOnChop'
-import type { CalendarFitInput } from './calendarFit'
+import { isStandardChopSchedule, standardChopSchedule, type CalendarFitInput } from './calendarFit'
 import { applyDoubleChopWeeks, suggestDoubleChopWeeks } from './doubleChopSuggestions'
 
 export type RulesPresetId = 'classic' | 'small_league' | 'fast_furious' | 'bench_tiebreak'
@@ -63,7 +63,8 @@ export type PresetResult = {
 }
 
 type RuleEdit = { kind: 'rules'; patch: Partial<GuillotineRules>; label: string; seasonField?: boolean }
-type ScheduleEdit = { kind: 'advanced'; next: (a: GuillotineAdvanced) => GuillotineAdvanced; label: string }
+/** `standardFor`: the season the result is the standard schedule of, if it is one; that needs no plan. */
+type ScheduleEdit = { kind: 'advanced'; next: (a: GuillotineAdvanced) => GuillotineAdvanced; label: string; standardFor?: Omit<CalendarFitInput, 'advanced'> | null }
 type Edit = RuleEdit | ScheduleEdit
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -71,20 +72,28 @@ const endgameLabel = (v: GuillotineRules['endgame']) => ENDGAME_OPTIONS.find((o)
 
 function presetEdits(id: RulesPresetId, rules: GuillotineRules, advanced: GuillotineAdvanced, ctx: PresetContext): Edit[] {
   switch (id) {
-    case 'classic':
+    case 'classic': {
+      // A large league cannot finish on one chop a week: its standard schedule opens with double chops, and clearing
+      // them left a season with no champion on screen (2026-12-16). The endgame and period are its own once fixed.
+      const season = ctx.calendar
+        ? { ...ctx.calendar, baseChops: 1, ...(ctx.seasonLocked ? {} : { periodWeeks: 1, threshold: 1, finalPeriods: 0 }) }
+        : null
+      const opening = (season ? standardChopSchedule(season) : null)?.steps ?? []
       return [
         { kind: 'rules', patch: { teamsPerChop: 1 }, label: 'Teams chopped: 1 a week' },
         { kind: 'rules', patch: { periodWeeks: 1 }, label: 'Elimination period: one week', seasonField: true },
         { kind: 'rules', patch: { endgame: 'last_team_standing' }, label: `Endgame: ${endgameLabel('last_team_standing')}`, seasonField: true },
         {
           kind: 'advanced',
-          label: 'Schedule: no later changes, special weeks or few-teams-left rules',
+          label: opening.length > 0 ? 'Schedule: the standard one for a league this size' : 'Schedule: no later changes, special weeks or few-teams-left rules',
+          standardFor: season,
           next: (a) => {
             const { remaining: _r, ...rest } = a
-            return { ...rest, steps: [], overrides: {} }
+            return { ...rest, steps: opening, overrides: {} }
           },
         },
       ]
+    }
     case 'small_league': {
       const edits: Edit[] = [
         {
@@ -140,7 +149,8 @@ export function applyRulesPreset(id: RulesPresetId, rules: GuillotineRules, adva
       const candidate = edit.next(nextAdvanced)
       if (same(candidate, nextAdvanced)) continue
       // The schedule is AF Commissioner as a block; going back to the standard schedule is free.
-      const status: PresetEditStatus = !ctx.canEditPaid && !isDefault(candidate) && !same(candidate, ctx.savedAdvanced) ? 'paid' : 'apply'
+      const standard = isDefault(candidate) || (edit.standardFor != null && isStandardChopSchedule({ ...edit.standardFor, advanced: candidate }))
+      const status: PresetEditStatus = !ctx.canEditPaid && !standard && !same(candidate, ctx.savedAdvanced) ? 'paid' : 'apply'
       edits.push({ label: edit.label, status })
       if (status === 'apply') nextAdvanced = candidate
     }

@@ -146,7 +146,7 @@ export const leagueRulesCopyEn: Record<string, string> = {
   'leagueRules.guillotine.statCorrection.other': 'A chop is final {{n}} hours after the week ends, so stat corrections can count.',
   'leagueRules.guillotine.danger.one': 'Teams within {{n}} point of the chop line are marked as in danger.',
   'leagueRules.guillotine.danger.other': 'Teams within {{n}} points of the chop line are marked as in danger.',
-  'leagueRules.guillotine.release.next_waiver_run': 'A chopped team’s players are released at the next waiver run, so every team can bid on them at the same time.',
+  'leagueRules.guillotine.release.next_waiver_run': 'A chopped team’s players go to waivers, and every team can claim them at the next waiver run.',
   'leagueRules.guillotine.release.immediate': 'A chopped team’s players become free agents as soon as the chop is final.',
   'leagueRules.guillotine.faab.keep': 'A chopped team’s unspent FAAB leaves with it; survivors keep the budgets they have.',
   'leagueRules.guillotine.faab.split': 'A chopped team’s unspent FAAB is shared evenly by every team still alive.',
@@ -280,7 +280,7 @@ export const leagueRulesCopyEn: Record<string, string> = {
   'leagueRules.label.tiebreakers': 'Chop tiebreakers',
   'leagueRules.label.statCorrectionHours': 'Stat-correction wait',
   'leagueRules.label.dangerMarginPoints': 'Danger zone margin',
-  'leagueRules.label.releaseTiming': 'When chopped players are released',
+  'leagueRules.label.releaseTiming': 'When chopped players can be picked up',
   'leagueRules.label.faabOnChop': 'A chopped team’s FAAB',
   'leagueRules.label.faabOnChopPercent': 'Share of a chopped team’s FAAB passed on',
 
@@ -887,7 +887,7 @@ export const leagueRulesCopyEs: Record<string, string> = {
   'leagueRules.label.tiebreakers': 'Desempates de eliminación',
   'leagueRules.label.statCorrectionHours': 'Espera por correcciones de estadísticas',
   'leagueRules.label.dangerMarginPoints': 'Margen de la zona de peligro',
-  'leagueRules.label.releaseTiming': 'Cuándo se liberan los jugadores eliminados',
+  'leagueRules.label.releaseTiming': 'Cuándo se puede fichar a los jugadores eliminados',
   'leagueRules.label.faabOnChop': 'El FAAB de un equipo eliminado',
   'leagueRules.label.faabOnChopPercent': 'Parte del FAAB de un equipo eliminado que se reparte',
 

@@ -20,6 +20,7 @@ const isGuillotineLeague = vi.fn()
 const redraftSeasonFindFirst = vi.fn()
 const guillotineSeasonFindFirst = vi.fn()
 const guillotineSeasonCreate = vi.fn()
+const guillotineSeasonUpdateMany = vi.fn()
 const redraftRosterCount = vi.fn()
 const rosterStateUpdateMany = vi.fn()
 
@@ -30,6 +31,7 @@ vi.mock('@/lib/prisma', () => ({
     guillotineSeason: {
       findFirst: (...a: unknown[]) => guillotineSeasonFindFirst(...a),
       create: (...a: unknown[]) => guillotineSeasonCreate(...a),
+      updateMany: (...a: unknown[]) => guillotineSeasonUpdateMany(...a),
     },
     redraftRoster: { count: (...a: unknown[]) => redraftRosterCount(...a) },
   },
@@ -114,6 +116,41 @@ describe('ensureGuillotineSeason', () => {
 
     const result = await ensureGuillotineSeason({ leagueId: 'lg1', redraftSeasonId: 'rs1' })
     expect(result).toEqual({ ok: true, created: false, seasonId: 'theirs' })
+  })
+})
+
+/**
+ * The row can be created while the draft's teams are still being written one at a time, or before a team whose
+ * write failed is retried. The chop audit counts down from these numbers, so a short count opened the final
+ * stage early.
+ */
+describe('ensureGuillotineSeason — the starting field follows the rosters until the first period', () => {
+  const partial = { id: 'gs1', currentScoringPeriod: 0, totalTeamsStarted: 7 }
+
+  it('🛑 corrects a count taken before every team was written', async () => {
+    guillotineSeasonFindFirst.mockResolvedValue(partial)
+    redraftRosterCount.mockResolvedValue(12)
+    const result = await ensureGuillotineSeason({ leagueId: 'lg1', redraftSeasonId: 'rs1' })
+    expect(result).toEqual({ ok: true, created: false, seasonId: 'gs1' })
+    expect(guillotineSeasonUpdateMany).toHaveBeenCalledExactlyOnceWith({
+      // Period 0 is re-checked by the write: a chop recorded in between has already subtracted from the count.
+      where: { id: 'gs1', currentScoringPeriod: 0 },
+      data: { totalTeamsStarted: 12, currentTeamsActive: 12 },
+    })
+  })
+
+  it('never touches the counts once a period is recorded', async () => {
+    guillotineSeasonFindFirst.mockResolvedValue({ ...partial, currentScoringPeriod: 3 })
+    await ensureGuillotineSeason({ leagueId: 'lg1', redraftSeasonId: 'rs1' })
+    expect(redraftRosterCount).not.toHaveBeenCalled()
+    expect(guillotineSeasonUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it.each([['the count is already right', 7], ['no roster can be read', 0]])('writes nothing when %s', async (_label, rosters) => {
+    guillotineSeasonFindFirst.mockResolvedValue(partial)
+    redraftRosterCount.mockResolvedValue(rosters)
+    await ensureGuillotineSeason({ leagueId: 'lg1', redraftSeasonId: 'rs1' })
+    expect(guillotineSeasonUpdateMany).not.toHaveBeenCalled()
   })
 })
 

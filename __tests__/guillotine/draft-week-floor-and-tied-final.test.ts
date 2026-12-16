@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const db = vi.hoisted(() => ({
   draftSession: { findFirst: vi.fn() },
   guillotineSeason: { findFirst: vi.fn() },
+  redraftSeason: { findUnique: vi.fn() },
   league: { findUnique: vi.fn() },
   roster: { findMany: vi.fn() },
   guillotinePeriodScore: { findMany: vi.fn() },
@@ -38,6 +39,31 @@ describe('firstChopWeekAfterDraft', () => {
     expect(await firstChopWeekAfterDraft({ leagueId: 'L1', sport: 'NBA', season: 2026 })).toBeNull()
     db.draftSession.findFirst.mockResolvedValue(null)
     expect(await firstChopWeekAfterDraft({ leagueId: 'L1', sport: 'NBA', season: 2026 })).toBeNull()
+  })
+})
+
+describe('a league with no finished draft on record (2026-12-16)', () => {
+  const ask = { leagueId: 'L1', sport: 'NFL', season: 2026, redraftSeasonId: 's1' }
+
+  it('🛑 starts the week after its season was created, not in week 1', async () => {
+    const createdAt = new Date('2026-10-20T01:00:00Z')
+    db.draftSession.findFirst.mockResolvedValue(null)
+    db.redraftSeason.findUnique.mockResolvedValue({ createdAt })
+    weekAt.mockResolvedValue(6)
+    expect(await firstChopWeekAfterDraft(ask)).toBe(7)
+    expect(weekAt).toHaveBeenCalledWith('NFL', 2026, createdAt)
+  })
+
+  it('a finished draft still decides, and the season is not read', async () => {
+    db.draftSession.findFirst.mockResolvedValue({ completedAt: new Date('2026-11-12T01:00:00Z') })
+    weekAt.mockResolvedValue(10)
+    expect(await firstChopWeekAfterDraft(ask)).toBe(11)
+    expect(db.redraftSeason.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('🛑 a read that fails is an error, not "no draft": the driver waits instead of chopping week 1', async () => {
+    db.draftSession.findFirst.mockRejectedValue(new Error('connection lost'))
+    await expect(firstChopWeekAfterDraft(ask)).rejects.toThrow('connection lost')
   })
 })
 

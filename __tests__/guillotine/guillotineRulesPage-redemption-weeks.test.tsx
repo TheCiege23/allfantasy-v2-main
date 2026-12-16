@@ -7,7 +7,7 @@
  */
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { GuillotineRulesPage } from '@/components/league-settings/home/GuillotineRulesPage'
 import { DEFAULT_ADVANCED } from '@/lib/guillotine/chopSchedule'
 import { DEFAULT_REDEMPTION } from '@/lib/guillotine/redemption'
@@ -103,7 +103,8 @@ describe('a week that stops working is moved, not left to be refused', () => {
     set('lsh-first-chop-input', 4)
     expect(weekSelect().value).toBe('5')
     expect(await savedRules(patches)).toEqual({ redemption: ON(5) })
-    expect(patches[0]).toEqual({ eliminationStartWeek: 4 })
+    // Redemption is saved first (2026-12-16): a first chop week past the saved Redemption week is refused.
+    await waitFor(() => expect(patches.map((p) => Object.keys(p as object)[0])).toEqual(['rules', 'eliminationStartWeek']))
   })
 
   it('a week that still works is left where it is', async () => {

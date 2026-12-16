@@ -616,6 +616,19 @@ describe('NHL category leagues are created as category leagues', () => {
   })
 })
 
+describe('a new Guilly league', () => {
+  it('🛑 does not write the six old rule columns that nothing reads (audit finding 2.9)', async () => {
+    const tx = buildTx()
+    await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', buildBody({ concept: 'guillotine', sport: 'NFL' }), buildEngine({ leagueFormatId: 'guillotine' }))
+    const data = tx.league.create.mock.calls[0]?.[0].data
+    // [control] what the endgame reads is still written.
+    expect(data).toMatchObject({ guillotineEndgame: 'last_team_standing', guillotineEndgameThreshold: 1 })
+    for (const column of ['guillotineEliminationsPerPeriod', 'guillotineProtectedWeek1', 'guillotineTiebreaker', 'guillotineSamePeriodPickups', 'guillotineWaiverDelay', 'guillotineFinalStageScoring']) {
+      expect(data, column).not.toHaveProperty(column)
+    }
+  })
+})
+
 /*
  * Daily lineups are the default for a NEW NBA or NHL redraft points league (owner, 2026-10-27), and
  * only once the per-day tables exist — the same gate the commissioner's switch uses.

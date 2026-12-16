@@ -21,7 +21,7 @@
  * share (`guillotineCalendarFit`), from the first chop week the draft allows. A league with neither keeps the
  * formula above, which is that walk's answer for a constant chop count.
  */
-import { guillotineCalendarFit } from './calendarFit'
+import { guillotineCalendarFit, scheduleForFirstChopWeek, type CalendarFitInput } from './calendarFit'
 import { MAX_CHOPS_PER_WEEK, type GuillotineAdvanced } from './chopSchedule'
 
 export const GUILLOTINE_MIN_TEAMS = 4
@@ -51,6 +51,8 @@ export function guillotineChopWindow(input: {
   advanced?: GuillotineAdvanced | null
   /** Weeks per elimination period (eliminationPeriods.ts). Absent = 1. */
   periodWeeks?: number
+  /** Redemption's returning teams (redemption.ts): each one needs another chop before the season can end. */
+  returning?: CalendarFitInput['returning']
   /** Wipeout (wipeout.ts): a team loses its players, never its place, so no team count is too many. */
   wipeout?: boolean
   /**
@@ -72,7 +74,7 @@ export function guillotineChopWindow(input: {
   const scheduled = Boolean(
     advanced && (advanced.steps.length > 0 || Object.keys(advanced.overrides).length > 0 || (advanced.remaining?.length ?? 0) > 0),
   )
-  if (!input.wipeout && !scheduled && periodWeeks === 1) {
+  if (!input.wipeout && !scheduled && periodWeeks === 1 && !input.returning) {
     const chopWeeks = Math.max(0, end - finalPeriods - firstChopWeek + 1)
     return { draftWeek, firstChopWeek, chopWeeks, maxTeams: chopWeeks * perChop + finalists }
   }
@@ -83,8 +85,8 @@ export function guillotineChopWindow(input: {
   if (input.wipeout) return { draftWeek, firstChopWeek, chopWeeks, maxTeams: Number.POSITIVE_INFINITY }
 
   const schedule: GuillotineAdvanced = advanced ?? { steps: [], overrides: {}, immunity: 'off', faab: { mode: 'unchanged', amount: 0 } }
-  const fits = (teamCount: number) =>
-    guillotineCalendarFit({
+  const fits = (teamCount: number) => {
+    const calendar = {
       teamCount,
       // Periods are counted from the first chop week, and a late draft moves that week (draftWeekFloor.ts).
       startWeek: firstChopWeek,
@@ -94,7 +96,11 @@ export function guillotineChopWindow(input: {
       threshold: finalists,
       finalPeriods,
       periodWeeks,
-    }).fits
+      returning: input.returning,
+    }
+    // Opening double chops move with that week too (firstChopWeekFloor.ts), so the seats count them where they will be.
+    return guillotineCalendarFit({ ...calendar, advanced: scheduleForFirstChopWeek(calendar, start) }).fits
+  }
   // No week can chop more than the largest count the schedule names, so no league bigger than this can finish.
   const mostPerChop = Math.max(
     perChop,
