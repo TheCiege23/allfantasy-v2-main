@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { notifyCommissionerChange } from '@/lib/commissioner/CommissionerChangeNotifier'
 
 /*
  * Running a league is free (owner's rule for the Oct 15 paywall). Two commissioner
@@ -175,6 +176,14 @@ describe('rookie draft order: worst record first is free, automating lowest max 
     // Worst record first is free: `enabled` defaults to on, and the save goes through.
     expect((await PUT(putRequest({ mode: 'worst_to_first' }) as never, params)).status).toBe(200)
     expect(saveRookieConfigMock).toHaveBeenCalledWith('league-1', { mode: 'worst_to_first', enabled: true, userId: FREE_COMMISSIONER })
+  })
+
+  it('the chat note names only what changed: a league that never saved an order was already on, worst record first', async () => {
+    const { PUT } = await import('@/app/api/commissioner/leagues/[leagueId]/rookie-draft-order/route')
+    await PUT(putRequest({ mode: 'worst_to_first', enabled: true }) as never, params)
+    expect(notifyCommissionerChange).not.toHaveBeenCalled()
+    await PUT(putRequest({ mode: 'worst_to_first', enabled: false }) as never, params)
+    expect(vi.mocked(notifyCommissionerChange).mock.calls[0]![3]).toEqual([{ field: 'Rookie Draft Auto-Order', oldValue: 'On', newValue: 'Off' }])
   })
 
   it('with no plan, switching it off or saving a mode with it off is free', async () => {

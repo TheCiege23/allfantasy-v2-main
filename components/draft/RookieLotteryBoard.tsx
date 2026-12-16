@@ -551,7 +551,7 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
       )}
 
       {odds.length > 0 && (
-        <details className="card table" open={!embedded && odds.length <= 16 ? true : undefined}>
+        <details className="card" open={!embedded && odds.length <= 16 ? true : undefined}>
           <summary>{text('table')}</summary>
           {!requestedSeason || view.activeSpecialMode ? <p>{text(rankedBy)}</p> : null}
           <table>

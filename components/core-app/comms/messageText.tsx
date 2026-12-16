@@ -116,6 +116,30 @@ function tokenizeMessageText(text: string): MessageTextToken[] {
   return out
 }
 
+/*
+ * **bold**, in the app's own notes only. The marks must hug the words and stand clear of other letters,
+ * so "5**3" stays as written.
+ */
+const BOLD = /(^|[^\w*])\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*(?![\w*])/g
+
+/**
+ * A note the app posted ("Commissioner Update"), drawn with its bold words bold. Pass only rows the
+ * server marked: a member's message keeps every character they typed.
+ */
+export function renderSystemMessageText(text: string): ReactNode {
+  const out: ReactNode[] = []
+  let cursor = 0
+  for (const m of text.matchAll(BOLD)) {
+    const start = m.index! + m[1]!.length
+    if (start > cursor) out.push(<Fragment key={cursor}>{renderMessageText(text.slice(cursor, start))}</Fragment>)
+    out.push(<strong key={start}>{renderMessageText(m[2]!)}</strong>)
+    cursor = m.index! + m[0].length
+  }
+  if (!out.length) return renderMessageText(text)
+  out.push(<Fragment key="rest">{renderMessageText(text.slice(cursor))}</Fragment>)
+  return out
+}
+
 /** The bubble's words as React nodes: `<a>` for links, the mention highlight, plain text otherwise. */
 export function renderMessageText(text: string): ReactNode {
   const tokens = tokenizeMessageText(text)

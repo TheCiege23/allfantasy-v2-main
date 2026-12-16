@@ -62,6 +62,14 @@ async function tradedFirsts(leagueId: string, userId: string, season: number) {
   return owners
 }
 
+/** On unless the league switched it off: worst record first is the default. */
+async function rookieOrderIsAutomatic(leagueId: string, settings: unknown): Promise<boolean> {
+  const dynasty = await prisma.dynastyLeagueConfig
+    .findUnique({ where: { leagueId }, select: { rookiePickOrderMethod: true } })
+    .catch(() => null)
+  return automaticRookieOrderFromSettings(settings, dynasty?.rookiePickOrderMethod ?? null) !== null
+}
+
 const VALID_VARIANTS = new Set(['dynasty', 'devy', 'c2c', 'keeper'])
 
 function isDynastyLike(league: { isDynasty: boolean; leagueVariant: string | null; settings: unknown }): boolean {
@@ -114,10 +122,10 @@ export async function GET(
       broadcast,
     })
   }
-  const [savedConfig, canAutomate, dynasty] = await Promise.all([
+  const [savedConfig, canAutomate, enabled] = await Promise.all([
     getRookieDraftOrderConfig(leagueId),
     isCommissioner ? isLeagueEntitledToLiveRookieOrder(league.userId) : Promise.resolve(false),
-    prisma.dynastyLeagueConfig.findUnique({ where: { leagueId }, select: { rookiePickOrderMethod: true } }).catch(() => null),
+    rookieOrderIsAutomatic(leagueId, league.settings),
   ])
   const supportsSpecialOrders = isNativePlatform(league.platform)
   const requestedMode = search.get('mode')
@@ -150,8 +158,7 @@ export async function GET(
     lotterySettings: rookieLotterySettings(league.settings),
     supportsSpecialOrders,
     activeSpecialMode,
-    /** On unless the league switched it off: worst record first is the default. */
-    enabled: automaticRookieOrderFromSettings(league.settings, dynasty?.rookiePickOrderMethod ?? null) !== null,
+    enabled,
     isCommissioner,
     /** The league owner holds AF Commissioner, so lowest max PF first can be automated. */
     canAutomate,
@@ -207,21 +214,26 @@ export async function PUT(
     )
   }
 
-  const oldConfig = await getRookieDraftOrderConfig(leagueId)
+  // What the settings page showed before this save: a league that never saved one is on, worst record first.
+  const [oldConfig, wasEnabled] = await Promise.all([
+    getRookieDraftOrderConfig(leagueId),
+    rookieOrderIsAutomatic(leagueId, league.settings),
+  ])
+  const oldMode = oldConfig?.mode ?? 'worst_to_first'
   const wheel = mode === 'draft_wheel' && enabled ? await initialDraftWheel(leagueId) : undefined
   await saveRookieDraftOrderConfig(leagueId, { mode, enabled, wheel, ...(lottery ? { lottery } : {}), userId: session.user.id })
 
   // Notify chat
   const changes: { field: string; oldValue: string; newValue: string }[] = []
-  if (oldConfig?.mode !== mode) {
+  if (oldMode !== mode) {
     changes.push({
       field: 'Rookie Draft Order Mode',
-      oldValue: orderLabel(oldConfig?.mode),
+      oldValue: orderLabel(oldMode),
       newValue: orderLabel(mode),
     })
   }
-  if (oldConfig?.enabled !== enabled) {
-    changes.push({ field: 'Rookie Draft Auto-Order', oldValue: oldConfig?.enabled ? 'On' : 'Off', newValue: enabled ? 'On' : 'Off' })
+  if (wasEnabled !== enabled) {
+    changes.push({ field: 'Rookie Draft Auto-Order', oldValue: wasEnabled ? 'On' : 'Off', newValue: enabled ? 'On' : 'Off' })
   }
   if (lottery && lottery.format !== before.format) {
     changes.push({ field: 'Rookie Lottery Format', oldValue: LOTTERY_FORMAT_LABELS[before.format], newValue: LOTTERY_FORMAT_LABELS[lottery.format] })

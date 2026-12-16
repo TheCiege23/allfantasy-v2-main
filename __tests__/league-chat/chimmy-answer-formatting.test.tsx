@@ -6,6 +6,7 @@
 import React from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
+import { sanitizeClientMessageMetadata } from '@/lib/chat-core/clientMessageInput'
 import { ChatMessageList, type ChatListMessage } from '@/components/core-app/comms/ChatMessageList'
 
 const ANSWER = [
@@ -68,6 +69,15 @@ describe("Chimmy's answers in league chat", () => {
     expect(el.getAttribute('data-rich')).toBeNull()
     expect(el.querySelectorAll('strong')).toHaveLength(0)
     expect(el.textContent).toContain('**Fill the seats:**')
+  })
+
+  it('a note the app posted shows its bold words, with no ** left and its links still links', () => {
+    const body = '⚙️ **Commissioner Update — Rookie Draft Settings**\n• Order: 5**3 → 2\nSee https://allfantasy.test/x'
+    const el = bubbleOf(msg({ id: 'n', authorName: 'Sam', body, metadata: { isSystemMessage: true } }))
+    expect([...el.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['Commissioner Update — Rookie Draft Settings'])
+    expect(el.textContent).toBe('⚙️ Commissioner Update — Rookie Draft Settings\n• Order: 5**3 → 2\nSee https://allfantasy.test/x')
+    expect(el.querySelector('a')?.getAttribute('href')).toBe('https://allfantasy.test/x')
+    expect(sanitizeClientMessageMetadata({ isSystemMessage: true })?.isSystemMessage).toBeUndefined()
   })
 
   it('no HTML from the answer reaches the page', () => {
