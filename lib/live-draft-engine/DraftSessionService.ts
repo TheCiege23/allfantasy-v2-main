@@ -842,7 +842,11 @@ export async function startDraftSession(leagueId: string): Promise<StartDraftSes
 }
 
 async function startDraftSessionCore(leagueId: string): Promise<StartDraftSessionResult> {
-  const seasonSettings = (await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }))?.settings
+  const startLeague = await prisma.league.findUnique({
+    where: { id: leagueId },
+    select: { settings: true, guillotineMode: true, leagueVariant: true, survivorMode: true },
+  })
+  const seasonSettings = startLeague?.settings
   if (seasonSetupBlocked(seasonSettings)) {
     if (!(await hasSeasonDraftRelease(leagueId, seasonSettings))) return { ok: false, reason: 'session_not_ready' }
     const { loadSeasonDraftContext, readSeasonDraftSnapshot } = await import('@/lib/tournament/seasonDraftRuntime')
@@ -856,8 +860,10 @@ async function startDraftSessionCore(leagueId: string): Promise<StartDraftSessio
     return { ok: false, reason: 'ROSTER_CONFIGURATION_INCOMPLETE' }
   }
 
-  const session = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
-  if (!session || session.status !== 'pre_draft') return { ok: false, reason: 'session_not_ready' }
+  const sessionAtStart = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
+  if (!sessionAtStart || sessionAtStart.status !== 'pre_draft') return { ok: false, reason: 'session_not_ready' }
+  // Read again below when a Guilly league's seats are sized, so every later step sees the board that will be drafted.
+  let session = sessionAtStart
 
   // A draft that starts while the keeper window is open hands every team both the kept player and the
   // pick he costs: keepers reach the board when the window LOCKS (lib/keeper/keeperAutoBoard.ts).
@@ -877,6 +883,43 @@ async function startDraftSessionCore(leagueId: string): Promise<StartDraftSessio
   const { getSurvivorDraftStartReadiness } = await import('@/lib/survivor/survivorDraftStartReadiness')
   const cast = await getSurvivorDraftStartReadiness(leagueId, session)
   if (!cast.ready) return { ok: false, reason: 'SURVIVOR_CAST_INCOMPLETE', error: cast.error }
+
+  /*
+   * 🛑 A DRAFT STARTED BY HAND SIZES A GUILLY LEAGUE TOO (2026-12-15). Only the scheduled start did
+   * (startScheduledSurvivorDrafts -> prepareGuillotineSeatsForStart): the Start button and every other caller of
+   * this function kept every open seat however late the draft was, so a league could draft more teams than the
+   * weeks left can chop and finish with several still standing. It is done HERE, past every check that can still
+   * refuse the start, so no seat is removed for a draft that then does not begin, and before the claim, so the
+   * draft starts on the resized board.
+   *
+   * It can never stop the draft: a person asked for it. Whatever it throws is logged and the start goes on, it
+   * removes only unclaimed seats, and it never rolls or holds. Only a league flagged Guilly on the row already
+   * read above reaches it; every other league takes no extra read and no extra import. A mock draft or a board
+   * mirrored from Sleeper is not the league's draft (the scheduled starts skip both), so neither resizes it.
+   */
+  const guillyStart =
+    startLeague != null &&
+    (startLeague.guillotineMode === true || startLeague.leagueVariant === 'guillotine') &&
+    startLeague.survivorMode !== true &&
+    session.sessionKind !== 'mock' &&
+    !session.sleeperDraftId
+  if (guillyStart) {
+    const prepared = await import('@/lib/guillotine/lateStartSeats')
+      .then((m) => m.prepareGuillotineSeatsForManualStart(leagueId))
+      .catch((err) => {
+        console.error('[draft] Guilly seat preparation failed; starting the draft anyway', {
+          leagueId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+        return null
+      })
+    if (prepared && prepared.removed > 0) {
+      // Removing seats rewrote the session's slot order and team count; start from what is stored now.
+      const resized = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
+      if (!resized || resized.status !== 'pre_draft') return { ok: false, reason: 'session_not_ready' }
+      session = resized
+    }
+  }
 
   const startedAtNow = new Date()
 

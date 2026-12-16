@@ -31,6 +31,29 @@ export function nextLeagueWaiverRunAt(now: Date, schedule: NextRunInput, league:
   return computeNextWaiverRunAtUtc(now, schedule)
 }
 
+/**
+ * The scheduled next run, brought forward to `notAfter` when that is sooner (2026-12-15). `notAfter` is
+ * the instant a Guilly hold in force at the run releases its claims (./guilly-held-claims.ts): without it
+ * a weekly league's run moved the clock a week on and the bids on a chopped roster waited that week.
+ * Pure. No `notAfter` — every league with no hold in force — returns the schedule untouched, and so does
+ * a league with no scheduled run at all (it has no clock to bring forward).
+ */
+export function capNextRunAt(scheduled: Date | null, notAfter: Date | null | undefined): Date | null {
+  if (!scheduled || !notAfter) return scheduled
+  return notAfter.getTime() < scheduled.getTime() ? notAfter : scheduled
+}
+
+/**
+ * The league's next scheduled run after `from`, worked out the way `upsertLeagueWaiverStateAfterRun`
+ * does it after a run (2026-12-15: the Guilly wake-up in ./guilly-held-claims.ts asks what the schedule
+ * holds after a given instant, and must get the same answer the clock will). Pure.
+ */
+export function nextScheduledWaiverRunAfter(from: Date, schedule: NextRunInput, league?: LeagueWaiverClockSource): Date | null {
+  const dailyScheduleEnabled = Boolean(readDailyWaiverScheduleFromSettings(league?.settings)?.enabled)
+  const iso = nextRunAtForSchedule(from, { ...schedule, dailyScheduleEnabled }, league)
+  return iso ? new Date(iso) : null
+}
+
 export async function upsertLeagueWaiverStateAfterRun(
   leagueId: string,
   input: {
@@ -38,24 +61,25 @@ export async function upsertLeagueWaiverStateAfterRun(
     priorityOrder: Array<{ rosterId: string; waiverPriority: number | null; faabRemaining: number | null }>
     /** The league's clock (settings + timezone). Omitted: the UTC schedule alone. */
     league?: LeagueWaiverClockSource
+    /** A Guilly hold in force at this run ends then: the next run is no later (`capNextRunAt`). */
+    notAfter?: Date | null
   }
 ): Promise<void> {
   const now = new Date()
-  const dailyScheduleEnabled = Boolean(readDailyWaiverScheduleFromSettings(input.league?.settings)?.enabled)
-  const nextRunAtIso = nextRunAtForSchedule(now, { ...input.schedule, dailyScheduleEnabled }, input.league)
+  const nextRunAt = capNextRunAt(nextScheduledWaiverRunAfter(now, input.schedule, input.league), input.notAfter)
   await (prisma as any).leagueWaiverState.upsert({
     where: { leagueId },
     create: {
       leagueId,
       lastRunAt: now,
-      nextRunAt: nextRunAtIso ? new Date(nextRunAtIso) : null,
+      nextRunAt,
       currentPriorityOrder: input.priorityOrder as object,
       faabState: { snapshotAt: now.toISOString() },
       processingLocked: false,
     },
     update: {
       lastRunAt: now,
-      nextRunAt: nextRunAtIso ? new Date(nextRunAtIso) : null,
+      nextRunAt,
       currentPriorityOrder: input.priorityOrder as object,
       updatedAt: now,
     },
@@ -113,7 +137,11 @@ export async function refreshLeagueWaiverNextRunAt(
    * a drop hold). A "Waivers to FA" day opens free agency once its run has cleared (hasTodaysWaiverRunCleared),
    * and without the stamp that day never opened while a held claim sat pending.
    */
-  opts?: { markRan?: boolean },
+  opts?: {
+    markRan?: boolean
+    /** A Guilly hold in force at this run ends then: the next run is no later (`capNextRunAt`). */
+    notAfter?: Date | null
+  },
 ): Promise<Date | null> {
   const [eff, league] = await Promise.all([
     getEffectiveLeagueWaiverSettings(leagueId),
@@ -127,7 +155,7 @@ export async function refreshLeagueWaiverNextRunAt(
     processingDays: eff.processingDays,
     dailyScheduleEnabled: Boolean(schedule?.enabled),
   }, league)
-  const nextRunAt = iso ? new Date(iso) : null
+  const nextRunAt = capNextRunAt(iso ? new Date(iso) : null, opts?.notAfter)
   await (prisma as any).leagueWaiverState.upsert({
     where: { leagueId },
     create: { leagueId, nextRunAt, processingLocked: false, ...(opts?.markRan ? { lastRunAt: now } : {}) },

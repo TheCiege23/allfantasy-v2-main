@@ -39,6 +39,7 @@ import { acquireAutomationLock, releaseAutomationLock } from '@/lib/automation/l
 import { finishGuillotineSeason, rosterIdForOwner } from '@/lib/guillotine/finishGuillotineSeason'
 import { releaseNativeChoppedPlayers } from '@/lib/guillotine/nativeChopRelease'
 import { firstChopWeekAfterDraft } from '@/lib/guillotine/draftWeekFloor'
+import { raiseFirstChopWeekToDraftFloor, restoreConfiguredFirstChopWeek } from '@/lib/guillotine/firstChopWeekFloor'
 import { recordGuillotineCorrectionBaseline } from '@/lib/guillotine/statCorrectionHandler'
 import { periodEndWeek, previousPeriodEnd, readPeriodWeeks, weeksInPeriod } from '@/lib/guillotine/eliminationPeriods'
 import { readGuillotineMode } from './wipeout'
@@ -182,10 +183,25 @@ async function runNativeGuillotineWeekOnce(
   // as the first chop week, so the engine, the settings page and the rules page all say the same.
   let startWeek = config.eliminationStartWeek
   if (lastChop?.choppedInPeriod == null && (finalSeason?.currentScoringPeriod ?? 0) === 0) {
+    /*
+     * 2026-12-15: the saved first chop week belongs to the league, not to a season, and the floor below only ever
+     * raised it. A league set to chop from week 1 that drafted in week 6 was saved as week 7, and started its NEXT
+     * season in week 7 too. The raise now remembers the week it replaced (./firstChopWeekFloor.ts). In a later
+     * season `config` above already answers with that configured week; here it is written back to the row, before
+     * this season's own draft floor is applied. Nothing is read unless a note from an earlier season exists, and
+     * the season the floor was raised for never restores: its floor holds until that season ends.
+     */
+    const restored = await restoreConfiguredFirstChopWeek({
+      leagueId: season.leagueId,
+      redraftSeasonId: season.id,
+      season: season.season,
+      settings: endgameLeague?.settings ?? null,
+    })
+    if (restored != null) startWeek = restored
     const afterDraft = await (deps.firstChopWeekAfterDraft ?? firstChopWeekAfterDraft)({ leagueId: season.leagueId, sport: season.sport, season: season.season }).catch(() => null)
     if (afterDraft != null && afterDraft > startWeek) {
+      await raiseFirstChopWeekToDraftFloor({ leagueId: season.leagueId, redraftSeasonId: season.id, season: season.season, from: startWeek, to: afterDraft })
       startWeek = afterDraft
-      await prisma.guillotineLeagueConfig.updateMany({ where: { leagueId: season.leagueId, eliminationStartWeek: { lt: afterDraft } }, data: { eliminationStartWeek: afterDraft } })
     }
   }
   const nextWeek = Math.max(recoveryWeek ?? Math.max(lastChop?.choppedInPeriod ?? 0, finalSeason?.currentScoringPeriod ?? 0) + 1, startWeek)

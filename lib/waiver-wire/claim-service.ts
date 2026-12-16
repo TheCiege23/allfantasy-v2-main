@@ -207,6 +207,13 @@ export async function updateClaim(
   if (leagueLock?.processingLocked) {
     throw new Error("Waiver adds and edits are locked until the commissioner unlocks processing.")
   }
+  // A chopped Guilly team cannot file a claim (createClaim above), and until 2026-12-15 it could still
+  // rewrite one it filed before the chop — a new player, a higher bid. Refused the same way, read the
+  // same way. Cancelling stays open below: a chopped team may always withdraw.
+  const chopped = await isRosterChopped(leagueId, rosterId)
+  if (chopped) {
+    throw new Error("This team has been eliminated and cannot edit waiver claims")
+  }
   const survivorEliminated = await isRosterCurrentlyEliminated(leagueId, rosterId).catch(() => false)
   if (survivorEliminated) {
     throw new Error("This Survivor manager has been eliminated and cannot edit waiver claims")

@@ -37,7 +37,7 @@ function rewardReferredJoin(userId: string): void {
 import { resolveGuillotineSeatSummary } from '@/lib/guillotine/lateStartSeats'
 import { assertPaidJoinAllowed, linkDuesToRoster } from '@/lib/league-finance/joinGate'
 import { claimPlaceholderRoster } from '@/lib/league-import/placeholderClaim'
-import { assignLeagueSeat } from '@/lib/league/leagueSeats'
+import { assignLeagueSeat, choppedSeatRosterIds } from '@/lib/league/leagueSeats'
 import { findExistingLeagueClaim } from '@/lib/identity/linkedAccounts'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
@@ -268,6 +268,7 @@ export async function POST(req: NextRequest) {
           leagueType: true,
           bestBallMode: true,
           guillotineMode: true,
+          survivorMode: true,
           userId: true,
         },
       }),
@@ -397,9 +398,17 @@ export async function POST(req: NextRequest) {
     // the manual picker at /api/leagues/{id}/claim-roster.
     let claimPrompt = false
     if (!claim.claimed) {
+      /*
+       * A chopped team is not a team to pick (2026-12-15). The automatic claim above skips a team a native Guilly
+       * league has chopped, and so must this count: left in, a league whose only unclaimed teams were chopped sent
+       * the manager to a picker with nothing in it. Without them the join falls through to the refusal below, which
+       * says there is no team left to join. Empty, and no extra read, for every league that is not a native Guilly.
+       */
+      const chopped = await choppedSeatRosterIds(tx as Prisma.TransactionClient, result.leagueId, league)
       const unclaimedCount = await tx.roster.count({
         where: {
           leagueId: result.leagueId,
+          ...(chopped.size > 0 ? { id: { notIn: [...chopped] } } : {}),
           platformUserId: { not: userId },
           NOT: {
             platformUserId: {

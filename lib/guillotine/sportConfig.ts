@@ -164,16 +164,21 @@ const BASE: Record<LeagueSport, GuillotineSportProfile> = {
     defaultTeamCount: 13,     // 14 - 1 = 13 teams
     minTeams: GUILLOTINE_MIN_TEAMS,
     maxTeams: GUILLOTINE_MAX_TEAMS,
-    scoringWindowStartDay: 4, // Thursday (some games)
+    // A college week runs Tuesday–Monday (lib/season-week/ncaafWeekOneStart.ts) and its last regular kickoff is
+    // late Saturday ET, so the 48h stat-correction wait below lands the chop on Monday night ET. These labels said
+    // "Sunday 1pm" and "Monday 7am", a day and more before the chop could run. Checked 2026-12-15 against the 2026
+    // schedule. A week that ends later (a Sunday or Monday game) is still covered by the hold anchored on the chop
+    // itself (getChopHoldStart below).
+    scoringWindowStartDay: 2, // Tuesday (midweek games from October)
     scoringWindowEndDay: 6,   // Saturday (main slate)
     dailyGames: false,
     primaryGameDays: [4, 6],  // Thu, Sat
-    chopDay: 0,               // Sunday (day after Saturday games)
-    chopHourUtc: 18,          // Sunday 1pm ET
-    chopLabel: 'Sunday 1:00 PM ET',
-    waiverDay: 1,             // Monday
-    waiverHourUtc: 12,        // Monday 7am ET
-    waiverLabel: 'Monday 7:00 AM ET',
+    chopDay: 2,               // Tuesday (UTC) — the chop lands Monday night ET
+    chopHourUtc: 11,          // by Tuesday 7am ET (EDT, most of the season's clock)
+    chopLabel: 'By Tuesday 7:00 AM ET',
+    waiverDay: 3,             // Wednesday — a full day to bid on the chopped team's players
+    waiverHourUtc: 12,        // Wednesday 7am ET
+    waiverLabel: 'Wednesday 7:00 AM ET',
     correctionWindowHours: 48,
     rosterSize: 14,
     notes: 'NCAAF: 1 game per team per week (mostly Saturdays). Volatile depth charts, FCS opponents, and conference schedule strength create high variance.',

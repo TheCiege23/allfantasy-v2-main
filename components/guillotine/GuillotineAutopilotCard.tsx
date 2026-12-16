@@ -19,7 +19,7 @@ import { GuillotineChopPreview } from './GuillotineChopPreview'
 
 /** Sports whose guillotine waiver claims are held for a blind auction — mirrors BLIND_WAIVER_GUILLOTINE_SPORTS
  *  in lib/guillotine/blindWaiverCutoff.ts (a server module, so it is not imported here). */
-const BLIND_WAIVER_SPORTS = new Set(['NFL', 'NBA', 'MLB', 'NHL'])
+const BLIND_WAIVER_SPORTS = new Set(['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF'])
 
 type SummaryConfig = {
   eliminationStartWeek?: number

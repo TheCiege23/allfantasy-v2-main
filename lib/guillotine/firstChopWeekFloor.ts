@@ -1,0 +1,191 @@
+/**
+ * The FIRST CHOP WEEK the commissioner configured, kept while the draft floor holds it higher (2026-12-15).
+ *
+ * A league that drafts late cannot chop a week it had not drafted for, so before the first chop the weekly driver
+ * (./nativeGuillotineWeek.ts) raises the first chop week to the week after the draft (./draftWeekFloor.ts) and SAVES
+ * it as `GuillotineLeagueConfig.eliminationStartWeek`, so the engine, the settings page and the rules page all say
+ * the same. That row belongs to the league, not to a season, and nothing ever lowered it again: a league set to
+ * start chopping in week 1 that drafted in week 6 started its NEXT season in week 7 as well.
+ *
+ * So the raise now remembers what it replaced, in `League.settings` (no new column):
+ *
+ *   settings.guillotineFirstChopFloor = { week, raisedTo, redraftSeasonId, season }
+ *
+ *   week             the first chop week the commissioner had configured
+ *   raisedTo         what the draft floor saved over it
+ *   redraftSeasonId  the season it was raised for, and `season` that season's year
+ *
+ * Once the league has a LATER season, the configured week is the one in effect again:
+ *
+ *   - every reader gets it at once, because `getGuillotineConfig` (./GuillotineLeagueConfig.ts) answers with
+ *     `firstChopWeekInEffect`. So the pages are right from the day the league is renewed, and the week a
+ *     commissioner sees before the draft is the week the season will start from;
+ *   - the weekly driver then writes it back to the row and drops the note, before that season's first chop and
+ *     before its own draft floor is applied.
+ *
+ * ⚠ ONLY WHILE THE ROW STILL HOLDS `raisedTo`. A first chop week saved since is a decision; it stands, and saving
+ * one drops the note (`forgetFirstChopFloorOnSave`, called by `upsertGuillotineConfig`).
+ *
+ * ⚠ THE SEASON THE FLOOR WAS RAISED FOR IS NEVER TOUCHED: the note only counts for a later season, so the floor
+ * holds for the rest of its own season, after the first chop as before it.
+ */
+import type { Prisma } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+
+export const FIRST_CHOP_FLOOR_KEY = 'guillotineFirstChopFloor'
+
+export type FirstChopFloor = {
+  /** The first chop week the commissioner configured. */
+  week: number
+  /** The week the draft floor saved in its place. */
+  raisedTo: number
+  /** The `RedraftSeason` the floor was raised for. */
+  redraftSeasonId: string
+  /** That season's year. */
+  season: number | null
+}
+
+/** A season, as the note is compared with it: its `RedraftSeason` id and year. */
+export type FloorSeason = { id: string; season: number | null }
+
+const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? { ...(v as Record<string, unknown>) } : {})
+const week = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : null)
+
+/** The stored note; null when absent or malformed (a malformed note is never acted on). Pure. */
+export function readFirstChopFloor(settings: unknown): FirstChopFloor | null {
+  const raw = settings && typeof settings === 'object' && !Array.isArray(settings) ? (settings as Record<string, unknown>)[FIRST_CHOP_FLOOR_KEY] : null
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  const configured = week(r.week)
+  const raisedTo = week(r.raisedTo)
+  if (configured == null || raisedTo == null || raisedTo <= configured) return null
+  if (typeof r.redraftSeasonId !== 'string' || !r.redraftSeasonId) return null
+  return { week: configured, raisedTo, redraftSeasonId: r.redraftSeasonId, season: typeof r.season === 'number' && Number.isInteger(r.season) ? r.season : null }
+}
+
+/**
+ * Was the floor raised for a season BEFORE `season`? Another season row is not enough: it has to be a later year,
+ * so a season row re-made within one year keeps its floor. Pure.
+ */
+export function floorIsFromEarlierSeason(note: FirstChopFloor, season: FloorSeason): boolean {
+  if (note.redraftSeasonId === season.id) return false
+  return note.season == null || season.season == null || season.season > note.season
+}
+
+/** What a raise remembers: the week it replaces, or the configured week an earlier raise already replaced. Pure. */
+export function nextFirstChopFloor(
+  settings: unknown,
+  input: { redraftSeasonId: string; season: number | null; from: number; to: number },
+): FirstChopFloor {
+  const prior = readFirstChopFloor(settings)
+  // The floor moved again (a later draft finished): the configured week is still the first one it replaced.
+  const configured = prior && prior.raisedTo === input.from ? prior.week : input.from
+  return { week: configured, raisedTo: input.to, redraftSeasonId: input.redraftSeasonId, season: input.season }
+}
+
+/**
+ * The first chop week in effect: the saved one, or the configured one once last season's draft floor no longer
+ * applies. Costs nothing for a league with no note; otherwise one read of the league's newest season. Never throws:
+ * when the season cannot be read the saved week stands, as before.
+ */
+export async function firstChopWeekInEffect(leagueId: string, savedWeek: number, settings: unknown): Promise<number> {
+  const note = readFirstChopFloor(settings)
+  if (!note || note.raisedTo !== savedWeek) return savedWeek
+  try {
+    const newest = await prisma.redraftSeason.findFirst({
+      where: { leagueId },
+      orderBy: [{ season: 'desc' }, { createdAt: 'desc' }],
+      select: { id: true, season: true },
+    })
+    return newest && floorIsFromEarlierSeason(note, { id: newest.id, season: newest.season }) ? note.week : savedWeek
+  } catch {
+    return savedWeek
+  }
+}
+
+/**
+ * Raise the saved first chop week to the draft floor and remember what it replaced, together: one transaction under
+ * the league row lock (League.settings is shared by every settings writer). The row is only ever raised, as before
+ * (`eliminationStartWeek < to`); a league with no config row saves nothing and so remembers nothing.
+ */
+export async function raiseFirstChopWeekToDraftFloor(input: {
+  leagueId: string
+  redraftSeasonId: string
+  season: number | null
+  /** The first chop week in hand: the one being replaced. */
+  from: number
+  /** The week after the draft. */
+  to: number
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${input.leagueId} FOR UPDATE`
+    const raised = await tx.guillotineLeagueConfig.updateMany({
+      where: { leagueId: input.leagueId, eliminationStartWeek: { lt: input.to } },
+      data: { eliminationStartWeek: input.to },
+    })
+    if (!((raised?.count ?? 0) > 0)) return
+    const row = await tx.league.findUnique({ where: { id: input.leagueId }, select: { settings: true } })
+    const settings = asRecord(row?.settings)
+    settings[FIRST_CHOP_FLOOR_KEY] = nextFirstChopFloor(settings, input)
+    await tx.league.update({ where: { id: input.leagueId }, data: { settings: settings as Prisma.InputJsonValue } })
+  })
+}
+
+/**
+ * A later season: write the configured first chop week back to the row and drop the note, once. Returns the week
+ * now saved when it changed, or null when nothing was restored. `settings` is the caller's copy, used only to leave
+ * without a query when there is nothing to do; the check is repeated under the lock.
+ *
+ * Only for a season with no chop yet. The caller decides that: the driver calls it in its "before the first chop"
+ * step.
+ */
+export async function restoreConfiguredFirstChopWeek(input: {
+  leagueId: string
+  redraftSeasonId: string
+  season: number | null
+  settings?: unknown
+}): Promise<number | null> {
+  const season: FloorSeason = { id: input.redraftSeasonId, season: input.season }
+  if (input.settings !== undefined) {
+    const note = readFirstChopFloor(input.settings)
+    if (!note || !floorIsFromEarlierSeason(note, season)) return null
+  }
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${input.leagueId} FOR UPDATE`
+    const row = await tx.league.findUnique({ where: { id: input.leagueId }, select: { settings: true } })
+    const note = readFirstChopFloor(row?.settings)
+    if (!note || !floorIsFromEarlierSeason(note, season)) return null
+    // Matched on the value the floor saved, so a week saved since is never overwritten.
+    const restored = await tx.guillotineLeagueConfig.updateMany({
+      where: { leagueId: input.leagueId, eliminationStartWeek: note.raisedTo },
+      data: { eliminationStartWeek: note.week },
+    })
+    const settings = asRecord(row?.settings)
+    delete settings[FIRST_CHOP_FLOOR_KEY]
+    await tx.league.update({ where: { id: input.leagueId }, data: { settings: settings as Prisma.InputJsonValue } })
+    return (restored?.count ?? 0) > 0 ? note.week : null
+  })
+}
+
+/**
+ * A first chop week is being saved on purpose: it becomes the configured week, so the note is dropped. Without this
+ * a commissioner who, in a later season, chose the very week the floor had saved would see the old configured week
+ * come back. `settings` is the caller's copy; with no note in it nothing is read or written.
+ *
+ * ⚠ ONE SAVE IS NOT A CHOICE: the floor's own week, sent again in the season it was raised for. Forms send every
+ * field, and dropping the note there would make the draft floor the configured week for good, which is the fault
+ * this file exists to fix.
+ */
+export async function forgetFirstChopFloorOnSave(leagueId: string, savedWeek: number, settings: unknown): Promise<void> {
+  const note = readFirstChopFloor(settings)
+  if (!note) return
+  if (savedWeek === note.raisedTo && (await firstChopWeekInEffect(leagueId, note.raisedTo, settings)) === note.raisedTo) return
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
+    const row = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+    const current = asRecord(row?.settings)
+    if (!(FIRST_CHOP_FLOOR_KEY in current)) return
+    delete current[FIRST_CHOP_FLOOR_KEY]
+    await tx.league.update({ where: { id: leagueId }, data: { settings: current as Prisma.InputJsonValue } })
+  })
+}

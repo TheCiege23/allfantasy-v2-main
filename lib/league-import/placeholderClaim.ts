@@ -16,7 +16,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { assignLeagueSeat } from '@/lib/league/leagueSeats'
+import { assignLeagueSeat, choppedSeatRosterIds } from '@/lib/league/leagueSeats'
 
 type Tx = Prisma.TransactionClient
 
@@ -108,7 +108,16 @@ export async function claimPlaceholderRoster(args: {
     select: { id: true },
   })
   const realUserIds = new Set(realUsers.map((u) => u.id))
-  const placeholders = allRosters.filter((r) => !realUserIds.has(r.platformUserId))
+  /*
+   * 🛑 A CHOPPED TEAM IS NOT AN OPEN TEAM (2026-12-15). A chop leaves an unclaimed team marked open, and the
+   * lowest-slot pick below handed it to the next code join: a new manager on a team that was already out for the
+   * season. Chopped teams are dropped before ANY match below, so the joiner is offered the next open team that is
+   * still playing, and a removed manager whose old team was chopped is not matched back onto it by name. Empty
+   * for every league that is not a native Guilly league (lib/league/leagueSeats.ts), so nothing else changes.
+   * Read through `tx` and not caught: a failed statement aborts the join's transaction whatever a catch returns.
+   */
+  const chopped = await choppedSeatRosterIds(tx, leagueId)
+  const placeholders = allRosters.filter((r) => !realUserIds.has(r.platformUserId) && !chopped.has(r.id))
   if (placeholders.length === 0) return { claimed: false }
 
   // 1. Direct source_manager_id match — strongest signal.

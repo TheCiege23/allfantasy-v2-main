@@ -1,4 +1,8 @@
 import { NCAAB_ROSTER_SLOTS, NCAAB_SLOT_MAP, resolveNcaabRosterTemplate } from '@/lib/ncaab-roster/NcaabRosterTemplates'
+import { NBA_ROSTER_SLOTS } from '@/lib/nba-roster/NbaRosterTemplates'
+import { NHL_ROSTER_SLOTS } from '@/lib/nhl-roster/NhlRosterTemplates'
+import { MLB_ROSTER_SLOTS } from '@/lib/mlb-roster/MlbRosterTemplates'
+import { NFL_ROSTER_SLOTS, type RosterSlotDef } from '@/lib/nfl-roster/NflRosterTemplates'
 import { SOCCER_ROSTER_SLOTS, resolveSoccerRosterTemplate } from '@/lib/soccer-roster/SoccerRosterTemplates'
 /**
  * Sport-specific configuration for redraft leagues.
@@ -89,10 +93,49 @@ function redraftStarterSlots(sport: 'NFL' | 'NCAAF'): string[] {
  * this config is what lineup validation falls back to when a league stores no layout, so it must be
  * the roster a new league is created and bootstrapped with. `extraFlexPositions` are eligibility
  * aliases for non-flex slots (e.g. MLB `OF` also takes LF/CF/RF).
+ *
+ * 🛑 EVERY SLOT THE ROSTER EDITOR OFFERS MUST BE ANSWERABLE HERE (2026-12-15). Eligibility used to come
+ * only from the DEFAULT layout's flex slots, so a commissioner's own slot (NBA `SUPER_UTIL`, NHL `SKT`,
+ * MLB `DH`…) fell through to "accepts only a player whose position is the slot's own name": nobody.
+ * A re-entry draft left a returning Guilly team starting four of five because its fifth seat was
+ * `SUPER_UTIL`. The editor's slot list is now read first; the default layout and the aliases still win
+ * for any slot they define.
  */
+const DAILY_EDITOR_SLOTS: Record<DailyRedraftSport, readonly RosterSlotDef[]> = {
+  NBA: NBA_ROSTER_SLOTS,
+  NHL: NHL_ROSTER_SLOTS,
+  MLB: MLB_ROSTER_SLOTS,
+}
+
+/** Eligibility for the editor's playable slots that are not answered by their own name alone. */
+function dailyEditorSlotEligibility(sport: DailyRedraftSport): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  for (const slot of DAILY_EDITOR_SLOTS[sport]) {
+    if (slot.category !== 'offense' && slot.category !== 'flex') continue
+    const eligible = slot.eligiblePositions
+    if (eligible.length === 0 || (eligible.length === 1 && eligible[0] === slot.key)) continue
+    // Additive: whatever the seat took before (a player listed under the seat's own name) it still takes.
+    out[slot.key] = eligible.includes(slot.key) ? [...eligible] : [...eligible, slot.key]
+  }
+  return out
+}
+
+/**
+ * Football's two position-pair flexes and its grouped defender seats, from the same editor list. They had
+ * the same gap: `FLEX_WR_RB` took only a player whose position was literally "FLEX_WR_RB", and `DL` took a
+ * listed DL but not a DE or DT. A flex defender takes anyone a grouped seat takes.
+ */
+const FOOTBALL_EDITOR_ELIGIBILITY: Record<string, string[]> = (() => {
+  const wanted = new Set(['FLEX_WR_RB', 'FLEX_WR_TE', 'DL', 'LB', 'DB', 'IDP_FLEX'])
+  const out: Record<string, string[]> = {}
+  for (const slot of NFL_ROSTER_SLOTS) if (wanted.has(slot.key)) out[slot.key] = [...slot.eligiblePositions]
+  out.IDP_FLEX = [...new Set([...(out.IDP_FLEX ?? []), ...(out.DL ?? []), ...(out.LB ?? []), ...(out.DB ?? [])])]
+  return out
+})()
+
 function dailyRosterFields(sport: DailyRedraftSport, extraFlexPositions: Record<string, string[]> = {}) {
   const layout = DAILY_REDRAFT_ROSTER_LAYOUTS[sport]
-  const flexPositions: Record<string, string[]> = { ...extraFlexPositions }
+  const flexPositions: Record<string, string[]> = { ...dailyEditorSlotEligibility(sport), ...extraFlexPositions }
   for (const flex of dailyRedraftFlexDefinitions(layout)) flexPositions[flex.slotName] = flex.allowedPositions
   return {
     starterSlots: dailyRedraftStarterSlotOrder(layout),
@@ -138,6 +181,7 @@ export const REDRAFT_SPORT_CONFIGS: Record<string, RedraftSportConfig> = {
       'Monday Night Football ends each week — stat corrections Tuesday',
     ],
     flexPositions: {
+      ...FOOTBALL_EDITOR_ELIGIBILITY,
       FLX: ['RB', 'WR', 'TE'],
       FLEX: ['RB', 'WR', 'TE'],
       SF: ['QB', 'RB', 'WR', 'TE'],
@@ -174,7 +218,12 @@ export const REDRAFT_SPORT_CONFIGS: Record<string, RedraftSportConfig> = {
   },
   mlb: {
     sport: 'mlb',
-    ...dailyRosterFields('MLB', { OF: ['OF', 'LF', 'CF', 'RF'] }),
+    /*
+     * The pool lists nearly every pitcher as plain `P` (4,979 of them, against a few dozen SP / RP), so an
+     * SP or RP seat that took only its own code could not be filled at all. A pitcher listed only as `P`
+     * fits either seat, as lib/core-app/sportSlotEligibility.ts already answers for the lineup board.
+     */
+    ...dailyRosterFields('MLB', { OF: ['OF', 'LF', 'CF', 'RF'], SP: ['SP', 'P'], RP: ['RP', 'P'] }),
     label: 'MLB',
     lineupFrequency: 'daily',
     defaultScoringFormat: 'points',
@@ -260,6 +309,7 @@ export const REDRAFT_SPORT_CONFIGS: Record<string, RedraftSportConfig> = {
       'Shorter season means faster standings changes',
     ],
     flexPositions: {
+      ...FOOTBALL_EDITOR_ELIGIBILITY,
       FLX: ['RB', 'WR', 'TE'],
       FLEX: ['RB', 'WR', 'TE'],
       SF: ['QB', 'RB', 'WR', 'TE'],

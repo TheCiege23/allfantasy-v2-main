@@ -23,8 +23,9 @@ import { BYE_DAY_KEY, byeDayEnabled, byeDaySettingFor, supportsByeDay } from './
 import { CHOP_LIST_ORDER_KEY, DEFAULT_CHOP_LIST_ORDER, readChopListOrder } from './chopListOrder'
 import { FREE_AGENCY_FROM_WEEK_KEY, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
 import { readGuillotineTrades, syncGuillotineTradeClose, writeGuillotineTradeRules } from './guillotineTrades'
-import { readRedemption, REDEMPTION_KEY } from './redemption'
+import { firstRedemptionWeek, readRedemption, REDEMPTION_KEY } from './redemption'
 import { redemptionLocked } from './reentryDraft'
+import { reentrySeasonRef, resolveGuillySeasonScope, type GuillySeasonScope } from './guillySeasonScope'
 import { CHOP_AUCTION_KEY, readChopAuctionRule } from './chopAuction'
 
 /**
@@ -78,9 +79,19 @@ export type GuillotineRulesView = {
 export { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 
 export async function readGuillotineRules(leagueId: string, userId: string): Promise<GuillotineRulesView | null> {
-  const [config, league] = await Promise.all([
+  return (await loadGuillotineRules(leagueId, userId))?.view ?? null
+}
+
+/**
+ * The page's view, with the league's current Guilly season (./guillySeasonScope.ts) beside it. 2026-12-15: the
+ * re-entry run record and the "week already chopped" check are per season, and the save below needs the same season
+ * this view was read for. The season is not part of the view: nothing on the page shows it.
+ */
+async function loadGuillotineRules(leagueId: string, userId: string): Promise<{ view: GuillotineRulesView; scope: GuillySeasonScope | null } | null> {
+  const [config, league, scope] = await Promise.all([
     getGuillotineConfig(leagueId),
     prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, settings: true, guillotineEndgame: true, status: true, lifecycleState: true } }),
+    resolveGuillySeasonScope(leagueId),
   ])
   if (!config || !league) return null
   const sport = normalizeToSupportedSport(league.sport) as LeagueSport
@@ -93,7 +104,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
     Promise.resolve().then(() => prisma.roster.count({ where: { leagueId } })).then((n) => n ?? 0).catch(() => 0),
   ])
   const settings = (league.settings as Record<string, unknown> | null) ?? {}
-  return {
+  const view: GuillotineRulesView = {
     rules: {
       teamsPerChop: config.teamsPerChop,
       eliminationEndWeek: config.eliminationEndWeek ?? seasonWeeks,
@@ -133,8 +144,10 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
     advanced: readAdvanced(settings),
     teamCount,
     sport,
-    redemptionLocked: redemptionLocked(settings, readRedemption(settings)),
+    // This season's run only: last season's record no longer fixes the rule (./reentryDraft.ts).
+    redemptionLocked: redemptionLocked(settings, readRedemption(settings), reentrySeasonRef(scope)),
   }
+  return { view, scope }
 }
 
 export type SaveRulesResult =
@@ -142,10 +155,12 @@ export type SaveRulesResult =
   | { ok: false; status: 400 | 402 | 404 | 409; error: string; field?: GuillotineRuleField | null; fields?: GuillotineRuleField[] }
 
 export async function saveGuillotineRules(leagueId: string, userId: string, raw: unknown): Promise<SaveRulesResult> {
-  const current = await readGuillotineRules(leagueId, userId)
-  if (!current) return { ok: false, status: 404, error: 'Not a guillotine league' }
+  const loaded = await loadGuillotineRules(leagueId, userId)
+  if (!loaded) return { ok: false, status: 404, error: 'Not a guillotine league' }
+  const current = loaded.view
+  const scope = loaded.scope
 
-  const n = normalizeGuillotineRulesPatch(raw, { startWeek: current.startWeek, seasonWeeks: current.seasonWeeks })
+  const n = normalizeGuillotineRulesPatch(raw, { startWeek: current.startWeek, seasonWeeks: current.seasonWeeks, periodWeeks: current.rules.periodWeeks })
   if (!n.ok) return { ok: false, status: 400, error: n.error.message, field: n.error.field }
   const patch = n.value
 
@@ -206,13 +221,31 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
   // must be one the chop engine has not already scored — that week's draft could never open.
   if (patch.redemption !== undefined && JSON.stringify(patch.redemption) !== JSON.stringify(current.rules.redemption)) {
     const leagueRow = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
-    if (redemptionLocked(leagueRow?.settings, current.rules.redemption)) {
+    // 2026-12-15: both checks are for THIS season. A run recorded last season, and last season's final week, used to
+    // refuse the change for a league that had been renewed and had not chopped anyone yet.
+    if (redemptionLocked(leagueRow?.settings, current.rules.redemption, reentrySeasonRef(scope))) {
       return { ok: false, status: 409, error: 'The re-entry draft has already run for this season, so Redemption is fixed.', field: 'redemption' }
     }
     if (patch.redemption.enabled && patch.redemption.week != null) {
-      const g = await prisma.guillotineSeason.findFirst({ where: { leagueId }, orderBy: { createdAt: 'desc' }, select: { currentScoringPeriod: true } })
-      if (g && patch.redemption.week <= g.currentScoringPeriod) {
+      // `currentScoringPeriod` is the last period the chop engine recorded this season, keyed by its last week, so a
+      // week on or before it is in a period that has already been chopped, whatever the period length.
+      if (scope && patch.redemption.week <= scope.currentScoringPeriod) {
         return { ok: false, status: 400, error: `Week ${patch.redemption.week} has already been chopped. Choose a later week for Redemption.`, field: 'redemption' }
+      }
+    }
+  }
+  // 2026-12-15: a longer chop period moves the first chop later, and a comeback set inside the first period has
+  // nobody to bring back, so its re-entry draft would never open. Refused here when only the period changes; a
+  // redemption week sent in the same save was already checked against the new length (./guillotineRules.ts).
+  if (patch.periodWeeks !== undefined && patch.periodWeeks !== current.rules.periodWeeks && patch.redemption === undefined) {
+    const saved = current.rules.redemption
+    const firstWeek = firstRedemptionWeek(current.startWeek, patch.periodWeeks)
+    if (saved?.enabled && saved.week != null && saved.week < firstWeek) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Redemption is set for week ${saved.week}, before the first chop of a ${patch.periodWeeks}-week period (the end of week ${firstWeek - 1}). Move Redemption to week ${firstWeek} or later, or turn it off.`,
+        field: 'periodWeeks',
       }
     }
   }

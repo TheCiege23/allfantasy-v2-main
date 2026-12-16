@@ -19,7 +19,7 @@ import { calendarFitMessage, guillotineSeasonPreview, type CalendarFitInput } fr
 import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
 import { RULES_PRESETS, applyRulesPreset, type PresetResult, type RulesPresetId } from '@/lib/guillotine/rulesPresets'
 import { NFL_BYE_HEAVY_WEEKS, applyChaosWeek, applyDoubleChopWeeks, isCollegeSport, suggestDoubleChopWeeks, type ChaosWeekMode } from '@/lib/guillotine/doubleChopSuggestions'
-import { DEFAULT_REDEMPTION, REDEMPTION_LOOKBACK_CHOICES, REDEMPTION_RETURNING_CHOICES, REENTRY_PICK_SECONDS_CHOICES, describeRedemption } from '@/lib/guillotine/redemption'
+import { DEFAULT_REDEMPTION, REDEMPTION_LOOKBACK_CHOICES, REDEMPTION_RETURNING_CHOICES, REENTRY_PICK_SECONDS_CHOICES, describeRedemption, firstRedemptionWeek } from '@/lib/guillotine/redemption'
 import { CHOP_AUCTION_DELAY_CHOICES, CHOP_AUCTION_MINUTES_CHOICES, DEFAULT_CHOP_AUCTION, describeChopAuction } from '@/lib/guillotine/chopAuction'
 import {
   MAX_ROSTER_CHANGES,
@@ -357,11 +357,32 @@ export function GuillotineRulesPage({
   const releaseHelp = RELEASE_OPTIONS.find((o) => o.value === rules.rosterReleaseTiming)?.help
   const faabHelp = `${FAAB_ON_CHOP_OPTIONS.find((o) => o.value === rules.faabOnChop)?.help ?? ''}${movesChoppedFaab(rules.faabOnChop) && faabPercent < 100 ? ` ${100 - faabPercent}% of it leaves with the chopped team.` : ''} Only matters if your league uses FAAB bidding.`
   const week = (rules.periodWeeks ?? 1) > 1 ? 'period' : 'week'
-  // Absent from an older server = off. A comeback needs at least one chop before it, so it starts the week after the first.
+  // Absent from an older server = off.
   const redemption = rules.redemption ?? DEFAULT_REDEMPTION
   // Absent from an older server: off, and not sent back unless changed.
   const chopAuction = rules.chopAuction ?? DEFAULT_CHOP_AUCTION
-  const redemptionWeeks = weeks.filter((w) => w > firstWeek)
+  /*
+   * A comeback needs at least one chop before it. 2026-12-15: the first chop lands at the END of the first chop
+   * period, so with multi-week periods the weeks inside that period were offered and could never run (nobody has
+   * been chopped yet, so the re-entry draft never opens). Offered: the week after the first period ends, onwards;
+   * the save refuses the same weeks (lib/guillotine/redemption.ts `firstRedemptionWeek`).
+   */
+  const redemptionWeeksFor = (first: number, period: number) => {
+    const from = firstRedemptionWeek(first, period)
+    return Array.from({ length: Math.max(0, rules.eliminationEndWeek - from + 1) }, (_, i) => from + i)
+  }
+  const redemptionWeeks = redemptionWeeksFor(firstWeek, rules.periodWeeks ?? 1)
+  // A saved week that comes before the first chop: still shown, greyed out, with a line saying what to pick instead.
+  const redemptionWeekTooEarly =
+    redemption.enabled && redemption.week != null && view.redemptionLocked !== true && redemption.week < firstRedemptionWeek(firstWeek, rules.periodWeeks ?? 1)
+  // Moving the first chop week or the period length can leave the chosen week too early: move it to the first week
+  // that works (or turn Redemption off when no week does), so the form never holds a week the save would refuse.
+  const redemptionFor = (first: number, period: number): Partial<GuillotineRules> => {
+    if (!redemption.enabled || redemption.week == null || view.redemptionLocked === true) return {}
+    if (redemption.week >= firstRedemptionWeek(first, period)) return {}
+    const offered = redemptionWeeksFor(first, period)
+    return { redemption: offered.length > 0 ? { ...redemption, week: offered[0]! } : { ...DEFAULT_REDEMPTION } }
+  }
 
   return (
     <div className="space-y-6" data-testid="guillotine-rules">
@@ -444,7 +465,10 @@ export function GuillotineRulesPage({
               disabled={view.endgameLocked}
               onChange={(e) => {
                 touch()
-                setFirstWeek(Number(e.target.value))
+                const next = Number(e.target.value)
+                setFirstWeek(next)
+                const moved = redemptionFor(next, rules.periodWeeks ?? 1)
+                if (moved.redemption) update(moved)
               }}
               data-testid="lsh-first-chop-input"
             >
@@ -521,7 +545,8 @@ export function GuillotineRulesPage({
               disabled={view.endgameLocked}
               onChange={(e) => {
                 const n = Number(e.target.value)
-                update({ periodWeeks: n === 2 || n === 3 || n === 4 ? n : 1 })
+                const period = n === 2 || n === 3 || n === 4 ? n : 1
+                update({ periodWeeks: period, ...redemptionFor(firstWeek, period) })
               }}
               data-testid="guillotine-rules-period-weeks"
             >
@@ -908,7 +933,8 @@ export function GuillotineRulesPage({
                 data-testid="guillotine-rules-redemption-week"
               >
                 {[...new Set([...redemptionWeeks, ...(redemption.week != null ? [redemption.week] : [])])].sort((a, b) => a - b).map((w) => (
-                  <option key={w} value={w}>Week {w}</option>
+                  // Only weeks that can run are offered. The saved week stays visible when it is fixed or too early.
+                  <option key={w} value={w} disabled={!redemptionWeeks.includes(w)}>Week {w}</option>
                 ))}
               </select>
             </label>
@@ -952,6 +978,13 @@ export function GuillotineRulesPage({
               </select>
             </label>
           </div>
+        ) : null}
+        {redemptionWeekTooEarly ? (
+          <p role="alert" className="text-[12px] text-red-300" data-testid="guillotine-rules-redemption-too-early">
+            {redemptionWeeks.length > 0
+              ? `Week ${redemption.week} comes before the first chop, so nobody could come back. Pick week ${redemptionWeeks[0]} or later.`
+              : 'No week comes after the first chop, so nobody could come back. Turn Redemption off, or move the first chop week earlier.'}
+          </p>
         ) : null}
 
         {/*
