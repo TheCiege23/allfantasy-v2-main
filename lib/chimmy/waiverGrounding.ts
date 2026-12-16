@@ -4,18 +4,8 @@ import { prisma } from '@/lib/prisma'
 import { importedWaiverSettings } from '@/lib/core-app/waiverRowMeta'
 
 /**
- * WAIVER RULES — and an explicit refusal about waiver ACTIVITY.
- *
- * ⚠ THE RULES EXIST; THE CLAIMS DO NOT. Measured 2026-08-25:
- * `league_waiver_settings` covers 92 leagues, so "when do waivers run?", "is it
- * FAAB or rolling priority?" and "what is my budget?" all have real answers.
- * But `waiver_claims` holds 0 rows, `waiver_transactions` 0, and
- * `redraft_waiver_claims` 1 — nobody's claims are visible to us.
- *
- * Those two facts have to travel together. A block that describes the rules
- * without saying the claims are invisible invites "you were outbid on him" —
- * fluent, specific, and entirely invented. So the refusal is part of the block,
- * not an omission from it.
+ * Only the manager's live waiver decision can verify pending claims.
+ * The settings block alone has no claim history or outcomes.
  */
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -135,7 +125,7 @@ export async function buildWaiverContext(leagueId: string, userId: string): Prom
    * rules will happily narrate claims it cannot see.
    */
   lines.push(
-    'NO WAIVER ACTIVITY IS AVAILABLE. We hold zero waiver claims and zero waiver transactions for any league. Do NOT say who claimed, dropped or was outbid on anyone, do NOT report what a player went for, and do NOT imply a claim succeeded or failed. Answer rules questions only, and say the claim history is not something you can see.',
+    'NO WAIVER ACTIVITY IS AVAILABLE from the rules alone. Prefer the current waiver decision for balance, priority, pending totals and the exact move. A pending claim is not a result. Do NOT say who claimed, dropped or was outbid on anyone, do NOT report what a player went for, and do NOT imply a claim succeeded or failed. Without a current decision, answer rules questions only. Never submit or imply submission.',
   )
 
   return lines.join('\n')
