@@ -127,7 +127,10 @@ async function runLegacyAutomationBridge() {
    * games are in progress, so it does not mark the run partial; the reason is what makes a stall
    * findable.
    */
-  const zombieWeeksWaiting: Array<{ leagueId: string; week: number } & Exclude<ZombieWeekReadiness, { ready: true }>> = []
+  const zombieWeeksWaiting: Array<{ leagueId: string; week: number } & (
+    | Exclude<ZombieWeekReadiness, { ready: true }>
+    | { ready: false; reason: string; stage: 'resolution' }
+  )> = []
   let zombieSeasonsClosed = 0
   let zombieWeeksResolved = 0
 
@@ -157,10 +160,19 @@ async function runLegacyAutomationBridge() {
       const cfg = await getZombieLeagueConfig(leagueId)
       const replayOnStatCorrection = Boolean(cfg?.statCorrectionReversal)
 
-      await runWeeklyResolution(id, week, {
+      const outcome = await runWeeklyResolution(id, week, {
         force: replayOnStatCorrection,
         reason: replayOnStatCorrection ? 'stat_correction' : undefined,
       })
+      // Readiness can change inside the resolver. A fulfilled promise may
+      // also be a commissioner hold or a role choice, not a settled week.
+      if (outcome.skipped || outcome.resolution?.status !== 'complete' || !outcome.resolution.resolvedAt) {
+        zombieWeeksWaiting.push({
+          leagueId, week, ready: false, stage: 'resolution',
+          reason: outcome.reason ?? 'missing_completion_receipt',
+        })
+        return
+      }
       zombieWeeksResolved++
     }),
   )
@@ -883,6 +895,7 @@ export async function GET(request: Request) {
         zombieResolutionAttempts: r.zombieResolutionAttempts,
         zombieResolutionFailed: r.zombieResolutionFailed,
         zombieResolutionErrors: r.zombieResolutionErrors.slice(0, 10),
+        zombieWeeksResolved: r.zombieWeeksResolved,
         zombieWeeksWaiting: r.zombieWeeksWaiting.length,
         zombieWeeksWaitingSample: r.zombieWeeksWaiting.slice(0, 10),
         zombieSeasonsClosed: r.zombieSeasonsClosed,
