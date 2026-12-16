@@ -1,5 +1,8 @@
 'use client'
 
+import { TournamentTools } from './TournamentTools'
+import { TournamentPickStrip } from './TournamentPickStrip'
+
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import CommsDock from '@/components/core-app/comms/CommsDock'
 import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
@@ -966,7 +969,7 @@ export function DraftRoomPageClient({
       const seenKey = roundOneAnnouncementKey(p)
       if (roundOneSeenPickIdsRef.current.has(seenKey)) continue
       roundOneSeenPickIdsRef.current.add(seenKey)
-      if (!rsRoom || !visualsOn || p.round !== 1) continue
+      if (!rsRoom || !visualsOn || p.round !== 1 || p.pickEditorEmpty || p.source === 'keeper' || !p.playerName?.trim()) continue
 
       const assets = resolvePickAnnouncementAssets(p, players)
       setRoundOneAnnouncementQueue((prev) =>
@@ -5174,6 +5177,34 @@ export function DraftRoomPageClient({
     <DraftRoomShell
       layout="premium"
       leagueAccent={leagueAccent}
+      roomTools={expand => (
+        <TournamentTools sport={String(effectiveDraftSport)} queued={queueFiltered.length}
+          commissioner={isCommissioner ? {
+            name: leagueName,
+            format: session.draftType,
+            status: session.status,
+            busy: Boolean(commissionerLoading),
+            changeClock: !isMirroredFromSleeper && draftUISettings?.commissionerPauseControlsEnabled !== false
+              ? action => { void handleCommissionerAction(action) } : undefined,
+            announce: handleBroadcastOpen,
+            preferences: () => setDraftRoomSettingsOpen(true),
+            advanced: () => setShowCommissionerModal(true),
+          } : undefined}
+          unread={chatMessagesWithAi.filter(message=>message.unread).length}
+          open={tool=>{
+            const surface = currentChimmySurface()
+            if (surface !== 'mobile_tray') expand()
+            if (tool === 'chimmy') openChimmy()
+            else if (surface === 'right_dock') setRightDockOpenRequest(prev=>({tab:tool,key:(prev?.key ?? 0)+1}))
+            else if (surface === 'bottom_dock') setCenterDockTab(tool)
+            else setMobileTab(tool)
+          }}/>
+      )}
+      pickStrip={session.status === 'in_progress' && session.draftType !== 'auction' && (
+        <TournamentPickStrip picks={boardPicks} turn={currentPick ?? null}
+          mine={Boolean(isCurrentUserOnClock) && !isMirroredFromSleeper} inspect={setBoardCardOverall}
+          animate={draftUISettings?.roundOnePickAnnouncementEnabled !== false && !roundOneAnnouncementQueue.length}/>
+      )}
       playerSpacePriority={session.draftType !== 'auction'}
       focusDraftActions={focusedDynastyRoom}
       surfaceVariant={presentationVariant === 'redraft_snake' ? 'redraft_snake' : isDynasty ? 'dynasty' : 'default'}

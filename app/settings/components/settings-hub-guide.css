@@ -36,8 +36,10 @@
 .nocturne-settings .ns-hubg-avatar .ns-avatar-emoji { font-size: 15px; }
 .nocturne-settings .ns-hubg-title {
   margin: 0;
-  font: 900 28px/1.15 var(--ns-sans);
-  letter-spacing: -0.03em;
+  font: 400 28px/1.15 var(--af-display-face, Anton, Impact, sans-serif);
+  letter-spacing: 0;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
   color: var(--ns-text);
 }
 .nocturne-settings .ns-hubg-intro {

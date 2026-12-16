@@ -19,6 +19,8 @@ import {
   resolveBracketPlacements,
 } from './bracketPlacements'
 import { shouldSkipImportedSeason } from '../seasonCompletion'
+import { hasWeeklyArchive, persistWeeklyArchive, sleeperScore } from './SleeperWeeklyArchive'
+import { withSleeperHistoricalRequestLimit } from './SleeperFetchConcurrency'
 import { mergeSeasonMetadata } from './seasonMetadata'
 import {
   canonicalIdsForSeason,
@@ -64,6 +66,8 @@ export interface SleeperHistoricalMatchupSyncSummary {
   seasonsSkippedNoRosters?: number
   matchupFactsPersisted?: number
   playoffSeasonsWithBracket?: number
+  weeklyRows?: number
+  weeklyRosters?: number
   weeksWithMatchups?: number
   error?: string
 }
@@ -196,8 +200,8 @@ function buildSeasonMatchupFacts(args: {
         (left, right) => safeNumber(left.roster_id) - safeNumber(right.roster_id)
       )
 
-      const scoreA = typeof teamOne.points === 'number' ? teamOne.points : 0
-      const scoreB = typeof teamTwo.points === 'number' ? teamTwo.points : 0
+      const scoreA = sleeperScore(teamOne)
+      const scoreB = sleeperScore(teamTwo)
       /* A roster missing from the map has no known owner: a key of its own, never the bare slot number. */
       const canonical = (rosterId: number | string) =>
         args.canonicalIdByHistoricalRosterId.get(String(rosterId)) ?? formerSleeperSlotKey(args.season, String(rosterId))
@@ -349,13 +353,16 @@ function buildMatchupMetadata(args: {
 }
 
 async function fetchWeekMatchups(
-  externalLeagueId: string
+  externalLeagueId: string,
+  strict: boolean,
 ): Promise<Array<{ week: number; matchups: SleeperMatchup[] }>> {
   const weekNumbers = Array.from({ length: MAX_SLEEPER_MATCHUP_WEEKS }, (_, index) => index + 1)
   const matchupLists = await Promise.all(
     weekNumbers.map(async (week) => ({
       week,
-      matchups: await getLeagueMatchups(externalLeagueId, week),
+      matchups: await withSleeperHistoricalRequestLimit(() => strict
+        ? getLeagueMatchups(externalLeagueId, week, { strict: true })
+        : getLeagueMatchups(externalLeagueId, week)),
     }))
   )
 
@@ -365,6 +372,8 @@ async function fetchWeekMatchups(
 export async function syncSleeperHistoricalMatchupsAfterImport(args: {
   leagueId: string
   maxPreviousSeasons?: number
+  archiveWeekly?: boolean
+  force?: boolean
 }): Promise<SleeperHistoricalMatchupSyncSummary> {
   const league = await prisma.league.findUnique({
     where: { id: args.leagueId },
@@ -450,8 +459,12 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
     let matchupFactsPersisted = 0
     let playoffSeasonsWithBracket = 0
     let weeksWithMatchups = 0
+    let weeklyRows = 0
+    let weeklyRosters = 0
+    const gaps: string[] = []
 
     for (const seasonState of historyChain) {
+      const archive = args.archiveWeekly === true && seasonState.league.sport?.toLowerCase() === 'nfl'
       /*
        * Completion gate — 1b, and the OPPOSITE failure from its two siblings.
        *
@@ -482,7 +495,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
           },
         })
       let storedSeason: Awaited<ReturnType<typeof storedSeasonRead>> | undefined
-      if (shouldSkipImportedSeason({ force: undefined, league: seasonState.league })) {
+      if (shouldSkipImportedSeason({ force: args.force, league: seasonState.league })) {
         const [alreadyPersisted, stored] = await Promise.all([
           prisma.matchupFact.findFirst({
             where: { leagueId: league.id, season: seasonState.season },
@@ -491,7 +504,8 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
           storedSeasonRead(),
         ])
         storedSeason = stored
-        if (alreadyPersisted && isStoredSeasonSettled(stored?.metadata)) {
+        if (alreadyPersisted && isStoredSeasonSettled(stored?.metadata) &&
+            (!archive || hasWeeklyArchive(stored?.metadata, seasonState.externalLeagueId))) {
           /*
            * Settled — but the team mapping depends on who is in the league TODAY, so it is re-derived
            * on every run and compared with what the season was stored under. A season that carries its
@@ -541,16 +555,22 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
         getLeagueRosters(seasonState.externalLeagueId),
         getPlayoffBracket(seasonState.externalLeagueId),
         getLosersBracket(seasonState.externalLeagueId),
-        fetchWeekMatchups(seasonState.externalLeagueId),
+        fetchWeekMatchups(seasonState.externalLeagueId, archive).catch(error => {
+          if (!archive) throw error
+          gaps.push(seasonState.season + ': ' + getErrorMessage(error))
+          return null
+        }),
         storedSeason !== undefined ? Promise.resolve(storedSeason) : storedSeasonRead(),
       ])
 
+      if (!weekMatchups) continue
       /*
        * ⚠ NO ROSTERS, NO WRITE. `getLeagueRosters` answers `[]` for a failed request, and without that
        * season's owners every game would be stored unattributed — then deleted-and-replaced over a
        * row that was right. Leave the season as it is; the next run tries again.
        */
-      if (rosters.length === 0 && weekMatchups.some((week) => week.matchups.length > 0)) {
+      if ((archive && rosters.length < seasonState.league.total_rosters) ||
+          (rosters.length === 0 && weekMatchups.some((week) => week.matchups.length > 0))) {
         seasonsSkippedNoRosters += 1
         continue
       }
@@ -561,6 +581,19 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
         isCurrentSeason: seasonState.externalLeagueId === league.platformLeagueId,
       })
 
+      let metadata: unknown = existingSeason?.metadata
+      if (archive) {
+        const stamp = await persistWeeklyArchive(league.id, seasonState.league, weekMatchups, sport)
+        weeklyRows += stamp.games
+        weeklyRosters += stamp.snapshots
+        if (stamp.issues.length) {
+          gaps.push(seasonState.season + ': ' + stamp.issues[0])
+          // Preserve previously imported matchups and the bracket until the feed is complete.
+          continue
+        }
+        metadata = mergeSeasonMetadata(metadata, { sleeperWeeksV1: stamp })
+      }
+
       const matchupRows = buildSeasonMatchupFacts({
         leagueId: league.id,
         sport,
@@ -570,7 +603,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
       })
 
       const mergedMetadata = mergeSeasonMetadata(
-        existingSeason?.metadata,
+        metadata,
         buildMatchupMetadata({
           league: seasonState.league,
           rosters,
@@ -628,6 +661,9 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
       matchupFactsPersisted,
       playoffSeasonsWithBracket,
       weeksWithMatchups,
+      weeklyRows,
+      weeklyRosters,
+      ...(gaps.length ? { error: gaps.join('; ') } : {}),
     }
   } catch (error) {
     return {

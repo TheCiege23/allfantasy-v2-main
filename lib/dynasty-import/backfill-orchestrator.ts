@@ -5,6 +5,8 @@
 import { prisma } from "@/lib/prisma";
 import {
   discoverSleeperSeasons,
+  normalizeSleeperTrades,
+  type SleeperTradeArchive,
   fetchSleeperStandings,
   fetchSleeperTradesForSeason,
   fetchSleeperRosterToOwner,
@@ -28,6 +30,9 @@ interface DynastyBackfillInput {
   maxSeasons?: number;
   /** Skip seasons that already have SeasonResult rows */
   skipExistingSeasons?: boolean;
+  /** The transaction sync already walked the linked seasons. Reuse its feeds and IDs. */
+  archive?: SleeperTradeArchive;
+  canSealArchive?: boolean;
 }
 
 interface DynastyBackfillResult {
@@ -138,7 +143,14 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
    */
   let discovered: HistoricalSeasonRef[] = [];
   try {
-    discovered = await discoverSleeperSeasons(platformLeagueId, league.userId);
+    if (input.archive) {
+      if (!input.archive.has(platformLeagueId)) throw new Error("No verified Sleeper season chain");
+      discovered = Array.from(input.archive, ([id, source]) => ({
+        platformLeagueId: id, season: source.season, provider: "sleeper" as const, status: source.status,
+      }));
+    } else {
+      discovered = await discoverSleeperSeasons(platformLeagueId, league.userId);
+    }
   } catch (e: any) {
     await prisma.dynastyBackfillStatus.update({
       where: { uniq_dynasty_backfill_status_league_provider: { leagueId, provider: "sleeper" } },
@@ -182,7 +194,9 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
        * rarely anyone re-runs a backfill by hand; on a timer it would freeze the live season of
        * every league the rotation touches.
        */
-      if (skipExistingSeasons && isSeasonComplete({ status: ref.status })) {
+      const feed = input.archive?.get(ref.platformLeagueId);
+      if (feed && !feed.settled && !feed.feeds) throw new Error("Incomplete transaction feed");
+      if (skipExistingSeasons && (!feed || feed.settled) && isSeasonComplete({ status: ref.status })) {
         const existing = await prisma.seasonResult.findFirst({
           where: { leagueId, season: String(ref.season) },
         });
@@ -198,12 +212,30 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
         fetchSleeperStandings(ref.platformLeagueId),
         fetchSleeperRosterToOwner(ref.platformLeagueId),
       ]);
+      if (feed && !standingsRes.rows.length) throw new Error("Missing season rosters");
       await persistStandings(leagueId, ref.season, standingsRes.rows);
       await persistDynastySeason(leagueId, ref.season, ref.platformLeagueId, ref.provider);
 
-      const trades = await fetchSleeperTradesForSeason(ref.platformLeagueId, ref.season);
+      const trades = feed?.feeds
+        ? normalizeSleeperTrades(ref.season, feed.feeds)
+        : await fetchSleeperTradesForSeason(ref.platformLeagueId, ref.season);
       const count = await persistTradesForSeason(ref.platformLeagueId, ref.season, trades, rosterToOwner);
       tradesPersisted += count;
+      if (feed && trades.some(t => !t.rosterIds.length || t.rosterIds.some(id => !rosterToOwner.has(id)))) throw new Error("Missing trade participants");
+      if (input.canSealArchive && feed?.feeds?.length === 18) {
+        // Only seal after both fact and manager-ledger persistence. Preserve matchup and season metadata.
+        const stored = await prisma.leagueDynastySeason.findUnique({
+          where: { uniq_league_dynasty_season_league_season: { leagueId, season: ref.season } },
+          select: { metadata: true },
+        });
+        const meta = stored?.metadata;
+        await persistDynastySeason(leagueId, ref.season, ref.platformLeagueId, ref.provider, {
+          ...(meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}),
+          sleeperTradeScanV1: ref.platformLeagueId,
+          sleeperTradesV1: isSeasonComplete({ status: ref.status }) ? ref.platformLeagueId : null,
+          completedTrades: trades.length,
+        });
+      }
       observability.seasonsImported.push(ref.season);
       seasonsImported++;
     } catch (e: any) {

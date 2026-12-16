@@ -10,7 +10,7 @@
 .svh-hero-veil{position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(7,8,13,.25) 0%,rgba(7,8,13,.1) 40%,var(--svh-page) 100%),linear-gradient(90deg,rgba(7,8,13,.72) 0%,rgba(7,8,13,.25) 45%,transparent 70%)}
 .svh-hero-in{display:flex;flex-wrap:wrap;align-items:flex-end;gap:24px;padding:22px 28px 88px;min-height:420px}
 .svh-hero-copy{flex:1 1 460px;align-self:stretch;display:flex;flex-direction:column;gap:10px;min-width:0;color:#fff;text-shadow:0 2px 18px rgba(0,0,0,.45)}
-.svh-kicker{font:700 12px/1.2 'Cinzel',Georgia,serif;letter-spacing:.2em;text-transform:uppercase;color:#f1d58a;margin-top:auto}
+.svh-kicker{font:700 12px/1.2 Archivo, system-ui, sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#f1d58a;margin-top:auto}
 .svh-body{position:relative;margin-top:-64px;padding:0 28px 28px}
 .svh-chips{display:flex;flex-wrap:wrap;gap:8px}
 .svh-chips span{padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.14);background:rgba(7,8,13,.45);font-size:12px;color:#d6d9e6}
@@ -30,7 +30,7 @@
 .svh-rail{flex:0 1 380px;display:flex;flex-direction:column;gap:16px;min-width:0}
 .svh-card,.svh-card2{border-radius:12px;border:1px solid var(--svh-line);background:var(--svh-card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .svh-card2{background:var(--svh-card-strong);border-color:rgba(242,201,76,.35)}
-.svh-idol-name{font:700 17px/1.2 'Cinzel',Georgia,serif;letter-spacing:.02em}
+.svh-idol-name{font:400 17px/1.2 Anton, Impact, Archivo, sans-serif;letter-spacing:.02em}
 .svh-pad{padding:16px 18px;display:flex;flex-direction:column;gap:10px}
 .svh-row{display:flex;align-items:center;gap:12px;min-width:0}
 .svh-grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -44,7 +44,7 @@
 .svh-num{font-family:var(--font-jetbrains-mono,'JetBrains Mono',monospace);font-variant-numeric:tabular-nums}
 .svh-link{background:none;border:0;padding:0;color:#d9b45a!important;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:6px;min-height:32px}
 .svh-race-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 18px}
-.svh-tribe-name,.svh-tribe-title{font-family:'Cinzel',Georgia,serif;font-weight:700;letter-spacing:.06em}
+.svh-tribe-name,.svh-tribe-title{font-family:Anton, Impact, Archivo, sans-serif;font-weight:700;letter-spacing:.06em}
 .svh-race-legend .svh-num{color:var(--text,#e8eaf2);font-size:15px}
 .svh-race{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#151926}
 .svh-race span{flex-basis:0;transition:flex-grow .6s ease}

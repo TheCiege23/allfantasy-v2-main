@@ -15,14 +15,14 @@ import type { AwardTier, CareerAward } from '@/lib/core-app/careerAwards'
 export const AWARD_CARD_SIZE = { width: 1080, height: 1080 } as const
 
 const C = {
-  bg: '#0b1020',
-  bgTo: '#060914',
-  panel: '#11162c',
+  bg: '#0c3953',
+  bgTo: '#06111e',
+  panel: '#0a1d30',
   line: 'rgba(255,255,255,0.12)',
-  text: '#eef0fa',
-  muted: '#a3a9cc',
-  faint: '#7d84a8',
-  accent: '#22d3ee',
+  text: '#f4f9fc',
+  muted: '#adc2d8',
+  faint: '#98b0ca',
+  accent: '#65e4fa',
 } as const
 
 const TIER: Record<AwardTier, { color: string; label: string }> = {
@@ -58,7 +58,7 @@ export function AwardShareCard({ data }: { data: AwardCardData }) {
         padding: 72,
         background: `linear-gradient(160deg, ${C.bg}, ${C.bgTo})`,
         color: C.text,
-        fontFamily: 'sans-serif',
+        fontFamily: 'Archivo, sans-serif',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -89,7 +89,7 @@ export function AwardShareCard({ data }: { data: AwardCardData }) {
         <div style={{ display: 'flex', marginTop: 44, fontSize: 30, letterSpacing: 8, color: tier.color, fontWeight: 800 }}>
           {`${tier.label} · ${data.award.earnedSeason}`}
         </div>
-        <div style={{ display: 'flex', marginTop: 18, fontSize: 84, fontWeight: 900, letterSpacing: -2, textAlign: 'center' }}>
+        <div style={{ display: 'flex', marginTop: 18, fontSize: 84, fontFamily: 'Anton', fontWeight: 400, letterSpacing: 0, textAlign: 'center' }}>
           {data.award.name}
         </div>
         <div style={{ display: 'flex', marginTop: 20, fontSize: 36, color: C.muted, textAlign: 'center', maxWidth: 860 }}>
@@ -136,13 +136,13 @@ export function AwardCabinetCard({ data }: { data: AwardCabinetData }) {
         padding: 64,
         background: `linear-gradient(160deg, ${C.bg}, ${C.bgTo})`,
         color: C.text,
-        fontFamily: 'sans-serif',
+        fontFamily: 'Archivo, sans-serif',
       }}
     >
       <div style={{ display: 'flex', fontSize: 24, letterSpacing: 6, color: C.accent, fontWeight: 800 }}>
         ALLFANTASY TROPHY CABINET
       </div>
-      <div style={{ display: 'flex', marginTop: 14, fontSize: 72, fontWeight: 900, letterSpacing: -2 }}>{`@${data.handle}`}</div>
+      <div style={{ display: 'flex', marginTop: 14, fontSize: 72, fontFamily: 'Anton', fontWeight: 400, letterSpacing: 0 }}>{`@${data.handle}`}</div>
       <div style={{ display: 'flex', marginTop: 26, gap: 18 }}>
         {[
           { l: 'TITLES', v: String(data.titles) },
@@ -162,7 +162,7 @@ export function AwardCabinetCard({ data }: { data: AwardCabinetData }) {
               border: `1px solid ${C.line}`,
             }}
           >
-            <div style={{ display: 'flex', fontSize: 40, fontWeight: 900 }}>{k.v}</div>
+            <div style={{ display: 'flex', fontSize: 40, fontFamily: 'JetBrains Mono', fontWeight: 700 }}>{k.v}</div>
             <div style={{ display: 'flex', marginTop: 6, fontSize: 18, letterSpacing: 3, color: C.faint, fontWeight: 700 }}>{k.l}</div>
           </div>
         ))}

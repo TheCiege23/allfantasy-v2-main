@@ -2,6 +2,7 @@ import 'server-only'
 
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { sleeperFactKeys } from '@/lib/league-import/sleeper/sleeperFactKeys'
 import { jitterSleep, runWithConcurrency, sleep } from '@/lib/async-utils'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { shouldSkipImportedSeason } from '@/lib/league-import/seasonCompletion'
@@ -519,6 +520,10 @@ export async function ingestSleeperTradeFacts(input?: {
         (week) => getWeek(link.leagueId, week),
       )
       if (weeks.some((w) => w != null)) anyFeed = true
+      const factKey = await sleeperFactKeys(league.id, weeks.flatMap(week => (week ?? []).flatMap(tx =>
+        tx.type === 'trade' && tx.status === 'complete' && Array.isArray(tx.roster_ids)
+          ? tx.roster_ids.map(id => tx.transaction_id + ':' + id) : [],
+      )))
 
       for (let i = 0; i < weeks.length; i += 1) {
       /*
@@ -550,8 +555,8 @@ export async function ingestSleeperTradeFacts(input?: {
           }
           try {
             await prisma.transactionFact.upsert({
-              where: { transactionId: `${transactionId}:${managerId}` },
-              create: { transactionId: `${transactionId}:${managerId}`, ...row },
+              where: { transactionId: factKey(`${transactionId}:${managerId}`) },
+              create: { transactionId: factKey(`${transactionId}:${managerId}`), ...row },
               update: row,
             })
             result.factsWritten += 1

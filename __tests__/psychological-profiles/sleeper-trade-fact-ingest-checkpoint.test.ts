@@ -26,7 +26,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findMany: h.leagueFindMany },
-    transactionFact: { findFirst: h.factFindFirst, upsert: h.factUpsert },
+    transactionFact: { findMany: vi.fn(async () => []), findFirst: h.factFindFirst, upsert: h.factUpsert },
     $queryRaw: h.queryRaw,
   },
 }))

@@ -57,8 +57,8 @@
 .nl-workspace[data-format=zombie] .nl-tab-content,
 .nl-league-heading[data-format=zombie] {
   color-scheme: dark;
-  --surface: #0d1020; --surface2: #0a0c1a; --line: rgba(255,255,255,.07); --line2: rgba(255,255,255,.13);
-  --text: #eef0fa; --text2: #c3c9e6; --muted: #989fc2; --faint: #7d84a8;
+  --surface: #0a1d30; --surface2: #081829; --line: rgba(255,255,255,.07); --line2: rgba(255,255,255,.13);
+  --text: #f4f9fc; --text2: #c3c9e6; --muted: #adc2d8; --faint: #98b0ca;
   --accent: #22d3ee; --accent-ink: #04050c; --accent-soft: rgba(34,211,238,.12); --accent-line: rgba(34,211,238,.28);
   --good: #34d399; --warn: #fbbf24; --bad: #fb5b78;
   --good-soft: rgba(52,211,153,.12); --warn-soft: rgba(251,191,36,.12); --bad-soft: rgba(251,91,120,.12);

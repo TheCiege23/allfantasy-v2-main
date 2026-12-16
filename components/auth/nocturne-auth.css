@@ -64,7 +64,7 @@
   --radius-lg: 14px;
 
   /* Match the app's existing Inter-first stack. */
-  --font-nocturne: 'Inter', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  --font-nocturne: Archivo, system-ui, sans-serif;
 
   background: var(--color-bg);
   color: var(--color-text);

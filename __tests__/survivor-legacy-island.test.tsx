@@ -73,7 +73,7 @@ describe('legacy Survivor island look', () => {
     expect(shell).toContain('sv-island')
     const css = readFileSync(resolve(process.cwd(), 'app/survivor/survivor-island.css'), 'utf8')
     expect(css).toMatch(/prefers-reduced-motion: reduce/)
-    expect(css).toContain('Cinzel')
+    expect(css).toContain('Anton')
     // Every rule is scoped under the shell root, so nothing leaks into the rest of the app. The light-mode
     // rules lead with the mode attribute and are still under the root.
     const selectors = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/^\s*[^@{}\s][^{}]*\{/gm) ?? []

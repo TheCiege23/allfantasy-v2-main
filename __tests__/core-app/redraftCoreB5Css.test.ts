@@ -105,8 +105,8 @@ describe('af-core-redraft-waivers-finder.css', () => {
     expect(read(p)).toContain("import '@/components/core-app/af-core-redraft-waivers-finder.css'")
   })
 
-  it('leaves broadcast-deck.css (shared with every league) alone', () => {
-    expect(read('components/decide/broadcast-deck.css')).toMatch(/--bdx-grad: linear-gradient\(90deg, #ff3d81, #ff8a3d\);/)
+  it('keeps the shared landing gradient outside redraft', () => {
+    expect(read('components/decide/broadcast-deck.css')).toMatch(/--bdx-grad: linear-gradient\(90deg, #65e4fa, #39bedc\);/)
   })
 })
 

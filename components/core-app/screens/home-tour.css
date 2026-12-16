@@ -34,7 +34,7 @@
 .af-field .af-lp-brand{gap:9px;text-decoration:none;color:#f4f9fc}
 .af-field .af-lp-wordmark{font-family:Archivo,system-ui,sans-serif;font-size:20px;font-weight:900;letter-spacing:-.02em}
 .af-field .af-lp-hero{position:relative;isolation:isolate;background:none;border:0;min-height:min(73svh,820px);padding-block:clamp(66px,8vw,142px)}
-.af-field .af-lp-hero:before{content:"";position:absolute;inset:0 -6vw 0 19%;background:var(--field-lines) right bottom/cover no-repeat;pointer-events:none;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 45%)}
+.af-field .af-lp-hero:before{content:"";position:absolute;inset:0 -6vw 0 19%;background:var(--af-field-art) right bottom/cover no-repeat;pointer-events:none;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 45%)}
 .af-field .af-lp-hero:after{content:"";position:absolute;inset:auto 0 0;height:1px;background:linear-gradient(90deg,transparent,#6fadc954,transparent)}
 .af-field .af-lp-h1{font-size:clamp(60px,7.25vw,112px);font-weight:830;letter-spacing:-.049em;line-height:.96;margin:26px 0;text-wrap:balance}
 .af-field .af-lp-h1 em{font-weight:790;color:var(--ice);display:block;letter-spacing:-.06em}

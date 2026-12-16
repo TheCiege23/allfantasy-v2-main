@@ -134,6 +134,15 @@ describe('Sleeper trades shown in the app', () => {
     // A side with no FAAB (or an old payload without the field) lists only its picks, as before.
     expect(toTradeRecord(trade(), null, null).players[1].picks?.some((p) => p.includes('FAAB'))).toBe(false)
   })
+  it('keeps older seasons beyond the 60-trade grade window and deduplicates the ledger', async () => {
+    const trades = Array.from({ length: 100 }, (_, i) => ({ ...trade(), id: 'league:' + i }))
+    mocks.feed.mockResolvedValue([])
+    mocks.grades.mockResolvedValue(payload([...trades, trades[0]]))
+    const result = await getSleeperTradeHistory('league', null)
+    expect(result?.history).toHaveLength(100)
+    expect(result?.history[99].transactionId).toBe('league:99')
+  })
+
   it('uses the notified trade cache without requiring imported transaction facts', async () => {
     mocks.grades.mockResolvedValue(payload([trade()]))
     const result = await getSleeperTradeHistory('league', null)

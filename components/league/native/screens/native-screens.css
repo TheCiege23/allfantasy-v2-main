@@ -28,7 +28,7 @@
 .nls-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .nls-head-text { min-width: 0; }
 .nls-eyebrow { margin: 0 0 6px; color: var(--faint); font: 700 11px/1 var(--nl-mono); letter-spacing: .12em; text-transform: uppercase; }
-.nls-title { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; color: var(--text); }
+.nls-title { margin: 0; font-size: 34px; font-family: var(--af-display-face, Anton, Impact, sans-serif); font-weight: 400; letter-spacing: 0; text-transform: uppercase; overflow-wrap: anywhere; line-height: 1.14; color: var(--text); }
 .nls-sub { margin: 8px 0 0; color: var(--muted); font: 14px var(--nl-mono); font-variant-numeric: tabular-nums; }
 .nls-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
@@ -787,7 +787,7 @@
 
 /* Dues paid (2026-11-28): a small green P in the upper-left of a manager's picture. */
 .af-paid-wrap { position: relative; display: inline-flex; flex: none; }
-.af-paid-badge { position: absolute; top: -4px; left: -4px; z-index: 1; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 999px; background: #16a34a; border: 2px solid var(--surface, #0b1020); color: #fff; font: 800 11px/1 system-ui, sans-serif; pointer-events: none; }
+.af-paid-badge { position: absolute; top: -4px; left: -4px; z-index: 1; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 999px; background: #16a34a; border: 2px solid var(--surface, #0b1020); color: #fff; font: 800 11px/1 Archivo, system-ui, sans-serif; pointer-events: none; }
 
 /* League page: the week's storyline and the draft recap (2026-11-29). */
 [data-testid="league-page-stories"] { display: grid; gap: 12px; }

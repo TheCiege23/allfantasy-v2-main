@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { ManagerPortrait } from '@/components/app/draft-room/TournamentTools'
+import { positionTintHex } from '@/lib/draft-room/positionTint'
+import '@/components/app/draft-room/universal-draft.css'
 import { useParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { isReplacementDispersal, type DispersalAsset, type DispersalDraftState } from '@/lib/dispersal-draft/types'
@@ -18,7 +21,7 @@ function fmtMmSs(sec: number): string {
 
 type LeagueSettingsBrief = {
   userRole?: string | null
-  league: { teams: { id: string; externalId?: string; teamName: string; ownerName: string; avatarUrl?: string | null }[] }
+  league: { sport?: string; teams: { id: string; externalId?: string; teamName: string; ownerName: string; avatarUrl?: string | null }[] }
 }
 
 function rosterNameMap(teams: LeagueSettingsBrief['league']['teams']): (rid: string) => string {
@@ -221,20 +224,6 @@ export default function DispersalDraftLivePage() {
       ? ((state.currentPickNumber - 1) % Math.max(1, state.picksPerRound)) + 1
       : state?.currentPickNumber ?? 1
 
-  const pickBoardRounds = useMemo(() => {
-    if (!state) return []
-    const m = new Map<number, DispersalDraftState['picks']>()
-    for (const p of state.picks) {
-      if (!m.has(p.round)) m.set(p.round, [])
-      m.get(p.round)!.push(p)
-    }
-    return [...m.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([round, picks]) => ({
-        round,
-        picks: [...picks].sort((a, b) => a.pickInRound - b.pickInRound),
-      }))
-  }, [state])
 
   const submitPick = async (assetId: string, dropPlayerId?: string) => {
     if (!myRosterId) return
@@ -437,10 +426,25 @@ export default function DispersalDraftLivePage() {
     )
   }
 
+  // Asset turns are explicit, including passes. Never infer the next owner from snake math.
+  const taken = new Map(state.picks.map(pick => [pick.pickNumber, pick]))
+  const assets = new Map(state.assetPool.map(asset => [asset.id, asset]))
+  const width = Math.max(1, state.picksPerRound || state.participantRosterIds.length)
+  const columns = state.draftOrder.slice(0, width)
+  // Reversed rounds stay under the same managers. Explicit custom orders
+  // with repeated owners keep their sequence and print each changed owner.
+  const byOwner = new Map(columns.map((id, index) => [id, index + 1]))
+  const alignedRows = new Set<number>()
+  for (let start = 0; start < state.draftOrder.length; start += width) {
+    const row = state.draftOrder.slice(start, start + width)
+    if (new Set(row).size === row.length && row.every(id => byOwner.has(id))) {
+      alignedRows.add(Math.floor(start / width))
+    }
+  }
   const configuring = state.status === 'configuring' || state.status === 'pending'
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-6 text-white">
+    <main className="af-draft-view mx-auto max-w-6xl px-4 py-6 text-white">
       {dropPrompt ? (
         <div className="mb-4 rounded-xl border border-cyan-400/30 bg-cyan-500/10 p-4 text-sm" data-testid="dispersal-drop-prompt">
           <p className="font-semibold">Your roster is full</p>
@@ -513,6 +517,37 @@ export default function DispersalDraftLivePage() {
         </div>
       ) : null}
 
+      <section aria-label="Pick board" className="mb-4">
+        <div className="flex flex-wrap justify-between gap-2 bg-[#112335] px-3 py-2 text-sm font-bold">
+          <span>{settings?.league?.sport} · Dispersal · Round {roundNo}</span>
+          {state.status === 'in_progress' && currentRosterId && (
+            <span className="text-amber-200">On the clock · #{state.currentPickNumber} · {nameFor(currentRosterId)}</span>
+          )}
+        </div>
+        <div className="af-asset-board" style={{gridTemplateColumns:'repeat('+width+', minmax(105px, 1fr))'}}>
+          {columns.map((rid,i) => {
+            const team = settings?.league?.teams?.find(t => t.id === rid || t.externalId === rid)
+            return <div key={i} className="af-asset-owner">
+              <ManagerPortrait name={nameFor(rid)} url={team?.avatarUrl}/>{nameFor(rid)}
+            </div>
+          })}
+          {state.draftOrder.map((rid,i) => {
+            const pick = taken.get(i+1)
+            const row = Math.floor(i / width)
+            const column = alignedRows.has(row) ? byOwner.get(rid)! : i % width + 1
+            const asset = pick?.assetId ? assets.get(pick.assetId) : undefined
+            const active = state.status === 'in_progress' && state.currentPickIndex === i
+            const tint = pick?.isPassed ? '#acb9cd' : positionTintHex(asset?.playerPosition,settings?.league?.sport)
+            return <div key={i} className="af-asset-cell" data-current={active} data-filled={!!pick}
+              style={{gridRow:row+2, gridColumn:column,
+                backgroundColor:pick ? tint ?? (pick.assetType === 'faab' ? '#73d9b0' : '#ffcf72') : undefined}}>
+              <small>{Math.floor(i/width)+1}.{String(i%width+1).padStart(2,'0')}</small>
+              {rid !== columns[column-1] && <span className="block">{nameFor(rid)}</span>}
+              {pick ? pick.isPassed ? 'PASS' : pick.assetDisplayName ?? pick.assetType : active ? 'On the clock' : ''}
+            </div>
+          })}
+        </div>
+      </section>
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="rounded-2xl border border-white/10 bg-[#0a1328] p-4">
           <input
@@ -714,40 +749,6 @@ export default function DispersalDraftLivePage() {
           </button>
         </div>
       ) : null}
-
-      <div className="mt-6 rounded-2xl border border-white/10 bg-[#080f1f] p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-white/45">Pick board</p>
-        <p className="mt-1 text-[11px] text-white/35">
-          Next overall pick #{state.currentPickNumber}
-          {state.status === 'in_progress' && currentRosterId ? (
-            <span className="text-cyan-200/90"> · On the clock: {nameFor(currentRosterId)}</span>
-          ) : null}
-        </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {pickBoardRounds.map(({ round, picks }) => (
-            <div key={round} className="rounded-xl border border-white/[0.07] bg-black/20 p-2">
-              <p className="text-[11px] font-bold text-white/40">Round {round}</p>
-              <ul className="mt-2 space-y-1.5">
-                {picks.map((p) => {
-                  const isLatest =
-                    state.status === 'in_progress' && p.pickNumber === state.currentPickNumber - 1 && state.currentPickNumber > 1
-                  return (
-                    <li
-                      key={p.pickNumber}
-                      className={`rounded-lg border px-2 py-1.5 text-[11px] ${
-                        isLatest ? 'border-cyan-400/35 bg-cyan-500/10' : 'border-white/[0.06] text-white/75'
-                      }`}
-                    >
-                      <span className="text-white/45">#{p.pickNumber}</span> {nameFor(p.rosterId)} —{' '}
-                      {p.isPassed ? <span className="text-amber-200/90">PASS</span> : (p.assetDisplayName ?? '—')}
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </div>
 
       <div className="mt-6 rounded-2xl border border-white/10 bg-[#080f1f] p-4">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-white/45">Draft log</p>

@@ -14,7 +14,7 @@ import type {
 
 const CARD_WIDTH = 600
 const CARD_HEIGHT = 400
-const ACCENT = '#f59e0b'
+const ACCENT = '#65e4fa'
 
 export const DRAFT_SHARE_CARD_ID = 'draft-share-card-capture'
 
@@ -32,21 +32,20 @@ export function DraftShareCard({
   return (
     <div
       id={captureId}
-      className={`rounded-xl overflow-hidden text-white ${className}`}
+      className={`af-field-card flex flex-col rounded-xl overflow-hidden text-white ${className}`}
       style={{
         width: CARD_WIDTH,
         height: CARD_HEIGHT,
-        background: '#0f172a',
         border: `2px solid ${ACCENT}40`,
         boxSizing: 'border-box',
       }}
     >
       <div
-        className="h-1.5 w-full"
+        className="h-1.5 w-full shrink-0"
         style={{ background: `linear-gradient(90deg, ${ACCENT}, transparent)` }}
       />
-      <div className="p-6 flex flex-col h-full box-border">
-        <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: ACCENT }}>
+      <div className="px-6 pt-4 flex flex-col flex-1 min-h-0 box-border">
+        <p className="text-xs truncate font-semibold uppercase tracking-wider" style={{ color: ACCENT }}>
           {payload.leagueName} · {payload.season}
         </p>
         {payload.variant === 'draft_grade' && (
@@ -60,10 +59,10 @@ export function DraftShareCard({
         )}
       </div>
       <div
-        className="px-6 py-3 flex items-center justify-end gap-2"
+        className="px-6 py-1 shrink-0 flex items-center justify-end gap-2"
         style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}
       >
-        <span className="text-xs font-medium" style={{ color: 'rgba(255,255,255,0.5)' }}>
+        <span className="font-script text-lg leading-6" style={{ color: ACCENT }}>
           allfantasy.ai
         </span>
       </div>
@@ -74,22 +73,22 @@ export function DraftShareCard({
 function DraftGradeBody({ payload }: { payload: DraftGradeCardPayload }) {
   return (
     <>
-      <h2 className="mt-2 text-xl font-bold text-slate-100">Draft Grade</h2>
+      <h2 className="mt-1 af-display-title text-2xl truncate text-slate-100">Draft Grade</h2>
       <div className="mt-3 flex items-baseline gap-2">
-        <span className="font-bold text-2xl" style={{ color: ACCENT }}>
+        <span className="font-marker text-5xl leading-tight" style={{ color: ACCENT }}>
           {payload.grade}
         </span>
         <span className="text-slate-400 text-sm">({payload.score})</span>
         {payload.rank != null && (
-          <span className="text-slate-500 text-xs ml-2">#{payload.rank} in league</span>
+          <span className="text-slate-400 text-xs ml-2">#{payload.rank} in league</span>
         )}
       </div>
-      <p className="mt-2 font-semibold text-slate-200">{payload.teamName}</p>
-      <p className="mt-3 text-sm leading-snug text-slate-300">{payload.insight}</p>
+      <p className="mt-2 af-script truncate">{payload.teamName}</p>
+      <p className="mt-3 text-sm leading-snug line-clamp-3 text-slate-300">{payload.insight}</p>
       {payload.highlights?.length ? (
         <ul className="mt-2 list-disc list-inside text-xs text-slate-400">
           {payload.highlights.slice(0, 3).map((h, i) => (
-            <li key={i}>{h}</li>
+            <li className="truncate" key={i}>{h}</li>
           ))}
         </ul>
       ) : null}
@@ -101,16 +100,16 @@ function DraftRankingsBody({ payload }: { payload: DraftRankingsCardPayload }) {
   const rows = payload.grades.slice(0, 10)
   return (
     <>
-      <h2 className="mt-2 text-xl font-bold text-slate-100">Draft Rankings</h2>
+      <h2 className="mt-1 af-display-title text-2xl truncate text-slate-100">Draft Rankings</h2>
       <p className="text-sm text-slate-400 mt-0.5">Post-draft team grades</p>
       <div className="mt-3 flex-1 min-h-0 overflow-hidden">
-        <div className="space-y-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           {rows.map((r, idx) => (
             <div
               key={r.rosterId}
               className="flex justify-between items-center py-1.5 px-2 rounded-lg bg-white/5"
             >
-              <span className="text-slate-200 font-medium text-sm">
+              <span className="text-slate-200 truncate font-medium text-sm">
                 #{idx + 1} {r.name ?? `Roster ${r.rosterId}`}
               </span>
               <span className="font-bold text-sm" style={{ color: ACCENT }}>
@@ -127,17 +126,17 @@ function DraftRankingsBody({ payload }: { payload: DraftRankingsCardPayload }) {
 function DraftWinnerBody({ payload }: { payload: DraftWinnerCardPayload }) {
   return (
     <>
-      <h2 className="mt-2 text-lg font-bold text-slate-100">Winner of the Draft</h2>
+      <h2 className="mt-1 af-display-title text-2xl truncate text-slate-100">Winner of the Draft</h2>
       <div className="mt-3 flex items-baseline gap-2">
-        <span className="font-bold text-2xl" style={{ color: ACCENT }}>
+        <span className="font-marker text-5xl leading-tight" style={{ color: ACCENT }}>
           {payload.grade}
         </span>
         <span className="text-slate-400 text-sm">({payload.score})</span>
       </div>
-      <p className="mt-1 font-semibold text-lg text-slate-200">{payload.winnerName}</p>
-      <p className="mt-3 text-sm leading-snug text-slate-300">{payload.insight}</p>
+      <p className="mt-1 af-script truncate">{payload.winnerName}</p>
+      <p className="mt-3 text-sm leading-snug line-clamp-3 text-slate-300">{payload.insight}</p>
       {payload.blurb && (
-        <p className="mt-2 text-xs text-slate-400">{payload.blurb}</p>
+        <p className="mt-2 text-xs text-slate-400 line-clamp-2">{payload.blurb}</p>
       )}
     </>
   )

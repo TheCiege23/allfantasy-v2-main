@@ -447,7 +447,9 @@ export async function fetchSleeperLeagueForImport(
 
   let previousSeasons: SleeperImportPayload['previousSeasons'] = []
   let prevId = league.previous_league_id
-  while (prevId && previousSeasons.length < (opts.maxPreviousSeasons ?? 10)) {
+  const seenLeagueIds = new Set([cleanId])
+  while (prevId && prevId !== '0' && !seenLeagueIds.has(prevId) && previousSeasons.length < (opts.maxPreviousSeasons ?? 10)) {
+    seenLeagueIds.add(prevId)
     const prevLeague = await fetchSleeperJson<SleeperImportPayload['league']>(
       `${SLEEPER_BASE}/league/${prevId}`,
       ctx(`previous season league ${prevId}`),

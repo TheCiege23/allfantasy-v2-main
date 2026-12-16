@@ -85,11 +85,47 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
     return () => { current = false; clearTimeout(timer); controller.abort() }
   }, [checkEspn, refreshing, connectionChanged, leagues])
 
+  const [repairNotice, setRepairNotice] = useState('')
+  const repairAbort = useRef<AbortController | null>(null)
+  useEffect(() => () => repairAbort.current?.abort(), [])
+
+  async function repair(row: Existing) {
+    if (busy || refreshing || !row.canRepairHistory) return
+    const controller = new AbortController()
+    repairAbort.current = controller
+    const { signal } = controller
+    const base = '/api/leagues/' + encodeURIComponent(row.id)
+    const labels = importCopy(es)
+    const notify = (message: string) => setRepairNotice(row.name + ' · ' + message)
+    setBusy(row.id)
+    setFeedback(null)
+    notify(labels.repairingHistory)
+    try {
+      const response = await fetch(base + '/backfill/retry', { method: 'POST', signal })
+      if (!response.ok || !(await response.json()).ok) throw new Error()
+      for (let poll = 0; poll < 24 && !signal.aborted; poll++) {
+        await new Promise(resolve => setTimeout(resolve, 5000))
+        const status = await fetch(base + '/history', { cache: 'no-store', signal })
+        if (!status.ok) throw new Error()
+        const result = (await status.json()).historicalBackfill?.status
+        if (result === 'pending') continue
+        notify(result === 'complete' ? labels.historyDone : labels.historyError)
+        return
+      }
+      if (!signal.aborted) notify(labels.historyPending)
+    } catch {
+      if (!signal.aborted) notify(labels.historyError)
+    } finally {
+      if (!signal.aborted) setBusy('')
+    }
+  }
+
   async function sync(row: Existing) {
     // An empty "only" array means every league. Only send a single eligible key.
     if (!canSync || !row.syncKey?.trim() || row.paused || busy || refreshing) return
     setBusy(row.id)
     setFeedback(null)
+    setRepairNotice('')
     let result: Result = 'failed'
     try {
       const response = await fetch('/api/core/sync', {
@@ -188,6 +224,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                 {[...new Set(rows.map(r => r.sport))].filter(Boolean).sort().map(p => <option key={p}>{p}</option>)}
               </select>
             </div>
+            {repairNotice && <p role="status" className="af-mi-feedback">{repairNotice}</p>}
             {feedback && <p role="status" className="af-mi-feedback">{feedback.name} · {messages[feedback.result]}</p>}
             <div ref={list} tabIndex={-1} className="af-mi-table" aria-busy={refreshing}>
               {!filtered.length ? (
@@ -219,7 +256,14 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                             ? (importCopy(es).unverified)
                             : r.platform === 'espn' && !r.paused && connection === 'checking'
                               ? (importCopy(es).checking) : labels[status]}</span>
-                          <span className="af-mi-date">{last ? <time dateTime={last}>{date.format(new Date(last))}</time> : '—'}</span>
+                          <span className="af-mi-date">{last ? <time dateTime={last}>{date.format(new Date(last))}</time> : '—'}
+                            {r.canRepairHistory && (
+                              <button className="af-mi-repair" type="button" disabled={!!busy || refreshing || status === 'syncing'}
+                                aria-label={importCopy(es).repairHistory + ' · ' + r.name} onClick={() => void repair(r)}>
+                                {importCopy(es).repairHistory}
+                              </button>
+                            )}
+                          </span>
                           <div className="af-mi-actions">
                             {canSync && r.syncKey && !expired && !r.paused && status !== 'not_applicable' && (
                               <button type="button" disabled={!!busy || refreshing || status === 'syncing'}

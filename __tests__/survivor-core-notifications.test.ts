@@ -55,7 +55,7 @@ describe('catalogue', () => {
     expect(subject).toBe('You found an idol')
     expect(html).toContain('width="600"')
     expect(html).toContain('https://www.allfantasy.ai/settings?tab=notifications')
-    expect(html).toContain('Cinzel')
+    expect(html).toContain('Anton')
     expect(html).toContain('A &amp; B')
     expect(html).not.toContain('<script>x')
     const idolNames = (idolCatalog as { name: string }[]).map(i => i.name).filter(n => n && n.length > 3)

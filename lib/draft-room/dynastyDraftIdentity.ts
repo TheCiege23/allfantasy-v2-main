@@ -114,17 +114,12 @@ export function formatRookieAuctionPolicyNote(
   return t(key).replace('{{count}}', String(note.tradeCount))
 }
 
-/**
- * Which rooms announce a round-1 pick. The redraft snake room always did. Dynasty rooms lost it
- * only because the announcement rode on the `redraft_snake` variant, which dynasty is kept out
- * of for its this-season-only semantics — so they get it back here, on their own chrome. An
- * auction has no pick order, so "Round 1 · Pick 4" would describe nothing real.
- */
+/** Announce numbered selections in every sport. Auction sales use the bidding stage. */
 export function roomAnnouncesRoundOne(input: {
   presentationVariant: string | null | undefined
   isDynasty: boolean
   draftType: string | null | undefined
 }): boolean {
-  if (input.presentationVariant === 'redraft_snake' && !input.isDynasty) return true
-  return input.isDynasty && String(input.draftType ?? '').toLowerCase() !== 'auction'
+  const format = input.draftType?.trim().toLowerCase()
+  return format === 'snake' || format === 'linear'
 }

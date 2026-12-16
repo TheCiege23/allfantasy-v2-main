@@ -6,7 +6,7 @@
 /* Sealed */
 .sealed { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 0; width: 100%; }
 .sealedImg { width: 100%; max-width: 420px; height: auto; display: block; animation: exPop .5s ease-out both; }
-.sealedLabel { font: 700 13px 'Cinzel', serif; letter-spacing: .16em; color: #d9b45a; text-transform: uppercase; }
+.sealedLabel { font: 700 13px Archivo, system-ui, sans-serif; letter-spacing: .16em; color: #d9b45a; text-transform: uppercase; }
 .sealedNote { font-size: 12px; color: #a3a9c2; text-align: center; max-width: 22rem; }
 
 /* Scroll */
@@ -25,41 +25,41 @@
 .curlTop { top: 0; background: linear-gradient(#7a5528aa, transparent); }
 .curlBottom { bottom: 0; background: linear-gradient(transparent, #7a5528aa); }
 .head { display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.title { font: 700 22px/1.1 'Cinzel', serif; letter-spacing: .14em; color: #4a2e10; text-align: center; margin: 0; text-transform: uppercase; }
-.sub { font: 600 11px 'Cinzel', serif; letter-spacing: .16em; color: #7a5528; text-align: center; text-transform: uppercase; }
-.rule { display: flex; align-items: center; gap: 10px; color: #8a6330; width: 100%; font: 700 11px 'Cinzel', serif; letter-spacing: .16em; text-transform: uppercase; }
+.title { font: 400 22px/1.1 Anton, Impact, Archivo, sans-serif; letter-spacing: .14em; color: #4a2e10; text-align: center; margin: 0; text-transform: uppercase; }
+.sub { font: 600 11px Archivo, system-ui, sans-serif; letter-spacing: .16em; color: #7a5528; text-align: center; text-transform: uppercase; }
+.rule { display: flex; align-items: center; gap: 10px; color: #8a6330; width: 100%; font: 700 11px Archivo, system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; }
 .rule::before, .rule::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #8a6330, transparent); }
 .ruleShort { width: 70%; font-size: 12px; }
 
 .slips { display: flex; flex-direction: column; gap: 10px; min-height: 60px; }
-.waiting { text-align: center; font: 600 22px 'Caveat', cursive; color: #8a6330; }
+.waiting { text-align: center; font: 400 22px 'Sedgwick Ave Display', 'Permanent Marker', Archivo, cursive; color: #8a6330; }
 .slip {
   position: relative; display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 3px;
   background: linear-gradient(#fbf3dc, #f1e2bb);
   box-shadow: 0 1px 0 rgba(0, 0, 0, .08), 0 4px 10px rgba(80, 50, 15, .25), inset 0 0 0 1px rgba(120, 80, 30, .25);
   animation: exPop .5s ease-out both;
 }
-.ord { display: flex; flex-direction: column; gap: 2px; font: 700 11px 'Cinzel', serif; letter-spacing: .14em; color: #8a6330; text-transform: uppercase; min-width: 64px; flex: none; }
-.extra { font: 700 11px 'Cinzel', serif; letter-spacing: .12em; color: #a3241f; }
-.hand { font: 600 30px/1 'Caveat', cursive; color: #23160a; overflow-wrap: anywhere; min-width: 0; }
+.ord { display: flex; flex-direction: column; gap: 2px; font: 700 11px Archivo, system-ui, sans-serif; letter-spacing: .14em; color: #8a6330; text-transform: uppercase; min-width: 64px; flex: none; }
+.extra { font: 700 11px Archivo, system-ui, sans-serif; letter-spacing: .12em; color: #a3241f; }
+.hand { font: 400 30px/1 'Sedgwick Ave Display', 'Permanent Marker', Archivo, cursive; color: #23160a; overflow-wrap: anywhere; min-width: 0; }
 .void .hand { text-decoration: line-through; text-decoration-color: #a3241f; text-decoration-thickness: 3px; opacity: .7; }
 .stamp {
   position: absolute; right: 12px; top: 50%; transform: translateY(-50%) rotate(-8deg); padding: 3px 8px;
-  border: 2.5px double #a3241f; color: #a3241f; font: 700 11px 'Cinzel', serif; letter-spacing: .12em; text-transform: uppercase;
+  border: 2.5px double #a3241f; color: #a3241f; font: 700 11px Archivo, system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase;
   border-radius: 3px; background: rgba(255, 240, 230, .4); mix-blend-mode: multiply; white-space: nowrap;
 }
-.idol { text-align: center; font: 600 12px 'Cinzel', serif; letter-spacing: .1em; color: #a3241f; text-transform: uppercase; animation: exPop .5s ease-out both; }
+.idol { text-align: center; font: 600 12px Archivo, system-ui, sans-serif; letter-spacing: .1em; color: #a3241f; text-transform: uppercase; animation: exPop .5s ease-out both; }
 
 .tally { display: flex; flex-direction: column; gap: 6px; }
 .tallyRow { display: flex; align-items: baseline; gap: 12px; }
-.tallyName { flex: 1; font: 600 22px 'Caveat', cursive; color: #3a2810; overflow-wrap: anywhere; min-width: 0; }
-.marks { font: 600 26px/1 'Caveat', cursive; color: #23160a; letter-spacing: .05em; white-space: nowrap; }
-.tallyCount { font: 700 12px 'Cinzel', serif; color: #7a5528; min-width: 18px; text-align: right; }
+.tallyName { flex: 1; font: 400 22px 'Sedgwick Ave Display', 'Permanent Marker', Archivo, cursive; color: #3a2810; overflow-wrap: anywhere; min-width: 0; }
+.marks { font: 400 26px/1 'Sedgwick Ave Display', 'Permanent Marker', Archivo, cursive; color: #23160a; letter-spacing: .05em; white-space: nowrap; }
+.tallyCount { font: 700 12px Archivo, system-ui, sans-serif; color: #7a5528; min-width: 18px; text-align: right; }
 
 .verdict { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 6px; text-align: center; animation: exPop .6s ease-out both; }
-.verdictStamp { display: inline-block; padding: 5px 14px; border: 3px double #a3241f; color: #a3241f; font: 700 15px 'Cinzel', serif; letter-spacing: .2em; transform: rotate(-5deg); border-radius: 4px; mix-blend-mode: multiply; text-transform: uppercase; }
-.out { font: 700 46px/1 'Caveat', cursive; color: #23160a; text-align: center; overflow-wrap: anywhere; }
-.margin { font: 600 12px 'Cinzel', serif; letter-spacing: .12em; color: #7a5528; text-transform: uppercase; }
+.verdictStamp { display: inline-block; padding: 5px 14px; border: 3px double #a3241f; color: #a3241f; font: 700 15px Archivo, system-ui, sans-serif; letter-spacing: .2em; transform: rotate(-5deg); border-radius: 4px; mix-blend-mode: multiply; text-transform: uppercase; }
+.out { font: 400 46px/1 'Sedgwick Ave Display', 'Permanent Marker', Archivo, cursive; color: #23160a; text-align: center; overflow-wrap: anywhere; }
+.margin { font: 600 12px Archivo, system-ui, sans-serif; letter-spacing: .12em; color: #7a5528; text-transform: uppercase; }
 .exile { display: flex; align-items: center; gap: 8px; margin-top: 4px; font: 600 13px 'Archivo', system-ui, sans-serif; color: #4a2e10; }
 .note { font: 600 13px 'Archivo', system-ui, sans-serif; color: #4a2e10; }
 .seal { display: flex; justify-content: center; margin-bottom: -10px; }
