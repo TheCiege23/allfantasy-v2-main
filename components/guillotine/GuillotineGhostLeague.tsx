@@ -9,6 +9,7 @@ function Badges({ badges }: { badges: PickemBadge[] | undefined }) {
   if (!badges?.length) return null
   return (
     <>
+      {' '}
       {badges.map((b) => (
         <span
           key={b}
@@ -74,7 +75,7 @@ export function GuillotineGhostLeague({ state }: { state: NextChopPickState | nu
             {ghost.rows.map((r) => (
               <tr key={r.rosterId} data-me={r.isMe || undefined} data-testid={`guillotine-ghost-row-${r.rosterId}`}>
                 <td>{r.rank}</td>
-                <td>{r.isMe ? `You · ${r.name}` : r.name}{' '}<Badges badges={r.badges} /></td>
+                <td>{r.isMe ? `You · ${r.name}` : r.name}<Badges badges={r.badges} /></td>
                 <td>{r.correct} of {r.settled}</td>
                 <td data-testid={`guillotine-ghost-points-${r.rosterId}`}>{r.points ?? r.correct}</td>
                 <td title={`Best this season: ${r.bestStreak}`}>
