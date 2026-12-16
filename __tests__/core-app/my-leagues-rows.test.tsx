@@ -212,3 +212,34 @@ describe('Playoff filter', () => {
     expect(container.querySelector('.af-playoff-filter')).toBeNull()
   })
 })
+
+describe('My Leagues Focus', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => league(String(i), i === 1 || i === 5
+    ? { priority: 'urgent', reason: 'EMPTY SLOT' } : {}))
+  const positions = Object.fromEntries([0, 2, 3, 4, 5].map(i => [String(i), { rank: i + 1, spots: 6 }]))
+  it('keeps ten leagues in the regular list', () => {
+    expect(renderList(rows.slice(0, 10)).container.querySelector('.af-hgl-view')).toBeNull()
+  })
+  it('puts urgent contenders first, keeps every league once and searches folded rows', () => {
+    const { container } = renderList(rows, { ...positions, '1': { rank: 8, spots: 6 } })
+    const top = container.querySelectorAll('.af-directory-focus section > ul a[data-league-id]')
+    expect(Array.from(top, el => el.getAttribute('data-league-id'))).toEqual(['5', '0', '2'])
+    expect(container.querySelectorAll('.af-directory-fold').length).toBe(2)
+    expect(new Set(Array.from(container.querySelectorAll('a.af-mlr'), a => a.getAttribute('data-league-id'))).size).toBe(12)
+    fireEvent.change(container.querySelector('input[type=search]')!, { target: { value: 'League 11' } })
+    expect(container.querySelector('.af-directory-focus')).toBeNull()
+    expect(container.querySelector('a.af-mlr')?.getAttribute('data-league-id')).toBe('11')
+  })
+  it('uses urgency without standings and remembers Full view', () => {
+    try {
+      const first = renderList(rows.slice(0, 11))
+      expect(first.container.querySelector('.af-directory-focus h2')?.textContent).toContain('Needs you')
+      fireEvent.click(first.getByRole('button', { name: 'Full view' }))
+      first.unmount()
+      const second = renderList(rows.slice(0, 11))
+      expect(second.container.querySelector('.af-directory-focus')).toBeNull()
+      fireEvent.click(second.getByRole('button', { name: 'Focus' }))
+      expect(second.container.querySelector('.af-directory-focus')).toBeTruthy()
+    } finally { localStorage.removeItem('af-directory-view:local') }
+  })
+})

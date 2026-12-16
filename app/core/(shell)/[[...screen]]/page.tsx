@@ -6167,6 +6167,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         <>
         <LeaguesPortfolioSwitch current="leagues" language={language} />
         <MyLeaguesV4
+          viewerId={userId}
           leagues={applyLeagueOrder(myLeagues?.leagues ?? [], ctx.leaguePrefs.order)}
           hiddenIds={ctx.leaguePrefs.hidden}
           history={myLeagues?.history ?? []}

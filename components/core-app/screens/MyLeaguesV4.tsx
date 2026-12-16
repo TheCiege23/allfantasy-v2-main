@@ -36,6 +36,7 @@ import '@/components/core-app/af-my-leagues-redesign.css'
 // The plain-words guide (2026-11-14): the headline, the honest groups and the folds.
 import '@/components/core-app/af-my-leagues-guide.css'
 import '@/components/core-app/home/af-home-guide.css'
+import { homeGlanceMessages } from '@/lib/core-app/messages/homeGlance'
 import { myLeaguesGuideMessages } from '@/lib/core-app/messages/myLeaguesGuide'
 import { myLeaguesHeadline } from '@/lib/core-app/myLeaguesGuide'
 import { MyLeaguesRow } from './MyLeaguesRow'
@@ -75,6 +76,7 @@ export type MyLeaguesV4Props = MyLeaguesData & {
    * and collect in a collapsed "Hidden leagues" section; a search still finds them in place.
    */
   hiddenIds?: string[]
+  viewerId?: string
   /** Where the "Import more" actions go. */
   importHref: string
   /** The add-league / re-sync surface this screen replaced at /leagues. */
@@ -117,12 +119,25 @@ export function MyLeaguesV4({
   notice,
   importHref,
   syncHref,
+  viewerId,
   hiddenIds = [],
   readFailed = false,
 }: MyLeaguesV4Props) {
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
   const g = useMessages(myLeaguesGuideMessages)
+  const view = useMessages(homeGlanceMessages)
+  const large = leagues.length > 10
+  const viewKey = 'af-directory-view:' + (viewerId ?? 'local')
+  const [fullKey, setFullKey] = useState<string | null>(null)
+  useEffect(() => {
+    if (!large) return
+    try { setFullKey(localStorage.getItem(viewKey) === 'full' ? viewKey : null) } catch { /* Storage blocked. */ }
+  }, [viewKey, large])
+  function chooseView(full: boolean) {
+    setFullKey(full ? viewKey : null)
+    try { localStorage.setItem(viewKey, full ? 'full' : 'focus') } catch { /* Session only. */ }
+  }
   const playoffCopy = useMessages(railRowMessages)
   const positions = useContext(PlayoffPositions)
   const [playoffs, setPlayoffs] = useState<PlayoffFilter>('all')
@@ -247,6 +262,9 @@ export function MyLeaguesV4({
     return groupLeagueHubs(sortedFiltered.filter((league) => !paired.has(league.id)))
   }, [sortedFiltered, islandsOf])
 
+  // Respect explicit search, filters and sort. Commissioner and sport scopes can still use Focus.
+  const canFocus = large && !q && !chip && playoffs === 'all' && !showHistory && effectiveSort === 'default'
+  const focused = canFocus && fullKey !== viewKey
   const nothingMatches = filtered.length === 0 && filteredHistory.length === 0
 
   /*
@@ -263,7 +281,7 @@ export function MyLeaguesV4({
         : head.lead === 'drafting' ? g.headDrafting(head.drafting)
           : head.lead === 'empty' ? g.headEmpty
             : needs.size ? g.pending(needs.size) : g.headClear
-  const headChips = narrowed || effectiveSort !== 'default' ? [] : [
+  const headChips = focused || narrowed || effectiveSort !== 'default' ? [] : [
     head.lead === 'fix' && head.questionable > 0 ? { key: 'questionable', text: g.chipQuestionable(head.questionable), href: '#af-ml-needs' } : null,
     head.lead !== 'drafting' && head.drafting > 0 ? { key: 'drafting', text: g.chipDrafting(head.drafting), href: '#af-ml-needs' } : null,
     head.predraft > 0 ? { key: 'predraft', text: g.chipPredraft(head.predraft), href: '#af-ml-predraft' } : null,
@@ -316,6 +334,12 @@ export function MyLeaguesV4({
 
   return (
     <div className="af-core af-ml af-directory">
+      {canFocus && (
+        <div className="af-hgl-view" role="group" aria-label={copy('My leagues')}>
+          <button type="button" aria-pressed={focused} onClick={() => chooseView(false)}>{view.focusView}</button>
+          <button type="button" aria-pressed={!focused} onClick={() => chooseView(true)}>{view.fullView}</button>
+        </div>
+      )}
       <PageHeader
         className="af-ml-head af-mlg-head"
         headlineClassName="af-ml-headline"
@@ -621,7 +645,9 @@ export function MyLeaguesV4({
       ) : null}
 
       {/* ── The urgency groups remain the default view, every league listed ─ */}
-      {effectiveSort === 'default' ? tiers.map((tier) => {
+      {focused ? (
+        <DirectoryFocus key={JSON.stringify([running, sport, platform])} leagues={tiers.flatMap(t => byTier[t])} islandsOf={islandsOf} />
+      ) : effectiveSort === 'default' ? tiers.map((tier) => {
         const all = byTier[tier]
         if (all.length === 0) return null
         const title = tier === 'needs' ? g.needsTitle : tier === 'playing' ? g.playingTitle : tier === 'predraft' ? g.predraftTitle : g.quietTitle
@@ -743,6 +769,57 @@ function LeagueRows({
         )
       })}
     </ul>
+  )
+}
+
+function DirectoryFocus({ leagues, islandsOf }: Parameters<typeof LeagueRows>[0]) {
+  const positions = useContext(PlayoffPositions)
+  const g = useMessages(myLeaguesGuideMessages)
+  const view = useMessages(homeGlanceMessages)
+  const copy = useMessages(railRowMessages)
+  // Partition once in urgency order. Keep paired islands attached to their parent.
+  const inside: MyLeaguesLeague[] = []
+  const needs: MyLeaguesLeague[] = []
+  const rest: MyLeaguesLeague[] = []
+  for (const league of leagues) {
+    if (playoffSide(directoryPosition(league, positions[league.id])) === 'inside') inside.push(league)
+    else if (league.tier === 'needs') needs.push(league)
+    else rest.push(league)
+  }
+  const count = (rows: MyLeaguesLeague[]) => rows.reduce((n, row) => n + 1 + (islandsOf.get(row.id)?.length ?? 0), 0)
+  const primary = inside.length ? inside : needs.length ? needs : rest
+  const title = inside.length ? copy.playoffInside : needs.length ? g.needsTitle : g.allLeagues
+  const more = primary.slice(3)
+  function folded(rows: MyLeaguesLeague[], label: string) {
+    if (!rows.length || rows === primary) return null
+    return (
+      <details className="af-hgl-block af-mlr-tier af-directory-fold">
+        <summary className="af-hgl-block-head"><h2>{label} <span className="af-num">{count(rows)}</span></h2></summary>
+        <LeagueRows leagues={rows} islandsOf={islandsOf} />
+      </details>
+    )
+  }
+  if (!primary.length) return null
+  return (
+    <div className="af-directory-focus">
+      <section className="af-hgl-block af-mlr-tier" data-tier={inside.length ? 'playing' : primary[0].tier}>
+        <div className="af-hgl-block-head af-mlr-tier-head">
+          <h2>{title} <span className="af-num">{count(primary)}</span></h2>
+        </div>
+        <LeagueRows leagues={primary.slice(0, 3)} islandsOf={islandsOf} />
+        {more.length > 0 && (
+          <details className="af-hgl-more">
+            <summary>
+              <span className="af-hgl-when-closed">{view.showMore(count(more))}</span>
+              <span className="af-hgl-when-open">{view.showFewer}</span>
+            </summary>
+            <LeagueRows leagues={more} islandsOf={islandsOf} />
+          </details>
+        )}
+      </section>
+      {folded(needs, g.otherNeeds)}
+      {folded(rest, g.quietTitle)}
+    </div>
   )
 }
 
