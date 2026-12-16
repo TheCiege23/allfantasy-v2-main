@@ -108,6 +108,8 @@ import '@/components/core-app/af-core-shell.css'
 import './af-league-detail.css'
 import './af-core-toolbar.css'
 import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
+import { PlayoffFilterSelect } from './PlayoffFilterSelect'
+import { playoffCounts, playoffSide, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
 import { PlayoffPositions } from './PlayoffPositionLabel'
 import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
 import { LeagueAttention } from './LeagueAttention'
@@ -2050,6 +2052,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * end) falls back to All rather than leaving a blank list.
    */
   const [railFilter, setRailFilter] = useState<RailFilter>('all')
+  const [railPlayoffs, setRailPlayoffs] = useState<PlayoffFilter>('all')
+  const railPositions = new Map<string, PlayoffPosition>()
   const railFacts = new Map<string, RailRowFacts>()
   /* Leagues whose scores are behind — said once above the list rather than on every row. */
   let railDelayedCount = 0
@@ -2057,11 +2061,17 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     if (row.hub) continue
     const st = railRowState(row)
     if (st.delayed && !row.syncPaused) railDelayedCount++
+    const position = props.playoffPositions?.[row.id]
+    if (position && props.railRecords?.[row.id] && !row.exileOf && !row.syncPaused &&
+        !st.m?.guillotine && !st.m?.standing?.elimination) railPositions.set(row.id, position)
     railFacts.set(row.id, { live: st.isLive, commissioner: Boolean(row.isCommissioner), needs: railNeedsIds.has(row.id) })
   }
   const railCounts = railFilterCounts([...railFacts.values()])
-  const showRailFilters = railOpen && railRows.length >= RAIL_FILTER_MIN_LEAGUES
+  const showRailFilters = railOpen && (railRows.length >= RAIL_FILTER_MIN_LEAGUES || railPositions.size > 0)
   const activeRailFilter: RailFilter = showRailFilters && railCounts[railFilter] > 0 ? railFilter : 'all'
+  const positionCounts = playoffCounts([...railPositions].filter(([id]) =>
+    passesRailFilter(activeRailFilter, railFacts.get(id) ?? null)).map(([, position]) => position))
+  const activePlayoffs = showRailFilters ? railPlayoffs : 'all'
 
   /*
    * Folded sport sections, remembered on this device — a per-viewer convenience, so browser storage,
@@ -2389,16 +2399,23 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   key={f}
                   type="button"
                   className="af-rail-filter"
-                  aria-pressed={activeRailFilter === f}
+                  aria-pressed={activeRailFilter === f && (f !== 'all' || activePlayoffs === 'all')}
                   data-filter={f}
-                  onClick={() => setRailFilter(f)}
+                  onClick={() => {
+                    setRailFilter(f)
+                    if (f === 'all') setRailPlayoffs('all')
+                  }}
                 >
                   {railMsg.filterLabel(f)}
                   <span className="af-rail-filter-count af-num">{railCounts[f]}</span>
                 </button>
               ))}
+              <PlayoffFilterSelect value={activePlayoffs} counts={positionCounts} onChange={setRailPlayoffs} />
             </div>
           ) : null}
+          {activePlayoffs !== 'all' && !positionCounts[activePlayoffs] && (
+            <p role="status" className="af-rail-delayed-note">{railMsg.noPlayoffMatch}</p>
+          )}
           {railOpen && railDelayedCount > 0 ? (
             <p className="af-rail-delayed af-rail-delayed-note" role="status" data-testid="rail-delayed-note">
               {railMsg.delayedNote(railDelayedCount)}
@@ -2426,8 +2443,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
              * stray tap hid every league that needs you on this device — and those leagues have left
              * their sport sections, so folding it left them nowhere (audit, 2026-12-03).
              */
-            const folded = !needsBlock && activeRailFilter === 'all' && foldedSports.includes(sectionKey)
-            const rows = section.rows.filter((r) => passesRailFilter(activeRailFilter, r.hub ? null : railFacts.get(r.id) ?? null))
+            const folded = !needsBlock && activeRailFilter === 'all' && activePlayoffs === 'all' && foldedSports.includes(sectionKey)
+            const rows = section.rows.filter((r) =>
+              passesRailFilter(activeRailFilter, r.hub ? null : railFacts.get(r.id) ?? null) &&
+              (activePlayoffs === 'all' || playoffSide(railPositions.get(r.id)) === activePlayoffs))
             if (rows.length === 0) return null
             // Islands joined to their Survivor league in THIS section: favorites or a filter can part a pair.
             const sectionExile = pairedExileIds(rows)
@@ -2629,7 +2648,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   attention={attention}
                   matchupHref={matchupHref}
                   record={record}
-                  playoffPosition={isExile || l.hub || !record ? null : props.playoffPositions?.[l.id]}
+                  playoffPosition={railPositions.get(l.id)}
                 />
               </Link>
             )
