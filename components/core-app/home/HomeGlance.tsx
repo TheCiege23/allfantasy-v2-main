@@ -41,7 +41,14 @@ export function HomeGlance({
   streakDays: number | null
 }) {
   const m = useMessages(homeGlanceMessages)
-  const { needs, set, needCount, primary } = glance
+  const { needs, set, needCount, primary, firstReason } = glance
+  const kickoff = firstReason?.kickoff == null ? null : new Intl.DateTimeFormat(m.clockLocale, {
+    weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
+  }).format(firstReason.kickoff)
+  const reason = !firstReason ? null : firstReason.kind === 'lineup'
+    ? m.lineupImpact(firstReason.impact) + ' ' + (kickoff ? m.nextGame(kickoff) : m.noGame)
+    : firstReason.kind === 'draft' ? m.draftImpact
+    : firstReason.kind === 'waiver' ? m.waiverImpact : m.checkImpact
   const rows = [...needs, ...set].flatMap(({ league, islands }) => [league, ...islands])
   const runsLeague = rows.some((row) => row.isCommissioner)
   const scores = rows.map((row) => row.score)
@@ -79,6 +86,9 @@ export function HomeGlance({
           </div>
           <h1 id="af-hgl-title" className="af-hgl-title">{title}</h1>
           {sub ? <p className="af-hgl-sub">{sub}</p> : null}
+          {reason && primary && (
+            <p className="af-hgl-sub af-hgl-priority"><b>{m.firstUp}</b> {reason}</p>
+          )}
           <div className="af-hgl-actions">
             {primary ? (
               <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
@@ -88,7 +98,7 @@ export function HomeGlance({
                     ? m.fixLineupIn(primary.leagueName)
                     : primary.kind === 'check'
                       ? m.checkLineupIn(primary.leagueName)
-                      : m.goToDraftIn(primary.leagueName)}
+                      : primary.kind === 'waiver' ? m.waiverIn(primary.leagueName) : m.goToDraftIn(primary.leagueName)}
                 </span>
               </Link>
             ) : leagueCount === 0 ? (
@@ -281,7 +291,7 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
         ? m.emptySlots(r.count)
         : r.kind === 'questionable'
           ? m.startersQuestionable(r.count)
-          : m.drafting
+          : r.kind === 'waiver' ? m.waiverGap(r.missing.join(', ')) : m.drafting
   return (
     <Link href={row.href} className="af-hgl-row" data-tone={tone ?? undefined} data-league-id={row.id} aria-label={row.island ? `${m.exileIsland} · ${row.name}` : undefined}>
       <span className="af-hgl-mark" aria-hidden="true">

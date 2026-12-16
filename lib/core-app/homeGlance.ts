@@ -1,6 +1,7 @@
 import type { Dash34League } from '@/components/core-app/screens/Dashboard34'
 import { leagueCardGroups } from '@/lib/core-app/survivorExileRail'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
+import { comparePriorities, rowPriority, type Priority } from './managerPriorities'
 import { parseReason } from '@/lib/core-app/myLeaguesGuide'
 
 /**
@@ -27,6 +28,7 @@ export type GlanceReason =
   | { kind: 'out'; count: number }
   | { kind: 'empty'; count: number }
   | { kind: 'questionable'; count: number }
+  | { kind: 'waiver'; missing: string[] }
   | { kind: 'drafting' }
 
 export type GlanceRow = {
@@ -41,6 +43,7 @@ export type GlanceRow = {
   island: boolean
   href: string
   reasons: GlanceReason[]
+  kickoff?: string | null
   score: { you: number; opponent: number; opponentName: string } | null
   /** Guillotine and elimination only — the home holds no playoff odds. */
   standing: 'alive' | 'chopped' | 'out' | null
@@ -49,7 +52,7 @@ export type GlanceRow = {
 export type GlanceGroup = { league: GlanceRow; islands: GlanceRow[] }
 
 /** `lineup` = a starter out or an empty slot; `check` = a questionable starter to look at. */
-export type GlanceAction = { kind: 'lineup' | 'check' | 'draft'; leagueName: string; href: string }
+export type GlanceAction = { kind: Priority['kind']; leagueName: string; href: string }
 
 export type HomeGlance = {
   needs: GlanceGroup[]
@@ -58,10 +61,14 @@ export type HomeGlance = {
   needCount: number
   /** The one button: the first league that needs you. Null when none does. */
   primary: GlanceAction | null
+  firstReason?: Priority | null
 }
 
 function reasonsOf(l: Dash34League): GlanceReason[] {
   if (l.survival?.eliminated) return []
+  if (l.needsWaivers && l.bestBallMissing?.length) {
+    return [{ kind: 'waiver', missing: [...l.bestBallMissing] }]
+  }
   const out: GlanceReason[] = []
   const hurt = l.hurtStarters ?? 0
   const empty = l.emptyStarters ?? 0
@@ -91,7 +98,9 @@ function standingOf(l: Dash34League): GlanceRow['standing'] {
 
 function rowOf(l: Dash34League, island: boolean): GlanceRow {
   const reasons = reasonsOf(l)
-  const lineup = reasons.some((r) => r.kind !== 'drafting')
+  const waiver = reasons.some(r => r.kind === 'waiver')
+  const lineup = reasons.some(r => r.kind === 'out' || r.kind === 'empty') ||
+    (reasons.some(r => r.kind === 'questionable') && !reasons.some(r => r.kind === 'drafting'))
   return {
     id: l.id,
     name: l.name,
@@ -103,34 +112,36 @@ function rowOf(l: Dash34League, island: boolean): GlanceRow {
     island,
     // A lineup to fix goes straight to that lineup; a draft to the league's own action; anything else
     // to the league, the way the old league card linked it.
-    href: lineup ? lineupHref(l.id) : reasons.length > 0 ? l.href || leagueEntryHref(l) : leagueEntryHref(l),
+    href: waiver ? '/core/waivers?league=' + encodeURIComponent(l.id)
+      : lineup ? lineupHref(l.id) : reasons.length > 0 ? l.href || leagueEntryHref(l) : leagueEntryHref(l),
+    kickoff: l.hurtStarterKickoffAt ?? null,
     reasons,
     score: l.score ?? null,
     standing: standingOf(l),
   }
 }
 
-export function buildHomeGlance(leagues: readonly Dash34League[]): HomeGlance {
+export function buildHomeGlance(leagues: readonly Dash34League[], nowMs = Date.now()): HomeGlance {
   const groups = leagueCardGroups(leagues, leagues, leagues.length).map(({ league, islands }) => ({
     league: rowOf(league, false),
     islands: islands.map((i) => rowOf(i, true)),
   }))
   const needsOf = (g: GlanceGroup) => g.league.reasons.length > 0 || g.islands.some((i) => i.reasons.length > 0)
-  const needs = groups.filter(needsOf)
-  const set = groups.filter((g) => !needsOf(g))
-  const rows = needs.flatMap((g) => [g.league, ...g.islands]).filter((r) => r.reasons.length > 0)
-  // The button, in order: a starter out or an empty slot (a certain zero), then a live draft (the clock
-  // may pick for you), then a questionable starter (a risk to check).
-  const fix = (r: GlanceRow) => r.reasons.some((x) => x.kind === 'out' || x.kind === 'empty')
-  const drafting = (r: GlanceRow) => r.reasons.some((x) => x.kind === 'drafting')
-  const first = rows.find(fix) ?? rows.find(drafting) ?? rows[0] ?? null
+  // Keep each Survivor family together, but let a more urgent island set
+  // its family's position and be the actual destination of the first action.
+  const ranked = groups.flatMap(group => [group.league, ...group.islands]
+    .filter(row => row.reasons.length)
+    .map(row => ({ group, row, priority: rowPriority(row, nowMs) })))
+    .sort((a, b) => comparePriorities(a.priority, b.priority))
+  const first = ranked[0]?.row
   return {
-    needs,
-    set,
-    needCount: rows.length,
+    needs: [...new Set(ranked.map(item => item.group))],
+    set: groups.filter(group => !needsOf(group)),
+    needCount: ranked.length,
+    firstReason: ranked[0]?.priority ?? null,
     primary: first
       ? {
-          kind: fix(first) ? 'lineup' : drafting(first) ? 'draft' : 'check',
+          kind: ranked[0].priority.kind,
           leagueName: first.name,
           href: first.href,
         }

@@ -423,11 +423,11 @@ async function GlanceCard({
   return (
     <HomeGlance
       viewerId={viewerId}
-      glance={buildHomeGlance(data.allLeagues ?? data.leagues ?? [])}
+      glance={buildHomeGlance(data.allLeagues ?? data.leagues ?? [], now.getTime())}
       briefing={
         <ChimmyBriefing
           loads={loads}
-          names={new Map((data.allLeagues ?? data.leagues ?? []).map((l) => [l.id, l.name]))}
+          names={new Map((data.allLeagues ?? data.leagues ?? []).filter(l => !l.survival?.eliminated).map(l => [l.id, l.name]))}
           now={now}
           language={language}
           isHidden={isHidden}
