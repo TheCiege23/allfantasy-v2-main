@@ -55,6 +55,43 @@ describe('rookie lottery room', () => {
     expect(card.textContent).toContain('You own this pick from Colorado.')
   })
 
+  it('shows what each finish earns before the season, when no team has balls yet', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({
+      ...preview, isCommissioner: false, viewerRosterIds: ['a'], ready: false, odds: [], finishBalls: [2, 3, 3, 3, 2, 1], ballCount: 14, drawCount: 6, protectedFloor: 5,
+    })))
+    const page = render(<RookieLotteryBoard leagueId="league" />)
+    expect((await page.findByText('Before the season')).getAttribute('role')).toBe('status')
+    const rows = within(page.getByRole('table')).getAllByRole('row').slice(1).map(row => [...row.children].map(cell => cell.textContent))
+    expect(rows).toEqual([
+      ['1 (worst)', '2', '14.3%'], ['2–4', '3', '21.4%'], ['5', '2', '14.3%'], ['6', '1', '7.1%'], ['Playoff teams', '0', '—'],
+    ])
+    expect(page.getByText('6 teams')).toBeTruthy()
+    expect(page.getByText(/cannot pick later than 1\.05/)).toBeTruthy()
+    expect(page.getByRole('link', { name: /Back to league/ }).getAttribute('href')).toBe('/league/league')
+    expect(page.queryByRole('heading', { name: 'Your balls' })).toBeNull()
+  })
+
+  it('always leaves a way out when there is no lottery to show', async () => {
+    const links = (page: ReturnType<typeof render>) => page.getAllByRole('link').map(link => link.getAttribute('href'))
+    const off = { ...preview, activeSpecialMode: null, supportsSpecialOrders: true }
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ...off, isCommissioner: false })))
+    const member = render(<RookieLotteryBoard leagueId="league" />)
+    expect(await member.findByText('This league does not use a rookie lottery.')).toBeTruthy()
+    expect(links(member)).toEqual(['/league/league'])
+    member.unmount()
+
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ...off, isCommissioner: true })))
+    const commissioner = render(<RookieLotteryBoard leagueId="league" />)
+    expect(await commissioner.findByRole('link', { name: 'Open draft settings' })).toBeTruthy()
+    expect(links(commissioner)).toEqual(['/league/league', '/league/league?view=settings&settingsPanel=draft'])
+    commissioner.unmount()
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })))
+    const stranger = render(<RookieLotteryBoard leagueId="league" />)
+    expect(await stranger.findByRole('link', { name: 'Your leagues' })).toBeTruthy()
+    expect(links(stranger)).toEqual(['/core'])
+  })
+
   it('shows the finished draw with a replay', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ ...preview, isCommissioner: false, broadcast: rookieLotteryBroadcast(official, first + 600_000) })))
     const page = render(<RookieLotteryBoard leagueId="league" />)

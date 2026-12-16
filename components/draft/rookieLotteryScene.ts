@@ -88,7 +88,7 @@ function paintBall(canvas: HTMLCanvasElement, ball: DrumBall, team: DrumTeam | u
       } else {
         g.fillStyle = team?.color ?? '#0b2a44'
         g.font = `900 ${Math.round(w * 0.075)}px Archivo, system-ui, sans-serif`
-        g.fillText(team ? initials(team.name) : 'AF', 0, w * 0.004)
+        g.fillText(team?.name ? initials(team.name) : 'AF', 0, w * 0.004)
       }
     })
   }

@@ -24,7 +24,7 @@ export function RookieLotteryPreviewClient({ options }: { options: Record<string
     const eligible = Array.from({ length: count }, (_, i) => ({ rosterId: `t${i}`, displayName: SAMPLE[i]?.[0] ?? `Franchise ${i + 1}` }))
     const playoff = Array.from({ length: 6 }, (_, i) => ({ rosterId: `p${i}`, displayName: ['Wild Card Willies', 'Bubble Boys', 'Semi Tough', 'Almost Famous', 'Silver Medalists', 'The Champs'][i] }))
     const plan = rookieLotteryPlan(format, count)
-    const odds = rookieBallOdds(eligible, format).map((row, i) => ({
+    const odds = (phase === 'early' ? [] : rookieBallOdds(eligible, format)).map((row, i) => ({
       ...row, displayName: eligible[i].displayName, limit: null,
       avatarUrl: SAMPLE[i]?.[1] ? `https://sleepercdn.com/images/team_logos/nfl/${SAMPLE[i][1]}.png` : null,
       record: `${2 + Math.floor(i / 2)}-${12 - Math.floor(i / 2)}`, pointsFor: 1288.4 + i * 37.3, maxPf: 1702.6 + i * 41.9,
@@ -43,9 +43,9 @@ export function RookieLotteryPreviewClient({ options }: { options: Record<string
       const broadcast = rookieLotteryBroadcast(lottery)
       if (url.includes('liveSeason')) return answer({ scheduledAt, broadcast })
       return answer({
-        season: 2027, activeSpecialMode: 'nba_lottery', isCommissioner: commish, scheduledAt, ballCount: plan.ballCount, odds,
+        season: 2027, activeSpecialMode: phase === 'none' ? null : 'nba_lottery', supportsSpecialOrders: true, isCommissioner: commish, scheduledAt, ballCount: plan.ballCount, odds,
         viewerRosterIds: [`t${Math.min(1, count - 1)}`], pickOwners: count > 3 ? { t3: { rosterId: 't1', name: SAMPLE[1][0] } } : {},
-        ready: phase !== 'projected', projected: phase === 'projected', warning: null,
+        finishBalls: phase === 'early' ? plan.balls : [], ready: phase !== 'projected' && phase !== 'early', projected: phase === 'projected', warning: null,
         chatPosted: Boolean(lottery && Date.now() > rookieLotteryRevealEnd(lottery)), format, ranking, rankedByPointsFor: false,
         protectedTeams: plan.protectedTeams, protectedFloor: plan.protectedFloor, drawCount: plan.drawCount, broadcast,
       })
