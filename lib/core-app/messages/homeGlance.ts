@@ -6,6 +6,10 @@ import { defineMessages } from '@/lib/i18n/messages'
  */
 export const homeGlanceMessages = defineMessages({
   en: {
+    homeView: 'Home view',
+    focusView: 'Focus',
+    fullView: 'Full view',
+    moreTools: 'Briefing and tools',
     headquarters: 'Fantasy home',
     commissioner: 'Commissioner',
     runLeagues: 'Manage leagues',
@@ -82,6 +86,10 @@ export const homeGlanceMessages = defineMessages({
     perMonth: (price: string) => `${price}/mo`,
   },
   es: {
+    homeView: 'Vista de inicio',
+    focusView: 'Enfoque',
+    fullView: 'Vista completa',
+    moreTools: 'Resumen y herramientas',
     headquarters: 'Inicio de fantasy',
     commissioner: 'Comisionado',
     runLeagues: 'Administrar ligas',

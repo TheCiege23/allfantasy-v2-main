@@ -48,6 +48,20 @@ export function HomeGlance({
   streakDays: number | null
 }) {
   const m = useMessages(homeGlanceMessages)
+  const large = leagueCount > 10
+  const storageKey = 'af-home-view:' + (viewerId ?? 'local')
+  const [preference, setPreference] = useState<{ key: string; full: boolean } | null>(null)
+  useEffect(() => {
+    if (!large) return
+    try {
+      setPreference({ key: storageKey, full: localStorage.getItem(storageKey) === 'full' })
+    } catch { /* Keep the default when device storage is unavailable. */ }
+  }, [large, storageKey])
+  const focused = large && !(preference?.key === storageKey && preference.full)
+  function chooseView(full: boolean) {
+    setPreference({ key: storageKey, full })
+    try { localStorage.setItem(storageKey, full ? 'full' : 'focus') } catch { /* Session only. */ }
+  }
   const [clock, setClock] = useState(nowMs)
   useEffect(() => {
     if (!feed) return
@@ -82,9 +96,30 @@ export function HomeGlance({
       : ['draft-hq', '/core/draft-hq', m.draft, m.draftHint] as const,
   ] as const
   const title = needCount > 0 ? m.needYou(needCount) : leagueCount === 0 ? m.noLeaguesTitle : m.allSetTitle
+  const extras = (
+    <>
+      {leagueCount > 0 ? <BriefContext.Provider value={{ glance, now }}>{briefing}</BriefContext.Provider> : null}
+      <nav className="af-hgl-explore" aria-label={m.explore}>
+        {destinations.map(([icon, href, label, hint]) => (
+          <Link href={href} key={href} data-core-nav="">
+            <CoreNavIcon navKey={icon} size={21} />
+            <b>{label}</b>
+            <span>{hint}</span>
+          </Link>
+        ))}
+      </nav>
+    </>
+  )
   const sub = leagueCount === 0 ? m.noLeaguesSub : null
   return (
-    <section className="af-hgl" aria-labelledby="af-hgl-title" data-testid="home-glance">
+    <section className="af-hgl" aria-labelledby="af-hgl-title" data-testid="home-glance" data-focus={focused || undefined}>
+      {large && (
+        <div className="af-hgl-view" role="group" aria-label={m.homeView}>
+          <button type="button" aria-pressed={focused} onClick={() => chooseView(false)}>{m.focusView}</button>
+          <button type="button" aria-pressed={!focused} onClick={() => chooseView(true)}>{m.fullView}</button>
+          <Link href="/core/leagues">{m.manage} · {leagueCount} ↗</Link>
+        </div>
+      )}
       <OptionalInfo
         storageKey={`af-home-summary:${viewerId ?? 'local'}`}
         fallback={
@@ -131,7 +166,7 @@ export function HomeGlance({
               <CoreNavIcon navKey="chimmy" size={20} /> {m.ask}
             </button>
           </div>
-          {leagueCount > 0 && (
+          {leagueCount > 0 && (!focused || scores.length > 0) && (
             <div className="af-hgl-totals">
               <Link href="/core/leagues"><strong>{leagueCount}</strong>{m.manage} <span aria-hidden>↗</span></Link>
               {scores.length > 0 && <span><strong>{ahead}</strong>{m.ahead}</span>}
@@ -147,19 +182,9 @@ export function HomeGlance({
           <span>{m.runLeagues} →</span>
         </Link>
       )}
-      {leagueCount > 0 ? <BriefContext.Provider value={{ glance, now }}>{briefing}</BriefContext.Provider> : null}
-      <nav className="af-hgl-explore" aria-label={m.explore}>
-        {destinations.map(([icon, href, label, hint]) => (
-          <Link href={href} key={href} data-core-nav="">
-            <CoreNavIcon navKey={icon} size={21} />
-            <b>{label}</b>
-            <span>{hint}</span>
-          </Link>
-        ))}
-      </nav>
-
+      {!focused && extras}
       {needs.length > 0 ? (
-        <GlanceList title={m.needsYouList} count={needCount} groups={needs} testId="home-glance-needs" limit={NEEDS_SHOWN} />
+        <GlanceList title={m.needsYouList} count={needCount} groups={needs} testId="home-glance-needs" limit={focused ? 3 : NEEDS_SHOWN} />
       ) : null}
       {set.length > 0 ? (
         <GlanceList
@@ -168,9 +193,15 @@ export function HomeGlance({
           groups={set}
           testId="home-glance-set"
           link={{ href: '/import', label: m.createOrImport }}
-          folded
+          folded={focused ? 'always' : true}
         />
       ) : null}
+      {focused && (
+        <details className="af-hgl-tools">
+          <summary>{briefing ? m.moreTools : m.explore}</summary>
+          {extras}
+        </details>
+      )}
     </section>
   )
 }
@@ -183,7 +214,7 @@ export function HomeGlance({
  * reach every league, and no row is dropped.
  */
 const NEEDS_SHOWN = 5
-/** Never fold away a single row: "Show 1 more" costs the same tap as the row itself. */
+/** In full view, avoid folding a single row: "Show 1 more" costs the same tap as the row itself. */
 const FOLD_AT = 7
 
 function rowCount(groups: GlanceGroup[]): number {
@@ -192,7 +223,7 @@ function rowCount(groups: GlanceGroup[]): number {
 
 /** Split at a league boundary, so an Exile Island row always stays under its main league. */
 function splitGroups(groups: GlanceGroup[], limit: number): [GlanceGroup[], GlanceGroup[]] {
-  if (rowCount(groups) < FOLD_AT) return [groups, []]
+  if (limit === NEEDS_SHOWN && rowCount(groups) < FOLD_AT) return [groups, []]
   const shown: GlanceGroup[] = []
   let rows = 0
   for (const group of groups) {
@@ -235,11 +266,11 @@ function GlanceList({
   /** Show this many rows, then fold the rest behind "Show all". */
   limit?: number
   /** Fold the whole list behind its heading — for rows that need nothing ("All set"). */
-  folded?: boolean
+  folded?: boolean | 'always'
 }) {
   const m = useMessages(homeGlanceMessages)
   const linkEl = link ? <Link href={link.href} className="af-hgl-block-link">{link.label}</Link> : null
-  if (folded && rowCount(groups) >= FOLD_AT) {
+  if (folded === 'always' || (folded && rowCount(groups) >= FOLD_AT)) {
     return (
       <details className="af-hgl-block af-hgl-fold" data-testid={testId}>
         <summary className="af-hgl-block-head">

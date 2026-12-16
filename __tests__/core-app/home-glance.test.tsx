@@ -160,7 +160,7 @@ describe('HomeGlance — what the top of the home says', () => {
     expect(screen.getByText('4-day streak')).toBeTruthy()
   })
 
-  it('a long account folds: five "Needs you" rows lead and "All set" closes behind its heading (2026-12-14)', () => {
+  it('a long account folds: three "Needs you" rows lead and "All set" closes behind its heading (2026-12-14)', () => {
     // A 94-league account rendered every row inline — a 9,272px home. Every row is still in the DOM.
     const many = [
       ...Array.from({ length: 12 }, (_, i) => league(`n${i}`, { name: `Need ${i}`, hurtStarters: 1 })),
@@ -170,11 +170,11 @@ describe('HomeGlance — what the top of the home says', () => {
     const needs = screen.getByTestId('home-glance-needs')
     const shown = needs.querySelector('.af-hgl-list--head')!
     const more = needs.querySelector('details.af-hgl-more') as HTMLDetailsElement
-    expect(shown.querySelectorAll('a.af-hgl-row')).toHaveLength(5)
+    expect(shown.querySelectorAll('a.af-hgl-row')).toHaveLength(3)
     expect(shown.textContent).toContain('Need 0')
     expect(more.open).toBe(false)
-    expect(more.querySelector('summary')!.textContent).toContain('Show 7 more')
-    expect(more.querySelectorAll('a.af-hgl-row')).toHaveLength(7)
+    expect(more.querySelector('summary')!.textContent).toContain('Show 9 more')
+    expect(more.querySelectorAll('a.af-hgl-row')).toHaveLength(9)
     const set = screen.getByTestId('home-glance-set') as HTMLDetailsElement
     expect(set.tagName).toBe('DETAILS')
     expect(set.open).toBe(false)
@@ -184,6 +184,24 @@ describe('HomeGlance — what the top of the home says', () => {
     // The import link never sits inside the summary — a link inside a toggle is two controls in one.
     expect(set.querySelector('summary a')).toBeNull()
     expect(screen.getByRole('link', { name: 'Create or import' })).toBeTruthy()
+  })
+
+  it('switches after ten leagues and remembers full view for this viewer only', () => {
+    const many = Array.from({ length: 11 }, (_, i) => league(String(i), { hurtStarters: 1 }))
+    const view = (n: number, id: string) => <HomeGlance viewerId={id} glance={buildHomeGlance(many.slice(0, n))} leagueCount={n} streakDays={null} />
+    const { rerender, container } = render(view(10, 'many'))
+    expect(screen.queryByRole('button', { name: 'Focus' })).toBeNull()
+    rerender(view(11, 'many'))
+    const visible = () => container.querySelectorAll('.af-hgl-list--head .af-hgl-row').length
+    expect(visible()).toBe(3)
+    fireEvent.click(screen.getByRole('button', { name: 'Full view' }))
+    expect(visible()).toBe(5)
+    rerender(view(11, 'other'))
+    expect(visible()).toBe(3)
+    rerender(view(11, 'many'))
+    expect(visible()).toBe(5)
+    fireEvent.click(screen.getByRole('button', { name: 'Focus' }))
+    expect(visible()).toBe(3)
   })
 
   it('a short list never folds — "Show 1 more" would cost the same tap as the row', () => {
