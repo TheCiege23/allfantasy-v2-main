@@ -342,3 +342,63 @@ details[open] > summary .af-hgl-when-closed { display: none; }
   .af-hgl-more > summary i,
   .af-hgl-fold-hint i { transition: none; }
 }
+
+/* Large portfolios keep all groups reachable without repeating the directory. */
+.af-hgl-view {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.af-hgl-view :is(button,a), .af-hgl-tools > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font: 700 14px/1.25 var(--field-body);
+  color: var(--text2);
+  border: 0;
+  background: none;
+  text-decoration: none;
+  padding: 0;
+  cursor: pointer;
+}
+.af-hgl-view button[aria-pressed=true] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+.af-hgl-view a { color: var(--accent); margin-left: auto; }
+.af-hgl-tools > summary { width: 100%; justify-content: space-between; }
+.af-hgl-tools > summary::after { content: '+'; color: var(--accent); font-size: 21px; }
+.af-hgl-tools[open] > summary::after { content: '−'; }
+.af-hgl-view :focus-visible, .af-hgl-tools > summary:focus-visible { outline: 2px solid var(--accent); }
+.af-core .af-hgl[data-focus] :is(.af-hgl-list,.af-hgl-fold > summary,.af-hgl-more > summary) {
+  border: none;
+  background: transparent;
+  border-radius: 0;
+  padding-inline: 0;
+}
+.af-core .af-hgl[data-focus] .af-hgl-block { margin-block: 10px; }
+.af-core .af-hgl[data-focus] :is(.af-hgl-fold, .af-hgl-tools, .af-hgl-list) { border-top: 1px solid var(--line); }
+.af-core .af-hgl[data-focus] .af-hgl-block-head h2 {
+  font: 400 24px/1.25 var(--field-script);
+  color: var(--field-emphasis);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.af-core .af-hgl[data-focus] .af-hgl-row { padding: 10px 2px; }
+.af-core .af-hgl[data-focus] .af-hgl-totals a { display: none; }
+.af-core .af-hgl[data-focus] > .af-optional-info,
+.af-core .af-hgl[data-focus] .af-optional-info > .af-hgl-head {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.af-core .af-hgl[data-focus] .af-hgl-kicker > span:first-child {
+  font: 400 24px/1.25 var(--field-script);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.af-core .af-hgl[data-focus] .af-hgl-chimmy { background: none; border: 0; color: var(--accent); }
+.af-core .af-hgl[data-focus] .af-hgl-block-head h2 span {
+  color: var(--text2);
+  font: 700 14px/1.3 var(--field-body);
+}
