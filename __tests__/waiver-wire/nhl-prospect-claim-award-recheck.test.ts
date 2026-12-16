@@ -264,8 +264,10 @@ describe('a non-prospect claim is untouched', () => {
     h.claims = [claim('A', '7001', 5)]
     const [r] = await run()
     expect(r).toMatchObject({ success: true, addPlayerId: '7001', faabSpent: 5 })
-    expect(h.leagueFindUnique).toHaveBeenCalledTimes(1)
-    expect(h.leagueFindUnique.mock.calls[0][0].select.isDynasty).toBeUndefined()
+    // The run reads the league for itself (its settings, and since 2026-12-15 whether it is a Guilly league); none of
+    // those reads is the prospect rule's, which is the one that asks for `isDynasty`.
+    expect(h.leagueFindUnique).toHaveBeenCalled()
+    for (const [args] of h.leagueFindUnique.mock.calls) expect(args.select?.isDynasty).toBeUndefined()
     expect(h.db!.sportsDataCache.findUnique).not.toHaveBeenCalled()
     expect(h.db!.playerIdentityMap.findMany).not.toHaveBeenCalled()
     expect(h.sportsPlayerFindMany).not.toHaveBeenCalled()
