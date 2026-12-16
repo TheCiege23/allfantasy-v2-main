@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import { useRouter } from "next/navigation"
 import posthog from 'posthog-js'
 
@@ -20,9 +20,8 @@ interface Player {
 
 interface WaiverClaim {
   id: string
-  playerId: string
-  playerName: string
-  bidAmount: number
+  addPlayerId: string
+  faabBid: number | null
   status: string
 }
 
@@ -42,6 +41,12 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
   // budget let a broke manager see a full bar and submit claims the server
   // rejects — and `||` swallowed a real $0 as "no value, use the default".
   const [faabBalance, setFaabBalance] = useState<number | null>(null)
+  const [claimRosterId, setClaimRosterId] = useState<string | null>(null)
+  const [waiverType, setWaiverType] = useState<string | null>(null)
+  const [priority, setPriority] = useState<number | null>(null)
+  const posting = useRef(false)
+  const [reviewing, setReviewing] = useState(false)
+  const isFaab = waiverType === 'faab'
   const [isLoading, setIsLoading] = useState(true)
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null)
   const [bidAmount, setBidAmount] = useState("")
@@ -73,8 +78,8 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
         }
 
         const playersData = await playersRes.json()
-        const claimsData = await claimsRes.ok ? await claimsRes.json() : { claims: [] }
-        const stateData = await stateRes.ok ? await stateRes.json() : { faabBudget: 100 }
+        const claimsData = claimsRes.ok ? await claimsRes.json() : {}
+        const stateData = stateRes.ok ? await stateRes.json() : {}
 
         let availablePlayers = []
         if (playersData.players && Array.isArray(playersData.players)) {
@@ -83,8 +88,8 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
           availablePlayers = playersData
         }
 
-        const safePlayers = availablePlayers.map((p: any) => ({
-          id: p.id || `player-${Math.random()}`,
+        const safePlayers = availablePlayers.filter((p: Player) => p.id && p.name).map((p: Player) => ({
+          id: p.id,
           name: p.name || "Unknown",
           position: p.position || "N/A",
           team: p.team || "FA",
@@ -110,16 +115,12 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
           }
         }
 
-        const userClaims = claimsData.claims || []
-        setClaims(userClaims)
-        // Nullish coalescing (not ||) so a real $0 balance survives.
-        const resolvedFaab =
-          typeof stateData.faabBudget === 'number'
-            ? stateData.faabBudget
-            : typeof stateData.balance === 'number'
-              ? stateData.balance
-              : null
-        setFaabBalance(resolvedFaab)
+        const mine = claimsData.scope === 'mine' && Array.isArray(claimsData.claims)
+        setClaims(mine ? claimsData.claims : [])
+        setClaimRosterId(mine ? stateData.claimRoster?.id ?? null : null)
+        setWaiverType(stateData.settings?.normalizedWaiverType ?? null)
+        setPriority(stateData.claimRoster?.waiverPriority ?? null)
+        setFaabBalance(stateData.claimRoster?.faabRemaining ?? null)
       } catch (error) {
         console.error("Failed to load waiver data:", error)
         setError(error instanceof Error ? error.message : "Failed to load waiver wire")
@@ -156,24 +157,33 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
     return filtered
   }, [players, searchQuery, positionFilter, showRookiesOnly])
 
-  // Submit a claim
-  const handleSubmitClaim = async () => {
-    if (!selectedPlayer) return
-    const bid = parseInt(bidAmount) || 0
-    
-    if (isNaN(bid) || bid < 0) {
-      setError("Please enter a valid bid amount")
-      return
-    }
-    
-    // Client-side budget check only when the real balance is known. When it
-    // isn't, we let the server be the authority rather than validating against
-    // an invented number.
-    if (faabBalance != null && bid > faabBalance) {
-      setError(`You only have $${faabBalance} remaining`)
-      return
-    }
+  function selectPlayer(player: Player) {
+    if (isSubmitting) return
+    setReviewing(false)
+    setSelectedPlayer(player)
+    setBidAmount('')
+    setError(null)
+    setSuccess(null)
+  }
 
+  const handleSubmitClaim = async () => {
+    if (!selectedPlayer || !claimRosterId || !waiverType || posting.current) return
+    const bid = isFaab ? Number(bidAmount) : null
+    if (bid != null && (!/^\d+$/.test(bidAmount) || !Number.isSafeInteger(bid) || faabBalance == null || bid > faabBalance)) {
+      setError("Check your balance and enter a whole-dollar bid.")
+      return
+    }
+    if (claims.some(c => c.addPlayerId === selectedPlayer.id && c.status === 'pending')) {
+      setError("You already have a pending claim for this player.")
+      return
+    }
+    if (!reviewing) {
+      setError(null)
+      setReviewing(true)
+      return
+    }
+    posting.current = true
+    setReviewing(false)
     setIsSubmitting(true)
     setError(null)
     setSuccess(null)
@@ -181,10 +191,10 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
     try {
       const res = await fetch(`/api/waiver-wire/leagues/${leagueId}/claims`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-af-roster-id": claimRosterId },
         body: JSON.stringify({
-          playerId: selectedPlayer.id,
-          bidAmount: bid,
+          addPlayerId: selectedPlayer.id,
+          faabBid: bid,
         }),
       })
 
@@ -194,51 +204,51 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
         throw new Error(data.error || "Failed to submit claim")
       }
 
-      const claimsRes = await fetch(`/api/waiver-wire/leagues/${leagueId}/claims`)
-      if (claimsRes.ok) {
-        const claimsData = await claimsRes.json()
-        setClaims(claimsData.claims || [])
-      }
-      
-      posthog.capture('waiver_claim_submitted', {
-        player_id: selectedPlayer.id,
-        player_position: selectedPlayer.position,
-        bid_amount: bid,
-        league_id: leagueId,
-      })
+      setClaims(previous => data.claim ? [...previous, data.claim] : previous)
       setSelectedPlayer(null)
       setBidAmount("")
-      setSuccess(`Claim submitted for ${selectedPlayer.name} with $${bid} bid`)
+      setSuccess('Claim submitted for ' + selectedPlayer.name + (bid == null ? '' : ' with $' + bid + ' bid'))
+      try {
+        posthog.capture('waiver_claim_submitted', {
+          player_id: selectedPlayer.id,
+          player_position: selectedPlayer.position,
+          bid_amount: bid,
+          league_id: leagueId,
+        })
+      } catch { /* A tracking failure cannot undo the claim. */ }
+
     } catch (error) {
       setError(error instanceof Error ? error.message : "Failed to submit claim")
     } finally {
+      posting.current = false
       setIsSubmitting(false)
     }
   }
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0a0a0a]">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--af-night)]">
         <div className="text-white/60">Loading waiver wire...</div>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-[var(--af-night)] text-white">
       {/* Header */}
-      <div className="sticky top-0 z-10 border-b border-white/5 bg-[#0a0a0a]/95 px-4 py-4 backdrop-blur-sm">
+      <div className="sticky top-0 z-10 border-b border-white/5 bg-[var(--af-night)]/95 px-4 py-4 backdrop-blur-sm">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-2xl font-bold">Waiver Wire</h1>
+              <h1 style={{ fontFamily: "var(--af-display-face)" }} className="text-3xl uppercase">Waiver Wire</h1>
               <p className="text-sm text-white/50">
-                {faabBalance != null ? `FAAB Budget: $${faabBalance}` : 'FAAB Budget: unavailable'}
+                {isFaab ? (faabBalance != null ? `FAAB Budget: $${faabBalance}` : 'FAAB Budget: unavailable') :
+                  waiverType === 'fcfs' ? 'First come, first served' : 'Waiver priority · ' + (priority ?? 'unknown')}
               </p>
             </div>
             <div className="flex items-center gap-4">
               <span className="text-sm text-white/50">
-                {claims.filter((c) => c.status === "pending").length} pending
+                {claimRosterId ? claims.filter((c) => c.status === "pending").length : 'Unknown'} pending
               </span>
               <button
                 onClick={() => router.push(`/league/${leagueId}`)}
@@ -340,7 +350,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                     <div className="col-span-5">Player</div>
                     <div className="col-span-3">Pos • Team</div>
                     <div className="col-span-2 text-right">Pts</div>
-                    <div className="col-span-2 text-right">Bid</div>
+                    <div className="col-span-2 text-right">{isFaab ? 'Bid' : 'Claim'}</div>
                   </div>
                 </div>
                 <div className="max-h-[600px] overflow-y-auto">
@@ -355,7 +365,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                         className={`group flex cursor-pointer items-center border-b border-white/5 p-3 transition hover:bg-white/5 ${
                           selectedPlayer?.id === player.id ? "bg-cyan-500/10" : ""
                         }`}
-                        onClick={() => setSelectedPlayer(player)}
+                        onClick={() => selectPlayer(player)}
                       >
                         <div className="grid w-full grid-cols-12 items-center gap-2">
                           <div className="col-span-5 flex min-w-0 flex-wrap items-center gap-1 [overflow-wrap:anywhere] sm:gap-3">
@@ -390,11 +400,11 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                             <button
                               onClick={(e) => {
                                 e.stopPropagation()
-                                setSelectedPlayer(player)
+                                selectPlayer(player)
                               }}
                               className="rounded border border-white/10 min-h-11 min-w-11 px-1 py-1 text-xs text-cyan-400 sm:px-3 transition hover:bg-white/10"
                             >
-                              Bid
+                              {isFaab ? 'Bid' : 'Claim'}
                             </button>
                           </div>
                         </div>
@@ -409,14 +419,14 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
             {activeTab === "myClaims" && (
               <div className="rounded-lg border border-white/10 bg-white/5 p-4">
                 {claims.length === 0 ? (
-                  <div className="text-center text-white/30">No claims submitted</div>
+                  <div className="text-center text-white/70">{claimRosterId ? 'No pending claims' : 'Pending claims unavailable'}</div>
                 ) : (
                   <div className="space-y-2">
                     {claims.map((claim) => (
                       <div key={claim.id} className="flex items-center justify-between border-b border-white/5 pb-2">
-                        <span>{claim.playerName}</span>
+                        <span>{players.find(p => p.id === claim.addPlayerId)?.name ?? claim.addPlayerId}</span>
                         <div className="flex items-center gap-3">
-                          <span className="text-white/50">${claim.bidAmount}</span>
+                          {claim.faabBid != null && <span className="text-white/50">${claim.faabBid}</span>}
                           <span
                             className={`text-xs ${
                               claim.status === "pending"
@@ -459,7 +469,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
           <div className={selectedPlayer && preselectPlayerId === selectedPlayer.id && activeTab === "available" ? "order-first min-w-0 lg:order-none" : "min-w-0"}>
             <div className="sticky top-24 rounded-lg border border-white/10 bg-white/5 p-4">
               <h2 className="mb-4 text-sm font-medium uppercase tracking-wider text-white/50">
-                {selectedPlayer ? "Place Bid" : "Select a Player"}
+                {selectedPlayer ? "Review claim" : "Select a Player"}
               </h2>
               {selectedPlayer ? (
                 <div>
@@ -497,10 +507,11 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                     )}
                   </div>
 
-                  <div className="mb-4">
-                    <label className="mb-1 block text-sm text-white/60">Bid Amount ($)</label>
+                  {isFaab && !reviewing && <div className="mb-4">
+                    <label htmlFor="claim-bid" className="mb-1 block text-sm text-white/70">Bid Amount ($)</label>
                     <input
                       type="number"
+                      id="claim-bid"
                       value={bidAmount}
                       onChange={(e) => setBidAmount(e.target.value)}
                       min="0"
@@ -525,18 +536,23 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                         </button>
                       )}
                     </div>
-                  </div>
-
+                  </div>}
+                  {!claimRosterId || !waiverType ? <p>Check your league platform or refresh your roster before submitting.</p> : null}
+                  {reviewing && <p role="status" className="mb-4">
+                    Add {selectedPlayer.name} · No drop{isFaab ? ' · $' + bidAmount : ''}
+                    {waiverType === 'fcfs' ? ' · May process immediately' : ''}
+                  </p>}
                   <div className="flex gap-2">
                     <button
                       onClick={handleSubmitClaim}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || !claimRosterId || !waiverType || (isFaab && faabBalance == null)}
                       className="flex-1 rounded-lg bg-cyan-500 py-2 font-medium text-black transition hover:bg-cyan-400 disabled:opacity-50"
                     >
-                      {isSubmitting ? "Submitting..." : "Submit Claim"}
+                      {isSubmitting ? "Submitting..." : reviewing ? "Confirm and submit claim" : "Review claim"}
                     </button>
                     <button
                       onClick={() => {
+                        setReviewing(false)
                         setSelectedPlayer(null)
                         setBidAmount("")
                       }}
@@ -548,7 +564,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                 </div>
               ) : (
                 <div className="text-center text-white/30">
-                  Click a player to place a bid
+                  Choose a player to review a claim
                 </div>
               )}
             </div>

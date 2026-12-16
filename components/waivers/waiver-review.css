@@ -1,0 +1,46 @@
+.af-frame.af-waiver-review {
+  padding: clamp(14px, 3vw, 24px);
+  background: var(--af-field-art) right center / cover, var(--surface, var(--af-night));
+  border: 1px solid var(--accent-line, #65e4fa55);
+  border-radius: var(--radius, 16px);
+  color: var(--text, #f4f9fc);
+  min-width: 0;
+  font-family: var(--af-body-face);
+}
+.af-waiver-review h2, .af-waiver-facts h3 {
+  margin: 0;
+  font: 400 clamp(1.35rem, 3vw, 1.85rem)/1.25 var(--af-display-face);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.af-waiver-review h2 span {
+  display: inline-block;
+  font: 400 1.25rem/1.4 var(--af-script-face);
+  text-transform: none;
+  color: var(--accent, var(--af-ice));
+}
+.af-waiver-facts { min-width: 0; margin-block: 16px; overflow-wrap: anywhere; }
+.af-waiver-facts p, .af-waiver-review > p { margin-block: 8px; font: 500 .94rem/1.5 var(--af-body-face); }
+.af-waiver-facts dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 8px;
+  margin-block: 12px;
+}
+.af-waiver-facts dl > div { background: var(--surface2, var(--af-card-blue)); border-radius: 10px; padding: 10px; }
+.af-waiver-facts dt { font-size: .84rem; color: var(--muted, #b6cbdc); }
+.af-waiver-facts dd { margin: 3px 0 0; color: var(--text, #f4f9fc); font: 700 1rem/1.5 'JetBrains Mono', monospace; }
+.af-waiver-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.af-waiver-actions button, .af-waiver-actions a {
+  padding: 11px 14px;
+  border-radius: 10px;
+  font: 700 .94rem/1.45 var(--af-body-face);
+  min-height: 44px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line, #ffffff40);
+}
+.af-waiver-actions button:first-child { background: var(--af-ice); color: var(--af-night); }
+.af-waiver-actions button:disabled { opacity: .7; cursor: wait; }
+.af-waiver-actions a { text-decoration: underline; text-underline-offset: 3px; border-color: transparent; }
+.af-waiver-actions :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

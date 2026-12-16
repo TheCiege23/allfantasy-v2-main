@@ -54,5 +54,5 @@ export default function WaiverWirePage() {
     )
   }
 
-  return <WaiverWireClient leagueId={leagueId} preselectPlayerId={searchParams?.get("playerId") ?? null} />
+  return <WaiverWireClient key={leagueId} leagueId={leagueId} preselectPlayerId={searchParams?.get("playerId") ?? null} />
 }
