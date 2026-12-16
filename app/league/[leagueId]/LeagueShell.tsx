@@ -1903,6 +1903,20 @@ export function LeagueShell({
           selectInitialTab={!nativeWorkspace}
           keeperSelectionOpen={keeperSelectionOpen}
           sourceLeagueId={sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null}
+          leagueActions={
+            activeTab !== 'commissioner' && (
+              <LeagueHomeActions
+                key={league.id}
+                leagueId={league.id}
+                name={selectedLeague.name ?? 'League'}
+                commissioner={isCommissioner}
+                home={[defaultTab, tabDefs[0]?.id, 'native_home', 'home', 'league', 'dynasty', 'devy', 'c2c'].includes(activeTab)}
+                dynasty={isDynastyLeague(league)}
+                sleeperBoard={Boolean(league.isDynasty && league.platform?.toLowerCase() === 'sleeper' && String(league.sport ?? 'NFL').toUpperCase() === 'NFL')}
+                order={homeRookieOrder(league.settings)}
+              />
+            )
+          }
           headingBadges={isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={league.id} variant="native" /> : null}
           importActions={
             !isAfHostedPlatform(league.platform) ? (
@@ -2104,18 +2118,6 @@ export function LeagueShell({
               capSummary={capSummary}
               capRosterId={capRosterId}
             />}
-
-            {(activeTab === defaultTab || activeTab === tabDefs[0]?.id || activeTab === 'native_home' || activeTab === 'home' || activeTab === 'league' || activeTab === 'dynasty' || activeTab === 'devy' || activeTab === 'c2c') && (
-              <LeagueHomeActions
-                key={league.id}
-                leagueId={league.id}
-                name={selectedLeague.name ?? 'League'}
-                commissioner={isCommissioner}
-                dynasty={isDynastyLeague(league)}
-                sleeperBoard={Boolean(league.isDynasty && league.platform?.toLowerCase() === 'sleeper' && String(league.sport ?? 'NFL').toUpperCase() === 'NFL')}
-                order={homeRookieOrder(league.settings)}
-              />
-            )}
 
             {dispersalDraftInProgress ? (
               <div className="shrink-0 border-b border-[#ff3d81]/20 bg-[#081226] px-4 py-2.5">

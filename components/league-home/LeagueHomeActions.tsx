@@ -1,6 +1,6 @@
 'use client'
 
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ListOrdered, ShieldCheck, X } from 'lucide-react'
 import type { HomeRookieOrder } from '@/lib/rookie-order/homeRookieOrder'
 import './league-home-actions.css'
@@ -13,15 +13,16 @@ type Props = {
   leagueId: string
   name: string
   commissioner: boolean
+  home?: boolean
   dynasty: boolean
   sleeperBoard: boolean
   order?: HomeRookieOrder | null
 }
 
-export function LeagueHomeActions({ leagueId, name, commissioner, dynasty, sleeperBoard, order }: Props) {
+export function LeagueHomeActions({ leagueId, name, commissioner, home = true, dynasty, sleeperBoard, order }: Props) {
   const [panel, setPanel] = useState<'hub' | 'order' | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
-  const title = useId()
+  const title = panel === 'hub' ? 'Commissioner Hub' : 'Rookie Draft Order'
   const hub = '/core/commissioner?league=' + encodeURIComponent(leagueId)
   useEffect(() => {
     const node = dialog.current
@@ -30,21 +31,23 @@ export function LeagueHomeActions({ leagueId, name, commissioner, dynasty, sleep
     return () => node.close()
   }, [panel])
 
+  if (!home && !commissioner) return null
+
   return (
-    <div className="league-home-actions" data-dynasty={dynasty}>
+    <div className="league-home-actions" data-dynasty={home && dynasty}>
       {commissioner && <button type="button" aria-haspopup="dialog" onClick={() => setPanel('hub')}>
         <ShieldCheck aria-hidden size={20} /> Commissioner Hub
       </button>}
-      <button type="button" aria-haspopup="dialog" onClick={() => setPanel('order')}>
+      {home && <button type="button" aria-haspopup="dialog" onClick={() => setPanel('order')}>
         <ListOrdered aria-hidden size={20} /> Rookie Draft Order
-      </button>
-      {panel && <dialog ref={dialog} aria-labelledby={title} onClose={e => {
+      </button>}
+      {panel && <dialog ref={dialog} aria-label={title} onClose={e => {
         if (!e.currentTarget.open) setPanel(null)
       }} onClick={e => {
         if (e.target === e.currentTarget) dialog.current?.close()
       }}>
         <div className="league-popup-head">
-          <div><small>{name}</small><h2 id={title}>{panel === 'hub' ? 'Commissioner Hub' : 'Rookie Draft Order'}</h2></div>
+          <div><small>{name}</small><h2>{title}</h2></div>
           <button type="button" aria-label="Close" onClick={() => dialog.current?.close()}><X aria-hidden /></button>
         </div>
         <div className="league-popup-body">
