@@ -20,7 +20,8 @@
   cursor: pointer;
   text-align: center;
 }
-.league-home-actions > button {
+/* Outrank the workspace's inherited button font regardless of stylesheet order. */
+.league-home-actions > button[aria-haspopup="dialog"] {
   flex: 1 1 236px;
   font: 400 22px/1.2 'Sedgwick Ave Display', system-ui, sans-serif;
   color: #56e6ff;

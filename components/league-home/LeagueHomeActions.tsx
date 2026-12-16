@@ -31,14 +31,15 @@ export function LeagueHomeActions({ leagueId, name, commissioner, home = true, d
     return () => node.close()
   }, [panel])
 
-  if (!home && !commissioner) return null
+  const showOrder = home || dynasty
+  if (!showOrder && !commissioner) return null
 
   return (
-    <div className="league-home-actions" data-dynasty={home && dynasty}>
+    <div className="league-home-actions" data-dynasty={dynasty}>
       {commissioner && <button type="button" aria-haspopup="dialog" onClick={() => setPanel('hub')}>
         <ShieldCheck aria-hidden size={20} /> Commissioner Hub
       </button>}
-      {home && <button type="button" aria-haspopup="dialog" onClick={() => setPanel('order')}>
+      {showOrder && <button type="button" aria-haspopup="dialog" onClick={() => setPanel('order')}>
         <ListOrdered aria-hidden size={20} /> Rookie Draft Order
       </button>}
       {panel && <dialog ref={dialog} aria-label={title} onClose={e => {
