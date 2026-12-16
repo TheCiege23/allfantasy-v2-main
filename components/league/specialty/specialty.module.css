@@ -89,18 +89,6 @@
 .hero>.veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(7, 8, 13, .95) 0%, rgba(7, 8, 13, .82) 50%, rgba(7, 8, 13, .3) 100%); }
 /* Salary Cap shares the landing field, display faces and ink across the home and bid checker. */
 .sp[data-specialty='salary'] {
-  --sp-bg: var(--af-night);
-  --sp-card: var(--af-card-blue);
-  --sp-card2: var(--af-raised-blue);
-  --sp-chip: #112d44;
-  --sp-track: #112d44;
-  --sp-t2: #c5d8e6;
-  --sp-t3: #a3bdcf;
-  --sp-line: rgb(139 203 230 / 18%);
-  --sp-clock: #081829de;
-  --sp-btn: #0d283d;
-  --sp-btn-hover: #133953;
-  --sp-acc-text: var(--af-ice);
   font-family: var(--af-body-face);
 }
 .sp[data-specialty='salary'] .hero>.veil {
@@ -243,7 +231,6 @@
   --sp-blue: #1d4ed8;
   --sp-blue-soft: rgba(37, 99, 235, .1);
 }
-:global(html[data-mode='light']) .sp[data-specialty='salary'] { --sp-acc-text: #00647a; }
 /* Primary buttons are often <a>: `.nl-workspace a { color: inherit }` beats `.btnP`, so they take the panel's text
  * colour. In dark that inherited colour is near-white; in light it would be dark text on the accent. Keep the ink. */
 :global(html[data-mode='light']) .sp[data-specialty='guillotine'] .btnP,

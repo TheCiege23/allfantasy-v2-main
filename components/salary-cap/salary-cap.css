@@ -4,6 +4,18 @@
   --cap-edge: rgb(148 207 238 / 18%);
 }
 html:not([data-mode="light"]) [data-specialty="salary"] {
+  --sp-bg: var(--af-night);
+  --sp-card: var(--af-card-blue);
+  --sp-card2: var(--af-raised-blue);
+  --sp-chip: #112d44;
+  --sp-track: #112d44;
+  --sp-t2: #c5d8e6;
+  --sp-t3: #a3bdcf;
+  --sp-line: rgb(139 203 230 / 18%);
+  --sp-clock: #081829de;
+  --sp-btn: #0d283d;
+  --sp-btn-hover: #133953;
+  --sp-acc-text: var(--af-ice);
   --text: #f4fbff;
   --text2: #c5d8e6;
   --muted: #a3bdcf;
@@ -18,6 +30,7 @@ html[data-mode="light"] [data-specialty="salary"] {
   --cap-key: #00647a;
   --cap-edge: rgb(7 64 96 / 18%);
 }
+html[data-mode="light"] [data-specialty="salary"] > div { --sp-acc-text: var(--cap-key); }
 [data-specialty="salary"] :is(button,a,select,input,summary,textarea):focus-visible {
   outline: 3px solid var(--cap-key);
   outline-offset: 2px;

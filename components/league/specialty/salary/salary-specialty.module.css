@@ -88,7 +88,7 @@
   .col { height: 96px; }
   .year>b { font-size: 13px; }
   .year>span { font-size: 11px; text-align: center; max-width: 100%; padding-inline: 0; }
-  .year>span:last-child:not(:nth-child(3)) { font: 700 10px/1.35 var(--af-body-face); }
+  .year>span:last-child:not(:nth-child(3)) { font: 700 11px/1.35 var(--af-body-face); }
 }
 :global(html[data-mode='light']) .segActive { background: #087fa2; }
 :global(html[data-mode='light']) .stepper>output:not(.over) { color: #00647a; }
