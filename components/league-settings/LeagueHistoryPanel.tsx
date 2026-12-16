@@ -121,16 +121,18 @@ export function LeagueHistoryPanel({ leagueId }: Props) {
       {backfill && ['partial', 'source_unavailable', 'failed'].includes(backfill.status) && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2 text-[12px] text-amber-100">
           <p>{backfill.status === 'source_unavailable' ? labels.historyUnavailable :
-            backfill.status === 'partial' ? labels.historyPartial : t('history.backfillFailed')}</p>
-          <p>{backfill.error}</p>
+            backfill.status === 'partial' ? labels.historyPartial : t('history.backfillFailed')} {backfill.error}</p>
           <button
             type="button"
             onClick={async () => {
               const response = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/backfill/retry`, {
                 method: 'POST',
                 credentials: 'include',
-              })
-              if (!response.ok) return
+              }).catch(() => null)
+              if (!response?.ok) {
+                setBackfill({ ...backfill, status: 'failed', error: labels.historyError })
+                return
+              }
               setBackfill({ ...backfill, status: 'pending', error: null })
               setAttempt(n => n + 1)
             }}
