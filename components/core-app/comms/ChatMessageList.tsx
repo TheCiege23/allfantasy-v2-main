@@ -25,7 +25,7 @@ import {
 import { EmojiPicker } from '@/app/dashboard/components/chat/EmojiPicker'
 import { useOverlayContainment } from '../useOverlayContainment'
 import { QuotedMessage } from './QuotedMessage'
-import { renderMessageText } from './messageText'
+import { renderMessageText, renderSystemMessageText } from './messageText'
 import { ChimmyRichText } from './ChimmyRichText'
 import { MessageReactions } from './MessageReactions'
 import { hasRichContent } from './RichMessage'
@@ -696,7 +696,8 @@ export function ChatMessageList({
                       {shown && chimmy ? (
                         <ChimmyRichText text={censorProfanity(shown)} className="af-cm-bubble-text af-cm-rich af-cm-chimmy-text" />
                       ) : shown ? (
-                        <p className="af-cm-bubble-text">{renderMessageText(censorProfanity(shown))}</p>
+                        // `isSystemMessage` is server-owned: sanitizeClientMessageMetadata drops it from anything a member sends.
+                        <p className="af-cm-bubble-text">{(m.metadata?.isSystemMessage === true ? renderSystemMessageText : renderMessageText)(censorProfanity(shown))}</p>
                       ) : null}
                       {recapHref ? <Link href={recapHref} className="af-cm-link">{tInterpolate('seasonRecap.open')}</Link> : null}
                       {rich ? renderRich(m) : null}
