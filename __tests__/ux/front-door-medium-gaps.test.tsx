@@ -290,7 +290,9 @@ describe('landing player check — label, looking, nobody, tap outside', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([{ id: 'p1', name: 'Marcus Vale', sport: 'NBA', position: 'G', team: 'BOS' }]), { status: 200 })))
     const input = renderCheck()
     fireEvent.change(input, { target: { value: 'vale' } })
-    await screen.findByRole('listbox')
+    await screen.findByRole('option', { name: /Marcus Vale/ })
+    // The list is in the page before the effect that listens for taps has run; on a busy machine a tap landed between.
+    await act(async () => {})
     fireEvent.pointerDown(input)
     expect(screen.queryByRole('listbox')).not.toBeNull()
     fireEvent.pointerDown(document.body)
