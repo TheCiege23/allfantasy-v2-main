@@ -1,6 +1,8 @@
 'use client'
 
 import { confirmLeaveFineTune } from '@/lib/league-settings-home/fineTuneUnsaved'
+import { LeagueHomeActions } from '@/components/league-home/LeagueHomeActions'
+import { homeRookieOrder } from '@/lib/rookie-order/homeRookieOrder'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 
@@ -2102,6 +2104,18 @@ export function LeagueShell({
               capSummary={capSummary}
               capRosterId={capRosterId}
             />}
+
+            {(activeTab === defaultTab || activeTab === tabDefs[0]?.id || activeTab === 'native_home' || activeTab === 'home' || activeTab === 'league' || activeTab === 'dynasty' || activeTab === 'devy' || activeTab === 'c2c') && (
+              <LeagueHomeActions
+                key={league.id}
+                leagueId={league.id}
+                name={selectedLeague.name ?? 'League'}
+                commissioner={isCommissioner}
+                dynasty={isDynastyLeague(league)}
+                sleeperBoard={Boolean(league.isDynasty && league.platform?.toLowerCase() === 'sleeper' && String(league.sport ?? 'NFL').toUpperCase() === 'NFL')}
+                order={homeRookieOrder(league.settings)}
+              />
+            )}
 
             {dispersalDraftInProgress ? (
               <div className="shrink-0 border-b border-[#ff3d81]/20 bg-[#081226] px-4 py-2.5">

@@ -1,5 +1,7 @@
 import 'server-only'
 import { leagueFormatFaqHref } from '@/lib/league/leagueFormatFaq'
+import { homeRookieOrder, type HomeRookieOrder } from '@/lib/rookie-order/homeRookieOrder'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { leagueCalendar, type LeagueCalendarEvent } from './leagueCalendar'
 
 import { prisma } from '@/lib/prisma'
@@ -181,6 +183,9 @@ export type LeagueHomeData = {
     variant: string | null
     name: string
     platform: string
+    rookieOrder?: HomeRookieOrder | null
+    dynastyFormat?: boolean
+    sleeperBoard?: boolean
     canRemoveImported?: boolean
     format: string | null
     formatFaqHref?: string
@@ -1089,6 +1094,9 @@ export async function getLeagueHomeData(
       variant: league.leagueVariant,
       name: leagueDisplayName(league.name),
       platform: String(league.platform ?? 'manual').toLowerCase(),
+      rookieOrder: homeRookieOrder(league.settings),
+      dynastyFormat: isDynastyLeague(league),
+      sleeperBoard: Boolean(league.isDynasty && league.platform?.toLowerCase() === 'sleeper' && String(league.sport ?? 'NFL').toUpperCase() === 'NFL'),
       canRemoveImported: league.userId === userId || isImportedPlatform(league.platform),
       format: league.leagueType ?? null,
       formatFaqHref: leagueFormatFaqHref(league),

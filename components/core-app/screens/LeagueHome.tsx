@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueHomeActions } from '@/components/league-home/LeagueHomeActions'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
 import { MemberStatusCard } from '@/components/league-home/MemberStatusCard'
@@ -857,6 +858,15 @@ export function LeagueHome({
         {!identityInShell && <LeagueFormatFaqLink href={league.formatFaqHref} league={{ leagueType: league.format, leagueVariant: league.variant }} />}
         {toolsAtFoot ? null : <div className="af-lh-headside">{headActions}</div>}
       </header>
+      <LeagueHomeActions
+        key={league.id}
+        leagueId={league.id}
+        name={league.name}
+        commissioner={showCommish}
+        dynasty={league.dynastyFormat ?? Boolean(data.dynasty)}
+        sleeperBoard={Boolean(league.sleeperBoard)}
+        order={league.rookieOrder}
+      />
       <section className="af-lho-head" data-testid="league-overview-guide" data-format={elimination ? 'elimination' : 'h2h'}>
         {/* No "League overview" label in the shell (2026-11-23, "crowded"): the Home tab already says where you are. */}
         {identityInShell ? null : <span className="af-label">{g.eyebrow}</span>}
