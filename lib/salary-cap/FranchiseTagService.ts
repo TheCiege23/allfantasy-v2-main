@@ -7,9 +7,9 @@ import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import { isSeasonOverForRenewal } from '@/lib/leagues/renewalPolicy'
 import type { FranchiseTagEligibility, SalaryCapConfig } from './types'
 import type { Prisma } from '@prisma/client'
-import { getEffectiveCap, getTotalCapHitForRoster } from './CapCalculationService'
+import { getEffectiveCap, getTotalCapHitForRoster, refreshContractLedgers } from './CapCalculationService'
 import { requireOwnedSalaryContract, ownedContractVersion, ContractMutationRefused,
-  type ContractMutationResult } from './ContractMutationGuard'
+  contractMutationFailure, type ContractMutationResult } from './ContractMutationGuard'
 
 const TAG_MARKET_SAMPLE_SIZE = 8
 const ACTIVE_STATUSES = ['active', 'tagged', 'option_exercised']
@@ -104,6 +104,7 @@ export async function applyFranchiseTag(
         yearSigned: capYear, yearsTotal: 1, contractYear: 1, status: 'tagged', source: 'franchise_tag',
         franchiseTagAt: new Date(),
       } })
+      await refreshContractLedgers(tx, config, contract.rosterId, capYear, 1)
       await tx.salaryCapEventLog.create({ data: {
         leagueId, configId: config.configId, eventType: 'franchise_tag',
         metadata: { rosterId: contract.rosterId, playerId: contract.playerId, capYear, salary: elig.tagCost },
@@ -111,7 +112,6 @@ export async function applyFranchiseTag(
       return { ok: true }
     }, { isolationLevel: 'Serializable', timeout: 20_000 })
   } catch (error) {
-    if (error instanceof ContractMutationRefused) return { ok: false, error: error.message, status: error.status }
-    throw error
+    return contractMutationFailure(error)
   }
 }

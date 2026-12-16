@@ -10,7 +10,16 @@ export class ContractMutationRefused extends Error {
 }
 export type ContractMutationResult = { ok: boolean; error?: string; status?: number }
 
-/** Membership permits viewing a league; modifying a contract requires its owner or head commissioner. */
+/** PostgreSQL may abort either writer in a serializable race. Never report the loser as a success. */
+export function contractMutationFailure(error: unknown): ContractMutationResult {
+  if (error instanceof ContractMutationRefused) return { ok: false, error: error.message, status: error.status }
+  if (error && typeof error === 'object' && 'code' in error && error.code === 'P2034') {
+    return { ok: false, status: 409, error: 'Contract changed. Refresh and try again.' }
+  }
+  throw error
+}
+
+/** Membership permits viewing a league. Modifying a contract requires its owner or head commissioner. */
 export async function requireOwnedSalaryContract(
   tx: Prisma.TransactionClient, leagueId: string, contractId: string, actorUserId: string,
 ) {

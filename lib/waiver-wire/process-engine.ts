@@ -859,7 +859,7 @@ async function processWaiverClaimsForLeagueLocked(
           }
           const moves = await planRedraftRosterMoveWrites(tx, rosterMoves)
           for (const write of [...settlementWrites(tx), ...moves]) await write
-        }, { isolationLevel: 'Serializable' })
+        }, { isolationLevel: 'Serializable', ...(!pirate && { timeout: 20_000 }) })
       } catch (error) {
         if (isClaimSnapshotConflict(error) || isRosterSnapshotConflict(error) ||
             (error instanceof Error && 'code' in error && error.code === 'P2034')) throw error

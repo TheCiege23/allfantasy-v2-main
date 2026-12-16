@@ -62,20 +62,22 @@ export async function getTotalCapHitForRoster(
 export async function getOrCreateLedger(
   config: SalaryCapConfig,
   rosterId: string,
-  capYear: number
+  capYear: number,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<TeamLedgerRow> {
-  const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config.configId, rosterId, capYear)
-  const existing = await prisma.salaryCapTeamLedger.findUnique({
+  const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config.configId, rosterId, capYear, db)
+  const existing = await db.salaryCapTeamLedger.findUnique({
     where: {
       configId_rosterId_capYear: { configId: config.configId, rosterId, capYear },
     },
-    select: { rolloverUsed: true },
+    select: { leagueId: true, rolloverUsed: true },
   })
+  if (existing && existing.leagueId !== config.leagueId) throw new Error('Salary ledger league mismatch')
   const rolloverUsed = existing?.rolloverUsed ?? 0
   const effectiveCap = getEffectiveCap(config, capYear, rolloverUsed)
   const capSpace = effectiveCap - totalCapHit - deadMoneyHit
 
-  await prisma.salaryCapTeamLedger.upsert({
+  await db.salaryCapTeamLedger.upsert({
     where: {
       configId_rosterId_capYear: { configId: config.configId, rosterId, capYear },
     },
@@ -99,6 +101,23 @@ export async function getOrCreateLedger(
     deadMoneyHit,
     rolloverUsed,
     capSpace,
+  }
+}
+
+/** Reprice every affected season on the caller's transaction, including released salary and dead money.
+ * A standalone cut can reduce an existing deficit. A signing must fit every season it commits to. */
+export async function refreshContractLedgers(
+  tx: Prisma.TransactionClient, config: SalaryCapConfig, rosterId: string,
+  firstYear: number, seasons: number, enforceCap = false,
+) {
+  if (!Number.isSafeInteger(seasons) || seasons < 1 || seasons > 50) {
+    throw new Error('Invalid contract horizon')
+  }
+  for (let i = 0; i < seasons; i++) {
+    const row = await getOrCreateLedger(config, rosterId, firstYear + i, tx)
+    if (enforceCap && row.capSpace < 0) {
+      throw new Error(`Insufficient salary cap space for this acquisition in ${row.capYear}.`)
+    }
   }
 }
 

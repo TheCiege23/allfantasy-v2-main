@@ -3,12 +3,13 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { refreshContractLedgers } from './CapCalculationService'
 import type { Prisma } from '@prisma/client'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { removePlayerFromRosterData, rosterContainsPlayer } from '@/lib/waiver-wire/roster-utils'
 import type { SalaryCapConfig } from './types'
 import { requireOwnedSalaryContract, ownedContractVersion, ContractMutationRefused,
-  type ContractMutationResult } from './ContractMutationGuard'
+  contractMutationFailure, type ContractMutationResult } from './ContractMutationGuard'
 
 /** Compute a current-year charge and one next-year charge. Years remaining includes this season. */
 export function computeDeadMoney(
@@ -68,6 +69,8 @@ export async function applyCut(
         await tx.playerContract.updateMany({ where: { leagueId, configId: config.configId, rosterId: contract.rosterId,
           playerId: contract.playerId, status: 'tagged', yearSigned: { gt: capYear } }, data: { status: 'expired' } })
       }
+      const releasedYears = contract.franchiseTagAt && contract.status !== 'tagged' ? Math.max(2, yearsRemaining) : yearsRemaining
+      await refreshContractLedgers(tx, config, contract.rosterId, capYear, releasedYears)
       await tx.salaryCapEventLog.create({ data: { leagueId, configId: config.configId, eventType: 'contract_cut', metadata: {
         contractId,
         rosterId: contract.rosterId,
@@ -78,7 +81,6 @@ export async function applyCut(
       return { ok: true }
     }, { isolationLevel: 'Serializable', timeout: 20_000 })
   } catch (error) {
-    if (error instanceof ContractMutationRefused) return { ok: false, error: error.message, status: error.status }
-    throw error
+    return contractMutationFailure(error)
   }
 }

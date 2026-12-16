@@ -90,6 +90,7 @@ async function executeImmediateAddDropLocked(
     throw new Error('This player is already on another roster in this league.')
   }
 
+  const salaryCap = league?.leagueType === 'salary_cap' || league?.leagueVariant === 'salary_cap'
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const roster = await tx.roster.findFirst({ where: { id: rosterId, leagueId }, select: { id: true, playerData: true } })
     if (!roster) throw new Error('Roster not found or does not belong to this league.')
@@ -105,7 +106,7 @@ async function executeImmediateAddDropLocked(
     if (dropPlayerId) nextData = removePlayerFromRosterData(nextData, dropPlayerId)
     nextData = addPlayerToRosterData(nextData, addPlayerId)
 
-    if (league?.leagueType === 'salary_cap' || league?.leagueVariant === 'salary_cap') {
+    if (salaryCap) {
       const { settleSalaryCapAcquisition } = await import('@/lib/salary-cap/ContractBidService')
       await settleSalaryCapAcquisition(tx, { leagueId, rosterId, addPlayerId, dropPlayerId, bid: null, previousRosterData: roster.playerData })
     }
@@ -148,5 +149,5 @@ async function executeImmediateAddDropLocked(
       rosterId,
       rosterPlayerIds: getRosterPlayerIds(nextData),
     }
-  })
+  }, salaryCap ? { isolationLevel: 'Serializable', timeout: 20_000 } : undefined)
 }

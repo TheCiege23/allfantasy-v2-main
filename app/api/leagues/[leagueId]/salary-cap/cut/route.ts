@@ -6,9 +6,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
-import { isSalaryCapLeague, getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
+import { isSalaryCapLeague } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 import { applyCut } from '@/lib/salary-cap/DeadMoneyService'
-import { getOrCreateLedger } from '@/lib/salary-cap/CapCalculationService'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,14 +37,12 @@ export async function POST(
   const result = await applyCut(leagueId, String(contractId), capYear, userId)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status ?? 400 })
 
-  const config = await getSalaryCapConfig(leagueId)
-  if (config) {
-    const { prisma } = await import('@/lib/prisma')
-    const contract = await prisma.playerContract.findUnique({ where: { id: contractId }, select: { rosterId: true } })
-    if (contract) await getOrCreateLedger(config, contract.rosterId, capYear)
-    // Dead money can leave a team over, and a cut is usually how a team gets back under.
+  // Notification failure must not turn a committed release into a failed request.
+  try {
     const { syncOverCapAlerts } = await import('@/lib/salary-cap/capNotifications')
-    await syncOverCapAlerts(leagueId, capYear).catch((error) => console.warn('[salary-cap cut] over-cap alerts failed', error))
+    await syncOverCapAlerts(leagueId, capYear)
+  } catch (error) {
+    console.warn('[salary-cap cut] over-cap alerts failed', error)
   }
   return NextResponse.json({ ok: true })
 }

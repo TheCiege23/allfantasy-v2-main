@@ -10,8 +10,6 @@ import { isSalaryCapLeague } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 import { ContractMutationRefused, requireOwnedSalaryContract } from '@/lib/salary-cap/ContractMutationGuard'
 import { prisma } from '@/lib/prisma'
 import { applyFranchiseTag, getFranchiseTagEligibility } from '@/lib/salary-cap/FranchiseTagService'
-import { getOrCreateLedger } from '@/lib/salary-cap/CapCalculationService'
-import { getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,13 +55,5 @@ export async function POST(
   const result = await applyFranchiseTag(leagueId, String(contractId), userId)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status ?? 400 })
 
-  const config = await getSalaryCapConfig(leagueId)
-  if (config) {
-    const contract = await prisma.playerContract.findUnique({ where: { id: contractId }, select: { rosterId: true } })
-    if (contract) {
-      const capYear = config.season ?? new Date().getFullYear()
-      await getOrCreateLedger(config, contract.rosterId, capYear)
-    }
-  }
   return NextResponse.json({ ok: true })
 }

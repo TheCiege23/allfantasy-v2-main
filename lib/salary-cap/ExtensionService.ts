@@ -9,10 +9,10 @@
 import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import type { ExtensionEligibility } from './types'
-import { getEffectiveCap, getTotalCapHitForRoster } from './CapCalculationService'
+import { getEffectiveCap, getTotalCapHitForRoster, refreshContractLedgers } from './CapCalculationService'
 import type { Prisma } from '@prisma/client'
 import { requireOwnedSalaryContract, ownedContractVersion, ContractMutationRefused,
-  type ContractMutationResult } from './ContractMutationGuard'
+  contractMutationFailure, type ContractMutationResult } from './ContractMutationGuard'
 
 const DEFAULT_EXTENSION_LIMIT = 3
 export const EXTENSIONS_PER_TEAM_PER_SEASON = 1
@@ -64,8 +64,9 @@ export async function applyExtension(
       const elig = await getExtensionEligibility(leagueId, contractId, tx)
       if (!elig?.eligible) throw new ContractMutationRefused(elig?.reason ?? 'Not eligible')
       if (elig.maxExtensionYears < 1) throw new ContractMutationRefused('This league\'s contracts are too short to extend')
-      if (!Number.isSafeInteger(newYears) || newYears < 1 || newYears > elig.maxExtensionYears) {
-        throw new ContractMutationRefused(`Years must be 1-${elig.maxExtensionYears}`)
+      const minYears = Math.max(1, (config.contractMinYears ?? 1) - 1)
+      if (!Number.isSafeInteger(newYears) || newYears < minYears || newYears > elig.maxExtensionYears) {
+        throw new ContractMutationRefused(`Years must be ${minYears}-${elig.maxExtensionYears}`)
       }
       if (!Number.isSafeInteger(newSalary) || newSalary < elig.extensionPrice) {
         throw new ContractMutationRefused(`Salary must be at least ${elig.extensionPrice}`)
@@ -104,7 +105,7 @@ export async function applyExtension(
         data: { status: 'expired' },
       })
       if (changed.count !== 1) throw new ContractMutationRefused('Contract changed; refresh and try again', 409)
-      await tx.playerContract.create({
+      const replacement = await tx.playerContract.create({
         data: {
           leagueId,
           configId: config.configId,
@@ -122,6 +123,7 @@ export async function applyExtension(
           source: 'extension',
         },
       })
+      await refreshContractLedgers(tx, config, contract.rosterId, capYear, newYears + 1)
       await tx.salaryCapEventLog.create({
         data: {
           leagueId,
@@ -132,6 +134,7 @@ export async function applyExtension(
             capYear,
             playerId: contract.playerId,
             previousContractId: contract.id,
+            newContractId: replacement.id,
             previousSalary: contract.salary,
             addedYears: newYears,
             newSalary,
@@ -142,7 +145,6 @@ export async function applyExtension(
       return { ok: true }
     }, { isolationLevel: 'Serializable', timeout: 20_000 })
   } catch (error) {
-    if (error instanceof ContractMutationRefused) return { ok: false, error: error.message, status: error.status }
-    throw error
+    return contractMutationFailure(error)
   }
 }
