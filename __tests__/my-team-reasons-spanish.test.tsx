@@ -212,16 +212,16 @@ describe('My Team, rendered in Spanish, in every state that prints these', () =>
     localStorage.clear()
   })
 
-  it('the swap question Chimmy receives is Spanish too', () => {
+  it('the lineup question Chimmy receives is Spanish too', () => {
     lang.language = 'es'
     const seen: string[] = []
     const on = (e: Event) => seen.push((e as CustomEvent).detail.prefill)
     window.addEventListener('af-comms-open', on)
     const c = render(<MyTeam data={PAGES[0][1]} />).container
-    fireEvent.click(c.querySelector('button.af-mt-bench-ask')!)
+    fireEvent.click(c.querySelector('button.af-mtg-ask')!)
     window.removeEventListener('af-comms-open', on)
     lang.language = 'en'
-    expect(seen[0]).toContain('¿Debería poner de titular a Jo Reyes en lugar de Bo Nix')
+    expect(seen[0]).toContain('¿A quién debo alinear esta semana y quién necesita suplente?')
   })
 
   it('switches live, both ways, with no reload', () => {

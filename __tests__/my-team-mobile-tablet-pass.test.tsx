@@ -119,20 +119,14 @@ describe('the abbreviation key — a touch screen never shows a title', () => {
 })
 
 describe('phone: the countdown above the Sleeper check strip', () => {
-  it('orders the countdown first on a narrow page only', () => {
-    expect(inQuery(MT_CSS, '.af-core .af-mt > .af-mt-lock', NARROW_PAGE).order).toBe('-1')
-    expect(inQuery(MT_CSS, '.af-core .af-mt > .af-mt-lock', '').order).toBeUndefined()
-  })
-
   it('keeps team context first, with the Sleeper check as one line inside it (2026-11-14)', () => {
     const { container } = render(<MyTeam data={page()} />)
     const kids = [...container.querySelector('.af-mt')!.children].map((c) => c.classList)
-    // The My team guide (what to do, in one sentence) leads; the team header follows it.
-    expect(kids[0].contains('af-mtg-head')).toBe(true)
-    expect(kids[1].contains('af-mt-head')).toBe(true)
-    expect(inQuery(MT_CSS, '.af-core .af-mt > .af-mt-head', NARROW_PAGE).order).toBe('-2')
+    // Whose team this is, then what to do: the same order on every width (2026-12-15).
+    expect(kids[0].contains('af-mt-who')).toBe(true)
+    expect(kids[1].contains('af-mtg-head')).toBe(true)
     // The Sleeper card is no longer a page-level block.
     expect(kids.some((k) => k.contains('af-lv'))).toBe(false)
-    expect(container.querySelector('.af-mt-head .af-lv-line')).not.toBeNull()
+    expect(container.querySelector('.af-mt-who .af-lv-line')).not.toBeNull()
   })
 })
