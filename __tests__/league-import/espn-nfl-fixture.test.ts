@@ -21,6 +21,9 @@ vi.mock('@/lib/prisma', () => ({ prisma: db }))
 import { fetchEspnLeagueForImport } from '@/lib/league-import/espn/EspnLeagueFetchService'
 import { EspnAdapter } from '@/lib/league-import/adapters/espn/EspnAdapter'
 
+import { espnCommitTransactionRows, espnTransactionFactRows } from '@/lib/league-import/espn/espnTransactionFacts'
+import { deterministicTransactionFactId } from '@/lib/league-import/persistProviderTransactionFacts'
+
 const raw = fixture as any
 
 function json(body: unknown, status = 200) {
@@ -199,4 +202,25 @@ describe('IDP positions ESPN has not shown us yet', () => {
     expect(calls).toEqual([expect.stringContaining('99x2')])
     expect(calls[0]).not.toContain(league.teams[0].roster.entries[0].playerPoolEntry.player.fullName)
   })
+})
+
+it('uses the same ESPN transaction identities at commit, backfill and repeated sync', async () => {
+  const { payload } = await importFixture()
+  const common = {
+    teamIds: ['3'], status: 'processed', typeDescription: null, createdAt: '2026-11-01T12:00:00Z',
+  }
+  payload.transactions = [
+    { ...common, transactionId: 'a', type: 'add', adds: { p1: '3' }, drops: {} },
+    { ...common, transactionId: 'd', type: 'drop', adds: {}, drops: { p2: '3' } },
+    { ...common, transactionId: 'w', type: 'waiver', adds: { p3: '3' }, drops: { p4: '3' }, bidAmount: 12 },
+  ]
+  const normalized = await EspnAdapter.normalize(payload)
+  const initial = (normalized.transactions ?? []).flatMap(tx =>
+    espnCommitTransactionRows('L', payload.league.sport, payload.league.season, tx) ?? [],
+  )
+  const refresh = espnTransactionFactRows('L', payload)
+  expect(initial).toEqual(refresh)
+  expect(initial.map(r => r.type)).toEqual(['add', 'drop', 'waiver_add', 'waiver_drop'])
+  expect(initial[1]).toMatchObject({ playerId: 'p2', rosterId: '3' })
+  expect(new Set([...initial, ...refresh, ...refresh].map(deterministicTransactionFactId)).size).toBe(4)
 })

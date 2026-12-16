@@ -29,7 +29,7 @@ export default function WaiverWirePage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0a0a0a]">
+      <div className="af-wire flex min-h-screen items-center justify-center">
         <div className="text-white/60">Loading waiver wire...</div>
       </div>
     )
@@ -42,7 +42,7 @@ export default function WaiverWirePage() {
 
   if (!leagueId) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#0a0a0a]">
+      <div className="af-wire flex min-h-screen flex-col items-center justify-center">
         <div className="text-white/60">No league selected</div>
         <button
           onClick={() => router.push("/core")}
@@ -54,5 +54,7 @@ export default function WaiverWirePage() {
     )
   }
 
-  return <WaiverWireClient key={leagueId} leagueId={leagueId} preselectPlayerId={searchParams?.get("playerId") ?? null} />
+  // A new link should never inherit a bid or a selection from the previous player.
+  const playerId = searchParams?.get("playerId") ?? null
+  return <WaiverWireClient key={JSON.stringify([leagueId, playerId])} leagueId={leagueId} preselectPlayerId={playerId} />
 }

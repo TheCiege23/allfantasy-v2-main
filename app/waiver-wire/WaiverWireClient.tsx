@@ -227,16 +227,16 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--af-night)]">
+      <div className="af-wire flex min-h-screen items-center justify-center">
         <div className="text-white/60">Loading waiver wire...</div>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-[var(--af-night)] text-white">
+    <div className="af-wire min-h-screen">
       {/* Header */}
-      <div className="sticky top-0 z-10 border-b border-white/5 bg-[color:color-mix(in_srgb,var(--af-night)_95%,transparent)] px-4 py-4 backdrop-blur-sm">
+      <div className="af-wire-bar sticky top-0 z-10 border-b px-4 py-4 backdrop-blur-sm">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -274,8 +274,15 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
           </div>
         )}
 
-        {/* Tabs */}
-        <div className="mb-6 grid grid-cols-2 gap-1 border-b sm:flex sm:flex-wrap sm:gap-2 border-white/5">
+        {preselectPlayerId && !selectedPlayer && !error && !success && activeTab === "available" &&
+        !players.some(player => player.id === preselectPlayerId) && (
+          <p role="status" className="mb-4 text-sm text-white/80">
+            That player isn’t on this league’s available list. Choose another player below.
+          </p>
+        )}
+
+      {/* Tabs */}
+        <div className="af-wire-tabs mb-6 grid grid-cols-2 gap-1 border-b sm:flex sm:flex-wrap sm:gap-2 border-white/5">
           {[
             { id: "available", label: "Available Players" },
             { id: "myClaims", label: "My Claims" },
@@ -284,6 +291,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
           ].map((tab) => (
             <button
               key={tab.id}
+              aria-pressed={activeTab === tab.id}
               // "AI Recommendations" only says "Coming soon" — a placeholder, not in the iOS app (2.1).
               data-hide-in-ios-app={tab.id === "recommendations" ? "" : undefined}
               onClick={() => setActiveTab(tab.id as TabType)}
@@ -467,7 +475,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
 
           {/* Bid Panel */}
           <div className={selectedPlayer && preselectPlayerId === selectedPlayer.id && activeTab === "available" ? "order-first min-w-0 lg:order-none" : "min-w-0"}>
-            <div className="sticky top-24 rounded-lg border border-white/10 bg-white/5 p-4">
+            <div className="af-wire-panel sticky top-24 rounded-lg border border-white/10 bg-white/5 p-4">
               <h2 className="mb-4 text-sm font-medium uppercase tracking-wider text-white/50">
                 {selectedPlayer ? "Review claim" : "Select a Player"}
               </h2>
@@ -546,7 +554,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                     <button
                       onClick={handleSubmitClaim}
                       disabled={isSubmitting || !claimRosterId || !waiverType || (isFaab && faabBalance == null)}
-                      className="flex-1 rounded-lg bg-cyan-500 py-2 font-medium text-black transition hover:bg-cyan-400 disabled:opacity-50"
+                      className="af-wire-submit flex-1 rounded-lg bg-cyan-500 py-2 font-medium text-black transition hover:bg-cyan-400 disabled:opacity-50"
                     >
                       {isSubmitting ? "Submitting..." : reviewing ? "Confirm and submit claim" : "Review claim"}
                     </button>
