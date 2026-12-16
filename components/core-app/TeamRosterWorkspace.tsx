@@ -8,7 +8,7 @@ import { useMessages } from '@/components/i18n/useMessages'
 import { teamRosterMessages } from '@/lib/core-app/messages/teamRoster'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { teamWorkspaceCopy } from '@/lib/core-app/teamWorkspaceCopy'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useHoldUnsavedWork } from '@/lib/core-app/unsavedWork'
 import Link from 'next/link'
@@ -22,14 +22,22 @@ import { hasStarted } from '@/lib/core-app/lineupDecision'
 import { COMMS_OPEN_EVENT } from './comms/commsEvents'
 import LocalDateTime from './LocalDateTime'
 import TeamWeekPlanner from './TeamWeekPlanner'
+import { ToolName } from './ToolName'
+import { openTarget } from './LeagueJump'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import '@/components/core-app/af-team-workspace.css'
 
-export default function TeamRosterWorkspace({ data, compact = false, review, reviewedAt }: {
+export default function TeamRosterWorkspace({ data, compact = false, review, reviewedAt, swapAt, report, children }: {
   data: MyTeamData
   compact?: boolean
   review?: LineupReview
   reviewedAt?: number
+  /** Opens the compare tool on one seat and one bench player; `n` changes on every ask. */
+  swapAt?: { slotIndex: number; candidateId: string; n: number } | null
+  /** The team report's cards (MyTeam.tsx owns them). */
+  report?: ReactNode
+  /** Extra rows for the end of the list. */
+  children?: ReactNode
 }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(teamRosterMessages)
@@ -64,6 +72,14 @@ export default function TeamRosterWorkspace({ data, compact = false, review, rev
   const [toolsOpen, setToolsOpen] = useState(false)
   const comparisons = useMemo(() => eligibleComparisons(data, now), [data, now])
   const reviewAlert = useCallback((index:number)=>{setSlotIndex(index);setCandidateId('');setMessage('')},[])
+  const compareRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (!swapAt) return
+    setSlotIndex(swapAt.slotIndex); setCandidateId(swapAt.candidateId); setMessage(''); setToolsOpen(true)
+    // After the panel has the new pair — and, in the compact layout, after the list itself mounts.
+    const id = requestAnimationFrame(() => { if (compareRef.current) openTarget(compareRef.current) })
+    return () => cancelAnimationFrame(id)
+  }, [swapAt])
   const comparison = comparisons[slotIndex]
   const selected = comparison?.candidates.find(c => c.player.sleeperId === candidateId)
   const unavailable = selected?.player.ruledOut || selected?.player.onBye
@@ -104,17 +120,20 @@ export default function TeamRosterWorkspace({ data, compact = false, review, rev
     finally { setSaving(false) }
   }
   const tools = <section className="af-tw" aria-labelledby="af-roster-workspace-title">
-    <header className="af-tw-heading"><div><h2 id="af-roster-workspace-title">{automatic ? copy("Availability and depth") : copy("Roster decisions")}</h2>{automatic ? <p>{copy("Best Ball scoring selects your scoring lineup automatically.")}</p> : null}</div><Link href={`/core/sync?league=${encodeURIComponent(data.league.id)}`}>{copy("Sync this league")}</Link></header>
+    <header className="af-tw-heading"><div><h2 id="af-roster-workspace-title">{m.toolsTitle}</h2>{automatic ? <p>{copy("Best Ball scoring selects your scoring lineup automatically.")}</p> : null}</div><Link href={`/core/sync?league=${encodeURIComponent(data.league.id)}`}>{copy("Sync this league")}</Link></header>
     <TeamAlertTarget key={data.league.id} data={data} onReview={reviewAlert} />
     {/*
       2026-11-23 (user feedback: "crowded"): the rows below are ONE grouped list, joined like a phone's
       Settings app, rather than eight separate boxes. The intro line ("Compare eligible players before
       taking action") is gone, and Start/sit no longer opens itself — the lineup above is what the page
       is opened for, and a tool opened by default reads as a second thing to do.
+      2026-12-15 (owner: "the listing of roster options at the bottom also needs work"): each row now says
+      what it does. Scoring and AutoSubs read as one subject, byes and the week planner as another, and the
+      injury preview is gone — the plan at the top of the page names who covers whom.
     */}
     <div className="af-tw-group">
-    {checks.length > 0 && <details className="af-tw-panel" open={checks.some(c => c.tone === 'bad')}><summary>{m.rosterHealth(checks.length)}</summary><ul>{checks.map(check => <li key={check.id} data-tone={check.tone}><div className="af-tw-health-row">{check.player && <MiniPlayerImg avatarUrl={check.player.imageUrl} suppress={!check.player.imageUrl} name={check.player.name} size={36} />}<div><strong>{check.label}</strong><p>{check.detail}</p></div></div></li>)}</ul></details>}
-    {!automatic && comparisons.length > 0 && <details className="af-tw-panel"><summary>{copy("Start/sit comparison")}</summary><div className="af-tw-filters"><label>{copy("Starting slot")}<select value={slotIndex} onChange={e => { setSlotIndex(Number(e.target.value)); setCandidateId(''); setMessage('') }}>{comparisons.map(c => <option key={c.index} value={c.index}>{c.slot.slotLabel} · {c.slot.player?.name ?? copy("Empty")}</option>)}</select></label><label>{copy("Eligible bench player")}<select value={candidateId} onChange={e => setCandidateId(e.target.value)}><option value="">{copy("Choose a player")}</option>{comparison?.candidates.map(c => <option key={c.player.sleeperId} value={c.player.sleeperId}>{c.player.name}{c.started ? copy(" · game started") : ''}{c.player.ruledOut ? copy(" · unavailable") : ''}</option>)}</select></label></div>
+    {checks.length > 0 && <details className="af-tw-panel" open={checks.some(c => c.tone === 'bad')}><summary><ToolName title={m.problems(checks.length)} note={m.problemsNote} /></summary><ul>{checks.map(check => <li key={check.id} data-tone={check.tone}><div className="af-tw-health-row">{check.player && <MiniPlayerImg avatarUrl={check.player.imageUrl} suppress={!check.player.imageUrl} name={check.player.name} size={36} />}<div><strong>{check.label}</strong><p>{check.detail}</p></div></div></li>)}</ul></details>}
+    {!automatic && comparisons.length > 0 && <details ref={compareRef} className="af-tw-panel" data-testid="my-team-compare"><summary><ToolName title={m.compare} note={m.compareNote} /></summary><div className="af-tw-filters"><label>{copy("Starting slot")}<select value={slotIndex} onChange={e => { setSlotIndex(Number(e.target.value)); setCandidateId(''); setMessage('') }}>{comparisons.map(c => <option key={c.index} value={c.index}>{c.slot.slotLabel} · {c.slot.player?.name ?? copy("Empty")}</option>)}</select></label><label>{copy("Eligible bench player")}<select value={candidateId} onChange={e => setCandidateId(e.target.value)}><option value="">{copy("Choose a player")}</option>{comparison?.candidates.map(c => <option key={c.player.sleeperId} value={c.player.sleeperId}>{c.player.name}{c.started ? copy(" · game started") : ''}{c.player.ruledOut ? copy(" · unavailable") : ''}</option>)}</select></label></div>
       {selected && <>
         {pair && !started && !unavailable && <div className="af-tw-verdict" data-testid="lineup-pair-verdict" aria-live="polite">
           <strong className={pair.kind === 'pick' ? 'af-script' : undefined}>{verdict}</strong>
@@ -135,16 +154,16 @@ export default function TeamRosterWorkspace({ data, compact = false, review, rev
         )}</div></>}
       {comparison && !comparison.candidates.length && <p>{copy("No position-eligible bench alternatives found.")}</p>}<p role="status">{copy(message)}</p>
     </details>}
-    <details className="af-tw-panel"><summary>{copy("Scoring and lineup rules")}</summary><p>{data.projectionBasis.scoringKnown ? data.projections.available && data.projections.data.afTotal != null ? copy("League rules are applied to the projected numbers shown here.") : copy("League scoring rules are saved; a compatible projection feed is needed for comparisons.") : copy("Scoring rules are unavailable; comparisons may be incomplete.")}</p><ul>{data.projectionBasis.notes.map(note => <li key={note}>{scoringNoteText(note, language)}</li>)}</ul><p>AutoSubs: {data.autoSubs?.enabled === true ? copy("Enabled by this league. Review assigned substitutes and provider lock rules.") : data.autoSubs?.enabled === false ? copy("Disabled by this league.") : copy("The provider has not supplied a verified AutoSubs setting.")}</p>{data.league.sourceLink && <a href={data.league.sourceLink.href} target="_blank" rel="noopener noreferrer">{m.reviewIn}{platformLabel(data.league.platform)} ↗</a>}</details>
-    <details className="af-tw-panel"><summary>{copy("Future weeks and pending moves")}</summary>{data.upcomingByes.length ? <ul>{data.upcomingByes.map(bye => <li key={bye.week}>{m.week} {bye.week}: {bye.names.join(', ')}</li>)}</ul> : <p>{copy("No upcoming bye evidence available for this roster.")}</p>}<nav className="af-tw-links" aria-label={copy("Roster planning")}><Link href={`/core/schedule?league=${encodeURIComponent(data.league.id)}`}>{copy("Schedule and deadlines")}</Link><Link href={`/core/waivers?league=${encodeURIComponent(data.league.id)}`}>{copy("Waiver claims and roster impact")}</Link><Link href={`/core/trades?league=${encodeURIComponent(data.league.id)}`}>{copy("Pending trades")}</Link></nav><p>{copy("Future planning does not change your current lineup.")}</p></details>
-    {!automatic && <details className="af-tw-panel"><summary>{copy("Injury contingency preview")}</summary><p>{copy("This preview does not configure or execute AutoSubs. Confirm assigned substitutes in your provider; availability and locks can change.")}</p><ul>{comparisons.filter(c=>c.slot.player?.ruledOut || c.slot.player?.onBye).map(c=><li key={c.index}><strong>{c.slot.slotLabel} · {c.slot.player?.name}</strong><p>{c.candidates.filter(p=>!p.started && !p.player.ruledOut && !p.player.onBye).slice(0,3).map(p=>p.player.name).join(', ') || copy("No readable, available bench alternatives before kickoff.")}</p></li>)}</ul></details>}
-    {!automatic && data.nativeLineup && <NativeAutoSubsControls data={data} />}
+    <details className="af-tw-panel"><summary><ToolName title={m.plan} note={m.planNote} /></summary>{data.upcomingByes.length ? <ul>{data.upcomingByes.map(bye => <li key={bye.week}>{m.week} {bye.week}: {bye.names.join(', ')}</li>)}</ul> : <p>{copy("No upcoming bye evidence available for this roster.")}</p>}<nav className="af-tw-links" aria-label={copy("Roster planning")}><Link href={`/core/schedule?league=${encodeURIComponent(data.league.id)}`}>{copy("Schedule and deadlines")}</Link><Link href={`/core/waivers?league=${encodeURIComponent(data.league.id)}`}>{copy("Waiver claims and roster impact")}</Link><Link href={`/core/trades?league=${encodeURIComponent(data.league.id)}`}>{copy("Pending trades")}</Link></nav><TeamWeekPlanner data={data} automatic={automatic} /></details>
     <TeamAlerts leagueId={data.league.id} />
-    <TeamWeekPlanner data={data} automatic={automatic} />
+    {report ? <details className="af-tw-panel af-tw-report" data-testid="my-team-report"><summary><ToolName title={m.report} note={m.reportNote} /></summary><div className="af-tw-report-body">{report}</div></details> : null}
+    <details className="af-tw-panel"><summary><ToolName title={m.scoring} note={m.scoringNote} /></summary><p>{data.projectionBasis.scoringKnown ? data.projections.available && data.projections.data.afTotal != null ? copy("League rules are applied to the projected numbers shown here.") : copy("League scoring rules are saved; a compatible projection feed is needed for comparisons.") : copy("Scoring rules are unavailable; comparisons may be incomplete.")}</p><ul>{data.projectionBasis.notes.map(note => <li key={note}>{scoringNoteText(note, language)}</li>)}</ul><p>AutoSubs: {data.autoSubs?.enabled === true ? copy("Enabled by this league. Review assigned substitutes and provider lock rules.") : data.autoSubs?.enabled === false ? copy("Disabled by this league.") : copy("The provider has not supplied a verified AutoSubs setting.")}</p>{data.league.sourceLink && <a href={data.league.sourceLink.href} target="_blank" rel="noopener noreferrer">{m.reviewIn}{platformLabel(data.league.platform)} ↗</a>}</details>
+    {!automatic && data.nativeLineup && <NativeAutoSubsControls data={data} />}
+    {children}
     </div>
   </section>
-  return compact ? <details className="af-mt-team-tools" onToggle={event => setToolsOpen(event.currentTarget.open)}>
-    <summary>{copy('Roster decisions')}</summary>
+  return compact ? <details className="af-mt-team-tools" open={toolsOpen} onToggle={event => setToolsOpen(event.currentTarget.open)}>
+    <summary>{m.toolsTitle}</summary>
     {toolsOpen ? tools : null}
   </details> : tools
 }

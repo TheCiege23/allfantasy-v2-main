@@ -1708,13 +1708,6 @@ a.af-mt-lock-fix:focus-visible {
   container: af-mt / inline-size;
 }
 
-/* Narrow: the column wrappers vanish and the page is one flex column, as before. */
-.af-mt-body,
-.af-mt-aside,
-.af-mt-main {
-  display: contents;
-}
-
 .af-mt-paired-roster {
   min-width: 0;
 }
@@ -1747,70 +1740,6 @@ a.af-mt-lock-fix:focus-visible {
 .af-mt-paired-toggle[aria-expanded='false'] > svg {
   transform: rotate(-90deg);
 }
-/* …except that byes and the scoring basis come AFTER the roster. They explain the week; the
-   lineup is the week. The matchup stays above the starters, EXCEPT on a narrow page: see "Phone:
-   the lineup right after the fix" at the end of this file (2026-11-07). */
-.af-mt-byes,
-.af-mt-basis {
-  order: 1;
-}
-/* The page's "More detail" fold now holds byes and basis (2026-11-20), so it takes their place:
-   after the roster on a narrow page, in the side column on a wide one. */
-.af-mt-more {
-  order: 1;
-}
-
-/* Wide: roster left, matchup + byes + basis in a 320px column beside it. */
-@container af-mt (min-width: 900px) {
-  .af-mt-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
-    grid-template-areas: 'main aside';
-    gap: 12px;
-    align-items: start;
-  }
-  .af-mt-main,
-  .af-mt-aside {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-  }
-  .af-mt-main {
-    grid-area: main;
-  }
-  .af-mt-aside {
-    grid-area: aside;
-  }
-  /* 320px holds one team per row, not a three-column scoreboard — the 560px phone treatment. */
-  .af-mt-aside .af-mt-mu-body {
-    grid-template-columns: 1fr;
-  }
-  .af-mt-aside .af-mt-mu-body > .af-mt-mu-side:last-child {
-    flex-direction: row;
-    text-align: left;
-  }
-  .af-mt-aside .af-mt-mu-body > .af-mt-mu-side:last-child .af-mt-mu-pts {
-    margin-left: auto;
-    margin-right: 0;
-  }
-  /* Name on its own line, numbers under it: side by side in 320px the names cut to "(F) …". */
-  .af-mt-aside .af-mt-mu-side {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-  .af-mt-aside .af-mt-mu-who {
-    flex: 1 1 100%;
-  }
-  .af-mt-aside .af-mt-basis {
-    flex-direction: column;
-  }
-  .af-mt-aside .af-mt-basis-text {
-    flex: 0 0 auto;
-    align-self: stretch;
-  }
-}
-
 /*
  * Narrow PAGE, whatever the viewport: the same two-number block and two-line name the phone
  * rules (≤720 / ≤560 viewport, above) give a phone. Tablet portrait is the case they missed.
@@ -2339,6 +2268,22 @@ li[data-kind='questionable'] .af-mt-check-tag {
  * Appended at depth 0. Pre-draft, season complete and eliminated: a hero with the team's final
  * line and next steps, then the same cards the in-season screen uses (main + aside on a wide page).
  */
+/* The off-season page keeps a side column for your recent moves; in season the page is one column (2026-12-15). */
+.af-mt-off > .af-mt-body,
+.af-mt-off .af-mt-main,
+.af-mt-off .af-mt-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+@container af-mt (min-width: 900px) {
+  .af-mt-off > .af-mt-body:has(> .af-mt-aside > *) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+  }
+}
 .af-mt-off-hero {
   display: flex;
   flex-direction: column;
@@ -2536,11 +2481,6 @@ li[data-kind='questionable'] .af-mt-check-tag {
  *
  * Its own top-level block at end of file, per this file's convention.
  */
-@container af-mt (max-width: 500px) {
-  .af-core .af-mt > .af-mt-lock {
-    order: -1;
-  }
-}
 
 /*
  * ── Desktop pass (2026-10-03) ─────────────────────────────────────────────────
@@ -2705,11 +2645,6 @@ li[data-kind='questionable'] .af-mt-check-tag {
 .af-core .af-mt-source .truncate,.af-core .af-mt-decision-actions .truncate { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .af-core .af-btn.af-mt-fix,.af-core .af-btn.af-mt-source,.af-core .af-btn.af-mt-ask { min-height:48px; min-width:48px; }
 .af-core .af-mt-decision-actions .af-btn { flex:1 1 160px; min-width:0; width:auto; min-height:48px; white-space:normal; }
-
-/* Keep team context first while retaining the phone countdown above verification. */
-@container af-mt (max-width: 500px) {
-  .af-core .af-mt > .af-mt-head { order: -2; }
-}
 
 /* Keep the decision explanation readable alongside a bounded action column. */
 .af-core .af-mt-decision > :first-child { flex: 1; min-width: 0; }
@@ -2926,37 +2861,6 @@ li[data-kind='questionable'] .af-mt-check-tag {
 }
 
 /*
- * ── Phone: the lineup right after the fix (2026-11-07 phone pass) ──
- *
- * Measured live at 375px: STARTERS began 2,231px down, on the third screen. Between the countdown and
- * the roster sat the Sleeper check strip (158px), the lineup decision (503px), the projected matchup
- * (291px) and "Best lineup this week" (307px), which proposes the same swap as the decision card with
- * a second "Fix in Sleeper".
- *
- * On a narrow page the order becomes: header, countdown, the decision (the fix), then Starters, Bench,
- * IR and Taxi, and only then the check strip, the matchup and Best lineup. Byes and the scoring basis
- * keep their `order: 1` and still come last.
- *
- * ⚠ THIS REVERSES "the matchup stays above the starters" (the rule further up) FOR A NARROW PAGE ONLY.
- * On a phone the matchup is a 291px card you read once; the roster is what you came to set.
- *
- * Visual order only, the same as the countdown rule above: the DOM (and so Tab and screen-reader order)
- * is unchanged, and each card is self-contained. A narrow PAGE, the same container query as the
- * countdown, so an upright iPad keeps today's order. Its own top-level block at end of file.
- */
-@container af-mt (max-width: 500px) {
-  .af-core .af-mt .af-mt-decision,
-  .af-core .af-mt #af-mt-starters,
-  .af-core .af-mt .af-mt-starters,
-  .af-core .af-mt .af-mt-paired-roster,
-  .af-core .af-mt .af-mt-bench,
-  .af-core .af-mt .af-mt-ir,
-  .af-core .af-mt .af-mt-taxi {
-    order: -1;
-  }
-}
-
-/*
  * ── Phone header tiles: Record takes only its own width (2026-11-07) ──
  * After the rule above, Record and Roster value shared the row half and half. The roster-value reason
  * ("7,396 above the median · QB is your best (1st) · WR your thinnest (9th) · priced 13 of your 15")
@@ -2975,21 +2879,9 @@ li[data-kind='questionable'] .af-mt-check-tag {
     line-clamp: 2;
     overflow: hidden;
   }
-  .af-core .af-mt-row .af-mt-factor-wrap { display: none; }
   .af-core .af-mt-row > .af-mt-status:is([data-tone='none'], [data-tone='ok']:not([aria-label*=Probable])) { display: none; }
   .af-core .af-mt-row:not(:has(.af-mt-player-meta)) > .af-mt-status { grid-row: 1; grid-column: 2; transform: translateY(8px); align-self: end; font-size: 11px; width: fit-content; min-height: 15px; z-index: 1; }
   .af-core .af-mt[data-pirate] .af-mt-row:not([data-empty='true']) { padding-block: 9px; }
-}
-
-/*
- * 2026-11-24 (dynasty audit): when the side column holds nothing but the folded "More detail", it was a
- * 320px strip of empty page beside a squeezed roster. The roster takes the width; the fold goes below.
- */
-@container af-mt (min-width: 900px) {
-  .af-mt-body:not(:has(> .af-mt-aside > :not(.af-mt-more))) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'main' 'aside';
-  }
 }
 
 .af-mt-factor-wrap { min-width: 0; }

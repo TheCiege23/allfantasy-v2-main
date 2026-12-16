@@ -76,7 +76,9 @@ export function DecisionJourney({ viewer, active, selected, leagues, lineup, off
   const key = current && reviewKey(current)
   const requested = current && review === current.kind
   const currentLive = live.some(t => reviewKey(t) === key)
-  const activeReview = current && (currentLive || verified || (requested && key && batch?.keys.includes(key)))
+  // Only inside a review the reader started (its links carry `review=`), or to confirm a swap they just made.
+  // Opening My team or Trades used to draw this panel above the page whenever the league had an alert.
+  const activeReview = current && (verified || (requested && key && (currentLive || batch?.keys.includes(key))))
   const startScreen = active === 'home' || active === 'week'
   if (!startScreen && !activeReview) return null
   // Follow the selection the user started from, even after the URL switches to one league.
