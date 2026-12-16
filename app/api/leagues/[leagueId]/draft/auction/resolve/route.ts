@@ -59,7 +59,7 @@ export async function POST(
     return NextResponse.json({ error: result.error }, { status: 400 })
   }
 
-  if (result.sold && result.winnerRosterId) {
+  if (result.sold && result.winnerRosterId && !result.rosterUpdated) {
     const snap = await buildSessionSnapshot(leagueId)
     const lastPick = snap?.picks?.slice(-1)[0]
     if (lastPick) {

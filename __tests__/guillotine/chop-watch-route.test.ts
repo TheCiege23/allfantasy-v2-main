@@ -21,6 +21,11 @@ vi.mock('@/lib/league-specialty/guillotineHome', () => ({ buildGuillotineHomeExt
 vi.mock('@/lib/guillotine/guillotineCurrentWeek', () => ({ resolveGuillotineCurrentWeek: h.week, resolveGuillotineLiveWeek: h.week, resolveGuillotineCalendarWeek: vi.fn(async () => null), findViewerRosterId: h.roster }))
 vi.mock('@/lib/guillotine/chopWatchLoad', () => ({ loadChopWatch: h.watch, loadChopPlan: h.plan }))
 vi.mock('@/lib/guillotine/guillotineField', () => ({ loadGuillotineField: h.field }))
+vi.mock('@/lib/guillotine/releaseTiming', () => ({ isFirstComeLeague: vi.fn(async () => false) }))
+// Backstop, as in guillotine-summary-escapes-route.test.ts: an unmocked read fails at once, not after ~37 s of retries.
+vi.mock('@/lib/prisma', () => ({
+  prisma: new Proxy({}, { get: (_t, model) => { throw new Error(`unmocked prisma.${String(model)} in the chop-watch route test`) } }),
+}))
 vi.mock('@/lib/commissioner/permissions', () => ({ isCommissioner: h.commish, assertCommissioner: vi.fn() }))
 vi.mock('@/lib/guillotine/guillotineAdvancedSettings', () => ({ readGuillotineAdvanced: vi.fn(async () => null), saveGuillotineAdvanced: vi.fn() }))
 // Last words are read by the summary too (lib/guillotine/lastWordsStore.ts); not what this file tests.

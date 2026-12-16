@@ -44,7 +44,7 @@ vi.mock('@/lib/ai-learning-system/resolveLeagueSport', () => ({ resolveLeagueSpo
 import { processWaiverClaimsForLeague } from '@/lib/waiver-wire/process-engine'
 import { discoverDueWaiverLeagues } from '@/lib/automation/jobs/waivers/discoverDueWaiverLeagues'
 import { BLIND_WAIVER_GUILLOTINE_SPORTS, blindWaiverCutoff } from '@/lib/guillotine/blindWaiverCutoff'
-import { getGuillotineSportConfig, getWaiverBlindWindowStart } from '@/lib/guillotine/sportConfig'
+import { getGuillotineSportConfig, getWaiverBlindWindowStart, getNextChopTime, getNextWaiverTime } from '@/lib/guillotine/sportConfig'
 
 const INSIDE = new Date('2026-10-28T03:00:00Z') // window opened 2026-10-28T00:00Z
 const OUTSIDE = new Date('2026-10-27T15:00:00Z')
@@ -78,6 +78,23 @@ describe('blindWaiverCutoff', () => {
       const chopAt = new Date(new Date(lastKickoff).getTime() + profile.correctionWindowHours * 60 * 60 * 1000)
       expect(chopAt.getUTCDay(), lastKickoff).toBe(profile.chopDay)
       expect(getWaiverBlindWindowStart('NCAAF', chopAt), lastKickoff).not.toBeNull()
+    }
+  })
+
+  it("the NFL's window covers the chop its own schedule produces, and the awards land before Thursday's kickoff", () => {
+    // The week's last kickoff is Monday 8:15 PM ET: in daylight time, in standard time (twice), then a 10:15 PM one.
+    const HOUR = 60 * 60 * 1000
+    const profile = getGuillotineSportConfig('NFL')!
+    for (const lastKickoff of ['2026-09-15T00:15:00Z', '2026-11-10T01:15:00Z', '2026-12-01T01:15:00Z', '2026-09-22T02:15:00Z']) {
+      const chopAt = new Date(new Date(lastKickoff).getTime() + profile.correctionWindowHours * HOUR)
+      const advertisedChop = getNextChopTime('NFL', new Date(lastKickoff))
+      expect(chopAt <= advertisedChop, `${lastKickoff}: the chop lands by the advertised time`).toBe(true)
+      expect(advertisedChop.getTime() - chopAt.getTime(), lastKickoff).toBeLessThan(12 * HOUR)
+      expect(getWaiverBlindWindowStart('NFL', chopAt), lastKickoff).not.toBeNull()
+      const award = getNextWaiverTime('NFL', chopAt)
+      expect(award.getTime() - chopAt.getTime(), lastKickoff).toBeGreaterThan(18 * HOUR)
+      // Thursday's 8:15 PM ET game: 00:15 UTC on Friday at the earliest, in daylight time.
+      expect(award.getUTCDay(), lastKickoff).toBe(4)
     }
   })
 

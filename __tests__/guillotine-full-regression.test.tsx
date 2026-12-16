@@ -168,7 +168,10 @@ describe('Guilly full regression matrix', () => {
       expect(profile!.chopDay).toBeLessThanOrEqual(6)
       expect(profile!.waiverDay).toBeGreaterThanOrEqual(0)
       expect(profile!.waiverDay).toBeLessThanOrEqual(6)
-      expect((profile!.waiverDay - profile!.chopDay + 7) % 7).toBe(1)
+      // The run follows the chop by 11 to 36 hours (the NFL's are both Thursday in UTC; the rest are a day apart).
+      const gap = ((profile!.waiverDay - profile!.chopDay + 7) % 7) * 24 + profile!.waiverHourUtc - profile!.chopHourUtc
+      expect(gap, sport).toBeGreaterThanOrEqual(11)
+      expect(gap, sport).toBeLessThanOrEqual(36)
     }
   })
 

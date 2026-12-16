@@ -22,7 +22,7 @@
  */
 import { resumeAuditedRosterRelease } from './resumeAuditedRosterRelease'
 import { retryPendingFaabPayouts } from './faabOnChopApply'
-import { trackStuckChop } from './stuckChopEscalation'
+import { trackStuckChop, trackThrownChop } from './stuckChopEscalation'
 import { determineFinalChampion } from './endgameEngine'
 import { resolveGuillotineEndgame } from './endgameRules'
 import { prisma } from '@/lib/prisma'
@@ -42,6 +42,9 @@ import { firstChopWeekAfterDraft } from '@/lib/guillotine/draftWeekFloor'
 import { raiseFirstChopWeekToDraftFloor, restoreConfiguredFirstChopWeek } from '@/lib/guillotine/firstChopWeekFloor'
 import { recordGuillotineCorrectionBaseline } from '@/lib/guillotine/statCorrectionHandler'
 import { periodEndWeek, previousPeriodEnd, readPeriodWeeks, weeksInPeriod } from '@/lib/guillotine/eliminationPeriods'
+import { calendarReturning } from './calendarFit'
+import { readAdvanced } from './chopSchedule'
+import { readRedemption } from './redemption'
 import { readGuillotineMode } from './wipeout'
 import { runWipeoutPeriod } from './wipeoutRun'
 import { rotoChopCategories, rotoPeriodTotals } from '@/lib/guillotine/rotoChop'
@@ -68,6 +71,8 @@ export type NativeGuillotineResult = {
   outcome: NativeGuillotineOutcome
   week?: number
   reason?: string
+  /** With `week_in_progress`: this is the season's last week, so a later week may never end it (./stuckChopEscalation.ts). */
+  seasonLastWeek?: true
   choppedRedraftRosterIds?: string[]
   /** Wipeout: the teams whose rosters went to waivers this period (season redraft roster ids). */
   wipedRedraftRosterIds?: string[]
@@ -103,13 +108,16 @@ function freshFetchProvesNonAppearance(sync: unknown): boolean {
 /**
  * One week of a native Guilly league (see `runNativeGuillotineWeekOnce`), then the stuck-chop watch
  * (./stuckChopEscalation.ts): a finished week whose chop keeps not happening alerts the commissioners once, after
- * CHOP_STUCK_ESCALATE_MS. Best-effort; it never changes the result.
+ * CHOP_STUCK_ESCALATE_MS. Best-effort; it never changes the result, and a run that throws still throws its own error.
  */
 export async function runNativeGuillotineWeek(
   input: Parameters<typeof runNativeGuillotineWeekOnce>[0],
   deps: NativeGuillotineDeps = {},
 ): Promise<NativeGuillotineResult> {
-  const result = await runNativeGuillotineWeekOnce(input, deps)
+  const result = await runNativeGuillotineWeekOnce(input, deps).catch(async (error: unknown) => {
+    await trackThrownChop(input.seasonId, { now: deps.now?.() }).catch(() => undefined)
+    throw error
+  })
   if (result.outcome === 'refused' || result.outcome === 'waiting') {
     await trackStuckChop(result, { now: deps.now?.() }).catch(() => undefined)
   }
@@ -198,9 +206,46 @@ async function runNativeGuillotineWeekOnce(
       settings: endgameLeague?.settings ?? null,
     })
     if (restored != null) startWeek = restored
-    const afterDraft = await (deps.firstChopWeekAfterDraft ?? firstChopWeekAfterDraft)({ leagueId: season.leagueId, sport: season.sport, season: season.season }).catch(() => null)
+    /*
+     * 🛑 A FAILED READ USED TO MEAN "NO FLOOR", and a league that drafted in week 10 was then chopped on week 1, a
+     * chop nobody can take back once waivers run. Waiting costs one tick; the stuck-chop watch alerts if it persists.
+     */
+    let afterDraft: number | null
+    try {
+      afterDraft = await (deps.firstChopWeekAfterDraft ?? firstChopWeekAfterDraft)({
+        leagueId: season.leagueId,
+        sport: season.sport,
+        season: season.season,
+        redraftSeasonId: season.id,
+      })
+    } catch (error) {
+      console.warn('[native-guillotine] the draft week could not be read; waiting rather than chopping', {
+        seasonId: season.id,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return { ...base, outcome: 'waiting', week: periodEndWeek(startWeek, startWeek, periodWeeks), reason: 'draft_week_unknown' }
+    }
     if (afterDraft != null && afterDraft > startWeek) {
-      await raiseFirstChopWeekToDraftFloor({ leagueId: season.leagueId, redraftSeasonId: season.id, season: season.season, from: startWeek, to: afterDraft })
+      const endgame = resolveGuillotineEndgame(endgameLeague ?? { settings: null })
+      await raiseFirstChopWeekToDraftFloor({
+        leagueId: season.leagueId,
+        redraftSeasonId: season.id,
+        season: season.season,
+        from: startWeek,
+        to: afterDraft,
+        calendar:
+          config.eliminationEndWeek == null || readGuillotineMode(endgameLeague?.settings) === 'wipeout'
+            ? null
+            : {
+                teamCount: active.length,
+                endWeek: config.eliminationEndWeek,
+                baseChops: config.teamsPerChop,
+                threshold: endgame.threshold,
+                finalPeriods: endgame.cumulativePeriods,
+                periodWeeks,
+                returning: calendarReturning(readRedemption(endgameLeague?.settings)),
+              },
+      })
       startWeek = afterDraft
     }
   }
@@ -219,7 +264,10 @@ async function runNativeGuillotineWeekOnce(
     return { ...done, week, reason: done.reason ?? 'elimination_window_ended' }
   }
   const weekStillOpen = week > input.currentFantasyWeek || (week === input.currentFantasyWeek && input.currentWeekComplete !== true)
-  if (weekStillOpen) return { ...base, outcome: 'waiting', week, reason: 'week_in_progress' }
+  if (weekStillOpen) {
+    const seasonLastWeek = week === input.currentFantasyWeek && week >= (config.eliminationEndWeek ?? season.totalWeeks)
+    return { ...base, outcome: 'waiting', week, reason: 'week_in_progress', ...(seasonLastWeek ? { seasonLastWeek } : {}) }
+  }
 
   /*
    * Seal the week: every game final, the grace period passed, stat coverage clears the floor, and no
@@ -517,9 +565,11 @@ async function runNativeGuillotineWeekOnce(
         guillotineSeasonId: gSeason.ok ? gSeason.seasonId : null,
         periodScores: tiebreakScores,
         redraftIdForEngine: engineToRedraft,
+        noWipe: readAdvanced(endgameLeague?.settings).overrides[week] === 0,
         now,
       })
       if (!wiped.ok) return { ...base, outcome: 'refused', week, reason: wiped.reason }
+      if (wiped.count === 0) return { ...base, outcome: 'no_chop', week }
       return { ...base, outcome: 'wiped', week, wipedRedraftRosterIds: wiped.wipedRedraftRosterIds }
     }
 

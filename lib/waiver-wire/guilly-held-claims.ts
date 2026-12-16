@@ -7,9 +7,9 @@
  * next scheduled run. On a weekly schedule that is a week away:
  *
  *   NFL, default settings. The league's one run is Tuesday 10:00 UTC; the chop lands Wednesday evening US
- *   time. Any claim filed before the chop is due at the first cron tick after it. That run settles it and
+ *   time. Any claim filed before the hold is due at the first cron tick after the chop. That run settles it and
  *   moves nextRunAt to NEXT Tuesday. The bids on the chopped players, filed after the chop, come due when
- *   the 24-hour hold ends — but the cron now reads "before nextRunAt" until next Tuesday, when the run is
+ *   the hold ends on Thursday — but the cron now reads "before nextRunAt" until next Tuesday, when the run is
  *   held again by that week's pending chop. Every chopped roster went out about a week late.
  *
  * So a run that finds a hold in force asks here when it ends, and the next run is the EARLIER of the
@@ -67,7 +67,7 @@ export async function isWaiverRunDayKeyUsed(leagueId: string, at: Date, own?: Ow
 
 /**
  * The instant the next run must not be later than, or null when no Guilly hold was in force at this run
- * (every non-Guilly league, a manual run, a bye-day hold — see `guillotineClaimsReleaseAt`) or the
+ * (every non-Guilly league, a manual run) or the
  * wake-up has to be given up (rule 2 in the header).
  *
  * `cutoff` and `heldAsOf` are the cutoff this run applied and the instant it was read at, so the release

@@ -6,10 +6,14 @@
  *
  *   Mon 2026-11-30 15:00  a team files a claim                          (the "old claim")
  *   Tue 2026-12-01 10:00  the league's one weekly run; held, the week's chop has not landed
- *   Thu 2026-12-03 01:00  the chop lands (Wednesday evening in the US); a 24-hour blind hold starts
+ *   Wed 2026-12-02 10:00  the blind window before Thursday's run opens: claims from here on are held
+ *   Thu 2026-12-03 01:00  the chop lands (Wednesday evening in the US)
  *   Thu 2026-12-03 01:03  a team bids on one of the chopped players
  *   Thu 2026-12-03 01:05  first cron tick after the chop: the old claim is due and settles
- *   Fri 2026-12-04 01:00  the hold ends; the bid is due
+ *   Thu 2026-12-03 22:00  the hold ends (5 PM ET, before the 8:15 PM kickoff); the bid is due
+ *
+ * Until 2026-12-16 the sport's run was set to Wednesday 12:00 UTC, BEFORE the chop, so every NFL chop was a "late"
+ * one and its bids settled 24 hours on, around Thursday's kickoff (lib/guillotine/sportConfig.ts).
  *
  * The 01:05 run moved `nextRunAt` to the next scheduled run, Tue 2026-12-08 10:00, so the cron read "before
  * nextRunAt" all week — and on that Tuesday the run is held again by the next chop. The bid went out about
@@ -147,7 +151,7 @@ vi.mock('@/lib/waiver-wire/dropped-player-waivers', async (orig) => {
 
 import { processWaiverClaimsForLeague } from '@/lib/waiver-wire/process-engine'
 import { buildWaiverProcessIdempotencyKey, discoverDueWaiverLeagues } from '@/lib/automation/jobs/waivers/discoverDueWaiverLeagues'
-import { blindWaiverCutoff, blindWaiverReleaseAt, guillotineClaimsCutoff, guillotineClaimsReleaseAt } from '@/lib/guillotine/blindWaiverCutoff'
+import { blindWaiverCutoff, blindWaiverReleaseAt, byeDayAwardPending, guillotineClaimsCutoff, guillotineClaimsReleaseAt } from '@/lib/guillotine/blindWaiverCutoff'
 import { capNextRunAt, refreshLeagueWaiverNextRunAt } from '@/lib/waiver-wire/waiver-state-service'
 import { guillyHoldWakeAt, isWaiverRunDayKeyUsed, startOfNextUtcDay } from '@/lib/waiver-wire/guilly-held-claims'
 
@@ -158,8 +162,11 @@ const WEEKLY_RUN = at('2026-12-01T10:00:00Z')
 const CHOP_AT = at('2026-12-03T01:00:00Z')
 const BID_AT = at('2026-12-03T01:03:00Z')
 const FIRST_TICK_AFTER_CHOP = at('2026-12-03T01:05:00Z')
-const HOLD_ENDS = '2026-12-04T01:00:00.000Z'
-const FIRST_TICK_AFTER_HOLD = at('2026-12-04T01:05:00Z')
+const WINDOW_OPENS = '2026-12-02T10:00:00.000Z'
+const HOLD_ENDS = '2026-12-03T22:00:00.000Z'
+const FIRST_TICK_AFTER_HOLD = at('2026-12-03T22:05:00Z')
+/** Thursday night football, 8:15 PM ET: the awarded players have to be in hand by now. */
+const THURSDAY_KICKOFF = at('2026-12-04T01:15:00Z')
 const NEXT_WEEKLY_RUN = '2026-12-08T10:00:00.000Z'
 
 /** A native NFL Guilly league as creation writes it, on the sport's default weekly run: Tuesday 10:00 UTC. */
@@ -208,14 +215,22 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('the audited NFL timeline', () => {
-  it('the timeline is the one described: the chop is a late chop and its hold ends 24 hours on', () => {
+  it("the timeline is the one described: the chop lands inside the window and its bids are due before Thursday's kickoff", () => {
     const league = { sport: 'NFL', guillotineMode: true, leagueVariant: null }
-    // At the first tick after the chop the cutoff is the chop itself: the old claim is due, the bid is held.
-    expect(blindWaiverCutoff(league, CHOP_AT, FIRST_TICK_AFTER_CHOP)?.toISOString()).toBe(CHOP_AT.toISOString())
-    expect(OLD_CLAIM_AT < CHOP_AT && BID_AT > CHOP_AT).toBe(true)
-    expect(blindWaiverCutoff(league, CHOP_AT, at('2026-12-04T00:59:00Z'))?.toISOString()).toBe(CHOP_AT.toISOString())
+    // At the first tick after the chop the cutoff is the window's opening: the old claim is due, the bid is held.
+    expect(blindWaiverCutoff(league, CHOP_AT, FIRST_TICK_AFTER_CHOP)?.toISOString()).toBe(WINDOW_OPENS)
+    expect(OLD_CLAIM_AT < at(WINDOW_OPENS) && BID_AT > CHOP_AT).toBe(true)
+    expect(blindWaiverCutoff(league, CHOP_AT, at('2026-12-03T21:59:00Z'))?.toISOString()).toBe(WINDOW_OPENS)
     expect(blindWaiverCutoff(league, CHOP_AT, at(HOLD_ENDS))).toBeNull()
     expect(blindWaiverReleaseAt(league, CHOP_AT, FIRST_TICK_AFTER_CHOP)?.toISOString()).toBe(HOLD_ENDS)
+    expect(at(HOLD_ENDS) < THURSDAY_KICKOFF).toBe(true)
+  })
+
+  it("a chop later than Thursday's run (a longer stat-correction wait) still gets its 24 hours", () => {
+    const league = { sport: 'NFL', guillotineMode: true, leagueVariant: null }
+    const late = at('2026-12-04T01:15:00Z') // 72 hours after Monday's kickoff
+    expect(blindWaiverCutoff(league, late, at('2026-12-04T12:00:00Z'))?.toISOString()).toBe(late.toISOString())
+    expect(blindWaiverReleaseAt(league, late, at('2026-12-04T12:00:00Z'))?.toISOString()).toBe('2026-12-05T01:15:00.000Z')
   })
 
   it('the run after the chop settles the old claim and leaves the next run at the end of the hold, not next week', async () => {
@@ -236,7 +251,7 @@ describe('the audited NFL timeline', () => {
 
     // Mid-hold and one tick early: not due.
     expect(await discoverDueWaiverLeagues({ now: at('2026-12-03T12:00:00Z') })).toEqual([])
-    expect(await discoverDueWaiverLeagues({ now: at('2026-12-04T00:55:00Z') })).toEqual([])
+    expect(await discoverDueWaiverLeagues({ now: at('2026-12-03T21:55:00Z') })).toEqual([])
 
     const due = await discoverDueWaiverLeagues({ now: FIRST_TICK_AFTER_HOLD })
     expect(due.map((d) => [d.leagueId, d.scheduledFor.toISOString(), d.metadata?.discoveryReason])).toEqual([['L', HOLD_ENDS, 'next_run_at_elapsed']])
@@ -390,6 +405,9 @@ describe('CONTROL: leagues with no Guilly hold keep exactly the schedule they ha
     expect(capNextRunAt(null, at(HOLD_ENDS))).toBeNull() // a league with no schedule has no clock to bring forward
     expect(capNextRunAt(scheduled, at('2026-12-09T00:00:00Z'))).toBe(scheduled) // a hold ending after the run changes nothing
     expect(capNextRunAt(scheduled, at(HOLD_ENDS))?.toISOString()).toBe(HOLD_ENDS)
+    // A run earlier on the day the hold ends would spend that day before the bids are due: it moves to the end.
+    expect(capNextRunAt(at('2026-12-03T12:00:00Z'), at(HOLD_ENDS))?.toISOString()).toBe(HOLD_ENDS)
+    expect(capNextRunAt(at('2026-12-02T12:00:00Z'), at(HOLD_ENDS))?.toISOString()).toBe('2026-12-02T12:00:00.000Z')
   })
 })
 
@@ -416,13 +434,13 @@ describe('the run key is one per UTC day: the wake-up never lands on a spent key
 
   it('a finished job already holds the release day\'s key: wait for the first instant of the next UTC day', async () => {
     h.jobs.set(keyFor(HOLD_ENDS), { status: 'completed' })
-    expect((await guillyHoldWakeAt(args()))?.toISOString()).toBe('2026-12-05T00:00:00.000Z')
-    expect(startOfNextUtcDay(at(HOLD_ENDS)).toISOString()).toBe('2026-12-05T00:00:00.000Z')
+    expect((await guillyHoldWakeAt(args()))?.toISOString()).toBe('2026-12-04T00:00:00.000Z')
+    expect(startOfNextUtcDay(at(HOLD_ENDS)).toISOString()).toBe('2026-12-04T00:00:00.000Z')
   })
 
   it('this run is about to finish the job that holds the release day\'s key: same wait', async () => {
     const own = { key: keyFor(HOLD_ENDS), completes: true }
-    expect((await guillyHoldWakeAt(args({ own })))?.toISOString()).toBe('2026-12-05T00:00:00.000Z')
+    expect((await guillyHoldWakeAt(args({ own })))?.toISOString()).toBe('2026-12-04T00:00:00.000Z')
     // A skipped run's job runs again under the same key, so the key is still usable.
     expect((await guillyHoldWakeAt(args({ own: { ...own, completes: false } })))?.toISOString()).toBe(HOLD_ENDS)
   })
@@ -442,44 +460,64 @@ describe('the run key is one per UTC day: the wake-up never lands on a spent key
   })
 
   it('the league has a scheduled run later the same UTC day: no wake-up, that run settles the claims', async () => {
-    // A wake-up run at 01:00 would spend the day's key and the 12:00 run after it would be refused for good.
-    expect(await guillyHoldWakeAt(args({ nextScheduledRunAfter: () => at('2026-12-04T12:00:00Z') }))).toBeNull()
+    // A wake-up run at 22:00 would spend the day's key and the 23:00 run after it would be refused for good.
+    expect(await guillyHoldWakeAt(args({ nextScheduledRunAfter: () => at('2026-12-03T23:00:00Z') }))).toBeNull()
   })
 
-  it('in the engine: a Guilly league on a daily run keeps its daily schedule', async () => {
+  it("in the engine: on a daily run, that day's run moves to the end of the hold, so the bid settles before kickoff", async () => {
     h.settings = DAILY_NOON
     h.state = { leagueId: 'L', nextRunAt: at('2026-12-02T12:00:00Z'), processingLocked: false }
     vi.useFakeTimers({ now: FIRST_TICK_AFTER_CHOP, toFake: ['Date'] })
     expect(settled(await cronRun(at('2026-12-02T12:00:00Z')))).toEqual(['old'])
-    // Thursday 12:00 comes before the hold ends, so it is simply the next run.
-    expect(nextRunAt()).toBe('2026-12-03T12:00:00.000Z')
+    // Thursday 12:00 would find the bid held and spend Thursday's only key: the bid then waited for Friday.
+    expect(nextRunAt()).toBe(HOLD_ENDS)
 
-    // The Thursday 12:00 run is still inside the hold. The hold ends Friday 01:00, eleven hours before
-    // Friday's own run: the wake-up is given up and Friday 12:00 settles the bid.
-    h.claims = [claim('old-2', 'A', 'free-agent-2', 5, at('2026-12-02T20:00:00Z')), bidOnChoppedPlayer()]
-    vi.setSystemTime(at('2026-12-03T12:01:00Z'))
-    expect(settled(await cronRun(at('2026-12-03T12:00:00Z')))).toEqual(['old-2'])
+    h.claims = [bidOnChoppedPlayer()]
+    vi.setSystemTime(FIRST_TICK_AFTER_HOLD)
+    expect(settled(await cronRun(at(HOLD_ENDS)))).toEqual(['bid'])
+    expect(FIRST_TICK_AFTER_HOLD < THURSDAY_KICKOFF).toBe(true)
+    expect(nextRunAt()).toBe('2026-12-04T12:00:00.000Z') // back on the daily schedule
+  })
+
+  it("in the engine: a hold that ends hours before that day's own run leaves the daily schedule alone", async () => {
+    h.settings = DAILY_NOON
+    h.state = { leagueId: 'L', nextRunAt: at('2026-12-03T12:00:00Z'), processingLocked: false }
+    h.lastChop = { choppedAt: at('2026-12-04T01:00:00Z'), choppedInPeriod: 12 } // a late chop: held to Saturday 01:00
+    vi.useFakeTimers({ now: at('2026-12-04T01:05:00Z'), toFake: ['Date'] })
+    h.claims = [oldClaim()]
+    expect(settled(await cronRun(at('2026-12-03T12:00:00Z')))).toEqual(['old'])
+    // Saturday 12:00 settles the bid; a wake-up at 01:00 would spend Saturday's key eleven hours earlier.
     expect(nextRunAt()).toBe('2026-12-04T12:00:00.000Z')
   })
 })
 
 describe('holds the wake-up is not for', () => {
-  it('a bye-day hold: its claims are awarded by the league\'s own run the morning after, so no wake-up at the lift', async () => {
+  it('🛑 a bye-day hold releases at the award time the Chop page shows, not the evening before', async () => {
     h.league = { ...NFL_GUILLY, sport: 'NBA', settings: { guillotine_bye_day: { enabled: true, fromWeek: 1 } } }
     h.byeDayKey = '2026-12-03'
     const league = { sport: 'NBA', guillotineMode: true, leagueVariant: null }
     // CONTROL: the bye-day hold is in force (claims since the chop wait)...
     expect((await guillotineClaimsCutoff('L', FIRST_TICK_AFTER_CHOP, league))?.toISOString()).toBe(CHOP_AT.toISOString())
-    // ...and it is given no release instant, so the next run stays on the league's schedule.
-    expect(await guillotineClaimsReleaseAt('L', FIRST_TICK_AFTER_CHOP, league)).toBeNull()
+    // ...until 12:00 UTC on the day after the bye day, and the cron runs nothing for the league before that.
+    expect((await guillotineClaimsReleaseAt('L', FIRST_TICK_AFTER_CHOP, league))?.toISOString()).toBe('2026-12-04T12:00:00.000Z')
+    expect(await byeDayAwardPending('L', at('2026-12-04T00:05:00Z'), league)).toBe(true)
+    expect(await byeDayAwardPending('L', at('2026-12-04T11:55:00Z'), league)).toBe(true)
+    expect(await byeDayAwardPending('L', at('2026-12-04T12:00:00Z'), league)).toBe(false)
+    expect(await guillotineClaimsCutoff('L', at('2026-12-04T12:00:00Z'), league)).toBeNull()
+    // College basketball has a bye day and no blind window: held just the same.
+    expect(await byeDayAwardPending('L', at('2026-12-04T00:05:00Z'), { ...league, sport: 'NCAAB' })).toBe(true)
+  })
+
+  it('[control] no bye day: nothing is pending an award', async () => {
+    expect(await byeDayAwardPending('L', FIRST_TICK_AFTER_CHOP, { sport: 'NFL', guillotineMode: true, leagueVariant: null })).toBe(false)
   })
 
   it('an early chop and the calendar window release at the sport\'s own run', () => {
     const league = { sport: 'NFL', guillotineMode: true, leagueVariant: null }
-    // The window before Wednesday 12:00 UTC opened Tuesday 00:00; no chop yet this week.
-    expect(blindWaiverReleaseAt(league, null, at('2026-12-08T10:00:00Z'))?.toISOString()).toBe('2026-12-09T12:00:00.000Z')
-    // A chop on Tuesday, more than 72 hours after last Wednesday's run, is an early chop: held to Wednesday 12:00.
-    expect(blindWaiverReleaseAt(league, at('2026-12-08T13:00:00Z'), at('2026-12-08T13:05:00Z'))?.toISOString()).toBe('2026-12-09T12:00:00.000Z')
+    // The window before Thursday 22:00 UTC opened Wednesday 10:00; no chop yet this week.
+    expect(blindWaiverReleaseAt(league, null, at('2026-12-09T12:00:00Z'))?.toISOString()).toBe('2026-12-10T22:00:00.000Z')
+    // A chop on Tuesday, more than 72 hours after last Thursday's run, is an early chop: held to Thursday 22:00.
+    expect(blindWaiverReleaseAt(league, at('2026-12-08T13:00:00Z'), at('2026-12-08T13:05:00Z'))?.toISOString()).toBe('2026-12-10T22:00:00.000Z')
     // Nothing held: nothing to release.
     expect(blindWaiverReleaseAt(league, null, at('2026-12-05T15:00:00Z'))).toBeNull()
     expect(blindWaiverReleaseAt({ sport: 'NCAAB', guillotineMode: true, leagueVariant: null }, CHOP_AT, FIRST_TICK_AFTER_CHOP)).toBeNull()

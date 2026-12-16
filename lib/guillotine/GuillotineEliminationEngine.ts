@@ -26,7 +26,7 @@ import { UNKNOWN_MANAGER_NAME } from '@/lib/commissioner-managers/managerNames'
 import type { GuillotineChopResult, PeriodScoreRow } from './types'
 import { applyImmunity, immuneRosterIds, readAdvanced, scheduledChops } from './chopSchedule'
 import { applyTopScorerBonus } from './faabBonus'
-import { effectiveReleaseTiming, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
+import { leagueReleaseTiming } from './releaseTiming'
 import { draftSlotTiebreakLastWeek, previousPeriodEnd, readPeriodWeeks } from './eliminationPeriods'
 import { describeFaabPayout, movesChoppedFaab, readFaabOnChop, readFaabOnChopPercent } from './faabOnChop'
 import { markFaabPayoutPending, redistributeChoppedFaab, retryPendingFaabPayouts } from './faabOnChopApply'
@@ -582,12 +582,18 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
     }
   }
 
+  // The timing the chop actually has ("free agents from week N", and a first-come league, make it immediate).
+  const releaseTiming = await leagueReleaseTiming({
+    leagueId: input.leagueId,
+    timing: config.rosterReleaseTiming,
+    settings: endgameLeague?.settings,
+    week: input.weekOrPeriod,
+  })
   if (!input.skipRosterRelease) {
     await releaseChoppedRosters({
       leagueId: input.leagueId,
       rosterIds: choppedRosterIds,
-      // The timing the chop actually has (a "free agents from week N" rule makes it immediate), as the alert says.
-      releaseTiming: effectiveReleaseTiming(config.rosterReleaseTiming, readFreeAgencyFromWeek(endgameLeague?.settings), input.weekOrPeriod),
+      releaseTiming,
     })
   }
 
@@ -659,8 +665,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       choppedRosterIds,
       aliveRosterIds: evalResult.scores.map((s) => s.rosterId),
       displayNames: await getDisplayNamesForRosters(input.leagueId, choppedRosterIds),
-      // From week N on, chopped players are free agents at once (./freeAgencyFromWeek.ts): the alert says so.
-      rosterReleaseTiming: effectiveReleaseTiming(config.rosterReleaseTiming, readFreeAgencyFromWeek(endgameLeague?.settings), input.weekOrPeriod),
+      rosterReleaseTiming: releaseTiming,
       periodWeeks: readPeriodWeeks(endgameLeague?.settings),
       line: chopLine,
     })

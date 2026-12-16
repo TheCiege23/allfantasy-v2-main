@@ -111,6 +111,17 @@ describe('runWipeoutPeriod', () => {
     expect(m.release).toHaveBeenCalledWith(expect.objectContaining({ redraftRosterIds: ['rr-d'] }))
   })
 
+  it('🛑 a week set to "no chop" wipes nobody, records no wipe, and the season moves on', async () => {
+    const r = await runWipeoutPeriod(input({ noWipe: true }))
+    expect(r).toEqual({ ok: true, week: 2, wipedRedraftRosterIds: [], count: 0, already: false })
+    expect(db.guillotineEventLog.create).not.toHaveBeenCalled()
+    expect(m.release).not.toHaveBeenCalled()
+    expect(db.guillotineSeason.update).toHaveBeenCalledWith({ where: { id: 'g1' }, data: { currentScoringPeriod: 2, status: 'active' } })
+    // The count follows the calendar, so the next period wipes what it always would have.
+    const next = await runWipeoutPeriod(input({ week: 3 }))
+    expect(next).toMatchObject({ ok: true, count: 3 })
+  })
+
   it('a tie is settled by the next step, never left waiting on the commissioner', async () => {
     const tied = SCORES.map((s) => (s.rosterId === 'R-b' ? { ...s, periodPoints: 60 } : s))
 

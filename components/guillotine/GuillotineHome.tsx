@@ -515,7 +515,7 @@ export function GuillotineHome({ leagueId, leagueName, sport }: GuillotineHomePr
         {/* Said once, here — it used to sit in a Waiver & FAAB card of its own as well. */}
         {releaseLabel ? (
           <p className="gl-text2 mt-3 text-sm" data-testid="guillotine-release-timing">
-            Chopped players are released: {releaseLabel}
+            Chopped players can be picked up: {releaseLabel}
           </p>
         ) : null}
         <Link

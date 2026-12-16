@@ -42,7 +42,7 @@ describe('buildGuillotineWalkthrough', () => {
     expect(all).toContain('Each week, the team with the lowest score is chopped')
     expect(all).toContain('The first chop is week 2. The last is week 17.')
     expect(all).toContain('How it ends: Last team standing')
-    expect(all).toContain('released at the next waiver run')
+    expect(all).toContain('can be picked up at the next waiver run')
     expect(all).toContain('1. Fewer season points is chopped 2. Lower score last week is chopped')
     expect(all).not.toMatch(/bye day|roto|Redemption|immune|cannot be chopped/i)
   })
@@ -65,7 +65,7 @@ describe('buildGuillotineWalkthrough', () => {
     expect(all).toContain('From week 10: 2 teams a week.')
     expect(all).toContain('Week 5: no chop.')
     expect(all).toContain('How it ends: Final four')
-    expect(all).toContain('released right after the chop')
+    expect(all).toContain('can be picked up right after the chop')
     expect(all).toContain('From week 12, chopped players skip waivers')
     expect(all).toContain('shared evenly by every team still alive. (50% of it is passed on.)')
     expect(all).toContain('After each chop, every surviving team gets $25 more FAAB.')
@@ -87,8 +87,20 @@ describe('buildGuillotineWalkthrough', () => {
     expect(buildGuillotineWalkthrough({ ...base, byeDay: true }).map((c) => c.id)).toContain('bye_day')
   })
 
-  it('wipeout says the bottom loses its roster and stays in', () => {
-    expect(text(buildGuillotineWalkthrough({ ...base, mode: 'wipeout' }))).toContain('loses its roster — but stays in the league')
+  it('🛑 Wipeout: the count that grows, the season total that wins, and none of the rules about a team leaving', () => {
+    const cards = buildGuillotineWalkthrough({
+      ...base, mode: 'wipeout', teamsPerChop: 2, endgame: 'final_four', faabOnChop: 'split',
+      scheduleLines: ['From week 2: 2 teams a week.', 'Week 6: no chop.', 'Week 9: 2 teams chopped.'],
+      advanced: { immunity: 'top_scorer' }, redemptionRule: 'Two teams come back in week 9.',
+    })
+    const all = text(cards)
+    expect(all).toContain('lose every player but stay in the league and rebuild from waivers: one team the first time, two the next, and so on.')
+    expect(all).toContain('The first wipe is week 2.')
+    expect(all).toContain('Nobody is wiped in week 6.')
+    expect(all).toContain('The most points over the season wins.')
+    expect(all).toContain('The team keeps its FAAB.')
+    // What a Wipeout league does not have.
+    expect(all).not.toMatch(/last team standing|final four|teams a week|2 teams chopped|come back|top scorer|shared evenly/i)
   })
 
   it('the seen key is per league, per season, per manager', () => {

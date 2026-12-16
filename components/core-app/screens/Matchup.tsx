@@ -1,6 +1,5 @@
 'use client'
 
-import { useLeagueJump } from '@/components/core-app/LeagueJump'
 import { EmptyState } from '@/components/core-app/primitives/EmptyState'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
 import '@/components/core-app/af-matchup.css'
@@ -873,7 +872,6 @@ function InsightCards({
 }
 
 export function Matchup({ data }: MatchupProps) {
-  const leagueJump = useLeagueJump()
   const { language } = useOptionalLanguage()
   const m = useMessages(matchupScreenMessages)
   const copy = (english: string) => coreUiCopy(english, language)
@@ -1370,7 +1368,7 @@ export function Matchup({ data }: MatchupProps) {
       <InsightCards data={data} weekState={weekState} scored={scored} />
 
       {/* ── Per-player scoring ──────────────────────────────────────── */}
-      <section ref={data.lineups.available ? leagueJump : null} className="af-frame af-mu-section">
+      <section className="af-frame af-mu-section">
         <header className="af-mu-section-head">
           <h2 className="af-label">{copy('Head to head, slot by slot')}</h2>
           {/* Only over a board: an unavailable lineup renders its reason instead, with nothing to read. */}

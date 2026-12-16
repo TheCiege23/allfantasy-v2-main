@@ -115,9 +115,8 @@ import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
 import { LeagueAttention } from './LeagueAttention'
 import { LeagueTaskContext, RoleOverview, WelcomeLine, type LeagueTask } from './RoleOverview'
 import { buildReviews } from '@/lib/core-app/coreJourney'
-import { LeagueJump } from './LeagueJump'
-import { CoreLeagueActions } from './LeagueActions'
-import { JourneyPrimary, LeagueAreas } from './JourneyNav'
+import { JourneyPrimary, PHONE_LEAGUE_TABS, type LeagueTabLink } from './JourneyNav'
+import { journeyMessages } from '@/lib/core-app/messages/coreJourney'
 import { DecisionJourney } from './DecisionJourney'
 import './af-journey.css'
 import '@/components/league/native/redraft-identity.css'
@@ -1462,7 +1461,6 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * publication instead of props — see shellSignals.tsx. Everything below reads the merged
    * `props`, so nothing downstream had to change.
    */
-  const [leagueJump, setLeagueJump] = useState<HTMLElement | null>(null)
   const [leagueTask, setLeagueTask] = useState<LeagueTask | null>(null)
   const [publishedSignals, setPublishedSignals] = useState<ShellSignals | null>(null)
   /* The rail's matchup scores arrive after the shell paints (railScores.tsx). */
@@ -1504,12 +1502,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    */
   const moreSections = useMemo(() => {
     const onBar = props.journeyViewerId
-      ? new Set(['home', 'my-leagues', 'players'])
+      // In a league the bar is the league's tabs, and the sheet's own "All leagues" and "Leagues" rows are these two.
+      ? new Set(props.selectedLeagueId ? ['home', 'my-leagues'] : ['home', 'my-leagues', 'players'])
       : new Set(mobileItems.map((i) => i.key))
     return sections
       .map((section) => ({ ...section, items: section.items.filter((item) => !onBar.has(item.key)) }))
       .filter((section) => section.items.length > 0)
-  }, [sections, mobileItems, props.journeyViewerId])
+  }, [sections, mobileItems, props.journeyViewerId, props.selectedLeagueId])
   const { leagues, syncAge, syncEligibleCount, plan, weekLabel, active, children, comms } = props
   /*
    * The nav entry to light for this screen. Portfolio has no entry of its own since 2026-11-12; it
@@ -1522,8 +1521,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * league's screens fold into Matchup, Team, League, Trade and Settings, and the open tab's screens show as a row of
    * links above the screen. Outside a league the rail is unchanged.
    */
-  // A themed league (Survivor) keeps its show-named sections: the island theme is that league's identity, not clutter.
-  const leagueTabs = useMemo(() => (props.selectedLeagueId && !props.leagueTheme ? groupLeagueTabs(navRailSections, props.sleeperKeeperLanding) : null), [props.selectedLeagueId, props.leagueTheme, props.sleeperKeeperLanding, navRailSections])
+  // A themed league (Survivor) keeps its show-named sections in the full rail. The journey nav has no section list, so there it uses the tabs too.
+  const leagueTabs = useMemo(() => (props.selectedLeagueId && (!props.leagueTheme || props.journeyViewerId) ? groupLeagueTabs(navRailSections, props.sleeperKeeperLanding) : null), [props.selectedLeagueId, props.leagueTheme, props.journeyViewerId, props.sleeperKeeperLanding, navRailSections])
   const activeLeagueTab = leagueTabs?.find((tab) => tab.children.some((child) => child.key === navActive)) ?? null
 
   /*
@@ -1685,8 +1684,17 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const [lfSearchOpen, setLfSearchOpen] = useState(false)
   const mobileMoreRef = useRef<HTMLElement | null>(null)
   const mobileMoreButtonRef = useRef<HTMLButtonElement | null>(null)
+  const needsHere = (ids?: readonly string[] | null) => Boolean(props.selectedLeagueId && ids?.includes(props.selectedLeagueId))
+  const tabLinks: LeagueTabLink[] | null = props.journeyViewerId && leagueTabs ? leagueTabs.map((tab) => ({
+    id: tab.id, label: copy(tab.label), href: tab.children[0]!.href, icon: tab.children[0]!.key, current: tab === activeLeagueTab,
+    // A tab carries its screens' alerts, so folding them hides none.
+    flagged: tab.children.some((child) => child.badge) ||
+      (tab.id === 'team' && needsHere(props.urgencyBadges?.lineupLeagueIds)) ||
+      (tab.id === 'trade' && needsHere(props.urgencyBadges?.offerLeagueIds)),
+  })) : null
+  const journeyMsg = messagesFor(journeyMessages, language)
   const journeyNav = {
-    active: navActive, sections, inLeague: Boolean(props.selectedLeagueId),
+    active: navActive, sections, tabs: tabLinks,
     moreOpen: mobileMoreOpen, toggle: () => setMobileMoreOpen(open => !open),
   }
   const mobileMoreScrimRef = useRef<HTMLButtonElement | null>(null)
@@ -2758,7 +2766,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           support") were the two furthest from the fold.
         */}
         <div className="af-nav-scroll">
-        {props.journeyViewerId ? <JourneyPrimary {...journeyNav} /> : <>
+        {props.journeyViewerId ? <JourneyPrimary {...journeyNav} leagueName={selectedLeagueName} /> : <>
         {leagueTabs ? (
           <div className="af-nav-group" data-league-tabs="">
             {selectedLeagueName ? (
@@ -3285,13 +3293,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               needsCount={railCounts.needs}
             />
           ) : null}
-          {props.journeyViewerId ? (props.selectedLeagueId ?
-            navActive === 'my-team' || navActive === 'matchup' || navActive === 'waivers' || navActive === 'trades' ?
-              <CoreLeagueActions target={leagueJump} key={locationKey} active={navActive} sections={sections} translate={copy}
-                needsLineup={Boolean(props.urgencyBadges?.lineupLeagueIds?.includes(props.selectedLeagueId))}
-                hasOffer={Boolean(props.urgencyBadges?.offerLeagueIds?.includes(props.selectedLeagueId))} /> :
-            <LeagueAreas key={locationKey} sections={sections} active={navActive} copy={copy} /> : null
-          ) : activeLeagueTab && activeLeagueTab.children.length > 1 ? (
+          {activeLeagueTab && activeLeagueTab.children.length > 1 ? (
             <ScrollableTabs>
               <nav className="af-subtabs" aria-label={copy('Sections of this tab')} data-testid="af-subtabs">
                 {activeLeagueTab.children.map((child) => (
@@ -3335,7 +3337,6 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           <ShellSignalsContext.Provider value={setPublishedSignals}>
             <RailScoresContext.Provider value={setRailScores}>
               <CoreNavPendingContext.Provider value={navPending != null}>
-                <LeagueJump.Provider value={props.journeyViewerId && props.selectedLeagueId ? setLeagueJump : null}>
                 <LeagueTaskContext.Provider value={setLeagueTask}>
                   <LeagueAttention.Provider value={railAttention}>
                     <PlayoffPositions.Provider value={props.playoffPositions ?? {}}>
@@ -3343,7 +3344,6 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                     </PlayoffPositions.Provider>
                   </LeagueAttention.Provider>
                 </LeagueTaskContext.Provider>
-                </LeagueJump.Provider>
               </CoreNavPendingContext.Provider>
             </RailScoresContext.Provider>
           </ShellSignalsContext.Provider>
@@ -3537,6 +3537,26 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               </div>
             ) : (
             <div className="af-mobile-more-list">
+              {/* The league's tabs that did not fit the phone's bar, then Chimmy: on a computer all of these are in the rail. */}
+              {tabLinks ? (
+                <div className="af-mobile-more-group af-more-league" data-testid="af-more-league">
+                  <span className="af-label">{journeyMsg.thisLeague}</span>
+                  {tabLinks.slice(PHONE_LEAGUE_TABS).map((tab) => (
+                    <Link key={tab.id} href={tab.href} className="af-mobile-more-link" data-core-nav="" data-active={tab.current} onClick={() => setMobileMoreOpen(false)}>
+                      <span className="af-mobile-more-icon" aria-hidden><CoreNavIcon navKey={tab.icon} /></span>
+                      <span>{tab.label}</span>
+                      {tab.flagged ? <b>{journeyMsg.flagged}</b> : null}
+                    </Link>
+                  ))}
+                  <button type="button" className="af-mobile-more-link" onClick={() => {
+                    setMobileMoreOpen(false)
+                    window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy' } }))
+                  }}>
+                    <span className="af-mobile-more-icon" aria-hidden><CoreNavIcon navKey="chimmy" /></span>
+                    <span>Chimmy</span>
+                  </button>
+                </div>
+              ) : null}
               <div className="af-mobile-more-group" data-testid="af-more-add">
                 {/*
                   Import and Create, first thing in More (2026-11-24, owner: adding a league on a phone
@@ -3582,13 +3602,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   <span className="af-mobile-more-icon" aria-hidden>
                     <CoreNavIcon navKey="my-leagues" />
                   </span>
-                  <span>{copy('Leagues')}</span>
+                  <span>{copy(props.selectedLeagueId ? 'Switch league' : 'Leagues')}</span>
                 </button>
                 {/*
                   The rail's way out of a league (2026-11-15), here too: on a tablet the rail is hidden
                   and this sheet stands in for it, so its "All leagues" row has to be reachable from here.
                 */}
-                {props.selectedLeagueId && !props.journeyViewerId ? (
+                {props.selectedLeagueId ? (
                   <ScopeResetLink className="af-mobile-more-link">
                     <span className="af-mobile-more-icon" aria-hidden>
                       <CoreNavIcon navKey="portfolio" />

@@ -17,6 +17,10 @@
  * Two-week periods (MLB, ./eliminationPeriods.ts): only a period's LAST week can chop, and a Final N's
  * periods are two weeks each.
  *
+ * Redemption (./redemption.ts, 2026-12-16): the teams that come back are in the field again from the redemption
+ * week's own period, so each one needs another chop. They were not counted, and a league with exactly enough chops
+ * could save a comeback that left several teams alive at the end.
+ *
  * Pure: no database, so creation, both editors and tests share one answer.
  */
 import { DEFAULT_FAAB_AFTER_CHOP, MAX_CHOPS_PER_WEEK, scheduledChops, type GuillotineAdvanced } from './chopSchedule'
@@ -33,6 +37,20 @@ export type CalendarFitInput = {
   finalPeriods: number
   /** Weeks per elimination period (./eliminationPeriods.ts). Absent = 1. */
   periodWeeks?: number
+  /** Redemption: up to `teams` chopped teams are back in the field for the period that plays `week`. Absent = off. */
+  returning?: { week: number; teams: number } | null
+}
+
+/** What Redemption adds to the calendar: null when it is off. */
+export function calendarReturning(r: { enabled: boolean; week: number | null; returningTeams: number } | null | undefined): CalendarFitInput['returning'] {
+  return r?.enabled && r.week != null && r.returningTeams > 0 ? { week: r.week, teams: r.returningTeams } : null
+}
+
+/** Teams that come back for the period ending at `week`: never more than have been chopped by then. */
+function comebacksFor(input: CalendarFitInput, week: number, periodWeeks: number, chopped: number): number {
+  const r = input.returning
+  if (!r || r.week > week || r.week <= week - periodWeeks) return 0
+  return Math.min(Math.max(0, Math.floor(r.teams)), Math.max(0, chopped))
 }
 
 export type CalendarFit = {
@@ -46,13 +64,18 @@ export type CalendarFit = {
 
 export function guillotineCalendarFit(input: CalendarFitInput): CalendarFit {
   let alive = Math.max(0, Math.floor(input.teamCount))
+  let chopped = 0
   let lastChopWeek: number | null = null
   const periodWeeks = Math.max(1, Math.floor(input.periodWeeks ?? 1))
   // A period's chop lands on its last week, so a period that ends after `endWeek` never chops.
   for (let week = input.startWeek + periodWeeks - 1; week <= input.endWeek && alive > input.threshold; week += periodWeeks) {
+    const back = comebacksFor(input, week, periodWeeks, chopped)
+    alive += back
+    chopped -= back
     const chops = Math.min(scheduledChops(input.advanced, week, input.baseChops, alive), alive - input.threshold)
     if (chops > 0) {
       alive -= chops
+      chopped += chops
       lastChopWeek = week
     }
   }
@@ -74,6 +97,8 @@ export type SeasonPreviewWeek = {
   chops: number
   /** Teams still alive once this week is done. */
   aliveAfter: number
+  /** Teams that came back for this week through Redemption. Absent when none did. */
+  returned?: number
 }
 
 /**
@@ -86,17 +111,24 @@ export function guillotineSeasonPreview(input: CalendarFitInput): { weeks: Seaso
   const periodWeeks = Math.max(1, Math.floor(input.periodWeeks ?? 1))
   const weeks: SeasonPreviewWeek[] = []
   let alive = Math.max(0, Math.floor(input.teamCount))
+  let chopped = 0
   let week = input.startWeek
   for (; week <= input.endWeek && alive > input.threshold; week += 1) {
     // A period's chop lands on its last week (see guillotineCalendarFit).
-    const periodEnd = (week - input.startWeek + 1) % periodWeeks === 0
-    if (!periodEnd) {
-      weeks.push({ week, kind: 'waiting', chops: 0, aliveAfter: alive })
+    const offset = (week - input.startWeek) % periodWeeks
+    // The comeback is for the whole period, so it shows on the period's first week.
+    const back = offset === 0 ? comebacksFor(input, week + periodWeeks - 1, periodWeeks, chopped) : 0
+    alive += back
+    chopped -= back
+    const returned = back > 0 ? { returned: back } : {}
+    if (offset !== periodWeeks - 1) {
+      weeks.push({ week, kind: 'waiting', chops: 0, aliveAfter: alive, ...returned })
       continue
     }
-    const chops = Math.min(scheduledChops(input.advanced, week, input.baseChops, alive), alive - input.threshold)
-    alive -= Math.max(0, chops)
-    weeks.push({ week, kind: chops > 0 ? 'chop' : 'no_chop', chops: Math.max(0, chops), aliveAfter: alive })
+    const chops = Math.max(0, Math.min(scheduledChops(input.advanced, week, input.baseChops, alive), alive - input.threshold))
+    alive -= chops
+    chopped += chops
+    weeks.push({ week, kind: chops > 0 ? 'chop' : 'no_chop', chops, aliveAfter: alive, ...returned })
   }
   if (alive <= input.threshold) {
     for (let i = 0; i < input.finalPeriods * periodWeeks && week <= input.endWeek; i += 1, week += 1) {
@@ -109,7 +141,8 @@ export function guillotineSeasonPreview(input: CalendarFitInput): { weeks: Seaso
 /** The sentence an editor shows when a calendar cannot finish. */
 export function calendarFitMessage(input: CalendarFitInput, fit: CalendarFit): string {
   if (fit.survivorsAtEnd > input.threshold) {
-    return `With ${input.teamCount} teams this chop schedule still has ${fit.survivorsAtEnd} alive after week ${input.endWeek}. Add double-chop weeks or move the last chop week later.`
+    const back = input.returning ? `, and ${input.returning.teams} coming back in week ${input.returning.week},` : ''
+    return `With ${input.teamCount} teams${back} this chop schedule still has ${fit.survivorsAtEnd} alive after week ${input.endWeek}. Add double-chop weeks or move the last chop week later.`
   }
   return `The final needs ${input.finalPeriods * Math.max(1, input.periodWeeks ?? 1)} weeks after the last chop (week ${fit.lastChopWeek}), which runs past week ${input.endWeek}. Chop faster or move the last week later.`
 }
@@ -132,6 +165,55 @@ export function planGuillotineChopSchedule(input: Omit<CalendarFitInput, 'advanc
       const advanced: GuillotineAdvanced = { steps, overrides: {}, immunity: 'off', faab: DEFAULT_FAAB_AFTER_CHOP }
       if (guillotineCalendarFit({ ...input, advanced }).fits) return advanced
     }
+  }
+  return null
+}
+
+/**
+ * The league's STANDARD schedule: one chop a week, or the opening double chops creation would plan when one a week
+ * cannot finish. It is every league's own, so saving it never needs AF Commissioner (./guillotineAdvancedSettings.ts).
+ * Null when even `MAX_CHOPS_PER_WEEK` every week cannot finish.
+ */
+export function standardChopSchedule(input: Omit<CalendarFitInput, 'advanced'>): GuillotineAdvanced | null {
+  return planGuillotineChopSchedule(input)
+}
+
+/** Whether `advanced` is exactly the standard schedule for this calendar. */
+export function isStandardChopSchedule(input: CalendarFitInput): boolean {
+  const standard = standardChopSchedule(input)
+  return standard != null && JSON.stringify(standard) === JSON.stringify(input.advanced)
+}
+
+/**
+ * THE OPENING DOUBLE CHOPS MOVE WITH THE FIRST CHOP WEEK (2026-12-16).
+ *
+ * Creation plans a large league's extra chops for the first weeks of the season (`planGuillotineChopSchedule`), by
+ * week number. A draft after week 1 moves the first chop week past them (./firstChopWeekFloor.ts), and so can the
+ * commissioner; the doubles were then behind the season, and it could not reach a champion.
+ *
+ * `input.startWeek` is the NEW first chop week and `from` the one before it. The schedule is returned as it is
+ * unless the season no longer fits AND it opens, on `from`, with a run of more chops than the base that then goes
+ * back to the base (or never ends): that run keeps its length and starts on the new week. Any other schedule was
+ * written by week on purpose and is left alone.
+ */
+export function scheduleForFirstChopWeek(input: CalendarFitInput, from: number): GuillotineAdvanced {
+  const { advanced } = input
+  if (input.startWeek === from || advanced.steps.length === 0 || advanced.steps.length > 2) return advanced
+  const opening = advanced.steps[0]!
+  const after = advanced.steps[1]
+  if (opening.fromWeek !== from || opening.chops <= input.baseChops || (after && after.chops !== input.baseChops)) return advanced
+  if (guillotineCalendarFit(input).fits) return advanced
+  const shift = input.startWeek - from
+  const steps = [{ ...opening, fromWeek: input.startWeek }]
+  if (after && after.fromWeek + shift <= input.endWeek) steps.push({ ...after, fromWeek: after.fromWeek + shift })
+  return { ...advanced, steps }
+}
+
+/** The latest first chop week this league can still finish from, its opening chops moving with it. Null when none. */
+export function latestFirstChopWeek(input: CalendarFitInput, from: number): number | null {
+  for (let week = input.endWeek; week >= 1; week -= 1) {
+    const moved = { ...input, startWeek: week }
+    if (guillotineCalendarFit({ ...moved, advanced: scheduleForFirstChopWeek(moved, from) }).fits) return week
   }
   return null
 }

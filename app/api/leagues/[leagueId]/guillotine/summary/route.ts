@@ -68,14 +68,15 @@ import { readChopListOrder } from '@/lib/guillotine/chopListOrder'
 import { countAliveTeams, readGuillotineTrades } from '@/lib/guillotine/guillotineTrades'
 import { readFreeAgencyFromWeek } from '@/lib/guillotine/freeAgencyFromWeek'
 import { guillotineByeDayKey } from '@/lib/guillotine/byeDayLoad'
-import { byeDayAwardAt } from '@/lib/guillotine/byeDay'
+import { byeDayAwardShownAt } from '@/lib/guillotine/byeDay'
 import { readChopScoring } from '@/lib/guillotine/rotoChop'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 import { loadTonightNeed } from '@/lib/guillotine/tonightNeedLoad'
 import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
 import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
 import { readFaabOnChop, readFaabOnChopPercent } from '@/lib/guillotine/faabOnChop'
-import { byeDayEnabled } from '@/lib/guillotine/byeDay'
+import { BYE_DAY_MAX_CORRECTION_HOURS, byeDayEnabled } from '@/lib/guillotine/byeDay'
+import { isFirstComeLeague } from '@/lib/guillotine/releaseTiming'
 import { rotoChopCategoryLabels } from '@/lib/guillotine/rotoChop'
 
 export const dynamic = 'force-dynamic'
@@ -188,7 +189,7 @@ export async function GET(
   // `?outlook=1` (the Matchup tab's survival board only): players and games left and the projection for
   // them, per team (lib/guillotine/survivalOutlookLoad.ts). The current week only. Never fails the summary.
   const wantOutlook = !weekParam && req.nextUrl.searchParams?.get('outlook') === '1'
-  const [summary, myEscapes, myRosterId, home, advanced, watch, outlook, calendarWeek, chopPlan] = await Promise.all([
+  const [summary, myEscapes, myRosterId, home, advanced, watch, outlook, calendarWeek, chopPlan, firstCome] = await Promise.all([
     buildWeeklySummary({ leagueId, weekOrPeriod, includeDanger: true }),
     // Your escapes from chops that happened — shareable moments (2026-09-14). Never fails the summary.
     getGuillotineEscapesForUser(leagueId, userId).catch(() => []),
@@ -212,6 +213,8 @@ export async function GET(
     resolveGuillotineCalendarWeek(leagueId).catch(() => null),
     // How many teams this week chops, before anyone scores and in a no-chop week too (chopWatchLoad.ts).
     weekParam ? Promise.resolve(null) : loadChopPlan(leagueId, weekOrPeriod).catch(() => null),
+    // First-come leagues have no waiver run, so their chopped players are free agents at once.
+    isFirstComeLeague(leagueId),
   ])
   // 🛑 The week being played with no live line (before the first score, or a no-chop week): the summary's
   // own tiers rank LAST week's season totals with one team always in the chop zone (getLiveDangerTiers), so
@@ -247,6 +250,10 @@ export async function GET(
   const byeDayKey = leagueRow?.season && calendarWeek
     ? await guillotineByeDayKey({ leagueId, sport: leagueRow.sport, settings: leagueSettings, season: leagueRow.season, week: calendarWeek }).catch(() => null)
     : null
+  // The award is the league's first run once the hold ends, so a later run time of the commissioner's is the time shown.
+  const byeDayNextRun = byeDayKey
+    ? await (async () => prisma.leagueWaiverState.findUnique({ where: { leagueId }, select: { nextRunAt: true } }))().catch(() => null)
+    : null
   const periodWeeks = readPeriodWeeks(leagueSettings)
   // Wipeout (lib/guillotine/wipeout.ts): no team leaves, and the bottom N lose their rosters, N growing each period.
   const mode = readGuillotineMode(leagueSettings)
@@ -255,7 +262,10 @@ export async function GET(
   const wipeWeek = watch?.week ?? chopPlan?.week ?? null
   const wipeCount =
     mode === 'wipeout' && wipeWeek != null && config
-      ? wipesForPeriod(
+      ? // A week set to "no chop" wipes nobody (lib/guillotine/wipeoutRun.ts).
+        advanced?.overrides[wipeWeek] === 0
+        ? 0
+        : wipesForPeriod(
           Math.max(1, wipeoutPeriodIndex(wipeWeek, config.eliminationStartWeek, periodWeeks)),
           watch?.dangerTiers.length ?? (await countAliveTeams(leagueId).catch(() => 0)) ?? 0,
         )
@@ -280,7 +290,7 @@ export async function GET(
     myRosterId,
     ...(field ? { field } : {}),
     calendarWeek,
-    byeDay: byeDayKey ? { date: byeDayKey, awardAt: byeDayAwardAt(byeDayKey).toISOString() } : null,
+    byeDay: byeDayKey ? { date: byeDayKey, awardAt: byeDayAwardShownAt(byeDayKey, byeDayNextRun?.nextRunAt).toISOString() } : null,
     // A roto chop ranks categories, not points: a fantasy-point projection would forecast the wrong race (./rotoChop.ts).
     ...(wantOutlook ? { outlook: readChopScoring(leagueSettings) === 'roto' ? null : outlook } : {}),
     home: home && watch ? { ...home, scores: watch.scores } : home,
@@ -291,7 +301,12 @@ export async function GET(
           teamsPerChop: config.teamsPerChop,
           tiebreakerOrder: config.tiebreakerOrder,
           dangerMarginPoints: config.dangerMarginPoints,
-          rosterReleaseTiming: config.rosterReleaseTiming,
+          // What happens, not what was saved (lib/guillotine/releaseTiming.ts).
+          rosterReleaseTiming: firstCome ? 'immediate' : config.rosterReleaseTiming,
+          // The league's own wait, capped when a bye day follows the chop, as the weekly driver runs it.
+          statCorrectionHours: byeDayEnabled(leagueSettings, leagueRow?.sport ?? config.sport)
+            ? Math.min(config.statCorrectionHours ?? BYE_DAY_MAX_CORRECTION_HOURS, BYE_DAY_MAX_CORRECTION_HOURS)
+            : config.statCorrectionHours,
           advanced,
           scheduleLines: advanced ? describeSchedule(advanced, config.teamsPerChop, config.eliminationStartWeek) : [],
           canEditPaidRules,
@@ -520,6 +535,8 @@ export async function PATCH(
         eliminationStartWeek: result.eliminationStartWeek,
         eliminationEndWeek: result.eliminationEndWeek,
       },
+      // The opening double chops move with the first chop week, so the page shows the schedule as saved.
+      ...(result.advanced ? { advanced: result.advanced } : {}),
     })
   } catch (e) {
     console.error('[guillotine/summary PATCH]', e)

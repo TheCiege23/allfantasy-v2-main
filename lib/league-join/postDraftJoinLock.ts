@@ -59,5 +59,5 @@ export const POST_DRAFT_JOIN_LOCK_MESSAGE: Record<PostDraftJoinLockKind, string>
   best_ball:
     'This Best Ball league has already drafted, so there is no team left to join. Teams are set at the draft — look for a league that has not drafted yet.',
   guillotine:
-    'This Guillotine league has already drafted, so there is no team left to join. Seats are set at the draft — look for a league that has not drafted yet.',
+    'This Guilly league has already drafted, so there is no team left to join. Seats are set at the draft — look for a league that has not drafted yet.',
 }

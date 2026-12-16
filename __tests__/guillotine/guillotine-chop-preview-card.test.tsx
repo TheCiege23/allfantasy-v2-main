@@ -37,9 +37,16 @@ describe('GuillotineChopPreview', () => {
     expect(screen.getByTestId('guillotine-chop-preview-row-b').textContent).toContain('Danger zone (+5.0)')
     expect(screen.getByTestId('guillotine-chop-preview-row-b').textContent).toContain('FAAB +$20')
     expect(screen.getByTestId('guillotine-chop-preview-faab').textContent).toBe('$40 is shared by the 2 survivors.')
-    expect(screen.getByText(/8 players go to waivers/)).toBeTruthy()
+    expect(screen.getByText('8 players go to waivers and can be claimed at the next waiver run.')).toBeTruthy()
     expect(screen.getByTestId('guillotine-chop-preview-announcement').textContent).toBe('Week 2 — Ice Cold has been chopped, 5 points behind Bench Mob. Their roster has been released to waivers.')
     expect(screen.getByTestId('guillotine-chop-preview-blockers').textContent).toContain('Team Z')
+  })
+
+  it('🛑 players who are free agents at once are not said to go to waivers', async () => {
+    mockFetch(200, { ...preview, release: { players: 8, when: 'Right after the chop', freeAgents: true } })
+    render(<GuillotineChopPreview leagueId="L1" />)
+    fireEvent.click(screen.getByTestId('guillotine-chop-preview-open'))
+    expect(await screen.findByText('8 players become free agents right after the chop.')).toBeTruthy()
   })
 
   it('a free commissioner gets the AF Commissioner upgrade line', async () => {

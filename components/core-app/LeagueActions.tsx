@@ -1,22 +1,17 @@
 'use client'
 
 import { createContext, useContext, type ReactNode } from 'react'
-import Link from 'next/link'
-import { ArrowDown, ArrowRight, ChevronDown, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ShieldCheck } from 'lucide-react'
 import { useMessages } from '@/components/i18n/useMessages'
 import { defineMessages } from '@/lib/i18n/messages'
-import { journeyMessages } from '@/lib/core-app/messages/coreJourney'
-import { leagueSections } from '@/lib/core-app/coreJourney'
 import { CoreNavIcon } from './CoreNavIcon'
-import type { CoreNavKey } from './AfCoreShell'
-import { openTarget } from './LeagueJump'
 import './league-actions.css'
 
 const copy = defineMessages({
   en: {
-    starters: 'View starters', compare: 'Compare lineups', pickups: 'See pickups', manage: 'Manage', sections: 'All sections', lineup: 'Review lineup', matchup: 'See matchup',
-    waivers: 'Find a pickup', trades: 'Review trades', roster: 'Check roster', standings: 'Standings',
-    team: 'My team', week: 'Matchup', wire: 'Waivers', market: 'Trades',
+    manage: 'Manage', matchup: 'See matchup',
+    waivers: 'Find a pickup', roster: 'Check roster', standings: 'Standings',
+    team: 'My team', week: 'Matchup',
     slots: (n: number) => n === 1 ? '1 open starter slot' : n + ' open starter slots',
     filled: (n: number) => n + ' starter slots filled',
     games: (n: number) => n === 1 ? '1 league matchup' : n + ' league matchups',
@@ -27,9 +22,9 @@ const copy = defineMessages({
     none: 'No offers to review', available: 'Available players',
   },
   es: {
-    starters: 'Ver titulares', compare: 'Comparar alineaciones', pickups: 'Ver refuerzos', manage: 'Gestionar', sections: 'Secciones', lineup: 'Revisar alineación', matchup: 'Ver duelo',
-    waivers: 'Buscar refuerzo', trades: 'Ver intercambios', roster: 'Ver plantilla', standings: 'Posiciones',
-    team: 'Mi equipo', week: 'Duelo', wire: 'Waivers', market: 'Intercambios',
+    manage: 'Gestionar', matchup: 'Ver duelo',
+    waivers: 'Buscar refuerzo', roster: 'Ver plantilla', standings: 'Posiciones',
+    team: 'Mi equipo', week: 'Duelo',
     slots: (n: number) => n === 1 ? '1 puesto titular libre' : n + ' puestos titulares libres',
     filled: (n: number) => n + ' puestos titulares ocupados',
     games: (n: number) => n === 1 ? '1 duelo de liga' : n + ' duelos de liga',
@@ -40,64 +35,6 @@ const copy = defineMessages({
     none: 'Sin ofertas por revisar', available: 'Jugadores disponibles',
   },
 })
-
-type Screen = 'my-team' | 'matchup' | 'waivers' | 'trades'
-const labels = { 'my-team': 'team', matchup: 'week', waivers: 'wire', trades: 'market' } as const
-const actions = { 'my-team': 'roster', matchup: 'matchup', waivers: 'waivers', trades: 'trades', standings: 'standings' } as const
-const targets = {
-  'my-team': ['matchup', 'waivers'], matchup: ['my-team', 'standings'],
-  waivers: ['my-team', 'trades'], trades: ['my-team', 'waivers'],
-} as const
-type Item = { key: CoreNavKey; href: string; label: string; badge?: { text: string } }
-
-const jumpLabels = { 'my-team': 'starters', matchup: 'compare', waivers: 'pickups', trades: 'offers' } as const
-
-export function CoreLeagueActions({ target, active, sections, translate, needsLineup, hasOffer }: {
-  target?: HTMLElement | null; active: Screen; sections: { id: string; items: Item[] }[]; translate: (label: string) => string
-  needsLineup: boolean; hasOffer: boolean
-}) {
-  const m = useMessages(copy)
-  const nav = useMessages(journeyMessages)
-  const groups = leagueSections(sections)
-  const links = groups.flatMap(group => group.links)
-  const find = (key: string) => links.find(link => link.key === key)
-  const manage = find('commissioner')
-  const order = needsLineup && active === 'my-team' ? ['waivers', 'matchup'] as const :
-    hasOffer && active === 'waivers' ? ['trades', 'my-team'] as const : targets[active]
-  const next = order.find(find)
-  return (
-    <nav className="league-flow" aria-label={nav.areas} onKeyDown={e => {
-      if (e.key !== 'Escape') return
-      const details = e.currentTarget.querySelector('details')
-      if (details?.open) { details.open = false; details.querySelector('summary')?.focus() }
-    }}>
-      <div className="league-flow-row">
-        <strong aria-current="page"><CoreNavIcon navKey={active} size={18} />{m[labels[active]]}</strong>
-        {target && !(active === 'my-team' && needsLineup) && !(active === 'trades' && hasOffer) ?
-          <button type="button" className="league-flow-go" onClick={() => openTarget(target)}>
-            {m[jumpLabels[active]]}<ArrowDown size={16} aria-hidden />
-          </button> : next && <Link className="league-flow-go" href={find(next)!.href} data-core-nav="" prefetch={false}>
-          {next === 'my-team' && needsLineup ? m.lineup : m[actions[next]]}<ArrowRight size={16} aria-hidden />
-        </Link>}
-        {manage && <Link className="league-flow-manage" aria-label={m.manage} title={m.manage} href={manage.href} data-core-nav="" prefetch={false}>
-          <ShieldCheck size={17} aria-hidden /><span>{m.manage}</span>
-        </Link>}
-      </div>
-      <details onClick={e => { if ((e.target as Element).closest('a')) e.currentTarget.open = false }}>
-        <summary>{m.sections}<ChevronDown size={16} aria-hidden /></summary>
-        <div className="league-flow-grid">
-          {groups.map(group => <div key={group.id}>
-            <strong>{nav[group.id]}</strong>
-            {group.links.map(item => <Link key={item.key} href={item.href} prefetch={false} data-core-nav=""
-              aria-current={active === item.key ? 'page' : undefined}>
-              <CoreNavIcon navKey={item.key} size={16} />{translate(item.label)}{item.badge && <b>{item.badge.text}</b>}
-            </Link>)}
-          </div>)}
-        </div>
-      </details>
-    </nav>
-  )
-}
 
 export const LeagueActionContext = createContext<{
   tabs: readonly { id: string }[]

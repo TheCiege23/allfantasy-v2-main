@@ -14,7 +14,8 @@ import type { DueWaiverLeague } from "@/lib/automation/jobs/waivers/waiverAutoma
 import { prisma } from "@/lib/prisma"
 import { getEffectiveLeagueWaiverSettings } from "@/lib/waiver-wire/settings-service"
 import { getLeagueWaiverState, refreshLeagueWaiverNextRunAt } from "@/lib/waiver-wire/waiver-state-service"
-import { guillotineClaimsCutoff, isBlindAuctionLeague } from "@/lib/guillotine/blindWaiverCutoff"
+import { byeDayAwardPending, guillotineClaimsCutoff, isBlindAuctionLeague } from "@/lib/guillotine/blindWaiverCutoff"
+import { supportsByeDay } from "@/lib/guillotine/byeDay"
 import { nativeGuillotineState } from "@/lib/league/nativeFormatPatch"
 
 export type DiscoverDueWaiverLeaguesOptions = {
@@ -101,6 +102,11 @@ export async function discoverDueWaiverLeagues(
     const league = await prisma.league
       .findUnique({ where: { id: leagueId }, select: { sport: true, guillotineMode: true, leagueVariant: true, leagueType: true, platform: true } })
       .catch(() => null)
+    // A bye-day Guilly league runs nothing between its chop and the award time its Chop page announces. Asked before
+    // the blind window, and for every daily sport: college basketball has a bye day but no blind window.
+    if (league?.guillotineMode === true && supportsByeDay(league.sport) && (await byeDayAwardPending(leagueId, now, league))) {
+      continue
+    }
     const blindLeague = league != null && isBlindAuctionLeague(league)
     if (blindLeague) {
       const cutoff = await guillotineClaimsCutoff(leagueId, now, league)

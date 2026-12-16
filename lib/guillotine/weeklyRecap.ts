@@ -151,7 +151,9 @@ async function recapSeason(leagueId: string): Promise<number | null> {
 /**
  * Paid plan for Chimmy recaps: AF Pro (`guillotine_ai`) OR AF Commissioner. Owner's decision,
  * 2026-10-25 — the recap is a league feature the commissioner pays for, so it comes with either.
- * The automatic recap, the on-request button and the League rules toggle all read this one check.
+ * The automatic recap, the on-request button and the League rules toggle all read this one check: the automatic
+ * recap and its toggle for the league owner (2026-12-16; the toggle used to ask about whoever opened the page, so a
+ * paying owner's co-commissioner saw it locked), the on-request button for the manager who presses it.
  */
 export async function hasGuillotineAiRecapPlan(userId: string): Promise<boolean> {
   const access = await new FeatureGateService().evaluateUserFeatureAccess(userId, 'guillotine_ai').catch(() => null)

@@ -183,7 +183,10 @@ export function applyImmunity<T extends { rosterId: string }>(candidates: readon
 /** Plain-words schedule for the settings page and the rules card. */
 export function describeSchedule(a: GuillotineAdvanced, base: number, startWeek: number): string[] {
   const t = (n: number) => (n === 1 ? '1 team' : `${n} teams`)
-  const lines = [`From week ${startWeek}: ${t(base)} a week.`]
+  // A change that starts on or before the first chop week IS the opening count: a large league opens on double chops
+  // (./calendarFit.ts), and this line used to say one a week and drop them.
+  const opening = [...a.steps].sort((x, y) => x.fromWeek - y.fromWeek).filter((s) => s.fromWeek <= startWeek).pop()
+  const lines = [`From week ${startWeek}: ${t(opening?.chops ?? base)} a week.`]
   for (const s of a.steps) if (s.fromWeek > startWeek) lines.push(`From week ${s.fromWeek}: ${t(s.chops)} a week.`)
   for (const [w, n] of Object.entries(a.overrides).sort((x, y) => Number(x[0]) - Number(y[0]))) {
     lines.push(n === 0 ? `Week ${w}: no chop.` : `Week ${w}: ${t(n)} chopped.`)

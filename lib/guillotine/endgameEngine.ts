@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 
 import { resolveGuillotineEndgame, resolveCumulativeFinalWinner, type GuillotineEndgameFormat } from './endgameRules'
 import { readPeriodWeeks } from './eliminationPeriods'
+import { rosterIdForOwner } from './finishGuillotineSeason'
 export type { GuillotineEndgameFormat } from './endgameRules'
 
 export async function transitionToFinalStage(seasonId: string, scoringPeriod: number): Promise<void> {
@@ -47,8 +48,15 @@ export async function determineEndgameState(seasonId: string): Promise<EndgameSt
   if (format !== 'last_team_standing') {
     champion = null
     if (g.finalStageStartPeriod != null) {
-      const rosters = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, redraftRosterId: true } })
-      const engineIds = aliveIds.map(id => rosters.find(row => row.redraftRosterId === id)?.id).filter((id): id is string => !!id)
+      const rosters = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true, redraftRosterId: true } })
+      // Placed exactly as the weekly chop places them (./nativeGuillotineWeek.ts): a team matched only by its
+      // owner is scored and chopped every week, so reading the link alone left the final with no champion.
+      const seasonIdByEngineId = new Map<string, string>()
+      for (const team of alive) {
+        const engineId = rosters.find(row => row.redraftRosterId === team.id)?.id ?? rosterIdForOwner(team.ownerId, rosters)
+        if (engineId) seasonIdByEngineId.set(engineId, team.id)
+      }
+      const engineIds = [...seasonIdByEngineId.keys()]
       if (engineIds.length === aliveIds.length) {
         // The whole season's scores: the final's periods decide, and the season total breaks a tie.
         const seasonScores = await prisma.guillotinePeriodScore.findMany({ where: { leagueId, season: g.season, rosterId: { in: engineIds } }, select: { rosterId: true, weekOrPeriod: true, periodPoints: true } })
@@ -58,7 +66,7 @@ export async function determineEndgameState(seasonId: string): Promise<EndgameSt
         const seasonTotals = new Map<string, number>()
         for (const row of seasonScores) seasonTotals.set(row.rosterId, (seasonTotals.get(row.rosterId) ?? 0) + row.periodPoints)
         const winner = resolveCumulativeFinalWinner(engineIds, g.finalStageStartPeriod, g.currentScoringPeriod, cumulativePeriods, scores, seasonTotals, periodWeeks)
-        champion = winner ? rosters.find(row => row.id === winner)?.redraftRosterId ?? null : null
+        champion = winner ? seasonIdByEngineId.get(winner) ?? null : null
       }
     }
   }

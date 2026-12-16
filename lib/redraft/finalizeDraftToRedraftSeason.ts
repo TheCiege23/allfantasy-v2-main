@@ -233,7 +233,13 @@ export async function ensureRedraftSeason(leagueId: string) {
       leagueId,
       sport: sportKey,
       season: seasonYear,
-      status: 'active',
+      /*
+       * A Guilly season is scored by how many teams are left, and its teams do not exist yet: the sync
+       * below writes them one at a time. Created `active`, a score-sync tick in between read a season
+       * with no team or one team as already won, and counted its starting field short. `setup` keeps the
+       * scoring jobs off it until the sync has written every team and activates it.
+       */
+      status: guillotine && !combined ? 'setup' : 'active',
       totalWeeks,
       playoffStartWeek,
       currentWeek: readSurvivorFullSeasonPlan(league.settings)?.startWeek ?? 1,

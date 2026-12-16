@@ -125,6 +125,8 @@ type DraftTopBarProps = {
     syncedAt: string | null
   } | null
   startDraftDisabled?: boolean
+  poolIssue?: string
+  onRetryPool?: () => void
   /**
    * Dynasty leagues only: the room's dynasty skin (ink/vault ground, trophy-gold hairline) and
    * the draft-kind chip. Redraft rooms leave this false and render exactly as before.
@@ -328,6 +330,8 @@ export function DraftTopBar({
   aiRecommendationOverlay = null,
   showAiOverlays = true,
   poolReadiness = null,
+  poolIssue,
+  onRetryPool,
   startDraftDisabled = false,
   dynastySkin = false,
   dynastyDraftKindLabel = null,
@@ -559,7 +563,7 @@ export function DraftTopBar({
   const draftTypeLabel = translateDraftType(draftType, t)
   const draftFormatLabel = resolveDraftFormatLabel(draftType, thirdRoundReversal, t, reversalRound)
   const rrRound = reversalRound ?? (thirdRoundReversal ? 3 : null)
-  const poolReadinessLabel = formatPoolReadinessLabel(sport, poolReadiness, t)
+  const poolReadinessLabel = poolIssue ?? formatPoolReadinessLabel(sport, poolReadiness, t)
 
   /**
    * "Starts in 12:34" before the scheduled draft time, "Starting…" just after it when the server
@@ -862,8 +866,8 @@ export function DraftTopBar({
         card (who + timer). The meta line and the Format/Status/Current/Clock card are md+ only;
         the sticky bar under the header carries the pick number, and the menu carries Invite.
       */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:gap-2">
-        <div className="min-w-0">
+      <div data-room-compact={draftStatus === 'pre_draft' && scheduledStart.phase === 'none' ? 'true' : undefined} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:gap-2">
+        <div className="min-w-0 draft-room-identity">
           <div className="flex items-start gap-2">
             {backHref ? (
               <Link
@@ -906,7 +910,7 @@ export function DraftTopBar({
 
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="truncate text-sm font-bold tracking-tight text-white drop-shadow-sm sm:text-base">
+                <h1 className="md:truncate max-md:[overflow-wrap:anywhere] text-sm font-bold tracking-tight text-white drop-shadow-sm sm:text-base">
                   {leagueName}
                 </h1>
                 {/* sm+ only: a phone's header row has no room (it ran into Pause at 390px); there the
@@ -958,15 +962,15 @@ export function DraftTopBar({
                 // Phones: the chip beside the name would squeeze the name to nothing, so the
                 // draft kind gets its own line under it instead.
                 <p
-                  className="mt-0 truncate text-[11px] uppercase tracking-[0.08em] sm:hidden"
+                  className="mt-0 break-words text-[11px] uppercase tracking-[0.08em] sm:hidden"
                   style={{ ...DYN_CONDENSED_STYLE, color: DYN.goldSoft }}
                   data-testid="draft-topbar-dynasty-kind-mobile"
                 >
                   {dynastyDraftKindLabel}
                 </p>
               ) : null}
-              {poolReadinessLabel && !poolReadiness?.ready ? (
-                <p className="mt-0 truncate text-[11px] text-amber-200 md:hidden" data-testid="draft-topbar-pool-readiness-mobile">
+              {!poolIssue && poolReadinessLabel && !poolReadiness?.ready ? (
+                <p className="mt-0 break-words text-[11px] text-amber-200 md:hidden" data-testid="draft-topbar-pool-readiness-mobile">
                   {poolReadinessLabel}
                 </p>
               ) : null}
@@ -1200,7 +1204,13 @@ export function DraftTopBar({
           ) : null}
         </div>
 
-        <div className="order-2 flex flex-wrap items-center justify-end gap-1 lg:order-none">
+        {poolIssue && (
+          <div role="status" className="col-span-full order-last flex flex-wrap items-center justify-center gap-x-2 text-xs text-amber-200">
+            {poolIssue}
+            <button type="button" onClick={onRetryPool} className="px-2 underline">Retry pool</button>
+          </div>
+        )}
+        <div className="draft-room-actions order-2 flex flex-wrap items-center justify-end gap-1 lg:order-none">
           {simpleRoom ? null : controlsSlot}
           {isCommissioner && (draftStatus === 'in_progress' || draftStatus === 'paused') && ((draftStatus === 'in_progress' && onPause) || (draftStatus === 'paused' && onResume)) ? (
             <button

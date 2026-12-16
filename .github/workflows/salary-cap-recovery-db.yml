@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'lib/salary-cap/**'
+      - 'lib/live-draft-engine/auction/**'
+      - 'lib/live-draft-engine/DraftSessionService.ts'
+      - 'app/api/leagues/*/draft/controls/route.ts'
+      - 'app/api/leagues/*/draft/auction/**'
       - 'lib/waiver-wire/free-agent-service.ts'
       - 'lib/waiver-wire/process-engine.ts'
       - 'lib/roster-lineup-engine/lineupService.ts'

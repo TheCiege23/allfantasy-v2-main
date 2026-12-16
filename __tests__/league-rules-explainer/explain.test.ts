@@ -354,7 +354,7 @@ describe.each(['NFL', 'NBA', 'NHL'])('full rules — %s guillotine', (sport) => 
     expect(en).toContain('If the lowest scores tie, the first tiebreaker is: fewer season points is chopped.')
     expect(en).toContain('A chop is final 48 hours after the week ends, so stat corrections can count.')
     expect(en).toContain('A chopped team’s unspent FAAB is shared evenly by every team still alive.')
-    expect(en).toContain('A chopped team’s players are released at the next waiver run, so every team can bid on them at the same time.')
+    expect(en).toContain('A chopped team’s players go to waivers, and every team can claim them at the next waiver run.')
     expect(en).toContain('There is no trade deadline.')
   })
 
