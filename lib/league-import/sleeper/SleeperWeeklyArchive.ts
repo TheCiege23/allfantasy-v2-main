@@ -1,3 +1,4 @@
+import { historyDigest } from './SleeperHistoryVerification'
 import { prisma } from '@/lib/prisma'
 import type { SleeperLeague, SleeperMatchup } from '@/lib/sleeper-client'
 
@@ -28,6 +29,38 @@ export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[]) {
   const first = Math.max(1, Number(league.settings?.start_week) || 1)
   const playoffs = Number(league.settings?.playoff_week_start)
   const last = Math.max(0, ...weeks.filter(w => w.matchups.some(m => sleeperScore(m) !== 0)).map(w => w.week))
+  // A guillotine team can stay in the schedule after being cut. Require
+  // a real earlier lineup and a continuous empty suffix, even for paired games.
+  const active = (m: SleeperMatchup) => sleeperScore(m) !== 0 ||
+    [...(m.players ?? []), ...(m.starters ?? [])].some(id => id && id !== '0')
+  // Some leagues reset eliminated teams for a consolation week. Only
+  // recognize a group return after several separate rounds of cuts.
+  const returns = new Set<number>()
+  const firstAbsences = new Set<number>()
+  const played = new Set<number>()
+  let absent = new Set<number>()
+  for (const { week, matchups } of [...weeks].sort((a, b) => a.week - b.week)) {
+    if (week < first || week > last || !matchups.some(m => sleeperScore(m) !== 0)) continue
+    const returning = matchups.filter(m => active(m) && absent.has(m.roster_id))
+    if (returning.length >= 3 && firstAbsences.size >= 3) returns.add(week)
+    const next = new Set<number>()
+    for (const m of matchups) {
+      if (active(m)) played.add(m.roster_id)
+      else if (played.has(m.roster_id)) {
+        next.add(m.roster_id)
+        if (!absent.has(m.roster_id)) firstAbsences.add(week)
+      }
+    }
+    absent = next
+  }
+  const cuts = new Map<number, number>()
+  for (const { week, matchups } of weeks) {
+    if (week >= first && week <= last && !returns.has(week)) for (const m of matchups) {
+      if (active(m)) cuts.set(m.roster_id, Math.max(week, cuts.get(m.roster_id) ?? 0))
+    }
+  }
+  const cutWeeks = new Set([...cuts.values()].filter(w => w < last))
+  const elimination = /guillotine|chopping block/i.test(league.name ?? '') || cutWeeks.size >= 4 || returns.size > 0
   const requiredThrough = Math.max(last, finished && playoffs > 1 && playoffs <= 19 ? playoffs - 1 : 0)
   for (let week = first; week <= requiredThrough; week++) {
     if (!weeks.some(w => w.week === week && w.matchups.some(m => sleeperScore(m) !== 0))) issues.push('missing week ' + week)
@@ -57,7 +90,9 @@ export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[]) {
 
       // Never project today's squad onto unplayed future games or infer IR/taxi status.
       if (!Array.isArray(m.players) || !m.players.length || !Array.isArray(m.starters)) {
-        if (regular || opponent) issues.push('missing roster ' + rosterId + ' in week ' + week)
+        const playedThrough = cuts.get(m.roster_id)
+        const eliminated = elimination && playedThrough != null && playedThrough < week && !active(m)
+        if (!eliminated && (regular || opponent)) issues.push('missing roster ' + rosterId + ' in week ' + week)
         continue
       }
       const starting = new Set(m.starters.filter(id => id && id !== '0'))
@@ -102,6 +137,9 @@ export async function persistWeeklyArchive(leagueId: string, source: SleeperLeag
   `)
   if (writes.length) await prisma.$transaction(writes)
   return { id: externalId, complete: source.status === 'complete' && issues.length === 0,
+    hs: historyDigest(games.map(g => g.week + ':' + g.rosterId + ':' + Math.round(g.pointsFor * 100))),
+    hp: historyDigest(snapshots.map(s => s.week + ':' + s.rosterId + ':' + s.players.map(p => p.id).sort().join(','))),
+    hl: historyDigest(snapshots.map(s => s.week + ':' + s.rosterId + ':' + s.starters.map(p => p.id).sort().join(','))),
     games: games.length, snapshots: snapshots.length, issues }
 }
 
@@ -110,6 +148,7 @@ export async function publishSleeperCoverage(
   leagueId: string,
   archive: import('@/lib/dynasty-import/sleeper-historical').SleeperTradeArchive,
   success: boolean,
+  counts?: { snapshots: number; trades: number },
 ) {
   const rows = await prisma.leagueDynastySeason.findMany({
     where: { leagueId, provider: 'sleeper' },
@@ -135,9 +174,9 @@ export async function publishSleeperCoverage(
     trades += meta.completedTrades
   }
   // Update only these keys. An overlapping sync may have changed unrelated settings.
-  const rosters = verified ? { state: snapshots ? 'full' : 'missing', count: snapshots } : { state: 'partial' }
-  const history = verified ? { state: 'full', count: trades } : { state: 'partial' }
-  const prior = verified ? { state: 'full', count: archive.size - 1 } : { state: 'partial' }
+  const rosters = verified ? { state: snapshots ? 'full' : 'missing', count: snapshots } : { state: 'partial', count: counts?.snapshots }
+  const history = verified ? { state: 'full', count: trades } : { state: 'partial', count: counts?.trades }
+  const prior = verified ? { state: 'full', count: archive.size - 1 } : { state: 'partial', count: Math.max(0, archive.size - 1) }
   await prisma.$executeRaw`
     UPDATE "leagues" SET settings = jsonb_set(jsonb_set(jsonb_set(settings,
       '{import_coverage,historicalRosterSnapshots}', ${JSON.stringify(rosters)}::jsonb, true),

@@ -5,6 +5,8 @@
  * imports these directly (architecture rule) — they are injected here. Tests use fakes instead, so
  * this file is never exercised by unit tests.
  */
+import { reviewClaim } from './claimReview'
+import type { WaiverPool } from './pool'
 import { runWaiverAIService } from '@/lib/waiver-ai-engine'
 import { assertWaiverClaimEligibility } from '@/lib/waiver-wire/transaction-eligibility'
 import type { WaiverAIServiceOutput } from '@/lib/waiver-ai-engine'
@@ -72,9 +74,31 @@ export function productionWaiverRecommend(): WaiverDecisionDeps['recommend'] {
  * ⚠ `newId` stays module-private. Exporting it to let callers assemble deps by hand is how a second
  * spelling of "how a waiver decision is constructed" gets created.
  */
-export function buildLiveWaiverDecisionDeps(facts: WaiverWorldFacts, calibration: WaiverCalibration | null = null): WaiverDecisionDeps {
+export function buildLiveWaiverDecisionDeps(facts: WaiverWorldFacts, calibration: WaiverCalibration | null = null, pool?: WaiverPool, userId?: string): WaiverDecisionDeps {
   return {
     recommend: productionWaiverRecommend(),
+    review: pool && userId ? async top => {
+      const { leagueId, rosterId } = facts
+      const { prisma } = await import('@/lib/prisma')
+      return reviewClaim(facts, pool, top, {
+        pending: async () => {
+          const { resolveActingRoster } = await import('@/lib/league/viewerTeams')
+          const acting = await resolveActingRoster(leagueId, userId, rosterId)
+          if (!acting.ok || acting.rosterId !== rosterId) throw new Error('Roster unavailable')
+          return prisma.waiverClaim.findMany({
+            where: { leagueId, rosterId, status: 'pending' },
+            select: { addPlayerId: true, dropPlayerId: true, faabBid: true, status: true },
+          })
+        },
+        check: async claim => {
+          const { checkClaimSubmission } = await import('@/lib/waiver-wire/claim-service')
+          const checked = await checkClaimSubmission(leagueId, rosterId, claim)
+          if (checked.waiverType !== facts.settings.normalizedWaiverType) {
+            throw new Error('Waiver settings changed. Refresh the league before submitting.')
+          }
+        },
+      })
+    } : undefined,
     ruleDeps: buildProductionWaiverRuleDeps(facts),
     newId,
     // The engine's graded record for this league, when the ledger can measure it (calibrationStore.ts).

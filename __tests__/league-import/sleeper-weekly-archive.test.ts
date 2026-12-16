@@ -1,3 +1,6 @@
+import { corroboratedOwners } from '@/lib/league-import/sleeper/SleeperOwnerEvidence'
+import { historyDigest, tradesMatch, weekMatches } from '@/lib/league-import/sleeper/SleeperHistoryVerification'
+import { readBackfillOutcome } from '@/lib/league-import/backfillOutcome'
 import { describe, expect, it, vi } from 'vitest'
 import type { SleeperLeague, SleeperMatchup, SleeperTransaction } from '@/lib/sleeper-client'
 import { buildWeeklyArchive, hasWeeklyArchive, publishSleeperCoverage } from '@/lib/league-import/sleeper/SleeperWeeklyArchive'
@@ -71,5 +74,58 @@ describe('Sleeper weekly history', () => {
     expect(await publishSleeperCoverage('internal', archive, true)).toBe(true)
     expect(execute).toHaveBeenLastCalledWith(expect.anything(), JSON.stringify({ state: 'full', count: 28 }),
       JSON.stringify({ state: 'full', count: 3 }), JSON.stringify({ state: 'full', count: 0 }), 'internal')
+  })
+})
+
+describe('automatic history checks', () => {
+  it('preserves cut teams in scores without inventing lineups or hiding temporary gaps', () => {
+    const source = { ...league, name: 'Guillotine' }
+    const empty = { ...team(2, 0), players: [], starters: [] }
+    const weeks = [{ week: 1, matchups: [team(1, 12), team(2, 5)] },
+      { week: 2, matchups: [team(1, 8), empty] }]
+    expect(buildWeeklyArchive(source, weeks)).toMatchObject({ issues: [], games: expect.any(Array) })
+    expect(buildWeeklyArchive(source, weeks).snapshots).toHaveLength(3)
+    expect(buildWeeklyArchive(source, [...weeks, { week: 3, matchups: weeks[0].matchups }]).issues).toHaveLength(1)
+    expect(buildWeeklyArchive(league, weeks).issues).toHaveLength(1)
+  })
+
+  it('retains a consolation round after several weeks of cuts', () => {
+    const weeks = [1, 2, 3, 4, 5].map(week => ({
+      week, matchups: [1, 2, 3, 4].map(id => id >= week || week === 5 ? team(id, 9) :
+        { ...team(id, 0), players: [], starters: [] }),
+    }))
+    const result = buildWeeklyArchive({ ...league, total_rosters: 4, settings: {} }, weeks)
+    expect(result.issues).toEqual([])
+    expect(result.games).toHaveLength(20)
+    expect(result.snapshots.filter(s => s.week === 5)).toHaveLength(4)
+  })
+
+  it('rejects stale checksums and missing manager trades even at equal counts', () => {
+    const row = { standingHash: 'table', managerHash: 'pairs', ext: 'x', season: 2024, teams: 2, standings: 2, scores: 2, players: 2,
+      hs: 's', hp: 'p', hl: 'l', ht: 't', ha: 'a', weeks: { id: 'x', hs: 's', hp: 'p', hl: 'l' },
+      proof: { standingHash: 'table', managerHash: 'pairs', id: 'x', ht: 't', ha: 'a', teams: 2, unresolved: 0 } }
+    expect(historyDigest(['2', '1'])).toBe(historyDigest(['1', '2']))
+    expect(weekMatches(row, 'x')).toBe(true)
+    expect(weekMatches({ ...row, hl: 'changed' }, 'x')).toBe(false)
+    expect(tradesMatch(row, 'x')).toBe(true)
+    expect(tradesMatch({ ...row, managerHash: 'one side removed' }, 'x')).toBe(false)
+    expect(tradesMatch({ ...row, ha: '' }, 'x')).toBe(false)
+    expect(tradesMatch({ ...row, standings: 1 }, 'x')).toBe(false)
+  })
+
+  it('requires independent manager evidence and refuses conflicts', () => {
+    const moves = ['a', 'b'].map(transaction_id => ({ type: 'waiver', creator: 'u', transaction_id,
+      status: 'complete', roster_ids: [8] } as SleeperTransaction))
+    const draft = [{ order: { u: 2 }, picks: [1, 2].map(() => ({ roster_id: 8, draft_slot: 2, picked_by: 'u' })) }]
+    expect(corroboratedOwners(new Map(), moves, draft).get('8')).toBe('u')
+    const trades = moves.map((m, i) => ({ ...m, type: 'trade' as const, roster_ids: [8, i + 1] }))
+    expect(corroboratedOwners(new Map(), trades, draft).get('8')).toBe('u')
+    expect(corroboratedOwners(new Map(), [trades[0]], draft).size).toBe(0)
+    expect(corroboratedOwners(new Map(), moves, []).size).toBe(0)
+    expect(corroboratedOwners(new Map(), [...moves, { ...moves[0], creator: 'v' }], draft).size).toBe(0)
+  })
+
+  it.each(['partial', 'source_unavailable'])('retains explicit %s outcomes', historyStatus => {
+    expect(readBackfillOutcome({ historyStatus, backfill: { success: false } }).status).toBe(historyStatus)
   })
 })

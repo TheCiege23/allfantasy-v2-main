@@ -8,6 +8,7 @@ import { ProjectionFactorLine } from '@/components/projections/ProjectionFactorL
 import MyTeamHighlights from '@/components/core-app/MyTeamHighlights'
 import MyTeamRecentClips from '@/components/core-app/highlights/MyTeamRecentClips'
 import { irReturnPlayers } from '@/lib/core-app/teamWorkspace'
+import { WaiverDecisionCard } from '@/components/waivers/WaiverDecisionCard'
 import TeamRosterWorkspace from '@/components/core-app/TeamRosterWorkspace'
 import { LineupVerification } from '@/components/core-app/LineupVerification'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
@@ -2567,6 +2568,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
         panels put the starters about three screens down on a 1440px desktop; the lineup is what
         this page is opened for, and the panels compare players the tables have just shown.
       */}
+      <WaiverDecisionCard leagueId={data.league.id} rosterId={data.nativeLineup?.rosterId} language={language} />
       <TeamRosterWorkspace data={data} compact={pirate} review={review} reviewedAt={decisionNow} />
 
       {/*

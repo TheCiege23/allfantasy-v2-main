@@ -1,3 +1,4 @@
+import { readHistoryProof, weekMatches } from './SleeperHistoryVerification'
 import { persistDynastySeason } from '@/lib/dynasty-import/normalize-historical'
 import { normalizeSportForWarehouse } from '@/lib/data-warehouse/types'
 import { prisma } from '@/lib/prisma'
@@ -505,7 +506,8 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
         ])
         storedSeason = stored
         if (alreadyPersisted && isStoredSeasonSettled(stored?.metadata) &&
-            (!archive || hasWeeklyArchive(stored?.metadata, seasonState.externalLeagueId))) {
+            (!archive || (hasWeeklyArchive(stored?.metadata, seasonState.externalLeagueId) &&
+              weekMatches((await readHistoryProof(league.id, seasonState.season))[0], seasonState.externalLeagueId)))) {
           /*
            * Settled — but the team mapping depends on who is in the league TODAY, so it is re-derived
            * on every run and compared with what the season was stored under. A season that carries its
