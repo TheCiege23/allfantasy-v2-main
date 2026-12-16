@@ -168,6 +168,8 @@ import ImportV4, { type ImportPreviewState } from '@/components/core-app/screens
 import { getCareerData } from '@/lib/core-app/career'
 import { leagueArtUrl } from '@/lib/core-app/leagueArt'
 import { getRailMatchups } from '@/lib/core-app/railMatchups'
+import { playoffPosition } from '@/lib/core-app/playoffPosition'
+import type { RailRecord } from '@/lib/core-app/railRecordRank'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import type { WeekLineups } from '@/lib/core-app/weekLineups'
 import {
@@ -1878,6 +1880,12 @@ export default async function AfCorePage({
       /* The rail's scores arrive after the shell paints, published by `RailScoresSlot` below. */
       railMatchups={undefined}
       railRecords={railRecords}
+      playoffPositions={Object.fromEntries(playedLeagues.map(l => [
+        l.id,
+        pausedSyncLeagueIds?.has(l.id) ? null : playoffPosition(
+          l, resolveLeagueCardTypeKey(l), (railRecords as Record<string, RailRecord>)[l.id],
+        ),
+      ]))}
       railUnread={chatUnread?.byLeague ?? null}
       railWeekLabel={null}
       plan={plan}

@@ -259,3 +259,13 @@
     overflow: visible;
   }
 }
+
+.af-core .af-playoff-position {
+  display: block;
+  color: var(--field-ice);
+  font: 700 12px/1.35 var(--field-body);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.af-core .af-playoff-position[data-position=outside] { color: var(--text2); }
+.af-core .af-rail-row .af-playoff-position { margin-top: 4px; }
