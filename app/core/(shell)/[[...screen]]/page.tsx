@@ -94,8 +94,9 @@ import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { resolveSleeperKeeperFlow } from '@/lib/league/sleeperKeeperFlow'
 import { SleeperKeepers } from '@/components/core-app/screens/SleeperKeepers'
 import { isImportedPlatform, isNativePlatform } from '@/lib/league/isNativeLeague'
-import { hasPirateSurface } from '@/lib/pirate/surface'
+import { hasPirateSurface, offersPirateDeckPreview } from '@/lib/pirate/surface'
 import { PirateActionLauncher } from '@/components/pirate/PirateActionLauncher'
+import { PirateDeckPreview } from '@/components/pirate/PirateDeckPreview'
 import { searchFinderPlayers, getPlayerDetail } from '@/lib/core-app/playerFinder'
 import { readFinderDynastyMarkers } from '@/lib/core-app/dynastyMarkerRead'
 import { normalizeFinderSport } from '@/lib/core-app/finderSports'
@@ -5131,6 +5132,9 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         {segment === 'schedule' ? <LeagueSchedule data={leagueHome} gamesLeft={scheduleGamesLeft} /> : segment === 'moves' ? <LeagueMoves data={leagueHome} /> :         <LeagueHome
           hiddenSections={hiddenLeagueSections}
           data={leagueHome}
+          /* Connected leagues only: one hosted here already has the live Pirate Deck as its own tab. */
+          pirateSlot={tradeLeagueRow && tradeLeagueRow.id === leagueHome.league.id && offersPirateDeckPreview(tradeLeagueRow)
+            ? <PirateDeckPreview leagueId={leagueHome.league.id} /> : undefined}
           identityInShell={leagueHeaderShown}
           tradeDeadline={homeTradeDeadline}
           lineups={afGate(homeLineups)}
