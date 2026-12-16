@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client'
 
 import { readWeekMarketContextByTeam } from '@/lib/odds/gameOddsReads'
 import { projectionTeamKey } from '@/lib/af-projections/leagueProjectionSchedule'
+import { resolveGameVenue } from '@/lib/weather/gameVenue'
 
 /**
  * WHAT WAS KNOWN ABOUT THE GAME ITSELF BEFORE KICKOFF (owner, 2026-11-22: "weather … Vegas … coaching changes"), as
@@ -42,6 +43,18 @@ export function weatherLevel(w: { windSpeedMph?: number | null; precipChancePct?
   if ((w.windSpeedMph ?? 0) >= WINDY_MPH || (w.precipChancePct ?? 0) >= WET_PCT) return 'bad'
   if (w.windSpeedMph == null && w.precipChancePct == null) return undefined
   return 'normal'
+}
+
+type StoredForecast = Parameters<typeof weatherLevel>[0]
+
+/**
+ * The level for one stored game: a roofed stadium is `dome` whatever the row says. Until 2026-12-16 the weather cron
+ * stored every roofed stadium's outdoor forecast with no roof, and those rows are what the learner rebuilds from, so
+ * the stadium is asked here rather than the row. Still nothing without a stored forecast. PURE.
+ */
+export function gameWeatherLevel(game: { sport: string; venue?: string | null; homeTeam: string | null }, stored: StoredForecast): string | undefined {
+  if (stored && resolveGameVenue(game)?.roofed) return 'dome'
+  return weatherLevel(stored)
 }
 
 /** Head coach per team per season → "new_coach" / "same_coach" for `season`. PURE. */
@@ -88,14 +101,14 @@ export async function loadNflGameContext(db: Db, weeks: ReadonlyArray<{ season: 
     const avg = implied.length >= 4 ? implied.reduce((a, b) => a + b, 0) / implied.length : null
     for (const [team, m] of market) set(season, week, team, 'vegas', vegasLevel(m.impliedTeamTotal, avg))
     // Weather: the stored pre-kickoff forecast per game, for both teams.
-    const games = await db.sportsGame.findMany({ where: { sport: 'NFL', season, week }, select: { externalId: true, homeTeam: true, awayTeam: true } }).catch(() => [])
+    const games = await db.sportsGame.findMany({ where: { sport: 'NFL', season, week }, select: { externalId: true, homeTeam: true, awayTeam: true, venue: true } }).catch(() => [])
     if (games.length) {
       const weather = await db.weatherCache
         .findMany({ where: { eventId: { in: games.map((g) => String(g.externalId)) } }, select: { eventId: true, windSpeedMph: true, precipChancePct: true, isDome: true, isIndoor: true, roofClosed: true } })
         .catch(() => [])
       const byEvent = new Map(weather.map((w) => [String(w.eventId), w]))
       for (const g of games) {
-        const level = weatherLevel(byEvent.get(String(g.externalId)))
+        const level = gameWeatherLevel({ sport: 'NFL', venue: g.venue, homeTeam: g.homeTeam }, byEvent.get(String(g.externalId)))
         set(season, week, g.homeTeam, 'weather', level)
         set(season, week, g.awayTeam, 'weather', level)
       }
