@@ -51,7 +51,7 @@ import type { NotificationCategoryId, NotificationPreferences } from '@/lib/noti
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
-import { weeklyHighScores, type CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
+import { pastSeasonsFor, weeklyHighScores, type CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
@@ -529,10 +529,8 @@ export function LeagueSettingsHub({
     const notifOn: Partial<Record<NotificationCategoryId, boolean>> = {}
     if (prefs) for (const g of notifGroups) for (const r of g.rows) notifOn[r.id] = isLeagueCategoryOn({ ...prefs, leagues: { ...prefs.leagues, [leagueId]: { ...(prefs.leagues?.[leagueId] ?? {}), enabled: true } } }, leagueId, r.id)
     const noteRaw = snap[COMMISSIONER_NOTES_KEY]
-    const seasons = history?.seasons
-      ?.map((s) => ({ year: Number(s.season), champion: (s.championName as string | null) ?? null, runnerUp: (s.runnerUpName as string | null) ?? null }))
-      .filter((s) => Number.isFinite(s.year))
-      .sort((a, b) => b.year - a.year)
+    // Past seasons only: the season being played is left out (lib/league-settings-hub/recordBookModel.ts).
+    const seasons = pastSeasonsFor(history?.seasons)
     const draftRow = (p?.settings ?? {}) as Record<string, unknown>
     const preset = (p?.league?.scoring as string | undefined) ?? p?.scoringConfig?.formatType ?? null
 
