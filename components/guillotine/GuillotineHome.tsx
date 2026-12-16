@@ -311,7 +311,7 @@ export function GuillotineHome({ leagueId, leagueName, sport }: GuillotineHomePr
         />
       ) : null}
       <GuillotineTonightCard need={tonight} lang={language} />
-      <GuillotineWalkthrough cards={walkthroughCards} open={walkthrough.open && !reveal.open && !replayChop.play} onClose={walkthrough.close} />
+      <GuillotineWalkthrough cards={walkthroughCards} open={walkthrough.open && !reveal.open && !replayChop.play} onClose={walkthrough.close} sport={sport} />
       <GuillotineChopAnimation
         play={replayChop.play}
         displayName={replayChop.name}
@@ -458,7 +458,7 @@ export function GuillotineHome({ leagueId, leagueName, sport }: GuillotineHomePr
       ) : null}
 
       {/* The Hall of Fame: records across every season (lib/guillotine/hallOfFame.ts). A closed row; it loads when opened. */}
-      <GuillotineHallOfFame leagueId={leagueId} />
+      <GuillotineHallOfFame leagueId={leagueId} sport={sport} />
 
       {/* Guilly Chimmy: deterministic data first, then the gated strategy. A closed row. */}
       <div id="guillotine-ai">
@@ -520,7 +520,7 @@ export function GuillotineHome({ leagueId, leagueName, sport }: GuillotineHomePr
         ) : null}
         <Link
           href={leagueQueryPath(leagueId, { view: 'settings' })}
-          className="gl-accent-text mt-3 inline-block text-sm hover:underline"
+          className="gl-accent-text mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold hover:underline"
           data-testid="guillotine-league-settings"
         >
           League Settings

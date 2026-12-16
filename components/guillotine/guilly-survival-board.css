@@ -293,3 +293,21 @@
 
 /* Anton has one weight. The workspace's own `h1,h2,h3 { font-weight: 800 }` made the browser smear it. */
 .nl-workspace .gsb :is(.gsb-headline, .gsb-card-head, .gsb-yard-head) { font-weight: 400; }
+
+/* A card whose one job is a link: the auction room, the re-entry draft. */
+.gsb a.gsb-card-btn { margin: 10px 18px 18px; }
+
+/* A small table in a card (the Ghost league). The name column gives way; the numbers never leave the card. */
+.gsb-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.gsb-table th { padding: 10px 6px 6px; color: var(--gsb-muted); font-size: 12px; font-weight: 600; text-align: right; }
+.gsb-table td { padding: 10px 6px; border-top: 1px solid var(--gsb-line); text-align: right; white-space: nowrap; }
+.gsb-table :is(th, td):first-child { width: 36px; padding-left: 18px; text-align: left; }
+.gsb-table :is(th, td):nth-child(2) { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.gsb-table :is(th, td):last-child { padding-right: 18px; }
+.gsb-table tr[data-me] { font-weight: 700; }
+@container gsb (max-width: 340px) {
+  .gsb-table { font-size: 13px; }
+  .gsb-table :is(th, td) { padding-inline: 4px; }
+  .gsb-table :is(th, td):first-child { width: 24px; padding-left: 14px; }
+  .gsb-table :is(th, td):last-child { padding-right: 14px; }
+}

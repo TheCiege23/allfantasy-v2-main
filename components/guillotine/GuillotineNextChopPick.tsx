@@ -82,7 +82,7 @@ export function GuillotineNextChopPick({
                 id="guillotine-next-chop-select"
                 value={choice}
                 onChange={(e) => { setChoice(e.target.value); setStatus({ kind: 'idle' }) }}
-                className="gl-field min-h-[40px] rounded-lg border px-3 text-sm"
+                className="gl-field min-h-[44px] rounded-lg border px-3 text-sm"
                 data-testid="guillotine-next-chop-select"
               >
                 <option value="">Choose a team…</option>
@@ -94,7 +94,7 @@ export function GuillotineNextChopPick({
                 type="button"
                 onClick={() => void save('next_chop_pick')}
                 disabled={!choice || status.kind === 'saving' || choice === state.myPick}
-                className="gl-btn-primary min-h-[40px] rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
+                className="gl-btn-primary min-h-[44px] rounded-full px-5 text-sm font-semibold disabled:opacity-50"
                 data-testid="guillotine-next-chop-save"
               >
                 {status.kind === 'saving' ? 'Saving…' : state.myPick ? 'Change pick' : 'Lock in pick'}
@@ -111,7 +111,7 @@ export function GuillotineNextChopPick({
                 id="guillotine-top-scorer-select"
                 value={topChoice}
                 onChange={(e) => { setTopChoice(e.target.value); setTopStatus({ kind: 'idle' }) }}
-                className="gl-field min-h-[40px] rounded-lg border px-3 text-sm"
+                className="gl-field min-h-[44px] rounded-lg border px-3 text-sm"
                 data-testid="guillotine-top-scorer-select"
               >
                 <option value="">Choose a team…</option>
@@ -123,7 +123,7 @@ export function GuillotineNextChopPick({
                 type="button"
                 onClick={() => void save('top_scorer_pick')}
                 disabled={!topChoice || topStatus.kind === 'saving' || topChoice === state.myTopPick}
-                className="gl-btn-primary min-h-[40px] rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
+                className="gl-btn-primary min-h-[44px] rounded-full px-5 text-sm font-semibold disabled:opacity-50"
                 data-testid="guillotine-top-scorer-save"
               >
                 {topStatus.kind === 'saving' ? 'Saving…' : state.myTopPick ? 'Change pick' : 'Lock in pick'}

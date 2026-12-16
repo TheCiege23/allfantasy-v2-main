@@ -48,7 +48,7 @@ export async function generateGuillotineAI(
   const client = getOpenAIClient()
   if (!client) {
     return {
-      explanation: 'AI strategy is unavailable because OpenAI is not configured. Use the deterministic danger tiers, standings, and recent chop events shown above.',
+      explanation: 'Chimmy can’t write a strategy right now. The danger zones, standings and recent chops above are up to date.',
       model: 'deterministic-fallback',
     }
   }

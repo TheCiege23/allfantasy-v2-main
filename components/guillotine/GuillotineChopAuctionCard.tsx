@@ -13,31 +13,33 @@ export function GuillotineChopAuctionCard({ card }: { card: ChopAuctionCard | nu
   const scheduled = card.status === 'scheduled'
   const startsAt = new Date(card.startsAt)
   return (
+    <div className="gsb">
     <section className="gsb-card" aria-label="Chop-night auction" data-testid="guillotine-chop-auction">
       <h3 className="gsb-card-head">
         <span>Chop-night auction</span>
         <span>Week {card.week}</span>
       </h3>
-      <p className="gsb-detail" style={{ margin: 0, padding: '12px 18px' }} data-testid="guillotine-chop-auction-status">
+      <p className="gsb-detail" style={{ margin: 0, padding: '12px 18px 0', maxWidth: 'none' }} data-testid="guillotine-chop-auction-status">
         {live ? (
           <>
             <b>Live now.</b> {card.currentPlayer ? <>Up for bids: <b>{card.currentPlayer}</b>. </> : null}
-            {card.sold} of {card.lots} sold so far.{' '}
+            {card.sold} of {card.lots} sold so far.
           </>
         ) : scheduled ? (
           <>
             {card.lots} chopped player{card.lots === 1 ? '' : 's'} go up for live FAAB bids at{' '}
-            <b>{startsAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b>.{' '}
+            <b>{startsAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b>.
           </>
         ) : (
           <>
-            The auction is over: {card.sold} of {card.lots} sold; the rest went to waivers.{' '}
+            The auction is over: {card.sold} of {card.lots} sold; the rest went to waivers.
           </>
         )}
-        <Link href={card.href} className="underline" data-testid="guillotine-chop-auction-link">
-          {live ? 'Join the auction' : scheduled ? 'Open the auction room' : 'See the results'}
-        </Link>
       </p>
+      <Link href={card.href} className="gsb-btn gsb-card-btn" data-primary={live || undefined} data-testid="guillotine-chop-auction-link">
+        {live ? 'Join the auction' : scheduled ? 'Open the auction room' : 'See the results'}
+      </Link>
     </section>
+    </div>
   )
 }

@@ -185,7 +185,7 @@ describe('native league header banner', () => {
     const { container } = renderWorkspace({ line: 'Chop week 12 · 9 alive', mood: 'chop_week' })
     const banner = screen.getByTestId('guillotine-league-banner')
     expect(banner.getAttribute('data-format')).toBe('guillotine')
-    expect(banner.querySelector('img.nl-guillotine-art')?.getAttribute('src')).toBe('/artwork/tournaments/specialty/guillotine/assets/banner.svg')
+    expect(banner.querySelector('img.nl-guillotine-art')?.getAttribute('src')).toBe('/specialty/guilly/scenes/square-night.svg')
     expect(screen.getByTestId('guillotine-banner-line').textContent).toBe('Chop week 12 · 9 alive')
     expect(banner.querySelector('h1')?.textContent).toBe('Blade Runners')
     // The heading keeps its own button; the phone top bar has a second one (league page step 3, 2026-12-05).

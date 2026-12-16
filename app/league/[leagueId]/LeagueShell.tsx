@@ -2902,7 +2902,7 @@ function LeagueTabRouter({
     case 'matchup':
       // A Guilly league has no opponent, so it has no Matchup: the shell sends this tab to its Chop page
       // (GUILLY_MATCHUP_ALIASES). This is the frame before that lands — the same page, never a head-to-head card.
-      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} />
+      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} sport={sport} />
       if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'native') {
         return <GuillotineTab leagueId={leagueId} sport={sport} leagueName={selectedLeague.name} />
       }
@@ -2944,7 +2944,7 @@ function LeagueTabRouter({
       return <BestBallTab leagueId={leagueId} sport={sport} onPlayerClick={onPlayerClick} />
     case 'guillotine':
       // An imported league is chopped by its provider: its tab reads the provider's scores, not our engine.
-      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} />
+      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} sport={sport} />
       return (
         <GuillotineTab leagueId={leagueId} sport={sport} leagueName={selectedLeague.name} />
       )

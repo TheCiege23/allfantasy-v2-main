@@ -120,44 +120,44 @@ export function ChopUndoCard({ leagueId }: { leagueId: string }) {
   }
 
   return (
-    <section id="undo" className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
-      <h2 className="text-base font-semibold text-white">{c.title}</h2>
-      {done && <p className="mt-2 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100">{done}</p>}
+    <section id="undo" className="gpg-card">
+      <h2>{c.title}</h2>
+      {done && <p role="status" className="gpg-done">{done}</p>}
       {error && (
-        <p role="alert" className="mt-2 rounded-lg border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+        <p role="alert" className="gpg-alert">
           {error}
         </p>
       )}
-      {!state && !error && <p className="mt-2 text-sm text-white/60">{c.loading}</p>}
-      {state && state.week == null && <p className="mt-2 text-sm text-white/60">{c.none}</p>}
+      {!state && !error && <p>{c.loading}</p>}
+      {state && state.week == null && <p>{c.none}</p>}
       {state && state.week != null && (
-        <div className="mt-2 space-y-3">
-          <p className="text-sm text-white/80">
-            {c.week(state.week)}: <span className="font-medium text-white">{names}</span>
-            {state.chopped.length === 1 && state.chopped[0]!.points != null && <span className="text-white/60"> ({c.pts(state.chopped[0]!.points!)})</span>}
+        <>
+          <p>
+            {c.week(state.week)}: <b>{names}</b>
+            {state.chopped.length === 1 && state.chopped[0]!.points != null && <span> ({c.pts(state.chopped[0]!.points!)})</span>}
           </p>
           {state.blockers.length > 0 ? (
-            <div className="text-sm text-white/70">
+            <>
               <p>{c.cannot}</p>
-              <ul className="mt-1 list-disc pl-5">
+              <ul>
                 {state.blockers.map((b) => (
                   <li key={b.code}>{b.message}</li>
                 ))}
               </ul>
-            </div>
+            </>
           ) : (
             <>
-              <p className="text-sm text-white/65">{c.can}</p>
+              <p>{c.can}</p>
               {state.chopped.length === 1 && state.alive.length > 0 && (
-                <label className="block text-sm text-white/80">
-                  <span className="mb-1 block">{c.insteadLabel}</span>
+                <label className="gpg-label">
+                  {c.insteadLabel}
                   <select
                     value={instead}
                     onChange={(e) => {
                       setInstead(e.target.value)
                       setConfirming(false)
                     }}
-                    className="min-h-[44px] w-full rounded-lg border border-white/15 bg-black/40 px-3 text-sm text-white"
+                    className="gpg-field"
                   >
                     <option value="">{c.noInstead}</option>
                     {state.alive.map((t) => (
@@ -171,14 +171,15 @@ export function ChopUndoCard({ leagueId }: { leagueId: string }) {
                 </label>
               )}
               {confirming ? (
-                <div className="space-y-2">
-                  <p className="text-sm text-white/85">{c.confirm(names, insteadName)}</p>
-                  <div className="flex flex-wrap gap-2">
+                <>
+                  <p role="status">{c.confirm(names, insteadName)}</p>
+                  <div className="gpg-row">
                     <button
                       type="button"
                       disabled={saving}
                       onClick={() => void submit()}
-                      className="min-h-[44px] rounded-lg bg-amber-500 px-4 text-sm font-semibold text-black disabled:opacity-50"
+                      className="gpg-btn"
+                      data-primary
                     >
                       {c.yes}
                     </button>
@@ -186,24 +187,24 @@ export function ChopUndoCard({ leagueId }: { leagueId: string }) {
                       type="button"
                       disabled={saving}
                       onClick={() => setConfirming(false)}
-                      className="min-h-[44px] rounded-lg border border-white/20 px-4 text-sm text-white/80"
+                      className="gpg-btn"
                     >
                       {c.cancel}
                     </button>
                   </div>
-                </div>
+                </>
               ) : (
                 <button
                   type="button"
                   onClick={() => setConfirming(true)}
-                  className="min-h-[44px] rounded-lg bg-amber-500 px-4 text-sm font-semibold text-black"
+                  className="gpg-btn"
                 >
                   {c.undo}
                 </button>
               )}
             </>
           )}
-        </div>
+        </>
       )}
     </section>
   )

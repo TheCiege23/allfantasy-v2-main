@@ -119,7 +119,7 @@ describe('the Chop tab', () => {
   it('the board that replaced the phone list keeps one grid on a phone: rank, avatar, name, points', () => {
     const css = readFileSync(join(process.cwd(), 'components/guillotine/guilly-survival-board.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const phone = css.slice(css.indexOf('@media (max-width: 560px)'))
-    expect(phone).toMatch(/\.gsb-row\s*\{[^}]*grid-template-columns:\s*20px 30px minmax\(0, 1fr\) auto/)
+    expect(phone).toMatch(/\.gsb-row\s*\{[^}]*grid-template-columns:\s*20px 40px minmax\(0, 1fr\) auto/)
     // The name column can shrink, so a long team name truncates instead of pushing the points off the row.
     expect(css).toMatch(/\.gsb-name\s*\{[^}]*min-width:\s*0/)
   })

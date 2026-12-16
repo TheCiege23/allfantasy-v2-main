@@ -152,7 +152,7 @@ export function GuillotineFirstEntryModal({
             {!failed && muted ? (
               <button
                 type="button"
-                className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white"
+                className="min-h-[44px] rounded-full border border-white/40 px-5 text-sm font-semibold text-white"
                 onClick={() => {
                   setMuted(false)
                   if (videoRef.current) {
@@ -167,14 +167,14 @@ export function GuillotineFirstEntryModal({
             <button
               type="button"
               onClick={handleReplay}
-              className="rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-white/90 hover:bg-white/10"
+              className="min-h-[44px] rounded-full border border-white/40 px-5 text-sm font-semibold text-white hover:bg-white/10"
             >
               Replay
             </button>
             <button
               type="button"
               onClick={dismiss}
-              className="rounded-lg bg-cyan-500/90 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
+              className="min-h-[44px] rounded-full bg-[#ff8a5c] px-6 text-sm font-bold text-[#1a0703] hover:bg-[#ffa17c]"
               data-testid="guillotine-intro-enter"
             >
               Enter league

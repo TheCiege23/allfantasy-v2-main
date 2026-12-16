@@ -69,7 +69,7 @@ export function GuillotineSurvivalHistory({
                 {w.chopLine != null ? <span className="gl-muted ml-2 font-normal">chop line {fmt(w.chopLine)}</span> : null}
               </span>
               {onReplay ? (
-                <button type="button" onClick={() => onReplay(w.week)} className="gl-accent-text text-xs hover:underline">
+                <button type="button" onClick={() => onReplay(w.week)} className="gl-accent-text min-h-[44px] px-2 text-sm font-semibold hover:underline">
                   Replay
                 </button>
               ) : null}
@@ -86,7 +86,7 @@ export function GuillotineSurvivalHistory({
         ))}
       </ul>
       {weeks.length > 1 ? (
-        <button type="button" onClick={() => setShowAllWeeks((v) => !v)} className="gl-accent-text text-xs hover:underline" data-testid="guillotine-history-all-weeks">
+        <button type="button" onClick={() => setShowAllWeeks((v) => !v)} className="gl-accent-text min-h-[44px] px-2 text-sm font-semibold hover:underline" data-testid="guillotine-history-all-weeks">
           {showAllWeeks ? 'Show the latest week' : `Show all ${weeks.length} weeks`}
         </button>
       ) : null}
@@ -97,7 +97,7 @@ export function GuillotineSurvivalHistory({
             Every team’s path: green is safe, amber is within {fmt(closeCallMargin)} of the cut, red is chopped.
           </caption>
           <thead>
-            <tr className="gl-muted text-left text-[11px] uppercase tracking-wide">
+            <tr className="gl-muted text-left text-xs uppercase tracking-wide">
               <th scope="col" className="py-1 pr-2 font-semibold">Team</th>
               <th scope="col" className="py-1 pr-2 font-semibold">Status</th>
               <th scope="col" className="hidden py-1 pr-2 text-right font-semibold sm:table-cell">Close calls</th>

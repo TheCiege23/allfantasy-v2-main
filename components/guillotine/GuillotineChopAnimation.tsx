@@ -5,6 +5,7 @@ import { RotateCcw, X } from 'lucide-react'
 import { usePrefersReducedMotion } from '@/components/league/specialty/SpecialtyShell'
 import { GuillyRig, GuillySceneBox } from './GuillyStage'
 import { useChopDrop } from './useChopDrop'
+import { useModalFocus } from './useModalFocus'
 import './guilly-moment.css'
 
 export interface GuillotineChopAnimationProps {
@@ -47,7 +48,6 @@ function ChopDialog({ displayName, sport, heads = 1, onComplete, onLanded, reduc
   const { rig, drop, arm } = useChopDrop('armed', reduced)
   const titleId = useId()
   const boxRef = useRef<HTMLDivElement | null>(null)
-  const closeRef = useRef<HTMLButtonElement | null>(null)
   const done = rig !== 'armed'
 
   // Armed, a beat, then the drop. Replay arms it again and this runs again.
@@ -63,40 +63,7 @@ function ChopDialog({ displayName, sport, heads = 1, onComplete, onLanded, reduc
     if (done) landed.current?.()
   }, [done])
 
-  const close = useRef(onComplete)
-  close.current = onComplete
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null
-    closeRef.current?.focus()
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        close.current?.()
-        return
-      }
-      if (e.key !== 'Tab' || !boxRef.current) return
-      // Keep Tab inside: the page behind is covered.
-      const stops = [...boxRef.current.querySelectorAll<HTMLElement>('button:not([disabled])')]
-      const first = stops[0]
-      const last = stops[stops.length - 1]
-      if (!first || !last) return
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault()
-        last.focus()
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = overflow
-      before?.focus?.()
-    }
-  }, [])
+  useModalFocus(true, boxRef, onComplete)
 
   return (
     <div
@@ -107,9 +74,9 @@ function ChopDialog({ displayName, sport, heads = 1, onComplete, onLanded, reduc
         if (e.target === e.currentTarget) onComplete?.()
       }}
     >
-      <div ref={boxRef} role="dialog" aria-modal="true" aria-labelledby={titleId} className="gcm-dialog">
+      <div ref={boxRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="gcm-dialog">
         <GuillySceneBox scene="square-night" state={rig} className="gcm-dialog-scene">
-          <button ref={closeRef} type="button" className="gcm-close" onClick={() => onComplete?.()} aria-label="Close" data-testid="guillotine-chop-close">
+          <button type="button" className="gcm-close" onClick={() => onComplete?.()} aria-label="Close" data-testid="guillotine-chop-close">
             <X aria-hidden />
           </button>
           <GuillyRig sport={sport} state={rig} heads={heads} className="gcm-dialog-rig" />
