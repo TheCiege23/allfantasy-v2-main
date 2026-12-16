@@ -61,10 +61,13 @@ describe('sleeper-historical-refresh rotation', () => {
       live, viewed: live.slice(76),
       statuses: live.map((leagueId, i) => ({ leagueId, updatedAt: new Date(Date.UTC(2026, 8, 1, i)) })),
     })
-    db.$queryRaw.mockResolvedValueOnce([{ id: 'L70' }, { id: 'L80' }])
+    db.$queryRaw.mockResolvedValueOnce([{ id: 'L70', bucket: 'provider' }, { id: 'L80', bucket: 'provider' },
+      { id: 'L71', bucket: 'partial' }, { id: 'L72', bucket: 'stale' }])
     const body = await fire()
     expect(body.metadata.providerRetriesDue).toBe(2)
-    expect(refreshed().slice(0, 36)).toEqual(ids('L', 36))
+    expect(refreshed().slice(4, 8)).toEqual(['L70', 'L80', 'L71', 'L72'])
+    expect(refreshed().filter(id => ids('L', 36).includes(id))).toEqual(ids('L', 36))
+    expect(body.metadata).toMatchObject({ providerRetriesAttempted: 2, partialRetriesAttempted: 1, staleRefreshesAttempted: 1 })
     expect(refreshed()).toContain('L70')
     expect(refreshed()).toContain('L80')
     expect(refreshed()).toHaveLength(60)

@@ -1,4 +1,4 @@
-import { retryDemand } from "@/lib/league-import/sleeper/SleeperSeasonEvidence"
+import { earlyRetries, retryDemand } from "@/lib/league-import/sleeper/SleeperSeasonEvidence"
 import { NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
@@ -184,19 +184,38 @@ export async function GET(request: Request) {
       const statusRowsWithoutLeague = statusRows.length - eligibleLeagueIds.filter((id) => refreshedAtByLeagueId.has(id)).length
       const starvedRows = orderByStaleness({ eligibleLeagueIds, refreshedAtByLeagueId, olderThan: starvedBefore })
 
-      // Give old provider gaps up to three demand slots per fire. The existing
-      // starvation reserve, run budget and completion gates still apply.
-      const due = await prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM leagues WHERE platform='sleeper' AND "platformLeagueId" <> ''
-          AND (settings->>'historicalBackfillStatus' = 'source_unavailable'
-            OR (settings->>'historicalBackfillStatus' = 'partial' AND
-              settings->'sleeperHistoryCoverage'->'unavailableDraftSeasons'->0 IS NOT NULL))
-          AND coalesce(settings->>'historicalBackfillCompletedAt','') < ${new Date(Date.now() - 86400000).toISOString()}
-        ORDER BY settings->>'historicalBackfillCompletedAt' ASC NULLS FIRST, id LIMIT 3
+      // Within the existing demand share reserve up to three daily retries,
+      // six partial imports per four-hour cycle, and six stale active snapshots.
+      // Use the last completed check, so budget-skipped leagues stay at the front.
+      const now = Date.now()
+      const due = await prisma.$queryRaw<Array<{ id: string; bucket: string }>>`
+        WITH candidates AS (
+          SELECT id, coalesce(settings->>'historicalBackfillCompletedAt','') AS checked,
+            CASE WHEN settings->>'historicalBackfillStatus' = 'source_unavailable'
+              OR (settings->>'historicalBackfillStatus' = 'partial' AND
+                coalesce(settings->>'historicalBackfillCompletedAt','') < ${new Date(now - 86400000).toISOString()} AND
+                settings->'sleeperHistoryCoverage'->'unavailableDraftSeasons'->0 IS NOT NULL)
+              THEN 'provider'
+              WHEN settings->>'historicalBackfillStatus' = 'partial' THEN 'partial'
+              ELSE 'stale' END AS bucket
+          FROM leagues WHERE platform='sleeper' AND "platformLeagueId" <> ''
+            AND settings->>'historicalBackfillStatus' IN ('complete','partial','source_unavailable')
+        ), ranked AS (
+          SELECT *, row_number() OVER (PARTITION BY bucket ORDER BY checked, id) AS position
+          FROM candidates WHERE checked < CASE bucket
+            WHEN 'provider' THEN ${new Date(now - 86400000).toISOString()}
+            WHEN 'partial' THEN ${new Date(now - 4 * 3600000).toISOString()}
+            ELSE ${new Date(now - 12 * 3600000).toISOString()} END
+        )
+        SELECT id, bucket FROM ranked WHERE position <= CASE WHEN bucket='provider' THEN 3 ELSE 6 END
+        ORDER BY CASE bucket WHEN 'provider' THEN 1 WHEN 'partial' THEN 2 ELSE 3 END, position
       `
+      const provider = due.filter(r => r.bucket === 'provider').map(r => r.id)
+      const partial = due.filter(r => r.bucket === 'partial').map(r => r.id)
+      const overdue = due.filter(r => r.bucket === 'stale').map(r => r.id)
       const rotation = mergeRotation({
         starvedLeagueIds: starvedRows.slice(0, LEAGUE_CAP).map((r) => r.leagueId),
-        demandLeagueIds: retryDemand(due.map(r => r.id), demandRows.map((r) => r.id), eligibleLeagueIds),
+        demandLeagueIds: retryDemand(provider, [...partial, ...overdue, ...demandRows.map((r) => r.id)], eligibleLeagueIds),
         cap: LEAGUE_CAP,
         starvedReserve: STARVED_SLOTS,
       })
@@ -208,7 +227,7 @@ export async function GET(request: Request) {
        */
       const stale =
         rotation.leagueIds.length > 0
-          ? rotation.leagueIds.map((id) => ({ leagueId: id, updatedAt: refreshedAtByLeagueId.get(id) ?? null }))
+          ? earlyRetries(rotation.leagueIds, due.map(r => r.id)).map((id) => ({ leagueId: id, updatedAt: refreshedAtByLeagueId.get(id) ?? null }))
           : orderByStaleness({ eligibleLeagueIds, refreshedAtByLeagueId }).slice(0, LEAGUE_CAP)
 
       if (stale.length === 0) {
@@ -235,6 +254,11 @@ export async function GET(request: Request) {
       let leaguesRefreshed = 0
       let leaguesFailed = 0
       let skippedForTime = 0
+      let unavailableLeagues = 0
+      let incompleteHistories = 0
+      let providerRetriesAttempted = 0
+      let partialRetriesAttempted = 0
+      let staleRefreshesAttempted = 0
       const errors: string[] = []
       /*
        * Summed from each league's matchup sync, so the completion gate can be watched from the
@@ -248,6 +272,9 @@ export async function GET(request: Request) {
           continue
         }
         try {
+          if (provider.includes(league.id)) providerRetriesAttempted++
+          if (partial.includes(league.id)) partialRetriesAttempted++
+          if (overdue.includes(league.id)) staleRefreshesAttempted++
           const startedAt = new Date().toISOString()
           const result = await syncSleeperHistoricalBackfillAfterImport({
             leagueId: league.id,
@@ -275,6 +302,11 @@ export async function GET(request: Request) {
            * rather than throwing, so the catch below never saw it and a failed league counted as
            * refreshed — a fire where every backfill failed was recorded `success`, `ok: true`.
            */
+          if (result?.backfill?.success === false && result.providerGap) {
+            if (result.providerGap === 'league') unavailableLeagues++
+            else incompleteHistories++
+            continue
+          }
           if (result?.backfill?.success === false) {
             leaguesFailed += 1
             if (errors.length < 5) {
@@ -321,6 +353,7 @@ export async function GET(request: Request) {
         status: leaguesFailed > 0 ? ("partial" as const) : ("success" as const),
         rowsRead: ordered.length,
         rowsWritten: leaguesRefreshed,
+        providerGaps: unavailableLeagues + incompleteHistories,
         leaguesConsidered: ordered.length,
         leaguesRefreshed,
         leaguesFailed,
@@ -330,7 +363,15 @@ export async function GET(request: Request) {
         elapsedMs: budget.elapsedMs(),
         metadata: {
           leagueCap: LEAGUE_CAP,
-          providerRetriesDue: due.length,
+          providerRetriesDue: provider.length,
+          providerRetriesAttempted,
+          partialRetriesDue: partial.length,
+          partialRetriesAttempted,
+          staleRefreshesAttempted,
+          unavailableLeagues,
+          incompleteHistories,
+          leaguesFailed,
+          skippedForTime,
           /* Watch these two: a fire that selects fewer than the cap while leagues are starved is the jam this replaced. */
           leaguesSelected: stale.length,
           leaguesStarved: starvedRows.length,
@@ -347,7 +388,7 @@ export async function GET(request: Request) {
       status: result.status,
       rowsRead: result.rowsRead,
       rowsWritten: result.rowsWritten,
-      rowsSkipped: result.skippedForTime,
+      rowsSkipped: result.skippedForTime + ('providerGaps' in result ? result.providerGaps ?? 0 : 0),
       errors: "errors" in result ? result.errors : undefined,
       metadata: result.metadata,
     }),

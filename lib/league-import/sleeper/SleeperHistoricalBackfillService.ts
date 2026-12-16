@@ -19,6 +19,8 @@ import {
 } from './SleeperHistoricalTransactionSyncService'
 
 export interface SleeperHistoricalBackfillSummary {
+  /** The refresh ran successfully, but the provider cannot supply all history. */
+  providerGap?: 'league' | 'history'
   historyCoverage?: import('./historyHealth').HistoryCoverage
   historyStatus?: 'partial' | 'source_unavailable'
   attempted: boolean
@@ -143,6 +145,8 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
 
     let historyCoverage: SleeperHistoricalBackfillSummary['historyCoverage']
     const unavailableDraftSeasons = drafts.unavailableSeasons ?? []
+    const lineupGaps = matchups.sourceGapSeasons ?? []
+    let providerOnly = false
     const gaps = [unavailableDraftSeasons.length ? null : drafts.error, drafts.seasonsSkippedNoRosters ? 'Missing draft rosters' : null, transactions.error, matchups.error, seasonState.error,
       matchups.seasonsSkippedNoRosters ? 'Missing historical rosters' : null,
       matchups.attempted === false ? matchups.reason : null].filter(Boolean)
@@ -157,12 +161,21 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
         gaps.push('Draft order could not be verified')
       }
       const saved = (await readHistoryProof(args.leagueId)).filter(r => archive.get(r.ext)?.season === r.season)
+      // Missing coverage stays visible on the import. Suppress an operational
+      // alarm only after re-reading the persisted scores, players and ledger.
+      providerOnly = backfill.success && !transactions.error && !seasonState.error &&
+        !matchups.seasonsSkippedNoRosters && !drafts.seasonsSkippedNoRosters &&
+        (!matchups.error || lineupGaps.length > 0) &&
+        gaps.length === (matchups.error ? 1 : 0) &&
+        (matchups.seasonsProcessed ?? 0) + (matchups.seasonsSkippedComplete ?? 0) + lineupGaps.length === archive.size
       let weeksVerified = !matchups.error && !matchups.seasonsSkippedNoRosters &&
         (matchups.seasonsProcessed ?? 0) + (matchups.seasonsSkippedComplete ?? 0) === archive.size
       let idsVerified = !transactions.error
       let managersChecked = idsVerified
       for (const [id, source] of archive) {
         const row = saved.find(r => r.season === source.season && r.ext === id)
+        if (!weekMatches(row, id) || !tradesMatch(row, id) || row?.proof?.unresolved == null ||
+            (!!row.weeks?.issues?.length !== lineupGaps.includes(source.season))) providerOnly = false
         if (!weekMatches(row, id) || row?.weeks?.issues?.length) weeksVerified = false
         if (!row || row.proof?.id !== id || row.ht !== row.proof.ht) idsVerified = false
         if (!tradesMatch(row, id) || row?.proof?.unresolved == null) managersChecked = false
@@ -200,11 +213,17 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
       const verified = await publishSleeperCoverage(args.leagueId, archive, backfill.success && !gaps.length && !unavailableDraftSeasons.length, {
         ...totals, weeksVerified, tradesVerified: historyCoverage.unresolvedTrades === 0,
       })
-      if (!verified && backfill.success && !gaps.length && !unavailableDraftSeasons.length) gaps.push('Unverified Sleeper archive')
+      if (!verified && backfill.success && !gaps.length && !unavailableDraftSeasons.length) {
+        providerOnly = false
+        gaps.push('Unverified Sleeper archive')
+      }
     }
     const onlyDraftGap = unavailableDraftSeasons.length > 0 && !gaps.length && backfill.success
     if (unavailableDraftSeasons.length) gaps.push(drafts.error ?? 'Sleeper selections unavailable')
     const summary: SleeperHistoricalBackfillSummary = {
+      ...(transactions.unavailable && !drafts.error && !matchups.error && !seasonState.error
+        ? { providerGap: 'league' as const }
+        : providerOnly && gaps.length ? { providerGap: 'history' as const } : {}),
       historyCoverage,
       historyStatus: transactions.unavailable || onlyDraftGap ? 'source_unavailable' :
         archive.size && (gaps.length || !backfill.success) ? 'partial' : undefined,

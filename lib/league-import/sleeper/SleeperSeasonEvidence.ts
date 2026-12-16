@@ -46,3 +46,12 @@ export function retryDemand(due: string[], viewed: string[], eligible: string[])
   const allowed = new Set(eligible)
   return [...new Set([...due.filter(id => allowed.has(id)).slice(0, 3), ...viewed])]
 }
+
+// Keep all reserved tail slots, but start overdue checks before the time budget
+// can expire on the entire tail. Do not change which leagues won a slot.
+export function earlyRetries(selected: string[], retryIds: string[]) {
+  const retry = new Set(retryIds)
+  const first = selected.filter(id => !retry.has(id))
+  const priority = selected.filter(id => retry.has(id))
+  return [...first.slice(0, 4), ...priority, ...first.slice(4)]
+}
