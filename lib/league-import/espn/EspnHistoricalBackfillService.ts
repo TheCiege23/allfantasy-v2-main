@@ -8,8 +8,11 @@ import {
   selectIngestableIdentities,
 } from '@/lib/league-import/providerPlayerIdentities'
 import type { EspnImportPayload, EspnImportTeam } from '@/lib/league-import/adapters/espn/types'
-import { persistProviderTransactionFacts, type ProviderTransactionFactInput } from '@/lib/league-import/persistProviderTransactionFacts'
+import { espnTransactionFactRows } from './espnTransactionFacts'
+import { persistProviderTransactionFacts } from '@/lib/league-import/persistProviderTransactionFacts'
 import { persistSeasonStandingFacts } from '@/lib/league-import/bulkWarehouseFactPersistence'
+
+export { espnTransactionFactRows }
 
 const SEASON_END_ROSTER_SNAPSHOT_PERIOD = 0
 
@@ -115,105 +118,6 @@ function buildSnapshotPlayers(team: EspnImportTeam): EspnSnapshotPlayer[] {
 function inferChampionFromEspnStandings(payload: EspnImportPayload, team: EspnImportTeam): boolean {
   if (!payload.league.isFinished) return false
   return team.rank === 1
-}
-
-function buildEspnTransactionEntries(transaction: EspnImportPayload['transactions'][number]): Array<{
-  type: string
-  playerId?: string
-  rosterId?: string
-  payload: Record<string, unknown>
-  createdAt?: Date
-}> {
-  const entries: Array<{
-    type: string
-    playerId?: string
-    rosterId?: string
-    payload: Record<string, unknown>
-    createdAt?: Date
-  }> = []
-
-  const createdAt = transaction.createdAt ? new Date(transaction.createdAt) : undefined
-  for (const [playerId, rosterId] of Object.entries(transaction.adds)) {
-    entries.push({
-      type: transaction.type === 'trade' ? 'trade' : transaction.type === 'waiver' ? 'waiver_add' : 'add',
-      playerId,
-      rosterId,
-      payload: {
-        espnTransactionId: transaction.transactionId,
-        status: transaction.status,
-        typeDescription: transaction.typeDescription,
-        teamIds: transaction.teamIds,
-        bidAmount: transaction.bidAmount,
-        tradePartnerTeamId: transaction.tradePartnerTeamId,
-        messageTypeId: transaction.messageTypeId,
-        direction: 'add',
-      },
-      createdAt,
-    })
-  }
-  for (const [playerId, rosterId] of Object.entries(transaction.drops)) {
-    entries.push({
-      type: transaction.type === 'trade' ? 'trade' : transaction.type === 'waiver' ? 'waiver_drop' : 'drop',
-      playerId,
-      rosterId,
-      payload: {
-        espnTransactionId: transaction.transactionId,
-        status: transaction.status,
-        typeDescription: transaction.typeDescription,
-        teamIds: transaction.teamIds,
-        bidAmount: transaction.bidAmount,
-        tradePartnerTeamId: transaction.tradePartnerTeamId,
-        messageTypeId: transaction.messageTypeId,
-        direction: 'drop',
-      },
-      createdAt,
-    })
-  }
-
-  if (entries.length === 0) {
-    entries.push({
-      type: transaction.type,
-      payload: {
-        espnTransactionId: transaction.transactionId,
-        status: transaction.status,
-        typeDescription: transaction.typeDescription,
-        teamIds: transaction.teamIds,
-        bidAmount: transaction.bidAmount,
-        tradePartnerTeamId: transaction.tradePartnerTeamId,
-        messageTypeId: transaction.messageTypeId,
-      },
-      createdAt,
-    })
-  }
-
-  return entries
-}
-
-/**
- * The season's transactions as idempotent provider facts (`persistProviderTransactionFacts`) — the one row builder,
- * shared by the historical backfill and the daily current-season waiver refresh (`providerWaiverRefresh.ts`), so a
- * refreshed claim is the same row, under the same deterministic id, as the backfill's.
- */
-export function espnTransactionFactRows(leagueId: string, payload: EspnImportPayload): ProviderTransactionFactInput[] {
-  const season = getSeasonFromPayload(payload)
-  const sport = payload.league.sport
-  return payload.transactions.flatMap((transaction) =>
-    buildEspnTransactionEntries(transaction).map((entry, entryIndex) => ({
-      provider: 'espn',
-      upstreamTransactionId: transaction.transactionId,
-      entryIndex,
-      leagueId,
-      sport,
-      type: entry.type,
-      playerId: entry.playerId ?? null,
-      managerId: entry.rosterId ?? null,
-      rosterId: entry.rosterId ?? null,
-      payload: entry.payload,
-      season,
-      weekOrPeriod: null,
-      occurredAt: entry.createdAt,
-    })),
-  )
 }
 
 async function persistEspnSeasonWarehouseFacts(args: {
