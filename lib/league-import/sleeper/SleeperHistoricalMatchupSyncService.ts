@@ -47,6 +47,8 @@ interface PersistedMatchupFactRow {
 }
 
 export interface SleeperHistoricalMatchupSyncSummary {
+  /** Strict weekly reads succeeded but Sleeper omitted lineup data. */
+  sourceGapSeasons?: number[]
   attempted: boolean
   refreshed: boolean
   skipped: boolean
@@ -464,6 +466,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
     let weeklyRows = 0
     let weeklyRosters = 0
     const gaps: string[] = []
+    const sourceGapSeasons: number[] = []
 
     for (const seasonState of historyChain) {
       const archive = args.archiveWeekly === true && seasonState.league.sport?.toLowerCase() === 'nfl'
@@ -592,6 +595,9 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
         weeklyRows += stamp.games
         weeklyRosters += stamp.snapshots
         if (stamp.issues.length) {
+          if (stamp.issues.every(issue => issue.startsWith('missing roster '))) {
+            sourceGapSeasons.push(seasonState.season)
+          }
           gaps.push(seasonState.season + ': ' + stamp.issues[0])
           // Keep the supporting events even if the elimination week itself is missing.
           if (stamp.vacancies?.length) {
@@ -684,6 +690,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
       weeklyRows,
       weeklyRosters,
       ...(gaps.length ? { error: gaps.join('; ') } : {}),
+      ...(gaps.length && gaps.length === sourceGapSeasons.length ? { sourceGapSeasons } : {}),
     }
   } catch (error) {
     return {

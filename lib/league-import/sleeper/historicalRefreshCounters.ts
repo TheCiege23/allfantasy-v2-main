@@ -40,6 +40,6 @@ export function addMatchupSeasonCounters(
   counters.processed += count(matchups.seasonsProcessed)
   counters.skippedComplete += count(matchups.seasonsSkippedComplete)
   counters.completedRefreshed += count(matchups.completedSeasonsRefreshed)
-  if (matchups.error) counters.leaguesWithError += 1
+  if (matchups.error && !matchups.sourceGapSeasons?.length) counters.leaguesWithError += 1
   return counters
 }
