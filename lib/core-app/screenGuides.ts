@@ -397,20 +397,20 @@ const GUIDES: Record<ScreenGuideKey, Record<Lang, ScreenGuide>> = {
   'my-leagues': {
     en: {
       name: 'My Leagues',
-      what: 'All your leagues in one list, with the ones that need you on top.',
+      what: 'Find a league, check playoff position or see what needs you.',
       can: [
         'Open any league',
-        'Sort by sport, name or what needs attention',
+        'With 11+ leagues, Focus shows teams in playoff position first',
         'Import or connect more leagues',
       ],
       start: 'Open the first league in the list.',
     },
     es: {
       name: 'Mis ligas',
-      what: 'Todas tus ligas en una lista, con las que te necesitan arriba.',
+      what: 'Busca una liga, revisa los puestos de playoffs o mira qué ligas te necesitan.',
       can: [
         'Abre cualquier liga',
-        'Ordena por deporte, nombre o lo que necesita atención',
+        'Con 11 ligas o más, Enfoque muestra primero los equipos en puestos de playoffs',
         'Importa o conecta más ligas',
       ],
       start: 'Abre la primera liga de la lista.',
