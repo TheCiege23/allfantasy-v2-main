@@ -12,8 +12,7 @@
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-nav.league-flow { margin-bottom: 14px; }
-.league-flow-row, .league-flow :is(strong,a,button,summary) {
+.league-flow-row, .league-flow :is(strong,button) {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -22,7 +21,7 @@ nav.league-flow { margin-bottom: 14px; }
 .league-flow-row > strong { flex: 1 1 115px; min-width: 0; padding: 4px; line-height: 1.4; }
 .league-flow-row > strong svg { color: var(--flow-ink); }
 .league-flow svg { flex: none; }
-.league-flow :is(a,button,summary) {
+.league-flow button {
   min-height: 44px;
   min-width: 0;
   padding: 6px 10px;
@@ -37,20 +36,7 @@ nav.league-flow { margin-bottom: 14px; }
 .league-flow .league-flow-manage { color: #d3beff; }
 html[data-mode=light] .league-flow .league-flow-manage { color: #6337a8; }
 .league-flow :focus-visible { outline: 2px solid var(--flow-ink); outline-offset: -2px; }
-.league-flow summary { position: absolute; right: 6px; top: 6px; color: var(--text2, #c7cde0); }
-.league-flow summary::-webkit-details-marker { display:none; }
-.league-flow details[open] summary svg { transform: rotate(180deg); }
-.league-flow .league-flow-row { padding-right: 146px; min-height: 56px; }
-.league-flow-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(165px,100%),1fr)); padding: 12px; border-top: 1px solid var(--flow-border); }
-.league-flow-grid strong { padding: 6px 10px; font-size: 12px; color: var(--text2); }
-.league-flow-grid a { color: inherit; }
-.league-flow-grid a[aria-current], .league-flow-grid b { color: var(--flow-ink); }
-@media (hover:hover) { .league-flow :is(a,button,summary):hover { background: color-mix(in srgb,var(--flow-ink) 15%,transparent); } }
-@container (max-width: 555px) {
-  .league-flow .league-flow-row { padding-right: 10px; }
-  .league-flow .league-flow-row > strong { flex-basis: 100%; min-height: 44px; padding-right: 132px; }
-  .league-flow-row > :is(a,button) { flex: 1 1 auto; justify-content: center; }
-}
+@media (hover:hover) { .league-flow button:hover { background: color-mix(in srgb,var(--flow-ink) 15%,transparent); } }
 @media(max-width:560px) {
   .league-flow-row.league-flow:has(.league-flow-manage) > strong { flex-basis:100%; }
   .league-flow-row.league-flow > button { flex:1 1 auto; justify-content:center; }
@@ -58,29 +44,3 @@ html[data-mode=light] .league-flow .league-flow-manage { color: #6337a8; }
 
 
 .af-core :is(.af-mu-section,.af-wlb,.nls-trades-active,.af-mt-starters,.af-tc-offers) { scroll-margin-top: 100px; }
-
-/* The review owns the next action until it closes, including after a refresh
-   clears the alert. Keep the section picker and role-specific controls. */
-nav.league-flow:has(+ .af-review-active) {
-  margin-bottom: 0;
-  border-radius: 16px 16px 0 0;
-  border-color: var(--accent-line);
-  border-bottom-color: var(--line);
-}
-nav.league-flow:has(+ .af-review-active) .league-flow-go { display: none; }
-.af-core nav.league-flow + .af-review-active {
-  border-radius: 0 0 16px 16px;
-  border-top: 0;
-  background: var(--surface);
-}
-@container (max-width: 555px) {
-  .league-flow:has(+ .af-review-active) .league-flow-row { padding-right: 138px; }
-  .league-flow:has(+ .af-review-active) .league-flow-row > strong { flex: 1 1 0; padding-right: 0; }
-  .league-flow:has(+ .af-review-active) .league-flow-manage { flex: 0 0 auto; min-width: 44px; }
-}
-@container (max-width: 355px) {
-  .league-flow:has(+ .af-review-active) .league-flow-manage span { display: none; }
-}
-@container (max-width: 335px) {
-  .league-flow:has(+ .af-review-active) .league-flow-row > strong svg { display: none; }
-}

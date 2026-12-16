@@ -1,10 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { useRef, useState, type Ref } from 'react'
+import { type ReactNode, type Ref } from 'react'
 import { useMessages } from '@/components/i18n/useMessages'
 import { journeyMessages } from '@/lib/core-app/messages/coreJourney'
-import { leagueSections } from '@/lib/core-app/coreJourney'
 import { CoreNavIcon } from './CoreNavIcon'
 import { ScopeResetLink } from './ScopeSwitcher'
 import { COMMS_OPEN_EVENT } from './comms/commsEvents'
@@ -12,72 +11,69 @@ import type { CoreNavKey } from './AfCoreShell'
 
 type Item = { key: CoreNavKey; href: string; label: string; badge?: { text: string; tone: string } }
 type Sections = { id: string; items: Item[] }[]
+/** One of a league's tabs (lib/core-app/leagueDestinations.ts LEAGUE_TABS), ready to draw. */
+export type LeagueTabLink = { id: string; label: string; href: string; icon: CoreNavKey; current: boolean; flagged: boolean }
 
-export function JourneyPrimary({ active, sections, inLeague, mobile, moreOpen, toggle, moreRef }: {
-  active: CoreNavKey; sections: Sections; inLeague: boolean
+/** How many league tabs fit a phone's bar beside More. The rest are the first rows of the More sheet. */
+export const PHONE_LEAGUE_TABS = 4
+
+/**
+ * The main navigation. With no league open: Home, Leagues, Players, Chimmy, More. INSIDE a league it is that
+ * league's own tabs, Matchup first and then Team (owner, 2026-12-15: "I'm in a league, why does the tab say
+ * 'leagues'?") — the account-wide places are one step out, behind All leagues and More.
+ */
+export function JourneyPrimary({ active, sections, tabs, leagueName, mobile, moreOpen, toggle, moreRef }: {
+  active: CoreNavKey; sections: Sections
+  tabs?: LeagueTabLink[] | null; leagueName?: string | null
   mobile?: boolean; moreOpen: boolean; toggle: () => void; moreRef?: Ref<HTMLButtonElement>
 }) {
   const m = useMessages(journeyMessages)
-  const items = sections.flatMap(s => s.items)
-  const scoped = inLeague && leagueSections(sections).some(s => s.links.some(l => l.key === active))
-  const selected = moreOpen ? 'more' : active === 'players' ? 'players' :
-    scoped || active === 'my-leagues' ? 'my-leagues' : active === 'home' ? 'home' : 'more'
-  const destinations = [
-    ['home', m.home], ['my-leagues', m.leagues], ['players', m.players], ['chimmy', 'Chimmy'], ['more', m.more],
-  ] as const
-  return (
-    <nav className={mobile ? 'af-tabbar af-journey-primary' : 'af-journey-primary'} aria-label={m.primary}>
-      {destinations.map(([key, label]) => {
-        const on = selected === key
-        const content = <><CoreNavIcon navKey={key} size={19} /><span>{label}</span></>
-        const cls = 'af-journey-link' + (on ? ' is-current' : '')
-        if (key === 'home') return <ScopeResetLink key={key} className={cls} current={on}>{content}</ScopeResetLink>
-        if (key === 'more') return <button key={key} type="button" className={cls} ref={moreRef}
-          aria-expanded={moreOpen} aria-controls="af-mobile-more" onClick={toggle}>{content}</button>
-        if (key === 'chimmy') return <button key={key} type="button" className={cls}
-          onClick={() => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy' } }))}>{content}</button>
-        const item = items.find(i => i.key === key)
-        return <Link key={key} className={cls} data-core-nav="" aria-current={on ? 'page' : undefined}
-          prefetch={false} href={item?.href ?? (key === 'players' ? '/core/players' : '/core/leagues')}>{content}</Link>
-      })}
-    </nav>
+  const cls = (on: boolean) => 'af-journey-link' + (on ? ' is-current' : '')
+  const face = (icon: CoreNavKey | 'more' | 'chimmy', label: ReactNode, flagged = false) => (
+    <>
+      <CoreNavIcon navKey={icon} size={19} />
+      <span>{label}</span>
+      {flagged ? <><span className="af-journey-dot" aria-hidden /><span className="sr-only">{m.flagged}</span></> : null}
+    </>
   )
-}
+  const chimmy = (
+    <button type="button" className={cls(false)}
+      onClick={() => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy' } }))}>{face('chimmy', 'Chimmy')}</button>
+  )
+  const more = (on: boolean) => (
+    <button type="button" className={cls(on)} ref={moreRef} aria-expanded={moreOpen} aria-controls="af-mobile-more" onClick={toggle}>{face('more', m.more)}</button>
+  )
+  const nav = mobile ? 'af-tabbar af-journey-primary' : 'af-journey-primary'
 
-export function LeagueAreas({ sections, active, copy }: {
-  sections: Sections; active: CoreNavKey; copy: (s: string) => string
-}) {
-  const m = useMessages(journeyMessages)
-  const groups = leagueSections(sections)
-  const [expanded, setExpanded] = useState<string | null>(null)
-  const panel = groups.find(g => g.id === expanded)
-  const trigger = useRef<HTMLButtonElement | null>(null)
+  if (tabs?.length) {
+    const shown = mobile ? tabs.slice(0, PHONE_LEAGUE_TABS) : tabs
+    return (
+      <nav className={nav} aria-label={m.areas} data-league-tabs="">
+        {!mobile && leagueName ? <p className="af-journey-league" title={leagueName}>{leagueName}</p> : null}
+        {shown.map((tab) => (
+          <Link key={tab.id} className={cls(tab.current && !moreOpen)} data-core-nav="" data-league-tab={tab.id} prefetch={false}
+            aria-current={tab.current ? 'page' : undefined} href={tab.href}>{face(tab.icon, mobile && tab.id === 'matchup' ? m.matchupShort : tab.label, tab.flagged)}</Link>
+        ))}
+        {mobile ? null : chimmy}
+        {more(moreOpen || !shown.some((tab) => tab.current))}
+        {mobile ? null : <ScopeResetLink className={cls(false) + ' af-journey-exit'}>{face('my-leagues', m.allLeagues)}</ScopeResetLink>}
+      </nav>
+    )
+  }
+
+  const items = sections.flatMap((section) => section.items)
+  const on = moreOpen ? 'more' : active === 'players' || active === 'my-leagues' || active === 'home' ? active : 'more'
+  const link = (key: 'my-leagues' | 'players', href: string, label: string) => (
+    <Link className={cls(on === key)} data-core-nav="" aria-current={on === key ? 'page' : undefined}
+      prefetch={false} href={items.find((item) => item.key === key)?.href ?? href}>{face(key, label)}</Link>
+  )
   return (
-    <nav className="af-areas" aria-label={m.areas} onKeyDown={e => {
-      if (e.key === 'Escape' && panel) { setExpanded(null); trigger.current?.focus() }
-    }}>
-      <div className="af-areas-row">
-        {groups.map(g => {
-          const current = g.links.some(l => l.key === active)
-          const open = expanded === g.id
-          const flagged = g.links.some(l => l.badge)
-          const content = <>{m[g.id]}{flagged && <span className="af-area-dot" aria-hidden />}</>
-          if (g.links.length === 1) return <Link key={g.id} href={g.links[0].href}
-            prefetch={false} data-core-nav="" aria-current={current ? 'page' : undefined}>{content}</Link>
-          return <button key={g.id} type="button" aria-expanded={open} aria-current={current ? 'location' : undefined}
-            aria-controls={open ? 'af-area-links' : undefined} onClick={e => {
-              trigger.current = e.currentTarget
-              setExpanded(open ? null : g.id)
-            }}>{content}</button>
-        })}
-      </div>
-      {panel && <div className="af-area-links" id="af-area-links">
-        {panel.links.map(l => <Link key={l.key} href={l.href} data-core-nav="" prefetch={false}
-          aria-current={l.key === active ? 'page' : undefined} onClick={() => setExpanded(null)}>
-          <CoreNavIcon navKey={l.key} size={17} />{copy(l.label)}
-          {l.badge && <b>{l.badge.text}</b>}
-        </Link>)}
-      </div>}
+    <nav className={nav} aria-label={m.primary}>
+      <ScopeResetLink className={cls(on === 'home')} current={on === 'home'}>{face('home', m.home)}</ScopeResetLink>
+      {link('my-leagues', '/core/leagues', m.leagues)}
+      {link('players', '/core/players', m.players)}
+      {chimmy}
+      {more(on === 'more')}
     </nav>
   )
 }

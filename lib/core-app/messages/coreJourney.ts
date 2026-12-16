@@ -23,6 +23,7 @@ export const journeyMessages = defineMessages({
     partial: 'Review recorded. Some league alerts are still unavailable.',
     done: 'All items in this review have been checked. League alerts stay until the data updates.',
     choose: 'Choose a decision', reviewAgain: 'Review again',
+    allLeagues: 'All leagues', flagged: 'Needs you', thisLeague: 'This league', matchupShort: 'Matchup',
   },
   es: {
     quiet: 'Sin alertas de alineación ni de intercambios', unknown: 'Faltan algunas alertas',
@@ -46,5 +47,6 @@ export const journeyMessages = defineMessages({
     partial: 'Revisión registrada. Algunas alertas aún no están disponibles.',
     done: 'Ya revisaste todos los elementos. Las alertas siguen hasta que se actualicen los datos.',
     choose: 'Elegir una decisión', reviewAgain: 'Revisar de nuevo',
+    allLeagues: 'Todas las ligas', flagged: 'Te necesita', thisLeague: 'Esta liga', matchupShort: 'Duelo',
   },
 })

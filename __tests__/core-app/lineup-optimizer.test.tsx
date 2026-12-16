@@ -144,16 +144,15 @@ describe('the Best lineup card', () => {
   const starters = [slot('WR', player('wr-start', 'WR', 10)), slot('FLEX', player('rb-flex', 'RB', 9))]
   const bench = [player('wr-bench', 'WR', 20), player('rb-bench', 'RB', 12)]
 
-  it('shows the gain once and one row per changed seat, with the platform link', () => {
+  it('shows the gain once and one step per start, with the platform link', () => {
     const result = optimizeLineup({ starters, bench, sport: 'NFL', now: NOW })
     const { container } = render(<MyTeam data={screen(starters, result)} />)
     const card = container.querySelector('[data-testid="mt-optimizer"]')!
-    expect(card.textContent).toContain('+13.0 projected')
-    expect(card.textContent).toContain('19.0 now → 32.0 with these changes')
-    // Two seats change: two players start and the two they replace go to the bench.
+    expect(card.textContent).toContain('19.0 now → 32.0 projected+13.0')
+    // Two seats change: two players start and the two they replace sit.
     expect(card.querySelectorAll('[data-kind="start"]')).toHaveLength(2)
-    expect(card.querySelectorAll('[data-kind="bench"]')).toHaveLength(2)
-    expect(card.querySelector('a.af-mt-check-fix')?.getAttribute('href')).toBe('https://example.test/lineup')
+    expect(card.querySelectorAll('[data-kind="sit"]')).toHaveLength(2)
+    expect(card.querySelector('a.af-plan-go')?.getAttribute('href')).toBe('https://example.test/lineup')
   })
 
   it('removes the recommendation and bench strip at kickoff without a refresh or write', () => {
@@ -173,11 +172,12 @@ describe('the Best lineup card', () => {
       expect(card().textContent).toContain('Quick')
       expect(card().textContent).toContain('League scoring')
       expect(card().textContent).toContain('Roster checked')
-      expect(card().querySelector('button')).toBeNull()
+      expect(card().querySelector('.af-plan-swap')).toBeNull()
+      expect(r.container.querySelector('#lineup-player-Quick [data-testid=mt-plan-tag]')).not.toBeNull()
       act(() => { vi.advanceTimersByTime(1000) })
-      expect(card().getAttribute('data-state')).toBe('optimal')
+      expect(card().getAttribute('data-state')).toBe('set')
       expect(card().textContent).not.toContain('Quick')
-      expect(r.container.querySelector('#af-mt-decision-title')?.textContent).not.toContain('Quick')
+      expect(r.container.querySelector('[data-testid=mt-plan-tag]')).toBeNull()
     } finally {
       r.unmount()
       vi.useRealTimers()
@@ -209,7 +209,7 @@ describe('the Best lineup card', () => {
     const r = render(<MyTeam data={data} />)
     try {
       const view = within(r.container)
-      fireEvent.click(view.getByText('Start/sit comparison'))
+      fireEvent.click(view.getByText('Compare two players'))
       const select = view.getByLabelText('Eligible bench player')
       fireEvent.change(select, { target: { value: 'Jordan' } })
       expect(view.getByTestId('lineup-pair-verdict').textContent).toBe('Start Jordan')
