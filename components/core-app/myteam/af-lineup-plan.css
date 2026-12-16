@@ -1,0 +1,159 @@
+/*
+ * My team's one lineup plan (myteam/LineupPlanCard.tsx) and the slim team line above it.
+ * Token layer only. No text below 12px. `.af-mt-decision` (af-my-team.css) still supplies the card's frame
+ * and its per-format tint; this file lays the card out.
+ */
+
+/* ── Who this is: one line, not a card ─────────────────────────────────── */
+.af-core .af-mt-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.af-core .af-mt-who .af-mt-crest { flex: 0 0 auto; width: 44px; height: 44px; font-size: 15px; }
+.af-core .af-mt-who .af-mt-head-text { flex: 1 1 auto; min-width: 0; }
+.af-core .af-mt-who .af-mt-team-name { font-size: clamp(20px, 2.2vw, 26px); overflow-wrap: anywhere; }
+.af-core .af-mt-who .af-mt-head-meta { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: var(--text2); }
+.af-core .af-mt-who .af-mt-head-meta > span { display: inline-block; }
+.af-core .af-mt-who .af-mt-head-meta > span:not(:last-child)::after { content: '·'; margin-inline: 6px; color: var(--muted); }
+.af-core .af-mt-who .af-lv-line { margin: 0; }
+/* "86.8 vs 112.6" stays on one line at phone width. */
+.af-core .af-mtg-head .af-hg-chip b { white-space: nowrap; }
+@container af-mt (max-width: 500px) {
+  .af-core .af-mtg-head .af-hg-chip b { font-size: clamp(15px, 4.4cqi, 20px); }
+}
+
+/* ── The plan ──────────────────────────────────────────────────────────── */
+.af-core .af-plan {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: clamp(16px, 2.6vw, 22px);
+  overflow-wrap: anywhere;
+}
+.af-core .af-plan > :first-child { flex: 0 0 auto; }
+.af-core .af-plan p { margin: 0; max-width: none; }
+.af-plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.af-core .af-plan-head h2 {
+  margin: 0;
+  font: 400 clamp(24px, 2.5vw, 32px)/1.16 var(--af-display-face, Anton, Impact, Archivo, sans-serif);
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+.af-core .af-plan .af-plan-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 14px; color: var(--text2); }
+.af-plan-gain { color: var(--good); font-weight: 800; white-space: nowrap; }
+.af-core .af-plan .af-plan-note { font-size: 15px; line-height: 1.5; color: var(--text2); }
+.af-core .af-plan .af-plan-note[data-tone='good'] { color: var(--text); font-weight: 600; }
+
+.af-plan-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.af-plan-step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.af-plan-step > .af-plan-gain { font-size: 15px; line-height: 26px; }
+.af-plan-num {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line, var(--accent));
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 800;
+}
+.af-plan-pair { display: grid; gap: 4px; min-width: 0; }
+.af-core .af-plan .af-plan-pair p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 15px; line-height: 1.5; color: var(--text2); }
+.af-core .af-plan .af-plan-pair p[data-kind='start'] { font-size: 17px; color: var(--text); }
+.af-plan-verb { min-width: 42px; font-weight: 700; color: var(--muted); }
+p[data-kind='start'] > .af-plan-verb { color: var(--accent); }
+.af-plan-pts { font-size: 14px; color: var(--muted); }
+.af-plan-slot { font-size: 14px; color: var(--text2); white-space: nowrap; }
+.af-plan-why { font-size: 13px; font-weight: 700; color: var(--bad); }
+.af-core .af-plan .af-plan-pair .af-plan-moves { font-size: 14px; color: var(--muted); }
+.af-core .af-plan .af-plan-swap { justify-self: start; min-height: 44px; margin-top: 4px; }
+
+/* A seat the bench cannot cover: what is wrong, why, then where to go. */
+.af-core .af-plan .af-btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.af-plan-holes { display: grid; gap: 8px; justify-items: start; padding-top: 14px; border-top: 1px solid var(--line); }
+.af-core .af-plan-holes h3 { margin: 0; font-size: 16px; font-weight: 800; color: var(--text); }
+.af-core .af-plan .af-plan-holes p { font-size: 14px; line-height: 1.5; color: var(--text2); }
+.af-plan-holes ul,
+.af-plan-watch { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.af-core .af-plan-holes li a { color: var(--bad); font-size: 15px; font-weight: 700; text-decoration: none; }
+.af-core .af-plan-watch { padding-top: 10px; border-top: 1px solid var(--line); }
+.af-core .af-plan-watch a { color: var(--warn); font-size: 14px; font-weight: 600; text-decoration: none; }
+.af-core :is(.af-plan-holes li, .af-plan-watch) a { display: flex; align-items: center; min-height: 44px; }
+.af-core :is(.af-plan-holes li, .af-plan-watch) a:hover { text-decoration: underline; }
+.af-plan-fa { width: 100%; }
+.af-core .af-plan-fa li { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 14px; color: var(--text2); }
+.af-core .af-plan-fa li b { color: var(--text); }
+
+.af-plan-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.af-core .af-plan-actions .af-btn { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; text-align: center; white-space: normal; }
+.af-core .af-plan-fold > summary { display: flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; list-style: none; }
+.af-core .af-plan-fold > summary::-webkit-details-marker { display: none; }
+.af-core .af-plan-fold > summary::after { content: '▸'; margin-left: 6px; }
+.af-core .af-plan-fold[open] > summary::after { content: '▾'; }
+.af-plan-how { margin: 0; padding: 0 0 4px 18px; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; color: var(--text2); }
+
+/* ── The same plan, on the roster ──────────────────────────────────────── */
+.af-plan-tag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  background: var(--chip);
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.af-mt-player-meta > .af-plan-tag { margin-inline-end: 8px; }
+.af-plan-tag[data-kind='start'] { border-color: var(--accent-line, var(--accent)); background: var(--accent-soft); color: var(--accent); }
+.af-plan-tag[data-kind='sit'] { border-color: var(--warn); color: var(--warn); }
+
+.af-mt-key-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
+.af-core .af-mt-key-row > .af-mt-key { flex: 0 1 auto; min-width: 0; margin: 0; padding-inline: 0; }
+.af-mt-key-row > .af-mt-key[open] { flex-basis: 100%; }
+.af-core .af-mt-notes-toggle {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+@container af-mt (max-width: 500px) {
+  .af-plan-actions { flex-direction: column; }
+  .af-core .af-plan-actions .af-btn { width: 100%; }
+  .af-plan-step { gap: 10px; }
+}
+
+/* ── Team tools: a name, and what it does ──────────────────────────────── */
+.af-tw-name { display: grid; gap: 1px; min-width: 0; }
+.af-tw-name > b { font-size: 15px; font-weight: 700; line-height: 1.35; color: var(--text); }
+.af-tw-name > span { font-size: 13px; font-weight: 400; line-height: 1.4; color: var(--muted); }

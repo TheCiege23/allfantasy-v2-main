@@ -55,25 +55,12 @@ describe('the page measures itself', () => {
   })
 })
 
-describe('narrow: one column, byes and basis after the roster', () => {
-  it('dissolves the column wrappers by default', () => {
-    for (const s of ['.af-mt-body', '.af-mt-aside', '.af-mt-main']) expect(inQuery(s, '').display).toBe('contents')
-  })
-  it('orders byes and the scoring basis after everything else', () => {
-    expect(inQuery('.af-mt-byes', '').order).toBe('1')
-    expect(inQuery('.af-mt-basis', '').order).toBe('1')
-  })
-})
-
-describe('wide: roster + side column', () => {
-  const WIDE = '@container af-mt (min-width: 900px)'
-  it('grids the body into main and a 320px aside', () => {
-    const d = inQuery('.af-mt-body', WIDE)
-    expect(d.display).toBe('grid')
-    expect(d['grid-template-columns']).toBe('minmax(0, 1fr) 320px')
-  })
-  it('stacks the matchup scoreboard inside the aside', () => {
-    expect(inQuery('.af-mt-aside .af-mt-mu-body', WIDE)['grid-template-columns']).toBe('1fr')
+/* 2026-12-15: in season the page is one column at every width, so the lineup advice sits over the roster it is about. */
+describe('one column in season, a side column in the off-season', () => {
+  it('only the off-season page has a two-column body', () => {
+    expect(rules('.af-mt-body')).toEqual([])
+    expect(inQuery('.af-mt-off > .af-mt-body', '')['flex-direction']).toBe('column')
+    expect(inQuery('.af-mt-off > .af-mt-body:has(> .af-mt-aside > *)', '@container af-mt (min-width: 900px)')['grid-template-columns']).toBe('minmax(0, 1fr) 320px')
   })
 })
 
@@ -129,27 +116,24 @@ function layoutData(): MyTeamData {
 }
 
 describe('the DOM the layout rules depend on', () => {
-  it('puts matchup, byes and basis in the aside, and the roster in the main column', () => {
+  it('keeps byes and the scoring basis inside Team tools, off the main page', () => {
     const { container } = render(<MyTeam data={layoutData()} />)
-    const aside = container.querySelector('.af-mt > .af-mt-body > .af-mt-aside')!
-    const main = container.querySelector('.af-mt > .af-mt-body > .af-mt-main')!
-    expect(aside.querySelector('.af-mt-byes')).not.toBeNull()
-    expect(aside.querySelector('.af-mt-basis')).not.toBeNull()
-    expect(aside.textContent).toContain('no schedule on file') // the matchup's own fallback line
-    expect(main.querySelector('#lineup-player-p1')).not.toBeNull()
-    expect(main.querySelector('#lineup-player-b1')).not.toBeNull()
-    expect(aside.querySelector('.af-mt-row')).toBeNull()
+    const tools = container.querySelector('section.af-tw')!
+    expect(tools.querySelector('.af-mt-basis')).not.toBeNull()
+    expect(tools.textContent).toContain('Week 7')
+    expect(container.querySelector('[data-testid=my-team-matchup-note]')?.textContent).toContain('no schedule on file')
+    expect(container.querySelector('#lineup-player-p1')!.closest('section.af-tw')).toBeNull()
+    expect(container.querySelector('#lineup-player-b1')!.closest('section.af-tw')).toBeNull()
   })
 
   // Owner, 2026-11-05: the starters sat about three screens down on a 1440px desktop, below the
   // seven Roster decisions panels. The roster comes first; the decisions follow it in the main column.
-  it('puts the roster tables before Roster decisions, in the main column', () => {
+  it('puts the roster tables before Team tools', () => {
     const { container } = render(<MyTeam data={layoutData()} />)
     const starters = container.querySelector('#af-mt-starters')!
     const decisions = container.querySelector('section.af-tw')!
     expect(starters).not.toBeNull()
     expect(decisions).not.toBeNull()
     expect(starters.compareDocumentPosition(decisions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(container.querySelector('.af-mt > .af-mt-body > .af-mt-main')!.contains(decisions)).toBe(true)
   })
 })

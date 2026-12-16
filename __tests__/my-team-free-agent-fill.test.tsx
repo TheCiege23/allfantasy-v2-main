@@ -63,17 +63,17 @@ describe('free agents for a hole the bench cannot fill', () => {
     const { container } = render(
       <MyTeam data={data([slot('QB', player('11566', { name: 'Jayden Daniels', ruledOut: true, injuryStatus: 'Out' }))])} />,
     )
-    await waitFor(() => expect(container.querySelector('.af-mt-check-fa-list')).not.toBeNull())
+    await waitFor(() => expect(container.querySelector('.af-plan-fa li')).not.toBeNull())
     const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]), 'http://x')
     expect(url.pathname).toBe('/api/idp/players')
     expect(url.searchParams.get('view')).toBe('waiver-board')
     expect(url.searchParams.get('leagueId')).toBe('league-kbfl')
     expect(url.searchParams.get('unavailable')).toBe('11566')
-    const fa = container.querySelector('.af-mt-check-fa')!
+    const fa = container.querySelector('[data-testid=mt-plan-holes]')!
     expect(fa.textContent).toContain('Backup Quarterback')
-    expect(fa.textContent).toContain('+14.2 pts')
-    expect(fa.textContent).toContain('replaces Jayden Daniels')
-    expect(fa.querySelector('a')?.getAttribute('href')).toBe('/core/waivers?league=league-kbfl')
+    expect(fa.textContent).toContain('QB: Jayden Daniels is out')
+    expect(fa.textContent).toContain('+14.2')
+    expect(fa.querySelector('a.af-btn')?.getAttribute('href')).toBe('/core/waivers?league=league-kbfl')
   })
 
   it('does not ask when the bench already covers the hole', () => {
@@ -101,7 +101,7 @@ describe('free agents for a hole the bench cannot fill', () => {
   it('says so when no free agent would start, and still links to Waivers', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ state: 'ok', candidates: [] }), { status: 200 })))
     const { container } = render(<MyTeam data={data([slot('FLEX', null)])} />)
-    await waitFor(() => expect(container.querySelector('.af-mt-check-fa')?.textContent).toContain('No free agent improves'))
-    expect(container.querySelector('.af-mt-check-fa a')).not.toBeNull()
+    await waitFor(() => expect(container.querySelector('.af-plan-fa')?.textContent).toContain('No free agent improves'))
+    expect(container.querySelector('[data-testid=mt-plan-holes] a.af-btn')).not.toBeNull()
   })
 })

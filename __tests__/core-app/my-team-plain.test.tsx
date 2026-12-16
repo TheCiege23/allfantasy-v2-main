@@ -25,7 +25,7 @@ vi.mock('next/navigation', () => ({
 import { MyTeam } from '@/components/core-app/screens/MyTeam'
 import type { LineupPlayer, MyTeamData } from '@/lib/core-app/myTeam'
 import {
-  futurePicksSummary, kickoffCountdown, showBenchCheck, showGradeDetail, winPercent,
+  futurePicksSummary, kickoffCountdown, winPercent,
 } from '@/lib/core-app/myTeamGuide'
 import { myTeamGuideMessages } from '@/lib/core-app/messages/myTeamGuide'
 
@@ -110,18 +110,6 @@ describe('the rules', () => {
     expect(winPercent(null)).toBeNull()
   })
 
-  it('keeps a bench check only when it says to swap', () => {
-    expect(showBenchCheck({ verdict: 'swap' })).toBe(true)
-    expect(showBenchCheck({ verdict: 'hold' })).toBe(false)
-    expect(showBenchCheck(null)).toBe(false)
-  })
-
-  it('keeps the roster-value detail only where Positional strength is not drawn', () => {
-    expect(showGradeDetail({ positions: [{}, {}] })).toBe(false)
-    expect(showGradeDetail({ positions: [{}] })).toBe(true)
-    expect(showGradeDetail({ positions: null })).toBe(true)
-  })
-
   it('sums a dynasty team’s picks', () => {
     expect(futurePicksSummary([
       { season: 2027, picks: [{ round: 1 }, { round: 1 }, { round: 2 }] },
@@ -154,12 +142,12 @@ describe('<MyTeam /> — the top', () => {
     expect(container.querySelector('.af-mt-head .af-mt-tile--proj')).toBeNull()
   })
 
-  it('has one platform button, on the team card, and the Sleeper check as one line', () => {
+  it('has one platform button, in the lineup plan, and the Sleeper check as one line', () => {
     const { container } = render(<MyTeam data={data()} />)
     // The roster-decisions panel at the foot keeps its own hand-off; above it there is exactly one.
     const toPlatform = [...container.querySelectorAll('a')].filter((a) => a.getAttribute('href') === LINEUP && !a.closest('.af-tw-panel'))
     expect(toPlatform).toHaveLength(1)
-    expect(toPlatform[0].closest('.af-mt-head')).not.toBeNull()
+    expect(toPlatform[0].closest('.af-mt-decision')).not.toBeNull()
     expect(container.querySelector('[data-testid=my-team-checked]')?.textContent).toContain('Checked just now with Sleeper')
     expect(container.textContent).not.toContain('Starter, bench, IR and taxi placement verified')
     expect(container.textContent).not.toContain('This checks lineup placement')
@@ -167,11 +155,11 @@ describe('<MyTeam /> — the top', () => {
 })
 
 describe('<MyTeam /> — what to do and the lineup', () => {
-  it('names the starter to check, without the "nothing found" boilerplate or "Why it matters"', () => {
+  it('names the starter to watch, without the "nothing found" boilerplate or "Why it matters"', () => {
     const { container } = render(<MyTeam data={data()} />)
     const decision = container.querySelector('.af-mt-decision')!
-    expect(decision.querySelector('h2')?.textContent).toBe('1 starter to check')
-    expect(decision.textContent).toContain('Garrett Wilson')
+    expect(decision.querySelector('h2')?.textContent).toBe('Best lineup this week')
+    expect(decision.querySelector('.af-plan-watch')?.textContent).toContain('Garrett Wilson')
     expect(decision.textContent).not.toMatch(/No empty, out, or bye slot|Why it matters|Confirm eligibility, locks, and AutoSubs/)
     expect(container.querySelectorAll('.af-mtg-ask')).toHaveLength(1)
   })
@@ -179,7 +167,8 @@ describe('<MyTeam /> — what to do and the lineup', () => {
   it('says what a bye means in one line, without sending you to confirm it on the platform', () => {
     const starters = { available: true, data: [{ slotLabel: 'QB', player: player({ onBye: true }), empty: false, unresolvedId: null }] }
     const text = render(<MyTeam data={data({ starters })} />).container.querySelector('.af-mt-decision')!.textContent!
-    expect(text).toContain('Bo Nix is on a bye — he scores zero unless you start someone else.')
+    expect(text).toContain('QB: Bo Nix is on bye')
+    expect(text).toContain('Find a pickup')
     expect(text).not.toMatch(/on your platform/)
   })
 
@@ -187,7 +176,7 @@ describe('<MyTeam /> — what to do and the lineup', () => {
     // 2026-11-23: the card printed "No empty, out, or bye slot was identified… confirm the lineup on your
     // platform" and then the embedded check's "No issues were identified… Confirm … on your platform".
     const starters = { available: true, data: [{ slotLabel: 'QB', player: player(), empty: false, unresolvedId: null }] }
-    const { container } = render(<MyTeam data={data({ starters })} />)
+    const { container } = render(<MyTeam data={data({ starters, lineupOptimizer: undefined, lineupReadAt: undefined })} />)
     const card = container.querySelector('.af-mt-decision')!.textContent ?? ''
     expect(card).toContain('No issues were identified')
     expect(card).not.toContain('No empty, out, or bye slot was identified')
@@ -196,24 +185,24 @@ describe('<MyTeam /> — what to do and the lineup', () => {
   it('says the best lineup in one line, with no repeated total and no method note', () => {
     const { container } = render(<MyTeam data={data()} />)
     const opt = container.querySelector('[data-testid=mt-optimizer]')!
-    expect(opt.querySelector('.af-mt-opt-clear')?.textContent).toBe('Your lineup is already the best one we can find.')
+    expect(opt.querySelector('.af-plan-note')?.textContent).toBe('Your lineup is already the best one we can find.')
     expect(opt.textContent).not.toMatch(/187\.6|Recommendation only|never sets your lineup/)
   })
 
-  it('shows no "fine as-is" bench check between starters; shows a swap', () => {
-    const hold = render(<MyTeam data={data()} />).container
-    expect(hold.querySelector('.af-mt-bench-check')).toBeNull()
+  it('says nothing about a starter who is fine as he is; tags one who should sit', () => {
+    const { container: hold, unmount } = render(<MyTeam data={data()} />)
+    expect(hold.querySelector('[data-testid=mt-plan-tag]')).toBeNull()
+    unmount()
     const starters = data().starters as { available: true; data: Array<Record<string, unknown>> }
-    starters.data[2] = { ...starters.data[2], benchCheck: { verdict: 'swap', benchName: 'Xavier Hutchinson', benchProjected: 15, starterName: "Ja'Kobi Lane", starterProjected: 5.6 } }
-    const swap = render(<MyTeam data={data({ starters })} />).container
-    const strip = swap.querySelector('.af-mt-bench-check')!
-    expect(strip.getAttribute('data-verdict')).toBe('swap')
-    expect(strip.textContent).not.toContain('confirm injury updates')
+    starters.data[2] = { ...starters.data[2], benchCheck: { verdict: 'swap', benchName: 'Xavier Hutchinson', benchId: 'b1', benchProjected: 15, starterName: "Ja'Kobi Lane", starterProjected: 5.6 } }
+    const swap = render(<MyTeam data={data({ starters, lineupOptimizer: undefined, bench: { available: true, data: [player({ sleeperId: 'b1', name: 'Xavier Hutchinson', position: 'WR', afProjectedPoints: 30 })] } })} />).container
+    expect(swap.querySelector('#lineup-player-jl [data-testid=mt-plan-tag]')?.textContent).toBe('Sit')
+    expect(swap.querySelector('#lineup-player-b1 [data-testid=mt-plan-tag]')?.textContent).toBe('Start at WR')
   })
 
   it('says where the lineup is changed once, briefly, above the starters', () => {
     const { container } = render(<MyTeam data={data()} />)
-    expect(container.querySelector('#af-mt-starters .af-mt-section-note')?.textContent).toBe('Lineup from Sleeper — change it there.')
+    expect(container.querySelector('#af-mt-starters .af-mt-section-note')?.textContent).toBe('Your lineup on Sleeper right now.')
     expect(container.textContent).not.toMatch(/AllFantasy only reads|confirm individual locks and AutoSubs/)
   })
 })
@@ -229,8 +218,9 @@ describe('<MyTeam /> — a dynasty team’s future draft picks', () => {
     expect([...rows[0].querySelectorAll('.af-mt-pick')].map((p) => p.textContent)).toEqual(['1st', '1stvia Taco Tuesday', '2nd'])
     expect(rows[0].querySelector('[data-via=true]')?.getAttribute('data-round')).toBe('1')
     expect(picks.querySelector('a')?.getAttribute('href')).toBe('/core/trades?league=l1')
-    // In the roster column, after the bench, not in the side card.
-    expect(picks.closest('.af-mt-main')).not.toBeNull()
+    // After the roster, not inside the Team report.
+    expect(container.querySelector('.af-mt-bench')!.compareDocumentPosition(picks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(picks.closest('.af-tw')).toBeNull()
     expect(container.querySelector('.af-mt-dynasty')?.textContent).not.toContain('2027')
   })
 
@@ -255,9 +245,8 @@ describe('Spanish', () => {
     // The kickoff's weekday in Spanish too, not "Sun".
     expect(container.querySelector('[data-chip=kickoff] b')?.textContent).not.toMatch(/(Sun|Mon|Tue|Wed|Thu|Fri|Sat)/)
     expect(container.querySelector('[data-chip=projected] span')?.textContent).toBe('Proyección · 9% de ganar')
-    expect(container.querySelector('.af-mt-decision h2')?.textContent).toBe('1 titular por revisar')
-    expect(container.querySelector('.af-mt-opt-clear')?.textContent).toBe('Tu alineación ya es la mejor que encontramos.')
-    expect(container.querySelector('#af-mt-starters .af-mt-section-note')?.textContent).toBe('Alineación de Sleeper: cámbiala allí.')
+    expect(container.querySelector('.af-plan-note')?.textContent).toBe('Tu alineación ya es la mejor que encontramos.')
+    expect(container.querySelector('#af-mt-starters .af-mt-section-note')?.textContent).toBe('Tu alineación en Sleeper ahora mismo.')
     const picks = container.querySelector('[data-testid=my-team-future-picks]')!
     expect(picks.querySelector('h2')?.textContent).toBe('Selecciones de draft futuras')
     expect(picks.querySelector('[data-testid=my-team-picks-count]')?.textContent).toBe('4 selecciones · 2 de primera ronda')
@@ -274,7 +263,7 @@ describe('Spanish', () => {
 })
 
 describe('<MyTeam /> — one screen, one answer (2026-11-23)', () => {
-  it('the headline and the "What to do" card read the same lineup check once a kickoff has passed', () => {
+  it('the headline and the lineup plan read the same lineup check once a kickoff has passed', () => {
     // The page was loaded 3h ago (the lock's asOf) and Garrett Wilson's game kicked off an hour ago.
     // The headline used to stay on the load-time pass ("2 starters are questionable") while the card,
     // re-checked on the live clock, said there was nothing to check.
@@ -304,7 +293,7 @@ describe('<MyTeam /> — one screen, one answer (2026-11-23)', () => {
     const fold = getByTestId('my-team-media') as HTMLDetailsElement
     expect(fold.tagName).toBe('DETAILS')
     expect(fold.open).toBe(false)
-    expect(fold.querySelector('summary')?.textContent).toBe('Clips and highlights')
+    expect(fold.querySelector('summary b')?.textContent).toBe('Clips and highlights')
     // Nothing inside until it is opened: no clip or highlight panel, so nothing fetched or shared with X.
     expect(fold.children).toHaveLength(1)
   })

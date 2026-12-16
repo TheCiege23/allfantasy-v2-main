@@ -1,27 +1,3 @@
-import { LEAGUE_SCOPED_SECTIONS } from './leagueDestinations'
-
-const destinations = [
-  ['overview', ['home', 'matchup', 'live', 'standings', 'war-room']],
-  ['team', ['my-team', 'defense-hub', 'devy-league', 'keepers']],
-  ['market', ['waivers', 'trades', 'players', 'season-outlook']],
-  ['league', ['league-settings', 'commissioner', 'schedule', 'draft-hq']],
-] as const
-
-/** Work from the shell's already gated links. Never invent a league capability. */
-export function leagueSections<T extends { key: string }>(sections: readonly { id: string; items: T[] }[]) {
-  const items = sections.filter(s => LEAGUE_SCOPED_SECTIONS.has(s.id)).flatMap(s => s.items)
-  const byKey = new Map(items.map(item => [item.key, item]))
-  return destinations.map(([id, keys]) => {
-    const links = keys.flatMap(key => {
-      const item = byKey.get(key)
-      byKey.delete(key)
-      return item ? [item] : []
-    })
-    if (id === 'league') links.push(...byKey.values())
-    return { id, links }
-  }).filter(group => group.links.length)
-}
-
 export type Review = { leagueId: string; name: string; kind: 'lineup' | 'offer' }
 export const reviewKey = (task: Review) => JSON.stringify([task.leagueId, task.kind])
 export const reviewHref = (task: Review) =>

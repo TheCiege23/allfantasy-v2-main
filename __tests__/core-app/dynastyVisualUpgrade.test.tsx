@@ -66,12 +66,10 @@ describe('Home standings and points', () => {
 })
 
 describe('My team says each problem once', () => {
-  it('Roster health does not repeat the lineup check, and the check does not repeat the card title', () => {
+  it('Team tools does not repeat the lineup plan, and the plan names each problem once', () => {
     const { container } = render(<MyTeam data={dynastyMyTeamFixture({ markers: true })} />)
-    const title = container.querySelector('#af-mt-decision-title')?.textContent ?? ''
-    expect(title).toMatch(/Logan Kowalski/)
-    const check = container.querySelector('.af-mt-check--embedded')
-    expect(check?.textContent ?? '').not.toMatch(/Logan Kowalski/)
+    const plan = container.querySelector('.af-mt-decision')?.textContent ?? ''
+    expect(plan.match(/Logan Kowalski/g)).toHaveLength(1)
     const workspace = container.querySelector('.af-tw')?.textContent ?? ''
     expect(workspace).not.toMatch(/Logan Kowalski: bye|K is empty/)
   })
@@ -81,9 +79,6 @@ describe('My team says each problem once', () => {
     expect(t).not.toMatch(/advice is paused/)
     expect(t).not.toMatch(/years left unknown/)
     expect(t).not.toMatch(/We need prices for most|Verify provider lineup|Injury labels alone/)
-  })
-  it('a side column holding only the folded detail does not squeeze the roster', () => {
-    expect(read('components/core-app/af-my-team.css')).toMatch(/\.af-mt-body:not\(:has\(> \.af-mt-aside > :not\(\.af-mt-more\)\)\)\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)\s*;/)
   })
   it('Roster decisions reads like the rest of the page', () => {
     expect(read('components/core-app/af-team-workspace.css')).toMatch(/\.af-tw-panel li strong\s*\{[^}]*font-size:\s*14px/)

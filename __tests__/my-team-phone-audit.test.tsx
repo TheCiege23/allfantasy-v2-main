@@ -67,10 +67,10 @@ function data(over: Partial<MyTeamData> & { emptySlot?: boolean; link?: boolean 
 }
 
 describe('the platform is named, not given as its id', () => {
-  it('reads "Fix in Sleeper" on an empty slot, and "Lineup from Sleeper" above the starters', () => {
+  it('reads "Fix in Sleeper" on an empty slot, and names Sleeper above the starters', () => {
     const { container } = render(<MyTeam data={data()} />)
     expect(container.querySelector('.af-mt-fix')?.textContent?.trim()).toBe('Fix in Sleeper')
-    expect(container.textContent).toContain('Lineup from Sleeper — change it there.')
+    expect(container.textContent).toContain('Your lineup on Sleeper right now.')
     expect(container.textContent).not.toMatch(/\bsleeper\b/)
   })
 })
@@ -84,9 +84,9 @@ describe('the empty-slot fix button', () => {
 })
 
 describe('the empty slot, without the countdown banner (2026-11-14)', () => {
-  it('🛑 "Fix in Sleeper" is a real link to the lineup screen, opened like every provider hand-off', () => {
+  it('🛑 the plan’s button is a real link to the lineup screen, opened like every provider hand-off', () => {
     const { container } = render(<MyTeam data={data()} />)
-    const fix = container.querySelector('a.af-mt-check-fix')!
+    const fix = container.querySelector('a.af-plan-go')!
     expect(fix.getAttribute('href')).toBe(LINEUP_URL)
     expect(fix.getAttribute('target')).toBe('_blank')
     expect(fix.getAttribute('rel')).toContain('noopener')
@@ -94,7 +94,7 @@ describe('the empty slot, without the countdown banner (2026-11-14)', () => {
 
   it('draws no link when no provider screen was resolved — never a link to nowhere', () => {
     const { container } = render(<MyTeam data={data({ link: false })} />)
-    expect(container.querySelector('a.af-mt-check-fix')).toBeNull()
+    expect(container.querySelector('a.af-plan-go')).toBeNull()
   })
 
   it('prints the next kickoff in the reader’s own clock after mount, not a UTC timestamp', () => {
