@@ -9,7 +9,7 @@ export function historyDigest(values: string[]) {
 type ProofRow = {
   season: number; ext: string; teams: number; standings: number
   standingHash: string; managerHash: string; trades?: number; players: number; scores: number; hp: string; hl: string; hs: string; ht: string; ha: string
-  weeks: { id: string; hp: string; hl: string; hs: string } | null
+  weeks: { issues?: string[]; eliminatedSlots?: number; id: string; hp: string; hl: string; hs: string } | null
   proof: { standingHash: string; managerHash: string; id: string; ht: string; ha: string; teams: number; unresolved: number } | null
 }
 

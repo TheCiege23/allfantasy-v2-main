@@ -1,5 +1,6 @@
 'use client'
 
+import { HistoryDetails, HistoryOverview } from './HistoryHealth'
 import { PlatformMark } from './PlatformMark'
 import { importCopy, importTabs, syncMessages } from '@/lib/i18n/importMessages'
 
@@ -56,6 +57,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
   const [platform, setPlatform] = useState('')
   const [sport, setSport] = useState('')
   const [page, setPage] = useState(0)
+  const [repairing, setRepairing] = useState(false)
   const [busy, setBusy] = useState('')
   const [feedback, setFeedback] = useState<{ name: string; result: Result } | null>(null)
   const [connection, setConnection] = useState<Connection>('checking')
@@ -99,6 +101,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
     const notify = (message: string) => setRepairNotice(row.name + ' · ' + message)
     setBusy(row.id)
     setFeedback(null)
+    setRepairing(true)
     notify(labels.repairingHistory)
     try {
       const response = await fetch(base + '/backfill/retry', { method: 'POST', signal })
@@ -111,13 +114,14 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
         if (result === 'pending') continue
         notify(result === 'complete' ? labels.historyDone :
           result === 'partial' ? labels.historyPartial : result === 'source_unavailable' ? labels.historyUnavailable : labels.historyError)
+        await refresh()
         return
       }
       if (!signal.aborted) notify(labels.historyPending)
     } catch {
       if (!signal.aborted) notify(labels.historyError)
     } finally {
-      if (!signal.aborted) setBusy('')
+      if (!signal.aborted) { setBusy(''); setRepairing(false) }
     }
   }
 
@@ -149,6 +153,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
 
   const rows = leagues ?? []
   const needsAttention = (r: Existing) => hasIssue(r, connection)
+    || r.historyHealth?.status === 'partial' || r.historyHealth?.status === 'failed' || r.historyHealth?.status === 'source_unavailable'
   const scopes: [Scope, string, number][] = [
     ['all', importCopy(es).allLeagues, rows.length],
     ['issues', importCopy(es).filterAttention, rows.filter(needsAttention).length],
@@ -200,6 +205,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
               {importCopy(es).unknownSync}{' '}
               <button type="button" className="af-im-fold-btn" onClick={() => void refresh()}>{importCopy(es).tryAgain}</button>
             </p>}
+            <HistoryOverview rows={rows} es={es} />
             <div className="af-mi-scopes" role="group" aria-label={importCopy(es).syncStatus}>
               {scopes.map(([value, label, count]) => (
                 <button type="button" key={value} aria-pressed={scope === value} onClick={() => { setPage(0); setScope(value) }}>
@@ -244,7 +250,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                   <ul>
                     {filtered.slice(start, start + pageSize).map(r => {
                       const expired = espnExpired && r.platform === 'espn'
-                      const status = busy === r.id ? 'syncing' : r.paused ? 'paused' : expired ? 'reconnect' : r.freshness?.state ?? 'never_synced'
+                      const status = !repairing && busy === r.id ? 'syncing' : r.paused ? 'paused' : expired ? 'reconnect' : r.freshness?.state ?? 'never_synced'
                       const last = r.freshness?.lastSyncedAt
                       const href = '/core?league=' + encodeURIComponent(r.id)
                       return (
@@ -274,6 +280,7 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                             )}
                             <Link href={href} aria-label={(importCopy(es).openPrefix) + r.name}><ChevronRight size={19} aria-hidden /></Link>
                           </div>
+                          {r.historyHealth && <HistoryDetails health={r.historyHealth} es={es} />}
                         </li>
                       )
                     })}

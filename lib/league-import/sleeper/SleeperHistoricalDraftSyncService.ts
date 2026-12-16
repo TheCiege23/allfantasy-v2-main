@@ -45,6 +45,7 @@ export interface SleeperHistoricalDraftSyncSummary {
   seasonsImported?: number
   seasonsReplaced?: number
   importedDraftCount?: number
+  unavailableSeasons?: number[]
   importedPickCount?: number
   error?: string
   /** Completion-gate counters (P0-D). */
@@ -219,8 +220,8 @@ async function collectSleeperDraftFacts(args: {
     /*
      * The pick's team: its roster, through that season's owner, to the team they hold today.
      * A roster this season's payload does not list gets a key of its own — never the bare slot
-     * number, which is someone else's team now. With no roster id, the owner the pick names; failing
-     * that `picked_by` as it always was (whoever clicked: never mapped to a team).
+     * number, which is someone else's team now. A commissioner may have
+     * submitted a historical pick on behalf of an unnamed owner.
      */
     const canonicalManagerId = (pick: any): string | undefined => {
       const rosterId = pick?.roster_id != null ? String(pick.roster_id) : ''
@@ -232,7 +233,7 @@ async function collectSleeperDraftFacts(args: {
       }
       const owner = typeof pick?.owner_id === 'string' && pick.owner_id.trim() ? pick.owner_id.trim() : ''
       if (owner) return currentSlotByOwner.get(owner) ?? formerSleeperManagerKey(owner)
-      return typeof pick?.picked_by === 'string' && pick.picked_by.trim() ? pick.picked_by.trim() : undefined
+      return isCurrentSeason && typeof pick?.picked_by === 'string' && pick.picked_by.trim() ? pick.picked_by.trim() : undefined
     }
     const ownerByRosterId = sleeperOwnerByRosterId(seasonRosters)
     /*
@@ -258,7 +259,8 @@ async function collectSleeperDraftFacts(args: {
       async (sourceDraftId) => {
         const picks = await withSleeperHistoricalRequestLimit(() => getDraftPicks(sourceDraftId, { strict: true }))
         const sourceDraft = drafts.find((draft) => draft?.draft_id === sourceDraftId)
-        if (!Array.isArray(picks) || (sourceDraft?.status === 'complete' && picks.length === 0)) {
+        if (!Array.isArray(picks)) throw new Error('Invalid Sleeper draft selections')
+        if (sourceDraft?.status === 'complete' && picks.length === 0) {
           return null
         }
         const tradedPicks = Array.isArray(picks) && picks.length > 0
@@ -443,7 +445,7 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
     })
 
     const warning = collected.missingDrafts.length
-      ? { error: 'Sleeper selections unavailable for ' + collected.missingDrafts.join(', ') } : {}
+      ? { unavailableSeasons: collected.missingDrafts, error: 'Sleeper selections unavailable for ' + collected.missingDrafts.join(', ') } : {}
     if (args.verify) {
       const counts = new Map<number, number>()
       for (const row of collected.rows) counts.set(row.season, (counts.get(row.season) ?? 0) + 1)

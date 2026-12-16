@@ -129,3 +129,32 @@ describe('automatic history checks', () => {
     expect(readBackfillOutcome({ historyStatus, backfill: { success: false } }).status).toBe(historyStatus)
   })
 })
+
+it('counts only consecutive post-cut placeholders in Guilly leagues', () => {
+  const first = { week: 1, matchups: [team(1, 12), team(2, 3)] }
+  const last = { week: 2, matchups: [team(1, 7), { ...team(2, 0), players: ['0'], starters: ['0'] }] }
+  const source = { ...league, name: 'BB Guilly League!' }
+  const archive = buildWeeklyArchive(source, [first, last])
+  expect(archive.eliminatedSlots).toBe(1)
+  expect(archive.snapshots).toHaveLength(3)
+  expect(archive.issues).toEqual([])
+  const temporary = buildWeeklyArchive(source, [first, last, { ...first, week: 3 }])
+  expect(temporary.eliminatedSlots).toBe(0)
+  expect(temporary.issues).toHaveLength(1)
+})
+
+it('corroborates reassigned draft slots from actual player overlap and settled claims', () => {
+  const claim = { type: 'waiver', creator: 'u', status: 'complete', transaction_id: 'x', roster_ids: [8] } as SleeperTransaction
+  const opening = [{ roster_id: 8, players: ['1', '2', '3', '4'] }]
+  const draft = [{ order: { u: 5 }, picks: ['1', '2', '3'].map(player_id =>
+    ({ roster_id: 2, picked_by: 'u', draft_slot: 5, player_id })) }]
+  const infer = (moves: SleeperTransaction[], owners = new Map<string, string>()) =>
+    corroboratedOwners(owners, moves, draft, opening).get('8')
+  expect(infer([claim])).toBe('u')
+  expect(infer([])).toBeUndefined()
+  expect(infer([claim], new Map([['2', 'u']]))).toBeUndefined()
+  expect(infer([claim, { ...claim, creator: 'other' }])).toBeUndefined()
+  expect(infer([claim, { ...claim, roster_ids: [7] }])).toBeUndefined()
+  expect(infer([{ ...claim, status: 'failed' }])).toBeUndefined()
+  expect(corroboratedOwners(new Map(), [claim], draft, []).size).toBe(0)
+})
