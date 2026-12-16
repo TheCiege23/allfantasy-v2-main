@@ -14,6 +14,17 @@ const state = vi.hoisted(() => ({
   failAfterEvent: false,
 }))
 vi.mock('@/lib/player-identity/findSportsPlayerByLeagueId', () => ({ findSportsPlayerByLeagueId: async () => null }))
+// Deliberately bypass the outer lock to test the database race. Keep post-commit work off the network.
+vi.mock('@/lib/draft/draftLock', () => ({ withAuctionLock: async (_id: string, run: () => Promise<unknown>) => ({ acquired: true, value: await run() }) }))
+vi.mock('@/lib/tournament/seasonDraftRuntime', () => ({ loadSeasonDraftContext: async () => null, validateSeasonDraftPlayer: async () => null }))
+vi.mock('@/lib/tournament/seasonDraftRefresh', () => ({ prepareSeasonDraftPool: async () => null }))
+vi.mock('@/lib/tournament/seasonDraftMutationGate', () => ({ isSeasonTournamentDraft: async () => false }))
+vi.mock('@/lib/live-draft-engine/offlineDraft', () => ({ isOfflineDraft: async () => false }))
+vi.mock('@/server/services/leagueLifecycleService', () => ({
+  applyDraftingLifecycleOnDraftResetInTransaction: async () => ({ applied: false }),
+  applyPostDraftLifecycleInTransaction: vi.fn(),
+}))
+vi.mock('@/lib/live-draft-engine/postDraftFinalizeArtifacts', () => ({ runPostDraftFinalizationArtifacts: vi.fn() }))
 vi.mock('@/lib/prisma', async () => {
   if (!state.enabled) return { prisma: {} }
   const target = new URL(process.env.DATABASE_URL ?? 'http://invalid')
@@ -82,6 +93,8 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
   })
   afterEach(async () => {
     state.failAfterEvent = false
+    await prisma.leagueAuditLog.deleteMany({ where: { leagueId } })
+    await prisma.draftSession.deleteMany({ where: { leagueId } })
     await prisma.salaryCapLeagueConfig.deleteMany({ where: { leagueId } })
     await prisma.roster.deleteMany({ where: { leagueId } })
     await prisma.league.deleteMany({ where: { id: leagueId } })
@@ -90,6 +103,109 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
     await prisma.appUser.deleteMany({ where: { id: { in: [commissioner, owner, other] } } })
     await prisma.tenant.deleteMany({ where: { id: tenantId } })
     await prisma.$disconnect()
+  })
+
+  describe('startup auction sales', () => {
+    const lot = (playerId: string | null = 'auction-player', currentBid = 25) => ({
+      nominationOrderIndex: 0, currentBidderRosterId: rosterId, currentBid,
+      currentNomination: { playerName: 'Auction Player', playerId, position: 'WR', team: null },
+    })
+    const open = (playerId: string | null = 'auction-player', amount = 25, rounds = 3) =>
+      prisma.draftSession.create({ data: {
+        leagueId, draftType: 'auction', status: 'in_progress', rounds, teamCount: 1,
+        slotOrder: [{ slot: 1, rosterId, displayName: 'Team' }], auctionState: lot(playerId, amount),
+        auctionBudgets: { [rosterId]: 50 }, timerEndAt: new Date(0), timerSeconds: 30,
+      } })
+    const capture = async () => ({
+      cap: await snapshot(),
+      room: await prisma.draftSession.findFirst({ where: { leagueId }, include: { picks: true } }),
+      archive: await prisma.leagueAuditLog.count({ where: { leagueId } }),
+    })
+    const close = async () => (await import('@/lib/live-draft-engine/auction/AuctionEngine')).resolveAuctionWin(leagueId, { force: true })
+
+    it('rolls back the pick, bid, archive, budget, contract, roster and ledgers on a late failure, then closes exactly once', async () => {
+      await open()
+      const before = await capture()
+      state.failAfterEvent = true
+      await expect(close()).rejects.toThrow('Injected failure')
+      expect(await capture()).toEqual(before)
+      state.failAfterEvent = false
+      const results = await Promise.all([close(), close()])
+      expect(results.filter(r => r.success)).toHaveLength(1)
+      const after = await capture()
+      const { room, cap: [contracts, ledgers, events, roster] } = after
+      expect(room?.picks).toHaveLength(1)
+      expect(room?.auctionBudgets).toEqual({ [rosterId]: 25 })
+      expect(room?.nextOverallPick).toBe(2)
+      const pick = room!.picks[0]
+      expect(contracts).toHaveLength(2)
+      const signed = contracts.find(c => c.playerId === 'auction-player')!
+      expect(signed).toMatchObject({ salary: 25, yearSigned: season, yearsTotal: 3, rosterId, source: 'startup_auction',
+        metadata: { draftPickId: pick.id, draftSessionId: room!.id } })
+      expect(pick.pickMetadata).toMatchObject({ archive: expect.any(Object), salaryCap: { contractId: signed.id } })
+      expect(ledgers.map(l => l.capSpace)).toEqual([58, 75, 75])
+      expect(roster?.playerData).toMatchObject({ draftPicks: [{ draftPickId: pick.id, playerId: signed.playerId }] })
+      expect(events).toHaveLength(1)
+      expect(events[0].metadata).toMatchObject({ draftPickId: pick.id, contractId: signed.id })
+      expect((await close()).success).toBe(false)
+      expect(await capture()).toEqual(after)
+    })
+
+    it.each(['missing ID', 'existing contract', 'holdback', 'future cap', 'wrong roster'])('preserves the open auction on %s', async kind => {
+      if (kind === 'future cap') await sign('future', 76, 1, season + 1)
+      if (kind === 'wrong roster') await prisma.roster.delete({ where: { id: rosterId } })
+      await open(kind === 'missing ID' ? null : kind === 'existing contract' ? 'a' : 'auction-player', kind === 'holdback' ? 34 : 25)
+      const before = await capture()
+      const result = await close()
+      expect(result.success).toBe(false)
+      expect(result.error).toMatch(/player ID|already has a contract|holdback|2032|winning roster/)
+      expect(await capture()).toEqual(before)
+    })
+
+    it('undo refunds the bid and removes only its own signing and draft snapshot', async () => {
+      await open()
+      expect((await close()).success).toBe(true)
+      const { undoLastPick } = await import('@/lib/live-draft-engine/DraftSessionService')
+      expect(await undoLastPick(leagueId)).toBe(true)
+      const { room, cap: [contracts, ledgers, events, roster] } = await capture()
+      expect(room?.picks).toHaveLength(0)
+      expect(room?.auctionBudgets).toEqual({ [rosterId]: 50 })
+      expect(contracts.map(c => c.id)).toEqual([original])
+      expect(ledgers.map(l => l.capSpace)).toEqual([83, 100, 100])
+      expect(events.map(e => e.eventType).sort()).toEqual(['auction_sale_reversed', 'contract_signed'])
+      expect(roster?.playerData).toMatchObject({ players: ['a'], draftPicks: [] })
+      expect(await undoLastPick(leagueId)).toBe(false)
+    })
+
+    it('refuses undo after a transfer and resets both unchanged sales together', async () => {
+      const session = await open()
+      expect((await close()).success).toBe(true)
+      await prisma.draftSession.update({ where: { id: session.id }, data: { auctionState: lot('second', 5) } })
+      expect((await close()).success).toBe(true)
+      const { undoLastPick, resetDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
+      const contract = await prisma.playerContract.findFirstOrThrow({ where: { configId, playerId: 'second' } })
+      await prisma.playerContract.update({ where: { id: contract.id }, data: { rosterId: rival } })
+      const before = await capture()
+      await expect(undoLastPick(leagueId)).rejects.toThrow('contract changed')
+      await expect(resetDraftSession(leagueId)).rejects.toThrow('contract changed')
+      expect(await capture()).toEqual(before)
+      await prisma.playerContract.update({ where: { id: contract.id }, data: { rosterId } })
+      expect(await resetDraftSession(leagueId)).toBe(true)
+      const { room, cap: [contracts, ledgers] } = await capture()
+      expect(room).toMatchObject({ status: 'pre_draft', picks: [] })
+      expect(contracts.map(c => c.id)).toEqual([original])
+      expect(ledgers.map(l => l.capSpace)).toEqual([83, 100, 100])
+    })
+
+    it('commits the final award once before finalization and cannot sell it again', async () => {
+      await open('final', 25, 1)
+      expect((await close()).success).toBe(true)
+      const after = await capture()
+      expect(after.room?.status).toBe('completed')
+      expect(after.cap[0]).toHaveLength(2)
+      expect((await close()).success).toBe(false)
+      expect(await capture()).toEqual(after)
+    })
   })
 
   it.each(['same', 'different'])('allows only one parallel extension on %s contracts for one team', async kind => {

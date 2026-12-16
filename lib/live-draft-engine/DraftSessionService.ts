@@ -1290,16 +1290,20 @@ export async function undoLastPick(
      */
     const { removeDraftCollegeRight } = await import('@/lib/devy/nbaDraftRights')
     await removeDraftCollegeRight(tx, leagueId, last)
-    // A snake salary-cap pick signed a rookie contract; taking the pick back takes the contract back.
-    const { removeRookieDraftContract } = await import('@/lib/salary-cap/RookieContractService')
-    await removeRookieDraftContract(tx, leagueId, last)
+    if (session.draftType === 'auction') {
+      const { reverseStartupAuctionPicks } = await import('@/lib/salary-cap/AuctionStartupService')
+      await reverseStartupAuctionPicks(tx, leagueId, [last], 'undo_pick')
+    } else {
+      const { removeRookieDraftContract } = await import('@/lib/salary-cap/RookieContractService')
+      await removeRookieDraftContract(tx, leagueId, last)
+    }
     const refund = session.draftType === 'auction' && last.rosterId && typeof last.amount === 'number' && last.amount > 0 ? last.amount : 0
     const refundedBudgets = refund ? refundAuctionBudget(session.auctionBudgets, last.rosterId!, refund) : null
     await tx.draftPick.delete({ where: { id: last.id } })
     let updatedSession: Parameters<typeof recordArchiveEvent>[1] = session
     if (freshTimerEndAt !== null) {
       updatedSession = await tx.draftSession.update({
-        where: { id: session.id },
+        where: { id: session.id, ...(session.draftType === 'auction' && { version: session.version }) },
         data: {
           version: { increment: 1 },
           updatedAt: new Date(),
@@ -1311,7 +1315,7 @@ export async function undoLastPick(
       })
     } else {
       updatedSession = await tx.draftSession.update({
-        where: { id: session.id },
+        where: { id: session.id, ...(session.draftType === 'auction' && { version: session.version }) },
         data: { version: { increment: 1 }, updatedAt: new Date(), ...(refundedBudgets ? { auctionBudgets: refundedBudgets } : {}) },
       })
     }
@@ -1340,7 +1344,7 @@ export async function undoLastPick(
         },
       })
     }
-  })
+  }, session.draftType === 'auction' ? { isolationLevel: 'Serializable', timeout: 30_000 } : undefined)
   return true
 }
 
@@ -1654,11 +1658,16 @@ export async function resetDraftSession(
     // Remove only rights this draft created; a changed or transferred right aborts the reset.
     const { removeDraftCollegeRight } = await import('@/lib/devy/nbaDraftRights')
     for (const pick of archivedPicks) await removeDraftCollegeRight(tx, leagueId, pick)
-    const { removeRookieDraftContract } = await import('@/lib/salary-cap/RookieContractService')
-    for (const pick of archivedPicks) await removeRookieDraftContract(tx, leagueId, pick)
+    if (session.draftType === 'auction') {
+      const { reverseStartupAuctionPicks } = await import('@/lib/salary-cap/AuctionStartupService')
+      await reverseStartupAuctionPicks(tx, leagueId, archivedPicks, 'reset_draft')
+    } else {
+      const { removeRookieDraftContract } = await import('@/lib/salary-cap/RookieContractService')
+      for (const pick of archivedPicks) await removeRookieDraftContract(tx, leagueId, pick)
+    }
     await tx.draftPick.deleteMany({ where: { sessionId: session.id } })
     await tx.draftSession.update({
-      where: { id: session.id },
+      where: { id: session.id, ...(session.draftType === 'auction' && { version: session.version }) },
       data: {
         status: 'pre_draft',
         nextOverallPick: 1,
@@ -1676,7 +1685,7 @@ export async function resetDraftSession(
       },
     })
     return applyDraftingLifecycleOnDraftResetInTransaction(tx as Prisma.TransactionClient, leagueId)
-  })
+  }, session.draftType === 'auction' ? { isolationLevel: 'Serializable', timeout: 30_000 } : undefined)
 
   if (outcome.applied && outcome.commissionerUserId && outcome.from != null && outcome.to != null) {
     void logAction({
