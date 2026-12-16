@@ -32,6 +32,7 @@ import { GOOGLE_FONTS_FILE_ORIGIN, GOOGLE_FONTS_LOADER_SCRIPT } from '@/lib/font
 import { preconnect } from 'react-dom';
 import './globals.css';
 import './field-brand.css';
+import './league-field.css';
 
 export const viewport = {
   width: 'device-width',

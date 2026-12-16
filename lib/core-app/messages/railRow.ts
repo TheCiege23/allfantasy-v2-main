@@ -76,6 +76,9 @@ export const railRowMessages = defineMessages({
     /* The pill beside a league whose scores are moving right now. */
     live: 'LIVE',
     /* Flags on a league that needs you (urgencyBadges.ts). */
+    playoffInside: 'In playoff position',
+    playoffOutside: 'Outside playoff spots',
+    playoffLine: (n: number) => 'Top ' + n,
     fixLineup: 'Fix lineup',
     tradeOffer: 'Trade offer',
     /* The same facts /leagues shows a dot for (leagueDot.ts): a draft under way, a starter in doubt. */
@@ -189,6 +192,9 @@ export const railRowMessages = defineMessages({
     lastResult: 'Último resultado',
     vs: 'VS',
     live: 'EN VIVO',
+    playoffInside: 'En puestos de playoffs',
+    playoffOutside: 'Fuera de puestos de playoffs',
+    playoffLine: (n: number) => 'Primeros ' + n,
     fixLineup: 'Corregir la alineación',
     tradeOffer: 'Oferta de intercambio',
     drafting: 'En el draft',
