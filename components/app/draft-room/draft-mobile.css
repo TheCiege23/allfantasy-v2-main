@@ -13,4 +13,21 @@
   .draft-touch-room [data-testid=draft-mobile-players-sheet]{border-radius:14px;box-shadow:none}
   .draft-touch-room :is(button,a,input,select,textarea,summary):focus-visible{outline:2px solid #67e8f9;outline-offset:2px}
   [data-testid=draft-topbar-menu] :is(button,a){min-height:44px;touch-action:manipulation}
+
+  /* Put identity on a full line, with the unscheduled start control beside the tools. */
+  .draft-touch-room [data-room-compact] { grid-template-columns:minmax(0,1fr) auto; row-gap:2px }
+  [data-room-compact] .draft-room-identity { grid-column:1/-1 }
+  [data-room-compact] [data-testid=draft-topbar-center-slot] { grid-column:1; grid-row:2; justify-content:flex-start }
+  [data-room-compact] .draft-room-actions { grid-column:2; grid-row:2 }
+  [data-room-compact] [data-testid=draft-topbar-start-draft] { padding-inline:8px; font-size:12px }
+  [data-room-compact] [data-testid=draft-topbar-start-draft] svg { display:none }
+  [data-room-compact] [data-testid=draft-topbar-brand-plate] { display:none }
+  [data-testid=draft-mobile-layout] [data-testid=draft-board-team-header] { align-items:stretch }
+  @media (max-height: 740px) {
+    [data-testid=draft-mobile-board-scroll] { padding-block:2px }
+    [data-testid=draft-mobile-layout] [data-compact-empty] { height:44px }
+    [data-compact-empty] [data-testid^=draft-board-cell-your-pick-] { text-align:left; margin-top:14px }
+    [data-compact-empty] > div:last-child:has(> svg:only-child) { display:none }
+    [data-testid=draft-mobile-layout] [data-testid=draft-board] .snap-x { padding-block:2px }
+  }
 }

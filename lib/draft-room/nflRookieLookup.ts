@@ -149,6 +149,27 @@ function normPos(pos: string | null | undefined): string {
   return String(pos ?? '').trim().toUpperCase()
 }
 
+
+// The compact snapshot and player ingestion run independently. Use only fresh
+// Sleeper IDs here: a shared name must never grant a veteran rookie eligibility.
+async function storedNflExperience(): Promise<NflRookieLookup> {
+  try {
+    const rows = await prisma.sportsPlayer.findMany({
+      where: { sport: 'NFL', source: 'sleeper', expiresAt: { gt: new Date() },
+        sleeperId: { not: null }, yearsExp: { gte: 0 } },
+      select: { sleeperId: true, yearsExp: true },
+    })
+    const bySleeperId = new Map<string, RookieMetadataRow>()
+    for (const { sleeperId, yearsExp } of rows) {
+      if (!sleeperId || yearsExp == null || !Number.isInteger(yearsExp) || yearsExp < 0) continue
+      const prior = bySleeperId.get(sleeperId)
+      if ((prior?.yearsExp ?? -1) < yearsExp) bySleeperId.set(sleeperId, { sleeperId, yearsExp })
+    }
+    return { bySleeperId, byName: new Map(), byNamePos: new Map(), hasData: bySleeperId.size > 0 }
+  } catch {
+    return EMPTY_LOOKUP
+  }
+}
 /**
  * Build a lookup table from Sleeper's NFL player cache. Returns a snapshot —
  * callers should not mutate it. Cheap when the Sleeper cache is warm
@@ -162,7 +183,7 @@ function normPos(pos: string | null | undefined): string {
 export async function loadNflRookieLookup(options: { allowLive?: boolean } = {}): Promise<NflRookieLookupResult> {
   if (options.allowLive === false || dbFirstMode.useDbCacheOnly || dbFirstMode.disableLiveApiOnPageLoad) {
     const cached = await loadYearsExpFromDb()
-    return { lookup: cached ?? EMPTY_LOOKUP, fetchSource: 'sportsdatacache_compact' }
+    return { lookup: cached?.hasData ? cached : await storedNflExperience(), fetchSource: 'sportsdatacache_compact' }
   }
   let players: Record<string, SleeperPlayer> = {}
   let sleeperSucceeded = false

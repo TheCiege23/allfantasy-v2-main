@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   flags: { useDbCacheOnly: false, disableLiveApiOnPageLoad: false },
   cached: vi.fn(),
+  stored: vi.fn(),
   save: vi.fn(),
   players: vi.fn(),
   state: vi.fn(),
 }))
 vi.mock('@/lib/db-first-mode', () => ({ dbFirstMode: h.flags }))
-vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findUnique: h.cached, upsert: h.save } } }))
+vi.mock('@/lib/prisma', () => ({ prisma: { sportsPlayer: { findMany: h.stored }, sportsDataCache: { findUnique: h.cached, upsert: h.save } } }))
 vi.mock('@/lib/sleeper-client', () => ({ getAllPlayers: h.players, getNflState: h.state }))
 
 import { loadNflRookieLookup } from '@/lib/draft-room/nflRookieLookup'
@@ -46,6 +47,23 @@ describe('NFL rookie lookup respects DB-first draft loading', () => {
     expect(result.lookup.bySleeperId.get('123')?.yearsExp).toBe(0)
     expect(h.players).not.toHaveBeenCalled()
     expect(h.state).not.toHaveBeenCalled()
+  })
+
+  it('uses fresh stored Sleeper IDs when the compact map expires, never a name guess', async () => {
+    h.cached.mockResolvedValueOnce({ expiresAt: new Date(0) })
+    h.stored.mockResolvedValueOnce([
+      { sleeperId: '11', yearsExp: 0 }, { sleeperId: '12', yearsExp: 4 },
+      { sleeperId: '13', yearsExp: null }, { sleeperId: '12', yearsExp: 0 },
+    ])
+    const { lookup } = await loadNflRookieLookup({ allowLive: false })
+    expect(h.stored).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ sport: 'NFL', source: 'sleeper', expiresAt: { gt: expect.any(Date) } }),
+    }))
+    expect(lookup.bySleeperId.get('11')?.yearsExp).toBe(0)
+    expect(lookup.bySleeperId.get('12')?.yearsExp).toBe(4)
+    expect(lookup.bySleeperId.has('13')).toBe(false)
+    expect(lookup.byName.size).toBe(0)
+    expect(h.players).not.toHaveBeenCalled()
   })
 
   it('returns unknown without calling a provider when the interactive pool has no stored metadata', async () => {
