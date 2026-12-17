@@ -90,16 +90,20 @@ describe('War Room — your moves first, the rest folded', () => {
     expect(at('af-sc-vs')).toBeGreaterThan(-1)
     expect(at('PLAN-SLOT')).toBeGreaterThan(at('af-sc-vs'))
     expect(at('TRADES-SLOT')).toBeGreaterThan(at('PLAN-SLOT'))
+    const trades = at('af-sc-trade-research')
+    expect(trades).toBeGreaterThan(at('PLAN-SLOT'))
+    expect(at('TRADES-SLOT')).toBeGreaterThan(trades)
     const fold = at('data-testid="war-room-more"')
+    const foldEnd = html.indexOf('</details>', fold)
     expect(fold).toBeGreaterThan(at('TRADES-SLOT'))
     // The fold is closed by default and holds every information section, the table included.
     const tag = html.match(/<details[^>]*data-testid="war-room-more"[^>]*>/)![0]
     expect(tag).not.toMatch(/\sopen(=|\s|>)/)
     for (const s of ['af-sc-room', 'ROAD-SLOT', 'RACE-SLOT', 'READY-SLOT', 'CHEST-SLOT', 'BRIEF-SLOT']) {
       expect(at(s), s).toBeGreaterThan(fold)
-      expect(at(s), s).toBeLessThan(at('</details>'))
+      expect(at(s), s).toBeLessThan(foldEnd)
     }
-    expect(at('Every manager in this league')).toBeGreaterThan(at('</details>'))
+    expect(at('Every manager in this league')).toBeGreaterThan(foldEnd)
     expect(at('af-sc-list')).toBeGreaterThan(at('Every manager in this league'))
   })
 
