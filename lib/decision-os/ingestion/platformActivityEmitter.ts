@@ -96,7 +96,8 @@ const MFL_TYPE_MAP: Readonly<Record<string, ImportedActivityType>> = {
   free_agent: 'roster_move',
 }
 
-const NORMALIZED_TYPE_MAP: Readonly<Record<NormalizedTransaction['type'], ImportedActivityType>> = {
+const NORMALIZED_TYPE_MAP: Readonly<Record<NormalizedTransaction['type'], ImportedActivityType | null>> = {
+  commissioner: null, // Administrative changes do not count toward manager activity.
   trade: 'trade',
   waiver: 'waiver',
   free_agent: 'roster_move',

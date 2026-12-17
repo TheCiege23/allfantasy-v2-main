@@ -10,8 +10,3 @@ export function hasPirateSurface(league: { name?: string | null; platform?: stri
   const labeledPirateRedraft = readConfirmedLeagueConcept(league.settings) === 'redraft' && /\bpirate\s+league\b/i.test(league.name ?? '')
   return isConnectedPirate(league) || labeledPirateRedraft
 }
-
-/** A connected Pirate league has no live deck, so its home offers the sample one. A hosted league has the Pirate Deck tab. */
-export function offersPirateDeckPreview(league: Parameters<typeof hasPirateSurface>[0]): boolean {
-  return !isNativePlatform(league.platform) && hasPirateSurface(league)
-}

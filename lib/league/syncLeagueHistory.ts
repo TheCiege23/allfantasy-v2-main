@@ -155,12 +155,16 @@ export async function syncLeagueHistory(
       const u = ownerId ? userByOwner.get(ownerId) : undefined;
       championName = u?.display_name ?? null;
       championAvatar = u?.avatar ?? null;
-      const ext = String(winnerRosterId);
-      const team = await prisma.leagueTeam.findFirst({
-        where: { leagueId, externalId: ext },
-        select: { id: true },
-      });
-      championTeamId = team?.id ?? null;
+      // Sleeper reuses roster numbers. A former champion keeps their name and
+      // portrait, but their replacement must never inherit the championship.
+      if (ownerId) {
+        const matches = await prisma.leagueTeam.findMany({
+          where: { leagueId, platformUserId: ownerId },
+          select: { id: true },
+          take: 2,
+        });
+        championTeamId = matches.length === 1 ? matches[0]!.id : null;
+      }
     }
 
     if (loserRosterId != null) {

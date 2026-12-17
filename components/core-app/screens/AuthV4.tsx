@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { readableApiError } from '@/lib/http/readableApiError'
+import { signupSeatReturnPath } from '@/lib/league-join/joinLanding'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { SignupStartBeacon } from '@/components/auth/SignupStartBeacon'
 import { signIn } from 'next-auth/react'
@@ -899,7 +900,7 @@ const signupHeadingMessages = defineMessages({
 
 export function signupVariant(from: string | null | undefined, callbackUrl: string, language: 'en' | 'es' = 'en'): SignupVariant {
   const copy = messagesFor(signupHeadingMessages, language)
-  if (callbackUrl.startsWith('/join/') || callbackUrl.startsWith('/invite/accept')) {
+  if (callbackUrl.startsWith('/join/') || callbackUrl.startsWith('/invite/accept') || signupSeatReturnPath(callbackUrl)) {
     return { key: 'join', title: copy.joinTitle, sub: copy.joinSubtitle, strip: null }
   }
   if (from === 'alerts') {
@@ -1017,11 +1018,14 @@ function useInviteLeagueName(callbackUrl: string): string | null {
     const [path, query] = callbackUrl.split('?')
     const code = new URLSearchParams(query).get('code')
     const tokens = /^\/join\/([^/]+)\/?$/.exec(path)
-    const endpoint = path === '/invite/accept' && code
-      ? '/api/invite/preview?' + new URLSearchParams({ code, recordView: 'false' })
-      : tokens
-        ? '/api/league/invite?' + new URLSearchParams({ token: tokens[1] })
-        : null
+    const seatInvite = signupSeatReturnPath(callbackUrl)
+    const endpoint = seatInvite && code
+      ? '/api/leagues/join/preview?' + new URLSearchParams({ code })
+      : path === '/invite/accept' && code
+        ? '/api/invite/preview?' + new URLSearchParams({ code, recordView: 'false' })
+        : tokens
+          ? '/api/league/invite?' + new URLSearchParams({ token: tokens[1] })
+          : null
     if (!endpoint) return
     const request = new AbortController()
 
@@ -1029,11 +1033,13 @@ function useInviteLeagueName(callbackUrl: string): string | null {
       .then(async (response) => {
         if (!response.ok) return
         const data = await response.json()
-        const name = tokens
-          ? data?.leagueName
-          : data?.preview?.status === 'valid' && data.preview.inviteType === 'league'
-            ? data.preview.targetName
-            : null
+        const name = seatInvite
+          ? data?.leagueId && !data.error ? data.name : null
+          : tokens
+            ? data?.leagueName
+            : data?.preview?.status === 'valid' && data.preview.inviteType === 'league'
+              ? data.preview.targetName
+              : null
         if (!request.signal.aborted && typeof name === 'string' && name.trim()) {
           setPreview({ callbackUrl, name })
         }
@@ -1239,6 +1245,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
           // register() rejects outright without ageConfirmed.
           ageConfirmed: agree,
           disclaimerAgreed: agree,
+          ...(method === 'email' && signupSeatReturnPath(callbackUrl) ? { seatInvite: signupSeatReturnPath(callbackUrl) } : {}),
           termsAgreed: agree,
           verificationMethod: method === 'phone' ? 'PHONE' : 'EMAIL',
           ...(method === 'phone'

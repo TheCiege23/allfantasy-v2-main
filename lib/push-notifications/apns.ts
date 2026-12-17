@@ -140,6 +140,8 @@ export async function sendApns(deviceTokens: string[], payload: ApnsPayload): Pr
   }
 
   const body = apnsBody(payload)
+  const now = Date.now()
+  const ttl = pushRetentionSeconds(payload.type, payload.expiresAt, now)
   const session = http2.connect(cfg.host)
   session.on("error", () => undefined)
   try {
@@ -154,7 +156,7 @@ export async function sendApns(deviceTokens: string[], payload: ApnsPayload): Pr
               "apns-topic": cfg.topic,
               "apns-push-type": "alert",
               "apns-priority": "10",
-                "apns-expiration": String(pushRetentionSeconds(payload.type) === 0 ? 0 : Math.floor(Date.now() / 1000) + pushRetentionSeconds(payload.type)),
+              "apns-expiration": String(ttl === 0 ? 0 : Math.floor(now / 1000) + ttl),
               "content-type": "application/json",
             }
             // Same-tag notifications replace each other, as on the web. Apple caps the id at 64 bytes.

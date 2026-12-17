@@ -13,9 +13,10 @@ import { describe, expect, it } from 'vitest'
 const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8')
 
 describe('the verification links land on the importer', () => {
-  it('the sign-up email returns to /import', () => {
+  it('the sign-up email returns to /import by default and preserves validated team invitations', () => {
     const src = read('app/api/auth/register/route.ts')
-    expect(src).toContain('&returnTo=${encodeURIComponent("/import")}`')
+    expect(src).toContain('const returnTo = signupSeatReturnPath(body.seatInvite) ?? "/import"')
+    expect(src).toContain('&returnTo=${encodeURIComponent(returnTo)}`')
     expect(src).not.toMatch(/returnTo=\$\{encodeURIComponent\("\/onboarding"\)\}/)
   })
 

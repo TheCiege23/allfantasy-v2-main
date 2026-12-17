@@ -25,6 +25,7 @@ const appUserFindUnique = vi.fn()
 const leagueFindUnique = vi.fn()
 const platformNotificationCreate = vi.fn()
 const pirateClaimFind = vi.fn()
+const pirateProtectionFind = vi.fn()
 const leagueChatMessageCreate = vi.fn()
 
 const sendNotificationEmail = vi.fn()
@@ -41,6 +42,7 @@ vi.mock('@/lib/prisma', () => ({
     league: { findUnique: (...a: unknown[]) => leagueFindUnique(...a) },
     platformNotification: { create: (...a: unknown[]) => platformNotificationCreate(...a) },
     pirateClaim: { findUnique: (...a: unknown[]) => pirateClaimFind(...a) },
+    pirateProtectionSet: { findUnique: (...a: unknown[]) => pirateProtectionFind(...a) },
     leagueChatMessage: { create: (...a: unknown[]) => leagueChatMessageCreate(...a) },
   },
 }))
@@ -106,6 +108,61 @@ beforeEach(() => {
 })
 
 describe('notification outbox relay', () => {
+  it.each([
+    [null, 2],
+    [{ status: 'active', playerIds: [] }, 2],
+    [{ status: 'active', playerIds: ['protected'] }, 0],
+    [{ status: 'void', playerIds: [] }, 0],
+  ] as const)('checks the exact protection period again before delivering either channel %j', async (saved, expected) => {
+    const pirateProtection = { seasonId: 's', week: 3, rosterId: 'r' }
+    pirateProtectionFind.mockResolvedValue(saved)
+    stageRows(['push', 'in_app'].map(channel => row({
+      id: channel, channel, leagueId: 'league', eventType: 'pirate_protection_reminder', metadata: { pirateProtection },
+    })))
+    const result = await relayNotificationOutbox()
+    expect(pirateProtectionFind).toHaveBeenCalledWith(expect.objectContaining({
+      where: { leagueId_seasonId_week_rosterId: { leagueId: 'league', ...pirateProtection } },
+    }))
+    expect(result.sent).toBe(expected)
+    expect(sendPushToUser).toHaveBeenCalledTimes(expected / 2)
+    expect(platformNotificationCreate).toHaveBeenCalledTimes(expected / 2)
+  })
+
+  it('keeps simultaneous Pirate actions separate and only retries the failed device', async () => {
+    const metadata = { notificationCategory: 'league_announcements', actionHref: '/league/L1?tab=pirate' }
+    const first = row({ id: 'protect-1', leagueId: 'L1', channel: 'push', eventType: 'pirate_protection_reminder', metadata })
+    sendPushToUser.mockResolvedValueOnce([
+      { ok: true, subscriptionId: 'desktop' },
+      { ok: false, subscriptionId: 'expired', error: 'Subscription expired' },
+      { ok: false, subscriptionId: 'phone', error: '503' },
+    ])
+    stageRows([first])
+    expect((await relayNotificationOutbox()).retried).toBe(1)
+    const retry = writeback()
+    expect(retry).toMatchObject({
+      status: 'pending', attemptCount: 1, lastError: '503', metadata: { ...metadata, retrySubscriptionIds: ['phone'] },
+    })
+    stageRows([{ ...first, ...retry }])
+    expect((await relayNotificationOutbox()).sent).toBe(1)
+    expect(sendPushToUser).toHaveBeenLastCalledWith('user-1',
+      expect.objectContaining({ tag: 'protect-1', href: metadata.actionHref }), { retrySubscriptionIds: ['phone'] })
+    stageRows([{ ...first, id: 'protect-2', leagueId: 'L2', metadata: { ...metadata, actionHref: '/league/L2?tab=pirate' } }])
+    expect((await relayNotificationOutbox()).sent).toBe(1)
+    expect(sendPushToUser.mock.calls.map(([, payload]) => payload.tag)).toEqual(['protect-1', 'protect-1', 'protect-2'])
+    expect(sendPushToUser.mock.calls.map(([, payload]) => payload.href)).toEqual([
+      '/league/L1?tab=pirate', '/league/L1?tab=pirate', '/league/L2?tab=pirate',
+    ])
+  })
+
+  it('abandons an expired Pirate claim before retrying a device', async () => {
+    pirateClaimFind.mockResolvedValue({ status: 'awaiting_selection' })
+    stageRows([row({ channel: 'push', eventType: 'pirate_claim_created', attemptCount: 1,
+      metadata: { pirateClaimId: 'claim', retrySubscriptionIds: ['phone'], expiresAt: new Date(Date.now() - 100).toISOString() },
+    })])
+    expect((await relayNotificationOutbox()).skipped).toBe(1)
+    expect(sendPushToUser).not.toHaveBeenCalled()
+  })
+
   it('honors muted Pirate push and in-app preferences', async () => {
     settingsProfile.mockResolvedValue({ notificationPreferences: {
       categories: { league_announcements: { enabled: true, inApp: false, push: false, email: true, sms: false } },

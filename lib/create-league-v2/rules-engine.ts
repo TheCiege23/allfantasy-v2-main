@@ -313,7 +313,7 @@ export function getDraftTypeOptions(leagueType: LeagueTypeId, sport: SupportedSp
 
   // Best Ball keeps execution modes visible on the create surface so the
   // underlying order algorithm and execution mode can both be selected up front.
-  if (leagueType === 'best_ball' || leagueType === 'redraft' || leagueType === 'keeper' || leagueType === 'survivor_guillotine' || leagueType === 'salary_cap') {
+  if (leagueType === 'pirate' || leagueType === 'best_ball' || leagueType === 'redraft' || leagueType === 'keeper' || leagueType === 'survivor_guillotine' || leagueType === 'salary_cap') {
     const existing = new Set(result.map((option) => option.id))
     const executionModes =
       leagueType === 'best_ball'

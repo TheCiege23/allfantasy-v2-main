@@ -19,6 +19,7 @@ import { PaidBadge } from '@/components/league/dues/PaidBadge'
 import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberTools'
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { LeagueOpsList } from './LeagueOpsList'
+import { CommissionerLineupPolicy } from './MyLeaguePreferences'
 import { LeagueOpsEditor } from './LeagueOpsEditor'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
 import { CommissionerAgenda } from '@/components/core-app/commissioner/CommissionerAgenda'
@@ -77,6 +78,7 @@ type HubCoOwner = { id: string; name: string; accepted: boolean }
 export type HubViewData = {
   leagueId: string
   kind: HubKind
+  pirateVariant?: boolean
   leagueName: string
   leagueAvatarUrl: string | null
   sport: string | null
@@ -1423,6 +1425,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
    * Only what the league type changes differs; the order and the look do not.
    */
   const imported = Boolean(data.importedFrom)
+  const piratePolicy = (data.kind === 'pirate' || data.pirateVariant) && data.kind !== 'best_ball' && !imported && data.canEdit
   const focusedDynasty = data.kind === 'dynasty' && !imported
   // Guillotine has no head-to-head games — the lowest score is chopped — so there is no schedule to randomize or edit
   // and no week to pair rivals in (owner, 2026-12-02). Every other format plays matchups.
@@ -1600,13 +1603,14 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       {data.commissionerSnapshot && <CommissionerSnapshot key={data.leagueId} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
 
       <LeagueFinder mode="tools" key={data.leagueId} onDoor={id => openDoor(id as HubDoorId)} />
-      {recipes || liveTools ? (
+      {recipes || liveTools || piratePolicy ? (
         <HubDoor
           id="automations"
           title={automationsLocked || automationsOn == null ? t('Automations') : `${t('Automations')} · ${automationsOn} ${t('on')}`}
           open={doors.has('automations')}
           onToggle={(o) => setDoor('automations', o)}
         >
+          {piratePolicy && doors.has('automations') && <CommissionerLineupPolicy key={data.leagueId} leagueId={data.leagueId} />}
           {recipes && <Card id="automations" title="What runs each week" sub="Things AllFantasy does for you each week. Turn any of them off.">
             <div className="af-lsh-card-body">
               <LeagueOpsEditor leagueId={data.leagueId} view="automations" native={!imported} data={data.opsData ?? null} plain onOnCount={setAutomationsOn} />

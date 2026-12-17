@@ -29,6 +29,17 @@ const ROSTERS = [
   ] },
 ]
 
+// The practice week has seven starters per team. Keep the partial test fixtures above unchanged.
+export const piratePracticeRosters = ROSTERS.map(roster => {
+  const additions = roster.id === RIVAL ? [p(RIVAL, 'q9', 'Evan McPherson', 'K', 'CIN', 'starter')]
+    : roster.id === OTHER ? [
+      p(OTHER, 'o5', 'James Cook', 'RB', 'BUF', 'starter'),
+      p(OTHER, 'o6', 'Amon-Ra St. Brown', 'WR', 'DET', 'starter'),
+      p(OTHER, 'o7', 'Jake Elliott', 'K', 'PHI', 'starter'),
+    ] : []
+  return { ...roster, players: [...roster.players, ...additions] }
+})
+
 const hours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString()
 
 function claims(state: PirateHarnessState) {

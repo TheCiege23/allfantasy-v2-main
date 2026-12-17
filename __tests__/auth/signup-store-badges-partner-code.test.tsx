@@ -27,7 +27,20 @@ import { AuthV4 } from '@/components/core-app/screens/AuthV4'
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   search = new URLSearchParams()
+})
+
+describe('sign-up via a team invitation', () => {
+  it('names the league from its public preview without sharing seat or auto-join parameters', async () => {
+    search = new URLSearchParams({ callbackUrl: '/join?code=TEAM42&go=1&team=roster-01234' })
+    const preview = vi.fn(async (_url: string) => Response.json({ leagueId: 'L1', name: 'Pirate Bowl' }))
+    vi.stubGlobal('fetch', preview)
+    render(<AuthV4 mode="signup" />)
+    await screen.findByText(/Pirate Bowl/)
+    expect(screen.getByTestId('signup-title').textContent).toContain('Pirate Bowl')
+    expect(preview.mock.calls.some(([url]) => url === '/api/leagues/join/preview?code=TEAM42')).toBe(true)
+  })
 })
 
 describe('sign-up store badges and Partner Codes', () => {

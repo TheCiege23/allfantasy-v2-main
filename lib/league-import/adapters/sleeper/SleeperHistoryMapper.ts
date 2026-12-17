@@ -21,7 +21,10 @@ export const SleeperHistoryMapper: IExternalHistoryMapper<SleeperImportPayload> 
 
     const transactions: NormalizedTransaction[] = (source.transactions ?? []).map((t) => ({
       source_transaction_id: t.transaction_id,
-      type: t.type === 'trade' ? 'trade' : t.type === 'waiver' ? 'waiver' : 'free_agent',
+      // A commissioner adjustment is not a voluntary pickup by the receiving manager.
+      type: t.type === 'trade' || t.type === 'waiver' || t.type === 'commissioner' || t.type === 'drop'
+        ? t.type
+        : 'free_agent',
       status: t.status,
       created_at: new Date(t.created).toISOString(),
       completed_at: t.status === 'complete' && typeof t.status_updated === 'number' && t.status_updated > 0 ? new Date(t.status_updated).toISOString() : undefined,

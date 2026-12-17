@@ -8,13 +8,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
  */
 
 const m = vi.hoisted(() => ({
+  router: { replace: vi.fn() },
   auth: 'unauthenticated' as 'authenticated' | 'unauthenticated' | 'loading',
   params: new URLSearchParams('code=ZMB123'),
 }))
 
 vi.mock('@/lib/analytics/client', () => ({ sendProductAnalyticsBeacon: vi.fn() }))
 vi.mock('next-auth/react', () => ({ useSession: () => ({ status: m.auth, data: null }) }))
-vi.mock('next/navigation', () => ({ useSearchParams: () => m.params }))
+vi.mock('next/navigation', () => ({ useSearchParams: () => m.params, useRouter: () => m.router }))
 vi.mock('@/components/league-join/SleeperTeamClaim', () => ({ SleeperTeamClaim: () => null }))
 vi.mock('@/components/league-join/ClassGateNotice', () => ({ ClassGateNotice: () => null, isClassGateBlocked: () => false }))
 

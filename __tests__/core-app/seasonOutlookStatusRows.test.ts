@@ -21,6 +21,11 @@ describe('nativeWeeklyLeague', () => {
     expect(nativeWeeklyLeague({ platform: 'native' })).toBe(true)
     expect(nativeWeeklyLeague({ platform: 'manual', platformLeagueId: null })).toBe(true)
   })
+  it('uses the native matchup key for Pirate leagues hosted under the af alias', () => {
+    const league = { id: 'pirate', platform: 'af', platformLeagueId: 'league-123' }
+    expect(nativeWeeklyLeague(league)).toBe(true)
+    expect(weeklyScopeKey(league)).toBe('native:pirate')
+  })
   it('never reads a provider league as native', () => {
     expect(nativeWeeklyLeague({ platform: 'sleeper', platformLeagueId: '1315118312069271552' })).toBe(false)
     expect(nativeWeeklyLeague({ platform: 'fantrax', platformLeagueId: 'manual-looking' })).toBe(false)

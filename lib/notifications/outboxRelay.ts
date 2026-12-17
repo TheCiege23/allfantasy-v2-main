@@ -112,7 +112,7 @@ function actionLabelFrom(metadata: unknown): string | undefined {
  * by the caller with the reason attached, because a row nobody will ever look at again should not
  * sit in `pending` forever pretending it is queued.
  */
-async function deliver(row: OutboxRow): Promise<{ outcome: RelayRowOutcome; error?: string }> {
+async function deliver(row: OutboxRow): Promise<{ outcome: RelayRowOutcome; error?: string; retrySubscriptionIds?: string[] }> {
   /*
    * R7 — the fatigue budget, enforced HERE because this is the one point every channel passes
    * through. Putting it in a producer would protect only that producer; the outbox is where
@@ -142,6 +142,20 @@ async function deliver(row: OutboxRow): Promise<{ outcome: RelayRowOutcome; erro
   const deadline = gameAlertDeadline(row.eventType, row.createdAt, metadata.expiresAt)
   if (deadline !== undefined && deadline <= Date.now()) {
     return { outcome: 'skipped', error: 'notification expired before delivery' }
+  }
+  // A reminder is queued well before kickoff. The manager may have saved since then.
+  if (row.eventType === 'pirate_protection_reminder' && row.leagueId && metadata.pirateProtection) {
+    const { seasonId, week, rosterId } = metadata.pirateProtection as Record<string, unknown>
+    if (typeof seasonId !== 'string' || typeof week !== 'number' || !Number.isInteger(week) || typeof rosterId !== 'string') {
+      return { outcome: 'skipped', error: 'invalid Pirate protection period' }
+    }
+    const saved = await prisma.pirateProtectionSet.findUnique({
+      where: { leagueId_seasonId_week_rosterId: { leagueId: row.leagueId, seasonId, week, rosterId } },
+      select: { status: true, playerIds: true },
+    })
+    if (saved && (saved.status === 'void' || (Array.isArray(saved.playerIds) && saved.playerIds.length > 0))) {
+      return { outcome: 'skipped', error: 'Pirate protection reminder no longer needed' }
+    }
   }
   const category = metadata.notificationCategory as NotificationCategoryId | undefined
   // Durable dispatcher rows re-evaluate current preferences at retry time.
@@ -202,6 +216,10 @@ async function deliver(row: OutboxRow): Promise<{ outcome: RelayRowOutcome; erro
 
     case "push": {
       if (!row.userId) return { outcome: "skipped", error: "push row has no userId" }
+      const pirate = row.eventType.startsWith('pirate_')
+      const retryIds = pirate && row.attemptCount > 0 && Array.isArray(metadata.retrySubscriptionIds)
+        ? metadata.retrySubscriptionIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+        : undefined
       const results = await sendPushToUser(row.userId, {
         title: row.title,
         body: row.body,
@@ -209,21 +227,27 @@ async function deliver(row: OutboxRow): Promise<{ outcome: RelayRowOutcome; erro
         type: row.eventType,
         expiresAt: deadline === undefined ? undefined : new Date(deadline).toISOString(),
         leagueId: row.leagueId,
-        tag: pushTagFor(category ?? row.eventType, metadata),
+        // Each Pirate row has a stable ID per action and recipient. Separate claims must coexist.
+        tag: pirate ? row.id : pushTagFor(category ?? row.eventType, metadata),
         imageUrl: typeof metadata.imageUrl === "string" ? metadata.imageUrl : null,
         iconUrl: typeof metadata.iconUrl === "string" ? metadata.iconUrl : null,
-      })
+      }, retryIds ? { retrySubscriptionIds: retryIds } : undefined)
       /*
        * No subscriptions is a legitimate end state, not a failure: the user has simply never
        * granted push. Retrying it every five minutes until maxAttempts would burn the queue on
        * users who will never receive push at all.
        */
+      // A partial retry implies at least one device already accepted this row.
+      if (retryIds && results.every(r => r.ok || r.error === 'Subscription expired')) return { outcome: 'sent' }
       if (results.length === 0) return { outcome: "skipped", error: "no push subscriptions" }
       if (results.every(r => !r.ok && r.error === 'Subscription expired')) return { outcome: 'skipped', error: 'all subscriptions expired' }
       if (results.every((r) => r.ok || r.error === 'Subscription expired')) return { outcome: "sent" }
+      const failed = results.filter(r => !r.ok && r.error !== 'Subscription expired')
+      const failedIds = failed.flatMap(r => r.subscriptionId ? [r.subscriptionId] : [])
       return {
         outcome: "retry",
-        error: results[0]?.error ?? "all push endpoints failed",
+        error: failed[0]?.error ?? "push delivery failed",
+        retrySubscriptionIds: pirate && results.some(r => r.ok) && failedIds.length === failed.length ? failedIds : undefined,
       }
     }
 
@@ -362,8 +386,10 @@ export async function relayNotificationOutbox(options: RelayOptions = {}): Promi
 
     let outcome: RelayRowOutcome
     let error: string | undefined
+    let retrySubscriptionIds: string[] | undefined
     try {
       const d = await deliver(row)
+      retrySubscriptionIds = d.retrySubscriptionIds
       outcome = d.outcome
       error = d.error
     } catch (e) {
@@ -406,6 +432,9 @@ export async function relayNotificationOutbox(options: RelayOptions = {}): Promi
       where: { id: row.id },
       data: {
         status: exhausted ? "failed" : "pending",
+        ...(!exhausted && retrySubscriptionIds
+          ? { metadata: { ...(row.metadata as object), retrySubscriptionIds } }
+          : {}),
         attemptCount: attempt,
         lastError: (error ?? "unknown error").slice(0, 500),
       },

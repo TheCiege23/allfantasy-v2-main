@@ -43,6 +43,7 @@ export interface YahooImportTeam {
   managerId: string
   managerGuid?: string | null
   managerName: string
+  managerAvatarUrl?: string | null
   teamName: string
   logoUrl: string | null
   wins: number

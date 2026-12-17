@@ -94,6 +94,12 @@ export async function materializeRedraftSeasonForImportedLeague(
   const existing = await prisma.redraftSeason.findUnique({
     where: { leagueId_season: { leagueId, season: seasonYear } },
   })
+  // Re-imports skip creation. Fill empty portraits without replacing a manager's custom image.
+  if (existing) {
+    await fillMissingRosterAvatars(leagueId, existing.id).catch((error) => {
+      console.warn('[import] Could not fill missing roster images', leagueId, error)
+    })
+  }
   if (existing && !fantraxPeriodSeason) {
     const rosterCount = await prisma.redraftRoster.count({ where: { seasonId: existing.id } })
     /*
@@ -240,4 +246,31 @@ export async function materializeRedraftSeasonForImportedLeague(
   })
 
   return { seasonId: season.id, created: !existing, rosterCount: rosters.length }
+}
+
+async function fillMissingRosterAvatars(leagueId: string, seasonId: string) {
+  const missing = await prisma.redraftRoster.findMany({
+    where: { leagueId, seasonId, OR: [{ avatarUrl: null }, { avatarUrl: '' }] },
+    select: { id: true, ownerId: true },
+  })
+  if (!missing.length) return
+  const teams = await prisma.leagueTeam.findMany({
+    where: { leagueId },
+    select: { id: true, platformUserId: true, claimedByUserId: true, avatarUrl: true },
+  })
+  const images = new Map<string, string | null>()
+  for (const team of teams) {
+    // A claimed roster may still be keyed by its original source manager.
+    for (const id of new Set([team.claimedByUserId, team.platformUserId || team.id])) {
+      if (id) images.set(id, images.has(id) ? null : team.avatarUrl?.trim() || null)
+    }
+  }
+  for (const { id, ownerId } of missing) {
+    const avatarUrl = images.get(ownerId)
+    if (!avatarUrl) continue
+    await prisma.redraftRoster.updateMany({
+      where: { id, ownerId, leagueId, seasonId, OR: [{ avatarUrl: null }, { avatarUrl: '' }] },
+      data: { avatarUrl },
+    })
+  }
 }

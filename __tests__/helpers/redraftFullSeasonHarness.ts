@@ -97,6 +97,8 @@ export type FullSeasonSimInput = {
   /** A league variant on top of redraft (`pirate`), and settings merged over the creation defaults. */
   leagueVariant?: string | null
   extraSettings?: Record<string, unknown> | null
+  /** Synthetic weekly football schedule, if supplied by a variant simulation. */
+  footballKickoff?: (week: number) => Date
   /** Runs once the schedule exists, before week 1 is played. */
   beforeSeason?: (ctx: SimHookContext) => Promise<void>
   /** Runs after each regular-season week is scored and its standings written (and after that week's moves). */
@@ -133,7 +135,7 @@ export type SimWeekSnapshot = {
 }
 
 export type FullSeasonSimResult = {
-  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty' | 'leagueVariant' | 'extraSettings' | 'beforeSeason' | 'afterRegularWeek' | 'noPlayoffs' | 'seasonWeeks'>> & {
+  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty' | 'leagueVariant' | 'extraSettings' | 'footballKickoff' | 'beforeSeason' | 'afterRegularWeek' | 'noPlayoffs' | 'seasonWeeks'>> & {
     dynasty: boolean
     extraMatchup: ExtraMatchupSettings | null
     tieWeeks: number[]
@@ -586,7 +588,8 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
 
   // The draft happens before opening day. Left to the default (now), a daily sport whose season spans the
   // real calendar would have no players for the days before the test ran (NHL scored nothing for four weeks).
-  const draftedAt = daily ? new Date(resolveDailySportWeekWindow(sport, seasonYear, 1)!.start.getTime() - 7 * DAY_MS) : undefined
+  // Soccer calculates weekly totals, but its Pirate ownership deadline uses dated gameweeks.
+  const draftedAt = daily || sport === 'SOCCER' ? new Date(resolveDailySportWeekWindow(sport, seasonYear, 1)!.start.getTime() - 7 * DAY_MS) : undefined
   const picks: FullSeasonSimResult['draft']['picks'] = []
   const pickedByRoster = new Map<string, number>()
   for (let overall = 1; overall <= rounds * teamCount; overall++) {
@@ -800,10 +803,12 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
 
   const makeMoves = async (): Promise<Omit<SimMoves, 'rescore'>> => {
     const nextWeek = MOVE_AFTER_WEEK + 1
-    const window = daily ? resolveDailySportWeekWindow(sport, seasonYear, nextWeek) : null
+    const window = daily || sport === 'SOCCER' ? resolveDailySportWeekWindow(sport, seasonYear, nextWeek) : null
     // Noon UTC on the first day of the next week: that same Eastern calendar day, so a daily sport's
     // added player is on the roster from the week's first day and not one day earlier.
-    const at = window ? new Date(window.start.getTime() + 12 * 3_600_000) : new Date()
+    const kickoff = input.footballKickoff?.(MOVE_AFTER_WEEK)
+    const at = window ? new Date(window.start.getTime() + 12 * 3_600_000)
+      : kickoff ? new Date(kickoff.getTime() + 3 * DAY_MS) : new Date()
     const tick = (minutes: number) => vi.setSystemTime(new Date(at.getTime() + minutes * 60_000))
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
@@ -937,8 +942,22 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
     }
 
     await writeWeekStats(week)
-    await recalculateMatchupsForSeasonWeek(seasonId, week)
-    await updateStandings(seasonId, week)
+    // Weekly soccer uses the finalization timestamp when a club has no schedule.
+    // Date that snapshot inside the gameweek, before the next window's moves.
+    const gameweek = sport === 'SOCCER' ? resolveDailySportWeekWindow(sport, seasonYear, week) : null
+    const kickoff = input.footballKickoff?.(week)
+    const finalizedAt = gameweek ? gameweek.start.getTime() + 4 * DAY_MS
+      : kickoff ? kickoff.getTime() + 2 * DAY_MS : null
+    if (finalizedAt !== null) {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(finalizedAt)
+    }
+    try {
+      await recalculateMatchupsForSeasonWeek(seasonId, week)
+      await updateStandings(seasonId, week)
+    } finally {
+      if (finalizedAt !== null) vi.useRealTimers()
+    }
 
     const matchups = db.table('redraftMatchup').filter((r) => r.week === week).map((r) => ({ ...r }))
     const scoreChecks: SimWeekSnapshot['scoreChecks'] = []

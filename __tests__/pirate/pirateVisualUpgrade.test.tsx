@@ -77,6 +77,26 @@ describe('1. After the lock, a record — not an invitation', () => {
   })
 })
 
+it('renders the final IR player and both statuses after a forfeiture on a deep roster', async () => {
+  const players = Array.from({ length: 40 }, (_, i) => ({
+    ...pl('q' + i, 'Player ' + i, 'WR', i === 39 ? 'IR' : i === 0 ? 'FLEX' : 'BN'), injuryStatus: 'Out', byeWeek: 6,
+  }))
+  const payload = data([claim({})], {
+    rosters: [ROSTERS[0], { ...ROSTERS[1], players }],
+    protections: [{ rosterId: 'rival', week: 6, playerIds: ['q39'], status: 'void', voidReason: 'illegal_lineup' }],
+    claimEligibility: { c: ['q39'] },
+  })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => payload }))
+  render(<PirateHome leagueId="L" isCommissioner={false} focus="steal" />)
+  const roster = await screen.findByRole('group', { name: 'Players you can steal' })
+  expect(within(roster).getAllByRole('button')).toHaveLength(40)
+  expect(within(roster).getByText('WR · X · Starter · FLEX')).toBeTruthy()
+  expect(within(roster).getAllByText('WR · X · Bench')).toHaveLength(38)
+  expect(screen.getByText(/Protections dropped.*illegal lineup/)).toBeTruthy()
+  const last = within(roster).getByRole('button', { name: /Player 39.*IR.*Bye.*Out.*Eligible to steal/ })
+  expect(last.hasAttribute('disabled')).toBe(false)
+})
+
 it('shows protected opposing players in the steal picker but disables their selection', async () => {
   const payload = data([claim({})], {
     protections: [{ rosterId: 'rival', week: 6, playerIds: ['q1'], status: 'active', voidReason: null }],

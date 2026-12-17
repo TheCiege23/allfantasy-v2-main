@@ -167,7 +167,7 @@ async function sendToSubscription(
   }
 
   try {
-    await webpush.sendNotification(pushSubscription, payloadStr, { urgency: 'high', timeout: 8000, TTL: pushRetentionSeconds(payload.type) })
+    await webpush.sendNotification(pushSubscription, payloadStr, { urgency: 'high', timeout: 8000, TTL: pushRetentionSeconds(payload.type, payload.expiresAt) })
     return { ok: true }
   } catch (e: unknown) {
     const err = e as { statusCode?: number; body?: string }
@@ -191,14 +191,20 @@ export function pushDevice(subscription: { endpoint: string; userAgent?: string 
 export async function sendPushToUser(
   userId: string,
   input: PushPayload,
-  options?: { strictSubscriptionRead?: boolean; devices?: ReturnType<typeof resolvePushDevices> }
+  options?: {
+    strictSubscriptionRead?: boolean
+    devices?: ReturnType<typeof resolvePushDevices>
+    /** Retry only the destinations which failed after a partial push. Always intersect with current subscriptions. */
+    retrySubscriptionIds?: readonly string[]
+  }
 ): Promise<SendPushResult[]> {
   const subscriptions = await getPushSubscriptions(userId, options?.strictSubscriptionRead)
   if (subscriptions.length === 0) return []
   const devices = options?.devices ?? resolvePushDevices(
     (await prisma.userProfile.findUnique({ where: { userId }, select: { notificationPreferences: true } }))?.notificationPreferences as NotificationPreferences | null,
   )
-  const all = subscriptions.filter((subscription) => devices[pushDevice(subscription)])
+  const retry = options?.retrySubscriptionIds
+  const all = subscriptions.filter((sub) => devices[pushDevice(sub)] && (!retry || retry.includes(sub.id)))
   if (all.length === 0) return []
   // Resolved once here so the APNs and web-push halves see the same, already-vetted picture.
   const deadline = gameAlertDeadline(input.type, new Date(), input.expiresAt)

@@ -2,6 +2,7 @@ import { assertCommissionerAccess } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { bestBallLineupSetsItself } from '@/lib/bestball/bestBallLeagueState'
 import { prisma } from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
@@ -25,11 +26,11 @@ export async function GET(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { autoCoachEnabled: true },
+    select: { autoCoachEnabled: true, bestBallMode: true, leagueVariant: true, leagueType: true, guillotineMode: true, settings: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
 
-  return NextResponse.json({ autoCoachEnabled: league.autoCoachEnabled ?? true })
+  return NextResponse.json({ autoCoachEnabled: league.autoCoachEnabled ?? true, autoLineups: bestBallLineupSetsItself(league) })
 }
 
 export async function PUT(
@@ -56,7 +57,10 @@ export async function PUT(
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
-  const next = body.autoCoachEnabled !== false
+  if (typeof body?.autoCoachEnabled !== 'boolean') {
+    return NextResponse.json({ error: 'Choose on or off.' }, { status: 400 })
+  }
+  const next = body.autoCoachEnabled
 
   await prisma.$transaction([
     prisma.league.update({

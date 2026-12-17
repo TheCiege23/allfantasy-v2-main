@@ -97,7 +97,72 @@ export function MyDraftMusicPanel({ leagueId }: { leagueId: string }) {
   )
 }
 
-type AutoCoachRow = { enabled: boolean; leagueOn: boolean }
+type AutoCoachRow = { enabled: boolean; leagueOn: boolean; accountOn: boolean; autoLineups: boolean }
+
+export function CommissionerLineupPolicy({ leagueId }: { leagueId: string }) {
+  const tr = useTr()
+  const url = '/api/leagues/' + encodeURIComponent(leagueId) + '/autocoach-settings'
+  const [allowed, setAllowed] = useState<boolean>()
+  const [busy, setBusy] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    setFailed(false)
+    fetch(url, { cache: 'no-store', signal: controller.signal })
+      .then(async res => {
+        if (!res.ok) throw Error()
+        const data = await res.json()
+        if (typeof data.autoCoachEnabled !== 'boolean') throw Error()
+        if (!controller.signal.aborted) {
+          setAllowed(data.autoCoachEnabled)
+          setHidden(Boolean(data.autoLineups))
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true) })
+    return () => controller.abort()
+  }, [url, retry])
+
+  async function save() {
+    if (busy || allowed === undefined) return
+    setBusy(true)
+    setFailed(false)
+    try {
+      const res = await fetch(url, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoCoachEnabled: !allowed }),
+      })
+      if (!res.ok || (await res.json()).autoCoachEnabled !== !allowed) throw Error()
+      setAllowed(!allowed)
+      window.dispatchEvent(new CustomEvent('af-lineup-policy', { detail: leagueId }))
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (hidden) return null
+  const title = tr('Allow Chimmy Auto Start/Sit', 'Permitir titular/suplente automático de Chimmy')
+  return (
+    <div className="af-lsh-row">
+      <div className="af-lsh-row-copy">
+        <span>{title}</span>
+        <span>{tr('Pro and Supreme managers choose whether to use Chimmy. Turning this off pauses swaps and keeps their preferences.', 'Los usuarios Pro y Supreme eligen si usan Chimmy. Desactivarlo pausa los cambios y conserva sus preferencias.')}</span>
+        {failed ? <span role="alert">{allowed === undefined
+          ? tr('Could not load this setting.', 'No se pudo cargar.')
+          : tr('Save unconfirmed. Check the setting again.', 'No se confirmó el cambio. Vuelve a comprobarlo.')}
+          {' '}<button type="button" onClick={() => { setAllowed(undefined); setRetry(n => n + 1) }}>{tr('Reload', 'Recargar')}</button>
+        </span> : <span role="status">{busy ? tr('Saving…', 'Guardando…') : allowed === undefined ? tr('Loading…', 'Cargando…') : allowed ? tr('Allowed', 'Permitido') : tr('Off for this league', 'Desactivado en esta liga')}</span>}
+      </div>
+      <button type="button" role="switch" className="af-lsh-switch" aria-label={title}
+        aria-checked={allowed === true} disabled={busy || allowed === undefined || failed} onClick={() => void save()}>
+        <span><span /></span>
+      </button>
+    </div>
+  )
+}
 
 /**
  * Automatic lineup help, for this manager's team: Chimmy Auto Start/Sit (AutoCoach, AF Pro) for this league, and the
@@ -108,24 +173,37 @@ export function MyLineupHelpPanel({ leagueId, autoLineups = false }: { leagueId:
   const tr = useTr()
   const ent = useEntitlement('pro_autocoach')
   const hasPro = ent.hasAccess('pro_autocoach')
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    const reload = (event: Event) => {
+      if ((event as CustomEvent).detail === leagueId) setRefresh(n => n + 1)
+    }
+    window.addEventListener('af-lineup-policy', reload)
+    return () => window.removeEventListener('af-lineup-policy', reload)
+  }, [leagueId])
   const [row, setRow] = useState<AutoCoachRow | null | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
-    fetch('/api/user/autocoach', { cache: 'no-store' })
+    if (autoLineups) return
+    setRow(undefined)
+    fetch('/api/user/autocoach?leagueId=' + encodeURIComponent(leagueId), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: { settings?: Array<{ leagueId: string; enabled: boolean; league?: { autoCoachEnabled?: boolean | null } }> } | null) => {
+      .then((j: { policy?: { leagueOn: boolean; aiSwapOn: boolean; autoLineups: boolean }; globalEnabled?: boolean; settings?: Array<{ leagueId: string; enabled: boolean }> } | null) => {
         if (!live) return
         const mine = j?.settings?.find((s) => s.leagueId === leagueId)
-        setRow(j ? { enabled: Boolean(mine?.enabled), leagueOn: mine?.league?.autoCoachEnabled !== false } : null)
+        setRow(j?.policy ? {
+          enabled: Boolean(mine?.enabled), leagueOn: j.policy.leagueOn,
+          accountOn: j.globalEnabled !== false && j.policy.aiSwapOn, autoLineups: j.policy.autoLineups,
+        } : null)
       })
       .catch(() => live && setRow(null))
     return () => {
       live = false
     }
-  }, [leagueId])
+  }, [leagueId, autoLineups, refresh])
 
   const toggle = async () => {
     if (!row || busy) return
@@ -143,7 +221,9 @@ export function MyLineupHelpPanel({ leagueId, autoLineups = false }: { leagueId:
         setError(typeof j.error === 'string' ? j.error : tr('Could not update AutoCoach.', 'No se pudo actualizar AutoCoach.'))
         return
       }
-      setRow({ ...row, enabled: next })
+      const saved = await res.json()
+      if (saved.enabled !== next) throw Error()
+      setRow(current => current ? { ...current, enabled: saved.enabled } : current)
     } catch {
       setError(tr('Could not update AutoCoach.', 'No se pudo actualizar AutoCoach.'))
     } finally {
@@ -153,7 +233,7 @@ export function MyLineupHelpPanel({ leagueId, autoLineups = false }: { leagueId:
 
   return (
     <div className="af-lsh-card-flush" data-testid="my-lineup-help">
-      {autoLineups ? (
+      {autoLineups || row?.autoLineups ? (
         <p className="af-lsh-note" style={{ padding: '0 18px' }}>{tr('Lineups set themselves in this league.', 'En esta liga las alineaciones se ponen solas.')}</p>
       ) : (
         <div className="af-lsh-row">
@@ -162,18 +242,22 @@ export function MyLineupHelpPanel({ leagueId, autoLineups = false }: { leagueId:
               {tr('Chimmy Auto Start/Sit', 'Chimmy titular/suplente automático')} {!hasPro && !ent.loading ? <SubscriptionGateBadge featureId="pro_autocoach" /> : null}
             </span>
             <span>
-              {row?.leagueOn === false
+              {busy ? <span role="status">{tr('Saving…', 'Guardando…')}</span>
+                : row === null ? <button type="button" onClick={() => setRefresh(n => n + 1)}>{tr('Could not load. Retry', 'No se pudo cargar. Reintentar')}</button>
+                : row?.leagueOn === false
                 ? tr('Turned off for this league by your commissioner.', 'Tu comisionado lo desactivó en esta liga.')
+                : row && hasPro && !row.accountOn
+                  ? <a href="/settings?tab=preferences">{tr('Paused. Review Chimmy Auto Start/Sit in account preferences.', 'En pausa. Revisa los cambios automáticos de Chimmy en las preferencias de tu cuenta.')}</a>
                 : tr('Before lock, swaps a starter who is out, inactive or on IR for your best healthy option.', 'Antes del cierre, cambia a un titular que está fuera, inactivo o en IR por tu mejor opción sana.')}
             </span>
           </div>
           <button
             type="button"
             role="switch"
-            aria-checked={Boolean(row?.enabled)}
+            aria-checked={Boolean(hasPro && row?.enabled && row.leagueOn && row.accountOn)}
             aria-label={tr('Chimmy Auto Start/Sit', 'Chimmy titular/suplente automático')}
             className="af-lsh-switch"
-            disabled={!row || busy || !hasPro || row.leagueOn === false}
+            disabled={!row || busy || !hasPro || !row.leagueOn || !row.accountOn}
             onClick={() => void toggle()}
             data-testid="my-autocoach-switch"
           >

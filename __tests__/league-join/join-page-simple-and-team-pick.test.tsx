@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
  */
 
 const m = vi.hoisted(() => ({
+  router: { replace: vi.fn() },
   params: new URLSearchParams(''),
   requiresPassword: false,
   joinBody: { success: true, leagueId: 'L1', alreadyMember: false, claimPrompt: true } as Record<string, unknown>,
@@ -17,7 +18,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/lib/analytics/client', () => ({ sendProductAnalyticsBeacon: vi.fn() }))
 vi.mock('next-auth/react', () => ({ useSession: () => ({ status: 'authenticated', data: null }) }))
-vi.mock('next/navigation', () => ({ useSearchParams: () => m.params }))
+vi.mock('next/navigation', () => ({ useSearchParams: () => m.params, useRouter: () => m.router }))
 vi.mock('@/components/league-join/SleeperTeamClaim', () => ({ SleeperTeamClaim: () => null }))
 vi.mock('@/components/league-join/ClassGateNotice', () => ({ ClassGateNotice: () => null, isClassGateBlocked: () => false }))
 
@@ -55,6 +56,24 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+})
+
+describe('team-specific invitations', () => {
+  it.each([
+    [true, '/league/L1?tab=draft'],
+    [false, '/league/L1'],
+  ] as const)('replaces the invitation exactly once after a successful seat claim (preDraft %s)', async (preDraft, href) => {
+    m.router.replace.mockClear()
+    m.params = new URLSearchParams('code=OLD1&team=roster-01234')
+    m.joinBody = { success: true, leagueId: 'L1', preDraft }
+    render(<JoinByCodePage />)
+    fireEvent.click(await screen.findByTestId('league-join-button'))
+    await waitFor(() => expect(m.router.replace).toHaveBeenCalledWith(href))
+    expect(m.router.replace).toHaveBeenCalledTimes(1)
+    const joins = calls.filter(call => call.url === '/api/leagues/join' && call.method === 'POST')
+    expect(joins).toHaveLength(1)
+    expect(JSON.parse(joins[0]!.body!)).toMatchObject({ code: 'OLD1', rosterId: 'roster-01234' })
+  })
 })
 
 describe('the code-entry screen', () => {

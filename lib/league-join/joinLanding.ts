@@ -34,6 +34,18 @@ export function inviteSeat(raw: string | null | undefined): string | null {
   return raw && /^[a-z0-9_-]{8,64}$/i.test(raw) ? raw : null
 }
 
+/** Rebuild an invitation for the verification email. Never auto-claim from a mailbox,
+ * which can open in another browser or under a different manager's session. */
+export function signupSeatReturnPath(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.startsWith('/join?') || value.length > 512 || value.includes('#')) return null
+  const params = new URLSearchParams(value.slice('/join?'.length))
+  const code = params.get('code')
+  const team = inviteSeat(params.get('team'))
+  if (!team || !code || !/^[a-z0-9_-]{1,128}$/i.test(code)) return null
+  if (params.getAll('code').length !== 1 || params.getAll('team').length !== 1) return null
+  return seatInviteUrl('/join?code=' + encodeURIComponent(code), team)
+}
+
 /** A link that invites someone to take one specific open team: the league's invite link plus `team=<Roster.id>`. */
 export function seatInviteUrl(leagueInviteUrl: string, rosterId: string): string {
   const separator = leagueInviteUrl.includes('?') ? '&' : '?'

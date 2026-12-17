@@ -159,6 +159,16 @@ describe('Yahoo: only the manager Yahoo marks is_commissioner', () => {
     expect(flags(result.rosters)).toEqual({ '461.l.1.t.1': false, '461.l.1.t.2': false, '461.l.1.t.3': true })
   })
 
+  it('keeps a Yahoo manager portrait with its owner and falls back to the team logo', async () => {
+    const payload = yahooPayload({})
+    payload.teams[0]!.managerAvatarUrl = 'https://img/owner'
+    payload.teams[0]!.logoUrl = 'https://img/team'
+    payload.teams[1]!.logoUrl = 'https://img/second'
+    const { rosters } = await YahooAdapter.normalize(payload)
+    expect(rosters[0]).toMatchObject({ source_manager_id: payload.teams[0]!.managerGuid, avatar_url: 'https://img/owner' })
+    expect(rosters[1]?.avatar_url).toBe('https://img/second')
+  })
+
   it('flags nobody from the broad list alone', async () => {
     const result = await YahooAdapter.normalize(yahooPayload({ commissionerTeamKeys: ['461.l.1.t.1'] }))
     expect(flags(result.rosters)).toEqual({ '461.l.1.t.1': false, '461.l.1.t.2': false, '461.l.1.t.3': false })

@@ -3,8 +3,9 @@
 import AfCoreShell from '@/components/core-app/AfCoreShell'
 import { LeagueHome } from '@/components/core-app/screens/LeagueHome'
 import { LeagueHomeActions } from '@/components/league-home/LeagueHomeActions'
-import { PirateDeckPreview } from '@/components/pirate/PirateDeckPreview'
+import { PirateActionLauncher } from '@/components/pirate/PirateActionLauncher'
 import type { RailMatchup } from '@/lib/core-app/railMatchups'
+import { DEMO_WEEK, publicPirateWeek } from '@/lib/pirate/publicDemo'
 import { homeFixture } from '../redraft-core/home/fixture'
 
 /** SAMPLE data: the redraft-core fixture without the redraft deck (a keeper-style import), plus a rail row. */
@@ -29,7 +30,7 @@ export default function LeagueOverviewGuideHarnessClient({ format, member = fals
       journeyViewerId={format === 'pirate' ? 'sample-viewer' : undefined}
       welcomeUsername="SampleCaptain"
       leagueActions={format === 'pirate' ? <LeagueHomeActions leagueId={league.id} name={league.name} commissioner={!member} dynasty={false} sleeperBoard={false} /> : undefined}
-      homeFeature={format === 'pirate' ? <PirateDeckPreview leagueId={league.id} /> : undefined}
+      homeFeature={format === 'pirate' ? <PirateActionLauncher home leagueId={league.id} primary="protections" live={false} /> : undefined}
       leagues={[league]}
       selectedLeagueId={league.id}
       nativeLeague={false}
@@ -38,7 +39,7 @@ export default function LeagueOverviewGuideHarnessClient({ format, member = fals
       scope={{ value: league.id, label: league.name, favoriteIds: [], leagues: [league] }}
       comms={{ leagues: [], chimmyTokenCost: null, dockable: false, supportEmail: null }}
     >
-      <LeagueHome data={data} otherLeagueIssueCount={0} identityInShell rail={format === 'guillotine' ? GUILLOTINE_RAIL : null} />
+      <LeagueHome data={format === 'pirate' ? { ...data, pirateMirror: publicPirateWeek(DEMO_WEEK) } : data} otherLeagueIssueCount={0} identityInShell rail={format === 'guillotine' ? GUILLOTINE_RAIL : null} />
     </AfCoreShell>
   )
 }

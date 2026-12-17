@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readConfirmedPirateBase } from '@/lib/league/leagueConceptOptions'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import {
   asRecord,
@@ -10,6 +11,7 @@ import {
   type ImportedRoster,
   type ImportedTeam,
 } from '@/lib/league-creation/canonical/importedIdentityPlan'
+import { currentSlotBySleeperOwner, formerSleeperManagerKey, formerSleeperSlotKey } from '@/lib/league-import/sleeper/historicalTeamIdentity'
 import { COLLEGE_PRO_NATIVE_TEAM_KEYS, pairTeamKey, teamsOf } from '@/lib/league/collegePro/leaguePair'
 import { readLeaguePair } from '@/lib/league/collegePro/pairRecord'
 import { checkNativeReadiness, type NativeReadinessItem } from '@/lib/league/nativeReadiness'
@@ -73,7 +75,7 @@ export type NativeConversionSnapshotV1 = {
   league: {
     platform: string; platformLeagueId: string; syncStatus: string | null; settings: unknown
     /** League columns that native conversion can overwrite. */
-    columns?: { playoffTeams: number | null; playoffStartWeek: number | null; irSlots?: number | null; taxiSlots?: number | null }
+    columns?: { leagueVariant?: string | null; playoffTeams: number | null; playoffStartWeek: number | null; irSlots?: number | null; taxiSlots?: number | null }
   }
   /** Step 6: the season the switch converted. Undo closes once the league has a newer one (Q10). */
   seasonAtSwitch?: { id: string; season: number } | null
@@ -93,7 +95,7 @@ export type NativeConversionSnapshotV1 = {
     seasonStandingFacts: Array<{ id: string; teamId: string }>
     rosterSnapshots: Array<{ id: string; teamId: string }>
     seasonResults: Array<{ id: string; rosterId: string }>
-    leagueSeasons: Array<{ id: string; teamRecords: unknown }>
+    leagueSeasons: Array<{ id: string; teamRecords: unknown; championTeamId?: string | null }>
   }
   /** Rows the switch created and undo must delete; plus slots it changed, with their old values. */
   created: { memberIds: string[]; chatRoomIds: string[]; entrySlotIds: string[]; inviteIds?: string[] }
@@ -299,7 +301,7 @@ async function convertInTransaction(
 
   const league = await tx.league.findUnique({
     where: { id: leagueId },
-    select: { userId: true, platform: true, platformLeagueId: true, season: true, sport: true, settings: true, syncStatus: true, playoffTeams: true, playoffStartWeek: true, irSlots: true, taxiSlots: true },
+    select: { userId: true, platform: true, platformLeagueId: true, season: true, sport: true, leagueVariant: true, settings: true, syncStatus: true, playoffTeams: true, playoffStartWeek: true, irSlots: true, taxiSlots: true },
   })
   if (!league) refuse('League not found.')
   const sport = String(league.sport)
@@ -362,7 +364,7 @@ async function convertInTransaction(
     tx.seasonStandingFact.findMany({ where: { leagueId, teamId: { in: oldTeamKeys } }, select: { standingId: true, teamId: true } }),
     tx.rosterSnapshot.findMany({ where: { leagueId, teamId: { in: oldTeamKeys } }, select: { snapshotId: true, teamId: true } }),
     tx.seasonResult.findMany({ where: { leagueId, rosterId: { in: oldTeamKeys } }, select: { id: true, rosterId: true } }),
-    tx.leagueSeason.findMany({ where: { leagueId }, select: { id: true, teamRecords: true } }),
+    tx.leagueSeason.findMany({ where: { leagueId }, select: { id: true, season: true, teamRecords: true, championTeamId: true } }),
     tx.leagueEntrySlot.findMany({ where: { leagueId }, select: { id: true, rosterId: true, status: true } }),
   ])
 
@@ -504,11 +506,32 @@ async function convertInTransaction(
     await tx.rosterSnapshot.updateMany({ where: { leagueId, teamId: oldKey }, data: { teamId } })
     await tx.seasonResult.updateMany({ where: { leagueId, rosterId: oldKey }, data: { rosterId: rosterIdByExternalId.get(oldKey)! } })
   }
+  const sleeperSlots = league.platform === 'sleeper'
+    ? currentSlotBySleeperOwner({ rosters: rosterRows, teams: teamRows })
+    : null
   for (const row of leagueSeasons) {
     if (row.teamRecords == null) continue
-    const next = remapTeamRecords(row.teamRecords, teamIdByExternalId, rosterIdByExternalId)
-    if (JSON.stringify(next) !== JSON.stringify(row.teamRecords)) {
-      await tx.leagueSeason.update({ where: { id: row.id }, data: { teamRecords: next as Prisma.InputJsonValue } })
+    let championTeamId = row.championTeamId
+    const next = sleeperSlots && row.season < (league.season ?? season?.season ?? 0) && Array.isArray(row.teamRecords)
+      ? row.teamRecords.map((entry) => {
+          const record = asRecord(entry)
+          if (record.rosterId == null) return entry
+          const owner = typeof record.ownerId === 'string' ? record.ownerId.trim() : ''
+          const slot = owner ? sleeperSlots.get(owner) : undefined
+          if (record.isChampion === true) championTeamId = slot ? teamIdByExternalId.get(slot) ?? null : null
+          // Keep departed and ownerless records distinct from whoever occupies that number today.
+          const former = owner ? formerSleeperManagerKey(owner) : formerSleeperSlotKey(row.season, String(record.rosterId))
+          const rosterId = slot ? rosterIdByExternalId.get(slot) ?? former : former
+          const teamId = slot ? teamIdByExternalId.get(slot) ?? former : former
+          return {
+            ...record, sourceRosterId: record.rosterId, rosterId,
+            ...(record.teamId != null ? { teamId } : {}),
+            ...(record.team_id != null ? { team_id: teamId } : {}),
+          }
+        })
+      : remapTeamRecords(row.teamRecords, teamIdByExternalId, rosterIdByExternalId)
+    if (championTeamId !== row.championTeamId || JSON.stringify(next) !== JSON.stringify(row.teamRecords)) {
+      await tx.leagueSeason.update({ where: { id: row.id }, data: { teamRecords: next as Prisma.InputJsonValue, championTeamId } })
     }
   }
 
@@ -548,6 +571,10 @@ async function convertInTransaction(
   // 11b. Scoring the league actually plays by (Q8: a store the commissioner saved in AllFantasy wins), and the league's
   //      invite link. The roster layout was written before this transaction (prepareNativeSettings).
   const settings = asRecord(league.settings)
+  // Confirmation stores the redraft base in leagueType. Only activate the specialty
+  // on a commissioner-confirmed switch, never from a league name or inferred label.
+  const pirateRedraft = league.platform === 'sleeper' && readConfirmedPirateBase(settings) === 'redraft' &&
+    asRecord(settings.leagueTypeConfirmation).confirmedByUserId === userId
   const settingsPatch: Record<string, unknown> = {}
   const slots = savedNativeRosterSlots(settings)
   const fantraxReserveLimits = league.platform === 'fantrax' && (sport === 'NFL' || sport === 'NCAAF') && Object.keys(slots).length > 0
@@ -616,6 +643,7 @@ async function convertInTransaction(
     league: {
       platform: String(league.platform), platformLeagueId: league.platformLeagueId, syncStatus: league.syncStatus ?? null, settings: league.settings,
       columns: { playoffTeams: league.playoffTeams ?? null, playoffStartWeek: league.playoffStartWeek ?? null,
+        ...(pirateRedraft ? { leagueVariant: league.leagueVariant } : {}),
         ...(fantraxReserveLimits ? { irSlots: league.irSlots, taxiSlots: league.taxiSlots } : {}),
       },
     },
@@ -659,10 +687,15 @@ async function convertInTransaction(
       platformLeagueId: `manual-${randomUUID()}`,
       syncStatus: 'manual',
       ...leagueColumns,
+      ...(pirateRedraft ? { leagueVariant: 'pirate' } : {}),
       settings: {
         ...settings, ...settingsPatch,
         ...(stablePairKeys ? { [COLLEGE_PRO_NATIVE_TEAM_KEYS]: stablePairKeys } : {}),
-        nativeConversion: { conversionId: conversion.id, convertedAt: now.toISOString(), ...(fantraxReserveLimits ? { fantraxReserveLimits } : {}) },
+        nativeConversion: {
+          conversionId: conversion.id, convertedAt: now.toISOString(),
+          ...(pirateRedraft ? { pirateHistoryThrough: season?.season ?? league.season } : {}),
+          ...(fantraxReserveLimits ? { fantraxReserveLimits } : {}),
+        },
       } as Prisma.InputJsonValue,
     },
   })

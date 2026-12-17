@@ -64,7 +64,7 @@ vi.mock("@/lib/prisma", () => ({
     },
   },
 }))
-const webpushSend = vi.hoisted(() => vi.fn(async () => ({ statusCode: 201 })))
+const webpushSend = vi.hoisted(() => vi.fn(async (_subscription: unknown, _payload: string, _options: { TTL: number }) => ({ statusCode: 201 })))
 vi.mock("web-push", () => ({ default: { setVapidDetails: vi.fn(), sendNotification: webpushSend } }))
 
 import { apnsBody, apnsProviderToken, sendApns, __resetApnsTokenCache } from "@/lib/push-notifications/apns"
@@ -171,6 +171,26 @@ describe("sendPushToUser — iPhones and browsers are separate", () => {
     expect(results.find((r) => r.subscriptionId === "ios-1")).toMatchObject({ ok: true })
     expect(results.filter((r) => r.error === "VAPID not configured")).toHaveLength(1)
     expect(webpushSend).not.toHaveBeenCalled()
+  })
+
+  it("retries a Pirate push only on the failed device and caps provider retention at lock", async () => {
+    process.env.VAPID_PUBLIC_KEY = "pub"
+    process.env.VAPID_PRIVATE_KEY = "priv"
+    db.rows = [
+      { id: "ios-1", endpoint: `apns:${TOKEN_A}`, p256dh: "", auth: "" },
+      { id: "web-1", endpoint: "https://fcm.googleapis.com/x", p256dh: "p", auth: "a" },
+    ]
+    const expiresAt = new Date(Date.now() + 60000).toISOString()
+    const payload = { title: "Protect your roster", type: "pirate_protection_reminder", expiresAt }
+    const result = await sendPushToUser("u1", payload, { retrySubscriptionIds: ["web-1", "gone"] })
+    expect(result.map((r) => r.subscriptionId)).toEqual(["web-1"])
+    expect(apple.sent).toHaveLength(0)
+    expect(webpushSend.mock.calls[0][2].TTL).toBeLessThanOrEqual(60)
+    expect(webpushSend.mock.calls[0][2].TTL).toBeGreaterThan(0)
+    await sendPushToUser("u1", payload, { retrySubscriptionIds: ["ios-1"] })
+    expect(webpushSend).toHaveBeenCalledTimes(1)
+    expect(apple.sent).toHaveLength(1)
+    expect(Number(apple.sent[0].headers["apns-expiration"])).toBeLessThanOrEqual(Date.parse(expiresAt) / 1000)
   })
 
   it("keeps native and mobile browser alerts when desktop push is off", async () => {

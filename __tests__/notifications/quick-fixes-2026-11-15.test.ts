@@ -123,6 +123,19 @@ describe('phone alert buttons', () => {
     return { push, click, shown, opened }
   }
 
+  it.each(['pirate_protection_reminder', 'pirate_claim_created'])('opens the right Pirate Deck for %s', async (type) => {
+    const w = worker()
+    const url = 'https://allfantasy.ai/league/lg-1?tab=pirate'
+    w.push({ title: 'Pirate', type, leagueId: 'lg-1', url, expiresAt: '2000-01-01T00:00:00Z' })
+    expect(w.shown).toHaveLength(0)
+    w.push({ title: 'Pirate', type, leagueId: 'lg-1', url, expiresAt: new Date(Date.now() + 60000).toISOString() })
+    expect(w.shown).toHaveLength(1)
+    await w.click('')
+    await w.click('open')
+    await w.click('dismiss')
+    expect(w.opened).toEqual([url, url])
+  })
+
   it('the types the app really sends get a named button', () => {
     const w = worker()
     const title = (type: string) => { w.push({ title: 't', type, url: '/x' }); return w.shown.at(-1)!.options.actions[0]!.title }

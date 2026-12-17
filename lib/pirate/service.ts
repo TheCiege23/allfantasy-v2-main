@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { addPlayerToRosterData, removePlayerFromRosterData } from '@/lib/waiver-wire/roster-utils'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { lastWeekOfPlayoffRound, readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
-import { isPirateLeague, isProtectionLocked, PIRATE_PROTECTION_MAX, pirateClaimsEnabled, protectedIds, readPirateRules } from './rules'
+import { isPirateHistorySeason, isPirateLeague, isProtectionLocked, PIRATE_PROTECTION_MAX, pirateClaimsEnabled, protectedIds, readPirateRules } from './rules'
 import { PRE_LEAGUE_MATCHUP_TYPE } from '@/lib/redraft/preLeagueWeeksRules'
 import { pirateLockAt, pirateScoringPeriod } from './period'
 import { readPiratePlayerPresentation } from './playerPresentation'
@@ -122,15 +122,20 @@ export async function readPirateWeekAction(leagueId: string, userId: string, now
   if (latest.status === 'complete' || !state.enabled || isProtectionLocked(state.lockAt, now)) return null
   const set = await db.pirateProtectionSet.findUnique({
     where: { leagueId_seasonId_week_rosterId: { leagueId, seasonId: state.season.id, week: state.week, rosterId: own.id } },
-    select: { status: true },
+    select: { status: true, playerIds: true, lockAt: true },
   })
-  if (!set) return { label: 'Protect your players', week: state.week, deadline: state.lockAt }
+  // Cleared locks still have a row. Keep the task consistent with the reminder,
+  // unless the commissioner voided protections or the original deadline passed.
+  if (set?.status !== 'void' && !protectedIds(set).length) {
+    const deadline = set && state.lockAt && set.lockAt < state.lockAt ? set.lockAt : state.lockAt
+    if (!isProtectionLocked(deadline, now)) return { label: 'Protect your players', week: state.week, deadline }
+  }
   if (state.rules.claimTiming === 'before_matchup' && await pirateOpponent(state, own.id, db)) {
     const rank = await db.redraftLeagueTransaction.findUnique({
       where: { id: piratePeriodRecordId('ranking', { leagueId, seasonId: state.season.id, week: state.week, rosterId: own.id }) },
-      select: { id: true },
+      select: { metadata: true },
     })
-    if (!rank) return { label: 'Rank your claim picks', week: state.week, deadline: state.lockAt }
+    if (!pirateRecordedPlayers(rank?.metadata).length) return { label: 'Rank your claim picks', week: state.week, deadline: state.lockAt }
   }
   return null
 }
@@ -216,20 +221,28 @@ export async function pirateProtectionLimitForRoster(db: Db, state: Awaited<Retu
   return loss ? limit + 1 : limit
 }
 
-async function pirateOpponent(state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string, db: Db) {
+async function pirateMatchup(state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string, db: Db) {
   const side = [{ homeRosterId: rosterId }, { awayRosterId: rosterId }]
   const regular = state.week < state.season.playoffStartWeek
   const match = regular
     ? await db.redraftMatchup.findFirst({
         where: { seasonId: state.season.id, week: state.week, isMedianMatchup: false, OR: side },
-        select: { homeRosterId: true, awayRosterId: true },
+        select: { homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true },
       })
     : await db.redraftPlayoffMatchup.findFirst({
         where: { seasonId: state.season.id, status: { not: 'final' }, round: { roundNumber: { lt: 100 } }, OR: side },
         orderBy: { round: { roundNumber: 'asc' } },
-        select: { homeRosterId: true, awayRosterId: true },
+        select: { homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true },
       })
-  return (match?.homeRosterId === rosterId ? match.awayRosterId : match?.homeRosterId) ?? null
+  if (!match) return null
+  const home = match.homeRosterId === rosterId
+  const opponentId = home ? match.awayRosterId : match.homeRosterId
+  if (!opponentId) return null
+  return { opponentId, mine: home ? match.homeScore : match.awayScore, theirs: home ? match.awayScore : match.homeScore }
+}
+
+async function pirateOpponent(state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string, db: Db) {
+  return (await pirateMatchup(state, rosterId, db))?.opponentId ?? null
 }
 
 export async function savePirateRanking(input: {
@@ -302,6 +315,7 @@ async function resolvePirateAdvancePicks(leagueId: string, seasonId: string, db:
 export async function seedPirateClaims(leagueId: string, db: Db = prisma) {
   const league = await nativePirateLeague(leagueId, db)
   const season = await activeSeason(leagueId, db)
+  if (isPirateHistorySeason(league.settings, season.season)) return 0
   if (!canRunSeasonForSport(league.sport, season.season)) return 0
   const rules = readPirateRules(league.settings)
   const regular = await db.redraftMatchup.findMany({
@@ -396,9 +410,10 @@ export async function readPirateRosterProtections(leagueId: string, actor: strin
   if ((!publicLocks || requestedWeek === null) && !own) return { week, playerIds: [] }
   const sets = await db.pirateProtectionSet.findMany({
     where: { leagueId, seasonId: state.season.id, week, status: 'active', ...(own ? { rosterId: own.id } : {}) },
-    select: { playerIds: true, status: true },
+    select: { rosterId: true, playerIds: true, status: true },
   })
-  return { week, playerIds: [...new Set(sets.flatMap(set => protectedIds(set)))] }
+  const byRoster = Object.fromEntries(sets.map(set => [set.rosterId, protectedIds(set)]))
+  return { week, byRoster, playerIds: [...new Set(Object.values(byRoster).flat())] }
 }
 
 export async function getPirateDashboard(leagueId: string, actorUserId: string, db: Db = prisma) {
@@ -483,9 +498,8 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
       const currentRoster = new Set(rosters.find((roster) => roster.id === claim.loserRosterId)?.players.map((player) => player.playerId) ?? [])
       return [claim.id, lockRoster.filter((id) => currentRoster.has(id) && !protectedPlayers.has(id))]
     })))
-  const advanceOpponent = ownRosterId && state.enabled && state.rules.claimTiming === 'before_matchup'
-    ? await pirateOpponent(state, ownRosterId, db)
-    : null
+  const matchup = ownRosterId ? await pirateMatchup(state, ownRosterId, db) : null
+  const advanceOpponent = state.enabled && state.rules.claimTiming === 'before_matchup' ? matchup?.opponentId : null
   const advanceRecord = advanceOpponent && ownRosterId
     ? await db.redraftLeagueTransaction.findUnique({
         where: { id: piratePeriodRecordId('ranking', { leagueId, seasonId: state.season.id, week: state.week, rosterId: ownRosterId }) },
@@ -500,6 +514,7 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
     lockAt: state.lockAt,
     canEditProtections: state.enabled && !isProtectionLocked(state.lockAt),
     protectionsEnabled: state.enabled,
+    matchup,
     myRosterId: ownRosterId,
     protectionLimitForViewer: ownRosterId ? await pirateProtectionLimitForRoster(db, state, ownRosterId) : state.rules.protectionLimit,
     advanceClaim: advanceOpponent ? { opponentId: advanceOpponent, playerIds: pirateRecordedPlayers(advanceRecord?.metadata) } : null,
@@ -1125,6 +1140,7 @@ function reminderId(event: string, claimOrRosterId: string, userId: string, chan
 
 export async function enqueuePirateReminder(db: Db, input: {
   leagueId: string; userId: string; event: string; key: string; title: string; body: string; sendAfter?: Date; expiresAt?: Date
+  protection?: { seasonId: string; week: number; rosterId: string }
 }) {
   const actionHref = `/league/${encodeURIComponent(input.leagueId)}?tab=pirate`
   await db.notificationOutbox.createMany({
@@ -1134,7 +1150,8 @@ export async function enqueuePirateReminder(db: Db, input: {
       title: input.title, body: input.body, sendAfter: input.sendAfter ?? null,
       metadata: {
         actionHref, actionLabel: 'Open Pirate Deck', notificationCategory: 'league_announcements',
-        expiresAt: input.expiresAt?.toISOString(), pirateClaimId: input.key,
+        expiresAt: input.expiresAt?.toISOString(),
+        ...(input.protection ? { pirateProtection: input.protection } : { pirateClaimId: input.key }),
       },
     })),
     skipDuplicates: true,
@@ -1205,6 +1222,7 @@ export async function queuePirateProtectionReminders(leagueId: string, db: Db = 
   for (const roster of rosters) if (roster.ownerId) {
     await enqueuePirateReminder(db, { leagueId, userId: roster.ownerId, event: 'pirate_protection_reminder',
       key: `${state.season.id}:${state.week}:${roster.id}`, title: 'Lock your Pirate crew',
+      protection: { seasonId: state.season.id, week: state.week, rosterId: roster.id },
       body: 'Choose your protected players before the first game starts.', sendAfter: remindAt, expiresAt: state.lockAt })
   }
 }

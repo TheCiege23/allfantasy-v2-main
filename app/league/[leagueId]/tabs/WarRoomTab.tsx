@@ -404,7 +404,7 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
           </p>
           <div className="rdt-bridge grid gap-3 sm:grid-cols-2">
             {gatedTools.map((t) => (
-              <GatedToolCard key={t.featureId} tool={t} />
+              <GatedToolCard key={t.featureId + ':' + t.title} tool={t} />
             ))}
           </div>
         </section>

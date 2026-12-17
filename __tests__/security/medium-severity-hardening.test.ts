@@ -96,6 +96,30 @@ describe("JSON-LD cannot close its own script element", () => {
 })
 
 describe("league invite email", () => {
+  it.each(["provider", "transport"])("reports a %s failure without exposing the provider response", async (failure) => {
+    signedIn()
+    m.assertCommissioner.mockResolvedValue({ league: {} })
+    m.getLeaguePrivacySettings.mockResolvedValue({ allowEmailInvite: true })
+    m.leagueFindUnique.mockResolvedValue({ id: "lg-1", name: "Pirate", settings: { inviteCode: "CODE1234" } })
+    if (failure === "transport") m.emailsSend.mockRejectedValueOnce(new Error("private diagnostic"))
+    else m.emailsSend.mockResolvedValueOnce({ error: { message: "private diagnostic" } })
+    const { POST } = await import("@/app/api/commissioner/leagues/[leagueId]/invite/send/route")
+    const response = await POST(
+      new NextRequest("https://www.allfantasy.ai/api/commissioner/leagues/lg-1/invite/send", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type: "email", email: "friend@example.invalid" }),
+      }),
+      { params: Promise.resolve({ leagueId: "lg-1" }) },
+    )
+    expect(response.status).toBe(502)
+    const body = await response.json()
+    expect(body).toMatchObject({ ok: false, sent: false })
+    expect(body.error).not.toContain("private diagnostic")
+    expect(body.inviteUrl).toContain("CODE1234")
+    expect(m.emailsSend).toHaveBeenCalledTimes(1)
+  })
+
   it("escapes a hostile league name and never takes the link host from a header", async () => {
     signedIn()
     m.assertCommissioner.mockResolvedValue({ league: {} })
@@ -105,7 +129,7 @@ describe("league invite email", () => {
       name: '<a href="https://evil.example">Claim your prize</a>',
       settings: { inviteCode: "CODE1234", inviteExpiresAt: "2099-01-01T00:00:00Z" },
     })
-    m.emailsSend.mockResolvedValue({ error: null })
+    m.emailsSend.mockResolvedValue({ data: { id: 'test-mail-id' }, error: null })
 
     const { POST } = await import("@/app/api/commissioner/leagues/[leagueId]/invite/send/route")
     const res = await POST(
@@ -121,7 +145,9 @@ describe("league invite email", () => {
     expect(sent.html).not.toContain('<a href="https://evil.example"')
     expect(sent.html).toContain("&lt;a href=&quot;https://evil.example&quot;&gt;")
     expect(sent.html).not.toContain("://evil.example/")
-    expect((await res.json()).inviteUrl).not.toContain("evil.example")
+    const result = await res.json()
+    expect(result.inviteUrl).not.toContain("evil.example")
+    expect(result.sent).toBe(true)
   })
 })
 
@@ -224,6 +250,7 @@ describe("shared rate limit", () => {
           headers: { "content-type": "application/json", "cf-connecting-ip": ip },
           body: JSON.stringify({ password: `guess-${i}` }),
         }),
+        {},
       )
     // 6 addresses x 7 guesses = 42: never enough on any one address to trip the
     // per-address lockout (8), but past the global ceiling (40).

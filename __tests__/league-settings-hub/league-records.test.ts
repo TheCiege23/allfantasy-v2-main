@@ -207,7 +207,7 @@ describe('rivalries', () => {
 
   it('says who won the closest game when the first manager lost it', () => {
     // Ben lost to Cy by 5.5 and by 40.
-    expect(rivalrySummary(p, 'b', 'c')?.closest).toEqual({ season: '2024', week: 2, margin: 5.5, winner: 'b' === 'c' ? 'a' : 'b' })
+    expect(rivalrySummary(p, 'b', 'c')?.closest).toEqual({ season: '2024', week: 2, margin: 5.5, winner: 'b' })
   })
 
   it('reports zero games, not a record, for two managers who never met', () => {

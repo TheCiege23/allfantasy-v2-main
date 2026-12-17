@@ -73,6 +73,12 @@ export function isPirateLeague(league: { leagueType?: string | null; leagueVaria
   return league.leagueType?.toLowerCase() === 'pirate' || league.leagueVariant?.toLowerCase() === 'pirate'
 }
 
+/** Imported final scores are history. Only a new hosted season can award a steal. */
+export function isPirateHistorySeason(settings: unknown, season: number): boolean {
+  const through = record(record(settings).nativeConversion).pirateHistoryThrough
+  return typeof through === 'number' && season <= through
+}
+
 export function readPirateRules(settings: unknown): PirateRules {
   const root = record(settings)
   const rules = record(record(record(root.conceptRules).extensions).pirate)

@@ -1,3 +1,4 @@
+import { signupSeatReturnPath } from "@/lib/league-join/joinLanding"
 import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/auth/breachedPassword"
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
@@ -930,7 +931,9 @@ export async function POST(req: Request) {
         // confirmation is enforced app-wide by AgeConfirmationPrompt (SafeGlobalChrome), so nothing
         // required is skipped; the auto-generated username can be changed in Settings. The home
         // card's resend button already used /import.
-        const verifyUrl = `${emailOrigin}/verify/email?token=${encodeURIComponent(rawToken)}&returnTo=${encodeURIComponent("/import")}`
+        // A team invitation already identifies the league. Return to its preview without auto-joining.
+        const returnTo = signupSeatReturnPath(body.seatInvite) ?? "/import"
+        const verifyUrl = `${emailOrigin}/verify/email?token=${encodeURIComponent(rawToken)}&returnTo=${encodeURIComponent(returnTo)}`
 
         const { buildVerificationEmailHtml, resolveEmailSafeName } = await import("@/lib/email/verification-email-html")
         const safeName = resolveEmailSafeName({ username })

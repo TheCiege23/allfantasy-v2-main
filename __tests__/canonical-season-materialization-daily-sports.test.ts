@@ -25,7 +25,7 @@ vi.mock('@/lib/prisma', () => ({
     league: { findUnique: mocks.leagueFindUnique },
     leagueTeam: { findMany: mocks.teamFindMany },
     redraftSeason: { findUnique: mocks.seasonFindUnique, create: mocks.seasonCreate, upsert: mocks.seasonUpsert },
-    redraftRoster: { create: mocks.rosterCreate, upsert: mocks.rosterUpsert },
+    redraftRoster: { create: mocks.rosterCreate, upsert: mocks.rosterUpsert, findMany: vi.fn(async () => []) },
   },
 }))
 vi.mock('@/lib/league-runtime/reconcileRosterRedraftLinks', () => ({ reconcileRosterRedraftLinks: mocks.reconcile }))

@@ -4,7 +4,7 @@ import { LeagueInviteCard } from '@/components/invite/LeagueInviteCard'
 import type { InviteLeagueCard as InviteLeagueCardData } from '@/lib/league-join/inviteLeagueCard'
 import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -24,6 +24,7 @@ type Preview = { leagueId: string; name: string | null; sport: string; requiresP
 
 
 export default function JoinByCodePage() {
+  const router = useRouter()
   const searchParams = useSearchParams()
   const codeFromUrl = searchParams?.get('code')?.trim()
   /* A private league's commissioner approved this player's Find a League request (./ApprovedRequestJoin). */
@@ -187,7 +188,10 @@ export default function JoinByCodePage() {
                   : 'You joined the league.',
             )
             if (data.leagueId && !data.creatorLeagueId) {
-              window.location.assign(joinLandingHref(data))
+              // On WebKit, unloading during a seat claim can cancel pending chunks and
+              // reload the invitation. Replace it in-app so Back cannot replay the invite.
+              if (team && !data.memberOnly) router.replace(joinLandingHref(data))
+              else window.location.assign(joinLandingHref(data))
             }
             return null
           }
@@ -238,7 +242,7 @@ export default function JoinByCodePage() {
           setMessage('Something went wrong')
         })
     },
-    [effectiveCode, es, password, src, team]
+    [effectiveCode, es, password, router, src, team]
   )
 
   /*

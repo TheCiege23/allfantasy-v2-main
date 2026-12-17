@@ -2897,7 +2897,9 @@ function LeagueTabRouter({
           rulesSlot={imported ? undefined : <LeagueRulesHomeHost leagueId={leagueId} blocked={settingsOpen} />}
           imported={imported}
           formatRows={tabDefs.filter((item) => SIMPLE_HOME_FORMAT_TABS.has(item.id))}
-          formatSlot={stakesFormat ? <LeagueStakesCard leagueId={leagueId} format={stakesFormat} onSelectTab={onSelectTab} /> : null}
+          formatSlot={imported && hasPirateSurface(selectedLeague)
+            ? <PirateActionLauncher home leagueId={leagueId} primary="protections" live={false} />
+            : stakesFormat ? <LeagueStakesCard leagueId={leagueId} format={stakesFormat} onSelectTab={onSelectTab} /> : null}
           nextSlot={plainRedraft && !imported ? undefined : whatsNext}
         />,
       )
@@ -3062,7 +3064,7 @@ function LeagueTabRouter({
     case 'league_rankings':
       return <LeagueRecordScreen league={selectedLeague} mode="rankings" />
     case 'trade_ideas':
-      return <TradeIdeasScreen league={selectedLeague} onOpenTab={onSelectTab} />
+      return <TradeIdeasScreen league={selectedLeague} teams={teamSlots} onOpenTab={onSelectTab} />
     case 'decide':
       return (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 lg:px-6">

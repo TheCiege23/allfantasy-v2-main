@@ -94,9 +94,8 @@ import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { resolveSleeperKeeperFlow } from '@/lib/league/sleeperKeeperFlow'
 import { SleeperKeepers } from '@/components/core-app/screens/SleeperKeepers'
 import { isImportedPlatform, isNativePlatform } from '@/lib/league/isNativeLeague'
-import { hasPirateSurface, offersPirateDeckPreview } from '@/lib/pirate/surface'
+import { hasPirateSurface } from '@/lib/pirate/surface'
 import { PirateActionLauncher } from '@/components/pirate/PirateActionLauncher'
-import { PirateDeckPreview } from '@/components/pirate/PirateDeckPreview'
 import { searchFinderPlayers, getPlayerDetail } from '@/lib/core-app/playerFinder'
 import { readFinderDynastyMarkers } from '@/lib/core-app/dynastyMarkerRead'
 import { normalizeFinderSport } from '@/lib/core-app/finderSports'
@@ -1954,9 +1953,9 @@ export default async function AfCorePage({
         unread: chatUnread.total,
         mentions: chatUnread.mentions,
       }}
-      /* Connected leagues only: one hosted here already has the live Pirate Deck as its own tab. */
-      homeFeature={activeKey === 'home' && segment === '' && selectedLeagueRow && offersPirateDeckPreview(selectedLeagueRow)
-        ? <PirateDeckPreview key={selectedLeagueRow.id} leagueId={selectedLeagueRow.id} /> : null}
+      /* The Pirate card: live actions for a league hosted here, practice for a connected one. */
+      homeFeature={activeKey === 'home' && segment === '' && selectedLeagueRow && hasPirateSurface(selectedLeagueRow)
+        ? <PirateActionLauncher home leagueId={selectedLeagueRow.id} isCommissioner={Boolean(selectedLeagueRow.isCommissioner)} primary="protections" live={isNativePlatform(selectedLeagueRow.platform)} /> : null}
       leagueActions={selectedLeagueId && selectedLeagueRow && (activeKey !== 'commissioner' || isDynastyLeague(selectedLeagueRecord)) && (
         <Suspense key={`league-actions|${selectedLeagueId}`} fallback={null}>
           <CoreLeagueActions

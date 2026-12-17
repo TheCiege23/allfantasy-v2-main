@@ -63,6 +63,8 @@ export type ScoreboardGame = {
 }
 
 export type LeagueScoreboard = {
+  /** Oldest stored matchup update for this week, never the page render time. */
+  syncedAt?: string | null
   seasonYear: number
   week: number
   games: ScoreboardGame[]
@@ -160,7 +162,7 @@ export async function getLeagueScoreboard(args: {
   const rows = await prisma.weeklyMatchup
     .findMany({
       where: { leagueId: platformLeagueId, seasonYear, week },
-      select: { rosterId: true, matchupId: true, pointsFor: true, win: true },
+      select: { rosterId: true, matchupId: true, pointsFor: true, win: true, updatedAt: true },
     })
     .catch(() => [])
 
@@ -336,6 +338,8 @@ export async function getLeagueScoreboard(args: {
     seasonYear,
     week,
     games,
+    syncedAt: rows.every(row => row.updatedAt instanceof Date)
+      ? new Date(Math.min(...rows.map(row => row.updatedAt.getTime()))).toISOString() : null,
     allUnplayed: !anyScored,
     unpaired,
     projectionBasis:
