@@ -103,7 +103,6 @@ interface TradeOffer {
   userGets: Array<{ pickOverall: number; round: number; pick: number; value: number }>
   netEV: number
   grossEV: number
-  acceptanceOdds: number
   riskAdjustedEV: number
   minimumAsk: { pickOverall: number; round: number; value: number }
   walkAwayThreshold: number
@@ -397,6 +396,15 @@ function VolatilityBadge({ v }: { v: VolatilityMeter }) {
       </div>
     </div>
   )
+}
+
+/** How a pick swap looks to the other team, from the pick values on the card. Not a chance: nobody has measured one. */
+export function pickTradePartnerView(offer: { userGives: Array<{ value: number }>; userGets: Array<{ value: number }> }): string {
+  const theyGet = offer.userGives.reduce((sum, pick) => sum + pick.value, 0)
+  const theyGive = offer.userGets.reduce((sum, pick) => sum + pick.value, 0)
+  if (theyGet >= theyGive * 1.1) return 'They gain value'
+  if (theyGet >= theyGive * 0.9) return 'About even'
+  return "They'd want more"
 }
 
 export default function MockDraftSimulatorClient({
@@ -2728,8 +2736,8 @@ export default function MockDraftSimulatorClient({
 
                     <div className="grid grid-cols-3 gap-2">
                       <div className="rounded-lg bg-white/5 p-2 text-center">
-                        <div className="text-[11px] text-gray-500">Acceptance Odds</div>
-                        <div className={`text-sm font-bold tabular-nums ${offer.acceptanceOdds >= 50 ? 'text-green-400' : offer.acceptanceOdds >= 30 ? 'text-amber-400' : 'text-red-400'}`}>{offer.acceptanceOdds}%</div>
+                        <div className="text-[11px] text-gray-400">Their side</div>
+                        <div className="text-sm font-semibold text-gray-200">{pickTradePartnerView(offer)}</div>
                       </div>
                       <div className="rounded-lg bg-white/5 p-2 text-center">
                         <div className="text-[11px] text-gray-500">Minimum Ask</div>
@@ -2784,8 +2792,8 @@ export default function MockDraftSimulatorClient({
 
                     <div className="grid grid-cols-3 gap-2">
                       <div className="rounded-lg bg-white/5 p-2 text-center">
-                        <div className="text-[11px] text-gray-500">Acceptance Odds</div>
-                        <div className={`text-sm font-bold tabular-nums ${offer.acceptanceOdds >= 50 ? 'text-green-400' : offer.acceptanceOdds >= 30 ? 'text-amber-400' : 'text-red-400'}`}>{offer.acceptanceOdds}%</div>
+                        <div className="text-[11px] text-gray-400">Their side</div>
+                        <div className="text-sm font-semibold text-gray-200">{pickTradePartnerView(offer)}</div>
                       </div>
                       <div className="rounded-lg bg-white/5 p-2 text-center">
                         <div className="text-[11px] text-gray-500">Minimum Ask</div>
