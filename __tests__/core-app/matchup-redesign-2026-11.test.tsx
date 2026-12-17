@@ -12,6 +12,8 @@ vi.mock('next/navigation', async (orig) => ({
 const lang = vi.hoisted(() => ({ language: 'en' as 'en' | 'es' }))
 vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useOptionalLanguage: () => ({ language: lang.language }) }))
 
+import { DynastyScore, DynastyStarters, DynastyHistory } from '@/components/league/native/screens/DynastyMatchupCards'
+import { matchupCenterFromMatchupData } from '@/lib/matchup-center/importedMatchupCenter'
 import Matchup from '@/components/core-app/screens/Matchup'
 import type { MatchupData, MatchupPlayerCell, MatchupSlot } from '@/lib/core-app/matchup'
 import { lineupHoles, slotFamily, swingGame, toWin } from '@/lib/core-app/matchupInsights'
@@ -74,6 +76,29 @@ function data(state: 'upcoming' | 'live' | 'final' = 'live', lineup: MatchupSlot
     },
   }
 }
+
+describe('dynasty preview and Open League', () => {
+  it.each(['upcoming', 'live', 'final'] as const)('matches the %s scoreboard, slot cards, reserves and series', state => {
+    const fixture = data(state)
+    fixture.reserves = { capacity: 2, you: ['Reserve'], opponent: [] }
+    fixture.headToHead = { wins: 3, losses: 5, ties: 0, seasons: [2025, 2026],
+      meetings: Array.from({ length: 8 }, (_, i) => ({ season: 2025, week: 8 - i, you: i < 3 ? 120 : 90, them: 100 })) }
+    const mapped = matchupCenterFromMatchupData(fixture, { leagueId: 'l1', season: 2026, sport: 'NFL', conceptOverlay: null })!
+    const payload = { ...mapped, refreshIntervalMs: 0, insights: { matchupEdge: '', startSit: '', weather: '', injuryNews: '', swingPlayers: [], riskLevel: 'low' as const, floorVsCeiling: '' } }
+    const preview = render(<Matchup data={fixture} />).container
+    const opened = render(<>
+      <DynastyScore data={payload} />
+      <DynastyStarters data={payload} sport="NFL" protectedWeek={() => undefined} />
+      <DynastyHistory data={payload} />
+    </>).container
+    for (const selector of ['.af-mu-team', '.af-mu-percent', '.af-mu-board-row', '.af-mu-ir', '.af-mu-series']) {
+      const text = (el: HTMLElement) => Array.from(el.querySelectorAll(selector), x => x.textContent)
+      expect(text(preview).length).toBeGreaterThan(0)
+      expect(text(opened), selector).toEqual(text(preview))
+    }
+    expect(opened.querySelectorAll('.af-mu-series li')).toHaveLength(8)
+  })
+})
 
 describe('the scoreboard', () => {
   it('shows both scored totals big, with the live line under each: proj · left to play · live', () => {

@@ -7,6 +7,9 @@ import type { NativeMatchupExtras } from './nativeMatchupModel'
 export type MatchupGameStatus = 'upcoming' | 'live' | 'final' | 'unknown'
 
 export type MatchupPlayerSlot = {
+  /** Lineup position can differ from the player's position (FLEX, SFLEX). */
+  slotLabel?: string
+  preview?: Pick<import('@/lib/core-app/matchup').MatchupPlayerCell, 'result' | 'statLine' | 'ownPoints' | 'actual' | 'unavailable' | 'designation' | 'injury'>
   playerId: string
   name: string
   position: string
@@ -62,6 +65,7 @@ export type MatchupSidePayload = {
   projectedTotalIncludesFallback: boolean
   rosterId: string
   teamName: string
+  previewTeam?: import('@/lib/core-app/matchup').MatchupTeam
   avatarUrl: string | null
   record: { wins: number; losses: number; ties: number }
   winPct: number
@@ -95,6 +99,11 @@ export type MatchupInsightsBlock = {
 }
 
 export type MatchupCenterPayload = {
+  previewScore?: { you: number; opponent: number } | null
+  previewContext?: Pick<import('@/lib/core-app/matchup').MatchupData, 'playerScoring' | 'winProbability' | 'identityNote' | 'starterCountsBySide'> & {
+    scoreNote?: string
+    bestBall?: boolean
+  }
   reserves?: import('@/lib/core-app/matchup').MatchupData['reserves']
   headToHead?: import('@/lib/core-app/matchup').MatchupData['headToHead']
   leagueId: string

@@ -165,8 +165,8 @@ describe('NativeMatchupScreen on the league’s own season', () => {
     expect([...document.querySelectorAll('.nls-pts')].map((e) => e.textContent)).toEqual(['—', '—'])
   })
 
-  it.each([[28, '28th', 'easy'], [16, '16th', 'even'], [5, '5th', 'hard']] as const)(
-    'a starter with opponent rank %s shows the matchup tone, kickoff, forecast and projection', async (rank, label, tone) => {
+  it.each([[28, 'easy'], [16, 'mid'], [5, 'tough']] as const)(
+    'a starter with opponent rank %s shows the matchup tone, kickoff, forecast and projection', async (rank, tone) => {
     const wx = { indoors: false, symbol: '☔', conditionLabel: 'Rain', temperatureF: 46.6, windSpeedMph: 11, precipChancePct: 70 }
     const upcoming = { ...slot('Starter One', 0), gameStatus: 'upcoming', gameLabel: 'Scheduled', opponent: 'NYG', afProjectedPoints: 20.02, headshotUrl: 'https://example.test/h.jpg',
       outlook: { homeAway: 'away', kickoffTimeIso: '2026-11-22T18:00:00.000Z', opponentRank: { rank, of: 32, position: 'PG', allowedPerGame: 20.1, games: 10 }, teamLogoUrl: null, byeWeek: 7, weather: wx } }
@@ -175,19 +175,16 @@ describe('NativeMatchupScreen on the league’s own season', () => {
       '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
     })
     render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
-    const chip = await screen.findByTestId('matchup-opponent-rank-Starter One')
-    expect(chip.textContent).toContain(`vs PG ${label}`)
+    const chip = await screen.findByText('DEF #' + rank + ' vs PG')
     expect(chip.getAttribute('data-tone')).toBe(tone)
-    expect(screen.getByTestId('matchup-weather-Starter One').textContent).toContain('☔ 47°')
-    expect(screen.getByTestId('matchup-proj-Starter One').textContent).toBe('20.0')
-    const row = chip.closest('li')!
-    const opponent = row.querySelector('.nls-ranked-opponent')
-    expect(opponent?.textContent).toBe('@ NYG')
-    expect(opponent?.getAttribute('data-tone')).toBe(tone)
-    // His points are a dash until he plays; the projection is not his score.
-    expect(row.querySelector('.nls-pts[data-side=left]')?.firstChild?.textContent).toBe('—')
-    // The finished starter beside him has no chips and no projection under his score.
-    expect(screen.queryByTestId('matchup-proj-Starter Two')).toBeNull()
+    expect(chip.getAttribute('title')).toContain('20.1 points allowed per game')
+    const row = chip.closest('[role="row"]')!
+    expect(row.textContent).toContain('☔ 47°F · 11 mph')
+    expect(row.querySelector('.af-mu-game-opponent')?.textContent).toContain('@ NYG')
+    await waitFor(() => expect(row.querySelector('.af-mu-half-game')?.textContent).toMatch(/\d+:\d{2}/))
+    expect(row.querySelector('.af-mu-half-pts')?.textContent).toBe('20.0')
+    expect(row.querySelectorAll('.af-mu-defense')).toHaveLength(1)
+    expect(row.querySelectorAll('.af-mu-half-proj')).toHaveLength(0)
   })
 
   it('a team defense shows Sleeper’s projection, named, where the AF engine has none', async () => {
@@ -199,12 +196,10 @@ describe('NativeMatchupScreen on the league’s own season', () => {
       '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
     })
     render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
-    const d = await screen.findByTestId('matchup-proj-Cardinals')
-    expect(d.textContent).toBe('6.4 Sleeper')
-    expect(d.getAttribute('data-source')).toBe('sleeper')
-    const q = screen.getByTestId('matchup-proj-Passer')
-    expect(q.textContent).toBe('20.0')
-    expect(q.getAttribute('data-source')).toBe('allfantasy')
+    const label = await screen.findByText('Sleeper')
+    const points = label.closest('.af-mu-half-pts')!
+    expect(points.textContent).toContain('6.4')
+    expect(points.closest('[role="row"]')?.querySelector('[data-align="right"] .af-mu-half-pts')?.textContent).toBe('20.0')
   })
 
   it('a commissioner with no team still sees the week’s games', async () => {
@@ -315,7 +310,30 @@ describe('This week', () => {
     expect(screen.queryByTestId('matchup-cant-play')).toBeNull()
   })
 
-  it('keeps the starters and every game of the week behind doors, remembered per league', async () => {
+  it('shows dynasty starters immediately even when the old disclosure was closed', async () => {
+    window.localStorage.setItem('af-week-doors:lg1', '[]')
+    stubFetch({
+      '/matchup-center': () => payload(7, {}, {
+        left: side('rA', 'Aces', 681, [{ ...slot('Starter One', 400), slotLabel: 'FLEX' }]),
+        reserves: { capacity: 1, you: ['Reserved'], opponent: [] },
+        headToHead: { wins: 1, losses: 0, ties: 0, meetings: [{ season: 2025, week: 2, you: 99, them: 90 }] },
+      }),
+      '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
+    })
+    render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
+    const row = (await screen.findByText('Starter One')).closest('.af-mu-board-row')!
+    expect(row.closest('details')).toBeNull()
+    expect(row.querySelector('.af-mu-slot')?.textContent).toBe('FLEX')
+    expect(document.querySelectorAll('.af-mu-h2h .af-mu-team')).toHaveLength(2)
+    expect(screen.getByText('Reserved')).toBeTruthy()
+    expect(screen.getByText('Your history with them · Bears')).toBeTruthy()
+    expect(screen.getByText('99.00 – 90.00')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Edit my lineup' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Waivers' })).toBeTruthy()
+  })
+
+  it('remembers lineup and game doors for non-dynasty leagues', async () => {
+    const league = { id: 'lg1', name: 'Big League', sport: 'NBA', season: 2026, teamCount: 36, platform: 'manual', format: 'redraft', settings: {} } as unknown as UserLeague
     stubFetch({
       '/matchup-center': () => payload(7, {}),
       '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [boardGame('g1', 'Aces', 681, 'Bears', 718, { mine: true })] }),

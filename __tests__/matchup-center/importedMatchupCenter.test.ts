@@ -72,7 +72,8 @@ describe('imported league Matchup tab', () => {
     expect(p.left.starters.map((s) => s.name)).toEqual(['Patrick Mahomes', 'Monday Guy'])
     expect(p.right.starters.map((s) => s.name)).toEqual(['Jalen Hurts', 'Empty'])
     expect(p.left.starters[0]).toMatchObject({ playerId: '4046', currentPoints: 22.5, gameStatus: 'final', gameLabel: 'Final' })
-    expect(p.left.starters[1]).toMatchObject({ opponent: 'NYG', outlook: { homeAway: 'away', kickoffTimeIso: '2026-11-24T01:15:00Z' } })
+    expect(p.right.starters[1].slotLabel).toBe('FLEX')
+    expect(p.left.starters[1]).toMatchObject({ slotLabel: 'FLEX', opponent: 'NYG', outlook: { homeAway: 'away', kickoffTimeIso: '2026-11-24T01:15:00Z' } })
   })
 
   it('a finished week reads final; no fixture on file is no payload', () => {
