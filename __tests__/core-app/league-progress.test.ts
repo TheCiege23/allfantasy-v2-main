@@ -3,7 +3,7 @@ import { bracket, formatOf, out, sleeperBracket, survivor, tournament } from '@/
 import { loadLeagueProgress } from '@/lib/core-app/loadLeagueProgress'
 
 const db = vi.hoisted(() => ({
-  $queryRaw: vi.fn(async () => []),
+  $queryRaw: vi.fn(async (): Promise<unknown[]> => []),
   league: { findMany: vi.fn() }, tournamentLeagueParticipant: { findMany: vi.fn(async () => []) },
   bigBrotherCycle: { findMany: vi.fn() }, guillotineElimination: { findMany: vi.fn() },
   guillotineRosterState: { findMany: vi.fn(async () => []) },
@@ -25,6 +25,19 @@ describe('league list results', () => {
     const one = await loadLeagueProgress('one', ['a','b'])
     const two = await loadLeagueProgress('two', ['a','b'])
     expect([one.a.label,one.b.label,two.a.label,two.b.label]).toEqual(['1st Round','Bowl 1st Round','Bowl 1st Round','1st Round'])
+  })
+  it('rechecks imported NFL byes and bracket assignments after reseeding', async () => {
+    db.league.findMany.mockResolvedValue(['1','3'].map(id => ({
+      id, platform: 'sleeper', platformLeagueId: id, sport: 'NFL', season: 2026,
+      teams: [{externalId: id}], redraftSeasons: [],
+    })))
+    db.$queryRaw.mockResolvedValueOnce(['1','3'].map(id => ({
+      leagueId: id, platformLeagueId: id, season: 2026,
+      ps: { playoffWeekStart: 15, winnersBracket: [{r:1,t1:3,t2:4},{r:2,t1:1}], losersBracket: [] },
+    })))
+    const results = await loadLeagueProgress('user', ['1','3'])
+    expect(results['1'].label).toBe('1st Round')
+    expect(results['3'].label).toBe('Bowl 1st Round')
   })
   it('only treats a directly seeded second-round team as on bye', () => {
     const games = [{r:1,t1:1,t2:2},{r:2,t1:3,t2:4,t2_from:{w:2}}]

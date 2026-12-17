@@ -64,7 +64,7 @@ function nativeBracket(l: League, roster: string, format: string) {
   return bracket(format, roster, games, current)
 }
 
-async function imported(l: League, format: string, now: ReturnType<typeof currentSleeperWeek>) {
+async function imported(l: League, format: string, now: ReturnType<typeof currentSleeperWeek>, saved: Record<string, unknown>) {
   if (l.teams.length !== 1) return null
   const team = l.teams[0]
   if (team.eliminatedAt) return out(format)
@@ -81,8 +81,8 @@ async function imported(l: League, format: string, now: ReturnType<typeof curren
   const local = record(l.settings)
   const settings = [local, record(local.settings), record(local.rawSettings)]
     .find(v => v.playoff_start_week != null || v.playoff_week_start != null || v.playoffWeekStart != null)
-  let start = Number(settings?.playoff_start_week ?? settings?.playoff_week_start ?? settings?.playoffWeekStart)
-  let roundType = Number(settings?.playoff_round_type ?? settings?.playoffRoundType)
+  let start = Number(settings?.playoff_start_week ?? settings?.playoff_week_start ?? settings?.playoffWeekStart ?? saved.playoffWeekStart)
+  let roundType = Number(settings?.playoff_round_type ?? settings?.playoffRoundType ?? local.playoff_round_type)
   if (!Number.isFinite(start)) {
     const info = record(await sleeperRailFeed(path, 900_000).catch(() => null))
     if (Number(info.season) !== now.season) return null
@@ -91,7 +91,9 @@ async function imported(l: League, format: string, now: ReturnType<typeof curren
   }
   if (!(start > 0 && now.week >= start)) return null
   const round = 1 + Math.floor((now.week - start) / (roundType === 2 ? 2 : 1))
-  for (const bowl of [false, true]) {
+  // The import can predate a reseed. Use it only to pick which live bracket to request first.
+  const bowlFirst = !!sleeperBracket(format, team.externalId, saved.losersBracket, true, round)
+  for (const bowl of [bowlFirst, !bowlFirst]) {
     const games = await sleeperRailFeed(path + (bowl ? '/losers_bracket' : '/winners_bracket'), 180_000).catch(() => null)
     const status = sleeperBracket(format, team.externalId, games, bowl, round)
     if (status) return status
@@ -185,7 +187,7 @@ export async function loadLeagueProgress(userId: string, ids: string[]) {
     }
     return null
   }
-  await Promise.all(leagues.map(async l => {
+  async function resolveLeague(l: League) {
     const format = formatOf(l)
     const season = Math.max(l.season, l.redraftSeasons[0]?.season ?? 0)
     if (l.teams.length === 1 && l.seasons?.some(s => s.season === season && s.championTeamId === l.teams[0].id)) {
@@ -193,12 +195,12 @@ export async function loadLeagueProgress(userId: string, ids: string[]) {
       return
     }
     let result = isNativePlatform(l.platform) ? nativeResult(l, format) : l.teams.length === 1 && l.teams[0].eliminatedAt ? out(format) : null
-    if (!result && !['survivor','guillotine','big_brother','survivor_guillotine'].includes(format) && l.platform.toLowerCase() === 'sleeper' && l.teams.length === 1) {
-      const saved = stored.find(s => s.leagueId === l.id && s.season === l.season && s.platformLeagueId === l.platformLeagueId)
-      const ps = record(saved?.ps)
+    const saved = stored.find(s => s.leagueId === l.id && s.season === l.season && s.platformLeagueId === l.platformLeagueId)
+    const ps = record(saved?.ps)
+    if (!result && (l.sport !== 'NFL' || (now && l.season < now.season)) && !['survivor','guillotine','big_brother','survivor_guillotine'].includes(format) && l.platform.toLowerCase() === 'sleeper' && l.teams.length === 1) {
       const id = l.teams[0].externalId
       const width = Number(record(l.settings).playoff_round_type) === 2 ? 2 : 1
-      const week = l.sport === 'NFL' && now?.season === l.season ? now.week : Number(record(l.settings).current_week)
+      const week = Number(record(l.settings).current_week)
       const current = Math.floor((week - Number(ps.playoffWeekStart)) / width) + 1
       if (id && ps.bracketPlacementVersion === 2 && String(ps.championRosterId) === id)
         result = progress(format, 'Champion', 'won')
@@ -215,7 +217,7 @@ export async function loadLeagueProgress(userId: string, ids: string[]) {
       const week = size && me ? espnKnockoutWeek({ size, me, league }) : null
       if (week) result = out(format, weekText(week))
     }
-    if (!result && !isNativePlatform(l.platform)) result = await imported(l, format, now)
+    if (!result && !isNativePlatform(l.platform)) result = await imported(l, format, now, ps)
     // A recorded fixture proves participation, not playoff qualification or a bye.
     if (!result && !isNativePlatform(l.platform) && l.teams.length === 1) {
       const fixture = fixtures.find(f => f.leagueId === l.platformLeagueId && f.seasonYear === l.season &&
@@ -224,7 +226,11 @@ export async function loadLeagueProgress(userId: string, ids: string[]) {
         result = progress(format, 'Week ' + fixture.week, 'active')
     }
     if (result) results.set(l.id, result)
-  }))
+  }
+  // Keep cold requests within the shared feed queue, including large directories.
+  for (let i = 0; i < leagues.length; i += 8) {
+    await Promise.all(leagues.slice(i, i + 8).map(resolveLeague))
+  }
   for (const { league, advancementStatus } of entries) {
     const status = tournament(advancementStatus, league.round.roundNumber, league.round.status)
     if (league.leagueId && status) results.set(league.leagueId, status)

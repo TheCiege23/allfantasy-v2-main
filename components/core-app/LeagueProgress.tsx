@@ -24,7 +24,7 @@ function createStore(userId: string) {
     running = true
     const ids = [...refs.keys()].filter(id => Date.now() - (fetched.get(id) ?? 0) >= 60000)
     while (ids.length && refs.size) {
-      const batch = ids.splice(0, 40)
+      const batch = ids.splice(0, 16)
       const params = new URLSearchParams()
       for (const id of batch) params.append('league', id)
       let data: Record<string, Progress> = {}
