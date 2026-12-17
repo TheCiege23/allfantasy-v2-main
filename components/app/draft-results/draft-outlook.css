@@ -103,5 +103,5 @@
   .d3-page .d3-card :is(th,td) { padding: 9px 4px; font-size: 12px; }
   .d3-title th:first-child { width: 37%; }
   .d3-page .d3-title :is(td,th), .d3-slots :is(td,th) { font-size: 12px; }
-  .d3-page .d3-title thead th, .d3-slots thead th { font-size: 10px; }
+  .d3-page .d3-title thead th, .d3-slots thead th { font-size: 11px; }
 }
