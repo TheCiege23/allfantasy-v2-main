@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
@@ -137,7 +138,7 @@ function LeagueLineupLink({ league }: { league: TriageLeague }) {
   })
   const body = (
     <>
-      <span className="af-gp-league-name">{league.leagueName}</span>
+      <span className="af-gp-league-name">{league.leagueName}</span><LeagueProgress id={league.leagueId} />
       <span className="af-gp-plat" data-platform={league.platform ?? undefined}>
         {platformLabel(league.platform).toUpperCase()}
         {link?.external ? ' ↗' : ''}

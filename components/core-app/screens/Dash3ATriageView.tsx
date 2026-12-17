@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ClubLogo } from '@/components/core-app/ClubLogo'
@@ -363,7 +364,7 @@ export function Dash3ATriageView({
                       <span className="af-triage-league-platform" data-platform={l.platform.toLowerCase()}>
                         {l.platform.toUpperCase()}
                       </span>
-                      <span className="af-triage-fix-name">{l.name}</span>
+                      <span className="af-triage-fix-name">{l.name}</span><LeagueProgress id={l.id} />
                       <span className="af-triage-slot" data-slot="starter">
                         {slotLabel('starter', es)}
                       </span>
@@ -408,7 +409,7 @@ export function Dash3ATriageView({
             ...(extraFreeAgents.map((l) => (
                 <li key={`fa-${l.id}`} className="af-triage-fix">
                   <span className="af-triage-fix-league">
-                    <span className="af-triage-fix-name">{l.name}</span>
+                    <span className="af-triage-fix-name">{l.name}</span><LeagueProgress id={l.id} />
                     <span className="af-triage-slot" data-slot="starter">
                       {slotLabel('starter', es)}
                     </span>
@@ -556,7 +557,7 @@ export function Dash3ATriageView({
                     {otherLeagues.map((l) => (
                       <Link key={l.id} href={l.href} className="af-triage-league" data-slot={l.slot ?? undefined}>
                         <span className="af-triage-league-platform">{l.platform.toUpperCase()}</span>
-                        {l.name}
+                        {l.name}<LeagueProgress id={l.id} />
                         {/* Where he sits in THIS league — the difference between
                             "act here" and "no action needed". Absent when the
                             roster could not be read; never defaulted to bench. */}

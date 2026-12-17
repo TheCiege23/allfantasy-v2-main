@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { useState } from 'react'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import Link from 'next/link'
@@ -342,7 +343,7 @@ export default function FormatHub({ data }: { data: FormatHubData }) {
                       {PLATFORM_MARK[l.platform] ?? 'AF'}
                     </span>
                     <div className="afh-row-main">
-                      <span className="afh-card-name">{l.name}</span>
+                      <span className="afh-card-name">{l.name}</span><LeagueProgress id={l.leagueId} />
                       <span className="afh-card-sub">
                         {l.sub}
                         {l.youCommission ? c(' · you commish') : ''}

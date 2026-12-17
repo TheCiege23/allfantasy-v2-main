@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import type { SeasonOutlook as SeasonOutlookData } from '@/lib/core-app/seasonOutlook'
 import type { FreshnessMeta } from '@/lib/sports-os/freshness'
@@ -207,7 +208,7 @@ export function SeasonOutlook({ data, freshness = null }: SeasonOutlookProps) {
                           className="af-so-league"
                           data-platform={l.platform}
                         >
-                          {l.leagueName}
+                          {l.leagueName}<LeagueProgress id={l.leagueId} />
                         </Link>
                         <span className="af-so-leaguemeta af-num">
                           {l.season} · {m.topOf(l.playoffTeams, l.assumptions.teams)}
@@ -267,7 +268,7 @@ export function SeasonOutlook({ data, freshness = null }: SeasonOutlookProps) {
                     <tr key={`status-${w.leagueId}-${i}`} className="af-so-statusrow" data-kind={w.kind}>
                       <th scope="row">
                         <Link href={`/core?league=${encodeURIComponent(w.leagueId!)}`} className="af-so-league">
-                          {w.leagueName}
+                          {w.leagueName}<LeagueProgress id={w.leagueId} />
                         </Link>
                         <span className="af-so-leaguemeta">
                           {w.kind === 'elimination' ? copy('No playoff odds in this format') : copy('No schedule yet')}

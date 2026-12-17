@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { leagueWorkspaceMode } from '@/lib/league/league-workspace-navigation'
@@ -327,7 +328,7 @@ export default function CoreLeagueContextBar({
         </span>
         <strong className="af-lctx-name" title={leagueName}>
           {leagueName}
-        </strong>
+        </strong><LeagueProgress id={leagueId} />
         {/*
           The type, one chip wide. A commissioner's chip opens the editor below it; a member's is
           plain text, because there is nothing for them to change.

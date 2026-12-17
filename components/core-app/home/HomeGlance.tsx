@@ -1,5 +1,6 @@
 'use client'
 
+import { ProgressPill, useLeagueProgress } from '@/components/core-app/LeagueProgress'
 import '@/components/core-app/home/af-core-overview.css'
 
 import Link from 'next/link'
@@ -324,6 +325,9 @@ function reasonTone(reasons: GlanceReason[]): 'bad' | 'warn' | 'info' | null {
 }
 
 function GlanceRowView({ row }: { row: GlanceRow }) {
+  const resolved = useLeagueProgress(row.island ? undefined : row.id)
+  const result = resolved?.state === 'active' && resolved.label.startsWith('Week ') ? undefined : resolved
+  const compact = result && ['bye', 'out', 'won', 'advanced'].includes(result.state)
   const bracket = useContext(PlayoffBrackets)[row.id]
   const m = useMessages(homeGlanceMessages)
   const { language } = useOptionalLanguage()
@@ -356,10 +360,11 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
         <b>
           {/* The name gives way, never the badge: a long name ends in "…" and the C stays on screen. */}
           <span className="af-hgl-name">{name}</span>
+          <ProgressPill value={result} />
           {row.isCommissioner ? <CommissionerBadge /> : null}
         </b>
         {meta ? <em>{meta}</em> : null}
-        {bracket && !row.island ? <PlayoffBracketLabel status={bracket} /> : null}
+        {!result && bracket && !row.island ? <PlayoffBracketLabel status={bracket} /> : null}
         {row.reasons.length > 0 ? (
           <span className="af-hgl-reasons">
             {row.reasons.map((r) => (
@@ -368,7 +373,7 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
               </span>
             ))}
           </span>
-        ) : row.standing ? (
+        ) : !result && row.standing ? (
           <span className="af-hgl-reasons">
             <span className="af-hgl-reason" data-tone={row.standing === 'alive' ? 'good' : 'muted'}>
               {m[row.standing]}
@@ -376,7 +381,7 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
           </span>
         ) : null}
       </span>
-      {row.score ? (
+      {!compact && row.score ? (
         <span className="af-hgl-score" data-winning={row.score.you >= row.score.opponent ? 'true' : 'false'}>
           <strong>
             {row.score.you.toFixed(1)}–{row.score.opponent.toFixed(1)}

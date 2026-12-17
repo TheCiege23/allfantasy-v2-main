@@ -1,4 +1,5 @@
 'use client'
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { useTradeVisualCopy } from "./useTradeVisualCopy"
 
 import { useEffect, useState } from 'react'
@@ -306,7 +307,7 @@ export function TradeLeagueStrip(props: {
                       {copy(l.mark)}
                     </span>
                     <span className="af-tc-tile-body">
-                      <span className="af-tc-tile-name">{l.name}</span>
+                      <span className="af-tc-tile-name">{l.name}</span><LeagueProgress id={l.id} />
                       {l.meta ? <span className="af-tc-tile-meta">{copy(l.meta)}</span> : null}
                     </span>
                   </span>
@@ -357,7 +358,7 @@ export function TradeLeagueStrip(props: {
                   {copy(l.mark)}
                 </span>
                 <span className="af-tc-tile-body">
-                  <span className="af-tc-tile-name">{l.name}</span>
+                  <span className="af-tc-tile-name">{l.name}</span><LeagueProgress id={l.id} />
                   {l.meta ? <span className="af-tc-tile-meta">{copy(l.meta)}</span> : null}
                   {l.syncAge === 'over-day' ? <span className="af-tc-tile-sync">{copy("Last sync over 24 hours ago")}</span> : null}
                   {l.syncAge === 'unknown' ? <span className="af-tc-tile-sync">{copy("Sync time unavailable")}</span> : null}

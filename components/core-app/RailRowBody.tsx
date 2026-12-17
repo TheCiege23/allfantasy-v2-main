@@ -1,5 +1,6 @@
 'use client'
 
+import { ProgressPill, useLeagueProgress } from '@/components/core-app/LeagueProgress'
 import type { ReactNode } from 'react'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
@@ -286,6 +287,7 @@ function RailGuillotine({ line }: { line: RailGuillotineLine }) {
 }
 
 type RailRowBodyProps = {
+  leagueId?: string
   name: string
   platform: string
   /** The merged matchup (see `mergeRailMatchup`); absent draws the "no head-to-head" line. */
@@ -347,6 +349,7 @@ export function railTapTarget(event: { target: EventTarget | null; metaKey?: boo
 }
 
 export function RailRowBody({
+  leagueId,
   name,
   platform,
   m,
@@ -371,18 +374,25 @@ export function RailRowBody({
   const msg = useMessages(railRowMessages)
   /* ESPN knocked you out (railRecordRank.ts): there is no matchup left to show, only when you went. */
   const knockedOutWeek = record?.knockedOutWeek ?? null
+  const saved = useLeagueProgress(leagueId)
+  const result = m?.guillotine?.state === 'eliminated'
+    ? { format: 'guillotine', label: msg.chopped, state: 'out' as const, detail: m.guillotine.choppedWeek ? 'Week ' + m.guillotine.choppedWeek : undefined }
+    : knockedOutWeek != null ? saved ?? { format: 'elimination', label: msg.eliminated, state: 'out' as const, detail: 'Week ' + knockedOutWeek }
+    : syncPaused ? undefined : saved
+  const compact = leagueId && result && ['bye', 'out', 'won', 'advanced'].includes(result.state) && !exileStatus
   const headToHead = knockedOutWeek == null && Boolean(m && !m.guillotine && !m.unpaired)
   /* Only a played week has a leader; a level score has none. */
   const lead = headToHead && m?.scored ? Math.sign((m.yourScore ?? 0) - (m.opponentScore ?? 0)) : 0
   const odds = headToHead && pWin != null && pWin > 0 && pWin < 1 ? Math.round(pWin * 100) : null
   return (
     <span className="af-rail-row">
-      <span className="af-rail-row-headline">
-        <span className="af-rail-row-name">{name}</span>
+      <span className="af-rail-row-headline" style={result ? { flexWrap: 'wrap' } : undefined}>
+        <span className="af-rail-row-name" style={result ? { flexBasis: 75 } : undefined}>{name}</span>
         {isCommissioner ? <CommissionerBadge /> : null}
         {badges}
-        {!badges && isLive ? <span className="af-rail-live-state">{msg.live}</span> : null}
-        {swing != null ? (
+        <ProgressPill value={result} />
+        {!compact && !badges && isLive ? <span className="af-rail-live-state">{msg.live}</span> : null}
+        {!compact && swing != null ? (
           <span className="af-rail-swing">
             {swing > 0 ? '+' : ''}{swing.toFixed(1)} swing
           </span>
@@ -425,14 +435,14 @@ export function RailRowBody({
           <span className="af-rail-row-flag" data-tone="warn">{msg.tradeOffer}</span>
         ) : null}
       </span>
-      {playoffBracket && !syncPaused ? <PlayoffBracketLabel status={playoffBracket} /> : playoffPosition && !m?.guillotine && !m?.standing?.elimination && !syncPaused && !knockedOutWeek ? (
+      {result && result.state !== 'active' ? null : playoffBracket && !syncPaused ? <PlayoffBracketLabel status={playoffBracket} /> : playoffPosition && !m?.guillotine && !m?.standing?.elimination && !syncPaused && !knockedOutWeek ? (
         <PlayoffPositionLabel position={playoffPosition} />
       ) : null}
       {/* An odd-team league's extra game, in place of the bye (lib/redraft/oddTeamExtraMatchupRules.ts). */}
-      {m?.extraMatchup ? (
+      {!compact && m?.extraMatchup ? (
         <span className="af-rail-row-career" data-testid="rail-extra-matchup">{m.extraMatchup.line}</span>
       ) : null}
-      {knockedOutWeek != null ? (
+      {compact ? null : knockedOutWeek != null ? (
         /*
           The knocked-out line of a native Guilly row (`RailGuillotine`, state 'eliminated'): the same
           classes and tone, so both read alike. It replaces "Matchup unavailable from ESPN", which

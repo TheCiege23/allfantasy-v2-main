@@ -1,6 +1,7 @@
 'use client'
 
 import { leagueStanding } from '@/lib/core-app/leagueStanding'
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { leagueCardGroups } from '@/lib/core-app/survivorExileRail'
@@ -867,7 +868,7 @@ export function Dash3AMatchups({
                         {platformTile(m.platform)}
                       </span>
                       <div className="af3a-match-body">
-                        <h4>{m.leagueName}</h4>
+                        <h4>{m.leagueName}</h4><LeagueProgress id={m.key} />
                         {/*
                           Win probability shows ONLY for leagues where both lineups
                           priced against fantasy_projections. A league that resolves
@@ -1242,7 +1243,7 @@ export function Dash3ALeagues({
                     </span>
                     <span className="af3a-league-body">
                       <b>
-                        {island ? m.exileIsland : (l.name ?? m.untitledLeague)}
+                        {island ? m.exileIsland : (l.name ?? m.untitledLeague)}<LeagueProgress id={l.id} />
                         {l.isCommissioner ? <CommissionerBadge /> : null}
                       </b>
                       <em>

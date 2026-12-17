@@ -1,5 +1,7 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
+
 /**
  * One selectable league in the 10b "@everyone" picker.
  *
@@ -52,7 +54,7 @@ export default function LeaguePickerRow({
           {badge(league.name)}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-bold text-white/70">{league.name}</span>
+          <span className="block truncate font-bold text-white/70">{league.name}</span><LeagueProgress id={league.id} />
           <span className="block truncate text-xs text-white/45">
             {league.subtitle} — chat lives there
           </span>
@@ -92,7 +94,7 @@ export default function LeaguePickerRow({
         {badge(league.name)}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-bold text-white">{league.name}</span>
+        <span className="block truncate font-bold text-white">{league.name}</span><LeagueProgress id={league.id} />
         <span className="block truncate text-xs text-white/50">
           {league.subtitle} · {league.memberCount}{' '}
           {league.memberCount === 1 ? 'member' : 'members'}

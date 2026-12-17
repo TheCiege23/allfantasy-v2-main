@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeagueResults } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { ArrowLeftRight, Bell, ChevronRight, ClipboardList, Clock, Megaphone, MessageSquare, Newspaper, SlidersHorizontal, Users } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
@@ -315,6 +316,7 @@ function ScopedNotificationsCenter({ data }: NotificationsCenterProps) {
     row.franchiseId && row.franchiseName
       ? [[row.franchiseId, row.franchiseName] as const]
       : row.leagueId && row.leagueName ? [[row.leagueId, row.leagueName] as const] : []))].sort((a, b) => a[1].localeCompare(b[1])), [data.actToday, data.rest])
+  const results = useLeagueResults(leagues.map(([id]) => id))
   const actToday = useMemo(() => data.actToday.filter(match), [data.actToday, match])
   const rest = useMemo(
     () =>
@@ -445,7 +447,7 @@ function ScopedNotificationsCenter({ data }: NotificationsCenterProps) {
             {!data.leagueId && leagues.length > 0 ? (
               <select className="af-nt-filter" aria-label={copy('League')} value={league} onChange={(event) => setLeague(event.target.value)}>
                 <option value="">{copy('All leagues')}</option>
-                {leagues.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                {leagues.map(([id, name]) => <option key={id} value={id}>{name}{results.has(id) ? ' · ' + results.get(id)?.label : ''}</option>)}
               </select>
             ) : null}
             <select className="af-nt-filter" aria-label={copy('Category')} value={filter} onChange={(event) => setFilter(event.target.value as NotificationFilter)}>

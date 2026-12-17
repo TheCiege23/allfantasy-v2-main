@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { useMemo, useState } from 'react'
@@ -258,7 +259,7 @@ export function LeaguePanel({
                         )}
                       </span>
                       <span className="af-d2-row-text">
-                        <span className="af-d2-row-name">{league.name}</span>
+                        <span className="af-d2-row-name">{league.name}</span><LeagueProgress id={league.id} />
                         {/* League info: season, size, type, scoring — already
                             composed by the loader as "2026 · 12-team · Dynasty ·
                             PPR". This is the line the direction asked for. */}

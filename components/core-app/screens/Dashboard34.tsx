@@ -1,3 +1,4 @@
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import OpenCommsButton from '@/components/core-app/comms/OpenCommsButton'
@@ -538,7 +539,7 @@ function Desktop({ data, leagueId }: { data: Dash34Data; leagueId: string | null
                   <LeagueTile l={l} />
                   <div className="af-d34-lgbody">
                     <div className="af-d34-lgtop">
-                      <h3 className="af-d34-lgname">{l.name}</h3>
+                      <h3 className="af-d34-lgname">{l.name}</h3><LeagueProgress id={l.id} />
                       {(l.chips ?? []).map((c) => (
                         <span key={c.label} className="af-d34-chip" data-tone={c.tone ?? undefined}>{c.label}</span>
                       ))}
@@ -834,7 +835,7 @@ function Mobile({ data, leagueId }: { data: Dash34Data; leagueId: string | null 
         <article className="af-d34m-row" key={l.id} data-priority={priorityAttr(l.priority)}>
           <div className="af-d34m-rowtop">
             <LeagueTile l={l} />
-            <h3 className="af-d34m-rowname">{l.name}</h3>
+            <h3 className="af-d34m-rowname">{l.name}</h3><LeagueProgress id={l.id} />
           </div>
           <span className="af-d34m-rowmeta">
             {l.usernameInLeague ? `${l.usernameInLeague} · ` : ''}{l.formatLabel ?? l.platform.toUpperCase()}

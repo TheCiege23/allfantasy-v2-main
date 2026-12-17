@@ -1,3 +1,4 @@
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { TopicTip } from '@/components/core-app/TopicTip'
 import Link from 'next/link'
 import { getLevelIcon } from '@/lib/rank/levels'
@@ -908,7 +909,7 @@ function LeagueBody({ league }: { league: LeagueView }) {
             {league.leagues.map((l) => (
               <li key={l.id}>
                 <Link href={`/core/rankings?scope=league&league=${encodeURIComponent(l.id)}`}>
-                  <b>{l.name}</b>
+                  <b>{l.name}</b><LeagueProgress id={l.id} />
                   <small>
                     {l.platform} · {l.season}
                   </small>

@@ -1,3 +1,4 @@
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 
 import type { DraftHqAllData, DraftHqAllRow } from '@/lib/core-app/draftHqAll'
@@ -267,7 +268,7 @@ function Card({ row, picks, m }: { row: DraftHqAllRow; picks?: LiveDraftPicks; m
         <header className="af-bd-card-head">
           <LeagueCrest imageUrl={row.imageUrl} name={row.leagueName} platform={row.platform} size="sm" />
           <span className="af-bd-league">
-            <span className="af-bd-name">{row.leagueName}</span>
+            <span className="af-bd-name">{row.leagueName}</span><LeagueProgress id={row.leagueId} />
             <span className="af-bd-sub">
               <span className="af-bd-plat" data-platform={platformKey(row.platform)}>
                 {label.toUpperCase()}
@@ -314,7 +315,7 @@ function Row({ row, m }: { row: DraftHqAllRow; m: Copy }) {
     <li className="af-dh-row" data-phase={row.phase}>
       <LeagueCrest imageUrl={row.imageUrl} name={row.leagueName} platform={row.platform} size="sm" />
       <span className="af-dh-row-main">
-        <span className="af-bd-name">{row.leagueName}</span>
+        <span className="af-bd-name">{row.leagueName}</span><LeagueProgress id={row.leagueId} />
         <span className="af-bd-sub">
           <span className="af-bd-plat" data-platform={platformKey(row.platform)}>
             {platformLabel(row.platform).toUpperCase()}

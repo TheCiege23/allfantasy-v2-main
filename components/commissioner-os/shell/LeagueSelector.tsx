@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { ACTIVE_LEAGUE_COOKIE_KEY } from '@/lib/commissioner-ui/activeLeague/constants'
@@ -94,7 +95,7 @@ export function LeagueSelector({ leagues, activeLeagueId }: LeagueSelectorProps)
                     background: league.id === activeLeagueId ? 'var(--panel2)' : 'transparent',
                   }}
                 >
-                  {league.name}
+                  {league.name}<LeagueProgress id={league.id} />
                 </button>
               </li>
             ))}

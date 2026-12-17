@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
@@ -456,8 +457,10 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
           onClick={(event) => navigate(event, leagueHref(league.id))}
         >
           <span className="af-scope-league-art"><LeagueMark src={league.imageUrl} letter={Array.from(league.name)[0] ?? "L"} /></span>
-          <span className="af-scope-league-name">
-            {isExile ? coreUiCopy('Exile Island', language) : labelOf(league)}
+          <span className="af-scope-league-name" style={{ display: 'flex', alignItems: 'center' }}>
+            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {isExile ? coreUiCopy('Exile Island', language) : labelOf(league)}</span>
+            <LeagueProgress id={league.id} />
             {league.isCommissioner ? <CommissionerBadge /> : null}
           </span>
           <span className="af-scope-league-meta">

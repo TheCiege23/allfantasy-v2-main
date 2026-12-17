@@ -1,3 +1,4 @@
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import '../af-commissioner-focus.css'
 import '@/components/core-app/af-format-hubs.css'
@@ -57,7 +58,7 @@ function LeagueCard({ l }: { l: OverviewLeagueCard }) {
           {PLATFORM_MARK[l.platform] ?? 'AF'}
         </span>
         <div className="afh-row-main">
-          <span className="afh-card-name">{l.name}</span>
+          <span className="afh-card-name">{l.name}</span><LeagueProgress id={l.leagueId} />
           <span className="afh-card-sub">{l.sub}</span>
         </div>
       </div>

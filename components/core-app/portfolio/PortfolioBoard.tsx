@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
@@ -247,7 +248,7 @@ function LeagueChip({ league }: { league: PortfolioLeagueFacts }) {
       <span className="af-pfb-plat" data-platform={league.platform}>
         {PLATFORM_LABEL[league.platform] ?? league.platform}
       </span>
-      {league.name}
+      {league.name}<LeagueProgress id={league.id} />
     </Link>
   )
 }
@@ -284,7 +285,7 @@ function IfHeSits({ playerId }: { playerId: string }) {
           const t = impactText(r)
           return (
             <li key={r.leagueId} data-big={t.drop != null && t.drop >= 15 ? 'true' : undefined}>
-              <span>{r.leagueName}</span>
+              <span>{r.leagueName}</span><LeagueProgress id={r.leagueId} />
               <span className="af-pfb-muted">{SLOT_LABEL[r.slot as ImpactSlot]}</span>
               <span className="af-num" title={t.title}>
                 {t.text}
@@ -592,7 +593,7 @@ export function PortfolioBoard({
                       <span className="af-pfb-action-main">
                         <Link href={leagueHref(l.id)} className="af-pfb-action-name">
                           {favorites.has(l.id) ? <span aria-label="favorite">☆ </span> : null}
-                          {l.name}
+                          {l.name}<LeagueProgress id={l.id} />
                         </Link>
                         <span className="af-pfb-action-why">
                           {a.reasons
@@ -1126,7 +1127,7 @@ export function PortfolioBoard({
                         aria-pressed={valueLeague === c.index}
                         onClick={() => setValueLeague((cur) => (cur === c.index ? null : c.index))}
                       >
-                        <span className="af-pfb-change-name">{l.name}</span>
+                        <span className="af-pfb-change-name">{l.name}</span><LeagueProgress id={l.id} />
                         <Sparkline values={s?.values ?? []} label={`${l.name} roster value trend`} />
                         <span className="af-num">{c.last != null ? formatCompact(c.last) : '—'}</span>
                         <span className="af-num" data-dir={c.delta == null ? undefined : c.delta >= 0 ? 'up' : 'down'}>

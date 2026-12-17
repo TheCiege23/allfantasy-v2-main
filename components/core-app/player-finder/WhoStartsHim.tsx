@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { CoreDepthLock, FreeUntilNote } from '@/components/core-app/CoreDepthLock'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { finderPlayerInfoCopy, infoReasonText, type PlayerInfoCopy } from '@/lib/core-app/finderPlayerInfoCopy'
@@ -47,7 +48,7 @@ export function WhoStartsHim({
             {data.leagues.map((l) => (
               <li key={l.leagueId} className="af-pf-ws-row">
                 <div className="af-pf-ws-head">
-                  <span className="af-pf-ws-league">{l.leagueName}</span>
+                  <span className="af-pf-ws-league">{l.leagueName}</span><LeagueProgress id={l.leagueId} />
                   {l.state === 'ranked' ? (
                     <span className={`af-pf-ws-count${l.teams.length === 0 ? ' is-none' : ''}`}>
                       {l.teams.length === 0 ? c.wsNoTeam : c.wsWouldStart(l.teams.length, l.otherTeams)}

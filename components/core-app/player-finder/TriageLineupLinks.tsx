@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { useEffect, useState } from 'react'
 
 import type { TriageLeague } from '@/lib/core-app/gameDayTriage'
@@ -98,7 +99,7 @@ export function TriageLineupLinks({
         if (!link) {
           return (
             <li key={l.leagueId} className="af-pf-triage-lg" data-link="none">
-              <span className="af-pf-triage-lg-name">{l.leagueName}</span>
+              <span className="af-pf-triage-lg-name">{l.leagueName}</span><LeagueProgress id={l.leagueId} />
               <span className="af-pf-triage-lg-where">{platform}</span>
             </li>
           )
@@ -120,7 +121,7 @@ export function TriageLineupLinks({
               <span className="af-pf-triage-lg-check" aria-hidden>
                 {done ? '✓' : ''}
               </span>
-              <span className="af-pf-triage-lg-name">{l.leagueName}</span>
+              <span className="af-pf-triage-lg-name">{l.leagueName}</span><LeagueProgress id={l.leagueId} />
               <span className="af-pf-triage-lg-where">
                 {platform}
                 {lands === 'lineup' ? '' : ` · ${m.triageLinksLands(lands, landsEs)}`}

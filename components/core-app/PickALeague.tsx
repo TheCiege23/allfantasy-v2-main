@@ -1,3 +1,4 @@
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import type { CoreIssue, IssueSeverity } from '@/lib/core-app/outstandingIssues'
 import '@/components/core-app/af-pick-league.css'
@@ -230,7 +231,7 @@ export function PickALeague({
                     {l.mark ?? l.name.charAt(0).toUpperCase()}
                   </span>
                 )}
-                <span className="af-pl-league-name">{l.name}</span>
+                <span className="af-pl-league-name">{l.name}</span><LeagueProgress id={l.id} />
                 {l.platform ? (
                   <span className="af-platform af-platform-chip af-pl-league-plat" data-platform={l.platform}>
                     {l.platform.toUpperCase()}

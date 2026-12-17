@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import type { HTMLAttributes, MouseEvent } from 'react'
 import Link from 'next/link'
 import { Star, Trash2 } from 'lucide-react'
@@ -191,6 +192,7 @@ export function LeagueSidebarCard({
               >
                 {league.name}
               </p>
+              <LeagueProgress id={league.id} />
               {rosterIssueCount > 0 ? (
                 <span
                   className="min-w-[1.125rem] shrink-0 rounded-full bg-amber-500/95 px-1 py-0.5 text-center text-[11px] font-extrabold text-[#050814]"

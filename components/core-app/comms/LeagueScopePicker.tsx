@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeagueResults } from '@/components/core-app/LeagueProgress'
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import type { CommsLeague } from './CommsDrawer'
@@ -16,6 +17,7 @@ export function LeagueScopePicker({ leagues, value, onChange, allowGlobal = fals
   leagues: CommsLeague[]; value: string | null; onChange: (id: string | null) => void; allowGlobal?: boolean
 }) {
   const [query, setQuery] = useState('')
+  const results = useLeagueResults(leagues.map(l => l.id))
   const showSearch = leagues.length >= SEARCH_FROM_LEAGUES
   /*
    * Two leagues sharing a name read as one option (measured 2026-09-28: two "…8-Team NFL Redraft
@@ -34,7 +36,7 @@ export function LeagueScopePicker({ leagues, value, onChange, allowGlobal = fals
         No "(sleeper)" tail (2026-11-05: it read as "Dynasty Bros '26 (sleeper)" at the top of every chat).
         Same-named leagues are already told apart by `labels`; the filter still matches the platform.
       */}
-      {visible.map(l => <option key={l.id} value={l.id}>{labelOf(l)}</option>)}
+      {visible.map(l => <option key={l.id} value={l.id}>{labelOf(l)}{results.has(l.id) ? ' · ' + results.get(l.id)?.label : ''}</option>)}
     </select>
   </div>
 }
