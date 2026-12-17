@@ -2,6 +2,7 @@
 
 import AfCoreShell from '@/components/core-app/AfCoreShell'
 import { LeagueHome } from '@/components/core-app/screens/LeagueHome'
+import { LeagueHomeActions } from '@/components/league-home/LeagueHomeActions'
 import { PirateDeckPreview } from '@/components/pirate/PirateDeckPreview'
 import type { RailMatchup } from '@/lib/core-app/railMatchups'
 import { homeFixture } from '../redraft-core/home/fixture'
@@ -14,16 +15,21 @@ const GUILLOTINE_RAIL = {
   standing: { rank: 6, outOf: 7, overCut: 12.4, basis: 'points', placesAboveCut: 3, cutLine: 61.2, elimination: true },
 } as unknown as RailMatchup
 
-export default function LeagueOverviewGuideHarnessClient({ format }: { format: 'h2h' | 'guillotine' | 'pirate' }) {
+export default function LeagueOverviewGuideHarnessClient({ format, member = false }: { format: 'h2h' | 'guillotine' | 'pirate'; member?: boolean }) {
   const base = homeFixture('nfl', format === 'pirate' ? { identity: true } : { identity: false, leagueType: 'keeper' }).data
   // SAMPLE: the fixture prices no lineups; give this week a win chance so the chip shows.
   const data = base.matchup.available
     ? { ...base, matchup: { ...base.matchup, data: { ...base.matchup.data, winProbability: { pWin: 0.54, detail: 'sample', confidence: 'medium' } } } }
     : base
-  const league = { id: data.league.id, name: data.league.name, platform: 'sleeper', mark: 'SK', sport: data.league.sport }
+  const league = { id: data.league.id, name: data.league.name, platform: 'sleeper', mark: 'SK', sport: data.league.sport, isCommissioner: format === 'pirate' && !member }
   return (
     <AfCoreShell
       active="home"
+      // The Pirate view stacks what a signed-in commissioner sees above the headline (`&role=member` for everyone else).
+      journeyViewerId={format === 'pirate' ? 'sample-viewer' : undefined}
+      welcomeUsername="SampleCaptain"
+      leagueActions={format === 'pirate' ? <LeagueHomeActions leagueId={league.id} name={league.name} commissioner={!member} dynasty={false} sleeperBoard={false} /> : undefined}
+      homeFeature={format === 'pirate' ? <PirateDeckPreview leagueId={league.id} /> : undefined}
       leagues={[league]}
       selectedLeagueId={league.id}
       nativeLeague={false}
@@ -32,8 +38,7 @@ export default function LeagueOverviewGuideHarnessClient({ format }: { format: '
       scope={{ value: league.id, label: league.name, favoriteIds: [], leagues: [league] }}
       comms={{ leagues: [], chimmyTokenCost: null, dockable: false, supportEmail: null }}
     >
-      <LeagueHome data={data} otherLeagueIssueCount={0} identityInShell rail={format === 'guillotine' ? GUILLOTINE_RAIL : null}
-        pirateSlot={format === 'pirate' ? <PirateDeckPreview leagueId={league.id} /> : undefined} />
+      <LeagueHome data={data} otherLeagueIssueCount={0} identityInShell rail={format === 'guillotine' ? GUILLOTINE_RAIL : null} />
     </AfCoreShell>
   )
 }
