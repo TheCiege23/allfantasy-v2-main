@@ -482,6 +482,19 @@
 .nl-workspace .nl-pc-tabs .nl-nav-group :is(button,a):hover{background:var(--chip)}
 .nl-workspace .nl-pc-tabs .nl-nav-group :is(button,a)[aria-current=page]{background:none;color:var(--text);border-bottom-color:var(--accent)}
 .nl-pc-tabs svg{display:none}
+/* More tabs than fit: the row fades out under an arrow on that side (the app's ScrollableTabs). The arrows lie over the row
+   so it keeps its width, and one with nothing behind it is gone. The scroll padding keeps a tab reached by keyboard clear of them. */
+.nl-topbar>.af-scroll-tabs{position:relative;flex:1 1 auto;align-self:stretch;align-items:stretch;margin:-10px 0}
+.nl-topbar>.af-scroll-tabs[data-overflow]{grid-template-columns:minmax(0,1fr)}
+.nl-workspace .nl-topbar>.af-scroll-tabs>.nl-pc-tabs{grid-column:1;margin:0;scroll-padding-inline:52px}
+.nl-topbar>.af-scroll-tabs>button{position:absolute;grid-area:auto;inset-block:0;width:72px;height:auto;border:0;border-radius:0;z-index:1;font-size:30px;line-height:1}
+.nl-topbar>.af-scroll-tabs>button::before{content:'';position:absolute;z-index:-1;top:calc(50% - 18px);width:36px;height:36px;border:1px solid var(--line2);border-radius:999px;background:var(--surface2)}
+.nl-topbar>.af-scroll-tabs>.af-strip-before{left:0;padding-right:28px;background:linear-gradient(to right,var(--surface) 60%,transparent)}
+.nl-topbar>.af-scroll-tabs>.af-strip-before::before{left:4px}
+.nl-topbar>.af-scroll-tabs>.af-strip-after{right:0;padding-left:28px;background:linear-gradient(to left,var(--surface) 60%,transparent)}
+.nl-topbar>.af-scroll-tabs>.af-strip-after::before{right:4px}
+.nl-topbar>.af-scroll-tabs>button:hover::before{border-color:var(--accent)}
+.nl-topbar>.af-scroll-tabs>button:disabled{display:none}
 .nl-workspace .nl-topbar{gap:12px}
 .nl-topbar>.nl-chip{flex:none}
 @media(max-width:1439px){.nl-topbar>.nl-chip{display:none}}
