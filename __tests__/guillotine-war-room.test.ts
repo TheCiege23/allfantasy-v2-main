@@ -350,3 +350,75 @@ describe('guillotineWarRoomPrompt', () => {
     expect(prompt).toContain('WEEKLY SURVIVAL PLAN')
   })
 })
+
+// --- a chopped team, and a league with no lineups to set (2026-12-16) ----------
+
+describe('a chopped team gets no advice it cannot use', () => {
+  const pool = [{ playerId: 'd-qb', playerName: 'Dropped QB', position: 'QB', team: 'BUF', fromEliminatedRosterId: 'r1', availableAt: null, adp: 25 }]
+  const out = (over: Partial<GuillotineWarRoomContext> = {}) =>
+    makeContext({
+      activeTeamCount: 7,
+      eliminatedTeamCount: 1,
+      teams: [team({ rosterId: 'r1', isUserTeam: true, eliminated: true, faabRemaining: 80, players: [] })],
+      standings: [standing({ rosterId: 'r1', isUserTeam: true, tier: 'unknown', eliminated: true, choppedInPeriod: 3 })],
+      droppedPlayers: pool,
+      availability: { ...FULL_AVAILABILITY, droppedPlayerPool: 'available' },
+      ...over,
+    })
+
+  it('bids nothing, with 80 FAAB left (it was told to bid up to 12)', () => {
+    const plan = buildFaabPlan(out(), 'r1')
+    expect([plan.posture, plan.suggestedMaxBid, plan.suggestedMaxBidPct]).toEqual(['none', null, 0])
+    expect(plan.explanationFacts).toEqual(['This team has been chopped, so it can no longer bid on players.'])
+  })
+
+  it('adds and drops nobody, and no released player is "a need"', () => {
+    const w = buildWaiverRecommendations(out(), 'r1')
+    expect([w.recommendedAdds, w.dropCandidates, w.targetPositions, w.urgency]).toEqual([[], [], [], 'low'])
+    const d = evaluateDroppedPlayers(out(), 'r1')
+    expect(d.targets.map((t) => [t.playerName, t.atNeed])).toEqual([['Dropped QB', false]])
+    expect(d.explanationFacts).toContain('This team has been chopped, so only the surviving teams can claim them.')
+  })
+
+  it('has no lineup to set, and the prompt says the team is out', () => {
+    const ctx = out()
+    expect(evaluateLineupSafety(ctx, 'r1').suggestedStarters).toEqual([])
+    const prompt = buildGuillotineWarRoomPrompt({
+      context: ctx, survival: evaluateSurvivalRisk(ctx, 'r1'), rosterRisk: evaluateRosterRisk(ctx, 'r1'), faab: buildFaabPlan(ctx, 'r1'), weeklyPlan: buildWeeklyPlan(ctx, 'r1'),
+    })
+    expect(prompt).toContain('THE USER’S TEAM HAS BEEN CHOPPED.')
+    expect(prompt).not.toMatch(/suggestedMaxBid|remaining=80|WEAKNESS/)
+  })
+
+  it('a live team with no FAAB left is not told to bid $1', () => {
+    const ctx = makeContext({ teams: [team({ rosterId: 'r1', isUserTeam: true, faabRemaining: 0 })], standings: [standing({ rosterId: 'r1', isUserTeam: true, tier: 'chop_zone', rank: 1, pointsFromChopZone: 0 })] })
+    expect(buildFaabPlan(ctx, 'r1').suggestedMaxBid).toBe(0)
+  })
+})
+
+describe('a best ball Guilly league has no lineup to set', () => {
+  const ctx = (tier: DangerTier, gap: number) =>
+    makeContext({
+      activeTeamCount: 8,
+      bestBallLineups: true,
+      teams: [fullRoster('r1', true, { thinQb: true })],
+      standings: [standing({ rosterId: 'r1', isUserTeam: true, tier, rank: 2, pointsFromChopZone: gap })],
+    })
+
+  it.each([['chop_zone', 0], ['danger', 5], ['safe', 40]] as const)('the %s plan never mentions a lineup, a floor or a start', (tier, gap) => {
+    const plan = buildWeeklyPlan(ctx(tier, gap), 'r1')
+    expect(plan.steps.map((s) => s.order)).toEqual(plan.steps.map((_, i) => i + 1))
+    expect(plan.steps.length).toBeGreaterThan(0)
+    const words = [plan.headline, ...plan.steps.flatMap((s) => [s.action, s.detail]), ...evaluateSurvivalRisk(ctx(tier, gap), 'r1').explanationFacts].join(' ')
+    expect(words).not.toMatch(/safest lineup|floor|\bstart /i)
+  })
+
+  it('the same team in an ordinary Guilly league is still told to set one', () => {
+    expect(buildWeeklyPlan({ ...ctx('danger', 5), bestBallLineups: false }, 'r1').steps[0].action).toBe('Set the safest lineup')
+  })
+
+  it('the lineup engine and the prompt say so', () => {
+    expect(evaluateLineupSafety(ctx('danger', 5), 'r1')).toMatchObject({ suggestedStarters: [], explanationFacts: ['This is a best ball league: the best lineup counts automatically.'] })
+    expect(buildGuillotineWarRoomPrompt({ context: ctx('danger', 5) })).toContain('Never give start/sit or lineup advice.')
+  })
+})

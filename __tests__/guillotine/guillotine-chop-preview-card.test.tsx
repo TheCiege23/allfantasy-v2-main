@@ -49,6 +49,17 @@ describe('GuillotineChopPreview', () => {
     expect(await screen.findByText('8 players become free agents right after the chop.')).toBeTruthy()
   })
 
+  it.each([
+    [{ players: 8, when: 'right after the chop', route: 'auction' as const }, '8 players go up in the live auction right after the chop.'],
+    [{ players: 1, when: '30 minutes after the chop', route: 'auction' as const }, '1 player goes up in the live auction 30 minutes after the chop.'],
+    [{ players: 8, when: 'Tuesday at 7 AM ET', route: 'bye_day' as const }, '8 players can be claimed until Tuesday at 7 AM ET.'],
+  ])('a live auction or a bye day is named instead of a waiver run', async (release, line) => {
+    mockFetch(200, { ...preview, release })
+    render(<GuillotineChopPreview leagueId="L1" />)
+    fireEvent.click(screen.getByTestId('guillotine-chop-preview-open'))
+    expect(await screen.findByText(line)).toBeTruthy()
+  })
+
   it('a free commissioner gets the AF Commissioner upgrade line', async () => {
     mockFetch(402, { error: 'The chop preview is part of AF Commissioner.', upgradePath: '/commissioner-upgrade' })
     render(<GuillotineChopPreview leagueId="L1" />)

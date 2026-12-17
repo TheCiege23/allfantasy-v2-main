@@ -257,13 +257,49 @@ describe('the chop engine', () => {
     expect(out?.choppedRosterIds).toEqual(['a'])
   })
 
-  it('after the window, the next rule decides and nobody is asked', async () => {
+  it('reminds once when the window is about to close', async () => {
     m.resolveTiebreak.mockReturnValue(awaiting)
+    const asked = { tiedRosterIds: ['a', 'b'], needed: 1, requestedAt: hoursAgo(9.5), notifiedAt: hoursAgo(9.5) }
+    withEntry(asked)
+    prismaMock.leagueTeam.findMany.mockResolvedValue([{ claimedByUserId: 'head-2' }])
+
+    expect((await run())?.reason).toBe('awaiting commissioner tiebreak')
+    expect(m.dispatchNotification).toHaveBeenCalledTimes(1)
+    expect(m.dispatchNotification.mock.calls[0]![0]).toMatchObject({
+      dedupePrefix: 'guillotine-tiebreak-reminder:L1:2026:5',
+      // Asked at 9:30 PM ET on Saturday, twelve hours to pick.
+      body: "2 teams are still tied for the chop in week 5. Pick who goes by Sunday at 9:30 AM ET, or your league's next tiebreak rule decides.",
+    })
+    const saved = JSON.stringify(prismaMock.$executeRaw.mock.calls)
+    expect(saved).toContain('remindedAt')
+
+    // The next five-minute run has the reminder on file and says nothing more.
+    m.dispatchNotification.mockClear()
+    withEntry({ ...asked, remindedAt: NOW.toISOString() })
+    await run()
+    expect(m.dispatchNotification).not.toHaveBeenCalled()
+  })
+
+  it('after the window, the next rule decides, nobody is asked, and the commissioner is told which rule it was', async () => {
+    m.resolveTiebreak.mockReturnValue({ ...awaiting, stepUsed: 'random' })
     withEntry({ tiedRosterIds: ['a', 'b'], needed: 1, requestedAt: hoursAgo(13), notifiedAt: hoursAgo(13) })
+    prismaMock.leagueTeam.findMany.mockResolvedValue([{ claimedByUserId: 'head-2' }])
 
     const out = await run()
 
     expect(out?.choppedRosterIds).toEqual(['a'])
+    const sent = m.dispatchNotification.mock.calls.map((c) => c[0])
+    expect(sent.map((s) => s.type)).toEqual(['guillotine_commissioner_tiebreak_lapsed'])
+    expect(sent[0]).toMatchObject({ category: 'commissioner_alerts', dedupePrefix: 'guillotine-tiebreak-lapsed:L1:2026:5' })
+    expect(sent[0].body).toContain("The 12 hours to pick ran out, so your league's next tiebreak rule decided it (Random).")
+    expect(JSON.stringify(prismaMock.$executeRaw.mock.calls)).toContain('lapsedNoticeAt')
+  })
+
+  it('a chop with no lapsed window sends no such note', async () => {
+    m.resolveTiebreak.mockReturnValue({ choppedRosterIds: ['a'], stepUsed: 'season_points', reason: 'tiebreak: season_points' })
+    withEntry({ tiedRosterIds: ['a', 'b'], needed: 1, requestedAt: hoursAgo(13), notifiedAt: hoursAgo(13) })
+    prismaMock.leagueTeam.findMany.mockResolvedValue([{ claimedByUserId: 'head-2' }])
+    await run()
     expect(m.dispatchNotification).not.toHaveBeenCalled()
   })
 

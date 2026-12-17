@@ -27,6 +27,7 @@ import { loadChopPreview } from './chopPreviewLoad'
 import type { ChopPreview } from './chopPreview'
 import { chopResultAlert, chopZoneWarning } from './chopAlertCopy'
 import type { ChopLineMargin } from './chopAnnouncement'
+import type { ChopClaimRoute } from './chopClaimRoute'
 import { usersAcceptingCategory, type LoadNotificationProfile } from './alertPreferences'
 import { readGuillotineBestBall } from './guillotineBestBall'
 
@@ -80,6 +81,8 @@ export type ChopResultAlertInput = {
   aliveRosterIds: readonly string[]
   displayNames: Record<string, string>
   rosterReleaseTiming: string | null | undefined
+  /** How the released players can be had (./chopClaimRoute.ts): the live auction, the bye day, or waivers. */
+  claim?: ChopClaimRoute | null
   /** Weeks per elimination period (./eliminationPeriods.ts); `week` is the period's last week. Absent = 1. */
   periodWeeks?: number
   /** How close the chop was (./chopAnnouncement.ts): named in every alert when given. */
@@ -171,6 +174,7 @@ export async function sendChopResultAlerts(
       choppedNames,
       youWereChopped,
       rosterReleaseTiming: input.rosterReleaseTiming,
+      claim: input.claim,
       periodWeeks: input.periodWeeks,
       line: input.line,
       ...(type === 'guillotine_chop_reveal' ? { audience: 'spectator' as const } : {}),

@@ -49,6 +49,9 @@ const LABELS: Record<string, string> = {
   'competition.matchup.updated': 'Matchup updated',
   'competition.standings.updated': 'Standings updated',
   'competition.champion.crowned': 'Champion crowned',
+  'competition.team.eliminated': 'Team eliminated',
+  'competition.team.reinstated': 'Team back in the league',
+  'roster.team.released': 'Roster released to the player pool',
   'governance.settings.changed': 'League settings changed',
   'auth.user.registered': 'User registered',
 }

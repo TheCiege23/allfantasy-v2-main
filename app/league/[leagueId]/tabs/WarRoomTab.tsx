@@ -30,6 +30,7 @@ import { useMessages } from '@/components/i18n/useMessages'
 import { warRoomDraftPlanningMessages } from '@/lib/league/warRoomDraftPlanningMessages'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
+import { usesGuillotineRecords } from '@/lib/guillotine/nativeGuillotineScreens'
 import type { SubscriptionFeatureId } from '@/lib/subscription/types'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
 import { LeagueMore } from '@/components/league/LeagueMore'
@@ -106,8 +107,7 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
   const isZombieLeague = isZombieLeagueLike(league)
   // One shared predicate (lib/league/isDynastyLeague.ts); this used to read `isDynasty` only.
   const isDynasty = isDynastyLeague(league)
-  const isGuillotineLeague =
-    Boolean(league.guillotineMode) || String(league.leagueVariant ?? '').toLowerCase() === 'guillotine'
+  const isGuillotineLeague = usesGuillotineRecords(league)
   const isBestBallLeague = !isGuillotineLeague && Boolean(league.bestBallMode)
   const isKeeperLeague =
     !isDynasty &&

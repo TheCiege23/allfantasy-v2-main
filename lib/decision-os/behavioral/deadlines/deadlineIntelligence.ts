@@ -28,6 +28,7 @@
  * precision guarantee.
  */
 import { resolveCurrentWeek } from '@/lib/chimmy-context/providers/_helpers/currentWeek'
+import { eliminationFormat } from '@/lib/core-app/railMatchupMode'
 import { prisma as defaultPrisma } from '@/lib/prisma'
 
 export interface WeekMilestone {
@@ -74,7 +75,7 @@ const defaultDeps: LeagueDeadlineDeps = {
     const [league, settings] = await Promise.all([
       defaultPrisma.league.findUnique({
         where: { id: leagueId },
-        select: { tradeDeadlineWeek: true, playoffStartWeek: true, waiverProcessTime: true },
+        select: { tradeDeadlineWeek: true, playoffStartWeek: true, waiverProcessTime: true, leagueType: true, guillotineMode: true, settings: true },
       }),
       defaultPrisma.leagueSettings.findUnique({
         where: { leagueId },
@@ -84,7 +85,9 @@ const defaultDeps: LeagueDeadlineDeps = {
     if (!league) return null
     return {
       tradeDeadlineWeek: league.tradeDeadlineWeek ?? null,
-      playoffStartWeek: league.playoffStartWeek ?? null,
+      // 🛑 A Guilly league was told "Playoffs start in week 14": the column defaults to 14, and the season ends when
+      // one team is left (Guilly audit, 2026-12-15).
+      playoffStartWeek: eliminationFormat(league) ? null : league.playoffStartWeek ?? null,
       waiverProcessTime: league.waiverProcessTime ?? null,
       draftDateUtc: settings?.draftDateUtc ? settings.draftDateUtc.toISOString() : null,
     }

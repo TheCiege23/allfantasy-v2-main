@@ -82,6 +82,7 @@ import { loadSalaryCapHubHealth } from '@/lib/commissioner-hub/salaryCapHubReads
 import type { SalaryCapHubHealth } from '@/lib/commissioner-hub/salaryCapHubHealth'
 import { isSalaryCapWorkspaceLeague } from '@/lib/salary-cap/workspaceTabs'
 import { isBestBallLeagueRow } from './leagueBestBall'
+import { eliminationFormat as guillyFormat } from './railMatchupMode'
 import { importCarriesNoWaiverBudget, waiverBudgetOnFile } from '@/lib/trade-value-console/league-loader'
 
 /**
@@ -845,6 +846,8 @@ export async function getCommissionerHub(input: {
     tradeDeadlineWeek(settingsJson) ?? (noTradeDeadline || rawDeadline == null || rawDeadline <= 0 ? null : rawDeadline)
   const playoffStart =
     playoffStartWeek(settingsJson) ?? (native && league.playoffStartWeek ? league.playoffStartWeek : null)
+  // Guilly leagues have no playoffs; the week on file is the column's default or the platform's own.
+  const guilly = guillyFormat(league) != null
   const eliminationFormat =
     league.guillotineMode === true ||
     /guillotine|survivor|zombie/i.test(`${league.leagueType ?? ''} ${league.leagueVariant ?? ''}`)
@@ -1025,6 +1028,7 @@ export async function getCommissionerHub(input: {
       return rule.mode === 'same' ? null : rule
     })(),
     playoffStartWeek: playoffStart,
+    noPlayoffs: guilly,
     currentWeek,
     weekStarts,
     dues: duesTracker
@@ -1212,7 +1216,9 @@ export async function getCommissionerHub(input: {
     },
     {
       key: 'Playoffs',
-      state: describePlayoffs(settingsJson, league.playoffStartWeek ?? null, league.playoffTeams ?? null, language),
+      state: guilly
+        ? { available: true, data: m.playoffsNoneGuilly }
+        : describePlayoffs(settingsJson, league.playoffStartWeek ?? null, league.playoffTeams ?? null, language),
     },
     {
       key: m.settingWaivers,
@@ -1334,7 +1340,7 @@ export async function getCommissionerHub(input: {
     recipes: {
       ...recipeSettings,
       sendEnabled,
-      catalog: RECIPES.map((r) => recipeCatalogEntry(r, { platform, sport, bestBall: isBestBallLeagueRow(league) }, language)),
+      catalog: RECIPES.map((r) => recipeCatalogEntry(r, { platform, sport, bestBall: isBestBallLeagueRow(league), guilly }, language)),
       chimmySpeaksUp: readChimmySpeaksUp(settingsJson),
     },
     charts: {

@@ -12,7 +12,8 @@ import type { GuillotineWarRoomContext } from './types'
 export interface GuillotineFaabPlanResult {
   rosterId: string
   faabRemaining: number | null
-  posture: 'aggressive' | 'selective' | 'conserve' | 'limited'
+  /** `none`: the team is out, so it places no bids at all. */
+  posture: 'aggressive' | 'selective' | 'conserve' | 'limited' | 'none'
   /** Suggested max bid as a % of remaining FAAB for a survival-relevant add (null when unknown). */
   suggestedMaxBidPct: number
   suggestedMaxBid: number | null
@@ -31,6 +32,24 @@ export function buildFaabPlan(context: GuillotineWarRoomContext, rosterId: strin
   const survival = evaluateSurvivalRisk(context, rosterId)
   const faab = team.faabRemaining
   const facts: string[] = []
+
+  /*
+   * 🛑 A CHOPPED TEAM WAS STILL TOLD WHAT TO BID (Guilly audit, 2026-12-15). There was no 'eliminated' case, so it
+   * fell to the fallback below: "bid conservatively", 15% and a dollar ceiling, in the panel and in Chimmy's prompt,
+   * for a team the waiver run refuses.
+   */
+  if (survival.riskLevel === 'eliminated') {
+    return {
+      rosterId,
+      faabRemaining: faab,
+      posture: 'none',
+      suggestedMaxBidPct: 0,
+      suggestedMaxBid: null,
+      riskLevel: 'eliminated',
+      explanationFacts: ['This team has been chopped, so it can no longer bid on players.'],
+      missingDataFlags: [...new Set(missingDataFlags)],
+    }
+  }
 
   let posture: GuillotineFaabPlanResult['posture']
   let pct: number
@@ -65,7 +84,8 @@ export function buildFaabPlan(context: GuillotineWarRoomContext, rosterId: strin
   if (faab == null) {
     missingDataFlags.push('FAAB budget unavailable — plan is qualitative (no bid amounts).')
   }
-  const suggestedMaxBid = faab != null ? Math.max(1, Math.round(faab * pct)) : null
+  // A team with no FAAB left has no dollar to bid: the $1 floor is for a budget that rounds down to nothing.
+  const suggestedMaxBid = faab == null ? null : faab > 0 ? Math.max(1, Math.round(faab * pct)) : 0
   if (faab != null) facts.push(`FAAB remaining ${faab}; suggested max bid ~${suggestedMaxBid} (${Math.round(pct * 100)}%).`)
 
   return {

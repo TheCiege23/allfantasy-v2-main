@@ -60,6 +60,7 @@ import {
 } from '@/lib/core-app/commissioner/recipes'
 import { Prisma } from '@prisma/client'
 import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
+import { eliminationFormat } from '@/lib/core-app/railMatchupMode'
 
 const SEEN_PREFIX = 'commissioner-recipe:v1:'
 const SEEN_TTL_MS = 400 * 24 * 60 * 60 * 1000
@@ -234,6 +235,7 @@ export async function readRecipeFacts(leagueId: string, now: Date): Promise<{
       sport,
       platform: String(league.platform ?? '').toLowerCase(),
       bestBall: isBestBallLeagueRow(league),
+      guilly: eliminationFormat(league) != null,
       status: league.status,
       season: league.season,
       currentWeek: leagueWeekFromSettings(league.settings),

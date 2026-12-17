@@ -116,7 +116,7 @@ export function GuillotineAutopilotCard({
     {
       icon: Users,
       title: 'Chopped rosters hit the wire',
-      body: `Every player on a chopped team is released to waivers automatically, so the survivors can fight over them.`,
+      body: `Every player on a chopped team is released automatically, so the survivors can fight over them.`,
     },
     {
       icon: CheckCircle2,

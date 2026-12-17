@@ -17,6 +17,7 @@ import { resolveTiebreak, type DraftSlotByRoster } from './GuillotineTiebreakRes
 import { draftSlotTiebreakLastWeek } from './eliminationPeriods'
 import { DEFAULT_FAAB_ON_CHOP_PERCENT, distributeChoppedFaab, faabTakenFromChopped, movesChoppedFaab, type FaabOnChop } from './faabOnChop'
 import { chopAnnouncementText, type ChopLineMargin } from './chopAnnouncement'
+import { easternClock, type ChopClaimRoute } from './chopClaimRoute'
 import { RELEASE_OPTIONS, tiebreakLabel, type GuillotineRules } from './guillotineRules'
 import type { TiebreakStep } from './types'
 
@@ -53,6 +54,8 @@ export type ChopPreviewInput = {
   /** The share of a chopped team's FAAB that is passed on. Absent = all of it. */
   faabOnChopPercent?: number
   rosterReleaseTiming: GuillotineRules['rosterReleaseTiming'] | string
+  /** How the released players can be had (./chopClaimRoute.ts). Absent = the release setting alone. */
+  claim?: ChopClaimRoute | null
   teams: ChopPreviewTeam[]
   /** Last week's scores, for immunity. */
   previousWeek: ReadonlyArray<{ rosterId: string; periodPoints: number }>
@@ -93,8 +96,11 @@ export type ChopPreview = {
   /** How the boundary was settled when teams tied on it. */
   tiebreak: string | null
   faab: { mode: FaabOnChop; pool: number; note: string } | null
-  /** `freeAgents`: they never reach waivers; anyone can add them the moment the chop is final. */
-  release: { players: number; when: string; freeAgents?: boolean } | null
+  /**
+   * `freeAgents`: they never reach waivers; anyone can add them the moment the chop is final. `route`: the live
+   * auction or the bye day's award instead of a waiver run (./chopClaimRoute.ts); absent for both others.
+   */
+  release: { players: number; when: string; freeAgents?: boolean; route?: 'auction' | 'bye_day' } | null
   announcement: string | null
   notes: string[]
   blockers: string[]
@@ -234,10 +240,16 @@ export function buildChopPreview(input: ChopPreviewInput): ChopPreview {
     faab,
     release: {
       players: choppedRosterIds.reduce((sum, id) => sum + byId.get(id)!.playerCount, 0),
-      when: RELEASE_OPTIONS.find((o) => o.value === input.rosterReleaseTiming)?.label ?? RELEASE_OPTIONS[0].label,
-      ...(input.rosterReleaseTiming === 'immediate' ? { freeAgents: true } : {}),
+      ...(input.claim?.kind === 'auction'
+        ? { route: 'auction' as const, when: input.claim.startDelayMinutes > 0 ? `${input.claim.startDelayMinutes} minutes after the chop` : 'right after the chop' }
+        : input.claim?.kind === 'bye_day'
+          ? { route: 'bye_day' as const, when: easternClock(input.claim.awardAt) }
+          : {
+              when: RELEASE_OPTIONS.find((o) => o.value === input.rosterReleaseTiming)?.label ?? RELEASE_OPTIONS[0].label,
+              ...(input.rosterReleaseTiming === 'immediate' ? { freeAgents: true } : {}),
+            }),
     },
-    announcement: chopAnnouncementText(input.week, names, previewChopLineMargin(rows)),
+    announcement: chopAnnouncementText(input.week, names, previewChopLineMargin(rows), input.claim),
     notes,
   }
 }

@@ -11,6 +11,16 @@ import type { ChopPreview, ChopPreviewRow } from '@/lib/guillotine/chopPreview'
  */
 const STATUS_LABEL: Record<ChopPreviewRow['status'], string> = { chopped: 'Chopped', danger: 'Danger zone', immune: 'Immune', safe: 'Safe' }
 
+/** What happens to the chopped team's players: the live auction, the bye day's bids, free agency, or waivers. */
+function releaseLine(release: NonNullable<ChopPreview['release']>): string {
+  const { players: n, when, freeAgents, route } = release
+  const one = n === 1
+  if (route === 'auction') return `${n} ${one ? 'player goes' : 'players go'} up in the live auction ${when}.`
+  if (route === 'bye_day') return `${n} ${one ? 'player' : 'players'} can be claimed until ${when}.`
+  const what = freeAgents ? (one ? 'player becomes a free agent' : 'players become free agents') : one ? 'player goes to waivers and can be claimed' : 'players go to waivers and can be claimed'
+  return `${n} ${what} ${when.toLowerCase()}.`
+}
+
 export function GuillotineChopPreview({ leagueId }: { leagueId: string }) {
   const [state, setState] = useState<
     | { kind: 'idle' }
@@ -114,7 +124,7 @@ function PreviewBody({ preview }: { preview: ChopPreview }) {
             <li className="flex gap-2"><Axe size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>Chop line: {preview.chopLine.toFixed(1)} points{preview.tiebreak ? `. A tie on the line goes to: ${preview.tiebreak}.` : '.'}</span></li>
           ) : null}
           {preview.release ? (
-            <li className="flex gap-2"><Users size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>{preview.release.players} {preview.release.freeAgents ? (preview.release.players === 1 ? 'player becomes a free agent' : 'players become free agents') : preview.release.players === 1 ? 'player goes to waivers and can be claimed' : 'players go to waivers and can be claimed'} {preview.release.when.toLowerCase()}.</span></li>
+            <li className="flex gap-2"><Users size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>{releaseLine(preview.release)}</span></li>
           ) : null}
           {preview.faab ? (
             <li className="flex gap-2" data-testid="guillotine-chop-preview-faab"><Wallet size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>{preview.faab.note}</span></li>

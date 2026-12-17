@@ -353,9 +353,10 @@ function Kickoffs({ calendar, t }: { calendar: WeeklyCalendar | null; t: Text })
 }
 
 /**
- * The Command Center's signals that nothing else on this page says — today the Survivor ones (votes,
- * challenges, trade windows, side games). Built server-side by `weekNeedsFromSignals`; renders nothing
- * when there are none, so an account without a Survivor league sees the guide exactly as before.
+ * The Command Center's signals that nothing else on this page says — the Survivor ones (votes,
+ * challenges, trade windows, side games) and the Guilly ones (a tied chop, a chop auction). Built
+ * server-side by `weekNeedsFromSignals`; renders nothing when there are none, so an account without
+ * either kind of league sees the guide exactly as before.
  * The signal's own title and detail are passed through as written.
  */
 function AlsoNeeds({ needs, t }: { needs: readonly WeekNeed[]; t: Text }) {
@@ -379,7 +380,7 @@ function AlsoNeeds({ needs, t }: { needs: readonly WeekNeed[]; t: Text }) {
               <p className="af-wg-row-sub">{n.detail}</p>
             </div>
             <Link className={`af3a-btn${n.tone === 'urgent' ? ' af3a-btn-accent' : ''}`} href={n.href}>
-              {t.needsOpen}
+              {n.opens === 'auction' ? t.needsOpenAuction : n.opens === 'tiebreak' ? t.needsOpenTiebreak : t.needsOpen}
             </Link>
           </li>
         ))}

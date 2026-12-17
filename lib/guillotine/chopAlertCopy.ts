@@ -10,6 +10,7 @@
  */
 
 import { chopMarginPhrase, type ChopLineMargin } from './chopAnnouncement'
+import { chopClaimSentence, type ChopClaimRoute } from './chopClaimRoute'
 
 type ChopAlert = { title: string; body: string; severity: 'low' | 'medium' | 'high' }
 
@@ -21,11 +22,6 @@ const points = (n: number) => {
 function names(list: readonly string[]): string {
   if (list.length <= 1) return list[0] ?? 'A team'
   return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
-}
-
-/** When the chopped teams' players can be claimed, in the league's own release setting. */
-function releaseWhen(rosterReleaseTiming: string | null | undefined): string {
-  return rosterReleaseTiming === 'immediate' ? 'are free agents now' : 'hit waivers at the next waiver run'
 }
 
 /**
@@ -85,6 +81,8 @@ export function chopResultAlert(args: {
   choppedNames: readonly string[]
   youWereChopped: boolean
   rosterReleaseTiming: string | null | undefined
+  /** How the released players can be had (./chopClaimRoute.ts). Absent = the release setting alone. */
+  claim?: ChopClaimRoute | null
   /** Weeks per elimination period; `week` is the period's last week. Absent = 1. */
   periodWeeks?: number
   line?: ChopLineMargin | null
@@ -106,7 +104,7 @@ export function chopResultAlert(args: {
   }
   return {
     title: `You survived ${when} — ${args.leagueName}`,
-    body: `${who} Their players ${releaseWhen(args.rosterReleaseTiming)}.`,
+    body: `${who} ${chopClaimSentence(args.claim ?? { kind: args.rosterReleaseTiming === 'immediate' ? 'free_agents' : 'waivers' })}`,
     severity: 'medium',
   }
 }

@@ -28,6 +28,7 @@ import { claimedPlayerIds } from '@/lib/guillotine/choppedReleases'
 import { fetchAdpByPlayerKey } from '@/lib/redraft-war-room/redraftFreeAgentPool'
 import { fetchRedraftInjuryNews, injuryNameKey } from '@/lib/redraft-war-room/redraftInjuryNews'
 import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
+import { usesGuillotineRecords } from '@/lib/guillotine/nativeGuillotineScreens'
 import { readGuillotineTrades } from '@/lib/guillotine/guillotineTradeRules'
 import type {
   DangerTier,
@@ -79,16 +80,17 @@ export async function buildGuillotineWarRoomContext(
     select: {
       sport: true,
       season: true,
+      platform: true,
       guillotineMode: true,
       leagueVariant: true,
+      leagueType: true,
       settings: true,
       rosters: { select: { id: true, platformUserId: true, playerData: true, faabRemaining: true } },
       teams: { select: { teamName: true, ownerName: true, platformUserId: true } },
     },
   })
   if (!league) return { ok: false, status: 404, error: 'League not found' }
-  const isGuillotine = league.guillotineMode === true || String(league.leagueVariant ?? '') === 'guillotine'
-  if (!isGuillotine) return { ok: false, status: 404, error: 'Not a Guilly league' }
+  if (!usesGuillotineRecords(league)) return { ok: false, status: 404, error: 'Not a Guilly league' }
 
   const sport = String(league.sport ?? 'NFL')
   const season = Number(league.season ?? new Date().getFullYear())

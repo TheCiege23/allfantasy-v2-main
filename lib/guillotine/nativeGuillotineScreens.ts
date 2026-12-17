@@ -31,6 +31,15 @@ export function isGuillotineFormat(league: { guillotineMode?: boolean | null; le
   return league.guillotineMode === true || is(league.leagueVariant) || is(league.leagueType)
 }
 
+/**
+ * The screens and tools built on AllFantasy's own chop records (the war room, the chopped-team lock). Either format
+ * flag counts whoever hosts the league; `leagueType` alone counts only for a league hosted here, because on an import
+ * it is the importer's guess and AllFantasy holds no chop records for that league.
+ */
+export function usesGuillotineRecords(league: Parameters<typeof isNativeGuillotineLeague>[0]): boolean {
+  return isGuillotineFormat({ guillotineMode: league.guillotineMode, leagueVariant: league.leagueVariant }) || isNativeGuillotineLeague(league)
+}
+
 export type SurvivalAliveRow = { rosterId: string; name: string; rank: number; seasonPoints: number | null; weekPoints: number | null; isMe: boolean }
 export type SurvivalChoppedRow = { rosterId: string; name: string; week: number | null; points: number | null; isMe: boolean }
 export type SurvivalTable = { alive: SurvivalAliveRow[]; chopped: SurvivalChoppedRow[] }

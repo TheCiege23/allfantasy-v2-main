@@ -158,6 +158,7 @@ export const commissionerToolsMessages = defineMessages({
     recipesUnavailableMflLineups: 'MFL imports can’t tell an empty lineup from an unreported one.',
     recipesUnavailableFantraxLineups: 'Fantrax imports can’t tell an empty lineup from an unreported one.',
     recipesUnavailableBestBall: 'Best ball lineups set themselves, so there is nothing to remind anyone to set.',
+    recipesUnavailableGuillyPlayoffs: 'A Guilly league has no playoffs. The last team standing wins.',
     recipesUnavailableWeeklyRecap: 'Weekly recaps require a Sleeper week feed or finalized AllFantasy matchups.',
     // ── calendar.ts ──
     calendarWeek: (week: number) => `Week ${week}`,
@@ -366,6 +367,7 @@ export const commissionerToolsMessages = defineMessages({
     recipesUnavailableMflLineups: 'Las importaciones de MFL no distinguen una alineación vacía de una no reportada.',
     recipesUnavailableFantraxLineups: 'Las importaciones de Fantrax no distinguen una alineación vacía de una no reportada.',
     recipesUnavailableBestBall: 'En best ball la alineación se arma sola, así que no hay nada que recordarle a nadie.',
+    recipesUnavailableGuillyPlayoffs: 'Una liga Guilly no tiene playoffs. Gana el último equipo en pie.',
     recipesUnavailableWeeklyRecap: 'Los resúmenes semanales necesitan los datos semanales de Sleeper o enfrentamientos finalizados de AllFantasy.',
     // ── calendar.ts ──
     calendarWeek: (week) => `Semana ${week}`,

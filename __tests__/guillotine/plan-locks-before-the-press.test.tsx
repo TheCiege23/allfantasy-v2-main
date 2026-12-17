@@ -109,6 +109,32 @@ describe('the war room’s Ask is AF Legacy', () => {
   })
 })
 
+/* Guilly audit, 2026-12-15: a chopped manager was offered lineup, waiver and FAAB tools. */
+describe('Guilly War Room: a chopped team', () => {
+  const tools = () => [...document.querySelectorAll('[data-testid^="guillotine-war-room-tool-"]')].map((b) => b.textContent)
+  const open = async (riskLevel: string) => {
+    const mine = { rosterId: 'r1', teamName: 'Headless', ownerName: 'Me', isUserTeam: true, eliminated: riskLevel === 'eliminated', choppedInPeriod: riskLevel === 'eliminated' ? 2 : null, seasonPointsCumul: 200, tier: 'danger', pointsFromChopZone: null }
+    const context = { leagueId: 'L', sport: 'NFL', currentWeek: 3, activeTeamCount: 10, eliminatedTeamCount: 2, guillotine: { tradesEnabled: true, dangerMarginPoints: 10, teamsPerChop: 1 }, standings: [mine], teams: [], missingDataFlags: [] }
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { context, survival: { riskLevel, safetyMargin: null }, weeklyPlan: null })))
+    render(<GuillotineWarRoomPanel leagueId="L" />)
+    return screen.findByTestId('guillotine-war-room-survival-card')
+  }
+
+  it('🛑 is told it is out, with no lineup, waiver, FAAB or trade tool', async () => {
+    const card = await open('eliminated')
+    expect(card.textContent).toContain('Chopped')
+    expect(card.textContent).toContain('Out since week 2')
+    expect(card.textContent).not.toMatch(/chop risk|cut line/)
+    expect(tools()).toEqual(['Chopped teams’ players'])
+    expect(screen.queryByText(/surviving the chop/)).toBeNull()
+  })
+
+  it('[control] a team still in keeps them all', async () => {
+    expect((await open('moderate')).textContent).toContain('Your chop risk')
+    expect(tools()).toEqual(['Roster risk', 'Lineup safety', 'FAAB plan', 'Waivers', 'Chopped teams’ players', 'Trade analyzer'])
+  })
+})
+
 it('a locked button keeps its dark-card colour unless the page names another', () => {
   set({ featureAccess: false })
   render(<PlanLockedButton featureId="war_room_draft_strategy" label="Ask" testId="a"><button type="button">Ask</button></PlanLockedButton>)

@@ -20,6 +20,7 @@ import {
 } from './chopUndo'
 import { runElimination } from './GuillotineEliminationEngine'
 import { appendEvent } from './GuillotineEventLog'
+import { recordTeamsReinstated } from './guillotineLedger'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { isImportedLeague } from './importedLeagueGuard'
 import { releaseNativeChoppedPlayers } from './nativeChopRelease'
@@ -277,6 +278,7 @@ export async function undoLatestChop(args: { leagueId: string; userId: string; w
     if (!locked.ran) return { ok: false, status: 409, error: 'Waivers are processing for this league right now. Try again in a moment.' }
     const undone = locked.value
     if (!undone.ok) return undone
+    await recordTeamsReinstated({ leagueId, week, rosterIds: pre.choppedRosterIds.map((id) => pre.redraftByEngine.get(id) ?? id), via: 'undo' })
 
     let choppedInsteadRosterIds: string[] = []
     if (instead.rosterIds.length) {

@@ -46,6 +46,7 @@ vi.mock('@/lib/guillotine/chopPreviewLoad', () => ({ loadChopPreview: vi.fn() })
 
 import { sendChopResultAlerts, sendChopZoneWarnings, sendChopZoneWarningsForSeason, CHOP_ZONE_RECHECK_MS, CHOP_ZONE_WARNING_LEAD_MS } from '@/lib/guillotine/chopAlerts'
 import { chopResultAlert, chopZoneWarning } from '@/lib/guillotine/chopAlertCopy'
+import type { ChopClaimRoute } from '@/lib/guillotine/chopClaimRoute'
 import type { ChopPreview, ChopPreviewRow } from '@/lib/guillotine/chopPreview'
 
 const LAST_GAME = new Date('2026-11-02T00:00:00Z')
@@ -279,6 +280,31 @@ describe('the chop', () => {
     db.rosters.find((r) => r.id === 'r-top')!.platformUserId = 'p-last'
     await sendChopResultAlerts(chop, { dispatch, loadProfile: everyoneOn })
     expect(dispatch.mock.calls[1][0].userIds).toEqual(['u-mid', 'u-close'])
+  })
+})
+
+describe('how the survivors get the players (2026-12-16)', () => {
+  const said = (claim: ChopClaimRoute) =>
+    chopResultAlert({ leagueName: 'L', week: 3, choppedNames: ['A'], youWereChopped: false, rosterReleaseTiming: 'next_waiver_run', claim }).body
+
+  it('a live auction, a bye day, free agency and a plain waiver run each say their own thing', () => {
+    expect(said({ kind: 'auction', startDelayMinutes: 0 })).toBe('A was chopped. Their players go up in a live auction now.')
+    expect(said({ kind: 'auction', startDelayMinutes: 30 })).toBe('A was chopped. Their players go up in a live auction, starting in about 30 minutes.')
+    // 12:00 UTC on Tuesday 2026-12-15: 7 AM Eastern.
+    expect(said({ kind: 'bye_day', awardAt: new Date('2026-12-15T12:00:00Z') })).toBe('A was chopped. You can put in claims on their players until Tuesday at 7 AM ET.')
+    expect(said({ kind: 'free_agents' })).toBe('A was chopped. Their players are free agents now.')
+    expect(said({ kind: 'waivers' })).toBe('A was chopped. Their players hit waivers at the next waiver run.')
+  })
+
+  it('reaches the survivors, and nobody else is told to bid', async () => {
+    await sendChopResultAlerts(
+      { leagueId: 'lg1', season: 2026, week: 5, choppedRosterIds: ['r-last'], aliveRosterIds: ['r-top', 'r-last'], displayNames: { 'r-last': 'Bricklayers' }, rosterReleaseTiming: 'next_waiver_run', claim: { kind: 'auction', startDelayMinutes: 0 } },
+      { dispatch, loadProfile: vi.fn(async () => ({ notificationPreferences: null })) },
+    )
+    const bodies = Object.fromEntries(dispatch.mock.calls.map(([x]) => [x.type, x.body]))
+    expect(bodies.guillotine_survived).toContain('live auction')
+    expect(bodies.guillotine_chopped).not.toMatch(/auction|bid/)
+    expect(bodies.guillotine_chop_reveal).not.toMatch(/auction|bid/)
   })
 })
 

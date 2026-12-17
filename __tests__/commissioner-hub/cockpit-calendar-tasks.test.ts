@@ -48,6 +48,13 @@ describe('league calendar', () => {
     expect(playoffs?.whenLabel).toBe('Week 15')
   })
 
+  it('a Guilly league has no playoffs to date, and none is reported missing', () => {
+    const cal = buildLeagueCalendar(input({ noPlayoffs: true }))
+    expect(cal.events.some((e) => e.kind === 'playoffs')).toBe(false)
+    expect(buildLeagueCalendar(input({ noPlayoffs: true, playoffStartWeek: null })).gaps.join(' ')).not.toMatch(/playoff/i)
+    expect(buildLeagueCalendar(input({ playoffStartWeek: null })).gaps.join(' ')).toMatch(/playoff/i)
+  })
+
   it('never puts "Week 99" on the calendar', () => {
     const cal = buildLeagueCalendar(input({ tradeDeadlineWeek: null, noTradeDeadline: true }))
     expect(cal.events.some((e) => e.kind === 'trade_deadline')).toBe(false)

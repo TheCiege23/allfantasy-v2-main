@@ -41,6 +41,19 @@ export function buildWaiverRecommendations(context: GuillotineWarRoomContext, ro
   }
 
   const survival = evaluateSurvivalRisk(context, rosterId)
+  // A chopped team claims nobody and drops nobody (its players were released by the chop).
+  if (survival.riskLevel === 'eliminated') {
+    return {
+      rosterId,
+      urgency: 'low',
+      targetPositions: [],
+      recommendedAdds: [],
+      dropCandidates: [],
+      needsPoolData: false,
+      explanationFacts: ['This team has been chopped, so it can no longer add players.'],
+      missingDataFlags: [...new Set(missingDataFlags)],
+    }
+  }
   const roster = evaluateRosterRisk(context, rosterId)
   const urgency: GuillotineWaiverResult['urgency'] =
     survival.riskLevel === 'critical' || survival.riskLevel === 'high' ? 'high' : survival.riskLevel === 'moderate' ? 'medium' : 'low'

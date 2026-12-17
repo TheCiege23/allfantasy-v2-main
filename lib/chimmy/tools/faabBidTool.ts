@@ -16,10 +16,13 @@ import { lineupSeatsFromSettings } from '@/lib/core-app/slotEligibility'
 import { leagueContextFor } from '@/lib/core-app/leagueContext'
 import { resolveCurrentWeekForLeague } from '@/lib/core-app/currentWeek'
 import { isForeignIdSpace } from '@/lib/core-app/rosterIdSpace'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { readEliminatedTeams, type EliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import { loadDeclaredAvailability, type DeclaredAvailability } from '@/lib/core-app/declaredAvailability'
 import { startingSlots } from '@/lib/core-app/slotEligibility'
 import { prisma } from '@/lib/prisma'
 import { boardGamesText, boardUnit, isBoardValueSport, loadLeagueValueBoard, type LeagueValueBoard } from '@/lib/sport-values/leagueValueBoard'
+import { allRosterIds } from '@/lib/waivers/seasonRatePool'
 import { loadSeasonRateWaiverBoard } from '@/lib/waivers/seasonRateWaiverBoard'
 import { waiverSportLabel, waiverSportPlan } from '@/lib/waivers/waiverSportBasis'
 import type { FaabCandidate } from '@/lib/trade-intel/faabBid'
@@ -145,10 +148,50 @@ export const FAAB_TEXT_MAX_BIDS = MAX_BIDS
 export type FaabPlanDeps = {
   valueBoard?: (leagueId: string) => Promise<LeagueValueBoard>
   waiverBoard?: typeof loadSeasonRateWaiverBoard
+  eliminatedTeams?: (leagueId: string) => Promise<EliminatedTeams>
   now?: Date
 }
 
 const refuse = (line: string): FaabBidPlan => ({ status: 'refused', line })
+
+/** One roster, as far as "is it still playing?" needs it. `playerData` must be unstripped (see the caller). */
+type FieldRoster = { id?: string | null; platformUserId?: string | null; playerData: unknown }
+const heldIds = (r: FieldRoster): string[] => allRosterIds(r.playerData)
+
+/**
+ * Who is still in an elimination league: the teams alive, and whether the user's own is one of them.
+ *
+ * 🛑 A CHOPPED MANAGER WAS GIVEN A BID PLAN (Guilly audit, 2026-12-15). The plan read the user's roster and
+ * leftover FAAB and priced the wire against them; nothing asked whether the team was still in, so a chopped
+ * team, whose empty lineup makes every free agent an upgrade, got the biggest bids in the league.
+ *
+ * Out means a chop on file (`readEliminatedTeams`, native and imported). Where nothing is on file to say — an
+ * imported league, or a failed read — an empty roster while others hold players means it too, as on My Team.
+ * An AllFantasy league's chops are always recorded, and mid-draft an empty roster is only a team yet to pick.
+ */
+async function readField(args: {
+  leagueId: string
+  elimination: boolean
+  native: boolean
+  rosters: readonly FieldRoster[]
+  mine: FieldRoster
+  deps: FaabPlanDeps
+}): Promise<{ alive: number; userOut: boolean }> {
+  const holds = (r: FieldRoster) => heldIds(r).length > 0
+  const withPlayers = args.rosters.filter(holds)
+  if (!args.elimination) return { alive: withPlayers.length, userOut: false }
+  const out = await (args.deps.eliminatedTeams ?? readEliminatedTeams)(args.leagueId).catch(() => null)
+  const isOut = (r: FieldRoster) => Boolean(r.id && out?.rosterIds.has(r.id))
+  return {
+    alive: withPlayers.filter((r) => !isOut(r)).length,
+    userOut: isOut(args.mine) || ((!args.native || !out || out.eligibilityKnown === false) && withPlayers.length > 0 && !holds(args.mine)),
+  }
+}
+
+const teamIsOut = (concept: string) =>
+  refuse(
+    `FAAB BID PLAN: the user's team has been ${concept === 'guillotine' ? 'chopped' : 'eliminated'}, so it can no longer claim or bid on players in this league. Say so; do not give bids or name players to add.`,
+  )
 
 export async function computeFaabBidPlan(leagueId: string, userId: string, deps: FaabPlanDeps = {}): Promise<FaabBidPlan> {
   const league = await leagueContextFor(leagueId, userId).league().catch(() => null)
@@ -165,12 +208,17 @@ export async function computeFaabBidPlan(leagueId: string, userId: string, deps:
       `FAAB BID PLAN: ${declared.unmatched} player${declared.unmatched === 1 ? '' : 's'} on this league's rosters couldn't be matched to ours, so who is available cannot be verified. Say so; do not estimate bids or name anyone as available.`,
     )
   }
-  // A native league of another sport holds Rolling Insights ids, and these values are NFL Sleeper ids.
+  const sport = String(league.sport ?? '').trim().toUpperCase() || 'NFL'
+  /*
+   * 🛑 AN ALLFANTASY LEAGUE OF ANOTHER SPORT LEAVES FIRST (Guilly audit, 2026-12-15). Its Rolling Insights ids
+   * are foreign to the NFL chart below, so it was refused as unreadable — every native NBA, NHL, MLB and college
+   * basketball league. They are exactly what its own value board reads (`leagueIdColumn`), so it is planned there.
+   */
+  if (sport !== 'NFL' && isNativePlatform(league.platform)) return computeBoardFaabPlan(league, userId, sport, deps)
   if (!declared && isForeignIdSpace(league.platform, league.sport)) {
     return refuse('FAAB BID PLAN: this platform\'s player ids are not readable here, so available players cannot be priced. Say so; do not estimate bids.')
   }
   // 🛑 Any sport but the NFL leaves here, before the NFL chart is read (see the header).
-  const sport = String(league.sport ?? '').trim().toUpperCase() || 'NFL'
   if (sport !== 'NFL') return computeBoardFaabPlan(league, userId, sport, deps)
 
   const rows = await readLeagueTradeRows(leagueId).catch(() => null)
@@ -180,6 +228,10 @@ export async function computeFaabBidPlan(leagueId: string, userId: string, deps:
 
   const leagueSize = rows.rosters.length || 12
   const marketContext = marketContextFor(league.settings, league.leagueType, leagueSize)
+  const concept = readFormatRules({ leagueType: league.leagueType, isDynasty: marketContext.variant.dynasty, settings: league.settings }).concept
+  const elimination = concept === 'guillotine' || concept === 'survivor'
+  const field = await readField({ leagueId, elimination, native: isNativePlatform(league.platform), rosters: rows.rosters, mine: myRoster, deps })
+  if (field.userOut) return teamIsOut(concept)
   /*
    * 🛑 THE GRADER'S PRICE (2026-11-26). Values come from the league chart `createLeagueTradeGrader`
    * prices every trade letter on (`marketValuesFromLeagueChart`), not from `marketValueService`'s own
@@ -204,8 +256,6 @@ export async function computeFaabBidPlan(leagueId: string, userId: string, deps:
   const seats = lineupSeatsFromSettings(league.settings)
   const displacedById = new Map(pool.map((c) => [c.id, c.displacedName ?? null]))
 
-  const concept = readFormatRules({ leagueType: league.leagueType, isDynasty: marketContext.variant.dynasty, settings: league.settings }).concept
-  const elimination = concept === 'guillotine' || concept === 'survivor'
   const settings = (league.settings ?? {}) as Record<string, unknown>
   const budgetRaw = Number(settings.faab_budget)
   const remaining = typeof myRoster.faabRemaining === 'number' && Number.isFinite(myRoster.faabRemaining) ? myRoster.faabRemaining : null
@@ -226,7 +276,7 @@ export async function computeFaabBidPlan(leagueId: string, userId: string, deps:
     rosteredCount: rostered.size,
     ...(declared ? { unmatchedRostered: declared.unmatched } : {}),
   }
-  return finishPlan({ base, pool, rows, league, displacedById, seatsKnown: Boolean(seats) })
+  return finishPlan({ base, pool, aliveTeams: field.alive, league, displacedById, seatsKnown: Boolean(seats) })
 }
 
 type PlanBase = Omit<Extract<FaabBidPlan, { status: 'ok' }>, 'outcome' | 'horizonBasis' | 'allocReason' | 'pricedCount' | 'upgrades' | 'nonUpgrades'>
@@ -235,7 +285,8 @@ type PlanBase = Omit<Extract<FaabBidPlan, { status: 'ok' }>, 'outcome' | 'horizo
 async function finishPlan(args: {
   base: PlanBase
   pool: FaabCandidate[]
-  rows: NonNullable<Awaited<ReturnType<typeof readLeagueTradeRows>>>
+  /** Teams still in the league (`readField`), for a Guilly league with no published schedule. */
+  aliveTeams: number
   league: { platformLeagueId: string | null }
   displacedById: ReadonlyMap<string, string | null>
   seatsKnown: boolean
@@ -246,7 +297,7 @@ async function finishPlan(args: {
    */
   emptyPool?: 'no_pool' | 'save'
 }): Promise<FaabBidPlan> {
-  const { base, pool, rows, league, displacedById } = args
+  const { base, pool, aliveTeams, league, displacedById } = args
   const { elimination, concept, remaining } = base
   const seats = args.seatsKnown
   const empty = { horizonBasis: null, allocReason: null, pricedCount: 0, upgrades: [], nonUpgrades: 0 }
@@ -266,8 +317,7 @@ async function finishPlan(args: {
     const week = schedule ? await resolveCurrentWeekForLeague(league.platformLeagueId ?? '').catch(() => null) : null
     horizon = schedule && week ? survivorHorizon(schedule, week.week) : null
     if (!horizon && !schedule && concept === 'guillotine') {
-      const alive = rows.rosters.filter((r) => tradeRosterPlayerIds(r).length > 0).length
-      horizon = assumedOneChopHorizon(alive)
+      horizon = assumedOneChopHorizon(aliveTeams)
       if (horizon) horizonBasis = horizon.basis
     }
   }
@@ -337,6 +387,22 @@ async function computeBoardFaabPlan(
   const { myRoster } = callerTradeSeat(rows, userId)
   if (!myRoster) return refuse('FAAB BID PLAN: the user has no claimed team in this league, so there is no lineup to bid for. Say so.')
 
+  const concept = readFormatRules({ leagueType: league.leagueType, isDynasty: Boolean(league.isDynasty), settings: league.settings }).concept
+  const elimination = concept === 'guillotine' || concept === 'survivor'
+  /*
+   * ⚠ THE TRADE ROWS OF AN ALLFANTASY LEAGUE IN THIS SPORT HOLD NO PLAYERS: its ids are stripped there so no
+   * Sleeper-id reader can misname them (rosterIdSpace.ts). Counting from them said nobody was alive and nobody
+   * was rostered, which left the bids unpaced (the whole budget in one week). These reads only COUNT, so they
+   * take the rosters as stored.
+   */
+  const native = isNativePlatform(league.platform)
+  const stored: FieldRoster[] = native
+    ? await prisma.roster.findMany({ where: { leagueId: league.id }, select: { id: true, platformUserId: true, playerData: true } }).catch(() => rows.rosters)
+    : rows.rosters
+  const mine = stored.find((r) => r.platformUserId === myRoster.platformUserId) ?? myRoster
+  const field = await readField({ leagueId: league.id, elimination, native, rosters: stored, mine, deps })
+  if (field.userOut) return teamIsOut(concept)
+
   const wire = await (deps.waiverBoard ?? loadSeasonRateWaiverBoard)({
     prisma,
     league: { id: league.id, settings: league.settings, platform: league.platform },
@@ -364,7 +430,6 @@ async function computeBoardFaabPlan(
     displacedName: c.displaces?.name ?? null,
   }))
 
-  const concept = readFormatRules({ leagueType: league.leagueType, isDynasty: Boolean(league.isDynasty), settings: league.settings }).concept
   const settings = (league.settings ?? {}) as Record<string, unknown>
   const budgetRaw = Number(settings.faab_budget)
   const remaining = typeof myRoster.faabRemaining === 'number' && Number.isFinite(myRoster.faabRemaining) ? myRoster.faabRemaining : null
@@ -376,15 +441,15 @@ async function computeBoardFaabPlan(
     platform: String(league.platform ?? ''),
     platformLeagueId: league.platformLeagueId ?? null,
     concept,
-    elimination: concept === 'guillotine' || concept === 'survivor',
+    elimination,
     valuesSource: `this league's own ${label} value board (${board.ctx.window.seasonLabel}, ${boardGamesText(board.ctx.window)})`,
     valuesAsOf: (deps.now ?? new Date()).toISOString().slice(0, 10),
     remaining,
     seasonBudget: Number.isFinite(budgetRaw) && budgetRaw > 0 ? budgetRaw : null,
     seatsLabel: slots ? slotsLabel(slots) : null,
-    rosteredCount: new Set(rows.rosters.flatMap((r) => tradeRosterPlayerIds(r))).size,
+    rosteredCount: new Set(stored.flatMap(heldIds)).size,
   }
-  return finishPlan({ base, pool, rows, league, displacedById: new Map(pool.map((c) => [c.id, c.displacedName ?? null])), seatsKnown: true, emptyPool: 'save' })
+  return finishPlan({ base, pool, aliveTeams: field.alive, league, displacedById: new Map(pool.map((c) => [c.id, c.displacedName ?? null])), seatsKnown: true, emptyPool: 'save' })
 }
 
 /** The model's text for a plan. Pure; the wording is what the tool has always returned. */

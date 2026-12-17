@@ -70,10 +70,12 @@ export const weekGuideMessages = defineMessages({
       'A player locks when their game starts, unless your league locks the whole lineup at once. Make changes before the first kickoff that involves them.',
 
     needsTitle: 'Also needs you',
-    needsSub: 'Votes, challenges and windows closing in your Survivor leagues.',
+    needsSub: 'Votes, tiebreaks and auctions closing in your Survivor and Guilly leagues.',
     needsOpen: 'Open league',
+    needsOpenAuction: 'Open auction',
+    needsOpenTiebreak: 'Pick who goes',
     needsTeach:
-      'These close on their own clock, not at kickoff — a vote or a challenge answer missed is gone for the week.',
+      'These close on their own clock, not at kickoff — a vote, a tiebreak or an auction missed is gone for the week.',
 
     runTitle: 'Leagues you run this week',
     runBody: 'Check inactive managers, empty lineups and trades waiting on you before kickoff.',
@@ -148,10 +150,12 @@ export const weekGuideMessages = defineMessages({
       'Un jugador se bloquea cuando empieza su partido, salvo que tu liga bloquee toda la alineación a la vez. Haz los cambios antes del primer partido que le afecte.',
 
     needsTitle: 'También te necesita',
-    needsSub: 'Votaciones, retos y plazos que cierran en tus ligas Survivor.',
+    needsSub: 'Votaciones, desempates y subastas que cierran en tus ligas Survivor y Guilly.',
     needsOpen: 'Abrir liga',
+    needsOpenAuction: 'Abrir subasta',
+    needsOpenTiebreak: 'Elegir quién se va',
     needsTeach:
-      'Estos plazos cierran a su propia hora, no al inicio del partido: un voto o una respuesta a un reto que se pasa se pierde esa semana.',
+      'Estos plazos cierran a su propia hora, no al inicio del partido: un voto, un desempate o una subasta que se pasa se pierde esa semana.',
 
     runTitle: 'Ligas que diriges esta semana',
     runBody: 'Revisa mánagers inactivos, alineaciones vacías e intercambios pendientes antes del inicio.',

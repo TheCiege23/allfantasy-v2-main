@@ -77,6 +77,11 @@ export type AttentionSignalType =
    * due, an auction closing, the token shop open to the manager's balance, Exile team bids closing —
    * read off the manager's own side-game view, never inferred. */
   | 'survivor_side_game'
+  /** Guilly leagues played here (`guillotineSignals.ts`): the manager's own team at the live chop line, a tied
+   * chop waiting for its commissioner, and a chop auction the manager can bid in. */
+  | 'guillotine_chop_zone'
+  | 'guillotine_tiebreak_due'
+  | 'guillotine_chop_auction'
 
 export type AttentionSignalSource =
   | 'league_health_engine'
@@ -92,6 +97,9 @@ export type AttentionSignalSource =
    * governance settings, conduct-strike audit rows and sealed swaps (`survivorSignals.ts`); and the side
    * games — pool picks, auctions, the token shop and Exile team bids (`survivorSideGameSignals.ts`). */
   | 'survivor'
+  /** Guilly leagues: the chop engine's own live line, tiebreak hold and auction state
+   * (`lib/guillotine/guillotineFormatSignals.ts`). */
+  | 'guillotine'
 
 export interface DecisionOsAttentionSignal {
   /** Stable and deterministic — the same underlying condition always produces the same id, so a

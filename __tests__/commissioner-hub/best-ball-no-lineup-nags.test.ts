@@ -150,3 +150,35 @@ describe('the AI commissioner LINEUP_REMINDER alert', () => {
     expect(a.bestBall).toBe(expected)
   })
 })
+
+/*
+ * NO PLAYOFFS IN A GUILLY LEAGUE (Guilly audit, 2026-12-15). `playoffStartWeek` is on file for every league (a
+ * default, or the platform's own), so the commissioner was offered, and the league could be posted, "The playoffs
+ * start this week" in a format that ends when one team is left.
+ */
+describe('the playoff announcement in a Guilly league', () => {
+  const playoffWeek = (over: Partial<RecipeFacts> = {}) => facts({ currentWeek: 15, kickoffs: [], inactiveTeams: [], ...over })
+  const recipe = RECIPES.find((r) => r.key === 'playoffAnnouncement')!
+
+  it('is never due, and still goes out in an ordinary league (control)', () => {
+    expect(dueRecipeMessages(allOn, playoffWeek({ guilly: true }))).toEqual([])
+    expect(dueRecipeMessages(allOn, playoffWeek()).map((d) => d.recipe)).toEqual(['playoffAnnouncement'])
+  })
+
+  it('says why in both languages', () => {
+    const league = { platform: 'manual', sport: 'NFL', guilly: true }
+    expect(recipeCatalogEntry(recipe, league).unavailable).toBe('A Guilly league has no playoffs. The last team standing wins.')
+    expect(recipeCatalogEntry(recipe, league, 'es').unavailable).toBe('Una liga Guilly no tiene playoffs. Gana el último equipo en pie.')
+    expect(recipeCatalogEntry(recipe, { platform: 'manual', sport: 'NFL' }).unavailable).toBeNull()
+  })
+
+  it.each([
+    ['a native Guilly league', { leagueType: 'redraft', guillotineMode: true, settings: {} }, true],
+    ['a Sleeper league confirmed as Guilly', { leagueType: 'redraft', guillotineMode: false, settings: { leagueTypeConfirmation: { type: 'guillotine' } } }, true],
+    ['an ordinary league', { leagueType: 'redraft', guillotineMode: false, settings: {} }, false],
+  ])('the job reads the format from the row: %s', async (_name, row, guilly) => {
+    h.state.league = { id: 'L1', name: 'L', userId: 'u1', platform: 'manual', sport: 'NFL', season: 2026, status: 'in_season', bestBallMode: false, leagueVariant: null, ...row }
+    expect((await readRecipeFacts('L1', NOW))?.facts.guilly).toBe(guilly)
+    expect(h.prisma.league.findUnique).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ guillotineMode: true, leagueType: true, settings: true }) }))
+  })
+})

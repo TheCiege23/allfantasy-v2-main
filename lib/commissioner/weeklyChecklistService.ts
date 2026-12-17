@@ -6,7 +6,7 @@ import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { BESTBALL_VARIANTS } from '@/lib/autocoach/bestBallShared'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { findGuillotineSeasonId } from '@/lib/guillotine/guillotineChopAudit'
-import { COMMISSIONER_TIEBREAKS_KEY, decisionDeadline, readCommissionerTiebreak, tiebreakState } from '@/lib/guillotine/commissionerTiebreak'
+import { waitingChopTiebreak } from '@/lib/guillotine/commissionerTiebreak'
 import { buildWeeklyChecklist, isStarterSlot, isUnavailable, type ChecklistFormat, type ChecklistItem } from './weeklyChecklist'
 import { buildZombieWeeklyChecklist } from './zombieWeeklyChecklist'
 import { readSettlementHold } from '@/lib/zombie/settlementHoldReasons'
@@ -104,26 +104,6 @@ export async function nativeSeasonStages(leagueIds: string[]): Promise<Map<strin
 
 export function isPlainRedraft(league: FormatFields): boolean {
   return checklistFormat(league) === 'redraft'
-}
-
-/**
- * A tied chop held for the commissioner this season (lib/guillotine/commissionerTiebreak.ts): one that is
- * still `waiting` — not decided, and inside its 12-hour window. An expired one has already fallen through to
- * the league's next tiebreak rule, so there is nothing left for the commissioner to do.
- */
-export function waitingChopTiebreak(settings: unknown, season: number, now: Date): { week: number; deadline: Date } | null {
-  const all = settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[COMMISSIONER_TIEBREAKS_KEY] : null
-  if (!all || typeof all !== 'object' || Array.isArray(all)) return null
-  let found: { week: number; deadline: Date } | null = null
-  for (const key of Object.keys(all)) {
-    const [s, w] = key.split(':')
-    const week = Number(w)
-    if (s !== String(season) || !Number.isInteger(week)) continue
-    const entry = readCommissionerTiebreak(settings, key)
-    if (tiebreakState(entry, now) !== 'waiting') continue
-    if (!found || week > found.week) found = { week, deadline: decisionDeadline(entry!) }
-  }
-  return found
 }
 
 export type WeeklyChecklistView =

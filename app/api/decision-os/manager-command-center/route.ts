@@ -22,6 +22,7 @@ import { isSportsDataEnabled } from '@/lib/sports-evidence/gates'
 import { CertifiedIntelligenceIntegrationService } from '@/lib/sports-evidence/intelligenceIntegration'
 import { resolveManagerCommandCenterSnapshot } from '@/lib/decision-os/managerCommandCenter'
 import { loadCareerDecisionInput } from '@/lib/core-app/careerDecisionInput'
+import { loadGuillotineFormatSignals } from '@/lib/guillotine/guillotineFormatSignals'
 import { loadSurvivorFormatSignals } from '@/lib/survivor/survivorFormatSignals'
 
 export const dynamic = 'force-dynamic'
@@ -106,10 +107,15 @@ export async function GET(request: NextRequest) {
   // the side games (a pool pick due, an auction closing, the shop open, Exile claims closing).
   // Started, not awaited, like career; every source is read in parallel inside the loader and fails
   // closed to [] on its own, so one source failing never hides another and this never throws.
-  const survivorSignals = loadSurvivorFormatSignals({ userId, leagueIds, now })
+  // Guilly leagues join the same argument: the manager's team at the live chop line, a tied chop waiting on
+  // its commissioner, and a chop auction to bid in. Also fails closed to [].
+  const formatSignals = Promise.all([
+    loadSurvivorFormatSignals({ userId, leagueIds, now }),
+    loadGuillotineFormatSignals({ userId, leagueIds, now }),
+  ]).then((sources) => sources.flat())
 
   const [snapshot, draftsApproachingCount] = await Promise.all([
-    resolveManagerCommandCenterSnapshot(userId, leagueIds, now, career, survivorSignals),
+    resolveManagerCommandCenterSnapshot(userId, leagueIds, now, career, formatSignals),
     countDraftsApproaching(leagueIds, now),
   ])
 

@@ -49,7 +49,7 @@ vi.mock('@/lib/decision-os/trade/leagueTradeGrader', () => ({
   }),
 }))
 
-import { buildFaabBidContext, computeFaabBidPlan } from '@/lib/chimmy/tools/faabBidTool'
+import { buildFaabBidContext, computeFaabBidPlan, renderFaabBidText } from '@/lib/chimmy/tools/faabBidTool'
 import { executeChimmyTool, type ChimmyToolContext } from '@/lib/chimmy/tools/chimmyTools'
 import { faabCardFromPlan, faabPlanVerdict } from '@/lib/chimmy/answerPolishBuild'
 
@@ -338,5 +338,54 @@ describe('get_faab_bid_plan — a pasted Yahoo league', () => {
     h.rosters.mockResolvedValue([MY_ROSTER, OTHER_ROSTER])
     const plan = await computeFaabBidPlan('L1', 'me')
     expect(plan.status === 'refused' && plan.line).toContain("this platform's player ids are not readable here")
+  })
+})
+
+/*
+ * A CHOPPED TEAM (Guilly audit, 2026-12-15): the plan priced the wire against its empty lineup, so every free
+ * agent was an upgrade and it got the biggest bids in the league.
+ */
+describe('a team that is out of the league gets no bids', () => {
+  const none = { rosterIds: new Set<string>(), names: new Set<string>() }
+  const chop = (...ids: string[]) => async () => ({ rosterIds: new Set(ids), names: new Set<string>() })
+
+  it('a chop on file refuses, and names nobody', async () => {
+    h.rosters.mockResolvedValue([{ ...MY_ROSTER, id: 'r-me' }, { ...OTHER_ROSTER, id: 'r-x' }])
+    const plan = await computeFaabBidPlan('L1', 'me', { eliminatedTeams: chop('r-me') })
+    expect(plan).toEqual({ status: 'refused', line: expect.stringContaining("the user's team has been chopped") })
+    expect(renderFaabBidText(plan)).not.toMatch(/Free TE|\$/)
+  })
+
+  it('an imported league with nothing on file reads the emptied roster', async () => {
+    h.rosters.mockResolvedValue([{ ...MY_ROSTER, playerData: { players: [], starters: [] } }, OTHER_ROSTER])
+    const plan = await computeFaabBidPlan('L1', 'me', { eliminatedTeams: async () => none })
+    expect(plan.status === 'refused' && plan.line).toContain('has been chopped')
+  })
+
+  it('before the draft nobody holds a player, and nobody has been chopped', async () => {
+    h.rosters.mockResolvedValue([{ ...MY_ROSTER, playerData: { players: [] } }, { ...OTHER_ROSTER, playerData: { players: [] } }])
+    const plan = await computeFaabBidPlan('L1', 'me', { eliminatedTeams: async () => none })
+    expect(plan.status === 'refused' ? plan.line : '').not.toContain('chopped')
+  })
+
+  it('an AllFantasy team still waiting for its first pick has not been chopped', async () => {
+    h.league.mockResolvedValue({ ...LEAGUE, platform: 'allfantasy' })
+    h.rosters.mockResolvedValue([{ ...MY_ROSTER, playerData: { players: [] } }, OTHER_ROSTER])
+    const plan = await computeFaabBidPlan('L1', 'me', { eliminatedTeams: async () => none })
+    expect(plan.status === 'refused' ? plan.line : '').not.toContain('chopped')
+  })
+
+  it('a chop on another team leaves the plan alone, and that team is not counted as alive', async () => {
+    const live = Array.from({ length: 14 }, (_, i) => ({ id: `r-${i}`, platformUserId: `u-${i}`, faabRemaining: 200, playerData: { players: [`x${i}`] } }))
+    h.rosters.mockResolvedValue([{ ...MY_ROSTER, id: 'r-me' }, { ...OTHER_ROSTER, id: 'r-x' }, ...live])
+    const plan = await computeFaabBidPlan('L1', 'me', { eliminatedTeams: chop('r-0', 'r-1') })
+    expect(plan.status === 'ok' && plan.horizonBasis).toContain('14 teams still alive')
+  })
+
+  it('an ordinary league never asks', async () => {
+    h.league.mockResolvedValue({ ...LEAGUE, leagueType: 'redraft' })
+    const eliminatedTeams = vi.fn(chop('r-me'))
+    expect(await computeFaabBidPlan('L1', 'me', { eliminatedTeams })).toMatchObject({ status: 'ok', outcome: 'rank' })
+    expect(eliminatedTeams).not.toHaveBeenCalled()
   })
 })

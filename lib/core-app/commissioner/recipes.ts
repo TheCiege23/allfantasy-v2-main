@@ -67,9 +67,11 @@ export type RecipeDefinition = {
 /**
  * What a recipe's availability depends on. `bestBall` is `isBestBallLeagueRow` (lib/core-app/leagueBestBall.ts),
  * the test Chimmy's lineup and slate-lock alerts skip by: a Best Ball league or a best ball Guilly league sets
- * its own lineup, so a "check your lineup" post names managers for a slot nobody can fill.
+ * its own lineup, so a "check your lineup" post names managers for a slot nobody can fill. `guilly` is
+ * `eliminationFormat` (lib/core-app/railMatchupMode.ts): the last team standing wins, so there are no playoffs to
+ * announce, and the platform's playoff week on file is only a default.
  */
-export type RecipeLeague = { platform: string; sport: string; bestBall?: boolean }
+export type RecipeLeague = { platform: string; sport: string; bestBall?: boolean; guilly?: boolean }
 
 /** English, read straight from the catalog: the recipes job posts these words into league chat. */
 const EN = commissionerToolsMessages.en
@@ -123,7 +125,7 @@ export const RECIPES: RecipeDefinition[] = [
     label: EN.recipesPlayoffAnnouncementLabel,
     description: EN.recipesPlayoffAnnouncementDescription,
     cadence: EN.recipesPlayoffAnnouncementCadence,
-    unavailableReason: (league) => nflOnly(league),
+    unavailableReason: (league) => (league.guilly ? EN.recipesUnavailableGuillyPlayoffs : nflOnly(league)),
   },
 ]
 
@@ -171,6 +173,7 @@ const UNAVAILABLE_KEYS = [
   'recipesUnavailableFantraxLineups',
   'recipesUnavailableWeeklyRecap',
   'recipesUnavailableBestBall',
+  'recipesUnavailableGuillyPlayoffs',
 ] as const
 
 /** One recipe as the hub's catalog shows it, in the reader's language (default English). */
@@ -257,6 +260,8 @@ export type RecipeFacts = {
   platform: string
   /** Lineups set themselves (`RecipeLeague.bestBall`): no lineup reminder is ever due. */
   bestBall?: boolean
+  /** A Guilly league (`RecipeLeague.guilly`): no playoff announcement is ever due. */
+  guilly?: boolean
   /** pre_draft | drafting | in_season | complete */
   status: string | null
   lifecycleState?: string | null
@@ -317,7 +322,7 @@ function list(names: string[], max = 6): string {
 export function dueRecipeMessages(values: Record<RecipeKey, boolean>, facts: RecipeFacts): DueMessage[] {
   const out: DueMessage[] = []
   const { inSeason } = commissionerActivityRules(facts)
-  const league: RecipeLeague = { platform: facts.platform, sport: facts.sport, bestBall: facts.bestBall === true }
+  const league: RecipeLeague = { platform: facts.platform, sport: facts.sport, bestBall: facts.bestBall === true, guilly: facts.guilly === true }
   const usable = (key: RecipeKey) =>
     values[key] && (RECIPES.find((r) => r.key === key)?.unavailableReason(league) ?? null) === null
 

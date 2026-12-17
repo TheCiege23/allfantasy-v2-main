@@ -171,7 +171,10 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
     )
   }
 
-  const tradesEnabled = context.guillotine.tradesEnabled
+  // 🛑 A chopped team was offered lineup, waiver and FAAB tools, and told how to survive (Guilly audit, 2026-12-15).
+  const chopped = survival?.riskLevel === 'eliminated'
+  const choppedWeek = chopped ? context.standings.find((row) => row.isUserTeam)?.choppedInPeriod ?? null : null
+  const tradesEnabled = context.guillotine.tradesEnabled && !chopped
 
   return (
     <section className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 text-[var(--text)]" data-testid="guillotine-war-room-panel">
@@ -187,12 +190,12 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
       {/* Survival risk hero + rules */}
       <div className="grid gap-3 rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 sm:grid-cols-2" data-testid="guillotine-war-room-survival-card">
         <div>
-          <p className="text-[12px] font-semibold text-[var(--muted)]">Your chop risk</p>
+          <p className="text-[12px] font-semibold text-[var(--muted)]">{chopped ? 'Your team' : 'Your chop risk'}</p>
           <p className={`text-[18px] font-bold capitalize ${RISK_COLOR[survival?.riskLevel ?? 'limited']}`}>
-            {(survival?.riskLevel ?? 'limited').replace('_', ' ')}
+            {chopped ? 'Chopped' : (survival?.riskLevel ?? 'limited').replace('_', ' ')}
           </p>
           <p className="text-[12px] text-[var(--muted)]">
-            {survival?.safetyMargin != null ? `${survival.safetyMargin >= 0 ? '+' : ''}${survival.safetyMargin} points over the cut` : 'No cut line yet this week'}
+            {chopped ? (choppedWeek != null ? `Out since week ${choppedWeek}` : 'Out of the league') : survival?.safetyMargin != null ? `${survival.safetyMargin >= 0 ? '+' : ''}${survival.safetyMargin} points over the cut` : 'No cut line yet this week'}
           </p>
         </div>
         <div>
@@ -239,9 +242,10 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
 
       {/* Tools */}
       <div className="flex flex-wrap gap-2">
-        {/* No "Lineup safety" in a best ball Guilly league: lineups set themselves (featureAvailability). */}
+        {/* No "Lineup safety" in a best ball Guilly league: lineups set themselves (featureAvailability). A chopped
+            team keeps only the released players, which are still worth watching. */}
         {(['roster-risk', 'lineup-safety', 'faab-plan', 'waivers', 'dropped-players'] as const)
-          .filter((t) => t !== 'lineup-safety' || context?.featureAvailability?.lineupSafety !== false)
+          .filter((t) => (chopped ? t === 'dropped-players' : t !== 'lineup-safety' || context?.featureAvailability?.lineupSafety !== false))
           .map((t) => (
           <button key={t} type="button" onClick={() => void runTool(t)} disabled={toolBusy} data-testid={`guillotine-war-room-tool-${t}`}
             className="rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">
@@ -275,7 +279,7 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
 
       {tool === 'faab-plan' && faab && !toolBusy && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-faab-plan-result">
-          <p className="mb-1 font-semibold text-[var(--text)]">FAAB: {faab.posture}{faab.suggestedMaxBid != null ? ` · max bid ~${faab.suggestedMaxBid}` : ''}</p>
+          <p className="mb-1 font-semibold text-[var(--text)]">FAAB: {faab.posture === 'none' ? 'no bids' : faab.posture}{faab.suggestedMaxBid != null ? ` · max bid ~${faab.suggestedMaxBid}` : ''}</p>
           {faab.explanationFacts.map((f) => (<p key={f}>{f}</p>))}
         </div>
       )}
@@ -335,8 +339,8 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
 
       {/* Ask War Room */}
       <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3">
-        <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--muted)]"><ShieldQuestion className="h-3.5 w-3.5" /> Ask Chimmy about surviving the chop</p>
-        <textarea value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. Am I at risk of elimination, and should I spend FAAB?" rows={2} data-testid="guillotine-war-room-ask-input"
+        <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--muted)]"><ShieldQuestion className="h-3.5 w-3.5" /> {chopped ? 'Ask Chimmy about this league' : 'Ask Chimmy about surviving the chop'}</p>
+        <textarea value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={chopped ? 'e.g. Who is most likely to be chopped next?' : 'e.g. Am I at risk of elimination, and should I spend FAAB?'} rows={2} data-testid="guillotine-war-room-ask-input"
           className="w-full resize-none rounded-md border border-[var(--line2)] bg-[var(--surface)] px-2 py-1.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent-line)] focus:outline-none" />
         {/* The plan shows before the press (2026-12-16): the server's refusal named no plan and had nowhere to go. */}
         <PlanLockedButton

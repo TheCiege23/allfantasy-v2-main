@@ -46,6 +46,16 @@ describe('buildChopPreview', () => {
     expect(p.announcement).toBe('Week 3 — C has been chopped, 5 points behind B. Their roster has been released to waivers.')
   })
 
+  it('says the live auction or the bye day when one of those decides who gets them', () => {
+    expect(buildChopPreview(input({ claim: { kind: 'auction', startDelayMinutes: 0 } })).release).toEqual({ players: 9, when: 'right after the chop', route: 'auction' })
+    expect(buildChopPreview(input({ claim: { kind: 'bye_day', awardAt: new Date('2026-12-15T12:00:00Z') } })).release).toEqual({ players: 9, when: 'Tuesday at 7 AM ET', route: 'bye_day' })
+    expect(buildChopPreview(input({ claim: { kind: 'waivers' } })).release).toEqual({ players: 9, when: 'At the next waiver run' })
+    // The chat post in the same preview says it too.
+    expect(buildChopPreview(input({ claim: { kind: 'auction', startDelayMinutes: 0 } })).announcement).toBe(
+      'Week 3 — C has been chopped, 5 points behind B. Their players go up in a live auction now.',
+    )
+  })
+
   it('says the players are free agents when the chop releases them at once', () => {
     expect(buildChopPreview(input({ rosterReleaseTiming: 'immediate' })).release).toEqual({ players: 9, when: 'Right after the chop', freeAgents: true })
   })

@@ -60,6 +60,15 @@ describe('weekNeedsFromSignals', () => {
     expect(needs.map((n) => n.id)).toEqual(['d'])
   })
 
+  it('Guilly: a tied chop and an auction open their own screens, and the chop line stays on its own card', () => {
+    const guilly = (type: DecisionOsAttentionSignal['type']) => signal(type, { type, source: 'guillotine' })
+    const needs = weekNeedsFromSignals([guilly('guillotine_tiebreak_due'), guilly('guillotine_chop_auction'), guilly('guillotine_chop_zone')], LEAGUES)
+    expect(needs.map((n) => [n.id, n.href])).toEqual([
+      ['guillotine_tiebreak_due', '/league/L1/guillotine-tiebreak'],
+      ['guillotine_chop_auction', '/league/L1/chop-auction'],
+    ])
+  })
+
   it('caps the list', () => {
     const many = Array.from({ length: WEEK_NEEDS_LIMIT + 4 }, (_, i) => signal(`s${i}`))
     expect(weekNeedsFromSignals(many, LEAGUES)).toHaveLength(WEEK_NEEDS_LIMIT)
@@ -88,6 +97,16 @@ describe('WeekGuide — Also needs you', () => {
     expect(html).toContain('Island One')
     expect(html).toContain('Vote before Tribal')
     expect(html).toContain('href="/core?league=L1"')
+  })
+
+  it('Guilly rows name the screen they open', () => {
+    const html = renderGuide(weekNeedsFromSignals([
+      signal('t', { type: 'guillotine_tiebreak_due', source: 'guillotine' }),
+      signal('a', { type: 'guillotine_chop_auction', source: 'guillotine' }),
+    ], LEAGUES))
+    expect(html).toContain('>Pick who goes</a>')
+    expect(html).toContain('>Open auction</a>')
+    expect(html).not.toContain('>Open league</a>')
   })
 
   it('renders nothing extra when there are no signals', () => {

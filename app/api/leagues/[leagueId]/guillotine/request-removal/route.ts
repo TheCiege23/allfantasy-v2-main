@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { appendEvent } from '@/lib/guillotine/GuillotineEventLog'
+import { usesGuillotineRecords } from '@/lib/guillotine/nativeGuillotineScreens'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ leagueId
   const [league, roster] = await Promise.all([
     prisma.league.findUnique({
       where: { id: leagueId },
-      select: { userId: true, guillotineMode: true },
+      select: { userId: true, platform: true, guillotineMode: true, leagueVariant: true, leagueType: true },
     }),
     prisma.roster.findFirst({
       where: { leagueId, platformUserId: userId },
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ leagueId
     }),
   ])
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
-  if (!league.guillotineMode) {
+  if (!usesGuillotineRecords(league)) {
     return NextResponse.json({ error: 'Not a Guilly league' }, { status: 400 })
   }
   if (!roster) return NextResponse.json({ error: 'No roster found' }, { status: 404 })

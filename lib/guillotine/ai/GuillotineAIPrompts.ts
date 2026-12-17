@@ -38,12 +38,29 @@ RULES:
 Config: Elimination weeks ${ctx.config?.eliminationStartWeek ?? '?'}–${ctx.config?.eliminationEndWeek ?? '?'}, ${ctx.config?.teamsPerChop ?? 1} team(s) chopped per week, danger margin ${ctx.config?.dangerMarginPoints ?? '?'} pts.
 ${ctx.draftSlotByRoster ? `Draft slot order (rosterId -> slot): ${JSON.stringify(ctx.draftSlotByRoster)}.` : ''}
 
-Give guillotine-specific draft strategy: (1) value stability over hype, (2) survive-now recommendations, (3) bye-week clustering warnings if relevant for ${sport}, (4) risk-adjusted pick approach, (5) what makes a roster "fragile" in this format. Use only the data above; do not invent stats or elimination outcomes.`
+Give Guilly-specific draft strategy: (1) value stability over hype, (2) survive-now recommendations, (3) bye-week clustering warnings if relevant for ${sport}, (4) risk-adjusted pick approach, (5) what makes a roster "fragile" in this format. Use only the data above; do not invent stats or elimination outcomes.`
   return { system, user }
+}
+
+/** What the asker can act on. A chopped team, a best ball league and a watcher each rule advice out. */
+function askerRule(ctx: GuillotineAIDeterministicContext): string {
+  switch (ctx.asker?.status) {
+    case 'chopped':
+      return "- The asker's team HAS BEEN CHOPPED. It has no lineup to set and cannot add, drop, bid or trade. Say so first, then explain the league: who is in danger and why. Give no advice for that team."
+    case 'best_ball':
+      return '- This is a best ball league: lineups set themselves. Never give start/sit or lineup advice.'
+    case 'watching':
+      return '- The asker has no team in this league. Explain the league; give no team advice.'
+    case 'playing':
+      return "- Advise the asker's own team, marked (you). Name a player only if the facts name them."
+    default:
+      return "- The asker's team could not be read. Give no start/sit, injury or roster advice; say what to check instead."
+  }
 }
 
 function buildSurvivalPrompt(ctx: GuillotineAIDeterministicContext): { system: string; user: string } {
   const sport = sportLabel(ctx.sport)
+  const status = ctx.asker?.status
   const chopZone = ctx.dangerTiers.filter((d) => d.tier === 'chop_zone')
   const danger = ctx.dangerTiers.filter((d) => d.tier === 'danger')
   const safe = ctx.dangerTiers.filter((d) => d.tier === 'safe')
@@ -53,21 +70,25 @@ function buildSurvivalPrompt(ctx: GuillotineAIDeterministicContext): { system: s
 RULES:
 - Elimination and chop decisions are DETERMINISTIC (lowest score, tiebreakers). You never calculate or assert who gets chopped.
 - Use only the provided danger tiers and standings to explain "who is in danger" and "how to avoid the chop."
-- Give start/sit guidance in survival context: prioritize weekly floor when a team is in or near the Chop Zone.
-- Bench fragility: warn if a team's bench is thin or high-variance, increasing chop risk.
-- Injury-risk: if relevant, note that injuries to key starters increase survival risk.
+${askerRule(ctx)}${status === 'playing' ? `
+- Give start/sit guidance in survival context: prioritize weekly floor when the team is in or near the Chop Zone.` : ''}${status === 'playing' || status === 'best_ball' ? `
+- Bench and injuries: warn about thin positions and injured players only where the facts below list them.` : ''}
 - Keep response under 300 words. Be specific. Do not invent data.`
+  const asks = status === 'playing'
+    ? ['chop-risk analysis for the asker’s team', 'survival-priority recommendations', 'start/sit with survival context, from the lineup facts', '"how to avoid the chop" advice', 'any thin position or listed injury that raises the risk']
+    : status === 'best_ball'
+      ? ['chop-risk analysis for the asker’s team', 'survival-priority recommendations', '"how to avoid the chop" advice through waivers and depth', 'any thin position or listed injury that raises the risk']
+      : ['chop-risk analysis: who is in danger and how close it is', 'what the teams near the chop need']
 
   const user = `League: ${ctx.leagueId}. Sport: ${sport}. Week ${ctx.weekOrPeriod}.
 
 DETERMINISTIC DATA (use only this):
-- Chop Zone (lowest projected): ${chopZone.map((c) => `${c.displayName ?? c.rosterId} (${c.pointsFromChopZone} pts from safety)`).join('; ') || 'None listed'}
+${ctx.asker ? ctx.asker.text : `- Chop Zone (lowest projected): ${chopZone.map((c) => `${c.displayName ?? c.rosterId} (${c.pointsFromChopZone} pts from safety)`).join('; ') || 'None listed'}
 - Danger tier: ${danger.map((d) => `${d.displayName ?? d.rosterId} (+${d.pointsFromChopZone} pts)`).join('; ') || 'None'}
 - Safe: ${safe.length} teams listed as safe.
-- Survival standings (top): ${ctx.survivalStandings.slice(0, 5).map((s) => `#${s.rank} ${s.displayName ?? s.rosterId} ${s.seasonPointsCumul} pts`).join('; ')}
-${ctx.userRosterId ? `- User's roster ID: ${ctx.userRosterId}` : ''}
+- Survival standings (top): ${ctx.survivalStandings.slice(0, 5).map((s) => `#${s.rank} ${s.displayName ?? s.rosterId} ${s.seasonPointsCumul} pts`).join('; ')}`}
 
-Provide: (1) chop-risk analysis based on the tiers above, (2) survival-priority recommendations, (3) start/sit with survival context, (4) "how to avoid the chop" advice, (5) any bench fragility or injury-risk survival warnings. Do not generate elimination logic or fake numbers.`
+Provide: ${asks.map((a, i) => `(${i + 1}) ${a}`).join(', ')}. Do not generate elimination logic or fake numbers.`
   return { system, user }
 }
 
@@ -79,18 +100,23 @@ RULES:
 - Who was chopped and which players were released is DETERMINISTIC (from league engine). You never decide or compute that.
 - Prioritize chopped/released players by SURVIVAL IMPACT: who helps a team avoid the next chop (weekly floor, consistency).
 - FAAB strategy: explain when to spend big vs conserve (e.g. if next week is brutal byes, spending on a stable starter may be worth it).
-- Suggest drop candidates only in terms of "lowest survival value" — do not invent roster data.
+${askerRule(ctx)}
+- Suggest drop candidates only from the facts below, or in general terms when none are listed.
 - Keep response under 300 words. Be specific. Use only the data provided.`
 
-  const released = ctx.releasedPlayerIds ?? []
+  const status = ctx.asker?.status
+  const released = ctx.asker?.releasedPlayers ?? []
+  const asks = status === 'playing' || status === 'best_ball'
+    ? ['which released players help the asker’s team most', 'how much FAAB to bid, from the plan below', 'when to spend big vs save', 'who to drop, from the facts']
+    : ['how to prioritize released players by survival impact', 'FAAB strategy for the teams still in (spend big vs conserve)']
   const user = `League: ${ctx.leagueId}. Sport: ${sport}. Week ${ctx.weekOrPeriod}.
 
 DETERMINISTIC DATA:
-- Recently released player IDs (from chopped rosters): ${released.length ? released.slice(0, 30).join(', ') : 'None yet'}
+- Released players nobody has claimed: ${released.length ? released.slice(0, 30).join('; ') : ctx.asker ? 'None' : 'Not known'}
 - Chopped this week: ${ctx.choppedThisWeek.map((c) => c.displayName ?? c.rosterId).join('; ') || 'None'}
 - Survival standings (sample): ${ctx.survivalStandings.slice(0, 5).map((s) => `#${s.rank} ${s.displayName ?? s.rosterId}`).join('; ')}
-
-Provide: (1) how to prioritize released players by survival impact, (2) FAAB strategy (spend big vs conserve), (3) when to spend big vs save, (4) types of drop candidates to consider (in general terms). Do not invent player names or stats; reference "released players" and survival value.`
+${ctx.asker ? `\n${ctx.asker.text}\n` : ''}
+Provide: ${asks.map((a, i) => `(${i + 1}) ${a}`).join(', ')}. Do not invent player names or stats.`
   return { system, user }
 }
 
@@ -123,7 +149,7 @@ function buildOrphanPrompt(ctx: GuillotineAIDeterministicContext): { system: str
 RULES:
 - All elimination and chop outcomes are DETERMINISTIC. You never compute or assert who is chopped.
 - Orphan/AI manager in Guilly mode: prioritize (1) weekly floor, (2) avoiding the Chop Zone, (3) start/sit for survival. Do NOT prioritize long-term dynasty value or future picks.
-- Give short, actionable guidance: "deterministic first, AI explanation second." Explain how an AI manager should behave in guillotine (survival-first). Under 200 words.`
+- Give short, actionable guidance: "deterministic first, AI explanation second." Explain how an AI manager should behave in a Guilly league (survival-first). Under 200 words.`
   const user = `League: ${ctx.leagueId}. Sport: ${sport}. Week ${ctx.weekOrPeriod}. Context: orphan or AI-managed team in Guilly league.
 
 DETERMINISTIC: Chop Zone / Danger / Safe tiers and survival standings are computed by the league engine. Provide only explanation and strategy for how an AI manager should act: survival-first, no dynasty-style upside chasing. Use only the data provided; do not invent elimination logic.`

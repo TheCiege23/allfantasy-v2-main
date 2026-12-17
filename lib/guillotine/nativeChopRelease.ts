@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { recordChoppedReleases } from './choppedReleases'
+import { recordRostersReleased } from './guillotineLedger'
 
 /**
  * A native chop's player release: list the chopped teams' players (the home's chop moment, the war room, and
@@ -34,8 +35,9 @@ export async function releaseNativeChoppedPlayers(input: {
       })
     }
   }
-  await prisma.redraftRosterPlayer.updateMany({
+  const dropped = await prisma.redraftRosterPlayer.updateMany({
     where: { rosterId: { in: input.redraftRosterIds }, droppedAt: null },
     data: { droppedAt: input.now },
   })
+  await recordRostersReleased({ leagueId: input.leagueId, week: input.week, rosterIds: input.redraftRosterIds, playerCount: dropped?.count ?? 0 })
 }

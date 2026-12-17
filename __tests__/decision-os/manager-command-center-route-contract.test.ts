@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   loadSurvivorFinaleSignals: vi.fn(async () => [] as unknown[]),
   loadSurvivorChallengeSignals: vi.fn(async () => [] as unknown[]),
   loadSurvivorSideGameSignals: vi.fn(async () => [] as unknown[]),
+  loadGuillotineFormatSignals: vi.fn(async () => [] as unknown[]),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: mocks.getServerSession }))
@@ -47,6 +48,10 @@ vi.mock('@/lib/survivor/survivorFinaleSignalsLoader', () => ({
 vi.mock('@/lib/survivor/survivorChallengeSignalsLoader', () => ({
   loadSurvivorChallengeSignals: mocks.loadSurvivorChallengeSignals,
 }))
+// Guilly signals join the same argument.
+vi.mock('@/lib/guillotine/guillotineFormatSignals', () => ({
+  loadGuillotineFormatSignals: mocks.loadGuillotineFormatSignals,
+}))
 // Side-game signals (pool pick due, auction closing, shop open): the same argument again.
 vi.mock('@/lib/survivor/survivorSideGameSignalInput', () => ({
   loadSurvivorSideGameSignals: mocks.loadSurvivorSideGameSignals,
@@ -78,6 +83,7 @@ describe('GET /api/decision-os/manager-command-center', () => {
     vi.clearAllMocks()
     mocks.leagueSettingsCount.mockResolvedValue(0)
     mocks.loadCareerDecisionInput.mockResolvedValue(null)
+    mocks.loadGuillotineFormatSignals.mockResolvedValue([])
   })
 
   it('denies an unauthenticated caller with 401, never resolving any league data', async () => {
@@ -191,15 +197,17 @@ describe('GET /api/decision-os/manager-command-center', () => {
     mocks.loadSurvivorFinaleSignals.mockResolvedValueOnce([finale])
     const challenge = { id: 'survivor_challenge:league-1:c1', leagueId: 'league-1' }
     mocks.loadSurvivorChallengeSignals.mockResolvedValueOnce([challenge, governance])
+    const chop = { id: 'guillotine_chop_zone:league-1:9', leagueId: 'league-1' }
+    mocks.loadGuillotineFormatSignals.mockResolvedValueOnce([chop])
 
     const { GET } = await import('@/app/api/decision-os/manager-command-center/route')
     await GET(commandCenterRequest())
 
     const call = mocks.resolveManagerCommandCenterSnapshot.mock.calls.at(-1)!
     expect(call).toHaveLength(5)
-    // All five sources (A rewards, C governance, B finale, D challenges, E side games) reach the one
-    // argument, and a duplicate id across sources is admitted once.
-    await expect(call[4]).resolves.toEqual([reward, governance, finale, challenge, sideGame])
+    // All five Survivor sources (A rewards, C governance, B finale, D challenges, E side games) and the
+    // Guilly one reach the one argument, and a duplicate id across sources is admitted once.
+    await expect(call[4]).resolves.toEqual([reward, governance, finale, challenge, sideGame, chop])
 
     mocks.getServerSession.mockResolvedValueOnce({ user: { id: 'user-1' } })
     mocks.getDashboardLeagueListForUser.mockResolvedValueOnce({ leagues: [{ id: 'league-1' }], sleeperUserId: null })
