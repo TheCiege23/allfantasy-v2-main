@@ -22,12 +22,13 @@ function ordinal(n: number): string {
 function buildTeamGradeExplanations(leagueId: string, rankings: Awaited<ReturnType<typeof getDraftResults>>): TeamGradeExplanationEntry[] {
   if (!rankings?.managerRankings?.length) return []
   return rankings.managerRankings.map((entry) => {
-    const valueDirection =
-      entry.totalValueScore >= 10
-        ? 'captured consistent value against ADP'
+    const valueDirection = !entry.picks.some((pick) => pick.adpSource !== 'none')
+      ? 'was graded on roster build only, because no ADP matched these picks'
+      : entry.totalValueScore >= 10
+        ? 'got more value against ADP than the league did'
         : entry.totalValueScore <= -10
-          ? 'paid above market cost in multiple spots'
-          : 'landed close to expected ADP value'
+          ? 'reached past ADP more than the league did'
+          : 'matched the league for value against ADP'
     const bestPick = entry.bestPick
       ? `${entry.bestPick.playerName} at #${entry.bestPick.overall}`
       : 'no standout value spike'

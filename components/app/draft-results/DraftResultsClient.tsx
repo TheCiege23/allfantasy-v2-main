@@ -311,7 +311,7 @@ function ManagerRankCard({ entry }: { entry: ManagerRankingEntry }) {
           <div>
             <p className="font-medium text-white/90">{entry.displayName}</p>
             <p className="text-xs text-white/50">
-              Score {entry.score.toFixed(1)} · Value {entry.totalValueScore > 0 ? '+' : ''}
+              Score {entry.score.toFixed(1)} · Value vs league {entry.totalValueScore > 0 ? '+' : ''}
               {entry.totalValueScore}
             </p>
           </div>
@@ -340,8 +340,6 @@ function ManagerRankCard({ entry }: { entry: ManagerRankingEntry }) {
             <span className="text-white/80">{entry.upsideScore.toFixed(1)}</span>
             <span className="text-white/50">Reach ctrl</span>
             <span className="text-white/80">{entry.reachPenaltyScore.toFixed(1)}</span>
-            <span className="text-white/50">Injury risk</span>
-            <span className="text-white/80">{entry.injuryRiskScore.toFixed(1)}</span>
             <span className="text-white/50">Bye overlap</span>
             <span className="text-white/80">{entry.byeWeekScore.toFixed(1)}</span>
           </div>
