@@ -51,6 +51,7 @@ export async function readInjuryStatusById(
   namesById: ReadonlyMap<string, readonly string[]>,
   teamsById?: ReadonlyMap<string, string | null>,
   positionsById?: ReadonlyMap<string, string | null>,
+  onDetail?: (id: string, detail: string) => void,
 ): Promise<Map<string, string>> {
   const allNames = [...new Set([...namesById.values()].flatMap((names) => names.flatMap(injuryNameVariants)))]
   if (allNames.length === 0) return new Map()
@@ -67,7 +68,7 @@ export async function readInjuryStatusById(
         expiresAt: { gt: now },
         date: { gte: priorSeasonCutoff(now) },
       },
-      select: { playerName: true, status: true, team: true, position: true, date: true, fetchedAt: true },
+      select: { playerName: true, status: true, type: true, description: true, team: true, position: true, date: true, fetchedAt: true },
     })
     .catch(() => [])
 
@@ -81,7 +82,11 @@ export async function readInjuryStatusById(
       const top = hit && 'rows' in hit ? hit.rows[0] : undefined
       if (top && (!newest || injuryClaimAsOf(top).getTime() > injuryClaimAsOf(newest).getTime())) newest = top
     }
-    if (newest?.status) injuryById.set(id, newest.status)
+    if (newest?.status) {
+      injuryById.set(id, newest.status)
+      const detail = newest.type?.trim() || newest.description?.trim()
+      if (detail && detail.toLowerCase() !== newest.status.toLowerCase()) onDetail?.(id, detail)
+    }
   }
   return injuryById
 }

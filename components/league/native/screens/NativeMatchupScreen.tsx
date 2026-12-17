@@ -7,6 +7,8 @@ import { isPirateLeague } from '@/lib/pirate/rules'
 import { SLEEPER_PROJECTION_TITLE } from '@/lib/redraft/nflRosterOutlookModel'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { SeriesHistory, ReserveRows } from '@/components/core-app/screens/MatchupDetails'
+import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { MatchupBenchPlayer, MatchupCenterPayload, MatchupPlayerSlot } from '@/lib/matchup-center/types'
@@ -76,6 +78,7 @@ function SlotCell({ p, side, sport, declarations, protectedWeek }: { protectedWe
   // Redraft: a live / final dot from the feed's own game state (none for an unknown state).
   const rd = useRedraftScreenContext()
   if (!p) return <div className="nls-player" data-side={side}><strong className="nls-muted">Empty</strong></div>
+  const crest = p.opponent && p.opponent !== 'BYE' ? teamLogoUrl(sport ?? 'NFL', p.opponent) : null
   const line = slotGameLine(p)
   // On a phone only the clock / kickoff / "Final" shows: "Sun 6:00 PM · @ MIA" did not fit an 84px column, so the
   // left side was cut to "Sun 6:00 …" and the right one ran into the points (polish pass, 2026-12-02).
@@ -115,8 +118,12 @@ function SlotCell({ p, side, sport, declarations, protectedWeek }: { protectedWe
           </strong>
           {protectedWeek ? <PirateProtectedBadge week={protectedWeek} /> : null}
           <small data-live={p.gameStatus === 'live' || undefined} data-game={rd ? slotGameState(p.gameStatus) ?? undefined : undefined}>
+            {crest ? <img className="af-matchup-opp" alt="" src={crest} width={24} height={24} onError={e => { e.currentTarget.hidden = true }} /> : null}
             {side === 'left' ? <>{team}{status}</> : <>{status}{p.team && !media ? <span data-long> · {p.team}</span> : null}</>}
           </small>
+          {p.injuryStatus && !/^(active|healthy|none)$/i.test(p.injuryStatus) ? (
+            <small>{/^IR$/i.test(p.injuryStatus) ? 'Injured reserve' : p.injuryStatus}{p.newsBlurb ? ' · ' + p.newsBlurb : ''}</small>
+          ) : null}
           {meta}
         </span>
       </span>
@@ -568,7 +575,11 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
   // Your opponent's manager, to message from the matchup. Your own team is never in the contacts.
   const contactFor = useLeagueManagerContacts(league.id)
   const opponentContact = left && right ? contactFor(right.rosterId) ?? contactFor(left.rosterId) : null
-  const leftLeads = left && right ? left.totalPoints >= right.totalPoints : true
+  const showProjection = isDynastyLeague(league) && !seasonTotal && !categories && payload?.matchupStatus === 'upcoming' &&
+    Boolean(left?.starters.length && right?.starters.length) && !left?.projectedTotalIncludesFallback && !right?.projectedTotalIncludesFallback
+  const leftScore = (showProjection ? left?.projectedTotal : left?.totalPoints) ?? 0
+  const rightScore = (showProjection ? right?.projectedTotal : right?.totalPoints) ?? 0
+  const leftLeads = leftScore >= rightScore
   const insight = payload ? (payload.insights.startSit || payload.insights.matchupEdge || '').trim() : ''
   // Season-total: every team's points this week (from the week's games), and your place in it and in the season.
   const weekScores = useMemo(() => (seasonTotal && games ? weekScoresFromGames(games) : []), [seasonTotal, games])
@@ -775,6 +786,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
         {/* The redraft score card already says Live / Final; beside the button the word stood alone (2026-12-02). */}
         {rd ? <span /> : <span className="nls-muted nls-mono">{payload.matchupStatus === 'final' ? 'Final' : payload.matchupStatus === 'live' ? 'Live' : 'Upcoming'}</span>}
         {/* A best ball lineup sets itself: there is nothing to edit, only a team to look at. */}
+        {isDynastyLeague(league) ? <button type="button" className="nls-btn" onClick={() => onSelectTab('waivers')}>Waivers</button> : null}
         <button type="button" className="nls-btn" onClick={() => onSelectTab('roster')}>{bestBall.lineupSetsItself ? 'See my team' : 'Edit my lineup'}</button>
       </div>
     </section>
@@ -841,10 +853,10 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
               </div>
             </div>
             <div className="nls-score-mid">
-              <div className="nls-score-nums" data-tied={left.totalPoints === right.totalPoints || undefined} aria-label={`${left.teamName} ${fmtScore(left.totalPoints)}, ${right.teamName} ${fmtScore(right.totalPoints)}`}>
-                <b data-lead={leftLeads}>{fmtScore(left.totalPoints)}</b>
-                <span>vs</span>
-                <b data-lead={!leftLeads}>{fmtScore(right.totalPoints)}</b>
+              <div className="nls-score-nums" data-tied={leftScore === rightScore || undefined} aria-label={`${left.teamName} ${fmtScore(leftScore)}, ${right.teamName} ${fmtScore(rightScore)}`}>
+                <b data-lead={leftLeads}>{fmtScore(leftScore)}</b>
+                <span>{showProjection ? 'Proj' : 'vs'}</span>
+                <b data-lead={!leftLeads}>{fmtScore(rightScore)}</b>
               </div>
             </div>
             <div className="nls-side" data-side="right">
@@ -862,8 +874,8 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
                     <span />
                   </div>
                   <p className="nls-probline">
-                    AF win prob <b>{Math.round(prob * 100)}%</b>
-                    {!left.projectedTotalIncludesFallback && !right.projectedTotalIncludesFallback ? ` · proj ${fmt1(left.projectedTotal)} – ${fmt1(right.projectedTotal)}` : ''}
+                    Win probability · <b>{left.teamName} {Math.round(prob * 100)}%</b> · <b>{right.teamName} {100 - Math.round(prob * 100)}%</b>
+                    {!showProjection && !left.projectedTotalIncludesFallback && !right.projectedTotalIncludesFallback ? ` · proj ${fmt1(left.projectedTotal)} – ${fmt1(right.projectedTotal)}` : ''}
                   </p>
                 </>
               ) : (
@@ -911,6 +923,10 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           ) : (
             scoreboard
           )}
+          {view === 'mine' && isDynastyLeague(league) && !seasonTotal && !noGame ? <>
+            <ReserveRows reserves={payload.reserves} />
+            <SeriesHistory headToHead={payload.headToHead} title="Head to head" opponent={payload.right.teamName} season={payload.season} />
+          </> : null}
           {view === 'mine' && doored && games?.length ? (
             <WeekDoor id="games" label="Every matchup this week" doors={doors}>
               {boardCard(null, true)}

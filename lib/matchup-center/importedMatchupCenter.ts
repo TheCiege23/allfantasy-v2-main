@@ -65,8 +65,8 @@ function toSlot(cell: MatchupPlayerCell | null, slotLabel: string): MatchupPlaye
     projectedPoints: projected ?? points,
     hasRealProjection: projected != null,
     afProjectedPoints: cell.afEngine ?? null,
-    injuryStatus: cell.unavailable === 'out' ? 'Out' : cell.injury ?? null,
-    newsBlurb: null,
+    injuryStatus: cell.unavailable === 'out' ? cell.designation ?? 'Out' : cell.injury ?? null,
+    newsBlurb: cell.injuryDetail ?? null,
     weatherSummary: null,
     gameStatus: state,
     gameLabel: state === 'final' ? 'Final' : state === 'live' ? 'Live' : '',
@@ -76,10 +76,10 @@ function toSlot(cell: MatchupPlayerCell | null, slotLabel: string): MatchupPlaye
         ? {
             homeAway: cell.home == null ? null : cell.home ? 'home' : 'away',
             kickoffTimeIso: cell.kickoff ?? null,
-            opponentRank: null,
+            opponentRank: cell.defenseRank ?? null,
             teamLogoUrl: null,
             byeWeek: null,
-            weather: null,
+            weather: cell.weather ?? null,
           }
         : null,
   }
@@ -156,6 +156,8 @@ export function matchupCenterFromMatchupData(
   const winProbabilityLeft = p == null || !Number.isFinite(p) ? null : p > 1 ? p / 100 : p
 
   return {
+    reserves: data.reserves,
+    headToHead: data.headToHead,
     leagueId: opts.leagueId,
     season: data.week.data.season ?? opts.season,
     week: data.week.data.week,

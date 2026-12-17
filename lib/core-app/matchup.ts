@@ -1,4 +1,8 @@
 import 'server-only'
+import { loadDefenseVsPositionRanks } from '@/lib/redraft/nflRosterOutlook'
+import type { OpponentRank } from '@/lib/redraft/nflRosterOutlookModel'
+import { reserveSlots, seriesRecord, seasonPair } from './dynastyMatchup'
+import { getGameWeather, type GameWeather } from './gameWeather'
 
 import { prisma } from '@/lib/prisma'
 import { sleeperLookupId, withTeamDefenseIds } from './rosterIdCrosswalk'
@@ -202,6 +206,10 @@ export type MatchupPlayerCell = {
    * injury feed wrote it. A designation of absence is `unavailable: 'out'` instead, never both.
    */
   injury?: string | null
+  designation?: string | null
+  injuryDetail?: string
+  defenseRank?: OpponentRank
+  weather?: GameWeather
   /** His club's kickoff THIS week, as an ISO instant — formatted in the viewer's own zone. */
   kickoff?: string | null
   /** The club he plays this week, and whether at home. Null when his game could not be placed. */
@@ -381,13 +389,10 @@ export type MatchupData = {
     you: { upcoming: number; live: number; final: number; unknown: number }
     opponent: { upcoming: number; live: number; final: number; unknown: number }
   } | null
-  /**
-   * Every SCORED meeting between these two rosters in this league's weekly results, newest first,
-   * excluding the week on screen. Within one platform league only — Sleeper issues a new league id
-   * each season, so this is "this season" there, and the screen says "meetings on file", never
-   * "all-time". Null when the opponent is unknown.
-   */
+  reserves?: { you: string[]; opponent: string[]; capacity: number }
+  /** Scored meetings for this roster pair and verified previous owner pairs. */
   headToHead?: {
+    seasons?: number[]
     wins: number
     losses: number
     ties: number
@@ -433,13 +438,39 @@ export function headToHeadFrom(
     if (a.pointsFor === 0 && b.pointsFor === 0) continue
     meetings.push({ season: a.seasonYear, week: a.week, you: a.pointsFor, them: b.pointsFor })
   }
-  meetings.sort((x, y) => y.season - x.season || y.week - x.week)
-  return {
-    wins: meetings.filter((m) => m.you > m.them).length,
-    losses: meetings.filter((m) => m.you < m.them).length,
-    ties: meetings.filter((m) => m.you === m.them).length,
-    meetings: meetings.slice(0, 5),
-  }
+  return seriesRecord(meetings)
+}
+
+async function previousMeetings(leagueId: string, year: number, you: string, them: string, mine: string, other: string): Promise<H2HRow[]> {
+  // The dynasty importer already maps historical owners onto current roster IDs.
+  // Older imports may only have a season snapshot and provider weekly rows.
+  const facts = await prisma.matchupFact.findMany({
+    where: { leagueId, season: { lt: year }, OR: [{ teamA: mine, teamB: other }, { teamA: other, teamB: mine }] },
+    select: { season: true, weekOrPeriod: true, teamA: true, teamB: true, scoreA: true, scoreB: true },
+  }).catch(() => [])
+  const archived: H2HRow[] = facts.flatMap((f, i) => {
+    if (f.season == null) return []
+    const game = { seasonYear: f.season, week: f.weekOrPeriod, matchupId: i }
+    return [{ ...game, rosterId: f.teamA, pointsFor: f.scoreA }, { ...game, rosterId: f.teamB, pointsFor: f.scoreB }]
+  })
+  const seasons = await prisma.leagueSeason.findMany({
+    where: { leagueId, season: { lt: year } },
+    select: { platformLeagueId: true, season: true, teamRecords: true },
+  }).catch(() => [])
+  const pairs = seasons.flatMap(s => {
+    if (archived.some(row => row.seasonYear === s.season)) return []
+    const ids = seasonPair(s.teamRecords, you, them)
+    return ids ? [{ leagueId: s.platformLeagueId, seasonYear: s.season, ...ids }] : []
+  })
+  if (!pairs.length) return archived
+  const rows = await prisma.weeklyMatchup.findMany({
+    where: { OR: pairs.map(({ leagueId, seasonYear, a, b }) => ({ leagueId, seasonYear, rosterId: { in: [a, b] } })) },
+    select: { leagueId: true, rosterId: true, week: true, seasonYear: true, pointsFor: true, matchupId: true },
+  }).catch(() => [])
+  return archived.concat(rows.flatMap(row => {
+    const pair = pairs.find(p => p.leagueId === row.leagueId && p.seasonYear === row.seasonYear)
+    return pair ? [{ ...row, rosterId: row.rosterId === pair.a ? mine : other }] : []
+  }))
 }
 
 export async function getMatchupData(
@@ -794,6 +825,9 @@ async function buildMatchupData(
       platformUserId: true, avatarUrl: true,
     },
   }))
+  const ranksRead = String(sport ?? 'NFL').toUpperCase() === 'NFL' && latest.week > 1
+    ? loadDefenseVsPositionRanks(prisma, latest.seasonYear, latest.week).catch(() => new Map<string, OpponentRank>())
+    : Promise.resolve(new Map<string, OpponentRank>())
   const gamesRead = timer.time('games', prisma.sportsGame.findMany({
     where: { sport: sport ?? 'NFL', season: latest.seasonYear, week: latest.week, OR: [{ seasonType: 'regular' }, { seasonType: null }] },
     select: { homeTeam: true, awayTeam: true, homeScore: true, awayScore: true, status: true, startTime: true, fetchedAt: true, seasonType: true },
@@ -821,7 +855,17 @@ async function buildMatchupData(
           where: { leagueId: platformLeagueId, rosterId: { in: [mine.rosterId, opponentRow.rosterId] } },
           select: { seasonYear: true, week: true, rosterId: true, matchupId: true, pointsFor: true },
         }))
-        .then((rowsAll) => headToHeadFrom(rowsAll, mine.rosterId, { season: latest.seasonYear, week: latest.week }))
+        .then(async (rowsAll) => {
+          const opponent = (await teamsRead).find(t => String(t.externalId) === opponentRow.rosterId)
+          const earlier = platform === 'sleeper' && myTeam.platformUserId && opponent?.platformUserId
+            ? await previousMeetings(league.id, latest.seasonYear, myTeam.platformUserId,
+                opponent.platformUserId, mine.rosterId, opponentRow.rosterId).catch(() => [])
+            : []
+          const verified = new Set(earlier.map(row => row.seasonYear))
+          const history = [...rowsAll.filter(row => !verified.has(row.seasonYear)), ...earlier]
+          const record = headToHeadFrom(history, mine.rosterId, { season: latest.seasonYear, week: latest.week })
+          return { ...record, seasons: [...new Set(history.map(row => row.seasonYear))].sort() }
+        })
         .catch(() => null))
     : Promise.resolve(null)
 
@@ -921,13 +965,15 @@ async function buildMatchupData(
    * is written with the platform's own ids too. Translating anything but this
    * one lookup would silently break the score join.
    */
-  const playerCrosswalk = scoreIds.length
-    ? await timer.time('crosswalk', lineupCrosswalkToSleeperIds(league.platform, sport, scoreIds).catch(
+  const ir = sideProjections?.reserves
+  const identityIds = [...new Set([...scoreIds, ...(ir?.you ?? []), ...(ir?.opponent ?? [])])]
+  const playerCrosswalk = identityIds.length
+    ? await timer.time('crosswalk', lineupCrosswalkToSleeperIds(league.platform, sport, identityIds).catch(
         () => new Map<string, string>(),
       ))
     : new Map<string, string>()
   /* A Fantrax starter the crosswalk could not translate is still named, from the registry (see lineupCrosswalk.ts). */
-  const untranslatedIds = scoreIds.filter((id) => !playerCrosswalk.has(id))
+  const untranslatedIds = identityIds.filter((id) => !playerCrosswalk.has(id))
   const registryNames = untranslatedIds.length
     ? await timer.time('registryNames', lineupRegistryNames(league.platform, sport, untranslatedIds, platformLeagueId).catch(
         () => new Map<string, LineupRegistryName>(),
@@ -935,18 +981,18 @@ async function buildMatchupData(
     : new Map<string, LineupRegistryName>()
   /* ⚠ ESPN D/ST ids (`-16002` is BUF) are not in the player crosswalk; the id alone names the club. */
   const sleeperIdByRosterId = String(sport ?? 'NFL').toUpperCase() === 'NFL'
-    ? withTeamDefenseIds(league.platform, playerCrosswalk, scoreIds.map((playerId) => ({ playerId })))
+    ? withTeamDefenseIds(league.platform, playerCrosswalk, identityIds.map((playerId) => ({ playerId })))
     : playerCrosswalk
 
   const lookupIds = [
     ...new Set(
-      scoreIds
+      identityIds
         .map((id) => sleeperLookupId(league.platform, id, sleeperIdByRosterId, sport))
         .filter((x): x is string => x != null),
     ),
   ]
 
-  const identityRowsRead = timer.time('identities', scoreIds.length
+  const identityRowsRead = timer.time('identities', identityIds.length
     ? prisma.sportsPlayer
         .findMany({
           // Scoped to the league's sport: Sleeper's NFL and NBA pools reuse the same ids, so an
@@ -990,7 +1036,7 @@ async function buildMatchupData(
    * Sleeper league maps id-to-itself and this is a no-op for it.
    */
   const identityBy = new Map<string, ComposedPlayerIdentity>()
-  for (const rosterId of scoreIds) {
+  for (const rosterId of identityIds) {
     const lookup = sleeperLookupId(league.platform, rosterId, sleeperIdByRosterId, sport)
     const row = lookup ? bySleeperId.get(lookup) : undefined
     if (row) identityBy.set(rosterId, row)
@@ -1046,9 +1092,16 @@ async function buildMatchupData(
     if (home && !gameByClub.has(home)) gameByClub.set(home, { kickoff, opponent: away ?? null, home: true })
     if (away && !gameByClub.has(away)) gameByClub.set(away, { kickoff, opponent: home ?? null, home: false })
   }
-  const fixtureOf = (club: string | null | undefined) => {
+  const weatherRead = getGameWeather({
+    sport: sport ?? 'NFL',
+    games: new Map([...gameByClub].map(([club, g]) => [club, {
+      hostTeam: g.home ? club : g.opponent, kickoff: g.kickoff ? new Date(g.kickoff) : null,
+    }])),
+  }).catch(() => new Map<string, GameWeather>())
+  const [weather, ranks] = await Promise.all([weatherRead, ranksRead])
+  const fixtureOf = (club: string | null | undefined, position?: string | null) => {
     const g = club ? gameByClub.get(club) : undefined
-    return g ? { kickoff: g.kickoff, opponentClub: g.opponent, home: g.home } : { kickoff: null, opponentClub: null, home: null }
+    return g ? { weather: weather.get(club ?? ''), defenseRank: ranks.get(g.opponent + '|' + position), kickoff: g.kickoff, opponentClub: g.opponent, home: g.home } : { kickoff: null, opponentClub: null, home: null }
   }
   const atRisk = sideProjections?.atRiskBySleeperId ?? {}
   const counts = { upcoming: 0, live: 0, final: 0, unknown: 0 }
@@ -1228,7 +1281,7 @@ async function buildMatchupData(
         unavailable: entry.unavailable ?? null,
         gameState: gameStateOf(entry),
         injury: null,
-        ...fixtureOf(rawTeam ? normalizeTeamAbbrev(rawTeam) : null),
+        ...fixtureOf(rawTeam ? normalizeTeamAbbrev(rawTeam) : null, rawPos),
         // No platform id, so no box score; the club's final still applies.
         result: gameStateOf(entry) === 'final' ? resultOf(rawTeam ? normalizeTeamAbbrev(rawTeam) : null) : null,
         statLine: null,
@@ -1265,10 +1318,14 @@ async function buildMatchupData(
       unavailable: entry.unavailable ?? null,
       gameState: gameStateOf(entry),
       /* Only alongside a player who is still available — "OUT" already says the rest. */
+      injuryDetail: sideProjections?.injuryDetails?.[sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? ''],
+      designation: entry.unavailable === 'out'
+        ? sideProjections?.outBySleeperId?.[sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? '']
+        : null,
       injury: !entry.unavailable && identity
         ? atRisk[sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? ''] ?? null
         : null,
-      ...fixtureOf(normalizeTeamAbbrev(identity?.team ?? registry?.team)),
+      ...fixtureOf(normalizeTeamAbbrev(identity?.team ?? registry?.team), identity?.position ?? registry?.position),
       ...finalLines(entry, identity ? sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) : null, identity?.team ?? registry?.team),
     }
   }
@@ -1431,6 +1488,9 @@ async function buildMatchupData(
   }
 
   /* Head to head with this opponent — started beside the team list above; see the note there. */
+  const reserveName = (id: string) => identityBy.get(id)?.name ?? registryNames.get(id)?.name ??
+    (id.startsWith('name:') ? id.split(':')[1] : 'Player ' + id)
+  const reserves = ir ? reserveSlots(league.settings, ir.you.map(reserveName), ir.opponent.map(reserveName)) : undefined
   const headToHead: MatchupData['headToHead'] = await headToHeadRead
 
   if (!anyPoints) {
@@ -1439,6 +1499,7 @@ async function buildMatchupData(
       week,
       weekNav,
       weekGames,
+      reserves,
       headToHead,
       teams: teamsSection,
       projectedFinal,
@@ -1493,6 +1554,7 @@ async function buildMatchupData(
     week,
     weekNav,
     weekGames,
+    reserves,
     headToHead,
     teams: teamsSection,
     projectedFinal,

@@ -20,8 +20,8 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  /* The width Matchup and Trades cap at — past it, a card's facts sit a screen apart. */
-  max-width: 1020px;
+  width: 100%;
+  min-width: 0;
 }
 
 /* ── Header ──────────────────────────────────────────────────────────── */
@@ -521,3 +521,7 @@
   font-weight: 800;
   color: var(--text);
 }
+
+.af-sc-trade-research { padding: 16px; }
+.af-sc-trade-research summary { color: #7fe5ff; cursor: pointer; font-size: 16px; font-weight: 700; }
+.af-sc-trade-research[open] summary { margin-bottom: 14px; }

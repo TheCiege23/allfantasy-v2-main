@@ -186,6 +186,7 @@ export type LeagueHomeData = {
     name: string
     platform: string
     canRemoveImported?: boolean
+    isDynasty?: boolean
     format: string | null
     formatFaqHref?: string
     sport: string
@@ -1106,6 +1107,7 @@ export async function getLeagueHomeData(
       name: leagueDisplayName(league.name),
       platform: String(league.platform ?? 'manual').toLowerCase(),
       canRemoveImported: league.userId === userId || isImportedPlatform(league.platform),
+      isDynasty: Boolean(league.isDynasty),
       format: league.leagueType ?? null,
       formatFaqHref: leagueFormatFaqHref(league),
       sport: String(league.sport ?? 'NFL'),

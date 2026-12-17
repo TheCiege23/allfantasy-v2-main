@@ -1,4 +1,7 @@
 'use client'
+
+import { DynastyPostseason } from '@/components/core-app/screens/DynastyPostseason'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import type { LeagueHomeData } from '@/lib/core-app/leagueHome'
@@ -108,6 +111,9 @@ export default function LeagueSchedule({
         title={title}
         actions={<Link href={`/core/my-team?league=${leagueId}`}>Plan your roster</Link>}
       />
+      {isDynastyLeague({ ...data.league, leagueVariant: data.league.variant }) ? (
+        <DynastyPostseason leagueId={data.league.id} week={currentWeek} />
+      ) : null}
       <TeamDeadlineAlertTarget leagueId={data.league.id} events={data.calendar ?? []} query={params?.toString() ?? ''} />
       {nextGame && headline.kind === 'game' ? (
         <p className="af-sg-thisweek">{m.thisWeekScore(headline.week, headline.opponent, headline.you, headline.them, headline.started)}</p>
