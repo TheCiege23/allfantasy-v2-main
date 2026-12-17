@@ -1,3 +1,4 @@
+import type { NonPlayoffOrderMethod } from './rookieOrderEngine'
 import type { RookieLotteryDrawFormat, RookieLotteryRanking } from './specialRookieOrder'
 
 /**
@@ -13,6 +14,12 @@ export const LOTTERY_FORMAT_LABELS: Record<RookieLotteryDrawFormat, string> = {
   nba_2027: 'New NBA format (2027)', weighted: 'Weighted lottery', classic: 'Classic NBA odds',
 }
 export const LOTTERY_RANKING_LABELS: Record<RookieLotteryRanking, string> = { record: 'Standings', max_pf: 'Max PF' }
+/** The live rookie order, by how it ranks the teams that missed the playoffs. */
+export const LIVE_ORDER_LABELS: Record<NonPlayoffOrderMethod, string> = {
+  reverse_max_pf: 'Live Rookie Order (lowest max PF first, then playoff teams)',
+  reverse_points_for: 'Live Rookie Order (lowest points for first, then playoff teams)',
+  reverse_record: 'Live Rookie Order (worst record first, then playoff teams)',
+}
 
 export function lotteryResultsPost(season: number, picks: readonly { slot: string; team: string; balls: string }[], url: string): string {
   return [
@@ -39,6 +46,9 @@ const SETTINGS_ES: Record<string, string> = {
   'Consolation Bracket Finish': 'Resultado del cuadro de consolación',
   'Draft Wheel': 'Orden rotativo',
   'NBA-style Ball Lottery': 'Sorteo con bolas al estilo NBA',
+  [LIVE_ORDER_LABELS.reverse_max_pf]: 'Orden de novatos en vivo (Máx PF más bajo primero, luego los equipos de playoffs)',
+  [LIVE_ORDER_LABELS.reverse_points_for]: 'Orden de novatos en vivo (menos puntos a favor primero, luego los equipos de playoffs)',
+  [LIVE_ORDER_LABELS.reverse_record]: 'Orden de novatos en vivo (peor récord primero, luego los equipos de playoffs)',
   'New NBA format (2027)': 'Nuevo formato de la NBA (2027)',
   'Weighted lottery': 'Sorteo ponderado',
   'Classic NBA odds': 'Probabilidades clásicas de la NBA',

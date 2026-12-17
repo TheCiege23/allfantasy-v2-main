@@ -33,18 +33,15 @@ import {
 } from '@/lib/rookie-order/specialRookieOrderService'
 import { rookieLotteryBroadcast } from '@/lib/rookie-order/rookieLotteryBroadcast'
 import { rookieLotteryRevealEnd } from '@/lib/rookie-order/rookieBallLottery'
+import { rookieOrderNoticeChanges } from '@/lib/rookie-order/rookieOrderNotice'
 import { postRookieLotteryResults, rookieLotteryChatId } from '@/lib/rookie-order/rookieLotteryChat'
 import { LOTTERY_FORMAT_LABELS, LOTTERY_RANKING_LABELS, LOTTERY_SETTINGS_CATEGORY, lotterySchedulePost } from '@/lib/rookie-order/rookieLotteryPosts'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
 import {
-  activeSpecialRookieOrder, isSpecialRookieOrderMode, rookieLotterySettings, SPECIAL_ROOKIE_ORDER_LABELS, type RookieLotteryFormat, type RookieLotteryRanking,
+  activeSpecialRookieOrder, isSpecialRookieOrderMode, rookieLotterySettings, type RookieLotteryFormat, type RookieLotteryRanking,
 } from '@/lib/rookie-order/specialRookieOrder'
 
 export const dynamic = 'force-dynamic'
-
-function orderLabel(mode: unknown): string {
-  return isSpecialRookieOrderMode(mode) ? SPECIAL_ROOKIE_ORDER_LABELS[mode] : mode === 'reverse_max_pf' ? 'Reverse Max PF' : 'Worst to First'
-}
 
 /** First-round picks of this draft that changed hands: the team whose balls they ride on → who makes the pick. */
 async function tradedFirsts(leagueId: string, userId: string, season: number) {
@@ -60,12 +57,13 @@ async function tradedFirsts(leagueId: string, userId: string, season: number) {
   return owners
 }
 
-/** On unless the league switched it off: worst record first is the default. */
-async function rookieOrderIsAutomatic(leagueId: string, settings: unknown): Promise<boolean> {
+/** The dynasty settings' order method. `enabled`: on unless switched off; worst record first is the default. */
+async function rookieOrderState(leagueId: string, settings: unknown): Promise<{ method: string | null; enabled: boolean }> {
   const dynasty = await prisma.dynastyLeagueConfig
     .findUnique({ where: { leagueId }, select: { rookiePickOrderMethod: true } })
     .catch(() => null)
-  return automaticRookieOrderFromSettings(settings, dynasty?.rookiePickOrderMethod ?? null) !== null
+  const method = dynasty?.rookiePickOrderMethod ?? null
+  return { method, enabled: automaticRookieOrderFromSettings(settings, method) !== null }
 }
 
 const VALID_VARIANTS = new Set(['dynasty', 'devy', 'c2c', 'keeper'])
@@ -120,10 +118,10 @@ export async function GET(
       broadcast,
     })
   }
-  const [savedConfig, canAutomate, enabled] = await Promise.all([
+  const [savedConfig, canAutomate, { enabled }] = await Promise.all([
     getRookieDraftOrderConfig(leagueId),
     isCommissioner ? isLeagueEntitledToLiveRookieOrder(league.userId) : Promise.resolve(false),
-    rookieOrderIsAutomatic(leagueId, league.settings),
+    rookieOrderState(leagueId, league.settings),
   ])
   const supportsSpecialOrders = isNativePlatform(league.platform)
   const requestedMode = search.get('mode')
@@ -213,26 +211,21 @@ export async function PUT(
   }
 
   // What the settings page showed before this save: a league that never saved one is on, worst record first.
-  const [oldConfig, wasEnabled] = await Promise.all([
+  const [oldConfig, old] = await Promise.all([
     getRookieDraftOrderConfig(leagueId),
-    rookieOrderIsAutomatic(leagueId, league.settings),
+    rookieOrderState(leagueId, league.settings),
   ])
   const oldMode = oldConfig?.mode ?? 'worst_to_first'
   const wheel = mode === 'draft_wheel' && enabled ? await initialDraftWheel(leagueId) : undefined
   await saveRookieDraftOrderConfig(leagueId, { mode, enabled, wheel, ...(lottery ? { lottery } : {}), userId: session.user.id })
 
   // Notify chat
-  const changes: { field: string; oldValue: string; newValue: string }[] = []
-  if (oldMode !== mode) {
-    changes.push({
-      field: 'Rookie Draft Order Mode',
-      oldValue: orderLabel(oldMode),
-      newValue: orderLabel(mode),
-    })
-  }
-  if (wasEnabled !== enabled) {
-    changes.push({ field: 'Rookie Draft Auto-Order', oldValue: wasEnabled ? 'On' : 'Off', newValue: enabled ? 'On' : 'Off' })
-  }
+  const changes = rookieOrderNoticeChanges({
+    configMethod: old.method,
+    settings: league.settings,
+    before: { mode: oldMode, enabled: old.enabled },
+    after: { mode, enabled },
+  })
   if (lottery && lottery.format !== before.format) {
     changes.push({ field: 'Rookie Lottery Format', oldValue: LOTTERY_FORMAT_LABELS[before.format], newValue: LOTTERY_FORMAT_LABELS[lottery.format] })
   }

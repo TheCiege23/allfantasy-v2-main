@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { ChatMessageList, type ChatListMessage } from '@/components/core-app/comms/ChatMessageList'
 import {
-  LOTTERY_FORMAT_LABELS, LOTTERY_RANKING_LABELS, LOTTERY_SETTINGS_CATEGORY, lotteryResultsPost, lotterySchedulePost, rookieLotteryPostText,
+  LIVE_ORDER_LABELS, LOTTERY_FORMAT_LABELS, LOTTERY_RANKING_LABELS, LOTTERY_SETTINGS_CATEGORY, lotteryResultsPost, lotterySchedulePost, rookieLotteryPostText,
 } from '@/lib/rookie-order/rookieLotteryPosts'
 import { SPECIAL_ROOKIE_ORDER_LABELS } from '@/lib/rookie-order/specialRookieOrder'
 
@@ -44,7 +44,7 @@ describe('rookie lottery chat posts', () => {
   })
 
   it('has Spanish for every order, format and ranking a settings note can name', () => {
-    const values = ['On', 'Off', 'Worst to First', 'Reverse Max PF', ...Object.values(SPECIAL_ROOKIE_ORDER_LABELS), ...Object.values(LOTTERY_FORMAT_LABELS), ...Object.values(LOTTERY_RANKING_LABELS)]
+    const values = ['On', 'Off', 'Worst to First', 'Reverse Max PF', ...Object.values(SPECIAL_ROOKIE_ORDER_LABELS), ...Object.values(LOTTERY_FORMAT_LABELS), ...Object.values(LOTTERY_RANKING_LABELS), ...Object.values(LIVE_ORDER_LABELS)]
     for (const field of ['Rookie Draft Order Mode', 'Rookie Draft Auto-Order', 'Rookie Lottery Format', 'Rookie Lottery Ranking']) {
       for (const value of values) {
         const read = rookieLotteryPostText(`⚙️ **Commissioner Update — ${LOTTERY_SETTINGS_CATEGORY}**\n• ${field}: ${value} → ${value}`, note, 'es')

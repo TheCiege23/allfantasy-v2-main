@@ -186,6 +186,20 @@ describe('rookie draft order: worst record first is free, automating lowest max 
     expect(vi.mocked(notifyCommissionerChange).mock.calls[0]![3]).toEqual([{ field: 'Rookie Draft Auto-Order', oldValue: 'On', newValue: 'Off' }])
   })
 
+  it('🛑 in a live-order league the chat note names the live order, not the mode that was saved', async () => {
+    const { getRookieDraftOrderConfig } = await import('@/lib/league/rookieDraftOrder')
+    vi.mocked(getRookieDraftOrderConfig).mockResolvedValueOnce({ mode: 'nba_lottery', enabled: true })
+    prismaMock.league.findUnique.mockResolvedValue({
+      userId: FREE_COMMISSIONER, isDynasty: true, leagueVariant: 'devy', season: 2027, platform: 'allfantasy',
+      settings: { rookie_draft_order: { mode: 'nba_lottery', enabled: true, live: { enabled: true, config: { nonPlayoff: 'reverse_max_pf' } } } },
+    })
+    const { PUT } = await import('@/app/api/commissioner/leagues/[leagueId]/rookie-draft-order/route')
+    expect((await PUT(putRequest({ mode: 'worst_to_first', enabled: true }) as never, params)).status).toBe(200)
+    expect(vi.mocked(notifyCommissionerChange).mock.calls[0]![3]).toEqual([{
+      field: 'Rookie Draft Order Mode', oldValue: 'NBA-style Ball Lottery', newValue: 'Live Rookie Order (lowest max PF first, then playoff teams)',
+    }])
+  })
+
   it('with no plan, switching it off or saving a mode with it off is free', async () => {
     const { PUT } = await import('@/app/api/commissioner/leagues/[leagueId]/rookie-draft-order/route')
     const res = await PUT(putRequest({ mode: 'reverse_max_pf', enabled: false }) as never, params)
