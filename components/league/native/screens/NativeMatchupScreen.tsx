@@ -874,7 +874,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
                     <span />
                   </div>
                   <p className="nls-probline">
-                    Win probability · <b>{left.teamName} {Math.round(prob * 100)}%</b> · <b>{right.teamName} {100 - Math.round(prob * 100)}%</b>
+                    Win probability · <b>{left.teamName} <span>{Math.round(prob * 100)}%</span></b> · <b>{right.teamName} <span>{100 - Math.round(prob * 100)}%</span></b>
                     {!showProjection && !left.projectedTotalIncludesFallback && !right.projectedTotalIncludesFallback ? ` · proj ${fmt1(left.projectedTotal)} – ${fmt1(right.projectedTotal)}` : ''}
                   </p>
                 </>
