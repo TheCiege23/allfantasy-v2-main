@@ -230,15 +230,15 @@ export async function GET(req: NextRequest) {
         },
         /*
          * The forecast sweep's outcomes, unsummed for the same reason. `due > 0 && written === 0`
-         * is the shape that means the writer ran and produced nothing; `pastSeasonEnd` is separated
-         * from `declined` so that late season — when every league is past the engine's 14-week
-         * default — does not read as a broken engine.
+         * is the shape that means the writer ran and produced nothing; `pastSeasonEnd` and
+         * `noPlayoffs` are separated from `declined` so that late season does not read as a broken engine.
          */
         forecast: {
           considered: r.forecast.considered,
           due: r.forecast.due,
           written: r.forecast.written,
           pastSeasonEnd: r.forecast.pastSeasonEnd,
+          noPlayoffs: r.forecast.noPlayoffs,
           declined: r.forecast.declined,
           failed: r.forecast.failed,
           skippedForTime: r.forecast.skippedForTime,

@@ -350,6 +350,15 @@ async function readProjectionAccuracy(
   return data && data.version === 1 ? (data as unknown as ProjectionAccuracyRecord) : null
 }
 
+/** A finished week has 390 to 500 scored players. Weeks 1 and 2 of 2026 were graded on one Thursday game, 31 players. */
+const FULL_WEEK_ACTUALS = 200
+const RESCORE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
+
+/** Graded too early: too few players for a whole week, and a week has passed since to fill it in. */
+export function wasScoredTooEarly(record: ProjectionAccuracyRecord, now: number): boolean {
+  return record.status === 'scored' && record.actualsScored < FULL_WEEK_ACTUALS && now - Date.parse(record.computedAt) > RESCORE_AFTER_MS
+}
+
 interface AccuracyBackfillReport {
   attempted: Array<{ week: number; status: ProjectionAccuracyRecord['status']; afPairs: number | null }>
   skippedExisting: number
@@ -357,7 +366,7 @@ interface AccuracyBackfillReport {
 }
 
 /**
- * Score every proven-complete week that has no stored record yet, oldest first. Bounded by
+ * Score every proven-complete week that has no stored record yet, or was scored too early, oldest first. Bounded by
  * maxWeeks and a wall-clock budget so the host cron's own ingest work is never starved.
  * Only weeks the ledger already proved complete are eligible — a partial ingest must never
  * be scored as if it were the week's truth.
@@ -379,7 +388,7 @@ export async function scoreProjectionAccuracyForCompletedWeeks(
       break
     }
     const existing = await readProjectionAccuracy(season, week)
-    if (existing) {
+    if (existing && !wasScoredTooEarly(existing, startedAt)) {
       report.skippedExisting += 1
       continue
     }

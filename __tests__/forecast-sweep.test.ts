@@ -23,6 +23,7 @@ function budget(exhausted = false, remainingMs = 240_000) {
 function fakePrisma(
   ranked: Array<{ leagueId: string; season: string; week: number }>,
   forecast: Array<{ leagueId: string; season: number; week: number }> = [],
+  leagues: Array<{ platformLeagueId: string; playoffStartWeek: number | null; playoffTeams: number | null }> = [],
 ) {
   const rankedFindMany = vi.fn(async () => ranked)
   const forecastFindMany = vi.fn(async () => forecast)
@@ -30,6 +31,7 @@ function fakePrisma(
     prisma: {
       rankingsSnapshot: { groupBy: rankedFindMany },
       seasonForecastSnapshot: { findMany: forecastFindMany },
+      league: { findMany: vi.fn(async () => leagues) },
     },
     rankedFindMany,
     forecastFindMany,
@@ -182,6 +184,36 @@ describe('outcomes are classified, not lumped', () => {
     expect(out.pastSeasonEnd).toBe(2)
     expect(out.declined).toBe(0)
     expect(out.written).toBe(0)
+  })
+
+  it("goes by the league's own last week, and never asks for odds where there are no playoffs", async () => {
+    const f = fakePrisma(
+      [
+        { leagueId: 'late', season: '2026', week: 14 },
+        { leagueId: 'early', season: '2026', week: 13 },
+        { leagueId: 'chopped', season: '2026', week: 3 },
+      ],
+      [],
+      [
+        { platformLeagueId: 'late', playoffStartWeek: 16, playoffTeams: 6 },
+        { platformLeagueId: 'early', playoffStartWeek: 14, playoffTeams: 6 },
+        { platformLeagueId: 'chopped', playoffStartWeek: 0, playoffTeams: 4 },
+      ],
+    )
+    engine.mockResolvedValue(ok as never)
+    const out = await runForecastSweep({ prisma: f.prisma as never, budget: budget() })
+    expect(engine).toHaveBeenCalledOnce()
+    expect(engine).toHaveBeenCalledWith({ leagueId: 'late', season: 2026, week: 14 })
+    expect(out).toMatchObject({ due: 1, pastSeasonEnd: 1, noPlayoffs: 1, written: 1, declined: 0 })
+  })
+
+  it('finished weeks never use up the places live leagues need', async () => {
+    const finished = Array.from({ length: 40 }, (_, i) => ({ leagueId: `old${i}`, season: '2026', week: 15 }))
+    const f = fakePrisma([...finished, { leagueId: 'live', season: '2027', week: 1 }])
+    engine.mockResolvedValue(ok as never)
+    const out = await runForecastSweep({ prisma: f.prisma as never, budget: budget(), leagueCap: 1 })
+    expect(engine).toHaveBeenCalledWith({ leagueId: 'live', season: 2027, week: 1 })
+    expect(out.written).toBe(1)
   })
 
   it('an unexplained null is DECLINED, never counted as written', async () => {
