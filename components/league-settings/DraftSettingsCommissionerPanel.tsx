@@ -20,6 +20,7 @@ import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
 import { RookieLotteryBoard } from '@/components/draft/RookieLotteryBoard'
 import { isSpecialRookieOrderMode, SPECIAL_ROOKIE_ORDER_MODES, type RookieLotteryFormat, type RookieLotteryRanking, type SpecialRookieOrderMode } from '@/lib/rookie-order/specialRookieOrder'
 import { rookieLotteryPlan } from '@/lib/rookie-order/rookieBallLottery'
+import { lotteryTankCheck } from '@/lib/rookie-order/lotteryTankCheck'
 import { DraftDayKit } from '@/components/draft-day/DraftDayKit'
 import { LiveRookieOrderPanel } from '@/components/league-settings/LiveRookieOrderPanel'
 import {
@@ -867,6 +868,9 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
                     {fill(t('lsEd.dr.lottery.balls'), { balls: rookieLotteryPlan(lottery.format, lotteryTeams).balls.join(', ') })}
                   </p>
                 )}
+                {lotteryTeams > 0 && lotteryTeams <= 16 && (
+                  <LotteryTankLine format={lottery.format} ranking={lottery.ranking} teams={lotteryTeams} t={t} />
+                )}
               </div>
               <div className="space-y-2" role="radiogroup" aria-label={t('lsEd.dr.lottery.ranking')}>
                 <p className="text-[13px] font-semibold text-white/90">{t('lsEd.dr.lottery.ranking')}</p>
@@ -1173,6 +1177,23 @@ function SelectRow({ id, value, options, onChange, disabled }: {
       </select>
       <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" aria-hidden />
     </div>
+  )
+}
+
+/** One line under the lottery format: the most a team can gain by losing one more game, and how to lower it. */
+function LotteryTankLine({ format, ranking, teams, t }: { format: RookieLotteryFormat; ranking: RookieLotteryRanking; teams: number; t: T }) {
+  const check = lotteryTankCheck(format, teams)
+  if (!check) return null
+  const newFormatGain = format === 'weighted' ? lotteryTankCheck('nba_2027', teams)?.biggestGain : undefined
+  const worse = check.biggestGainFinish
+  return (
+    <p className="text-[12px] text-white/70" data-testid="rookie-lottery-tank">
+      {check.biggestGain === 0
+        ? t('lsEd.dr.lottery.tank.none')
+        : fill(t(worse === 1 ? 'lsEd.dr.lottery.tank.last' : 'lsEd.dr.lottery.tank.spot'), { worse, better: worse + 1, gain: check.biggestGain })}
+      {newFormatGain !== undefined && newFormatGain < check.biggestGain && ` ${fill(t('lsEd.dr.lottery.tank.tip.format'), { gain: newFormatGain })}`}
+      {check.worseThanNoLottery && ranking === 'record' && ` ${t('lsEd.dr.lottery.tank.tip.maxPf')}`}
+    </p>
   )
 }
 
