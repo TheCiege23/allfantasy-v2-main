@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { isPrivatePage } from "@/lib/seo/privatePages"
 import { untrustedEdgeHeaderNames } from "@/lib/http/edgeHeaderTrust"
 import { isSpeculativeRequestHeaders } from "@/lib/http/speculativeRequest"
 import { hasMachineCredential } from "@/lib/http/machineCredential"
@@ -1110,6 +1111,7 @@ export async function middleware(request: NextRequest) {
   const secured = applyBaselineSecurityHeaders(applyAttributionCapture(trusted, response), nonce, mode)
   const coop = crossOriginOpenerPolicyFor(request.nextUrl.pathname, request.nextUrl.searchParams)
   if (coop && !secured.headers.has("Cross-Origin-Opener-Policy")) secured.headers.set("Cross-Origin-Opener-Policy", coop)
+  if (isPrivatePage(request.nextUrl.pathname)) secured.headers.set("X-Robots-Tag", "noindex")
   return secured
 }
 

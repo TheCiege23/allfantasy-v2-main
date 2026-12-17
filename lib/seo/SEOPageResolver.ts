@@ -60,9 +60,10 @@ const STATIC_PAGES: Record<string, SEOPageConfig> = {
     keywords: ["trade evaluator", "fantasy trade", "trade grades"],
   },
   "waiver-ai": {
-    title: "Waiver Wire Advisor – AI Pickup & Lineup Help | AllFantasy",
+    // Not the title of /tools/waiver-wire-advisor: that page explains the tool, this one is the tool.
+    title: "Who to Add and Drop This Week: Waiver Tool | AllFantasy",
     description:
-      "AllFantasy waiver wire advisor gives AI-powered pickup recommendations and lineup help tuned to your league settings and scoring.",
+      "Pick your league and see who to add, who to drop and what to bid, based on your roster, settings and scoring.",
     canonical: BASE + "/waiver-ai",
     keywords: ["waiver wire advisor", "fantasy waiver", "pickup recommendations", "lineup help"],
   },

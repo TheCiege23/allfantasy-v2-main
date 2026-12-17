@@ -46,7 +46,7 @@ export async function generateMetadata(
   // range so no caller can render the copy without the live catalog behind it.
   const copy = getLandingCopy(lang, getMonthlyPriceRange(getPlanPresentations()))
 
-  return buildSeoMeta({
+  const meta = buildSeoMeta({
     title: copy.meta.title,
     description: copy.meta.description,
     // Canonical follows the rendered language, so `/?lang=es` does not claim to
@@ -84,6 +84,10 @@ export async function generateMetadata(
         : []),
     ],
   })
+  // ⚠ Next drops the query from any canonical whose path is `/` when it has a base to resolve against
+  // (resolve-url.js), so `/?lang=es` was published as `/` and Spanish could not be found in search.
+  // Every URL above is already absolute, so no base is needed.
+  return { ...meta, metadataBase: null }
 }
 
 export default async function HomePage(
