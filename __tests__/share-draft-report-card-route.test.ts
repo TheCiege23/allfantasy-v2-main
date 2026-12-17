@@ -42,11 +42,11 @@ const text = (node: unknown): string => {
 
 const pk = (overall: number, playerName: string, adp: number): PickScoreEntry => ({
   id: `p${overall}`, overall, round: overall, slot: 1, rosterId: 'r1', displayName: 'Alpha', playerName,
-  position: 'RB', team: 'ATL', byeWeek: null, adp, adpSource: 'at_pick', valueScore: adp - overall,
+  position: 'RB', team: 'ATL', byeWeek: null, adp, adpSource: 'at_pick', valueScore: overall - adp,
 })
 
 function results(): DraftResultsPayload {
-  const picks = [pk(1, 'Bijan Robinson', 1.2), pk(12, 'Late Steal', 30), pk(20, 'Early Reach', 8)]
+  const picks = [pk(1, 'Bijan Robinson', 1.2), pk(30, 'Late Steal', 12), pk(8, 'Early Reach', 20)]
   const entry = {
     rank: 2, rosterId: 'r1', displayName: 'Alpha', slot: 1, grade: 'B+', score: 72, totalValueScore: 18.2,
     positionalScore: 0, positionalDepthScore: 0, benchScore: 0, balanceScore: 0, upsideScore: 0,

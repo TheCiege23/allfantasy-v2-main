@@ -72,7 +72,7 @@ describe('the saved recap', () => {
     const summary = String(h.create.mock.calls[0]![0].data.summary)
     expect(summary).toMatch(/^Ballers completed a 2-round /)
     expect(summary).toContain(` ${HEADLINE} `)
-    expect(summary.endsWith('Value/reach outcomes were stable with no extreme ADP outliers.')).toBe(true)
+    expect(summary.endsWith('Draft grades are unavailable.')).toBe(true)
   })
 
   it('a redraft league’s summary reads as before', async () => {

@@ -6,6 +6,14 @@ Open Draft results and select a completed league. Sort Title odds by simulated w
 
 The manager grade still measures roster construction and relative value within the league. The title grade asks how much the team's draft-day market strength moved its simulated championship share. Both grades can be useful when they disagree.
 
+## Manager grades and ADP • D3.1
+
+In ordered drafts, subtract the player's ADP from the actual pick number. An ADP 10 player selected at 20 is a +10 steal. An ADP 20 player selected at 10 is a −10 reach. The results, team recap and share card name a steal or reach at three spots or more in either direction. Differences under three spots still count toward totals.
+
+The pick log and report card show raw differences. Manager grades compare each matched pick with the round median, so their totals can differ. Manager grades use a valid recorded ADP first and fall back to available current ADP. Missing ranks carry no value. Auction grades use roster construction because nomination order cannot measure a winning bid.
+
+Opening draft results recalculates grades through the existing read and save path. Previously sent messages, exported images and historical recap artifacts remain as originally issued. The title model still uses draft-day data alone.
+
 ## What the simulation assumes
 
 - The model reads the recorded ADP at the time of each pick. It never looks up current ADP or uses later player performance. Each player contributes `1 / sqrt(1 + ADP / teamCount)`. This gives early picks more weight and compresses differences late in a draft.

@@ -105,3 +105,61 @@
   .d3-page .d3-title :is(td,th), .d3-slots :is(td,th) { font-size: 12px; }
   .d3-page .d3-title thead th, .d3-slots thead th { font-size: 11px; }
 }
+
+/* Completed draft room and report card share the landing page's core palette. */
+.af-core.d31-post, .af-core.d31-report {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--af-body-face);
+  overflow-wrap: anywhere;
+}
+.af-core.d31-report {
+  position: relative;
+  isolation: isolate;
+  border-color: var(--line2);
+  overflow: hidden;
+  background: linear-gradient(110deg, var(--surface) 36%, color-mix(in srgb, var(--accent) 9%, var(--surface2)));
+}
+.d31-report::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--af-field-art) right center / cover no-repeat;
+  mask-image: linear-gradient(to right, transparent 30%, black);
+  pointer-events: none;
+}
+.d31-post h1, .d31-post h2, .d31-report .d31-name {
+  font: 400 21px/1.18 var(--af-display-face);
+  text-transform: uppercase;
+  letter-spacing: .02em;
+  color: var(--text);
+}
+.d31-post h1, .d31-report .d31-name { font-size: clamp(24px, 4vw, 34px); }
+.d31-report .d31-ink {
+  color: var(--accent);
+  font: 400 23px/1.15 var(--af-script-face);
+  transform: rotate(-2deg);
+  transform-origin: left;
+}
+.d31-grade {
+  font: 400 30px/1 var(--af-marker-face);
+  color: var(--accent);
+  background: color-mix(in srgb, currentColor 9%, var(--surface));
+  border: 1px solid color-mix(in srgb, currentColor 45%, var(--line));
+}
+.d31-report .d31-grade { font-size: 37px; }
+.d31-grade[data-grade="A"], .d31-good { color: var(--good); }
+.d31-grade:is([data-grade="D"],[data-grade="F"]), .d31-bad { color: var(--bad); }
+.d31-label, .d31-report .tabular-nums, .d31-post .font-mono { font-family: 'JetBrains Mono', monospace; }
+.d31-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.d31-text { color: var(--text); }
+.d31-muted { color: var(--muted); }
+.d31-accent { color: var(--accent); }
+.d31-border { border-color: var(--line); }
+.d31-box { background: var(--surface2); }
+.d31-surface { background: var(--surface); }
+.d31-tint, .d31-hover:hover { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.d31-go { background: var(--accent); color: var(--bg); font-weight: 700; }
+.d31-go:hover { opacity: .9; }
+:is(.d31-post,.d31-report) :is(a,button,summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

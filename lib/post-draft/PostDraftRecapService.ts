@@ -22,27 +22,28 @@ function ordinal(n: number): string {
 function buildTeamGradeExplanations(leagueId: string, rankings: Awaited<ReturnType<typeof getDraftResults>>): TeamGradeExplanationEntry[] {
   if (!rankings?.managerRankings?.length) return []
   return rankings.managerRankings.map((entry) => {
-    const valueDirection = !entry.picks.some((pick) => pick.adpSource !== 'none')
+    const valueDirection = rankings.draftType === 'auction'
+      ? 'was graded on roster build only because nomination order does not measure auction value'
+      : !entry.picks.some((pick) => pick.adpSource !== 'none')
       ? 'was graded on roster build only, because no ADP matched these picks'
       : entry.totalValueScore >= 10
         ? 'got more value against ADP than the league did'
         : entry.totalValueScore <= -10
-          ? 'reached past ADP more than the league did'
+          ? 'picked earlier than the league did relative to ADP'
           : 'matched the league for value against ADP'
-    const bestPick = entry.bestPick
-      ? `${entry.bestPick.playerName} at #${entry.bestPick.overall}`
-      : 'no standout value spike'
-    const riskNote =
-      entry.worstReach && entry.worstReach.valueScore <= -8
-        ? `Primary reach risk was ${entry.worstReach.playerName} (${entry.worstReach.valueScore.toFixed(1)} value score).`
-        : 'No severe reach red flags showed up.'
+    const best = entry.bestPick
+    const reach = entry.worstReach
+    const highlights = [
+      best && `${best.playerName} fell ${best.valueScore} spots past ADP.`,
+      reach && `${reach.playerName} went ${Math.abs(reach.valueScore)} spots before ADP.`,
+    ].filter(Boolean).join(' ')
     return {
       rank: entry.rank,
       rosterId: entry.rosterId,
       displayName: entry.displayName,
       grade: entry.grade,
       score: entry.score,
-      explanation: `${entry.displayName} finished ${ordinal(entry.rank)} with grade ${entry.grade}. The roster ${valueDirection}; best value moment was ${bestPick}. ${riskNote}`,
+      explanation: `${entry.displayName} finished ${ordinal(entry.rank)} with grade ${entry.grade}. The roster ${valueDirection}. ${highlights}`.trim(),
     }
   })
 }
@@ -113,15 +114,19 @@ export async function buildDeterministicPostDraftRecap(
     bestPick || worstPick
       ? [
           bestPick
-            ? `Best value: ${bestPick.playerName} (#${bestPick.overall}) returned ${bestPick.valueScore.toFixed(1)} value points vs ADP for ${bestPick.displayName ?? 'its manager'}.`
+            ? `${bestPick.playerName} (#${bestPick.overall}) fell ${bestPick.valueScore.toFixed(1)} spots past ADP to ${bestPick.displayName ?? 'its manager'}.`
             : null,
           worstPick
-            ? `Largest reach: ${worstPick.playerName} (#${worstPick.overall}) came in ${Math.abs(worstPick.valueScore).toFixed(1)} points above ADP cost.`
+            ? `${worstPick.playerName} (#${worstPick.overall}) went ${Math.abs(worstPick.valueScore).toFixed(1)} spots before ADP.`
             : null,
         ]
           .filter(Boolean)
           .join(' ')
-      : 'Value/reach outcomes were stable with no extreme ADP outliers.'
+      : !draftResults ? 'Draft grades are unavailable.'
+      : draftResults.draftType === 'auction' ? 'Auction grades reflect roster build only.'
+      : draftResults.managerRankings.some(m => m.picks.some(p => p.adpSource !== 'none'))
+        ? 'Every matched pick was within three spots of ADP.'
+        : 'No ADP matched these picks.'
 
   const topGrade = gradeExplanations[0]
   const chimmyDraftDebrief = [

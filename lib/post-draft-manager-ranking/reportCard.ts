@@ -2,7 +2,7 @@
  * Post-draft report card: one manager's grade, rank, best steal, biggest reach and
  * position breakdown, built from the deterministic draft results.
  *
- * Value is `adp - overall` (positive = value, negative = reach), the same sign the
+ * Value is `overall - adp` (positive = value, negative = reach), the same sign the
  * grader uses. Picks with no ADP match (`adpSource: 'none'`) are scored neutral by
  * the grader; they are left out of steal/reach and the value counts here so a
  * missing ADP never reads as "drafted exactly at ADP".
@@ -10,8 +10,8 @@
 
 import type { DraftResultsPayload, PickScoreEntry } from './types'
 
-/** Below this many spots either side of ADP a pick counts as "on ADP". */
-const REPORT_CARD_EVEN_BAND = 3
+/** Below this many spots either side of ADP a pick counts as "on ADP": neither a steal nor a reach. */
+export const ON_ADP_BAND = 3
 
 export interface ReportCardPick {
   playerName: string
@@ -20,7 +20,7 @@ export interface ReportCardPick {
   round: number
   overall: number
   adp: number
-  /** adp - overall, rounded to one decimal. */
+  /** overall - adp, rounded to one decimal. */
   delta: number
 }
 
@@ -56,11 +56,20 @@ export interface DraftReportCard {
    * ADP recorded at pick time, `current` when none did, `mixed` otherwise, `none` when
    * no pick matched any ADP.
    */
-  adpBasis: 'at_pick' | 'current' | 'mixed' | 'none'
+  adpBasis: 'at_pick' | 'current' | 'mixed' | 'none' | 'auction'
+}
+
+/** The web and share cards show raw draft slots. The manager score is league-relative. */
+export function cardValueLine(card: DraftReportCard): string {
+  if (card.adpBasis === 'auction') return 'Auction · ' + card.pickCount + ' picks'
+  if (card.adpBasis === 'none') return 'No comparable picks'
+  const total = card.totalValue > 0 ? '+' + card.totalValue : String(card.totalValue)
+  return `${total} spots vs ADP · ${card.valuePicks} value · ${card.evenPicks} near ADP · ${card.reachPicks} reach`
 }
 
 /** One line saying which ADP the grade was measured against. */
 export function adpBasisLabel(basis: DraftReportCard['adpBasis']): string {
+  if (basis === 'auction') return 'Roster grade only. Auction nominations have no ADP value'
   if (basis === 'at_pick') return 'Graded against market ADP at the moment of each pick'
   if (basis === 'mixed') return 'Graded against ADP at pick time where recorded, current ADP otherwise'
   if (basis === 'current') return 'Graded against current ADP'
@@ -90,8 +99,8 @@ export function buildDraftReportCard(results: DraftResultsPayload, rosterId: str
   let bestSteal: PickScoreEntry | null = null
   let biggestReach: PickScoreEntry | null = null
   for (const p of matched) {
-    if (p.valueScore > 0 && (!bestSteal || p.valueScore > bestSteal.valueScore)) bestSteal = p
-    if (p.valueScore < 0 && (!biggestReach || p.valueScore < biggestReach.valueScore)) biggestReach = p
+    if (p.valueScore >= ON_ADP_BAND && (!bestSteal || p.valueScore > bestSteal.valueScore)) bestSteal = p
+    if (p.valueScore <= -ON_ADP_BAND && (!biggestReach || p.valueScore < biggestReach.valueScore)) biggestReach = p
   }
 
   const byPosition = new Map<string, ReportCardPosition>()
@@ -108,7 +117,7 @@ export function buildDraftReportCard(results: DraftResultsPayload, rosterId: str
 
   const atPick = matched.filter((p) => p.adpSource === 'at_pick').length
   const adpBasis: DraftReportCard['adpBasis'] =
-    matched.length === 0 ? 'none' : atPick === matched.length ? 'at_pick' : atPick === 0 ? 'current' : 'mixed'
+    results.draftType === 'auction' ? 'auction' : matched.length === 0 ? 'none' : atPick === matched.length ? 'at_pick' : atPick === 0 ? 'current' : 'mixed'
 
   return {
     leagueId: results.leagueId,
@@ -126,9 +135,9 @@ export function buildDraftReportCard(results: DraftResultsPayload, rosterId: str
     bestSteal: bestSteal ? toCardPick(bestSteal) : null,
     biggestReach: biggestReach ? toCardPick(biggestReach) : null,
     positions,
-    valuePicks: matched.filter((p) => p.valueScore >= REPORT_CARD_EVEN_BAND).length,
-    evenPicks: matched.filter((p) => Math.abs(p.valueScore) < REPORT_CARD_EVEN_BAND).length,
-    reachPicks: matched.filter((p) => p.valueScore <= -REPORT_CARD_EVEN_BAND).length,
+    valuePicks: matched.filter((p) => p.valueScore >= ON_ADP_BAND).length,
+    evenPicks: matched.filter((p) => Math.abs(p.valueScore) < ON_ADP_BAND).length,
+    reachPicks: matched.filter((p) => p.valueScore <= -ON_ADP_BAND).length,
     adpBasis,
   }
 }

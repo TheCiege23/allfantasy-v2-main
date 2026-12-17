@@ -65,14 +65,62 @@ describe('draft grading uses ADP at pick time', () => {
   })
 })
 
+vi.mock('@/lib/post-draft-manager-ranking', () => ({ getDraftResults: vi.fn() }))
+vi.mock('@/lib/post-draft/bestBallRecapLoader', () => ({ bestBallRecapForLeague: async () => null }))
+vi.mock('@/lib/post-draft/PostDraftAutomationService', () => ({
+  buildPostDraftSummary: async () => ({ leagueId: 'L1', leagueName: 'Practice', sport: 'NFL', draftType: 'snake',
+    rounds: 10, teamCount: 2, pickCount: 20, byPosition: { WR: 20 }, teamResults: [] }),
+}))
+
+import { getDraftResults } from '@/lib/post-draft-manager-ranking'
+import { buildDeterministicPostDraftRecap } from '@/lib/post-draft/PostDraftRecapService'
+
+describe('D3.1 value direction', () => {
+  it('agrees across manager grades, pick log, report cards and recap for picks 10 and 20', async () => {
+    const board = Array.from({ length: 20 }, (_, index) => {
+      const n = index + 1
+      return pick(n, [0, 1].includes(n % 4) ? 'r1' : 'r2', 'Player ' + n, 'WR', n === 20 ? 10 : n === 10 ? 20 : n)
+    })
+    const result = await computeDraftResults({ ...input(board), rounds: 10 })
+    expect(result.managerRankings[0]?.rosterId).toBe('r1')
+    expect(result.pickLog[19]).toMatchObject({ valueScore: 10, adp: 10 })
+    expect(result.pickLog[9]).toMatchObject({ valueScore: -10, adp: 20 })
+    expect(buildDraftReportCard(result, 'r1')?.bestSteal).toMatchObject({ overall: 20, delta: 10 })
+    expect(buildDraftReportCard(result, 'r2')?.biggestReach).toMatchObject({ overall: 10, delta: -10 })
+    vi.mocked(getDraftResults).mockResolvedValueOnce(result)
+    const recap = (await buildDeterministicPostDraftRecap('L1'))!.sections
+    expect(recap.bestWorstValueExplanation).toContain('Player 20 (#20) fell 10.0 spots past ADP')
+    expect(recap.bestWorstValueExplanation).toContain('Player 10 (#10) went 10.0 spots before ADP')
+    expect(recap.teamGradeExplanations[0]?.explanation).toContain('Player 20 fell 10 spots past ADP')
+    expect(recap.teamGradeExplanations[1]?.explanation).toContain('Player 10 went 10 spots before ADP')
+  })
+
+  it('excludes invalid ranks and auction nomination order from all highlights', async () => {
+    for (const draftType of ['snake', 'auction']) {
+      const result = await computeDraftResults({ ...input([
+        pick(1, 'r1', 'A', 'WR', draftType === 'auction' ? 88 : NaN),
+        pick(20, 'r1', 'B', 'RB', draftType === 'auction' ? 1 : 0),
+      ]), draftType })
+      expect(buildDraftReportCard(result, 'r1')).toMatchObject({
+        bestSteal: null, biggestReach: null, totalValue: 0, evenPicks: 0,
+        adpBasis: draftType === 'auction' ? 'auction' : 'none',
+      })
+      expect(result.pickLog.every(p => p.adpSource === 'none')).toBe(true)
+      vi.mocked(getDraftResults).mockResolvedValueOnce(result)
+      expect((await buildDeterministicPostDraftRecap('L1'))?.sections.bestWorstValueExplanation)
+        .toBe(draftType === 'auction' ? 'Auction grades reflect roster build only.' : 'No ADP matched these picks.')
+    }
+  })
+})
+
 describe('buildDraftReportCard', () => {
   it('reports steal, reach, positions and value counts for one roster', async () => {
     const res = await computeDraftResults(
       input([
-        pick(1, 'r1', 'Steal Guy', 'QB', 12), // +11 (steal)
+        pick(1, 'r1', 'Reach Guy', 'RB', 4), // taken 3 spots before his ADP
         pick(2, 'r2', 'Other', 'RB', 2),
         pick(3, 'r2', 'Other2', 'RB', 3),
-        pick(4, 'r1', 'Reach Guy', 'RB', 1), // -3 (reach)
+        pick(14, 'r1', 'Steal Guy', 'QB', 3), // still there 11 spots after his ADP
       ]),
     )
     const card = buildDraftReportCard(res, 'r1')!
@@ -80,7 +128,7 @@ describe('buildDraftReportCard', () => {
     expect(card.teamCount).toBe(2)
     expect(card.pickCount).toBe(2)
     expect(card.bestSteal).toMatchObject({ playerName: 'Steal Guy', delta: 11 })
-    expect(card.biggestReach).toMatchObject({ playerName: 'Reach Guy', delta: -3, round: 2 })
+    expect(card.biggestReach).toMatchObject({ playerName: 'Reach Guy', delta: -3, round: 1 })
     expect(card.valuePicks).toBe(1)
     expect(card.reachPicks).toBe(1)
     expect(card.totalValue).toBe(8)
@@ -94,16 +142,16 @@ describe('buildDraftReportCard', () => {
         pick(1, 'r1', 'On Adp', 'WR', 1.4),
         pick(2, 'r2', 'x', 'RB', 2),
         pick(3, 'r2', 'y', 'RB', 3),
-        pick(4, 'r1', 'Big Steal', 'RB', 10), // +6 (steal)
-      ].concat([pick(5, 'r1', 'No Adp', 'K')])),
+        pick(10, 'r1', 'Big Steal', 'RB', 4), // +6 (steal)
+      ].concat([pick(11, 'r1', 'No Adp', 'K')])),
     )
     const card = buildDraftReportCard(res, 'r1')!
-    expect(card.bestSteal).toMatchObject({ playerName: 'Big Steal', delta: 6, adp: 10, overall: 4 })
+    expect(card.bestSteal).toMatchObject({ playerName: 'Big Steal', delta: 6, adp: 4, overall: 10 })
     expect(card.biggestReach).toBeNull()
     expect(card.valuePicks).toBe(1)
     expect(card.evenPicks).toBe(1)
     expect(card.reachPicks).toBe(0)
-    expect(card.totalValue).toBe(6.4)
+    expect(card.totalValue).toBe(5.6)
     expect(card.positions.find((p) => p.position === 'K')).toEqual({ position: 'K', count: 1, value: 0 })
   })
 

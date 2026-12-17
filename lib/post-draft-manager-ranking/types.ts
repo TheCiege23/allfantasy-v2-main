@@ -21,7 +21,7 @@ export interface PickScoreEntry {
    * `current` = today's AI ADP for the format, `none` = no match (adp = overall, neutral).
    */
   adpSource?: 'at_pick' | 'current' | 'none'
-  /** value_score = adp - actual_pick (positive = value, negative = reach). */
+  /** value_score = actual_pick - adp (positive = value, negative = reach). */
   valueScore: number
 }
 
@@ -85,6 +85,7 @@ export interface DraftResultsPayload {
     autoPickReason?: string | null
     valueScore?: number
     adp?: number
+    adpSource?: PickScoreEntry['adpSource']
   }>
   /** Managers ranked 1st best draft to last. */
   managerRankings: ManagerRankingEntry[]
