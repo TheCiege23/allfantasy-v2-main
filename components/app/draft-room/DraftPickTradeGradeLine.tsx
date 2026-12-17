@@ -1,5 +1,6 @@
 'use client'
 
+import { DraftSlotValueTable, readSlotPair } from './DraftSlotValueTable'
 import type { DraftPickTradeGrade } from '@/lib/live-draft-engine/draftPickTradeGrade'
 
 /**
@@ -11,8 +12,11 @@ export function readDraftPickTradeGrade(raw: unknown): DraftPickTradeGrade | nul
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const g = raw as Record<string, unknown>
   if (g.graded === true && typeof g.letter === 'string' && typeof g.partnerLetter === 'string') {
+    const slots = readSlotPair(g.slots)
+    if (slots && ![g.giveValue, g.getValue].every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0)) return null
     return {
       graded: true,
+      ...(slots ? { slots } : {}),
       letter: g.letter,
       partnerLetter: g.partnerLetter,
       label: typeof g.label === 'string' ? g.label : '',
@@ -35,18 +39,19 @@ export function DraftPickTradeGradeLine({
   if (!grade) return null
   if (!grade.graded) {
     return (
-      <p data-testid="draft-trade-grade-withheld" className="mb-3 text-[12px] leading-snug text-amber-200/90">
+      <p data-testid="draft-trade-grade-withheld" className="af-core d3-slots d3-note">
         Not graded: {grade.reason}
       </p>
     )
   }
+  if (grade.slots) return <DraftSlotValueTable grade={grade} slots={grade.slots} partnerName={partnerName} />
   return (
-    <div data-testid="draft-trade-grade" className="mb-3">
-      <p className="text-[14px] font-bold text-white">
+    <div data-testid="draft-trade-grade" className="af-core d3-slots">
+      <p className="font-bold">
         League grade: You {grade.letter} · {partnerName?.trim() || 'Them'} {grade.partnerLetter}
-        {grade.label ? <span className="font-semibold text-white/65"> — {grade.label}</span> : null}
+        {grade.label ? <span className="font-semibold"> — {grade.label}</span> : null}
       </p>
-      <p className="mt-0.5 text-[11px] text-white/45">
+      <p>
         You get {Math.round(grade.getValue).toLocaleString()} for {Math.round(grade.giveValue).toLocaleString()} in league value
       </p>
     </div>

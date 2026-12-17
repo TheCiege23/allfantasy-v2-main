@@ -1,3 +1,5 @@
+import '@/components/core-app/af-core.css'
+import '@/components/app/draft-results/draft-outlook.css'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { redirect } from 'next/navigation'
@@ -48,7 +50,7 @@ export default async function DraftResultsPage({
     String(settings.league_type ?? '').toLowerCase() === 'guillotine'
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-white">
+    <div className="af-core d3-page">
       <DraftResultsClient
         leagueId={leagueId}
         leagueName={league.name ?? 'League'}

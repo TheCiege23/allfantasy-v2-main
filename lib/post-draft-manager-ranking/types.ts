@@ -26,6 +26,7 @@ export interface PickScoreEntry {
 }
 
 export interface ManagerRankingEntry {
+  titleEstimate?: import('./draftTitleOutlook').TitleEstimate
   rank: number
   rosterId: string
   displayName: string
@@ -60,6 +61,7 @@ export interface ManagerRankingEntry {
 }
 
 export interface DraftResultsPayload {
+  titleOutlook?: import('./draftTitleOutlook').DraftTitleOutlook
   leagueId: string
   leagueName: string | null
   sport: string
@@ -80,6 +82,7 @@ export interface DraftResultsPayload {
     playerName: string
     position: string
     team: string | null
+    autoPickReason?: string | null
     valueScore?: number
     adp?: number
   }>

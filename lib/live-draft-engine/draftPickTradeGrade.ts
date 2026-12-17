@@ -17,9 +17,18 @@ import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import type { TradeGradeAction } from '@/lib/decision-os/trade/tradeGrade'
 import { LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
 
+export interface DraftSlotPair {
+  giveOverall: number
+  getOverall: number
+  teamCount: number
+  basis: 'rookie' | 'board' | 'combined'
+}
+
 export type DraftPickTradeGrade =
   | {
       graded: true
+      /** Actual selection order on the same board the league grader used. */
+      slots?: DraftSlotPair
       /** The viewer's letter — the viewer is the side giving `give`. */
       letter: string
       partnerLetter: string
