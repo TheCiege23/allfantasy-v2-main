@@ -9235,6 +9235,17 @@ model SalaryCapLeagueConfig {
   compPickFormula         Json?
   offseasonPhase          String?               @db.VarChar(32)
   offseasonPhaseEndsAt    DateTime?
+  /// Salary saved per contract year after the first on a winning bid (8 = 8/16/24/32%). 0 = off.
+  bidDiscountPercentPerYear Float               @default(0)
+  /// Share of salary a practice-squad (taxi) player counts this season. 100 = full salary.
+  practiceSquadCapPercent   Int                 @default(100)
+  /// Share of this season's salary left on the cap after a cut, for active and practice-squad players.
+  deadMoneyCurrentPercent   Int                 @default(100)
+  practiceSquadDeadPercent  Int                 @default(25)
+  /// Keep `auctionHoldback` unspendable until every draft this season is finished.
+  holdbackUntilDraftsFinish Boolean             @default(false)
+  /// Last moment a team may extend a contract. Null = open until the league renews.
+  extensionWindowEndsAt     DateTime?
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
   contracts               PlayerContract[]

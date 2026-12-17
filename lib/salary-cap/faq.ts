@@ -14,15 +14,19 @@ export const SALARY_CAP_FAQ = [
   },
   {
     "q": "How do rookie contracts work?",
-    "a": "Draft-slot salaries generally decline as the draft advances. Rookie contracts typically start at three years. Check Contracts for the actual salary and seasons remaining."
+    "a": "Draft-slot salaries generally decline as the draft advances. Rookie contracts typically start at three years. Check Contracts for the actual salary and seasons remaining. If your league turns on rookie options, you can keep a drafted rookie one season past the rookie contract at the current salary plus yearly cap growth."
   },
   {
     "q": "What is dead money?",
-    "a": "On an active-roster cut, the full salary stays on the cap for the current season. By default, each later contract year costs 25% of the salary, combined into one charge for next season. Both charges round up. A $20 player with three seasons left costs $20 this season and $10 next season. A practice-squad cut costs 25% this season and $0 next season."
+    "a": "Unless your league changes it, an active-roster cut leaves the full salary on the cap for the current season. By default, each later contract year costs 25% of the salary, combined into one charge for next season. Both charges round up. A $20 player with three seasons left costs $20 this season and $10 next season. By default, a practice-squad cut costs 25% this season and $0 next season."
   },
   {
     "q": "How do waivers and free-agent signings use the cap?",
-    "a": "A winning waiver bid sets the salary, subject to the league minimum. An immediate free-agent pickup uses the minimum salary. The player gets the minimum contract term, and the acquisition needs enough cap space after any cut charge."
+    "a": "A winning waiver bid sets the salary, subject to the league minimum. You can offer more seasons with the bid, and some leagues take a discount off the salary for each extra season. The highest bid still wins. An immediate free-agent pickup uses the minimum salary and the shortest contract. Either way, you need enough cap space after any cut charge."
+  },
+  {
+    "q": "Do practice-squad players count against the cap?",
+    "a": "They count in full unless your commissioner sets a lower practice-squad charge in Cap rules. The lower charge covers the current season only. Moving the player to your active roster brings back the full salary, so it has to fit under the cap."
   },
   {
     "q": "Can unused cap space roll forward?",

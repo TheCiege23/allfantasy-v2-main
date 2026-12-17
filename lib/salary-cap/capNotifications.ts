@@ -119,7 +119,7 @@ export async function syncOverCapAlerts(leagueId: string, capYearInput?: number,
   let cleared = 0
   for (const team of teams) {
     const [charges, ledger] = await Promise.all([
-      getTotalCapHitForRoster(config.configId, team.id, capYear, db),
+      getTotalCapHitForRoster(config, team.id, capYear, db),
       db.salaryCapTeamLedger.findUnique({
         where: { configId_rosterId_capYear: { configId: config.configId, rosterId: team.id, capYear } },
         select: { rolloverUsed: true },

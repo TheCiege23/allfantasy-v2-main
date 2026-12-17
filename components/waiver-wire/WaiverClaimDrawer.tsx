@@ -9,6 +9,7 @@ import {
   parseOptionalNumber,
 } from "@/lib/waiver-wire/WaiverClaimFlowController"
 import { useHoldUnsavedWork } from "@/lib/core-app/unsavedWork"
+import { ContractYearsPicker, type ContractTerms } from "@/components/salary-cap/ContractYearsPicker"
 import { PlayerAvatar } from "@/components/app/draft-room/PlayerAvatar"
 
 type RosterOption = { id: string; name?: string | null }
@@ -27,7 +28,9 @@ type DrawerProps = {
   faabMode: boolean
   faabRemaining: number | null
   hasOpenRosterSpot?: boolean
-  onSubmit: (opts: { dropPlayerId: string | null; faabBid: number | null; priorityOrder: number | null; conditionalGroup?: string | null }) => Promise<void> | void
+  onSubmit: (opts: { dropPlayerId: string | null; faabBid: number | null; priorityOrder: number | null; conditionalGroup?: string | null; contractYears?: number }) => Promise<void> | void
+  /** Salary Cap leagues: a bid also offers a contract length. */
+  contractTerms?: ContractTerms | null
   rosterPlayerIds: string[]
   /** Optional roster options with display names for the drop selector. When provided, options show name (fallback: id). */
   rosterPlayers?: RosterOption[]
@@ -76,6 +79,7 @@ export default function WaiverClaimDrawer({
   notice = null,
   nextRunLabel = null,
   suggestedDrops = [],
+  contractTerms = null,
 }: DrawerProps) {
   const dropOptions = rosterPlayers?.length ? rosterPlayers : rosterPlayerIds.map((id) => ({ id, name: null }))
   // The name alone: a roster id means nothing to a manager. The id is the fallback when no name is known.
@@ -85,6 +89,7 @@ export default function WaiverClaimDrawer({
   const [priority, setPriority] = useState<string>("")
   const [submitting, setSubmitting] = useState(false)
   const [group, setGroup] = useState<string>("")
+  const [chosenYears, setChosenYears] = useState<number | null>(null)
   const [bidHelp, setBidHelp] = useState<BidHelpState>({ kind: 'idle' })
 
   const picks = !hasOpenRosterSpot && !(initialDropId && rosterPlayerIds.includes(initialDropId)) ? suggestedDrops.filter((d) => rosterPlayerIds.includes(d.id)) : []
@@ -101,6 +106,7 @@ export default function WaiverClaimDrawer({
       setBid("")
       setPriority("")
       setGroup("")
+      setChosenYears(null)
       setBidHelp({ kind: 'idle' })
       setSubmitting(false)
     }
@@ -119,6 +125,9 @@ export default function WaiverClaimDrawer({
   const normalizedBid =
     faabMode && bid !== "" ? clampFaabBid(parseOptionalNumber(bid) ?? 0, faabRemaining) : null
 
+  const contractYears = chosenYears ?? contractTerms?.contractMinYears ?? 1
+  const signing = contractTerms && faabMode && !immediate ? contractTerms : null
+
   const handleSubmit = async () => {
     if (submitting || !claimValidation.valid) return
     setSubmitting(true)
@@ -130,6 +139,7 @@ export default function WaiverClaimDrawer({
         faabBid,
         priorityOrder,
         ...(conditionalClaims && !immediate && group ? { conditionalGroup: group } : {}),
+        ...(signing && faabBid != null ? { contractYears } : {}),
       })
     } finally {
       setSubmitting(false)
@@ -266,6 +276,11 @@ export default function WaiverClaimDrawer({
               />
               {faabRemaining != null && <span className="text-xs text-[var(--accent)]">${faabRemaining} remaining</span>}
             </div>
+            {signing ? (
+              <div className="mt-3">
+                <ContractYearsPicker terms={signing} years={contractYears} onChange={setChosenYears} bid={normalizedBid} disabled={submitting} />
+              </div>
+            ) : null}
             {bidHelpLeagueId && !immediate ? (
               <div className="mt-2 text-xs" data-testid="waiver-bid-help">
                 {bidHelp.kind === 'idle' || bidHelp.kind === 'loading' ? (
@@ -351,6 +366,7 @@ export default function WaiverClaimDrawer({
             Add {player.name}
             {dropLabel ? ` · drop ${dropLabel}` : ""}
             {normalizedBid != null ? ` · $${normalizedBid} bid` : ""}
+            {signing && normalizedBid != null ? ` · ${contractYears} ${contractYears === 1 ? "season" : "seasons"}` : ""}
           </span>
         </div>
         {!claimValidation.valid && (

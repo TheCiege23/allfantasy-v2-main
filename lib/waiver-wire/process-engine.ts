@@ -1,3 +1,4 @@
+import { readContractYears } from '@/lib/salary-cap/contractTerms'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { applyLegacyWaiverToCanonical, mirrorCanonicalRosters } from '@/lib/redraft/legacyWaiverBridge'
 import { claimsRunOnAllFantasy, isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
@@ -855,7 +856,8 @@ async function processWaiverClaimsForLeagueLocked(
           if (!pirate) {
             const { settleSalaryCapAcquisition } = await import('@/lib/salary-cap/ContractBidService')
             await settleSalaryCapAcquisition(tx, { leagueId, rosterId: claim.rosterId, addPlayerId: addId,
-              dropPlayerId: dropId, bid: faabSpent, previousRosterData: roster.playerData })
+              dropPlayerId: dropId, bid: faabSpent, previousRosterData: roster.playerData,
+              contractYears: faabSpent == null ? undefined : readContractYears(claim.metadata) })
           }
           const moves = await planRedraftRosterMoveWrites(tx, rosterMoves)
           for (const write of [...settlementWrites(tx), ...moves]) await write

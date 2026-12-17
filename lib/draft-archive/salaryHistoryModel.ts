@@ -10,8 +10,8 @@ export function salaryHistory(specialty:unknown,start:string|null,season:number|
  if(typeof season!=='number'||b.version!=='draft-specialty-v1'||s.state!=='captured'||!Number.isFinite(at)||!Number.isFinite(started)||at>started||(!Number.isInteger(season)||season<1900||season>2200)||!Array.isArray(s.ledgers)||!s.ledgers.length||s.ledgers.length>32||!Array.isArray(s.contracts)||s.contracts.length>1000)return unavailable;
  const teams:SalaryHistoryTeam[]=[],seen=new Set<string>(),players=new Set<string>();
  for(const raw of s.ledgers){const l=object(raw);
-  if(!id(l.rosterId)||seen.has(l.rosterId)||l.capYear!==season||typeof l.capSpace!=='number'||!Number.isSafeInteger(l.capSpace)||!money(l.totalCapHit)||!money(l.deadMoneyHit))return unavailable;
-  seen.add(l.rosterId);teams.push({rosterId:l.rosterId,capYear:season,capSpace:l.capSpace,totalCapHit:l.totalCapHit,deadMoneyHit:l.deadMoneyHit,contracts:0,expiring:0,recordedSalary:0,matchesLedger:false});
+  if(!id(l.rosterId)||seen.has(l.rosterId)||l.capYear!==season||typeof l.capSpace!=='number'||!Number.isSafeInteger(l.capSpace)||!money(l.totalCapHit)||!Number.isSafeInteger(l.deadMoneyHit))return unavailable;
+  seen.add(l.rosterId);teams.push({rosterId:l.rosterId,capYear:season,capSpace:l.capSpace,totalCapHit:l.totalCapHit,deadMoneyHit:Number(l.deadMoneyHit),contracts:0,expiring:0,recordedSalary:0,matchesLedger:false});
  }
  for(const raw of s.contracts){const c=object(raw);
   if(!id(c.rosterId)||!seen.has(c.rosterId)||!id(c.playerId)||players.has(c.playerId)||!money(c.salary)||!Number.isInteger(c.yearsTotal)||Number(c.yearsTotal)<1||Number(c.yearsTotal)>100||!Number.isInteger(c.contractYear)||Number(c.contractYear)<1||Number(c.contractYear)>Number(c.yearsTotal)||(!Number.isInteger(c.yearSigned)||Number(c.yearSigned)<1900||Number(c.yearSigned)>2200))return unavailable;

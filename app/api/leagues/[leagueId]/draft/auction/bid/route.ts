@@ -2,6 +2,7 @@
  * POST: Place a bid (auction draft). Body: { amount } (integer).
  */
 
+import { readContractYears } from '@/lib/salary-cap/contractTerms'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -59,7 +60,7 @@ export async function POST(
       ? beforeState.currentBid
       : null
 
-  const result = await placeBid(leagueId, rosterId, amount)
+  const result = await placeBid(leagueId, rosterId, amount, readContractYears(body))
   if (!result.success) {
     const status = result.code === 'ROSTER_CONFIGURATION_INCOMPLETE' ? 409 : 400
     if (result.code === 'ROSTER_CONFIGURATION_INCOMPLETE') {

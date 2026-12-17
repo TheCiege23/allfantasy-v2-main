@@ -48,7 +48,7 @@ export async function loadSalaryCapHubHealth(leagueId: string): Promise<SalaryCa
       rosters.filter(r => !isImportedPlatform(league?.platform) || contracts.some(c =>
         c.rosterId === r.id && c.yearSigned <= capYear && c.yearSigned + c.yearsTotal > capYear
       )).map(async (roster) => {
-        const charges = await getTotalCapHitForRoster(config.configId, roster.id, capYear)
+        const charges = await getTotalCapHitForRoster(config, roster.id, capYear)
         const ending = contracts.filter((c) => c.rosterId === roster.id && c.yearSigned + c.yearsTotal - 1 === capYear)
         const team = teamByUser.get(roster.platformUserId)
         return {

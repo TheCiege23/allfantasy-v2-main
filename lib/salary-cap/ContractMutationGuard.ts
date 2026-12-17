@@ -55,6 +55,15 @@ export async function canManageSalaryRoster(
       || (typeof sourceManagerId === 'string' && sourceManagerId === team.platformUserId)))
 }
 
+/** Next season's row written by a franchise tag or a rookie option. It follows the player until the season starts. */
+export const SCHEDULED_STATUSES = ['tagged', 'option_exercised']
+export function hasScheduledSeason(
+  contract: { yearSigned: number; yearsTotal: number; status: string; franchiseTagAt?: Date | null; optionExercisedAt?: Date | null }, capYear: number,
+) {
+  return contract.yearSigned + contract.yearsTotal - 1 === capYear && !SCHEDULED_STATUSES.includes(contract.status)
+    && !!(contract.franchiseTagAt || contract.optionExercisedAt)
+}
+
 /** Guard the write itself so a contract moved or changed since authorization cannot be overwritten. */
 export function ownedContractVersion(contract: Prisma.PlayerContractGetPayload<{}>) {
   return { id: contract.id, leagueId: contract.leagueId, configId: contract.configId,

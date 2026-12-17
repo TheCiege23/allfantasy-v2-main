@@ -49,11 +49,13 @@ export async function runRolloverPhase(leagueId: string, fromCapYear: number): P
   await runPhase(leagueId, 'rollover', fromCapYear, async (tx, config) => {
     const configId = config.configId
     const ledgers = await tx.salaryCapTeamLedger.findMany({
-      where: { configId, capYear: fromCapYear }, select: { rosterId: true, capSpace: true },
+      where: { configId, capYear: fromCapYear }, select: { rosterId: true, rolloverUsed: true },
     })
-    for (const { rosterId, capSpace } of ledgers) {
-      const rolloverUsed = rolloverCarry(config, capSpace)
-      const charges = await getTotalCapHitForRoster(configId, rosterId, capYear, tx)
+    for (const { rosterId, rolloverUsed: credited } of ledgers) {
+      // Price the closing season from the contract book: a stored ledger can predate a practice-squad move.
+      const closing = await getTotalCapHitForRoster(config, rosterId, fromCapYear, tx)
+      const rolloverUsed = rolloverCarry(config, getEffectiveCap(config, fromCapYear, credited) - closing.totalCapHit - closing.deadMoneyHit)
+      const charges = await getTotalCapHitForRoster(config, rosterId, capYear, tx)
       const amounts = {
         ...charges, rolloverUsed,
         capSpace: getEffectiveCap(config, capYear, rolloverUsed) - charges.totalCapHit - charges.deadMoneyHit,
@@ -111,9 +113,9 @@ export async function applySalaryCapRenewal(
   for (const roster of rosters) {
     const key = (capYear: number) => ({ configId: config.configId, rosterId: roster.id, capYear })
     const [priorCharges, priorLedger, nextCharges] = await Promise.all([
-      getTotalCapHitForRoster(config.configId, roster.id, closingYear, tx),
+      getTotalCapHitForRoster(config, roster.id, closingYear, tx),
       tx.salaryCapTeamLedger.findUnique({ where: { configId_rosterId_capYear: key(closingYear) }, select: { rolloverUsed: true } }),
-      getTotalCapHitForRoster(config.configId, roster.id, nextYear, tx),
+      getTotalCapHitForRoster(config, roster.id, nextYear, tx),
     ])
     const unused = getEffectiveCap(config, closingYear, priorLedger?.rolloverUsed ?? 0) -
       priorCharges.totalCapHit - priorCharges.deadMoneyHit
@@ -153,7 +155,7 @@ export async function applySalaryCapRenewal(
       await tx.playerContract.update({ where: { id: contract.id }, data: { contractYear } })
     }
   }
-  await tx.salaryCapLeagueConfig.update({ where: { leagueId }, data: { offseasonPhase: null, offseasonPhaseEndsAt: null } })
+  await tx.salaryCapLeagueConfig.update({ where: { leagueId }, data: { offseasonPhase: null, offseasonPhaseEndsAt: null, extensionWindowEndsAt: null } })
   await tx.salaryCapEventLog.create({
     data: { leagueId, configId: config.configId, eventType: 'salary_cap_renewed', metadata: { closingYear, nextYear } },
   })

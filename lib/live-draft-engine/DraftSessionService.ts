@@ -38,6 +38,7 @@ import {
   getAuctionConfigFromSession,
 } from './auction/AuctionEngine'
 import type { DraftSessionSnapshot, DraftPickSnapshot, SlotOrderEntry, TradedPickRecord, AuctionSessionSnapshot, KeeperSessionSnapshot, DevySessionSnapshot, C2CSessionSnapshot } from './types'
+import { auctionPickCost } from '@/lib/salary-cap/contractTerms'
 import { buildKeeperLocks } from './keeper/KeeperDraftOrder'
 import { auctionKeeperSpotsByRoster } from '@/lib/keeper/auctionKeeperCost'
 import type { KeeperConfig, KeeperSelection } from './keeper/types'
@@ -1297,7 +1298,7 @@ export async function undoLastPick(
       const { removeRookieDraftContract } = await import('@/lib/salary-cap/RookieContractService')
       await removeRookieDraftContract(tx, leagueId, last)
     }
-    const refund = session.draftType === 'auction' && last.rosterId && typeof last.amount === 'number' && last.amount > 0 ? last.amount : 0
+    const refund = session.draftType === 'auction' && last.rosterId ? auctionPickCost(last) : 0
     const refundedBudgets = refund ? refundAuctionBudget(session.auctionBudgets, last.rosterId!, refund) : null
     await tx.draftPick.delete({ where: { id: last.id } })
     let updatedSession: Parameters<typeof recordArchiveEvent>[1] = session

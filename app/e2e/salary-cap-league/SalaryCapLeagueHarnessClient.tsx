@@ -28,7 +28,7 @@ export default function SalaryCapLeagueHarnessClient({ tab, mood }: { tab: strin
     installSalaryCapHarnessFetch(mood)
   })
   const [activeTab, setActiveTab] = useState<string>(tab)
-  const isCommissioner = mood === 'commissioner' || mood === 'imported'
+  const isCommissioner = mood === 'commissioner' || mood === 'imported' || mood === 'full_rules'
   const preseason = mood === 'empty' || mood === 'auction'
   const imported = mood === 'commissioner' || mood === 'imported'
   const league: UserLeague = {

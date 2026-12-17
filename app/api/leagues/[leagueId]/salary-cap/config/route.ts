@@ -10,6 +10,7 @@ import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
 import { isSalaryCapLeague, getSalaryCapConfig, upsertSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { parseSalaryCapRulesPatch } from '@/lib/salary-cap/configPatch'
+import { DEFAULT_DEAD_MONEY_CURRENT_PERCENT, DEFAULT_PRACTICE_SQUAD_CAP_PERCENT, DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT } from '@/lib/salary-cap/contractTerms'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,6 +61,12 @@ export async function GET(
     compPickFormula: config.compPickFormula,
     offseasonPhase: config.offseasonPhase,
     offseasonPhaseEndsAt: config.offseasonPhaseEndsAt,
+    bidDiscountPercentPerYear: config.bidDiscountPercentPerYear ?? 0,
+    practiceSquadCapPercent: config.practiceSquadCapPercent ?? DEFAULT_PRACTICE_SQUAD_CAP_PERCENT,
+    deadMoneyCurrentPercent: config.deadMoneyCurrentPercent ?? DEFAULT_DEAD_MONEY_CURRENT_PERCENT,
+    practiceSquadDeadPercent: config.practiceSquadDeadPercent ?? DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT,
+    holdbackUntilDraftsFinish: config.holdbackUntilDraftsFinish ?? false,
+    extensionWindowEndsAt: config.extensionWindowEndsAt ?? null,
   })
 }
 

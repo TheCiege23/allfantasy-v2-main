@@ -27,6 +27,14 @@ interface SalaryCapSummaryConfig {
   offseasonPhase: string | null
   /** ISO time the franchise tag window closes, when the commissioner set one (lib/salary-cap/tagWindow.ts). */
   offseasonPhaseEndsAt?: string | null
+  /** Optional contract rules (lib/salary-cap/contractTerms.ts). Absent on older responses: the league default. */
+  bidDiscountPercentPerYear?: number
+  practiceSquadCapPercent?: number
+  deadMoneyCurrentPercent?: number
+  practiceSquadDeadPercent?: number
+  holdbackUntilDraftsFinish?: boolean
+  /** ISO time extensions close, when the commissioner set a deadline. */
+  extensionWindowEndsAt?: string | null
 }
 
 interface SalaryCapSummaryLedger {
@@ -58,6 +66,9 @@ interface ContractRowUI {
   yearsRemaining: number
   canPreviewTag?: boolean
   extension?: { extensionPrice: number; maxExtensionYears: number }
+  /** Next season's price, when this rookie's option can be picked up. */
+  rookieOptionSalary?: number
+  practiceSquad?: boolean
   status: string
   source: string
 }
@@ -80,6 +91,9 @@ export interface SalaryCapSummary {
   expiringCount: number
   extensionCandidatesCount: number
   tagCandidatesCount: number
+  optionCandidatesCount?: number
+  /** Commissioner charges (positive) and credits (negative), league-wide. */
+  adjustments?: Array<{ id: string; rosterId: string; teamName: string; capYear: number; amount: number; reason: string }>
   deadMoneyTotal: number
   rookieContractCount: number
   events: { eventType: string; metadata?: unknown; createdAt: string }[]
