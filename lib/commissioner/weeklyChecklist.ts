@@ -28,7 +28,7 @@ type Bilingual = { en: string; es: string }
 
 export type ChecklistItem = {
   id: 'scores' | 'chop' | 'waivers' | 'lineups' | 'trades' | 'dues' | 'trade_deadline' | 'playoffs' | 'final_week'
-    | 'zombie_paused' | 'zombie_hold' | 'zombie_correction' | 'zombie_whisperer' | 'zombie_ok'
+    | 'zombie_paused' | 'zombie_hold' | 'zombie_correction' | 'zombie_whisperer' | 'zombie_big_drops' | 'zombie_ok'
     | 'pirate_protections' | 'pirate_claims' | 'pirate_review'
   status: ChecklistStatus
   title: Bilingual

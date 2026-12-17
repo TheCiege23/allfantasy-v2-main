@@ -92,8 +92,8 @@ Chompin' Block candidates: ${names(ctx, ctx.chompinBlockCandidates)}.`
       return { system, user: `${base}\n\nSummarize Whisperer pressure. Do not state who will be infected.` }
     }
     case 'commissioner_review_summary': {
-      const collusion = ctx.collusionFlags.length ? ctx.collusionFlags.map((f) => `${ctx.rosterDisplayNames[f.rosterIdA] ?? f.rosterIdA} / ${ctx.rosterDisplayNames[f.rosterIdB] ?? f.rosterIdB}: ${f.flagType}`).join('; ') : 'None'
-      const drops = ctx.dangerousDropFlags.length ? ctx.dangerousDropFlags.map((f) => `${ctx.rosterDisplayNames[f.rosterId] ?? f.rosterId} dropped player (value ${f.estimatedValue} vs threshold ${f.threshold})`).join('; ') : 'None'
+      const collusion = ctx.collusionFlags.length ? ctx.collusionFlags.map((f) => `${f.teamNameA ?? ctx.rosterDisplayNames[f.rosterIdA] ?? 'A team'} / ${f.teamNameB ?? ctx.rosterDisplayNames[f.rosterIdB] ?? 'another team'}: ${f.summary ?? f.flagType}`).join('; ') : 'None'
+      const drops = ctx.dangerousDropFlags.length ? ctx.dangerousDropFlags.map((f) => `${ctx.rosterDisplayNames[f.rosterId] ?? 'A team'} dropped ${f.playerName ?? 'a player'}, who averaged ${f.estimatedValue} points a week in this league (the commissioner asked to see ${f.threshold} or more)`).join('; ') : 'None'
       const system = `You are an AllFantasy Zombie league commissioner assistant. Summarize deterministic red flags only: collusion flags and dangerous drop flags. Suggest review priority. Do not decide outcomes; only explain what the flags mean and in what order a commissioner might review. ${DETERMINISM_RULES}`
       return { system, user: `${base}\n\nCollusion flags (deterministic): ${collusion}.\nDangerous drop flags (deterministic): ${drops}.\nSummarize these and suggest commissioner review priority. Do not accuse; only describe and prioritize.` }
     }

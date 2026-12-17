@@ -18,6 +18,7 @@ import { isZombieLeague } from '@/lib/zombie/ZombieLeagueConfig'
 import { buildZombieAIContext } from '@/lib/zombie/ai/ZombieAIContext'
 import { canViewerSeeWhisperer } from '@/lib/zombie/whispererVisibility'
 import { describeZombieLeaguePhase } from '@/lib/zombie/zombieLeaguePhase'
+import { loadZombieWeekFacts } from '@/lib/zombie/ai/zombieWeekFacts'
 
 export async function buildZombieContextForChimmy(
   leagueId: string,
@@ -86,6 +87,17 @@ export async function buildZombieContextForChimmy(
     `Survivors: ${ctx.survivors.length}. Zombies: ${ctx.zombies.length}. Config: serum revives ${ctx.config.serumReviveCount}, zombie trades blocked: ${ctx.config.zombieTradeBlocked}.`,
     whispererLine,
   ]
+  // This week's opponent, stakes, items and lock times. Optional: an unreadable week must not cost the rest.
+  const weekFacts = await loadZombieWeekFacts(leagueId, userId).catch((error) => {
+    console.warn('[zombie] week facts for Chimmy failed', { leagueId, error: error instanceof Error ? error.message : String(error) })
+    return ['This week\'s matchup, items and lock times could not be read. Say they are unavailable; do not guess them.']
+  })
+  parts.push(...weekFacts)
+  if (weekFacts.length) {
+    parts.push(
+      'For "use it now or wait" and "should I ambush": weigh the stakes, the items held and the lock time above, give a recommendation with the reason, and say which facts are unknown. Give lock times in the user\'s own time zone when it is known.',
+    )
+  }
   parts.push(
     'When the user asks about using serum, weapon, or ambush: explain how they work and recommend the official Zombie tools (Resources panel, league Zombie Chimmy, commissioner for usage). Do not execute or authorize usage. When they ask am I human/zombie/whisperer or what actions are available: use this context. Private actions (e.g. using a serum) must be done through the designated flow, not decided by Chimmy.'
   )

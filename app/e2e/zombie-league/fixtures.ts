@@ -24,7 +24,7 @@ import type { UniverseRow } from '@/lib/zombie/zombieHomeView'
 
 export const ZOMBIE_LEAGUE_HARNESS_TABS = ['zombie', 'war_room'] as const
 export type ZombieLeagueHarnessTab = (typeof ZOMBIE_LEAGUE_HARNESS_TABS)[number]
-export const ZOMBIE_LEAGUE_HARNESS_MOODS = ['survivor', 'zombie', 'turn', 'whisperer', 'preseason'] as const
+export const ZOMBIE_LEAGUE_HARNESS_MOODS = ['survivor', 'zombie', 'turn', 'whisperer', 'preseason', 'reveal'] as const
 export type ZombieLeagueHarnessMood = (typeof ZOMBIE_LEAGUE_HARNESS_MOODS)[number]
 
 export const ZOMBIE_LEAGUE_ID = 'e2e-zombie-league'
@@ -219,6 +219,12 @@ export function zombieLeagueSummary(mood: ZombieLeagueHarnessMood): ZombieSummar
     case 'turn': return zombieSummary(true)
     case 'whisperer': return whispererSummary()
     case 'preseason': return preseasonSummary()
+    // Draw done, week 1: the once-only Whisperer reveal, with the longest name in the league.
+    case 'reveal': return {
+      ...preseasonSummary(), ...statusLists({ ...Object.fromEntries(IDS.map((id) => [id, 'Survivor'])), r11: 'Whisperer' }),
+      league: league(1, null), whispererRosterId: 'r11',
+      whispererReveal: { names: [NAMES.r11!], selectionMode: 'offer_random', key: 'u-r11:1' },
+    }
   }
 }
 

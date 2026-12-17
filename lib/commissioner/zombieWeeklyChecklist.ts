@@ -21,6 +21,8 @@ export type ZombieChecklistInput = {
   correctionFromWeek: number | null
   /** The Whisperer offer list ran out (`initial_offer` workflow in `review_required`); only the owner may nominate. */
   whispererReviewNeeded: boolean
+  /** Drops at or above the commissioner's own line (lib/zombie/ZombieValuableDropGuard.ts). For a look, never a reversal. */
+  bigDrops?: ReadonlyArray<{ team: string; player: string; average: number }>
 }
 
 export function buildZombieWeeklyChecklist(input: ZombieChecklistInput): ChecklistItem[] {
@@ -76,6 +78,19 @@ export function buildZombieWeeklyChecklist(input: ZombieChecklistInput): Checkli
       detail: {
         en: 'Nothing is paused, held or waiting on you. The weekly settlement runs on its own.',
         es: 'Nada está en pausa, retenido ni esperando por ti. La liquidación semanal se hace sola.',
+      },
+    })
+  }
+  const drops = input.bigDrops ?? []
+  if (drops.length) {
+    const list = (each: (d: (typeof drops)[number]) => string) => drops.slice(0, 3).map(each).join('; ')
+    const more = drops.length - 3
+    items.push({
+      id: 'zombie_big_drops', status: 'heads_up', href: `/zombie/${id}`,
+      title: { en: drops.length === 1 ? '1 big drop to look at' : `${drops.length} big drops to look at`, es: drops.length === 1 ? '1 baja importante por revisar' : `${drops.length} bajas importantes por revisar` },
+      detail: {
+        en: `${list((d) => `${d.team} dropped ${d.player} (${d.average} points a week)`)}${more > 0 ? `; and ${more} more` : ''}. Nothing was reversed.`,
+        es: `${list((d) => `${d.team} soltó a ${d.player} (${d.average} puntos por semana)`)}${more > 0 ? `; y ${more} más` : ''}. No se revirtió nada.`,
       },
     })
   }
