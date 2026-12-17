@@ -1,11 +1,19 @@
 /**
  * Deterministic post-draft scoring: value vs ADP, roster balance, positional depth,
- * upside profile, reach penalties, injury risk, bye week overlap, bench value.
+ * upside profile, reach penalties, bye week overlap, bench value.
  * value_score = ADP - actual_pick (positive = value, negative = reach).
+ *
+ * A grade says how a team drafted AGAINST ITS OWN LEAGUE. Two things make that true:
+ *  - a pick's value is compared with the picks made in the same round (`leagueRelativePicks`), because
+ *    an ADP list that runs deeper than the draft makes every pick in the room look like a steal;
+ *  - the letter comes from where the team stands in its league (`gradesAgainstLeague`), not from a fixed
+ *    cut-off. Measured in production 2026-12-17: 36 of 44 NBA teams held an A or A+, 49 of 54 NCAAB
+ *    teams a D, and whole leagues shared one letter.
  */
 
 import type { SlotOrderEntry, DraftPickSnapshot } from '@/lib/live-draft-engine/types'
 import { getAdpMapForLeague, getAdpForPick } from './adpResolver'
+import { median } from '@/lib/draft-intel/gradeDraftPicks'
 import { scoreToLetterGrade } from './gradeMapper'
 import type { PickScoreEntry, ManagerRankingEntry, DraftResultsPayload } from './types'
 import { normalizeToSupportedSport, type SupportedSport } from '@/lib/sport-scope'
@@ -33,7 +41,6 @@ type TeamMetricBreakdown = {
   balanceScore: number
   upsideScore: number
   reachPenaltyScore: number
-  injuryRiskScore: number
   byeWeekScore: number
   score: number
 }
@@ -42,8 +49,8 @@ const CORE_POSITIONS: Record<SupportedSport, string[]> = {
   NFL: ['QB', 'RB', 'WR', 'TE'],
   NCAAF: ['QB', 'RB', 'WR', 'TE'],
   NBA: ['PG', 'SG', 'SF', 'PF', 'C'],
-  NCAAB: ['PG', 'SG', 'SF', 'PF', 'C'],
-  MLB: ['SP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'OF'],
+  NCAAB: ['G', 'F', 'C'],
+  MLB: ['P', 'C', '1B', '2B', '3B', 'SS', 'OF'],
   NHL: ['C', 'LW', 'RW', 'D', 'G'],
   SOCCER: ['F', 'M', 'D', 'GK'],
 }
@@ -52,8 +59,8 @@ const DEPTH_TARGETS: Record<SupportedSport, Record<string, number>> = {
   NFL: { QB: 1, RB: 2, WR: 2, TE: 1 },
   NCAAF: { QB: 1, RB: 2, WR: 2, TE: 1 },
   NBA: { PG: 1, SG: 1, SF: 1, PF: 1, C: 1 },
-  NCAAB: { PG: 1, SG: 1, SF: 1, PF: 1, C: 1 },
-  MLB: { SP: 2, RP: 1, C: 1, '1B': 1, '2B': 1, '3B': 1, SS: 1, OF: 2 },
+  NCAAB: { G: 2, F: 2, C: 1 },
+  MLB: { P: 3, C: 1, '1B': 1, '2B': 1, '3B': 1, SS: 1, OF: 3 },
   NHL: { C: 1, LW: 1, RW: 1, D: 2, G: 1 },
   SOCCER: { F: 1, M: 2, D: 2, GK: 1 },
 }
@@ -62,20 +69,10 @@ const UPSIDE_POSITIONS: Record<SupportedSport, Set<string>> = {
   NFL: new Set(['RB', 'WR', 'TE']),
   NCAAF: new Set(['RB', 'WR', 'TE']),
   NBA: new Set(['SG', 'SF', 'PF']),
-  NCAAB: new Set(['SG', 'SF', 'PF']),
-  MLB: new Set(['OF', 'SP', 'SS', '3B']),
+  NCAAB: new Set(['G', 'F']),
+  MLB: new Set(['OF', 'P', 'SS', '3B']),
   NHL: new Set(['C', 'LW', 'RW']),
   SOCCER: new Set(['F', 'M']),
-}
-
-const POSITION_RISK_WEIGHTS: Record<SupportedSport, Record<string, number>> = {
-  NFL: { QB: 0.4, RB: 0.82, WR: 0.52, TE: 0.58, K: 0.2, DST: 0.2 },
-  NCAAF: { QB: 0.42, RB: 0.8, WR: 0.52, TE: 0.58, K: 0.2, DST: 0.2 },
-  NBA: { PG: 0.5, SG: 0.54, SF: 0.5, PF: 0.56, C: 0.62 },
-  NCAAB: { PG: 0.5, SG: 0.54, SF: 0.5, PF: 0.56, C: 0.62 },
-  MLB: { SP: 0.72, RP: 0.62, C: 0.58, '1B': 0.36, '2B': 0.42, '3B': 0.44, SS: 0.42, OF: 0.4 },
-  NHL: { C: 0.44, LW: 0.48, RW: 0.48, D: 0.42, G: 0.74 },
-  SOCCER: { F: 0.5, M: 0.42, D: 0.36, GK: 0.44 },
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -90,12 +87,22 @@ function normalizePositionForSport(sport: SupportedSport, rawPosition: string): 
   const upper = String(rawPosition ?? '').trim().toUpperCase()
   if (!upper) return 'OTHER'
   if (sport === 'SOCCER') {
-    if (['F', 'FW', 'ST', 'CF'].includes(upper)) return 'F'
+    if (['F', 'FW', 'FWD', 'ST', 'CF'].includes(upper)) return 'F'
     if (['M', 'MID', 'MF', 'CM', 'AM', 'DM'].includes(upper)) return 'M'
     if (['D', 'DEF', 'CB', 'LB', 'RB', 'WB'].includes(upper)) return 'D'
     if (['GK', 'GKP', 'GOALIE', 'GOALKEEPER'].includes(upper)) return 'GK'
   }
   if (sport === 'NHL' && upper === 'W') return 'LW'
+  // College rosters list guards and forwards, not the five pro spots.
+  if (sport === 'NCAAB') {
+    if (['G', 'PG', 'SG'].includes(upper)) return 'G'
+    if (['F', 'SF', 'PF'].includes(upper)) return 'F'
+  }
+  // The MLB pool names the field spot and, for most pitchers, plain "P".
+  if (sport === 'MLB') {
+    if (['P', 'SP', 'RP', 'TWP'].includes(upper)) return 'P'
+    if (['OF', 'LF', 'CF', 'RF'].includes(upper)) return 'OF'
+  }
   if ((sport === 'MLB' || sport === 'NCAAF' || sport === 'NFL') && upper === 'DEF') return 'DST'
   return upper
 }
@@ -131,6 +138,41 @@ function scorePicks(
       valueScore,
     }
   })
+}
+
+/**
+ * The same picks with each one's value measured against its own round: value minus the round's median,
+ * over the picks an ADP matched. A pick with no ADP stays at 0: it is missing data, not a reach.
+ */
+export function leagueRelativePicks(picks: PickScoreEntry[]): PickScoreEntry[] {
+  const byRound = new Map<number, number[]>()
+  for (const pick of picks) {
+    if (pick.adpSource === 'none') continue
+    byRound.set(pick.round, [...(byRound.get(pick.round) ?? []), pick.valueScore])
+  }
+  return picks.map((pick) => ({
+    ...pick,
+    valueScore: pick.adpSource === 'none' ? 0 : pick.valueScore - (median(byRound.get(pick.round) ?? []) ?? 0),
+  }))
+}
+
+/** A league whose teams all drafted alike spreads no wider than this many raw points. */
+const MIN_SPREAD = 4
+const LEAGUE_AVERAGE = 66
+const POINTS_PER_SPREAD = 12
+
+/**
+ * Raw team scores on the 0-100 letter scale, centred on the league: an average draft is a B, one
+ * standard deviation better an A-, one worse a C. `MIN_SPREAD` stops a league of near-identical drafts
+ * from being stretched into A's and D's.
+ */
+export function gradesAgainstLeague(rawScores: readonly number[]): number[] {
+  if (rawScores.length === 0) return []
+  const mean = rawScores.reduce((sum, value) => sum + value, 0) / rawScores.length
+  const spread = Math.sqrt(rawScores.reduce((sum, value) => sum + (value - mean) ** 2, 0) / rawScores.length)
+  return rawScores.map((value) =>
+    round1(clamp(LEAGUE_AVERAGE + (POINTS_PER_SPREAD * (value - mean)) / Math.max(MIN_SPREAD, spread), 0, 100)),
+  )
 }
 
 function countByCorePosition(teamPicks: PickScoreEntry[], sport: SupportedSport): Record<string, number> {
@@ -226,19 +268,6 @@ function computeReachPenaltyScore(teamPicks: PickScoreEntry[]): number {
   return round1((1 - clamp(penaltyPerPick / 10, 0, 1)) * 8)
 }
 
-function computeInjuryRiskScore(teamPicks: PickScoreEntry[], sport: SupportedSport): number {
-  if (teamPicks.length === 0) return 2
-  const weightMap = POSITION_RISK_WEIGHTS[sport]
-  const weightedPicks = teamPicks.slice(0, Math.min(10, teamPicks.length))
-  const averageRisk =
-    weightedPicks.reduce((sum, pick) => {
-      const position = normalizePositionForSport(sport, pick.position)
-      const riskWeight = weightMap[position] ?? 0.5
-      return sum + riskWeight
-    }, 0) / weightedPicks.length
-  return round1((1 - clamp(averageRisk, 0, 1)) * 4)
-}
-
 function computeByeWeekScore(teamPicks: PickScoreEntry[], sport: SupportedSport): number {
   if (sport !== 'NFL' && sport !== 'NCAAF') return 4
   const earlyPicks = teamPicks
@@ -274,7 +303,6 @@ function computeTeamMetrics(
   const balanceScore = computeRosterBalanceScore(teamPicks, sport)
   const upsideScore = computeUpsideScore(teamPicks, rounds, sport)
   const reachPenaltyScore = computeReachPenaltyScore(teamPicks)
-  const injuryRiskScore = computeInjuryRiskScore(teamPicks, sport)
   const byeWeekScore = computeByeWeekScore(teamPicks, sport)
   const score = round1(
     valuePoints +
@@ -284,7 +312,6 @@ function computeTeamMetrics(
       balanceScore +
       upsideScore +
       reachPenaltyScore +
-      injuryRiskScore +
       byeWeekScore
   )
   return {
@@ -295,19 +322,21 @@ function computeTeamMetrics(
     balanceScore,
     upsideScore,
     reachPenaltyScore,
-    injuryRiskScore,
     byeWeekScore,
     score,
   }
 }
 
 function buildDeterministicExplanation(entry: ManagerRankingEntry): string {
+  if (!entry.picks.some((pick) => pick.adpSource !== 'none')) {
+    return `Ranked #${entry.rank} with grade ${entry.grade}. No ADP matched these picks, so the grade reflects roster build only.`
+  }
   const valueTone =
     entry.totalValueScore >= 10
-      ? 'consistently drafted below ADP for positive market value'
+      ? 'got more value against ADP than the league did'
       : entry.totalValueScore <= -10
-        ? 'paid above ADP on several core picks'
-        : 'stayed close to ADP with limited volatility'
+        ? 'reached past ADP more than the league did'
+        : 'matched the league for value against ADP'
   const depthTone =
     entry.positionalDepthScore >= 8
       ? 'strong positional depth'
@@ -361,11 +390,16 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
     : null
   const stealOfDraft = bestPickOfDraft
 
-  const managerRankings: ManagerRankingEntry[] = slotOrder.map((slot) => {
+  const relativePicks = leagueRelativePicks(scoredPicks)
+  const teamMetrics = slotOrder.map((slot) => computeTeamMetrics(relativePicks, slot.rosterId, rounds, supportedSport))
+  const scores = gradesAgainstLeague(teamMetrics.map((metrics) => metrics.score))
+
+  const managerRankings: ManagerRankingEntry[] = slotOrder.map((slot, index) => {
     const rosterId = slot.rosterId
     const teamPicks = scoredPicks.filter((p) => p.rosterId === rosterId)
-    const metrics = computeTeamMetrics(scoredPicks, rosterId, rounds, supportedSport)
-    const grade = scoreToLetterGrade(metrics.score)
+    const metrics = teamMetrics[index]!
+    const score = scores[index]!
+    const grade = scoreToLetterGrade(score)
     const bestPick = teamPicks.length
       ? teamPicks.reduce((left, right) => (left.valueScore >= right.valueScore ? left : right))
       : null
@@ -378,7 +412,7 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
       displayName: slot.displayName ?? `Team ${slot.slot}`,
       slot: slot.slot,
       grade,
-      score: metrics.score,
+      score,
       totalValueScore: metrics.totalValueScore,
       positionalScore: metrics.positionalScore,
       positionalDepthScore: metrics.positionalDepthScore,
@@ -386,7 +420,6 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
       balanceScore: metrics.balanceScore,
       upsideScore: metrics.upsideScore,
       reachPenaltyScore: metrics.reachPenaltyScore,
-      injuryRiskScore: metrics.injuryRiskScore,
       byeWeekScore: metrics.byeWeekScore,
       pickCount: teamPicks.length,
       picks: teamPicks,

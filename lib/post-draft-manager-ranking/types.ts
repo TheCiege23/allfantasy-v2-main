@@ -32,7 +32,7 @@ export interface ManagerRankingEntry {
   slot: number
   grade: string
   score: number
-  /** Sum of pick value_score (ADP - actual_pick). */
+  /** Sum of pick value against ADP, each pick compared with its own round in this league. */
   totalValueScore: number
   /** Positional starter coverage across core positions. */
   positionalScore: number
@@ -46,8 +46,6 @@ export interface ManagerRankingEntry {
   upsideScore: number
   /** Reach control score (penalizes negative value picks). */
   reachPenaltyScore: number
-  /** Lower injury-risk profile yields higher score. */
-  injuryRiskScore: number
   /** Lower bye-week overlap yields higher score. */
   byeWeekScore: number
   pickCount: number

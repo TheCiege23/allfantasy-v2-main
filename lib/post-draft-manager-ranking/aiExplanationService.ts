@@ -76,7 +76,6 @@ export async function maybeEnhanceDraftResultsWithAi(
     balanceScore: entry.balanceScore,
     upsideScore: entry.upsideScore,
     reachPenaltyScore: entry.reachPenaltyScore,
-    injuryRiskScore: entry.injuryRiskScore,
     byeWeekScore: entry.byeWeekScore,
   }))
 
