@@ -102,7 +102,7 @@
 /* tilt */
 .af-field .af-lp-hero{position:relative;isolation:isolate}
 .af-crest-layer{position:absolute;inset:0;pointer-events:none}
-.af-ghost{position:absolute;display:block;inset:4% 0 4% 27%;width:51%;z-index:-1;background:url('/brand/af-shield-transparent.png') center/contain no-repeat;opacity:.115;mix-blend-mode:screen;filter:grayscale(1) sepia(1) saturate(3) hue-rotate(146deg);transition:transform 330ms cubic-bezier(.2,.68,.32,1);transform-origin:center;pointer-events:none}
+.af-ghost{position:absolute;display:block;inset:4% 0 4% 27%;width:51%;z-index:-1;background:url('/brand/af-shield-ghost.webp') center/contain no-repeat;opacity:.115;mix-blend-mode:screen;filter:grayscale(1) sepia(1) saturate(3) hue-rotate(146deg);transition:transform 330ms cubic-bezier(.2,.68,.32,1);transform-origin:center;pointer-events:none}
 .af-crest-layer button{pointer-events:auto;position:absolute;z-index:3;right:0;bottom:5px;background:transparent;color:#a9d9e8;border:0;cursor:pointer;font:600 12px Archivo,system-ui,sans-serif;min-height:44px;padding:10px}
 .af-crest-layer button[hidden]{display:none}
 .af-crest-layer button[aria-pressed=true]{color:#61e6ff}
