@@ -422,7 +422,7 @@ function PlayerHalf({
         */}
         {notYetPlayed && cell.projected != null && !cell.unavailable ? (
           <span className="af-mu-half-proj" title={copy("Projected points still to come, under this league's scoring")}>
-            {copy('proj')} {cell.projected.toFixed(1)} {providerLabel}
+            {copy('proj')} {cell.projected.toFixed(1)}{providerLabel ? ' ' + providerLabel : ''}
           </span>
         ) : null}
       </div>
