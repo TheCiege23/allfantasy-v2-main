@@ -45,14 +45,8 @@ describe('desktop CSS', () => {
     expect(inQuery('.af-core .af-mt', '')['max-width']).toBe('1180px')
   })
 
-  it('lines the headings up with the numbers — rows carry 8px of padding, the header did not', () => {
+  it('the base heading offset (a roster card adds its own: af-my-team-rows.css)', () => {
     expect(inQuery('.af-core .af-mt-projhead', '')).toMatchObject({ 'margin-right': '8px', opacity: '1' })
-  })
-
-  it('tints a row under a MOUSE only — a tint that sticks after a tap reads as a selection', () => {
-    expect(inQuery(".af-core .af-mt-row:not([data-empty='true']):hover", '@media (hover: hover) and (pointer: fine)').background)
-      .toBe('var(--chip)')
-    expect(inQuery(".af-core .af-mt-row:not([data-empty='true']):hover", '')).toEqual({})
   })
 
   it('hides the incomparable standard tile at every width, not only on a narrow page', () => {

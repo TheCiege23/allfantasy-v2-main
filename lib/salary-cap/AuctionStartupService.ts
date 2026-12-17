@@ -3,6 +3,7 @@ import type { DraftPick, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import { getOrCreateLedger, refreshContractLedgers } from './CapCalculationService'
+import { defaultAuctionYears, resolveContractYears, salaryForBid } from './contractTerms'
 
 export class AuctionContractRefused extends Error {}
 
@@ -24,7 +25,9 @@ export async function initializeStartupLedgers(leagueId: string): Promise<{ ok: 
 }
 
 /** Called only for the pick just inserted after claiming the current session version. */
-export async function signStartupAuctionPick(tx: Prisma.TransactionClient, leagueId: string, pick: DraftPick) {
+export async function signStartupAuctionPick(
+  tx: Prisma.TransactionClient, leagueId: string, pick: DraftPick, contractYears?: number,
+): Promise<{ salary: number; years: number }> {
   const config = await getSalaryCapConfig(leagueId, tx)
   if (!config?.configId || config.startupDraftType !== 'auction') {
     throw new AuctionContractRefused('Review the Salary Cap auction rules before closing this sale.')
@@ -34,11 +37,11 @@ export async function signStartupAuctionPick(tx: Prisma.TransactionClient, leagu
   if (amount == null || !Number.isSafeInteger(amount) || amount < Math.max(1, config.minimumSalary)) {
     throw new AuctionContractRefused('The winning bid is below the minimum salary.')
   }
-  // The engine's configured default term, bounded by the league rules for new contracts.
-  const years = Math.max(config.contractMinYears, Math.min(config.rookieContractYears, config.contractMaxYears))
-  if (years < 1 || years > config.contractMaxYears || years > 10 || config.auctionHoldback < 0) {
+  const years = resolveContractYears(config, contractYears, defaultAuctionYears(config))
+  if (years == null || years < 1 || years > config.contractMaxYears || years > 10 || config.auctionHoldback < 0) {
     throw new AuctionContractRefused('Review contract terms and auction holdback before closing this sale.')
   }
+  const salary = salaryForBid(config, amount, years)
   const capYear = config.season ?? new Date().getFullYear()
   const roster = await tx.roster.findFirst({ where: { id: rosterId, leagueId }, select: { playerData: true } })
   if (!roster) throw new AuctionContractRefused('The winning roster does not belong to this league.')
@@ -53,7 +56,7 @@ export async function signStartupAuctionPick(tx: Prisma.TransactionClient, leagu
   const link = { draftPickId: pick.id, draftSessionId: pick.sessionId, draftPickOverall: pick.overall }
   const contract = await tx.playerContract.create({ data: {
     leagueId, configId: config.configId, rosterId, playerId, playerName: pick.playerName, position: pick.position,
-    salary: amount, yearsTotal: years, yearSigned: capYear, source: 'startup_auction', metadata: link,
+    salary, yearsTotal: years, yearSigned: capYear, source: 'startup_auction', metadata: link,
   } })
   for (let offset = 0; offset < years; offset++) {
     const ledger = await getOrCreateLedger(config, rosterId, capYear + offset, tx)
@@ -62,7 +65,7 @@ export async function signStartupAuctionPick(tx: Prisma.TransactionClient, leagu
       throw new AuctionContractRefused(`The sale must leave ${config.auctionHoldback} in auction holdback.`)
     }
   }
-  const receipt = { contractId: contract.id, capYear, years, configId: config.configId }
+  const receipt = { contractId: contract.id, capYear, years, configId: config.configId, salary }
   await tx.draftPick.update({ where: { id: pick.id }, data: {
     pickMetadata: { ...object(pick.pickMetadata), salaryCap: receipt } as Prisma.InputJsonObject,
   } })
@@ -74,8 +77,9 @@ export async function signStartupAuctionPick(tx: Prisma.TransactionClient, leagu
   } as Prisma.InputJsonObject } })
   await tx.salaryCapEventLog.create({ data: {
     leagueId, configId: config.configId, eventType: 'contract_signed',
-    metadata: { ...receipt, ...link, rosterId, playerId, salary: amount, source: 'startup_auction' },
+    metadata: { ...receipt, ...link, rosterId, playerId, bid: amount, source: 'startup_auction' },
   } })
+  return { salary, years }
 }
 
 /** Release only unchanged contracts belonging to these exact sales. Never infer ownership from a name. */
@@ -91,14 +95,17 @@ export async function reverseStartupAuctionPicks(
   const matches: Prisma.PlayerContractWhereInput[] = []
   const events: Prisma.SalaryCapEventLogCreateManyInput[] = []
   for (const pick of linked) {
-    const { contractId, years, configId, capYear: signed } = object(object(pick.pickMetadata).salaryCap)
+    const receipt = object(object(pick.pickMetadata).salaryCap)
+    const { contractId, years, configId, capYear: signed } = receipt
+    // Sales closed before bid discounts existed signed for the full bid and recorded no salary.
+    const salary = receipt.salary ?? pick.amount
     if (typeof contractId !== 'string' || configId !== config.configId || signed !== capYear ||
-      typeof years !== 'number' || !Number.isSafeInteger(years) || years < 1 || years > 10 || !pick.playerId || !pick.amount) {
+      typeof years !== 'number' || !Number.isSafeInteger(years) || years < 1 || years > 10 || !pick.playerId || typeof salary !== 'number' || !Number.isSafeInteger(salary)) {
       throw new AuctionContractRefused('Review the auction contract receipt before undoing this sale.')
     }
     matches.push({
       id: contractId, leagueId, configId, rosterId: pick.rosterId, playerId: pick.playerId,
-      salary: pick.amount, yearsTotal: years, yearSigned: capYear, contractYear: 1, source: 'startup_auction',
+      salary, yearsTotal: years, yearSigned: capYear, contractYear: 1, source: 'startup_auction',
       status: 'active', franchiseTagAt: null, optionExercisedAt: null, cutAt: null,
       AND: [{ metadata: { path: ['draftPickId'], equals: pick.id } },
         { metadata: { path: ['draftSessionId'], equals: pick.sessionId } }],
@@ -109,7 +116,7 @@ export async function reverseStartupAuctionPicks(
     teams.set(pick.rosterId, team)
     events.push({ leagueId, configId, eventType: 'auction_sale_reversed',
       metadata: { contractId, reason, draftPickId: pick.id, draftSessionId: pick.sessionId,
-        rosterId: pick.rosterId, playerId: pick.playerId, salary: pick.amount, capYear, years },
+        rosterId: pick.rosterId, playerId: pick.playerId, salary, capYear, years },
     })
   }
   // Reset may reverse hundreds of sales. Match every signed term and abort the whole reset on drift.

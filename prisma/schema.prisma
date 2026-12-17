@@ -9235,9 +9235,29 @@ model SalaryCapLeagueConfig {
   compPickFormula         Json?
   offseasonPhase          String?               @db.VarChar(32)
   offseasonPhaseEndsAt    DateTime?
+  /// Salary saved per contract year after the first on a winning bid (8 = 8/16/24/32%). 0 = off.
+  bidDiscountPercentPerYear Float               @default(0)
+  /// Share of salary a practice-squad (taxi) player counts this season. 100 = full salary.
+  practiceSquadCapPercent   Int                 @default(100)
+  /// Share of this season's salary left on the cap after a cut, for active and practice-squad players.
+  deadMoneyCurrentPercent   Int                 @default(100)
+  practiceSquadDeadPercent  Int                 @default(25)
+  /// Keep `auctionHoldback` unspendable until every draft this season is finished.
+  holdbackUntilDraftsFinish Boolean             @default(false)
+  /// Last moment a team may extend a contract. Null = open until the league renews.
+  extensionWindowEndsAt     DateTime?
+  /// Restricted free agency: tender ending contracts, then match or lose the player for a rookie pick.
+  restrictedFreeAgencyEnabled Boolean           @default(false)
+  /// Raise over this season's salary that a tender pays next season.
+  tenderRaisePercent        Float               @default(10)
+  /// Rookie draft round the offering team gives up when an offer is not matched. 0 = no pick.
+  tenderCompensationRound   Int                 @default(1)
+  /// Days the owner has to match an offer.
+  tenderMatchDays           Int                 @default(3)
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
   contracts               PlayerContract[]
+  tenders                 SalaryCapTender[]
   eventLog                SalaryCapEventLog[]
   league                  League                @relation(fields: [leagueId], references: [id], onDelete: Cascade)
   ledgers                 SalaryCapTeamLedger[]
@@ -9295,6 +9315,43 @@ model PlayerContract {
   @@index([configId, yearSigned])
   @@index([rosterId, status])
   @@map("player_contracts")
+}
+
+/// One restricted free agent tender and its current offer (lib/salary-cap/TenderService.ts).
+/// status: open | offered | matched | moved | withdrawn | signed | closed
+model SalaryCapTender {
+  id                String                @id @default(uuid())
+  leagueId          String                @db.VarChar(64)
+  configId          String
+  /// The season the tender pays for.
+  capYear           Int
+  /// The team that placed the tender. The current owner is the tender contract's roster.
+  rosterId          String                @db.VarChar(64)
+  playerId          String                @db.VarChar(64)
+  playerName        String?               @db.VarChar(128)
+  position          String?               @db.VarChar(16)
+  /// This season's ending contract, and next season's contract the tender wrote.
+  contractId        String                @db.VarChar(64)
+  tenderContractId  String                @unique @db.VarChar(64)
+  salary            Int
+  compensationRound Int                   @default(0)
+  status            String                @default("open") @db.VarChar(16)
+  offerRosterId     String?               @db.VarChar(64)
+  offerSalary       Int?
+  offerYears        Int?
+  /// `fdp:<season>:<round>:<original roster>` the offering team put up.
+  offerPickRef      String?               @db.VarChar(128)
+  offeredAt         DateTime?
+  matchDeadline     DateTime?
+  resolvedAt        DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  config            SalaryCapLeagueConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+
+  @@index([leagueId, capYear])
+  @@index([configId, status])
+  @@index([status, matchDeadline])
+  @@map("salary_cap_tenders")
 }
 
 /// Append-only event log for salary cap (contract signed, cut, extension, tag, rollover, etc.).

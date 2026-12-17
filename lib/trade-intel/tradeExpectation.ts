@@ -568,7 +568,7 @@ export function buildTradeExpectation(params: BuildParams): TradeExpectation {
               zombie: 'Zombie requires both teams’ infection state at execution, the current matchup, trade window, items, weekly money, and infection-adjusted outcome simulation.',
               tournament: 'The supplied tournament prohibits trades. A trade-enabled variant would still require the current advancement stage, next roster reset, remaining matchups, byes, and FAAB reset.',
               king_of_the_hill: 'King of the Hill requires the current King, playoff cutoff, weekly matchup distributions, three-player loss exposure, and the league’s waiver market before a letter can be calculated.',
-              pirate: 'Pirate requires proof the trade occurred outside the Thursday–Monday lock, both protection lists, the best unprotected player on each roster, and win/steal simulations before a letter can be calculated.',
+              pirate: 'Pirate requires proof the trade occurred outside the weekly game lock, both protection lists, the best unprotected player on each roster, and win/steal simulations before a letter can be calculated.',
             } as Partial<Record<SupportedTradeFormat, string>>)[policy.format] ??
             `This ${policy.format.replaceAll('_', ' ')} grade requires format-specific evidence that is not attached.`
           : null,

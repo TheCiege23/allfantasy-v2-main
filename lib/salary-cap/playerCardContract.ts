@@ -7,7 +7,8 @@ export type PlayerCardContract = {
   expiresAfter: number
   rookie: boolean
   franchiseTagged: boolean
-  scheduledTag: { season: number; salary: number } | null
+  /** Next season's tag, or the rookie option when `option` is set. */
+  scheduledTag: { season: number; salary: number; option?: true } | null
 }
 
 /** League membership and player identity are already resolved by the card loader. */
@@ -34,11 +35,12 @@ export async function loadPlayerCardContract(args: {
   const [contract] = current
   const expiresAfter = contract.yearSigned + contract.yearsTotal - 1
   const metadata = contract.metadata as { rookieDraft?: boolean; draftPickOverall?: number } | null
-  const scheduled = rows.filter(row => row.status === 'tagged' && row.rosterId === contract.rosterId && row.yearSigned === expiresAfter + 1)
+  const scheduled = rows.filter(row => (row.status === 'tagged' || row.status === 'option_exercised') && row.rosterId === contract.rosterId && row.yearSigned === expiresAfter + 1)
   return {
     salary: contract.salary, season: args.season, yearsRemaining: expiresAfter - args.season + 1, expiresAfter,
     rookie: contract.source === 'rookie_draft' && (metadata?.rookieDraft ?? metadata?.draftPickOverall == null),
     franchiseTagged: contract.status === 'tagged',
-    scheduledTag: scheduled.length === 1 ? { season: scheduled[0].yearSigned, salary: scheduled[0].salary } : null,
+    scheduledTag: scheduled.length === 1 ? { season: scheduled[0].yearSigned, salary: scheduled[0].salary,
+      ...(scheduled[0].status === 'option_exercised' ? { option: true as const } : {}) } : null,
   }
 }

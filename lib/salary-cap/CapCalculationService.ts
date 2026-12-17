@@ -6,6 +6,9 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { SalaryCapConfig } from './types'
 import type { CapLegalityResult, TeamLedgerRow } from './types'
+import { getRosterPlayerIds, rosterContainsPlayer } from '@/lib/waiver-wire/roster-utils'
+import { DEFAULT_PRACTICE_SQUAD_CAP_PERCENT } from './contractTerms'
+import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 
 /** Get effective cap for a given year (startup cap + growth + rollover used). */
 export function getEffectiveCap(config: SalaryCapConfig, capYear: number, rolloverUsed: number): number {
@@ -25,13 +28,51 @@ export function rolloverCarry(config: Pick<SalaryCapConfig, 'rolloverEnabled' | 
   return config.rolloverEnabled ? Math.min(config.rolloverMax, Math.max(0, unusedCap)) : 0
 }
 
+type ChargeConfig = Pick<SalaryCapConfig, 'configId' | 'season' | 'practiceSquadCapPercent'>
+
+/** A team's practice squad when the league discounts it. It applies to the league's current season only: nobody
+ * knows who will be on the practice squad in a later season, so later seasons count full salary. */
+export type PracticeSquad = { capYear: number; percent: number; has: (playerId: string) => boolean }
+
+/** Practice squads by roster, or an empty map (and no query) when they count in full. */
+export async function loadPracticeSquads(
+  config: ChargeConfig,
+  rosterIds: string[],
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<Map<string, PracticeSquad>> {
+  const percent = config.practiceSquadCapPercent ?? DEFAULT_PRACTICE_SQUAD_CAP_PERCENT
+  if (percent >= 100 || !rosterIds.length) return new Map()
+  const rosters = await db.roster.findMany({ where: { id: { in: rosterIds } }, select: { id: true, playerData: true } })
+  return new Map(rosters.map(r => [r.id, practiceSquadOf(config, r.playerData)!]))
+}
+
+/** The same squad from roster data already in hand, such as a lineup about to be saved. */
+export function practiceSquadOf(config: ChargeConfig, playerData: unknown): PracticeSquad | undefined {
+  const percent = config.practiceSquadCapPercent ?? DEFAULT_PRACTICE_SQUAD_CAP_PERCENT
+  if (percent >= 100) return undefined
+  const taxi = (playerData as { lineup_sections?: { taxi?: unknown } } | null)?.lineup_sections?.taxi
+  return { capYear: config.season ?? new Date().getFullYear(), percent, has: id => rosterContainsPlayer(taxi, id) }
+}
+
+function taxiIds(playerData: unknown): string {
+  return getRosterPlayerIds((playerData as { lineup_sections?: { taxi?: unknown } } | null)?.lineup_sections?.taxi).sort().join()
+}
+
+/** What one live contract costs in a season. */
+export function contractCharge(contract: { playerId?: string; salary: number }, capYear: number, squad?: PracticeSquad): number {
+  return squad && squad.capYear === capYear && contract.playerId && squad.has(contract.playerId)
+    ? Math.ceil((contract.salary * squad.percent) / 100 - 1e-9)
+    : contract.salary
+}
+
 /** Compute total cap hit for a roster in a cap year from active contracts + dead money. */
 export async function getTotalCapHitForRoster(
-  configId: string,
+  config: ChargeConfig,
   rosterId: string,
   capYear: number,
   db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<{ totalCapHit: number; deadMoneyHit: number }> {
+  const { configId } = config
   const contracts = await db.playerContract.findMany({
     where: {
       configId,
@@ -39,26 +80,28 @@ export async function getTotalCapHitForRoster(
       status: { in: ['active', 'tagged', 'option_exercised'] },
       yearSigned: { lte: capYear },
     },
-    select: { salary: true, yearsTotal: true, yearSigned: true },
+    select: { playerId: true, salary: true, yearsTotal: true, yearSigned: true },
   })
   const deadRows = await db.playerContract.findMany({
     where: { configId, rosterId, status: 'cut' },
     select: { deadMoneyRemaining: true },
   })
-  const { totalCapHit, deadMoneyHit } = contractCharges(contracts, deadRows, capYear)
+  const squad = (await loadPracticeSquads(config, [rosterId], db)).get(rosterId)
+  const { totalCapHit, deadMoneyHit } = contractCharges(contracts, deadRows, capYear, squad)
   return { totalCapHit, deadMoneyHit }
 }
 
 export function contractCharges(
-  contracts: readonly { yearSigned: number; yearsTotal: number; salary: number }[],
+  contracts: readonly { playerId?: string; yearSigned: number; yearsTotal: number; salary: number }[],
   deadRows: readonly { deadMoneyRemaining: unknown }[],
   capYear: number,
+  squad?: PracticeSquad,
 ) {
   let totalCapHit = 0
   let contractCount = 0
   for (const c of contracts) {
     if (c.yearSigned <= capYear && capYear < c.yearSigned + c.yearsTotal) {
-      totalCapHit += c.salary
+      totalCapHit += contractCharge(c, capYear, squad)
       contractCount++
     }
   }
@@ -77,7 +120,7 @@ export async function getOrCreateLedger(
   capYear: number,
   db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<TeamLedgerRow> {
-  const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config.configId, rosterId, capYear, db)
+  const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config, rosterId, capYear, db)
   const existing = await db.salaryCapTeamLedger.findUnique({
     where: {
       configId_rosterId_capYear: { configId: config.configId, rosterId, capYear },
@@ -131,6 +174,30 @@ export async function refreshContractLedgers(
       throw new Error(`Insufficient salary cap space for this acquisition in ${row.capYear}.`)
     }
   }
+}
+
+/** Reprice a lineup save that moves players on or off a discounted practice squad. Promoting a player costs the rest
+ * of their salary, so it must fit; sending one down is always allowed. Returns the refusal, or null when it stands. */
+export async function settlePracticeSquadMove(
+  tx: Prisma.TransactionClient, leagueId: string, rosterId: string, beforeData: unknown, afterData: unknown, enforceCap: boolean,
+): Promise<string | null> {
+  if (taxiIds(beforeData) === taxiIds(afterData)) return null
+  const config = await getSalaryCapConfig(leagueId, tx)
+  if (!config?.configId) return null
+  const before = practiceSquadOf(config, beforeData)
+  const after = practiceSquadOf(config, afterData)
+  if (!before || !after) return null
+  const contracts = await tx.playerContract.findMany({
+    where: { configId: config.configId, rosterId, status: { in: ['active', 'tagged', 'option_exercised'] }, yearSigned: { lte: after.capYear } },
+    select: { playerId: true, salary: true, yearSigned: true, yearsTotal: true },
+  })
+  const hit = (squad: PracticeSquad) => contractCharges(contracts, [], after.capYear, squad).totalCapHit
+  const added = hit(after) - hit(before)
+  if (added === 0) return null
+  // The roster row already holds the new lineup, so this reads the new charges.
+  const ledger = await getOrCreateLedger(config, rosterId, after.capYear, tx)
+  return enforceCap && added > 0 && ledger.capSpace < 0
+    ? `Moving that player up adds $${added} to your cap, and you are $${-ledger.capSpace} short.` : null
 }
 
 /** Check cap legality for a roster in a cap year. */

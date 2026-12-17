@@ -58,7 +58,7 @@
  * existing mode-aware token; the tint is 9% of it over --surface2, the construction PR #3101 uses on the
  * /league screens, so a chip reads the same on both surfaces.
  * ⚠ An EMPTY or BYE row keeps af-my-team.css's red slot: a hole outranks a position. */
-.af-core.af-shell[data-format=redraft] .af-mt-row:not([data-empty='true']):not([data-bye='true']) .af-mt-slot[data-rd-pos]{color:var(--rd-pos,var(--text2));border-color:color-mix(in srgb,var(--rd-pos,var(--text2)) 42%,transparent);background:color-mix(in srgb,var(--rd-pos,var(--text2)) 9%,var(--surface2));border-radius:7px}
+.af-core.af-shell[data-format=redraft] .af-mt-row:not([data-empty='true']):not([data-bye='true']) .af-mt-slot[data-rd-pos]{color:color-mix(in srgb,var(--rd-pos,var(--text2)) 88%,var(--text));border-color:color-mix(in srgb,var(--rd-pos,var(--text2)) 42%,transparent);background:color-mix(in srgb,var(--rd-pos,var(--text2)) 9%,var(--surface2))}
 .af-core.af-shell[data-format=redraft] .af-mt-slot[data-rd-pos='red']{--rd-pos:var(--bad)}
 .af-core.af-shell[data-format=redraft] .af-mt-slot[data-rd-pos='green']{--rd-pos:var(--good)}
 .af-core.af-shell[data-format=redraft] .af-mt-slot[data-rd-pos='blue']{--rd-pos:var(--tier-blue-fg)}
@@ -126,11 +126,9 @@
  * empty row's wash take the card's corners without a radius of their own. */
 .af-core.af-shell[data-format=redraft] .af-mt-section{padding:0;border-radius:var(--af-radius-card, 16px)}
 .af-core.af-shell[data-format=redraft] .af-mt-section-head{margin:0;padding:12px 20px 10px;border-bottom:1px solid var(--line)}
+/* The player cards (af-my-team-rows.css) sit inside the frame, level with its heading. */
+.af-core.af-shell[data-format=redraft] .af-mt-list{padding:12px 20px}
 .af-core.af-shell[data-format=redraft] .af-mt-section > :not(.af-mt-section-head):not(.af-mt-list):not(.af-mt-total){margin-left:20px;margin-right:20px}
-.af-core.af-shell[data-format=redraft] .af-mt-row{min-height:58px;padding:6px 20px;border-bottom-color:var(--line)}
-.af-core.af-shell[data-format=redraft] .af-mt-row[data-empty='true']{border-radius:0}
-.af-core.af-shell[data-format=redraft] .af-mt-row:hover{background-color:color-mix(in srgb,var(--text) 3%,transparent)}
-.af-core.af-shell[data-format=redraft] .af-mt-row[data-empty='true']:hover{background-color:var(--bad-soft)}
 /* Who he plays and when, read as the design's opponent column: the matchup in full weight, the kickoff in
  * the mono tier. */
 .af-core.af-shell[data-format=redraft] .af-mt-player-meta .af-mt-opp{color:var(--text);font-weight:700}
@@ -225,8 +223,8 @@ html[data-mode='light'] .af-core.af-shell[data-format=redraft] .af-wbp-calendar{
 /* ── Phone (one top-level block) ──────────────────────────────────────────────────────────────────── */
 @media (max-width:720px){
   .af-core.af-shell[data-format=redraft] .af-mt-section-head{padding:10px 12px 8px}
+  .af-core.af-shell[data-format=redraft] .af-mt-list{padding:10px 12px}
   .af-core.af-shell[data-format=redraft] .af-mt-section > :not(.af-mt-section-head):not(.af-mt-list):not(.af-mt-total){margin-left:12px;margin-right:12px}
-  .af-core.af-shell[data-format=redraft] .af-mt-row{padding:6px 12px}
   .af-core.af-shell[data-format=redraft] .af-mt-total{padding:12px}
   .af-core.af-shell[data-format=redraft] .af-mt-check{padding:16px 14px}
   .af-core.af-shell[data-format=redraft] .af-mt-check-fix{align-self:stretch}

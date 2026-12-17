@@ -330,7 +330,7 @@ function ContractSection({ contract, copy }: { contract: PlayerCardContract; cop
       </dl>
       <p className="af-pc-contract-note">
         {contract.scheduledTag
-          ? copy.contractScheduledTag(contract.scheduledTag.season, formatCapMoney(contract.scheduledTag.salary))
+          ? (contract.scheduledTag.option ? copy.contractScheduledOption : copy.contractScheduledTag)(contract.scheduledTag.season, formatCapMoney(contract.scheduledTag.salary))
           : copy.contractIncludesCurrentSeason}
       </p>
     </section>

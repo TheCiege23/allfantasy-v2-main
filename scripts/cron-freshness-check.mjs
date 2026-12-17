@@ -154,7 +154,11 @@ export const PROBES = {
    * The route still emits a `cron-import-schedules-odds` heartbeat for per-mode
    * evidence when the table probe reports stale and the question is which half broke.
    */
-  '/api/cron/import-schedules?odds=1': { table: 'game_odds', column: 'fetched_at' },
+  /*
+   * 14 hours, because midweek every stored line is more than a day from kickoff and is refreshed every 12
+   * (lib/odds/oddsRefreshPolicy.ts). Inside the last day the table moves far more often than that.
+   */
+  '/api/cron/import-schedules?odds=1': { table: 'game_odds', column: 'fetched_at', minAllowanceMs: 14 * 60 * 60_000 },
   /*
    * The four CFBD intel feeds, split onto their own tick 2026-08-28.
    *

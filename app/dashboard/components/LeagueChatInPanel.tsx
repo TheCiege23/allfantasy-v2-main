@@ -11,6 +11,8 @@ import { CHIMMY_DISPLAY_NAME, chimmyMomentLabelOf, isChimmyAuthored } from '@/li
 import { MessageModerationMenu } from '@/components/moderation/MessageModerationMenu'
 import { RecapShareButton } from '@/components/core-app/comms/RecapShareButton'
 import { RecapAwardCards } from '@/components/core-app/comms/RecapAwardCards'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { leaguePostText } from '@/lib/league-chat/leaguePostText'
 import { isWeeklyRecap } from '@/lib/league-chat/recapShare'
 import { parseRecapAwards, recapTextWithoutAwards, recapWeekOf } from '@/lib/league-chat/recapAwards'
 import { survivorIdolArt } from '@/lib/survivor/survivorIdolTypes'
@@ -210,6 +212,7 @@ export function LeagueChatInPanel({
   zombieChimmyPrefill = null,
   commissionerLeagues = [],
 }: LeagueChatInPanelProps) {
+  const { language } = useOptionalLanguage()
   const [messages, setMessages] = useState<LeagueChatMessage[]>([])
   const [blockedAuthors, setBlockedAuthors] = useState<ReadonlySet<string>>(() => new Set())
   const [queryPrefill, setQueryPrefill] = useState<string | null>(null)
@@ -515,7 +518,9 @@ export function LeagueChatInPanel({
     ? messages.filter((message) => readBbChannelFromMessage(message.metadata) === selectedBbChannel)
     : messages
   /* Blocked from this panel, hidden at once — /api/league/chat already drops them from the next read. */
-  const visibleMessages = channelMessages.filter((m) => !m.authorId || !blockedAuthors.has(m.authorId))
+  const visibleMessages = channelMessages
+    .filter((m) => !m.authorId || !blockedAuthors.has(m.authorId))
+    .map((m) => ({ ...m, text: leaguePostText(m.text, m.metadata, language) }))
   const selectedChannelMeta = bbChannels.find((channel) => channel.key === selectedBbChannel) ?? null
 
   return (

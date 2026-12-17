@@ -13,6 +13,7 @@ import { useTypingSignal } from './useTypingSignal'
 import RichMessage, { hasRichContent } from './RichMessage'
 import { RecapShareButton } from './RecapShareButton'
 import { RecapAwardCards } from './RecapAwardCards'
+import { leaguePostText } from '@/lib/league-chat/leaguePostText'
 import { isWeeklyRecap } from '@/lib/league-chat/recapShare'
 import { parseRecapAwards, recapTextWithoutAwards, recapWeekOf } from '@/lib/league-chat/recapAwards'
 import { PresenceStrip, type PresentViewer } from './PresenceStrip'
@@ -916,7 +917,12 @@ export function LeagueConversation({
 
       {!tribe ? (
         <PinnedBoard
-          pins={pins}
+          pins={pins.map((pin) => {
+            // A pin keeps 120 characters of the stored words, so an app post is shown again from the message itself.
+            const post = messages.find((m) => m.id === pin.messageId)
+            const text = post ? leaguePostText(post.message, post.metadata, language) : ''
+            return !post || text === post.message ? pin : { ...pin, snippet: text.length > 120 ? `${text.slice(0, 120).trim()}…` : text }
+          })}
           busy={pinBusy}
           onUnpin={canPin ? (pinId) => void unpinMessage(pinId) : undefined}
           onJump={(messageId) => setFocusRequest({ id: messageId, nonce: Date.now() })}
@@ -1086,7 +1092,7 @@ export function LeagueConversation({
       {replyTo ? (
         <div className="af-cm-replybar">
           <span className="af-cm-replybar-label">Replying to {replyTo.author}</span>
-          <span className="af-cm-replybar-text">{censorProfanity(replyTo.message)}</span>
+          <span className="af-cm-replybar-text">{censorProfanity(leaguePostText(replyTo.message, replyTo.metadata, language))}</span>
           <button type="button" className="af-cm-replybar-x" onClick={() => setReplyTo(null)} aria-label="Cancel reply">
             ×
           </button>

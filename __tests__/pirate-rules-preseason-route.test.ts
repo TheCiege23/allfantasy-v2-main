@@ -34,7 +34,8 @@ describe('Pirate rules before the season exists', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ rules: { exchangeRequiresConsent: false, protectionLimit: 4, selectionHours: 12,
       claimHours: 24, overflowGraceHours: 18, playoffClaims: true, tradePolicy: 'protected_only',
-      claimTiming: 'after_matchup', recoveryProtection: false, stolenPlayersCanBeKept: true, forfeitIllegalLineup: true, weeklyCommissionerSummary: false } })
+      claimTiming: 'after_matchup', recoveryProtection: false, stolenPlayersCanBeKept: true, forfeitIllegalLineup: true, weeklyCommissionerSummary: false,
+      keepLastWeekLocks: false, autoReverseCorrections: false, maxStealsPerSeason: 0, stealCooldownWeeks: 0, standingsLocks: false } })
     expect(h.seedClaims).not.toHaveBeenCalled()
     expect(h.dashboard).not.toHaveBeenCalled()
   })

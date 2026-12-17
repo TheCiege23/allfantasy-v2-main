@@ -5,6 +5,7 @@ import PlayerName from '@/components/core-app/player-card/PlayerName'
 import { formatTagWindowEnd } from '@/lib/salary-cap/tagWindow'
 import { useState } from 'react'
 import { FileText, ArrowLeft } from 'lucide-react'
+import { RestrictedFreeAgents } from './RestrictedFreeAgents'
 import type { SalaryCapSummary } from './types'
 
 export function ContractsPage({
@@ -33,6 +34,7 @@ export function ContractsPage({
     .sort((a, b) => b.salary - a.salary)
   const tagCandidates = editable ? contracts.filter(c => c.canPreviewTag) : []
   const extensions = editable ? contracts.filter(c => c.extension) : []
+  const options = editable ? contracts.filter(c => c.rookieOptionSalary != null) : []
   const cfg = summary.config
   const year = summary.league?.capYear ?? summary.ledger?.capYear
   const end = cfg.offseasonPhaseEndsAt
@@ -43,6 +45,10 @@ export function ContractsPage({
     return <PlayerName sport={sport} name={name} leagueId={leagueId} position={contract.position}
       {...(sport === 'NFL' ? { sleeperId: contract.playerId.replace(/^sleeper:/, '') } : { externalId: contract.playerId })} />
   }
+
+  // An offer waiting on this manager has a deadline, so it goes above the list. Decided once: moving it after they answer would drop the confirmation.
+  const [answerFirst] = useState(() => !!summary.myRosterId && !!summary.tenders?.some(t => t.status === 'offered' && t.ownerRosterId === summary.myRosterId))
+  const freeAgents = <RestrictedFreeAgents summary={summary} leagueId={leagueId} onUpdated={onUpdated} />
 
   return (
     <div className="space-y-6">
@@ -55,6 +61,7 @@ export function ContractsPage({
           <ArrowLeft className="h-4 w-4" /> Back
         </button>
       ) : null}
+      {answerFirst && freeAgents}
 
       <section className="rounded-2xl border border-[var(--line)] bg-white/[0.03] p-4 sm:p-6">
         <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
@@ -103,6 +110,7 @@ export function ContractsPage({
                     <span>{c.position ?? '—'}</span>
                     <span>· {yrs} {yrs === 1 ? 'yr' : 'yrs'} left</span>
                     {year && <span>· Ends {year + c.yearsRemaining}</span>}
+                    {c.practiceSquad ? <span>· Practice squad</span> : null}
                     {c.status !== 'active' ? (
                       <span className={`rounded px-1.5 py-0.5 ${c.status === 'tagged' ? 'bg-[var(--warn-soft)] text-[var(--warn)]' : 'bg-[var(--chip)] text-[var(--text2)]'}`}>{contractStatusLabel(c.status)}</span>
                     ) : null}
@@ -128,6 +136,7 @@ export function ContractsPage({
                   <tr key={c.id} className="border-b border-[var(--line)]">
                     <td className="py-2 pr-2 font-medium text-[var(--text)]">
                       {playerName(c)}
+                      {c.practiceSquad && <div className="text-xs text-[var(--muted)]">Practice squad</div>}
                       {!team && <div className="text-xs text-[var(--muted)]">{c.teamName}</div>}
                     </td>
                     <td className="py-2 pr-2 text-[var(--text2)]">{c.position ?? '—'}</td>
@@ -160,13 +169,20 @@ export function ContractsPage({
         )}
 
         <div className="cap-dates">
-          <p><strong>Extensions</strong> {cfg.extensionsEnabled ? 'Final season, before renewal' : 'Off'}</p>
+          <p><strong>Extensions</strong> {!cfg.extensionsEnabled ? 'Off' : cfg.extensionWindowEndsAt
+            ? <>{Date.parse(cfg.extensionWindowEndsAt) <= Date.now() ? 'Closed' : 'Final season, until'} {formatTagWindowEnd(cfg.extensionWindowEndsAt)}</>
+            : 'Final season, before renewal'}</p>
+          {cfg.rookieOptionEnabled && <p><strong>Rookie options</strong> Final rookie season, before renewal</p>}
           <p><strong>Franchise tag</strong> {!cfg.franchiseTagEnabled ? 'Off' :
             <>{cfg.tagWindowOpen ? 'Open' : 'Closed'}{end && <> · {Date.parse(end) <= Date.now() ? 'Ended' : 'Deadline'} {formatTagWindowEnd(end)}</>}</>}</p>
+          {cfg.restrictedFreeAgencyEnabled && <p><strong>Restricted free agency</strong> {cfg.tenderWindowOpen ? 'Open' : 'Opens after the season'}
+            {cfg.tenderWindowOpen && end && <> · Tenders and offers until {formatTagWindowEnd(end)}</>}</p>}
         </div>
       </section>
+      {!answerFirst && freeAgents}
       {extensions.length > 0 && <ExtensionForm leagueId={leagueId} contracts={extensions} onUpdated={onUpdated}
         minimum={Math.max(1, cfg.contractMinYears - 1)} year={year} />}
+      {options.length > 0 && <RookieOptionForm leagueId={leagueId} contracts={options} onUpdated={onUpdated} year={year} />}
       {tagCandidates.length > 0 && <FranchiseTagForm leagueId={leagueId} contracts={tagCandidates} onUpdated={onUpdated} />}
     </div>
   )
@@ -226,6 +242,52 @@ function ExtensionForm({ leagueId, contracts, minimum, year, onUpdated }: {
         <button className="cap-action" type="button" disabled={busy} onClick={() => void extend()}>Confirm extension</button>
       </div>
       <p>{formatCapMoney(salary)} per season starting now{year && <> through {year + years}</>}. This uses your team’s one extension this season.</p>
+      {message && <p role="status">{message}</p>}
+    </section>
+  )
+}
+
+function RookieOptionForm({ leagueId, contracts, year, onUpdated }: {
+  leagueId: string
+  contracts: SalaryCapSummary['contracts']
+  year?: number
+  onUpdated?: () => void
+}) {
+  const [selection, setSelection] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const player = contracts.find(c => c.id === selection) ?? contracts[0]
+
+  async function exercise() {
+    setBusy(true)
+    setMessage('')
+    try {
+      const response = await fetch('/api/leagues/' + encodeURIComponent(leagueId) + '/salary-cap/rookie-option', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contractId: player.id }),
+      })
+      const result = await response.json()
+      if (response.ok && result.ok) {
+        setMessage('Option picked up.')
+        onUpdated?.()
+      } else setMessage(result.error ?? 'This option is unavailable.')
+    } catch {
+      setMessage('Could not verify the option. Refresh before trying again.')
+    }
+    setBusy(false)
+  }
+
+  return (
+    <section className="space-y-3 rounded-xl border border-[var(--line)] p-4" aria-labelledby="cap-option">
+      <h3 id="cap-option">Pick up a rookie option</h3>
+      <div className="cap-filters">
+        <label>Rookie
+          <select disabled={busy} value={player.id} onChange={e => { setSelection(e.target.value); setMessage('') }}>
+            {contracts.map(c => <option key={c.id} value={c.id}>{c.playerName ?? c.playerId}</option>)}
+          </select>
+        </label>
+        <button className="cap-action" type="button" disabled={busy} onClick={() => void exercise()}>Keep for {year ? year + 1 : 'next season'}</button>
+      </div>
+      <p>{formatCapMoney(player.rookieOptionSalary)} for one more season. Your team’s extension stays available.</p>
       {message && <p role="status">{message}</p>}
     </section>
   )

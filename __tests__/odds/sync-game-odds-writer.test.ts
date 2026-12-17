@@ -24,11 +24,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const sportsGameFindMany = vi.fn()
 const gameOddsUpsert = vi.fn()
+const gameOddsGroupBy = vi.fn(async (): Promise<unknown[]> => [])
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     sportsGame: { findMany: (...a: unknown[]) => sportsGameFindMany(...a) },
-    gameOdds: { upsert: (...a: unknown[]) => gameOddsUpsert(...a) },
+    gameOdds: { upsert: (...a: unknown[]) => gameOddsUpsert(...a), groupBy: () => gameOddsGroupBy() },
   },
 }))
 
@@ -289,7 +290,7 @@ describe('failure isolation', () => {
   })
 
   it('a provider payload with no bookmakers writes nothing and still succeeds', async () => {
-    sportsGameFindMany.mockResolvedValue([game()])
+    sportsGameFindMany.mockResolvedValue([game({ externalId: 'unpriced' })])
     fetchSpy.mockResolvedValue(okResponse({ response: [], errors: {} }))
 
     const summary = await syncAPISportsGameOddsToDb({ season: '2026', sport: 'NFL' })
@@ -297,6 +298,12 @@ describe('failure isolation', () => {
     expect(summary.gamesFetched).toBe(1)
     expect(summary.rowsUpserted).toBe(0)
     expect(summary.endpointFailures).toBe(0)
+
+    // It has no row to remember it by, so the next hourly run must not spend another request on it.
+    fetchSpy.mockClear()
+    const again = await syncAPISportsGameOddsToDb({ season: '2026', sport: 'NFL' })
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(again.gamesCurrent).toBe(1)
   })
 })
 

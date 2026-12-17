@@ -29,7 +29,11 @@ export function installPirateHarnessFetch(state: PirateHarnessState) {
     if (url.origin !== window.location.origin || url.pathname.startsWith('/_next')) return real(input, init)
     const path = url.pathname
     if (path === `/api/leagues/${PIRATE_LEAGUE_ID}/pirate`) {
-      const s = pirateState(state)
+      const base = pirateState(state)
+      // ?house=1 turns on the optional rules, to photograph them.
+      const s = new URLSearchParams(window.location.search).get('house') === '1'
+        ? { ...base, rules: { ...base.rules, keepLastWeekLocks: true, autoReverseCorrections: true, maxStealsPerSeason: 6, stealCooldownWeeks: 2, standingsLocks: true } }
+        : base
       if ((init?.method ?? 'GET') !== 'GET') return json({ message: 'Saved.', rules: s.rules })
       if (url.searchParams.get('view') === 'week') return json({ previousChampion: null, action: weekAction(state, s) })
       return json(url.searchParams.get('view') === 'rules' ? { rules: s.rules } : s)

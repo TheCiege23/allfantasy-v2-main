@@ -35,6 +35,7 @@ import { readSurvivorHostCard, type SurvivorHostCard } from '@/lib/core-app/surv
 import { survivorChatMessages } from '@/lib/core-app/messages/survivorChat'
 import { useMessages } from '@/components/i18n/useMessages'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { leaguePostText } from '@/lib/league-chat/leaguePostText'
 import { seasonRecapChatHref } from '@/lib/season-recap/seasonRecapPresentation'
 import {
   describeReactors,
@@ -304,7 +305,12 @@ export function ChatMessageList({
   eventKindFor,
   onShareChimmyAnswer,
 }: ChatMessageListProps) {
-  const { tInterpolate } = useOptionalLanguage()
+  const { language, tInterpolate } = useOptionalLanguage()
+  /** The message as this reader sees it: the app's own posts follow their language. Edit keeps the stored words. */
+  const asRead = (m: ChatListMessage): ChatListMessage => {
+    const body = leaguePostText(m.body, m.metadata, language)
+    return body === m.body ? m : { ...m, body }
+  }
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [timeFor, setTimeFor] = useState<string | null>(null)
@@ -493,7 +499,7 @@ export function ChatMessageList({
           const tag = tagFor ? tagFor(m) : null
           const shown = deleted
             ? null
-            : visibleBody({ body: displayBodyFor ? displayBodyFor(m) : m.body, metadata: m.metadata, messageType: m.messageType, hasRich: rich })
+            : visibleBody({ body: displayBodyFor ? displayBodyFor(asRead(m)) : asRead(m).body, metadata: m.metadata, messageType: m.messageType, hasRich: rich })
           const parent = m.parentMessageId ? byId.get(m.parentMessageId) : undefined
           const reactions = deleted ? [] : reactionsFor(m)
           const ids = deleted ? {} : reactorIds(m.metadata)
@@ -681,7 +687,7 @@ export function ChatMessageList({
                       {m.parentMessageId ? (
                         <QuotedMessage
                           author={parent?.authorName ?? null}
-                          text={parent ? censorProfanity(parent.body) : null}
+                          text={parent ? censorProfanity(asRead(parent).body) : null}
                           onJump={parent ? () => void jumpTo(parent.id) : undefined}
                         />
                       ) : null}
@@ -802,7 +808,7 @@ export function ChatMessageList({
       {menuMessage ? (
         <MessageActionSheet
           key={menuMessage.id}
-          message={menuMessage}
+          message={asRead(menuMessage)}
           mine={Boolean(viewerId) && menuMessage.authorId === viewerId}
           viewerId={viewerId}
           reactions={reactionsFor(menuMessage)}
@@ -821,7 +827,7 @@ export function ChatMessageList({
           onCopy={async () => {
             const mine = Boolean(viewerId) && menuMessage.authorId === viewerId
             const rich = richOf(menuMessage)
-            const text = copyableText(menuMessage, mine, rich)
+            const text = copyableText(asRead(menuMessage), mine, rich)
             setMenuFor(null)
             if (!text) {
               say('Nothing to copy')

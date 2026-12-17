@@ -4,7 +4,8 @@
  */
 
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
-import { getTotalCapHitForRoster, getEffectiveCap } from './CapCalculationService'
+import { contractCharge, getTotalCapHitForRoster, getEffectiveCap, loadPracticeSquads } from './CapCalculationService'
+import { SCHEDULED_STATUSES } from './ContractMutationGuard'
 import { prisma } from '@/lib/prisma'
 import type { TradeCapImpact } from './types'
 
@@ -84,7 +85,7 @@ export async function validateTradeCap(
       }
       const contract = matches[0]
       seen.add(contract.id)
-      return [contract, ...contracts.filter(c => c.status === 'tagged' && c.rosterId === rosterId
+      return [contract, ...contracts.filter(c => SCHEDULED_STATUSES.includes(c.status) && c.rosterId === rosterId
         && c.playerId === contract.playerId && c.yearSigned > capYear)]
     })
   }
@@ -92,9 +93,13 @@ export async function validateTradeCap(
   const receiving = resolve(input.movingToSender, input.toRosterId)
   if (errors.length) return { ...invalid(errors[0]), errors }
   // Only stored salaries count. A submitted salary cannot change cap legality.
-  const deltaIn = (year: number) => receiving.filter((c) => c.yearSigned <= year && c.yearSigned + c.yearsTotal > year)
-    .reduce((sum, c) => sum + c.salary, 0) - sending.filter((c) => c.yearSigned <= year && c.yearSigned + c.yearsTotal > year)
-    .reduce((sum, c) => sum + c.salary, 0)
+  // A practice-squad player leaves at his discounted charge and arrives on the active roster at full salary.
+  const squads = await loadPracticeSquads(config, ids)
+  const cost = (rows: typeof sending, year: number, rosterId?: string) => rows
+    .filter((c) => c.yearSigned <= year && c.yearSigned + c.yearsTotal > year)
+    .reduce((sum, c) => sum + contractCharge(c, year, rosterId ? squads.get(rosterId) : undefined), 0)
+  const fromDelta = (year: number) => cost(receiving, year) - cost(sending, year, input.fromRosterId)
+  const toDelta = (year: number) => cost(sending, year) - cost(receiving, year, input.toRosterId)
   const deadMoneyYears = contracts.filter((c) => c.status === 'cut').flatMap((c) =>
     c.deadMoneyRemaining && typeof c.deadMoneyRemaining === 'object'
       ? Object.keys(c.deadMoneyRemaining).map(Number).filter(Number.isInteger) : [])
@@ -105,13 +110,13 @@ export async function validateTradeCap(
   for (let year = capYear; year <= lastYear; year++) {
     const results = await Promise.all([input.fromRosterId, input.toRosterId].map(async (rosterId) => {
       const [hit, ledger] = await Promise.all([
-        getTotalCapHitForRoster(config.configId, rosterId, year),
+        getTotalCapHitForRoster(config, rosterId, year),
         prisma.salaryCapTeamLedger.findUnique({
           where: { configId_rosterId_capYear: { configId: config.configId, rosterId, capYear: year } },
           select: { rolloverUsed: true },
         }),
       ])
-      const delta = rosterId === input.fromRosterId ? deltaIn(year) : -deltaIn(year)
+      const delta = rosterId === input.fromRosterId ? fromDelta(year) : toDelta(year)
       const cap = getEffectiveCap(config, year, ledger?.rolloverUsed ?? 0)
       const total = hit.totalCapHit + hit.deadMoneyHit + delta
       const legal = total <= cap && (!config.capFloorEnabled || config.capFloorAmount == null || total >= config.capFloorAmount)
@@ -124,8 +129,8 @@ export async function validateTradeCap(
   return {
     fromRosterId: input.fromRosterId,
     toRosterId: input.toRosterId,
-    fromCapHitDelta: deltaIn(capYear),
-    toCapHitDelta: -deltaIn(capYear),
+    fromCapHitDelta: fromDelta(capYear),
+    toCapHitDelta: toDelta(capYear),
     fromLegal: years[0].fromLegal,
     toLegal: years[0].toLegal,
     fromFutureLegal: years.every((year) => year.fromLegal),

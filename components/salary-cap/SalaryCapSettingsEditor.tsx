@@ -28,6 +28,9 @@ const TOGGLES: Array<{ key: keyof Config; label: string; hint: string }> = [
   { key: 'extensionsEnabled', label: 'Extensions', hint: 'One per team per season, up to 3 added seasons.' },
   { key: 'franchiseTagEnabled', label: 'Franchise tag', hint: 'Keep one expiring player for a year.' },
   { key: 'weightedLotteryEnabled', label: 'Weighted lottery', hint: 'Worst teams get better odds at top picks.' },
+  { key: 'rookieOptionEnabled', label: 'Rookie options', hint: 'Keep a drafted rookie one season past the rookie contract.' },
+  { key: 'restrictedFreeAgencyEnabled', label: 'Restricted free agency', hint: 'Tender an ending contract. If another team offers more, match it or take their pick.' },
+  { key: 'holdbackUntilDraftsFinish', label: 'Lock the auction holdback', hint: 'No one can spend it on waivers until every draft is finished.' },
 ]
 
 const NUMBERS: NumberField[] = [
@@ -41,6 +44,17 @@ const NUMBERS: NumberField[] = [
   { key: 'deadMoneyPercentPerYear', label: 'Dead money per later year', suffix: '%', step: 5, when: 'deadMoneyEnabled' },
   { key: 'rolloverMax', label: 'Most space carried over', prefix: '$', when: 'rolloverEnabled' },
   { key: 'capFloorAmount', label: 'Cap floor', prefix: '$', when: 'capFloorEnabled' },
+]
+
+/** Finer contract rules. Folded away: every one has a default that suits most leagues. */
+const MORE_NUMBERS: NumberField[] = [
+  { key: 'bidDiscountPercentPerYear', label: 'Salary discount per extra season bid', suffix: '%', step: 0.5 },
+  { key: 'practiceSquadCapPercent', label: 'Practice squad counts', suffix: '% of salary', step: 5 },
+  { key: 'deadMoneyCurrentPercent', label: 'Dead money this season', suffix: '%', step: 5, when: 'deadMoneyEnabled' },
+  { key: 'practiceSquadDeadPercent', label: 'Practice squad dead money', suffix: '%', step: 5, when: 'deadMoneyEnabled' },
+  { key: 'tenderRaisePercent', label: 'Tender raise over this season', suffix: '%', step: 5, when: 'restrictedFreeAgencyEnabled' },
+  { key: 'tenderCompensationRound', label: 'Pick round if not matched (0 = no pick)', when: 'restrictedFreeAgencyEnabled' },
+  { key: 'tenderMatchDays', label: 'Time to match an offer', suffix: 'days', when: 'restrictedFreeAgencyEnabled' },
 ]
 
 const FUTURE_DRAFT = [
@@ -66,6 +80,8 @@ export function SalaryCapSettingsEditor({
   // The tag window's closing day (11:59 PM Eastern), as the date field shows it; '' is no end date.
   const savedTagDay = config.offseasonPhaseEndsAt ? easternDayOf(config.offseasonPhaseEndsAt) : ''
   const [tagDay, setTagDay] = useState(savedTagDay)
+  const savedExtensionDay = config.extensionWindowEndsAt ? easternDayOf(config.extensionWindowEndsAt) : ''
+  const [extensionDay, setExtensionDay] = useState(savedExtensionDay)
   const [today] = useState(() => easternDayOf(new Date()))
   const [lastDay] = useState(() => easternDayOf(new Date(Date.now() + TAG_WINDOW_MAX_AHEAD_MS - 86_400_000)))
   // A saved day that has already passed keeps the window shut until the commissioner moves or removes it.
@@ -73,13 +89,14 @@ export function SalaryCapSettingsEditor({
 
   const changed = useMemo(() => {
     const out: Record<string, unknown> = {}
-    for (const { key } of [...TOGGLES, ...NUMBERS, { key: 'futureDraftType' as keyof Config }]) {
+    for (const { key } of [...TOGGLES, ...NUMBERS, ...MORE_NUMBERS, { key: 'futureDraftType' as keyof Config }]) {
       const before = key === 'capFloorEnabled' ? !!config.capFloorEnabled : key === 'capFloorAmount' ? config.capFloorAmount ?? null : config[key]
       if (draft[key] !== before) out[key] = draft[key]
     }
     if (tagDay !== savedTagDay) out.tagWindowEndsOn = tagDay || null
+    if (extensionDay !== savedExtensionDay) out.extensionDeadlineOn = extensionDay || null
     return out
-  }, [config, draft, tagDay, savedTagDay])
+  }, [config, draft, tagDay, savedTagDay, extensionDay, savedExtensionDay])
 
   const set = <K extends keyof Config>(key: K, value: Config[K]) => {
     setError(null)
@@ -109,6 +126,29 @@ export function SalaryCapSettingsEditor({
     }
   }
 
+  const numberField = (f: NumberField) => {
+    const value = draft[f.key] as number | null | undefined
+    const id = `sc-rule-${String(f.key)}`
+    return (
+      <label key={String(f.key)} htmlFor={id} className="block">
+        <span className="text-sm text-[var(--text2)]">{f.label}</span>
+        <span className="mt-1 flex min-h-11 items-center rounded-xl border border-[var(--line)] bg-black/20 px-3 focus-within:border-[var(--accent)]">
+          {f.prefix ? <span className="text-[var(--muted)]">{f.prefix}</span> : null}
+          <input
+            id={id}
+            type="number"
+            inputMode="decimal"
+            step={f.step ?? 1}
+            value={value ?? ''}
+            onChange={e => set(f.key, (e.target.value === '' ? null : Number(e.target.value)) as never)}
+            className="w-full min-w-0 border-0 bg-transparent px-1 py-2 text-base text-[var(--text)] outline-none focus:ring-0"
+          />
+          {f.suffix ? <span className="shrink-0 text-sm text-[var(--muted)]">{f.suffix}</span> : null}
+        </span>
+      </label>
+    )
+  }
+
   return (
     <section
       aria-labelledby="salary-cap-edit-rules"
@@ -118,28 +158,7 @@ export function SalaryCapSettingsEditor({
       <p className="mt-1 text-sm text-[var(--text2)]">Changes apply right away. Contracts already signed keep their terms.</p>
 
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {NUMBERS.filter(f => !f.when || draft[f.when]).map(f => {
-          const value = draft[f.key] as number | null | undefined
-          const id = `sc-rule-${String(f.key)}`
-          return (
-            <label key={String(f.key)} htmlFor={id} className="block">
-              <span className="text-sm text-[var(--text2)]">{f.label}</span>
-              <span className="mt-1 flex min-h-11 items-center rounded-xl border border-[var(--line)] bg-black/20 px-3 focus-within:border-[var(--accent)]">
-                {f.prefix ? <span className="text-[var(--muted)]">{f.prefix}</span> : null}
-                <input
-                  id={id}
-                  type="number"
-                  inputMode="decimal"
-                  step={f.step ?? 1}
-                  value={value ?? ''}
-                  onChange={e => set(f.key, (e.target.value === '' ? null : Number(e.target.value)) as never)}
-                  className="w-full min-w-0 border-0 bg-transparent px-1 py-2 text-base text-[var(--text)] outline-none focus:ring-0"
-                />
-                {f.suffix ? <span className="text-sm text-[var(--muted)]">{f.suffix}</span> : null}
-              </span>
-            </label>
-          )
-        })}
+        {NUMBERS.filter(f => !f.when || draft[f.when]).map(numberField)}
 
         <label htmlFor="sc-rule-futureDraftType" className="block">
           <span className="text-sm text-[var(--text2)]">Future rookie draft</span>
@@ -153,9 +172,9 @@ export function SalaryCapSettingsEditor({
           </select>
         </label>
 
-        {draft.franchiseTagEnabled ? (
+        {draft.franchiseTagEnabled || draft.restrictedFreeAgencyEnabled ? (
           <div className="block sm:col-span-2" data-testid="sc-rule-tag-window">
-            <label htmlFor="sc-rule-tagWindowEndsOn" className="text-sm text-[var(--text2)]">Franchise tag window closes</label>
+            <label htmlFor="sc-rule-tagWindowEndsOn" className="text-sm text-[var(--text2)]">{draft.restrictedFreeAgencyEnabled ? 'Tag and tender window closes' : 'Franchise tag window closes'}</label>
             <div className="mt-1 flex flex-wrap gap-2">
               <input
                 id="sc-rule-tagWindowEndsOn"
@@ -181,12 +200,33 @@ export function SalaryCapSettingsEditor({
               {!tagDay
                 ? 'No end date: the window stays open until the league renews.'
                 : tagDay === savedTagDay && savedEndPassed
-                  ? 'This day has passed, so tagging is closed. Pick a new day or remove it to reopen the window.'
+                  ? 'This day has passed, so the window is closed. Pick a new day or remove it to reopen the window.'
                   : 'Closes at 11:59 PM Eastern that day. Managers with ending contracts get a reminder in the last two days.'}
             </p>
           </div>
         ) : null}
       </div>
+
+      <details className="mt-5 rounded-xl border border-[var(--line)] px-3" data-testid="sc-rule-more">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-[var(--text)]">More contract rules</summary>
+        <div className="grid grid-cols-1 gap-4 pb-4 pt-2 sm:grid-cols-2">
+          {MORE_NUMBERS.filter(f => !f.when || draft[f.when]).map(numberField)}
+          {draft.extensionsEnabled ? (
+            <label htmlFor="sc-rule-extensionDeadlineOn" className="block">
+              <span className="text-sm text-[var(--text2)]">Last day to extend (optional)</span>
+              <input
+                id="sc-rule-extensionDeadlineOn"
+                type="date"
+                min={today}
+                max={lastDay}
+                value={extensionDay}
+                onChange={e => { setError(null); setExtensionDay(e.target.value) }}
+                className="mt-1 min-h-11 w-full rounded-xl border border-[var(--line)] bg-black/20 px-3 text-base text-[var(--text)]"
+              />
+            </label>
+          ) : null}
+        </div>
+      </details>
 
       <ul className="mt-5 divide-y divide-[var(--line)] rounded-xl border border-[var(--line)]">
         {TOGGLES.map(t => {
@@ -206,7 +246,7 @@ export function SalaryCapSettingsEditor({
                 </span>
                 <span
                   aria-hidden
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? 'bg-[var(--accent)]' : 'bg-white/15'}`}
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? 'bg-[var(--accent)]' : 'bg-[color-mix(in_srgb,var(--text)_30%,transparent)]'}`}
                 >
                   <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
                 </span>

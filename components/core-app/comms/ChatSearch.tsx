@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { leaguePostText } from '@/lib/league-chat/leaguePostText'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
 import { formatChatMessageTimestamp } from '@/lib/chat-core/chat-timestamps'
 
@@ -20,7 +22,7 @@ import { formatChatMessageTimestamp } from '@/lib/chat-core/chat-timestamps'
  * scrolled to.
  */
 
-type Hit = { id: string; senderName: string; body: string; createdAt: string }
+type Hit = { id: string; senderName: string; body: string; createdAt: string; metadata: Record<string, unknown> | null }
 
 function readHits(data: unknown): Hit[] {
   const list = (data as { messages?: unknown } | null)?.messages
@@ -40,6 +42,7 @@ function readHits(data: unknown): Hit[] {
       senderName:
         typeof r.senderName === 'string' ? r.senderName : typeof r.authorName === 'string' ? r.authorName : 'Someone',
       createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
+      metadata: meta,
     })
   }
   /* Newest first: the thing you half-remember is usually recent. */
@@ -57,6 +60,7 @@ export function ChatSearch({
   /** Returns true when the message was on screen and has been scrolled to. */
   onJump: (messageId: string) => boolean
 }) {
+  const { language } = useOptionalLanguage()
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<Hit[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -149,7 +153,7 @@ export function ChatSearch({
                 {h.senderName}
                 {h.createdAt ? <span> · {formatChatMessageTimestamp(h.createdAt)}</span> : null}
               </span>
-              <span className="af-cm-search-text">{censorProfanity(h.body)}</span>
+              <span className="af-cm-search-text">{censorProfanity(leaguePostText(h.body, h.metadata, language))}</span>
               {expanded === h.id ? (
                 <span className="af-cm-search-note">Older than what&apos;s loaded here — shown in full above.</span>
               ) : null}

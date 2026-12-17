@@ -22,8 +22,9 @@ export const SALARY_CAP_HARNESS_TABS = SALARY_CAP_TABS.map((t) => t.id)
  * commissioner: in_season, but the league was imported from Sleeper and the viewer is its commissioner (contract upload)
  * imported: imported from Sleeper with no contracts on file — the "not in AllFantasy" note over every view
  * empty: a brand-new native league, snake startup, no contracts
+ * full_rules: a native league with every optional contract rule on, a rookie option to pick up, a practice squad and two commissioner adjustments
  */
-export const SALARY_CAP_HARNESS_MOODS = ['in_season', 'over_cap', 'auction', 'commissioner', 'imported', 'empty'] as const
+export const SALARY_CAP_HARNESS_MOODS = ['in_season', 'over_cap', 'auction', 'commissioner', 'imported', 'empty', 'full_rules', 'free_agency'] as const
 export type SalaryCapHarnessMood = (typeof SALARY_CAP_HARNESS_MOODS)[number]
 
 /** The summary route's cap year is `new Date().getFullYear()`; the harness pins the season it depicts. */
@@ -55,6 +56,18 @@ const BASE_CONFIG: SummaryConfig = {
   auctionHoldback: 20,
   weightedLotteryEnabled: true,
   offseasonPhase: null,
+  rookieOptionEnabled: false,
+  bidDiscountPercentPerYear: 0,
+  practiceSquadCapPercent: 100,
+  deadMoneyCurrentPercent: 100,
+  practiceSquadDeadPercent: 25,
+  holdbackUntilDraftsFinish: false,
+  extensionWindowEndsAt: null,
+}
+/** Every optional contract rule turned on. */
+const FULL_RULES: Partial<SummaryConfig> = {
+  rookieOptionEnabled: true, bidDiscountPercentPerYear: 5, practiceSquadCapPercent: 25, deadMoneyCurrentPercent: 50,
+  holdbackUntilDraftsFinish: true, extensionWindowEndsAt: `${CAP_YEAR + 1}-01-16T04:59:00.000Z`, offseasonPhaseEndsAt: `${CAP_YEAR + 1}-02-12T04:59:00.000Z`,
 }
 
 /** 11:59 PM Eastern on Feb 11 next year, as the rules editor saves a chosen day. */
@@ -210,6 +223,40 @@ export function summary(mood: SalaryCapHarnessMood): SalaryCapSummary {
       return summaryFor({ config: { ...BASE_CONFIG, offseasonPhaseEndsAt: TAG_WINDOW_ENDS_AT }, contracts: IN_SEASON_CONTRACTS, cuts: CUTS, rollover: ROLLOVER_USED, name, canImportContracts: true, canEditRules: true })
     case 'imported':
       return summaryFor({ config: BASE_CONFIG, contracts: [], cuts: [], rollover: 0, name, contractsNote: IMPORTED_NOTE, canImportContracts: true })
+    case 'full_rules': {
+      const base = summaryFor({ config: { ...BASE_CONFIG, ...FULL_RULES }, cuts: CUTS, rollover: ROLLOVER_USED, name, canEditRules: true,
+        contracts: IN_SEASON_CONTRACTS.map(c => c.id === 'pc-bowers' ? { ...c, contractYear: 3, yearsRemaining: 0, rookieOptionSalary: 8 }
+          : c.id === 'pc-kelce' ? { ...c, extension: { extensionPrice: 18, maxExtensionYears: 3 } }
+          : c.id === 'pc-mcmillan' ? { ...c, practiceSquad: true } : c) })
+      return { ...base, canManageContracts: true, optionCandidatesCount: 1,
+        leagueTeams: [{ rosterId: MY_ROSTER, teamName: 'Cap Space Cowboys', contracts: base.contracts },
+          { rosterId: 'r-cap-2', teamName: 'The Extraordinarily Long Team Name of Westchester County', contracts: [] }],
+        adjustments: [
+          { id: 'adj-1', rosterId: 'r-cap-2', teamName: 'The Extraordinarily Long Team Name of Westchester County', capYear: CAP_YEAR, amount: 12, reason: 'Missed the Week 4 lineup deadline' },
+          { id: 'adj-2', rosterId: MY_ROSTER, teamName: 'Cap Space Cowboys', capYear: CAP_YEAR + 1, amount: -5, reason: 'Corrected a dead money entry from the startup draft' },
+        ] }
+    }
+    case 'free_agency': {
+      // The offseason: one tender in each state, seen by a manager who also runs the league.
+      const base = summaryFor({ config: { ...BASE_CONFIG, restrictedFreeAgencyEnabled: true, tenderRaisePercent: 10, tenderCompensationRound: 1,
+        tenderMatchDays: 3, tenderWindowOpen: true, tagWindowOpen: true, offseasonPhaseEndsAt: TAG_WINDOW_ENDS_AT }, cuts: CUTS, rollover: ROLLOVER_USED, name, canEditRules: true,
+        contracts: IN_SEASON_CONTRACTS.map(c => c.id === 'pc-mayfield' ? { ...c, tenderSalary: 4 } : c.id === 'pc-bucs-k' ? { ...c, tenderSalary: 3 } : c) })
+      const long = 'The Extraordinarily Long Team Name of Westchester County'
+      const t = (id: string, playerName: string, position: string, over: Partial<NonNullable<SalaryCapSummary['tenders']>[number]>) => ({
+        id, playerId: 'nfl-' + id, playerName, position, status: 'open', capYear: CAP_YEAR + 1, ownerRosterId: 'r-cap-2', ownerName: long, fromName: long,
+        tenderSalary: 18, compensationRound: 1, offerRosterId: null, offerName: null, offerSalary: null, offerYears: null, pick: null, matchDeadline: null, ...over })
+      const pick = `${CAP_YEAR + 1} round 1 pick`
+      const mine = { ownerRosterId: MY_ROSTER, ownerName: 'Cap Space Cowboys', fromName: 'Cap Space Cowboys' }
+      return { ...base, canManageContracts: true,
+        leagueTeams: [{ rosterId: MY_ROSTER, teamName: 'Cap Space Cowboys', contracts: base.contracts }, { rosterId: 'r-cap-2', teamName: long, contracts: [] }],
+        tenders: [
+          t('kelce', 'Travis Kelce', 'TE', { ...mine, status: 'offered', offerRosterId: 'r-cap-2', offerName: long, offerSalary: 24, offerYears: 2, pick, matchDeadline: new Date(Date.now() + 2 * DAY).toISOString() }),
+          t('aj-brown', 'A.J. Brown', 'WR', { ...mine, tenderSalary: 17 }),
+          t('waddle', 'Jaylen Waddle', 'WR', {}),
+          t('pollard', 'Tony Pollard', 'RB', { status: 'matched', offerRosterId: 'r-cap-3', offerName: 'Dead Money Dynasty', offerSalary: 12, offerYears: 1, pick }),
+          t('engram', 'Evan Engram', 'TE', { status: 'moved', ownerRosterId: 'r-cap-3', ownerName: 'Dead Money Dynasty', offerRosterId: 'r-cap-3', offerName: 'Dead Money Dynasty', offerSalary: 9, offerYears: 3, pick }),
+        ] }
+    }
     case 'empty':
       return summaryFor({ config: BASE_CONFIG, contracts: [], cuts: [], rollover: 0, name })
     default:

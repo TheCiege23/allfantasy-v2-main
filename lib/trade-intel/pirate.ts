@@ -47,11 +47,14 @@ export function stealExposure(args: {
   rosterValues: Array<number | null>
   /** How many protection slots are actually in use. */
   protectedCount?: number
+  /** The league's lock count. Three when the league has not said. */
+  slots?: number
 }): StealExposure | null {
   const priced = args.rosterValues.filter((v): v is number => typeof v === 'number' && v > 0)
   if (priced.length === 0) return null
 
-  const slots = Math.max(0, Math.min(PROTECTION_SLOTS, args.protectedCount ?? PROTECTION_SLOTS))
+  const limit = args.slots ?? PROTECTION_SLOTS
+  const slots = Math.max(0, Math.min(limit, args.protectedCount ?? limit))
   const sorted = [...priced].sort((a, b) => b - a)
   const exposed = sorted.slice(slots)
 
@@ -95,14 +98,17 @@ export function acquisitionSafety(args: {
   incomingValue: number | null
   /** Values of the players currently protected. */
   protectedValues: Array<number | null>
+  /** The league's lock count. Three when the league has not said. */
+  slots?: number
 }): AcquisitionSafety | null {
   const { incomingValue } = args
+  const slots = args.slots ?? PROTECTION_SLOTS
   if (incomingValue == null || incomingValue <= 0) return null
 
   const priced = args.protectedValues.filter((v): v is number => typeof v === 'number' && v > 0)
-  const sorted = [...priced].sort((a, b) => b - a).slice(0, PROTECTION_SLOTS)
+  const sorted = [...priced].sort((a, b) => b - a).slice(0, slots)
 
-  if (sorted.length < PROTECTION_SLOTS) {
+  if (sorted.length < slots) {
     return {
       protectable: true,
       displaces: null,
@@ -122,7 +128,7 @@ export function acquisitionSafety(args: {
   return {
     protectable: false,
     displaces: null,
-    basis: `⚠ You already protect three players worth more than him, so he CANNOT be shielded. You are acquiring a player the league can take off you the first week you lose — his market price assumes you get to keep him, and here you may only be renting him.`,
+    basis: `⚠ You already protect ${slots === PROTECTION_SLOTS ? 'three' : slots} players worth more than him, so he CANNOT be shielded. You are acquiring a player the league can take off you the first week you lose — his market price assumes you get to keep him, and here you may only be renting him.`,
   }
 }
 

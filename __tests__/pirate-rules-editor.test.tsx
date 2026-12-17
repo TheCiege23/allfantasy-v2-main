@@ -44,6 +44,21 @@ describe('Pirate rules in the Settings hub', () => {
     expect((await screen.findByLabelText('Locks per team') as HTMLInputElement).value).toBe('2')
   })
 
+  it('saves the weekly jobs and the balance rules, and blocks a number outside its range', async () => {
+    editor()
+    fireEvent.click(await screen.findByLabelText(/Keep last week’s locks/))
+    fireEvent.click(screen.getByLabelText(/Undo a steal when a scoring correction/))
+    const cap = screen.getByLabelText('Most steals per team')
+    fireEvent.change(cap, { target: { value: '21' } })
+    expect((screen.getByTestId('pirate-rules-save') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(cap, { target: { value: '6' } })
+    fireEvent.change(screen.getByLabelText('Wait before robbing the same team'), { target: { value: '2' } })
+    fireEvent.click(screen.getByLabelText(/one more lock for the bottom third/))
+    fireEvent.click(screen.getByTestId('pirate-rules-save'))
+    await screen.findByText('Pirate rules saved.')
+    expect(persisted).toMatchObject({ keepLastWeekLocks: true, autoReverseCorrections: true, maxStealsPerSeason: 6, stealCooldownWeeks: 2, standingsLocks: true })
+  })
+
   it('retains edits and shows the server error when save is rejected', async () => {
     failSave = true
     editor()

@@ -8,7 +8,8 @@ import type { Prisma } from '@prisma/client'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { removePlayerFromRosterData, rosterContainsPlayer } from '@/lib/waiver-wire/roster-utils'
 import type { SalaryCapConfig } from './types'
-import { requireOwnedSalaryContract, ownedContractVersion, ContractMutationRefused,
+import { DEFAULT_DEAD_MONEY_CURRENT_PERCENT, DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT } from './contractTerms'
+import { requireOwnedSalaryContract, ownedContractVersion, ContractMutationRefused, hasScheduledSeason, SCHEDULED_STATUSES,
   contractMutationFailure, type ContractMutationResult } from './ContractMutationGuard'
 
 /** Compute a current-year charge and one next-year charge. Years remaining includes this season. */
@@ -20,7 +21,10 @@ export function computeDeadMoney(
   practiceSquad = false,
 ): Record<number, number> {
   if (!config.deadMoneyEnabled || yearsRemaining <= 0) return {}
-  const current = Math.ceil(salary * (practiceSquad ? 0.25 : 1))
+  const currentPercent = practiceSquad
+    ? config.practiceSquadDeadPercent ?? DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT
+    : config.deadMoneyCurrentPercent ?? DEFAULT_DEAD_MONEY_CURRENT_PERCENT
+  const current = Math.ceil((salary * currentPercent) / 100 - 1e-9)
   const future = practiceSquad ? 0 : Math.ceil(salary * (yearsRemaining - 1) * config.deadMoneyPercentPerYear / 100)
   return { [fromCapYear]: current, ...(future > 0 ? { [fromCapYear + 1]: future } : {}) }
 }
@@ -65,11 +69,13 @@ export async function applyCut(
           moves: [{ playerId: contract.playerId, fromRosterId: roster.id, toRosterId: null }],
           playerDataByRoster: new Map([[roster.id, playerData]]) })
       }
-      if (contract.franchiseTagAt && contract.status !== 'tagged') {
+      // A tag or rookie option already scheduled for next season leaves with the player.
+      const scheduled = hasScheduledSeason(contract, capYear)
+      if (scheduled) {
         await tx.playerContract.updateMany({ where: { leagueId, configId: config.configId, rosterId: contract.rosterId,
-          playerId: contract.playerId, status: 'tagged', yearSigned: { gt: capYear } }, data: { status: 'expired' } })
+          playerId: contract.playerId, status: { in: SCHEDULED_STATUSES }, yearSigned: { gt: capYear } }, data: { status: 'expired' } })
       }
-      const releasedYears = contract.franchiseTagAt && contract.status !== 'tagged' ? Math.max(2, yearsRemaining) : yearsRemaining
+      const releasedYears = scheduled ? Math.max(2, yearsRemaining) : yearsRemaining
       await refreshContractLedgers(tx, config, contract.rosterId, capYear, releasedYears)
       await tx.salaryCapEventLog.create({ data: { leagueId, configId: config.configId, eventType: 'contract_cut', metadata: {
         contractId,

@@ -5,12 +5,9 @@
  */
 
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
+import { commissionerNote, type CommissionerChange } from './commissionerNote'
 
-export interface CommissionerChange {
-  field: string
-  oldValue: string
-  newValue: string
-}
+export type { CommissionerChange }
 
 /**
  * Post a commissioner change notification to the league chat.
@@ -27,11 +24,7 @@ export async function notifyCommissionerChange(
 ): Promise<void> {
   if (changes.length === 0) return
 
-  const lines = changes.map(
-    (c) => `• ${c.field}: ${c.oldValue} → ${c.newValue}`
-  )
-
-  const message = `⚙️ **Commissioner Update — ${category}**\n${lines.join('\n')}`
+  const message = commissionerNote(category, changes)
 
   try {
     await createLeagueChatMessage(leagueId, commissionerId, message, {

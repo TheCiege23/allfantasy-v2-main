@@ -12,6 +12,8 @@ import { auctionBidPlayerKey, ladderFor } from '@/lib/draft-room/auctionBidLadde
 import { AuctionBidLadder, useAuctionBidHistory } from './AuctionBidLadder'
 import { PlayerAvatar } from './PlayerAvatar'
 import { DraftPlayerFace } from './DraftPlayerFace'
+import { ContractBidNote, ContractYearsPicker, type ContractTerms } from '@/components/salary-cap/ContractYearsPicker'
+import { defaultAuctionYears } from '@/lib/salary-cap/contractTerms'
 
 export type AuctionQueuePick = { playerName: string; position: string; team?: string | null; playerId?: string | null; byeWeek?: number | null }
 
@@ -24,6 +26,8 @@ export type AuctionSpotlightPanelProps = {
   onNominate: (player: AuctionQueuePick) => void
   onBid: (amount: number) => void
   onResolve: () => void
+  /** Salary Cap startup auction: the seasons the viewer's next bid offers. Absent = this auction signs no contracts. */
+  contract?: { terms: ContractTerms; years: number; onYears: (years: number) => void } | null
   timerRemainingSeconds: number | null
   timerStatus: 'running' | 'paused' | 'expired' | 'none'
   nominateLoading?: boolean
@@ -251,6 +255,11 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
               </span>
               <span className={`text-[13px] ${leading ? 'font-bold text-emerald-300' : 'text-white/75'}`} data-testid="auction-highest-bidder">
                 {leading ? m.youLead : state.currentBidderRosterId ? m.highBidder(nameOf(state.currentBidderRosterId)) : m.noBidsYet}
+                {props.contract && state.currentBid > 0 ? (
+                  <span className="block text-xs font-normal text-white/65" data-testid="auction-current-contract">
+                    <ContractBidNote terms={props.contract.terms} bid={state.currentBid} years={state.currentBidYears ?? defaultAuctionYears(props.contract.terms)} />
+                  </span>
+                ) : null}
               </span>
               {timerStatus === 'paused' ? <span className="text-xs font-bold text-white/60">{m.paused}</span> : null}
             </div>
@@ -270,6 +279,11 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
                 </div>
               ) : canBid ? (
                 /* On phone the same controls live in the pinned bid dock (AuctionBidDock). */
+                <>
+                {props.contract ? (
+                  <ContractYearsPicker terms={props.contract.terms} years={props.contract.years} onChange={props.contract.onYears}
+                    bid={bidAmountOk ? typedBid : nextOne} disabled={bidLoading} />
+                ) : null}
                 <div className="hidden items-center gap-2 md:flex">
                   {/*
                     Sleeper-style bid box (owner, 2026-12-01: "the bid box doesn't look good and doesn't feel
@@ -358,6 +372,7 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
                     </div>
                   </div>
                 </div>
+                </>
               ) : null}
               {showResolve ? (
                 <div className="flex items-center gap-1.5 md:justify-end">

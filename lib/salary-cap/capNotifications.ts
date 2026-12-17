@@ -23,6 +23,8 @@ import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import { getEffectiveCap, getTotalCapHitForRoster } from './CapCalculationService'
 import { isFranchiseTagWindowOpen } from './FranchiseTagService'
 import { formatCapMoney } from './capMoney'
+import { formatTagWindowEnd } from './tagWindow'
+import { settleDueTenderOffers, type TenderNotice } from './TenderService'
 import type { SalaryCapConfig } from './types'
 
 type Db = Prisma.TransactionClient | typeof prisma
@@ -119,7 +121,7 @@ export async function syncOverCapAlerts(leagueId: string, capYearInput?: number,
   let cleared = 0
   for (const team of teams) {
     const [charges, ledger] = await Promise.all([
-      getTotalCapHitForRoster(config.configId, team.id, capYear, db),
+      getTotalCapHitForRoster(config, team.id, capYear, db),
       db.salaryCapTeamLedger.findUnique({
         where: { configId_rosterId_capYear: { configId: config.configId, rosterId: team.id, capYear } },
         select: { rolloverUsed: true },
@@ -277,16 +279,49 @@ export async function notifySalaryCapRenewal(summary: SalaryCapRenewalSummary, d
   return { notified }
 }
 
-/** The daily sweep, riding the commissioner cron: every Salary Cap league, both checks. */
+/** Tell both teams what happened to a restricted free agent offer. Each offer and each outcome is told once. */
+export async function notifyTender(leagueId: string, notice: TenderNotice, db: Db = prisma) {
+  const teams = await teamsOf(leagueId, db)
+  const owner = teams.find(t => t.id === notice.ownerRosterId)
+  const bidder = teams.find(t => t.id === notice.offerRosterId)
+  const [ownerName, bidderName] = [owner?.name ?? 'The other team', bidder?.name ?? 'Another team']
+  const { kind, playerName: player } = notice
+  const deal = `${formatCapMoney(notice.salary)} a season for ${notice.years} ${notice.years === 1 ? 'season' : 'seasons'}`
+  const pick = notice.pickLabel ? ` You receive their ${notice.pickLabel}.` : ''
+  const messages = {
+    offered: [[owner, `Offer for ${player}`, `${bidderName} offered ${deal}. Match by ${notice.matchDeadline ? formatTagWindowEnd(notice.matchDeadline) : 'the deadline'} to keep ${player}.${notice.pickLabel ? ` If you do not, you receive their ${notice.pickLabel}.` : ''}`, 'high']],
+    matched: [[bidder, `${player} stays put`, `${ownerName} matched your offer of ${deal}.`, 'medium']],
+    moved: [[owner, `${player} has left your team`, `${bidderName} signed ${player} for ${deal}.${pick}`, 'high'],
+      [bidder, `You signed ${player}`, `${player} joins you for ${deal}, starting next season.${notice.pickLabel ? ` Your ${notice.pickLabel} goes to ${ownerName}.` : ''}`, 'high']],
+    offer_void: [[bidder, `Your offer for ${player} was cancelled`, `${player} stays on the tender with ${ownerName}.`, 'medium'],
+      [owner, `The offer for ${player} was cancelled`, `${player} is still on your tender.`, 'medium']],
+  } as const
+  let sent = 0
+  for (const [team, title, body, severity] of messages[kind]) {
+    if (!team) continue
+    sent++
+    await send({ userId: team.manager, leagueId, type: `salary_cap_tender_${kind}`, title, body, severity,
+      href: capHref(leagueId, 'cap_contracts'), label: 'See contracts',
+      dedupe: `salary_cap_tender:${notice.tenderId}:${kind}:${notice.matchDeadline?.toISOString() ?? ''}:${team.id}`,
+    }).catch((error) => console.warn('[salary-cap] tender notification failed', error))
+  }
+  return { sent }
+}
+
+/** The daily sweep, riding the commissioner cron. In every Salary Cap league, unanswered tender offers settle first, then both checks. */
 export async function runSalaryCapNotificationSweep(input: { leagueId?: string; limit?: number; now?: Date } = {}, db: Db = prisma) {
   const configs = await db.salaryCapLeagueConfig.findMany({
     where: input.leagueId ? { leagueId: input.leagueId } : {},
     select: { leagueId: true },
     take: input.limit ?? 500,
   })
-  const tally = { leagues: configs.length, overCap: 0, cleared: 0, expiring: 0, closing: 0, failed: 0 }
+  const tally = { leagues: configs.length, overCap: 0, cleared: 0, expiring: 0, closing: 0, tenders: 0, failed: 0 }
   for (const { leagueId } of configs) {
     try {
+      const settled = await settleDueTenderOffers(leagueId, input.now)
+      tally.tenders += settled.notices.length
+      tally.failed += settled.failed
+      for (const notice of settled.notices) await notifyTender(leagueId, notice, db)
       const over = await syncOverCapAlerts(leagueId, undefined, db)
       const season = await notifySeasonEndContracts(leagueId, input.now ?? new Date(), db)
       tally.overCap += over.alerted

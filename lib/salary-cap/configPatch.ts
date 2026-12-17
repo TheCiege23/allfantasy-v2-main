@@ -24,6 +24,18 @@ export type SalaryCapRules = {
   futureDraftType: string
   /** When the franchise tag window closes. Sent as `tagWindowEndsOn` (a day); see ./tagWindow.ts. */
   offseasonPhaseEndsAt: Date | null
+  rookieOptionEnabled: boolean
+  bidDiscountPercentPerYear?: number
+  practiceSquadCapPercent?: number
+  deadMoneyCurrentPercent?: number
+  practiceSquadDeadPercent?: number
+  holdbackUntilDraftsFinish?: boolean
+  /** When extensions close. Sent as `extensionDeadlineOn` (a day), like the tag window. */
+  extensionWindowEndsAt?: Date | null
+  restrictedFreeAgencyEnabled?: boolean
+  tenderRaisePercent?: number
+  tenderCompensationRound?: number
+  tenderMatchDays?: number
 }
 
 export type SalaryCapRulesPatch = Partial<SalaryCapRules>
@@ -36,12 +48,25 @@ const INTEGERS: Record<string, [label: string, min: number, max: number]> = {
   minimumSalary: ['Minimum salary', 0, 10_000],
   rolloverMax: ['Most cap space carried over', 0, 100_000],
   auctionHoldback: ['Auction holdback', 0, 100_000],
+  practiceSquadCapPercent: ['Practice squad cap charge', 0, 100],
+  deadMoneyCurrentPercent: ['Dead money this season', 0, 100],
+  practiceSquadDeadPercent: ['Practice squad dead money', 0, 100],
+  tenderCompensationRound: ['Pick round for an unmatched offer', 0, 10],
+  tenderMatchDays: ['Days to match an offer', 1, 14],
 }
 const PERCENTS: Record<string, [label: string, max: number]> = {
   capGrowthPercent: ['Yearly cap growth', 25],
   deadMoneyPercentPerYear: ['Dead money per later year', 100],
+  bidDiscountPercentPerYear: ['Multi-year discount', 10],
+  tenderRaisePercent: ['Tender raise', 100],
 }
-const BOOLEANS = ['deadMoneyEnabled', 'rolloverEnabled', 'capFloorEnabled', 'extensionsEnabled', 'franchiseTagEnabled', 'weightedLotteryEnabled'] as const
+const BOOLEANS = ['deadMoneyEnabled', 'rolloverEnabled', 'capFloorEnabled', 'extensionsEnabled', 'franchiseTagEnabled', 'weightedLotteryEnabled',
+  'rookieOptionEnabled', 'holdbackUntilDraftsFinish', 'restrictedFreeAgencyEnabled'] as const
+/** Days a commissioner picks: the field in the request, the stored instant, and what closes. */
+const DEADLINES = [
+  ['tagWindowEndsOn', 'offseasonPhaseEndsAt', 'franchise tag window'],
+  ['extensionDeadlineOn', 'extensionWindowEndsAt', 'extension window'],
+] as const
 export const FUTURE_DRAFT_TYPES = ['snake', 'auction', 'weighted_lottery'] as const
 
 export function parseSalaryCapRulesPatch(
@@ -75,16 +100,17 @@ export function parseSalaryCapRulesPatch(
     if (n !== null && (typeof n !== 'number' || !Number.isInteger(n) || n < 0)) return { ok: false, error: 'Cap floor must be a whole number of dollars, or empty.' }
     patch.capFloorAmount = n
   }
-  if ('tagWindowEndsOn' in input) {
+  for (const [field, column, label] of DEADLINES) {
+    if (!(field in input)) continue
     // A day, closing at 11:59 PM Eastern; null removes the end date.
-    const day = input.tagWindowEndsOn
-    if (day === null) patch.offseasonPhaseEndsAt = null
+    const day = input[field]
+    if (day === null) patch[column] = null
     else {
       const endsAt = typeof day === 'string' ? tagWindowEndForDay(day) : null
-      if (!endsAt) return { ok: false, error: 'Pick the day the franchise tag window closes.' }
-      if (endsAt.getTime() <= now.getTime()) return { ok: false, error: 'The franchise tag window must close on a day that has not passed.' }
-      if (endsAt.getTime() - now.getTime() > TAG_WINDOW_MAX_AHEAD_MS) return { ok: false, error: 'The franchise tag window can close at most a year from now.' }
-      patch.offseasonPhaseEndsAt = endsAt
+      if (!endsAt) return { ok: false, error: `Pick the day the ${label} closes.` }
+      if (endsAt.getTime() <= now.getTime()) return { ok: false, error: `The ${label} must close on a day that has not passed.` }
+      if (endsAt.getTime() - now.getTime() > TAG_WINDOW_MAX_AHEAD_MS) return { ok: false, error: `The ${label} can close at most a year from now.` }
+      patch[column] = endsAt
     }
   }
   if ('futureDraftType' in input) {

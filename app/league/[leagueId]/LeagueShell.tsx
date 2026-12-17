@@ -279,6 +279,7 @@ import { SportAwareWaiverWire } from '@/components/waiver-wire/SportAwareWaiverW
 import {
   buildLeagueSummaryLine,
   formatConceptLabel,
+  draftTypeToShow,
   formatDraftTypeLabel,
   formatScoringPresetLabel,
   leagueAvatarSrc,
@@ -376,7 +377,7 @@ export type LeagueShellProps = {
   userName: string
   userImage?: string | null
   draftDateIso: string | null
-  draftSetupSession?: { rounds: number; timerSeconds: number | null } | null
+  draftSetupSession?: { rounds: number; draftType?: string | null; timerSeconds: number | null } | null
   keeperSelectionOpen?: boolean
   sleeperCommissionerId: string | null
   sleeperUsersByPlatformId: SleeperMemberMap
@@ -2640,7 +2641,7 @@ function LeagueTabRouter({
   onSelectTab: (tabId: string) => void
   isPredraftLifecycle: boolean
   draftDateIso: string | null
-  draftSetupSession: { rounds: number; timerSeconds: number | null } | null
+  draftSetupSession: { rounds: number; draftType?: string | null; timerSeconds: number | null } | null
   hasActiveRedraftSeason: boolean
   /** Imported (non AF-hosted) leagues this user has — 10a's "chat is AF-only" note. */
   importedLeagueCount: number
@@ -2701,13 +2702,13 @@ function LeagueTabRouter({
       }
       return null
     }
-    const draftType = readString(
+    const draftType = draftTypeToShow(readString(
       settings.requested_draft_type,
       settings.canonical_draft_mode,
       settings.draft_type,
       nestedDraftSettings.draftType,
       nestedDraftSettings.engineCore,
-    ) ?? 'snake'
+    ), draftSetupSession?.draftType) ?? 'snake'
     const rounds = draftSetupSession?.rounds ?? readNumber(settings.draft_rounds, nestedDraftSettings.rounds) ?? (sport === 'NCAAF' ? 20 : 15)
     const allowInviteLink =
       typeof settings.league_allow_invite_link === 'boolean'

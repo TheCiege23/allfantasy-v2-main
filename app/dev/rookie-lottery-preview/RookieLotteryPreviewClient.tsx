@@ -17,7 +17,7 @@ export function RookieLotteryPreviewClient({ options }: { options: Record<string
   const [ready, setReady] = useState(false)
   useEffect(() => {
     const count = Math.max(1, Number(options.teams) || 6)
-    const format = options.format === 'classic' ? 'classic' as const : 'nba_2027' as const
+    const format = options.format === 'weighted' ? 'weighted' as const : 'nba_2027' as const
     const ranking = options.ranking === 'max_pf' ? 'max_pf' as const : 'record' as const
     const phase = options.phase ?? 'ready'
     const commish = options.role !== 'member'
@@ -45,7 +45,7 @@ export function RookieLotteryPreviewClient({ options }: { options: Record<string
       return answer({
         season: 2027, activeSpecialMode: phase === 'none' ? null : 'nba_lottery', supportsSpecialOrders: true, isCommissioner: commish, scheduledAt, ballCount: plan.ballCount, odds,
         viewerRosterIds: [`t${Math.min(1, count - 1)}`], pickOwners: count > 3 ? { t3: { rosterId: 't1', name: SAMPLE[1][0] } } : {},
-        finishBalls: phase === 'early' ? plan.balls : [], ready: phase !== 'projected' && phase !== 'early', projected: phase === 'projected', warning: null,
+        finishBalls: phase === 'early' ? plan.balls : [], finishOdds: phase === 'early' ? plan.odds : [], ready: phase !== 'projected' && phase !== 'early', projected: phase === 'projected', warning: null,
         chatPosted: Boolean(lottery && Date.now() > rookieLotteryRevealEnd(lottery)), format, ranking, rankedByPointsFor: false,
         protectedTeams: plan.protectedTeams, protectedFloor: plan.protectedFloor, drawCount: plan.drawCount, broadcast,
       })

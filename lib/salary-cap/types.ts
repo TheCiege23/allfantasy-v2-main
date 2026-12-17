@@ -41,6 +41,17 @@ export interface SalaryCapConfig {
   compPickFormula: unknown
   offseasonPhase: string | null
   offseasonPhaseEndsAt: Date | null
+  /** Optional contract rules. Absent means the default named in ./contractTerms.ts. */
+  bidDiscountPercentPerYear?: number
+  practiceSquadCapPercent?: number
+  deadMoneyCurrentPercent?: number
+  practiceSquadDeadPercent?: number
+  holdbackUntilDraftsFinish?: boolean
+  extensionWindowEndsAt?: Date | null
+  restrictedFreeAgencyEnabled?: boolean
+  tenderRaisePercent?: number
+  tenderCompensationRound?: number
+  tenderMatchDays?: number
 }
 
 /** Team ledger row (cap state per roster per year). */

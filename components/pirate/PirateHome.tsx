@@ -20,6 +20,7 @@ import Link from 'next/link'
 import { Anchor, LockKeyhole, Shield, Skull, Sparkles, X } from 'lucide-react'
 import { PlayerAvatar } from '@/components/league/native/screens/PlayerAvatar'
 import type { PiratePlayerPresentation } from '@/lib/pirate/playerPresentation'
+import { pirateHouseRuleLines, type PirateRules } from '@/lib/pirate/rules'
 import './pirate-identity.css'
 import { WeeklyDeck, WeekGuide, ProtectionCoach, StealPreview } from './PirateWeekly'
 import { reviewReasonFor } from '@/lib/pirate/weeklyGuide'
@@ -44,7 +45,7 @@ export type PirateDashboard = Data
 type Data = {
   league: { id: string; name: string | null; sport: string; rosterLimit: number }
   matchup?: { opponentId: string; mine: number | null; theirs: number | null } | null
-  rules: { claimTiming?: string; recoveryProtection?: boolean; exchangeRequiresConsent?: boolean; protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
+  rules: Partial<PirateRules> & { protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
   season: { season?: number; playoffStartWeek: number }
   week: number
   lockAt: string | null
@@ -265,6 +266,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
     return () => { cancelled = true }
   }, [refresh])
 
+  const houseRules = pirateHouseRuleLines(data?.rules ?? {})
   const byId = useMemo(() => new Map((data?.rosters ?? []).map((roster) => [roster.id, roster])), [data?.rosters])
   const rosters = data?.rosters ?? []
   const myRoster = data?.myRosterId ? byId.get(data.myRosterId) : undefined
@@ -774,6 +776,15 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
                   </div>
                 ))}
               </div>
+            </section>
+          )}
+
+          {houseRules.length > 0 && (
+            <section className="pr-card mt-6 rounded-[20px] p-5 sm:p-6" data-testid="pirate-house-rules">
+              <h3 className="pr-text text-lg font-black">House rules</h3>
+              <ul className="pr-muted mt-2 space-y-2 text-sm leading-6">
+                {houseRules.map((line) => <li key={line}>{line}</li>)}
+              </ul>
             </section>
           )}
 
