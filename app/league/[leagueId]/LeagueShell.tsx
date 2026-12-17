@@ -113,6 +113,8 @@ import { countAssignedManagers, leagueLifecycleLabel } from '@/lib/league/setup-
 import type { LeagueSeasonSnapshot } from '@/lib/league/sort-teams-standings'
 import type { LeagueDashboardView } from '@/app/league/[leagueId]/league-dashboard-types'
 import { LeagueActionContext } from '@/components/core-app/LeagueActions'
+import { PlayoffBracketLabel } from '@/components/core-app/PlayoffPositionLabel'
+import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWorkspace'
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import type { LeagueRailData } from '@/components/league/native/LeagueRail'
@@ -372,6 +374,7 @@ export type LeagueShellProps = {
    * our snapshot uuid. Omitted (undefined) → `league.platformLeagueId`, as before.
    */
   sourceLinkLeagueId?: string | null
+  playoffBracket?: PlayoffBracketStatus
   competitionTrackerEnabled?: boolean
   userId: string
   userName: string
@@ -412,6 +415,7 @@ export function LeagueShell({
   allLeagues,
   leagueRail = null,
   sourceLinkLeagueId,
+  playoffBracket,
   competitionTrackerEnabled = false,
   userId,
   userName,
@@ -1920,6 +1924,7 @@ export function LeagueShell({
             )
           }
           headingBadges={isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={league.id} variant="native" /> : null}
+          playoffIndicator={playoffBracket ? <PlayoffBracketLabel status={playoffBracket} /> : null}
           importActions={
             !isAfHostedPlatform(league.platform) ? (
               <ImportedLeagueQuickActions

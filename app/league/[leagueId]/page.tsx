@@ -31,6 +31,7 @@ import { competitionStatus, competitionStatusSelect } from '@/lib/league/competi
 import { LeagueShellClient } from './LeagueShellClient'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { getRailMatchups } from '@/lib/core-app/railMatchups'
+import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import { readUrgencyLeagueIds } from '@/lib/core-app/urgencyBadges'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
@@ -464,7 +465,7 @@ export default async function LeaguePage(
        * league id (null for a CSV-era row: the homepage, as before). Every other platform: unchanged.
        * DB read only (no query at all for a non-Fantrax league), never throws.
        */
-      const [draftSetupSession, railMatchups, railRecords, railPrefs, railNeeds, fantraxIds, intelligenceDepth, keeperSeason] = await Promise.all([
+      const [draftSetupSession, railMatchups, railRecords, playoffBracket, railPrefs, railNeeds, fantraxIds, intelligenceDepth, keeperSeason] = await Promise.all([
         prisma.draftSession.findFirst({
           where: { leagueId },
           orderBy: CURRENT_DRAFT_SESSION_ORDER,
@@ -487,6 +488,9 @@ export default async function LeaguePage(
          * no pinned section, the list in its own order.
          */
         getRailRecords(userId, allLeagues.map((l) => l.id)).catch(() => ({})),
+        isNativePlatform(league.platform)
+          ? getRailPlayoffBrackets(userId, [leagueId]).then(statuses => statuses[leagueId]).catch(() => undefined)
+          : undefined,
         getLeaguePreferences(userId).catch(() => null),
         /*
          * What needs you per league — the /core tab badges' own cached facts (urgencyBadges.ts), read
@@ -555,6 +559,7 @@ export default async function LeaguePage(
           <LeagueDisplayPreferences hidden={readHiddenLeagueSections(userProfile?.notificationPreferences)}>
           <LeagueShellClient
             league={leagueForShell}
+            playoffBracket={playoffBracket}
             competitionTrackerEnabled={showTracker}
             userTeam={userTeam}
             isOwner={isOwner}
