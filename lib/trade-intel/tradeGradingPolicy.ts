@@ -347,7 +347,7 @@ export function resolveTradeGradingPolicy(input: {
       format: 'pirate',
       lifecycle: 'single_season',
       eligibility,
-      objective: 'Improve championship odds after weekly win-and-steal outcomes and the value exposed outside three protection slots.',
+      objective: 'Improve championship odds after weekly win-and-steal outcomes and the value exposed outside the league’s protection slots.',
       primaryOutcome: 'steal_adjusted_championship_odds',
       rosterMethod: 'submitted_lineup',
       allowsFuturePicks: null,
@@ -363,10 +363,10 @@ export function resolveTradeGradingPolicy(input: {
       ],
       supportingEvidence: [...COMMON_SUPPORTING, 'format_phase'],
       rules: [
-        'Block all trades from the start of the Thursday game until the Monday games end.',
-        'Each manager may protect exactly three players; every unprotected starter, bench player, and IR player is eligible to be stolen.',
+        'From the first game of the scoring period until it ends, allow only the trades the commissioner’s policy permits. The default is protected-for-protected.',
+        'Each manager may protect the league’s lock count, three by default; every unprotected starter, bench player, and IR player is eligible to be stolen.',
         'The weekly matchup winner chooses one player from the loser’s unprotected roster.',
-        'Value an incoming player by whether the manager can place him inside the three-player shield and by the value displaced from protection.',
+        'Value an incoming player by whether the manager can place him inside the league’s locks and by the value displaced from protection.',
         'Simulate both the ordinary scoring change and the changed probability and cost of winning or losing future steals.',
       ],
     }

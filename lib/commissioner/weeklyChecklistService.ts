@@ -1,5 +1,6 @@
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { pirateWeekState } from '@/lib/pirate/service'
+import { countOverduePirateRosters } from '@/lib/pirate/autopilot'
 import { prisma } from '@/lib/prisma'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
@@ -240,7 +241,7 @@ export async function readWeeklyChecklist(leagueId: string, now = new Date()): P
 async function readPirateChecklist(leagueId: string, now: Date): Promise<ChecklistItem[]> {
   const state = await pirateWeekState(leagueId)
   const href = `/league/${encodeURIComponent(leagueId)}?tab=pirate`
-  const [total, protectedTeams, pending, overdue, reversedScores] = await Promise.all([
+  const [total, protectedTeams, pending, overdue, reversedScores, overRoster] = await Promise.all([
     prisma.redraftRoster.count({ where: { seasonId: state.season.id, isEliminated: false } }),
     prisma.pirateProtectionSet.count({ where: { leagueId, seasonId: state.season.id, week: state.week, status: 'active' } }),
     prisma.pirateClaim.count({ where: { leagueId, seasonId: state.season.id, status: { in: ['awaiting_selection', 'pending', 'countered', 'queued'] } } }),
@@ -255,6 +256,7 @@ async function readPirateChecklist(leagueId: string, now: Date): Promise<Checkli
         playoffMatchup: { select: { status: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true } },
       },
     }),
+    countOverduePirateRosters(state.league, state.season.id, now),
   ])
   const reversals = reversedScores.filter((row) => {
     const matchup = row.matchup ?? row.playoffMatchup
@@ -275,10 +277,13 @@ async function readPirateChecklist(leagueId: string, now: Date): Promise<Checkli
       ? { en: `${protectedTeams} of ${total} teams saved a protection list.`, es: `${protectedTeams} de ${total} equipos guardaron sus protecciones.` }
       : { en: 'The scoring schedule is missing. Confirm it before the protection deadline.', es: 'Falta el calendario. Confírmalo antes de la fecha límite de protección.' },
   })
-  if (overdue || reversals) items.push({
+  if (overdue || reversals || overRoster) items.push({
     id: 'pirate_review', href, status: 'todo',
     title: { en: 'Review Pirate exceptions', es: 'Revisa las excepciones piratas' },
-    detail: { en: `${overdue} overdue claims and ${reversals} score correction reversals to review.`, es: `${overdue} reclamos vencidos y ${reversals} correcciones de resultados por revisar.` },
+    detail: {
+      en: `${overdue} overdue claims, ${reversals} score correction reversals and ${overRoster} teams over the roster limit to review.`,
+      es: `${overdue} reclamos vencidos, ${reversals} correcciones de resultados y ${overRoster} equipos por encima del límite de plantilla por revisar.`,
+    },
   })
   return items
 }

@@ -18,6 +18,7 @@ import { keeperSettingsConfirmedFrom } from '@/lib/league-contract/keeperProvena
 import { resolveLeagueConcept } from '@/lib/league/leagueConceptOptions'
 import { readConceptAliasTags } from '@/lib/league-contract/conceptAliasTags'
 import { IMPOSSIBLE_PICK_MARKER } from './formatNoteBlocking'
+import { readPirateRules } from '@/lib/pirate/rules'
 
 export type LeagueConcept =
   | 'redraft'
@@ -507,13 +508,13 @@ export function readFormatRules(league: {
      * takeable. So a player's value here depends on whether you can actually
      * keep him, which is a question no value chart asks.
      *
-     * Trading is locked league-wide from Thursday kickoff through the end of
-     * Monday games. Protection status changes steal exposure but does not create
-     * a trade exception. See lib/trade-intel/pirate.ts.
+     * Trading follows the commissioner's policy from the first game of the
+     * scoring period until it ends, in every sport. See lib/trade-intel/pirate.ts.
      */
     futurePicksTradeable = null
+    const locks = readPirateRules(league.settings).protectionLimit
     notes.push(
-      'Pirate: winning a matchup takes a player off the loser, and only your 3 protected players are safe. Anything unprotected — starter, bench, or IR — can be stolen. From the first game of each scoring period until it ends, trades follow the commissioner’s policy (by default only protected-for-protected trades go through), and the tradeable pool shrinks all season because every result moves a player and none come back.',
+      `Pirate: winning a matchup takes a player off the loser, and only your ${locks} protected ${locks === 1 ? 'player is' : 'players are'} safe. Anything unprotected — starter, bench, or IR — can be stolen. From the first game of each scoring period until it ends, trades follow the commissioner’s policy (by default only protected-for-protected trades go through), and the tradeable pool shrinks all season because every result moves a player and none come back.`,
     )
   } else if (concept === 'tournament') {
     /*

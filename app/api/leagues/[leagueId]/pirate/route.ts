@@ -12,7 +12,7 @@ import { assertLeagueCommissioner } from '@/lib/league/league-access'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { getPirateDashboard, readPirateWeekAction, readPirateRosterProtections, seedPirateClaims } from '@/lib/pirate/service'
-import { isPirateClaimTiming, isPirateLeague, isPirateProtectionLimit, isPirateTradePolicy, readPirateRules } from '@/lib/pirate/rules'
+import { isPirateClaimTiming, isPirateLeague, isPirateProtectionLimit, isPirateTradePolicy, PIRATE_COOLDOWN_CEILING, PIRATE_MAX_STEALS_CEILING, readPirateRules } from '@/lib/pirate/rules'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 
 export const dynamic = 'force-dynamic'
@@ -98,19 +98,30 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
   const claimHours = body.claimHours == null ? current.claimHours : Number(body.claimHours)
   const selectionHours = body.selectionHours == null ? current.selectionHours : Number(body.selectionHours)
   const overflowGraceHours = body.overflowGraceHours == null ? current.overflowGraceHours : Number(body.overflowGraceHours)
+  const maxStealsPerSeason = body.maxStealsPerSeason == null ? current.maxStealsPerSeason : Number(body.maxStealsPerSeason)
+  const stealCooldownWeeks = body.stealCooldownWeeks == null ? current.stealCooldownWeeks : Number(body.stealCooldownWeeks)
   if (!isPirateProtectionLimit(protectionLimit, current.protectionLimit) ||
+      !Number.isInteger(maxStealsPerSeason) || maxStealsPerSeason < 0 || maxStealsPerSeason > PIRATE_MAX_STEALS_CEILING ||
+      !Number.isInteger(stealCooldownWeeks) || stealCooldownWeeks < 0 || stealCooldownWeeks > PIRATE_COOLDOWN_CEILING ||
       !Number.isInteger(claimHours) || claimHours < 1 || claimHours > 72 ||
       !Number.isInteger(selectionHours) || selectionHours < 1 || selectionHours > 72 ||
       !Number.isInteger(overflowGraceHours) || overflowGraceHours < 0 || overflowGraceHours > 72 ||
       (body.playoffClaims != null && typeof body.playoffClaims !== 'boolean') ||
       (body.tradePolicy != null && !isPirateTradePolicy(body.tradePolicy)) ||
       (body.claimTiming != null && !isPirateClaimTiming(body.claimTiming)) ||
-      ['exchangeRequiresConsent', 'forfeitIllegalLineup', 'recoveryProtection', 'stolenPlayersCanBeKept', 'weeklyCommissionerSummary'].some((field) => body[field] != null && typeof body[field] !== 'boolean')) {
+      ['exchangeRequiresConsent', 'forfeitIllegalLineup', 'keepLastWeekLocks', 'autoReverseCorrections', 'standingsLocks', 'recoveryProtection', 'stolenPlayersCanBeKept', 'weeklyCommissionerSummary'].some((field) => body[field] != null && typeof body[field] !== 'boolean')) {
     return NextResponse.json({ error: 'Invalid Pirate League settings' }, { status: 400 })
   }
   if (body.weeklyCommissionerSummary === true && !current.weeklyCommissionerSummary &&
       !await pirateCommissionerPlan(prisma, actor)) {
     return NextResponse.json({ error: 'AF Commissioner is required for weekly Pirate summaries.' }, { status: 403 })
+  }
+  // Turning a balance rule on, or tightening it, is AF Commissioner. Loosening one or turning it off never is.
+  const addsBalanceRule = (body.standingsLocks === true && !current.standingsLocks)
+    || (maxStealsPerSeason > 0 && maxStealsPerSeason !== current.maxStealsPerSeason)
+    || (stealCooldownWeeks > 0 && stealCooldownWeeks !== current.stealCooldownWeeks)
+  if (addsBalanceRule && !await pirateCommissionerPlan(prisma, actor)) {
+    return NextResponse.json({ error: 'AF Commissioner is required for the rules that keep teams even.' }, { status: 403 })
   }
   const settings = gate.league.settings && typeof gate.league.settings === 'object' && !Array.isArray(gate.league.settings)
     ? gate.league.settings as Record<string, unknown> : {}
@@ -119,7 +130,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
   const extensions = conceptRules.extensions && typeof conceptRules.extensions === 'object' && !Array.isArray(conceptRules.extensions)
     ? conceptRules.extensions as Record<string, unknown> : {}
   const pirate = {
-    protectionLimit, claimHours, selectionHours, overflowGraceHours,
+    protectionLimit, claimHours, selectionHours, overflowGraceHours, maxStealsPerSeason, stealCooldownWeeks,
     exchangeRequiresConsent: typeof body.exchangeRequiresConsent === 'boolean' ? body.exchangeRequiresConsent : current.exchangeRequiresConsent,
     playoffClaims: typeof body.playoffClaims === 'boolean' ? body.playoffClaims : current.playoffClaims,
     tradePolicy: isPirateTradePolicy(body.tradePolicy) ? body.tradePolicy : current.tradePolicy,
@@ -128,6 +139,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
     stolenPlayersCanBeKept: typeof body.stolenPlayersCanBeKept === 'boolean' ? body.stolenPlayersCanBeKept : current.stolenPlayersCanBeKept,
     weeklyCommissionerSummary: typeof body.weeklyCommissionerSummary === 'boolean' ? body.weeklyCommissionerSummary : current.weeklyCommissionerSummary,
     forfeitIllegalLineup: typeof body.forfeitIllegalLineup === 'boolean' ? body.forfeitIllegalLineup : current.forfeitIllegalLineup,
+    keepLastWeekLocks: typeof body.keepLastWeekLocks === 'boolean' ? body.keepLastWeekLocks : current.keepLastWeekLocks,
+    autoReverseCorrections: typeof body.autoReverseCorrections === 'boolean' ? body.autoReverseCorrections : current.autoReverseCorrections,
+    standingsLocks: typeof body.standingsLocks === 'boolean' ? body.standingsLocks : current.standingsLocks,
   }
   const previousBase = isPirateNativeBaseFormat(gate.league.leagueType) ? gate.league.leagueType : 'redraft'
   if (body.baseFormat != null && !isPirateNativeBaseFormat(body.baseFormat)) {

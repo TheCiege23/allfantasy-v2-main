@@ -18,11 +18,14 @@ import { experienceNote, loadExperience } from './trajectory'
 import { loadManagerProfile, managerPremiumNotes } from './managerPremium'
 import { detectQbFormat } from '@/lib/core-app/slotEligibility'
 import { readProtections, resolveTribeRelation } from './formatState'
+import { isPirateLeague } from '@/lib/pirate/rules'
+import { readHostedPirateShield } from '@/lib/pirate/shield'
 import { crownValue, dethroneNote } from './kingOfTheHill'
 import {
   acquisitionSafety,
   attritionNote as pirateAttritionNote,
   concentrationCorrectionNote,
+  PROTECTION_SLOTS,
   stealExposure,
 } from './pirate'
 import { mergeInversionNote, tribeRelationNote } from './survivor'
@@ -216,6 +219,7 @@ export async function buildTradeContextNotes(args: {
         sport: true,
         settings: true,
         leagueType: true,
+        leagueVariant: true,
         isDynasty: true,
         keeperCount: true,
         keeperCostSystem: true,
@@ -726,6 +730,85 @@ async function guillotineNotes(leagueId: string): Promise<string[]> {
   return notes
 }
 
+/** What the locks, and the players left outside them, mean for this deal. */
+async function pirateNotesFor(args: Parameters<typeof buildFormatNotes>[0], week: number | null): Promise<string[]> {
+  const notes: string[] = []
+  /*
+   * A hosted league's locks live in `pirate_protection_sets` (lib/pirate/shield.ts). A connected
+   * league's house rules live on `Roster.settings` (./formatState.ts).
+   * An ABSENT list is not an empty one: a manager who has not declared protections must not be told
+   * their whole roster is exposed.
+   */
+  const hosted = await readHostedPirateShield(args.leagueId, args.yourRosterId).catch(() => null)
+  const slots = hosted?.limit ?? PROTECTION_SLOTS
+  const prot = hosted ?? await readProtections({
+    leagueId: args.leagueId,
+    platformUserId: args.platformUserId ?? null,
+  }).catch(() => ({ protectedIds: null, basis: null }))
+  if (prot.basis) notes.push(prot.basis)
+
+  if (prot.protectedIds && args.rosterIds.length > 0) {
+    /*
+     * Loaded here rather than threaded from the caller: only this branch needs
+     * roster prices, and every other format would pay for a query it never
+     * reads.
+     */
+    const rows = await prisma.playerValueSnapshot
+      .findMany({
+        where: { sleeperId: { in: args.rosterIds }, source: 'FANTASYCALC' },
+        orderBy: { capturedAt: 'desc' },
+        select: { sleeperId: true, value: true },
+      })
+      .catch((): Array<{ sleeperId: string; value: number }> => [])
+
+    const seen = new Set<string>()
+    const valueBy = new Map<string, number>()
+    for (const r of rows) {
+      if (seen.has(r.sleeperId)) continue
+      seen.add(r.sleeperId)
+      valueBy.set(r.sleeperId, r.value)
+    }
+
+    /* Unpriced roster players stay null, never zero. */
+    const shielded = new Set(prot.protectedIds)
+    /* Who is ACTUALLY unlocked. Assuming the locks went on the most valuable players hid the case
+       that matters most: a star left off the list. */
+    const rosterValues = args.rosterIds.filter((id) => !shielded.has(id)).map((id) => valueBy.get(id) ?? null)
+    const protectedValues = prot.protectedIds.map((id) => valueBy.get(id) ?? null)
+
+    const exposure = stealExposure({
+      rosterValues,
+      protectedCount: 0,
+    })
+    if (exposure) notes.push(exposure.basis)
+
+    /*
+     * Whether what you are acquiring can actually be shielded. Only asked for
+     * the most valuable incoming player — if the best one cannot be protected,
+     * none of the others can either.
+     */
+    const incoming = args.incomingIds
+      .map((id) => valueBy.get(id))
+      .filter((v): v is number => typeof v === 'number' && v > 0)
+    if (incoming.length > 0) {
+      const safety = acquisitionSafety({
+        incomingValue: Math.max(...incoming),
+        protectedValues,
+        slots,
+      })
+      if (safety) notes.push(safety.basis)
+    }
+  }
+
+  const attrition = pirateAttritionNote({
+    currentWeek: week ?? 1,
+    seasonWeeks: regularSeasonWeeks(args.league.settings ?? null),
+  })
+  if (attrition) notes.push(attrition)
+  notes.push(concentrationCorrectionNote({ protectionSlots: slots }))
+  return notes
+}
+
 /**
  * Format rules, and — in a keeper league — what the incoming players actually
  * cost to hold.
@@ -733,6 +816,8 @@ async function guillotineNotes(leagueId: string): Promise<string[]> {
 async function buildFormatNotes(args: {
   league: {
     leagueType: string | null
+    /** Pirate Keeper and Pirate Best Ball keep their base in `leagueType` and `pirate` here. */
+    leagueVariant?: string | null
     isDynasty: boolean | null
     keeperCount: number | null
     keeperCostSystem: string | null
@@ -830,75 +915,10 @@ async function buildFormatNotes(args: {
     return notes
   }
 
-  if (rules.concept === 'pirate') {
-    /*
-     * Protections live on `Roster.settings` — see lib/trade-intel/formatState.ts
-     * for why that column rather than a new table. An ABSENT list is not an
-     * empty one: a manager who has not declared protections must not be told
-     * their whole roster is exposed.
-     */
-    const prot = await readProtections({
-      leagueId: args.leagueId,
-      platformUserId: args.platformUserId ?? null,
-    }).catch(() => ({ protectedIds: null, basis: null }))
-    if (prot.basis) notes.push(prot.basis)
-
-    if (prot.protectedIds && args.rosterIds.length > 0) {
-      /*
-       * Loaded here rather than threaded from the caller: only this branch needs
-       * roster prices, and every other format would pay for a query it never
-       * reads.
-       */
-      const rows = await prisma.playerValueSnapshot
-        .findMany({
-          where: { sleeperId: { in: args.rosterIds }, source: 'FANTASYCALC' },
-          orderBy: { capturedAt: 'desc' },
-          select: { sleeperId: true, value: true },
-        })
-        .catch((): Array<{ sleeperId: string; value: number }> => [])
-
-      const seen = new Set<string>()
-      const valueBy = new Map<string, number>()
-      for (const r of rows) {
-        if (seen.has(r.sleeperId)) continue
-        seen.add(r.sleeperId)
-        valueBy.set(r.sleeperId, r.value)
-      }
-
-      /* Unpriced roster players stay null, never zero. */
-      const rosterValues = args.rosterIds.map((id) => valueBy.get(id) ?? null)
-      const protectedValues = prot.protectedIds.map((id) => valueBy.get(id) ?? null)
-
-      const exposure = stealExposure({
-        rosterValues,
-        protectedCount: prot.protectedIds.length,
-      })
-      if (exposure) notes.push(exposure.basis)
-
-      /*
-       * Whether what you are acquiring can actually be shielded. Only asked for
-       * the most valuable incoming player — if the best one cannot be protected,
-       * none of the others can either.
-       */
-      const incoming = args.incomingIds
-        .map((id) => valueBy.get(id))
-        .filter((v): v is number => typeof v === 'number' && v > 0)
-      if (incoming.length > 0) {
-        const safety = acquisitionSafety({
-          incomingValue: Math.max(...incoming),
-          protectedValues,
-        })
-        if (safety) notes.push(safety.basis)
-      }
-    }
-
-    const attrition = pirateAttritionNote({
-      currentWeek: week ?? 1,
-      seasonWeeks: regularSeasonWeeks(args.league.settings ?? null),
-    })
-    if (attrition) notes.push(attrition)
-    notes.push(concentrationCorrectionNote({}))
-    return notes
+  if (rules.concept === 'pirate' || isPirateLeague(args.league)) {
+    notes.push(...(await pirateNotesFor(args, week)))
+    /* Pirate Keeper keeps its base in the column, so its keeper notes below still apply to it. */
+    if (rules.concept === 'pirate') return notes
   }
 
   if (rules.concept === 'survivor') {
