@@ -16,6 +16,7 @@ export const rookieLotteryCopyEn: Record<string, string> = {
   'rookieLottery.title': '{{season}} Rookie Lottery',
   'rookieLottery.open': 'Open lottery room',
   'rookieLottery.format.nba_2027': 'New NBA format',
+  'rookieLottery.format.weighted': 'Weighted lottery',
   'rookieLottery.format.classic': 'Classic NBA odds',
 
   'rookieLottery.status.waiting': 'Waiting for the commissioner',
@@ -85,6 +86,7 @@ export const rookieLotteryCopyEn: Record<string, string> = {
   'rookieLottery.how.top': 'The first {{n}} picks are drawn. The other lottery teams follow in the order shown here.',
   'rookieLottery.how.floor': 'The {{n}} worst teams cannot pick later than {{pick}}.',
   'rookieLottery.how.floorOne': 'The worst team cannot pick later than {{pick}}.',
+  'rookieLottery.how.redraw': 'The worst team always picks {{pick}} or better. If it misses, the whole lottery is drawn again, so its chance at 1.01 is higher than its balls alone.',
   'rookieLottery.how.streak': 'No team wins 1.01 two years in a row, or a top lottery pick three years in a row.',
   'rookieLottery.how.playoff': 'Playoff teams pick after the lottery, by playoff finish and then seed. The champion picks last.',
 
@@ -123,6 +125,7 @@ export const rookieLotteryCopyEs: Record<string, string> = {
   'rookieLottery.title': 'Sorteo de novatos {{season}}',
   'rookieLottery.open': 'Abrir la sala del sorteo',
   'rookieLottery.format.nba_2027': 'Nuevo formato de la NBA',
+  'rookieLottery.format.weighted': 'Sorteo ponderado',
   'rookieLottery.format.classic': 'Probabilidades clásicas de la NBA',
 
   'rookieLottery.status.waiting': 'Esperando al comisionado',
@@ -192,6 +195,7 @@ export const rookieLotteryCopyEs: Record<string, string> = {
   'rookieLottery.how.top': 'Se sortean las primeras {{n}} selecciones. Los demás equipos del sorteo siguen en el orden que ves aquí.',
   'rookieLottery.how.floor': 'Los {{n}} peores equipos no pueden elegir después de la {{pick}}.',
   'rookieLottery.how.floorOne': 'El peor equipo no puede elegir después de la {{pick}}.',
+  'rookieLottery.how.redraw': 'El peor equipo siempre elige en la {{pick}} o antes. Si no le toca, se repite todo el sorteo, así que su probabilidad de ganar la 1.01 es mayor que la de sus bolas.',
   'rookieLottery.how.streak': 'Ningún equipo gana la 1.01 dos años seguidos, ni una de las primeras selecciones tres años seguidos.',
   'rookieLottery.how.playoff': 'Los equipos de playoffs eligen después del sorteo, según hasta dónde llegaron en los playoffs y luego su clasificación. El campeón elige último.',
 

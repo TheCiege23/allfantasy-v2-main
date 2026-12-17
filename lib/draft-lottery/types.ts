@@ -93,7 +93,7 @@ export interface WeightedLotteryResult {
   revealStepMs?: number
   /** Rookie lottery countdown: when each pick is shown, last lottery pick first, 1.01 last. */
   revealOffsetsMs?: number[]
-  format?: 'nba_2027' | 'classic'
+  format?: 'nba_2027' | 'weighted' | 'classic'
   /** Drawn before the playoffs finished, so the playoff teams' slots are read live until they do. */
   playoffPending?: boolean
 }

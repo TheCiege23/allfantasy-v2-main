@@ -8,7 +8,7 @@ import { fillCopy } from '@/lib/i18n/quick-create-copy'
 import type { WeightedLotteryResult } from '@/lib/draft-lottery/types'
 import type { RookieLotteryBroadcast } from '@/lib/rookie-order/rookieLotteryBroadcast'
 import type { RookieLotteryOddsRow } from '@/lib/rookie-order/specialRookieOrderService'
-import type { RookieLotteryFormat, RookieLotteryRanking } from '@/lib/rookie-order/specialRookieOrder'
+import type { RookieLotteryDrawFormat, RookieLotteryRanking } from '@/lib/rookie-order/specialRookieOrder'
 import { RookieLotteryDrum, type DrumBall, type DrumDraw, type DrumTeam } from './RookieLotteryDrum'
 import './rookie-lottery.css'
 
@@ -26,7 +26,7 @@ type LotteryView = {
   ready: boolean
   warning: string | null
   chatPosted: boolean
-  format?: RookieLotteryFormat
+  format?: RookieLotteryDrawFormat
   ranking?: RookieLotteryRanking
   rankedByPointsFor?: boolean
   projected?: boolean
@@ -34,6 +34,7 @@ type LotteryView = {
   protectedFloor?: number
   drawCount?: number
   finishBalls?: number[]
+  finishOdds?: number[]
   supportsSpecialOrders?: boolean
   broadcast: RookieLotteryBroadcast
 }
@@ -83,12 +84,15 @@ function Avatar({ name, src, color }: { name: string; src?: string | null; color
 }
 
 /** Finishes in a row that earn the same number of balls, worst first. */
-function groupFinishes(balls: readonly number[]): { from: number; to: number; balls: number }[] {
-  const groups: { from: number; to: number; balls: number }[] = []
+type Finish = { from: number; to: number; balls: number; odds: number }
+/** Finishes that earn the same balls and the same chance share a row. */
+function groupFinishes(balls: readonly number[], odds: readonly number[]): Finish[] {
+  const groups: Finish[] = []
   balls.forEach((count, index) => {
     const last = groups.at(-1)
-    if (last?.balls === count) last.to = index + 1
-    else groups.push({ from: index + 1, to: index + 1, balls: count })
+    const chance = odds[index] ?? 0
+    if (last?.balls === count && Math.abs(last.odds - chance) < 0.01) last.to = index + 1
+    else groups.push({ from: index + 1, to: index + 1, balls: count, odds: chance })
   })
   return groups
 }
@@ -280,7 +284,7 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
   const odds = useMemo(() => view?.odds ?? [], [view?.odds])
   const teamIndex = useMemo(() => new Map(odds.map((row, index) => [row.rosterId, index])), [odds])
   const ownBalls = !result || Boolean(replaySteps)
-  const early = useMemo(() => groupFinishes(odds.length || result ? [] : view?.finishBalls ?? []), [odds.length, result, view?.finishBalls])
+  const early = useMemo(() => groupFinishes(odds.length || result ? [] : view?.finishBalls ?? [], view?.finishOdds ?? []), [odds.length, result, view?.finishBalls, view?.finishOdds])
   // Before the season no ball has a team yet, so the drum colors them by what each finish earns.
   const contents = JSON.stringify(early.length
     ? early.map((group) => [`finish-${group.from}`, '', null, group.balls * (group.to - group.from + 1)])
@@ -448,7 +452,7 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
                     </p>
                   )}
                   {why && <p>{why}</p>}
-                  {format === 'nba_2027' && floor > 0 && rank <= (view.protectedTeams ?? 0) && <p>{text('yours.floor', { pick: pickLabel(floor) })}</p>}
+                  {floor > 0 && rank <= (view.protectedTeams ?? 0) && <p>{text('yours.floor', { pick: pickLabel(floor) })}</p>}
                   {row.limit && <p className="note">{text(`limit.${row.limit}`)}</p>}
                   {bought && <p className="note">{text('yours.bought', { team: row.displayName })}</p>}
                   {sold && <p className="note">{text('yours.sold', { team: pickOwners[row.rosterId].name })}</p>}
@@ -471,7 +475,7 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
                 <tr key={group.from}>
                   <th scope="row"><i style={{ background: teamColor(index) }} aria-hidden />{group.to > group.from ? `${group.from}–${group.to}` : group.from === 1 ? text('early.worst') : group.from}</th>
                   <td>{number(group.balls)}</td>
-                  <td>{percent(100 * group.balls / view.ballCount)}</td>
+                  <td>{percent(group.odds)}</td>
                 </tr>
               ))}
               <tr><th scope="row"><i aria-hidden />{text('order.playoff')}</th><td>0</td><td>—</td></tr>
@@ -582,8 +586,9 @@ export function RookieLotteryBoard({ leagueId, requestedSeason, embedded = false
           <summary>{text('how')}</summary>
           <ul className="how">
             <li>{text('how.balls')}</li>
-            <li>{format === 'nba_2027' ? text('how.all') : text('how.top', { n: total })}</li>
-            {floor > 0 && (view.protectedTeams ?? 0) > 0 && (
+            <li>{format === 'classic' ? text('how.top', { n: total }) : text('how.all')}</li>
+            {format === 'weighted' && field > 3 && <li>{text('how.redraw', { pick: pickLabel(3) })}</li>}
+            {format === 'nba_2027' && floor > 0 && (view.protectedTeams ?? 0) > 0 && (
               <li>{view.protectedTeams === 1 ? text('how.floorOne', { pick: pickLabel(floor) }) : text('how.floor', { n: view.protectedTeams!, pick: pickLabel(floor) })}</li>
             )}
             {format === 'nba_2027' && <li>{text('how.streak')}</li>}

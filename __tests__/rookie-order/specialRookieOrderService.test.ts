@@ -122,13 +122,14 @@ describe('special rookie draft preview and seating', () => {
     expect(later.odds).toHaveLength(2)
   })
 
-  it('defaults to the 2027 format and lets the commissioner pick classic', async () => {
+  it('defaults to the 2027 format, and a league on the old classic odds draws the weighted lottery', async () => {
     stateful({})
     expect(await previewSpecialRookieOrder('league', 'nba_lottery')).toMatchObject({ format: 'nba_2027', ranking: 'record', ballCount: 8, drawCount: 4 })
     stateful({ lotteryFormat: 'classic' })
-    const classic = await previewSpecialRookieOrder('league', 'nba_lottery')
-    expect(classic.odds.map((row) => row.weight)).toEqual([48, 33, 15, 4])
-    expect((await drawSpecialRookieLottery('league')).lottery).toMatchObject({ format: 'classic', ballCount: 100 })
+    const weighted = await previewSpecialRookieOrder('league', 'nba_lottery')
+    expect(weighted).toMatchObject({ format: 'weighted', protectedTeams: 1, protectedFloor: 3 })
+    expect(weighted.odds.map((row) => row.weight)).toEqual([14, 14, 14, 13])
+    expect((await drawSpecialRookieLottery('league')).lottery).toMatchObject({ format: 'weighted', ballCount: 55 })
   })
 
   it('ranks by record, then head-to-head, then points for', async () => {

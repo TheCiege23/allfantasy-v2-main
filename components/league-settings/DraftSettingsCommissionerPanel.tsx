@@ -855,7 +855,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
             <div className="space-y-4" data-testid="rookie-lottery-settings">
               <div className="space-y-2" role="radiogroup" aria-label={t('lsEd.dr.lottery.title')}>
                 <p className="text-[13px] font-semibold text-white/90">{t('lsEd.dr.lottery.title')}</p>
-                {(['nba_2027', 'classic'] as const).map((format) => (
+                {(['nba_2027', 'weighted'] as const).map((format) => (
                   <RookieModeOption key={format} checked={lottery.format === format} disabled={ro || rookieSaving} tone="cyan"
                     icon={<Shuffle className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden />}
                     title={t(`lsEd.dr.lottery.${format}`)} description={t(`lsEd.dr.lottery.${format}.desc`)}
