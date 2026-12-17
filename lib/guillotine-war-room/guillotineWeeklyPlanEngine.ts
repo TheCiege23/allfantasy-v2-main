@@ -41,20 +41,24 @@ export function buildWeeklyPlan(context: GuillotineWarRoomContext, rosterId: str
     return {
       rosterId,
       riskLevel: 'eliminated',
-      headline: 'Eliminated — no further survival actions this season.',
-      steps: [{ order: 1, action: 'Review', detail: survival.explanationFacts[0] ?? 'Team is eliminated.' }],
+      headline: 'Your team has been chopped.',
+      steps: [{ order: 1, action: 'No moves left', detail: survival.explanationFacts[0]! }],
       missingDataFlags: [...new Set(survival.missingDataFlags)],
     }
   }
 
-  // 1) Lineup.
-  steps.push({
-    order: order++,
-    action: 'Set the safest lineup',
-    detail: lineup.posture === 'ceiling_needed'
-      ? `You are at survival risk — start a high-floor core but consider a ceiling swing${lineup.ceilingSwing ? ` (e.g. ${lineup.ceilingSwing.playerName})` : ''}.`
-      : 'Start your highest-floor lineup — avoid risky boom/bust starts while safe.',
-  })
+  // 1) Lineup — unless the league sets it. 🛑 A best ball Guilly manager was told to "Set the safest lineup", a
+  // screen that league does not have (Guilly audit, 2026-12-15).
+  const bestBall = context.bestBallLineups === true
+  if (!bestBall) {
+    steps.push({
+      order: order++,
+      action: 'Set the safest lineup',
+      detail: lineup.posture === 'ceiling_needed'
+        ? `You are at survival risk — start a high-floor core but consider a ceiling swing${lineup.ceilingSwing ? ` (e.g. ${lineup.ceilingSwing.playerName})` : ''}.`
+        : 'Start your highest-floor lineup — avoid risky boom/bust starts while safe.',
+    })
+  }
 
   // 2) Roster weakness / waivers.
   if (roster.weaknesses.length > 0) {
@@ -78,9 +82,13 @@ export function buildWeeklyPlan(context: GuillotineWarRoomContext, rosterId: str
     survival.riskLevel === 'critical'
       ? 'CHOP ZONE — maximize this period to survive.'
       : survival.riskLevel === 'high'
-        ? 'High elimination risk — secure your floor and consider an upside swing.'
+        ? bestBall
+          ? 'High elimination risk — your best lineup counts automatically, so add the strongest scorer you can.'
+          : 'High elimination risk — secure your floor and consider an upside swing.'
         : survival.riskLevel === 'moderate'
-          ? 'Bubble — play a strong floor and make selective moves.'
+          ? bestBall
+            ? 'Bubble — one strong pickup can keep you clear of the chop.'
+            : 'Bubble — play a strong floor and make selective moves.'
           : survival.riskLevel === 'safe'
             ? 'Safe — protect your lead and conserve FAAB.'
             : 'Survival risk is limited (no elimination line yet).'

@@ -89,7 +89,7 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
     }
   }
 
-  // A Guilly league's own problems (2026-12-02): a stuck chop, unpaid FAAB, chopped teams still holding players.
+  // A Guilly league's own problems (2026-12-02): a tie to decide, a stuck chop, unpaid FAAB, chopped teams still holding players.
   const guillotine = native && (league.leagueType === 'guillotine' || league.guillotineMode === true)
   const [snapshots, managerHealth, teams, guillotineSignals] = await Promise.all([
     getCommissionerHubHealthForUser(viewerUserId, [

@@ -6,6 +6,8 @@ import { readPlayoffFormat } from '@/lib/core-app/outlookFormat'
 import { simulateSeason, type SimInput } from '@/lib/core-app/outlookSim'
 import { canCertifyWeeklyPlayoffStatus, nativeWeeklyLeague, weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 import { assessContention } from '@/lib/trade-intel/contention'
+import { isTeamEliminated } from '@/lib/core-app/teamElimination'
+import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import type { TradeAdviceSeason, TradeAdviceTeam } from './tradeAdvice'
 
 type OutlookLeague = {
@@ -80,11 +82,28 @@ export async function loadTradeSeasonOutlook(league: OutlookLeague, standings: O
       where: { leagueId: league.id, season: { season: league.season } },
       select: { id: true, isEliminated: true },
     })
+    const unmatched: OutlookRoster[] = []
+    const note = (roster: OutlookRoster, eliminated: boolean) => out.set(roster.id, {
+      label: eliminated ? 'Eliminated' : 'Still active',
+      detail: eliminated ? 'This team has been eliminated.' : 'The next elimination makes immediate lineup help especially important.',
+      eliminated, currentPlayoffPct: null })
     for (const roster of rosters) {
       const team = native.find((entry) => entry.id === roster.redraftRosterId)
-      if (team) out.set(roster.id, { label: team.isEliminated ? 'Eliminated' : 'Still active',
-        detail: team.isEliminated ? 'This team has been eliminated.' : 'The next elimination makes immediate lineup help especially important.',
-        eliminated: team.isEliminated, currentPlayoffPct: null })
+      if (team) note(roster, team.isEliminated)
+      else unmatched.push(roster)
+    }
+    /*
+     * An imported league has no season rosters here, so every team read as "not known" and a chopped team was still
+     * offered as a trade partner (Guilly audit, 2026-12-15). Who is out comes from the provider's own scores and
+     * rosters; when those cannot say, the team is left without a status rather than called active.
+     */
+    if (unmatched.length && !nativeWeeklyLeague(league)) {
+      const gone = await readEliminatedTeams(league.id)
+      for (const roster of unmatched) {
+        const eliminated = gone.rosterIds.has(roster.id) ||
+          isTeamEliminated({ playerData: roster.playerData, league, eliminationRecorded: false })
+        if (eliminated || gone.eligibilityKnown !== false) note(roster, eliminated)
+      }
     }
     return out
   }

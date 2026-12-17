@@ -43,7 +43,9 @@ export function evaluateDroppedPlayers(context: GuillotineWarRoomContext, roster
     }
   }
 
-  const targetPositions = new Set(evaluateRosterRisk(context, rosterId).weaknesses.map((w) => w.position))
+  // A chopped team can read the pool but not claim from it: it has no weakness left to fill.
+  const out = context.standings.some((s) => s.rosterId === rosterId && s.eliminated)
+  const targetPositions = new Set(out ? [] : evaluateRosterRisk(context, rosterId).weaknesses.map((w) => w.position))
   const targets: GuillotineDroppedRanking[] = context.droppedPlayers
     .map((d) => ({ d, atNeed: targetPositions.has(d.position) }))
     .sort((a, b) => {
@@ -65,6 +67,7 @@ export function evaluateDroppedPlayers(context: GuillotineWarRoomContext, roster
   const facts: string[] = [`${context.droppedPlayers.length} player(s) in the eliminated-team pool.`]
   const atNeedCount = targets.filter((t) => t.atNeed).length
   if (atNeedCount) facts.push(`${atNeedCount} address a current weakness — strong survival-relevant adds.`)
+  if (out) facts.push('This team has been chopped, so only the surviving teams can claim them.')
 
   return {
     rosterId,

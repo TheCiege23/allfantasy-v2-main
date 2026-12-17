@@ -11,6 +11,7 @@ import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
 import { isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { buildGuillotineAIContext } from '@/lib/guillotine/ai/GuillotineAIContext'
+import { loadGuillotineAskerFacts } from '@/lib/guillotine/ai/guillotineAskerFacts'
 import { generateGuillotineAI } from '@/lib/guillotine/ai/GuillotineAIService'
 import { hasGuillotineAiRecapPlan, postAiGuillotineRecap } from '@/lib/guillotine/weeklyRecap'
 import type { GuillotineAIType } from '@/lib/guillotine/ai/GuillotineAIService'
@@ -85,13 +86,14 @@ export async function POST(
   }
 
   const weekOrPeriod = Math.max(1, parseInt(String(body.week ?? body.weekOrPeriod ?? 1), 10) || 1)
-  const userRosterId = body.userRosterId ?? undefined
+  // The asker's team is the signed-in member's own, read here; a team id in the request is ignored.
+  const asker = type === 'survival' || type === 'waiver' ? await loadGuillotineAskerFacts(leagueId, userId, type) : null
 
   const deterministic = await buildGuillotineAIContext({
     leagueId,
     weekOrPeriod,
     type,
-    userRosterId,
+    asker,
   })
   if (!deterministic) {
     return NextResponse.json({ error: 'Could not build context' }, { status: 500 })

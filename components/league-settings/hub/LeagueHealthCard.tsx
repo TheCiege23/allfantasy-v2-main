@@ -252,7 +252,8 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
             {summary === undefined || offseason || !summary?.managersRead
               ? t('Managers to check on')
               : needCount === 0
-                ? t('Nobody needs you right now')
+                // Below it the card may still ask for the commissioner (a tied chop), so "nobody" is only said of managers.
+                ? t(summary.alerts?.length ? 'No managers to check on' : 'Nobody needs you right now')
                 : needCount === 1
                   ? t('1 manager needs you')
                   : `${needCount} ${t('managers need you')}`}

@@ -56,6 +56,13 @@ export function buildGuillotineWarRoomPrompt(inputs: GuillotineWarRoomPromptInpu
   lines.push('=== GUILLY LEAGUE CONTEXT ===')
   lines.push(`Sport=${context.sport} Season=${context.season} Week=${context.currentWeek} Active=${context.activeTeamCount} Eliminated=${context.eliminatedTeamCount}`)
   lines.push(`Rules: elimination W${context.guillotine.eliminationStartWeek}-${context.guillotine.eliminationEndWeek ?? 'end'}, ${context.guillotine.teamsPerChop} chopped/period, danger margin ${context.guillotine.dangerMarginPoints}, tiebreaker ${context.guillotine.tiebreaker}, trades ${context.guillotine.tradesEnabled ? 'ON' : 'OFF'}.`)
+  if (context.bestBallLineups) {
+    lines.push('LINEUPS: this is a best ball league. Every team’s best lineup counts automatically; nobody sets one. Never give start/sit or lineup advice.')
+  }
+  const out = inputs.survival?.riskLevel === 'eliminated'
+  if (out) {
+    lines.push('THE USER’S TEAM HAS BEEN CHOPPED. It cannot add, drop, bid on or trade players, and has no lineup to set. Say so, and never suggest any of those for it. You can still explain the league and who is in danger.')
+  }
   lines.push(`DATA AVAILABILITY: ${fmtAvailability(context)}`)
   if (context.missingDataFlags.length) {
     lines.push('MISSING-DATA FLAGS:')
@@ -77,7 +84,8 @@ export function buildGuillotineWarRoomPrompt(inputs: GuillotineWarRoomPromptInpu
     for (const f of inputs.survival.explanationFacts) lines.push(`  FACT: ${f}`)
   }
 
-  if (inputs.rosterRisk) {
+  // An emptied roster reads as "critical" at every position; for a team that is out that is not a weakness.
+  if (inputs.rosterRisk && !out) {
     lines.push('')
     lines.push(`=== DETERMINISTIC ROSTER RISK (floorRisk ${inputs.rosterRisk.floorRiskScore}/100) ===`)
     for (const w of inputs.rosterRisk.weaknesses) lines.push(`  WEAKNESS ${w.position} (${w.severity}): ${w.reason}`)
@@ -94,7 +102,10 @@ export function buildGuillotineWarRoomPrompt(inputs: GuillotineWarRoomPromptInpu
   if (inputs.faab) {
     lines.push('')
     lines.push(`=== DETERMINISTIC FAAB PLAN (posture=${inputs.faab.posture}) ===`)
-    lines.push(`  remaining=${inputs.faab.faabRemaining ?? 'n/a'} suggestedMaxBid=${inputs.faab.suggestedMaxBid ?? 'n/a'} (${Math.round(inputs.faab.suggestedMaxBidPct * 100)}%)`)
+    // A team that is out has no bid to size; printing "max bid n/a (0%)" beside its leftover FAAB invites one.
+    if (inputs.faab.posture !== 'none') {
+      lines.push(`  remaining=${inputs.faab.faabRemaining ?? 'n/a'} suggestedMaxBid=${inputs.faab.suggestedMaxBid ?? 'n/a'} (${Math.round(inputs.faab.suggestedMaxBidPct * 100)}%)`)
+    }
     for (const f of inputs.faab.explanationFacts) lines.push(`  FACT: ${f}`)
   }
 

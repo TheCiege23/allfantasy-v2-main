@@ -38,6 +38,19 @@ export function evaluateLineupSafety(context: GuillotineWarRoomContext, rosterId
     return { rosterId, suggestedStarters: [], ceilingSwing: null, posture: 'limited', confidence: 'none', explanationFacts: ['Roster not found in this league.'], missingDataFlags }
   }
 
+  // No lineup to set: the team is out, or the league sets every lineup itself (best ball).
+  if (team.eliminated || context.bestBallLineups) {
+    return {
+      rosterId,
+      suggestedStarters: [],
+      ceilingSwing: null,
+      posture: 'limited',
+      confidence: 'none',
+      explanationFacts: [team.eliminated ? 'This team has been chopped, so it has no lineup to set.' : 'This is a best ball league: the best lineup counts automatically.'],
+      missingDataFlags: [...new Set(missingDataFlags)],
+    }
+  }
+
   const ranked = team.players
     .filter((p) => p.slotType !== 'ir')
     .map((p) => ({ p, ...playerValue(p) }))

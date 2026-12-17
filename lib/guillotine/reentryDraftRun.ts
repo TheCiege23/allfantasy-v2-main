@@ -26,6 +26,7 @@ import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
 import { leagueRosterLimit } from '@/lib/league/rosterLimit'
 import { resolveRedraftRosterIds } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterResolver'
+import { recordTeamsReinstated } from './guillotineLedger'
 import { planRedemption, readRedemption, type GuillotineRedemption } from './redemption'
 import { filterReentryPool, REENTRY_RUN_KEY, reentryDraftDecision, reentryFaab, reentryRunForSeason, type ReentryRun, type ReentrySeasonRef } from './reentryDraft'
 import { readPeriodWeeks } from './eliminationPeriods'
@@ -259,6 +260,7 @@ export async function runReentryDraftForSeason(args: { seasonId: string; now?: D
       return true
     })
     if (!opened) return { outcome: 'done' }
+    await recordTeamsReinstated({ leagueId, week: W, rosterIds: redraftIds, via: 'reentry' })
     const draftId = await openReentryDraft({ leagueId, seasonId: season.id, league, week: W, rosterIds, pickSeconds: redemption.pickSeconds, seasonRef })
     return { outcome: 'opened', week: W, draftId, rosterIds }
   } catch (error) {

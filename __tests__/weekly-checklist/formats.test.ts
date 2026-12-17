@@ -34,7 +34,8 @@ vi.mock('@/lib/prisma', () => ({
 }))
 
 import { buildWeeklyChecklist, type WeeklyChecklistInput } from '@/lib/commissioner/weeklyChecklist'
-import { checklistFormat, isPlainRedraft, readWeeklyChecklist, waitingChopTiebreak } from '@/lib/commissioner/weeklyChecklistService'
+import { checklistFormat, isPlainRedraft, readWeeklyChecklist } from '@/lib/commissioner/weeklyChecklistService'
+import { waitingChopTiebreak } from '@/lib/guillotine/commissionerTiebreak'
 
 const NOW = new Date('2026-10-21T15:00:00Z')
 const HOUR = 3_600_000

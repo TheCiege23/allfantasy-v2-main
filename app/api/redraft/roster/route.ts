@@ -34,6 +34,7 @@ import { getTeamLogo } from '@/lib/players/getTeamLogo'
 import { resolveRedraftRosterLookup, resolveRedraftRosterLookupReadOnly } from '@/lib/redraft/redraftRosterIdentity'
 import { checkTaxiSave, logTaxiPromotions } from '@/lib/taxi/taxiRulesService'
 import { isRosterChopped } from '@/lib/guillotine/guillotineGuard'
+import { usesGuillotineRecords } from '@/lib/guillotine/nativeGuillotineScreens'
 
 const CHOPPED_TEAM_LINEUP_MESSAGE = 'This team has been eliminated and cannot make roster changes.'
 import { recordRedraftRosterMoveHistory } from '@/lib/redraft/rosterMoveHistory'
@@ -685,7 +686,7 @@ export async function PATCH(req: NextRequest) {
    * chopped team could still save a lineup here. Either mark counts: the season roster's `isEliminated` (what the
    * engine sets on a chop) or the league roster's chop record.
    */
-  if (leagueForLock?.guillotineMode === true || String(leagueForLock?.leagueVariant ?? '').toLowerCase() === 'guillotine') {
+  if (leagueForLock && usesGuillotineRecords(leagueForLock)) {
     let chopped = roster.isEliminated === true
     if (!chopped) {
       const leagueRoster = await prisma.roster.findFirst({ where: { leagueId: roster.leagueId, redraftRosterId: roster.id }, select: { id: true } })

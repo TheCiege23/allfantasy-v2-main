@@ -16,6 +16,7 @@ import { BEFORE_CORRECTION_CUTOFF_REASON } from './correctionCutoffReason'
 import { releaseChoppedRosters } from './GuillotineRosterReleaseEngine'
 import { IMPORTED_CHOP_REASON, isImportedLeague } from './importedLeagueGuard'
 import { appendEvent } from './GuillotineEventLog'
+import { recordTeamsEliminated } from './guillotineLedger'
 import { applyFaabAfterChop } from './faabAfterChop'
 import { postChopToLeagueChat } from './guillotineChat'
 import { postAutomaticGuillotineRecap } from './weeklyRecap'
@@ -27,12 +28,13 @@ import type { GuillotineChopResult, PeriodScoreRow } from './types'
 import { applyImmunity, immuneRosterIds, readAdvanced, scheduledChops } from './chopSchedule'
 import { applyTopScorerBonus } from './faabBonus'
 import { leagueReleaseTiming } from './releaseTiming'
+import { chopClaimRoute } from './chopClaimRouteLoad'
 import { draftSlotTiebreakLastWeek, previousPeriodEnd, readPeriodWeeks } from './eliminationPeriods'
 import { describeFaabPayout, movesChoppedFaab, readFaabOnChop, readFaabOnChopPercent } from './faabOnChop'
 import { markFaabPayoutPending, redistributeChoppedFaab, retryPendingFaabPayouts } from './faabOnChopApply'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
-import { readCommissionerTiebreak, tiebreakKey, tiebreakState } from './commissionerTiebreak'
-import { AWAITING_COMMISSIONER_TIEBREAK_REASON, holdChopForCommissioner } from './commissionerTiebreakStore'
+import { readCommissionerTiebreak, tiebreakKey, tiebreakState, type CommissionerTiebreakEntry } from './commissionerTiebreak'
+import { AWAITING_COMMISSIONER_TIEBREAK_REASON, holdChopForCommissioner, noteCommissionerTiebreakLapsed } from './commissionerTiebreakStore'
 
 export interface RunEliminationInput {
   leagueId: string
@@ -152,7 +154,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
   // A failure after state writes but before the audit must fail closed on retry too.
   // Bound states to this season's creation time so a previous year's chop is not reused.
   const seasonRow = seasonId ? await prisma.guillotineSeason.findUnique({ where: { id: seasonId }, select: { createdAt: true } }) : null
-  const endgameLeague = await prisma.league.findUnique({ where: { id: input.leagueId }, select: { settings: true, guillotineEndgame: true } })
+  const endgameLeague = await prisma.league.findUnique({ where: { id: input.leagueId }, select: { settings: true, guillotineEndgame: true, sport: true } })
   const endgame = resolveGuillotineEndgame(endgameLeague ?? {})
   // AF Commissioner chop schedule (lib/guillotine/chopSchedule.ts): steps, double-chop and no-chop weeks.
   const advanced = readAdvanced(endgameLeague?.settings)
@@ -270,6 +272,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
    * After the window, or for a tie that changed under a decision, the next step's answer stands, as it always did.
    */
   let commissionerDecided = false
+  let lapsedTiebreak: { key: string; entry: CommissionerTiebreakEntry } | null = null
   if (resolved?.awaitingCommissioner && !input.commissionerChoppedRosterIds?.length) {
     const asked = resolved.awaitingCommissioner
     const key = tiebreakKey(input.season, input.weekOrPeriod)
@@ -285,6 +288,8 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
     } else if (state === 'none' || state === 'waiting') {
       await holdChopForCommissioner({ leagueId: input.leagueId, key, week: input.weekOrPeriod, existing: entry, tiedRosterIds: asked.tiedRosterIds, needed: asked.needed, now: askedAt })
       return { leagueId: input.leagueId, weekOrPeriod: input.weekOrPeriod, choppedRosterIds: [], tiebreakStepUsed: null, reason: AWAITING_COMMISSIONER_TIEBREAK_REASON }
+    } else if (state === 'expired' && entry) {
+      lapsedTiebreak = { key, entry }
     }
   }
   const { choppedRosterIds, stepUsed, reason } = resolved
@@ -514,6 +519,12 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
     reason,
     commissionerOverride: Boolean(input.commissionerChoppedRosterIds?.length) || commissionerDecided,
   })
+  await recordTeamsEliminated({
+    leagueId: input.leagueId,
+    week: input.weekOrPeriod,
+    rosterIds: choppedRosterIds.map((id) => redraftById.get(id) ?? id),
+    byCommissioner: Boolean(input.commissionerChoppedRosterIds?.length) || commissionerDecided,
+  })
 
   /*
    * The chopped team's unspent FAAB, when the commissioner chose to pass it on (lib/guillotine/faabOnChop.ts): split
@@ -618,6 +629,16 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
         }
       : null
 
+  // One answer for the chat post and the alerts (./chopClaimRoute.ts).
+  const claim = await chopClaimRoute({
+    leagueId: input.leagueId,
+    sport: endgameLeague?.sport,
+    season: input.season,
+    settings: endgameLeague?.settings,
+    week: input.weekOrPeriod,
+    timing: releaseTiming,
+  }).catch(() => null)
+
   if (!input.skipChat && input.systemUserId) {
     // Best-effort. The chop is already recorded; an announcement that fails must not turn a completed
     // elimination into a failed one — the caller would retry a week that has already been chopped.
@@ -630,6 +651,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
         userId: input.systemUserId,
         season: input.season,
         line: chopLine,
+        claim,
       })
     } catch {
       /* the league goes unannounced this week; the chop stands */
@@ -666,11 +688,25 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       aliveRosterIds: evalResult.scores.map((s) => s.rosterId),
       displayNames: await getDisplayNamesForRosters(input.leagueId, choppedRosterIds),
       rosterReleaseTiming: releaseTiming,
+      claim,
       periodWeeks: readPeriodWeeks(endgameLeague?.settings),
       line: chopLine,
     })
   } catch (e) {
     console.warn('[guillotine] chop alerts not sent; the chop stands', e instanceof Error ? e.message : 'unknown error')
+  }
+
+  // Their window closed unanswered: the commissioner is told which rule decided instead (never throws).
+  if (lapsedTiebreak) {
+    await noteCommissionerTiebreakLapsed({
+      leagueId: input.leagueId,
+      ...lapsedTiebreak,
+      week: input.weekOrPeriod,
+      stepUsed,
+      periodWeeks: readPeriodWeeks(endgameLeague?.settings),
+      choppedNames: choppedRosterIds.map((id) => revealNames?.[id]).filter((n): n is string => Boolean(n) && n !== UNKNOWN_MANAGER_NAME),
+      now: new Date(),
+    })
   }
 
   await appendEvent(input.leagueId, 'chop_animation_trigger', {

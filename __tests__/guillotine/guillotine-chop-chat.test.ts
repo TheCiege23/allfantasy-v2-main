@@ -39,6 +39,23 @@ describe('postChopToLeagueChat', () => {
     )
   })
 
+  /* Guilly audit, 2026-12-15: an auction league's post sent everyone to a waiver run that would never hold them. */
+  it('🛑 says how the players can be had when it is not a waiver run', async () => {
+    const post = (claim: Parameters<typeof postChopToLeagueChat>[0]['claim']) =>
+      postChopToLeagueChat({ leagueId: 'L1', weekOrPeriod: 3, choppedRosterIds: ['R-b'], displayNames: { 'R-b': 'Bravo' }, userId: 'owner-1', claim })
+    create.mockClear()
+    await post({ kind: 'auction', startDelayMinutes: 30 })
+    await post({ kind: 'free_agents' })
+    await post({ kind: 'bye_day', awardAt: new Date('2026-12-15T12:00:00Z') })
+    await post({ kind: 'waivers' })
+    expect(create.mock.calls.map((c) => String(c[2]).replace('Week 3 — Bravo has been chopped. ', ''))).toEqual([
+      'Their players go up in a live auction, starting in about 30 minutes.',
+      'Their players are free agents now.',
+      'You can put in claims on their players until Tuesday at 7 AM ET.',
+      'Their roster has been released to waivers.',
+    ])
+  })
+
   it('names every team when more than one is chopped', async () => {
     await postChopToLeagueChat({
       leagueId: 'L1',

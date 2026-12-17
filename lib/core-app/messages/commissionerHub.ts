@@ -92,6 +92,7 @@ export const commissionerHubMessages = defineMessages({
     notPublished: 'not published in this league’s platform settings',
     noTradeDeadline: 'No deadline — trades stay open all season',
     tradeDeadlineWeek: (week: number) => `Week ${week}`,
+    playoffsNoneGuilly: 'None. The last team standing wins.',
     playoffsDefaults: 'this league’s playoff format was never ingested — the stored values are schema defaults, not its real settings',
     playoffsTop: (teams: number) => `Top ${teams}`,
     playoffsFrom: (start: number) => `from Week ${start}`,
@@ -167,6 +168,7 @@ export const commissionerHubMessages = defineMessages({
     notPublished: 'no figura en la configuración de la plataforma de esta liga',
     noTradeDeadline: 'Sin fecha límite: los intercambios siguen abiertos toda la temporada',
     tradeDeadlineWeek: (week) => `Semana ${week}`,
+    playoffsNoneGuilly: 'No hay. Gana el último equipo en pie.',
     playoffsDefaults:
       'el formato de playoffs de esta liga nunca se importó: los valores guardados son los predeterminados, no su configuración real',
     playoffsTop: (teams) => `Los ${teams} mejores`,

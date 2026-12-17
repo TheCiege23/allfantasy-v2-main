@@ -121,3 +121,47 @@ describe('get_faab_bid_plan in a college league without a qualifying board', () 
     expect(h.values).not.toHaveBeenCalled()
   })
 })
+
+/*
+ * AllFantasy's own NBA / NHL / MLB / NCAAB leagues (Guilly audit, 2026-12-15). Their Rolling Insights ids are
+ * foreign to the NFL chart, so the tool refused every one of them before reaching the board that reads those ids.
+ */
+describe.each(['NBA', 'NHL', 'MLB', 'NCAAB'])('get_faab_bid_plan in a native %s league', (sport) => {
+  const NATIVE = { ...LEAGUE, sport, platform: 'allfantasy', platformLeagueId: null }
+  const roster = (n: number, players: string[]) => ({ id: `r${n}`, platformUserId: n === 1 ? 'u-me' : `u-${n}`, faabRemaining: 100, playerData: { players }, league: { platform: 'allfantasy', sport } })
+  const nobodyOut: FaabPlanDeps['eliminatedTeams'] = async () => ({ rosterIds: new Set<string>(), names: new Set<string>() })
+
+  beforeEach(() => {
+    h.league.mockResolvedValue(NATIVE)
+    h.rosters.mockResolvedValue([roster(1, ['11', '12']), roster(2, ['21']), roster(3, ['31']), roster(4, [])])
+  })
+
+  it('is planned on its own board, and paced by the teams still alive', async () => {
+    const plan = await computeFaabBidPlan('N1', 'me', { valueBoard: board(), waiverBoard: wire([cand('k-a', 'Wire Star', 6)]), eliminatedTeams: nobodyOut })
+    if (plan.status !== 'ok') throw new Error(plan.line)
+    expect(plan.outcome).toBe('bid')
+    // The trade rows hold none of this league's ids; the count comes from the rosters as stored.
+    expect(plan.rosteredCount).toBe(4)
+    expect(plan.horizonBasis).toContain('3 teams still alive')
+    // Unpaced, one upgrade took the whole $100.
+    expect(plan.upgrades[0].ceiling).toBeLessThan(100)
+    expect(h.values).not.toHaveBeenCalled()
+  })
+
+  it('refuses a chopped team', async () => {
+    const waiverBoard = wire([cand('k-a', 'Wire Star', 6)])
+    const plan = await computeFaabBidPlan('N1', 'me', { valueBoard: board(), waiverBoard, eliminatedTeams: async () => ({ rosterIds: new Set(['r1']), names: new Set<string>() }) })
+    expect(plan.status === 'refused' && plan.line).toContain("the user's team has been chopped")
+    expect(waiverBoard).not.toHaveBeenCalled()
+  })
+})
+
+describe('another platform whose ids cannot be read', () => {
+  it('is still refused, not planned', async () => {
+    h.league.mockResolvedValue({ ...LEAGUE, platform: 'fantrax' })
+    const valueBoard = vi.fn(board()!)
+    const plan = await computeFaabBidPlan('N1', 'me', { valueBoard })
+    expect(plan.status === 'refused' && plan.line).toContain('player ids are not readable here')
+    expect(valueBoard).not.toHaveBeenCalled()
+  })
+})

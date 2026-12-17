@@ -9,6 +9,7 @@ import { getGuillotineConfig } from '../GuillotineLeagueConfig'
 import { getDraftSlotByRoster } from '../GuillotineWeekEvaluator'
 import { prisma } from '@/lib/prisma'
 import type { LeagueSport } from '@prisma/client'
+import type { GuillotineAskerFacts } from './guillotineAskerFacts'
 
 type GuillotineAIContextType = 'draft' | 'survival' | 'waiver' | 'recap' | 'orphan'
 
@@ -36,8 +37,8 @@ export interface GuillotineAIDeterministicContext {
   draftSlotByRoster?: Record<string, number>
   /** Released player IDs from last chop (for waiver context). From event log roster_released. */
   releasedPlayerIds?: string[]
-  /** Optional: roster ID for user's team (survival/start-sit context). */
-  userRosterId?: string
+  /** The asker's own team (./guillotineAskerFacts.ts), for the survival and waiver plans. Null: not known. */
+  asker?: GuillotineAskerFacts | null
 }
 
 /**
@@ -47,9 +48,9 @@ export async function buildGuillotineAIContext(args: {
   leagueId: string
   weekOrPeriod: number
   type: GuillotineAIContextType
-  userRosterId?: string
+  asker?: GuillotineAskerFacts | null
 }): Promise<GuillotineAIDeterministicContext | null> {
-  const { leagueId, weekOrPeriod, type, userRosterId } = args
+  const { leagueId, weekOrPeriod, type, asker } = args
   const summary = await buildWeeklySummary({
     leagueId,
     weekOrPeriod,
@@ -97,6 +98,6 @@ export async function buildGuillotineAIContext(args: {
       : null,
     draftSlotByRoster,
     releasedPlayerIds,
-    userRosterId,
+    asker: asker ?? null,
   }
 }

@@ -1267,6 +1267,7 @@ const ES: Record<string, string> = {
   'Who needs you, and the one step that helps.': 'Quién te necesita y el paso que ayuda.',
   'Managers to check on': 'Mánagers a revisar',
   'Nobody needs you right now': 'Nadie te necesita ahora',
+  'No managers to check on': 'Ningún mánager por revisar',
   '1 manager needs you': '1 mánager te necesita',
   'managers need you': 'mánagers te necesitan',
   // The Commissioner Hub's "this week" list and its four sections (2026-12-05, simplify plan Phase 3).

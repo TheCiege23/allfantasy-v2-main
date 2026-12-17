@@ -4,6 +4,7 @@
 
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
 import { chopAnnouncementText, type ChopLineMargin } from './chopAnnouncement'
+import type { ChopClaimRoute } from './chopClaimRoute'
 
 /**
  * ⚠ AUTHORED BY THE LEAGUE OWNER, TAGGED AS A HOST ANNOUNCEMENT. `LeagueChatMessage.userId` must be a
@@ -29,9 +30,11 @@ export async function postChopToLeagueChat(args: {
   season?: number | null
   /** How close it was (./chopAnnouncement.ts); the post names the margin when given. */
   line?: ChopLineMargin | null
+  /** How the players can be had (./chopClaimRoute.ts). Absent = the next waiver run. */
+  claim?: ChopClaimRoute | null
 }): Promise<void> {
   const { leagueId, weekOrPeriod, choppedRosterIds, displayNames, userId } = args
-  const message = chopAnnouncementText(weekOrPeriod, choppedRosterIds.map((id) => displayNames[id] ?? id), args.line)
+  const message = chopAnnouncementText(weekOrPeriod, choppedRosterIds.map((id) => displayNames[id] ?? id), args.line, args.claim)
   await createLeagueChatMessage(leagueId, userId, message, {
     type: 'host_announcement',
     idempotencyKey: chopAnnouncementKey(args),

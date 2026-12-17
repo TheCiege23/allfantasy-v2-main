@@ -4,8 +4,11 @@ import {
   COMMISSIONER_TIEBREAKS_KEY,
   decisionDeadline,
   readCommissionerTiebreak,
+  tiebreakReminderDue,
   type CommissionerTiebreakEntry,
 } from './commissionerTiebreak'
+import { easternClock } from './chopClaimRoute'
+import { tiebreakLabel } from './guillotineRules'
 
 /**
  * Storage and alerts for "Commissioner decides" (./commissionerTiebreak.ts holds the rules).
@@ -37,8 +40,9 @@ export async function commissionerUserIds(leagueId: string, ownerId: string | nu
 
 /**
  * Hold this week's chop for the commissioner: store the tie (once — a later run that sees a different tie updates
- * the teams but keeps the original clock) and ask the commissioner once. Never throws: a failed write or alert must
- * not stop the score sync, and the chop simply asks again on its next run.
+ * the teams but keeps the original clock), ask the commissioner once, and remind them once when the window is about to
+ * close. Never throws: a failed write or alert must not stop the score sync, and the chop simply asks again on its
+ * next run.
  */
 export async function holdChopForCommissioner(args: {
   leagueId: string
@@ -59,32 +63,80 @@ export async function holdChopForCommissioner(args: {
     }
     const changed = !existing || existing.needed !== entry.needed || existing.tiedRosterIds.join('|') !== entry.tiedRosterIds.join('|')
     if (changed) await writeEntry(leagueId, key, entry)
-    if (entry.notifiedAt) return
+    const reminder = tiebreakReminderDue(entry, now)
+    if (entry.notifiedAt && !reminder) return
 
     const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, userId: true } })
     const userIds = await commissionerUserIds(leagueId, league?.userId)
     if (userIds.length) {
       const leagueName = league?.name?.trim() || 'your league'
       const teams = entry.tiedRosterIds.length
-      const deadline = decisionDeadline(entry)
+      const deadline = easternClock(decisionDeadline(entry))
       await dispatchNotification({
         userIds,
         category: 'commissioner_alerts',
         type: 'guillotine_commissioner_tiebreak',
-        title: `You decide this week's chop in ${leagueName}`,
-        body: `${teams} teams are tied for the chop in week ${args.week}. Pick who goes by ${deadline.toUTCString().replace(/:\d\d GMT$/, ' UTC')}, or your league's next tiebreak rule decides.`,
+        title: reminder ? `Time is running out to pick the chop in ${leagueName}` : `You decide this week's chop in ${leagueName}`,
+        body: `${teams} teams are ${reminder ? 'still ' : ''}tied for the chop in week ${args.week}. Pick who goes by ${deadline}, or your league's next tiebreak rule decides.`,
         actionHref: `/league/${leagueId}/guillotine-tiebreak`,
         actionLabel: 'Decide the chop',
         leagueId,
         meta: { week: args.week, key, tiedRosterIds: entry.tiedRosterIds, needed: entry.needed },
         // High: this is time-boxed, so it may reach a commissioner who opted in to texts.
         severity: 'high',
-        dedupePrefix: `guillotine-tiebreak:${leagueId}:${key}`,
+        dedupePrefix: `guillotine-tiebreak${reminder ? '-reminder' : ''}:${leagueId}:${key}`,
       })
     }
-    await writeEntry(leagueId, key, { ...entry, notifiedAt: now.toISOString() })
+    await writeEntry(leagueId, key, { ...entry, ...(reminder ? { remindedAt: now.toISOString() } : { notifiedAt: now.toISOString() }) })
   } catch (error) {
     console.warn('[guillotine] commissioner tiebreak hold could not be recorded; the next run asks again', {
+      leagueId,
+      key,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+/**
+ * The window closed with no pick and the next rule made the chop: tell the commissioner once who went and why. Never
+ * throws — the chop is already recorded.
+ */
+export async function noteCommissionerTiebreakLapsed(args: {
+  leagueId: string
+  key: string
+  week: number
+  entry: CommissionerTiebreakEntry
+  stepUsed: string | null
+  periodWeeks?: number
+  choppedNames: string[]
+  now: Date
+}): Promise<void> {
+  const { leagueId, key, entry, now } = args
+  if (entry.lapsedNoticeAt) return
+  try {
+    const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, userId: true } })
+    const userIds = await commissionerUserIds(leagueId, league?.userId)
+    if (userIds.length) {
+      const leagueName = league?.name?.trim() || 'your league'
+      const rule = args.stepUsed ? ` (${tiebreakLabel(args.stepUsed, args.periodWeeks)})` : ''
+      const gone = args.choppedNames.length ? ` ${args.choppedNames.join(', ')} ${args.choppedNames.length === 1 ? 'was' : 'were'} chopped.` : ''
+      await dispatchNotification({
+        userIds,
+        category: 'commissioner_alerts',
+        type: 'guillotine_commissioner_tiebreak_lapsed',
+        title: `The week ${args.week} tie in ${leagueName} was decided without you`,
+        body: `The 12 hours to pick ran out, so your league's next tiebreak rule decided it${rule}.${gone}`,
+        actionHref: `/league/${leagueId}/guillotine-tiebreak`,
+        actionLabel: 'See the tie',
+        leagueId,
+        meta: { week: args.week, key, tiebreakStepUsed: args.stepUsed },
+        severity: 'medium',
+        dedupePrefix: `guillotine-tiebreak-lapsed:${leagueId}:${key}`,
+      })
+    }
+    await writeEntry(leagueId, key, { ...entry, lapsedNoticeAt: now.toISOString() })
+  } catch (error) {
+    console.warn('[guillotine] lapsed commissioner tiebreak could not be announced', {
       leagueId,
       key,
       error: error instanceof Error ? error.message : String(error),

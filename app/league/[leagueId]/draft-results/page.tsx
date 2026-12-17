@@ -5,6 +5,7 @@ import type { Metadata } from 'next'
 import { prisma } from '@/lib/prisma'
 import { DraftResultsClient } from '@/components/app/draft-results/DraftResultsClient'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
+import { isGuillotineFormat } from '@/lib/guillotine/nativeGuillotineScreens'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,13 +38,13 @@ export default async function DraftResultsPage({
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, name: true, sport: true, leagueVariant: true, settings: true },
+    select: { id: true, name: true, sport: true, guillotineMode: true, leagueVariant: true, leagueType: true, settings: true },
   })
   if (!league) redirect('/core')
 
   const settings = (league.settings ?? {}) as Record<string, unknown>
   const isGuillotine =
-    String(league.leagueVariant ?? '').toLowerCase() === 'guillotine' ||
+    isGuillotineFormat(league) ||
     String(settings.league_type ?? '').toLowerCase() === 'guillotine'
 
   return (

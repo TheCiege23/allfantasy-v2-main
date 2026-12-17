@@ -88,6 +88,8 @@ export type CalendarInput = {
    */
   pickTradeDeadline?: { mode: 'open' } | { mode: 'week'; week: number } | null
   playoffStartWeek: number | null
+  /** A Guilly league: the season ends when one team is left, so neither a playoff date nor a missing one is listed. */
+  noPlayoffs?: boolean
   currentWeek: number | null
   /** First regular-season kickoff of each week — real fixtures, never guessed. */
   weekStarts: Map<number, Date>
@@ -273,7 +275,9 @@ export function buildLeagueCalendar(input: CalendarInput): LeagueCalendar {
   }
 
   // ── Playoffs ─────────────────────────────────────────────────────────
-  if (input.playoffStartWeek != null && input.playoffStartWeek > 0) {
+  if (input.noPlayoffs) {
+    // Nothing to list, and nothing missing.
+  } else if (input.playoffStartWeek != null && input.playoffStartWeek > 0) {
     const week = input.playoffStartWeek
     const start = input.weekStarts.get(week) ?? null
     events.push({

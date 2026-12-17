@@ -56,7 +56,7 @@ export function evaluateSurvivalRisk(context: GuillotineWarRoomContext, rosterId
       safetyMargin: null,
       dangerMargin,
       teamsPerChop: context.guillotine.teamsPerChop,
-      explanationFacts: [`Eliminated${row.choppedInPeriod != null ? ` in period ${row.choppedInPeriod}` : ''} — focus shifts to post-elimination/league play.`],
+      explanationFacts: [`Chopped${row.choppedInPeriod != null ? ` in week ${row.choppedInPeriod}` : ''}: there is no lineup to set and no bids to make.`],
       missingDataFlags,
     }
   }
@@ -86,9 +86,24 @@ export function evaluateSurvivalRisk(context: GuillotineWarRoomContext, rosterId
 
   facts.push(`Tier ${row.tier}, ${margin >= 0 ? '+' : ''}${margin.toFixed(1)} pts vs the chop zone (danger margin ${dangerMargin}).`)
   facts.push(`${context.activeTeamCount} active teams; ${context.guillotine.teamsPerChop} chopped per period.`)
-  if (riskLevel === 'critical') facts.push('You are in the chop zone — maximize this period\'s floor AND ceiling to climb out; survival overrides everything.')
-  else if (riskLevel === 'high') facts.push('Within striking distance of the chop zone — secure a safe floor and consider an upside swing.')
-  else if (riskLevel === 'safe') facts.push('Comfortably clear of the chop zone — play a stable floor and conserve resources.')
+  if (riskLevel === 'critical')
+    facts.push(
+      context.bestBallLineups
+        ? 'You are in the chop zone — every extra point this period helps; survival overrides everything.'
+        : 'You are in the chop zone — maximize this period\'s floor AND ceiling to climb out; survival overrides everything.',
+    )
+  else if (riskLevel === 'high')
+    facts.push(
+      context.bestBallLineups
+        ? 'Within striking distance of the chop zone — the best lineup counts automatically, so adding a stronger scorer is what helps.'
+        : 'Within striking distance of the chop zone — secure a safe floor and consider an upside swing.',
+    )
+  else if (riskLevel === 'safe')
+    facts.push(
+      context.bestBallLineups
+        ? 'Comfortably clear of the chop zone — conserve resources.'
+        : 'Comfortably clear of the chop zone — play a stable floor and conserve resources.',
+    )
 
   return {
     rosterId,

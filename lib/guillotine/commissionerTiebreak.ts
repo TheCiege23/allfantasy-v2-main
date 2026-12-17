@@ -11,7 +11,9 @@
  *   2. the commissioner is asked once (high-severity commissioner alert: bell, push, email, text if they opted in),
  *      with a link to /league/<id>/guillotine-tiebreak, where they pick who goes;
  *   3. the next score sync (every five minutes) chops the team they picked, and the league log records it;
- *   4. if the window passes unanswered, the league's NEXT tiebreak step decides, exactly as before this existed.
+ *   4. with COMMISSIONER_TIEBREAK_REMINDER_MS left, a commissioner who has not picked is reminded once;
+ *   5. if the window passes unanswered, the league's NEXT tiebreak step decides, exactly as before this existed, and
+ *      the commissioner is told once which rule decided (2026-12-16: the window used to close without a word).
  *
  * Stored in `League.settings.guillotine_commissioner_tiebreaks`, one entry per season and week, written with
  * `jsonb_set` so concurrent writers cannot clobber other settings. No migration.
@@ -24,6 +26,7 @@
 
 export const COMMISSIONER_TIEBREAKS_KEY = 'guillotine_commissioner_tiebreaks'
 export const COMMISSIONER_TIEBREAK_WINDOW_MS = 12 * 60 * 60 * 1000
+export const COMMISSIONER_TIEBREAK_REMINDER_MS = 3 * 60 * 60 * 1000
 
 export type CommissionerTiebreakEntry = {
   /** The teams tied at the "Commissioner decides" step (engine roster ids). */
@@ -32,6 +35,10 @@ export type CommissionerTiebreakEntry = {
   needed: number
   requestedAt: string
   notifiedAt?: string
+  /** The one reminder, sent with COMMISSIONER_TIEBREAK_REMINDER_MS left. */
+  remindedAt?: string
+  /** The one note that the window closed and the next rule decided. */
+  lapsedNoticeAt?: string
   decidedRosterIds?: string[]
   decidedAt?: string
   decidedBy?: string
@@ -65,6 +72,8 @@ export function readCommissionerTiebreak(settings: unknown, key: string): Commis
     needed,
     requestedAt,
     ...(typeof raw.notifiedAt === 'string' ? { notifiedAt: raw.notifiedAt } : {}),
+    ...(typeof raw.remindedAt === 'string' ? { remindedAt: raw.remindedAt } : {}),
+    ...(typeof raw.lapsedNoticeAt === 'string' ? { lapsedNoticeAt: raw.lapsedNoticeAt } : {}),
     ...(decided.length ? { decidedRosterIds: decided } : {}),
     ...(typeof raw.decidedAt === 'string' ? { decidedAt: raw.decidedAt } : {}),
     ...(typeof raw.decidedBy === 'string' ? { decidedBy: raw.decidedBy } : {}),
@@ -79,6 +88,32 @@ export function tiebreakState(entry: CommissionerTiebreakEntry | null, now: Date
 
 export function decisionDeadline(entry: CommissionerTiebreakEntry): Date {
   return new Date(Date.parse(entry.requestedAt) + COMMISSIONER_TIEBREAK_WINDOW_MS)
+}
+
+/** The commissioner was asked, has not picked, and the window closes soon. Once. */
+export function tiebreakReminderDue(entry: CommissionerTiebreakEntry, now: Date): boolean {
+  if (!entry.notifiedAt || entry.remindedAt || tiebreakState(entry, now) !== 'waiting') return false
+  return decisionDeadline(entry).getTime() - now.getTime() <= COMMISSIONER_TIEBREAK_REMINDER_MS
+}
+
+/**
+ * A tied chop held for the commissioner this season: one that is still `waiting` — not decided, and inside its
+ * 12-hour window. An expired one has already fallen through to the league's next tiebreak rule, so there is nothing
+ * left for the commissioner to do.
+ */
+export function waitingChopTiebreak(settings: unknown, season: number, now: Date): { week: number; deadline: Date } | null {
+  const all = isRecord(settings) ? settings[COMMISSIONER_TIEBREAKS_KEY] : null
+  if (!isRecord(all)) return null
+  let found: { week: number; deadline: Date } | null = null
+  for (const key of Object.keys(all)) {
+    const [s, w] = key.split(':')
+    const week = Number(w)
+    if (s !== String(season) || !Number.isInteger(week)) continue
+    const entry = readCommissionerTiebreak(settings, key)
+    if (tiebreakState(entry, now) !== 'waiting') continue
+    if (!found || week > found.week) found = { week, deadline: decisionDeadline(entry!) }
+  }
+  return found
 }
 
 /**

@@ -1,5 +1,6 @@
 import 'server-only'
 import { leagueReleaseTiming } from './releaseTiming'
+import { chopClaimRoute } from './chopClaimRouteLoad'
 
 /**
  * Server half of ./chopPreview.ts: gathers this week's inputs the way the native week runner does
@@ -136,6 +137,7 @@ export async function loadChopPreview(leagueId: string): Promise<ChopPreview | {
   }
 
   const endgame = resolveGuillotineEndgame(league)
+  const releaseTiming = await leagueReleaseTiming({ leagueId, timing: config.rosterReleaseTiming, settings: league.settings, week })
   return buildChopPreview({
     week,
     tiebreakSeed: `${leagueId}:${season.season ?? ''}`,
@@ -149,7 +151,8 @@ export async function loadChopPreview(leagueId: string): Promise<ChopPreview | {
     dangerMarginPoints: config.dangerMarginPoints ?? 10,
     faabOnChop: faabPolicy,
     faabOnChopPercent: readFaabOnChopPercent(league.settings),
-    rosterReleaseTiming: await leagueReleaseTiming({ leagueId, timing: config.rosterReleaseTiming, settings: league.settings, week }),
+    rosterReleaseTiming: releaseTiming,
+    claim: await chopClaimRoute({ leagueId, sport: league.sport, season: season.season, settings: league.settings, week, timing: releaseTiming }).catch(() => null),
     teams,
     previousWeek: [...lastWeek].map(([rosterId, periodPoints]) => ({ rosterId, periodPoints })),
     draftSlotByRoster,

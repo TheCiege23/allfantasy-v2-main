@@ -155,7 +155,8 @@ export async function POST(
 
       const survival = evaluateSurvivalRisk(context, rosterId)
       const rosterRisk = evaluateRosterRisk(context, rosterId)
-      const lineupSafety = evaluateLineupSafety(context, rosterId)
+      // No lineup section for a league that sets its own, or for a team that is out.
+      const lineupSafety = context.bestBallLineups || survival.riskLevel === 'eliminated' ? null : evaluateLineupSafety(context, rosterId)
       const faab = buildFaabPlan(context, rosterId)
       const waivers = buildWaiverRecommendations(context, rosterId)
       const droppedPlayers = evaluateDroppedPlayers(context, rosterId)

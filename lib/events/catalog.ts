@@ -32,6 +32,8 @@ export const EVENT = {
   // Roster + lineup
   ROSTER_PLAYER_ADDED: 'roster.player.added',
   ROSTER_PLAYER_DROPPED: 'roster.player.dropped',
+  /** A whole roster sent to the player pool at once (a chop, a wipeout): one event, not one per player. */
+  ROSTER_RELEASED: 'roster.team.released',
   LINEUP_SET: 'roster.lineup.set',
   LINEUP_LOCKED: 'roster.lineup.locked',
   // Trades
@@ -58,6 +60,9 @@ export const EVENT = {
   PLAYOFF_BRACKET_GENERATED: 'competition.playoff.bracket_generated',
   PLAYOFF_ADVANCED: 'competition.playoff.advanced',
   CHAMPION_CROWNED: 'competition.champion.crowned',
+  // Elimination formats: a team leaves the season, or comes back into it
+  TEAM_ELIMINATED: 'competition.team.eliminated',
+  TEAM_REINSTATED: 'competition.team.reinstated',
   // Governance / commissioner
   SETTINGS_CHANGED: 'governance.settings.changed',
   COMMISSIONER_ACTION: 'governance.commissioner.action',
@@ -115,6 +120,7 @@ export const EVENT_PAYLOAD_SCHEMAS = {
   // ── Roster / lineup ──
   [EVENT.ROSTER_PLAYER_ADDED]: z.object({ rosterId: id, playerId: id, via: z.string().optional() }),
   [EVENT.ROSTER_PLAYER_DROPPED]: z.object({ rosterId: id, playerId: id, via: z.string().optional() }),
+  [EVENT.ROSTER_RELEASED]: z.object({ leagueId: id, rosterIds: z.array(id).min(1), week: z.number().int().optional(), playerCount: z.number().int().nonnegative() }),
   [EVENT.LINEUP_SET]: z.object({ rosterId: id, changeCount: z.number().int().optional() }),
   [EVENT.LINEUP_LOCKED]: z.object({ rosterId: id }),
   // ── Trades ──
@@ -141,6 +147,8 @@ export const EVENT_PAYLOAD_SCHEMAS = {
   [EVENT.PLAYOFF_BRACKET_GENERATED]: z.object({ seasonId: id, playoffTeams: z.number().int().optional() }),
   [EVENT.PLAYOFF_ADVANCED]: z.object({ seasonId: id, round: z.number().int().optional(), advanced: z.number().int().optional() }),
   [EVENT.CHAMPION_CROWNED]: z.object({ seasonId: id, championRosterId: optId, championUserId: optId }),
+  [EVENT.TEAM_ELIMINATED]: z.object({ leagueId: id, rosterId: id, week: z.number().int().optional(), byCommissioner: z.boolean().optional() }),
+  [EVENT.TEAM_REINSTATED]: z.object({ leagueId: id, rosterId: id, week: z.number().int().optional(), via: z.enum(['undo', 'reentry']).optional() }),
   // ── Governance ──
   [EVENT.SETTINGS_CHANGED]: z.object({ leagueId: id, section: z.string().optional(), changedKeys: z.array(z.string()).optional() }),
   [EVENT.COMMISSIONER_ACTION]: z.object({ leagueId: id, action: z.string(), targetId: optId }),

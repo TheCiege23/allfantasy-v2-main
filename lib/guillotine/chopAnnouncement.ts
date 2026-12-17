@@ -2,6 +2,7 @@
  * The chop announcement's words. Pure, so the commissioner's chop preview shows exactly what
  * ./guillotineChat.ts will post.
  */
+import { chopClaimSentence, type ChopClaimRoute } from './chopClaimRoute'
 
 /**
  * How close the chop was (chop night, 2026-12-02): the chopped team nearest the line against the lowest
@@ -23,10 +24,23 @@ export function chopMarginPhrase(line: ChopLineMargin | null | undefined): strin
   return `${points(m)} behind ${line.survivorName}`
 }
 
-export function chopAnnouncementText(weekOrPeriod: number, names: readonly string[], line?: ChopLineMargin | null): string {
+/**
+ * 🛑 `claim` (Guilly audit, 2026-12-15): every post said "released to waivers", also in a league that auctions the
+ * players live, or frees them at once. Absent, or a plain waiver run, keeps that sentence.
+ */
+export function chopAnnouncementText(
+  weekOrPeriod: number,
+  names: readonly string[],
+  line?: ChopLineMargin | null,
+  claim?: ChopClaimRoute | null,
+): string {
   const list = names.join(', ')
   const by = chopMarginPhrase(line)
+  const players =
+    claim && claim.kind !== 'waivers' ? chopClaimSentence(claim)
+    : names.length > 1 ? 'Their rosters have been released to waivers.'
+    : 'Their roster has been released to waivers.'
   return names.length > 1
-    ? `Week ${weekOrPeriod} — Chopped: ${list}${by ? ` (the closest ${by})` : ''}. Their rosters have been released to waivers.`
-    : `Week ${weekOrPeriod} — ${list} has been chopped${by ? `, ${by}` : ''}. Their roster has been released to waivers.`
+    ? `Week ${weekOrPeriod} — Chopped: ${list}${by ? ` (the closest ${by})` : ''}. ${players}`
+    : `Week ${weekOrPeriod} — ${list} has been chopped${by ? `, ${by}` : ''}. ${players}`
 }
