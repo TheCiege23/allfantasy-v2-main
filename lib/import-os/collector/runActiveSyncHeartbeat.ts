@@ -1,3 +1,4 @@
+import { syncFailureWarnings } from './syncFailureWarnings'
 import { runActiveSyncLane } from './activeSyncLane'
 import { refreshRedraftRosterPlayersAfterSync } from './refreshRedraftRosterPlayersAfterSync'
 import { recordSyncJobRun, withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
@@ -30,6 +31,7 @@ export async function runActiveSyncHeartbeat(limitPerProvider = 50) {
     },
     ({ summary, rosterRefresh }) => ({
       status: summary.failed > 0 || summary.errored > 0 ? 'partial' : 'success',
+      warnings: syncFailureWarnings(summary),
       rowsRead: summary.selected,
       rowsWritten: summary.completed,
       rowsSkipped: summary.notDue + summary.locked + summary.skipped + summary.deferred,

@@ -142,6 +142,17 @@ describe('exec-sync heartbeat run recording', () => {
     // hide a provider outage affecting a subset of leagues behind a green row.
     expect(outcome.status).toBe('partial')
     expect(outcome.metadata).toMatchObject({ enabled: true, failed: 1 })
+    expect(outcome.warnings).toEqual(['Connected league sync: failed=1, exceptions=0'])
+    const thrown = extract({ summary: { ...SUMMARY, failed: 0, errored: 2, results: [
+      { runKey: 'yahoo:private:2026', error: 'secret' },
+      { runKey: 'other:private:2026', error: 'secret' },
+      { runKey: 'espn:private:2026', status: 'locked' },
+    ] } })
+    expect(thrown.status).toBe('partial')
+    expect(thrown.warnings).toEqual(['Connected league sync: unknown exception=1, yahoo exception=1'])
+    expect(extract({ summary: { ...SUMMARY, results: [
+      { runKey: 'fantrax:private:2026', status: 'failed' },
+    ] } }).warnings).toEqual(['Connected league sync: fantrax failed=1'])
   })
 
   it('reports success when no league failed', async () => {

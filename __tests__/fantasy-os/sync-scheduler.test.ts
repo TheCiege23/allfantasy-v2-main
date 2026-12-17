@@ -3,6 +3,7 @@ import { resolveSeasonState, resolveCadence, cadenceForState } from '@/lib/impor
 import { computeSyncStatus, freshnessSeverity, buildFreshness, freshnessThresholds, isSyncDue } from '@/lib/import-os/freshness'
 import {
   runSync,
+  SyncAccessDeniedError,
   reconcileAccounting,
   OFFSEASON_SCOPES,
   type SyncLock,
@@ -239,6 +240,26 @@ describe('sync runner', () => {
     expect(res.completedScopes).toContain('rookie_drafts')
     expect(res.accounting.imported).toBe(OFFSEASON_SCOPES.length)
     expect(reconcileAccounting(res.accounting).ok).toBe(true)
+  })
+
+  it('records a single failed attempt for a provider access denial across all scopes and retries next fire', async () => {
+    const store = new FakeStore()
+    let attempts = 0
+    const opts = {
+      ...base, clock: new FakeClock(base.clock.t), runKey: 'k', scopes: ['a', 'b'], lock: new FakeLock(), store, maxRetries: 2,
+    }
+    const res = await runSync({
+      ...opts,
+      fetchScope: async () => { attempts++; throw new SyncAccessDeniedError('denied') },
+    })
+    expect(attempts).toBe(1)
+    expect(res.status).toBe('failed')
+    expect(res.advancedFreshness).toBe(false)
+    expect(res.incompleteScopes).toEqual(['a', 'b'])
+    expect(res.accounting).toMatchObject({ requestAttempts: 1, retries: 0, permanentFailures: 1 })
+    expect(reconcileAccounting(res.accounting).ok).toBe(true)
+    const next = await runSync({ ...opts, fetchScope: async () => okFetch([]) })
+    expect(next.status).toBe('completed')
   })
 
   it('accounting reconciles when a scope retries then succeeds', async () => {

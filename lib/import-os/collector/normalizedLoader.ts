@@ -45,6 +45,8 @@
  * league on a transient failure — the same wrong diagnosis, now on a schedule.
  */
 
+import { SyncAccessDeniedError } from '@/lib/import-os/runner'
+import { FANTRAX_ACCESS_REQUIRED } from '@/lib/league-import/fantrax/accessMessage'
 import { runImportedLeagueNormalizationPipeline } from '@/lib/league-import/ImportedLeagueNormalizationPipeline'
 import type { NormalizedImportResult } from '@/lib/league-import/types'
 import {
@@ -376,6 +378,11 @@ export async function fetchNormalizedForConnection(
     })
     if (result.success) return assertScopeOrThrow(connection, result.normalized)
 
+    // This denial applies to the whole integration. Switching owners or retrying
+    // every scope will yield the same response. Other outages remain retryable.
+    if (connection.provider === 'fantrax' && result.error === FANTRAX_ACCESS_REQUIRED) {
+      throw new SyncAccessDeniedError(FANTRAX_ACCESS_REQUIRED)
+    }
     if (result.code === 'CONNECTION_REQUIRED' || result.code === 'UNAUTHORIZED') {
       /* This user's stored credential does not unlock the league — ask the next mirror. */
       lastCredentialNote = result.error

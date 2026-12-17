@@ -34,6 +34,7 @@ import {
 // Import the consumer DIRECTLY rather than through the `lib/intelligence` barrel — that barrel
 // re-exports server-only-tainted modules. Same reason `scripts/run-outbox-relay.ts` does this.
 import { createIntelligenceSnapshotConsumer } from "@/lib/intelligence/projections/snapshotProjection"
+import { importedProjectionWindow } from "@/lib/intelligence/projections/importedProjectionWindow"
 import { projectImportedManagerSnapshots } from "@/lib/intelligence/projections/importedManagerProjection"
 import { projectImportedLeagueSnapshots } from "@/lib/intelligence/projections/importedLeagueProjection"
 import { secretsMatch } from "@/lib/security/secretCompare"
@@ -596,6 +597,7 @@ export async function GET(request: Request) {
       const delegate = (prisma as unknown as { decisionOsImportedActivity?: unknown }).decisionOsImportedActivity
       if (!delegate) {
         return {
+          projectionIndexError: null, projectionLeagues: 0,
           storeUnavailable: true, discovered: 0, processed: 0, failed: 0, skippedForTime: 0, created: 0, updated: 0,
           errors: [] as string[],
           // Keep the shape identical on both return paths so `summary.relay` stays a single type.
@@ -792,6 +794,22 @@ export async function GET(request: Request) {
         relay.relayError = error instanceof Error ? error.message : "relay_failed"
       }
 
+      // A pair of full-history scans took discovery past the 300s proxy deadline.
+      // Read the indexed league keys once and constrain BOTH projections. Never
+      // pass an empty list to the projectors, where it means "all leagues".
+      let projectionIds = [...new Set(attemptedLeagueIds)]
+      let projectionIndexError: string | null = null
+      if (!relayOnly) {
+        try {
+          const history = await prisma.decisionOsImportedActivity.groupBy({
+            by: ["afLeagueId"], where: { afLeagueId: { not: null } },
+          })
+          projectionIds = importedProjectionWindow(history.map(row => row.afLeagueId), attemptedLeagueIds, startedAt)
+        } catch {
+          projectionIndexError = "historical activity index unavailable"
+        }
+      }
+
       // ── Manager coverage for imported leagues ──────────────────────────────────────────────
       // `applyManagerSnapshot` only writes when a DomainEvent carries a user/commissioner actor
       // WITH an actorId and a leagueId. On prod 2026-08-20 that was true of 2 events, because 24 of
@@ -808,8 +826,8 @@ export async function GET(request: Request) {
       const managerProjection = { managersWritten: 0, leaguesConsidered: 0, leaguesSkippedNative: 0, error: null as string | null }
       // Skipped on a relay-only fire: the drain above may legitimately consume the full 240s, and
       // this phase would then push the handler into the same 300s edge 502 the mode exists to avoid.
-      if (!relayOnly) try {
-        const r = await projectImportedManagerSnapshots(prisma as never)
+      if (!relayOnly && projectionIds.length) try {
+        const r = await projectImportedManagerSnapshots(prisma as never, { leagueIds: projectionIds })
         managerProjection.managersWritten = r.managersWritten
         managerProjection.leaguesConsidered = r.leaguesConsidered
         managerProjection.leaguesSkippedNative = r.leaguesSkippedNative
@@ -831,8 +849,8 @@ export async function GET(request: Request) {
        * Same isolation as the phases above: enrichment must never fail the ingest that fed it.
        */
       const leagueProjection = { leaguesWritten: 0, leaguesConsidered: 0, leaguesSkippedNative: 0, error: null as string | null }
-      if (!relayOnly) try {
-        const r = await projectImportedLeagueSnapshots(prisma as never)
+      if (!relayOnly && projectionIds.length) try {
+        const r = await projectImportedLeagueSnapshots(prisma as never, { leagueIds: projectionIds })
         leagueProjection.leaguesWritten = r.leaguesWritten
         leagueProjection.leaguesConsidered = r.leaguesConsidered
         leagueProjection.leaguesSkippedNative = r.leaguesSkippedNative
@@ -841,6 +859,7 @@ export async function GET(request: Request) {
       }
 
       return {
+        projectionIndexError, projectionLeagues: projectionIds.length,
         storeUnavailable: false, discovered: leagues.length, processed, failed, skippedForTime, created, updated, errors, platform, relay, managerProjection, leagueProjection,
         rotation: { totalEligible: eligible.length, fromStarved: rotation.fromStarved, fromDemand: rotation.fromDemand },
         rotationPersistError,
@@ -864,6 +883,7 @@ export async function GET(request: Request) {
         ...((s.platform?.processed ?? 0) === 0 ? (s.platform?.errors ?? []) : []),
         // A relay failure must be visible, not swallowed by the isolating catch above.
         ...(s.relay.relayError ? [`outbox_relay: ${s.relay.relayError}`] : []),
+        ...(s.projectionIndexError ? [s.projectionIndexError] : []),
         ...(s.managerProjection.error ? [`manager_projection: ${s.managerProjection.error}`] : []),
         ...(s.leagueProjection.error ? [`league_projection: ${s.leagueProjection.error}`] : []),
         ...(s.rotationPersistError ? [`rotation_persist: ${s.rotationPersistError}`] : []),
@@ -905,6 +925,8 @@ export async function GET(request: Request) {
     // The external-provider (ESPN/Yahoo/MFL/Fantrax/Fleaflicker) counters, so a fire's body says whether the platform loop ran (it silently did not until this fix).
     platform: summary.platform ?? null,
     relay: summary.relay,
+    projectionLeagues: summary.projectionLeagues,
+    projectionIndexError: summary.projectionIndexError,
     managerProjection: summary.managerProjection,
     leagueProjection: summary.leagueProjection,
     created: summary.created,
