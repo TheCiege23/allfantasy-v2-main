@@ -58,13 +58,18 @@ export const maxDuration = 300
 const UNRESOLVED_RATE_FAILURE_THRESHOLD = 0.25
 
 /**
- * Source rows the identity backfill scans per sport per run.
+ * College football's identity scan is capped; every other sport is read in full.
  *
- * NCAAF alone has 39,671 Rolling Insights rows in `SportsPlayer` and NCAAB 18,209, so an
- * unbounded first pass would spend the whole route budget on one sport. Bounded plus rotated, the
- * map converges over a few nightly runs and every sport advances.
+ * The scan starts from the lowest id on every run, so a cap does not spread the work out: rows past it
+ * are never read. College basketball has 22,060, and on 2026-12-17 all
+ * 341 of its active players without an identity sat beyond row 20,000. Their box-score lines were
+ * dropped, leaving 628 of 1,023 saved games short. The time budget (`shouldStop`) is what bounds a run.
+ *
+ * ⚠ NCAAF keeps its cap on purpose. Of its 2,378 active players past it, 1,319 repeat a name already on
+ * file at the same school, so reading them would create duplicates that name matching cannot tell apart.
+ * Its stats come from CFBD, not from this id.
  */
-const IDENTITY_SCAN_PER_RUN = 20_000
+const NCAAF_IDENTITY_SCAN_PER_RUN = 20_000
 
 const ALL_SPORTS = SUPPORTED_SPORTS.map((s) => String(s))
 
@@ -120,7 +125,7 @@ async function runOneSport(
    */
   const identity = skipIdentityBackfill
     ? null
-    : await backfillIdentityMapForSport(sport, { limit: IDENTITY_SCAN_PER_RUN, shouldStop }).catch((e) => {
+    : await backfillIdentityMapForSport(sport, { limit: sport === "NCAAF" ? NCAAF_IDENTITY_SCAN_PER_RUN : undefined, shouldStop }).catch((e) => {
         console.error(`[cron/import-stat-lines] ${sport} identity backfill failed:`, e)
         return null
       })
@@ -132,6 +137,7 @@ async function runOneSport(
         linked: identity.linked,
         alreadyMapped: identity.alreadyMapped,
         ambiguous: identity.ambiguous,
+        limitReached: identity.limitReached,
         errors: identity.errors.length ? identity.errors.slice(0, 3) : undefined,
       }
     : undefined
@@ -224,6 +230,7 @@ async function runOneSport(
           // Which weeks were asked of CFBD this run (lib/stats/cfbdWeekFetchPlan.ts): the call count.
           weekCalls: cfbd.weekCalls ?? null,
           cfbdIdBridge: bridgeError ? { error: bridgeError } : bridge,
+          identityBackfill: identityReport,
           durationMs: Date.now() - startedAt,
         },
         failed: !ok,

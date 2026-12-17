@@ -437,6 +437,40 @@ export function dateRange(from: string, to: string): string[] {
 }
 
 /**
+ * Days whose saved college boxes are short of the final score and were last read BEFORE a player on one
+ * of the two teams got his identity, newest first. His line was dropped at the time; reading the day
+ * again stores it. A re-read stamps every line, so a day leaves the list on its own.
+ */
+export async function lateIdentityBoxDates(
+  db: Pick<typeof prisma, '$queryRaw'>, sport: 'NCAAB', now = new Date(), limit = 15,
+): Promise<string[]> {
+  const since = new Date(now.getTime() - 75 * 86_400_000)
+  const rows = await db.$queryRaw<Array<{ day: string }>>`
+    WITH box AS (
+      SELECT "gameId" AS id, max(fetched_at) AS read_at,
+        sum(coalesce((normalized_stat_map->'stats'->>'points')::numeric, 0)) AS points
+      FROM player_game_stats
+      WHERE "sportType" = ${sport} AND source = 'rolling_insights_live' AND game_date >= ${since}
+        AND "gameId" ~ '^[0-9]{8}-[0-9]+-[0-9]+$'
+      GROUP BY "gameId"
+    ), late AS (
+      SELECT sp."teamId" AS team, max(i."createdAt") AS known_at
+      FROM "PlayerIdentityMap" i JOIN "SportsPlayer" sp
+        ON sp.sport = i.sport AND sp.source = 'rolling_insights' AND sp."externalId" = i."rollingInsightsId"
+      WHERE i.sport = ${sport} AND i."createdAt" >= ${since} AND sp."teamId" IS NOT NULL
+      GROUP BY sp."teamId"
+    )
+    SELECT DISTINCT left(box.id, 8) AS day
+    FROM box
+    JOIN "SportsGame" g ON g.sport = ${sport} AND g.source = 'rolling_insights' AND g."externalId" = box.id
+    JOIN late ON late.team IN (split_part(box.id, '-', 2), split_part(box.id, '-', 3))
+    WHERE g.status IN ('final', 'completed') AND box.points < g."homeScore" + g."awayScore"
+      AND late.known_at > box.read_at
+    ORDER BY day DESC LIMIT ${limit}`
+  return rows.map(({ day }) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`)
+}
+
+/**
  * Ingest player box lines for a list of dates into `player_game_stats`.
  *
  * UNRESOLVED LINES ARE DROPPED, NOT STORED UNDER A PROVIDER ID. `PlayerGameStat.playerId` is half
