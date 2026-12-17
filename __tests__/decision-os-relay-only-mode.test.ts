@@ -51,7 +51,7 @@ const {
       },
     ),
     prismaMock: {
-      decisionOsImportedActivity: { findMany: vi.fn(), upsert: vi.fn() },
+      decisionOsImportedActivity: { groupBy: vi.fn(async () => [{ afLeagueId: 'historical' }]), findMany: vi.fn(async () => []), upsert: vi.fn() },
       league: { findMany: vi.fn(async () => []) },
       leagueTeam: { findMany: vi.fn(async () => []) },
       // Rotation state (2026-09-07). `undefined` on purpose in most tests — `FeatureToggleService`
@@ -171,6 +171,7 @@ describe('decision-os-activity-ingest ?relayOnly=1', () => {
 
   it('skips the manager projection, which would push the handler back to the ceiling', async () => {
     await GET(req('/api/cron/decision-os-activity-ingest?relayOnly=1'))
+    expect(prismaMock.decisionOsImportedActivity.groupBy).not.toHaveBeenCalled()
     expect(projectImportedManagerSnapshotsMock).not.toHaveBeenCalled()
   })
 
@@ -203,11 +204,22 @@ describe('decision-os-activity-ingest ?relayOnly=1', () => {
     }
   })
 
+  it('does not fall back to unfiltered history when the index fails and no leagues were attempted', async () => {
+    prismaMock.decisionOsImportedActivity.groupBy.mockRejectedValueOnce(new Error('unavailable'))
+    const body = await (await GET(req('/api/cron/decision-os-activity-ingest?discover=1'))).json()
+    expect(body.projectionIndexError).toMatch(/unavailable/)
+    expect(projectImportedManagerSnapshotsMock).not.toHaveBeenCalled()
+    expect(prismaMock.decisionOsImportedActivity.findMany).not.toHaveBeenCalled()
+  })
+
   it('still discovers and projects on a NORMAL fire', async () => {
     await GET(req('/api/cron/decision-os-activity-ingest?discover=1'))
     // Guards the other direction: this must not silently become a relay-only cron.
     expect(prismaMock.league.findMany).toHaveBeenCalled()
-    expect(projectImportedManagerSnapshotsMock).toHaveBeenCalled()
+    expect(projectImportedManagerSnapshotsMock).toHaveBeenCalledWith(prismaMock, { leagueIds: ['historical'] })
+    expect(prismaMock.decisionOsImportedActivity.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { afLeagueId: { in: ['historical'] } },
+    }))
     expect(relayRunMock).toHaveBeenCalledTimes(1)
   })
 

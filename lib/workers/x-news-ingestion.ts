@@ -163,7 +163,7 @@ export async function runXNewsIngestion(sports?: string[], budget?: RunBudget): 
   newRecords: number
   duplicatesSkipped: number
   injuryRecords: number
-  /** Queries not attempted because the budget ran out. Zero means the run was complete. */
+  /** Queries not attempted because the budget ran out or the provider refused access. Zero means the run was complete. */
   deferredQueries: number
   errors: string[]
 }> {
@@ -181,6 +181,7 @@ export async function runXNewsIngestion(sports?: string[], budget?: RunBudget): 
   let injuryRecords = 0
   let deferredQueries = 0
   const errors: string[] = []
+  let accessDenied = false
 
   for (const sport of targetSports) {
     const queries = SPORT_SEARCH_QUERIES[sport]
@@ -192,7 +193,7 @@ export async function runXNewsIngestion(sports?: string[], budget?: RunBudget): 
      */
     const ordered = rotateForFairness(queries, XNEWS_ROTATION_PERIOD_MS)
 
-    if (budget?.exhausted()) {
+    if (accessDenied || budget?.exhausted()) {
       deferredQueries += ordered.length
       continue
     }
@@ -246,12 +247,21 @@ export async function runXNewsIngestion(sports?: string[], budget?: RunBudget): 
         }
       } catch (e) {
         errors.push(`${sport}: ${e instanceof Error ? e.message : String(e)}`)
+        // Every query in this pass uses the same credential. Keep the failed receipt
+        // and try again on the next scheduled run, without hammering a blocked account.
+        if (e instanceof SearchAccessDenied) {
+          accessDenied = true
+          deferredQueries += ordered.length - i - 1
+          break
+        }
       }
     }
   }
 
   return { fetched, newRecords, duplicatesSkipped, injuryRecords, deferredQueries, errors }
 }
+
+class SearchAccessDenied extends Error {}
 
 /**
  * Search X/Twitter for news using Grok's search capabilities.
@@ -284,7 +294,12 @@ async function searchXForNews(query: string, sport: string, timeoutMs: number): 
      * x_grok_search row in player_news) to at least 2026-12-12. Both now reach the caller, which records the
      * error on the run (work order 2026-12-12 §2e).
      */
-    if (!result.ok) throw new Error(`xAI search failed (HTTP ${result.status}): ${redactAndCap(result.details, 160)}`)
+    if (!result.ok) {
+      if (result.status === 401 || result.status === 403) {
+        throw new SearchAccessDenied(`xAI search failed (HTTP ${result.status}): provider access denied`)
+      }
+      throw new Error(`xAI search failed (HTTP ${result.status}): ${redactAndCap(result.details, 160)}`)
+    }
 
     // Responses API returns structured output on result.json.output — pull the
     // text payload via the shared helper and hand it to the parser.

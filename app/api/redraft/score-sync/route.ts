@@ -48,7 +48,9 @@ function hasRosterSchedule(settings: unknown): boolean {
 }
 
 export const dynamic = 'force-dynamic'
-export const maxDuration = 60
+// The scheduler derives its request timeout from this budget. Successful runs reached
+// 237s in the December audit. 240s + 30s transport headroom stays below the 5-minute tick.
+export const maxDuration = 240
 
 /**
  * Heartbeat job name, probed by scripts/cron-freshness-check.mjs.
