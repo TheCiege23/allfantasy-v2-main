@@ -43,6 +43,8 @@ const h = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: h.prisma }))
 
+import { SyncAccessDeniedError } from '@/lib/import-os/runner'
+import { FANTRAX_ACCESS_REQUIRED } from '@/lib/league-import/fantrax/accessMessage'
 import {
   fetchNormalizedForConnection,
   SyncCredentialsUnavailableError,
@@ -147,6 +149,15 @@ describe('needs a USER vs needs a CREDENTIAL — the distinction Fantrax lives i
   })
 
   /* The behavioural half: the loader must actually PASS the userId, not merely classify it. */
+  it('stops on an integration denial while preserving transient Fantrax retries', async () => {
+    const load = (message: string) => fetchNormalizedForConnection(connection({ provider: 'fantrax' }), {
+      runPipeline: vi.fn(async () => fail('PROVIDER_UNAVAILABLE', message)) as never,
+      resolveCandidates: async () => ['owner'],
+    })
+    await expect(load(FANTRAX_ACCESS_REQUIRED)).rejects.toBeInstanceOf(SyncAccessDeniedError)
+    await expect(load('rate limited')).rejects.toThrow(/fantrax normalize failed: rate limited/)
+  })
+
   it('passes an importing userId when refreshing fantrax', async () => {
     const runPipeline = vi.fn(async () => ok())
     const out = await fetchNormalizedForConnection(

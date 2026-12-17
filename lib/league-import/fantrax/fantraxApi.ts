@@ -28,6 +28,7 @@
 
 import { isImportedCategoryKey } from '@/lib/import-os/collector/importedCategorySnapshots'
 import { SOCCER_CONFIG } from '@/lib/sportConfig/configs/soccer'
+import { FANTRAX_ACCESS_REQUIRED } from './accessMessage'
 import { fantraxDisplayName } from './fantraxPlayerName'
 import { isFantraxSoccerScoring } from './fantraxScoring'
 
@@ -408,7 +409,7 @@ async function fxeaGet<T>(
         ok: false,
         failure: {
           kind: 'unavailable',
-          message: 'Fantrax requires API access for AllFantasy to read live leagues. You can still upload a Fantrax CSV export for past seasons.',
+          message: FANTRAX_ACCESS_REQUIRED,
         },
       }
     }
