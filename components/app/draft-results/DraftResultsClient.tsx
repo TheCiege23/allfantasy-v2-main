@@ -7,7 +7,6 @@ import {
   Trophy,
   Award,
   TrendingDown,
-  Zap,
   LayoutGrid,
   ChevronRight,
   ChevronDown,
@@ -85,7 +84,7 @@ export function DraftResultsClient({
     )
   }
 
-  const { managerRankings, pickLog, bestPickOfDraft, worstReachOfDraft, stealOfDraft } = data
+  const { managerRankings, pickLog, worstReachOfDraft, stealOfDraft } = data
   // AI explanations are Draft Rankings (AF Commissioner); the rankings above them stay free.
   const aiLock = data.aiExplainLocked ?? null
   const aiLockHref =
@@ -138,15 +137,15 @@ export function DraftResultsClient({
         </div>
       </header>
 
-      {/* Best / Worst / Steal */}
-      <section className="mb-8 grid gap-4 sm:grid-cols-3">
-        {bestPickOfDraft && (
+      {/* Steal / Worst reach */}
+      <section className="mb-8 grid gap-4 sm:grid-cols-2">
+        {stealOfDraft && (
           <HighlightCard
-            title="Best pick"
-            subtitle="Highest value vs ADP"
-            pick={bestPickOfDraft}
-            icon={<Zap className="h-5 w-5 text-amber-400" />}
-            valueLabel={`+${bestPickOfDraft.valueScore} value`}
+            title="Steal of the draft"
+            subtitle="Best value pick"
+            pick={stealOfDraft}
+            icon={<Award className="h-5 w-5 text-emerald-400" />}
+            valueLabel={`+${stealOfDraft.valueScore} value`}
           />
         )}
         {worstReachOfDraft && (
@@ -156,15 +155,6 @@ export function DraftResultsClient({
             pick={worstReachOfDraft}
             icon={<TrendingDown className="h-5 w-5 text-rose-400" />}
             valueLabel={`${worstReachOfDraft.valueScore} value`}
-          />
-        )}
-        {stealOfDraft && (
-          <HighlightCard
-            title="Steal of the draft"
-            subtitle="Best value pick"
-            pick={stealOfDraft}
-            icon={<Award className="h-5 w-5 text-emerald-400" />}
-            valueLabel={`+${stealOfDraft.valueScore} value`}
           />
         )}
       </section>
@@ -301,22 +291,22 @@ function ManagerRankCard({ entry }: { entry: ManagerRankingEntry }) {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3 text-left min-h-[44px] touch-manipulation"
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left min-h-[44px] touch-manipulation"
         aria-expanded={open}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-sm font-bold text-white/90">
             {entry.rank}
           </span>
-          <div>
-            <p className="font-medium text-white/90">{entry.displayName}</p>
+          <div className="min-w-0">
+            <p className="break-words font-medium text-white/90">{entry.displayName}</p>
             <p className="text-xs text-white/50">
               Score {entry.score.toFixed(1)} · Value vs league {entry.totalValueScore > 0 ? '+' : ''}
               {entry.totalValueScore}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           <span className={`text-lg font-bold ${gradeColor}`}>{entry.grade}</span>
           {open ? (
             <ChevronDown className="h-5 w-5 text-white/50" />
@@ -348,9 +338,7 @@ function ManagerRankCard({ entry }: { entry: ManagerRankingEntry }) {
               {entry.explanation}
               {entry.explanationSource === 'ai' ? (
                 <span className="ml-1 text-[11px] uppercase tracking-wide text-violet-300">Chimmy</span>
-              ) : (
-                <span className="ml-1 text-[11px] uppercase tracking-wide text-cyan-300">Deterministic</span>
-              )}
+              ) : null}
             </p>
           )}
           {entry.bestPick && (

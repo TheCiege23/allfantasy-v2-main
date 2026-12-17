@@ -72,6 +72,22 @@ describe('draft grades compare a team with its own league', () => {
   })
 })
 
+describe('steals and reaches', () => {
+  it('never calls a good-value pick a reach, and shows no floating-point tails', async () => {
+    const res = await draft('NBA', NBA, (overall) => overall + 2.1)
+    expect(res.worstReachOfDraft).toBeNull()
+    expect(res.stealOfDraft!.valueScore).toBe(2.1)
+    for (const m of res.managerRankings) expect(m.worstReach).toBeNull()
+    for (const p of res.pickLog) expect(String(p.valueScore).length).toBeLessThanOrEqual(5)
+  })
+
+  it('names neither when every pick went at its ADP', async () => {
+    const res = await draft('NBA', NBA, (overall) => overall)
+    expect(res.stealOfDraft).toBeNull()
+    expect(res.worstReachOfDraft).toBeNull()
+  })
+})
+
 describe('every sport’s own position names fill its roster', () => {
   it.each([
     ['NCAAB', ['G', 'G', 'F', 'F', 'C']],
