@@ -391,161 +391,8 @@
 }
 
 /* ── Slot-by-slot board ──────────────────────────────────────────────── */
+/* The cards, their position block and every width of them: af-matchup-rows.css. */
 
-.af-mu-board {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.af-mu-board-head,
-.af-mu-board-row,
-.af-mu-board-foot {
-  display: grid;
-  /* The slot label is the spine: both halves are measured against the SAME
-     column, which is what makes the two lineups comparable at a glance. */
-  grid-template-columns: minmax(0, 1fr) 62px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-
-.af-mu-board-head {
-  padding: 0 4px 2px;
-  color: var(--faint);
-}
-
-.af-mu-board-slot {
-  text-align: center;
-  color: var(--faint);
-}
-
-.af-mu-board-side--right {
-  text-align: right;
-}
-
-.af-mu-board-row {
-  padding: 6px;
-  border-radius: var(--af-radius-inner, 12px);
-  border: 1px solid var(--line);
-  background: var(--surface2);
-}
-
-.af-mu-slot {
-  text-align: center;
-  font: 700 11px/1 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 0.1em;
-  color: var(--muted);
-  text-transform: uppercase;
-}
-
-.af-mu-half {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-.af-mu-half[data-align='right'] {
-  flex-direction: row-reverse;
-  text-align: right;
-}
-/*
-  A slot the other team simply does not have — one lineup is longer than the
-  other. Left blank rather than filled with a dash, which would read as an
-  empty slot in a roster that has none.
-*/
-.af-mu-half[data-state='none'] {
-  min-height: 34px;
-}
-.af-mu-half[data-state='empty'] .af-mu-half-name {
-  color: var(--bad);
-}
-
-.af-mu-portrait {
-  position: relative;
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-}
-
-.af-mu-face {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  object-fit: cover;
-  background: var(--chip);
-  border: 1px solid var(--chip-line);
-}
-.af-mu-face--none {
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--text2);
-}
-
-.af-mu-portrait--empty {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 1px dashed var(--bad);
-  background: var(--bad-soft);
-  color: var(--bad);
-  font-weight: 800;
-}
-
-/* The club crest, overlapped at the corner of the headshot. */
-.af-mu-club {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 0 0 1.5px var(--surface2);
-}
-.af-mu-half[data-align='right'] .af-mu-club {
-  right: auto;
-  left: -3px;
-}
-
-.af-mu-half-text {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.af-mu-half-name {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.af-mu-half-unresolved {
-  color: var(--warn);
-}
-
-.af-mu-half-sub {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.af-mu-half-pts {
-  flex: 0 0 auto;
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
 /* AllFantasy's own engine total, under the banner's projected score and the board's footer. */
 .af-mu-score-af {
   display: block;
@@ -553,10 +400,6 @@
   font-weight: 700;
   color: var(--accent);
   white-space: nowrap;
-}
-.af-mu-board-foot--af .af-mu-foot-total {
-  color: var(--accent);
-  font-size: 13px;
 }
 
 /* AllFantasy's own engine, under the provider's projection. */
@@ -567,36 +410,6 @@
   font-weight: 700;
   color: var(--accent);
   white-space: nowrap;
-}
-
-/* An unpriced player is quiet — the dash is an absence, not a score of zero. */
-.af-mu-half-pts[data-unpriced='true'] {
-  color: var(--faint);
-  font-weight: 600;
-}
-
-.af-mu-board-foot {
-  margin-top: 2px;
-  padding: 8px 10px;
-  border-radius: var(--af-radius-inner, 12px);
-  background: var(--chip);
-  border: 1px solid var(--chip-line);
-}
-
-.af-mu-foot-total {
-  font-size: 17px;
-  font-weight: 900;
-  letter-spacing: -0.02em;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.af-mu-foot-total--right {
-  text-align: right;
-}
-
-.af-mu-foot-label {
-  text-align: center;
-  color: var(--faint);
 }
 
 /* The basis note leads the board, so it is read before the numbers are. */
@@ -611,57 +424,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 18px 12px;
     padding: 18px 16px;
-  }
-
-  /*
-    The board keeps its three columns on a phone — collapsing it to one would
-    stack your starter above theirs and lose the head-to-head, which is the
-    entire point of the section. The portrait and the sub-line go instead.
-  */
-  .af-mu-board-head,
-  .af-mu-board-row,
-  .af-mu-board-foot {
-    grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);
-    gap: 5px;
-  }
-  /*
-   * ⚠ THE SLOT LABEL DOES NOT CLIP, IT SPILLS. The centre column narrows to
-   * 44px here while `.af-mu-slot` carries `overflow: visible` and no break
-   * rule, so an unbreakable label overflows its box instead of being cut:
-   * measured at 360px, "SUPER_FLEX" renders 58px wide and bleeds ~7px into the
-   * player half on EACH side, over the names it sits between. A page-overflow
-   * check cannot see this — nothing crosses the viewport edge — which is why it
-   * survived the 780px pass.
-   *
-   * Breaking anywhere lets it wrap inside its own column. The label is two
-   * short lines rather than one line written over its neighbours.
-   */
-  .af-mu-slot {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    letter-spacing: 0.04em;
-    line-height: 1.2;
-  }
-
-  .af-mu-portrait,
-  .af-mu-face,
-  .af-mu-portrait--empty {
-    width: 26px;
-    height: 26px;
-  }
-  .af-mu-club {
-    width: 12px;
-    height: 12px;
-  }
-  .af-mu-half-sub {
-    display: none;
-  }
-  /* 12px, the app's floor for phone body text (see af-matchup-pulse.css). Was 11.5px. */
-  .af-mu-half-name {
-    font-size: 12px;
-  }
-  .af-mu-half-pts {
-    font-size: 12.5px;
   }
   .af-mu-centre {
     grid-column: 1 / -1;
@@ -688,76 +450,6 @@
   .af-mu-missing-why,
   .af-mu-missing-value {
     flex: 0 0 auto;
-  }
-}
-
-@media (max-width: 560px) {
-  /*
-   * ⚠ NINETEEN OF TWENTY NAMES ON THIS BOARD WERE TRUNCATED, BOTH SIDES.
-   *
-   * Measured at 375px before this: each half resolves to 125px and spends it on
-   * a 26px portrait, a 9px gap and a ~34px points cell, leaving the name 54px
-   * against a 106px "David Montgomery". Every row read "David ...", "Javonte...",
-   * "Luther ..." — on a screen whose only job is telling you which of your
-   * starters is beating which of theirs. The 780px pass shrank the fonts and
-   * dropped the sub-line, which bought a few pixels and never checked whether
-   * the names then fit.
-   *
-   * The half becomes a two-row grid instead: portrait beside a stack of name
-   * over points. Nothing is dropped — not the portrait, not the club crest on
-   * its corner, not a digit of the score — and the name gets 91px with two
-   * lines to use, which clears the longest single word on file ("Montgomery",
-   * 72px).
-   *
-   * ⚠ THE POINTS STAY VERTICALLY ALIGNED ACROSS THE SPINE, which is the whole
-   * reason this is a grid rather than a wrap. Both halves put points on row 2,
-   * so yours and theirs still read straight across the slot label. Letting them
-   * wrap naturally would have put one side's score beside a one-line name and
-   * the other's below a two-line one, and the comparison this section exists
-   * for would be gone.
-   */
-  .af-mu-board-row .af-mu-half {
-    display: grid;
-    grid-template-columns: 26px minmax(0, 1fr);
-    align-items: center;
-    column-gap: 8px;
-    row-gap: 1px;
-  }
-  .af-mu-board-row .af-mu-half > .af-mu-portrait {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-  }
-  .af-mu-board-row .af-mu-half > .af-mu-half-text {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .af-mu-board-row .af-mu-half > .af-mu-half-pts {
-    grid-column: 2;
-    grid-row: 2;
-  }
-
-  /* The opponent's half mirrors: portrait outboard, text and score against the
-     spine. `flex-direction: row-reverse` above is inert once this is a grid. */
-  .af-mu-board-row .af-mu-half[data-align='right'] {
-    grid-template-columns: minmax(0, 1fr) 26px;
-    justify-items: end;
-  }
-  .af-mu-board-row .af-mu-half[data-align='right'] > .af-mu-portrait {
-    grid-column: 2;
-  }
-  .af-mu-board-row .af-mu-half[data-align='right'] > .af-mu-half-text,
-  .af-mu-board-row .af-mu-half[data-align='right'] > .af-mu-half-pts {
-    grid-column: 1;
-  }
-
-  /* Two lines, clamped, so one long name cannot run the row away. */
-  .af-mu-board-row .af-mu-half-name {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    line-height: 1.2;
   }
 }
 
@@ -788,75 +480,6 @@
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--text2);
-}
-
-/*
- * ⚠ APPENDED AS ITS OWN TOP-LEVEL @media AT END OF FILE. This file is the one
- * CLAUDE.md names for the nested-@media incident — a `max-width: 560px` block
- * inserted inside the `780px` block closed the outer query early and carried
- * four rules into the narrower band with brace balance still at 0. A sibling
- * block at the end cannot do that.
- *
- * ── The lineup name is a 15px tap target, and padding it out is not free ──
- *
- * `.af-pc-trigger` (the player name that opens the player card) measured 79x15
- * on the matchup board at 375px. The generic hit-area expansion in
- * af-player-card.css cannot reach it: `.af-mu-half-name` carries
- * `overflow: hidden` for its `-webkit-line-clamp: 2`, and clipping applies to
- * hit testing as well as painting, so the pseudo-element is cut back to the
- * name's own 15px box. Measured: only -8..0px from centre returned the trigger,
- * and +8px already returned `.af-mu-half-pts` — the score beside it was taking
- * taps meant for the name.
- *
- * ⚠ GROWING THE BOX COSTS ROW HEIGHT, WHICH IS WHY THIS IS NOT JUST A
- * `min-height`. There is no slack in the row to absorb it — measured at 375px:
- *
- *     baseline            name 15   row 64   board 673
- *     padding-block 5px   name 25   row 74   board 763   (+13%)
- *     min-height 44px     name 44   row 79   board 830   (+23%)
- *
- * A 23% taller board on the one screen whose job is showing both lineups at
- * once is a bad trade for a hit area.
- *
- * So the CLIP BOX grows and the LAYOUT does not: `padding-block` enlarges the
- * padding box the `overflow: hidden` clips to, and an equal negative
- * `margin-block` cancels its effect on the flow. Verified rather than assumed —
- * the bounding rects of all 40 triggers, points and club marks in the board are
- * byte-identical before and after, row stays 64px and the board stays 673px,
- * while hit testing returns the trigger across the full ±20px.
- *
- * ⚠ SAFE ONLY BECAUSE THE NEIGHBOURS WERE MEASURED — AND 15px WAS NOT SAFE.
- * Among triggers that overlap HORIZONTALLY the closest vertical centre-to-centre
- * distance is 62px at 375px but only 46px at 700px, where the rows are shorter.
- * (The 0px and 7px gaps in the raw numbers are the two halves of ONE row, which
- * sit side by side and never overlap in x.)
- *
- * ⚠ AND THE FIRST CHECK OF THIS ASSERTED A SIZE INSTEAD OF MEASURING ONE. It
- * asked whether 44px boxes would collide and got "no" — but the hit region is
- * the PADDING BOX, `content + 2 x padding`, and content is 19px at 700px, so the
- * real box was 49px against a 46px pitch. Measuring the actual rects found 16
- * overlapping pairs, each by 3px: a band where the neighbouring name silently
- * takes the tap. Assuming the number you are trying to verify is how a check
- * goes green on a value it never looked at.
- *
- * 11px is the value that holds at both ends — box 37px at 375px (25px of
- * clearance) and 41px at 700px (5px). That is short of the 44px platform
- * guidance and comfortably over the 24px WCAG 2.5.8 AA floor; buying the last
- * few pixels would cost either row height or the collision margin. Re-measure
- * the real boxes, not an assumed size, before changing it.
- *
- * The row contains no other link or button, so the area this reclaims from
- * `.af-mu-half-pts` was not carrying a control.
- *
- * Applies to 720px rather than the 560px band the clamp lives in: at 700px the
- * board row still renders and the trigger still measured 19px, clipped the same
- * way.
- */
-@media (max-width: 720px) {
-  .af-mu-board-row .af-mu-half-name {
-    padding-block: 11px;
-    margin-block: -11px;
-  }
 }
 
 /* ── A starter who is a certain zero (components/core-app/screens/Matchup.tsx) ──
@@ -1054,26 +677,12 @@
 }
 
 /* 3 — the slot board */
-.af-mu-board-row {
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-.af-mu-board-row[data-edge='ahead'] {
-  background-image: linear-gradient(90deg, var(--good-soft), transparent 48%);
-}
-.af-mu-board-row[data-edge='behind'] {
-  background-image: linear-gradient(270deg, var(--bad-soft), transparent 48%);
-}
 .af-mu-half[data-edge='ahead'] .af-mu-half-pts {
   color: var(--good);
 }
 .af-mu-half[data-edge='behind'] .af-mu-half-pts {
   color: var(--muted);
   font-weight: 700;
-}
-@media (hover: hover) {
-  .af-mu-board-row:hover {
-    border-color: var(--line2);
-  }
 }
 
 /* What an unplayed starter is still expected to add — labelled, quiet, never in the PTS figure. */
@@ -1136,8 +745,7 @@
     animation: none;
   }
   .af-mu-wp-you,
-  .af-mu-h2h::before,
-  .af-mu-board-row {
+  .af-mu-h2h::before {
     transition: none;
   }
 }
@@ -1316,18 +924,6 @@
   vertical-align: 1px;
 }
 
-/* "Sun 1:00 PM @ BUF" under an unplayed starter. Shown at every width — the phone hides the
-   position line, but when he plays is what a phone user checks. */
-.af-mu-half-game {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
-}
-
 /* ‹ Week 4 · 2026 › */
 .af-mu-weeknav {
   display: inline-flex;
@@ -1367,13 +963,6 @@
   }
 }
 
-@media (max-width: 560px) {
-  /* The game line sits in the two-row phone grid with the name, under it. */
-  .af-mu-board-row .af-mu-half > .af-mu-half-text .af-mu-half-game {
-    font-size: 11px;
-  }
-}
-
 /* ── Narrow MATCHUP, wide viewport (2026-10-02 layout pass) ───────────────────
  *
  * Top-level rules and sibling blocks only, appended at end of file — the nested-@media incident
@@ -1397,37 +986,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 18px 12px;
     padding: 18px 16px;
-  }
-  .af-mu-board-head,
-  .af-mu-board-row,
-  .af-mu-board-foot {
-    grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);
-    gap: 5px;
-  }
-  .af-mu-slot {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    letter-spacing: 0.04em;
-    line-height: 1.2;
-  }
-  .af-mu-portrait,
-  .af-mu-face,
-  .af-mu-portrait--empty {
-    width: 26px;
-    height: 26px;
-  }
-  .af-mu-club {
-    width: 12px;
-    height: 12px;
-  }
-  .af-mu-half-sub {
-    display: none;
-  }
-  .af-mu-half-name {
-    font-size: 12px;
-  }
-  .af-mu-half-pts {
-    font-size: 12.5px;
   }
   .af-mu-centre {
     grid-column: 1 / -1;
@@ -1545,54 +1103,6 @@
     right: 0;
     width: auto;
     border-radius: 0;
-  }
-}
-
-@container af-mu (max-width: 700px) {
-  .af-mu-board-row .af-mu-half-name {
-    padding-block: 11px;
-    margin-block: -11px;
-  }
-}
-
-@container af-mu (max-width: 540px) {
-  .af-mu-board-row .af-mu-half {
-    display: grid;
-    grid-template-columns: 26px minmax(0, 1fr);
-    align-items: center;
-    column-gap: 8px;
-    row-gap: 1px;
-  }
-  .af-mu-board-row .af-mu-half > .af-mu-portrait {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-  }
-  .af-mu-board-row .af-mu-half > .af-mu-half-text {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .af-mu-board-row .af-mu-half > .af-mu-half-pts {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .af-mu-board-row .af-mu-half[data-align='right'] {
-    grid-template-columns: minmax(0, 1fr) 26px;
-    justify-items: end;
-  }
-  .af-mu-board-row .af-mu-half[data-align='right'] > .af-mu-portrait {
-    grid-column: 2;
-  }
-  .af-mu-board-row .af-mu-half[data-align='right'] > .af-mu-half-text,
-  .af-mu-board-row .af-mu-half[data-align='right'] > .af-mu-half-pts {
-    grid-column: 1;
-  }
-  .af-mu-board-row .af-mu-half-name {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    line-height: 1.2;
   }
 }
 
@@ -1807,13 +1317,8 @@
   color: var(--text2);
 }
 
-/* ── Per-player state chips: LIVE · FINAL · a kickoff (the game line's <time>) ── */
-.af-mu-half-state {
-  margin-top: 3px;
-  line-height: 1;
-}
-.af-mu-chip,
-.af-mu-half-game time {
+/* ── Per-player state chips: LIVE · FINAL ── */
+.af-mu-chip {
   display: inline-block;
   padding: 2px 6px;
   border-radius: 5px;
@@ -1829,10 +1334,6 @@
 }
 .af-mu-chip[data-state='final'] {
   color: var(--text2);
-}
-.af-mu-half-game time {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 
 /* ── Slot chips, tinted by position family (`slotFamily`, lib/core-app/matchupInsights.ts) ──
@@ -1862,20 +1363,6 @@
   --mu-pos-bg: var(--mu-pos-k-bg);
   --mu-pos-fg: var(--mu-pos-k-fg);
 }
-.af-mu-slot[data-pos] {
-  justify-self: center;
-  min-width: 44px;
-  padding: 5px 6px;
-  border-radius: 7px;
-  letter-spacing: 0.04em;
-  background: var(--mu-pos-bg);
-  color: var(--mu-pos-fg);
-}
-
-/* The board's points column in the scoreboard's mono, the slot's winner a step heavier. */
-.af-mu-half-pts {
-  font-family: var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
-}
 .af-mu-half[data-edge='ahead'] .af-mu-half-pts {
   font-weight: 800;
 }
@@ -1884,11 +1371,6 @@
 @container af-mu (max-width: 760px) {
   .af-core .af-mu-h2h .af-mu-score {
     font-size: 40px;
-  }
-  .af-mu-slot[data-pos] {
-    min-width: 0;
-    width: 100%;
-    padding: 5px 2px;
   }
 }
 /* Below the 60px band a team column cannot hold the live line on one row: it stacks, one fact per
@@ -1902,24 +1384,6 @@
   }
   .af-mu-score-line > * + *::before {
     content: none;
-  }
-}
-
-/*
- * The two-row phone board puts the opponent's text against the spine with `justify-items: end`, which
- * sizes it to its content — so a nowrap game line ("Sun 8:20 PM vs CIN") grew past its column and
- * over the slot chip. Capped to the column, the line's own ellipsis applies.
- */
-@container af-mu (max-width: 540px) {
-  .af-mu-board-row .af-mu-half > .af-mu-half-text {
-    max-width: 100%;
-    min-width: 0;
-  }
-}
-@media (max-width: 560px) {
-  .af-mu-board-row .af-mu-half > .af-mu-half-text {
-    max-width: 100%;
-    min-width: 0;
   }
 }
 @container af-mu (max-width: 400px) {

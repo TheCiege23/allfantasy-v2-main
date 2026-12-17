@@ -7,10 +7,10 @@ import '@/components/core-app/af-matchup.css'
 import '@/components/core-app/af-matchup-pulse.css'
 // Redraft batch B3: the broadcast score bug, scoped to the /core shell's data-format="redraft".
 import '@/components/core-app/af-core-redraft-matchup.css'
-// The head-to-head board look (wide boards only); last, so it sizes over the base and redraft rules.
-import '@/components/core-app/af-matchup-h2h.css'
 // The final-game result and box-score lines under each starter.
 import '@/components/core-app/af-matchup-gamelines.css'
+// One card per lineup slot: the one sheet that lays the board out, after everything that tints it.
+import '@/components/core-app/af-matchup-rows.css'
 import '@/components/core-app/af-empty-state.css'
 import { MatchupPulseRefresh } from '@/components/core-app/MatchupPulseRefresh'
 import { claimRouteRefresh } from '@/components/core-app/routeRefreshClaim'
@@ -24,7 +24,7 @@ import { SourceActionLink } from '@/components/league-links/SourceActionLink'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { matchupConfidenceText, matchupReasonText } from '@/lib/core-app/matchupReasonText'
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { InfoTip } from '@/components/core-app/InfoTip'
 import { MatchupMarketPanel } from '@/components/core-app/MatchupMarketPanel'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
@@ -534,7 +534,7 @@ function PlayerHalf({
         {/*
           His game's state as a chip — live boards only. A starter ruled out or on bye is `final` in
           the game-state read, but he never played; the BYE / OUT flag beside his number says so, and a
-          FINAL chip over it would say the opposite. A kickoff is the game line below, styled the same.
+          FINAL chip over it would say the opposite. A kickoff is the game line below.
         */}
         {live && !cell.unavailable && (cell.gameState === 'live' || cell.gameState === 'final') ? (
           <div className="af-mu-half-state">
@@ -549,8 +549,7 @@ function PlayerHalf({
         */}
         {(cell.gameState === 'upcoming' || (!live && cell.gameState !== 'final')) && (cell.kickoff || cell.opponentClub) && !cell.unavailable ? (
           <div className="af-mu-half-game">
-            {/* The kickoff is the "upcoming" state chip (af-matchup.css styles the <time>), so it only
-              paints once the browser has named it — no empty pill before hydration. */}
+            {/* The kickoff paints once the browser has named it, in its own time zone. */}
           {cell.kickoff ? <Kickoff iso={cell.kickoff} /> : null}
             {cell.opponentClub ? (
               <span className="af-mu-game-opponent">
@@ -683,6 +682,20 @@ export function slotEdges(
   return a > b ? { you: 'ahead', opponent: 'behind' } : { you: 'behind', opponent: 'ahead' }
 }
 
+/** "SUPER_FLEX" on a phone's 44px block: it may break after the underscore, not in the middle of a word. */
+function SlotLabel({ label }: { label: string }) {
+  return (
+    <>
+      {label.split('_').map((part, i, all) => (
+        <Fragment key={i}>
+          {i < all.length - 1 ? `${part}_` : part}
+          {i < all.length - 1 ? <wbr /> : null}
+        </Fragment>
+      ))}
+    </>
+  )
+}
+
 function LineupBoard({ data }: { data: MatchupData }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(matchupScreenMessages)
@@ -758,7 +771,7 @@ function LineupBoard({ data }: { data: MatchupData }) {
         </p>
       ) : null}
 
-      <div className="af-mu-board" data-look="h2h" role="table" aria-label={copy('Head to head, slot by slot')}>
+      <div className="af-mu-board" data-best-ball={data.league.bestBall || undefined} role="table" aria-label={copy('Head to head, slot by slot')}>
         <div className="af-mu-board-head" role="row">
           <span className="af-label af-mu-board-side" role="columnheader">
             {copy('You')}
@@ -774,10 +787,10 @@ function LineupBoard({ data }: { data: MatchupData }) {
         {slots.map((slot, i) => {
           const edge = slotEdges(slot, live)
           return (
-            <div className="af-mu-board-row" role="row" key={`${slot.slotLabel}-${i}`} data-edge={edge?.you}>
+            <div className="af-mu-board-row" role="row" key={`${slot.slotLabel}-${i}`}>
               <PlayerHalf cell={slot.you} align="left" live={live} edge={edge?.you ?? null} />
               <span className="af-mu-slot" role="cell" data-pos={slotFamily(data.league.sport, slot.slotLabel) ?? undefined}>
-                {slot.slotLabel}
+                <SlotLabel label={slot.slotLabel} />
               </span>
               <PlayerHalf cell={slot.opponent} align="right" live={live} edge={edge?.opponent ?? null} />
             </div>

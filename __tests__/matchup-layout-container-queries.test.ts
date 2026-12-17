@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 
 const read = (f: string) => readFileSync(resolve(__dirname, '../components/core-app', f), 'utf8')
 const MATCHUP = read('af-matchup.css')
+const ROWS = read('af-matchup-rows.css')
 const PULSE = read('af-matchup-pulse.css')
 const LIVE = read('af-live.css')
 const SHELL = read('af-core-shell.css')
@@ -88,14 +89,11 @@ describe('af-matchup.css keys on the matchup’s own width', () => {
     expect(at('/* On a phone the shell is one column')).toBeGreaterThan(at('@container af-mu (max-width: 760px)'))
   })
 
-  it('the two-row phone board and the name hit area follow the matchup too', () => {
-    expect(inAt(MATCHUP, '.af-mu-board-row .af-mu-half', '@container af-mu (max-width: 540px)')?.decls.display).toBe('grid')
-    expect(inAt(MATCHUP, '.af-mu-board-row .af-mu-half-name', '@container af-mu (max-width: 700px)')?.decls['padding-block']).toBe('11px')
-  })
-
-  it('a phone lineup name is 12px, the app’s floor', () => {
-    expect(inAt(MATCHUP, '.af-mu-half-name', '@media (max-width: 780px)')?.decls['font-size']).toBe('12px')
-    expect(inAt(MATCHUP, '.af-mu-half-name', '@container af-mu (max-width: 760px)')?.decls['font-size']).toBe('12px')
+  /* The slot board's own widths moved to af-matchup-rows.css (core-app/matchup-slot-cards.test.tsx). */
+  it('the slot board is the two-row phone card by default, and one line only where the BOARD has room', () => {
+    expect(inAt(ROWS, '.af-mu-half', '')?.decls['grid-template-rows']).toBe('1fr auto')
+    expect(inAt(ROWS, '.af-mu-half', '@container af-mu-board (min-width: 600px)')?.decls['grid-template-rows']).toBe('auto')
+    expect(inAt(ROWS, '.af-mu-half-name', '')?.decls['font-size']).toBe('13px')
   })
 
   it('the provider buttons are a 44px target on touch', () => {

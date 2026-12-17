@@ -151,38 +151,20 @@ html[data-mode='light'] .af-core.af-shell[data-format=redraft] .af-mu-h2h {
   display: none;
 }
 
-/* The slot board: a sport-framed slot pill between two player halves, each half marked by its game. */
+/* The slot board: the cards are af-matchup-rows.css's; here, the sport's tint and each half's game mark. */
 .af-core.af-shell[data-format=redraft] .af-mu-board-head .af-label {
   color: var(--rd-accent-text);
 }
 .af-core.af-shell[data-format=redraft] .af-mu-slot {
-  justify-self: center;
-  min-width: 44px;
-  padding: 5px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--rd-accent-line);
-  background: var(--surface);
+  background: var(--rd-accent-soft);
   color: var(--rd-accent-text);
 }
-.af-core.af-shell[data-format=redraft] .af-mu-board-row {
-  background-color: var(--surface);
-}
-/* A slot the redesign tints by position family (af-matchup.css) keeps its tint; only an unknown label
-   wears the sport frame above. */
+/* A slot tinted by position family (af-matchup.css) keeps its tint; only an unknown label wears the sport's. */
 .af-core.af-shell[data-format=redraft] .af-mu-slot[data-pos] {
-  border-color: transparent;
   background: var(--mu-pos-bg);
   color: var(--mu-pos-fg);
 }
-/* Playing now: a red edge on the player's side of the row, like a broadcast's live tick. */
-.af-core.af-shell[data-format=redraft] .af-mu-half[data-gs='live'][data-align='left'] {
-  box-shadow: inset 3px 0 0 var(--bad);
-  padding-left: 6px;
-}
-.af-core.af-shell[data-format=redraft] .af-mu-half[data-gs='live'][data-align='right'] {
-  box-shadow: inset -3px 0 0 var(--bad);
-  padding-right: 6px;
-}
+/* Playing now: the red dot beside his number and the LIVE tag under his name. */
 .af-core.af-shell[data-format=redraft] .af-mu-gs[data-state='live'] {
   background: var(--bad);
   box-shadow: 0 0 0 2px var(--bad-soft);
@@ -193,7 +175,6 @@ html[data-mode='light'] .af-core.af-shell[data-format=redraft] .af-mu-h2h {
   place-items: center;
   min-width: 15px;
   height: 15px;
-  margin-right: 5px;
   padding: 0 3px;
   border-radius: 4px;
   background: var(--text);
@@ -204,9 +185,7 @@ html[data-mode='light'] .af-core.af-shell[data-format=redraft] .af-mu-h2h {
 .af-core.af-shell[data-format=redraft] .af-mu-rd-only {
   display: inline-flex;
   align-items: center;
-}
-.af-core.af-shell[data-format=redraft] .af-mu-board-foot .af-mu-foot-total {
-  font-weight: 900;
+  gap: 5px;
 }
 .af-core.af-shell[data-format=redraft] .af-mu-tally[data-leader='you'] .af-mu-tally-n {
   color: var(--rd-accent-text);

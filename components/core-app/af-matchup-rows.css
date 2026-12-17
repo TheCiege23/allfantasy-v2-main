@@ -1,0 +1,292 @@
+/*
+ * Matchup: one card per lineup slot (2026-12-16), the same card My team draws (af-my-team-rows.css). The position
+ * is a full-height block down the middle, your starter on its left and theirs on its right.
+ *
+ *   ┌──────────────────────────┬──────┬──────────────────────────┐
+ *   │ ◯  Name  Q          24.6 │  QB  │ 19.8           Name  ◯   │
+ *   │    QB · DET  W 27–20     │      │       W 27–20  QB · KC   │
+ *   └──────────────────────────┴──────┴──────────────────────────┘
+ *
+ * This is the ONE sheet that lays a slot out, in every league type. Position tints, number colours and the small
+ * tags keep their own rules (af-matchup.css, af-matchup-gamelines.css, af-core-redraft-matchup.css).
+ *
+ * ⚠ PHONE FIRST, NO QUERY. The unqueried rules are the phone card, so a browser without container queries still gets
+ * a layout that works, and one copy of each rule is enough. Widths are the BOARD's own (`af-mu-board`), not the
+ * window's: the shell's rail and nav take 288 to 532px of it. Every query is top-level.
+ */
+.af-mu-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  container: af-mu-board / inline-size;
+}
+
+/* The slot is the spine: both halves are measured against the SAME column, and both scores sit beside it. */
+.af-mu-board > :is(.af-mu-board-head, .af-mu-board-row) {
+  --mu-spine: 44px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--mu-spine) minmax(0, 1fr);
+}
+.af-mu-board-head {
+  align-items: center;
+  padding: 0 10px;
+  color: var(--faint);
+}
+.af-mu-board-slot { text-align: center; color: var(--faint); }
+.af-mu-board-side--right { text-align: right; }
+
+.af-mu-board-row {
+  min-height: 64px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 4%, var(--surface));
+}
+
+/* ── The position block ────────────────────────────────────────────────── */
+.af-mu-slot {
+  grid-column: 2;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0 1px;
+  background: var(--chip);
+  color: var(--text2);
+  font: 700 11px/1.2 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
+  letter-spacing: 0;
+  text-align: center;
+  text-transform: uppercase;
+  /* "SUPER_FLEX" breaks at its underscore (Matchup.tsx). Any other long label wraps inside its block too, instead
+     of being written over the names. */
+  overflow-wrap: anywhere;
+}
+
+/* Tinted by position family (af-matchup.css names the pair). */
+.af-mu-slot[data-pos] { background: var(--mu-pos-bg); color: var(--mu-pos-fg); }
+
+/* ── One player's half ─────────────────────────────────────────────────── */
+/* The points keep the bottom line of both halves, so yours and theirs read straight across whatever wraps above. */
+.af-mu-half {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 9px 8px 9px 10px;
+  border-radius: 13px 0 0 13px;
+}
+.af-mu-half[data-align='right'] {
+  grid-template-columns: minmax(0, 1fr) 28px;
+  padding: 9px 10px 9px 8px;
+  border-radius: 0 13px 13px 0;
+  text-align: right;
+}
+.af-mu-half > .af-mu-portrait { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
+.af-mu-half > .af-mu-half-text { grid-column: 2; grid-row: 1; }
+.af-mu-half > .af-mu-half-pts { grid-column: 2; grid-row: 2; }
+.af-mu-half[data-align='right'] > .af-mu-portrait { grid-column: 2; }
+.af-mu-half[data-align='right'] > :is(.af-mu-half-text, .af-mu-half-pts) { grid-column: 1; }
+
+/* A slot nobody is in, and a starter who cannot score: his half says so. Best Ball swaps him out by itself, so there
+   it is not a fault. */
+.af-mu-half[data-state='empty'],
+.af-mu-board:not([data-best-ball]) .af-mu-half:has(.af-mu-flag) { background: color-mix(in srgb, var(--bad) 9%, var(--surface)); }
+.af-mu-half[data-state='empty'] .af-mu-half-name { color: var(--bad); }
+
+@media (hover: hover) and (pointer: fine) {
+  .af-mu-half:has(.af-pc-trigger):hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+  .af-mu-board:not([data-best-ball]) .af-mu-half:has(.af-mu-flag):has(.af-pc-trigger):hover { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); }
+}
+
+/* ── Photo ─────────────────────────────────────────────────────────────── */
+.af-mu-portrait { position: relative; }
+.af-mu-portrait,
+.af-mu-face { width: 28px; height: 28px; }
+.af-mu-face {
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--chip);
+  border: 1px solid var(--chip-line);
+}
+.af-mu-face--none {
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text2);
+}
+.af-mu-portrait--empty {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px dashed var(--bad);
+  color: var(--bad);
+  font-weight: 800;
+}
+/* The club crest, overlapped at the corner of the headshot. */
+.af-mu-club {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+.af-mu-half[data-align='right'] .af-mu-club { right: auto; left: -5px; }
+/* No logo on file: the club's letters hang below the photo, clear of the player's initials. */
+.af-mu-club.af-crest-abbr { bottom: -10px; }
+
+/* ── Name and the line under it ────────────────────────────────────────── */
+/* One wrapping line of facts under the name; the box score takes the line below it. */
+.af-mu-half-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 3px 8px;
+  min-width: 0;
+}
+.af-mu-half[data-align='right'] .af-mu-half-text { justify-content: flex-end; }
+.af-mu-half-text > * { margin: 0; min-width: 0; max-width: 100%; }
+.af-mu-half-text > .af-mu-half-name { flex: 1 0 100%; }
+.af-mu-half-text > .af-mu-half-statline { flex: 1 0 100%; order: 1; }
+
+.af-mu-half-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.af-mu-half[data-align='right'] .af-mu-half-name { justify-content: flex-end; }
+.af-mu-half-name .af-mu-inj { margin: 0; }
+.af-mu-half-unresolved { color: var(--warn); }
+.af-mu-half-sub { color: var(--muted); font-size: 12px; line-height: 1.35; }
+/* A phone half has no room for the position line or the box score; his game and his number stay. */
+.af-mu-half[data-state='player'] .af-mu-half-sub,
+.af-mu-half-statline { display: none; }
+.af-mu-half-game {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.af-mu-half[data-align='right'] .af-mu-half-game { justify-content: flex-end; }
+.af-mu-half-game time { color: var(--text2); white-space: nowrap; }
+/* The tag's own height, not a text line's. */
+.af-mu-half-state { display: flex; }
+/* "W 27–20 vs KC" already says the game is over. */
+.af-mu-half-result ~ .af-mu-half-state { display: none; }
+
+/* The whole half opens the player, so the name is only as tall as its text: the button's hit area is the half. */
+.af-core .af-mu-half-name > .af-pc-trigger {
+  position: static;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  line-height: inherit;
+  text-align: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.af-core .af-mu-half-name > .af-pc-trigger::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  transform: none;
+  border-radius: 12px;
+}
+.af-core .af-mu-half-name > .af-pc-trigger:focus-visible { outline: none; }
+.af-core .af-mu-half-name > .af-pc-trigger:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* What explains itself on hover stays reachable above that hit area, for a mouse only. */
+@media (hover: hover) and (pointer: fine) {
+  .af-mu-half :is(.af-mu-inj, .af-mu-flag, .af-mu-gs, .af-mu-half-af, .af-mu-half-proj) { position: relative; z-index: 1; }
+}
+
+/* Outlined, not filled: red on its own wash on a card is 3.7 to 4.3:1, on the card alone it clears 4.5 in every mode. */
+.af-mu-half :is(.af-mu-flag, .af-mu-chip[data-state='live']) {
+  background: transparent;
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 60%, transparent);
+}
+
+/* ── The number ────────────────────────────────────────────────────────── */
+.af-mu-half-pts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  color: var(--text);
+  font-family: var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.af-mu-half[data-align='right'] .af-mu-half-pts { justify-content: flex-end; }
+.af-mu-half-pts > * { margin: 0; align-self: center; letter-spacing: 0; }
+.af-mu-half-pts > :is(.af-mu-half-af, .af-mu-half-proj) { align-self: baseline; }
+/* An unpriced player is quiet: the dash is an absence, not a score of zero. */
+.af-mu-half-pts[data-unpriced='true'] { color: var(--muted); font-weight: 600; }
+
+/* ── The narrowest cover screens (a 320px phone, a closed Fold): the name over the photo ── */
+@container af-mu-board (max-width: 290px) {
+  .af-mu-board .af-mu-half { grid-template-columns: minmax(0, 1fr); }
+  .af-mu-board .af-mu-half > .af-mu-portrait { display: none; }
+  .af-mu-board .af-mu-half > :is(.af-mu-half-text, .af-mu-half-pts) { grid-column: 1; }
+}
+
+/* ── Room beside the name: the number moves to the spine, his position comes back ── */
+@container af-mu-board (min-width: 600px) {
+  .af-mu-board > :is(.af-mu-board-head, .af-mu-board-row) { --mu-spine: 64px; }
+  .af-mu-slot { font-size: 14px; }
+
+  .af-mu-half {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: center;
+    gap: 0 12px;
+    padding: 10px 16px 10px 14px;
+  }
+  .af-mu-half[data-align='right'] { grid-template-columns: auto minmax(0, 1fr) 40px; padding: 10px 14px 10px 16px; }
+  .af-mu-half > .af-mu-portrait { grid-row: 1; }
+  .af-mu-half > .af-mu-half-pts { grid-column: 3; grid-row: 1; }
+  .af-mu-half[data-align='right'] > .af-mu-portrait { grid-column: 3; }
+  .af-mu-half[data-align='right'] > .af-mu-half-text { grid-column: 2; }
+
+  .af-mu-portrait,
+  .af-mu-face { width: 40px; height: 40px; }
+  .af-mu-face--none { font-size: 14px; }
+  .af-mu-club { width: 18px; height: 18px; }
+  .af-mu-club.af-crest-abbr { bottom: -4px; }
+
+  .af-mu-half-name { font-size: 15px; }
+  .af-mu-half[data-state='player'] .af-mu-half-sub { display: block; }
+
+  .af-mu-half-pts { justify-content: flex-end; max-width: 104px; font-size: 20px; }
+  .af-mu-half[data-align='right'] .af-mu-half-pts { justify-content: flex-start; }
+  /* His projection takes the line under the number. */
+  .af-mu-half-pts > :is(.af-mu-half-af, .af-mu-half-proj) { flex: 1 0 100%; text-align: right; }
+  .af-mu-half[data-align='right'] .af-mu-half-pts > :is(.af-mu-half-af, .af-mu-half-proj) { text-align: left; }
+}
+
+/* The box score needs a longer line than a tablet's half has: narrower, it ran to four lines and a 155px card. */
+@container af-mu-board (min-width: 760px) {
+  .af-mu-half-statline { display: block; }
+  .af-mu-half :is(.af-mu-half-game, .af-mu-half-result, .af-mu-half-statline) { font-size: 12px; }
+}
