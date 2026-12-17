@@ -1,7 +1,6 @@
 'use client'
 
-import { useContext, useEffect, useSyncExternalStore } from 'react'
-import { SessionContext } from 'next-auth/react'
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import type { Progress } from '@/lib/core-app/leagueProgress'
 
 type Snapshot = ReadonlyMap<string, Progress>
@@ -74,32 +73,25 @@ function createStore(userId: string) {
         if (!refs.size) {
           document.removeEventListener('visibilitychange', wake)
           clearTimeout(timer)
-          stores.delete(userId)
         }
       }
     },
   }
 }
-const stores = new Map<string, ReturnType<typeof createStore>>()
-const noopSubscribe = () => () => {}
-export function useLeagueResults(ids: readonly string[]) {
-  const user = useContext(SessionContext)?.data?.user
-  const userId = (user as { id?: string } | undefined)?.id
-  const key = JSON.stringify(ids)
-  let store = userId ? stores.get(userId) : undefined
-  if (!store && userId && typeof window !== 'undefined') {
-    store = createStore(userId)
-    stores.set(userId, store)
-  }
-  useEffect(() => {
-    if (store && userId && key !== '[]') {
-      stores.set(userId, store)
-      return store.watch(JSON.parse(key))
-    }
-  }, [store, key, userId])
-  return useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.read ?? server, server)
+const ProgressContext = createContext<ReturnType<typeof createStore> | null>(null)
+
+export function LeagueProgressProvider({ userId, children }: { userId: string | null; children: ReactNode }) {
+  const store = useMemo(() => userId ? createStore(userId) : null, [userId])
+  return <ProgressContext.Provider value={store}>{children}</ProgressContext.Provider>
 }
 
+const noopSubscribe = () => () => {}
+export function useLeagueResults(ids: readonly string[]) {
+  const store = useContext(ProgressContext)
+  const key = JSON.stringify(ids)
+  useEffect(() => store?.watch(JSON.parse(key)), [store, key])
+  return useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.read ?? server, server)
+}
 export function useLeagueProgress(id?: string) {
   return useLeagueResults(id ? [id] : []).get(id ?? '')
 }
