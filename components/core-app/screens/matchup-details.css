@@ -51,7 +51,35 @@
 .nls[data-dynasty-media] .nls-mrow { background: linear-gradient(100deg, #30bafe15, transparent 48%, #b280ff14); }
 .nls[data-dynasty-media] .nls-pl-text small { white-space: normal; }
 .nls .af-mu-section .nls-card-foot { margin-top: 14px; }
-.nls .af-mu-board .af-mu-half-name button { color: inherit; font: inherit; text-align: inherit; }
+/* Open League inherits a smaller type scale and a cyan score accent from its workspace.
+   The dynasty scoreboard has a dark background in every mode, as in af-core-dynasty.css. */
+.nls[data-dynasty-media] .af-mu {
+  --mu-sb-accent: #E8C07A;
+  font-size: 18px;
+}
+.af-mu .af-mu-series p { line-height: 1.5; }
+.nls .af-mu-board .af-mu-half-name > .nls-namebtn {
+  position: static;
+  min-width: 0;
+  min-height: 0;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  border-bottom: 1px solid transparent;
+}
+.nls .af-mu-half-name > .nls-namebtn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+.nls .af-mu-half-name > .nls-namebtn:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
 
 .nls[data-dynasty-media] .nls-score { background: linear-gradient(120deg,#141e39,#2b213b); }
 .nls[data-dynasty-media] .nls-card-foot { flex-wrap: wrap; gap: 8px; }
