@@ -58,7 +58,6 @@ export interface DraftNotificationPayload {
   previousBid?: number
   /** For slow_reminder: minutes until pick due. */
   minutesRemaining?: number
-  availabilityProbability?: number
   playerNames?: string[]
   recap?: string
 }

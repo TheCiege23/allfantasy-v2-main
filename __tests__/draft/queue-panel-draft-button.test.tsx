@@ -10,7 +10,6 @@ const baseQueueEntry = {
   team: 'DET',
   playerId: null,
   byeWeek: null,
-  availabilityProbability: null,
   rank: null,
 }
 

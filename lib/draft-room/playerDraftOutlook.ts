@@ -16,7 +16,7 @@
  */
 
 import type { LookaheadResult } from './draftIntelLookahead'
-import { survivalProbability, type PulsePoolPlayer } from './draftPulse'
+import type { LeftAtPick, PulsePoolPlayer } from './draftPulse'
 
 export type PlayerDraftOutlook = {
   /** Estimated chance he is available at `leftAtLabel`; null without ADP or next pick. */
@@ -48,7 +48,7 @@ export function buildPlayerDraftOutlook(input: {
   player: { name: string; position: string; adp?: number | null }
   lookahead: LookaheadResult | null
   currentOverall: number | null
-  leftAtPick: { overall: number; label: string } | null
+  leftAtPick: LeftAtPick | null
 }): PlayerDraftOutlook {
   const { player, lookahead, currentOverall, leftAtPick } = input
   const adp = typeof player.adp === 'number' && Number.isFinite(player.adp) && player.adp > 0 ? player.adp : null
@@ -68,7 +68,7 @@ export function buildPlayerDraftOutlook(input: {
   }
 
   return {
-    survival: leftAtPick ? survivalProbability(adp, leftAtPick.overall) : null,
+    survival: leftAtPick?.survival(adp) ?? null,
     leftAtLabel: leftAtPick?.label ?? null,
     pastAdpBy: adp != null && currentOverall != null ? currentOverall - adp : null,
     managersBefore: seen.size,

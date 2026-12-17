@@ -147,7 +147,6 @@ export async function sendDraftIntelDm(state: DraftIntelState): Promise<{ thread
       playerName: entry.playerName,
       position: entry.position,
       team: entry.team,
-      availabilityProbability: entry.availabilityProbability,
       reason: entry.reason,
     })),
     picksUntilUser: state.picksUntilUser,

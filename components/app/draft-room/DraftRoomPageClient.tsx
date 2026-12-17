@@ -151,7 +151,7 @@ import {
   roomAnnouncesRoundOne,
   shouldDefaultRookiesOnly,
 } from '@/lib/draft-room/dynastyDraftIdentity'
-import { buildAdpDeltaByOverall, buildAdpLookup } from '@/lib/draft-room/draftPulse'
+import { buildAdpDeltaByOverall, buildAdpLookup, buildSurvivalEstimator } from '@/lib/draft-room/draftPulse'
 import {
   buildAssistantFeedByPlayerName,
   getAssistantFeedForPlayer,
@@ -3218,16 +3218,6 @@ export function DraftRoomPageClient({
     () => queue.filter((e) => !draftedNames.has(normalizeDraftedPlayerName(e.playerName))),
     [queue, draftedNames],
   )
-  const draftIntelQueue = useMemo(
-    () =>
-      (draftIntel?.queue ?? []).map((entry) => ({
-        ...entry,
-        // The pool's photo and crest for the face beside each suggestion (by id, then name + position).
-        ...(auctionNominationMedia(entry, players) ?? {}),
-        isTaken: draftedNames.has(normalizeDraftedPlayerName(entry.playerName)),
-      })),
-    [draftIntel?.queue, draftedNames, players]
-  )
   const slotOrder = session?.slotOrder ?? []
   const aiManagedRosterIds = useMemo(() => {
     const fromComm = commissionerAiDraft?.assignedAiTeams?.filter((t) => t.active).map((t) => t.teamId) ?? []
@@ -3284,8 +3274,27 @@ export function DraftRoomPageClient({
   const leftAtPick = useMemo(() => {
     const overall = intelLookahead?.viewerNextOverall
     if (overall == null) return null
-    return { overall, label: formatPickLabel(overall, Math.max(1, session?.teamCount ?? 1)) }
-  }, [intelLookahead?.viewerNextOverall, session?.teamCount])
+    return {
+      overall,
+      label: formatPickLabel(overall, Math.max(1, session?.teamCount ?? 1)),
+      survival: buildSurvivalEstimator(pulseAvailablePlayers, {
+        startOverall: intelLookahead?.startOverall ?? overall,
+        picksBefore: intelLookahead?.windowSize ?? 0,
+      }),
+    }
+  }, [intelLookahead?.viewerNextOverall, intelLookahead?.startOverall, intelLookahead?.windowSize, pulseAvailablePlayers, session?.teamCount])
+  const draftIntelQueue = useMemo(
+    () =>
+      (draftIntel?.queue ?? []).map((entry) => ({
+        ...entry,
+        // The pool's photo and crest for the face beside each suggestion (by id, then name + position).
+        ...(auctionNominationMedia(entry, players) ?? {}),
+        // The same estimate the player list shows, so one player never has two different chances.
+        survival: leftAtPick?.survival(poolEntryFor(entry, players)?.adp) ?? null,
+        isTaken: draftedNames.has(normalizeDraftedPlayerName(entry.playerName)),
+      })),
+    [draftIntel?.queue, draftedNames, players, leftAtPick]
+  )
   /**
    * The line in the player list at the viewer's next pick ("there is no line in the player pool that
    * tells me when my next pick is", 2026-11-25). From the live session, never the Chimmy intel copy.
@@ -4907,6 +4916,7 @@ export function DraftRoomPageClient({
           picksUntilUser={ribbonPicksUntilUser}
           onClock={session?.status === 'in_progress' && (draftIntel?.status === 'on_clock' || isCurrentUserOnClock)}
           queue={draftIntelQueue}
+          leftAtLabel={leftAtPick?.label ?? null}
           canDraft={Boolean(canDraft && (draftIntel?.status === 'on_clock' || isCurrentUserOnClock))}
           onDraftTopChoice={
             canDraft && (draftIntel?.status === 'on_clock' || isCurrentUserOnClock) ? handleDraftIntelPick : undefined
@@ -6109,22 +6119,29 @@ export function DraftRoomPageClient({
   )
 }
 
+/** A player's row in the pool, by id first and then name + position (the caller's id is often another provider's, or none). */
+function poolEntryFor(
+  player: { playerId?: string | null; playerName?: string | null; position?: string | null },
+  pool: PlayerEntry[],
+): PlayerEntry | undefined {
+  const id = String(player.playerId ?? '').trim()
+  const name = String(player.playerName ?? '').trim().toLowerCase()
+  const pos = String(player.position ?? '').trim().toUpperCase()
+  return (
+    (id ? pool.find((p) => String(p.playerId ?? p.display?.playerId ?? p.id ?? '').trim() === id) : undefined) ??
+    (name ? pool.find((p) => String(p.name ?? '').trim().toLowerCase() === name && (!pos || String(p.position ?? '').trim().toUpperCase() === pos)) : undefined)
+  )
+}
+
 /**
- * The nominated player's photo and crest from the pool, by id first and then name + position
- * (a nomination often carries another id, or none). Null when the pool has no match: the
+ * The nominated player's photo and crest from the pool. Null when the pool has no match: the
  * stage's avatar then shows initials and the team abbreviation.
  */
 function auctionNominationMedia(
   nomination: { playerId?: string | null; playerName?: string | null; position?: string | null } | null,
   pool: PlayerEntry[],
 ): { headshotUrl: string | null; teamLogoUrl: string | null } | null {
-  if (!nomination) return null
-  const id = String(nomination.playerId ?? '').trim()
-  const name = String(nomination.playerName ?? '').trim().toLowerCase()
-  const pos = String(nomination.position ?? '').trim().toUpperCase()
-  const hit =
-    (id ? pool.find((p) => String(p.playerId ?? p.display?.playerId ?? p.id ?? '').trim() === id) : undefined) ??
-    (name ? pool.find((p) => String(p.name ?? '').trim().toLowerCase() === name && (!pos || String(p.position ?? '').trim().toUpperCase() === pos)) : undefined)
+  const hit = nomination ? poolEntryFor(nomination, pool) : undefined
   if (!hit) return null
   return {
     headshotUrl: hit.display?.assets?.headshotUrl ?? hit.display?.assets?.headshotFallbackUrl ?? null,
