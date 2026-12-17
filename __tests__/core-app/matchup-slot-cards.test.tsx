@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 const read = (f: string) => readFileSync(join(process.cwd(), 'components/core-app', f), 'utf8')
 const ROWS = read('af-matchup-rows.css')
-const SCREEN = read('screens/Matchup.tsx')
+const SCREEN = read('screens/MatchupCards.tsx')
 
 type Found = { at: string; selector: string; decls: Record<string, string> }
 function rules(css: string): Found[] {

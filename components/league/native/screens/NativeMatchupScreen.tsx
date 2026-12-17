@@ -7,7 +7,8 @@ import { isPirateLeague } from '@/lib/pirate/rules'
 import { SLEEPER_PROJECTION_TITLE } from '@/lib/redraft/nflRosterOutlookModel'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { SeriesHistory, ReserveRows } from '@/components/core-app/screens/MatchupDetails'
+import { ReserveRows } from '@/components/core-app/screens/MatchupDetails'
+import { DynastyHistory, DynastyScore, DynastyStarters } from './DynastyMatchupCards'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { UserLeague } from '@/app/dashboard/types'
@@ -736,8 +737,8 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
 
   /*
    * League page step 2 (simplify plan, owner 2026-12-05): the current week reads "This week", the eyebrow says the
-   * week and your record, and the only thing that asks for a tap is a starter who cannot play. Starters and every
-   * matchup of the week are behind doors that stay open once opened.
+   * week and your record, and the only thing that asks for a tap is a starter who cannot play. Dynasty starters are visible on entry.
+   * Bench and league game disclosures remember their state per league.
    */
   const doors = useOpenDoors(league.id)
   const isNow = league.currentWeek != null ? week === league.currentWeek : pickedWeek == null
@@ -747,10 +748,14 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
       ? startersWhoCannotPlay(left.starters)
       : []
   const doored = !seasonTotal
+  const dynasty = isDynastyLeague(league) && !seasonTotal && !noGame && !rd
+  const sharedCards = dynasty && !categories
 
   const startersCard = payload ? (
-    <section className="nls-card nls-card-flush" aria-label="Starters">
-      <h3 className="nls-label nls-card-head">Starters</h3>
+    <section className={sharedCards ? 'af-frame af-mu-section' : 'nls-card nls-card-flush'} aria-label="Starters">
+      {sharedCards ? (
+        <header className="af-mu-section-head"><h2 className="af-label">Head to head, slot by slot</h2></header>
+      ) : <h3 className="nls-label nls-card-head">Starters</h3>}
       {seasonTotal && left?.starters.length ? (
         <ul className="nls-rows" data-testid="season-total-starters">
           {left.starters.map((p, i) => (
@@ -761,6 +766,8 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
             </li>
           ))}
         </ul>
+      ) : sharedCards && rows.length ? (
+        <DynastyStarters data={payload} sport={league.sport ?? 'NFL'} declarations={declarations} protectedWeek={protectedWeek} />
       ) : rows.length ? (
         <ul className="nls-rows">
           {rows.map((row, i) => {
@@ -841,7 +848,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           <MessageManagerButton contact={opponentContact} variant="label" />
         </div>
       ) : null}
-      {payload && left && right && !rd && !noGame && !seasonTotal ? (
+      {payload && left && right && !rd && !noGame && !seasonTotal ? sharedCards ? <DynastyScore data={payload} /> : (
         <section className="nls-card nls-card-flush" aria-label="Score">
           {payload.conceptOverlay ? <p className="nls-overlay">{payload.conceptOverlay}</p> : null}
           <div className="nls-score">
@@ -907,7 +914,15 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
       {payload ? (
         <div>
           {view === 'mine' ? (
-            doored ? (
+            dynasty ? (
+              <div className="af-mu" data-week={payload.matchupStatus}>
+                {startersCard}
+                {(!sharedCards || !rows.length) && <ReserveRows reserves={payload.reserves} />}
+                {league.sport === 'NCAAF' ? <FootballRosterLegend /> : null}
+                <DynastyHistory data={payload} />
+                {benchCard ? <WeekDoor id="bench" label="Bench" doors={doors}>{benchCard}</WeekDoor> : null}
+              </div>
+            ) : doored ? (
               <WeekDoor id="lineup" label="Starters and bench" doors={doors}>
                 {startersCard}
                 {benchCard}
@@ -923,10 +938,6 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           ) : (
             scoreboard
           )}
-          {view === 'mine' && isDynastyLeague(league) && !seasonTotal && !noGame ? <>
-            <ReserveRows reserves={payload.reserves} />
-            <SeriesHistory headToHead={payload.headToHead} title="Head to head" opponent={payload.right.teamName} season={payload.season} />
-          </> : null}
           {view === 'mine' && doored && games?.length ? (
             <WeekDoor id="games" label="Every matchup this week" doors={doors}>
               {boardCard(null, true)}

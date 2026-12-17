@@ -29,6 +29,7 @@ function winPct(r: { wins: number; losses: number; ties: number }): number {
 /** A hole in the lineup, so the two columns stay aligned slot for slot. */
 function emptySlot(slotLabel: string): MatchupPlayerSlot {
   return {
+    slotLabel,
     playerId: '',
     name: 'Empty',
     position: slotLabel,
@@ -55,6 +56,11 @@ function toSlot(cell: MatchupPlayerCell | null, slotLabel: string): MatchupPlaye
   const projected = cell.projected
   const opponent = cell.unavailable === 'bye' ? 'BYE' : cell.opponentClub ?? null
   return {
+    slotLabel,
+    preview: {
+      result: cell.result, statLine: cell.statLine, ownPoints: cell.ownPoints, actual: cell.actual,
+      unavailable: cell.unavailable, designation: cell.designation, injury: cell.injury,
+    },
     playerId: cell.sleeperId ?? cell.playerId,
     name: cell.name ?? 'Unknown player',
     position: cell.position ?? slotLabel,
@@ -72,7 +78,7 @@ function toSlot(cell: MatchupPlayerCell | null, slotLabel: string): MatchupPlaye
     gameLabel: state === 'final' ? 'Final' : state === 'live' ? 'Live' : '',
     aiInsight: null,
     outlook:
-      cell.kickoff || cell.home != null
+      cell.kickoff || cell.home != null || cell.weather || cell.defenseRank
         ? {
             homeAway: cell.home == null ? null : cell.home ? 'home' : 'away',
             kickoffTimeIso: cell.kickoff ?? null,
@@ -125,6 +131,7 @@ export function matchupCenterFromMatchupData(
     return {
       rosterId,
       teamName: team.teamName,
+      previewTeam: team,
       avatarUrl: team.avatarUrl,
       record,
       winPct: winPct(record),
@@ -156,6 +163,14 @@ export function matchupCenterFromMatchupData(
   const winProbabilityLeft = p == null || !Number.isFinite(p) ? null : p > 1 ? p / 100 : p
 
   return {
+    previewScore: data.projectedFinal?.available
+      ? { you: data.projectedFinal.data.you, opponent: data.projectedFinal.data.opponent }
+      : null,
+    previewContext: {
+      starterCountsBySide: data.starterCountsBySide,
+      playerScoring: data.playerScoring, winProbability: data.winProbability, identityNote: data.identityNote,
+      scoreNote: data.sides.available ? undefined : data.sides.reason, bestBall: data.league?.bestBall,
+    },
     reserves: data.reserves,
     headToHead: data.headToHead,
     leagueId: opts.leagueId,
