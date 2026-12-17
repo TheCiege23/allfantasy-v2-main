@@ -52,9 +52,11 @@ jobs:
       - run: npm ci
       - name: Create isolated test schema
         run: node scripts/prisma-cli-guard.cjs db push --skip-generate
-      # These tables are written with raw SQL, so schema.prisma has no model and `db push` does not make them.
+      # `db push` makes the two tables but not the triggers that fill and protect them. The migrations make both,
+      # so the pushed (empty) tables go first.
       - name: Add the lineup-history tables and triggers production has
         run: |
+          echo 'DROP TABLE redraft_player_state_events, redraft_lineup_history_epochs;' | npx prisma db execute --stdin --schema prisma/schema.prisma
           for m in 20261018010000_redraft_lineup_history 20261018020000_redraft_history_integrity; do
             npx prisma db execute --file "prisma/migrations/$m/migration.sql" --schema prisma/schema.prisma
           done
