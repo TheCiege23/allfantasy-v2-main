@@ -27,7 +27,8 @@ it('merges full-name and abbreviation fixtures and retains their provider odds',
 
 /*
  * The odds slot fires 20-27 minutes late (measured 2026-09-28), so a strict one-hour read blanked
- * the line between fires. A line up to three hours old is shown, and says its age past one hour.
+ * the line between fires. Lines are refreshed every six hours on game day (lib/odds/oddsRefreshPolicy.ts), so a line up
+ * to eight hours old is shown, and says its age past one hour.
  */
 it('shows a line older than an hour, marked with when it was quoted', async () => {
   h.games.mockResolvedValue([{ sport: 'NFL', source: 'espn', externalId: '9', startTime: new Date('2026-09-29T00:15:00Z'), week: 3, awayTeam: 'PHI', homeTeam: 'CHI' }])
@@ -37,7 +38,7 @@ it('shows a line older than an hour, marked with when it was quoted', async () =
   expect(row.game?.odds).toBe('PHI favored by 3.5 · O/U 42.5 · line as of 7:33 AM ET')
   const where = h.odds.mock.calls.at(-1)?.[0]?.where
   expect(where.expiresAt).toBeUndefined()
-  expect(where.fetchedAt.gte.toISOString()).toBe('2026-09-28T09:36:00.000Z')
+  expect(where.fetchedAt.gte.toISOString()).toBe('2026-09-28T04:36:00.000Z')
 })
 
 it('does not mark a line inside the hour', async () => {
