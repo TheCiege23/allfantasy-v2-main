@@ -71,7 +71,7 @@ export function buildDraftDCO(input: DraftDCOInput): DraftDCO {
   const projected = available.filter((p) => typeof p.projectedPoints === 'number').length
   if (available.length > 0 && projected / available.length < 0.25) {
     completeness -= 15
-    uncertainty.push('Few available players carry projections, so value leans on ADP gaps.')
+    uncertainty.push('Few available players have season points on file, so value leans on ADP gaps.')
     if (weakest.weakest_trust === 'authoritative') weakest = { weakest_source: 'projections', weakest_trust: 'medium' }
   }
 

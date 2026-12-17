@@ -1995,7 +1995,7 @@ export function DraftRoomPageClient({
        */
       adp: p.adp ?? null,
       byeWeek: p.byeWeek ?? null,
-      // Draft VORP slice: real pool projection when the row carries one.
+      // Season points already scored (nflDraftSeasonLine.ts), used as replacement-value evidence.
       projectedPoints: p.nflDraftProjectionSplits?.projectedPoints ?? null,
     }))
     if (available.length === 0) {
@@ -3948,7 +3948,7 @@ export function DraftRoomPageClient({
              * not speak.
              */
             adp: p.adp ?? null,
-            // Draft VORP slice: real pool projection when the row carries one.
+            // Season points already scored (nflDraftSeasonLine.ts), used as replacement-value evidence.
             projectedPoints: p.nflDraftProjectionSplits?.projectedPoints ?? null,
           }))
         if (available.length === 0) {

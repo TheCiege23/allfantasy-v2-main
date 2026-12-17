@@ -41,7 +41,7 @@ export function NflDraftPoolStatsGroupHeader() {
       <div
         className={`${NFL_DRAFT_POOL_STATS_GRID} items-end border-b border-white/10 pb-1 text-[11px] font-semibold uppercase tracking-wide text-cyan-100/55`}
       >
-        <div className="col-span-2 text-center">Proj</div>
+        <div className="col-span-2 text-center">Season</div>
         <div className="col-span-3 text-center">Rushing</div>
         <div className="col-span-3 text-center">Receiving</div>
         <div className="col-span-5 text-center">Passing</div>

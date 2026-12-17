@@ -926,10 +926,9 @@ function DraftPoolNflProjectionSplitsSection({
       }`}
       data-testid="player-detail-nfl-pool-projections"
     >
-      <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-cyan-200/80">Draft pool projections</p>
+      <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-cyan-200/80">Season stats</p>
       <p className="mt-1 max-w-2xl text-[11px] leading-snug text-white/45">
-        Season outlook from your league player pool (analytics snapshot and Rolling Insights when matched). Em dash means
-        no data yet — not zero.
+        What this player did in the latest season on file. These are not projections. A dash means no data yet, not zero.
       </p>
 
       {isK ? (

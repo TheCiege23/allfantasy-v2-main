@@ -172,7 +172,7 @@ describe('manager.draft.pick', () => {
     expect(decision.confidence).toBe(65)
     expect(decision.uncertainty_sources).toEqual([
       'This league has no AllFantasy ADP sample yet, so ranks lean on market ADP.',
-      'Few available players carry projections, so value leans on ADP gaps.',
+      'Few available players have season points on file, so value leans on ADP gaps.',
     ])
     expect(decision.four_answers.how_confident).toMatch(/^Medium confidence \(data partial — this league has no allfantasy adp sample/)
   })
