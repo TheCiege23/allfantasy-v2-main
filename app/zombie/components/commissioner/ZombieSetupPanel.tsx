@@ -14,6 +14,7 @@ type LeagueOverview = {
   universeId?: string | null
   experienceMode?: 'simple' | 'enhanced'
   level?: { name?: string | null } | null
+  config?: { dangerousDropThreshold?: number | null } | null
 }
 
 export function ZombieSetupPanel({ leagueId, canEdit }: { leagueId: string; canEdit: boolean }) {
@@ -93,6 +94,7 @@ export function ZombieSetupPanel({ leagueId, canEdit }: { leagueId: string; canE
         {!editable && <p className="mt-2 text-xs text-amber-200">Experience locks when the draft starts.</p>}
         {message && <p role="status" className="mt-2 text-xs text-white">{message}</p>}
       </fieldset>
+      {canEdit && <BigDropLine key={`${leagueId}:drops`} leagueId={leagueId} saved={league.config?.dangerousDropThreshold ?? 0} />}
       <dl className="grid gap-2 sm:grid-cols-2">
         {rows.map(([label, value]) => (
           <div key={label} className="min-h-[60px] rounded-xl border border-white/10 bg-white/[0.04] p-3">
@@ -107,5 +109,54 @@ export function ZombieSetupPanel({ leagueId, canEdit }: { leagueId: string; canE
           : 'Only the commissioner can change league settings.'}
       </p>
     </div>
+  )
+}
+
+/** The commissioner's own line for "that was a big drop". It only adds a heads-up to their weekly list. */
+function BigDropLine({ leagueId, saved }: { leagueId: string; saved: number }) {
+  const [value, setValue] = useState(saved > 0 ? String(saved) : '')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const id = `zombie-big-drop-${leagueId}`
+
+  async function save() {
+    const line = value.trim() === '' ? 0 : Number(value)
+    if (!Number.isFinite(line) || line < 0) {
+      setNote({ ok: false, text: 'Enter a number of points, or leave it blank to turn this off.' })
+      return
+    }
+    setBusy(true)
+    setNote(null)
+    try {
+      const response = await fetch('/api/zombie/settings', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
+        body: JSON.stringify({ leagueId, dangerousDropThreshold: line }),
+      })
+      const result = await response.json().catch(() => ({})) as { error?: string }
+      if (!response.ok) throw new Error(result.error ?? 'Could not save. Try again.')
+      setNote({ ok: true, text: line > 0 ? `Saved. Drops of players averaging ${line} or more show on your weekly list.` : 'Saved. Big drops are not flagged.' })
+    } catch (cause) {
+      setNote({ ok: false, text: cause instanceof Error ? cause.message : 'Could not save. Try again.' })
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <form className="rounded-xl border border-white/10 bg-white/[0.04] p-3" onSubmit={(event) => { event.preventDefault(); void save() }}>
+      <label htmlFor={id} className="block font-semibold text-white">Flag big drops</label>
+      <p id={`${id}-help`} className="mt-1 text-xs text-white/70">
+        When a team drops a player averaging this many points a week here, you get a heads-up. Nothing is blocked or reversed.
+      </p>
+      <div className="mt-2 flex gap-2">
+        <input
+          id={id} type="number" inputMode="decimal" min={0} max={1000} step="any" placeholder="Off" value={value}
+          aria-describedby={`${id}-help`} onChange={(event) => setValue(event.target.value)}
+          className="min-h-[44px] w-full min-w-0 max-w-[10rem] rounded-xl border border-white/20 bg-black/30 px-3 text-base text-white placeholder:text-white/50"
+        />
+        <button type="submit" disabled={busy} className="min-h-[44px] rounded-xl border border-white/25 bg-white/10 px-4 font-semibold text-white disabled:opacity-60">
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+      {note && <p role={note.ok ? 'status' : 'alert'} className={`mt-2 text-xs ${note.ok ? 'text-white' : 'text-red-200'}`}>{note.text}</p>}
+    </form>
   )
 }

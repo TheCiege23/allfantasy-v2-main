@@ -55,6 +55,27 @@ export function pickMyMatchup(results: readonly NativeWeekResult[] | null, myRos
   return null
 }
 
+/** How many teams "On the Chompin' Block" names. */
+const CHOMPIN_BLOCK_SIZE = 3
+
+/**
+ * "On the Chompin' Block": the lowest-scoring teams still alive this week, lowest first. Empty until somebody in
+ * the league has scored, because before the first game everyone is tied at zero and the list would be alphabetical.
+ */
+export function pickChompinBlock(results: readonly NativeWeekResult[] | null, aliveRosterIds: readonly string[]): string[] {
+  if (!results?.some((r) => r.homeScore !== 0 || r.awayScore !== 0)) return []
+  const alive = new Set(aliveRosterIds)
+  return results
+    .flatMap((r) => [
+      { rosterId: r.homeRosterId, score: r.homeScore },
+      { rosterId: r.awayRosterId, score: r.awayScore },
+    ])
+    .filter((s): s is { rosterId: string; score: number } => Boolean(s.rosterId) && alive.has(s.rosterId!))
+    .sort((a, b) => a.score - b.score || a.rosterId.localeCompare(b.rosterId))
+    .slice(0, CHOMPIN_BLOCK_SIZE)
+    .map((s) => s.rosterId)
+}
+
 /** Report detail attached by the summary route: the scores, and the points the engine moved. */
 export type ZombieBoardDetail = { winnerScore?: number; loserScore?: number; amount?: number }
 

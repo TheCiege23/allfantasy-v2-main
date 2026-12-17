@@ -10,6 +10,8 @@ import { findGuillotineSeasonId } from '@/lib/guillotine/guillotineChopAudit'
 import { COMMISSIONER_TIEBREAKS_KEY, decisionDeadline, readCommissionerTiebreak, tiebreakState } from '@/lib/guillotine/commissionerTiebreak'
 import { buildWeeklyChecklist, isStarterSlot, isUnavailable, type ChecklistFormat, type ChecklistItem } from './weeklyChecklist'
 import { buildZombieWeeklyChecklist } from './zombieWeeklyChecklist'
+import { evaluateDangerousDrops } from '@/lib/zombie/ZombieValuableDropGuard'
+import { zombieRosterDisplayNames } from '@/lib/zombie/zombieHomeSummary'
 import { readSettlementHold } from '@/lib/zombie/settlementHoldReasons'
 
 /**
@@ -290,14 +292,31 @@ async function readPirateChecklist(leagueId: string, now: Date): Promise<Checkli
 
 const ZOMBIE_VARIANT = 'zombie'
 
+/** Big drops with the names a commissioner knows. Off (and one small read) until they set a line. */
+async function readZombieBigDrops(leagueId: string) {
+  const flags = await evaluateDangerousDrops(leagueId)
+  if (!flags.length) return []
+  const [rosters, teams] = await Promise.all([
+    prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true, playerData: true, redraftRoster: { select: { teamName: true, ownerName: true } } }, orderBy: { id: 'asc' } }),
+    prisma.leagueTeam.findMany({ where: { leagueId }, select: { id: true, teamName: true, ownerName: true, externalId: true, platformUserId: true, claimedByUserId: true } }),
+  ])
+  const names = zombieRosterDisplayNames(rosters, teams)
+  return flags.map((f) => ({ team: names[f.rosterId] ?? 'A team', player: f.playerName ?? 'a player', average: f.estimatedValue }))
+}
+
 /** The zombie league's week: the four states in which its engine waits for a person (./zombieWeeklyChecklist.ts). */
 async function readZombieChecklist(leagueId: string): Promise<WeeklyChecklistView> {
   const z = await prisma.zombieLeague.findUnique({ where: { leagueId }, select: { id: true, status: true, currentWeek: true, correctionHoldFromWeek: true } })
   if (!z) return { applies: false, reason: 'no_season' }
   if (z.currentWeek < 1) return { applies: false, reason: 'not_in_season' }
-  const [hold, whisperer] = await Promise.all([
+  const [hold, whisperer, bigDrops] = await Promise.all([
     readSettlementHold(z.id),
     prisma.zombieRoleWorkflow.findFirst({ where: { zombieLeagueId: z.id, kind: 'initial_offer', status: 'review_required' }, select: { id: true } }),
+    // A heads-up, so its failure is logged and the checklist still loads.
+    readZombieBigDrops(leagueId).catch((error) => {
+      console.warn('[weekly-checklist] zombie big drops failed', { leagueId, error: error instanceof Error ? error.message : String(error) })
+      return []
+    }),
   ])
   return {
     applies: true,
@@ -310,6 +329,7 @@ async function readZombieChecklist(leagueId: string): Promise<WeeklyChecklistVie
       hold: hold ? { week: hold.week, reasonText: hold.reason.text } : null,
       correctionFromWeek: z.correctionHoldFromWeek,
       whispererReviewNeeded: Boolean(whisperer),
+      bigDrops,
     }),
   }
 }

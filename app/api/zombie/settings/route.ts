@@ -103,6 +103,14 @@ export async function PATCH(req: Request) {
   const bool = (k: string) => (typeof body[k] === 'boolean' ? (body[k] as boolean) : undefined)
   const str = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : undefined)
 
+  // Average weekly points at which a drop is shown to the commissioner; 0 turns it off.
+  if (body.dangerousDropThreshold !== undefined) {
+    const line = num('dangerousDropThreshold')
+    if (line === undefined || !Number.isFinite(line) || line < 0 || line > 1000) {
+      return NextResponse.json({ error: 'The big-drop line must be between 0 and 1000 points. 0 turns it off.' }, { status: 400 })
+    }
+  }
+
   const experienceModePatch = str('experienceMode')
   if (experienceModePatch !== undefined && !isZombieExperienceMode(experienceModePatch)) {
     return NextResponse.json({ error: 'experienceMode must be simple or enhanced.' }, { status: 400 })
