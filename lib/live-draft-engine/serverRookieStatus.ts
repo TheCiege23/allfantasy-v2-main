@@ -144,12 +144,12 @@ async function resolveWithStoredExperience(
 ): Promise<ServerRookieStatusResolver> {
   // A stale board or an experience-only lookup must never authorize a rookie pick.
   if (!sport || sport === 'NFL') {
-    const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, season: true } })
+    const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, season: true, settings: true } })
     if (league?.sport === 'NFL') {
       const draft = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER,
         select: { playerPool: true, draftModeLabel: true } })
       if (draft?.playerPool === 'rookies_only' || draft?.draftModeLabel === 'rookie') {
-        const available = await availableNflRookies(leagueId, league.season)
+        const available = await availableNflRookies(leagueId, league.season, league.settings)
         return player => isClassMember(available, player.playerId, player.playerName)
       }
     }

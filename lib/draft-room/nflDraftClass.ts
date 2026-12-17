@@ -3,6 +3,33 @@
 export const NFL_CLASS_KEY = 'sleeper:nfl:verified-entry:v1'
 export type ClassRow = { id: string; name: string; year: number }
 
+export type TestClassRow = ClassRow & {
+  team: string
+  position: 'QB' | 'RB' | 'WR' | 'TE'
+  yearsExp: number
+}
+
+// Read fictional data only from the test league's own settings. It never enters
+// the global NFL player catalog or the production feed cache.
+export function testNflClass(settings: unknown, leagueId: string): TestClassRow[] {
+  if (!settings || typeof settings !== 'object') return []
+  const { isTestLeague, simulatedNflRookieClass } = settings as Record<string, unknown>
+  if (isTestLeague !== true || !Array.isArray(simulatedNflRookieClass)) return []
+  const rows = new Map<string, TestClassRow>()
+  for (const value of simulatedNflRookieClass.slice(0, 100)) {
+    if (!value || typeof value !== 'object') continue
+    const { id, name, year, team, position, yearsExp } = value as TestClassRow
+    if (typeof id !== 'string' || !id.startsWith(`test-${leagueId}-rookie-`)) continue
+    if (typeof name !== 'string' || !name.trim() || name.length > 80) continue
+    if (typeof team !== 'string' || !/^[A-Z]{2,3}$/.test(team)) continue
+    if (!['QB', 'RB', 'WR', 'TE'].includes(position)) continue
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) continue
+    if (!Number.isInteger(yearsExp) || yearsExp < 0) continue
+    rows.set(id, { id, name, year, team, position, yearsExp })
+  }
+  return [...rows.values()]
+}
+
 export function classRow(id: string, name: string, player: {
   metadata?: { rookie_year?: unknown } | null
   years_exp?: unknown

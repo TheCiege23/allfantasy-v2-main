@@ -45,6 +45,20 @@ describe('NFL rookie draft', () => {
     db.redraftRosterPlayer.findMany.mockResolvedValueOnce([{ playerId: '456', playerName: 'New Player', slotType: 'bench' }])
     expect((await read()).size).toBe(1)
   })
+  it('limits fictional players to their test league and filters them by class, experience and Devy rights', async () => {
+    const base = { team: 'SEA', position: 'WR', year: 2028, yearsExp: 0 }
+    const make = (suffix: string, name: string) => ({ ...base, name, id: `test-league-rookie-${suffix}` })
+    const eligible = make('a', 'Sim Free')
+    const rostered = make('b', 'Sim Held')
+    const settings = { isTestLeague: true, simulatedNflRookieClass: [
+      eligible, rostered, { ...make('c', 'Sim Veteran'), yearsExp: 1 },
+      { ...make('d', 'Sim Earlier'), year: 2027 },
+    ] }
+    expect((await availableNflRookies('other', 2028, settings)).size).toBe(0)
+    expect((await availableNflRookies('league', 2028, { ...settings, isTestLeague: false })).size).toBe(0)
+    db.devyRights.findMany.mockResolvedValueOnce([{ devyPlayerId: 'college', promotedProPlayerId: rostered.id }])
+    expect([...(await availableNflRookies('league', 2028, settings)).keys()]).toEqual([eligible.id])
+  })
   it('checks embedded Devy rosters and fails closed on errors or stale evidence', async () => {
     db.roster.findMany.mockResolvedValueOnce([{ playerData: { devy: ['123'] } }])
     expect((await read()).size).toBe(0)

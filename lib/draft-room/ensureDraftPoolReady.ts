@@ -139,7 +139,7 @@ async function leagueScopeCacheSuffix(leagueId: string, rookie: boolean): Promis
   if (league?.sport !== 'NFL') return college
   // Both exact and fallback reads must distinguish boards scored with different league rules.
   const scoring = Object.entries(extractScoringSettings(league.settings) ?? {}).sort(([a], [b]) => a.localeCompare(b))
-  const digest = createHash('sha256').update(JSON.stringify([league.season, scoring, ...(rookie ? [[...await availableNflRookies(leagueId, league.season)].sort()] : [])])).digest('hex').slice(0, 16)
+  const digest = createHash('sha256').update(JSON.stringify([league.season, scoring, ...(rookie ? [[...await availableNflRookies(leagueId, league.season, league.settings)].sort()] : [])])).digest('hex').slice(0, 16)
   return college + ':specialists1-' + digest
 }
 
