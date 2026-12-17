@@ -236,8 +236,8 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
      * `ingestCFBDStats` case is the reason it shipped in the same change as the read.
      *
      * Cheap by construction: `syncAPISportsGameOddsToDb` drives off SportsGame rows we already
-     * store and fetches one game at a time within a bounded window, so an NFL week is ~16 calls
-     * against a 300/hr budget. Per-sport isolation matches the games block above.
+     * store and fetches one game at a time within a bounded window, skipping any whose line is still
+     * recent (lib/odds/oddsRefreshPolicy.ts): the account allows about 100 requests a day. Per-sport isolation matches the games block above.
      *
      * College too, by default. With no `?sport=` the odds mode covers NFL then NCAAF; the
      * schedules default stays NFL-only. Before 2026-11-22 the hourly entry passed no sport, so it
@@ -288,7 +288,7 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
          */
         (odds) => {
           const sums = Object.values(odds).filter(
-            (v): v is { gamesFetched: number; rowsUpserted: number; endpointFailures: number } =>
+            (v): v is { sport?: string; gamesFetched: number; rowsUpserted: number; endpointFailures: number; gamesWaiting?: number } =>
               typeof v === "object" && v !== null && "rowsUpserted" in v,
           )
           const failed = Object.entries(odds).filter(([, v]) => typeof v === "object" && v !== null && "error" in v)
@@ -296,7 +296,10 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
             rowsRead: sums.reduce((n, v) => n + (Number(v.gamesFetched) || 0), 0),
             rowsWritten: sums.reduce((n, v) => n + (Number(v.rowsUpserted) || 0), 0),
             errors: failed.map(([sport, v]) => `${sport}: ${String((v as { error: unknown }).error)}`),
-            warnings: sums.filter((v) => Number(v.endpointFailures) > 0).map((v) => `${(v as { sport?: string }).sport ?? "odds"}: ${v.endpointFailures} endpoint failures`),
+            warnings: sums.flatMap((v) => [
+              ...(Number(v.endpointFailures) > 0 ? [`${v.sport ?? "odds"}: ${v.endpointFailures} endpoint failures`] : []),
+              ...(Number(v.gamesWaiting) > 0 ? [`${v.sport ?? "odds"}: ${v.gamesWaiting} games wait for the provider's next daily allowance`] : []),
+            ]),
             ...(failed.length > 0 && sums.length > 0 ? { status: "partial" as const } : {}),
           }
         },

@@ -7,6 +7,7 @@ import {
 } from '@/lib/realtime-events/injuryFanoutPolicy'
 import { normalizeGameStatus, normalizeSeasonType } from '@/lib/scores/gameScoreProviders'
 import { normalizeBookmakerOdds, retainPrimaryMarkets } from '@/lib/odds/normalizeApiSportsOdds'
+import { isOddsRefreshDue, ODDS_HOURLY_SWEEP_CALLS, ODDS_NFL_RESERVE_CALLS } from '@/lib/odds/oddsRefreshPolicy'
 
 const BASE_URL = 'https://v1.american-football.api-sports.io';
 
@@ -169,6 +170,31 @@ export function isApiSportsPlanError(error: unknown): boolean {
   return (error as { apiSportsPlanBlocked?: unknown } | null)?.apiSportsPlanBlocked === true;
 }
 
+/**
+ * The vendor's own daily allowance, as it last reported it. The plan sets the size (the free plan's is 100 a day), so
+ * nothing here assumes a number: a bigger plan is never held back. It resets at 00:00 UTC.
+ *
+ * Without this, a spent allowance was discovered one refused request at a time. On 2026-12-16 the headshot job alone
+ * sent about 885 requests after the day's allowance had run out.
+ */
+let dailyAllowance: { remaining: number; utcDay: string } | null = null;
+
+const utcDay = () => new Date().toISOString().slice(0, 10);
+
+/** Requests left today, or null when the vendor has not said since midnight UTC (or since this process started). */
+export function apiSportsCallsLeftToday(): number | null {
+  return dailyAllowance?.utcDay === utcDay() ? dailyAllowance.remaining : null;
+}
+
+function dailyLimitError(message: string): Error {
+  return Object.assign(new Error(message), { apiSportsDailyLimit: true });
+}
+
+/** Whether a thrown error means today's allowance is spent (or reserved). Retrying before midnight UTC cannot help. */
+export function isApiSportsDailyLimitError(error: unknown): boolean {
+  return (error as { apiSportsDailyLimit?: unknown } | null)?.apiSportsDailyLimit === true;
+}
+
 let minuteRateLimitResetAt = 0;
 
 let requestQueue: Promise<unknown> = Promise.resolve();
@@ -253,6 +279,10 @@ async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<strin
     throw new Error('APISPORTS_API_KEY not configured (accepted aliases: APISPORTS_KEY, API_SPORTS_KEY, SPORTS_API_KEY)');
   }
 
+  if (apiSportsCallsLeftToday() === 0) {
+    throw dailyLimitError('API-Sports daily request limit reached — skipping until 00:00 UTC');
+  }
+
   if (!opts?.bypassRateGuard && !(await rateLimitManager.canCall('api_sports', endpoint))) {
     await rateLimitManager.recordCall('api_sports', endpoint, 429, 0, { cached: true, error: 'rate_limit_guard' })
     const fallbackType = endpoint.includes('injur')
@@ -286,6 +316,8 @@ async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<strin
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
+  // One request is one row of usage. The catch below also recorded it, so every refused call was counted twice.
+  let recorded = false;
 
   try {
     const response = await fetch(url.toString(), {
@@ -299,6 +331,7 @@ async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<strin
     clearTimeout(timeout);
 
     if (!response.ok) {
+      recorded = true
       await rateLimitManager.recordCall('api_sports', endpoint, response.status, 0, { error: response.statusText })
       pushApiSportsDiagnostic({
         provider: 'api_sports',
@@ -314,8 +347,10 @@ async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<strin
     }
 
     const remaining = response.headers.get('x-ratelimit-requests-remaining');
-    if (remaining && parseInt(remaining) < 5) {
-      console.warn(`[API-Sports] Low daily quota: ${remaining} requests remaining`);
+    const remainingToday = remaining ? parseInt(remaining, 10) : NaN;
+    if (Number.isFinite(remainingToday)) {
+      dailyAllowance = { remaining: Math.max(0, remainingToday), utcDay: utcDay() };
+      if (remainingToday < 5) console.warn(`[API-Sports] Low daily quota: ${remaining} requests remaining`);
     }
 
     const minuteRemaining = response.headers.get('X-RateLimit-Remaining');
@@ -330,6 +365,7 @@ async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<strin
     }
 
     const result = await response.json();
+    recorded = true
     await rateLimitManager.recordCall('api_sports', endpoint, response.status, 0)
 
     if (result.errors && Object.keys(result.errors).length > 0) {
@@ -358,6 +394,14 @@ async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<strin
       if (result.errors && typeof result.errors === 'object' && 'plan' in result.errors) {
         Object.assign(apiError, { apiSportsPlanBlocked: true });
       }
+      /*
+       * The daily limit arrives as HTTP 200 with an `errors.requests` KEY, observed in production 2026-12-16 ("You have
+       * reached the request limit for the day"). Keyed on that key, not the sentence, like the plan refusal above.
+       */
+      if (result.errors && typeof result.errors === 'object' && 'requests' in result.errors) {
+        dailyAllowance = { remaining: 0, utcDay: utcDay() };
+        Object.assign(apiError, { apiSportsDailyLimit: true });
+      }
       throw apiError;
     }
 
@@ -385,7 +429,7 @@ async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<strin
       error: error instanceof Error ? error.message : String(error),
       at: new Date().toISOString(),
     })
-    await rateLimitManager.recordCall('api_sports', endpoint, 500, 0, {
+    if (!recorded) await rateLimitManager.recordCall('api_sports', endpoint, 500, 0, {
       error: error instanceof Error ? error.message : String(error),
     })
     throw error;
@@ -559,6 +603,11 @@ export async function fetchAPISportsPlayerBySearch(
     .replace(/\s+/g, ' ')
     .trim();
   if (!sanitized) return [];
+  // Headshots have other sources; the NFL betting lines do not. Leave those their share of the day's requests.
+  const callsLeft = apiSportsCallsLeftToday();
+  if (callsLeft != null && callsLeft < ODDS_NFL_RESERVE_CALLS) {
+    throw dailyLimitError(`API-Sports player search skipped: ${callsLeft} requests left today are kept for game odds`);
+  }
   // E.1.6 — bypass the rate-limit fallback (which returns synthetic "Juan Cabada"
   // test rows) so headshot lookups always hit the real API. Headshot backfills
   // are low-volume by nature — at most a few hundred lookups per run — so the
@@ -1891,6 +1940,10 @@ export interface APISportsOddsSyncSummary {
   gamesFetched: number;
   rowsUpserted: number;
   endpointFailures: number;
+  /** Games whose stored line is still recent enough that no request was spent. */
+  gamesCurrent: number;
+  /** Games that were due but not asked about, because the day's requests ran out or are kept for the NFL. */
+  gamesWaiting: number;
   /** Union of every bet name no alias matched, deduped. Empty is the healthy state. */
   unrecognizedBets: string[];
 }
@@ -1934,8 +1987,9 @@ export interface APISportsOddsSyncSummary {
  * covers the one surface that shows college odds (the Today strip looks 24h ahead) and keeps a
  * Saturday to one bounded sweep an hour; the cap is sized to a full Saturday.
  *
- * Budget, measured 2026-11-22 from `api_rate_limits`: ~17 API-Sports calls/hour baseline against
- * the 300/hour guard in `lib/workers/rate-limit-manager.ts`, so a full college sweep fits.
+ * These bound which games are CONSIDERED. How often each one is asked about is `lib/odds/oddsRefreshPolicy.ts`,
+ * because the account allows about 100 requests a day, not the 300 an hour this note once assumed. College stops
+ * first, so a full Saturday cannot take the NFL's share.
  */
 export const API_SPORTS_ODDS_WINDOW = {
   NFL: { withinDays: 7, maxGames: 24 },
@@ -1952,6 +2006,9 @@ export function apiSportsOddsSportsFor(param: string | null | undefined): Array<
   if (p === 'NCAAF') return ['NCAAF'];
   return ['NFL'];
 }
+
+/** In-process only: losing it on a restart costs one extra request per unpriced game. */
+const emptyOddsCheckedAt = new Map<string, Date>();
 
 export async function syncAPISportsGameOddsToDb(opts?: {
   season?: string;
@@ -1971,6 +2028,8 @@ export async function syncAPISportsGameOddsToDb(opts?: {
     gamesFetched: 0,
     rowsUpserted: 0,
     endpointFailures: 0,
+    gamesCurrent: 0,
+    gamesWaiting: 0,
     unrecognizedBets: [],
   };
 
@@ -2014,15 +2073,48 @@ export async function syncAPISportsGameOddsToDb(opts?: {
   const expiresAt = new Date(now.getTime() + 60 * 60 * 1000);
   const unrecognized = new Set<string>();
 
-  for (const game of games) {
+  const stored = await prisma.gameOdds.groupBy({
+    by: ['gameExternalId'],
+    where: { sport: dbSport, source: 'api_sports', gameExternalId: { in: games.map((g) => String(g.externalId)) } },
+    _max: { fetchedAt: true },
+  });
+  const lastFetched = new Map(stored.map((r) => [r.gameExternalId, r._max.fetchedAt]));
+  const due = games.filter((game) => {
+    const key = String(game.externalId);
+    const times = [lastFetched.get(key), emptyOddsCheckedAt.get(`${dbSport}:${key}`)].filter((d): d is Date => d != null);
+    return isOddsRefreshDue({
+      startTime: game.startTime,
+      lastFetchedAt: times.length ? new Date(Math.max(...times.map((d) => d.getTime()))) : null,
+      now,
+      hourly: (apiSportsCallsLeftToday() ?? 0) > ODDS_HOURLY_SWEEP_CALLS,
+    });
+  });
+  summary.gamesCurrent = games.length - due.length;
+
+  for (const [index, game] of due.entries()) {
+    const callsLeft = apiSportsCallsLeftToday();
+    if (dbSport === 'NCAAF' && callsLeft != null && callsLeft < ODDS_NFL_RESERVE_CALLS) {
+      summary.gamesWaiting = due.length - index;
+      break;
+    }
     let payloads: APISportsOdds[];
     try {
       payloads = await fetchAPISportsOdds(String(game.externalId));
       summary.gamesFetched += 1;
     } catch (error) {
+      // Every later game would be refused too, so stop and leave them for the next allowance.
+      if (isApiSportsDailyLimitError(error)) {
+        summary.gamesWaiting = due.length - index;
+        break;
+      }
       summary.endpointFailures += 1;
       console.error(`[API-Sports] odds fetch failed for game ${game.externalId}:`, error);
       continue;
+    }
+
+    // A game no book has priced writes no row, so remember that it was asked about.
+    if (!(payloads || []).some((p) => p?.bookmakers?.length)) {
+      emptyOddsCheckedAt.set(`${dbSport}:${game.externalId}`, now);
     }
 
     for (const payload of payloads || []) {
@@ -2103,7 +2195,8 @@ export async function syncAPISportsGameOddsToDb(opts?: {
 
   console.log(
     `[API-Sports] Synced ${summary.rowsUpserted} ${dbSport} odds rows across ` +
-      `${summary.gamesFetched}/${summary.gamesConsidered} games` +
+      `${summary.gamesFetched}/${summary.gamesConsidered} games (${summary.gamesCurrent} still current)` +
+      (summary.gamesWaiting > 0 ? ` (${summary.gamesWaiting} waiting on the next daily allowance)` : '') +
       (summary.endpointFailures > 0 ? ` (${summary.endpointFailures} fetch failures)` : '') +
       (summary.unrecognizedBets.length > 0
         ? ` — UNRECOGNIZED BET NAMES: ${summary.unrecognizedBets.join(', ')}`

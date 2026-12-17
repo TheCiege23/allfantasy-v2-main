@@ -399,7 +399,7 @@ async function resolveHealth(
 /** A line younger than this is shown plainly. */
 const ODDS_FRESH_MS = 60 * 60_000
 /** A line older than this is not shown at all. See the note in `resolveNext24`. */
-const ODDS_SHOW_MS = 3 * 60 * 60_000
+const ODDS_SHOW_MS = 8 * 60 * 60_000
 
 /** "11:33 AM ET" — pinned zone and locale, so the server paint and the client agree. */
 function oddsClock(at: Date): string {
@@ -458,6 +458,10 @@ async function resolveNext24(
    * late and irregularly: measured 2026-09-28 at 07:51, 08:48, 09:44, 10:34, 11:32, 12:47 UTC. The
    * 11:32 rows aged out at 12:32 and nothing landed until 12:48, so the band read "Odds unavailable"
    * for a line we held, minutes before a primetime game.
+   *
+   * Since 2026-12-17 a line is refreshed every 6 hours on game day and hourly in the last 3
+   * (lib/odds/oddsRefreshPolicy.ts; the provider allows about 100 requests a day), so ODDS_SHOW_MS
+   * is 8 hours: one interval plus a late run.
    *
    * So the band reads up to ODDS_SHOW_MS back and SAYS the age once it passes ODDS_FRESH_MS — the
    * "show it, marked" choice gameOddsReads.ts describes. `expiresAt` (1h) is deliberately NOT
