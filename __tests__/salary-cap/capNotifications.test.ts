@@ -18,6 +18,7 @@ import {
   CAP_EVENT,
   notifySalaryCapRenewal,
   notifySeasonEndContracts,
+  notifyTender,
   runSalaryCapNotificationSweep,
   syncOverCapAlerts,
 } from '@/lib/salary-cap/capNotifications'
@@ -218,7 +219,37 @@ describe('the daily sweep', () => {
     await seed({ lifecycleState: 'offseason' })
     await contract('r-a', 120, YEAR, 1, 'Big')
     const tally = await runSalaryCapNotificationSweep()
-    expect(tally).toEqual({ leagues: 1, overCap: 1, cleared: 0, expiring: 1, closing: 0, failed: 0 })
-    expect(await runSalaryCapNotificationSweep()).toEqual({ leagues: 1, overCap: 0, cleared: 0, expiring: 0, closing: 0, failed: 0 })
+    expect(tally).toEqual({ leagues: 1, overCap: 1, cleared: 0, expiring: 1, closing: 0, tenders: 0, failed: 0 })
+    expect(await runSalaryCapNotificationSweep()).toEqual({ leagues: 1, overCap: 0, cleared: 0, expiring: 0, closing: 0, tenders: 0, failed: 0 })
+  })
+})
+
+describe('restricted free agent offers', () => {
+  beforeEach(async () => { await seed({ lifecycleState: 'offseason' }) })
+  const notice = { tenderId: 't-1', ownerRosterId: 'r-a', offerRosterId: 'r-b', playerName: 'Star', salary: 30, years: 2,
+    matchDeadline: new Date('2027-02-05T04:59:00Z'), pickLabel: '2027 round 1 pick' }
+
+  it('asks the owner to match, with the price, the deadline and what they get instead', async () => {
+    await notifyTender(LEAGUE, { ...notice, kind: 'offered' })
+    const [call] = calls()
+    expect(call).toMatchObject({ userIds: ['u-a'], severity: 'high', title: 'Offer for Star' })
+    expect(call.body).toMatch(/Bandits offered \$30 a season for 2 seasons\. Match by Feb 4, 11:59 PM EST to keep Star\. If you do not, you receive their 2027 round 1 pick\./)
+    expect(call.actionHref).toContain('cap_contracts')
+  })
+
+  it('tells the team that lost out, or both teams when the player moves or the offer falls through', async () => {
+    const told = async (kind: 'matched' | 'moved' | 'offer_void') => {
+      dispatch.mockClear()
+      await notifyTender(LEAGUE, { ...notice, kind })
+      return calls().map(c => c.userIds[0])
+    }
+    expect(await told('matched')).toEqual(['u-b'])
+    expect(await told('moved')).toEqual(['u-a', 'u-b'])
+    expect(await told('offer_void')).toEqual(['u-b', 'u-a'])
+  })
+
+  it('never mentions a pick in a league that asks for none', async () => {
+    await notifyTender(LEAGUE, { ...notice, kind: 'moved', pickLabel: null })
+    for (const call of calls()) expect(call.body).not.toMatch(/pick/i)
   })
 })

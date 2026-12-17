@@ -109,6 +109,10 @@ export async function getSalaryCapConfig(
       practiceSquadDeadPercent: row.practiceSquadDeadPercent,
       holdbackUntilDraftsFinish: row.holdbackUntilDraftsFinish,
       extensionWindowEndsAt: row.extensionWindowEndsAt,
+      restrictedFreeAgencyEnabled: row.restrictedFreeAgencyEnabled,
+      tenderRaisePercent: row.tenderRaisePercent,
+      tenderCompensationRound: row.tenderCompensationRound,
+      tenderMatchDays: row.tenderMatchDays,
     }
   }
 
@@ -165,7 +169,8 @@ export async function getSalaryCapConfig(
 }
 
 const CONTRACT_RULE_COLUMNS = ['bidDiscountPercentPerYear', 'practiceSquadCapPercent', 'deadMoneyCurrentPercent',
-  'practiceSquadDeadPercent', 'holdbackUntilDraftsFinish', 'extensionWindowEndsAt'] as const
+  'practiceSquadDeadPercent', 'holdbackUntilDraftsFinish', 'extensionWindowEndsAt',
+  'restrictedFreeAgencyEnabled', 'tenderRaisePercent', 'tenderCompensationRound', 'tenderMatchDays'] as const
 
 /** Only the optional contract rules the caller named; the database defaults cover the rest. */
 function contractRuleColumns(input: Record<string, unknown>) {
@@ -206,6 +211,10 @@ export async function upsertSalaryCapConfig(
     practiceSquadDeadPercent: number
     holdbackUntilDraftsFinish: boolean
     extensionWindowEndsAt: Date | null
+    restrictedFreeAgencyEnabled: boolean
+    tenderRaisePercent: number
+    tenderCompensationRound: number
+    tenderMatchDays: number
   }>
 ): Promise<SalaryCapConfig | null> {
   const league = await prisma.league.findUnique({

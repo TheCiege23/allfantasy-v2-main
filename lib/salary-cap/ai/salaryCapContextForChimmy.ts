@@ -3,7 +3,7 @@ import { getOrCreateLedger } from '../CapCalculationService'
 import { formatCapMoney } from '../capMoney'
 import { getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { prisma } from '@/lib/prisma'
-import { bidDiscountPercent, DEFAULT_DEAD_MONEY_CURRENT_PERCENT, DEFAULT_PRACTICE_SQUAD_CAP_PERCENT, DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT } from '@/lib/salary-cap/contractTerms'
+import { bidDiscountPercent, DEFAULT_DEAD_MONEY_CURRENT_PERCENT, DEFAULT_PRACTICE_SQUAD_CAP_PERCENT, DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT, tenderRules } from '@/lib/salary-cap/contractTerms'
 import { formatTagWindowEnd } from '@/lib/salary-cap/tagWindow'
 
 function normalizeName(text: string): string {
@@ -44,6 +44,7 @@ export async function buildSalaryCapContextForChimmy(
       onYourRoster: c.rosterId === userRosterId, status: c.status })
   })
 
+  const rfa = tenderRules(config)
   return [
     '[SALARY CAP LEAGUE — confirmed rules and records]',
     `League cap year: ${capYear}. Base cap: ${formatCapMoney(config.startupCap)} at startup, with ${config.capGrowthPercent}% annual cap growth.`,
@@ -54,6 +55,7 @@ export async function buildSalaryCapContextForChimmy(
     (config.practiceSquadCapPercent ?? DEFAULT_PRACTICE_SQUAD_CAP_PERCENT) < 100 ? `Practice-squad players count ${config.practiceSquadCapPercent}% of salary this season. Moving one to the active roster adds the rest and must fit under the cap. Later seasons count full salary.` : '',
     `A winning bid signs for ${config.contractMinYears}-${config.contractMaxYears} seasons, chosen by the bidder.` + (config.bidDiscountPercentPerYear ? ` Each season after the first lowers the salary by ${config.bidDiscountPercentPerYear}% of the bid: a 3-season bid signs at ${100 - bidDiscountPercent(config, 3)}%, rounded up. Bids are ranked by the full bid.` : ' Contract length does not change the salary.'),
     config.rookieOptionEnabled ? 'Rookie options are enabled: a drafted rookie in the final season of their rookie contract can be kept one more season at this salary plus yearly cap growth. It does not use the team’s extension.' : 'Rookie options are disabled.',
+    rfa.enabled ? `Restricted free agency is enabled in the offseason window: a team can tender a contract ending this season at ${rfa.raisePercent}% over its salary for one more season. Another team may then offer a higher salary. The owner has ${rfa.matchDays} days to match it. Otherwise the player moves${rfa.compensationRound ? ` and the owner receives that team’s round ${rfa.compensationRound} rookie pick` : ' with no pick in return'}.` : 'Restricted free agency is disabled.',
     config.holdbackUntilDraftsFinish && config.auctionHoldback > 0 ? `${formatCapMoney(config.auctionHoldback)} of cap space stays unspendable until the league’s drafts finish.` : '',
     config.extensionWindowEndsAt ? `Extensions close ${formatTagWindowEnd(config.extensionWindowEndsAt)}.` : '',
     config.rolloverEnabled ? `Up to ${formatCapMoney(config.rolloverMax)} of unused cap space can roll forward.` : 'Rollover is disabled.',

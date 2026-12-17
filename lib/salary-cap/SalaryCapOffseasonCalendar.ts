@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import { processExpirations, decrementContractYears } from './ContractLifecycleService'
 import type { SalaryCapRenewalSummary } from './capNotifications'
+import { activateTenderedContracts, settleTendersForRenewal } from './TenderService'
 
 type ManualPhase = 'expiration' | 'rollover' | 'in_season'
 type Config = NonNullable<Awaited<ReturnType<typeof getSalaryCapConfig>>>
@@ -70,8 +71,10 @@ export async function runRolloverPhase(leagueId: string, fromCapYear: number): P
 }
 
 export async function advanceToNewSeason(leagueId: string, newCapYear: number): Promise<{ updated: number }> {
-  const updated = await runPhase(leagueId, 'in_season', newCapYear, async (tx, config) =>
-    (await decrementContractYears(leagueId, newCapYear, tx, config.configId)).updated)
+  const updated = await runPhase(leagueId, 'in_season', newCapYear, async (tx, config) => {
+    await activateTenderedContracts(tx, config.configId, newCapYear)
+    return (await decrementContractYears(leagueId, newCapYear, tx, config.configId)).updated
+  })
   return { updated }
 }
 
@@ -96,6 +99,9 @@ export async function applySalaryCapRenewal(
   await tx.$queryRaw`SELECT id FROM salary_cap_league_configs WHERE "leagueId" = ${leagueId} FOR UPDATE`
   const config = await getSalaryCapConfig(leagueId, tx)
   if (!config?.configId || await renewed(tx, leagueId, config.configId, closingYear)) return null
+  // Restricted free agents change teams before anyone's season is closed out.
+  await settleTendersForRenewal(tx, config)
+  await activateTenderedContracts(tx, config.configId, nextYear)
   const rolled = await tx.salaryCapEventLog.findFirst({
     where: { leagueId, configId: config.configId, eventType: 'offseason_rollover', metadata: { path: ['capYear'], equals: closingYear } },
     select: { id: true },

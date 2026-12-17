@@ -11,10 +11,11 @@ import { isSalaryCapLeague, getSalaryCapConfig } from '@/lib/salary-cap/SalaryCa
 import { canManageSalaryRoster } from '@/lib/salary-cap/ContractMutationGuard'
 import { extensionTerms, CONTRACT_EXTENDED_EVENT } from '@/lib/salary-cap/ExtensionService'
 import { isFranchiseTagWindowOpen } from '@/lib/salary-cap/FranchiseTagService'
+import { isTenderWindowOpen, pickLabel } from '@/lib/salary-cap/TenderService'
 import { projectSalaryBook } from '@/lib/salary-cap/FutureCapProjectionService'
 import { loadPracticeSquads } from '@/lib/salary-cap/CapCalculationService'
 import { CAP_ADJUSTMENT_SOURCE, DEFAULT_DEAD_MONEY_CURRENT_PERCENT, DEFAULT_PRACTICE_SQUAD_CAP_PERCENT, DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT,
-  isExtensionDeadlinePast, rookieOptionPrice } from '@/lib/salary-cap/contractTerms'
+  canTenderContract, isExtensionDeadlinePast, rookieOptionPrice, tenderConfigFields, tenderPrice, tenderRules } from '@/lib/salary-cap/contractTerms'
 import { prisma } from '@/lib/prisma'
 
 import { importedCapContractsNote } from '@/lib/salary-cap/importedContractsNote'
@@ -53,7 +54,7 @@ export async function GET(
     ] },
   }) : 0
   const extensionsOpen = config.extensionsEnabled && !isExtensionDeadlinePast(config)
-  const [rosters, teams, book, credits, canManage, extended, tagged, events, lotteryRow, leagueRow] = await Promise.all([
+  const [rosters, teams, book, credits, canManage, extended, tagged, events, lotteryRow, leagueRow, tenderRows] = await Promise.all([
     prisma.roster.findMany({ where: { leagueId }, orderBy: { id: 'asc' },
       select: { id: true, platformUserId: true, redraftRoster: { select: { teamName: true } } } }),
     prisma.leagueTeam.findMany({ where: { leagueId }, select: { platformUserId: true, teamName: true } }),
@@ -83,6 +84,9 @@ export async function GET(
         })
       : null,
     prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, sport: true, season: true, leagueSize: true, platform: true, status: true, lifecycleState: true, settings: true } }),
+    tenderRules(config).enabled ? prisma.salaryCapTender.findMany({
+      where: { ...scope, capYear: capYear + 1, status: { in: ['open', 'offered', 'matched', 'moved'] } }, orderBy: [{ createdAt: 'asc' }],
+    }) : [],
   ])
   const current = book.filter(c => c.status !== 'cut' && c.yearSigned <= capYear && c.yearSigned + c.yearsTotal > capYear)
   const imported = !isNativePlatform(leagueRow?.platform)
@@ -105,6 +109,7 @@ export async function GET(
   const projection = myRosterId && config.configId && !missing ? projectSalaryBook(config, capYear, contracts, credits, squad) : []
   const first = projection[0]
   const tagWindowOpen = isFranchiseTagWindowOpen(config, leagueRow)
+  const tenderWindowOpen = isTenderWindowOpen(config, leagueRow)
   const own = activeContracts.map(c => {
     const display = row(c)
     const final = display.yearsRemaining === 0
@@ -116,6 +121,7 @@ export async function GET(
       canPreviewTag: canManage && final && tagWindowOpen && !tagged && !c.franchiseTagAt && c.status !== 'tagged'
         && (!c.optionExercisedAt || c.status === 'option_exercised'),
       rookieOptionSalary: canManage ? rookieOptionPrice(config, c, capYear) ?? undefined : undefined,
+      tenderSalary: canManage && tenderWindowOpen && canTenderContract(c, capYear) ? tenderPrice(config, c.salary) : undefined,
       practiceSquad: squad?.has(c.playerId) || undefined,
       extension: canManage && canExtend ? terms : undefined,
     }
@@ -127,6 +133,17 @@ export async function GET(
     const saved = c.metadata as { amount?: number; reason?: string } | null
     return { id: c.id, rosterId: c.rosterId, teamName: teamNames.get(c.rosterId) ?? 'Team', capYear: c.yearSigned,
       amount: Number(saved?.amount ?? 0), reason: String(saved?.reason ?? '') }
+  })
+  // Offers are public: the whole league can see who is restricted, what was offered and when it is settled.
+  const liveTenders = new Map(book.filter(c => c.status === 'tagged').map(c => [c.id, c]))
+  const tenders = tenderRows.flatMap(t => {
+    const contract = liveTenders.get(t.tenderContractId)
+    if (!contract) return []
+    const name = (id: string | null) => (id ? teamNames.get(id) ?? 'Team' : null)
+    return [{ id: t.id, playerId: t.playerId, playerName: t.playerName, position: t.position, status: t.status, capYear: t.capYear,
+      ownerRosterId: contract.rosterId, ownerName: name(contract.rosterId)!, fromName: name(t.rosterId)!, tenderSalary: t.salary, compensationRound: t.compensationRound,
+      offerRosterId: t.offerRosterId, offerName: name(t.offerRosterId), offerSalary: t.offerSalary, offerYears: t.offerYears,
+      pick: pickLabel(t.offerPickRef), matchDeadline: t.matchDeadline?.toISOString() ?? null }]
   })
 
   return NextResponse.json({
@@ -160,6 +177,8 @@ export async function GET(
       practiceSquadDeadPercent: config.practiceSquadDeadPercent ?? DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT,
       holdbackUntilDraftsFinish: config.holdbackUntilDraftsFinish ?? false,
       extensionWindowEndsAt: config.extensionWindowEndsAt ? config.extensionWindowEndsAt.toISOString() : null,
+      ...tenderConfigFields(config),
+      tenderWindowOpen,
     },
     myRosterId: myRosterId ?? undefined,
     leagueTeams,
@@ -168,6 +187,7 @@ export async function GET(
       ?? (missing && myRosterId ? 'Your team has no current contracts on file. Ask your commissioner to check the import before planning bids.' : null),
     canImportContracts: imported && canEditRules,
     adjustments,
+    tenders,
     canEditRules,
     ledger: first ? {
       rosterId: myRosterId, capYear, totalCapHit: first.totalCapHit, deadMoneyHit: first.deadMoney,

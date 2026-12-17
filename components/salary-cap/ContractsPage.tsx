@@ -5,6 +5,7 @@ import PlayerName from '@/components/core-app/player-card/PlayerName'
 import { formatTagWindowEnd } from '@/lib/salary-cap/tagWindow'
 import { useState } from 'react'
 import { FileText, ArrowLeft } from 'lucide-react'
+import { RestrictedFreeAgents } from './RestrictedFreeAgents'
 import type { SalaryCapSummary } from './types'
 
 export function ContractsPage({
@@ -45,6 +46,10 @@ export function ContractsPage({
       {...(sport === 'NFL' ? { sleeperId: contract.playerId.replace(/^sleeper:/, '') } : { externalId: contract.playerId })} />
   }
 
+  // An offer waiting on this manager has a deadline, so it goes above the list. Decided once: moving it after they answer would drop the confirmation.
+  const [answerFirst] = useState(() => !!summary.myRosterId && !!summary.tenders?.some(t => t.status === 'offered' && t.ownerRosterId === summary.myRosterId))
+  const freeAgents = <RestrictedFreeAgents summary={summary} leagueId={leagueId} onUpdated={onUpdated} />
+
   return (
     <div className="space-y-6">
       {onBack ? (
@@ -56,6 +61,7 @@ export function ContractsPage({
           <ArrowLeft className="h-4 w-4" /> Back
         </button>
       ) : null}
+      {answerFirst && freeAgents}
 
       <section className="rounded-2xl border border-[var(--line)] bg-white/[0.03] p-4 sm:p-6">
         <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
@@ -169,8 +175,11 @@ export function ContractsPage({
           {cfg.rookieOptionEnabled && <p><strong>Rookie options</strong> Final rookie season, before renewal</p>}
           <p><strong>Franchise tag</strong> {!cfg.franchiseTagEnabled ? 'Off' :
             <>{cfg.tagWindowOpen ? 'Open' : 'Closed'}{end && <> · {Date.parse(end) <= Date.now() ? 'Ended' : 'Deadline'} {formatTagWindowEnd(end)}</>}</>}</p>
+          {cfg.restrictedFreeAgencyEnabled && <p><strong>Restricted free agency</strong> {cfg.tenderWindowOpen ? 'Open' : 'Opens after the season'}
+            {cfg.tenderWindowOpen && end && <> · Tenders and offers until {formatTagWindowEnd(end)}</>}</p>}
         </div>
       </section>
+      {!answerFirst && freeAgents}
       {extensions.length > 0 && <ExtensionForm leagueId={leagueId} contracts={extensions} onUpdated={onUpdated}
         minimum={Math.max(1, cfg.contractMinYears - 1)} year={year} />}
       {options.length > 0 && <RookieOptionForm leagueId={leagueId} contracts={options} onUpdated={onUpdated} year={year} />}

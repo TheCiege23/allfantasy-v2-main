@@ -72,6 +72,37 @@ export function isExtensionDeadlinePast(config: Pick<SalaryCapConfig, 'extension
   return !!config.extensionWindowEndsAt && config.extensionWindowEndsAt.getTime() <= now.getTime()
 }
 
+/** Contract sources a tender writes: the tender itself, then an offer that was matched or that moved the player. */
+export const TENDER_SOURCE = 'rfa_tender'
+export const TENDER_OFFER_SOURCE = 'rfa_offer'
+
+type TenderConfig = Pick<SalaryCapConfig, 'restrictedFreeAgencyEnabled' | 'tenderRaisePercent' | 'tenderCompensationRound' | 'tenderMatchDays'>
+
+/** Restricted free agency with every default filled in. Off unless the commissioner turns it on. */
+export function tenderRules(config: TenderConfig) {
+  return { enabled: config.restrictedFreeAgencyEnabled === true, raisePercent: config.tenderRaisePercent ?? 10,
+    compensationRound: config.tenderCompensationRound ?? 1, matchDays: config.tenderMatchDays ?? 3 }
+}
+
+/** The same rules under their stored names, for the screens that show and edit them. */
+export function tenderConfigFields(config: TenderConfig) {
+  const rules = tenderRules(config)
+  return { restrictedFreeAgencyEnabled: rules.enabled, tenderRaisePercent: rules.raisePercent,
+    tenderCompensationRound: rules.compensationRound, tenderMatchDays: rules.matchDays }
+}
+
+/** Next season's salary for a tendered player: this season's plus the league's raise, rounded up. */
+export function tenderPrice(config: TenderConfig & Pick<SalaryCapConfig, 'minimumSalary'>, salary: number): number {
+  return Math.max(config.minimumSalary, Math.ceil(salary * (1 + tenderRules(config).raisePercent / 100) - 1e-9))
+}
+
+/** A contract ending this season whose next season is not already spoken for by a tag, an option or a tender. */
+export function canTenderContract(contract: Pick<OptionContract, 'status' | 'yearSigned' | 'yearsTotal' | 'franchiseTagAt' | 'optionExercisedAt'>, capYear: number): boolean {
+  return ['active', 'option_exercised'].includes(contract.status) && contract.yearSigned <= capYear
+    && contract.yearSigned + contract.yearsTotal - 1 === capYear && !contract.franchiseTagAt
+    && (!contract.optionExercisedAt || contract.status === 'option_exercised')
+}
+
 type OptionContract = {
   source: string
   status: string
