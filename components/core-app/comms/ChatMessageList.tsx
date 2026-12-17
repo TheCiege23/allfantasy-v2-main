@@ -35,7 +35,7 @@ import { readSurvivorHostCard, type SurvivorHostCard } from '@/lib/core-app/surv
 import { survivorChatMessages } from '@/lib/core-app/messages/survivorChat'
 import { useMessages } from '@/components/i18n/useMessages'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
-import { rookieLotteryPostText } from '@/lib/rookie-order/rookieLotteryPosts'
+import { leaguePostText } from '@/lib/league-chat/leaguePostText'
 import { seasonRecapChatHref } from '@/lib/season-recap/seasonRecapPresentation'
 import {
   describeReactors,
@@ -306,9 +306,9 @@ export function ChatMessageList({
   onShareChimmyAnswer,
 }: ChatMessageListProps) {
   const { language, tInterpolate } = useOptionalLanguage()
-  /** The message as this reader sees it: the app's lottery posts follow their language. Edit keeps the stored words. */
+  /** The message as this reader sees it: the app's own posts follow their language. Edit keeps the stored words. */
   const asRead = (m: ChatListMessage): ChatListMessage => {
-    const body = rookieLotteryPostText(m.body, m.metadata, language)
+    const body = leaguePostText(m.body, m.metadata, language)
     return body === m.body ? m : { ...m, body }
   }
   const scrollRef = useRef<HTMLDivElement | null>(null)

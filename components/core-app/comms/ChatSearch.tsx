@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
-import { rookieLotteryPostText } from '@/lib/rookie-order/rookieLotteryPosts'
+import { leaguePostText } from '@/lib/league-chat/leaguePostText'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
 import { formatChatMessageTimestamp } from '@/lib/chat-core/chat-timestamps'
 
@@ -153,7 +153,7 @@ export function ChatSearch({
                 {h.senderName}
                 {h.createdAt ? <span> · {formatChatMessageTimestamp(h.createdAt)}</span> : null}
               </span>
-              <span className="af-cm-search-text">{censorProfanity(rookieLotteryPostText(h.body, h.metadata, language))}</span>
+              <span className="af-cm-search-text">{censorProfanity(leaguePostText(h.body, h.metadata, language))}</span>
               {expanded === h.id ? (
                 <span className="af-cm-search-note">Older than what&apos;s loaded here — shown in full above.</span>
               ) : null}
