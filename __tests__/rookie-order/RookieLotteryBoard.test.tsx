@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configure, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { RookieLotteryBoard } from '@/components/draft/RookieLotteryBoard'
 import { setAppIntlLanguage } from '@/lib/i18n/appLocale'
-import { drawRookieBalls, rookieBallOdds } from '@/lib/rookie-order/rookieBallLottery'
+import { drawRookieBalls, rookieBallOdds, rookieLotteryPlan } from '@/lib/rookie-order/rookieBallLottery'
 import { rookieLotteryBroadcast } from '@/lib/rookie-order/rookieLotteryBroadcast'
 
 const first = Date.parse('2028-01-03T00:00:00Z')
@@ -70,7 +70,7 @@ describe('rookie lottery room', () => {
 
   it('shows what each finish earns before the season, when no team has balls yet', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({
-      ...preview, isCommissioner: false, viewerRosterIds: ['a'], ready: false, odds: [], finishBalls: [2, 3, 3, 3, 2, 1], ballCount: 14, drawCount: 6, protectedFloor: 5,
+      ...preview, isCommissioner: false, viewerRosterIds: ['a'], ready: false, odds: [], finishBalls: [2, 3, 3, 3, 2, 1], finishOdds: rookieLotteryPlan('nba_2027', 6).odds, ballCount: 14, drawCount: 6, protectedFloor: 5,
     })))
     const page = render(<RookieLotteryBoard leagueId="league" />)
     expect((await page.findByText('Before the season')).getAttribute('role')).toBe('status')
@@ -82,6 +82,33 @@ describe('rookie lottery room', () => {
     expect(page.getByText(/cannot pick later than 1\.05/)).toBeTruthy()
     expect(page.getByRole('link', { name: /Back to league/ }).getAttribute('href')).toBe('/league/league')
     expect(page.queryByRole('heading', { name: 'Your balls' })).toBeNull()
+  })
+
+  it('gives the worst team its own row in the weighted lottery, because the redraw lifts its chance', async () => {
+    const plan = rookieLotteryPlan('weighted', 6)
+    vi.stubGlobal('fetch', vi.fn(async () => json({
+      ...preview, ...plan, isCommissioner: false, ready: false, odds: [], finishBalls: plan.balls, finishOdds: plan.odds,
+    })))
+    const page = render(<RookieLotteryBoard leagueId="league" />)
+    await page.findByText('Weighted lottery')
+    const rows = within(page.getByRole('table')).getAllByRole('row').slice(1).map(row => [...row.children].map(cell => cell.textContent))
+    expect(rows).toEqual([
+      ['1 (worst)', '14', '34.2%'], ['2–3', '14', '15.4%'], ['4', '13', '14.1%'], ['5', '11', '11.6%'], ['6', '9', '9.3%'], ['Playoff teams', '0', '—'],
+    ])
+    expect(page.getByText(/always picks 1\.03 or better/)).toBeTruthy()
+    expect(page.getByText(/Every lottery pick is drawn/)).toBeTruthy()
+    expect(page.queryByText(/two years in a row/)).toBeNull()
+  })
+
+  it('still describes a finished classic draw by the odds it used', async () => {
+    const past = { ...official, format: 'classic' as const, lotteryDraws: official.lotteryDraws.slice(0, 2), revealOffsetsMs: official.revealOffsetsMs!.slice(0, 2) }
+    vi.stubGlobal('fetch', vi.fn(async () => json({
+      ...preview, isCommissioner: false, format: 'classic', protectedTeams: 0, protectedFloor: 0, broadcast: rookieLotteryBroadcast(past, first + 600_000),
+    })))
+    const page = render(<RookieLotteryBoard leagueId="league" />)
+    await page.findByText('Classic NBA odds')
+    expect(page.getByText(/The first 2 picks are drawn/)).toBeTruthy()
+    expect(page.queryByText(/drawn again/)).toBeNull()
   })
 
   it('always leaves a way out when there is no lottery to show', async () => {

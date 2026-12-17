@@ -14,7 +14,7 @@ import { worstFirstByStandings, type DecidedGame } from './lotteryStandings'
 import { drawRookieBalls, rookieBallOdds, rookieLotteryLimits, rookieLotteryPlan } from './rookieBallLottery'
 import {
   activeSpecialRookieOrder, consolationFinishOrder, rookieLotterySettings, rotateDraftWheel,
-  type DraftWheel, type RookieLotteryFormat, type RookieLotteryRanking, type SpecialRookieOrderMode,
+  type DraftWheel, type RookieLotteryDrawFormat, type RookieLotteryRanking, type SpecialRookieOrderMode,
 } from './specialRookieOrder'
 
 type StoredOrder = {
@@ -43,7 +43,7 @@ type Preview = {
   ballCount: number
   seasonComplete: boolean
   odds: RookieLotteryOddsRow[]
-  format: RookieLotteryFormat
+  format: RookieLotteryDrawFormat
   ranking: RookieLotteryRanking
   /** Max PF was chosen but is missing for a team, so every team is ranked by points for. */
   rankedByPointsFor: boolean
@@ -55,6 +55,8 @@ type Preview = {
   drawCount: number
   /** Before any game is played there are no standings: the balls each lottery finish will earn, worst first. */
   finishBalls: number[]
+  /** The 1.01 chance that goes with each of those finishes. */
+  finishOdds: number[]
   ready: boolean
 }
 
@@ -128,7 +130,7 @@ async function buildSpecialRookieOrder(
   const { format, ranking } = rookieLotterySettings(field?.settings)
   const result: Preview = {
     season, slots: [], warning: null, lottery: null, scheduledAt: null, ballCount: 0, seasonComplete: timing.complete,
-    odds: [], format, ranking, rankedByPointsFor: false, projected: false, protectedTeams: 0, protectedFloor: 0, drawCount: 0, finishBalls: [], ready: false,
+    odds: [], format, ranking, rankedByPointsFor: false, projected: false, protectedTeams: 0, protectedFloor: 0, drawCount: 0, finishBalls: [], finishOdds: [], ready: false,
   }
   const pending = (warning: string): Preview => ({ ...result, warning })
   if (!field) return pending('League could not be found.')
@@ -182,7 +184,7 @@ async function buildSpecialRookieOrder(
       const size = Math.max(incumbent.length, removed.size ? 0 : (field.leagueSize ?? 0) - expansion.length)
       const plan = rookieLotteryPlan(format, size - (field.playoffTeams ?? 4))
       Object.assign(result, {
-        finishBalls: plan.balls, ballCount: plan.ballCount, drawCount: plan.drawCount,
+        finishBalls: plan.balls, finishOdds: plan.odds, ballCount: plan.ballCount, drawCount: plan.drawCount,
         protectedTeams: plan.protectedTeams, protectedFloor: plan.protectedFloor,
       })
     }
@@ -257,12 +259,12 @@ async function buildSpecialRookieOrder(
   const limits = rookieLotteryLimits(format, season, stored.ballLotteries)
   const odds = lottery?.oddsSnapshot ?? rookieBallOdds(nonPlayoff, format, limits)
   if (lottery) result.format = lottery.format ?? 'classic'
-  const plan = rookieLotteryPlan(result.format, odds.length)
+  const plan = result.format === 'classic' ? null : rookieLotteryPlan(result.format, odds.length)
   result.projected = projected
-  result.ballCount = lottery?.ballCount ?? plan.ballCount
-  result.drawCount = lottery?.lotteryDraws.length ?? plan.drawCount
-  result.protectedTeams = plan.protectedTeams
-  result.protectedFloor = plan.protectedFloor
+  result.ballCount = lottery?.ballCount ?? plan?.ballCount ?? 14
+  result.drawCount = lottery?.lotteryDraws.length ?? plan?.drawCount ?? 0
+  result.protectedTeams = plan?.protectedTeams ?? 0
+  result.protectedFloor = plan?.protectedFloor ?? 0
   const seasonTeam = new Map(loaded.input.teams.map((team) => [engineToDraft.get(team.teamId), team]))
   result.odds = odds.map((entry) => {
     const team = seasonTeam.get(entry.rosterId)

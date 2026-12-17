@@ -45,7 +45,7 @@ function orderLabel(mode: unknown): string {
   return isSpecialRookieOrderMode(mode) ? SPECIAL_ROOKIE_ORDER_LABELS[mode] : mode === 'reverse_max_pf' ? 'Reverse Max PF' : 'Worst to First'
 }
 
-const LOTTERY_FORMAT_LABELS: Record<RookieLotteryFormat, string> = { nba_2027: 'New NBA format (2027)', classic: 'Classic NBA odds' }
+const LOTTERY_FORMAT_LABELS: Record<RookieLotteryFormat, string> = { nba_2027: 'New NBA format (2027)', weighted: 'Weighted lottery' }
 const LOTTERY_RANKING_LABELS: Record<RookieLotteryRanking, string> = { record: 'Standings', max_pf: 'Max PF' }
 
 /** First-round picks of this draft that changed hands: the team whose balls they ride on → who makes the pick. */
@@ -194,7 +194,7 @@ export async function PUT(
   const before = rookieLotterySettings(league.settings)
   const lottery = mode === 'nba_lottery'
     ? {
-      format: body.lotteryFormat === 'classic' || body.lotteryFormat === 'nba_2027' ? body.lotteryFormat as RookieLotteryFormat : before.format,
+      format: body.lotteryFormat === 'weighted' || body.lotteryFormat === 'nba_2027' ? body.lotteryFormat as RookieLotteryFormat : before.format,
       ranking: body.lotteryRanking === 'max_pf' || body.lotteryRanking === 'record' ? body.lotteryRanking as RookieLotteryRanking : before.ranking,
     }
     : null

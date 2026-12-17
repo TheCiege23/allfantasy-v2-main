@@ -16,7 +16,7 @@ function seeded(seed: number) {
 
 describe('2027 NBA format', () => {
   it('matches the NBA exactly at 16 teams: 37 balls, every pick drawn, the worst three no lower than 12th', () => {
-    expect(rookieLotteryPlan('nba_2027', 16)).toEqual({
+    expect(rookieLotteryPlan('nba_2027', 16)).toMatchObject({
       format: 'nba_2027', balls: [2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 1, 1],
       ballCount: 37, drawCount: 16, protectedTeams: 3, protectedFloor: 12, topZone: 5,
     })
@@ -71,34 +71,60 @@ describe('2027 NBA format', () => {
       topPickTeams.add(draws[1].rosterId)
     }
     expect(topPickTeams.has('t4')).toBe(true)
-    expect(rookieLotteryLimits('classic', 2028, { 2027: past('t4', []) }).noFirst.size).toBe(0)
+    expect(rookieLotteryLimits('weighted', 2028, { 2027: past('t4', []) }).noFirst.size).toBe(0)
   })
 })
 
-describe('classic NBA odds', () => {
-  it('matches the 2019 to 2026 odds exactly at 14 teams', () => {
-    expect(rookieBallOdds(field(14), 'classic').map((row) => row.oddsPercent))
-      .toEqual([14, 14, 14, 12.5, 10.5, 9, 7.5, 6, 4.5, 3, 2, 1.5, 1, 0.5])
+describe('weighted lottery', () => {
+  it('gives the league rule: 14 balls to the worst three, then 13, 11 and 9, with every pick drawn', () => {
+    expect(rookieLotteryPlan('weighted', 6)).toMatchObject({
+      balls: [14, 14, 14, 13, 11, 9], ballCount: 75, drawCount: 6, protectedTeams: 1, protectedFloor: 3,
+    })
+    expect(rookieLotteryPlan('weighted', 4).balls).toEqual([14, 14, 14, 13])
+    expect(rookieLotteryPlan('weighted', 16).balls).toEqual([14, 14, 14, 13, 11, 9, 8, 6, 5, 3, 2, 2, 1, 1, 1, 1])
   })
 
-  it('uses the ball counts the owner was shown', () => {
-    expect(rookieLotteryPlan('classic', 4)).toMatchObject({ balls: [48, 33, 15, 4], drawCount: 2 })
-    expect(rookieLotteryPlan('classic', 6)).toMatchObject({ balls: [33, 29, 20, 11, 5, 2], drawCount: 3 })
-    expect(rookieLotteryPlan('classic', 8)).toMatchObject({ balls: [24, 24, 19, 14, 10, 5, 3, 1], drawCount: 3 })
-    expect(rookieLotteryPlan('classic', 10)).toMatchObject({ balls: [19, 19, 18, 14, 11, 8, 5, 3, 2, 1], drawCount: 4 })
+  it.each([1, 2, 3, 4, 6, 8, 14, 32, 90])('seats %i teams once each and never lets the worst team fall past 1.03', (size) => {
+    const random = seeded(size + 11)
+    for (let i = 0; i < 300; i++) {
+      const draw = drawRookieBalls({ eligible: field(size), playoff, format: 'weighted', randomIndex: random, runAt })
+      expect(draw.lotteryDraws).toHaveLength(size)
+      expect(new Set(draw.slotOrder.map((s) => s.rosterId)).size).toBe(size + playoff.length)
+      expect(draw.slotOrder.slice(size).map((s) => s.rosterId)).toEqual(playoff.map((t) => t.rosterId))
+      expect(draw.slotOrder.findIndex((s) => s.rosterId === 't0')).toBeLessThan(3)
+    }
   })
 
-  it.each([1, 2, 5, 11, 18, 32, 90, 180])('gives %i teams at least one ball each and never more to a better team', (size) => {
-    const { balls, ballCount } = rookieLotteryPlan('classic', size)
-    expect(balls).toHaveLength(size)
-    expect(balls.every((count, i) => count >= 1 && (i === 0 || count <= balls[i - 1]))).toBe(true)
-    expect(ballCount).toBe(balls.reduce((a, b) => a + b, 0))
+  it('draws the whole order again when the worst team misses the top three', () => {
+    // The first order takes the last ball every time, so the worst team comes out sixth. The second takes the first.
+    let calls = 0
+    const draw = drawRookieBalls({ eligible: field(6), playoff, format: 'weighted', runAt, randomIndex: (max) => ++calls <= 6 ? max - 1 : 0 })
+    expect(calls).toBe(12)
+    expect(draw.lotteryDraws.map((d) => d.rosterId)).toEqual(['t0', 't1', 't2', 't3', 't4', 't5'])
   })
 
-  it('draws the top picks, then follows the standings worst first', () => {
-    const result = drawRookieBalls({ eligible: field(6), playoff, format: 'classic', randomIndex: (max) => max - 1, runAt })
-    expect(result.lotteryDraws.map((d) => d.rosterId)).toEqual(['t5', 't4', 't3'])
-    expect(result.slotOrder.map((s) => s.rosterId)).toEqual(['t5', 't4', 't3', 't0', 't1', 't2', ...playoff.map((t) => t.rosterId)])
+  it('ends even if the random source never lets the worst team in', () => {
+    const draw = drawRookieBalls({ eligible: field(6), playoff, format: 'weighted', runAt, randomIndex: (max) => max - 1 })
+    expect(draw.slotOrder[2].rosterId).toBe('t0')
+  })
+
+  it.each([4, 6, 10])('shows the chance at 1.01 that %i-team draws really give', (size) => {
+    const odds = rookieBallOdds(field(size), 'weighted')
+    expect(odds.reduce((sum, row) => sum + row.oddsPercent, 0)).toBeCloseTo(100)
+    const random = seeded(size)
+    const wins = new Map<string, number>()
+    const draws = 40_000
+    for (let i = 0; i < draws; i++) {
+      const [first] = drawRookieBalls({ eligible: field(size), playoff: [], format: 'weighted', randomIndex: random, runAt }).lotteryDraws
+      wins.set(first.rosterId, (wins.get(first.rosterId) ?? 0) + 1)
+    }
+    for (const row of odds) expect(Math.abs(100 * (wins.get(row.rosterId) ?? 0) / draws - row.oddsPercent)).toBeLessThan(1)
+  })
+
+  it('counts the redraw in the chance it names for the 1.01 winner', () => {
+    const draw = drawRookieBalls({ eligible: field(6), playoff, format: 'weighted', runAt, randomIndex: () => 0 })
+    expect(draw.lotteryDraws[0].oddsPercentAtDraw).toBe(draw.oddsSnapshot[0].oddsPercent)
+    expect(draw.oddsSnapshot[0].oddsPercent).toBeCloseTo(34.2, 1)
   })
 })
 
@@ -125,7 +151,8 @@ it('counts down with a longer pause before the first pick and stays under 90 sec
 
 it('defaults to the 2027 format and standings', () => {
   expect(rookieLotterySettings(null)).toEqual({ format: 'nba_2027', ranking: 'record' })
-  expect(rookieLotterySettings({ rookie_draft_order: { lotteryFormat: 'classic', lotteryRanking: 'max_pf' } })).toEqual({ format: 'classic', ranking: 'max_pf' })
+  expect(rookieLotterySettings({ rookie_draft_order: { lotteryFormat: 'classic', lotteryRanking: 'max_pf' } })).toEqual({ format: 'weighted', ranking: 'max_pf' })
+  expect(rookieLotterySettings({ rookie_draft_order: { lotteryFormat: 'weighted' } }).format).toBe('weighted')
 })
 
 describe('standings ranking', () => {
