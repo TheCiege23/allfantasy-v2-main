@@ -45,6 +45,10 @@ export const SALARY_CAP_FAQ = [
     "a": "Yes, if extensions are on. A tagged player is in his final contract season, so you can add 1 to 3 seasons (never past the league’s longest contract). Each team gets one extension per season, and the new salary must fit under the cap in every season it covers."
   },
   {
+    "q": "How does restricted free agency work?",
+    "a": "It is off by default. When it is on and the season is over, you can tender a player whose contract is ending. That keeps the player for next season at a small raise. Any other team can offer a higher salary. You then match the offer, or let the player go and take that team’s rookie pick. If you do not answer by the deadline, the player moves. Offers must fit under the cap in every season they cover."
+  },
+  {
     "q": "What happens if I’m over the cap?",
     "a": "While your team is over the cap, any move that adds salary is refused: waiver claims, free-agent pickups, extensions and trades that leave you over in any contract year. Cut or trade salary to get back under. AllFantasy does not take away points or charge a fine. Your commissioner may add a written penalty in the league rules."
   },

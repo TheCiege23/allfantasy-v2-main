@@ -110,7 +110,7 @@ describe('Edit league rules: the tag window field', () => {
 
   it('says a saved day that has passed is keeping tagging closed', () => {
     renderEditor({ offseasonPhaseEndsAt: '2020-02-12T04:59:00.000Z' })
-    expect(screen.getByText(/This day has passed, so tagging is closed/)).toBeTruthy()
+    expect(screen.getByText(/This day has passed, so the window is closed/)).toBeTruthy()
   })
 
   it('is hidden while the franchise tag is off, and limits the picker to days the server accepts', () => {

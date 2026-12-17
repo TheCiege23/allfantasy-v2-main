@@ -32,6 +32,10 @@ export type SalaryCapRules = {
   holdbackUntilDraftsFinish?: boolean
   /** When extensions close. Sent as `extensionDeadlineOn` (a day), like the tag window. */
   extensionWindowEndsAt?: Date | null
+  restrictedFreeAgencyEnabled?: boolean
+  tenderRaisePercent?: number
+  tenderCompensationRound?: number
+  tenderMatchDays?: number
 }
 
 export type SalaryCapRulesPatch = Partial<SalaryCapRules>
@@ -47,14 +51,17 @@ const INTEGERS: Record<string, [label: string, min: number, max: number]> = {
   practiceSquadCapPercent: ['Practice squad cap charge', 0, 100],
   deadMoneyCurrentPercent: ['Dead money this season', 0, 100],
   practiceSquadDeadPercent: ['Practice squad dead money', 0, 100],
+  tenderCompensationRound: ['Pick round for an unmatched offer', 0, 10],
+  tenderMatchDays: ['Days to match an offer', 1, 14],
 }
 const PERCENTS: Record<string, [label: string, max: number]> = {
   capGrowthPercent: ['Yearly cap growth', 25],
   deadMoneyPercentPerYear: ['Dead money per later year', 100],
   bidDiscountPercentPerYear: ['Multi-year discount', 10],
+  tenderRaisePercent: ['Tender raise', 100],
 }
 const BOOLEANS = ['deadMoneyEnabled', 'rolloverEnabled', 'capFloorEnabled', 'extensionsEnabled', 'franchiseTagEnabled', 'weightedLotteryEnabled',
-  'rookieOptionEnabled', 'holdbackUntilDraftsFinish'] as const
+  'rookieOptionEnabled', 'holdbackUntilDraftsFinish', 'restrictedFreeAgencyEnabled'] as const
 /** Days a commissioner picks: the field in the request, the stored instant, and what closes. */
 const DEADLINES = [
   ['tagWindowEndsOn', 'offseasonPhaseEndsAt', 'franchise tag window'],

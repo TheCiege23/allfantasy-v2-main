@@ -29,6 +29,7 @@ const TOGGLES: Array<{ key: keyof Config; label: string; hint: string }> = [
   { key: 'franchiseTagEnabled', label: 'Franchise tag', hint: 'Keep one expiring player for a year.' },
   { key: 'weightedLotteryEnabled', label: 'Weighted lottery', hint: 'Worst teams get better odds at top picks.' },
   { key: 'rookieOptionEnabled', label: 'Rookie options', hint: 'Keep a drafted rookie one season past the rookie contract.' },
+  { key: 'restrictedFreeAgencyEnabled', label: 'Restricted free agency', hint: 'Tender an ending contract. If another team offers more, match it or take their pick.' },
   { key: 'holdbackUntilDraftsFinish', label: 'Lock the auction holdback', hint: 'No one can spend it on waivers until every draft is finished.' },
 ]
 
@@ -51,6 +52,9 @@ const MORE_NUMBERS: NumberField[] = [
   { key: 'practiceSquadCapPercent', label: 'Practice squad counts', suffix: '% of salary', step: 5 },
   { key: 'deadMoneyCurrentPercent', label: 'Dead money this season', suffix: '%', step: 5, when: 'deadMoneyEnabled' },
   { key: 'practiceSquadDeadPercent', label: 'Practice squad dead money', suffix: '%', step: 5, when: 'deadMoneyEnabled' },
+  { key: 'tenderRaisePercent', label: 'Tender raise over this season', suffix: '%', step: 5, when: 'restrictedFreeAgencyEnabled' },
+  { key: 'tenderCompensationRound', label: 'Pick round if not matched (0 = no pick)', when: 'restrictedFreeAgencyEnabled' },
+  { key: 'tenderMatchDays', label: 'Time to match an offer', suffix: 'days', when: 'restrictedFreeAgencyEnabled' },
 ]
 
 const FUTURE_DRAFT = [
@@ -168,9 +172,9 @@ export function SalaryCapSettingsEditor({
           </select>
         </label>
 
-        {draft.franchiseTagEnabled ? (
+        {draft.franchiseTagEnabled || draft.restrictedFreeAgencyEnabled ? (
           <div className="block sm:col-span-2" data-testid="sc-rule-tag-window">
-            <label htmlFor="sc-rule-tagWindowEndsOn" className="text-sm text-[var(--text2)]">Franchise tag window closes</label>
+            <label htmlFor="sc-rule-tagWindowEndsOn" className="text-sm text-[var(--text2)]">{draft.restrictedFreeAgencyEnabled ? 'Tag and tender window closes' : 'Franchise tag window closes'}</label>
             <div className="mt-1 flex flex-wrap gap-2">
               <input
                 id="sc-rule-tagWindowEndsOn"
@@ -196,7 +200,7 @@ export function SalaryCapSettingsEditor({
               {!tagDay
                 ? 'No end date: the window stays open until the league renews.'
                 : tagDay === savedTagDay && savedEndPassed
-                  ? 'This day has passed, so tagging is closed. Pick a new day or remove it to reopen the window.'
+                  ? 'This day has passed, so the window is closed. Pick a new day or remove it to reopen the window.'
                   : 'Closes at 11:59 PM Eastern that day. Managers with ending contracts get a reminder in the last two days.'}
             </p>
           </div>

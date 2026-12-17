@@ -98,6 +98,9 @@ export function SalaryCapRulesView({
           <div><dt className="text-[var(--muted)]">Rookie option</dt><dd className="text-[var(--text)]">{c.rookieOptionEnabled ? 'On' : 'Off'}</dd></div>
           <div><dt className="text-[var(--muted)]">Extensions</dt><dd className="text-[var(--text)]">{c.extensionsEnabled ? `1 per team per season, up to ${extensionYears} added season${extensionYears === 1 ? '' : 's'}${c.extensionWindowEndsAt ? ` · ${Date.parse(c.extensionWindowEndsAt) <= Date.now() ? 'closed' : 'closes'} ${formatTagWindowEnd(c.extensionWindowEndsAt)}` : ''}` : 'Off'}</dd></div>
           <div><dt className="text-[var(--muted)]">Franchise tag</dt><dd className="text-[var(--text)]">{!c.franchiseTagEnabled ? 'Off' : c.offseasonPhaseEndsAt ? `On · window ${Date.parse(c.offseasonPhaseEndsAt) <= Date.now() ? 'closed' : 'closes'} ${formatTagWindowEnd(c.offseasonPhaseEndsAt)}` : 'On'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Restricted free agency</dt><dd className="text-[var(--text)]">{c.restrictedFreeAgencyEnabled
+            ? `Tender pays ${c.tenderRaisePercent ?? 10}% more. ${c.tenderMatchDays ?? 3} ${c.tenderMatchDays === 1 ? 'day' : 'days'} to match an offer, or take ${c.tenderCompensationRound === 0 ? 'no pick' : `a round ${c.tenderCompensationRound ?? 1} pick`}.`
+            : 'Off'}</dd></div>
         </dl>
 
         <h3 className="mb-2 text-sm font-medium text-[var(--text)]">Draft</h3>
