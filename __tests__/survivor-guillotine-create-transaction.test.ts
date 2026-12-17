@@ -90,6 +90,21 @@ describe('Survivor Guilly create transaction', () => {
     if (!result.ok) expect(result.status).toBe(500)
   })
 
+  it('tells the person nothing was saved and keeps the database error out of the response', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const raw = 'relation "redraft_lineup_history_epochs" does not exist'
+    transactionMock.mockRejectedValueOnce(Object.assign(new Error(raw), { code: 'P2010', meta: { code: '42P01', email: 'someone@example.invalid' } }))
+    const { executeCanonicalLeagueCreation } = await import('@/lib/league-creation/canonical/executeCanonicalLeagueCreation')
+    const result = await executeCanonicalLeagueCreation({ appUserId: 'user-1', body: body() })
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.response.error).toMatch(/Nothing was saved/)
+    const sent = JSON.stringify(result)
+    for (const secret of ['redraft_lineup_history_epochs', 'P2010', '42P01', 'someone@example.invalid']) expect(sent).not.toContain(secret)
+    // Still diagnosable on the server.
+    expect(JSON.stringify(logged.mock.calls)).toContain('redraft_lineup_history_epochs')
+    logged.mockRestore()
+  })
+
   it.each([
     ['an unsupported sport', { sport: 'CRICKET', scoringPreset: 'fb_half_ppr' }, 'sport'],
     ['a size no schedule can finish', { teamCount: 40 }, 'teamCount'],
