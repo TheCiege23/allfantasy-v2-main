@@ -1,5 +1,6 @@
 'use client'
 
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { matchupConfidenceText, matchupReasonText } from '@/lib/core-app/matchupReasonText'
 import { matchupScreenMessages } from '@/lib/core-app/messages/matchupScreen'
@@ -51,7 +52,7 @@ export function DynastyScore({ data }: { data: Payload }) {
         {team('left')}
         <div className="af-mu-centre">
           <div className="af-label af-mu-centre-label">
-            {context ? (language === 'es' ? 'Probabilidad de ganar' : 'Win probability') : 'AF win probability'}
+            {context ? coreUiCopy('Win probability', language) : 'AF win probability'}
             <BannerTip showsAf={upcoming && (differentProjection(left.afProjectedTotal, projected?.you) != null || differentProjection(right.afProjectedTotal, projected?.opponent) != null)} />
           </div>
           {probability != null ? <ProbabilityBar probability={probability} /> :
