@@ -1,0 +1,223 @@
+/*
+ * My team: one card per player (2026-12-16). Starters, Bench, IR, Taxi and a paired league's college side,
+ * in every format, all draw `.af-mt-list[data-look='h2h'] > .af-mt-row`, so this is the one place that lays a
+ * roster row out. The row used to be a table line: a divider, a name at one edge and the numbers at the other.
+ *
+ *   ┌──────┬───────────────────────────────┬────────┐
+ *   │  QB  │ ◯  Name  Q                    │  18.4  │
+ *   │      │    tags · matchup · kickoff   │        │
+ *   └──────┴───────────────────────────────┴────────┘
+ *
+ * The position is a block filling the card's left edge. It is out of the grid (absolute), so it is the card's
+ * full height however many lines the card has. Its colours stay where they were: af-my-team.css by position,
+ * af-core-redraft-myteam.css under the redraft stamp.
+ * Widths are the LIST's own (`af-mt-list`), not the window's: the same 540px list is drawn on a tablet and
+ * beside a desktop rail. Loaded last of the My team sheets (MyTeam.tsx).
+ */
+
+.af-mt-list[data-look='h2h'] {
+  margin-top: 6px;
+  --row-tab: 58px;
+  --row-pad: 14px;
+  gap: 8px;
+  container: af-mt-list / inline-size;
+}
+
+.af-core .af-mt-list[data-look='h2h'] > .af-mt-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 64px;
+  padding: 9px var(--row-pad) 9px calc(var(--row-tab) + 12px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 4%, var(--surface));
+}
+@media (hover: hover) and (pointer: fine) {
+  .af-core .af-mt-list[data-look='h2h'] > .af-mt-row:not([data-empty='true']):hover {
+    border-color: var(--line2);
+    background: color-mix(in srgb, var(--text) 8%, var(--surface));
+  }
+}
+
+/* A hole in the lineup, and a starter who cannot score: the card itself says so. */
+.af-core .af-mt-list[data-look='h2h'] > .af-mt-row:is([data-empty='true'], [data-bye='true']) {
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  background: var(--bad-soft);
+}
+/* An open taxi spot is a vacancy, not a fault. */
+.af-core .af-mt-taxi .af-mt-list[data-look='h2h'] > .af-mt-row[data-empty='true'] {
+  border: 1px dashed var(--line2);
+  background: transparent;
+}
+.af-core .af-mt-list[data-look='h2h'] > .af-mt-row[data-ir-return] {
+  border-color: #5aa8ff;
+  background: color-mix(in srgb, #1d77cd 14%, var(--surface));
+  box-shadow: none;
+}
+
+/* ── The position block ────────────────────────────────────────────────── */
+.af-core .af-mt-list[data-look='h2h'] > .af-mt-row > .af-mt-slot {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: grid;
+  place-items: center;
+  width: var(--row-tab);
+  padding: 0 4px;
+  border-width: 0 1px 0 0;
+  border-radius: 13px 0 0 13px;
+  font-size: 14px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+/* ── The player ────────────────────────────────────────────────────────── */
+.af-core .af-mt-list[data-look='h2h'] .af-mt-player { grid-column: 1; gap: 12px; }
+.af-core .af-mt-list[data-look='h2h'] .af-mt-player-text { flex: 1 1 auto; }
+.af-core .af-mt-list[data-look='h2h'] :is(.af-mt-empty-text, .af-mt-unresolved) { grid-column: 1 / -1; }
+.af-core .af-mt-list[data-look='h2h'] > .af-mt-row > .af-mt-projpair { grid-row: 1; grid-column: 2; align-self: center; }
+
+.af-core .af-mt-list[data-look='h2h'] :is(.af-mt-portrait, .af-mt-portrait .af-mt-avatar) { width: 40px; height: 40px; }
+.af-core .af-mt-list[data-look='h2h'] .af-mt-avatar { border-radius: 50%; }
+.af-core .af-mt-list[data-look='h2h'] .af-mt-portrait .af-mt-avatar--none { display: grid; place-items: center; font-size: 14px; }
+.af-core .af-mt-list[data-look='h2h'] .af-mt-portrait .af-mt-teamlogo { width: 18px; height: 18px; right: -4px; bottom: -4px; }
+
+.af-core .af-mt-list[data-look='h2h'] .af-mt-player-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 0;
+  overflow: visible;
+  font-size: 16px;
+  line-height: 1.25;
+  white-space: normal;
+}
+/* The whole card opens the player card, so the name is only as tall as its text: the button's hit area is the row. */
+.af-core .af-mt-list[data-look='h2h'] .af-mt-player-name > .af-pc-trigger {
+  position: static;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  overflow: visible;
+  line-height: inherit;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.af-core .af-mt-list[data-look='h2h'] .af-mt-player-name > .af-pc-trigger::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  transform: none;
+  border-radius: 14px;
+}
+/* What explains itself on hover stays reachable above that hit area, for a mouse only. */
+@media (hover: hover) and (pointer: fine) {
+  .af-mt-list[data-look='h2h'] :is(.af-mt-status, .af-mt-venue, .af-mt-bye, .af-mt-projpair) { position: relative; z-index: 1; }
+}
+
+.af-core .af-mt-list[data-look='h2h'] .af-mt-player-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text2);
+}
+.af-core .af-mt-list[data-look='h2h'] .af-mt-player-meta > * { margin: 0; }
+.af-core .af-mt-list[data-look='h2h'] .af-mt-empty-text .af-mt-player-meta { margin-top: 2px; }
+/* The gap between the matchup and the kickoff does the dot's job, and never starts a wrapped line. */
+.af-core .af-mt-list[data-look='h2h'] .af-mt-sep { display: none; }
+.af-core .af-mt-list[data-look='h2h'] .af-mt-opp { display: inline; color: var(--text); font-weight: 600; }
+
+/* An injury tag, beside the name it is about. A healthy player carries none (the key says so). */
+.af-core .af-mt-list[data-look='h2h'] .af-mt-status {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 2px 7px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.af-core .af-mt-list[data-look='h2h'] .af-mt-status:is([data-tone='none'], [data-tone='ok']:not([aria-label*='robable'])) { display: none; }
+
+/* Outlined, not filled: red on its own wash on a card is 4.1 to 4.3:1, on the card alone it clears 4.5 in every mode.
+   The same for the age chips in light. Measured 2026-12-16 in all three modes. */
+.af-core .af-mt-list[data-look='h2h'] :is(.af-mt-status[data-tone='bad'], .af-mt-bye) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 60%, transparent);
+  border-color: transparent;
+}
+.af-core .af-mt-list[data-look='h2h'] .af-mt-bye[data-kind] { border-color: var(--bad); box-shadow: none; }
+html[data-mode='light'] .af-core .af-mt-list[data-look='h2h'] .af-mt-dyn-age { background: transparent; }
+
+/* The points lead; AF's second opinion and the two market shares sit behind them. */
+/* Right-aligned by its box, so a three-digit total grows leftwards instead of into the next column. */
+.af-core .af-mt-list[data-look='h2h'] .af-mt-proj--af { justify-self: end; min-width: 0; font-size: 19px; font-weight: 800; }
+.af-core .af-mt-list[data-look='h2h'] .af-mt-share { font-size: 13px; }
+/* The headings stand over the numbers: the card's own border and padding, then (redraft) the frame's. */
+.af-core .af-mt-section .af-mt-projhead { margin-right: 15px; }
+
+.af-core .af-mt-list[data-look='h2h'] > .af-mt-row > .af-mt-taxi-years {
+  grid-row: auto;
+  grid-column: 1 / -1;
+  justify-self: start;
+  font-size: 12px;
+}
+
+/* ── Wide list: the game sits in its own column, not under the name ────── */
+@container af-mt-list (min-width: 700px) {
+  .af-core .af-mt-list[data-look='h2h'] .af-mt-player-text:has(> .af-mt-player-meta) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    align-items: center;
+    column-gap: 16px;
+  }
+  .af-core .af-mt-list[data-look='h2h'] .af-mt-player-text > .af-mt-player-meta { margin-top: 0; }
+  .af-core .af-mt-list[data-look='h2h'] .af-mt-player-text > .af-mt-factor-wrap { grid-column: 1 / -1; }
+}
+
+/* ── Phone, cover screens, a narrow rail: the game line takes the card's full width ── */
+@container af-mt-list (max-width: 480px) {
+  .af-core .af-mt-list[data-look='h2h'] > .af-mt-row {
+    --row-tab: 42px;
+    --row-pad: 10px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 5px 8px;
+    padding-left: calc(var(--row-tab) + 9px);
+  }
+  .af-core .af-mt-list[data-look='h2h'] > .af-mt-row > .af-mt-slot { padding: 0 2px; font-size: 11px; letter-spacing: 0.02em; }
+  .af-core .af-mt-list[data-look='h2h'] > .af-mt-row > .af-mt-player:not(.af-mt-empty-text):not(.af-mt-unresolved),
+  .af-core .af-mt-list[data-look='h2h'] > .af-mt-row > .af-mt-player:not(.af-mt-empty-text):not(.af-mt-unresolved) > .af-mt-player-text {
+    display: contents;
+  }
+  .af-core .af-mt-list[data-look='h2h'] :is(.af-mt-portrait, .af-mt-portrait .af-mt-avatar) { width: 34px; height: 34px; }
+  .af-core .af-mt-list[data-look='h2h'] .af-mt-portrait .af-mt-teamlogo { width: 16px; height: 16px; }
+  .af-core .af-mt-list[data-look='h2h'] > .af-mt-row > .af-mt-projpair { grid-column: 3; }
+  .af-core .af-mt-list[data-look='h2h'] .af-mt-player-text > :is(.af-mt-player-meta, .af-mt-factor-wrap) { grid-column: 1 / -1; margin-top: 0; }
+}
+
+/* The narrowest cover screens (a 320px phone, a closed Fold): the name over the photo. With both, it broke mid-word. */
+@container af-mt-list (max-width: 300px) {
+  .af-core .af-mt-list[data-look='h2h'] > .af-mt-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .af-core .af-mt-list[data-look='h2h'] .af-mt-portrait { display: none; }
+  .af-core .af-mt-list[data-look='h2h'] > .af-mt-row > .af-mt-projpair { grid-column: 2; }
+}
+
+/* The two number columns give the name back 18px on a phone; the headings take the same tracks. Below the specificity of
+   af-my-team.css's `data-proj-*='off'` templates on purpose: a table missing a column keeps that template. */
+@container af-mt (max-width: 500px) {
+  .af-mt-section .af-mt-projpair,
+  .af-mt-section .af-mt-projhead { grid-template-columns: 46px 36px; gap: 4px; }
+  .af-core .af-mt-section .af-mt-projhead { margin-right: 11px; }
+  .af-core .af-mt-list[data-look='h2h'] .af-mt-proj--af { font-size: 18px; }
+}

@@ -44,28 +44,9 @@ function inQuery(css: string, selector: string, at: string): Record<string, stri
   return out
 }
 const NARROW_PAGE = '@container af-mt (max-width: 500px)'
-const FLATTEN = '.af-core .af-mt-row > .af-mt-player:not(.af-mt-empty-text):not(.af-mt-unresolved)'
+/* The row's own layout is pinned in __tests__/core-app/my-team-roster-cards.test.tsx since 2026-12-16. */
 
-describe('league view: the game line gets the row’s full width on a narrow page', () => {
-  it('puts slot, portrait, name and numbers on row 1, and the game line across row 2', () => {
-    expect(inQuery(MT_CSS, ".af-core .af-mt-row:not([data-empty='true'])", NARROW_PAGE)['grid-template-columns'])
-      .toBe('34px 30px minmax(0, 1fr) auto')
-    expect(inQuery(MT_CSS, '.af-core .af-mt-row .af-mt-player-meta', NARROW_PAGE)).toMatchObject({ 'grid-row': '2', 'grid-column': '2 / -1' })
-    expect(inQuery(MT_CSS, '.af-core .af-mt-row .af-mt-player-name', NARROW_PAGE)).toMatchObject({ 'grid-row': '1', 'grid-column': '3' })
-    expect(inQuery(MT_CSS, '.af-core .af-mt-row > .af-mt-projpair', NARROW_PAGE)).toMatchObject({ 'grid-row': '1', 'grid-column': '4' })
-  })
-
-  it('flattens only a real player cell — an empty or unresolved slot keeps its span', () => {
-    expect(inQuery(MT_CSS, FLATTEN, NARROW_PAGE).display).toBe('contents')
-    expect(inQuery(MT_CSS, `${FLATTEN} > .af-mt-player-text`, NARROW_PAGE).display).toBe('contents')
-    expect(inQuery(MT_CSS, '.af-core .af-mt-row > .af-mt-player', NARROW_PAGE).display).toBeUndefined()
-  })
-
-  it('brings the separator back, since the line now fits', () => {
-    expect(inQuery(MT_CSS, '.af-core .af-mt-row .af-mt-player-meta .af-mt-sep', NARROW_PAGE).display).toBe('inline')
-    expect(inQuery(MT_CSS, '.af-core .af-mt-row .af-mt-player-meta .af-mt-opp', NARROW_PAGE).display).toBe('inline')
-  })
-
+describe('league view: type on a narrow page', () => {
   it('reads at 12px — except the position badge and the app-wide eyebrow, on purpose', () => {
     for (const c of ['af-mt-status', 'af-mt-temp', 'af-mt-taxi-years', 'af-mt-section-note', 'af-mt-mu-sub', 'af-mt-bench-check-text']) {
       expect(inQuery(MT_CSS, `.af-core .${c}`, NARROW_PAGE)['font-size']).toBe('12px')
@@ -110,7 +91,8 @@ describe('the abbreviation key — a touch screen never shows a title', () => {
   it('spells out every mark the roster draws, in visible text', () => {
     const { container } = render(<MyTeam data={page()} />)
     const terms = [...container.querySelectorAll('.af-mt-key dt')].map((d) => d.textContent)
-    expect(terms).toEqual(['H', 'Q', 'D', 'O', 'IR', 'DNP', '—', '⌂', '☀ ☁', 'Sleeper · AF', 'OWN · START'])
+    /* A healthy player carries no tag, so the key explains the absence instead of an H nobody sees (2026-12-16). */
+    expect(terms).toEqual(['Q', 'D', 'O', 'IR', 'DNP', 'No tag', '—', '⌂', '☀ ☁', 'Sleeper · AF', 'OWN · START'])
     const text = container.querySelector('.af-mt-key')!.textContent!
     expect(text).toContain('not the same as confirmed healthy')
     /* The same explainer the column heading's tooltip carries — the key cannot drift from it. */
