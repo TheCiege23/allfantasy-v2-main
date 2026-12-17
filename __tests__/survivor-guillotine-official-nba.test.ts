@@ -56,6 +56,7 @@ describe('official NBA recovery of real incomplete primary boxes', () => {
  it.each([
    ['1629057','Robert Williams III','Robert Williams','817'],
    ['1629651','Nic Claxton','Nicolas Claxton','999'],
+   ['1642275','Tidjane Sala\u00fcn','Tidjane Salauen','1651'],
    ['1642267','Bub Carrington','Carlton Carrington','1661'],
    ['1631119','Jaylin Williams','Jaylin Williams','1449'],
  ])('matches reviewed official player %s by both names and primary ID', (officialId,officialName,primaryName,primaryId)=>{
