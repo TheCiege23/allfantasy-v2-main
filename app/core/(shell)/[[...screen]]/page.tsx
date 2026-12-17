@@ -1369,7 +1369,7 @@ export default async function AfCorePage({
      * Your record and place per league, for the league list's "6-3 · 2nd" line (railRecords.ts). Two
      * set-based reads, budgeted like the matchups above; a failure is an empty map and no line.
      */
-    timeShell('railPlayoffBrackets', getRailPlayoffBrackets(userId, playedLeagues.filter(l => !pausedSyncLeagueIds?.has(l.id)).map(l => l.id))),
+    timeShell('railPlayoffBrackets', getRailPlayoffBrackets(userId, playedLeagues.filter(l => !pausedSyncLeagueIds?.has(l.id)).map(l => l.id)).catch(() => ({}))),
     timeShell('railRecords', getRailRecords(userId, playedLeagues.map((l) => l.id)).catch(() => ({}))),
   ])
   // Awaited below the admin gate. Every read above degrades rather than throws, but should one
