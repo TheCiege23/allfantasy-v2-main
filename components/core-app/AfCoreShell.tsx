@@ -109,7 +109,7 @@ import './af-league-detail.css'
 import './af-core-toolbar.css'
 import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
 import { PlayoffFilterSelect } from './PlayoffFilterSelect'
-import { playoffCounts, playoffSide, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
+import { playoffCounts, matchesPlayoffFilter, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
 import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import { PlayoffBracketLabel, PlayoffBrackets, PlayoffPositions } from './PlayoffPositionLabel'
 import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
@@ -2079,10 +2079,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     railFacts.set(row.id, { live: st.isLive, commissioner: Boolean(row.isCommissioner), needs: railNeedsIds.has(row.id) })
   }
   const railCounts = railFilterCounts([...railFacts.values()])
-  const showRailFilters = railOpen && (railRows.length >= RAIL_FILTER_MIN_LEAGUES || railPositions.size > 0)
+  const showRailFilters = railOpen && (railRows.length >= RAIL_FILTER_MIN_LEAGUES || railPositions.size > 0 ||
+    railRows.some(row => !row.hub && props.playoffBrackets?.[row.id]))
   const activeRailFilter: RailFilter = showRailFilters && railCounts[railFilter] > 0 ? railFilter : 'all'
-  const positionCounts = playoffCounts([...railPositions].filter(([id]) =>
-    passesRailFilter(activeRailFilter, railFacts.get(id) ?? null)).map(([, position]) => position))
+  const positionCounts = playoffCounts([...railFacts].filter(([, facts]) =>
+    passesRailFilter(activeRailFilter, facts)).map(([id]) => ({
+      position: railPositions.get(id), bracket: props.playoffBrackets?.[id],
+    })))
   const activePlayoffs = showRailFilters ? railPlayoffs : 'all'
 
   /*
@@ -2459,7 +2462,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             const folded = !needsBlock && activeRailFilter === 'all' && activePlayoffs === 'all' && foldedSports.includes(sectionKey)
             const rows = section.rows.filter((r) =>
               passesRailFilter(activeRailFilter, r.hub ? null : railFacts.get(r.id) ?? null) &&
-              (activePlayoffs === 'all' || playoffSide(railPositions.get(r.id)) === activePlayoffs))
+              matchesPlayoffFilter(activePlayoffs, railPositions.get(r.id), props.playoffBrackets?.[r.id]))
             if (rows.length === 0) return null
             // Islands joined to their Survivor league in THIS section: favorites or a filter can part a pair.
             const sectionExile = pairedExileIds(rows)

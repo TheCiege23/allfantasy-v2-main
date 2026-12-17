@@ -1,5 +1,5 @@
 import React from 'react'
-import { PlayoffPositions } from '@/components/core-app/PlayoffPositionLabel'
+import { PlayoffBrackets, PlayoffPositions } from '@/components/core-app/PlayoffPositionLabel'
 import { fireEvent, render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -66,9 +66,9 @@ describe('leagueDot — one colour, one meaning', () => {
   })
 })
 
-function renderList(leagues: MyLeaguesLeague[], positions: React.ContextType<typeof PlayoffPositions> = {}) {
+function renderList(leagues: MyLeaguesLeague[], positions: React.ContextType<typeof PlayoffPositions> = {}, brackets: React.ContextType<typeof PlayoffBrackets> = {}) {
   return render(
-    <PlayoffPositions.Provider value={positions}>
+    <PlayoffBrackets.Provider value={brackets}><PlayoffPositions.Provider value={positions}>
       <MyLeaguesV4
         leagues={leagues}
         history={[]}
@@ -78,7 +78,7 @@ function renderList(leagues: MyLeaguesLeague[], positions: React.ContextType<typ
         notice={null}
         importHref="/import"
       />
-    </PlayoffPositions.Provider>,
+    </PlayoffPositions.Provider></PlayoffBrackets.Provider>,
   )
 }
 
@@ -190,6 +190,23 @@ describe('a league you run shows its health score on its row', () => {
 })
 
 describe('Playoff filter', () => {
+  it('filters confirmed bracket outcomes independently of standings and clears to include unknowns', () => {
+    const brackets = { a: 'clinched', b: 'competing', c: 'contention', d: 'eliminated', e: 'champion' } as const
+    const { container, getByLabelText } = renderList(
+      [...Object.keys(brackets), 'unknown'].map(id => league(id)), {}, brackets,
+    )
+    const control = getByLabelText('Filter by playoff position')
+    for (const [id, value] of Object.entries(brackets)) {
+      expect(control.querySelector('option[value="' + value + '"]')?.textContent).toContain('(1)')
+      fireEvent.change(control, { target: { value } })
+      const rows = container.querySelectorAll('a.af-mlr')
+      expect(rows).toHaveLength(1)
+      expect(rows[0].getAttribute('data-league-id')).toBe(id)
+    }
+    fireEvent.change(control, { target: { value: 'all' } })
+    expect(container.querySelectorAll('a.af-mlr')).toHaveLength(6)
+  })
+
   it('uses the actual cutoff, excludes unknowns from both groups and clears without losing leagues', () => {
     const { container, getByLabelText } = renderList(
       [league('in'), league('out'), league('unknown')],

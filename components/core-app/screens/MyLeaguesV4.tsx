@@ -9,7 +9,7 @@ import { CoreNavIcon } from '../CoreNavIcon'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import { PlayoffBrackets, PlayoffPositions } from '../PlayoffPositionLabel'
 import { PlayoffFilterSelect } from '../PlayoffFilterSelect'
-import { directoryPosition, playoffCounts, playoffSide, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
+import { directoryPosition, matchesPlayoffFilter, playoffCounts, playoffSide, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
 import { LeagueAttention } from '../LeagueAttention'
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -140,6 +140,7 @@ export function MyLeaguesV4({
   }
   const playoffCopy = useMessages(railRowMessages)
   const positions = useContext(PlayoffPositions)
+  const brackets = useContext(PlayoffBrackets)
   const [playoffs, setPlayoffs] = useState<PlayoffFilter>('all')
   const attention = useContext(LeagueAttention)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -215,10 +216,12 @@ export function MyLeaguesV4({
       return true
     }).map(l => needs.has(l.id) && l.tier !== 'needs' ? { ...l, tier: 'needs' as const } : l)
   }, [candidates, chip, needs])
-  const countsByPosition = useMemo(() => playoffCounts(scoped.map(l => directoryPosition(l, positions[l.id]))), [scoped, positions])
+  const countsByPosition = useMemo(() => playoffCounts(scoped.map(l => ({
+    position: directoryPosition(l, positions[l.id]), bracket: brackets[l.id],
+  }))), [scoped, positions, brackets])
   const filtered = useMemo(() => playoffs === 'all' ? scoped :
-    scoped.filter(l => playoffSide(directoryPosition(l, positions[l.id])) === playoffs),
-  [scoped, positions, playoffs])
+    scoped.filter(l => matchesPlayoffFilter(playoffs, directoryPosition(l, positions[l.id]), brackets[l.id])),
+  [scoped, positions, brackets, playoffs])
   const sortedFiltered = useMemo(() => sortLeagues(filtered, effectiveSort), [filtered, effectiveSort])
 
   /*
@@ -275,6 +278,7 @@ export function MyLeaguesV4({
   const matching = filtered.length + filteredHistory.length
   const headline = playoffs === 'inside' ? playoffCopy.playoffInside :
     playoffs === 'outside' ? playoffCopy.playoffOutside :
+    playoffs !== 'all' ? playoffCopy.bracketStatus(playoffs) :
     narrowed ? g.filteredTitle :
     head.lead === 'fix' ? g.headFix(head.fix)
       : head.lead === 'questionable' ? g.headQuestionable(head.questionable)
@@ -406,7 +410,7 @@ export function MyLeaguesV4({
                 }
               }}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={playoffs !== 'all' || countsByPosition.inside || countsByPosition.outside ? copy('Search leagues') : showHistory ? g.historySearch(counts.all) : g.leagueSearch}
+              placeholder={playoffs !== 'all' || Object.values(countsByPosition).some(Boolean) ? copy('Search leagues') : showHistory ? g.historySearch(counts.all) : g.leagueSearch}
               aria-label={copy('Search leagues')}
               className="af-ml-search-input"
             />
