@@ -60,6 +60,11 @@ interface IdentityBackfillResult {
    * sport (nothing left to do) from one that ran out of time, and those need opposite responses.
    */
   stoppedEarly?: boolean
+  /**
+   * True when `limit` ended the scan with rows still unread. The scan starts from the lowest id every
+   * time, so those rows are never reached on a later run either.
+   */
+  limitReached?: boolean
 }
 
 interface IdentityRow {
@@ -151,7 +156,11 @@ export async function backfillIdentityMapForSport(
       result.stoppedEarly = true
       break
     }
-    if (opts.limit != null && result.scanned >= opts.limit) break
+    if (opts.limit != null && result.scanned >= opts.limit) {
+      result.limitReached = true
+      console.warn(`[identity-backfill] ${sport}: stopped at the ${opts.limit}-row limit; later players were not read`)
+      break
+    }
 
     const take = opts.limit != null ? Math.min(READ_PAGE, opts.limit - result.scanned) : READ_PAGE
     const page: Array<{

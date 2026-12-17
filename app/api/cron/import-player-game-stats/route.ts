@@ -40,6 +40,7 @@ import { findNflWeekInPlay } from "@/lib/player-game-stats/nflWeekInPlay"
 import {
   dateRange,
   ingestRollingInsightsGameLogs,
+  lateIdentityBoxDates,
   recentDates,
 } from "@/lib/sports-data/rollingInsightsGameLogs"
 import { pendingStatCorrectionDates } from "@/lib/sports-data/statCoverage"
@@ -286,6 +287,25 @@ async function handle(req: NextRequest) {
       }
     }
 
+    /*
+     * College boxes saved before one of the team's players had an identity are missing his line. Re-read
+     * those days with whatever time the normal sweep left, newest first. Each day drops off the list once
+     * it is read again.
+     */
+    let lateIdentityBoxes: Record<string, unknown> | null = null
+    if (!dryRun && !fromDate && !toDate && candidates.includes("NCAAB") && budget.remainingMs() > 60_000) {
+      try {
+        const lateDates = await lateIdentityBoxDates(prisma, "NCAAB")
+        if (lateDates.length) {
+          const reread = await ingestRollingInsightsGameLogs({
+            sport: "NCAAB", dates: lateDates, shouldStop: () => budget.remainingMs() < 45_000,
+          })
+          lateIdentityBoxes = { dates: lateDates, datesFetched: reread.datesFetched, written: reread.written,
+            unresolved: reread.unresolved, errors: reread.errors.slice(0, 3) }
+        }
+      } catch (err) { lateIdentityBoxes = { error: String(err).slice(0, 200) } }
+    }
+
     const written = Object.values(perSport).reduce<number>(
       (a, r) => a + (typeof (r as { written?: number }).written === "number" ? (r as { written: number }).written : 0),
       0,
@@ -320,6 +340,14 @@ async function handle(req: NextRequest) {
           explicitSport: explicit ?? null,
           schedule,
           nbaCampus,
+          lateIdentityBoxes,
+          // Lines dropped because the player has no identity. Nobody reads this route's response, and
+          // weeks of dropped college lines went unseen because the count was only there.
+          unresolvedLines: Object.fromEntries(
+            Object.entries(perSport)
+              .map(([sport, v]) => [sport, (v as { unresolved?: number }).unresolved ?? 0] as const)
+              .filter(([, count]) => count > 0),
+          ),
           // `season_type` labels riSeasonType.ts could not classify (GAPS N-13). Persisted here
           // because the route's response is read by nobody; an NHL preseason / MLB postseason
           // label we have not seen yet is how that gap gets closed without a probe.
