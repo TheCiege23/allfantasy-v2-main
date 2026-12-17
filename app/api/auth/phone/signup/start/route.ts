@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { getClientIp, rateLimit } from "@/lib/rate-limit"
+import { getClientIp } from "@/lib/rate-limit"
+import { consumeSharedRateLimit } from "@/lib/security/sharedRateLimit"
 import { normalizePhoneE164 } from "@/lib/phone/e164"
 import { SMS_REGION_ERROR, SMS_REGION_MESSAGE, isSmsAllowedNumber } from "@/lib/phone/smsRegion"
 import { maskPhonesInText } from "@/lib/sms/maskPhone"
@@ -27,9 +28,10 @@ export async function POST(req: Request) {
   // one IP unlimited — each text is billed to us. Three buckets now: the
   // original per-pair resend throttle, a per-IP ceiling across all numbers,
   // and a per-number ceiling across all IPs.
-  const rl = rateLimit(`signup-phone-start:${ip}:${phone}`, 3, 120_000)
-  const perIp = rl.success ? rateLimit(`signup-phone-start-ip:${ip}`, 10, 60 * 60 * 1000) : rl
-  const perPhone = perIp.success ? rateLimit(`signup-phone-start-num:${phone}`, 5, 60 * 60 * 1000) : perIp
+  // Counted in the shared store, so a deploy or a second server does not hand the budget back.
+  const rl = await consumeSharedRateLimit(`signup-phone-start:${ip}:${phone}`, 3, 120)
+  const perIp = rl.success ? await consumeSharedRateLimit(`signup-phone-start-ip:${ip}`, 10, 60 * 60) : rl
+  const perPhone = perIp.success ? await consumeSharedRateLimit(`signup-phone-start-num:${phone}`, 5, 60 * 60) : perIp
   if (!perPhone.success) {
     return NextResponse.json(
       {

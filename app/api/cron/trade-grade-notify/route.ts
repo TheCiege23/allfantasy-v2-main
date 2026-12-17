@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { secretsMatch } from '@/lib/security/secretCompare'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
@@ -39,7 +40,7 @@ export const maxDuration = 300
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get('authorization') ?? ''
   const cronSecret = process.env.CRON_SECRET?.trim()
-  const isCron = Boolean(cronSecret) && authHeader === `Bearer ${cronSecret}`
+  const isCron = Boolean(cronSecret) && secretsMatch(`Bearer ${cronSecret}`, authHeader)
 
   /*
    * Taken before any work, so the ledger sweep at the bottom can tell how much of the route's

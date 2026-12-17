@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { getClientIp, rateLimit } from "@/lib/rate-limit"
+import { getClientIp } from "@/lib/rate-limit"
+import { consumeSharedRateLimit } from "@/lib/security/sharedRateLimit"
 import { normalizePhoneE164 } from "@/lib/phone/e164"
 import { startPhoneCodeSignIn } from "@/lib/auth/phoneCodeSignIn"
 import { SMS_REGION_MESSAGE } from "@/lib/phone/smsRegion"
@@ -23,9 +24,10 @@ export async function POST(req: Request) {
   // Spent before the account lookup, so an unknown number is throttled exactly like a
   // known one and the timing of a 429 reveals nothing.
   const ip = getClientIp(req)
-  const rl = rateLimit(`signin-phone-start:${ip}:${phone}`, 3, 120_000)
-  const perIp = rl.success ? rateLimit(`signin-phone-start-ip:${ip}`, 10, 60 * 60 * 1000) : rl
-  const perPhone = perIp.success ? rateLimit(`signin-phone-start-num:${phone}`, 5, 60 * 60 * 1000) : perIp
+  // Counted in the shared store, so a deploy or a second server does not hand the budget back.
+  const rl = await consumeSharedRateLimit(`signin-phone-start:${ip}:${phone}`, 3, 120)
+  const perIp = rl.success ? await consumeSharedRateLimit(`signin-phone-start-ip:${ip}`, 10, 60 * 60) : rl
+  const perPhone = perIp.success ? await consumeSharedRateLimit(`signin-phone-start-num:${phone}`, 5, 60 * 60) : perIp
   if (!perPhone.success) {
     return NextResponse.json(
       { error: "RATE_LIMITED", message: "Please wait a couple of minutes before asking for another code." },
