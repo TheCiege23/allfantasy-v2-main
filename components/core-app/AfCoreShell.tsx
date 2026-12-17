@@ -1,5 +1,6 @@
 'use client'
 
+import { ProgressPill, useLeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import type { SleeperKeeperLanding } from '@/lib/league/sleeperKeeperFlow'
@@ -2203,6 +2204,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
       native={props.nativeLeague}
       source={props.lineupHandoff}
     />
+  const selectedResult = useLeagueProgress(props.selectedLeagueId ?? undefined)
   const selectedBracket = props.selectedLeagueId ? props.playoffBrackets?.[props.selectedLeagueId] : undefined
   const selectedLeagueName = selectedLeague ? (railLabels.get(selectedLeague.id) ?? selectedLeague.name) : null
   const chatBar = props.leagueFirst && props.selectedLeagueId ? (
@@ -2647,6 +2649,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   one accessible name either way.
                 */}
                 <RailRowBody
+                  leagueId={l.id}
                   name={isExile ? copy('Exile Island') : railName}
                   platform={String(l.platform)}
                   m={m}
@@ -3235,7 +3238,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         </header>
 
         <main className="af-content" id="af-content" tabIndex={-1}>
-          {selectedBracket ? <div className="af-league-bracket-status"><PlayoffBracketLabel status={selectedBracket} /></div> : null}
+          {selectedResult && (!selectedBracket || selectedResult.state !== 'active') ? <ProgressPill value={selectedResult} /> : selectedBracket ? <div className="af-league-bracket-status"><PlayoffBracketLabel status={selectedBracket} /></div> : null}
           {/*
             ⚠ COMPLIANCE, NOT CHROME — AND IT SITS IN THE SHELL SO NO SCREEN CAN
             FORGET IT. /dashboard carried this and /core did not, which made it a

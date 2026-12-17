@@ -1,3 +1,4 @@
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import type { DraftHqAllData, DraftPhase } from '@/lib/core-app/draftHqAll'
 
@@ -66,7 +67,7 @@ export function DraftHqAll({ data }: { data: DraftHqAllData | null }) {
                   row.leagueName.trim().slice(0, 2).toUpperCase()
                 )}
               </span>
-              <h3 className="af-d2-draft-name">{row.leagueName}</h3>
+              <h3 className="af-d2-draft-name">{row.leagueName}</h3><LeagueProgress id={row.leagueId} />
             </div>
 
             <p className="af-d2-draft-meta af-num">

@@ -1,5 +1,6 @@
 "use client"
 
+import { useLeagueResults } from '@/components/core-app/LeagueProgress'
 import { isSupportedSport } from "@/lib/sport-scope"
 
 /**
@@ -61,6 +62,7 @@ export function GradeLeaguePicker({
   value: string
   onChange: (leagueId: string) => void
 }) {
+  const results = useLeagueResults(options.map(o => o.id))
   return (
     <label className="block">
       <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.24em] text-white/45">
@@ -77,7 +79,7 @@ export function GradeLeaguePicker({
         {value && !options.some((o) => o.id === value) ? <option value={value}>Linked league</option> : null}
         {options.map((option) => (
           <option key={option.id} value={option.id}>
-            {option.label}
+            {option.label}{results.has(option.id) ? ' · ' + results.get(option.id)?.label : ''}
           </option>
         ))}
       </select>

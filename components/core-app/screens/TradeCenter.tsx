@@ -4,6 +4,7 @@ import { ComparisonArrival } from '../ComparisonArrival'
 import type { ComparisonIntent } from '@/lib/core-app/comparisonMove'
 import { resolveComparisonTrade } from '@/lib/core-app/comparisonMove'
 import { WhyFold } from '@/components/core-app/home/WhyFold'
+import { LeagueProgress, useLeagueResults } from '@/components/core-app/LeagueProgress'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
@@ -422,6 +423,7 @@ export function LeagueTradeEvaluator(props: {
    * from somewhere AllFantasy cannot see.
    */
   const OUTSIDE = 'outside'
+  const results = useLeagueResults(props.leagues.map(l => l.id))
   const [evalLeagueId, setEvalLeagueId] = useState<string>(props.leagues[0]?.id ?? OUTSIDE)
   const evalLeague = props.leagues.find((league) => league.id === evalLeagueId) ?? null
   return (
@@ -431,7 +433,7 @@ export function LeagueTradeEvaluator(props: {
         <select value={evalLeagueId} onChange={(event) => setEvalLeagueId(event.target.value)}>
           {props.leagues.map((league) => (
             <option key={league.id} value={league.id}>
-              {league.name}{league.meta ? ` · ${league.meta}` : ''}
+              {league.name}{results.has(league.id) ? ' · ' + results.get(league.id)?.label : ''}{league.meta ? ` · ${league.meta}` : ''}
             </option>
           ))}
           <option value={OUTSIDE}>{copy('Outside offer — no league')}</option>
@@ -529,7 +531,7 @@ export function TradeLeagueSwitchList({ leagues, activeLeagueId }: { leagues: St
               <span className="af-tc-mark af-platform" data-platform={l.platform.toLowerCase()} aria-hidden>
                 {copy(l.mark)}
               </span>
-              <span className="af-tlg-switch-name">{l.name}</span>
+              <span className="af-tlg-switch-name">{l.name}</span><LeagueProgress id={l.id} />
               {l.meta ? <span className="af-tlg-switch-meta">{copy(l.meta)}</span> : null}
               {active ? <span className="af-tlg-switch-here">{lg.current}</span> : null}
             </>
@@ -679,7 +681,7 @@ function AllLeaguesTradeHub(props: {
           {visibleLeagues.map((league) => (
             <Link key={league.id} href={`/core/trades?league=${encodeURIComponent(league.id)}`} className="af-tc-hub-league">
               <span className="af-tc-mark af-platform" data-platform={league.platform.toLowerCase()} aria-hidden>{league.mark}</span>
-              <span><strong>{league.name}</strong><small>{league.platform}{league.meta ? ` · ${league.meta}` : ''}</small>{league.syncAge === 'over-day' ? <small>{copy("Last sync over 24 hours ago")}</small> : null}{league.syncAge === 'unknown' ? <small>{copy("Sync time unavailable")}</small> : null}</span>
+              <span><strong>{league.name}</strong><LeagueProgress id={league.id} /><small>{league.platform}{league.meta ? ` · ${league.meta}` : ''}</small>{league.syncAge === 'over-day' ? <small>{copy("Last sync over 24 hours ago")}</small> : null}{league.syncAge === 'unknown' ? <small>{copy("Sync time unavailable")}</small> : null}</span>
               <b aria-hidden>{copy("→")}</b>
             </Link>
           ))}

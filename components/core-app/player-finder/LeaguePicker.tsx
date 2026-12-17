@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { useMemo, useState } from 'react'
 
 import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
@@ -105,7 +106,7 @@ export function LeaguePicker({
               <li key={l.id}>
                 <label className="af-pf-picker-row">
                   <input type="checkbox" checked={chosen.has(l.id)} onChange={() => toggle(l.id)} />
-                  <span className="af-pf-picker-name">{labels.get(l.id) ?? l.name}</span>
+                  <span className="af-pf-picker-name">{labels.get(l.id) ?? l.name}</span><LeagueProgress id={l.id} />
                   <span className="af-pf-picker-where">{platformLabel(l.platform)}</span>
                 </label>
               </li>

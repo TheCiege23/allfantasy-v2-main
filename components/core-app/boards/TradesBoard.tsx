@@ -1,3 +1,4 @@
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import type {
   BoardTrade,
   TradeAsset,
@@ -255,7 +256,7 @@ function WindowCard({ row, copy }: { row: TradeWindowRow; copy: TeamGradeCopy })
             size="sm"
           />
           <span className="af-bd-league">
-            <span className="af-bd-name">{row.leagueName}</span>
+            <span className="af-bd-name">{row.leagueName}</span><LeagueProgress id={row.leagueId} />
             <span className="af-bd-sub">
               <span className="af-bd-plat" data-platform={platformKey(row.platform)}>
                 {row.platform.toUpperCase()}
@@ -421,7 +422,7 @@ export function TradesBoard({ data, allHref, totalLeagues, embedded = false, lan
                       size="sm"
                     />
                     <span className="af-bd-league">
-                      <span className="af-bd-name">{p.leagueName}</span>
+                      <span className="af-bd-name">{p.leagueName}</span><LeagueProgress id={p.leagueId} />
                       <span className="af-bd-sub">
                         {p.youProposed ? 'You proposed this' : 'Proposed to you'}
                         {p.expiresAt

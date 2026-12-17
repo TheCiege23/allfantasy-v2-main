@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import {
   type LeagueTileModel,
@@ -117,7 +118,7 @@ function LeagueTile({ model, collidingNames, variant = 'card' }: LeagueTileProps
 
       <span className="af-lt-body">
         <span className="af-lt-name" title={model.name}>
-          {name.text}
+          {name.text}<LeagueProgress id={model.id} />
           {name.disambiguated ? (
             <i
               className="af-lt-disambig"

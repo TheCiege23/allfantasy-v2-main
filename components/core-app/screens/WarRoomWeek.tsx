@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 
 import '@/components/core-app/af-wr-week.css'
@@ -175,7 +176,7 @@ export function WarRoomWeek({
           <li key={league.id}>
             <Link className="af-wrw-row" href={`${boardHref}?league=${encodeURIComponent(league.id)}`}>
               <span className="af-wrw-league">
-                {league.name}
+                {league.name}<LeagueProgress id={league.id} />
                 {m.week !== week ? <span className="af-wrw-weektag af-num"> · {t.week} {m.week}</span> : null}
               </span>
               <span className="af-wrw-vs">

@@ -1,3 +1,4 @@
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import type { WeekAllData } from '@/lib/core-app/weekAll'
 
 /**
@@ -47,7 +48,7 @@ export function YourWeek({ data }: { data: WeekAllData | null }) {
               <span className={`af-d2-week-mark af-num${completed && margin !== 0 ? margin > 0 ? ' is-win' : ' is-loss' : ''}`}>
                 {result}
               </span>
-              <span className="af-d2-week-name">{row.leagueName}</span>
+              <span className="af-d2-week-name">{row.leagueName}</span><LeagueProgress id={row.leagueId} />
               <span className="af-d2-week-score af-num">
                 {row.pointsFor.toFixed(2)} — {row.pointsAgainst.toFixed(2)}
               </span>

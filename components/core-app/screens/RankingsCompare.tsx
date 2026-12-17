@@ -1,3 +1,4 @@
+import { LeagueResultText } from '@/components/core-app/LeagueProgress'
 import { COMPARE_PLATFORMS, parseComparePlatform } from '@/lib/core-app/rankings'
 import { platformLabel } from '@/lib/core-app/rankingsEngine'
 import { TopicTip } from '@/components/core-app/TopicTip'
@@ -504,7 +505,7 @@ function TeamsCompare({ data }: { data: TeamCompareData }) {
             <option value="">Choose a league</option>
             {data.leagues.map((l) => (
               <option key={l.id} value={l.id}>
-                {l.name} · {l.season}
+                {l.name} · {l.season}<LeagueResultText id={l.id} />
               </option>
             ))}
           </select>

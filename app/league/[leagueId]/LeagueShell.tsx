@@ -1,5 +1,6 @@
 'use client'
 
+import { ProgressPill, useLeagueProgress } from '@/components/core-app/LeagueProgress'
 import { confirmLeaveFineTune } from '@/lib/league-settings-home/fineTuneUnsaved'
 import { LeagueHomeActions } from '@/components/league-home/LeagueHomeActions'
 import { homeRookieOrder } from '@/lib/rookie-order/homeRookieOrder'
@@ -511,6 +512,7 @@ export function LeagueShell({
     [defaultOpenChat, openChatQuery],
   )
   // League details open on demand; chat remains available through Chimmy.
+  const leagueProgress = useLeagueProgress(league.id)
   const [desktopChatOpen, setDesktopChatOpen] = useState<boolean>(false)
   useEffect(() => {
     if (openChatQuery != null) setDesktopChatOpen(true)
@@ -1924,7 +1926,7 @@ export function LeagueShell({
             )
           }
           headingBadges={isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={league.id} variant="native" /> : null}
-          playoffIndicator={playoffBracket ? <PlayoffBracketLabel status={playoffBracket} /> : null}
+          playoffIndicator={leagueProgress && (!playoffBracket || leagueProgress.state !== 'active') ? <ProgressPill value={leagueProgress} /> : playoffBracket ? <PlayoffBracketLabel status={playoffBracket} /> : null}
           importActions={
             !isAfHostedPlatform(league.platform) ? (
               <ImportedLeagueQuickActions

@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress, ProgressPill, useLeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { PlayoffBracketLabel, PlayoffBrackets, PlayoffPositionLabel, PlayoffPositions } from '../PlayoffPositionLabel'
@@ -45,6 +46,9 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
   const name = exile ? coreUiCopy('Exile Island', language) : league.hub?.name ?? league.name
   const href = league.hub?.href ?? (isNativePlatform(league.platform) ? leagueEntryHref(league) : league.href)
   const id = encodeURIComponent(league.id)
+  const resolved = useLeagueProgress(league.hub || exile ? undefined : league.id)
+  const result = resolved?.state === 'active' && resolved.label.startsWith('Week ') ? undefined : resolved
+  const compact = result && ['bye', 'out', 'won', 'advanced'].includes(result.state)
   const bracket = useContext(PlayoffBrackets)[league.id]
   const position = directoryPosition(league, useContext(PlayoffPositions)[league.id])
   const signals = useContext(LeagueAttention).get(league.id)
@@ -53,13 +57,13 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
   const lineup = signals?.includes('lineup') || issue === 'startersOut' || issue === 'startersQuestionable' || issue === 'lineupUnchecked'
   const mu = league.matchup
   // A head-to-head score sits on the right, as on the home. Anything else about the week is a note.
-  const score =
+  const score = compact ? null :
     mu && mu.scored && !mu.unpaired
       ? { you: mu.yourScore, opponent: mu.opponentScore, opponentName: mu.opponent?.trim() || '—' }
       : mu
         ? null
         : league.score ?? null
-  const note = league.tier === 'predraft' || score ? null : mu ? matchupText(mu, g) : league.matchupNote ?? null
+  const note = compact || league.tier === 'predraft' || score ? null : mu ? matchupText(mu, g) : league.matchupNote ?? null
   const meta = [
     { key: 'sport', text: leagueSportLabel(leagueSportKey(league.sport), { short: true }), className: 'af-ml-sport' },
     { key: 'platform', text: league.hub ? g.hubMeta(league.hub.members.length) : platformLabel(league.platform) },
@@ -87,6 +91,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
           <b>
             {/* The name gives way, never the badge: a long name ends in "…" and the C stays on screen. */}
             <span className="af-hgl-name af-ml-card-name" title={league.name}>{name}</span>
+          <ProgressPill value={result} />
             {league.isCommissioner ? <CommissionerBadge /> : null}
           </b>
           <em>
@@ -101,7 +106,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
               </Fragment>
             ))}
           </em>
-          {!exile && bracket ? <PlayoffBracketLabel status={bracket} /> : position && !exile ? <PlayoffPositionLabel position={position} /> : null}
+          {result ? null : !exile && bracket ? <PlayoffBracketLabel status={bracket} /> : position && !exile ? <PlayoffPositionLabel position={position} /> : null}
           {reason || league.standing || league.health ? (
             <span className="af-hgl-reasons">
               {reason ? (
@@ -110,7 +115,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
                 </span>
               ) : null}
               {/* In or out, on every group: the first thing a manager scans for. */}
-              {league.standing ? (
+              {!result && league.standing ? (
                 <span className="af-hgl-reason" data-tone={league.standing.tone === 'warn' ? 'warn' : league.standing.tone === 'good' ? 'good' : 'muted'} data-testid="ml-league-standing">
                   {league.viewerPlayoffOdds != null && !league.survival?.guillotine && !league.survival?.eliminated
                     ? coreUiCopy('Playoff odds', language) + ' · ' + Math.round(league.viewerPlayoffOdds) + '%'
@@ -171,7 +176,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
         <div className="af-ml-hub-members af-mlr-hub">
           {league.hub.members.map((member) => (
             <Link key={member.id} href={member.href}>
-              <span>{member.name}</span>
+              <span>{member.name}</span><LeagueProgress id={member.id} />
               <small>{platformLabel(member.platform)} ↗</small>
             </Link>
           ))}

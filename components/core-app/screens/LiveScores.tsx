@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { TopicTip } from '@/components/core-app/TopicTip'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
 import Link from 'next/link'
@@ -1099,7 +1100,7 @@ export function LiveScores({ data: initial, selectedLeagueId = null, matchupStri
           >
             <p>{lsc('Actual points from games on this slate. Remaining is a player count, not a projection. Different league scoring totals are not comparable.', language)}</p>
             {workspace.leagues.map(league => <div key={league.id} className="af-live-league-contribution">
-              <Link href={`/core/matchup?league=${encodeURIComponent(league.id)}`}>{league.name}</Link>
+              <Link href={`/core/matchup?league=${encodeURIComponent(league.id)}`}>{league.name}</Link><LeagueProgress id={league.id} />
               <dl><div><dt>{lsc('Live', language)}</dt><dd>{league.live.toFixed(1)}</dd></div><div><dt>{lsc('Completed', language)}</dt><dd>{league.completed.toFixed(1)}</dd></div><div><dt>{lsc('Remaining', language)}</dt><dd>{league.remaining}</dd></div></dl>
               {league.missing > 0 && <small>{missingScores(league.missing, language)}</small>}
             </div>)}
@@ -2238,7 +2239,7 @@ function StarterRow({
         <ul id={panelId} className="af-live-mine-leagues">
           {group.leagues.map((l) => (
             <li key={l.leagueId} data-selected={l.leagueId === selectedLeagueId}>
-              <span className="af-live-mine-league">{l.leagueName}</span>
+              <span className="af-live-mine-league">{l.leagueName}</span><LeagueProgress id={l.leagueId} />
               <span className="af-live-mine-league-pts af-num">
                 {upcoming ? projectionCopy(formatLeagueProjection(l), language) : l.points == null ? '—' : `${l.points.toFixed(1)} pts`}
               </span>

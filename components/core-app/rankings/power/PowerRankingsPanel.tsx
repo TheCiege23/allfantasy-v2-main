@@ -8,6 +8,7 @@
  * hub's `.af-rk-powerpanel` wrapper rather than edited in four places.
  */
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
@@ -798,7 +799,7 @@ function LeagueGate({
                       </span>
                     </div>
                   </div>
-                  <div className="mt-4 text-lg font-bold text-white">{league.name}</div>
+                  <div className="mt-4 text-lg font-bold text-white">{league.name}</div><LeagueProgress id={league.id} />
                   <div className="mt-2 text-sm text-white/45">
                     {tInterpolate("powerRankingsPage.leagueTeamsLine", {
                       n: league.teamCount,
@@ -1774,7 +1775,7 @@ export default function PowerRankingsPanel({
             </div>
 
             <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2">
-              <div className="text-xs font-bold text-white">{selectedLeague.name}</div>
+              <div className="text-xs font-bold text-white">{selectedLeague.name}</div><LeagueProgress id={selectedLeague.id} />
               <div className="text-[11px] text-white/40">
                 {t(`powerRankingsPage.sport.${selectedLeague.sport}`)} ·{" "}
                 {t(`powerRankingsPage.format.${selectedLeague.format}`)} · {scoringFormatText(selectedLeague.scoring, language)}

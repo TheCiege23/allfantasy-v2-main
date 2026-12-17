@@ -224,6 +224,7 @@ export function LeagueRailRow({
       </span>
       {expanded ? (
         <RailRowBody
+          leagueId={view.id}
           name={view.name}
           platform={view.platform}
           m={view.m}

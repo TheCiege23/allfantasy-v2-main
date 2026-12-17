@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeagueResults } from '@/components/core-app/LeagueProgress'
 import '@/components/core-app/home/af-core-overview.css'
 
 import { searchText } from '@/lib/core-app/leagueSearchText'
@@ -141,6 +142,8 @@ export function MyLeaguesV4({
   const playoffCopy = useMessages(railRowMessages)
   const positions = useContext(PlayoffPositions)
   const brackets = useContext(PlayoffBrackets)
+  const [resultFilter, setResultFilter] = useState('all')
+  const results = useLeagueResults(leagues.map(l => l.id))
   const [playoffs, setPlayoffs] = useState<PlayoffFilter>('all')
   const attention = useContext(LeagueAttention)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -170,9 +173,9 @@ export function MyLeaguesV4({
 
   const q = searchText(query)
   const terms = useMemo(() => q.split(/\s+/), [q])
-  const narrowed = Boolean(playoffs !== 'all' || q || running || sport !== undefined || platform !== 'all' || chip)
+  const narrowed = Boolean(resultFilter !== 'all' || playoffs !== 'all' || q || running || sport !== undefined || platform !== 'all' || chip)
   function resetFilters() {
-    setPlayoffs('all')
+    setPlayoffs('all'); setResultFilter('all')
     setQuery('')
     setPlatform('all')
     setSport(undefined)
@@ -184,10 +187,14 @@ export function MyLeaguesV4({
   const hiddenKey = hiddenIds.join('.')
   const hiddenSet = useMemo(() => new Set(hiddenKey ? hiddenKey.split('.') : []), [hiddenKey])
   // Out of the tiers unless the reader is searching — then a hidden league is found where it lives.
-  const hiddenLeagues = useMemo(() => (q || playoffs !== 'all' ? [] : leagues.filter((l) => hiddenSet.has(l.id))), [leagues, hiddenSet, q, playoffs])
+  const hiddenLeagues = useMemo(() => (q || resultFilter !== 'all' || playoffs !== 'all' ? [] : leagues.filter((l) => hiddenSet.has(l.id))), [leagues, hiddenSet, q, playoffs, resultFilter])
 
   const candidates = useMemo(() => {
     return leagues.filter((l) => {
+      if (resultFilter !== 'all') {
+        const state = results.get(l.id)?.state
+        if (resultFilter === 'playing' ? !(state === 'active' || state === 'playing' || (!state && l.tier === 'playing')) : state !== resultFilter) return false
+      }
       if (!q && hiddenSet.has(l.id)) return false
       if (platform !== 'all' && String(l.platform).toLowerCase() !== platform) return false
       if (sport !== undefined && leagueSportKey(l.sport) !== sport) return false
@@ -197,7 +204,7 @@ export function MyLeaguesV4({
         ...(l.hub?.members.map(m => m.name) ?? [])].filter(Boolean).join(' '))
       return terms.every(term => text.includes(term))
     })
-  }, [leagues, platform, sport, q, terms, running, hiddenSet])
+  }, [leagues, platform, sport, q, terms, running, hiddenSet, results, resultFilter])
   const needs = useMemo(() => new Set(candidates.filter(l =>
     l.tier === 'needs' || attention.get(l.id)?.some(kind => kind === 'offer' || kind === 'lineup')
   ).map(l => l.id)), [candidates, attention])
@@ -234,13 +241,13 @@ export function MyLeaguesV4({
   /* History is only searched when the "+ history" toggle is on — the handoff's
      "543 past seasons searchable via + history". */
   const filteredHistory = useMemo(() => {
-    if (playoffs !== 'all' || !showHistory || running || chip || sport !== undefined) return []
+    if (resultFilter !== 'all' || playoffs !== 'all' || !showHistory || running || chip || sport !== undefined) return []
     return history.filter((h) => {
       if (platform !== 'all' && h.platform !== platform) return false
       if (q && !terms.every(term => searchText(h.name + ' ' + platformLabel(h.platform)).includes(term))) return false
       return true
     })
-  }, [history, showHistory, platform, q, terms, chip, running, sport, playoffs])
+  }, [history, showHistory, platform, q, terms, chip, running, sport, playoffs, resultFilter])
 
   const tiers: MyLeaguesTier[] = ['needs', 'playing', 'predraft', 'quiet']
   /*
@@ -266,7 +273,7 @@ export function MyLeaguesV4({
   }, [sortedFiltered, islandsOf])
 
   // Respect explicit search, filters and sort. Commissioner and sport scopes can still use Focus.
-  const canFocus = large && !q && !chip && playoffs === 'all' && !showHistory && effectiveSort === 'default'
+  const canFocus = resultFilter === 'all' && large && !q && !chip && playoffs === 'all' && !showHistory && effectiveSort === 'default'
   const focused = canFocus && fullKey !== viewKey
   const nothingMatches = filtered.length === 0 && filteredHistory.length === 0
 
@@ -420,7 +427,7 @@ export function MyLeaguesV4({
 
         {showScope && (
           <div className="af-ml-scope" role="group" aria-label={copy('My leagues')}>
-            <button type="button" aria-pressed={!running && !chip && playoffs === 'all'} onClick={() => { setRunning(false); setChip(null); setPlayoffs('all') }}>
+            <button type="button" aria-pressed={!running && !chip && playoffs === 'all'} onClick={() => { setRunning(false); setChip(null); setPlayoffs('all'); setResultFilter('all') }}>
               {copy('All leagues')}
             </button>
             {showNeeds && <button type="button" aria-pressed={chip === 'needs'} onClick={() => setChip(c => c === 'needs' ? null : 'needs')}>
@@ -468,6 +475,17 @@ export function MyLeaguesV4({
           </summary>
           <div className="af-mlg-filters-body">
             <div className="af-ml-controls">
+              <label className="af-ml-select">
+                <span className="af-ml-select-label">{copy('Result')}</span>
+                <select aria-label={copy('Filter by result')} value={resultFilter} onChange={e => setResultFilter(e.target.value)}>
+                  <option value="all">{copy('All results')}</option>
+                  <option value="playing">{copy('Playing')}</option>
+                  <option value="bye">{copy('Bye Week')}</option>
+                  <option value="out">{copy('Out')}</option>
+                  <option value="advanced">{copy('Advanced')}</option>
+                  <option value="won">{copy('Winners')}</option>
+                </select>
+              </label>
             <label className="af-ml-select">
               <span className="af-ml-select-label">{copy('Platform')}</span>
               <select

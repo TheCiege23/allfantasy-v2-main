@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { matchupCloseness } from '@/lib/core-app/weeklyBlueprint'
 import { FormatWeekCards } from '@/components/core-app/FormatWeekCards'
@@ -141,7 +142,7 @@ function MatchRow({ row, ahead, lineups, plain = false }: { row: Row; ahead: boo
         {/* Already a loadable URL (the loader ran it through `leagueArtUrl`); null draws the monogram. */}
         <LeagueCrest imageUrl={m.leagueImageUrl} name={m.leagueName} platform={m.platform} size="sm" />
         <span className="af-bd-league">
-          <span className="af-bd-name">{m.leagueName}</span>
+          <span className="af-bd-name">{m.leagueName}</span><LeagueProgress id={m.leagueId} />
           {/* Under the week guide the season and week are in the page headline already; said once there. */}
           {plain ? null : <span className="af-bd-sub">{m.season} · {msg.period} {m.week}</span>}
           <span className="af-bd-sub">
@@ -417,7 +418,7 @@ export function WeekBoard({
                     size="sm"
                   />
                   <span className="af-bd-league">
-                    <span className="af-bd-name">{m.leagueName}</span>
+                    <span className="af-bd-name">{m.leagueName}</span><LeagueProgress id={m.leagueId} />
                     {embedded ? null : <span className="af-bd-sub">{m.season} · {msg.period} {m.week}</span>}
                     <span className="af-bd-sub">
                       {/* Same rule as MatchRow: a real name, else the roster's own "Team N". */}
@@ -519,7 +520,7 @@ export function WeekBoard({
                     size="sm"
                   />
                   <span className="af-bd-league">
-                    <span className="af-bd-name">{e.leagueName}</span>
+                    <span className="af-bd-name">{e.leagueName}</span><LeagueProgress id={e.leagueId} />
                     <span className="af-bd-sub">{e.season} · {msg.period} {e.week}</span>
                     <span className="af-bd-sub">
                       {e.fieldSize === 0

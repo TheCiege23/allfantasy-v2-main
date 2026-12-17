@@ -9,6 +9,7 @@
  * has its own real, established route, so a real navigation is the lower-risk choice (this component
  * touches zero existing single-league code).
  */
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import { DecisionOsPanel } from './DecisionOsCardPrimitives'
@@ -33,7 +34,7 @@ export default function ManagerLeagueSwitcher({ leagues }: ManagerLeagueSwitcher
               data-testid={`manager-league-switcher-item-${league.id}`}
               className="focus-ring flex items-center justify-between gap-2 rounded-lg border border-subtle bg-surface px-3 py-2 text-left text-sm font-semibold text-primary transition hover:border-brand-primary/40 hover:bg-surface-muted"
             >
-              <span className="truncate">{league.name}</span>
+              <span className="truncate">{league.name}</span><LeagueProgress id={league.id} />
               <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
             </Link>
           ))}
