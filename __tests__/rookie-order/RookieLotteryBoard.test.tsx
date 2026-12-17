@@ -2,6 +2,7 @@ import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configure, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { RookieLotteryBoard } from '@/components/draft/RookieLotteryBoard'
+import { setAppIntlLanguage } from '@/lib/i18n/appLocale'
 import { drawRookieBalls, rookieBallOdds } from '@/lib/rookie-order/rookieBallLottery'
 import { rookieLotteryBroadcast } from '@/lib/rookie-order/rookieLotteryBroadcast'
 
@@ -53,6 +54,18 @@ describe('rookie lottery room', () => {
     expect(card.textContent).toContain('0-14 record, ranked 1 of 4')
     expect(card.textContent).toContain('cannot pick later than 1.03')
     expect(card.textContent).toContain('You own this pick from Colorado.')
+  })
+
+  it('writes chances the way the rest of the page writes numbers in Spanish', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ...preview, isCommissioner: false })))
+    setAppIntlLanguage('es')
+    try {
+      const page = render(<RookieLotteryBoard leagueId="league" />)
+      expect((await page.findAllByText('37,5%')).length).toBeGreaterThan(0)
+      expect(page.container.textContent).not.toContain('37.5%')
+    } finally {
+      setAppIntlLanguage('en')
+    }
   })
 
   it('shows what each finish earns before the season, when no team has balls yet', async () => {

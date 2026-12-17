@@ -45,7 +45,7 @@ const TEAM_COLORS = [
 const teamColor = (index: number) => TEAM_COLORS[index] ?? `hsl(${Math.round(index * 137.5) % 360} 62% 44%)`
 
 const pickLabel = (slot: number) => `1.${String(slot).padStart(2, '0')}`
-const percent = (value: number) => `${Number(value.toFixed(1))}%`
+const percent = (value: number) => `${value.toLocaleString(getAppIntlLocale(), { maximumFractionDigits: 1 })}%`
 
 function localInput(iso: string | null): string {
   if (!iso) return ''
