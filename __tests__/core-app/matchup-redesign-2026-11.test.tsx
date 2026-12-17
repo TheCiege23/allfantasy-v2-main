@@ -82,9 +82,9 @@ describe('the scoreboard', () => {
     expect([...board.querySelectorAll('.af-mu-score')].map((n) => n.textContent)).toEqual(['38.8', '49.0'])
     const lines = [...board.querySelectorAll('.af-mu-score-line')].map((n) => n.textContent)
     expect(lines).toEqual(['proj 101.9' + '4 left to play' + '1 live', 'proj 108.9' + '3 left to play' + '1 live'])
-    // The percentage is the headline's; the scoreboard draws it as the bar (2026-11-14).
-    expect(board.querySelector('.af-mu-wp')?.getAttribute('aria-label')).toBe('Win probability 42%')
-    expect(within(board).queryByText('42%')).toBeNull()
+    // Both shares sit under the bar again (owner, 2026-12-16): without a number it did not say what it was for.
+    expect(within(board).getByText('42%')).toBeTruthy()
+    expect(within(board).getByText('58%')).toBeTruthy()
   })
 
   it('never puts a projection under a FINAL score, and no live line before kickoff', () => {

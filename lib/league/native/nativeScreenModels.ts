@@ -81,7 +81,7 @@ export function positionTone(position: string | null | undefined): PositionTone 
 export function slotPillLabel(label: string | null | undefined): string {
   const p = String(label ?? '').trim().toUpperCase()
   if (!p) return '—'
-  if (p === 'SUPER_FLEX' || p === 'SUPERFLEX') return 'SF'
+  if (p === 'SUPER_FLEX' || p === 'SUPERFLEX' || p === 'SFLEX') return 'SF'
   if (p === 'FLEX' || p === 'W/R/T' || p === 'WRT') return 'FLX'
   if (p === 'DST' || p === 'D/ST') return 'DEF'
   if (p === 'BENCH') return 'BN'

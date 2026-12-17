@@ -86,10 +86,12 @@ describe('Matchup — score bug', () => {
     expect(within(bug).queryByRole('meter')).toBeNull()
   })
 
-  it('another format: the original score card, no redraft markup at all', async () => {
+  it('another format: its own score card, no redraft markup at all', async () => {
     stubFetch({ '/matchup-center': matchup(0.62), '/scoring/matchups': { matchups: [] } })
     const { container } = render(<NativeMatchupScreen league={dynasty('NBA')} onSelectTab={() => {}} />)
-    await screen.findByText('AF win prob', { exact: false })
+    // Dynasty draws the Matchup preview's win bar: both shares, each under its own end (2026-12-16).
+    await screen.findByText('62%')
+    expect(screen.getByText('38%')).toBeTruthy()
     expect(screen.queryByTestId('redraft-score-bug')).toBeNull()
     expect(container.querySelector('[data-rd-screen]')).toBeNull()
     expect(container.querySelector('[data-rd-pos]')).toBeNull()

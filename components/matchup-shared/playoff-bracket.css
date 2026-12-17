@@ -1,0 +1,64 @@
+/* The playoff brackets (PlayoffBracket.tsx). Same /core tokens as matchup-pieces.css; no text under 12px. */
+.pb { min-width: 0; container: pb / inline-size; }
+.pb-title { margin: 0 0 12px; color: var(--text); font-size: 20px; font-weight: 800; line-height: 1.2; letter-spacing: 0; text-transform: none; }
+.pb-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.pb-card h3 { margin: 0; color: var(--text); font-size: 17px; font-weight: 800; line-height: 1.25; letter-spacing: 0; text-transform: none; }
+.pb-card[data-kind='championship'] { border-top: 3px solid var(--accent); }
+
+.pb-winner { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
+.pb-winner .pb-mark { width: 40px; height: 40px; }
+.pb-winner span { display: grid; gap: 2px; min-width: 0; }
+.pb-winner small { color: var(--accent); font-size: 12px; font-weight: 700; }
+.pb-winner b { color: var(--text); font-size: 18px; overflow-wrap: anywhere; }
+
+.pb-rounds { display: grid; gap: 18px; }
+.pb-round { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pb-round-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
+.pb-round-head b { color: var(--text2); font-size: 14px; font-weight: 800; }
+.pb-games { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pb-cell { min-width: 0; }
+
+.pb-game { position: relative; min-width: 0; border: 1px solid var(--line2); border-radius: 12px; background: var(--surface2); }
+.pb-game[data-yours] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pb-game-label { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 7px 10px 0; color: var(--muted); font-size: 12px; line-height: 1.3; }
+.pb-game-label b { color: var(--accent); font-weight: 800; }
+.pb-live { margin-left: auto; padding: 1px 7px; border-radius: 6px; background: var(--bad-soft); color: var(--bad); font-weight: 800; }
+.pb-slot { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 10px; color: var(--text); font-size: 14px; }
+.pb-slot + .pb-slot { border-top: 1px solid var(--line); }
+.pb-slot[data-open] { color: var(--muted); font-size: 13px; }
+.pb-slot[data-you] .pb-name { color: var(--accent); }
+.pb-slot[data-won] .pb-name, .pb-slot[data-won] .pb-score { font-weight: 800; }
+.pb-slot[data-lost] { color: var(--muted); }
+.pb-slot[data-lost] .pb-mark { opacity: .55; }
+.pb-seed { flex: none; width: 18px; color: var(--muted); font-size: 12px; text-align: right; }
+.pb-mark { flex: none; display: block; width: 26px; height: 26px; border-radius: 7px; background: var(--chip); object-fit: cover; }
+.pb-mark-none { display: grid; place-items: center; color: var(--text2); font-size: 12px; font-weight: 800; }
+.pb-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.pb-score { flex: none; font-size: 15px; }
+.pb-rec { flex: none; color: var(--muted); font-size: 12px; }
+.pb-byes { margin: -4px 0 14px; color: var(--text2); font-size: 13px; line-height: 1.45; }
+.pb-byes span { color: var(--muted); }
+.pb-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; padding-bottom: 4px; }
+
+/*
+ * Room for columns: the rounds sit side by side. Every game sits in a cell of equal height, so a game's
+ * centre is the line between the two it waits for, and each join runs from a cell's middle to its edge.
+ */
+@container mp-card (min-width: 620px) {
+  .pb-rounds { grid-template-columns: repeat(var(--pb-cols, 3), minmax(0, 1fr)); gap: 34px; }
+  .pb-games { display: flex; flex: 1 1 auto; flex-direction: column; gap: 0; }
+  .pb-cell { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 0; align-items: center; padding: 7px 0; }
+  .pb-cell[data-join]::after { content: ''; position: absolute; left: 100%; width: 18px; pointer-events: none; border: 0 solid var(--line2); }
+  .pb-cell[data-join='flat']::after { top: calc(50% - 1px); width: 34px; border-top-width: 2px; }
+  .pb-cell[data-join='down']::after { top: calc(50% - 1px); bottom: 0; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 10px; }
+  .pb-cell[data-join='up']::after { top: 0; bottom: calc(50% - 1px); border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: 10px; }
+  /* The last few pixels into the next game, from where the two joins meet. */
+  .pb-cell[data-join='up']::before { content: ''; position: absolute; top: -1px; left: calc(100% + 17px); width: 17px; border-top: 2px solid var(--line2); }
+  .pb-cell[data-join][data-yours]::after { z-index: 1; border-color: var(--accent); }
+}
+@container mp-card (min-width: 620px) and (max-width: 799px) {
+  .pb-rec { display: none; }
+}
+@container pb (min-width: 1500px) {
+  .pb-cards[data-count='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

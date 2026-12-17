@@ -41,6 +41,8 @@ import { guillotineSummaryResponse,
   type HarnessSport,
   type HarnessStage,
 } from './fixtures'
+import { matchupCenterFromMatchupData } from '@/lib/matchup-center/importedMatchupCenter'
+import { sampleMatchup } from '@/app/e2e/dynasty-review/samples'
 import { harnessGameLog, harnessWindowRanks } from '@/app/e2e/_shared/gameLogFixture'
 
 export type HarnessTab = 'roster' | 'matchups' | 'waivers' | 'trades' | 'standings' | 'players'
@@ -114,6 +116,11 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage, leagueTyp
     if (path.endsWith('/trades/rosters')) return json(tradeRostersResponse(s, media))
     if (path === '/api/league/roster') return json(rosterResponse(s, st, media))
     if (path.endsWith('/guillotine/summary')) return json(guillotineSummaryResponse())
+    // ?review=1: the same sample week /e2e/dynasty-review draws, through the real imported-league mapper.
+    if (path.endsWith('/matchup-center') && media && window.location.search.includes('review=1')) {
+      const payload = matchupCenterFromMatchupData(sampleMatchup(), { leagueId: 'e2e', sport: 'NFL', season: 2026, conceptOverlay: null })
+      return json({ payload: { ...payload, refreshIntervalMs: 0, insights: { matchupEdge: '', startSit: '', weather: '' } } })
+    }
     if (path.endsWith('/matchup-center')) return json(matchupResponse(s, media))
     if (path.endsWith('/future-picks')) return json(futurePicksResponse())
     if (path.endsWith('/scoring/matchups')) return json(scoreboardResponse(s))

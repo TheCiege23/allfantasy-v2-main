@@ -1,4 +1,4 @@
-import { loadSideProjections, type LivePoints, type SideProjections } from './matchupProjections'
+import { loadSideProjections, rosterList, type InactiveIds, type LivePoints, type SideProjections } from './matchupProjections'
 import { myRosterCandidates } from './myRoster'
 import { currentSleeperRoster } from './currentSleeperRoster'
 import { resolveRostersForTeams } from '@/lib/leagues/rosterTeamIdentity'
@@ -119,17 +119,40 @@ export async function loadMatchupSides(args: {
    * for a game that already finished is not a projection, it is noise printed over
    * a result.
    */
-  return yourRosterKey && oppRosterKey
+  const priced = yourRosterKey && oppRosterKey
     ? await loadSideProjections({
         leagueId: args.leagueId,
         season: args.season,
         week: args.week,
         yourPlatformUserId: yourRosterKey,
         opponentPlatformUserId: oppRosterKey,
-        ...(liveLineups ? { liveLineups } : {}),
+        ...(liveLineups ? { liveLineups: { you: liveLineups.you, opponent: liveLineups.opponent } } : {}),
         afIntelligence: await viewerHasAfIntelligence(args.userId),
       }).catch(() => null)
     : null
+  if (!priced) return null
+  /*
+   * Injured reserve and taxi, from the platform's own answer where it gave one this render, else the
+   * stored roster. Display only: neither list is priced. Anyone starting is never also listed as reserve.
+   */
+  const inactiveOf = (
+    live: InactiveIds | null | undefined,
+    stored: { playerData: unknown } | null | undefined,
+    lineup: ReadonlyArray<{ playerId: string }>,
+  ): InactiveIds => {
+    const starting = new Set(lineup.map((s) => s.playerId))
+    const held = (ids: readonly string[]) => [...new Set(ids)].filter((id) => id && id !== '0' && !starting.has(id))
+    const ir = held(live?.ir ?? rosterList(stored?.playerData, 'reserve'))
+    return { ir, taxi: held(live?.taxi ?? rosterList(stored?.playerData, 'taxi')).filter((id) => !ir.includes(id)) }
+  }
+  const storedRow = (key: string | null) => rosterRows.find((r) => r.platformUserId === key)
+  return {
+    ...priced,
+    inactive: {
+      you: inactiveOf(liveLineups?.inactive.you, yourRow ?? storedRow(yourRosterKey), priced.you.lineup),
+      opponent: inactiveOf(liveLineups?.inactive.opponent, oppRow ?? storedRow(oppRosterKey), priced.opponent.lineup),
+    },
+  }
 }
 
 /**
@@ -148,14 +171,23 @@ async function readLiveLineups(args: {
   you: { platformUserId: string | null; externalId: string | null }
   opponent: { rosterId: string } | null
   source?: { platform: string | null; platformLeagueId: string | null } | null
-}): Promise<{ you: string[] | null; opponent: string[] | null } | null> {
+}): Promise<{
+  you: string[] | null
+  opponent: string[] | null
+  inactive: { you: InactiveIds | null; opponent: InactiveIds | null }
+} | null> {
   const { source } = args
   if (!source?.platformLeagueId || String(source.platform ?? '').toLowerCase() !== 'sleeper') return null
   const live = await currentSleeperRoster(source.platformLeagueId, args.you).catch(() => null)
   if (!live?.weekStarters || live.verification.week !== args.week) return null
   const lineupOf = (rosterId: string | null) =>
     rosterId && Object.hasOwn(live.weekStarters!, rosterId) ? live.weekStarters![rosterId] : null
-  return { you: lineupOf(args.you.externalId), opponent: lineupOf(args.opponent?.rosterId ?? null) }
+  const inactiveOf = (rosterId: string | null | undefined) => (rosterId ? live.inactiveByRoster?.[rosterId] ?? null : null)
+  return {
+    you: lineupOf(args.you.externalId),
+    opponent: lineupOf(args.opponent?.rosterId ?? null),
+    inactive: { you: inactiveOf(args.you.externalId), opponent: inactiveOf(args.opponent?.rosterId) },
+  }
 }
 
 /**

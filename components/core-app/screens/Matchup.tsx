@@ -28,6 +28,8 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import { InfoTip } from '@/components/core-app/InfoTip'
 import { MatchupMarketPanel } from '@/components/core-app/MatchupMarketPanel'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
+import { OpponentLine, RankKey, ReserveList, SeriesCard, StatusPill, WinBar } from '@/components/matchup-shared/MatchupPieces'
+import '@/components/core-app/matchup/af-matchup-wide.css'
 import { defineMessages } from '@/lib/i18n/messages'
 import { matchupHeadline, pct } from '@/lib/core-app/matchupGuide'
 import { matchupGuideMessages } from '@/lib/core-app/messages/matchupGuide'
@@ -49,8 +51,8 @@ import { lineupHoles, slotFamily, swingGame, toWin, type WeekState } from '@/lib
 
 /* The one "More detail" fold's note line (2026-11-20). */
 const matchupMoreDetailMessages = defineMessages({
-  en: { note: 'Your history with them · betting lines' },
-  es: { note: 'Tu historial contra ellos · líneas de apuestas' },
+  en: { note: 'Betting lines' },
+  es: { note: 'Líneas de apuestas' },
 })
 
 /**
@@ -412,7 +414,6 @@ function PlayerHalf({
   const copy = (english: string) => coreUiCopy(english, language)
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null)
-  const [failedOpponentLogo, setFailedOpponentLogo] = useState<string | null>(null)
   if (!cell) {
     return <div className="af-mu-half" data-align={align} data-state="none" />
   }
@@ -433,7 +434,6 @@ function PlayerHalf({
   }
 
   const crest = cell.team ? teamLogoUrl(cell.sport ?? 'NFL', cell.team) : null
-  const opponentCrest = cell.opponentClub ? teamLogoUrl(cell.sport ?? 'NFL', cell.opponentClub) : null
   const af = differentProjection(cell.afEngine, cell.projected)
   const imageUrl = cell.imageUrl && cell.imageUrl !== failedImageUrl ? cell.imageUrl : null
   /*
@@ -496,7 +496,8 @@ function PlayerHalf({
           ) : (
             <span className="af-mu-half-unresolved">{copy('Unresolved player')}</span>
           )}
-          {cell.injury ? (
+          {/* The short tag stands in only where the full reason below was not read. */}
+          {cell.injury && !cell.status ? (
             <span className="af-mu-inj" title={cell.injury}>
               {injuryTag(cell.injury)}
             </span>
@@ -507,6 +508,8 @@ function PlayerHalf({
             ? [cell.position, cell.team].filter(Boolean).join(' · ') || copy('no position on file')
             : `id ${cell.playerId}`}
         </div>
+        {/* Why he may not play: injured reserve, out, questionable, and what is hurt. */}
+        {cell.status ? <StatusPill status={cell.status} /> : null}
         {/*
           Once his game is FINAL: his club's result, then his box score (lib/core-app/matchupGameLine.ts).
           Final only — a live score in the schedule table can trail the game, so a starter still playing
@@ -551,17 +554,15 @@ function PlayerHalf({
           <div className="af-mu-half-game">
             {/* The kickoff is the "upcoming" state chip (af-matchup.css styles the <time>), so it only
               paints once the browser has named it — no empty pill before hydration. */}
-          {cell.kickoff ? <Kickoff iso={cell.kickoff} /> : null}
-            {cell.opponentClub ? (
-              <span className="af-mu-game-opponent">
-                {opponentCrest && opponentCrest !== failedOpponentLogo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={opponentCrest} alt="" width={16} height={16} onError={() => setFailedOpponentLogo(opponentCrest)} />
-                ) : null}
-                {cell.kickoff ? ' ' : ''}
-                {cell.home ? 'vs' : '@'} {cell.opponentClub}
-              </span>
-            ) : null}
+            <OpponentLine
+              sport={cell.sport}
+              club={cell.opponentClub}
+              home={cell.home}
+              position={cell.position}
+              rank={cell.opponentRank}
+              weather={cell.weather}
+              lead={cell.kickoff ? <Kickoff iso={cell.kickoff} /> : null}
+            />
           </div>
         ) : null}
       </div>
@@ -600,7 +601,7 @@ function PlayerHalf({
             F
           </span>
         ) : null}
-        {cell.unavailable ? (
+        {cell.unavailable === 'bye' || (cell.unavailable && !cell.status) ? (
           <span
             className="af-mu-flag"
             title={
@@ -758,6 +759,8 @@ function LineupBoard({ data }: { data: MatchupData }) {
         </p>
       ) : null}
 
+      {slots.some((s) => [s.you, s.opponent].some((c) => c?.opponentRank && c.gameState !== 'final' && !c.unavailable)) ? <RankKey /> : null}
+
       <div className="af-mu-board" data-look="h2h" role="table" aria-label={copy('Head to head, slot by slot')}>
         <div className="af-mu-board-head" role="row">
           <span className="af-label af-mu-board-side" role="columnheader">
@@ -774,7 +777,7 @@ function LineupBoard({ data }: { data: MatchupData }) {
         {slots.map((slot, i) => {
           const edge = slotEdges(slot, live)
           return (
-            <div className="af-mu-board-row" role="row" key={`${slot.slotLabel}-${i}`} data-edge={edge?.you}>
+            <div className="af-mu-board-row mp-rise" role="row" key={`${slot.slotLabel}-${i}`} data-edge={edge?.you}>
               <PlayerHalf cell={slot.you} align="left" live={live} edge={edge?.you ?? null} />
               <span className="af-mu-slot" role="cell" data-pos={slotFamily(data.league.sport, slot.slotLabel) ?? undefined}>
                 {slot.slotLabel}
@@ -969,8 +972,6 @@ export function Matchup({ data }: MatchupProps) {
    */
   const g = useMessages(matchupGuideMessages)
   const md = useMessages(matchupMoreDetailMessages)
-  /* The head-to-head branch below (not empty, not an elimination league): the history's own condition. */
-  const inHeadToHead = !data.league.elimination && (data.teams.available || data.lineups.available)
   const pWin = data.winProbability.available ? data.winProbability.data.pWin : null
   const head = matchupHeadline({ weekState, scored, projected, pWin })
   const winPct = pct(pWin)
@@ -1211,24 +1212,10 @@ export function Matchup({ data }: MatchupProps) {
               {data.winProbability.available ? (
                 <>
                   {/*
-                    The percentage is the headline's ("· 9% to win"); here it is the bar, which is what a
-                    glance mid-game reads (2026-11-14). The bar still says the number to a screen reader.
+                    Both shares, each under its own end of the bar. From 2026-11-14 to 2026-12-16 the bar carried no
+                    number, because the headline has it; the owner could not tell what the bar was for.
                   */}
-                  {/*
-                    The same number as a bar — your share on the left, theirs on the right, matching
-                    the two team cards either side of it. A percentage is read; a bar is SEEN, which
-                    is what a glance at a phone mid-game needs.
-                  */}
-                  <div
-                    className="af-mu-wp"
-                    role="img"
-                    aria-label={`${copy('Win probability')} ${Math.round(data.winProbability.data.pWin * 100)}%`}
-                  >
-                    <span
-                      className="af-mu-wp-you"
-                      style={{ width: `${Math.min(100, Math.max(0, data.winProbability.data.pWin * 100))}%` }}
-                    />
-                  </div>
+                  <WinBar pYou={data.winProbability.data.pWin} themName={data.teams.data.opponent.teamName} state={weekState} />
                   {/*
                     ⚠ THE CONFIDENCE AND THE MODEL'S OWN SENTENCE STAY ATTACHED TO
                     THE NUMBER. A bare percentage reads as a measurement; this one
@@ -1367,6 +1354,12 @@ export function Matchup({ data }: MatchupProps) {
       {/* ── What the week turns on: three cards, each only when the data answers it ── */}
       <InsightCards data={data} weekState={weekState} scored={scored} />
 
+      {/*
+        Two columns once the matchup is wide (af-matchup-wide.css): the lineups and reserve on the left, the
+        history beside them. On a phone they stack in this order.
+      */}
+      <div className="af-mu-cols">
+      <div className="af-mu-main">
       {/* ── Per-player scoring ──────────────────────────────────────── */}
       <section className="af-frame af-mu-section">
         <header className="af-mu-section-head">
@@ -1376,44 +1369,39 @@ export function Matchup({ data }: MatchupProps) {
         </header>
         <LineupBoard data={data} />
       </section>
-
+      <div className="mp-rise">
+        <ReserveList
+          reserve={data.reserve}
+          youName={data.teams.available ? data.teams.data.you.teamName : copy('You')}
+          themName={data.teams.available ? data.teams.data.opponent.teamName : copy('Opponent')}
+          sport={data.league.sport}
+          renderName={(p, label) =>
+            p.name ? (
+              <PlayerName sport={data.league.sport ?? 'NFL'} sleeperId={p.sleeperId} name={p.name} position={p.position} team={p.team} imageUrl={p.imageUrl} />
+            ) : (
+              label
+            )
+          }
+        />
+      </div>
+      </div>
+      {data.series && data.teams.available ? (
+        <div className="af-mu-side mp-rise">
+          <SeriesCard series={data.series} youName={copy('You')} themName={data.teams.data.opponent.teamName} />
+        </div>
+      ) : null}
+      </div>
       </>
       )}
       {/*
-        ⚠ ONE "More detail" FOLD FOR THE PAGE (2026-11-20, owner: "the core site is confusing"). Your
-        history with this manager and the betting-lines panel moved in here unchanged; the scoreboard,
-        the three week cards and the slot-by-slot board stay open. The history keeps its old condition
-        (a head-to-head page only). The betting-lines panel is still its own fold inside this one — it
+        ⚠ ONE "More detail" FOLD FOR THE PAGE (2026-11-20, owner: "the core site is confusing"). The
+        betting-lines panel sits in here; the scoreboard, the three week cards, the slot-by-slot board,
+        injured reserve and the history (out of this fold since 2026-12-16: it was unreadable in it) stay
+        open. The betting-lines panel is still its own fold inside this one — it
         lives in MatchupMarketPanel.tsx — and it renders nothing until its odds arrive, so the fold
         hides itself while its body is empty (`.af-mu-more`, af-matchup.css) rather than open on nothing.
       */}
       <MoreDetail className="af-mu-more" testId="matchup-more" note={md.note}>
-        {/* ── What decides it ─────────────────────────────────────────── */}
-        {/*
-          "What decides it" listed players yet to play and the projected final — both already on the
-          scoreboard and in the headline chips (2026-11-13 guide). The one thing only it said, the series
-          with this manager, stays, under a name that says what it is.
-        */}
-        {inHeadToHead && data.headToHead && data.headToHead.meetings.length > 0 ? (
-          <section className="af-frame af-mu-section">
-            <header className="af-mu-section-head">
-              <h2 className="af-label">{g.historyTitle}</h2>
-            </header>
-            <ul className="af-mu-missing">
-              <li>
-                <span className="af-mu-missing-key">{copy('Head to head')}</span>
-                <span className="af-mu-missing-value af-num">
-                  {data.headToHead.wins}–{data.headToHead.losses}
-                  {data.headToHead.ties ? `–${data.headToHead.ties}` : ''}
-                  <em className="af-mu-missing-caveat">
-                    {' '}
-                    — {m.meetingsOnFile(data.headToHead.meetings[0].you, data.headToHead.meetings[0].them, data.headToHead.meetings[0].week)}
-                  </em>
-                </span>
-              </li>
-            </ul>
-          </section>
-        ) : null}
         {/* Your starters' scoring environment, from the stored odds. Self-contained: nothing off-NFL or once final. */}
         <MatchupMarketPanel data={data} />
       </MoreDetail>

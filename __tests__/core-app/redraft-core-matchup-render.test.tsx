@@ -51,20 +51,20 @@ describe('Matchup — redraft score bug gates', () => {
   it('a final week: the win probability is withdrawn under redraft, kept elsewhere (no other league changes)', () => {
     const { container, unmount } = render(<Shell redraft><Matchup data={matchupFixture('NFL', 'final')} /></Shell>)
     expect(container.querySelector('.af-mu')?.getAttribute('data-week')).toBe('final')
-    expect(container.querySelector('.af-mu-wp')).not.toBeNull()
-    expect(shown(container.querySelector('.af-mu-wp'))).toBe(false)
+    expect(container.querySelector('.mp-win')).not.toBeNull()
+    expect(shown(container.querySelector('.mp-win'))).toBe(false)
     // The result chip stays: on a final week it IS the result.
     expect(shown(container.querySelector('.af-mu-margin'))).toBe(true)
     unmount()
 
     const plain = render(<Shell redraft={false}><Matchup data={matchupFixture('NFL', 'final')} /></Shell>)
-    expect(shown(plain.container.querySelector('.af-mu-wp'))).toBe(true)
+    expect(shown(plain.container.querySelector('.mp-win'))).toBe(true)
   })
 
   it.each(['live', 'upcoming'] as const)('a %s week draws the win probability it was given', (state) => {
     const { container } = render(<Shell redraft><Matchup data={matchupFixture('NFL', state)} /></Shell>)
     expect(container.querySelector('.af-mu')?.getAttribute('data-week')).toBe(state)
-    expect(shown(container.querySelector('.af-mu-wp'))).toBe(true)
+    expect(shown(container.querySelector('.mp-win'))).toBe(true)
     // The number is the headline's (2026-11-14); the scoreboard draws the bar.
     expect(container.querySelector('.af-mu-centre-value')).toBeNull()
   })
@@ -72,7 +72,7 @@ describe('Matchup — redraft score bug gates', () => {
   it('no win probability provided: nothing is drawn in its place but the existing dash', () => {
     const data = { ...matchupFixture('NFL', 'live'), winProbability: { available: false as const, reason: 'n/a' } }
     const { container } = render(<Shell redraft><Matchup data={data} /></Shell>)
-    expect(container.querySelector('.af-mu-wp')).toBeNull()
+    expect(container.querySelector('.mp-win')).toBeNull()
     expect(container.querySelector('.af-mu-centre-value')).toBeNull()
   })
 

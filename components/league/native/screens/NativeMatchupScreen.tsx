@@ -25,6 +25,8 @@ import { pendingFootballDraftDeclarations } from '@/lib/league/collegePro/footba
 import { TournamentBracketCard } from './TournamentBracketCard'
 import { slotGameState } from '@/lib/league-media/redraftScreens'
 import { buildSurvivorMatchupView, type SurvivorMatchupInput } from '@/lib/survivor/survivorMatchupModel'
+import { cannotPlay } from '@/lib/core-app/matchupExtrasModel'
+import { OpponentLine, RankKey, ReserveList, SeriesCard, StatusPill, WinBar } from '@/components/matchup-shared/MatchupPieces'
 import { RedraftScoreBug, RedraftScreen, useRedraftScreen, useRedraftScreenContext } from './RedraftScreenParts'
 import { resolveBestBallLeagueState } from '@/lib/bestball/bestBallLeagueState'
 import { isSeasonTotalBestBall, ordinal, rankByPoints, weekScoresFromGames, type WeekScore } from '@/lib/bestball/seasonTotalWeek'
@@ -71,7 +73,7 @@ function slotGameLine(p: MatchupPlayerSlot): string {
   return k && Number.isFinite(k.getTime()) ? `${k.toLocaleString(undefined, { weekday: 'short', month: games ? 'numeric' : undefined, day: games ? 'numeric' : undefined, hour: 'numeric', minute: '2-digit' })} · ${vs}${games}` : `${vs}${games}`
 }
 
-function SlotCell({ p, side, sport, declarations, protectedWeek }: { protectedWeek?: number; p: MatchupPlayerSlot | null; side: 'left' | 'right'; sport: string | null | undefined; declarations?: ReadonlySet<string> }) {
+function SlotCell({ p, side, sport, declarations, protectedWeek, shared = false }: { protectedWeek?: number; /** Dynasty: the same status, crest, rank and forecast the Matchup preview draws. */ shared?: boolean; p: MatchupPlayerSlot | null; side: 'left' | 'right'; sport: string | null | undefined; declarations?: ReadonlySet<string> }) {
   const openCard = useNativePlayerCard(sport)
   // Redraft: a live / final dot from the feed's own game state (none for an unknown state).
   const rd = useRedraftScreenContext()
@@ -90,7 +92,8 @@ function SlotCell({ p, side, sport, declarations, protectedWeek }: { protectedWe
   const media = Boolean(p.headshotUrl || o?.teamLogoUrl || p.team || p.name)
   // The photo's corner badge already names the club, so the line does not say it twice (polish pass, 2026-12-01).
   const team = p.team && !media ? <span data-long>{p.team} · </span> : null
-  const meta = o && p.gameStatus !== 'final' && (o.opponentRank || o.weather) ? (
+  const bye = String(p.opponent ?? '').toUpperCase() === 'BYE'
+  const meta = !shared && o && p.gameStatus !== 'final' && (o.opponentRank || o.weather) ? (
     <span className="nls-pl-meta">
       <OpponentRankChip id={p.playerId} opponent={p.opponent} rank={o.opponentRank} testIdPrefix="matchup" />
       <WeatherChip id={p.playerId} weather={o.weather} testIdPrefix="matchup" />
@@ -111,12 +114,26 @@ function SlotCell({ p, side, sport, declarations, protectedWeek }: { protectedWe
               <span className="nls-short">{shortPlayerName(p.name)}</span>
             </PlayerNameButton>
             {p.playerId && declarations?.has(p.playerId) ? <NflDraftDeclarationBadge /> : null}
-            <InjuryFlag status={p.injuryStatus} />
+            {shared && p.status ? null : <InjuryFlag status={p.injuryStatus} />}
             {protectedWeek ? <PirateProtectedBadge week={protectedWeek} /> : null}
           </strong>
+          {shared ? <StatusPill status={p.status} /> : null}
+          {/* A player who can't play has no matchup to weigh, as on the preview. */}
+          {shared && cannotPlay(p.status) && p.gameStatus !== 'live' && p.gameStatus !== 'final' ? null : shared ? (
+            <OpponentLine
+              sport={sport}
+              club={bye ? null : p.opponent}
+              home={o?.homeAway == null ? null : o.homeAway === 'home'}
+              position={p.position}
+              rank={p.gameStatus === 'final' ? null : o?.opponentRank}
+              weather={p.gameStatus === 'final' ? null : o?.weather}
+              lead={<small data-live={p.gameStatus === 'live' || undefined}>{bye || !p.opponent ? line : cut > 0 ? line.slice(0, cut) : null}</small>}
+            />
+          ) : (
           <small data-live={p.gameStatus === 'live' || undefined} data-game={rd ? slotGameState(p.gameStatus) ?? undefined : undefined}>
             {side === 'left' ? <>{team}{status}</> : <>{status}{p.team && !media ? <span data-long> · {p.team}</span> : null}</>}
           </small>
+          )}
           {meta}
         </span>
       </span>
@@ -125,7 +142,16 @@ function SlotCell({ p, side, sport, declarations, protectedWeek }: { protectedWe
 }
 
 /** A starter's points, with his AF projection beneath until his game is final. */
-function SlotPoints({ p, other, side, show }: { p: MatchupPlayerSlot | null; other: MatchupPlayerSlot | null; side: 'left' | 'right'; show: boolean }) {
+function SlotPoints({ p, other, side, show, shared = false }: { /** Dynasty: a game not started shows its projection, as the preview does. */ shared?: boolean; p: MatchupPlayerSlot | null; other: MatchupPlayerSlot | null; side: 'left' | 'right'; show: boolean }) {
+  if (shared && p && show && p.gameStatus === 'upcoming' && p.hasRealProjection) {
+    const ahead = other?.gameStatus === 'upcoming' && other.hasRealProjection ? p.projectedPoints > other.projectedPoints : null
+    return (
+      <span className="nls-pts" data-side={side} data-projected data-ahead={ahead || undefined}>
+        {p.projectedPoints.toFixed(1)}
+        <small>proj</small>
+      </span>
+    )
+  }
   const mine = p?.currentPoints ?? 0
   const theirs = other?.currentPoints ?? 0
   const af = p?.afProjectedPoints != null && Number.isFinite(p.afProjectedPoints) ? p.afProjectedPoints : null
@@ -546,7 +572,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
     return Array.from({ length: n }, (_, i) => {
       const l = payload.left.starters[i] ?? null
       const r = payload.right.starters[i] ?? null
-      return { pos: l?.position ?? r?.position ?? '—', l, r }
+      return { pos: l?.slotLabel ?? r?.slotLabel ?? l?.position ?? r?.position ?? '—', l, r }
     })
   }, [payload])
   const pairs = useMemo(() => pairScoreboard(board, payload?.left.rosterId ?? null), [board, payload?.left.rosterId])
@@ -564,7 +590,6 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
   // Your opponent's manager, to message from the matchup. Your own team is never in the contacts.
   const contactFor = useLeagueManagerContacts(league.id)
   const opponentContact = left && right ? contactFor(right.rosterId) ?? contactFor(left.rosterId) : null
-  const leftLeads = left && right ? left.totalPoints >= right.totalPoints : true
   const insight = payload ? (payload.insights.startSit || payload.insights.matchupEdge || '').trim() : ''
   // Season-total: every team's points this week (from the week's games), and your place in it and in the season.
   const weekScores = useMemo(() => (seasonTotal && games ? weekScoresFromGames(games) : []), [seasonTotal, games])
@@ -731,11 +756,18 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
     isNow && payload && left && !seasonTotal && !noGame && !bestBall.lineupSetsItself && payload.matchupStatus !== 'final'
       ? startersWhoCannotPlay(left.starters)
       : []
-  const doored = !seasonTotal
+  /*
+   * Dynasty (owner, 2026-12-15): this page and the preview it opens from show the same matchup. The starters
+   * are open, not behind a door, and the win bar, the status, the injured reserve list and the history are the
+   * preview's own pieces. What this page adds is what only it can do: edit the lineup.
+   */
+  const shared = !seasonTotal && !rd && isDynastyLeague(league)
+  const doored = !seasonTotal && !shared
 
   const startersCard = payload ? (
     <section className="nls-card nls-card-flush" aria-label="Starters">
       <h3 className="nls-label nls-card-head">Starters</h3>
+      {shared && rows.some((r) => r.l?.outlook?.opponentRank || r.r?.outlook?.opponentRank) ? <div className="nls-rankkey"><RankKey /></div> : null}
       {seasonTotal && left?.starters.length ? (
         <ul className="nls-rows" data-testid="season-total-starters">
           {left.starters.map((p, i) => (
@@ -750,12 +782,12 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
         <ul className="nls-rows">
           {rows.map((row, i) => {
             return (
-              <li key={`${row.pos}-${i}`} className="nls-mrow">
-                <SlotCell p={row.l} side="left" sport={league.sport} declarations={declarations} protectedWeek={protectedWeek(row.l?.playerId)} />
-                <SlotPoints p={row.l} other={row.r} side="left" show={showPlayerPoints} />
+              <li key={`${row.pos}-${i}`} className="nls-mrow" data-shared={shared || undefined}>
+                <SlotCell p={row.l} side="left" sport={league.sport} declarations={declarations} protectedWeek={protectedWeek(row.l?.playerId)} shared={shared} />
+                <SlotPoints p={row.l} other={row.r} side="left" show={showPlayerPoints} shared={shared} />
                 <span className="nls-matchup-position"><PosPill label={row.pos} /></span>
-                <SlotPoints p={row.r} other={row.l} side="right" show={showPlayerPoints} />
-                <SlotCell p={row.r} side="right" sport={league.sport} declarations={declarations} protectedWeek={protectedWeek(row.r?.playerId)} />
+                <SlotPoints p={row.r} other={row.l} side="right" show={showPlayerPoints} shared={shared} />
+                <SlotCell p={row.r} side="right" sport={league.sport} declarations={declarations} protectedWeek={protectedWeek(row.r?.playerId)} shared={shared} />
               </li>
             )
           })}
@@ -775,9 +807,21 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
       </div>
     </section>
   ) : null
+  // Before a game starts the score is the projection, as on the preview: "0.0 vs 0.0" said nothing.
+  const preGame = shared && payload?.matchupStatus === 'upcoming' && left != null && right != null && left.projectedTotal > 0 && right.projectedTotal > 0
+  const shownScore = (s: typeof left) => (s ? (preGame ? s.projectedTotal : s.totalPoints) : 0)
   const benchCard = !categories && (left?.bench?.players.length || right?.bench?.players.length) ? (
     <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} sport={league.sport} declarations={declarations} protectedWeek={seasonTotal ? undefined : protectedWeek} />
   ) : null
+
+  const leftLeads = shownScore(left) >= shownScore(right)
+  const teamMark = (s: NonNullable<typeof left>) =>
+    shared && s.avatarUrl ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img className="nls-avatar" src={s.avatarUrl} alt="" />
+    ) : (
+      <span className="nls-avatar" aria-hidden>{initialsOf(s.teamName)}</span>
+    )
 
   return (
     <div className="nls" data-testid="native-matchup-screen" data-rd-screen={rd ? 'matchup' : undefined} data-dynasty-media={isDynastyLeague(league) || undefined} data-this-week={isNow || undefined}>
@@ -830,28 +874,31 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           {payload.conceptOverlay ? <p className="nls-overlay">{payload.conceptOverlay}</p> : null}
           <div className="nls-score">
             <div className="nls-side" data-side="left">
-              <span className="nls-avatar" aria-hidden>{initialsOf(left.teamName)}</span>
+              {teamMark(left)}
               <div className="nls-side-name">
                 <strong>{left.teamName}</strong>
                 <small>{sideLine(left.record, left.remainingStarters)}</small>
               </div>
             </div>
             <div className="nls-score-mid">
-              <div className="nls-score-nums" aria-label={`${left.teamName} ${fmtScore(left.totalPoints)}, ${right.teamName} ${fmtScore(right.totalPoints)}`}>
-                <b data-lead={leftLeads}>{fmtScore(left.totalPoints)}</b>
+              <div className="nls-score-nums" aria-label={`${left.teamName} ${fmtScore(shownScore(left))}, ${right.teamName} ${fmtScore(shownScore(right))}${preGame ? ' projected' : ''}`}>
+                <b data-lead={leftLeads}>{fmtScore(shownScore(left))}</b>
                 <span>vs</span>
-                <b data-lead={!leftLeads}>{fmtScore(right.totalPoints)}</b>
+                <b data-lead={!leftLeads}>{fmtScore(shownScore(right))}</b>
               </div>
+              {preGame ? <small className="nls-muted">Projected</small> : null}
             </div>
             <div className="nls-side" data-side="right">
-              <span className="nls-avatar" aria-hidden>{initialsOf(right.teamName)}</span>
+              {teamMark(right)}
               <div className="nls-side-name">
                 <strong>{right.teamName}</strong>
                 <small>{sideLine(right.record, right.remainingStarters)}</small>
               </div>
             </div>
             <div className="nls-prob">
-              {prob != null ? (
+              {prob != null && shared ? (
+                <WinBar pYou={prob} themName={right.teamName} state={payload.matchupStatus} />
+              ) : prob != null ? (
                 <>
                   <div className="nls-probbar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(prob * 100)} aria-label={`${left.teamName} win probability`}>
                     <span style={{ width: `${(prob * 100).toFixed(1)}%` }} />
@@ -898,16 +945,24 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
                 {league.sport === 'NCAAF' ? <FootballRosterLegend /> : null}
               </WeekDoor>
             ) : (
-              <>
-                {startersCard}
-                {benchCard}
-                {league.sport === 'NCAAF' ? <FootballRosterLegend /> : null}
-              </>
+              <div className={shared ? 'mp-cols' : undefined}>
+                <div className={shared ? 'mp-main' : undefined}>
+                  {startersCard}
+                  {shared && left && right ? <ReserveList reserve={payload.reserve} youName={left.teamName} themName={right.teamName} sport={league.sport} /> : null}
+                  {benchCard}
+                  {league.sport === 'NCAAF' ? <FootballRosterLegend /> : null}
+                </div>
+                {shared && left && right && payload.series ? (
+                  <div className="mp-side">
+                    <SeriesCard series={payload.series} youName={left.teamName} themName={right.teamName} />
+                  </div>
+                ) : null}
+              </div>
             )
           ) : (
             scoreboard
           )}
-          {view === 'mine' && doored && games?.length ? (
+          {view === 'mine' && !seasonTotal && games?.length ? (
             <WeekDoor id="games" label="Every matchup this week" doors={doors}>
               {boardCard(null, true)}
             </WeekDoor>

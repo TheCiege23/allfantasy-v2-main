@@ -10,6 +10,9 @@ import { useMessages } from '@/components/i18n/useMessages'
 import { scheduleGuideMessages } from '@/lib/core-app/messages/scheduleGuide'
 import { scheduleHeadline, whatsNext, type NextItem, type ScheduleHeadline } from '@/lib/core-app/scheduleGuide'
 import type { GameLeft } from '@/lib/core-app/remainingSchedule'
+import type { PlayoffBoard } from '@/lib/core-app/playoffBoardModel'
+import { PlayoffBrackets, playoffPathText } from '@/components/matchup-shared/PlayoffBracket'
+import { playoffBracketMessages } from '@/lib/core-app/messages/playoffBracket'
 import '@/components/core-app/af-team-workspace.css'
 import '@/components/core-app/af-league-home.css'
 import '@/components/core-app/af-schedule-guide.css'
@@ -49,8 +52,11 @@ function headlineText(h: ScheduleHeadline, m: Copy): string {
 export default function LeagueSchedule({
   data,
   gamesLeft = null,
+  playoffs = null,
 }: {
   data: LeagueHomeData
+  /** Both brackets and your place in them (lib/core-app/playoffBoard.ts). Null: no bracket, or not read. */
+  playoffs?: PlayoffBoard | null
   /** Your unplayed games after this week (lib/core-app/remainingSchedule.ts); null when it could not be read. */
   gamesLeft?: GameLeft[] | null
 }) {
@@ -82,7 +88,18 @@ export default function LeagueSchedule({
   const left = (gamesLeft ?? []).filter((g) => playoffStart == null || g.week < playoffStart)
   const nextGame = left[0] ?? null
   const toughLeft = left.filter((g) => g.tough).length
-  const title = nextGame
+  /*
+   * Once the playoffs are on, the question is the bracket: who you play and what it is for. The brackets
+   * then come first. Before that they sit under the games left, as "if the season ended today".
+   */
+  const pm = useMessages(playoffBracketMessages)
+  const inPlayoffs = playoffs != null && playoffs.state !== 'projected'
+  // No lineup to set once your last game is played.
+  const seasonDone = inPlayoffs && (playoffs.you?.status === 'out' || playoffs.you?.status === 'won')
+  const brackets = playoffs ? <PlayoffBrackets board={playoffs} /> : null
+  const title = inPlayoffs && playoffPathText(playoffs, pm)
+    ? playoffPathText(playoffs, pm)!
+    : nextGame
     ? m.headAhead(left.length, playoffStart != null, nextGame.week, nextGame.opponentName, nextGame.record)
     : headlineText(headline, m)
 
@@ -106,10 +123,11 @@ export default function LeagueSchedule({
         className="af-tw-heading"
         eyebrow={m.eyebrow(data.league.name)}
         title={title}
-        actions={<Link href={`/core/my-team?league=${leagueId}`}>Plan your roster</Link>}
+        actions={seasonDone ? undefined : <Link href={`/core/my-team?league=${leagueId}`}>{m.planRoster}</Link>}
       />
       <TeamDeadlineAlertTarget leagueId={data.league.id} events={data.calendar ?? []} query={params?.toString() ?? ''} />
-      {nextGame && headline.kind === 'game' ? (
+      {inPlayoffs ? brackets : null}
+      {!inPlayoffs && nextGame && headline.kind === 'game' ? (
         <p className="af-sg-thisweek">{m.thisWeekScore(headline.week, headline.opponent, headline.you, headline.them, headline.started)}</p>
       ) : null}
 
@@ -142,6 +160,8 @@ export default function LeagueSchedule({
         </section>
       ) : null}
 
+
+      {inPlayoffs ? null : brackets}
 
       {/* ── What's next: the phase you are in, the ones to come, and any dated deadline ─────────── */}
       {items.length > 0 ? (

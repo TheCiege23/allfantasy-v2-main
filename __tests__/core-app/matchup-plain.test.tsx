@@ -74,11 +74,15 @@ describe('the top', () => {
 })
 
 describe('the scoreboard', () => {
-  it('draws the win chance as the bar, not a second number, and no margin tag during the week', () => {
+  it('draws the win chance as one bar with each side’s share under its own end, and no margin tag during the week', () => {
     const { container } = render(<Matchup data={matchupFixture('NFL', 'live')} />)
     const board = container.querySelector('.af-mu-h2h')!
     expect(board.querySelector('.af-mu-centre-value')).toBeNull()
-    expect(board.querySelector('.af-mu-wp')?.getAttribute('aria-label')).toMatch(/^Win probability \d+%$/)
+    // Owner, 2026-12-16: a bar with no number under it did not say what it was for.
+    const shares = [...board.querySelectorAll('.mp-win-end b')].map((n) => Number.parseInt(n.textContent ?? '', 10))
+    expect(shares).toHaveLength(2)
+    expect(shares[0] + shares[1]).toBe(100)
+    expect((board.querySelector('.mp-win-you') as HTMLElement).style.width).toBe(`${shares[0]}%`)
     expect(board.querySelector('.af-mu-margin')).toBeNull()
     expect(board.querySelector('.af-mug-sure summary')?.textContent).toBe('How sure is this?')
   })

@@ -17,6 +17,7 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { runsOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 import { resolveViewingRoster } from '@/lib/league/viewerTeams'
 import { isNflRedraftScoringStarterSlot } from '@/lib/scoring-runtime'
+import { isReserveRosterSlot } from '@/lib/redraft/rosterConfigResolver'
 import { loadWeekLineups, weekSlotType } from '@/lib/redraft/weekLineupSlots'
 import { NATIVE_PLAYER_SCORE_SOURCE, nativeRosterSeat } from '@/lib/redraft/nativePlayerWeeklyScores'
 import {
@@ -37,6 +38,8 @@ import { applyMatchupCommandCenterMeta } from '@/lib/matchup-center/matchupAggre
 import { sanitizeStarterRow } from '@/lib/matchup-center/validateMatchupPayload'
 import { afSideTotal, loadMatchupAfProjections } from '@/lib/matchup-center/afProjections'
 import { loadNflRosterOutlook } from '@/lib/redraft/nflRosterOutlook'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
+import { loadNativeDynastyExtras } from './nativeDynastyMatchupExtras'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { buildBestBallSlots } from '@/lib/bestball/productionLineup'
 import { bestBallMatchupSlot, bestBallWeekStarterIds } from '@/lib/bestball/matchupWeekLineup'
@@ -75,6 +78,7 @@ type LeagueRow = {
   bestBallMode?: boolean | null
   leagueType?: string | null
   guillotineMode?: boolean | null
+  isDynasty?: boolean | null
 }
 
 /**
@@ -422,7 +426,17 @@ export async function buildNativeMatchupCenterPayload(params: {
   const oppStarters = oppRosterId ? startersOf(oppRosterId) : []
   const myBench = benchOf(myRosterId)
   const oppBench = oppRosterId ? benchOf(oppRosterId) : undefined
-  const playersWithMedia = [...myStarters, ...oppStarters, ...(myBench?.players ?? []), ...(oppBench?.players ?? [])]
+  // Dynasty: who sits on injured reserve or the taxi squad, drawn under the starters.
+  const dynasty = Boolean(oppRosterId) && isDynastyLeague(league)
+  const stashed = dynasty
+    ? players.flatMap((p) => {
+        const slot = weekSlotType(p, lineups)
+        return p.droppedAt == null && isReserveRosterSlot(slot)
+          ? [{ rosterId: p.rosterId, playerId: p.playerId, name: p.playerName, position: p.position, team: p.team, points: null, slot }]
+          : []
+      })
+    : []
+  const playersWithMedia = [...myStarters, ...oppStarters, ...(myBench?.players ?? []), ...(oppBench?.players ?? []), ...stashed]
   /*
    * 🛑 THE STORED STATUS IS STALE BY CONSTRUCTION (2026-11-24). `RedraftRosterPlayer.injuryStatus` is a
    * snapshot from draft/import time; the roster route already discards it for the live `SportsInjury`
@@ -530,6 +544,21 @@ export async function buildNativeMatchupCenterPayload(params: {
       teamLogoUrl: liveLogoOrNull(outlookMedia?.teamLogoUrl) ?? storedCrest,
     }
   }
+  const me = rosterById.get(myRosterId)
+  const them = oppRosterId ? rosterById.get(oppRosterId) : undefined
+  const extras = dynasty && me && them
+    ? await loadNativeDynastyExtras({
+        league,
+        viewerUserId: params.viewerUserId,
+        season: season.season,
+        week,
+        game: params.game ?? null,
+        mine: me,
+        theirs: them,
+        starters: [...myStarters, ...oppStarters],
+        roster: stashed.map((p) => ({ ...p, imageUrl: mediaFor(p).headshotUrl })),
+      }).catch(() => null)
+    : null
   const toSlot = (rosterId: string, row: NativeStarter): MatchupPlayerSlot => {
     const sv = rosterId === myRosterId ? survivorPoints?.get(row.playerId) : undefined
     const pts = sv ? sv.points : row.points ?? 0
@@ -547,6 +576,7 @@ export async function buildNativeMatchupCenterPayload(params: {
       hasRealProjection: afByPlayer.has(row.playerId),
       afProjectedPoints: afByPlayer.get(row.playerId) ?? null,
       injuryStatus: injuryOf.get(`${rosterId}|${row.playerId}`) ?? null,
+      ...(extras ? { status: extras.statuses.get(row.playerId) ?? null } : {}),
       newsBlurb: null,
       weatherSummary: null,
       gameStatus: status,
@@ -618,6 +648,7 @@ export async function buildNativeMatchupCenterPayload(params: {
   })
   return {
     ...base,
+    ...(extras ? { reserve: extras.reserve, series: extras.series } : {}),
     native: {
       scoreUnit: categories ? 'categories' : 'points',
       playerPointsAvailable: !categories && (hasPlayerPoints || !game || game.status === 'upcoming'),

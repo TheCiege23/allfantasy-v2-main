@@ -23,6 +23,12 @@ import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { messagesFor } from '@/lib/i18n/messages'
 import { scoutScreenMessages } from '@/lib/core-app/messages/scoutScreen'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
+import { WarPlanCard } from '@/components/core-app/screens/WarPlanCard'
+import { playoffPathText } from '@/components/matchup-shared/PlayoffBracket'
+import { playoffBracketMessages } from '@/lib/core-app/messages/playoffBracket'
+import { warPlanMessages } from '@/lib/core-app/messages/warPlan'
+import type { PlayoffBoard } from '@/lib/core-app/playoffBoardModel'
+import type { WarPlanView } from '@/lib/core-app/warPlanModel'
 import { buildRoomGrid, type RoomGrid as RoomGridModel, type RoomGridCell } from '@/lib/core-app/scoutRoomGrid'
 
 /**
@@ -114,6 +120,14 @@ export type ScoutProps = {
    * week or when the rail could not rank the league.
    */
   eliminationStanding?: RailStanding | null
+  /**
+   * Your one plan for this league (warPlanModel.ts), first on the page. With it, the opponent card and
+   * the manager list move under the folds: the plan already names the opponent. Null keeps the older
+   * order (an elimination week, or a league Season Outlook cannot place).
+   */
+  plan?: WarPlanView | null
+  /** Both brackets, for the headline once the playoffs are on. */
+  playoffs?: PlayoffBoard | null
 }
 
 /**
@@ -640,6 +654,8 @@ export function Scout({
   race = null,
   brief = null,
   eliminationStanding = null,
+  plan = null,
+  playoffs = null,
 }: ScoutProps) {
   const edgeBy = edge?.available ? edge.data.byManager : null
   const { language, m, copy } = useScoutCopy()
@@ -655,83 +671,20 @@ export function Scout({
     data.opponent && data.managers.available
       ? (data.managers.data.find((x) => x.managerId === data.opponent!.managerId)?.standing ?? null)
       : null
-  const title = data.opponent
+  const wp = messagesFor(warPlanMessages, language)
+  const bracketLine = playoffs && playoffs.state !== 'projected' ? playoffPathText(playoffs, messagesFor(playoffBracketMessages, language)) : null
+  const title = bracketLine
+    ? bracketLine
+    : data.opponent
     ? m.headVs(data.opponent.teamName, oppStanding?.seed ?? null, oppStanding ? recordText(oppStanding.record) : null, youSeed, placed)
     : youSeed != null && placed > 0
       ? m.headStanding(data.league.name, youSeed, placed)
       : `Scout · ${data.league.name}`
   /* The information that is not a move this week, folded under one summary. */
   const hasMore = Boolean(roomGrid || road || race || ready || chest || brief)
-  return (
-    <div className="af-sc">
-      <PageHeader
-        className="af-frame af-sc-head"
-        headlineClassName="af-sc-head-text"
-        eyebrowClassName="af-sc-eyebrow"
-        titleClassName="af-sc-title"
-        subClassName="af-sc-blurb"
-        eyebrow={m.eyebrowLeague(data.league.name)}
-        title={title}
-        sub={
-          <>
-            {m.blurb}
-            {data.week ? m.blurbWeek(data.week.week, data.week.seasonYear) : ''}
-          </>
-        }
-        actions={
-          /*
-            The War Room's other room. Scout is about WHO you are playing; Game
-            Plan is about what you must do before kickoff — different questions,
-            so they are two rooms rather than one crowded screen.
-            This league's plan is on this page now (step 4c); the link is to every league's.
-          */
-          <Link className="af-sc-switch" href={gamePlanHref}>
-            {m.everyLeaguePlan} &rarr;
-          </Link>
-        }
-      />
-
-      {data.format.elimination ? (
-        <EliminationBanner data={data} standing={eliminationStanding} standingsHref={standingsHref} />
-      ) : (
-        <OpponentBanner data={data} matchupHref={matchupHref} tradesHref={tradesHref} />
-      )}
-
-      <FormatNote format={data.format} />
-
-      {/*
-        2026-11-14: your three moves first — who you play (above), what to fix before it locks, who to trade
-        with — and everything else under one fold. Eleven sections ran in a row before, and the two you act
-        on sat fourth and seventh.
-      */}
-      {leaguePlan}
-
-      {tradeIdeas}
-
-      {/*
-        2026-11-20: the shared "More detail" fold (MoreDetail.tsx) — the same word and look on every /core
-        page. "More about this league" was this page's own name for it; its contents line ("the table, the
-        road ahead, the race…") is now the `note`. Closed by default, as before. Contents unchanged.
-      */}
-      {hasMore ? (
-        <MoreDetail className="af-sc-more" testId="war-room-more" note={m.moreHint}>
-          <div className="af-sc-more-body">
-            {roomGrid ? <RoomGrid grid={roomGrid} /> : null}
-            {road}
-            {race}
-            {ready}
-            {chest}
-            {brief}
-          </div>
-        </MoreDetail>
-      ) : null}
-
-      {data.managers.available ? (
-        <h2 className="af-sc-managers-title" data-testid="war-room-managers-title">
-          {m.managersTitle}
-        </h2>
-      ) : null}
-
+  const opponentCard = <OpponentBanner data={data} matchupHref={matchupHref} tradesHref={tradesHref} />
+  const managers = (
+    <>
       {/*
         ⚠ BEFORE THE CARDS, ALWAYS. What the records are measured over changes how every one of them
         reads; a basis printed after the evidence is a caveat that arrives too late.
@@ -800,6 +753,94 @@ export function Scout({
         <section className="af-frame af-sc-section">
           <p className="af-sc-unavailable">{copy(data.managers.reason)}</p>
         </section>
+      )}
+    </>
+  )
+  return (
+    <div className="af-sc">
+      <PageHeader
+        className="af-frame af-sc-head"
+        headlineClassName="af-sc-head-text"
+        eyebrowClassName="af-sc-eyebrow"
+        titleClassName="af-sc-title"
+        subClassName="af-sc-blurb"
+        eyebrow={m.eyebrowLeague(data.league.name)}
+        title={title}
+        sub={
+          <>
+            {plan ? wp.purpose : m.blurb}
+            {data.week ? m.blurbWeek(data.week.week, data.week.seasonYear) : ''}
+          </>
+        }
+        actions={
+          /*
+            The War Room's other room. Scout is about WHO you are playing; Game
+            Plan is about what you must do before kickoff — different questions,
+            so they are two rooms rather than one crowded screen.
+            This league's plan is on this page now (step 4c); the link is to every league's.
+          */
+          <Link className="af-sc-switch" href={gamePlanHref}>
+            {m.everyLeaguePlan} &rarr;
+          </Link>
+        }
+      />
+
+      {data.format.elimination ? (
+        <EliminationBanner data={data} standing={eliminationStanding} standingsHref={standingsHref} />
+      ) : plan ? (
+        <WarPlanCard plan={plan} />
+      ) : (
+        opponentCard
+      )}
+
+      <FormatNote format={data.format} />
+
+      {/*
+        2026-11-14: your three moves first — who you play (above), what to fix before it locks, who to trade
+        with — and everything else under one fold. Eleven sections ran in a row before, and the two you act
+        on sat fourth and seventh.
+      */}
+      {/* No game left means no lineup to fix, and closed trades mean no trade ideas (or lock) to show. */}
+      {plan && !plan.hasGame ? null : leaguePlan}
+
+      {plan?.tradesClosed ? null : tradeIdeas}
+
+      {/*
+        2026-11-20: the shared "More detail" fold (MoreDetail.tsx) — the same word and look on every /core
+        page. "More about this league" was this page's own name for it; its contents line ("the table, the
+        road ahead, the race…") is now the `note`. Closed by default, as before. Contents unchanged.
+      */}
+      {hasMore ? (
+        <MoreDetail className="af-sc-more" testId="war-room-more" note={plan ? wp.more : m.moreHint}>
+          <div className="af-sc-more-body">
+            {plan ? opponentCard : null}
+            {roomGrid ? <RoomGrid grid={roomGrid} /> : null}
+            {road}
+            {race}
+            {ready}
+            {chest}
+            {brief}
+          </div>
+        </MoreDetail>
+      ) : null}
+
+      {plan && data.managers.available ? (
+        <details className="af-sc-managers-fold" data-testid="war-room-managers">
+          <summary>
+            <span data-testid="war-room-managers-title">{m.managersTitle}</span> <small>{wp.managersHint}</small>
+          </summary>
+          {managers}
+        </details>
+      ) : (
+        <>
+      {data.managers.available ? (
+        <h2 className="af-sc-managers-title" data-testid="war-room-managers-title">
+          {m.managersTitle}
+        </h2>
+      ) : null}
+
+          {managers}
+        </>
       )}
     </div>
   )

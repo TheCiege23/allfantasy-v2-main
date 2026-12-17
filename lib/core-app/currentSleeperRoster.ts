@@ -84,6 +84,8 @@ export async function currentSleeperRoster(
    * then still counted for them.
    */
   weekStarters: Record<string, string[]> | null
+  /** Every roster's injured reserve and taxi squad, from the same response, keyed like `weekStarters`. */
+  inactiveByRoster: Record<string, { ir: string[]; taxi: string[] }>
   taxiExperienceLimit?: number | null
 }) | null> {
   type WeekMatchups = Array<{ roster_id: number; starters: string[] }>
@@ -140,10 +142,17 @@ export async function currentSleeperRoster(
       if (weekly && startersAreActive(other, weekly)) weekStarters[String(other.roster_id)] = normalizeStarters(weekly)
     }
   }
+  const inactiveByRoster: Record<string, { ir: string[]; taxi: string[] }> = {}
+  for (const other of rows) {
+    if (!other || typeof other !== 'object' || !Number.isInteger(other.roster_id)) continue
+    const ir = other.reserve ?? []
+    const taxi = other.taxi ?? []
+    if (validPlayerIds(ir) && validPlayerIds(taxi)) inactiveByRoster[String(other.roster_id)] = { ir, taxi }
+  }
   const taxiYears = league.settings?.taxi_years
   const taxiExperienceLimit = league.settings?.taxi_allow_vets === 0 ? 0 :
     typeof taxiYears === 'number' && Number.isInteger(taxiYears) && taxiYears > 0 ? taxiYears : null
-  return { players: row.players ?? [], starters, reserve: row.reserve ?? [], taxi: row.taxi ?? [], weekStarters,
+  return { players: row.players ?? [], starters, reserve: row.reserve ?? [], taxi: row.taxi ?? [], weekStarters, inactiveByRoster,
     leagueStatus: league.status, bestBall: league.settings?.best_ball === 1,
     taxiExperienceLimit,
     waiversEnabled: league.settings?.disable_adds == null ? null : league.settings.disable_adds !== 1,

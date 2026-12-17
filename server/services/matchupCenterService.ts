@@ -17,7 +17,7 @@ import { sanitizeStarterRow } from '@/lib/matchup-center/validateMatchupPayload'
 import { afSideTotal, loadMatchupAfProjections } from '@/lib/matchup-center/afProjections'
 import { buildNativeMatchupCenterPayload } from './nativeMatchupCenter'
 import { resolveCurrentWeekForLeague } from '@/lib/core-app/currentWeek'
-import { getMatchupData } from '@/lib/core-app/matchup'
+import { getMatchupDetail } from '@/lib/core-app/matchupExtras'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { matchupCenterFromMatchupData } from '@/lib/matchup-center/importedMatchupCenter'
 
@@ -148,6 +148,7 @@ export async function buildMatchupCenterPayload(params: {
       bestBallMode: true,
       leagueType: true,
       guillotineMode: true,
+      isDynasty: true,
     },
   })
   if (!league) return { error: 'League not found', status: 404 }
@@ -186,7 +187,7 @@ export async function buildMatchupCenterPayload(params: {
    * same stored week the core Matchup screen reads; fall through only when it has no head-to-head on file.
    */
   if (league.platformLeagueId && !isNativePlatform(league.platform)) {
-    const data = await getMatchupData(params.leagueId, params.viewerUserId, params.week ?? null, null, params.game ?? null).catch(() => null)
+    const data = await getMatchupDetail(params.leagueId, params.viewerUserId, params.week ?? null, null, params.game ?? null).catch(() => null)
     const imported = data
       ? matchupCenterFromMatchupData(data, {
           leagueId: params.leagueId,

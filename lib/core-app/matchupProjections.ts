@@ -85,6 +85,9 @@ export type SideProjection = {
  * `leagueScoring` is unavailable the sides carry no priced starters, so a
  * caller that forgets to check still cannot leak a generic number.
  */
+/** A roster's injured reserve and taxi squad. */
+export type InactiveIds = { ir: string[]; taxi: string[] }
+
 export type SideProjections = {
   you: SideProjection
   opponent: SideProjection
@@ -96,6 +99,8 @@ export type SideProjections = {
    * board shows it as a Q / D tag beside the name. Absent (not empty) when nothing was read.
    */
   atRiskBySleeperId?: Record<string, string>
+  /** Who sits on injured reserve and taxi on each side, as roster ids. Shown, never priced. */
+  inactive?: { you: InactiveIds; opponent: InactiveIds }
   bestBall?: {
     slots: string[] | null
     you: BestBallCandidate[]
@@ -129,7 +134,7 @@ function startersOf(playerData: unknown): string[] {
   return Array.isArray(s) ? s.map(String) : []
 }
 
-function rosterList(playerData: unknown, key: string): string[] {
+export function rosterList(playerData: unknown, key: string): string[] {
   if (!playerData || typeof playerData !== 'object') return []
   const value = (playerData as Record<string, unknown>)[key]
   // Keep unresolved `name:` entries in the FULL roster. Excluding one would let a

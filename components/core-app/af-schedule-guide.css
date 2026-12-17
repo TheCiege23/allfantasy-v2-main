@@ -170,3 +170,6 @@
   border-color: var(--warn, #f5c451);
   color: var(--warn, #f5c451);
 }
+
+/* The help "?" keeps its own round size here: the page's 48px button height stretched it into an oval. */
+.af-core .af-sched .af-sb-head button.af-info-tip { min-height: 0; }

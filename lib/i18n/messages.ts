@@ -19,6 +19,8 @@ import type { LanguageCode } from './constants'
  *   a Spanish function must take the same arguments as the English one, or it does not compile.
  *   ⚠ An English function returning only literals infers a literal union (`'league' | 'leagues'`),
  *   which no translation can satisfy; annotate it `: string`.
+ * - A value may also be a group: `round: { final: 'Final', … }`. The overlay is per TOP-LEVEL key, so a
+ *   language that translates a group must translate all of it, and the type says so.
  * - `en` is complete by type; every other language is a partial overlay. A missing key falls back to
  *   English per key, never to a blank or a key name. Adding a language is adding one block.
  * - Why not the shared `t('key')` dictionary in lib/i18n/translations.ts: it is one 8,000-line file
@@ -27,7 +29,7 @@ import type { LanguageCode } from './constants'
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Message = string | ((...args: any[]) => string)
+type Message = string | ((...args: any[]) => string) | { readonly [key: string]: Message }
 export type Messages = Record<string, Message>
 
 export type Catalog<M extends Messages> = { en: M } & { [L in Exclude<LanguageCode, 'en'>]?: Partial<M> }

@@ -148,7 +148,7 @@ describe('slot edges', () => {
 describe('win probability bar', () => {
   it('draws your share as a bar beside the number', () => {
     const { container } = render(<Matchup data={data()} />)
-    expect((container.querySelector('.af-mu-wp-you') as HTMLElement).style.width).toBe('99%')
-    expect(screen.getByRole('img', { name: 'Win probability 99%' })).toBeTruthy()
+    expect((container.querySelector('.mp-win-you') as HTMLElement).style.width).toBe('99%')
+    expect(screen.getByRole('img', { name: /99%/ })).toBeTruthy()
   })
 })

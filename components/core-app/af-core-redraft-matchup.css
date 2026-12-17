@@ -132,20 +132,13 @@ html[data-mode='light'] .af-core.af-shell[data-format=redraft] .af-mu-h2h {
   font-size: 30px;
   font-weight: 900;
 }
-.af-core.af-shell[data-format=redraft] .af-mu-wp {
-  background: var(--line2);
-  box-shadow: none;
-}
-.af-core.af-shell[data-format=redraft] .af-mu-wp-you {
-  background: var(--rd-accent);
-}
 
 /* 🛑 No win probability on a final week — the number, its bar, its sentence, its label, the sticky
  * copy. The margin chip stays: on a final week it is the result. */
 .af-core.af-shell[data-format=redraft] .af-mu[data-week='final'] .af-mu-centre-label,
 .af-core.af-shell[data-format=redraft] .af-mu[data-week='final'] .af-mu-centre-value,
 .af-core.af-shell[data-format=redraft] .af-mu[data-week='final'] .af-mu-centre-dash,
-.af-core.af-shell[data-format=redraft] .af-mu[data-week='final'] .af-mu-wp,
+.af-core.af-shell[data-format=redraft] .af-mu[data-week='final'] .mp-win,
 .af-core.af-shell[data-format=redraft] .af-mu[data-week='final'] .af-mu-centre-why,
 .af-core.af-shell[data-format=redraft] .af-mu[data-week='final'] .af-mu-sticky-wp {
   display: none;

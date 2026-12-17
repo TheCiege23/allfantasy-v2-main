@@ -134,6 +134,10 @@ import { moreToolsScreenFor } from '@/lib/core-app/moreTools'
 import { getMyTeamWorkspace } from '@/lib/core-app/myTeam'
 import { getMyTeamPulse } from '@/lib/core-app/myTeamPulse'
 import { getMatchupData } from '@/lib/core-app/matchup'
+import { getMatchupDetail } from '@/lib/core-app/matchupExtras'
+import { getPlayoffBoard } from '@/lib/core-app/playoffBoard'
+import { buildWarPlan } from '@/lib/core-app/warPlanModel'
+import { horizonOf } from '@/lib/core-app/warRoomFront'
 import { buildMatchupStrip } from '@/lib/live/matchupStrip'
 import { MatchupPickerBlurb } from '@/components/core-app/MatchupPickerCopy'
 import { startTradesRead } from '@/lib/core-app/trades'
@@ -2494,6 +2498,12 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         ).catch(() => null)
       : null
 
+  /* Both playoff brackets and the viewer's place in them, for the Schedule tab and the War Room. A failed read leaves them out. */
+  const playoffBoard =
+    selectedLeagueId && (segment === 'schedule' || activeKey === 'war-room')
+      ? await getPlayoffBoard(selectedLeagueId, userId, leagueCtx).catch(() => null)
+      : null
+
   // The enforced trade deadline, as a countdown chip on the Overview. A failed read costs the chip only.
   const homeTradeDeadline = leagueHome ? await homeTradeDeadlineRead : null
 
@@ -3236,7 +3246,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
   })()
   const matchup =
     activeKey === 'matchup' && selectedLeagueId
-      ? await getMatchupData(selectedLeagueId, userId, matchupWeekParam, leagueCtx, matchupGameParam).catch((e: unknown) => {
+      ? await getMatchupDetail(selectedLeagueId, userId, matchupWeekParam, leagueCtx, matchupGameParam).catch((e: unknown) => {
           console.error('[core/matchup] read failed', e)
           matchupLoadFailed = true
           return null
@@ -5136,7 +5146,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         <>
         {segment === 'schedule' || segment === 'moves' ? null : survivorBanner('full')}
         {chimmyMovesCard}
-        {segment === 'schedule' ? <LeagueSchedule data={leagueHome} gamesLeft={scheduleGamesLeft} /> : segment === 'moves' ? <LeagueMoves data={leagueHome} /> :         <LeagueHome
+        {segment === 'schedule' ? <LeagueSchedule data={leagueHome} gamesLeft={scheduleGamesLeft} playoffs={playoffBoard} /> : segment === 'moves' ? <LeagueMoves data={leagueHome} /> :         <LeagueHome
           hiddenSections={hiddenLeagueSections}
           data={leagueHome}
           identityInShell={leagueHeaderShown}
@@ -5640,6 +5650,28 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
                 tradesHref={`/core/trades?league=${encodeURIComponent(scout.league.id)}`}
                 edge={scoutEdge}
                 edgeAccess={scoutEdgeAccess}
+                playoffs={playoffBoard}
+                /* The one plan, first: what this league's situation is and what to do about it (warPlanModel.ts). */
+                plan={
+                  scout.format.elimination
+                    ? null
+                    : buildWarPlan({
+                        board: playoffBoard,
+                        card: warStrategy?.card ?? null,
+                        nextSeason: warStrategy?.nextSeason ?? null,
+                        horizon: horizonOf(tradeLeagueTypeKey),
+                        week: scout.week?.week ?? playoffBoard?.currentWeek ?? null,
+                        opponent: scout.opponent?.teamName ?? null,
+                        tradeDeadlineWeek: warStrategy?.format?.calendar.tradeDeadlineWeek ?? null,
+                        bestBall: scout.format.bestBall,
+                        hrefs: {
+                          matchup: `/core/matchup?league=${encodeURIComponent(scout.league.id)}`,
+                          myTeam: `/core/my-team?league=${encodeURIComponent(scout.league.id)}`,
+                          trades: `/core/trades?league=${encodeURIComponent(scout.league.id)}`,
+                          standings: `/core/standings?league=${encodeURIComponent(scout.league.id)}`,
+                        },
+                      })
+                }
                 /*
                   This league's plan, inline (step 4c). A failed or unavailable read shows nothing
                   here — "Every league's game plan →" in Scout's header still reaches the full room.

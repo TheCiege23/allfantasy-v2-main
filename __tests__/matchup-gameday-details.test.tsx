@@ -1,3 +1,4 @@
+import { buildMatchupSeries } from '@/lib/core-app/matchupExtrasModel'
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
@@ -108,14 +109,24 @@ describe('week picker', () => {
 })
 
 describe('head to head', () => {
-  it('states the series and the last meeting', () => {
-    render(<Matchup data={data()} />)
-    const row = screen.getByText('Head to head').closest('li')!
-    expect(row.textContent).toMatch(/2–1/)
-    expect(row.textContent).toMatch(/last: W 132\.4–118\.0 \(wk 2\)/)
+  const series = buildMatchupSeries({
+    mine: 'me',
+    facts: [{ season: 2025, weekOrPeriod: 9, teamA: 'me', teamB: 'them', scoreA: 90, scoreB: 101 }],
+    weekly: [{ season: 2026, week: 2, you: 132.4, them: 118 }, { season: 2026, week: 1, you: 120, them: 110 }],
+    exclude: { season: 2026, week: 4 },
+    seasonsOnFile: [2025, 2026],
+    matchedBy: 'managers',
   })
-  it('is absent with no meetings on file', () => {
-    render(<Matchup data={data({ headToHead: { wins: 0, losses: 0, ties: 0, meetings: [] } })} />)
-    expect(screen.queryByText('Head to head')).toBeNull()
+  it('states the whole series, every season, open on the page', () => {
+    const { container } = render(<Matchup data={data({ series } as Partial<MatchupData>)} />)
+    expect(screen.getByText('2025–2026, every game in this league')).toBeTruthy()
+    const card = container.querySelector('.af-mu-side')!
+    expect(card.textContent).toContain('132.4–118.0')
+    expect(card.textContent).toContain('90.0–101.0')
+    expect(card.closest('details')).toBeNull()
+  })
+  it('is absent when no history was read', () => {
+    const { container } = render(<Matchup data={data()} />)
+    expect(container.querySelector('.af-mu-side')).toBeNull()
   })
 })

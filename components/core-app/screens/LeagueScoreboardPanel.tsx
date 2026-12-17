@@ -63,7 +63,8 @@ function Side({
       <span className="af-sb-pts af-num" data-projected={unplayed}>
         {value != null ? value.toFixed(1) : '—'}
         {/* AllFantasy's own engine, under the provider total, while the week is unplayed. */}
-        {unplayed && team.afProjected != null ? (
+        {/* Only when it says something the number above does not: the same total printed twice read as a mistake. */}
+        {unplayed && team.afProjected != null && value?.toFixed(1) !== team.afProjected.toFixed(1) ? (
           <span className="af-sb-af" title={copy("AllFantasy engine projection, under this league's scoring")}>
             AF {team.afProjected.toFixed(1)}
           </span>
@@ -225,7 +226,7 @@ export function LeagueScoreboardPanel({
       */}
       {board.unpaired.length > 0 ? (
         <div className="af-sb-unpaired">
-          <span className="af-label">{copy('Not paired into a game yet')}</span>
+          <span className="af-label">{copy(board.games.length > 0 ? 'No game this week' : 'Not paired into a game yet')}</span>
           <span className="af-sb-unpaired-who">
             {board.unpaired
               .map((t) => rosterLabel([t.teamName, t.managerName], t.rosterId))

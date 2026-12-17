@@ -38,6 +38,7 @@ import { withNewestKickoffs } from './nextGameMap'
 import type { ExtraMatchupView } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { loadOfficialWeeklyRows } from '@/lib/league/switching/officialWeeklyRows'
 import { isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
+import type { CellWeather, MatchupReserve, MatchupSeries, OpponentRank, PlayerStatusTag } from './matchupExtrasModel'
 
 /*
  * The opposing side's two name lines. The importer stores an unowned Sleeper roster as team
@@ -122,6 +123,8 @@ const EMPTY_SLOT = '0'
  * crests included, over a number nobody had claimed yet.
  */
 export type MatchupTeam = {
+  /** The platform's own id for this team (`LeagueTeam.externalId`). Null when the side is not identified. */
+  externalId?: string | null
   teamName: string
   ownerName: string
   record: string | null
@@ -224,6 +227,16 @@ export type MatchupPlayerCell = {
    * file, only for a final game, and never copied into `actual`.
    */
   ownPoints?: number | null
+  /*
+   * The three below are laid on by `getMatchupDetail` (matchupExtras.ts), for the two Matchup screens
+   * only. Absent everywhere else that reads this board.
+   */
+  /** His opponent's rank against his position: 1 allows the fewest points. */
+  opponentRank?: OpponentRank | null
+  /** The forecast at his game, from the weather cache. */
+  weather?: CellWeather | null
+  /** Why he may not play (IR, out, doubtful, questionable), with the body part when the feed gave one. */
+  status?: PlayerStatusTag | null
 }
 
 export type MatchupSlot = {
@@ -401,6 +414,12 @@ export type MatchupData = {
    * (`?game=`). Absent in a league that plays one game a week.
    */
   weekGames?: MatchupWeekGame[] | null
+  /** Roster ids on each side's injured reserve and taxi squad. Read by `getMatchupDetail`, which names them and drops this. */
+  inactiveIds?: { you: { ir: string[]; taxi: string[] }; opponent: { ir: string[]; taxi: string[] } } | null
+  /** Who is on injured reserve and taxi on both sides. `getMatchupDetail` only. */
+  reserve?: MatchupReserve | null
+  /** Every game these two have played in this league, all seasons on file. `getMatchupDetail` only. */
+  series?: MatchupSeries | null
 }
 
 type H2HRow = { seasonYear: number; week: number; rosterId: string; matchupId: number | null; pointsFor: number }
@@ -438,7 +457,7 @@ export function headToHeadFrom(
     wins: meetings.filter((m) => m.you > m.them).length,
     losses: meetings.filter((m) => m.you < m.them).length,
     ties: meetings.filter((m) => m.you === m.them).length,
-    meetings: meetings.slice(0, 5),
+    meetings,
   }
 }
 
@@ -1404,6 +1423,7 @@ async function buildMatchupData(
     available: true,
     data: {
       you: {
+        externalId: myRosterId,
         teamName: myTeam.teamName,
         ownerName: myTeam.ownerName,
         record: recordOf(myTeam),
@@ -1412,6 +1432,7 @@ async function buildMatchupData(
       },
       opponent: opponentRow
         ? {
+            externalId: String(opponentRow.rosterId),
             teamName: opponentTeamName(oppTeam, opponentRow.rosterId),
             ownerName: opponentOwnerName(oppTeam),
             record: recordOf(oppTeam),
@@ -1440,6 +1461,7 @@ async function buildMatchupData(
       weekNav,
       weekGames,
       headToHead,
+      inactiveIds: sideProjections?.inactive ?? null,
       teams: teamsSection,
       projectedFinal,
       winProbability,
@@ -1494,6 +1516,7 @@ async function buildMatchupData(
     weekNav,
     weekGames,
     headToHead,
+    inactiveIds: sideProjections?.inactive ?? null,
     teams: teamsSection,
     projectedFinal,
     winProbability,

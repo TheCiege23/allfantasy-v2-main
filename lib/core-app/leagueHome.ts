@@ -897,9 +897,13 @@ export async function getLeagueHomeData(
    * broken ingestion.
    */
   const seasonWeeks = regularSeasonWeeks(league.settings)
+  /*
+   * The playoff weeks reached so far are offered too. Without them the picker had no option for week 15,
+   * so in the playoffs it showed "Week 1" over week 15's games (owner's league, 2026-12-15).
+   */
   const weekOptions =
     seasonWeeks != null && seasonWeeks > 0 && seasonWeeks <= 30
-      ? Array.from({ length: seasonWeeks }, (_, i) => i + 1)
+      ? Array.from({ length: Math.max(seasonWeeks, currentWeek ?? 0) }, (_, i) => i + 1)
       : null
 
   const viewWeek =

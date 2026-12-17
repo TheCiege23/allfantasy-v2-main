@@ -3,6 +3,7 @@
  */
 
 import type { NativeMatchupExtras } from './nativeMatchupModel'
+import type { MatchupReserve, MatchupSeries, PlayerStatusTag } from '@/lib/core-app/matchupExtrasModel'
 
 export type MatchupGameStatus = 'upcoming' | 'live' | 'final' | 'unknown'
 
@@ -23,6 +24,10 @@ export type MatchupPlayerSlot = {
   /** The AF engine's projection in this league's scoring (lib/matchup-center/afProjections.ts). Null/absent when the engine has none — never the provider number. */
   afProjectedPoints?: number | null
   injuryStatus: string | null
+  /** Why he may not play, as the Matchup preview says it ("IR · Knee"). Absent when the source has none. */
+  status?: PlayerStatusTag | null
+  /** The lineup slot ("FLEX"), when the source knows it apart from the player's position. */
+  slotLabel?: string | null
   newsBlurb: string | null
   weatherSummary: string | null
   gameStatus: MatchupGameStatus
@@ -112,4 +117,8 @@ export type MatchupCenterPayload = {
   refreshIntervalMs: number
   /** Only for a league that plays on AllFantasy, read from its own season (nativeMatchupModel.ts). */
   native?: NativeMatchupExtras
+  /** Injured reserve and taxi on both sides; `you` is the left side. */
+  reserve?: MatchupReserve | null
+  /** Every stored game between these two managers. */
+  series?: MatchupSeries | null
 }

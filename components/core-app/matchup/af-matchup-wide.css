@@ -1,0 +1,55 @@
+/*
+ * The Matchup tab uses the whole page (owner, 2026-12-15: "there's empty space we need to fill").
+ * The tab was capped at 1020px; the lineups now take the width, with the history beside them once the
+ * matchup itself is wide enough. Last in Matchup.tsx's imports, so it sizes over af-matchup.css.
+ */
+.af-core .af-mu { max-width: 1760px; }
+.af-mu-cols, .af-mu-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; min-width: 0; }
+.af-mu-side { min-width: 0; }
+.af-mu-cols > div:empty, .af-mu-main > div:empty { display: none; }
+
+/* Why he is out and whom he plays get their own lines, so neither is cut short by the name. */
+.af-mu-half-text > .mp-status { margin-top: 5px; }
+.af-mu-half-game { white-space: normal; overflow: visible; }
+.af-mu-half-game .mp-opp { margin-top: 3px; }
+.af-mu-half[data-align='right'] .mp-opp { justify-content: flex-end; }
+
+/* The win bar fills the centre column rather than a 240px stub. */
+.af-core .af-mu-h2h .af-mu-centre > .mp-win { padding: 2px 4px 0; }
+
+@container af-mu (min-width: 1080px) {
+  .af-core .af-mu-h2h { grid-template-columns: minmax(0, 1fr) minmax(300px, 420px) minmax(0, 1fr); }
+  .af-mu-cols:has(> .af-mu-side) { grid-template-columns: minmax(0, 1fr) minmax(330px, 26%); align-items: start; gap: 18px; }
+}
+
+/* A 280px cover screen: two 36px scores met in the middle and read as one number. */
+@media (max-width: 339px) {
+  .af-core .af-mu-h2h .af-mu-score { font-size: 27px; }
+}
+
+/* A third name line: the name's tap padding showed the top of one that the two-line clamp had cut. */
+@media (max-width: 560px) {
+  .af-core .af-mu-board-row .af-mu-half-name { -webkit-line-clamp: 3; line-clamp: 3; }
+}
+/*
+ * Phones under 375px, and folded covers: the photo gives its width to the name, the status and the game,
+ * which otherwise ran over the position label and into the other player's half. Same rule as the league
+ * page (matchup-pieces.css).
+ */
+@media (max-width: 374px) {
+  .af-core .af-mu-board-row .af-mu-half > .af-mu-portrait { display: none; }
+  .af-core .af-mu-board-row .af-mu-half,
+  .af-core .af-mu-board-row .af-mu-half[data-align='right'] { grid-template-columns: minmax(0, 1fr); }
+  .af-core .af-mu-board-row .af-mu-half[data-align] > .af-mu-half-text,
+  .af-core .af-mu-board-row .af-mu-half[data-align] > .af-mu-half-pts { grid-column: 1; }
+  .af-mu-half .mp-opp, .af-mu-half .mp-wx { white-space: normal; }
+  .af-mu-half .mp-rank, .af-mu-half .mp-wx[data-bad], .af-mu-half .mp-status { padding-inline: 5px; }
+  .af-core .af-mu-half .mp-opp time { padding-inline: 4px; letter-spacing: -0.04em; }
+}
+@media (max-width: 400px) {
+  .af-mu-half .mp-rank, .af-mu-half .mp-wx[data-bad], .af-mu-half .mp-status { padding-inline: 5px; }
+}
+@media (max-width: 319px) {
+  .af-core .af-mu-board[data-look='h2h'] .af-mu-board-row { grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); column-gap: 5px; }
+  .af-core .af-mu-board-row .af-mu-slot[data-pos] { padding-inline: 0; letter-spacing: 0; }
+}

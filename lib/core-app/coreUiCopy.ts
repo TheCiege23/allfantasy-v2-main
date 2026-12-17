@@ -461,6 +461,7 @@ const spanish: Record<string, string> = {
   'Not started': 'Sin empezar',
   by: 'por',
   'Not paired into a game yet': 'Aún sin rival asignado',
+  'No game this week': 'Sin partido esta semana',
   FINAL: 'FINAL',
   'Nothing has been scored yet, so every margin here is a projection priced under each league’s own scoring rules — not a live score.': 'Aún no hay puntos. Cada diferencia es una proyección con las reglas de puntuación de su liga; no es un marcador en vivo.',
   'Rows tagged PROJ have not kicked off — their margin is projected under that league’s own scoring rules. The rest are live points.': 'Las filas marcadas PROY. aún no comienzan; su diferencia es una proyección con las reglas de su liga. Las demás muestran puntos en vivo.',

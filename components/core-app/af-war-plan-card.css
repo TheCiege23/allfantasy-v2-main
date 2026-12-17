@@ -1,0 +1,50 @@
+/* The War Room's one plan (screens/WarPlanCard.tsx). /core tokens; no text under 12px, links 44px+. */
+.af-wp { container: wp / inline-size; min-width: 0; padding: 20px; border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 16px; background: var(--surface); }
+.af-wp[data-situation='title_run'], .af-wp[data-situation='won'] { border-top-color: var(--good); }
+.af-wp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.af-wp-head h2 { margin: 0; color: var(--text); font-size: 20px; font-weight: 800; line-height: 1.2; letter-spacing: 0; text-transform: none; }
+.af-wp-chip { padding: 4px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; }
+.af-wp[data-situation='title_run'] .af-wp-chip, .af-wp[data-situation='won'] .af-wp-chip, .af-wp[data-situation='clinched'] .af-wp-chip { background: var(--good-soft); color: var(--good); }
+.af-wp-focus { margin: 10px 0 0; max-width: 62ch; color: var(--text); font-size: 16px; line-height: 1.5; }
+.af-wp-odds { margin: 6px 0 0; color: var(--text2); font-size: 14px; }
+
+/* Your playoff weeks on one line. */
+.af-wp-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 18px 0 0; padding: 0; list-style: none; }
+.af-wp-track li { position: relative; display: grid; justify-items: center; gap: 3px; color: var(--muted); font-size: 13px; text-align: center; }
+.af-wp-track li + li::before { content: ''; position: absolute; top: 8px; right: 50%; width: 100%; height: 2px; background: var(--line2); }
+.af-wp-track b { color: var(--text2); font-size: 13px; font-weight: 700; }
+.af-wp-dot { position: relative; z-index: 1; width: 18px; height: 18px; margin-bottom: 4px; border: 2px solid var(--line2); border-radius: 50%; background: var(--surface); }
+.af-wp-track [data-state='now'] .af-wp-dot { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.af-wp-track [data-state='now'] span:last-child { color: var(--accent); font-weight: 700; }
+.af-wp-track [data-state='won'] .af-wp-dot { border-color: var(--good); background: var(--good); }
+.af-wp-track [data-state='lost'] .af-wp-dot { border-color: var(--bad); background: var(--bad); }
+
+.af-wp-steps { margin: 18px 0 0; padding: 0; list-style: none; }
+.af-wp-steps li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 4px 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+.af-wp-steps li:last-child { padding-bottom: 0; }
+.af-wp-n { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--chip); color: var(--text); font-size: 15px; font-weight: 800; }
+.af-wp-steps h3 { margin: 0; color: var(--text); font-size: 17px; font-weight: 700; line-height: 1.3; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
+.af-wp-steps p { margin: 3px 0 0; color: var(--text2); font-size: 14px; line-height: 1.5; }
+.af-core .af-wp-cta { grid-column: 2; display: inline-flex; align-items: center; justify-content: center; justify-self: start; min-height: 44px; margin-top: 6px; padding: 0 16px; border: 1px solid var(--line2); border-radius: 10px; color: var(--text); font-size: 14px; font-weight: 700; text-decoration: none; transition: background-color .15s ease; }
+.af-core .af-wp-cta:hover { background: var(--surface2); }
+.af-core .af-wp-cta[data-primary] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.af-core .af-wp-cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@container wp (min-width: 620px) {
+  .af-wp-steps li { grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; }
+  .af-core .af-wp-cta { grid-column: 3; margin-top: 0; }
+}
+
+/* Every manager, folded under the plan. */
+.af-core .af-sc-managers-fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 52px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font-size: 16px; font-weight: 700; cursor: pointer; }
+.af-core .af-sc-managers-fold > summary::after { content: '+'; margin-left: auto; color: var(--muted); font-size: 22px; font-weight: 400; line-height: 1; }
+.af-core .af-sc-managers-fold[open] > summary::after { content: '–'; }
+.af-core .af-sc-managers-fold > summary small { color: var(--muted); font-size: 13px; font-weight: 400; }
+.af-core .af-sc-managers-fold[open] > summary { margin-bottom: 14px; }
+
+/* PC: the plan fills the page, with the steps side by side (owner, 2026-12-15: "empty space we need to fill"). */
+.af-core .af-sc:has(.af-wp) { max-width: 1760px; }
+@container wp (min-width: 1000px) {
+  .af-wp-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 14px; }
+  .af-wp-steps li, .af-wp-steps li:last-child { grid-template-columns: 32px minmax(0, 1fr); grid-template-rows: 1fr auto; align-items: start; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface2); }
+  .af-core .af-wp-cta { grid-column: 2; margin-top: 10px; }
+}

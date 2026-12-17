@@ -35,6 +35,7 @@ const NFL: Record<string, SlotFamily> = {
   REC_FLEX: 'flex',
   WRRB_FLEX: 'flex',
   SUPER_FLEX: 'flex',
+  SFLEX: 'flex', // the board's own short name for it (rosterSlots.ts)
   SUPERFLEX: 'flex',
   SF: 'flex',
   OP: 'flex',
@@ -212,7 +213,7 @@ export function swingGame(data: MatchupData, weekState: WeekState): SwingGame | 
 type LineupHole = {
   slot: string
   name: string | null
-  reason: 'empty' | 'bye' | 'out'
+  reason: 'empty' | 'bye' | 'out' | 'ir'
 }
 
 /**
@@ -227,7 +228,7 @@ export function lineupHoles(data: MatchupData, weekState: WeekState): LineupHole
     const c = s.you
     if (!c) continue
     if (c.empty) out.push({ slot: s.slotLabel, name: null, reason: 'empty' })
-    else if (c.unavailable) out.push({ slot: s.slotLabel, name: c.name, reason: c.unavailable === 'bye' ? 'bye' : 'out' })
+    else if (c.unavailable) out.push({ slot: s.slotLabel, name: c.name, reason: c.unavailable === 'bye' ? 'bye' : c.status?.code === 'IR' ? 'ir' : 'out' })
   }
   return out
 }

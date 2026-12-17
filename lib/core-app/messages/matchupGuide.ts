@@ -30,7 +30,6 @@ export const matchupGuideMessages = defineMessages({
     why: 'Why it matters',
     boardTeach:
       'Each row is your starter against theirs in the same slot. The rows still to play are where the matchup can turn — check them before kickoff.',
-    historyTitle: 'Your history with them',
     marketTitle: 'Game outlook for your players (betting lines)',
   },
   es: {
@@ -56,7 +55,6 @@ export const matchupGuideMessages = defineMessages({
     why: 'Por qué importa',
     boardTeach:
       'Cada fila es tu titular contra el suyo en el mismo puesto. Las filas que aún no juegan son donde el enfrentamiento puede cambiar: revísalas antes del inicio.',
-    historyTitle: 'Tu historial contra ellos',
     marketTitle: 'Panorama de los partidos de tus jugadores (líneas de apuestas)',
   },
 })

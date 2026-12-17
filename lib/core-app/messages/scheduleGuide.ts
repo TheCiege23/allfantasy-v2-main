@@ -41,6 +41,7 @@ export const scheduleGuideMessages = defineMessages({
   en: {
     eyebrow: (league: string) => `Schedule · ${league}`,
     headNone: 'Schedule and deadlines',
+    planRoster: 'Set your lineup',
     headGame: (week: number, opp: string, you: number, them: number, started: boolean) =>
       `Week ${week} · you vs ${opp}${
         !started ? '' : you > them ? ` — you lead ${pts(you)} to ${pts(them)}` : you < them ? ` — you trail ${pts(you)} to ${pts(them)}` : ` — tied at ${pts(you)}`
@@ -103,6 +104,7 @@ export const scheduleGuideMessages = defineMessages({
   es: {
     eyebrow: (league) => `Calendario · ${league}`,
     headNone: 'Calendario y fechas límite',
+    planRoster: 'Arma tu alineación',
     headGame: (week, opp, you, them, started) =>
       `Semana ${week} · tú contra ${opp}${
         !started ? '' : you > them ? ` — ganas ${pts(you)} a ${pts(them)}` : you < them ? ` — pierdes ${pts(you)} a ${pts(them)}` : ` — empate a ${pts(you)}`
