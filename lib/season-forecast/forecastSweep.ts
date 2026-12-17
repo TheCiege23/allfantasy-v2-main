@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma as defaultPrisma } from '@/lib/prisma'
 import { rotateForFairness, remainingFor, type RunBudget } from '@/lib/cron/runBudget'
 import { runSeasonForecast } from './SeasonForecastEngine'
+import { leagueHasNoPlayoffs, regularSeasonWeeks, type LeaguePlayoffRules } from './playoffShape'
 
 /**
  * THE SCHEDULED WRITER FOR `season_forecast_snapshots`, WHICH HAD NONE.
@@ -79,33 +80,21 @@ const ROTATION_PERIOD_MS = 30 * 60 * 1000
  */
 const PER_UNIT_CAP_MS = 5_000
 
-/**
- * The engine's own default, duplicated here ONLY to predict a decline before paying for it.
- *
- * 🛑 IT IS NOT PASSED IN, AND MUST NOT BE. `runSeasonForecast` defaults `totalWeeks` to 14 and
- * `getRemainingSchedule` returns `[]` once `currentWeek >= totalWeeks`, which makes the engine
- * return `null` having written nothing. Passing our own value would silently change forecasts for
- * every league; reading it lets us CLASSIFY the decline instead of filing it as a failure.
- */
-const ENGINE_DEFAULT_TOTAL_WEEKS = 14
-
 export interface ForecastSweepCounts {
   /** Distinct league-weeks that have rankings, before the per-fire cap. */
   considered: number
-  /** Of those, the ones with no forecast row yet. */
+  /** Of those, the ones with no forecast row yet that can have one. */
   due: number
   /** Forecasts actually persisted. Read off the write path, never inferred. */
   written: number
   /**
-   * League-weeks at or past the engine's `totalWeeks`, refused WITHOUT calling the engine.
-   *
-   * ⚠ THIS IS A PREDICTION, AND IT IS THE ONLY REASON THE COUNT BELOW MEANS ANYTHING. The engine
-   * collapses "no rankings" and "no remaining schedule" into one bare `null`, so a caller cannot
-   * tell them apart after the fact. Week >= totalWeeks is arithmetic we can do for free, so it is
-   * separated here rather than landing in `declined` — otherwise late season, when EVERY league is
-   * past week 14, would look identical to a broken engine.
+   * League-weeks with no regular season left to play. They can never have a forecast, so they are set
+   * aside before the per-fire cap: 1,400 of them had piled up by December 2026, and each one drawn used a
+   * place a live league needed.
    */
   pastSeasonEnd: number
+  /** League-weeks of leagues without playoffs. There are no odds to state. Also set aside before the cap. */
+  noPlayoffs: number
   /**
    * The engine returned `null` for a reason we did not predict.
    *
@@ -121,7 +110,7 @@ export interface ForecastSweepCounts {
 }
 
 export function emptyForecastSweepCounts(): ForecastSweepCounts {
-  return { considered: 0, due: 0, written: 0, pastSeasonEnd: 0, declined: 0, failed: 0, skippedForTime: 0, errors: [] }
+  return { considered: 0, due: 0, written: 0, pastSeasonEnd: 0, noPlayoffs: 0, declined: 0, failed: 0, skippedForTime: 0, errors: [] }
 }
 
 interface ForecastSweepDeps {
@@ -209,7 +198,31 @@ export async function runForecastSweep(deps: ForecastSweepDeps): Promise<Forecas
   }
 
   const have = new Set(forecast.map((f) => keyOf({ leagueId: f.leagueId, season: f.season, week: f.week })))
-  const dueUnits = units.filter((u) => !have.has(keyOf(u)))
+  const missing = units.filter((u) => !have.has(keyOf(u)))
+
+  const rules = new Map<string, LeaguePlayoffRules>()
+  if (missing.length > 0) {
+    try {
+      const leagues = await prisma.league.findMany({
+        where: { platformLeagueId: { in: [...new Set(missing.map((u) => u.leagueId))] } },
+        // Oldest first, so the newest copy of a league is the one the map keeps: the one the engine reads.
+        orderBy: { lastSyncedAt: { sort: 'asc', nulls: 'first' } },
+        select: { platformLeagueId: true, playoffStartWeek: true, playoffTeams: true },
+      })
+      for (const l of leagues) rules.set(l.platformLeagueId, l)
+    } catch (e: unknown) {
+      counts.errors.push(`league_rules: ${e instanceof Error ? e.message : String(e)}`)
+      counts.failed += 1
+      return counts
+    }
+  }
+  const dueUnits = missing.filter((u) => {
+    const r = rules.get(u.leagueId)
+    if (leagueHasNoPlayoffs(r)) counts.noPlayoffs += 1
+    else if (u.week >= regularSeasonWeeks(r)) counts.pastSeasonEnd += 1
+    else return true
+    return false
+  })
 
   counts.considered = units.length
   counts.due = dueUnits.length
@@ -232,16 +245,6 @@ export async function runForecastSweep(deps: ForecastSweepDeps): Promise<Forecas
     if (remainingFor(Date.now() + deps.budget.remainingMs(), PER_UNIT_CAP_MS) === null) {
       counts.skippedForTime = dueUnits.length - attempted
       break
-    }
-
-    /*
-     * Predicted decline, refused before paying for it. See `pastSeasonEnd` above for why this is
-     * counted apart from `declined` rather than folded into it.
-     */
-    if (unit.week >= ENGINE_DEFAULT_TOTAL_WEEKS) {
-      counts.pastSeasonEnd += 1
-      attempted += 1
-      continue
     }
 
     attempted += 1

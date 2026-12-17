@@ -3,7 +3,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { getSeasonForecast, runSeasonForecast } from '@/lib/season-forecast/SeasonForecastEngine'
+import { getLeaguePlayoffSpots, getSeasonForecast, runSeasonForecast } from '@/lib/season-forecast/SeasonForecastEngine'
 import { prisma } from '@/lib/prisma'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import type { TeamSeasonForecast } from '@/lib/season-forecast/types'
@@ -83,6 +83,7 @@ export async function GET(
       teamForecasts,
       generated: true,
       generatedAt: snapshot?.generatedAt?.toISOString?.() ?? null,
+      playoffSpots: await getLeaguePlayoffSpots(leagueId).catch(() => null),
       trajectories,
     })
   } catch (e) {
@@ -100,7 +101,7 @@ export async function POST(
   // dispatcher, and was open to anyone holding a league id.
   const gate = await requireLeagueApiAccess(leagueId)
   if (!gate.ok) return gate.response
-  let body: { season?: number; week?: number; totalWeeks?: number; playoffSpots?: number; byeSpots?: number; simulations?: number } = {}
+  let body: { season?: number; week?: number; simulations?: number } = {}
   try {
     body = await req.json().catch(() => ({}))
   } catch {}
@@ -125,14 +126,11 @@ export async function POST(
       leagueId,
       season,
       week,
-      totalWeeks: body.totalWeeks,
-      playoffSpots: body.playoffSpots,
-      byeSpots: body.byeSpots,
       simulations: body.simulations,
     })
     if (!result) {
       return NextResponse.json(
-        { error: 'No rankings/snapshots found for this league and week; run rankings first.' },
+        { error: 'No playoff odds for this week. The league needs power rankings, playoffs and at least one regular-season week left.' },
         { status: 404 }
       )
     }
@@ -162,6 +160,7 @@ export async function POST(
     return NextResponse.json({
       snapshotId: result.snapshotId,
       teamForecasts: result.teamForecasts,
+      playoffSpots: result.playoffSpots,
       generatedAt: snapshot?.generatedAt?.toISOString?.() ?? new Date().toISOString(),
     })
   } catch (e) {

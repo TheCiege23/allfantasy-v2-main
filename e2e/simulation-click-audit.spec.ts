@@ -394,7 +394,6 @@ test.describe('@simulation full click audit', () => {
     await page.getByLabel('Season simulation selector').fill('2027')
     await page.getByLabel('Week simulation selector').fill('5')
     await page.getByLabel('Simulation count selector').selectOption('3000')
-    await page.getByLabel('Playoff spots selector').fill('4')
     await page.getByRole('button', { name: 'Apply' }).click()
     await page.getByRole('button', { name: 'Rerun season simulation' }).click()
     await page.getByRole('button', { name: 'Explain season simulation with Chimmy' }).click()
@@ -425,7 +424,7 @@ test.describe('@simulation full click audit', () => {
     expect(dynastyLabRequests.some((r) => r.sport === 'NBA')).toBe(true)
 
     expect(seasonForecastGets.some((r) => r.season === '2027' && r.week === '5')).toBe(true)
-    expect(seasonForecastPosts.some((r) => r.season === 2027 && r.week === 5 && r.simulations === 3000 && r.playoffSpots === 4)).toBe(true)
+    expect(seasonForecastPosts.some((r) => r.season === 2027 && r.week === 5 && r.simulations === 3000)).toBe(true)
     expect(forecastSummaryPosts.length).toBeGreaterThan(0)
     expect(matchupsApiCalls.length).toBeGreaterThan(0)
   })

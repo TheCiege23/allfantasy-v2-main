@@ -32,6 +32,8 @@ export interface LeagueForecastContext {
   totalWeeks: number
   playoffSpots: number
   byeSpots: number
+  /** Every week also counts a game against the league's median score. */
+  medianGame: boolean
   teamCount: number
   /** rosterId / teamId -> current wins, losses, pointsFor */
   standings: Map<string, { wins: number; losses: number; ties: number; pointsFor: number }>
