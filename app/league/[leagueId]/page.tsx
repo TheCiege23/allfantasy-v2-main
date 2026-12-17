@@ -468,7 +468,7 @@ export default async function LeaguePage(
         prisma.draftSession.findFirst({
           where: { leagueId },
           orderBy: CURRENT_DRAFT_SESSION_ORDER,
-          select: { rounds: true, timerSeconds: true },
+          select: { rounds: true, timerSeconds: true, draftType: true },
         }).catch(() => null),
         getRailMatchups(
           userId,

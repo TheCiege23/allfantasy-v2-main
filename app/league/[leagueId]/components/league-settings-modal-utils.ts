@@ -73,6 +73,19 @@ export function formatDraftTypeLabel(draftType?: string | null): string | null {
     .replace(/\b\w/g, (char) => char.toUpperCase())
 }
 
+/**
+ * The draft type a page should name. The stored setting keeps the more specific name ("devy_snake",
+ * "3rd_reversal"), but the draft itself runs on its session, so a setting that disagrees with the
+ * session loses: a Devy league created as "devy_snake" holds a linear rookie draft.
+ */
+export function draftTypeToShow(settingType?: string | null, sessionType?: string | null): string | null {
+  const setting = settingType?.trim() || null
+  const session = sessionType?.trim() || null
+  if (!session || !setting) return session ?? setting
+  const order = /linear/i.test(setting) ? 'linear' : /auction/i.test(setting) ? 'auction' : /snake|reversal/i.test(setting) ? 'snake' : null
+  return order && order !== session.toLowerCase() ? session : setting
+}
+
 export function formatScoringPresetLabel(scoring?: string | null, settings?: unknown): string | null {
   if (scoring?.trim()) return scoring.trim()
   const flavor = detectScoringFlavor(getScoringSettings(settings))
