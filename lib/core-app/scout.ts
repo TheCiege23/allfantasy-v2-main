@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { tradeDeadlineWeek } from './seasonTimeline'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { resolveLeagueStage } from '@/lib/league-stage/leagueStage'
 import { resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
@@ -97,6 +98,7 @@ export type ScoutOpponent = {
 }
 
 export type ScoutData = {
+  tradesClosed?: boolean
   league: { id: string; name: string; sport: string }
   /** Who you are in this league, when a team is claimed. */
   you: { managerId: string; teamName: string; standing: ScoutStanding | null } | null
@@ -357,6 +359,7 @@ export async function getScoutData(
       mine && myManagerId
         ? { managerId: myManagerId, teamName: mine.teamName?.trim() || 'Your team', standing: mine.externalId ? standingOf(mine.externalId) : null }
         : null,
+    tradesClosed: dynasty && !!week && week.week > (tradeDeadlineWeek(league.settings) ?? Infinity),
     week: week ? { seasonYear: week.seasonYear, week: week.week } : null,
     opponent: opponentRow ? { managerId: opponentRow.managerId, teamName: opponentRow.teamName, headToHead } : null,
     managers: { available: true, data: managers },

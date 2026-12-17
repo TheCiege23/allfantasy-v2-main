@@ -95,6 +95,9 @@ export type SideProjections = {
    * is not repeated here. Read in the same pass as the absences, so the two cannot disagree; the
    * board shows it as a Q / D tag beside the name. Absent (not empty) when nothing was read.
    */
+  reserves?: { you: string[]; opponent: string[] }
+  injuryDetails?: Record<string, string>
+  outBySleeperId?: Record<string, string>
   atRiskBySleeperId?: Record<string, string>
   bestBall?: {
     slots: string[] | null
@@ -244,9 +247,9 @@ export async function loadSideProjections(args: {
    * a bye unless the week's schedule is otherwise complete.
    */
   const canScore = hasScoringRules(scoring) || (pointBoard && byPlayer.size > 0)
-  const { unavailableBySleeperId, atRiskBySleeperId } = canScore
+  const { unavailableBySleeperId, atRiskBySleeperId, outBySleeperId, injuryDetails } = canScore
     ? await readPlayerAvailability({ sport: String(league?.sport ?? 'NFL'), season, week, sleeperIds: lookupIds })
-    : { unavailableBySleeperId: new Map<string, Unavailable>(), atRiskBySleeperId: {} as Record<string, string> }
+    : { unavailableBySleeperId: new Map<string, Unavailable>(), injuryDetails: {}, outBySleeperId: {}, atRiskBySleeperId: {} as Record<string, string> }
 
   const build = (ids: string[]): SideProjection => {
     const starters: MatchupPlayer[] = []
@@ -338,6 +341,12 @@ export async function loadSideProjections(args: {
       you: candidates(yourPlayers, args.yourPlatformUserId),
       opponent: candidates(oppPlayers, args.opponentPlatformUserId),
     } } : {}),
+    reserves: {
+      you: rosterList(dataByUser.get(args.yourPlatformUserId), 'reserve'),
+      opponent: rosterList(dataByUser.get(args.opponentPlatformUserId), 'reserve'),
+    },
+    injuryDetails,
+    outBySleeperId,
     atRiskBySleeperId,
     // A metadata-only settings object is "no rules" too — see `hasScoringRules`. Without this the
     // eight label-only leagues read "N starters could not be priced", blaming the feed.
@@ -533,9 +542,11 @@ export async function readPlayerAvailability(args: {
   season: number
   week: number
   sleeperIds: readonly string[]
-}): Promise<{ unavailableBySleeperId: Map<string, Unavailable>; atRiskBySleeperId: Record<string, string> }> {
+}): Promise<{ unavailableBySleeperId: Map<string, Unavailable>; outBySleeperId: Record<string, string>; injuryDetails: Record<string, string>; atRiskBySleeperId: Record<string, string> }> {
   const { sport, season, week, sleeperIds } = args
   const unavailableBySleeperId = new Map<string, Unavailable>()
+  const injuryDetails: Record<string, string> = {}
+  const outBySleeperId: Record<string, string> = {}
   const atRiskBySleeperId: Record<string, string> = {}
   if (sleeperIds.length > 0) {
     try {
@@ -553,6 +564,7 @@ export async function readPlayerAvailability(args: {
           namesBySleeperId(playerRows),
           playerTeams,
           new Map([...identities].map(([id, p]) => [id, p.position ?? null])),
+          (id, detail) => { injuryDetails[id] = detail },
         ),
         getByeWeeks({
           sport,
@@ -563,7 +575,10 @@ export async function readPlayerAvailability(args: {
         }).catch(() => null),
       ])
       for (const [sleeperId, status] of statuses) {
-        if (isRuledOut(status)) unavailableBySleeperId.set(sleeperId, 'out')
+        if (isRuledOut(status)) {
+          unavailableBySleeperId.set(sleeperId, 'out')
+          if (status) outBySleeperId[sleeperId] = status.trim()
+        }
         /*
          * 🛑 `isAtRisk`, NOT "ANY NON-EMPTY STATUS". "Active" is the feed's second most common
          * value, and the non-empty test turned it into an amber "ACTI" chip beside nearly every
@@ -578,5 +593,5 @@ export async function readPlayerAvailability(args: {
       // Unknown is "available" — the same direction `isRuledOut` takes on a missing status.
     }
   }
-  return { unavailableBySleeperId, atRiskBySleeperId }
+  return { unavailableBySleeperId, atRiskBySleeperId, outBySleeperId, injuryDetails }
 }

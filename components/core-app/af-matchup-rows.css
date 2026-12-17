@@ -290,3 +290,41 @@
   .af-mu-half-statline { display: block; }
   .af-mu-half :is(.af-mu-half-game, .af-mu-half-result, .af-mu-half-statline) { font-size: 12px; }
 }
+
+.af-mu-game-opponent { flex-wrap: wrap; }
+@container af-mu-board (max-width: 599px) {
+  .af-mu .af-mu-game-opponent img { width: 20px; height: 20px; }
+  .af-mu-half-game { gap: 3px; }
+}
+@container af-mu-board (min-width: 900px) {
+  .af-mu-half .af-mu-half-game { gap: 5px 9px; font-size: 14px; }
+  .af-mu-half .af-mu-half-name { font-size: 17px; }
+  .af-mu-half .af-mu-half-sub { font-size: 14px; }
+}
+
+.af-mu-half .af-mu-club.af-crest-abbr {
+  inset-inline: 0;
+  margin-inline: auto;
+  bottom: -8px;
+  width: max-content;
+  height: auto;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--text2);
+  font: 700 11px/1.2 system-ui, sans-serif;
+}
+.af-mu-half .af-mu-reason { overflow-wrap: anywhere; }
+.af-mu-half .af-mu-game-opponent { white-space: normal; }
+@container af-mu-board (min-width: 291px) and (max-width: 460px) {
+  .af-mu-board .af-mu-half { grid-template-rows: auto 1fr; row-gap: 12px; }
+  .af-mu-board .af-mu-half > .af-mu-portrait { grid-row: 1; }
+  .af-mu-board .af-mu-half > .af-mu-half-pts { grid-row: 1; align-self: center; }
+  .af-mu-board .af-mu-half[data-align] > .af-mu-half-text {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    align-content: flex-start;
+  }
+}
+@container af-mu-board (max-width: 460px) {
+  .af-mu-half .af-mu-inj { font-size: 11px; letter-spacing: normal; }
+}

@@ -62,9 +62,9 @@ function data(over: Partial<MatchupData> = {}): MatchupData {
 const half = (name: string) => screen.getByText(name).closest('.af-mu-half') as HTMLElement
 
 describe('injury designations short of OUT', () => {
-  it('tags a questionable starter Q beside his name', () => {
+  it('tags a questionable starter beside his name', () => {
     render(<Matchup data={data()} />)
-    expect(half('Rashee Rice').querySelector('.af-mu-inj')?.textContent).toBe('Q')
+    expect(half('Rashee Rice').querySelector('.af-mu-inj')?.textContent).toBe('Questionable')
   })
   it('shortens the feed’s words the way fantasy apps print them', () => {
     expect(['Questionable', 'Doubtful', 'Day-To-Day', 'Probable', 'Suspended indefinitely'].map(injuryTag)).toEqual(['Q', 'D', 'DTD', 'P', 'SUSP'])
@@ -110,12 +110,11 @@ describe('week picker', () => {
 describe('head to head', () => {
   it('states the series and the last meeting', () => {
     render(<Matchup data={data()} />)
-    const row = screen.getByText('Head to head').closest('li')!
-    expect(row.textContent).toMatch(/2–1/)
-    expect(row.textContent).toMatch(/last: W 132\.4–118\.0 \(wk 2\)/)
+    const series = screen.getByText('2 wins · 1 loss · 0 ties').closest('section')!
+    expect(series.querySelector('li')?.textContent).toContain('2026 · Week 2Win132.40 – 118.00')
   })
-  it('is absent with no meetings on file', () => {
+  it('explains when no scored meetings are on file', () => {
     render(<Matchup data={data({ headToHead: { wins: 0, losses: 0, ties: 0, meetings: [] } })} />)
-    expect(screen.queryByText('Head to head')).toBeNull()
+    expect(screen.getByText('No scored meetings found')).toBeTruthy()
   })
 })

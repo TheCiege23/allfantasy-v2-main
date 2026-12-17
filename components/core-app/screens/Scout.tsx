@@ -1,5 +1,7 @@
 'use client'
 
+import { DynastyPostseason } from '@/components/core-app/screens/DynastyPostseason'
+
 import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
 
@@ -444,9 +446,9 @@ function OpponentBanner({ data, matchupHref, tradesHref }: { data: ScoutData; ma
         <Link className="af-sc-cta af-sc-cta--primary" href={matchupHref}>
           {m.projectedLink} &rarr;
         </Link>
-        <Link className="af-sc-cta" href={tradesHref}>
+        {!data.tradesClosed ? <Link className="af-sc-cta" href={tradesHref}>
           {m.buildTrade} &rarr;
-        </Link>
+        </Link> : null}
       </div>
     </section>
   )
@@ -691,6 +693,9 @@ export function Scout({
         }
       />
 
+      {data.format.dynasty && !data.format.elimination && data.you ? (
+        <DynastyPostseason plan leagueId={data.league.id} week={data.week?.week} />
+      ) : null}
       {data.format.elimination ? (
         <EliminationBanner data={data} standing={eliminationStanding} standingsHref={standingsHref} />
       ) : (
@@ -706,7 +711,12 @@ export function Scout({
       */}
       {leaguePlan}
 
-      {tradeIdeas}
+      {data.format.dynasty && tradeIdeas ? (
+        <details className="af-frame af-sc-trade-research">
+          <summary>Trade research and future targets</summary>
+          {tradeIdeas}
+        </details>
+      ) : tradeIdeas}
 
       {/*
         2026-11-20: the shared "More detail" fold (MoreDetail.tsx) — the same word and look on every /core

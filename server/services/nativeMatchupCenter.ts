@@ -36,6 +36,8 @@ import { computeMatchupWinProbability } from '@/lib/matchup-center/winProbabilit
 import { applyMatchupCommandCenterMeta } from '@/lib/matchup-center/matchupAggregation'
 import { sanitizeStarterRow } from '@/lib/matchup-center/validateMatchupPayload'
 import { afSideTotal, loadMatchupAfProjections } from '@/lib/matchup-center/afProjections'
+import { isInjuredReserveRosterSlot, resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
+import { seriesRecord, reserveSlots } from '@/lib/core-app/dynastyMatchup'
 import { loadNflRosterOutlook } from '@/lib/redraft/nflRosterOutlook'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { buildBestBallSlots } from '@/lib/bestball/productionLineup'
@@ -341,7 +343,9 @@ export async function buildNativeMatchupCenterPayload(params: {
 
   const sideRosterIds = [myRosterId, oppRosterId].filter((id): id is string => Boolean(id))
   const started = new Set(game && game.status !== 'upcoming' ? sideRosterIds : [])
-  const [players, lineups, scores] = await Promise.all([
+  const myOwner = rosterById.get(myRosterId)?.ownerId
+  const theirOwner = oppRosterId && rosterById.get(oppRosterId)?.ownerId
+  const [players, lineups, scores, history] = await Promise.all([
     prisma.redraftRosterPlayer.findMany({
       where: { rosterId: { in: sideRosterIds } },
       select: { rosterId: true, playerId: true, playerName: true, position: true, team: true, slotType: true, droppedAt: true, injuryStatus: true },
@@ -356,6 +360,17 @@ export async function buildNativeMatchupCenterPayload(params: {
       startedRosterIds: started,
       pointsLeague: !categories,
     }),
+    myOwner && theirOwner && !categories ? prisma.redraftMatchup.findMany({
+      where: {
+        leagueId: league.id, status: 'final', isMedianMatchup: false,
+        OR: [
+          { homeRoster: { ownerId: myOwner }, awayRoster: { ownerId: theirOwner } },
+          { homeRoster: { ownerId: theirOwner }, awayRoster: { ownerId: myOwner } },
+        ],
+        NOT: { seasonId: season.id, week },
+      },
+      select: { week: true, season: { select: { season: true } }, homeRoster: { select: { ownerId: true } }, homeScore: true, awayScore: true },
+    }).catch(() => null) : null,
   ])
 
   /*
@@ -430,6 +445,7 @@ export async function buildNativeMatchupCenterPayload(params: {
    * snapshot is cleared and only a live row (id + name agreeing, see rosterInjuryStatus.ts) sets a status.
    */
   const activeRows = players.filter((p) => p.droppedAt == null)
+  const injuryDetails = new Map<string, string>()
   const injuryOf = new Map<string, string | null>()
   try {
     const starterIds = new Set([...myStarters, ...oppStarters].map((s) => s.playerId))
@@ -454,7 +470,13 @@ export async function buildNativeMatchupCenterPayload(params: {
         wanted.map((p) => ({ rosterId: p.rosterId, playerId: p.playerId, playerName: p.playerName, sport: leagueSport, injuryStatus: null as string | null })),
         rows,
       )
-      for (const p of stamped) injuryOf.set(`${p.rosterId}|${p.playerId}`, p.injuryStatus ?? null)
+      for (const p of stamped) {
+        const key = p.rosterId + '|' + p.playerId
+        injuryOf.set(key, p.injuryStatus ?? null)
+        const report = rows.find(r => r.playerId === p.playerId && r.playerName === p.playerName && r.status === p.injuryStatus)
+        const detail = report?.type?.trim() || report?.description?.trim()
+        if (detail && detail !== p.injuryStatus) injuryDetails.set(key, detail)
+      }
     }
   } catch {
     // No live read: no flag, rather than last month's.
@@ -547,7 +569,7 @@ export async function buildNativeMatchupCenterPayload(params: {
       hasRealProjection: afByPlayer.has(row.playerId),
       afProjectedPoints: afByPlayer.get(row.playerId) ?? null,
       injuryStatus: injuryOf.get(`${rosterId}|${row.playerId}`) ?? null,
-      newsBlurb: null,
+      newsBlurb: injuryDetails.get(rosterId + '|' + row.playerId) ?? null,
       weatherSummary: null,
       gameStatus: status,
       gameLabel: status === 'final' ? 'Final' : row.points != null && pts !== 0 ? 'Scoring' : 'Scheduled',
@@ -603,7 +625,20 @@ export async function buildNativeMatchupCenterPayload(params: {
 
   const board = buildNativeBoard(games, nameOf, myRosterId)
   const hasPlayerPoints = [...myStarters, ...oppStarters].some((s) => s.points != null)
+  const irNames = (id: string | null) => players
+    .filter(p => p.rosterId === id && p.droppedAt == null && isInjuredReserveRosterSlot(p.slotType))
+    .map(p => p.playerName || p.playerId)
+  const irSlots = resolveRedraftRosterConfig(String(league.sport), league.settings).irSlots
   const base = applyMatchupCommandCenterMeta({
+    reserves: oppRosterId ? reserveSlots({ irSlots }, irNames(myRosterId), irNames(oppRosterId)) : undefined,
+    headToHead: history ? {
+      seasons: [...new Set([season.season, ...history.map(h => h.season.season)])].sort(),
+      ...seriesRecord(history.map(h => ({
+        season: h.season.season, week: h.week,
+        you: h.homeRoster.ownerId === myOwner ? h.homeScore : h.awayScore,
+        them: h.homeRoster.ownerId === myOwner ? h.awayScore : h.homeScore,
+      }))),
+    } : null,
     leagueId: league.id,
     season: season.season,
     week,

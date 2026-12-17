@@ -95,6 +95,8 @@ export type MatchupInsightsBlock = {
 }
 
 export type MatchupCenterPayload = {
+  reserves?: import('@/lib/core-app/matchup').MatchupData['reserves']
+  headToHead?: import('@/lib/core-app/matchup').MatchupData['headToHead']
   leagueId: string
   season: number
   week: number

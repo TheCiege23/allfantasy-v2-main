@@ -65,14 +65,14 @@ function data(state: 'upcoming' | 'live' | 'final' = 'live', lineup: MatchupSlot
     lineups: { available: true, data: lineup },
     identityNote: null,
     playerScoring: scored ? { available: true, data: { playersScored: 12, source: 'Sleeper' } } : { available: false, reason: 'projections' },
-    winProbability: { available: true, data: { pWin: 0.42, detail: 'model', confidence: 'medium' } },
-    projectedFinal: { available: true, data: { you: 101.9, opponent: 108.9, model: 'starters', unprojected: { you: 0, opponent: 0 } } },
+    winProbability: { available: true, data: { pWin: 0.42, projectedMargin: -7, detail: 'model', confidence: 'medium' } },
+    projectedFinal: { available: true, data: { you: 101.9, opponent: 108.9, unprojected: { you: 0, opponent: 0 } } },
     yetToPlay: { available: false, reason: 'tally' },
     starterCountsBySide: {
       you: { upcoming: 3, live: 1, final: 2, unknown: 0 },
       opponent: { upcoming: 2, live: 1, final: 3, unknown: 0 },
     },
-  } as MatchupData
+  }
 }
 
 describe('the scoreboard', () => {
@@ -82,9 +82,10 @@ describe('the scoreboard', () => {
     expect([...board.querySelectorAll('.af-mu-score')].map((n) => n.textContent)).toEqual(['38.8', '49.0'])
     const lines = [...board.querySelectorAll('.af-mu-score-line')].map((n) => n.textContent)
     expect(lines).toEqual(['proj 101.9' + '4 left to play' + '1 live', 'proj 108.9' + '3 left to play' + '1 live'])
-    // The percentage is the headline's; the scoreboard draws it as the bar (2026-11-14).
+    // Both shares are visible directly beneath the meter.
     expect(board.querySelector('.af-mu-wp')?.getAttribute('aria-label')).toBe('Win probability 42%')
-    expect(within(board).queryByText('42%')).toBeNull()
+    expect(within(board).getByText('You 42%')).toBeTruthy()
+    expect(within(board).getByText('Opponent 58%')).toBeTruthy()
   })
 
   it('never puts a projection under a FINAL score, and no live line before kickoff', () => {

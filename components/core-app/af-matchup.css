@@ -7,7 +7,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-width: 1020px;
+  width: 100%; min-width: 0;
   /* The narrow-screen rules key on THIS box as well as the viewport — see the
      @container blocks at the end of this file. */
   container: af-mu / inline-size;
@@ -1414,4 +1414,15 @@
 }
 
 .af-mu-game-opponent { display: inline-flex; align-items: center; gap: 3px; min-width: 0; white-space: nowrap; }
-.af-mu-game-opponent img { display: block; flex: none; width: 16px; height: 16px; object-fit: contain; }
+.af-mu-game-opponent img { display: block; flex: none; width: 26px; height: 26px; object-fit: contain; }
+
+.af-mu .af-mu-percent {
+  display: flex;
+  justify-content: space-between;
+  width: min(240px, 100%);
+  gap: 6px;
+  font-size: clamp(11px, 1.3cqi, 16px);
+  color: var(--mu-sb-text);
+}
+.af-mu-percent b:first-child { color: var(--mu-sb-accent); }
+.af-mu .af-mu-inj, .af-mu-reason { font-size: 12px; color: var(--warn); }
