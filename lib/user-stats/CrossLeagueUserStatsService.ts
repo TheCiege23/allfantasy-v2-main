@@ -175,12 +175,9 @@ export async function getCrossLeagueUserStats(appUserId: string): Promise<CrossL
       : Promise.resolve([]),
     leagueIds.length > 0 && rosterIds.length > 0
       ? prisma.draftGrade.findMany({
-          where: {
-            leagueId: { in: leagueIds },
-            rosterId: { in: rosterIds },
-          },
+          where: { OR: rosterPairs.map(({ leagueId, rosterId }) => ({ leagueId, rosterId })) },
           select: { grade: true, score: true, createdAt: true },
-          orderBy: { createdAt: "desc" },
+          orderBy: [{ season: "desc" }, { createdAt: "desc" }, { id: "desc" }],
         })
       : Promise.resolve([]),
     leagueIds.length > 0 && rosterIds.length > 0

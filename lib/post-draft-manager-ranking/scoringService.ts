@@ -35,6 +35,8 @@ interface ScoringInput {
   isDynasty: boolean
   titleRules?: TitleRules
   formatKey?: string
+  /** Historical audit must not use today's market to fill missing draft-day data. */
+  recordedOnly?: boolean
 }
 
 type TeamMetricBreakdown = {
@@ -388,7 +390,7 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
   } = input
   const supportedSport = normalizeToSupportedSport(sport)
   const auction = draftType === 'auction'
-  const adpMap = auction ? new Map<string, number>() : await getAdpMapForLeague(supportedSport, isDynasty, formatKey)
+  const adpMap = auction || input.recordedOnly ? new Map<string, number>() : await getAdpMapForLeague(supportedSport, isDynasty, formatKey)
   const scoredPicks = scorePicks(picks, adpMap, auction)
   const totalPicks = rounds * teamCount
   const titleOutlook = draftTitleOutlook(input)

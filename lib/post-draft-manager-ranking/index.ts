@@ -6,6 +6,7 @@
 import { prisma } from '@/lib/prisma'
 import { buildSessionSnapshot } from '@/lib/live-draft-engine/DraftSessionService'
 import type { SlotOrderEntry } from '@/lib/live-draft-engine/types'
+import { GRADE_VERSION } from './types'
 import { computeDraftResults } from './scoringService'
 import type { DraftResultsPayload, ManagerRankingEntry } from './types'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
@@ -79,110 +80,59 @@ async function persistDraftGrades(
   rankings: ManagerRankingEntry[]
 ): Promise<void> {
   await prisma.$transaction(
-    rankings.map((r) =>
-      prisma.draftGrade.upsert({
-        where: {
-          uniq_draft_grade_league_season_roster: { leagueId, season, rosterId: r.rosterId },
-        },
-        create: {
-          leagueId,
-          season,
-          rosterId: r.rosterId,
-          grade: r.grade,
-          score: r.score,
-          breakdown: {
-            titleEstimate: r.titleEstimate ?? null,
-            rank: r.rank,
-            displayName: r.displayName,
-            slot: r.slot,
-            totalValueScore: r.totalValueScore,
-            positionalScore: r.positionalScore,
-            positionalDepthScore: r.positionalDepthScore,
-            benchScore: r.benchScore,
-            balanceScore: r.balanceScore,
-            upsideScore: r.upsideScore,
-            reachPenaltyScore: r.reachPenaltyScore,
-            byeWeekScore: r.byeWeekScore,
-            pickCount: r.pickCount,
-            explanation: r.explanation ?? null,
-            explanationSource: r.explanationSource ?? 'deterministic',
-            bestPick: r.bestPick
-              ? {
-                  playerName: r.bestPick.playerName,
-                  position: r.bestPick.position,
-                  overall: r.bestPick.overall,
-                  adp: r.bestPick.adp,
-                  valueScore: r.bestPick.valueScore,
-                }
-              : null,
-            worstReach: r.worstReach
-              ? {
-                  playerName: r.worstReach.playerName,
-                  position: r.worstReach.position,
-                  overall: r.worstReach.overall,
-                  adp: r.worstReach.adp,
-                  valueScore: r.worstReach.valueScore,
-                }
-              : null,
-            picks: r.picks.map((p) => ({
-              id: p.id,
-              overall: p.overall,
-              playerName: p.playerName,
-              position: p.position,
-              adp: p.adp,
-              valueScore: p.valueScore,
-            })),
-          } as object,
-        },
-        update: {
-          grade: r.grade,
-          score: r.score,
-          breakdown: {
-            titleEstimate: r.titleEstimate ?? null,
-            rank: r.rank,
-            displayName: r.displayName,
-            slot: r.slot,
-            totalValueScore: r.totalValueScore,
-            positionalScore: r.positionalScore,
-            positionalDepthScore: r.positionalDepthScore,
-            benchScore: r.benchScore,
-            balanceScore: r.balanceScore,
-            upsideScore: r.upsideScore,
-            reachPenaltyScore: r.reachPenaltyScore,
-            byeWeekScore: r.byeWeekScore,
-            pickCount: r.pickCount,
-            explanation: r.explanation ?? null,
-            explanationSource: r.explanationSource ?? 'deterministic',
-            bestPick: r.bestPick
-              ? {
-                  playerName: r.bestPick.playerName,
-                  position: r.bestPick.position,
-                  overall: r.bestPick.overall,
-                  adp: r.bestPick.adp,
-                  valueScore: r.bestPick.valueScore,
-                }
-              : null,
-            worstReach: r.worstReach
-              ? {
-                  playerName: r.worstReach.playerName,
-                  position: r.worstReach.position,
-                  overall: r.worstReach.overall,
-                  adp: r.worstReach.adp,
-                  valueScore: r.worstReach.valueScore,
-                }
-              : null,
-            picks: r.picks.map((p) => ({
-              id: p.id,
-              overall: p.overall,
-              playerName: p.playerName,
-              position: p.position,
-              adp: p.adp,
-              valueScore: p.valueScore,
-            })),
-          } as object,
-        },
+    rankings.map((r) => {
+      const breakdown = {
+        gradeVersion: GRADE_VERSION,
+        titleEstimate: r.titleEstimate ?? null,
+        rank: r.rank,
+        displayName: r.displayName,
+        slot: r.slot,
+        totalValueScore: r.totalValueScore,
+        positionalScore: r.positionalScore,
+        positionalDepthScore: r.positionalDepthScore,
+        benchScore: r.benchScore,
+        balanceScore: r.balanceScore,
+        upsideScore: r.upsideScore,
+        reachPenaltyScore: r.reachPenaltyScore,
+        byeWeekScore: r.byeWeekScore,
+        pickCount: r.pickCount,
+        explanation: r.explanation ?? null,
+        explanationSource: r.explanationSource ?? 'deterministic',
+        bestPick: r.bestPick
+          ? {
+              playerName: r.bestPick.playerName,
+              position: r.bestPick.position,
+              overall: r.bestPick.overall,
+              adp: r.bestPick.adp,
+              valueScore: r.bestPick.valueScore,
+            }
+          : null,
+        worstReach: r.worstReach
+          ? {
+              playerName: r.worstReach.playerName,
+              position: r.worstReach.position,
+              overall: r.worstReach.overall,
+              adp: r.worstReach.adp,
+              valueScore: r.worstReach.valueScore,
+            }
+          : null,
+        picks: r.picks.map((p) => ({
+          id: p.id,
+          overall: p.overall,
+          playerName: p.playerName,
+          position: p.position,
+          adp: p.adp,
+          valueScore: p.valueScore,
+          adpSource: p.adpSource ?? 'none',
+        })),
+      }
+      const data = { grade: r.grade, score: r.score, breakdown }
+      const key = { leagueId, season, rosterId: r.rosterId }
+      return prisma.draftGrade.upsert({
+        where: { uniq_draft_grade_league_season_roster: key },
+        create: { ...key, ...data },
+        update: data,
       })
-    )
+    })
   )
-  return
 }

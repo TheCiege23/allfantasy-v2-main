@@ -1,5 +1,6 @@
 'use client'
 
+import { GRADE_VERSION } from '@/lib/post-draft-manager-ranking/types'
 import { useEffect, useState } from 'react'
 import { buildDraftGrades, type DraftGradeLine, type DraftGradeRow, type DraftGradeTeam } from '@/lib/league-media/redraftLeagueHome'
 import '@/components/league/native/redraft-home.css'
@@ -12,13 +13,18 @@ import '@/components/league/native/redraft-home.css'
 export function RedraftDraftGrades({ leagueId, season, teams, userTeamId }: { leagueId: string; season: string; teams: readonly DraftGradeTeam[]; userTeamId: string | null }) {
   const [lines, setLines] = useState<DraftGradeLine[] | null>(null)
 
+  const [usesPickGrades, setUsesPickGrades] = useState(false)
   useEffect(() => {
     let cancelled = false
     setLines(null)
+    setUsesPickGrades(false)
     fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft-grades?season=${encodeURIComponent(season)}`, { credentials: 'include', cache: 'no-store' })
-      .then((r) => (r.ok ? (r.json() as Promise<{ rows?: DraftGradeRow[] }>) : null))
+      .then((r) => (r.ok ? (r.json() as Promise<{ rows?: Array<DraftGradeRow & { breakdown?: { gradeVersion?: string } }> }>) : null))
       .then((d) => {
-        if (!cancelled && d) setLines(buildDraftGrades(d.rows ?? null, teams, userTeamId))
+        if (!cancelled && d) {
+          setLines(buildDraftGrades(d.rows ?? null, teams, userTeamId))
+          setUsesPickGrades(Boolean(d.rows?.length && d.rows.every(row => row.breakdown?.gradeVersion === GRADE_VERSION)))
+        }
       })
       .catch(() => {})
     return () => {
@@ -43,6 +49,14 @@ export function RedraftDraftGrades({ leagueId, season, teams, userTeamId }: { le
           </li>
         ))}
       </ol>
+      {usesPickGrades && (
+        <details className="rdh-grade-method">
+          <summary>How grades work</summary>
+          Grades compare roster construction and pick value across this league. A player with an average draft
+          position (ADP) of 10 taken at pick 20 adds 10 spots of value. The score compares that gain with the
+          rest of the round. Missing ADP adds no value. Auctions use roster construction alone.
+        </details>
+      )}
     </section>
   )
 }

@@ -68,7 +68,7 @@ export const POST = withApiUsage({
     return NextResponse.json(computed)
   }
 
-  await upsertDraftGrades({
+  const written = await upsertDraftGrades({
     leagueId,
     season: computed.season,
     grades: computed.grades.map((g: any) => ({
@@ -79,5 +79,8 @@ export const POST = withApiUsage({
     }))
   })
 
-  return NextResponse.json({ ok: true, leagueId, season: computed.season, count: computed.grades.length })
+  return NextResponse.json({
+    ok: true, leagueId, season: computed.season, count: written ? computed.grades.length : 0,
+    preservedDraftResults: !written,
+  })
 })

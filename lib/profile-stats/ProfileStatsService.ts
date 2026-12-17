@@ -130,6 +130,7 @@ export async function getProfileStats(userId: string): Promise<ProfileStats> {
       const myIds = myIdsByLeagueResolved.get(g.leagueId) ?? []
       if (!myIds.includes(g.rosterId)) continue
       const league = leagueById.get(g.leagueId)
+      if (!league || g.season !== String(league.season ?? new Date().getFullYear())) continue
       const breakdown = (g.breakdown as { rank?: number }) ?? {}
       rankings.push({
         leagueId: g.leagueId,

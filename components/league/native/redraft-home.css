@@ -83,6 +83,18 @@
 .rdh-grade-list li[data-own-team=true]{border-color:var(--rd-accent-line,var(--accent-line));background:var(--rd-accent-soft,var(--accent-soft))}
 .rdh-grade-list strong{flex:1;min-width:0;overflow:hidden;color:var(--text);font-size:14px;text-overflow:ellipsis;white-space:nowrap}
 .rdh-grade-letter{display:inline-flex;flex:none;align-items:center;justify-content:center;width:40px;height:36px;border-radius:10px;background:var(--surface);border:1px solid var(--rd-accent-line,var(--accent-line));color:var(--rd-accent-text,var(--accent));font-size:16px;font-weight:900}
+
+.rdh-grades.rdh-card{font-family:var(--af-body-face,'Archivo',system-ui,sans-serif);background:var(--surface) var(--af-field-art,none) right top/auto 110px no-repeat}
+.rdh-grades .rdh-card-head{flex-wrap:wrap;gap:6px 12px}
+.rdh-grades.rdh-card .rdh-label{font:400 24px/1.2 var(--af-display-face,'Anton',sans-serif);letter-spacing:.02em;color:var(--text);text-transform:uppercase}
+.rdh-grades .rdh-card-note{font:400 21px/1.2 var(--af-script-face,'Sedgwick Ave Display',cursive);color:var(--accent)}
+.rdh-grades .rdh-grade-letter{font:400 21px/1 var(--af-marker-face,'Permanent Marker',cursive)}
+.rdh-grades .rdh-grade-score{font:700 13px/1.2 'JetBrains Mono',monospace;color:var(--text)}
+.rdh-grades .rdh-grade-method{margin:0;color:var(--muted);font-size:13px;line-height:1.45}
+.rdh-grades .rdh-grade-method summary{display:list-item;cursor:pointer;color:var(--accent);font-weight:700;padding:12px 0}
+.rdh-grades .rdh-grade-method summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.rdh-grades .rdh-grade-list strong{white-space:normal;overflow-wrap:anywhere}
+.rdh-grades .rdh-grade-method[open] summary{margin-bottom:6px}
 .rdh-grade-score{flex:none;color:var(--muted);font:600 12px/1 var(--font-jetbrains-mono,'JetBrains Mono',ui-monospace,monospace)}
 
 /* ── Draft HQ draftboard ─────────────────────────────────────────────── */
