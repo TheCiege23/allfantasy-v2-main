@@ -10,7 +10,7 @@ import { NCAAF_ROSTER_SLOTS, NCAAF_ROSTER_TEMPLATES } from '@/lib/ncaaf-roster/N
 import { NFL_ROSTER_SLOTS, NFL_ROSTER_TEMPLATES } from '@/lib/nfl-roster/NflRosterTemplates'
 import { NHL_ROSTER_SLOTS, NHL_ROSTER_TEMPLATES } from '@/lib/nhl-roster/NhlRosterTemplates'
 import { SOCCER_ROSTER_SLOTS, SOCCER_ROSTER_TEMPLATES } from '@/lib/soccer-roster/SoccerRosterTemplates'
-import { LOTTERY_FORMAT_LABELS, LOTTERY_RANKING_LABELS, LOTTERY_SETTINGS_CATEGORY } from '@/lib/rookie-order/rookieLotteryPosts'
+import { LIVE_ORDER_LABELS, LOTTERY_FORMAT_LABELS, LOTTERY_RANKING_LABELS, LOTTERY_SETTINGS_CATEGORY } from '@/lib/rookie-order/rookieLotteryPosts'
 import { SPECIAL_ROOKIE_ORDER_LABELS } from '@/lib/rookie-order/specialRookieOrder'
 
 const row = (category: string, changes: CommissionerChange[]) => ({ isSystemMessage: true, category, changes })
@@ -84,13 +84,13 @@ describe('every note has its Spanish words', () => {
 
   it('names and values built from parts', () => {
     expect(hasSpanishCategory(LOTTERY_SETTINGS_CATEGORY)).toBe(true)
-    for (const field of ['Number of Divisions', 'Number of Tribes', 'Division Names', 'Tribe Names', 'Rookie order: nonPlayoff', 'Rookie order: playoff', 'Rookie order: withinRound']) {
+    for (const field of ['Number of Divisions', 'Number of Tribes', 'Division Names', 'Tribe Names', 'Rookie Draft Order Mode', 'Rookie Draft Auto-Order', 'Rookie order: nonPlayoff', 'Rookie order: playoff', 'Rookie order: withinRound']) {
       expect(hasSpanishField(field), field).toBe(true)
     }
     for (const value of [
       'On', 'Off', 'None', '(none)', 'Paid', 'Free', 'Worst to First', 'Reverse Max PF', 'reverse_max_pf', 'reverse_points_for', 'reverse_record', 'finish_then_seed', 'worse_seed',
       'Division winners take the top seeds', 'Division winners guaranteed a spot, seeded by record', 'No playoff advantage', 'Division rivals played twice', 'Division rivals played once',
-      ...Object.values(SPECIAL_ROOKIE_ORDER_LABELS), ...Object.values(LOTTERY_FORMAT_LABELS), ...Object.values(LOTTERY_RANKING_LABELS),
+      ...Object.values(SPECIAL_ROOKIE_ORDER_LABELS), ...Object.values(LOTTERY_FORMAT_LABELS), ...Object.values(LOTTERY_RANKING_LABELS), ...Object.values(LIVE_ORDER_LABELS),
     ]) expect(hasSpanishValue(value), value).toBe(true)
   })
 

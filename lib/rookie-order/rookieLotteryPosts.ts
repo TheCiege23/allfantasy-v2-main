@@ -1,3 +1,4 @@
+import type { NonPlayoffOrderMethod } from './rookieOrderEngine'
 import type { RookieLotteryDrawFormat, RookieLotteryRanking } from './specialRookieOrder'
 
 /**
@@ -14,6 +15,12 @@ export const LOTTERY_FORMAT_LABELS: Record<RookieLotteryDrawFormat, string> = {
   nba_2027: 'New NBA format (2027)', weighted: 'Weighted lottery', classic: 'Classic NBA odds',
 }
 export const LOTTERY_RANKING_LABELS: Record<RookieLotteryRanking, string> = { record: 'Standings', max_pf: 'Max PF' }
+/** The live rookie order, by how it ranks the teams that missed the playoffs. */
+export const LIVE_ORDER_LABELS: Record<NonPlayoffOrderMethod, string> = {
+  reverse_max_pf: 'Live Rookie Order (lowest max PF first, then playoff teams)',
+  reverse_points_for: 'Live Rookie Order (lowest points for first, then playoff teams)',
+  reverse_record: 'Live Rookie Order (worst record first, then playoff teams)',
+}
 
 export function lotteryResultsPost(season: number, picks: readonly { slot: string; team: string; balls: string }[], url: string): string {
   return [
