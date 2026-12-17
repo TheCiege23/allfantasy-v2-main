@@ -446,6 +446,16 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 .af-lsh-season > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .af-lsh-season strong { font-size: 14px; }
 .af-lsh-season span { font-size: 12px; color: var(--lsh-muted); }
+/*
+ * Past seasons: a champion's row leads with a pennant carrying the year (2026-12-15). The swallow tail
+ * is a clip-path, so there is no image to load and it takes the league's accent in both themes.
+ * Two classes on purpose: `.af-lsh-season span` above would otherwise recolour the year and the initials.
+ */
+.af-lsh-season .af-lsh-pennant { flex: none; align-self: flex-start; width: 46px; padding: 8px 0 15px; text-align: center; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: .02em; color: var(--lsh-on-accent); background: var(--lsh-accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%); }
+.af-lsh-season .af-lsh-face { font-size: 12px; color: var(--lsh-face-text); }
+.af-lsh-season[data-pennant='true'] strong { overflow-wrap: anywhere; }
+/* A very narrow screen (a Fold cover): the name needs the room more than the picture does. */
+@container (max-width: 299px) { .af-lsh-season .af-lsh-face { display: none; } }
 .af-lsh-list { display: flex; flex-direction: column; gap: 8px; }
 
 .af-lsh-legend { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
