@@ -2,15 +2,18 @@
 
 import { formatCapMoney, isOverCap } from '@/lib/salary-cap/capMoney'
 import { Wallet, AlertTriangle, ArrowLeft } from 'lucide-react'
+import { CapAdjustments } from './CapAdjustments'
 import type { SalaryCapSummary } from './types'
 
 export function CapDashboard({
   summary,
   leagueId,
   onBack,
+  onUpdated,
 }: {
   summary: SalaryCapSummary
   leagueId: string
+  onUpdated?: () => void
   /** Absent inside the league workspace, whose sidebar already navigates (SalaryCapHome `shellNav`). */
   onBack?: () => void
 }) {
@@ -40,7 +43,7 @@ export function CapDashboard({
           Cap Dashboard
         </h2>
 
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,115px),1fr))] gap-3 sm:gap-4 lg:grid-cols-3">
           <div className="rounded-xl border border-[var(--line)] bg-[var(--surface2)] p-4">
             <p className="text-xs text-[var(--muted)]">{overCap ? 'Over the cap by' : 'Current cap space'}</p>
             <p className={`text-2xl font-bold ${overCap ? 'text-[var(--bad)]' : 'text-[var(--good)]'}`}>
@@ -86,11 +89,11 @@ export function CapDashboard({
             {summary.futureProjection.filter((y) => y.capYear !== (summary.ledger?.capYear ?? summary.league?.capYear)).map((y) => (
               <li
                 key={y.capYear}
-                className="flex items-center justify-between rounded-lg border border-[var(--line)] bg-[var(--surface2)] px-3 py-2 text-sm"
+                className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg border border-[var(--line)] bg-[var(--surface2)] px-3 py-2 text-sm"
               >
-                <span className="text-[var(--text)]">{y.capYear}</span>
-                <span className="tabular-nums text-[var(--text)]">{formatCapMoney(y.totalCapHit + y.deadMoney)} committed</span>
-                <span className={`tabular-nums ${isOverCap(y.projectedSpace) ? 'text-[var(--bad)]' : 'text-[var(--good)]'}`}>
+                <span className="tabular-nums text-[var(--text)]">{y.capYear}</span>
+                <span className="ml-auto tabular-nums text-[var(--text)]">{formatCapMoney(y.totalCapHit + y.deadMoney)} committed</span>
+                <span className={`ml-auto tabular-nums ${isOverCap(y.projectedSpace) ? 'text-[var(--bad)]' : 'text-[var(--good)]'}`}>
                   {isOverCap(y.projectedSpace) ? `${formatCapMoney(-y.projectedSpace)} over` : `${formatCapMoney(y.projectedSpace)} space`}
                 </span>
               </li>
@@ -98,6 +101,7 @@ export function CapDashboard({
           </ul>
         </div>
       </section>
+      <CapAdjustments summary={summary} leagueId={leagueId} onUpdated={onUpdated} />
     </div>
   )
 }

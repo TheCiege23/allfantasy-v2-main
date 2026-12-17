@@ -9,7 +9,8 @@
 import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import type { ExtensionEligibility } from './types'
-import { getEffectiveCap, getTotalCapHitForRoster, refreshContractLedgers } from './CapCalculationService'
+import { contractCharge, getEffectiveCap, getTotalCapHitForRoster, loadPracticeSquads, refreshContractLedgers } from './CapCalculationService'
+import { isExtensionDeadlinePast } from './contractTerms'
 import type { Prisma } from '@prisma/client'
 import { requireOwnedSalaryContract, ownedContractVersion, ContractMutationRefused,
   contractMutationFailure, type ContractMutationResult } from './ContractMutationGuard'
@@ -37,8 +38,12 @@ export async function getExtensionEligibility(
     where: { id: contractId, leagueId, configId: config.configId },
   })
   if (!contract) return null
-  if (!['active', 'option_exercised', 'tagged'].includes(contract.status) || contract.source === 'extension' || (contract.franchiseTagAt && contract.status !== 'tagged')) {
+  if (!['active', 'option_exercised', 'tagged'].includes(contract.status) || contract.source === 'extension'
+    || (contract.franchiseTagAt && contract.status !== 'tagged') || (contract.optionExercisedAt && contract.status !== 'option_exercised')) {
     return { eligible: false, contractId, currentSalary: contract.salary, extensionPrice: 0, maxExtensionYears: 0, reason: 'Contract not active' }
+  }
+  if (isExtensionDeadlinePast(config)) {
+    return { eligible: false, contractId, currentSalary: contract.salary, extensionPrice: 0, maxExtensionYears: 0, reason: 'The extension deadline has passed' }
   }
   const capYear = config.season ?? new Date().getFullYear()
   const inFinalYear = contract.yearSigned + contract.yearsTotal - 1 === capYear
@@ -92,15 +97,17 @@ export async function applyExtension(
         throw new ContractMutationRefused('Your team already used its extension this season')
       }
       // The team must stay under the cap in every season the new contract covers.
+      const squads = await loadPracticeSquads(config, [contract.rosterId], tx)
       for (let year = capYear; year <= capYear + newYears; year += 1) {
-        const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config.configId, contract.rosterId, year, tx)
+        const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config, contract.rosterId, year, tx)
         const ledger = await tx.salaryCapTeamLedger.findUnique({
           where: { configId_rosterId_capYear: { configId: config.configId, rosterId: contract.rosterId, capYear: year } },
           select: { rolloverUsed: true },
         })
         const cap = getEffectiveCap(config, year, ledger?.rolloverUsed ?? 0)
-        const replaced = year === capYear ? contract.salary : 0
-        const after = totalCapHit - replaced + newSalary + deadMoneyHit
+        const squad = squads.get(contract.rosterId)
+        const replaced = year === capYear ? contractCharge(contract, year, squad) : 0
+        const after = totalCapHit - replaced + contractCharge({ ...contract, salary: newSalary }, year, squad) + deadMoneyHit
         if (after > cap) {
           throw new ContractMutationRefused(`This extension puts your team $${after - cap} over the ${year} cap`)
         }

@@ -2,6 +2,7 @@
 [data-specialty="salary"] {
   --cap-key: var(--af-ice);
   --cap-edge: rgb(148 207 238 / 18%);
+  color-scheme: dark;
 }
 html:not([data-mode="light"]) [data-specialty="salary"] {
   --sp-bg: var(--af-night);
@@ -29,6 +30,7 @@ html:not([data-mode="light"]) [data-specialty="salary"] {
 html[data-mode="light"] [data-specialty="salary"] {
   --cap-key: #00647a;
   --cap-edge: rgb(7 64 96 / 18%);
+  color-scheme: light;
 }
 html[data-mode="light"] [data-specialty="salary"] > div { --sp-acc-text: var(--cap-key); }
 [data-specialty="salary"] :is(button,a,select,input,summary,textarea):focus-visible {
@@ -66,6 +68,7 @@ html:not([data-mode="light"]) [data-specialty="salary"] [data-cap-subview] secti
   color: var(--text);
   background-color: var(--surface2);
   border-color: var(--line2);
+  color-scheme: inherit;
   font-family: var(--af-body-face);
 }
 [data-specialty="salary"] [data-cap-subview] :is(th,dt) {
@@ -76,6 +79,7 @@ html:not([data-mode="light"]) [data-specialty="salary"] [data-cap-subview] secti
 [data-specialty="salary"] [data-cap-subview] :is(.tabular-nums,.text-2xl,.text-xl) {
   font-family: 'JetBrains Mono', monospace;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 [data-specialty="salary"] [data-cap-subview="rules"] dl > div {
   border-bottom: 1px solid var(--cap-edge);

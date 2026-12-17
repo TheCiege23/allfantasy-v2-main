@@ -65,6 +65,9 @@ import { DraftIntroGate } from '@/components/draft/DraftIntroGate'
 import type { DraftAiOverlaySignal, PlayerEntry } from '@/components/app/draft-room/PlayerPanel'
 import type { AuctionSpotlightPanelProps } from '@/components/app/draft-room/AuctionSpotlightPanel'
 import { buildAuctionTeamLines } from '@/lib/draft-room/auctionTeamLines'
+import { useContractTerms } from '@/components/salary-cap/ContractYearsPicker'
+import { defaultAuctionYears } from '@/lib/salary-cap/contractTerms'
+import { isSalaryCapWorkspaceLeague } from '@/lib/salary-cap/workspaceTabs'
 import type { RoundOneAnnouncementQueueItem } from '@/lib/draft-room/resolvePickAnnouncementAssets'
 import { resolvePickAnnouncementAssets, roundOneAnnouncementKey } from '@/lib/draft-room/resolvePickAnnouncementAssets'
 import { fillPickHeadshotsFromPool } from '@/lib/draft-room/fillPickHeadshotsFromPool'
@@ -2997,6 +3000,14 @@ export function DraftRoomPageClient({
     [leagueId],
   )
 
+  // A Salary Cap startup bid also offers a contract length; it starts at the league's default term.
+  const startupContractAuction = session?.draftType === 'auction' &&
+    !['rookie', 'dispersal', 'supplemental'].includes(session.draftModeLabel ?? '') && isSalaryCapWorkspaceLeague({ leagueType })
+  const contractTerms = useContractTerms(leagueId, startupContractAuction)
+  const [chosenYears, setChosenYears] = useState<number | null>(null)
+  const nominatedPlayer = session?.auction?.auctionState?.currentNomination?.playerName ?? null
+  useEffect(() => setChosenYears(null), [nominatedPlayer])
+  const contractYears = contractTerms ? chosenYears ?? defaultAuctionYears(contractTerms) : null
   const handleAuctionBid = useCallback(
     async (amount: number) => {
       setPickError(null)
@@ -3005,7 +3016,7 @@ export function DraftRoomPageClient({
         const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/auction/bid`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount }),
+          body: JSON.stringify({ amount, ...(contractTerms && chosenYears != null ? { contractYears: chosenYears } : {}) }),
         })
         const data = await res.json().catch(() => ({}))
         if (res.ok && data.session)
@@ -3015,7 +3026,7 @@ export function DraftRoomPageClient({
         setAuctionBidLoading(false)
       }
     },
-    [leagueId],
+    [leagueId, contractTerms, chosenYears],
   )
 
   const handleAuctionResolve = useCallback(async () => {
@@ -4572,6 +4583,7 @@ export function DraftRoomPageClient({
           onNominate: (player) => handleAuctionNominate({ name: player.playerName, position: player.position, team: player.team ?? null } as PlayerEntry),
           onBid: handleAuctionBid,
           onResolve: handleAuctionResolve,
+          contract: contractTerms && contractYears != null ? { terms: contractTerms, years: contractYears, onYears: setChosenYears } : null,
           timerRemainingSeconds: draftRoomState.timerMode === 'blocked' ? null : (session.timer?.remainingSeconds ?? null),
           timerStatus: draftRoomState.timerMode === 'blocked' ? 'none' : (session.timer?.status ?? 'none'),
           nominateLoading: auctionNominateLoading,

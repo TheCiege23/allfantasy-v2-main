@@ -103,6 +103,12 @@ export async function getSalaryCapConfig(
       compPickFormula: row.compPickFormula ?? undefined,
       offseasonPhase: row.offseasonPhase,
       offseasonPhaseEndsAt: row.offseasonPhaseEndsAt,
+      bidDiscountPercentPerYear: row.bidDiscountPercentPerYear,
+      practiceSquadCapPercent: row.practiceSquadCapPercent,
+      deadMoneyCurrentPercent: row.deadMoneyCurrentPercent,
+      practiceSquadDeadPercent: row.practiceSquadDeadPercent,
+      holdbackUntilDraftsFinish: row.holdbackUntilDraftsFinish,
+      extensionWindowEndsAt: row.extensionWindowEndsAt,
     }
   }
 
@@ -158,6 +164,14 @@ export async function getSalaryCapConfig(
   }
 }
 
+const CONTRACT_RULE_COLUMNS = ['bidDiscountPercentPerYear', 'practiceSquadCapPercent', 'deadMoneyCurrentPercent',
+  'practiceSquadDeadPercent', 'holdbackUntilDraftsFinish', 'extensionWindowEndsAt'] as const
+
+/** Only the optional contract rules the caller named; the database defaults cover the rest. */
+function contractRuleColumns(input: Record<string, unknown>) {
+  return Object.fromEntries(CONTRACT_RULE_COLUMNS.filter(key => input[key] !== undefined).map(key => [key, input[key]]))
+}
+
 export async function upsertSalaryCapConfig(
   leagueId: string,
   input: Partial<{
@@ -186,6 +200,12 @@ export async function upsertSalaryCapConfig(
     compPickFormula: object
     offseasonPhase: string | null
     offseasonPhaseEndsAt: Date | null
+    bidDiscountPercentPerYear: number
+    practiceSquadCapPercent: number
+    deadMoneyCurrentPercent: number
+    practiceSquadDeadPercent: number
+    holdbackUntilDraftsFinish: boolean
+    extensionWindowEndsAt: Date | null
   }>
 ): Promise<SalaryCapConfig | null> {
   const league = await prisma.league.findUnique({
@@ -232,6 +252,7 @@ export async function upsertSalaryCapConfig(
       compPickFormula: (input.compPickFormula ?? undefined) as object | undefined,
       offseasonPhase: input.offseasonPhase ?? null,
       offseasonPhaseEndsAt: input.offseasonPhaseEndsAt ?? null,
+      ...contractRuleColumns(input),
     },
     update: {
       ...(input.mode != null && { mode: input.mode }),
@@ -259,6 +280,7 @@ export async function upsertSalaryCapConfig(
       ...(input.compPickFormula !== undefined && { compPickFormula: input.compPickFormula as object }),
       ...(input.offseasonPhase !== undefined && { offseasonPhase: input.offseasonPhase }),
       ...(input.offseasonPhaseEndsAt !== undefined && { offseasonPhaseEndsAt: input.offseasonPhaseEndsAt }),
+      ...contractRuleColumns(input),
     },
   })
   return getSalaryCapConfig(leagueId)

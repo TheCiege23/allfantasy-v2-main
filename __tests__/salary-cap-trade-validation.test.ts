@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ config: vi.fn(), contracts: vi.fn(), league: vi.fn(), ledger: vi.fn(), hits: vi.fn(), teams: vi.fn(), rosters: vi.fn() }))
+const mocks = vi.hoisted(() => ({ config: vi.fn(), contracts: vi.fn(), league: vi.fn(), ledger: vi.fn(), hits: vi.fn(), teams: vi.fn(), rosters: vi.fn(), squads: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: { league: { findUnique: mocks.league },
   playerContract: { findMany: mocks.contracts }, salaryCapTeamLedger: { findUnique: mocks.ledger },
   leagueTeam: { findMany: mocks.teams }, roster: { findMany: mocks.rosters } } }))
 vi.mock('@/lib/salary-cap/SalaryCapLeagueConfig', () => ({ getSalaryCapConfig: mocks.config }))
-vi.mock('@/lib/salary-cap/CapCalculationService', () => ({ getTotalCapHitForRoster: mocks.hits,
+vi.mock('@/lib/salary-cap/CapCalculationService', async importOriginal => ({ ...await importOriginal<object>(),
+  getTotalCapHitForRoster: mocks.hits, loadPracticeSquads: mocks.squads,
   getEffectiveCap: (_config: unknown, _year: number, rollover: number) => 100 + rollover }))
 import { validateTradeCap } from '@/lib/salary-cap/SalaryCapTradeValidator'
 
@@ -19,6 +20,7 @@ beforeEach(() => {
   mocks.contracts.mockResolvedValue([contract])
   mocks.teams.mockResolvedValue([{ id: 'from', externalId: '1' }, { id: 'to', externalId: '2' }])
   mocks.rosters.mockResolvedValue([])
+  mocks.squads.mockResolvedValue(new Map())
   mocks.ledger.mockResolvedValue(null)
   mocks.hits.mockImplementation(async (_config: string, roster: string) => ({ totalCapHit: roster === 'from' ? 30 : 50, deadMoneyHit: 0 }))
 })

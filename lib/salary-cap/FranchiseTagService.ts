@@ -52,6 +52,9 @@ export async function getFranchiseTagEligibility(
   if (contract.franchiseTagAt || contract.status === 'tagged') {
     return { eligible: false, tagCost: 0, alreadyUsed: true, reason: 'This player has already been tagged on this contract' }
   }
+  if (contract.optionExercisedAt && contract.status !== 'option_exercised') {
+    return { eligible: false, tagCost: 0, alreadyUsed: false, reason: 'This player\u2019s rookie option already covers next season' }
+  }
   const alreadyUsed = await db.salaryCapEventLog.count({
     where: { leagueId, configId: config.configId, eventType: 'franchise_tag',
       AND: [{ metadata: { path: ['rosterId'], equals: rosterId } }, { metadata: { path: ['capYear'], equals: capYear + 1 } }] },
@@ -70,7 +73,7 @@ export async function getFranchiseTagEligibility(
   const tagCost = Math.max(Math.round(average), Math.ceil(contract.salary * (1 + config.capGrowthPercent / 100) - 1e-9))
   const tagYear = capYear + 1
   const [charges, ledger] = await Promise.all([
-    getTotalCapHitForRoster(config.configId, rosterId, tagYear, db),
+    getTotalCapHitForRoster(config, rosterId, tagYear, db),
     db.salaryCapTeamLedger.findUnique({
       where: { configId_rosterId_capYear: { configId: config.configId, rosterId, capYear: tagYear } },
       select: { rolloverUsed: true },

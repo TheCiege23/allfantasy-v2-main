@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { SpecialtyActionButton, SpecialtyReplayButton, spStyles } from '@/components/league/specialty/SpecialtyShell'
 import type { SalaryCapSummary } from '@/components/salary-cap/types'
 import { bidCapPreview, bidFits, clampSalary } from '@/lib/salary-cap/capHomeView'
+import { bidDiscountPercent, salaryForBid } from '@/lib/salary-cap/contractTerms'
 import s from './salary-specialty.module.css'
 
 /*
@@ -13,8 +14,7 @@ import s from './salary-specialty.module.css'
  * preview red, shakes the verdict and blocks the bid — the same rule the cap engine enforces.
  *
  * Not in this screen, on purpose: the handoff's "Place blind bid" submission and "AF value" button.
- * The salary cap engine has no free-agent contract-bid route yet (ContractBidService only settles
- * startup-auction wins), so the action continues to Waivers rather than pretending to file a sealed bid.
+ * The bid itself, with its contract length, is filed on Waivers, where the player is chosen.
  */
 
 const money = formatCapMoney
@@ -38,18 +38,20 @@ export function SalaryCapBidCheck({
   const [years, setYears] = useState(Math.min(maxYears, Math.max(minYears, 2)))
   const [shakeKey, setShakeKey] = useState(0)
 
-  const rows = useMemo(() => bidCapPreview(projection, salary, years), [projection, salary, years])
+  // `salary` is the bid; a league that rewards longer deals signs it for less.
+  const signed = (bid: number, y: number) => salaryForBid(cfg, bid, y)
+  const rows = useMemo(() => bidCapPreview(projection, salaryForBid(cfg, salary, years), years), [cfg, projection, salary, years])
   const fits = bidFits(rows)
   const maxCeiling = Math.max(1, ...rows.map((r) => r.ceiling))
 
   const step = (d: number) => {
     const next = clampSalary(salary + d, cfg.minimumSalary, maxSalary)
-    const nowFits = bidFits(bidCapPreview(projection, next, years))
+    const nowFits = bidFits(bidCapPreview(projection, signed(next, years), years))
     if (fits && !nowFits) setShakeKey((k) => k + 1)
     setSalary(next)
   }
   const pickYears = (y: number) => {
-    const nowFits = bidFits(bidCapPreview(projection, salary, y))
+    const nowFits = bidFits(bidCapPreview(projection, signed(salary, y), y))
     if (fits && !nowFits) setShakeKey((k) => k + 1)
     setYears(y)
   }
@@ -90,7 +92,7 @@ export function SalaryCapBidCheck({
         </section>
 
         <section className={`${spStyles.card} ${spStyles.pad} ${s.bidMain}`} style={{ gap: 16 }}>
-          <span className={spStyles.lbl}>Salary per year</span>
+          <span className={spStyles.lbl}>{cfg.bidDiscountPercentPerYear ? 'Your bid' : 'Salary per year'}</span>
           <div className={s.stepper}>
             <button type="button" className={`${spStyles.btn} ${s.stepBtn}`} onClick={() => step(-1)} disabled={salary <= cfg.minimumSalary} aria-label="Lower salary by $1">
               −$1
@@ -111,6 +113,12 @@ export function SalaryCapBidCheck({
               </button>
             ))}
           </div>
+
+          {cfg.bidDiscountPercentPerYear ? (
+            <p className={spStyles.t2} style={{ margin: 0 }}>
+              Signs at {money(signed(salary, years))} a year{years > 1 ? `, ${bidDiscountPercent(cfg, years)}% off for ${years} years` : ''}.
+            </p>
+          ) : null}
 
           <span className={spStyles.lbl}>Cap after this bid</span>
           {rows.length === 0 ? (

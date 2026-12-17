@@ -1,3 +1,4 @@
+import { readContractYears } from '@/lib/salary-cap/contractTerms'
 import { actingTeamRefusal, requestedRosterIdFrom, resolveActingRoster } from '@/lib/league/viewerTeams'
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
@@ -43,6 +44,7 @@ export async function PATCH(
       dropPlayerId: body.dropPlayerId,
       faabBid: body.faabBid,
       priorityOrder: body.priorityOrder,
+      contractYears: readContractYears(body),
     })
     if (!updated) return claimMutationError("Claim not found or not pending", 404)
     return NextResponse.json({ claim: updated })

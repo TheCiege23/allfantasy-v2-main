@@ -1,3 +1,4 @@
+import {CAP_ADJUSTMENT_SOURCE} from '@/lib/salary-cap/contractTerms'
 import {devyOptionValue} from '@/lib/devy/devyOptionValue'
 import {captureDraftAnalysisBasis} from './analysisBasis'
 import type {Prisma} from '@prisma/client'
@@ -22,11 +23,12 @@ export async function captureSpecialtyBasis(tx:Prisma.TransactionClient,league:{
    tx.salaryCapTeamLedger.findMany({where:{leagueId:session.leagueId,capYear:league.season},take:33,select:{rosterId:true,capSpace:true,totalCapHit:true,deadMoneyHit:true,capYear:true,rolloverUsed:true}}),
    tx.playerContract.findMany({where:{leagueId:session.leagueId,status:{in:['active','tagged','option_exercised']}},take:1001,select:{rosterId:true,playerId:true,salary:true,yearsTotal:true,contractYear:true,yearSigned:true}}),
    tx.salaryCapLeagueConfig.findUnique({where:{leagueId:session.leagueId},select:{startupCap:true,capGrowthPercent:true,contractMinYears:true,contractMaxYears:true,minimumSalary:true,auctionHoldback:true,rolloverEnabled:true,rolloverMax:true,createdAt:true}}),
-   tx.playerContract.findMany({where:{leagueId:session.leagueId,status:'cut'},take:1001,select:{id:true,rosterId:true,deadMoneyRemaining:true}}),
+   tx.playerContract.findMany({where:{leagueId:session.leagueId,status:'cut'},take:1001,select:{id:true,rosterId:true,source:true,deadMoneyRemaining:true}}),
   ])
   const declaredYear=obj(league.settings).capStartYear;
   const rules=config?{version:'salary-draft-rules-v1',...config,createdAt:undefined,capStartYear:Number.isInteger(declaredYear)?declaredYear:config.createdAt instanceof Date?config.createdAt.getUTCFullYear():null}:null;
-  salary=ledgers.length<=32&&contracts.length<=1000&&cuts.length<=1000?{state:'captured',ledgers,contracts,rules,deadMoney:cuts.map(c=>({id:c.id,rosterId:c.rosterId,charges:c.deadMoneyRemaining}))}:{state:'unavailable'}
+  // Only a commissioner credit may be negative, so the reader can still refuse a corrupt cut.
+  salary=ledgers.length<=32&&contracts.length<=1000&&cuts.length<=1000?{state:'captured',ledgers,contracts,rules,deadMoney:cuts.map(c=>({id:c.id,rosterId:c.rosterId,charges:c.deadMoneyRemaining,...(c.source===CAP_ADJUSTMENT_SOURCE?{adjustment:true}:{})}))}:{state:'unavailable'}
  }
  return{...base,college,salary,dispersal:session.draftModeLabel==='dispersal'||Object.keys(dispersal).length?dispersal:null}
 }

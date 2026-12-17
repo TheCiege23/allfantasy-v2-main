@@ -8,6 +8,9 @@ import { rosterContainsPlayer } from '@/lib/waiver-wire/roster-utils'
 import { computeDeadMoney } from './DeadMoneyService'
 import { refreshContractLedgers } from './CapCalculationService'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
+import { SCHEDULED_STATUSES } from './ContractMutationGuard'
+import { resolveContractYears, salaryForBid } from './contractTerms'
+import type { SalaryCapConfig } from './types'
 /** Settle cap terms in the same transaction as a native waiver or free-agent roster move. */
 export async function settleSalaryCapAcquisition(tx: Prisma.TransactionClient, input: {
   leagueId: string
@@ -15,6 +18,8 @@ export async function settleSalaryCapAcquisition(tx: Prisma.TransactionClient, i
   addPlayerId: string
   dropPlayerId: string | null
   bid: number | null
+  /** Seasons the manager offered. Not chosen = the league's shortest contract, as before. */
+  contractYears?: number
   previousRosterData: unknown
 }): Promise<void> {
   const { leagueId, rosterId, addPlayerId, dropPlayerId } = input
@@ -25,7 +30,9 @@ export async function settleSalaryCapAcquisition(tx: Prisma.TransactionClient, i
     || config.contractMinYears > config.contractMaxYears || config.minimumSalary < 0) {
     throw new Error('Invalid minimum contract terms.')
   }
-  const salary = Math.max(config.minimumSalary, input.bid ?? 0)
+  const years = resolveContractYears(config, input.contractYears, config.contractMinYears)
+  if (years == null) throw new Error(`Contract length must be ${config.contractMinYears} to ${config.contractMaxYears} seasons.`)
+  const salary = salaryForBid(config, input.bid ?? 0, years)
   if (!Number.isSafeInteger(salary)) throw new Error('Offer a whole-dollar salary.')
   const statuses = ['active', 'tagged', 'option_exercised']
   const contracts = await tx.playerContract.findMany({
@@ -47,7 +54,7 @@ export async function settleSalaryCapAcquisition(tx: Prisma.TransactionClient, i
       data: { status: 'cut', cutAt: new Date(), deadMoneyRemaining: deadMoney } })
     await tx.playerContract.updateMany({
       where: { leagueId, configId: config.configId, rosterId, playerId: drop.playerId,
-        status: 'tagged', yearSigned: { gt: capYear } }, data: { status: 'expired' },
+        status: { in: SCHEDULED_STATUSES }, yearSigned: { gt: capYear } }, data: { status: 'expired' },
     })
     await tx.salaryCapEventLog.create({ data: { leagueId, configId: config.configId, eventType: 'contract_cut',
       metadata: { contractId: drop.id, rosterId, playerId: drop.playerId, capYear, deadMoney } } })
@@ -55,15 +62,31 @@ export async function settleSalaryCapAcquisition(tx: Prisma.TransactionClient, i
   const player = await findSportsPlayerByLeagueId(config.sport, addPlayerId).catch(() => null)
   const signing = await tx.playerContract.create({ data: {
     leagueId, configId: config.configId, rosterId, playerId: addPlayerId, playerName: player?.name ?? null,
-    position: player?.position ?? null, salary, yearsTotal: config.contractMinYears,
+    position: player?.position ?? null, salary, yearsTotal: years,
     yearSigned: capYear, contractYear: 1, status: 'active', source: input.bid == null ? 'free_agent' : 'waiver_bid',
   } })
-  const releasedYears = drop ? Math.max(drop.yearSigned + drop.yearsTotal - capYear, drop.franchiseTagAt ? 2 : 1) : 0
-  const seasons = Math.max(config.contractMinYears, releasedYears)
+  const releasedYears = drop ? Math.max(drop.yearSigned + drop.yearsTotal - capYear, drop.franchiseTagAt || drop.optionExercisedAt ? 2 : 1) : 0
+  const seasons = Math.max(years, releasedYears)
   await refreshContractLedgers(tx, config, rosterId, capYear, seasons, true)
+  await assertHoldbackKept(tx, config, rosterId, capYear)
   await tx.salaryCapEventLog.create({ data: {
     leagueId, configId: config.configId, eventType: 'contract_signed',
     metadata: { contractId: signing.id, rosterId, playerId: addPlayerId, capYear, salary,
-      years: config.contractMinYears, source: signing.source },
+      years, source: signing.source, ...(input.bid != null ? { bid: input.bid } : {}) },
   } })
+}
+
+/** When the league locks its holdback, spending into it waits until every draft this season is finished. */
+async function assertHoldbackKept(tx: Prisma.TransactionClient, config: SalaryCapConfig, rosterId: string, capYear: number) {
+  if (!config.holdbackUntilDraftsFinish || config.auctionHoldback <= 0) return
+  const unfinished = await tx.draftSession.findFirst({
+    where: { leagueId: config.leagueId, sessionKind: { not: 'mock' }, status: { not: 'completed' } }, select: { id: true },
+  })
+  if (!unfinished) return
+  const ledger = await tx.salaryCapTeamLedger.findUnique({
+    where: { configId_rosterId_capYear: { configId: config.configId, rosterId, capYear } }, select: { capSpace: true },
+  })
+  if ((ledger?.capSpace ?? 0) < config.auctionHoldback) {
+    throw new Error(`$${config.auctionHoldback} of cap space is held back until the league's drafts finish.`)
+  }
 }

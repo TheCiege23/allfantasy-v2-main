@@ -470,6 +470,11 @@ async function runRosterLineupWithEngine(
       where: { id: input.rosterId },
       data: { playerData: input.nextPlayerData as Prisma.InputJsonValue },
     })
+    if (salaryLineup) {
+      const { settlePracticeSquadMove } = await import('@/lib/salary-cap/CapCalculationService')
+      const refusal = await settlePracticeSquadMove(tx, input.leagueId, input.rosterId, before, input.nextPlayerData, input.source !== 'commissioner_override')
+      if (refusal) throw new PracticeSquadCapRefused(refusal)
+    }
     if(input.automationAudit) {
       // Where every player sat before this automatic save, so the owner or commissioner can undo it
       // (lib/lineup-automation/automaticChangeUndo.ts). Placement only, never player details. The
@@ -533,6 +538,7 @@ async function runRosterLineupWithEngine(
   }) } catch(e) {
     const tournamentFailure = tournamentGameLineupFailure(e)
     if (tournamentFailure) return tournamentFailure
+    if (e instanceof PracticeSquadCapRefused) return { ok: false, error: e.message, status: 409 }
     if(e instanceof Error && e.message==='STALE_TEAM_LINEUP') return {ok:false,error:'Your roster changed while saving. Refresh and compare again.',status:409,...(input.expectedLineupVersion?{code:'LINEUP_CONFLICT' as const}:{})}
     throw e
   }
@@ -617,6 +623,9 @@ async function runRosterLineupWithEngine(
 
   return { ok: true }
 }
+
+/** Rolls the save back; the message is for the manager. */
+class PracticeSquadCapRefused extends Error {}
 
 /**
  * Experience on file for players this save moves onto the taxi squad, when the league has a rule it

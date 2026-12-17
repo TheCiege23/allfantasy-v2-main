@@ -300,6 +300,8 @@ export interface AuctionState {
   bidTimerEndAt: string | null
   /** Minimum next bid (currentBid + minIncrement). */
   minNextBid: number
+  /** Salary Cap startup auction: seasons the high bid offers. Absent = the league's default term. */
+  currentBidYears?: number
 }
 
 /** Per-roster remaining budget. */

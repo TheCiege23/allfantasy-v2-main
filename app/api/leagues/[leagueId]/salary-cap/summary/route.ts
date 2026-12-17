@@ -12,6 +12,9 @@ import { canManageSalaryRoster } from '@/lib/salary-cap/ContractMutationGuard'
 import { extensionTerms, CONTRACT_EXTENDED_EVENT } from '@/lib/salary-cap/ExtensionService'
 import { isFranchiseTagWindowOpen } from '@/lib/salary-cap/FranchiseTagService'
 import { projectSalaryBook } from '@/lib/salary-cap/FutureCapProjectionService'
+import { loadPracticeSquads } from '@/lib/salary-cap/CapCalculationService'
+import { CAP_ADJUSTMENT_SOURCE, DEFAULT_DEAD_MONEY_CURRENT_PERCENT, DEFAULT_PRACTICE_SQUAD_CAP_PERCENT, DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT,
+  isExtensionDeadlinePast, rookieOptionPrice } from '@/lib/salary-cap/contractTerms'
 import { prisma } from '@/lib/prisma'
 
 import { importedCapContractsNote } from '@/lib/salary-cap/importedContractsNote'
@@ -49,6 +52,7 @@ export async function GET(
       { metadata: { path: ['capYear'], equals: year } },
     ] },
   }) : 0
+  const extensionsOpen = config.extensionsEnabled && !isExtensionDeadlinePast(config)
   const [rosters, teams, book, credits, canManage, extended, tagged, events, lotteryRow, leagueRow] = await Promise.all([
     prisma.roster.findMany({ where: { leagueId }, orderBy: { id: 'asc' },
       select: { id: true, platformUserId: true, redraftRoster: { select: { teamName: true } } } }),
@@ -58,7 +62,7 @@ export async function GET(
       orderBy: { salary: 'desc' },
       select: {
         id: true, rosterId: true, playerId: true, playerName: true, position: true, salary: true,
-        yearsTotal: true, yearSigned: true, franchiseTagAt: true, status: true, source: true, deadMoneyRemaining: true,
+        yearsTotal: true, yearSigned: true, franchiseTagAt: true, optionExercisedAt: true, status: true, source: true, deadMoneyRemaining: true, metadata: true,
       },
     }),
     myRosterId ? prisma.salaryCapTeamLedger.findMany({ where: { ...scope, rosterId: myRosterId, capYear: { gte: capYear } },
@@ -97,22 +101,33 @@ export async function GET(
   const contracts = book.filter(c => c.rosterId === myRosterId)
   const activeContracts = current.filter(c => c.rosterId === myRosterId)
   const missing = imported && activeContracts.length === 0
-  const projection = myRosterId && config.configId && !missing ? projectSalaryBook(config, capYear, contracts, credits) : []
+  const squad = myRosterId ? (await loadPracticeSquads(config, [myRosterId])).get(myRosterId) : undefined
+  const projection = myRosterId && config.configId && !missing ? projectSalaryBook(config, capYear, contracts, credits, squad) : []
   const first = projection[0]
   const tagWindowOpen = isFranchiseTagWindowOpen(config, leagueRow)
   const own = activeContracts.map(c => {
     const display = row(c)
     const final = display.yearsRemaining === 0
     const terms = extensionTerms(config, c.salary)
-    const canExtend = final && config.extensionsEnabled && !extended && c.source !== 'extension'
-      && (!c.franchiseTagAt || c.status === 'tagged') && terms.maxExtensionYears >= Math.max(1, config.contractMinYears - 1)
+    const canExtend = final && extensionsOpen && !extended && c.source !== 'extension'
+      && (!c.franchiseTagAt || c.status === 'tagged') && (!c.optionExercisedAt || c.status === 'option_exercised') && terms.maxExtensionYears >= Math.max(1, config.contractMinYears - 1)
     return {
       ...display,
-      canPreviewTag: canManage && final && tagWindowOpen && !tagged && !c.franchiseTagAt && c.status !== 'tagged',
+      canPreviewTag: canManage && final && tagWindowOpen && !tagged && !c.franchiseTagAt && c.status !== 'tagged'
+        && (!c.optionExercisedAt || c.status === 'option_exercised'),
+      rookieOptionSalary: canManage ? rookieOptionPrice(config, c, capYear) ?? undefined : undefined,
+      practiceSquad: squad?.has(c.playerId) || undefined,
       extension: canManage && canExtend ? terms : undefined,
     }
   })
   const canEditRules = await canCommissionerAct(leagueId, userId, 'league').catch(() => false)
+  const teamNames = new Map(leagueTeams.map(t => [t.rosterId, t.teamName]))
+  // Charges and credits are public to the league: every one changes what a rival can spend.
+  const adjustments = book.filter(c => c.source === CAP_ADJUSTMENT_SOURCE && c.status === 'cut').map(c => {
+    const saved = c.metadata as { amount?: number; reason?: string } | null
+    return { id: c.id, rosterId: c.rosterId, teamName: teamNames.get(c.rosterId) ?? 'Team', capYear: c.yearSigned,
+      amount: Number(saved?.amount ?? 0), reason: String(saved?.reason ?? '') }
+  })
 
   return NextResponse.json({
     config: {
@@ -139,6 +154,12 @@ export async function GET(
       weightedLotteryEnabled: config.weightedLotteryEnabled,
       offseasonPhase: config.offseasonPhase,
       offseasonPhaseEndsAt: config.offseasonPhaseEndsAt ? config.offseasonPhaseEndsAt.toISOString() : null,
+      bidDiscountPercentPerYear: config.bidDiscountPercentPerYear ?? 0,
+      practiceSquadCapPercent: config.practiceSquadCapPercent ?? DEFAULT_PRACTICE_SQUAD_CAP_PERCENT,
+      deadMoneyCurrentPercent: config.deadMoneyCurrentPercent ?? DEFAULT_DEAD_MONEY_CURRENT_PERCENT,
+      practiceSquadDeadPercent: config.practiceSquadDeadPercent ?? DEFAULT_PRACTICE_SQUAD_DEAD_PERCENT,
+      holdbackUntilDraftsFinish: config.holdbackUntilDraftsFinish ?? false,
+      extensionWindowEndsAt: config.extensionWindowEndsAt ? config.extensionWindowEndsAt.toISOString() : null,
     },
     myRosterId: myRosterId ?? undefined,
     leagueTeams,
@@ -146,6 +167,7 @@ export async function GET(
     contractsNote: importedCapContractsNote(leagueRow?.platform, current.length)
       ?? (missing && myRosterId ? 'Your team has no current contracts on file. Ask your commissioner to check the import before planning bids.' : null),
     canImportContracts: imported && canEditRules,
+    adjustments,
     canEditRules,
     ledger: first ? {
       rosterId: myRosterId, capYear, totalCapHit: first.totalCapHit, deadMoneyHit: first.deadMoney,
@@ -157,6 +179,7 @@ export async function GET(
     expiringCount: own.filter(c => c.yearsRemaining === 0).length,
     extensionCandidatesCount: own.filter(c => c.extension).length,
     tagCandidatesCount: own.filter(c => c.canPreviewTag).length,
+    optionCandidatesCount: own.filter(c => c.rookieOptionSalary != null).length,
     deadMoneyTotal: first?.deadMoney ?? 0,
     rookieContractCount: activeContracts.filter((c) => c.source === 'rookie_draft').length,
     events: events.map((e) => ({
@@ -167,7 +190,7 @@ export async function GET(
       ? { name: leagueRow.name, sport: String(leagueRow.sport), season: leagueRow.season, teamCount: leagueRow.leagueSize, capYear }
       : null,
     deadContracts: contracts
-      .filter((c) => c.status === 'cut' && c.deadMoneyRemaining)
+      .filter((c) => c.status === 'cut' && c.source !== CAP_ADJUSTMENT_SOURCE && c.deadMoneyRemaining)
       .map((c) => {
         const dm = c.deadMoneyRemaining as Record<string, number> | null
         return { id: c.id, playerName: c.playerName, position: c.position, deadThisYear: dm && typeof dm[String(capYear)] === 'number' ? dm[String(capYear)] : 0 }

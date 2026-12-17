@@ -72,10 +72,10 @@ export function SalaryCapRulesView({
               : 'Use the contract limits below when planning your draft.'}</li>
             <li><strong>Check all five seasons.</strong> Cap space subtracts active salaries and dead money. The forecast includes recorded rollover only. Check a bid before committing future salary.</li>
             <li><strong>Review expiring deals.</strong> {c.extensionsEnabled
-              ? 'Extend in the final season before renewal. There is no separate extension date. The new salary applies immediately.'
+              ? `Extend in the final season before ${c.extensionWindowEndsAt ? formatTagWindowEnd(c.extensionWindowEndsAt) : 'renewal'}. The new salary applies immediately.`
               : 'Extensions are off.'} {c.franchiseTagEnabled ? 'A tag covers next season. Check the window below before renewal.' : 'Tags are off.'}</li>
             <li><strong>Rookie options.</strong> {c.rookieOptionEnabled
-              ? 'Enabled in league settings. Exercising an option is currently unavailable.'
+              ? `In the last season of a rookie contract, keep the player one more year at that salary${c.capGrowthPercent ? ` plus ${c.capGrowthPercent}%` : ''}.`
               : 'Off in this league.'} Rookie terms last {c.rookieContractYears} seasons.</li>
           </ol>
         </details>
@@ -84,6 +84,7 @@ export function SalaryCapRulesView({
           <div><dt className="text-[var(--muted)]">Startup cap</dt><dd className="text-[var(--text)]">${c.startupCap}</dd></div>
           <div><dt className="text-[var(--muted)]">Cap growth</dt><dd className="text-[var(--text)]">{c.capGrowthPercent}%</dd></div>
           <div><dt className="text-[var(--muted)]">Rollover</dt><dd className="text-[var(--text)]">{c.rolloverEnabled ? `Yes (max $${c.rolloverMax})` : 'No'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Practice squad</dt><dd className="text-[var(--text)]">Counts {c.practiceSquadCapPercent ?? 100}% of salary</dd></div>
           <div><dt className="text-[var(--muted)]">Cap floor</dt><dd className="text-[var(--text)]">{c.capFloorEnabled && c.capFloorAmount != null ? `$${c.capFloorAmount}` : 'Off'}</dd></div>
         </dl>
 
@@ -92,8 +93,10 @@ export function SalaryCapRulesView({
           <div><dt className="text-[var(--muted)]">Min / max years</dt><dd className="text-[var(--text)]">{c.contractMinYears}–{c.contractMaxYears}</dd></div>
           <div><dt className="text-[var(--muted)]">Rookie contract years</dt><dd className="text-[var(--text)]">{c.rookieContractYears}</dd></div>
           <div><dt className="text-[var(--muted)]">Minimum salary</dt><dd className="text-[var(--text)]">${c.minimumSalary}</dd></div>
-          <div><dt className="text-[var(--muted)]">Dead money</dt><dd className="text-[var(--text)]">{c.deadMoneyEnabled ? `On (${c.deadMoneyPercentPerYear}% of each later year)` : 'Off'}</dd></div>
-          <div><dt className="text-[var(--muted)]">Extensions</dt><dd className="text-[var(--text)]">{c.extensionsEnabled ? `1 per team per season, up to ${extensionYears} added season${extensionYears === 1 ? '' : 's'}` : 'Off'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Dead money</dt><dd className="text-[var(--text)]">{c.deadMoneyEnabled ? `${c.deadMoneyCurrentPercent ?? 100}% this season, then ${c.deadMoneyPercentPerYear}% of each later year. Practice squad: ${c.practiceSquadDeadPercent ?? 25}% this season only.` : 'Off'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Multi-year bids</dt><dd className="text-[var(--text)]">{c.bidDiscountPercentPerYear ? `${c.bidDiscountPercentPerYear}% off the salary per extra season` : 'No discount'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Rookie option</dt><dd className="text-[var(--text)]">{c.rookieOptionEnabled ? 'On' : 'Off'}</dd></div>
+          <div><dt className="text-[var(--muted)]">Extensions</dt><dd className="text-[var(--text)]">{c.extensionsEnabled ? `1 per team per season, up to ${extensionYears} added season${extensionYears === 1 ? '' : 's'}${c.extensionWindowEndsAt ? ` · ${Date.parse(c.extensionWindowEndsAt) <= Date.now() ? 'closed' : 'closes'} ${formatTagWindowEnd(c.extensionWindowEndsAt)}` : ''}` : 'Off'}</dd></div>
           <div><dt className="text-[var(--muted)]">Franchise tag</dt><dd className="text-[var(--text)]">{!c.franchiseTagEnabled ? 'Off' : c.offseasonPhaseEndsAt ? `On · window ${Date.parse(c.offseasonPhaseEndsAt) <= Date.now() ? 'closed' : 'closes'} ${formatTagWindowEnd(c.offseasonPhaseEndsAt)}` : 'On'}</dd></div>
         </dl>
 
@@ -101,7 +104,7 @@ export function SalaryCapRulesView({
         <dl className="mb-6 grid gap-2 text-sm sm:grid-cols-2">
           <div><dt className="text-[var(--muted)]">Startup</dt><dd className="text-[var(--text)] capitalize">{c.startupDraftType?.replace(/_/g, ' ')}</dd></div>
           <div><dt className="text-[var(--muted)]">Future draft</dt><dd className="text-[var(--text)] capitalize">{c.futureDraftType?.replace(/_/g, ' ')}</dd></div>
-          <div><dt className="text-[var(--muted)]">Auction holdback</dt><dd className="text-[var(--text)]">${c.auctionHoldback}</dd></div>
+          <div><dt className="text-[var(--muted)]">Auction holdback</dt><dd className="text-[var(--text)]">${c.auctionHoldback}{c.holdbackUntilDraftsFinish && c.auctionHoldback > 0 ? ', locked until drafts finish' : ''}</dd></div>
           <div><dt className="text-[var(--muted)]">Weighted lottery</dt><dd className="text-[var(--text)]">{c.weightedLotteryEnabled ? 'On' : 'Off'}</dd></div>
         </dl>
 

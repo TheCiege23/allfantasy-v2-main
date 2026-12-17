@@ -59,6 +59,8 @@ export type WaiverClaimInput = {
   userId?: string | null
   claimType?: string
   metadata?: Record<string, unknown> | null
+  /** Salary Cap: seasons this bid offers, stored in the claim's metadata. NaN = sent, but not a whole number. */
+  contractYears?: number
 }
 
 /** Stable codes for UI, history, and AI — align with `WAIVER_TX_RESULT_CODES` where applicable. */

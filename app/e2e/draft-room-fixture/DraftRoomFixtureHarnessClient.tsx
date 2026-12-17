@@ -9,6 +9,7 @@ export default function DraftRoomFixtureHarnessClient({
   initialSnapshot,
   poolCount,
   auction = false,
+  salaryCap = false,
   linear = false,
   isCommissioner = false,
   sport = 'NFL',
@@ -16,6 +17,7 @@ export default function DraftRoomFixtureHarnessClient({
 }: {
   sport?: FixtureSport
   auction?: boolean
+  salaryCap?: boolean
   /** `?draft=linear`: the same redraft room (a linear draft routes as snake), every round 1 → N. */
   linear?: boolean
   isCommissioner?: boolean
@@ -39,7 +41,7 @@ export default function DraftRoomFixtureHarnessClient({
         isCommissioner={isCommissioner}
         presentationVariant={auction || isDynasty ? 'default' : 'redraft_snake'}
         draftType={auction ? 'auction' : linear ? 'linear' : 'snake'}
-        leagueType={isDynasty ? 'dynasty' : 'redraft'}
+        leagueType={salaryCap ? 'salary_cap' : isDynasty ? 'dynasty' : 'redraft'}
         initialSnapshot={initialSnapshot}
         initialPoolReadiness={{ ready: true, entryCount: poolCount, source: 'db-cache', syncedAt: initialSnapshot.updatedAt }}
       />

@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
-import { getEffectiveCap } from './CapCalculationService'
+import { contractCharge, getEffectiveCap, loadPracticeSquads } from './CapCalculationService'
+import { SCHEDULED_STATUSES } from './ContractMutationGuard'
+import { isCapAdjustment } from './contractTerms'
 import type { SalaryCapConfig } from './types'
 
 export const tradeContractSelect = {
@@ -26,6 +28,7 @@ export async function readTradeContracts(db: Prisma.TransactionClient, leagueId:
 /** All participants are projected together; pairwise checks misprice multi-team salary swaps. */
 async function projectLedgers(
   tx: Prisma.TransactionClient, config: SalaryCapConfig, rosterIds: string[], contracts: TradeContractState[],
+  charge: (contract: TradeContractState, year: number) => number,
 ) {
   const capYear = config.season ?? new Date().getFullYear()
   if (!Number.isInteger(capYear) || capYear < 1900 || capYear > 3000
@@ -47,7 +50,7 @@ async function projectLedgers(
       }
       for (const [year, amount] of Object.entries(c.deadMoneyRemaining)) {
         if (!/^\d{4}$/.test(year) || !Number.isInteger(Number(year))
-          || typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0) {
+          || typeof amount !== 'number' || !Number.isSafeInteger(amount) || (amount < 0 && !isCapAdjustment(c.playerId))) {
           throw new SalaryCapSettlementRefused('Stored dead money is invalid; trade cannot be processed')
         }
         deadYears.push(Number(year))
@@ -68,7 +71,7 @@ async function projectLedgers(
     for (const rosterId of rosterIds) {
       const owned = contracts.filter(c => c.rosterId === rosterId)
       const totalCapHit = owned.filter(c => c.status !== 'cut' && c.yearSigned <= year
-        && c.yearSigned + c.yearsTotal > year).reduce((sum, c) => sum + c.salary, 0)
+        && c.yearSigned + c.yearsTotal > year).reduce((sum, c) => sum + charge(c, year), 0)
       const deadMoneyHit = owned.filter(c => c.status === 'cut').reduce((sum, c) => {
         const money = c.deadMoneyRemaining as Record<string, number> | null
         return sum + (money?.[String(year)] ?? 0)
@@ -116,14 +119,18 @@ async function planTradeContracts(
       throw new SalaryCapSettlementRefused(`Player ${move.playerId} must have exactly one owned, unexpired salary contract`)
     }
     seen.add(move.playerId)
-    const nextTag = all.filter(c => c.status === 'tagged' && c.yearSigned > year && c.playerId === move.playerId)
+    // Next season's tag or rookie option travels with the player.
+    const nextTag = all.filter(c => SCHEDULED_STATUSES.includes(c.status) && c.yearSigned > year && c.playerId === move.playerId)
     if (nextTag.some(c => c.rosterId !== move.fromRosterId) || nextTag.length > 1) {
-      throw new SalaryCapSettlementRefused('The scheduled franchise tag has inconsistent ownership')
+      throw new SalaryCapSettlementRefused('The scheduled franchise tag or rookie option has inconsistent ownership')
     }
     for (const row of [...matches, ...nextTag]) after.find(c => c.id === row.id)!.rosterId = move.toRosterId
   }
-  const rows = await projectLedgers(tx, config, rosterIds, after)
-  return { before, after, rows, config, year }
+  const squads = await loadPracticeSquads(config, rosterIds, tx)
+  // A traded player joins the active roster, so only players who stay keep the practice-squad rate.
+  const rows = await projectLedgers(tx, config, rosterIds, after, (c, capYear) =>
+    contractCharge(c, capYear, seen.has(c.playerId) ? undefined : squads.get(c.rosterId)))
+  return { before, after, rows, config, year, squads }
 }
 
 export async function previewTradeContracts(
@@ -135,7 +142,8 @@ export async function previewTradeContracts(
     const current = plan.rows.find(r => r.rosterId === rosterId && r.capYear === plan.year)!
     const first = plan.rows.find(r => r.rosterId === rosterId && r.violation)
     const beforeHit = plan.before.filter(c => c.rosterId === rosterId && c.status !== 'cut' &&
-      c.yearSigned <= plan.year && c.yearSigned + c.yearsTotal > plan.year).reduce((sum, c) => sum + c.salary, 0)
+      c.yearSigned <= plan.year && c.yearSigned + c.yearsTotal > plan.year)
+      .reduce((sum, c) => sum + contractCharge(c, plan.year, plan.squads.get(rosterId)), 0)
     return {
       rosterId, year: plan.year,
       spaceBefore: current.capSpace + current.totalCapHit - beforeHit,
