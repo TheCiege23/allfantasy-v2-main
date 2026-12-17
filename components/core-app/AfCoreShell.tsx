@@ -110,7 +110,8 @@ import './af-core-toolbar.css'
 import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
 import { PlayoffFilterSelect } from './PlayoffFilterSelect'
 import { playoffCounts, playoffSide, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
-import { PlayoffPositions } from './PlayoffPositionLabel'
+import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
+import { PlayoffBracketLabel, PlayoffBrackets, PlayoffPositions } from './PlayoffPositionLabel'
 import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
 import { LeagueAttention } from './LeagueAttention'
 import { LeagueTaskContext, RoleOverview, WelcomeLine, type LeagueTask } from './RoleOverview'
@@ -494,6 +495,7 @@ type AfCoreShellProps = {
   leagueTheme?: LeagueTheme | null
   /** Your record and place per league — the "6-3 · 2nd" line on the list (lib/core-app/railRecords.ts). */
   railRecords?: Record<string, RailRecord> | null
+  playoffBrackets?: Record<string, PlayoffBracketStatus>
   playoffPositions?: Record<string, PlayoffPosition | null>
   /** Unread league-chat messages per league — the chat bubble's own count (getChatBadge `byLeague`). */
   railUnread?: Record<string, number> | null
@@ -2198,6 +2200,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
       native={props.nativeLeague}
       source={props.lineupHandoff}
     />
+  const selectedBracket = props.selectedLeagueId ? props.playoffBrackets?.[props.selectedLeagueId] : undefined
   const selectedLeagueName = selectedLeague ? (railLabels.get(selectedLeague.id) ?? selectedLeague.name) : null
   const chatBar = props.leagueFirst && props.selectedLeagueId ? (
     <LeagueChatBar leagueId={props.selectedLeagueId} leagueName={selectedLeagueName} preview={props.leagueChatPreview ?? null} />
@@ -2658,6 +2661,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   attention={attention}
                   matchupHref={matchupHref}
                   record={record}
+                  playoffBracket={props.playoffBrackets?.[l.id]}
                   playoffPosition={railPositions.get(l.id)}
                 />
               </Link>
@@ -3225,6 +3229,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         </header>
 
         <main className="af-content" id="af-content" tabIndex={-1}>
+          {selectedBracket ? <div className="af-league-bracket-status"><PlayoffBracketLabel status={selectedBracket} /></div> : null}
           {/*
             ⚠ COMPLIANCE, NOT CHROME — AND IT SITS IN THE SHELL SO NO SCREEN CAN
             FORGET IT. /dashboard carried this and /core did not, which made it a
@@ -3342,9 +3347,11 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               <CoreNavPendingContext.Provider value={navPending != null}>
                 <LeagueTaskContext.Provider value={setLeagueTask}>
                   <LeagueAttention.Provider value={railAttention}>
-                    <PlayoffPositions.Provider value={props.playoffPositions ?? {}}>
-                      <PlayerCardProvider>{children}</PlayerCardProvider>
-                    </PlayoffPositions.Provider>
+                    <PlayoffBrackets.Provider value={props.playoffBrackets ?? {}}>
+                      <PlayoffPositions.Provider value={props.playoffPositions ?? {}}>
+                        <PlayerCardProvider>{children}</PlayerCardProvider>
+                      </PlayoffPositions.Provider>
+                    </PlayoffBrackets.Provider>
                   </LeagueAttention.Provider>
                 </LeagueTaskContext.Provider>
               </CoreNavPendingContext.Provider>

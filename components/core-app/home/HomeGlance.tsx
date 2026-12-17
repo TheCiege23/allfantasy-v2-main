@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { OptionalInfo } from '../OptionalInfo'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { COMMS_OPEN_EVENT } from '../comms/commsEvents'
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useHomeActivity } from './useHomeActivity'
 import { BriefContext, activityReason } from './BriefActions'
 import type { ActivityFeed } from '@/lib/core-app/homeActivity'
@@ -16,6 +16,7 @@ import { homeGlanceMessages } from '@/lib/core-app/messages/homeGlance'
 import { formatLabelText } from '@/lib/core-app/dashboard3aCopy'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
+import { PlayoffBracketLabel, PlayoffBrackets } from '@/components/core-app/PlayoffPositionLabel'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
 import type { GlanceGroup, GlanceReason, GlanceRow, HomeGlance as HomeGlanceData } from '@/lib/core-app/homeGlance'
 import '@/components/core-app/home/af-home-glance.css'
@@ -323,6 +324,7 @@ function reasonTone(reasons: GlanceReason[]): 'bad' | 'warn' | 'info' | null {
 }
 
 function GlanceRowView({ row }: { row: GlanceRow }) {
+  const bracket = useContext(PlayoffBrackets)[row.id]
   const m = useMessages(homeGlanceMessages)
   const { language } = useOptionalLanguage()
   const tone = reasonTone(row.reasons)
@@ -357,6 +359,7 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
           {row.isCommissioner ? <CommissionerBadge /> : null}
         </b>
         {meta ? <em>{meta}</em> : null}
+        {bracket && !row.island ? <PlayoffBracketLabel status={bracket} /> : null}
         {row.reasons.length > 0 ? (
           <span className="af-hgl-reasons">
             {row.reasons.map((r) => (

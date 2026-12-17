@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { ScrollableTabs } from '../ScrollableTabs'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
-import { PlayoffPositions } from '../PlayoffPositionLabel'
+import { PlayoffBrackets, PlayoffPositions } from '../PlayoffPositionLabel'
 import { PlayoffFilterSelect } from '../PlayoffFilterSelect'
 import { directoryPosition, playoffCounts, playoffSide, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
 import { LeagueAttention } from '../LeagueAttention'
@@ -778,17 +778,21 @@ function DirectoryFocus({ leagues, islandsOf }: Parameters<typeof LeagueRows>[0]
   const view = useMessages(homeGlanceMessages)
   const copy = useMessages(railRowMessages)
   // Partition once in urgency order. Keep paired islands attached to their parent.
+  const brackets = useContext(PlayoffBrackets)
+  const confirmed: MyLeaguesLeague[] = []
   const inside: MyLeaguesLeague[] = []
   const needs: MyLeaguesLeague[] = []
   const rest: MyLeaguesLeague[] = []
   for (const league of leagues) {
-    if (playoffSide(directoryPosition(league, positions[league.id])) === 'inside') inside.push(league)
+    const bracket = brackets[league.id]
+    if (bracket === 'contention' || bracket === 'competing' || bracket === 'clinched') confirmed.push(league)
+    else if (!bracket && playoffSide(directoryPosition(league, positions[league.id])) === 'inside') inside.push(league)
     else if (league.tier === 'needs') needs.push(league)
     else rest.push(league)
   }
   const count = (rows: MyLeaguesLeague[]) => rows.reduce((n, row) => n + 1 + (islandsOf.get(row.id)?.length ?? 0), 0)
-  const primary = inside.length ? inside : needs.length ? needs : rest
-  const title = inside.length ? copy.playoffInside : needs.length ? g.needsTitle : g.allLeagues
+  const primary = confirmed.length ? [...confirmed, ...inside] : inside.length ? inside : needs.length ? needs : rest
+  const title = confirmed.length ? copy.playoffPriorities : inside.length ? copy.playoffInside : needs.length ? g.needsTitle : g.allLeagues
   const more = primary.slice(3)
   function folded(rows: MyLeaguesLeague[], label: string) {
     if (!rows.length || rows === primary) return null
@@ -802,7 +806,7 @@ function DirectoryFocus({ leagues, islandsOf }: Parameters<typeof LeagueRows>[0]
   if (!primary.length) return null
   return (
     <div className="af-directory-focus">
-      <section className="af-hgl-block af-mlr-tier" data-tier={inside.length ? 'playing' : primary[0].tier}>
+      <section className="af-hgl-block af-mlr-tier" data-tier={confirmed.length || inside.length ? 'playing' : primary[0].tier}>
         <div className="af-hgl-block-head af-mlr-tier-head">
           <h2>{title} <span className="af-num">{count(primary)}</span></h2>
         </div>

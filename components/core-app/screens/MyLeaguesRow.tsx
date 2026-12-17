@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { CoreNavIcon } from '../CoreNavIcon'
-import { PlayoffPositionLabel, PlayoffPositions } from '../PlayoffPositionLabel'
+import { PlayoffBracketLabel, PlayoffBrackets, PlayoffPositionLabel, PlayoffPositions } from '../PlayoffPositionLabel'
 import { directoryPosition } from '@/lib/core-app/playoffFilter'
 import { LeagueAttention } from '../LeagueAttention'
 import { Fragment, useContext } from 'react'
@@ -45,6 +45,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
   const name = exile ? coreUiCopy('Exile Island', language) : league.hub?.name ?? league.name
   const href = league.hub?.href ?? (isNativePlatform(league.platform) ? leagueEntryHref(league) : league.href)
   const id = encodeURIComponent(league.id)
+  const bracket = useContext(PlayoffBrackets)[league.id]
   const position = directoryPosition(league, useContext(PlayoffPositions)[league.id])
   const signals = useContext(LeagueAttention).get(league.id)
   const offer = signals?.includes('offer')
@@ -100,7 +101,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
               </Fragment>
             ))}
           </em>
-          {position && !exile ? <PlayoffPositionLabel position={position} /> : null}
+          {!exile && bracket ? <PlayoffBracketLabel status={bracket} /> : position && !exile ? <PlayoffPositionLabel position={position} /> : null}
           {reason || league.standing || league.health ? (
             <span className="af-hgl-reasons">
               {reason ? (
