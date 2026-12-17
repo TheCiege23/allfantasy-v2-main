@@ -38,6 +38,25 @@ function metaOf(name: string): string {
 }
 
 describe('league switcher rows carry your record', () => {
+  it('filters bracket results in the All leagues menu and keeps the playoff counts scoped to search', () => {
+    const states = ['clinched', 'competing', 'contention', 'eliminated', 'champion'] as const
+    open([...states.map(bracket => ({ id: bracket, name: bracket, platform: 'manual', sport: 'NFL', bracket })),
+      { id: 'other', name: 'Other', platform: 'manual', sport: 'NFL' }])
+    const control = screen.getByLabelText('Filter by playoff position')
+    for (const value of states) {
+      fireEvent.change(control, { target: { value } })
+      expect(document.querySelectorAll('.af-scope-league')).toHaveLength(1)
+      expect(document.querySelector('.af-scope-league-name')?.textContent).toContain(value)
+    }
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'Other' } })
+    expect(control.querySelector('option[value=champion]')?.textContent).toContain('(0)')
+    expect(document.querySelectorAll('.af-scope-league')).toHaveLength(0)
+    fireEvent.change(search, { target: { value: '' } })
+    fireEvent.change(control, { target: { value: 'all' } })
+    expect(document.querySelectorAll('.af-scope-league')).toHaveLength(6)
+  })
+
   it('shows W-L and your place after the sport and platform', () => {
     open([
       { id: 'a', name: '33 1/3% Active', platform: 'sleeper', sport: 'NFL', record: { wins: 6, losses: 3, ties: 0, rank: 2, teams: 12 } },

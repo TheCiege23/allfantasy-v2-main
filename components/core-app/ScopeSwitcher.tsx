@@ -35,6 +35,10 @@ import { useMessages } from '@/components/i18n/useMessages'
 import { scopeSwitcherMessages } from '@/lib/core-app/messages/scopeSwitcher'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
+import { PlayoffFilterSelect } from './PlayoffFilterSelect'
+import { matchesPlayoffFilter, playoffCounts, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
+import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
+import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
 import '@/components/core-app/af-scope-switcher.css'
 
 /**
@@ -77,6 +81,8 @@ export function ScopeResetLink({ children, className, current }: { children: Rea
 }
 
 export type ScopeSwitcherLeague = {
+  position?: PlayoffPosition
+  bracket?: PlayoffBracketStatus
   id: string
   name: string
   platform: string
@@ -202,6 +208,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
   const railMsg = useMessages(railRowMessages)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [playoffs, setPlayoffs] = useState<PlayoffFilter>('all')
   const [filter, setFilter] = useState<ListFilter>(() => filterFromScope(scopeValue))
   const [editing, setEditing] = useState(false)
   const [showHidden, setShowHidden] = useState(false)
@@ -239,6 +246,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
     if (open) return
     setQuery('')
     setEditing(false)
+    setPlayoffs('all')
     setFilter(filterFromScope(scopeValue))
   }, [open, scopeValue])
 
@@ -282,7 +290,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
     return out
   }, [leagues, filter, favorites])
 
-  const shownLeagues = useMemo(() => {
+  const scopedLeagues = useMemo(() => {
     const ordered = orderOverride ? applyLeagueOrder(offered, orderOverride) : offered
     const matched = q
       ? ordered.filter(
@@ -294,6 +302,10 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
       : ordered.filter((l) => revealHidden || !hidden.has(l.id) || l.id === selectedLeagueId)
     return matched.filter((l) => passes(filter, l, favorites))
   }, [offered, orderOverride, labels, q, revealHidden, hidden, selectedLeagueId, filter, favorites])
+
+  const countsByPlayoff = useMemo(() => playoffCounts(scopedLeagues), [scopedLeagues])
+  const shownLeagues = useMemo(() => playoffs === 'all' ? scopedLeagues :
+    scopedLeagues.filter(l => matchesPlayoffFilter(playoffs, l.position, l.bracket)), [scopedLeagues, playoffs])
 
   /*
    * ⚠ BY SPORT, THE WAY THE DESKTOP RAIL IS (user report, 2026-11-08: "the league list on mobile does
@@ -577,7 +589,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
             <div className="af-scope-filters">
               <div className="af-scope-group" role="group" aria-label={m.scope}>
                 <div className="af-scope-chips">
-                  {chip('all', !anyFilter, leagues.length, () => setFilter(NO_FILTER), scopeLabelText('All leagues', language))}
+                  {chip('all', !anyFilter && playoffs === 'all', leagues.length, () => { setFilter(NO_FILTER); setPlayoffs('all') }, scopeLabelText('All leagues', language))}
                   {chip(
                     'fav',
                     filter.fav,
@@ -586,6 +598,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
                     <>★ {m.favorites}</>,
                     { disabled: favCount === 0, title: favCount === 0 ? m.starToUse : undefined },
                   )}
+                  <PlayoffFilterSelect value={playoffs} counts={countsByPlayoff} onChange={setPlayoffs} />
                   {hiddenCount > 0 && !editing ? (
                     <button
                       type="button"
@@ -658,7 +671,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
                   ) : null}
                 </div>
               ) : null}
-              {offerHome ? (
+              {offerHome && playoffs === 'all' ? (
                 <Link
                   href={filterHref(homeValue ?? null)}
                   className="af-scope-apply"

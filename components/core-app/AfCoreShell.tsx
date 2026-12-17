@@ -3010,7 +3010,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   : m?.standing?.elimination
                     ? { state: 'alive', rank: m.standing.rank, outOf: m.standing.outOf }
                     : null
-                return { ...league, imageUrl: row?.imageUrl, exileOf: row?.exileOf, record, field }
+                return {
+                  ...league, imageUrl: row?.imageUrl, exileOf: row?.exileOf, record, field,
+                  position: railPositions.get(league.id), bracket: props.playoffBrackets?.[league.id],
+                }
               })}
               scopeValue={props.scope.value}
               label={props.scope.label}
