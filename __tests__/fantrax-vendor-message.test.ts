@@ -17,6 +17,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { resetFantraxHoldsForTests } from '@/lib/league-import/fantrax/accessHold'
 import { getFantraxLeagueInfo, getFantraxLeagueTeams, getFantraxLeagues, humanizeVendorMessage } from '@/lib/league-import/fantrax/fantraxApi'
 
 /** Verbatim from the production screenshot. Not a paraphrase. */
@@ -95,6 +96,7 @@ describe('humanizeVendorMessage', () => {
  */
 describe('the request path uses it', () => {
   afterEach(() => {
+    resetFantraxHoldsForTests()
     vi.unstubAllGlobals()
   })
 
