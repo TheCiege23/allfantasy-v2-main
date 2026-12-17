@@ -34,6 +34,7 @@ import {
 import { rookieLotteryBroadcast } from '@/lib/rookie-order/rookieLotteryBroadcast'
 import { rookieLotteryRevealEnd } from '@/lib/rookie-order/rookieBallLottery'
 import { postRookieLotteryResults, rookieLotteryChatId } from '@/lib/rookie-order/rookieLotteryChat'
+import { LOTTERY_FORMAT_LABELS, LOTTERY_RANKING_LABELS, LOTTERY_SETTINGS_CATEGORY, lotterySchedulePost } from '@/lib/rookie-order/rookieLotteryPosts'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
 import {
   activeSpecialRookieOrder, isSpecialRookieOrderMode, rookieLotterySettings, SPECIAL_ROOKIE_ORDER_LABELS, type RookieLotteryFormat, type RookieLotteryRanking,
@@ -44,9 +45,6 @@ export const dynamic = 'force-dynamic'
 function orderLabel(mode: unknown): string {
   return isSpecialRookieOrderMode(mode) ? SPECIAL_ROOKIE_ORDER_LABELS[mode] : mode === 'reverse_max_pf' ? 'Reverse Max PF' : 'Worst to First'
 }
-
-const LOTTERY_FORMAT_LABELS: Record<RookieLotteryFormat, string> = { nba_2027: 'New NBA format (2027)', weighted: 'Weighted lottery' }
-const LOTTERY_RANKING_LABELS: Record<RookieLotteryRanking, string> = { record: 'Standings', max_pf: 'Max PF' }
 
 /** First-round picks of this draft that changed hands: the team whose balls they ride on → who makes the pick. */
 async function tradedFirsts(leagueId: string, userId: string, season: number) {
@@ -242,7 +240,7 @@ export async function PUT(
     changes.push({ field: 'Rookie Lottery Ranking', oldValue: LOTTERY_RANKING_LABELS[before.ranking], newValue: LOTTERY_RANKING_LABELS[lottery.ranking] })
   }
   if (changes.length > 0) {
-    await notifyCommissionerChange(leagueId, session.user.id, 'Rookie Draft Settings', changes).catch(() => {})
+    await notifyCommissionerChange(leagueId, session.user.id, LOTTERY_SETTINGS_CATEGORY, changes).catch(() => {})
   }
 
   // The popup's rookie order follows this setting; members get a "What changed" card when it moves.
@@ -285,11 +283,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ le
   if (!saved) return NextResponse.json({ error: 'This rookie lottery can no longer be scheduled.' }, { status: 409 })
   if (saved.changed) {
     const url = lotteryViewerUrl(leagueId, saved.season)
-    const message = scheduledAt
-      ? `The ${saved.season} rookie draft lottery is scheduled for ${scheduledAt.slice(0, 16).replace('T', ' ')} UTC. See your local time, ball count, and odds in the lottery room: ${url}`
-      : `The ${saved.season} rookie draft lottery is awaiting a new time. Lottery room: ${url}`
     try {
-      await createLeagueChatMessage(leagueId, userId, message, { type: 'system', metadata: { actionHref: url, rookieLotterySeason: saved.season } })
+      await createLeagueChatMessage(leagueId, userId, lotterySchedulePost(saved.season, scheduledAt, url), { type: 'system', metadata: { actionHref: url, rookieLotterySeason: saved.season } })
     } catch {
       return NextResponse.json({ ok: true, scheduledAt, warning: 'The schedule was saved, but the league chat announcement could not be posted.' })
     }
