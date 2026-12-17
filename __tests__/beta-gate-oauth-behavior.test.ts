@@ -60,6 +60,14 @@ vi.mock("@/lib/prisma", () => ({
     $transaction: mocks.transaction,
   },
 }))
+// Creating an account starts the owner email and the funnel event without waiting for them. Left real they
+// outlive the test: a warning logged after the file closes fails the CI shard ("Closing rpc while
+// onUserConsoleLog was pending"), and a machine with an email key would send the message.
+vi.mock("@/lib/notifications/notifyOwnerOfNewSignup", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/notifications/notifyOwnerOfNewSignup")>()),
+  notifyOwnerOfNewSignup: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock("@/lib/analytics/recordFunnelEvent", () => ({ recordFunnelEvent: vi.fn().mockResolvedValue(true) }))
 vi.mock("@/lib/auth/SharedAccountBootstrapService", () => ({ ensureSharedAccountProfile: mocks.ensureSharedAccountProfile }))
 vi.mock("@/lib/signup/UsernameProfanityGuard", () => ({ hasProfanityInUsername: mocks.hasProfanityInUsername }))
 vi.mock("@/lib/xp-progression/TierResolver", () => ({

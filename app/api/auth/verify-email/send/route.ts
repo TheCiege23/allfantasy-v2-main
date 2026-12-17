@@ -16,9 +16,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 })
   }
 
-  const { getClientIp, rateLimit } = await import("@/lib/rate-limit")
+  const { getClientIp } = await import("@/lib/rate-limit")
+  const { consumeSharedRateLimit } = await import("@/lib/security/sharedRateLimit")
   const ip = getClientIp(req)
-  const rl = rateLimit(`verify-email:${userId}:${ip}`, 3, 120_000)
+  const rl = await consumeSharedRateLimit(`verify-email:${userId}:${ip}`, 3, 120)
   if (!rl.success) {
     return NextResponse.json({ error: "RATE_LIMITED", message: "Please wait before requesting another email." }, { status: 429 })
   }

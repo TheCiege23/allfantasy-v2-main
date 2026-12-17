@@ -1,4 +1,6 @@
 import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
+import { STANDINGS_LOCKS_FROM_WEEK } from '@/lib/pirate/balance'
+import { readPirateLockAdvice } from '@/lib/pirate/lockAdvice'
 import { readPirateWeekAction } from '@/lib/pirate/service'
 import 'server-only'
 
@@ -101,6 +103,7 @@ export async function resolveLeagueIntelligenceGrounding(args: {
     if (['af', 'manual', 'allfantasy'].includes(league.platform) && isPirateLeague(league)) {
       const rules = readPirateRules(league.settings)
       const action = await withTimeout(readPirateWeekAction(leagueId, userId), 2500).catch(() => null)
+      const locks = await withTimeout(readPirateLockAdvice(leagueId, userId), 2500).catch(() => null)
       const trade = { protected_only: 'Protected players may be exchanged during the active matchup.',
         open: 'Ordinary trading is allowed subject to existing reservations.',
         disabled: 'Voluntary trading is disabled.' }[rules.tradePolicy]
@@ -109,8 +112,13 @@ export async function resolveLeagueIntelligenceGrounding(args: {
         rules.claimTiming === 'before_matchup' ? 'The winner’s private ranked list is used after the result.' : 'The winner can choose a player after the matchup finalizes.',
         trade,
         rules.playoffClaims ? 'Championship bracket matchups can award steals.' : 'Playoff matchups do not award steals.',
+        rules.keepLastWeekLocks ? 'A manager who saves no locks keeps last week’s.' : 'Locks do not carry over. A manager who saves none has nobody protected.',
+        rules.maxStealsPerSeason ? `Each team may steal at most ${rules.maxStealsPerSeason} players a season.` : '',
+        rules.stealCooldownWeeks ? `A team must wait ${rules.stealCooldownWeeks} weeks before stealing from the same team again.` : '',
+        rules.standingsLocks ? `From week ${STANDINGS_LOCKS_FROM_WEEK}, the bottom third of the standings gets one more lock and the top third one fewer.` : '',
+        locks ?? '',
         action ? `Viewer action for week ${action.week}: ${action.label}. Deadline: ${action.deadline?.toISOString() ?? 'unverified'}.` : 'No current Pirate action was found for this viewer.',
-      ].join('\\n')
+      ].filter(Boolean).join('\\n')
     }
     if (league.platform !== 'sleeper' || !league.platformLeagueId) return null
     const sid = league.platformLeagueId

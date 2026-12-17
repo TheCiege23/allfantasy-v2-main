@@ -24,7 +24,7 @@ const MOCK_TX: Tx[] = [
   { id: 'tx-2', addPlayerId: 'player-3', dropPlayerId: null, faabSpent: 0, processedAt: new Date('2026-01-03T12:00:00.000Z').toISOString() },
 ]
 
-export function WaiverWireHarnessClient() {
+export function WaiverWireHarnessClient({ contracts = false }: { contracts?: boolean }) {
   const [wireOpen, setWireOpen] = useState(true)
   const [players] = useState<Player[]>(MOCK_PLAYERS)
   const [claims, setClaims] = useState<Claim[]>([
@@ -388,6 +388,7 @@ export function WaiverWireHarnessClient() {
         player={drawerPlayer}
         faabMode
         faabRemaining={74}
+        contractTerms={contracts ? { contractMinYears: 1, contractMaxYears: 4, rookieContractYears: 3, minimumSalary: 1, bidDiscountPercentPerYear: 5 } : null}
         hasOpenRosterSpot={false}
         rosterPlayers={rosterPlayers}
         rosterPlayerIds={rosterPlayerIds}

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { getSessionAndProfile } from "@/lib/auth-guard"
 import { prisma } from "@/lib/prisma"
-import { getClientIp, rateLimit } from "@/lib/rate-limit"
+import { getClientIp } from "@/lib/rate-limit"
+import { consumeSharedRateLimit } from "@/lib/security/sharedRateLimit"
 import { SMS_CONSENT_TEXT, SMS_CONSENT_VERSION } from "@/lib/legal/smsProgram"
 import { normalizePhoneE164 } from "@/lib/phone/e164"
 import { SMS_INTERNATIONAL_NEEDS_PLAN_ERROR, decideSmsNumberForSignedInUser } from "@/lib/phone/smsRegion"
@@ -14,8 +15,10 @@ export async function POST(req: Request) {
   if (!userId) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 })
 
   const ip = getClientIp(req)
-  const rl = rateLimit(`phone-start:${userId}:${ip}`, 3, 120_000)
-  if (!rl.success) {
+  const rl = await consumeSharedRateLimit(`phone-start:${userId}:${ip}`, 3, 120)
+  // ⚠ The resend pause alone let one account text about 90 numbers an hour, each billed to us.
+  const perUser = rl.success ? await consumeSharedRateLimit(`phone-start-user:${userId}`, 10, 60 * 60) : rl
+  if (!perUser.success) {
     return NextResponse.json({ error: "RATE_LIMITED", message: "Please wait before requesting another code." }, { status: 429 })
   }
 

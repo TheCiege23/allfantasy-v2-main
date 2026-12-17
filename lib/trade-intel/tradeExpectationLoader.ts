@@ -190,7 +190,7 @@ export async function loadTradeExpectation(
     tradesEnabled = null
   } else if (formatRules?.concept === 'pirate') {
     // Provider acceptance does not prove compliance with the house-wide
-    // Thursday kickoff through Monday-final trade lock.
+    // lock from the week's first game until its last.
     tradesEnabled = null
   } else if (context.variant.bestBall) {
     tradesEnabled = leagueRow.bbTradesEnabled ?? null

@@ -20,6 +20,7 @@ import Link from 'next/link'
 import { Anchor, Clock3, LockKeyhole, Shield, Skull, Sparkles, X } from 'lucide-react'
 import { PlayerAvatar } from '@/components/league/native/screens/PlayerAvatar'
 import type { PiratePlayerPresentation } from '@/lib/pirate/playerPresentation'
+import { pirateHouseRuleLines, type PirateRules } from '@/lib/pirate/rules'
 import './pirate-identity.css'
 
 type Player = { id: string; playerId: string; playerName: string; position: string; team: string | null; slotType: string; injuryStatus?: string | null; byeWeek?: number | null }
@@ -40,7 +41,7 @@ type Claim = {
 }
 type Data = {
   league: { id: string; name: string | null; sport: string; rosterLimit: number }
-  rules: { exchangeRequiresConsent?: boolean; protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
+  rules: Partial<PirateRules> & { protectionLimit: number; claimHours: number; selectionHours: number; overflowGraceHours: number; playoffClaims: boolean }
   season: { playoffStartWeek: number }
   week: number
   lockAt: string | null
@@ -189,6 +190,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
     return () => { cancelled = true }
   }, [refresh])
 
+  const houseRules = pirateHouseRuleLines(data?.rules ?? {})
   const byId = useMemo(() => new Map((data?.rosters ?? []).map((roster) => [roster.id, roster])), [data?.rosters])
   const rosters = data?.rosters ?? []
   const myRoster = data?.myRosterId ? byId.get(data.myRosterId) : undefined
@@ -649,6 +651,15 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false }:
                   </div>
                 ))}
               </div>
+            </section>
+          )}
+
+          {houseRules.length > 0 && (
+            <section className="pr-card mt-6 rounded-[20px] p-5 sm:p-6" data-testid="pirate-house-rules">
+              <h3 className="pr-text text-lg font-black">House rules</h3>
+              <ul className="pr-muted mt-2 space-y-2 text-sm leading-6">
+                {houseRules.map((line) => <li key={line}>{line}</li>)}
+              </ul>
             </section>
           )}
 

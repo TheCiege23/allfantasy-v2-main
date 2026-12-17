@@ -12,7 +12,10 @@ on:
       - 'app/api/leagues/route.ts'
       - 'lib/guilly/setup.ts'
       - 'prisma/schema.prisma'
+      - 'lib/survivor-guillotine/rulesWrite.ts'
+      - 'prisma/migrations/**'
       - '__tests__/create-league-v2/create-league-db.test.ts'
+      - '__tests__/create-league-v2/create-every-format-db.test.ts'
       - '.github/workflows/create-league-db.yml'
   workflow_dispatch:
 permissions:
@@ -49,5 +52,44 @@ jobs:
       - run: npm ci
       - name: Create isolated test schema
         run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      # `db push` makes the two tables but not the triggers that fill and protect them. The migrations make both,
+      # so the pushed (empty) tables go first.
+      - name: Add the lineup-history tables and triggers production has
+        run: |
+          echo 'DROP TABLE redraft_player_state_events, redraft_lineup_history_epochs;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          for m in 20261018010000_redraft_lineup_history 20261018020000_redraft_history_integrity; do
+            npx prisma db execute --file "prisma/migrations/$m/migration.sql" --schema prisma/schema.prisma
+          done
       - name: NFL redraft and dynasty through the wizard's submit, a refusal that writes nothing, and Guilly parity with the old route
         run: npx vitest run __tests__/create-league-v2/create-league-db.test.ts
+      - name: Every format in every sport it is offered in
+        run: npx vitest run --hookTimeout=180000 --testTimeout=60000 __tests__/create-league-v2/create-every-format-db.test.ts
+  # A database must be buildable from prisma/migrations alone. Production ran migrations whose files were never
+  # committed, and one committed migration could not run on a fresh database; nothing noticed for two months.
+  history:
+    name: Rebuild a database from the migration history
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:18
+        env:
+          POSTGRES_USER: createleague
+          POSTGRES_PASSWORD: createleague-test-only
+          POSTGRES_DB: fromhistory
+        ports: ['55494:5432']
+        options: >-
+          --health-cmd "pg_isready -U createleague -d fromhistory"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55494/fromhistory
+      DIRECT_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55494/fromhistory
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Apply every migration to an empty database
+        run: node scripts/prisma-cli-guard.cjs migrate deploy

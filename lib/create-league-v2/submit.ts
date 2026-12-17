@@ -366,7 +366,6 @@ function formatErrorJson(json: Record<string, unknown>, resStatus: number): stri
     : ''
   if (fromErrors) return fromErrors
 
-  if (typeof json.detail === 'string' && json.detail.trim().length > 0) return json.detail
   return `Create league failed (${resStatus})`
 }
 

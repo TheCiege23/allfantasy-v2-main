@@ -10,6 +10,7 @@ import { getZombieTheme, zombieThemeImageSrc } from '@/lib/zombie/zombieBackgrou
 import { ZombieStatusChip, zombieChipStatus, type ZombieChipStatus } from './ZombieStatusChip'
 import { ZombieBashingCard, type ZombieBashingRules } from './ZombieBashingCard'
 import { ZombieTurnOverlay } from './ZombieTurnOverlay'
+import { ZombieWhispererReveal } from './ZombieWhispererReveal'
 import { ZombieWhispererLair } from './ZombieWhispererLair'
 import { SpecialtyHero, SpecialtyShell, spStyles, specialtyAsset } from '@/components/league/specialty/SpecialtyShell'
 import { ZombieUniverseMap } from '@/components/league/specialty/zombie/ZombieUniverseMap'
@@ -211,6 +212,15 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
           zombieTradeBlocked: summary.config.zombieTradeBlocked,
         }}
       />
+      {/* One overlay at a time: your own turn first, the reveal on the next visit. */}
+      {summary.turnMoment ? null : (
+        <ZombieWhispererReveal
+          leagueId={leagueId}
+          reveal={summary.whispererReveal}
+          lossToWhispererInfects={summary.config.infectionLossToWhisperer !== false}
+          es={es}
+        />
+      )}
       <SpecialtyHero
         format="zombie"
         bannerSrc={heroBanner}

@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import {
   ShieldAlert,
   ShieldCheck,
@@ -25,11 +25,6 @@ export interface GuardianEvaluationData {
   aiRecommendation: string
   userAction: string
   confidenceInWarning: number
-  acceptancePct?: number
-  confidenceState?: "HIGH" | "MODERATE" | "LEARNING"
-  mode?: "STRONG_WARN" | "SOFT_WARN" | "INFO"
-  driversTop3?: { key: string; label: string; delta: number }[]
-  failureRiskLine?: string
   title?: string
   body?: string
   recommendedActionLabel?: string
@@ -43,19 +38,6 @@ interface DecisionGuardianModalProps {
   onProceed: () => void
   onCancel: () => void
   onClose: () => void
-}
-
-function ConfidenceBadge({ state }: { state: "HIGH" | "MODERATE" | "LEARNING" }) {
-  const cls =
-    state === "HIGH"
-      ? "bg-green-500/15 text-green-200 border-green-400/25"
-      : state === "MODERATE"
-      ? "bg-yellow-500/15 text-yellow-200 border-yellow-400/25"
-      : "bg-indigo-500/15 text-indigo-200 border-indigo-400/25 border-dashed"
-
-  const label = state === "HIGH" ? "High Confidence" : state === "MODERATE" ? "Moderate" : "Learning"
-
-  return <span className={`ml-2 px-2 py-0.5 text-[11px] rounded-full border ${cls}`}>{label}</span>
 }
 
 const SEVERITY_CONFIG = {
@@ -101,12 +83,6 @@ const SEVERITY_CONFIG = {
   },
 }
 
-const MODE_CONFIG: Record<string, { border: string; bg: string; text: string; label: string }> = {
-  STRONG_WARN: { border: "border-red-500/30", bg: "bg-red-500/10", text: "text-red-300", label: "Strong Warning" },
-  SOFT_WARN: { border: "border-amber-500/30", bg: "bg-amber-500/10", text: "text-amber-300", label: "Caution" },
-  INFO: { border: "border-cyan-500/30", bg: "bg-cyan-500/10", text: "text-cyan-300", label: "Info" },
-}
-
 const ACTION_LABELS = {
   trade: "Trade",
   player_drop: "Player Drop",
@@ -130,8 +106,6 @@ export default function DecisionGuardianModal({
   const config = SEVERITY_CONFIG[evaluation.severity]
   const IconComponent = config.icon
 
-  const hasAcceptanceData = typeof evaluation.acceptancePct === "number"
-  const modeConfig = evaluation.mode ? MODE_CONFIG[evaluation.mode] : null
 
   const displayTitle = evaluation.title || evaluation.headline || "Chimmy Decision Check"
   const displayBody = evaluation.body || evaluation.aiRecommendation || "Review the risk factors before confirming."
@@ -141,16 +115,6 @@ export default function DecisionGuardianModal({
     evaluation.severity === "high" || evaluation.severity === "critical" ? "Confirm Override" : "Proceed Anyway"
 
   const requiresReason = evaluation.severity === "critical" || evaluation.severity === "high"
-
-  const driverChips = useMemo(() => {
-    if (!evaluation.driversTop3?.length) return []
-    return evaluation.driversTop3.slice(0, 3).map((d) => ({
-      key: d.key,
-      label: d.label,
-      text: `${d.label}: ${d.delta >= 0 ? "+" : ""}${d.delta}`,
-      negative: d.delta < 0,
-    }))
-  }, [evaluation.driversTop3])
 
   const resolveIntervention = async (decision: "proceed" | "cancel") => {
     const id = interventionId || guardianPayload?.interventionId
@@ -165,14 +129,10 @@ export default function DecisionGuardianModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          action: "resolve",
           interventionId: id,
-          decision,
-          reason: decision === "proceed" ? overrideReason || undefined : undefined,
-          acceptancePct: evaluation.acceptancePct,
-          confidenceState: evaluation.confidenceState,
-          mode: evaluation.mode,
-          severity: evaluation.severity,
-          verdict: evaluation.verdict,
+          userDecision: decision,
+          overrideReason: decision === "proceed" ? overrideReason || undefined : undefined,
         }),
       })
     } catch {
@@ -232,14 +192,6 @@ export default function DecisionGuardianModal({
                   {config.label}
                 </span>
 
-                {modeConfig ? (
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${modeConfig.bg} ${modeConfig.text} border ${modeConfig.border}`}
-                  >
-                    {modeConfig.label}
-                  </span>
-                ) : null}
-
                 <span className="text-[11px] text-white/40 uppercase tracking-wider">
                   {ACTION_LABELS[actionType]} Guardian
                 </span>
@@ -250,51 +202,6 @@ export default function DecisionGuardianModal({
               {displayBody ? <p className="mt-1.5 text-sm text-white/60 leading-relaxed">{displayBody}</p> : null}
             </div>
           </div>
-
-          {hasAcceptanceData && (
-            <div className="mb-5 p-4 rounded-2xl bg-white/5 border border-white/10">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="text-3xl font-bold text-white">{evaluation.acceptancePct}%</div>
-                  {evaluation.confidenceState ? <ConfidenceBadge state={evaluation.confidenceState} /> : null}
-                </div>
-                <div className="text-xs text-white/50">Acceptance Probability</div>
-              </div>
-
-              <div className="mt-3 h-2 w-full rounded-full bg-white/10 overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, evaluation.acceptancePct as number))}%`,
-                    background:
-                      evaluation.confidenceState === "HIGH"
-                        ? "rgba(34,197,94,.55)"
-                        : evaluation.confidenceState === "MODERATE"
-                        ? "rgba(234,179,8,.55)"
-                        : "rgba(99,102,241,.55)",
-                  }}
-                />
-              </div>
-
-              {driverChips.length ? (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {driverChips.map((d) => (
-                    <span
-                      key={d.key}
-                      className="text-xs rounded-full border border-white/10 bg-white/5 px-2 py-1 text-white/70"
-                      title={d.label}
-                    >
-                      {d.text}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-
-              {evaluation.failureRiskLine ? (
-                <div className="mt-2 text-xs text-white/50">{evaluation.failureRiskLine}</div>
-              ) : null}
-            </div>
-          )}
 
           <div className="space-y-3 mb-5">
             <div className="flex items-center gap-3 p-3 rounded-xl bg-black/20 border border-white/5">
@@ -314,7 +221,7 @@ export default function DecisionGuardianModal({
             </div>
           </div>
 
-          <div className={`grid ${hasAcceptanceData ? "grid-cols-2" : "grid-cols-3"} gap-3 mb-5`}>
+          <div className={`grid ${actionType === "trade" ? "grid-cols-2" : "grid-cols-3"} gap-3 mb-5`}>
             <div className="p-3 rounded-xl bg-black/20 border border-white/5 text-center">
               <div className="text-[11px] uppercase tracking-wider text-white/40 mb-1">Deviation</div>
               <div className={`text-xl font-bold ${config.badgeText}`}>{evaluation.deviationScore}</div>
@@ -335,7 +242,7 @@ export default function DecisionGuardianModal({
               </div>
             </div>
 
-            {!hasAcceptanceData && (
+            {actionType !== "trade" && (
               <div className="p-3 rounded-xl bg-black/20 border border-white/5 text-center">
                 <div className="text-[11px] uppercase tracking-wider text-white/40 mb-1">Confidence</div>
                 <div className="text-xl font-bold text-white/80">{evaluation.confidenceInWarning}%</div>
@@ -424,8 +331,8 @@ export default function DecisionGuardianModal({
             </button>
           </div>
 
-          <div className="mt-3 text-center text-[11px] text-white/25">
-            Chimmy Decision Guardian — Override decisions are logged for learning
+          <div className="mt-3 text-center text-[11px] text-white/60">
+            Chimmy saves the choice you make here
           </div>
         </div>
       </div>

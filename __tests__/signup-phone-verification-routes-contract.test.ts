@@ -6,9 +6,10 @@ const verificationCreateMock = vi.hoisted(() => vi.fn())
 const verificationChecksCreateMock = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/rate-limit", () => ({
-  rateLimit: rateLimitMock,
   getClientIp: getClientIpMock,
 }))
+
+vi.mock("@/lib/security/sharedRateLimit", () => ({ consumeSharedRateLimit: async () => rateLimitMock() }))
 
 vi.mock("@/lib/twilio-client", () => ({
   getTwilioClient: async () => ({

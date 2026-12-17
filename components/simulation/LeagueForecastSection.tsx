@@ -34,7 +34,8 @@ export function LeagueForecastSection({
   const [activeSeason, setActiveSeason] = useState<number>(season)
   const [activeWeek, setActiveWeek] = useState<number>(week)
   const [selectedSimulations, setSelectedSimulations] = useState<number>(2000)
-  const [selectedPlayoffSpots, setSelectedPlayoffSpots] = useState<number>(playoffSpots)
+  /** The league's own number of places, from the server. */
+  const [leaguePlayoffSpots, setLeaguePlayoffSpots] = useState<number>(playoffSpots)
 
   const [forecasts, setForecasts] = useState<TeamSeasonForecastDisplay[] | null>(null)
   const [generatedAt, setGeneratedAt] = useState<string | null>(null)
@@ -71,6 +72,7 @@ export function LeagueForecastSection({
       if (data.generated && Array.isArray(data.teamForecasts)) {
         setForecasts(data.teamForecasts)
         setGeneratedAt(data.generatedAt ?? new Date().toISOString())
+        if (data.playoffSpots) setLeaguePlayoffSpots(data.playoffSpots)
       } else {
         setForecasts(null)
         setGeneratedAt(null)
@@ -100,7 +102,6 @@ export function LeagueForecastSection({
             season: activeSeason,
             week: activeWeek,
             simulations: selectedSimulations,
-            playoffSpots: selectedPlayoffSpots,
           }),
         }
       )
@@ -119,7 +120,7 @@ export function LeagueForecastSection({
     } finally {
       setRefreshing(false)
     }
-  }, [activeSeason, activeWeek, leagueId, load, selectedPlayoffSpots, selectedSimulations])
+  }, [activeSeason, activeWeek, leagueId, load, selectedSimulations])
 
   const generateAiSummary = useCallback(async () => {
     if (!forecasts?.length) return
@@ -278,17 +279,6 @@ export function LeagueForecastSection({
               ))}
             </select>
           </label>
-          <label className="text-[11px] text-white/60">
-            Playoff spots
-            <input
-              type="number"
-              min={1}
-              value={selectedPlayoffSpots}
-              aria-label="Playoff spots selector"
-              onChange={(e) => setSelectedPlayoffSpots(Math.max(1, Number(e.target.value) || playoffSpots))}
-              className="ml-1 w-16 rounded border border-white/20 bg-white/5 px-2 py-1 text-xs text-white"
-            />
-          </label>
           <button
             type="button"
             onClick={() => {
@@ -364,7 +354,7 @@ export function LeagueForecastSection({
       </div>
       <LeagueForecastDashboard
         teamForecasts={forecasts}
-        playoffSpots={selectedPlayoffSpots}
+        playoffSpots={leaguePlayoffSpots}
         leagueId={leagueId}
         season={activeSeason}
         week={activeWeek}

@@ -69,5 +69,4 @@ export interface CreateLeagueErrorResponse {
   success: false
   error: string
   errors: ValidationIssue[]
-  detail?: string
 }

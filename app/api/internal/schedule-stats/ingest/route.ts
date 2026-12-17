@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { secretsMatch } from '@/lib/security/secretCompare'
 import { ingestSportStats, type IngestSportStatsInput } from '@/lib/schedule-stats'
 import { isSupportedSport, normalizeToSupportedSport } from '@/lib/sport-scope'
 
 export const dynamic = 'force-dynamic'
 
 function isAuthorized(req: NextRequest): boolean {
-  const expected = process.env.STATS_INGESTION_API_KEY
-  if (!expected) return false
-  const provided = req.headers.get('x-ingestion-key')
-  return typeof provided === 'string' && provided.length > 0 && provided === expected
+  return secretsMatch(process.env.STATS_INGESTION_API_KEY, req.headers.get('x-ingestion-key'))
 }
 
 export async function POST(req: NextRequest) {

@@ -9,6 +9,7 @@ import { PRE_LEAGUE_MATCHUP_TYPE } from '@/lib/redraft/preLeagueWeeksRules'
 import { pirateLockAt, pirateScoringPeriod } from './period'
 import { readPiratePlayerPresentation } from './playerPresentation'
 import { piratePeriodRecordId, pirateRecordedPlayers, pirateRosterAtLock } from './periodLedger'
+import { hasStealLimits, lockLimitForStanding, readUsedSteals, stealLimitReason } from './balance'
 import { canRunSeasonForSport, SUPPORTED_SPORTS } from '@/lib/sport-scope'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 
@@ -196,8 +197,12 @@ async function saveProtectionsInTransaction(input: Parameters<typeof savePirateP
   return { set, message: `${uniqueIds.length} of ${limit} players protected.` }
 }
 
-async function pirateProtectionLimitForRoster(db: Db, state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string) {
-  const limit = state.rules.protectionLimit
+export async function pirateProtectionLimitForRoster(db: Db, state: Awaited<ReturnType<typeof pirateWeekState>>, rosterId: string) {
+  const limit = state.rules.standingsLocks
+    ? lockLimitForStanding(state.rules.protectionLimit, state.week, await db.redraftRoster.findMany({
+        where: { seasonId: state.season.id }, select: { id: true, wins: true, losses: true, ties: true, pointsFor: true },
+      }), rosterId)
+    : state.rules.protectionLimit
   if (!state.rules.recoveryProtection || limit >= PIRATE_PROTECTION_MAX || state.week <= 1 || !state.lockAt) return limit
   const previousLock = await pirateLockAt(state.league.sport, state.season.season, state.week - 1, db)
   if (!previousLock) return limit
@@ -339,11 +344,18 @@ export async function seedPirateClaims(leagueId: string, db: Db = prisma) {
     selectionDeadlineByWeek.set(week, await pirateWindowEnd({ sport: league.sport, season: season.season, week,
       totalWeeks: season.totalWeeks, hours: rules.selectionHours, now, leadMs: SELECTION_LEAD_MS, floorMs: SELECTION_FLOOR_MS }, db))
   }
+  const limited = hasStealLimits(rules)
+  const used = limited ? await readUsedSteals(db, season.id) : []
   const rows = candidates.flatMap((matchup) => {
     if (!matchup.homeRosterId || !matchup.awayRosterId || matchup.homeScore == null || matchup.awayScore == null || matchup.homeScore === matchup.awayScore) return []
     if (blocked.has(matchup.id)) return []
     const homeWon = matchup.homeScore > matchup.awayScore
+    const refused = limited ? stealLimitReason(rules, { week: matchup.week,
+      winnerRosterId: homeWon ? matchup.homeRosterId : matchup.awayRosterId,
+      loserRosterId: homeWon ? matchup.awayRosterId : matchup.homeRosterId }, used) : null
     return [{
+      // A win the league's limits do not pay out still gets its row, closed, with the reason on it.
+      ...(refused ? { status: 'passed', resolutionNote: refused } : {}),
       leagueId, seasonId: season.id, week: matchup.week, matchupId: matchup.matchupId,
       playoffMatchupId: matchup.playoffMatchupId,
       claimCycle: 1 + Math.max(-1, ...existing.filter((claim) => keyOf(claim) === matchup.id).map((claim) => claim.claimCycle)),
@@ -366,7 +378,7 @@ function winnerOfMatchup(matchup: { homeScore: number | null; awayScore: number 
 
 type ClaimMatchupRef = { matchupId: string | null; playoffMatchupId: string | null }
 
-async function readClaimMatchup(claim: ClaimMatchupRef, db: Db) {
+export async function readClaimMatchup(claim: ClaimMatchupRef, db: Db) {
   const select = { status: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true } as const
   if (claim.playoffMatchupId) return db.redraftPlayoffMatchup.findUnique({ where: { id: claim.playoffMatchupId }, select })
   if (!claim.matchupId) return null
@@ -654,6 +666,15 @@ async function selectPirateClaimInternal(input: {
     refusal('The finalized matchup no longer names this winner. Wait for score correction review.')
   }
   if (!commissionerOverride && claim.selectionDeadlineAt && now >= claim.selectionDeadlineAt) refusal('The winner selection deadline has passed. Ask the commissioner to review this claim.')
+  if (!commissionerOverride && hasStealLimits(rules)) {
+    // Two weeks' claims can be open at once; the second pick may be the one past the limit.
+    const refused = stealLimitReason(rules, claim, await readUsedSteals(db, claim.seasonId))
+    if (refused && input.automatic) {
+      await db.pirateClaim.updateMany({ where: { id: claim.id, status: 'awaiting_selection' }, data: { status: 'passed', resolutionNote: refused } })
+      return db.pirateClaim.findUniqueOrThrow({ where: { id: claim.id } })
+    }
+    if (refused) refusal(refused)
+  }
   await assertClaimablePlayer(claim, input.playerId, db)
   if (input.offeredPlayerId) {
     const offered = await db.redraftRosterPlayer.findFirst({
@@ -1102,7 +1123,7 @@ function reminderId(event: string, claimOrRosterId: string, userId: string, chan
   return createHash('sha256').update(`pirate:${event}:${claimOrRosterId}:${userId}:${channel}`).digest('hex')
 }
 
-async function enqueuePirateReminder(db: Db, input: {
+export async function enqueuePirateReminder(db: Db, input: {
   leagueId: string; userId: string; event: string; key: string; title: string; body: string; sendAfter?: Date; expiresAt?: Date
 }) {
   const actionHref = `/league/${encodeURIComponent(input.leagueId)}?tab=pirate`

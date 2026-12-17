@@ -194,19 +194,73 @@ export function summarizeDraftValue(
 }
 
 /**
- * Rough chance a player is still on the board at `targetOverall`, from market
- * ADP alone: a logistic curve centred on ADP. `spread` is in picks — larger
- * means draft rooms deviate more from ADP. A heuristic, not a model; callers
- * should present it as an estimate.
+ * How far a real pick lands from its market order, in picks (one standard deviation), at `overall`.
+ *
+ * From PUBLIC ADP only, never from our leagues' drafts (they are not used to fit anything): the
+ * spread each site reports around its own ADP, combined with how much the sites disagree with each
+ * other, because a room may be following any of them. Measured on the 2026 NFL preseason lists at
+ * ADP 4, 9, 19, 30, 48, 71, 102 and 143: 1.9, 3.3, 7.9, 8.9, 17, 28, 26 and 30 picks. The curve is
+ * the log-log line through those eight points.
  */
-export function survivalProbability(
-  adp: number | null | undefined,
-  targetOverall: number,
-  spread = 6,
-): number | null {
-  if (!validAdp(adp) || !Number.isFinite(targetOverall) || spread <= 0) return null
-  return 1 / (1 + Math.exp(-(adp - targetOverall) / spread))
+export function marketPickSpread(overall: number): number {
+  return 0.6 * Math.pow(Math.max(1, overall), 0.83)
 }
+
+/** A logistic curve's scale for a given standard deviation. */
+const LOGISTIC_SCALE = Math.sqrt(3) / Math.PI
+
+export type SurvivalWindow = {
+  /** Next pick by someone other than the viewer (1-based overall). */
+  startOverall: number
+  /** Picks other managers make before the viewer picks again. */
+  picksBefore: number
+}
+
+/**
+ * Chance a player is still there after `picksBefore` more picks, from his place among the players
+ * who are STILL AVAILABLE (`rank`, 1 = the market's top player left).
+ *
+ * 🛑 NOT from his preseason ADP against the pick number. That read every player the room had let
+ * slide as already gone: graded on 135 finished 2026 drafts, it said 30% from pick 73 on for
+ * players who lasted 81% of the time. This form says 79%, and is within a few points at every
+ * stage. He is known to be available now, so the curve is conditional on that.
+ */
+export function survivalFromRank(rank: number, { startOverall, picksBefore }: SurvivalWindow): number | null {
+  if (!Number.isFinite(rank) || rank < 1 || !Number.isFinite(startOverall) || !Number.isFinite(picksBefore)) return null
+  if (picksBefore <= 0) return 1
+  const scale = Math.max(0.5, marketPickSpread(startOverall) * LOGISTIC_SCALE)
+  const takenNow = Math.exp((0.5 - rank) / scale)
+  const takenThen = Math.exp((picksBefore + 0.5 - rank) / scale)
+  return (1 + takenNow) / (1 + takenThen)
+}
+
+/** Given a player's market ADP, the chance he lasts to the viewer's next pick. Null without ADP. */
+export type SurvivalEstimator = (adp: number | null | undefined) => number | null
+
+/** One estimator for the whole room, so the player list, the queue and the player card agree. */
+export function buildSurvivalEstimator(
+  available: readonly { adp?: number | null }[],
+  window: SurvivalWindow,
+): SurvivalEstimator {
+  const adps = available
+    .map((p) => p.adp)
+    .filter(validAdp)
+    .sort((a, b) => a - b)
+  return (adp) => {
+    if (!validAdp(adp)) return null
+    let lo = 0
+    let hi = adps.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (adps[mid] < adp) lo = mid + 1
+      else hi = mid
+    }
+    return survivalFromRank(lo + 1, window)
+  }
+}
+
+/** The viewer's next pick, and the chance any player lasts to it. */
+export type LeftAtPick = { overall: number; label: string; survival: SurvivalEstimator }
 
 export type SurvivalTone = 'likely' | 'coin_flip' | 'unlikely'
 

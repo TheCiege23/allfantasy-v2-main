@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { getPublicSiteOrigin } from "@/lib/site-public-origin"
 
 const OG_IMAGE = "/images/brackets/world-cup/af-world-cup-hero-poster.jpg"
 
@@ -6,6 +7,7 @@ export const metadata: Metadata = {
   title: "Create Your 2026 World Cup Pool | AllFantasy.AI",
   description:
     "Create a free 2026 World Cup pool in 60 seconds. Invite friends, build brackets, track live standings, and get AI-powered predictions from Chimmy. Free to start. No gambling. Just bragging rights.",
+  alternates: { canonical: `${getPublicSiteOrigin()}/world-cup` },
   keywords: [
     "World Cup 2026 pool",
     "FIFA World Cup bracket",

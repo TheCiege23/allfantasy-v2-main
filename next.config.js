@@ -7,6 +7,9 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
   openAnalyzer: false, // write HTML files without auto-opening a browser
 })
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { HEAD_TAG_BOTS } = require('./lib/seo/headTagBots');
+
 const isProd = process.env.NODE_ENV === 'production';
 const isRailwayRuntime = !!(
   process.env.RAILWAY_PROJECT_ID ||
@@ -44,6 +47,8 @@ const nextConfig = {
   ...(process.env.AF_PLAYWRIGHT_SERVER === '1' ? { devIndicators: false, compress: false } : {}),
   // No `X-Powered-By: Next.js` banner: it tells a scanner which advisories to try.
   poweredByHeader: false,
+  // Search crawlers get the title, description and canonical in <head> (lib/seo/headTagBots).
+  htmlLimitedBots: HEAD_TAG_BOTS,
   distDir: process.env.AF_NEXT_DIST_DIR || (isProd ? '.next' : '.next-dev-local'),
 
   // ONE BUILD ID ACROSS DEPLOYS, so an open tab keeps updating instead of reloading.

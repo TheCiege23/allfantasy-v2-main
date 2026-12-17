@@ -45,6 +45,7 @@ import {
 import { pendingStatCorrectionDates } from "@/lib/sports-data/statCoverage"
 import { currentScheduleSeason, syncRiSeasonSchedule } from "@/lib/sports-data/riSeasonSchedule"
 import { scoreProjectionAccuracyForCompletedWeeks } from "@/lib/projections/projectionAccuracy"
+import { gradeSeasonForecasts, type ForecastAccuracyRecord } from "@/lib/season-forecast/forecastAccuracy"
 import { isDailyFormSport } from "@/lib/projections/dailySportForm"
 import { writeDailySportFormCache } from "@/lib/projections/dailySportFormStore"
 import { enrichOfficialNhlGameWinningGoals } from "@/lib/nhl-scoring/officialGameWinningGoalsIngest"
@@ -522,6 +523,14 @@ async function handle(req: NextRequest) {
       }
     }
 
+    // Stored playoff odds against who really got in. One query, at most once a week.
+    let forecastAccuracy: ForecastAccuracyRecord | { error: string } | null = null
+    if (!dryRun && !explicitWeek && Date.now() - startedAt < RUN_BUDGET_MS) {
+      forecastAccuracy = await gradeSeasonForecasts(resolved.season).catch((err: unknown) => ({
+        error: (err instanceof Error ? err.message : String(err)).slice(0, 200),
+      }))
+    }
+
     return NextResponse.json({
       ok: providerFailures.length === 0,
       dryRun,
@@ -538,6 +547,7 @@ async function handle(req: NextRequest) {
       providerFailures,
       budgetExhausted,
       projectionAccuracy,
+      forecastAccuracy,
       ...totals,
       perWeek: reports,
       durationMs: Date.now() - startedAt,

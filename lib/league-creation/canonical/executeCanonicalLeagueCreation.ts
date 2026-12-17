@@ -33,6 +33,8 @@ function log(event: string, payload: Record<string, unknown>) {
   console.info(`${LOG_PREFIX} ${event}`, payload)
 }
 
+const LEAGUE_NOT_CREATED_MESSAGE = "We couldn't create your league. Nothing was saved, so it's safe to try again in a minute."
+
 function prismaErrorDetail(e: unknown): string {
   if (e && typeof e === 'object' && 'code' in e && 'message' in e) {
     const o = e as { code?: string; message?: string; meta?: unknown }
@@ -188,14 +190,15 @@ export async function executeCanonicalLeagueCreation(args: {
       userId: appUserId,
       meta: { stage: 'database', sport: String(body.sport), detail: detail.slice(0, 400) },
     })
+    // The diagnostic stays in the log and the product event above. It names tables, columns and sometimes
+    // row values, so it never goes back to the browser. "Nothing was saved" is the transaction's rollback.
     return {
       ok: false,
       status: 500,
       response: {
         success: false,
-        error: 'Failed to create league',
-        errors: [{ path: 'database', message: 'League creation failed' }],
-        detail,
+        error: LEAGUE_NOT_CREATED_MESSAGE,
+        errors: [{ path: 'database', message: LEAGUE_NOT_CREATED_MESSAGE }],
       },
     }
   }

@@ -61,6 +61,15 @@ describe('NBA draft intel consumes the same pool as the live board', () => {
     expect(h.pool).not.toHaveBeenCalled()
     expect(h.generic).not.toHaveBeenCalled()
   })
+  it('🛑 publishes no percentage of its own: the room shows one estimate, from its own board', async () => {
+    h.snapshot.mockResolvedValue({ ...(await h.snapshot()), status: 'in_progress', currentPick: { overall: 2 } })
+    const state = await generateDraftIntelStateForUser({ leagueId: 'nba', userId: 'owner', trigger: 'manual' })
+    expect(state?.picksUntilUser).toBe(2)
+    expect(state?.predictions.length).toBeGreaterThan(0)
+    expect(JSON.stringify({ queue: state?.queue, messages: state?.messages, predictions: state?.predictions })).not.toMatch(/%|probabilit/i)
+    // The first projected pick is also this manager's top target, and the reason says so in words.
+    expect(state?.queue[0].reason).toBe('Verified pool choice. Might go before your turn.')
+  })
   it('does not fall back to retired profiles when canonical readiness fails', async () => {
     h.pool.mockRejectedValue(new Error('Current NBA roster unavailable'))
     await expect(generateDraftIntelStateForUser({ leagueId: 'nba', userId: 'owner', trigger: 'manual' })).rejects.toThrow('Current NBA roster unavailable')

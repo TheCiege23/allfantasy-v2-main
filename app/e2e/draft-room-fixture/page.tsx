@@ -40,6 +40,11 @@ export default async function DraftRoomFixturePage(props?: {
   const protocol = requestHeaders?.get('x-forwarded-proto') === 'https' ? 'https' : 'http'
   const headshotUrl = host && /^[a-z0-9.\[\]:-]+$/i.test(host) ? `${protocol}://${host}${SAMPLE_PLAYER_PORTRAIT}` : undefined
   const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction, linear, reversalRound, mode, sport, dynastyPhase, headshotUrl })
+  // `?draft=auction&leagueType=salary_cap`: a startup auction whose bids also offer a contract length.
+  const salaryCap = auction && params.leagueType === 'salary_cap'
+  if (salaryCap) {
+    Object.assign(fx.league, { 'salary-cap/config': { contractMinYears: 1, contractMaxYears: 4, rookieContractYears: 3, minimumSalary: 1, bidDiscountPercentPerYear: 5 } })
+  }
   // Under the nonce CSP an inline script without this request's nonce is refused.
   const nonce = await getRequestNonce()
   // An inline <script>, not a client effect: it must replace fetch before the room's own wrappers run.
@@ -91,6 +96,7 @@ export default async function DraftRoomFixturePage(props?: {
       <DraftRoomFixtureHarnessClient
         sport={sport}
         auction={auction}
+        salaryCap={salaryCap}
         linear={linear}
         isCommissioner={commish}
         dynastyPhase={dynastyPhase}

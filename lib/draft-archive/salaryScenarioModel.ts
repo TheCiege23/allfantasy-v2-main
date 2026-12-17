@@ -12,7 +12,7 @@ export function salaryScenarioData(specialty:unknown,start:string|null,season:nu
  for(const raw of s.deadMoney){const d=obj(raw),charges=obj(d.charges);
   if(!d.charges||typeof d.charges!=='object'||Array.isArray(d.charges)||typeof d.id!=='string'||!d.id||seen.has(d.id)||typeof d.rosterId!=='string'||!history.teams.some(t=>t.rosterId===d.rosterId)||Object.keys(charges).length>100)return unavailable;
   seen.add(d.id);const totals=dead.get(d.rosterId)??{};
-  for(const [year,value]of Object.entries(charges)){if(!/^[0-9]{4}$/.test(year)||!integer(value))return unavailable;totals[year]=(totals[year]??0)+value;if(!Number.isSafeInteger(totals[year]))return unavailable;}
+  for(const [year,value]of Object.entries(charges)){if(!/^[0-9]{4}$/.test(year)||!(d.adjustment===true?Number.isSafeInteger(value):integer(value)))return unavailable;totals[year]=(totals[year]??0)+Number(value);if(!Number.isSafeInteger(totals[year]))return unavailable;}
   dead.set(d.rosterId,totals);
  }
  const ledgers=(s.ledgers as unknown[]).map(obj),contracts=(s.contracts as unknown[]).map(obj),teams:SalaryScenarioData['teams']=[];

@@ -429,6 +429,15 @@ not a recurring job. Re-check with:
 - **Not started:** 7.4 dependency updates and the xlsx replacement; 7.5 HSTS preload and the nonce
   CSP, both waiting on approval.
 
+### §7 Security, third pass (2026-12-17)
+
+- **7.1 Code-sending limits.** Sign-up, sign-in and add-a-phone texts, their code checks, the resend-verification
+  email and passkey options now count in the shared store. They were per process, so every deploy refilled
+  them. Adding a phone also gained a ceiling of 10 texts an hour per account: the resend pause alone
+  allowed about 90 an hour to numbers of the caller's choosing.
+- **7.6 Secret comparison.** The last five plain comparisons (three crons, schedule-stats ingest, World Cup QA)
+  use `secretsMatch`. `__tests__/security/secret-compare.test.ts` fails if a server route adds another.
+
 ### §4 Invites and importing
 
 - **4.1–4.3 The "Play in other leagues?" card (in PR):** `components/import-nudge/ImportOtherLeaguesCard.tsx`.

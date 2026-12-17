@@ -1,6 +1,7 @@
 /**
  * Frontend types for Zombie league (PROMPT 354).
  */
+import type { WhispererReveal } from '@/lib/zombie/whispererReveal'
 import type { ZombieBoardEntry, ZombieTurnMoment } from '@/lib/zombie/zombieHomeSummary'
 import type { ZombieMatchupView } from '@/lib/zombie/zombieMatchupBoard'
 
@@ -62,6 +63,8 @@ export interface ZombieSummary {
   lastResolvedWeek?: number | null
   /** The status change the ZombieTurn overlay announces once. */
   turnMoment?: ZombieTurnMoment | null
+  /** The one-time Whisperer reveal (lib/zombie/whispererReveal.ts); null when there is nothing to reveal. */
+  whispererReveal?: WhispererReveal | null
   /** Roster ids of the teams the viewer turned. */
   myInfections?: string[]
   /** False in a secret-Whisperer league. */

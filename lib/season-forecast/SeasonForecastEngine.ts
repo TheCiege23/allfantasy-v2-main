@@ -7,27 +7,19 @@
 
 import { prisma } from '@/lib/prisma'
 import { getRemainingSchedule } from './RemainingScheduleSimulator'
-import { runOneSimulation } from './StandingsProjectionCalculator'
+import { drawTeamStrengths, runOneSimulation } from './StandingsProjectionCalculator'
 import { calculatePlayoffOdds } from './PlayoffOddsCalculator'
 import { calculateChampionshipOdds } from './ChampionshipOddsCalculator'
+import { leagueHasNoPlayoffs, leaguePlayoffShape } from './playoffShape'
 import { scoreForecastConfidence, scoreTeamConfidence } from './ForecastConfidenceScorer'
 import type { LeagueForecastContext, TeamSeasonForecast } from './types'
 
 const DEFAULT_SIMULATIONS = 2000
-const DEFAULT_TOTAL_WEEKS = 14
-const DEFAULT_PLAYOFF_SPOTS_RATIO = 0.5
-const DEFAULT_BYE_SPOTS = 0
 
 export interface SeasonForecastEngineInput {
   leagueId: string
   season: number
   week: number
-  /** Override total regular season weeks (default 14) */
-  totalWeeks?: number
-  /** Override playoff spots (default half of teams) */
-  playoffSpots?: number
-  /** Bye spots for top seeds (default 0) */
-  byeSpots?: number
   simulations?: number
 }
 
@@ -36,9 +28,6 @@ export interface SeasonForecastEngineInput {
  */
 async function loadContext(input: SeasonForecastEngineInput): Promise<LeagueForecastContext | null> {
   const { leagueId, season, week } = input
-  const totalWeeks = input.totalWeeks ?? DEFAULT_TOTAL_WEEKS
-  const playoffSpots = input.playoffSpots ?? undefined
-  const byeSpots = input.byeSpots ?? DEFAULT_BYE_SPOTS
 
   const snap = await prisma.rankingsSnapshot.findMany({
     where: { leagueId, season: String(season), week },
@@ -51,9 +40,14 @@ async function loadContext(input: SeasonForecastEngineInput): Promise<LeagueFore
   const teamProjections = new Map<string, { mean: number; stdDev: number }>()
 
   const league = await prisma.league.findFirst({
-    where: { platformLeagueId: leagueId },
+    where: { OR: [{ id: leagueId }, { platformLeagueId: leagueId }] },
+    // Several members can import one league. The newest copy has the current rules and records.
+    orderBy: { lastSyncedAt: { sort: 'desc', nulls: 'last' } },
     include: { teams: true },
   })
+  const shape = leaguePlayoffShape(league, teamIds.length)
+  if (!shape) return null
+  const { totalWeeks, playoffSpots, byeSpots, medianGame } = shape
 
   const legacyLeague = await prisma.legacyLeague.findFirst({
     where: { sleeperLeagueId: leagueId, season },
@@ -98,18 +92,15 @@ async function loadContext(input: SeasonForecastEngineInput): Promise<LeagueFore
     teamIds,
   })
 
-  const teamCount = teamIds.length
-  const playoffSpotsFinal =
-    playoffSpots ?? Math.max(2, Math.floor(teamCount * (DEFAULT_PLAYOFF_SPOTS_RATIO)))
-
   return {
     leagueId,
     season,
     currentWeek: week,
     totalWeeks,
-    playoffSpots: playoffSpotsFinal,
-    byeSpots: Math.min(byeSpots, playoffSpotsFinal),
-    teamCount,
+    playoffSpots,
+    byeSpots,
+    medianGame,
+    teamCount: teamIds.length,
     standings,
     teamProjections,
     remainingSchedule,
@@ -121,7 +112,7 @@ async function loadContext(input: SeasonForecastEngineInput): Promise<LeagueFore
  */
 export async function runSeasonForecast(
   input: SeasonForecastEngineInput
-): Promise<{ snapshotId: string; teamForecasts: TeamSeasonForecast[] } | null> {
+): Promise<{ snapshotId: string; teamForecasts: TeamSeasonForecast[]; playoffSpots: number } | null> {
   const ctx = await loadContext(input)
   if (!ctx || ctx.remainingSchedule.length === 0) return null
 
@@ -133,13 +124,16 @@ export async function runSeasonForecast(
 
   const simCount = input.simulations ?? DEFAULT_SIMULATIONS
   const results: ReturnType<typeof runOneSimulation>[] = []
+  const strengths: Array<typeof ctx.teamProjections> = []
 
   for (let i = 0; i < simCount; i++) {
+    strengths[i] = drawTeamStrengths(ctx.teamProjections, ctx.currentWeek)
     results.push(
       runOneSimulation({
         standings: ctx.standings,
-        teamProjections: ctx.teamProjections,
+        teamProjections: strengths[i],
         remainingSchedule: ctx.remainingSchedule,
+        medianGame: ctx.medianGame,
       })
     )
   }
@@ -155,6 +149,7 @@ export async function runSeasonForecast(
     simulationResults: results,
     playoffSpots: ctx.playoffSpots,
     teamProjections: ctx.teamProjections,
+    strengthsBySimulation: strengths,
   })
 
   const baseConfidence = scoreForecastConfidence({
@@ -201,7 +196,17 @@ export async function runSeasonForecast(
     },
   })
 
-  return { snapshotId: snapshot.id, teamForecasts }
+  return { snapshotId: snapshot.id, teamForecasts, playoffSpots: ctx.playoffSpots }
+}
+
+/** The league's own number of playoff places, for screens that draw the cut line. Null when unknown or none. */
+export async function getLeaguePlayoffSpots(leagueId: string): Promise<number | null> {
+  const league = await prisma.league.findFirst({
+    where: { OR: [{ id: leagueId }, { platformLeagueId: leagueId }] },
+    orderBy: { lastSyncedAt: { sort: 'desc', nulls: 'last' } },
+    select: { playoffTeams: true, playoffStartWeek: true },
+  })
+  return (!leagueHasNoPlayoffs(league) && league?.playoffTeams) || null
 }
 
 /**

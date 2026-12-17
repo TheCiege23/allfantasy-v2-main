@@ -43,8 +43,11 @@ import {
   zombieThemeForLeague,
 } from '@/lib/zombie/zombieHomeSummary'
 import { buildZombieMatchups, infectionPairsForWeek } from '@/lib/zombie/zombieMatchupBoard'
+import { pickWhispererReveal } from '@/lib/zombie/whispererReveal'
 
 export const dynamic = 'force-dynamic'
+
+const REVEAL_FIELDS = { userId: true, displayName: true, selectionMode: true, selectedAt: true, isPubliclyRevealed: true, wasDefeated: true } as const
 
 export async function GET(
   _req: Request,
@@ -88,6 +91,8 @@ export async function GET(
             status: true,
             whispererIsPublic: true,
             experienceMode: true,
+            whispererRecord: { select: REVEAL_FIELDS },
+            coWhisperers: { select: REVEAL_FIELDS },
           },
         },
       },
@@ -299,6 +304,16 @@ export async function GET(
     myMatchupView: views.find((v) => v.mySide) ?? null,
     lastResolvedWeek,
     turnMoment,
+    /** Shown once per member after the draw; null in a secret league for every viewer. */
+    whispererReveal: pickWhispererReveal({
+      whispererIsPublic: zl?.whispererIsPublic,
+      records: [...(zl?.whispererRecord ? [zl.whispererRecord] : []), ...(zl?.coWhisperers ?? [])],
+      nameOf: (uid) => {
+        const roster = rosters.find((r) => r.platformUserId === uid)
+        return roster ? rosterDisplayNames[roster.id] ?? null : null
+      },
+      now: new Date(),
+    }),
     /**
      * The teams the viewer turned — their own deeds, so no secrecy question for the viewer. The Whisperer's
      * lair lists its horde from this; it is empty for anyone who has bitten nobody.

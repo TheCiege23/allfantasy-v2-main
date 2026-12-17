@@ -29,6 +29,7 @@ import type {
 import { computeTimerEndAt } from '@/lib/live-draft-engine/DraftTimerService'
 import { getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 import { AuctionContractRefused, signStartupAuctionPick, validAuctionPlayerId } from '@/lib/salary-cap/AuctionStartupService'
+import { contractYearChoices } from '@/lib/salary-cap/contractTerms'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { recordArchiveEvent, updateSessionWithArchive, json } from '@/lib/draft-archive/events'
 import { isEligibleForPlayerPool, isRookieRestrictedPlayerPool, resolveServerRookieStatus } from '@/lib/live-draft-engine/serverRookieStatus'
@@ -82,6 +83,8 @@ function timerHasExpired(timerEndAt: Date | null | undefined, now: Date): boolea
 
 export interface AuctionConfig {
   salaryCapStartup?: boolean
+  /** Contract lengths a bid may offer. Present only when `salaryCapStartup` is. */
+  contractYearChoices?: number[]
   budgetPerTeam: number
   minBid: number
   minBidIncrement: number
@@ -112,7 +115,7 @@ export async function getAuctionConfigForLeague(leagueId: string, session: Param
   if (!cap || cap.startupDraftType !== 'auction' || season || (session.sessionKind && session.sessionKind !== 'live')
     || ['rookie', 'dispersal', 'supplemental'].includes(session.draftModeLabel ?? '')) return settings
   return { ...settings, salaryCapStartup: true, budgetPerTeam: cap.startupCap - cap.auctionHoldback,
-    minBid: Math.max(1, cap.minimumSalary) }
+    minBid: Math.max(1, cap.minimumSalary), contractYearChoices: contractYearChoices(cap) }
 }
 
 export function getAuctionStateFromSession(session: {
@@ -131,6 +134,7 @@ export function getAuctionStateFromSession(session: {
     currentBidderRosterId: (o.currentBidderRosterId as string) ?? null,
     bidTimerEndAt: (o.bidTimerEndAt as string) ?? null,
     minNextBid: Number(o.minNextBid ?? 0),
+    ...(Number.isInteger(o.currentBidYears) ? { currentBidYears: Number(o.currentBidYears) } : {}),
   }
 }
 
@@ -321,7 +325,8 @@ async function _nominatePlayerCore(
 async function _placeBidCore(
   leagueId: string,
   rosterId: string,
-  amount: number
+  amount: number,
+  contractYears?: number
 ): Promise<{ success: boolean; error?: string; code?: 'ROSTER_CONFIGURATION_INCOMPLETE' }> {
   if (!Number.isSafeInteger(amount) || amount < 1) return { success: false, error: 'Auction bids must be positive whole dollars.' }
   if (!(await isLeagueRosterDraftReady(leagueId))) {
@@ -378,6 +383,10 @@ async function _placeBidCore(
     return { success: false, error: 'Bid exceeds remaining budget or invalid' }
   }
 
+  if (contractYears != null && !config.contractYearChoices?.includes(contractYears)) {
+    return { success: false, error: config.contractYearChoices ? 'Choose a contract length this league allows.' : 'This auction does not sign contracts.' }
+  }
+
   const bidTimerEndAt = config.bidExtensionSeconds ? new Date(seasonAuctionBidDeadline(session.timerEndAt?.getTime() ?? NaN, Date.now(), config.bidExtensionSeconds)) : computeTimerEndAt(config.bidTimerSeconds)
   const newState: AuctionState = {
     ...state,
@@ -385,6 +394,7 @@ async function _placeBidCore(
     currentBidderRosterId: rosterId,
     bidTimerEndAt: bidTimerEndAt.toISOString(),
     minNextBid: amount + config.minBidIncrement,
+    currentBidYears: contractYears,
   }
 
   const write = {
@@ -570,6 +580,7 @@ async function _resolveAuctionWinCore(
     currentBidderRosterId: null,
     bidTimerEndAt: nextNominationTimerEndAt?.toISOString() ?? null,
     minNextBid: config.minBid,
+    currentBidYears: undefined,
   }
 
   try { await prisma.$transaction(async (tx) => {
@@ -613,7 +624,10 @@ async function _resolveAuctionWinCore(
 
       if (config.salaryCapStartup) {
         if (!winnerEntry) throw new AuctionContractRefused('The winning team is missing from the draft order.')
-        await signStartupAuctionPick(tx, leagueId, pick)
+        const signed = await signStartupAuctionPick(tx, leagueId, pick,
+          winnerRosterId === state.currentBidderRosterId ? state.currentBidYears : undefined)
+        // The budget is cap space, so a multi-year discount leaves the saving in it.
+        newBudgets[winnerRosterId] = Math.max(0, (budgets[winnerRosterId] ?? 0) - signed.salary)
       }
 
       await (tx as any).draftSession.update({
@@ -732,12 +746,14 @@ export async function nominatePlayer(
 export async function placeBid(
   leagueId: string,
   rosterId: string,
-  amount: number
+  amount: number,
+  /** Seasons this bid offers, in a Salary Cap startup auction. Not chosen = the league's default term. */
+  contractYears?: number
 ): Promise<{ success: boolean; error?: string; code?: 'ROSTER_CONFIGURATION_INCOMPLETE' }> {
   const poolError = await prepareSeasonDraftPool(leagueId)
   if (poolError) return { success: false, error: poolError }
   const result = await withAuctionLock(leagueId, () =>
-    _placeBidCore(leagueId, rosterId, amount)
+    _placeBidCore(leagueId, rosterId, amount, contractYears)
   )
   if (!result.acquired) {
     logStructured('warn', 'auction_engine', 'bid_lock_contended', { leagueId, rosterId })

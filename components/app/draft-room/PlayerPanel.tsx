@@ -48,6 +48,7 @@ import { SKIN_CONTROL, SKIN_DRAFT_BUTTON, SKIN_FOCUS, SKIN_ON_FILL, SKIN_PANEL, 
 import { getDraftRoomDisplayHeadshot, getDraftRoomDisplayInjury } from '@/lib/player-data/adapters/draftRoomDisplayFields'
 import { NflRedraftPremiumPlayerCardShells } from '@/components/redraft-premium'
 import { draftRowIdentityKey, draftRowIdentitySet } from '@/lib/draft-room/draftPoolRenderHelpers'
+import type { LeftAtPick } from '@/lib/draft-room/draftPulse'
 
 const DRAFT_WATCHLIST_STORAGE_KEY = 'af:draft-room-watchlist-v1'
 const AI_ADP_NOT_READY_COPY = 'Chimmy ADP data not ready'
@@ -192,7 +193,7 @@ export type PlayerPanelProps = {
   /** Rich inline Chimmy overlays keyed by `name|position` (lowercase). */
   aiOverlaySignals?: Record<string, DraftAiOverlaySignal>
   /** Viewer's next pick — the pool table adds a LEFT @ survival column when set. */
-  leftAtPick?: { overall: number; label: string } | null
+  leftAtPick?: LeftAtPick | null
   /** The viewer's next pick, drawn as a line in the list when it is in its default order and unfiltered. */
   nextPickLine?: { picksAway: number; text: string; title?: string } | null
   /** Player card "draft outlook" for the selected player; null when the draft is not running. */

@@ -58,7 +58,6 @@ type TradeOffer = {
   userGets: Array<{ pickOverall: number; round: number; pick: number; value: number }>
   netEV: number
   grossEV: number
-  acceptanceOdds: number
   riskAdjustedEV: number
   minimumAsk: { pickOverall: number; round: number; value: number }
   walkAwayThreshold: number
@@ -331,7 +330,6 @@ export async function POST(req: NextRequest) {
             }],
             netEV,
             grossEV,
-            acceptanceOdds: odds,
             riskAdjustedEV,
             minimumAsk: { pickOverall: minimumAskOverall, round: minimumAskRound, value: minimumAskValue },
             walkAwayThreshold,

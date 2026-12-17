@@ -378,6 +378,14 @@ export async function POST(
     )
   }
 
+  // Checked before anything is written: the steps below commit on their own, ahead of the cap renewal.
+  if (keepSalaryCapFormat) {
+    const { countOpenTenderOffers, OPEN_OFFERS_BLOCK_RENEWAL } = await import('@/lib/salary-cap/TenderService')
+    if (await countOpenTenderOffers(leagueId)) {
+      return NextResponse.json({ error: 'open_tender_offers', message: OPEN_OFFERS_BLOCK_RENEWAL }, { status: 409 })
+    }
+  }
+
   const changes: { field: string; oldValue: string; newValue: string }[] = []
 
   // ─── 0. REDRAFT: roster reset + next season + next draft, in one transaction, refused as a

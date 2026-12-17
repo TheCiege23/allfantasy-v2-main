@@ -177,7 +177,7 @@ export async function GET(request: Request) {
        */
       const salaryCap = await runSalaryCapNotificationSweep({ leagueId }).catch((e) => {
         console.error('[cron-commissioner] salary cap notifications failed:', toErrorMessage(e))
-        return { leagues: 0, overCap: 0, cleared: 0, expiring: 0, closing: 0, failed: 1 }
+        return { leagues: 0, overCap: 0, cleared: 0, expiring: 0, closing: 0, tenders: 0, failed: 1 }
       })
       /*
        * The weekly commissioner digest (lib/commissioner-workspace/weeklyDigest.ts): Tuesday, with
@@ -227,6 +227,7 @@ export async function GET(request: Request) {
         salaryCapLeagues: r.salaryCap.leagues,
         salaryCapOverCap: r.salaryCap.overCap,
         salaryCapExpiring: r.salaryCap.expiring,
+        salaryCapTenders: r.salaryCap.tenders,
         salaryCapFailed: r.salaryCap.failed,
         digestDay: r.digest.day,
         digestSent: r.digest.sent,

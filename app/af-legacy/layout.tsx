@@ -1,6 +1,16 @@
+import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import Link from "next/link"
 import ProductShellLayout from "@/components/navigation/ProductShellLayout"
+import { buildSeoMeta } from "@/lib/seo/meta"
+
+// One address for every `?tab=`, so the tabs are not read as a dozen copies of one page.
+export const metadata: Metadata = buildSeoMeta({
+  title: "AF Legacy: Trades, Rankings and Waivers for Your League | AllFantasy",
+  description:
+    "Bring in your Sleeper league for trade grades, team direction, waiver targets, manager comparisons and a mock draft room.",
+  canonicalPath: "/af-legacy",
+})
 
 const LEGACY_TABS = [
   { href: "/af-legacy?tab=overview", label: "Overview" },

@@ -7,6 +7,7 @@ import {
   contractCharges,
   getEffectiveCap,
   getTotalCapHitForRoster,
+  type PracticeSquad,
 } from './CapCalculationService'
 import { prisma } from '@/lib/prisma'
 import type { FutureCapYear, SalaryCapConfig } from './types'
@@ -15,14 +16,15 @@ import type { FutureCapYear, SalaryCapConfig } from './types'
 export function projectSalaryBook(
   config: SalaryCapConfig,
   firstYear: number,
-  contracts: Array<{ status: string; salary: number; yearSigned: number; yearsTotal: number; deadMoneyRemaining: unknown }>,
+  contracts: Array<{ playerId?: string; status: string; salary: number; yearSigned: number; yearsTotal: number; deadMoneyRemaining: unknown }>,
   credits: Array<{ capYear: number; rolloverUsed: number }>,
+  squad?: PracticeSquad,
 ): FutureCapYear[] {
   const live = contracts.filter(c => ['active', 'tagged', 'option_exercised'].includes(c.status))
   const cuts = contracts.filter(c => c.status === 'cut')
   return Array.from({ length: Math.max(5, config.contractMaxYears) }, (_, offset) => {
     const capYear = firstYear + offset
-    const { totalCapHit, deadMoneyHit, contractCount } = contractCharges(live, cuts, capYear)
+    const { totalCapHit, deadMoneyHit, contractCount } = contractCharges(live, cuts, capYear, squad)
     const capCeiling = getEffectiveCap(config, capYear, credits.find(c => c.capYear === capYear)?.rolloverUsed ?? 0)
     return { capYear, capCeiling, totalCapHit, deadMoney: deadMoneyHit, contractCount,
       projectedSpace: capCeiling - totalCapHit - deadMoneyHit }
@@ -46,7 +48,7 @@ export async function getFutureCapProjection(
   })
   for (const capYear of years) {
     const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(
-      config.configId,
+      config,
       rosterId,
       capYear
     )

@@ -13,7 +13,7 @@ import {
  * Production is refused by app/e2e/layout.tsx (and here, per page). Mode comes from the `af_mode` cookie.
  *
  *   /e2e/zombie-league/zombie?mood=survivor
- *   tab: zombie | war_room      mood: survivor | zombie | turn | whisperer | preseason
+ *   tab: zombie | war_room      mood: survivor | zombie | turn | whisperer | preseason | reveal
  *
  * `turn` is `zombie` plus the once-only "You turned" overlay, which covers the page until dismissed (its
  * seen-key lives in localStorage, so a fresh browser context always shows it).

@@ -1,3 +1,4 @@
+import { readContractYears, resolveContractYears } from "@/lib/salary-cap/contractTerms"
 import { prisma } from "@/lib/prisma"
 import { recordAfLearningEvent } from "@/lib/ai-learning-system/recordEvent"
 import { normalizeToSupportedSport } from "@/lib/sport-scope"
@@ -130,8 +131,23 @@ export async function checkClaimSubmission(
   return { league, roster, waiverType: settings.normalizedWaiverType }
 }
 
+/** A Salary Cap bid is a salary and a length. Refused here so the manager hears it now, not when waivers run. */
+async function assertClaimContractYears(leagueId: string, years: number | undefined, bid: number | null | undefined) {
+  if (years === undefined) return
+  const { getSalaryCapConfig } = await import("@/lib/salary-cap/SalaryCapLeagueConfig")
+  const config = await getSalaryCapConfig(leagueId)
+  if (!config) throw new Error("This league does not use contracts.")
+  if (bid == null) throw new Error("Enter a bid to offer contract years.")
+  if (resolveContractYears(config, years, config.contractMinYears) == null) {
+    throw new Error(`Contract length must be ${config.contractMinYears} to ${config.contractMaxYears} seasons.`)
+  }
+}
+
 export async function createClaim(leagueId: string, rosterId: string, input: WaiverClaimInput) {
   const { league, roster } = await checkClaimSubmission(leagueId, rosterId, input)
+  const contractYears = input.contractYears ?? readContractYears(input.metadata)
+  await assertClaimContractYears(leagueId, contractYears, input.faabBid)
+  const metadata = contractYears === undefined ? input.metadata : { ...(input.metadata ?? {}), contractYears }
   const maxOrder = await (prisma as any).waiverClaim.aggregate({
     where: { leagueId, status: "pending" },
     _max: { priorityOrder: true },
@@ -151,7 +167,7 @@ export async function createClaim(leagueId: string, rosterId: string, input: Wai
       priorityOrder: input.priorityOrder ?? priorityOrder,
       claimType: input.claimType ?? "add_drop",
       status: "pending",
-      metadata: input.metadata === undefined || input.metadata === null ? undefined : (input.metadata as object),
+      metadata: metadata === undefined || metadata === null ? undefined : (metadata as object),
     },
   })
 
@@ -236,6 +252,8 @@ export async function updateClaim(
     excludeClaimId: claimId,
   })
 
+  await assertClaimContractYears(leagueId, input.contractYears, nextFaab)
+
   // 🛑 Guarded on `pending` IN THE WRITE (2026-11-26): an edit that lands after a run settled the claim
   // used to rewrite a processed claim. Zero rows means the run won; the caller sees "not found".
   const written = await (prisma as any).waiverClaim.updateMany({
@@ -245,6 +263,7 @@ export async function updateClaim(
       ...(input.dropPlayerId !== undefined && { dropPlayerId: input.dropPlayerId }),
       ...(input.faabBid !== undefined && { faabBid: input.faabBid }),
       ...(input.priorityOrder !== undefined && { priorityOrder: input.priorityOrder }),
+      ...(input.contractYears !== undefined && { metadata: { ...((existing.metadata as object | null) ?? {}), contractYears: input.contractYears } }),
     },
   })
   if (!written || written.count !== 1) return null

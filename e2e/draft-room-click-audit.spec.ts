@@ -1874,8 +1874,6 @@ test.describe('@draft-room click audit', () => {
             playerName: 'Atlas Runner',
             position: 'RB',
             team: 'NYJ',
-            availabilityProbability: 100,
-            availabilityLabel: 'high',
             reason: 'Best fit for your roster and current board.',
           },
           {
@@ -1883,8 +1881,6 @@ test.describe('@draft-room click audit', () => {
             playerName: 'Blaze Catcher',
             position: 'WR',
             team: 'DAL',
-            availabilityProbability: 100,
-            availabilityLabel: 'high',
             reason: 'Fallback if the top running back leaves the board.',
           },
         ],

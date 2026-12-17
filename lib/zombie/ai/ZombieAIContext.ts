@@ -12,6 +12,9 @@ import { getAmbushBalance } from '../ZombieAmbushEngine'
 import { getTotalWinningsByRoster } from '../ZombieWeeklyWinningsLedger'
 import { evaluateCollusionFlags } from '../ZombieCollusionFlagService'
 import { evaluateDangerousDrops } from '../ZombieValuableDropGuard'
+import { loadNativeWeekResults } from '../ZombieInfectionEngine'
+import { pickChompinBlock, zombieRosterDisplayNames } from '../zombieHomeSummary'
+import { canViewerSeeWhisperer } from '../whispererVisibility'
 import { prisma } from '@/lib/prisma'
 
 export type ZombieAIType =
@@ -63,8 +66,8 @@ export interface ZombieAIDeterministicContext {
   serumBalanceByRoster: Record<string, number>
   weaponBalanceByRoster: Record<string, number>
   chompinBlockCandidates: string[]
-  collusionFlags: { rosterIdA: string; rosterIdB: string; flagType: string }[]
-  dangerousDropFlags: { rosterId: string; playerId: string; estimatedValue: number; threshold: number }[]
+  collusionFlags: { rosterIdA: string; rosterIdB: string; teamNameA?: string; teamNameB?: string; flagType: string; severity?: string; summary?: string }[]
+  dangerousDropFlags: { rosterId: string; playerId: string; playerName?: string | null; estimatedValue: number; threshold: number }[]
   historicalContext: string | null
 }
 
@@ -82,7 +85,12 @@ export async function buildZombieAIContext(args: {
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, zombieLeague: { select: { universeId: true } } },
+    select: {
+      sport: true,
+      zombieLeague: {
+        select: { universeId: true, season: true, whispererIsPublic: true, whispererRecord: { select: { isPubliclyRevealed: true } } },
+      },
+    },
   })
   const sport = league?.sport ?? 'NFL'
   const universeId = league?.zombieLeague?.universeId ?? null
@@ -102,26 +110,39 @@ export async function buildZombieAIContext(args: {
     getAllStatuses(leagueId),
     getWeeklyBoardData(leagueId, week, universeId),
     prisma.roster.findFirst({ where: { leagueId, platformUserId: userId }, select: { id: true } }).then((r) => r?.id ?? null),
-    prisma.roster.findMany({ where: { leagueId }, select: { id: true }, orderBy: { id: 'asc' } }),
+    prisma.roster.findMany({
+      where: { leagueId },
+      select: { id: true, platformUserId: true, playerData: true, redraftRoster: { select: { teamName: true, ownerName: true } } },
+      orderBy: { id: 'asc' },
+    }),
     prisma.leagueTeam.findMany({
       where: { leagueId },
-      select: { id: true, teamName: true, ownerName: true },
-      orderBy: [{ currentRank: 'asc' }, { id: 'asc' }],
+      select: { id: true, teamName: true, ownerName: true, externalId: true, platformUserId: true, claimedByUserId: true },
     }),
     getTotalWinningsByRoster(leagueId),
     evaluateCollusionFlags(leagueId),
     evaluateDangerousDrops(leagueId),
   ])
 
-  const rosterDisplayNames: Record<string, string> = {}
-  for (let i = 0; i < rosters.length && i < teams.length; i++) {
-    const r = rosters[i]
-    const t = teams[i]
-    if (r && t) rosterDisplayNames[r.id] = t.teamName || t.ownerName || r.id
-  }
-  for (const r of rosters) {
-    if (!rosterDisplayNames[r.id]) rosterDisplayNames[r.id] = r.id
-  }
+  /*
+   * 🛑 THIS PAIRED THE Nth ROSTER (by id) WITH THE Nth TEAM (by standings rank), so Chimmy gave one manager's
+   * role, serums and danger to another's team name, and the pairing changed whenever the standings did. The
+   * shared roster-to-team rule is the one every Zombie screen uses.
+   */
+  const rosterDisplayNames = zombieRosterDisplayNames(rosters, teams)
+
+  // Who scored lowest this week. A Whisperer the league cannot see is ranked with the Survivors: leaving a
+  // low score out of the list would point at the one team missing from it.
+  const zl = league?.zombieLeague
+  const whispererOpenToAll = canViewerSeeWhisperer({
+    whispererIsPublic: zl?.whispererIsPublic, isPubliclyRevealed: zl?.whispererRecord?.isPubliclyRevealed,
+    viewerIsCommissioner: false, viewerIsWhisperer: false,
+  })
+  const weekResults = zl ? await loadNativeWeekResults(leagueId, week, zl.season).catch(() => null) : null
+  const chompinBlockCandidates = pickChompinBlock(
+    weekResults,
+    whispererOpenToAll || !whispererRosterId ? board.survivors : [...board.survivors, whispererRosterId],
+  )
 
   const serumBalanceByRoster: Record<string, number> = {}
   const weaponBalanceByRoster: Record<string, number> = {}
@@ -173,11 +194,12 @@ export async function buildZombieAIContext(args: {
     winningsByRoster: winnings,
     serumBalanceByRoster,
     weaponBalanceByRoster,
-    chompinBlockCandidates: board.chompinBlockCandidates ?? [],
-    collusionFlags: collusionFlags.map((f) => ({ rosterIdA: f.rosterIdA, rosterIdB: f.rosterIdB, flagType: f.flagType })),
+    chompinBlockCandidates,
+    collusionFlags: collusionFlags.map(({ leagueId: _league, ...flag }) => flag),
     dangerousDropFlags: dangerousDropFlags.map((f) => ({
       rosterId: f.rosterId,
       playerId: f.playerId,
+      playerName: f.playerName,
       estimatedValue: f.estimatedValue,
       threshold: f.threshold,
     })),
@@ -231,7 +253,7 @@ export async function buildZombieUniverseAIContext(args: {
 
   const rosterDisplayNames: Record<string, string> = {}
   for (const r of rows) {
-    rosterDisplayNames[r.rosterId] = r.rosterId
+    rosterDisplayNames[r.rosterId] = r.displayName ?? 'A team' // never the raw id
   }
 
   return {

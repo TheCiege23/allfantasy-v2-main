@@ -29,6 +29,7 @@ import { applyDueRosterChanges } from '@/lib/guillotine/rosterScheduleApply'
 import { ROSTER_SCHEDULE_KEY } from '@/lib/guillotine/rosterSchedule'
 import { checkGuillotineStatCorrectionsForSeason } from '@/lib/guillotine/statCorrectionHandler'
 import { maintainPirateClaims, queuePirateProtectionReminders, seedPirateClaims } from '@/lib/pirate/service'
+import { runPirateAutopilot } from '@/lib/pirate/autopilot'
 import { capturePirateLineupEvidence } from '@/lib/pirate/lineupEvidence'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { sendChopZoneWarningsForSeason } from '@/lib/guillotine/chopAlerts'
@@ -309,6 +310,8 @@ async function runRedraftReconciliation() {
   const guillotineOutcomes: Record<string, number> = {}
   let pirateClaimsCreated = 0
   let pirateSeedFailed = 0
+  let pirateLocksCarried = 0
+  let pirateStealsUndone = 0
   let playoffMatchupsScored = 0
   let playoffFailed = 0
   const playoffOutcomes: Record<string, number> = {}
@@ -398,6 +401,9 @@ async function runRedraftReconciliation() {
       }
       if (season.league?.leagueType === 'pirate' || season.league?.leagueVariant === 'pirate') {
         try {
+          const auto = await runPirateAutopilot(season.leagueId)
+          pirateLocksCarried += auto.carried
+          pirateStealsUndone += auto.reversed
           pirateClaimsCreated += await seedPirateClaims(season.leagueId)
           await queuePirateProtectionReminders(season.leagueId)
         } catch { pirateSeedFailed += 1 }
@@ -668,6 +674,9 @@ async function runRedraftReconciliation() {
     }
     if (season.league?.leagueType === 'pirate' || season.league?.leagueVariant === 'pirate') {
       try {
+        const auto = await runPirateAutopilot(season.leagueId)
+        pirateLocksCarried += auto.carried
+        pirateStealsUndone += auto.reversed
         pirateClaimsCreated += await seedPirateClaims(season.leagueId)
         await queuePirateProtectionReminders(season.leagueId)
       } catch { pirateSeedFailed += 1 }
@@ -697,6 +706,8 @@ async function runRedraftReconciliation() {
     guillotineOutcomes,
     pirateClaimsCreated,
     pirateSeedFailed,
+    pirateLocksCarried,
+    pirateStealsUndone,
     pirateSettlements,
     playoffMatchupsScored,
     playoffFailed,

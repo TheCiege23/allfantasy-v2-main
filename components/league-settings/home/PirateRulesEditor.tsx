@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { isPirateNativeBaseFormat, PIRATE_NATIVE_BASE_FORMATS, type PirateNativeBaseFormat } from '@/lib/pirate/creation'
-import { isPirateClaimTiming, isPirateProtectionLimit, isPirateTradePolicy, type PirateRules } from '@/lib/pirate/rules'
+import { isPirateClaimTiming, isPirateProtectionLimit, isPirateTradePolicy, PIRATE_COOLDOWN_CEILING, PIRATE_MAX_STEALS_CEILING, type PirateRules } from '@/lib/pirate/rules'
 import { useSaveScopeParticipant } from './SettingsSaveScope'
 import '@/components/pirate/pirate-identity.css'
 
@@ -49,7 +49,9 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
     isPirateProtectionLimit(rules.protectionLimit, baseline ? (JSON.parse(baseline) as PirateRules).protectionLimit : undefined) &&
     integerIn(rules.selectionHours, 1, 72) &&
     integerIn(rules.claimHours, 1, 72) &&
-    integerIn(rules.overflowGraceHours, 0, 72))
+    integerIn(rules.overflowGraceHours, 0, 72) &&
+    integerIn(rules.maxStealsPerSeason ?? 0, 0, PIRATE_MAX_STEALS_CEILING) &&
+    integerIn(rules.stealCooldownWeeks ?? 0, 0, PIRATE_COOLDOWN_CEILING))
 
   async function save(): Promise<boolean> {
     if (!rules || !valid || saving) return false
@@ -134,6 +136,8 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
             </label>
           </div>
           {([
+            ['keepLastWeekLocks', 'Keep last week’s locks for a manager who doesn’t choose'],
+            ['autoReverseCorrections', 'Undo a steal when a scoring correction changes who won'],
             ['recoveryProtection', 'One extra lock in the next open period after a steal, up to five'],
             ['exchangeRequiresConsent', 'Require acceptance before the offered player moves in return'],
             ['forfeitIllegalLineup', 'Forfeit locks when evidence proves a legal lineup was available'],
@@ -141,7 +145,7 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
             ['weeklyCommissionerSummary', 'Weekly claim summary (AF Commissioner)'],
           ] as const).map(([key, label]) => (
             <label key={key} className="pr-well pr-text flex min-h-[52px] items-center gap-3 rounded-xl px-4 text-sm font-semibold">
-              <input type="checkbox" checked={rules[key] ?? (key === 'forfeitIllegalLineup' || key === 'stolenPlayersCanBeKept')}
+              <input type="checkbox" className="size-5 shrink-0" style={{ accentColor: 'var(--pr-gold)' }} checked={rules[key] ?? (key === 'forfeitIllegalLineup' || key === 'stolenPlayersCanBeKept')}
                 onChange={(event) => { setRules({ ...rules, [key]: event.target.checked }); setSaved(false) }} />
               {label}
             </label>
@@ -151,6 +155,18 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
             Allow steals in playoffs
           </label>
           <p className="pr-muted text-xs leading-5">Set the playoff start week in Playoff settings.</p>
+          <details className="pr-well rounded-xl p-4" data-testid="pirate-balance-rules">
+            <summary className="pr-text min-h-[44px] cursor-pointer py-2.5 font-semibold">Keep teams even (AF Commissioner)</summary>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <RuleNumber label="Most steals per team" unit="steals" description="In one season. 0 means no limit." value={rules.maxStealsPerSeason ?? 0} min={0} max={PIRATE_MAX_STEALS_CEILING} onChange={(maxStealsPerSeason) => { setRules({ ...rules, maxStealsPerSeason }); setSaved(false) }} />
+              <RuleNumber label="Wait before robbing the same team" unit="weeks" description="0 means no wait." value={rules.stealCooldownWeeks ?? 0} min={0} max={PIRATE_COOLDOWN_CEILING} onChange={(stealCooldownWeeks) => { setRules({ ...rules, stealCooldownWeeks }); setSaved(false) }} />
+            </div>
+            <label className="pr-text mt-4 flex min-h-[52px] items-center gap-3 text-sm font-semibold">
+              <input type="checkbox" checked={rules.standingsLocks ?? false} className="size-5 shrink-0" style={{ accentColor: 'var(--pr-gold)' }}
+                onChange={(event) => { setRules({ ...rules, standingsLocks: event.target.checked }); setSaved(false) }} />
+              From week 4, one more lock for the bottom third and one fewer for the top third
+            </label>
+          </details>
           {!valid ? <p role="alert" className="pr-warn text-sm">Use whole numbers in the ranges under each box.</p> : null}
           {!inSaveScope ? <button type="button" onClick={() => void save()} disabled={!valid || saving} className="pr-btn-gold min-h-[48px] w-full rounded-xl px-4 py-3 text-sm font-black disabled:opacity-45" data-testid="pirate-rules-save">
             {saving ? 'Saving…' : 'Save Pirate rules'}
@@ -189,7 +205,7 @@ function PirateCommissionerReport({ leagueId }: { leagueId: string }) {
   }
 
   return <details className="pr-well rounded-xl p-4">
-    <summary className="pr-text cursor-pointer py-2 font-semibold">Parity report and rules preview</summary>
+    <summary className="pr-text min-h-[44px] cursor-pointer py-2.5 font-semibold">Parity report and rules preview</summary>
     <label className="pr-text mt-3 grid gap-2 text-sm">
       Locks to preview
       <select className="pr-field min-h-[44px] max-w-36 rounded-lg px-3" value={count}

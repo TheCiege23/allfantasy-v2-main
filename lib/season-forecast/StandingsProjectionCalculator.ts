@@ -17,14 +17,34 @@ interface ProjectionInput {
   standings: Map<string, { wins: number; losses: number; ties: number; pointsFor: number }>
   teamProjections: Map<string, { mean: number; stdDev: number }>
   remainingSchedule: Array<[string, string][]>
+  /** The league also plays each week against its median score: a second win for the top half. */
+  medianGame?: boolean
+}
+
+/**
+ * How far off a team's strength can be, in points a week. After one week almost nothing is known, and the
+ * doubt fades as games are played. Without it, September's "97%" teams missed the playoffs 17% of the time.
+ * 20 is the value that graded best on half of 167 real 2026 seasons, confirmed on the other half.
+ */
+const STRENGTH_DOUBT_AFTER_ONE_WEEK = 20
+
+/** Each simulated season gets its own draw of how good the teams really are. */
+export function drawTeamStrengths(
+  teamProjections: Map<string, { mean: number; stdDev: number }>,
+  weeksPlayed: number,
+): Map<string, { mean: number; stdDev: number }> {
+  const doubt = STRENGTH_DOUBT_AFTER_ONE_WEEK / Math.sqrt(Math.max(1, weeksPlayed))
+  return new Map(
+    [...teamProjections].map(([id, p]) => [id, { mean: randomNormal(p.mean, doubt), stdDev: p.stdDev }]),
+  )
 }
 
 /**
  * Run one full simulation of the remaining schedule.
- * Returns final standings (current + simulated) sorted by wins then pointsFor.
+ * Returns final standings (current + simulated) sorted by wins (a tie is half of one) then pointsFor.
  */
 export function runOneSimulation(input: ProjectionInput): SimulatedStanding[] {
-  const { standings, teamProjections, remainingSchedule } = input
+  const { standings, teamProjections, remainingSchedule, medianGame } = input
   const teamIds = Array.from(standings.keys())
 
   const wins = new Map<string, number>()
@@ -41,11 +61,14 @@ export function runOneSimulation(input: ProjectionInput): SimulatedStanding[] {
   }
 
   for (const weekMatchups of remainingSchedule) {
+    const weekScores: Array<[string, number]> = []
     for (const [tidA, tidB] of weekMatchups) {
       const projA = teamProjections.get(tidA) ?? { mean: 100, stdDev: 15 }
       const projB = teamProjections.get(tidB) ?? { mean: 100, stdDev: 15 }
       const scoreA = Math.max(0, randomNormal(projA.mean, projA.stdDev))
       const scoreB = Math.max(0, randomNormal(projB.mean, projB.stdDev))
+
+      weekScores.push([tidA, scoreA], [tidB, scoreB])
 
       const pfA = pointsFor.get(tidA) ?? 0
       const pfB = pointsFor.get(tidB) ?? 0
@@ -63,6 +86,14 @@ export function runOneSimulation(input: ProjectionInput): SimulatedStanding[] {
         losses.set(tidA, (losses.get(tidA) ?? 0) + 1)
       }
     }
+    if (medianGame) {
+      weekScores.sort((a, b) => b[1] - a[1])
+      const topHalf = Math.floor(weekScores.length / 2)
+      weekScores.forEach(([tid], place) => {
+        const record = place < topHalf ? wins : losses
+        record.set(tid, (record.get(tid) ?? 0) + 1)
+      })
+    }
   }
 
   const list: SimulatedStanding[] = teamIds.map((teamId) => ({
@@ -75,7 +106,8 @@ export function runOneSimulation(input: ProjectionInput): SimulatedStanding[] {
   }))
 
   list.sort((a, b) => {
-    if (b.wins !== a.wins) return b.wins - a.wins
+    const recordGap = b.wins + b.ties / 2 - (a.wins + a.ties / 2)
+    if (recordGap !== 0) return recordGap
     return (b.pointsFor ?? 0) - (a.pointsFor ?? 0)
   })
   list.forEach((row, i) => {

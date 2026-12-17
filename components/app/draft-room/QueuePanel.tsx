@@ -7,7 +7,7 @@ import { DRAFT_ROOM } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { PlayerAvatar } from './PlayerAvatar'
 import type { DraftAiOverlaySignal } from './PlayerPanel'
-import { formatSurvival, survivalProbability, survivalTone } from '@/lib/draft-room/draftPulse'
+import { formatSurvival, survivalTone, type LeftAtPick } from '@/lib/draft-room/draftPulse'
 
 /** Name + position key for looking a queued player up in the pool when ids disagree. */
 export function queueNameKey(name: string | null | undefined, position: string | null | undefined): string | null {
@@ -66,7 +66,7 @@ type QueuePanelProps = {
   showAiOverlays?: boolean
   presentationVariant?: 'default' | 'redraft_snake'
   /** Viewer's next pick — each row gets an estimated "left @" chance from market ADP. */
-  leftAtPick?: { overall: number; label: string } | null
+  leftAtPick?: LeftAtPick | null
   /** Sleeper-mirrored room: Sleeper's public API has no queue endpoint, so nothing can sync from it. */
   mirroredFromSleeper?: boolean
   /**
@@ -529,9 +529,9 @@ export function QueuePanel({
                       {adpText ? (
                         <span className="rounded border border-transparent bg-[#1d2236] px-1.5 py-[1px] text-white/85">ADP {adpText}</span>
                       ) : null}
-                      {leftAtPick && survivalProbability(meta.adp, leftAtPick.overall) != null
+                      {leftAtPick && leftAtPick.survival(meta.adp) != null
                         ? (() => {
-                            const odds = survivalProbability(meta.adp, leftAtPick.overall) as number
+                            const odds = leftAtPick.survival(meta.adp) as number
                             const tone = survivalTone(odds)
                             return (
                               <span

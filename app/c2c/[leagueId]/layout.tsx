@@ -1,5 +1,9 @@
+import type { Metadata } from 'next'
 import '@/components/core-app/af-core.css'
 import '@/app/c2c/c2c-ui.css'
+
+/** A league's own pages: signed-in members only, so never a search result. */
+export const metadata: Metadata = { robots: { index: false, follow: false } }
 
 /**
  * Campus to Canton follows the app's mode (2026-11-23). It was dark in every mode behind `af-draft-dark` (the

@@ -913,3 +913,21 @@ creates only two indexes (`IF NOT EXISTS`, no data change), so the next guarded 
 it. It was renamed past the last applied migration so it applies in order. Check
 `dw_transaction_facts`' size first (`railway run node scripts/check-table-sizes.mjs`): a plain
 `CREATE INDEX` blocks writes to that table while it builds.
+
+## 2026-12-17: four October migrations recovered, and the history replays again
+
+Production applied these four on 2026-10-19, but their files were never committed:
+`20261018010000_redraft_lineup_history`, `20261018020000_redraft_history_integrity`,
+`20261019010000_sports_stat_coverage` and `20261019020000_stat_correction_observation`. They survived only in a
+local backup commit (`82d46e759d8`). Each recovered file's sha256 equals the checksum in production's
+`_prisma_migrations`, so `migrate deploy` there matches and skips them. They are in `prisma/migrations/`.
+
+They were missed because nothing replayed the history. It also could not be replayed:
+`20261026120000_playoff_entry_finalization` expects `challenge_id`, which production has and a fresh database did
+not. `20261026115900_normalize_playoff_bracket_column_casing` renames those columns on a fresh database and does
+nothing in production. The `history` job in `.github/workflows/create-league-db.yml` now replays every migration
+into an empty database whenever one changes.
+
+⚠ **Replaying is not the same as complete.** After a full replay, `schema.prisma` still describes 57 tables the
+history never creates, because they were made with `db push` or are parked here. To build a working database, use
+`db push` and then run the raw-SQL migrations, as that workflow does.

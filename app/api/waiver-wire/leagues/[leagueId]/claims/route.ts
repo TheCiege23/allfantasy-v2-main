@@ -1,3 +1,4 @@
+import { readContractYears } from '@/lib/salary-cap/contractTerms'
 import { ActingTeamRefused, actingTeamRefusal, requestedRosterIdFrom, resolveActingRoster } from '@/lib/league/viewerTeams'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from "next/server"
@@ -250,6 +251,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ leagueId
       userId,
       claimType: typeof body.claimType === "string" ? body.claimType : "add_drop",
       metadata: metadataForCreate,
+      contractYears: readContractYears(body),
     })
 
     void logAction({

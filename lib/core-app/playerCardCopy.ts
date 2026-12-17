@@ -79,6 +79,7 @@ export type PlayerCardCopy = {
   contractYearsRemaining: string
   contractFinalSeason: string
   contractScheduledTag: (season: number, salary: string) => string
+  contractScheduledOption: (season: number, salary: string) => string
   contractIncludesCurrentSeason: string
   loading: string
   loadError: string

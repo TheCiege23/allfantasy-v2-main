@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { getSessionAndProfile } from "@/lib/auth-guard"
 import { prisma } from "@/lib/prisma"
-import { getClientIp, rateLimit } from "@/lib/rate-limit"
+import { getClientIp } from "@/lib/rate-limit"
+import { consumeSharedRateLimit } from "@/lib/security/sharedRateLimit"
 import { normalizePhoneE164 } from "@/lib/phone/e164"
 
 export const runtime = "nodejs"
@@ -11,7 +12,7 @@ export async function POST(req: Request) {
   if (!userId) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 })
 
   const ip = getClientIp(req)
-  const rl = rateLimit(`phone-check:${userId}:${ip}`, 5, 300_000)
+  const rl = await consumeSharedRateLimit(`phone-check:${userId}:${ip}`, 5, 300)
   if (!rl.success) {
     return NextResponse.json({ error: "RATE_LIMITED", message: "Too many attempts. Please wait." }, { status: 429 })
   }

@@ -16,7 +16,8 @@ const sends = vi.hoisted(() => [] as Array<{ to: string }>)
 const profileUpdates = vi.hoisted(() => [] as unknown[])
 const entitlement = vi.hoisted(() => ({ hasAccess: false, throws: false, calls: 0 }))
 
-vi.mock("@/lib/rate-limit", () => ({ rateLimit: () => ({ success: true }), getClientIp: () => "127.0.0.1" }))
+vi.mock("@/lib/rate-limit", () => ({ getClientIp: () => "127.0.0.1" }))
+vi.mock("@/lib/security/sharedRateLimit", () => ({ consumeSharedRateLimit: async () => ({ success: true, count: 1 }) }))
 vi.mock("@/lib/twilio-client", () => ({
   getTwilioClient: async () => ({
     verify: {

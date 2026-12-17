@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import type { DraftIntelQueueEntry } from '@/lib/draft-intelligence'
 import { DraftRoomAccordion } from '@/components/app/draft-room/DraftRoomAccordion'
+import { formatSurvival, survivalTone } from '@/lib/draft-room/draftPulse'
 import { DraftPlayerFace } from './DraftPlayerFace'
 
 interface DraftIntelQueuePanelProps {
@@ -11,6 +12,8 @@ interface DraftIntelQueuePanelProps {
   picksUntilUser: number | null
   onClock: boolean
   queue: DraftIntelQueueEntry[]
+  /** The viewer's next pick ("3.08"), which every percentage here refers to. Null hides them. */
+  leftAtLabel?: string | null
   canDraft: boolean
   onDraftTopChoice?: () => void
   presentationVariant?: 'default' | 'redraft_snake'
@@ -20,11 +23,9 @@ interface DraftIntelQueuePanelProps {
   sport?: string | null
 }
 
-function availabilityColor(probability: number) {
-  if (probability >= 70) return 'rgba(103, 232, 249, 0.9)'
-  if (probability >= 40) return 'rgba(251, 191, 36, 0.9)'
-  return 'rgba(248, 113, 113, 0.9)'
-}
+/** The player list's bands and colours, so one chance never reads green there and amber here. */
+const SURVIVAL_TEXT = { likely: 'text-emerald-300', coin_flip: 'text-amber-300', unlikely: 'text-rose-300' } as const
+const SURVIVAL_BAR = { likely: 'bg-emerald-300', coin_flip: 'bg-amber-300', unlikely: 'bg-rose-300' } as const
 
 export function DraftIntelQueuePanel({
   loading,
@@ -32,6 +33,7 @@ export function DraftIntelQueuePanel({
   picksUntilUser,
   onClock,
   queue,
+  leftAtLabel = null,
   canDraft,
   onDraftTopChoice,
   presentationVariant = 'default',
@@ -62,15 +64,18 @@ export function DraftIntelQueuePanel({
             {loading ? 'Refreshing draft intel…' : 'Chimmy will queue picks when you are five selections out.'}
           </div>
         ) : (
-          queue.map((entry) => (
+          queue.map((entry) => {
+            const odds = !entry.isTaken && leftAtLabel ? entry.survival ?? null : null
+            const tone = odds == null ? null : survivalTone(odds)
+            return (
             <div
               key={`${entry.rank}-${entry.playerName}`}
               className="rounded-xl border border-white/10 bg-[#151b2e] px-2.5 py-2 transition-all"
               data-testid={`draft-intel-entry-${entry.rank}`}
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2">
                     <span className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
                       #{entry.rank}
                     </span>
@@ -80,15 +85,10 @@ export function DraftIntelQueuePanel({
                     >
                       {entry.playerName}
                     </span>
-                    <span className="text-[11px] font-medium text-slate-400">
+                    <span className="shrink-0 whitespace-nowrap text-[11px] font-medium text-slate-400">
                       {entry.position}
                       {entry.team ? ` · ${entry.team}` : ''}
                     </span>
-                    {!entry.isTaken ? (
-                      <span className="rounded border border-transparent bg-[#1d2236] px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/85">
-                        Assistant guidance
-                      </span>
-                    ) : null}
                   </div>
                   <p
                     className={`mt-1 text-[12px] ${entry.isTaken ? 'text-slate-500' : 'text-slate-300'}`}
@@ -98,18 +98,20 @@ export function DraftIntelQueuePanel({
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
-                  <span
-                    className={`text-[11px] font-semibold ${entry.isTaken ? 'text-rose-300' : 'text-sky-300'}`}
-                    data-testid={`draft-intel-entry-availability-${entry.rank}`}
-                  >
-                    {entry.isTaken ? 'Taken' : `${entry.availabilityProbability}%`}
-                  </span>
-                  {!entry.isTaken ? <span className="text-[11px] text-white/45">availability signal</span> : null}
+                  {entry.isTaken || (odds != null && tone) ? (
+                    <span
+                      className={`text-[11px] font-semibold tabular-nums ${tone ? SURVIVAL_TEXT[tone] : 'text-rose-300'}`}
+                      title={odds == null ? undefined : `About ${formatSurvival(odds)} chance ${entry.playerName} is still available at your next pick, from market ADP`}
+                      data-testid={`draft-intel-entry-availability-${entry.rank}`}
+                    >
+                      {odds == null ? 'Taken' : `${formatSurvival(odds)} left @ ${leftAtLabel}`}
+                    </span>
+                  ) : null}
                   {!entry.isTaken && onAddIntelSuggestion ? (
                     <button
                       type="button"
                       onClick={() => onAddIntelSuggestion(entry)}
-                      className="rounded-md border border-transparent bg-[#1d2236] px-2 py-0.5 text-[11px] font-semibold text-white/85 hover:bg-[#2a2f45]"
+                      className="rounded-md border border-transparent bg-[#1d2236] px-2 py-0.5 text-[11px] font-semibold text-white/85 hover:bg-[#2a2f45] max-md:min-h-[44px] max-md:px-3"
                       data-testid={`draft-intel-add-queue-${entry.rank}`}
                     >
                       + Queue
@@ -117,17 +119,17 @@ export function DraftIntelQueuePanel({
                   ) : null}
                 </div>
               </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/8">
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${entry.isTaken ? 100 : entry.availabilityProbability}%`,
-                    background: entry.isTaken ? 'rgba(248,113,113,0.9)' : availabilityColor(entry.availabilityProbability),
-                  }}
-                />
-              </div>
+              {odds != null && tone ? (
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/8" aria-hidden>
+                  <div
+                    className={`h-full rounded-full transition-all motion-reduce:transition-none ${SURVIVAL_BAR[tone]}`}
+                    style={{ width: formatSurvival(odds) }}
+                  />
+                </div>
+              ) : null}
             </div>
-          ))
+            )
+          })
         )}
       </div>
 
@@ -154,7 +156,7 @@ export function DraftIntelQueuePanel({
 
   if (rs) {
     return (
-      <div className={onClock ? 'animate-pulse' : ''} data-testid="draft-intel-queue-panel">
+      <div data-testid="draft-intel-queue-panel">
         <DraftRoomAccordion
           variant="redraft_snake"
           persistenceKey="af:draft:redraft:intel-queue"
@@ -193,7 +195,7 @@ export function DraftIntelQueuePanel({
 
   return (
     <section
-      className={`rounded-2xl border p-4 ${onClock ? 'animate-pulse' : ''}`}
+      className="rounded-2xl border p-4"
       style={{
         borderColor: onClock ? 'rgba(103, 232, 249, 0.85)' : 'rgba(255,255,255,0.12)',
         background: 'linear-gradient(180deg, rgba(4,9,21,0.96), rgba(10,18,40,0.92))',

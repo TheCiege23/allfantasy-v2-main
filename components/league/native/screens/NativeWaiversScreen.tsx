@@ -8,6 +8,8 @@ import { toast } from 'sonner'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { UnifiedPlayerWireDto } from '@/lib/player-data/serializeUnifiedPlayerForApi'
 import WaiverClaimDrawer from '@/components/waiver-wire/WaiverClaimDrawer'
+import { useContractTerms } from '@/components/salary-cap/ContractYearsPicker'
+import { isSalaryCapWorkspaceLeague } from '@/lib/salary-cap/workspaceTabs'
 import CommissionerWaiverControls from '@/components/waivers/CommissionerWaiverControls'
 import { PlayerHeadshot } from '@/components/league/PlayerHeadshot'
 import { FallbackImg } from '@/components/core-app/FallbackImg'
@@ -66,7 +68,7 @@ type Settings = {
   dailyPolicy?: DailyPolicySnapshot | null
   phasePolicy?: WaiverPhasePolicy | null
 }
-type Claim = { id: string; addPlayerId: string; dropPlayerId: string | null; faabBid: number | null; priorityOrder: number; status: string }
+type Claim = { id: string; addPlayerId: string; dropPlayerId: string | null; faabBid: number | null; priorityOrder: number; status: string; metadata?: { contractYears?: number } | null }
 type Tx = { id: string; addPlayerId: string; dropPlayerId: string | null; faabSpent: number | null; processedAt: string; roster?: { id: string } | null }
 type Tab = PlayersTab
 /** What the players route adds to a row: last week's points, and (league scope) who holds him. */
@@ -360,6 +362,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     if (tab === 'search') searchRef.current?.focus()
   }, [tab])
 
+  const contractTerms = useContractTerms(id, isSalaryCapWorkspaceLeague(league))
   const faabMode = String(settings?.waiverType ?? '').toLowerCase() === 'faab'
   // Redraft (lib/league-media/redraftIdentity.ts): claim type + FAAB budget header and claim states.
   const rd = useRedraftScreen(league)
@@ -517,7 +520,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     }
   }
 
-  const submitClaim = async (player: UnifiedPlayerWireDto, opts: { dropPlayerId: string | null; faabBid: number | null; priorityOrder: number | null; conditionalGroup?: string | null }) => {
+  const submitClaim = async (player: UnifiedPlayerWireDto, opts: { dropPlayerId: string | null; faabBid: number | null; priorityOrder: number | null; conditionalGroup?: string | null; contractYears?: number }) => {
     setBusy(player.id)
     try {
       const send = (confirmed: boolean) =>
@@ -915,7 +918,8 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                       <PlayerAvatar name={addName} headshotUrl={mediaOf(c.addPlayerId)?.headshotUrl} teamLogoUrl={mediaOf(c.addPlayerId)?.teamLogoUrl} team={mediaOf(c.addPlayerId)?.team} sport={waiverSport} />
                       <div>
                         <strong>Add {addName}</strong>
-                        <small>{dropName ? `Drop ${dropName}` : c.dropPlayerId ? 'Drop a rostered player' : 'No drop'}</small>
+                        <small>{dropName ? `Drop ${dropName}` : c.dropPlayerId ? 'Drop a rostered player' : 'No drop'}
+                          {contractTerms && c.metadata?.contractYears ? ` · ${c.metadata.contractYears}-season contract` : ''}</small>
                         {state ? <span className="nls-chip" data-tone={state.tone === 'neutral' ? undefined : state.tone} data-testid={`native-waivers-claim-state-${c.id}`}>{state.label}</span> : null}
                         {holdUntil ? (
                           <small data-hold data-testid={`native-waivers-claim-hold-${c.id}`}>
@@ -998,6 +1002,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         // A claim says when it settles; an instant add needs no run.
         nextRunLabel={!drawer?.immediate && viewerRun ? viewerRun : null}
         conditionalClaims={conditionalClaims}
+        contractTerms={contractTerms}
         suggestedDrops={roster.weakest}
         bidHelpLeagueId={faabMode ? id : null}
         onSubmit={async (opts) => {

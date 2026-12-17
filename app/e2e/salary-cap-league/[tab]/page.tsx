@@ -8,7 +8,7 @@ import { SALARY_CAP_HARNESS_MOODS, SALARY_CAP_HARNESS_TABS, type SalaryCapHarnes
  *
  *   /e2e/salary-cap-league/cap_dashboard?mood=in_season
  *   tab:  salary_cap | cap_dashboard | cap_contracts | cap_team_builder | cap_auction | cap_ai | cap_rules
- *   mood: in_season | over_cap | auction | commissioner | imported | empty
+ *   mood: in_season | over_cap | auction | commissioner | imported | empty | full_rules
  */
 export default async function SalaryCapLeagueHarnessPage({
   params,

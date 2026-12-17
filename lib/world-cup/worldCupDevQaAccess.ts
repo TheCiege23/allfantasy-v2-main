@@ -1,5 +1,7 @@
 import "server-only"
 
+import { secretsMatch } from "@/lib/security/secretCompare"
+
 export function verifyWorldCupDevQaRequest(request: Request): boolean {
   if (process.env.NODE_ENV === "development") {
     return true
@@ -9,5 +11,5 @@ export function verifyWorldCupDevQaRequest(request: Request): boolean {
     return false
   }
   const auth = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? ""
-  return auth === secret
+  return secretsMatch(secret, auth)
 }

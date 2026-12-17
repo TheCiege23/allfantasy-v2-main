@@ -68,8 +68,6 @@
     "ALTER TABLE \"intelligence_projection_checkpoint\" ALTER COLUMN \"updatedAt\" DROP DEFAULT",
     "ALTER TABLE \"league_max_pf_freeze_corrections\" ADD CONSTRAINT \"league_max_pf_freeze_corrections_freezeId_fkey\" FOREIGN KEY (\"freezeId\") REFERENCES \"league_max_pf_freezes\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE",
     "ALTER TABLE \"league_member_histories\" ADD CONSTRAINT \"league_member_histories_leagueId_fkey\" FOREIGN KEY (\"leagueId\") REFERENCES \"leagues\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE",
-    "ALTER TABLE \"redraft_lineup_history_epochs\" DROP CONSTRAINT \"redraft_lineup_history_epochs_leagueId_fkey\"",
-    "ALTER TABLE \"redraft_player_state_events\" DROP CONSTRAINT \"redraft_player_state_events_leagueId_fkey\"",
     "ALTER TABLE \"redraft_trade_block_items\" ALTER COLUMN \"updatedAt\" DROP DEFAULT",
     "ALTER TABLE \"redraft_trade_interests\" ALTER COLUMN \"updatedAt\" DROP DEFAULT",
     "ALTER TABLE \"resume_archetypes\" ADD CONSTRAINT \"resume_archetypes_snapshotId_fkey\" FOREIGN KEY (\"snapshotId\") REFERENCES \"resume_snapshots\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE",
@@ -242,8 +240,6 @@
     "DROP TABLE \"af_nba_playoff_week_20261025\"",
     "DROP TABLE \"af_playoff_backfill_20261023\"",
     "DROP TABLE \"af_trade_deadline_default_20261027\"",
-    "DROP TABLE \"redraft_lineup_history_epochs\"",
-    "DROP TABLE \"redraft_player_state_events\"",
     "DROP TABLE \"sports_stat_coverage\""
   ]
 }

@@ -61,7 +61,7 @@ describe('POST /api/draft/lookahead contract', () => {
       userId: 'user-1',
       rosterId: 'roster-1',
       status: 'active',
-      queue: [{ rank: 1, playerName: 'Player One', position: 'RB', team: 'DAL', availabilityProbability: 72 }],
+      queue: [{ rank: 1, playerName: 'Player One', position: 'RB', team: 'DAL' }],
     })
     sendDraftIntelDmMock.mockResolvedValueOnce({ threadId: 'thread-1', sent: true })
 

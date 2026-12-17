@@ -132,12 +132,9 @@ describe.skipIf(!ENABLED)('season lifecycle, end to end, against a real database
         body: validated.data,
       })
       if (!created.ok) {
-        // Carry `detail`, not just `error` — `error` is the fixed string
-        // "Failed to create league"; `detail` holds the real Prisma diagnostic.
-        const detail = (created.response as { detail?: unknown }).detail
-        throw new Error(
-          `canonical create failed: ${created.response.error}${typeof detail === 'string' ? ` — ${detail}` : ''}`,
-        )
+        // The response carries no database text. The Prisma diagnostic is in this run's own output, on the
+        // `transaction_failed` line.
+        throw new Error(`canonical create failed: ${created.response.error} (see the transaction_failed line above)`)
       }
       leagueId = created.response.league.id
       expect(leagueId, 'canonical creation returned no leagueId').toBeTruthy()

@@ -27,6 +27,20 @@ interface SalaryCapSummaryConfig {
   offseasonPhase: string | null
   /** ISO time the franchise tag window closes, when the commissioner set one (lib/salary-cap/tagWindow.ts). */
   offseasonPhaseEndsAt?: string | null
+  /** Optional contract rules (lib/salary-cap/contractTerms.ts). Absent on older responses: the league default. */
+  bidDiscountPercentPerYear?: number
+  practiceSquadCapPercent?: number
+  deadMoneyCurrentPercent?: number
+  practiceSquadDeadPercent?: number
+  holdbackUntilDraftsFinish?: boolean
+  /** ISO time extensions close, when the commissioner set a deadline. */
+  extensionWindowEndsAt?: string | null
+  /** Restricted free agency (lib/salary-cap/TenderService.ts). */
+  restrictedFreeAgencyEnabled?: boolean
+  tenderRaisePercent?: number
+  tenderCompensationRound?: number
+  tenderMatchDays?: number
+  tenderWindowOpen?: boolean
 }
 
 interface SalaryCapSummaryLedger {
@@ -58,6 +72,11 @@ interface ContractRowUI {
   yearsRemaining: number
   canPreviewTag?: boolean
   extension?: { extensionPrice: number; maxExtensionYears: number }
+  /** Next season's price, when this rookie's option can be picked up. */
+  rookieOptionSalary?: number
+  /** Next season's salary if this ending contract is tendered now. */
+  tenderSalary?: number
+  practiceSquad?: boolean
   status: string
   source: string
 }
@@ -80,6 +99,16 @@ export interface SalaryCapSummary {
   expiringCount: number
   extensionCandidatesCount: number
   tagCandidatesCount: number
+  optionCandidatesCount?: number
+  /** Commissioner charges (positive) and credits (negative), league-wide. */
+  adjustments?: Array<{ id: string; rosterId: string; teamName: string; capYear: number; amount: number; reason: string }>
+  /** This offseason's restricted free agents, league-wide. `fromName` placed the tender; `ownerName` holds the player now. */
+  tenders?: Array<{
+    id: string; playerId: string; playerName: string | null; position: string | null; status: string; capYear: number
+    ownerRosterId: string; ownerName: string; fromName: string; tenderSalary: number; compensationRound: number
+    offerRosterId: string | null; offerName: string | null; offerSalary: number | null; offerYears: number | null
+    pick: string | null; matchDeadline: string | null
+  }>
   deadMoneyTotal: number
   rookieContractCount: number
   events: { eventType: string; metadata?: unknown; createdAt: string }[]

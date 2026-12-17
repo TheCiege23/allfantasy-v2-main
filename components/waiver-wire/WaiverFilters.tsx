@@ -95,7 +95,7 @@ export default function WaiverFilters({
         </div>
       </div>
       <div className="af-waiver-filter-bottom mt-2 flex items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {WAIVER_STATUS_FILTERS.map((s) => (
             <button
               key={s.value}
@@ -111,7 +111,7 @@ export default function WaiverFilters({
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[var(--muted)]">Sort</span>
           <select
             value={sort}

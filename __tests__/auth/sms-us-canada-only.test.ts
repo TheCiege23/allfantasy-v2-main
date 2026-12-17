@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { isSmsAllowedNumber } from "@/lib/phone/smsRegion"
 
 const sends = vi.hoisted(() => [] as Array<{ to: string }>)
-vi.mock("@/lib/rate-limit", () => ({ rateLimit: () => ({ success: true }), getClientIp: () => "127.0.0.1" }))
+vi.mock("@/lib/rate-limit", () => ({ getClientIp: () => "127.0.0.1" }))
+vi.mock("@/lib/security/sharedRateLimit", () => ({ consumeSharedRateLimit: async () => ({ success: true, count: 1 }) }))
 vi.mock("@/lib/twilio-client", () => ({
   getTwilioClient: async () => ({
     verify: {

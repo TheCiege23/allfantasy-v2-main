@@ -6,6 +6,7 @@
 import type { LeagueSport } from '@prisma/client'
 import { getSalaryCapConfig } from '../SalaryCapLeagueConfig'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { loadPracticeSquads } from '@/lib/salary-cap/CapCalculationService'
 import { projectSalaryBook } from '../FutureCapProjectionService'
 import { getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { prisma } from '@/lib/prisma'
@@ -108,6 +109,7 @@ export async function buildSalaryCapAIContext(args: {
         },
         orderBy: { salary: 'desc' },
         select: {
+          playerId: true,
           playerName: true,
           position: true,
           salary: true,
@@ -143,7 +145,8 @@ export async function buildSalaryCapAIContext(args: {
       select: { yearSigned: true, yearsTotal: true, salary: true, status: true, deadMoneyRemaining: true } }),
     prisma.salaryCapTeamLedger.findMany({ where, select: { capYear: true, rolloverUsed: true } }),
   ])
-  const futureProjection = projectSalaryBook(config, capYear, [...contracts, ...cuts], credits).slice(0, 5)
+  const squad = (await loadPracticeSquads(config, [userRosterId])).get(userRosterId)
+  const futureProjection = projectSalaryBook(config, capYear, [...contracts, ...cuts], credits, squad).slice(0, 5)
   const current = futureProjection[0]
   const deadMoneyTotal = current.deadMoney
   const ledger = { totalCapHit: current.totalCapHit, deadMoneyHit: current.deadMoney,

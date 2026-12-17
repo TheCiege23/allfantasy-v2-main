@@ -12,6 +12,7 @@ on:
       - 'lib/roster-lineup-engine/lineupService.ts'
       - 'app/api/leagues/*/salary-cap/**'
       - '__tests__/salary-cap/contract-recovery.db.integration.test.ts'
+      - '__tests__/salary-cap/tenders.db.integration.test.ts'
       - '.github/workflows/salary-cap-recovery-db.yml'
       - 'prisma/schema.prisma'
   workflow_dispatch:
@@ -54,4 +55,4 @@ jobs:
       - name: Initialize the disposable database
         run: node scripts/prisma-cli-guard.cjs db push --skip-generate
       - name: Exercise concurrent commits and rollbacks
-        run: npx vitest run __tests__/salary-cap/contract-recovery.db.integration.test.ts --testTimeout 60000 --hookTimeout 90000
+        run: npx vitest run __tests__/salary-cap/contract-recovery.db.integration.test.ts __tests__/salary-cap/tenders.db.integration.test.ts --no-file-parallelism --testTimeout 60000 --hookTimeout 90000

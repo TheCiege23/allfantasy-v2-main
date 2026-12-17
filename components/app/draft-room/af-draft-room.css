@@ -38,10 +38,11 @@
  * Inside the draft room the palette is dark in EVERY mode (Sleeper-style). The room's own Tailwind
  * colours are kept out of the light-mode clamp by `.af-draft-dark` (app/globals.css); these pin the
  * af-core tokens the redesign pieces read to af-core's dark values, outranking
- * `html[data-mode='light'|'af'] .af-core` (0,2,1) with (0,3,0). Same values as the bare `.af-core`
+ * `html[data-mode='light'] .af-core:not(.af-field)` in app/field-brand.css (0,3,1) with (0,4,0):
+ * the class is doubled for that reason only. Same values as the bare `.af-core`
  * scope, so dark mode is unchanged.
  */
-.af-draft-dark .af-core.af-dr {
+.af-draft-dark .af-core.af-dr.af-dr {
   --bg: #06111e;
   --surface: #0a1d30;
   --surface2: #081829;

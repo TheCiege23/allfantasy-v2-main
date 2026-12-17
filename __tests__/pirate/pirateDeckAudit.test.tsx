@@ -18,6 +18,7 @@ vi.mock('next/link', () => ({
 }))
 
 import { PirateHome } from '@/components/pirate/PirateHome'
+import { pirateHouseRuleLines } from '@/lib/pirate/rules'
 
 const pl = (id: string, name: string, pos: string, slot: string) => ({ id, playerId: id, playerName: name, position: pos, team: 'X', slotType: slot })
 const ROSTERS = [
@@ -128,6 +129,17 @@ describe('Claim cards say what is happening (5)', () => {
 })
 
 describe('One rules editor (6)', () => {
+  it('lists the optional rules a league uses in plain words, and no card when it uses none', async () => {
+    expect(pirateHouseRuleLines({ maxStealsPerSeason: 1, stealCooldownWeeks: 1 })).toEqual([
+      'Each team can steal 1 player a season.', 'Wait 1 week before stealing from the same team again.'])
+    expect(pirateHouseRuleLines({})).toEqual([])
+    await deck(data([]))
+    expect(screen.queryByTestId('pirate-house-rules')).toBeNull()
+    cleanup()
+    await deck(data([], { rules: { ...data([]).rules, standingsLocks: true } }), false)
+    expect(within(screen.getByTestId('pirate-house-rules')).getAllByRole('listitem')).toHaveLength(1)
+  })
+
   it('sends the commissioner to Settings instead of a second editor on the deck', async () => {
     await deck(data([]))
     expect(screen.queryByRole('button', { name: 'Save Pirate rules' })).toBeNull()

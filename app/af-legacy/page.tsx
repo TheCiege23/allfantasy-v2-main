@@ -2059,10 +2059,6 @@ function AFLegacyContent() {
         winProbShift: data.winProbabilityShift,
         confidenceRisk: confidenceRisk,
         format: inlineTradeFormat,
-        acceptancePct: data.acceptancePct,
-        acceptanceDrivers: data.acceptanceDrivers,
-        failureRiskLine: data.failureRiskLine,
-        tier: data.tier,
         totalAssets: sideA.length + sideB.length,
       })
       if (!ok) return
@@ -10595,7 +10591,7 @@ function AFLegacyContent() {
                             </div>
                             {tradeIdeasResults.map((idea: any, idx: number) => (
                               <div key={idx} className="rounded-xl bg-gradient-to-br from-slate-900/90 to-slate-800/90 border border-white/10 hover:border-cyan-500/30 transition overflow-hidden">
-                                {/* Header with acceptance probability */}
+                                {/* Who it is with, and how it looks from their side */}
                                 <div className="p-3 sm:p-4 border-b border-white/10 flex items-start justify-between gap-2">
                                   <div className="flex items-start gap-2 sm:gap-3 min-w-0 flex-1">
                                     <span className="text-lg sm:text-xl flex-shrink-0 mt-0.5">{idea.icon || '💡'}</span>
@@ -10609,14 +10605,12 @@ function AFLegacyContent() {
                                     </div>
                                   </div>
                                   <div className="text-right flex-shrink-0">
-                                    <div className={`text-xl sm:text-2xl font-bold ${
-                                      idea.acceptanceProbability >= 70 ? 'text-emerald-400' :
-                                      idea.acceptanceProbability >= 50 ? 'text-amber-400' : 
-                                      idea.acceptanceProbability >= 30 ? 'text-orange-400' : 'text-rose-400'
+                                    <div className={`text-sm sm:text-base font-bold ${
+                                      idea.partnerFit === 'strong' ? 'text-emerald-400' : idea.partnerFit === 'fair' ? 'text-amber-400' : 'text-orange-400'
                                     }`}>
-                                      {idea.acceptanceProbability}%
+                                      {idea.partnerFit === 'strong' ? 'Strong fit' : idea.partnerFit === 'fair' ? 'Fair fit' : 'Hard sell'}
                                     </div>
-                                    <div className="text-[11px] sm:text-[11px] text-white/40 uppercase tracking-wider">Accept Rate</div>
+                                    <div className="text-[11px] text-white/60">for their team</div>
                                   </div>
                                 </div>
                                 

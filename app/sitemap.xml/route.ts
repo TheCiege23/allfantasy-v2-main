@@ -62,7 +62,7 @@ export async function GET() {
      *               mock draft lander is /tools/mock-draft-simulator, listed below
      */
     { path: 'brackets', priority: '0.9', changefreq: 'weekly' },
-    { path: 'world-cup', priority: '0.8', changefreq: 'weekly' },
+    // `world-cup` left 2026-12-17: the page invites people into a tournament that ended in July.
     { path: 'discover/leagues', priority: '0.8', changefreq: 'daily' },
     { path: 'zombie-league', priority: '0.7', changefreq: 'monthly' },
     { path: 'players', priority: '0.7', changefreq: 'daily' },
