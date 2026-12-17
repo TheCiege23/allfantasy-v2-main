@@ -1072,9 +1072,11 @@ export function computeDraftRecommendation(input: RecommendationInput): Recommen
     `Position supply in pool: ${samePosCount} ${pos} candidates.`,
   ]
   if (best.vorp != null) {
+    // "season points", not "projected": the draft pool fills this with points already scored in the
+    // pool's stat season (nflDraftSeasonLine.ts). It is evidence about a player, not a forecast.
     const v = Number(best.vorp.toFixed(1))
     evidence.push(
-      `Replacement value: ${v >= 0 ? '+' : ''}${v} projected pts vs the best ${pos} likely available at your next pick.`,
+      `Replacement value: ${v >= 0 ? '+' : ''}${v} season points vs the best ${pos} likely available at your next pick.`,
     )
   } else if (best.tierDropoff != null && best.tierDropoff > 4 && best.adpIsReal) {
     /*

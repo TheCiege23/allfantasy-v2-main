@@ -231,7 +231,8 @@ const NFL_OFFENSE: DraftStatColumnDef[] = [
   col('rec', 'Rec', 'number', 'offense', ['rec', 'receptions']),
   col('rec_yds', 'Rec Yds', 'number', 'offense', ['rec_yds', 'receiving_yards']),
   col('rec_td', 'Rec TD', 'number', 'offense', ['rec_td', 'receiving_touchdowns']),
-  col('proj_pts', 'Proj', 'number', 'offense', ['projectedPoints', 'season_projection', 'fantasy_points']),
+  // Points SCORED in the season the other columns show (nflDraftSeasonLine.ts) - never a projection.
+  col('proj_pts', 'PTS', 'number', 'offense', ['projectedPoints', 'season_projection', 'fantasy_points']),
 ]
 
 const NFL_IDP: DraftStatColumnDef[] = [
@@ -240,7 +241,7 @@ const NFL_IDP: DraftStatColumnDef[] = [
   col('idp_int', 'INT', 'number', 'defense', ['interceptions', 'def_interceptions', 'pass_def_int']),
   col('idp_ff', 'FF', 'number', 'defense', ['forced_fumbles', 'fumbles_forced']),
   col('idp_td', 'Def TD', 'number', 'defense', ['defensive_touchdowns', 'dst_td']),
-  col('idp_proj', 'Proj', 'number', 'defense', ['projectedPoints', 'fantasy_points']),
+  col('idp_proj', 'PTS', 'number', 'defense', ['projectedPoints', 'fantasy_points']),
 ]
 
 /**
