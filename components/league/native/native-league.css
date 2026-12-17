@@ -53,8 +53,12 @@
 .nl-nav-group button[aria-current=page]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
 .nl-main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .nl-topbar{display:flex;align-items:center;gap:14px;min-height:60px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--surface);flex:none}
-.nl-search{display:flex;align-items:center;gap:10px;min-height:40px;border:1px solid var(--line2);border-radius:10px;padding:0 12px;background:var(--surface2);min-width:0}
-.nl-search{flex:1;max-width:520px;background:var(--surface2);color:var(--faint);font-size:12px!important;text-align:left}
+/* The tabs get the room first: this button gives up its words before they lose any, and is then a search icon. It never
+   shrinks under its own icon, so its words cannot run over the sport and week beside it. */
+.nl-search{container-type:inline-size;display:flex;align-items:center;justify-content:center;gap:10px;flex:0 9999 200px;min-width:44px;min-height:44px;overflow:hidden;border:1px solid var(--line2);border-radius:10px;padding:0 12px;background:var(--surface2);color:var(--faint);font-size:12px!important;text-align:left;white-space:nowrap}
+.nl-search svg{flex:none}
+@container (max-width:170px){.nl-search kbd{display:none}}
+@container (max-width:120px){.nl-search span{display:none}}
 .nl-search kbd{margin-left:auto;border:1px solid var(--line2);border-radius:6px;font-size:12px;padding:2px 5px}
 /* /core's `.af-chip`: a pill, 700. */
 .nl-chip{display:inline-flex;align-items:center;min-height:23px;padding:4px 10px;border:1px solid var(--chip-line);border-radius:999px;background:var(--chip);font-size:12px;font-weight:700;white-space:nowrap}
@@ -62,7 +66,7 @@
 /* The other half of a paired college + pro league. Not .nl-accent: phones hide that one (the hosted badge), and this is a link. */
 .nl-pair-chip{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
 .nl-gold{color:var(--gold);border-color:color-mix(in srgb,var(--gold) 30%,transparent)}
-.nl-sport-week{font:12px var(--font-jetbrains-mono,'JetBrains Mono',monospace);color:var(--faint);white-space:nowrap}
+.nl-sport-week{flex:none;font:12px var(--font-jetbrains-mono,'JetBrains Mono',monospace);color:var(--faint);white-space:nowrap}
 .nl-content{overflow:auto;min-height:0;padding:24px;scrollbar-gutter:stable;flex:1}
 /* /core's `.af-frame`: 16px radius, the hero wash. */
 .nl-league-heading{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:24px;background:var(--surface);background-image:var(--hero);border:1px solid var(--line);border-radius:16px;margin-bottom:24px}
@@ -479,6 +483,7 @@
 .nl-workspace .nl-pc-tabs .nl-nav-group :is(button,a)[aria-current=page]{background:none;color:var(--text);border-bottom-color:var(--accent)}
 .nl-pc-tabs svg{display:none}
 .nl-workspace .nl-topbar{gap:12px}
+.nl-topbar>.nl-chip{flex:none}
 @media(max-width:1439px){.nl-topbar>.nl-chip{display:none}}
 
 /* Keep the Pirate workspace inside the usable display segments. The native
