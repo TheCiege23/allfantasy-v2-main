@@ -1,15 +1,18 @@
 import { prisma } from '@/lib/prisma'
-import { NFL_CLASS_KEY, heldKeys, nameKey, type ClassRow } from './nflDraftClass'
+import { NFL_CLASS_KEY, heldKeys, nameKey, testNflClass, type ClassRow } from './nflDraftClass'
 
 // Recompute ownership for cache keys and submissions. A failed ownership
 // read must abort validation, never turn into an empty list of reservations.
-export async function availableNflRookies(leagueId: string, year: number) {
+export async function availableNflRookies(leagueId: string, year: number, settings?: unknown) {
   const available = new Map<string, string>()
   const source = await prisma.sportsDataCache.findUnique({
     where: { cacheKey: NFL_CLASS_KEY }, select: { data: true, expiresAt: true },
   })
-  if (!source || source.expiresAt <= new Date() || !Array.isArray(source.data)) return available
-  const rows = (source.data as unknown as ClassRow[]).filter(row => row.year === year)
+  const feed = source && source.expiresAt > new Date() && Array.isArray(source.data)
+    ? source.data as unknown as ClassRow[]
+    : []
+  const simulated = testNflClass(settings, leagueId).filter(row => row.yearsExp === 0)
+  const rows = [...feed, ...simulated].filter(row => row.year === year)
   if (!rows.length) return available
 
   const where = { leagueId }
