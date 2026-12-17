@@ -29,7 +29,8 @@ vi.mock("@/lib/prisma", () => ({
   },
 }))
 vi.mock("@/lib/auth-guard", () => ({ getSessionAndProfile: mocks.getSessionAndProfile }))
-vi.mock("@/lib/rate-limit", () => ({ rateLimit: mocks.rateLimit, getClientIp: () => "127.0.0.1" }))
+vi.mock("@/lib/rate-limit", () => ({ getClientIp: () => "127.0.0.1" }))
+vi.mock("@/lib/security/sharedRateLimit", () => ({ consumeSharedRateLimit: async () => mocks.rateLimit() }))
 vi.mock("@/lib/site-public-origin", () => ({ getDeploymentLinkOrigin: () => "https://preview.example" }))
 vi.mock("@/lib/auth/user-facing-site-origin", () => ({ USER_FACING_SITE_ORIGIN: "https://www.allfantasy.ai" }))
 vi.mock("@/lib/email/verification-email-html", () => ({ buildVerificationEmailHtml: () => "<html></html>" }))

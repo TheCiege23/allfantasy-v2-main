@@ -30,7 +30,8 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 vi.mock('@/lib/auth-guard', () => ({ getSessionAndProfile: mocks.getSessionAndProfile }))
-vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => ({ success: true }), getClientIp: () => '127.0.0.1' }))
+vi.mock('@/lib/rate-limit', () => ({ getClientIp: () => '127.0.0.1' }))
+vi.mock('@/lib/security/sharedRateLimit', () => ({ consumeSharedRateLimit: async () => ({ success: true, count: 1 }) }))
 vi.mock('@/lib/site-public-origin', () => ({ getDeploymentLinkOrigin: () => 'https://www.allfantasy.ai' }))
 vi.mock('@/lib/auth/user-facing-site-origin', () => ({ USER_FACING_SITE_ORIGIN: 'https://www.allfantasy.ai' }))
 vi.mock('@/lib/email/idempotency', () => ({ buildEmailIdempotencyKey: () => 'idem-key' }))

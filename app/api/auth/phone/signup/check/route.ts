@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { getClientIp, rateLimit } from "@/lib/rate-limit"
+import { getClientIp } from "@/lib/rate-limit"
+import { consumeSharedRateLimit } from "@/lib/security/sharedRateLimit"
 import { normalizePhoneE164 } from "@/lib/phone/e164"
 
 export const runtime = "nodejs"
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
   }
 
   const ip = getClientIp(req)
-  const rl = rateLimit(`signup-phone-check:${ip}:${phone}`, 5, 300_000)
+  const rl = await consumeSharedRateLimit(`signup-phone-check:${ip}:${phone}`, 5, 300)
   if (!rl.success) {
     return NextResponse.json(
       { error: "RATE_LIMITED", message: "Too many attempts. Please wait." },
