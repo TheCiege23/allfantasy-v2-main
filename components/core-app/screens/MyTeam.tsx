@@ -21,7 +21,7 @@ import '@/components/core-app/af-my-team.css'
 /* After af-my-team.css: the redraft batch's rules apply only under the shell's redraft stamp. */
 import '@/components/core-app/af-core-redraft-myteam.css'
 // The head-to-head row look (wide pages only); after the base and redraft sheets so it sizes over them.
-import '@/components/core-app/af-my-team-h2h.css'
+import '@/components/core-app/af-my-team-rows.css'
 import { statusShorthand } from '@/lib/core-app/myTeamStatusShorthand'
 import { lineupPeriodLabel, noGameBadge, redraftCorePosTone } from '@/lib/core-app/redraftCoreMyTeam'
 import { summariseLineupCheck } from '@/lib/core-app/lineupCheck'
@@ -496,6 +496,8 @@ function PlayerCell({ player, inIr = false, irReturn = false }: { player: Lineup
             team={player.team}
             imageUrl={player.imageUrl}
           />
+          {/* Beside the name it is about (2026-12-16); it had a column of its own between him and his points. */}
+          <StatusChip status={player.injuryStatus} />
           {player.nflDraftDeclarationYear != null ? (
             <span className="af-mt-draft-declared" aria-label={coreUiCopy('Declared for the NFL Draft', language)} title={coreUiCopy('Declared for the NFL Draft', language)}>D</span>
           ) : null}
@@ -762,8 +764,8 @@ function RosterKey({ children }: { children?: React.ReactNode }) {
   const copy = (english: string) => coreUiCopy(english, language)
   const m = useMessages(myTeamScreenMessages)
   const items: Array<[string, string]> = [
-    ['H', m.keyHealthy], ['Q', m.keyQuestionable], ['D', m.keyDoubtful], ['O', m.keyOut], ['IR', m.keyInjuredReserve],
-    ['DNP', m.keyDidNotPractice], ['—', m.keyNoDesignation],
+    ['Q', m.keyQuestionable], ['D', m.keyDoubtful], ['O', m.keyOut], ['IR', m.keyInjuredReserve],
+    ['DNP', m.keyDidNotPractice], [m.keyNoTag, m.keyNoDesignation], ['—', m.keyNoProjection],
     ['⌂', m.keyRoofed], ['☀ ☁', m.keyForecast],
   ]
   return (
@@ -944,7 +946,6 @@ function SlotRow({
       {slot.player ? (
         <>
           <PlayerCell player={slot.player} />
-          <StatusChip status={slot.player.injuryStatus} />
           <Projections player={slot.player} />
         </>
       ) : slot.unresolvedId ? (
@@ -1042,7 +1043,6 @@ function BenchRow({
         {slotLabel}
       </span>
       <PlayerCell player={player} inIr={slotLabel === 'IR'} irReturn={irReturn} />
-      <StatusChip status={player.injuryStatus} />
       {/*
         Bench players carry no lineup share on purpose — they contribute nothing
         to the projected starting total, and printing "0%" beside them would
@@ -1514,7 +1514,8 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
   /** Per table: a projection column no row has a value in leaves the grid, header and all. */
   const offColumns = (players: ReadonlyArray<LineupPlayer | null | undefined>) => {
     const off = emptyProjectionColumns(players)
-    return { 'data-proj-engine': off.engine ? 'off' : undefined, 'data-proj-market': off.market ? 'off' : undefined }
+    // With AF's own number already leading, the second column draws nothing: not a gap between AF and OWN.
+    return { 'data-proj-engine': off.engine || sourceKind === 'af' ? 'off' : undefined, 'data-proj-market': off.market ? 'off' : undefined }
   }
   const platform = data.league.platform === 'manual' ? copy('your platform') : platformLabel(data.league.platform)
   const bestBall = data.bestBall === true || data.league.bestBall === true || data.league.lineupMode === 'automatic'

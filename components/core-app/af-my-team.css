@@ -185,41 +185,7 @@
 
 /* ── Lineup rows ─────────────────────────────────────────────────────── */
 
-/*
- * ⚠ A GRID, NOT A FLEX ROW, and that is the "everything is at a different
- * level" fix. The row was flex with a variable-width status chip in the middle:
- * "QUESTIONABLE" is nearly three times the width of "ACTIVE", so the player
- * column ended somewhere different on every line and the numbers after it
- * followed. Sixteen starters rendered sixteen indents.
- *
- * Fixed tracks mean slot, status and the three numbers form actual columns.
- * Only the player name flexes, which is the one thing that should.
- */
-.af-mt-row {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) 104px auto;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 8px;
-  border-bottom: 1px solid var(--line);
-}
-/* An empty or unresolved slot spans the columns the missing player would fill. */
-.af-mt-row[data-empty='true'] .af-mt-empty-text,
-.af-mt-row .af-mt-unresolved {
-  grid-column: 2 / -1;
-}
-.af-mt-row:last-child {
-  border-bottom: 0;
-}
-
-/* The handoff's empty-slot state. */
-.af-mt-row[data-empty='true'] {
-  background: var(--bad-soft);
-  border-radius: 10px;
-  border-bottom-color: transparent;
-}
-
+/* The row's layout, card and position block live in af-my-team-rows.css. This file keeps the colours and the type. */
 .af-mt-slot {
   flex: 0 0 auto;
   width: 46px;
@@ -398,10 +364,6 @@
   .af-mt-tiles {
     margin-left: 0;
     width: 100%;
-  }
-  .af-mt-row {
-    flex-wrap: wrap;
-    row-gap: 8px;
   }
   /*
    * ⚠ `width: 100%` ON A FLEX **ROW** ITEM OVERFLOWS BY THE WIDTH OF ITS
@@ -947,11 +909,6 @@
   letter-spacing: 0.07em;
 }
 /* Same treatment as an empty slot, because that is what it is. */
-.af-mt-row[data-bye='true'] {
-  background: var(--bad-soft);
-  border-radius: 10px;
-  border-bottom-color: transparent;
-}
 .af-mt-row[data-bye='true'] .af-mt-slot {
   background: transparent;
   border-color: var(--bad);
@@ -1090,66 +1047,6 @@
 .af-mt-tile-value { font-size: 21px; font-weight: 800; line-height: 1.15; }
 .af-mt-tile-why { font-size: 11px; line-height: 1.45; }
 
-@media (max-width: 860px) {
-  /*
-   * Three columns, and every cell placed rather than left to auto-placement.
-   *
-   * ⚠ THE NUMBERS USED TO FOLLOW THE STATUS CHIP DOWN, WHICH IS THE OPPOSITE OF
-   * WHAT THIS RULE WAS WRITTEN TO DO. It read "status folds under the name
-   * before the numbers give up any room", and `.af-mt-status` claimed only a
-   * COLUMN — so auto-placement put it on the implicit second row and then put
-   * the projection cell, next in source order, after it at row 2 column 3.
-   * Every figure on the screen sat one line below the player it belonged to,
-   * which is exactly the "sixteen rows at sixteen different levels" problem the
-   * grid was introduced to fix. Measured at 375px and at 754px before this:
-   * name on row 1, 34.6 on row 2.
-   *
-   * ⚠ AND THE DESIGNATION HAD A WHOLE LINE TO ITSELF WITH ONE LETTER ON IT.
-   * Under the name, "H" occupied a 20px band across the full width of the row —
-   * 87px per row at 800px, 97px at 375px, over a sixteen-slot lineup. It stacks
-   * under the slot badge instead, in a column already reserved and already the
-   * right width, where the two facts also belong together: what he plays, and
-   * whether he is playing. Measured after: 66px per row at 375px.
-   *
-   * The `:not()` guards are load-bearing — an empty or unresolved slot carries
-   * `.af-mt-player` too and must keep its `grid-column: 2 / -1` span.
-   */
-  .af-mt-row { grid-template-columns: 40px minmax(0, 1fr) auto; }
-  .af-mt-status {
-    grid-row: 2;
-    grid-column: 1;
-    justify-self: center;
-    margin-top: 0;
-  }
-  .af-mt-row > .af-mt-player:not(.af-mt-empty-text):not(.af-mt-unresolved) {
-    grid-row: 1 / span 2;
-    grid-column: 2;
-    align-self: center;
-  }
-  .af-mt-row > .af-mt-slot { align-self: end; }
-  .af-mt-row > .af-mt-projpair {
-    grid-row: 1 / span 2;
-    grid-column: 3;
-    align-self: center;
-  }
-
-  /*
-   * ⚠ COLUMN 2 ROW 2 IS NOT FREE — I PUT THE PLAYER CELL THERE MYSELF. This
-   * rule was written when the player occupied row 1 only; the same change that
-   * stacked the status chip under the slot badge also made
-   * `.af-mt-player` span `1 / span 2`, so the taxi chip landed ON TOP of the
-   * kickoff line. Measured at 390px: chip at x79 y473, meta at x117 y473 —
-   * overlapping, with "no taxi years left" struck through "BAL @ IND · Sun
-   * 5:00p". A third row is the only free cell in that column.
-   */
-  .af-mt-row > .af-mt-taxi-years { grid-row: 3; grid-column: 2; }
-
-  /* ⚠ THE BADGE WAS WIDER THAN ITS OWN TRACK. `.af-mt-slot` carries an explicit
-     46px while the narrow grid declares 40px, so it was spilling six pixels into
-     the gutter and pushing the name column that much narrower still. */
-  .af-mt-slot { width: 40px; }
-}
-
 @media (max-width: 560px) {
   /*
    * ⚠ THE PLAYER'S NAME IS THE ROW, AND IT WAS THE ONE THING BEING CUT.
@@ -1163,20 +1060,6 @@
    * Two lines, clamped, so one long name cannot run a row away; and the slot
    * badge and gutters give back the width they do not need at this size.
    */
-  .af-mt-row {
-    grid-template-columns: 34px minmax(0, 1fr) auto;
-    column-gap: 8px;
-  }
-  .af-mt-slot {
-    width: 34px;
-    letter-spacing: 0.02em;
-  }
-  .af-mt-player { gap: 8px; }
-
-  /* The chip is already stacked under the badge by the rule above; here it only
-     has to fit a 34px track, so the horizontal padding comes off. */
-  .af-mt-status { padding: 3px 4px; }
-
   .af-mt-player-name {
     white-space: normal;
     display: -webkit-box;
@@ -2335,64 +2218,6 @@ li[data-kind='questionable'] .af-mt-check-tag {
 }
 
 /*
- * ── Phone rows: the game line gets the row's full width (2026-10-03) ─────────
- *
- * Measured on the live KBFL roster at 375px before this: a starter row was 109px tall. The grid
- * gave the player cell 150px beside a 101px number column, so the name had 112px and the game
- * line under it ("DEN @ SF · Sun 10/4 4:25p ET ☀ 94°") wrapped onto THREE lines in the same
- * 112px — while the number column used 18px of height. After (with the 12px floor below): 85px,
- * the game line on one line in 30 of 35 rows (the five that wrap are finished games, whose
- * "Final 12.0 pts" chip is longer), starters 2,162px → 1,855px, bench 1,477px → 1,268px.
- *
- * How: the player cell and its text wrapper become `display: contents`, so the portrait, the name
- * and the game line are grid items of the ROW and can be placed independently. Both wrappers are
- * plain `div`s — the tap target is the name's own button inside, which keeps its box — so
- * flattening them changes no role and no focus order.
- *
- * ⚠ THE `:not()` GUARDS ARE LOAD-BEARING, as in the ≤860 block: an empty or unresolved slot
- * carries `.af-mt-player` too, and it must keep its `2 / -1` span rather than be flattened.
- *
- * ⚠ THE SEPARATOR COMES BACK HERE. The ≤720 rule hides it and makes the matchup a block so the
- * break lands between whole pieces in a 112px column. With the full width the line fits; each
- * piece is still `nowrap`, so when it does not, it still breaks between pieces.
- *
- * Its own top-level block at end of file, per this file's convention.
- */
-@container af-mt (max-width: 500px) {
-  .af-core .af-mt-row:not([data-empty='true']) {
-    grid-template-columns: 34px 30px minmax(0, 1fr) auto;
-    column-gap: 8px;
-    row-gap: 2px;
-    align-items: center;
-  }
-  .af-core .af-mt-row > .af-mt-player:not(.af-mt-empty-text):not(.af-mt-unresolved),
-  .af-core .af-mt-row > .af-mt-player:not(.af-mt-empty-text):not(.af-mt-unresolved) > .af-mt-player-text {
-    display: contents;
-  }
-  .af-core .af-mt-row > .af-mt-slot { grid-row: 1; grid-column: 1; align-self: center; }
-  .af-core .af-mt-row > .af-mt-status { grid-row: 2; grid-column: 1; align-self: start; }
-  .af-core .af-mt-row .af-mt-portrait { grid-row: 1; grid-column: 2; align-self: center; }
-  .af-core .af-mt-row .af-mt-player-name { grid-row: 1; grid-column: 3; min-height: 0; }
-  .af-core .af-mt-row > .af-mt-projpair { grid-row: 1; grid-column: 4; align-self: center; }
-  .af-core .af-mt-row .af-mt-player-meta {
-    grid-row: 2;
-    grid-column: 2 / -1;
-    align-self: start;
-    font-size: 12px;
-    line-height: 1.35;
-  }
-  .af-core .af-mt-row .af-mt-player-meta .af-mt-opp,
-  .af-core .af-mt-row .af-mt-player-meta .af-mt-sep {
-    display: inline;
-  }
-  .af-core .af-mt-row > .af-mt-taxi-years,
-  .af-core .af-mt-row > .af-mt-bench-check {
-    grid-row: auto;
-    grid-column: 2 / -1;
-  }
-}
-
-/*
  * ── 12px floor for the roster's reading text on a narrow page (2026-10-03) ────
  *
  * 143 visible text elements on the live KBFL roster at 375px were 11–11.5px. These are the ones a
@@ -2512,11 +2337,6 @@ li[data-kind='questionable'] .af-mt-check-tag {
 }
 .af-core .af-mt-projhead > .af-label:not(.af-mt-projhead--af) {
   color: var(--muted);
-}
-@media (hover: hover) and (pointer: fine) {
-  .af-core .af-mt-row:not([data-empty='true']):hover {
-    background: var(--chip);
-  }
 }
 .af-core .af-mt-projgroup > .af-mt-tile--proj:not(.af-mt-tile--af)[data-missing='true'] {
   display: none;
@@ -2638,7 +2458,6 @@ li[data-kind='questionable'] .af-mt-check-tag {
  .af-mt-projpair { font-variant-numeric:tabular-nums; }
 }
 
-.af-core .af-mt-row .af-pc-trigger { min-height:48px; }
 .af-core .af-mt-source { min-width:0; max-width:min(260px,100%); overflow:hidden; }
 .af-core .af-mt-fix { white-space:normal; overflow-wrap:anywhere; }
 .af-core .af-mt-row[data-empty='true'] .af-mt-fix { grid-column:2 / -1; width:auto; justify-self:start; max-width:100%; padding:10px 14px; }
@@ -2879,9 +2698,6 @@ li[data-kind='questionable'] .af-mt-check-tag {
     line-clamp: 2;
     overflow: hidden;
   }
-  .af-core .af-mt-row > .af-mt-status:is([data-tone='none'], [data-tone='ok']:not([aria-label*=Probable])) { display: none; }
-  .af-core .af-mt-row:not(:has(.af-mt-player-meta)) > .af-mt-status { grid-row: 1; grid-column: 2; transform: translateY(8px); align-self: end; font-size: 11px; width: fit-content; min-height: 15px; z-index: 1; }
-  .af-core .af-mt[data-pirate] .af-mt-row:not([data-empty='true']) { padding-block: 9px; }
 }
 
 .af-mt-factor-wrap { min-width: 0; }
@@ -2894,7 +2710,6 @@ li[data-kind='questionable'] .af-mt-check-tag {
 .af-mt-ir-alert a { width: fit-content; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .af-mt-ir-alert > a { display: inline-flex; align-items: center; min-height: 44px; }
 .af-mt-ir-alert > div span { color: var(--text2, #dbe9fa); font-size: 13px; }
-.af-mt-row[data-ir-return] { box-shadow: inset 3px 0 #5aa8ff; background: color-mix(in srgb, #1d77cd 14%, var(--surface)); }
 .af-mt-ir-tag { color: #82bdff; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .af-mt-team-tools { border: 1px solid var(--line2); border-radius: 14px; background: var(--surface); padding-inline: 14px; }
 .af-mt-team-tools > summary { min-height: 48px; padding-block: 14px; cursor: pointer; font-weight: 700; }
