@@ -280,6 +280,15 @@ describe('allowanceFor — a probe may only RAISE its own allowance', () => {
     expect(classifyFreshness({ rowCount: 1, timestampCount: 1, ageMs: 3.5 * HOUR, allowanceMs: allow })).toBe('STALE')
   })
 
+  it('betting lines tolerate the 12-hour midweek refresh but not a stalled feed', () => {
+    const probe = PROBES['/api/cron/import-schedules?odds=1']
+    expect(probe).toMatchObject({ table: 'game_odds', column: 'fetched_at' })
+    expect(probe).not.toHaveProperty('heartbeat') // must stay a TABLE probe
+    const allow = allowanceFor(HOUR, probe)
+    expect(classifyFreshness({ rowCount: 1, timestampCount: 1, ageMs: 13 * HOUR, allowanceMs: allow })).toBe('OK')
+    expect(classifyFreshness({ rowCount: 1, timestampCount: 1, ageMs: 15 * HOUR, allowanceMs: allow })).toBe('STALE')
+  })
+
   it('the live check passes the probe in, so a declared minimum is actually applied', () => {
     // The probe loop talks to Postgres and is not unit-tested, so pin its one line here. Without
     // the probe argument, minAllowanceMs is declared, tested above, and never used.
@@ -292,7 +301,7 @@ describe('allowanceFor — a probe may only RAISE its own allowance', () => {
     const raised = Object.entries(PROBES)
       .filter(([, p]) => (p as { minAllowanceMs?: number }).minAllowanceMs != null)
       .map(([path]) => path)
-    expect(raised).toEqual(['/api/cron/import-news'])
+    expect(raised.sort()).toEqual(['/api/cron/import-news', '/api/cron/import-schedules?odds=1'])
   })
 })
 
