@@ -91,7 +91,7 @@ const AI_FEATURES: AIFeature[] = [
   {
     icon: '\u{1F50D}',
     title: 'Chimmy Trade Finder',
-    description: 'Scans every roster in your league to surface mutually beneficial trade proposals with acceptance odds',
+    description: 'Scans every roster in your league to surface trades that help both teams, with the reasons for each side',
     route: '/af-legacy',
     tabId: 'finder',
     featureKey: 'finder',

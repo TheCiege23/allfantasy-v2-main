@@ -150,7 +150,11 @@ function getPickValue(round: number, season: string): number {
   return value
 }
 
-function calculateAcceptanceProbability(
+/**
+ * Orders the ideas by how well each suits the other team: their needs, value and trading habits. A rough sorting
+ * score, never shown as a chance. We hold almost no rejected offers, so an acceptance percentage cannot be checked.
+ */
+function partnerFitScore(
   targetNeeds: string[],
   targetSurplus: string[],
   userSending: Array<{ pos: string }>,
@@ -354,12 +358,8 @@ Generate ${numIdeas} SPECIFIC trade proposals. Each trade must include:
 1. EXACT players from YOUR roster to SEND
 2. EXACT players from the TARGET manager's roster to RECEIVE
 3. The TARGET MANAGER's name (must be one from the list above)
-4. Acceptance probability (5-95%) based on:
-   - Does this fill their roster needs?
-   - Are they an active trader? (check their trade count)
-   - Is the value fair for them?
-5. Clear explanation of WHY you should make this trade
-6. Clear explanation of WHY the target manager would accept
+4. Clear explanation of WHY you should make this trade
+5. Clear explanation of WHY the target manager would accept: their roster needs, their trade count, and whether the value is fair for them. Never state a percentage chance of acceptance.
 
 CRITICAL: Only use players that actually exist on each roster. Do not invent players.
 
@@ -375,7 +375,6 @@ Return JSON:
       "receive": [
         {"name": "Player Name", "position": "WR", "team": "CIN"}
       ],
-      "acceptanceProbability": 72,
       "title": "Upgrade at WR",
       "whyForYou": "Explanation of why you should make this trade",
       "whyTheyAccept": "Explanation of why the other manager would accept based on their needs and trading history",
@@ -483,12 +482,12 @@ Return JSON:
       const percentDiff = Math.abs(valueDiff) / maxValue * 100
       const fairnessScore = Math.max(0, 100 - percentDiff)
       
-      let calculatedProbability = trade.acceptanceProbability || 50
+      let fitScore = 50
       if (targetManager) {
         const sendingPlayers = sendWithValues.map((p: any) => ({ pos: p.position }))
         const receivingPlayers = receiveWithValues.map((p: any) => ({ pos: p.position }))
         
-        calculatedProbability = calculateAcceptanceProbability(
+        fitScore = partnerFitScore(
           targetManager.needs,
           targetManager.surplus,
           sendingPlayers,
@@ -516,12 +515,13 @@ Return JSON:
         valueDiff,
         fairnessScore: Math.round(fairnessScore),
         percentDiff: Math.round(percentDiff),
-        acceptanceProbability: calculatedProbability,
+        fitScore,
+        partnerFit: fitScore >= 70 ? 'strong' : fitScore >= 50 ? 'fair' : 'hard',
         whyForYou: trade.whyForYou || trade.whyForUser,
         whyTheyAccept: trade.whyTheyAccept || trade.whyForTarget,
         valueAnalysis: trade.valueAnalysis,
         urgency: trade.urgency || 'medium',
-        icon: calculatedProbability >= 70 ? '🔥' : calculatedProbability >= 50 ? '💡' : '🎯'
+        icon: fitScore >= 70 ? '🔥' : fitScore >= 50 ? '💡' : '🎯'
       }
     })
     // Filter out trades that are bad for the user
@@ -539,7 +539,7 @@ Return JSON:
       return true
     })
     
-    ideas.sort((a: any, b: any) => b.acceptanceProbability - a.acceptanceProbability)
+    ideas.sort((a: any, b: any) => b.fitScore - a.fitScore)
     
     const opportunities: any[] = []
     
