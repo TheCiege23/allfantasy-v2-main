@@ -33,6 +33,7 @@
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; text-align: start;
   border-radius: 14px; border: 1px solid var(--line2, #334155); background: var(--surface, #141b2b); color: var(--text, #eff6ff);
 }
+.af-content > .af-pirate-see { margin-bottom: 14px; }
 .af-pirate-see > svg { flex-shrink: 0; color: var(--accent, #47d59a); }
 .af-pirate-see > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .af-pirate-see strong { font-size: 15px; line-height: 1.3; }

@@ -612,6 +612,8 @@ type AfCoreShellProps = {
   /** Expected active-game window, including a provider status that is one poll late. */
   gameDayActive?: boolean
   leagueActions?: React.ReactNode
+  /** One row for this league on its home, above the stacked blocks so a phone shows it without scrolling (the Pirate Deck). */
+  homeFeature?: React.ReactNode
   children: React.ReactNode
   /**
    * The /core path the "What's this page?" strip explains. Unset in the app, where it reads the URL;
@@ -3318,6 +3320,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               selected={props.selectedLeagueId}
               leagues={reviewLeagues}
               task={leagueTask}
+              feature={props.homeFeature}
               hasReviews={buildReviews(reviewLeagues, props.urgencyBadges?.lineupLeagueIds, props.urgencyBadges?.offerLeagueIds)
                 .some(t => !props.selectedLeagueId || t.leagueId === props.selectedLeagueId)}
             >

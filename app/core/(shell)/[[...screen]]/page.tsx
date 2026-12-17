@@ -1950,6 +1950,9 @@ export default async function AfCorePage({
         unread: chatUnread.total,
         mentions: chatUnread.mentions,
       }}
+      /* Connected leagues only: one hosted here already has the live Pirate Deck as its own tab. */
+      homeFeature={activeKey === 'home' && segment === '' && selectedLeagueRow && offersPirateDeckPreview(selectedLeagueRow)
+        ? <PirateDeckPreview key={selectedLeagueRow.id} leagueId={selectedLeagueRow.id} /> : null}
       leagueActions={selectedLeagueId && selectedLeagueRow && (activeKey !== 'commissioner' || isDynastyLeague(selectedLeagueRecord)) && (
         <Suspense key={`league-actions|${selectedLeagueId}`} fallback={null}>
           <CoreLeagueActions
@@ -5132,9 +5135,6 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         {segment === 'schedule' ? <LeagueSchedule data={leagueHome} gamesLeft={scheduleGamesLeft} /> : segment === 'moves' ? <LeagueMoves data={leagueHome} /> :         <LeagueHome
           hiddenSections={hiddenLeagueSections}
           data={leagueHome}
-          /* Connected leagues only: one hosted here already has the live Pirate Deck as its own tab. */
-          pirateSlot={tradeLeagueRow && tradeLeagueRow.id === leagueHome.league.id && offersPirateDeckPreview(tradeLeagueRow)
-            ? <PirateDeckPreview leagueId={leagueHome.league.id} /> : undefined}
           identityInShell={leagueHeaderShown}
           tradeDeadline={homeTradeDeadline}
           lineups={afGate(homeLineups)}

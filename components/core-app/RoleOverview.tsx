@@ -42,13 +42,15 @@ export function WelcomeLine({ username, displayName }: { username?: string | nul
 
 type League = { id: string; name: string; isCommissioner?: boolean }
 
-export function RoleOverview({ viewer, selected, leagues, task, children, hasReviews }: {
+export function RoleOverview({ viewer, selected, leagues, task, children, hasReviews, feature }: {
   viewer: string
   selected?: string | null
   leagues: League[]
   task: LeagueTask | null
   children: ReactNode
   hasReviews: boolean
+  /** The league's own row: under the switch for someone who runs it, after the week's decision for everyone else. */
+  feature?: ReactNode
 }) {
   const m = useMessages(journeyMessages)
   const managed = leagues.filter(l => l.isCommissioner && (!selected || l.id === selected))
@@ -62,7 +64,7 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
       setChoice(value === 'manage' || value === 'team' ? { key: storage, manage: value === 'manage' } : null)
     } catch { /* Storage is optional. */ }
   }, [storage])
-  if (!first) return <>{children}</>
+  if (!first) return <>{children}{feature}</>
   const manage = choice?.key === storage ? choice.manage : priority?.severity === 'bad' || (!hasReviews && Boolean(priority || selected))
   function choose(value: boolean) {
     setChoice({ key: storage, manage: value })
@@ -82,6 +84,7 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
           {priority && !manage && <span aria-label={m.attention}> •</span>}
         </button>
       </div>
+      {feature}
       {manage ? <section className="af-review af-run-overview" aria-label={m.manageLeagues}>
         <div className="af-review-row">
           <div>

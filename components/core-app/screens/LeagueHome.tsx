@@ -264,8 +264,6 @@ export type LeagueHomeProps = {
    * platform named the same way, and saying it twice is noise.
    */
   coverageSlot?: React.ReactNode
-  /** A Pirate league's own row, directly under the headline. Absent for every other format. */
-  pirateSlot?: React.ReactNode
   /**
    * The rail's row for THIS league (lib/core-app/railMatchups.ts) — the same standing the left rail draws.
    * The guide's headline reads it so an elimination league says "6th of 7 alive · 12.4 over the cut" on
@@ -579,7 +577,6 @@ export function LeagueHome({
   identityInShell = false,
   hiddenSections = [],
   coverageSlot,
-  pirateSlot,
   lineups = null,
   tradeDeadline = null,
   rail = null,
@@ -889,7 +886,6 @@ export function LeagueHome({
           </div>
         ) : null}
       </section>
-      {pirateSlot}
       {/* When the draft is and what you owe — renders nothing when neither applies (components/league-home). */}
       <MemberStatusCard leagueId={league.id} />
 

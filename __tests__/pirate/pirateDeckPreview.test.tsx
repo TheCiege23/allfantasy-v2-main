@@ -12,14 +12,14 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams('league=e2e-redraft-core-home'),
 }))
 
-import { homeFixture } from '@/app/e2e/redraft-core/home/fixture'
-import { LeagueHome } from '@/components/core-app/screens/LeagueHome'
+import { readFileSync } from 'node:fs'
+import { RoleOverview } from '@/components/core-app/RoleOverview'
 import { PirateDeckPreview } from '@/components/pirate/PirateDeckPreview'
 import { offersPirateDeckPreview } from '@/lib/pirate/surface'
 
 const fetchMock = vi.fn((..._args: unknown[]) => Promise.resolve(new Response('{}', { status: 200 })))
 beforeEach(() => { fetchMock.mockClear(); vi.stubGlobal('fetch', fetchMock) })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
 
 const confirmed = (type: string) => ({ leagueTypeConfirmation: { type, confirmedByUserId: 'u', confirmedAt: '2026-12-01T00:00:00Z', baseFormat: 'redraft' } })
 
@@ -35,15 +35,35 @@ describe('which leagues offer it', () => {
   })
 })
 
-describe('the row on league home', () => {
-  const { data } = homeFixture('nfl', { identity: true })
-  it('sits directly under the headline', () => {
-    render(<LeagueHome data={data} otherLeagueIssueCount={0} identityInShell pirateSlot={<PirateDeckPreview leagueId="lg" />} />)
-    expect(screen.getByTestId('league-overview-guide').nextElementSibling).toBe(screen.getByTestId('see-pirate-deck'))
+/* Owner, 2026-12-16: under the headline it sat below eight blocks, at the bottom edge of a phone screen. */
+describe('where the row sits on league home', () => {
+  const home = (isCommissioner: boolean, feature = true) => render(
+    <RoleOverview viewer="me" selected="lg" leagues={[{ id: 'lg', name: 'Pirate League!', isCommissioner }]} task={null} hasReviews
+      feature={feature ? <PirateDeckPreview leagueId="lg" /> : null}>
+      <section data-testid="decision">1 decision to review</section>
+    </RoleOverview>,
+  )
+  const row = () => screen.getByTestId('see-pirate-deck')
+  it('is directly under the My team / Manage league switch, in both views', () => {
+    home(true)
+    expect(row().previousElementSibling).toBe(screen.getByRole('group'))
+    fireEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Manage league' }))
+    expect(screen.getByText(/Open commissioner tools/)).toBeTruthy()
+    expect(row().previousElementSibling).toBe(screen.getByRole('group'))
   })
-  it('is absent for every other format', () => {
-    render(<LeagueHome data={data} otherLeagueIssueCount={0} identityInShell />)
+  it("comes right after a member's own decision, never before it", () => {
+    home(false)
+    expect(screen.getByTestId('decision').nextElementSibling).toBe(row())
+  })
+  it('is absent for every other league', () => {
+    home(true, false)
     expect(screen.queryByTestId('see-pirate-deck')).toBeNull()
+  })
+  it('is offered by the page only on the league home itself, through the frame', () => {
+    const page = readFileSync('app/core/(shell)/[[...screen]]/page.tsx', 'utf8')
+    expect(page).toMatch(/homeFeature=\{activeKey === 'home' && segment === '' && selectedLeagueRow && offersPirateDeckPreview\(selectedLeagueRow\)/)
+    expect(page.match(/<PirateDeckPreview/g)).toHaveLength(1)
+    expect(readFileSync('components/core-app/AfCoreShell.tsx', 'utf8')).toContain('feature={props.homeFeature}')
   })
 })
 
