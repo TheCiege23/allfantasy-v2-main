@@ -28,6 +28,7 @@
 
 import { isImportedCategoryKey } from '@/lib/import-os/collector/importedCategorySnapshots'
 import { SOCCER_CONFIG } from '@/lib/sportConfig/configs/soccer'
+import { holdFantrax, isFantraxHeld } from './accessHold'
 import { FANTRAX_ACCESS_REQUIRED } from './accessMessage'
 import { fantraxDisplayName } from './fantraxPlayerName'
 import { isFantraxSoccerScoring } from './fantraxScoring'
@@ -326,6 +327,9 @@ async function fxeaGet<T>(
   let res: Response
   let text = ''
 
+  // Already refused within the hour: give the same answer without asking again.
+  if (await isFantraxHeld(path)) return { ok: false, failure: { kind: 'unavailable', message: FANTRAX_ACCESS_REQUIRED } }
+
   for (let attempt = 0; ; attempt++) {
     const isLastAttempt = attempt === FXEA_RETRIES - 1
     try {
@@ -405,6 +409,7 @@ async function fxeaGet<T>(
     // Fantrax can deny the integration access in an HTTP 200 response. This
     // says nothing about a league's existence or the user's Secret ID.
     if (/\bthis api requires an api key\b/i.test(message)) {
+      await holdFantrax(path)
       return {
         ok: false,
         failure: {
