@@ -154,6 +154,15 @@ describe('a confirmed Pirate league keeps its trade notes whatever the column sa
     expect(out.formatNotes.join('\n')).toContain('only your 3 protected players are safe')
   })
 
+  it('says the league’s own lock count, and a Pirate Keeper league gets the notes too', async () => {
+    league('pirate', { ...WEEK_5, pirate: { protectionLimit: 5 } })
+    expect((await (await load())(ARGS)).formatNotes.join('\n')).toContain('only your 5 protected players are safe')
+
+    league('keeper', { ...WEEK_5 })
+    leagueRow.leagueVariant = 'pirate'
+    expect((await (await load())(ARGS)).formatNotes.join('\n')).toContain('protection slots')
+  })
+
   it('an unconfirmed league with the same column gets no pirate notes', async () => {
     league('dynasty', { ...WEEK_5 })
     const out = await (await load())(ARGS)

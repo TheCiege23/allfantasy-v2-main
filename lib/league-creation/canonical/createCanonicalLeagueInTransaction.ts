@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { pirateBaseFromSetup, PIRATE_TEAM_COUNT_OPTIONS } from '@/lib/pirate/creation'
-import { isPirateProtectionLimit, readPirateRules } from '@/lib/pirate/rules'
+import { isPirateProtectionLimit, NEW_PIRATE_LEAGUE_DEFAULTS, PIRATE_PLAN_RULES_OFF, readPirateRules } from '@/lib/pirate/rules'
 import { LEAGUE_LOCAL_WAIVER_CLEAR_KEY, defaultLocalWaiverClear, engineScheduleFromLocalClear } from '@/lib/waivers/leagueLocalWaiverClock'
 import { isSurvivorReleaseConcept, isSurvivorReleaseRestricted, SURVIVOR_RESERVED_RELEASE_SETTING } from '@/lib/survivor/reservedRelease'
 import { careerXpLevel, decideCareerJoin } from '@/lib/league-join/careerJoinGate'
@@ -479,7 +479,7 @@ export async function createCanonicalLeagueInTransaction(
     },
     soccer_pipeline: sport === 'SOCCER' ? soccerPipeline : undefined,
     canonical_creation_source: 'post_api_leagues_v1',
-    ...(pirateBase ? { conceptSetup: { pirate: { ...readPirateRules({ conceptSetup: body.conceptSetup }), baseFormat: pirateBase, weeklyCommissionerSummary: false } } } : {}),
+    ...(pirateBase ? { conceptSetup: { pirate: { ...readPirateRules({ pirate: NEW_PIRATE_LEAGUE_DEFAULTS, conceptSetup: body.conceptSetup }), baseFormat: pirateBase, weeklyCommissionerSummary: false, ...PIRATE_PLAN_RULES_OFF } } } : {}),
     constitution_request: {
       requestedAt: new Date().toISOString(),
       notes: '',

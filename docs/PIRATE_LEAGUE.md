@@ -4,7 +4,7 @@ Pirate League is a native weekly head-to-head format for NFL, NBA, MLB, NHL, NCA
 
 ## Weekly rules
 
-1. Before the first game of a scoring period, a manager may protect up to the league limit from any roster slot, including bench and IR. Fewer locks remain valid; unused slots expire at the first game. There is no automatic carryover to the next period.
+1. Before the first game of a scoring period, a manager may protect up to the league limit from any roster slot, including bench and IR. Fewer locks remain valid; unused slots expire at the first game. A manager who saves nothing keeps last period's locks when the league's **Keep last week's locks** rule is on. New leagues start with it on. Leagues created before December 2026 keep it off until the commissioner turns it on. Locks carry over only after the new period locks, so a manager can always choose first. A saved empty choice is respected. Players who left the roster, or arrived after the lock, are not carried.
 2. The first scheduled game locks that period's declarations. Oversized or late changes are rejected and the last valid declaration stays locked. Repeating an identical saved declaration after lock leaves it unchanged.
 3. The default permits equal exchanges of protected players once games begin. Commissioners can also allow normal trading or disable voluntary trading. Claim reservations apply to roster changes. The trade guard runs at proposal and settlement.
 4. A final, non-tied head-to-head matchup gives its winner one claim against the loser. Pre-league backfills never authorize steals. The winner selects one unprotected player and may optionally offer one of their own players in return.
@@ -22,7 +22,7 @@ Run [the read-only diagnostic](../scripts/audits/pirate-claims-readonly.sql) bef
 3. Confirm one claim and one loss entry, matching native and mirrored rosters, bench arrivals and unchanged scoring ownership at past locks. Recheck after a second cycle. Do not retry a completed claim. Investigate duplicate or partial receipts before considering reversal. A corrected winner requires the score correction workflow.
 4. During overflow, a free-agent add or waiver must finish within the roster limit. A batch can count only distinct active drops. Never choose a drop on the manager's behalf.
 
-The isolated regression suites are in `__tests__/pirate/claim-recovery.test.ts`, `__tests__/pirate/roster-recovery.test.ts` and `__tests__/pirate/pirate-full-season.test.ts`. In-memory fixtures do not exercise database transaction rollback or live push delivery.
+The isolated regression suites are in `__tests__/pirate/claim-recovery.test.ts`, `__tests__/pirate/roster-recovery.test.ts`, `__tests__/pirate/autopilot.test.ts` and `__tests__/pirate/pirate-full-season.test.ts`. In-memory fixtures do not exercise database transaction rollback or live push delivery.
 
 ### Legal-lineup protection rule
 
@@ -47,6 +47,8 @@ Missing snapshots, stale or failed injury ingestion, unresolved identities, chan
 The claim is recorded and the roster change is applied transactionally to the native redraft roster and its legacy roster mirror. A five-second visual celebrates completed claims. If the game schedule or season is missing, the protection edit path refuses to guess a lock time.
 
 Commissioners can select for an overdue winner, void a disputed open claim with a reason, retry an overdue transfer, or reverse a completed steal after a finalized score correction changes the winner. Reversal checks that the stolen and exchanged players remain on the expected rosters, moves them back transactionally, records the commissioner and reason on the claim and transaction ledger, and creates a claim for the corrected winner. A roster conflict requires manual resolution.
+
+When the league's **Undo a steal when a scoring correction changes who won** rule is on, score sync makes the same reversal itself. It acts only between periods, only on a final matchup with both scores present, and only when every moved player is still where the steal put them. Anything else stays with the commissioner. Both managers are notified. New leagues start with this on. Earlier leagues keep it off until the commissioner turns it on.
 
 A one-way steal can put the winner over the roster limit. The manager has a 24-hour grace period by default to choose a drop. The Pirate Deck shows the deadline, ordinary acquisitions are blocked while the roster is full, and a reminder is sent if overflow remains after grace. The system never picks a drop.
 
@@ -74,6 +76,14 @@ Pirate Redraft, Best Ball, and Keeper support Snake and Auction drafts, plus Off
 
 - The protection default is three. Equal exchanges of protected players are allowed during active play under the default trade policy. Open trading and trading disabled are also available in league settings.
 - Optional recovery protection grants one extra lock, up to five total, in the first scoring period that was open when an opposing team completed a steal.
+- The AF Commissioner plan adds three optional rules that keep teams even. All are off by default.
+  - Most steals per team in a season (0–20, 0 means no limit).
+  - A wait before robbing the same team again (0–10 weeks).
+  - From week 4, one more lock for the bottom third of the standings and one fewer for the top third, always between two and five.
+
+  A win that a limit blocks is recorded as passed with the reason. A commissioner selection overrides the limits. Turning these rules off never needs the plan.
+- The weekly checklist counts teams still over the roster limit after their time to drop someone has run out. The system never picks the drop.
+- Trade notes and Chimmy read the league's own lock count and saved locks. Lock suggestions use finished league scores only.
 - The AF Commissioner plan adds odd playoff fields with byes, a parity report, a protection-count preview, and opt-in weekly claim summaries.
 - Commissioner Hub tracks protection participation, open and overdue claims, and disputes. League Home shows a manager's current action and the last recorded champion when season history is available.
 
