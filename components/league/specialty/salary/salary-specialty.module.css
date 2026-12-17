@@ -1,22 +1,23 @@
 /* Salary cap specialty layer. Child selectors only (handoff README gotcha). */
+.expiring { font: 400 28px/1.25 var(--af-script-face); color: var(--sp-acc-text, #00647a); }
 .capHead { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .capBar { display: flex; height: 34px; border-radius: 8px; overflow: hidden; background: var(--sp-track, #151926); border: 1px solid var(--sp-line, rgba(255, 255, 255, .06)); }
 .capBar>span { display: block; height: 100%; }
-.segActive { background: #3aa86a; }
+.segActive { background: var(--af-ice); }
 .segDead { background: #f0643c; }
 .segRoll { background: repeating-linear-gradient(135deg, #d9b45a 0 6px, #8a6d2c 6px 12px); }
 .legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: var(--sp-t2, #a3a9c2); }
 .legend>span { display: inline-flex; align-items: center; gap: 7px; }
 .legend>span>i { width: 11px; height: 11px; border-radius: 3px; display: block; }
 
-.years { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 14px; }
+.years { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 .year { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
 .col { position: relative; width: 100%; height: 200px; border-radius: 10px; background: var(--sp-card2, #10131c); border: 1px solid var(--sp-line, rgba(255, 255, 255, .06)); overflow: hidden; }
-.col>.fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, #3aa86a, #1d5c3a); transition: height .6s ease-out; }
+.col>.fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, var(--af-ice), #096896); transition: height .6s ease-out; }
 .col>.fillOver { background: linear-gradient(180deg, #f0643c, #7a2a18); }
 .col>.capLine { position: absolute; left: 0; right: 0; border-top: 2px dashed #f2c94c; }
 .year>b { font: 700 15px 'JetBrains Mono', monospace; color: var(--sp-text-strong, #e8eaf2); }
-.year>span { font: 500 12px 'JetBrains Mono', monospace; color: var(--sp-t3, #7d84a3); }
+.year>span { text-align: center; white-space: normal; overflow-wrap: anywhere; font: 500 12px 'JetBrains Mono', monospace; color: var(--sp-t3, #7d84a3); }
 
 .tblWrap { overflow-x: auto; margin: 0 -4px; container: sc-contracts / inline-size; }
 .tbl { width: 100%; border-collapse: collapse; min-width: 520px; }
@@ -37,7 +38,7 @@
 .bidSide { flex: 0 1 340px; min-width: 0; }
 .bidMain { flex: 1 1 520px; min-width: 0; }
 .stepper { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.stepper>output { font: 700 54px/1 'JetBrains Mono', monospace; color: var(--acc2); min-width: 4.5ch; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper>output { font: 700 54px/1 'JetBrains Mono', monospace; color: var(--sp-acc-text, var(--acc2)); min-width: 4.5ch; text-align: center; font-variant-numeric: tabular-nums; }
 .stepper>output.over { color: #ff8a6b; }
 .stepBtn { min-width: 64px; }
 .yearsSeg { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -49,8 +50,8 @@
 .preview>li>span.over { color: var(--sp-zone, #ff8a6b); }
 .pbar { position: relative; height: 22px; border-radius: 99px; background: var(--sp-track, #151926); overflow: hidden; display: flex; }
 .pbar>i { display: block; height: 100%; transition: width .45s ease-out; }
-.pCommitted { background: #23784b; }
-.pBid { background: #9be3b8; }
+.pCommitted { background: #167da4; }
+.pBid { background: var(--af-ice); }
 .pBidOver { background: #ff8a6b; }
 .verdict { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 18px; border-radius: 12px; background: var(--sp-card2, #10131c); border: 1px solid var(--sp-line, rgba(255, 255, 255, .07)); }
 .verdict>p { flex: 1 1 240px; margin: 0; color: var(--sp-safe, #9be3b8); font-size: 14px; }
@@ -80,11 +81,17 @@
   .tagsUnder > span { white-space: normal; }
 }
 
-/* Phone (2026-11-23): the four future-year columns sat one under another (~700px before the contracts). Side by side,
+/* Phone (2026-11-23): the five future-year columns sat one under another (~700px before the contracts). Side by side,
    shorter. */
 @container (max-width: 520px) {
-  .years { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .years { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
   .col { height: 96px; }
   .year>b { font-size: 13px; }
-  .year>span { font-size: 11px; text-align: center; }
+  .year>span { font-size: 11px; text-align: center; max-width: 100%; padding-inline: 0; }
+  .year>span:last-child:not(:nth-child(3)) { font: 700 11px/1.35 var(--af-body-face); }
+}
+:global(html[data-mode='light']) .segActive { background: #087fa2; }
+:global(html[data-mode='light']) .stepper>output:not(.over) { color: #00647a; }
+@container (max-width: 680px) {
+  .year>span { line-height: 1.45; }
 }

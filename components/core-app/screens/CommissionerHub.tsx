@@ -1,4 +1,5 @@
 import { LeagueFinder } from '@/components/core-app/LeagueFinder'
+import { SleeperRookieBoard } from '@/components/core-app/commissioner/SleeperRookieBoard'
 import CommissionerActionQueue from '@/components/core-app/CommissionerActionQueue'
 import CommissionerWeeklyPlan from '@/components/core-app/CommissionerWeeklyPlan'
 import { NativeAutoSubsCommissioner } from '@/components/core-app/NativeAutoSubsControls'
@@ -52,6 +53,7 @@ import { AutomationRecipes } from '@/components/core-app/commissioner/Automation
 import { LineupIntegrity } from '@/components/core-app/commissioner/LineupIntegrity'
 import { EliminatedLineups } from '@/components/core-app/commissioner/EliminatedLineups'
 import { FillEmptyStarters } from '@/components/core-app/commissioner/FillEmptyStarters'
+import { CommissionerProductivity } from '@/components/core-app/commissioner/CommissionerProductivity'
 import { AutomationOverview } from '@/components/core-app/commissioner/AutomationOverview'
 import { OffseasonCalendar } from '@/components/core-app/commissioner/OffseasonCalendar'
 import { IrAutoMove } from '@/components/core-app/commissioner/IrAutoMove'
@@ -299,7 +301,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
       {/* A private league's "Ask to join" requests from Find a League; renders nothing when there are none to show. */}
       {league.native && data.role === 'commissioner' ? <JoinRequestsCard leagueId={league.id} /> : null}
 
-      {depthOpen && !unread && <CommissionerSnapshot key={league.id} leagueId={league.id} {...commissionerSnapshotData(data, now)} />}
+      {depthOpen && !unread && <CommissionerSnapshot key={`snapshot-${league.id}`} leagueId={league.id} {...commissionerSnapshotData(data, now)} />}
       {/*
         ── EVERYTHING BELOW "NEEDS YOU NOW" IS FOLDED, IN FIVE GROUPS ──────────────────────────────
         2026-11-14: each section became one row that opens in place (HubFold); the jump chips and in-page
@@ -327,9 +329,14 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
           The task tracker — the same findings as "Needs you now", with their review status (in progress,
           waiting on a manager, archived). Folded 2026-11-23: open, it was a third to-do list on the page.
         */}
+        {league.native && data.role === 'commissioner' ? (
+          <HubFold id="ch-productivity" title={t('Commissioner productivity')}>
+            <CommissionerProductivity key={league.id} leagueId={league.id} language={language} />
+          </HubFold>
+        ) : null}
         {data.role === 'commissioner' ? (
           <HubFold id="ch-queue" title={t('Task tracker')}>
-            <CommissionerActionQueue leagueId={league.id} />
+            <div id="ch-queue"><CommissionerActionQueue key={league.id} leagueId={league.id} /></div>
           </HubFold>
         ) : null}
 
@@ -706,6 +713,14 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
             ) : null}
           </HubDepthGate>
         </HubFold>
+
+        {league.sleeperDraftId && (
+          <HubFold id="ch-rookie-order" title={t('Rookie draft order') + (league.season ? ' · ' + (league.season + 1) : '')}>
+            <div id="ch-rookie-order">
+              <SleeperRookieBoard key={league.sleeperDraftId} id={league.sleeperDraftId} />
+            </div>
+          </HubFold>
+        )}
 
         <HubFold id="ch-intelligence" title={t('Commissioner intelligence')}>
           <HubSection id="ch-intelligence" title={t('Commissioner intelligence')}>

@@ -237,7 +237,7 @@ describe('the Camp banner', () => {
 describe('styles', () => {
   const css = readFileSync(resolve(process.cwd(), 'components/core-app/af-survivor-theme.css'), 'utf8')
   it('writes the ballot name in a handwritten font stack and turns the reveal animation off for reduced motion', () => {
-    expect(css).toMatch(/\.sv-ballot-name \{[^}]*font-family: 'Caveat', 'Bradley Hand'[^}]*cursive/)
+    expect(css).toMatch(/\.sv-ballot-name \{[^}]*font-family: 'Sedgwick Ave Display', 'Permanent Marker'[^}]*cursive/)
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.af-core \.sv-ballot, \.af-core \.sv-spoken \{ animation: none; \}/)
   })
 })

@@ -19,12 +19,14 @@ import { GuillotineChopPreview } from './GuillotineChopPreview'
 
 /** Sports whose guillotine waiver claims are held for a blind auction — mirrors BLIND_WAIVER_GUILLOTINE_SPORTS
  *  in lib/guillotine/blindWaiverCutoff.ts (a server module, so it is not imported here). */
-const BLIND_WAIVER_SPORTS = new Set(['NFL', 'NBA', 'MLB', 'NHL'])
+const BLIND_WAIVER_SPORTS = new Set(['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF'])
 
 type SummaryConfig = {
   eliminationStartWeek?: number
   teamsPerChop?: number
   scheduleLines?: string[]
+  /** Hours the chop waits for stat corrections in THIS league (the commissioner can change it). */
+  statCorrectionHours?: number | null
   /** Commissioner viewers only: the server's AF Commissioner check for guillotine rules. */
   canEditPaidRules?: boolean | null
 }
@@ -102,12 +104,14 @@ export function GuillotineAutopilotCard({
   const chopWhen = profile ? profile.chopLabel.replace(/^By /, 'by ') : 'after each week'
   const waiverWhen = profile?.waiverLabel ?? 'the day after the chop'
   const blind = BLIND_WAIVER_SPORTS.has(sport.toUpperCase())
+  // The league's own wait once the summary has loaded; the sport's default is only the placeholder before that.
+  const waitHours = config?.statCorrectionHours ?? profile?.correctionWindowHours ?? null
 
   const steps: Array<{ icon: typeof Axe; title: string; body: string }> = [
     {
       icon: Axe,
       title: 'The chop happens on its own',
-      body: `Starting week ${startWeek}, the lowest-scoring ${perChop === 1 ? 'team is' : `${perChop} teams are`} eliminated ${chopWhen} — only after the week's stats are final${profile ? ` and the ${profile.correctionWindowHours}-hour stat-correction window has passed` : ''}. No one has to press a button.`,
+      body: `Starting week ${startWeek}, the lowest-scoring ${perChop === 1 ? 'team is' : `${perChop} teams are`} eliminated ${chopWhen} — only after the week's stats are final${waitHours ? ` and the ${waitHours}-hour stat-correction window has passed` : ''}. No one has to press a button.`,
     },
     {
       icon: Users,

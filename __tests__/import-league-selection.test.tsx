@@ -57,13 +57,15 @@ const FOUR_LEAGUES = [
  * yields an empty list and assertions that fail for a reason unrelated to what
  * they are testing.
  */
-async function renderWithLeagues() {
+async function renderWithLeagues(selectAll = true) {
   discoverProviderLeagues.mockResolvedValue({
     ok: true,
     data: { leagues: FOUR_LEAGUES, accountLabel: '@guap' },
   })
   render(<ImportV4 />)
+  fireEvent.click(screen.getByTestId('import-tab-sleeper'))
   await waitFor(() => expect(screen.getByText('Dynasty Dragons')).toBeInTheDocument())
+  if (selectAll) fireEvent.click(screen.getByRole('button', { name: 'Select all new leagues' }))
 }
 
 describe('handoff 4d — choosing which discovered leagues to import', () => {
@@ -73,19 +75,14 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
     fetchImportPreview.mockReset()
   })
 
-  it('starts with every discovered league ticked', async () => {
-    await renderWithLeagues()
+  it('starts with no Sleeper leagues selected until the user chooses', async () => {
+    await renderWithLeagues(false)
     const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
     expect(boxes).toHaveLength(4)
-    expect(boxes.every((b) => b.checked)).toBe(true)
+    expect(boxes.every((b) => !b.checked)).toBe(true)
   })
 
-  /**
-   * The departure from build rule 1 is deliberate and is asserted here so it
-   * cannot be undone by accident: discovery carries no archived/status field, so
-   * an archived league is indistinguishable from a current one. Defaulting it
-   * unchecked would silently drop a league the user wanted.
-   */
+  // Explicit selection includes older seasons unless the user previously removed them.
   it('does not guess that an older season is archived', async () => {
     await renderWithLeagues()
     const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
@@ -108,14 +105,14 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
     )
   })
 
-  it('says "league" not "leagues" when one is ticked', async () => {
+  it('offers a review before saving a single league', async () => {
     await renderWithLeagues()
     const boxes = screen.getAllByRole('checkbox')
     fireEvent.click(boxes[1])
     fireEvent.click(boxes[2])
     fireEvent.click(boxes[3])
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Import 1 league$/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Review league' })).toBeInTheDocument()
     )
   })
 
@@ -147,17 +144,18 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
    * Phase 4: a run where every ticked league made it in ends on its own screen, which says how
    * many and offers the league list and another platform. Nothing to confirm, nothing failed.
    */
-  it('ends on "Your N leagues are in" when every ticked league imported', async () => {
+  it('shows the completed receipt when every ticked league imported', async () => {
     await renderWithLeagues()
     submitImportCreation.mockResolvedValue({ ok: true })
     fireEvent.click(screen.getAllByRole('checkbox')[3])
     fireEvent.click(screen.getByRole('button', { name: /Import 3 leagues/i }))
 
-    expect(await screen.findByRole('heading', { name: 'Your 3 leagues are in' })).toBeInTheDocument()
-    expect(screen.getByText('Go to my leagues').closest('a')?.getAttribute('href')).toBe('/core/leagues')
-    expect(screen.queryByText('Dynasty Dragons')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Import complete' })).toBeInTheDocument()
+    expect(screen.getByText('View my leagues').closest('a')?.getAttribute('href')).toBe('/core/leagues')
+    expect(screen.getByText('3 of 3 leagues in AllFantasy')).toBeInTheDocument()
+    expect(screen.getByText('Dynasty Dragons')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add a league from another platform' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Import more leagues' }))
     expect(screen.getByRole('heading', { name: 'Where do you play?' })).toBeInTheDocument()
   })
 
@@ -171,7 +169,7 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
     fireEvent.click(screen.getByRole('button', { name: /Import 2 leagues/i }))
 
     await waitFor(() => expect(screen.getByText('League not found')).toBeInTheDocument())
-    expect(screen.queryByRole('heading', { name: /are in$/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: "Import complete" })).not.toBeInTheDocument()
   })
 
   /**
@@ -188,16 +186,20 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
     fireEvent.click(screen.getAllByRole('checkbox')[3])
     fireEvent.click(screen.getByRole('button', { name: /Import 3 leagues/i }))
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Importing league 1 of 3/i })).toBeInTheDocument(),
-    )
+    function checkProgress(completed: number, active: string) {
+      const bar = screen.getByRole('progressbar', { name: 'Import progress' })
+      expect(bar).toHaveAttribute('aria-valuemax', '3')
+      expect(bar).toHaveAttribute('aria-valuenow', String(completed))
+      expect(screen.getByTestId('import-live').querySelector('.af-batch-active strong')).toHaveTextContent(active)
+    }
+    await waitFor(() => checkProgress(0, 'Dynasty Dragons'))
     pending[0]({ ok: true })
     await waitFor(() => expect(submitImportCreation).toHaveBeenCalledTimes(2))
-    expect(screen.getByRole('button', { name: /Importing league 2 of 3/i })).toBeInTheDocument()
+    await waitFor(() => checkProgress(1, 'Sunday Scaries'))
 
     pending[1]({ ok: true })
     await waitFor(() => expect(submitImportCreation).toHaveBeenCalledTimes(3))
-    expect(screen.getByRole('button', { name: /Importing league 3 of 3/i })).toBeInTheDocument()
+    await waitFor(() => checkProgress(2, 'The Bench Mob'))
     pending[2]({ ok: true })
   })
 
@@ -245,14 +247,14 @@ describe('bulk import — per-league failure reasons + pacing', () => {
     fetchImportPreview.mockReset()
   })
 
-  /** Ticks only the first league, so the bulk run is a single iteration with no
-   *  pacing delay to wait out — isolates the classification from the pacing. */
-  async function tickOnlyFirstLeague() {
+  // Single selections now open review. Succeed once, then classify the final
+  // failure without waiting for a provider backoff after it.
+  function runTwoLeagues() {
+    submitImportCreation.mockResolvedValueOnce({ ok: true })
     const boxes = screen.getAllByRole('checkbox')
-    fireEvent.click(boxes[1])
     fireEvent.click(boxes[2])
     fireEvent.click(boxes[3])
-    fireEvent.click(screen.getByRole('button', { name: /Import 1 league$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 leagues/i }))
   }
 
   it('shows "League not found" for a 404, not a generic "Failed"', async () => {
@@ -260,14 +262,14 @@ describe('bulk import — per-league failure reasons + pacing', () => {
     submitImportCreation.mockResolvedValue({
       ok: false,
       status: 404,
-      error: 'Sleeper league l1 does not exist.',
+      error: 'Sleeper league l2 does not exist.',
     })
 
-    await tickOnlyFirstLeague()
+    runTwoLeagues()
 
     await waitFor(() => expect(screen.getByText('League not found')).toBeInTheDocument())
     expect(screen.queryByText('Failed')).not.toBeInTheDocument()
-    expect(screen.getByText('Sleeper league l1 does not exist.')).toBeInTheDocument()
+    expect(screen.getByText('Sleeper league l2 does not exist.')).toBeInTheDocument()
   })
 
   it('shows "Provider unavailable" for a 429, not a generic "Failed" — the exact distinction a bulk run needs to pace itself', async () => {
@@ -278,7 +280,7 @@ describe('bulk import — per-league failure reasons + pacing', () => {
       error: 'Sleeper is rate-limiting us right now — this league is fine. Wait about a minute and retry.',
     })
 
-    await tickOnlyFirstLeague()
+    runTwoLeagues()
 
     await waitFor(() => expect(screen.getByText(/Provider unavailable/)).toBeInTheDocument())
     expect(screen.queryByText('Failed')).not.toBeInTheDocument()

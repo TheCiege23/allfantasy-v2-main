@@ -8,6 +8,7 @@
  */
 import { buildLeaguePickBoard, type BoardPickInput } from '@/lib/dynasty-core/leaguePickBoard'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
+import { lastStandingFromMatchups, prizeTotals, weeklyResults, type ContestMatchup, type SideContestsView } from '@/lib/side-contests/sideContests'
 import { fixtureSeasonStats, fixtureSeasonSummary, fixtureTeamCrest, SAMPLE_PLAYER_PORTRAIT } from '../../playerPresentationFixtures'
 
 export type HarnessSport = 'NFL' | 'NBA' | 'NHL' | 'MLB' | 'NCAAF' | 'NCAAB' | 'SOCCER'
@@ -253,6 +254,54 @@ export function standingsResponse(sport: HarnessSport) {
   // The viewer (r-0 is the matchup's left side) sits 3rd so the path card has a real story.
   const swapped = [standings[1], standings[2], { ...standings[0] }, ...standings.slice(3)].map((r, i) => ({ ...r, rank: i + 1 }))
   return { season: 2026, standings: swapped, viewerRosterId: 'r-0', scoredWeeks: played, scoringMode: 'h2h', divisions: null, divisionPlayoffRule: null }
+}
+
+/**
+ * The standings screen's side contests card (lib/side-contests): a REAL build from sample final scores,
+ * with the weekly high score and Last team standing switched on, so the card on this page says what the
+ * library works out and not a hand-written answer. Five finished weeks of a twelve-team round robin.
+ */
+export function sideContestsResponse(): SideContestsView {
+  const ids = MANAGERS.map((_, i) => `r-${i}`)
+  const nameOf = (id: string) => MANAGERS[Number(id.slice(2))] ?? 'Team'
+  const config = { high_score: { enabled: true, prizeCents: 2000 }, closest_loss: { enabled: false, prizeCents: 0 } }
+  const rand = seeded(77)
+  const matchups: ContestMatchup[] = []
+  for (let week = 1; week <= 5; week += 1) {
+    const order = [...ids.slice(week % ids.length), ...ids.slice(0, week % ids.length)]
+    for (let k = 0; k < order.length / 2; k += 1) {
+      matchups.push({
+        id: `sc-${week}-${k}`, week, type: 'regular', status: 'final', isMedianMatchup: false,
+        homeRosterId: order[k], awayRosterId: order[order.length - 1 - k],
+        homeScore: Math.round((88 + rand() * 62) * 10) / 10, awayScore: Math.round((88 + rand() * 62) * 10) / 10,
+      })
+    }
+  }
+  const results = weeklyResults(matchups, config)
+  const byName = [...ids].sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+  const last = lastStandingFromMatchups(matchups, byName)
+  return {
+    native: true,
+    canEdit: true,
+    config,
+    season: 2026,
+    weeks: [...results].reverse().map((w) => ({
+      week: w.week,
+      contests: Object.fromEntries(Object.entries(w.contests).map(([k, list]) => [k, list!.map((x) => ({ ...x, teamName: nameOf(x.rosterId) }))])),
+    })),
+    totals: prizeTotals(results).map((t) => ({ ...t, teamName: nameOf(t.rosterId) })),
+    lastStanding: {
+      enabled: true,
+      available: true,
+      game: last
+        ? {
+            alive: last.alive.map((rosterId) => ({ rosterId, teamName: nameOf(rosterId) })),
+            out: last.out.map((o) => ({ ...o, teamName: nameOf(o.rosterId) })),
+            skipped: last.skipped,
+          }
+        : null,
+    },
+  }
 }
 
 export function forecastResponse() {

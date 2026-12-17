@@ -929,25 +929,17 @@ it('shows automatic lineup guidance for a confirmed Best Ball league',()=>{
 describe('lineup decision card', () => {
   const card = (value: MyTeamData) => render(<MyTeam data={value} />).container.querySelector('.af-mt-decision')?.textContent ?? ''
   const swap = { verdict: 'swap' as const, starterName: 'Bo Nix', starterProjected: 19.8, benchName: 'Bench QB', benchProjected: 25 }
-  it('shows provider lock review for an out starter after kickoff', () => {
+  it('never tells you to replace an out starter whose game has started', () => {
     const t = card(data({ starters: { available: true, data: [{ slotLabel: 'QB', empty: false, unresolvedId: null, benchCheck: null, player: player({ ruledOut: true, kickoff: new Date(NOW.getTime() - 1) }) }] } }))
-    expect(t).toContain("Review Bo Nix's lock")
-    expect(t).toContain('does not establish that a lineup change is allowed')
-    expect(t).not.toContain('Replace Bo Nix')
+    expect(t).not.toMatch(/Bo Nix|Make changes/)
   })
-  it('says when league scoring disagrees with the standard bench check', () => {
+  it('drops a bench check the league scoring does not back', () => {
     const t = card(data({
       starters: { available: true, data: [{ slotLabel: 'QB', empty: false, unresolvedId: null, benchCheck: swap, player: player() }] },
       bench: { available: true, data: [player({ sleeperId: 'b1', name: 'Bench QB', afProjectedPoints: 18 })] },
+      lineupReadAt: NOW.getTime(),
     }))
-    expect(t).toContain("This league's scoring does not favor the bench option")
-    expect(t).not.toContain('difference is unavailable')
-  })
-  it('includes unpriced starters in league projection coverage', () => {
-    const d = data()
-    if (!d.projections.available) throw new Error('fixture')
-    const t = card(data({ projections: { available: true, data: { ...d.projections.data, projected: 5, unprojected: 3, afProjected: 4 } } }))
-    expect(t).toContain('4 of 8 starters priced for this league')
+    expect(t).not.toContain('Bench QB')
   })
   it('does not show manual decisions for Best Ball', () => {
     expect(card(data({ bestBall: true }))).toBe('')
@@ -1019,7 +1011,7 @@ describe('unsaved plan and backup edits hold the deploy reload', () => {
     const d = data()
     const view = render(<MyTeam data={data({ league: { ...d.league, platform: 'manual' }, nativeLineup: { rosterId: 'r1', week: 1, starterIds: ['p1'], benchIds: {} } })} />)
     try {
-      const panel = [...view.container.querySelectorAll('details')].find(d => d.textContent?.includes('Native AutoSubs'))!
+      const panel = [...view.container.querySelectorAll('details')].find(d => d.querySelector('summary')?.textContent?.includes('Automatic subs'))!
       await act(async () => { panel.open = true; panel.dispatchEvent(new Event('toggle')) })
       const box = view.getByLabelText(/Authorize my assigned backups/) as HTMLInputElement
       await waitFor(() => expect(box.disabled).toBe(false))
@@ -1047,4 +1039,12 @@ describe('an empty taxi squad in season (owner, 2026-12-01)', () => {
     const { queryByTestId } = render(<MyTeam data={data({ taxiSlots: 0 })} />)
     expect(queryByTestId('my-team-taxi-empty')).toBeNull()
   })
+})
+
+it('links both comparison players to real lineup rows and keeps the way back', () => {
+  const lineup = data({starters:{available:true,data:[{slotLabel:'QB',player:player({sleeperId:'p1'}),empty:false,unresolvedId:null}]}})
+  const { container } = render(<MyTeam data={lineup} comparison={{league:'l1',player:'p1',name:'Starter',teammate:'b1',back:'/core/players'}} />)
+  const links = Array.from(container.querySelectorAll('.af-from-pair-actions a'))
+  expect(links.map(l => l.getAttribute('href'))).toEqual(['#lineup-player-p1','#lineup-player-b1'])
+  for (const link of links) expect(container.querySelector(link.getAttribute('href')!)).toBeTruthy()
 })

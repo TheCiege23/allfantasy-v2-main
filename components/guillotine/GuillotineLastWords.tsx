@@ -82,7 +82,7 @@ export function GuillotineLastWords({
             </span>
             <div className="flex gap-2">
               {mine.text ? (
-                <button type="button" onClick={() => { setDraft(mine.text ?? ''); setEditing(false); setStatus({ kind: 'idle' }) }} className="gl-btn-quiet min-h-[40px] rounded-lg border px-4 text-sm font-semibold">
+                <button type="button" onClick={() => { setDraft(mine.text ?? ''); setEditing(false); setStatus({ kind: 'idle' }) }} className="gl-btn-quiet min-h-[44px] rounded-full border px-4 text-sm font-semibold">
                   Cancel
                 </button>
               ) : null}
@@ -90,7 +90,7 @@ export function GuillotineLastWords({
                 type="button"
                 onClick={() => void save()}
                 disabled={!draft.trim() || left < 0 || status.kind === 'saving' || draft.trim() === (mine.text ?? '')}
-                className="gl-btn-primary min-h-[40px] rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
+                className="gl-btn-primary min-h-[44px] rounded-full px-5 text-sm font-semibold disabled:opacity-50"
                 data-testid="guillotine-last-words-save"
               >
                 {status.kind === 'saving' ? 'Saving…' : mine.text ? 'Save change' : 'Say it'}
@@ -103,7 +103,7 @@ export function GuillotineLastWords({
         <div className="space-y-2">
           <LastWordsQuote text={mine.text} testId="guillotine-last-words-mine" />
           {open ? (
-            <button type="button" onClick={() => setEditing(true)} className="gl-btn-quiet min-h-[40px] rounded-lg border px-4 text-sm font-semibold" data-testid="guillotine-last-words-edit">
+            <button type="button" onClick={() => setEditing(true)} className="gl-btn-quiet min-h-[44px] rounded-full border px-4 text-sm font-semibold" data-testid="guillotine-last-words-edit">
               Change it
             </button>
           ) : (

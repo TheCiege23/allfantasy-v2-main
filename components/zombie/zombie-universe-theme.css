@@ -1,6 +1,6 @@
 /* Zombie universe: keep the image decorative and the controls readable over it. */
 .zombie-universe-page {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  font-family: Archivo, system-ui, sans-serif;
   background-image: radial-gradient(ellipse at 80% 0%, rgba(29, 93, 67, .15), transparent 32rem), linear-gradient(#050a0b, #070b13 42rem);
 }
 .zombie-universe-hero {

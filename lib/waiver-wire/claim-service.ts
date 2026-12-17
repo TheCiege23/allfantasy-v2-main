@@ -20,12 +20,8 @@ import { loadDailyTransactionPolicy } from "./daily-schedule-gate"
 import { loadWaiverPhasePolicy } from "./season-phase-gate"
 import { DROPPER_RECLAIM_MESSAGE, droppedPlayerHoldPolicy, loadDroppedPlayerHold, maxHoldHours } from "./dropped-player-waivers"
 
-/**
- * Create a waiver claim. Validates that roster exists and belongs to the league (data consistency).
- * Guillotine: chopped (eliminated) rosters cannot submit claims.
- * Devy: devy players not claimable unless league has dispersal devy FA enabled.
- */
-export async function createClaim(
+/** Read-only checks shared by recommendation previews and the actual write. */
+export async function checkClaimSubmission(
   leagueId: string,
   rosterId: string,
   input: WaiverClaimInput
@@ -131,6 +127,11 @@ export async function createClaim(
     if (hold && hold.droppedByRosterId === rosterId) throw new Error(DROPPER_RECLAIM_MESSAGE)
   }
 
+  return { league, roster, waiverType: settings.normalizedWaiverType }
+}
+
+export async function createClaim(leagueId: string, rosterId: string, input: WaiverClaimInput) {
+  const { league, roster } = await checkClaimSubmission(leagueId, rosterId, input)
   const maxOrder = await (prisma as any).waiverClaim.aggregate({
     where: { leagueId, status: "pending" },
     _max: { priorityOrder: true },
@@ -205,6 +206,13 @@ export async function updateClaim(
   const leagueLock = await getLeagueWaiverState(leagueId).catch(() => null)
   if (leagueLock?.processingLocked) {
     throw new Error("Waiver adds and edits are locked until the commissioner unlocks processing.")
+  }
+  // A chopped Guilly team cannot file a claim (createClaim above), and until 2026-12-15 it could still
+  // rewrite one it filed before the chop — a new player, a higher bid. Refused the same way, read the
+  // same way. Cancelling stays open below: a chopped team may always withdraw.
+  const chopped = await isRosterChopped(leagueId, rosterId)
+  if (chopped) {
+    throw new Error("This team has been eliminated and cannot edit waiver claims")
   }
   const survivorEliminated = await isRosterCurrentlyEliminated(leagueId, rosterId).catch(() => false)
   if (survivorEliminated) {

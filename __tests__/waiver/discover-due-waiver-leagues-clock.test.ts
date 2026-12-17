@@ -12,13 +12,15 @@ const h = vi.hoisted(() => ({
   refresh: vi.fn(async (): Promise<Date | null> => null),
   runningFindFirst: vi.fn(async (): Promise<{ id: string } | null> => null),
   updateMany: vi.fn(async () => ({ count: 0 })),
+  league: { sport: 'NFL', guillotineMode: null as boolean | null },
+  byeDayPending: vi.fn(async () => false),
 }))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     waiverClaim: { groupBy: async () => [{ leagueId: 'L1', _count: { _all: 2 } }], count: async () => 0 },
     waiverRun: { findFirst: h.runningFindFirst, updateMany: h.updateMany },
-    league: { findUnique: async () => ({ sport: 'NFL', guillotineMode: null, leagueVariant: null, leagueType: 'redraft', platform: 'native' }) },
+    league: { findUnique: async () => ({ ...h.league, leagueVariant: null, leagueType: 'redraft', platform: 'native' }) },
   },
 }))
 vi.mock('@/lib/waiver-wire/settings-service', () => ({
@@ -28,7 +30,7 @@ vi.mock('@/lib/waiver-wire/waiver-state-service', () => ({
   getLeagueWaiverState: async () => h.state,
   refreshLeagueWaiverNextRunAt: h.refresh,
 }))
-vi.mock('@/lib/guillotine/blindWaiverCutoff', () => ({ guillotineClaimsCutoff: async () => null, isBlindAuctionLeague: () => false }))
+vi.mock('@/lib/guillotine/blindWaiverCutoff', () => ({ guillotineClaimsCutoff: async () => null, isBlindAuctionLeague: () => false, byeDayAwardPending: h.byeDayPending }))
 vi.mock('@/lib/league/nativeFormatPatch', () => ({ nativeGuillotineState: () => false }))
 
 import { STALE_RUNNING_WAIVER_RUN_MS, discoverDueWaiverLeagues } from '@/lib/automation/jobs/waivers/discoverDueWaiverLeagues'
@@ -40,6 +42,8 @@ beforeEach(() => {
   h.refresh.mockReset().mockResolvedValue(null)
   h.runningFindFirst.mockReset().mockResolvedValue(null)
   h.updateMany.mockReset().mockResolvedValue({ count: 0 })
+  h.league = { sport: 'NFL', guillotineMode: null }
+  h.byeDayPending.mockReset().mockResolvedValue(false)
 })
 
 describe('waiver cron discovery keeps to the schedule', () => {
@@ -75,5 +79,27 @@ describe('waiver cron discovery keeps to the schedule', () => {
     h.state = { nextRunAt: new Date('2026-11-26T17:00:00.000Z'), processingLocked: false }
     h.runningFindFirst.mockResolvedValue({ id: 'live-run' })
     expect(await discoverDueWaiverLeagues({ now })).toEqual([])
+  })
+
+  it('🛑 a Guilly league between its chop and its bye-day award is not run, however overdue its schedule is', async () => {
+    h.state = { nextRunAt: new Date('2026-11-26T12:00:00.000Z'), processingLocked: false }
+    h.byeDayPending.mockResolvedValue(true)
+    for (const sport of ['NBA', 'NCAAB']) {
+      h.league = { sport, guillotineMode: true }
+      expect(await discoverDueWaiverLeagues({ now })).toEqual([])
+    }
+    // CONTROL: the award time has come, and the same league is due.
+    h.byeDayPending.mockResolvedValue(false)
+    expect((await discoverDueWaiverLeagues({ now })).map((d) => d.leagueId)).toEqual(['L1'])
+  })
+
+  it('[control] a league that is not a daily-sport Guilly is never asked about a bye day', async () => {
+    h.state = { nextRunAt: new Date('2026-11-26T12:00:00.000Z'), processingLocked: false }
+    h.byeDayPending.mockResolvedValue(true)
+    h.league = { sport: 'NBA', guillotineMode: null }
+    expect(await discoverDueWaiverLeagues({ now })).toHaveLength(1)
+    h.league = { sport: 'NFL', guillotineMode: true }
+    expect(await discoverDueWaiverLeagues({ now })).toHaveLength(1)
+    expect(h.byeDayPending).not.toHaveBeenCalled()
   })
 })

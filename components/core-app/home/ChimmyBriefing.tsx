@@ -1,3 +1,4 @@
+import { BriefActions } from './BriefActions'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { CoreNavIcon } from '../CoreNavIcon'
@@ -103,7 +104,15 @@ export function ChimmyBriefing({ isHidden, ...props }: Props & { isHidden: (key:
       <h2><CoreNavIcon navKey="chimmy" />{messagesFor(copy, props.language).heading}</h2>
       <div className="af-brief-list">
         {!isHidden('triage') && <Suspense fallback={null}><WaiverNote {...props} /></Suspense>}
-        {!isHidden('trade-band') && <Suspense fallback={null}><TradeNote {...props} /></Suspense>}
+        <BriefActions
+          showTrades={!isHidden('trade-band')}
+          showWaivers={!isHidden('triage')}
+          recent={!isHidden('trade-band') && (
+            <Suspense fallback={null}>
+              <TradeNote {...props} loads={{ ...props.loads, pendingOffers: undefined }} />
+            </Suspense>
+          )}
+        />
         {!isHidden('season-pulse') && <Suspense fallback={null}><SeasonNote {...props} /></Suspense>}
       </div>
     </section>

@@ -71,9 +71,40 @@ const save = (expectedLineupVersion?: string) =>
   persistRosterLineupWithEngine({ leagueId: 'league-1', rosterId: 'af-roster-1', actorUserId: 'u1', nextPlayerData: SWAPPED, season: 2026, week: 5, source: 'user_save', expectedLineupVersion })
 
 beforeEach(() => {
+  h.state.league = { id: 'league-1', platform: 'manual' }
   h.state.roster = { id: 'af-roster-1', leagueId: 'league-1', playerData: structuredClone(BEFORE), redraftRosterId: null }
   h.state.writes = []
   h.state.lockedPlayerIds = []
+})
+
+describe('Salary Cap lineup ownership', () => {
+  beforeEach(() => { h.state.league.leagueType = 'salary_cap' })
+
+  it('keeps the saved identity and uses a conditional write without a client version', async () => {
+    h.state.roster.playerData.source_manager_id = 'original'
+    expect(await save()).toEqual({ ok: true })
+    expect(h.state.writes[0].where.playerData.equals).toMatchObject(BEFORE)
+    expect(h.state.roster.playerData).toMatchObject({ starters: ['qb1', 'rb2'], source_manager_id: 'original' })
+  })
+
+  it.each(['flat', 'sections', 'duplicate', 'drop'])('rejects a membership change in %s', async kind => {
+    const data = structuredClone(SWAPPED)
+    if (kind === 'flat') data.players.push('unsigned')
+    if (kind === 'sections') data.lineup_sections.bench[0].id = 'unsigned'
+    if (kind === 'duplicate') data.lineup_sections.bench[0].id = 'qb1'
+    if (kind === 'drop') data.lineup_sections.bench = []
+    expect(await persistRosterLineupWithEngine({ leagueId: 'league-1', rosterId: 'af-roster-1', actorUserId: 'u1',
+      nextPlayerData: data, season: 2026, week: 5, source: 'user_save' })).toMatchObject({ ok: false, status: 409 })
+    expect(h.state.writes).toHaveLength(0)
+  })
+
+  it('cannot overwrite a concurrent acquisition', async () => {
+    expect(await persistRosterLineupWithEngine({ leagueId: 'league-1', rosterId: 'af-roster-1', actorUserId: 'u1',
+      nextPlayerData: SWAPPED, season: 2026, week: 5, source: 'user_save',
+      transactionCheck: async () => { h.state.roster.playerData = { ...BEFORE, players: [...BEFORE.players, 'new'] } },
+    })).toMatchObject({ ok: false, status: 409 })
+    expect(h.state.roster.playerData.players).toContain('new')
+  })
 })
 
 describe('lineupVersionOf', () => {

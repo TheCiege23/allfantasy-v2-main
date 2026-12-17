@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og'
+import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -58,6 +59,7 @@ export async function GET(req: Request) {
       )
     }
     return new ImageResponse(<RankShareCard data={card} />, {
+      ...await shareFontOptions(),
       width: RANK_CARD_SIZE.width,
       height: RANK_CARD_SIZE.height,
     })
@@ -74,6 +76,7 @@ export async function GET(req: Request) {
     }
     if (design === 'awards') {
       return new ImageResponse(<AwardCabinetCard data={cards} />, {
+        ...await shareFontOptions(),
         width: AWARD_CARD_SIZE.width,
         height: AWARD_CARD_SIZE.height,
       })
@@ -83,6 +86,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'You have not earned that award.' }, { status: 404 })
     }
     return new ImageResponse(<AwardShareCard data={{ handle: cards.handle, award }} />, {
+      ...await shareFontOptions(),
       width: AWARD_CARD_SIZE.width,
       height: AWARD_CARD_SIZE.height,
     })
@@ -96,17 +100,8 @@ export async function GET(req: Request) {
         { status: 404 },
       )
     }
-    /*
-     * ⚠ NO CUSTOM FONT IS LOADED, AND THE DESIGN ASKS FOR TWO. 13b specifies
-     * Archivo and JetBrains Mono. This repo ships no font binaries and forbids
-     * next/font/google, so embedding either would mean fetching from a CDN on
-     * every export — a network dependency on a request path, to change a
-     * typeface. Both sibling share routes already render in the default sans for
-     * the same reason. The in-app preview at /core/career?view=share does use
-     * the real faces; this image does not, and that is the one place the export
-     * and the preview differ.
-     */
     return new ImageResponse(<ShareCard data={share} />, {
+      ...await shareFontOptions(),
       width: SHARE_CARD_SIZE.width,
       height: SHARE_CARD_SIZE.height,
     })
@@ -129,29 +124,29 @@ export async function GET(req: Request) {
           flexDirection: 'column',
           width: '100%',
           height: '100%',
-          background: '#0b0e2a',
-          fontFamily: 'sans-serif',
+          background: '#06111e',
+          fontFamily: 'Archivo',
         }}
       >
-        <div style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#ff3d81,#ff8a3d)' }} />
+        <div style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#65e4fa,#0c3953)' }} />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
             {avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={avatarUrl} alt="" width={92} height={92} style={{ borderRadius: 92, objectFit: 'cover' }} />
             ) : (
-              <div style={{ display: 'flex', width: 92, height: 92, borderRadius: 92, background: '#262c6a', color: '#d5daff', alignItems: 'center', justifyContent: 'center', fontSize: 34, fontWeight: 700 }}>
+              <div style={{ display: 'flex', width: 92, height: 92, borderRadius: 92, background: '#0c3953', color: '#d5daff', alignItems: 'center', justifyContent: 'center', fontSize: 34, fontWeight: 700 }}>
                 {card.managerName.slice(0, 2).toUpperCase()}
               </div>
             )}
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', fontSize: 20, fontWeight: 900, fontStyle: 'italic', color: '#ff8a3d', letterSpacing: 2 }}>
+              <div style={{ display: 'flex', fontSize: 23, fontFamily: 'Sedgwick Ave Display', fontWeight: 400, color: '#65e4fa', letterSpacing: 2 }}>
                 MANAGER CAREER CARD
               </div>
-              <div style={{ display: 'flex', fontSize: 44, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff' }}>
+              <div style={{ display: 'flex', fontSize: 44, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc' }}>
                 {card.managerName}
               </div>
-              <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf' }}>
+              <div style={{ display: 'flex', fontSize: 17, color: '#adc2d8' }}>
                 {card.leaguesIncluded} leagues · {card.allTime.seasons} seasons synced
               </div>
             </div>
@@ -164,34 +159,34 @@ export async function GET(req: Request) {
               { l: 'POINTS FOR', v: card.allTime.pointsFor.toLocaleString() },
               { l: 'RECORDS HELD', v: `${card.recordsHeld.length}` },
             ].map((k) => (
-              <div key={k.l} style={{ display: 'flex', flexDirection: 'column', flex: 1, background: '#12163e', border: '1px solid #262c6a', borderRadius: 16, padding: '18px 22px' }}>
-                <div style={{ display: 'flex', fontSize: 40, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff' }}>{k.v}</div>
-                <div style={{ display: 'flex', fontSize: 13, fontWeight: 700, color: '#5d64a3', letterSpacing: 1, marginTop: 6 }}>{k.l}</div>
+              <div key={k.l} style={{ display: 'flex', flexDirection: 'column', flex: 1, background: '#0a1d30', border: '1px solid #0c3953', borderRadius: 16, padding: '18px 22px' }}>
+                <div style={{ display: 'flex', fontSize: 40, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc' }}>{k.v}</div>
+                <div style={{ display: 'flex', fontSize: 13, fontWeight: 700, color: '#98b0ca', letterSpacing: 1, marginTop: 6 }}>{k.l}</div>
               </div>
             ))}
           </div>
 
           <div style={{ display: 'flex', gap: 18, marginTop: 18 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, background: '#12163e', border: '1px solid #262c6a', borderRadius: 16, padding: '16px 22px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, background: '#0a1d30', border: '1px solid #0c3953', borderRadius: 16, padding: '16px 22px' }}>
               {/*
                 * The count excludes trades where nothing has been credited yet, so a manager whose
                 * deals are all preseason reads "0 graded" — true, and otherwise inexplicable. Say
                 * how many are waiting rather than leaving an empty résumé to look like no trades.
                 */}
-              <div style={{ display: 'flex', fontSize: 13, fontWeight: 700, color: '#5d64a3', letterSpacing: 1 }}>
+              <div style={{ display: 'flex', fontSize: 13, fontWeight: 700, color: '#98b0ca', letterSpacing: 1 }}>
                 TRADE RÉSUMÉ · {card.trades.graded} graded
                 {card.trades.notYetGraded > 0 ? ` · ${card.trades.notYetGraded} too early` : ''}
               </div>
-              <div style={{ display: 'flex', fontSize: 24, fontWeight: 800, color: '#c6cbf5', marginTop: 6 }}>
+              <div style={{ display: 'flex', fontSize: 24, fontWeight: 800, color: '#adc2d8', marginTop: 6 }}>
                 {gradeLine(card.trades.grades) || '—'}
               </div>
               <div style={{ display: 'flex', fontSize: 15, color: card.trades.totalNet >= 0 ? '#3ddc97' : '#ff6b8b', marginTop: 4 }}>
                 net {card.trades.totalNet > 0 ? '+' : ''}{card.trades.totalNet.toFixed(0)} pts while assets held
               </div>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, background: '#12163e', border: '1px solid #262c6a', borderRadius: 16, padding: '16px 22px' }}>
-              <div style={{ display: 'flex', fontSize: 13, fontWeight: 700, color: '#5d64a3', letterSpacing: 1 }}>DRAFT RÉSUMÉ · {card.drafts.graded} graded</div>
-              <div style={{ display: 'flex', fontSize: 24, fontWeight: 800, color: '#c6cbf5', marginTop: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, background: '#0a1d30', border: '1px solid #0c3953', borderRadius: 16, padding: '16px 22px' }}>
+              <div style={{ display: 'flex', fontSize: 13, fontWeight: 700, color: '#98b0ca', letterSpacing: 1 }}>DRAFT RÉSUMÉ · {card.drafts.graded} graded</div>
+              <div style={{ display: 'flex', fontSize: 24, fontWeight: 800, color: '#adc2d8', marginTop: 6 }}>
                 {gradeLine(card.drafts.grades) || '—'}
               </div>
               <div style={{ display: 'flex', fontSize: 15, color: card.drafts.totalValueOver >= 0 ? '#3ddc97' : '#ff6b8b', marginTop: 4 }}>
@@ -201,16 +196,16 @@ export async function GET(req: Request) {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto' }}>
-            <div style={{ display: 'flex', fontSize: 14, color: '#5d64a3' }}>
+            <div style={{ display: 'flex', fontSize: 14, color: '#98b0ca' }}>
               Counted from synced league history, graded trades, and graded drafts
             </div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>
               AllFantasy.ai · a Brown Pig LLC product
             </div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }

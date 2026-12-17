@@ -1,13 +1,15 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Sparkles, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import type { RoundOneAnnouncementQueueItem } from '@/lib/draft-room/resolvePickAnnouncementAssets'
 import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { roundOneHypeLine } from '@/lib/draft-room/roundOneHypeLine'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { teamAccentColor } from '@/lib/draft-room/teamAccentColor'
+import { positionTintHex } from '@/lib/draft-room/positionTint'
 import './round-one-card.css'
+import './universal-draft.css'
 
 type RoundOneAnnouncementItem = RoundOneAnnouncementQueueItem
 
@@ -98,12 +100,12 @@ export function DraftRoundOneAnnouncementOverlay({
   /* Phase 6 (2026-11-19): the card is animated in round-one-card.css — slide in, team-colour sweep,
      headshot scale-in then a slow breathe, letter-by-letter name, pick-number stamp. Reduced motion
      shows it all at once. */
+  const tint = positionTintHex(pick.position, sportLabel) ?? '#ffce70'
   const teamColor = teamAccentColor(pick.team, sportLabel)
   const mgr = pick.displayName ?? tl('draftRoom.roundOne.draftBoard')
   const subtitle = `${sportLabel ? `${sportLabel} · ` : ''}${tInterpolate('draftRoom.roundOne.subtitle', { slot: pick.slot, overall: pick.overall })}`
   const hypeLine = roundOneHypeLine({ sport: sportLabel, position: pick.position, formatType }, tl)
   const chips = [
-    tInterpolate('draftRoom.roundOne.chipPick', { label: pick.pickLabel }),
     tInterpolate('draftRoom.roundOne.chipOverall', { overall: pick.overall }),
     pick.byeWeek != null ? tInterpolate('draftRoom.roundOne.chipBye', { week: pick.byeWeek }) : null,
     pick.amount != null ? `$${pick.amount}` : null,
@@ -128,30 +130,28 @@ export function DraftRoundOneAnnouncementOverlay({
       onClick={toast ? undefined : onDismissFront}
     >
       <div
-        className={`af-r1-card pointer-events-auto relative overflow-hidden rounded-2xl border shadow-[0_24px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.07] backdrop-blur-md ${
+        className={`af-r1-card af-pick-card pointer-events-auto relative overflow-hidden rounded-2xl border shadow-[0_24px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.07] backdrop-blur-md ${
           toast ? 'w-[min(96vw,520px)]' : 'w-[min(96vw,680px)]'
         }`}
         style={{ ['--af-r1-team' as string]: teamColor }}
+        data-pick={pick.pickLabel ?? pick.overall}
         data-team-color={teamColor}
         data-testid="draft-round-one-card"
         onClick={(event) => event.stopPropagation()}
       >
-        <div
-          className={`absolute inset-0 ${
-            rs
-              ? 'bg-[linear-gradient(135deg,rgba(8,47,73,0.94),rgba(15,23,42,0.96))]'
-              : dyn
-                ? 'bg-[linear-gradient(135deg,var(--dyn-vault,#121826),var(--dyn-ink,#0B0F17))]'
-                : 'bg-[linear-gradient(135deg,rgba(13,24,41,0.94),rgba(7,15,28,0.96))]'
-          }`}
-        />
         <div className="af-r1-sweep" aria-hidden data-testid="draft-round-one-sweep" />
         <div className="af-r1-shine" aria-hidden />
-        <div
-          className={`pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full blur-3xl ${
-            rs ? 'bg-cyan-400/25' : dyn ? 'bg-[rgba(212,162,76,0.22)]' : 'bg-violet-500/20'
-          }`}
-        />
+        <div className="af-pick-head relative">
+          <strong style={{ backgroundColor: tint }}>
+            {tInterpolate('draftRoom.roundOne.chipPick', { label: '' }).trimEnd()} <b className="af-r1-stamp" data-testid="draft-round-one-stamp">{pick.pickLabel}</b>
+          </strong>
+          <span>{tl('draftRoom.roundOne.selection')}</span>
+          <button type="button" onClick={onDismissFront} aria-label={tl('draftRoom.roundOne.skipAria')}
+            data-testid="draft-round-one-announcement-skip">{tl('draftRoom.roundOne.skip')}</button>
+          <button type="button" onClick={onDismissFront} aria-label={tl('draftRoom.roundOne.dismissAria')}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
         <div className={`relative flex gap-4 ${toast ? 'flex-row items-start p-3' : 'flex-col p-4 sm:flex-row sm:items-start'}`}>
           <div
             className={`af-r1-headshot-frame relative shrink-0 overflow-hidden rounded-xl border border-white/15 bg-black/40 shadow-inner ${
@@ -188,33 +188,9 @@ export function DraftRoundOneAnnouncementOverlay({
           </div>
 
           <div className="min-w-0 flex-1 pt-0.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className={`h-4 w-4 shrink-0 ${rs ? 'text-cyan-300' : dyn ? 'text-[var(--dyn-gold,#D4A24C)]' : 'text-violet-300'}`} />
-                <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/45">{tl('draftRoom.roundOne.selection')}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onDismissFront}
-                  className="rounded-lg border border-cyan-300/30 bg-cyan-500/12 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-cyan-100 transition hover:bg-cyan-500/22"
-                  aria-label={tl('draftRoom.roundOne.skipAria')}
-                  data-testid="draft-round-one-announcement-skip"
-                >
-                  {tl('draftRoom.roundOne.skip')}
-                </button>
-                <button
-                  type="button"
-                  onClick={onDismissFront}
-                  className="rounded-lg border border-white/10 bg-black/30 p-1.5 text-white/55 transition hover:bg-white/10 hover:text-white"
-                  aria-label={tl('draftRoom.roundOne.dismissAria')}
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
+
             <div className="mt-1 flex items-center gap-2">
-              <p className="min-w-0 truncate text-xl font-bold tracking-tight text-white" data-testid="draft-round-one-player">
+              <p className="af-pick-name min-w-0" data-testid="draft-round-one-player">
                 <span className="sr-only">{pick.playerName}</span>
                 <span aria-hidden>
                   {Array.from(pick.playerName).map((ch, i) => (
@@ -224,17 +200,10 @@ export function DraftRoundOneAnnouncementOverlay({
                   ))}
                 </span>
               </p>
-              {pick.pickLabel ? (
-                <span
-                  className="af-r1-stamp shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[13px] font-extrabold tabular-nums text-white"
-                  data-testid="draft-round-one-stamp"
-                >
-                  {pick.pickLabel}
-                </span>
-              ) : null}
+
             </div>
             <p className="af-r1-rise mt-0.5 text-[13px] font-medium text-white/55">
-              {pick.position}
+              <span className="af-pick-position" style={{backgroundColor:tint}}>{pick.position}</span>
               {pick.team ? ` · ${pick.team}` : ''}
             </p>
             <div className={`af-r1-rise mt-2 flex flex-wrap gap-1.5 ${toast ? 'max-sm:hidden' : ''}`}>

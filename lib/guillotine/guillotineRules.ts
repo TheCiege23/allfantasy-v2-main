@@ -160,9 +160,13 @@ export function tiebreakLabel(step: string, periodWeeks?: number): string {
   return TIEBREAK_OPTIONS.find((o) => o.value === step)?.label ?? step
 }
 
+/**
+ * When a chopped team's players can be PICKED UP, not when they leave the team: every chop empties the roster at once
+ * (./GuillotineRosterReleaseEngine.ts), and this decides whether the players then sit on waivers.
+ */
 export const RELEASE_OPTIONS: ReadonlyArray<{ value: GuillotineRules['rosterReleaseTiming']; label: string; help: string }> = [
-  { value: 'next_waiver_run', label: 'At the next waiver run', help: 'Everyone bids on the chopped roster at the same time.' },
-  { value: 'immediate', label: 'Right after the chop', help: 'Players hit free agency as soon as the chop is final.' },
+  { value: 'next_waiver_run', label: 'At the next waiver run', help: 'They go on waivers and everyone claims them at the same time. In a first-come league there is no waiver run, so they are free agents at once.' },
+  { value: 'immediate', label: 'Right after the chop', help: 'They are free agents as soon as the chop is final.' },
 ]
 
 export const RULE_LIMITS = {
@@ -195,11 +199,12 @@ function int(raw: unknown): number | null {
 
 /**
  * Validate a partial patch. `bounds` comes from the league: the first chop week (the end week cannot
- * precede it) and the sport's season length (it cannot run past it).
+ * precede it) and the sport's season length (it cannot run past it). `periodWeeks` is the league's saved chop
+ * period length (absent = one week): a redemption week must come after the whole first period (./redemption.ts).
  */
 export function normalizeGuillotineRulesPatch(
   raw: unknown,
-  bounds: { startWeek: number; seasonWeeks: number },
+  bounds: { startWeek: number; seasonWeeks: number; periodWeeks?: number },
 ): { ok: true; value: Partial<GuillotineRules> } | { ok: false; error: RulesPatchError } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: { field: null, message: 'Nothing to save.' } }
@@ -316,7 +321,8 @@ export function normalizeGuillotineRulesPatch(
   }
   if ('redemption' in r) {
     // The upper bound here is the season; the save checks it against the league's last chop week.
-    const red = normalizeRedemption(r.redemption, { startWeek: bounds.startWeek, endWeek: bounds.seasonWeeks })
+    // 2026-12-15: the lower bound follows the period length this save ends up with (sent in this patch, else saved).
+    const red = normalizeRedemption(r.redemption, { startWeek: bounds.startWeek, endWeek: bounds.seasonWeeks, periodWeeks: out.periodWeeks ?? bounds.periodWeeks ?? 1 })
     if (!red.ok) return { ok: false, error: { field: 'redemption', message: red.message } }
     out.redemption = red.value
   }

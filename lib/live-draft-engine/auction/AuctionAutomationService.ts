@@ -82,12 +82,13 @@ function dedupeNominationKey(playerName: string, position: string): string {
 async function loadAutoNominationCandidates(
   leagueId: string,
   sport: LeagueSport,
-  draftedNames: Set<string>
+  draftedNames: Set<string>,
+  requireId = false,
 ): Promise<AuctionNomination[]> {
   const candidates: AuctionNomination[] = []
   const seen = new Set<string>()
   const push = (candidate: AuctionNomination | null | undefined) => {
-    if (!candidate?.playerName || !candidate?.position) return
+    if (!candidate?.playerName || !candidate?.position || (requireId && !candidate.playerId?.trim())) return
     const nameKey = normalizeName(candidate.playerName)
     if (!nameKey || draftedNames.has(nameKey)) return
     const key = dedupeNominationKey(candidate.playerName, candidate.position)
@@ -102,7 +103,7 @@ async function loadAutoNominationCandidates(
     })
   }
 
-  if (sport === 'NFL') {
+  if (sport === 'NFL' && !requireId) {
     const adp = await getLiveADP('redraft', 300).catch(() => [])
     for (const entry of adp) {
       push({
@@ -248,11 +249,11 @@ export function resetAuctionMarketPoolCache(): void {
   marketPoolMemo.clear()
 }
 
-async function loadMarketPool(leagueId: string, sport: LeagueSport): Promise<AuctionNomination[]> {
-  const key = `${leagueId}|${sport}`
+async function loadMarketPool(leagueId: string, sport: LeagueSport, requireId = false): Promise<AuctionNomination[]> {
+  const key = `${leagueId}|${sport}|${requireId}`
   const hit = marketPoolMemo.get(key)
   if (hit && Date.now() - hit.at < MARKET_POOL_TTL_MS) return hit.pool
-  const pool = await loadAutoNominationCandidates(leagueId, sport, new Set())
+  const pool = await loadAutoNominationCandidates(leagueId, sport, new Set(), requireId)
   if (pool.length > 0) {
     if (marketPoolMemo.size >= MARKET_POOL_MAX_LEAGUES) marketPoolMemo.clear()
     marketPoolMemo.set(key, { at: Date.now(), pool })
@@ -535,7 +536,7 @@ export async function runAuctionAutomationTick(leagueId: string, options: Auctio
   if (state.currentNomination && isExpired(session.timerEndAt, now)) {
     const resolve = await resolveAuctionWin(leagueId, { now })
     if (resolve.success) {
-      if (resolve.sold && resolve.winnerRosterId) {
+      if (resolve.sold && resolve.winnerRosterId && !resolve.rosterUpdated) {
         await appendLatestAuctionPickToRoster(leagueId, session.id, resolve.winnerRosterId)
       }
       actions.push({
@@ -588,8 +589,9 @@ export async function runAuctionAutomationTick(leagueId: string, options: Auctio
       } : undefined
     } else {
       // The nominator's own draft queue first, in their order; then the player pool.
-      const queue = await loadNominatorQueue(session.id, currentNominator.rosterId, draftedNames)
-      const pool = await loadAutoNominationCandidates(leagueId, normalizedSport, draftedNames)
+      const queue = (await loadNominatorQueue(session.id, currentNominator.rosterId, draftedNames))
+        .filter(player => !config.salaryCapStartup || player.playerId?.trim())
+      const pool = await loadAutoNominationCandidates(leagueId, normalizedSport, draftedNames, config.salaryCapStartup)
       // Apply the same stored-player and roster checks as a nomination.
       const [available, allowed] = await Promise.all([
         loadAuctionAvailability(leagueId, session),
@@ -703,8 +705,8 @@ export async function completeAuctionDraftNow(leagueId: string, opts: { deadline
     {
       readRoom,
       slots: await loadAuctionRosterSlots(leagueId),
-      marketPool: async () => restrictCandidates(await loadMarketPool(leagueId, sport)),
-      eligible: available,
+      marketPool: async () => restrictCandidates(await loadMarketPool(leagueId, sport, config.salaryCapStartup)),
+      eligible: player => (!config.salaryCapStartup || !!player.playerId?.trim()) && available(player),
       queueFor: async (rosterId) => {
         const s = await readRoom()
         return restrictCandidates(await loadNominatorQueue(sessionId, rosterId, new Set((s?.picks ?? []).map((p) => normalizeName(p.playerName)))))
@@ -714,7 +716,7 @@ export async function completeAuctionDraftNow(leagueId: string, opts: { deadline
       bid: (rosterId, amount) => placeBid(leagueId, rosterId, amount),
       close: async () => {
         const resolved = await resolveAuctionWin(leagueId, { force: true })
-        if (resolved.success && resolved.sold && resolved.winnerRosterId) {
+        if (resolved.success && resolved.sold && resolved.winnerRosterId && !resolved.rosterUpdated) {
           await appendLatestAuctionPickToRoster(leagueId, sessionId, resolved.winnerRosterId)
         }
         return resolved

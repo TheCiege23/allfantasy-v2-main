@@ -17,7 +17,7 @@ export default async function RookieLotteryPage({ params, searchParams }: {
   const requestedSeason = season && /^\d{4}$/.test(season) ? Number(season) : undefined
 
   return (
-    <main className="mx-auto min-w-0 max-w-3xl px-4 py-6 sm:py-10">
+    <main className="mx-auto min-w-0 max-w-6xl px-2 py-4 sm:px-4 sm:py-10">
       <RookieLotteryBoard leagueId={leagueId} requestedSeason={requestedSeason} />
     </main>
   )

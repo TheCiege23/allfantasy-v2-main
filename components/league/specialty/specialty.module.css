@@ -87,8 +87,30 @@
 .hero { position: relative; overflow: hidden; border-radius: 16px; border: 1px solid rgba(255, 255, 255, .08); min-height: 250px; }
 .hero>.bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .hero>.veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(7, 8, 13, .95) 0%, rgba(7, 8, 13, .82) 50%, rgba(7, 8, 13, .3) 100%); }
-/* Salary Cap's banner draws a gauge arc and needle that ran through the blurb (2026-11-23): veil the text side fully. */
-.sp[data-specialty='salary'] .hero>.veil { background: linear-gradient(90deg, rgba(7, 8, 13, .96) 0%, rgba(7, 8, 13, .92) 62%, rgba(7, 8, 13, .45) 100%); }
+/* Salary Cap shares the landing field, display faces and ink across the home and bid checker. */
+.sp[data-specialty='salary'] {
+  font-family: var(--af-body-face);
+}
+.sp[data-specialty='salary'] .hero>.veil {
+  background: var(--af-field-art) center / cover, linear-gradient(100deg, var(--af-night) 5%, #081d31eb 68%, #073343cb);
+}
+.sp[data-specialty='salary'] :is(.emblem, img[src*="icon-"]) { filter: grayscale(1) sepia(1) hue-rotate(137deg) saturate(3); }
+.sp[data-specialty='salary'] :is(.titleDisp,.h1) {
+  font-family: var(--af-display-face);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: .015em;
+  line-height: 1.12;
+}
+.sp[data-specialty='salary'] .titleDisp em {
+  display: inline-block;
+  color: var(--af-ice);
+  font: 400 .95em/1.2 var(--af-script-face);
+  text-transform: none;
+  transform: rotate(-3deg);
+}
+.sp[data-specialty='salary'] .btnP { color: var(--accInk); font-weight: 800; }
+
 .hero>.heroIn { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 26px; padding: 26px 30px; min-height: 250px; }
 .emblem { width: 150px; flex: none; filter: drop-shadow(0 14px 22px rgba(0, 0, 0, .6)); }
 .heroText { flex: 1 1 420px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }

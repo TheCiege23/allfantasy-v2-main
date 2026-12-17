@@ -1,4 +1,5 @@
 import type { LineupPlayer, LineupSlot, MyTeamData } from '@/lib/core-app/myTeam'
+import { hasStarted } from '@/lib/core-app/lineupDecision'
 import { optimizeLineup } from '@/lib/decision-os/lineup/bestLineup'
 import { confirmedNflTeamless, currentNflRosterTeam, eligibleNflRosterPlayer, loadNflNotificationRoster, type NflRosterDirectory } from '@/lib/sports-data/notificationPlayerRoster'
 import { sameNflTeam } from '@/lib/sports/teamRef'
@@ -34,7 +35,7 @@ const toPlayer = (p: LineupPlayer): OptimizerPlayer => ({
 type NflRosterVerification = { directory: NflRosterDirectory; kickoffs?: ReadonlyMap<string, Date> }
 
 export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date, roster?: NflRosterVerification): LineupOptimization {
-  if (data.bestBall || data.league.bestBall) {
+  if (data.bestBall || data.league.bestBall || data.league.lineupMode === 'automatic') {
     return { status: 'unresolved', reason: 'unknown_slots', detail: 'A best-ball lineup is set automatically each week.' }
   }
   if (!data.starters.available) return { status: 'unresolved', reason: 'no_viewer_roster', detail: data.starters.reason }
@@ -92,16 +93,17 @@ export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date, roster
     starters: slots, bench: benchPlayers, sport: data.league.sport ?? null, bestBall: false, now,
     ...(roster ? { canStart: (player) => canStart.has(player.sleeperId) } : {}),
   })
-  const byName = new Map<string, LineupPlayer | null>()
-  for (const player of [...starters, ...benchPlayers]) {
-    byName.set(player.name, byName.has(player.name) ? null : player)
-  }
-  const swaps = opt?.state === 'improve' && opt.verdict === 'swap' && opt.changes.every((c) => byName.get(c.inName))
-    ? opt.changes : []
-  const startInstead = swaps.map((c) => alertPlayer(byName.get(c.inName)!))
-  const benchInstead = swaps.flatMap((c) => {
+  const byId = new Map([...starters, ...benchPlayers].map(p => [p.sleeperId, p]))
+  const swaps = opt?.state === 'improve' && opt.verdict === 'swap' ? opt.changes : []
+  const entering = new Set(swaps.map(c => c.inId))
+  const leaving = new Set(swaps.map(c => c.outId))
+  const startInstead = swaps.flatMap(c => {
+    const player = c.inId && byId.get(c.inId)
+    return player && !leaving.has(c.inId) ? [alertPlayer(player)] : []
+  })
+  const benchInstead = swaps.flatMap(c => {
     const player = slots[c.slotIndex]?.player
-    return player ? [alertPlayer(player)] : []
+    return player && !entering.has(player.sleeperId) ? [alertPlayer(player)] : []
   })
   const currentPoints = opt ? opt.currentTotal : null
   const gain = !opt ? null : opt.state === 'improve' && swaps.length > 0 ? opt.gain : 0
@@ -109,7 +111,7 @@ export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date, roster
   const moved = new Set(benchInstead.map((p) => p.playerId))
   // Kicked off by `now`: `optimizeLineup` holds such a starter in its seat and leaves such a bench player out.
   const lockedPlayers = [...starters, ...benchPlayers]
-    .filter((p) => p.kickoff instanceof Date && p.kickoff.getTime() <= now.getTime())
+    .filter((p) => hasStarted(p, now.getTime()))
     .map(alertPlayer)
 
   return {
@@ -120,7 +122,7 @@ export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date, roster
       points: bestPoints,
       slots: slots.flatMap((s, i) => {
         const change = swaps.find((c) => c.slotIndex === i)
-        const who = change ? byName.get(change.inName) : s.player
+        const who = change?.inId ? byId.get(change.inId) : s.player
         return who ? [{ slot: s.slotLabel, player: alertPlayer(who) }] : []
       }),
     },

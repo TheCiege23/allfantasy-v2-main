@@ -18,6 +18,11 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getGuillotineConfig, DEFAULT_END_WEEK_BY_SPORT } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
+import { readAdvanced, type GuillotineAdvanced } from '@/lib/guillotine/chopSchedule'
+import { readPeriodWeeks } from '@/lib/guillotine/eliminationPeriods'
+import { calendarReturning, type CalendarFitInput } from '@/lib/guillotine/calendarFit'
+import { readRedemption } from '@/lib/guillotine/redemption'
+import { readGuillotineMode } from '@/lib/guillotine/wipeout'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { countSeatsHeldByPeople } from '@/lib/league/leagueSeats'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
@@ -89,6 +94,16 @@ export type GuillotineSeatState = {
   teamsPerChop: number
   /** Teams left when chops stop, and the final weeks after (endgameRules.ts). */
   endgame?: { threshold: number; cumulativePeriods: number }
+  /**
+   * What the seat count has to fit, beside the weeks left (2026-12-15): the league's own chop schedule, its
+   * period length, and Wipeout, where nobody leaves. Read from `League.settings`; absent on a state built
+   * without them, which sizes as one chop a week, as before.
+   */
+  advanced?: GuillotineAdvanced
+  periodWeeks?: number
+  /** Redemption's returning teams (./redemption.ts). */
+  returning?: CalendarFitInput['returning']
+  wipeout?: boolean
 }
 
 /** Native guillotine leagues only; null for everything else (callers then behave as before). */
@@ -126,6 +141,10 @@ export async function loadGuillotineSeatState(leagueId: string): Promise<Guillot
     eliminationEndWeek: config.eliminationEndWeek ?? DEFAULT_END_WEEK_BY_SPORT[sport as keyof typeof DEFAULT_END_WEEK_BY_SPORT] ?? 18,
     teamsPerChop: config.teamsPerChop,
     endgame: resolveGuillotineEndgame(league),
+    advanced: readAdvanced(league.settings),
+    periodWeeks: readPeriodWeeks(league.settings),
+    returning: calendarReturning(readRedemption(league.settings)),
+    wipeout: readGuillotineMode(league.settings) === 'wipeout',
   }
 }
 
@@ -145,8 +164,15 @@ export async function guillotineSeatsAt(
     teamsPerChop: state.teamsPerChop,
     draftWeek: week ?? 0,
     endgame: state.endgame,
+    advanced: state.advanced,
+    periodWeeks: state.periodWeeks,
+    returning: state.returning,
+    wipeout: state.wipeout,
+    teamCeiling: configuredSize,
   })
   const decision = decideGuillotineSeats({ configuredSize, claimed: state.claimed, maxTeams: window.maxTeams })
+  // Wipeout has no "more teams than chops left": nobody is chopped out of the league, so the warning is never true.
+  if (state.wipeout) decision.claimedExceedsSupported = false
   return { window, decision, weekKnown: week != null }
 }
 
@@ -408,4 +434,43 @@ export async function prepareGuillotineSeatsForStart(
     }).catch(() => false)
   }
   return result
+}
+
+/**
+ * The same seat preparation for a draft the commissioner starts by hand (2026-12-15).
+ *
+ * 🛑 ONLY THE SCHEDULED START SIZED THE LEAGUE. A draft started from the Start button, the draft room or any other
+ * caller of `startDraftSession` skipped all of it: a league drafting in week 10 kept every open seat, more than the
+ * weeks left can chop, and the season ended with several teams standing and no warning to anyone.
+ *
+ * What it does is what the scheduled start does, with two differences that follow from a person having pressed
+ * the button. It NEVER blocks or delays the draft: there is no roll and no floor, and a refusal to remove seats is
+ * logged and left. And it removes only the unclaimed seats the remaining season cannot play down; an open seat the
+ * schedule still has room for stays, because the commissioner chose to start with it open. A claimed team is never
+ * removed (`removeUnclaimedGuillotineSeats` refuses), and when more teams are claimed than can be chopped the
+ * commissioner gets the same warning the scheduled start sends, once.
+ *
+ * Null for every league that is not a native Guilly league. `removed` is how many seats went, so the caller knows
+ * to read the draft session again. The caller catches anything thrown here and starts the draft regardless.
+ */
+export async function prepareGuillotineSeatsForManualStart(
+  leagueId: string,
+  now: Date = new Date(),
+): Promise<{ removed: number; seats: number } | null> {
+  const state = await loadGuillotineSeatState(leagueId)
+  if (!state) return null
+  const { decision } = await guillotineSeatsAt(state, now)
+  const result = await prepareGuillotineSeatsForStart(state, {
+    action: 'start',
+    seats: decision.seats,
+    claimed: state.claimed,
+    shrinkTo: decision.seats < state.configuredSize ? decision.seats : null,
+    claimedExceedsSupported: decision.claimedExceedsSupported,
+    supportedSeats: decision.supportedSeats,
+  })
+  if (result && !result.ok) {
+    console.warn('[guillotine-late-start] seats not reduced on manual start', JSON.stringify({ leagueId, reason: result.reason }))
+    return { removed: 0, seats: state.configuredSize }
+  }
+  return { removed: result?.ok ? result.removed.length : 0, seats: result?.ok ? result.leagueSize : state.configuredSize }
 }

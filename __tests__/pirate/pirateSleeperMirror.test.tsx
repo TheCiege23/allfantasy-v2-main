@@ -51,7 +51,7 @@ it('keeps an unclaimed viewer neutral and does not invent a matchup when a team 
 
 it('opens the correct weekly lineup, supports an unpaired roster, and navigates without submitting moves', () => {
   const onWeek = vi.fn()
-  render(<PirateSeason leagueId="import" data={buildPirateMirror(fixture())} onWeek={onWeek} />)
+  render(<PirateSeason data={buildPirateMirror(fixture())} onWeek={onWeek} />)
   const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
   click('View starters for Tide')
   expect(screen.getByText('Test player')).toBeTruthy()

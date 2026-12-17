@@ -15,9 +15,14 @@ const db = vi.hoisted(() => ({
   guillotinePeriodScore: { findMany: vi.fn() },
   guillotineSeason: { updateMany: vi.fn(), findUnique: vi.fn() },
   roster: { findMany: vi.fn() },
-  league: { findUnique: vi.fn() },
+  league: { findUnique: vi.fn(), update: vi.fn() },
   guillotineLeagueConfig: { updateMany: vi.fn() },
+  // The draft floor saves the first chop week and what it replaced in one transaction, under the league row lock
+  // (lib/guillotine/firstChopWeekFloor.ts). The transaction client is this same double.
+  $queryRaw: vi.fn(async () => []),
+  $transaction: vi.fn(),
 }))
+db.$transaction.mockImplementation(async (fn: (tx: typeof db) => Promise<unknown>) => fn(db))
 const m = vi.hoisted(() => ({
   isGuillotineLeague: vi.fn(),
   getGuillotineConfig: vi.fn(),
@@ -36,6 +41,7 @@ const m = vi.hoisted(() => ({
   recordBaseline: vi.fn(),
   retryFaab: vi.fn(async () => 0),
   trackStuck: vi.fn(async () => 'tracking'),
+  trackThrown: vi.fn(async () => 'tracking'),
   rotoCats: vi.fn((): string[] | null => null),
   rotoTotals: vi.fn(),
   wipeout: vi.fn(),
@@ -46,7 +52,7 @@ vi.mock('@/lib/guillotine/rotoChop', async (orig) => ({
   rotoChopCategories: () => m.rotoCats(),
   rotoPeriodTotals: (...a: unknown[]) => m.rotoTotals(...a),
 }))
-vi.mock('@/lib/guillotine/stuckChopEscalation', () => ({ trackStuckChop: m.trackStuck }))
+vi.mock('@/lib/guillotine/stuckChopEscalation', () => ({ trackStuckChop: m.trackStuck, trackThrownChop: m.trackThrown }))
 vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ retryPendingFaabPayouts: m.retryFaab }))
 vi.mock('@/lib/guillotine/finishGuillotineSeason', async (orig) => ({
   ...(await orig<typeof import('@/lib/guillotine/finishGuillotineSeason')>()),
@@ -481,6 +487,42 @@ describe('runNativeGuillotineWeek', () => {
     expect(m.runElimination).not.toHaveBeenCalled()
   })
 
+  /*
+   * 🛑 THE ENGINE REFUSED A CHOP THE DRIVER HAD CALLED DUE. Before a bye day the driver waits 12 hours, not the
+   * league's 24; the engine worked the cutoff out again from the league's 24 and answered "before stat correction
+   * cutoff" for 12 more hours (NBA guilly, weeks 7 and 8, December 2026). The driver's wait travels with the call.
+   */
+  describe('one stat-correction wait, shared with the engine', () => {
+    const THIRTEEN_HOURS_AFTER = new Date(new Date(LAST_KICKOFF).getTime() + 13 * 3600 * 1000)
+    const byeDayLeague = () => {
+      db.redraftSeason.findFirst.mockResolvedValue({ id: 's1', leagueId: 'L1', sport: 'NBA', season: 2026, status: 'active', currentWeek: 1, totalWeeks: 17 })
+      db.league.findUnique.mockResolvedValue({ userId: 'owner-1', settings: { guillotine_bye_day: { enabled: true, fromWeek: 1 } } })
+    }
+
+    it('before a bye day the engine is handed the shortened 12-hour wait, and the chop runs that morning', async () => {
+      arrange()
+      byeDayLeague()
+      const r = await runNativeGuillotineWeek({ seasonId: 's1', currentFantasyWeek: 4 }, { now: () => THIRTEEN_HOURS_AFTER })
+      expect(r).toMatchObject({ outcome: 'chopped', week: 3 })
+      expect(m.runElimination.mock.calls[0]![0].correctionOverride).toEqual({ correctionWindow: 'after_stat_corrections', statCorrectionHours: 12 })
+    })
+
+    it('[control] with no bye day the league’s own 24 hours still apply: 13 hours in, it waits', async () => {
+      arrange()
+      const r = await runNativeGuillotineWeek({ seasonId: 's1', currentFantasyWeek: 4 }, { now: () => THIRTEEN_HOURS_AFTER })
+      expect(r).toMatchObject({ outcome: 'waiting', reason: 'stat_correction_window' })
+      expect(m.runElimination).not.toHaveBeenCalled()
+      expect((await run()).outcome).toBe('chopped')
+      expect(m.runElimination.mock.calls[0]![0].correctionOverride).toEqual({ correctionWindow: 'after_stat_corrections', statCorrectionHours: 24 })
+    })
+
+    it('an engine still inside the wait is reported as the wait, never as a refused chop', async () => {
+      arrange()
+      m.runElimination.mockResolvedValue({ leagueId: 'L1', weekOrPeriod: 3, choppedRosterIds: [], tiebreakStepUsed: null, reason: 'before stat correction cutoff' })
+      expect(await run()).toMatchObject({ outcome: 'waiting', week: 3, reason: 'stat_correction_window' })
+    })
+  })
+
   it('never chops the same week twice', async () => {
     arrange()
     db.guillotineRosterState.findFirst.mockImplementation(async ({ where }: { where: { choppedInPeriod: unknown } }) =>
@@ -505,6 +547,16 @@ describe('runNativeGuillotineWeek', () => {
     m.trackStuck.mockClear()
     arrange()
     expect((await run()).outcome).toBe('chopped')
+    expect(m.trackStuck).not.toHaveBeenCalled()
+    expect(m.trackThrown).not.toHaveBeenCalled()
+  })
+
+  it('🛑 a run that throws reaches the stuck-chop watch, and still throws its own error', async () => {
+    arrange()
+    m.finalizeRedraftWeek.mockRejectedValue(new Error('finalizer exploded'))
+    m.trackThrown.mockRejectedValueOnce(new Error('the watch failed too'))
+    await expect(run()).rejects.toThrow('finalizer exploded')
+    expect(m.trackThrown).toHaveBeenCalledWith('s1', { now: NOW })
     expect(m.trackStuck).not.toHaveBeenCalled()
   })
 
@@ -607,7 +659,7 @@ describe('runNativeGuillotineWeek', () => {
       // Week 11 is the current week: nothing can be chopped yet — before, week 1 was chopped here.
       expect(await run(11, { firstChopWeekAfterDraft: afterDraft })).toMatchObject({ outcome: 'waiting', week: 11, reason: 'week_in_progress' })
       expect(m.finalizeRedraftWeek).not.toHaveBeenCalled()
-      expect(afterDraft).toHaveBeenCalledWith({ leagueId: 'L1', sport: 'NFL', season: 2026 })
+      expect(afterDraft).toHaveBeenCalledWith({ leagueId: 'L1', sport: 'NFL', season: 2026, redraftSeasonId: 's1' })
       expect(db.guillotineLeagueConfig.updateMany).toHaveBeenCalledWith({
         where: { leagueId: 'L1', eliminationStartWeek: { lt: 11 } },
         data: { eliminationStartWeek: 11 },
@@ -628,11 +680,127 @@ describe('runNativeGuillotineWeek', () => {
       expect(db.guillotineLeagueConfig.updateMany).not.toHaveBeenCalled()
     })
 
+    it('🛑 waits when the draft week cannot be read: a chop in week 1 of a league that drafted in week 10 cannot be taken back', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      const failed = vi.fn(async () => { throw new Error('connection lost') })
+      expect(await run(4, { firstChopWeekAfterDraft: failed })).toMatchObject({ outcome: 'waiting', week: 1, reason: 'draft_week_unknown' })
+      expect(m.finalizeRedraftWeek).not.toHaveBeenCalled()
+      expect(db.guillotineLeagueConfig.updateMany).not.toHaveBeenCalled()
+    })
+
     it('is only asked before the first chop', async () => {
       arrange({ lastChopWeek: 2 })
       const afterDraft = vi.fn(async () => 11)
       await run(4, { firstChopWeekAfterDraft: afterDraft })
       expect(afterDraft).not.toHaveBeenCalled()
+    })
+  })
+
+  /*
+   * 2026-12-15: the saved first chop week belongs to the league, and the draft floor only ever raised it, so a league
+   * set to chop from week 1 that drafted late started its NEXT season from the late week too. The raise now remembers
+   * the week it replaced (lib/guillotine/firstChopWeekFloor.ts), and a later season puts it back.
+   */
+  describe('the draft floor belongs to one season (2026-12-15)', () => {
+    const FRESH_ROSTERS = LEAGUE_ROSTERS.filter((r) => r.id !== 'R-gone')
+    const config = (eliminationStartWeek: number) => ({
+      eliminationStartWeek, eliminationEndWeek: 17, teamsPerChop: 1, correctionWindow: 'after_stat_corrections',
+      statCorrectionHours: 24, customCutoffDayOfWeek: null, customCutoffTimeUtc: null,
+    })
+    // Last season (2025, season row s0): set to chop from week 1, drafted in week 6, saved as week 7.
+    const LAST_SEASON = { week: 1, raisedTo: 7, redraftSeasonId: 's0', season: 2025 }
+    const stored = (note: unknown) => db.league.findUnique.mockResolvedValue({ userId: 'owner-1', settings: { guillotineFirstChopFloor: note, keep: 'me' } })
+
+    it('the raise remembers the week it replaced, in the same transaction', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      db.league.findUnique.mockResolvedValue({ userId: 'owner-1', settings: { keep: 'me' } })
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 1 })
+      await run(11, { firstChopWeekAfterDraft: vi.fn(async () => 11) })
+      expect(db.$transaction).toHaveBeenCalledTimes(1)
+      expect(db.league.update).toHaveBeenCalledWith({
+        where: { id: 'L1' },
+        data: { settings: { keep: 'me', guillotineFirstChopFloor: { week: 1, raisedTo: 11, redraftSeasonId: 's1', season: 2026 } } },
+      })
+    })
+
+    it('a league with no config row saves no floor, so it remembers none', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 0 })
+      await run(11, { firstChopWeekAfterDraft: vi.fn(async () => 11) })
+      expect(db.league.update).not.toHaveBeenCalled()
+    })
+
+    it('🛑 the next season starts from the configured first chop week, not from last season’s draft', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored(LAST_SEASON)
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 1 })
+      // This season the league drafted on time. Before: week 7 was still the first chop, so nothing was chopped here.
+      expect(await run(4, { firstChopWeekAfterDraft: vi.fn(async () => 1) })).toMatchObject({ outcome: 'chopped', week: 1 })
+      expect(db.guillotineLeagueConfig.updateMany).toHaveBeenCalledTimes(1)
+      expect(db.guillotineLeagueConfig.updateMany).toHaveBeenCalledWith({ where: { leagueId: 'L1', eliminationStartWeek: 7 }, data: { eliminationStartWeek: 1 } })
+      // The note is used once: it goes with the restore, and nothing else in the settings is touched.
+      expect(db.league.update).toHaveBeenCalledWith({ where: { id: 'L1' }, data: { settings: { keep: 'me' } } })
+    })
+
+    it('and this season’s own late draft is then applied on top of the configured week', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored(LAST_SEASON)
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 })
+      expect(await run(6, { firstChopWeekAfterDraft: vi.fn(async () => 5) })).toMatchObject({ outcome: 'chopped', week: 5 })
+      expect(db.guillotineLeagueConfig.updateMany).toHaveBeenNthCalledWith(1, { where: { leagueId: 'L1', eliminationStartWeek: 7 }, data: { eliminationStartWeek: 1 } })
+      expect(db.guillotineLeagueConfig.updateMany).toHaveBeenNthCalledWith(2, { where: { leagueId: 'L1', eliminationStartWeek: { lt: 5 } }, data: { eliminationStartWeek: 5 } })
+      // What is remembered now is the configured week 1 and THIS season's floor.
+      expect(db.league.update).toHaveBeenLastCalledWith({
+        where: { id: 'L1' },
+        data: { settings: { keep: 'me', guillotineFirstChopFloor: { week: 1, raisedTo: 5, redraftSeasonId: 's1', season: 2026 } } },
+      })
+    })
+
+    it('a first chop week the commissioner saved since is left alone, and the old note is dropped', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(3))
+      stored(LAST_SEASON)
+      // The row no longer holds the floor's week 7, so the restore matches nothing.
+      db.guillotineLeagueConfig.updateMany.mockResolvedValueOnce({ count: 0 })
+      expect(await run(4, { firstChopWeekAfterDraft: vi.fn(async () => 1) })).toMatchObject({ outcome: 'chopped', week: 3 })
+      expect(db.league.update).toHaveBeenCalledWith({ where: { id: 'L1' }, data: { settings: { keep: 'me' } } })
+    })
+
+    it('the season the floor was raised for keeps it: nothing is put back (this season is unchanged)', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored({ ...LAST_SEASON, redraftSeasonId: 's1', season: 2026 })
+      expect(await run(4, { firstChopWeekAfterDraft: vi.fn(async () => 7) })).toMatchObject({ outcome: 'waiting', week: 7 })
+      expect(db.$transaction).not.toHaveBeenCalled()
+      expect(db.guillotineLeagueConfig.updateMany).not.toHaveBeenCalled()
+      expect(db.league.update).not.toHaveBeenCalled()
+      // Once week 7 is over it is the first chop, as it was.
+      vi.clearAllMocks()
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored({ ...LAST_SEASON, redraftSeasonId: 's1', season: 2026 })
+      expect(await run(8, { firstChopWeekAfterDraft: vi.fn(async () => 7) })).toMatchObject({ outcome: 'chopped', week: 7 })
+      expect(db.$transaction).not.toHaveBeenCalled()
+    })
+
+    it('a season row re-made within the same year is not a new season: the floor holds', async () => {
+      arrange({ lastChopWeek: null, rosters: FRESH_ROSTERS })
+      m.getGuillotineConfig.mockResolvedValue(config(7))
+      stored({ ...LAST_SEASON, redraftSeasonId: 's1-old', season: 2026 })
+      expect(await run(4, { firstChopWeekAfterDraft: vi.fn(async () => 7) })).toMatchObject({ outcome: 'waiting', week: 7 })
+      expect(db.$transaction).not.toHaveBeenCalled()
+    })
+
+    it('after the first chop nothing is put back or raised: the floor holds for the rest of the season', async () => {
+      arrange({ lastChopWeek: 2 })
+      stored(LAST_SEASON)
+      const afterDraft = vi.fn(async () => 11)
+      expect(await run(4, { firstChopWeekAfterDraft: afterDraft })).toMatchObject({ outcome: 'chopped', week: 3 })
+      expect(afterDraft).not.toHaveBeenCalled()
+      expect(db.$transaction).not.toHaveBeenCalled()
+      expect(db.guillotineLeagueConfig.updateMany).not.toHaveBeenCalled()
     })
   })
 
@@ -650,6 +818,17 @@ describe('runNativeGuillotineWeek', () => {
         outcome: 'waiting', week: 4, reason: 'week_in_progress',
       })
       expect(m.finalizeRedraftWeek).not.toHaveBeenCalled()
+    })
+
+    it('🛑 only the last week of the season says so while it waits: no later week will ever end it', async () => {
+      arrange({ lastChopWeek: 16 })
+      expect(await run(17)).toEqual(expect.objectContaining({ outcome: 'waiting', week: 17, reason: 'week_in_progress', seasonLastWeek: true }))
+      expect(m.trackStuck).toHaveBeenCalledWith(expect.objectContaining({ seasonLastWeek: true }), expect.anything())
+      arrange({ lastChopWeek: 3 })
+      expect(await run(4)).not.toHaveProperty('seasonLastWeek')
+      // The calendar has not reached it: week 16 is still being played, so 17 is simply not due.
+      arrange({ lastChopWeek: 16 })
+      expect(await run(16)).not.toHaveProperty('seasonLastWeek')
     })
 
     it('past the last chop week with teams still standing, the season is finished ranked by survival, not left hanging', async () => {

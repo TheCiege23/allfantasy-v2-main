@@ -166,19 +166,31 @@ export async function runAutomationJob(
     const metaPatch = mergeJobMetadata(job.metadata as Prisma.JsonValue | null, result.metadata)
 
     if (result.status === "skipped") {
+      // The run row and the audit line below are records of the skip, not part of it: failing to write
+      // one must not turn a healthy skip into a failed job (2026-12-15). The job row says what happened.
       await writeAutomationRunFailed({
         runId,
         durationMs,
         status: "skipped",
         errorMessage: result.message ?? "skipped",
         metadata: result.metadata as Prisma.InputJsonValue | undefined,
+      }).catch((runRowError: unknown) => {
+        console.warn("[automation] skipped run row not closed", { jobId: job.id, runId, error: toErrorMessage(runRowError) })
       })
+      /*
+       * 🛑 A SKIP GIVES ITS ATTEMPT BACK (2026-12-15). `attemptCount` exists to bound FAILURES, but every
+       * run added one and a skip never returned it. A skipped job re-runs under the same key on the next
+       * fire, so a waiver job held for a day (a Guilly chop not landed yet, every claim inside a hold) was
+       * run and skipped every 5 minutes and its count reached the hundreds. One thrown error after that
+       * marked it failed past `maxAttempts`, and every later fire was refused with nothing to recover it.
+       */
       await db.automationJob.update({
         where: { id: job.id },
         data: {
           status: "skipped",
           finishedAt: new Date(),
           lastError: null,
+          attemptCount: { decrement: 1 },
           ...(metaPatch ? { metadata: metaPatch } : {}),
         },
       })
@@ -189,6 +201,8 @@ export async function runAutomationJob(
         action: "automation.job.skipped",
         message: result.message ?? "skipped",
         metadata: result.metadata as Prisma.InputJsonValue | undefined,
+      }).catch((auditError: unknown) => {
+        console.warn("[automation] skip audit log not written", { jobId: job.id, error: toErrorMessage(auditError) })
       })
       return { ...result, jobId: job.id, runId }
     }

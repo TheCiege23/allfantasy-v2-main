@@ -176,6 +176,8 @@ export type HubSlots = {
    */
   leagueRecords?: ReactNode
   rivalries?: ReactNode
+  /** Record Book: the league's docs and lore (hub/LeagueDocs). Every member reads; a commissioner also writes. */
+  leagueDocs?: ReactNode
   rivalryWeek?: ReactNode
   storyline?: ReactNode
   copyLeague?: ReactNode
@@ -188,6 +190,8 @@ export type HubCallbacks = {
   onToggleSetting: (field: string, next: boolean) => void
   /** Switch the league page to one of its tabs (`trades`, `waivers`…). Optional: without it those rows are links. */
   onOpenTab?: (tab: string) => void
+  /** Open a card on another tab of this hub (the view supplies it). */
+  onOpenHubCard?: (tab: HubTabId, card: string) => void
   /**
    * One setting chosen from its picker (a row's `edit`): saves that one field. Resolves to the
    * server's refusal, or null once saved. Optional: without it the rows stay read-only values.
@@ -438,6 +442,64 @@ export function LeagueSettingsHubView({
       },
     }
   }, [cb, inlineEditor, closeInline, mayLeaveEditor, editorScope.ref])
+  // A link to a card on another tab (the hub's "League docs and lore" row): switch, open the card, show it.
+  const openHubCard = useMemo(() => (nextTab: HubTabId, card: string) => {
+    if (nextTab !== tab && !mayLeaveEditor()) return
+    setTab(nextTab)
+    onTabChange?.(nextTab)
+    // The other tab's cards are drawn after the switch, and on a slow phone that is not the next frame:
+    // look for the card for up to five seconds, by the clock and not by a count of frames.
+    const started = Date.now()
+    const show = () => {
+      const el = document.getElementById(`af-lsh-${card}`)
+      if (!el) {
+        if (Date.now() - started < 5000) requestAnimationFrame(show)
+        return
+      }
+      const fold = el.querySelector<HTMLDetailsElement>(':scope > details.af-lsh-fold')
+      if (fold) fold.open = true
+      // Focus goes with the jump, so a keyboard or screen-reader user lands on the card too.
+      const heading = fold?.querySelector<HTMLElement>(':scope > summary') ?? el.querySelector<HTMLElement>('h2')
+      if (heading && !fold) heading.tabIndex = -1
+      heading?.focus?.({ preventScroll: true })
+      /*
+       * The cards above this one (League Records, Rivalries) load after the tab opens and push it
+       * down, so one jump lands short. Jump, then jump again while the page settles, and stop the
+       * moment the person scrolls or taps: the page is theirs from then on.
+       */
+      let theirs = false
+      const stop = () => { theirs = true }
+      const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const
+      for (const e of events) window.addEventListener(e, stop, { once: true, passive: true })
+      // Later jumps only correct a card that has drifted; the first always goes.
+      const jump = (always: boolean) => {
+        if (theirs || !el.isConnected) return
+        const top = el.getBoundingClientRect().top
+        if (always || top < 0 || top > 96) el.scrollIntoView?.({ block: 'start' })
+      }
+      jump(true)
+      // Each time the page above changes height, correct the jump; a few timed checks cover a browser
+      // without ResizeObserver. Four seconds is long enough for the cards to load and short enough
+      // that the page never fights someone who has started reading.
+      const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => jump(false))
+      watcher?.observe(document.body)
+      for (const ms of [250, 700, 1500, 3000]) window.setTimeout(() => jump(false), ms)
+      window.setTimeout(() => {
+        watcher?.disconnect()
+        for (const e of events) window.removeEventListener(e, stop)
+      }, 4000)
+    }
+    requestAnimationFrame(show)
+  }, [tab, mayLeaveEditor, onTabChange])
+  const hubCb = useMemo<HubCallbacks>(() => ({ ...viewCb, onOpenHubCard: openHubCard }), [viewCb, openHubCard])
+  // A link from outside (the Commissioner hub's "Docs and lore" area) names the card in the address.
+  const landed = useRef(false)
+  useEffect(() => {
+    if (landed.current || !slots?.leagueDocs) return
+    if (typeof window === 'undefined' || window.location.hash !== '#af-lsh-league-docs') return
+    landed.current = true
+    openHubCard('record', 'league-docs')
+  }, [openHubCard, slots?.leagueDocs])
   const inlineState = useMemo<InlineState | null>(
     () => (inlineEditor ? { editor: inlineEditor, open: inlineOpen, close: closeInline, onScopeReady: editorScope.onReady } : null),
     [inlineEditor, inlineOpen, closeInline, editorScope.onReady],
@@ -542,16 +604,16 @@ export function LeagueSettingsHubView({
               </div>
             </div>
           ) : null}
-          {tab === 'my' ? <MyTab data={data} cb={viewCb} slots={slots} /> : null}
+          {tab === 'my' ? <MyTab data={data} cb={hubCb} slots={slots} /> : null}
           {/*
             "Waiting to join" on League Setup too (2026-12-02): every join-request link sent before #4497, in the app and
             by email, is `/league/:id/settings`, which opens this tab. The card draws nothing when nobody is waiting.
           */}
           {tab === 'setup' ? slots?.joinRequests ?? null : null}
-          {tab === 'setup' ? <SetupTab data={data} cb={viewCb} busyField={busyField} /> : null}
-          {tab === 'members' ? <MembersTab data={data} cb={viewCb} slots={slots} /> : null}
-          {tab === 'hub' ? <CommissionerHubTab data={data} cb={viewCb} slots={slots} /> : null}
-          {tab === 'record' ? <RecordTab data={data} cb={viewCb} slots={slots} /> : null}
+          {tab === 'setup' ? <SetupTab data={data} cb={hubCb} busyField={busyField} /> : null}
+          {tab === 'members' ? <MembersTab data={data} cb={hubCb} slots={slots} /> : null}
+          {tab === 'hub' ? <CommissionerHubTab data={data} cb={hubCb} slots={slots} /> : null}
+          {tab === 'record' ? <RecordTab data={data} cb={hubCb} slots={slots} /> : null}
           {/*
             The full editor, last and as one row (2026-11-28): beside the tabs it took a row of its own
             above every setting on a phone, and a manager's first tap was often the escape hatch.
@@ -921,7 +983,16 @@ function GroupGrid({ groups, canEdit, busyField, onToggle, onSet }: { groups: Hu
  * commissioner comes first; then one card per job. Panel ids are League Settings sub-pages (lib/league-settings-home);
  * `commissioner-tools:<view>` opens that sub-page on one of CommissionerControlPanel's views.
  */
-type HubLink = { label: string; description: string; panel?: string; href?: string; tab?: string; testid: string }
+type HubLink = {
+  label: string
+  description: string
+  panel?: string
+  href?: string
+  tab?: string
+  /** A card on another tab of this hub: switch to that tab, open the card and bring it into view. */
+  hubCard?: { tab: HubTabId; card: string }
+  testid: string
+}
 
 const SEASON_LINKS: HubLink[] = [
   { label: 'Edit lineups and records', description: 'Set any team’s lineup, then rescore the week.', panel: 'commissioner-tools:edit-lineups', testid: 'hub-edit-lineups' },
@@ -1124,6 +1195,10 @@ function HubLinks({ links, cb }: { links: HubLink[]; cb: HubCallbacks }) {
             <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
           </>
         )
+        if (l.hubCard && cb.onOpenHubCard) {
+          const target = l.hubCard
+          return <button key={l.testid} type="button" className="af-lsh-row af-lsh-nav" onClick={() => cb.onOpenHubCard?.(target.tab, target.card)} data-testid={l.testid}>{body}</button>
+        }
         if (l.tab && cb.onOpenTab) {
           const tab = l.tab
           return <button key={l.testid} type="button" className="af-lsh-row af-lsh-nav" onClick={() => cb.onOpenTab?.(tab)} data-testid={l.testid}>{body}</button>
@@ -1631,7 +1706,10 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         <HubDoor id="reports" title={t('Reports and history')} open={doors.has('reports')} onToggle={(o) => setDoor('reports', o)}>
           <Card id="reports" title="Recaps, disputes and activity" sub="The weekly recap, disputes, and everything that changed in the league.">
             <HubLinks links={[{ label: 'Season recaps', description: 'See the final standings and season awards.',
-              href: `/league/${encodeURIComponent(data.leagueId)}?view=history`, testid: 'hub-season-recaps' }]} cb={cb} />
+              href: `/league/${encodeURIComponent(data.leagueId)}?view=history`, testid: 'hub-season-recaps' },
+              // The league's own handbook: written here, read by every member in the Record Book.
+              ...(slots?.leagueDocs ? [{ label: 'League docs and lore', description: 'Write the league’s rules and stories once. Every member can read them.',
+                hubCard: { tab: 'record' as const, card: 'league-docs' }, href: '#af-lsh-league-docs', testid: 'hub-league-docs-link' }] : [])]} cb={cb} />
             {has(REPORT_OPS) ? (
               <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} data={data.opsData ?? null} only={REPORT_OPS} testId="hub-league-ops-reports" />
             ) : null}
@@ -2619,6 +2697,12 @@ function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; s
       {slots?.rivalries ? (
         <Card id="rivalries" fold="closed" title="Rivalries" sub="Any two managers, head to head, all-time">
           {slots.rivalries}
+        </Card>
+      ) : null}
+
+      {slots?.leagueDocs ? (
+        <Card id="league-docs" fold="closed" title="League Docs and Lore" sub="The league’s rules and stories, written by your commissioner">
+          {slots.leagueDocs}
         </Card>
       ) : null}
 

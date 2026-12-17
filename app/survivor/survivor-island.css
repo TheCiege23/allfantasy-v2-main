@@ -33,7 +33,7 @@
   --survivor-text-bright: #f1ece4;
   --sv-accent-soft: rgba(240, 163, 94, 0.13);
   --sv-accent-line: rgba(240, 163, 94, 0.34);
-  --sv-serif: 'Cinzel', 'Trajan Pro', Georgia, 'Times New Roman', serif;
+  --sv-serif: Anton, Impact, Archivo, sans-serif;
   --sv-scene: url('/survivor/scenes/tribal.svg');
 
   /* Ink: the warm white the pages' `text-white*` utilities are re-pointed at, as an RGB triple. */
@@ -116,7 +116,7 @@
   color: var(--survivor-gold);
 }
 .sv-island .sv-eyebrow {
-  font: 600 11px/1.2 Inter, ui-sans-serif, system-ui, sans-serif;
+  font: 600 11px/1.2 Archivo, system-ui, sans-serif;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--survivor-torch);

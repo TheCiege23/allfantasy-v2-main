@@ -4,11 +4,30 @@
 
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import {
+  contractCharges,
   getEffectiveCap,
   getTotalCapHitForRoster,
 } from './CapCalculationService'
 import { prisma } from '@/lib/prisma'
-import type { FutureCapYear } from './types'
+import type { FutureCapYear, SalaryCapConfig } from './types'
+
+/** Project from a single read of the league book. No speculative carry and no ledger writes. */
+export function projectSalaryBook(
+  config: SalaryCapConfig,
+  firstYear: number,
+  contracts: Array<{ status: string; salary: number; yearSigned: number; yearsTotal: number; deadMoneyRemaining: unknown }>,
+  credits: Array<{ capYear: number; rolloverUsed: number }>,
+): FutureCapYear[] {
+  const live = contracts.filter(c => ['active', 'tagged', 'option_exercised'].includes(c.status))
+  const cuts = contracts.filter(c => c.status === 'cut')
+  return Array.from({ length: Math.max(5, config.contractMaxYears) }, (_, offset) => {
+    const capYear = firstYear + offset
+    const { totalCapHit, deadMoneyHit, contractCount } = contractCharges(live, cuts, capYear)
+    const capCeiling = getEffectiveCap(config, capYear, credits.find(c => c.capYear === capYear)?.rolloverUsed ?? 0)
+    return { capYear, capCeiling, totalCapHit, deadMoney: deadMoneyHit, contractCount,
+      projectedSpace: capCeiling - totalCapHit - deadMoneyHit }
+  })
+}
 
 export async function getFutureCapProjection(
   leagueId: string,

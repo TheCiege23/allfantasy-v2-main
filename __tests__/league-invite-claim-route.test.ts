@@ -9,6 +9,7 @@ const {
   leagueTeamUpdateMock,
   leagueManagerClaimFindFirstMock,
   leagueManagerClaimCreateMock,
+  leagueInviteUpdateManyMock,
   leagueInviteUpdateMock,
   rosterFindManyMock,
   rosterFindFirstMock,
@@ -27,6 +28,7 @@ const {
   leagueTeamUpdateMock: vi.fn(),
   leagueManagerClaimFindFirstMock: vi.fn(),
   leagueManagerClaimCreateMock: vi.fn(),
+  leagueInviteUpdateManyMock: vi.fn(),
   leagueInviteUpdateMock: vi.fn(),
   rosterFindManyMock: vi.fn(),
   rosterFindFirstMock: vi.fn(),
@@ -35,10 +37,7 @@ const {
   assignLeagueSeatMock: vi.fn(),
   userProfileFindFirstMock: vi.fn(),
   platformIdentityFindManyMock: vi.fn(),
-  // Both forms: an array of queries (imported path) and an interactive callback (native path).
-  transactionMock: vi.fn(async (ops: unknown): Promise<unknown> =>
-    typeof ops === 'function' ? (ops as (tx: unknown) => Promise<unknown>)({}) : Promise.all(ops as Array<Promise<unknown>>),
-  ),
+  transactionMock: vi.fn(),
 }))
 
 vi.mock('@/lib/league/leagueSeats', () => ({ assignLeagueSeat: assignLeagueSeatMock }))
@@ -131,8 +130,11 @@ describe('POST /api/league/invite/claim', () => {
       typeof ops === 'function'
         ? (ops as (tx: unknown) => Promise<unknown>)({
             draftSession: { findFirst: draftSessionFindFirstMock },
+            leagueTeam: { update: leagueTeamUpdateMock },
+            roster: { update: rosterUpdateMock },
+            redraftLeagueMember: { upsert: redraftLeagueMemberUpsertMock },
             leagueManagerClaim: { create: leagueManagerClaimCreateMock },
-            leagueInvite: { update: leagueInviteUpdateMock },
+            leagueInvite: { updateMany: leagueInviteUpdateManyMock, update: leagueInviteUpdateMock },
           })
         : Promise.all(ops as Array<Promise<unknown>>),
     )
@@ -152,6 +154,7 @@ describe('POST /api/league/invite/claim', () => {
     leagueTeamUpdateMock.mockResolvedValue({ id: 'team-row-1' })
     rosterUpdateMock.mockResolvedValue({ id: 'roster-1' })
     leagueManagerClaimCreateMock.mockResolvedValue({ id: 'claim-1' })
+    leagueInviteUpdateManyMock.mockResolvedValue({ count: 1 })
     leagueInviteUpdateMock.mockResolvedValue({ id: 'invite-1' })
     assertPaidJoinAllowedMock.mockResolvedValue({ ok: true })
     linkDuesToRosterMock.mockResolvedValue(undefined)
@@ -196,7 +199,78 @@ describe('POST /api/league/invite/claim', () => {
     expect(await response.json()).toMatchObject({ ok: true, leagueId: 'league-1' })
     expect(assignLeagueSeatMock).toHaveBeenCalledOnce()
     expect(inviteAdvisory).toHaveBeenCalledExactlyOnceWith('league-1', 'af-user-1')
-    expect(inviteAdvisory.mock.invocationCallOrder[0]).toBeGreaterThan(leagueInviteUpdateMock.mock.invocationCallOrder[0])
+    expect(inviteAdvisory.mock.invocationCallOrder[0]).toBeGreaterThan(leagueManagerClaimCreateMock.mock.invocationCallOrder[0]!)
+  })
+
+  /**
+   * The use limit, against an invite row that behaves as Postgres does: a conditional update is judged on the row
+   * as it is now. Both claims read the row first, so each sees a use left; only one may take it.
+   */
+  describe('the use limit is settled inside the transaction', () => {
+    type InviteRow = { useCount: number; isActive: boolean; maxUses: number }
+    type InviteWhere = { isActive?: boolean; useCount?: { lt?: number; gte?: number } }
+    type InviteData = { useCount?: { increment: number }; isActive?: boolean }
+    const inviteRow = (row: InviteRow, platform: string) => {
+      leagueInviteFindFirstMock.mockImplementation(async () => ({
+        id: 'invite-1', leagueId: 'league-1', expiresAt: null, league: { id: 'league-1', platform }, ...row,
+      }))
+      const write = (data: InviteData) => {
+        if (data.useCount) row.useCount += data.useCount.increment
+        if (data.isActive !== undefined) row.isActive = data.isActive
+      }
+      leagueInviteUpdateManyMock.mockImplementation(async ({ where, data }: { where: InviteWhere; data: InviteData }) => {
+        if (where.isActive !== undefined && row.isActive !== where.isActive) return { count: 0 }
+        if (where.useCount?.lt !== undefined && !(row.useCount < where.useCount.lt)) return { count: 0 }
+        if (where.useCount?.gte !== undefined && !(row.useCount >= where.useCount.gte)) return { count: 0 }
+        write(data)
+        return { count: 1 }
+      })
+      // The route's old write, by id alone. Modelled so going back to it fails on the count, not on a missing mock.
+      leagueInviteUpdateMock.mockImplementation(async ({ data }: { data: InviteData }) => write(data))
+      return row
+    }
+    const openTeam = (platform: string) =>
+      platform === 'manual'
+        ? openNativeTeam()
+        : leagueTeamFindFirstMock.mockResolvedValue({
+            id: 'team-row-1', leagueId: 'league-1', externalId: 'team-1', claimedByUserId: null, isOrphan: false, platformUserId: 'sleeper-user-1',
+          })
+
+    it.each([['a league made on AllFantasy', 'manual'], ['an imported league', 'sleeper']])('🛑 two claims of the last use: one seat, one refusal (%s)', async (_label, platform) => {
+      const row = inviteRow({ useCount: 4, maxUses: 5, isActive: true }, platform)
+      openTeam(platform)
+      assignLeagueSeatMock.mockResolvedValue({ ok: true, rosterId: 'roster-3', teamNumber: 3, alreadyHeld: false })
+      const teamExternalId = platform === 'manual' ? 'roster-3' : 'team-1'
+
+      const responses = await Promise.all([claim({ token: 't', teamExternalId }), claim({ token: 't', teamExternalId })])
+
+      expect(responses.map((r) => r.status).sort()).toEqual([200, 410])
+      expect(row).toEqual({ useCount: 5, maxUses: 5, isActive: false })
+      // The refused claim left by throwing, which is what undoes the seat it had already written.
+      const settled = await Promise.allSettled(transactionMock.mock.results.map((r) => r.value))
+      expect(settled.map((s) => s.status).sort()).toEqual(['fulfilled', 'rejected'])
+      expect(inviteAdvisory).toHaveBeenCalledOnce()
+    })
+
+    it('an invite revoked while it is being claimed is refused and stays revoked', async () => {
+      const row = inviteRow({ useCount: 0, maxUses: 5, isActive: true }, 'manual')
+      openNativeTeam()
+      assignLeagueSeatMock.mockImplementation(async () => {
+        row.isActive = false
+        return { ok: true, rosterId: 'roster-3', teamNumber: 3, alreadyHeld: false }
+      })
+      const res = await claim({ token: 't', teamExternalId: 'roster-3' })
+      expect(res.status).toBe(410)
+      expect(row).toEqual({ useCount: 0, maxUses: 5, isActive: false })
+    })
+
+    it('[control] a use with more left counts one and keeps the invite open', async () => {
+      const row = inviteRow({ useCount: 1, maxUses: 5, isActive: true }, 'manual')
+      openNativeTeam()
+      assignLeagueSeatMock.mockResolvedValue({ ok: true, rosterId: 'roster-3', teamNumber: 3, alreadyHeld: false })
+      expect((await claim({ token: 't', teamExternalId: 'roster-3' })).status).toBe(200)
+      expect(row).toEqual({ useCount: 2, maxUses: 5, isActive: true })
+    })
   })
 
   const unpaid = { ok: false, code: 'PAYMENT_REQUIRED', message: 'This league requires a paid entry before joining.' }

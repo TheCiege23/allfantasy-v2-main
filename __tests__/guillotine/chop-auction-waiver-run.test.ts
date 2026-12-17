@@ -63,6 +63,8 @@ vi.mock('@/lib/prisma', () => ({
     waiverRun: { create: async () => ({ id: 'run' }), update: async () => ({}) },
     waiverTransaction: { create: h.txnCreate, findMany: async () => [] },
     waiverResult: { createMany: h.resultCreateMany },
+    // The run reads the chopped teams of a Guilly league before it opens (2026-12-15); none here.
+    guillotineRosterState: { findMany: async () => [] },
     redraftSeason: {
       findFirst: async () => {
         const newest = [...h.seasons].sort((a, b) => b.createdAt - a.createdAt)[0]

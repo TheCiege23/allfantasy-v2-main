@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { DangerTierRow } from '@/components/guillotine/guillotineHomeModel'
 import { GuillySurvivalBoard } from '@/components/guillotine/GuillySurvivalBoard'
@@ -33,10 +33,12 @@ type Summary = {
   calendarWeek?: number | null
 }
 
-type Load = { summary: Summary | null; loading: boolean; error: string | null }
+type Load = { summary: Summary | null; loading: boolean; error: string | null; retry: () => void }
 
 function useGuillotineSummary(leagueId: string, opts: { outlook?: boolean } = {}): Load {
-  const [state, setState] = useState<Load>({ summary: null, loading: true, error: null })
+  const [state, setState] = useState<Omit<Load, 'retry'>>({ summary: null, loading: true, error: null })
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
   useEffect(() => {
     const ac = new AbortController()
     setState({ summary: null, loading: true, error: null })
@@ -50,8 +52,8 @@ function useGuillotineSummary(leagueId: string, opts: { outlook?: boolean } = {}
       }
     })()
     return () => ac.abort()
-  }, [leagueId, opts.outlook])
-  return state
+  }, [leagueId, opts.outlook, attempt])
+  return { ...state, retry }
 }
 
 const pts = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(1) : '—')
@@ -61,16 +63,18 @@ const pts = (v: number | null | undefined) => (typeof v === 'number' && Number.i
  * (components/guillotine/GuillySurvivalBoard.tsx — the same board an imported Guilly league shows).
  */
 export function GuillotineMatchupScreen({ league, onSelectTab }: { league: UserLeague; onSelectTab: (id: string) => void }) {
-  const { summary, loading, error } = useGuillotineSummary(league.id, { outlook: true })
+  const { summary, loading, error, retry } = useGuillotineSummary(league.id, { outlook: true })
   const board = useMemo(() => (summary ? boardFromNativeSummary(summary) : null), [summary])
   const alive = board?.status !== 'chopped' && board?.status !== 'spectator'
   return (
     <div className="nls" data-testid="native-guillotine-matchup">
-      <ChoppedReveal leagueId={league.id} board={board} />
+      <ChoppedReveal leagueId={league.id} board={board} sport={league.sport} />
       <GuillySurvivalBoard
         board={board}
+        sport={league.sport}
         loading={loading}
         error={error}
+        onRetry={retry}
         actions={alive ? [{ label: 'Set my lineup', onClick: () => onSelectTab('roster'), primary: true }] : []}
       />
     </div>
@@ -87,7 +91,7 @@ export function GuillotineStandingsScreen({ league, onSelectTab }: { league: Use
       <ScreenHead
         eyebrow={`${league.name} · Standings`}
         title="Survival standings"
-        sub={`${table.alive.length} alive${table.chopped.length ? ` · ${table.chopped.length} chopped` : ''}. A guillotine league has no wins or losses: the last team standing wins.`}
+        sub={`${table.alive.length} alive${table.chopped.length ? ` · ${table.chopped.length} chopped` : ''}. A Guilly league has no wins or losses: the last team standing wins.`}
       />
       {error ? <p className="nls-error" role="alert">{error}</p> : null}
       <section className="nls-card nls-card-flush" aria-label="Teams still alive">

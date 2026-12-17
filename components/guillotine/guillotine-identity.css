@@ -37,10 +37,18 @@ html[data-mode='light'] :is(.gl,.af-core.nl-workspace[data-format=guillotine]){
   --accent:var(--gl-ember-text);--accent-ink:var(--gl-ember-ink);--accent-soft:var(--gl-ember-soft);--accent-line:var(--gl-ember-line);
 }
 
+/* Dark mode only: the cards take the night square's plum instead of /core's navy, which sat on the ember background
+   like a second app. The tones keep /core's lightness, so every text token reads as it did. */
+html:not([data-mode='light']) :is(.af-core.nl-workspace[data-format=guillotine],.gpg){
+  --bg:#0d0609;--surface:#1f1118;--surface2:#170c12;--panel:#1f1118;
+  --line:#432a34;--line2:#573843;
+  --text:#fdf5ef;--text2:#ecdcd3;--muted:#d0b8ae;--faint:#b79c93;
+}
+
 /* ── 2. The Guilly hub ───────────────────────────────────────────────── */
 .gl{
-  --gl-text:var(--text,#eef0fa);--gl-text2:var(--text2,#c3c9e6);--gl-muted:var(--muted,#989fc2);
-  --gl-surface:var(--surface,#0d1020);--gl-surface2:var(--surface2,#0a0c1a);
+  --gl-text:var(--text,#f4f9fc);--gl-text2:var(--text2,#c3c9e6);--gl-muted:var(--muted,#adc2d8);
+  --gl-surface:var(--surface,#0a1d30);--gl-surface2:var(--surface2,#081829);
   --gl-line:var(--line,rgba(255,255,255,.07));--gl-line2:var(--line2,rgba(255,255,255,.13));
   --gl-good:var(--good,#34d399);--gl-warn:var(--warn,#fbbf24);--gl-bad:var(--bad,#fb5b78);
   --gl-good-soft:var(--good-soft,rgba(52,211,153,.12));--gl-warn-soft:var(--warn-soft,rgba(251,191,36,.12));--gl-bad-soft:var(--bad-soft,rgba(251,91,120,.12));

@@ -1,6 +1,6 @@
 /* Guilly (NBA guillotine). Layered on components/league/specialty with child selectors. */
 .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-.bebas { font-family: 'Bebas Neue', sans-serif; letter-spacing: .04em; }
+.bebas { font-family: Anton, Impact, Archivo, sans-serif; letter-spacing: .04em; }
 .top { display: flex; align-items: center; gap: 14px; margin: 0 0 18px; }
 .top h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); }
 .top p { margin: 2px 0 0; color: #9aa3b8; font-size: 14px; }
@@ -27,7 +27,9 @@
 .kv > dd { margin: 0; font-family: 'JetBrains Mono', monospace; text-align: right; }
 .warn { display: inline-block; font-size: 12px; color: #f2c94c; border: 1px dashed rgba(242,201,76,.6); border-radius: 8px; padding: 4px 8px; }
 .create { width: 100%; min-height: 48px; border-radius: 12px; border: 0; background: #ff3b2f; color: #fff; font-weight: 800; font-size: 16px; cursor: pointer; margin-top: 14px; }
+a.create { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .create:disabled { opacity: .5; cursor: not-allowed; }
+.link { color: #f2c94c; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .errs { margin: 10px 0 0; padding-left: 18px; color: #ff9a8a; font-size: 13px; }
 
 /* Blade line */
@@ -43,7 +45,7 @@
 
 .neck { display: flex; gap: 14px; align-items: center; }
 .neck img { width: 64px; height: 64px; }
-.neck strong { display: block; font-family: 'Bebas Neue', sans-serif; font-size: 44px; line-height: 1; }
+.neck strong { display: block; font-family: Anton, Impact, Archivo, sans-serif; font-size: 44px; line-height: 1; }
 .meter { position: relative; height: 12px; border-radius: 999px; background: linear-gradient(90deg, #e0402e, #f2c94c 55%, #3aa86a); margin: 14px 0 6px; }
 .meter > i { position: absolute; top: -4px; width: 6px; height: 20px; border-radius: 3px; background: #fff; transform: translateX(-50%); }
 .meterLbl { display: flex; justify-content: space-between; font-size: 11px; color: #9aa3b8; letter-spacing: .1em; }

@@ -84,7 +84,7 @@ describe('My Team correctness pass (league view)', () => {
   it('prints no rank before a game is scored — it is import order', () => {
     const { container } = render(<MyTeam data={data()} />)
     const meta = container.querySelector('.af-mt-head-meta')!.textContent ?? ''
-    expect(meta).not.toContain('3 of 12')
+    expect(meta).not.toContain('3rd of 12 teams')
     expect(meta).toContain('12 teams')
   })
 
@@ -93,7 +93,7 @@ describe('My Team correctness pass (league view)', () => {
     ;(d.team as { data: { recordKnown: boolean; record: string } }).data.recordKnown = true
     ;(d.team as { data: { recordKnown: boolean; record: string } }).data.record = '2-1'
     const { container } = render(<MyTeam data={d} />)
-    expect(container.querySelector('.af-mt-head-meta')!.textContent).toContain('3 of 12')
+    expect(container.querySelector('.af-mt-head-meta')!.textContent).toContain('3rd of 12 teams')
   })
 
   it('never sends an empty slot to /core/sync when there is no platform link', () => {

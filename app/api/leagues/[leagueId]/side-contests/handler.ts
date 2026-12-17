@@ -2,7 +2,7 @@
  * Weekly side contests (lib/side-contests): high score and closest loss.
  *
  *   GET  any member — each finished week's winners and the season's prize money
- *   PUT  { high_score: { enabled, prize }, closest_loss: { enabled, prize } }  commissioner — through
+ *   PUT  { high_score: { enabled, prize }, closest_loss: { enabled, prize }, last_standing?: { enabled } }  commissioner — through
  *        the settings patch, so the co-commissioner MONEY scope and the settings lock apply exactly as
  *        they do to dues and payouts
  */

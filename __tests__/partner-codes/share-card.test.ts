@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * The share image must still render when the Inter font cannot be fetched. Satori calls .split on
+ * The share image must still render without a network font request. Satori calls .split on
  * `fontFamily`, so the first version (fontFamily: undefined on failure) crashed every image the
  * moment Google Fonts was unreachable.
  */
@@ -11,7 +11,7 @@ vi.mock('server-only', () => ({}))
 describe('renderShareCard', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('renders a PNG when the font download fails', async () => {
+  it('renders a PNG offline using local fonts', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
     const { renderShareCard } = await import('@/lib/partner-codes/shareCard')
     const res = await renderShareCard({

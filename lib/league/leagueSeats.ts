@@ -70,11 +70,96 @@ export async function countSeatsHeldByPeopleByLeague(
   return out
 }
 
+/** What `choppedSeatRosterIds` needs to know about a league. Every field is on the `League` row. */
+type ChoppedSeatLeague = {
+  platform?: string | null
+  leagueType?: string | null
+  leagueVariant?: string | null
+  guillotineMode?: boolean | null
+  survivorMode?: boolean | null
+}
+
+const CHOPPED_SEAT_LEAGUE_SELECT = {
+  platform: true, leagueType: true, leagueVariant: true, guillotineMode: true, survivorMode: true,
+} as const
+
+/**
+ * A Guilly league AllFantasy runs. An imported one is left out on purpose: its chops are the provider's,
+ * and a manager chopped there still claims their own team here to see the league.
+ */
+function isNativeGuillyLeague(league: ChoppedSeatLeague | null | undefined): boolean {
+  if (!league || !isNativePlatform(league.platform) || league.survivorMode === true) return false
+  return league.guillotineMode === true || league.leagueType === 'guillotine' || league.leagueVariant === 'guillotine'
+}
+
+/** Said by every path that is handed a chopped team. "no longer open" is what the adoption route maps to 409. */
+export const CHOPPED_TEAM_MESSAGE =
+  'That team was chopped and is out for the season, so it is no longer open. Pick a team that is still playing.'
+
+/**
+ * `Roster.id` of every team chopped in a native Guilly league's CURRENT season. Empty for every other league.
+ *
+ * 🛑 A CHOPPED OPEN TEAM STILL READS AS OPEN (2026-12-15). A chop marks the team out for the season but leaves
+ * `openTeam` and its `open-slot-*` / `orphan-*` owner as they were, and no join path looked at the chop: a code
+ * join was seated on the lowest-numbered open team even when that team had already been chopped, so the new
+ * manager got an empty roster that could never score. The seat writer and every open-team listing ask here.
+ *
+ * Two marks, either one is enough: the engine's own `GuillotineRosterState.choppedAt` (keyed by league roster,
+ * or by season roster in older rows), and `isEliminated` on this season's `RedraftRoster`.
+ *
+ * ⚠ ONLY THIS SEASON'S CHOPS COUNT, AND ONLY WHILE IT IS BEING PLAYED. `GuillotineRosterState` outlives its
+ * season and is cleared only when the next Guilly season is created, which is after next year's draft
+ * (ensureGuillotineSeason.ts). Read without the bound, every team chopped last year — all but the champion —
+ * would refuse a new manager for the whole offseason and next year's sign-up. So a finished season counts
+ * nothing, and a chop from before the current season started counts nothing.
+ *
+ * Reads through `db`, so it sees the caller's transaction. Nothing here is caught: a failed statement aborts a
+ * Postgres transaction whatever a `.catch` returns, so a read that fails must fail the join.
+ */
+export async function choppedSeatRosterIds(
+  db: Db,
+  leagueId: string,
+  /** The league row when the caller already holds it, to save the read. */
+  league?: ChoppedSeatLeague | null,
+): Promise<Set<string>> {
+  const flags = league ?? (await db.league.findUnique({ where: { id: leagueId }, select: CHOPPED_SEAT_LEAGUE_SELECT }))
+  const chopped = new Set<string>()
+  if (!isNativeGuillyLeague(flags)) return chopped
+
+  const season = await db.redraftSeason.findFirst({
+    where: { leagueId }, orderBy: { createdAt: 'desc' }, select: { id: true, createdAt: true, status: true },
+  })
+  if (season?.status === 'complete') return chopped
+  const [states, eliminated, rosters] = await Promise.all([
+    db.guillotineRosterState.findMany({
+      where: { leagueId, choppedAt: { not: null } },
+      select: { rosterId: true, choppedAt: true },
+    }),
+    season
+      ? db.redraftRoster.findMany({ where: { seasonId: season.id, isEliminated: true }, select: { id: true, ownerId: true } })
+      : Promise.resolve([] as Array<{ id: string; ownerId: string }>),
+    db.roster.findMany({ where: { leagueId }, select: { id: true, redraftRosterId: true } }),
+  ])
+  const byId = new Map(rosters.map((r) => [r.id, r.id]))
+  const bySeasonRoster = new Map(rosters.flatMap((r) => (r.redraftRosterId ? [[r.redraftRosterId, r.id] as const] : [])))
+  for (const state of states) {
+    if (!state.choppedAt || (season && state.choppedAt.getTime() < season.createdAt.getTime())) continue
+    chopped.add(byId.get(state.rosterId) ?? bySeasonRoster.get(state.rosterId) ?? state.rosterId)
+  }
+  for (const row of eliminated) {
+    // An unclaimed team's season roster is keyed `roster:<Roster.id>` until someone takes it.
+    const ownerKey = row.ownerId.startsWith('roster:') ? byId.get(row.ownerId.slice('roster:'.length)) : undefined
+    const id = bySeasonRoster.get(row.id) ?? ownerKey
+    if (id) chopped.add(id)
+  }
+  return chopped
+}
+
 type AssignLeagueSeatResult =
   | { ok: true; rosterId: string; teamNumber: number | null; alreadyHeld: boolean }
   | {
       ok: false
-      code: 'ROSTER_NOT_FOUND' | 'USER_NOT_FOUND' | 'ROSTER_TAKEN' | 'ALREADY_HOLDS_ROSTER' | 'SURVIVOR_INVITE_ONLY'
+      code: 'ROSTER_NOT_FOUND' | 'USER_NOT_FOUND' | 'ROSTER_TAKEN' | 'ALREADY_HOLDS_ROSTER' | 'SURVIVOR_INVITE_ONLY' | 'TEAM_CHOPPED'
       message: string
     }
 
@@ -155,7 +240,7 @@ export async function assignLeagueSeat(
   const { leagueId, rosterId, userId } = args
 
   const [league, roster, user] = await Promise.all([
-    tx.league.findUnique({ where: { id: leagueId }, select: { platform: true, userId: true, settings: true, leagueVariant: true, leagueType: true } }),
+    tx.league.findUnique({ where: { id: leagueId }, select: { platform: true, userId: true, settings: true, leagueVariant: true, leagueType: true, guillotineMode: true, survivorMode: true } }),
     tx.roster.findFirst({
       where: { id: rosterId, leagueId },
       select: { id: true, platformUserId: true, managerUserId: true, playerData: true, settings: true },
@@ -170,6 +255,16 @@ export async function assignLeagueSeat(
   }
   const previousOwner = roster.platformUserId
   const alreadyHeld = isRosterManagedBy(roster, userId)
+  /*
+   * 🛑 NOBODY IS SEATED ON A CHOPPED TEAM (2026-12-15). Refused HERE, at the one seat writer, so a join path
+   * nobody listed cannot do it either; `replaceExisting` does not get past it, because a commissioner handing a
+   * chopped team to a new manager seats them on a team that is out for the season just the same. The manager
+   * who already holds the team is let through: a chopped manager keeps their league (GuillotineEliminationEngine)
+   * and this function is re-run for them to refresh names. Only a native Guilly league reads anything here.
+   */
+  if (!alreadyHeld && isNativeGuillyLeague(league) && (await choppedSeatRosterIds(tx, leagueId, league)).has(rosterId)) {
+    return { ok: false, code: 'TEAM_CHOPPED', message: CHOPPED_TEAM_MESSAGE }
+  }
   // The key this team is stored under: the manager's user id, or a key of its own for a further team.
   let ownerKey = alreadyHeld ? previousOwner : userId
   if (!alreadyHeld) {

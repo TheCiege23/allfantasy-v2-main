@@ -46,6 +46,7 @@
 /* The artwork keeps the same dark scrim in both themes. Size by the league
    column, which may be just one pane on a foldable or a desktop sidebar. */
 .pr-home { min-width:0; container-type:inline-size; }
+.af-content > .pr-home { margin-bottom:14px; }
 .pr-home-art {
   isolation:isolate; position:relative; overflow:hidden; border-radius:18px;
   padding:clamp(16px, 4cqi, 28px); background:#091625; color:#f8fafc;
@@ -96,7 +97,10 @@
 @container (max-width:520px) {
   .pr-home-art::before { background-image:linear-gradient(90deg,#091625 0%,rgba(9,22,37,.91) 43%,rgba(9,22,37,.45)),url('/league-art/pirate-hero.webp'); background-position:center,right top; }
   .pr-home-art p { max-width:90%; }
-  .pr-home-art .af-pirate-actions button { flex:1 1 180px; }
+  /* Two across on a phone, so the week's own decision below the card stays on screen. */
+  .pr-home-art .af-pirate-actions { gap:8px; margin-top:12px; }
+  .pr-home-art .af-pirate-actions button { flex:1 1 150px; justify-content:center; padding-inline:8px; gap:6px; font-size:13px; }
+  .pr-home-art .af-pirate-actions button svg:last-child { display:none; }
   .pr-pirate-focused .pr-card > div, .pr-pirate-focused [data-testid='pirate-claim-board'] { padding:10px; }
   .pr-pirate-focused [data-testid='pirate-claim-board'] > div { padding:0; }
   .pr-pirate-focused .pr-well { padding:10px; }
@@ -124,3 +128,7 @@
   .pr-pirate-focused .pr-save { display:grid; grid-template-columns:1fr; text-align:center; padding:6px 0; }
   .pr-pirate-focused .pr-save button { min-height:44px; padding:8px 4px; }
 }
+
+.af-pirate-sample { font-size: 13px; color: var(--text, #eff6ff); }
+/* The sample deck opens in a scrolling pop-up, so its "recorded" message follows the reader instead of sitting off-screen at the top. */
+.pr .pr-toast { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--pr-good) 16%, var(--surface, #141b2b)); }

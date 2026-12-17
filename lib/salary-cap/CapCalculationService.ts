@@ -41,41 +41,55 @@ export async function getTotalCapHitForRoster(
     },
     select: { salary: true, yearsTotal: true, yearSigned: true },
   })
-  let totalCapHit = 0
-  for (const c of contracts) {
-    const endYear = c.yearSigned + c.yearsTotal - 1
-    if (capYear >= c.yearSigned && capYear <= endYear) totalCapHit += c.salary
-  }
   const deadRows = await db.playerContract.findMany({
     where: { configId, rosterId, status: 'cut' },
     select: { deadMoneyRemaining: true },
   })
+  const { totalCapHit, deadMoneyHit } = contractCharges(contracts, deadRows, capYear)
+  return { totalCapHit, deadMoneyHit }
+}
+
+export function contractCharges(
+  contracts: readonly { yearSigned: number; yearsTotal: number; salary: number }[],
+  deadRows: readonly { deadMoneyRemaining: unknown }[],
+  capYear: number,
+) {
+  let totalCapHit = 0
+  let contractCount = 0
+  for (const c of contracts) {
+    if (c.yearSigned <= capYear && capYear < c.yearSigned + c.yearsTotal) {
+      totalCapHit += c.salary
+      contractCount++
+    }
+  }
   let deadMoneyHit = 0
   for (const r of deadRows) {
     const dm = r.deadMoneyRemaining as Record<string, number> | null
     if (dm && typeof dm[String(capYear)] === 'number') deadMoneyHit += dm[String(capYear)]
   }
-  return { totalCapHit, deadMoneyHit }
+  return { totalCapHit, deadMoneyHit, contractCount }
 }
 
 /** Get or create ledger row for roster + cap year; recompute cap space. */
 export async function getOrCreateLedger(
   config: SalaryCapConfig,
   rosterId: string,
-  capYear: number
+  capYear: number,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<TeamLedgerRow> {
-  const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config.configId, rosterId, capYear)
-  const existing = await prisma.salaryCapTeamLedger.findUnique({
+  const { totalCapHit, deadMoneyHit } = await getTotalCapHitForRoster(config.configId, rosterId, capYear, db)
+  const existing = await db.salaryCapTeamLedger.findUnique({
     where: {
       configId_rosterId_capYear: { configId: config.configId, rosterId, capYear },
     },
-    select: { rolloverUsed: true },
+    select: { leagueId: true, rolloverUsed: true },
   })
+  if (existing && existing.leagueId !== config.leagueId) throw new Error('Salary ledger league mismatch')
   const rolloverUsed = existing?.rolloverUsed ?? 0
   const effectiveCap = getEffectiveCap(config, capYear, rolloverUsed)
   const capSpace = effectiveCap - totalCapHit - deadMoneyHit
 
-  await prisma.salaryCapTeamLedger.upsert({
+  await db.salaryCapTeamLedger.upsert({
     where: {
       configId_rosterId_capYear: { configId: config.configId, rosterId, capYear },
     },
@@ -99,6 +113,23 @@ export async function getOrCreateLedger(
     deadMoneyHit,
     rolloverUsed,
     capSpace,
+  }
+}
+
+/** Reprice every affected season on the caller's transaction, including released salary and dead money.
+ * A standalone cut can reduce an existing deficit. A signing must fit every season it commits to. */
+export async function refreshContractLedgers(
+  tx: Prisma.TransactionClient, config: SalaryCapConfig, rosterId: string,
+  firstYear: number, seasons: number, enforceCap = false,
+) {
+  if (!Number.isSafeInteger(seasons) || seasons < 1 || seasons > 50) {
+    throw new Error('Invalid contract horizon')
+  }
+  for (let i = 0; i < seasons; i++) {
+    const row = await getOrCreateLedger(config, rosterId, firstYear + i, tx)
+    if (enforceCap && row.capSpace < 0) {
+      throw new Error(`Insufficient salary cap space for this acquisition in ${row.capYear}.`)
+    }
   }
 }
 

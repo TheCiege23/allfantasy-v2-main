@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { DeadlinePreviewPanel } from './DeadlinePreviewPanel'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { commissionerScreensMessages } from '@/lib/core-app/messages/commissionerScreens'
@@ -45,17 +46,25 @@ function toLocalInput(iso: string): string {
 }
 
 export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
+  return <LeagueDeadlines key={leagueId} leagueId={leagueId} />
+}
+
+type DeadlineView = AutopilotView & { canManage: boolean }
+
+function LeagueDeadlines({ leagueId }: { leagueId: string }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(commissionerScreensMessages)
   const endpoint = `/api/commissioner/leagues/${encodeURIComponent(leagueId)}/deadline-autopilot`
 
-  const [view, setView] = useState<AutopilotView | null>(null)
+  const [revision, setRevision] = useState(0)
+  const [view, setView] = useState<DeadlineView | null>(null)
   const [rows, setRows] = useState<Row[]>([])
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
-  const adopt = useCallback((v: AutopilotView) => {
+  const adopt = useCallback((v: DeadlineView) => {
+    setRevision(n => n + 1)
     setView(v)
     setRows(v.custom.map((c) => ({ id: c.id, kind: c.kind, label: c.label, local: toLocalInput(c.at) })))
     setDirty(false)
@@ -67,7 +76,7 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
       .then(async (res) => {
         const body = await res.json().catch(() => null)
         if (!live) return
-        if (res.ok && body) adopt(body as AutopilotView)
+        if (res.ok && body) adopt(body as DeadlineView)
         else setMessage((body as { error?: string } | null)?.error ?? `HTTP ${res.status}`)
       })
       .catch((e) => live && setMessage(String(e)))
@@ -88,7 +97,7 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
       const res = await fetch(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(payload) })
       const body = await res.json().catch(() => null)
       if (!res.ok) return say((body as { error?: string } | null)?.error, res.status)
-      adopt(body as AutopilotView)
+      adopt(body as DeadlineView)
       setMessage(done)
     } finally {
       setBusy(false)
@@ -104,7 +113,7 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
       if (!res.ok) return say(body?.error, res.status)
       setMessage(m.autopilotReminderSent(body?.sent ?? 0))
       const fresh = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store' })
-      if (fresh.ok) adopt((await fresh.json()) as AutopilotView)
+      if (fresh.ok) adopt((await fresh.json()) as DeadlineView)
     } finally {
       setBusy(false)
     }
@@ -140,7 +149,7 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
                 : m.autopilotMetaUpsell}
             </p>
           </div>
-          <label className="af-ch-switch">
+          {view.canManage && <label className="af-ch-switch">
             <input
               type="checkbox"
               role="switch"
@@ -152,7 +161,7 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
             <span aria-hidden className="af-ch-switch-track">
               <span className="af-ch-switch-thumb" />
             </span>
-          </label>
+          </label>}
         </li>
 
         {view.deadlines.length === 0 ? (
@@ -161,7 +170,7 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
           </li>
         ) : (
           view.deadlines.map((d) => (
-            <li key={d.key}>
+            <li key={d.key} style={{ flexWrap: 'wrap' }}>
               <div className="af-ch-recipe-body">
                 <p className="af-ch-recipe-label">{d.kind === 'keeper' && d.targeted ? m.autopilotKeeperDeadline : d.label}</p>
                 <p className="af-ch-recipe-meta">
@@ -170,62 +179,67 @@ export function DeadlineAutopilot({ leagueId }: { leagueId: string }) {
                   {d.lastSent ? m.autopilotLastReminder(d.lastSent) : ''}
                 </p>
               </div>
-              <button type="button" className="af-btn" disabled={busy || !d.manualAllowed || d.recipients === 0} onClick={() => remindNow(d.key)}>
-                {m.autopilotRemindNow}
-              </button>
+              {view.canManage && <>
+                <button type="button" className="af-btn" disabled={dirty || busy || !d.manualAllowed || d.recipients === 0} onClick={() => remindNow(d.key)}>
+                  {m.autopilotRemindNow}
+                </button>
+                <DeadlinePreviewPanel key={revision} endpoint={endpoint} deadline={d} dirty={dirty} />
+              </>}
             </li>
           ))
         )}
       </ul>
 
-      <h4 className="af-ch-recipe-label" style={{ marginTop: 16 }}>{m.autopilotYourDeadlines}</h4>
-      <p className="af-ch-recipe-desc">
-        {m.autopilotYourDeadlinesDesc}
-      </p>
-      <ul className="af-ch-recipe-list">
-        {rows.map((r, i) => (
-          <li key={r.id ?? `new-${i}`} style={{ gap: 8, flexWrap: 'wrap' }}>
-            <select value={r.kind} disabled={busy} aria-label={m.autopilotType} onChange={(e) => edit(i, { kind: e.target.value as CustomKind })}>
-              {CUSTOM_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {KIND_LABEL[k](m)}
-                </option>
-              ))}
-            </select>
-            <input value={r.label} maxLength={LABEL_MAX} disabled={busy} aria-label={m.autopilotName} placeholder={m.autopilotNamePlaceholder} onChange={(e) => edit(i, { label: e.target.value })} />
-            <input type="datetime-local" value={r.local} disabled={busy} aria-label={m.autopilotDateTime} onChange={(e) => edit(i, { local: e.target.value })} />
-            <button type="button" className="af-btn" disabled={busy} onClick={() => { setRows(rows.filter((_, j) => j !== i)); setDirty(true) }}>
-              {m.autopilotRemove}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-        <button
-          type="button"
-          className="af-btn"
-          disabled={busy || rows.length >= CUSTOM_MAX}
-          onClick={() => {
-            setRows([...rows, { kind: 'trade', label: m.autopilotKindTrade, local: '' }])
-            setDirty(true)
-          }}
-        >
-          {m.autopilotAdd}
-        </button>
-        <button
-          type="button"
-          className="af-btn"
-          disabled={busy || !dirty}
-          onClick={() =>
-            save(
-              { custom: rows.map((r) => ({ id: r.id, kind: r.kind, label: r.label, at: r.local ? new Date(r.local).toISOString() : '' })) },
-              m.autopilotSaved,
-            )
-          }
-        >
-          {m.autopilotSaveDeadlines}
-        </button>
-      </div>
+      {view.canManage && <>
+        <h4 className="af-ch-recipe-label" style={{ marginTop: 16 }}>{m.autopilotYourDeadlines}</h4>
+        <p className="af-ch-recipe-desc">
+          {m.autopilotYourDeadlinesDesc}
+        </p>
+        <ul className="af-ch-recipe-list">
+          {rows.map((r, i) => (
+            <li key={r.id ?? `new-${i}`} style={{ gap: 8, flexWrap: 'wrap' }}>
+              <select value={r.kind} disabled={busy} aria-label={m.autopilotType} onChange={(e) => edit(i, { kind: e.target.value as CustomKind })}>
+                {CUSTOM_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {KIND_LABEL[k](m)}
+                  </option>
+                ))}
+              </select>
+              <input value={r.label} maxLength={LABEL_MAX} disabled={busy} aria-label={m.autopilotName} placeholder={m.autopilotNamePlaceholder} onChange={(e) => edit(i, { label: e.target.value })} />
+              <input type="datetime-local" value={r.local} disabled={busy} aria-label={m.autopilotDateTime} onChange={(e) => edit(i, { local: e.target.value })} />
+              <button type="button" className="af-btn" disabled={busy} onClick={() => { setRows(rows.filter((_, j) => j !== i)); setDirty(true) }}>
+                {m.autopilotRemove}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <button
+            type="button"
+            className="af-btn"
+            disabled={busy || rows.length >= CUSTOM_MAX}
+            onClick={() => {
+              setRows([...rows, { kind: 'trade', label: m.autopilotKindTrade, local: '' }])
+              setDirty(true)
+            }}
+          >
+            {m.autopilotAdd}
+          </button>
+          <button
+            type="button"
+            className="af-btn"
+            disabled={busy || !dirty}
+            onClick={() =>
+              save(
+                { custom: rows.map((r) => ({ id: r.id, kind: r.kind, label: r.label, at: r.local ? new Date(r.local).toISOString() : '' })) },
+                m.autopilotSaved,
+              )
+            }
+          >
+            {m.autopilotSaveDeadlines}
+          </button>
+        </div>
+      </>}
       {message ? (
         <p role="status" className="af-ch-recipe-error">
           {message}

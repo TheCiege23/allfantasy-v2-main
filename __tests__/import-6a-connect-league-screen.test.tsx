@@ -72,7 +72,7 @@ describe('6a rule 1 — the field follows the platform, and is never generic', (
    * all: it tells you the right thing and shows you the wrong one.
    */
   const CASES: ReadonlyArray<[RegExp, RegExp, RegExp]> = [
-    [/^S\s*Sleeper/, /Sleeper username/i, /sleeper-username/i],
+    [/^Sleeper/, /Sleeper username/i, /sleeper-username/i],
     // ESPN now accepts both NFL ids and sport-qualified baseball inputs.
     // Pin the MLB example so the placeholder cannot regress to another provider.
     [/ESPN/, /ESPN league ID/i, /MLB:2026:123456/],
@@ -144,7 +144,7 @@ describe('Phase 4 — the promise is one sentence, on the first screen', () => {
     expect(screen.getByRole('heading', { name: 'Where do you play?' })).toBeTruthy()
     expect(
       screen.getByText(
-        /We copy your league in, read-only\. Nothing on your platform changes, and we never ask for your password\./,
+        /Your original league stays exactly as it is\. AllFantasy saves a read-only copy and never asks for your platform password\./,
       ),
     ).toBeTruthy()
     expect(screen.queryByText(/^Read-only$/i)).toBeNull()
@@ -171,8 +171,8 @@ describe('Phase 4 — the promise is one sentence, on the first screen', () => {
   it('a platform opens its own screen, and the back link returns to the list', () => {
     render(<ImportV4 />)
     expect(document.querySelector('.af-im-field-row input')).toBeNull()
-    fireEvent.click(pill(/^S\s*Sleeper/))
-    expect(screen.getByRole('heading', { name: 'Your Sleeper username' })).toBeTruthy()
+    fireEvent.click(pill(/^Sleeper/))
+    expect(screen.getByRole('heading', { name: 'Find your leagues' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Find my leagues/ })).toBeTruthy()
     // The how-to is behind a closed door.
     const door = screen.getByTestId('import-where-door') as HTMLDetailsElement
@@ -211,7 +211,7 @@ describe('6a rule 6 — no platform password is ever asked for', () => {
    */
   const PASSWORD_PROMPT = /\b(your\s+)?(ESPN|Sleeper|Yahoo|MFL|Fantrax|Fleaflicker|platform|account)\s+password\b/i
 
-  it.each([[/^S\s*Sleeper/], [/ESPN/], [/Yahoo/], [/MFL/], [/Fleaflicker/], [/Fantrax/]])(
+  it.each([[/^Sleeper/], [/ESPN/], [/Yahoo/], [/MFL/], [/Fleaflicker/], [/Fantrax/]])(
     'never asks for an account password on %s',
     async (pillName) => {
       render(<ImportV4 />)
@@ -380,3 +380,4 @@ describe('the Yahoo pause notice', () => {
     expect(screen.queryByText(YAHOO_PAUSED)).toBeNull()
   })
 })
+

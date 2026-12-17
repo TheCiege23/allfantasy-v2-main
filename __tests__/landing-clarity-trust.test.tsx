@@ -40,16 +40,16 @@ describe('what it is, in the first screen', () => {
     expect(getLandingCopy(lang, PRICES).hero.sub).toMatch(/fantasy/i)
   })
 
-  it('the countdown comes after the hero, not before it, and the page is three sections', () => {
+  it('the countdown comes after the hero, not before it, before the demo, commissioner tools, plans and FAQ', () => {
     const { doc } = page('en')
-    const order = ['.af-lp-hero', '[data-testid="launch-banner"]', '.af-lp-commish', '#faq'].map((sel) => {
+    const order = ['.af-lp-hero', '[data-testid="launch-banner"]', '#demo', '.af-lp-commish', '#pricing', '#faq'].map((sel) => {
       const el = doc.querySelector(sel)
       expect(el, sel).not.toBeNull()
       return [...doc.querySelectorAll('*')].indexOf(el as Element)
     })
     expect(order).toEqual([...order].sort((a, b) => a - b))
-    // The sections the 2026-12-03 simplification removed stay removed.
-    for (const gone of ['.af-lp-connects', '#how', '#game-day', '#demo', '#pricing']) {
+    // Do not duplicate the old tour.
+    for (const gone of ['.af-lp-connects', '#how', '#game-day']) {
       expect(doc.querySelector(gone), gone).toBeNull()
     }
   })
@@ -148,6 +148,7 @@ describe('header: Sign in and Sign up are a pair', () => {
     const html = renderToStaticMarkup(<LandingV4 lang="en" signedIn launch={null} />)
     const doc = new DOMParser().parseFromString(html, 'text/html')
     expect(doc.querySelector('a[href="/login"]')).toBeNull()
+    expect(doc.querySelectorAll('button.aft-exit')).toHaveLength(2)
     expect(doc.querySelector('[data-testid="landing-nav-primary"]')?.getAttribute('href')).toBe('/core')
   })
 

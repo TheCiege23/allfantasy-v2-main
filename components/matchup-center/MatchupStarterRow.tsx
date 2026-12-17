@@ -138,9 +138,9 @@ export function MatchupStarterRow({
             type="button"
             data-testid="matchup-start-sit-row"
             onClick={() => onStartSit(left, right)}
-            className="min-h-[32px] rounded-md border border-violet-400/35 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-violet-100/95 hover:bg-violet-500/20"
+            className="min-h-[44px] rounded-md border border-cyan-300/35 bg-cyan-300/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-cyan-100 hover:bg-cyan-300/20"
           >
-            Start/Sit
+            Compare
           </button>
         ) : null}
       </div>

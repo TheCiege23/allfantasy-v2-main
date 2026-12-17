@@ -1,3 +1,4 @@
+import { hasStarted } from '@/lib/core-app/lineupDecision'
 import { computeOptimalLineup, type LineupSlotSpec } from '@/lib/lineup-optimizer/optimalLineup'
 import { BENCH_SWAP_POINTS, isEligibleForSlot } from '@/lib/core-app/rosterSlots'
 import type { LineupPlayer, LineupSlot } from '@/lib/core-app/myTeam'
@@ -22,6 +23,9 @@ import type { LineupPlayer, LineupSlot } from '@/lib/core-app/myTeam'
  */
 
 export type LineupOptimizerChange = {
+  /** Optional on previously saved recommendations. */
+  inId?: string
+  outId?: string | null
   slotIndex: number
   slotLabel: string
   /** Who sits there now; null for an empty seat. */
@@ -47,9 +51,9 @@ export type LineupOptimization =
 /** A gain below this is rounding, not a lineup change. */
 const NO_CHANGE_EPSILON = 0.05
 
-function valueOf(p: LineupPlayer): number | null {
+export function lineupPoints(p: LineupPlayer): number | null {
   if (p.onBye || p.ruledOut) return 0
-  return p.afProjectedPoints
+  return Number.isFinite(p.afProjectedPoints) ? p.afProjectedPoints : null
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10
@@ -65,8 +69,11 @@ export function optimizeLineup(args: {
   const { starters, bench, sport } = args
   if (args.bestBall || starters.length === 0) return null
   const at = (args.now ?? new Date()).getTime()
-  const locked = (p: LineupPlayer) => p.kickoff instanceof Date && p.kickoff.getTime() <= at
+  const locked = (p: LineupPlayer) => hasStarted(p, at)
 
+  // A duplicate ID could otherwise appear in a locked seat and an open seat together.
+  const roster = [...starters.flatMap(s => s.player ? [s.player] : []), ...bench]
+  if (new Set(roster.map(p => p.sleeperId)).size !== roster.length || roster.some(p => !p.sleeperId)) return null
   const open: number[] = []
   let lockedSeats = 0
   for (let i = 0; i < starters.length; i += 1) {
@@ -77,7 +84,7 @@ export function optimizeLineup(args: {
       lockedSeats += 1
       continue
     }
-    if (slot.player && valueOf(slot.player) == null) return null
+    if (slot.player && lineupPoints(slot.player) == null) return null
     open.push(i)
   }
   if (open.length === 0) return null
@@ -85,7 +92,7 @@ export function optimizeLineup(args: {
   type Candidate = { id: string; player: LineupPlayer; value: number; position: string }
   const pool = new Map<string, Candidate>()
   const add = (p: LineupPlayer) => {
-    const value = valueOf(p)
+    const value = lineupPoints(p)
     const position = (p.position ?? '').trim().toUpperCase()
     if (value == null || !position || locked(p) || pool.has(p.sleeperId) || args.canStart?.(p) === false) return
     pool.set(p.sleeperId, { id: p.sleeperId, player: p, value, position })
@@ -105,7 +112,7 @@ export function optimizeLineup(args: {
     players: [...pool.values()].map((c) => ({ playerId: c.id, positions: [c.position], points: c.value })),
   })
 
-  const currentTotal = round1(open.reduce((sum, i) => sum + (starters[i].player ? valueOf(starters[i].player!) ?? 0 : 0), 0))
+  const currentTotal = round1(open.reduce((sum, i) => sum + (starters[i].player ? lineupPoints(starters[i].player!) ?? 0 : 0), 0))
   const bestTotal = round1(result.total)
   const gain = round1(bestTotal - currentTotal)
   if (gain < NO_CHANGE_EPSILON) return { state: 'optimal', currentTotal, lockedSeats }
@@ -121,10 +128,11 @@ export function optimizeLineup(args: {
     if (!inId || inId === current?.sleeperId) continue
     const incoming = pool.get(inId)!
     changes.push({
+      inId, outId: current?.sleeperId ?? null,
       slotIndex: i,
       slotLabel: starters[i].slotLabel,
       outName: current?.name ?? null,
-      outProjected: current ? valueOf(current) : null,
+      outProjected: current ? lineupPoints(current) : null,
       inName: incoming.player.name,
       inProjected: incoming.value,
     })

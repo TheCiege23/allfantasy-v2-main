@@ -23,6 +23,12 @@ vi.mock('@/lib/commissioner/permissions', () => ({ isCommissioner: h.commish, as
 vi.mock('@/lib/guillotine/guillotineAdvancedSettings', () => ({ readGuillotineAdvanced: vi.fn(async () => null), saveGuillotineAdvanced: vi.fn() }))
 // Last words are read by the summary too (lib/guillotine/lastWordsStore.ts); not what this file tests.
 vi.mock('@/lib/guillotine/lastWordsStore', () => ({ loadLastWordsState: vi.fn(async () => null), saveLastWords: vi.fn(), removeLastWords: vi.fn() }))
+vi.mock('@/lib/guillotine/releaseTiming', () => ({ isFirstComeLeague: vi.fn(async () => false) }))
+// Backstop, as in guillotine-summary-escapes-route.test.ts: a read this file does not mock fails at once instead of
+// retrying the pinned 127.0.0.1:1 until the test times out.
+vi.mock('@/lib/prisma', () => ({
+  prisma: new Proxy({}, { get: (_t, model) => { throw new Error(`unmocked prisma.${String(model)} in the next-chop-pick test`) } }),
+}))
 vi.mock('@/lib/guillotine/nextChopPickStore', () => ({ loadNextChopPickState: h.load, saveNextChopPick: h.save, saveTopScorerPick: h.saveTop }))
 
 import { NextRequest } from 'next/server'

@@ -82,18 +82,36 @@ describe('Select all / Clear', () => {
     discoverProviderLeagues.mockResolvedValue({ ok: true, data: { leagues: LEAGUES, accountLabel: 'me' } })
     render(<ImportV4 defaultProvider="sleeper" />)
     await screen.findByText('Dynasty Dragons')
+    expect(screen.getByText('0 of 3 selected')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Select all new leagues' }))
     expect(screen.getByText('2 of 3 selected')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
     expect(screen.getByText('0 of 3 selected')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Pick at least one league/ })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all new leagues' }))
     expect(screen.getByText('2 of 3 selected')).toBeTruthy()
     expect(
       (screen.getByLabelText('Include Removed One in the import') as HTMLInputElement).checked,
     ).toBe(false)
   })
+})
+
+it('filters by size and previews only the chosen Sleeper league before any write', async () => {
+  discoverProviderLeagues.mockResolvedValue({ ok: true, data: { leagues: [...LEAGUES, {
+    sourceId: 'big', season: '2025', totalTeams: 14, name: 'Fourteen',
+  }] } })
+  fetchImportPreview.mockReturnValue(new Promise(() => {}))
+  render(<ImportV4 defaultProvider="sleeper" />)
+  fireEvent.change(await screen.findByLabelText('Team count'), { target: { value: '14' } })
+  expect(screen.queryByText('Dynasty Dragons')).toBeNull()
+  fireEvent.click(screen.getByLabelText('Include Fourteen in the import'))
+  fireEvent.click(screen.getByRole('button', { name: 'Review league' }))
+  expect(fetchImportPreview.mock.calls[0][1]).toBe('big')
+  expect(screen.getByText(/Fourteen · 2025 · 14 teams/)).toBeTruthy()
+  expect(screen.queryByText(/Dynasty Dragons/)).toBeNull()
+  expect(submitImportCreation).not.toHaveBeenCalled()
 })
 
 describe('the connect guide', () => {
@@ -103,6 +121,24 @@ describe('the connect guide', () => {
     expect(screen.getByRole('tab', { name: 'Chrome / Edge' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Safari' })).toBeTruthy()
     expect(screen.getByText(/Phone browsers can.t show cookies/)).toBeTruthy()
+  })
+
+  it('only requests ESPN guide images included in the build', () => {
+    const src = '/import-guides/espn/02-chrome-devtools-application-cookies.png'
+    vi.stubEnv('NEXT_PUBLIC_ESPN_GUIDE_IMAGES', src)
+    try {
+      render(<ImportV4 defaultProvider="espn" />)
+      const images = () => Array.from(document.querySelectorAll('img[src^="/import-guides/espn/"]'), img => img.getAttribute('src'))
+      expect(images()).toEqual([src])
+      for (const name of ['Safari', 'Firefox']) {
+        fireEvent.click(screen.getByRole('tab', { name }))
+        expect(images()).toEqual([])
+      }
+      fireEvent.click(screen.getByRole('tab', { name: 'Chrome / Edge' }))
+      expect(images()).toEqual([src])
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('offers Fantrax both ways in', () => {
@@ -153,3 +189,147 @@ describe('bring your leaguemates', () => {
     expect(screen.queryByTestId('import-invite-card')).toBeNull()
   })
 })
+
+describe('import navigation and selection', () => {
+  it('tracks the visible step and returns keyboard focus to the last platform', () => {
+    render(<ImportV4 />)
+    const step = () => document.querySelector('[aria-current="step"]')?.textContent
+    expect(step()).toContain('Platform')
+    fireEvent.click(screen.getByTestId('import-tab-fleaflicker'))
+    expect(step()).toContain('Find leagues')
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
+    fireEvent.click(screen.getByTestId('import-back-to-platforms'))
+    expect(document.activeElement).toBe(screen.getByTestId('import-tab-fleaflicker'))
+  })
+
+  it('lets the league name toggle selection without opening preview or committing', async () => {
+    discoverProviderLeagues.mockResolvedValue({ ok: true, data: { leagues: LEAGUES, accountLabel: 'me' } })
+    render(<ImportV4 defaultProvider="sleeper" />)
+    const name = await screen.findByText('Dynasty Dragons')
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('Review')
+    expect(screen.queryByText(/All ticked/)).toBeNull()
+    fireEvent.click(name)
+    expect(screen.getByText('1 of 3 selected')).toBeTruthy()
+    expect(fetchImportPreview).not.toHaveBeenCalled()
+    expect(submitImportCreation).not.toHaveBeenCalled()
+  })
+})
+
+describe('returning managers', () => {
+  const saved = { id: 'af1', platform: 'sleeper', sourceId: 'l1', season: 2026, sport: 'NFL', name: 'Saved league' }
+
+  it('keeps the picker first even with linked accounts and excludes existing leagues from bulk selection', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ leagues: [saved] }) })))
+    discoverProviderLeagues.mockResolvedValue({ ok: true, data: { leagues: LEAGUES } })
+    render(<ImportV4 yahooConnected />)
+    await waitFor(() => expect(screen.getByTestId('import-manage-tab').textContent).toContain('1'))
+    expect(screen.queryByText('Saved league')).toBeNull()
+    expect(discoverProviderLeagues).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('import-manage-tab'))
+    expect(await screen.findByText('Saved league')).toBeTruthy()
+    expect(document.querySelector('.af-im-library [data-platform="sleeper"] img')).toBeTruthy()
+    expect(discoverProviderLeagues).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('import-add-tab'))
+    fireEvent.click(screen.getByTestId('import-tab-sleeper'))
+    const pending = await screen.findByTestId('import-pending')
+    expect(pending.textContent).toContain('Dynasty Dragons')
+    expect(screen.getByRole('button', { name: /Already imported/ })).toBeTruthy()
+    expect(screen.queryByLabelText('Include Dynasty Dragons in the import')).toBeNull()
+    expect(screen.queryByTestId('import-league-select-l1')).toBeNull()
+    expect(screen.getAllByText('Done')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Select all new leagues' }))
+    expect(screen.getByText('1 of 2 selected')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    fireEvent.click(screen.getByTestId('import-manage-tab'))
+    fireEvent.click(screen.getByTestId('import-add-tab'))
+    expect(screen.getByText('0 of 2 selected')).toBeTruthy()
+    expect(submitImportCreation).not.toHaveBeenCalled()
+  })
+
+  it('only syncs the requested eligible league and never submits an import', async () => {
+    const post = vi.fn()
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/core/sync') {
+        post(JSON.parse(String(options?.body)))
+        return { ok: true, json: async () => ({ ok: true, results: [{ key: 'sleeper:l1', status: 'synced' }] }) }
+      }
+      return { ok: true, json: async () => ({ syncAvailable: true, leagues: [
+        { ...saved, syncKey: 'sleeper:l1' },
+        { ...saved, id: 'af2', name: 'Paused league', paused: true, syncKey: 'sleeper:l2' },
+      ] }) }
+    }))
+    render(<ImportV4 />)
+    fireEvent.click(screen.getByTestId('import-manage-tab'))
+    const action = await screen.findByRole('button', { name: 'Sync Saved league' })
+    expect(screen.queryByRole('button', { name: 'Sync Paused league' })).toBeNull()
+    fireEvent.click(action)
+    await waitFor(() => expect(post).toHaveBeenCalledWith({ only: ['sleeper:l1'] }))
+    expect(submitImportCreation).not.toHaveBeenCalled()
+  })
+
+  it('shows server outcomes while the next request is still pending', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ leagues: [] }) })))
+    discoverProviderLeagues.mockResolvedValue({ ok: true, data: { leagues: LEAGUES } })
+    let finish!: () => void
+    const pending = new Promise(resolve => { finish = () => resolve({ ok: true }) })
+    submitImportCreation.mockResolvedValueOnce({ ok: false, status: 500, error: 'Timed out' })
+      .mockReturnValueOnce(pending)
+    render(<ImportV4 defaultProvider="sleeper" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all new leagues' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 2 leagues' }))
+    const progress = await screen.findByTestId('import-live')
+    expect(progress.querySelector('[data-platform="sleeper"] img')).toBeTruthy()
+    await waitFor(() => expect(submitImportCreation).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('1')
+    expect(screen.getByText('Failed')).toBeTruthy()
+    expect(screen.queryByTestId('import-pending')).toBeNull()
+    finish()
+    const results = await screen.findByTestId('import-results')
+    expect(results.querySelector('[data-platform="sleeper"] img')).toBeTruthy()
+    expect(results.querySelector('.af-result-check')).toBeNull()
+    expect(screen.queryByTestId('import-live')).toBeNull()
+  })
+
+  it('retries only failed imports and retains the original successful league', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ leagues: [] }) })))
+    discoverProviderLeagues.mockResolvedValue({ ok: true, data: { leagues: LEAGUES } })
+    submitImportCreation.mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, status: 500, error: 'Timed out' })
+      .mockResolvedValueOnce({ ok: true })
+    render(<ImportV4 defaultProvider="sleeper" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all new leagues' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 2 leagues' }))
+    expect(await screen.findByText('Timed out')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect((await screen.findByTestId('import-bulk-all-in')).querySelector('.af-result-check')).toBeTruthy()
+    expect(submitImportCreation.mock.calls.map(args => args[1])).toEqual(['l1', 'l2', 'l2'])
+    expect(screen.queryByTestId('import-pending')).toBeNull()
+  })
+
+  it('finishes without a second import if all discovered leagues are already present', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ leagues: [saved] }) })))
+    discoverProviderLeagues.mockResolvedValue({ ok: true, data: { leagues: [LEAGUES[0]] } })
+    render(<ImportV4 defaultProvider="sleeper" />)
+    await screen.findByTestId('import-all-existing')
+    expect(screen.getAllByText('Done')).toHaveLength(4)
+    expect(screen.queryByTestId('import-pending')).toBeNull()
+    expect(submitImportCreation).not.toHaveBeenCalled()
+  })
+})
+
+describe('platform artwork', () => {
+  it('uses local, decorative artwork for all six sources and preserves the name on failure', () => {
+    render(<ImportV4 />)
+    for (const id of ['sleeper', 'espn', 'fantrax', 'mfl', 'fleaflicker', 'yahoo']) {
+      const row = screen.getByTestId('import-tab-' + id)
+      const logo = row.querySelector('img')
+      expect(logo).toHaveAttribute('alt', '')
+      expect(logo?.getAttribute('src')).toContain('/brand/import/' + id + '.')
+    }
+    const sleeper = screen.getByTestId('import-tab-sleeper')
+    fireEvent.error(sleeper.querySelector('img')!)
+    expect(sleeper.querySelector('[aria-hidden]')).toHaveTextContent('S')
+    expect(sleeper).toHaveAccessibleName(/Sleeper/)
+  })
+})
+

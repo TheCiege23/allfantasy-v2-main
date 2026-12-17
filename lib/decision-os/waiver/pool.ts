@@ -36,6 +36,8 @@
  * targets" — which a reader would take for "nobody is worth adding".
  */
 import { prisma } from '@/lib/prisma'
+import { rosterIdForPoolRow } from '@/lib/waiver-wire/nflRosterIdForPoolRow'
+import { countTowardRosterLimit, leagueRosterLimit } from '@/lib/league/rosterLimit'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { getPlayerPoolForSport } from '@/lib/sport-teams/SportPlayerPoolResolver'
 import { sleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
@@ -69,6 +71,16 @@ export interface WaiverPoolPricing {
 }
 
 export interface WaiverPool {
+  /** Live snapshot for the claim preview only. Never replace scoring/receipt keys with transaction IDs. */
+  claimContext?: {
+    platform: string | null
+    rosterId: string
+    balance: number | null
+    priority: number | null
+    held: number
+    limit: number | null
+    transactionIds: Map<string, string | null>
+  } | null
   availablePlayers: WaiverPoolCandidate[]
   /**
    * The asker's own players, slotted and priced.
@@ -181,10 +193,10 @@ function slotsOf(playerData: unknown): Map<string, WaiverRosterPlayer['slot']> {
 export async function loadWaiverPool(leagueId: string, sport: string, rosterId?: string | null): Promise<WaiverPool> {
   const [league, rosterRows, pool, projectionWeek] = await Promise.all([
     prisma.league
-      .findUnique({ where: { id: leagueId }, select: { settings: true, leagueType: true, leagueSize: true, season: true, platform: true } })
+      .findUnique({ where: { id: leagueId }, select: { settings: true, leagueType: true, leagueSize: true, season: true, platform: true, rosterSize: true, irSlots: true, sport: true } })
       .catch(() => null),
     prisma.roster
-      .findMany({ where: { leagueId }, select: { id: true, platformUserId: true, playerData: true } })
+      .findMany({ where: { leagueId }, select: { id: true, platformUserId: true, playerData: true, waiverPriority: true, faabRemaining: true } })
       .catch(() => []),
     getPlayerPoolForSport(sport, { limit: POOL_LIMIT }),
     import('@/lib/core-app/playerProjections')
@@ -248,7 +260,7 @@ export async function loadWaiverPool(leagueId: string, sport: string, rosterId?:
   const declared = declaredAvailability(league?.platform, (rosterRows as RosterRow[]).map((r) => r.playerData))
 
   const available = declared && !declared.verified ? [] : pool.filter((p) => {
-    const ids = [p.player_id, p.external_source_id].filter(Boolean) as string[]
+    const ids = [p.player_id, p.external_source_id, rosterIdForPoolRow(sport, p)].filter(Boolean) as string[]
     if (ids.some((id) => rosteredIds.has(id))) return false
     if (declared?.hides({ name: p.full_name, position: p.position, team: p.team_abbreviation })) return false
     return !untranslated.hides(p)
@@ -422,7 +434,18 @@ export async function loadWaiverPool(leagueId: string, sport: string, rosterId?:
 
   const tradeNeedEvidence = await loadTradeNeedEvidence(sport, leagueTraits).catch(() => undefined)
 
+  const mine = rosterRows.find(row => row.id === rosterId)
+  const capacity = league && leagueRosterLimit(league, 20)
   return {
+    claimContext: mine && league && capacity ? {
+      platform: league.platform,
+      rosterId: mine.id,
+      balance: mine.faabRemaining ?? null,
+      priority: mine.waiverPriority ?? null,
+      held: countTowardRosterLimit(mine.playerData, capacity.counts),
+      limit: league.rosterSize != null || capacity.counts === 'active' ? capacity.limit : null,
+      transactionIds: new Map(deduped.map(row => [row.player_id, rosterIdForPoolRow(sport, row)])),
+    } : null,
     availablePlayers,
     myRoster,
     leagueRosters: allRosters,

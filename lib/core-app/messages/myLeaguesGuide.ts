@@ -42,6 +42,8 @@ export const myLeaguesGuideMessages = defineMessages({
     filterMore: 'Filters',
     // Groups
     needsTitle: 'Needs you',
+    allLeagues: 'Your leagues',
+    otherNeeds: 'Other leagues needing you',
     needsBlurb: 'A starter who is out or questionable, an empty slot, waivers to review, a draft under way, or a lineup we could not check.',
     playingTitle: 'In season',
     playingBlurb: 'Nothing to do today. Hurt bench players are noted on the row.',
@@ -107,6 +109,8 @@ export const myLeaguesGuideMessages = defineMessages({
     createLeague: 'Crear una liga',
     filterMore: 'Filtros',
     needsTitle: 'Te necesitan',
+    allLeagues: 'Tus ligas',
+    otherNeeds: 'Otras ligas que te necesitan',
     needsBlurb: 'Un titular baja o en duda, un puesto vacío, reclamos por revisar, un draft en curso o una alineación que no pudimos revisar.',
     playingTitle: 'En temporada',
     playingBlurb: 'Nada que hacer hoy. Los suplentes lesionados se anotan en la fila.',

@@ -66,13 +66,14 @@
  */
 
 .af-core {
-  --bg: #06070f;
-  --surface: #0d1020;
-  --surface2: #0a0c1a;
-  --rail: #0a0c1a;
-  --line: rgba(255, 255, 255, 0.07);
-  --line2: rgba(255, 255, 255, 0.13);
-  --text: #eef0fa;
+  /* Keep these landing page colors literal for the league contrast checks. */
+  --bg: #06111e;
+  --surface: #0a1d30;
+  --surface2: #081829;
+  --rail: #06111e;
+  --line: #28445c;
+  --line2: #35546c;
+  --text: #f4f9fc;
   /*
    * ⚠ `--muted` AND `--faint` ARE RAISED ABOVE THE HANDOFF'S VALUES IN ALL THREE
    * THEMES. Second intentional divergence from tokens.css; see the semantic-tone
@@ -111,13 +112,13 @@
    * alias resolves against THAT one, not this. Nothing outside the af-* screens
    * moves.
    */
-  --text2: #c3c9e6;
-  --muted: #989fc2;
-  --faint: #7d84a8;
-  --accent: #22d3ee;
-  --accent-ink: #04050c;
-  --accent-soft: rgba(34, 211, 238, 0.12);
-  --accent-line: rgba(34, 211, 238, 0.28);
+  --text2: #c9d9ea;
+  --muted: #adc2d8;
+  --faint: #98b0ca;
+  --accent: #65e4fa;
+  --accent-ink: #031427;
+  --accent-soft: rgba(101, 228, 250, 0.10);
+  --accent-line: rgba(101, 228, 250, 0.32);
   --good: #34d399;
   --warn: #fbbf24;
   --bad: #fb5b78;
@@ -126,9 +127,8 @@
   --bad-soft: rgba(251, 91, 120, 0.12);
   --chip: rgba(255, 255, 255, 0.05);
   --chip-line: rgba(255, 255, 255, 0.1);
-  --hero: radial-gradient(760px 420px at 18% 10%, rgba(34, 211, 238, 0.14), transparent 68%),
-    radial-gradient(600px 380px at 88% 30%, rgba(59, 130, 246, 0.12), transparent 70%);
-  --chimmy: linear-gradient(160deg, #141c3a, #0d1020 58%);
+  --hero: radial-gradient(ellipse 64% 115% at 82% 55%, #0c3953, transparent 85%);
+  --chimmy: linear-gradient(160deg, #0c3953, #0b2034 65%);
   --shadow: 0 40px 120px -60px rgba(0, 0, 0, 0.9);
   /*
    * Categorical chart series (Commissioner Hub activity charts): waiver claims, trades,
@@ -515,9 +515,19 @@ html[data-mode='af'] .af-core {
   color: var(--faint);
 }
 
-.af-core .af-display {
-  font-weight: 900;
-  letter-spacing: -0.03em;
+.af-core :is(h1, .af-hg-title, .af-display):not(.af-num, .af-label, .af-lp-wordmark) {
+  font-family: var(--af-display-face, Anton, Impact, Archivo, sans-serif);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.af-core :is(.af-script, .af-hg-title em, .af-display em) {
+  font: 400 1.14em/1.15 var(--af-script-face, 'Sedgwick Ave Display', Archivo, sans-serif);
+  color: var(--accent);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 /* ── Structure ───────────────────────────────────────────────────────── */

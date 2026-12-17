@@ -1,5 +1,8 @@
 'use client'
 
+import './universal-draft.css'
+import { ManagerPortrait } from './TournamentTools'
+
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { SurvivorTribeBadge, SurvivorTribeMark } from '@/components/league/survivor/SurvivorTribeBadge'
 import { ArrowLeft, ArrowLeftRight, ArrowRight, ChevronLeft, ChevronRight, Gavel, Lock, UserRound } from 'lucide-react'
@@ -20,7 +23,7 @@ import { keeperPlayerKeys } from '@/lib/keeper/keeperPlayerKey'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader'
-import { useStickyBoardHeader } from './useStickyBoardHeader'
+import { findVerticalScroller, pinnedBarHeight, useStickyBoardHeader } from './useStickyBoardHeader'
 import { OPEN_SEAT_LABEL, seatDisplayName } from '@/lib/draft-room/seatLabel'
 import { tradeForPickTileEligible } from '@/lib/draft-room/tradeForPick'
 import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
@@ -287,7 +290,21 @@ function DraftBoardInner({
   }, [draftType])
   const pickRound = (manual: (prev: number) => number) => {
     setFollowLive(false)
-    setSelectedRound(manual)
+    const next = Math.min(rounds, Math.max(1, manual(selectedRound)))
+    setSelectedRound(next)
+    // Scroll the vertical pane only. scrollIntoView also resets the team column on phones.
+    window.requestAnimationFrame(() => {
+      const grid = teamGridRef.current
+      const row = grid?.querySelector<HTMLElement>(`[data-testid="draft-board-round-${next}"]`)
+      if (!grid || !row) return
+      const pane = findVerticalScroller(grid)
+      const bounds = row.getBoundingClientRect()
+      const top = (pane ? pane.getBoundingClientRect().top + pinnedBarHeight(pane) : 0)
+        + (teamHeaderRef.current?.offsetHeight ?? 0)
+      const bottom = pane ? pane.getBoundingClientRect().top + pane.clientHeight : window.innerHeight
+      const delta = bounds.top < top ? bounds.top - top : Math.max(0, bounds.bottom - bottom + 4)
+      if (delta) (pane ?? window).scrollBy({ top: delta, behavior: 'instant' })
+    })
   }
   const scrollToLivePick = () => {
     if (currentOverallPick == null) return
@@ -589,6 +606,7 @@ function DraftBoardInner({
           ? 'relative flex flex-col overflow-hidden rounded-2xl border border-cyan-400/20 bg-[linear-gradient(165deg,rgba(15,23,42,0.92)_0%,rgba(6,13,26,0.98)_45%,rgba(4,9,17,1)_100%)] shadow-[0_24px_72px_rgba(0,0,0,0.55),0_0_0_1px_rgba(34,211,238,0.06),inset_0_1px_0_rgba(255,255,255,0.06)]'
           : 'relative flex flex-col overflow-hidden rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#070f22] via-[#060d1e] to-[#050a14] shadow-[0_20px_60px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.04)]'
       }
+      data-draft-view="option-a" data-draft-format={draftType}
       data-testid="draft-board"
     >
       <div
@@ -769,6 +787,9 @@ function DraftBoardInner({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="min-w-0 truncate text-sm font-semibold text-white">
+                      <span className="mr-1 inline-flex h-6 w-6 overflow-hidden rounded-full align-middle">
+                        <ManagerPortrait name={column.displayName || 'Open seat'} url={teamMetaByRoster?.[column.rosterId]?.avatarUrl}/>
+                      </span>
                       {column.displayName}
                       {currentUserRosterId && column.rosterId === currentUserRosterId ? <span className="ml-1 text-[11px] font-bold uppercase text-cyan-300">You</span> : null}
                     </p>
@@ -869,7 +890,7 @@ function DraftBoardInner({
             ⚠ PHONE COLUMNS ARE CAPPED (2026-10-29). Below sm the grid is `min-w-max`, and a `1fr`
             track there grows to its longest content — one "steve21011gmailcom's Team" made every
             column ~157px, so a phone showed 2.6 teams. Below md `--af-board-col-max` pins a column
-            to 84px (names truncate; the header cell's `title` keeps the full name). md+ leaves it
+            to 84px (names wrap; the header cell's `title` keeps the full name). md+ leaves it
             unset, so BOARD_COLUMN resolves to its plain `minmax(84px, 1fr)`.
           */}
           <div ref={teamGridRef} className="min-w-max sm:min-w-full max-md:[--af-board-col-max:84px]" data-testid="draft-board-grid">
@@ -904,9 +925,10 @@ function DraftBoardInner({
                 return (
                 <div
                   key={entry.rosterId}
+                  data-turn={currentOwnerSlot === entry.slot}
                   data-testid={`draft-board-team-header-slot-${entry.slot}`}
                   title={[headerName, entry.tribe ? `${entry.tribe.name} tribe` : null, meta?.aiArchetypeLabel ?? null].filter(Boolean).join(' · ')}
-                  className={`group relative flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 transition duration-150 ${
+                  className={`group relative flex min-h-12 md:h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 transition duration-150 ${
                     currentOwnerSlot === entry.slot ? 'text-cyan-100' : 'text-white/85'
                   } ${isUser ? 'bg-white/[0.16] ring-1 ring-inset ring-white/70' : ''}`}
                   data-viewer={isUser ? 'true' : undefined}
@@ -962,7 +984,7 @@ function DraftBoardInner({
                     ) : null}
                   </span>
                   <span
-                    className={`w-full truncate text-center text-[11px] leading-none ${
+                    className={`w-full md:truncate max-md:[overflow-wrap:anywhere] max-md:leading-[12px] text-center text-[11px] leading-none ${
                       isUser ? 'font-bold text-white' : 'font-medium text-white/72'
                     }`}
                   >

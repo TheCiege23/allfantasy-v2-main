@@ -8,6 +8,7 @@ import { resolveRedraftRosterIds } from '@/lib/league-runtime/reconcileRosterRed
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 import { resolveRecipients } from '@/lib/notifications/resolveAppUserIds'
 import { prisma } from '@/lib/prisma'
+import { withLeagueWaiverLock } from '@/lib/waiver-wire/leagueWaiverLock'
 import { claimedPlayerIds } from './choppedReleases'
 import {
   CHOP_UNDO_BLOCKER_MESSAGES,
@@ -61,8 +62,10 @@ type ChopContext = {
   choppedAt: Date | null
   choppedRosterIds: string[]
   redraftByEngine: Map<string, string>
-  releases: Array<{ eliminatedRosterId: string; playerId: string }>
+  releases: Array<{ eliminatedRosterId: string; playerId: string; claimedAt: Date | null }>
 }
+
+const PLAYER_BACK_NOTE = 'The commissioner undid the chop, so this player is back on his team.'
 
 async function loadContext(leagueId: string, db: Db = prisma): Promise<ChopContext> {
   const importedLeague = await isImportedLeague(leagueId)
@@ -88,7 +91,7 @@ async function loadContext(leagueId: string, db: Db = prisma): Promise<ChopConte
     week != null && redraftByEngine.size
       ? await db.guillotineWaiverRelease.findMany({
           where: { leagueId, scoringPeriod: week, eliminatedRosterId: { in: [...redraftByEngine.values()] } },
-          select: { eliminatedRosterId: true, playerId: true },
+          select: { eliminatedRosterId: true, playerId: true, claimedAt: true },
         })
       : []
   return { leagueId, importedLeague, gSeason, week, choppedAt, choppedRosterIds, redraftByEngine, releases }
@@ -97,12 +100,17 @@ async function loadContext(leagueId: string, db: Db = prisma): Promise<ChopConte
 async function blockersFor(ctx: ChopContext, db: Db = prisma): Promise<ChopUndoBlocker[]> {
   const { gSeason, week, choppedAt } = ctx
   const redraftIds = [...ctx.redraftByEngine.values()]
-  const [laterChop, claimsProcessed, claimed, droppedByTeam, faabEvent, faabReset, faabBonus] = await Promise.all([
+  const [laterChop, oldEngineClaims, claimsProcessed, claimed, droppedByTeam, faabEvent, faabReset, faabBonus] = await Promise.all([
     gSeason && week != null
       ? db.guillotineElimination.findFirst({ where: { seasonId: gSeason.id, scoringPeriod: { gt: week } }, select: { scoringPeriod: true } })
       : null,
     gSeason?.redraftSeasonId && choppedAt
       ? db.redraftWaiverClaim.count({ where: { seasonId: gSeason.redraftSeasonId, processedAt: { gt: choppedAt } } })
+      : 0,
+    // 🛑 The line above is the retired engine's table. Every run since is recorded here, so undo never saw one. A
+    // cancelled claim was withdrawn, not run.
+    choppedAt
+      ? db.waiverClaim.count({ where: { leagueId: ctx.leagueId, status: { in: ['processed', 'failed'] }, processedAt: { gt: choppedAt } } })
       : 0,
     ctx.releases.length ? claimedPlayerIds(ctx.leagueId, ctx.releases.map((r) => r.playerId), db as typeof prisma) : new Set<string>(),
     // Players dropped AT the chop (the release runs just before the engine stamps choppedAt), not a manager's
@@ -118,6 +126,8 @@ async function blockersFor(ctx: ChopContext, db: Db = prisma): Promise<ChopUndoB
     week != null ? findFaabReset(ctx.leagueId, week, choppedAt, db) : null,
     week != null ? findFaabReset(ctx.leagueId, week, choppedAt, db, 'faab_bonus') : null,
   ])
+  // The award stamps the release row (./choppedReleases.ts): a player won and dropped again is on no roster now.
+  for (const r of ctx.releases) if (r.claimedAt) claimed.add(r.playerId)
   const listed = new Set(ctx.releases.map((r) => r.eliminatedRosterId))
   const teamsWithoutReleaseRecord = (droppedByTeam as Array<{ rosterId: string }>).filter((row) => !listed.has(row.rosterId)).length
   return chopUndoBlockers({
@@ -126,7 +136,7 @@ async function blockersFor(ctx: ChopContext, db: Db = prisma): Promise<ChopUndoB
     latestRecordedWeek: Math.max(gSeason?.currentScoringPeriod ?? 0, laterChop?.scoringPeriod ?? 0),
     seasonComplete: gSeason?.status === 'complete',
     inFinalStage: gSeason?.isInFinalStage === true,
-    claimsProcessedSinceChop: claimsProcessed,
+    claimsProcessedSinceChop: oldEngineClaims + claimsProcessed,
     claimedReleasedPlayers: claimed.size,
     teamsWithoutReleaseRecord,
     unmatchedTeams: ctx.choppedRosterIds.filter((id) => !ctx.redraftByEngine.has(id)).length,
@@ -248,7 +258,7 @@ export async function undoLatestChop(args: { leagueId: string; userId: string; w
     })
     if (!instead.ok) return { ok: false, status: 400, error: instead.error }
 
-    const undone = await prisma.$transaction(async (tx) => {
+    const undo = () => prisma.$transaction(async (tx) => {
       const ctx = await loadContext(leagueId, tx)
       if (ctx.week !== week || ctx.choppedRosterIds.join('|') !== pre.choppedRosterIds.join('|')) {
         return { ok: false as const, status: 409, error: 'The chop changed while you were looking. Refresh and try again.' }
@@ -260,6 +270,12 @@ export async function undoLatestChop(args: { leagueId: string; userId: string; w
       if (error instanceof UndoRefused) return { ok: false as const, status: 409, error: error.message }
       throw error
     })
+    // The released players are free agents until this commits, so it takes turns with waiver runs and adds: a run
+    // could otherwise award one between the check and the restore. Chop lock first, then this one; nothing that
+    // holds the waiver lock takes a chop lock.
+    const locked = await withLeagueWaiverLock(leagueId, 'chop-undo', undo)
+    if (!locked.ran) return { ok: false, status: 409, error: 'Waivers are processing for this league right now. Try again in a moment.' }
+    const undone = locked.value
     if (!undone.ok) return undone
 
     let choppedInsteadRosterIds: string[] = []
@@ -335,9 +351,17 @@ async function applyUndo(tx: Prisma.TransactionClient, ctx: ChopContext, userId:
     gSeason?.redraftSeasonId && releasedPlayerIds.length
       ? await tx.redraftWaiverClaim.updateMany({
           where: { seasonId: gSeason.redraftSeasonId, status: 'pending', addPlayerId: { in: releasedPlayerIds } },
-          data: { status: 'denied', processedAt: new Date(), denialReason: 'The commissioner undid the chop, so this player is back on his team.' },
+          data: { status: 'denied', processedAt: new Date(), denialReason: PLAYER_BACK_NOTE },
         })
       : { count: 0 }
+  // The live engine's claims. Cancelled, not failed: no run judged them, and a failed one reads as a waiver run.
+  const cancelled = releasedPlayerIds.length
+    ? await tx.waiverClaim.updateMany({
+        where: { leagueId, status: 'pending', addPlayerId: { in: releasedPlayerIds } },
+        data: { status: 'cancelled', processedAt: new Date(), resultMessage: PLAYER_BACK_NOTE },
+      })
+    : { count: 0 }
+  const claimsDenied = denied.count + cancelled.count
 
   // The top scorer's bonus ran LAST (./faabBonus.ts), so it is undone first, the same way as the reset below.
   const bonus = await findFaabReset(leagueId, week, ctx.choppedAt, tx, 'faab_bonus')
@@ -417,10 +441,10 @@ async function applyUndo(tx: Prisma.TransactionClient, ctx: ChopContext, userId:
       entityType: 'guillotine_week',
       entityId: `${gSeason?.id ?? 'season'}:${week}`,
       metadata: { week },
-      afterState: { restoredRosterIds: choppedRosterIds, playersRestored, claimsDenied: denied.count },
+      afterState: { restoredRosterIds: choppedRosterIds, playersRestored, claimsDenied },
     },
   })
-  return { playersRestored, claimsDenied: denied.count }
+  return { playersRestored, claimsDenied }
 }
 
 /** The commissioner's pick, chopped for the same week by the real engine, released like any native chop. */

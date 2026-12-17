@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 408 184" fill="none">
+  <defs>
+    <pattern id="grid" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="7" cy="7" r=".8" fill="#56b9ff" opacity=".38"/>
+    </pattern>
+    <radialGradient id="halo">
+      <stop stop-color="#00c7ff" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#008cff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="line">
+      <stop stop-color="#4194ff" stop-opacity=".38"/>
+      <stop offset=".5" stop-color="#65edff"/>
+      <stop offset="1" stop-color="#4194ff" stop-opacity=".38"/>
+    </linearGradient>
+    <linearGradient id="tile" x2=".3" y2="1">
+      <stop stop-color="#1b3b63"/>
+      <stop offset="1" stop-color="#081833"/>
+    </linearGradient>
+    <g id="node">
+      <circle r="22" fill="url(#tile)" stroke="#3f759f" stroke-width="1"/>
+      <circle r="19" stroke="#569ada" stroke-width=".6" opacity=".35"/>
+    </g>
+  </defs>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .pulse { animation: inward 3.6s ease-in-out infinite; }
+      @keyframes inward {
+        0% { stroke-dashoffset: 0; opacity: 0; }
+        40% { opacity: 1; }
+        100% { stroke-dashoffset: -100; opacity: 0; }
+      }
+    }
+  </style>
+  <ellipse cx="204" cy="92" rx="185" ry="92" fill="url(#halo)"/>
+  <path fill="url(#grid)" d="M0 0H408V184H0z"/>
+  <g stroke="url(#line)" stroke-width="1.6">
+    <path d="M83 33h33c26 0 24 42 53 42h70c29 0 27-42 53-42h33M43 92h322M83 151h33c26 0 24-42 53-42h70c29 0 27 42 53 42h33"/>
+  </g>
+  <g class="pulse" opacity="0" stroke="#97f6ff" stroke-width="2" stroke-linecap="round" stroke-dasharray="12 100">
+    <path pathLength="100" d="M83 33h33c26 0 24 42 53 42"/>
+    <path pathLength="100" d="M43 92h126"/>
+    <path pathLength="100" d="M83 151h33c26 0 24-42 53-42"/>
+    <path pathLength="100" d="M325 33h-33c-26 0-24 42-53 42"/>
+    <path pathLength="100" d="M365 92H239"/>
+    <path pathLength="100" d="M325 151h-33c-26 0-24-42-53-42"/>
+  </g>
+  <g fill="#9af7ff" stroke="#00c9ff" stroke-width="5" stroke-opacity=".18">
+    <circle cx="129" cy="37" r="2.4"/><circle cx="300" cy="92" r="2.4"/><circle cx="114" cy="92" r="2.4"/><circle cx="267" cy="132" r="2.4"/>
+  </g>
+  <g stroke="#bdeaff" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(83 33) rotate(-38)">
+      <use href="#node"/>
+      <path d="M-14 0Q0-17 14 0Q0 17-14 0ZM-9-4V4M9-4V4M-5 0H5M-3-2V2M0-2V2M3-2V2"/>
+    </g>
+    <g transform="translate(43 92) rotate(22)">
+      <use href="#node"/><circle r="11"/>
+      <path d="M0-11V11M-11 0H11M-7-8Q1 0-7 8M7-8Q-1 0 7 8"/>
+    </g>
+    <g transform="translate(83 151) rotate(-26)">
+      <use href="#node"/><circle r="11"/>
+      <path d="M-7-8Q0 0-7 8M7-8Q0 0 7 8M-6-4l3 1M-5 0h3M-6 4l3-1M6-4l-3 1M5 0H2M6 4l-3-1"/>
+    </g>
+    <g transform="translate(325 33)">
+      <use href="#node"/><circle r="11"/>
+      <path d="M0-4l4 3-1.5 5h-5L-4-1zM0-4V-9M4-1l6-2M-4-1l-6-2M2.5 4 6 9M-2.5 4-6 9"/>
+    </g>
+    <g transform="translate(365 92) rotate(-16)">
+      <use href="#node"/><ellipse cy="-3" rx="11" ry="5"/>
+      <path d="M-11-3V4C-11 11 11 11 11 4V-3M-7 2v5M-4 3v5"/>
+    </g>
+    <g transform="translate(325 151)">
+      <use href="#node"/>
+      <path d="M-6-10H6V-5C6 5-6 5-6-5ZM-6-7H-11Q-11 0-4 0M6-7H11Q11 0 4 0M0 3V9M-5 10H5"/>
+    </g>
+  </g>
+</svg>

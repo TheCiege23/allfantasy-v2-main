@@ -29,6 +29,33 @@ function gamesOf(r: Record3): number {
   return r.wins + r.losses + r.ties
 }
 
+/** The team the list opens on: you, or the first team in the table. */
+function defaultTeamId(board: StandingsBoard): string {
+  return board.teams.find((t) => t.isYou)?.rosterId ?? board.teams[0]?.rosterId ?? ''
+}
+
+/** A team's swap rows: every other team's schedule it has a played record for. */
+function swapRowsFor(board: StandingsBoard, rosterId: string) {
+  const mine = board.scheduleSwap?.[rosterId]
+  const real = mine?.[rosterId]
+  if (!mine || !real || gamesOf(real) === 0) return null
+  const rows = board.teams
+    .filter((t) => t.rosterId !== rosterId)
+    .map((t, order) => ({ team: t, order, record: mine[t.rosterId] }))
+    .filter((r): r is { team: StandingsBoard['teams'][number]; order: number; record: Record3 } => r.record != null && gamesOf(r.record) > 0)
+  return rows.length > 0 ? { real, rows } : null
+}
+
+/**
+ * Whether `<ScheduleSwap>` draws anything when it first opens. The Standings "More views" link to it
+ * (StandingsBoardView) is shown only when this is true, so the link never opens onto nothing. Same
+ * conditions as the component's own early returns, by construction: both read `swapRowsFor`.
+ */
+export function hasScheduleSwap(board: StandingsBoard): boolean {
+  if (!board.scheduleSwap || board.teams.length < 3) return false
+  return swapRowsFor(board, defaultTeamId(board)) != null
+}
+
 function changeText(diff: number, same: string): string {
   if (Math.abs(diff) < 0.01) return same
   const size = Math.abs(diff)
@@ -41,22 +68,18 @@ export function ScheduleSwap({ board }: { board: StandingsBoard }) {
   const titleId = useHydrationSafeId()
   const selectId = idPart(titleId, 'team')
   const teams = board.teams
-  const [picked, setPicked] = useState<string>(() => teams.find((t) => t.isYou)?.rosterId ?? teams[0]?.rosterId ?? '')
+  const [picked, setPicked] = useState<string>(() => defaultTeamId(board))
 
   const swap = board.scheduleSwap
   if (!swap || teams.length < 3) return null
   const team = teams.find((t) => t.rosterId === picked) ?? teams[0]
-  const mine = swap[team.rosterId]
-  const real = mine?.[team.rosterId]
-  if (!mine || !real || gamesOf(real) === 0) return null
+  const found = swapRowsFor(board, team.rosterId)
+  if (!found) return null
+  const { real } = found
 
-  const rows = teams
-    .filter((t) => t.rosterId !== team.rosterId)
-    .map((t, order) => ({ team: t, order, record: mine[t.rosterId] }))
-    .filter((r): r is { team: (typeof teams)[number]; order: number; record: Record3 } => r.record != null && gamesOf(r.record) > 0)
+  const rows = found.rows
     .map((r) => ({ ...r, diff: winsOf(r.record) - winsOf(real) }))
     .sort((a, b) => b.diff - a.diff || a.record.losses - b.record.losses || a.order - b.order)
-  if (rows.length === 0) return null
 
   const best = rows[0]
   const worst = rows[rows.length - 1]

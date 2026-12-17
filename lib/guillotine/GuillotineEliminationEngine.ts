@@ -11,7 +11,8 @@ import { acquireAutomationLock, releaseAutomationLock } from '@/lib/automation/l
 import { prisma } from '@/lib/prisma'
 import { getGuillotineConfig } from './GuillotineLeagueConfig'
 import { resolveTiebreak } from './GuillotineTiebreakResolver'
-import { evaluateWeek, getDraftSlotByRoster } from './GuillotineWeekEvaluator'
+import { evaluateWeek, getDraftSlotByRoster, type CorrectionOverride } from './GuillotineWeekEvaluator'
+import { BEFORE_CORRECTION_CUTOFF_REASON } from './correctionCutoffReason'
 import { releaseChoppedRosters } from './GuillotineRosterReleaseEngine'
 import { IMPORTED_CHOP_REASON, isImportedLeague } from './importedLeagueGuard'
 import { appendEvent } from './GuillotineEventLog'
@@ -25,7 +26,7 @@ import { UNKNOWN_MANAGER_NAME } from '@/lib/commissioner-managers/managerNames'
 import type { GuillotineChopResult, PeriodScoreRow } from './types'
 import { applyImmunity, immuneRosterIds, readAdvanced, scheduledChops } from './chopSchedule'
 import { applyTopScorerBonus } from './faabBonus'
-import { effectiveReleaseTiming, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
+import { leagueReleaseTiming } from './releaseTiming'
 import { draftSlotTiebreakLastWeek, previousPeriodEnd, readPeriodWeeks } from './eliminationPeriods'
 import { describeFaabPayout, movesChoppedFaab, readFaabOnChop, readFaabOnChopPercent } from './faabOnChop'
 import { markFaabPayoutPending, redistributeChoppedFaab, retryPendingFaabPayouts } from './faabOnChopApply'
@@ -38,6 +39,8 @@ export interface RunEliminationInput {
   weekOrPeriod: number
   season?: number | null
   periodEndedAt?: Date
+  /** The correction wait the caller already applied, when it differs from the league's saved one (bye day). */
+  correctionOverride?: CorrectionOverride
   /** Pre-computed period scores (optional). If not provided, evaluator reads from DB. */
   periodScores?: PeriodScoreRow[]
   /** Commissioner override: exact roster IDs to chop (audit logged). */
@@ -177,6 +180,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
     season: input.season,
     periodScores: input.periodScores,
     periodEndedAt: input.periodEndedAt,
+    correctionOverride: input.correctionOverride,
     periodWeeks: readPeriodWeeks(endgameLeague?.settings),
   })
   const evalResult = evaluated && recoveryScores ? { ...evaluated, scores: recoveryScores, activeRosterIds: recoveryScores.map(row => row.rosterId) } : evaluated
@@ -187,7 +191,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       weekOrPeriod: input.weekOrPeriod,
       choppedRosterIds: [],
       tiebreakStepUsed: null,
-      reason: 'before stat correction cutoff',
+      reason: BEFORE_CORRECTION_CUTOFF_REASON,
     }
   }
   if (evalResult.scores.length === 0) {
@@ -578,12 +582,18 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
     }
   }
 
+  // The timing the chop actually has ("free agents from week N", and a first-come league, make it immediate).
+  const releaseTiming = await leagueReleaseTiming({
+    leagueId: input.leagueId,
+    timing: config.rosterReleaseTiming,
+    settings: endgameLeague?.settings,
+    week: input.weekOrPeriod,
+  })
   if (!input.skipRosterRelease) {
     await releaseChoppedRosters({
       leagueId: input.leagueId,
       rosterIds: choppedRosterIds,
-      // The timing the chop actually has (a "free agents from week N" rule makes it immediate), as the alert says.
-      releaseTiming: effectiveReleaseTiming(config.rosterReleaseTiming, readFreeAgencyFromWeek(endgameLeague?.settings), input.weekOrPeriod),
+      releaseTiming,
     })
   }
 
@@ -655,8 +665,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       choppedRosterIds,
       aliveRosterIds: evalResult.scores.map((s) => s.rosterId),
       displayNames: await getDisplayNamesForRosters(input.leagueId, choppedRosterIds),
-      // From week N on, chopped players are free agents at once (./freeAgencyFromWeek.ts): the alert says so.
-      rosterReleaseTiming: effectiveReleaseTiming(config.rosterReleaseTiming, readFreeAgencyFromWeek(endgameLeague?.settings), input.weekOrPeriod),
+      rosterReleaseTiming: releaseTiming,
       periodWeeks: readPeriodWeeks(endgameLeague?.settings),
       line: chopLine,
     })

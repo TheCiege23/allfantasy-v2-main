@@ -1,5 +1,6 @@
 import { translationsEsParity } from "./translations-es-parity"
 import { leagueRulesCopyEs } from "./league-rules-copy"
+import { rookieLotteryCopyEs } from "./rookie-lottery-copy"
 import { translationsEn } from "./translations-en"
 
 /**
@@ -11,6 +12,7 @@ export const translations: Record<string, Record<string, string>> = {
   es: {
     ...translationsEsParity,
     ...leagueRulesCopyEs,
+    ...rookieLotteryCopyEs,
     "lsh.cc.duesNote": "AllFantasy lleva la cuenta de quién ha pagado. Nunca guarda cuotas de inscripción ni paga premios: cobrar las cuotas y pagar a los ganadores es cosa del comisionado y los miembros.",
 
     // Qué partidos cuentan: NBA/NHL/MLB (lib/redraft/gamesCount.ts).

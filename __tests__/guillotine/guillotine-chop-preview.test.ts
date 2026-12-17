@@ -46,6 +46,10 @@ describe('buildChopPreview', () => {
     expect(p.announcement).toBe('Week 3 — C has been chopped, 5 points behind B. Their roster has been released to waivers.')
   })
 
+  it('says the players are free agents when the chop releases them at once', () => {
+    expect(buildChopPreview(input({ rosterReleaseTiming: 'immediate' })).release).toEqual({ players: 9, when: 'Right after the chop', freeAgents: true })
+  })
+
   it('a tie on the line is named as a tiebreak, not as "0 points behind"', () => {
     expect(chopAnnouncementText(3, ['C'], { margin: 0, survivorName: 'B' })).toBe(
       'Week 3 — C has been chopped, tied with B and out on the tiebreak. Their roster has been released to waivers.',

@@ -320,13 +320,13 @@ function SlotRow({ slot, t }: { slot: Slot; t: (k: string) => string }) {
       : slot.finish === 'Runner-up' ? t('lsEd.dr.runnerUp')
       : slot.finish
   return (
-    <li className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5">
+    <li className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1 rounded-lg px-2 py-1.5">
       <span className="w-9 shrink-0 pt-px text-right font-mono text-[12px] font-bold text-white/50">{pickLabel(1, slot.slot)}</span>
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate text-[13px] font-medium text-white/85">{slot.name}</span>
+      <div className="order-last min-w-0 basis-full [overflow-wrap:anywhere] sm:order-none sm:flex-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 text-[13px] font-medium text-white/85">{slot.name}</span>
           {finish && (
-            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+            <span className={`max-w-full rounded-full px-2 py-0.5 text-[11px] font-bold ${
               slot.finish === 'Champion' ? 'bg-amber-500/20 text-amber-300' : 'bg-white/5 text-white/45'
             }`}>{finish}</span>
           )}
@@ -334,7 +334,7 @@ function SlotRow({ slot, t }: { slot: Slot; t: (k: string) => string }) {
         <p className="mt-0.5 text-[11px] leading-snug text-white/40">{slot.reason}</p>
       </div>
       <span
-        className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+        className={`ml-auto mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
           locked ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/10 text-amber-300'
         }`}
       >
@@ -351,9 +351,13 @@ function Field({ id, label, value, options, onChange }: {
   return (
     <div className="min-w-0 space-y-1">
       <label htmlFor={id} className="block text-[12px] font-semibold text-white/80">{label}</label>
-      <div className="relative min-w-0">
+      {/* Native selects cannot wrap a long choice. Keep the native picker over a wrapping label. */}
+      <div className="relative min-w-0 rounded-lg focus-within:ring-2 focus-within:ring-cyan-300">
+        <span aria-hidden="true" className="block rounded-lg border border-white/15 bg-[#0d1526] px-3 py-2.5 pr-9 text-sm font-medium text-white [overflow-wrap:anywhere]">
+          {options.find(o => o.value === value)?.label}
+        </span>
         <select id={id} value={value} onChange={(e) => onChange(e.target.value)}
-          className="w-full min-w-0 appearance-none truncate rounded-lg border border-white/15 bg-[#0d1526] px-3 py-2.5 pr-9 text-sm font-medium text-white">
+          className="absolute inset-0 h-full w-full min-w-0 cursor-pointer bg-[#0d1526] text-base text-white opacity-0">
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" aria-hidden />

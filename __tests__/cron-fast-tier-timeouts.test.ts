@@ -93,6 +93,16 @@ describe('the real fast tier', () => {
    * the work the 300s was sized for — run only every third tick (`claimRotationTick`). The
    * exception is checked against those two lines, so removing either turns this red again.
    */
+  it('waits for long score reconciliations without overlapping the next scheduled tick', () => {
+    const path = '/api/redraft/score-sync'
+    const { fast } = classifyCrons(readVercelCrons())
+    const schedule = fast.find((job: { path: string }) => job.path === path)?.schedule
+    expect(schedule).toBe('*/5 * * * *')
+    const timeout = timeoutForJob(routeMaxDurationMs(path, (rel: string) => readFileSync(rel, 'utf8')))
+    expect(timeout).toBeGreaterThan(237_491)
+    expect(timeout).toBeLessThan(300_000)
+  })
+
   const BUDGETED_EVERY_TICK: Record<string, RegExp[]> = {
     '/api/cron/trade-grade-notify': [/detectAndNotifyRecent\(\{ deadlineMs: 120_000/, /claimRotationTick\(\)/],
   }

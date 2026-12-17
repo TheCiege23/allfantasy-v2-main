@@ -114,6 +114,11 @@ export type WeatherLookupParams = {
   isIndoor?: boolean
   isDome?: boolean
   roofClosed?: boolean
+  /**
+   * The stadium has a roof, but fetch and store its forecast anyway, marked indoors. `isDome` / `isIndoor` /
+   * `roofClosed` answer "72° and calm" without a fetch or a row; the weather cron wants the row.
+   */
+  roofed?: boolean
   cacheKey?: string
   ttlMs?: number
   /** Skip DB read and force API fetch */
@@ -493,8 +498,8 @@ export async function getWeatherForEvent(params: WeatherLookupParams): Promise<N
 
     const expiresAt = computeExpiresAt(gameTime, fetchedAt, params.ttlMs)
     const normalized = forecastToNormalized(forecast, fetchedAt, expiresAt, {
-      isIndoor: false,
-      isDome: false,
+      isIndoor: Boolean(params.roofed),
+      isDome: Boolean(params.roofed),
       roofClosed: false,
       cacheHit: false,
     })

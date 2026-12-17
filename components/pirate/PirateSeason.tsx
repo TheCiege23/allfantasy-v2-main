@@ -1,9 +1,8 @@
 'use client'
 
 import { useRef, useState, type ReactNode } from 'react'
-import { Anchor, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Shield } from 'lucide-react'
+import { Anchor, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import type { MirrorSide, PirateMirror } from '@/lib/pirate/sleeperMirror'
-import { PirateActionLauncher } from './PirateActionLauncher'
 import './pirate-season.css'
 
 function points(value: number | null) {
@@ -22,15 +21,14 @@ function Portrait({ team }: { team: MirrorSide }) {
 
 type Panel = 'Matchups' | 'Starters' | 'Standings'
 type Props = {
-  leagueId: string; data: PirateMirror; onWeek: (week: number) => void
+  data: PirateMirror; onWeek: (week: number) => void
   pending?: boolean; onRefresh?: () => void; demoActions?: ReactNode
 }
 
-export function PirateSeason({ leagueId, data, onWeek, onRefresh, pending, demoActions }: Props) {
+export function PirateSeason({ data, onWeek, onRefresh, pending, demoActions }: Props) {
   const [panel, setPanel] = useState<Panel>('Matchups')
   const [selection, setSelection] = useState<string | null>(null)
   const top = useRef<HTMLDivElement>(null)
-  const practice = useRef<HTMLDivElement>(null)
   const { week, season, current, weeks, games, teams } = data
   const index = weeks.indexOf(week)
   const mine = teams.find(t => t.mine)
@@ -91,8 +89,7 @@ export function PirateSeason({ leagueId, data, onWeek, onRefresh, pending, demoA
     <div className="ps-body">
       <div className="ps-meta">
         <span>{panel === 'Standings' ? 'Season record · Points for' : panel === 'Matchups' ? 'Week ' + week + ' · All matchups' : 'Week ' + week + ' · Starter points'}</span>
-        {mine && selected !== mine ? <button type="button" onClick={() => setSelection(null)}>My team</button>
-          : !demoActions && <button type="button" aria-haspopup="dialog" onClick={() => practice.current?.querySelector('button')?.click()}>Try Pirate</button>}
+        {mine && selected !== mine ? <button type="button" onClick={() => setSelection(null)}>My team</button> : null}
       </div>
       {panel === 'Matchups' && <>
         {games.map(([a,b]) => {
@@ -121,9 +118,5 @@ export function PirateSeason({ leagueId, data, onWeek, onRefresh, pending, demoA
         </div>)}
       </div>}
     </div>
-    {!demoActions && <div className="ps-practice" ref={practice}>
-      <div><strong><Shield size={16} aria-hidden />Try a Pirate week</strong><span>Sample teams only. Sleeper stays unchanged.</span></div>
-      <PirateActionLauncher leagueId={leagueId} primary="protections" live={false} />
-    </div>}
   </section>
 }

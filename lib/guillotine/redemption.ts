@@ -84,20 +84,43 @@ export function readRedemption(settings: unknown): GuillotineRedemption {
 }
 
 /**
- * Validate a redemption patch. The week must leave at least one chop before it (after `startWeek`) and fall inside
- * the chop window (`endWeek`). Off is always accepted, whatever else is sent.
+ * The first week Redemption can be set for: the week after the league's FIRST CHOP PERIOD ends (2026-12-15).
+ *
+ * A comeback needs a chopped team, and the first chop lands at the end of the first period: the first chop week
+ * itself in a one-week league (so the answer is the week after it, as it always was), the first chop week + 1 in a
+ * two-week league, and so on. Any earlier week has nobody to bring back and its re-entry draft can never open
+ * (./reentryDraft.ts), so the validator refuses it and the rules page does not offer it.
+ */
+export function firstRedemptionWeek(startWeek: number, periodWeeks: number = 1): number {
+  const n = Number.isFinite(periodWeeks) ? Math.max(1, Math.floor(periodWeeks)) : 1
+  return startWeek + n
+}
+
+/**
+ * Validate a redemption patch. The week must leave at least one chop before it (`firstRedemptionWeek`: after
+ * `startWeek`, and after the whole first period when `periodWeeks` is more than one) and fall inside the chop
+ * window (`endWeek`). Off is always accepted, whatever else is sent.
  */
 export function normalizeRedemption(
   raw: unknown,
-  bounds: { startWeek: number; endWeek: number },
+  bounds: { startWeek: number; endWeek: number; periodWeeks?: number },
 ): { ok: true; value: GuillotineRedemption } | { ok: false; message: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, message: 'Turn redemption on or off.' }
   const r = raw as Record<string, unknown>
   if (typeof r.enabled !== 'boolean') return { ok: false, message: 'Turn redemption on or off.' }
   if (!r.enabled) return { ok: true, value: { ...DEFAULT_REDEMPTION } }
   const week = typeof r.week === 'string' && r.week.trim() !== '' ? Number(r.week) : r.week
-  if (typeof week !== 'number' || !Number.isInteger(week) || week <= bounds.startWeek || week > bounds.endWeek) {
-    return { ok: false, message: `The redemption week must be between week ${bounds.startWeek + 1} and week ${bounds.endWeek}, so at least one chop comes before it.` }
+  const firstWeek = firstRedemptionWeek(bounds.startWeek, bounds.periodWeeks ?? 1)
+  if (typeof week !== 'number' || !Number.isInteger(week) || week < firstWeek || week > bounds.endWeek) {
+    // A one-week league gets the message it always got; the extra wording is for multi-week periods only.
+    const multiWeek = firstWeek - bounds.startWeek > 1
+    if (multiWeek && firstWeek > bounds.endWeek) {
+      return { ok: false, message: `There is no week for Redemption: the first chop is at the end of week ${firstWeek - 1}, and the last chop week is week ${bounds.endWeek}.` }
+    }
+    return {
+      ok: false,
+      message: `The redemption week must be between week ${firstWeek} and week ${bounds.endWeek}, so at least one chop comes before it.${multiWeek ? ` The first chop is at the end of week ${firstWeek - 1}.` : ''}`,
+    }
   }
   const lookback = num(r.lookbackWeeks)
   if (!isLookback(lookback)) return { ok: false, message: `Redemption adds up the last ${REDEMPTION_LOOKBACK_CHOICES.join(', ')} weeks.` }

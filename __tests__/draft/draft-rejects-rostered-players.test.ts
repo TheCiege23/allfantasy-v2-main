@@ -69,6 +69,16 @@ async function seedLeagueWithOpenRookieDraft() {
   const summary = await syncCompletedDraftToRedraftSeason(LEAGUE)
   expect(summary.skipped, JSON.stringify(summary)).toBe(false)
 
+  await db.league.update({ where: { id: LEAGUE }, data: { season: 2027 } })
+  await db.sportsDataCache.create({ data: {
+    cacheKey: 'sleeper:nfl:verified-entry:v1', expiresAt: new Date(Date.now() + 60000),
+    data: [
+      { id: 'p-rookie-1', name: 'Eli Ellsworth', year: 2027 },
+      { id: 'p-rookie-2', name: 'Blake Brooks', year: 2027 },
+      { id: 'p-rb-1', name: 'Blake Brooks', year: 2027 },
+    ],
+  } })
+
   await db.draftSession.create({
     data: {
       leagueId: LEAGUE,

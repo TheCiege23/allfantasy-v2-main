@@ -446,7 +446,7 @@ export async function loadWaiverDecisionSlice(args: WaiverDecisionBridgeArgs): P
         poolIncomplete: pool.poolIncomplete,
         pricing: pool.pricing,
       },
-      { decision: buildLiveWaiverDecisionDeps(facts, calibration.calibration) },
+      { decision: buildLiveWaiverDecisionDeps(facts, calibration.calibration, pool, userId) },
     )
 
     if (args.onClaims) {

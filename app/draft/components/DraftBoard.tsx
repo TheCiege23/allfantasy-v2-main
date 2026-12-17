@@ -12,17 +12,21 @@ type Props = {
   numRounds: number
   pickOrder: DraftPickOrderEntry[]
   picks: DraftPickRecord[]
-  currentOverall: number
   sport: string
   playersById: Record<string, DraftPlayerRow>
+  roomId?: string
+  manager?: string
+  mine?: boolean
+  selfIndex?: number
+  currentOverall: number | null
 }
 
-export function DraftBoard({ numTeams, numRounds, pickOrder, picks, currentOverall, sport, playersById }: Props) {
+export function DraftBoard({ numTeams, numRounds, pickOrder, picks, currentOverall, sport, playersById, roomId, manager, mine = false, selfIndex }: Props) {
   const teams = useMemo(() => Array.from({ length: numTeams }, (_, i) => ({
     id: pickOrder[i]?.id ?? String(i + 1), slot: i + 1,
     name: pickOrder[i]?.label ?? ('Team ' + (i + 1)),
-    avatarUrl: pickOrder[i]?.avatarUrl, isCpu: pickOrder[i]?.isCpu,
-  })), [pickOrder, numTeams])
+    isUser: i === selfIndex, avatarUrl: pickOrder[i]?.avatarUrl, isCpu: pickOrder[i]?.isCpu,
+  })), [pickOrder, numTeams, selfIndex])
   const boardPicks = useMemo(() => picks.map(pick => ({
     overall: pick.overallPick, round: pick.round,
     slot: getSlotInRoundForOverall({ overall: pick.overallPick, teamCount: numTeams, draftType: 'snake', thirdRoundReversal: false , reversalRound: null}),
@@ -42,6 +46,7 @@ export function DraftBoard({ numTeams, numRounds, pickOrder, picks, currentOvera
 
   return <div data-testid="legacy-draft-board" className="max-h-[50vh] min-h-[200px] overflow-auto">
     <DraftBoardPreview teams={teams} picks={boardPicks} teamCount={numTeams} rounds={numRounds}
-      sport={sport} poolPlayerById={poolPlayerById} currentOverall={currentOverall <= numTeams * numRounds ? currentOverall : null} />
+      room={roomId ? {id:roomId,manager,mine} : undefined}
+      sport={sport} poolPlayerById={poolPlayerById} currentOverall={currentOverall != null && currentOverall <= numTeams * numRounds ? currentOverall : null} />
   </div>
 }

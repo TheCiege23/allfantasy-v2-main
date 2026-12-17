@@ -1346,8 +1346,14 @@ export async function executeChimmyTool(
 
       case 'get_league_standings': {
         if (!ctx.leagueId || !ctx.userId) return NO_LEAGUE
-        const text = await buildLeagueStandingsContext(ctx.leagueId, ctx.userId)
-        return text || 'No standings are stored for this league. Say so; do not estimate them.'
+        // The Standings side games ride along (lib/chimmy/sideGamesGrounding.ts): same board the screen draws.
+        const [text, sideGames] = await Promise.all([
+          buildLeagueStandingsContext(ctx.leagueId, ctx.userId),
+          import('@/lib/chimmy/sideGamesGrounding')
+            .then((m) => m.buildSideGamesGrounding(ctx.leagueId!, ctx.userId!))
+            .catch(() => null),
+        ])
+        return [text || 'No standings are stored for this league. Say so; do not estimate them.', sideGames].filter(Boolean).join('\n\n')
       }
 
       case 'get_trade_block': {

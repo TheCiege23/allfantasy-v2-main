@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { MatchupCenterPayload } from '@/lib/matchup-center/types'
@@ -169,7 +169,14 @@ export function MatchupTabContainer({ league }: { league: UserLeague }) {
 
   const rows = useMemo(() => (payload ? zipStarters(payload.left, payload.right) : []), [payload])
 
+  const comparisonRequest = useRef(0)
+  useEffect(() => {
+    comparisonRequest.current++
+    setSsOpen(false)
+  }, [league.id, season, week])
+
   const handleStartSit = (a: MatchupPlayerSlot, b: MatchupPlayerSlot) => {
+    const request = ++comparisonRequest.current
     setSsLeft(a)
     setSsRight(b)
     setSsOpen(true)
@@ -179,8 +186,9 @@ export function MatchupTabContainer({ league }: { league: UserLeague }) {
     void (async () => {
       try {
         const r = await runStartSit({ sport: sportU, playerA: a, playerB: b })
-        setSsResult(r)
+        if (request === comparisonRequest.current) setSsResult(r)
       } catch (e) {
+        if (request !== comparisonRequest.current) return
         setSsRefusal(refusalOf(e))
         setSsErr(e instanceof Error ? e.message : 'Start/sit failed')
       }
@@ -308,7 +316,7 @@ export function MatchupTabContainer({ league }: { league: UserLeague }) {
               ))
             )}
           </div>
-          <MatchupInsightsPanel insights={payload.insights} partialData={payload.partialData} leagueId={league.id} onStartSit={handleInsightsStartSit} />
+          <MatchupInsightsPanel insights={payload.insights} partialData={payload.partialData} leagueId={league.id} onStartSit={rows.some(r => r.left && r.right) ? handleInsightsStartSit : undefined} />
         </>
       ) : null}
 
@@ -316,6 +324,7 @@ export function MatchupTabContainer({ league }: { league: UserLeague }) {
         <MatchupStartSitModal
           open={ssOpen}
           onClose={() => {
+            comparisonRequest.current++
             setSsOpen(false)
             setSsLeft(null)
             setSsRight(null)

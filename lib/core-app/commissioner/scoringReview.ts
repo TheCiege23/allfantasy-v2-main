@@ -1,5 +1,5 @@
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
-import { nflScoringDifferences } from '@/lib/core/forecast/scoringDifferences'
+import { nflScoringDifferences, type ScoringDifference } from '@/lib/core/forecast/scoringDifferences'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import type { CoreIssue } from '../outstandingIssues'
 
@@ -32,10 +32,18 @@ type ReviewLeague = {
   guillotineMode?: boolean | null; bestBallMode?: boolean | null; isDynasty?: boolean
 }
 
+export function supportsScoringReview(row: ReviewLeague) {
+  return isNativePlatform(row.platform) && row.sport === 'NFL' && row.leagueType === 'redraft' &&
+    !row.guillotineMode && !row.bestBallMode && !row.isDynasty &&
+    ['', 'standard', 'redraft'].includes(row.leagueVariant ?? '')
+}
+
+export function scoringLabel(field: ScoringDifference['field'], language?: string) {
+  return messagesFor(messages, language)[field]
+}
+
 export function scoringReviewDifferences(row: ReviewLeague, language?: string) {
-  if (!isNativePlatform(row.platform) || row.sport !== 'NFL' || row.leagueType !== 'redraft' ||
-    row.guillotineMode || row.bestBallMode || row.isDynasty ||
-    !['', 'standard', 'redraft'].includes(row.leagueVariant ?? '')) return []
+  if (!supportsScoringReview(row)) return []
   const m = messagesFor(messages, language)
   return nflScoringDifferences(row.settings, row.season).map(d => ({ ...d, label: m[d.field] }))
 }

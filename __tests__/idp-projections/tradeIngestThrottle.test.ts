@@ -26,7 +26,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  */
 const prismaStub = {
   league: { findMany: vi.fn(async () => []) },
-  transactionFact: {
+  transactionFact: { findMany: vi.fn(async () => []),
     upsert: vi.fn(async () => ({})),
     findFirst: vi.fn(async () => null),
   },

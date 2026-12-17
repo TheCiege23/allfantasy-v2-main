@@ -36,6 +36,10 @@ export const SleeperAdapter: ILeagueImportAdapter<SleeperImportPayload> = {
     const rosterCount = rosters.length
     const rostersWithPlayers = rosters.filter((roster) => (roster.player_ids?.length ?? 0) > 0).length
     const previousSeasonCount = raw.previousSeasons?.length ?? 0
+    const trades = new Set((raw.transactions ?? [])
+      .filter(t => t.type === 'trade' && (t.status == null || t.status === 'complete'))
+      .map(t => t.transaction_id).filter(Boolean))
+    const missingFeed = raw.fetchWarnings?.some(w => /^transactions week /i.test(w))
     const hasScoringSettings =
       scoring?.rules?.length != null && scoring.rules.length > 0
     const hasPlayoffSettings =
@@ -99,11 +103,12 @@ export const SleeperAdapter: ILeagueImportAdapter<SleeperImportPayload> = {
               : null,
         },
         historicalRosterSnapshots: {
+          pendingHistory: previousSeasonCount > 0,
           state: previousSeasonCount > 0 ? 'partial' : 'missing',
           count: previousSeasonCount,
           note:
             previousSeasonCount > 0
-              ? 'Historical roster snapshots are completed during post-import backfill, not preview normalization.'
+              ? 'Weekly rosters load after import.'
               : 'No previous Sleeper seasons were discovered for this league.',
         },
         scoringSettings: {
@@ -131,30 +136,14 @@ export const SleeperAdapter: ILeagueImportAdapter<SleeperImportPayload> = {
           state: history.draft_picks.length > 0 ? 'full' : 'missing',
           count: history.draft_picks.length,
         },
-        /*
-         * An empty transaction list is only a GAP when the provider was actually
-         * asked. `raw.transactions` is optional: `undefined` means this payload
-         * never carried them, `[]` means Sleeper was asked and the league has
-         * none — the same idiom this adapter already uses for `tradedPicks`.
-         *
-         * Reporting `missing` for a league that has simply not traded removes the
-         * Trades tab and prints "Sleeper doesn't publish trade history", which is
-         * false. Sleeper publishes it; there is nothing to publish.
-         */
-        tradeHistory:
-          history.transactions.length > 0
-            ? {
-                state: previousSeasonCount > 0 ? 'partial' : 'full',
-                count: history.transactions.length,
-                note:
-                  previousSeasonCount > 0
-                    ? 'Preview normalization includes current-league transactions; full historical trade import happens during backfill.'
-                    : null,
-              }
-            : emptyableHistoryCoverage({
-                fetched: raw.transactions !== undefined,
-                unit: 'trades',
-              }),
+        // Preview only reads this season. Don't confuse waivers and free agents with trades.
+        tradeHistory: missingFeed
+          ? { state: 'partial', count: trades.size, note: 'Some transaction weeks could not be read.' }
+          : previousSeasonCount > 0 && raw.transactions !== undefined
+            ? { state: 'partial', count: trades.size, pendingHistory: true, note: 'Earlier trades load after import.' }
+            : trades.size > 0
+              ? { state: 'full', count: trades.size }
+              : emptyableHistoryCoverage({ fetched: raw.transactions !== undefined, unit: 'trades' }),
         previousSeasons: {
           state: previousSeasonCount > 0 ? 'full' : 'missing',
           count: previousSeasonCount,

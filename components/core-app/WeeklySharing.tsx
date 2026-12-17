@@ -1,4 +1,5 @@
 'use client'
+import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import { useMyReferralLink } from '@/lib/referral/myReferralLink'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
@@ -45,8 +46,14 @@ export function WeeklySharing({ data, path }: { data: WeeklyBlueprint; path?: We
   useEffect(()=>{cardGeneration.current++;setImage(null);setStatus('')},[shareData,path,es])
   useEffect(()=>{
     if (!previewOpen || !canvasRef.current) return
-    try { drawWeeklyShareCard(canvasRef.current,shareData,es,path) }
-    catch { setStatus(m.previewUnavailable) }
+    const canvas = canvasRef.current
+    let active = true
+    void prepareCanvasFonts().then(() => {
+      if (!active) return
+      try { drawWeeklyShareCard(canvas, shareData, es, path) }
+      catch { setStatus(m.previewUnavailable) }
+    })
+    return () => { active = false }
   },[previewOpen,shareData,path,es,m])
   // The sharer's referral link replaces the signed-in-only week URL when there is one (lib/referral/referralShareLink.ts).
   const shareUrl = referralLink ?? WEEK_PUBLIC_URL
@@ -65,6 +72,7 @@ export function WeeklySharing({ data, path }: { data: WeeklyBlueprint; path?: We
     setBusy(true)
     const generation = cardGeneration.current
     try {
+      await prepareCanvasFonts()
       const canvas = document.createElement('canvas'); drawWeeklyShareCard(canvas,shareData,es,path)
       const blob = await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b ? resolve(b) : reject(new Error('Image unavailable')),'image/png'))
       if (generation !== cardGeneration.current) return

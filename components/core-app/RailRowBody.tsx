@@ -7,6 +7,9 @@ import { useMessages } from '@/components/i18n/useMessages'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
+import { PlayoffBracketLabel, PlayoffPositionLabel } from './PlayoffPositionLabel'
+import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
 import type { RailMatchupSummary, RailSideProjectionSummary, RailStandingSummary } from './AfCoreShell'
 import type { LiveRailScore } from './useLiveRailScores'
 import type { ExileRailStatus } from '@/lib/core-app/survivorExileStatus'
@@ -319,6 +322,8 @@ type RailRowBodyProps = {
   matchupHref?: string | null
   /** Your record and place in this league ("6-3 · 2nd"). Absent or null draws no record. */
   record?: RailRecord | null
+  playoffBracket?: PlayoffBracketStatus
+  playoffPosition?: PlayoffPosition | null
   /** An Exile Island row: drawn in place of "Matchup not available yet" when there is no matchup. */
   exileStatus?: ExileRailStatus | null
 }
@@ -359,6 +364,8 @@ export function RailRowBody({
   attention,
   matchupHref,
   record,
+  playoffBracket,
+  playoffPosition,
   exileStatus,
 }: RailRowBodyProps) {
   const msg = useMessages(railRowMessages)
@@ -418,6 +425,9 @@ export function RailRowBody({
           <span className="af-rail-row-flag" data-tone="warn">{msg.tradeOffer}</span>
         ) : null}
       </span>
+      {playoffBracket && !syncPaused ? <PlayoffBracketLabel status={playoffBracket} /> : playoffPosition && !m?.guillotine && !m?.standing?.elimination && !syncPaused && !knockedOutWeek ? (
+        <PlayoffPositionLabel position={playoffPosition} />
+      ) : null}
       {/* An odd-team league's extra game, in place of the bye (lib/redraft/oddTeamExtraMatchupRules.ts). */}
       {m?.extraMatchup ? (
         <span className="af-rail-row-career" data-testid="rail-extra-matchup">{m.extraMatchup.line}</span>

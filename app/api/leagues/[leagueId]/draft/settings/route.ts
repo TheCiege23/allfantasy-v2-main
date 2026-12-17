@@ -16,7 +16,7 @@ import { prisma } from '@/lib/prisma'
 import { validateDraftRoundsFitRoster } from '@/lib/live-draft-engine/RosterFitValidation'
 import { getDraftVariantSettings, updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
 import { sanitizeRoundList } from '@/lib/draft-defaults/draftRoundList'
-import { draftFormatKeyForLeague, isAutoAuction, isDraftExecutionMode, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
+import { draftFormatKeyForLeague, getSettingsTabDraftTypesForFormat, isAutoAuction, isDraftExecutionMode, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
 import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
 import { validateLeagueSettings } from '@/lib/league-settings-validation'
 import { getDraftOrderModeAndLotteryConfig, setDraftOrderModeAndLotteryConfig } from '@/lib/draft-lottery/lotteryConfigStorage'
@@ -324,8 +324,21 @@ export async function PATCH(
   let roundsManual: boolean | null = null
   if (typeof body.draft_type === 'string' && body.draft_type.trim().length > 0) {
     const normalizedDraftType = body.draft_type.trim().toLowerCase()
-    if (isDraftTypeAllowedOnSettingsTab(draftFormatKeyForLeague(leagueForFormat), normalizedDraftType)) {
+    const formatKey = draftFormatKeyForLeague(leagueForFormat)
+    if (isDraftTypeAllowedOnSettingsTab(formatKey, normalizedDraftType)) {
       configPatch.draft_type = normalizedDraftType
+    } else if (normalizedDraftType !== ((await currentVariant()).config?.draft_type ?? 'snake')) {
+      // Refused, not dropped: this used to answer "saved" and change nothing. The type the draft already has
+      // is let through as a no-op, because the Draft tab sends it with every save: a devy league reads back
+      // as plain `snake`, and a Guilly league made before linear was dropped still holds `linear`.
+      return NextResponse.json(
+        {
+          error: `Draft type "${normalizedDraftType}" is not available in this league.`,
+          code: 'DRAFT_TYPE_NOT_ALLOWED',
+          allowed: getSettingsTabDraftTypesForFormat(formatKey),
+        },
+        { status: 400 },
+      )
     }
   }
   /*

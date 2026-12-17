@@ -1,5 +1,8 @@
 'use client'
 
+import { TournamentTools } from './TournamentTools'
+import { TournamentPickStrip } from './TournamentPickStrip'
+
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import CommsDock from '@/components/core-app/comms/CommsDock'
 import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
@@ -966,7 +969,7 @@ export function DraftRoomPageClient({
       const seenKey = roundOneAnnouncementKey(p)
       if (roundOneSeenPickIdsRef.current.has(seenKey)) continue
       roundOneSeenPickIdsRef.current.add(seenKey)
-      if (!rsRoom || !visualsOn || p.round !== 1) continue
+      if (!rsRoom || !visualsOn || p.round !== 1 || p.pickEditorEmpty || p.source === 'keeper' || !p.playerName?.trim()) continue
 
       const assets = resolvePickAnnouncementAssets(p, players)
       setRoundOneAnnouncementQueue((prev) =>
@@ -1247,7 +1250,7 @@ export function DraftRoomPageClient({
     const endpoint = `/api/leagues/${encodeURIComponent(leagueId)}/draft/pool`
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
     try {
-      const res = await fetch(endpoint, { cache: 'no-store' })
+      const res = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(60000) })
       const elapsedMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
       const data = await res.json().catch(() => ({}))
       if (process.env.NODE_ENV !== 'production') {
@@ -1292,7 +1295,7 @@ export function DraftRoomPageClient({
               ? data.entries.length
               : 0
         setDraftPool((prev) => {
-          if (nextPool.entries.length === 0 && prev && prev.entries.length > 0) {
+          if (nextPool.rookieFilterState !== 'applied' && nextPool.entries.length === 0 && prev && prev.entries.length > 0) {
             return prev
           }
           // The live-sync refetch usually returns the copy the room already holds; keeping the old
@@ -1301,7 +1304,7 @@ export function DraftRoomPageClient({
           return nextPool
         })
         setPoolReadiness((prev) => {
-          if (nextEntryCount === 0 && prev?.ready) return prev
+          if (nextPool.rookieFilterState !== 'applied' && nextEntryCount === 0 && prev?.ready) return prev
           return {
             ready: nextEntryCount > 0,
             entryCount: nextEntryCount,
@@ -4677,7 +4680,7 @@ export function DraftRoomPageClient({
     session?.status === 'in_progress' &&
     currentPick?.overall != null &&
     youreUpDismissedOverall !== currentPick.overall
-  const showMobileStickyBar = !youreUpAlertShown
+  const showMobileStickyBar = !youreUpAlertShown && !(session?.status === 'pre_draft' && !currentPick && !draftRoomState.isAuction)
 
   const mobileStickyBar =
     showMobileStickyBar ? (
@@ -5174,6 +5177,34 @@ export function DraftRoomPageClient({
     <DraftRoomShell
       layout="premium"
       leagueAccent={leagueAccent}
+      roomTools={expand => (
+        <TournamentTools sport={String(effectiveDraftSport)} queued={queueFiltered.length}
+          commissioner={isCommissioner ? {
+            name: leagueName,
+            format: session.draftType,
+            status: session.status,
+            busy: Boolean(commissionerLoading),
+            changeClock: !isMirroredFromSleeper && draftUISettings?.commissionerPauseControlsEnabled !== false
+              ? action => { void handleCommissionerAction(action) } : undefined,
+            announce: handleBroadcastOpen,
+            preferences: () => setDraftRoomSettingsOpen(true),
+            advanced: () => setShowCommissionerModal(true),
+          } : undefined}
+          unread={chatMessagesWithAi.filter(message=>message.unread).length}
+          open={tool=>{
+            const surface = currentChimmySurface()
+            if (surface !== 'mobile_tray') expand()
+            if (tool === 'chimmy') openChimmy()
+            else if (surface === 'right_dock') setRightDockOpenRequest(prev=>({tab:tool,key:(prev?.key ?? 0)+1}))
+            else if (surface === 'bottom_dock') setCenterDockTab(tool)
+            else setMobileTab(tool)
+          }}/>
+      )}
+      pickStrip={session.status === 'in_progress' && session.draftType !== 'auction' && (
+        <TournamentPickStrip picks={boardPicks} turn={currentPick ?? null}
+          mine={Boolean(isCurrentUserOnClock) && !isMirroredFromSleeper} inspect={setBoardCardOverall}
+          animate={draftUISettings?.roundOnePickAnnouncementEnabled !== false && !roundOneAnnouncementQueue.length}/>
+      )}
       playerSpacePriority={session.draftType !== 'auction'}
       focusDraftActions={focusedDynastyRoom}
       surfaceVariant={presentationVariant === 'redraft_snake' ? 'redraft_snake' : isDynasty ? 'dynasty' : 'default'}
@@ -5546,6 +5577,11 @@ export function DraftRoomPageClient({
             extraMenuItems={simpleRoom ? simpleRoomMenuItems : undefined}
             showAiOverlays={showAiOverlays}
             poolReadiness={poolReadiness}
+            poolIssue={!poolFetching && !draftPool?.entries.length
+              ? poolError ? 'Could not load the player pool.'
+                : session.draftModeLabel === 'rookie' ? leagueSeasonYear ? `No verified ${leagueSeasonYear} rookies available yet.` : 'No eligible rookies available yet.' : 'No eligible players available yet.'
+              : undefined}
+            onRetryPool={fetchDraftPool}
             dynastySkin={isDynasty}
             dynastyDraftKindLabel={dynastyDraftKindLabel}
             rookieAuctionNote={rookieAuctionNote}

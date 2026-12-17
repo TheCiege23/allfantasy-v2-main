@@ -284,7 +284,8 @@ describe('the lineup lock', () => {
  */
 describe('the blind FAAB auction', () => {
   const BLIND = 'Waiver claims are blind: in the hours before each waiver run, bids are hidden and held, then settled together, highest bid first. A chopped team’s players go to the highest bidder, not the fastest.'
-  it.each(['NFL', 'NBA', 'MLB', 'NHL'])('a %s Guilly league explains it, in English and Spanish', (sport) => {
+  // NCAAF joined on 2026-12-15 (lib/guillotine/blindWaiverCutoff.ts): a college league gets the bid hold too.
+  it.each(['NFL', 'NCAAF', 'NBA', 'MLB', 'NHL'])('a %s Guilly league explains it, in English and Spanish', (sport) => {
     const snapshot = withGuillotineConfig(guillotineRow(sport))
     expect(snapshot.blindAuction).toBe(true)
     const sections = explainLeagueRules(snapshot)
@@ -296,9 +297,11 @@ describe('the blind FAAB auction', () => {
   })
 
   it('a Guilly league in a sport without it, and a redraft league, say nothing about it', () => {
-    const college = withGuillotineConfig(guillotineRow('NCAAF'))
-    expect(college.blindAuction).toBe(false)
-    expect(render(explainLeagueRules(college), 'en')).not.toContain(BLIND)
+    for (const sport of ['NCAAB', 'SOCCER']) {
+      const without = withGuillotineConfig(guillotineRow(sport))
+      expect(without.blindAuction, sport).toBe(false)
+      expect(render(explainLeagueRules(without), 'en'), sport).not.toContain(BLIND)
+    }
     const redraft = ruleSnapshotFromLeague({ ...guillotineRow('NFL'), leagueType: 'redraft', leagueVariant: 'redraft', guillotineMode: false })
     expect(redraft.blindAuction).toBeUndefined()
     expect(render(explainLeagueRules(redraft), 'en')).not.toContain(BLIND)
@@ -351,7 +354,7 @@ describe.each(['NFL', 'NBA', 'NHL'])('full rules — %s guillotine', (sport) => 
     expect(en).toContain('If the lowest scores tie, the first tiebreaker is: fewer season points is chopped.')
     expect(en).toContain('A chop is final 48 hours after the week ends, so stat corrections can count.')
     expect(en).toContain('A chopped team’s unspent FAAB is shared evenly by every team still alive.')
-    expect(en).toContain('A chopped team’s players are released at the next waiver run, so every team can bid on them at the same time.')
+    expect(en).toContain('A chopped team’s players go to waivers, and every team can claim them at the next waiver run.')
     expect(en).toContain('There is no trade deadline.')
   })
 

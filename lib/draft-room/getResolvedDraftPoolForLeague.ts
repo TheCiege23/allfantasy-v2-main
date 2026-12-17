@@ -26,6 +26,8 @@ import { normalizePlayer, type NormalizedDraftEntry } from '@/lib/draft-asset-pi
 import { cooperativeMap } from '@/lib/async-cooperative-map'
 import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
 import { entryRookieVerdict, hasRookieVerdicts, resolveRookieFilterState, type RookieFilterState } from '@/lib/draft-room/rookieFilterState'
+import { availableNflRookies } from '@/lib/draft-room/availableNflRookies'
+import { isClassMember, testNflClass } from '@/lib/draft-room/nflDraftClass'
 import { isRookieDraftEligible, type RookieRuleEntry } from '@/lib/draft-room/dynastyRookieRule'
 import { resolveDraftIdProvenance, type DraftIdProvenance } from './draftIdProvenance'
 import { applySoccerClubNames, applyStoredTeamLogos, loadDraftPoolTeamLogoResolver, loadSoccerClubNames } from '@/lib/draft-room/draftPoolTeamLogos'
@@ -1368,6 +1370,9 @@ async function buildResolvedDraftPoolForLeague(
       : null
   // A two-draft startup (lib/draft-defaults/startupCollegeDraft.ts): the pro draft offers pros only, the
   // college draft college players only, so the board and auto-pick match what each round accepts.
+  if (poolType == null && (isDevyDynasty || isC2C) && draftSession?.draftModeLabel === 'rookie') {
+    poolType = 'rookie'
+  }
   if (poolType == null) poolType = poolTypeForStartupDraftLabel(draftSession?.draftModeLabel, { isC2C, isDevy: isDevyDynasty })
   if (isDevyDynasty && !isC2C && poolType == null && !liveDraftUsesDevyPools) poolType = 'startup_vet'
   if (isC2C && poolType == null && !liveDraftUsesDevyPools) poolType = 'startup_merged'
@@ -1843,7 +1848,7 @@ async function buildResolvedDraftPoolForLeague(
 
   const proNames = new Set(rawList.map((r) => normalizeDraftPoolNameForDedupe(r.name ?? r.playerName ?? r.full_name ?? '')))
   const includeCollegeInPool =
-    mergeCollegePool && !(strictPoolSeparation && (poolType === 'startup_vet' || poolType === 'startup_pro'))
+    mergeCollegePool && poolType !== 'rookie' && !(strictPoolSeparation && (poolType === 'startup_vet' || poolType === 'startup_pro'))
 
   if (includeCollegeInPool) {
     // Same sport scoping as the strict path above. `mergeCollegePool` is NFL/NBA only.
@@ -3173,6 +3178,23 @@ async function buildResolvedDraftPoolForLeague(
     rookieFilterState = filtered.rookieFilterState
     provenNonRookies = filtered.provenNonRookies
     strictRookieBoard = filtered.strictRookieBoard === true
+  }
+
+  if (sport === 'NFL' && !annualCombined &&
+      (draftSession?.playerPool === 'rookies_only' || draftSession?.draftModeLabel === 'rookie')) {
+    const available = await availableNflRookies(leagueId, Number(league?.season), league?.settings)
+    entries = entries.filter(e => e.draftIdProvenance?.namespace === 'sleeper' &&
+      e.rookieVerdict !== 'not_rookie' && !(Number(e.yearsExp) > 0) &&
+      isClassMember(available, e.playerId, e.name))
+    for (const player of testNflClass(league?.settings, leagueId)) {
+      if (!isClassMember(available, player.id, player.name)) continue
+      entries.push(normalizePlayer({
+        playerId: player.id, name: player.name, position: player.position, team: player.team,
+        yearsExp: player.yearsExp, draftYear: player.year, isRookie: true, rookieVerdict: 'rookie',
+      }, sport))
+    }
+    strictRookieBoard = true
+    rookieFilterState = 'applied'
   }
 
   // Phase 2: filter out teamless (free-agent/released) players from the live pool.

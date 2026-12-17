@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const db = vi.hoisted(() => ({
+  $queryRaw: vi.fn(),
   dynastyBackfillStatus: { findMany: vi.fn(), updateMany: vi.fn() },
   league: { findMany: vi.fn() },
 }))
@@ -38,6 +39,7 @@ function request(auth = `Bearer ${SECRET}`) {
 
 beforeEach(() => {
   process.env.CRON_SECRET = SECRET
+  db.$queryRaw.mockReset().mockResolvedValue([])
   telemetry.outcomes.length = 0
   db.dynastyBackfillStatus.findMany.mockReset()
   db.dynastyBackfillStatus.updateMany.mockReset().mockResolvedValue({ count: 1 })
@@ -91,6 +93,31 @@ describe('sleeper-historical-refresh counters', () => {
 
     expect(telemetry.outcomes).toHaveLength(1)
     expect((telemetry.outcomes[0] as { metadata: Record<string, unknown> }).metadata.matchupSeasons).toEqual(expected)
+  })
+
+  it('keeps provider limitations separate from operational failures', async () => {
+    const gap = { attempted: true, backfill: { success: false, status: 'partial' } }
+    backfill.syncSleeperHistoricalBackfillAfterImport
+      .mockResolvedValueOnce({ ...gap, providerGap: 'league' })
+      .mockResolvedValueOnce({ ...gap, providerGap: 'history',
+        matchups: { error: 'missing roster', sourceGapSeasons: [2025] } })
+      .mockResolvedValueOnce({ attempted: true, backfill: { success: true } })
+    const body = await (await GET(request())).json()
+    expect(body).toMatchObject({ ok: true, status: 'success', leaguesFailed: 0, leaguesRefreshed: 1 })
+    expect(body.metadata).toMatchObject({ unavailableLeagues: 1, incompleteHistories: 1, leaguesFailed: 0,
+      matchupSeasons: { leaguesWithError: 0 } })
+    expect(body.errors).toEqual([])
+  })
+
+  it('still reports a failed verification alongside provider gaps', async () => {
+    const failed = { attempted: true, backfill: { success: false, failureMessage: 'verification mismatch' } }
+    backfill.syncSleeperHistoricalBackfillAfterImport
+      .mockResolvedValueOnce({ ...failed, providerGap: 'league' })
+      .mockResolvedValueOnce({ ...failed, historyStatus: 'partial' })
+      .mockResolvedValueOnce({ ...failed, providerGap: 'history' })
+    const body = await (await GET(request())).json()
+    expect(body).toMatchObject({ ok: false, leaguesFailed: 1, status: 'partial' })
+    expect(body.errors).toEqual(['L2: backfill failed: verification mismatch'])
   })
 
   it('reports zeros, not nothing, when no league touched a season', async () => {

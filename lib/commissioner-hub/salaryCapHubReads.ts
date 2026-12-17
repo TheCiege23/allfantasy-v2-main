@@ -7,6 +7,7 @@
  *
  * Never throws: null means "no cap section", and the hub renders exactly as it did before.
  */
+import { isImportedPlatform } from '@/lib/league/isNativeLeague'
 import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 import { getEffectiveCap, getTotalCapHitForRoster, rolloverCarry } from '@/lib/salary-cap/CapCalculationService'
@@ -23,18 +24,18 @@ export async function loadSalaryCapHubHealth(leagueId: string): Promise<SalaryCa
     const capYear = config.season ?? new Date().getFullYear()
 
     const [league, rosters, teams, ledgers, contracts] = await Promise.all([
-      prisma.league.findUnique({ where: { id: leagueId }, select: { status: true, lifecycleState: true, settings: true } }),
+      prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, status: true, lifecycleState: true, settings: true } }),
       prisma.roster.findMany({
         where: { leagueId },
         select: { id: true, platformUserId: true, redraftRoster: { select: { teamName: true } } },
       }),
       prisma.leagueTeam.findMany({ where: { leagueId }, select: { platformUserId: true, teamName: true, ownerName: true } }),
       prisma.salaryCapTeamLedger.findMany({
-        where: { configId: config.configId, capYear },
+        where: { leagueId, configId: config.configId, capYear },
         select: { rosterId: true, rolloverUsed: true },
       }),
       prisma.playerContract.findMany({
-        where: { configId: config.configId, status: { in: ACTIVE } },
+        where: { leagueId, configId: config.configId, status: { in: ACTIVE } },
         select: { rosterId: true, salary: true, yearSigned: true, yearsTotal: true },
       }),
     ])
@@ -44,7 +45,9 @@ export async function loadSalaryCapHubHealth(leagueId: string): Promise<SalaryCa
     const rolloverByRoster = new Map(ledgers.map((l) => [l.rosterId, l.rolloverUsed]))
 
     const rows: SalaryCapHubTeamInput[] = await Promise.all(
-      rosters.map(async (roster) => {
+      rosters.filter(r => !isImportedPlatform(league?.platform) || contracts.some(c =>
+        c.rosterId === r.id && c.yearSigned <= capYear && c.yearSigned + c.yearsTotal > capYear
+      )).map(async (roster) => {
         const charges = await getTotalCapHitForRoster(config.configId, roster.id, capYear)
         const ending = contracts.filter((c) => c.rosterId === roster.id && c.yearSigned + c.yearsTotal - 1 === capYear)
         const team = teamByUser.get(roster.platformUserId)
@@ -60,7 +63,7 @@ export async function loadSalaryCapHubHealth(leagueId: string): Promise<SalaryCa
       }),
     )
 
-    return summarizeSalaryCapHub({
+    const health = summarizeSalaryCapHub({
       leagueId,
       capYear,
       baseCap: getEffectiveCap(config, capYear, 0),
@@ -76,6 +79,7 @@ export async function loadSalaryCapHubHealth(leagueId: string): Promise<SalaryCa
       teams: rows,
       carry: (unused) => rolloverCarry(config, unused),
     })
+    return { ...health, missingTeams: rosters.length - rows.length }
   } catch (error) {
     console.warn('[commissioner hub] salary cap read failed', leagueId, error)
     return null

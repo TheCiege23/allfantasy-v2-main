@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useState } from 'react'
+import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import html2canvas from 'html2canvas'
 import { DRAFT_SHARE_CARD_ID } from './DraftShareCard'
 import {
@@ -60,9 +61,10 @@ export function DraftShareBar({
     const el = document.getElementById(captureId)
     if (!el) return
     try {
+      await prepareCanvasFonts()
       const canvas = await html2canvas(el, {
         scale: 2,
-        backgroundColor: '#0f172a',
+        backgroundColor: '#06111e',
         useCORS: true,
         logging: false,
       })

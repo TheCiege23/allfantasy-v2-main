@@ -13,6 +13,9 @@
  */
 import type { SeasonState } from './season'
 
+/** A shared integration was denied. Fail this run and try again on its next scheduled fire. */
+export class SyncAccessDeniedError extends Error {}
+
 export type SyncScope = string
 
 type Accounting = {
@@ -164,6 +167,7 @@ export async function runSync(opts: RunSyncOptions): Promise<RunResult> {
   const incomplete: SyncScope[] = []
   const checkpoints: Record<SyncScope, string> = {}
   const warnings: string[] = []
+  let accessDenied = false
   let terminalError: string | undefined
 
   const lock = await opts.lock.acquire(opts.runKey, leaseMs, startedAt)
@@ -219,7 +223,8 @@ export async function runSync(opts: RunSyncOptions): Promise<RunResult> {
           // A scope-level attempt that threw. Not final → a retry attempt (attempt, no terminal outcome).
           // Final → a terminal permanent failure (one attempt, one logical request classified as failed).
           acc.requestAttempts += 1
-          if (opts.isTerminalError?.(err)) {
+          accessDenied = err instanceof SyncAccessDeniedError
+          if (accessDenied || opts.isTerminalError?.(err)) {
             // Retrying cannot change the answer: one attempt, one logical request, and the run stops.
             acc.permanentFailures += 1
             acc.logicalRequests += 1
@@ -242,7 +247,7 @@ export async function runSync(opts: RunSyncOptions): Promise<RunResult> {
     }
 
     const status: RunStatus =
-      terminalError !== undefined && completed.length === 0
+      !accessDenied && terminalError !== undefined && completed.length === 0
         ? 'skipped'
         : incomplete.length === 0 ? 'completed' : completed.length > 0 ? 'partial' : 'failed'
     // Freshness advances ONLY on a fully completed run.

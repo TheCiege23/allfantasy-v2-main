@@ -1,0 +1,107 @@
+/* The Guilly guillotine and its scenes (GuillyStage.tsx). Everything inside the rig is placed in per cent of one
+   400x480 box, so the same drawing works at 120px and at 520px. Final positions are plain transforms; the
+   animations end on them, so a reduced-motion visitor sees the same last frame. */
+
+/* ---------- the scene ---------- */
+.gys-scene {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #12060b;
+  color: #fff6ec;
+  color-scheme: dark;
+}
+.gys-scene[data-scene=graveyard] { background: #0a1222; }
+.gys-scene[data-scene=square-dawn] { background: #16243a; }
+.gys-sky { position: absolute; inset: 0; z-index: -2; background: center bottom / cover no-repeat; }
+/* The type sits on this, not on the picture: it keeps light text readable over every scene. */
+.gys-scene::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgba(10, 4, 10, .88) 0%, rgba(10, 4, 10, .66) 42%, rgba(10, 4, 10, .12) 74%, transparent 100%),
+    linear-gradient(0deg, rgba(10, 4, 10, .5) 0%, transparent 46%);
+}
+.gys-flash { position: absolute; inset: 0; z-index: 3; background: #fff3dc; opacity: 0; pointer-events: none; }
+
+/* ---------- the rig ---------- */
+.gys-rig { position: relative; display: block; width: 100%; aspect-ratio: 400 / 480; pointer-events: none; }
+.gys-layer, .gys-blade, .gys-head, .gys-extra, .gys-stars { position: absolute; display: block; max-width: none; }
+.gys-layer { inset: 0; width: 100%; height: 100%; }
+/* The blade's box is 300 units taller at the top (its rope), so it starts above the rig and is clipped by it. */
+.gys-blade { left: 0; width: 100%; height: 162.5%; top: -62.5%; clip-path: inset(45.4% 0 0 0); transform: translateY(0); }
+.gys-rig[data-rig=down] .gys-blade { transform: translateY(23%); clip-path: inset(22.4% 0 0 0); }
+
+.gys-head { left: 33%; top: 47.5%; width: 34%; aspect-ratio: 1; transform-origin: 50% 50%; }
+.gys-face { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gys-face-ko { opacity: 0; }
+.gys-rig[data-rig=down] .gys-face { opacity: 0; }
+.gys-rig[data-rig=down] .gys-face-ko { opacity: 1; }
+/* In the basket: right and down from the lunette, tipped over. */
+.gys-rig[data-rig=down] .gys-head { transform: translate(101%, 31%) rotate(24deg) scale(.86); }
+
+.gys-extra { width: 25%; aspect-ratio: 1; top: 55%; }
+.gys-extra[data-i='0'] { left: 63%; transform: rotate(-24deg); }
+.gys-extra[data-i='1'] { left: 81%; transform: rotate(32deg); }
+.gys-stars { left: 64%; top: 50%; width: 41%; }
+/* The head waits behind the front board and lands in front of it. */
+.gys-head { z-index: 1; }
+.gys-blade { z-index: 2; }
+.gys-blade + .gys-layer { z-index: 3; }
+.gys-rig[data-rig=down] .gys-head { z-index: 5; }
+.gys-extra { z-index: 4; }
+.gys-basket { z-index: 6; }
+.gys-stars { z-index: 7; }
+
+/* Waiting under the blade: the head shakes, the blade sways a hair. */
+.gys-rig[data-rig=armed] .gys-head { animation: gys-tremble 2.6s ease-in-out infinite; }
+.gys-rig[data-rig=armed] .gys-blade { animation: gys-sway 2.6s ease-in-out infinite; }
+.gys-rig[data-rig=down] .gys-stars { animation: gys-float 2.8s ease-in-out infinite; }
+
+/* The drop. The hit is at 0.45s; everything after hangs off that. */
+.gys-rig[data-rig=falling] { animation: gys-shake .38s .45s linear; }
+.gys-rig[data-rig=falling] .gys-blade { animation: gys-drop .62s cubic-bezier(.6, 0, .9, .5) both; }
+.gys-rig[data-rig=falling] .gys-head { animation: gys-toss 1s .45s both, gys-front .01s .46s both; }
+.gys-rig[data-rig=falling] .gys-face:not(.gys-face-ko) { animation: gys-off .01s .46s both; }
+.gys-rig[data-rig=falling] .gys-face-ko { animation: gys-on .01s .46s both; }
+.gys-rig[data-rig=falling] .gys-basket { animation: gys-catch .42s 1.16s ease-out; transform-origin: 84% 96%; }
+.gys-rig[data-rig=falling] .gys-extra { animation: gys-on .2s 1.2s both; }
+.gys-rig[data-rig=falling] .gys-stars { animation: gys-on .3s 1.4s both; }
+.gys-scene[data-rig=falling] .gys-flash { animation: gys-flash .5s .44s ease-out both; }
+
+@keyframes gys-tremble {
+  0%, 62%, 100% { transform: none; }
+  66%, 74%, 82%, 90% { transform: translateX(-1.6%) rotate(-1.6deg); }
+  70%, 78%, 86%, 94% { transform: translateX(1.6%) rotate(1.6deg); }
+}
+@keyframes gys-sway { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(.7%); } }
+@keyframes gys-drop {
+  0% { transform: translateY(-1.4%); clip-path: inset(46.8% 0 0 0); }
+  72% { transform: translateY(23%); clip-path: inset(22.4% 0 0 0); }
+  82% { transform: translateY(21.4%); clip-path: inset(24% 0 0 0); }
+  100% { transform: translateY(23%); clip-path: inset(22.4% 0 0 0); }
+}
+@keyframes gys-toss {
+  0% { transform: none; animation-timing-function: cubic-bezier(.2, .7, .5, 1); }
+  38% { transform: translate(58%, -86%) rotate(190deg) scale(.95); animation-timing-function: cubic-bezier(.5, 0, .9, .6); }
+  70% { transform: translate(101%, 41%) rotate(384deg) scale(.86); animation-timing-function: ease-out; }
+  84% { transform: translate(101%, 16%) rotate(372deg) scale(.86); animation-timing-function: ease-in; }
+  100% { transform: translate(101%, 31%) rotate(384deg) scale(.86); }
+}
+@keyframes gys-catch { 0%, 100% { transform: none; } 30% { transform: scale(1.06, .92); } 65% { transform: scale(.98, 1.03); } }
+@keyframes gys-shake { 0%, 100% { transform: none; } 20% { transform: translate(-1.4%, 1%); } 40% { transform: translate(1.4%, -.6%); } 60% { transform: translate(-.9%, .5%); } 80% { transform: translate(.6%, 0); } }
+@keyframes gys-flash { 0% { opacity: 0; } 12% { opacity: .82; } 100% { opacity: 0; } }
+@keyframes gys-float { 0%, 100% { transform: none; } 50% { transform: translateY(-8%); } }
+@keyframes gys-front { from { z-index: 1; } to { z-index: 5; } }
+@keyframes gys-on { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gys-off { from { opacity: 1; } to { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .gys-rig, .gys-rig *, .gys-flash { animation: none !important; }
+  .gys-rig[data-rig=falling] .gys-blade { transform: translateY(23%); clip-path: inset(22.4% 0 0 0); }
+  .gys-rig[data-rig=falling] .gys-head { transform: translate(101%, 31%) rotate(24deg) scale(.86); }
+  .gys-rig[data-rig=falling] .gys-face { opacity: 0; }
+  .gys-rig[data-rig=falling] .gys-face-ko { opacity: 1; }
+}

@@ -80,7 +80,7 @@ export function GuillotineAIPanel({
     explanation: string
     type: string
   } | null>(null)
-  const { handleApiResponse } = useAfSubGate('commissioner_ai_tools')
+  const { handleApiResponse } = useAfSubGate('guillotine_ai')
 
   const runAI = useCallback(async () => {
     setLoading(true)
@@ -134,7 +134,7 @@ export function GuillotineAIPanel({
             key={t}
             type="button"
             onClick={() => setType(t)}
-            className="gl-pill rounded-lg px-3 py-1.5 text-sm"
+            className="gl-pill min-h-[44px] rounded-full px-4 text-sm font-semibold"
             aria-pressed={type === t}
           >
             {TYPE_LABELS[t]}
@@ -147,7 +147,7 @@ export function GuillotineAIPanel({
           type="button"
           onClick={runAI}
           disabled={loading}
-          className="gl-btn-primary rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+          className="gl-btn-primary min-h-[44px] rounded-full px-5 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {loading ? (
             <>

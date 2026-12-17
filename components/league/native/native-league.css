@@ -53,8 +53,12 @@
 .nl-nav-group button[aria-current=page]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
 .nl-main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .nl-topbar{display:flex;align-items:center;gap:14px;min-height:60px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--surface);flex:none}
-.nl-search{display:flex;align-items:center;gap:10px;min-height:40px;border:1px solid var(--line2);border-radius:10px;padding:0 12px;background:var(--surface2);min-width:0}
-.nl-search{flex:1;max-width:520px;background:var(--surface2);color:var(--faint);font-size:12px!important;text-align:left}
+/* The tabs get the room first: this button gives up its words before they lose any, and is then a search icon. It never
+   shrinks under its own icon, so its words cannot run over the sport and week beside it. */
+.nl-search{container-type:inline-size;display:flex;align-items:center;justify-content:center;gap:10px;flex:0 9999 200px;min-width:44px;min-height:44px;overflow:hidden;border:1px solid var(--line2);border-radius:10px;padding:0 12px;background:var(--surface2);color:var(--faint);font-size:12px!important;text-align:left;white-space:nowrap}
+.nl-search svg{flex:none}
+@container (max-width:170px){.nl-search kbd{display:none}}
+@container (max-width:120px){.nl-search span{display:none}}
 .nl-search kbd{margin-left:auto;border:1px solid var(--line2);border-radius:6px;font-size:12px;padding:2px 5px}
 /* /core's `.af-chip`: a pill, 700. */
 .nl-chip{display:inline-flex;align-items:center;min-height:23px;padding:4px 10px;border:1px solid var(--chip-line);border-radius:999px;background:var(--chip);font-size:12px;font-weight:700;white-space:nowrap}
@@ -62,7 +66,7 @@
 /* The other half of a paired college + pro league. Not .nl-accent: phones hide that one (the hosted badge), and this is a link. */
 .nl-pair-chip{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
 .nl-gold{color:var(--gold);border-color:color-mix(in srgb,var(--gold) 30%,transparent)}
-.nl-sport-week{font:12px var(--font-jetbrains-mono,'JetBrains Mono',monospace);color:var(--faint);white-space:nowrap}
+.nl-sport-week{flex:none;font:12px var(--font-jetbrains-mono,'JetBrains Mono',monospace);color:var(--faint);white-space:nowrap}
 .nl-content{overflow:auto;min-height:0;padding:24px;scrollbar-gutter:stable;flex:1}
 /* /core's `.af-frame`: 16px radius, the hero wash. */
 .nl-league-heading{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:24px;background:var(--surface);background-image:var(--hero);border:1px solid var(--line);border-radius:16px;margin-bottom:24px}
@@ -309,8 +313,8 @@
 .af-core.nl-workspace[data-format=guillotine]{position:relative;z-index:1;background:transparent}
 .nl-workspace[data-format=guillotine] [data-testid=league-command-center-surface]{background:transparent}
 .nl-league-heading[data-format=guillotine]{position:relative;isolation:isolate;overflow:hidden;background:#140707;border-color:rgba(255,122,69,.34);--text:#f7f0ea;--text2:#eadcd3;--faint:#d2bdb0;--line2:rgba(255,255,255,.24);--chip:rgba(12,4,5,.55);--chip-line:rgba(255,255,255,.2);--accent:#ff8a5c;--accent-soft:rgba(255,122,69,.16);--accent-line:rgba(255,122,69,.45);--gold:#f5c451;color:var(--text)}
-.nl-guillotine-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:60% 45%;z-index:-2;pointer-events:none}
-.nl-league-heading[data-format=guillotine]::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(12,4,5,.93) 0%,rgba(12,4,5,.84) 50%,rgba(12,4,5,.6) 100%);pointer-events:none}
+.nl-guillotine-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:70% 62%;z-index:-2;pointer-events:none}
+.nl-league-heading[data-format=guillotine]::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(12,4,5,.93) 0%,rgba(12,4,5,.82) 46%,rgba(12,4,5,.3) 100%);pointer-events:none}
 .nl-league-heading[data-format=guillotine]>.nl-button{background:rgba(12,4,5,.6)}
 .nl-league-heading[data-format=guillotine]>.nl-button:hover{background:rgba(255,255,255,.1)}
 .nl-league-heading[data-format=guillotine] .nl-heading-avatar{background:rgba(12,4,5,.6)}
@@ -320,8 +324,14 @@
 .nl-workspace[data-guillotine-mood=chop_week] .nl-guillotine-line{color:#fca5a5}
 .nl-workspace[data-guillotine-mood=final] .nl-league-heading[data-format=guillotine]{border-color:rgba(245,196,81,.5)}
 .nl-workspace[data-guillotine-mood=final] .nl-guillotine-line{color:#f5c451}
-.nl-workspace[data-guillotine-mood=eliminated] .nl-guillotine-art{filter:grayscale(.85) brightness(.8)}
 .nl-workspace[data-guillotine-mood=eliminated] .nl-guillotine-line{color:#d2bdb0}
+/* The Chop tab: the hero below is the guillotine, so this is one slim line (NativeLeagueWorkspace `guillyHero`). */
+.nl-league-heading[data-format=guillotine][data-compact=true]{flex-wrap:nowrap;align-items:center;padding:12px 18px;margin-bottom:14px}
+.nl-league-heading[data-format=guillotine][data-compact=true] :is(.nl-phase,.nl-badges){display:none}
+.nl-league-heading[data-format=guillotine][data-compact=true] .nl-heading-avatar{width:44px;height:44px;flex-basis:44px;font-size:15px}
+.nl-league-heading[data-format=guillotine][data-compact=true] .nl-heading-name h1{font-size:22px;margin:0}
+.nl-league-heading[data-format=guillotine][data-compact=true] .nl-heading-name .nl-guillotine-line{margin:0}
+.nl-league-heading[data-format=guillotine][data-compact=true] .nl-heading-name>p:not(.nl-guillotine-line){display:none}
 @media(max-width:767px){
   /* .nl-workspace raises this above the generic phone `.nl-workspace .nl-league-heading{padding-top:0}` further down,
      which is right for the borderless headings and put this bordered card's title on its top edge. */
@@ -472,7 +482,21 @@
 .nl-workspace .nl-pc-tabs .nl-nav-group :is(button,a):hover{background:var(--chip)}
 .nl-workspace .nl-pc-tabs .nl-nav-group :is(button,a)[aria-current=page]{background:none;color:var(--text);border-bottom-color:var(--accent)}
 .nl-pc-tabs svg{display:none}
+/* More tabs than fit: the row fades out under an arrow on that side (the app's ScrollableTabs). The arrows lie over the row
+   so it keeps its width, and one with nothing behind it is gone. The scroll padding keeps a tab reached by keyboard clear of them. */
+.nl-topbar>.af-scroll-tabs{position:relative;flex:1 1 auto;align-self:stretch;align-items:stretch;margin:-10px 0}
+.nl-topbar>.af-scroll-tabs[data-overflow]{grid-template-columns:minmax(0,1fr)}
+.nl-workspace .nl-topbar>.af-scroll-tabs>.nl-pc-tabs{grid-column:1;margin:0;scroll-padding-inline:52px}
+.nl-topbar>.af-scroll-tabs>button{position:absolute;grid-area:auto;inset-block:0;width:72px;height:auto;border:0;border-radius:0;z-index:1;font-size:30px;line-height:1}
+.nl-topbar>.af-scroll-tabs>button::before{content:'';position:absolute;z-index:-1;top:calc(50% - 18px);width:36px;height:36px;border:1px solid var(--line2);border-radius:999px;background:var(--surface2)}
+.nl-topbar>.af-scroll-tabs>.af-strip-before{left:0;padding-right:28px;background:linear-gradient(to right,var(--surface) 60%,transparent)}
+.nl-topbar>.af-scroll-tabs>.af-strip-before::before{left:4px}
+.nl-topbar>.af-scroll-tabs>.af-strip-after{right:0;padding-left:28px;background:linear-gradient(to left,var(--surface) 60%,transparent)}
+.nl-topbar>.af-scroll-tabs>.af-strip-after::before{right:4px}
+.nl-topbar>.af-scroll-tabs>button:hover::before{border-color:var(--accent)}
+.nl-topbar>.af-scroll-tabs>button:disabled{display:none}
 .nl-workspace .nl-topbar{gap:12px}
+.nl-topbar>.nl-chip{flex:none}
 @media(max-width:1439px){.nl-topbar>.nl-chip{display:none}}
 
 /* Keep the Pirate workspace inside the usable display segments. The native

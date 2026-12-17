@@ -1,5 +1,6 @@
 import { resolveViewingRoster } from '@/lib/league/viewerTeams'
 import { ImageResponse } from 'next/og'
+import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -7,7 +8,7 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueH2H } from '@/lib/league-history/sleeperH2HService'
 import { getImportedLeagueH2H } from '@/lib/league-history/importedFactsH2HService'
 import { awardView, isAwardKind } from '@/lib/share/weeklyAwardCard'
-import { isRecapAwardKind, parseRecapAwards, recapSeasonOf, recapWeekOf } from '@/lib/league-chat/recapAwards'
+import { isRecapAwardKind, ordinal, parseRecapAwards, recapSeasonOf, recapWeekOf } from '@/lib/league-chat/recapAwards'
 import { isWeeklyRecap } from '@/lib/league-chat/recapShare'
 import { getGuillotineEscapesForUser } from '@/lib/share/guillotineEscape'
 import { resolveRosterDisplayNames } from '@/lib/guillotine/rosterDisplayNames'
@@ -84,7 +85,7 @@ function ManagerBlock({
             width: 110,
             height: 110,
             borderRadius: 110,
-            background: '#262c6a',
+            background: '#0c3953',
             color: '#d5daff',
             alignItems: 'center',
             justifyContent: 'center',
@@ -95,10 +96,10 @@ function ManagerBlock({
           {initials(name)}
         </div>
       )}
-      <div style={{ display: 'flex', fontSize: 34, fontWeight: 800, color: '#f0f2ff', marginTop: 12 }}>
+      <div style={{ display: 'flex', fontSize: 34, fontWeight: 800, color: '#f4f9fc', marginTop: 12 }}>
         {name}
       </div>
-      {teamName ? <div style={{ display: 'flex', fontSize: 18, color: '#8b93cf' }}>{teamName}</div> : null}
+      {teamName ? <div style={{ display: 'flex', fontSize: 18, color: '#adc2d8' }}>{teamName}</div> : null}
     </div>
   )
 }
@@ -130,13 +131,15 @@ type AwardImageView = {
   teamName: string | null
   avatar: string | null
   value: number
-  unit: 'pts' | 'margin'
+  unit: 'pts' | 'margin' | 'places'
   opponentName: string | null
+  /** A move award's line under the number: "places up, now 2nd". Null for the other units. */
+  movedLine?: string | null
   footnote: string
 }
 
 /** The award card's picture. One drawing for both award cards, so they cannot drift apart. */
-function awardImage(v: AwardImageView) {
+async function awardImage(v: AwardImageView) {
   return new ImageResponse(
     (
       <div
@@ -145,49 +148,55 @@ function awardImage(v: AwardImageView) {
           flexDirection: 'column',
           width: '100%',
           height: '100%',
-          background: '#0b0e2a',
-          fontFamily: 'sans-serif',
+          background: '#06111e',
+          fontFamily: 'Archivo',
         }}
       >
         <div
-          style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#ff3d81,#ff8a3d)' }}
+          style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#65e4fa,#0c3953)' }}
         />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', fontSize: 42, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff', letterSpacing: 1 }}>
+            <div style={{ display: 'flex', fontSize: 42, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc', letterSpacing: 1 }}>
               {v.week ? `WEEK ${v.week} AWARD` : 'WEEKLY AWARD'}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{v.leagueName}</div>
-              <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf' }}>{[v.season ? `${v.season} season` : null, v.week ? `week ${v.week}` : null].filter(Boolean).join(' · ')}</div>
+              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#adc2d8' }}>{v.leagueName}</div>
+              <div style={{ display: 'flex', fontSize: 17, color: '#adc2d8' }}>{[v.season ? `${v.season} season` : null, v.week ? `week ${v.week}` : null].filter(Boolean).join(' · ')}</div>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', marginTop: 40, flex: 1 }}>
             <ManagerBlock name={v.name} teamName={v.teamName} avatar={v.avatar} align="flex-start" />
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flex: 1.4 }}>
-              <div style={{ display: 'flex', fontSize: 30, fontWeight: 800, color: '#ff8a3d', letterSpacing: 2 }}>
+              <div style={{ display: 'flex', fontSize: 30, fontWeight: 800, color: '#65e4fa', letterSpacing: 2 }}>
                 {v.label.toUpperCase()}
               </div>
-              <div style={{ display: 'flex', fontSize: 110, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff', lineHeight: 1 }}>
-                {v.value.toFixed(1)}
+              <div style={{ display: 'flex', fontSize: 110, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc', lineHeight: 1 }}>
+                {v.unit === 'places' ? String(v.value) : v.value.toFixed(1)}
               </div>
-              <div style={{ display: 'flex', fontSize: 22, color: '#8b93cf', marginTop: 8 }}>
-                {v.unit === 'pts' ? 'points' : v.opponentName ? `point margin over ${v.opponentName}` : 'point margin'}
+              <div style={{ display: 'flex', fontSize: 22, color: '#adc2d8', marginTop: 8 }}>
+                {v.unit === 'pts'
+                  ? 'points'
+                  : v.unit === 'places'
+                    ? (v.movedLine ?? 'places')
+                    : v.opponentName
+                      ? `point margin over ${v.opponentName}`
+                      : 'point margin'}
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>{v.footnote}</div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>
+            <div style={{ display: 'flex', fontSize: 15, color: '#98b0ca' }}>{v.footnote}</div>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>
               AllFantasy.ai · a Brown Pig LLC product
             </div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }
 
@@ -219,7 +228,8 @@ async function awardCard(req: NextRequest, userId: string) {
 }
 
 /**
- * One award from a posted weekly recap, as a card: `?kind=recap_award&leagueId=…&messageId=…&award=boom|bust|escape|hammer`.
+ * One award from a posted weekly recap, as a card: `?kind=recap_award&leagueId=…&messageId=…&award=<kind>`, where
+ * the kind is one of RECAP_AWARD_KINDS (boom, bust, escape, hammer, toughLuck, luckyWin, jump, slide).
  *
  * Drawn from the recap MESSAGE as it was posted (lib/league-chat/recapAwards.ts reads its award lines),
  * never recomputed: the card under a week-3 recap still says week 3 in week 9, and a recap the
@@ -256,6 +266,10 @@ async function recapAwardCard(req: NextRequest, userId: string) {
     value: found.value,
     unit: found.unit,
     opponentName: found.opponent,
+    movedLine:
+      found.unit === 'places'
+        ? `${found.value === 1 ? 'place' : 'places'} ${found.kind === 'slide' ? 'down' : 'up'}${found.toRank ? `, now ${ordinal(found.toRank)}` : ''}`
+        : null,
     footnote: 'From the weekly recap in your league chat',
   })
 }
@@ -286,8 +300,8 @@ async function escapeCard(req: NextRequest, userId: string) {
           flexDirection: 'column',
           width: '100%',
           height: '100%',
-          background: '#0b0e2a',
-          fontFamily: 'sans-serif',
+          background: '#06111e',
+          fontFamily: 'Archivo',
         }}
       >
         <div
@@ -295,42 +309,42 @@ async function escapeCard(req: NextRequest, userId: string) {
         />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', fontSize: 42, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff', letterSpacing: 1 }}>
+            <div style={{ display: 'flex', fontSize: 42, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc', letterSpacing: 1 }}>
               SURVIVED THE CHOP
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{league.name ?? 'Guilly League'}</div>
-              <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf' }}>{`Week ${escape.weekOrPeriod} chop`}</div>
+              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#adc2d8' }}>{league.name ?? 'Guilly League'}</div>
+              <div style={{ display: 'flex', fontSize: 17, color: '#adc2d8' }}>{`Week ${escape.weekOrPeriod} chop`}</div>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', marginTop: 40, flex: 1 }}>
             <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#f0f2ff' }}>{teamName}</div>
-              <div style={{ display: 'flex', fontSize: 22, color: '#8b93cf', marginTop: 10 }}>
+              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#f4f9fc' }}>{teamName}</div>
+              <div style={{ display: 'flex', fontSize: 22, color: '#adc2d8', marginTop: 10 }}>
                 {`${escape.myPoints.toFixed(1)} vs ${escape.chopLine.toFixed(1)}, the highest score chopped`}
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flex: 1 }}>
-              <div style={{ display: 'flex', fontSize: 110, fontWeight: 900, fontStyle: 'italic', color: '#34d399', lineHeight: 1 }}>
+              <div style={{ display: 'flex', fontSize: 110, fontFamily: 'Anton', fontWeight: 400, color: '#34d399', lineHeight: 1 }}>
                 {escape.margin === 0 ? 'TIE' : `+${escape.margin.toFixed(1)}`}
               </div>
-              <div style={{ display: 'flex', fontSize: 22, color: '#8b93cf', marginTop: 8 }}>
+              <div style={{ display: 'flex', fontSize: 22, color: '#adc2d8', marginTop: 8 }}>
                 {escape.margin === 0 ? 'survived on the tiebreaker' : 'points above the chop'}
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>From the league&apos;s own chop log</div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>
+            <div style={{ display: 'flex', fontSize: 15, color: '#98b0ca' }}>From the league&apos;s own chop log</div>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>
               AllFantasy.ai · a Brown Pig LLC product
             </div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }
 
@@ -354,8 +368,8 @@ async function upsetCard(req: NextRequest, userId: string) {
           flexDirection: 'column',
           width: '100%',
           height: '100%',
-          background: '#0b0e2a',
-          fontFamily: 'sans-serif',
+          background: '#06111e',
+          fontFamily: 'Archivo',
         }}
       >
         <div
@@ -363,45 +377,45 @@ async function upsetCard(req: NextRequest, userId: string) {
         />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', fontSize: 42, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff', letterSpacing: 1 }}>
+            <div style={{ display: 'flex', fontSize: 42, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc', letterSpacing: 1 }}>
               UPSET WIN
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{upset.leagueName}</div>
-              <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf' }}>{`${upset.season} · Week ${upset.week}`}</div>
+              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#adc2d8' }}>{upset.leagueName}</div>
+              <div style={{ display: 'flex', fontSize: 17, color: '#adc2d8' }}>{`${upset.season} · Week ${upset.week}`}</div>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', marginTop: 40, flex: 1 }}>
             <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#f0f2ff' }}>{upset.teamName}</div>
-              <div style={{ display: 'flex', fontSize: 26, color: '#c6cbf5', marginTop: 10 }}>
+              <div style={{ display: 'flex', fontSize: 40, fontWeight: 800, color: '#f4f9fc' }}>{upset.teamName}</div>
+              <div style={{ display: 'flex', fontSize: 26, color: '#adc2d8', marginTop: 10 }}>
                 {`Won ${upset.pointsFor.toFixed(1)}–${upset.pointsAgainst.toFixed(1)}${upset.opponentName ? ` over ${upset.opponentName}` : ''}`}
               </div>
-              <div style={{ display: 'flex', fontSize: 20, color: '#8b93cf', marginTop: 8 }}>
+              <div style={{ display: 'flex', fontSize: 20, color: '#adc2d8', marginTop: 8 }}>
                 {`Projected ${upset.projectedPoints.toFixed(1)} vs ${upset.opponentProjectedPoints.toFixed(1)}`}
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flex: 1 }}>
-              <div style={{ display: 'flex', fontSize: 110, fontWeight: 900, fontStyle: 'italic', color: '#f59e0b', lineHeight: 1 }}>
+              <div style={{ display: 'flex', fontSize: 110, fontFamily: 'Anton', fontWeight: 400, color: '#f59e0b', lineHeight: 1 }}>
                 {upset.winChance}
               </div>
-              <div style={{ display: 'flex', fontSize: 22, color: '#8b93cf', marginTop: 8 }}>pre-game win chance</div>
+              <div style={{ display: 'flex', fontSize: 22, color: '#adc2d8', marginTop: 8 }}>pre-game win chance</div>
             </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>
+            <div style={{ display: 'flex', fontSize: 15, color: '#98b0ca' }}>
               Odds saved before kickoff, from each team&apos;s own scoring history
             </div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>
               AllFantasy.ai · a Brown Pig LLC product
             </div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }
 
@@ -418,7 +432,7 @@ async function standingsCard(req: NextRequest, userId: string) {
     bye: '#60a5fa',
     playoff: '#34d399',
     bubble: '#f59e0b',
-    out: '#5d64a3',
+    out: '#98b0ca',
     eliminated: '#f87171',
   }
 
@@ -430,24 +444,24 @@ async function standingsCard(req: NextRequest, userId: string) {
           flexDirection: 'column',
           width: '100%',
           height: '100%',
-          background: '#0b0e2a',
-          fontFamily: 'sans-serif',
+          background: '#06111e',
+          fontFamily: 'Archivo',
         }}
       >
         <div style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#34d399,#1e6cff)' }} />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '28px 48px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', fontSize: 40, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff', letterSpacing: 1 }}>
+            <div style={{ display: 'flex', fontSize: 40, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc', letterSpacing: 1 }}>
               STANDINGS
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{data.league.name}</div>
-              <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf' }}>{card.subtitle}</div>
+              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#adc2d8' }}>{data.league.name}</div>
+              <div style={{ display: 'flex', fontSize: 17, color: '#adc2d8' }}>{card.subtitle}</div>
             </div>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', marginTop: 18, flex: 1 }}>
-            <div style={{ display: 'flex', fontSize: 15, fontWeight: 800, color: '#5d64a3', letterSpacing: 2, paddingBottom: 6 }}>
+            <div style={{ display: 'flex', fontSize: 15, fontWeight: 800, color: '#98b0ca', letterSpacing: 2, paddingBottom: 6 }}>
               <div style={{ display: 'flex', width: 56 }}>#</div>
               <div style={{ display: 'flex', flex: 1 }}>TEAM</div>
               <div style={{ display: 'flex', width: 120, justifyContent: 'flex-end' }}>{card.hasRecords ? 'W-L' : ''}</div>
@@ -462,7 +476,7 @@ async function standingsCard(req: NextRequest, userId: string) {
                   {r.label}
                 </div>
               ) : r.kind === 'gap' ? (
-                <div key={`gap-${r.after}`} style={{ display: 'flex', fontSize: 20, color: '#5d64a3', paddingLeft: 17, letterSpacing: 4 }}>
+                <div key={`gap-${r.after}`} style={{ display: 'flex', fontSize: 20, color: '#98b0ca', paddingLeft: 17, letterSpacing: 4 }}>
                   {/* Plain dots: no font ships with these cards, and "⋯" renders as a missing-glyph box. */}
                   ...
                 </div>
@@ -474,10 +488,10 @@ async function standingsCard(req: NextRequest, userId: string) {
                     alignItems: 'center',
                     height: card.rowHeight,
                     fontSize: card.fontSize,
-                    color: r.isYou ? '#ffffff' : '#c6cbf5',
+                    color: r.isYou ? '#ffffff' : '#adc2d8',
                     fontWeight: r.isYou ? 900 : 600,
                     background: r.isYou ? 'rgba(30,108,255,0.28)' : 'transparent',
-                    borderLeft: `5px solid ${zoneColor[r.zone] ?? '#5d64a3'}`,
+                    borderLeft: `5px solid ${zoneColor[r.zone] ?? '#98b0ca'}`,
                     paddingLeft: 12,
                   }}
                 >
@@ -491,15 +505,15 @@ async function standingsCard(req: NextRequest, userId: string) {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>{card.footnote}</div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>
+            <div style={{ display: 'flex', fontSize: 15, color: '#98b0ca' }}>{card.footnote}</div>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>
               AllFantasy.ai · a Brown Pig LLC product
             </div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }
 
@@ -516,7 +530,7 @@ async function seasonRecapCard(req: NextRequest, userId: string) {
   const v = out ? seasonRecapCardView(out.recap, award, req.nextUrl.searchParams?.get('lang')) : null
   if (!v) return NextResponse.json({ error: 'No such award in this season recap' }, { status: 404 })
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { name: true } }).catch(() => null)
-  const accent = v.champion ? 'linear-gradient(90deg,#f5c542,#ff8a3d)' : 'linear-gradient(90deg,#1e6cff,#34d399)'
+  const accent = v.champion ? 'linear-gradient(90deg,#f5c542,#65e4fa)' : 'linear-gradient(90deg,#1e6cff,#34d399)'
 
   return new ImageResponse(
     (
@@ -526,41 +540,41 @@ async function seasonRecapCard(req: NextRequest, userId: string) {
           flexDirection: 'column',
           width: '100%',
           height: '100%',
-          background: '#0b0e2a',
-          fontFamily: 'sans-serif',
+          background: '#06111e',
+          fontFamily: 'Archivo',
         }}
       >
         <div style={{ display: 'flex', height: 8, width: '100%', background: accent }} />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', fontSize: 40, fontWeight: 900, fontStyle: 'italic', color: v.champion ? '#f5c542' : '#f0f2ff', letterSpacing: 1 }}>
+            <div style={{ display: 'flex', fontSize: 40, fontFamily: 'Anton', fontWeight: 400, color: v.champion ? '#f5c542' : '#f4f9fc', letterSpacing: 1 }}>
               {v.kicker}
             </div>
-            <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{league?.name ?? 'League'}</div>
+            <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#adc2d8' }}>{league?.name ?? 'League'}</div>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flex: 1 }}>
-            <div style={{ display: 'flex', fontSize: v.title.length > 24 ? 64 : 84, fontWeight: 900, color: '#f0f2ff', lineHeight: 1.05 }}>
+            <div style={{ display: 'flex', fontSize: v.title.length > 24 ? 64 : 84, fontWeight: 900, color: '#f4f9fc', lineHeight: 1.05 }}>
               {v.title}
             </div>
             {v.value ? (
-              <div style={{ display: 'flex', fontSize: 56, fontWeight: 900, fontStyle: 'italic', color: v.champion ? '#f5c542' : '#34d399', marginTop: 12 }}>
+              <div style={{ display: 'flex', fontSize: 56, fontFamily: 'Anton', fontWeight: 400, color: v.champion ? '#f5c542' : '#34d399', marginTop: 12 }}>
                 {v.value}
               </div>
             ) : null}
-            {v.detail ? <div style={{ display: 'flex', fontSize: 26, color: '#8b93cf', marginTop: 12 }}>{v.detail}</div> : null}
+            {v.detail ? <div style={{ display: 'flex', fontSize: 26, color: '#adc2d8', marginTop: 12 }}>{v.detail}</div> : null}
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>{v.footnote}</div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>
+            <div style={{ display: 'flex', fontSize: 15, color: '#98b0ca' }}>{v.footnote}</div>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>
               AllFantasy.ai · a Brown Pig LLC product
             </div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }
 
@@ -581,14 +595,14 @@ async function chopCard(req: NextRequest, userId: string) {
 
   return new ImageResponse(
     (
-      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: '#0b0d14', fontFamily: 'sans-serif' }}>
-        <div style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#e0402e,#ff8a3d)' }} />
+      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: '#06111e', fontFamily: 'Archivo' }}>
+        <div style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#e0402e,#65e4fa)' }} />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', fontSize: 42, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff', letterSpacing: 1 }}>
+            <div style={{ display: 'flex', fontSize: 42, fontFamily: 'Anton', fontWeight: 400, color: '#f4f9fc', letterSpacing: 1 }}>
               {`${unit.toUpperCase()} ${card.week} CHOP`}
             </div>
-            <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{card.leagueName}</div>
+            <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#adc2d8' }}>{card.leagueName}</div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', marginTop: 40, flex: 1 }}>
@@ -601,21 +615,21 @@ async function chopCard(req: NextRequest, userId: string) {
               <div style={{ display: 'flex', fontSize: 28, color: '#e8eaf2', marginTop: 14 }}>{chopMarginLine(card)}</div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flex: 1 }}>
-              <div style={{ display: 'flex', fontSize: 120, fontWeight: 900, color: '#f0f2ff', lineHeight: 1 }}>{String(card.teamsLeft)}</div>
-              <div style={{ display: 'flex', fontSize: 22, color: '#8b93cf', marginTop: 8 }}>
+              <div style={{ display: 'flex', fontSize: 120, fontWeight: 900, color: '#f4f9fc', lineHeight: 1 }}>{String(card.teamsLeft)}</div>
+              <div style={{ display: 'flex', fontSize: 22, color: '#adc2d8', marginTop: 8 }}>
                 {card.teamsLeft === 1 ? 'team left standing' : 'teams left'}
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>From the league&apos;s own chop log</div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>AllFantasy.ai · a Brown Pig LLC product</div>
+            <div style={{ display: 'flex', fontSize: 15, color: '#98b0ca' }}>From the league&apos;s own chop log</div>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>AllFantasy.ai · a Brown Pig LLC product</div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }
 
@@ -656,12 +670,12 @@ export async function GET(req: NextRequest) {
           flexDirection: 'column',
           width: '100%',
           height: '100%',
-          background: '#0b0e2a',
-          fontFamily: 'sans-serif',
+          background: '#06111e',
+          fontFamily: 'Archivo',
         }}
       >
         <div
-          style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#ff3d81,#ff8a3d)' }}
+          style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#65e4fa,#0c3953)' }}
         />
         <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -669,17 +683,17 @@ export async function GET(req: NextRequest) {
               style={{
                 display: 'flex',
                 fontSize: 42,
-                fontWeight: 900,
-                fontStyle: 'italic',
-                color: '#f0f2ff',
+                fontFamily: 'Anton',
+                fontWeight: 400,
+                color: '#f4f9fc',
                 letterSpacing: 1,
               }}
             >
               RIVALRY RECORD
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{league.name}</div>
-              <div style={{ display: 'flex', fontSize: 17, color: '#8b93cf' }}>
+              <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#adc2d8' }}>{league.name}</div>
+              <div style={{ display: 'flex', fontSize: 17, color: '#adc2d8' }}>
                 {h2h.seasons.length} seasons · every week synced
               </div>
             </div>
@@ -692,26 +706,26 @@ export async function GET(req: NextRequest) {
                 style={{
                   display: 'flex',
                   fontSize: 96,
-                  fontWeight: 900,
-                  fontStyle: 'italic',
-                  color: '#f0f2ff',
+                  fontFamily: 'Anton',
+                  fontWeight: 400,
+                  color: '#f4f9fc',
                   lineHeight: 1,
                 }}
               >
                 {rivalry ? `${rivalry.wins}-${rivalry.losses}${rivalry.ties > 0 ? `-${rivalry.ties}` : ''}` : '0-0'}
               </div>
               {rivalry ? (
-                <div style={{ display: 'flex', fontSize: 20, color: '#8b93cf', marginTop: 10 }}>
+                <div style={{ display: 'flex', fontSize: 20, color: '#adc2d8', marginTop: 10 }}>
                   avg margin {rivalry.avgMargin > 0 ? '+' : ''}
                   {rivalry.avgMargin.toFixed(1)} for {a.name}
                 </div>
               ) : (
-                <div style={{ display: 'flex', fontSize: 20, color: '#8b93cf', marginTop: 10 }}>
+                <div style={{ display: 'flex', fontSize: 20, color: '#adc2d8', marginTop: 10 }}>
                   never met in a synced matchup
                 </div>
               )}
               {rivalry?.closest ? (
-                <div style={{ display: 'flex', fontSize: 18, color: '#5d64a3', marginTop: 6 }}>
+                <div style={{ display: 'flex', fontSize: 18, color: '#98b0ca', marginTop: 6 }}>
                   closest: {rivalry.closest.season} wk {rivalry.closest.week} ·{' '}
                   {rivalry.closest.margin > 0 ? '+' : ''}
                   {rivalry.closest.margin.toFixed(1)}
@@ -722,16 +736,16 @@ export async function GET(req: NextRequest) {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>
+            <div style={{ display: 'flex', fontSize: 15, color: '#98b0ca' }}>
               Counted from every matchup ever played in this league
             </div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>
               AllFantasy.ai · a Brown Pig LLC product
             </div>
           </div>
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, ...await shareFontOptions() },
   )
 }

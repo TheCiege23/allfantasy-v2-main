@@ -38,7 +38,7 @@
 .idol-card h3 {
   color:var(--glow,#ff7a7f);
   margin:12px;
-  font-family:'Cinzel',Georgia,serif;
+  font-family:Anton, Impact, Archivo, sans-serif;
   font-weight:700;
   letter-spacing:.04em
 }
@@ -172,7 +172,7 @@
 }
 .idol-played h4 {
   font-size:28px;
-  font-family:'Cinzel',Georgia,serif;
+  font-family:Anton, Impact, Archivo, sans-serif;
   color:var(--glow,#e8eaf2)
 }
 .idol-played p {

@@ -35,7 +35,7 @@ type LineupEvidence = {
     players: Array<{ playerId: string; playerName: string; slotType: string; injuryStatus: string | null; kickoffAt: string | null; availabilityKnown: boolean; waiverVerified: boolean; dropPlayerName?: string | null; jointPlanOnly?: boolean; hasGameOnScoringDay?: boolean }> }
 }
 type Claim = {
-  id: string; week: number; winnerRosterId: string; loserRosterId: string
+  id: string; week: number; winnerRosterId: string; loserRosterId: string; updatedAt?: string
   playerId: string | null; offeredPlayerId: string | null; counterPlayerId: string | null; settledReturnPlayerId?: string | null
   status: string; deadlineAt: string | null; selectionDeadlineAt: string | null; overflowGraceUntil: string | null
   transferredAt: string | null; resolutionNote: string | null; scoreCorrectionNeedsReversal: boolean
@@ -232,9 +232,10 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
   const refresh = useCallback(async (preserve?: { week: number; picks?: string[]; ranks?: string[] }) => {
     let next: Data
     if (preview) {
-      const example = pirateState(focus === 'steal' ? 'winner' : 'quiet')
-      // Play one sample week end-to-end. Never submit preview choices to a league.
-      next = {
+      const example = pirateState(focus === 'steal' ? 'winner' : focus ? 'quiet' : 'tour')
+      // The whole deck (no focus) shows every part at once: locks, a steal to choose and an earlier steal.
+      // A focused step plays one sample week end to end. Preview choices are never sent to a league.
+      next = !focus ? example : {
         ...example, week: 6, lineupPreviews: {},
         rosters: piratePracticeRosters.map(r => ({ ...r, players: r.players.map(p => ({
           ...p, injuryStatus: p.slotType === 'ir' ? 'Out' : 'Active',
@@ -273,7 +274,8 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
   async function mutate(url: string, body: Record<string, unknown>, celebrate = false) {
     if (preview) {
       setError('')
-      if (focus === 'protections') setResult({ kind: 'protected' })
+      if (!focus) setMessage(url.endsWith('/protections') && body.action !== 'rank_claim' ? 'Example protections saved.' : 'Example claim recorded.')
+      else if (focus === 'protections') setResult({ kind: 'protected' })
       else if (body.action === 'pass') setResult({ kind: 'passed' })
       else if (body.action === 'select' && typeof body.playerId === 'string') {
         setResult({ kind: 'picked', playerId: body.playerId,
@@ -299,7 +301,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
         ranks: body.action === 'rank_claim' ? undefined : ranking,
       } : undefined)
       window.dispatchEvent(new Event('pirate-protections-updated'))
-      if (celebrate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (celebrate && payload.claim?.status === 'transferred' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         const claim = payload.claim as Claim | undefined
         if (claim) setCelebration({
           winner: nameOf(data?.rosters.find((roster) => roster.id === claim.winnerRosterId)),
@@ -529,7 +531,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
           const claimable = claimRoster.filter((player) => !locked.has(player.playerId) && (!eligible || eligible.includes(player.playerId)))
           const claimableIds = new Set(claimable.map(player => player.playerId))
           const availability = (player: Player) => locked.has(player.playerId) ? 'Protected' : claimableIds.has(player.playerId) ? 'Eligible to steal' : 'Ineligible for this claim'
-          const overdue = ['pending', 'countered'].includes(claim.status) && Boolean(claim.deadlineAt) && new Date(claim.deadlineAt!).getTime() <= Date.now()
+          const overdue = ['pending', 'countered', 'queued'].includes(claim.status) && Boolean(claim.deadlineAt) && new Date(claim.deadlineAt!).getTime() <= Date.now()
           // Review opens itself only when there is something to review.
           const reviewNeeded = Boolean(reviewReasonFor(data, claim, Date.now()))
           const reviewOpen = reviewNeeded && !isWinner && !isLoser
@@ -555,7 +557,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
               </div>}
               {claim.deadlineAt && ['pending', 'countered'].includes(claim.status) && <p className="pr-muted mt-1 text-xs">Moves automatically {dateText(claim.deadlineAt)} if nobody answers.</p>}
               {!preview && claim.selectionDeadlineAt && claim.status === 'awaiting_selection' && <p className="pr-muted mt-1 text-xs">Pick by {dateText(claim.selectionDeadlineAt)}.</p>}
-              {claim.status === 'queued' && <p className="pr-muted mt-1 text-xs">The player will move when the next roster period opens.</p>}
+              {claim.status === 'queued' && <p className="pr-muted mt-1 text-xs">Transfer paused while the schedule is verified. The claim will retry automatically.</p>}
               {claim.status === 'selection_expired' && <p className="pr-warn mt-1 text-xs">The commissioner can pick for the winner.</p>}
               {protection?.status === 'void' || lineupRuling?.decision === 'forfeit' ? <p className="pr-warn mt-2 text-sm">Protections dropped{protection?.voidReason === 'illegal_lineup' || lineupRuling?.decision === 'forfeit' ? ' · illegal lineup at lock' : ''}.</p>
                 : preview || evidence?.decision === 'legal' ? <p className="pr-muted mt-2 text-sm">Legal lineup at lock · protections stand.</p>
@@ -611,19 +613,19 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
               )}
               {claim.status === 'pending' && isLoser && (
                 <div className="mt-4 space-y-2">
-                  <button disabled={busy} onClick={() => mutate(claimUrl(claim.id), { action: 'accept' }, true)} className="pr-btn-good min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50">Accept {claim.offeredPlayerId ? 'trade' : 'claim'}</button>
+                  <button disabled={busy} onClick={() => mutate(claimUrl(claim.id), { expectedUpdatedAt: claim.updatedAt, action: 'accept' }, true)} className="pr-btn-good min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50">Accept {claim.offeredPlayerId ? 'trade' : 'claim'}</button>
                   <select aria-label="Player requested in counteroffer" value={counter[claim.id] ?? ''} onChange={(e) => setCounter({ ...counter, [claim.id]: e.target.value })} className="pr-field min-h-[44px] w-full rounded-lg px-3 text-sm">
                     <option value="">Or ask for a player back</option>
                     {counterOptions?.map((player) => <option key={player.id} value={player.playerId}>{playerOptionLabel(player, claim.week)}</option>)}
                   </select>
                   {showPlayer(counter[claim.id], claim.week, counterOptions?.find((player) => player.playerId === counter[claim.id]))}
-                  <button disabled={busy || !counterOptions?.some(player => player.playerId === counter[claim.id])} onClick={() => mutate(claimUrl(claim.id), { action: 'counter', counterPlayerId: counter[claim.id] })} className="pr-btn min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-45">Ask for this player</button>
+                  <button disabled={busy || !counterOptions?.some(player => player.playerId === counter[claim.id])} onClick={() => mutate(claimUrl(claim.id), { expectedUpdatedAt: claim.updatedAt, action: 'counter', counterPlayerId: counter[claim.id] })} className="pr-btn min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-45">Ask for this player</button>
                 </div>
               )}
               {claim.status === 'countered' && isWinner && (
                 <div className="mt-4 grid grid-cols-2 gap-2">
-                  <button disabled={busy} onClick={() => mutate(claimUrl(claim.id), { action: 'accept_counter' }, true)} className="pr-btn-good min-h-[44px] rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50">Give them that player</button>
-                  <button disabled={busy} onClick={() => mutate(claimUrl(claim.id), { action: 'decline_counter' }, true)} className="pr-btn min-h-[44px] rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50">Take original claim</button>
+                  <button disabled={busy} onClick={() => mutate(claimUrl(claim.id), { expectedUpdatedAt: claim.updatedAt, action: 'accept_counter' }, true)} className="pr-btn-good min-h-[44px] rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50">Give them that player</button>
+                  <button disabled={busy} onClick={() => mutate(claimUrl(claim.id), { expectedUpdatedAt: claim.updatedAt, action: 'decline_counter' }, true)} className="pr-btn min-h-[44px] rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50">Take original claim</button>
                 </div>
               )}
               {isCommissioner && (
@@ -656,7 +658,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
                     </div>)}
                     <p className="pr-muted mt-2 text-xs leading-5">Recorded move options passed the league’s checks before lock. Evidence collection does not move players. Unverified cases keep protections for commissioner review.</p>
                   </details>}
-                  {LIVE.includes(claim.status) && (
+                  {LIVE.includes(claim.status) && claim.status !== 'queued' && (
                     <div className="pr-well mt-3 rounded-xl p-3">
                       <p className="pr-text text-xs font-bold">Was the losing lineup legal?</p>
                       <p className="pr-muted mt-1 text-xs leading-5">Judge only what was true before the lineup lock. If {nameOf(loser)} couldn’t fill every starting spot with active players or free agents, keep its locks. When in doubt, keep them.</p>
@@ -731,7 +733,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
 
       {loading && <p className="pr-card pr-text2 mt-6 rounded-2xl p-6 text-sm">Loading the Pirate Deck…</p>}
       {error && <p role="alert" className="pr-alert mt-5 rounded-xl px-4 py-3 text-sm">{error}</p>}
-      {message && <p role="status" className="pr-ok mt-5 rounded-xl px-4 py-3 text-sm">{message}</p>}
+      {message && <p role="status" className={`pr-ok mt-5 rounded-xl px-4 py-3 text-sm${preview ? ' pr-toast' : ''}`}>{message}</p>}
       {data && (
         <>
           <WeeklyDeck data={data} commissioner={isCommissioner} selected={selected} ranking={ranking}/>
@@ -768,7 +770,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
                     <button onClick={() => {
                       setCelebration({ winner: nameOf(byId.get(claim.winnerRosterId)), loser: nameOf(byId.get(claim.loserRosterId)) })
                       setShowVideo(true)
-                    }} className="pr-accent mt-3 min-h-[40px] text-xs font-bold underline underline-offset-4">Replay the steal</button>
+                    }} className="pr-accent mt-3 min-h-[44px] text-xs font-bold underline underline-offset-4">Replay the steal</button>
                   </div>
                 ))}
               </div>

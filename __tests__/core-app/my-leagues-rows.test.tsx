@@ -1,5 +1,6 @@
 import React from 'react'
-import { render } from '@testing-library/react'
+import { PlayoffPositions } from '@/components/core-app/PlayoffPositionLabel'
+import { fireEvent, render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 /**
@@ -65,17 +66,19 @@ describe('leagueDot — one colour, one meaning', () => {
   })
 })
 
-function renderList(leagues: MyLeaguesLeague[]) {
+function renderList(leagues: MyLeaguesLeague[], positions: React.ContextType<typeof PlayoffPositions> = {}) {
   return render(
-    <MyLeaguesV4
-      leagues={leagues}
-      history={[]}
-      counts={{ live: leagues.length, history: 0, all: leagues.length, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
-      platforms={['sleeper']}
-      coverage={[]}
-      notice={null}
-      importHref="/import"
-    />,
+    <PlayoffPositions.Provider value={positions}>
+      <MyLeaguesV4
+        leagues={leagues}
+        history={[]}
+        counts={{ live: leagues.length, history: 0, all: leagues.length, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
+        platforms={['sleeper']}
+        coverage={[]}
+        notice={null}
+        importHref="/import"
+      />
+    </PlayoffPositions.Provider>,
   )
 }
 
@@ -183,5 +186,60 @@ describe('a league you run shows its health score on its row', () => {
     expect(pills[0].textContent).toBe('League health 72 ↓4')
     expect(pills[0].getAttribute('data-tone')).toBe('warn')
     expect(pills[0].closest('a')?.getAttribute('data-league-id')).toBe('run')
+  })
+})
+
+describe('Playoff filter', () => {
+  it('uses the actual cutoff, excludes unknowns from both groups and clears without losing leagues', () => {
+    const { container, getByLabelText } = renderList(
+      [league('in'), league('out'), league('unknown')],
+      { in: { rank: 6, spots: 6 }, out: { rank: 5, spots: 4 } },
+    )
+    const control = getByLabelText('Filter by playoff position')
+    const ids = () => [...container.querySelectorAll('a.af-mlr')].map(a => a.getAttribute('data-league-id'))
+    expect(control.textContent).toContain('In playoff position (1)')
+    expect(control.textContent).toContain('Outside playoff spots (1)')
+    fireEvent.change(control, { target: { value: 'inside' } })
+    expect(ids()).toEqual(['in'])
+    fireEvent.change(control, { target: { value: 'outside' } })
+    expect(ids()).toEqual(['out'])
+    fireEvent.change(control, { target: { value: 'all' } })
+    expect(ids().sort()).toEqual(['in', 'out', 'unknown'])
+  })
+
+  it('does not offer the filter when no league has a known playoff line', () => {
+    const { container } = renderList([league('no-data')])
+    expect(container.querySelector('.af-playoff-filter')).toBeNull()
+  })
+})
+
+describe('My Leagues Focus', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => league(String(i), i === 1 || i === 5
+    ? { priority: 'urgent', reason: 'EMPTY SLOT' } : {}))
+  const positions = Object.fromEntries([0, 2, 3, 4, 5].map(i => [String(i), { rank: i + 1, spots: 6 }]))
+  it('keeps ten leagues in the regular list', () => {
+    expect(renderList(rows.slice(0, 10)).container.querySelector('.af-hgl-view')).toBeNull()
+  })
+  it('puts urgent contenders first, keeps every league once and searches folded rows', () => {
+    const { container } = renderList(rows, { ...positions, '1': { rank: 8, spots: 6 } })
+    const top = container.querySelectorAll('.af-directory-focus section > ul a[data-league-id]')
+    expect(Array.from(top, el => el.getAttribute('data-league-id'))).toEqual(['5', '0', '2'])
+    expect(container.querySelectorAll('.af-directory-fold').length).toBe(2)
+    expect(new Set(Array.from(container.querySelectorAll('a.af-mlr'), a => a.getAttribute('data-league-id'))).size).toBe(12)
+    fireEvent.change(container.querySelector('input[type=search]')!, { target: { value: 'League 11' } })
+    expect(container.querySelector('.af-directory-focus')).toBeNull()
+    expect(container.querySelector('a.af-mlr')?.getAttribute('data-league-id')).toBe('11')
+  })
+  it('uses urgency without standings and remembers Full view', () => {
+    try {
+      const first = renderList(rows.slice(0, 11))
+      expect(first.container.querySelector('.af-directory-focus h2')?.textContent).toContain('Needs you')
+      fireEvent.click(first.getByRole('button', { name: 'Full view' }))
+      first.unmount()
+      const second = renderList(rows.slice(0, 11))
+      expect(second.container.querySelector('.af-directory-focus')).toBeNull()
+      fireEvent.click(second.getByRole('button', { name: 'Focus' }))
+      expect(second.container.querySelector('.af-directory-focus')).toBeTruthy()
+    } finally { localStorage.removeItem('af-directory-view:local') }
   })
 })

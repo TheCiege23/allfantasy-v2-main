@@ -6,13 +6,17 @@ import Link from 'next/link'
 import { OptionalInfo } from '../OptionalInfo'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { COMMS_OPEN_EVENT } from '../comms/commsEvents'
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useHomeActivity } from './useHomeActivity'
+import { BriefContext, activityReason } from './BriefActions'
+import type { ActivityFeed } from '@/lib/core-app/homeActivity'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { homeGlanceMessages } from '@/lib/core-app/messages/homeGlance'
 import { formatLabelText } from '@/lib/core-app/dashboard3aCopy'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
+import { PlayoffBracketLabel, PlayoffBrackets } from '@/components/core-app/PlayoffPositionLabel'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
 import type { GlanceGroup, GlanceReason, GlanceRow, HomeGlance as HomeGlanceData } from '@/lib/core-app/homeGlance'
 import '@/components/core-app/home/af-home-glance.css'
@@ -26,7 +30,9 @@ import '@/components/core-app/home/af-home-glance.css'
  * NFL portfolio read "NHL WK 7" (measured 2026-11-12; see HeadlineCard's note). The top bar carries it.
  */
 export function HomeGlance({
-  glance,
+  glance: base,
+  feed,
+  nowMs,
   leagueCount,
   streakDays,
   briefing,
@@ -35,13 +41,48 @@ export function HomeGlance({
   viewerId?: string | null
   briefing?: ReactNode
   glance: HomeGlanceData
+  feed?: ActivityFeed
+  nowMs?: number
   /** Leagues in scope — zero says "bring in your first league" instead of "every league is set". */
   leagueCount: number
   /** The daily check-in streak, when its section is on and the read succeeded. */
   streakDays: number | null
 }) {
   const m = useMessages(homeGlanceMessages)
-  const { needs, set, needCount, primary } = glance
+  const large = leagueCount > 10
+  const storageKey = 'af-home-view:' + (viewerId ?? 'local')
+  const [preference, setPreference] = useState<{ key: string; full: boolean } | null>(null)
+  useEffect(() => {
+    if (!large) return
+    try {
+      setPreference({ key: storageKey, full: localStorage.getItem(storageKey) === 'full' })
+    } catch { /* Keep the default when device storage is unavailable. */ }
+  }, [large, storageKey])
+  const focused = large && !(preference?.key === storageKey && preference.full)
+  function chooseView(full: boolean) {
+    setPreference({ key: storageKey, full })
+    try { localStorage.setItem(storageKey, full ? 'full' : 'focus') } catch { /* Session only. */ }
+  }
+  const [clock, setClock] = useState(nowMs)
+  useEffect(() => {
+    if (!feed) return
+    const tick = () => setClock(Date.now())
+    tick()
+    const timer = window.setInterval(tick, 60_000)
+    return () => window.clearInterval(timer)
+  }, [feed])
+  const now = clock ?? nowMs ?? 0
+  const glance = useHomeActivity(base, feed, now) ?? base
+  const { needs, set, needCount, primary, firstReason } = glance
+  const kickoff = firstReason?.kickoff == null ? null : new Intl.DateTimeFormat(m.clockLocale, {
+    weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
+  }).format(firstReason.kickoff)
+  const reason = !firstReason ? null : firstReason.kind === 'lineup'
+    ? m.lineupImpact(firstReason.impact) + ' ' + (kickoff ? m.nextGame(kickoff) : m.noGame)
+    : firstReason.kind === 'draft' ? m.draftImpact
+    : firstReason.kind === 'check' ? m.checkImpact
+    : activityReason(firstReason, m, firstReason.kind === 'waiver' && needs[0] != null &&
+      [needs[0].league, ...needs[0].islands].some(row => row.href === primary?.href && row.reasons.some(r => r.kind === 'waiver')))
   const rows = [...needs, ...set].flatMap(({ league, islands }) => [league, ...islands])
   const runsLeague = rows.some((row) => row.isCommissioner)
   const scores = rows.map((row) => row.score)
@@ -56,9 +97,30 @@ export function HomeGlance({
       : ['draft-hq', '/core/draft-hq', m.draft, m.draftHint] as const,
   ] as const
   const title = needCount > 0 ? m.needYou(needCount) : leagueCount === 0 ? m.noLeaguesTitle : m.allSetTitle
+  const extras = (
+    <>
+      {leagueCount > 0 ? <BriefContext.Provider value={{ glance, now }}>{briefing}</BriefContext.Provider> : null}
+      <nav className="af-hgl-explore" aria-label={m.explore}>
+        {destinations.map(([icon, href, label, hint]) => (
+          <Link href={href} key={href} data-core-nav="">
+            <CoreNavIcon navKey={icon} size={21} />
+            <b>{label}</b>
+            <span>{hint}</span>
+          </Link>
+        ))}
+      </nav>
+    </>
+  )
   const sub = leagueCount === 0 ? m.noLeaguesSub : null
   return (
-    <section className="af-hgl" aria-labelledby="af-hgl-title" data-testid="home-glance">
+    <section className="af-hgl" aria-labelledby="af-hgl-title" data-testid="home-glance" data-focus={focused || undefined}>
+      {large && (
+        <div className="af-hgl-view" role="group" aria-label={m.homeView}>
+          <button type="button" aria-pressed={focused} onClick={() => chooseView(false)}>{m.focusView}</button>
+          <button type="button" aria-pressed={!focused} onClick={() => chooseView(true)}>{m.fullView}</button>
+          <Link href="/core/leagues">{m.manage} · {leagueCount} ↗</Link>
+        </div>
+      )}
       <OptionalInfo
         storageKey={`af-home-summary:${viewerId ?? 'local'}`}
         fallback={
@@ -79,6 +141,9 @@ export function HomeGlance({
           </div>
           <h1 id="af-hgl-title" className="af-hgl-title">{title}</h1>
           {sub ? <p className="af-hgl-sub">{sub}</p> : null}
+          {reason && primary && (
+            <p className="af-hgl-sub af-hgl-priority"><b>{m.firstUp}</b> {reason}</p>
+          )}
           <div className="af-hgl-actions">
             {primary ? (
               <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
@@ -88,7 +153,8 @@ export function HomeGlance({
                     ? m.fixLineupIn(primary.leagueName)
                     : primary.kind === 'check'
                       ? m.checkLineupIn(primary.leagueName)
-                      : m.goToDraftIn(primary.leagueName)}
+                      : primary.kind === 'trade' ? m.tradeIn(primary.leagueName)
+                      : primary.kind === 'waiver' ? m.waiverIn(primary.leagueName) : m.goToDraftIn(primary.leagueName)}
                 </span>
               </Link>
             ) : leagueCount === 0 ? (
@@ -101,7 +167,7 @@ export function HomeGlance({
               <CoreNavIcon navKey="chimmy" size={20} /> {m.ask}
             </button>
           </div>
-          {leagueCount > 0 && (
+          {leagueCount > 0 && (!focused || scores.length > 0) && (
             <div className="af-hgl-totals">
               <Link href="/core/leagues"><strong>{leagueCount}</strong>{m.manage} <span aria-hidden>↗</span></Link>
               {scores.length > 0 && <span><strong>{ahead}</strong>{m.ahead}</span>}
@@ -117,19 +183,9 @@ export function HomeGlance({
           <span>{m.runLeagues} →</span>
         </Link>
       )}
-      {leagueCount > 0 ? briefing : null}
-      <nav className="af-hgl-explore" aria-label={m.explore}>
-        {destinations.map(([icon, href, label, hint]) => (
-          <Link href={href} key={href} data-core-nav="">
-            <CoreNavIcon navKey={icon} size={21} />
-            <b>{label}</b>
-            <span>{hint}</span>
-          </Link>
-        ))}
-      </nav>
-
+      {!focused && extras}
       {needs.length > 0 ? (
-        <GlanceList title={m.needsYouList} count={needCount} groups={needs} testId="home-glance-needs" limit={NEEDS_SHOWN} />
+        <GlanceList title={m.needsYouList} count={needCount} groups={needs} testId="home-glance-needs" limit={focused ? 3 : NEEDS_SHOWN} />
       ) : null}
       {set.length > 0 ? (
         <GlanceList
@@ -138,9 +194,15 @@ export function HomeGlance({
           groups={set}
           testId="home-glance-set"
           link={{ href: '/import', label: m.createOrImport }}
-          folded
+          folded={focused ? 'always' : true}
         />
       ) : null}
+      {focused && (
+        <details className="af-hgl-tools">
+          <summary>{briefing ? m.moreTools : m.explore}</summary>
+          {extras}
+        </details>
+      )}
     </section>
   )
 }
@@ -153,7 +215,7 @@ export function HomeGlance({
  * reach every league, and no row is dropped.
  */
 const NEEDS_SHOWN = 5
-/** Never fold away a single row: "Show 1 more" costs the same tap as the row itself. */
+/** In full view, avoid folding a single row: "Show 1 more" costs the same tap as the row itself. */
 const FOLD_AT = 7
 
 function rowCount(groups: GlanceGroup[]): number {
@@ -162,7 +224,7 @@ function rowCount(groups: GlanceGroup[]): number {
 
 /** Split at a league boundary, so an Exile Island row always stays under its main league. */
 function splitGroups(groups: GlanceGroup[], limit: number): [GlanceGroup[], GlanceGroup[]] {
-  if (rowCount(groups) < FOLD_AT) return [groups, []]
+  if (limit === NEEDS_SHOWN && rowCount(groups) < FOLD_AT) return [groups, []]
   const shown: GlanceGroup[] = []
   let rows = 0
   for (const group of groups) {
@@ -205,11 +267,11 @@ function GlanceList({
   /** Show this many rows, then fold the rest behind "Show all". */
   limit?: number
   /** Fold the whole list behind its heading — for rows that need nothing ("All set"). */
-  folded?: boolean
+  folded?: boolean | 'always'
 }) {
   const m = useMessages(homeGlanceMessages)
   const linkEl = link ? <Link href={link.href} className="af-hgl-block-link">{link.label}</Link> : null
-  if (folded && rowCount(groups) >= FOLD_AT) {
+  if (folded === 'always' || (folded && rowCount(groups) >= FOLD_AT)) {
     return (
       <details className="af-hgl-block af-hgl-fold" data-testid={testId}>
         <summary className="af-hgl-block-head">
@@ -253,7 +315,7 @@ function GlanceList({
 
 /** One colour per meaning, as on /leagues: red = act now, cyan = drafting, amber = check. */
 function pillTone(r: GlanceReason): 'bad' | 'warn' | 'info' {
-  return r.kind === 'drafting' ? 'info' : r.kind === 'questionable' ? 'warn' : 'bad'
+  return r.kind === 'drafting' ? 'info' : r.kind === 'questionable' || r.kind === 'trade' || r.kind === 'claims' ? 'warn' : 'bad'
 }
 
 function reasonTone(reasons: GlanceReason[]): 'bad' | 'warn' | 'info' | null {
@@ -262,6 +324,7 @@ function reasonTone(reasons: GlanceReason[]): 'bad' | 'warn' | 'info' | null {
 }
 
 function GlanceRowView({ row }: { row: GlanceRow }) {
+  const bracket = useContext(PlayoffBrackets)[row.id]
   const m = useMessages(homeGlanceMessages)
   const { language } = useOptionalLanguage()
   const tone = reasonTone(row.reasons)
@@ -281,7 +344,9 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
         ? m.emptySlots(r.count)
         : r.kind === 'questionable'
           ? m.startersQuestionable(r.count)
-          : m.drafting
+          : r.kind === 'trade' ? m.offers(r.count)
+          : r.kind === 'claims' ? m.claims(r.count)
+          : r.kind === 'waiver' ? m.waiverGap(r.missing.join(', ')) : m.drafting
   return (
     <Link href={row.href} className="af-hgl-row" data-tone={tone ?? undefined} data-league-id={row.id} aria-label={row.island ? `${m.exileIsland} · ${row.name}` : undefined}>
       <span className="af-hgl-mark" aria-hidden="true">
@@ -294,6 +359,7 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
           {row.isCommissioner ? <CommissionerBadge /> : null}
         </b>
         {meta ? <em>{meta}</em> : null}
+        {bracket && !row.island ? <PlayoffBracketLabel status={bracket} /> : null}
         {row.reasons.length > 0 ? (
           <span className="af-hgl-reasons">
             {row.reasons.map((r) => (

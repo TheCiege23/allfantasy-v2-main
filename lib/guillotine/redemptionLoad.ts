@@ -8,7 +8,8 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { resolveRosterDisplayNames } from './rosterDisplayNames'
 import { describeRedemption, planRedemption, readRedemption } from './redemption'
-import { readReentryRun, type ReentryRunStatus } from './reentryDraft'
+import { reentryRunForSeason, type ReentryRunStatus } from './reentryDraft'
+import { reentrySeasonRef, resolveGuillySeasonScope } from './guillySeasonScope'
 import { loadPickemSeasonPoints } from './nextChopPickStore'
 
 export type ReentryView = {
@@ -41,7 +42,9 @@ export async function loadRedemptionView(leagueId: string, viewerRosterId: strin
     if (!league) return null
     const redemption = readRedemption(league.settings)
     if (!redemption.enabled) return null
-    const run = readReentryRun(league.settings)
+    // 2026-12-15: this season's run only. Last season's record used to show last season's comeback as this one's.
+    const scope = await resolveGuillySeasonScope(leagueId)
+    const run = reentryRunForSeason(league.settings, reentrySeasonRef(scope))
     if (run && run.week === redemption.week) {
       const names = run.rosterIds.length ? await resolveRosterDisplayNames(leagueId, run.rosterIds) : new Map<string, string>()
       const draft = run.draftId ? await prisma.dispersalDraft.findUnique({ where: { id: run.draftId }, select: { status: true } }) : null
@@ -61,7 +64,14 @@ export async function loadRedemptionView(leagueId: string, viewerRosterId: strin
         },
       }
     }
-    const chopped = await prisma.guillotineRosterState.findMany({ where: { leagueId, choppedAt: { not: null } }, select: { rosterId: true, choppedInPeriod: true } })
+    // In line to return: this season's chopped teams. A renewed league that has not drafted still holds last season's
+    // chopped rows (they are cleared when the new Guilly season is created), and nobody is in line in it yet.
+    const chopped = scope?.notStarted
+      ? []
+      : await prisma.guillotineRosterState.findMany({
+          where: { leagueId, choppedAt: scope?.since ? { not: null, gte: scope.since } : { not: null } },
+          select: { rosterId: true, choppedInPeriod: true },
+        })
     const ids = chopped.map((c) => c.rosterId)
     const scores = ids.length
       ? await prisma.guillotinePeriodScore.findMany({

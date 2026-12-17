@@ -31,6 +31,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
     }
     const result = await respondToPirateClaim({
       claimId, actorUserId,
+      expectedUpdatedAt: typeof body.expectedUpdatedAt === 'string' ? body.expectedUpdatedAt : undefined,
       action: body.action as 'accept' | 'counter' | 'accept_counter' | 'decline_counter',
       counterPlayerId: typeof body.counterPlayerId === 'string' ? body.counterPlayerId : null,
     })

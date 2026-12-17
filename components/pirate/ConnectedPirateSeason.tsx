@@ -12,7 +12,7 @@ export function ConnectedPirateSeason({ leagueId, data }: { leagueId: string; da
   const pathname = usePathname()
   const params = useSearchParams()
   return <>
-    <PirateSeason key={leagueId} leagueId={leagueId} data={data} pending={pending}
+    <PirateSeason key={leagueId} data={data} pending={pending}
     onRefresh={() => start(() => router.refresh())}
     onWeek={week => {
       const query = new URLSearchParams(params?.toString() ?? '')

@@ -18,8 +18,18 @@ describe('landing: try before you sign up', () => {
   it.each(LANDING_LANGS)('%s: the demo league is a link in the desktop bar and in the phone menu', (lang) => {
     const label = getLandingCopy(lang, { min: '$9.99', max: '$19.99' }).nav.demo
     const doc = page(lang)
+    expect(doc.querySelector('#demo a[href="/demo"]')).not.toBeNull()
+    expect(doc.querySelector('#pricing a[href="/pricing"]')).not.toBeNull()
+    expect(doc.querySelector('a[href="https://www.cafeconchimmy.com"]')).not.toBeNull()
+    expect(doc.querySelector('a[href="https://playbookbp.com"]')).not.toBeNull()
+    expect(doc.querySelector('a[href*="storyvault"]')).toBeNull()
+    expect(doc.querySelector('a[href="/login?callbackUrl=%2Fcore%2Fplayers"]')).not.toBeNull()
+    expect(doc.querySelector('a[href="/login?callbackUrl=%2Fcore"]')).not.toBeNull()
+    for (const link of doc.querySelectorAll('a[href^="#"]')) {
+      expect(doc.getElementById(link.getAttribute('href')!.slice(1))).not.toBeNull()
+    }
     for (const where of ['.af-lp-nav-links', '.af-lp-mobile-panel']) {
-      const a = [...doc.querySelectorAll(`${where} a[href="/demo"]`)]
+      const a = [...doc.querySelectorAll(`${where} a[href="#demo"]`)]
       expect(a, where).toHaveLength(1)
       expect(a[0]?.textContent?.trim(), where).toBe(label)
     }

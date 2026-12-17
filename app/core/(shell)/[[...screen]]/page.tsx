@@ -99,6 +99,7 @@ import { PirateActionLauncher } from '@/components/pirate/PirateActionLauncher'
 import { searchFinderPlayers, getPlayerDetail } from '@/lib/core-app/playerFinder'
 import { readFinderDynastyMarkers } from '@/lib/core-app/dynastyMarkerRead'
 import { normalizeFinderSport } from '@/lib/core-app/finderSports'
+import { readComparisonMove } from '@/lib/core-app/comparisonMove'
 import { getPlayerLeagueView } from '@/lib/core-app/playerLeagueView'
 import { getPlayerTradeVisual } from '@/lib/core-app/playerTradeVisual'
 import { getManagerPresence } from '@/lib/core-app/managerPresence'
@@ -167,6 +168,9 @@ import ImportV4, { type ImportPreviewState } from '@/components/core-app/screens
 import { getCareerData } from '@/lib/core-app/career'
 import { leagueArtUrl } from '@/lib/core-app/leagueArt'
 import { getRailMatchups } from '@/lib/core-app/railMatchups'
+import { playoffPosition } from '@/lib/core-app/playoffPosition'
+import type { RailRecord } from '@/lib/core-app/railRecordRank'
+import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import type { WeekLineups } from '@/lib/core-app/weekLineups'
 import {
@@ -209,7 +213,8 @@ import { getSinceLastVisit, snapshotStandings } from '@/lib/core-app/sinceLastVi
 import { countFormats } from '@/lib/core-app/homeFormats'
 import { buildPlatformCalendar, platformKey } from '@/lib/core-app/platformCalendar'
 import { loadSleeperWaiverSchedules } from '@/lib/waivers/sleeperWaiverSchedule'
-import { scheduleLabel } from '@/lib/core-app/waiverRunClock'
+import { scheduleLabel, nextWaiverRunMs } from '@/lib/core-app/waiverRunClock'
+import { nativeHomeActivity } from '@/lib/core-app/nativeHomeActivity'
 import { getUrgencyBadges, recordPendingOffers } from '@/lib/core-app/urgencyBadges'
 import { isSpeculativeRequestHeaders } from '@/lib/http/speculativeRequest'
 import { getFirstStatedKickoff, hasRegularSeasonStarted } from '@/lib/core-app/seasonPhase'
@@ -290,6 +295,8 @@ import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
 import { planAllowanceMeta, readChimmyAnswerAllowance } from '@/lib/chimmy/planAllowance'
 import { getCoreActivitySnapshot } from '@/lib/core-app/coreActivity'
 import { isCoreSurfaceKey, type CoreSurfaceKey } from '@/lib/core-app/coreSurface'
+import { CoreLeagueActions } from '@/components/core-app/CoreLeagueActions'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import CoreLeagueContextBar, {
   CoreLeagueDecisionChip,
   CoreLeagueRecommendation,
@@ -1361,6 +1368,7 @@ export default async function AfCorePage({
      * Your record and place per league, for the league list's "6-3 · 2nd" line (railRecords.ts). Two
      * set-based reads, budgeted like the matchups above; a failure is an empty map and no line.
      */
+    timeShell('railPlayoffBrackets', getRailPlayoffBrackets(userId, playedLeagues.filter(l => !pausedSyncLeagueIds?.has(l.id)).map(l => l.id)).catch(() => ({}))),
     timeShell('railRecords', getRailRecords(userId, playedLeagues.map((l) => l.id)).catch(() => ({}))),
   ])
   // Awaited below the admin gate. Every read above degrades rather than throws, but should one
@@ -1411,6 +1419,7 @@ export default async function AfCorePage({
     [unreadNotifications, shellUser],
     chatUnread,
     access,
+    railPlayoffBrackets,
     railRecords,
   ] = await shellReads
   await railHubsRead
@@ -1876,6 +1885,13 @@ export default async function AfCorePage({
       /* The rail's scores arrive after the shell paints, published by `RailScoresSlot` below. */
       railMatchups={undefined}
       railRecords={railRecords}
+      playoffBrackets={railPlayoffBrackets}
+      playoffPositions={Object.fromEntries(playedLeagues.map(l => [
+        l.id,
+        pausedSyncLeagueIds?.has(l.id) ? null : playoffPosition(
+          l, resolveLeagueCardTypeKey(l), (railRecords as Record<string, RailRecord>)[l.id],
+        ),
+      ]))}
       railUnread={chatUnread?.byLeague ?? null}
       railWeekLabel={null}
       plan={plan}
@@ -1937,6 +1953,20 @@ export default async function AfCorePage({
         unread: chatUnread.total,
         mentions: chatUnread.mentions,
       }}
+      /* The Pirate card: live actions for a league hosted here, practice for a connected one. */
+      homeFeature={activeKey === 'home' && segment === '' && selectedLeagueRow && hasPirateSurface(selectedLeagueRow)
+        ? <PirateActionLauncher home leagueId={selectedLeagueRow.id} isCommissioner={Boolean(selectedLeagueRow.isCommissioner)} primary="protections" live={isNativePlatform(selectedLeagueRow.platform)} /> : null}
+      leagueActions={selectedLeagueId && selectedLeagueRow && (activeKey !== 'commissioner' || isDynastyLeague(selectedLeagueRecord)) && (
+        <Suspense key={`league-actions|${selectedLeagueId}`} fallback={null}>
+          <CoreLeagueActions
+            leagueId={selectedLeagueId}
+            name={selectedLeagueName ?? selectedLeagueRow.name ?? 'League'}
+            league={selectedLeagueRecord}
+            userId={userId}
+            home={activeKey === 'home'}
+          />
+        </Suspense>
+      )}
     >
       {/*
        * 38a's in-league tab bar. Rendered once here rather than inside each of
@@ -3049,16 +3079,17 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * platform id; without the id there is no roster to look him up on, and the
    * detail's own impact section already says so.
    */
-  const playerLeagueView =
-    activeKey === 'players' && selectedLeagueId && playerDetail?.player.sleeperId
-      ? await getPlayerLeagueView(
-          selectedLeagueId,
-          playerDetail.player.sleeperId,
-          userId,
-          { position: playerDetail.player.position },
-          leagueCtx,
-        ).catch(() => null)
+  // Read both ownership states independently. A missing roster match alone cannot
+  // establish free agency. Use the same membership context and depth gate.
+  const leagueViewFor = (player: NonNullable<typeof playerDetail>['player'] | undefined) =>
+    activeKey === 'players' && selectedLeagueId && player?.sleeperId
+      ? getPlayerLeagueView(selectedLeagueId, player.sleeperId, userId, { position: player.position }, leagueCtx).catch(() => null)
       : null
+  const [playerLeagueView, comparisonLeagueView] = await Promise.all([
+    leagueViewFor(playerDetail?.player),
+    userId && playerCompare && playerCompare.player.sport === playerDetail?.player.sport
+      ? leagueViewFor(playerCompare.player) : null,
+  ])
 
   /*
    * "Trade for him" as a visual (Guap, 2026-09-02): only when the held league's
@@ -3070,7 +3101,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * line) that would have thrown on every signed-in Player Finder view.
    */
   const playerTradeVisual =
-    playerDepthOpen && playerLeagueView?.ownership.kind === 'other' && selectedLeagueId && playerDetail?.player.sleeperId
+    !playerCompare && playerDepthOpen && playerLeagueView?.ownership.kind === 'other' && selectedLeagueId && playerDetail?.player.sleeperId
       ? await getPlayerTradeVisual(selectedLeagueId, playerDetail.player.sleeperId, userId, leagueCtx).catch(
           () => null,
         )
@@ -4335,6 +4366,15 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
          */
         let tradesFailed = false
         const offers = new Map<string, number>()
+        // One shared schedule read. Preserve the per-league keys before the
+        // calendar groups schedules by platform and truncates the display.
+        const schedulesForHome = hiddenHomeSections.has('calendar')
+          ? Promise.resolve(null)
+          : traceCard('calendar', async () => {
+              const ids = homePlayed.filter(l => platformKey(String(l.platform ?? '')) === 'sleeper').map(l => l.id)
+              const loaded = await loadSleeperWaiverSchedules(prisma, ids)
+              return new Map([...loaded].map(([id, s]) => [id, s.schedule] as const))
+            }).catch(() => null)
         let tradesIncomplete = false
         const trades = traceCard('trades', () =>
           tradeWeek.then((currentWeek) =>
@@ -4692,6 +4732,13 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
            * from the same set-based read the "since your last visit" brief diffs (one query, plus one
            * for AllFantasy-native leagues). Skipped entirely when the section is off.
            */
+          nativeActivity: nativeHomeActivity(userId, homePlayed.map(l => ({
+            id: l.id, platform: String(l.platform ?? ''),
+            platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId,
+          })), now).catch(() => ({ offers: [], windows: [] })),
+          waiverWindows: schedulesForHome.then(schedules => Array.from(schedules ?? [], ([id, schedule]) => ({
+            id, runAt: nextWaiverRunMs(schedule, now.getTime()) ?? undefined,
+          }))).catch(() => []),
           pendingOffers: trades.then(() => Array.from(offers, ([id, count]) => ({ id, count }))),
           titleOdds: hiddenHomeSections.has('season-pulse')
             ? Promise.resolve([])
@@ -4744,23 +4791,19 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
            * ones stored (observed from processed claims, else Sleeper's own setting); every other
            * platform's row says it is not readable. See lib/core-app/platformCalendar.ts.
            */
-          calendar: hiddenHomeSections.has('calendar')
-            ? Promise.resolve(null)
-            : traceCard('calendar', async () => {
-                const sleeperIds = homePlayed.filter((l) => platformKey(String(l.platform ?? '')) === 'sleeper').map((l) => l.id)
-                const loaded = await loadSleeperWaiverSchedules(prisma, sleeperIds)
-                const schedules = new Map([...loaded].map(([id, s]) => [id, s.schedule] as const))
-                const rows = buildPlatformCalendar(
-                  homePlayed.map((l) => ({ id: l.id, platform: String(l.platform ?? '') })),
-                  schedules,
-                  now.getTime(),
-                )
-                return rows.map((r) => ({
-                  ...r,
-                  label: platformLabel(r.platform === 'allfantasy' ? null : r.platform),
-                  serverLabels: r.waivers.map((w) => scheduleLabel(w.schedule)),
-                }))
-              }).catch(() => null),
+          calendar: schedulesForHome.then(schedules => {
+            if (!schedules) return null
+            const rows = buildPlatformCalendar(
+              homePlayed.map((l) => ({ id: l.id, platform: String(l.platform ?? '') })),
+              schedules,
+              now.getTime(),
+            )
+            return rows.map((r) => ({
+              ...r,
+              label: platformLabel(r.platform === 'allfantasy' ? null : r.platform),
+              serverLabels: r.waivers.map((w) => scheduleLabel(w.schedule)),
+            }))
+          }).catch(() => null),
         }
       })()
 
@@ -5095,9 +5138,6 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         {segment === 'schedule' ? <LeagueSchedule data={leagueHome} gamesLeft={scheduleGamesLeft} /> : segment === 'moves' ? <LeagueMoves data={leagueHome} /> :         <LeagueHome
           hiddenSections={hiddenLeagueSections}
           data={leagueHome}
-          pirateSlot={tradeLeagueRow && tradeLeagueRow.id === leagueHome.league.id && hasPirateSurface(tradeLeagueRow)
-            ? <PirateActionLauncher home isCommissioner={playedLeagues.some(l => l.id === tradeLeagueRow.id && l.isCommissioner)} leagueId={leagueHome.league.id} primary="protections" live={isNativePlatform(tradeLeagueRow.platform)} />
-            : undefined}
           identityInShell={leagueHeaderShown}
           tradeDeadline={homeTradeDeadline}
           lineups={afGate(homeLineups)}
@@ -5198,7 +5238,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             */}
             {myTeam.preDraft || myTeam.eliminated || myTeam.completed ? null : myTeam.league.bestBall ? <LineupIntelligenceActions leagueId={myTeam.league.id} leagueName={myTeam.league.name} bestBall /> : null}
             {tradeLeagueRow && hasPirateSurface(tradeLeagueRow) ? <PirateActionLauncher leagueId={myTeam.league.id} primary="protections" live={isNativePlatform(myTeam.league.platform)} /> : null}
-            <MyTeam data={afGate(myTeam)} collegeRoster={afGate(myTeamWorkspace?.college ?? null)} pirate={Boolean(tradeLeagueRow && hasPirateSurface(tradeLeagueRow))} />
+            <MyTeam comparison={readComparisonMove(sp, 'my-team', myTeam.league.id)} data={afGate(myTeam)} collegeRoster={afGate(myTeamWorkspace?.college ?? null)} pirate={Boolean(tradeLeagueRow && hasPirateSurface(tradeLeagueRow))} />
             {afAccess && !afAccess.unlocked ? <CoreDepthLock access={afAccess} lang={language} source="lock_af_projections_my_team" benefit={coreDepthLockCopy(language).afProjectionsBenefit} /> : null}
           </>
         ) : myTeamLoadFailed ? (
@@ -5250,6 +5290,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               works is lost while the new surface settles.
             */}
             <TradeCenter
+              comparison={readComparisonMove(sp, 'trades', trades.league.id)}
               viewerId={userId}
               league={{
                 id: trades.league.id,
@@ -5321,7 +5362,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         )
       ) : activeKey === 'waivers' ? (
         waivers ? (
-          <Waivers data={afGate(waivers)} edge={waiverEdge} edgeAccess={waiverEdgeAccess} />
+          <Waivers comparison={readComparisonMove(sp, 'waivers', waivers.league.id)} data={afGate(waivers)} edge={waiverEdge} edgeAccess={waiverEdgeAccess} />
         ) : waiversLoadFailed ? (
           <ScreenLoadError screen={navLabel('waivers')} retryHref={retryHref} language={language} />
         ) : (
@@ -5732,6 +5773,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           valueTrend={valueTrend}
           matchupOutlook={afGate(matchupOutlook)}
           leagueView={afGate(playerLeagueView)}
+          comparisonLeagueView={afGate(comparisonLeagueView)}
           recent={recentPlayerSearches}
           trendingAdds={trendingAdds}
           tradeVisual={playerTradeVisual}
@@ -6132,6 +6174,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         <>
         <LeaguesPortfolioSwitch current="leagues" language={language} />
         <MyLeaguesV4
+          viewerId={userId}
           leagues={applyLeagueOrder(myLeagues?.leagues ?? [], ctx.leaguePrefs.order)}
           hiddenIds={ctx.leaguePrefs.hidden}
           history={myLeagues?.history ?? []}

@@ -27,7 +27,7 @@ function TribeColumn({ tribe, members, subtitle, names, phase, statusFor, m }: {
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
         {tribe.crestUrl ? <img src={tribe.crestUrl} alt="" width={64} height={64} style={{ flex: 'none' }} /> : null}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <p style={{ font: "700 22px 'Cinzel', serif", letterSpacing: '.04em', color: tribe.primary, overflowWrap: 'anywhere' }}>{tribe.name}</p>
+          <p style={{ font: "400 22px Anton, Impact, sans-serif", letterSpacing: '.04em', color: tribe.primary, overflowWrap: 'anywhere' }}>{tribe.name}</p>
           <p className="svl-t3" style={{ fontSize: 14 }}>{subtitle}</p>
         </div>
         <span className="svl-chip">{m.managers(members.length)}</span>

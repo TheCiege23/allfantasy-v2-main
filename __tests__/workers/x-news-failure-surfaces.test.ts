@@ -21,6 +21,16 @@ describe('runXNewsIngestion — a failed search is an error, not an empty result
     expect(out.errors[0]).toMatch(/nfl: xAI search failed \(HTTP 503\)/)
   })
 
+  it.each([401, 403])('stops a refused pass at HTTP %i and retries on the next fire', async status => {
+    xai.xaiResponsesJson.mockClear().mockResolvedValue({ ok: false, status, details: 'private provider text' })
+    const result = await runXNewsIngestion(['nfl', 'nba'])
+    expect(xai.xaiResponsesJson).toHaveBeenCalledTimes(1)
+    expect(result.errors).toEqual([`nfl: xAI search failed (HTTP ${status}): provider access denied`])
+    expect(result.deferredQueries).toBeGreaterThan(0)
+    await runXNewsIngestion(['nfl'])
+    expect(xai.xaiResponsesJson).toHaveBeenCalledTimes(2)
+  })
+
   it('records an answer with no text output', async () => {
     xai.xaiResponsesJson.mockResolvedValue({ ok: true, status: 200, json: {} })
     xai.parseTextFromXaiResponse.mockReturnValue('')

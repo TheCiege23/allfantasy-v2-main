@@ -30,6 +30,7 @@
  * genuinely returned.
  */
 
+import { PlatformMark } from './PlatformMark'
 import { ChimmyNote } from '@/components/core-app/import/ChimmyNote'
 import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-progress.css'
@@ -45,6 +46,7 @@ export type ImportStep = {
 
 type ImportProgressProps = {
   /** Provider label + the account or league it is reading, for the subcopy. */
+  provider?: string
   providerLabel: string
   accountLabel?: string | null
   steps: ImportStep[]
@@ -63,7 +65,7 @@ const STATUS_LABEL: Record<ImportStepState, string> = {
   failed: 'Failed',
 }
 
-export function ImportProgress({ providerLabel, accountLabel, steps, note }: ImportProgressProps) {
+export function ImportProgress({ provider, providerLabel, accountLabel, steps, note }: ImportProgressProps) {
   const total = steps.length
   const completed = steps.filter((s) => s.state === 'done').length
   const failed = steps.some((s) => s.state === 'failed')
@@ -82,7 +84,11 @@ export function ImportProgress({ providerLabel, accountLabel, steps, note }: Imp
         className="af-prog-ring"
         style={{ ['--af-prog-pct' as string]: `${pct}` }}
         data-failed={failed ? 'true' : undefined}
-        role="img"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={total || 1}
+        aria-valuenow={completed}
+        aria-valuetext={`${completed} of ${total} steps complete (${pct}%)`}
         aria-label={`${completed} of ${total} steps complete`}
       >
         <span className="af-prog-ring-num af-num">{pct}%</span>
@@ -92,9 +98,9 @@ export function ImportProgress({ providerLabel, accountLabel, steps, note }: Imp
         {failed ? 'That import stopped early.' : 'Building your read-only copy…'}
       </h2>
       <p className="af-prog-sub">
-        {providerLabel}
+        {provider && <PlatformMark provider={provider} />}{providerLabel}
         {accountLabel ? ` · ${accountLabel}` : ''} · discovery, preview, then commit.
-        {failed ? '' : ' Usually under a minute.'}
+        {failed ? '' : ' Keep this page open until the import finishes.'}
       </p>
 
       <ol className="af-prog-steps">

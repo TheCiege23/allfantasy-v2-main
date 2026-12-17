@@ -1,5 +1,6 @@
 'use client'
 
+import { guillyScene, guillySceneForMood } from '@/lib/guillotine/guillyArt'
 import { headerScoringLabel } from '@/lib/league/native/headerScoringLabel'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
@@ -11,6 +12,7 @@ import { useMyLeaguesRailCollapse } from '@/hooks/useMyLeaguesRailCollapse'
 import { Anchor, Award, Axe, BarChart3, Bot, ChevronDown, ChevronLeft, CircleHelp, Ellipsis, Home, LayoutDashboard, List, MessageSquare, Plus, Search, Settings, Shield, Star, Swords, Trophy, Users, X, Zap, ArrowLeftRight, Landmark, CarTaxiFront, Ticket, CalendarDays, Skull, Radio, BookOpen, Eye, Crown, ShieldCheck, Vote, Scale, Shuffle, History, Wallet, Gauge, FileText, Hammer, Gavel, ScrollText, GraduationCap, Download } from 'lucide-react'
 import AppShell, { type AppShellProps } from '@/app/components/AppShell'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
+import { ScrollableTabs } from '@/components/core-app/ScrollableTabs'
 import PlayerCardProvider from '@/components/core-app/player-card/PlayerCardProvider'
 import type { UserLeague } from '@/app/dashboard/types'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
@@ -76,6 +78,7 @@ type Props = AppShellProps & {
   memberMenu?: Array<{ id: string; title: string; sub: string; onSelect: () => void }> | null
   /** Imported leagues: format facts the old league header showed under the name (a devy league's NFL / Taxi / Devy counts). */
   headingExtras?: ReactNode
+  leagueActions?: ReactNode
   league: UserLeague
   leagues: UserLeague[]
   tabs: WorkspaceTab[]
@@ -161,7 +164,7 @@ function useLeagueUnread(enabled: boolean, refreshKey: unknown) {
 
 const SWITCHER_GROUP_ORDER = ['needs', 'live', 'other'] as const
 
-export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importActions = null, headingBadges = null, memberMenu = null, headingExtras = null, league, leagues, tabs, activeTab, isCommissioner, onSelectTab, selectInitialTab = true, keeperSelectionOpen = false, onOpenSettings, rail, guillotineBanner = null, seasonFacts = null, seasonClock: seasonClockProp, children, ...shell }: Props) {
+export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importActions = null, headingBadges = null, memberMenu = null, headingExtras = null, leagueActions, league, leagues, tabs, activeTab, isCommissioner, onSelectTab, selectInitialTab = true, keeperSelectionOpen = false, onOpenSettings, rail, guillotineBanner = null, seasonFacts = null, seasonClock: seasonClockProp, children, ...shell }: Props) {
   /** The older shell survives only for an imported league shown inside the dashboard iframe. */
   const workspace = native || !shell.embedCenterOnly
   const [memberMenuOpen, setMemberMenuOpen] = useState(false)
@@ -386,7 +389,7 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   }, [workspace])
   const { language: hostLanguage } = useOptionalLanguage()
 
-  if (!workspace) return <AppShell {...shell}>{children}</AppShell>
+  if (!workspace) return <AppShell {...shell}>{leagueActions}{children}</AppShell>
   /*
    * Where an imported league lives, said once in the header: a "Synced from Fantrax" chip, the button that opens it
    * there, and the read-only note (lineup, trade and waiver moves are made on the host). The same helpers the old sync
@@ -485,6 +488,9 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
    */
   const rdFacts: RedraftSeasonFacts | null = redraft ? { ...seasonFacts, currentWeek: seasonFacts?.currentWeek ?? league.currentWeek ?? null, tradeDeadlineWeek: seasonFacts?.tradeDeadlineWeek ?? league.tradeDeadlineWeek ?? null, draftComplete: seasonFacts?.draftComplete ?? ['Regular season', 'Playoffs', 'Offseason'].includes(phase), drafting: phase === 'Draft', ...(guilly ? { playoffStartWeek: null } : {}) } : null
   const compactHeading = Boolean(rdFacts) && activeTab !== 'native_home'
+  // The Chop and Matchup tabs open on the guillotine itself (components/guillotine/GuillySurvivalBoard.tsx), so the
+  // banner above them steps back: a slim bar on a computer, gone on a phone, where the top bar names the league.
+  const guillyHero = Boolean(guillotineBanner) && (activeTab === 'guillotine' || activeTab === 'matchup')
   const rdWeekLabel = compactHeading && rdFacts ? buildRedraftSeasonTrack(rdFacts).weekLabel ?? phaseLabel(shownPhase) : null
   const groupTitle = { needs: tNl('nativeLeague.switcher.needsYou'), live: liveWeek ? tNlVars('nativeLeague.switcher.liveNowWeek', { week: liveWeek }) : tNl('nativeLeague.switcher.liveNow'), other: tNl('nativeLeague.switcher.otherLeagues') } as const
 
@@ -512,9 +518,10 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
     </>}
     <div className="nl-main" ref={pirateMain}>
       {!shell.embedCenterOnly && <header className="nl-topbar">{/* League page step 4 (simplify plan, owner 2026-12-05): the league's sections are tabs across the top, where
-        the middle column and the "Viewing" switcher used to be. The rail on the left is the league list and switcher. */}<nav className="nl-pc-tabs" aria-label={tNl('nativeLeague.sidebar.aria')} data-testid="nl-pc-tabs">{groups.map(group => navGroup(group.id, group.title, group.items))}{recordGroup}{!native && <section className="nl-nav-group"><Link href={leagueDashboardHref(league.id)}><BarChart3 size={16} aria-hidden /><span>{tNl('nativeLeague.sidebar.leagueDashboard')}</span></Link></section>}</nav><button type="button" className="nl-search" onClick={openSwitcher}><Search size={16} aria-hidden /><span>{tNl('nativeLeague.topbar.jump')}</span><kbd>⌘K</kbd></button>{native ? <span className="nl-chip nl-accent">{tNl('nativeLeague.topbar.hostedBeta')}</span> : <span className="nl-chip nl-gold" data-testid="synced-league-topbar-chip">Synced from {hostLabel}</span>}<span className="nl-sport-week">{league.sport}{league.currentWeek ? ` · ${tNlVars('nativeLeague.topbar.week', { week: league.currentWeek })}` : ` · ${league.season ?? ''}`}</span></header>}
+        the middle column and the "Viewing" switcher used to be. The rail on the left is the league list and switcher. */}<ScrollableTabs><nav className="nl-pc-tabs" aria-label={tNl('nativeLeague.sidebar.aria')} data-testid="nl-pc-tabs">{groups.map(group => navGroup(group.id, group.title, group.items))}{recordGroup}{!native && <section className="nl-nav-group"><Link href={leagueDashboardHref(league.id)}><BarChart3 size={16} aria-hidden /><span>{tNl('nativeLeague.sidebar.leagueDashboard')}</span></Link></section>}</nav></ScrollableTabs><button type="button" className="nl-search" onClick={openSwitcher} aria-label={tNl('nativeLeague.topbar.jump')} title={tNl('nativeLeague.topbar.jump')}><Search size={16} aria-hidden /><span>{tNl('nativeLeague.topbar.jump')}</span><kbd>⌘K</kbd></button>{native ? <span className="nl-chip nl-accent">{tNl('nativeLeague.topbar.hostedBeta')}</span> : <span className="nl-chip nl-gold" data-testid="synced-league-topbar-chip">Synced from {hostLabel}</span>}<span className="nl-sport-week">{league.sport}{league.currentWeek ? ` · ${tNlVars('nativeLeague.topbar.week', { week: league.currentWeek })}` : ` · ${league.season ?? ''}`}</span></header>}
       <div className="nl-content">
-        <header className={`nl-league-heading${zombieBanner ? ' af-draft-dark' : ''}`} data-compact={compactHeading ? 'true' : undefined} data-phone-hidden={native && !zombieBanner && !guillotineBanner && !headingBadges ? 'true' : undefined} data-format={guillotineBanner ? 'guillotine' : zombieBanner ? 'zombie' : undefined} data-testid={guillotineBanner ? 'guillotine-league-banner' : zombieBanner ? 'zombie-league-banner' : undefined}>{zombieBanner && <img className="nl-zombie-art" src="/zombie/art/ambush.webp" alt="" aria-hidden />}{guillotineBanner && <img className="nl-guillotine-art" src="/artwork/tournaments/specialty/guillotine/assets/banner.svg" alt="" aria-hidden />}<span className="nl-heading-avatar"><LeagueMark src={currentView.imageUrl ?? league.logoUrl} letter={initials(league.name)} className="nl-heading-image" /></span><div className="nl-heading-name"><div className="nl-badges">
+        {leagueActions}
+        <header className={`nl-league-heading${zombieBanner ? ' af-draft-dark' : ''}`} data-compact={compactHeading || guillyHero ? 'true' : undefined} data-phone-hidden={native && (guillyHero || (!zombieBanner && !guillotineBanner && !headingBadges)) ? 'true' : undefined} data-format={guillotineBanner ? 'guillotine' : zombieBanner ? 'zombie' : undefined} data-testid={guillotineBanner ? 'guillotine-league-banner' : zombieBanner ? 'zombie-league-banner' : undefined}>{zombieBanner && <img className="nl-zombie-art" src="/zombie/art/ambush.webp" alt="" aria-hidden />}{guillotineBanner && <img className="nl-guillotine-art" src={guillyScene(guillySceneForMood(guillotineBanner.mood))} alt="" aria-hidden />}<span className="nl-heading-avatar"><LeagueMark src={currentView.imageUrl ?? league.logoUrl} letter={initials(league.name)} className="nl-heading-image" /></span><div className="nl-heading-name"><div className="nl-badges">
           {pirate && <span className="nl-pirate-season">
             <Anchor size={14} aria-hidden />Pirate League<span aria-hidden>·</span>{phaseLabel(shownPhase)}
             {league.currentWeek && (phase === 'Regular season' || phase === 'Playoffs')

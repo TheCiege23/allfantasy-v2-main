@@ -2,9 +2,9 @@ import { WelcomeLine, RoleOverview } from '@/components/core-app/RoleOverview'
 import React from 'react'
 import { cleanup, fireEvent, render, screen, act } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { buildReviews, leagueSections, reviewHref, VERIFIED_SWAP } from '@/lib/core-app/coreJourney'
+import { buildReviews, reviewHref, VERIFIED_SWAP } from '@/lib/core-app/coreJourney'
 import { DecisionJourney } from '@/components/core-app/DecisionJourney'
-import { JourneyPrimary, LeagueAreas } from '@/components/core-app/JourneyNav'
+import { JourneyPrimary, type LeagueTabLink } from '@/components/core-app/JourneyNav'
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 
 vi.mock('next/navigation', () => ({
@@ -23,27 +23,46 @@ const sections = [
   { id: 'league', items: [{key: 'league-settings' as const, label: 'Settings', href: '/rules'}] },
   { id: 'commish', items: [{key: 'commissioner' as const, label: 'Commissioner', href: '/manage'}] },
 ]
-it('keeps gated links intact and omits empty groups', () => {
-  expect(leagueSections<typeof sections[number]["items"][number]>(sections.slice(0,2)).map(s => s.id)).toEqual(['team','league'])
-  render(<LeagueAreas sections={sections} active="my-team" copy={s => s} />)
-  expect(screen.getByText('Team').getAttribute('href')).toBe('/team')
-  fireEvent.click(screen.getByText('League'))
-  expect(screen.getByText('Commissioner').getAttribute('href')).toBe('/manage')
-  fireEvent.keyDown(screen.getByText('Commissioner'), { key: 'Escape' })
-  expect(screen.queryByText('Commissioner')).toBeNull()
-  expect(document.activeElement).toBe(screen.getByText('League'))
-})
 it.each([true,false])('keeps five primary choices and opens Chimmy and More, mobile %s', mobile => {
   const toggle = vi.fn()
   const open = vi.fn()
   window.addEventListener(COMMS_OPEN_EVENT, open, {once:true})
-  render(<JourneyPrimary active="my-team" inLeague sections={sections} mobile={mobile} moreOpen={false} toggle={toggle} />)
+  render(<JourneyPrimary active="my-leagues" sections={sections} mobile={mobile} moreOpen={false} toggle={toggle} />)
   expect(screen.getByRole('navigation').children).toHaveLength(5)
   expect(screen.getByText('Leagues').closest('a')?.getAttribute('aria-current')).toBe('page')
   fireEvent.click(screen.getByText('Chimmy'))
   fireEvent.click(screen.getByText('More'))
   expect(open).toHaveBeenCalledOnce()
   expect(toggle).toHaveBeenCalledOnce()
+})
+
+/* Owner, 2026-12-15: "I'm in a league, why does the tab say 'leagues'? It should say matchup first then team." */
+const tabs: LeagueTabLink[] = ([['matchup', 'Matchup', 'matchup'], ['team', 'Team', 'my-team'], ['league', 'League', 'home'], ['trade', 'Trade', 'trades'], ['settings', 'League settings', 'league-settings']] as const)
+  .map(([id, label, icon]) => ({ id, label, icon, href: '/core/' + icon + '?league=west', current: id === 'team', flagged: id === 'trade' }))
+const names = () => Array.from(screen.getByRole('navigation').querySelectorAll('a,button')).map(el => el.querySelector('span:not(.sr-only):not(.af-journey-dot)')?.textContent)
+it('inside a league the phone bar is that league: Matchup, then Team, and never "Leagues"', () => {
+  render(<JourneyPrimary active="my-team" sections={sections} tabs={tabs} mobile moreOpen={false} toggle={vi.fn()} />)
+  expect(names()).toEqual(['Matchup', 'Team', 'League', 'Trade', 'More'])
+  expect(screen.getByText('Team').closest('a')).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByText('Trade').closest('a')).toHaveTextContent('Needs you')
+  expect(screen.getByText('Team').closest('a')).not.toHaveTextContent('Needs you')
+})
+it('lights More on a phone when the open tab did not fit the bar', () => {
+  render(<JourneyPrimary active="league-settings" sections={sections} mobile moreOpen={false} toggle={vi.fn()}
+    tabs={tabs.map(t => ({ ...t, current: t.id === 'settings' }))} />)
+  expect(screen.getByText('More').closest('button')).toHaveClass('is-current')
+})
+it('inside a league the computer rail names it, shows every tab, and keeps the way out', () => {
+  render(<JourneyPrimary active="my-team" sections={sections} tabs={tabs} leagueName="West" moreOpen={false} toggle={vi.fn()} />)
+  expect(screen.getByText('West')).toBeTruthy()
+  expect(names()).toEqual(['Matchup', 'Team', 'League', 'Trade', 'League settings', 'Chimmy', 'More', 'All leagues'])
+})
+
+it('stays out of the way until the reader starts a review', () => {
+  const view = render(<DecisionJourney {...props} />)
+  expect(view.container.firstChild).toBeNull()
+  view.rerender(<DecisionJourney {...props} review="lineup" />)
+  expect(screen.getByText('Finish review')).toBeTruthy()
 })
 it('deduplicates eligible reviews and preserves league context', () => {
   expect(buildReviews(leagues, null)).toEqual([])
@@ -57,20 +76,20 @@ it('only shows decisions for the selected league on its overview', () => {
   expect(screen.queryByText(/East/)).toBeNull()
 })
 it('does not treat opening a provider or checking a review as a saved change', () => {
-  const view = render(<DecisionJourney {...props} source={{href:'https://example.org', platformLabel:'Provider'}} />)
+  const view = render(<DecisionJourney {...props} review="lineup" source={{href:'https://example.org', platformLabel:'Provider'}} />)
   expect(screen.getByText(/Open Provider/).getAttribute('target')).toBe('_blank')
   fireEvent.click(screen.getByText('Finish review'))
   expect(screen.getByText(/Next review/).getAttribute('href')).toBe('/core/trades?league=b&review=offer')
   expect(screen.queryByText(/verified/)).toBeNull()
   view.unmount()
-  render(<DecisionJourney {...props} viewer="other" />)
+  render(<DecisionJourney {...props} review="lineup" viewer="other" />)
   expect(screen.getByText('0 of 2 reviewed')).toBeTruthy()
 })
 it('carries progress, allows undo and leaves actual alerts alone', () => {
-  const view = render(<DecisionJourney {...props} />)
+  const view = render(<DecisionJourney {...props} review="lineup" />)
   fireEvent.click(screen.getByText('Finish review'))
   view.unmount()
-  render(<DecisionJourney {...props} active="trades" selected="b" />)
+  render(<DecisionJourney {...props} review="offer" active="trades" selected="b" />)
   expect(screen.getByText('1 of 2 reviewed')).toBeTruthy()
   fireEvent.click(screen.getByText('Finish review'))
   expect(screen.getByText(/League alerts stay/)).toBeTruthy()
@@ -89,7 +108,7 @@ it('keeps a filtered review within its original leagues across screens', () => {
   expect(screen.queryByText(/Next review/)).toBeNull()
 })
 it('never declares the queue complete while lineup signals are unavailable', () => {
-  render(<DecisionJourney {...props} selected="b" active="trades" lineup={null} />)
+  render(<DecisionJourney {...props} review="offer" selected="b" active="trades" lineup={null} />)
   fireEvent.click(screen.getByText('Finish review'))
   expect(screen.getByText(/still unavailable/)).toBeTruthy()
   expect(screen.queryByText(/All items/)).toBeNull()
@@ -148,7 +167,7 @@ it('distinguishes unavailable alerts from an empty league and keeps the roster s
   expect(screen.getByText('No lineup or trade alerts')).toBeTruthy()
 })
 it('keeps a league review separate from prior work and returns to that league', () => {
-  const view = render(<DecisionJourney {...props} active="trades" selected="b" />)
+  const view = render(<DecisionJourney {...props} review="offer" active="trades" selected="b" />)
   fireEvent.click(screen.getByText('Finish review'))
   view.unmount()
   const home = render(<DecisionJourney {...props} active="home" />)
@@ -172,7 +191,7 @@ it('surfaces a commissioner task only for the selected league', () => {
 })
 
 it('opens the offers disclosure and keeps keyboard focus through finish and undo', () => {
-  render(<><DecisionJourney {...props} active="trades" selected="b" />
+  render(<><DecisionJourney {...props} review="offer" active="trades" selected="b" />
     <details id="af-review-offers"><summary>Incoming</summary></details></>)
   const incoming = screen.getByText('Incoming')
   const scroll = vi.fn()

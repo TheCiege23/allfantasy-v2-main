@@ -20,8 +20,8 @@
  * ⚠ NO SIZE BELOW 11px (__tests__/core-app/type-floor.test.ts). */
 
 .rdt{
-  --rdt-text:var(--text,#eef0fa);--rdt-text2:var(--text2,#c3c9e6);--rdt-muted:var(--muted,#989fc2);--rdt-faint:var(--faint,#7d84a8);
-  --rdt-surface:var(--rd-surface-elev,var(--surface,#0d1020));--rdt-surface2:var(--surface2,#0a0c1a);--rdt-bg:var(--bg,#06070f);
+  --rdt-text:var(--text,#f4f9fc);--rdt-text2:var(--text2,#c3c9e6);--rdt-muted:var(--muted,#adc2d8);--rdt-faint:var(--faint,#98b0ca);
+  --rdt-surface:var(--rd-surface-elev,var(--surface,#0a1d30));--rdt-surface2:var(--surface2,#081829);--rdt-bg:var(--bg,#06111e);
   --rdt-line:var(--line,rgba(255,255,255,.07));--rdt-line2:var(--line2,rgba(255,255,255,.13));
   --rdt-accent:var(--rd-accent,var(--accent,#22d3ee));--rdt-accent-text:var(--rd-accent-text,var(--accent,#22d3ee));
   --rdt-accent-ink:var(--rd-accent-ink,var(--accent-ink,#04050c));--rdt-accent-soft:var(--rd-accent-soft,var(--accent-soft,rgba(34,211,238,.12)));
@@ -29,7 +29,7 @@
   --rdt-good:var(--good,#34d399);--rdt-warn:var(--warn,#fbbf24);--rdt-bad:var(--bad,#fb5b78);
   --rdt-good-soft:var(--good-soft,rgba(52,211,153,.12));--rdt-warn-soft:var(--warn-soft,rgba(251,191,36,.12));--rdt-bad-soft:var(--bad-soft,rgba(251,91,120,.12));
   /* Text on a --bad fill: dark ink on the vivid dark-mode red, white on light mode's deep red. */
-  --rdt-on-bad:#06070f;
+  --rdt-on-bad:#06111e;
   --rdt-mono:var(--font-jetbrains-mono,'JetBrains Mono',ui-monospace,monospace);
   color:var(--rdt-text)
 }

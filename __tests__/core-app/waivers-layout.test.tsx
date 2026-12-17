@@ -100,7 +100,9 @@ describe('Waivers screen layout', () => {
    */
   it.each([
     ['sleeper', 'S1', false],
-    ['manual', null, false],
+    ['unrecognized-provider', null, false],
+    ['manual', null, true],
+    ['native', null, true],
     ['allfantasy', null, true],
   ] as const)('a %s league links to the AllFantasy free-agent board: %s', (platform, platformLeagueId, linked) => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})) as never)
@@ -115,7 +117,14 @@ describe('Waivers screen layout', () => {
       tiebreak: { available: false, reason: 'x' },
       claimLimits: { available: false, reason: 'x' },
     }
-    const { container } = render(<Waivers data={data} edge={null} edgeAccess={null} />)
-    expect(container.querySelector('a[href^="/waiver-wire"]') != null).toBe(linked)
+    const { container } = render(<Waivers data={data} edge={null} edgeAccess={null}
+      comparison={{ league: 'L1', player: '123', name: 'Player A', teammate: null, back: '/core/players' }} />)
+    expect(container.querySelector('.af-wv-browse')?.getAttribute('href')).toBe(
+      linked ? '/waiver-wire?leagueId=L1' : '#af-wv-available',
+    )
+    expect(container.querySelector('.af-from-pair-go')?.getAttribute('href')).toBe(
+      linked ? '/waiver-wire?leagueId=L1&playerId=123' : undefined,
+    )
+    if (!linked) expect(container.querySelector('a[href^="/waiver-wire"]')).toBeNull()
   })
 })

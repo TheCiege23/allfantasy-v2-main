@@ -285,6 +285,7 @@ describe('My Team — the bench check sees byes', () => {
     expect(slot.player?.onBye).toBe(true)
     expect(slot.benchCheck).toEqual({
       verdict: 'swap',
+      benchId: 'wrBench',
       benchName: nameOf('wrBench'),
       benchProjected: 5,
       starterName: nameOf('wrStart'),

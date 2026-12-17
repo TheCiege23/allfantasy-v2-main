@@ -35,7 +35,7 @@ export type GuillotineSportProfile = {
   chopLabel: string
 
   // ===== WAIVER DAY (day after chop) =====
-  /** Day of week waivers process. Always the day AFTER chop day. */
+  /** Day of week waivers process: the day after the chop in US time, always after `chopDay`/`chopHourUtc`. */
   waiverDay: number
   /** Hour (UTC) waivers process. Eliminated roster enters pool, bids resolve. */
   waiverHourUtc: number
@@ -61,7 +61,7 @@ export type GuillotineSportProfile = {
  * crowned at the end of the regular season. There are no playoffs in any sport.
  *
  * CHOP DAY is the same day every week for consistency.
- * WAIVER DAY is always the day after chop day.
+ * WAIVER DAY is always the day after the chop in US time (the NFL's are both Thursday in UTC).
  * Even if some games are still being played on waiver day (daily sports),
  * waivers still run — managers must account for this in their strategy.
  */
@@ -76,12 +76,16 @@ const BASE: Record<LeagueSport, GuillotineSportProfile> = {
     scoringWindowEndDay: 1,   // Monday (MNF)
     dailyGames: false,
     primaryGameDays: [4, 0, 1], // Thu, Sun, Mon
-    chopDay: 2,               // Tuesday
-    chopHourUtc: 12,          // Tuesday noon UTC (7am ET)
-    chopLabel: 'Tuesday 7:00 AM ET',
-    waiverDay: 3,             // Wednesday
-    waiverHourUtc: 12,        // Wednesday noon UTC (7am ET)
-    waiverLabel: 'Wednesday 7:00 AM ET',
+    // The week's last kickoff is Monday 8:15 PM ET, so the 48h stat-correction wait below lands the chop on
+    // Wednesday night ET. These labels said "Tuesday 7am" and "Wednesday 7am", both BEFORE the chop could run, so
+    // every chop was a "late" one whose 24h hold let the bids go around Thursday's kickoff. The run is now Thursday
+    // afternoon: most of a day to bid, and the players are awarded before the Thursday night game (2026-12-16).
+    chopDay: 4,               // Thursday (UTC) — the chop lands Wednesday night ET
+    chopHourUtc: 11,          // by Thursday 7am ET (EDT; 6am EST)
+    chopLabel: 'By Thursday 7:00 AM ET',
+    waiverDay: 4,             // Thursday afternoon, the day after the chop in US time
+    waiverHourUtc: 22,        // Thursday 5pm ET (EST; 6pm EDT), before the 8:15pm kickoff
+    waiverLabel: 'Thursday 5:00 PM ET',
     correctionWindowHours: 48,
     rosterSize: 15,
     notes: 'NFL: 1 game per team per week. Bye weeks are a major survival risk — roster depth critical weeks 5-14.',
@@ -164,16 +168,21 @@ const BASE: Record<LeagueSport, GuillotineSportProfile> = {
     defaultTeamCount: 13,     // 14 - 1 = 13 teams
     minTeams: GUILLOTINE_MIN_TEAMS,
     maxTeams: GUILLOTINE_MAX_TEAMS,
-    scoringWindowStartDay: 4, // Thursday (some games)
+    // A college week runs Tuesday–Monday (lib/season-week/ncaafWeekOneStart.ts) and its last regular kickoff is
+    // late Saturday ET, so the 48h stat-correction wait below lands the chop on Monday night ET. These labels said
+    // "Sunday 1pm" and "Monday 7am", a day and more before the chop could run. Checked 2026-12-15 against the 2026
+    // schedule. A week that ends later (a Sunday or Monday game) is still covered by the hold anchored on the chop
+    // itself (getChopHoldStart below).
+    scoringWindowStartDay: 2, // Tuesday (midweek games from October)
     scoringWindowEndDay: 6,   // Saturday (main slate)
     dailyGames: false,
     primaryGameDays: [4, 6],  // Thu, Sat
-    chopDay: 0,               // Sunday (day after Saturday games)
-    chopHourUtc: 18,          // Sunday 1pm ET
-    chopLabel: 'Sunday 1:00 PM ET',
-    waiverDay: 1,             // Monday
-    waiverHourUtc: 12,        // Monday 7am ET
-    waiverLabel: 'Monday 7:00 AM ET',
+    chopDay: 2,               // Tuesday (UTC) — the chop lands Monday night ET
+    chopHourUtc: 11,          // by Tuesday 7am ET (EDT, most of the season's clock)
+    chopLabel: 'By Tuesday 7:00 AM ET',
+    waiverDay: 3,             // Wednesday — a full day to bid on the chopped team's players
+    waiverHourUtc: 12,        // Wednesday 7am ET
+    waiverLabel: 'Wednesday 7:00 AM ET',
     correctionWindowHours: 48,
     rosterSize: 14,
     notes: 'NCAAF: 1 game per team per week (mostly Saturdays). Volatile depth charts, FCS opponents, and conference schedule strength create high variance.',
@@ -265,7 +274,7 @@ export const WAIVER_BLIND_WINDOW_HOURS = 36
 
 /**
  * When `fromDate` falls inside the blind window before the next scheduled waiver run, the moment that
- * window opened; otherwise null. The window covers the chop (Tuesday night ET for NFL and NBA), so
+ * window opened; otherwise null. The window covers the chop (Wednesday night ET for NFL, Tuesday night for NBA), so
  * every bid on a chopped team's players is settled together at the run, highest bid first. Outside
  * it, claims settle as they come, which is how managers make mid-week free-agent pickups.
  */

@@ -64,6 +64,21 @@ export function SalaryCapRulesView({
           ) : null}
         </div>
 
+        <details className="cap-guide mb-6" open>
+          <summary>Manager’s guide</summary>
+          <ol className="mt-3 space-y-3">
+            <li><strong>Plan the draft.</strong> {c.startupDraftType === 'auction'
+              ? <>A ${c.startupCap} cap with ${c.auctionHoldback} held back leaves ${Math.max(0, c.startupCap - c.auctionHoldback)} for the auction. Reserve at least ${c.minimumSalary} for each other open slot.</>
+              : 'Use the contract limits below when planning your draft.'}</li>
+            <li><strong>Check all five seasons.</strong> Cap space subtracts active salaries and dead money. The forecast includes recorded rollover only. Check a bid before committing future salary.</li>
+            <li><strong>Review expiring deals.</strong> {c.extensionsEnabled
+              ? 'Extend in the final season before renewal. There is no separate extension date. The new salary applies immediately.'
+              : 'Extensions are off.'} {c.franchiseTagEnabled ? 'A tag covers next season. Check the window below before renewal.' : 'Tags are off.'}</li>
+            <li><strong>Rookie options.</strong> {c.rookieOptionEnabled
+              ? 'Enabled in league settings. Exercising an option is currently unavailable.'
+              : 'Off in this league.'} Rookie terms last {c.rookieContractYears} seasons.</li>
+          </ol>
+        </details>
         <h3 className="mb-2 text-sm font-medium text-[var(--text)]">Salary cap</h3>
         <dl className="mb-6 grid gap-2 text-sm sm:grid-cols-2">
           <div><dt className="text-[var(--muted)]">Startup cap</dt><dd className="text-[var(--text)]">${c.startupCap}</dd></div>

@@ -1,6 +1,8 @@
 'use client'
 
 import { confirmLeaveFineTune } from '@/lib/league-settings-home/fineTuneUnsaved'
+import { LeagueHomeActions } from '@/components/league-home/LeagueHomeActions'
+import { homeRookieOrder } from '@/lib/rookie-order/homeRookieOrder'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 
@@ -1901,6 +1903,21 @@ export function LeagueShell({
           selectInitialTab={!nativeWorkspace}
           keeperSelectionOpen={keeperSelectionOpen}
           sourceLeagueId={sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null}
+          leagueActions={
+            (activeTab !== 'commissioner' || isDynastyLeague(league)) && (
+              <LeagueHomeActions
+                key={league.id}
+                leagueId={league.id}
+                name={selectedLeague.name ?? 'League'}
+                commissioner={isCommissioner}
+                // A Guilly league has no rookie draft: the order button would only open to say so.
+                home={guillyTab === null && [defaultTab, tabDefs[0]?.id, 'native_home', 'home', 'league', 'dynasty', 'devy', 'c2c'].includes(activeTab)}
+                dynasty={isDynastyLeague(league)}
+                sleeperBoard={Boolean(league.isDynasty && league.platform?.toLowerCase() === 'sleeper' && String(league.sport ?? 'NFL').toUpperCase() === 'NFL')}
+                order={homeRookieOrder(league.settings)}
+              />
+            )
+          }
           headingBadges={isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={league.id} variant="native" /> : null}
           importActions={
             !isAfHostedPlatform(league.platform) ? (
@@ -2904,7 +2921,7 @@ function LeagueTabRouter({
     case 'matchup':
       // A Guilly league has no opponent, so it has no Matchup: the shell sends this tab to its Chop page
       // (GUILLY_MATCHUP_ALIASES). This is the frame before that lands — the same page, never a head-to-head card.
-      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} />
+      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} sport={sport} />
       if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'native') {
         return <GuillotineTab leagueId={leagueId} sport={sport} leagueName={selectedLeague.name} />
       }
@@ -2946,7 +2963,7 @@ function LeagueTabRouter({
       return <BestBallTab leagueId={leagueId} sport={sport} onPlayerClick={onPlayerClick} />
     case 'guillotine':
       // An imported league is chopped by its provider: its tab reads the provider's scores, not our engine.
-      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} />
+      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} sport={sport} />
       return (
         <GuillotineTab leagueId={leagueId} sport={sport} leagueName={selectedLeague.name} />
       )

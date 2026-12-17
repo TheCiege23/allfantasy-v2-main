@@ -32,6 +32,21 @@
 .example { padding: 12px; border-radius: 10px; background: rgba(126, 148, 170, .14); font-variant-numeric: tabular-nums; }
 .example strong { margin-right: auto; }
 .footer p { flex: 1 1 280px; margin: 0; font-size: 13px; }
+.decision { border-top: 1px solid var(--line, #475569); padding: 14px 0; overflow-wrap: anywhere; }
+.decision strong { display: block; margin-bottom: 8px; }
+.decision label, .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.decision select { min-height: 44px; padding: 0 8px; font: inherit; border-radius: 8px; }
+.decision ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); padding: 0; gap: 4px 12px; list-style: none; }
+.decision li { min-width: 0; padding: 6px 8px; border-radius: 6px; background: rgba(126, 148, 170, .14); }
+.actions button { flex: 1 1 auto; }
+.actions .confirm { background: var(--text, #e4f6ff); color: var(--bg, #121b29); }
+.actions button:disabled { opacity: .65; cursor: wait; }
+.receipts { border-top: 1px solid var(--line, #475569); overflow-wrap: anywhere; }
+.receipt { border: 1px solid var(--line, #475569); padding: 12px; margin: 0 0 12px; border-radius: 10px; }
+.receipt strong { color: var(--text, inherit); }
+.receipt p { margin: 4px 0; font-size: 13px; }
+.receipt table { margin: 10px 0; }
+.receipt small { display: block; font-variant-numeric: tabular-nums; }
 @media (max-width: 540px) {
   .review { padding: 4px 10px; font-size: 13px; }
   .review th:first-child { width: auto; }

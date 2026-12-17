@@ -89,7 +89,9 @@ async function keeperDeadlines(leagueId: string, now: Date): Promise<LeagueDeadl
     ])
     const submitted = new Set(records.map((r) => r.rosterId))
     const pending = [...new Set(rosters.filter((r) => !submitted.has(r.id) && r.ownerId).map((r) => r.ownerId))]
-    out.push({ key: `keeper:${s.id}`, kind: 'keeper', label: 'Keeper deadline', at: s.deadline, recipientUserIds: pending, targeted: true })
+    const submittedUserIds = rosters.filter(r => submitted.has(r.id) && r.ownerId).map(r => r.ownerId)
+    out.push({ key: `keeper:${s.id}`, kind: 'keeper', label: 'Keeper deadline', at: s.deadline,
+      recipientUserIds: pending, submittedUserIds, targeted: true })
   }
   return out
 }

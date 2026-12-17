@@ -15,7 +15,7 @@ export type ShareLook = {
 }
 
 export const SHARE_LOOKS = {
-  midnight: { label: 'Midnight', bg: '#12163e', accent: '#c084fc', text: '#ffffff', sub: '#d6d9f0', pillBg: '#a855f7', pillText: '#ffffff', stripes: false },
+  midnight: { label: 'Midnight', bg: '#06111e', accent: '#65e4fa', text: '#f4f9fc', sub: '#adc2d8', pillBg: '#65e4fa', pillText: '#06111e', stripes: false },
   gridiron: { label: 'Gridiron', bg: '#0f3d2a', accent: '#fde047', text: '#ffffff', sub: '#d1fae5', pillBg: '#fde047', pillText: '#0f3d2a', stripes: true },
   trophy: { label: 'Trophy', bg: '#121212', accent: '#fbbf24', text: '#ffffff', sub: '#e5e5e5', pillBg: '#fbbf24', pillText: '#121212', stripes: false },
   clean: { label: 'Clean', bg: '#f5f3ff', accent: '#6d28d9', text: '#1e1b4b', sub: '#3f3a70', pillBg: '#1e1b4b', pillText: '#ffffff', stripes: false },

@@ -8,6 +8,7 @@
 import { useCallback, useState } from 'react'
 import { Trophy } from 'lucide-react'
 import type { HallOfFame } from '@/lib/guillotine/hallOfFame'
+import { guillyHead } from '@/lib/guillotine/guillyArt'
 
 const pts = (n: number) => n.toFixed(1)
 
@@ -46,7 +47,7 @@ export function hallOfFameRecords(h: HallOfFame): HofRecordRow[] {
 
 type Load = { state: 'idle' | 'loading' | 'error' } | { state: 'ready'; data: HallOfFame }
 
-export function GuillotineHallOfFame({ leagueId }: { leagueId: string }) {
+export function GuillotineHallOfFame({ leagueId, sport }: { leagueId: string; sport?: string | null }) {
   const [load, setLoad] = useState<Load>({ state: 'idle' })
 
   const fetchIt = useCallback(async () => {
@@ -80,18 +81,18 @@ export function GuillotineHallOfFame({ leagueId }: { leagueId: string }) {
         {load.state === 'error' ? (
           <p className="gl-text2 text-sm">
             The Hall of Fame did not load.{' '}
-            <button type="button" className="gl-accent-text text-sm hover:underline" onClick={() => void fetchIt()}>
-              Retry
+            <button type="button" className="gl-accent-text min-h-[44px] px-2 text-sm font-semibold hover:underline" onClick={() => void fetchIt()}>
+              Try again
             </button>
           </p>
         ) : null}
-        {load.state === 'ready' ? <HallOfFameBody data={load.data} /> : null}
+        {load.state === 'ready' ? <HallOfFameBody data={load.data} sport={sport} /> : null}
       </div>
     </details>
   )
 }
 
-export function HallOfFameBody({ data }: { data: HallOfFame }) {
+export function HallOfFameBody({ data, sport }: { data: HallOfFame; sport?: string | null }) {
   if (data.isEmpty) {
     return (
       <p className="gl-text2 text-sm" data-testid="hof-empty">
@@ -109,9 +110,11 @@ export function HallOfFameBody({ data }: { data: HallOfFame }) {
         {data.champions.length ? (
           <ul className="mt-2 space-y-1.5" data-testid="hof-champions-list">
             {data.champions.map((c) => (
-              <li key={c.season} className="gl-well flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
-                <span className="gl-text font-semibold">{c.season}</span>
-                <span className="gl-text min-w-0 flex-1 truncate text-right">{c.name}</span>
+              <li key={c.season} className="gl-well flex items-center gap-3 rounded-xl border px-3 py-2 text-[15px]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={guillyHead(sport, 'crown')} alt="" aria-hidden="true" className="h-11 w-11 shrink-0" />
+                <span className="gl-text min-w-0 flex-1 break-words font-semibold">{c.name}</span>
+                <span className="gl-text2">{c.season}</span>
                 {c.pointsFor != null ? <span className="gl-text2 tabular-nums">{pts(c.pointsFor)} pts</span> : null}
               </li>
             ))}

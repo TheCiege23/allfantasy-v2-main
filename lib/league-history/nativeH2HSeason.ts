@@ -39,6 +39,12 @@ export function nativeH2HSeasonData(input: {
    * game here, because its opponent's score is already that opponent's own game.
    */
   extraScores?: ReadonlyArray<{ week: number; rosterId: string; points: number }>
+  /**
+   * Whether this season's standings are decided by these head-to-head games alone: false for a league
+   * that also plays the weekly median game. Passed through to `H2HSeasonData.recordFromGames`, which
+   * gates the "biggest jump / slide" awards. Leave it out when the caller does not know.
+   */
+  recordFromGames?: boolean
 }): H2HSeasonData {
   const season = String(input.season)
   const teamIds = new Set(input.teams.map((t) => t.id))
@@ -92,5 +98,11 @@ export function nativeH2HSeasonData(input: {
     const name = t.teamName?.trim() || t.ownerName?.trim() || 'Open team'
     managers[t.id] = { name, avatar: null, teamName: t.teamName?.trim() || null }
   }
-  return { season, games, weekly, managers }
+  return {
+    season,
+    games,
+    weekly,
+    managers,
+    ...(typeof input.recordFromGames === 'boolean' ? { recordFromGames: input.recordFromGames } : {}),
+  }
 }

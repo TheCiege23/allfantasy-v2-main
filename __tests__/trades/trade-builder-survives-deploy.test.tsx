@@ -118,3 +118,26 @@ describe('a trade being built survives a deploy', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('trade from a player comparison', () => {
+  const comparison = { league:'l1', player:'p9', name:'Christian McCaffrey', teammate:'p1', back:'/core/players' }
+  const key = 'af-trade-working-draft:v2:me:l1'
+  it('waits for a click and loads the receiving team and both current assets', () => {
+    render(<TradeCenter league={LEAGUE} viewerId="me" comparison={comparison} />)
+    expect(localStorage.getItem(key)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Load in builder' }))
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+      partnerRosterId:'r2', give:[{ playerId:'p1', name:'DK Metcalf' }], get:[{ playerId:'p9', name:'Christian McCaffrey' }],
+    })
+    expect(screen.getByText(/Your selection is in the builder/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Load in builder' })).toBeNull()
+  })
+  it('leaves an unfinished device draft untouched', () => {
+    const saved = JSON.stringify({ give:[{ kind:'player', playerId:'p1', name:'DK Metcalf', team:'PIT', position:'WR' }], get:[] })
+    localStorage.setItem(key, saved)
+    render(<TradeCenter league={LEAGUE} viewerId="me" comparison={comparison} />)
+    expect(screen.getByText(/Your existing draft is safe/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Load in builder' })).toBeNull()
+    expect(localStorage.getItem(key)).toBe(saved)
+  })
+})

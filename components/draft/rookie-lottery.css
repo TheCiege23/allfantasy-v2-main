@@ -1,0 +1,184 @@
+/* The rookie lottery room. A broadcast stage, so it keeps its own dark colors in light mode too,
+   like the Max PF rookie board it sits beside (components/core-app/commissioner/rookie-board.css). */
+.af-lotto, .af-lotto * { box-sizing: border-box; }
+.af-lotto {
+  --cyan: #64e6ff; --gold: #ffca73; --muted: #adc2d8; --line: #28445c; --panel: #0b2034;
+  container-type: inline-size; width: 100%; min-width: 0; overflow: hidden; border-radius: 18px;
+  background: #06111e; color: #f4f9fc; font: 16px/1.45 Archivo, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  padding-bottom: 14px;
+}
+.af-lotto p, .af-lotto h2, .af-lotto h3, .af-lotto h4, .af-lotto ul, .af-lotto ol { margin: 0; padding: 0; }
+.af-lotto ul, .af-lotto ol { list-style: none; }
+.af-lotto small { font-size: 13px; }
+
+.af-lotto > header { position: relative; z-index: 1; padding: 26px 30px 0; }
+.af-lotto .eyebrow { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 13px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: #bcd0eb; }
+.af-lotto .brand { font-size: 19px; font-weight: 900; letter-spacing: -.02em; text-transform: none; color: #fff; }
+.af-lotto .brand b { color: var(--cyan); }
+.af-lotto h2 { margin: 10px 0 8px; font: 400 clamp(34px, 8.4cqw, 68px)/1.08 Anton, Impact, Archivo, sans-serif; text-transform: uppercase; color: #fff; overflow-wrap: anywhere; }
+.af-lotto .statusline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; }
+.af-lotto .status { font: 400 clamp(22px, 4.6cqw, 34px)/1.2 'Sedgwick Ave Display', Archivo, sans-serif; color: var(--cyan); transform: rotate(-2deg); transform-origin: left; text-shadow: 0 3px #0b4263; }
+.af-lotto .status.live::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 10px; border-radius: 50%; background: #ff5d68; vertical-align: 2px; animation: af-lotto-live 1.2s ease-in-out infinite; }
+.af-lotto .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.af-lotto .chips span { padding: 4px 11px; border: 1px solid #35546c; border-radius: 99px; background: #0b2034; font-size: 13px; font-weight: 650; color: #dcebf7; }
+.af-lotto .back { display: inline-flex; align-items: center; min-height: 44px; margin: -14px 0 2px; font-size: 15px; font-weight: 650; color: #cfe8f7; text-decoration: none; }
+.af-lotto .back:hover { color: #fff; text-decoration: underline; }
+.af-lotto.notice > header { display: grid; gap: 10px; padding-bottom: 12px; font-size: 16px; color: #cfe0ef; }
+.af-lotto.notice [role=status] { font-size: 20px; font-weight: 700; color: #fff; }
+.af-lotto .when { margin-top: 6px; font-size: 15px; color: #dcebf7; }
+
+/* The stage */
+.af-lotto .stage { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(250px, 1fr); gap: 8px; align-items: center; padding: 0 22px 18px; }
+.af-lotto .stage::before { content: ''; position: absolute; inset: -190px 0 0; z-index: -1;
+  -webkit-mask-image: linear-gradient(#000 82%, transparent); mask-image: linear-gradient(#000 82%, transparent);
+  background:
+    radial-gradient(ellipse 32% 6% at 29% 90%, #64e6ff3d, transparent 75%),
+    conic-gradient(from 158deg at 14% -6%, transparent 0 4deg, #64e6ff1c 11deg, transparent 20deg),
+    conic-gradient(from 178deg at 46% -6%, transparent 0 4deg, #a3d7ff1a 11deg, transparent 20deg),
+    radial-gradient(ellipse 46% 52% at 29% 54%, #12506f, transparent 78%); }
+.af-lotto .stage.final::before { background:
+    radial-gradient(ellipse 32% 6% at 29% 90%, #ffca734d, transparent 75%),
+    conic-gradient(from 158deg at 14% -6%, transparent 0 4deg, #ffca7326 11deg, transparent 20deg),
+    conic-gradient(from 178deg at 46% -6%, transparent 0 4deg, #ffca7324 11deg, transparent 20deg),
+    radial-gradient(ellipse 46% 52% at 29% 54%, #5c4520, transparent 78%); }
+.af-lotto .show { position: relative; min-width: 0; }
+.af-lotto .drum { width: 100%; height: min(clamp(330px, 62cqw, 560px), max(300px, 86svh)); }
+.af-lotto .drum canvas { display: block; width: 100%; height: 100%; }
+.af-lotto .caption { display: grid; place-items: center; min-height: 84px; }
+.af-lotto .caption.empty { min-height: 0; }
+.af-lotto .beside { display: grid; gap: 12px; min-width: 0; }
+.af-lotto .beside .card { margin: 0; }
+.af-lotto .winner { display: flex; align-items: center; gap: 13px; max-width: 100%; padding: 11px 20px 11px 12px; border: 1px solid #3f7c98; border-radius: 16px; background: #0d2b42; box-shadow: 0 10px 38px #0009, inset 0 0 24px #64e6ff1c; animation: af-lotto-in .45s cubic-bezier(.2, 1.3, .4, 1) both; }
+.af-lotto .winner .slot { padding: 2px 12px 3px; border-radius: 10px; background: var(--cyan); color: #06202c; font: 400 34px/1.25 Anton, Impact, sans-serif; }
+.af-lotto .winner.first { border-color: #ffd98f; background: linear-gradient(120deg, #4a3713, #2a2212); box-shadow: 0 10px 46px #ffca7340; }
+.af-lotto .winner.first .slot { background: linear-gradient(135deg, #ffdf87, #fff0bd 48%, #ecaf47); color: #2b1c02; }
+.af-lotto .who { display: block; min-width: 0; }
+.af-lotto .who b { display: block; overflow-wrap: anywhere; line-height: 1.25; }
+.af-lotto .who small { display: block; color: #cfe0ef; }
+.af-lotto .winner .who b { font-size: 20px; }
+.af-lotto .caption .next { font: 400 26px/1.2 'Sedgwick Ave Display', Archivo, sans-serif; color: var(--cyan); text-align: center; }
+.af-lotto .avatar { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; color: #fff; font-weight: 800; box-shadow: 0 0 0 2px #ffffff30; text-shadow: 0 1px 2px #000a; }
+.af-lotto .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+.af-lotto .ladder { display: grid; gap: 6px; max-height: 660px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #35546c transparent; }
+.af-lotto .ladder li { display: flex; align-items: center; gap: 11px; min-height: 54px; padding: 6px 12px 6px 7px; border: 1px solid var(--line); border-radius: 12px; background: #0a1c2ecc; }
+.af-lotto .ladder .slot { flex: none; width: 58px; padding: 4px 0 5px; border-radius: 8px; background: #10394b; color: var(--cyan); text-align: center; font-size: 20px; font-weight: 750; line-height: 1.2; }
+.af-lotto .ladder li:not(.in) .slot { background: #14283a; color: #a9bfd4; }
+.af-lotto .ladder .hidden-pick { font-size: 14px; color: #9fb6cb; }
+.af-lotto .ladder li.next { border-color: var(--cyan); background: #0d3349; }
+.af-lotto .ladder li.next .hidden-pick { color: #dff7ff; font-weight: 650; }
+.af-lotto .ladder li.in { background: #0f2a40; }
+.af-lotto .ladder li.in .who { animation: af-lotto-in .4s ease-out both; }
+.af-lotto .ladder li.top { min-height: 68px; }
+.af-lotto .ladder li.top .slot { font-size: 23px; }
+.af-lotto .ladder li.top.in { border-color: #ffd98f; background: linear-gradient(120deg, #46340f, #1d2733); }
+.af-lotto .ladder li.top.in .slot { background: linear-gradient(135deg, #ffdf87, #fff0bd 48%, #ecaf47); color: #2b1c02; }
+.af-lotto .ladder li.mine { box-shadow: inset 0 0 0 1px var(--cyan); }
+
+.af-lotto .move { flex: none; margin-left: auto; font-size: 15px; font-weight: 750; color: #a9bfd4; }
+.af-lotto .move.up { color: #8ff0bd; }
+.af-lotto .move.down { color: #ffb4ba; }
+
+/* Cards under the stage */
+.af-lotto .card { margin: 12px 22px 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.af-lotto .card p { color: #cfe0ef; font-size: 15px; }
+.af-lotto h3 { font: 400 23px/1.2 Anton, Impact, Archivo, sans-serif; text-transform: uppercase; color: #fff; }
+.af-lotto h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 750; letter-spacing: .8px; text-transform: uppercase; color: var(--cyan); }
+.af-lotto .row { display: flex; flex-wrap: wrap; gap: 9px; }
+.af-lotto .row.center { justify-content: center; padding: 0 22px 6px; }
+.af-lotto .button { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 18px; border: 1px solid #4b86a5; border-radius: 11px; background: #10324a; color: #e4f8ff; font: 700 15px/1.25 Archivo, system-ui, sans-serif; text-align: center; cursor: pointer; }
+.af-lotto .button:hover:not(:disabled) { filter: brightness(1.16); }
+.af-lotto .button.primary { border-color: #ffe3a6; background: linear-gradient(135deg, #ffd67c, #ffe9b4 50%, #f0b64f); color: #2b1c02; font-size: 17px; }
+.af-lotto .button:disabled { opacity: .5; cursor: default; }
+.af-lotto :focus-visible { outline: 3px solid #fca753; outline-offset: 2px; }
+.af-lotto > header .button { margin-top: 12px; }
+.af-lotto .commish { display: grid; gap: 11px; justify-items: start; border-color: #6b5730; }
+.af-lotto .commish details { width: 100%; }
+.af-lotto .confirm { display: grid; gap: 11px; }
+.af-lotto .commish label { display: grid; gap: 6px; max-width: 340px; margin: 10px 0; font-size: 14px; font-weight: 650; color: #e6eefb; }
+.af-lotto input { width: 100%; min-width: 0; min-height: 46px; padding: 9px 12px; border: 1px solid #4b6f8a; border-radius: 10px; background: #06111e; color: #fff; font: 16px Archivo, system-ui, sans-serif; color-scheme: dark; }
+.af-lotto .card .good { color: #8ff0bd; }
+.af-lotto .problem { margin: 12px 22px 0; color: #ffb4ba; font-size: 15px; }
+.af-lotto summary { display: flex; align-items: center; min-height: 44px; margin: -8px 0; cursor: pointer; font-size: 16px; font-weight: 700; color: #fff; list-style: none; }
+.af-lotto summary::-webkit-details-marker { display: none; }
+.af-lotto summary::after { content: ''; width: 9px; height: 9px; margin: -4px 4px 0 auto; border: solid var(--cyan); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.af-lotto details[open] > summary::after { margin-top: 5px; transform: rotate(225deg); }
+.af-lotto details[open] > summary { margin-bottom: 4px; }
+
+.af-lotto .yours { border-color: #3f7c98; background: linear-gradient(120deg, #0d3349, #0b2034 62%); }
+.af-lotto .yours ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px; margin-top: 12px; }
+.af-lotto .yours li { display: grid; gap: 8px; align-content: start; }
+.af-lotto .team { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.af-lotto .team b { overflow-wrap: anywhere; line-height: 1.3; }
+.af-lotto .count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.af-lotto .card .count strong { font: 400 40px/1.15 Anton, Impact, sans-serif; color: var(--cyan); }
+.af-lotto .count b { color: #fff; }
+.af-lotto .balls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.af-lotto .balls i { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; font-style: normal; box-shadow: inset -5px -7px 11px #0007, inset 4px 5px 9px #fff6, 0 5px 10px #0007; }
+.af-lotto .balls i b { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: #fbfdff; color: #071525; font-size: 13px; font-weight: 900; letter-spacing: -.03em; }
+.af-lotto .balls em { font-style: normal; color: var(--muted); }
+.af-lotto .card .note { color: var(--gold); }
+
+.af-lotto table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 15px; }
+.af-lotto thead th { padding: 8px 0; font-size: 13px; font-weight: 650; color: var(--muted); }
+.af-lotto th { text-align: left; font-weight: 400; }
+.af-lotto td, .af-lotto thead th:not(:first-child) { width: 72px; text-align: right; }
+.af-lotto tbody tr { border-top: 1px solid var(--line); }
+.af-lotto tbody th { padding: 9px 8px 9px 0; }
+.af-lotto tbody td { font-size: 17px; font-weight: 700; }
+.af-lotto tbody td:last-child { color: var(--cyan); }
+.af-lotto tbody small { display: block; color: var(--muted); }
+.af-lotto tbody small.owner { color: #a9ceff; }
+.af-lotto tr.mine { background: linear-gradient(90deg, #64e6ff17, transparent); }
+.af-lotto .finishes h3 { margin-bottom: 6px; }
+.af-lotto .finishes table { margin-bottom: 10px; }
+.af-lotto .finishes thead th { vertical-align: bottom; line-height: 1.25; }
+.af-lotto .finishes tbody th { font-size: 16px; font-weight: 650; }
+.af-lotto .finishes tbody th i { display: inline-block; width: 16px; height: 16px; margin-right: 10px; border-radius: 50%; background: #23394c; vertical-align: -2px; box-shadow: inset -2px -3px 4px #0006, inset 2px 2px 3px #fff5; }
+.af-lotto .how { display: grid; gap: 8px; padding-left: 18px; list-style: disc; font-size: 15px; color: #cfe0ef; }
+.af-lotto .order li { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; overflow-wrap: anywhere; }
+.af-lotto .order .slot { flex: none; width: 46px; color: var(--cyan); font-weight: 750; }
+
+.af-lotto .flat-drum { display: flex; flex-wrap: wrap-reverse; align-content: flex-start; justify-content: center; gap: 4px; width: min(300px, 88%); aspect-ratio: 1; margin: 14px auto 0; padding: 12% 12% 9%; overflow: hidden; border: 3px solid #a8e9ff; border-radius: 50%; background: radial-gradient(circle at 32% 24%, #ffffff40, transparent 32%), #0f3a52; box-shadow: inset 0 0 44px #64e6ff55; }
+/* Held back a moment, so a quick load goes straight to the glass drum. */
+.af-lotto .flat-drum.waiting { opacity: 0; animation: af-lotto-wait .4s .9s forwards; }
+@keyframes af-lotto-wait { to { opacity: 1; } }
+.af-lotto .flat-drum span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; }
+.af-lotto .flat-drum b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #071525; font-size: 12px; }
+
+@container (max-width: 700px) {
+  .af-lotto > header { padding: 18px 16px 0; }
+  .af-lotto .stage { grid-template-columns: minmax(0, 1fr); padding: 0 12px 14px; }
+  .af-lotto .stage::before { background:
+    radial-gradient(ellipse 62% 5% at 50% 400px, #64e6ff33, transparent 75%),
+    conic-gradient(from 158deg at 20% -4%, transparent 0 4deg, #64e6ff1c 11deg, transparent 20deg),
+    conic-gradient(from 178deg at 80% -4%, transparent 0 4deg, #a3d7ff1a 11deg, transparent 20deg),
+    radial-gradient(ellipse 92% 330px at 50% 380px, #12506f, transparent 78%); }
+  .af-lotto .stage.final::before { background:
+    conic-gradient(from 158deg at 20% -4%, transparent 0 4deg, #ffca7326 11deg, transparent 20deg),
+    conic-gradient(from 178deg at 80% -4%, transparent 0 4deg, #ffca7324 11deg, transparent 20deg),
+    radial-gradient(ellipse 92% 330px at 50% 380px, #5c4520, transparent 78%); }
+  .af-lotto .drum { height: min(clamp(290px, 98cqw, 430px), max(280px, 86svh)); }
+  .af-lotto .caption { min-height: 76px; margin-bottom: 8px; }
+  .af-lotto .caption.empty { min-height: 0; margin-bottom: 4px; }
+  .af-lotto .winner { gap: 10px; padding: 9px 13px 9px 9px; }
+  .af-lotto .winner .slot { padding-inline: 9px; font-size: 27px; }
+  .af-lotto .winner .who b { font-size: 17px; }
+  .af-lotto .card { margin: 10px 12px 0; padding: 14px; }
+  .af-lotto .problem { margin-inline: 14px; }
+  .af-lotto .row.center { padding-inline: 12px; }
+  .af-lotto .confirm .button, .af-lotto .commish > .button { width: 100%; }
+}
+@container (max-width: 330px) {
+  .af-lotto td, .af-lotto thead th:not(:first-child) { width: 54px; }
+  .af-lotto tbody .avatar { display: none; }
+  .af-lotto .winner .avatar { display: none; }
+}
+.af-lotto.embedded { border-radius: 14px; }
+.af-lotto.embedded > header { padding: 18px 16px 0; }
+.af-lotto.embedded h2 { font-size: clamp(28px, 7cqw, 40px); }
+.af-lotto.embedded .card { margin-inline: 12px; }
+
+@keyframes af-lotto-in { from { opacity: 0; transform: translateY(14px) scale(.94); } }
+@keyframes af-lotto-live { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .af-lotto * { animation: none !important; } .af-lotto .flat-drum.waiting { opacity: 1; } }

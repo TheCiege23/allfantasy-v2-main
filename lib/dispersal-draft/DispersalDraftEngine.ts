@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { leagueRosterLimit } from '@/lib/league/rosterLimit'
+import { WAIVER_RUN_IN_PROGRESS_MESSAGE, withLeagueWaiverLock } from '@/lib/waiver-wire/leagueWaiverLock'
 
 import { buildAssetPoolFromRosters } from './assetPoolBuilder'
 import { orderReentryAutoPicks } from './reentryAutoPick'
@@ -492,7 +493,7 @@ export class DispersalDraftEngine {
     assetId: string,
     opts?: { isAutoPick?: boolean; dropPlayerId?: string | null }
   ): Promise<DispersalDraftState> {
-    const after = await prisma.$transaction(
+    const applyPick = () => prisma.$transaction(
       async (rawTx) => {
         const tx = withDispersalModels(rawTx)
         const row = await tx.dispersalDraft.findUnique({
@@ -660,6 +661,24 @@ export class DispersalDraftEngine {
         timeout: 15000,
       }
     )
+
+    /*
+     * A supplemental or re-entry pick takes a FREE AGENT, so it takes turns with waiver runs and instant adds
+     * (lib/waiver-wire/leagueWaiverLock.ts). Without the lock a run could award the player between this pick's read
+     * and its write, and two teams held him. It goes around the transaction so it outlives the commit. Busy throws a
+     * plain Error, never a DispersalPickError: the auto-pick passes over those and then skips the turn.
+     */
+    const draft = assetId === 'PASS' || assetId === 'pass'
+      ? null
+      : await dispersalPrisma.dispersalDraft.findUnique({ where: { id: draftId }, select: { leagueId: true, scenario: true } })
+    let after: Awaited<ReturnType<typeof applyPick>>
+    if (draft && isFreeAgentDraftScenario(draft.scenario)) {
+      const locked = await withLeagueWaiverLock(draft.leagueId, 'draft-pick', applyPick)
+      if (!locked.ran) throw new Error(WAIVER_RUN_IN_PROGRESS_MESSAGE)
+      after = locked.value
+    } else {
+      after = await applyPick()
+    }
 
     if (!after) throw new Error('Draft not found')
     if (after.status === 'completed') {

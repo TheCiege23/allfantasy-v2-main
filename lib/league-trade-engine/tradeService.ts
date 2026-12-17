@@ -570,9 +570,9 @@ async function assertTradeTeamsSwitched(leagueId: string, platform: string | nul
   )
 }
 
-export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
-  verifiedProposalEvidence?: VerifiedProposalEvidence | null
-}): Promise<{ id: string }> {
+/** Shared proposal checks stop before grades, persistence, messages and analytics.
+ * The review can show both teams' drop requirements. Sending still enforces them. */
+export async function prepareTradeOffer(input: CreateLeagueTradeInput, mode: 'send' | 'review') {
   const league = await prisma.league.findUnique({ where: { id: input.leagueId } })
   if (!league) throw new Error('League not found')
 
@@ -639,8 +639,11 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
     userId: input.proposedByUserId,
     kind: 'trade',
   })
-  if (!rosterTxGate.ok) throw new Error(rosterTxGate.error)
-  await assertSurvivorTradeRulesForAfTrade(input.leagueId, participantRosterIds, input.assets)
+  if (!rosterTxGate.ok) {
+    if (mode === 'review') throw new CodedTradeError(rosterTxGate.code, rosterTxGate.error)
+    throw new Error(rosterTxGate.error)
+  }
+  const survivor = await assertSurvivorTradeRulesForAfTrade(input.leagueId, participantRosterIds, input.assets)
 
   const settings = resolveLeagueTradeSettings(league)
   /*
@@ -674,11 +677,11 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
     drops: { [proposer.id]: proposerDrops },
   })
   // Over the roster limit: the proposer names its drops (the trade screens show the picker on this error).
-  if (!v.ok && v.code === 'ROSTER_ILLEGAL' && v.overBy != null && v.limit != null) {
+  if (mode === 'send' && !v.ok && v.code === 'ROSTER_ILLEGAL' && v.overBy != null && v.limit != null) {
     throw new TradeDropsNeededError(proposer.id, v.overBy, v.limit, tradeDropCandidateIds(proposer.id, proposer.playerData, input.assets).filter((id) => !proposerDrops.includes(id)))
   }
   // The code rides on the error so the route can return it (e.g. `future_picks_not_allowed_in_redraft`).
-  if (!v.ok) throw new CodedTradeError(v.code, v.message)
+  if (!v.ok && !(mode === 'review' && v.code === 'ROSTER_ILLEGAL')) throw new CodedTradeError(v.code, v.message)
   if (isPirateLeague(league)) await assertPirateTradeAllowed(input.leagueId, input.assets.map((asset) => ({
     fromRosterId: asset.fromRosterId,
     assetType: asset.itemType,
@@ -687,10 +690,6 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
   // Conditional and protected picks (./pickTerms.ts): checked against the league, stored in the shape
   // the settlement reads. An offer without terms is returned as it came.
   const offerAssets = await checkOfferPickTerms(input.leagueId, input.assets)
-
-  const expiresHours = input.expiresInHours ?? 48
-  const expiresAt = new Date(Date.now() + expiresHours * 3600 * 1000)
-  const reviewType = mapReviewToTradeReviewType(settings.tradeReviewMode)
 
   const parent = input.parentTradeId
     ? await prisma.afLeagueTrade.findFirst({
@@ -703,6 +702,19 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
     const refusal = counterRefusal(parent, input.proposerRosterId)
     if (refusal) throw new Error(refusal)
   }
+
+  return { league, participants, proposer, receiver, participantRosterIds, settings, proposerDrops, parent,
+    offerAssets, redraftPicks, chimmyActing, deadline, held: survivor.holdForCommissioner }
+}
+
+export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
+  verifiedProposalEvidence?: VerifiedProposalEvidence | null
+}): Promise<{ id: string }> {
+  const { league, participants, proposer, participantRosterIds, settings, proposerDrops,
+    offerAssets, redraftPicks, chimmyActing, parent } = await prepareTradeOffer(input, 'send')
+  const expiresHours = input.expiresInHours ?? 48
+  const expiresAt = new Date(Date.now() + expiresHours * 3600 * 1000)
+  const reviewType = mapReviewToTradeReviewType(settings.tradeReviewMode)
 
   const rootId = parent?.rootTradeId ?? parent?.id ?? null
 

@@ -87,6 +87,15 @@ function normalizeSport(raw: unknown): string {
 /** Account import lists NFL and NBA; a failed sport is reported while the other remains usable. */
 const SLEEPER_ACCOUNT_DISCOVERY_SPORTS = ['nfl', 'nba'] as const
 
+function sleeperFormat(league: Awaited<ReturnType<typeof getUserLeagues>>[number]) {
+  const type = league.settings?.type
+  const rec = league.scoring_settings?.rec
+  return {
+    leagueType: type === 2 ? 'Dynasty' : type === 1 ? 'Keeper' : type === 0 ? 'Redraft' : undefined,
+    receptionPoints: league.sport?.toLowerCase() === 'nfl' && typeof rec === 'number' ? rec : undefined,
+  }
+}
+
 async function getSleeperLeaguesForDiscovery(userId: string, sport: string, season: string) {
   if (sport !== 'all') {
     return { leagues: await getUserLeagues(userId, sport, season), warning: null }
@@ -461,6 +470,7 @@ export async function POST(req: NextRequest) {
             status: league.status,
             totalTeams: league.total_rosters,
             isDynasty: league.settings?.type === 2,
+            ...sleeperFormat(league),
             avatarUrl: league.avatar
               ? `https://sleepercdn.com/avatars/thumbs/${league.avatar}`
               : null,
@@ -580,6 +590,7 @@ export async function POST(req: NextRequest) {
           status: league.status,
           totalTeams: league.total_rosters,
           isDynasty: league.settings?.type === 2,
+          ...sleeperFormat(league),
           avatarUrl: league.avatar
             ? `https://sleepercdn.com/avatars/thumbs/${league.avatar}`
             : null,

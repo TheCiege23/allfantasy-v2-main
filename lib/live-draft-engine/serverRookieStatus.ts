@@ -4,10 +4,13 @@
  * Automated candidates and manual picks share this lookup. Unknown players cannot enter a
  * rookies-only draft without an explicit commissioner override.
  */
+import { availableNflRookies } from '@/lib/draft-room/availableNflRookies'
+import { isClassMember } from '@/lib/draft-room/nflDraftClass'
+import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { getWarmDraftPoolSnapshotFast } from '@/lib/draft-room/ensureDraftPoolReady'
 import { prisma } from '@/lib/prisma'
 import { loadKnownYearsExp } from '@/lib/roster-lineup-engine/playerYearsExp'
-import { normalizeDraftPoolNameForDedupe } from '@/lib/draft-room/getResolvedDraftPoolForLeague'
+import { canonicalName as normalizeDraftPoolNameForDedupe } from '@/lib/draft-room/player-canonical-identity'
 import { entryRookieVerdict, hasRookieVerdicts, type EntryRookieVerdict } from '@/lib/draft-room/rookieFilterState'
 
 type PoolEntryLike = { playerId?: unknown; name?: unknown; isRookie?: unknown; rookieVerdict?: unknown }
@@ -139,6 +142,18 @@ async function resolveWithStoredExperience(
   players: readonly PlayerRef[],
   sport?: string | null,
 ): Promise<ServerRookieStatusResolver> {
+  // A stale board or an experience-only lookup must never authorize a rookie pick.
+  if (!sport || sport === 'NFL') {
+    const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, season: true, settings: true } })
+    if (league?.sport === 'NFL') {
+      const draft = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER,
+        select: { playerPool: true, draftModeLabel: true } })
+      if (draft?.playerPool === 'rookies_only' || draft?.draftModeLabel === 'rookie') {
+        const available = await availableNflRookies(leagueId, league.season, league.settings)
+        return player => isClassMember(available, player.playerId, player.playerName)
+      }
+    }
+  }
   const board = await loadServerRookieStatusResolver(leagueId)
   const unresolvedIds = [...new Set(players.flatMap((player) => {
     const id = player.playerId?.trim()

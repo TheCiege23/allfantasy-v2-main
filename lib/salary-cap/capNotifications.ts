@@ -159,7 +159,9 @@ async function alreadyLogged(db: Db, config: SalaryCapConfig, eventType: string,
     where: { leagueId: config.leagueId, configId: config.configId, eventType },
     select: { eventType: true, metadata: true, createdAt: true },
   })
-  return rows.some((row) => Object.entries(match).every(([key, value]) => meta(row)[key] === value))
+  // Older sweeps recorded empty imported leagues. Those receipts delivered no reminder.
+  return rows.some(row => !(eventType === CAP_EVENT.expiring && meta(row).contracts === 0)
+    && Object.entries(match).every(([key, value]) => meta(row)[key] === value))
 }
 
 /**
@@ -173,7 +175,7 @@ export async function notifySeasonEndContracts(leagueId: string, now = new Date(
   const capYear = capYearOf(config)
   const league = await db.league.findUnique({ where: { id: leagueId }, select: { status: true, lifecycleState: true, settings: true } })
   // The window logic decides "the season is over"; with the tag off, ask the same question with it on.
-  const seasonOver = isFranchiseTagWindowOpen({ ...config, franchiseTagEnabled: true }, league)
+  const seasonOver = isFranchiseTagWindowOpen({ ...config, franchiseTagEnabled: true, offseasonPhaseEndsAt: null }, league, now)
   if (!seasonOver) return { expiring: 0, closing: 0 }
 
   let expiring = 0
@@ -185,7 +187,8 @@ export async function notifySeasonEndContracts(leagueId: string, now = new Date(
     orderBy: { salary: 'desc' },
   })
   const ending = contracts.filter((c) => c.yearSigned + c.yearsTotal - 1 === capYear)
-  const tagOpen = isFranchiseTagWindowOpen(config, league)
+  if (!ending.length) return { expiring: 0, closing: 0 }
+  const tagOpen = isFranchiseTagWindowOpen(config, league, now)
   const options = [tagOpen ? 'franchise-tag one' : null, config.extensionsEnabled ? 'extend them' : null].filter(Boolean)
   const action = options.length ? ` You can ${options.join(' or ')} before the league renews.` : ' They leave your roster when the league renews.'
 

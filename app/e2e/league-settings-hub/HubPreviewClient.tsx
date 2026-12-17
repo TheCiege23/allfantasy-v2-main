@@ -22,6 +22,8 @@ import { LeagueSettingsHubView, type HubTabId, type HubViewData } from '@/compon
 import { JoinRequestsSlot } from '@/components/league-settings/hub/JoinRequestsSlot'
 import { HubCsvDownload } from '@/components/league-settings/hub/HubCsvDownload'
 import { LeagueRecords, LeagueRivalries } from '@/components/league-settings/hub/LeagueRecordsRivalries'
+import { LeagueDocs } from '@/components/league-settings/hub/LeagueDocs'
+import type { LeagueDocsView } from '@/lib/league-docs/leagueDocs'
 import { previewLeagueH2H } from './h2hPreviewFixture'
 import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
 import { CommissionerOsRow, ImportedHostCard, ImportedLeagueHealth, ImportedSwitchSlot, NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
@@ -48,6 +50,29 @@ const MANAGERS = ['BlitzKing22', 'LateRoundQB', 'WaiverWizard', 'GridironGhost',
 const TEAMS = ['Blitz Brigade', 'Late Round Legends', 'Wizards of Waivers', 'Ghost Protocol', "Don's Dynasty", 'Taco Tuesday', 'Red Zone Royalty', 'Night Owls', 'Fourth & Long', "Carl's Kingdom", 'Hail Mary Heroes', 'Bench Mob']
 /** Record Book › League Records and Rivalries: four made-up seasons, viewed as the first manager. */
 const H2H_PREVIEW = previewLeagueH2H(MANAGERS)
+
+/** Sample league docs for the preview: two docs and one piece of lore, with a long title and long text. */
+function previewDocs(canEdit: boolean): LeagueDocsView {
+  const at = '2026-09-02T15:00:00.000Z'
+  return {
+    canEdit,
+    remaining: 27,
+    docs: [
+      {
+        id: 'doc-1', kind: 'doc', title: 'League bylaws', createdAt: at, updatedAt: at,
+        body: '1. Dues are $50, due before the draft. AllFantasy tracks who has paid; the money moves between us.\n2. Trades are reviewed by the commissioner within 24 hours.\n3. No tanking. A team that benches healthy starters two weeks in a row loses its first-round pick.\n\nChanges to these rules need 8 of 12 votes.',
+      },
+      {
+        id: 'doc-2', kind: 'doc', title: 'How the draft order is set, including the lottery for the six teams that miss the playoffs', createdAt: at, updatedAt: '2026-11-20T15:00:00.000Z',
+        body: 'Playoff teams pick in reverse order of finish. The six teams that miss the playoffs go into a lottery held on the first Sunday of August.',
+      },
+      {
+        id: 'doc-3', kind: 'lore', title: 'The 2025 punishment', createdAt: at, updatedAt: at,
+        body: 'Last place sat the SAT. Gridiron Ghosts scored 1040 and has not lived it down.',
+      },
+    ],
+  }
+}
 
 /** The keys an AF-created league's scoring config stores (lib/nfl-scoring/NflScoringPresets.ts). */
 const NATIVE_RULES = [
@@ -268,7 +293,7 @@ export function HubPreviewClient({
       initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
       inlineEditor={inlineEditor}
       sleeperLayout={kind === 'redraft'}
-      slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, leagueRecords: <LeagueRecords leagueId="kn-2026" preload={H2H_PREVIEW} />, rivalries: <LeagueRivalries leagueId="kn-2026" preload={H2H_PREVIEW} />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, importedHost: <ImportedHostCard leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
+      slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, leagueDocs: <LeagueDocs key={String(commish)} leagueId="kn-2026" preload={previewDocs(commish)} />, leagueRecords: <LeagueRecords leagueId="kn-2026" preload={H2H_PREVIEW} />, rivalries: <LeagueRivalries leagueId="kn-2026" preload={H2H_PREVIEW} />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, importedHost: <ImportedHostCard leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
       cb={{
         onToggleSetting: () => {},
         onSetSetting: async () => null,
@@ -306,7 +331,7 @@ export function HubPreviewClient({
           initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
               inlineEditor={inlineEditor}
       sleeperLayout={kind === 'redraft'}
-          slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, leagueRecords: <LeagueRecords leagueId="kn-2026" preload={H2H_PREVIEW} />, rivalries: <LeagueRivalries leagueId="kn-2026" preload={H2H_PREVIEW} />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, importedHost: <ImportedHostCard leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
+          slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, leagueDocs: <LeagueDocs key={String(commish)} leagueId="kn-2026" preload={previewDocs(commish)} />, leagueRecords: <LeagueRecords leagueId="kn-2026" preload={H2H_PREVIEW} />, rivalries: <LeagueRivalries leagueId="kn-2026" preload={H2H_PREVIEW} />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, importedHost: <ImportedHostCard leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
           cb={{
             onToggleSetting: () => {},
             onSaveTeamName: async () => null,

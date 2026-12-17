@@ -79,7 +79,7 @@ function PreviewBody({ preview }: { preview: ChopPreview }) {
         <table className="w-full text-[13px]" data-testid="guillotine-chop-preview-table">
           <caption className="sr-only">Week {preview.week} scores, lowest first</caption>
           <thead>
-            <tr className="text-left text-[11px] uppercase tracking-wide opacity-60">
+            <tr className="text-left text-xs font-semibold opacity-75">
               <th scope="col" className="py-1 font-semibold">Team</th>
               <th scope="col" className="py-1 text-right font-semibold">Points</th>
               <th scope="col" className="py-1 text-right font-semibold">Status</th>
@@ -91,7 +91,7 @@ function PreviewBody({ preview }: { preview: ChopPreview }) {
                 <td className="py-1.5 pr-2">
                   {row.name}
                   {row.faabChange ? (
-                    <span className="block text-[11px] opacity-60">FAAB {row.faabChange > 0 ? `+$${row.faabChange}` : `−$${Math.abs(row.faabChange)}`}</span>
+                    <span className="block text-xs opacity-75">FAAB {row.faabChange > 0 ? `+$${row.faabChange}` : `−$${Math.abs(row.faabChange)}`}</span>
                   ) : null}
                 </td>
                 <td className="py-1.5 text-right tabular-nums">{row.points.toFixed(1)}</td>
@@ -114,7 +114,7 @@ function PreviewBody({ preview }: { preview: ChopPreview }) {
             <li className="flex gap-2"><Axe size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>Chop line: {preview.chopLine.toFixed(1)} points{preview.tiebreak ? `. A tie on the line goes to: ${preview.tiebreak}.` : '.'}</span></li>
           ) : null}
           {preview.release ? (
-            <li className="flex gap-2"><Users size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>{preview.release.players} {preview.release.players === 1 ? 'player goes' : 'players go'} to waivers — {preview.release.when.toLowerCase()}.</span></li>
+            <li className="flex gap-2"><Users size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>{preview.release.players} {preview.release.freeAgents ? (preview.release.players === 1 ? 'player becomes a free agent' : 'players become free agents') : preview.release.players === 1 ? 'player goes to waivers and can be claimed' : 'players go to waivers and can be claimed'} {preview.release.when.toLowerCase()}.</span></li>
           ) : null}
           {preview.faab ? (
             <li className="flex gap-2" data-testid="guillotine-chop-preview-faab"><Wallet size={16} aria-hidden className="mt-0.5 shrink-0 opacity-70" /><span>{preview.faab.note}</span></li>

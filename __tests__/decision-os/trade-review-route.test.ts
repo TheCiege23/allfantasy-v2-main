@@ -87,6 +87,25 @@ beforeEach(() => {
 })
 
 describe('GET …/trades/{id}/review', () => {
+  it('uses the recorded evidence behind the flags and omits private inputs', async () => {
+    h.review.mockResolvedValue({ ...OK, gapBasis: 'trade_date',
+      facts: { gapPct: { ok: true, value: 22 }, lineup: { ok: true, value: [
+        { startingDelta: 0, privateData: 'hidden' }, { startingDelta: -2 },
+      ] } },
+      sides: [{ gives: [{ kind: 'pick' }] }, { gives: [] }],
+    })
+    const response = await get('kind=af')
+    expect(response.headers.get('cache-control')).toContain('no-store')
+    const data = await response.json()
+    expect(data.summary).toEqual({ gap: 22, historical: true, lineup: [0, -2], hasPicks: true })
+    expect(data.facts).toBeUndefined()
+    expect(h.decide).not.toHaveBeenCalled()
+  })
+
+  it('does not substitute today’s grade for missing evidence', async () => {
+    expect((await (await get('kind=af')).json()).summary.gap).toBeNull()
+  })
+
   it('only a commissioner or co-commissioner may review', async () => {
     h.role.mockResolvedValue('member')
     expect((await get('kind=af')).status).toBe(403)

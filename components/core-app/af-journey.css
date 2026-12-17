@@ -20,9 +20,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.af-core .af-journey-primary .af-journey-link.is-current,
-.af-core .af-area-links a[aria-current],
-.af-core .af-areas-row > [aria-current] {
+.af-core .af-journey-primary .af-journey-link.is-current {
   color: var(--accent);
   background: var(--accent-soft);
 }
@@ -82,7 +80,6 @@
   .af-core[data-journey] .af-mobile-more-group > .af-label { grid-column: 1 / -1; }
 }
 #af-review-screen, #af-review-offers, #af-mt-starters { scroll-margin-top: 96px; }
-.af-core .af-areas,
 .af-core .af-review {
   border-radius: 16px;
   border: 1px solid var(--line);
@@ -91,14 +88,6 @@
   min-width: 0;
   color: var(--text);
 }
-.af-core .af-areas-row {
-  display: grid;
-  grid-auto-columns: minmax(0,1fr);
-  grid-auto-flow: column;
-  padding: 4px;
-}
-.af-core .af-areas-row > *,
-.af-core .af-area-links a,
 .af-core .af-review :is(a,button,summary) {
   min-height: 44px;
   display: inline-flex;
@@ -116,9 +105,7 @@
   padding: 0 6px;
   cursor: pointer;
 }
-.af-core .af-areas-row > [aria-expanded='true'] { box-shadow: inset 0 -2px var(--accent); }
-.af-core .af-area-dot { background: var(--accent); border-radius: 50%; width: 5px; height: 5px; margin-left: 4px; }
-.af-core .af-area-links, .af-core .af-review-tools {
+.af-core .af-review-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -126,7 +113,6 @@
   padding: 6px;
   border-top: 1px solid var(--line);
 }
-.af-core .af-area-links a { gap: 7px; padding: 0 10px; }
 .af-core .af-review {
   border-color: var(--accent-line);
   background: linear-gradient(110deg,var(--accent-soft),transparent 75%),var(--surface);
@@ -154,15 +140,14 @@
 .af-core .af-review details { border-top: 1px solid var(--line); }
 .af-core .af-review summary { display: list-item; line-height: 44px; }
 .af-core .af-review details a { display: flex; justify-content: start; color: var(--accent); }
-.af-core :is(.af-journey-primary,.af-areas,.af-review) :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.af-core :is(.af-journey-primary,.af-review) :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover:hover) {
-  .af-core :is(.af-journey-primary,.af-areas,.af-review,.af-mobile-more) :is(a,button,summary):hover {
+  .af-core :is(.af-journey-primary,.af-review,.af-mobile-more) :is(a,button,summary):hover {
     background: var(--surface2);
     color: var(--accent);
   }
 }
 @media (max-width: 560px) {
-  .af-core .af-areas-row > * { padding: 0; font-size: 13px; }
   .af-core .af-review { padding: 0 12px; }
   .af-core .af-review-active .af-review-tools {
     display: grid;
@@ -241,4 +226,35 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .af-core .af-focus-switch button { transition: color 150ms, background-color 150ms; }
+}
+
+/*
+ * Inside a league (2026-12-15) the main navigation is that league's tabs: its name on top, the way out at the
+ * bottom. The dot says a screen in that tab has something waiting.
+ */
+.af-core .af-journey-league {
+  margin: 0;
+  padding: 4px 14px 8px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.af-core .af-journey-primary .af-journey-link { position: relative; text-align: start; }
+.af-core .af-journey-primary .af-journey-exit { margin-top: 10px; }
+.af-core .af-journey-dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--bad); }
+.af-core .af-tabbar.af-journey-primary .af-journey-dot { position: absolute; top: 6px; left: calc(50% + 10px); margin: 0; }
+@media (max-width: 1150px) {
+  .af-core .af-nav-scroll .af-journey-league { padding: 4px 2px 8px; font-size: 13px; text-align: center; }
+  .af-core .af-nav-scroll .af-journey-link { text-align: center; }
+  .af-core .af-nav-scroll .af-journey-dot { position: absolute; top: 8px; left: calc(50% + 12px); margin: 0; }
+}
+/* The tab names differ in length by language, so a column is never narrower than its word. */
+.af-core.af-shell[data-journey='true'] .af-tabbar.af-journey-primary[data-league-tabs] {
+  grid-template-columns: repeat(5, minmax(max-content, 1fr));
+}
+/* A computer's rail already shows every tab and Chimmy; this group is the phone's overflow. */
+@media (min-width: 901px) {
+  .af-core[data-journey] .af-mobile-more .af-more-league { display: none; }
 }

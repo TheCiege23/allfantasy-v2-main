@@ -3,6 +3,8 @@
 import AfCoreShell from '@/components/core-app/AfCoreShell'
 import { MyTeam } from '@/components/core-app/screens/MyTeam'
 import type { LineupPlayer, MyTeamData } from '@/lib/core-app/myTeam'
+import { LeagueHomeActions } from '@/components/league-home/LeagueHomeActions'
+import { planFixture } from './planFixture'
 
 /**
  * Harness only (app/e2e is 404 in production). SAMPLE data throughout — players, teams and numbers are
@@ -97,7 +99,41 @@ function data(mode: 'fix' | 'questionable' | 'set'): MyTeamData {
   } as unknown as MyTeamData
 }
 
-export default function MyTeamGuideHarnessClient({ mode, paired }: { mode: 'fix' | 'questionable' | 'set'; paired?: boolean }) {
+/** The page as a signed-in manager sees it inside a league: that league selected, its alerts, its tabs. */
+function PlanHarness({ now, native, commissioner }: { now: number; native: boolean; commissioner: boolean }) {
+  const pro = planFixture(now, { native })
+  const league = { id: 'L1', name: pro.league.name, platform: pro.league.platform, mark: 'SD', sport: 'NFL', isCommissioner: commissioner }
+  const other = { id: 'L2', name: 'Sample Redraft', platform: 'sleeper', mark: 'SR', sport: 'NFL' }
+  return (
+    <AfCoreShell
+      active="my-team"
+      journeyViewerId="sample-viewer"
+      leagues={[league, other]}
+      selectedLeagueId="L1"
+      nativeLeague={native}
+      commissionerCount={commissioner ? 1 : 0}
+      urgencyBadges={{ lineupLeagueIds: ['L1', 'L2'], offerLeagueIds: [] } as never}
+      lineupHandoff={native ? null : { href: 'https://sleeper.com/leagues/1/team', platformLabel: 'Sleeper' }}
+      syncAge={{ label: 'just now', stale: false }}
+      syncEligibleCount={0}
+      scope={{ value: 'L1', label: league.name, favoriteIds: [], leagues: [league, other] }}
+      comms={{ leagues: [], chimmyTokenCost: null, dockable: false, supportEmail: null }}
+      leagueActions={commissioner ? <LeagueHomeActions leagueId="L1" name={league.name} commissioner home={false} dynasty sleeperBoard={false} /> : null}
+    >
+      <MyTeam data={pro} />
+    </AfCoreShell>
+  )
+}
+
+type GuideMode = 'fix' | 'questionable' | 'set'
+
+export default function MyTeamGuideHarnessClient(props: { mode: GuideMode | 'plan'; paired?: boolean; now: number; native?: boolean; commissioner?: boolean }) {
+  return props.mode === 'plan'
+    ? <PlanHarness now={props.now} native={Boolean(props.native)} commissioner={Boolean(props.commissioner)} />
+    : <GuideHarness mode={props.mode} paired={props.paired} />
+}
+
+function GuideHarness({ mode, paired }: { mode: GuideMode; paired?: boolean }) {
   const pro = data(mode)
   const college: MyTeamData | null = paired ? {
     ...data('set'),

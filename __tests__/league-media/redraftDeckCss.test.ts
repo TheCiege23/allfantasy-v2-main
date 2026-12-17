@@ -95,10 +95,10 @@ describe('the parser is a real check (positive control)', () => {
 })
 
 describe('broadcast-deck.css outside redraft', () => {
-  it('keeps the deck navy palette and gives the "me" pick its old colour through a token', () => {
+  it('keeps the deck navy palette and gives the "me" pick the shared cyan through a token', () => {
     const css = read('components/decide/broadcast-deck.css')
-    expect(css).toMatch(/--bdx-panel: #12163e;/)
-    expect(css).toMatch(/--bdx-me: #ff9d5c;/)
+    expect(css).toMatch(/--bdx-panel: #0a1d30;/)
+    expect(css).toMatch(/--bdx-me: #65e4fa;/)
   })
 })
 

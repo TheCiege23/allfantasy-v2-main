@@ -50,6 +50,7 @@ export type CoreIssue = {
    * the English fields stay exactly as they were and `lib/core-app/decisionQueueCopy.ts` rebuilds the
    * Spanish at render. An issue without parts renders its English — never half a sentence.
    */
+  priority?: import('./managerPriorities').Priority
   parts?: CoreIssueParts
 }
 
@@ -59,7 +60,8 @@ export type CoreIssueParts =
   | { kind: 'stale'; leagueName: string; platform: string; lastReadAgo: string | null; actionPlatform: string | null }
   | { kind: 'stale-aggregate'; count: number; neverRead: boolean; platforms: string[] }
   | { kind: 'empty-slot'; count: number; leagueName: string; platform: string; checkedAt: string | null }
-  | { kind: 'best-ball'; leagueName: string; missing: string[] }
+  | { kind: 'best-ball'; leagueName: string; missing: string[]; runKnown?: boolean }
+  | { kind: 'incoming' | 'claims' | 'check-starters'; leagueName: string; count: number; timed: boolean }
   | {
       kind: 'starter-out'
       leagueName: string

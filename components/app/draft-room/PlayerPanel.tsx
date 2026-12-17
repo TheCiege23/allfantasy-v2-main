@@ -663,7 +663,9 @@ function PlayerPanelInner({
     [sport, sleeperStatOpts, effectiveUseAiAdp],
   )
 
-  const scrollRef = useRef<HTMLDivElement>(null)
+  // The table's first layout effect runs before the parent div receives its ref.
+  // Publish the node through state so the virtualizer subscribes on first mount.
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   const watchKeyFor = useCallback((p: PlayerEntry) => {
@@ -1418,7 +1420,7 @@ function PlayerPanelInner({
       ) : null}
       {players.length > 0 ? <RookieFilterFallbackBanner rookieFilterState={rookieFilterState} t={t} sport={sport} /> : null}
       <div
-        ref={scrollRef}
+        ref={setScrollElement}
         data-testid="draft-player-list-scroll"
         className={`min-h-0 flex-1 overscroll-contain p-2 pb-3 sm:p-2.5 ${
           rs
@@ -1485,10 +1487,10 @@ function PlayerPanelInner({
                     className="text-sm font-medium text-white/75"
                     data-testid="draft-pool-empty-unloaded"
                   >
-                    No players loaded for this pool.
+                    {rookieFilterState === 'applied' ? 'No eligible rookies available yet.' : 'No players loaded for this pool.'}
                   </p>
                   <p className="max-w-xs text-xs text-white/45">
-                    Wait for the pool to finish loading, or refresh the draft room if this persists.
+                    {rookieFilterState === 'applied' ? 'Only verified, unrostered rookies are eligible.' : 'Wait for the pool to finish loading, or refresh the draft room if this persists.'}
                   </p>
                 </>
               )
@@ -1612,7 +1614,7 @@ function PlayerPanelInner({
                   onAddToQueue={onAddToQueue}
                   onNominateRequest={(player) => setPendingNomination(player)}
                   onPlayerSelect={setSelectedPlayer}
-                  scrollRef={scrollRef}
+                  scrollRef={{ current: scrollElement }}
                   compareAnchor={compareAnchor}
                   onCompareTap={simpleRoom ? undefined : onCompareTap}
                     aiOverlaySignals={aiOverlaysEnabled ? aiOverlaySignals : undefined}

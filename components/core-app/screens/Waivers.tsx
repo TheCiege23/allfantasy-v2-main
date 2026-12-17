@@ -1,5 +1,7 @@
 'use client'
 
+import { ComparisonArrival } from '../ComparisonArrival'
+import type { ComparisonIntent } from '@/lib/core-app/comparisonMove'
 import Link from 'next/link'
 import { useState } from 'react'
 import { waiversGuideMessages } from '@/lib/core-app/messages/waiversGuide'
@@ -19,6 +21,7 @@ import AIWaiverRecommendationsPanel from '@/components/waivers/AIWaiverRecommend
 import type { WaiversData } from '@/lib/core-app/waivers'
 import type { SectionState } from '@/lib/core-app/leagueHome'
 import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { platformLabel, verifiedHandoff } from '@/lib/core-app/platformLinks'
 import { WaiverCompetitiveEdge, type WaiverEdgeState } from '@/components/core-app/screens/WaiverCompetitiveEdge'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -41,6 +44,7 @@ import type { HelpTopicId } from '@/lib/core-app/helpTopics'
  */
 
 export type WaiversProps = {
+  comparison?: ComparisonIntent | null
   data: WaiversData
   /** Competitive Edge — loaded by the page only when the viewer's plan includes it. */
   edge?: WaiverEdgeState | null
@@ -130,7 +134,7 @@ function tileItem({
   }
 }
 
-export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) {
+export function Waivers({ data, comparison, edge = null, edgeAccess = null }: WaiversProps) {
   const { language } = useOptionalLanguage()
   const m = useMessages(waiversMessages)
   const guide = useMessages(waiversGuideMessages)
@@ -149,7 +153,7 @@ export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) 
           : guide.headNone
         : guide.headPending(data.league.name)
   /** A league AllFantasy runs takes its claims (and its free-agent board) here; any other is only read. */
-  const claimsHere = data.league.platform !== 'manual' && platformLabel(data.league.platform) === 'AllFantasy'
+  const claimsHere = isNativePlatform(data.league.platform)
   const providerClaim = verifiedHandoff(
     { id: data.league.id, platform: data.league.platform, platformLeagueId: data.league.platformLeagueId ?? null, name: data.league.name },
     'waivers',
@@ -185,6 +189,7 @@ export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) 
       width — a container query — because the core shell's rail takes a slice of the viewport.
     */
     <div className="af-wv" data-details-scope>
+      {comparison?.league === data.league.id && <ComparisonArrival mode="waiver" move={comparison} hosted={claimsHere} />}
       {/*
         2026-11-13 guide: the title said only "Waivers". It now says who to pick up, and one line says what
         the page is for — the "Priced for this league" box that sat in the side column is that line's
@@ -214,7 +219,7 @@ export function Waivers({ data, edge = null, edgeAccess = null }: WaiversProps) 
         <Link className="af-btn af-wv-browse" href={claimsHere ? `/waiver-wire?leagueId=${encodeURIComponent(data.league.id)}` : "#af-wv-available"}>
           {copy(claimsHere ? 'Browse every available player' : 'See suggested pickups')}
         </Link>
-        {providerClaim ? <a className="af-btn" href={providerClaim.href} target="_blank" rel="noopener noreferrer">{m.claimOn(providerClaim.platformLabel)} ↗</a> : null}
+        {providerClaim ? <a className="af-btn" href={providerClaim.href} target="_blank" rel="noopener noreferrer">{m.claimOn(platformLabel(data.league.platform))} ↗</a> : null}
       </div>
       <div className="af-wv-layout">
         <div className="af-wv-area-tiles">

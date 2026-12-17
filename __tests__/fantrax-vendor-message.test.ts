@@ -17,7 +17,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { getFantraxLeagueInfo, humanizeVendorMessage } from '@/lib/league-import/fantrax/fantraxApi'
+import { getFantraxLeagueInfo, getFantraxLeagueTeams, getFantraxLeagues, humanizeVendorMessage } from '@/lib/league-import/fantrax/fantraxApi'
 
 /** Verbatim from the production screenshot. Not a paraphrase. */
 const REAL = `We're sorry, but we can't process that request at this time. This could be an error on our part, and we apologize if this is the case. An alert has been sent to our support department, and we'll look into this.<br/><br/> <b style="font-size:14px">This problem should be resolved within the next 1-24 hours.</b><br/><br/> If you're in a hurry to have this fixed, or want to follow up with this issue, please let us know via our support/feedback page.`
@@ -97,6 +97,22 @@ describe('the request path uses it', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
+
+  it.each([getFantraxLeagueTeams, getFantraxLeagues, getFantraxLeagueInfo])(
+    'reports an integration key requirement as unavailable without retrying or blaming the league',
+    async (read) => {
+      const fetch = vi.fn(async () => Response.json({
+        error: { code: 'WARNING', message: 'This API requires an API key. Contact Fantrax support to request access.' },
+      }))
+      vi.stubGlobal('fetch', fetch)
+
+      expect(await read('test-value')).toMatchObject({
+        ok: false,
+        failure: { kind: 'unavailable', message: expect.stringContaining('AllFantasy') },
+      })
+      expect(fetch).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it('strips markup from a 200-with-error before the caller ever sees it', async () => {
     vi.stubGlobal(

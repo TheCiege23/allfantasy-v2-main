@@ -88,6 +88,7 @@ const StorylineStudio = dynamic(() => import('@/components/core-app/commissioner
 const JoinRequestsSlot = dynamic(() => import('./JoinRequestsSlot').then((m) => m.JoinRequestsSlot), { ssr: false })
 const HubCsvDownload = dynamic(() => import('./HubCsvDownload').then((m) => m.HubCsvDownload), { ssr: false })
 const LeagueRecords = dynamic(() => import('./LeagueRecordsRivalries').then((m) => m.LeagueRecords), { ssr: false })
+const LeagueDocs = dynamic(() => import('./LeagueDocs').then((m) => m.LeagueDocs), { ssr: false })
 const LeagueRivalries = dynamic(() => import('./LeagueRecordsRivalries').then((m) => m.LeagueRivalries), { ssr: false })
 const CopyLeaguePanel = dynamic(() => import('@/components/league-settings/CopyLeaguePanel').then((m) => m.CopyLeaguePanel), { ssr: false })
 
@@ -613,6 +614,8 @@ export function LeagueSettingsHub({
       // Any member, any platform: the league's all-time marks and head-to-head records. A guillotine league has
       // no weekly opponents, so it gets neither.
       ...(kind !== 'guillotine' ? { leagueRecords: <LeagueRecords leagueId={leagueId} />, rivalries: <LeagueRivalries leagueId={leagueId} /> } : {}),
+      // Any member reads the league's docs and lore; the card shows its editor to a commissioner (the route decides).
+      leagueDocs: <LeagueDocs leagueId={leagueId} />,
       // Copy league: the panel decides for itself (on, AllFantasy-hosted, NFL, you have a team).
       ...(native ? { copyLeague: <CopyLeaguePanel leagueId={leagueId} mode="mine" /> } : {}),
       // My Settings' own choices (redraft's Sleeper layout, 2026-11-28; the view shows them only there).

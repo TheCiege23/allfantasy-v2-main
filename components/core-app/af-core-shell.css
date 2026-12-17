@@ -1663,7 +1663,7 @@
 }
 
 .af-core .af-rail-score-status {
-  font: 500 11px/1.4 system-ui, sans-serif;
+  font: 500 11px/1.4 Archivo, system-ui, sans-serif;
   letter-spacing: 0;
   color: var(--faint);
   overflow-wrap: anywhere;
@@ -3936,7 +3936,7 @@ html[data-mode='light'] .af-core {
 .af-core.af-shell[data-rail-open='true'] .af-rail-scroll .af-rail-tile:hover { border-color: var(--accent-line); background: var(--surface2); }
 .af-core.af-shell[data-rail-open='true'] .af-rail-scroll .af-rail-tile[data-active='true'] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .af-core .af-rail-row-name { font-size: 13px; line-height: 1.35; font-weight: 750; letter-spacing: -.01em; }
-.af-core .af-rail-row-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); font: 500 11px/1.5 system-ui, sans-serif; }
+.af-core .af-rail-row-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); font: 500 11px/1.5 Archivo, system-ui, sans-serif; }
 .af-core .af-rail-row-meta > span:first-child { text-transform: capitalize; }
 .af-core .af-rail-delayed { color: var(--warn); }
 .af-core .af-rail-row-team { font-size: 12px; }
@@ -3956,7 +3956,7 @@ html[data-mode='light'] .af-core {
   .af-core .af-data-menu > summary span { display: none; }
   .af-core .af-tabbar { display: flex; padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line2); }
   .af-core .af-tabbar-item { flex: 1 1 0; min-width: 0; min-height: 52px; gap: 4px; border-radius: 12px; }
-  .af-core .af-tabbar-label { font: 600 12px/1.2 system-ui, sans-serif; letter-spacing: 0; }
+  .af-core .af-tabbar-label { font: 600 12px/1.2 Archivo, system-ui, sans-serif; letter-spacing: 0; }
   .af-core .af-tabbar-item[aria-current='page'] { background: var(--accent-soft); color: var(--accent); }
   .af-core.af-shell[data-rail-open='true'] .af-rail-row-name { font-size: 15px; }
   .af-core.af-shell[data-rail-open='true'] .af-rail-scroll .af-rail-tile { padding: 12px; }

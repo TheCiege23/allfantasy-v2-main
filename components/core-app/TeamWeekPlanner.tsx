@@ -55,7 +55,7 @@ export default function TeamWeekPlanner({data,automatic}:{data:MyTeamData;automa
     }catch{if(sequence===request.current)setStatus(feedback('Could not save. Your edits remain here; check your connection and retry.','No se pudo guardar. Tus cambios siguen aquí; comprueba la conexión y reintenta.'))}finally{setSaving(false)}
   }
   const old=legacy[week]
-  return <details className="af-tw-panel"><summary>{copy('Plan a future week')}</summary>
+  return <details className="af-tw-sub"><summary>{copy('Plan a future week')}</summary>
     <p>{text('Private plans sync across your devices by league, roster, season and week. Saving a plan does not submit a lineup.','Los planes privados se sincronizan entre tus dispositivos por liga, plantilla, temporada y semana. Guardar un plan no envía una alineación.')}</p>
     {scope?<p>{text('Season','Temporada')} {scope.season} · {text('Tentative plan','Plan provisional')}</p>:<p role="status">{text('A verified roster and season are required to sync a plan.','Se requiere una plantilla y temporada verificadas para sincronizar un plan.')}</p>}
     <label>{copy('Planning week')}<input type="number" min="1" max="30" value={week} disabled={saving} onChange={e=>setWeek(e.target.value)}/></label>

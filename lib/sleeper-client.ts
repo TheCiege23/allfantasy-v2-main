@@ -91,7 +91,7 @@ export async function getLeagueHistory(leagueId: string, userIdentifier?: string
   let currentLeagueId: string | null = leagueId;
   
   // First, follow the previous_league_id chain
-  while (currentLeagueId) {
+  while (currentLeagueId && currentLeagueId !== '0' && !seenLeagueIds.has(currentLeagueId)) {
     const league = await getLeagueInfo(currentLeagueId);
     if (!league) break;
     history.push(league);
@@ -168,6 +168,7 @@ export interface SleeperRoster {
 }
 
 export interface SleeperMatchup {
+  custom_points?: number | null;
   matchup_id: number;
   roster_id: number;
   points: number;
@@ -288,12 +289,15 @@ export async function getLeagueUsers(leagueId: string): Promise<SleeperUser[]> {
   }
 }
 
-export async function getLeagueMatchups(leagueId: string, week: number): Promise<SleeperMatchup[]> {
+export async function getLeagueMatchups(leagueId: string, week: number, opts?: SleeperReadOptions): Promise<SleeperMatchup[]> {
   try {
     const response = await sleeperFetch(`${SLEEPER_API_BASE}/league/${leagueId}/matchups/${week}`);
-    if (!response.ok) return [];
-    return await response.json();
-  } catch {
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    if (!Array.isArray(data)) throw new Error('Expected a matchup list');
+    return data;
+  } catch (error) {
+    if (opts?.strict) throw new SleeperUnavailableError('matchups_week_' + week, error);
     return [];
   }
 }
@@ -347,6 +351,16 @@ export async function getLosersBracket(leagueId: string): Promise<SleeperPlayoff
  * ever throws "Cannot read properties of null", `asArray` above is the fix — do not add a
  * second copy of it.
  */
+
+/** Confirm a missing league separately from rate limits and network failures. */
+export async function sleeperLeagueUnavailable(id: string) {
+  try {
+    const response = await sleeperFetch(`${SLEEPER_API_BASE}/league/${encodeURIComponent(id)}`)
+    return response.status === 404 || response.status === 410
+  } catch {
+    return false
+  }
+}
 
 export async function getLeagueInfo(leagueId: string): Promise<SleeperLeague | null> {
   try {
@@ -406,11 +420,17 @@ export async function getLeagueDrafts(leagueId: string, opts?: SleeperReadOption
   }
 }
 
-export async function getDraftPicks(draftId: string, opts?: SleeperReadOptions): Promise<any[]> {
+/** Draft list responses often omit the actual slot-to-roster assignment. */
+export async function getSleeperDraftDetail(id: string): Promise<unknown> {
+  const response = await sleeperFetch(`${SLEEPER_API_BASE}/draft/${encodeURIComponent(id)}`)
+  return response.ok ? response.json() : null
+}
+
+export async function getDraftPicks(draftId: string, opts?: SleeperReadOptions & { requireResponse?: boolean }): Promise<any[]> {
   try {
     const response = await sleeperFetch(`${SLEEPER_API_BASE}/draft/${draftId}/picks`);
     if (!response.ok) {
-      if (opts?.strict && response.status !== 404) {
+      if (opts?.strict && (opts.requireResponse || response.status !== 404)) {
         throw new SleeperUnavailableError('draft_picks', new Error(`HTTP ${response.status}`));
       }
       return [];
@@ -556,7 +576,7 @@ const transactionsMemo = new Map<string, { at: number; data: SleeperTransaction[
 export async function getLeagueTransactions(
   leagueId: string,
   week: number,
-  opts?: SleeperReadOptions
+  opts?: SleeperReadOptions & { requireWeek?: boolean }
 ): Promise<SleeperTransaction[]> {
   const key = `${leagueId}:${week}`;
   /*
@@ -580,12 +600,13 @@ export async function getLeagueTransactions(
   try {
     const response = await sleeperFetch(`${SLEEPER_API_BASE}/league/${leagueId}/transactions/${week}`);
     if (!response.ok) {
-      if (opts?.strict && response.status !== 404) {
+      if (opts?.strict && (opts.requireWeek || response.status !== 404)) {
         throw new SleeperUnavailableError(`transactions_week_${week}`, new Error(`HTTP ${response.status}`));
       }
       return [];
     }
     const data = (await response.json()) as SleeperTransaction[];
+    if (opts?.strict && !Array.isArray(data)) throw new Error('Expected a transaction list');
     if (Array.isArray(data)) {
       // Bounded so a long-running process cannot grow this without limit. Oldest-inserted goes
       // first, which is what Map iteration order gives for free.

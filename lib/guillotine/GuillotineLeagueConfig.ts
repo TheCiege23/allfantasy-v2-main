@@ -17,6 +17,7 @@ import {
   RELEASE_NEXT_WAIVER,
 } from './constants'
 import type { GuillotineConfig, TiebreakStep } from './types'
+import { firstChopWeekInEffect, forgetFirstChopFloorOnSave } from './firstChopWeekFloor'
 
 const GUILLOTINE_VARIANT = 'guillotine'
 
@@ -86,7 +87,10 @@ export async function getGuillotineConfig(leagueId: string): Promise<GuillotineC
     return {
       leagueId: row.leagueId,
       sport,
-      eliminationStartWeek: row.eliminationStartWeek,
+      // 2026-12-15: the row can hold LAST season's draft floor (a late draft raises it, and the row belongs to the
+      // league). Once the league has a later season, the configured week is the one in effect again
+      // (./firstChopWeekFloor.ts). No extra read unless such a floor was recorded.
+      eliminationStartWeek: await firstChopWeekInEffect(leagueId, row.eliminationStartWeek, league.settings),
       eliminationEndWeek: row.eliminationEndWeek,
       teamsPerChop: row.teamsPerChop,
       correctionWindow: row.correctionWindow as GuillotineConfig['correctionWindow'],
@@ -143,12 +147,15 @@ export async function upsertGuillotineConfig(
 ): Promise<GuillotineConfig | null> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, platform: true },
+    select: { sport: true, platform: true, settings: true },
   })
   if (!league) return null
   // 🛑 No config row for an imported league: that row is what lets the chop engine run on it
   // (./importedLeagueGuard.ts). Its rules live on the provider.
   if (!isNativePlatform(league.platform)) return null
+  // 2026-12-15: a first chop week saved on purpose is the configured week from now on, so what an earlier draft
+  // floor remembered in its place is dropped (./firstChopWeekFloor.ts). Nothing is written unless one was recorded.
+  if (input.eliminationStartWeek !== undefined) await forgetFirstChopFloorOnSave(leagueId, input.eliminationStartWeek, league.settings ?? null)
   const sport = normalizeToSupportedSport(league.sport) as LeagueSport
   const defaultEnd = DEFAULT_END_WEEK_BY_SPORT[sport] ?? 18
 

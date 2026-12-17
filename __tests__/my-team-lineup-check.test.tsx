@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 import { summariseLineupCheck } from '@/lib/core-app/lineupCheck'
-import { MyTeam, checkDrawsFix } from '@/components/core-app/screens/MyTeam'
+import { MyTeam } from '@/components/core-app/screens/MyTeam'
 import type { LineupPlayer, LineupSlot, MyTeamData } from '@/lib/core-app/myTeam'
 
 function player(id: string, over: Partial<LineupPlayer> = {}): LineupPlayer {
@@ -95,91 +95,47 @@ function data(starters: LineupSlot[], over: Partial<MyTeamData> = {}): MyTeamDat
   } as unknown as MyTeamData
 }
 
-describe('the Lineup check card', () => {
-  it('links each problem to its row and offers the platform fix', () => {
+/* 2026-12-15: the check, the optimizer and the row notes are one card, "Best lineup this week". */
+describe('the lineup plan card', () => {
+  const card = (c: HTMLElement) => c.querySelector('.af-mt-decision')!
+  const SWAP = [slot('WR', player('a', { name: 'Starter A' }), {
+    benchCheck: { verdict: 'swap', benchName: 'Bench B', benchId: 'b', benchProjected: 15.8, starterName: 'Starter A', starterProjected: 11.2 },
+  })]
+
+  it('links each problem to its row and offers the platform once', () => {
     const { container } = render(<MyTeam data={data(KBFL)} />)
-    const card = container.querySelector('.af-mt-check')!
-    const links = [...card.querySelectorAll('a.af-mt-check-item')]
-    // The card's title names Daniels; the list under it is "Also check" and does not name him again (2026-11-24).
-    expect(container.querySelector('#af-mt-decision-title')?.textContent).toContain('Jayden Daniels')
-    expect(card.querySelector('h2')?.textContent).toBe('Also check')
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#lineup-player-sauls'])
-    expect(card.textContent).toContain('1 starter has reached kickoff; confirm individual locks on your platform.')
-    expect(card.querySelector('a.af-mt-check-fix')?.getAttribute('href')).toBe('https://example.test/lineup')
-    // Every link target exists on the page.
+    const links = [...card(container).querySelectorAll('a[href^="#"]')]
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#lineup-player-daniels', '#lineup-player-sauls'])
     for (const a of links) expect(container.querySelector(a.getAttribute('href')!)).not.toBeNull()
+    const toPlatform = [...card(container).querySelectorAll('a')].filter((a) => a.getAttribute('href') === 'https://example.test/lineup')
+    expect(toPlatform).toHaveLength(1)
+    expect(toPlatform[0].textContent).toContain('Make changes in ESPN')
   })
 
-  it('says the lineup is clear when it is', () => {
+  it('says the lineup is clear when it is, and then only offers to open it', () => {
     const { container } = render(<MyTeam data={data([slot('WR', player('ok'))])} />)
-    const card = container.querySelector('.af-mt-check')!
-    expect(card.getAttribute('data-clear')).toBe('true')
-    expect(card.textContent).toContain('No issues were identified among the starters we could check')
-    expect(card.querySelector('a.af-mt-check-fix')).toBeNull()
+    expect(card(container).getAttribute('data-state')).toBe('set')
+    expect(card(container).textContent).toContain('No issues were identified among the starters we could check')
+    expect(card(container).querySelector('a.af-plan-go')?.textContent).toContain('Open lineup in ESPN')
   })
 
   it('is absent in a Best Ball league, where the provider sets the lineup', () => {
-    const { container } = render(<MyTeam data={data(KBFL, { bestBall: true })} />)
-    expect(container.querySelector('.af-mt-check')).toBeNull()
+    const { container } = render(<MyTeam data={data(SWAP, { bestBall: true })} />)
+    expect(card(container)).toBeNull()
+    expect(container.querySelector('[data-testid=mt-plan-tag]')).toBeNull()
+    expect(container.textContent).toContain('Starter A')
   })
 
-  it('offers no bench swap in a Best Ball league, but still does in a set-your-own lineup', () => {
-    const SWAP = [
-      slot('WR', player('a', { name: 'Starter A' }), {
-        benchCheck: { verdict: 'swap', benchName: 'Bench B', benchProjected: 15.8, starterName: 'Starter A', starterProjected: 11.2 },
-      }),
-    ]
-    // Control first: the strip and its Chimmy button render when the manager sets the lineup.
-    const manual = render(<MyTeam data={data(SWAP)} />).container
-    expect(manual.querySelector('.af-mt-bench-check')?.textContent).toContain('Bench B')
-    expect(manual.querySelector('.af-mt-bench-ask')).not.toBeNull()
-    // Best ball picks the strongest eligible lineup itself — "the stronger play" is not a move.
-    const bestBall = render(<MyTeam data={data(SWAP, { bestBall: true })} />).container
-    expect(bestBall.querySelector('.af-mt-bench-check')).toBeNull()
-    expect(bestBall.querySelector('.af-mt-bench-ask')).toBeNull()
-    // The starter row itself is still there.
-    expect(bestBall.textContent).toContain('Starter A')
+  it('tags the roster row with the same change the card lists', () => {
+    const { container } = render(<MyTeam data={data(SWAP)} />)
+    expect(card(container).querySelector('[data-kind=start]')?.textContent).toContain('Bench B')
+    expect(container.querySelector('#lineup-player-a [data-testid=mt-plan-tag]')?.textContent).toBe('Sit')
   })
 
-  it('is one card with the lineup decision, not a second card under it', () => {
+  it('is one card', () => {
     const { container } = render(<MyTeam data={data(KBFL)} />)
-    const checks = container.querySelectorAll('.af-mt-check')
-    expect(checks).toHaveLength(1)
-    const decision = container.querySelector('.af-mt-decision')!
-    expect(decision.contains(checks[0])).toBe(true)
-    // Inside the decision card it carries no frame of its own.
-    expect(checks[0].classList.contains('af-mt-check--embedded')).toBe(true)
-    expect(checks[0].classList.contains('af-frame')).toBe(false)
-    // The decision's headline names Daniels; the list under it names the rest, not Daniels again (2026-11-24).
-    expect(decision.textContent).toContain('Jayden Daniels')
-    expect(decision.querySelectorAll('a.af-mt-check-item')).toHaveLength(1)
-  })
-})
-
-describe('one platform link per decision card (2026-11-06 phone pass)', () => {
-  it('draws "Fix in <platform>" once when the check names a certain problem', () => {
-    const { container } = render(<MyTeam data={data(KBFL)} />)
-    const decision = container.querySelector('.af-mt-decision')!
-    const toPlatform = [...decision.querySelectorAll('a')].filter((a) => a.getAttribute('href') === 'https://example.test/lineup')
-    expect(toPlatform).toHaveLength(1)
-    expect(toPlatform[0].classList.contains('af-mt-check-fix')).toBe(true)
-    expect(decision.querySelector('.af-mt-decision-actions a[href="#af-mt-starters"]')).not.toBeNull()
-  })
-
-  it('keeps the action-row link when the check has nothing certain to fix and no team card can carry it', () => {
-    const { container } = render(<MyTeam data={data([slot('WR', player('ok'))])} />)
-    const actions = container.querySelector('.af-mt-decision-actions')!
-    expect([...actions.querySelectorAll('a')].some((a) => a.getAttribute('href') === 'https://example.test/lineup')).toBe(true)
-    expect(container.querySelector('a.af-mt-check-fix')).toBeNull()
-  })
-
-  it('agrees with the card about when it draws its own button', () => {
-    const item = (kind: string) => ({ kind, anchor: 'a', slotLabel: 'WR', name: 'X' })
-    expect(checkDrawsFix(null, 'h')).toBe(false)
-    expect(checkDrawsFix({ items: [item('out')] } as never, null)).toBe(false)
-    expect(checkDrawsFix({ items: [] } as never, 'h')).toBe(false)
-    expect(checkDrawsFix({ items: [item('questionable')] } as never, 'h')).toBe(false)
-    expect(checkDrawsFix({ items: [item('questionable'), item('bye')] } as never, 'h')).toBe(true)
+    expect(container.querySelectorAll('.af-mt-decision')).toHaveLength(1)
+    expect(container.querySelectorAll('.af-mt-check, .af-mt-bench-check')).toHaveLength(0)
   })
 })
 
@@ -192,19 +148,19 @@ describe('lineup evidence gaps', () => {
   it('does not show an unresolved filled slot as a clear lineup', () => {
     const unresolved = slot('FLEX', null, { empty: false, unresolvedId: 'unknown' })
     expect(summariseLineupCheck([unresolved])).toMatchObject({ items: [], unresolved: 1 })
-    const card = render(<MyTeam data={data([unresolved])} />).container.querySelector('.af-mt-check')!
-    expect(card.getAttribute('data-clear')).toBe('false')
+    const { container } = render(<MyTeam data={data([unresolved])} />)
+    const card = container.querySelector('.af-mt-decision')!
+    expect(card.getAttribute('data-state')).toBe('held')
     expect(card.textContent).toContain('filled slot(s) could not be checked')
-    expect(card.textContent).not.toContain('Nothing to change')
+    expect(card.textContent).not.toMatch(/No issues were identified|already the best/)
+    expect(container.querySelector('#af-mtg-title')?.textContent).not.toMatch(/is set/)
   })
   it('presents a projected swap as a candidate with provider rules unverified', () => {
     const starters = [slot('WR', player('one'), { benchCheck: { verdict: 'swap', benchName: 'Bench', benchProjected: 15, starterName: 'Starter', starterProjected: 10 } })]
-    // A lone swap is the card's title; no list repeats it underneath (2026-11-24).
     const card = render(<MyTeam data={data(starters)} />).container.querySelector('.af-mt-decision')!
-    expect(card.querySelector('#af-mt-decision-title')?.textContent).toMatch(/Bench/)
-    expect(card.querySelectorAll('a.af-mt-check-item')).toHaveLength(0)
+    expect(card.querySelectorAll('[data-testid=mt-plan-step]')).toHaveLength(1)
+    expect(card.textContent).toMatch(/StartBench/)
     // Where official moves happen is said once, by the banner above every tab — not again in the card.
     expect(card.textContent).not.toContain('Confirm eligibility, locks, and AutoSubs')
-    expect(card.textContent).not.toContain('Start Bench over')
   })
 })

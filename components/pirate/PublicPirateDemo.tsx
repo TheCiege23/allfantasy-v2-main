@@ -22,7 +22,7 @@ export function PublicPirateDemo() {
     <section id="demo" className="pirate-public" aria-labelledby="pirate-demo-title">
       <h2 id="pirate-demo-title">Try a Pirate fantasy football matchup</h2>
       <p>You manage {home.name}. Replay Week 6 to protect up to three players, then choose a steal after your win. All teams and scores are examples. No sign-in required.</p>
-      <PirateSeason key={round} data={data} leagueId="public-pirate-example" onWeek={setWeek}
+      <PirateSeason key={round} data={data} onWeek={setWeek}
         demoActions={<div className="pirate-play">
           {week !== DEMO_WEEK ? <>
             <span>Viewing Week {week} results</span>

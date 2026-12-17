@@ -62,6 +62,7 @@ describe('POST /api/leagues/import/discover Sleeper account discovery', () => {
         status: 'pre_draft',
         total_rosters: 12,
         settings: { type: 2 },
+        scoring_settings: { rec: 0.5 },
         avatar: 'abc123',
       },
     ])
@@ -99,6 +100,8 @@ describe('POST /api/leagues/import/discover Sleeper account discovery', () => {
           status: 'pre_draft',
           totalTeams: 12,
           isDynasty: true,
+          leagueType: 'Dynasty',
+          receptionPoints: 0.5,
           avatarUrl: 'https://sleepercdn.com/avatars/thumbs/abc123',
         },
       ],

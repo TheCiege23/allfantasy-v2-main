@@ -24,7 +24,17 @@ if (!isProd) {
   require('./scripts/dev-auth-bypass-guard.cjs').applyDevAuthBypassGuard(process.env);
 }
 
+// Optional ESPN guide images are supplied at build time. Never probe missing files in browsers.
+const fs = require('node:fs')
+const guideDir = require('node:path').join(__dirname, 'public/import-guides/espn')
+const guideImages = fs.existsSync(guideDir)
+  ? fs.readdirSync(guideDir, { withFileTypes: true })
+      .filter(file => file.isFile() && /^\d+-[a-z0-9-]+\.png$/.test(file.name))
+      .map(file => '/import-guides/espn/' + file.name)
+  : []
+
 const nextConfig = {
+  env: { NEXT_PUBLIC_ESPN_GUIDE_IMAGES: guideImages.join(',') },
   reactStrictMode: true,
   // The development launcher covers phone navigation during real-hit-testing E2E runs.
   // Keep runtime/build error overlays enabled; only omit the development toolbar.
@@ -330,7 +340,9 @@ const nextConfig = {
 
   // API routes read files under ./data at runtime; keep them in the traced output.
   outputFileTracingIncludes: {
-    "/api/**": ["./data/**"],
+    "/api/**": ["./data/**", "./public/fonts/landing/*.woff"],
+    "/blog/**": ["./public/fonts/landing/*.woff"],
+    "/l/**": ["./public/fonts/landing/*.woff"],
     // The tribe emblem composer reads mascot sources and the banner font at runtime.
     "/api/survivor/tribe-emblem/**": [
       "./lib/survivor/tribe-art/mascots/*.svg",

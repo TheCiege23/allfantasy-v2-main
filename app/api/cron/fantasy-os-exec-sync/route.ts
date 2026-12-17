@@ -13,6 +13,7 @@ import {
 import { materializeSleeperDraftSessions } from '@/lib/sleeper/sync/materializeSleeperDraftSessions'
 import { refreshRedraftRosterPlayersAfterSync } from '@/lib/import-os/collector/refreshRedraftRosterPlayersAfterSync'
 import { recordSyncJobRun, withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
+import { syncFailureWarnings } from '@/lib/import-os/collector/syncFailureWarnings'
 import { fullLaneSliceSize } from '@/lib/import-os/collector/enumerate'
 
 /**
@@ -383,7 +384,8 @@ export async function GET(req: NextRequest) {
          * ran and reported — but recording that as plain success would hide a
          * provider outage affecting a subset of leagues behind a green row.
          */
-        status: r.summary.failed > 0 ? ('partial' as const) : ('success' as const),
+        status: r.summary.failed > 0 || r.summary.errored > 0 ? ('partial' as const) : ('success' as const),
+        warnings: syncFailureWarnings(r.summary),
         metadata: {
           enabled: true,
           seasonState,
@@ -393,6 +395,7 @@ export async function GET(req: NextRequest) {
           completed: r.summary.completed,
           partial: r.summary.partial,
           failed: r.summary.failed,
+          errored: r.summary.errored,
           locked: r.summary.locked,
           notDue: r.summary.notDue,
           deferred: r.summary.deferred,

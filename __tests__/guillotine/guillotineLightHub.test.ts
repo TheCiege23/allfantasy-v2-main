@@ -7,9 +7,13 @@
  *    dark mode — and every other format in either mode — renders the bytes it rendered before.
  *  - ONE rule sets the --sp-* tokens: light mode AND [data-specialty='guillotine'] — or 'devy', which joined the same
  *    rule on 2026-11-23 (one selector list, one set of values).
- *  - the hero (on dark artwork) and anything marked .stayDark (the chop moment, the phone header) reset every token
+ *  - the hero (on dark artwork) and anything marked .stayDark reset every token
  *    to `initial` — a guaranteed-invalid value, so var() falls back to the dark literal inside them.
  * Text tokens are measured here against every light ground they sit on.
+ *
+ * 2026-12-16: the Guilly Chop page left this shell. It stands on its own night scenes (components/guillotine/
+ * guilly-stage.css) and the hub's `--gl-*` tokens, measured in guillotineIdentity.test.ts and guilly-visuals.test.tsx;
+ * what is left here is the shell the other formats still use.
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -17,8 +21,6 @@ import { join } from 'node:path'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SP = read('components/league/specialty/specialty.module.css').replace(/\/\*[\s\S]*?\*\//g, '')
-const GL = read('components/guillotine/guillotine-specialty.module.css').replace(/\/\*[\s\S]*?\*\//g, '')
-const TSX = read('components/guillotine/GuillotineSpecialtyHome.tsx')
 
 /** Top-level rules as [selector, body]; nested blocks (@container/@media/@keyframes) are skipped whole. */
 function rules(css: string): [string, string][] {
@@ -56,9 +58,6 @@ const SURVGUIL_LIGHT_SEL = ":global(html[data-mode='light']) .sp[data-specialty=
 const sels = (s: string) => s.split(',').map((x) => x.trim())
 const lightRule = rules(SP).find(([s]) => sels(s).includes(LIGHT_SEL))
 const LIGHT = lightRule ? decls(lightRule[1]) : {}
-const GL_LIGHT_SEL = ":global(html[data-mode='light']) .home"
-const glLightRule = rules(GL).find(([s]) => s === GL_LIGHT_SEL)
-const GL_LIGHT = glLightRule ? decls(glLightRule[1]) : {}
 
 /** A token's light value as a colour literal: `var(--surface, #fff)` → `#fff`. */
 function literal(v: string | undefined): string {
@@ -92,8 +91,6 @@ const L = (t: string) => literal(LIGHT[t])
 describe('the shared shell stays byte-identical in dark mode and for every other format', () => {
   it('every token read carries its dark literal as the fallback', () => {
     expect(SP).not.toMatch(/var\(--sp-[\w-]+\s*\)/)
-    expect(GL).not.toMatch(/var\(--(sp|gl)-[\w-]+\s*\)/)
-    expect(TSX).not.toMatch(/var\(--(sp|gl)-[\w-]+\s*\)/)
   })
 
   it('exactly one rule sets --sp-* values, and it is light mode + guillotine (and devy)', () => {
@@ -108,7 +105,6 @@ describe('the shared shell stays byte-identical in dark mode and for every other
     expect(reset, 'no ".hero, .stayDark" reset rule').toBeTruthy()
     const r = decls(reset![1])
     for (const k of Object.keys(LIGHT)) expect(r[k], `${k} not reset`).toBe('initial')
-    for (const k of Object.keys(GL_LIGHT)) expect(r[k], `${k} not reset`).toBe('initial')
     // An inherited colour is computed where it is declared (.sp, light), so the reset must re-declare it: the hero's
     // link-buttons inherit (`.nl-workspace a { color: inherit }` beats `.btn`) and went dark-on-dark without this.
     expect(r.color).toBe('var(--sp-text, #e8eaf2)')
@@ -133,36 +129,5 @@ describe('light-mode text clears 4.5:1 on every ground it sits on', () => {
     for (const g of ['--sp-row', '--sp-card']) {
       expect(contrast(L(`--sp-${tone}`), L(g), L(`--sp-${tone}-soft`)), `${tone} on ${g}`).toBeGreaterThanOrEqual(4.5)
     }
-  })
-
-  it('the Guilly-only tokens (big margins) clear it too', () => {
-    expect(glLightRule, `no rule "${GL_LIGHT_SEL}"`).toBeTruthy()
-    for (const t of ['--gl-safe-big', '--gl-danger-big', '--gl-zone-big']) {
-      for (const g of ['--sp-card', '--sp-row']) expect(contrast(literal(GL_LIGHT[t]), L(g)), `${t} on ${g}`).toBeGreaterThanOrEqual(4.5)
-    }
-  })
-})
-
-describe('the Guilly component reads tokens, not dark literals', () => {
-  const [home, moment] = TSX.split('export function GuillotineChopMoment')
-  it('passes its own class to the shell, so the --gl light rule reaches it', () => {
-    expect(home).toMatch(/<SpecialtyShell[^>]*className=\{gl\.home\}/)
-  })
-
-  it('outside the chop moment, no dark-only text or ground literal is used bare', () => {
-    // Bar fills are gradients that read on either ground; text and row grounds are what must follow the mode.
-    const bare = (home ?? '').replace(/var\(--[\w-]+,\s*[^)]*\)/g, '').replace(/linear-gradient\([^)]*\)/g, '')
-    for (const c of ['#151a28', '#7fe0a6', '#ffc46b', '#ff9a8a', '#ffb0a4', '#a3a9c2']) expect(bare, c).not.toContain(c)
-  })
-
-  it('the chop moment stays dark on purpose (the phone has no second header: the workspace banner is the one header)', () => {
-    expect(moment).toMatch(/className=\{`\$\{sp\.card\} \$\{sp\.pad\} \$\{sp\.stayDark\}/)
-    expect(home).not.toMatch(/gl\.phoneHead\b/)
-  })
-
-  it('the Guilly stylesheet reads tokens for its text colours', () => {
-    const top = GL.slice(0, GL.indexOf('.stage'))
-    const bare = top.replace(/var\(--[\w-]+,\s*[^)]*\)/g, '')
-    for (const c of ['#7d84a3', '#8d93ad', '#ff9a8a', '#bff3d0', '#ffd59a', '#ffb0a4']) expect(bare, c).not.toContain(c)
   })
 })

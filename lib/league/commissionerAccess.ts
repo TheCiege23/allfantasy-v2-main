@@ -19,6 +19,7 @@
  * a team whose role is `viewer` grants nothing — the same rules as `hasLeagueCommissionerRights` and
  * `hasClaimedCommissionerTeam`, which it agrees with for every input.
  */
+import type { Prisma } from '@prisma/client'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { isTournamentCoCommissioner } from '@/lib/league/tournamentCoCommissioners'
@@ -48,9 +49,10 @@ type TeamRow = { id: string; isCommissioner: boolean; isCoCommissioner: boolean;
 export async function readCommissionerStanding(
   leagueId: string,
   userId: string | null | undefined,
+  db: Pick<Prisma.TransactionClient, 'league'> = prisma,
 ): Promise<{ found: boolean; role: 'head' | 'co_commissioner' | null; scopes: CoCommissionerScope[]; settings: unknown }> {
   if (!userId) return { found: true, role: null, scopes: [], settings: null }
-  const league = await prisma.league.findFirst({
+  const league = await db.league.findFirst({
     where: { id: leagueId },
     select: {
       userId: true,
@@ -78,8 +80,9 @@ export async function commissionerAccess(
   leagueId: string,
   userId: string | null | undefined,
   need: CommissionerNeed | readonly CoCommissionerScope[],
+  db: Pick<Prisma.TransactionClient, 'league'> = prisma,
 ): Promise<CommissionerAccess> {
-  const standing = await readCommissionerStanding(leagueId, userId)
+  const standing = await readCommissionerStanding(leagueId, userId, db)
   if (!standing.found) return { ok: false, status: 404, error: 'League not found' }
   if (standing.role === 'head') return { ok: true, role: 'head', scopes: standing.scopes }
   if (standing.role !== 'co_commissioner') return { ok: false, status: 403, error: NOT_COMMISSIONER_MESSAGE }

@@ -348,6 +348,7 @@ function DraftBoardCellInner({
       }`}
       style={openPlayer ? { ...tileStyle, cursor: 'pointer' } : tileStyle}
       data-overall={pick.overall}
+      data-compact-empty={isEmpty && !isCurrentPick && !pick.tradedPickMeta && !pick.slotSalary && !isCollegeRound && !isDevyRound ? 'true' : undefined}
       data-round={pick.round}
       data-slot={pick.slot}
       data-owner-roster={pick.ownerRosterId ?? ''}

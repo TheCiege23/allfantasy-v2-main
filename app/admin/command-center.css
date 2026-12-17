@@ -37,9 +37,9 @@
  */
 
 .af-cc {
-  --bg: #06070f;
-  --surface: #0d1020;
-  --surface2: #0a0c1a;
+  --bg: #06111e;
+  --surface: #0a1d30;
+  --surface2: #081829;
   --rail: #0a0c1a;
   --line: rgba(255, 255, 255, 0.07);
   --line2: rgba(255, 255, 255, 0.13);
@@ -56,7 +56,7 @@
    * background on the page. Same reasoning in the light and af blocks.
    */
   --faint: #858bad;
-  --accent: #22d3ee;
+  --accent: #65e4fa;
   --accent-ink: #04050c;
   --accent-soft: rgba(34, 211, 238, 0.12);
   --accent-line: rgba(34, 211, 238, 0.28);

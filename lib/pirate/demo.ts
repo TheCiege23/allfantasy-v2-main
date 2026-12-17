@@ -1,5 +1,5 @@
 export const PIRATE_LEAGUE_ID = 'e2e-pirate-league'
-export const PIRATE_HARNESS_STATES = ['winner', 'loser', 'quiet', 'locked'] as const
+export const PIRATE_HARNESS_STATES = ['winner', 'loser', 'quiet', 'locked', 'tour'] as const
 export type PirateHarnessState = (typeof PIRATE_HARNESS_STATES)[number]
 
 const p = (rosterId: string, playerId: string, playerName: string, position: string, team: string, slotType: string) =>
@@ -47,6 +47,12 @@ function claims(state: PirateHarnessState) {
   if (state === 'winner') {
     return [{ ...base, id: 'c1', week: 6, winnerRosterId: MINE, loserRosterId: RIVAL, playerId: null, status: 'awaiting_selection', deadlineAt: null, selectionDeadlineAt: hours(20) }]
   }
+  if (state === 'tour') {
+    return [
+      { ...base, id: 'c1', week: 6, winnerRosterId: MINE, loserRosterId: RIVAL, playerId: null, status: 'awaiting_selection', deadlineAt: null, selectionDeadlineAt: hours(20) },
+      { ...base, id: 'c2', week: 5, winnerRosterId: OTHER, loserRosterId: RIVAL, playerId: 'q8', status: 'transferred', deadlineAt: null, selectionDeadlineAt: null, transferredAt: hours(-120) },
+    ]
+  }
   if (state === 'loser') {
     return [
       { ...base, id: 'c1', week: 6, winnerRosterId: OTHER, loserRosterId: MINE, playerId: 'p5', status: 'pending', deadlineAt: hours(30), selectionDeadlineAt: null },
@@ -63,14 +69,22 @@ function claims(state: PirateHarnessState) {
   return []
 }
 
+const LEGAL_LINEUP = {
+  decision: 'legal', reason: 'Every starting slot was filled at lock.', issues: [], eventAt: hours(-72), snapshotCount: 1,
+  snapshot: { capturedAt: hours(-72), injurySyncAt: hours(-73), lineupCertified: true, waiverWitnessCount: 0, players: [] },
+}
+
 export function pirateState(state: PirateHarnessState) {
   const rules = { protectionLimit: 3, claimHours: 24, selectionHours: 24, overflowGraceHours: 24, playoffClaims: false }
   const rosters = state === 'locked'
     ? ROSTERS.map((r) => (r.id === MINE ? { ...r, players: [...r.players, p(MINE, 'q7', 'DK Metcalf', 'WR', 'PIT', 'bench')] } : r))
+    : state === 'tour' ? ROSTERS.map((r) => r.id === RIVAL ? { ...r, players: r.players.filter((x) => x.playerId !== 'q8') } // stolen in week 5
+      : r.id === OTHER ? { ...r, players: [...r.players, p(OTHER, 'q8', 'Tony Pollard', 'RB', 'TEN', 'bench')] } : r)
     : ROSTERS
   const lineupPreviews: Record<string, { issues: string[]; reason: string }> = state === 'winner'
     ? { c1: { issues: ['TE slot empty at lock'], reason: 'Davy Jones Lockers started no tight end; Trey McBride was on the bench.' } }
     : {}
+  const lineupEvidence: Record<string, typeof LEGAL_LINEUP> = state === 'tour' ? { c1: LEGAL_LINEUP } : {}
   return {
     league: { id: PIRATE_LEAGUE_ID, name: 'Plunder Bay', sport: 'NFL', rosterLimit: 10 },
     rules,
@@ -87,7 +101,7 @@ export function pirateState(state: PirateHarnessState) {
     ],
     lineupRulings: [],
     lineupPreviews,
-    lineupEvidence: {},
+    lineupEvidence,
     claims: claims(state),
   }
 }

@@ -160,6 +160,7 @@ export const EspnAdapter: ILeagueImportAdapter<EspnImportPayload> = {
     const transactions = raw.transactions
       .map((transaction) => ({
         source_transaction_id: transaction.transactionId,
+        espn_transaction: transaction,
         type:
           transaction.type === 'trade'
             ? ('trade' as const)

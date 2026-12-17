@@ -36,8 +36,8 @@ export default function GlobalError({
     margin: 0,
     minHeight: "100vh",
     fontFamily:
-      "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-    background: "#0b1020",
+      "Archivo, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    background: "#06111e",
     color: "#e6e8ef",
   }
 
@@ -115,7 +115,7 @@ export default function GlobalError({
                   borderRadius: "10px",
                   border: "0",
                   background: "#5eead4",
-                  color: "#0b1020",
+                  color: "#06111e",
                   fontWeight: 700,
                   fontSize: "13px",
                 }}

@@ -17,9 +17,9 @@
   border-radius:16px 16px 0 0; padding:6px clamp(10px,3.2cqi,28px) 0;
 }
 .ps-horizon:focus { outline:none; }
-.ps-heading,.ps-source,.ps-heading>span,.ps-picker,.ps-picker label,.ps-meta,.ps-practice,.ps-practice strong { display:flex; align-items:center; }
-.ps-heading,.ps-meta,.ps-practice { justify-content:space-between; gap:8px; flex-wrap:wrap; }
-.ps-heading>span,.ps-practice strong { gap:7px; }
+.ps-heading,.ps-source,.ps-heading>span,.ps-picker,.ps-picker label,.ps-meta { display:flex; align-items:center; }
+.ps-heading,.ps-meta { justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.ps-heading>span { gap:7px; }
 .ps-heading>span { font-size:11px; font-weight:750; color:var(--ps-gold); letter-spacing:.105em; text-transform:uppercase; }
 .ps-picker label { gap:4px; font-weight:650; position:relative; font-size:14px; min-height:44px; white-space:nowrap; }
 .ps-picker select { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; }
@@ -65,13 +65,6 @@
 .ps-lineups { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5%; }
 .ps-lineups h3 { font-size:15px; font-weight:700; overflow-wrap:anywhere; margin:4px 0 10px; }
 .ps-lineups p { font-size:13px; color:var(--ps-quiet); }
-.ps-practice { padding:16px 2%; border-block:1px solid var(--ps-rule); }
-.ps-practice strong { font-size:15px; }
-.ps-practice div>span { font-size:12px; color:var(--ps-quiet); }
-.ps-practice .af-pirate-actions { margin:0; gap:14px; }
-.ps .ps-practice button { padding:0; background:transparent; border:0; border-radius:0; font-weight:650; font-size:13px; gap:5px; }
-.ps .ps-practice button:hover span { text-decoration:underline; }
-.ps-practice .af-pirate-actions button svg:last-child { display:none; }
 @container (max-width:620px) {
   .ps .ps-game { grid-template-columns:1fr auto; gap:7px; }
   .ps-team:last-child { flex-direction:row-reverse; justify-content:flex-end; text-align:left; }
@@ -86,8 +79,6 @@
   .ps-standing strong { grid-column:4; grid-row:1/3; }
   .ps-standing span:nth-child(4) { grid-column:3; font-size:12px; color:var(--ps-quiet); }
   .ps-standing > span:nth-child(-n+2) { grid-row:1/3; }
-  .ps .ps-practice .af-pirate-actions { width:100%; justify-content:space-between; }
-  .ps .ps-practice button { flex:none; }
 }
 @container (max-width:420px) {
   .ps-heading { gap:0; }
@@ -98,8 +89,6 @@
   .ps .ps-tabs button { font-size:13px; }
   .ps-versus { grid-template-columns:minmax(0,1fr) 11% minmax(0,1fr); align-items:start; }
   .ps-name { min-height:2.4em; display:grid; align-items:center; }
-  .ps-practice .af-pirate-actions { gap:6px; }
-  .ps .ps-practice button { font-size:12px; }
 }
 /* Share name, record and score baselines when one team name wraps. */
 @supports (grid-template-rows:subgrid) {

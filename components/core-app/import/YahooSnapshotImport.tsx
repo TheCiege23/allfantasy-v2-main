@@ -17,6 +17,7 @@
  *
  * ⚠ SEPARATE FILE ON PURPOSE, like FantraxUpload: ImportV4 is large and frequently edited.
  */
+import { PlatformMark } from '@/components/core-app/import/PlatformMark'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   fetchImportPreview,
@@ -343,7 +344,7 @@ export function YahooSnapshotImport() {
 
   return (
     <details ref={detailsRef} id="af-yahoo-copy-paste" className="af-im-ys" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary className="af-im-fx-link af-im-fx-link--foot af-im-ys-toggle">Yahoo league? Import it by copy-paste →</summary>
+      <summary className="af-im-fx-link af-im-fx-link--foot af-im-ys-toggle"><PlatformMark provider="yahoo" />Yahoo league? Import it by copy-paste →</summary>
       {/* No heading of its own: the summary above already says what this is, once. */}
       <section className="af-im-fx" aria-label="Import a Yahoo league by copy-paste">
         {phase.k === 'start' ? (

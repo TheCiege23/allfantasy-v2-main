@@ -1,3 +1,4 @@
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { watchlistKeyForUser } from '@/lib/league/teamScopedKey'
 import { requestedRosterIdFrom, resolveViewingRoster } from '@/lib/league/viewerTeams'
 import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
   const [storedState, settings, clockLeague] = await Promise.all([
     getLeagueWaiverState(leagueId),
     getEffectiveLeagueWaiverSettings(leagueId),
-    (prisma as any).league.findUnique({ where: { id: leagueId }, select: { settings: true, timezone: true } }).catch(() => null),
+    (prisma as any).league.findUnique({ where: { id: leagueId }, select: { settings: true, timezone: true, platform: true } }).catch(() => null),
   ])
   /*
    * The next clear, even before anything has written it (a new league with no claims yet): worked out
@@ -65,9 +66,15 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
   const leagueClearLabel = localClear ? formatLocalWaiverClear(localClear, clockLeague?.timezone) : null
 
   // Get user's FAAB balance and watchlist
-  let faabBudget = 100
+  let faabBudget: number | null = null
   let watchlist: string[] = []
-  let waiverPriority = 0
+  let waiverPriority: number | null = null
+  const claimRoster = rosterAsMember && clockLeague && isNativePlatform(clockLeague.platform)
+    ? await prisma.roster.findFirst({
+        where: { id: rosterAsMember.rosterId, leagueId },
+        select: { id: true, faabRemaining: true, waiverPriority: true },
+      })
+    : null
 
   if (rosterAsMember) {
     // Get FAAB from roster
@@ -85,8 +92,8 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
         waiverPriority: true,
       },
     })
-    faabBudget = roster?.faabBalance ?? 100
-    waiverPriority = roster?.waiverPriority ?? 0
+    faabBudget = claimRoster ? claimRoster.faabRemaining : roster?.faabBalance ?? null
+    waiverPriority = claimRoster ? claimRoster.waiverPriority : roster?.waiverPriority ?? null
 
     // Get watchlist - using only fields that exist in your schema
     try {
@@ -111,6 +118,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
     state,
     settings: {
       waiverType: settings.waiverType,
+      normalizedWaiverType: settings.normalizedWaiverType,
       processingDayOfWeek: settings.processingDayOfWeek,
       processingTimeUtc: settings.processingTimeUtc,
       processingDays: settings.processingDays,
@@ -122,6 +130,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
       leagueClearLabel,
       conditionalClaims: readWaiverExtras(clockLeague?.settings).conditionalClaims,
     },
+    claimRoster,
     faabBudget,
     balance: faabBudget,
     watchlist,

@@ -1,0 +1,309 @@
+/* The switcher uses the same field and type as the landing page. Scope to
+   the expanded state so the compact icon strip retains its original size. */
+.af-core.af-shell .af-rail:has(.af-rail-toggle[aria-expanded=true]) {
+  background: linear-gradient(180deg, transparent, var(--rail) 320px),
+    var(--af-field-art, none) top right / auto 305px no-repeat,
+    radial-gradient(ellipse 130% 340px at 85% 0, var(--accent-soft), transparent), var(--rail);
+
+  .af-rail-toggle-text {
+    font: 400 21px/1.25 var(--field-display);
+    text-transform: uppercase;
+    letter-spacing: .025em;
+    color: var(--text);
+    white-space: normal;
+  }
+  .af-rail-adds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 4px;
+    padding: 0;
+    margin: 0;
+  }
+  .af-rail-adds .af-rail-add, .af-rail-foot .af-rail-tile {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    min-height: 44px;
+    padding: 4px;
+    gap: 6px;
+  }
+  .af-rail-adds .af-rail-foot-copy small { display: none; }
+  .af-rail-adds .af-rail-foot-copy strong {
+    font: 700 13px/1.25 var(--field-body);
+    color: var(--accent);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .af-rail-adds .af-rail-foot-icon { background: transparent; width: 16px; flex: 0 0 16px; }
+  .af-rail-scroll { gap: 0; padding-top: 4px; }
+  .af-rail-filters {
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding: 0;
+    margin: 0 0 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .af-rail-filter {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    min-height: 44px;
+    padding: 0 4px;
+    font: 700 13px/1.2 var(--field-body);
+  }
+  .af-rail-filter[aria-pressed=true] { color: var(--accent); border-bottom-color: currentColor; }
+  .af-rail-delayed-note { text-align: start; margin: 4px 4px 8px; }
+  .af-rail-foot { border-top: 1px solid var(--line); }
+  .af-rail-sport { justify-content: flex-start; margin: 10px 0 2px; }
+  .af-rail-sport::before { display: none; }
+  .af-rail-sport-label {
+    color: var(--field-emphasis);
+    font: 400 23px/1.25 var(--field-script);
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  .af-rail-scroll .af-rail-tile.af-platform {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 14px 4px;
+    gap: 10px;
+  }
+  .af-rail-scroll .af-rail-tile.af-platform[data-active=true] {
+    background: linear-gradient(90deg,var(--accent-soft),transparent);
+    box-shadow: inset 3px 0 var(--accent);
+    padding-left: 10px;
+  }
+  .af-rail-tile.af-platform .af-rail-tile-art { border-radius: 50%; }
+  .af-rail-tile .af-rail-row-line[data-vs=true] .af-rail-row-side {
+    grid-template-columns: auto minmax(0,auto);
+    justify-content: center;
+  }
+  .af-rail-row-headline { flex-wrap: wrap; }
+  .af-rail-row-name {
+    font: 800 16px/1.22 var(--field-body);
+    letter-spacing: -.02em;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    flex: 1 1 120px;
+  }
+  .af-rail-row-meta { margin-top: 4px; gap: 4px 8px; }
+  .af-rail-row-meta :is(.af-rail-row-plat, .af-rail-row-flag) {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font: 700 12px/1.4 var(--field-body);
+  }
+  .af-rail-row-meta .af-rail-row-plat { color: var(--text2); }
+  .af-rail-row-line {
+    margin-top: 10px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .af-rail-row-line .af-rail-row-team { font: 650 12px/1.3 var(--field-body); color: var(--text2); }
+  .af-rail-row-line .af-rail-row-pts { flex-direction: column; align-items: center; gap: 2px; }
+  .af-rail-row-line .af-rail-row-score { font: 800 16px/1.2 var(--field-body); font-variant-numeric: tabular-nums; }
+  .af-rail-row-proj-label { margin-inline-end: 4px; }
+  .af-rail-row-vs:not([data-odds]) { background: none; border: none; padding: 0; color: var(--muted); }
+}
+@media (max-width: 720px) {
+  .af-core.af-shell[data-rail-open=true] .af-rail {
+    grid-template-rows: auto auto minmax(0,1fr) auto;
+    row-gap: 4px;
+  }
+  .af-core.af-shell[data-rail-open=true] .af-rail .af-rail-adds { grid-area: 2 / 1 / 3 / -1; }
+  .af-core.af-shell[data-rail-open=true] .af-rail .af-rail-scroll { grid-row: 3; }
+  .af-core.af-shell[data-rail-open=true] .af-rail .af-rail-foot { grid-row: 4; }
+}
+
+/* Match the flat, ruled switcher in the directory. */
+.af-core.af-shell .af-core.af-directory {
+  .af-directory-tools .af-ml-search {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line2);
+    border-radius: 0;
+    padding-inline: 3px;
+  }
+  .af-ml-search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .af-directory-tools .af-ml-chip, .af-directory-tools .af-mlg-filters:not([open]) summary {
+    background: transparent;
+    border: 0;
+    padding-inline: 8px;
+    font-family: var(--field-body);
+  }
+  .af-directory-tools .af-ml-chip[data-on=true] { color: var(--accent); }
+  .af-mlr-list > li { padding-inline: 0; }
+  .af-mlr-list .af-mlr { padding-inline: 2px; }
+  .af-mlr .af-hgl-body b { font-size: 18px; letter-spacing: -.025em; }
+  .af-mlr .af-hgl-reason { padding: 0; background: none; border: 0; }
+  .af-mlr .af-hgl-score strong { font-size: 18px; letter-spacing: -.02em; }
+  .af-mlr .af-hgl-mark { background: linear-gradient(135deg,var(--accent-soft),transparent); }
+}
+@container directory (min-width: 891px) {
+  .af-shell .af-core.af-directory .af-mlr-list > li:not(:has(.af-mlr-hub)) {
+    grid-template-columns: minmax(0,1fr) 360px;
+    gap: 20px;
+  }
+  .af-shell .af-core.af-directory .af-league-actions {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr .8fr;
+    gap: 2px;
+  }
+  .af-shell .af-core.af-directory .af-league-actions a {
+    min-width: 0;
+    padding-inline: 2px;
+    overflow-wrap: anywhere;
+  }
+  .af-shell .af-core.af-directory .af-league-actions:has(> :nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0,1fr));
+  }
+}
+@container directory (max-width: 890px) {
+  .af-shell .af-core.af-directory .af-mlr-list .af-mlr { padding-bottom: 4px; }
+  .af-shell .af-core.af-directory .af-league-actions { padding-block: 0 6px; flex-wrap: wrap; }
+  .af-shell .af-core.af-directory .af-league-actions a { flex: 1 1 84px; }
+}
+@container directory (min-width: 350px) and (max-width: 470px) {
+  .af-shell .af-core.af-directory .af-mlr .af-hgl-score {
+    flex: 0 0 auto;
+    max-width: 33%;
+    padding: 0;
+    flex-direction: column;
+    align-items: end;
+    gap: 3px;
+  }
+  .af-shell .af-core.af-directory .af-mlr .af-hgl-score small { max-width: 100%; }
+  .af-shell .af-core.af-directory .af-mlr .af-hgl-score strong { font-size: 16px; }
+}
+@media (min-width:721px) {
+  .af-core.af-shell .af-rail:has(.af-rail-toggle[aria-expanded=true]) {
+    .af-rail-logo { position: absolute; inset-inline-start: 10px; }
+    .af-rail-divider { display: none; }
+    .af-rail-toggle {
+      align-self: flex-end;
+      width: calc(100% - 46px);
+      min-height: 44px;
+      margin: 0;
+    }
+    .af-rail-toggle-text { font-size: 18px; }
+  }
+}
+@media (hover:hover) {
+  .af-core.af-shell .af-rail .af-rail-tile:hover,
+  .af-core.af-shell .af-core.af-directory .af-mlr-list > li:hover {
+    background-image: linear-gradient(90deg, var(--accent-soft), transparent);
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .af-core.af-shell :is(.af-rail-filter,.af-ml-chip,.af-league-actions a,.af-rail-add) {
+    transition: color .16s ease, border-color .16s ease, background-color .16s ease;
+  }
+}
+
+/* Shared Core navigation. Keep the selected destination visible without
+   filling a separate tile behind each link. */
+.af-core.af-shell .af-nav-scroll .af-journey-link.is-current {
+  border-radius: 0;
+  box-shadow: inset 3px 0 var(--accent);
+  background: linear-gradient(90deg,var(--accent-soft),transparent);
+}
+.af-core.af-shell .af-tabbar.af-journey-primary .af-journey-link.is-current {
+  border-radius: 0;
+  background: linear-gradient(180deg,var(--accent-soft),transparent);
+  box-shadow: inset 0 2px var(--accent);
+}
+.af-core.af-shell .af-topbar .af-search,
+.af-core.af-shell .af-topbar .af-lf-switch {
+  border-color: transparent;
+  border-bottom-color: var(--line2);
+  background: transparent;
+  border-radius: 0;
+}
+.af-core.af-shell .af-topbar .af-search:focus-within { border-bottom-color: var(--accent); }
+.af-core.af-shell .af-nav-support,
+.af-core.af-shell .af-import-cta {
+  border: none;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.af-core.af-shell .af-import-cta .af-import-title {
+  font: 400 22px/1.3 var(--field-script);
+  color: var(--field-emphasis);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .af-core.af-shell .af-journey-link {
+    transition: color .16s ease, background-color .16s ease, box-shadow .16s ease;
+  }
+}
+
+@media (max-width: 365px) {
+  .af-core.af-shell[data-league-first=true] .af-topbar .af-lf-switch {
+    padding-inline: 4px;
+    gap: 4px;
+    font-size: 14px;
+  }
+}
+@media (max-height: 480px) and (max-width: 720px) {
+  /* In landscape, let the entire tray scroll so filters cannot cover the rows. */
+  .af-core.af-shell[data-rail-open=true] .af-rail {
+    overflow-y: auto;
+    grid-template-rows: repeat(4, max-content);
+  }
+  .af-core.af-shell[data-rail-open=true] .af-rail .af-rail-scroll {
+    overflow: visible;
+  }
+}
+
+.af-core .af-playoff-position {
+  display: block;
+  color: var(--field-ice);
+  font: 700 12px/1.35 var(--field-body);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.af-core .af-playoff-position[data-position=outside] { color: var(--text2); }
+.af-core .af-rail-row .af-playoff-position { margin-top: 4px; }
+
+/* Playoff position stays beside search and inside the switcher's sticky controls. */
+.af-core .af-playoff-filter {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 6px;
+  color: var(--text2);
+  font: 700 13px/1.25 var(--field-body);
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.af-core .af-playoff-filter > span { display: inline-flex; align-items: center; gap: 6px; }
+.af-core .af-playoff-filter[data-active=true] { color: var(--accent); border-color: currentColor; }
+.af-core .af-playoff-filter:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.af-core .af-playoff-filter select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  font-size: 16px;
+  opacity: 0;
+  cursor: pointer;
+}
+.af-core.af-directory .af-directory-tools .af-mlg-controls:has(.af-playoff-filter) {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.af-core.af-directory .af-mlg-controls:has(.af-playoff-filter) .af-ml-search { flex: 1 1 145px; }
+.af-core.af-directory .af-mlg-controls .af-playoff-filter { min-height: 50px; }
+
+.af-core .af-playoff-position[data-bracket=eliminated] { color: var(--text2); }
+.af-core .af-playoff-position[data-bracket=champion],
+.af-core .af-playoff-position[data-bracket=contention] { color: var(--accent); font-weight: 800; }

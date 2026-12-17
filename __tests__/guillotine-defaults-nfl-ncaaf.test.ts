@@ -14,6 +14,7 @@ import {
   GUILLOTINE_DRAFT_TYPE_IDS,
 } from '@/lib/league-concepts/guillotineDefaults'
 import { CONCEPT_PRESET_CATALOG } from '@/lib/league-concepts/conceptPresetCatalog'
+import { DRAFT_TYPES_BY_LEAGUE_FORMAT } from '@/lib/draft-types/draftTypeRegistry'
 
 // ── isGuillotineEligibleSport ─────────────────────────────────────────────────
 
@@ -29,10 +30,9 @@ describe('isGuillotineEligibleSport', () => {
 // ── GUILLOTINE_DRAFT_TYPE_IDS ─────────────────────────────────────────────────
 
 describe('GUILLOTINE_DRAFT_TYPE_IDS', () => {
-  it('includes snake, linear, auction', () => {
-    expect(GUILLOTINE_DRAFT_TYPE_IDS).toContain('snake')
-    expect(GUILLOTINE_DRAFT_TYPE_IDS).toContain('linear')
-    expect(GUILLOTINE_DRAFT_TYPE_IDS).toContain('auction')
+  it('is the draft type registry\'s list: snake and auction, no linear (owner, 2026-12-02)', () => {
+    expect([...GUILLOTINE_DRAFT_TYPE_IDS]).toEqual(['snake', 'auction'])
+    expect(GUILLOTINE_DRAFT_TYPE_IDS).toBe(DRAFT_TYPES_BY_LEAGUE_FORMAT.guillotine)
   })
   it('does not include offline or auto', () => {
     expect(GUILLOTINE_DRAFT_TYPE_IDS).not.toContain('offline')
@@ -121,13 +121,14 @@ describe('getGuillotineDefaultContract — NFL auction', () => {
   it('auctionBudgetPerTeam is 200', () => expect(contract.draftSettings.auctionBudgetPerTeam).toBe(200))
 })
 
-// ── NFL guillotine linear ─────────────────────────────────────────────────────
+// ── NFL guillotine asked for linear: no Guilly league has one, so it gets the default ─────────────
 
-describe('getGuillotineDefaultContract — NFL linear', () => {
+describe('getGuillotineDefaultContract — NFL linear request', () => {
   const contract = getGuillotineDefaultContract({ sport: 'NFL', draftType: 'linear' })!
 
-  it('draft_type is linear', () => expect(contract.draft_type).toBe('linear'))
-  it('pickOrderRules is linear', () => expect(contract.draftSettings.pickOrderRules).toBe('linear'))
+  it('draft_type is snake', () => expect(contract.draft_type).toBe('snake'))
+  it('requested_draft_type is snake', () => expect(contract.requested_draft_type).toBe('snake'))
+  it('pickOrderRules is snake', () => expect(contract.draftSettings.pickOrderRules).toBe('snake'))
   it('auctionBudgetPerTeam is null', () => expect(contract.draftSettings.auctionBudgetPerTeam).toBeNull())
 })
 

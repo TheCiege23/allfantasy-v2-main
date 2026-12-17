@@ -24,6 +24,7 @@
  * the AllFantasy extension" — and that part is real, so that part is what renders.
  */
 
+import { PlatformMark } from './PlatformMark'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useConfirm } from '@/app/settings/components/sections/ConfirmDialog'
@@ -358,9 +359,7 @@ function PlatformRow({
       /* A "Coming soon" platform row is a placeholder — not in the iOS app (App Store 2.1). */
       data-hide-in-ios-app={status === 'coming-soon' ? '' : undefined}
     >
-      <span className="af-platform af-platform-mark af-ca-mark" data-platform={platform} aria-hidden>
-        {platform === 'fleaflicker' ? 'FL' : label.charAt(0)}
-      </span>
+      <PlatformMark provider={platform} className="af-ca-mark" />
       <span className="af-ca-body">
         <span className="af-ca-name">
           {label}

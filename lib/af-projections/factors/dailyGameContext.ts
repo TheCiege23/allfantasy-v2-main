@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@prisma/client'
 
 import { coachTeamKey, coachingLevelOn, isCoachRegistrySport } from './coachRegistry'
-import { weatherLevel, type GameContextLevels } from './gameContext'
+import { gameWeatherLevel, type GameContextLevels } from './gameContext'
 import { easternDate } from './injurySnapshots'
 
 /**
@@ -9,7 +9,7 @@ import { easternDate } from './injurySnapshots'
  * coaching factor stuff"), as levels the learner measures exactly like the NFL's (`gameContext.ts`):
  *
  *   weather   MLB only — NBA and NHL play indoors. The last pre-game forecast the weather cron stored for the game
- *             (`/api/weather/refresh-cron` already covers MLB, writing `WeatherCache` keyed by the game's id), the
+ *             (`/api/weather/refresh-cron` places only the parks in `MLB_VENUE_COORDS`, all of them roofed), the
  *             NFL's thresholds: bad (wind 15+ mph or rain likely, outdoors), dome (roof closed or a domed park),
  *             normal. A doubleheader whose two forecasts disagree gets no level.
  *   coaching  NBA, NHL, MLB — first season under that head coach / manager (`coachRegistry.ts`).
@@ -32,7 +32,7 @@ export async function loadMlbWeatherLevels(db: WeatherDb, days: ReadonlyArray<st
   const to = new Date(Date.parse(`${wanted[wanted.length - 1]}T00:00:00Z`) + 2 * DAY)
   const want = new Set(wanted)
   const games = await db.sportsGame
-    .findMany({ where: { sport: 'MLB', startTime: { gte: from, lt: to } }, select: { externalId: true, homeTeam: true, awayTeam: true, startTime: true } })
+    .findMany({ where: { sport: 'MLB', startTime: { gte: from, lt: to } }, select: { externalId: true, homeTeam: true, awayTeam: true, venue: true, startTime: true } })
     .catch(() => [])
   const dayOfGame = (g: { startTime: Date | null }) => (g.startTime ? easternDate(g.startTime) : null)
   const onDay = games.filter((g) => want.has(dayOfGame(g) ?? ''))
@@ -46,7 +46,7 @@ export async function loadMlbWeatherLevels(db: WeatherDb, days: ReadonlyArray<st
   const byEvent = new Map(rows.map((r) => [String(r.eventId), r]))
   const conflicted = new Set<string>()
   for (const g of onDay) {
-    const level = weatherLevel(byEvent.get(String(g.externalId)))
+    const level = gameWeatherLevel({ sport: 'MLB', venue: g.venue, homeTeam: g.homeTeam }, byEvent.get(String(g.externalId)))
     if (!level) continue
     const day = dayOfGame(g)
     if (!day) continue

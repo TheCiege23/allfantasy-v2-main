@@ -131,6 +131,13 @@ const config = {
   darkMode: ['selector', '[data-mode="dark"]'],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['Archivo', 'system-ui', 'sans-serif'],
+        display: ['Anton', 'Impact', 'Archivo', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+        script: ['"Sedgwick Ave Display"', '"Permanent Marker"', 'cursive'],
+        marker: ['"Permanent Marker"', 'Archivo', 'sans-serif'],
+      },
       /*
        * 🛑 OPACITY STEPS THE APP USES THAT TAILWIND 3.4 DOES NOT SHIP. Its default scale is 0, 5, 10,
        * 15 … 100, and an opacity modifier outside the scale generates NOTHING: `border-white/8` (443 uses)

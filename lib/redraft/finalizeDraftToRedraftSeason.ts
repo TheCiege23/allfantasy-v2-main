@@ -233,7 +233,13 @@ export async function ensureRedraftSeason(leagueId: string) {
       leagueId,
       sport: sportKey,
       season: seasonYear,
-      status: 'active',
+      /*
+       * A Guilly season is scored by how many teams are left, and its teams do not exist yet: the sync
+       * below writes them one at a time. Created `active`, a score-sync tick in between read a season
+       * with no team or one team as already won, and counted its starting field short. `setup` keeps the
+       * scoring jobs off it until the sync has written every team and activates it.
+       */
+      status: guillotine && !combined ? 'setup' : 'active',
       totalWeeks,
       playoffStartWeek,
       currentWeek: readSurvivorFullSeasonPlan(league.settings)?.startWeek ?? 1,
@@ -244,10 +250,21 @@ export async function ensureRedraftSeason(leagueId: string) {
   return { season, created: true }
 }
 
+/** Every `rosterId` a draft board's slot order names. The column is free-form JSON, so anything else is skipped. */
+function slotOrderRosterIds(slotOrder: unknown): string[] {
+  if (!Array.isArray(slotOrder)) return []
+  return slotOrder.flatMap((entry) => {
+    const id = entry && typeof entry === 'object' ? (entry as { rosterId?: unknown }).rosterId : null
+    return typeof id === 'string' && id.trim() ? [id.trim()] : []
+  })
+}
+
 async function ensureRedraftRosterForGenericRoster(params: {
   seasonId: string
   leagueId: string
   genericRosterId: string
+  /** Create the season roster when it is missing and otherwise leave the one that is there exactly as it is. */
+  createOnly?: boolean
 }) {
   const genericRoster = await prisma.roster.findFirst({
     where: { id: params.genericRosterId, leagueId: params.leagueId },
@@ -316,6 +333,7 @@ async function ensureRedraftRosterForGenericRoster(params: {
   })
 
   if (existing) {
+    if (params.createOnly) return { redraftRoster: existing, created: false, genericRoster }
     if (existing.ownerId !== ownerId) {
       const conflict = await prisma.redraftRoster.findFirst({
         where: {
@@ -749,6 +767,56 @@ export async function syncCompletedDraftToRedraftSeason(
     }
 
     redraftPlayersCreated += 1
+  }
+
+  /*
+   * 🛑 A TEAM THAT DRAFTED NOBODY IS STILL A TEAM IN THE SEASON (2026-12-15). The loop above makes a season
+   * roster only for a team that appears in a pick with a player in it. A skipped pick fills the board
+   * (draftPickEmpty.ts), so a draft can complete with a team whose every pick was skipped, and that team got no
+   * season roster at all. In a Guilly league the weekly chop then refuses to run for EVERYONE, every week
+   * (nativeGuillotineWeek: roster_mapping_incomplete), because a league roster it cannot place would silently
+   * escape the chop. Such a team now gets its season roster and link like any other: it scores zero and is the
+   * first one chopped.
+   *
+   * Every team on the board is covered: one named by any pick row, skipped or empty included, or by the board's
+   * slot order. The season roster is made by the same function the loop uses, so the owner key, names, FAAB and
+   * waiver priority are the ones a drafting team would get. `createOnly` leaves a season roster that already
+   * exists untouched, so a re-run (this sync is replayed on every post-draft pass) creates nothing and a team
+   * that drafted is not written a second time. A failure here is logged and must not fail draft completion.
+   */
+  const boardRosterIds = new Set<string>()
+  for (const board of completedBoards) {
+    for (const pick of board.picks) {
+      if (typeof pick.rosterId === 'string' && pick.rosterId) boardRosterIds.add(pick.rosterId)
+    }
+    for (const id of slotOrderRosterIds(board.slotOrder)) boardRosterIds.add(id)
+  }
+  for (const genericRosterId of boardRosterIds) {
+    if (redraftRosterByGenericRosterId.has(genericRosterId)) continue
+    try {
+      const ensure = () =>
+        ensureRedraftRosterForGenericRoster({ seasonId: season.id, leagueId, genericRosterId, createOnly: true })
+      // Two passes can both find no season roster and both create; `(seasonId, ownerId)` is unique, so the
+      // second fails. Reading again finds the row the first pass made.
+      const mapping = await ensure().catch(() => ensure())
+      redraftRosterByGenericRosterId.set(genericRosterId, mapping)
+      if (mapping.created) redraftRostersCreated += 1
+      // The link the chop reads. Only an empty link is filled, and only for the roster this row was made for.
+      if (mapping.redraftRoster && mapping.genericRoster && !mapping.genericRoster.redraftRosterId) {
+        const linked = await prisma.roster.updateMany({
+          where: { id: genericRosterId, leagueId, redraftRosterId: null },
+          data: { redraftRosterId: mapping.redraftRoster.id },
+        })
+        if (linked.count === 1) mapping.genericRoster.redraftRosterId = mapping.redraftRoster.id
+      }
+    } catch (err) {
+      console.warn('[syncCompletedDraftToRedraftSeason] season roster not created for a team with no drafted players', {
+        leagueId,
+        seasonId: season.id,
+        genericRosterId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
   }
 
   /*

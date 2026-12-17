@@ -11,6 +11,7 @@ import {
   specialtyAsset,
 } from '@/components/league/specialty/SpecialtyShell'
 import type { SalaryCapSummary } from '@/components/salary-cap/types'
+import { formatTagWindowEnd } from '@/lib/salary-cap/tagWindow'
 import { OFFSEASON_STEPS, capBarSegments, contractTags } from '@/lib/salary-cap/capHomeView'
 import { formatCapMoney, isOverCap } from '@/lib/salary-cap/capMoney'
 
@@ -86,13 +87,13 @@ export function SalaryCapSpecialtyHome({
           lg?.teamCount ? `${lg.teamCount} teams` : null,
         ].filter((c): c is string => Boolean(c))}
         // The league name is already in the workspace header (and a long one ran to five lines here).
-        title="Your salary cap"
-        headline={bar ? `${money(bar.committed)} of ${money(ceiling)} committed` : 'Join a team to see your cap.'}
+        title={<>Your <em>salary cap</em></>}
+        headline={bar ? `${money(bar.committed)} of ${money(ceiling)} committed` : summary.contractsNote ? 'Waiting for contract data' : 'Join a team to see your cap.'}
         // No blurb (2026-11-24, the simplify pass): the headline, the cap bar and the contracts under it say
         // what a salary cap is with this team's own numbers. "Format rules FAQ" teaches the format.
         actions={[
           { label: 'Contracts', onClick: onOpenContracts, primary: true },
-          { label: 'Free-agent bids', onClick: onOpenBid, testId: 'salary-open-bid' },
+          ...(ledger ? [{ label: 'Free-agent bids', onClick: onOpenBid, testId: 'salary-open-bid' }] : []),
           { label: 'Trade with cap check', href: tradesHref },
         ]}
         clock={
@@ -100,7 +101,7 @@ export function SalaryCapSpecialtyHome({
             <span className={spStyles.lbl}>Cap space</span>
             <span className={spStyles.clockValue}>{ledger ? money(ledger.capSpace) : '—'}</span>
             <span className={spStyles.clockCaption}>
-              of {money(ceiling)}
+              {ledger ? 'of ' + money(ceiling) : 'Unavailable'}
               {ledger && ledger.deadMoneyHit > 0 ? ` · after ${money(ledger.deadMoneyHit)} dead money` : ''}
             </span>
             {/* The Cap space screen warned; Cap home only showed a negative number (Salary Cap audit item 5). */}
@@ -145,12 +146,12 @@ export function SalaryCapSpecialtyHome({
                   </div>
                 </>
               ) : (
-                <p className={spStyles.empty}>No cap ledger yet — it starts when you hold a team.</p>
+                <p className={spStyles.empty}>{summary.contractsNote ? 'Projections will appear after import.' : 'Join a team to see your projections.'}</p>
               )}
               {projection.length > 0 ? (
                 <>
                   <h3 className={spStyles.lbl} style={{ margin: '10px 0 0' }}>
-                    Future years · committed vs cap
+                    Five seasons · committed vs cap
                   </h3>
                   <div className={s.years}>
                     {projection.map((y) => {
@@ -267,6 +268,18 @@ export function SalaryCapSpecialtyHome({
         }
         rail={
           <>
+            {summary.expiringCount > 0 && (
+              <SpecialtyCard label="Contract decisions">
+                <strong className={s.expiring}>{summary.expiringCount} expiring</strong>
+                <p className={spStyles.t2}>
+                  {cfg.extensionsEnabled ? 'Review final-year extensions before renewal. ' : 'These contracts end at renewal. '}
+                  {cfg.franchiseTagEnabled && (cfg.tagWindowOpen
+                    ? cfg.offseasonPhaseEndsAt ? 'Tags close ' + formatTagWindowEnd(cfg.offseasonPhaseEndsAt) + '.' : 'The tag window is open.'
+                    : 'The tag window is closed.')}
+                </p>
+                <button type="button" className={spStyles.btn} onClick={onOpenContracts}>Review contracts</button>
+              </SpecialtyCard>
+            )}
             {/* In season the calendar is reference, so it folds (2026-11-24); in the offseason it is the live schedule and stays open. */}
             <SpecialtyCard label="Offseason calendar" testId="salary-offseason" fold={phase === 'in_season'}>
               <ul className={spStyles.feed}>

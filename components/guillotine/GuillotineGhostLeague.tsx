@@ -9,12 +9,13 @@ function Badges({ badges }: { badges: PickemBadge[] | undefined }) {
   if (!badges?.length) return null
   return (
     <>
+      {' '}
       {badges.map((b) => (
         <span
           key={b}
           title={PICKEM_BADGE_LABELS[b].title}
           data-testid={`guillotine-ghost-badge-${b}`}
-          style={{ display: 'inline-block', marginLeft: 6, padding: '1px 6px', borderRadius: 999, fontSize: 11, fontWeight: 700, border: '1px solid var(--gsb-line)', whiteSpace: 'nowrap' }}
+          style={{ display: 'inline-block', margin: '2px 6px 2px 0', padding: '1px 7px', borderRadius: 999, fontSize: 12, fontWeight: 700, border: '1px solid var(--gsb-line)', whiteSpace: 'nowrap' }}
         >
           {PICKEM_BADGE_LABELS[b].label}
         </span>
@@ -60,24 +61,24 @@ export function GuillotineGhostLeague({ state }: { state: NextChopPickState | nu
       ) : null}
 
       {ghost.rows.length ? (
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }} data-testid="guillotine-ghost-board">
+        <table className="gsb-table" data-testid="guillotine-ghost-board">
           <thead>
-            <tr style={{ textAlign: 'left', fontSize: 11, textTransform: 'uppercase', letterSpacing: '.06em', opacity: 0.6 }}>
-              <th scope="col" style={{ padding: '10px 6px 6px 18px', width: 36 }}>#</th>
-              <th scope="col" style={{ padding: '10px 6px 6px' }}>Manager</th>
-              <th scope="col" style={{ padding: '10px 6px 6px', textAlign: 'right' }}>Called</th>
-              <th scope="col" style={{ padding: '10px 6px 6px', textAlign: 'right' }} title="Chops called plus top scorers called">Pts</th>
-              <th scope="col" style={{ padding: '10px 18px 6px 6px', textAlign: 'right' }}>Streak</th>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Manager</th>
+              <th scope="col">Called</th>
+              <th scope="col" title="Chops called plus top scorers called">Pts</th>
+              <th scope="col">Streak</th>
             </tr>
           </thead>
           <tbody>
             {ghost.rows.map((r) => (
-              <tr key={r.rosterId} data-me={r.isMe || undefined} style={{ borderTop: '1px solid var(--gsb-line)', fontWeight: r.isMe ? 700 : undefined }} data-testid={`guillotine-ghost-row-${r.rosterId}`}>
-                <td style={{ padding: '8px 6px 8px 18px' }} className="tabular-nums">{r.rank}</td>
-                <td style={{ padding: '8px 6px' }}>{r.isMe ? `You · ${r.name}` : r.name}<Badges badges={r.badges} /></td>
-                <td style={{ padding: '8px 6px', textAlign: 'right' }} className="tabular-nums">{r.correct} of {r.settled}</td>
-                <td style={{ padding: '8px 6px', textAlign: 'right' }} className="tabular-nums" data-testid={`guillotine-ghost-points-${r.rosterId}`}>{r.points ?? r.correct}</td>
-                <td style={{ padding: '8px 18px 8px 6px', textAlign: 'right' }} className="tabular-nums" title={`Best this season: ${r.bestStreak}`}>
+              <tr key={r.rosterId} data-me={r.isMe || undefined} data-testid={`guillotine-ghost-row-${r.rosterId}`}>
+                <td>{r.rank}</td>
+                <td>{r.isMe ? `You · ${r.name}` : r.name}<Badges badges={r.badges} /></td>
+                <td>{r.correct} of {r.settled}</td>
+                <td data-testid={`guillotine-ghost-points-${r.rosterId}`}>{r.points ?? r.correct}</td>
+                <td title={`Best this season: ${r.bestStreak}`}>
                   {r.streak > 0 ? r.streak : '—'}
                 </td>
               </tr>

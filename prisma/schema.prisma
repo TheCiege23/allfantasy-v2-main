@@ -21242,3 +21242,29 @@ model C2CCampusStanding {
   @@unique([campusSeasonId, rosterId])
   @@map("c2c_campus_standings")
 }
+
+// Queue writes use raw SQL for SKIP LOCKED, leases and partial indexes.
+// Keep the partial indexes and CHECK constraints in 20261214180000_import_batches.
+model AfImportBatch {
+  id         String    @id
+  ownerId    String    @map("owner_id")
+  provider   String
+  items      Json
+  outcomes   Json      @default("[]")
+  attempts   Int       @default(0)
+  leaseToken String?   @map("lease_token")
+  dueAt      DateTime  @default(now()) @map("due_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+  dismissed  Boolean   @default(false)
+
+  @@index([ownerId, createdAt(sort: Desc)], map: "af_import_recent")
+  @@map("af_import_batches")
+}
+
+model AfImportWorkerHealth {
+  singleton Boolean  @id @default(true)
+  seenAt    DateTime @map("seen_at") @db.Timestamptz(6)
+
+  @@map("af_import_worker_health")
+}

@@ -41,7 +41,8 @@ vi.mock('@/lib/league-finance/joinGate', () => ({
   linkDuesToRoster: vi.fn(async () => undefined),
 }))
 vi.mock('@/lib/league-import/placeholderClaim', () => ({ claimPlaceholderRoster: m.claimPlaceholder }))
-vi.mock('@/lib/league/leagueSeats', () => ({ assignLeagueSeat: m.assignSeat }))
+// The join route also asks which open teams were chopped (2026-12-15); none are in these leagues.
+vi.mock('@/lib/league/leagueSeats', () => ({ assignLeagueSeat: m.assignSeat, choppedSeatRosterIds: vi.fn(async () => new Set<string>()) }))
 vi.mock('@/lib/identity/linkedAccounts', () => ({ findExistingLeagueClaim: vi.fn(async () => null) }))
 vi.mock('@/lib/draft-room/currentDraftSession', () => ({ CURRENT_DRAFT_SESSION_ORDER: [] }))
 const claim = vi.hoisted(() => ({

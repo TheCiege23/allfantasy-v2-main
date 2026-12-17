@@ -28,7 +28,7 @@ import { computeRookieOrder, type RookieOrderConfig } from '@/lib/rookie-order/r
 import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 import { bestBallSettingsHaveNoPlayoffs } from '@/lib/bestball/noPlayoffSeason'
 
-import { isSpecialRookieOrderMode, type DraftWheel, type SpecialRookieOrderMode } from '@/lib/rookie-order/specialRookieOrder'
+import { isSpecialRookieOrderMode, type DraftWheel, type RookieLotteryFormat, type RookieLotteryRanking, type SpecialRookieOrderMode } from '@/lib/rookie-order/specialRookieOrder'
 
 export type RookieDraftOrderMode = 'worst_to_first' | 'reverse_max_pf'
 type SavedRookieDraftOrderMode = RookieDraftOrderMode | SpecialRookieOrderMode
@@ -215,6 +215,7 @@ export async function saveRookieDraftOrderConfig(
     enabled: boolean
     userId: string
     wheel?: DraftWheel | null
+    lottery?: { format: RookieLotteryFormat; ranking: RookieLotteryRanking } | null
   }
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
@@ -231,6 +232,7 @@ export async function saveRookieDraftOrderConfig(
           rookie_draft_order: {
             ...previous,
             ...(config.wheel && !previous.wheel ? { wheel: config.wheel } : {}),
+            ...(config.lottery ? { lotteryFormat: config.lottery.format, lotteryRanking: config.lottery.ranking } : {}),
             mode: config.mode,
             enabled: config.enabled,
             lastUpdatedAt: new Date().toISOString(),

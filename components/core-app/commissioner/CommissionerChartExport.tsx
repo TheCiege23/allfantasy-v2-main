@@ -1,5 +1,6 @@
 'use client'
 
+import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import { useState, type RefObject } from 'react'
 import { csvRow, downloadTextFile } from '@/lib/commissioner-ui/utils/csv'
 
@@ -23,6 +24,7 @@ export function CommissionerChartExport({ title, filename, rows, layout, plotRef
   async function copyImage() {
     setImage('loading')
     try {
+      await prepareCanvasFonts()
       const plot = plotRef?.current
       const canvas = plot ? await rasterizeChartSvg(renderVisibleChartSvg(title, plot)) : renderCommissionerChartImage(title, layout, rows)
       const png = await new Promise<Blob>((resolve, reject) =>

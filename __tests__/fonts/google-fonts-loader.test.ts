@@ -32,7 +32,7 @@ describe('Google Fonts loader script', () => {
   })
 
   it('still loads every face the app asks for', () => {
-    for (const family of ['Archivo', 'JetBrains+Mono', 'Caveat', 'Cinzel', 'Bebas+Neue', 'Creepster', 'Pirata+One']) {
+    for (const family of ['Archivo', 'JetBrains+Mono', 'Anton', 'Permanent+Marker', 'Sedgwick+Ave+Display']) {
       expect(GOOGLE_FONTS_STYLESHEET_HREF).toContain(`family=${family}`)
     }
     expect(GOOGLE_FONTS_STYLESHEET_HREF).toContain('display=swap')

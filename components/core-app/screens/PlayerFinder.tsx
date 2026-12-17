@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import '@/components/core-app/af-core.css'
 import { PlayerLeagueSwitch, type PlayerLeague } from '../player-finder/PlayerLeagueSwitch'
@@ -188,6 +188,7 @@ export type PlayerFinderProps = {
    * platform id; null otherwise, and the screen renders no card.
    */
   leagueView?: PlayerLeagueView | null
+  comparisonLeagueView?: PlayerLeagueView | null
   /** The account's recent searches for the rail, newest first. Empty when signed out. */
   recent?: RecentPlayerSearch[]
   /** Most added this week across Sleeper-synced leagues — an aggregate, shown to everyone (trendingAdds.ts). */
@@ -505,6 +506,7 @@ export function PlayerFinder({
   leagueCount,
   selectedLeagueId = null,
   leagueView = null,
+  comparisonLeagueView = null,
   recent = [],
   trendingAdds = null,
   tradeVisual = null,
@@ -779,6 +781,7 @@ export function PlayerFinder({
     ? matches.filter((m) => !(m.externalId === detail.player.externalId && m.sport === detail.player.sport))
     : matches
 
+  const compareEntry = useRef<HTMLDivElement>(null)
   const sheet = Boolean(detail && signedIn)
   const searchParams = new URLSearchParams()
   if (query.trim()) searchParams.set('q', query)
@@ -809,6 +812,10 @@ export function PlayerFinder({
   if (shares?.available) for (const r of shares.data.rows) if (r.player.sleeperId) yourLeaguesBy.set(`${r.player.sport}|${r.player.sleeperId}`, r.leagues)
   const yourLeagues = (m: PlayerMatch) => (m.sleeperId ? yourLeaguesBy.get(`${m.sport}|${m.sleeperId}`) ?? 0 : 0)
   const filteredMatches = activePos ? pool.filter((m) => (m.position ?? '').trim().toUpperCase() === activePos) : pool
+  const leagueSwitch = signedIn && (pickLeagues.length > 0 || selectedLeagueId) && (
+    <PlayerLeagueSwitch key={resultKey} leagues={pickLeagues} selected={selectedLeagueId}
+      saved={savedPicks} query={query} sport={sport} player={detailRef} vs={compareRef} />
+  )
   const shownMatches = yourLeaguesBy.size > 0 ? [...filteredMatches].sort((a, b) => Number(yourLeagues(b) > 0) - Number(yourLeagues(a) > 0)) : filteredMatches
   return (
     <div className={`af-core af-pf af-pf--2a${myPlayersHome ? ' af-pf--home' : ''}`} data-workspace={myPlayersHome ? searching ? "results" : "home" : undefined} data-public={!signedIn} data-has-detail={Boolean(detail)} data-sheet={sheet || undefined}>
@@ -827,10 +834,7 @@ export function PlayerFinder({
           layered on top (2026-09-05). See PlayerSearchBox for the rate-limit
           behaviour and why the form never depends on the suggestions.
         */}
-        {signedIn && (pickLeagues.length > 0 || selectedLeagueId) && (
-          <PlayerLeagueSwitch key={resultKey} leagues={pickLeagues} selected={selectedLeagueId}
-            saved={savedPicks} query={query} sport={sport} player={detailRef} vs={compareRef} />
-        )}
+        {!sheet && leagueSwitch}
         <PlayerSearchBox query={query} sport={sport} selectedLeagueId={selectedLeagueId} signedIn={signedIn} />
 
         {/*
@@ -1032,6 +1036,7 @@ export function PlayerFinder({
         </div>
       ) : null}
       <section className="af-pf-main" aria-label={t.mainLabel}>
+        {sheet && leagueSwitch}
         {/* ── Game day home: your flagged starters, before any search ──── */}
         {/* Pick the leagues the finder reads — only on the all-leagues home; a held league is the switcher's. */}
         {/*
@@ -1058,19 +1063,6 @@ export function PlayerFinder({
         {myPlayersHome ? <WeeklyMvpCard mvp={weeklyMvp} /> : null}
         {myPlayersHome && !searching ? <PushAsk placement="finder_home" notOnGameDays /> : null}
 
-        {/* ── The league in context: who has him HERE ─────────────────── */}
-        {detail && leagueView ? <LeagueOwnershipCard view={leagueView} playerName={detail.player.name} /> : null}
-        {/* Phones: the same next move, pinned above the tab bar once the card's buttons scroll away. */}
-        {detail && leagueView ? <StickyActionBar view={leagueView} playerName={detail.player.name} /> : null}
-        {/* The trade visual, under the ownership card, when someone else has him here. */}
-        {detail && leagueView?.ownership.kind === 'other' && depthAccess && depthLocked ? (
-          <CoreDepthLock access={depthAccess} what={tradingForSubject(detail.player.name, language)} lang={language} />
-        ) : detail && leagueView?.ownership.kind === 'other' && tradeVisual ? (
-          <CoreDepthGate access={depthAccess} lang={language}>
-            <TradeVisual state={tradeVisual} playerName={detail.player.name} />
-          </CoreDepthGate>
-        ) : null}
-
         {detail && compareRequested && depthAccess && depthLocked ? (
           <CoreDepthLock access={depthAccess} what={lockSubjectText('Side-by-side compare', language)} lang={language} />
         ) : null}
@@ -1081,6 +1073,9 @@ export function PlayerFinder({
             <PlayerCompare
               a={detail}
               b={compare}
+              sport={sport}
+              viewA={leagueView}
+              viewB={comparisonLeagueView}
               query={query}
               selectedLeagueId={selectedLeagueId ?? null}
               signedIn={signedIn}
@@ -1145,7 +1140,7 @@ export function PlayerFinder({
                   {detail.player.number != null
                     ? `${detail.player.position || detail.player.team ? ' · ' : ''}#${detail.player.number}`
                     : ''}
-                  {leagueMode ? (
+                  {leagueMode && pickLeagues.length ? null : leagueMode ? (
                     <span className="af-pf-rostered">
                       {' · '}
                       {leagueView ? t.inLeague(leagueView.leagueName) : t.inThisLeague}
@@ -1184,6 +1179,27 @@ export function PlayerFinder({
               </span>
             </header>
 
+            {sheet && detailRef && <button type="button" className="af-profile-compare" onClick={() => {
+              const box = compareEntry.current?.querySelector('input[type=search]')
+              if (box instanceof HTMLInputElement) {
+                box.focus({ preventScroll: true })
+                box.scrollIntoView({ block: 'center' })
+              }
+            }}>{workspace.compare} ↓</button>}
+
+            {/* ── The league in context: who has him HERE ─────────────────── */}
+            {detail && leagueView ? <LeagueOwnershipCard view={leagueView} playerName={detail.player.name} /> : null}
+            {/* Phones: the same next move, pinned above the tab bar once the card's buttons scroll away. */}
+            {detail && leagueView ? <StickyActionBar view={leagueView} playerName={detail.player.name} /> : null}
+            {/* The trade visual, under the ownership card, when someone else has him here. */}
+            {detail && leagueView?.ownership.kind === 'other' && depthAccess && depthLocked ? (
+              <CoreDepthLock access={depthAccess} what={tradingForSubject(detail.player.name, language)} lang={language} />
+            ) : detail && leagueView?.ownership.kind === 'other' && tradeVisual ? (
+              <CoreDepthGate access={depthAccess} lang={language}>
+                <TradeVisual state={tradeVisual} playerName={detail.player.name} />
+              </CoreDepthGate>
+            ) : null}
+
             {/* Game day: at-risk or out, with a kickoff on the schedule — the lock and the lineup buttons first. */}
             {signedIn && ((gameDayStatus && detail.game?.available) || (byeMark && !detail.game?.available)) ? (
               <GameDayBanner
@@ -1209,6 +1225,8 @@ export function PlayerFinder({
               opens the page for, so it comes before his stats and news, under one line that counts it —
               "In 4 of your 12 leagues · starting in 3 · benched in 1" — which opens and closes the list.
             */}
+            {/* The ownership read can resolve the held league even when the list has no row. */}
+            {!(leagueMode && leagueView && !shownRows.length && !unmatched.length) && (
             <EveryLeagueFold summary={leagueCountText} toggleLabel={g.listToggle}>
             {/* Phones: your move in each league, one tap each — in place of the table below. */}
             <LeagueActionCards
@@ -1429,13 +1447,14 @@ export function PlayerFinder({
               ) : null}
             </section>
             </EveryLeagueFold>
+            )}
 
             {/* Close start/sit calls as a quick pick — yours, then our lean and the lineup button (2026-10-08). */}
             <CoinFlips flips={flips} linkFor={flipLink} />
 
             {/* Compare: a second name beside this one. Suggestions link to ?vs= (2026-09-06). */}
             {detailRef ? (
-              <div className="af-pf-compare-entry">
+              <div ref={compareEntry} className="af-pf-compare-entry">
                 <span className="af-label">{t.compareWith}</span>
                 <PlayerSearchBox query={query} sport={sport} selectedLeagueId={selectedLeagueId ?? null} signedIn={signedIn} variant="compare" compareWith={detailRef} />
               </div>

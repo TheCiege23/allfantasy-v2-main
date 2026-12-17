@@ -57,7 +57,8 @@ vi.mock('@/lib/prisma', () => ({ prisma: {
   waiverRun: { create: async () => { h.runsCreated += 1; return { id: 'run' } }, update: async () => ({}), updateMany: async () => ({ count: 0 }), findFirst: async () => null, findMany: async () => [] },
   waiverTransaction: { create: vi.fn(async () => ({})) },
   waiverResult: { createMany: vi.fn(async () => ({})) },
-  guillotineRosterState: { findFirst: async () => h.lastChop },
+  // findMany: the run reads the chopped teams of a Guilly league before it opens (2026-12-15). R1 is doomed, not yet chopped.
+  guillotineRosterState: { findFirst: async () => h.lastChop, findMany: async () => [] },
   guillotineSeason: { findFirst: async () => h.gSeason },
   redraftSeason: { findFirst: async () => h.season },
   $transaction: (ops: Array<Promise<unknown>>) => Promise.all(ops),

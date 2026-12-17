@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { SpecialtyCard, SpecialtyGrid, SpecialtyShell } from '@/components/league/specialty/SpecialtyShell'
 import {
@@ -9,9 +10,10 @@ import {
   validateGuillySetup, type GuillySetupState,
 } from '@/lib/guilly/setup'
 import { GUILLY_ART } from '@/lib/guilly/hub'
+import { useEntitlement } from '@/hooks/useEntitlement'
 import g from './guilly.module.css'
 
-type Choice<T> = { value: T; label: string; disabledReason?: string }
+type Choice<T> = { value: T; label: string; disabledReason?: string; /** The tag on a disabled choice. */ tag?: string }
 
 function Seg<T extends string | number | boolean>({ label, value, choices, onChange }: {
   label: string; value: T; choices: Choice<T>[]; onChange: (v: T) => void
@@ -22,14 +24,14 @@ function Seg<T extends string | number | boolean>({ label, value, choices, onCha
         <button key={String(c.value)} type="button" aria-pressed={value === c.value} disabled={Boolean(c.disabledReason)}
           title={c.disabledReason} onClick={() => onChange(c.value)}>
           {c.label}
-          {c.disabledReason ? <span className={g.soon}>Coming soon</span> : null}
+          {c.disabledReason ? <span className={g.soon}>{c.tag ?? 'Coming soon'}</span> : null}
         </button>
       ))}
     </div>
   )
 }
 
-function Opt({ icon, title, sub, children }: { icon: string; title: string; sub: string; children: React.ReactNode }) {
+function Opt({ icon, title, sub, children }: { icon: string; title: string; sub: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className={g.opt}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -42,16 +44,28 @@ function Opt({ icon, title, sub, children }: { icon: string; title: string; sub:
 
 export function GuillySetup() {
   const router = useRouter()
-  const [s, setS] = useState<GuillySetupState>(GUILLY_DEFAULTS)
+  const [chosen, setS] = useState<GuillySetupState>(GUILLY_DEFAULTS)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
+  // Set once the league exists, so a setting that did not save never leads to creating the league twice.
+  const [createdId, setCreatedId] = useState<string | null>(null)
+  const [planRefused, setPlanRefused] = useState(false)
+  /*
+   * Double-chop weeks are AF Commissioner. 2026-12-16: the screen offered them to everyone, created the league
+   * without them and then showed an error. Locked only on a clear "no": while the plan is loading, or cannot be
+   * read, the choice stays and the server decides, as it always did.
+   */
+  const plan = useEntitlement('commissioner_automation')
+  const doubleChopLocked = !plan.loading && !plan.error && !plan.featureAccess
+  const s = useMemo(() => (doubleChopLocked && chosen.doubleChop ? { ...chosen, doubleChop: false } : chosen), [chosen, doubleChopLocked])
   const set = <K extends keyof GuillySetupState>(k: K, v: GuillySetupState[K]) => setS((cur) => ({ ...cur, [k]: v }))
   const summary = useMemo(() => summarizeGuilly(s), [s])
   const errors = useMemo(() => validateGuillySetup(s), [s])
 
   async function create() {
-    if (errors.length) return
+    if (errors.length || createdId) return
     setBusy(true)
+    setPlanRefused(false)
     setStatus('Creating your league…')
     try {
       const res = await fetch('/api/leagues', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildGuillyCreateBody(s)) })
@@ -60,12 +74,16 @@ export function GuillySetup() {
       const leagueId: string | undefined = data.leagueId ?? data.id ?? data.league?.id
       if (!leagueId) throw new Error('The league was created but no id came back. Open it from your leagues list.')
       const failed: string[] = []
+      let refusedForPlan = false
       for (const step of buildGuillyFollowUps(leagueId, s)) {
         const r = await fetch(step.url, { method: step.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(step.body) }).catch(() => null)
         if (!r || !r.ok) failed.push(step.label)
+        if (r?.status === 402) refusedForPlan = true
       }
       if (failed.length) {
-        setStatus(`League created. Could not save: ${failed.join(', ')} — set ${failed.length > 1 ? 'them' : 'it'} in league settings.`)
+        setCreatedId(leagueId)
+        setPlanRefused(refusedForPlan)
+        setStatus(`League created. Could not save: ${failed.join(', ')}. Set ${failed.length > 1 ? 'them' : 'it'} in league settings.`)
         setBusy(false)
         return
       }
@@ -104,8 +122,21 @@ export function GuillySetup() {
       <Opt icon="icon-danger.svg" title="First chop" sub="Week the blade starts falling.">
         <Seg label="First chop week" value={s.firstChopWeek} onChange={(v) => set('firstChopWeek', v)} choices={GUILLY_FIRST_CHOP_WEEKS.map((n) => ({ value: n, label: String(n) }))} />
       </Opt>
-      <Opt icon="icon-tomb.svg" title="Double-chop weeks" sub={s.doubleChop ? `Two heads fall in week ${s.firstChopWeek}. An AF Commissioner setting.` : 'One head a week, every week.'}>
-        <Seg label="Double-chop weeks" value={s.doubleChop} onChange={(v) => set('doubleChop', v)} choices={[{ value: false, label: 'Off' }, { value: true, label: 'On' }]} />
+      <Opt
+        icon="icon-tomb.svg"
+        title="Double-chop weeks"
+        sub={
+          doubleChopLocked ? (
+            <>One head a week. Double-chop weeks come with AF Commissioner. <Link className={g.link} href={plan.upgradePath}>See the plan</Link></>
+          ) : s.doubleChop ? (
+            `Two heads fall in week ${s.firstChopWeek}. An AF Commissioner setting.`
+          ) : (
+            'One head a week, every week.'
+          )
+        }
+      >
+        <Seg label="Double-chop weeks" value={s.doubleChop} onChange={(v) => set('doubleChop', v)}
+          choices={[{ value: false, label: 'Off' }, { value: true, label: 'On', ...(doubleChopLocked ? { disabledReason: 'Double-chop weeks come with AF Commissioner.', tag: 'AF Commissioner' } : {}) }]} />
       </Opt>
       <Opt icon="icon-faab.svg" title="Season FAAB" sub="Has to last through every frenzy.">
         <Seg label="Season FAAB" value={s.faabBudget} onChange={(v) => set('faabBudget', v)} choices={GUILLY_FAAB_BUDGETS.map((n) => ({ value: n, label: `$${n.toLocaleString('en-US')}` }))} />
@@ -139,9 +170,18 @@ export function GuillySetup() {
         <dt>NBA season</dt><dd>~{summary.seasonWeeks} weeks</dd>
       </dl>
       <span className={g.warn}>{summary.fitsSeason ? 'Ends before the NBA playoffs' : summary.warning}</span>
-      <button type="button" className={g.create} disabled={busy || errors.length > 0} onClick={create}>Create league and invite</button>
+      {createdId ? (
+        <Link className={g.create} href={`/guilly/${encodeURIComponent(createdId)}`} data-testid="guilly-open-league">Open your league</Link>
+      ) : (
+        <button type="button" className={g.create} disabled={busy || errors.length > 0} onClick={create}>Create league and invite</button>
+      )}
       {errors.length ? <ul className={g.errs}>{errors.map((e) => <li key={e}>{e}</li>)}</ul> : null}
-      {status ? <p role="status" style={{ fontSize: 13, color: '#c3c8d6' }}>{status}</p> : null}
+      {status ? (
+        <p role="status" style={{ fontSize: 13, color: '#c3c8d6' }}>
+          {status}
+          {planRefused ? <> Double-chop weeks come with AF Commissioner. <Link className={g.link} href={plan.upgradePath}>See the plan</Link></> : null}
+        </p>
+      ) : null}
     </SpecialtyCard>
   )
 

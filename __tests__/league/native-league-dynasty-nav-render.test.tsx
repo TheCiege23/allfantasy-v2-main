@@ -2,6 +2,7 @@
  * The native league sidebar draws a Dynasty group (Dynasty hub / Taxi squad / Draft picks) with its own
  * icons for a dynasty league, and none for any other league.
  */
+import { readFileSync } from 'node:fs'
 import React from 'react'
 import { render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -63,6 +64,15 @@ describe('native league sidebar: Dynasty group', () => {
     expect(main.textContent).not.toMatch(/Dynasty|Taxi|Picks/)
     // The section picker uses the same group.
     expect(root.querySelector('optgroup[label=Dynasty]')!.querySelectorAll('option')).toHaveLength(3)
+  })
+
+  it('the search button keeps its name when a long tab row leaves room for its icon only', () => {
+    const search = sidebar(true).querySelector('.nl-topbar .nl-search')!
+    expect(search.getAttribute('aria-label')).toBe('Jump to a league')
+    // Its words give way before it can run over the sport and week beside it.
+    const css = readFileSync('components/league/native/native-league.css', 'utf8')
+    expect(css).toMatch(/\.nl-search\{container-type:inline-size;[^}]*min-width:44px;[^}]*overflow:hidden/)
+    expect(css).toMatch(/\.nl-sport-week\{flex:none;/)
   })
 
   it('a redraft league has no Dynasty group', () => {

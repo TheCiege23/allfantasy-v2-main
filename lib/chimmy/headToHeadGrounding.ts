@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueH2H, type LeagueH2HPayload } from '@/lib/league-history/sleeperH2HService'
 import { getImportedLeagueH2H } from '@/lib/league-history/importedFactsH2HService'
 import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
+import { RECAP_AWARDS_HEADING, weeklyAwardLines } from '@/lib/league-chat/recapAwards'
 
 /**
  * HEAD-TO-HEAD HISTORY, FOR ANSWERING "AM I ANY GOOD AGAINST HIM?"
@@ -126,6 +127,26 @@ export async function buildHeadToHeadGrounding(
     lines.push(
       `INCOMPLETE: ${payload.missing.length} season(s) or team(s) could not be resolved, so these records are partial.`,
     )
+  }
+
+  /*
+   * The newest scored week's awards (2026-12-15), worded by the same function that words the weekly
+   * recap, so Chimmy and the recap in league chat can never name different winners. The week is
+   * stated: it is the newest week with results, which is not always "this week".
+   */
+  const awards = payload.latestWeekAwards
+  if (awards) {
+    const awardLines = weeklyAwardLines(awards, (id) => sanitizeUntrusted((id ? nameOf.get(id) : null) ?? 'Unknown'))
+      .map((l) => l.trim())
+      // The chat recap's own section heading is not an award.
+      .filter((l) => l.length > 0 && l !== RECAP_AWARDS_HEADING.trim())
+    if (awardLines.length > 0) {
+      lines.push(
+        `WEEKLY AWARDS for season ${sanitizeUntrusted(awards.season)}, week ${awards.week} (the newest week with results; it may not be the current week):`,
+        ...awardLines.map((l) => `- ${l}`),
+        'A tough-luck loss is the best score that still lost; a lucky win is a below-average score that still won; a jump or slide is places moved in the standings that week. Name only the awards listed.',
+      )
+    }
   }
 
   lines.push(

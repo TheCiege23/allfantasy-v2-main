@@ -1,6 +1,6 @@
 import React from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -44,6 +44,7 @@ function hub(over: Partial<CommissionerHubData> = {}): CommissionerHubData {
   return {
     allowed: true,
     formatCards: [],
+    formatTemplate: { applied: null, offers: [], canChange: false },
     network: null,
     history: { tradeAvailable: true, draftAvailable: true, trades: [], drafts: [], tradeNote: 'No trade history', draftNote: 'No draft history' },
     grant: {} as CommissionerHubData['grant'],
@@ -305,7 +306,7 @@ describe('<CommissionerHub /> — commissioner depth paywall', () => {
     expect(document.body.textContent).toContain('Judged by moves.')
     const notes = screen.getAllByTestId('core-free-until-commissioner_depth')
     expect(notes).toHaveLength(LOCKS.length)
-    expect(notes[0]).toHaveTextContent('Free until Oct 15 — then AF Commissioner')
+    expect(notes[0].textContent).toContain('Free until Oct 15 — then AF Commissioner')
     expect(loadActivityCharts).toHaveBeenCalledTimes(1)
   })
 
@@ -423,6 +424,49 @@ describe('the fold a jump link points into opens', () => {
     expect((document.getElementById('f1') as HTMLDetailsElement).open).toBe(false)
     expect(openFoldFor('#nowhere')).toBe(false)
     document.body.innerHTML = ''
+  })
+})
+
+describe('weekly work across the Commissioner Hub', () => {
+  it('opens the tracker from productivity and refreshes the league report when a task is reviewed', async () => {
+    const at = '2026-12-15T15:00:00Z'
+    const task = { id: 'w', title: 'Review the vote', sourceKey: 'weekly:vote', updatedAt: at, relatedLinks: [] }
+    let done = false
+    const reply = (data: unknown) => new Response(JSON.stringify(data))
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/core/commissioner-queue?league=L1') {
+        if (init?.method === 'PATCH') {
+          done = JSON.parse(String(init.body)).status === 'completed'
+          return reply({ updated: done })
+        }
+        return reply({ tasks: [{ ...task, status: done ? 'completed' : 'open' }] })
+      }
+      if (url === '/api/core/commissioner-productivity?league=L1&period=current') {
+        return reply({ leagueId: 'L1', scope: 'test', name: 'Sample', previous: false,
+          start: '2026-12-14T00:00:00Z', end: at, checked: at, receipts: [],
+          pending: done ? [] : [{ ...task, status: 'open' }], completed: done ? [{ ...task, at }] : [] })
+      }
+      return new Response('{}', { status: 403 })
+    })
+    try {
+      render(<CommissionerHub data={hub({
+        league: { id: 'L1', name: 'Sample', platform: 'allfantasy', season: 2026, native: true } as CommissionerHubData['league'],
+      })} />)
+      const fold = screen.getByTestId('hub-fold-ch-productivity') as HTMLDetailsElement
+      fold.open = true
+      fireEvent(fold, new Event('toggle'))
+      const report = within(fold)
+      expect((await report.findByText('League log')).getAttribute('href')).toBe('/league/L1/log')
+      const tracker = screen.getByTestId('hub-fold-ch-queue') as HTMLDetailsElement
+      fireEvent.click(report.getByText('Open task tracker'))
+      expect(tracker.open).toBe(true)
+      fireEvent.click(await within(tracker).findByText('Mark reviewed'))
+      await report.findByText('No open tasks in the tracker.')
+      expect(report.getByText('Review the vote')).toBeTruthy()
+    } finally {
+      request.mockRestore()
+    }
   })
 })
 

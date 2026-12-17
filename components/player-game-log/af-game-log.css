@@ -34,7 +34,7 @@
   border-radius: 999px;
   padding: 4px 12px;
   min-height: 32px;
-  font: 700 12px/1 system-ui, sans-serif;
+  font: 700 12px/1 Archivo, system-ui, sans-serif;
   cursor: pointer;
 }
 .af-gl-tab[aria-selected='true'] {
@@ -48,7 +48,7 @@
   border-radius: 8px;
   padding: 4px 8px;
   min-height: 32px;
-  font: 600 12px/1 system-ui, sans-serif;
+  font: 600 12px/1 Archivo, system-ui, sans-serif;
 }
 
 /*
@@ -82,7 +82,7 @@
   border-bottom: 1px solid var(--gl-line);
 }
 .af-gl-table thead th {
-  font: 800 11px/1 system-ui, sans-serif;
+  font: 800 11px/1 Archivo, system-ui, sans-serif;
   letter-spacing: 0.04em;
   color: var(--gl-faint);
   text-transform: uppercase;
@@ -127,7 +127,7 @@
 }
 .af-gl-note {
   margin: 0;
-  font: 600 11px/1.35 system-ui, sans-serif;
+  font: 600 11px/1.35 Archivo, system-ui, sans-serif;
   color: var(--gl-faint);
 }
 .af-gl-table abbr {
@@ -145,7 +145,7 @@
   z-index: 1;
   background: var(--gl-bg);
   text-align: left !important;
-  font: 700 12px/1.25 system-ui, sans-serif;
+  font: 700 12px/1.25 Archivo, system-ui, sans-serif;
   color: var(--gl-text2);
   min-width: 108px;
   border-right: 1px solid var(--gl-line);
@@ -200,13 +200,13 @@
   background: none;
   border: 0;
   color: var(--gl-accent);
-  font: 700 12px/1 system-ui, sans-serif;
+  font: 700 12px/1 Archivo, system-ui, sans-serif;
   padding: 8px 0;
   min-height: 32px;
   cursor: pointer;
 }
 .af-gl-empty {
-  font: 600 12px/1.4 system-ui, sans-serif;
+  font: 600 12px/1.4 Archivo, system-ui, sans-serif;
   color: var(--gl-faint, rgba(255, 255, 255, 0.45));
   padding: 8px 0;
   margin: 0;
@@ -267,7 +267,7 @@
   min-width: 0;
 }
 .af-gl-rank-label {
-  font: 800 11px/1.2 system-ui, sans-serif;
+  font: 800 11px/1.2 Archivo, system-ui, sans-serif;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--gl-faint, rgba(255, 255, 255, 0.45));
@@ -278,7 +278,7 @@
   font-variant-numeric: tabular-nums;
 }
 .af-gl-rank-sub {
-  font: 600 11px/1.25 system-ui, sans-serif;
+  font: 600 11px/1.25 Archivo, system-ui, sans-serif;
   color: var(--gl-text2, rgba(255, 255, 255, 0.7));
   white-space: nowrap;
   overflow: hidden;

@@ -235,7 +235,10 @@ export async function materializeRedraftSeasonForImportedLeague(
    * Non-fatal, like the reconcile above: a league that imported is worth more than a projection
    * that can be re-run, and this is idempotent so a retry costs nothing.
    */
-  await materializeRedraftRosterPlayersForLeague(leagueId, { sport }).catch((e) => {
+  await materializeRedraftRosterPlayersForLeague(leagueId, {
+    sport,
+    ...(league.platform?.toLowerCase() === 'sleeper' && !existing ? { freshSleeperSeason: true } : {}),
+  }).catch((e) => {
     console.warn(
       '[import] redraft roster player materialization failed',
       JSON.stringify({ leagueId, error: e instanceof Error ? e.message : String(e) }),

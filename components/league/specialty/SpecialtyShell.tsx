@@ -107,7 +107,7 @@ export function SpecialtyHero({
   emblemSrc: string
   emblemAlt: string
   chips: string[]
-  title: string
+  title: ReactNode
   headline?: ReactNode
   blurb?: ReactNode
   actions?: SpecialtyAction[]

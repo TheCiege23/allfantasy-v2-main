@@ -11,6 +11,8 @@ export function ScrollableTabs({ children }: { children: ReactElement }) {
   const labels = useMessages(coreShellMessages)
   const strip = useRef<HTMLDivElement>(null)
   const move = useRef<(direction: number) => void>(() => {})
+  /** The tab last brought into view, and the row width it was measured at. */
+  const revealed = useRef<{ tab: HTMLElement; width: number } | null>(null)
   const [edges, setEdges] = useState({ before: false, after: false })
 
   useEffect(() => {
@@ -38,16 +40,30 @@ export function ScrollableTabs({ children }: { children: ReactElement }) {
       engine = createEngine(driver, createRafScheduler(), createDomainRuntime(driver.limit))
       createCommandPort({ engine, animator: expAnimator(.28) }).scrollTo(target)
     }
+    const bringIntoView = (item: HTMLElement) => {
+      const view = row.getBoundingClientRect()
+      const tab = item.getBoundingClientRect()
+      // Where the arrows lie over the row, its scroll padding is the part they cover.
+      const covered = parseFloat(getComputedStyle(row).scrollPaddingInlineStart) || 0
+      if (tab.left < view.left + covered || tab.right > view.right - covered) {
+        row.scrollLeft += tab.left - view.left - (view.width - tab.width) / 2
+      }
+    }
+    // A browser leaves a half-hidden tab where it is on focus. Keyboard only: moving the row under a press would lose the tap.
+    const focused = (event: FocusEvent) => {
+      const item = event.target as HTMLElement
+      if (item !== row && item.matches(':focus-visible')) bringIntoView(item)
+    }
     // A narrower viewport can hide the selected link even when the route hasn't changed.
-    // Only reveal on layout changes, never while the user scrolls the row.
+    // Only reveal on layout changes, never while the user scrolls the row, and never because the
+    // page drew again (a new chat count): that would pull the row back from where they scrolled it.
     const reveal = () => {
       const selected = row.querySelector<HTMLElement>('[aria-current="page"], [aria-pressed="true"]')
       if (!selected) return
-      const view = row.getBoundingClientRect()
-      const tab = selected.getBoundingClientRect()
-      if (tab.left < view.left || tab.right > view.right) {
-        row.scrollLeft += tab.left - view.left - (view.width - tab.width) / 2
-      }
+      const width = row.clientWidth
+      if (revealed.current?.tab === selected && revealed.current.width === width) return
+      revealed.current = { tab: selected, width }
+      bringIntoView(selected)
     }
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       measure()
@@ -57,6 +73,7 @@ export function ScrollableTabs({ children }: { children: ReactElement }) {
     resize?.observe(row)
     for (const item of Array.from(row.children)) resize?.observe(item)
     row.addEventListener('scroll', measure, { passive: true })
+    row.addEventListener('focusin', focused)
     row.addEventListener('pointerdown', stop)
     row.addEventListener('wheel', stop, { passive: true })
     motion?.addEventListener?.('change', stop)
@@ -68,6 +85,7 @@ export function ScrollableTabs({ children }: { children: ReactElement }) {
       stop()
       resize?.disconnect()
       row.removeEventListener('scroll', measure)
+      row.removeEventListener('focusin', focused)
       row.removeEventListener('pointerdown', stop)
       row.removeEventListener('wheel', stop)
       motion?.removeEventListener?.('change', stop)

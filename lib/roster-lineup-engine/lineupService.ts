@@ -23,6 +23,7 @@ import { lineupLayout, type AutomaticChangeUndo } from '@/lib/lineup-automation/
 import { upsertAfLineupLockState, resolveFullLineupLockContext } from './lineupLockService'
 import type { LineupValidationContext } from './types'
 import { isCommissionerRosterLocked } from '@/lib/league/commissioner-roster-lock'
+import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { buildPlayerDataFromSections, getNormalizedLineupSections, type RosterSectionKey } from '@/lib/roster/LineupTemplateValidation'
 import { starterSlotIndexOf } from '@/lib/league/lineupSlotPositions'
 import { resolveLineupStarterSlots } from '@/lib/league/lineupStarterSlots'
@@ -193,13 +194,28 @@ async function runRosterLineupWithEngine(
   if (gameLineupSport && (input.source !== 'user_save' || roster.platformUserId !== input.actorUserId || !roster.redraftRosterId)) {
     return { ok: false, error: 'Only a tournament manager can edit their own lineup.', status: 403 }
   }
-  if (gameLineupSport) {
+  // A lineup save cannot buy, drop or transfer a contract. Preserve server-owned roster metadata
+  // (including provider claim identity) and guard the final write against concurrent acquisitions.
+  const salaryLineup = input.source !== 'import' && (league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap')
+  if (gameLineupSport || salaryLineup) {
     const savedSections = getNormalizedLineupSections(roster.playerData)
     const proposal = getNormalizedLineupSections(input.nextPlayerData)
     const players = new Map(Object.values(savedSections).flat().map(player => [String(player.id), player]))
+    if (salaryLineup) {
+      const flat = getRosterPlayerIds(roster.playerData).map(String)
+      const owned = new Set(flat.length ? flat : players.keys())
+      const nextFlat = getRosterPlayerIds(input.nextPlayerData).map(String)
+      const invalidFlat = 'players' in input.nextPlayerData && (nextFlat.length !== owned.size
+        || new Set(nextFlat).size !== owned.size || nextFlat.some(id => !owned.has(id)))
+      if (invalidFlat || [...players.keys()].some(id => !owned.has(id))) {
+        return { ok: false, error: 'Use waivers, free agency or a trade to change your Salary Cap roster.', status: 409 }
+      }
+      // Legacy rosters may only have the flat player list before the first lineup save.
+      for (const id of owned) if (!players.has(id)) players.set(id, { id })
+    }
     const proposedIds = Object.values(proposal).flat().map(player => String(player.id))
     if (proposedIds.length !== players.size || new Set(proposedIds).size !== players.size || proposedIds.some(id => !players.has(id))) {
-      return { ok: false, error: 'A tournament lineup save can only move players already on this roster.', status: 409 }
+      return { ok: false, error: salaryLineup ? 'A Salary Cap lineup save must keep the same players.' : 'A tournament lineup save can only move players already on this roster.', status: 409 }
     }
     for (const key of Object.keys(proposal) as RosterSectionKey[]) {
       proposal[key] = proposal[key].map(player => {
@@ -447,7 +463,7 @@ async function runRosterLineupWithEngine(
   try { await prisma.$transaction(async (tx) => {
     await input.transactionCheck?.(tx)
     const tournamentLineup = await verifyTournamentLineup(tx)
-    if (input.expectedStarters || input.expectedLineupVersion || nbaCampusRoster || gameLineupSport) {
+    if (input.expectedStarters || input.expectedLineupVersion || nbaCampusRoster || gameLineupSport || salaryLineup) {
       const result=await tx.roster.updateMany({ where:{id:input.rosterId,...(gameLineupSport?{platformUserId:input.actorUserId}:input.expectedOwnerUserId?{platformUserId:input.expectedOwnerUserId}:{}),playerData:{equals:before}},data:{playerData:input.nextPlayerData as Prisma.InputJsonValue} })
       if(result.count!==1) throw new Error('STALE_TEAM_LINEUP')
     } else await tx.roster.update({

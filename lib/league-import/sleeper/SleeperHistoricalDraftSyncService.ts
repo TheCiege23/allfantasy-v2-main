@@ -1,9 +1,11 @@
+import { readCoverage } from './historyHealth'
+import { recoverDraftOrder, type DraftOrder } from './SleeperRecoveryEvidence'
 import type { Prisma } from '@prisma/client'
 import { sleeperDraftArchiveMetadata } from './draftArchiveMetadata'
 import { normalizeSportForWarehouse } from '@/lib/data-warehouse/types'
 import { runWithConcurrency } from '@/lib/async-utils'
 import { prisma } from '@/lib/prisma'
-import { getDraftPicks, getLeagueDrafts, getLeagueRosters } from '@/lib/sleeper-client'
+import { getSleeperDraftDetail, getDraftPicks, getLeagueDrafts, getLeagueRosters } from '@/lib/sleeper-client'
 import {
   SLEEPER_DRAFT_FETCH_CONCURRENCY,
   withSleeperHistoricalRequestLimit,
@@ -45,6 +47,8 @@ export interface SleeperHistoricalDraftSyncSummary {
   seasonsImported?: number
   seasonsReplaced?: number
   importedDraftCount?: number
+  unavailableSeasons?: number[]
+  recoveredOrders?: DraftOrder[]
   importedPickCount?: number
   error?: string
   /** Completion-gate counters (P0-D). */
@@ -107,6 +111,9 @@ async function collectSleeperDraftFacts(args: {
   sport: string
   startingLeagueId: string
   maxPreviousSeasons: number
+  verify?: boolean
+  retryOrders?: { season: number; draftId: string }[]
+  retryDrafts?: number[]
   force: boolean
   currentSlotByOwner: ReadonlyMap<string, string>
 }): Promise<{
@@ -117,6 +124,8 @@ async function collectSleeperDraftFacts(args: {
   seasonsSkippedAlreadyComplete: number
   providerCallsAvoided: number
   picksRemapped: number
+  recoveredOrders: DraftOrder[]
+  missingDrafts: number[]
   seasonsSkippedNoRosters: number
 }> {
   const historyChain = await getSleeperHistoricalLeagueChain(args.startingLeagueId, args.maxPreviousSeasons)
@@ -149,6 +158,8 @@ async function collectSleeperDraftFacts(args: {
   let seasonsSkippedAlreadyComplete = 0
   let providerCallsAvoided = 0
   let picksRemapped = 0
+  const recoveredOrders: DraftOrder[] = []
+  const missingDrafts: number[] = []
   let seasonsSkippedNoRosters = 0
 
   for (const seasonLeague of historyChain) {
@@ -163,12 +174,16 @@ async function collectSleeperDraftFacts(args: {
      * named `seasonsSkippedAlreadyComplete` reported it as finished. See `seasonCompletion.ts`.
      */
     const isCurrentSeason = seasonLeague.externalLeagueId === args.startingLeagueId
-    if (shouldSkipImportedSeason({ force: args.force, league: seasonLeague.league })) {
+    const retry = args.retryDrafts?.includes(seasonLeague.season)
+    if (!retry && shouldSkipImportedSeason({ force: args.force, league: seasonLeague.league })) {
       const existing = await prisma.draftFact.findFirst({
         where: { leagueId: args.internalLeagueId, season: seasonLeague.season },
-        select: { draftId: true },
+        select: { draftId: true, metadata: true },
       })
-      if (existing) {
+      const expected = (existing?.metadata as { seasonPickCount?: number } | null)?.seasonPickCount
+      if (existing && (!args.verify || (expected && expected === await prisma.draftFact.count({
+        where: { leagueId: args.internalLeagueId, season: seasonLeague.season },
+      })))) {
         seasonsSkippedAlreadyComplete += 1
         providerCallsAvoided += 1
         /*
@@ -213,8 +228,8 @@ async function collectSleeperDraftFacts(args: {
     /*
      * The pick's team: its roster, through that season's owner, to the team they hold today.
      * A roster this season's payload does not list gets a key of its own — never the bare slot
-     * number, which is someone else's team now. With no roster id, the owner the pick names; failing
-     * that `picked_by` as it always was (whoever clicked: never mapped to a team).
+     * number, which is someone else's team now. A commissioner may have
+     * submitted a historical pick on behalf of an unnamed owner.
      */
     const canonicalManagerId = (pick: any): string | undefined => {
       const rosterId = pick?.roster_id != null ? String(pick.roster_id) : ''
@@ -226,7 +241,7 @@ async function collectSleeperDraftFacts(args: {
       }
       const owner = typeof pick?.owner_id === 'string' && pick.owner_id.trim() ? pick.owner_id.trim() : ''
       if (owner) return currentSlotByOwner.get(owner) ?? formerSleeperManagerKey(owner)
-      return typeof pick?.picked_by === 'string' && pick.picked_by.trim() ? pick.picked_by.trim() : undefined
+      return isCurrentSeason && typeof pick?.picked_by === 'string' && pick.picked_by.trim() ? pick.picked_by.trim() : undefined
     }
     const ownerByRosterId = sleeperOwnerByRosterId(seasonRosters)
     /*
@@ -252,8 +267,15 @@ async function collectSleeperDraftFacts(args: {
       async (sourceDraftId) => {
         const picks = await withSleeperHistoricalRequestLimit(() => getDraftPicks(sourceDraftId, { strict: true }))
         const sourceDraft = drafts.find((draft) => draft?.draft_id === sourceDraftId)
-        if (!Array.isArray(picks) || (sourceDraft?.status === 'complete' && picks.length === 0)) {
-          throw new Error('Sleeper selections unavailable for draft ' + sourceDraftId)
+        if (!Array.isArray(picks)) throw new Error('Invalid Sleeper draft selections')
+        if (sourceDraft?.status === 'complete' && picks.length === 0) {
+          if (args.verify) {
+            const detail = await withSleeperHistoricalRequestLimit(() =>
+              getSleeperDraftDetail(sourceDraftId)).catch(() => null)
+            const order = recoverDraftOrder(detail, seasonLeague.externalLeagueId, seasonLeague.season, sourceDraftId)
+            if (order) recoveredOrders.push(order)
+          }
+          return null
         }
         const tradedPicks = Array.isArray(picks) && picks.length > 0
           ? await withSleeperHistoricalRequestLimit(() =>
@@ -272,12 +294,22 @@ async function collectSleeperDraftFacts(args: {
       },
     )
 
-    if (rostersUnreadable && loadedDrafts.some(({ picks }) => Array.isArray(picks) && picks.length > 0)) {
+    // A shortened draft list is not proof the previously missing draft returned.
+    const prior = args.retryOrders?.filter(o => o.season === seasonLeague.season) ?? []
+    if (loadedDrafts.includes(null) || (retry && (!sourceDraftIds.length ||
+        !drafts.some(d => d.status === 'complete') ||
+        prior.some(o => !drafts.some(d => d.draft_id === o.draftId && d.status === 'complete'))))) {
+      // Keep every draft in this season intact. Other seasons can still be repaired.
+      missingDrafts.push(seasonLeague.season)
+      continue
+    }
+    const validDrafts = loadedDrafts.filter((d): d is NonNullable<typeof d> => d !== null)
+    if (rostersUnreadable && validDrafts.some(({ picks }) => Array.isArray(picks) && picks.length > 0)) {
       seasonsSkippedNoRosters += 1
       continue
     }
 
-    for (const { sourceDraftId, picks, tradedPicks } of loadedDrafts) {
+    for (const { sourceDraftId, picks, tradedPicks } of validDrafts) {
       if (!Array.isArray(picks) || picks.length === 0) {
         continue
       }
@@ -351,6 +383,8 @@ async function collectSleeperDraftFacts(args: {
   }
 
   return {
+    missingDrafts,
+    recoveredOrders,
     rows: dedupedRows,
     seasons: Array.from(seasonsWithDrafts).sort((a, b) => b - a),
     importedDraftCount,
@@ -366,6 +400,7 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
   leagueId: string
   maxPreviousSeasons?: number
   /** Admin/internal-only escape hatch to force a full refetch of already-imported seasons. */
+  verify?: boolean
   force?: boolean
 }): Promise<SleeperHistoricalDraftSyncSummary> {
   const league = await prisma.league.findUnique({
@@ -375,6 +410,7 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
       platform: true,
       platformLeagueId: true,
       sport: true,
+      settings: true,
     },
   })
 
@@ -418,15 +454,27 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
       }
     }
 
+    const previous = args.verify ? readCoverage((league.settings as { sleeperHistoryCoverage?: unknown } | null)
+      ?.sleeperHistoryCoverage) : undefined
     const collected = await collectSleeperDraftFacts({
       internalLeagueId: league.id,
       sport: normalizeSportForWarehouse(league.sport),
       startingLeagueId: league.platformLeagueId,
       maxPreviousSeasons: args.maxPreviousSeasons ?? 10,
       force: args.force ?? false,
+      retryDrafts: previous?.unavailableDraftSeasons,
+      retryOrders: previous?.draftOrders,
+      verify: args.verify && league.sport?.toLowerCase() === 'nfl',
       currentSlotByOwner,
     })
 
+    const warning = collected.missingDrafts.length
+      ? { recoveredOrders: collected.recoveredOrders, unavailableSeasons: collected.missingDrafts, error: 'Sleeper selections unavailable for ' + collected.missingDrafts.join(', ') } : {}
+    if (args.verify) {
+      const counts = new Map<number, number>()
+      for (const row of collected.rows) counts.set(row.season, (counts.get(row.season) ?? 0) + 1)
+      for (const row of collected.rows) row.metadata = { ...row.metadata, seasonPickCount: counts.get(row.season)! }
+    }
     if (!collected.rows.length || !collected.seasons.length) {
       const allAlreadyComplete =
         collected.seasonsConsidered > 0 && collected.seasonsSkippedAlreadyComplete === collected.seasonsConsidered
@@ -446,6 +494,7 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
         providerCallsAvoided: collected.providerCallsAvoided,
         picksRemapped: collected.picksRemapped,
         seasonsSkippedNoRosters: collected.seasonsSkippedNoRosters,
+        ...warning,
       }
     }
 
@@ -473,6 +522,7 @@ export async function syncSleeperHistoricalDraftFactsAfterImport(args: {
       providerCallsAvoided: collected.providerCallsAvoided,
       picksRemapped: collected.picksRemapped,
       seasonsSkippedNoRosters: collected.seasonsSkippedNoRosters,
+      ...warning,
       importedPickCount: collected.rows.length,
     }
   } catch (error) {

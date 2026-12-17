@@ -76,7 +76,7 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
 }
 .af-shell[data-league-theme='survivor'] .af-nav-heading {
   color: var(--sv-heading);
-  font-family: 'Cinzel', 'Trajan Pro', Georgia, 'Times New Roman', serif;
+  font-family: Anton, Impact, Archivo, sans-serif;
   letter-spacing: 0.16em;
 }
 
@@ -142,7 +142,7 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
 }
 .af-core .sv-title {
   margin: 0;
-  font: 900 46px/1.04 'Cinzel', 'Trajan Pro', Georgia, 'Times New Roman', serif;
+  font: 400 46px/1.04 Anton, Impact, Archivo, sans-serif;
   letter-spacing: 0.03em;
   color: #f0a35e;
   text-shadow: 0 2px 22px rgba(0, 0, 0, 0.6);
@@ -164,7 +164,7 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
   min-width: 230px; padding: 16px 20px; border-radius: 14px; text-align: center;
   border: 1px solid rgba(255, 236, 214, 0.16); background: rgba(8, 9, 14, 0.78); backdrop-filter: blur(4px);
 }
-.af-core .sv-clock-label { font: 600 11px/1.2 Inter, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #f0a35e; }
+.af-core .sv-clock-label { font: 600 11px/1.2 Archivo, system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #f0a35e; }
 .af-core .sv-clock-time { font: 700 40px/1.1 'JetBrains Mono', ui-monospace, monospace; margin: 8px 0 4px; font-variant-numeric: tabular-nums; }
 .af-core .sv-clock-at { font-size: 12.5px; color: #b9b2a6; }
 .af-core .sv-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: sv-flick 1.3s ease-in-out infinite alternate; }
@@ -173,12 +173,12 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
 
 .af-core .sv-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; margin-bottom: 18px; }
 .af-core .sv-panel-h { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-.af-core .sv-eyebrow { font: 600 11px/1.2 Inter, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
+.af-core .sv-eyebrow { font: 600 11px/1.2 Archivo, system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
 .af-core .sv-tribes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 .af-core .sv-tribe { background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
 .af-core .sv-tribe[data-mine='true'] { border-color: var(--accent-line); }
 .af-core .sv-tribe-h { display: flex; justify-content: space-between; align-items: baseline; }
-.af-core .sv-tribe-h strong { font: 700 15px 'Cinzel', Georgia, serif; letter-spacing: 0.12em; text-transform: uppercase; }
+.af-core .sv-tribe-h strong { font: 700 15px Archivo, system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; }
 .af-core .sv-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .af-core .sv-strip { display: flex; gap: 4px; margin: 10px 0 8px; }
 .af-core .sv-strip i, .af-core .sv-legend i { flex: 1; height: 16px; border-radius: 3px; display: block; }
@@ -207,7 +207,7 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
 /* ── Tribal Council vote reading (components/core-app/survivor/SurvivorVoteReading.tsx) ── */
 
 .af-core .sv-reading { border-color: var(--accent-line); background: linear-gradient(170deg, color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface) 60%); }
-.af-core .sv-reading-sub { margin: -6px 0 14px; font: 700 15px/1.3 'Cinzel', Georgia, serif; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sv-heading); }
+.af-core .sv-reading-sub { margin: -6px 0 14px; font: 700 15px/1.3 Archivo, system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sv-heading); }
 .af-core .sv-reading-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .af-core .sv-ballot {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
@@ -219,16 +219,16 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
   transform: rotate(-1.2deg);
   animation: sv-ballot-in 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
-.af-core .sv-ballot-ord { font: 600 11px/1.2 Inter, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #6b4a26; display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.af-core .sv-ballot-ord { font: 600 11px/1.2 Archivo, system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #6b4a26; display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
 .af-core .sv-ballot-extra { padding: 1px 7px; border-radius: 6px; border: 1px solid #8a5a24; color: #7a3d12; letter-spacing: 0.08em; }
 .af-core .sv-ballot-name {
-  font-family: 'Caveat', 'Bradley Hand', 'Segoe Print', 'Comic Sans MS', cursive;
+  font-family: 'Sedgwick Ave Display', 'Permanent Marker', Archivo, cursive;
   font-size: 40px; line-height: 1.1; font-weight: 700; color: #1d1208; overflow-wrap: anywhere;
 }
 .af-core .sv-ballot[data-void='true'] .sv-ballot-name { text-decoration: line-through; text-decoration-color: rgba(150, 40, 20, 0.75); text-decoration-thickness: 3px; opacity: 0.75; }
 .af-core .sv-ballot-stamp {
   margin-top: 4px; padding: 3px 10px; border: 2px solid #a3311b; border-radius: 4px; transform: rotate(-3deg);
-  font: 700 12px/1.3 Inter, sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: #a3311b;
+  font: 700 12px/1.3 Archivo, system-ui, sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: #a3311b;
 }
 .af-core .sv-ballot-wait { margin: 0; padding: 22px 12px; text-align: center; color: var(--muted); font-style: italic; }
 .af-core .sv-tally ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -243,7 +243,7 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
   margin-top: 16px; padding: 16px 14px; border-radius: 12px; border: 1px solid var(--accent-line); background: var(--surface2);
   animation: sv-ballot-in 0.9s ease-out both;
 }
-.af-core .sv-spoken-h { font: 900 22px/1.2 'Cinzel', Georgia, serif; letter-spacing: 0.08em; color: var(--accent); }
+.af-core .sv-spoken-h { font: 400 22px/1.2 Anton, Impact, Archivo, sans-serif; letter-spacing: 0.08em; color: var(--accent); }
 .af-core .sv-spoken-name { font-size: 16px; font-weight: 600; color: var(--text); }
 .af-core .sv-spoken-margin, .af-core .sv-spoken-note { font-size: 13px; color: var(--muted); }
 @keyframes sv-ballot-in { from { opacity: 0; transform: translateY(10px) rotate(2deg) scale(0.96); } to { opacity: 1; transform: rotate(-1.2deg); } }
@@ -277,7 +277,7 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
 .af-core .sv-issue[data-tone='action'] > i { background: #e0563b; }
 .af-core .sv-issue strong { display: block; color: var(--text); }
 .af-core .sv-issue small { display: block; color: var(--muted); font-size: 13px; }
-.af-core .sv-issue-tag { font: 600 11px/1.4 Inter, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
+.af-core .sv-issue-tag { font: 600 11px/1.4 Archivo, system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
 .af-core .sv-issue[data-tone='action'] .sv-issue-tag { color: #f08a72; }
 .af-core .sv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
@@ -297,7 +297,7 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
   padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
   background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 6%, var(--surface2)), var(--surface2));
 }
-.af-core .sv-rule dt { font: 700 12px/1.3 'Cinzel', Georgia, serif; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sv-heading); }
+.af-core .sv-rule dt { font: 700 12px/1.3 Archivo, system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sv-heading); }
 .af-core .sv-rule dd { margin: 4px 0 0; font-size: 14px; color: var(--text); }
 
 /* ── Island control: scene picker and inline rules (components/core-app/survivor/SurvivorIslandSettings.tsx) ── */
@@ -316,8 +316,8 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
 .af-core .sv-scene-name { font-size: 13px; font-weight: 600; padding: 0 2px 2px; }
 .af-core .sv-rule-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 0 0 12px; }
 .af-core .sv-rule-field { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface2); }
-.af-core .sv-rule-field label { font: 700 12px/1.3 'Cinzel', Georgia, serif; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sv-heading); }
-.af-core .sv-rule-field label small { font: 600 11px Inter, sans-serif; letter-spacing: 0; text-transform: none; color: var(--faint); }
+.af-core .sv-rule-field label { font: 700 12px/1.3 Archivo, system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sv-heading); }
+.af-core .sv-rule-field label small { font: 600 11px Archivo, system-ui, sans-serif; letter-spacing: 0; text-transform: none; color: var(--faint); }
 .af-core .sv-rule-field select, .af-core .sv-rule-field input[type='number'] {
   padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: 14px;
 }
@@ -369,7 +369,7 @@ html[data-mode='light'] .af-core[data-league-theme='survivor'] {
   border-radius: 999px;
   background: rgba(240, 163, 94, 0.13);
   color: #f0a35e;
-  font: 700 11px/1.5 'Cinzel', 'Trajan Pro', Georgia, 'Times New Roman', serif;
+  font: 700 11px/1.5 Archivo, system-ui, sans-serif;
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }

@@ -28,6 +28,7 @@ export function GuillotineRedemptionCard({ view, calendarWeek }: { view: Redempt
       </h3>
       <p className="gsb-detail" style={{ margin: 0, padding: '12px 18px 0' }} data-testid="guillotine-redemption-rule">{view.rule}</p>
       {reentry ? (
+        <>
         <p className="gsb-detail" style={{ margin: 0, padding: '8px 18px 12px' }} data-testid="guillotine-redemption-reentry">
           {reentry.status === 'opened' ? (
             <>
@@ -35,14 +36,6 @@ export function GuillotineRedemptionCard({ view, calendarWeek }: { view: Redempt
               {live
                 ? mine ? 'Your re-entry draft is on — pick your new roster.' : 'The re-entry draft is on.'
                 : reentry.draftStatus === 'completed' ? 'The re-entry draft is done.' : 'The re-entry draft opens shortly.'}
-              {reentry.href ? (
-                <>
-                  {' '}
-                  <Link href={reentry.href} className="underline" data-testid="guillotine-redemption-draft-link">
-                    {live ? (mine ? 'Draft now' : 'Watch the draft') : 'See the picks'}
-                  </Link>
-                </>
-              ) : null}
             </>
           ) : reentry.status === 'nobody' ? (
             'Nobody came back: no chopped team with a manager was eligible.'
@@ -50,6 +43,12 @@ export function GuillotineRedemptionCard({ view, calendarWeek }: { view: Redempt
             `Nobody came back: week ${view.week} had already been chopped when Redemption was due.`
           )}
         </p>
+        {reentry.status === 'opened' && reentry.href ? (
+          <Link href={reentry.href} className="gsb-btn gsb-card-btn" data-primary={(live && mine) || undefined} data-testid="guillotine-redemption-draft-link">
+            {live ? (mine ? 'Draft now' : 'Watch the draft') : 'See the picks'}
+          </Link>
+        ) : null}
+        </>
       ) : (
         <>
           <p className="gsb-detail" style={{ margin: 0, padding: '8px 18px 0' }} data-testid="guillotine-redemption-leader">

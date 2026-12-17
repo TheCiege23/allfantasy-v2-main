@@ -7,7 +7,7 @@ import {
   postChimmyMoment,
   type PostChimmyMomentResult,
 } from '@/lib/league-chat/chimmyMoments'
-import { RECAP_AWARDS_HEADING, recapGameAwardLine, recapScoreAwardLine } from '@/lib/league-chat/recapAwards'
+import { RECAP_AWARDS_HEADING, weeklyAwardLines } from '@/lib/league-chat/recapAwards'
 
 /**
  * The weekly recap — results, the top of the table, the week's awards, records broken and Chimmy's
@@ -118,37 +118,8 @@ export function chimmyCall(
  * The recap's text. PURE. `rosters` / `users` / `matchups` are Sleeper's week feed as the cron read
  * it; pass nulls when a read failed and those sections are simply left out.
  */
-/**
- * The "🏆 Weekly awards" section, worded once for every recap: this Sleeper recap and the native AllFantasy recap
- * (lib/league-chat/nativeWeeklyRecap.ts) both build `WeeklyAwards` with `aggregateH2HSeasons`
- * (lib/league-history/sleeperH2HService.ts) and print them here, so a league reads the same awards wherever it plays.
- * Empty when the week has no award to name.
- */
-export function weeklyAwardLines(awards: WeeklyAwards, nameOf: (ownerId: string | null | undefined) => string): string[] {
-  // Worded by lib/league-chat/recapAwards.ts, which also reads these lines back to draw the award cards.
-  const lines: string[] = []
-  if (awards.topScore) lines.push(recapScoreAwardLine('boom', nameOf(awards.topScore.ownerId), awards.topScore.points))
-  if (awards.lowScore) lines.push(recapScoreAwardLine('bust', nameOf(awards.lowScore.ownerId), awards.lowScore.points))
-  if (awards.narrowEscape)
-    lines.push(
-      recapGameAwardLine(
-        'escape',
-        nameOf(awards.narrowEscape.winnerOwnerId),
-        nameOf(awards.narrowEscape.loserOwnerId),
-        awards.narrowEscape.margin,
-      ),
-    )
-  if (awards.biggestBlowout)
-    lines.push(
-      recapGameAwardLine(
-        'hammer',
-        nameOf(awards.biggestBlowout.winnerOwnerId),
-        nameOf(awards.biggestBlowout.loserOwnerId),
-        awards.biggestBlowout.margin,
-      ),
-    )
-  return lines.length > 0 ? ['', RECAP_AWARDS_HEADING, ...lines] : []
-}
+// `weeklyAwardLines` lives in lib/league-chat/recapAwards.ts (pure), and is exported from here as before.
+export { weeklyAwardLines }
 
 export function buildWeeklyRecap(input: {
   leagueName: string

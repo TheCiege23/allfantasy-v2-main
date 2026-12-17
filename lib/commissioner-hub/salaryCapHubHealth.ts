@@ -43,6 +43,7 @@ export type SalaryCapHubHealth = {
   }
   /** Most over the cap first, then least space. */
   teams: SalaryCapHubTeam[]
+  missingTeams?: number
   /** The cap screens, for the panel's and the flags' links. */
   capHref: string
   contractsHref: string

@@ -3,6 +3,8 @@
  * roster, assets with a per-team RECEIVES / SENDS summary, review and send — and the launch bar's gate.
  */
 import React from 'react'
+import { TradeProposePanel } from '@/components/core-app/screens/TradeProposePanel'
+import { rosterPlayerAsset } from '@/components/core-app/screens/TradeAssetPicker'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 
@@ -192,6 +194,59 @@ describe('step 2 — add trade assets', () => {
     const summary = r.container.querySelector('.af-ptf-aside') as HTMLElement
     const taco = [...summary.querySelectorAll('.af-ptf-sum-team')].find((t) => t.textContent?.startsWith('Taco Tuesday')) as HTMLElement
     expect(taco.textContent).toMatch(/Receives\s*Jahmyr Gibbs/)
+  })
+})
+
+const suggestion = {
+  issue: null, checked: '2026-12-15T12:00:00Z', values: { give: 60, get: 100 }, lineups: { reason: 'drops' },
+  teams: [0, 1].map(() => ({ size: { before: 2, after: 2, limit: 3, drops: 0 } })),
+  guidance: { status: 'search', picks: [], counter: {
+    from: 0, add: 'Dalton Kincaid', remove: 'Jahmyr Gibbs', give: 98, get: 100, gains: [0, 9],
+    edit: { from: 0, addId: 'p2', removeId: 'p1' },
+  } },
+}
+
+describe('applying a review to a draft', () => {
+  it('rechecks the revised proposal, preserving the note and expiry until explicitly sent', async () => {
+    stubFetch(url => url.endsWith('/offer-review') ? suggestion : { ok: true })
+    const r = renderFlow()
+    fireEvent.click(r.getByRole('button', { name: 'Add Gridiron Goons as a trade partner' }))
+    fireEvent.click(within(footer(r.container)).getByRole('button', { name: 'Next' }))
+    fireEvent.click(r.getByRole('button', { name: 'Include Jahmyr Gibbs' }))
+    fireEvent.click(r.getByRole('button', { name: 'Include Puka Nacua' }))
+    fireEvent.click(within(footer(r.container)).getByRole('button', { name: 'Next' }))
+    fireEvent.change(r.getByLabelText('Message (optional)'), { target: { value: 'How about this?' } })
+    fireEvent.change(r.getByLabelText('Offer expires in'), { target: { value: '24' } })
+    fireEvent.click(r.getByRole('button', { name: 'Check both teams' }))
+    fireEvent.click(await r.findByRole('button', { name: 'Apply to draft' }))
+    await r.findByText('Draft updated. Nothing sent.')
+    expect(calls.map(c => c.url)).toEqual(Array(2).fill('/api/leagues/lg1/trades/offer-review'))
+    const assets = [
+      { itemType: 'player', itemReference: 'p2', fromRosterId: 'r1', toRosterId: 'r2' },
+      { itemType: 'player', itemReference: 'p3', fromRosterId: 'r2', toRosterId: 'r1' },
+    ]
+    expect(calls[1]!.body).toMatchObject({ assets })
+    expect(r.container.textContent).toContain('Market value in 90 · out 30')
+    expect(r.onSent).not.toHaveBeenCalled()
+    fireEvent.click(r.getByRole('button', { name: 'Send offer' }))
+    await waitFor(() => expect(r.onSent).toHaveBeenCalledOnce())
+    expect(calls[2]).toMatchObject({ url: '/api/leagues/lg1/trades', body: {
+      assets, expiresInHours: 24, metadata: { offerMessage: 'How about this?' },
+    } })
+  })
+
+  it('replaces only the matching board player and keeps the original pick', async () => {
+    stubFetch(url => url.endsWith('/offer-review') ? suggestion : {})
+    const edit = vi.fn()
+    const pick = { kind: 'pick' as const, pickId: 'pk1', label: '2027 Round 3', year: 2027, round: 3, value: 8 }
+    const r = render(<TradeProposePanel leagueId="lg1" sport="NFL" viewerRosterId="r1" partnerRosterId="r2" rosters={ROSTERS}
+      give={[pick, rosterPlayerAsset(ROSTERS[0]!.players[0]!, 'NFL')]}
+      get={[rosterPlayerAsset(ROSTERS[1]!.players[0]!, 'NFL')]}
+      onChoosePartner={vi.fn()} onDraftEdit={edit} />)
+    fireEvent.click(r.getByRole('button', { name: 'Check both teams' }))
+    fireEvent.click(await r.findByRole('button', { name: 'Apply to draft' }))
+    expect(edit).toHaveBeenCalledWith('give', [pick, rosterPlayerAsset(ROSTERS[0]!.players[1]!, 'NFL')])
+    expect(calls.filter(c => c.method === 'POST').every(c => c.url.endsWith('/offer-review'))).toBe(true)
   })
 })
 

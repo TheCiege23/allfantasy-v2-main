@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Anchor, ChevronRight, Shield, Trophy } from 'lucide-react'
 import { AppModal } from '@/components/ui/AppModal'
 import { piratePromptFocus, takePiratePrompt, type PirateWeekActionLike } from '@/lib/pirate/weekPrompt'
+import { PirateDeckPreview } from './PirateDeckPreview'
 import { PirateHome, type PirateAction } from './PirateHome'
 import './pirate-mobile.css'
 
@@ -119,6 +120,7 @@ function Launcher({ leagueId, primary, live, home, onSelectTab, onExampleComplet
           {buttons}
           {!live && <small>Practice only. Your league stays unchanged.</small>}
         </div>
+        {!live && <div className="pr-home-links"><PirateDeckPreview leagueId={leagueId} /></div>}
         {live && <div className="pr-home-links">
           {onSelectTab && champion?.championName && <button type="button" data-testid="previous-pirate-champion" onClick={() => onSelectTab?.('legacy')}>
             <Trophy size={15} aria-hidden /> {champion.season} Pirate champion · {champion.championName} · League history

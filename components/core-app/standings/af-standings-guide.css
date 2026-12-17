@@ -81,6 +81,9 @@
 .af-core .af-stg-views > summary::after { content: '▾'; }
 .af-core .af-stg-views[open] > summary::after { content: '▴'; }
 .af-core .af-stg-views[open] > .af-stb-seg { margin-top: 8px; }
+/* The way straight to schedule swap (StandingsBoardView `openScheduleSwap`): its own row under the views. */
+.af-core .af-stg-views > .af-stg-jump { display: flex; margin-top: 8px; text-align: left; }
+.af-core .af-stb-swap { scroll-margin-top: 72px; }
 
 /* The status key on one line of marks. */
 .af-core .af-stg-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; }
@@ -88,4 +91,13 @@
 @media (max-width: 640px) {
   .af-core .af-stg-btn,
   .af-core .af-stg-views > summary { min-height: 44px; }
+}
+/*
+ * Touch follows the input, not the width (2026-12-15): an open foldable, a small tablet or a phone held
+ * sideways is wider than 640px and still a finger. There the buttons were 36px and the views 34px.
+ */
+@media (pointer: coarse) {
+  .af-core .af-stg-btn,
+  .af-core .af-stg-views > summary,
+  .af-core .af-stg-views .af-stb-seg button { min-height: 44px; }
 }

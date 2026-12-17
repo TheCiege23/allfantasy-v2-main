@@ -70,10 +70,28 @@ function textOf(p: CoreIssueParts): IssueText | null {
         meta: `${p.platform} › Alineación · un puesto sin nadie anota cero${stamp(p.checkedAt)}`,
         actionLabel: 'Completar el puesto',
       }
+    case 'incoming':
+      return {
+        title: `${p.count} ${p.count === 1 ? 'oferta de intercambio recibida' : 'ofertas de intercambio recibidas'} — ${p.leagueName}`,
+        meta: p.timed ? 'Próximo vencimiento conocido. Comprueba los detalles antes de responder.' : 'Comprueba el vencimiento antes de responder.',
+        actionLabel: 'Revisar ofertas',
+      }
+    case 'claims':
+      return {
+        title: `${p.count} ${p.count === 1 ? 'reclamo pendiente' : 'reclamos pendientes'} — ${p.leagueName}`,
+        meta: p.timed ? 'Procesamiento estimado. Verifica el cierre en tu liga.' : 'Verifica el horario de procesamiento en tu liga.',
+        actionLabel: 'Revisar reclamos',
+      }
+    case 'check-starters':
+      return {
+        title: `${p.count} ${p.count === 1 ? 'titular en duda' : 'titulares en duda'} — ${p.leagueName}`,
+        meta: 'Revisa las lesiones antes de cambiar a los titulares.',
+        actionLabel: 'Revisar alineación',
+      }
     case 'best-ball':
       return {
         title: `Cobertura del plantel best ball — ${p.leagueName}`,
-        meta: `El plantel elegible no cubre ${p.missing.join(', ')}. Revisa reemplazos en agentes libres; tu alineación se elige automáticamente.`,
+        meta: `El plantel elegible no cubre ${p.missing.join(', ')}. Revisa reemplazos en agentes libres; tu alineación se elige automáticamente.` + (p.runKnown ? ' Procesamiento estimado. Verifica el cierre en tu liga.' : ''),
         actionLabel: 'Revisar agentes libres',
       }
     case 'starter-out': {

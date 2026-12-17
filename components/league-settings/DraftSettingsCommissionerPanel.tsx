@@ -18,7 +18,8 @@ import { Calendar, Clock, Shuffle, Sparkles, Info, ChevronDown, Trophy, Trending
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
 import { RookieLotteryBoard } from '@/components/draft/RookieLotteryBoard'
-import { isSpecialRookieOrderMode, SPECIAL_ROOKIE_ORDER_MODES, type SpecialRookieOrderMode } from '@/lib/rookie-order/specialRookieOrder'
+import { isSpecialRookieOrderMode, SPECIAL_ROOKIE_ORDER_MODES, type RookieLotteryFormat, type RookieLotteryRanking, type SpecialRookieOrderMode } from '@/lib/rookie-order/specialRookieOrder'
+import { rookieLotteryPlan } from '@/lib/rookie-order/rookieBallLottery'
 import { DraftDayKit } from '@/components/draft-day/DraftDayKit'
 import { LiveRookieOrderPanel } from '@/components/league-settings/LiveRookieOrderPanel'
 import {
@@ -182,6 +183,9 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   const [rookiePreviewLoading, setRookiePreviewLoading] = useState(false)
   const rookieRequest = useRef(0)
   const [rookieEnabled, setRookieEnabled] = useState(false)
+  const [lottery, setLottery] = useState<{ format: RookieLotteryFormat; ranking: RookieLotteryRanking }>({ format: 'nba_2027', ranking: 'record' })
+  const [savedLottery, setSavedLottery] = useState(lottery)
+  const [lotteryTeams, setLotteryTeams] = useState(0)
   // Whether the owner's plan lets lowest max PF be automated (the route's `canAutomate`).
   const [rookieCanAutomate, setRookieCanAutomate] = useState(false)
   const [rookieSlots, setRookieSlots] = useState<Array<{
@@ -271,7 +275,9 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       if (!mode) {
         setRookieMode(data.savedMode ?? data.mode ?? 'worst_to_first')
         setRookieEnabled(data.enabled ?? false)
+        if (data.lotterySettings) { setLottery(data.lotterySettings); setSavedLottery(data.lotterySettings) }
       }
+      if (data.mode === 'nba_lottery') setLotteryTeams(data.odds?.length || data.finishBalls?.length || 0)
       setRookiePreviewMode(data.mode)
       setSupportsSpecialOrders(Boolean(data.supportsSpecialOrders))
       setActiveSpecialMode(data.activeSpecialMode ?? null)
@@ -297,7 +303,10 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode: rookieMode, enabled: rookieEnabled }),
+          body: JSON.stringify({
+            mode: rookieMode, enabled: rookieEnabled,
+            ...(rookieMode === 'nba_lottery' ? { lotteryFormat: lottery.format, lotteryRanking: lottery.ranking } : {}),
+          }),
         }
       )
       const data = await res.json()
@@ -306,7 +315,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       await loadRookieOrder()
     } catch { setError(t('lsEd.requestFailed')) }
     finally { setRookieSaving(false) }
-  }, [leagueId, rookieMode, rookieEnabled, loadRookieOrder, flash, t])
+  }, [leagueId, rookieMode, rookieEnabled, lottery, loadRookieOrder, flash, t])
 
   const pace = classifyDraftPace(timerSeconds)
   const pauseAllowed = slowDraftPauseAllowed(timerSeconds)
@@ -842,6 +851,40 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
             )}
           </div>
 
+          {rookieMode === 'nba_lottery' && (
+            <div className="space-y-4" data-testid="rookie-lottery-settings">
+              <div className="space-y-2" role="radiogroup" aria-label={t('lsEd.dr.lottery.title')}>
+                <p className="text-[13px] font-semibold text-white/90">{t('lsEd.dr.lottery.title')}</p>
+                {(['nba_2027', 'classic'] as const).map((format) => (
+                  <RookieModeOption key={format} checked={lottery.format === format} disabled={ro || rookieSaving} tone="cyan"
+                    icon={<Shuffle className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden />}
+                    title={t(`lsEd.dr.lottery.${format}`)} description={t(`lsEd.dr.lottery.${format}.desc`)}
+                    onSelect={() => setLottery((current) => ({ ...current, format }))}
+                  />
+                ))}
+                {lotteryTeams > 0 && lotteryTeams <= 16 && (
+                  <p className="text-[12px] text-white/70" data-testid="rookie-lottery-balls">
+                    {fill(t('lsEd.dr.lottery.balls'), { balls: rookieLotteryPlan(lottery.format, lotteryTeams).balls.join(', ') })}
+                  </p>
+                )}
+              </div>
+              <div className="space-y-2" role="radiogroup" aria-label={t('lsEd.dr.lottery.ranking')}>
+                <p className="text-[13px] font-semibold text-white/90">{t('lsEd.dr.lottery.ranking')}</p>
+                <RookieModeOption checked={lottery.ranking === 'record'} disabled={ro || rookieSaving} tone="cyan"
+                  icon={<TrendingDown className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden />}
+                  title={t('lsEd.dr.lottery.record')} description={t('lsEd.dr.lottery.record.desc')}
+                  onSelect={() => setLottery((current) => ({ ...current, ranking: 'record' }))}
+                />
+                <RookieModeOption checked={lottery.ranking === 'max_pf'} disabled={ro || rookieSaving} tone="violet"
+                  icon={<Trophy className="h-4 w-4 shrink-0 text-violet-400" aria-hidden />}
+                  title={t('lsEd.dr.lottery.max_pf')} description={t('lsEd.dr.lottery.max_pf.desc')}
+                  onSelect={() => setLottery((current) => ({ ...current, ranking: 'max_pf' }))}
+                />
+              </div>
+              <p className="text-[12px] text-white/60">{t('lsEd.dr.lottery.nextDraw')}</p>
+            </div>
+          )}
+
           {isCommissioner && (
             <>
               <ToggleRow
@@ -851,7 +894,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
                 enabled={rookieEnabled} onChange={setRookieEnabled}
               />
               {/* Worst record first is free; only lowest max PF needs the owner's plan. */}
-              {!rookieCanAutomate && rookieMode === 'reverse_max_pf' ? (
+              {!rookieCanAutomate && (rookieMode === 'reverse_max_pf' || (rookieMode === 'nba_lottery' && lottery.ranking === 'max_pf' && savedLottery.ranking !== 'max_pf')) ? (
                 <p className="text-[11px] leading-snug text-white/45" data-testid="rookie-auto-plan">
                   {t('lsEd.dr.rookieAutoPlan')}{' '}
                   <a href="/upgrade?plan=commissioner" className="font-semibold text-violet-300 underline">{t('lsEd.dr.rookieAutoUpgrade')}</a>
@@ -861,7 +904,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
           )}
 
           {rookiePreviewLoading && <p role="status" className="text-sm text-white/60">{t('lsEd.dr.rookieLoading')}</p>}
-          {rookieMode === 'nba_lottery' && activeSpecialMode === 'nba_lottery' && <RookieLotteryBoard leagueId={leagueId} embedded />}
+          {rookieMode === 'nba_lottery' && activeSpecialMode === 'nba_lottery' && <RookieLotteryBoard key={`${savedLottery.format}-${savedLottery.ranking}`} leagueId={leagueId} embedded />}
           {!rookiePreviewLoading && rookiePreviewMode === rookieMode && rookieMode !== 'nba_lottery' && rookieSlots.length > 0 && (
             <div className="space-y-1">
               <div className="flex min-w-0 items-center justify-between gap-2">
@@ -1150,7 +1193,7 @@ function RookieModeOption({ checked, disabled, tone, icon, title, description, o
           {icon}
           <span className="text-[13px] font-semibold text-white/90">{title}</span>
         </span>
-        <span className="mt-1 block text-[11px] leading-relaxed text-white/40">{description}</span>
+        <span className="mt-1 block text-[12px] leading-relaxed text-white/70">{description}</span>
       </span>
     </label>
   )

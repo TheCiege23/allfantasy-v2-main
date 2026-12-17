@@ -25,7 +25,7 @@ import { loadRebuildPriorityRosterIds } from './season-phase-gate'
 export const CONDITIONAL_SKIPPED_MESSAGE = 'Skipped: an earlier choice in this group was won.'
 import { recordAfLearningEvent } from '@/lib/ai-learning-system/recordEvent'
 import { resolveLeagueSport } from '@/lib/ai-learning-system/resolveLeagueSport'
-import { upsertLeagueWaiverStateAfterRun, getLeagueWaiverState, refreshLeagueWaiverNextRunAt } from './waiver-state-service'
+import { upsertLeagueWaiverStateAfterRun, getLeagueWaiverState, refreshLeagueWaiverNextRunAt, nextScheduledWaiverRunAfter } from './waiver-state-service'
 import { assertNonEmptyIdempotencyKey } from '@/lib/engine-testing/hardening/engineInvariants'
 import { logEngineInvariantOptional } from '@/lib/engine-testing/runtime/invariantRuntime'
 import { ENGAGEMENT } from '@/lib/analytics/eventNames'
@@ -37,6 +37,10 @@ import { redraftHolderOtherThan } from './redraftRosterHolder'
 import { planRedraftRosterMoveWrites } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { guillotineClaimsCutoff } from '@/lib/guillotine/blindWaiverCutoff'
 import { guillotineChopPendingForWaivers } from '@/lib/guillotine/chopBeforeWaivers'
+import { isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
+import { getChoppedRosterIds } from '@/lib/guillotine/guillotineGuard'
+import { nativeGuillotineState } from '@/lib/league/nativeFormatPatch'
+import { guillyHoldWakeAt } from './guilly-held-claims'
 import { recordChopReleaseClaim } from '@/lib/guillotine/choppedReleases'
 import { CHOP_AUCTION_WAIVER_MESSAGE, loadChopAuctionHeldPlayerIds } from '@/lib/guillotine/chopAuctionHold'
 import { loadWaiverRunPhaseGate } from './season-phase-gate'
@@ -51,6 +55,9 @@ import {
 } from './nhlProspectFreeAgency'
 import { isSoccerYouthFreeAgentId, resolveSoccerYouthClaimAward } from './soccerYouthFreeAgency'
 
+/** What a chopped Guilly team's claim fails with at the run (see the chopped-team guard in the run below). */
+export const CHOPPED_TEAM_CLAIM_MESSAGE = 'This team has been chopped, so it can no longer win waiver claims.'
+
 /** Why a run settled nothing on purpose, leaving every pending claim pending (reported through `opts.onSkip`). */
 export type WaiverRunSkipReason =
   | 'league_moves_locked'
@@ -62,6 +69,8 @@ export type WaiverRunSkipReason =
   | 'not_a_waiver_day'
   /** Every pending claim is on a player still in his drop hold, or inside a blind-auction window. */
   | 'claims_not_due'
+  /** A Guilly league whose chopped teams could not be read: nothing is settled rather than risk awarding one. */
+  | 'guillotine_state_unreadable'
 
 type ClaimRow = {
   id: string
@@ -91,6 +100,39 @@ function outcomeFromFailureMessage(msg: string): WaiverClaimOutcomeCode {
   if (m.includes('frozen')) return 'blocked_by_lineup_lock'
   if (m.includes('roster full') || m.includes('drop player not on roster')) return 'invalid_due_to_roster'
   return 'failed'
+}
+
+type GuillyDetectionLeague = {
+  platform?: string | null
+  leagueType?: string | null
+  leagueVariant?: string | null
+  guillotineMode?: boolean | null
+}
+
+/**
+ * Whether the run's league is a Guilly league, however it is marked (2026-12-15). A native league is
+ * read from its own columns (`nativeGuillotineState`); any other league counts when a Guilly column
+ * says so or it has a Guilly config row (`isGuillotineLeague`). `leagueVariant` alone is NOT the test:
+ * league creation leaves it null on every native Guilly league.
+ */
+async function isGuillyLeagueForWaiverRun(leagueId: string, league: GuillyDetectionLeague): Promise<boolean> {
+  const native = nativeGuillotineState(league)
+  if (native !== null) return native
+  if (
+    league.guillotineMode === true ||
+    league.leagueType === 'guillotine' ||
+    String(league.leagueVariant ?? '').toLowerCase() === 'guillotine'
+  ) {
+    return true
+  }
+  // No Guilly mark on the row: only a leftover config row could still make it one. A config row that
+  // cannot be read leaves the league as its own columns describe it (not Guilly), as before this check.
+  try {
+    return await isGuillotineLeague(leagueId)
+  } catch (err) {
+    console.warn('[waiver-wire] Guilly config row unreadable; league treated as its columns describe it', { leagueId, err })
+    return false
+  }
 }
 
 type ProcessWaiverOpts = {
@@ -295,7 +337,39 @@ async function processWaiverClaimsForLeagueLocked(
   // Guilly blind FAAB auction (lib/guillotine/blindWaiverCutoff.ts): inside the window, claims made since
   // it opened wait for the run so every bid on a chopped roster competes together. A manual
   // commissioner run is not held.
-  const blindCutoff = opts?.runType === 'manual' ? null : await guillotineClaimsCutoff(leagueId, new Date(), league)
+  const blindCutoffAsOf = new Date()
+  const blindCutoff = opts?.runType === 'manual' ? null : await guillotineClaimsCutoff(leagueId, blindCutoffAsOf, league)
+  /*
+   * 🛑 A RUN INSIDE A GUILLY HOLD MUST COME BACK WHEN THE HOLD ENDS (2026-12-15, ./guilly-held-claims.ts).
+   * This run settles the claims older than the cutoff and then moves nextRunAt to the league's next
+   * scheduled run. On a weekly schedule that is next week, past the end of the hold, and by then the
+   * run is held again by that week's pending chop — so the bids on a chopped roster went out about a
+   * week late. The next run is now no later than the instant the hold ends. Null (no hold in force:
+   * every league that is not a blind-hold Guilly league, and a manual run) leaves the schedule as it was.
+   */
+  const holdWakeAt = (completes: boolean): Promise<Date | null> =>
+    guillyHoldWakeAt({
+      leagueId,
+      league,
+      cutoff: blindCutoff,
+      heldAsOf: blindCutoffAsOf,
+      own: { key: opts?.idempotencyKey, completes },
+      nextScheduledRunAfter: (from) =>
+        nextScheduledWaiverRunAfter(
+          from,
+          {
+            processingDayOfWeek: effectiveSettings.processingDayOfWeek,
+            processingTimeUtc: effectiveSettings.processingTimeUtc,
+            processingDays: effectiveSettings.processingDays,
+          },
+          { settings: league.settings, timezone: league.timezone },
+        ),
+    }).catch((err: unknown) => {
+      // The wake-up is an improvement on the schedule, never a condition of the run: without it the
+      // league keeps the next scheduled run it would have had before.
+      console.warn('[waiver-wire] Guilly hold wake-up not worked out; the next run stays on the schedule', { leagueId, err })
+      return null
+    })
   const dueClaims = blindCutoff
     ? (pendingClaims as Array<ClaimRow & { createdAt: Date | string }>).filter((c) => new Date(c.createdAt) < blindCutoff)
     : (pendingClaims as ClaimRow[])
@@ -367,9 +441,31 @@ async function processWaiverClaimsForLeagueLocked(
       .map((c) => dropHolds.get(String(c.addPlayerId))?.until)
       .filter((d): d is Date => d instanceof Date && d.getTime() > runAt.getTime())
     const earliest = holdEnds.length ? new Date(Math.min(...holdEnds.map((d) => d.getTime()))) : null
-    await refreshLeagueWaiverNextRunAt(leagueId, runAt, earliest, { markRan: true }).catch(() => null)
+    // This run is reported as a skip, so its job runs again: its own day key stays usable (completes: false).
+    const wakeAt = await holdWakeAt(false)
+    await refreshLeagueWaiverNextRunAt(leagueId, runAt, earliest, { markRan: true, ...(wakeAt ? { notAfter: wakeAt } : {}) }).catch(() => null)
     opts?.onSkip?.('claims_not_due')
     return []
+  }
+
+  /*
+   * 🛑 A CHOPPED TEAM NEVER WINS A CLAIM, IN ANY GUILLY LEAGUE (2026-12-15). The only refusal was the
+   * specialty `rosterGuard` below, looked up by `league.leagueVariant` — and creation leaves that null on
+   * every native Guilly league, so the guard never ran. A team that filed a no-drop claim, was chopped,
+   * and still had its FAAB was awarded the player over a team still alive. The league is now recognised
+   * however it is marked, and the chopped teams are read once, before the run opens.
+   * Unreadable: nothing is settled and the run says so (a skip, so the next tick tries again) — every
+   * claim stays pending rather than one going to a team that may be out.
+   */
+  let choppedRosterIds: Set<string> = new Set()
+  if (await isGuillyLeagueForWaiverRun(leagueId, league)) {
+    try {
+      choppedRosterIds = new Set(await getChoppedRosterIds(leagueId))
+    } catch (err) {
+      console.warn('[waiver-wire] chopped Guilly teams unreadable; waiver run deferred', { leagueId, err })
+      opts?.onSkip?.('guillotine_state_unreadable')
+      return []
+    }
   }
 
   const waiverRun = await (prisma as any).waiverRun.create({
@@ -515,6 +611,10 @@ async function processWaiverClaimsForLeagueLocked(
     if (league.leagueVariant === 'survivor_guillotine' &&
         await prisma.survivorGuillotineChop.count({ where: { leagueId, rosterId: claim.rosterId, reversedAt: null } })) {
       await pushFail('Eliminated Survivor Guilly rosters cannot win waiver claims.')
+      continue
+    }
+    if (choppedRosterIds.has(claim.rosterId)) {
+      await pushFail(CHOPPED_TEAM_CLAIM_MESSAGE)
       continue
     }
     if (rosterGuard && !(await rosterGuard(leagueId, claim.rosterId))) {
@@ -759,7 +859,7 @@ async function processWaiverClaimsForLeagueLocked(
           }
           const moves = await planRedraftRosterMoveWrites(tx, rosterMoves)
           for (const write of [...settlementWrites(tx), ...moves]) await write
-        }, { isolationLevel: 'Serializable' })
+        }, { isolationLevel: 'Serializable', ...(!pirate && { timeout: 20_000 }) })
       } catch (error) {
         if (isClaimSnapshotConflict(error) || isRosterSnapshotConflict(error) ||
             (error instanceof Error && 'code' in error && error.code === 'P2034')) throw error
@@ -900,6 +1000,8 @@ async function processWaiverClaimsForLeagueLocked(
     select: { id: true, waiverPriority: true, faabRemaining: true },
     orderBy: { waiverPriority: 'asc' },
   })
+  // This run settled claims, so its job completes and its day key is spent (completes: true).
+  const wakeAt = await holdWakeAt(true)
   await upsertLeagueWaiverStateAfterRun(leagueId, {
     schedule: {
       processingDayOfWeek: effectiveSettings.processingDayOfWeek,
@@ -907,6 +1009,7 @@ async function processWaiverClaimsForLeagueLocked(
       processingDays: effectiveSettings.processingDays,
     },
     league: { settings: league.settings, timezone: league.timezone },
+    ...(wakeAt ? { notAfter: wakeAt } : {}),
     priorityOrder: rostersAfter.map((x: { id: string; waiverPriority: number | null; faabRemaining: number | null }) => ({
       rosterId: x.id,
       waiverPriority: x.waiverPriority,

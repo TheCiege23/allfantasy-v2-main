@@ -4,7 +4,7 @@
  */
 import React from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { act, fireEvent, render, within } from '@testing-library/react'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
@@ -144,16 +144,90 @@ describe('the Best lineup card', () => {
   const starters = [slot('WR', player('wr-start', 'WR', 10)), slot('FLEX', player('rb-flex', 'RB', 9))]
   const bench = [player('wr-bench', 'WR', 20), player('rb-bench', 'RB', 12)]
 
-  it('shows the gain once and one row per changed seat, with the platform link', () => {
+  it('shows the gain once and one step per start, with the platform link', () => {
     const result = optimizeLineup({ starters, bench, sport: 'NFL', now: NOW })
     const { container } = render(<MyTeam data={screen(starters, result)} />)
     const card = container.querySelector('[data-testid="mt-optimizer"]')!
-    expect(card.textContent).toContain('+13.0 projected')
-    expect(card.textContent).toContain('19.0 now → 32.0 with these changes')
-    // Two seats change: two players start and the two they replace go to the bench.
+    expect(card.textContent).toContain('19.0 now → 32.0 projected+13.0')
+    // Two seats change: two players start and the two they replace sit.
     expect(card.querySelectorAll('[data-kind="start"]')).toHaveLength(2)
-    expect(card.querySelectorAll('[data-kind="bench"]')).toHaveLength(2)
-    expect(card.querySelector('a.af-mt-check-fix')?.getAttribute('href')).toBe('https://example.test/lineup')
+    expect(card.querySelectorAll('[data-kind="sit"]')).toHaveLength(2)
+    expect(card.querySelector('a.af-plan-go')?.getAttribute('href')).toBe('https://example.test/lineup')
+  })
+
+  it('removes the recommendation and bench strip at kickoff without a refresh or write', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    const incoming = player('Quick', 'WR', 20, { kickoff: new Date(NOW.getTime() + 1000) })
+    const active = [{ ...starters[0]!, benchCheck: {
+      verdict: 'swap' as const, benchName: incoming.name, benchId: incoming.sleeperId, benchProjected: 20,
+      starterName: 'wr-start', starterProjected: 10,
+    } }]
+    const data = screen(active, optimizeLineup({ starters: active, bench: [incoming], now: NOW }), {
+      bench: { available: true, data: [incoming] }, lineupReadAt: NOW.getTime(),
+    })
+    const r = render(<MyTeam data={data} />)
+    try {
+      const card = () => r.getByTestId('mt-optimizer')
+      expect(card().textContent).toContain('Quick')
+      expect(card().textContent).toContain('League scoring')
+      expect(card().textContent).toContain('Roster checked')
+      expect(card().querySelector('.af-plan-swap')).toBeNull()
+      expect(r.container.querySelector('#lineup-player-Quick [data-testid=mt-plan-tag]')).not.toBeNull()
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(card().getAttribute('data-state')).toBe('set')
+      expect(card().textContent).not.toContain('Quick')
+      expect(r.container.querySelector('[data-testid=mt-plan-tag]')).toBeNull()
+    } finally {
+      r.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows why a total is withheld when every starter is locked or has missing evidence', () => {
+    const d = (p: LineupPlayer) => screen([slot('WR', p)], null, { lineupReadAt: NOW.getTime() })
+    const r = render(<MyTeam data={d(player('Early', 'WR', 12, { kickoff: EARLIER }))} />)
+    expect(r.getByTestId('mt-optimizer-held').textContent).toContain('Every starter')
+    r.rerender(<MyTeam data={d(player('Waiting', 'WR', null, { kickoff: null }))} />)
+    expect(r.getByTestId('mt-optimizer-held').textContent).toContain('No league projection for Waiting')
+    r.unmount()
+  })
+
+  it('shows the shared pair decision, clears a stale confirmation and sends only on the final tap', async () => {
+    const kickoff = new Date('2099-12-20T15:00:00Z')
+    const active = [slot('WR', player('Starter', 'WR', 9, { kickoff }))]
+    const backups = [player('Jordan', 'WR', 15, { kickoff }), player('Sam', 'WR', 5, { kickoff })]
+    const data = screen(active, optimizeLineup({ starters: active, bench: backups, now: NOW }), {
+      lineupReadAt: NOW.getTime(), bench: { available: true, data: backups },
+      nativeLineup: { rosterId: 'r1', starterIds: ['starter-id'], benchIds: { Jordan: 'j-id', Sam: 's-id' }, week: 10 },
+    })
+    const writes: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/leagues/roster/save') writes.push(JSON.parse(String(init?.body)))
+      return { ok: true, json: async () => ({ ok: true, alerts: [] }) }
+    }))
+    const r = render(<MyTeam data={data} />)
+    try {
+      const view = within(r.container)
+      fireEvent.click(view.getByText('Compare two players'))
+      const select = view.getByLabelText('Eligible bench player')
+      fireEvent.change(select, { target: { value: 'Jordan' } })
+      expect(view.getByTestId('lineup-pair-verdict').textContent).toBe('Start Jordan')
+      fireEvent.click(view.getByText('Review lineup change'))
+      expect(view.getByText('Save Jordan in WR')).toBeTruthy()
+      fireEvent.change(select, { target: { value: 'Sam' } })
+      expect(view.getByTestId('lineup-pair-verdict').textContent).toContain('uses other players')
+      expect(view.queryByText('Save Jordan in WR')).toBeNull()
+      fireEvent.change(select, { target: { value: 'Jordan' } })
+      fireEvent.click(view.getByText('Review lineup change'))
+      expect(writes).toEqual([])
+      await act(async () => { fireEvent.click(view.getByText('Save Jordan in WR')) })
+      expect(writes).toEqual([{ leagueId: 'l1', rosterId: 'r1', starterSwap: { slotIndex: 0, candidateId: 'j-id' },
+        expectedStarters: ['starter-id'], week: 10 }])
+    } finally {
+      r.unmount()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('is absent in best ball', () => {

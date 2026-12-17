@@ -36,9 +36,10 @@ type Data = ImportedGuillyTabData & {
   likelyChops?: LikelyChop[]
 }
 
-export function ImportedGuillyTab({ leagueId }: { leagueId: string }) {
+export function ImportedGuillyTab({ leagueId, sport }: { leagueId: string; sport?: string | null }) {
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const ac = new AbortController()
@@ -54,7 +55,7 @@ export function ImportedGuillyTab({ leagueId }: { leagueId: string }) {
         if (!ac.signal.aborted) setError('Could not reach the server. Try again.')
       })
     return () => ac.abort()
-  }, [leagueId])
+  }, [leagueId, attempt])
 
   const board = useMemo(() => (data ? boardFromImportedView(data.view, data.myRosterId, data.outlook) : null), [data])
   const platform = data ? PLATFORM_NAMES[data.platform] ?? 'your platform' : null
@@ -75,11 +76,13 @@ export function ImportedGuillyTab({ leagueId }: { leagueId: string }) {
       {data ? (
         <ImportedChopConfirmCard leagueId={leagueId} canConfirm={data.canConfirmChops === true} likelyChops={data.likelyChops} platform={platform} />
       ) : null}
-      <ChoppedReveal leagueId={leagueId} board={board} />
+      <ChoppedReveal leagueId={leagueId} board={board} sport={sport} />
       <GuillySurvivalBoard
         board={board}
         loading={!data && !error}
         error={error}
+        onRetry={() => setAttempt((n) => n + 1)}
+        sport={sport}
         sourceNote={platform ? `Scores from ${platform}, which runs the chop. AllFantasy never chops a team here.` : null}
       />
     </div>

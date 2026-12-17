@@ -3,6 +3,8 @@ import { findSportsPlayerByLeagueId } from '@/lib/player-identity/findSportsPlay
 import { identityWhereForLeagueId } from '@/lib/player-identity/externalIdNamespace'
 import { prisma } from '@/lib/prisma'
 import { WAIVER_RUN_IN_PROGRESS_MESSAGE, withLeagueWaiverLock } from '@/lib/waiver-wire/leagueWaiverLock'
+import { assertPirateAcquisitionCapacity } from '@/lib/pirate/rosterCapacity'
+import { isPirateLeague } from '@/lib/pirate/rules'
 import { assertPirateDropAllowed } from '@/lib/pirate/claimReservation'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { resolveCanonicalLeagueRules } from '@/lib/league-runtime'
@@ -262,7 +264,7 @@ export async function resolveNflRedraftWaiverRuntime(input: {
   if (rules.general.sport !== 'NFL' || rules.general.format !== 'redraft') return { ok: false, reason: 'not_nfl_redraft' }
 
   const week = positiveWeek(input.week, season.currentWeek || 1)
-  const league = await prisma.league.findUnique({ where: { id: season.leagueId }, select: { settings: true, platform: true } })
+  const league = await prisma.league.findUnique({ where: { id: season.leagueId }, select: { settings: true, platform: true, leagueType: true, leagueVariant: true, rosterSize: true } })
   const rosterConfig = resolveRedraftRosterConfig(season.sport, league?.settings ?? null)
   const activeRosterLimit = Math.max(1, rosterConfig.maxRosterSize - rosterConfig.irSlots - rosterConfig.taxiSlots)
   const rosters = await prisma.redraftRoster.findMany({
@@ -408,6 +410,9 @@ export async function resolveNflRedraftWaiverRuntime(input: {
     now: input.now,
   })
 
+  if (league && isPirateLeague(league)) {
+    state.pirateRosterLimit = league.rosterSize && league.rosterSize > 0 ? league.rosterSize : rosterConfig.maxRosterSize
+  }
   return {
     ok: true,
     state,
@@ -461,6 +466,7 @@ async function applyProcessResult(input: {
         })
         if (drop.count === 0) throw new Error('Drop player is not active on this roster.')
       }
+      if (input.state.pirateRosterLimit != null) await assertPirateAcquisitionCapacity(tx, input.state.leagueId, result.rosterId)
       await tx.redraftRosterPlayer.create({
         data: {
           rosterId: result.rosterId,
@@ -671,6 +677,7 @@ async function addNflRedraftFreeAgentLocked(
       })
       if (drop.count === 0) throw new Error('Drop player is not active on this roster.')
     }
+    if (resolved.state.pirateRosterLimit != null) await assertPirateAcquisitionCapacity(tx, season.leagueId, move.rosterId)
     await tx.redraftRosterPlayer.create({
       data: {
         rosterId: move.rosterId,

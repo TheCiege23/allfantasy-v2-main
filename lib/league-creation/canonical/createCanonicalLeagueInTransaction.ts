@@ -699,7 +699,6 @@ export async function createCanonicalLeagueInTransaction(
       mergedSettings[ADVANCED_KEY] = planned
     }
   }
-  const guillotineDefaultWaiverDelayHours = guillotineProfile?.dailyGames ? 48 : 24
   const scoringSettings = foundationDefaults.scoringSettings
   const playoffSettings = foundationDefaults.playoffSettings
   const scoringFormat = String(
@@ -929,12 +928,9 @@ export async function createCanonicalLeagueInTransaction(
             playoffLowerBracket: null,
             guillotineEndgame: guillotineEndgame.format,
             guillotineEndgameThreshold: guillotineEndgame.threshold,
-            guillotineEliminationsPerPeriod: 1,
-            guillotineProtectedWeek1: false,
-            guillotineTiebreaker: 'lowest_bench_points',
-            guillotineSamePeriodPickups: false,
-            guillotineWaiverDelay: guillotineDefaultWaiverDelayHours,
-            guillotineFinalStageScoring: 'cumulative',
+            // The rest of a Guilly league's rules live in GuillotineLeagueConfig and `settings`. Six older columns
+            // (chops per period, protected week 1, tiebreaker, pickups, waiver delay, final scoring) were written
+            // here and read by nothing; they keep their schema defaults.
           }
         : {}),
       ...leagueModeColumns(storedLeagueType),

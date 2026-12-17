@@ -33,7 +33,7 @@ const BODY = {
 }
 
 async function open(body: unknown, ok = true, tradeId = 't1') {
-  const fetchMock = vi.fn(async () => ({ ok, json: async () => body }))
+  const fetchMock = vi.fn(async (_url: string) => ({ ok, json: async () => body }))
   vi.stubGlobal('fetch', fetchMock)
   render(<TradeReviewPanel leagueId="L1" tradeId={tradeId} kind="af" />)
   await act(async () => { fireEvent.click(screen.getByTestId('trade-review-toggle')) })
@@ -41,6 +41,19 @@ async function open(body: unknown, ok = true, tradeId = 't1') {
 }
 
 describe('TradeReviewPanel', () => {
+  it('separates missing evidence from clear checks and explains the highest risk', async () => {
+    const request = await open({ ...BODY, summary: { gap: -48, historical: true, lineup: [-2.5, null], hasPicks: true } })
+    const summary = screen.getByTestId('trade-review-summary').textContent
+    expect(summary).toContain('1 flagged · 1 clear · 1 not checked')
+    expect(summary).toContain('Recorded value gap · 48% · favors Bravo')
+    expect(summary).toContain('Alpha · -2.5')
+    expect(summary).toContain('Bravo · Unavailable')
+    expect(summary).toContain('Verify the draft year')
+    expect(summary).toContain('What does each side gain')
+    expect(summary).toContain('A flag alone does not establish misconduct')
+    expect(request).toHaveBeenCalledOnce()
+  })
+
   it('fetches the review for this trade, with the explanation, only once opened', async () => {
     const fetchMock = await open(BODY)
     expect(fetchMock).toHaveBeenCalledTimes(1)

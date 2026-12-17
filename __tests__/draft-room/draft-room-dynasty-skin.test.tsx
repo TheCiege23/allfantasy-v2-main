@@ -142,10 +142,10 @@ describe('rookie auction policy note', () => {
 })
 
 describe('roomAnnouncesRoundOne', () => {
-  it('redraft snake still announces; redraft default still does not', () => {
+  it('ordered drafts announce round one regardless of presentation', () => {
     expect(roomAnnouncesRoundOne({ presentationVariant: 'redraft_snake', isDynasty: false, draftType: 'snake' })).toBe(true)
-    expect(roomAnnouncesRoundOne({ presentationVariant: 'default', isDynasty: false, draftType: 'snake' })).toBe(false)
-    expect(roomAnnouncesRoundOne({ presentationVariant: 'default', isDynasty: false, draftType: 'linear' })).toBe(false)
+    expect(roomAnnouncesRoundOne({ presentationVariant: 'default', isDynasty: false, draftType: 'snake' })).toBe(true)
+    expect(roomAnnouncesRoundOne({ presentationVariant: 'default', isDynasty: false, draftType: 'linear' })).toBe(true)
   })
   it('dynasty snake / linear rooms announce round 1 again', () => {
     expect(roomAnnouncesRoundOne({ presentationVariant: 'default', isDynasty: true, draftType: 'snake' })).toBe(true)

@@ -25,6 +25,7 @@ export function PlanLockedButton({
   featureId,
   label,
   className,
+  planClassName = 'text-white/45',
   testId,
   children,
 }: {
@@ -32,6 +33,8 @@ export function PlanLockedButton({
   /** What the action is, for the locked button ("Chimmy's dynasty insights"). */
   label: string
   className?: string
+  /** The plan names' colour; the default is for a dark card. */
+  planClassName?: string
   testId?: string
   children: ReactNode
 }) {
@@ -46,7 +49,7 @@ export function PlanLockedButton({
     >
       <Lock className="h-3.5 w-3.5" aria-hidden />
       <span>{label}</span>
-      <span className="text-white/45">· {lockedPlanNames(featureId)}</span>
+      <span className={planClassName}>· {lockedPlanNames(featureId)}</span>
     </Link>
   )
 }

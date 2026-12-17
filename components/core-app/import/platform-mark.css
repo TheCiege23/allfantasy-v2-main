@@ -1,0 +1,38 @@
+.af-platform.af-provider-inline {
+  display: inline-grid;
+  vertical-align: middle;
+  margin-inline-end: 8px;
+  --af-platform-mark-size: 24px;
+  width: var(--af-platform-mark-size);
+  height: var(--af-platform-mark-size);
+}
+.af-platform.af-platform-mark:has(> .af-provider-art) {
+  position: relative;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.af-platform > .af-provider-art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 26%;
+  background: white;
+  box-shadow: 0 0 0 1px rgb(140 177 215 / 22%), 0 3px 10px rgb(0 12 34 / 18%);
+}
+.af-platform .af-provider-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* Show the compass above the wordmark in the original 1024 × 341 lockup. */
+.af-platform[data-platform=mfl] .af-provider-art img {
+  position: absolute;
+  width: 309%;
+  max-width: none;
+  height: auto;
+  left: -108%;
+  top: 22%;
+  clip-path: inset(0 0 45%);
+}

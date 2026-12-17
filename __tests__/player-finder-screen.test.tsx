@@ -441,6 +441,15 @@ describe('Player Finder — core view', () => {
 })
 
 describe('Player Finder — league in context', () => {
+  it('does not contradict confirmed ownership when the league list has no matching row', () => {
+    const { container } = renderCore({
+      selectedLeagueId: 'L-gang', leagueView: LEAGUE_VIEW,
+      detail: { ...DETAIL, leagues: { available: true, data: [] }, rosterCoverage: { unmatched: [] } },
+    })
+    expect(container.querySelector('.af-pf-lv')).toHaveAttribute('data-kind', 'other')
+    expect(screen.queryByText(/Not on any roster we can read in this league/i)).toBeNull()
+  })
+
   it('leads with who has him in the held league and offers the trade', () => {
     renderCore({ selectedLeagueId: 'L-gang', leagueView: LEAGUE_VIEW })
     // The heading that names the card also carries the platform chip and the format.
@@ -940,7 +949,12 @@ describe('Player Finder — compare', () => {
     renderCore({ compare: FERGUSON, selectedLeagueId: 'L-gang' })
     expect(screen.getByRole('heading', { level: 2, name: 'Dalton Kincaid' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'Jake Ferguson' })).toBeInTheDocument()
-    expect(screen.getByText(/Kincaid beats Ferguson in the one priced league/)).toBeInTheDocument()
+    // Only Dragons has a priced pair. It must not drive the verdict in Gang.
+    expect(screen.getByText('No matching weekly projections for this league.')).toBeInTheDocument()
+    expect(screen.queryByText(/Kincaid beats Ferguson/)).toBeNull()
+    const leagueTable = screen.getByRole('table', { name: 'Across your leagues' })
+    expect(within(leagueTable).getByText('Gridiron Gang')).toBeInTheDocument()
+    expect(within(leagueTable).queryByText('Dynasty Dragons')).toBeNull()
     expect(screen.getByRole('link', { name: 'Swap' })).toHaveAttribute('href', '/core/players?q=Jake%20Ferguson&player=NFL%3Ari-2&vs=NFL%3Ari-1&league=L-gang')
     expect(screen.getByRole('link', { name: 'Clear' })).toHaveAttribute('href', '/core/players?q=Dalton%20Kincaid&player=NFL%3Ari-1&league=L-gang')
     // The single card's own sections are gone; the compare table has a column per player.
