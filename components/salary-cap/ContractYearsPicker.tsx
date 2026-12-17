@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useMessages } from '@/components/i18n/useMessages'
 import { contractYearChoices, salaryForBid } from '@/lib/salary-cap/contractTerms'
 
@@ -61,7 +62,7 @@ export function ContractYearsPicker({ terms, years, onChange, bid, disabled }: {
   const m = useMessages(MESSAGES)
   const choices = contractYearChoices(terms)
   // The draft room draws its stage once for desktop and once for phones, so the label cannot have a fixed id.
-  const labelId = useId()
+  const labelId = useHydrationSafeId()
   // Text inherits its colour: the waiver drawer follows light and dark mode, the draft room is always dark.
   return (
     <div data-testid="contract-years-picker">
