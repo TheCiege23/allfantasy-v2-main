@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { LookaheadResult, LookaheadRow } from '@/lib/draft-room/draftIntelLookahead'
+import { buildSurvivalEstimator } from '@/lib/draft-room/draftPulse'
 import { buildPlayerDraftOutlook, pickYoureUpSuggestion } from '@/lib/draft-room/playerDraftOutlook'
 
 function row(overall: number, rosterId: string, displayName: string, needs: string[], projected: string | null, pos = 'PG'): LookaheadRow {
@@ -34,7 +35,7 @@ describe('buildPlayerDraftOutlook', () => {
       player: { name: 'Ja Morant', position: 'pg', adp: 31 },
       lookahead: LOOKAHEAD,
       currentOverall: 32,
-      leftAtPick: { overall: 40, label: '3.08' },
+      leftAtPick: { overall: 40, label: '3.08', survival: buildSurvivalEstimator([{ adp: 31 }, { adp: 33 }, { adp: 60 }], { startOverall: 33, picksBefore: 7 }) },
     })
     expect(o.survival).not.toBeNull()
     expect(o.survival!).toBeLessThan(0.5)

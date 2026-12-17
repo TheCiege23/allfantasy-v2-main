@@ -637,7 +637,7 @@ export async function notifyOrphanAiManagerAssigned(leagueId: string): Promise<v
 export async function notifyDraftIntelQueueReady(
   leagueId: string,
   rosterId: string,
-  options?: { playerName?: string; availabilityProbability?: number }
+  options?: { playerName?: string }
 ): Promise<void> {
   const appUserId = await getAppUserIdForRoster(rosterId)
   if (!appUserId) return
@@ -647,7 +647,6 @@ export async function notifyDraftIntelQueueReady(
     leagueName,
     rosterId,
     playerName: options?.playerName,
-    availabilityProbability: options?.availabilityProbability,
   })
 }
 

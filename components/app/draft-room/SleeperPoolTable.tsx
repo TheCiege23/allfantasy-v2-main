@@ -45,7 +45,7 @@ import {
   type PoolSortState,
 } from './SleeperPoolSort'
 import { AF_ADP_MARKET_LABEL, AF_BLUE, afAdpCellTitle, afAdpIsMarketOnly, aiAdpCellTitle, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
-import { formatSurvival, survivalProbability, survivalTone } from '@/lib/draft-room/draftPulse'
+import { formatSurvival, survivalTone, type LeftAtPick, type SurvivalEstimator } from '@/lib/draft-room/draftPulse'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { DraftPlayerLabelBadge } from './DraftPlayerLabelBadge'
 import { AfAdpLockedCell, AfAdpLockedHeader, useAfAdpLock } from './afAdpLock'
@@ -85,7 +85,7 @@ interface SleeperPoolTableProps {
   onSortChange?: (columnKey: string) => void
   aiOverlaySignals?: Record<string, DraftAiOverlaySignal>
   /** Viewer's next pick — adds the LEFT @ column. Null for spectators / idle drafts. */
-  leftAtPick?: { overall: number; label: string } | null
+  leftAtPick?: LeftAtPick | null
   /**
    * A line across the list at the viewer's next pick: `picksAway` available players sit above it
    * (the ones other teams take first, if the list holds its order). Null draws nothing.
@@ -166,7 +166,7 @@ interface SleeperRowProps {
   onNominateRequest?: () => void
   testIdBase: string
   aiOverlaySignal?: DraftAiOverlaySignal
-  leftAtOverall: number | null
+  survivalAt: SurvivalEstimator | null
   showExperienceLabel?: boolean
 }
 
@@ -193,7 +193,7 @@ function SleeperRow(props: SleeperRowProps) {
     onNominateRequest,
     testIdBase,
     aiOverlaySignal,
-    leftAtOverall,
+    survivalAt,
     showExperienceLabel = false,
   } = props
 
@@ -415,7 +415,7 @@ function SleeperRow(props: SleeperRowProps) {
         )
       }
       case 'leftAt': {
-        const odds = !drafted && leftAtOverall != null ? survivalProbability(p.adp, leftAtOverall) : null
+        const odds = !drafted && survivalAt ? survivalAt(p.adp) : null
         const tone = odds == null ? null : survivalTone(odds)
         return (
           <Cell key={col.key} width={col.width} align="right">
@@ -718,7 +718,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
   } = props
 
   const leftAtPickLabel = leftAtPick?.label ?? null
-  const leftAtOverall = leftAtPick?.overall ?? null
+  const survivalAt = leftAtPick?.survival ?? null
   // AF ADP shows once any player in the pool has one; a column of dashes is hidden.
   const afAdpLock = useAfAdpLock()
   // A locked viewer keeps the column — locked, with its upgrade link — rather than losing it silently.
@@ -880,7 +880,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                 onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}
                 testIdBase={`sleeper-pool-row-${idx}`}
                 aiOverlaySignal={aiOverlaySignals?.[k]}
-                leftAtOverall={leftAtOverall}
+                survivalAt={survivalAt}
                 showExperienceLabel={showExperienceLabel}
               />
             )
@@ -925,7 +925,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                   onDraftRequest={() => onDraftRequest(p)}
                   onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}
                   testIdBase={`sleeper-pool-row-${virtualRow.index}`}
-                  leftAtOverall={leftAtOverall}
+                  survivalAt={survivalAt}
                   aiOverlaySignal={aiOverlaySignals?.[k]}
                   showExperienceLabel={showExperienceLabel}
                 />

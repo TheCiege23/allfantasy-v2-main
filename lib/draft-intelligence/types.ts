@@ -13,7 +13,6 @@ export interface DraftIntelPredictedPickOption {
   position: string
   team: string | null
   playerId: string | null
-  probability: number
   reason: string
 }
 
@@ -34,13 +33,16 @@ export interface DraftIntelQueueEntry {
   position: string
   team: string | null
   playerId: string | null
-  availabilityProbability: number
-  availabilityLabel: 'high' | 'medium' | 'low'
   reason: string
   isTaken?: boolean
   /** Set by the draft room from its player pool, for the face beside each suggestion. Never from the server. */
   headshotUrl?: string | null
   teamLogoUrl?: string | null
+  /**
+   * Chance he lasts to the viewer's next pick. Set by the draft room from the same estimator as the
+   * player list, never from the server.
+   */
+  survival?: number | null
 }
 
 export interface DraftIntelDMPreview {

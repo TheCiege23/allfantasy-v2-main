@@ -346,8 +346,6 @@ async function mockDraftRoomApis(page: Page, leagueId: string, sport: DraftSport
           playerName: poolEntries[0].name,
           position: poolEntries[0].position,
           team: poolEntries[0].team,
-          availabilityProbability: 100,
-          availabilityLabel: 'high',
           reason: 'Top value on the board.',
         },
       ],

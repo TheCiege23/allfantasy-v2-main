@@ -53,16 +53,6 @@ type QueueCandidate = {
   reason: string
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value))
-}
-
-function probabilityLabel(probability: number): 'high' | 'medium' | 'low' {
-  if (probability >= 70) return 'high'
-  if (probability >= 40) return 'medium'
-  return 'low'
-}
-
 function inferIsSuperflex(rosterSlots: string[]) {
   const normalized = rosterSlots.map((slot) => String(slot || '').toUpperCase())
   return (
@@ -229,7 +219,6 @@ function buildQueueCandidates(params: {
 
 function buildPredictedPickOption(
   player: RecommendationPlayer | null | undefined,
-  probability: number,
   reason: string
 ): DraftIntelPredictedPickOption | null {
   if (!player) return null
@@ -238,7 +227,6 @@ function buildPredictedPickOption(
     position: player.position,
     team: player.team ?? null,
     playerId: (player as RecommendationPlayer & { playerId?: string | null }).playerId ?? null,
-    probability,
     reason,
   }
 }
@@ -300,17 +288,14 @@ function simulateUpcomingPicks(params: {
       displayName: owner.displayName ?? 'Manager',
       likely: buildPredictedPickOption(
         likely,
-        58,
         recommendation.recommendation?.reason ?? 'Best roster-fit projection.'
       ),
       alternative: buildPredictedPickOption(
         alternative,
-        24,
         recommendation.alternatives?.[0]?.reason ?? 'Second-path pivot if the board shifts.'
       ),
       reach: buildPredictedPickOption(
         reach,
-        12,
         recommendation.alternatives?.[1]?.reason ?? 'Lower-probability upside swing.'
       ),
     })
@@ -335,22 +320,14 @@ function simulateUpcomingPicks(params: {
   return predictions
 }
 
-function buildQueueWithAvailability(
-  queue: QueueCandidate[],
-  predictions: DraftIntelPredictedPick[]
-): DraftIntelQueueEntry[] {
+/**
+ * No percentage here. This used to publish one built from three made-up weights (58, 24 and 12 for a
+ * manager's first, second and third option), so the same player showed two different chances in one
+ * room. The room's own estimate (lib/draft-room/draftPulse.ts) is the only number shown.
+ */
+function buildQueueEntries(queue: QueueCandidate[], predictions: DraftIntelPredictedPick[]): DraftIntelQueueEntry[] {
   return queue.map((candidate, index) => {
-    let threatScore = 0
-    for (const prediction of predictions) {
-      const options = [prediction.likely, prediction.alternative, prediction.reach]
-      for (const option of options) {
-        if (!option) continue
-        if (option.playerName === candidate.player.name) {
-          threatScore += option.probability
-        }
-      }
-    }
-    const availabilityProbability = clamp(100 - threatScore, 5, 96)
+    const projectedGone = predictions.some((prediction) => prediction.likely?.playerName === candidate.player.name)
     return {
       rank: index + 1,
       playerName: candidate.player.name,
@@ -358,12 +335,9 @@ function buildQueueWithAvailability(
       team: candidate.player.team ?? null,
       playerId:
         (candidate.player as RecommendationPlayer & { playerId?: string | null }).playerId ?? null,
-      availabilityProbability,
-      availabilityLabel: probabilityLabel(availabilityProbability),
-      reason:
-        availabilityProbability < 40
-          ? `${candidate.reason}. Availability is fragile before your turn.`
-          : candidate.reason,
+      reason: projectedGone
+        ? `${candidate.reason.replace(/[.\s]+$/, '')}. Might go before your turn.`
+        : candidate.reason,
     }
   })
 }
@@ -398,7 +372,6 @@ export async function applyAiLookaheadCopy(params: {
           playerName: entry.playerName,
           position: entry.position,
           team: entry.team,
-          availabilityProbability: entry.availabilityProbability,
           reason: entry.reason,
         })),
         predictions: params.state.predictions,
@@ -452,7 +425,7 @@ function buildDefaultMessages(state: DraftIntelState) {
       ? `Queue ready. Target ${top.playerName} first; ${fallback?.playerName ?? 'the fallback queue'} is next if the board breaks.`
       : 'Queue ready. I do not have a clean player edge yet.',
     update: top
-      ? `Queue updated. ${top.playerName} leads the board with ${top.availabilityProbability}% availability.`
+      ? `Queue updated. ${top.playerName} is your top target.`
       : 'Queue updated after the latest pick.',
     onClock: top
       ? `You're on the clock. Take ${top.playerName} now.${fallback ? ` Backup: ${fallback.playerName}.` : ''}`
@@ -564,7 +537,7 @@ async function buildActiveState(params: {
     isSuperflex: params.ctx.isSuperflex,
     stopBeforeOverall: userNextOverall,
   })
-  const queue = buildQueueWithAvailability(queueCandidates, predictions)
+  const queue = buildQueueEntries(queueCandidates, predictions)
 
   const baseState: DraftIntelState = {
     leagueId: params.leagueId,

@@ -367,7 +367,6 @@ export async function runSlowDraftAutomationTick(
             if (state.status === 'active' && state.picksUntilUser === 5 && state.queue[0]) {
               await notifyDraftIntelQueueReady(leagueId, state.rosterId, {
                 playerName: state.queue[0].playerName,
-                availabilityProbability: state.queue[0].availabilityProbability,
               }).catch(() => null)
             }
             if (state.status === 'on_clock') {
@@ -439,7 +438,6 @@ export async function runSlowDraftAutomationTick(
                 if (state.status === 'active' && state.picksUntilUser === 5 && state.queue[0]) {
                   await notifyDraftIntelQueueReady(leagueId, state.rosterId, {
                     playerName: state.queue[0].playerName,
-                    availabilityProbability: state.queue[0].availabilityProbability,
                   }).catch(() => null)
                 }
                 if (state.status === 'on_clock') {
