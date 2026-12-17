@@ -23,5 +23,5 @@ export const PlayoffBrackets = createContext<Readonly<Record<string, PlayoffBrac
 
 export function PlayoffBracketLabel({ status }: { status: PlayoffBracketStatus }) {
   const msg = useMessages(railRowMessages)
-  return <span className="af-playoff-position" data-bracket={status}>{msg.bracketStatus[status]}</span>
+  return <span className="af-playoff-position" data-bracket={status}>{msg.bracketStatus(status)}</span>
 }

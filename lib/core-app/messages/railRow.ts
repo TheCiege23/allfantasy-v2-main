@@ -1,3 +1,4 @@
+import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import { defineMessages } from '@/lib/i18n/messages'
 
 /**
@@ -86,7 +87,7 @@ export const railRowMessages = defineMessages({
     playoffOutside: 'Outside playoff spots',
     playoffLine: (n: number) => 'Top ' + n,
     playoffPriorities: 'Playoff priorities',
-    bracketStatus: { clinched: 'Playoff spot clinched', competing: 'Still competing', eliminated: 'Eliminated', contention: 'In championship contention', champion: 'Champion' },
+    bracketStatus: (status: PlayoffBracketStatus) => ({ clinched: 'Playoff spot clinched', competing: 'Still competing', eliminated: 'Eliminated', contention: 'In championship contention', champion: 'Champion' })[status],
     fixLineup: 'Fix lineup',
     tradeOffer: 'Trade offer',
     /* The same facts /leagues shows a dot for (leagueDot.ts): a draft under way, a starter in doubt. */
@@ -208,7 +209,7 @@ export const railRowMessages = defineMessages({
     playoffOut: 'Fuera',
     playoffInside: 'En puestos de playoffs',
     playoffPriorities: 'Prioridades de playoffs',
-    bracketStatus: { clinched: 'Clasificado a playoffs', competing: 'Sigue en competencia', eliminated: 'Eliminado', contention: 'En la final', champion: 'Campeón' },
+    bracketStatus: (status: PlayoffBracketStatus) => ({ clinched: 'Clasificado a playoffs', competing: 'Sigue en competencia', eliminated: 'Eliminado', contention: 'En la final', champion: 'Campeón' })[status],
     playoffOutside: 'Fuera de puestos de playoffs',
     playoffLine: (n: number) => 'Primeros ' + n,
     fixLineup: 'Corregir la alineación',
