@@ -47,6 +47,25 @@
 .af-mlr-hidden > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ── A shared hub: its member leagues under the row, each its own 44px link ── */
+/* Constrain long linked league names to their card even when a result is present. */
+.af-mlr-hub.af-ml-hub-members {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+.af-mlr-hub.af-ml-hub-members a { min-width: 0; }
+@container (max-width: 340px) {
+  .af-mlr-hub.af-ml-hub-members a:has([data-league-progress]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 8px;
+  }
+  .af-mlr-hub.af-ml-hub-members a > small { grid-area: 1 / 2; }
+  .af-mlr-hub.af-ml-hub-members a > [data-league-progress] {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
 .af-mlr-hub.af-ml-hub-members { gap: 6px; margin: 0; padding: 0 16px 12px 74px; }
 .af-mlr-hub.af-ml-hub-members a { padding: 8px 12px; font-size: 14px; font-weight: 600; }
 .af-mlr-hub.af-ml-hub-members a > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
