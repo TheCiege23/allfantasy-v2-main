@@ -10,7 +10,7 @@ import type { MatchupData, MatchupPlayerCell, MatchupSlot } from '@/lib/core-app
  */
 function cell(name: string, over: Partial<MatchupPlayerCell> = {}): MatchupPlayerCell {
   return {
-    playerId: name, sleeperId: null, name, position: 'WR', team: 'SMA', sport: 'NFL', imageUrl: null,
+    playerId: name, sleeperId: name, name, position: 'WR', team: 'SMA', sport: 'NFL', imageUrl: null,
     projected: 10, afEngine: null, actual: null, empty: false, unavailable: null, gameState: 'final', ...over,
   } as MatchupPlayerCell
 }
