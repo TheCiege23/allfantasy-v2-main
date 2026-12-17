@@ -121,7 +121,7 @@ function scorePicks(
     const current = getAdpForPick(adpMap, p.playerName, p.position, p.team ?? null, Number.NaN)
     const adpSource = p.adpAtPick != null ? 'at_pick' : Number.isNaN(current) ? 'none' : 'current'
     const adp = p.adpAtPick ?? (Number.isNaN(current) ? p.overall : current)
-    const valueScore = adp - p.overall
+    const valueScore = round1(adp - p.overall)
     return {
       id: p.id,
       overall: p.overall,
@@ -173,6 +173,18 @@ export function gradesAgainstLeague(rawScores: readonly number[]): number[] {
   return rawScores.map((value) =>
     round1(clamp(LEAGUE_AVERAGE + (POINTS_PER_SPREAD * (value - mean)) / Math.max(MIN_SPREAD, spread), 0, 100)),
   )
+}
+
+/** The pick that went furthest past its ADP, or null when none did. */
+function bestValue(picks: PickScoreEntry[]): PickScoreEntry | null {
+  const value = picks.filter((pick) => pick.valueScore > 0)
+  return value.length ? value.reduce((left, right) => (left.valueScore >= right.valueScore ? left : right)) : null
+}
+
+/** The pick taken furthest ahead of its ADP, or null when none was: a good-value pick is never a reach. */
+function worstReachOf(picks: PickScoreEntry[]): PickScoreEntry | null {
+  const reaches = picks.filter((pick) => pick.valueScore < 0)
+  return reaches.length ? reaches.reduce((left, right) => (left.valueScore <= right.valueScore ? left : right)) : null
 }
 
 function countByCorePosition(teamPicks: PickScoreEntry[], sport: SupportedSport): Record<string, number> {
@@ -382,12 +394,8 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
     adp: p.adp,
   }))
 
-  const bestPickOfDraft = scoredPicks.length
-    ? scoredPicks.reduce((left, right) => (left.valueScore >= right.valueScore ? left : right))
-    : null
-  const worstReachOfDraft = scoredPicks.length
-    ? scoredPicks.reduce((left, right) => (left.valueScore <= right.valueScore ? left : right))
-    : null
+  const bestPickOfDraft = bestValue(scoredPicks)
+  const worstReachOfDraft = worstReachOf(scoredPicks)
   const stealOfDraft = bestPickOfDraft
 
   const relativePicks = leagueRelativePicks(scoredPicks)
@@ -400,12 +408,8 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
     const metrics = teamMetrics[index]!
     const score = scores[index]!
     const grade = scoreToLetterGrade(score)
-    const bestPick = teamPicks.length
-      ? teamPicks.reduce((left, right) => (left.valueScore >= right.valueScore ? left : right))
-      : null
-    const worstReach = teamPicks.length
-      ? teamPicks.reduce((left, right) => (left.valueScore <= right.valueScore ? left : right))
-      : null
+    const bestPick = bestValue(teamPicks)
+    const worstReach = worstReachOf(teamPicks)
     return {
       rank: 0,
       rosterId,
