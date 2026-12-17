@@ -23,7 +23,7 @@ export async function computeAndPersistDraftRankings(leagueId: string): Promise<
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { name: true, sport: true, season: true, isDynasty: true, settings: true },
+    select: { name: true, sport: true, season: true, isDynasty: true, settings: true, playoffTeams: true, leagueType: true, leagueVariant: true, guillotineMode: true },
   })
   if (!league) return null
 
@@ -46,6 +46,18 @@ export async function computeAndPersistDraftRankings(leagueId: string): Promise<
     teamCount: snapshot.teamCount,
     slotOrder: snapshot.slotOrder as SlotOrderEntry[],
     picks: snapshot.picks,
+    titleRules: {
+      playoffTeams: league.playoffTeams,
+      thirdRoundReversal: snapshot.thirdRoundReversal,
+      reversalRound: snapshot.reversalRound,
+      leagueType: league.leagueType,
+      variant: league.leagueVariant,
+      pool: snapshot.draftModeLabel,
+      keeper: snapshot.keeper,
+      auction: snapshot.auction,
+      specialty: Boolean(snapshot.devy?.enabled || snapshot.c2c?.enabled || snapshot.taxiRounds?.length ||
+        league.guillotineMode),
+    },
     isDynasty,
     formatKey,
   })
@@ -79,6 +91,7 @@ async function persistDraftGrades(
           grade: r.grade,
           score: r.score,
           breakdown: {
+            titleEstimate: r.titleEstimate ?? null,
             rank: r.rank,
             displayName: r.displayName,
             slot: r.slot,
@@ -125,6 +138,7 @@ async function persistDraftGrades(
           grade: r.grade,
           score: r.score,
           breakdown: {
+            titleEstimate: r.titleEstimate ?? null,
             rank: r.rank,
             displayName: r.displayName,
             slot: r.slot,

@@ -14,6 +14,7 @@
 import type { SlotOrderEntry, DraftPickSnapshot } from '@/lib/live-draft-engine/types'
 import { getAdpMapForLeague, getAdpForPick } from './adpResolver'
 import { median } from '@/lib/draft-intel/gradeDraftPicks'
+import { draftTitleOutlook, type TitleRules } from './draftTitleOutlook'
 import { scoreToLetterGrade } from './gradeMapper'
 import type { PickScoreEntry, ManagerRankingEntry, DraftResultsPayload } from './types'
 import { normalizeToSupportedSport, type SupportedSport } from '@/lib/sport-scope'
@@ -30,6 +31,7 @@ interface ScoringInput {
   slotOrder: SlotOrderEntry[]
   picks: DraftPickSnapshot[]
   isDynasty: boolean
+  titleRules?: TitleRules
   formatKey?: string
 }
 
@@ -379,8 +381,10 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
   const adpMap = await getAdpMapForLeague(supportedSport, isDynasty, formatKey)
   const scoredPicks = scorePicks(picks, adpMap)
   const totalPicks = rounds * teamCount
+  const titleOutlook = draftTitleOutlook(input)
 
-  const pickLog = scoredPicks.map((p) => ({
+  const pickLog = scoredPicks.map((p, i) => ({
+    autoPickReason: picks[i]?.autoPickReason,
     id: p.id,
     overall: p.overall,
     round: p.round,
@@ -411,6 +415,7 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
     const bestPick = bestValue(teamPicks)
     const worstReach = worstReachOf(teamPicks)
     return {
+      titleEstimate: titleOutlook.available ? titleOutlook.estimates.find(t => t.rosterId === rosterId) : undefined,
       rank: 0,
       rosterId,
       displayName: slot.displayName ?? `Team ${slot.slot}`,
@@ -450,6 +455,7 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
     rounds,
     teamCount,
     totalPicks,
+    titleOutlook,
     pickLog,
     managerRankings,
     bestPickOfDraft,

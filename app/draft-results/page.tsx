@@ -1,3 +1,5 @@
+import '@/components/core-app/af-core.css'
+import '@/components/app/draft-results/draft-outlook.css'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { redirect } from 'next/navigation'
@@ -42,21 +44,21 @@ export default async function DraftResultsPage({
   })
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-white px-4 py-8">
+    <div className="af-core d3-page px-4 py-8">
       <div className="mx-auto max-w-lg">
         <h1 className="text-2xl font-bold">Draft results</h1>
-        <p className="mt-1 text-sm text-white/60">
-          View manager rankings, grades, and best/worst picks for a completed draft.
+        <p className="mt-1 text-sm d3-muted">
+          Select a completed draft to review the picks, manager grades and available title estimates.
         </p>
         {leaguesWithCompletedDraft.length === 0 ? (
-          <div className="mt-8 rounded-xl border border-white/10 bg-white/5 p-6 text-center">
-            <p className="text-white/80">No completed drafts yet.</p>
-            <p className="mt-2 text-sm text-white/50">
+          <div className="mt-8 rounded-xl border d3-border d3-card p-6 text-center">
+            <p className="d3-text">No completed drafts yet.</p>
+            <p className="mt-2 text-sm d3-muted">
               Complete a league draft to see rankings and grades here.
             </p>
             <Link
               href="/app"
-              className="mt-4 inline-block rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
+              className="mt-4 inline-block rounded-lg d3-go px-4 py-2 text-sm font-bold hover:opacity-90"
             >
               Go to App
             </Link>
@@ -67,17 +69,17 @@ export default async function DraftResultsPage({
               <li key={l.id}>
                 <Link
                   href={`/league/${l.id}/draft-results`}
-                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-left hover:bg-white/10 min-h-[44px]"
+                  className="flex items-center justify-between rounded-xl border d3-border d3-card px-4 py-3 text-left hover:opacity-90 min-h-[44px]"
                 >
-                  <span className="font-medium text-white/90">{l.name ?? 'League'}</span>
-                  <span className="text-xs text-white/50">{l.sport}</span>
+                  <span className="font-medium d3-text">{l.name ?? 'League'}</span>
+                  <span className="text-xs d3-muted">{l.sport}</span>
                 </Link>
               </li>
             ))}
           </ul>
         )}
         <p className="mt-6">
-          <Link href="/app" className="text-sm text-cyan-400 hover:underline">
+          <Link href="/app" className="text-sm d3-accent hover:underline">
             ← Back to App
           </Link>
         </p>

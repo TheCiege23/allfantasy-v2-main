@@ -128,6 +128,22 @@ export function draftPickOverall(session: DraftPickSwapSession, pick: DraftPickR
   })
 }
 
+/** One pick per side, so the grade totals are also the two slot prices.
+ * Resolve original seats with the same reversal rules as the trade itself. */
+function withSlotValues(grade: DraftPickTradeGrade, session: DraftPickSwapSession, swap: DraftPickSwap): DraftPickTradeGrade {
+  if (!grade.graded || session.draftType === 'auction') return grade
+  const giveOverall = draftPickOverall(session, swap.give)
+  const getOverall = draftPickOverall(session, swap.get)
+  if (!giveOverall || !getOverall || giveOverall === getOverall) return grade
+  return {
+    ...grade,
+    slots: {
+      giveOverall, getOverall, teamCount: session.teamCount,
+      basis: session.draftModeLabel === ANNUAL_C2C_DRAFT ? 'combined' : isRookieDraft(session) ? 'rookie' : 'board',
+    },
+  }
+}
+
 /** The season the draft's picks belong to: a combined draft's verified season, else the year it started. */
 export function draftPickSwapSeason(session: DraftPickSwapSession): number | null {
   if (session.draftModeLabel === ANNUAL_C2C_DRAFT) return annualC2CDraftSeason(session)
@@ -166,7 +182,7 @@ export async function leagueGradeForDraftPickSwap(
       get: { assets: [asset(swap.get)], unpriceable: [] },
       viewerSide: false,
     })
-    return draftPickTradeGradeFrom(view)
+    return withSlotValues(draftPickTradeGradeFrom(view), session, swap)
   } catch {
     return { graded: false, reason: 'This trade could not be graded just now.' }
   }
@@ -200,7 +216,7 @@ async function leagueGradeForBoardPickSwap(
       viewerSide: false,
       draftBoard: board,
     })
-    return draftPickTradeGradeFrom(view)
+    return withSlotValues(draftPickTradeGradeFrom(view), session, swap)
   } catch {
     return { graded: false, reason: 'This trade could not be graded just now.' }
   }
