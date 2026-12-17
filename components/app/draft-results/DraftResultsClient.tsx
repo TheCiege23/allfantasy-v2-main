@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { ON_ADP_BAND } from '@/lib/post-draft-manager-ranking/reportCard'
 import { DraftTitlePanel } from './DraftTitlePanel'
 import Link from 'next/link'
 import { GuillotinePostDraftIntro } from '@/components/guillotine/GuillotinePostDraftIntro'
@@ -145,19 +146,19 @@ export function DraftResultsClient({
         {stealOfDraft && (
           <HighlightCard
             title="Steal of the draft"
-            subtitle="Best value pick"
+            subtitle="Fell past ADP"
             pick={stealOfDraft}
             icon={<Award className="h-5 w-5 d3-positive" />}
-            valueLabel={`+${stealOfDraft.valueScore} value`}
+            valueLabel={`+${stealOfDraft.valueScore} spots`}
           />
         )}
         {worstReachOfDraft && (
           <HighlightCard
             title="Worst reach"
-            subtitle="Largest reach vs ADP"
+            subtitle="Taken before ADP"
             pick={worstReachOfDraft}
             icon={<TrendingDown className="h-5 w-5 d3-negative" />}
-            valueLabel={`${worstReachOfDraft.valueScore} value`}
+            valueLabel={`${worstReachOfDraft.valueScore} spots`}
           />
         )}
       </section>
@@ -186,6 +187,11 @@ export function DraftResultsClient({
           <LayoutGrid className="h-5 w-5 d3-muted" />
           Draft board recap
         </h2>
+        <p className="mb-3 text-sm d3-muted">
+          {data.draftType === 'auction'
+            ? 'Auction grades reflect roster build. Nomination order does not measure value.'
+            : <>Value is the pick number minus average draft position (ADP). A player with ADP 10 taken at pick 20 earns +10. Steals and reaches start at {ON_ADP_BAND} spots. A dash means no ADP matched.</>}
+        </p>
         <div className="rounded-xl border d3-border d3-card overflow-hidden">
           <div className="max-h-[400px] overflow-y-auto">
             <table className="w-full text-left text-sm">
@@ -217,15 +223,14 @@ export function DraftResultsClient({
                     <td className="p-3 text-right tabular-nums">
                       <span
                         className={
-                          (p.valueScore ?? 0) > 0
+                          (p.valueScore ?? 0) >= ON_ADP_BAND
                             ? 'd3-positive'
-                            : (p.valueScore ?? 0) < 0
+                            : (p.valueScore ?? 0) <= -ON_ADP_BAND
                               ? 'd3-negative'
                               : 'd3-muted'
                         }
                       >
-                        {(p.valueScore ?? 0) > 0 ? '+' : ''}
-                        {p.valueScore ?? 0}
+                        {p.adpSource === 'none' || p.valueScore == null ? '—' : (p.valueScore > 0 ? '+' : '') + p.valueScore}
                       </span>
                     </td>
                   </tr>
@@ -277,7 +282,7 @@ function HighlightCard({
       <p className="mt-2 font-semibold d3-text">{pick.playerName}</p>
       <p className="text-xs d3-muted">
         {pick.position}
-        {pick.team ? ` · ${pick.team}` : ''} · Pick #{pick.overall}
+        {pick.team ? ` · ${pick.team}` : ''} · Pick #{pick.overall} · ADP {pick.adp}
       </p>
       <p className="mt-1 text-xs font-medium d3-accent">{valueLabel}</p>
     </div>
@@ -355,12 +360,12 @@ function ManagerRankCard({ entry }: { entry: ManagerRankingEntry }) {
           )}
           {entry.bestPick && (
             <p className="text-xs d3-muted">
-              Best pick: <span className="d3-positive">{entry.bestPick.playerName}</span> (#{entry.bestPick.overall}, +{entry.bestPick.valueScore} value)
+              Best pick: <span className="d3-positive">{entry.bestPick.playerName}</span> (#{entry.bestPick.overall}, +{entry.bestPick.valueScore} spots)
             </p>
           )}
           {entry.worstReach && entry.worstReach.id !== entry.bestPick?.id && (
             <p className="text-xs d3-muted">
-              Worst reach: <span className="d3-negative">{entry.worstReach.playerName}</span> (#{entry.worstReach.overall}, {entry.worstReach.valueScore} value)
+              Worst reach: <span className="d3-negative">{entry.worstReach.playerName}</span> (#{entry.worstReach.overall}, {entry.worstReach.valueScore} spots)
             </p>
           )}
         </div>

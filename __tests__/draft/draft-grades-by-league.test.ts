@@ -42,20 +42,20 @@ beforeEach(() => {
 })
 
 describe('draft grades compare a team with its own league', () => {
-  it('an ADP list deeper than the draft does not hand the whole league an A', async () => {
+  it('an ADP list deeper than the draft does not mark the whole league down', async () => {
     const res = await draft('NBA', NBA, (overall, _t, round) => overall + round * 12)
     expect(new Set(res.managerRankings.map((m) => m.grade))).toEqual(new Set(['B']))
     for (const m of res.managerRankings) expect(Math.abs(m.totalValueScore)).toBeLessThan(0.1)
   })
 
   it('still ranks the team that found value first and the team that reached last, on that same list', async () => {
-    const res = await draft('NBA', NBA, (overall, team, round) => overall + round * 12 + (team === 3 ? 10 : team === 6 ? -10 : 0))
+    const res = await draft('NBA', NBA, (overall, team, round) => overall + round * 12 + (team === 3 ? -10 : team === 6 ? 10 : 0))
     expect(res.managerRankings[0]!.rosterId).toBe('r3')
     expect(res.managerRankings[0]!.grade.startsWith('A')).toBe(true)
     expect(res.managerRankings.at(-1)!.rosterId).toBe('r6')
     expect(['C', 'D']).toContain(res.managerRankings.at(-1)!.grade)
     expect(res.managerRankings[0]!.explanation).toContain('got more value against ADP than the league did')
-    expect(res.managerRankings.at(-1)!.explanation).toContain('reached past ADP more than the league did')
+    expect(res.managerRankings.at(-1)!.explanation).toContain('picked earlier than the league did relative to ADP')
   })
 
   it('says so when no ADP matched, instead of claiming the team stayed close to it', async () => {
@@ -73,16 +73,34 @@ describe('draft grades compare a team with its own league', () => {
 })
 
 describe('steals and reaches', () => {
+  it('taking a player long before his ADP is a reach; one who falls past it is a steal', async () => {
+    const res = await draft('NFL', ['QB', 'RB', 'WR', 'TE'], (overall, team, round) =>
+      team === 2 && round === 2 ? 160 : team === 5 && round === 3 ? 4 : overall)
+    expect(res.worstReachOfDraft).toMatchObject({ overall: 10, adp: 160, valueScore: -150 })
+    expect(res.stealOfDraft).toMatchObject({ overall: 21, adp: 4, valueScore: 17 })
+    expect(res.managerRankings[0]!.rosterId).toBe('r5')
+    expect(res.managerRankings.at(-1)!.rosterId).toBe('r2')
+  })
+
   it('never calls a good-value pick a reach, and shows no floating-point tails', async () => {
-    const res = await draft('NBA', NBA, (overall) => overall + 2.1)
+    const res = await draft('NBA', NBA, (overall) => Math.max(1, overall - 3.1))
     expect(res.worstReachOfDraft).toBeNull()
-    expect(res.stealOfDraft!.valueScore).toBe(2.1)
+    expect(res.stealOfDraft!.valueScore).toBe(3.1)
     for (const m of res.managerRankings) expect(m.worstReach).toBeNull()
     for (const p of res.pickLog) expect(String(p.valueScore).length).toBeLessThanOrEqual(5)
   })
 
-  it('names neither when every pick went at its ADP', async () => {
-    const res = await draft('NBA', NBA, (overall) => overall)
+  it('a team that reached is never told it controlled its reaches', async () => {
+    const res = await draft('NBA', NBA, (overall, team) => overall + (team === 6 ? 25 : 0))
+    const last = res.managerRankings.at(-1)!
+    expect(last.rosterId).toBe('r6')
+    expect(last.explanation).toContain('picked earlier than the league did relative to ADP')
+    expect(last.explanation).toMatch(/biggest reach was Player \d+, 25 spots before ADP/)
+    expect(res.managerRankings[0]!.explanation).toContain('made no big reaches')
+  })
+
+  it.each([0, 0.3, -2.9])('names neither when every pick went within 3 spots of its ADP (%d)', async (gap) => {
+    const res = await draft('NBA', NBA, (overall) => Math.max(1, overall - gap))
     expect(res.stealOfDraft).toBeNull()
     expect(res.worstReachOfDraft).toBeNull()
   })

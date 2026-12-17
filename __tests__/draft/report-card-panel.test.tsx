@@ -15,7 +15,7 @@ import type { DraftResultsPayload, PickScoreEntry } from '@/lib/post-draft-manag
 
 const pk = (overall: number, playerName: string, position: string, adp: number): PickScoreEntry => ({
   id: `p${overall}`, overall, round: overall, slot: 1, rosterId: 'r1', displayName: 'Alpha', playerName,
-  position, team: null, byeWeek: null, adp, adpSource: 'current', valueScore: adp - overall,
+  position, team: null, byeWeek: null, adp, adpSource: 'current', valueScore: overall - adp,
 })
 
 const results: DraftResultsPayload = {
@@ -25,7 +25,7 @@ const results: DraftResultsPayload = {
     rank: 1, rosterId: 'r1', displayName: 'Alpha', slot: 1, grade: 'A-', score: 80, totalValueScore: 0,
     positionalScore: 0, positionalDepthScore: 0, benchScore: 0, balanceScore: 0, upsideScore: 0,
     reachPenaltyScore: 0, injuryRiskScore: 0, byeWeekScore: 0, pickCount: 2,
-    picks: [pk(1, 'Value Back', 'RB', 9), pk(2, 'Reach End', 'TE', 1)], bestPick: null, worstReach: null,
+    picks: [pk(9, 'Value Back', 'RB', 1), pk(2, 'Reach End', 'TE', 5)], bestPick: null, worstReach: null,
   }],
   bestPickOfDraft: null, worstReachOfDraft: null, stealOfDraft: null,
 }
@@ -37,12 +37,20 @@ describe('DraftReportCardPanel', () => {
     expect(screen.getByTestId('draft-report-card-rank').textContent).toContain('#1')
     expect(screen.getByTestId('draft-report-card-steal').textContent).toContain('Value Back')
     expect(screen.getByTestId('draft-report-card-steal').textContent).toContain('+8 spots')
-    expect(screen.getByTestId('draft-report-card-reach').textContent).toContain('-1 spots')
+    expect(screen.getByTestId('draft-report-card-reach').textContent).toContain('-3 spots')
     expect(screen.getByTestId('draft-report-card-positions').textContent).toContain('TE')
     expect(screen.getByTestId('draft-report-card-basis').textContent).toContain('current ADP')
     expect(screen.getByTestId('draft-report-card-image').getAttribute('href')).toBe(
       '/api/share/draft?card=report&leagueId=L1&rosterId=r1',
     )
+  })
+
+  it('shows a single steal without claiming all picks were near ADP', () => {
+    const manager = results.managerRankings[0]!
+    const one = { ...results, managerRankings: [{ ...manager, picks: manager.picks.slice(0, 1) }] }
+    render(<DraftReportCardPanel leagueId="L1" rosterId="r1" initialResults={one} />)
+    expect(screen.getByTestId('draft-report-card-reach').textContent).toContain('No reach of 3 spots or more')
+    expect(screen.getByTestId('draft-report-card-steal').textContent).toContain('+8 spots')
   })
 
   it('renders nothing for a spectator or a roster outside the results', () => {

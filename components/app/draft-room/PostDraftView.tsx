@@ -1,5 +1,8 @@
 'use client'
 
+import '@/components/core-app/af-core.css'
+import '../draft-results/draft-outlook.css'
+
 import { useState, useCallback, useEffect, useMemo } from 'react'
 import Link from 'next/link'
 import { DraftPlayerFace } from './DraftPlayerFace'
@@ -35,44 +38,6 @@ import { ClubhousePromoCard } from '@/components/community/ClubhousePromoCard'
 import { maybeAskForAppReview } from '@/lib/platform/appReviewPrompt'
 
 export type PostDraftTab = 'summary' | 'teams' | 'roster' | 'replay' | 'recap' | 'share'
-
-/**
- * Color scheme for letter grades on the post-draft team-grade cards.
- * A → emerald, B → cyan, C → amber, D → orange, F → rose. Strips off any
- * +/- modifier so "A+", "A", "A-" all share the same family.
- */
-function gradeBadgeClasses(grade: string): { wrapper: string; letter: string } {
-  const letter = String(grade ?? '').trim().charAt(0).toUpperCase()
-  switch (letter) {
-    case 'A':
-      return {
-        wrapper: 'border-emerald-400/40 bg-emerald-500/12 shadow-[0_0_20px_rgba(16,185,129,0.18)]',
-        letter: 'text-emerald-200',
-      }
-    case 'B':
-      return {
-        wrapper: 'border-cyan-400/40 bg-cyan-500/12 shadow-[0_0_20px_rgba(34,211,238,0.18)]',
-        letter: 'text-cyan-200',
-      }
-    case 'C':
-      return {
-        wrapper: 'border-amber-400/40 bg-amber-500/12 shadow-[0_0_20px_rgba(245,158,11,0.18)]',
-        letter: 'text-amber-200',
-      }
-    case 'D':
-      return {
-        wrapper: 'border-orange-400/40 bg-orange-500/12 shadow-[0_0_20px_rgba(249,115,22,0.18)]',
-        letter: 'text-orange-200',
-      }
-    case 'F':
-      return {
-        wrapper: 'border-rose-400/45 bg-rose-500/12 shadow-[0_0_22px_rgba(244,63,94,0.22)]',
-        letter: 'text-rose-200',
-      }
-    default:
-      return { wrapper: 'border-white/15 bg-white/[0.04]', letter: 'text-white/70' }
-  }
-}
 
 export type PostDraftViewProps = {
   leagueId: string
@@ -539,16 +504,16 @@ export function PostDraftView({
   ]
 
   return (
-    <div className="flex h-full flex-col bg-[#0a0a0f] text-white" data-testid="post-draft-view">
-      <header className="shrink-0 border-b border-white/12 bg-black/30 px-4 py-3">
+    <div className="af-core d31-post flex h-full flex-col" data-testid="post-draft-view">
+      <header className="shrink-0 border-b d31-border d31-box px-4 py-3">
         <h1 className="text-base font-semibold md:text-lg">{leagueName}</h1>
-        <p className="text-xs text-white/60">{sport} · Draft complete</p>
-        <p className="mt-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-[11px] leading-snug text-emerald-100/95">
-          Results use the authoritative saved draft board from this league. Refresh anytime — your recap and grades stay aligned with persisted picks.
+        <p className="text-xs d31-muted">{sport} · Draft complete</p>
+        <p className="mt-2 rounded-lg border d31-border d31-tint px-3 py-2 text-[11px] leading-snug d31-good">
+          Your recap and grades use the saved draft board.
         </p>
       </header>
 
-      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/10 bg-black/20 px-2 py-2 scrollbar-thin">
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b d31-border d31-box px-2 py-2 scrollbar-thin">
         {tabs.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -556,7 +521,7 @@ export function PostDraftView({
             onClick={() => setTab(id)}
             data-testid={`post-draft-tab-${id}`}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm whitespace-nowrap touch-manipulation min-h-[44px] ${
-              tab === id ? 'bg-cyan-500/20 text-cyan-200' : 'text-white/70 hover:bg-white/10'
+              tab === id ? 'd31-tint d31-accent' : 'd31-muted d31-hover'
             }`}
             aria-pressed={tab === id}
             aria-label={label}
@@ -571,17 +536,17 @@ export function PostDraftView({
         {tab === 'summary' && (
           <section className="space-y-4" data-testid="post-draft-summary-panel">
             <DraftReportCardPanel leagueId={leagueId} rosterId={session.status === 'completed' ? currentUserRosterId : null} />
-            <ClubhousePromoCard variant="draft-done" className="rounded-xl border border-white/10 bg-white/5 p-4 text-white" />
-            <div className="rounded-xl border border-white/10 bg-white/5 p-4" data-testid="post-draft-summary-card-overview">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50 mb-2">Draft summary</h2>
-              <p className="text-white/90">Total picks: <strong>{effectivePickCount}</strong> of {effectiveTotalPicks}</p>
-              <p className="text-white/90 mt-1">Rounds: <strong>{summaryPayload?.rounds ?? session.rounds}</strong> · Teams: <strong>{summaryPayload?.teamCount ?? session.teamCount}</strong></p>
+            <ClubhousePromoCard variant="draft-done" className="rounded-xl border d31-border d31-surface p-4 d31-text" />
+            <div className="rounded-xl border d31-border d31-surface p-4" data-testid="post-draft-summary-card-overview">
+              <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted mb-2">Draft summary</h2>
+              <p className="d31-text">Total picks: <strong>{effectivePickCount}</strong> of {effectiveTotalPicks}</p>
+              <p className="d31-text mt-1">Rounds: <strong>{summaryPayload?.rounds ?? session.rounds}</strong> · Teams: <strong>{summaryPayload?.teamCount ?? session.teamCount}</strong></p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
                   data-testid="post-draft-summary-open-teams"
                   onClick={() => setTab('teams')}
-                  className="rounded border border-white/20 bg-black/20 px-2.5 py-1.5 text-xs text-white/80 hover:bg-white/10"
+                  className="rounded border d31-border d31-box px-2.5 py-1.5 text-xs d31-text d31-hover"
                 >
                   Team results
                 </button>
@@ -589,7 +554,7 @@ export function PostDraftView({
                   type="button"
                   data-testid="post-draft-summary-open-replay"
                   onClick={() => setTab('replay')}
-                  className="rounded border border-cyan-300/30 bg-cyan-500/10 px-2.5 py-1.5 text-xs text-cyan-100 hover:bg-cyan-500/20"
+                  className="rounded border d31-border d31-tint px-2.5 py-1.5 text-xs d31-accent d31-hover"
                 >
                   Open replay
                 </button>
@@ -603,25 +568,25 @@ export function PostDraftView({
                 </button>
               </div>
             </div>
-            <div className="rounded-xl border border-white/10 bg-white/5 p-4" data-testid="post-draft-summary-card-position">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50 mb-2">By position</h2>
+            <div className="rounded-xl border d31-border d31-surface p-4" data-testid="post-draft-summary-card-position">
+              <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted mb-2">By position</h2>
               <ul className="space-y-1">
                 {Object.entries(effectiveByPosition)
                   .sort((a, b) => b[1] - a[1])
                   .map(([pos, count]) => (
-                    <li key={pos} className="flex justify-between text-white/90">
+                    <li key={pos} className="flex justify-between d31-text">
                       <span>{pos}</span>
                       <span className="tabular-nums">{count}</span>
                     </li>
                   ))}
               </ul>
             </div>
-            <div className="rounded-xl border border-white/10 bg-white/5 p-4" data-testid="post-draft-summary-card-value-reach">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50 mb-2">Value / reach</h2>
-              <p className="text-white/70 text-xs">
-                Earliest pick by position (first time each position was selected):
+            <div className="rounded-xl border d31-border d31-surface p-4" data-testid="post-draft-summary-card-value-reach">
+              <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted mb-2">Position trends</h2>
+              <p className="d31-muted text-xs">
+                First pick at each position
               </p>
-              <ul className="mt-2 space-y-1 text-sm text-white/90">
+              <ul className="mt-2 space-y-1 text-sm d31-text">
                 {effectiveValueReach.map((entry) => (
                     <li key={entry.position}>
                       {entry.position}: overall #{entry.earliestOverall}
@@ -629,25 +594,25 @@ export function PostDraftView({
                     </li>
                   ))}
               </ul>
-              <p className="mt-2 text-[11px] text-white/50">Full value/reach vs ADP in Draft Grades.</p>
+              <p className="mt-2 text-[11px] d31-muted">See steals and reaches in Draft Grades.</p>
               <Link
                 href={`/league/${leagueId}/draft-results`}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-cyan-600/20 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-600/30"
+                className="mt-3 inline-flex items-center gap-1.5 rounded-lg d31-tint px-3 py-2 text-xs font-medium d31-accent d31-hover"
               >
                 View draft grades & rankings
                 <ChevronRight className="h-4 w-4" />
               </Link>
             </div>
             {session.draftType === 'auction' && (summaryPayload?.budgetSummary || session.auction) && (
-              <div className="rounded-xl border border-white/10 bg-white/5 p-4" data-testid="post-draft-summary-card-budget">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50 mb-2">Budget summary</h2>
-                <p className="text-white/70 text-xs mb-2">Per-team budget and spent (auction).</p>
+              <div className="rounded-xl border d31-border d31-surface p-4" data-testid="post-draft-summary-card-budget">
+                <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted mb-2">Budget summary</h2>
+                <p className="d31-muted text-xs mb-2">Per-team budget and spent (auction).</p>
                 <ul className="space-y-2">
                   {(summaryPayload?.budgetSummary ?? []).map((entry) => {
                     return (
                       <li key={entry.rosterId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <span className="font-medium text-white/90">{entry.displayName ?? `Team ${entry.slot}`}</span>
-                        <span className="text-white/70 tabular-nums">
+                        <span className="font-medium d31-text">{entry.displayName ?? `Team ${entry.slot}`}</span>
+                        <span className="d31-muted tabular-nums">
                           ${entry.spent} / ${entry.budget} · ${entry.remaining} left
                         </span>
                       </li>
@@ -657,18 +622,18 @@ export function PostDraftView({
               </div>
             )}
             {(summaryPayload?.keeperOutcome?.length || session.keeper?.selections?.length) && (
-              <div className="rounded-xl border border-white/10 bg-white/5 p-4" data-testid="post-draft-summary-card-keeper">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50 mb-2">Keeper outcome</h2>
-                <p className="text-white/70 text-xs mb-2">Keepers locked and their round cost.</p>
+              <div className="rounded-xl border d31-border d31-surface p-4" data-testid="post-draft-summary-card-keeper">
+                <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted mb-2">Keeper outcome</h2>
+                <p className="d31-muted text-xs mb-2">Keepers locked and their round cost.</p>
                 <ul className="space-y-1.5">
                   {(summaryPayload?.keeperOutcome ?? session.keeper?.selections ?? []).map((k, i) => {
                     return (
-                      <li key={i} className="flex flex-wrap items-center gap-2 text-sm text-white/90">
+                      <li key={i} className="flex flex-wrap items-center gap-2 text-sm d31-text">
                         <span className="font-medium">{k.playerName}</span>
-                        <span className="text-white/50">{k.position}{k.team ? ` · ${k.team}` : ''}</span>
-                        <span className="text-white/50">Round {k.roundCost}</span>
+                        <span className="d31-muted">{k.position}{k.team ? ` · ${k.team}` : ''}</span>
+                        <span className="d31-muted">Round {k.roundCost}</span>
                         {'displayName' in k ? (
-                          <span className="text-white/40 text-xs">({(k as { displayName?: string }).displayName ?? '—'})</span>
+                          <span className="d31-muted text-xs">({(k as { displayName?: string }).displayName ?? '—'})</span>
                         ) : null}
                       </li>
                     )
@@ -677,17 +642,17 @@ export function PostDraftView({
               </div>
             )}
             {summaryLoading && (
-              <p className="text-xs text-white/50">
+              <p className="text-xs d31-muted">
                 Syncing roster assignments and draft grades from the finalized board…
               </p>
             )}
             {summaryError && (
-              <p className="text-xs text-amber-300/90">{summaryError}</p>
+              <p className="text-xs d31-bad">{summaryError}</p>
             )}
             {(session.devy?.enabled || session.c2c?.enabled || summaryPayload?.devyRounds?.length || summaryPayload?.c2cCollegeRounds?.length) && (
-              <div className="rounded-xl border border-white/10 bg-white/5 p-4" data-testid="post-draft-summary-card-devy">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50 mb-2">Devy / C2C</h2>
-                <ul className="space-y-1 text-sm text-white/80">
+              <div className="rounded-xl border d31-border d31-surface p-4" data-testid="post-draft-summary-card-devy">
+                <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted mb-2">Devy / C2C</h2>
+                <ul className="space-y-1 text-sm d31-text">
                   {(summaryPayload?.devyRounds ?? session.devy?.devyRounds ?? []).length ? (
                     <li>Devy rounds: {(summaryPayload?.devyRounds ?? session.devy?.devyRounds ?? []).join(', ')}</li>
                   ) : null}
@@ -702,7 +667,7 @@ export function PostDraftView({
 
         {tab === 'teams' && (
           <section className="space-y-3" data-testid="post-draft-teams-panel">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50">Team-by-team results</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted">Team-by-team results</h2>
             {effectiveTeamResults.map((entry) => {
               return (
                 <TeamResultsCard
@@ -720,27 +685,27 @@ export function PostDraftView({
 
         {tab === 'roster' && (
           <section data-testid="post-draft-roster-panel">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50 mb-3">My drafted roster</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted mb-3">My drafted roster</h2>
             {myPicks.length === 0 ? (
-              <p className="text-white/60">No picks for your team in this draft.</p>
+              <p className="d31-muted">No picks for your team in this draft.</p>
             ) : (
               <ul className="space-y-2">
                 {myPicks.map((p) => (
                   <li
                     key={p.id}
-                    className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-3 py-2"
+                    className="flex items-center justify-between rounded-lg border d31-border d31-surface px-3 py-2"
                   >
-                    <span className="flex min-w-0 items-center gap-2 font-medium text-white/90">
+                    <span className="flex min-w-0 items-center gap-2 font-medium d31-text">
                       <DraftPlayerFace name={p.playerName} headshotUrl={photoByOverall.get(p.overall)} team={p.team} position={p.position} sport={sport} size={28} testIdBase="post-draft-my-face" />
                       {p.playerName}
                       {c2cCollegeRounds.length > 0 && c2cCollegeRounds.includes(p.round) ? (
                         <span className="ml-1 rounded bg-violet-500/20 px-1 py-0.5 text-[11px] font-medium text-violet-100">College</span>
                       ) : c2cCollegeRounds.length > 0 ? (
-                        <span className="ml-1 rounded bg-cyan-500/20 px-1 py-0.5 text-[11px] font-medium text-cyan-100">Pro</span>
+                        <span className="ml-1 rounded d31-tint px-1 py-0.5 text-[11px] font-medium d31-accent">Pro</span>
                       ) : null}
                     </span>
-                    <span className="text-xs text-white/50">{p.position}{p.team ? ` · ${p.team}` : ''}</span>
-                    <span className="text-[11px] text-white/40">#{p.overall}</span>
+                    <span className="text-xs d31-muted">{p.position}{p.team ? ` · ${p.team}` : ''}</span>
+                    <span className="text-[11px] d31-muted">#{p.overall}</span>
                   </li>
                 ))}
               </ul>
@@ -750,9 +715,9 @@ export function PostDraftView({
 
         {tab === 'replay' && (
           <section data-testid="post-draft-replay-panel">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50 mb-3">Pick log (replay)</h2>
-            <div className="mb-3 rounded-xl border border-white/10 bg-white/5 p-3">
-              <p className="text-[11px] text-white/55 mb-2">Replay controls</p>
+            <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted mb-3">Pick log (replay)</h2>
+            <div className="mb-3 rounded-xl border d31-border d31-surface p-3">
+              <p className="text-[11px] d31-muted mb-2">Replay controls</p>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -761,7 +726,7 @@ export function PostDraftView({
                     setReplayPlaying(false)
                     setReplayIndex(0)
                   }}
-                  className="rounded border border-white/20 bg-black/25 px-2.5 py-1.5 text-xs text-white/80 hover:bg-white/10"
+                  className="rounded border d31-border d31-box px-2.5 py-1.5 text-xs d31-text d31-hover"
                 >
                   <SkipBack className="h-3.5 w-3.5 inline mr-1" />
                   Restart
@@ -773,7 +738,7 @@ export function PostDraftView({
                     setReplayPlaying(false)
                     setReplayIndex((prev) => Math.max(0, prev - 1))
                   }}
-                  className="rounded border border-white/20 bg-black/25 px-2.5 py-1.5 text-xs text-white/80 hover:bg-white/10"
+                  className="rounded border d31-border d31-box px-2.5 py-1.5 text-xs d31-text d31-hover"
                 >
                   Prev
                 </button>
@@ -781,7 +746,7 @@ export function PostDraftView({
                   type="button"
                   data-testid="post-draft-replay-play-toggle"
                   onClick={() => setReplayPlaying((prev) => !prev)}
-                  className="rounded border border-cyan-300/30 bg-cyan-500/10 px-2.5 py-1.5 text-xs text-cyan-100 hover:bg-cyan-500/20"
+                  className="rounded border d31-border d31-tint px-2.5 py-1.5 text-xs d31-accent d31-hover"
                 >
                   {replayPlaying ? (
                     <>
@@ -802,22 +767,22 @@ export function PostDraftView({
                     setReplayPlaying(false)
                     setReplayIndex((prev) => Math.min(effectivePickLog.length - 1, prev + 1))
                   }}
-                  className="rounded border border-white/20 bg-black/25 px-2.5 py-1.5 text-xs text-white/80 hover:bg-white/10"
+                  className="rounded border d31-border d31-box px-2.5 py-1.5 text-xs d31-text d31-hover"
                   disabled={effectivePickLog.length === 0}
                 >
                   Next
                   <SkipForward className="h-3.5 w-3.5 inline ml-1" />
                 </button>
-                <span className="text-[11px] text-white/60" data-testid="post-draft-replay-progress">
+                <span className="text-[11px] d31-muted" data-testid="post-draft-replay-progress">
                   {effectivePickLog.length === 0 ? 'No picks' : `${activeReplayIndex + 1} / ${effectivePickLog.length}`}
                 </span>
               </div>
               {activeReplayPick && (
-                <div className="mt-3 rounded-lg border border-cyan-300/25 bg-cyan-500/8 px-3 py-2" data-testid="post-draft-replay-active-pick">
-                  <p className="text-cyan-100 font-medium">
+                <div className="mt-3 rounded-lg border d31-border d31-tint px-3 py-2" data-testid="post-draft-replay-active-pick">
+                  <p className="d31-accent font-medium">
                     {activeReplayPick.pickLabel} · {activeReplayPick.playerName}
                   </p>
-                  <p className="text-xs text-white/70">
+                  <p className="text-xs d31-muted">
                     {activeReplayPick.position}
                     {activeReplayPick.team ? ` · ${activeReplayPick.team}` : ''}
                     {activeReplayPick.displayName ? ` · ${activeReplayPick.displayName}` : ''}
@@ -825,26 +790,26 @@ export function PostDraftView({
                 </div>
               )}
             </div>
-            {replayLoading && <p className="text-xs text-white/50 mb-2">Loading replay payload…</p>}
-            {replayError && <p className="text-xs text-amber-300/90 mb-2">{replayError}</p>}
+            {replayLoading && <p className="text-xs d31-muted mb-2">Loading replay payload…</p>}
+            {replayError && <p className="text-xs d31-bad mb-2">{replayError}</p>}
             <ol className="space-y-1.5">
               {effectivePickLog.map((p, idx) => (
                 <li
                   key={p.id}
                   className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left ${
                     idx === activeReplayIndex
-                      ? 'border-cyan-300/35 bg-cyan-500/10'
+                      ? 'd31-border d31-tint'
                       : idx < activeReplayIndex
-                        ? 'border-white/10 bg-white/5'
-                        : 'border-white/8 bg-black/20'
+                        ? 'd31-border d31-surface'
+                        : 'd31-border d31-box'
                   }`}
                   data-testid={`post-draft-replay-item-${idx}`}
                 >
-                  <span className="tabular-nums text-white/50 w-8">#{p.overall}</span>
+                  <span className="tabular-nums d31-muted w-8">#{p.overall}</span>
                   <DraftPlayerFace name={p.playerName} headshotUrl={photoByOverall.get(p.overall)} team={p.team} position={p.position} sport={sport} size={24} testIdBase="post-draft-replay-face" />
-                  <span className="flex-1 font-medium text-white/90 truncate">{p.playerName}</span>
-                  <span className="text-xs text-white/50 shrink-0">{p.position}</span>
-                  <span className="text-xs text-white/40 max-w-[80px] truncate">{p.displayName ?? ''}</span>
+                  <span className="flex-1 font-medium d31-text truncate">{p.playerName}</span>
+                  <span className="text-xs d31-muted shrink-0">{p.position}</span>
+                  <span className="text-xs d31-muted max-w-[80px] truncate">{p.displayName ?? ''}</span>
                 </li>
               ))}
             </ol>
@@ -853,73 +818,73 @@ export function PostDraftView({
 
         {tab === 'recap' && (
           <section className="space-y-3" data-testid="post-draft-ai-recap-panel">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50">Chimmy recap</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted">Chimmy recap</h2>
             {recapSectionsLoading && (
-              <p className="text-white/60 text-xs">Building deterministic recap cards…</p>
+              <p className="d31-muted text-xs">Building deterministic recap cards…</p>
             )}
             {recapSectionsError && (
-              <p className="text-amber-300/90 text-xs">{recapSectionsError}</p>
+              <p className="d31-bad text-xs">{recapSectionsError}</p>
             )}
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3" data-testid="post-draft-recap-card-narrative">
-                <p className="text-[11px] uppercase tracking-wider text-white/50">League narrative recap</p>
-                <p className="mt-1.5 text-sm text-white/90">{activeRecapSections.leagueNarrativeRecap}</p>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="rounded-xl border d31-border d31-surface p-3" data-testid="post-draft-recap-card-narrative">
+                <p className="d31-label">League recap</p>
+                <p className="mt-1.5 text-sm d31-text">{activeRecapSections.leagueNarrativeRecap}</p>
               </div>
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3" data-testid="post-draft-recap-card-strategy">
-                <p className="text-[11px] uppercase tracking-wider text-white/50">Strategy recap</p>
-                <p className="mt-1.5 text-sm text-white/90">{activeRecapSections.strategyRecap}</p>
+              <div className="rounded-xl border d31-border d31-surface p-3" data-testid="post-draft-recap-card-strategy">
+                <p className="d31-label">Strategy recap</p>
+                <p className="mt-1.5 text-sm d31-text">{activeRecapSections.strategyRecap}</p>
               </div>
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3" data-testid="post-draft-recap-card-value">
-                <p className="text-[11px] uppercase tracking-wider text-white/50">Best / worst value</p>
-                <p className="mt-1.5 text-sm text-white/90">{activeRecapSections.bestWorstValueExplanation}</p>
+              <div className="rounded-xl border d31-border d31-surface p-3" data-testid="post-draft-recap-card-value">
+                <p className="d31-label">Steals and reaches</p>
+                <p className="mt-1.5 text-sm d31-text">{activeRecapSections.bestWorstValueExplanation}</p>
               </div>
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3" data-testid="post-draft-recap-card-chimmy">
-                <p className="text-[11px] uppercase tracking-wider text-white/50">Chimmy debrief</p>
-                <p className="mt-1.5 text-sm text-cyan-100">{activeRecapSections.chimmyDraftDebrief}</p>
+              <div className="rounded-xl border d31-border d31-surface p-3" data-testid="post-draft-recap-card-chimmy">
+                <p className="d31-label">Chimmy debrief</p>
+                <p className="mt-1.5 text-sm d31-accent">{activeRecapSections.chimmyDraftDebrief}</p>
               </div>
             </div>
             <BestBallRecapCard recap={activeRecapSections.bestBallRecap} currentUserRosterId={currentUserRosterId} />
-            <div data-testid="post-draft-recap-card-team-grades" className="rounded-2xl border border-white/10 bg-gradient-to-br from-[#0a1228]/80 to-[#070d1c]/90 p-4">
+            <div data-testid="post-draft-recap-card-team-grades" className="rounded-2xl border d31-border d31-surface p-4">
               <div className="mb-3 flex items-baseline justify-between">
-                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/55">Team Grades</p>
-                <p className="text-[11px] uppercase tracking-wider text-white/35">
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] d31-muted">Team Grades</p>
+                <p className="text-[11px] uppercase tracking-wider d31-muted">
                   {activeRecapSections.teamGradeExplanations.length} {activeRecapSections.teamGradeExplanations.length === 1 ? 'team' : 'teams'}
                 </p>
               </div>
               {activeRecapSections.teamGradeExplanations.length > 0 ? (
-                <div className="grid gap-2.5 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                   {activeRecapSections.teamGradeExplanations.map((entry) => {
-                    const colors = gradeBadgeClasses(entry.grade)
                     return (
                       <div
                         key={entry.rosterId}
                         data-testid={`post-draft-team-grade-card-${entry.rosterId}`}
-                        className={`flex items-start gap-3 rounded-xl border p-3 ${colors.wrapper}`}
+                        className="flex items-start gap-3 rounded-xl border p-3 d31-box d31-border"
                       >
                         <div
                           data-testid="post-draft-team-grade-letter"
-                          className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-black/35 text-2xl font-black tabular-nums ${colors.letter}`}
+                          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl d31-grade"
+                          data-grade={entry.grade.charAt(0)}
                         >
                           {entry.grade}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-baseline gap-2">
-                            <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/40">
+                            <span className="text-[11px] font-semibold uppercase tracking-[0.16em] d31-muted">
                               #{entry.rank}
                             </span>
-                            <span className="truncate text-sm font-bold text-white">{entry.displayName}</span>
-                            <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-white/50">
+                            <span className="min-w-0 text-sm font-bold d31-text">{entry.displayName}</span>
+                            <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums d31-muted">
                               {Math.round(entry.score)}
                             </span>
                           </div>
-                          <p className="mt-1 text-xs leading-snug text-white/70">{entry.explanation}</p>
+                          <p className="mt-1 text-xs leading-snug d31-muted">{entry.explanation}</p>
                         </div>
                       </div>
                     )
                   })}
                 </div>
               ) : (
-                <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-4 text-center text-xs text-white/50">
+                <p className="rounded-xl border d31-border d31-surface px-3 py-4 text-center text-xs d31-muted">
                   Deterministic team-grade explanations are syncing.
                 </p>
               )}
@@ -929,23 +894,23 @@ export function PostDraftView({
                 type="button"
                 onClick={() => void fetchRecap({ includeAiExplanation: true })}
                 data-testid="post-draft-ai-recap-generate"
-                className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-sm text-white hover:bg-cyan-500 min-h-[44px]"
+                className="inline-flex items-center gap-2 rounded-lg d31-go px-4 py-2 text-sm min-h-[44px]"
               >
                 <Sparkles className="h-4 w-4" />
                 Generate Chimmy narrative recap
               </button>
             )}
-            {recapLoading && <p className="text-white/60">Generating recap…</p>}
+            {recapLoading && <p className="d31-muted">Generating recap…</p>}
             {recapError && (
-              <p className="text-amber-400 text-sm">{recapError}</p>
+              <p className="d31-bad text-sm">{recapError}</p>
             )}
             {recap && (
-              <div className="rounded-xl border border-white/10 bg-white/5 p-4 whitespace-pre-wrap text-white/90" data-testid="post-draft-ai-recap-text">
+              <div className="rounded-xl border d31-border d31-surface p-4 whitespace-pre-wrap d31-text" data-testid="post-draft-ai-recap-text">
                 {recap}
               </div>
             )}
             {recapExecutionMode && (
-              <p className="text-[11px] text-white/60" data-testid="post-draft-ai-recap-execution">
+              <p className="text-[11px] d31-muted" data-testid="post-draft-ai-recap-execution">
                 {recapExecutionMode === 'ai_explained'
                   ? 'Execution: deterministic recap + Chimmy narrative layer'
                   : 'Execution: deterministic recap only'}
@@ -956,7 +921,7 @@ export function PostDraftView({
                 type="button"
                 onClick={() => void fetchRecap({ includeAiExplanation: true })}
                 data-testid="post-draft-ai-recap-refresh"
-                className="rounded border border-white/20 bg-black/20 px-3 py-1.5 text-xs text-white/80 hover:bg-white/10"
+                className="rounded border d31-border d31-box px-3 py-1.5 text-xs d31-text d31-hover"
               >
                 Refresh recap
               </button>
@@ -966,7 +931,7 @@ export function PostDraftView({
 
         {tab === 'share' && (
           <section className="space-y-4" data-testid="post-draft-share-panel">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-white/50">Export & share</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted">Export & share</h2>
             <div className="flex flex-col gap-2">
               <button
                 type="button"
@@ -974,59 +939,59 @@ export function PostDraftView({
                 onClick={() => void nativeShare()}
                 className="flex items-center justify-center gap-2 rounded-lg border border-violet-300/25 bg-violet-500/10 px-4 py-3 text-sm text-violet-100 hover:bg-violet-500/20 min-h-[44px]"
               >
-                {copyLabel === 'shared' ? <Check className="h-4 w-4 text-emerald-400" /> : <Share2 className="h-4 w-4" />}
+                {copyLabel === 'shared' ? <Check className="h-4 w-4 d31-good" /> : <Share2 className="h-4 w-4" />}
                 {copyLabel === 'shared' ? 'Shared' : 'Native share'}
               </button>
               <button
                 type="button"
                 onClick={copyLink}
                 data-testid="post-draft-share-copy-link"
-                className="flex items-center justify-center gap-2 rounded-lg border border-white/20 bg-white/5 px-4 py-3 text-sm text-white/90 hover:bg-white/10 min-h-[44px]"
+                className="flex items-center justify-center gap-2 rounded-lg border d31-border d31-surface px-4 py-3 text-sm d31-text d31-hover min-h-[44px]"
               >
-                {copyLabel === 'link' ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                {copyLabel === 'link' ? <Check className="h-4 w-4 d31-good" /> : <Copy className="h-4 w-4" />}
                 {copyLabel === 'link' ? 'Link copied' : 'Copy draft room link'}
               </button>
               <button
                 type="button"
                 onClick={copySummary}
                 data-testid="post-draft-share-copy-summary"
-                className="flex items-center justify-center gap-2 rounded-lg border border-white/20 bg-white/5 px-4 py-3 text-sm text-white/90 hover:bg-white/10 min-h-[44px]"
+                className="flex items-center justify-center gap-2 rounded-lg border d31-border d31-surface px-4 py-3 text-sm d31-text d31-hover min-h-[44px]"
               >
-                {copyLabel === 'summary' ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                {copyLabel === 'summary' ? <Check className="h-4 w-4 d31-good" /> : <Copy className="h-4 w-4" />}
                 {copyLabel === 'summary' ? 'Summary copied' : 'Copy summary (text)'}
               </button>
               <button
                 type="button"
                 onClick={exportReplayCsv}
                 data-testid="post-draft-export-csv"
-                className="flex items-center justify-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100 hover:bg-cyan-500/20 min-h-[44px]"
+                className="flex items-center justify-center gap-2 rounded-lg border d31-border d31-tint px-4 py-3 text-sm d31-accent d31-hover min-h-[44px]"
               >
-                {copyLabel === 'csv' ? <Check className="h-4 w-4 text-emerald-400" /> : <Download className="h-4 w-4" />}
+                {copyLabel === 'csv' ? <Check className="h-4 w-4 d31-good" /> : <Download className="h-4 w-4" />}
                 {copyLabel === 'csv' ? 'CSV exported' : 'Export replay CSV'}
               </button>
             </div>
             {shareError && (
-              <p className="text-[11px] text-amber-300/90" data-testid="post-draft-share-error">
+              <p className="text-[11px] d31-bad" data-testid="post-draft-share-error">
                 {shareError}
               </p>
             )}
-            <p className="text-[11px] text-white/50">
+            <p className="text-[11px] d31-muted">
               Share the link so others can view the draft. Summary copies a text version of rosters.
             </p>
           </section>
         )}
       </main>
 
-      <div className="shrink-0 border-t border-white/10 px-4 py-3 flex flex-wrap items-center gap-4">
+      <div className="shrink-0 border-t d31-border px-4 py-3 flex flex-wrap items-center gap-4">
         <Link
           href={`/league/${leagueId}/draft-results`}
-          className="inline-flex items-center gap-2 text-cyan-400 hover:underline text-sm"
+          className="inline-flex items-center gap-2 d31-accent hover:underline text-sm"
         >
           Draft grades & rankings
         </Link>
         <Link
           href={`/league/${leagueId}?view=draft`}
-          className="inline-flex items-center gap-2 text-white/60 hover:underline text-sm"
+          className="inline-flex items-center gap-2 d31-muted hover:underline text-sm"
         >
           Back to league
         </Link>
@@ -1050,7 +1015,7 @@ function TeamResultsCard({
 }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 overflow-hidden" data-testid={`post-draft-team-card-${slot}`}>
+    <div className="rounded-xl border d31-border d31-surface overflow-hidden" data-testid={`post-draft-team-card-${slot}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -1058,18 +1023,18 @@ function TeamResultsCard({
         className="flex w-full items-center justify-between px-4 py-3 text-left min-h-[44px] touch-manipulation"
         aria-expanded={open}
       >
-        <span className="font-medium text-white/90">{displayName}</span>
-        <span className="text-xs text-white/50">{picks.length} picks</span>
-        {open ? <ChevronDown className="h-4 w-4 text-white/50" /> : <ChevronRight className="h-4 w-4 text-white/50" />}
+        <span className="font-medium d31-text">{displayName}</span>
+        <span className="text-xs d31-muted">{picks.length} picks</span>
+        {open ? <ChevronDown className="h-4 w-4 d31-muted" /> : <ChevronRight className="h-4 w-4 d31-muted" />}
       </button>
       {open && (
-        <ul className="border-t border-white/10 px-4 py-2 space-y-1">
+        <ul className="border-t d31-border px-4 py-2 space-y-1">
           {picks.map((p) => (
             <li key={p.id} className="flex items-center gap-2 text-sm">
-              <span className="tabular-nums text-white/50 w-6">#{p.overall}</span>
+              <span className="tabular-nums d31-muted w-6">#{p.overall}</span>
               <DraftPlayerFace name={p.playerName} headshotUrl={photoByOverall?.get(p.overall)} team={p.team} position={p.position} sport={sport} size={24} testIdBase="post-draft-team-face" />
-              <span className="text-white/90">{p.playerName}</span>
-              <span className="text-xs text-white/50">{p.position}</span>
+              <span className="d31-text">{p.playerName}</span>
+              <span className="text-xs d31-muted">{p.position}</span>
             </li>
           ))}
         </ul>

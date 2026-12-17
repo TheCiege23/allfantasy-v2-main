@@ -1,4 +1,4 @@
-import { adpBasisLabel, type DraftReportCard, type ReportCardPick } from '@/lib/post-draft-manager-ranking/reportCard'
+import { adpBasisLabel, cardValueLine, ON_ADP_BAND, type DraftReportCard, type ReportCardPick } from '@/lib/post-draft-manager-ranking/reportCard'
 
 /**
  * Post-draft report card share image — 1080×1080, rendered by `next/og` (satori)
@@ -35,7 +35,7 @@ function gradeColor(grade: string): string {
 
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`)
 
-function PickPanel({ title, pick, tone }: { title: string; pick: ReportCardPick | null; tone: string }) {
+function PickPanel({ title, pick, tone, comparable }: { comparable: boolean; title: string; pick: ReportCardPick | null; tone: string }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, background: C.panel, border: `1px solid ${C.line}`, borderRadius: 24, padding: '26px 30px' }}>
       <div style={{ display: 'flex', fontSize: 20, fontWeight: 800, letterSpacing: 2, color: C.faint }}>{title}</div>
@@ -48,7 +48,7 @@ function PickPanel({ title, pick, tone }: { title: string; pick: ReportCardPick 
           <div style={{ display: 'flex', fontSize: 52, fontFamily: 'JetBrains Mono', fontWeight: 700, color: tone, marginTop: 10 }}>{`${signed(pick.delta)} spots`}</div>
         </div>
       ) : (
-        <div style={{ display: 'flex', fontSize: 26, color: C.sub, marginTop: 14 }}>None — every pick stayed near ADP</div>
+        <div style={{ display: 'flex', fontSize: 26, color: C.sub, marginTop: 14 }}>{comparable ? `No ${title === 'BEST STEAL' ? 'steal' : 'reach'} of ${ON_ADP_BAND} spots or more` : 'No comparable picks'}</div>
       )}
     </div>
   )
@@ -71,7 +71,7 @@ export function DraftReportShareCard({ card }: { card: DraftReportCard }) {
               {`Ranked #${card.rank} of ${card.teamCount} drafts`}
             </div>
             <div style={{ display: 'flex', fontSize: 24, color: C.sub, marginTop: 6 }}>
-              {`${signed(card.totalValue)} spots of value vs ADP · ${card.valuePicks} value · ${card.evenPicks} on ADP · ${card.reachPicks} reach`}
+              {cardValueLine(card)}
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 230, height: 230, borderRadius: 40, border: `4px solid ${gradeColor(card.grade)}`, background: C.panel }}>
@@ -80,8 +80,8 @@ export function DraftReportShareCard({ card }: { card: DraftReportCard }) {
         </div>
 
         <div style={{ display: 'flex', gap: 22, marginTop: 40 }}>
-          <PickPanel title="BEST STEAL" pick={card.bestSteal} tone={C.good} />
-          <PickPanel title="BIGGEST REACH" pick={card.biggestReach} tone={C.bad} />
+          <PickPanel comparable={card.adpBasis !== 'none' && card.adpBasis !== 'auction'} title="BEST STEAL" pick={card.bestSteal} tone={C.good} />
+          <PickPanel comparable={card.adpBasis !== 'none' && card.adpBasis !== 'auction'} title="BIGGEST REACH" pick={card.biggestReach} tone={C.bad} />
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', marginTop: 22, background: C.panel, border: `1px solid ${C.line}`, borderRadius: 24, padding: '24px 30px' }}>
@@ -91,7 +91,7 @@ export function DraftReportShareCard({ card }: { card: DraftReportCard }) {
               <div key={p.position} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1, background: C.bg, borderRadius: 18, padding: '14px 8px' }}>
                 <div style={{ display: 'flex', fontSize: 24, fontWeight: 800, color: C.sub }}>{p.position}</div>
                 <div style={{ display: 'flex', fontSize: 40, fontFamily: 'JetBrains Mono', fontWeight: 700, color: C.text }}>{`${p.count}`}</div>
-                <div style={{ display: 'flex', fontSize: 20, color: p.value > 0 ? C.good : p.value < 0 ? C.bad : C.faint }}>{signed(p.value)}</div>
+                <div style={{ display: 'flex', fontSize: 20, color: p.value > 0 ? C.good : p.value < 0 ? C.bad : C.faint }}>{card.adpBasis === 'none' || card.adpBasis === 'auction' ? '—' : signed(p.value)}</div>
               </div>
             ))}
           </div>

@@ -1,11 +1,12 @@
 /**
  * Deterministic post-draft scoring: value vs ADP, roster balance, positional depth,
  * upside profile, reach penalties, bye week overlap, bench value.
- * value_score = ADP - actual_pick (positive = value, negative = reach).
+ * value_score = actual_pick - ADP: a player the market takes 30th who is still there at 50 is +20, a steal.
+ * Taken 30 spots before his ADP he is -30, a reach. Same sign as `lib/draft-room/draftPulse.ts`.
  *
  * A grade says how a team drafted AGAINST ITS OWN LEAGUE. Two things make that true:
  *  - a pick's value is compared with the picks made in the same round (`leagueRelativePicks`), because
- *    an ADP list that runs deeper than the draft makes every pick in the room look like a steal;
+ *    an ADP list that runs deeper than the draft makes every pick in the room look like a reach;
  *  - the letter comes from where the team stands in its league (`gradesAgainstLeague`), not from a fixed
  *    cut-off. Measured in production 2026-12-17: 36 of 44 NBA teams held an A or A+, 49 of 54 NCAAB
  *    teams a D, and whole leagues shared one letter.
@@ -16,6 +17,7 @@ import { getAdpMapForLeague, getAdpForPick } from './adpResolver'
 import { median } from '@/lib/draft-intel/gradeDraftPicks'
 import { draftTitleOutlook, type TitleRules } from './draftTitleOutlook'
 import { scoreToLetterGrade } from './gradeMapper'
+import { ON_ADP_BAND } from './reportCard'
 import type { PickScoreEntry, ManagerRankingEntry, DraftResultsPayload } from './types'
 import { normalizeToSupportedSport, type SupportedSport } from '@/lib/sport-scope'
 
@@ -110,20 +112,25 @@ function normalizePositionForSport(sport: SupportedSport, rawPosition: string): 
 }
 
 /**
- * Score each pick: valueScore = adp - actual_pick.
+ * Score each pick: valueScore = actual_pick - adp.
  * ADP is the market ADP recorded when the pick was made (`adpAtPick`) when present —
  * what the manager actually faced — else today's AI ADP for the format. When neither
  * matches, actual_pick is used as neutral (valueScore = 0).
  */
 function scorePicks(
   picks: DraftPickSnapshot[],
-  adpMap: Map<string, number>
+  adpMap: Map<string, number>,
+  auction: boolean
 ): PickScoreEntry[] {
   return picks.map((p) => {
+    const recorded = p.adpAtPick
     const current = getAdpForPick(adpMap, p.playerName, p.position, p.team ?? null, Number.NaN)
-    const adpSource = p.adpAtPick != null ? 'at_pick' : Number.isNaN(current) ? 'none' : 'current'
-    const adp = p.adpAtPick ?? (Number.isNaN(current) ? p.overall : current)
-    const valueScore = round1(adp - p.overall)
+    // Nomination order has no market value. Invalid ranks cannot be steals.
+    const adpSource = auction ? 'none'
+      : recorded != null && Number.isFinite(recorded) && recorded > 0 ? 'at_pick'
+      : Number.isFinite(current) && current > 0 ? 'current' : 'none'
+    const adp = adpSource === 'at_pick' ? recorded! : adpSource === 'current' ? current : p.overall
+    const valueScore = round1(p.overall - adp)
     return {
       id: p.id,
       overall: p.overall,
@@ -177,15 +184,15 @@ export function gradesAgainstLeague(rawScores: readonly number[]): number[] {
   )
 }
 
-/** The pick that went furthest past its ADP, or null when none did. */
+/** The pick that went furthest past its ADP, or null when every pick was on ADP or early. */
 function bestValue(picks: PickScoreEntry[]): PickScoreEntry | null {
-  const value = picks.filter((pick) => pick.valueScore > 0)
+  const value = picks.filter((pick) => pick.valueScore >= ON_ADP_BAND)
   return value.length ? value.reduce((left, right) => (left.valueScore >= right.valueScore ? left : right)) : null
 }
 
 /** The pick taken furthest ahead of its ADP, or null when none was: a good-value pick is never a reach. */
 function worstReachOf(picks: PickScoreEntry[]): PickScoreEntry | null {
-  const reaches = picks.filter((pick) => pick.valueScore < 0)
+  const reaches = picks.filter((pick) => pick.valueScore <= -ON_ADP_BAND)
   return reaches.length ? reaches.reduce((left, right) => (left.valueScore <= right.valueScore ? left : right)) : null
 }
 
@@ -341,7 +348,8 @@ function computeTeamMetrics(
   }
 }
 
-function buildDeterministicExplanation(entry: ManagerRankingEntry): string {
+function buildDeterministicExplanation(entry: ManagerRankingEntry, auction: boolean): string {
+  if (auction) return `Ranked #${entry.rank} with grade ${entry.grade}. The grade reflects roster build only. Nomination order does not measure auction value.`
   if (!entry.picks.some((pick) => pick.adpSource !== 'none')) {
     return `Ranked #${entry.rank} with grade ${entry.grade}. No ADP matched these picks, so the grade reflects roster build only.`
   }
@@ -349,17 +357,18 @@ function buildDeterministicExplanation(entry: ManagerRankingEntry): string {
     entry.totalValueScore >= 10
       ? 'got more value against ADP than the league did'
       : entry.totalValueScore <= -10
-        ? 'reached past ADP more than the league did'
+        ? 'picked earlier than the league did relative to ADP'
         : 'matched the league for value against ADP'
   const depthTone =
     entry.positionalDepthScore >= 8
       ? 'strong positional depth'
       : 'moderate positional depth with room to improve'
-  const riskTone =
-    entry.reachPenaltyScore >= 5.5
-      ? 'controlled reaches well'
-      : 'took multiple reach penalties'
-  return `Ranked #${entry.rank} with grade ${entry.grade}. This roster ${valueTone}, maintained ${depthTone}, and ${riskTone}.`
+  // The reach line names the pick, so it can never contradict the value line before it.
+  const reach = entry.worstReach
+  const reachLine = reach
+    ? `Its biggest reach was ${reach.playerName}, ${Math.abs(reach.valueScore)} spots before ADP.`
+    : 'It made no big reaches.'
+  return `Ranked #${entry.rank} with grade ${entry.grade}. This roster ${valueTone} and has ${depthTone}. ${reachLine}`
 }
 
 export async function computeDraftResults(input: ScoringInput): Promise<DraftResultsPayload> {
@@ -378,8 +387,9 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
     formatKey,
   } = input
   const supportedSport = normalizeToSupportedSport(sport)
-  const adpMap = await getAdpMapForLeague(supportedSport, isDynasty, formatKey)
-  const scoredPicks = scorePicks(picks, adpMap)
+  const auction = draftType === 'auction'
+  const adpMap = auction ? new Map<string, number>() : await getAdpMapForLeague(supportedSport, isDynasty, formatKey)
+  const scoredPicks = scorePicks(picks, adpMap, auction)
   const totalPicks = rounds * teamCount
   const titleOutlook = draftTitleOutlook(input)
 
@@ -396,6 +406,7 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
     team: p.team,
     valueScore: p.valueScore,
     adp: p.adp,
+    adpSource: p.adpSource,
   }))
 
   const bestPickOfDraft = bestValue(scoredPicks)
@@ -442,7 +453,7 @@ export async function computeDraftResults(input: ScoringInput): Promise<DraftRes
   managerRankings.sort((left, right) => right.score - left.score)
   managerRankings.forEach((m, i) => {
     m.rank = i + 1
-    m.explanation = buildDeterministicExplanation(m)
+    m.explanation = buildDeterministicExplanation(m, auction)
   })
 
   return {
