@@ -145,32 +145,24 @@ export async function upsertDraftGrades(args: {
   season: string
   grades: Array<{ rosterId: string; grade: string; score: number; breakdown: any }>
 }) {
-  await prisma.$transaction(
-    args.grades.map((g) =>
-      prisma.draftGrade.upsert({
-        where: {
-          uniq_draft_grade_league_season_roster: {
-            leagueId: args.leagueId,
-            season: args.season,
-            rosterId: g.rosterId
-          }
-        },
-        update: {
-          grade: g.grade,
-          score: g.score,
-          breakdown: g.breakdown
-        },
-        create: {
-          leagueId: args.leagueId,
-          season: args.season,
-          rosterId: g.rosterId,
-          grade: g.grade,
-          score: g.score,
-          breakdown: g.breakdown
-        }
+  // A percentile estimate must never replace the completed draft's pick-based grades.
+  return prisma.$transaction(async tx => {
+    const existing = await tx.draftGrade.findMany({
+      where: { leagueId: args.leagueId, season: args.season },
+      select: { breakdown: true },
+    })
+    if (existing.some(row => Array.isArray((row.breakdown as { picks?: unknown } | null)?.picks))) return false
+    for (const g of args.grades) {
+      const key = { leagueId: args.leagueId, season: args.season, rosterId: g.rosterId }
+      const data = { grade: g.grade, score: g.score, breakdown: g.breakdown }
+      await tx.draftGrade.upsert({
+        where: { uniq_draft_grade_league_season_roster: key },
+        create: { ...key, ...data },
+        update: data,
       })
-    )
-  )
+    }
+    return true
+  }, { isolationLevel: 'Serializable' })
 }
 
 export async function getDraftGrades(args: { leagueId: string; season: string }) {

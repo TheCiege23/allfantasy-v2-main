@@ -3,6 +3,8 @@
  * Deterministic scoring; supports NFL, NHL, NBA, MLB, NCAAB, NCAAF, Soccer.
  */
 
+export const GRADE_VERSION = 'slot-minus-adp-v1'
+
 export interface PickScoreEntry {
   id: string
   overall: number

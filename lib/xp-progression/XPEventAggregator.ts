@@ -157,7 +157,6 @@ export async function aggregateXPForManager(
 
   if (leagueIds.length > 0) {
     const resolvedRosterIds = resolveSeasonResultRosterIds(rosters)
-    const rosterIdSet = new Set<string>(resolvedRosterIds.rosterIds)
     const draftGrades = await prisma.draftGrade.findMany({
       where: {
         leagueId: { in: leagueIds },
@@ -171,7 +170,7 @@ export async function aggregateXPForManager(
       },
     })
     for (const grade of draftGrades) {
-      if (!rosterIdSet.has(grade.rosterId)) continue
+      if (!resolvedRosterIds.rosterIdsByLeague.get(grade.leagueId)?.includes(grade.rosterId)) continue
       const score = Number(grade.score ?? 0)
       if (!isDraftGradeAccurate(grade.grade, score)) continue
       eventSeeds.push({

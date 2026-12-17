@@ -3,6 +3,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { SYSTEM_LEAGUE_OWNER_ID } from '@/lib/league-import/systemLeagueOwner'
 
 const DEFAULT_LIMIT = 25
@@ -79,10 +80,12 @@ async function batchResolveDraftGradeManagers(
   if (rosterPairs.length > 0) {
     const rosters = await prisma.roster.findMany({
       where: { OR: rosterPairs.map((p) => ({ leagueId: p.leagueId, id: p.id })) },
-      select: { leagueId: true, id: true, platformUserId: true },
+      select: { leagueId: true, id: true, platformUserId: true, managerUserId: true },
     })
     for (const r of rosters) {
-      if (r.platformUserId) result.set(`${r.leagueId}:${r.id}`, r.platformUserId)
+      const managerId = r.platformUserId && !isSeatPlaceholderUserId(r.platformUserId)
+        ? r.platformUserId : r.managerUserId
+      if (managerId) result.set(`${r.leagueId}:${r.id}`, managerId)
     }
   }
 
@@ -116,7 +119,8 @@ async function batchResolveDraftGradeManagers(
     })
     const sleeperToLegacy = new Map(legacyLeagues.map((l) => [l.sleeperLeagueId, l.id]))
     const legacyKeys = keys.filter((k) => sleeperToLegacy.has(k.leagueId) && !result.has(`${k.leagueId}:${k.rosterId}`))
-    const rosterIdNums = legacyKeys.map((k) => ({ k, num: parseInt(k.rosterId, 10) })).filter(({ num }) => !Number.isNaN(num))
+    const rosterIdNums = legacyKeys.filter(k => /^\d+$/.test(k.rosterId))
+      .map(k => ({ k, num: Number(k.rosterId) })).filter(({ num }) => Number.isSafeInteger(num) && num <= 2147483647)
     if (rosterIdNums.length > 0) {
       const legacyRosterPairs = await prisma.legacyRoster.findMany({
         where: {
@@ -151,6 +155,7 @@ export async function getBestDraftGradesLeaderboard(options: {
 
   const grades = await prisma.draftGrade.findMany({
     select: { leagueId: true, rosterId: true, score: true, grade: true },
+    orderBy: [{ season: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
   })
 
   const uniqueKeys = Array.from(
@@ -162,7 +167,7 @@ export async function getBestDraftGradesLeaderboard(options: {
   for (const g of grades) {
     const key = `${g.leagueId}:${g.rosterId}`
     const managerId = resolveMap.get(key) ?? null
-    if (!managerId) continue
+    if (!managerId || isSeatPlaceholderUserId(managerId) || managerId === SYSTEM_LEAGUE_OWNER_ID) continue
     const score = Number(g.score)
     if (Number.isNaN(score)) continue
     const cur = byManager.get(managerId) ?? { sum: 0, count: 0, grades: [] }
@@ -183,7 +188,7 @@ export async function getBestDraftGradesLeaderboard(options: {
       })
     }
   })
-  rows.sort((a, b) => b.avgScore - a.avgScore)
+  rows.sort((a, b) => b.avgScore - a.avgScore || a.managerId.localeCompare(b.managerId))
 
   const managerIds = rows.slice(0, limit).map((r) => r.managerId)
   const displayNames = await getDisplayNames(managerIds)
