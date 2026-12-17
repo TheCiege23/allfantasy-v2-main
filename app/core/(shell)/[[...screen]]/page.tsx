@@ -171,6 +171,7 @@ import { leagueArtUrl } from '@/lib/core-app/leagueArt'
 import { getRailMatchups } from '@/lib/core-app/railMatchups'
 import { playoffPosition } from '@/lib/core-app/playoffPosition'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
+import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import type { WeekLineups } from '@/lib/core-app/weekLineups'
 import {
@@ -1368,6 +1369,7 @@ export default async function AfCorePage({
      * Your record and place per league, for the league list's "6-3 · 2nd" line (railRecords.ts). Two
      * set-based reads, budgeted like the matchups above; a failure is an empty map and no line.
      */
+    timeShell('railPlayoffBrackets', getRailPlayoffBrackets(userId, playedLeagues.filter(l => !pausedSyncLeagueIds?.has(l.id)).map(l => l.id))),
     timeShell('railRecords', getRailRecords(userId, playedLeagues.map((l) => l.id)).catch(() => ({}))),
   ])
   // Awaited below the admin gate. Every read above degrades rather than throws, but should one
@@ -1418,6 +1420,7 @@ export default async function AfCorePage({
     [unreadNotifications, shellUser],
     chatUnread,
     access,
+    railPlayoffBrackets,
     railRecords,
   ] = await shellReads
   await railHubsRead
@@ -1883,6 +1886,7 @@ export default async function AfCorePage({
       /* The rail's scores arrive after the shell paints, published by `RailScoresSlot` below. */
       railMatchups={undefined}
       railRecords={railRecords}
+      playoffBrackets={railPlayoffBrackets}
       playoffPositions={Object.fromEntries(playedLeagues.map(l => [
         l.id,
         pausedSyncLeagueIds?.has(l.id) ? null : playoffPosition(

@@ -303,3 +303,7 @@
 }
 .af-core.af-directory .af-mlg-controls:has(.af-playoff-filter) .af-ml-search { flex: 1 1 145px; }
 .af-core.af-directory .af-mlg-controls .af-playoff-filter { min-height: 50px; }
+
+.af-core .af-playoff-position[data-bracket=eliminated] { color: var(--text2); }
+.af-core .af-playoff-position[data-bracket=champion],
+.af-core .af-playoff-position[data-bracket=contention] { color: var(--accent); font-weight: 800; }

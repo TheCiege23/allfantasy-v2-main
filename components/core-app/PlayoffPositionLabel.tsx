@@ -2,6 +2,7 @@
 
 import { createContext } from 'react'
 import { useMessages } from '@/components/i18n/useMessages'
+import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
 
@@ -16,4 +17,11 @@ export function PlayoffPositionLabel({ position }: { position: PlayoffPosition }
       {inside ? msg.playoffInside : msg.playoffOutside} · {msg.playoffLine(spots)}
     </span>
   )
+}
+
+export const PlayoffBrackets = createContext<Readonly<Record<string, PlayoffBracketStatus>>>({})
+
+export function PlayoffBracketLabel({ status }: { status: PlayoffBracketStatus }) {
+  const msg = useMessages(railRowMessages)
+  return <span className="af-playoff-position" data-bracket={status}>{msg.bracketStatus[status]}</span>
 }
