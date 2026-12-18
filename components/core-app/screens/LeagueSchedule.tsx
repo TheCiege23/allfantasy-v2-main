@@ -228,25 +228,22 @@ export default function LeagueSchedule({
       ) : null}
     </>
   )
-  return (
-    /*
-      `af-sched`, not `af-sg` (2026-11-24): `af-sg` is the screen-guide strip's class (screen-guide.css), and
-      on this root it drew the strip's border and background around the page's whole top.
-    */
-    <div className="af-tw af-sched">
-      {/*
-        No intro sentence under the headline (2026-11-24, the simplify pass): the headline already says
-        who is next and when, and the sections below are titled.
-      */}
+  const heading = (
       <PageHeader
         className="af-tw-heading"
         eyebrow={m.eyebrow(data.league.name)}
         title={title}
         actions={<Link href={native?.tabHref('team') ?? `/core/my-team?league=${leagueId}`}>Plan your roster</Link>}
       />
-      {dynasty && !native ? (
-        <DynastySchedule initialWeekly={params?.has('week')} key={leagueId} leagueId={data.league.id} week={currentWeek}>{weekly}</DynastySchedule>
-      ) : weekly}
+  )
+  if (native) return <>{heading}{weekly}</>
+  return (
+    <div className="af-tw af-sched" data-dynasty-weekly={dynasty || undefined}>
+      {dynasty ? (
+        <DynastySchedule initialWeekly={params?.has('week')} key={leagueId} leagueId={data.league.id} week={currentWeek} heading={heading}>
+          {weekly}
+        </DynastySchedule>
+      ) : <>{heading}{weekly}</>}
     </div>
   )
 }

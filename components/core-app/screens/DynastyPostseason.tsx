@@ -89,8 +89,8 @@ export function Bracket({ games, title }: { games: Game[]; title: string }) {
   )
 }
 
-export function DynastySchedule({ children, leagueId, week, native, initialWeekly = false }: {
-  initialWeekly?: boolean; children: ReactNode; leagueId: string; week?: number | null; native?: boolean
+export function DynastySchedule({ children, heading, leagueId, week, native, initialWeekly = false }: {
+  heading?: ReactNode; initialWeekly?: boolean; children: ReactNode; leagueId: string; week?: number | null; native?: boolean
 }) {
   const [weekly, setWeekly] = useState(initialWeekly)
   return <>
@@ -98,6 +98,7 @@ export function DynastySchedule({ children, leagueId, week, native, initialWeekl
       <button type="button" aria-pressed={!weekly} onClick={() => setWeekly(false)}>Playoffs</button>
       <button type="button" aria-pressed={weekly} onClick={() => setWeekly(true)}>Weekly schedule</button>
     </div>
+    {heading}
     {weekly ? children : <DynastyPostseason leagueId={leagueId} week={week} native={native} fallback={children} />}
   </>
 }

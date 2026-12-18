@@ -42,9 +42,13 @@ function DynastyScheduleTab({ league, isCommissioner }: Props) {
   const params = useSearchParams()
   const [week, selectWeek] = useState(Number(params?.get('week')) || null)
   return (
-    <DynastySchedule leagueId={league.id} week={league.currentWeek} native initialWeekly={week != null}>
-      <Weekly key={week ?? 'current'} week={week} selectWeek={selectWeek} league={league} isCommissioner={isCommissioner} />
-    </DynastySchedule>
+    <div className="af-core" style={{ minWidth: 0, width: '100%' }}>
+      <div className="af-tw af-sched" data-dynasty-weekly>
+        <DynastySchedule leagueId={league.id} week={league.currentWeek} native initialWeekly={week != null}>
+          <Weekly key={week ?? 'current'} week={week} selectWeek={selectWeek} league={league} isCommissioner={isCommissioner} />
+        </DynastySchedule>
+      </div>
+    </div>
   )
 }
 
@@ -72,11 +76,9 @@ function Weekly({ league, isCommissioner, week, selectWeek }: Props & {
     </div>
   )
   return (
-    <div className="af-core" style={{ minWidth: 0, width: '100%' }}>
-      <LeagueSchedule {...payload} native={{
+    <LeagueSchedule {...payload} native={{
         selectWeek, isCommissioner, tradeDeadlineWeek: league.tradeDeadlineWeek,
         tabHref: tab => `/league/${encodeURIComponent(league.id)}?tab=${tab}`,
-      }} />
-    </div>
+    }} />
   )
 }

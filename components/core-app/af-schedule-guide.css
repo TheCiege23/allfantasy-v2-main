@@ -170,3 +170,20 @@
   border-color: var(--warn, #f5c451);
   color: var(--warn, #f5c451);
 }
+
+/* Both schedule hosts share this frame. The preview also loads dashboard card styles. */
+.af-core .af-tw[data-dynasty-weekly] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 18px;
+  line-height: 1.6;
+}
+@media (max-width: 720px) {
+  .af-core .af-tw[data-dynasty-weekly] { padding: 10px 12px; font-size: 16px; }
+}
