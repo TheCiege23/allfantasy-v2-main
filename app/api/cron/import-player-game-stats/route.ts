@@ -554,7 +554,7 @@ async function handle(req: NextRequest) {
     // Weekly private forecast study. Leave room for the bounded read transaction.
     let forecastAccuracy: ForecastAccuracyRecord | { error: string } | null = null
     if (!dryRun && !explicitWeek && Date.now() - startedAt < RUN_BUDGET_MS - 45_000) {
-      forecastAccuracy = await gradeSeasonForecasts(resolved.season).catch((err: unknown) => ({
+      forecastAccuracy = await gradeSeasonForecasts(resolved.season, new Date(), 'scheduled').catch((err: unknown) => ({
         error: (err instanceof Error ? err.message : String(err)).slice(0, 200),
       }))
     }
