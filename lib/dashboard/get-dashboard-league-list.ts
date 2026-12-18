@@ -213,6 +213,25 @@ function computeUserRole(
   return 'member'
 }
 
+/** The role relations are restricted to this viewer by the sidebar query. */
+export function sidebarViewerIsCommissioner(row: {
+  platform: string | null
+  userId: string | null
+  isCommissioner: boolean | null
+  teams: { isCommissioner: boolean | null; isCoCommissioner: boolean | null }[]
+  redraftMembers: { role: string }[]
+}, viewerUserId: string, settings: unknown): boolean {
+  return resolveViewerLeagueCommissioner({
+    platform: row.platform ?? '',
+    leagueRowOwnerId: row.userId ?? '',
+    viewerUserId,
+    leagueIsCommissionerFlag: Boolean(row.isCommissioner),
+    membershipRole: row.redraftMembers.find(member => member.role === 'COMMISSIONER')?.role,
+    team: row.teams.find(team => team.isCommissioner || team.isCoCommissioner),
+    settings,
+  })
+}
+
 /** Dashboard viewer is commissioner/co-commish for this league row (not necessarily `League.userId`). */
 export function resolveViewerLeagueCommissioner(params: {
   platform: string

@@ -403,9 +403,12 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   // Opens on All every time (owner, 2026-11-28: "it should show all leagues so the user can choose"): a filter left on
   // "On AF" last time hid every synced league the next time the switcher opened.
   const openSwitcher = () => { setQuery(''); setFilter('All'); setSwitcherOpen(true) }
+  const commissionerCount = leagues.filter(row => row.isCommissioner).length
   const visibleLeagues = leagues.filter(row => {
     const hosted = isNativePlatform(row.platform)
-    return row.name.toLowerCase().includes(query.toLowerCase()) && (filter === 'All' || filter === 'On AF' && hosted || filter === 'Synced' && !hosted || filter === 'Live' && nativeLeaguePhase(row) === 'Regular season')
+    if (!row.name.toLowerCase().includes(query.toLowerCase())) return false
+    if (filter === 'Commissioner') return row.isCommissioner
+    return filter === 'All' || filter === 'On AF' && hosted || filter === 'Synced' && !hosted || filter === 'Live' && nativeLeaguePhase(row) === 'Regular season'
   })
   const leagueTile = (row: UserLeague, expanded = false, onClick?: () => void, view: LeagueRailRowView = railView(row), section?: string) => <LeagueRailRow key={row.id} view={view} href={leagueSectionHref(row, activeTab)} active={row.id === league.id} expanded={expanded} isCommissioner={row.isCommissioner} onClick={onClick} unread={unread[row.id] ?? 0} favorite={favoriteSet.has(row.id)} hold={section && !drag.reorderMode ? hold : undefined} drag={section ? drag : undefined} section={section} />
   const railFacts = new Map<string, RailRowFacts>(orderedLeagues.map(row => [row.id, { live: railView(row).isLive, commissioner: Boolean(row.isCommissioner), needs: Boolean(railView(row).attention?.length) }]))
@@ -610,7 +613,20 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
       <div className="nl-switcher-title"><span className="nl-switcher-brand" aria-hidden>AF</span><h2>{tNl('nativeLeague.switcher.title')}</h2><button type="button" onClick={() => setSwitcherOpen(false)} aria-label={tNl('nativeLeague.switcher.close')}><X aria-hidden /></button></div>
       <div className="nl-switcher-actions" data-testid="nl-switcher-actions"><Link className="nl-button nl-primary" href="/create-league">{tNl('nativeLeague.switcher.createLeague')}</Link><Link className="nl-button" href="/import">{tNl('nativeLeague.switcher.importLeague')}</Link></div>
       <label className="nl-switcher-search"><Search size={18} aria-hidden /><input ref={searchRef} autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder={tNl('nativeLeague.switcher.search')} aria-label={tNl('nativeLeague.switcher.search')} /></label>
-      <div className="nl-switcher-filters" aria-label={tNl('nativeLeague.switcher.filtersAria')}>{['All', 'On AF', 'Synced', 'Live'].map(value => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{value === 'All' ? tNlVars('nativeLeague.switcher.filterAll', { count: leagues.length }) : tOr(tNl, SWITCHER_FILTER_KEYS[value] ? `nativeLeague.switcher.filter.${SWITCHER_FILTER_KEYS[value]}` : null, value)}</button>)}</div>
+      <div className="nl-switcher-filters" role="group" aria-label={tNl('nativeLeague.switcher.filtersAria')}>
+        <button type="button" aria-pressed={filter === 'All'} onClick={() => setFilter('All')}>
+          {tNlVars('nativeLeague.switcher.filterAll', { count: leagues.length })}
+        </button>
+        {commissionerCount > 0 && <button type="button" data-filter="commissioner"
+          aria-pressed={filter === 'Commissioner'} onClick={() => setFilter('Commissioner')}>
+          {railMsg.filterLabel('commissioner')} {commissionerCount}
+        </button>}
+        {['On AF', 'Synced', 'Live'].map(value => (
+          <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
+            {tOr(tNl, `nativeLeague.switcher.filter.${SWITCHER_FILTER_KEYS[value]}`, value)}
+          </button>
+        ))}
+      </div>
       <div className="nl-switcher-list">{switcherRows.length ? SWITCHER_GROUP_ORDER.map(group => {
         const rows = switcherRows.filter(item => item.view.status.group === group)
         if (!rows.length) return null
