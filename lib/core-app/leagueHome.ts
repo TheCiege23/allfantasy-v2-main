@@ -57,6 +57,7 @@ import {
 } from './dynastyLeagueHome'
 import { loadDynastyOutlook } from './dynastyOutlook'
 import { loadChampionHistory } from '@/lib/league/dynastyChampionRafters'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { viewerHasAfIntelligence } from '@/lib/core-app/afIntelligenceViewer'
 
@@ -433,7 +434,7 @@ export async function getLeagueHomeData(
   userId: string,
   /**
    * A week the viewer picked, from `?week=`. Ignored unless it is a real week
-   * of this league's regular season — a hand-edited URL must not be able to
+   * of this league's schedule — a hand-edited URL must not be able to
    * ask for week 40 and get an empty scoreboard that looks like missing data.
    */
   requestedWeek?: number | null,
@@ -903,9 +904,12 @@ export async function getLeagueHomeData(
    * broken ingestion.
    */
   const seasonWeeks = regularSeasonWeeks(league.settings)
+  // Include reached postseason weeks so selecting a prior week can always return to today.
+  const lastWeek = seasonWeeks && currentWeek && isDynastyLeague(league) && currentWeek <= 30
+    ? Math.max(seasonWeeks, currentWeek) : seasonWeeks
   const weekOptions =
-    seasonWeeks != null && seasonWeeks > 0 && seasonWeeks <= 30
-      ? Array.from({ length: seasonWeeks }, (_, i) => i + 1)
+    lastWeek != null && lastWeek > 0 && lastWeek <= 30
+      ? Array.from({ length: lastWeek }, (_, i) => i + 1)
       : null
 
   const viewWeek =

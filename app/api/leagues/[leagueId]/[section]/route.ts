@@ -76,6 +76,7 @@ const HANDLERS: Record<string, () => Promise<Record<string, unknown>>> = {
   'ldi-heatmap': () => import('../ldi-heatmap/handler'),
   'legacy-score': () => import('../legacy-score/handler'),
   'lifecycle': () => import('../lifecycle/handler'),
+  'dynasty-weekly': () => import('../dynasty-weekly/handler'),
   'dynasty-postseason': () => import('../dynasty-postseason/handler'),
   'matchup-center': () => import('../matchup-center/handler'),
   'tournament-bracket': () => import('../tournament-bracket/handler'),
