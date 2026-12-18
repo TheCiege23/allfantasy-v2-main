@@ -80,6 +80,20 @@ export function bracket(format: string, roster: string, games: Game[], current: 
   return progress(format, label, 'playing')
 }
 
+// A score gap alone cannot establish that the commissioner cleared this team.
+export function commissionerRemoval(games: unknown, actions: unknown, id: string, owner: string, week: number) {
+  if (!Array.isArray(games) || !Array.isArray(actions)) return false
+  const players = games.find(m => String(m?.roster_id) === id)?.players
+  if (!Array.isArray(players) || !players.length) return false
+  return actions.some(t => {
+    const drops = record(t?.drops)
+    return t?.type === 'commissioner' && t.status === 'complete' && t.leg === week &&
+      t.creator && t.creator !== owner && Array.isArray(t.roster_ids) && t.roster_ids.length === 1 &&
+      String(t.roster_ids[0]) === id && !Object.keys(record(t.adds)).length &&
+      players.every(player => String(drops[player]) === id)
+  })
+}
+
 export function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 }

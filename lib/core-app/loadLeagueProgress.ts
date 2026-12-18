@@ -4,23 +4,24 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { CONSOLATION_ROUND_OFFSET, playoffRoundWeeks, readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { readPlayoffSeriesLengths } from '@/lib/playoff-runtime/playoffSeries'
 import { currentSleeperWeek, sleeperRailFeed } from './sleeperRailFeed'
-import { bracket, seasonRecord, scoreCutoff, formatOf, out, progress, record, sleeperBracket, survivor, tournament, weekText, type Game, type Progress } from './leagueProgress'
+import { commissionerRemoval, bracket, seasonRecord, scoreCutoff, formatOf, out, progress, record, sleeperBracket, survivor, tournament, weekText, type Game, type Progress } from './leagueProgress'
 
 async function leaguesFor(userId: string, ids: string[]) {
   return prisma.league.findMany({
     where: { id: { in: ids }, OR: [
       { teams: { some: { claimedByUserId: userId } } },
       { redraftSeasons: { some: { rosters: { some: { OR: [{ ownerId: userId }, { managerUserId: userId }] } } } } },
+      { userId, platform: 'yahoo' },
       { survivorPlayers: { some: { userId } } },
       { rosters: { some: { OR: [{ platformUserId: userId }, { managerUserId: userId }] } } },
     ] },
     select: {
-      id: true, status: true, season: true, platform: true, platformLeagueId: true, sport: true, settings: true,
+      id: true, userId: true, status: true, season: true, platform: true, platformLeagueId: true, sport: true, settings: true,
       leagueType: true, leagueVariant: true, guillotineMode: true, bestBallMode: true, isDynasty: true,
       playoffWeeksPerRound: true, bigBrotherConfig: { select: { id: true } },
       survivorConfig: { select: { id: true } }, zombieConfig: { select: { id: true } },
       survivorPlayers: { where: { userId }, select: { playerState: true, eliminatedWeek: true, hasImmunityThisWeek: true, redraftRosterId: true } },
-      teams: { where: { claimedByUserId: userId }, select: { id: true, externalId: true, teamName: true, wins: true, losses: true, ties: true, eliminatedAt: true } },
+      teams: { where: { claimedByUserId: userId }, select: { id: true, externalId: true, platformUserId: true, teamName: true, wins: true, losses: true, ties: true, eliminatedAt: true } },
       seasons: { where: { championTeam: { claimedByUserId: userId } }, select: { season: true, championTeamId: true } },
       rosters: { where: { OR: [{ platformUserId: userId }, { managerUserId: userId }] }, select: { id: true, redraftRosterId: true } },
       redraftSeasons: { orderBy: [{ season: 'desc' }, { createdAt: 'desc' }], take: 1, select: {
@@ -72,7 +73,16 @@ async function imported(l: League, format: string, now: ReturnType<typeof curren
   const path = 'league/' + l.platformLeagueId
   if (l.status === 'pre_draft') {
     const phase = record(await sleeperRailFeed(path, 300_000).catch(() => null))
-    if (phase.missing === true) return progress(format, 'Unavailable', 'active', 'League not found on Sleeper')
+    if (phase.missing === true) {
+      const [drafts, users] = await Promise.all(['drafts', 'users'].map(resource =>
+        sleeperRailFeed(path + '/' + resource, 300_000).catch(() => null)))
+      if (team.platformUserId && Array.isArray(users) && users.some(u => u?.user_id === team.platformUserId) &&
+          Array.isArray(drafts) && drafts.length === 1 && drafts[0]?.league_id === l.platformLeagueId &&
+          Number(drafts[0].season) === l.season && drafts[0].status === 'pre_draft') {
+        return progress(format, 'Pre-Draft', 'active', 'Sleeper draft and membership verified. League feed unavailable.')
+      }
+      return progress(format, 'Unavailable', 'active', 'League not found on Sleeper')
+    }
     if (Number(phase.season) !== l.season) return null
     if (phase.status === 'pre_draft') return progress(format, 'Pre-Draft', 'active')
     if (phase.status === 'drafting') return progress(format, 'Drafting', 'active')
@@ -92,6 +102,14 @@ async function imported(l: League, format: string, now: ReturnType<typeof curren
     const cut = scoreCutoff(history.filter(r => r.leagueId === l.platformLeagueId && r.seasonYear === l.season), team.externalId, now.week)
     if (!cut) return null
     if (format !== 'survivor' && cut.lowest) return out(format, weekText(cut.last))
+    if (team.platformUserId && mine.owner_id === team.platformUserId) {
+      const [games, actions] = await Promise.all(['matchups', 'transactions'].map(resource =>
+        sleeperRailFeed(path + '/' + resource + '/' + cut.last, 300_000).catch(() => null)))
+      if (commissionerRemoval(games, actions, team.externalId, team.platformUserId, cut.last)) {
+        return format === 'survivor' ? progress(format, 'Removed', 'out', weekText(cut.last))
+          : out(format, weekText(cut.last))
+      }
+    }
     return progress(format, 'Empty Roster', 'active', 'Last scored in Week ' + cut.last)
   }
   if (format === 'big_brother') return null
@@ -134,6 +152,28 @@ export async function loadLeagueProgress(userId: string, ids: string[]) {
     }),
   ])
   const results = new Map<string, Progress>()
+  // Exile Islands use the parent Survivor membership, without a separate team claim.
+  const unmatched = ids.filter(id => !leagues.some(l => l.id === id))
+  if (unmatched.length) {
+    const islands = await prisma.survivorExileLeague.findMany({
+      where: { exileLeagueId: { in: unmatched } }, select: { mainLeagueId: true, exileLeagueId: true },
+    })
+    if (islands.length) {
+      const players = await prisma.survivorPlayer.findMany({
+        where: { leagueId: { in: islands.map(row => row.mainLeagueId) }, OR: [{ userId }, { playerState: 'exile' }] },
+        select: { leagueId: true, userId: true, playerState: true, tokenBalance: true },
+      })
+      for (const island of islands) {
+        const group = players.filter(p => p.leagueId === island.mainLeagueId)
+        const viewer = group.find(p => p.userId === userId)
+        if (!viewer || !island.exileLeagueId) continue
+        const count = group.filter(p => p.playerState === 'exile').length
+        results.set(island.exileLeagueId, viewer.playerState === 'exile'
+          ? progress('survivor', 'In Exile', 'playing', String(viewer.tokenBalance) + ' tokens')
+          : progress('survivor', count ? count + ' on Island' : 'Island Empty', 'active'))
+      }
+    }
+  }
   const multiple = leagues.filter(l => l.platform.toLowerCase() === 'sleeper' && l.teams.length > 1)
   if (multiple.length) {
     const profile = await prisma.userProfile.findUnique({ where: { userId }, select: { sleeperUserId: true } })
@@ -236,6 +276,16 @@ export async function loadLeagueProgress(userId: string, ids: string[]) {
   }
   async function resolveLeague(l: League) {
     const format = formatOf(l)
+    if (l.platform === 'yahoo' && l.userId === userId && !l.teams.length && !l.rosters.length &&
+        !l.redraftSeasons[0]?.rosters.length && record(record(l.settings).yahoo_settings).source === 'yahoo_paste_snapshot') {
+      results.set(l.id, progress(format, 'Team Unlinked', 'active'))
+      return
+    }
+    if (l.status === 'pre_draft' && l.teams.length === 1 &&
+        (isNativePlatform(l.platform) || l.platform.toLowerCase() === 'fantrax')) {
+      results.set(l.id, progress(format, 'Pre-Draft', 'active'))
+      return
+    }
     const season = Math.max(l.season, l.redraftSeasons[0]?.season ?? 0)
     if (l.teams.length === 1 && l.seasons?.some(s => s.season === season && s.championTeamId === l.teams[0].id)) {
       results.set(l.id, progress(format, 'Champion', 'won'))

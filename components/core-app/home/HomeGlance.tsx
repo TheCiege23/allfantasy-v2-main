@@ -325,7 +325,7 @@ function reasonTone(reasons: GlanceReason[]): 'bad' | 'warn' | 'info' | null {
 }
 
 function GlanceRowView({ row }: { row: GlanceRow }) {
-  const resolved = useLeagueProgress(row.island ? undefined : row.id)
+  const resolved = useLeagueProgress(row.id)
   // A week badge belongs beside the name but does not replace standings or a bracket label.
   const result = resolved?.state === 'active' && resolved.label.startsWith('Week ') ? undefined : resolved
   const compact = result && ['bye', 'out', 'won', 'advanced'].includes(result.state)
