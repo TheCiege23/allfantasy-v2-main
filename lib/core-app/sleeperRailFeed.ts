@@ -1,5 +1,5 @@
 import 'server-only'
-import { getLeagueRosters, getPlayoffBracket, getLosersBracket, getLeagueInfo, getLeagueMatchups, getNflState } from '@/lib/sleeper-client'
+import { getLeagueRosters, getPlayoffBracket, getLosersBracket, getSleeperLeaguePhase, getNbaState, getLeagueMatchups, getNflState } from '@/lib/sleeper-client'
 
 // Shared across users on this Railway process. Bound memory, deduplicate in-flight
 // requests, and pace starts below Sleeper's published per-minute guidance.
@@ -8,7 +8,7 @@ const pending = new Map<string, Promise<unknown>>()
 let nextStart = 0
 
 export async function sleeperRailFeed(path: string, ttlMs: number): Promise<unknown> {
-  if (!/^(state\/nfl|league\/[0-9]{10,22}(\/(?:matchups\/[0-9]{1,2}|rosters|winners_bracket|losers_bracket))?)$/.test(path)) throw new Error('Invalid Sleeper resource')
+  if (!/^(state\/(?:nfl|nba)|league\/[0-9]{10,22}(\/(?:matchups\/[0-9]{1,2}|rosters|winners_bracket|losers_bracket))?)$/.test(path)) throw new Error('Invalid Sleeper resource')
   const hit = cache.get(path)
   if (hit && hit.expires > Date.now()) return hit.value
   const underway = pending.get(path)
@@ -22,8 +22,9 @@ export async function sleeperRailFeed(path: string, ttlMs: number): Promise<unkn
     const parts = path.split('/')
     const value: unknown = path === 'state/nfl'
       ? await getNflState()
+      : path === 'state/nba' ? await getNbaState()
       : parts.length === 2
-        ? await getLeagueInfo(parts[1])
+        ? await getSleeperLeaguePhase(parts[1])
         : parts[2] === 'rosters' ? await getLeagueRosters(parts[1])
         : parts[2] === 'winners_bracket' ? await getPlayoffBracket(parts[1])
         : parts[2] === 'losers_bracket' ? await getLosersBracket(parts[1])
@@ -37,12 +38,12 @@ export async function sleeperRailFeed(path: string, ttlMs: number): Promise<unkn
   try { return await request } finally { pending.delete(path) }
 }
 
-export function currentSleeperWeek(value: unknown): { season: number; week: number } | null {
+export function currentSleeperWeek(value: unknown, sport: 'NFL' | 'NBA' = 'NFL'): { season: number; week: number } | null {
   if (!value || typeof value !== 'object') return null
   const state = value as Record<string, unknown>
   const season = Number(state.season)
   const week = state.week
   if (state.season_type !== 'regular' || !Number.isInteger(season) || season < 2000 ||
-    typeof week !== 'number' || !Number.isInteger(week) || week < 1 || week > 18) return null
+    typeof week !== 'number' || !Number.isInteger(week) || week < 1 || week > (sport === 'NBA' ? 40 : 18)) return null
   return { season, week }
 }

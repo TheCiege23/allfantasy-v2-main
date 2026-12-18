@@ -98,3 +98,26 @@ export function sleeperBracket(format: string, roster: string, raw: unknown, bow
       games.some(g => g.round === 1)) return progress(format, 'Bye Week', 'bye')
   return bracket(format, roster, games, current)
 }
+
+type Standing = { wins: number; losses: number; ties: number }
+
+export function seasonRecord(team: Standing) {
+  return team.wins + team.losses + team.ties > 0
+    ? [team.wins, team.losses, ...(team.ties ? [team.ties] : [])].join('-') : ''
+}
+
+// A team can empty its roster for other reasons. Require prior participation,
+// a completed field, and a continuing score cutoff before inferring a chop.
+export function scoreCutoff(rows: { week: number; rosterId: string; pointsFor: number }[], id: string, week: number) {
+  const past = rows.filter(r => r.week < week)
+  const last = Math.max(0, ...past.filter(r => r.rosterId === id && r.pointsFor > 0).map(r => r.week))
+  if (!last) return null
+  const field = past.filter(r => r.week === last && r.pointsFor > 0)
+  const me = field.find(r => r.rosterId === id)
+  if (!me || field.length < 2 || new Set(field.map(r => r.rosterId)).size !== field.length) return null
+  for (let w = last + 1; w < week; w++) {
+    if (!past.some(r => r.week === w && r.rosterId === id && r.pointsFor === 0) ||
+        !past.some(r => r.week === w && r.pointsFor > 0)) return null
+  }
+  return { last, lowest: field.every(r => r === me || r.pointsFor > me.pointsFor) }
+}
