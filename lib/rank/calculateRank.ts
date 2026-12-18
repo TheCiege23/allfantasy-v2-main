@@ -113,6 +113,23 @@ export async function calculateAndSaveRank(userId: string): Promise<CalculateRan
       },
     })
 
+    // Reuse the ledger already read by every importer. This writes just the GM
+    // projection. A failed secondary write must never invalidate a saved rank.
+    try {
+      const { franchiseRecord } = await import('@/lib/gm-economy/ledgerProfiles')
+      const profile = franchiseRecord(userId, allRows)?.profile
+      if (profile) {
+        const { managerId, ...values } = profile
+        await prisma.managerFranchiseProfile.upsert({
+          where: { managerId },
+          create: profile,
+          update: values,
+        })
+      }
+    } catch {
+      console.warn('[calculateAndSaveRank] GM profile refresh failed')
+    }
+
     return {
       rankTier,
       xpTotal: xpNum,

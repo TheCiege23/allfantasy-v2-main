@@ -10,7 +10,7 @@ beforeEach(() => {
     ok: true,
     json: async () => ({
       entries: [
-        { rank: 1, managerId: 'mgr-1', displayName: 'Draft Ace', value: 3.9, extra: { count: 3, grade: 'A' } },
+        { rank: 1, managerId: 'mgr-1', displayName: 'Draft Ace', value: 3.9, extra: { count: 6, grade: 'A', seasons: 1, wins: 10, losses: 5, ties: 1 } },
         { rank: 2, managerId: 'mgr-2-abcdefghijkl', displayName: null, value: 3.8, extra: { count: 4, grade: 'A-' } },
       ],
       total: 412,
@@ -36,7 +36,7 @@ describe('/leaderboards', () => {
 
   it('each row is the name, then one detail line; a nameless manager is not shown by id', async () => {
     render(<LeaderboardsPage />)
-    expect((await screen.findByTestId('leaderboards-row-detail-1')).textContent).toBe('Latest A · 3 drafts')
+    expect((await screen.findByTestId('leaderboards-row-detail-1')).textContent).toBe('Latest A · 6 drafts')
     const row2 = screen.getByTestId('leaderboards-row-2')
     expect(row2.textContent).toContain('Unnamed manager')
     expect(row2.textContent).not.toContain('mgr-2-abcdef')
@@ -50,8 +50,24 @@ describe('/leaderboards', () => {
     expect(method.closest('details')?.open).toBe(true)
     fireEvent.click(screen.getByTestId('leaderboards-tab-win_pct'))
     expect(screen.queryByText('How draft rankings work')).toBeNull()
-    expect(await screen.findByText('3 leagues')).toBeTruthy()
+    expect((await screen.findByTestId('leaderboards-row-detail-1')).textContent).toBe('10–5–1 · 6 leagues')
+    expect(screen.getByText('Who qualifies for win %?')).toBeTruthy()
     expect(screen.getByTestId('leaderboards-tab-win_pct').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('shows league-season context for titles without counting current standings', async () => {
+    render(<LeaderboardsPage />)
+    fireEvent.click(screen.getByTestId('leaderboards-tab-championships'))
+    expect(await screen.findByText('1 league-season')).toBeTruthy()
+    expect(screen.getByText('How titles count')).toBeTruthy()
+    expect(screen.queryByText('Latest')).toBeNull()
+  })
+
+  it('explains the minimum even if nobody qualifies', async () => {
+    vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify({ entries: [], total: 0 })))
+    render(<LeaderboardsPage />)
+    fireEvent.click(screen.getByTestId('leaderboards-tab-win_pct'))
+    expect(await screen.findByText('No managers have games in five different leagues yet.')).toBeTruthy()
   })
 
   it('cancels a pending request when switching boards', async () => {
@@ -60,7 +76,7 @@ describe('/leaderboards', () => {
     const signal = vi.mocked(fetch).mock.calls[0]?.[1]?.signal
     fireEvent.click(screen.getByTestId('leaderboards-tab-active'))
     expect(signal?.aborted).toBe(true)
-    expect(await screen.findByText('3 actions')).toBeTruthy()
+    expect(await screen.findByText('6 actions')).toBeTruthy()
   })
 
   it('allows a retry without leaking an internal error', async () => {
