@@ -118,7 +118,7 @@ export default function WorldCupLeaderboard({
   view: WorldCupChallengeView
   onRecalculate?: () => void
   busy?: boolean
-  switchTab?: (tab: string) => void
+  switchTab?: (tab: import("@/lib/world-cup/worldCupTabs").WorldCupBracketTab) => void
 }) {
   const { language } = useOptionalLanguage()
   const t = useMemo(() => makeWcT(language), [language])

@@ -54,12 +54,12 @@ export default function LeagueTypesFaq({ formats, sports }: { formats: LeagueGui
   }
 
   return (
-    <main className="min-h-screen bg-[var(--bg)] px-4 py-10 text-[var(--text)] sm:px-6">
+    <main className="af-reading min-h-screen bg-[var(--bg)] px-4 py-10 text-[var(--text)] sm:px-6">
       <div className="mx-auto max-w-5xl space-y-8">
         <header className="space-y-4">
           <Link href="/league-types" className="inline-block text-sm text-[var(--muted)] underline underline-offset-4">All league types</Link>
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[var(--accent-cyan-strong)]"><BookOpen size={16} aria-hidden="true" /> The league playbook</p>
-          <h1 className="text-3xl font-black tracking-tight sm:text-5xl">Find your next league type.</h1>
+          <h1 className="text-3xl font-black tracking-tight sm:text-5xl">Find your next <em>league type.</em></h1>
           <p className="max-w-3xl text-base leading-7 text-[var(--muted)]">Explore every AllFantasy format, learn the general rules and see which special settings commissioners can configure before you try something new.</p>
           <div className="flex flex-wrap gap-3">
             <Link href="/find-league" className="rounded-xl bg-cyan-400 px-4 py-3 text-sm font-bold text-slate-950 hover:bg-cyan-300">Find a league</Link>

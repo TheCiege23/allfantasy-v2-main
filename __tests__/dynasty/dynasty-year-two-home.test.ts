@@ -37,7 +37,7 @@ describe('the offseason card the day after the first final', () => {
   })
 
   it('the loader reads the stored shell for the league\'s year to know the year has moved', () => {
-    const src = readFileSync('lib/core-app/leagueHome.ts', 'utf8')
+    const src = readFileSync('lib/core-app/leagueHome.ts', 'utf8').replace(/\r\n/g, '\n')
     expect(src).toMatch(/^\s*\.findFirst\(\{ where: \{ leagueId: league\.id, status: 'setup', season \}, select: \{ id: true \} \}\)/m)
     expect(src).toMatch(/^\s*const completedSeason = over \? \(shellForSeason \? season - 1 : season\) : season - 1/m)
     expect(src).toMatch(/^\s*completedSeason,\n\s*\}/m)

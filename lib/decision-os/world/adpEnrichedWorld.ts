@@ -140,7 +140,7 @@ export interface AdpEnrichedWorldDeps {
 }
 
 export const defaultAdpEnrichedWorldDeps: AdpEnrichedWorldDeps = {
-  resolveEnrichedWorld: (leagueId, options) => resolveEnrichedCanonicalWorld(leagueId, options ? { ...options } : undefined),
+  resolveEnrichedWorld: (leagueId, options) => resolveEnrichedCanonicalWorld(leagueId, undefined, options),
   resolveAdpContext: (sport, ids, leagueFacts) => resolveAdpContext(sport, ids, leagueFacts),
 }
 

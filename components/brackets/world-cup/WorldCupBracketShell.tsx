@@ -2736,7 +2736,7 @@ export default function WorldCupBracketShell({
 
         {/* Pool countdown + group lock banner — visible on every tab */}
         <WorldCupPoolCountdownBanner
-          lockAt={lockState.lockAt ?? view.challenge.effectivePickLockAt}
+          lockAt={lockState.lockAt instanceof Date ? lockState.lockAt.toISOString() : lockState.lockAt ?? view.challenge.effectivePickLockAt}
           isLocked={isLocked}
           firstMatch={countdownFirstMatch}
           onFinishPicks={() => switchTab("picks")}

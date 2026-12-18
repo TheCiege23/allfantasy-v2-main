@@ -97,6 +97,10 @@ export function useWebPushSubscription(vapidPublicKey: string | null | undefined
     // immediately so the opt-in renders; whether a worker has come up yet only
     // affects whether we can read an existing subscription.
     setState((s) => ({ ...s, supported: true, permission }))
+    // Only granted permission can have an active subscription. Probing the
+    // push service earlier can restart WebKit's page on worker activation.
+    // Keep the permission prompt in subscribe(), inside the user gesture.
+    if (permission !== 'granted') return
 
     void (async () => {
       try {

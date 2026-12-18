@@ -107,7 +107,7 @@ export function HomeTour({text,platforms}:{text:HomeMessages,platforms:readonly 
           <article>
             <div><h3>{text.offer}</h3>
             <p>{text.tradeBody}</p>
-            <button aria-label={text.teLabel} data-premium="" aria-pressed={premium} onClick={()=>setPremium(!premium)}>TE +0.5</button></div>
+            <button aria-label={`TE +0.5 ${text.teLabel}`} data-premium="" aria-pressed={premium} onClick={()=>setPremium(!premium)}>TE +0.5</button></div>
             <div aria-live="polite"><strong data-diff="">{premium?'+2.0':'−1.0'}</strong> {text.points}
             <p>WR · Rivers <b>12.0</b></p><meter min="0" max="16" value="12"/>
             <p>TE · Cole <b data-score="">{premium?'14.0':'11.0'}</b></p><meter data-meter="" min="0" max="16" value={premium?14:11}/>

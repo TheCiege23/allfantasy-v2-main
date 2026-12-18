@@ -16,6 +16,7 @@ const CommsDrawer = dynamic(() => import('./CommsDrawer'), {
 })
 const SupportModal = dynamic(() => import('@/components/core-app/support/SupportModal'), { ssr: false })
 import { useDraggableLauncher } from './useDraggableLauncher'
+import { useLauncherClearance } from './useLauncherClearance'
 import { useChatBadge } from './useChatBadge'
 import { useCommsTabCounts } from './useCommsTabCounts'
 import { markCommsDockMounted, COMMS_OPEN_EVENT, SUPPORT_OPEN_EVENT, type CommsOpenDetail } from './commsEvents'
@@ -220,6 +221,7 @@ export function CommsDock({
    */
   const launchRef = useRef<HTMLButtonElement | null>(null)
   const launcher = useDraggableLauncher(launchRef, !open)
+  useLauncherClearance(launchRef, !open && !launcher.dragging)
   const scrollHidden = useHideOnScrollDown(!open)
   /* The server's count, kept current between page loads — see useChatBadge. */
   const badge = useChatBadge(unread, mentions, open)

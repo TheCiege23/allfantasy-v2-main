@@ -21,7 +21,7 @@ const GIVE_UP_MS = 60_000
  */
 export default function SupportWelcomeClient() {
   const params = useSearchParams()
-  const sessionId = params.get('session_id')?.trim() ?? ''
+  const sessionId = params?.get('session_id')?.trim() ?? ''
   const { status, update } = useSession()
   const [view, setView] = useState<View>('waiting')
   // True once this page has handled a no-account checkout: only those get the sign-in email.
@@ -29,7 +29,7 @@ export default function SupportWelcomeClient() {
   const started = useRef(false)
 
   useEffect(() => {
-    if (status === 'loading' || started.current) return
+    if (!params || status === 'loading' || started.current) return
     started.current = true
     // Signed-in checkout, or an app-store purchase that already finished.
     if (status === 'authenticated' || !sessionId) {

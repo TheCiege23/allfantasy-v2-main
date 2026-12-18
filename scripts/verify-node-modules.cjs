@@ -188,6 +188,10 @@ function checkPrismaClient(root) {
 function checkPrismaResolves(root) {
   try {
     const req = createRequire(path.join(root, 'package.json'))
+    // Node also searches ancestors, which can hide a missing local install.
+    if (!fs.existsSync(path.join(root, 'node_modules', '@prisma', 'client'))) {
+      return fail('prisma resolves', 'Missing local @prisma/client. Fix: npm install')
+    }
     const mod = req('@prisma/client')
     if (typeof mod.PrismaClient !== 'function') {
       return fail(

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { translations } from '@/lib/i18n/translations'
@@ -112,43 +113,44 @@ describe('there is exactly one permission flow', () => {
    * silently. Two components answering the same question differently is exactly how the
    * avatar upload ended up with two doors and one of them locked.
    */
-  it('only the shared hook calls Notification.requestPermission', () => {
+  it('only the shared hook calls Notification.requestPermission', async () => {
     const hook = read('lib/push-notifications/useWebPushSubscription.ts')
     expect(hook).toContain('Notification.requestPermission')
 
     const callers: string[] = []
-    const walk = (dir: string) => {
-      for (const entry of readdirSync(join(REPO, dir), { withFileTypes: true })) {
-        const rel = `${dir}/${entry.name}`
-        if (entry.isDirectory()) {
-          if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
-          walk(rel)
-        } else if (/\.(ts|tsx)$/.test(entry.name)) {
-          /*
-           * ⚠ SCAN CODE LINES, NOT PROSE — THIS TEST FLAGGED ITSELF TWICE BEFORE IT WAS
-           * RIGHT. A plain substring search matched (a) the game-day banner, whose doc
-           * comment explains why it deliberately does NOT call this, and (b) the comment
-           * left in LeftChatPanel recording the removed call. Both are documentation of
-           * the invariant being reported as violations of it.
-           *
-           * Comment lines are dropped by prefix, which is approximate but sufficient here:
-           * every comment in this repo is either a `//` line or a block whose continuation
-           * lines start with `*`. `Notification.` also excludes unrelated APIs sharing the
-           * method name, such as geolocation.
-           */
-          if (stripComments(read(rel)).includes('Notification.requestPermission')) {
-            callers.push(rel)
+    // Keep disk reads bounded while overlapping cold file opens. Scan local
+    // files too, including changes that have not been added to Git.
+    const dirs = ['components', 'app', 'lib']
+    const files: string[] = []
+    while (dirs.length) {
+      const batch = dirs.splice(0, 16)
+      await Promise.all(batch.map(async dir => {
+        for (const entry of await readdir(join(REPO, dir), { withFileTypes: true })) {
+          const rel = dir + '/' + entry.name
+          if (entry.isDirectory()) {
+            if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) dirs.push(rel)
+          } else if (/\.tsx?$/.test(entry.name)) {
+            files.push(rel)
           }
+        }
+      }))
+    }
+    // Comments in the banner and chat panel document the rule without calling
+    // the API. Retain the code-only check for every possible match.
+    const scan = async () => {
+      while (files.length) {
+        const rel = files.pop()!
+        const source = await readFile(join(REPO, rel), 'utf8')
+        if (source.includes('Notification') && stripComments(source).includes('Notification.requestPermission')) {
+          callers.push(rel)
         }
       }
     }
-    walk('components')
-    walk('app')
-    walk('lib')
+    await Promise.all(Array.from({ length: 16 }, scan))
 
     // The hook is the only legitimate caller. Anything else here is a second flow.
     expect(callers).toEqual(['lib/push-notifications/useWebPushSubscription.ts'])
-  })
+  }, 480_000) // Reads all source files under three trees, including cold Windows checkouts.
 
   it('the game-day banner signposts the ask instead of duplicating it', () => {
     const src = read('components/notifications/GameDayAlertsBanner.tsx')

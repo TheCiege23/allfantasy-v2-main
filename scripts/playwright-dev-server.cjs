@@ -191,7 +191,9 @@ cleaner.on("exit", (code, signal) => {
   if (code !== 0) process.exit(code == null ? 1 : code)
 
   const nextBin = path.resolve(process.cwd(), "node_modules", "next", "dist", "bin", "next")
-  const child = spawn(process.execPath, [nextBin, "dev", "-p", port, "--hostname", "127.0.0.1"], {
+  // Keep the local test worker from retaining server source maps for every route.
+  const engine = process.env.AF_E2E_TURBO === "1" ? ["--turbopack", "--disable-source-maps"] : []
+  const child = spawn(process.execPath, [nextBin, "dev", ...engine, "-p", port, "--hostname", "127.0.0.1"], {
     stdio: "inherit",
     env: childEnv,
   })

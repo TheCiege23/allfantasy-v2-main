@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic"
  * endpoint.
  */
 export default async function WorldCupFinishPage() {
-  const session = await getServerSession(authOptions as any).catch(() => null)
+  const session = await getServerSession(authOptions).catch(() => null)
   if (!session?.user) {
     redirect(
       `/signup?intent=world-cup-pool&next=${encodeURIComponent("/world-cup/finish")}&callbackUrl=${encodeURIComponent("/world-cup/finish")}`

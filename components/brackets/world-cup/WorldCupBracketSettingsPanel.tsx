@@ -131,7 +131,7 @@ export default function WorldCupBracketSettingsPanel({
   const [semiFinalPoints, setSemiFinalPoints] = useState(DEFAULT_WORLD_CUP_SCORING.semiFinalPoints)
   const [finalPoints, setFinalPoints] = useState(DEFAULT_WORLD_CUP_SCORING.finalPoints)
   const [championBonusPoints, setChampionBonusPoints] = useState(DEFAULT_WORLD_CUP_SCORING.championBonusPoints)
-  const [thirdPlacePoints, setThirdPlacePoints] = useState(DEFAULT_WORLD_CUP_SCORING.thirdPlacePoints)
+  const [thirdPlacePoints, setThirdPlacePoints] = useState(DEFAULT_WORLD_CUP_SCORING.thirdPlacePoints ?? 0)
 
   const [tiebreakerFinalScore, setTiebreakerFinalScore] = useState(false)
   const [allowLateJoin, setAllowLateJoin] = useState(false)
@@ -171,7 +171,7 @@ export default function WorldCupBracketSettingsPanel({
     setSemiFinalPoints(s.semiFinalPoints)
     setFinalPoints(s.finalPoints)
     setChampionBonusPoints(s.championBonusPoints)
-    setThirdPlacePoints(s.thirdPlacePoints ?? DEFAULT_WORLD_CUP_SCORING.thirdPlacePoints)
+    setThirdPlacePoints(s.thirdPlacePoints ?? DEFAULT_WORLD_CUP_SCORING.thirdPlacePoints ?? 0)
 
     setTiebreakerFinalScore(l.tiebreakerFinalScore ?? false)
     setAllowLateJoin(l.allowLateJoin ?? false)

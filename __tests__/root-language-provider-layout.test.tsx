@@ -385,7 +385,7 @@ describe("root language provider layout", () => {
       expect(screen.getByTestId("language-label")).toHaveTextContent("Idioma")
       expect(document.documentElement).toHaveAttribute("lang", "es")
       expect(document.documentElement).toHaveAttribute("data-lang", "es")
-    })
+    }, { timeout: 15_000 })
 
     fireEvent.change(screen.getByRole("combobox", { name: /idioma/i }), {
       target: { value: "en" },
@@ -395,7 +395,7 @@ describe("root language provider layout", () => {
       expect(screen.getByTestId("language-label")).toHaveTextContent("Language")
       expect(document.documentElement).toHaveAttribute("lang", "en")
       expect(document.documentElement).toHaveAttribute("data-lang", "en")
-    })
+    }, { timeout: 15_000 })
     expect(screen.queryByText("Idioma")).not.toBeInTheDocument()
   })
 

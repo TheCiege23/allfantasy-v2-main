@@ -166,7 +166,9 @@ function loopAnswers(text: string, settle: unknown = SAFE, settleLeagueId: strin
   })
 }
 
-beforeEach(() => {
+// A cold route transform can outlast the request deadline. Finish loading
+// after setting up the mocks so a timed-out POST cannot spill into the next case.
+beforeEach(async () => {
   vi.clearAllMocks()
   process.env.CHIMMY_TOOL_LOOP_ENABLED = 'true'
   h.getServerSession.mockResolvedValue({ user: { id: 'user-1' } })
@@ -205,7 +207,8 @@ beforeEach(() => {
   h.refundSpendByLedger.mockResolvedValue({ balanceAfter: 20 })
   h.requestContractToUnified.mockReturnValue({ envelope: {} })
   loopAnswers(LOOP_TEXT)
-})
+  await import('@/app/api/chat/chimmy/route')
+}, 360_000)
 
 async function post(fields: Record<string, string> = {}) {
   const fd = new FormData()

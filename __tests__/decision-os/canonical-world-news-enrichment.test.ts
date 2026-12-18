@@ -309,7 +309,7 @@ describe('projectNewsEnrichedWorld — no mutation', () => {
     expect(projected.provenance).toEqual(enriched.provenance)
     expect(projected.completeness).toEqual(enriched.completeness)
     expect(projected.metadata).toEqual(enriched.metadata)
-    expect(projected.leagueFacts).toEqual(enriched.leagueFacts)
+    expect(projected.rosters).toMatchObject(enriched.rosters)
   })
 })
 

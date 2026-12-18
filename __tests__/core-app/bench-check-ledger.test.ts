@@ -100,10 +100,10 @@ describe('benchLedgerWeek — NBA, NHL and MLB record on their own calendar (202
 
   it('My Team hands the ledger the period it priced', async () => {
     const { readFileSync } = await import('node:fs')
-    const src = readFileSync(`${process.cwd()}/lib/core-app/myTeam.ts`, 'utf8')
+    const src = readFileSync(`${process.cwd()}/lib/core-app/myTeam.ts`, 'utf8').replace(/\r\n/g, '\n')
     const call = src.slice(src.indexOf('scheduleBenchCheckLedger(\n'), src.indexOf('ledgerCalls,', src.indexOf('scheduleBenchCheckLedger(\n')))
     expect(call).toMatch(/lineupPeriod: lineupPeriod \?\? null,/)
-    const daily = readFileSync(`${process.cwd()}/lib/core-app/myTeamDailySport.ts`, 'utf8')
+    const daily = readFileSync(`${process.cwd()}/lib/core-app/myTeamDailySport.ts`, 'utf8').replace(/\r\n/g, '\n')
     expect(daily).toMatch(/season: outlook\.period\.season \?\? null/)
   })
 

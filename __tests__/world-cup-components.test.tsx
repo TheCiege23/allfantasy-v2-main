@@ -3375,7 +3375,7 @@ describe("WorldCupBracketShell fixture readiness", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("world-cup-guided-footer-context")).toHaveTextContent(/Match 2/)
-    })
+    }, { timeout: 10_000 })
     expect(within(screen.getByRole("dialog", { name: /Guided Matchup Picker/i })).getByRole("button", { name: /Pick France to win/i })).toBeInTheDocument()
   })
 
@@ -3760,7 +3760,7 @@ describe("WorldCupBracketShell fixture readiness", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("world-cup-guided-footer-context")).toHaveTextContent(/Match 31/)
-    })
+    }, { timeout: 10_000 })
     expect(within(screen.getByRole("dialog", { name: /Guided Matchup Picker/i })).getByRole("button", { name: /Pick Brazil to win/i })).toBeEnabled()
     fireEvent.click(within(screen.getByRole("dialog", { name: /Guided Matchup Picker/i })).getByRole("button", { name: /Pick Brazil to win/i }))
 

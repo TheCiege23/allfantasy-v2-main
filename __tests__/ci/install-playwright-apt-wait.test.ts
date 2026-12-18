@@ -31,7 +31,7 @@ function stub(bin: string, name: string, body: string) {
 function run(env: Record<string, string>) {
   dir = mkdtempSync(join(tmpdir(), 'pw-install-'))
   const bin = join(dir, 'bin')
-  const state = join(dir, 'state')
+  const state = join(dir, 'state').replaceAll('\\', '/')
   mkdirSync(bin)
   mkdirSync(state)
   stub(bin, 'timeout', 'shift 2; exec "$@"') // drop `--kill-after=15 <cap>`
@@ -60,13 +60,18 @@ esac`,
   )
   stub(bin, 'node', `[ -f "${state}/installed" ]`)
   const started = Date.now()
-  const r = spawnSync('bash', [SCRIPT, 'webkit'], {
+  // Git Bash prepends /usr/bin on startup. Put the fixture commands back
+  // first inside Bash so uname and the installer always use the test doubles.
+  const r = spawnSync('bash', [
+    '-c', 'export PATH="$1:$PATH"; exec bash "$2" webkit', 'fixture',
+    bin.replaceAll('\\', '/').replace(/^([a-z]):/i, '/$1'),
+    SCRIPT.replaceAll('\\', '/'),
+  ], {
     env: {
       ...process.env,
-      PATH: `${bin}:${process.env.PATH}`,
       PW_INSTALL_RETRY_DELAY: '0',
       PW_APT_WAIT_POLL: '1',
-      PW_APT_PROGRESS_PATHS: join(state, 'progress'),
+      PW_APT_PROGRESS_PATHS: state + '/progress',
       ...env,
     },
     encoding: 'utf8',

@@ -199,7 +199,8 @@ vi.setConfig({ testTimeout: 60000 })
 // so the FIRST test timed out (and its call, still running, could take the next test's mocks).
 // Paid here, the 30s test limit measures only the test. The warm-up's own limit is generous because this is
 // compile time, not a hang: on a box busy with other type-checks, this one import has taken over 2 minutes.
-beforeAll(async () => { await import("@/app/api/chat/chimmy/route") }, 300_000)
+// Windows cold imports exceeded five minutes during the serial shard run.
+beforeAll(async () => { await import("@/app/api/chat/chimmy/route") }, process.platform === 'win32' ? 600_000 : 300_000)
 
 describe("POST /api/chat/chimmy contract", () => {
   beforeEach(() => {

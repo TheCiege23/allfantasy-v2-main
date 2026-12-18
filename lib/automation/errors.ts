@@ -1,7 +1,7 @@
 import type { AutomationJobStatus } from "@/lib/automation/types"
 
 export class AutomationError extends Error {
-  readonly name = "AutomationError"
+  readonly name: string = "AutomationError"
 
   constructor(
     message: string,

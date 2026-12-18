@@ -30,6 +30,10 @@ export type AiAuditEntry = {
   blockedReason?: string | null
   modelUsed?: string | null
   tokenCost?: number | null
+  billingReason?: string
+  shouldChargeToken?: boolean
+  tokenCharged?: boolean
+  tokenChargeStatus?: string
   wasDeterministic?: boolean
 }
 
@@ -72,6 +76,10 @@ export function logAiInteraction(entry: AiAuditEntry): void {
           modelUsed: entry.modelUsed ?? null,
           tokenCost: entry.tokenCost ?? null,
           wasDeterministic: entry.wasDeterministic ?? false,
+          billingReason: entry.billingReason,
+          shouldChargeToken: entry.shouldChargeToken,
+          tokenCharged: entry.tokenCharged,
+          tokenChargeStatus: entry.tokenChargeStatus,
         },
       })
       ?.catch((err: unknown) => {

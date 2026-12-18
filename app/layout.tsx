@@ -33,6 +33,7 @@ import { preconnect } from 'react-dom';
 import './globals.css';
 import './field-brand.css';
 import './league-field.css';
+import './homepage-journeys.css';
 
 export const viewport = {
   width: 'device-width',

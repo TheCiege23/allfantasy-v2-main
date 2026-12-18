@@ -81,7 +81,7 @@ describe('One league, plain', () => {
   })
 
   it('hides the Points-for chart on a phone only', () => {
-    const css = readFileSync(resolve(process.cwd(), 'components/core-app/af-rankings-screen.css'), 'utf8')
+    const css = readFileSync(resolve(process.cwd(), 'components/core-app/af-rankings-screen.css'), 'utf8').replace(/\r\n/g, '\n')
     expect(css).toMatch(/@media \(max-width: 720px\) \{\s*\.af-rk-scope-grid \.af-rk-pfchart \{ display: none; \}\s*\}/)
   })
 })
@@ -102,7 +102,7 @@ describe('Class, plain', () => {
   })
 
   it('puts a lone More beside the sub-line, on phones only, without touching rows with chips', () => {
-    const css = readFileSync(resolve(process.cwd(), 'components/core-app/af-rankings-screen.css'), 'utf8')
+    const css = readFileSync(resolve(process.cwd(), 'components/core-app/af-rankings-screen.css'), 'utf8').replace(/\r\n/g, '\n')
     const lone = "tr[data-phonemore]:not(:has(> [data-card='detail']:not(.af-rk-hide-phone)))"
     // In order: the note, the phone media query that opens right after it, then the rule inside it.
     const note = css.indexOf('Phone rows whose only visible chip is "More"')

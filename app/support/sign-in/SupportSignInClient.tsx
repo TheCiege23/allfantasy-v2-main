@@ -14,9 +14,12 @@ import { Loader2 } from 'lucide-react'
  * would spend the token on the scanner and greet the real person with "expired".
  */
 export default function SupportSignInClient() {
-  const token = useSearchParams().get('token')?.trim() ?? ''
+  const params = useSearchParams()
+  const token = params?.get('token')?.trim() ?? ''
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(!token)
+  const [rejected, setFailed] = useState(false)
+  const failed = !token || rejected
+  if (!params) return <p role="status">Loading sign-in link…</p>
 
   async function go() {
     if (busy || !token) return

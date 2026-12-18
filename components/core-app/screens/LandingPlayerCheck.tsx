@@ -101,11 +101,13 @@ export function LandingPlayerCheck({
       setListState('idle')
       return
     }
+    // Only a new query or focus may reopen the popup. A late response
+    // must respect Escape, blur and outside taps during the debounce.
+    setOpen(true)
     const seq = ++searchSeq.current
     const t = window.setTimeout(async () => {
       if (seq !== searchSeq.current) return
       setListState('searching')
-      setOpen(true)
       const found = await searchPlayers(term, coveredSports, sport)
       if (seq !== searchSeq.current) return
       if (found.kind === 'limited') {
@@ -118,20 +120,20 @@ export function LandingPlayerCheck({
       setSuggestionsFor(term)
       setListState(found.rows.length === 0 ? 'empty' : 'idle')
       setActive(-1)
-      setOpen(true)
     }, DEBOUNCE_MS)
     return () => window.clearTimeout(t)
   }, [q, copy.tooMany, coveredSports, sport])
 
-  /*
-   * A tap anywhere outside the search closes the list. Only Escape or a pick used to, so on a phone it
-   * could sit over the hero with no obvious way off it (UX audit, 2026-12-04).
-   */
+  function dismissSuggestions() {
+    setOpen(false)
+    setActive(-1)
+  }
+
   useEffect(() => {
     if (!open) return
     const onPointerDown = (e: PointerEvent) => {
       if (formRef.current && e.target instanceof Node && formRef.current.contains(e.target)) return
-      setOpen(false)
+      dismissSuggestions()
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
@@ -226,6 +228,7 @@ export function LandingPlayerCheck({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Escape') return dismissSuggestions()
     if (!open || suggestions.length === 0) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
@@ -233,8 +236,6 @@ export function LandingPlayerCheck({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       setActive((i) => Math.max(0, i - 1))
-    } else if (e.key === 'Escape') {
-      setOpen(false)
     }
   }
 
@@ -288,12 +289,13 @@ export function LandingPlayerCheck({
             setQ(e.target.value)
           }}
           onKeyDown={onKeyDown}
+          onBlur={dismissSuggestions}
           onFocus={() => (suggestions.length > 0 || listState !== 'idle') && setOpen(true)}
           autoComplete="off"
           role="combobox"
           aria-expanded={listOpen}
-          aria-controls={listId}
-          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          aria-controls={listOpen ? listId : undefined}
+          aria-activedescendant={listOpen && active >= 0 ? `${listId}-${active}` : undefined}
           data-testid="landing-player-check-input"
         />
         <button type="submit" className="af-btn af-lp-check-btn" disabled={loading} data-testid="landing-player-check-submit">

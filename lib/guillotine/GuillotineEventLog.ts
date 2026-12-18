@@ -3,6 +3,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { toPrismaNullableJsonInput } from '@/lib/prisma-json'
 import type { GuillotineEventType } from './types'
 
 export async function appendEvent(
@@ -14,7 +15,7 @@ export async function appendEvent(
     data: {
       leagueId,
       eventType,
-      metadata: metadata ?? undefined,
+      metadata: toPrismaNullableJsonInput(metadata),
     },
   })
 }

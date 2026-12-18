@@ -1,3 +1,5 @@
+export type WorldCupRoundOf32MappingRow = { slotKey: string; rank: "winner" | "runner_up" | "best_third"; group?: string }
+
 export type WorldCupGroupStanding = {
   group: string
   teamId: string
@@ -40,7 +42,7 @@ function compareStanding(a: WorldCupGroupStanding, b: WorldCupGroupStanding) {
   return a.teamName.localeCompare(b.teamName)
 }
 
-export function rankWorldCupGroupTeams(standings: WorldCupGroupStanding[]): WorldCupGroupStanding[] {
+export function rankWorldCupGroupTeams<T extends WorldCupGroupStanding>(standings: T[]): T[] {
   return [...standings].sort(compareStanding)
 }
 
@@ -83,7 +85,7 @@ const DEFAULT_PLACEHOLDER_MAP: Array<{ slotKey: string; rank: "winner" | "runner
 
 export function resolveWorldCupRoundOf32Slots(
   groups: Record<string, WorldCupGroupStanding[]>,
-  mappingTable?: Array<{ slotKey: string; rank: "winner" | "runner_up" | "best_third"; group?: string }>
+  mappingTable?: WorldCupRoundOf32MappingRow[]
 ): WorldCupGroupResolverResult {
   const warnings: string[] = []
   const slots: WorldCupRoundOf32SlotResolution[] = []

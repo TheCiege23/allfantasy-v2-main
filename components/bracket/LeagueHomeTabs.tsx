@@ -188,7 +188,7 @@ export function LeagueHomeTabs(props: Props) {
       <PoolChat
         leagueId={props.leagueId}
         currentUserId={props.currentUserId}
-        members={props.members}
+        members={props.members.map(member => ({ ...member, user: { username: null, ...member.user } }))}
       />
     </div>
   )

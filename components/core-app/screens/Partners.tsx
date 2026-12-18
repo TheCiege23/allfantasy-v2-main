@@ -199,7 +199,7 @@ export function Partners() {
         <div className="af-lp-b2b-head">
           <div className="af-lp-b2b-intro">
             <span className="af-lp-eyebrow af-num af-lp-eyebrow--accent">AllFantasy for business</span>
-            <h2 className="af-lp-b2b-h2">Run Decision OS and Chimmy over your own league data</h2>
+            <h2 className="af-lp-b2b-h2">Run Decision OS and Chimmy over <em>your own league data</em></h2>
             <p className="af-lp-b2b-body">
               Connect your leagues and we return the decisions and the behavioural signals behind
               them — through your product or ours. Your users never have to leave your platform, and

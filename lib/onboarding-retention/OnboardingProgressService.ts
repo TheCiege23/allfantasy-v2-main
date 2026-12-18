@@ -1,3 +1,4 @@
+import { toPrismaNullableJsonInput } from "@/lib/prisma-json"
 /**
  * PROMPT 149 — Onboarding progress and checklist state.
  * Derives completion from profile, league count, and EngagementEvent; records milestones.
@@ -186,7 +187,7 @@ export async function recordMilestone(
       data: {
         userId,
         eventType,
-        meta: meta ?? undefined,
+        meta: toPrismaNullableJsonInput(meta),
       },
     })
     return { ok: true }

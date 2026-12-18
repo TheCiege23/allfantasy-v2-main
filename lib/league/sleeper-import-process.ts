@@ -1,3 +1,4 @@
+import { toPrismaJsonInput } from "@/lib/prisma-json"
 import { importSleeperSurvival } from '@/lib/league-import/sleeper/importSurvival'
 import { findConvertedLeague } from '@/lib/league/nativeConversionLookup'
 import pLimit from "p-limit";
@@ -373,7 +374,7 @@ function buildLeagueUpdateData(leagueData: SleeperLeague, season: number, sportL
     ...(leagueData.roster_positions
       ? { rosterSize: leagueData.roster_positions.length }
       : { rosterSize: null }),
-    ...(leagueData.settings ? { settings: leagueData.settings } : {}),
+    ...(leagueData.settings ? { settings: toPrismaJsonInput(leagueData.settings) } : {}),
   };
 }
 
@@ -490,12 +491,12 @@ export async function processLeague(
   await prisma.sportsDataCache.upsert({
     where: { cacheKey: `sleeper:league:${platformLeagueId}` },
     update: {
-      data: leagueData,
+      data: toPrismaJsonInput(leagueData),
       expiresAt: new Date(Date.now() + CACHE_TTL_MS),
     },
     create: {
       cacheKey: `sleeper:league:${platformLeagueId}`,
-      data: leagueData,
+      data: toPrismaJsonInput(leagueData),
       expiresAt: new Date(Date.now() + CACHE_TTL_MS),
     },
   });

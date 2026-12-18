@@ -29,16 +29,17 @@ const ALLOWED_REFERENCES = new Set([
 ])
 
 function walk(dir: string, matches: string[]): void {
-  let entries: string[]
+  let entries: import('fs').Dirent[]
   try {
-    entries = readdirSync(dir)
+    entries = readdirSync(dir, { withFileTypes: true })
   } catch {
     return
   }
-  for (const entry of entries) {
+  for (const item of entries) {
+    const entry = item.name
     if (entry === 'node_modules' || entry.startsWith('.next')) continue
     const full = path.join(dir, entry)
-    const stat = statSync(full)
+    const stat = item.isSymbolicLink() ? statSync(full) : item
     if (stat.isDirectory()) {
       walk(full, matches)
     } else if (/\.(ts|tsx|js|jsx)$/.test(entry)) {
@@ -57,7 +58,7 @@ describe('lib/decision-os-core Phase 1 isolation', () => {
       walk(path.join(REPO_ROOT, 'app'), matches)
       expect(matches).toEqual([])
     },
-    90000,
+    240_000, // Full app scan can exceed 90 seconds on a cold Windows checkout.
   )
 
   it('is not imported anywhere under lib/decision-os/ except the one sanctioned dco.ts exception', () => {

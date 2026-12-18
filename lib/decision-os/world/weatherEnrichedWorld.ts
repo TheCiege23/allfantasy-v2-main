@@ -18,7 +18,7 @@
  * See ADR_F2_6_WEATHER.md for source audit, join strategy, risk-tier logic, and real-data results.
  */
 
-import type { EnrichedCanonicalWorld, EnrichedPlayer } from './enrichedWorld'
+import type { EnrichedCanonicalWorld, EnrichedPlayer, EnrichedRosterFacts } from './enrichedWorld'
 import { resolveEnrichedCanonicalWorld } from './enrichedWorld'
 import type { RawWeatherRow } from './facts'
 import { loadWeatherRows } from './port'
@@ -69,9 +69,7 @@ export interface WeatherEnrichedPlayer extends EnrichedPlayer {
   weatherContext: WeatherContext
 }
 
-export interface WeatherEnrichedRosterFacts {
-  rosterId: string
-  teamId: string
+export interface WeatherEnrichedRosterFacts extends EnrichedRosterFacts {
   players: WeatherEnrichedPlayer[]
 }
 
@@ -270,8 +268,7 @@ export function projectWeatherEnrichedWorld(
   let notApplicableCount = 0
 
   const rosters: WeatherEnrichedRosterFacts[] = world.rosters.map((roster) => ({
-    rosterId: roster.rosterId,
-    teamId: roster.teamId,
+    ...roster,
     players: roster.players.map((player) => {
       totalPlayers++
       const team = player.team ? player.team.toUpperCase() : null
@@ -348,7 +345,7 @@ export async function resolveWeatherEnrichedCanonicalWorld(
   const base = await resolveEnrichedCanonicalWorld(leagueId).catch(() => null)
   if (!base) return null
 
-  const sport = base.leagueFacts.sport
+  const sport = base.league.sport
 
   // Collect unique team abbreviations from F2.1 player metadata
   const teamAbbrevs = Array.from(

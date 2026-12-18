@@ -253,8 +253,21 @@ export async function recordHouseholdException(input: {
 }): Promise<void> {
   const client = input.client ?? prisma
   const [a, b] = canonicalUserPair(input.userIdA, input.userIdB)
+  // PostgreSQL treats nulls as distinct in the compound unique index.
+  // Prisma therefore cannot upsert a global exception by that key.
+  if (input.leagueId == null) {
+    const pair = { appUserIdA: a, appUserIdB: b, leagueId: null }
+    const approval = { reason: input.reason ?? null, approvedByUserId: input.approvedByUserId }
+    const existing = await client.householdException.findFirst({ where: pair, select: { id: true } })
+    if (existing) {
+      await client.householdException.update({ where: { id: existing.id }, data: approval })
+    } else {
+      await client.householdException.create({ data: { ...pair, ...approval } })
+    }
+    return
+  }
   await client.householdException.upsert({
-    where: { appUserIdA_appUserIdB_leagueId: { appUserIdA: a, appUserIdB: b, leagueId: input.leagueId ?? null } },
+    where: { appUserIdA_appUserIdB_leagueId: { appUserIdA: a, appUserIdB: b, leagueId: input.leagueId } },
     create: {
       appUserIdA: a,
       appUserIdB: b,

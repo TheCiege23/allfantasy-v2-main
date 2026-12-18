@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { buffColorsForTribe, buffSvg, shadeHex } from '@/lib/survivor/buffSvg'
 import catalog from '@/lib/survivor/tribeCatalog.json'
 
-const asset = (name: string) => readFileSync(path.join(process.cwd(), 'public/survivor/late', name), 'utf8')
+const asset = (name: string) => readFileSync(path.join(process.cwd(), 'public/survivor/late', name), 'utf8').replace(/\r\n/g, '\n')
 
 describe('buffSvg (port of gen_late.py buff)', () => {
   it('matches the shipped package SVG byte-for-byte for sample tribes', () => {

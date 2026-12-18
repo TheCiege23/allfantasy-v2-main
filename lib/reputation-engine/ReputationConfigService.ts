@@ -107,11 +107,11 @@ export async function upsertReputationRuntimeConfig(input: {
       sport: current.sport,
       season: current.season,
       tierThresholds,
-      scoreWeights,
+      scoreWeights: { ...scoreWeights },
     },
     update: {
       tierThresholds,
-      scoreWeights,
+      scoreWeights: { ...scoreWeights },
     },
   })
   return {

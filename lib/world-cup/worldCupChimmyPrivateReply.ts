@@ -1,3 +1,10 @@
+function groundingPlan(plan?: string | null) {
+  switch (plan) {
+    case "commissioner": case "pro": case "war_room": case "supreme": return plan
+    default: return "free" as const
+  }
+}
+
 import "server-only"
 
 import { appendChatHistory, buildChimmyConversationId } from "@/lib/ai-memory/chat-history-store"
@@ -132,7 +139,7 @@ function buildValidatorScoring(
       quarterFinal: context.scoring.quarterFinalPoints,
       semiFinal: context.scoring.semiFinalPoints,
       final: context.scoring.finalPoints,
-      thirdPlace: context.scoring.thirdPlacePoints,
+      thirdPlace: context.scoring.thirdPlacePoints ?? 0,
     },
     bonusRules: [`Champion bonus: ${context.scoring.championBonusPoints} points`],
     championMultiplier: null,
@@ -435,7 +442,7 @@ export async function generateWorldCupChimmyPrivateReply(input: {
     // LLM profile follows routeDecision.modelHint:
     //  "large" → "fast" (GPT-4o / Sonnet for complex pool-analysis questions)
     //  otherwise → "cheap" (GPT-4o-mini / Haiku for quick explanations)
-    const llmProfile = routeDecision.modelHint === "large" ? "fast" : "cheap"
+    const llmProfile = routeDecision.modelHint === "large" ? "standard" : "cheap"
 
     const groundingHash = hashGroundingPacket({
       participantCount: input.context?.participantCount ?? 0,
@@ -473,7 +480,7 @@ export async function generateWorldCupChimmyPrivateReply(input: {
           userQuestion: prompt,
           context: input.context,
           grounding,
-          entitlements: input.entitlements,
+          entitlements: { tokenBalance: input.entitlements?.tokenBalance, plan: groundingPlan(input.entitlements?.plan) },
         })
 
         const userContent = [
@@ -569,7 +576,7 @@ export async function generateWorldCupChimmyPrivateReply(input: {
   // Priority: deterministic > cache > unavailable > validator_blocked > plan_check > llm_required.
   const billingDecision: AiBillingDecision = resolveBillingDecision({
     provider,
-    validatorBlocked: validatorResult === "blocked",
+    validatorBlocked: Boolean(blockedReason),
     plan: input.entitlements?.plan ?? null,
   })
 

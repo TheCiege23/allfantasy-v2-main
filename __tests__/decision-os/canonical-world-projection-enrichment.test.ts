@@ -283,6 +283,7 @@ describe('projectProjectionEnrichedWorld — week gate', () => {
     const result = contextResultFrom(rows)
 
     const projected = projectProjectionEnrichedWorld(enriched, result, leagueFacts, NOW)
+    expect(projected.rosters).toMatchObject(enriched.rosters)
     // All players have no rows in rowsByPlayer (week gate at resolver level = empty map)
     // but here we test the projector with data that has week=6 while currentWeek=null
     // Projector sees rows; for the no-week case the resolver returns empty map — test that path

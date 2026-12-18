@@ -126,10 +126,16 @@ describe('F2.1: resolveEnrichedCanonicalWorld is read-only + never throws', () =
 
   it('resolves enriched world via injected read-only deps', async () => {
     const ids = idsOf(world)
+    const options = { now: new Date('2026-01-01T00:00:00Z') }
+    let received: unknown
     const out = await resolveEnrichedCanonicalWorld('lg', {
-      resolveWorld: async () => world,
+      resolveWorld: async (_, request) => {
+        received = request
+        return world
+      },
       resolveMetadata: async () => meta(ids),
-    })
+    }, options)
+    expect(received).toBe(options)
     expect(out).not.toBeNull()
     expect(out!.metadata.completeness).toBe(100)
   })

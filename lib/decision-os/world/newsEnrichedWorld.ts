@@ -19,7 +19,7 @@
  * real-data coverage results.
  */
 
-import type { EnrichedCanonicalWorld, EnrichedPlayer } from './enrichedWorld'
+import type { EnrichedCanonicalWorld, EnrichedPlayer, EnrichedRosterFacts } from './enrichedWorld'
 import { resolveEnrichedCanonicalWorld } from './enrichedWorld'
 import type { RawNewsRow } from './facts'
 import { loadNewsRows } from './port'
@@ -70,9 +70,7 @@ export interface NewsEnrichedPlayer extends EnrichedPlayer {
   newsContext: NewsSignalContext
 }
 
-export interface NewsEnrichedRosterFacts {
-  rosterId: string
-  teamId: string
+export interface NewsEnrichedRosterFacts extends EnrichedRosterFacts {
   players: NewsEnrichedPlayer[]
 }
 
@@ -235,8 +233,7 @@ export function projectNewsEnrichedWorld(
   let missingCount = 0
 
   const rosters: NewsEnrichedRosterFacts[] = world.rosters.map((roster) => ({
-    rosterId: roster.rosterId,
-    teamId: roster.teamId,
+    ...roster,
     players: roster.players.map((player) => {
       totalPlayers++
       const nameKey = player.name?.toLowerCase() ?? ''
@@ -328,7 +325,7 @@ export async function resolveNewsEnrichedCanonicalWorld(
   const base = await resolveEnrichedCanonicalWorld(leagueId).catch(() => null)
   if (!base) return null
 
-  const sport = base.leagueFacts.sport
+  const sport = base.league.sport
 
   // Collect unique resolved player names from F2.1 metadata
   const playerNames = Array.from(

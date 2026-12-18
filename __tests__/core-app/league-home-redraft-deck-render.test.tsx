@@ -84,7 +84,7 @@ describe('LeagueHome redraft deck', () => {
   })
 
   it('on a phone the recap is three rows and "This week" keeps its two cells side by side (2026-11-24)', () => {
-    const strip = (f: string) => readFileSync(join(process.cwd(), f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const strip = (f: string) => readFileSync(join(process.cwd(), f), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
     const rd = strip('components/core-app/af-league-home-redraft.css')
     const phone = rd.slice(rd.lastIndexOf('@media (max-width:720px)'))
     expect(phone).toMatch(/\.af-lh-rd-recap-grid\{grid-template-columns:minmax\(0,1fr\)/)

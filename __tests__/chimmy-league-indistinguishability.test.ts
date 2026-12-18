@@ -192,7 +192,7 @@ async function request(fields: Record<string, string>) {
  */
 vi.setConfig({ testTimeout: 120000 })
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks()
   getServerSessionMock.mockResolvedValue({ user: { id: 'stranger-1' } })
   runAiProtectionMock.mockResolvedValue(null)
@@ -256,7 +256,9 @@ beforeEach(() => {
       ],
     },
   })
-})
+  // Charge the cold route transform to setup, before any request can start.
+  await import('@/app/api/chat/chimmy/route')
+}, 360_000)
 
 /** `not_member`: the row exists, owned by someone else, no membership path hits. */
 function asInaccessible() {

@@ -60,6 +60,40 @@ function renderCheck() {
 }
 
 describe('guest player check', () => {
+  it('keeps suggestions dismissed during debounce and after a pending request', async () => {
+    renderCheck()
+    const input = screen.getByRole('combobox')
+    fireEvent.change(input, { target: { value: 'val' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(screen.queryByRole('listbox')).toBeNull()
+
+    let resolve!: (response: Awaited<ReturnType<typeof defaultFetch>>) => void
+    fetchMock.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+    fireEvent.change(input, { target: { value: 'vale' } })
+    await screen.findByTestId('landing-player-check-searching')
+    fireEvent.pointerDown(document.body)
+    await act(async () => resolve(await defaultFetch('/api/players/search')))
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('dismisses empty suggestions and clears the active option when leaving the input', async () => {
+    renderCheck()
+    const input = screen.getByRole('combobox')
+    fetchMock.mockImplementationOnce(async () => ({ ok: true, status: 200, json: async () => [] }))
+    fireEvent.change(input, { target: { value: 'zzzz' } })
+    await screen.findByTestId('landing-player-check-empty')
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    fireEvent.change(input, { target: { value: 'vale' } })
+    await screen.findByRole('option', { name: /^Marcus Vale(?!z)/ })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(input.getAttribute('aria-activedescendant')).toBeTruthy()
+    fireEvent.blur(input)
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false)
+  })
+
   it('picking a player shows his answer, and the list stays closed afterwards', async () => {
     renderCheck()
     fireEvent.change(screen.getByTestId('landing-player-check-input'), { target: { value: 'vale' } })

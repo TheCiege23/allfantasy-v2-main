@@ -34,6 +34,7 @@ type QueuePanelProps = {
   >
   canDraft: boolean
   onRemove: (index: number) => void
+  onClear?: () => void
   onReorder: (fromIndex: number, toIndex: number) => void
   onDraftFromQueue?: (entry: QueueEntry) => void
   onAiReorder?: () => void
@@ -86,6 +87,7 @@ export function QueuePanel({
   playerMetaById,
   canDraft,
   onRemove,
+  onClear,
   onReorder,
   onDraftFromQueue,
   onAiReorder,
@@ -207,6 +209,11 @@ export function QueuePanel({
         <div className="flex items-center gap-2">
           <ListOrdered className="h-3.5 w-3.5 text-[#8b91a7]" />
           <span className="text-xs font-semibold uppercase tracking-[0.12em] text-white/92">Queue</span>
+          {onClear && queue.length > 0 && (
+            <button type="button" className="min-h-11 px-2 text-xs text-white/80" onClick={onClear}>
+              Clear queue
+            </button>
+          )}
         </div>
         {autopickSlot || autoDraft ? null : (
         /* The label is the tap target (a 12px checkbox is not): 44px tall, the pill inside keeps its size. */

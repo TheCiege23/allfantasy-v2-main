@@ -81,7 +81,9 @@ export default async function ClubhousePage() {
   return (
     <ClubhouseFrame active="/clubhouse">
       <section className="ch-hero" aria-labelledby="clubhouse-title">
-        <h1 id="clubhouse-title" className="ch-h1">{es ? 'La comunidad de AllFantasy' : 'The Clubhouse'}</h1>
+        <h1 id="clubhouse-title" className="ch-h1">
+          {es ? <>La comunidad de <em>AllFantasy</em></> : <>The <em>Clubhouse</em></>}
+        </h1>
         <p className="ch-hero-sub">
           {es ? 'Habla de fantasy y comparte ideas para tu liga.' : 'Talk fantasy and share league ideas.'}
         </p>

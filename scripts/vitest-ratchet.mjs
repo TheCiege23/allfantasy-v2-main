@@ -26,6 +26,7 @@
  * suite, so a shard must not conclude that the three quarters it never ran have been fixed.
  *
  * Usage:
+ *   node scripts/vitest-ratchet.mjs --local              # all four shards sequentially, two workers per local shard
  *   node scripts/vitest-ratchet.mjs --shard=1/4          # check one shard against the baseline
  *   node scripts/vitest-ratchet.mjs --update             # re-snapshot from a full local run
  *   node scripts/vitest-ratchet.mjs --merge=s1.json,s2.json,s3.json,s4.json
@@ -133,7 +134,7 @@ function runVitest(passthrough) {
   const record = join(dir, 'run-record.json')
   const reporter = join(root, 'scripts', 'vitest-ratchet-reporter.mjs').split('\\').join('/')
   const argv = [
-    'vitest',
+    join(root, 'node_modules', 'vitest', 'vitest.mjs'),
     'run',
     // `json` feeds the ratchet; `default` puts the human-readable failure back in the job log, where
     // it was missing entirely.
@@ -153,10 +154,9 @@ function runVitest(passthrough) {
   // Vitest exits non-zero when tests fail, which is the normal case here -- the ratchet decides
   // whether that matters, so its exit code is deliberately ignored. That is safe only because the
   // run record below carries the crash and unhandled-error signal the exit code would have.
-  spawnSync('npx', argv, {
+  spawnSync(process.execPath, argv, {
     cwd: root,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
     env: { ...process.env, VITEST_RATCHET_RUN_RECORD: record },
   })
 
@@ -194,6 +194,7 @@ function main() {
   // Bare (non-flag) args are path filters, exactly as vitest treats them. Useful for scoping a
   // local check to one directory instead of the whole ~1,600-file suite.
   const passthrough = [
+    ...(has('--local-child') ? ['--config=vitest.local.config.ts', '--maxWorkers=2', '--disableConsoleIntercept', '--testTimeout=1200000', '--hookTimeout=600000'] : []),
     ...args.filter((a) => a.startsWith('--shard=')),
     ...args.filter((a) => !a.startsWith('--')),
   ]
@@ -205,7 +206,9 @@ function main() {
   // Scraping was tried first and is not reliable: GitHub truncates a large failed-job log, and one
   // shard's summary was cut off entirely, which would have produced a baseline missing a quarter of
   // its entries -- worse than no ratchet, because every missing file reads as a fresh regression.
-  const shardOut = join(root, `vitest-ratchet-result.json`)
+  const shardOut = has('--local-child')
+    ? process.env.VITEST_LOCAL_RESULT
+    : join(root, 'vitest-ratchet-result.json')
   // `errors` rides along BECAUSE THIS FILE IS THE ONLY THING THAT SURVIVES A RERUN. `gh run rerun`
   // overwrites both the job conclusion and the log, so a flake investigated after the fact has no
   // evidence left anywhere else -- which is exactly how four shard-4 failures went undiagnosed.
@@ -315,4 +318,70 @@ function main() {
   )
 }
 
-main()
+// Read the unmodified unit inventory before starting the local projects. This
+// also warms the Vitest module graph outside the worker handshake deadline.
+function unitInventory(results, filters) {
+  const out = join(results, 'expected.json')
+  const discovery = spawnSync(process.execPath, [
+    join(root, 'node_modules', 'vitest', 'vitest.mjs'),
+    'list', '--filesOnly', '--json=' + out, '--exclude', '**/*.integration.test.ts', ...filters,
+  ], { cwd: root, stdio: 'inherit', env: { ...process.env, CI: 'true' } })
+  if (discovery.status !== 0) throw new Error('Vitest unit discovery failed')
+  const files = JSON.parse(readFileSync(out, 'utf8')).map(entry => normalize(resolve(root, entry.file)))
+  if (!files.length || new Set(files).size !== files.length) throw new Error('Empty or duplicate unit inventory')
+  return new Set(files)
+}
+
+// CI has a separate machine for each shard. Sharing one workstation across
+// four concurrent Vitest coordinators can exhaust memory before tests finish.
+// Use isolated VM contexts or dedicated forks, with finite deadlines. Never stop at the first red shard.
+function runLocal() {
+  const filters = args.filter(a => a !== '--local')
+  if (filters.some(f => f.startsWith('-'))) throw new Error('--local accepts only test paths')
+  // Git for Windows supplies sh and bash, but often adds only git.exe to PATH.
+  if (process.platform === 'win32') {
+    const bin = join(process.env.ProgramFiles || 'C:/Program Files', 'Git', 'bin')
+    if (existsSync(join(bin, 'bash.exe'))) process.env.PATH = bin + ';' + process.env.PATH
+  }
+  const results = mkdtempSync(join(tmpdir(), 'vitest-local-'))
+  console.log('[vitest-ratchet] Local shard results in', results)
+  const remaining = unitInventory(results, filters)
+  const scheduled = remaining.size
+  if (process.platform === 'win32') {
+    // Cold disk reads of jsdom and its dependencies can take longer than the
+    // 60-second handshake. Load them once in a disposable process first.
+    const warm = spawnSync(process.execPath, ['-e', "require('jsdom'); require('@testing-library/dom')"], {
+      cwd: root, stdio: 'inherit',
+    })
+    if (warm.status !== 0) throw new Error('Local worker dependency warm-up failed')
+  }
+  for (let shard = 1; shard <= 4; shard++) {
+    const flag = '--shard=' + shard + '/4'
+    console.log('[vitest-ratchet]', flag)
+    const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--local-child', flag, ...filters], {
+      cwd: root,
+      stdio: 'inherit',
+      env: { ...process.env, CI: 'true', VITEST_LOCAL_RESULT: join(results, 'shard-' + shard + '.json') },
+    })
+    if (child.status !== 0 || !existsSync(join(results, 'shard-' + shard + '.json'))) {
+      console.error('[vitest-ratchet] Failed', flag, child.error || child.signal || child.status)
+      process.exitCode = 1
+    }
+    const report = join(results, 'shard-' + shard + '.json')
+    if (!existsSync(report)) continue
+    for (const file of JSON.parse(readFileSync(report, 'utf8')).ran) {
+      if (!remaining.delete(file)) {
+        console.error('[vitest-ratchet] Unexpected or repeated file', file)
+        process.exitCode = 1
+      }
+    }
+  }
+  if (remaining.size) {
+    console.error('[vitest-ratchet] Missing unit files', [...remaining])
+    process.exitCode = 1
+  }
+  console.log('[vitest-ratchet] Verified unit inventory:', scheduled - remaining.size, 'of', scheduled)
+}
+
+if (has('--local')) runLocal()
+else main()

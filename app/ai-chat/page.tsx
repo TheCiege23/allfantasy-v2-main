@@ -23,7 +23,7 @@ export default async function AIChatPage() {
 
   let session: { user?: { id?: string } } | null = null
   try {
-    session = (await getServerSession(authOptions as never)) as typeof session
+    session = (await getServerSession(authOptions))
   } catch (error) {
     console.error('[ai-chat] getServerSession failed:', error)
   }

@@ -144,8 +144,9 @@ export const defaultEnrichedWorldDeps: EnrichedWorldDeps = {
 export async function resolveEnrichedCanonicalWorld(
   leagueId: string,
   deps: EnrichedWorldDeps = defaultEnrichedWorldDeps,
+  options?: ResolveCanonicalWorldOptions,
 ): Promise<EnrichedCanonicalWorld | null> {
-  const world = await deps.resolveWorld(leagueId)
+  const world = await deps.resolveWorld(leagueId, options)
   if (!world) return null
   const ids = Array.from(new Set(world.rosters.flatMap((r) => r.playerIds)))
   let metadata: PlayerMetadataResult

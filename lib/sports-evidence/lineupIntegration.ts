@@ -49,7 +49,7 @@ export type CertifiedScheduleDescription = {
   freshnessStatus: string
   identityStatus: string
   snapshotVersion: string | null
-  players: Array<{ canonicalPlayerId: string; kickoff: string | null; gameStatus: string; lockEvidence: string; locked: boolean }>
+  players: Array<{ canonicalPlayerId: string; kickoff: string | null; gameStatus: string | null; lockEvidence: string; locked: boolean }>
   /** Fields the certified schedule plane does not provide — surfaced explicitly rather than guessed. */
   unsupported: { injuries: 'unavailable'; projections: 'unavailable'; availability: 'unavailable' }
 }

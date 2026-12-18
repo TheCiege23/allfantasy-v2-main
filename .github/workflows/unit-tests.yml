@@ -36,7 +36,7 @@ name: Unit tests
 #
 # Health, measured 2026-08-27:
 #
-#   ~5 minutes a shard in CI, not the 25-minute timeout this file allows
+#   ~5 minutes a shard when measured. Leave headroom for cold installs and suite growth
 #   green on main at 3b461765c and 1a6435d0a
 #
 # 22 files were red outside the baseline that day: 20 were tests that had
@@ -169,7 +169,7 @@ jobs:
     name: Unit tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     # Allow dependency installation and the full shard to finish on slower runners.
-    timeout-minutes: 35
+    timeout-minutes: 60
     strategy:
       # One shard failing must not cancel the others: the first CI run of this
       # suite is a measurement, and a partial picture is worth much less.

@@ -40,7 +40,7 @@ export function evaluateWorldCupNewParticipantJoinGate(input: {
     maxParticipants: input.challenge.maxParticipants,
     isFull,
     poolLocked,
-    allowLateJoin: league.allowLateJoin,
+    allowLateJoin: league.allowLateJoin ?? false,
     requiresJoinPassword: league.inviteGateConfigured,
     joinBlockedReason,
   }

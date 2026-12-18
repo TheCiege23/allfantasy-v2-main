@@ -300,9 +300,7 @@ export async function computeRedraftTradeValueSnapshot(
          * so the next reader does not go looking for the producer.
          */
         rankingValue: null,
-        adpValue:
-          (a.playerId ? enrich.adpByPlayerId?.[a.playerId] ?? null : null) ??
-          (a.playerId ? adpByPlayer.get(a.playerId) ?? null : null),
+        adpValue: a.playerId ? enrich.adpByPlayerId?.[a.playerId] ?? adpByPlayer.get(a.playerId) ?? null : null,
         fantasyCalcValue: a.playerId ? enrich.marketValueByPlayerId?.[a.playerId] ?? null : null,
         idpValue: a.playerId ? enrich.idpValueByPlayerId?.[a.playerId] ?? null : null,
       },

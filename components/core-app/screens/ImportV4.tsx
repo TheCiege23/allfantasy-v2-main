@@ -3677,7 +3677,10 @@ export function ImportV4({
       {provider === 'fantrax' && !onPickScreen && !importTakeover ? (
         <details className="af-im-fx-disclosure">
           <summary className="af-im-fx-link">Have a Fantrax CSV export? (optional — for past seasons)</summary>
-          <FantraxUpload />
+          <FantraxUpload
+            reviewLabel={importCopy(es).reviewImport}
+            onReview={(snapshotId) => void runPreview(`id:${snapshotId}`)}
+          />
         </details>
       ) : null}
 

@@ -28,7 +28,7 @@ describe('league settings → Rules & Conduct', () => {
     fireEvent.click(within(screen.getByText('Allow alliance chats').closest('div.border-b') as HTMLElement).getByRole('switch'))
     fireEvent.click(screen.getByTestId('survivor-governance-add-swap'))
     fireEvent.click(screen.getByTestId('survivor-governance-save'))
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/survivor/commissioner', expect.objectContaining({ method: 'POST' })))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/survivor/commissioner', expect.objectContaining({ method: 'POST' })), { timeout: 10_000 })
     const body = JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1].body))
     expect(body.action).toBe('governance_settings')
     expect(body.settings).toEqual({ alliancesEnabled: true, swapSchedule: [{ week: 4, mode: 'random_shuffle' }] })

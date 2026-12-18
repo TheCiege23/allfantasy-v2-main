@@ -191,7 +191,7 @@ export async function runWorldCupBracketLockReminders(): Promise<{
   }
 
   const allChallenges = [
-    ...explicitChallenges.map((c: { id: string; name: string; pickLockAt: Date }) => ({ id: c.id, name: c.name, pickLockAt: c.pickLockAt! })),
+    ...explicitChallenges.map((c) => ({ id: c.id, name: c.name, pickLockAt: c.pickLockAt! })),
     ...resolvedTournamentStart,
   ]
 

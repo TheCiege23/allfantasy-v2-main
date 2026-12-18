@@ -44,7 +44,7 @@ describe('a Devy / C2C panel lowering the rookie rounds', () => {
 
   it('both panel routes ask before they write', () => {
     for (const file of ['app/api/leagues/[leagueId]/devy/config/route.ts', 'app/api/leagues/[leagueId]/merged-devy-c2c/config/route.ts']) {
-      const src = readFileSync(file, 'utf8')
+      const src = readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
       const ask = src.indexOf('await variantRookieRoundsRefusal(leagueId, body)')
       const write = src.search(/await upsert(Devy|C2C)Config\(/)
       expect(ask, file).toBeGreaterThan(0)
@@ -55,7 +55,7 @@ describe('a Devy / C2C panel lowering the rookie rounds', () => {
 
 describe('a dynasty sport preset', () => {
   it('writes its taxi size and eligibility to the league columns too, for a plain dynasty league', () => {
-    const src = readFileSync('lib/dynasty-core/applyDynastySportPreset.ts', 'utf8')
+    const src = readFileSync('lib/dynasty-core/applyDynastySportPreset.ts', 'utf8').replace(/\r\n/g, '\n')
     expect(src).toMatch(/^\s*await syncTaxiSlotsToLeague\(leagueId, taxiSlots\)\n\s*await syncTaxiEligibilityToLeague\(leagueId, preset\.taxiEligibilityYears\)/m)
   })
 })
