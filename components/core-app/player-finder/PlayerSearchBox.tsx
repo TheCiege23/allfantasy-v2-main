@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import Link from 'next/link'
 import { CoreNavIcon } from '../CoreNavIcon'
 import './af-search-focus.css'
 import { playerRef } from '@/lib/core-app/playerRef'
@@ -33,9 +32,10 @@ import { FINDER_SPORTS, type FinderSport } from '@/lib/core-app/finderSports'
  * Each suggestion links to the same URL the match list uses — sport-qualified
  * `player=` param, the held league carried — so picking one lands on exactly
  * the page a search-and-click would have. Enter on a highlighted row clicks
- * that row's own link rather than reaching for the app router: the same
- * client-side transition, and no router context needed, which also keeps this
- * renderable on the public /players page and in a plain test render.
+ * that row's anchor. Use the same document navigation as the search form:
+ * soft transitions intermittently left the previous result visible for over
+ * ten seconds in Firefox and WebKit after the response had already arrived.
+ * This also prevents prefetching a detail page that records a recent search.
  *
  * Spanish (2026-10-05): the labels, the note and the chips are built at render from
  * `useOptionalLanguage` (finderSearchCopy.ts), which starts at English on server and client alike.
@@ -316,7 +316,7 @@ export function PlayerSearchBox({
           <ul className="af-pf-suggest" id={listId} role="listbox" aria-label={compare ? t.playersToCompare : t.suggestions}>
             {hits.map((h, i) => (
               <li key={`${h.sport}-${h.externalId ?? h.sleeperId ?? h.name}-${i}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}>
-                <Link
+                <a
                   href={hrefs[i]}
                   className="af-pf-suggest-item"
                   // Keep focus on the input so the blur above does not close the list before the click lands.
@@ -344,7 +344,7 @@ export function PlayerSearchBox({
                       ) : null
                     })()}
                   </span>
-                </Link>
+                </a>
               </li>
             ))}
           </ul>

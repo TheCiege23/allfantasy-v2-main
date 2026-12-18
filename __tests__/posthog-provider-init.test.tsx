@@ -24,9 +24,26 @@ describe("PHProvider posthog.init", () => {
     vi.useFakeTimers()
   })
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
     vi.unstubAllEnvs()
     initMock.mockReset()
+  })
+
+  it.each([
+    ["AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15", true],
+    ["AppleWebKit/605.1.15 CriOS/130.0 Mobile Safari/604.1", true],
+    ["AppleWebKit/537.36 Chrome/132.0 Safari/537.36", false],
+    ["Gecko/20100101 Firefox/134.0", false],
+  ])("selects replay event compression for %s", (ua, webkit) => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(ua)
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "phc_test")
+    render(<PHProvider>child</PHProvider>)
+    vi.advanceTimersByTime(10)
+    const [, config] = initMock.mock.calls[0]
+    expect(config.session_recording?.compress_events).toBe(webkit ? false : undefined)
+    expect(config.enable_recording_console_log).toBe(false)
+    expect(config.capture_exceptions).toBe(true)
   })
 
   it("turns console-log capture off for session recordings, and keeps the /ingest proxy", () => {

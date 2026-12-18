@@ -4,7 +4,7 @@
  * scores.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createRailGate, openRailGate, RAIL_AFTER_CARDS_MAX_WAIT_MS } from '@/lib/core-app/railAfterCards'
+import { screenNeedsLineups, createRailGate, openRailGate, RAIL_AFTER_CARDS_MAX_WAIT_MS } from '@/lib/core-app/railAfterCards'
 
 afterEach(() => vi.useRealTimers())
 
@@ -43,5 +43,20 @@ describe('the rail waits for the home cards', () => {
     const gate = openRailGate()
     gate.releaseAfter(Promise.resolve())
     expect(await settledYet(gate.opened)).toBe(true)
+  })
+})
+
+describe('screen lineup dependency', () => {
+  it.each(['players', 'my-leagues', 'commissioner', 'trades'])('streams %s independently of rail scores', screen => {
+    expect(screenNeedsLineups(screen, null)).toBe(false)
+    expect(screenNeedsLineups(screen, 'league')).toBe(false)
+  })
+  it.each(['week', 'war-room', 'standings', 'live'])('keeps scores for %s', screen => {
+    expect(screenNeedsLineups(screen, 'league')).toBe(true)
+    expect(screenNeedsLineups(screen, null)).toBe(true)
+  })
+  it('keeps the league overview but avoids a circular wait on cross-league home', () => {
+    expect(screenNeedsLineups('home', 'league')).toBe(true)
+    expect(screenNeedsLineups('home', null)).toBe(false)
   })
 })
