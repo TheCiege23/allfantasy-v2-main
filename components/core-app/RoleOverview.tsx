@@ -1,7 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { playoffActions, type PlayoffData, type PlayoffLeague } from '@/lib/core-app/playoffActions'
 import { playoffCounts } from '@/lib/core-app/playoffFilter'
 import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
@@ -80,7 +79,6 @@ function PlayoffActions({ leagues, brackets, lineup, playoff, managing }: {
   playoff?: PlayoffData
   managing: boolean
 }) {
-  const { language } = useOptionalLanguage()
   const m = useMessages(railRowMessages)
   const clocks = playoff?.clocks
   const [expanded, setExpanded] = useState(false)
@@ -98,7 +96,7 @@ function PlayoffActions({ leagues, brackets, lineup, playoff, managing }: {
   }, [clocks])
   const actions = playoffActions(leagues, brackets, lineup, clocks ?? [], now)
   if (!actions.length) return null
-  const format = new Intl.DateTimeFormat(language === 'es' ? 'es-US' : 'en-US', {
+  const format = new Intl.DateTimeFormat(m.dateLocale, {
     weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
   })
   return <section className="af-playoff-actions" aria-label={m.playoffActions}>

@@ -234,7 +234,7 @@ export const railRowMessages = defineMessages({
     playoffView: 'Ver ligas',
     playoffActions: 'Acciones de playoffs',
     playoffAction: (kind: 'final' | 'lineup' | 'trade' | 'waivers') => ({
-      final: 'Duelo por el título', lineup: 'Revisar alineación', trade: 'Vence la oferta', waivers: 'Proceso de waivers',
+      final: 'Duelo por el título', lineup: 'Revisar alineación', trade: 'Vence la oferta', waivers: 'Procesamiento de reclamos',
     })[kind],
     playoffProblem: (issue: 'empty' | 'out' | 'both') => ({
       empty: 'Puesto vacío', out: 'Titular no disponible', both: 'Puesto vacío y titular no disponible',
