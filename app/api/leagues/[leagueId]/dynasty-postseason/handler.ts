@@ -67,7 +67,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ lea
         }
       }
       const sources = hosted.playoffMatchups.filter(prev => prev.status !== 'cancelled' && prev.nextMatchupId === g.id).map(prev => prev.id)
-      const game: Game = { id: g.id, sources, round: title ? round : round - CONSOLATION_ROUND_OFFSET,
+      const game: Game = { complete: g.status === 'final', bye: g.status === 'bye',
+        id: g.id, sources, round: title ? round : round - CONSOLATION_ROUND_OFFSET,
         label: 'Game ' + g.matchupNumber, teams: [side(g.homeRosterId, g.homeScore, g.homeSeed), side(g.awayRosterId, g.awayScore, g.awaySeed)] }
       if (title) data.championship.push(game)
       else data.consolation.push(game)

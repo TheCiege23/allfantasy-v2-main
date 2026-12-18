@@ -121,21 +121,21 @@ export function DynastyPostseason({ leagueId, plan = false, native = false, week
   const data = { ...state.data, week: week ?? state.data.week }
   const href = (tab: string) => native ? '/league/' + id + '?tab=' + tab : '/core/' + tab + '?league=' + id
   if (plan) {
-    const [goal, first, next] = warPlan(data)
+    const [goal, first, next, path] = warPlan(data)
     const closed = data.deadline != null && data.week != null && data.week > data.deadline
     const building = data.status === 'eliminated' || data.status === 'champion'
     return (
-      <section className="af-post" aria-label="Your game plan">
-        <small>DYNASTY GAME PLAN {data.week ? ' · WEEK ' + data.week : ''}</small>
+      <section className="af-post af-post-plan" aria-label="Your game plan">
+        <small>Dynasty game plan {data.week ? ' · Week ' + data.week : ''}</small>
         <h2>{goal}</h2>
         <div className="af-post-steps">
           <Link href={href(native ? 'team' : 'my-team')}><b>01 · Review roster →</b>{first}</Link>
           <Link href={href('waivers')}><b>02 · Check waivers →</b>{next}</Link>
           <Link href={href('schedule')}><b>03 · See brackets →</b>
-            {closed ? 'Trades closed after week ' + data.deadline + '. Save trade targets for the offseason.' :
-              building ? 'Check final placements and confirm draft order rules.' : 'Check the next round and any byes before making a move.'}
+            {path || (building ? 'Check final placements and confirm draft order rules.' : 'Check the next round and any byes before making a move.')}
           </Link>
         </div>
+        {closed && <p>Trades closed after week {data.deadline}. Save trade targets for the offseason.</p>}
       </section>
     )
   }

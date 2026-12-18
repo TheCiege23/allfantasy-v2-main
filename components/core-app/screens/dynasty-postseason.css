@@ -82,3 +82,8 @@
   .af-post-steps a { transition: transform .2s ease, border-color .2s ease; }
   .af-post-steps a:is(:focus-visible,:hover) { transform: translateY(-3px); }
 }
+
+.af-post.af-post-plan { font: 500 16px/1.5 Archivo, sans-serif; overflow-wrap: anywhere; }
+.af-post-plan .af-post-steps a:first-child { background: #103c50; border-color: #52dcf5; }
+.af-post-plan .af-post-steps a:last-child b { color: #f6cf88; }
+.af-post-plan > p { font-size: 14px; margin: 14px 0 0; color: #c2d5ea; }

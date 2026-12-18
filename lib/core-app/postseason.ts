@@ -3,11 +3,13 @@ import { sleeperBracketStatus, type PlayoffBracketStatus } from './playoffBracke
 
 export type Game = {
   id?: string
+  complete?: boolean
+  bye?: boolean
   sources?: string[]
   placement?: number | null
   round: number
   label: string
-  teams: { name: string; seed?: number | null; winner?: boolean; mine?: boolean; score?: number | null }[]
+  teams: { source?: string; result?: 'win' | 'loss'; name: string; seed?: number | null; winner?: boolean; mine?: boolean; score?: number | null }[]
 }
 export type Postseason = {
   championship: Game[]
@@ -28,6 +30,8 @@ export function importedBrackets(structure: unknown, names: Map<string, string>,
     const team = (id: number | null | undefined, from: SleeperBracketGame['t1_from']) => ({
       name: id != null ? names.get(String(id)) ?? 'Roster ' + id :
         from?.w != null ? 'Winner of game ' + from.w : from?.l != null ? 'Loser of game ' + from.l : 'To be decided',
+      ...(id == null && from?.w != null ? { source: String(from.w), result: 'win' as const } :
+        id == null && from?.l != null ? { source: String(from.l), result: 'loss' as const } : {}),
       mine: id != null && String(id) === mine,
       winner: id != null && id === g.w,
     })
@@ -47,9 +51,47 @@ export function importedBrackets(structure: unknown, names: Map<string, string>,
   }
 }
 
+// A title elimination can coexist with an active consolation or placement game.
+function activeGame(games: Game[]) {
+  const latest = games.filter(g => g.teams.some(t => t.mine)).sort((a, b) => b.round - a.round)[0]
+  return latest && !latest.complete && !latest.teams.some(t => t.winner) ? latest : null
+}
+
+function pathAfter(game: Game, games: Game[]) {
+  if (!game.id) return ''
+  return (['win', 'loss'] as const).flatMap(result => {
+    const next = games.find(g => g.round > game.round && g.teams.some(t => t.source === game.id && t.result === result))
+    if (!next) return []
+    const other = next.teams.find(t => t.source !== game.id)
+    const opponent = other && other.name !== 'To be decided' ? ' vs ' + other.name : ''
+    return [(result === 'win' ? 'Win' : 'Loss') + ' → ' + next.label + opponent + '.']
+  }).join(' ')
+}
+
 export function warPlan(data: Postseason) {
   const { status, week, start, spots, seed } = data
   if (status === 'champion') return ['Championship won', 'Review expiring roster decisions.', 'Protect your core and inventory rookie picks.']
+  const lower = activeGame(data.consolation)
+  const game = lower ?? activeGame(data.championship)
+  if (game) {
+    const placement = game.placement && game.placement > 1
+    const draw = lower ? 'Consolation' : placement || status === 'eliminated' ? 'Placement' : 'Championship'
+    const stage = placement ? 'Place ' + game.placement : game.placement === 1 || (!lower && status === 'contention') ? 'Final' : 'Round ' + game.round
+    const opponent = game.teams.find(t => !t.mine)?.name
+    const bye = game.bye
+    const pending = !opponent || opponent === 'To be decided'
+    const path = pathAfter(game, lower ? data.consolation : data.championship)
+    return [
+      draw + ' · ' + stage + (bye ? ' · Bye' : pending ? ' · Opponent pending' : ' vs ' + opponent),
+      bye ? 'Check injuries and upcoming matchups before your next game.' :
+        'Fill empty slots and check injury reports. Keep a backup ready for each questionable starter before lock.',
+      lower || placement || status === 'eliminated'
+        ? 'Cover starting gaps from your bench first. Favor young waiver options worth keeping next season.'
+        : 'Prioritize players who can start this round and cover your highest-risk positions.',
+      path || (lower || placement ? 'Check placement rules before assuming how this result affects rookie draft order.' :
+        'Check the bracket for results and confirmed pairings.'),
+    ]
+  }
   if (status === 'eliminated') return ['Build for next season', 'Set a legal lineup for remaining games and check consolation rules.', 'Review rookie picks, taxi eligibility and young waiver targets before cutting depth.']
   if (status === 'clinched') return ['Playoff berth secured', 'Check your bye and next opponent before spending waiver budget.', 'Cover injuries and late kickoffs on your playoff roster.']
   if (status === 'competing' || status === 'contention') return [
