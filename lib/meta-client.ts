@@ -101,7 +101,7 @@ function installFbqShim(): void {
       q.queue = q.queue ?? []
       q.queue.push(args)
     }
-  } as typeof window.fbq & {
+  } as NonNullable<Window["fbq"]> & {
     queue?: unknown[][]
     push?: unknown
     loaded?: boolean
@@ -144,7 +144,7 @@ export function ensureMetaPixel(pixelId?: string | null): boolean {
 
 export function trackMetaBrowserEvent(event: MetaEventPayload | null | undefined): boolean {
   if (!event?.eventName || !event.eventId) return false
-  if (typeof window === "undefined" || !ensureMetaPixel()) return false
+  if (typeof window === "undefined" || !ensureMetaPixel() || !window.fbq) return false
   const command = isMetaStandardPixelEvent(event.eventName) ? "track" : "trackCustom"
   window.fbq(
     command,

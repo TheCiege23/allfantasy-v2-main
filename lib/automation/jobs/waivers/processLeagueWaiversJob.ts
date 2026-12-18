@@ -10,6 +10,7 @@
  * - `RealtimeEvent` — per-claim realtime fan-out.
  */
 
+import { toPrismaJsonInput } from "@/lib/prisma-json"
 import { randomUUID } from "crypto"
 
 import { writeAutomationAuditLog } from "@/lib/automation/audit"
@@ -150,7 +151,7 @@ async function executeLockedWaiverProcess(input: {
         eventType: "waivers.processing.completed",
         payload: {
           dryRun: true,
-          summary,
+          summary: toPrismaJsonInput(summary),
         },
       })
       await enqueueLeagueChatNotification({
@@ -167,7 +168,7 @@ async function executeLockedWaiverProcess(input: {
         entityId: leagueId,
         jobId: input.jobId,
         message: summary.message,
-        metadata: { dryRun: true, trigger, summary },
+        metadata: { dryRun: true, trigger, summary: toPrismaJsonInput(summary) },
       })
       return {
         result: {
@@ -267,7 +268,7 @@ async function executeLockedWaiverProcess(input: {
       entityId: leagueId,
       jobId: input.jobId,
       message: summary.message,
-      metadata: { trigger, summary },
+      metadata: { trigger, summary: toPrismaJsonInput(summary) },
     })
 
     return {

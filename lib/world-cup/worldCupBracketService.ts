@@ -226,7 +226,7 @@ export function buildWorldCupPickWriteArgs(input: {
   }
 }
 
-function toWorldCupMatchView(match: WorldCupBracketMatch): WorldCupMatchView {
+export function toWorldCupMatchView(match: WorldCupBracketMatch): WorldCupMatchView {
   return {
     id: match.id,
     apiFixtureId: match.apiFixtureId,

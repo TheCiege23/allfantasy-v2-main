@@ -164,7 +164,7 @@ export interface InjuryEnrichedWorldDeps {
 }
 
 export const defaultInjuryEnrichedWorldDeps: InjuryEnrichedWorldDeps = {
-  resolveEnrichedWorld: (leagueId, options) => resolveEnrichedCanonicalWorld(leagueId, options ? { ...options } : undefined),
+  resolveEnrichedWorld: (leagueId, options) => resolveEnrichedCanonicalWorld(leagueId, undefined, options),
   resolveInjuryContext: (sport, ids) => resolveInjuryContext(sport, ids),
 }
 

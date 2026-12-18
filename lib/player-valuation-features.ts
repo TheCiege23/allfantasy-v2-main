@@ -1,3 +1,4 @@
+import { toPrismaJsonInput } from "@/lib/prisma-json"
 /**
  * Cross-sport player valuation feature layer — DB-first, AI-consumable.
  *
@@ -490,8 +491,8 @@ export async function writePlayerValuationsToDb(
 
   await prisma.sportsDataCache.upsert({
     where: { cacheKey },
-    update: { data: payload, expiresAt },
-    create: { cacheKey, data: payload, expiresAt },
+    update: { data: toPrismaJsonInput(payload), expiresAt },
+    create: { cacheKey, data: toPrismaJsonInput(payload), expiresAt },
   })
 
   return { cacheKey, expiresAt, count: players.length }

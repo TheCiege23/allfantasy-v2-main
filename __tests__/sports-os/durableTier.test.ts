@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const findUnique = vi.fn()
 const upsert = vi.fn()
-const del = vi.fn()
 const deleteMany = vi.fn()
 
 vi.mock('@/lib/prisma', () => ({
@@ -10,7 +9,6 @@ vi.mock('@/lib/prisma', () => ({
     sportsDataCache: {
       findUnique: (...args: unknown[]) => findUnique(...args),
       upsert: (...args: unknown[]) => upsert(...args),
-      delete: (...args: unknown[]) => del(...args),
       deleteMany: (...args: unknown[]) => deleteMany(...args),
     },
   },
@@ -26,7 +24,6 @@ describe('sports-os durable tier (SportsDataCache)', () => {
   beforeEach(() => {
     findUnique.mockReset()
     upsert.mockReset()
-    del.mockReset()
     deleteMany.mockReset()
   })
 
@@ -84,12 +81,11 @@ describe('sports-os durable tier (SportsDataCache)', () => {
   })
 
   it('deletes by exact key, and by bounded prefix', async () => {
-    del.mockResolvedValue({})
     deleteMany.mockResolvedValue({ count: 3 })
     const tier = createSportsDataCacheTier()
 
     await tier.remove?.('k')
-    expect(del).toHaveBeenCalledWith({ where: { cacheKey: 'k' } })
+    expect(deleteMany).toHaveBeenCalledWith({ where: { cacheKey: 'k' } })
 
     await tier.removePrefix?.('sos:sum:standings:v1:l=lg1&')
     expect(deleteMany).toHaveBeenCalledWith({
@@ -97,8 +93,21 @@ describe('sports-os durable tier (SportsDataCache)', () => {
     })
   })
 
-  it('swallows a delete for a row that is already gone', async () => {
-    del.mockRejectedValue(new Error('Record to delete does not exist.'))
+  it('treats a missing entry as a no-op without asking Prisma to delete a required row', async () => {
+    deleteMany.mockResolvedValue({ count: 0 })
+    await expect(createSportsDataCacheTier().remove?.('k')).resolves.toBeUndefined()
+    expect(deleteMany).toHaveBeenCalledWith({ where: { cacheKey: 'k' } })
+  })
+
+  it('never issues an unfiltered cache deletion for a missing key', async () => {
+    const tier = createSportsDataCacheTier()
+    await tier.remove?.(undefined as never)
+    await tier.remove?.('')
+    expect(deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('keeps cache invalidation best effort on database failure', async () => {
+    deleteMany.mockRejectedValue(new Error('cache unavailable'))
     await expect(createSportsDataCacheTier().remove?.('k')).resolves.toBeUndefined()
   })
 })

@@ -109,7 +109,7 @@ export async function connectedRosterPlayers(platform: string, sport: string, ra
         ?? asHeadshotUrl(p?.imageUrl),
       logoUrl: college
         ? school?.logo
-          ?? (p?.rollingInsightsId ? riLogos.get(riTeamByPlayer.get(p.rollingInsightsId) ?? '') ?? null : null)
+          ?? (p?.rollingInsightsId ? riLogos.get(riTeamByPlayer.get(p.rollingInsightsId) ?? '') : undefined)
           ?? (normalizedSport === 'NCAAB' ? teamLogoUrl(normalizedSport, team) : null)
         : teamLogoUrl(normalizedSport, team),
       rosterSlot: rosterPosition, rosterStatus: field(r.status), cfbdId: p?.cfbdId ?? null, rollingInsightsId: p?.rollingInsightsId ?? null }

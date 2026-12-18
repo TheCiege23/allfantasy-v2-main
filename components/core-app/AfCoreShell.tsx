@@ -2250,6 +2250,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   return (
     <div
       className="af-core af-shell"
+      data-home-view={!props.leagueTheme && ['home', 'my-leagues', 'portfolio', 'players', 'notifications', 'commissioner'].includes(active) ? active : undefined}
       data-journey={props.journeyViewerId ? 'true' : undefined}
       data-format={props.redraftSport ? 'redraft' : undefined}
       data-sport={props.redraftSport ?? undefined}

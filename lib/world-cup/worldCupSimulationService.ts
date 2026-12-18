@@ -1,5 +1,5 @@
 import "server-only"
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import type { WorldCupRound } from "./types"
 import { recalculateWorldCupChallenge } from "./worldCupScoringService"
@@ -666,7 +666,7 @@ export async function resetWorldCupSimulation(input: ResetSimulationInput) {
         period: null,
         apiStatusShort: null,
         lastScoreSyncedAt: null,
-        sourcePayload: null,
+        sourcePayload: Prisma.DbNull,
         homeTeamId: isOpeningRound ? match.homeTeamId : null,
         awayTeamId: isOpeningRound ? match.awayTeamId : null,
         homeTeamName: resetNameHome,

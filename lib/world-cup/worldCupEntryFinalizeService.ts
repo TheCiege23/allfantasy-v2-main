@@ -1,3 +1,4 @@
+import { toWorldCupMatchView } from "./worldCupBracketService"
 import "server-only"
 import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
@@ -125,7 +126,7 @@ export async function getWorldCupEntryCompletionReview(input: {
     knockoutMode === "reseeded" || knockoutOnly
       ? entry.challenge.matches
       : buildWorldCupMatchesFromGroupPredictions({
-          matches: entry.challenge.matches as Parameters<typeof isWorldCupEntryCompleteFromSelections>[0]["matches"],
+          matches: entry.challenge.matches.map(toWorldCupMatchView),
           groupStageView,
           bestThirdMappingConfirmed: false,
         }).matches

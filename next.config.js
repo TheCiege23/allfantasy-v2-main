@@ -38,6 +38,8 @@ const guideImages = fs.existsSync(guideDir)
 
 const nextConfig = {
   env: { NEXT_PUBLIC_ESPN_GUIDE_IMAGES: guideImages.join(',') },
+  // Keep opt-in Turbopack tests scoped to this checkout, even below another npm project.
+  ...(process.env.AF_E2E_TURBO === '1' && !isProd ? { turbopack: { root: __dirname } } : {}),
   reactStrictMode: true,
   // The development launcher covers phone navigation during real-hit-testing E2E runs.
   // Keep runtime/build error overlays enabled; only omit the development toolbar.
@@ -83,6 +85,7 @@ const nextConfig = {
   },
 
   webpack: (config, { isServer, dev }) => {
+    if (!dev && process.env.AF_LOCAL_LOW_MEMORY === '1') config.parallelism = 8;
     // Absolute module paths must resolve as absolute paths.
     //
     // webpack 5 defaults `resolve.roots` to [context] and enhanced-resolve's
@@ -356,6 +359,12 @@ const nextConfig = {
   },
 
   experimental: {
+    ...(isProd && process.env.AF_LOCAL_LOW_MEMORY === '1'
+      ? { cpus: 1, webpackMemoryOptimizations: true }
+      : {}),
+    ...(!isProd && process.env.AF_E2E_TURBO === '1'
+      ? { turbopackMemoryLimit: 2 * 1024 ** 3, serverSourceMaps: false }
+      : {}),
     // Next 14.2 compiles the client and server passes in parallel build workers.
     // On Railway (Linux) that build loses the root layout: app-build-manifest.json
     // lists zero CSS for /layout, app/globals.css never enters the module graph,

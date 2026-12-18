@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { Suspense, isValidElement, type ReactElement } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HomeReadFailure } from '@/components/core-app/home/HomePanels'
 import { HomeAround } from '@/components/core-app/home/HomeGlance'
@@ -122,7 +122,10 @@ vi.mock('@/lib/core-app/devy', () => ({
   NO_DEVY_NAV: { devySlotCount: 0, devyFormat: false },
   getDevyCoreData: vi.fn(async () => null),
 }))
-vi.mock('@/lib/adminAuth', () => ({ getAdminAccessState: vi.fn(async () => ({ status: 'denied' })) }))
+vi.mock('@/lib/adminAuth', () => ({
+  getAdminAccessState: vi.fn(async () => ({ status: 'denied' })),
+  isAdminEmailAllowed: () => false,
+}))
 vi.mock('@/lib/chat-core/unreadCounts', () => ({ getChatUnread: vi.fn(async () => ({ total: 0, mentions: 0 })) }))
 vi.mock('@/lib/core-app/railMatchups', () => ({ getRailMatchups: vi.fn(async () => null) }))
 vi.mock('@/lib/ai-access/AIAccessResolver', () => ({ aiAccessResolver: { resolveForUser: vi.fn(async () => null) } }))
@@ -251,8 +254,14 @@ const pageArgs = (screen: string[], searchParams: Record<string, string>) => ({
   searchParams: Promise.resolve(searchParams),
 })
 
+// Cold compilation can outlive the first test and resume against the next
+// test's gates. Finish module loading before starting any timed page reads.
+let AfCorePage: typeof import('@/app/core/(shell)/[[...screen]]/page').default
+beforeAll(async () => {
+  AfCorePage = (await import('@/app/core/(shell)/[[...screen]]/page')).default
+}, 900_000)
+
 async function screenBody(screen: string[], searchParams: Record<string, string>, key: string) {
-  const AfCorePage = (await import('@/app/core/(shell)/[[...screen]]/page')).default
   const tree = await AfCorePage(pageArgs(screen, searchParams))
   const boundary = findAll(tree, (el) => el.type === Suspense && el.key === key)[0]
   expect(boundary, `the screen boundary ${key}`).toBeTruthy()

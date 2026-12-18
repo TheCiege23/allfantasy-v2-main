@@ -109,7 +109,9 @@ async function registerWithRetry(
           disclaimerAgreed: true,
           termsAgreed: true,
         },
-        timeout: 45_000,
+        // A cold local compile can outlive 45s. Keep the original request alive
+        // instead of racing a retry against the same account creation.
+        timeout: process.env.AF_E2E_TURBO === "1" ? 180_000 : 45_000,
       })
     } catch (error) {
       lastError = String((error as Error)?.message ?? error)

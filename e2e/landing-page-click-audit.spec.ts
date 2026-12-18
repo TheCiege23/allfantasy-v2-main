@@ -24,6 +24,37 @@ import { expect, test } from "@playwright/test"
  */
 
 test.describe("@growth landing page click audit", () => {
+  test("isolated signup, session reload and mobile logout @db", async ({ page, baseURL }) => {
+    test.skip(process.env.AF_E2E_TURBO !== "1" || !baseURL || !/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(baseURL) ||
+      !process.env.DATABASE_URL || new URL(process.env.DATABASE_URL).hostname !== "127.0.0.1",
+      "Requires the isolated local Playwright server")
+    test.setTimeout(900_000)
+    const { registerAndLoginTo } = await import("./helpers/auth-flow")
+    await registerAndLoginTo(page, null)
+    await page.setViewportSize({ width: 390, height: 844 })
+    for (const path of ["/", "/?lang=es"]) {
+      await page.goto(path, { waitUntil: "domcontentloaded", timeout: 600_000 })
+      await expect(page.getByTestId("landing-mobile-primary")).toHaveAttribute("href", "/core")
+      await expect(page.getByTestId("landing-commish-primary")).toHaveAttribute("href", "/import")
+      await expect(page.getByTestId("landing-hero-primary")).toHaveAttribute("href", "/core/players")
+      await page.reload({ waitUntil: "domcontentloaded" })
+      await expect(page.locator(".af-lp-mobile-actions .aft-exit")).toBeVisible()
+    }
+    await expect(page.locator("[data-step][aria-pressed]").first()).toBeVisible()
+    await page.locator(".af-lp-mobile-actions .aft-exit").click()
+    await expect(page.getByTestId("landing-mobile-sign-in")).toBeVisible({ timeout: 90_000 })
+    const session = await page.request.get("/api/auth/session")
+    expect(session.ok()).toBe(true)
+    expect((await session.json()).user).toBeFalsy()
+  })
+
+  for (const path of ["/", "/?lang=es"]) {
+    test(`demo scoring toggle includes its visible label in its accessible name on ${path}`, async ({ page }) => {
+      await page.goto(path, { waitUntil: "domcontentloaded" })
+      await expect(page.locator("[data-premium]")).toHaveAccessibleName(/^TE \+0\.5\s+.+/)
+    })
+  }
+
   test.describe.configure({ timeout: 240_000 })
 
   test("full click audit: links, tool pages, desktop layout", async ({ page, request }) => {

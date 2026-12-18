@@ -1,6 +1,7 @@
 'use client'
 
-import { useRef, useState, type ReactNode } from 'react'
+import { startTransition, useOptimistic, useRef, useState, type ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import '@/components/core-app/af-core.css'
 import { PlayerLeagueSwitch, type PlayerLeague } from '../player-finder/PlayerLeagueSwitch'
@@ -782,12 +783,22 @@ export function PlayerFinder({
     : matches
 
   const compareEntry = useRef<HTMLDivElement>(null)
-  const sheet = Boolean(detail && signedIn)
+  const router = useRouter()
+  const [sheet, setSheet] = useOptimistic(Boolean(detail && signedIn))
   const searchParams = new URLSearchParams()
   if (query.trim()) searchParams.set('q', query)
   if (sport) searchParams.set('sport', sport)
   if (selectedLeagueId) searchParams.set('league', selectedLeagueId)
   const sheetCloseHref = '/core/players' + (searchParams.size ? '?' + searchParams.toString() : '')
+  // Release the scroll lock and chat immediately, even on a slow results fetch.
+  // A cancelled transition restores the current sheet. Modified clicks stay native.
+  const closeSheet = (event: { preventDefault(): void }) => {
+    event.preventDefault()
+    startTransition(() => {
+      setSheet(false)
+      router.push(sheetCloseHref, { scroll: false })
+    })
+  }
   searchParams.delete('q')
   const resetHref = '/core/players' + (searchParams.size ? '?' + searchParams.toString() : '')
   const searching = myPlayersHome && Boolean(query.trim())
@@ -1025,12 +1036,12 @@ export function PlayerFinder({
         */}
       </aside>
 
-      {sheet ? <Link className="af-pf-psheet-backdrop" href={sheetCloseHref} aria-hidden tabIndex={-1} /> : null}
+      {sheet ? <Link className="af-pf-psheet-backdrop" href={sheetCloseHref} onNavigate={closeSheet} aria-hidden tabIndex={-1} /> : null}
       <div className="af-pf-psheet" data-open={sheet || undefined}>
       {sheet ? (
         <div className="af-pf-psheet-bar">
           <span className="af-pf-psheet-grip" aria-hidden />
-          <Link className="af-pf-psheet-close" href={sheetCloseHref}>
+          <Link className="af-pf-psheet-close" href={sheetCloseHref} onNavigate={closeSheet}>
             {t.backToResults}
           </Link>
         </div>

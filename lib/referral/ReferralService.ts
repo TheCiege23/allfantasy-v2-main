@@ -5,6 +5,7 @@
 import { Prisma } from "@prisma/client"
 import crypto from "crypto"
 import { prisma } from "@/lib/prisma"
+import { toPrismaNullableJsonInput } from "@/lib/prisma-json"
 import { grantRewardForSignup, grantRewardsForTrigger } from "./RewardDistributionService"
 import type {
   ReferralAudience,
@@ -137,7 +138,7 @@ export async function recordShare(
         codeId: code?.id,
         type: "share",
         channel,
-        metadata: metadata ?? undefined,
+        metadata: toPrismaNullableJsonInput(metadata),
       },
     })
 
@@ -299,7 +300,7 @@ export async function recordReferralOnboardingStep(
         referralId: referral.id,
         type: "onboarding_step",
         onboardingStep: step,
-        metadata: metadata ?? undefined,
+        metadata: toPrismaNullableJsonInput(metadata),
       },
     })
   })

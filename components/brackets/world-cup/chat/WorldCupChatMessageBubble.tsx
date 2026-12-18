@@ -149,6 +149,7 @@ type WorldCupChatMessageBubbleProps = {
    * Parent shows a preview/confirm flow. If undefined, button is hidden.
    */
   onPostToPool?: (message: WorldCupPoolChatMessage) => void
+  onFeedback?: (messageId: string, rating: "helpful" | "not_helpful") => void
   /** i18n label overrides — defaults to English */
   labels?: {
     aiLabel?: string
@@ -162,6 +163,7 @@ export function WorldCupChatMessageBubble({
   isVoting = false,
   onVote,
   onPostToPool,
+  onFeedback,
   labels = {},
 }: WorldCupChatMessageBubbleProps) {
   const isChimmy = message.messageType === "chimmy_private_response"
@@ -253,8 +255,14 @@ export function WorldCupChatMessageBubble({
         ) : null}
 
         {/* Action row: Copy + Post to pool */}
-        <div className="mt-2.5 flex items-center gap-1.5">
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <CopyButton text={message.body} />
+          {onFeedback && message.isPrivate && (
+            <>
+              <button type="button" className="min-h-11 px-2" onClick={() => onFeedback(message.id, "helpful")}>Helpful</button>
+              <button type="button" className="min-h-11 px-2" onClick={() => onFeedback(message.id, "not_helpful")}>Not helpful</button>
+            </>
+          )}
           {onPostToPool && message.isPrivate ? (
             <button
               type="button"

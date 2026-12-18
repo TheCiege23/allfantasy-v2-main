@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test"
 
-test.describe.configure({ timeout: 90_000 })
+// The opt-in local compiler can take over a minute per route on Windows.
+// Keep the normal CI limits and all link and destination assertions.
+const slowCompile = process.env.AF_E2E_TURBO === "1"
+test.describe.configure({ timeout: slowCompile ? 900_000 : 90_000 })
 
 async function gotoWithRetry(page: Page, url: string): Promise<void> {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -55,7 +58,7 @@ test.describe("@retention engagement notification routing click audit", () => {
      * destinations. The lane's E2E_WARM_ROUTES (playwright.yml) warms all three targets, so this is
      * headroom for a cold compile, not a cover for a broken link — the hrefs are asserted above.
      */
-    const CLICK_THROUGH = { timeout: 20_000 }
+    const CLICK_THROUGH = { timeout: slowCompile ? 180_000 : 20_000 }
 
     await dailyLink.click()
     await expect(page).toHaveURL(/\/trade-analyzer/, CLICK_THROUGH)

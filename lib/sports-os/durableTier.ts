@@ -84,7 +84,10 @@ export function createSportsDataCacheTier(): DurableCacheTier {
     },
 
     async remove(key) {
-      await prisma.sportsDataCache.delete({ where: { cacheKey: key } }).catch(() => undefined)
+      // Invalidation can race expiry. An absent key is a successful no-op.
+      // Prisma omits undefined filters, so reject missing keys before deleteMany.
+      if (typeof key !== 'string' || key.length === 0) return
+      await prisma.sportsDataCache.deleteMany({ where: { cacheKey: key } }).catch(() => undefined)
     },
 
     /**

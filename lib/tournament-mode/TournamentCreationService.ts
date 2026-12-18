@@ -1,3 +1,4 @@
+import { toPrismaJsonInput } from "@/lib/prisma-json"
 /**
  * [NEW] lib/tournament-mode/TournamentCreationService.ts
  * Creates tournament parent, conferences, batch of feeder leagues, round records, and invite distribution.
@@ -64,7 +65,7 @@ export async function applyTournamentFeederInviteAndDraftShell(leagueId: string)
   await prisma.league.update({
     where: { id: leagueId },
     data: {
-      settings: nextSettings,
+      settings: toPrismaJsonInput(nextSettings),
     },
   })
   try {
@@ -164,10 +165,10 @@ export async function createTournament(input: CreateTournamentInput): Promise<{
       season: input.season ?? new Date().getFullYear(),
       variant: input.variant ?? 'black_vs_gold',
       creatorId: input.creatorId,
-      settings: settings as unknown as Record<string, unknown>,
-      hubSettings: mergeDefaultTournamentHubSettings(
+      settings: toPrismaJsonInput(settings),
+      hubSettings: toPrismaJsonInput(mergeDefaultTournamentHubSettings(
         (input.hubSettings ?? null) as Record<string, unknown> | null,
-      ) as unknown as Record<string, unknown>,
+      )),
       status: 'qualification',
     },
   })

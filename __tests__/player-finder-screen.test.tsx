@@ -16,6 +16,10 @@ import type { PlayerLeagueView } from '@/lib/core-app/playerLeagueView'
  * him, where to fix it, and what the fixes are worth.
  */
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+}))
+
 vi.mock('next/link', () => ({
   __esModule: true,
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode } & Record<string, unknown>) => (

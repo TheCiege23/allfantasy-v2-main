@@ -198,7 +198,7 @@ async function loadStandingsPresentation(league: League): Promise<StandingsPrese
         name: t.name || `Tribe ${t.slotIndex + 1}`,
         teamIds: t.members
           .map((m: { rosterId: string }) => map.rosterIdToTeamId.get(m.rosterId))
-          .filter((id: string | null): id is string => Boolean(id)),
+          .filter((id): id is string => Boolean(id)),
       }))
       return { mode: 'survivor', tribes: presentationTribes }
     }

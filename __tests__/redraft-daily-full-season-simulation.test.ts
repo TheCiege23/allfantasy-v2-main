@@ -207,24 +207,27 @@ function assertAll(result: DailySimResult) {
   assertRollover(result)
 }
 
+// The 20-team daily simulation took 405 seconds on a busy Windows host.
+const seasonTimeout = process.platform === 'win32' ? 600_000 : 180_000
+
 it('NBA seed 303 catches up after a missed week 3 sync, corrects a starter and safely replays through renewal', async () => {
   assertAll(await run({ sport: 'NBA', teamCount: 4, seed: 303, replayWeek: 3, renewDraftOrder: 'standings' }))
-}, 180_000)
+}, seasonTimeout)
 
 describe.each(['NBA', 'NHL'] as const)('%s redraft full season (daily lineups, daily scoring)', (sport) => {
   it.each([4, 10, 20])('%i teams, league defaults', async (teamCount) => {
     assertAll(await run({ sport, teamCount, renewDraftOrder: 'random' }))
-  }, 180_000)
+  }, seasonTimeout)
 
   it('7 teams: a bye every week, league median on', async () => {
     assertAll(await run({ sport, teamCount: 7, medianGame: true, renewDraftOrder: 'standings' }))
-  }, 180_000)
+  }, seasonTimeout)
 
   it('7 teams: the extra matchup instead of the bye', async () => {
     assertAll(await run({ sport, teamCount: 7, extraMatchup: true, renewDraftOrder: 'random' }))
-  }, 180_000)
+  }, seasonTimeout)
 
   it('renews with no draft order chosen, on the default saved order method (manual)', async () => {
     assertAll(await run({ sport, teamCount: 4 }))
-  }, 180_000)
+  }, seasonTimeout)
 })

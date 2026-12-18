@@ -53,10 +53,10 @@ function toStanding(row: Awaited<ReturnType<typeof getGroupTeamRows>>[number]): 
 
 function providerStandingKey(standing: WorldCupProviderGroupStanding) {
   return [
-    standing.providerId ? `api:${standing.providerId}` : null,
+    standing.providerTeamId ? `api:${standing.providerTeamId}` : null,
     standing.fifaCode ? `fifa:${standing.fifaCode.toUpperCase()}` : null,
     `name:${standing.teamName.trim().toLowerCase()}`,
-  ].filter(Boolean)
+  ].filter((key): key is string => Boolean(key))
 }
 
 export async function setWorldCupGroupActualStandings(input: {

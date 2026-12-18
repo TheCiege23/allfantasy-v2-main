@@ -1,3 +1,11 @@
+/* The mobile profile sheet owns the space between the header and tabs.
+   Keep the floating button out of its controls and restore it on close. */
+@media (max-width: 720px) {
+  .af-shell:has(.af-pf-psheet[data-open]) .af-cm-launch {
+    display: none;
+  }
+}
+
 /* Search owns the available width until a player opens. The existing detail sheet
    and the public finder keep their own layouts. */
 .af-core.af-pf.af-pf--home[data-workspace] {
@@ -297,4 +305,34 @@
   .af-pair-identity { flex-direction: column; align-items: flex-start; gap: 6px; }
   .af-core .af-pf-cmp-heads .af-pf-cmp-head { padding: 8px; gap: 8px; }
   .af-core.af-pf .af-pair-go { padding: 6px; font-size: 13px; }
+}
+
+/* Keep the complete localized search hint and the sport choice legible. */
+@container finder (max-width: 440px) {
+  .af-core.af-pf[data-workspace] .af-pf-search-wrap:not(.af-pf-search-wrap--compare) {
+    grid-template-columns: minmax(0, 1fr) 92px;
+    row-gap: 8px;
+  }
+  .af-core.af-pf[data-workspace] .af-pf-search-wrap:not(.af-pf-search-wrap--compare) .af-pf-search-field {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    position: relative;
+  }
+  .af-core.af-pf[data-workspace] .af-pf-search-wrap:not(.af-pf-search-wrap--compare) .af-pf-sport-label {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .af-core.af-pf[data-workspace] .af-pf-search-wrap .af-pf-search {
+    position: static;
+    overflow: visible;
+  }
+  .af-core.af-pf[data-workspace] .af-pf-search-wrap .af-pf-search-btn {
+    position: absolute;
+    inset: calc(100% + 8px) 0 auto auto;
+    width: 92px;
+    min-height: 50px;
+  }
+  .af-core.af-pf[data-workspace] .af-pf-search-wrap .af-pf-suggest {
+    z-index: 5;
+  }
 }

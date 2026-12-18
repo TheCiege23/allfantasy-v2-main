@@ -3,29 +3,7 @@
 import { PlatformMark } from '@/components/core-app/import/PlatformMark'
 import { useCallback, useRef, useState } from 'react'
 
-/**
- * Fantrax CSV upload — the step that has to happen before a Fantrax league can
- * be imported at all.
- *
- * ⚠ FANTRAX IS NOT FETCHABLE, AND THAT IS NOT A GAP IN OUR ADAPTER. Every other
- * provider on this page is read from an API given an identifier. Fantrax web
- * leagues are not publicly readable by ID — a pasted league id resolves to a
- * username lookup and fails — so `fetchFantraxLeagueForImport` reads only
- * snapshots that were uploaded here first, and only ones stamped with the
- * uploader's own account id. This panel creates that snapshot. Without it there
- * is nothing for the import step to find, which is why a Fantrax field on its
- * own would be a field you can type into and never finish.
- *
- * ⚠ UPLOADING IS NOT IMPORTING, AND THIS PANEL SAYS SO. Banking a snapshot
- * works today. Turning one into an AllFantasy league is still gated by
- * `IMPORT_PROVIDER_UI_OPTIONS.fantrax.available`, which is false until someone
- * has actually run upload-then-import end to end. This panel therefore hands
- * back the snapshot id and stops, rather than implying the second half happened.
- *
- * ⚠ SEPARATE FILE ON PURPOSE. `ImportV4.tsx` is large and frequently edited;
- * keeping this out of it means the upload path can land without touching the
- * discovery and bulk-run logic around it.
- */
+/** Save the export first. Preview and commissioner checks run in the regular import flow. */
 
 type UploadedSnapshot = {
   id: string
@@ -41,7 +19,11 @@ const SPORTS = [
   { value: 'cfb', label: 'College football' },
 ] as const
 
-export function FantraxUpload({ onUploaded }: { onUploaded?: (snapshotId: string) => void }) {
+export function FantraxUpload({ onUploaded, onReview, reviewLabel = 'Review import' }: {
+  onUploaded?: (snapshotId: string) => void
+  onReview?: (snapshotId: string) => void
+  reviewLabel?: string
+}) {
   const [username, setUsername] = useState('')
   const [leagueName, setLeagueName] = useState('')
   const [season, setSeason] = useState(String(new Date().getFullYear()))
@@ -236,19 +218,14 @@ export function FantraxUpload({ onUploaded }: { onUploaded?: (snapshotId: string
             {done.record ?? 'no record in the export'}
             {done.teamCount ? ` · ${done.teamCount} teams` : ''}
           </p>
-          {/*
-            ⚠ THE ID IS SHOWN BECAUSE IT IS THE IMPORT INPUT. When Fantrax import
-            is switched on, this is what goes in the provider field. Saying so now
-            is cheaper than a user re-uploading later to find it again.
-          */}
           <p className="af-im-fx-id">
             Snapshot id <code>{done.id}</code>
           </p>
-          <p className="af-im-fx-note">
-            Your history is banked. Turning a Fantrax snapshot into an AllFantasy league is not
-            switched on yet — this is stored against your account and will import without
-            re-uploading once it is.
-          </p>
+          {onReview && done.id ? (
+            <button type="button" className="af-btn af-im-submit" onClick={() => onReview(done.id)}>
+              {reviewLabel}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </section>

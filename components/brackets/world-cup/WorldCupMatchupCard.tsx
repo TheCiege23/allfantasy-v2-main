@@ -47,7 +47,7 @@ function selectedPickLabel(match: WorldCupMatchView, pick: WorldCupPickView): st
 }
 
 function aiMatchupSideLabel(slotKey: string | null | undefined, teamName: string | null | undefined, teamId: string | null | undefined, fallback: string) {
-  const label = formatWorldCupPlaceholder(slotKey, teamName, teamId)
+  const label = formatWorldCupPlaceholder(slotKey ?? "", teamName, teamId)
   return label && !/^TBD\b/i.test(label) ? label : fallback
 }
 

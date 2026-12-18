@@ -171,6 +171,7 @@ async function getOrCreate(
 export type WcChimmyCacheInput = {
   userId: string
   challengeId: string
+  locale?: string | null
   /**
    * Lowercased, trimmed, max-400-char prompt.
    * Minor phrasing variations share the same cache entry.
@@ -206,6 +207,7 @@ export async function getOrCreateWcChimmyInsight(
       payload: {
         prompt: input.promptNormalized,
         groundingHash: input.groundingHash,
+        locale: input.locale ?? null,
       },
       ttlSeconds: getAiCacheTtls().chimmy,
     },

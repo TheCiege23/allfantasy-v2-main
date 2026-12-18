@@ -1,3 +1,4 @@
+import { toPrismaNullableJsonInput } from "@/lib/prisma-json"
 /**
  * Tracks HeyGen video jobs and updates FantasyMediaEpisode (Prompt 115).
  * Polls until completed/failed and persists playbackUrl or failure.
@@ -23,7 +24,7 @@ async function persistJobStatus(episodeId: string, data: {
     data: {
       status: data.status,
       playbackUrl: data.playbackUrl ?? null,
-      meta: data.meta,
+      meta: toPrismaNullableJsonInput(data.meta),
       updatedAt: new Date(),
     },
   });

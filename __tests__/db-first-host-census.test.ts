@@ -377,7 +377,11 @@ type Host = { host: string; files: Set<string>; codeRefs: number; fetchedAt: Set
  */
 const FETCH_CONTEXT = /\bfetch\s*\(|axios\.|\bgot\s*\(|new Request\s*\(|\.post\s*\(|\.get\s*\(/
 
-function findHosts(): Map<string, Host> {
+// Every assertion reads the same checkout. Scan once per suite so the five
+// consumers share a consistent snapshot, including on slow Windows volumes.
+let hostSnapshot: ReadonlyMap<string, Host> | undefined
+function findHosts(): ReadonlyMap<string, Host> {
+  if (hostSnapshot) return hostSnapshot
   const hosts = new Map<string, Host>()
   for (const root of ROOTS) {
     for (const abs of walk(path.join(repo, root))) {
@@ -401,6 +405,7 @@ function findHosts(): Map<string, Host> {
       })
     }
   }
+  hostSnapshot = hosts
   return hosts
 }
 

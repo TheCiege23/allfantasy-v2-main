@@ -201,7 +201,7 @@ function isWorldCupOfficialTeam(team: WorldCupOfficialGroupTeam | { id?: string 
   if (!officialGroup) return false
   return WORLD_CUP_2026_OFFICIAL_GROUPS[officialGroup].some((officialTeam) => {
     if (team.fifaCode && officialTeam.fifaCode === team.fifaCode.trim().toUpperCase()) return true
-    return officialTeamId(officialTeam) === team.id
+    return "id" in team && officialTeamId(officialTeam) === team.id
   })
 }
 
@@ -699,7 +699,7 @@ export async function ensureWorldCupGroupsForChallenge(challengeId: string) {
     if (existingSeededCount < 4 && shouldSeedPlaceholders) {
       for (let seedOrder = existingSeededCount + 1; seedOrder <= 4; seedOrder += 1) {
         const placeholder = buildPlaceholderTeam(challengeId, group.groupKey, seedOrder)
-        await prisma.worldCupTeam.upsert({
+        const persisted = await prisma.worldCupTeam.upsert({
           where: { id: placeholder.id },
           update: {
             name: placeholder.name,
@@ -711,7 +711,7 @@ export async function ensureWorldCupGroupsForChallenge(challengeId: string) {
           },
           create: placeholder,
         })
-        groupTeams.push(placeholder)
+        groupTeams.push(persisted)
       }
     }
     if (existingTeamIds.size + groupTeams.length < 4) {

@@ -37,7 +37,7 @@ export default function WorldCupInvitePanel({
 }: {
   view: WorldCupChallengeView
   isCommissioner?: boolean
-  switchTab?: (tab: string) => void
+  switchTab?: (tab: import("@/lib/world-cup/worldCupTabs").WorldCupBracketTab) => void
 }) {
   // Hydration-safe: locale comes from the global LanguageProviderClient
   // which sources from <html data-lang>. SSR HTML matches first CSR.

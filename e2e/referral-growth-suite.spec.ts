@@ -297,7 +297,7 @@ test.describe("@growth @db referral system + growth incentives", () => {
     })
 
     await page.route("**/api/auth/register", async (route) => {
-      registerCookieHeader = route.request().headers()["cookie"] ?? ""
+      registerCookieHeader = (await route.request().headerValue("cookie")) ?? ""
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -306,7 +306,11 @@ test.describe("@growth @db referral system + growth incentives", () => {
     })
 
     await page.goto(`/?ref=${referralCode}`, { waitUntil: "domcontentloaded" })
-    await expect.poll(() => trackedRef).toBe(referralCode)
+    // The tracker is a client-only import. Match the real attribution test's
+    // hydration budget, then wait for the HttpOnly cookie to reach the jar.
+    await expect.poll(() => trackedRef, { timeout: 60_000 }).toBe(referralCode)
+    await expect.poll(async () => (await page.context().cookies()).find(c => c.name === "af_ref")?.value)
+      .toBe(referralCode)
 
     await page.evaluate(async () => {
       await fetch("/api/auth/register", {

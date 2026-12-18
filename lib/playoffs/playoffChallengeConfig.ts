@@ -90,7 +90,7 @@ export function sanitizePlayoffChallengeConfig(
     lockRule: raw?.lockRule,
   })
 
-  const scoring = raw?.scoring ?? {}
+  const scoring = raw?.scoring ?? base.scoring
   base.scoring = {
     seriesWinnerPoints: Number.isFinite(scoring.seriesWinnerPoints) ? Number(scoring.seriesWinnerPoints) : base.scoring.seriesWinnerPoints,
     exactSeriesScoreBonus: Number.isFinite(scoring.exactSeriesScoreBonus) ? Number(scoring.exactSeriesScoreBonus) : base.scoring.exactSeriesScoreBonus,

@@ -28,9 +28,10 @@
  * Every changed string is pinned in Spanish AND asserted unchanged in English.
  */
 import React from 'react'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 
 vi.mock('next/link', () => ({
@@ -113,18 +114,31 @@ const FORBIDDEN: RegExp[] = [
 ]
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const name = entry.name
     if (name === 'node_modules' || name.startsWith('.')) continue
     const path = join(dir, name)
-    if (statSync(path).isDirectory()) sourceFiles(path, out)
+    if (entry.isDirectory()) sourceFiles(path, out)
     else if (/\.(ts|tsx)$/.test(name) && !/\.(test|spec)\.tsx?$/.test(name)) out.push(path)
   }
   return out
 }
 
+// Read one consistent snapshot for all three wording scans. Bounded batches
+// keep descriptor use low even on a cold Windows checkout.
+const files: string[] = []
+const sources = new Map<string, string>()
+beforeAll(async () => {
+  for (const dir of ['lib', 'components', 'app']) sourceFiles(join(ROOT, dir), files)
+  for (let i = 0; i < files.length; i += 32) {
+    await Promise.all(files.slice(i, i + 32).map(async file => {
+      sources.set(file, await readFile(file, 'utf8'))
+    }))
+  }
+}, 900_000)
+
 describe('waiver run / processing is «procesamiento de reclamos», app-wide', () => {
   it('no source file renders a waiver run as «… de agentes libres»', () => {
-    const files = ['lib', 'components', 'app'].flatMap((d) => sourceFiles(join(ROOT, d)))
     // A positive control: the scan must actually have reached the copy modules it exists for.
     const rel = files.map((f) => relative(ROOT, f).replace(/\\/g, '/'))
     for (const must of [
@@ -141,7 +155,7 @@ describe('waiver run / processing is «procesamiento de reclamos», app-wide', (
 
     const hits: string[] = []
     files.forEach((file, i) => {
-      const src = readFileSync(file, 'utf8')
+      const src = sources.get(file)!
       // Cheap whole-file screen first; only a file that matches is split into lines for the report.
       if (!FORBIDDEN.some((re) => re.test(src))) return
       src.split('\n').forEach((line, n) => {
@@ -395,7 +409,6 @@ const FORBIDDEN_CLAIM: RegExp[] = [
 
 describe('a waiver CLAIM is «reclamo», app-wide', () => {
   it('no source file renders a claim, the waiver order or a waiver deadline the old ways', () => {
-    const files = ['lib', 'components', 'app'].flatMap((d) => sourceFiles(join(ROOT, d)))
     const rel = files.map((f) => relative(ROOT, f).replace(/\\/g, '/'))
     // Positive controls: the scan reached the modules the old renderings lived in, and every pattern
     // matches the rendering it was written for.
@@ -426,7 +439,7 @@ describe('a waiver CLAIM is «reclamo», app-wide', () => {
 
     const hits: string[] = []
     files.forEach((file, i) => {
-      const src = readFileSync(file, 'utf8')
+      const src = sources.get(file)!
       if (!FORBIDDEN_CLAIM.some((re) => re.test(src))) return
       src.split('\n').forEach((line, n) => {
         if (FORBIDDEN_CLAIM.some((re) => re.test(line))) hits.push(`${rel[i]}:${n + 1}: ${line.trim().slice(0, 140)}`)
@@ -825,7 +838,6 @@ describe('no Spanish value says «waiver» (the owner: "fix all")', () => {
   })
 
   it('no source file has a Spanish string that says «waiver»', () => {
-    const files = ['lib', 'components', 'app'].flatMap((d) => sourceFiles(join(ROOT, d)))
     const rel = files.map((f) => relative(ROOT, f).replace(/\\/g, '/'))
     for (const must of [
       'lib/i18n/translations.ts',
@@ -838,7 +850,7 @@ describe('no Spanish value says «waiver» (the owner: "fix all")', () => {
       expect(rel, must).toContain(must)
     const hits: string[] = []
     files.forEach((file, i) => {
-      const src = readFileSync(file, 'utf8')
+      const src = sources.get(file)!
       if (!/waiver/i.test(src)) return
       hits.push(...spanishWaiverLiterals(rel[i], src.replace(/\r\n/g, '\n')))
     })

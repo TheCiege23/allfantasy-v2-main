@@ -1,3 +1,4 @@
+import { toPrismaJsonInput } from "@/lib/prisma-json"
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
@@ -53,7 +54,7 @@ export async function POST(
       playbackUrl: null,
       meta: {
         ...previousMeta,
-        heygen: createResult.payloadMetadata,
+        heygen: toPrismaJsonInput(createResult.payloadMetadata),
         retry: {
           at: new Date().toISOString(),
           previousJobId: episode.providerJobId ?? null,

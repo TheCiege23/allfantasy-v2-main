@@ -303,10 +303,12 @@ const invokedDirectly =
 
 if (invokedDirectly) {
   main()
-    .then((code) => process.exit(code))
+    // Let pending fetch and stdio handles close before Node exits. Forced exit
+    // during an HTTP retry can abort Windows libuv instead of returning 1.
+    .then((code) => { process.exitCode = code })
     .catch((err) => {
       // Never interpolate the secret into output. It is only ever a header value above.
       console.error(`cron-dispatch crashed: ${err?.message ?? err}`)
-      process.exit(1)
+      process.exitCode = 1
     })
 }

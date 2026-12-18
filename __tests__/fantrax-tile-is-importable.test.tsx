@@ -56,6 +56,35 @@ function fantraxTile(): HTMLElement {
 }
 
 describe('the Fantrax tile', () => {
+  it('offers review of the saved CSV without committing or claiming commissioner status', async () => {
+    const original = globalThis.fetch
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) =>
+      String(url) === '/api/legacy/fantrax'
+        ? Promise.resolve(Response.json({ success: true, league: { id: 'qa-id', name: 'Audit Cup', season: 2026 } }))
+        : original(url, init),
+    )
+    try {
+      render(<ImportV4 />)
+      fireEvent.click(fantraxTile())
+      fireEvent.click(document.querySelector('.af-im-fx-disclosure summary')!)
+      fireEvent.change(screen.getByPlaceholderText('your-fantrax-username'), { target: { value: 'qa' } })
+      fireEvent.change(document.querySelector('.af-im-fx input[type=file]')!, {
+        target: { files: [new File(['Standings'], 'Standings.csv')] },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Upload snapshot' }))
+      const review = await screen.findByRole('button', { name: 'Review import' })
+      expect(fetchImportPreview).not.toHaveBeenCalled()
+      fetchImportPreview.mockResolvedValue({ ok: false, error: 'Test end' })
+      fireEvent.click(review)
+      await waitFor(() => expect(fetchImportPreview).toHaveBeenCalledWith(
+        'fantrax', 'id:qa-id', undefined, { allowPreviewOnly: true },
+      ))
+      expect(submitImportCreation).not.toHaveBeenCalled()
+    } finally {
+      request.mockRestore()
+    }
+  })
+
   it('is selectable, with no "soon" badge and no blocked reason', () => {
     render(<ImportV4 />)
     const tile = fantraxTile()

@@ -1,3 +1,4 @@
+import { toPrismaJsonInput } from "@/lib/prisma-json"
 /**
  * [UPDATED] lib/tournament-mode/TournamentAdvancementService.ts
  * Multi-round condensation, bracket progression recording, and round advancement.
@@ -76,7 +77,7 @@ export async function condenseRound(
       const latest = await prisma.legacyTournament.findUnique({ where: { id: tournamentId }, select: { settings: true } })
       const s = (latest?.settings as Record<string, unknown>) ?? {}
       delete s._advancementInFlight
-      await prisma.legacyTournament.update({ where: { id: tournamentId }, data: { settings: s } })
+      await prisma.legacyTournament.update({ where: { id: tournamentId }, data: { settings: toPrismaJsonInput(s) } })
     } catch { /* non-fatal */ }
   }
 

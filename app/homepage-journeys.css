@@ -1,0 +1,213 @@
+/* The field palette and lettering from screens/home-tour.css. Keep display
+   type off controls, stats, text-heavy sections and the AllFantasy wordmark. */
+:is(.af-core.af-au, .af-core.af-hs-signup-wrap, .af-core.af-pr, .af-core.ch,
+    .af-core.af-im, .af-core.af-pf, .af-core.af-lp:not(.af-field),
+    .af-shell[data-demo-league], .af-shell[data-home-view], .af-core.af-sk-shell,
+    .nocturne-settings.ns-root, main.af-legal, main.af-reading) {
+  --field-display: Anton, Impact, Archivo, sans-serif;
+  --field-script: 'Sedgwick Ave Display', Archivo, sans-serif;
+  --field-ice: #64e6ff;
+  font-family: Archivo, system-ui, sans-serif;
+}
+
+/* Explicit light and purple themes retain their semantic color pairs. */
+html:is([data-mode='light'], [data-mode='af'], [data-mode='legacy']) :is(.af-core, .ns-root, .af-reading) {
+  --field-ice: var(--accent);
+}
+
+html:not([data-mode='light'], [data-mode='af'], [data-mode='legacy'])
+  :is(.af-core.af-au, .af-core.af-hs-signup-wrap, .af-core.af-pr, .af-core.ch,
+      .af-core.af-im, .af-core.af-pf, .af-core.af-lp:not(.af-field),
+      .af-shell[data-demo-league], .af-shell[data-home-view], .af-core.af-sk-shell,
+      .nocturne-settings.ns-root, main.af-reading),
+main.af-legal {
+  color-scheme: dark;
+  --bg: #06111e;
+  --surface: #0b2034;
+  --surface2: #122b41;
+  --rail: #08192a;
+  --line: #28445c;
+  --line2: #35546c;
+  --text: #f4f9fc;
+  --text2: #c9d9ea;
+  --muted: #adc2d8;
+  --faint: #9eb6ce;
+  --panel: var(--surface);
+  --border: var(--line);
+  --accent-cyan-strong: #65e4fa;
+  --ns-bg: var(--bg);
+  --ns-panel: var(--surface);
+  --ns-panel-2: var(--surface2);
+  --ns-border: var(--line2);
+  --ns-border-soft: var(--line);
+  --ns-text: var(--text);
+  --ns-muted: var(--muted);
+  --ns-muted-2: var(--text2);
+  --ns-dim: var(--faint);
+  color: var(--text);
+  background: radial-gradient(ellipse 64% 670px at 79% 340px, #0c3953, transparent 70%), var(--bg);
+}
+
+:is(.af-au, .af-pr, .af-im, .ch, .af-legal, .af-reading, .ns-root,
+    .af-shell[data-home-view], .af-shell[data-demo-league], .af-pf, .af-lp:not(.af-field))
+  :is(h1:not(.af-lh-name--hidden, .sr-only, .af-num), .af-lp-b2b-h2,
+      .af-pf-home-title, .af-pf-name, .af-im-found-title, .ns-hubg-title, .af-import-title, .af-lho-title) {
+  font-family: var(--field-display);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.14;
+  text-transform: uppercase;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+:is(.af-pr, .ch, .af-legal, .af-reading, .af-lp:not(.af-field)) :is(h1, .af-lp-b2b-h2) {
+  font-size: clamp(36px, 4.2vw, 64px);
+}
+
+:is(.af-au, .af-im) :is(.af-au-title, .af-im-title) {
+  font-size: clamp(32px, 4vw, 44px);
+  margin-block-end: 10px;
+}
+
+/* One continuous field behind the content. Give forms and reading sections
+   space, reserving surfaces for controls, overlays and plan comparisons. */
+.af-core.af-au .af-au-card,
+.af-core.af-im .af-im-card:not(.af-im-card--attest),
+.af-core.ch .ch-hero,
+.af-core.af-lp:not(.af-field) .af-lp-demo,
+.nocturne-settings.ns-root[data-view='tab'] .ns-content-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding-inline: 0;
+}
+
+.af-core.af-au .af-au-card { padding-block: clamp(18px, 4vh, 46px) 12px; gap: 24px; }
+.af-core.af-au .af-au-head { margin-bottom: 4px; }
+.af-core.af-au .af-au-title { font-size: clamp(40px, 5vw, 58px); }
+.af-core.af-au .af-au-sub { max-width: 36ch; }
+.af-core.ch .ch-hero { padding-block: clamp(32px, 6vw, 84px); }
+.af-core.ch .ch-hero::before { opacity: .32; }
+.af-core.af-im .af-im-head { margin-bottom: 18px; }
+.af-core.af-pr .af-pr-card:not([data-best='true']) {
+  border-color: var(--line);
+  border-radius: 16px;
+  background: linear-gradient(to bottom, var(--surface), transparent);
+  box-shadow: none;
+}
+
+.af-core.ch .ch-stack > .ch-card,
+main.af-reading > div > ul > li > a,
+.af-shell[data-home-view] .af-nt-section:not([data-tier='urgent']) .af-nt-list,
+.af-shell[data-home-view] .af-ch-grp > .af-card:not(.af-ch-publish),
+.af-shell:is([data-home-view], [data-demo-league]) .af-lh-week-summary,
+.af-shell[data-home-view] .af-pf-main > .af-card:not(.af-pf-detail) {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line, var(--border));
+  border-radius: 0;
+  box-shadow: none;
+  padding-block: 20px;
+  padding-inline: 0;
+}
+
+.af-core.ch .ch-stack > .ch-card:hover,
+main.af-reading > div > ul > li > a:hover { border-top-color: var(--field-ice); }
+
+.af-shell[data-home-view] .af-core.af-pf[data-workspace] { background: transparent; }
+.af-shell[data-home-view] .af-ch-grp,
+.af-shell[data-home-view] .af-nt-section { margin-block-start: clamp(24px, 4vw, 44px); }
+main.af-legal h2 { margin-block-start: 2em; text-wrap: balance; }
+
+:is(.af-au, .af-im, .af-pr, .af-lp:not(.af-field)) .af-btn:not(.af-btn--ghost),
+.ch .ch-btn-primary {
+  border-radius: 999px;
+  min-height: 44px;
+}
+
+/* Short editorial accents only. Do not change labels or translate by CSS. */
+.af-core.af-au .af-au-title + .af-au-sub,
+.af-core.ch .ch-h1 em,
+main.af-reading h1 em,
+.af-core.af-pr .af-pr-eyebrow,
+.af-core.af-lp:not(.af-field) .af-lp-b2b-h2 em {
+  font: 400 1.14em/1.2 var(--field-script);
+  color: var(--field-ice);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.af-core.af-au .af-au-title + .af-au-sub,
+.af-core.af-pr .af-pr-eyebrow {
+  font-size: 22px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.af-shell:is([data-demo-league], [data-home-view]) .af-lho-title {
+  font-size: clamp(28px, 3.5vw, 44px);
+  white-space: normal;
+}
+
+main.af-legal :is(.af-legal-stamp, p, li) { color: var(--text2); }
+main.af-legal :is(h1, h2, h3) { color: var(--text); }
+main.af-legal a:not(.af-legal-cta) { color: var(--field-ice); }
+
+.nocturne-settings.ns-root .ns-content-card fieldset:has([data-testid='notifications-categories']) > div:first-child > h2 {
+  font: 400 clamp(30px, 4vw, 44px)/1.14 var(--field-display);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  padding-block-start: 8px;
+}
+
+/* The signed-in welcome line is a paragraph. Keep account names literal. */
+.af-shell[data-home-view='home'] .af-hello {
+  font: 400 clamp(26px, 3.2vw, 44px)/1.2 var(--field-display);
+  letter-spacing: 0;
+  text-transform: uppercase;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.af-shell[data-home-view='home'] .af-hello bdi {
+  font: 400 1.05em/1.2 var(--field-script);
+  color: var(--field-ice);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+html:not([data-mode='light'], [data-mode='af'], [data-mode='legacy'])
+  .af-core.af-shell[data-home-view] .af-run-overview {
+  border-color: var(--line2);
+  background: linear-gradient(145deg, var(--surface2), var(--surface));
+}
+
+html:not([data-mode='light'], [data-mode='af'], [data-mode='legacy'])
+  .af-core.af-shell[data-home-view] :is(.af-focus-switch button[aria-pressed='true'], .af-run-overview .af-review-go) {
+  color: #031427;
+  background: #53e2fc;
+  border-radius: 999px;
+}
+
+/* A floating appearance switch covers prices, legal copy and league rows
+   on phones. Keep its existing hit area and iOS visibility rules. */
+@media (max-width: 720px) {
+  body:has(.af-field, .af-reading, .af-legal, .af-pr, .af-im, .af-core.ch, [data-demo-league])
+    > [data-af-mode-toggle] {
+    position: static;
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+    text-align: right;
+    background: var(--bg);
+    font-family: Archivo, system-ui, sans-serif;
+  }
+
+  body:has(.af-shell[data-demo-league]) > [data-af-mode-toggle] {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.af-shell[data-demo-league]) > [data-af-mode-toggle] button {
+    scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}

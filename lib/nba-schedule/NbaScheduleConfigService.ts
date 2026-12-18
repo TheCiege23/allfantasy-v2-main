@@ -1,3 +1,4 @@
+import { toPrismaJsonInput } from "@/lib/prisma-json"
 /**
  * [NEW] lib/nba-schedule/NbaScheduleConfigService.ts
  * Read/write NBA schedule configuration from League.settings JSON.
@@ -62,7 +63,7 @@ export async function updateNbaScheduleConfig(
 
   await prisma.league.update({
     where: { id: leagueId },
-    data: { settings: updates },
+    data: { settings: toPrismaJsonInput(updates) },
   })
 }
 

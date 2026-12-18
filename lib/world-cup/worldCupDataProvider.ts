@@ -72,6 +72,7 @@ export type WorldCupProviderGroupStanding = {
   points: number
   goalDifference: number
   goalsFor: number
+  fairPlayPoints?: number | null
   goalsAgainst?: number | null
   played?: number | null
   wins?: number | null

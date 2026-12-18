@@ -17,7 +17,7 @@
  * real-data coverage results.
  */
 
-import type { EnrichedCanonicalWorld, EnrichedPlayer } from './enrichedWorld'
+import type { EnrichedCanonicalWorld, EnrichedPlayer, EnrichedRosterFacts } from './enrichedWorld'
 import { resolveEnrichedCanonicalWorld } from './enrichedWorld'
 import type { LeagueFacts, RawProjectionRow } from './facts'
 import { loadProjectionRows } from './port'
@@ -52,9 +52,7 @@ export interface ProjectionEnrichedPlayer extends EnrichedPlayer {
   projectionContext: ProjectionContext
 }
 
-export interface ProjectionEnrichedRosterFacts {
-  rosterId: string
-  teamId: string
+export interface ProjectionEnrichedRosterFacts extends EnrichedRosterFacts {
   players: ProjectionEnrichedPlayer[]
 }
 
@@ -202,8 +200,7 @@ export function projectProjectionEnrichedWorld(
   let totalPlayers = 0
 
   const rosters: ProjectionEnrichedRosterFacts[] = world.rosters.map((roster) => ({
-    rosterId: roster.rosterId,
-    teamId: roster.teamId,
+    ...roster,
     players: roster.players.map((player) => {
       totalPlayers++
       const rows = rowsByPlayer.get(player.playerId) ?? []
@@ -276,7 +273,7 @@ export async function resolveProjectionEnrichedCanonicalWorld(
   const base = await resolveEnrichedCanonicalWorld(leagueId).catch(() => null)
   if (!base) return null
 
-  const { leagueFacts } = base
+  const leagueFacts = base.league
   const playerIds = base.rosters.flatMap((r) => r.players.map((p) => p.playerId))
   const contextResult = await resolveProjectionContext(
     leagueFacts.sport,

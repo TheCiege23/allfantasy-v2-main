@@ -1,3 +1,4 @@
+import { toPrismaNullableJsonInput } from "@/lib/prisma-json"
 /**
  * PROMPT 5: Tournament audit logging for advancement, elimination, overrides, tie resolution, lock, rebalance.
  */
@@ -38,7 +39,7 @@ export async function logTournamentAudit(
       action,
       targetType: options.targetType ?? null,
       targetId: options.targetId ?? null,
-      metadata: (options.metadata ?? undefined) as Record<string, unknown> | undefined,
+      metadata: toPrismaNullableJsonInput(options.metadata),
     },
   })
 }

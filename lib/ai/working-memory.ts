@@ -288,7 +288,7 @@ async function loadWorkingMemory(sessionId: string, userId?: string | null): Pro
 
 async function saveWorkingMemory(memory: WorkingMemory): Promise<void> {
   const payload = JSON.stringify(memory)
-  const fallbackContent = JSON.parse(payload) as Record<string, unknown>
+  const fallbackContent = JSON.parse(payload) as import("@prisma/client").Prisma.InputJsonObject
 
   if (redis) {
     try {

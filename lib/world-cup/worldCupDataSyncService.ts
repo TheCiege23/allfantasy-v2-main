@@ -254,7 +254,7 @@ export type WorldCupFixtureSyncResult = {
   fixtures: Array<{
     providerId: string
     matchId?: string
-    action: "updated" | "skipped" | "no_match" | "error"
+    action: "created" | "updated" | "skipped" | "no_match" | "error"
   }>
 }
 
@@ -1543,8 +1543,8 @@ export async function syncWorldCupInjuries(
   )
 
   await recordWorldCupSyncState("world_cup_fixtures", options, {
-    imported: result.officialFixturesCreated ?? result.created,
-    updated: (result.officialFixturesUpdated ?? 0) + (result.bracketMatchesUpdated ?? 0),
+    imported: result.created,
+    updated: result.changed,
     skipped: result.skipped,
     error: result.warnings.length > 0 ? result.warnings.slice(0, 3).join("; ") : null,
   })
