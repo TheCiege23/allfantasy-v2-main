@@ -14,7 +14,7 @@ export function PlayoffFilterSelect({ value, counts, onChange }: {
   return (
     <label className="af-playoff-filter" data-active={value !== 'all'}>
       <span aria-hidden="true">
-        {value === 'all' ? msg.playoffs : (value === 'inside' ? msg.playoffIn : value === 'outside' ? msg.playoffOut : msg.bracketShort(value)) + ' · ' + counts[value]}
+        {value === 'all' ? msg.playoffs : (value === 'inside' ? msg.playoffIn : value === 'outside' ? msg.playoffOut : value === 'active' ? msg.titleShort : msg.bracketShort(value)) + ' · ' + counts[value]}
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
           <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.6" />
         </svg>
@@ -23,6 +23,7 @@ export function PlayoffFilterSelect({ value, counts, onChange }: {
         onChange={e => onChange(e.target.value as PlayoffFilter)}>
         <option value="all">{msg.playoffAll}</option>
         <optgroup label={msg.bracketGroup}>
+          <option value="active" disabled={!counts.active}>{msg.titleRace} ({counts.active})</option>
           {bracketFilters.map(status => (
             <option key={status} value={status} disabled={!counts[status]}>
               {msg.bracketStatus(status)} ({counts[status]})

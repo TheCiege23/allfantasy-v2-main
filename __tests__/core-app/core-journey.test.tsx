@@ -205,3 +205,20 @@ it('opens the offers disclosure and keeps keyboard focus through finish and undo
   fireEvent.click(screen.getByText('Reopen review'))
   expect(document.activeElement).toBe(screen.getByText(/Review offers/))
 })
+
+it('links active brackets to the scoped league list and narrows to leagues run by the viewer', () => {
+  localStorage.clear()
+  const leagues = ['a','b','c','d','e','f'].map(id => ({ id, name: id, isCommissioner: id === 'c' }))
+  const brackets = { a: 'clinched', b: 'competing', c: 'contention', d: 'champion', e: 'eliminated' } as const
+  const view = render(<RoleOverview {...overview} leagues={leagues} homeScope="sport:NFL" brackets={brackets} />)
+  expect(screen.getByText('3 leagues still in play').closest('a')?.getAttribute('href')).toBe('/core/leagues?playoffs=active&playoffScope=sport%3ANFL')
+  expect(screen.getByText('1 final')).toBeTruthy()
+  fireEvent.click(screen.getByText('Manage league'))
+  expect(screen.getByText('1 league still in play').closest('a')?.getAttribute('href')).toContain('commissioner=1')
+  view.rerender(<RoleOverview {...overview} leagues={leagues} brackets={{c:'champion'}} />)
+  expect(screen.getByText('No active playoff runs').closest('a')).toBeNull()
+  view.rerender(<RoleOverview {...overview} leagues={leagues} brackets={{}} />)
+  expect(view.container.querySelector('.af-title-race')).toBeNull()
+  view.rerender(<RoleOverview {...overview} leagues={leagues} selected="c" brackets={brackets} />)
+  expect(view.container.querySelector('.af-title-race')).toBeNull()
+})

@@ -307,3 +307,29 @@
 .af-core .af-playoff-position[data-bracket=eliminated] { color: var(--text2); }
 .af-core .af-playoff-position[data-bracket=champion],
 .af-core .af-playoff-position[data-bracket=contention] { color: var(--accent); font-weight: 800; }
+
+/* Core playoff summary */
+.af-core .af-title-race {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 12px;
+  padding: 10px 0;
+  border-block: 1px solid var(--field-edge);
+  color: var(--text);
+  text-decoration: none;
+  font: 700 15px/1.35 var(--field-body);
+}
+.af-core .af-title-race > span { color: var(--accent); font: 400 23px/1.2 var(--field-script); }
+.af-core .af-title-race small { color: var(--field-muted); font-size: 13px; }
+.af-core .af-title-race b { margin-left: auto; color: var(--accent); font-size: 13px; }
+.af-core .af-title-race:hover b { text-decoration: underline; }
+.af-core .af-title-race:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 540px) {
+  .af-core .af-title-race { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+  .af-core .af-title-race > span { font-size: 21px; }
+  .af-core .af-title-race strong { grid-column: 1; grid-row: 2; font-size: 14px; }
+  .af-core .af-title-race small { grid-area: 1 / 2; text-align: right; }
+  .af-core .af-title-race b { grid-area: 2 / 2; }
+}

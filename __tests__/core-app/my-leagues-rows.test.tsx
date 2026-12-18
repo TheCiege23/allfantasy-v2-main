@@ -66,13 +66,14 @@ describe('leagueDot — one colour, one meaning', () => {
   })
 })
 
-function renderList(leagues: MyLeaguesLeague[], positions: React.ContextType<typeof PlayoffPositions> = {}, brackets: React.ContextType<typeof PlayoffBrackets> = {}) {
+function renderList(leagues: MyLeaguesLeague[], positions: React.ContextType<typeof PlayoffPositions> = {}, brackets: React.ContextType<typeof PlayoffBrackets> = {}, playoffRun?: React.ComponentProps<typeof MyLeaguesV4>['playoffRun']) {
   return render(
     <PlayoffBrackets.Provider value={brackets}><PlayoffPositions.Provider value={positions}>
       <MyLeaguesV4
+        playoffRun={playoffRun}
         leagues={leagues}
         history={[]}
-        counts={{ live: leagues.length, history: 0, all: leagues.length, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
+        counts={{ live: leagues.length, history: 0, all: leagues.length, needs: 0, playing: 0, quiet: 0, commissioner: leagues.filter(l => l.isCommissioner).length, drafting: 0, dynasty: 0 }}
         platforms={['sleeper']}
         coverage={[]}
         notice={null}
@@ -190,6 +191,18 @@ describe('a league you run shows its health score on its row', () => {
 })
 
 describe('Playoff filter', () => {
+  it('opens the active title races in the current scope and clears to the full list', () => {
+    const leagues = ['a','b','c','d','e','f'].map(id => league(id, { isCommissioner: id !== 'd' }))
+    const { container, getByLabelText } = renderList(leagues, {}, {
+      a: 'clinched', b: 'competing', c: 'contention', d: 'competing', e: 'champion', f: 'eliminated',
+    }, { commissioner: true, scopeIds: ['a','c','d','e','f'] })
+    const ids = () => [...container.querySelectorAll('a.af-mlr')].map(a => a.getAttribute('data-league-id')).sort()
+    expect(ids()).toEqual(['a','c'])
+    expect(getByLabelText('Filter by playoff position').textContent).toContain('Still in the title race (2)')
+    fireEvent.click(container.querySelector('.af-ml-scope button')!)
+    expect(ids()).toEqual(['a','b','c','d','e','f'])
+  })
+
   it('filters confirmed bracket outcomes independently of standings and clears to include unknowns', () => {
     const brackets = { a: 'clinched', b: 'competing', c: 'contention', d: 'eliminated', e: 'champion' } as const
     const { container, getByLabelText } = renderList(
