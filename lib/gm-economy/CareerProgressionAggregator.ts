@@ -3,17 +3,25 @@
  * Uses SeasonResult, Roster, LegacyScoreRecord, ManagerReputationRecord, HallOfFameEntry.
  */
 
+import { loadCareerLedger } from '@/lib/rank/careerLedger'
+import { franchiseRecord, isFranchiseManager } from './ledgerProfiles'
 import { prisma } from '@/lib/prisma'
 import { getMergedHistoricalSeasonResultsForManager } from '@/lib/season-results/HistoricalSeasonResultService'
 import type { ManagerFranchiseProfileInput } from './types'
 
 /**
- * Resolve managerId to roster ids per league (Roster.id where platformUserId = managerId).
- * Then aggregate SeasonResult for those (leagueId, rosterId) pairs.
+ * App accounts use the same evidence as the career boards. Only provider-only
+ * identities need the older platform roster lookup.
  */
 export async function aggregateCareerForManager(
   managerId: string
-): Promise<ManagerFranchiseProfileInput> {
+): Promise<ManagerFranchiseProfileInput | null> {
+  if (!isFranchiseManager(managerId)) return null
+  const account = await prisma.appUser.findUnique({ where: { id: managerId }, select: { id: true } })
+  if (account) {
+    return franchiseRecord(managerId, await loadCareerLedger([managerId]))?.profile ?? null
+  }
+
   const rosters = await prisma.roster.findMany({
     where: { platformUserId: managerId },
     select: { id: true, leagueId: true, platformUserId: true, playerData: true },

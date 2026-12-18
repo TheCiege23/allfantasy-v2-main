@@ -251,6 +251,7 @@ async function createProgressionEventsForManager(managerId: string): Promise<num
  */
 export async function runGMEconomyForManager(managerId: string): Promise<GMEconomyRunResult | null> {
   const input = await aggregateCareerForManager(managerId)
+  if (!input) return null
 
   const existing = await prisma.managerFranchiseProfile.findUnique({
     where: { managerId },

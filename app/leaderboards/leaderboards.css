@@ -52,3 +52,8 @@
 .af-boards-value { margin-left: auto; font: 700 17px/1.4 var(--mono, 'JetBrains Mono', monospace); font-variant-numeric: tabular-nums; }
 .af-boards-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 44px 16px; color: var(--muted); }
 .af-boards-note { text-align: center; margin-top: 18px; }
+.af-boards-history { display: flex; align-items: center; gap: 5px; }
+.af-boards-history svg { color: var(--accent); flex-shrink: 0; }
+.af-boards-record { font-family: var(--mono, 'JetBrains Mono', monospace); color: var(--accent); white-space: nowrap; }
+.af-boards-value[data-metric="championships"] { font: 400 23px/1.25 var(--af-marker-face); color: var(--accent); }
+.af-boards-value { flex-shrink: 0; }

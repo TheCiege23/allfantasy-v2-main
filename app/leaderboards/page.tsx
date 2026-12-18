@@ -13,7 +13,7 @@ interface LeaderboardEntry {
   managerId: string
   displayName: string | null
   value: number
-  extra?: { count?: number; grade?: string }
+  extra?: { count?: number; grade?: string; seasons?: number; wins?: number; losses?: number; ties?: number }
 }
 
 interface LeaderboardResult {
@@ -101,6 +101,18 @@ function Board({ board, retry }: { board: typeof BOARDS[number]; retry: () => vo
             We leave out grades without a matching manager and seats run by AI.</p>
         </details>
       )}
+      {id === "championships" && (
+        <details>
+          <summary>How titles count</summary>
+          <p>Each confirmed championship counts once per league and season. Leading the standings during a season doesn’t count as a title.</p>
+        </details>
+      )}
+      {id === "win_pct" && (
+        <details>
+          <summary>Who qualifies for win %?</summary>
+          <p>Managers need recorded games in at least five different leagues. We divide wins plus half a win per tie by all games played. Records show wins, losses and ties.</p>
+        </details>
+      )}
       {failed ? (
         <div className="af-boards-state" role="alert">
           Couldn’t load these rankings.
@@ -111,7 +123,11 @@ function Board({ board, retry }: { board: typeof BOARDS[number]; retry: () => vo
           <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> Loading rankings…
         </div>
       ) : !data.entries.length ? (
-        <p className="af-boards-state" role="status">No data for this leaderboard yet.</p>
+        <p className="af-boards-state" role="status">
+          {id === "championships" ? "No confirmed championships yet."
+            : id === "win_pct" ? "No managers have games in five different leagues yet."
+            : "No data for this leaderboard yet."}
+        </p>
       ) : (
         <>
           <div className="af-boards-columns" aria-hidden="true"><span>Rank / Manager</span>{valueLabel}</div>
@@ -124,15 +140,24 @@ function Board({ board, retry }: { board: typeof BOARDS[number]; retry: () => vo
                   <span className="af-boards-rank">{e.rank}</span>
                   <div className="min-w-0">
                     <p className="truncate">{e.displayName?.trim() || "Unnamed manager"}</p>
+                    {id === "championships" && e.extra?.seasons != null && (
+                      <p className="af-boards-detail af-boards-history" data-testid={`leaderboards-row-detail-${e.rank}`}>
+                        <Trophy size={14} aria-hidden="true" />
+                        {e.extra.seasons} {e.extra.seasons === 1 ? "league-season" : "league-seasons"}
+                      </p>
+                    )}
                     {id !== "championships" && (grade || count > 0) && (
                       <p className="af-boards-detail" data-testid={`leaderboards-row-detail-${e.rank}`}>
+                        {id === "win_pct" && e.extra?.wins != null && e.extra.losses != null && (
+                          <><span className="af-boards-record">{e.extra.wins}–{e.extra.losses}–{e.extra.ties ?? 0}</span> · </>
+                        )}
                         {grade && <>Latest <strong>{grade}</strong></>}
                         {grade && count > 0 ? " · " : null}
                         {count > 0 && `${count} ${unit}${count === 1 ? "" : "s"}`}
                       </p>
                     )}
                   </div>
-                  <span className="af-boards-value"><span className="sr-only">{valueLabel} </span>{formatValue(id, e.value)}</span>
+                  <span className="af-boards-value" data-metric={id}><span className="sr-only">{valueLabel} </span>{formatValue(id, e.value)}</span>
                 </li>
               )
             })}

@@ -2,6 +2,7 @@
  * Platform Leaderboards — best draft grades, most championships, highest win %, most active managers.
  */
 
+import { franchiseRecords } from '@/lib/gm-economy/ledgerProfiles'
 import { prisma } from '@/lib/prisma'
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { SYSTEM_LEAGUE_OWNER_ID } from '@/lib/league-import/systemLeagueOwner'
@@ -19,7 +20,7 @@ interface LeaderboardEntry {
   managerId: string
   displayName: string | null
   value: number
-  extra?: { count?: number; grade?: string }
+  extra?: { count?: number; grade?: string; seasons?: number; wins?: number; losses?: number; ties?: number }
 }
 
 interface LeaderboardResult {
@@ -209,78 +210,49 @@ export async function getBestDraftGradesLeaderboard(options: {
   }
 }
 
-/**
- * Most championships — from ManagerFranchiseProfile, ordered by championshipCount desc.
- */
-export async function getMostChampionshipsLeaderboard(options: {
-  limit?: number
-}): Promise<LeaderboardResult> {
-  const limit = clampLimit(options.limit)
-
-  const profiles = await prisma.managerFranchiseProfile.findMany({
-    where: { championshipCount: { gt: 0 } },
-    orderBy: { championshipCount: 'desc' },
-    take: limit,
-    select: { managerId: true, championshipCount: true },
-  })
-
-  const displayNames = await getDisplayNames(profiles.map((p) => p.managerId))
-
-  const entries: LeaderboardEntry[] = profiles.map((p, i) => ({
-    rank: i + 1,
-    managerId: p.managerId,
-    displayName: displayNames.get(p.managerId) ?? null,
-    value: p.championshipCount,
-    extra: { count: p.championshipCount },
-  }))
-
+/** Share the ranked community's cached, deduplicated ledger. Public reads never write GM data. */
+async function careerBoard(
+  metric: 'titles' | 'win_pct',
+  limit: number,
+  minLeagues = 5,
+): Promise<LeaderboardResult> {
+  const { loadCommunity } = await import('@/lib/core-app/rankingsCommunity')
+  const { profiles, rowsByUser, computedAt } = await loadCommunity()
+  const names = new Map(profiles.map(p => [p.userId, p.displayName?.trim() || p.username?.trim() || null]))
+  const ranked = franchiseRecords(rowsByUser)
+    .filter(r => names.has(r.profile.managerId) && (metric === 'titles'
+      ? r.profile.championshipCount > 0
+      : r.leaguesWithGames > 0 && r.leaguesWithGames >= minLeagues))
+    .map(r => ({
+      managerId: r.profile.managerId,
+      value: metric === 'titles' ? r.profile.championshipCount : r.profile.careerWinPercentage * 100,
+      extra: metric === 'titles'
+        ? { count: r.profile.championshipCount, seasons: r.profile.totalCareerSeasons }
+        : { count: r.leaguesWithGames, wins: r.wins, losses: r.losses, ties: r.ties },
+    }))
+    .sort((a, b) => b.value - a.value || a.managerId.localeCompare(b.managerId))
   return {
-    entries,
-    total: await prisma.managerFranchiseProfile.count({ where: { championshipCount: { gt: 0 } } }),
-    generatedAt: new Date().toISOString(),
+    total: ranked.length,
+    generatedAt: computedAt,
+    entries: ranked.slice(0, limit).map((r, index) => ({
+      ...r, rank: index + 1, displayName: names.get(r.managerId) ?? null,
+      value: Math.round(r.value * 100) / 100,
+    })),
   }
 }
 
-/**
- * Highest win % — from ManagerFranchiseProfile, ordered by careerWinPercentage desc.
- */
+export async function getMostChampionshipsLeaderboard(options: {
+  limit?: number
+}): Promise<LeaderboardResult> {
+  return careerBoard('titles', clampLimit(options.limit))
+}
+
 export async function getHighestWinPctLeaderboard(options: {
   limit?: number
+  /** Historical option name. This threshold counts distinct leagues with games. */
   minGames?: number
 }): Promise<LeaderboardResult> {
-  const limit = clampLimit(options.limit)
-  const minLeagues = options.minGames ?? 5
-
-  const profiles = await prisma.managerFranchiseProfile.findMany({
-    where: {
-      ...(minLeagues > 0 ? { totalLeaguesPlayed: { gte: minLeagues } } : {}),
-    },
-    orderBy: { careerWinPercentage: 'desc' },
-    take: limit * 2,
-    select: { managerId: true, careerWinPercentage: true, totalLeaguesPlayed: true },
-  })
-
-  const rows = profiles
-    .filter((p) => p.careerWinPercentage != null && Number(p.careerWinPercentage) >= 0)
-    .slice(0, limit)
-
-  const displayNames = await getDisplayNames(rows.map((p) => p.managerId))
-
-  const entries: LeaderboardEntry[] = rows.map((p, i) => ({
-    rank: i + 1,
-    managerId: p.managerId,
-    displayName: displayNames.get(p.managerId) ?? null,
-    value: Math.round(Number(p.careerWinPercentage) * 10000) / 100,
-    extra: { count: p.totalLeaguesPlayed ?? 0 },
-  }))
-
-  const total = await prisma.managerFranchiseProfile.count()
-
-  return {
-    entries,
-    total,
-    generatedAt: new Date().toISOString(),
-  }
+  return careerBoard('win_pct', clampLimit(options.limit), options.minGames)
 }
 
 /**
