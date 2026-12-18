@@ -1,5 +1,5 @@
 import React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /** /leaderboards on a phone (2026-11-25, the simplify pass). */
@@ -36,9 +36,38 @@ describe('/leaderboards', () => {
 
   it('each row is the name, then one detail line; a nameless manager is not shown by id', async () => {
     render(<LeaderboardsPage />)
-    expect((await screen.findByTestId('leaderboards-row-detail-1')).textContent).toBe('Grade A · 3 seasons')
+    expect((await screen.findByTestId('leaderboards-row-detail-1')).textContent).toBe('Latest A · 3 drafts')
     const row2 = screen.getByTestId('leaderboards-row-2')
     expect(row2.textContent).toContain('Unnamed manager')
     expect(row2.textContent).not.toContain('mgr-2-abcdef')
+  })
+
+  it('shows the ranking method and reports leagues for win percentage', async () => {
+    render(<LeaderboardsPage />)
+    expect((await screen.findAllByText('Avg score'))[0]).toBeTruthy()
+    const method = screen.getByText('How draft rankings work')
+    fireEvent.click(method)
+    expect(method.closest('details')?.open).toBe(true)
+    fireEvent.click(screen.getByTestId('leaderboards-tab-win_pct'))
+    expect(screen.queryByText('How draft rankings work')).toBeNull()
+    expect(await screen.findByText('3 leagues')).toBeTruthy()
+    expect(screen.getByTestId('leaderboards-tab-win_pct').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('cancels a pending request when switching boards', async () => {
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(() => {}))
+    render(<LeaderboardsPage />)
+    const signal = vi.mocked(fetch).mock.calls[0]?.[1]?.signal
+    fireEvent.click(screen.getByTestId('leaderboards-tab-active'))
+    expect(signal?.aborted).toBe(true)
+    expect(await screen.findByText('3 actions')).toBeTruthy()
+  })
+
+  it('allows a retry without leaking an internal error', async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('internal details'))
+    render(<LeaderboardsPage />)
+    expect((await screen.findByRole('alert')).textContent).not.toContain('internal details')
+    fireEvent.click(screen.getByText('Try again'))
+    expect(await screen.findByText('Draft Ace')).toBeTruthy()
   })
 })
