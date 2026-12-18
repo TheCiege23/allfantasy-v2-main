@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const db = vi.hoisted(() => ({
   rankings: [] as unknown[],
   league: null as Record<string, unknown> | null,
+  rewritten: null as Record<string, unknown> | null,
   saved: null as Record<string, unknown> | null,
   cache: null as { data: unknown } | null,
   cells: [] as unknown[],
@@ -11,18 +12,29 @@ const db = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    $queryRaw: async () => [],
     rankingsSnapshot: { findMany: async () => db.rankings },
     league: { findFirst: async () => db.league },
     legacyLeague: { findFirst: async () => null },
     weeklyMatchup: { findMany: async () => [] },
-    seasonForecastSnapshot: { upsert: async ({ create }: { create: Record<string, unknown> }) => { db.saved = create; return { id: 's1' } } },
+    seasonForecastSnapshot: { upsert: async ({ create, update }: { create: Record<string, unknown>; update: Record<string, unknown> }) => { db.saved = create; db.rewritten = update; return { id: 's1' } } },
     sportsDataCache: {
       findUnique: async () => db.cache,
       upsert: async ({ create }: { create: { data: unknown } }) => { db.cache = { data: create.data } },
     },
-    $queryRaw: async () => { db.graded += 1; return db.cells },
+
   },
 }))
+
+vi.mock('@/lib/season-forecast/accuracyInputs', () => ({
+  readAccuracyInputs: async () => {
+    db.graded += 1
+    return { finished: [14], cells: db.cells.map(c => ({
+      ...(c as object), model: 'example', format: 'dynasty', metric: 'playoff', absoluteError: 0,
+    })) }
+  },
+}))
+vi.mock('@/lib/season-forecast/tradeAccuracy', () => ({ readTradeAccuracy: async () => ({ byLetter: [] }) }))
 
 import { bracketSlots, calculateChampionshipOdds } from '@/lib/season-forecast/ChampionshipOddsCalculator'
 import { firstRoundByes, leaguePlayoffShape } from '@/lib/season-forecast/playoffShape'
@@ -120,6 +132,10 @@ describe('the stored forecast', () => {
     expect(chances).toBeCloseTo(8, 0)
     expect(out!.playoffSpots).toBe(8)
     expect(db.saved).toMatchObject({ leagueId: 'L1', week: 13 })
+    expect(db.rewritten).toMatchObject({
+      generatedAt: expect.any(Date),
+      teamForecasts: expect.arrayContaining([expect.objectContaining({ forecastVersion: 'season-sim-v2' })]),
+    })
   })
   it('writes nothing for a league without playoffs or with no weeks left', async () => {
     db.league = { ...db.league, playoffStartWeek: 0 }
@@ -159,6 +175,15 @@ describe('grading what we said', () => {
     expect(await gradeSeasonForecasts(2027, now)).toBeNull()
     expect(db.cache).toBeNull()
   })
+  it('refreshes a prior version immediately and preserves the new timestamp on repeat runs', async () => {
+    db.cache = { data: { version: 1, gradedAt: now.toISOString() } }
+    expect(await gradeSeasonForecasts(2026, now)).toMatchObject({
+      version: 2, gradedAt: now.toISOString(), cohorts: [{ n: 50, model: 'example', metric: 'playoff' }],
+    })
+    expect(await gradeSeasonForecasts(2026, now)).toBeNull()
+    expect(db.graded).toBe(1)
+  })
+
   it('a projection week graded on one Thursday game is graded again', () => {
     const record = { status: 'scored', actualsScored: 31, computedAt: '2026-09-11T06:54:18Z' } as ProjectionAccuracyRecord
     expect(wasScoredTooEarly(record, now.getTime())).toBe(true)

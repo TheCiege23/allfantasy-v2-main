@@ -163,6 +163,7 @@ export async function runSeasonForecast(
     const confidence = scoreTeamConfidence(baseConfidence)
     return {
       teamId: po.teamId,
+      forecastVersion: 'season-sim-v2',
       playoffProbability: po.playoffProbability,
       firstPlaceProbability: po.firstPlaceProbability,
       championshipProbability: Math.round(champPct * 10) / 10,
@@ -191,6 +192,8 @@ export async function runSeasonForecast(
       teamForecasts: teamForecasts as unknown as object,
     },
     update: {
+      // Keep a rerun from inheriting an earlier forecast's timestamp.
+      generatedAt: new Date(),
       sportType,
       teamForecasts: teamForecasts as unknown as object,
     },
