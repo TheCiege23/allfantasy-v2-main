@@ -1,0 +1,84 @@
+import 'server-only'
+import { prisma } from '@/lib/prisma'
+import { letterHeld, tradeLedgerRow } from '@/lib/decision-os/trade/tradeLedger'
+import { TRADE_CONFIDENCE_MIN_SAMPLE } from '@/lib/decision-os/trade/letterCalibration'
+import { placePlayerIds, readPprByWeek } from '@/lib/chimmy-outcomes/ledgerGrading'
+
+type Receipt = {
+  policy: string
+  receipt: unknown
+  week: number | null
+  linked: boolean
+  completed: boolean
+}
+type Deal = { policy: string; letter: string; week: number; completed: boolean; get: string[]; give: string[] }
+
+export function eligibleDeal(r: Receipt, finished: number[]): Deal | null {
+  if (!r.week || !finished.includes(r.week) || (r.linked && !r.completed)) return null
+  const row = tradeLedgerRow({ receipt: r.receipt, isTrade: r.linked, surface: null, fromWeek: r.week })
+  if ('skip' in row || row.format !== 'redraft' || row.nonPlayerAssets ||
+    !row.getPlayerIds.length || !row.givePlayerIds.length) return null
+  return { policy: r.policy, letter: row.letter, week: r.week, completed: r.completed,
+    get: row.getPlayerIds, give: row.givePlayerIds }
+}
+
+/** First full week after the receipt. Missing player lines are unknown, never zero. */
+export function tradeScorecard(deals: Deal[], ids: Map<string, string>, feed: Map<string, Map<number, number>>) {
+  const groups = new Map<string, {
+    policy: string; letter: string; completed: boolean; held: number; missed: number; neutral: number; missing: number
+  }>()
+  for (const deal of deals) {
+    const { policy, letter, completed } = deal
+    const key = JSON.stringify([policy, letter, completed])
+    const bucket = groups.get(key) ?? { policy, letter, completed, held: 0, missed: 0, neutral: 0, missing: 0 }
+    groups.set(key, bucket)
+    const players = [...deal.get, ...deal.give].map(id => ids.get(id))
+    const points = players.map(id => id ? feed.get(id)?.get(deal.week) : undefined)
+    if (new Set(players).size !== players.length || !points.every((n): n is number => Number.isFinite(n))) {
+      bucket.missing++
+      continue
+    }
+    const net = points.reduce((sum, p, i) => sum + (i < deal.get.length ? p : -p), 0)
+    const held = letterHeld(letter, Math.round(net * 100) / 100)
+    if (held == null) bucket.neutral++
+    else if (held) bucket.held++
+    else bucket.missed++
+  }
+  return [...groups.values()].map(g => ({
+    ...g, decided: g.held + g.missed,
+    heldPct: g.completed && g.held + g.missed >= TRADE_CONFIDENCE_MIN_SAMPLE
+      ? Number((100 * g.held / (g.held + g.missed)).toFixed(1)) : null,
+  }))
+}
+
+export async function readTradeAccuracy(season: number, finished: number[], now: Date) {
+  const receipts = await prisma.$queryRaw<Receipt[]>`
+    WITH weeks AS (
+      SELECT week,min("startTime") AS kickoff FROM "SportsGame"
+      WHERE sport='NFL' AND season=${season} AND "seasonType"='regular' AND week BETWEEN 1 AND 18
+      GROUP BY week
+    ), first_calls AS (
+      SELECT DISTINCT ON (s."leagueId",s."tradeId",CASE WHEN s."tradeId" IS NULL THEN coalesce(s."inputHash",s.id) END)
+        s."capturedAt",s."evaluationReceipt" AS receipt,s."policyVersion" AS policy,
+        s."tradeId" IS NOT NULL AS linked,
+        coalesce(t.status IN ('accepted','completed','processed') AND t."acceptedAt">s."capturedAt"
+          AND t."acceptedAt"<=${now},false) AS completed
+      FROM trade_decision_snapshots s JOIN leagues l ON l.id=s."leagueId"
+      LEFT JOIN af_league_trades t ON t.id=s."tradeId" AND t."leagueId"=l.id
+      WHERE l.sport='NFL' AND l.season=${season} AND s."capturedAt"<${now}
+        AND s."capturedAt">=${new Date(Date.UTC(season,7,1))}
+        AND s."evaluationReceipt"#>>'{grade,leagueType,type}'='redraft'
+      ORDER BY s."leagueId",s."tradeId",CASE WHEN s."tradeId" IS NULL THEN coalesce(s."inputHash",s.id) END,s."capturedAt",s.id
+    )
+    SELECT policy,receipt,linked,completed,
+      (SELECT min(week) FROM weeks WHERE kickoff>f."capturedAt") AS week
+    FROM first_calls f ORDER BY f."capturedAt"`
+  const deals = receipts.flatMap(r => {
+    const d = eligibleDeal(r, finished)
+    return d ? [d] : []
+  })
+  const ids = await placePlayerIds([...new Set(deals.flatMap(d => [...d.give, ...d.get]))])
+  const feed = await readPprByWeek(season, [...new Set(ids.values())])
+  return { sport: 'NFL', format: 'redraft', receipts: receipts.length, eligible: deals.length,
+    completed: deals.filter(d => d.completed).length, byLetter: tradeScorecard(deals, ids, feed) }
+}

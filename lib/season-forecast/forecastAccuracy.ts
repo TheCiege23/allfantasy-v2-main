@@ -1,16 +1,10 @@
 import 'server-only'
 
+import { readAccuracyInputs, type GradeCell } from './accuracyInputs'
+import { readTradeAccuracy } from './tradeAccuracy'
 import { prisma } from '@/lib/prisma'
 
-/**
- * Grades every stored playoff forecast against who really finished in a playoff place.
- *
- * Only leagues whose regular season is over count, and only forecasts made close to their own week, so a
- * forecast rebuilt later never gets credit for results it already knew. Leagues with divisions are left out:
- * a division winner can take a place without the record for it, and the standings here do not say who won.
- *
- * Stored as one row per season in `sportsDataCache`. Nothing shows it to members.
- */
+/** Private grading record. No user, roster or league identifiers are stored. */
 
 const KEY = (season: number) => `forecast_accuracy:${season}`
 const REGRADE_AFTER_MS = 6 * 24 * 60 * 60 * 1000
@@ -29,8 +23,8 @@ export interface ForecastGradeCell {
   guessSquaredError: number
 }
 
-export interface ForecastAccuracyRecord {
-  version: 1
+export interface ForecastSummary {
+  version: 2
   season: number
   gradedAt: string
   /** Brier score: the average squared gap between the stated chance and what happened. 0 is perfect. */
@@ -45,11 +39,11 @@ function total(cells: ForecastGradeCell[], key: 'teams' | 'stated' | 'happened' 
   return cells.reduce((sum, cell) => sum + cell[key], 0)
 }
 
-export function summarizeForecastGrades(season: number, cells: ForecastGradeCell[], now: Date): ForecastAccuracyRecord {
+export function summarizeForecastGrades(season: number, cells: ForecastGradeCell[], now: Date): ForecastSummary {
   const group = (key: 'week' | 'band') =>
     [...new Set(cells.map((c) => c[key]))].sort((a, b) => a - b).map((value) => [value, cells.filter((c) => c[key] === value)] as const)
   return {
-    version: 1,
+    version: 2,
     season,
     gradedAt: now.toISOString(),
     byWeek: group('week').map(([week, rows]) => {
@@ -73,65 +67,91 @@ export function summarizeForecastGrades(season: number, cells: ForecastGradeCell
   }
 }
 
-async function readGradeCells(season: number): Promise<ForecastGradeCell[]> {
-  return prisma.$queryRaw<ForecastGradeCell[]>`
-    WITH forecast AS (
-      SELECT s."leagueId", s.week, s."teamForecasts"
-      FROM season_forecast_snapshots s
-      JOIN (
-        SELECT week, MIN("generatedAt") AS opened
-        FROM season_forecast_snapshots WHERE season = ${season} GROUP BY week
-      ) w ON w.week = s.week
-      WHERE s.season = ${season} AND s."generatedAt" < w.opened + INTERVAL '10 days'
-    ),
-    league AS (
-      SELECT DISTINCT ON (l."platformLeagueId")
-        l.id, l."platformLeagueId", l."playoffTeams", l."playoffStartWeek" - 1 AS weeks,
-        COALESCE(l.settings->>'league_average_match', '0') IN ('1', 'true') OR l."medianGame" AS median
-      FROM leagues l
-      WHERE l."platformLeagueId" IN (SELECT "leagueId" FROM forecast)
-        AND l.season = ${season} AND l."playoffStartWeek" >= 2 AND l."playoffTeams" > 0
-        AND COALESCE(l.settings->>'standings_divisions', '0') IN ('0', '1', '')
-      ORDER BY l."platformLeagueId", l."lastSyncedAt" DESC NULLS LAST
-    ),
-    finish AS (
-      SELECT l."platformLeagueId", t."externalId", l."playoffTeams",
-        l.weeks * CASE WHEN l.median THEN 2 ELSE 1 END AS games_due,
-        MAX(t.wins + t.losses + t.ties) OVER w AS games_played,
-        COUNT(*) OVER w AS teams,
-        ROW_NUMBER() OVER (PARTITION BY l.id ORDER BY t.wins + t.ties * 0.5 DESC, t."pointsFor" DESC) AS seed
-      FROM league l JOIN league_teams t ON t."leagueId" = l.id
-      WINDOW w AS (PARTITION BY l.id)
-    ),
-    graded AS (
-      SELECT f.week,
-        (e->>'playoffProbability')::float8 / 100 AS stated,
-        CASE WHEN x.seed <= x."playoffTeams" THEN 1 ELSE 0 END AS made,
-        LEAST(1, x."playoffTeams"::float8 / x.teams) AS guess
-      FROM forecast f
-      CROSS JOIN LATERAL jsonb_array_elements(f."teamForecasts"::jsonb) e
-      JOIN finish x ON x."platformLeagueId" = f."leagueId" AND x."externalId" = e->>'teamId'
-      WHERE x.games_played >= x.games_due
+export interface ForecastAccuracyRecord extends ForecastSummary {
+  finished: number[]
+  cohorts: ReturnType<typeof summarizeCohorts>
+  coverage: Awaited<ReturnType<typeof readCoverage>>
+  trades: Awaited<ReturnType<typeof readTradeAccuracy>>
+}
+
+export function summarizeCohorts(cells: GradeCell[]) {
+  const groups = new Map<string, GradeCell[]>()
+  for (const c of cells) {
+    if (!Number.isInteger(c.teams) || c.teams <= 0 || c.band < 0 || c.band > 9 ||
+        ![c.stated, c.happened, c.squaredError, c.guessSquaredError, c.absoluteError].every(v => Number.isFinite(v) && v >= 0) ||
+        c.stated > c.teams || c.happened > c.teams) throw new Error('Invalid accuracy cell')
+    const key = JSON.stringify([c.metric, c.model, c.format])
+    const group = groups.get(key) ?? []
+    group.push(c)
+    groups.set(key, group)
+  }
+  return [...groups.keys()].sort().map(key => {
+    const group = groups.get(key)!
+    const { metric, model, format } = group[0]!
+    const n = total(group, 'teams')
+    const { byWeek, byChance } = summarizeForecastGrades(0, group, new Date(0))
+    return {
+      sport: 'NFL', metric, model, format, n,
+      brier: round(total(group, 'squaredError') / n, 4),
+      baseline: round(total(group, 'guessSquaredError') / n, 4),
+      mae: metric === 'matchup' ? round(group.reduce((sum, c) => sum + c.absoluteError, 0) / (2 * n), 2) : null,
+      byWeek, byChance,
+    }
+  })
+}
+
+/** Inventory counts are raw stored rows. Matchups store both sides. */
+export async function readCoverage(season: number) {
+  return prisma.$queryRaw<Array<{ sport: string; source: string; rows: number }>>`
+    WITH links AS (
+      SELECT "platformLeagueId" AS pid,
+        CASE WHEN count(distinct sport)=1 THEN min(sport::text) ELSE 'unresolved' END AS sport
+      FROM leagues WHERE season=${season} GROUP BY 1
+    ), scopes AS (
+      SELECT CASE WHEN lower(platform) IN ('manual','native','af','allfantasy') THEN 'native:'||id
+        ELSE lower(platform)||':'||"platformLeagueId" END AS scope,
+        CASE WHEN count(distinct sport)=1 THEN min(sport::text) ELSE 'unresolved' END AS sport
+      FROM leagues WHERE season=${season} GROUP BY 1
     )
-    SELECT week, LEAST(9, FLOOR(stated * 10))::int AS band,
-      COUNT(*)::int AS teams,
-      SUM(stated)::float8 AS stated, SUM(made)::float8 AS happened,
-      SUM(POWER(stated - made, 2))::float8 AS "squaredError",
-      SUM(POWER(guess - made, 2))::float8 AS "guessSquaredError"
-    FROM graded GROUP BY 1, 2`
+    SELECT coalesce(l.sport,'unresolved') AS sport,'matchup sides' AS source,count(*)::int AS rows
+    FROM matchup_odds_snapshots m LEFT JOIN links l ON m.league_id=l.pid
+    WHERE m.season=${season} GROUP BY 1
+    UNION ALL
+    SELECT coalesce(l.sport,'unresolved'),'title chances',count(*)::int
+    FROM league_odds_snapshots s LEFT JOIN scopes l ON s.league_id=l.scope
+    WHERE s.season=${season} GROUP BY 1
+    UNION ALL
+    SELECT upper(coalesce("sportType",'unresolved')),'playoff fields',count(*)::int
+    FROM season_forecast_snapshots WHERE season=${season} GROUP BY 1
+    UNION ALL
+    SELECT coalesce(l.sport::text,'unresolved'),'trade receipts',count(*)::int
+    FROM trade_decision_snapshots s LEFT JOIN leagues l ON l.id=s."leagueId"
+    WHERE s."capturedAt">=${new Date(Date.UTC(season,7,1))}
+      AND s."capturedAt"<${new Date(Date.UTC(season+1,1,15))} AND s."evaluationReceipt" IS NOT NULL GROUP BY 1
+    ORDER BY 1,2`
+}
+
+/** Read-only replay for the scheduled writer and the private report. */
+export async function previewForecastAccuracy(season: number, now = new Date()): Promise<ForecastAccuracyRecord | null> {
+  const { cells, finished } = await readAccuracyInputs(season)
+  if (!cells.length) return null
+  const trades = await readTradeAccuracy(season, finished, now)
+  return {
+    ...summarizeForecastGrades(season, cells.filter(c => c.metric === 'playoff'), now),
+    finished, cohorts: summarizeCohorts(cells), trades, coverage: await readCoverage(season),
+  }
 }
 
 /** Grades a season at most once a week. Returns null when nothing new was graded. */
 export async function gradeSeasonForecasts(season: number, now = new Date()): Promise<ForecastAccuracyRecord | null> {
   const cacheKey = KEY(season)
   const stored = await prisma.sportsDataCache.findUnique({ where: { cacheKey }, select: { data: true } })
-  const gradedAt = Date.parse((stored?.data as { gradedAt?: string } | null)?.gradedAt ?? '')
-  if (now.getTime() - gradedAt < REGRADE_AFTER_MS) return null
+  const prior = stored?.data as { gradedAt?: string; version?: number } | null
+  const age = now.getTime() - Date.parse(prior?.gradedAt ?? '')
+  if (prior?.version === 2 && age >= 0 && age < REGRADE_AFTER_MS) return null
 
-  const cells = await readGradeCells(season)
-  if (cells.length === 0) return null
-
-  const record = summarizeForecastGrades(season, cells, now)
+  const record = await previewForecastAccuracy(season, now)
+  if (!record) return null
   const data = record as unknown as object
   const expiresAt = new Date(now.getTime() + KEEP_MS)
   await prisma.sportsDataCache.upsert({
