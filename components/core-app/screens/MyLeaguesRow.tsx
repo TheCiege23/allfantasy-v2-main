@@ -47,6 +47,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
   const href = league.hub?.href ?? (isNativePlatform(league.platform) ? leagueEntryHref(league) : league.href)
   const id = encodeURIComponent(league.id)
   const resolved = useLeagueProgress(league.hub || exile ? undefined : league.id)
+  // A week badge belongs beside the name but does not replace standings or a bracket label.
   const result = resolved?.state === 'active' && resolved.label.startsWith('Week ') ? undefined : resolved
   const compact = result && ['bye', 'out', 'won', 'advanced'].includes(result.state)
   const bracket = useContext(PlayoffBrackets)[league.id]
@@ -91,7 +92,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
           <b>
             {/* The name gives way, never the badge: a long name ends in "…" and the C stays on screen. */}
             <span className="af-hgl-name af-ml-card-name" title={league.name}>{name}</span>
-          <ProgressPill value={result} />
+          <ProgressPill value={resolved} />
             {league.isCommissioner ? <CommissionerBadge /> : null}
           </b>
           <em>

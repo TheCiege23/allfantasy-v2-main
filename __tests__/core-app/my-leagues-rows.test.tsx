@@ -16,6 +16,8 @@ vi.mock('next/link', () => ({
   ),
 }))
 
+import { LeagueProgressProvider } from '@/components/core-app/LeagueProgress'
+import { MyLeaguesRow } from '@/components/core-app/screens/MyLeaguesRow'
 import { MyLeaguesV4 } from '@/components/core-app/screens/MyLeaguesV4'
 import type { MyLeaguesLeague } from '@/lib/core-app/myLeagues'
 import { leagueDot } from '@/lib/core-app/leagueDot'
@@ -259,4 +261,22 @@ describe('My Leagues Focus', () => {
       expect(second.container.querySelector('.af-directory-focus')).toBeTruthy()
     } finally { localStorage.removeItem('af-directory-view:local') }
   })
+})
+
+it('shows the signed-in roster week next to its league name', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({ userId: 'manager', results: { nba: { format: 'dynasty', label: 'Week 9', state: 'active' } } }),
+  })))
+  try {
+    const row = render(
+      <LeagueProgressProvider userId="manager">
+        <MyLeaguesRow league={league('nba', { sport: 'NBA' })} />
+      </LeagueProgressProvider>,
+    )
+    expect((await row.findByText('Week 9')).closest('a')?.getAttribute('data-league-id')).toBe('nba')
+    row.unmount()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
