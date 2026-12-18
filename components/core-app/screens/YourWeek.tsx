@@ -1,5 +1,7 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
+
 import Link from 'next/link'
 import { FormatWeekCards } from '@/components/core-app/FormatWeekCards'
 import { WeekDateRange } from '@/components/core-app/WeekDateRange'
@@ -79,7 +81,7 @@ function CoinFlipCard({ matchup, lineups }: { matchup: WeekMatchup; lineups?: We
     <Link href={matchup.href} className="af-wk-flip">
       <div className="af-wk-flip-head">
         <span className="af-wk-league" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} data-platform={matchup.platform}>
-          {matchup.leagueName} · {matchup.season} · {msg.period} {matchup.week}
+          {matchup.leagueName}<LeagueProgress id={matchup.leagueId} /> · {matchup.season} · {msg.period} {matchup.week}
         </span>
         <span className="af-wk-gap af-num">{msg.gap(gap)}</span>
       </div>
@@ -130,7 +132,7 @@ function LeaningCard({ matchup, lineups }: { matchup: WeekMatchup; lineups?: Wee
   return (
     <Link href={matchup.href} className="af-wk-lean">
       <span className="af-wk-lean-league" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} data-platform={matchup.platform}>
-        {matchup.leagueName} · {matchup.season} · {msg.period} {matchup.week}
+        {matchup.leagueName}<LeagueProgress id={matchup.leagueId} /> · {matchup.season} · {msg.period} {matchup.week}
       </span>
       <span className="af-wk-lean-prob af-num" data-favoured={favoured}>
         {matchup.live ? matchup.live.final ? matchup.live.margin > 0 ? msg.won : matchup.live.margin < 0 ? msg.lost : msg.tied : msg.live : pct(p.winProbability)}
@@ -263,7 +265,7 @@ export function YourWeek({ data, rivalriesHref, lineups }: YourWeekProps) {
                 data-unprojected="true"
               >
                 <span className="af-wk-lean-league" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} data-platform={m.platform}>
-                  {m.leagueName} · {m.season} · {msg.period} {m.week}
+                  {m.leagueName}<LeagueProgress id={m.leagueId} /> · {m.season} · {msg.period} {m.week}
                 </span>
                 {/*
                   ⚠ THE DASH IS THE FALLBACK NOW, NOT THE DEFAULT. This section
@@ -337,7 +339,7 @@ export function YourWeek({ data, rivalriesHref, lineups }: YourWeekProps) {
                 data-on-the-block={e.onTheBlock ? 'true' : undefined}
               >
                 <span className="af-wk-lean-league" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} data-platform={e.platform}>
-                  {e.leagueName} · {e.season} · {msg.period} {e.week}
+                  {e.leagueName}<LeagueProgress id={e.leagueId} /> · {e.season} · {msg.period} {e.week}
                 </span>
 
                 {/*

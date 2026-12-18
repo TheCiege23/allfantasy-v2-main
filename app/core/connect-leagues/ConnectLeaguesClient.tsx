@@ -1,5 +1,7 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
+
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -87,7 +89,7 @@ function LeagueOption({
       </span>
       <span className="af-cl-option-body">
         <span className="af-cl-option-name">
-          {league.name}
+          {league.name}<LeagueProgress id={league.id} />
           {fromHere ? <span className="af-cl-from">You came from here</span> : null}
         </span>
         <span className="af-cl-option-meta">
@@ -419,7 +421,7 @@ export function ConnectLeaguesClient() {
               <h2 className="af-label">Already connected</h2>
               {data.alreadyLinked.map((l) => (
                 <p key={`${l.platform}:${l.id}`} className="af-cl-option-meta">
-                  {l.name} — part of {l.linkedTo}
+                  {l.name}<LeagueProgress id={l.id} /> — part of {l.linkedTo}
                 </p>
               ))}
             </section>
