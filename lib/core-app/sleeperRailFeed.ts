@@ -1,5 +1,5 @@
 import 'server-only'
-import { getLeagueRosters, getPlayoffBracket, getLosersBracket, getSleeperLeaguePhase, getNbaState, getLeagueMatchups, getNflState } from '@/lib/sleeper-client'
+import { getLeagueDrafts, getLeagueUsers, getLeagueTransactions, getLeagueRosters, getPlayoffBracket, getLosersBracket, getSleeperLeaguePhase, getNbaState, getLeagueMatchups, getNflState } from '@/lib/sleeper-client'
 
 // Shared across users on this Railway process. Bound memory, deduplicate in-flight
 // requests, and pace starts below Sleeper's published per-minute guidance.
@@ -8,7 +8,7 @@ const pending = new Map<string, Promise<unknown>>()
 let nextStart = 0
 
 export async function sleeperRailFeed(path: string, ttlMs: number): Promise<unknown> {
-  if (!/^(state\/(?:nfl|nba)|league\/[0-9]{10,22}(\/(?:matchups\/[0-9]{1,2}|rosters|winners_bracket|losers_bracket))?)$/.test(path)) throw new Error('Invalid Sleeper resource')
+  if (!/^(state\/(?:nfl|nba)|league\/[0-9]{10,22}(\/(?:(?:matchups|transactions)\/[0-9]{1,2}|drafts|users|rosters|winners_bracket|losers_bracket))?)$/.test(path)) throw new Error('Invalid Sleeper resource')
   const hit = cache.get(path)
   if (hit && hit.expires > Date.now()) return hit.value
   const underway = pending.get(path)
@@ -25,6 +25,9 @@ export async function sleeperRailFeed(path: string, ttlMs: number): Promise<unkn
       : path === 'state/nba' ? await getNbaState()
       : parts.length === 2
         ? await getSleeperLeaguePhase(parts[1])
+        : parts[2] === 'users' ? await getLeagueUsers(parts[1])
+        : parts[2] === 'drafts' ? await getLeagueDrafts(parts[1])
+        : parts[2] === 'transactions' ? await getLeagueTransactions(parts[1], Number(parts[3]))
         : parts[2] === 'rosters' ? await getLeagueRosters(parts[1])
         : parts[2] === 'winners_bracket' ? await getPlayoffBracket(parts[1])
         : parts[2] === 'losers_bracket' ? await getLosersBracket(parts[1])

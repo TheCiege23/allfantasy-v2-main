@@ -46,7 +46,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
   const name = exile ? coreUiCopy('Exile Island', language) : league.hub?.name ?? league.name
   const href = league.hub?.href ?? (isNativePlatform(league.platform) ? leagueEntryHref(league) : league.href)
   const id = encodeURIComponent(league.id)
-  const resolved = useLeagueProgress(league.hub || exile ? undefined : league.id)
+  const resolved = useLeagueProgress(league.hub ? undefined : league.id)
   // A week badge belongs beside the name but does not replace standings or a bracket label.
   const result = resolved?.state === 'active' && resolved.label.startsWith('Week ') ? undefined : resolved
   const compact = result && ['bye', 'out', 'won', 'advanced'].includes(result.state)

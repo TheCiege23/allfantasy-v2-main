@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { bracket, scoreCutoff, formatOf, out, sleeperBracket, survivor, tournament } from '@/lib/core-app/leagueProgress'
+import { commissionerRemoval, bracket, scoreCutoff, formatOf, out, sleeperBracket, survivor, tournament } from '@/lib/core-app/leagueProgress'
 import { loadLeagueProgress } from '@/lib/core-app/loadLeagueProgress'
 
 const db = vi.hoisted(() => ({
+  survivorExileLeague: { findMany: vi.fn() }, survivorPlayer: { findMany: vi.fn() },
   $queryRaw: vi.fn(async (): Promise<unknown[]> => []),
   weeklyMatchup: { findMany: vi.fn(async () => []) }, userProfile: { findUnique: vi.fn() }, league: { findMany: vi.fn() }, tournamentLeagueParticipant: { findMany: vi.fn(async () => []) },
   bigBrotherCycle: { findMany: vi.fn() }, guillotineElimination: { findMany: vi.fn() },
@@ -11,12 +12,50 @@ const db = vi.hoisted(() => ({
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
 vi.mock('@/lib/core-app/sleeperRailFeed', () => ({
   currentSleeperWeek: () => ({ season: 2026, week: 15 }),
-  sleeperRailFeed: async (path: string) => path.endsWith('/matchups/15') ? [{roster_id: 1, matchup_id: 2}]
+  sleeperRailFeed: async (path: string) => path === 'league/archived' ? { missing: true }
+    : path.endsWith('/users') ? [{ user_id: 'mine' }]
+    : path.endsWith('/drafts') ? [{ league_id: 'archived', season: '2026', status: 'pre_draft' }]
+    : path.endsWith('/matchups/15') ? [{roster_id: 1, matchup_id: 2}]
     : path.endsWith('/rosters') ? [{roster_id: 1, owner_id: 'mine'}]
     : path.endsWith('winners_bracket') ? [{r:1,t1:1,t2:2}] : [{r:1,t1:3,t2:4}],
 }))
 
 describe('league list results', () => {
+  it('requires a complete commissioner drop of this roster in the last scoring week', () => {
+    const games = [{ roster_id: 3, players: ['a', 'b'] }]
+    const action = { type: 'commissioner', status: 'complete', creator: 'admin', leg: 9, roster_ids: [3], drops: { a: 3, b: 3 } }
+    const cleared = (changes: object) => commissionerRemoval(games, [{ ...action, ...changes }], '3', 'me', 9)
+    expect(cleared({})).toBe(true)
+    for (const change of [{ leg: 8 }, { creator: 'me' }, { drops: { a: 3 } }, { drops: { a: 3, b: 4 } },
+      { adds: { c: 3 } }, { roster_ids: [4] }, { status: 'pending' }]) expect(cleared(change)).toBe(false)
+  })
+  it('scopes island occupancy to a parent member and leaves pasted standings unclaimed', async () => {
+    db.league.findMany.mockResolvedValue([{ id: 'y', platform: 'yahoo', userId: 'me', teams: [], rosters: [],
+      settings: { yahoo_settings: { source: 'yahoo_paste_snapshot' } }, redraftSeasons: [] }])
+    db.survivorExileLeague.findMany.mockResolvedValue([{ mainLeagueId: 'parent', exileLeagueId: 'island' }])
+    db.survivorPlayer.findMany.mockResolvedValue([{ leagueId: 'parent', userId: 'me', playerState: 'active' }])
+    const read = (user: string) => loadLeagueProgress(user, ['island', 'y'])
+    expect(await read('me')).toMatchObject({ island: { label: 'Island Empty' }, y: { label: 'Team Unlinked' } })
+    expect(await read('other')).toEqual({})
+  })
+  it('respects pre-draft league status over a stale season', async () => {
+    db.league.findMany.mockResolvedValue(['manual', 'fantrax'].map(platform => ({
+      platform, id: platform, status: 'pre_draft', teams: [{}], redraftSeasons: [{ status: 'in_season' }],
+    })))
+    expect(await loadLeagueProgress('me', ['manual', 'fantrax'])).toMatchObject({
+      manual: { label: 'Pre-Draft' }, fantrax: { label: 'Pre-Draft' },
+    })
+  })
+  it('requires matching membership and season before using an archived sleeper draft', async () => {
+    const read = async (platformUserId: string, season: number) => {
+      db.league.findMany.mockResolvedValue([{ id: 'a', platform: 'sleeper', platformLeagueId: 'archived',
+        season, sport: 'NFL', status: 'pre_draft', teams: [{ platformUserId }], redraftSeasons: [] }])
+      return (await loadLeagueProgress('me', ['a'])).a.label
+    }
+    expect(await read('mine', 2026)).toBe('Pre-Draft')
+    expect(await read('other', 2026)).toBe('Unavailable')
+    expect(await read('mine', 2027)).toBe('Unavailable')
+  })
   it('keeps two managers and two identical roster numbers in different leagues separate', async () => {
     db.league.findMany.mockImplementation(({where}) => {
       const user = where.OR[0].teams.some.claimedByUserId
