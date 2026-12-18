@@ -68,6 +68,8 @@ export function summarizeForecastGrades(season: number, cells: ForecastGradeCell
 }
 
 export interface ForecastAccuracyRecord extends ForecastSummary {
+  refresh?: { source: 'scheduled' | 'manual'; previous: string | null; eligibleAfter: string }
+  keeperReview?: ReturnType<typeof keeperReview>
   finished: number[]
   cohorts: ReturnType<typeof summarizeCohorts>
   coverage: Awaited<ReturnType<typeof readCoverage>>
@@ -80,7 +82,7 @@ export function summarizeCohorts(cells: GradeCell[]) {
     if (!Number.isInteger(c.teams) || c.teams <= 0 || c.band < 0 || c.band > 9 ||
         ![c.stated, c.happened, c.squaredError, c.guessSquaredError, c.absoluteError].every(v => Number.isFinite(v) && v >= 0) ||
         c.stated > c.teams || c.happened > c.teams) throw new Error('Invalid accuracy cell')
-    const key = JSON.stringify([c.metric, c.model, c.format])
+    const key = JSON.stringify([c.sport ?? 'NFL', c.metric, c.model, c.format])
     const group = groups.get(key) ?? []
     group.push(c)
     groups.set(key, group)
@@ -91,13 +93,24 @@ export function summarizeCohorts(cells: GradeCell[]) {
     const n = total(group, 'teams')
     const { byWeek, byChance } = summarizeForecastGrades(0, group, new Date(0))
     return {
-      sport: 'NFL', metric, model, format, n,
+      sport: group[0]!.sport ?? 'NFL', metric, model, format, n,
       brier: round(total(group, 'squaredError') / n, 4),
       baseline: round(total(group, 'guessSquaredError') / n, 4),
       mae: metric === 'matchup' ? round(group.reduce((sum, c) => sum + c.absoluteError, 0) / (2 * n), 2) : null,
       byWeek, byChance,
     }
   })
+}
+
+/** Fixed before Week 16 starts. Keep earlier games and future model changes out. */
+export function keeperReview(season: number, cells: GradeCell[], finished: number[]) {
+  if (season !== 2026) return null
+  const weeks = [16, 17, 18]
+  const settled = weeks.filter(w => finished.includes(w))
+  const sample = cells.filter(c => c.prospective && c.sport === 'NFL' && c.metric === 'matchup' &&
+    c.format === 'keeper' && c.model === 'history_normal_v2' && settled.includes(c.week))
+  const result = summarizeCohorts(sample)[0] ?? null
+  return { weeks, settled, result }
 }
 
 /** Inventory counts are raw stored rows. Matchups store both sides. */
@@ -133,25 +146,33 @@ export async function readCoverage(season: number) {
 
 /** Read-only replay for the scheduled writer and the private report. */
 export async function previewForecastAccuracy(season: number, now = new Date()): Promise<ForecastAccuracyRecord | null> {
-  const { cells, finished } = await readAccuracyInputs(season)
+  const { cells, finished } = await readAccuracyInputs(season, now)
   if (!cells.length) return null
   const trades = await readTradeAccuracy(season, finished, now)
   return {
     ...summarizeForecastGrades(season, cells.filter(c => c.metric === 'playoff'), now),
-    finished, cohorts: summarizeCohorts(cells), trades, coverage: await readCoverage(season),
+    finished, keeperReview: keeperReview(season, cells, finished), cohorts: summarizeCohorts(cells), trades, coverage: await readCoverage(season),
   }
 }
 
 /** Grades a season at most once a week. Returns null when nothing new was graded. */
-export async function gradeSeasonForecasts(season: number, now = new Date()): Promise<ForecastAccuracyRecord | null> {
+export async function gradeSeasonForecasts(season: number, now = new Date(), source: 'scheduled' | 'manual' = 'manual'): Promise<ForecastAccuracyRecord | null> {
   const cacheKey = KEY(season)
   const stored = await prisma.sportsDataCache.findUnique({ where: { cacheKey }, select: { data: true } })
-  const prior = stored?.data as { gradedAt?: string; version?: number } | null
+  const prior = stored?.data as { gradedAt?: string; version?: number; finished?: number[] } | null
   const age = now.getTime() - Date.parse(prior?.gradedAt ?? '')
-  if (prior?.version === 2 && age >= 0 && age < REGRADE_AFTER_MS) return null
+  if (prior?.version === 2 && age < REGRADE_AFTER_MS) return null
 
   const record = await previewForecastAccuracy(season, now)
   if (!record) return null
+  // A failed NFL schedule read can return an empty set even when other sports have results.
+  if (prior?.version === 2 && prior.finished?.some(w => !record.finished.includes(w))) {
+    throw new Error('Refusing to replace a report with missing finished NFL weeks')
+  }
+  record.refresh = {
+    source, previous: prior?.gradedAt && Number.isFinite(age) ? prior.gradedAt : null,
+    eligibleAfter: new Date(now.getTime() + REGRADE_AFTER_MS).toISOString(),
+  }
   const data = record as unknown as object
   const expiresAt = new Date(now.getTime() + KEEP_MS)
   await prisma.sportsDataCache.upsert({

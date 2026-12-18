@@ -184,6 +184,24 @@ describe('grading what we said', () => {
     expect(db.graded).toBe(1)
   })
 
+  it('records a scheduled refresh at the exact boundary and skips a duplicate or clock rollback', async () => {
+    await gradeSeasonForecasts(2026, now)
+    const due = new Date('2026-12-24T12:00:00Z')
+    expect(await gradeSeasonForecasts(2026,new Date(+due - 1),'scheduled')).toBeNull()
+    expect(await gradeSeasonForecasts(2026,due,'scheduled')).toMatchObject({
+      refresh: { source: 'scheduled', previous: now.toISOString(), eligibleAfter: '2026-12-30T12:00:00.000Z' },
+    })
+    expect(await gradeSeasonForecasts(2026,due,'scheduled')).toBeNull()
+    expect(await gradeSeasonForecasts(2026,now)).toBeNull()
+    expect(db.graded).toBe(2)
+  })
+  it('preserves a valid prior report when the schedule loses a finished week', async () => {
+    const prior = { data: { version: 2, gradedAt: '2026-12-01T00:00:00Z', finished: [13,14] } }
+    db.cache = prior
+    await expect(gradeSeasonForecasts(2026,now,'scheduled')).rejects.toThrow('missing finished')
+    expect(db.cache).toBe(prior)
+  })
+
   it('a projection week graded on one Thursday game is graded again', () => {
     const record = { status: 'scored', actualsScored: 31, computedAt: '2026-09-11T06:54:18Z' } as ProjectionAccuracyRecord
     expect(wasScoredTooEarly(record, now.getTime())).toBe(true)

@@ -2,29 +2,49 @@ import 'server-only'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { finishedWeekKey, loadFinishedNflWeeks } from '@/lib/core-app/finishedNflWeeks'
+import { scoringPeriods } from './scoringPeriods'
 import type { ForecastGradeCell } from './forecastAccuracy'
 
 export type GradeCell = ForecastGradeCell & {
   metric: 'playoff' | 'matchup' | 'title'
+  sport?: string
+  prospective?: boolean
   model: string
   format: string
   absoluteError: number
 }
 
-const aggregate = Prisma.sql`
+const aggregate = (weekly = false) => Prisma.sql`
     SELECT metric, model, format, week, LEAST(9, floor(stated*10))::int AS band,
       COUNT(*)::int AS teams, SUM(stated)::float8 AS stated, SUM(made)::float8 AS happened,
       SUM(power(stated-made,2))::float8 AS "squaredError",
       SUM(power(guess-made,2))::float8 AS "guessSquaredError",
       SUM(abs_error)::float8 AS "absoluteError"
-    FROM graded GROUP BY 1,2,3,4,5`
+      ${weekly ? Prisma.sql`, sport, prospective` : Prisma.empty}
+    FROM graded GROUP BY 1,2,3,4,5 ${weekly ? Prisma.sql`, sport, prospective` : Prisma.empty}`
 
 /** NFL period numbers here refer to the regular schedule. Never apply that calendar to other sports. */
-export async function readAccuracyInputs(season: number) {
+export async function readAccuracyInputs(season: number, now = new Date()) {
   const weeks = Array.from({ length: 18 }, (_, i) => ({ season, week: i + 1 }))
   const done = await loadFinishedNflWeeks(weeks)
   const finished = weeks.filter(w => done.has(finishedWeekKey(season, w.week))).map(w => w.week)
-  if (!finished.length) return { finished, cells: [] as GradeCell[] }
+  // One unambiguous platform identity per snapshot. Only points leagues with
+  // an explicit period clock can be compared with the stored points model.
+  const hosts = await prisma.$queryRaw<Array<{ pid: string; sport: string; periods: unknown }>>`
+    SELECT DISTINCT ON (l."platformLeagueId") l."platformLeagueId" AS pid,l.sport::text AS sport,
+      CASE WHEN l.settings#>>'{fantrax_settings,scoringSystem,type}' IN
+          ('HEAD_TO_HEAD_POINTS_BASED','HEAD_TO_HEAD_POINTS','H2H_POINTS')
+        THEN coalesce(l.settings#>'{fantrax_settings,scoringPeriods}',l.settings->'fantrax_scoring_periods') END AS periods
+    FROM leagues l WHERE l.season=${season} AND l.platform='fantrax'
+      AND l.sport IN ('NBA','NHL','NCAAF','NCAAB','MLB','SOCCER')
+      AND NOT EXISTS (SELECT 1 FROM leagues x WHERE x.season=l.season
+        AND x."platformLeagueId"=l."platformLeagueId" AND (x.platform<>l.platform OR x.sport<>l.sport))
+      AND EXISTS (SELECT 1 FROM matchup_odds_snapshots s WHERE s.season=l.season AND s.league_id=l."platformLeagueId")
+    ORDER BY l."platformLeagueId",l."lastSyncedAt" DESC NULLS LAST,l.id`
+  const windows = hosts.flatMap(h => scoringPeriods(h.periods)
+    .filter(p => p.end < now.toISOString())
+    .map(p => ({ ...p, pid: h.pid, sport: h.sport })))
+  if (!finished.length && !windows.length) return { finished, cells: [] as GradeCell[] }
 
   const base = Prisma.sql`
     WITH calendar AS (
@@ -43,6 +63,8 @@ export async function readAccuracyInputs(season: number) {
           WHEN lower(coalesce(l."leagueType",''))='keeper' OR lower(l."leagueVariant")='keeper' THEN 'keeper'
           ELSE 'redraft' END AS format
       FROM leagues l WHERE l.season=${season} AND l.sport='NFL'
+        AND NOT EXISTS (SELECT 1 FROM leagues other WHERE other.season=l.season
+          AND other."platformLeagueId"=l."platformLeagueId" AND other.sport<>l.sport)
     ), league AS (
       SELECT DISTINCT ON ("platformLeagueId") id, "platformLeagueId" AS pid, format, platform,
         "playoffTeams" AS spots, "playoffStartWeek" AS start_week, "leagueSize" AS size,
@@ -95,27 +117,36 @@ export async function readAccuracyInputs(season: number) {
       SELECT 'playoff' AS metric,model,format,week,stated,made,guess,0 AS abs_error
       FROM paired JOIN eligible USING(id)
     )
-    ${aggregate}`
+    ${aggregate()}`
 
   // The writer stores both directions. Count one decision and both projection
   // errors. Reciprocal scores and probabilities must agree. Reject multi-game
   // weeks because the forecast does not identify a particular game in them.
   const matchups = Prisma.sql`
-    ${base}, paired AS (
-      SELECT m.league_id,m.week,m.model,l.format,
+    ${base}, periods AS (
+      SELECT l.pid,c.week,'NFL' AS sport,l.format,c.kickoff,NULL::timestamp AS ended
+      FROM league l CROSS JOIN calendar c WHERE c.week=ANY(${finished}::int[])
+      UNION ALL
+      SELECT pid,week,sport,'fantrax points',"start" AT TIME ZONE 'UTC',"end" AT TIME ZONE 'UTC'
+      FROM jsonb_to_recordset(${JSON.stringify(windows)}::jsonb)
+        AS w(pid text,week integer,sport text,"start" timestamptz,"end" timestamptz)
+    ), paired AS (
+      SELECT m.league_id,m.week,m.model,l.format,l.sport,
+        (l.sport='NFL' AND m.season=2026 AND m.week BETWEEN 16 AND 18
+          AND least(m.captured_at,n.captured_at)>=timestamp '2026-12-19 00:00:00') AS prospective,
         m.win_probability AS p,a."pointsFor" AS left_score,b."pointsFor" AS right_score,
         abs(a."pointsFor"-m.projected_points)+abs(b."pointsFor"-m.opponent_projected_points) AS err
       FROM matchup_odds_snapshots m
-      JOIN league l ON l.pid=m.league_id
-      JOIN calendar c ON c.week=m.week
+      JOIN periods l ON l.pid=m.league_id AND l.week=m.week
       JOIN matchup_odds_snapshots n ON n.league_id=m.league_id AND n.season=m.season AND n.week=m.week
         AND n.roster_id=m.opponent_roster_id AND n.opponent_roster_id=m.roster_id AND n.model=m.model
       JOIN "WeeklyMatchup" a ON a."leagueId"=m.league_id AND a."seasonYear"=m.season
         AND a.week=m.week AND a."rosterId"=m.roster_id AND a.game=1
       JOIN "WeeklyMatchup" b ON b."leagueId"=m.league_id AND b."seasonYear"=m.season
         AND b.week=m.week AND b."rosterId"=n.roster_id AND b.game=1 AND a."matchupId"=b."matchupId"
-      WHERE m.season=${season} AND m.week=ANY(${finished}::int[])
-        AND m.roster_id<n.roster_id AND m.captured_at<c.kickoff AND n.captured_at<c.kickoff
+      WHERE m.season=${season}
+        AND m.roster_id<n.roster_id AND m.captured_at<l.kickoff AND n.captured_at<l.kickoff
+        AND (l.ended IS NULL OR least(a."updatedAt",b."updatedAt")>l.ended)
         AND m.win_probability BETWEEN 0 AND 1 AND n.win_probability BETWEEN 0 AND 1
         AND abs(m.win_probability+n.win_probability-1)<0.000001
         AND m.projected_points=n.opponent_projected_points AND n.projected_points=m.opponent_projected_points
@@ -126,10 +157,10 @@ export async function readAccuracyInputs(season: number) {
         AND NOT EXISTS (SELECT 1 FROM "WeeklyMatchup" z WHERE z."leagueId"=m.league_id
           AND z."seasonYear"=m.season AND z.week=m.week AND z.game>1)
     ), graded AS (
-      SELECT 'matchup' AS metric,model,format,week,greatest(p,1-p) AS stated,
+      SELECT 'matchup' AS metric,model,format,sport,prospective,week,greatest(p,1-p) AS stated,
         ((p>=0.5)=(left_score>right_score))::int AS made,0.5 AS guess,err AS abs_error FROM paired
     )
-    ${aggregate}`
+    ${aggregate(true)}`
 
   // One complete pre-playoff field per league. No champion means no outcome.
   const titles = Prisma.sql`
@@ -154,7 +185,7 @@ export async function readAccuracyInputs(season: number) {
         (team_id=winner)::int AS made,1.0/size AS guess,0 AS abs_error
       FROM predictions JOIN last_full USING(id,week)
     )
-    ${aggregate}`
+    ${aggregate()}`
 
   const cells = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SET LOCAL statement_timeout = '10s'`
@@ -163,10 +194,10 @@ export async function readAccuracyInputs(season: number) {
     // forecasts. These settings expire with this read transaction.
     await tx.$executeRaw`SET LOCAL jit = off`
     await tx.$executeRaw`SET LOCAL enable_nestloop = off`
-    const playoff = await tx.$queryRaw<GradeCell[]>(playoffs)
+    const playoff = finished.length ? await tx.$queryRaw<GradeCell[]>(playoffs) : []
     await tx.$executeRaw`SET LOCAL enable_nestloop = on`
     const weekly = await tx.$queryRaw<GradeCell[]>(matchups)
-    const title = await tx.$queryRaw<GradeCell[]>(titles)
+    const title = finished.length ? await tx.$queryRaw<GradeCell[]>(titles) : []
     return [...playoff, ...weekly, ...title]
   }, { timeout: 32000, isolationLevel: 'RepeatableRead' })
   return { finished, cells }

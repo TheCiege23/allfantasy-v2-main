@@ -25,14 +25,14 @@ function landingTheme() {
 
 async function main() {
   const [year, output, mode] = process.argv.slice(2)
-  if (!year || !/^20\d\d$/.test(year) || !output?.endsWith('.html') || (mode && mode !== '--preview')) {
-    throw new Error('Expected YEAR output.html [--preview]')
+  if (!year || !/^20\d\d$/.test(year) || !output?.endsWith('.html') || (mode && !['--preview','--publication-preview'].includes(mode))) {
+    throw new Error('Expected YEAR output.html [--preview | --publication-preview]')
   }
   const season = Number(year)
   const record = mode === '--preview' ? await previewForecastAccuracy(season) :
     (await prisma.sportsDataCache.findUnique({ where: { cacheKey: 'forecast_accuracy:'+year }, select: { data: true } }))?.data as unknown as ForecastAccuracyRecord
   if (!record || record.version !== 2 || record.season !== season) throw new Error('No matching graded record')
-  writeFileSync(output, accuracyReport(record, landingTheme()), { flag: 'wx' })
+  writeFileSync(output, accuracyReport(record, landingTheme(), mode === '--publication-preview'), { flag: 'wx' })
   console.log(JSON.stringify({ season, gradedAt: record.gradedAt, cohorts: record.cohorts.length }))
 }
 

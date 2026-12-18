@@ -8,6 +8,7 @@ type Receipt = {
   policy: string
   receipt: unknown
   week: number | null
+  awaitingProcessing?: boolean
   linked: boolean
   completed: boolean
 }
@@ -22,7 +23,7 @@ export function eligibleDeal(r: Receipt, finished: number[]): Deal | null {
     get: row.getPlayerIds, give: row.givePlayerIds }
 }
 
-/** First full week after the receipt. Missing player lines are unknown, never zero. */
+/** First full week after processing a deal or saving a scenario. Missing player lines are unknown, never zero. */
 export function tradeScorecard(deals: Deal[], ids: Map<string, string>, feed: Map<string, Map<number, number>>) {
   const groups = new Map<string, {
     policy: string; letter: string; completed: boolean; held: number; missed: number; neutral: number; missing: number
@@ -61,8 +62,14 @@ export async function readTradeAccuracy(season: number, finished: number[], now:
       SELECT DISTINCT ON (s."leagueId",s."tradeId",CASE WHEN s."tradeId" IS NULL THEN coalesce(s."inputHash",s.id) END)
         s."capturedAt",s."evaluationReceipt" AS receipt,s."policyVersion" AS policy,
         s."tradeId" IS NOT NULL AS linked,
-        coalesce(t.status IN ('accepted','completed','processed') AND t."acceptedAt">s."capturedAt"
-          AND t."acceptedAt"<=${now},false) AS completed
+        CASE WHEN s."tradeId" IS NULL THEN s."capturedAt"
+          WHEN t.status IN ('completed','processed') AND t."processedAt"<=${now}
+            AND ((t."acceptedAt">s."capturedAt" AND t."processedAt">=t."acceptedAt")
+              OR (t."reviewType"='instant' AND t."acceptedAt" IS NULL AND t."processedAt">s."capturedAt"))
+            AND t."cancelledAt" IS NULL AND t."rejectedAt" IS NULL THEN t."processedAt" END AS effective,
+        coalesce(t."acceptedAt">s."capturedAt" AND t."acceptedAt"<=${now}
+          AND t."processedAt" IS NULL AND t."cancelledAt" IS NULL AND t."rejectedAt" IS NULL
+          AND t.status IN ('accepted','awaiting_commissioner','awaiting_votes','scheduled','processing'),false) AS "awaitingProcessing"
       FROM trade_decision_snapshots s JOIN leagues l ON l.id=s."leagueId"
       LEFT JOIN af_league_trades t ON t.id=s."tradeId" AND t."leagueId"=l.id
       WHERE l.sport='NFL' AND l.season=${season} AND s."capturedAt"<${now}
@@ -70,8 +77,8 @@ export async function readTradeAccuracy(season: number, finished: number[], now:
         AND s."evaluationReceipt"#>>'{grade,leagueType,type}'='redraft'
       ORDER BY s."leagueId",s."tradeId",CASE WHEN s."tradeId" IS NULL THEN coalesce(s."inputHash",s.id) END,s."capturedAt",s.id
     )
-    SELECT policy,receipt,linked,completed,
-      (SELECT min(week) FROM weeks WHERE kickoff>f."capturedAt") AS week
+    SELECT policy,receipt,linked,"awaitingProcessing",linked AND effective IS NOT NULL AS completed,
+      (SELECT week FROM weeks WHERE kickoff>f.effective ORDER BY kickoff LIMIT 1) AS week
     FROM first_calls f ORDER BY f."capturedAt"`
   const deals = receipts.flatMap(r => {
     const d = eligibleDeal(r, finished)
@@ -80,5 +87,7 @@ export async function readTradeAccuracy(season: number, finished: number[], now:
   const ids = await placePlayerIds([...new Set(deals.flatMap(d => [...d.give, ...d.get]))])
   const feed = await readPprByWeek(season, [...new Set(ids.values())])
   return { sport: 'NFL', format: 'redraft', receipts: receipts.length, eligible: deals.length,
+    awaitingProcessing: receipts.filter(r => r.awaitingProcessing).length,
+    awaitingPeriod: receipts.filter(r => r.completed && r.week != null && !finished.includes(r.week)).length,
     completed: deals.filter(d => d.completed).length, byLetter: tradeScorecard(deals, ids, feed) }
 }
