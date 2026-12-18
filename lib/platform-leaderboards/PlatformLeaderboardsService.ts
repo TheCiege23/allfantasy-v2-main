@@ -59,88 +59,89 @@ async function getDisplayNames(managerIds: string[]): Promise<Map<string, string
   return map
 }
 
-/**
- * Batch-resolve (leagueId, rosterId) -> managerId to avoid N+1.
- * Uses 2–4 batched queries instead of one per grade.
- */
-async function batchResolveDraftGradeManagers(
-  keys: Array<{ leagueId: string; rosterId: string }>
-): Promise<Map<string, string>> {
+type GradeKey = { leagueId: string; rosterId: string; season: string }
+
+function gradeKey(k: GradeKey): string {
+  return JSON.stringify([k.leagueId, k.rosterId, k.season])
+}
+
+/** Never infer an owner from a team name, a player list or a roster number alone. */
+async function batchResolveDraftGradeManagers(keys: GradeKey[]): Promise<Map<string, string>> {
   const result = new Map<string, string>()
-  if (keys.length === 0) return result
-  const leagueIds = [...new Set(keys.map((k) => k.leagueId))]
+  if (!keys.length) return result
 
   const leagues = await prisma.league.findMany({
-    where: { id: { in: leagueIds } },
+    where: { id: { in: [...new Set(keys.map(k => k.leagueId))] } },
     select: { id: true, legacyLeagueId: true },
   })
-  const appLeagueIds = new Set(leagues.map((l) => l.id))
-
-  const rosterPairs = keys.filter((k) => appLeagueIds.has(k.leagueId)).map((k) => ({ leagueId: k.leagueId, id: k.rosterId }))
-  if (rosterPairs.length > 0) {
+  const app = new Map(leagues.map(l => [l.id, l]))
+  const local = keys.filter(k => app.has(k.leagueId))
+  const pair = (k: GradeKey) => ({ leagueId: k.leagueId, id: k.rosterId })
+  if (local.length) {
     const rosters = await prisma.roster.findMany({
-      where: { OR: rosterPairs.map((p) => ({ leagueId: p.leagueId, id: p.id })) },
+      where: { OR: local.map(pair) },
       select: { leagueId: true, id: true, platformUserId: true, managerUserId: true },
     })
-    for (const r of rosters) {
-      const managerId = r.platformUserId && !isSeatPlaceholderUserId(r.platformUserId)
+    const byId = new Map(rosters.map(r => [r.id, r]))
+    for (const k of local) {
+      const r = byId.get(k.rosterId)
+      if (!r || r.leagueId !== k.leagueId) continue
+      const owner = r.platformUserId && !isSeatPlaceholderUserId(r.platformUserId)
         ? r.platformUserId : r.managerUserId
-      if (managerId) result.set(`${r.leagueId}:${r.id}`, managerId)
+      if (owner) result.set(gradeKey(k), owner)
     }
-  }
-
-  const unresolvedByApp = rosterPairs.filter((p) => !result.has(`${p.leagueId}:${p.id}`))
-  if (unresolvedByApp.length > 0) {
-    const teams = await prisma.leagueTeam.findMany({
-      where: { OR: unresolvedByApp.map((p) => ({ leagueId: p.leagueId, id: p.id })) },
-      select: { leagueId: true, id: true, legacyRosterId: true },
-    })
-    const lrIds = teams.map((t) => t.legacyRosterId).filter((id): id is string => id != null)
-    if (lrIds.length > 0) {
-      const legacyRosters = await prisma.legacyRoster.findMany({
-        where: { id: { in: lrIds } },
-        select: { id: true, ownerId: true },
+    // A team may point to a roster from a stale import. Require the linked
+    // league and the season to agree before crediting the legacy owner.
+    const pending = local.filter(k => !byId.has(k.rosterId) && app.get(k.leagueId)?.legacyLeagueId)
+    if (pending.length) {
+      const teams = await prisma.leagueTeam.findMany({
+        where: { OR: pending.map(pair) },
+        select: { id: true, leagueId: true, legacyRoster: {
+          select: { ownerId: true, leagueId: true, league: { select: { season: true } } },
+        } },
       })
-      const lrMap = new Map(legacyRosters.map((lr) => [lr.id, lr.ownerId]))
-      for (const t of teams) {
-        if (t.legacyRosterId) {
-          const ownerId = lrMap.get(t.legacyRosterId)
-          if (ownerId) result.set(`${t.leagueId}:${t.id}`, ownerId)
+      const teamById = new Map(teams.map(t => [t.id, t]))
+      for (const k of pending) {
+        const t = teamById.get(k.rosterId)
+        const r = t?.legacyRoster
+        if (t?.leagueId === k.leagueId && r?.ownerId &&
+            r.leagueId === app.get(k.leagueId)?.legacyLeagueId && String(r.league.season) === k.season) {
+          result.set(gradeKey(k), r.ownerId)
         }
       }
     }
   }
 
-  const legacyLeagueIds = leagueIds.filter((id) => !appLeagueIds.has(id))
-  if (legacyLeagueIds.length > 0) {
-    const legacyLeagues = await prisma.legacyLeague.findMany({
-      where: { sleeperLeagueId: { in: legacyLeagueIds } },
-      select: { id: true, sleeperLeagueId: true },
+  // Only canonical Sleeper keys qualify. An absent app UUID is never an alias.
+  const legacy = keys.filter(k => !app.has(k.leagueId) && /^[1-9]\d*$/.test(k.leagueId) &&
+    /^[1-9]\d*$/.test(k.rosterId) && Number(k.rosterId) <= 2147483647 && /^\d{4}$/.test(k.season))
+  if (legacy.length) {
+    const rows = await prisma.legacyRoster.findMany({
+      where: {
+        OR: legacy.map(k => ({
+          rosterId: Number(k.rosterId),
+          league: { sleeperLeagueId: k.leagueId, season: Number(k.season) },
+        })),
+      },
+      select: { rosterId: true, ownerId: true, league: { select: { sleeperLeagueId: true, season: true } } },
     })
-    const sleeperToLegacy = new Map(legacyLeagues.map((l) => [l.sleeperLeagueId, l.id]))
-    const legacyKeys = keys.filter((k) => sleeperToLegacy.has(k.leagueId) && !result.has(`${k.leagueId}:${k.rosterId}`))
-    const rosterIdNums = legacyKeys.filter(k => /^\d+$/.test(k.rosterId))
-      .map(k => ({ k, num: Number(k.rosterId) })).filter(({ num }) => Number.isSafeInteger(num) && num <= 2147483647)
-    if (rosterIdNums.length > 0) {
-      const legacyRosterPairs = await prisma.legacyRoster.findMany({
-        where: {
-          OR: rosterIdNums.map(({ k, num }) => ({
-            leagueId: sleeperToLegacy.get(k.leagueId)!,
-            rosterId: num,
-          })),
-        },
-        select: { leagueId: true, rosterId: true, ownerId: true },
-      })
-      const legacyBySleeper = new Map(legacyLeagues.map((l) => [l.id, l.sleeperLeagueId]))
-      for (const lr of legacyRosterPairs) {
-        if (lr.ownerId) {
-          const sleeperId = legacyBySleeper.get(lr.leagueId)
-          if (sleeperId) result.set(`${sleeperId}:${lr.rosterId}`, lr.ownerId)
-        }
-      }
+    // Different importers can have copies of the same league. A disagreement
+    // (including an unowned seat) must never be settled by database row order.
+    const candidates = new Map<string, Set<string | null>>()
+    for (const r of rows) {
+      const key = gradeKey({ leagueId: r.league.sleeperLeagueId, rosterId: String(r.rosterId), season: String(r.league.season) })
+      const owners = candidates.get(key) ?? new Set<string | null>()
+      owners.add(r.ownerId)
+      candidates.set(key, owners)
+    }
+    for (const k of legacy) {
+      const key = gradeKey(k)
+      const owners = candidates.get(key)
+      if (owners?.size !== 1) continue
+      const [owner] = owners
+      if (owner) result.set(key, owner)
     }
   }
-
   return result
 }
 
@@ -154,18 +155,18 @@ export async function getBestDraftGradesLeaderboard(options: {
   const limit = clampLimit(options.limit)
 
   const grades = await prisma.draftGrade.findMany({
-    select: { leagueId: true, rosterId: true, score: true, grade: true },
+    select: { leagueId: true, rosterId: true, season: true, score: true, grade: true },
     orderBy: [{ season: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
   })
 
   const uniqueKeys = Array.from(
-    new Map(grades.map((g) => [`${g.leagueId}:${g.rosterId}`, { leagueId: g.leagueId, rosterId: g.rosterId }])).values()
+    new Map(grades.map((g) => [gradeKey(g), g])).values()
   )
   const resolveMap = await batchResolveDraftGradeManagers(uniqueKeys)
 
   const byManager = new Map<string, { sum: number; count: number; grades: string[] }>()
   for (const g of grades) {
-    const key = `${g.leagueId}:${g.rosterId}`
+    const key = gradeKey(g)
     const managerId = resolveMap.get(key) ?? null
     if (!managerId || isSeatPlaceholderUserId(managerId) || managerId === SYSTEM_LEAGUE_OWNER_ID) continue
     const score = Number(g.score)
