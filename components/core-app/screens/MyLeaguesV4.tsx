@@ -72,6 +72,7 @@ import { ImportOtherLeaguesCard } from '@/components/import-nudge/ImportOtherLea
  */
 
 export type MyLeaguesV4Props = MyLeaguesData & {
+  playoffRun?: { commissioner: boolean; scopeIds?: string[]; scopeLabel?: string }
   /**
    * Leagues the account hid from its lists (lib/core-app/leaguePreferences.ts). They leave the tiers
    * and collect in a collapsed "Hidden leagues" section; a search still finds them in place.
@@ -112,6 +113,7 @@ const TIER_ANCHOR: Record<MyLeaguesTier, string> = {
  */
 
 export function MyLeaguesV4({
+  playoffRun,
   leagues,
   history,
   counts,
@@ -144,11 +146,13 @@ export function MyLeaguesV4({
   const brackets = useContext(PlayoffBrackets)
   const [resultFilter, setResultFilter] = useState('all')
   const results = useLeagueResults(leagues.map(l => l.id))
-  const [playoffs, setPlayoffs] = useState<PlayoffFilter>('all')
+  const [playoffs, setPlayoffs] = useState<PlayoffFilter>(playoffRun ? 'active' : 'all')
+  const scopeIds = useMemo(() => playoffRun?.scopeIds ? new Set(playoffRun.scopeIds) : null, [playoffRun])
+  const activeScope = playoffs === 'active' ? scopeIds : null
   const attention = useContext(LeagueAttention)
   const searchInput = useRef<HTMLInputElement>(null)
   const [adding, setAdding] = useState(false)
-  const [running, setRunning] = useState(false)
+  const [running, setRunning] = useState(playoffRun?.commissioner ?? false)
   const [query, setQuery] = useState('')
   const [platform, setPlatform] = useState<string>('all')
   /** `undefined` = all sports; `null` = the leagues with no sport recorded ("Other"). */
@@ -195,6 +199,7 @@ export function MyLeaguesV4({
         const state = results.get(l.id)?.state
         if (resultFilter === 'playing' ? !(state === 'active' || state === 'playing' || (!state && l.tier === 'playing')) : state !== resultFilter) return false
       }
+      if (activeScope && !activeScope.has(l.id)) return false
       if (!q && hiddenSet.has(l.id)) return false
       if (platform !== 'all' && String(l.platform).toLowerCase() !== platform) return false
       if (sport !== undefined && leagueSportKey(l.sport) !== sport) return false
@@ -204,7 +209,7 @@ export function MyLeaguesV4({
         ...(l.hub?.members.map(m => m.name) ?? [])].filter(Boolean).join(' '))
       return terms.every(term => text.includes(term))
     })
-  }, [leagues, platform, sport, q, terms, running, hiddenSet, results, resultFilter])
+  }, [leagues, platform, sport, q, terms, running, hiddenSet, results, resultFilter, activeScope])
   const needs = useMemo(() => new Set(candidates.filter(l =>
     l.tier === 'needs' || attention.get(l.id)?.some(kind => kind === 'offer' || kind === 'lineup')
   ).map(l => l.id)), [candidates, attention])
@@ -285,6 +290,7 @@ export function MyLeaguesV4({
   const matching = filtered.length + filteredHistory.length
   const headline = playoffs === 'inside' ? playoffCopy.playoffInside :
     playoffs === 'outside' ? playoffCopy.playoffOutside :
+    playoffs === 'active' ? [playoffCopy.titleRace, playoffRun?.scopeLabel].filter(Boolean).join(' · ') :
     playoffs !== 'all' ? playoffCopy.bracketStatus(playoffs) :
     narrowed ? g.filteredTitle :
     head.lead === 'fix' ? g.headFix(head.fix)
@@ -807,7 +813,7 @@ function DirectoryFocus({ leagues, islandsOf }: Parameters<typeof LeagueRows>[0]
   const rest: MyLeaguesLeague[] = []
   for (const league of leagues) {
     const bracket = brackets[league.id]
-    if (bracket === 'contention' || bracket === 'competing' || bracket === 'clinched') confirmed.push(league)
+    if (matchesPlayoffFilter('active', null, bracket)) confirmed.push(league)
     else if (!bracket && playoffSide(directoryPosition(league, positions[league.id])) === 'inside') inside.push(league)
     else if (league.tier === 'needs') needs.push(league)
     else rest.push(league)

@@ -3333,6 +3333,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               viewer={props.journeyViewerId}
               selected={props.selectedLeagueId}
               leagues={reviewLeagues}
+              brackets={props.playoffBrackets}
+              homeScope={props.scope?.value}
               task={leagueTask}
               feature={props.homeFeature}
               hasReviews={buildReviews(reviewLeagues, props.urgencyBadges?.lineupLeagueIds, props.urgencyBadges?.offerLeagueIds)

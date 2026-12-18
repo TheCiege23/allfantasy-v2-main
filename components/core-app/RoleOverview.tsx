@@ -1,6 +1,9 @@
 'use client'
 
 import Link from 'next/link'
+import { playoffCounts } from '@/lib/core-app/playoffFilter'
+import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
+import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useMessages } from '@/components/i18n/useMessages'
 import { journeyMessages } from '@/lib/core-app/messages/coreJourney'
@@ -42,7 +45,35 @@ export function WelcomeLine({ username, displayName }: { username?: string | nul
 
 type League = { id: string; name: string; isCommissioner?: boolean }
 
-export function RoleOverview({ viewer, selected, leagues, task, children, hasReviews, feature }: {
+type Brackets = Readonly<Record<string, PlayoffBracketStatus>>
+
+export function PlayoffSummary({ leagues, brackets, managing, scope }: {
+  leagues: League[]
+  brackets?: Brackets
+  managing: boolean
+  scope?: string | null
+}) {
+  const m = useMessages(railRowMessages)
+  if (!brackets) return null
+  const counts = playoffCounts(leagues.map(l => ({ bracket: brackets[l.id] })))
+  if (!counts.active && !counts.champion && !counts.eliminated) return null
+  const label = <><span>{m.playoffs}</span>
+    <strong>{counts.active ? m.playoffRace(counts.active) : m.playoffFinished}</strong>
+    {counts.contention > 0 && <small>{m.playoffFinals(counts.contention)}</small>}
+  </>
+  if (!counts.active) return <div className="af-title-race">{label}</div>
+  const params = new URLSearchParams({ playoffs: 'active' })
+  if (managing) params.set('commissioner', '1')
+  if (scope) params.set('playoffScope', scope)
+  return <Link className="af-title-race" href={'/core/leagues?' + params} prefetch={false}>
+    {label}
+    <b>{m.playoffView} <span aria-hidden="true">→</span></b>
+  </Link>
+}
+
+export function RoleOverview({ viewer, selected, leagues, task, children, hasReviews, feature, brackets, homeScope }: {
+  brackets?: Brackets
+  homeScope?: string | null
   viewer: string
   selected?: string | null
   leagues: League[]
@@ -64,7 +95,9 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
       setChoice(value === 'manage' || value === 'team' ? { key: storage, manage: value === 'manage' } : null)
     } catch { /* Storage is optional. */ }
   }, [storage])
-  if (!first) return <>{children}{feature}</>
+  const summary = (managing: boolean) => !selected && <PlayoffSummary leagues={managing ? managed : leagues}
+    managing={managing} brackets={brackets} scope={homeScope} />
+  if (!first) return <>{summary(false)}{children}{feature}</>
   const manage = choice?.key === storage ? choice.manage : priority?.severity === 'bad' || (!hasReviews && Boolean(priority || selected))
   function choose(value: boolean) {
     setChoice({ key: storage, manage: value })
@@ -84,6 +117,7 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
           {priority && !manage && <span aria-label={m.attention}> •</span>}
         </button>
       </div>
+      {summary(manage)}
       {feature}
       {manage ? <section className="af-review af-run-overview" aria-label={m.manageLeagues}>
         <div className="af-review-row">

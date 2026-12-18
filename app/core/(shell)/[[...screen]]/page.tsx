@@ -4271,6 +4271,12 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * The pending-offers write is per league and merges, so a scoped trade scan records only what it
    * saw and forgets nothing.
    */
+  const playoffScope = parseHomeScope(sp.playoffScope)
+  const playoffRun = activeKey === 'my-leagues' && sp.playoffs === 'active' ? {
+    commissioner: sp.commissioner === '1',
+    scopeIds: isScoped(playoffScope) ? applyHomeScope(playedLeagues, playoffScope, favoriteIds).map(l => l.id) : undefined,
+    scopeLabel: isScoped(playoffScope) ? scopeLabel(playoffScope, null) : undefined,
+  } : undefined
   const homeScoped = isHome3a && isScoped(homeScope)
   const homePlayed = homeScoped ? applyHomeScope(playedLeagues, homeScope, favoriteIds) : playedLeagues
   const homeIds = new Set(homePlayed.map((l) => l.id))
@@ -6179,6 +6185,8 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         <>
         <LeaguesPortfolioSwitch current="leagues" language={language} />
         <MyLeaguesV4
+          key={JSON.stringify([sp.playoffs, sp.commissioner, sp.playoffScope])}
+          playoffRun={playoffRun}
           viewerId={userId}
           leagues={applyLeagueOrder(myLeagues?.leagues ?? [], ctx.leaguePrefs.order)}
           hiddenIds={ctx.leaguePrefs.hidden}

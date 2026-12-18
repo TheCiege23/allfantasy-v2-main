@@ -3,10 +3,11 @@ import type { MyLeaguesLeague } from './myLeagues'
 import type { PlayoffBracketStatus } from './playoffBracketStatus'
 
 export const bracketFilters = ['clinched', 'competing', 'contention', 'eliminated', 'champion'] as const satisfies readonly PlayoffBracketStatus[]
-export type PlayoffFilter = 'all' | 'inside' | 'outside' | PlayoffBracketStatus
+export type PlayoffFilter = 'all' | 'active' | 'inside' | 'outside' | PlayoffBracketStatus
 
 export function matchesPlayoffFilter(filter: PlayoffFilter, position?: PlayoffPosition | null, bracket?: PlayoffBracketStatus) {
   if (filter === 'all') return true
+  if (filter === 'active') return bracket === 'clinched' || bracket === 'competing' || bracket === 'contention'
   return filter === 'inside' || filter === 'outside' ? playoffSide(position) === filter : bracket === filter
 }
 
@@ -23,9 +24,10 @@ export function directoryPosition(league: MyLeaguesLeague, position?: PlayoffPos
 }
 
 export function playoffCounts(rows: Iterable<{ position?: PlayoffPosition | null; bracket?: PlayoffBracketStatus }>) {
-  const counts = { inside: 0, outside: 0, clinched: 0, competing: 0, contention: 0, eliminated: 0, champion: 0 }
+  const counts = { active: 0, inside: 0, outside: 0, clinched: 0, competing: 0, contention: 0, eliminated: 0, champion: 0 }
   for (const { position, bracket } of rows) {
     if (bracket) counts[bracket]++
+    if (matchesPlayoffFilter('active', position, bracket)) counts.active++
     const side = playoffSide(position)
     if (side) counts[side]++
   }
