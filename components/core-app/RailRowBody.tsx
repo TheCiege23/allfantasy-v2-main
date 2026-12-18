@@ -375,11 +375,14 @@ export function RailRowBody({
   /* ESPN knocked you out (railRecordRank.ts): there is no matchup left to show, only when you went. */
   const knockedOutWeek = record?.knockedOutWeek ?? null
   const saved = useLeagueProgress(leagueId)
-  const result = m?.guillotine?.state === 'eliminated'
+  // League progress is resolved separately from matchup sync. A verified draft
+  // phase still applies when the provider's matchup endpoint is down.
+  const preDraft = saved?.label === 'Pre-Draft'
+  const result = preDraft ? saved : m?.guillotine?.state === 'eliminated'
     ? { format: 'guillotine', label: msg.chopped, state: 'out' as const, detail: m.guillotine.choppedWeek ? 'Week ' + m.guillotine.choppedWeek : undefined }
     : knockedOutWeek != null ? saved ?? { format: 'elimination', label: msg.eliminated, state: 'out' as const, detail: 'Week ' + knockedOutWeek }
-    : syncPaused ? undefined : saved
-  const compact = leagueId && result && ['bye', 'out', 'won', 'advanced'].includes(result.state) && !exileStatus
+    : saved
+  const compact = leagueId && result && (preDraft || ['bye', 'out', 'won', 'advanced'].includes(result.state)) && !exileStatus
   const headToHead = knockedOutWeek == null && Boolean(m && !m.guillotine && !m.unpaired)
   /* Only a played week has a leader; a level score has none. */
   const lead = headToHead && m?.scored ? Math.sign((m.yourScore ?? 0) - (m.opponentScore ?? 0)) : 0
@@ -422,20 +425,20 @@ export function RailRowBody({
         ) : null}
         {showScoreStatus && (syncPaused || (delayed && !delayedShownAbove)) ? <span className="af-rail-delayed">{syncPaused ? msg.syncPaused : msg.updatesDelayed}</span> : null}
         {!delayed && m?.source === 'history_fallback' ? <span>{msg.lastResult}</span> : null}
-        {attention?.includes('lineup') ? (
+        {!preDraft && attention?.includes('lineup') ? (
           <span className="af-rail-row-flag" data-tone="bad">{msg.fixLineup}</span>
         ) : null}
-        {attention?.includes('check') ? (
+        {!preDraft && attention?.includes('check') ? (
           <span className="af-rail-row-flag" data-tone="warn">{msg.checkLineup}</span>
         ) : null}
-        {attention?.includes('drafting') ? (
+        {!preDraft && attention?.includes('drafting') ? (
           <span className="af-rail-row-flag" data-tone="draft">{msg.drafting}</span>
         ) : null}
         {attention?.includes('offer') ? (
           <span className="af-rail-row-flag" data-tone="warn">{msg.tradeOffer}</span>
         ) : null}
       </span>
-      {result && result.state !== 'active' ? null : playoffBracket && !syncPaused ? <PlayoffBracketLabel status={playoffBracket} /> : playoffPosition && !m?.guillotine && !m?.standing?.elimination && !syncPaused && !knockedOutWeek ? (
+      {preDraft || (result && result.state !== 'active') ? null : playoffBracket && !syncPaused ? <PlayoffBracketLabel status={playoffBracket} /> : playoffPosition && !m?.guillotine && !m?.standing?.elimination && !syncPaused && !knockedOutWeek ? (
         <PlayoffPositionLabel position={playoffPosition} />
       ) : null}
       {/* An odd-team league's extra game, in place of the bye (lib/redraft/oddTeamExtraMatchupRules.ts). */}

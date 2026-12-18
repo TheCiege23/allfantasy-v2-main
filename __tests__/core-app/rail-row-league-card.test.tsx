@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { LeagueProgressProvider } from '@/components/core-app/LeagueProgress'
 import { RailRowBody, railTapTarget } from '@/components/core-app/RailRowBody'
 import type { RailMatchupSummary } from '@/components/core-app/AfCoreShell'
 import { leagueSportIcon } from '@/lib/core-app/leagueSports'
@@ -22,6 +23,24 @@ const draw = (platform: string, m: RailMatchupSummary | null = h2h()) =>
   render(<RailRowBody name="Yellow Buffalo Dynasty" platform={platform} m={m} showScoreStatus />).container
 
 describe('RailRowBody — the league card', () => {
+  it('keeps verified draft progress and the sync warning without a stale lineup or score', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({
+      userId: 'viewer', results: { league: { format: 'redraft', label: 'Pre-Draft', state: 'active' } },
+    }) })))
+    const view = render(<LeagueProgressProvider userId="viewer">
+      <RailRowBody name="Paused" platform="sleeper" leagueId="league" syncPaused showScoreStatus
+        attention={['check']} m={h2h()} />
+    </LeagueProgressProvider>)
+    try {
+      await view.findByText('Pre-Draft')
+      expect(view.getByText('Sync paused')).toBeTruthy()
+      expect(view.container.querySelector('.af-rail-row-flag, .af-rail-row-line')).toBeNull()
+    } finally {
+      view.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('both managers either side of VS, each with the shared AF projection', () => {
     const el = draw('sleeper')
     const sides = [...el.querySelectorAll('.af-rail-row-side')]
