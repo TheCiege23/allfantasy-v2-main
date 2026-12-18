@@ -2,9 +2,12 @@ import { storedBracketGames, type SleeperBracketGame } from '@/lib/league-import
 import { sleeperBracketStatus, type PlayoffBracketStatus } from './playoffBracketStatus'
 
 export type Game = {
+  id?: string
+  sources?: string[]
+  placement?: number | null
   round: number
   label: string
-  teams: { name: string; winner?: boolean; mine?: boolean; score?: number | null }[]
+  teams: { name: string; seed?: number | null; winner?: boolean; mine?: boolean; score?: number | null }[]
 }
 export type Postseason = {
   championship: Game[]
@@ -28,8 +31,12 @@ export function importedBrackets(structure: unknown, names: Map<string, string>,
       mine: id != null && String(id) === mine,
       winner: id != null && id === g.w,
     })
-    const name = title && g.p === 1 ? 'Final' : g.p ? 'Place ' + g.p : ''
-    return { round: g.r ?? 1, label: ['Game ' + (g.m ?? '–'), name].filter(Boolean).join(' · '),
+    const name = g.p === 1 ? (title ? 'Championship final' : 'Consolation final') : g.p ? 'Place ' + g.p : ''
+    const sources = [g.t1_from, g.t2_from].flatMap(from => {
+      const source = from?.w ?? from?.l
+      return source == null ? [] : [String(source)]
+    })
+    return { id: g.m == null ? undefined : String(g.m), sources, placement: g.p, round: g.r ?? 1, label: ['Game ' + (g.m ?? '–'), name].filter(Boolean).join(' · '),
       teams: [team(g.t1, g.t1_from), team(g.t2, g.t2_from)] }
   })
   const consolation = lower.some(g => mine != null && [g.t1, g.t2].some(id => String(id) === mine))

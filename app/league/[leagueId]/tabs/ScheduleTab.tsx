@@ -1,6 +1,6 @@
 'use client'
 
-import { DynastyPostseason } from '@/components/core-app/screens/DynastyPostseason'
+import { DynastySchedule } from '@/components/core-app/screens/DynastyPostseason'
 
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import type { UserLeague } from '@/app/dashboard/types'
@@ -18,15 +18,15 @@ export function ScheduleTab({
   isCommissioner?: boolean
 }) {
   if (normalizeBigBrotherShellLeague(league).leagueVariant === 'big_brother') return <BigBrotherSchedule key={league.id} leagueId={league.id} />
-  return (
-    <>
-    {isDynastyLeague(league) ? <DynastyPostseason leagueId={league.id} week={league.currentWeek} native /> : null}
+  const weekly = (
     <CanonicalRedraftScheduleTab
       key={league.id}
       leagueId={league.id}
       isCommissioner={isCommissioner}
       tradeDeadlineWeek={league.tradeDeadlineWeek ?? null}
     />
-    </>
   )
+  return isDynastyLeague(league) ? (
+    <DynastySchedule key={league.id} leagueId={league.id} week={league.currentWeek} native>{weekly}</DynastySchedule>
+  ) : weekly
 }
