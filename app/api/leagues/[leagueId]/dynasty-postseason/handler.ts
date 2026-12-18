@@ -25,7 +25,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ lea
         playoffStartWeek: true, currentWeek: true,
         rosters: { select: { id: true, teamName: true, ownerName: true, ownerId: true, managerUserId: true } },
         playoffMatchups: { orderBy: { matchupNumber: 'asc' }, select: {
-          round: { select: { roundNumber: true } }, matchupNumber: true, homeRosterId: true, awayRosterId: true,
+          round: { select: { roundNumber: true } }, id: true, nextMatchupId: true, homeSeed: true, awaySeed: true, matchupNumber: true, homeRosterId: true, awayRosterId: true,
           homeScore: true, awayScore: true, winnerRosterId: true, status: true,
         } },
       },
@@ -48,7 +48,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ lea
     deadline: tradeDeadlineWeek(league.settings), week: hosted?.currentWeek ?? null,
     start: hosted?.playoffStartWeek ?? playoffStartWeek(league.settings),
   }
-  if (hosted?.playoffMatchups.length) {
+  if (hosted?.playoffMatchups.some(g => g.status !== 'cancelled')) {
     const rosters = new Map(hosted.rosters.map(t => [t.id, t]))
     data.championship = []
     data.consolation = []
@@ -57,17 +57,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ lea
       if (g.status === 'cancelled') continue
       const round = g.round.roundNumber
       const title = isChampionshipRoundNumber(round)
-      const side = (id: string | null, score: number | null) => {
+      const side = (id: string | null, score: number | null, seed: number | null) => {
         const team = id ? rosters.get(id) : null
         return {
-          name: team?.teamName || team?.ownerName || (g.status === 'bye' ? 'Bye' : 'To be decided'),
+          seed, name: team?.teamName || team?.ownerName || (g.status === 'bye' ? 'Bye' : 'To be decided'),
           winner: Boolean(id && g.status === 'final' && id === g.winnerRosterId),
           mine: team?.ownerId === user || team?.managerUserId === user,
           score: ['final', 'live', 'in_progress'].includes(g.status) ? score : null,
         }
       }
-      const game: Game = { round: title ? round : round - CONSOLATION_ROUND_OFFSET,
-        label: 'Game ' + g.matchupNumber, teams: [side(g.homeRosterId, g.homeScore), side(g.awayRosterId, g.awayScore)] }
+      const sources = hosted.playoffMatchups.filter(prev => prev.status !== 'cancelled' && prev.nextMatchupId === g.id).map(prev => prev.id)
+      const game: Game = { id: g.id, sources, round: title ? round : round - CONSOLATION_ROUND_OFFSET,
+        label: 'Game ' + g.matchupNumber, teams: [side(g.homeRosterId, g.homeScore, g.homeSeed), side(g.awayRosterId, g.awayScore, g.awaySeed)] }
       if (title) data.championship.push(game)
       else data.consolation.push(game)
     }

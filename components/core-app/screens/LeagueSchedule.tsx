@@ -1,6 +1,6 @@
 'use client'
 
-import { DynastyPostseason } from '@/components/core-app/screens/DynastyPostseason'
+import { DynastySchedule } from '@/components/core-app/screens/DynastyPostseason'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -95,25 +95,9 @@ export default function LeagueSchedule({
   const prev = at > 0 ? weeks[at - 1] : null
   const nextWk = at >= 0 && at < weeks.length - 1 ? weeks[at + 1] : null
 
-  return (
-    /*
-      `af-sched`, not `af-sg` (2026-11-24): `af-sg` is the screen-guide strip's class (screen-guide.css), and
-      on this root it drew the strip's border and background around the page's whole top.
-    */
-    <div className="af-tw af-sched">
-      {/*
-        No intro sentence under the headline (2026-11-24, the simplify pass): the headline already says
-        who is next and when, and the sections below are titled.
-      */}
-      <PageHeader
-        className="af-tw-heading"
-        eyebrow={m.eyebrow(data.league.name)}
-        title={title}
-        actions={<Link href={`/core/my-team?league=${leagueId}`}>Plan your roster</Link>}
-      />
-      {isDynastyLeague({ ...data.league, leagueVariant: data.league.variant }) ? (
-        <DynastyPostseason leagueId={data.league.id} week={currentWeek} />
-      ) : null}
+  const dynasty = isDynastyLeague({ ...data.league, leagueVariant: data.league.variant })
+  const weekly = (
+    <>
       <TeamDeadlineAlertTarget leagueId={data.league.id} events={data.calendar ?? []} query={params?.toString() ?? ''} />
       {nextGame && headline.kind === 'game' ? (
         <p className="af-sg-thisweek">{m.thisWeekScore(headline.week, headline.opponent, headline.you, headline.them, headline.started)}</p>
@@ -225,6 +209,27 @@ export default function LeagueSchedule({
           <p>{data.scoreboard.reason}</p>
         )}
       </section>
+    </>
+  )
+  return (
+    /*
+      `af-sched`, not `af-sg` (2026-11-24): `af-sg` is the screen-guide strip's class (screen-guide.css), and
+      on this root it drew the strip's border and background around the page's whole top.
+    */
+    <div className="af-tw af-sched">
+      {/*
+        No intro sentence under the headline (2026-11-24, the simplify pass): the headline already says
+        who is next and when, and the sections below are titled.
+      */}
+      <PageHeader
+        className="af-tw-heading"
+        eyebrow={m.eyebrow(data.league.name)}
+        title={title}
+        actions={<Link href={`/core/my-team?league=${leagueId}`}>Plan your roster</Link>}
+      />
+      {dynasty ? (
+        <DynastySchedule initialWeekly={params?.has('week')} key={leagueId} leagueId={data.league.id} week={currentWeek}>{weekly}</DynastySchedule>
+      ) : weekly}
     </div>
   )
 }

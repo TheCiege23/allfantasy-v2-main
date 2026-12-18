@@ -16,6 +16,8 @@ import { fetchRedraftPlayoffRuntime, type RedraftPlayoffRuntimeClient } from '@/
 import { PaidBadge, usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { PLAYOFF_RACE_LABEL, bracketColumns, playoffRaceStatus, projectedBracketColumns } from '@/lib/league-media/redraftScreens'
 import { RedraftBracket, RedraftScreen, useRedraftScreen } from './RedraftScreenParts'
+import { DynastyPostseason } from '@/components/core-app/screens/DynastyPostseason'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { DynastyLotteryCard } from '@/components/dynasty/DynastyLotteryCard'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 
@@ -278,7 +280,11 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
       {data ? (
         <div className="nls-cols">
           <section className="nls-card nls-card-flush" aria-label={view === 'power' ? 'Power rankings' : view === 'playoffs' ? 'Playoff picture' : 'Standings'}>
-            {!rows.length ? (
+            {view === 'playoffs' && isDynastyLeague(league) ? (
+              <DynastyPostseason native leagueId={league.id} week={league.currentWeek} fallback={
+                <><p className="nls-table-note">Projected championship bracket</p><RedraftBracket columns={projectedBracket} /></>
+              } />
+            ) : !rows.length ? (
               <p className="nls-empty">{noScheduleYet(league) ? 'Standings start after the draft.' : 'Standings appear once the first week is scored.'}</p>
             ) : view === 'standings' ? (
               <>
