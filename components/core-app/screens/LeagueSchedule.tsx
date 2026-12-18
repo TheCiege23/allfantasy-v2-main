@@ -59,7 +59,7 @@ export default function LeagueSchedule({
   native,
 }: {
   data: ScheduleData
-  native?: { selectWeek: (week: number) => void; isCommissioner: boolean; tradeDeadlineWeek?: number | null }
+  native?: { tabHref: (tab: 'team' | 'waivers' | 'trades') => string; selectWeek: (week: number) => void; isCommissioner: boolean; tradeDeadlineWeek?: number | null }
   /** Your unplayed games after this week (lib/core-app/remainingSchedule.ts); null when it could not be read. */
   gamesLeft?: GameLeft[] | null
 }) {
@@ -180,8 +180,8 @@ export default function LeagueSchedule({
             })}
           </ol>
           <nav className="af-tw-links af-sg-links">
-            <Link href={native ? `/league/${leagueId}?tab=waivers` : `/core/waivers?league=${leagueId}`}>{m.rulesWaivers}</Link>
-            <Link href={native ? `/league/${leagueId}?tab=trades` : `/core/trades?league=${leagueId}`}>{m.rulesTrades}</Link>
+            <Link href={native?.tabHref('waivers') ?? `/core/waivers?league=${leagueId}`}>{m.rulesWaivers}</Link>
+            <Link href={native?.tabHref('trades') ?? `/core/trades?league=${leagueId}`}>{m.rulesTrades}</Link>
           </nav>
         </section>
       ) : null}
@@ -242,7 +242,7 @@ export default function LeagueSchedule({
         className="af-tw-heading"
         eyebrow={m.eyebrow(data.league.name)}
         title={title}
-        actions={<Link href={native ? `/league/${leagueId}?tab=team` : `/core/my-team?league=${leagueId}`}>Plan your roster</Link>}
+        actions={<Link href={native?.tabHref('team') ?? `/core/my-team?league=${leagueId}`}>Plan your roster</Link>}
       />
       {dynasty && !native ? (
         <DynastySchedule initialWeekly={params?.has('week')} key={leagueId} leagueId={data.league.id} week={currentWeek}>{weekly}</DynastySchedule>

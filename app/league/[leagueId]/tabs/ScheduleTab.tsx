@@ -73,7 +73,10 @@ function Weekly({ league, isCommissioner, week, selectWeek }: Props & {
   )
   return (
     <div className="af-core" style={{ minWidth: 0, width: '100%' }}>
-      <LeagueSchedule {...payload} native={{ selectWeek, isCommissioner, tradeDeadlineWeek: league.tradeDeadlineWeek }} />
+      <LeagueSchedule {...payload} native={{
+        selectWeek, isCommissioner, tradeDeadlineWeek: league.tradeDeadlineWeek,
+        tabHref: tab => `/league/${encodeURIComponent(league.id)}?tab=${tab}`,
+      }} />
     </div>
   )
 }

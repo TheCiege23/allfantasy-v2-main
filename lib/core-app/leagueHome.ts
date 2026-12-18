@@ -905,12 +905,13 @@ export async function getLeagueHomeData(
    */
   const seasonWeeks = regularSeasonWeeks(league.settings)
   // Include reached postseason weeks so selecting a prior week can always return to today.
-  const lastWeek = seasonWeeks && currentWeek && isDynastyLeague(league) && currentWeek <= 30
-    ? Math.max(seasonWeeks, currentWeek) : seasonWeeks
   const weekOptions =
-    lastWeek != null && lastWeek > 0 && lastWeek <= 30
-      ? Array.from({ length: lastWeek }, (_, i) => i + 1)
+    seasonWeeks != null && seasonWeeks > 0 && seasonWeeks <= 30
+      ? Array.from({ length: seasonWeeks }, (_, i) => i + 1)
       : null
+  if (weekOptions && currentWeek && currentWeek <= 30 && isDynastyLeague(league)) {
+    for (let week = weekOptions.length + 1; week <= currentWeek; week++) weekOptions.push(week)
+  }
 
   const viewWeek =
     requestedWeek != null && weekOptions != null && weekOptions.includes(requestedWeek)
