@@ -9,6 +9,7 @@ import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 
+vi.mock('@/components/core-app/screens/DynastyPostseason', () => ({ DynastyPostseason: stub('stub-game-plan') }))
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>,
 }))
@@ -52,13 +53,13 @@ describe('Dynasty War Room order', () => {
     expect(order('stub-dynasty-panel', 'stub-generic-war-room')).toBe(-1)
   })
 
-  it('nothing but the header sits above the dynasty panel', () => {
+  it('only the weekly game plan and header sit above the dynasty panel', () => {
     render(<WarRoomTab league={DYNASTY as never} sport="NFL" />)
     const tab = screen.getByTestId('league-war-room-tab')
     let el: HTMLElement = screen.getByTestId('stub-dynasty-panel')
     while (el.parentElement && el.parentElement !== tab) el = el.parentElement
     const before = Array.from(tab.children).slice(0, Array.from(tab.children).indexOf(el))
-    expect(before.map((n) => n.tagName.toLowerCase())).toEqual(['header'])
+    expect(before).toEqual([screen.getByTestId('stub-game-plan'), tab.querySelector('header')])
   })
 
   it('the header names the dynasty war room and the week', () => {
@@ -68,6 +69,7 @@ describe('Dynasty War Room order', () => {
 
   it('control: a redraft league still opens on the upsell, then its own panel', () => {
     render(<WarRoomTab league={REDRAFT as never} sport="NFL" />)
+    expect(screen.queryByTestId('stub-game-plan')).toBeNull()
     expect(screen.queryByTestId('stub-dynasty-panel')).toBeNull()
     expect(order('stub-plan-spotlight', 'stub-redraft-panel')).toBe(-1)
   })
