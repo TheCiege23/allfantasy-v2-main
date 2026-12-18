@@ -1,5 +1,7 @@
 'use client'
 
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { CanonicalRedraftScheduleTab } from '@/app/league/[leagueId]/tabs/redraft/CanonicalRedraftScheduleTab'
 import { DynastySchedule } from '@/components/core-app/screens/DynastyPostseason'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import Link from 'next/link'
@@ -49,11 +51,15 @@ function headlineText(h: ScheduleHeadline, m: Copy): string {
   return m.headNone
 }
 
+export type ScheduleData = Pick<LeagueHomeData, 'league' | 'weekPicker' | 'calendar' | 'timeline' | 'matchup' | 'scoreboard'>
+
 export default function LeagueSchedule({
   data,
   gamesLeft = null,
+  native,
 }: {
-  data: LeagueHomeData
+  data: ScheduleData
+  native?: { tabHref: (tab: 'team' | 'waivers' | 'trades') => string; selectWeek: (week: number) => void; isCommissioner: boolean; tradeDeadlineWeek?: number | null }
   /** Your unplayed games after this week (lib/core-app/remainingSchedule.ts); null when it could not be read. */
   gamesLeft?: GameLeft[] | null
 }) {
@@ -62,6 +68,7 @@ export default function LeagueSchedule({
   const params = useSearchParams()
   const m = useMessages(scheduleGuideMessages)
   const selectWeek = (value: string | number) => {
+    if (native) return native.selectWeek(Number(value))
     const next = new URLSearchParams(params?.toString())
     next.set('week', String(value))
     router.push(`${pathname}?${next}`, { scroll: false })
@@ -96,6 +103,11 @@ export default function LeagueSchedule({
   const nextWk = at >= 0 && at < weeks.length - 1 ? weeks[at + 1] : null
 
   const dynasty = isDynastyLeague({ ...data.league, leagueVariant: data.league.variant })
+  const hosted = (native || dynasty) && isNativePlatform(data.league.platform)
+  const hostedSchedule = hosted ? (
+    <CanonicalRedraftScheduleTab leagueId={data.league.id} isCommissioner={native?.isCommissioner ?? false}
+      tradeDeadlineWeek={native?.tradeDeadlineWeek ?? null} />
+  ) : null
   const weekly = (
     <>
       <TeamDeadlineAlertTarget leagueId={data.league.id} events={data.calendar ?? []} query={params?.toString() ?? ''} />
@@ -168,13 +180,14 @@ export default function LeagueSchedule({
             })}
           </ol>
           <nav className="af-tw-links af-sg-links">
-            <Link href={`/core/waivers?league=${leagueId}`}>{m.rulesWaivers}</Link>
-            <Link href={`/core/trades?league=${leagueId}`}>{m.rulesTrades}</Link>
+            <Link href={native?.tabHref('waivers') ?? `/core/waivers?league=${leagueId}`}>{m.rulesWaivers}</Link>
+            <Link href={native?.tabHref('trades') ?? `/core/trades?league=${leagueId}`}>{m.rulesTrades}</Link>
           </nav>
         </section>
       ) : null}
 
       {/* ── This week's games: the shared scoreboard panel under a compact week switcher ───────────── */}
+      {hostedSchedule && !data.scoreboard.available ? hostedSchedule : (
       <section className="af-tw-panel af-sg-games" aria-labelledby="af-sg-games-title">
         <div className="af-sg-games-head">
           <h2 id="af-sg-games-title">{m.games}</h2>
@@ -209,6 +222,10 @@ export default function LeagueSchedule({
           <p>{data.scoreboard.reason}</p>
         )}
       </section>
+      )}
+      {hostedSchedule && data.scoreboard.available && native?.isCommissioner ? (
+        <details><summary>Commissioner schedule tools</summary>{hostedSchedule}</details>
+      ) : null}
     </>
   )
   return (
@@ -225,9 +242,9 @@ export default function LeagueSchedule({
         className="af-tw-heading"
         eyebrow={m.eyebrow(data.league.name)}
         title={title}
-        actions={<Link href={`/core/my-team?league=${leagueId}`}>Plan your roster</Link>}
+        actions={<Link href={native?.tabHref('team') ?? `/core/my-team?league=${leagueId}`}>Plan your roster</Link>}
       />
-      {dynasty ? (
+      {dynasty && !native ? (
         <DynastySchedule initialWeekly={params?.has('week')} key={leagueId} leagueId={data.league.id} week={currentWeek}>{weekly}</DynastySchedule>
       ) : weekly}
     </div>
