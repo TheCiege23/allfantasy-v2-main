@@ -333,3 +333,37 @@
   .af-core .af-title-race small { grid-area: 1 / 2; text-align: right; }
   .af-core .af-title-race b { grid-area: 2 / 2; }
 }
+
+.af-core .af-playoff-actions { margin: -10px 0 14px; font: 600 14px/1.35 var(--field-body); }
+.af-core .af-playoff-actions a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 7px 0;
+  color: var(--text);
+  border-bottom: 1px solid var(--field-edge);
+  text-decoration: none;
+}
+.af-core .af-playoff-actions a > span:first-child { flex: 1; min-width: 0; }
+.af-core .af-playoff-actions strong { margin-inline-end: 12px; }
+.af-core .af-playoff-actions [data-action=lineup] strong { color: #ffca78; }
+.af-core .af-playoff-actions bdi { color: var(--field-muted); overflow-wrap: anywhere; }
+.af-core .af-playoff-actions small { font-size: 13px; }
+.af-core .af-playoff-actions time { max-width: 42%; font-size: 13px; text-align: right; }
+.af-core .af-playoff-actions a > span:last-child { color: var(--accent); font-size: 18px; }
+.af-core .af-playoff-actions button {
+  padding: 0;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.af-core .af-playoff-actions a:hover strong, .af-core .af-playoff-actions button:hover { text-decoration: underline; }
+.af-core .af-playoff-actions :focus-visible { outline: 2px solid var(--accent); }
+@media (max-width: 740px) {
+  .af-core .af-playoff-actions strong { display: block; margin: 0; }
+  .af-core .af-playoff-actions bdi { font-size: 13px; }
+}

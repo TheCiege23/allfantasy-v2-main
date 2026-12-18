@@ -481,6 +481,7 @@ type AfCoreShellProps = {
     draftHq?: number | null
     sync?: number | null
     /** The leagues behind `myTeam` and `trades` — the rail flags each one. */
+    playoff?: import('@/lib/core-app/playoffActions').PlayoffData
     lineupLeagueIds?: string[] | null
     offerLeagueIds?: string[]
     /** Each league's /leagues dot and the chip it leads with — the rail colours by these (urgencyBadges.ts). */
@@ -3335,6 +3336,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               selected={props.selectedLeagueId}
               leagues={reviewLeagues}
               brackets={props.playoffBrackets}
+              lineup={props.urgencyBadges?.lineupLeagueIds}
+              playoff={props.urgencyBadges?.playoff}
               homeScope={props.scope?.value}
               task={leagueTask}
               feature={props.homeFeature}

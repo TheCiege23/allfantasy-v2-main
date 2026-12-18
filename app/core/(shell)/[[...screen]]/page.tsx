@@ -214,6 +214,7 @@ import { countFormats } from '@/lib/core-app/homeFormats'
 import { buildPlatformCalendar, platformKey } from '@/lib/core-app/platformCalendar'
 import { loadSleeperWaiverSchedules } from '@/lib/waivers/sleeperWaiverSchedule'
 import { scheduleLabel, nextWaiverRunMs } from '@/lib/core-app/waiverRunClock'
+import { playoffData } from '@/lib/core-app/playoffActions'
 import { nativeHomeActivity } from '@/lib/core-app/nativeHomeActivity'
 import { getUrgencyBadges, recordPendingOffers } from '@/lib/core-app/urgencyBadges'
 import { isSpeculativeRequestHeaders } from '@/lib/http/speculativeRequest'
@@ -2142,18 +2143,27 @@ async function LeagueRecommendation({
  * behind its own Suspense, so no screen waits for its tab badges (see `urgencyBadges` in the body).
  */
 async function ScreenShellSignals({
+  homeLoads,
   urgencyBadges,
   weekLabel,
   homeSignals,
   liveGameCount,
 }: {
+  homeLoads: HomeLoads | null
   urgencyBadges: Promise<ShellUrgencyBadges>
   weekLabel: Promise<string | null> | string | null
   homeSignals: Promise<string | null> | string | null
   liveGameCount: number | undefined
 }) {
-  const [badges, week, signals] = await Promise.all([urgencyBadges, weekLabel, homeSignals])
-  return <PublishShellSignals weekLabel={week} urgencyBadges={badges} homeSignals={signals} liveGameCount={liveGameCount} />
+  const details = homeLoads
+    ? Promise.all([homeLoads.dash34, homeLoads.nativeActivity, homeLoads.waiverWindows])
+        .then(([summary, activity, windows]) => playoffData(
+          summary?.summary?.source === 'last-known' ? [] : summary?.allLeagues ?? [], activity, windows,
+        )).catch(() => null)
+    : null
+  const [badges, week, signals, playoff] = await Promise.all([urgencyBadges, weekLabel, homeSignals, details])
+  const enriched = playoff ? { ...badges, playoff } : badges
+  return <PublishShellSignals weekLabel={week} urgencyBadges={enriched} homeSignals={signals} liveGameCount={liveGameCount} />
 }
 
 /**
@@ -5059,6 +5069,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
        */}
       <Suspense fallback={null}>
         <ScreenShellSignals
+          homeLoads={homeLoads}
           urgencyBadges={urgencyBadges}
           weekLabel={
             homeLoads
