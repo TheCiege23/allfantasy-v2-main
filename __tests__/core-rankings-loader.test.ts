@@ -46,6 +46,7 @@ const state = {
   failProfiles: false,
   identities: [] as Array<{ userId: string }>,
   upserts: [] as Array<{ key: string; data: unknown }>,
+  gmWrites: [] as string[],
   rankWrites: [] as Array<{ userId: string; xpTotal: bigint; xpLevel: number }>,
 }
 
@@ -65,6 +66,12 @@ vi.mock('@/lib/prisma', () => ({
     platformIdentity: { findMany: vi.fn(async () => state.identities) },
     guillotineSurvivalLog: { findMany: vi.fn(async () => []) },
     survivorSeasonSnapshot: { findMany: vi.fn(async () => []) },
+    managerFranchiseProfile: {
+      upsert: vi.fn(async (args: { where: { managerId: string } }) => {
+        state.gmWrites.push(args.where.managerId)
+        return {}
+      }),
+    },
     // The daily snapshot's level refresh writes through `calculateAndSaveRank`.
     userProfile: {
       upsert: vi.fn(async (args: { where: { userId: string }; update: { xpTotal: bigint; xpLevel: number } }) => {
@@ -158,6 +165,7 @@ beforeEach(() => {
   state.failProfiles = false
   state.identities = []
   state.upserts = []
+  state.gmWrites = []
   state.rankWrites = []
   state.cache = new Map()
   state.profiles = [
@@ -282,6 +290,7 @@ describe('runRankingsDailySnapshot', () => {
     const first = await runRankingsDailySnapshot(NOW)
     expect(first).toMatchObject({ written: 1, failed: 0, levelsRefreshed: 3, levelsRefreshFailed: 0, levelsDeferred: 0 })
     expect(state.rankWrites.map((w) => w.userId).sort()).toEqual(['u1', 'u2', 'u3'])
+    expect(state.gmWrites.sort()).toEqual(['u1', 'u2', 'u3'])
     const u1 = state.rankWrites.find((w) => w.userId === 'u1')!
     expect(Number(u1.xpTotal)).toBeGreaterThan(0)
 

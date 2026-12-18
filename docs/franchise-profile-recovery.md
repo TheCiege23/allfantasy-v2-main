@@ -4,7 +4,7 @@
 
 The rank pipeline merges provider imports, linked legacy teams, claimed teams, historical standings and native results in the career ledger. The GM writer ran separately on request, and its platform roster lookup could miss app accounts. It was possible for every public career ranking to be empty while the main career screen showed results.
 
-Titles and Win % now read the same one-minute community snapshot as Core Rankings. Reads do not create profiles. An explicit GM refresh for an app account uses its ledger. The existing provider-only path remains available for external managers. Neither an empty account ledger nor a placeholder can replace a profile through that refresh.
+Titles and Win % now read the same one-minute community snapshot as Core Rankings. Reads do not create profiles. After a successful rank save, imports and the daily stale-level refresh reuse the same ledger rows to upsert a GM profile for eligible accounts. A failed GM write cannot invalidate the rank. An explicit GM refresh for an app account also uses its ledger. The existing provider-only path remains available for external managers. Neither an empty account ledger nor a placeholder can replace a profile through that refresh.
 
 ## Rules
 
