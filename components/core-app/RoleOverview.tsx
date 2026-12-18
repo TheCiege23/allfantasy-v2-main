@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { playoffActions, type PlayoffData, type PlayoffLeague } from '@/lib/core-app/playoffActions'
 import { playoffCounts } from '@/lib/core-app/playoffFilter'
 import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
@@ -43,7 +44,7 @@ export function WelcomeLine({ username, displayName }: { username?: string | nul
   return <p className="af-hello">{m.welcome}{name && <>, <bdi>{name}</bdi></>}</p>
 }
 
-type League = { id: string; name: string; isCommissioner?: boolean }
+type League = PlayoffLeague
 
 type Brackets = Readonly<Record<string, PlayoffBracketStatus>>
 
@@ -71,7 +72,56 @@ export function PlayoffSummary({ leagues, brackets, managing, scope }: {
   </Link>
 }
 
-export function RoleOverview({ viewer, selected, leagues, task, children, hasReviews, feature, brackets, homeScope }: {
+function PlayoffActions({ leagues, brackets, lineup, playoff, managing }: {
+  leagues: League[]
+  brackets: Brackets
+  lineup?: string[] | null
+  playoff?: PlayoffData
+  managing: boolean
+}) {
+  const m = useMessages(railRowMessages)
+  const clocks = playoff?.clocks
+  const [expanded, setExpanded] = useState(false)
+  const [now, setNow] = useState(0)
+  useEffect(() => {
+    if (!clocks?.length) return
+    const refresh = () => setNow(Date.now())
+    refresh()
+    const timer = window.setInterval(refresh, 30000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [clocks])
+  const actions = playoffActions(leagues, brackets, lineup, clocks ?? [], now)
+  if (!actions.length) return null
+  const format = new Intl.DateTimeFormat(m.dateLocale, {
+    weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  })
+  return <section className="af-playoff-actions" aria-label={m.playoffActions}>
+    {(expanded ? actions : actions.slice(0, 3)).map(({ league, kind, at, href }) => (
+      <Link key={kind + league.id} href={href} prefetch={false} data-action={kind}>
+        <span>
+          <strong>{kind === 'lineup' && managing ? m.yourLineup : m.playoffAction(kind)}</strong>
+          <bdi>{league.name}</bdi>
+          {kind === 'lineup' && playoff?.issues[league.id] && <small> · {m.playoffProblem(playoff.issues[league.id])}</small>}
+        </span>
+        {at && <time dateTime={new Date(at).toISOString()}>
+          {kind === 'lineup' && <>{m.starterKickoff} </>}{format.format(at)}
+        </time>}
+        <span aria-hidden="true">→</span>
+      </Link>
+    ))}
+    {actions.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? m.fewerActions : m.moreActions(actions.length - 3)}
+    </button>}
+  </section>
+}
+
+export function RoleOverview({ viewer, selected, leagues, task, children, hasReviews, feature, brackets, homeScope, lineup, playoff }: {
+  lineup?: string[] | null
+  playoff?: PlayoffData
   brackets?: Brackets
   homeScope?: string | null
   viewer: string
@@ -95,8 +145,15 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
       setChoice(value === 'manage' || value === 'team' ? { key: storage, manage: value === 'manage' } : null)
     } catch { /* Storage is optional. */ }
   }, [storage])
-  const summary = (managing: boolean) => !selected && <PlayoffSummary leagues={managing ? managed : leagues}
-    managing={managing} brackets={brackets} scope={homeScope} />
+  const summary = (managing: boolean) => {
+    if (selected || !brackets) return null
+    const visible = managing ? managed : leagues
+    return <>
+      <PlayoffSummary leagues={visible} managing={managing} brackets={brackets} scope={homeScope} />
+      <PlayoffActions key={String(managing)} leagues={visible} managing={managing}
+        brackets={brackets} lineup={lineup} playoff={playoff} />
+    </>
+  }
   if (!first) return <>{summary(false)}{children}{feature}</>
   const manage = choice?.key === storage ? choice.manage : priority?.severity === 'bad' || (!hasReviews && Boolean(priority || selected))
   function choose(value: boolean) {

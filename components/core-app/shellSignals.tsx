@@ -39,6 +39,7 @@ export type ShellUrgencyBadges = {
   draftHq?: number | null
   sync?: number | null
   /** The leagues behind `myTeam` and `trades` — the league list flags each one (urgencyBadges.ts). */
+  playoff?: import('@/lib/core-app/playoffActions').PlayoffData
   lineupLeagueIds?: string[] | null
   offerLeagueIds?: string[]
   /** Each league's /leagues dot and the chip it leads with (urgencyBadges.ts `leagueMarksOf`). */
