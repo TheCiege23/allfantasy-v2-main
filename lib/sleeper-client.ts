@@ -497,6 +497,20 @@ export interface SleeperNflState {
   [key: string]: unknown;
 }
 
+export async function getNbaState(): Promise<SleeperNflState | null> {
+  const response = await sleeperFetch(SLEEPER_API_BASE + '/state/nba')
+  return response.ok ? response.json() : null
+}
+
+// A missing league is distinct from a temporary outage or a rate limit.
+export async function getSleeperLeaguePhase(id: string) {
+  const response = await sleeperFetch(SLEEPER_API_BASE + '/league/' + id)
+  if (response.status === 404) return { missing: true }
+  if (!response.ok) return null
+  const league: SleeperLeague = await response.json()
+  return league.league_id === id ? league : null
+}
+
 export async function getNflState(): Promise<SleeperNflState | null> {
   try {
     const response = await sleeperFetch(`${SLEEPER_API_BASE}/state/nfl`);

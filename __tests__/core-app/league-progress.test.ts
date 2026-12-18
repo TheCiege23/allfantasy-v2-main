@@ -1,17 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
-import { bracket, formatOf, out, sleeperBracket, survivor, tournament } from '@/lib/core-app/leagueProgress'
+import { bracket, scoreCutoff, formatOf, out, sleeperBracket, survivor, tournament } from '@/lib/core-app/leagueProgress'
 import { loadLeagueProgress } from '@/lib/core-app/loadLeagueProgress'
 
 const db = vi.hoisted(() => ({
   $queryRaw: vi.fn(async (): Promise<unknown[]> => []),
-  league: { findMany: vi.fn() }, tournamentLeagueParticipant: { findMany: vi.fn(async () => []) },
+  weeklyMatchup: { findMany: vi.fn(async () => []) }, userProfile: { findUnique: vi.fn() }, league: { findMany: vi.fn() }, tournamentLeagueParticipant: { findMany: vi.fn(async () => []) },
   bigBrotherCycle: { findMany: vi.fn() }, guillotineElimination: { findMany: vi.fn() },
   guillotineRosterState: { findMany: vi.fn(async () => []) },
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
 vi.mock('@/lib/core-app/sleeperRailFeed', () => ({
   currentSleeperWeek: () => ({ season: 2026, week: 15 }),
-  sleeperRailFeed: async (path: string) => path.endsWith('winners_bracket') ? [{r:1,t1:1,t2:2}] : [{r:1,t1:3,t2:4}],
+  sleeperRailFeed: async (path: string) => path.endsWith('/matchups/15') ? [{roster_id: 1, matchup_id: 2}]
+    : path.endsWith('/rosters') ? [{roster_id: 1, owner_id: 'mine'}]
+    : path.endsWith('winners_bracket') ? [{r:1,t1:1,t2:2}] : [{r:1,t1:3,t2:4}],
 }))
 
 describe('league list results', () => {
@@ -38,6 +40,44 @@ describe('league list results', () => {
     const results = await loadLeagueProgress('user', ['1','3'])
     expect(results['1'].label).toBe('1st Round')
     expect(results['3'].label).toBe('Bowl 1st Round')
+  })
+  it('follows the owned season bridge for Survivor and excludes a different roster', async () => {
+    const player = { playerState: 'active', redraftRosterId: 'link' }
+    const league = { id: 'a', platform: 'manual', status: 'in_season', leagueType: 'survivor',
+      season: 2026, teams: [], survivorPlayers: [player], rosters: [{ id: 'link', redraftRosterId: 'me' }],
+      redraftSeasons: [{ season: 2026, status: 'active', currentWeek: 6, rosters: [{ id: 'me' }] }] }
+    db.league.findMany.mockResolvedValue([league])
+    expect((await loadLeagueProgress('user', ['a'])).a.label).toBe('Still Active')
+    player.redraftRosterId = 'other'
+    expect(await loadLeagueProgress('user', ['a'])).toEqual({})
+  })
+  it('checks live NBA fixtures and the linked Sleeper owner when local claims overlap', async () => {
+    const league = { id: 'a', platform: 'sleeper', sport: 'NBA', status: 'in_season', season: 2026,
+      settings: { playoff_start_week: 19 }, platformLeagueId: 'nba', redraftSeasons: [],
+      teams: [{ externalId: '4' }, { externalId: '1' }] }
+    db.userProfile.findUnique.mockResolvedValue({ sleeperUserId: 'mine' })
+    db.league.findMany.mockResolvedValue([league])
+    expect((await loadLeagueProgress('user', ['a'])).a.label).toBe('Week 15')
+    league.teams = [{ externalId: '4' }]
+    expect(await loadLeagueProgress('user', ['a'])).toEqual({})
+  })
+  it('shows the final Fantrax record or all managed teams without picking the first', async () => {
+    const team = { externalId: '1', teamName: 'East', wins: 9, losses: 2, ties: 1 }
+    const league = { id: 'f', status: 'complete', platform: 'fantrax', redraftSeasons: [], teams: [team] }
+    db.league.findMany.mockResolvedValue([league])
+    expect((await loadLeagueProgress('user', ['f'])).f.label).toBe('Final 9-2-1')
+    league.teams.push({ ...team, teamName: 'West', externalId: '2' })
+    expect((await loadLeagueProgress('user', ['f'])).f).toMatchObject({
+      label: 'Final · 2 Teams', detail: 'East 9-2-1 · West 9-2-1',
+    })
+  })
+  it('rejects a missing week, tied bottom score and unfinished scoring period as chop evidence', () => {
+    const field = [{ week: 1, rosterId: 'a', pointsFor: 10 }, { week: 1, rosterId: 'b', pointsFor: 10 }]
+    expect(scoreCutoff(field, 'a', 1)).toBeNull()
+    expect(scoreCutoff(field, 'a', 2)?.lowest).toBe(false)
+    field[1].pointsFor = 11
+    expect(scoreCutoff(field, 'a', 2)?.lowest).toBe(true)
+    expect(scoreCutoff(field, 'a', 3)).toBeNull()
   })
   it('only treats a directly seeded second-round team as on bye', () => {
     const games = [{r:1,t1:1,t2:2},{r:2,t1:3,t2:4,t2_from:{w:2}}]
