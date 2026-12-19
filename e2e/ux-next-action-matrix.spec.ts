@@ -72,6 +72,13 @@ for (const variant of settingsVariants) {
     await page.keyboard.press('ArrowLeft')
     await expect(setup).toBeFocused()
     const roster = page.locator('#af-lsh-roster')
+    if (variant.type === 'dynasty') {
+      const more = page.getByTestId('dynasty-settings-more')
+      await expect(more).toHaveJSProperty('open', false)
+      await expect(roster).toBeHidden()
+      await more.locator(':scope > summary').click()
+      await expect(more).toHaveJSProperty('open', true)
+    }
     await expect(roster).toBeVisible()
     const fold = roster.getByTestId('league-settings-fold-roster')
     if (await fold.count()) {
