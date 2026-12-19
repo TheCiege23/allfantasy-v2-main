@@ -52,6 +52,22 @@ export function tradeScorecard(deals: Deal[], ids: Map<string, string>, feed: Ma
   }))
 }
 
+/** Reconcile every saved evaluation once. A linked receipt can be waiting,
+ * excluded, or have a measurable full week. Unlinked scenarios stay separate. */
+export function tradeCoverage(receipts: Receipt[], finished: number[]) {
+  const totals = { scenarios: 0, pending: 0, excluded: 0, noPeriod: 0, waiting: 0, unsupported: 0, eligible: 0 }
+  for (const r of receipts) {
+    if (!r.linked) totals.scenarios++
+    else if (r.awaitingProcessing) totals.pending++
+    else if (!r.completed) totals.excluded++
+    else if (r.week == null) totals.noPeriod++
+    else if (!finished.includes(r.week)) totals.waiting++
+    else if (!eligibleDeal(r,finished)) totals.unsupported++
+    else totals.eligible++
+  }
+  return totals
+}
+
 export async function readTradeAccuracy(season: number, finished: number[], now: Date) {
   const receipts = await prisma.$queryRaw<Receipt[]>`
     WITH weeks AS (
@@ -86,8 +102,11 @@ export async function readTradeAccuracy(season: number, finished: number[], now:
   })
   const ids = await placePlayerIds([...new Set(deals.flatMap(d => [...d.give, ...d.get]))])
   const feed = await readPprByWeek(season, [...new Set(ids.values())])
+  const coverage = tradeCoverage(receipts, finished)
+  const byLetter = tradeScorecard(deals, ids, feed)
+  const accounted = byLetter.filter(g => g.completed).reduce((n,g) => n+g.decided+g.neutral+g.missing,0)
+  if (accounted !== coverage.eligible) throw new Error('Unbalanced trade outcomes')
   return { sport: 'NFL', format: 'redraft', receipts: receipts.length, eligible: deals.length,
-    awaitingProcessing: receipts.filter(r => r.awaitingProcessing).length,
-    awaitingPeriod: receipts.filter(r => r.completed && r.week != null && !finished.includes(r.week)).length,
-    completed: deals.filter(d => d.completed).length, byLetter: tradeScorecard(deals, ids, feed) }
+    awaitingProcessing: coverage.pending, awaitingPeriod: coverage.waiting,
+    completed: coverage.eligible, coverage, byLetter }
 }

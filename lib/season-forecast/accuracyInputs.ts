@@ -9,9 +9,18 @@ export type GradeCell = ForecastGradeCell & {
   metric: 'playoff' | 'matchup' | 'title'
   sport?: string
   prospective?: boolean
+  halfSquaredError?: number
   model: string
   format: string
   absoluteError: number
+}
+
+export type TitleCoverage = {
+  fields: number
+  awaitingChampion: number
+  unmatchedChampion: number
+  awaitingPeriod: number
+  graded: number
 }
 
 const aggregate = (weekly = false) => Prisma.sql`
@@ -20,7 +29,8 @@ const aggregate = (weekly = false) => Prisma.sql`
       SUM(power(stated-made,2))::float8 AS "squaredError",
       SUM(power(guess-made,2))::float8 AS "guessSquaredError",
       SUM(abs_error)::float8 AS "absoluteError"
-      ${weekly ? Prisma.sql`, sport, prospective` : Prisma.empty}
+      ${weekly ? Prisma.sql`, sport, prospective,
+        SUM(power((stated+0.5)/2-made,2))::float8 AS "halfSquaredError"` : Prisma.empty}
     FROM graded GROUP BY 1,2,3,4,5 ${weekly ? Prisma.sql`, sport, prospective` : Prisma.empty}`
 
 /** NFL period numbers here refer to the regular schedule. Never apply that calendar to other sports. */
@@ -44,7 +54,7 @@ export async function readAccuracyInputs(season: number, now = new Date()) {
   const windows = hosts.flatMap(h => scoringPeriods(h.periods)
     .filter(p => p.end < now.toISOString())
     .map(p => ({ ...p, pid: h.pid, sport: h.sport })))
-  if (!finished.length && !windows.length) return { finished, cells: [] as GradeCell[] }
+  if (!finished.length && !windows.length) return { finished, cells: [] as GradeCell[], titles: undefined }
 
   const base = Prisma.sql`
     WITH calendar AS (
@@ -166,28 +176,40 @@ export async function readAccuracyInputs(season: number, now = new Date()) {
   const titles = Prisma.sql`
     ${base}, predictions AS (
       SELECT l.id,l.format,s.week,l.size,t.id AS team_id,result."championTeamId" AS winner,
-        s.title_pct/100 AS chance
+        s.title_pct/100.0 AS chance,s.computed_at,l.start_week=ANY(${finished}::int[]) AS settled
       FROM league l JOIN calendar cutoff ON cutoff.week=l.start_week
-      JOIN league_seasons result ON result."leagueId"=l.id AND result.season=${season}
+      LEFT JOIN league_seasons result ON result."leagueId"=l.id AND result.season=${season}
       JOIN league_odds_snapshots s ON s.league_id=CASE WHEN lower(l.platform) IN ('manual','native','af','allfantasy')
         THEN 'native:'||l.id ELSE lower(l.platform)||':'||l.pid END AND s.season=result.season
       JOIN league_teams t ON t."leagueId"=l.id AND t."externalId"=s.team_external_id
-      WHERE result."championTeamId" IS NOT NULL AND s.computed_at<cutoff.kickoff
+      WHERE cutoff.kickoff<=${now} AND s.computed_at<cutoff.kickoff
         AND s.week BETWEEN 1 AND l.start_week-1 AND s.title_pct BETWEEN 0 AND 100
-        AND l.size>1 AND l.start_week=ANY(${finished}::int[])
+        AND l.size>1
     ), last_full AS (
-      SELECT DISTINCT ON(id) id,week FROM predictions
-      GROUP BY id,week HAVING count(*)=max(size) AND count(distinct team_id)=max(size)
-        AND count(*) FILTER(WHERE team_id=winner)=1 AND abs(sum(chance)-1)<0.01
-      ORDER BY id,week DESC
+      -- Pick the last intact simulation before consulting the winner. Never
+      -- combine leftover rows from different runs of the same league-week.
+      SELECT DISTINCT ON(id) id,week,computed_at,
+        CASE WHEN count(winner)=0 THEN 'awaitingChampion'
+          WHEN count(*) FILTER(WHERE team_id=winner)<>1 THEN 'unmatchedChampion'
+          WHEN NOT bool_and(settled) THEN 'awaitingPeriod'
+          ELSE 'graded' END AS state
+      FROM predictions GROUP BY id,week,computed_at
+      HAVING count(*)=max(size) AND count(distinct team_id)=max(size) AND abs(sum(chance)-1)<0.01
+      ORDER BY id,week DESC,computed_at DESC
     ), graded AS (
       SELECT 'title' AS metric,'outlook-unversioned' AS model,format,week,chance AS stated,
         (team_id=winner)::int AS made,1.0/size AS guess,0 AS abs_error
-      FROM predictions JOIN last_full USING(id,week)
-    )
-    ${aggregate()}`
+      FROM predictions JOIN last_full USING(id,week,computed_at) WHERE state='graded'
+    ), scores AS (${aggregate()})
+    SELECT count(*)::int AS fields,
+      count(*) FILTER(WHERE state='awaitingChampion')::int AS "awaitingChampion",
+      count(*) FILTER(WHERE state='unmatchedChampion')::int AS "unmatchedChampion",
+      count(*) FILTER(WHERE state='awaitingPeriod')::int AS "awaitingPeriod",
+      count(*) FILTER(WHERE state='graded')::int AS graded,
+      coalesce((SELECT jsonb_agg(scores) FROM scores),'[]'::jsonb) AS cells
+    FROM last_full`
 
-  const cells = await prisma.$transaction(async tx => {
+  const study = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SET LOCAL statement_timeout = '10s'`
     // PostgreSQL estimates a single row after expanding the JSON arrays. Avoid
     // repeatedly scanning the whole field for each of the tens of thousands of
@@ -197,8 +219,11 @@ export async function readAccuracyInputs(season: number, now = new Date()) {
     const playoff = finished.length ? await tx.$queryRaw<GradeCell[]>(playoffs) : []
     await tx.$executeRaw`SET LOCAL enable_nestloop = on`
     const weekly = await tx.$queryRaw<GradeCell[]>(matchups)
-    const title = finished.length ? await tx.$queryRaw<GradeCell[]>(titles) : []
-    return [...playoff, ...weekly, ...title]
+    const [summary] = await tx.$queryRaw<(TitleCoverage & { cells: GradeCell[] })[]>(titles)
+    if (!summary) throw new Error('Missing title coverage')
+    const { cells, ...coverage } = summary
+    if (cells.reduce((n,c) => n+c.happened,0) !== coverage.graded) throw new Error('Unbalanced title outcomes')
+    return { cells: [...playoff, ...weekly, ...cells], titles: coverage }
   }, { timeout: 32000, isolationLevel: 'RepeatableRead' })
-  return { finished, cells }
+  return { finished, ...study }
 }
