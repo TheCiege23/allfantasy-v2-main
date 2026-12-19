@@ -1,6 +1,7 @@
 import React from 'react'
 import { PlayoffBrackets, PlayoffPositions } from '@/components/core-app/PlayoffPositionLabel'
-import { fireEvent, render } from '@testing-library/react'
+import { RailRowBody } from '@/components/core-app/RailRowBody'
+import { act, waitFor, fireEvent, render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 /**
@@ -290,6 +291,59 @@ it('shows the signed-in roster week next to its league name', async () => {
     expect((await row.findByText('Week 9')).closest('a')?.getAttribute('data-league-id')).toBe('nba')
     row.unmount()
   } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+// Reuse the same IDs across two sessions. Both the page and the rail subscribe
+// to each league, including a seventeenth league beyond the first request.
+it('batches unique league IDs, clears the old manager and ignores late results', async () => {
+  const ids = Array.from({ length: 17 }, (_, i) => 'league-' + i)
+  const requests: { ids: string[]; reply: (manager: string, label: string) => void }[] = []
+  vi.stubGlobal('fetch', (url: string) => new Promise(resolve => {
+    const batch = new URL(url, 'https://example.test').searchParams.getAll('league')
+    requests.push({
+      ids: batch,
+      reply(manager, label) {
+        resolve({ ok: true, json: async () => ({
+          userId: manager,
+          results: Object.fromEntries(batch.map(id => [id, { format: 'redraft', label, state: 'playing' }])),
+        }) })
+      },
+    })
+  }))
+  const rows = (userId: string | null) => (
+    <LeagueProgressProvider userId={userId}>
+      {ids.map(id => (
+        <React.Fragment key={id}>
+          <MyLeaguesRow league={league(id)} />
+          <RailRowBody leagueId={id} name={id} platform="sleeper" m={null} showScoreStatus />
+        </React.Fragment>
+      ))}
+    </LeagueProgressProvider>
+  )
+  const view = render(rows('first'))
+  const labels = () => [...view.container.querySelectorAll('[data-league-progress]')].map(e => e.getAttribute('title'))
+  try {
+    await waitFor(() => expect(requests).toHaveLength(1))
+    expect(requests[0].ids).toEqual(ids.slice(0, 16))
+    await act(async () => requests[0].reply('first', '1st Round'))
+    expect(labels()).toEqual(Array(32).fill('1st Round'))
+    expect(requests[1].ids).toEqual(ids.slice(16))
+
+    view.rerender(rows('second'))
+    expect(labels()).toEqual([])
+    await waitFor(() => expect(requests).toHaveLength(3))
+    await act(async () => requests[2].reply('second', 'Bowl 1st Round'))
+    await act(async () => requests[1].reply('first', '1st Round'))
+    expect(labels()).toEqual(Array(32).fill('Bowl 1st Round'))
+    // Even a successful response to the current session must match its viewer.
+    await act(async () => requests[3].reply('first', '1st Round'))
+    expect(labels()).toEqual(Array(32).fill('Bowl 1st Round'))
+    view.rerender(rows(null))
+    expect(labels()).toEqual([])
+  } finally {
+    view.unmount()
     vi.unstubAllGlobals()
   }
 })
