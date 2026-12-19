@@ -221,8 +221,10 @@ describe('runBatchedDeploy', () => {
   it('requires account and browser checks before the production job', async () => {
     const { readFileSync } = await import('node:fs')
     const [checks, deploy] = readFileSync('.github/workflows/railway-deploy.yml', 'utf8').split('  deploy:')
-    expect(checks).toContain('__tests__/core-app/my-leagues-rows.test.tsx')
-    expect(checks).toContain('playwright test --config playwright.league-progress.config.ts')
+    expect(checks).toContain('run: node scripts/league-release.cjs test')
+    const gate = readFileSync('scripts/league-release.cjs', 'utf8')
+    expect(gate).toContain('__tests__/core-app/my-leagues-rows.test.tsx')
+    expect(gate).toContain('playwright.league-progress.config.ts')
     expect(checks).not.toContain('RAILWAY_DEPLOY_TOKEN }}')
     expect(deploy).toContain('needs: regression')
     expect(deploy).toContain('VERIFIED_SHA: ${{ needs.regression.outputs.sha }}')
