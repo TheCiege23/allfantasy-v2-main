@@ -1,5 +1,6 @@
 'use client'
 
+import { WarPriorities } from './WarPriorities'
 import { DynastyPostseason } from '@/components/core-app/screens/DynastyPostseason'
 
 import Link from 'next/link'
@@ -48,6 +49,7 @@ import { buildRoomGrid, type RoomGrid as RoomGridModel, type RoomGridCell } from
  */
 
 export type ScoutProps = {
+  native?: boolean
   data: ScoutData
   /**
    * The War Room's other room, and the two screens the opponent banner hands off to.
@@ -627,6 +629,7 @@ function FormatNote({ format }: { format: ScoutData['format'] }) {
 export const SCOUT_CARDS_PREVIEW = 4
 
 export function Scout({
+  native = false,
   data,
   gamePlanHref,
   matchupHref,
@@ -665,7 +668,7 @@ export function Scout({
   /* The information that is not a move this week, folded under one summary. */
   const hasMore = Boolean(roomGrid || road || race || ready || chest || brief)
   return (
-    <div className="af-sc">
+    <div className="af-sc" data-dynasty-room={data.format.dynasty || undefined}>
       <PageHeader
         className="af-frame af-sc-head"
         headlineClassName="af-sc-head-text"
@@ -694,7 +697,7 @@ export function Scout({
       />
 
       {data.format.dynasty && !data.format.elimination && data.you ? (
-        <DynastyPostseason plan leagueId={data.league.id} week={data.week?.week} />
+        <DynastyPostseason plan native={native} leagueId={data.league.id} week={data.week?.week} />
       ) : null}
       {data.format.elimination ? (
         <EliminationBanner data={data} standing={eliminationStanding} standingsHref={standingsHref} />
@@ -709,6 +712,9 @@ export function Scout({
         with — and everything else under one fold. Eleven sections ran in a row before, and the two you act
         on sat fourth and seventh.
       */}
+      {data.format.dynasty && !data.format.elimination && !data.format.bestBall && data.you ? (
+        <WarPriorities key={data.league.id} leagueId={data.league.id} native={native} />
+      ) : null}
       {leaguePlan}
 
       {data.format.dynasty && tradeIdeas ? (

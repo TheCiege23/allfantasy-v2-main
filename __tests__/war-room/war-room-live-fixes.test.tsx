@@ -55,8 +55,10 @@ const NOW = '2026-10-02T17:00:00.000Z'
 describe('1 · the page resolves the paywall for the War Room', () => {
   it('the page hands Scout the league standings for the elimination banner (not the matchup screen)', () => {
     const page = readFileSync('app/core/(shell)/[[...screen]]/page.tsx', 'utf8')
-    const scout = page.slice(page.indexOf('<Scout'), page.indexOf('/>', page.indexOf('<Scout')))
-    expect(scout).toContain('standingsHref={`/core/standings?league=${encodeURIComponent(scout.league.id)}`}')
+    expect(page).toContain('<LeagueWarRoom')
+    const room = readFileSync('components/core-app/screens/LeagueWarRoom.tsx', 'utf8')
+    expect(room).toContain("standingsHref={href('standings')}")
+    expect(room).toContain("'/core/' + tab + '?league=' + id")
   })
 
   it('includes war-room in the corePaywall read, which Scout’s Competitive Edge depends on', () => {

@@ -77,6 +77,7 @@ const HANDLERS: Record<string, () => Promise<Record<string, unknown>>> = {
   'legacy-score': () => import('../legacy-score/handler'),
   'lifecycle': () => import('../lifecycle/handler'),
   'dynasty-weekly': () => import('../dynasty-weekly/handler'),
+  'weekly-war-room': () => import('../weekly-war-room/handler'),
   'dynasty-postseason': () => import('../dynasty-postseason/handler'),
   'matchup-center': () => import('../matchup-center/handler'),
   'tournament-bracket': () => import('../tournament-bracket/handler'),

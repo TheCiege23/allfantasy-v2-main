@@ -1,6 +1,6 @@
 'use client'
 
-import { DynastyPostseason } from '@/components/core-app/screens/DynastyPostseason'
+import { OpenLeagueWarRoom } from '@/components/core-app/screens/OpenLeagueWarRoom'
 
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
 
@@ -286,7 +286,7 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
       data-redraft={identity ? 'true' : undefined}
       data-testid="league-war-room-tab"
     >
-      {isDynasty && !dashboardEmbed ? <DynastyPostseason plan native leagueId={league.id} week={league.currentWeek} /> : null}
+      {isDynasty && !dashboardEmbed ? <OpenLeagueWarRoom key={league.id} leagueId={league.id} week={league.currentWeek} /> : null}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">

@@ -9,7 +9,7 @@ import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 
-vi.mock('@/components/core-app/screens/DynastyPostseason', () => ({ DynastyPostseason: stub('stub-game-plan') }))
+vi.mock('@/components/core-app/screens/OpenLeagueWarRoom', () => ({ OpenLeagueWarRoom: stub('stub-game-plan') }))
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>,
 }))
