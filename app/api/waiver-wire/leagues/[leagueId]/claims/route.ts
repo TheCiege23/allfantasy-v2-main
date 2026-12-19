@@ -1,3 +1,5 @@
+import { countTowardRosterLimit, leagueRosterLimit } from '@/lib/league/rosterLimit'
+import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { readContractYears } from '@/lib/salary-cap/contractTerms'
 import { ActingTeamRefused, actingTeamRefusal, requestedRosterIdFrom, resolveActingRoster } from '@/lib/league/viewerTeams'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
@@ -94,6 +96,10 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
     return NextResponse.json({ claims, transactions })
   }
 
+  // The drop picker must use the same authorized AF roster as POST. A
+  // commissioner without a team must never receive a league queue as their own.
+  const withRoster = req.nextUrl.searchParams?.get('includeRoster') === '1' && scope === 'mine'
+  if (withRoster && !rosterAsMember) return NextResponse.json({ error: 'Select your team before making a claim.' }, { status: 404 })
   const wantsLeagueScope = scope === "league" || !rosterAsMember
   if (wantsLeagueScope) {
     if (!leagueAsOwner && !(await canCommissionerAct(leagueId, userId, 'view'))) {
@@ -105,6 +111,29 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
 
   if (!rosterAsMember) return NextResponse.json({ error: "Roster not found" }, { status: 404 })
   const pending = await getClaimsByRoster(rosterAsMember.id, "pending")
+  if (withRoster) {
+    const league = await prisma.league.findUnique({
+      where: { id: leagueId },
+      select: { sport: true, platform: true, rosterSize: true, settings: true, irSlots: true },
+    })
+    if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
+    const ids = getRosterPlayerIds(rosterAsMember.playerData)
+    const rows = await prisma.sportsPlayer.findMany({
+      where: { sport: String(league.sport).toUpperCase(), sleeperId: { in: ids } },
+      select: { sleeperId: true, name: true },
+    })
+    const names = new Map(rows.map(row => [row.sleeperId, row.name]))
+    const { limit, counts } = leagueRosterLimit(league, 20)
+    return NextResponse.json({
+      claims: pending, scope: 'mine',
+      claimRoster: {
+        rosterId: rosterAsMember.id, faabRemaining: rosterAsMember.faabRemaining,
+        waiverPriority: rosterAsMember.waiverPriority, limit,
+        activeCount: countTowardRosterLimit(rosterAsMember.playerData, counts),
+        roster: ids.map(id => ({ id, name: names.get(id) ?? null })),
+      },
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
+  }
   return NextResponse.json({ claims: pending, scope: "mine" })
 }
 

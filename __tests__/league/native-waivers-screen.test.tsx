@@ -7,9 +7,10 @@ import type { UserLeague } from '@/app/dashboard/types'
 vi.mock('@/lib/dashboard/intelligence-events', () => ({ invalidateIntelligence: () => undefined }))
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), message: vi.fn() }) }))
 vi.mock('@/components/waiver-wire/WaiverClaimDrawer', () => ({
-  default: ({ open, player, faabMode, immediate, notice, nextRunLabel }: { open: boolean; player: { name: string } | null; faabMode: boolean; immediate?: boolean; notice?: string | null; nextRunLabel?: string | null }) =>
+  default: ({ open, onSubmit, player, faabMode, immediate, notice, nextRunLabel }: { open: boolean; onSubmit: (move: { dropPlayerId: string; faabBid: number; priorityOrder: number }) => Promise<void>; player: { name: string } | null; faabMode: boolean; immediate?: boolean; notice?: string | null; nextRunLabel?: string | null }) =>
     open ? (
       <div data-testid="claim-drawer" data-immediate={immediate ? 'true' : 'false'}>
+        <button onClick={() => onSubmit({ dropPlayerId: 'r1', faabBid: 5, priorityOrder: 1 })}>Submit test bid</button>
         {player?.name} · {faabMode ? 'faab' : 'priority'}
         {notice ? <p data-testid="claim-drawer-notice">{notice}</p> : null}
         {nextRunLabel ? <p data-testid="claim-drawer-run">{nextRunLabel}</p> : null}
@@ -45,6 +46,32 @@ const base = (settings: Record<string, unknown>) => ({
 })
 
 describe('NativeWaiversScreen', () => {
+  it('binds the dynasty claim to the reviewed roster and refreshes its queue after submission', async () => {
+    const calls = stubFetch({
+      ...base({ waiverType: 'faab', faabBudget: 100 }),
+      '/claims?includeRoster=1': { scope: 'mine', claims: [], claimRoster: {
+        rosterId: 'verified', roster: [{ id: 'r1', name: 'Tyjae Spears' }], faabRemaining: 86, activeCount: 1, limit: 1,
+      } },
+    })
+    render(<NativeWaiversScreen league={league} useClaimRoster />)
+    await screen.findByText('Tank Bigsby')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Claim' })[0])
+    expect(calls.some(c => c.init?.method === 'POST')).toBe(false)
+    fireEvent.click(screen.getByText('Submit test bid'))
+    await waitFor(() => expect(calls.filter(c => c.url.endsWith('/claims?includeRoster=1'))).toHaveLength(2))
+    const sent = calls.find(c => c.url.endsWith('/claims') && c.init?.method === 'POST')
+    expect(sent?.init?.headers).toMatchObject({ 'x-af-roster-id': 'verified' })
+    expect(JSON.parse(String(sent?.init?.body))).toEqual({ addPlayerId: 'p1', dropPlayerId: 'r1', faabBid: 5, priorityOrder: 1 })
+    expect(calls.some(c => c.url.includes('/api/league/roster'))).toBe(false)
+  })
+
+  it('blocks a dynasty claim when no individual roster was verified', async () => {
+    stubFetch(base({ waiverType: 'faab' }))
+    render(<NativeWaiversScreen league={league} useClaimRoster />)
+    await screen.findByText(/Could not verify your team/)
+    expect(screen.getAllByRole('button', { name: 'Claim' })[0].hasAttribute('disabled')).toBe(true)
+  })
+
   it('an imported league is told up front that a claim here stays in AllFantasy; a native league is not', async () => {
     // The settings route's Write Authority (lib/league/write-authority.ts) marks an imported league `shadow`.
     stubFetch(base({ waiverType: 'faab', faabBudget: 100, writeAuthority: { shadow: true, sourceLabel: 'Fantrax' } }))
