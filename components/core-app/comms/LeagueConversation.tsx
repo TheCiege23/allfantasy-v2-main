@@ -943,7 +943,7 @@ export function LeagueConversation({
 
       {loading && !loadedOnce ? (
         <div className="af-cm-thread">
-          <p className="af-cm-loading">Loading {leagueName?.trim() || 'league'} chat…</p>
+          <p className="af-cm-loading" role="status">Loading {leagueName?.trim() || 'league'} chat…</p>
         </div>
       ) : error && !loadedOnce ? (
         <div className="af-cm-thread">

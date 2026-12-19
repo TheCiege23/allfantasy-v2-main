@@ -1023,7 +1023,7 @@ export function ThreadPanel({
       <div className="af-cm-thread">
         {threads == null ? (
           <div className="af-cm-empty">
-            <p className="af-cm-empty-b">Loading…</p>
+            <p className="af-cm-loading" role="status">Loading…</p>
           </div>
         ) : threads.length === 0 ? (
           <div className="af-cm-empty af-cm-empty--grow">

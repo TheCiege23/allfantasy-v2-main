@@ -466,7 +466,7 @@ function DiscordPanel({
             )}
           </>
         ) : loading || (!status && !error) ? (
-          <p className="af-cm-empty-t" role="status">{t('Checking Discord…')}</p>
+          <p className="af-cm-loading" role="status">{t('Checking Discord…')}</p>
         ) : error ? (
           <>
             <p className="af-cm-empty-t" role="alert">{t(error)}</p>
@@ -697,7 +697,16 @@ export function CommsDrawer({
   useOverlayContainment({
     active: open && mode === 'overlay',
     containerRef: panelRef,
-    onClose,
+    onClose: () => {
+      // Overlay containment handles Escape in capture, before the menu sees it.
+      const trigger = panelRef.current?.querySelector<HTMLButtonElement>('.af-chat-more[aria-expanded="true"]')
+      if (trigger) {
+        trigger.click()
+        trigger.focus()
+        return
+      }
+      onClose()
+    },
     keepClickableRefs: keepClickable,
   })
 

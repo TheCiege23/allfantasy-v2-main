@@ -229,6 +229,33 @@ export function ChatComposer({
   const [isRecording, setIsRecording] = useState(false)
   /** `menu` layout only: whether the "+" menu of tools is open. */
   const [moreOpen, setMoreOpen] = useState(false)
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const moreMenu = useRef<HTMLDivElement>(null)
+
+  useIsoLayoutEffect(() => {
+    // The menu precedes its trigger, so Tab from the trigger would skip every item.
+    if (moreOpen) moreMenu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
+  }, [moreOpen])
+
+  function handleToolKey(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      setMoreOpen(false)
+      moreButton.current?.focus()
+      return
+    }
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    const index = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+      : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % items.length
+      : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (index + items.length - 1) % items.length
+      : -1
+    if (next < 0) return
+    event.preventDefault()
+    items[next]?.focus()
+  }
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([])
   const [pendingGif, setPendingGif] = useState<PendingGif | null>(null)
   const [pollDraft, setPollDraft] = useState<PollDraft | null>(null)
@@ -861,6 +888,7 @@ export function ChatComposer({
       className="af-chat-moreitem"
       onClick={() => {
         setMoreOpen(false)
+        moreButton.current?.focus()
         onClick()
       }}
       aria-label={t(label)}
@@ -873,7 +901,7 @@ export function ChatComposer({
   const menuLayout = (
     <>
       {moreOpen ? (
-        <div className="af-chat-moremenu" role="menu" aria-label={t('Add to message')}>
+        <div ref={moreMenu} onKeyDown={handleToolKey} className="af-chat-moremenu" role="menu" aria-label={t('Add to message')}>
           {menuItem('GIF', Film, () => setActivePicker((p) => (p === 'gif' ? null : 'gif')), testIds?.gif)}
           {menuItem('Poll', BarChart3, () => setActivePicker((p) => (p === 'poll' ? null : 'poll')), testIds?.poll)}
           {menuItem('Photo', ImageIcon, () => imageInputRef.current?.click(), testIds?.photo)}
@@ -899,6 +927,7 @@ export function ChatComposer({
       <div className="af-chat-line">
         <button
           type="button"
+          ref={moreButton}
           className="af-chat-tool af-chat-more"
           onClick={() => setMoreOpen((v) => !v)}
           aria-label={t('Add a GIF, poll, photo, video or voice note')}

@@ -12,7 +12,7 @@ import type { CommsLeague, CommsTab } from './CommsDrawer'
 import '@/components/core-app/af-comms.css'
 const CommsDrawer = dynamic(() => import('./CommsDrawer'), {
   ssr: false,
-  loading: () => <div className="af-cm-loading" role="status">Opening chat…</div>,
+  loading: () => <div className="af-cm-opening" role="status">Opening chat…</div>,
 })
 const SupportModal = dynamic(() => import('@/components/core-app/support/SupportModal'), { ssr: false })
 import { useDraggableLauncher } from './useDraggableLauncher'

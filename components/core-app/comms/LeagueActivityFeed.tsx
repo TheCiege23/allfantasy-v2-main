@@ -112,7 +112,7 @@ function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string
   }, [load])
 
   if (items == null) {
-    return <p className="af-cm-loading">Loading league activity…</p>
+    return <p className="af-cm-loading" role="status">Loading league activity…</p>
   }
 
   if (throttled) {
