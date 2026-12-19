@@ -59,8 +59,8 @@ import {
 import {
   DevyCore, DevyLeagueTab, LeagueHome, PlayerFinder, MyTeam,
   Matchup, Waivers, DraftHq, DraftBoard,
-  LeagueSchedule, ConnectedFranchiseWarRoom, TradeCenter, FormatHub, DraftArchive, Scout,
-  GamePlan, WarRoomWeek, WarTradeIdeas, WarStrategyBrief, WarCampaign, WarChest, WarPlayoffReady, WarRace, Partners, BusinessRetention, DiscordBridge, BracketChallenge,
+  LeagueSchedule, ConnectedFranchiseWarRoom, TradeCenter, FormatHub, DraftArchive,
+  GamePlan, WarRoomWeek, Partners, BusinessRetention, DiscordBridge, BracketChallenge,
   Portfolio, Tools, Career, YourWeek, RivalryRadar, YourWeekLeague, SeasonOutlook,
   SeasonOutlookLeague, LiveScores, LiveGameView, Standings, NotificationsCenter, DecisionLogScreen,
   CareerShare,
@@ -130,6 +130,7 @@ import ScreenLoadError from '@/components/core-app/ScreenLoadError'
 import { LeaguesPortfolioSwitch } from '@/components/core-app/LeaguesPortfolioSwitch'
 import { MoreToolsLinks } from '@/components/core-app/MoreToolsLinks'
 import { moreToolsScreenFor } from '@/lib/core-app/moreTools'
+import { LeagueWarRoom } from '@/components/core-app/screens/LeagueWarRoom'
 import { getMyTeamWorkspace } from '@/lib/core-app/myTeam'
 import { getMyTeamPulse } from '@/lib/core-app/myTeamPulse'
 import { getMatchupData } from '@/lib/core-app/matchup'
@@ -3953,7 +3954,6 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * Pure; the screen gets this small result, never the board.
    */
   const warStrategy = await warStrategyRead
-  const warTrades = warStrategy?.trades ?? null
 
 
   // Your Week reads only the selected league's existing model, including its scenarios.
@@ -5651,88 +5651,12 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               />
             ) : null}
             {scout ? (
-              <Scout
-                data={scout}
-                gamePlanHref={
-                  selectedLeagueId
-                    ? `/core/war-room?view=plan&league=${encodeURIComponent(selectedLeagueId)}`
-                    : '/core/war-room?view=plan'
-                }
-                matchupHref={`/core/matchup?league=${encodeURIComponent(scout.league.id)}`}
-                standingsHref={`/core/standings?league=${encodeURIComponent(scout.league.id)}`}
-                tradesHref={`/core/trades?league=${encodeURIComponent(scout.league.id)}`}
-                edge={scoutEdge}
-                edgeAccess={scoutEdgeAccess}
-                /*
-                  This league's plan, inline (step 4c). A failed or unavailable read shows nothing
-                  here — "Every league's game plan →" in Scout's header still reaches the full room.
-                */
-                /*
-                  Elimination formats (step 4d): your place against the cut, from the rail's own read
-                  — so the banner and the rail cannot disagree. Only an unpaired (elimination) row has one.
-                */
-                /* War Room phase 5: the road ahead — each game you have left priced both ways, and the tiebreak. Free. */
-                road={warStrategy?.campaign ? <WarCampaign view={warStrategy.campaign} /> : null}
-                /* War Room phase 6: the war chest — FAAB left against every team's. Free; nothing for a non-FAAB league. */
-                chest={warStrategy?.warChest ? <WarChest view={warStrategy.warChest} /> : null}
-                /* War Room phase 7: playoff readiness — byes, injuries, depth for the playoff weeks. Free; contenders and bubble teams. */
-                ready={warStrategy?.playoffReady ? <WarPlayoffReady view={warStrategy.playoffReady} /> : null}
-                /* War Room phase 8: the race — the teams around the cut, their odds and schedules left. Free. */
-                race={warStrategy?.race ? <WarRace view={warStrategy.race} /> : null}
-                /*
-                  War Room phase 2: trades that move your odds here. Drawn when there is something to say —
-                  the ideas, or the lock for a viewer whose plan does not include them.
-                */
-                tradeIdeas={
-                  warTrades || (warTradesAccess && !warTradesAccess.unlocked) ? (
-                    <WarTradeIdeas view={warTrades} access={warTradesAccess} />
-                  ) : null
-                }
-                /* War Room phase 3: how this league is won, and next season. Free; each half drawn when read. */
-                brief={
-                  warStrategy && (warStrategy.format || warStrategy.nextSeason || warStrategy.card) ? (
-                    <WarStrategyBrief
-                      format={warStrategy.format}
-                      nextSeason={warStrategy.nextSeason}
-                      /*
-                        War Room phase 4: "Plan with Chimmy", prefilled with everything this view computed.
-                        `trades` is null for a viewer without trade_depth, so a paid idea never reaches their prompt.
-                      */
-                      plan={{
-                        leagueId: scout.league.id,
-                        input: {
-                          leagueName: scout.league.name,
-                          card: warStrategy.card,
-                          trades: warStrategy.trades?.trades ?? null,
-                          format: warStrategy.format,
-                          nextSeason: warStrategy.nextSeason,
-                          campaign: warStrategy.campaign,
-                          warChest: warStrategy.warChest,
-                          playoffReady: warStrategy.playoffReady,
-                          race: warStrategy.race,
-                        },
-                      }}
-                    />
-                  ) : null
-                }
-                eliminationStanding={
-                  ctx.weekLineups?.byLeague[scout.league.id]?.unpaired
-                    ? (ctx.weekLineups.byLeague[scout.league.id]?.standing ?? null)
-                    : null
-                }
-                leaguePlan={
-                  /* Best ball has no lineup to set; Scout's format note says so, and the plan would only repeat it. */
-                  leagueGamePlan?.available && !scout.format.bestBall ? (
-                    <GamePlan
-                      data={leagueGamePlan.data}
-                      nowIso={new Date().toISOString()}
-                      weekHref={`/core/week?league=${encodeURIComponent(scout.league.id)}`}
-                      waiversHref={`/core/waivers?league=${encodeURIComponent(scout.league.id)}`}
-                      showHead={false}
-                      scope="league"
-                    />
-                  ) : null
-                }
+              <LeagueWarRoom
+                scout={scout} scoutEdge={scoutEdge} scoutEdgeAccess={scoutEdgeAccess}
+                warTradesAccess={warTradesAccess} warStrategy={warStrategy} leagueGamePlan={leagueGamePlan}
+                nowIso={new Date().toISOString()}
+                eliminationStanding={ctx.weekLineups?.byLeague[scout.league.id]?.unpaired
+                  ? (ctx.weekLineups.byLeague[scout.league.id]?.standing ?? null) : null}
               />
             ) : scoutLoadFailed ? (
               /*

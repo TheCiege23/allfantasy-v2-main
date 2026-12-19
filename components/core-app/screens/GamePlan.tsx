@@ -56,6 +56,7 @@ import '@/components/core-app/af-game-plan.css'
  */
 
 export type GamePlanProps = {
+  teamHref?: string
   data: GameDayTriage
   /** Server-rendered instant, so the first paint agrees with the loader's sort. */
   nowIso: string
@@ -325,7 +326,7 @@ function SkippedLeagues({ skipped }: { skipped: SkippedLeague[] }) {
   )
 }
 
-function Row({ row, nowIso }: { row: TriageRow; nowIso: string }) {
+function Row({ row, nowIso, teamHref }: { teamHref?: string; row: TriageRow; nowIso: string }) {
   const { m, copy } = useGpCopy()
   const locked = row.kickoff ? lockState(row.kickoff, nowIso).state === 'locked' : false
 
@@ -408,7 +409,7 @@ function Row({ row, nowIso }: { row: TriageRow; nowIso: string }) {
               className="af-gp-swap"
               href={
                 row.leagues.length === 1
-                  ? `/core/my-team?league=${encodeURIComponent(row.leagues[0]!.leagueId)}`
+                  ? teamHref ?? `/core/my-team?league=${encodeURIComponent(row.leagues[0]!.leagueId)}`
                   : '/core/my-team'
               }
             >
@@ -429,6 +430,7 @@ export function GamePlan({
   weekHref,
   waiversHref,
   showHead = true,
+  teamHref,
   scope = 'all',
 }: GamePlanProps) {
   const { m } = useGpCopy()
@@ -531,7 +533,7 @@ export function GamePlan({
         <ul className="af-gp-list">
           {rows.map((r) => (
             /* Sport in the key: a Sleeper id can exist in two sports, and the list now holds both. */
-            <Row key={`${r.player.sport}:${r.player.sleeperId}`} row={r} nowIso={nowIso} />
+            <Row key={`${r.player.sport}:${r.player.sleeperId}`} row={r} nowIso={nowIso} teamHref={teamHref} />
           ))}
         </ul>
       ) : emptySlots.length > 0 ? null : (
@@ -553,7 +555,7 @@ export function GamePlan({
           sentence explained an absence that a link now fills. Say where the answer is instead.
         */}
         <p className="af-gp-limits">
-          {m.limits}
+          {teamHref ? 'Review moves on your team. For imported leagues, submit official lineup changes on the original platform.' : m.limits}
         </p>
         <div className="af-gp-links">
           <Link className="af-gp-cta" href={weekHref}>

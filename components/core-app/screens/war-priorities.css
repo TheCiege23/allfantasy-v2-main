@@ -1,0 +1,21 @@
+.af-core .af-sc[data-dynasty-room] { width: 100%; max-width: none; min-width: 0; }
+.af-core [data-dynasty-room] .af-gp { width: 100%; max-width: none; }
+.af-core [data-dynasty-room] .af-gp-name, .af-core [data-dynasty-room] .af-sc-vs-name { font-size: 17px; }
+.af-core [data-dynasty-room] :is(.af-gp-note,.af-gp-meta,.af-gp-swap,.af-sc-vs-meta,.af-sc-basis,.af-sc-vs-h2h,.af-gp-when) { font-size: 14px; line-height: 1.5; }
+.af-core [data-dynasty-room] .af-gp-note { max-width: 95ch; }
+.af-core [data-dynasty-room] .af-gp-chip { font-size: 13px; }
+.af-core .af-war-actions { padding: clamp(14px,2vw,24px); font: 500 16px/1.5 Archivo,sans-serif; color: var(--text); }
+.af-core .af-war-actions header { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.af-core .af-war-actions h2 { color: var(--accent); font: 400 28px/1.3 var(--af-script-face,'Sedgwick Ave Display',Archivo,sans-serif); }
+.af-core .af-war-actions :is(a,button) { color: var(--accent); font-weight: 700; padding-block: 8px; }
+.af-core .af-war-actions ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(245px,100%),1fr)); list-style: none; gap: 12px; margin: 12px 0; padding: 0; }
+.af-core .af-war-actions li { background: var(--surface2); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 12px; padding: 15px; overflow-wrap: anywhere; }
+.af-core .af-war-actions li[data-kind=watch] { border-left-color: #edba5c; }
+.af-core .af-war-actions li[data-kind=hole] { border-left-color: #ff617d; }
+.af-core .af-war-actions :is(b,small,strong) { display: block; }
+.af-core .af-war-actions strong { color: var(--accent); }
+.af-core .af-war-actions :is(p,small) { color: var(--muted); margin-top: 8px; font-size: 14px; }
+@media (prefers-reduced-motion:no-preference) {
+  .af-core .af-war-actions li { transition: transform .2s ease; }
+  .af-core .af-war-actions li:hover { transform: translateY(-2px); }
+}
