@@ -2850,6 +2850,13 @@ function LeagueTabRouter({
         if (isPredraftLifecycle) return <MatchupAfterDraftNote onGoToDraft={() => onSelectTab('draft')} />
         return oneLeagueWeek(<NativeMatchupScreen league={selectedLeague} onSelectTab={goTo} />)
       case 'lineup':
+        // Imported dynasty teams use the roster branch below. Their provider
+        // roster may have no AF starter template for the native editor.
+        if (isDynastyLeague(selectedLeague)) {
+          if (!isNativePlatform(selectedLeague.platform)) break
+          return <DynastyTeam key={leagueId} leagueId={leagueId} pirate={hasPirateSurface(selectedLeague)}
+            manager={<NativeLineupScreen league={selectedLeague} userTeam={userTeam} onSelectTab={goTo} />} />
+        }
         return <NativeLineupScreen league={selectedLeague} userTeam={userTeam} onSelectTab={goTo} />
       case 'waivers':
         return otherHalf('waivers', <NativeWaiversScreen league={selectedLeague} />)
