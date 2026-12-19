@@ -102,3 +102,8 @@ export function onFirstInteraction(start: () => void, win: Window = window, fall
     stopListening()
   }
 }
+
+/** iOS browsers use WebKit too. Chromium reports AppleWebKit for compatibility. */
+export function needsWebKitReplayWorkaround(ua: string): boolean {
+  return /AppleWebKit\//i.test(ua) && !/(?:Chrome|Chromium|HeadlessChrome)\//i.test(ua)
+}

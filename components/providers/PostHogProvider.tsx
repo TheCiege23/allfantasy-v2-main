@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import { useSession } from 'next-auth/react'
 import { appPlatformProperties } from '@/lib/platform/appPlatform'
 import { afterPageLoad, holdCallsUntilLoaded } from '@/lib/analytics/posthogDeferredStart'
-import { ADD_ONS_OFF_AT_START, onFirstInteraction, turnOnAddOns } from '@/lib/analytics/posthogAddOns'
+import { needsWebKitReplayWorkaround, ADD_ONS_OFF_AT_START, onFirstInteraction, turnOnAddOns } from '@/lib/analytics/posthogAddOns'
 
 /**
  * Reads the authenticated session and calls posthog.identify() so that page
@@ -104,6 +104,11 @@ function startPostHog(token: string, hold: ReturnType<typeof holdCallsUntilLoade
     // third party inside the replay. Inputs are masked by the project's replay settings
     // (maskAllInputs), and the Privacy Policy discloses recordings under 2.2.
     enable_recording_console_log: false,
+    // WebKit can reject gzip Blob reads during navigation. Avoid per-event
+    // compression there while retaining replay and HTTP request compression.
+    ...(needsWebKitReplayWorkaround(navigator.userAgent)
+      ? { session_recording: { compress_events: false } }
+      : {}),
     debug: process.env.NODE_ENV === 'development',
     // Recording, surveys, chat and dead clicks start later: onFirstInteraction below.
     ...ADD_ONS_OFF_AT_START,

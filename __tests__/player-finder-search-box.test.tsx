@@ -16,13 +16,10 @@ function onDocClick(e: Event) {
     e.preventDefault()
   }
 }
+// A mocked Link that renders an anchor would conceal a return to the slow
+// router transition. The browser must own both pointer and Enter navigation.
 vi.mock('next/link', () => ({
-  __esModule: true,
-  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode } & Record<string, unknown>) => (
-    <a href={href} {...(rest as Record<string, string>)}>
-      {children}
-    </a>
-  ),
+  default: () => { throw new Error('Player suggestions require native navigation') },
 }))
 
 /*

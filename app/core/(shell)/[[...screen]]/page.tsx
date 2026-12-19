@@ -310,7 +310,7 @@ import { CoreScreenArea } from '@/components/core-app/coreNavPending'
 import CoreScreenErrorBoundary from '@/components/core-app/CoreScreenErrorBoundary'
 import { PublishShellSignals, type ShellUrgencyBadges } from '@/components/core-app/shellSignals'
 import { PublishRailScores } from '@/components/core-app/railScores'
-import { createRailGate, openRailGate } from '@/lib/core-app/railAfterCards'
+import { createRailGate, openRailGate, screenNeedsLineups } from '@/lib/core-app/railAfterCards'
 import { recordCompletedSpan, recordRootDuration, recordRootNumber } from '@/lib/observability/rootTiming'
 import { loopBusyPctSince, markLoop } from '@/lib/observability/loopBusy'
 import { CoreHomeCards, emptyHomeLoads, type HomeLoads } from '@/components/core-app/home/HomeCards'
@@ -2279,12 +2279,7 @@ async function CoreScreenBody({ ctx }: { ctx: CoreScreenContext }) {
    */
   const timer = createRenderTimer('core-screen')
   try {
-    /*
-     * The rail's lineups, awaited HERE rather than by the shell. Every screen that reads
-     * `ctx.weekLineups` (Your week, the league Overview, War Room, Standings, Live) gets exactly the
-     * value it got before; only the cross-league home — which reads none of it — skips the wait.
-     */
-    const weekLineups = ctx.activeKey === 'home' && !ctx.selectedLeagueId ? null : await ctx.weekLineupsRead
+    const weekLineups = screenNeedsLineups(ctx.activeKey, ctx.selectedLeagueId) ? await ctx.weekLineupsRead : null
     return await CoreScreenBodyRender({ ctx: { ...ctx, weekLineups } })
   } finally {
     timer.done({ screen: ctx.activeKey, segment: ctx.segment, league: Boolean(ctx.selectedLeagueId) })
@@ -2388,6 +2383,12 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * screens whose loaders ALSO skip work for a locked viewer.
    */
   const corePaywallRead = resolveCorePaywall(userId, { email: viewerEmail, now })
+  // Independent finder reads can start alongside the access check. Keep detail
+  // and league-specific reads below their paywall and saved-scope checks.
+  const playerSport = normalizeFinderSport(sp.sport)
+  const finderPicksRead = activeKey === 'players' && userId ? getFinderLeaguePicks(userId) : null
+  const playerMatchesRead = activeKey === 'players' ? searchFinderPlayers(playerQuery, 12, playerSport).catch(() => []) : []
+  const trendingAddsRead = activeKey === 'players' ? loadTrendingAdds(now, playerSport ?? 'NFL').catch(() => null) : Promise.resolve(null)
 
   /*
    * ⚠ THE TRADE CENTER'S TWO READS START HERE, BESIDE THE PAYWALL, not after every await above where
@@ -2799,12 +2800,11 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * the leagues played NOW (finderLeaguePicks.ts). Every Player Finder read below that is not held
    * to one league uses `finderLeagueIds`. A held league (?league=) still wins.
    */
-  const finderSavedPicks = activeKey === 'players' && userId ? await getFinderLeaguePicks(userId) : null
+  const finderSavedPicks = await finderPicksRead
   const finderScope = resolveLeagueScope(playedLeagues.map((l) => l.id), finderSavedPicks)
   const finderLeagueIds = finderScope.leagueIds
 
-  const playerSport = normalizeFinderSport(sp.sport)
-  const playerMatches = activeKey === 'players' ? await searchFinderPlayers(playerQuery, 12, playerSport).catch(() => []) : []
+  const playerMatches = await playerMatchesRead
   /*
    * A held DYNASTY league (the shell's own `dynastyEra`): age / ROOKIE / PROSPECT chips on the results,
    * from ONE batched SportsPlayer read for every match (lib/core-app/dynastyMarkerRead.ts). The league
@@ -2977,9 +2977,9 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
       team: playerDetail.player.team,
     })
   }
-  const recentPlayerSearches =
+  const recentPlayerSearchesRead =
     activeKey === 'players' && userId
-      ? await listRecentPlayerSearches(userId, {
+      ? listRecentPlayerSearches(userId, {
           exclude: playerDetail
             ? { sport: playerDetail.player.sport, externalId: playerDetail.player.externalId }
             : null,
@@ -3002,17 +3002,14 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
     return [...counts].map(([sport, leagues]) => ({ sport, leagues }))
   })()
 
-  // Most added this week — one aggregate per sport for every viewer, cached 15 minutes (trendingAdds.ts).
-  const trendingAdds = activeKey === 'players' ? await loadTrendingAdds(new Date(), playerSport ?? 'NFL').catch(() => null) : null
-
   /*
    * Game-day home (2026-09-06): your flagged starters across every league,
    * with their locks — only when NO player is open, on the finder's own
    * bounded joins (never the lineup-actions engine).
    */
-  const gameDayTriage =
+  const gameDayTriageRead =
     activeKey === 'players' && userId && !playerDetail
-      ? await loadGameDayTriage(userId, homeLeagueIds).catch(() => null)
+      ? loadGameDayTriage(userId, homeLeagueIds).catch(() => null)
       : null
 
   /*
@@ -3040,7 +3037,6 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * (trendingFree.ts) — the rail's "Free in 9 of yours · add" line. Each fails to null, which
    * hides only its own piece.
    */
-  const trendingIds = trendingAdds?.rows.map((r) => r.sleeperId) ?? []
   const [playerShares, playerFollowing, weeklyMvp, trendingFreeIn] =
     activeKey === 'players' && userId && !playerDetail
       ? await Promise.all([
@@ -3050,7 +3046,10 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             .catch(() => null),
           // Last week's MVP is read from Sleeper NFL scores only (weeklyMvp.ts): no card on another sport's tab.
           !playerSport || playerSport === 'NFL' ? loadWeeklyMvp(userId).catch(() => null) : Promise.resolve(null),
-          trendingIds.length > 0 ? loadTrendingFreeIn(userId, finderLeagueRefs, trendingIds).catch(() => null) : Promise.resolve(null),
+          trendingAddsRead.then((adds) => {
+            const ids = adds?.rows.map((r) => r.sleeperId) ?? []
+            return ids.length ? loadTrendingFreeIn(userId, finderLeagueRefs, ids).catch(() => null) : null
+          }),
         ])
       : [null, null, null, null]
   /*
@@ -3058,6 +3057,9 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * unavailable (or the read failed), and the button is then not offered — a bell that cannot save
    * is worse than none.
    */
+  const [gameDayTriage, recentPlayerSearches, trendingAdds] = await Promise.all([
+    gameDayTriageRead, recentPlayerSearchesRead, trendingAddsRead,
+  ])
   const openPlayerFollowKey = playerDetail ? followKeyFor(playerDetail.player) : null
   const followingOpenPlayer =
     activeKey === 'players' && userId && playerDetail && openPlayerFollowKey

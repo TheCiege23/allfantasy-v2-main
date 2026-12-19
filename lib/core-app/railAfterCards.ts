@@ -45,3 +45,8 @@ export function createRailGate(maxWaitMs: number = RAIL_AFTER_CARDS_MAX_WAIT_MS)
 export function openRailGate(): RailGate {
   return { opened: Promise.resolve(), releaseAfter: () => undefined }
 }
+
+/** The sidebar streams separately. Only screens consuming matchup data need to wait for it. */
+export function screenNeedsLineups(screen: string, selectedLeagueId: string | null): boolean {
+  return screen === 'home' ? Boolean(selectedLeagueId) : ['war-room', 'week', 'standings', 'live'].includes(screen)
+}
