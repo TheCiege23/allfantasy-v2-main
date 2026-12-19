@@ -2344,7 +2344,8 @@ export function top25Href(sport: string, scope: 'my' | 'all', showAll: boolean, 
 
 function syncViewToUrl(sport: string, scope: 'my' | 'all') {
   try {
-    window.history.replaceState(window.history.state, '', liveViewUrl(window.location.href, sport, scope))
+    // Let the App Router publish these filters to useSearchParams in the Open League link.
+    window.history.replaceState(null, '', liveViewUrl(window.location.href, sport, scope))
   } catch {
     // An address bar we cannot write is a convenience lost, never a broken screen.
   }
