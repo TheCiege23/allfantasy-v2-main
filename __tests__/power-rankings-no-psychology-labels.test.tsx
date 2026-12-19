@@ -21,6 +21,14 @@ vi.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { id: 'viewer-1' } }, status: 'authenticated' }),
 }))
 
+// The 3-5 year plan button sits inside PlanLockedButton. Without this mock the entitlement lookup
+// hits the stubbed fetch (404), resolves to "no access" after the first render, and swaps the button
+// for an upgrade link part-way through the test: a timing flake on main (Unit tests 3/4, 2026-12-14).
+// This suite is about psychology labels, not plan gating, so the viewer simply has the plan.
+vi.mock('@/hooks/useEntitlement', () => ({
+  useEntitlement: () => ({ featureAccess: true, loading: false, upgradePath: '/upgrade', hasAccess: () => true }),
+}))
+
 import PowerRankingsPage from '@/components/core-app/rankings/power/PowerRankingsPanel'
 
 /** What the retired profile generator used to return — the label a viewer must never see. */
