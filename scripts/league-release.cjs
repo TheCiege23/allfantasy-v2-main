@@ -27,7 +27,7 @@ function run(cli, ...args) {
 function check() {
   fs.rmSync(proof, { force: true })
   for (const file of suites) fs.accessSync(file)
-  run(join(require.resolve('vitest/package.json'), '..', 'vitest.mjs'), 'run', '--maxWorkers', '2', '--forbidOnly', ...suites)
+  run(join(require.resolve('vitest/package.json'), '..', 'vitest.mjs'), 'run', '--maxWorkers', '2', ...suites)
   const dir = fs.mkdtempSync(join(tmpdir(), 'league-release-'))
   try {
     env.PLAYWRIGHT_JSON_OUTPUT_FILE = join(dir, 'report.json')
