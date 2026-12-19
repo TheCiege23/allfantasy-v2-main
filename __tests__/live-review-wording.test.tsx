@@ -61,7 +61,7 @@ describe('🛑 Waiver intelligence on /core is styled', () => {
   })
 
   it('the Waivers screen mounts it as core, and the stylesheet maps the palette onto /core tokens', () => {
-    expect(src('components/core-app/screens/Waivers.tsx')).toContain('<WaiverIntel leagueId={data.league.id} surface="core" />')
+    expect(src('components/core-app/screens/Waivers.tsx')).toContain('<WaiverIntel leagueId={data.league.id} surface="core" remaining={data.budget.available ? data.budget.data.faabRemaining : null} />')
     const css = src('components/decide/broadcast-deck.css')
     expect(css).toMatch(/\.bdx\.bdx-embed-core\s*\{[^}]*--bdx-panel:\s*var\(--surface/)
     expect(css).toMatch(/\.bdx\.bdx-embed\s*\{[^}]*background:\s*none/)
