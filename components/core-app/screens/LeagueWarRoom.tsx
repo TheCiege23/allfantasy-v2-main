@@ -9,7 +9,7 @@ export type LeagueRoomData = {
   scout: ScoutProps['data']
   scoutEdge: ScoutProps['edge']
   scoutEdgeAccess: ScoutProps['edgeAccess']
-  warTradesAccess: ScoutProps['edgeAccess']
+  warTradesAccess: NonNullable<ScoutProps['edgeAccess']> | null
   warStrategy: Awaited<ReturnType<typeof loadWarLeagueStrategy>> | null
   leagueGamePlan: Awaited<ReturnType<typeof loadGameDayTriage>> | null
   eliminationStanding?: ScoutProps['eliminationStanding']
