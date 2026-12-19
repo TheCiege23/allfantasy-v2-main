@@ -37,6 +37,8 @@ import { scopeSwitcherMessages } from '@/lib/core-app/messages/scopeSwitcher'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
 import { PlayoffFilterSelect } from './PlayoffFilterSelect'
+import { useLeagueView } from './useLeagueView'
+import { clearLeagueFilters } from '@/lib/core-app/leagueView'
 import { matchesPlayoffFilter, playoffCounts, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
 import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
@@ -82,6 +84,8 @@ export function ScopeResetLink({ children, className, current }: { children: Rea
 }
 
 export type ScopeSwitcherLeague = {
+  needs?: boolean
+  live?: boolean
   position?: PlayoffPosition
   bracket?: PlayoffBracketStatus
   id: string
@@ -111,6 +115,7 @@ export type ScopeSwitcherField =
   | { state: 'chopped'; week: number | null }
 
 type Props = {
+  viewerId?: string | null
   leagues: ScopeSwitcherLeague[]
   /** The current scope's URL value (`fav`, `sport:NFL`, …) or null for all leagues. */
   scopeValue: string | null
@@ -196,7 +201,7 @@ function platformTone(platform: string): string {
 
 const SETTINGS_LEAGUES_HREF = '/settings?tab=preferences&returnTo=%2Fcore#your-leagues'
 
-export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, favoriteIds, leagueScreen, hiddenIds = [], archivedIds = [] }: Props) {
+export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLeagueId, favoriteIds, leagueScreen, hiddenIds = [], archivedIds = [] }: Props) {
   const router = useRouter()
   const pathname = usePathname() ?? '/core'
   /*
@@ -209,11 +214,25 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
   const railMsg = useMessages(railRowMessages)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [playoffs, setPlayoffs] = useState<PlayoffFilter>('all')
-  const [filter, setFilter] = useState<ListFilter>(() => filterFromScope(scopeValue))
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(favoriteIds))
+  const { view, update } = useLeagueView(viewerId)
+  const playoffs = view.playoffs
+  const setPlayoffs = (value: PlayoffFilter) => update({ playoffs: value })
+  const commissionerCount = leagues.filter(l => l.isCommissioner).length
+  const activity = view.rail === 'live' || view.rail === 'needs' ? view.rail : null
+  const activityCount = activity ? leagues.filter(l => l[activity]).length : 0
+  const running = view.rail === 'commissioner' && commissionerCount > 0
+  const [override, setOverride] = useState<string | null>(null)
+  const filter = useMemo<ListFilter>(() => scopeValue && scopeValue !== override ? filterFromScope(scopeValue) :
+    { sport: view.sport, platform: view.platform, fav: view.favorites && favorites.size > 0 },
+    [scopeValue, override, view, favorites])
+  function setFilter(next: (value: ListFilter) => ListFilter) {
+    setOverride(scopeValue)
+    const { fav, sport, platform } = next(filter)
+    update({ favorites: fav, sport, platform })
+  }
   const [editing, setEditing] = useState(false)
   const [showHidden, setShowHidden] = useState(false)
-  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(favoriteIds))
   const panelRef = useRef<HTMLDivElement>(null)
   const scrimRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -247,8 +266,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
     if (open) return
     setQuery('')
     setEditing(false)
-    setPlayoffs('all')
-    setFilter(filterFromScope(scopeValue))
+    setOverride(null)
   }, [open, scopeValue])
 
   const options = useMemo(() => scopeOptions(leagues, favorites), [leagues, favorites])
@@ -301,8 +319,8 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
             platformLabel(l.platform).toLowerCase().includes(q),
         )
       : ordered.filter((l) => revealHidden || !hidden.has(l.id) || l.id === selectedLeagueId)
-    return matched.filter((l) => passes(filter, l, favorites))
-  }, [offered, orderOverride, labels, q, revealHidden, hidden, selectedLeagueId, filter, favorites])
+    return matched.filter((l) => (!activity || !activityCount || l[activity]) && (view.source === 'all' || (platformOf(l) === 'allfantasy') === (view.source === 'hosted')) && (!running || l.isCommissioner) && passes(filter, l, favorites))
+  }, [offered, orderOverride, labels, q, revealHidden, hidden, selectedLeagueId, filter, favorites, running, view.source, activity, activityCount])
 
   const countsByPlayoff = useMemo(() => playoffCounts(scopedLeagues), [scopedLeagues])
   const shownLeagues = useMemo(() => playoffs === 'all' ? scopedLeagues :
@@ -416,7 +434,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
   const sportOptions = options.filter((o) => o.group === 'sport')
   const platformOptions = options.filter((o) => o.group === 'platform')
   const favCount = options.find((o) => o.group === 'favorites')?.count ?? 0
-  const anyFilter = filter.fav || filter.sport != null || filter.platform != null
+  const anyFilter = activityCount > 0 || view.source !== 'all' || running || filter.fav || filter.sport != null || filter.platform != null
 
   const fieldText = (f: ScopeSwitcherField) =>
     f.state === 'chopped'
@@ -592,7 +610,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
             <div className="af-scope-filters">
               <div className="af-scope-group" role="group" aria-label={m.scope}>
                 <div className="af-scope-chips">
-                  {chip('all', !anyFilter && playoffs === 'all', leagues.length, () => { setFilter(NO_FILTER); setPlayoffs('all') }, scopeLabelText('All leagues', language))}
+                  {chip('all', !anyFilter && playoffs === 'all', leagues.length, () => { setOverride(scopeValue); update(clearLeagueFilters) }, scopeLabelText('All leagues', language))}
                   {chip(
                     'fav',
                     filter.fav,
@@ -601,6 +619,12 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
                     <>★ {m.favorites}</>,
                     { disabled: favCount === 0, title: favCount === 0 ? m.starToUse : undefined },
                   )}
+                  {activity && activityCount > 0 && chip(activity, true, activityCount,
+                    () => update({ rail: 'all', chip: null }), railMsg.filterLabel(activity))}
+                  {view.source !== 'all' && chip('source', true, scopedLeagues.length, () => update({ source: 'all' }),
+                    view.source === 'hosted' ? railMsg.hostedSource : railMsg.syncedSource)}
+                  {commissionerCount > 0 && chip('commissioner', running, commissionerCount,
+                    () => update({ rail: running ? 'all' : 'commissioner' }), railMsg.filterLabel('commissioner'))}
                   <PlayoffFilterSelect value={playoffs} counts={countsByPlayoff} onChange={setPlayoffs} />
                   {hiddenCount > 0 && !editing ? (
                     <button
@@ -674,7 +698,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
                   ) : null}
                 </div>
               ) : null}
-              {offerHome && playoffs === 'all' ? (
+              {offerHome && !activityCount && view.source === 'all' && !running && playoffs === 'all' ? (
                 <Link
                   href={filterHref(homeValue ?? null)}
                   className="af-scope-apply"

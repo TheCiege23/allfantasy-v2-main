@@ -188,6 +188,18 @@ describe('the /league rail', () => {
 })
 
 describe('hosted league switcher commissioner scope', () => {
+  it('intersects postseason and commissioner filters and resets both from mobile', () => {
+    const c = draw({ brackets: { f1: 'contention', f2: 'contention', b1: 'champion' } })
+    fireEvent.click(list(c).querySelector('[data-filter="commissioner"]')!)
+    fireEvent.change(list(c).querySelector('.af-playoff-filter select')!, { target: { value: 'contention' } })
+    fireEvent.click(c.querySelector('.nl-mobile-league')!)
+    const mobile = c.querySelector('.nl-switcher-filters')!
+    expect(mobile.querySelector('select')?.value).toBe('contention')
+    expect(c.querySelectorAll('.nl-switcher-list a.nl-rail-tile')).toHaveLength(1)
+    fireEvent.click(mobile.querySelector('button')!)
+    expect(list(c).querySelector('select')?.value).toBe('all')
+    expect(list(c).querySelectorAll('a.nl-rail-tile')).toHaveLength(6)
+  })
   it.each([0, 6, 11])('shows the same %i commissioner leagues on desktop and mobile', count => {
     const rows = Array.from({ length: 11 }, (_, i) => lg('row-' + i, 'Team ' + i, 'NFL', { isCommissioner: i < count }))
     const c = draw({}, rows)
@@ -202,7 +214,9 @@ describe('hosted league switcher commissioner scope', () => {
     expect(mobile?.textContent).toContain(String(count))
     expect(desktop?.querySelector('.af-rail-filter-count')?.textContent).toBe(String(count))
     fireEvent.click(desktop!)
-    fireEvent.click(mobile!)
+    expect(mobile?.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(c.querySelector('.nl-switcher-filters') as HTMLElement).getByText('Full view'))
+    expect(within(list(c) as HTMLElement).getByText('Full view').getAttribute('aria-pressed')).toBe('true')
     const links = (node: Element) => Array.from(node.querySelectorAll('a.nl-rail-tile'), a => a.getAttribute('href'))
     const sheet = c.querySelector('.nl-switcher-list')!
     expect(links(sheet)).toHaveLength(count)

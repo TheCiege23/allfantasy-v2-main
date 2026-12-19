@@ -3,6 +3,11 @@
 import { ProgressPill, useLeagueProgress } from '@/components/core-app/LeagueProgress'
 import '@/components/core-app/home/af-core-overview.css'
 
+import { LeagueNavigation, leagueScope } from '../LeagueScopeChips'
+import { clearLeagueFilters } from '@/lib/core-app/leagueView'
+import { matchesPlayoffFilter } from '@/lib/core-app/playoffFilter'
+import { railRowMessages } from '@/lib/core-app/messages/railRow'
+import { useLeagueView } from '../useLeagueView'
 import Link from 'next/link'
 import { OptionalInfo } from '../OptionalInfo'
 import { CoreNavIcon } from '../CoreNavIcon'
@@ -17,7 +22,7 @@ import { homeGlanceMessages } from '@/lib/core-app/messages/homeGlance'
 import { formatLabelText } from '@/lib/core-app/dashboard3aCopy'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
-import { PlayoffBracketLabel, PlayoffBrackets } from '@/components/core-app/PlayoffPositionLabel'
+import { PlayoffBracketLabel, PlayoffBrackets, PlayoffPositions } from '@/components/core-app/PlayoffPositionLabel'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
 import type { GlanceGroup, GlanceReason, GlanceRow, HomeGlance as HomeGlanceData } from '@/lib/core-app/homeGlance'
 import '@/components/core-app/home/af-home-glance.css'
@@ -51,19 +56,8 @@ export function HomeGlance({
 }) {
   const m = useMessages(homeGlanceMessages)
   const large = leagueCount > 10
-  const storageKey = 'af-home-view:' + (viewerId ?? 'local')
-  const [preference, setPreference] = useState<{ key: string; full: boolean } | null>(null)
-  useEffect(() => {
-    if (!large) return
-    try {
-      setPreference({ key: storageKey, full: localStorage.getItem(storageKey) === 'full' })
-    } catch { /* Keep the default when device storage is unavailable. */ }
-  }, [large, storageKey])
-  const focused = large && !(preference?.key === storageKey && preference.full)
-  function chooseView(full: boolean) {
-    setPreference({ key: storageKey, full })
-    try { localStorage.setItem(storageKey, full ? 'full' : 'focus') } catch { /* Session only. */ }
-  }
+  const { view, chooseView, update } = useLeagueView(viewerId)
+  const focused = large && !view.full
   const [clock, setClock] = useState(nowMs)
   useEffect(() => {
     if (!feed) return
@@ -86,6 +80,26 @@ export function HomeGlance({
       [needs[0].league, ...needs[0].islands].some(row => row.href === primary?.href && row.reasons.some(r => r.kind === 'waiver')))
   const rows = [...needs, ...set].flatMap(({ league, islands }) => [league, ...islands])
   const runsLeague = rows.some((row) => row.isCommissioner)
+  // Keep urgent account-wide actions visible. Only narrow the two league lists below them.
+  const { favorites, live } = useContext(LeagueNavigation)
+  const brackets = useContext(PlayoffBrackets)
+  const positions = useContext(PlayoffPositions)
+  const labels = useMessages(railRowMessages)
+  const scope = leagueScope(view, favorites)
+  const rail = (view.rail === 'commissioner' && !runsLeague) || (view.rail === 'live' && !live.size) ? 'all' : view.rail
+  const filtering = scope.active || rail !== 'all' || view.playoffs !== 'all'
+  function visible(groups: GlanceGroup[]) {
+    if (!filtering) return groups
+    return groups.flatMap(group => {
+      const [league, ...islands] = [group.league, ...group.islands].filter(row =>
+        scope.matches(row) && (rail !== 'commissioner' || row.isCommissioner) &&
+        (rail !== 'live' || live.has(row.id)) && matchesPlayoffFilter(view.playoffs, positions[row.id], brackets[row.id]))
+      return league ? [{ league, islands }] : []
+    })
+  }
+  const visibleNeeds = visible(needs)
+  const visibleSet = rail === 'needs' ? [] : visible(set)
+  const shown = rowCount(visibleNeeds) + rowCount(visibleSet)
   const scores = rows.map((row) => row.score)
     .filter((score) => score !== null && score !== undefined)
   const ahead = scores.filter((score) => score.you > score.opponent).length
@@ -185,14 +199,18 @@ export function HomeGlance({
         </Link>
       )}
       {!focused && extras}
-      {needs.length > 0 ? (
-        <GlanceList title={m.needsYouList} count={needCount} groups={needs} testId="home-glance-needs" limit={focused ? 3 : NEEDS_SHOWN} />
+      {filtering && <div className="af-hgl-view">
+        <span>{labels.filterGroupAria} · {shown} / {rows.length}</span>
+        <button type="button" onClick={() => update(clearLeagueFilters)}>{labels.filterLabel('all')}</button>
+      </div>}
+      {visibleNeeds.length > 0 ? (
+        <GlanceList title={m.needsYouList} count={rowCount(visibleNeeds)} groups={visibleNeeds} testId="home-glance-needs" limit={focused ? 3 : NEEDS_SHOWN} />
       ) : null}
-      {set.length > 0 ? (
+      {visibleSet.length > 0 ? (
         <GlanceList
           title={m.allSetList}
-          count={set.reduce((n, g) => n + 1 + g.islands.length, 0)}
-          groups={set}
+          count={rowCount(visibleSet)}
+          groups={visibleSet}
           testId="home-glance-set"
           link={{ href: '/import', label: m.createOrImport }}
           folded={focused ? 'always' : true}

@@ -186,6 +186,18 @@ describe('HomeGlance — what the top of the home says', () => {
     expect(screen.getByRole('link', { name: 'Create or import' })).toBeTruthy()
   })
 
+  it('restores the commissioner list but keeps the account-wide urgent action visible', () => {
+    localStorage.setItem('af-league-view:mix', JSON.stringify({ current: { rail: 'commissioner' } }))
+    const glance = buildHomeGlance([league('managed', { hurtStarters: 1 }), league('run', { isCommissioner: true })])
+    const { container } = render(<HomeGlance viewerId="mix" glance={glance} leagueCount={2} streakDays={null} />)
+    expect(container.querySelectorAll('.af-hgl-row')).toHaveLength(1)
+    expect(container.querySelector('.af-hgl-row')?.getAttribute('data-league-id')).toBe('run')
+    expect(screen.getByTestId('home-glance-primary').textContent).toContain('managed')
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    expect(container.querySelectorAll('.af-hgl-row')).toHaveLength(2)
+    localStorage.removeItem('af-league-view:mix')
+  })
+
   it('switches after ten leagues and remembers full view for this viewer only', () => {
     const many = Array.from({ length: 11 }, (_, i) => league(String(i), { hurtStarters: 1 }))
     const view = (n: number, id: string) => <HomeGlance viewerId={id} glance={buildHomeGlance(many.slice(0, n))} leagueCount={n} streakDays={null} />

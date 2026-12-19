@@ -9,18 +9,22 @@ import { ScrollableTabs } from '../ScrollableTabs'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import { PlayoffBrackets, PlayoffPositions } from '../PlayoffPositionLabel'
+import { LeagueNavigation } from '../LeagueScopeChips'
+import { useLeagueView } from '../useLeagueView'
+import { clearLeagueFilters, type LeagueView } from '@/lib/core-app/leagueView'
 import { PlayoffFilterSelect } from '../PlayoffFilterSelect'
 import { directoryPosition, matchesPlayoffFilter, playoffCounts, playoffSide, type PlayoffFilter } from '@/lib/core-app/playoffFilter'
 import { LeagueAttention } from '../LeagueAttention'
-import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useContext, useMemo, useRef, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { platformOf } from '@/lib/core-app/homeScope'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { groupLeagueHubs } from '@/lib/core-app/leagueHubGroups'
 import { leagueSportCounts, leagueSportKey, leagueSportLabel } from '@/lib/core-app/leagueSports'
-import { hasLeagueSortMetric, isLeagueSortMode, LEAGUE_SORT_OPTIONS, LEAGUE_SORT_STORAGE_KEY, sortLeagues, type LeagueSortMode } from '@/lib/league-list/sortLeagues'
+import { hasLeagueSortMetric, LEAGUE_SORT_OPTIONS, sortLeagues, type LeagueSortMode } from '@/lib/league-list/sortLeagues'
 import type { MyLeaguesData, MyLeaguesLeague, MyLeaguesTier } from '@/lib/core-app/myLeagues'
 import { LeagueHistoryVirtualList } from './LeagueHistoryVirtualList'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
@@ -72,6 +76,7 @@ import { ImportOtherLeaguesCard } from '@/components/import-nudge/ImportOtherLea
  */
 
 export type MyLeaguesV4Props = MyLeaguesData & {
+  favoriteIds?: string[]
   playoffRun?: { commissioner: boolean; scopeIds?: string[]; scopeLabel?: string }
   /**
    * Leagues the account hid from its lists (lib/core-app/leaguePreferences.ts). They leave the tiers
@@ -113,6 +118,7 @@ const TIER_ANCHOR: Record<MyLeaguesTier, string> = {
  */
 
 export function MyLeaguesV4({
+  favoriteIds = [],
   playoffRun,
   leagues,
   history,
@@ -131,62 +137,54 @@ export function MyLeaguesV4({
   const g = useMessages(myLeaguesGuideMessages)
   const view = useMessages(homeGlanceMessages)
   const large = leagues.length > 10
-  const viewKey = 'af-directory-view:' + (viewerId ?? 'local')
-  const [fullKey, setFullKey] = useState<string | null>(null)
-  useEffect(() => {
-    if (!large) return
-    try { setFullKey(localStorage.getItem(viewKey) === 'full' ? viewKey : null) } catch { /* Storage blocked. */ }
-  }, [viewKey, large])
-  function chooseView(full: boolean) {
-    setFullKey(full ? viewKey : null)
-    try { localStorage.setItem(viewKey, full ? 'full' : 'focus') } catch { /* Session only. */ }
+  const { view: saved, update, chooseView } = useLeagueView(viewerId)
+  // A scoped link from the playoff summary is a temporary drill-down.
+  const [linked, setLinked] = useState(Boolean(playoffRun))
+  const prefs = linked ? { ...saved, ...clearLeagueFilters, playoffs: 'active' as const,
+    rail: playoffRun?.commissioner ? 'commissioner' as const : 'all' as const } : saved
+  const change = (patch: Partial<LeagueView>) => {
+    if (linked) setLinked(false)
+    update(linked ? { ...clearLeagueFilters, rail: prefs.rail, playoffs: prefs.playoffs, ...patch } : patch)
   }
+  const favorites = useMemo(() => new Set(favoriteIds), [favoriteIds])
+  const { live } = useContext(LeagueNavigation)
+  const onlyLive = prefs.rail === 'live' && live.size > 0
+  const onlyFavorites = prefs.favorites && favorites.size > 0
   const playoffCopy = useMessages(railRowMessages)
   const positions = useContext(PlayoffPositions)
   const brackets = useContext(PlayoffBrackets)
-  const [resultFilter, setResultFilter] = useState('all')
+  const resultFilter = prefs.result
   const results = useLeagueResults(leagues.map(l => l.id))
-  const [playoffs, setPlayoffs] = useState<PlayoffFilter>(playoffRun ? 'active' : 'all')
+  const playoffs = prefs.playoffs
+  const setPlayoffs = (value: PlayoffFilter) => change({ playoffs: value })
   const scopeIds = useMemo(() => playoffRun?.scopeIds ? new Set(playoffRun.scopeIds) : null, [playoffRun])
   const activeScope = playoffs === 'active' ? scopeIds : null
   const attention = useContext(LeagueAttention)
   const searchInput = useRef<HTMLInputElement>(null)
   const [adding, setAdding] = useState(false)
-  const [running, setRunning] = useState(playoffRun?.commissioner ?? false)
+  const running = prefs.rail === 'commissioner' && counts.commissioner > 0
   const [query, setQuery] = useState('')
-  const [platform, setPlatform] = useState<string>('all')
-  /** `undefined` = all sports; `null` = the leagues with no sport recorded ("Other"). */
-  const [sport, setSport] = useState<string | null | undefined>(undefined)
-  const [showHistory, setShowHistory] = useState(false)
-  const [sortMode, setSortMode] = useState<LeagueSortMode>('default')
-  const [chip, setChip] = useState<ChipKey | null>(null)
+  const platform = platforms.find(p => platformOf({ id: '', platform: p }) === prefs.platform) ?? prefs.platform ?? 'all'
+  const setPlatform = (value: string) => change({ platform: value === 'all' ? null : platformOf({ id: '', platform: value }) })
+  const sport = prefs.sport === 'other' ? null : prefs.sport ?? undefined
+  const setSport = (value: string | null | undefined) => change({ sport: value === undefined ? null : value ?? 'other' })
+  const showHistory = prefs.history
+  const setShowHistory = (history: boolean) => change({ history })
+  const sortMode = prefs.sort
+  const chip = prefs.rail === 'needs' ? 'needs' : prefs.chip
+  const setChip = (value: ChipKey | null) => change({
+    chip: value, rail: running ? 'commissioner' : value === 'needs' ? 'needs' : 'all',
+  })
 
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(LEAGUE_SORT_STORAGE_KEY)
-      if (isLeagueSortMode(saved)) setSortMode(saved)
-    } catch {}
-  }, [])
-
-  const changeSort = (mode: LeagueSortMode) => {
-    setSortMode(mode)
-    try { window.localStorage.setItem(LEAGUE_SORT_STORAGE_KEY, mode) } catch {}
-  }
-
+  const changeSort = (sort: LeagueSortMode) => change({ sort })
   const effectiveSort = hasLeagueSortMetric(leagues, sortMode) ? sortMode : 'default'
 
   const q = searchText(query)
   const terms = useMemo(() => q.split(/\s+/), [q])
-  const narrowed = Boolean(resultFilter !== 'all' || playoffs !== 'all' || q || running || sport !== undefined || platform !== 'all' || chip)
+  const narrowed = Boolean(onlyLive || prefs.source !== 'all' || onlyFavorites || resultFilter !== 'all' || playoffs !== 'all' || q || running || sport !== undefined || platform !== 'all' || chip)
   function resetFilters() {
-    setPlayoffs('all'); setResultFilter('all')
+    change({ ...clearLeagueFilters, sort: 'default' })
     setQuery('')
-    setPlatform('all')
-    setSport(undefined)
-    setChip(null)
-    setRunning(false)
-    setShowHistory(false)
-    changeSort('default')
   }
   const hiddenKey = hiddenIds.join('.')
   const hiddenSet = useMemo(() => new Set(hiddenKey ? hiddenKey.split('.') : []), [hiddenKey])
@@ -199,9 +197,12 @@ export function MyLeaguesV4({
         const state = results.get(l.id)?.state
         if (resultFilter === 'playing' ? !(state === 'active' || state === 'playing' || (!state && l.tier === 'playing')) : state !== resultFilter) return false
       }
+      if (prefs.source !== 'all' && (platformOf(l) === 'allfantasy') !== (prefs.source === 'hosted')) return false
+      if (onlyLive && !live.has(l.id)) return false
+      if (onlyFavorites && !favorites.has(l.id)) return false
       if (activeScope && !activeScope.has(l.id)) return false
       if (!q && hiddenSet.has(l.id)) return false
-      if (platform !== 'all' && String(l.platform).toLowerCase() !== platform) return false
+      if (platform !== 'all' && platformOf(l) !== platformOf({ id: '', platform })) return false
       if (sport !== undefined && leagueSportKey(l.sport) !== sport) return false
       if (running && !l.isCommissioner) return false
       if (!q) return true
@@ -209,7 +210,7 @@ export function MyLeaguesV4({
         ...(l.hub?.members.map(m => m.name) ?? [])].filter(Boolean).join(' '))
       return terms.every(term => text.includes(term))
     })
-  }, [leagues, platform, sport, q, terms, running, hiddenSet, results, resultFilter, activeScope])
+  }, [leagues, platform, sport, q, terms, running, hiddenSet, results, resultFilter, activeScope, onlyFavorites, favorites, prefs.source, onlyLive, live])
   const needs = useMemo(() => new Set(candidates.filter(l =>
     l.tier === 'needs' || attention.get(l.id)?.some(kind => kind === 'offer' || kind === 'lineup')
   ).map(l => l.id)), [candidates, attention])
@@ -246,13 +247,13 @@ export function MyLeaguesV4({
   /* History is only searched when the "+ history" toggle is on — the handoff's
      "543 past seasons searchable via + history". */
   const filteredHistory = useMemo(() => {
-    if (resultFilter !== 'all' || playoffs !== 'all' || !showHistory || running || chip || sport !== undefined) return []
+    if (onlyLive || onlyFavorites || prefs.source !== 'all' || resultFilter !== 'all' || playoffs !== 'all' || !showHistory || running || chip || sport !== undefined) return []
     return history.filter((h) => {
       if (platform !== 'all' && h.platform !== platform) return false
       if (q && !terms.every(term => searchText(h.name + ' ' + platformLabel(h.platform)).includes(term))) return false
       return true
     })
-  }, [history, showHistory, platform, q, terms, chip, running, sport, playoffs, resultFilter])
+  }, [history, onlyLive, onlyFavorites, prefs.source, showHistory, platform, q, terms, chip, running, sport, playoffs, resultFilter])
 
   const tiers: MyLeaguesTier[] = ['needs', 'playing', 'predraft', 'quiet']
   /*
@@ -279,7 +280,7 @@ export function MyLeaguesV4({
 
   // Respect explicit search, filters and sort. Commissioner and sport scopes can still use Focus.
   const canFocus = resultFilter === 'all' && large && !q && !chip && playoffs === 'all' && !showHistory && effectiveSort === 'default'
-  const focused = canFocus && fullKey !== viewKey
+  const focused = canFocus && !saved.full
   const nothingMatches = filtered.length === 0 && filteredHistory.length === 0
 
   /*
@@ -323,6 +324,9 @@ export function MyLeaguesV4({
   const activeChip = CHIPS.find(c => c.key === chip)
   const sortOption = LEAGUE_SORT_OPTIONS.find(o => o.value === effectiveSort)
   const applied = [
+    ...(prefs.source !== 'all' ? [{ label: prefs.source === 'hosted' ? playoffCopy.hostedSource : playoffCopy.syncedSource, clear: () => change({ source: 'all' }) }] : []),
+    ...(onlyLive ? [{ label: playoffCopy.filterLabel('live'), clear: () => change({ rail: 'all' }) }] : []),
+    ...(onlyFavorites ? [{ label: playoffCopy.favoritesHeading, clear: () => change({ favorites: false }) }] : []),
     ...(platform !== 'all' ? [{ label: platformLabel(platform), clear: () => setPlatform('all') }] : []),
     ...(activeChip ? [{ label: copy(activeChip.label), clear: () => setChip(null) }] : []),
     ...(effectiveSort !== 'default' && sortOption ? [{ label: copy(sortOption.label), clear: () => changeSort('default') }] : []),
@@ -433,14 +437,14 @@ export function MyLeaguesV4({
 
         {showScope && (
           <div className="af-ml-scope" role="group" aria-label={copy('My leagues')}>
-            <button type="button" aria-pressed={!running && !chip && playoffs === 'all'} onClick={() => { setRunning(false); setChip(null); setPlayoffs('all'); setResultFilter('all') }}>
+            <button type="button" aria-pressed={!narrowed} onClick={resetFilters}>
               {copy('All leagues')}
             </button>
-            {showNeeds && <button type="button" aria-pressed={chip === 'needs'} onClick={() => setChip(c => c === 'needs' ? null : 'needs')}>
+            {showNeeds && <button type="button" aria-pressed={chip === 'needs'} onClick={() => setChip(chip === 'needs' ? null : 'needs')}>
               {g.needsTitle} <span>{needs.size}</span>
             </button>}
             {counts.commissioner > 0 && (
-              <button type="button" aria-pressed={running} onClick={() => setRunning(v => !v)}>
+              <button type="button" aria-pressed={running} onClick={() => change({ rail: running ? 'all' : 'commissioner' })}>
                 {g.leaguesIRun} <span aria-hidden="true">{counts.commissioner}</span>
               </button>
             )}
@@ -464,7 +468,7 @@ export function MyLeaguesV4({
                   type="button"
                   className="af-ml-chip"
                   data-on={sport === s.key}
-                  onClick={() => setSport((cur) => (cur === s.key ? undefined : s.key))}
+                  onClick={() => setSport(sport === s.key ? undefined : s.key)}
                   aria-pressed={sport === s.key}
                 >
                   {leagueSportLabel(s.key)} <span className="af-ml-chip-n af-num">{s.count}</span>
@@ -483,7 +487,7 @@ export function MyLeaguesV4({
             <div className="af-ml-controls">
               <label className="af-ml-select">
                 <span className="af-ml-select-label">{copy('Result')}</span>
-                <select aria-label={copy('Filter by result')} value={resultFilter} onChange={e => setResultFilter(e.target.value)}>
+                <select aria-label={copy('Filter by result')} value={resultFilter} onChange={e => change({ result: e.target.value as LeagueView['result'] })}>
                   <option value="all">{copy('All results')}</option>
                   <option value="playing">{copy('Playing')}</option>
                   <option value="bye">{copy('Bye Week')}</option>
@@ -529,7 +533,7 @@ export function MyLeaguesV4({
               type="button"
               className="af-ml-toggle"
               data-on={showHistory}
-              onClick={() => setShowHistory((v) => !v)}
+              onClick={() => setShowHistory(!showHistory)}
               aria-pressed={showHistory}
             >
               {copy(showHistory ? 'Live + history' : '+ history')}
@@ -543,7 +547,7 @@ export function MyLeaguesV4({
                   type="button"
                   className="af-ml-chip"
                   data-on={chip === c.key}
-                  onClick={() => setChip((cur) => (cur === c.key ? null : c.key))}
+                  onClick={() => setChip(chip === c.key ? null : c.key)}
                   aria-pressed={chip === c.key}
                 >
                   {copy(c.label)} <span className="af-ml-chip-n af-num">{c.count}</span>

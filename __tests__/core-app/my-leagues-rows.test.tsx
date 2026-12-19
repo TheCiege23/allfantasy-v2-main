@@ -68,10 +68,11 @@ describe('leagueDot — one colour, one meaning', () => {
   })
 })
 
-function renderList(leagues: MyLeaguesLeague[], positions: React.ContextType<typeof PlayoffPositions> = {}, brackets: React.ContextType<typeof PlayoffBrackets> = {}, playoffRun?: React.ComponentProps<typeof MyLeaguesV4>['playoffRun']) {
+function renderList(leagues: MyLeaguesLeague[], positions: React.ContextType<typeof PlayoffPositions> = {}, brackets: React.ContextType<typeof PlayoffBrackets> = {}, playoffRun?: React.ComponentProps<typeof MyLeaguesV4>['playoffRun'], viewerId?: string) {
   return render(
     <PlayoffBrackets.Provider value={brackets}><PlayoffPositions.Provider value={positions}>
       <MyLeaguesV4
+        viewerId={viewerId}
         playoffRun={playoffRun}
         leagues={leagues}
         history={[]}
@@ -246,6 +247,15 @@ describe('Playoff filter', () => {
 })
 
 describe('My Leagues Focus', () => {
+  it.each([0, 6, 11])('restores only current commissioner memberships (%i) and preserves Full view', count => {
+    const viewer = 'restore-' + count
+    localStorage.setItem('af-league-view:' + viewer, JSON.stringify({ current: { full: true, rail: 'commissioner' } }))
+    const leagues = Array.from({ length: 11 }, (_, i) => league(String(i), { isCommissioner: i < count }))
+    const { container } = renderList(leagues, {}, {}, undefined, viewer)
+    expect(container.querySelector('.af-directory-focus')).toBeNull()
+    expect(container.querySelectorAll('a.af-mlr')).toHaveLength(count || 11)
+    localStorage.removeItem('af-league-view:' + viewer)
+  })
   const rows = Array.from({ length: 12 }, (_, i) => league(String(i), i === 1 || i === 5
     ? { priority: 'urgent', reason: 'EMPTY SLOT' } : {}))
   const positions = Object.fromEntries([0, 2, 3, 4, 5].map(i => [String(i), { rank: i + 1, spots: 6 }]))
