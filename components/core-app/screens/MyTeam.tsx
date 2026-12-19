@@ -68,6 +68,7 @@ type MyTeamScreenMessages = typeof myTeamScreenMessages extends Catalog<infer M>
 
 /* The one "More detail" fold's note line (2026-11-20): what the side column used to show open. */
 export type MyTeamProps = {
+  onLineupSaved?: () => void
   comparison?: ComparisonIntent | null
   data: MyTeamData
   collegeRoster?: MyTeamData | null
@@ -1415,7 +1416,7 @@ function MyTeamGuide({
   )
 }
 
-export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pirate = false }: MyTeamProps) {
+export function MyTeam({ onLineupSaved, data, comparison, collegeRoster, rosterOnly = false, pirate = false }: MyTeamProps) {
   const g = useMessages(myTeamGuideMessages)
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
@@ -1908,6 +1909,7 @@ export function MyTeam({ data, comparison, collegeRoster, rosterOnly = false, pi
         compact={pirate}
         review={review}
         reviewedAt={decisionNow}
+        onLineupSaved={onLineupSaved}
         swapAt={swapAt}
         report={<>
       {/* ── Why the two numbers differ ──────────────────────────────── */}

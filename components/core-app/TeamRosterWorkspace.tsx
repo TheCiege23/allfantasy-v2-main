@@ -27,7 +27,8 @@ import { openTarget } from './LeagueJump'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import '@/components/core-app/af-team-workspace.css'
 
-export default function TeamRosterWorkspace({ data, compact = false, review, reviewedAt, swapAt, report, children }: {
+export default function TeamRosterWorkspace({ onLineupSaved, data, compact = false, review, reviewedAt, swapAt, report, children }: {
+  onLineupSaved?: () => void
   data: MyTeamData
   compact?: boolean
   review?: LineupReview
@@ -115,7 +116,7 @@ export default function TeamRosterWorkspace({ data, compact = false, review, rev
       const json = await res.json()
       if (!res.ok) throw new Error(json.error ?? copy("Could not save the lineup."))
       if (json.ok !== true) throw new Error(copy("The server did not confirm this save. Refresh to verify the current roster."))
-      setPendingVerification({leagueId:data.league.id,index:slotIndex,id:selected.player.sleeperId}); setMessage("Lineup saved. Refreshing the roster to verify the change."); router.refresh()
+      setPendingVerification({leagueId:data.league.id,index:slotIndex,id:selected.player.sleeperId}); setMessage("Lineup saved. Refreshing the roster to verify the change."); if (onLineupSaved) onLineupSaved(); else router.refresh()
     } catch (e) { setMessage(e instanceof Error ? e.message : copy("Could not save the lineup.")) }
     finally { setSaving(false) }
   }

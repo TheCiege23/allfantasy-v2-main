@@ -1,0 +1,10 @@
+.af-core .af-practice { flex: 1 1 290px; min-width: 0; padding: 14px; }
+.af-practice summary { cursor: pointer; font: 400 22px/1.3 var(--field-script, 'Sedgwick Ave Display', sans-serif); color: var(--accent); }
+.af-practice p { margin-block: 10px; font-size: 15px; }
+.af-practice-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); gap: 8px; margin-block: 14px; }
+.af-practice-grid button,.af-practice select { background: var(--surface2); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 12px; text-align: left; }
+.af-practice-grid button[aria-pressed=true] { border-color: var(--accent); background: color-mix(in srgb,var(--accent) 12%,var(--surface)); }
+.af-practice-grid button strong { color: var(--accent); }
+.af-practice-grid button span { float: right; font-variant-numeric: tabular-nums; }
+.af-practice select { display: block; width: 100%; margin-block: 8px; }
+.af-practice .af-btn { margin: 6px 8px 0 0; white-space: normal; }

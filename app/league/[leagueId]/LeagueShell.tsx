@@ -151,6 +151,7 @@ import { isNflRedraftCoreDashboardFromUserLeague, isNflRedraftCoreDashboardLeagu
 import { DraftTab } from './tabs/DraftTab'
 import { PredraftDraftHome } from '@/components/league/draft-home/PredraftDraftHome'
 import { formatScoringMode } from '@/lib/league-settings-home/buildLeagueSettingsHome'
+import { DynastyTeam } from '@/components/core-app/screens/DynastyTeam'
 import { TeamTab } from './tabs/TeamTab'
 import { LeagueTab } from './tabs/LeagueTab'
 import { PlayersTab } from './tabs/PlayersTab'
@@ -3149,6 +3150,9 @@ function LeagueTabRouter({
         A college + pro league (C2C / Devy) shows both lineups on one page. Every other league,
         and any failure to read the two halves, keeps the standard roster view above.
       */
+      if (isDynastyLeague(selectedLeague)) {
+        return <DynastyTeam key={leagueId} leagueId={leagueId} pirate={hasPirateSurface(selectedLeague)} manager={standardRoster} />
+      }
       // Sleeper is the pro half; Fantrax is the college half, which builds the same page from its pro league.
       if ((selectedLeague.platform !== 'sleeper' && selectedLeague.platform !== 'fantrax') || !isCollegeProLeague(selectedLeague)) {
         return standardRoster
