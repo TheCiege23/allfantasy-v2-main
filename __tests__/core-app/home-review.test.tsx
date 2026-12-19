@@ -76,6 +76,23 @@ it('does not auto-open management or expose a league task to a manager', () => {
   r.rerender(view([leagues[0]]))
   expect(screen.queryByText('Review sync')).toBeNull()
 })
+it('restores the saved role on remount without leaking it to another viewer or a manager-only list', () => {
+  const view = (viewer: string, list = leagues) => (
+    <RoleOverview leagues={list} hasReviews viewer={viewer} task={null}>{null}</RoleOverview>
+  )
+  const initial = render(view('qa'))
+  fireEvent.click(screen.getByRole('button', { name: /Manage leagues/ }))
+  initial.unmount()
+  const next = render(view('qa'))
+  expect(screen.getByRole('button', { name: /Manage leagues/ })).toHaveAttribute('aria-pressed', 'true')
+  next.rerender(view('other'))
+  expect(screen.getByRole('button', { name: /My teams/ })).toHaveAttribute('aria-pressed', 'true')
+  next.rerender(view('qa', [leagues[0]]))
+  expect(screen.queryByRole('button', { name: /Manage leagues/ })).toBeNull()
+  next.rerender(view('qa'))
+  expect(screen.getByRole('button', { name: /Manage leagues/ })).toHaveAttribute('aria-pressed', 'true')
+})
+
 it('uses the recorded Sleeper week only, rejects malformed data and distinguishes the roster age boundary', () => {
   for (const [week, hours] of [[54, 0], [0, 1], [1, -1], [1.5, 2]]) {
     expect(weeklyCheck(buildHomeGlance([league('x', false, week, hours)]).set[0].league, now)).toBeNull()

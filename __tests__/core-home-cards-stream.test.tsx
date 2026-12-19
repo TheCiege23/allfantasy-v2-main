@@ -727,6 +727,18 @@ describe('/core home — "Around your leagues" and pinned cards (2026-12-03)', (
     return { all: names(tree), folded: around.length === 1 ? names(around[0]) : null, aroundCount: around.length }
   }
 
+  it('does not gate the league summary on a pending streak and drops failed streaks', async () => {
+    const { cards } = await homeCards()
+    const card = cards.get('headline')!
+    let fail!: () => void
+    const streak = new Promise<never>((_, reject) => { fail = () => reject(new Error('offline')) })
+    const loads = { ...(card.props.loads as object), dash34: Promise.resolve(SUMMARY), streak }
+    const headline = await render({ ...card, props: { ...card.props, loads, showStreak: true } })
+    expect(headline!.props.streakDays).toBeInstanceOf(Promise)
+    fail()
+    await expect(headline!.props.streakDays).resolves.toBeNull()
+  })
+
   it('leads with the headline and folds every other card', { timeout: 180_000 }, async () => {
     const { all, folded, aroundCount } = await homeTree()
     expect(aroundCount).toBe(1)
@@ -782,6 +794,7 @@ describe('Core route with a saved filter and the commissioner section disabled',
     const headline = await render(cards.get('headline')!)
     expect(headline!.props.leagueCount).toBe(2)
     expect(headline!.props.viewerId).toBe(viewerId)
+    expect(headline!.props.streakDays).toBeNull()
     const brief = await render(headline!.props.briefing as AnyElement)
     const { HomeRunSignals } = await import('@/components/core-app/home/ChimmyBriefing')
     const fallback = findAll(brief, el => el.type === HomeRunSignals)
