@@ -1,5 +1,7 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
+
 import Link from 'next/link'
 import { useEffect } from 'react'
 import { hapticOnce } from '@/lib/platform/haptics'
@@ -148,6 +150,7 @@ export function CareerWire({
                 <Link href={standingsHref(l.leagueId)} className="af-crw-link">
                   {l.leagueName}
                 </Link>
+                <LeagueProgress id={l.leagueId} />
                 <span className="af-crl-plat">{l.platform}</span>
               </td>
               <td className="af-num">{l.record ?? '—'}</td>

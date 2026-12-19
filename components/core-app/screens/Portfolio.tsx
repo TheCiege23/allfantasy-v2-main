@@ -1,5 +1,6 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { useState } from 'react'
 import Link from 'next/link'
 import { LeagueInvitePanel } from '@/components/core-app/LeagueInvitePanel'
@@ -287,6 +288,7 @@ function LeagueList({
                   ) : null}
                   {l.leagueName}
                 </span>
+                <LeagueProgress id={l.leagueId} />
                 <span className="af-pf-row-meta">
                   <span className="af-pf-platform" data-platform={(l.platform || 'manual').toLowerCase()}>
                     {l.platform}

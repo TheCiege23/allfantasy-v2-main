@@ -328,11 +328,13 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
   const resolved = useLeagueProgress(row.id)
   // A week badge belongs beside the name but does not replace standings or a bracket label.
   const result = resolved?.state === 'active' && resolved.label.startsWith('Week ') ? undefined : resolved
-  const compact = result && ['bye', 'out', 'won', 'advanced'].includes(result.state)
+  const preDraft = result?.label === 'Pre-Draft'
+  const compact = preDraft || result && ['bye', 'out', 'won', 'advanced'].includes(result.state)
   const bracket = useContext(PlayoffBrackets)[row.id]
   const m = useMessages(homeGlanceMessages)
   const { language } = useOptionalLanguage()
-  const tone = reasonTone(row.reasons)
+  const reasons = preDraft ? row.reasons.filter(r => r.kind === 'trade' || r.kind === 'claims') : row.reasons
+  const tone = reasonTone(reasons)
   const name = row.island ? m.exileIsland : row.name
   const meta = [
     row.sport,
@@ -366,9 +368,9 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
         </b>
         {meta ? <em>{meta}</em> : null}
         {!result && bracket && !row.island ? <PlayoffBracketLabel status={bracket} /> : null}
-        {row.reasons.length > 0 ? (
+        {reasons.length > 0 ? (
           <span className="af-hgl-reasons">
-            {row.reasons.map((r) => (
+            {reasons.map((r) => (
               <span key={r.kind} className="af-hgl-reason" data-tone={pillTone(r)}>
                 {reasonText(r)}
               </span>

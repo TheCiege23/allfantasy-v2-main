@@ -883,3 +883,28 @@ button.af-pfc-cell:not(:disabled):hover { filter: brightness(1.12); }
   .af-pfb-league-chip { min-height: 36px; }
   .af-pfc-cell { height: 44px; }
 }
+
+/* Keep a league and its result in one grid cell. Only the name may truncate. */
+.af-pf-row-main > [data-league-progress] { align-self: flex-start; margin-inline-start: 0 !important; }
+.af-pfb-result, .af-pfb-action-name, .af-pfb-heat-league {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 4px;
+}
+.af-pfb-league-chip { flex-wrap: wrap; box-sizing: border-box; border-radius: 14px; }
+.af-pfb-league-name, .af-pfb-result > .af-pfb-change-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-pfb-heat-league > [data-league-progress], .af-pfb-result > [data-league-progress] {
+  margin-inline-start: 0 !important;
+}
+@media (max-width: 440px) {
+  .af-pfb-change:has(.af-pfb-result) { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .af-pfb-change > .af-pfb-result { grid-column: 1 / -1; }
+}

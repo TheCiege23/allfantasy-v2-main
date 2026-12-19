@@ -248,7 +248,7 @@ function LeagueChip({ league }: { league: PortfolioLeagueFacts }) {
       <span className="af-pfb-plat" data-platform={league.platform}>
         {PLATFORM_LABEL[league.platform] ?? league.platform}
       </span>
-      {league.name}<LeagueProgress id={league.id} />
+      <span className="af-pfb-league-name">{league.name}</span><LeagueProgress id={league.id} />
     </Link>
   )
 }
@@ -285,7 +285,7 @@ function IfHeSits({ playerId }: { playerId: string }) {
           const t = impactText(r)
           return (
             <li key={r.leagueId} data-big={t.drop != null && t.drop >= 15 ? 'true' : undefined}>
-              <span>{r.leagueName}</span><LeagueProgress id={r.leagueId} />
+              <span className="af-pfb-result"><span className="af-pfb-league-name">{r.leagueName}</span><LeagueProgress id={r.leagueId} /></span>
               <span className="af-pfb-muted">{SLOT_LABEL[r.slot as ImpactSlot]}</span>
               <span className="af-num" title={t.title}>
                 {t.text}
@@ -593,7 +593,7 @@ export function PortfolioBoard({
                       <span className="af-pfb-action-main">
                         <Link href={leagueHref(l.id)} className="af-pfb-action-name">
                           {favorites.has(l.id) ? <span aria-label="favorite">☆ </span> : null}
-                          {l.name}<LeagueProgress id={l.id} />
+                          <span className="af-pfb-league-name">{l.name}</span><LeagueProgress id={l.id} />
                         </Link>
                         <span className="af-pfb-action-why">
                           {a.reasons
@@ -969,7 +969,8 @@ export function PortfolioBoard({
                   key: String(r.index),
                   label: (
                     <Link href={leagueHref(insights.leagues[r.index].id)} className="af-pfb-heat-league">
-                      {insights.leagues[r.index].name}
+                      <span className="af-pfb-league-name">{insights.leagues[r.index].name}</span>
+                      <LeagueProgress id={insights.leagues[r.index].id} />
                     </Link>
                   ),
                   cells: r.cells,
@@ -981,7 +982,7 @@ export function PortfolioBoard({
             <div className="af-pfb-drill" aria-live="polite">
               <div className="af-pfb-drill-head">
                 <strong>
-                  {insights.leagues[selectedRiskRow.index].name} · {risk.columns[selectedRiskColumnIndex].label}
+                  {insights.leagues[selectedRiskRow.index].name}<LeagueProgress id={insights.leagues[selectedRiskRow.index].id} /> · {risk.columns[selectedRiskColumnIndex].label}
                 </strong>
                 <Link href={leagueHref(insights.leagues[selectedRiskRow.index].id)} className="af-pfb-clear">
                   Open league →
@@ -1127,7 +1128,10 @@ export function PortfolioBoard({
                         aria-pressed={valueLeague === c.index}
                         onClick={() => setValueLeague((cur) => (cur === c.index ? null : c.index))}
                       >
-                        <span className="af-pfb-change-name">{l.name}</span><LeagueProgress id={l.id} />
+                        <span className="af-pfb-result">
+                          <span className="af-pfb-change-name">{l.name}</span>
+                          <LeagueProgress id={l.id} />
+                        </span>
                         <Sparkline values={s?.values ?? []} label={`${l.name} roster value trend`} />
                         <span className="af-num">{c.last != null ? formatCompact(c.last) : '—'}</span>
                         <span className="af-num" data-dir={c.delta == null ? undefined : c.delta >= 0 ? 'up' : 'down'}>

@@ -1,6 +1,6 @@
 'use client'
 
-import { ProgressPill, useLeagueProgress } from '@/components/core-app/LeagueProgress'
+import { LeagueProgress, ProgressPill, useLeagueProgress, useLeagueResults } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import type { SleeperKeeperLanding } from '@/lib/league/sleeperKeeperFlow'
@@ -1386,6 +1386,7 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
                   )}
                   <span className="af-search-ac-text">
                     <span className="af-search-ac-name">{hit.name}</span>
+                    {hit.kind === 'league' ? <LeagueProgress id={hit.id} /> : null}
                     <span className="af-search-ac-meta">
                       {hit.kind === 'league'
                         ? `${m.searchLeague} · ${hit.platform}`
@@ -1864,6 +1865,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * pager's count. `leagueMarks` is leagueDot.ts's own answer per league, computed with the lineup facts.
    */
   const leagueMarksKey = JSON.stringify(props.urgencyBadges?.leagueMarks ?? null)
+  const pausedIds = leagues.filter(l => l.syncPaused).map(l => l.id)
+  const progress = useLeagueResults(pausedIds)
+  const pendingDraftKey = pausedIds.filter(id => progress.get(id)?.label === 'Pre-Draft').join('|')
   const { railAttention, railMarks } = useMemo(() => {
     const byLeague = new Map<string, RailAttention[]>()
     const add = (key: string, kind: RailAttention) => {
@@ -1881,8 +1885,14 @@ function AfCoreShell(incoming: AfCoreShellProps) {
       if (mark.dot === 'cyan') byLeague.set(id, [...kinds, 'drafting'])
       else if (!kinds.includes('lineup') && (reason === 'startersQuestionable' || reason === 'lineupUnchecked')) byLeague.set(id, [...kinds, 'check'])
     }
+    // Keep trade offers, but a verified pending draft has no lineup to fix.
+    for (const id of pendingDraftKey ? pendingDraftKey.split('|') : []) {
+      marks.delete(id)
+      if (byLeague.get(id)?.includes('offer')) byLeague.set(id, ['offer'])
+      else byLeague.delete(id)
+    }
     return { railAttention: byLeague, railMarks: marks }
-  }, [lineupLeagueKey, offerLeagueKey, leagueMarksKey])
+  }, [lineupLeagueKey, offerLeagueKey, leagueMarksKey, pendingDraftKey])
   /*
    * The badges stream in after the first paint. Until they land there is no "Needs you" block, so a tray
    * opened early showed none and then grew one under the finger: it now shows the block's heading with

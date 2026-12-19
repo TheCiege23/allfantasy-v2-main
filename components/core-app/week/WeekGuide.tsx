@@ -1,5 +1,7 @@
 'use client'
 
+import { LeagueProgress } from '@/components/core-app/LeagueProgress'
+
 import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMessages } from '@/components/i18n/useMessages'
@@ -234,7 +236,7 @@ function CloseGames({
                 <div className="af-wg-row-main">
                   <p className="af-wg-row-title">
                     <Link className="af-wg-row-name" href={m.href}>
-                      {m.leagueName}
+                      {m.leagueName}<LeagueProgress id={m.leagueId} />
                     </Link>
                     {m.opponent.name ? <span> · {t.vs(m.opponent.name)}</span> : null}
                   </p>
@@ -277,7 +279,7 @@ function Survival({ board, t }: { board: WeekBoard; t: Text }) {
           return (
             <li key={e.leagueId}>
               <Link className="af-wg-row-link" href={e.href}>
-                <span className="af-wg-row-title">{e.leagueName}</span>
+                <span className="af-wg-row-title">{e.leagueName}<LeagueProgress id={e.leagueId} /></span>
                 <span className="af-wg-status" data-tone={s.kind === 'lowest' ? 'bad' : s.kind === 'above' ? 'good' : 'plain'}>
                   {s.kind === 'lowest'
                     ? t.survivalLowest
@@ -318,8 +320,9 @@ function Kickoffs({ calendar, t }: { calendar: WeeklyCalendar | null; t: Text })
                 <p className="af-wg-row-sub">
                   {g.leagues
                     .slice(0, 3)
-                    .map((l) => l.leagueName)
-                    .join(', ')}
+                    .map((l, i) => (
+                      <span key={l.leagueId}>{i > 0 ? ', ' : ''}{l.leagueName}<LeagueProgress id={l.leagueId} /></span>
+                    ))}
                   {g.leagues.length > 3 ? ` +${g.leagues.length - 3}` : ''}
                 </p>
               </div>
@@ -336,7 +339,7 @@ function Kickoffs({ calendar, t }: { calendar: WeeklyCalendar | null; t: Text })
               <li key={d.id}>
                 <Link className="af-wg-row-link" href={d.href}>
                   <span className="af-wg-row-title">
-                    {weeklyCalendarTitle(d)} · {d.leagueName}
+                    {weeklyCalendarTitle(d)} · {d.leagueName}<LeagueProgress id={d.leagueId} />
                   </span>
                   <span className="af-wg-status" data-tone="plain">
                     <LocalWhen iso={d.at} />
@@ -373,7 +376,7 @@ function AlsoNeeds({ needs, t }: { needs: readonly WeekNeed[]; t: Text }) {
             <div className="af-wg-row-main">
               <p className="af-wg-row-title">
                 <Link className="af-wg-row-name" href={n.href}>
-                  {n.leagueName}
+                  {n.leagueName}<LeagueProgress id={n.leagueId} />
                 </Link>
                 <span> · {n.title}</span>
               </p>

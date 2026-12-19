@@ -5,6 +5,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
+import { LeagueProgressProvider } from '@/components/core-app/LeagueProgress'
 import { Portfolio } from '@/components/core-app/screens/Portfolio'
 import type { PortfolioData, PortfolioLeague } from '@/lib/core-app/portfolio'
 
@@ -42,6 +43,25 @@ describe('Portfolio header', () => {
     render(<Portfolio data={data([row('a', 'sleeper', true), row('b', 'sleeper'), row('c', 'espn')])} />)
     expect(screen.getByTestId('portfolio-eyebrow').textContent).toBe('3 claimed teams · you commission 1')
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Portfolio')
+  })
+
+  it('matches Teams badges by league ID across providers', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({
+      userId: 'viewer', results: {
+        a: { format: 'redraft', label: 'Bye Week', state: 'bye' },
+        b: { format: 'survivor', label: 'Voted Out', state: 'out' },
+      },
+    }) })))
+    const view = render(<LeagueProgressProvider userId="viewer">
+      <Portfolio data={data([row('a', 'sleeper'), row('b', 'espn')])} />
+    </LeagueProgressProvider>)
+    try {
+      expect((await view.findByText('Bye Week')).closest('a')?.getAttribute('href')).toContain('league=a')
+      expect(view.getByText('Voted Out').closest('a')?.getAttribute('href')).toContain('league=b')
+    } finally {
+      view.unmount()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('leaves the commission part out at zero and counts each platform group', () => {

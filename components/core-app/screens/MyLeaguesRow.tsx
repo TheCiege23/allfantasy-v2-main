@@ -42,20 +42,22 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
   const h = useMessages(homeGlanceMessages)
   const { language } = useOptionalLanguage()
   const dot = leagueDot(league)
-  const reason = reasonText(parseReason(league.reason), g)
   const name = exile ? coreUiCopy('Exile Island', language) : league.hub?.name ?? league.name
   const href = league.hub?.href ?? (isNativePlatform(league.platform) ? leagueEntryHref(league) : league.href)
   const id = encodeURIComponent(league.id)
   const resolved = useLeagueProgress(league.hub ? undefined : league.id)
   // A week badge belongs beside the name but does not replace standings or a bracket label.
   const result = resolved?.state === 'active' && resolved.label.startsWith('Week ') ? undefined : resolved
-  const compact = result && ['bye', 'out', 'won', 'advanced'].includes(result.state)
+  const preDraft = resolved?.label === 'Pre-Draft'
+  const compact = preDraft || result && ['bye', 'out', 'won', 'advanced'].includes(result.state)
   const bracket = useContext(PlayoffBrackets)[league.id]
   const position = directoryPosition(league, useContext(PlayoffPositions)[league.id])
   const signals = useContext(LeagueAttention).get(league.id)
   const offer = signals?.includes('offer')
   const issue = parseReason(league.reason)?.key
-  const lineup = signals?.includes('lineup') || issue === 'startersOut' || issue === 'startersQuestionable' || issue === 'lineupUnchecked'
+  const lineupIssue = issue === 'startersOut' || issue === 'startersQuestionable' || issue === 'lineupUnchecked'
+  const reason = preDraft && lineupIssue ? null : reasonText(parseReason(league.reason), g)
+  const lineup = !preDraft && (signals?.includes('lineup') || lineupIssue)
   const mu = league.matchup
   // A head-to-head score sits on the right, as on the home. Anything else about the week is a note.
   const score = compact ? null :
@@ -156,7 +158,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
               <CoreNavIcon navKey="trades" size={16} />{g.offers}
             </Link>
           )}
-          {(lineup || (!offer && league.tier !== 'predraft' && league.priority !== 'draft')) && (
+          {(lineup || (!preDraft && !offer && league.tier !== 'predraft' && league.priority !== 'draft')) && (
             <Link href={'/core/my-team?league=' + id + (lineup ? '&review=lineup' : '')}
               prefetch={false} data-priority={lineup || undefined}>
               <CoreNavIcon navKey="my-team" size={16} />
