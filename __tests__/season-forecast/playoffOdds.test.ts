@@ -7,7 +7,7 @@ const db = vi.hoisted(() => ({
   saved: null as Record<string, unknown> | null,
   cache: null as { data: unknown } | null,
   cells: [] as unknown[],
-  graded: 0,
+  graded: 0, conflict: false, corrupt: false,
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({
@@ -18,9 +18,16 @@ vi.mock('@/lib/prisma', () => ({
     legacyLeague: { findFirst: async () => null },
     weeklyMatchup: { findMany: async () => [] },
     seasonForecastSnapshot: { upsert: async ({ create, update }: { create: Record<string, unknown>; update: Record<string, unknown> }) => { db.saved = create; db.rewritten = update; return { id: 's1' } } },
-    sportsDataCache: {
-      findUnique: async () => db.cache,
-      upsert: async ({ create }: { create: { data: unknown } }) => { db.cache = { data: create.data } },
+    sportsDataCache: { findUnique: async () => db.cache },
+    $transaction: async (run: (tx: unknown) => Promise<void>) => {
+      let pending = db.conflict ? { data: {} } : db.cache
+      await run({ sportsDataCache: {
+        findUnique: async () => pending,
+        upsert: async ({ create }: { create: { data: unknown } }) => {
+          pending = { data: db.corrupt ? {} : JSON.parse(JSON.stringify(create.data)) }
+        },
+      } })
+      db.cache = pending
     },
 
   },
@@ -34,7 +41,7 @@ vi.mock('@/lib/season-forecast/accuracyInputs', () => ({
     })) }
   },
 }))
-vi.mock('@/lib/season-forecast/tradeAccuracy', () => ({ readTradeAccuracy: async () => ({ byLetter: [] }) }))
+vi.mock('@/lib/season-forecast/tradeAccuracy', () => ({ readTradeAccuracy: async () => ({ byLetter: [], completed: 0 }) }))
 
 import { bracketSlots, calculateChampionshipOdds } from '@/lib/season-forecast/ChampionshipOddsCalculator'
 import { firstRoundByes, leaguePlayoffShape } from '@/lib/season-forecast/playoffShape'
@@ -153,7 +160,7 @@ describe('grading what we said', () => {
     { week: 3, band: 0, teams: 10, stated: 0.5, happened: 1, squaredError: 0.9, guessSquaredError: 2.5 },
     { week: 4, band: 9, teams: 30, stated: 28.5, happened: 27, squaredError: 1.5, guessSquaredError: 7.5 },
   ]
-  beforeEach(() => { db.cache = null; db.cells = cells; db.graded = 0 })
+  beforeEach(() => { db.cache = null; db.cells = cells; db.graded = 0; db.conflict = db.corrupt = false })
 
   it('adds up by week and by stated chance', () => {
     const record = summarizeForecastGrades(2026, cells, now)
@@ -191,9 +198,18 @@ describe('grading what we said', () => {
     expect(await gradeSeasonForecasts(2026,due,'scheduled')).toMatchObject({
       refresh: { source: 'scheduled', previous: now.toISOString(), eligibleAfter: '2026-12-30T12:00:00.000Z' },
     })
+    expect(db.cache?.data).toMatchObject({ scheduledChecks: [{ previous: now.toISOString(), gradedAt: due.toISOString() }] })
     expect(await gradeSeasonForecasts(2026,due,'scheduled')).toBeNull()
     expect(await gradeSeasonForecasts(2026,now)).toBeNull()
     expect(db.graded).toBe(2)
+  })
+  it.each(['conflict','corrupt'] as const)('retains the prior report on a write %s', async mode => {
+    await gradeSeasonForecasts(2026, now)
+    const prior = db.cache
+    db[mode] = true
+    await expect(gradeSeasonForecasts(2026,new Date('2026-12-25T12:00:00Z'),'scheduled'))
+      .rejects.toThrow(mode === 'conflict' ? 'changed during grading' : 'readback mismatch')
+    expect(db.cache).toBe(prior)
   })
   it('preserves a valid prior report when the schedule loses a finished week', async () => {
     const prior = { data: { version: 2, gradedAt: '2026-12-01T00:00:00Z', finished: [13,14] } }

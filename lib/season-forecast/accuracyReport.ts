@@ -1,3 +1,4 @@
+import { keeperCoverage, nextEligible, outcomeCounts } from './forecastVerification'
 import type { ForecastAccuracyRecord } from './forecastAccuracy'
 
 const escapeText = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -18,6 +19,8 @@ function details(c: Group, i: number) {
       : 'each team the same chance based on the number of available spots.'}</p>
     ${c.sport !== 'NFL' ? '<p>Fantrax head-to-head points only. Each forecast precedes the league’s period start. Both teams have scores updated after the close. Treat small samples as exploratory.</p>' : ''}
     <h2>Forecast vs. result</h2>
+    ${c.metric === 'matchup' && c.expectedPct != null && c.observedPct != null ?
+      `<p>Favorites were projected to win <strong>${c.expectedPct.toFixed(1)}%</strong> of games. They won <strong>${c.observedPct.toFixed(1)}%</strong>.</p>` : ''}
     <p>${c.metric === 'matchup' ? 'Each matchup counts once, from the favorite’s side. A 50–50 game uses a fixed team order.' :
       'Each row groups similar forecast probabilities. A team can appear in more than one week.'}</p>
     <div class="legend"><span>Predicted</span><span>Actual</span></div>
@@ -32,22 +35,45 @@ function details(c: Group, i: number) {
   </section>`
 }
 
+type Replay = { baseline?: ForecastAccuracyRecord }
+const utc = (value: string) => escapeText(value.slice(0,16).replace('T',' ')) + ' UTC'
+
+function changes(data: ForecastAccuracyRecord, replay?: Replay) {
+  const saved = replay ? replay.baseline : data
+  const last = saved?.scheduledChecks?.at(-1)
+  const comparison = replay?.baseline ? {
+    before: outcomeCounts(replay.baseline), after: outcomeCounts(data),
+    addedWeeks: data.finished.filter(w => !replay.baseline!.finished.includes(w)),
+  } : replay ? undefined : last
+  const rows = [
+    ['nfl','NFL matchups'], ['other','Other matchups'], ['trades','Graded deals'], ['titleForecasts','Title forecasts'],
+  ] as const
+  return `<article><h2>${replay ? 'Replay vs. saved' : 'Scheduled grading'}</h2>
+    ${saved ? `<p>Saved ${utc(saved.gradedAt)}. Eligible again from ${utc(nextEligible(saved.gradedAt))}.</p>` : '<p>No matching stored report.</p>'}
+    ${last ? `<p>Verified scheduled refresh on ${utc(last.gradedAt)} following ${utc(last.previous)}.</p>` :
+        '<p>No verified scheduled refresh recorded yet.</p>'}
+    ${comparison ? `<table><thead><tr><th>Outcomes</th><th>${replay ? 'Saved' : 'Before'}</th><th>${replay ? 'Replay' : 'After'}</th></tr></thead><tbody>
+      ${rows.map(([key,label]) => `<tr><td>${label}</td><td>${count(comparison.before[key])}</td><td>${count(comparison.after[key])}</td></tr>`).join('')}
+      </tbody></table><p>${comparison.addedWeeks.length ? 'Additional finished NFL weeks include ' + comparison.addedWeeks.join(', ') + '.' : 'No additional NFL weeks have finished.'} Counts can change as earlier scores or eligibility rules change.</p>` : ''}
+    </article>`
+}
+
 function followUp(data: ForecastAccuracyRecord) {
   const review = data.keeperReview
   const result = review?.result
-  const refresh = data.refresh
-  return `<article><h2>Follow-up</h2>
-    ${refresh ? `<p>${refresh.source === 'scheduled' ? 'Scheduled' : 'Manual'} run${refresh.previous ? ' after ' + escapeText(refresh.previous.slice(0,10)) : ''}. Next eligible refresh from ${escapeText(refresh.eligibleAfter.slice(0,16).replace('T',' '))} UTC.</p>`
-      : '<p>Refresh history is available after the next scheduled grading run.</p>'}
-    ${review ? `<h2>NFL keeper check</h2>
-      <p>Weeks 16–18 · Model v2 · ${review.settled.length} of 3 weeks finished. Only forecasts saved from December 19, 2026 UTC until kickoff qualify.</p>
-      ${result ? `<p>${count(result.n)} matchups · Brier ${result.brier.toFixed(4)} · Baseline ${result.baseline.toFixed(4)} · ${result.mae?.toFixed(2)} pts mean absolute error. ${review.settled.length < 3 ? 'The comparison is still open.' : 'Check coverage before drawing conclusions.'}</p>`
-        : '<p>No qualifying final scores yet. Keep the model unchanged until the comparison is complete.</p>'}` : ''}
+  if (!review) return ''
+  const { periods, complete } = keeperCoverage(review)
+  return `<article><h2>NFL keeper check</h2>
+    <p>Model v2 · Only forecasts saved from December 19, 2026 UTC until kickoff qualify.</p>
+    <div class="stats">${periods.map(p => `<div><small>Week ${p.week}</small><b>${p.status === 'Graded' ? count(p.n) + ' games' : p.status}</b></div>`).join('')}</div>
+    ${result ? `<p>${count(result.n)} matchups · Brier ${result.brier.toFixed(4)} · Baseline ${result.baseline.toFixed(4)} · ${result.mae?.toFixed(2)} pts mean absolute error.</p>` : ''}
+    <p>${complete ? 'All three weeks have scores. Compare the result with the baseline and validate any adjustment on separate games.' :
+      'Keep the model unchanged until all three weeks have qualifying games.'}</p>
     </article>`
 }
 
 /** Offline owner review. Only aggregate counts and rates reach the page. */
-export function accuracyReport(data: ForecastAccuracyRecord, theme: string, publicationPreview = false): string {
+export function accuracyReport(data: ForecastAccuracyRecord, theme: string, publicationPreview = false, replay?: Replay): string {
   // Draft for owner review only. Include established NFL matchup samples and no internal operational data.
   const cohorts = data.cohorts.filter(c => !publicationPreview ||
     (c.sport === 'NFL' && c.metric === 'matchup' && c.n >= 100 && c.model === 'history_normal_v2' &&
@@ -64,10 +90,19 @@ ${theme}
 body{margin:0;background:var(--af-field-art) center top/1100px auto no-repeat,var(--bg);color:var(--text);font:500 16px/1.5 var(--af-body-face)}
 main{max-width:900px;margin:auto;padding:24px clamp(12px,4vw,32px) 64px}
 header,.legend,.row,.stats{display:flex;align-items:center;justify-content:space-between;gap:12px}
-header{font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:13px}
+header{line-height:1.6;font-weight:900;letter-spacing:-.02em;font-size:20px}
+.brand{display:flex;align-items:center;gap:9px}.brand:before{content:'';display:block;background:var(--brand-shield) center/contain no-repeat;width:44px;height:48px}
+.brand small{font:700 12px/1.4 var(--af-body-face);color:var(--muted);letter-spacing:.018em}
+html[data-mode=dark]{--text:#f4f9fc;--muted:#adc2d8;--accent:#64e6ff;--bg:#06111e;--surface:#0b2034;--line:#28445c;--line2:#35546c}
+html[data-mode=dark] body{background:var(--af-field-art) right top/1100px auto no-repeat,radial-gradient(ellipse 64% 670px at 79% 340px,#0c3953,transparent 70%),var(--bg)}
 h1,h2{font:400 clamp(32px,7vw,62px)/1.12 var(--af-display-face);text-transform:uppercase;margin:6px 0 12px}
 h2{font-size:clamp(22px,4vw,30px);margin-top:22px}
-em{display:block;color:var(--accent);font:400 28px/1.2 var(--af-script-face);margin-top:18px}
+h1{font-size:clamp(48px,6.2vw,86px);margin:24px 0 32px;line-height:1.14}
+@media(max-width:760px){h1{font-size:clamp(36px,11vw,68px)}header{font-size:18px}}
+h1+p{font-size:clamp(17px,1.45vw,22px);line-height:1.55;font-weight:400;max-width:43ch;margin:0 0 28px}
+html[data-mode=dark] h1+p{color:#bdd0df}
+h1 em{display:block;width:fit-content;color:var(--accent);font:400 1.43em/1.13 var(--af-script-face);text-transform:none;transform:rotate(-4deg) skewX(-3deg);margin-top:.09em}
+html[data-mode=dark] h1 em{text-shadow:0 4px #0b4263}
 p,small{color:var(--muted);font-size:14px}p{max-width:73ch}
 small,b,.numbers span{display:block}
 button,select{font:700 15px var(--af-body-face);background:var(--surface);color:var(--text);border:1px solid var(--line2);border-radius:12px;min-height:44px;padding:9px 12px;cursor:pointer}
@@ -76,7 +111,7 @@ select{display:block;width:100%;margin:6px 0 14px;color:var(--accent)}
 label,summary{font-size:14px;font-weight:700}
 section,article{padding:clamp(12px,3vw,24px);border:1px solid var(--line);border-radius:18px;background:var(--surface);margin-bottom:16px}
 article h2{margin-top:0}article p{overflow-wrap:anywhere}
-@media(max-width:420px){select{font-size:13px;padding-inline:6px}header{font-size:12px}}
+@media(max-width:420px){select{font-size:13px;padding-inline:6px}header{gap:6px}.brand{gap:5px}.brand:before{width:34px}button{padding:8px}}
 .stats{flex-wrap:wrap;justify-content:flex-start}
 .stats div{flex:1 1 110px}
 .stats b,.numbers,td{font:700 14px/1.5 'JetBrains Mono',monospace}
@@ -99,13 +134,13 @@ td:first-child,th:first-child{text-align:left}
 @media(max-width:520px){.stats div{flex-basis:42%}.row{gap:6px}td,th{font-size:12px}}
 </style>
 <body><main>
-<header>AllFantasy · ${publicationPreview ? 'Draft preview' : 'Private review'}<button type="button" id="theme">Light mode</button></header>
-<em>${data.season} ${publicationPreview ? 'NFL' : 'Season'}</em><h1>Forecast accuracy</h1>
-<p>Reviewed ${escapeText(data.gradedAt.slice(0,10))} UTC. ${publicationPreview ? 'NFL v2 forecasts saved before kickoff. Only groups with at least 100 verified matchups are shown. Results describe past performance.' : 'Compare each score with its own baseline. Games and periods differ by sport and model.'}</p>
+<header><div class="brand"><div>AllFantasy<small>${publicationPreview ? 'Draft preview' : 'Private review'}</small></div></div><button type="button" id="theme">Light mode</button></header>
+<h1>Forecast <em>Accuracy</em></h1>
+<p>${data.season} ${publicationPreview ? 'NFL' : 'season'} · ${replay && !publicationPreview ? 'Read-only replay' : 'Saved'} from ${escapeText(data.gradedAt.slice(0,10))} UTC. ${publicationPreview ? 'NFL v2 forecasts saved before kickoff. Only groups with at least 100 verified matchups are shown. Results describe past performance.' : 'Compare each score with its own baseline. Games and periods differ by sport and model.'}</p>
 <label for="pick">Forecast, league format and model</label>
 <select id="pick">${groups.join('')}</select>
 <div aria-live="polite">${cohorts.map(details).join('')}</div>
-${publicationPreview ? `<article><h2>How we count</h2><p>We check both teams’ forecasts against matching final scores in finished weeks. We exclude ties and weeks with multiple games per team. The same team may appear in multiple weeks.</p></article>` : `${followUp(data)}
+${publicationPreview ? `<article><h2>How we count</h2><p>We check both teams’ forecasts against matching final scores in finished weeks. We exclude ties and weeks with multiple games per team. The same team may appear in multiple weeks.</p></article>` : `${changes(data,replay)}${followUp(data)}
 <article><h2>NFL championship odds</h2>
 <p>${cohorts.some(c=>c.metric==='title') ? 'Select Championships above to review the last full forecast before the playoffs.' :
 'Awaiting a confirmed champion and a complete pre-playoff field. No title accuracy estimate yet.'}</p>
