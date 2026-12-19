@@ -37,8 +37,8 @@ function check() {
     const specs = report.suites.flatMap(s => s.specs)
     for (const project of ['Desktop Chrome', 'Mobile Chrome', 'Mobile Safari']) {
       for (const width of [320, 390, 1440]) {
-        const spec = specs.find(s => s.title.endsWith(' at ' + width))
-        const test = spec?.tests.find(t => t.projectName === project)
+        const test = specs.filter(s => s.title.endsWith(' at ' + width))
+          .flatMap(s => s.tests).find(t => t.projectName === project)
         if (test?.status !== 'expected' || test.expectedStatus !== 'passed' ||
             test.results.length !== 1 || test.results[0].status !== 'passed') {
           throw new Error('Missing or unsuccessful layout check: ' + project + ' at ' + width)
