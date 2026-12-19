@@ -2,7 +2,7 @@ import 'server-only'
 
 import { isDeepStrictEqual } from 'node:util'
 import { REFRESH_INTERVAL, scheduledChecks, type ScheduledCheck } from './forecastVerification'
-import { readAccuracyInputs, type GradeCell } from './accuracyInputs'
+import { readAccuracyInputs, type GradeCell, type TitleCoverage } from './accuracyInputs'
 import { readTradeAccuracy } from './tradeAccuracy'
 import { prisma } from '@/lib/prisma'
 
@@ -71,6 +71,7 @@ export function summarizeForecastGrades(season: number, cells: ForecastGradeCell
 export interface ForecastAccuracyRecord extends ForecastSummary {
   refresh?: { source: 'scheduled' | 'manual'; previous: string | null; eligibleAfter: string }
   scheduledChecks?: ScheduledCheck[]
+  titles?: TitleCoverage
   keeperReview?: ReturnType<typeof keeperReview>
   finished: number[]
   cohorts: ReturnType<typeof summarizeCohorts>
@@ -106,15 +107,37 @@ export function summarizeCohorts(cells: GradeCell[]) {
   })
 }
 
+/** Score the same pairs twice. Halfway moves 80% to 65%, with no change to live odds. */
+export function compareKeeperOdds(cells: GradeCell[]) {
+  if (!cells.length) return null
+  const n = total(cells, 'teams')
+  const expected = total(cells, 'stated') / n
+  const actual = total(cells, 'happened') / n
+  const halfError = cells.reduce((sum,c) => sum + (c.halfSquaredError ?? NaN), 0)
+  return {
+    n, expected: round(100*expected,2), actual: round(100*actual,2),
+    gap: round(100*(expected-actual),2),
+    brier: round(total(cells, 'squaredError') / n,4),
+    halfway: Number.isFinite(halfError) && halfError >= 0 && halfError <= n ? round(halfError/n,4) : null,
+  }
+}
+
 /** Fixed before Week 16 starts. Keep earlier games and future model changes out. */
 export function keeperReview(season: number, cells: GradeCell[], finished: number[]) {
   if (season !== 2026) return null
   const weeks = [16, 17, 18]
   const settled = weeks.filter(w => finished.includes(w))
-  const sample = cells.filter(c => c.prospective && c.sport === 'NFL' && c.metric === 'matchup' &&
-    c.format === 'keeper' && c.model === 'history_normal_v2' && settled.includes(c.week))
+  const keepers = cells.filter(c => c.sport === 'NFL' && c.metric === 'matchup' &&
+    c.format === 'keeper' && c.model === 'history_normal_v2' && finished.includes(c.week))
+  const sample = keepers.filter(c => c.prospective && settled.includes(c.week))
+  const history = keepers.filter(c => c.week >= 1 && c.week <= 14)
   const result = summarizeCohorts(sample)[0] ?? null
-  return { weeks, settled, result }
+  const included = [...history,...sample]
+  return { weeks, settled, result,
+    historical: compareKeeperOdds(history), reserved: compareKeeperOdds(sample),
+    weekly: [...new Set(included.map(c => c.week))].sort((a,b) => a-b)
+      .map(week => ({ week, score: compareKeeperOdds(included.filter(c => c.week === week))! })),
+  }
 }
 
 /** Inventory counts are raw stored rows. Matchups store both sides. */
@@ -150,12 +173,12 @@ export async function readCoverage(season: number) {
 
 /** Read-only replay for the scheduled writer and the private report. */
 export async function previewForecastAccuracy(season: number, now = new Date()): Promise<ForecastAccuracyRecord | null> {
-  const { cells, finished } = await readAccuracyInputs(season, now)
+  const { cells, finished, titles } = await readAccuracyInputs(season, now)
   if (!cells.length) return null
   const trades = await readTradeAccuracy(season, finished, now)
   return {
     ...summarizeForecastGrades(season, cells.filter(c => c.metric === 'playoff'), now),
-    finished, keeperReview: keeperReview(season, cells, finished), cohorts: summarizeCohorts(cells), trades, coverage: await readCoverage(season),
+    finished, titles, keeperReview: keeperReview(season, cells, finished), cohorts: summarizeCohorts(cells), trades, coverage: await readCoverage(season),
   }
 }
 

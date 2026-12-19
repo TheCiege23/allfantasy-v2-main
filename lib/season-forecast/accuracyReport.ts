@@ -1,3 +1,4 @@
+import { TRADE_CONFIDENCE_MIN_SAMPLE } from '@/lib/decision-os/trade/letterCalibration'
 import { keeperCoverage, nextEligible, outcomeCounts } from './forecastVerification'
 import type { ForecastAccuracyRecord } from './forecastAccuracy'
 
@@ -58,15 +59,52 @@ function changes(data: ForecastAccuracyRecord, replay?: Replay) {
     </article>`
 }
 
+type KeeperStudy = NonNullable<ForecastAccuracyRecord['keeperReview']>
+function keeperTable(review: KeeperStudy) {
+  const rows = [review.historical, review.reserved]
+  if (!rows.some(Boolean)) return ''
+  return `<h3>Same games, two forecasts</h3>
+    <p>The halfway test cuts the distance to 50% in half. An 80% favorite becomes a 65% favorite. Lower Brier scores are better. A coin flip scores 0.2500.</p>
+    <table><thead><tr><th>Weeks</th><th>Games</th><th>v2</th><th>Halfway</th></tr></thead>
+    <tbody>${rows.map((s,i) => `<tr><td>${i ? '16–18' : '1–14'}</td>${s ?
+      `<td>${count(s.n)}</td><td>${s.brier.toFixed(4)}</td><td>${s.halfway?.toFixed(4) ?? '—'}</td>` :
+      '<td colspan="3">No scores yet</td>'}</tr>`).join('')}</tbody></table>
+    ${rows.map((s,i) => s ? `<p><strong>${i ? 'Reserved games' : 'Historical games'}</strong> · Favorites won ${s.actual.toFixed(2)}% against a v2 forecast of ${s.expected.toFixed(2)}%.</p>` : '').join('')}
+    <details><summary>Weekly comparison</summary>
+    <table><thead><tr><th>Week</th><th>Games</th><th>v2</th><th>Halfway</th></tr></thead>
+    <tbody>${review.weekly.map(({week,score}) => `<tr><td>${week}</td><td>${count(score.n)}</td><td>${score.brier.toFixed(4)}</td><td>${score.halfway?.toFixed(4) ?? '—'}</td></tr>`).join('')}</tbody></table>
+    <p>Week 15 had started before this test was planned. It stays out of both groups. The historical comparison is exploratory.</p></details>`
+}
+
+function tradeBreakdown(trades: ForecastAccuracyRecord['trades']) {
+  const coverage = trades.coverage
+  if (!coverage) return ''
+  const real = trades.byLetter.filter(t => t.completed)
+  const neutral = real.reduce((n,t) => n+t.neutral,0)
+  const missing = real.reduce((n,t) => n+t.missing,0)
+  const rows = [
+    ['Unlinked scenarios',coverage.scenarios], ['Awaiting processing',coverage.pending],
+    ['No verified transfer',coverage.excluded], ['No next period',coverage.noPeriod],
+    ['Period in progress or upcoming',coverage.waiting], ['Unsupported bundles',coverage.unsupported],
+    ['Missing player scores',missing], ['Neutral results',neutral],
+    ['Directional results',coverage.eligible-neutral-missing],
+  ] as const
+  return `<details><summary>Account for every evaluation</summary>
+    <table><thead><tr><th>Status</th><th>Count</th></tr></thead><tbody>
+      ${rows.map(([label,n]) => `<tr><td>${label}</td><td>${count(n)}</td></tr>`).join('')}
+    </tbody></table></details>`
+}
+
 function followUp(data: ForecastAccuracyRecord) {
   const review = data.keeperReview
   const result = review?.result
   if (!review) return ''
   const { periods, complete } = keeperCoverage(review)
-  return `<article><h2>NFL keeper check</h2>
-    <p>Model v2 · Only forecasts saved from December 19, 2026 UTC until kickoff qualify.</p>
+  return `<article id="keeper"><h2>NFL keeper check</h2>
+    <p>Weeks 16–18 · Only v2 forecasts saved from December 19, 2026 UTC until kickoff qualify for the reserved comparison.</p>
     <div class="stats">${periods.map(p => `<div><small>Week ${p.week}</small><b>${p.status === 'Graded' ? count(p.n) + ' games' : p.status}</b></div>`).join('')}</div>
     ${result ? `<p>${count(result.n)} matchups · Brier ${result.brier.toFixed(4)} · Baseline ${result.baseline.toFixed(4)} · ${result.mae?.toFixed(2)} pts mean absolute error.</p>` : ''}
+    ${keeperTable(review)}
     <p>${complete ? 'All three weeks have scores. Compare the result with the baseline and validate any adjustment on separate games.' :
       'Keep the model unchanged until all three weeks have qualifying games.'}</p>
     </article>`
@@ -110,7 +148,17 @@ select{display:block;width:100%;margin:6px 0 14px;color:var(--accent)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 label,summary{font-size:14px;font-weight:700}
 section,article{padding:clamp(12px,3vw,24px);border:1px solid var(--line);border-radius:18px;background:var(--surface);margin-bottom:16px}
-article h2{margin-top:0}article p{overflow-wrap:anywhere}
+article h2{margin-top:0}
+${publicationPreview ? '' : `h3{font:800 19px/1.25 var(--af-body-face);margin:24px 0 0}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}
+nav a{display:inline-flex;align-items:center;padding:8px 12px;min-height:44px;border-radius:12px;border:1px solid var(--line2);background:var(--surface);font:700 14px var(--af-body-face);color:var(--accent);text-decoration:none}
+nav a:hover{text-decoration:underline}article,h2{scroll-margin-top:18px}
+#keeper{background:radial-gradient(ellipse at top right,color-mix(in srgb,var(--accent) 10%,transparent),transparent 55%),var(--surface)}
+#keeper .stats,#titles .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:6px}
+#keeper .stats b,#keeper .stats div:first-child b{font:700 clamp(12px,3vw,17px)/1.6 'JetBrains Mono',monospace;color:var(--accent)}
+#trades{margin-top:26px;padding-top:20px;border-top:1px solid var(--line)}
+`}
+article p{overflow-wrap:anywhere}
 @media(max-width:420px){select{font-size:13px;padding-inline:6px}header{gap:6px}.brand{gap:5px}.brand:before{width:34px}button{padding:8px}}
 .stats{flex-wrap:wrap;justify-content:flex-start}
 .stats div{flex:1 1 110px}
@@ -137,18 +185,26 @@ td:first-child,th:first-child{text-align:left}
 <header><div class="brand"><div>AllFantasy<small>${publicationPreview ? 'Draft preview' : 'Private review'}</small></div></div><button type="button" id="theme">Light mode</button></header>
 <h1>Forecast <em>Accuracy</em></h1>
 <p>${data.season} ${publicationPreview ? 'NFL' : 'season'} · ${replay && !publicationPreview ? 'Read-only replay' : 'Saved'} from ${escapeText(data.gradedAt.slice(0,10))} UTC. ${publicationPreview ? 'NFL v2 forecasts saved before kickoff. Only groups with at least 100 verified matchups are shown. Results describe past performance.' : 'Compare each score with its own baseline. Games and periods differ by sport and model.'}</p>
+${publicationPreview ? '' : `<nav aria-label="Outcome checks">${data.keeperReview ? '<a href="#keeper">Keeper odds</a>' : ''}<a href="#titles">Championships</a><a href="#trades">Trades</a></nav>`}
 <label for="pick">Forecast, league format and model</label>
 <select id="pick">${groups.join('')}</select>
 <div aria-live="polite">${cohorts.map(details).join('')}</div>
 ${publicationPreview ? `<article><h2>How we count</h2><p>We check both teams’ forecasts against matching final scores in finished weeks. We exclude ties and weeks with multiple games per team. The same team may appear in multiple weeks.</p></article>` : `${changes(data,replay)}${followUp(data)}
-<article><h2>NFL championship odds</h2>
+<article id="titles"><h2>NFL championship odds</h2>
+${data.titles ? `<div class="stats"><div><small>Complete fields</small><b>${count(data.titles.fields)}</b></div>
+<div><small>Awaiting winner</small><b>${count(data.titles.awaitingChampion)}</b></div>
+<div><small>Graded leagues</small><b>${count(data.titles.graded)}</b></div></div>
+<p>Each league contributes its last complete forecast before the playoffs.${data.titles.unmatchedChampion ? ' Unmatched winners · ' + count(data.titles.unmatchedChampion) : ''}${data.titles.awaitingPeriod ? ' Awaiting a finished opening week · ' + count(data.titles.awaitingPeriod) : ''}</p>` : ''}
 <p>${cohorts.some(c=>c.metric==='title') ? 'Select Championships above to review the last full forecast before the playoffs.' :
-'Awaiting a confirmed champion and a complete pre-playoff field. No title accuracy estimate yet.'}</p>
-<h2>Trade grades</h2>
-<p>${count(trades.receipts)} distinct NFL redraft evaluations. ${trades.eligible} had measurable player bundles and a finished follow-up week. ${trades.completed} were completed deals. ${decided} had a directional result.</p>
-${trades.awaitingProcessing == null ? '' : `<p>${trades.awaitingProcessing} awaiting processing · ${trades.awaitingPeriod} awaiting a finished period.</p>`}
-<p>Only completed trades with at least 20 decisions per letter and policy qualify for a rate. The test compares the two player bundles in the first full week after processing using PPR points. Missing scores are excluded.</p>
-${trades.byLetter.filter(t=>t.completed).map(t=>`<p>${escapeText(t.policy)} · ${escapeText(t.letter)} · ${t.decided} decided · ${t.heldPct==null?'Provisional':t.heldPct+'% held'}</p>`).join('')}
+'No title accuracy estimate yet. A confirmed winner must match a team in the forecast.'}</p>
+<h2 id="trades">Trade grades</h2>
+<p>${trades.receipts > 0 && trades.coverage?.scenarios === trades.receipts
+  ? `All ${count(trades.receipts)} NFL redraft evaluations were unlinked scenarios. None count toward a completed trade rate.`
+  : `${count(trades.receipts)} distinct NFL redraft evaluations. ${trades.completed} completed deals qualified for scoring. ${decided} had a directional result.`}</p>
+${!trades.awaitingProcessing && !trades.awaitingPeriod ? '' : `<p>${trades.awaitingProcessing} awaiting processing · ${trades.awaitingPeriod} awaiting a finished period.</p>`}
+${tradeBreakdown(trades)}
+<p>Only completed trades with at least ${TRADE_CONFIDENCE_MIN_SAMPLE} decisions per letter and policy qualify for a rate. The test compares the two player bundles in the first full week after processing using PPR points. Missing scores are excluded.</p>
+${trades.byLetter.filter(t=>t.completed).map(t=>`<p>${escapeText(t.policy)} · ${escapeText(t.letter)} · ${t.decided} decided · ${t.letter === 'C' ? 'Neutral grade' : t.heldPct==null?`${Math.max(0,TRADE_CONFIDENCE_MIN_SAMPLE-t.decided)} more decisions needed`:t.heldPct+'% held'}</p>`).join('')}
 </article>
 <article><h2>Data coverage</h2>
 <p>Rows before eligibility checks. Matchups have two sides. Fantrax points leagues use their own scoring periods. Missing dates, multi-game weeks and category leagues are excluded. Unresolved league identities stay out.</p>

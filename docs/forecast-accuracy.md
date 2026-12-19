@@ -48,3 +48,21 @@ The normal daily import runs at 06:40 UTC. For the December 18 baseline the firs
 The writer compares the baseline within a serializable transaction and reads back the entire aggregate before commit. A mismatch rolls back the change. The same record keeps up to 64 scheduled comparisons, without individual identifiers. A new comparison counts every qualifying forecast in the current replay. A net change can reflect a backfill, a scoring correction or updated eligibility. The title count measures team forecasts. A single champion can settle many forecasts.
 
 The private replay shows the stored and recalculated totals side by side. Pending keeper weeks and finished weeks with no usable scores are shown separately. Require qualifying games in all three reserved weeks before evaluating an adjustment. Compare favorite win frequencies and Brier scores, then test a proposed change on independent games. The offline publication draft excludes refresh details and provisional outcome tracking.
+
+## M2.4 outcome review
+
+The private replay separates historical keeper results, the reserved test, championship forecasts and trade evaluations. It does not change the odds shown to managers. The publication draft excludes these experiments and the internal counts.
+
+### Keeper forecasts
+
+Use the same eligible NFL keeper v2 matchup pairs for both scores. The historical comparison covers weeks 1–14 of 2026. Week 15 had already started at registration. The reserved comparison follows the M2.2 capture window for weeks 16–18. Weeks with no qualifying games stay empty. The two groups remain separate.
+
+For each favorite with probability p, compare the original p with (p + 0.5) / 2. An 80% forecast becomes 65%. This fixed comparison tests overconfidence without fitting coefficients or changing the winner. Square each forecast’s error against its binary result before aggregation. Average by game, using unrounded totals. A smaller Brier score means less error. The 50% baseline is 0.2500. The displayed forecast gap uses the original unrounded favorite frequencies.
+
+Treat earlier results as exploratory. Check the weekly breakdown, paired game counts and all three reserved weeks before drawing conclusions. Keep the live model unchanged until an adjustment also holds up in independent games. Repeated teams and leagues limit independence.
+
+### Championships and trades
+
+For each eligible league whose playoff cutoff has passed, take its last full pre-playoff simulation. Require distinct matching teams, a common computation time and probabilities summing to one within rounding tolerance. Count fields with no linked winner, unmatched winners and matched fields still waiting for a finished playoff opening week separately. Grade only settled fields with exactly one matched winner. The number of winning team outcomes must equal the number of graded leagues.
+
+Each NFL redraft evaluation enters one category. Unlinked scenarios remain separate. A linked evaluation may await processing, lack a verified transfer, lack a following period, await a finished period or have unsupported assets. A qualifying completed deal contributes exactly one missing, neutral or directional result. The minimum sample applies separately to each policy and grade.
