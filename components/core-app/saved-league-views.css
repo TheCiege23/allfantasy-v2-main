@@ -1,0 +1,76 @@
+.af-scope-panel:has(.af-saved-views[open]) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.af-scope-panel:has(.af-saved-views[open]) > * { flex-shrink: 0; }
+.af-saved-views {
+  flex: 0 0 auto;
+  grid-column: 1 / -1;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  color: var(--text);
+  font: 650 14px/1.35 var(--field-body, sans-serif);
+  text-transform: none;
+  letter-spacing: normal;
+  text-align: start;
+}
+.af-saved-views > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--accent);
+  list-style: none;
+}
+.af-saved-views > summary::-webkit-details-marker { display: none; }
+.af-saved-views > summary span:first-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.af-saved-views[open] > summary span:last-child { transform: rotate(180deg); }
+.af-saved-list {
+  max-width: 30rem;
+  max-height: min(55dvh, 26rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--line);
+  padding-block: 4px 10px;
+  margin-bottom: 8px;
+}
+.af-saved-views .af-saved-list button {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  min-width: 44px;
+  gap: 6px;
+  padding: 6px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.af-saved-list > button { width: 100%; }
+.af-saved-views .af-saved-list button:is([aria-pressed=true], :hover) { color: var(--accent); background: var(--accent-soft); }
+.af-saved-list b { font-variant-numeric: tabular-nums; color: var(--text2); }
+.af-saved-item { display: flex; align-items: center; gap: 4px; }
+.af-saved-item > :first-child { flex: 1; min-width: 0; }
+.af-saved-item button:last-child { justify-content: center; color: var(--accent); }
+.af-saved-item button:disabled { opacity: .5; cursor: default; }
+.af-saved-item input {
+  min-height: 44px;
+  font-size: 16px;
+  padding-inline: 6px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-bottom: 1px solid var(--line2);
+}
+.af-saved-views small { display: block; padding: 6px; color: var(--text2); font: 500 12px/1.5 var(--field-body, sans-serif); white-space: normal; }
+.af-saved-views :is(summary, input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

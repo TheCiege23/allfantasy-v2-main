@@ -10,6 +10,7 @@ import { CoreNavIcon } from '../CoreNavIcon'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import { PlayoffBrackets, PlayoffPositions } from '../PlayoffPositionLabel'
 import { LeagueNavigation } from '../LeagueScopeChips'
+import { SavedLeagueViews } from '../SavedLeagueViews'
 import { useLeagueView } from '../useLeagueView'
 import { clearLeagueFilters, type LeagueView } from '@/lib/core-app/leagueView'
 import { PlayoffFilterSelect } from '../PlayoffFilterSelect'
@@ -158,7 +159,7 @@ export function MyLeaguesV4({
   const playoffs = prefs.playoffs
   const setPlayoffs = (value: PlayoffFilter) => change({ playoffs: value })
   const scopeIds = useMemo(() => playoffRun?.scopeIds ? new Set(playoffRun.scopeIds) : null, [playoffRun])
-  const activeScope = playoffs === 'active' ? scopeIds : null
+  const activeScope = linked && playoffs === 'active' ? scopeIds : null
   const attention = useContext(LeagueAttention)
   const searchInput = useRef<HTMLInputElement>(null)
   const [adding, setAdding] = useState(false)
@@ -355,6 +356,12 @@ export function MyLeaguesV4({
 
   return (
     <div className="af-core af-ml af-directory">
+      {viewerId && leagues.length > 0 && <SavedLeagueViews key={viewerId} view={prefs} update={update}
+        apply={filters => { setQuery(''); setLinked(false); update(filters) }}
+        commissioner={leagues.filter(l => !hiddenSet.has(l.id) && l.isCommissioner).length}
+        needs={leagues.filter(l => !hiddenSet.has(l.id) && (l.tier === 'needs' ||
+          attention.get(l.id)?.some(kind => kind === 'offer' || kind === 'lineup'))).length}
+        contenders={leagues.filter(l => !hiddenSet.has(l.id) && matchesPlayoffFilter('active', null, brackets[l.id])).length} />}
       {canFocus && (
         <div className="af-hgl-view" role="group" aria-label={copy('My leagues')}>
           <button type="button" aria-pressed={focused} onClick={() => chooseView(false)}>{view.focusView}</button>

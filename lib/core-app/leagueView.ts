@@ -2,7 +2,7 @@ import { LEAGUE_SORT_OPTIONS, type LeagueSortMode } from '@/lib/league-list/sort
 import { bracketFilters, type PlayoffFilter } from './playoffFilter'
 import type { RailFilter } from './railArrange'
 
-export type LeagueView = {
+export type LeagueFilters = {
   sort: LeagueSortMode
   full: boolean
   rail: RailFilter
@@ -15,7 +15,13 @@ export type LeagueView = {
   history: boolean
   source: 'all' | 'hosted' | 'synced'
 }
+export type NamedLeagueView = { name: string; filters: LeagueFilters }
+export type LeagueView = LeagueFilters & { savedViews: NamedLeagueView[] }
+export const maxSavedViews = 12
+export const maxViewName = 36
+
 export const defaultLeagueView: LeagueView = {
+  savedViews: [],
   sort: 'default', full: false, rail: 'all', playoffs: 'all', sport: null, platform: null, favorites: false,
   chip: null, result: 'all', history: false, source: 'all',
 }
@@ -30,11 +36,11 @@ const choices = {
 }
 
 // Only store display choices. Never store searches, roles, league IDs or counts.
-export function leagueViewPatch(value: unknown): Partial<LeagueView> {
-  const patch: Partial<LeagueView> = {}
+function filterPatch(value: unknown): Partial<LeagueFilters> {
+  const patch: Partial<LeagueFilters> = {}
   if (!value || typeof value !== 'object' || Array.isArray(value)) return patch
   for (const [key, v] of Object.entries(value)) {
-    if (!Object.hasOwn(defaultLeagueView, key)) continue
+    if (key === 'savedViews' || !Object.hasOwn(defaultLeagueView, key)) continue
     const valid = key === 'sport' || key === 'platform'
       ? v === null || (typeof v === 'string' && /^[a-z0-9_-]{1,40}$/i.test(v))
       : Object.hasOwn(choices, key)
@@ -43,6 +49,31 @@ export function leagueViewPatch(value: unknown): Partial<LeagueView> {
     if (valid) Object.assign(patch, { [key]: v })
   }
   return patch
+}
+
+export function snapshotFilters(view: LeagueView): LeagueFilters {
+  const { savedViews: _, ...filters } = view
+  return filters
+}
+
+export function viewName(value: string) {
+  return value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().replace(/\s+/g, ' ')
+}
+
+export function leagueViewPatch(value: unknown): Partial<LeagueView> {
+  const patch: Partial<LeagueView> = filterPatch(value)
+  if (!value || typeof value !== 'object' || !('savedViews' in value)) return patch
+  const entries = value.savedViews
+  if (!Array.isArray(entries) || entries.length > maxSavedViews) return patch
+  const saved: NamedLeagueView[] = []
+  for (const entry of entries) {
+    const name = typeof entry?.name === 'string' ? viewName(entry.name) : ''
+    const filters = filterPatch(entry?.filters)
+    if (!name || name.length > maxViewName || !Object.keys(filters).length ||
+        saved.some(item => item.name.toLowerCase() === name.toLowerCase())) return patch
+    saved.push({ name, filters: { ...snapshotFilters(defaultLeagueView), ...filters } })
+  }
+  return { ...patch, savedViews: saved }
 }
 
 export const clearLeagueFilters = {

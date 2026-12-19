@@ -29,6 +29,7 @@ import { unreadBadgeText } from '@/lib/league/leagueRailStatus'
 import { LeagueRailRow, useLeagueRail, type LeagueRailData, type LeagueRailRowView } from './LeagueRail'
 import { hideLeagueForAccount, RailLeagueMenu, saveLeaguePreference, useRailDrag, useRailHold } from '@/components/core-app/RailLeagueMenu'
 import { useMessages } from '@/components/i18n/useMessages'
+import { SavedLeagueViews } from '@/components/core-app/SavedLeagueViews'
 import { useLeagueView } from '@/components/core-app/useLeagueView'
 import { LeagueScopeChips, leagueScope, LeagueViewToggle } from '@/components/core-app/LeagueScopeChips'
 import { PlayoffFilterSelect } from '@/components/core-app/PlayoffFilterSelect'
@@ -415,7 +416,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
   const railCounts = railFilterCounts([...railFacts.values()])
   const commissionerCount = railCounts.commissioner
   const scope = leagueScope(prefs, favoriteSet)
-  const activeRailFilter: RailFilter = railCounts[railFilter] > 0 ? railFilter : 'all'
+  const activeRailFilter: RailFilter = railFilter === 'needs' || railCounts[railFilter] > 0 ? railFilter : 'all'
   const setRailFilter = (value: RailFilter) => update(value === 'all' ? clearLeagueFilters : { rail: value, chip: null })
   const scoped = orderedLeagues.filter(row =>
     passesRailFilter(activeRailFilter, railFacts.get(row.id) ?? null) && scope.matches(row))
@@ -425,6 +426,10 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
   const visibleLeagues = filtered.filter(row => row.name.toLowerCase().includes(query.trim().toLowerCase()))
   const narrowed = scope.active || prefs.playoffs !== 'all' || prefs.source !== 'all' || activeRailFilter !== 'all'
   const showRailFilters = railExpanded && (narrowed || leagues.length >= RAIL_FILTER_MIN_LEAGUES || Object.values(counts).some(Boolean))
+  const savedMenu = viewerId && orderedLeagues.length > 0 && <SavedLeagueViews key={viewerId} view={prefs} update={update}
+    apply={filters => { setQuery(''); update(filters) }}
+    commissioner={commissionerCount} needs={railCounts.needs}
+    contenders={orderedLeagues.filter(row => matchesPlayoffFilter('active', null, rail?.brackets?.[row.id])).length} />
   const sharedControls = <>
     {orderedLeagues.length > 10 && <LeagueViewToggle full={prefs.full} chooseView={chooseView} />}
     <LeagueScopeChips view={{ ...prefs, source: 'all' }} favorites={favoriteSet} update={update} />
@@ -451,6 +456,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
   const menuLeague = menuLeagueId ? orderedLeagues.find(l => l.id === menuLeagueId) ?? null : null
   /* The open list: chips, then each section under a heading that folds. The 42px list: crests only, in the same order. */
   const railList = railExpanded ? <>
+    {savedMenu}
     {drag.reorderMode ? <div className="af-rail-reorder-bar" role="status"><span>{railMsg.reorderHint}</span><button type="button" className="af-rail-reorder-done" onClick={() => drag.setReorderMode(false)}>{railMsg.menuDone}</button></div> : null}
     {showRailFilters && <div className="af-rail-filters" role="group" aria-label={railMsg.filterGroupAria}>
       {RAIL_FILTERS.filter(f => f === 'all' || railCounts[f] > 0).map(f =>
@@ -639,6 +645,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
       <div className="nl-switcher-title"><span className="nl-switcher-brand" aria-hidden>AF</span><h2>{tNl('nativeLeague.switcher.title')}</h2><button type="button" onClick={() => setSwitcherOpen(false)} aria-label={tNl('nativeLeague.switcher.close')}><X aria-hidden /></button></div>
       <div className="nl-switcher-actions" data-testid="nl-switcher-actions"><Link className="nl-button nl-primary" href="/create-league">{tNl('nativeLeague.switcher.createLeague')}</Link><Link className="nl-button" href="/import">{tNl('nativeLeague.switcher.importLeague')}</Link></div>
       <label className="nl-switcher-search"><Search size={18} aria-hidden /><input ref={searchRef} autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder={tNl('nativeLeague.switcher.search')} aria-label={tNl('nativeLeague.switcher.search')} /></label>
+      {savedMenu}
       <div className="nl-switcher-filters" role="group" aria-label={tNl('nativeLeague.switcher.filtersAria')}>
         <button type="button" aria-pressed={!narrowed} onClick={() => setRailFilter('all')}>
           {tNlVars('nativeLeague.switcher.filterAll', { count: railCounts.all })}

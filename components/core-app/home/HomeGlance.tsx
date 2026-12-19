@@ -7,6 +7,7 @@ import { LeagueNavigation, leagueScope } from '../LeagueScopeChips'
 import { clearLeagueFilters } from '@/lib/core-app/leagueView'
 import { matchesPlayoffFilter } from '@/lib/core-app/playoffFilter'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
+import { SavedLeagueViews } from '../SavedLeagueViews'
 import { useLeagueView } from '../useLeagueView'
 import Link from 'next/link'
 import { OptionalInfo } from '../OptionalInfo'
@@ -129,6 +130,9 @@ export function HomeGlance({
   const sub = leagueCount === 0 ? m.noLeaguesSub : null
   return (
     <section className="af-hgl" aria-labelledby="af-hgl-title" data-testid="home-glance" data-focus={focused || undefined}>
+      {viewerId && rows.length > 0 && <SavedLeagueViews key={viewerId} view={view} update={update}
+        commissioner={rows.filter(row => row.isCommissioner).length} needs={rowCount(needs)}
+        contenders={rows.filter(row => matchesPlayoffFilter('active', null, brackets[row.id])).length} />}
       {large && (
         <div className="af-hgl-view" role="group" aria-label={m.homeView}>
           <button type="button" aria-pressed={focused} onClick={() => chooseView(false)}>{m.focusView}</button>
