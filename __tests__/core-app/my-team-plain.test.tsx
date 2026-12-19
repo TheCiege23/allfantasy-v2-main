@@ -1,5 +1,5 @@
 import React from 'react'
-import { act, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -151,6 +151,25 @@ describe('<MyTeam /> — the top', () => {
     expect(container.querySelector('[data-testid=my-team-checked]')?.textContent).toContain('Checked just now with Sleeper')
     expect(container.textContent).not.toContain('Starter, bench, IR and taxi placement verified')
     expect(container.textContent).not.toContain('This checks lineup placement')
+  })
+})
+
+describe('<MyTeam /> — a playoff bye (owner, 2026-12-19)', () => {
+  it('says the team is on a bye instead of asking for lineup changes, and keeps the roster', () => {
+    // The owner's screen: a bye-week team told "Make 2 lineup changes before kickoff".
+    const starters = data().starters as { available: true; data: Array<Record<string, unknown>> }
+    starters.data[2] = { ...starters.data[2], benchCheck: { verdict: 'swap', benchName: 'Xavier Hutchinson', benchId: 'b1', benchProjected: 15, starterName: "Ja'Kobi Lane", starterProjected: 5.6 } }
+    const bench = { available: true, data: [player({ sleeperId: 'b1', name: 'Xavier Hutchinson', position: 'WR', afProjectedPoints: 30 })] }
+    const asked = render(<MyTeam data={data({ starters, lineupOptimizer: undefined, bench })} />).container
+    expect(asked.querySelector('#af-mtg-title')?.textContent).toMatch(/^Make \d+ lineup changes? before kickoff$/)
+    cleanup()
+
+    const { container } = render(<MyTeam data={data({ starters, lineupOptimizer: undefined, bench, playoffBye: true })} />)
+    expect(container.querySelector('#af-mtg-title')?.textContent).toBe('You’re on a playoff bye this week')
+    expect(container.querySelector('[data-testid=my-team-playoff-bye]')?.textContent).toContain('doesn’t score this week')
+    expect(container.querySelector('.af-mt-decision')).toBeNull()
+    expect(container.querySelector('[data-testid=mt-plan-tag]')).toBeNull()
+    expect(container.querySelector('#lineup-player-jl')).not.toBeNull()
   })
 })
 

@@ -100,7 +100,7 @@ function stepsFromChanges(
         slotLabel: taken.slotLabel,
         slotIndex: taken.slotIndex,
         sit: last.outName
-          ? { id: last.outId ?? null, name: last.outName, projected: last.outProjected, why: out?.ruledOut ? ('out' as const) : out?.onBye ? ('bye' as const) : null }
+          ? { id: last.outId ?? null, name: last.outName, projected: last.outProjected, why: out?.ruledOut || out?.noTeam ? ('out' as const) : out?.onBye ? ('bye' as const) : null }
           : null,
         // Between two seats with the same name there is nothing to do.
         moves: moves.filter((mv) => mv.fromSlot !== mv.toSlot),

@@ -14,7 +14,7 @@ import type { LineupPlayer, LineupSlot } from '@/lib/core-app/myTeam'
  *
  * Same guards as the bench check, on purpose:
  *   · `afProjectedPoints` only — the league's own scoring, never the generic PPR line;
- *   · a player on bye or ruled OUT is a guaranteed 0, which is the one honest zero;
+ *   · a player on bye, ruled OUT, or on no NFL club (`noTeam`) is a guaranteed 0, the one honest zero;
  *   · an UNPRICED open starter ends it (null is not zero, and the total would be a guess);
  *   · a player whose game has kicked off is LOCKED: his seat and he are left out of the question;
  *   · eligibility comes from the league's slot template (`isEligibleForSlot`).
@@ -52,7 +52,7 @@ export type LineupOptimization =
 const NO_CHANGE_EPSILON = 0.05
 
 export function lineupPoints(p: LineupPlayer): number | null {
-  if (p.onBye || p.ruledOut) return 0
+  if (p.onBye || p.ruledOut || p.noTeam) return 0
   return Number.isFinite(p.afProjectedPoints) ? p.afProjectedPoints : null
 }
 
@@ -94,7 +94,9 @@ export function optimizeLineup(args: {
   const add = (p: LineupPlayer) => {
     const value = lineupPoints(p)
     const position = (p.position ?? '').trim().toUpperCase()
+    // A bench player on no NFL club is never offered as a start, even into an empty seat (2026-12-19, Aaron Rodgers).
     if (value == null || !position || locked(p) || pool.has(p.sleeperId) || args.canStart?.(p) === false) return
+    if (p.noTeam && !open.some((i) => starters[i].player?.sleeperId === p.sleeperId)) return
     pool.set(p.sleeperId, { id: p.sleeperId, player: p, value, position })
   }
   for (const i of open) if (starters[i].player) add(starters[i].player!)

@@ -1356,7 +1356,9 @@ function MyTeamGuide({
           ? g.headQuestionable(head.count)
           : head.kind === 'set'
             ? g.headSet
-            : g.headUnknown
+            : head.kind === 'bye'
+              ? g.headBye
+              : g.headUnknown
   /*
    * 2026-11-14: two numbers, each said once. The intro ("… Lineup changes are made on Sleeper") is gone
    * — the banner above every league tab says where changes happen — and so is "Starters to check",
@@ -1550,7 +1552,12 @@ export function MyTeam({ onLineupSaved, data, comparison, collegeRoster, rosterO
    * lineup sat above the current one looking like a second roster.
    */
   const lineupCheck = !bestBall && !rosterOnly && data.starters.available ? summariseLineupCheck(visibleSlots, decisionNow) : null
-  const plan = lineupCheck ? lineupPlan(visibleSlots, lineupCheck, review.result, data.bench?.available ? data.bench.data : [], data.league.sport) : null
+  /*
+   * A PLAYOFF BYE HAS NO PLAN (owner, 2026-12-19). The lineup does not score this week, so "Make 2 lineup
+   * changes before kickoff" was advice about a game that does not exist — the screen the owner reported. No
+   * plan means no headline count, no plan card and no start/sit tags; the roster itself still shows.
+   */
+  const plan = lineupCheck && !data.playoffBye ? lineupPlan(visibleSlots, lineupCheck, review.result, data.bench?.available ? data.bench.data : [], data.league.sport) : null
   const tags = plan ? planTags(plan) : NO_TAGS
   const seatFills = new Map((plan && !plan.close ? plan.steps : []).flatMap((step) => (step.fills ? [[step.fills.slotIndex, step.fills.name] as const] : [])))
   const hasFactorNotes = rosterPlayers.some((p) => (p?.afFactors?.reasons.length ?? 0) > 0)
@@ -1706,7 +1713,7 @@ export function MyTeam({ onLineupSaved, data, comparison, collegeRoster, rosterO
     )
   }
 
-  const guideHead = myTeamHeadline({ bestBall, plan })
+  const guideHead = myTeamHeadline({ bestBall, plan, playoffBye: data.playoffBye === true })
   const guideKickoff = data.lock?.available && data.lock.data.daysAway < DISTANT_LOCK_DAYS ? new Date(data.lock.data.at).toISOString() : null
   const guideProjected =
     data.nextMatchup.available && data.nextMatchup.data.you.projected != null
@@ -1825,6 +1832,7 @@ export function MyTeam({ onLineupSaved, data, comparison, collegeRoster, rosterO
         projected={guideProjected}
         winPct={data.nextMatchup.available ? winPercent(data.nextMatchup.data.forecast ?? null) : null}
       />
+      {data.playoffBye ? <p className="af-mt-footnote" data-testid="my-team-playoff-bye">{g.byeNote}</p> : null}
       {/* ── Lock banner ─────────────────────────────────────────────── */}
       {bestBall ? <div className="af-mt-lock" data-urgent={false}>
         <span className="af-label af-mt-lock-label">{copy('Best Ball · automatic lineup')}</span>
@@ -1860,7 +1868,7 @@ export function MyTeam({ onLineupSaved, data, comparison, collegeRoster, rosterO
         Who you play is the top number, which opens Matchup. What stays here is the one thing that number
         cannot say: why there is no projection to show.
       */}
-      {!data.nextMatchup.available ? (
+      {data.playoffBye ? null : !data.nextMatchup.available ? (
         <p className="af-mt-footnote" data-testid="my-team-matchup-note">{myTeamCardReasonText(data.nextMatchup.reason, language)}</p>
       ) : data.nextMatchup.data.bye ? (
         <p className="af-mt-footnote" data-testid="my-team-matchup-note">{copy('no opponent recorded — bye')}</p>

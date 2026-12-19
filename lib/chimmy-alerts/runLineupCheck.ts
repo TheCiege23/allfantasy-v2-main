@@ -2,6 +2,8 @@ import 'server-only'
 
 import type { LineupOptimization } from '@/lib/chimmy/lineupOptimizerGrounding'
 import { createMyTeamNotificationOptimizer } from './myTeamLineupOptimization'
+import { loadPlayoffStakes } from './loadPlayoffStakes'
+import { playoffAlertAllowed, type PlayoffStake } from './playoffStake'
 import { latestProjectionWeek } from '@/lib/core-app/playerProjections'
 import { keepBestPerRealLeague } from '@/lib/core-app/realLeague'
 import { isCategoryAllowedForLeague } from '@/lib/notifications/leagueOverrides'
@@ -63,6 +65,8 @@ export type LineupCheckUserOutcome =
   | 'muted'
   | 'no_profile'
   | 'no_leagues'
+  /** Every league left is a playoff bye, eliminated or consolation this week (`playoffStake.ts`). */
+  | 'not_playing'
   | 'roster_unavailable'
   | 'error'
 
@@ -73,6 +77,8 @@ export interface LineupCheckDeps extends ProactiveDeliveryDeps {
   latestWeek: () => Promise<{ season: string; week: number } | null>
   loadGames: (season: number, week: number) => Promise<ScheduledGame[]>
   optimize: (leagueId: string, userId: string) => Promise<LineupOptimization>
+  /** Each league's playoff stake this week; a league left out alerts as before (`loadPlayoffStakes.ts`). */
+  loadStakes: (userId: string, leagueIds: readonly string[], week: number) => Promise<Map<string, PlayoffStake>>
 }
 
 export type LineupCheckRun =
@@ -104,6 +110,7 @@ const defaultDeps: Omit<LineupCheckDeps, 'optimize'> = {
   ...proactiveDeliveryDeps,
   latestWeek: latestProjectionWeek,
   loadGames: loadRegularSeasonGames,
+  loadStakes: loadPlayoffStakes,
 }
 
 export async function runLineupCheck(
@@ -180,12 +187,19 @@ export async function runLineupCheck(
         tally('no_leagues')
         continue
       }
+      // Playoffs: only a team playing for the title this week has a lineup worth an alert (playoffStake.ts).
+      const stakes = await deps.loadStakes(userId, leagues.map((l) => l.id), week.week).catch(() => new Map<string, PlayoffStake>())
+      const live = leagues.filter((l) => playoffAlertAllowed(stakes.get(l.id)))
+      if (live.length === 0) {
+        tally('not_playing')
+        continue
+      }
 
       let rosterUnavailable = false
       const checked: Array<{ check: LeagueLineupCheck; league: LineupCheckAudienceLeague }> = []
       // A user once started is finished: a check that skipped some leagues would claim the week
       // and then never mention them. The overshoot is bounded by one user's leagues.
-      for (const league of leagues) {
+      for (const league of live) {
         const result = await optimize(league.id, userId).catch(() => null)
         leaguesChecked += 1
         if (result?.status === 'unresolved' && result.reason === 'roster_unavailable') {

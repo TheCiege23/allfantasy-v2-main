@@ -19,8 +19,11 @@ export type MyTeamHeadline =
   | { kind: 'set' }
   /** No starters could be read at all. */
   | { kind: 'unknown' }
+  /** A playoff bye this week (owner, 2026-12-19): the lineup does not score, so there is nothing to change. */
+  | { kind: 'bye' }
 
-export function myTeamHeadline(input: { bestBall: boolean; plan: LineupPlan | null }): MyTeamHeadline {
+export function myTeamHeadline(input: { bestBall: boolean; plan: LineupPlan | null; playoffBye?: boolean }): MyTeamHeadline {
+  if (input.playoffBye) return { kind: 'bye' }
   if (input.bestBall) return { kind: 'auto' }
   if (!input.plan) return { kind: 'unknown' }
   const count = planCount(input.plan)

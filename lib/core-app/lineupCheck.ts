@@ -68,7 +68,8 @@ export function summariseLineupCheck(starters: readonly LineupSlot[], now: numbe
           }
         : null
     const status = String(p.injuryStatus ?? '').toLowerCase()
-    const kind: LineupCheckItem['kind'] | null = p.ruledOut
+    // On no NFL club (`noTeam`) he will not play either: the same certain zero, under the same label.
+    const kind: LineupCheckItem['kind'] | null = p.ruledOut || p.noTeam
       ? 'out'
       : p.onBye
         ? 'bye'

@@ -172,7 +172,7 @@ export async function hydrateInjuredStarters(args: {
   })
   const verified = await verifySleeperLineupAssignments(portfolio as never, args.appUserId)
   const withoutBestBall = await dropBestBallAppearances(verified)
-  const built = buildInjuredStarterSignals(withoutBestBall)
+  const built = buildInjuredStarterSignals(await dropIdlePlayoffAppearances(withoutBestBall, args.appUserId))
   if (!built.injuredStarters.some(isNflWithoutLock)) return built
   const { loadNflWeekKickoffs } = await import('./injuryFanOut')
   const kickoffs = await loadNflWeekKickoffs().catch(() => ({}))
@@ -228,7 +228,29 @@ async function dropBestBallAppearances(portfolio: AlertPortfolio): Promise<Alert
   return withoutBestBallAppearances(portfolio, new Set(leagues.filter((l) => isBestBallLeagueRow(l)).map((l) => l.id)))
 }
 
-/** Pure: the portfolio with every appearance in a best-ball league removed. */
+/**
+ * ⚠ IN THE PLAYOFFS, ONLY A TEAM PLAYING FOR THE TITLE THIS WEEK HAS A LINEUP TO FIX (owner, 2026-12-19). A
+ * first-round bye, a team already knocked out, and a consolation or toilet-bowl team were all told "X is Out
+ * and still starting". `loadPlayoffStakes` reads NFL Sleeper leagues only; every other league is left alone,
+ * and a failed read drops nothing — the same fail-open as the best-ball pass above.
+ */
+async function dropIdlePlayoffAppearances(portfolio: AlertPortfolio, appUserId: string): Promise<AlertPortfolio> {
+  const ids = [...new Set(portfolio.items.flatMap((item) => item.leagueAppearances.map((a) => a.canonicalLeagueId)))]
+  if (ids.length === 0) return portfolio
+  const [{ latestProjectionWeek }, { loadPlayoffStakes }, { playoffAlertAllowed }] = await Promise.all([
+    import('@/lib/core-app/playerProjections'),
+    import('./loadPlayoffStakes'),
+    import('./playoffStake'),
+  ])
+  const week = await latestProjectionWeek().catch(() => null)
+  if (!week) return portfolio
+  const stakes = await loadPlayoffStakes(appUserId, ids, week.week).catch(() => null)
+  if (!stakes) return portfolio
+  const idle = new Set(ids.filter((id) => !playoffAlertAllowed(stakes.get(id))))
+  return withoutBestBallAppearances(portfolio, idle)
+}
+
+/** Pure: the portfolio with every appearance in the given leagues removed (best ball; idle playoff teams). */
 export function withoutBestBallAppearances(portfolio: AlertPortfolio, bestBallLeagueIds: ReadonlySet<string>): AlertPortfolio {
   if (bestBallLeagueIds.size === 0) return portfolio
   return {

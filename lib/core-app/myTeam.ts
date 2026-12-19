@@ -13,6 +13,8 @@ import { currentSleeperRoster } from './currentSleeperRoster'
 import { prisma } from '@/lib/prisma'
 import { leagueDisplayName, type SectionState, type UnavailableSection } from './leagueHome'
 import { isRuledOut } from './injuryStatus'
+import { isTeamlessNflPlayer } from './teamlessPlayer'
+import { loadPlayoffStakes } from '@/lib/chimmy-alerts/loadPlayoffStakes'
 import { namesBySleeperId, readInjuryStatusById } from './injuryStatusById'
 import { isBestBallSettings } from './lineupMode'
 import { afEngineForLeague, latestProjectionWeek, lookupAfEngineProjections, lookupProjections, sumLeagueScoredStarters, summariseLineup } from './playerProjections'
@@ -217,6 +219,21 @@ export type LineupPlayer = {
    */
   onBye: boolean
   /**
+   * NFL: Sleeper — the authority `composePlayerIdentities` already trusts for the club — lists him on
+   * NO team (a free agent, or retired). He has no game, so he scores a guaranteed 0, exactly like a
+   * bye; set by `zeroTeamlessPlayers`.
+   *
+   * 🛑 2026-12-19: Aaron Rodgers (Sleeper `team: null`; Rolling Insights and TheSportsDB still said
+   * "Pittsburgh Steelers") was recommended as "Start Aaron Rodgers at QB 17.7" over an OUT starter.
+   * AF's weekly engine prices a player from his stat line and never asks whether he still has a club,
+   * and the bye pass keys on the club, so a player with none slipped past both. The alerts already
+   * refused him (`confirmedNflTeamless`); the screen they open did not.
+   *
+   * Optional: absent reads as "has a club, or we cannot say", which is how every other constructor
+   * of a LineupPlayer already behaves.
+   */
+  noTeam?: boolean
+  /**
    * NBA / NHL / MLB: the period's slate was read for his team and holds NO game — `day` in a
    * daily-lineup league (an off day), `week` in a weekly one (an idle week). Absent when the slate is
    * unknown or the sport is football, which is not the same as "he plays" (myTeamDailySport.ts).
@@ -288,6 +305,11 @@ export type MyTeamData = {
   preDraft?: boolean
   eliminated?: boolean
   completed?: boolean
+  /**
+   * This team is on a playoff bye THIS week: its next title-path game is a later round, so the lineup does not
+   * score (`lib/chimmy-alerts/playoffStake.ts`). The screen then names the bye instead of asking for changes.
+   */
+  playoffBye?: boolean
   rosterRules?: { irStatuses: string[]; taxiSlots: number | null }
   /** The league's taxi spots (native leagues; 0 otherwise). Shown even while nobody is on the taxi squad. */
   taxiSlots?: number
@@ -816,6 +838,9 @@ async function resolvePlayers(
    * club together. Iterating the composed map makes each player's fields come
    * from whichever vendor actually holds them.
    */
+  // Ids Sleeper itself describes. Only for these is a null club a FACT (free agent / retired) rather
+  // than a gap in our own data — the name-only bridge rows below carry no club by construction.
+  const sleeperDescribed = new Set(rows.flatMap((r) => (r.source === 'sleeper' && r.sleeperId ? [r.sleeperId] : [])))
   for (const [sleeperId, p] of identityBy) {
     const g = p.team ? nextGameFor.get(p.team) : undefined
     const time = formatKickoff(g?.at ?? null)
@@ -883,6 +908,7 @@ async function resolvePlayers(
       weather: null,
       market: null,
       onBye: false,
+      ...(isTeamlessNflPlayer(sport, p.team, sleeperDescribed.has(sleeperId)) ? { noTeam: true } : {}),
     })
   }
 
@@ -1109,6 +1135,18 @@ async function zeroByeWeekPlayers(
   sport: string,
   sportsWeek: SportsWeek | null,
 ): Promise<Awaited<ReturnType<typeof getByeWeeks>> | null> {
+  /*
+   * A player with no club has no game, so he is zeroed like a bye — and BEFORE the week check, because
+   * "Sleeper lists him on no team" does not depend on the schedule. Runs here, after the pricing pass,
+   * since that pass writes `afProjectedPoints` from AF's weekly engine, which prices him anyway.
+   */
+  for (const p of players.values()) {
+    if (!p.noTeam) continue
+    p.projectedPoints = 0
+    p.afProjectedPoints = 0
+    p.afEngineProjectedPoints = 0
+    p.afFactors = undefined
+  }
   if (!sportsWeek) return null
   const byes = await getByeWeeks({
     sport,
@@ -1572,6 +1610,16 @@ async function loadMyTeamData(
 
   const [projectionWeek, sportsWeek] = await weeksRead
 
+  /*
+   * A FIRST-ROUND PLAYOFF BYE (owner, 2026-12-19): the lineup does not score this week, so the screen says so
+   * instead of "Make 2 lineup changes before kickoff". The same reading, and the same week, as the lineup
+   * alerts that already stay quiet for a bye (`lib/chimmy-alerts/playoffStake.ts`). Sleeper NFL only; anything
+   * it cannot read is simply not a bye.
+   */
+  const playoffByeRead = sport === 'NFL' && String(league.platform ?? '').toLowerCase() === 'sleeper' && projectionWeek
+    ? loadPlayoffStakes(userId, [leagueId], projectionWeek.week).then((stakes) => stakes.get(leagueId) === 'bye').catch(() => false)
+    : Promise.resolve(false)
+
   const resolved = await timing.read('players',()=>resolvePlayers(
     [...new Set([...starterIds, ...allIds, ...reserveIds, ...taxiIds])],
     sport,
@@ -1778,7 +1826,7 @@ async function loadMyTeamData(
      * the single case where zero is the honest number, and it is exactly when a
      * manager most needs to be told there is a body on the bench.
      */
-    const starterProj = starter.onBye || starter.ruledOut ? 0 : starter.afProjectedPoints
+    const starterProj = starter.onBye || starter.ruledOut || starter.noTeam ? 0 : starter.afProjectedPoints
     if (starterProj == null) return
 
     for (const bench of benchPlayers) {
@@ -1792,7 +1840,8 @@ async function loadMyTeamData(
        *   · eligibility comes from the league's own slot template, without which
        *     the screen reports that your kicker outprojects your quarterback.
        */
-      if (benchProj == null || bench.onBye || bench.ruledOut) continue
+      // A player on no NFL club has no game: the same guaranteed zero (`noTeam`).
+      if (benchProj == null || bench.onBye || bench.ruledOut || bench.noTeam) continue
       if (hasStarted(bench, adviceAt)) continue
       if (!isEligibleForSlot(slot.slotLabel, bench.position, sport)) continue
       if (benchProj <= starterProj) continue
@@ -1856,7 +1905,7 @@ async function loadMyTeamData(
       },
       ledgerCalls,
       rosterNow
-        .filter((pl) => pl.onBye || (pl.kickoff != null && pl.kickoff.getTime() > adviceAt))
+        .filter((pl) => pl.onBye || pl.noTeam === true || (pl.kickoff != null && pl.kickoff.getTime() > adviceAt))
         .map((pl) => pl.sleeperId),
     )
   }
@@ -1980,7 +2029,7 @@ async function loadMyTeamData(
       return {
         playerId: id,
         projected: p?.afProjectedPoints ?? null,
-        unavailable: p ? p.ruledOut || p.onBye === true : false,
+        unavailable: p ? p.ruledOut || p.onBye === true || p.noTeam === true : false,
         actual: day && day.state !== 'upcoming' ? day.points : 0,
         state,
       } as const
@@ -2179,6 +2228,7 @@ async function loadMyTeamData(
   const dynasty = await dynastyRead
   const dynastyMarkers = await dynastyMarkersRead
   const teamActivity = await teamActivityRead
+  const playoffBye = await playoffByeRead
   timer.done({ platform: String(league.platform ?? ''), sport, mode: savedRosterOnly ? 'saved' : 'full' })
 
   return {
@@ -2188,6 +2238,7 @@ async function loadMyTeamData(
     dynasty,
     dynastyMarkers,
     teamActivity,
+    playoffBye,
     bestBall: base.league.bestBall === true,
     lineupVerification: liveRoster?.verification ?? null,
     nativeLineup: isNativePlatform(league.platform) && nativeIdsAligned && 'id' in roster && typeof roster.id === 'string' && 'platformUserId' in roster && isRosterManagedBy(roster,userId) ? { rosterId: roster.id, week: weekFromLeagueSettingsForLineup(league.settings), starterIds, benchIds: Object.fromEntries(benchIds.flatMap(id=>{const p=resolved.get(id);return p && nativeSections.bench.some(b=>b.id===id) ? [[p.sleeperId,id]] : []})) } : null,
