@@ -28,7 +28,7 @@ const toPlayer = (p: LineupPlayer): OptimizerPlayer => ({
   position: p.position,
   team: p.team,
   injury: p.ruledOut ? (p.injuryStatus && /out/i.test(p.injuryStatus) ? p.injuryStatus : 'Out') : p.injuryStatus,
-  points: p.onBye || p.ruledOut ? 0 : p.afProjectedPoints,
+  points: p.onBye || p.ruledOut || p.noTeam ? 0 : p.afProjectedPoints,
   ...(p.onBye ? { onBye: true } : {}),
 })
 
