@@ -28,6 +28,9 @@ import { prisma } from '@/lib/prisma'
 import type { FranchiseRole } from './franchiseLink'
 
 type PairableLeague = {
+  /** Account-owned League.id for progress only. Pairing still uses the snapshot id. */
+  progressLeagueId?: string
+  savedRecord?: string
   /** `League.id` for a pro league, `FantraxLeague.id` for a college snapshot. */
   id: string
   platform: string
@@ -103,6 +106,17 @@ export function maskEmail(email: string | null | undefined): string {
 
 const COLLEGE_SPORTS = new Set(['cfb', 'ncaaf', 'ncaafb', 'ncaab', 'ncaabb', 'college'])
 
+// Some connected snapshots have no League row. Only display an unambiguous
+// record from this owner's own standings, never a guessed playoff outcome.
+function savedRecord(team: string, standings: unknown): string | undefined {
+  if (!team?.trim() || !Array.isArray(standings)) return
+  const matches = standings.filter(r => r && (r.team === team || (r.fantraxTeamId != null && String(r.fantraxTeamId) === team)))
+  if (matches.length !== 1) return
+  const { wins, losses, ties = 0 } = matches[0]
+  if (![wins, losses, ties].every(n => Number.isSafeInteger(n) && n >= 0) || !(wins + losses + ties)) return
+  return [wins, losses, ...(ties ? [ties] : [])].join('-')
+}
+
 function roleForSport(sport: string, isDevy: boolean): { role: FranchiseRole; reason: string } {
   const s = String(sport ?? '').trim().toLowerCase()
   if (COLLEGE_SPORTS.has(s)) return { role: 'college', reason: `sport is ${s.toUpperCase()}` }
@@ -134,7 +148,7 @@ export async function listPairableLeagues(ownerUserId: string): Promise<Pairable
     }),
     prisma.fantraxLeague.findMany({
       where: { appUserId: ownerUserId },
-      select: { id: true, leagueName: true, season: true, sport: true, isDevy: true },
+      select: { id: true, leagueName: true, season: true, sport: true, isDevy: true, userTeam: true, standings: true },
       orderBy: { updatedAt: 'desc' },
     }),
     /*
@@ -281,7 +295,7 @@ export async function listPairableLeagues(ownerUserId: string): Promise<Pairable
   for (const f of fantrax) {
     const { role, reason } = roleForSport(String(f.sport ?? ''), Boolean(f.isDevy))
     const member = linked.get(`fantrax:${f.id}`) ?? null
-    push(buildRow({
+    const row = buildRow({
       id: f.id,
       platform: 'fantrax',
       name: f.leagueName?.trim() || 'Untitled Fantrax league',
@@ -289,7 +303,9 @@ export async function listPairableLeagues(ownerUserId: string): Promise<Pairable
       role,
       roleReason: reason,
       member,
-    }))
+    })
+    const record = savedRecord(f.userTeam, f.standings)
+    push(record ? { ...row, savedRecord: record } : row)
   }
 
   return out
@@ -313,14 +329,25 @@ export function collapseFantraxDuplicates(
   leagueRows: Array<{ id: string; platform: string; platformLeagueId: string | null }>,
 ): PairableLeagues {
   const snapshotIdByLeagueId = new Map<string, string>()
+  const mirrorBySnapshot = new Map<string, string | null>()
+  const seasonById = new Map([...rows.pro, ...rows.college, ...rows.alreadyLinked]
+    .filter(row => row.platform === 'fantrax').map(row => [row.id, row.season] as const))
   for (const l of leagueRows) {
     if (String(l.platform ?? '').toLowerCase() !== 'fantrax') continue
-    if (l.platformLeagueId) snapshotIdByLeagueId.set(l.id, l.platformLeagueId)
+    if (!l.platformLeagueId) continue
+    snapshotIdByLeagueId.set(l.id, l.platformLeagueId)
+    // An ambiguous mirror must never resolve to an arbitrary team.
+    if (seasonById.get(l.id) !== seasonById.get(l.platformLeagueId)) continue
+    mirrorBySnapshot.set(l.platformLeagueId, mirrorBySnapshot.has(l.platformLeagueId) ? null : l.id)
   }
   if (snapshotIdByLeagueId.size === 0) return rows
 
   const drop = (list: PairableLeague[]) =>
     list.filter((r) => !(r.platform === 'fantrax' && snapshotIdByLeagueId.has(r.id)))
+      .map(row => {
+        const mirror = row.platform === 'fantrax' ? mirrorBySnapshot.get(row.id) : null
+        return mirror ? { ...row, progressLeagueId: mirror } : row
+      })
 
   return {
     pro: drop(rows.pro),

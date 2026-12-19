@@ -86,6 +86,13 @@ describe('which half a league would be', () => {
    * `importFantraxLeague` measures which player map names more of the roster
    * precisely because hardcoding CFB made every NFL Fantrax league look empty.
    */
+  it('only attaches a saved record for a unique owner team with played games', async () => {
+    const mine = { team: 'Mine', wins: 18, losses: 12, ties: 0 }
+    fantraxFindMany.mockResolvedValue([[mine], [mine, mine], [{ ...mine, team: 'Other' }], []]
+      .map((standings, i) => ({ id: String(i), userTeam: 'Mine', standings, sport: 'nfl' })))
+    expect((await listPairableLeagues(USER)).pro.map(l => l.savedRecord)).toEqual(['18-12', undefined, undefined, undefined])
+  })
+
   it('files a Fantrax NFL league as the PRO half, not college', async () => {
     fantraxFindMany.mockResolvedValue([
       { id: 'fx-1', leagueName: 'Cream Bowl NFL', season: 2026, sport: 'nfl', isDevy: false },
@@ -183,6 +190,14 @@ describe('the same Fantrax league appearing twice', () => {
       { id: 'lg-9', platform: 'fantrax', platformLeagueId: 'fx-1' },
     ])
     expect(out.college.map((l) => l.id)).toEqual(['fx-1'])
+    expect(out.college[0].progressLeagueId).toBe('lg-9')
+    const ambiguous = collapseFantraxDuplicates({
+      ...rows, college: [...rows.college, { ...rows.college[1], id: 'lg-10' }],
+    }, [
+      { id: 'lg-9', platform: 'fantrax', platformLeagueId: 'fx-1' },
+      { id: 'lg-10', platform: 'fantrax', platformLeagueId: 'fx-1' },
+    ])
+    expect(ambiguous.college[0].progressLeagueId).toBeUndefined()
   })
 
   it('leaves non-Fantrax leagues alone', () => {
