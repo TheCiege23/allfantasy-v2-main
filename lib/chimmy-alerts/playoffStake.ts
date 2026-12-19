@@ -26,8 +26,11 @@ import { sleeperTitlePath } from '@/lib/core-app/playoffBracketStatus'
  * storage, this week's seat it feeds is empty — so a team that played the feeder counts as PLAYING. Without
  * that, a stale bracket would silence a team in its semifinal, which is the one alert worth sending.
  *
- * ⚠ 3RD-PLACE AND OTHER PLACEMENT GAMES COUNT AS "OUT". They are in Sleeper's winners bracket but not on the
- * road to the title; the owner's rule names only the title-path game. Revisit if a league pays for 3rd.
+ * ⚠ THE 3RD-PLACE GAME COUNTS AS PLAYING; EVERY OTHER PLACEMENT GAME (5th, 7th…) COUNTS AS "OUT". Owner,
+ * 2026-12-19, asked whether a 3rd-place team should still be alerted: "Yes" — leagues pay for 3rd. The 3rd-place
+ * game is the `p: 3` game, fed by the LOSERS of the semifinals, and it is played the week of the final.
+ *
+ * ⚠ SLEEPER LEAVES SOME FEEDER LINKS OUT, AND THE GAPS ARE FILLED BY COUNTING — see `inferredFeeders`.
  *
  * Pure.
  */
@@ -73,7 +76,9 @@ export function playoffStakeForWeek(input: {
   if (me == null) return 'unknown'
   const title = sleeperTitlePath(input.games)
   if (!title) return 'unknown'
-  const { final, path } = title
+  const { final } = title
+  const inferred = inferredFeeders(input.games, title.path)
+  const path = [...title.path, ...inferred.games]
   // A bracket with no team in it yet is not a reading — it says nothing about who is in.
   if (!path.some((g) => rosterIdOf(g.t1) != null || rosterIdOf(g.t2) != null)) return 'unknown'
   if (path.some((g) => positiveInt(g.r) == null)) return 'unknown'
@@ -85,6 +90,12 @@ export function playoffStakeForWeek(input: {
 
   const inGame = (g: SleeperBracketGame) => rosterIdOf(g.t1) === me || rosterIdOf(g.t2) === me
   const mine = path.filter(inGame)
+  // The 3rd-place game, ahead of "lost a title-path game": everyone in it lost a semifinal.
+  const third = input.games.filter((g) => g.p === 3 && g.r === round)
+  const loserFeedsMe = (seat: unknown, from: SleeperBracketGame['t1_from']) =>
+    rosterIdOf(seat) == null && from?.l != null &&
+    mine.some((g) => g.m === from.l && rosterIdOf(g.w) !== me)
+  if (third.some((g) => inGame(g) || loserFeedsMe(g.t1, g.t1_from) || loserFeedsMe(g.t2, g.t2_from))) return 'playing'
   if (mine.some((g) => rosterIdOf(g.w) != null && rosterIdOf(g.w) !== me)) return 'out'
   if (mine.some((g) => g.r === round)) return 'playing'
   // A seat this round fed by a game this team played and has not (as stored) lost — see the header.
@@ -92,22 +103,55 @@ export function playoffStakeForWeek(input: {
     rosterIdOf(seat) == null && from?.w != null &&
     mine.some((g) => g.m === from.w && (rosterIdOf(g.w) == null || rosterIdOf(g.w) === me))
   if (path.some((g) => g.r === round && (feedsMe(g.t1, g.t1_from) || feedsMe(g.t2, g.t2_from)))) return 'playing'
+  // The same stale-bracket rule for a feeder found by counting, which carries no link to follow.
+  if (inferred.games.some((g) => inGame(g) && rosterIdOf(g.w) == null && (g.r ?? 0) + 1 === round)) return 'playing'
   if (mine.some((g) => (g.r ?? 0) > round)) return 'bye'
-  // An empty title-path seat with no feeder link: the walk stopped short of the games before it, so a
-  // team missing from the path may be playing in one of them (see `incompletePath`).
-  if (incompletePath(path)) return 'unknown'
+  // An empty title-path seat that counting could not fill: the walk stopped short of the games before it,
+  // so a team missing from the path may be playing in one of them (see `inferredFeeders`).
+  if (inferred.unfilled > 0) return 'unknown'
   return 'out'
 }
 
 /**
- * 🛑 SOME STORED BRACKETS DROPPED THEIR FEEDER LINKS, AND THEN THE TITLE PATH STOPS AT ROUND 2. Measured on
- * production 2026-12-19, a `playoff_start_week: 15` league stored round 2 as `{team1: 7, team2: null,
- * team2From: null}`: the bye team seated, the other seat empty with nothing saying which round-1 game fills
- * it. `sleeperTitlePath` follows winner links, so round 1 never joined the path — and both round-1 teams,
- * PLAYING this week, read as "not on the title path → out". Silencing the one alert that matters is the
- * failure this gate must never have, so a team absent from an incomplete path is unknown, not out.
+ * 🛑 SLEEPER LEAVES SOME FEEDER LINKS OUT, AND THEN THE TITLE PATH STOPS SHORT. Measured on production
+ * 2026-12-19, a 6-team `playoff_start_week: 15` league (8ae91ca1) stored round 2 as `{team1: 7, team2: null,
+ * team2From: null}` — the bye team seated, the other seat empty, nothing saying which round-1 game fills it —
+ * while its final and 3rd-place game DID carry `{w: 3}` / `{l: 3}`. Our importer keeps every link Sleeper
+ * sends (`toPlainBracket`); these were never sent. `sleeperTitlePath` follows links, so round 1 never joined
+ * the path, and both round-1 teams — PLAYING that week — read as "never on the title path → out".
+ *
+ * The gap is closed by COUNTING, and only when the count is unambiguous: if round R of the path has N empty
+ * seats with no link, and round R − 1 holds exactly N undecided games that are not on the path, not a
+ * placement game and not fed by a loser, those N games fill those N seats — in Sleeper's winners bracket
+ * nothing else can. A round-(R − 1) game whose winner already sits in a round-R path game is on the path too.
+ * Any other count is left alone and reported as `unfilled`, which the caller turns into `unknown` — the alert
+ * still goes, because silencing a team that is playing is the one failure this gate must never have.
  */
-function incompletePath(path: readonly SleeperBracketGame[]): boolean {
-  return path.some((g) =>
-    (rosterIdOf(g.t1) == null && g.t1_from?.w == null) || (rosterIdOf(g.t2) == null && g.t2_from?.w == null))
+function inferredFeeders(all: readonly SleeperBracketGame[], titlePath: readonly SleeperBracketGame[]): { games: SleeperBracketGame[]; unfilled: number } {
+  const path = new Set(titlePath)
+  const added: SleeperBracketGame[] = []
+  const emptySeats = (g: SleeperBracketGame) =>
+    (rosterIdOf(g.t1) == null && g.t1_from?.w == null ? 1 : 0) + (rosterIdOf(g.t2) == null && g.t2_from?.w == null ? 1 : 0)
+  const fromLoser = (g: SleeperBracketGame) => g.t1_from?.l != null || g.t2_from?.l != null
+  let unfilled = 0
+  const rounds = [...new Set(titlePath.map((g) => g.r).filter((r): r is number => positiveInt(r) != null))].sort((a, b) => b - a)
+  for (let i = 0; i < rounds.length; i++) {
+    const round = rounds[i]!
+    const here = [...path].filter((g) => g.r === round)
+    const seats = here.reduce((n, g) => n + emptySeats(g), 0)
+    const seated = new Set(here.flatMap((g) => [rosterIdOf(g.t1), rosterIdOf(g.t2)]).filter((id): id is number => id != null))
+    const candidates = all.filter((g) => g.r === round - 1 && !path.has(g) && g.p == null && !fromLoser(g))
+    const decidedIn = candidates.filter((g) => rosterIdOf(g.w) != null && seated.has(rosterIdOf(g.w)!))
+    const pending = candidates.filter((g) => rosterIdOf(g.w) == null)
+    if (seats === 0 && decidedIn.length === 0) continue
+    if (seats !== pending.length || decidedIn.length + pending.length !== candidates.length) {
+      unfilled += seats
+      continue
+    }
+    for (const g of candidates) { path.add(g); added.push(g) }
+    // A newly added round may itself have unlinked seats: look at it next.
+    if (candidates.length > 0 && !rounds.includes(round - 1)) rounds.splice(i + 1, 0, round - 1)
+  }
+  return { games: added, unfilled }
 }
+
