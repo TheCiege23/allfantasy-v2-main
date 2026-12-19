@@ -36,9 +36,9 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-function draw(rail: Partial<LeagueRailData> = {}, rows = LEAGUES) {
+function draw(rail: Partial<LeagueRailData> = {}, rows = LEAGUES, viewerId?: string) {
   const { container } = render(
-    <NativeLeagueWorkspace native league={rows[0]} leagues={rows} tabs={TABS} activeTab="native_home"
+    <NativeLeagueWorkspace viewerId={viewerId} native league={rows[0]} leagues={rows} tabs={TABS} activeTab="native_home"
       isCommissioner={false} onSelectTab={() => {}} onOpenSettings={() => {}} leftPanel={null} rightPanel={null}
       rail={{ matchups: {}, imageUrls: {}, ...rail }}>
       <div>tab</div>
@@ -188,6 +188,27 @@ describe('the /league rail', () => {
 })
 
 describe('hosted league switcher commissioner scope', () => {
+  it.each([0, 6, 11])('applies saved views from both menus with %i commissioned leagues', count => {
+    const rows = Array.from({ length: 11 }, (_, i) => lg('row-' + i, 'Team ' + i, 'NFL', { isCommissioner: i < count }))
+    const c = draw({ brackets: { 'row-2': 'contention', 'row-4': 'competing', 'row-5': 'clinched',
+      'row-6': 'eliminated', 'row-7': 'champion' } }, rows, 'views-' + count)
+    const desktop = list(c).querySelector('details.af-saved-views') as HTMLDetailsElement
+    fireEvent.click(c.querySelector('.nl-mobile-league')!)
+    const mobile = c.querySelector('.nl-switcher details.af-saved-views') as HTMLDetailsElement
+    const choose = (menu: HTMLDetailsElement, label: string, total: number) => {
+      menu.open = true
+      fireEvent.click(within(menu).getByText(label))
+      expect(menu.open).toBe(false)
+      expect(list(c).querySelectorAll('a.nl-rail-tile')).toHaveLength(total)
+      expect(c.querySelectorAll('.nl-switcher-list a.nl-rail-tile')).toHaveLength(total)
+    }
+    expect(!!within(desktop).queryByText('Leagues I Run')).toBe(count > 0)
+    if (count) choose(mobile, 'Leagues I Run', count)
+    choose(desktop, 'Playoff Contenders', 3)
+    choose(mobile, 'Needs Attention', 0)
+    choose(desktop, 'All leagues', 11)
+  })
+
   it('intersects postseason and commissioner filters and resets both from mobile', () => {
     const c = draw({ brackets: { f1: 'contention', f2: 'contention', b1: 'champion' } })
     fireEvent.click(list(c).querySelector('[data-filter="commissioner"]')!)

@@ -42,6 +42,22 @@ describe('account league view', () => {
     expect(league.result.current.view).toEqual({ ...defaultLeagueView, full: true })
   })
 
+  it('restores named views from the account and keeps them separate when switching users', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({
+      ok: true, json: async () => ({ viewerId: 'saved-one', view: {
+        savedViews: [{ name: 'My contenders', filters: { playoffs: 'active', sport: 'NFL' } }],
+      } }),
+    }).mockRejectedValue(new Error('offline')))
+    const { result, rerender } = renderHook(({ id }) => useLeagueView(id), { initialProps: { id: 'saved-one' } })
+    await waitFor(() => expect(result.current.view.savedViews[0]?.name).toBe('My contenders'))
+    act(() => result.current.update(clearLeagueFilters))
+    expect(result.current.view.savedViews[0].filters.sport).toBe('NFL')
+    rerender({ id: 'saved-two' })
+    expect(result.current.view.savedViews).toEqual([])
+    rerender({ id: 'saved-one' })
+    expect(result.current.view.savedViews[0].filters.playoffs).toBe('active')
+  })
+
   it('refreshes account choices on focus and posts only the field that changed', async () => {
     let full = true
     const fetcher = vi.fn(async () => ({ ok: true, json: async () => ({ viewerId: 'remote', view: { full, rail: 'needs' } }) }))

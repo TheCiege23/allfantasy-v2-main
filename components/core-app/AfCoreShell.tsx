@@ -109,6 +109,7 @@ import '@/components/core-app/af-core-shell.css'
 import './af-league-detail.css'
 import './af-core-toolbar.css'
 import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
+import { SavedLeagueViews } from './SavedLeagueViews'
 import { useLeagueView } from './useLeagueView'
 import { LeagueNavigation, leagueScope, LeagueScopeChips, LeagueViewToggle } from './LeagueScopeChips'
 import { clearLeagueFilters } from '@/lib/core-app/leagueView'
@@ -2100,14 +2101,14 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const railCounts = railFilterCounts([...railFacts.values()])
   const showRailFilters = railOpen && (railScope.active || railFilter !== 'all' || railPlayoffs !== 'all' || railRows.length >= RAIL_FILTER_MIN_LEAGUES || railPositions.size > 0 ||
     railRows.some(row => !row.hub && props.playoffBrackets?.[row.id]))
-  const activeRailFilter: RailFilter = showRailFilters && railCounts[railFilter] > 0 ? railFilter : 'all'
+  const activeRailFilter: RailFilter = showRailFilters && (railFilter === 'needs' || railCounts[railFilter] > 0) ? railFilter : 'all'
   const scopedIds = new Set(railRows.filter(railScope.matches).map(row => row.id))
   const positionCounts = playoffCounts([...railFacts].filter(([id, facts]) => scopedIds.has(id) &&
     passesRailFilter(activeRailFilter, facts)).map(([id]) => ({
       position: railPositions.get(id), bracket: props.playoffBrackets?.[id],
     })))
   const activePlayoffs = showRailFilters ? railPlayoffs : 'all'
-  const noRailMatch = showRailFilters && (railScope.active || activePlayoffs !== 'all') &&
+  const noRailMatch = showRailFilters && (activeRailFilter === 'needs' || railScope.active || activePlayoffs !== 'all') &&
     !railRows.some(row => scopedIds.has(row.id) && passesRailFilter(activeRailFilter, railFacts.get(row.id) ?? null) &&
       matchesPlayoffFilter(activePlayoffs, railPositions.get(row.id), props.playoffBrackets?.[row.id]))
 
@@ -2433,6 +2434,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             scroller rather than beside it: the phone tray is a grid with fixed rows (header, list, foot),
             and a new sibling would be placed after the foot.
           */}
+          {railOpen && props.viewerId && railCounts.all > 0 && <SavedLeagueViews key={props.viewerId} view={leagueView} update={updateView}
+            commissioner={railCounts.commissioner} needs={railCounts.needs}
+            contenders={[...railFacts.keys()].filter(id => matchesPlayoffFilter('active', null, props.playoffBrackets?.[id])).length} />}
           {showRailFilters ? (
             <div className="af-rail-filters" role="group" aria-label={railMsg.filterGroupAria}>
               {RAIL_FILTERS.filter((f) => f === 'all' || railCounts[f] > 0).map((f) => (
