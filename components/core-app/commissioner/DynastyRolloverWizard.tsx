@@ -1,5 +1,7 @@
 'use client'
 
+import '@/components/league/season-rollover.css'
+
 import { useState } from 'react'
 import BroadcastModal from '@/components/commish/BroadcastModal'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -199,13 +201,17 @@ export function DynastyRolloverWizard({ leagueId, view, reload }: { leagueId: st
     }
   }
 
+  // Client-loaded leagues can arrive before the translation dictionary.
+  // Don't offer unlabeled actions while the English namespace is loading.
+  const title = tx('title')
+  if (!title) return null
   const announcement = view.extras ? view.extras.announcement[coreLang(language)] : ''
 
   return (
-    <section id="ch-rollover" className="af-card af-ch-section" aria-labelledby="ch-rollover-h" data-testid="dyn-rollover-wizard">
-      <header className="af-ch-section-head">
-        <h2 id="ch-rollover-h" className="af-label">{tx('title')}</h2>
-        <span className="af-ch-section-note">{input.started ? tx('note.started', vars) : `${input.season} → ${input.nextSeason}`}</span>
+    <section className="af-card af-ch-section af-rollover" aria-labelledby="ch-rollover-h" data-testid="dyn-rollover-wizard">
+      <header className="af-ch-section-head af-rollover-head af-draft-dark">
+        <h2 id="ch-rollover-h" className="af-label">{title}</h2>
+        <span className="af-rollover-note">{input.started ? tx('note.started', vars) : `${input.season} → ${input.nextSeason}`}</span>
       </header>
       <ol className="af-ch-week-list">
         {plan.steps.map((s) => (

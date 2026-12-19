@@ -26,7 +26,7 @@ import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { notifyCommissionerChange } from '@/lib/commissioner/CommissionerChangeNotifier'
 import { isImportedPlatform, isNativePlatform } from '@/lib/league/isNativeLeague'
 import { renewNativeRedraft, RedraftRenewalError } from '@/lib/redraft/offseason/renewNativeRedraft'
-import { effectiveFaabRolloverRule, faabRolloverFamilyForLeague, storedFaabRolloverRule, type RenewalFamily } from '@/lib/waiver-wire/faab-rollover'
+import { effectiveFaabRolloverRule, storedFaabRolloverRule, type RenewalFamily } from '@/lib/waiver-wire/faab-rollover'
 import { followsRenewalAutomatically } from '@/lib/league-import/sleeper/followRenewedLeagues'
 import { checkAndTriggerRatingIfOffseason } from '@/lib/commissioner/CommissionerRatingTrigger'
 import { readBracketResult } from '@/lib/redraft/offseason/RedraftOffseasonService'
@@ -39,7 +39,7 @@ import {
   isSeasonOverForRenewal,
   normalizeRenewalModalType,
   renewalKindFromSelection,
-  resolveLeagueVariantKey,
+  resolveCurrentRenewalFormat,
   shouldResetRostersForRenewal,
 } from '@/lib/leagues/renewalPolicy'
 import { buildSlotOrderForLeague } from '@/lib/live-draft-engine/DraftSessionService'
@@ -109,7 +109,7 @@ export async function GET(
   const settings = (league.settings as Record<string, unknown>) ?? {}
   const currentSeason = league.season ?? new Date().getFullYear()
   const nextSeason = currentSeason + 1
-  const leagueType = (league.leagueVariant ?? settings.league_type as string ?? 'redraft').toLowerCase()
+  const leagueType = resolveCurrentRenewalFormat(league)
   const duesConfig = settings.dues_tracker as Record<string, unknown> | undefined
 
   const isSeasonOver = isSeasonOverForRenewal({
@@ -295,7 +295,13 @@ export async function POST(
     }, { status: 400 })
   }
   const keepSalaryCapFormat = league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap'
-  const newLeagueType = keepBestBallFormat || keepSalaryCapFormat ? null : requestedLeagueType
+  const currentFormat = resolveCurrentRenewalFormat(league)
+  const newLeagueType = keepBestBallFormat || keepSalaryCapFormat ? null : requestedTypeKey || null
+  // Unknown values normalize to redraft for legacy display. They cannot authorize clearing a roster.
+  if (newLeagueType && newLeagueType !== 'redraft' && normalizeRenewalModalType(newLeagueType) === 'redraft'
+    && normalizeRenewalModalType(currentFormat) !== 'redraft') {
+    return NextResponse.json({ error: 'invalid_renewal_format' }, { status: 400 })
+  }
   const removeMemberIds = Array.isArray(body.removeMemberIds) ? body.removeMemberIds as string[] : []
   const duesEnabled = typeof body.duesEnabled === 'boolean' ? body.duesEnabled : undefined
   const duesAmount = typeof body.duesAmount === 'number' ? body.duesAmount : undefined
@@ -303,7 +309,7 @@ export async function POST(
 
   const settings = (league.settings as Record<string, unknown>) ?? {}
   const selectedType = normalizeRenewalModalType(
-    newLeagueType ?? resolveLeagueVariantKey(league.leagueVariant, settings),
+    newLeagueType ?? currentFormat,
   )
   const renewalKind = renewalKindFromSelection({
     leagueVariant: league.leagueVariant,
@@ -326,14 +332,8 @@ export async function POST(
       { status: 409 },
     )
   }
-  /*
-   * FAAB's default family (lib/waiver-wire/faab-rollover.ts): a format the commissioner switches to in
-   * the modal decides; otherwise the league's own format — keeper and dynasty carry balances over even
-   * where the classifier above reads a modifier variant (an IDP keeper league) as redraft.
-   */
-  const faabFamily: RenewalFamily = newLeagueType
-    ? (shouldResetRostersForRenewal(renewalKind) ? 'redraft' : 'carry_rosters')
-    : faabRolloverFamilyForLeague(league)
+  // The roster and default budget use the same format, including explicit switches.
+  const faabFamily: RenewalFamily = shouldResetRostersForRenewal(renewalKind) ? 'redraft' : 'carry_rosters'
   if (renewalKind === 'redraft_reset' && isNativePlatform(league.platform) && league.sport === 'NBA') {
     try {
       return NextResponse.json(await renewNativeRedraft({ leagueId, userId: session.user.id,
@@ -590,8 +590,8 @@ export async function POST(
   }
 
   // ─── 5. UPDATE league type if changed ───
-  if (newLeagueType && newLeagueType !== (league.leagueVariant ?? 'redraft')) {
-    changes.push({ field: 'League Type', oldValue: league.leagueVariant ?? 'redraft', newValue: newLeagueType })
+  if (newLeagueType && newLeagueType !== currentFormat) {
+    changes.push({ field: 'League Type', oldValue: currentFormat, newValue: newLeagueType })
     await prisma.league.update({
       where: { id: leagueId },
       data: {
