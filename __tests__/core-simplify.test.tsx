@@ -37,7 +37,7 @@ it('retains the urgent row and commissioner route after a manager dismisses the 
   first.unmount()
   const second = render(view('one'))
   expect(screen.queryByTestId('home-glance-primary')).toBeNull()
-  expect(screen.getByRole('link', { name: /Manage leagues/ })).toHaveAttribute('href', '/core/commissioner')
+  expect(screen.getByRole('link', { name: 'Commissioner Open hub →' })).toHaveAttribute('href', '/core/commissioner')
   expect(screen.getByText('1 starter out')).toBeTruthy()
   second.rerender(view('two'))
   expect(screen.getByTestId('home-glance-primary')).toBeTruthy()

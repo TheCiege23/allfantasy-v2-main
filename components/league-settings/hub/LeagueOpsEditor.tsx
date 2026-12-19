@@ -74,7 +74,17 @@ export function LeagueOpsEditor({
       {v === 'disputes' ? <DisputeDesk leagueId={leagueId} /> : null}
       {v === 'rollover' ? <RolloverWizard leagueId={leagueId} /> : null}
       {v === 'automations' && data?.recipes ? (
-        locked ? <CoreDepthLock access={locked} what={lockSubjectText('Automations', language)} lang={language} /> : <AutomationRecipes leagueId={leagueId} recipes={data.recipes} plain={plain} onOnCount={onOnCount} />
+        locked ? (
+          <CoreDepthLock
+            access={locked}
+            showExample
+            what={lockSubjectText('Automations', language)}
+            benefit={language?.startsWith('es')
+              ? 'Elige qué tareas recurrentes automatizar en tu liga.'
+              : 'Choose which recurring tasks to automate for your league.'}
+            lang={language}
+          />
+        ) : <AutomationRecipes leagueId={leagueId} recipes={data.recipes} plain={plain} onOnCount={onOnCount} />
       ) : null}
       {v === 'public' && data?.publicStandings ? <PublishStandingsToggle leagueId={leagueId} enabled={data.publicStandings.enabled} url={data.publicStandings.url} /> : null}
       {v === 'template' && data?.formatTemplate ? <FormatTemplateControl leagueId={leagueId} template={data.formatTemplate} /> : null}

@@ -3019,6 +3019,7 @@ export function TradeCenter(props: {
             access={depthAccess}
             what={lockSubjectText('The full trade breakdown', language)}
             benefit={depthCopy.tradeBreakdownBenefit}
+            showExample
             source="lock_trade_breakdown"
             lang={language}
           >

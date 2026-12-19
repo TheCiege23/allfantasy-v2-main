@@ -10,6 +10,8 @@ import { useMessages } from '@/components/i18n/useMessages'
 import { journeyMessages } from '@/lib/core-app/messages/coreJourney'
 
 export type LeagueTask = {
+  /** Scoped reminder only. Never auto-switch away from the team view. */
+  fallback?: boolean
   leagueId: string | null
   leagueName: string | null
   title: string
@@ -155,7 +157,7 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
     </>
   }
   if (!first) return <>{summary(false)}{children}{feature}</>
-  const manage = choice?.key === storage ? choice.manage : priority?.severity === 'bad' || (!hasReviews && Boolean(priority || selected))
+  const manage = choice?.key === storage ? choice.manage : priority?.severity === 'bad' || (!hasReviews && Boolean((priority && !priority.fallback) || selected))
   function choose(value: boolean) {
     setChoice({ key: storage, manage: value })
     try { localStorage.setItem(storage, value ? 'manage' : 'team') } catch { /* In-memory preference. */ }

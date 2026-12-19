@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { Suspense, isValidElement, type ReactElement } from 'react'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HomeReadFailure } from '@/components/core-app/home/HomePanels'
 import { HomeAround } from '@/components/core-app/home/HomeGlance'
@@ -62,7 +62,7 @@ const g = vi.hoisted(() => {
     scanned: [],
     incomplete: null,
   }
-  const account: { sleeperUserId: string | null; leagues: unknown[] | null; preferences: Record<string, unknown> } = { sleeperUserId: 's1', leagues: null, preferences: {} }
+  const account: { viewerId: string; sleeperUserId: string | null; leagues: unknown[] | null; preferences: Record<string, unknown> } = { viewerId: 'u1', sleeperUserId: 's1', leagues: null, preferences: {} }
   /** The league home read: null is "could not read it", an object is a league that loaded. */
   const leagueHome: { data: unknown } = { data: null }
   return { gates, calls, fns, gate, scan, account, leagueHome }
@@ -94,7 +94,7 @@ const LEAGUE = {
   lastSyncedAt: null,
 }
 
-vi.mock('next-auth', () => ({ getServerSession: vi.fn(async () => ({ user: { id: 'u1', email: 'u1@example.test' } })) }))
+vi.mock('next-auth', () => ({ getServerSession: vi.fn(async () => ({ user: { id: g.account.viewerId, email: g.account.viewerId + '@example.test' } })) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('next/navigation', () => ({
   redirect: vi.fn((url: string) => {
@@ -131,6 +131,8 @@ vi.mock('@/lib/core-app/railMatchups', () => ({ getRailMatchups: vi.fn(async () 
 vi.mock('@/lib/ai-access/AIAccessResolver', () => ({ aiAccessResolver: { resolveForUser: vi.fn(async () => null) } }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    userSubscription: { findMany: vi.fn(async () => []) },
+    adminSubscriptionGrant: { findMany: vi.fn(async () => []) },
     platformNotification: { count: vi.fn(async () => 0) },
     appUser: { findUnique: vi.fn(async () => ({ profile: { notificationPreferences: g.account.preferences } })) },
     league: { findUnique: vi.fn(async () => ({ settings: {}, platform: 'sleeper' })) },
@@ -298,6 +300,7 @@ beforeEach(() => {
   g.scan.scanned = []
   g.scan.incomplete = null
   g.account.sleeperUserId = 's1'
+  g.account.viewerId = 'u1'
   g.account.leagues = null
   // Streaming tests exercise every card through the explicit "show everything" choice.
   g.account.preferences = { homeLayoutHiddenSections: [] }
@@ -749,6 +752,99 @@ describe('/core home — "Around your leagues" and pinned cards (2026-12-03)', (
     const { all } = await homeTree()
     expect(all).not.toContain('commish')
   })
+})
+
+
+// Each role represents a different account. Closing a DOM is not a fresh JS
+// module: the league-view store intentionally retains offline changes by viewer.
+describe('Core route with a saved filter and the commissioner section disabled', () => {
+  it.each(['manager', 'commissioner', 'mixed'])('isolated role %s', async role => {
+    const offline = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 503 }))
+    onTestFinished(() => { offline.mockRestore() })
+    const viewerId = 'home-route-' + role
+    g.account.viewerId = viewerId
+    const run = role !== 'manager'
+    const leagues = [
+      { ...LEAGUE, isCommissioner: run, draftDate: new Date(Date.now() + 7_200_000), lastSyncedAt: new Date() },
+      { ...LEAGUE, id: 'L2', name: 'Second', platformLeagueId: 'p2', isCommissioner: role === 'commissioner', lastSyncedAt: new Date(), sport: 'NBA' },
+    ]
+    g.account.leagues = leagues
+    g.account.preferences = { homeLayoutHiddenSections: ['commish', 'streak'], pinnedHomeSections: ['commish'] }
+
+    const { cards } = await homeCards()
+    expect(cards.has('commish')).toBe(false)
+    expect(called('commish')).toBe(0)
+    const list = leagues.map((l, i) => ({
+      ...l, href: '/core?league=' + l.id, hurtStarters: i, score: null,
+      lineupVerification: i ? null : { checkedAt: new Date().toISOString(), source: 'Sleeper', week: 15, slots: [] },
+    }))
+    g.gate('dash34').open({ ...SUMMARY, leagues: list, allLeagues: list, totalLeagues: 2 })
+    const headline = await render(cards.get('headline')!)
+    expect(headline!.props.leagueCount).toBe(2)
+    expect(headline!.props.viewerId).toBe(viewerId)
+    const brief = await render(headline!.props.briefing as AnyElement)
+    const { HomeRunSignals } = await import('@/components/core-app/home/ChimmyBriefing')
+    const fallback = findAll(brief, el => el.type === HomeRunSignals)
+    expect(fallback).toHaveLength(1)
+    const signal = await render(fallback[0])
+    expect(Boolean(signal)).toBe(run)
+    if (run) expect(signal!.props.signals).toContainEqual(expect.objectContaining({ kind: 'draft', id: 'L1' }))
+
+    const { prisma } = await import('@/lib/prisma')
+    for (const model of [prisma.userSubscription, prisma.adminSubscriptionGrant]) {
+      expect(model.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: viewerId }) }))
+    }
+
+    // Keep the route in the node environment, then mount the resolved client
+    // boundary with only its real fallback publisher in the briefing slot.
+    const { JSDOM } = require('jsdom') as { JSDOM: new (html: string, options: { url: string }) => { window: Window & typeof globalThis } }
+    const { createRoot } = await import('react-dom/client')
+    const { act } = await import('react')
+    const { LeagueTaskContext } = await import('@/components/core-app/RoleOverview')
+    const { HomeGlance } = await import('@/components/core-app/home/HomeGlance')
+    expect(headline!.type).toBe(HomeGlance)
+    const win = new JSDOM('<main></main>', { url: 'https://example.test/core' }).window
+    const target = win.document.querySelector('main')!
+    const key = 'af-league-view:' + viewerId
+    const saved = run ? { rail: 'commissioner' } : { sport: 'NFL' }
+    win.localStorage.setItem(key, JSON.stringify({ current: saved }))
+    const publish = vi.fn()
+    const globals = { window: win, document: win.document, localStorage: win.localStorage, sessionStorage: win.sessionStorage,
+      HTMLElement: win.HTMLElement, HTMLAnchorElement: win.HTMLAnchorElement, Node: win.Node,
+      MutationObserver: win.MutationObserver, IS_REACT_ACT_ENVIRONMENT: true }
+    const originals = new Map(Object.keys(globals).map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
+    try {
+      for (const [k, value] of Object.entries(globals)) Object.defineProperty(globalThis, k, { configurable: true, writable: true, value })
+      const root = createRoot(target)
+      try {
+        const props = headline!.props as unknown as React.ComponentProps<typeof HomeGlance>
+        await act(async () => root.render(<LeagueTaskContext.Provider value={publish}>
+          <HomeGlance {...props} briefing={signal} />
+        </LeagueTaskContext.Provider>))
+        const rows = () => Array.from(target.querySelectorAll('.af-hgl-row'), row => row.getAttribute('data-league-id')).sort()
+        expect(rows()).toEqual(role === 'commissioner' ? ['L1', 'L2'] : ['L1'])
+        expect(target.querySelector('.af-week-checks')!.textContent).toContain('1 read in 24h')
+        expect(target.querySelector('.af-hgl-score')).toBeNull()
+        if (run) expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ leagueId: 'L1', fallback: true }))
+        else expect(publish).not.toHaveBeenCalled()
+        const clear = target.querySelector<HTMLButtonElement>('.home-match-count + button')
+        expect(clear).toBeTruthy()
+        await act(async () => clear!.click())
+        expect(rows()).toEqual(['L1', 'L2'])
+        expect(target.querySelector('.home-match-count')).toBeNull()
+        expect(target.querySelector('.af-week-checks')!.textContent).toContain('1 unknown')
+        expect(JSON.parse(win.localStorage.getItem(key)!).pending).toMatchObject({ rail: 'all', sport: null })
+      } finally {
+        await act(async () => root.unmount())
+      }
+    } finally {
+      win.close()
+      for (const [k, descriptor] of originals) {
+        if (descriptor) Object.defineProperty(globalThis, k, descriptor)
+        else Reflect.deleteProperty(globalThis, k)
+      }
+    }
+  }, 30_000)
 })
 
 vi.mock('@/lib/core-app/attachLeagueHubs', () => ({ attachLeagueHubs: vi.fn(async () => {}) }))

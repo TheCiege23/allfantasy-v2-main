@@ -1042,6 +1042,10 @@ export default function PlayerCardSheet({
                     depthLocked && depth ? (
                       <CoreDepthLock
                         access={depth}
+                        showExample
+                        benefit={language?.startsWith('es')
+                          ? 'Consulta intercambios anteriores para comparar ofertas por este jugador.'
+                          : 'Compare past trades for this player before making an offer.'}
                         what={league ? lockSubjectText('Trades in this league', language) : lockSubjectText('Trade history and similar players', language)}
                         lang={language}
                       />
