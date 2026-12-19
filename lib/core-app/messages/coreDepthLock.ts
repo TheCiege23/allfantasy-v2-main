@@ -40,6 +40,23 @@ export const coreDepthLockMessages = defineMessages<CoreDepthLockCopy>({
   },
 })
 
+export const coreDepthExampleMessages = defineMessages({
+  en: {
+    label: 'Illustrative sample',
+    player_depth: 'Trade history',
+    trade_depth: 'Trade breakdown',
+    decision_history: 'Decision history',
+    commissioner_depth: 'Automation recipes',
+  },
+  es: {
+    label: 'Ejemplo ficticio',
+    player_depth: 'Historial de intercambios',
+    trade_depth: 'Análisis del intercambio',
+    decision_history: 'Historial de decisiones',
+    commissioner_depth: 'Recetas de automatización',
+  },
+})
+
 /** `tradingForSubject` — "Trading for Dalton Kincaid". */
 export const coreDepthLockSubjectMessages = defineMessages({
   en: {

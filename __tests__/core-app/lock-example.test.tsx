@@ -10,12 +10,17 @@ vi.mock('@/lib/monetization-analytics', () => ({
 }))
 afterEach(cleanup)
 
-for (const depth of ['player_depth', 'trade_depth', 'decision_history', 'commissioner_depth'] as const) {
+for (const [depth, en, es] of [
+  ['player_depth', 'Trade history', 'Historial de intercambios'],
+  ['trade_depth', 'Trade breakdown', 'Análisis del intercambio'],
+  ['decision_history', 'Decision history', 'Historial de decisiones'],
+  ['commissioner_depth', 'Automation recipes', 'Recetas de automatización'],
+] as const) {
   const access = decideCoreDepth(depth, { live: true, startsAt: new Date(0), hasPlan: false })
   it(depth + ' keeps the upgrade route and uses only a decorative sample', () => {
     const { container, rerender } = render(<CoreDepthLock access={access} showExample lang="en" />)
     const sample = container.querySelector('.af-lock-example')!
-    expect(sample.textContent).toContain('Illustrative sample')
+    expect(sample.textContent).toBe('Illustrative sample' + en)
     expect(sample.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     expect(sample.querySelector('a,button,input,[tabindex],img,use')).toBeNull()
     const link = screen.getByRole('link')
@@ -29,7 +34,11 @@ for (const depth of ['player_depth', 'trade_depth', 'decision_history', 'commiss
     link.focus()
     expect(document.activeElement).toBe(link)
     rerender(<CoreDepthLock access={access} showExample lang="es" />)
-    expect(container.textContent).toContain('Ejemplo ficticio')
+    expect(sample.textContent).toBe('Ejemplo ficticio' + es)
+    rerender(<CoreDepthLock access={access} showExample lang="ES-MX" />)
+    expect(sample.textContent).toBe('Ejemplo ficticio' + es)
+    rerender(<CoreDepthLock access={access} showExample lang="fr" />)
+    expect(sample.textContent).toBe('Illustrative sample' + en)
     rerender(<CoreDepthLock access={access} lang="en" />)
     expect(container.querySelector('.af-lock-example')).toBeNull()
   })

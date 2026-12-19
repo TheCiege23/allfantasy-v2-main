@@ -139,7 +139,7 @@ export function HomeGlance({
   const commissionerLink = runsLeague && (
     <Link className="af-hgl-commissioner" href="/core/commissioner">
       <CoreNavIcon navKey="commissioner" />
-      <b>{m.commissioner}</b>
+      <b>{m.commissioner}</b>{' '}
       <span>{m.runLeagues} →</span>
     </Link>
   )

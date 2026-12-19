@@ -27,7 +27,7 @@ const copy = defineMessages({
     oversight: 'Panel del comisionado', role: 'El panel del comisionado requiere una liga que administres.',
     explore: 'Buscar jugadores', evaluate: 'Evaluar intercambios', tools: 'Ver herramientas',
     playersHint: 'Valor de mercado e historial', tradesHint: 'Consulta el motivo de la nota',
-    historyHint: 'Revisa tus decisiones', oversightHint: 'Actividad de miembros y gestión de waivers',
+    historyHint: 'Revisa tus decisiones', oversightHint: 'Actividad de miembros y gestión de reclamos',
   },
 })
 
