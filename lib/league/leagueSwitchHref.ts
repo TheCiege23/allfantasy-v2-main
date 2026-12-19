@@ -52,13 +52,14 @@ const VIEW_FOR_CORE_SCREEN: Record<string, string> = {
 /** The page being left: a native tab id, or a /core screen key. */
 export type CurrentLeaguePage = { view: string } | { coreScreen: string }
 
-type LeagueRow = { id: string; platform?: string | null }
+type LeagueRow = { id: string; dynasty?: boolean; platform?: string | null }
 
 /** Where to send someone switching to `league` from `page`, keeping the page when the target can show it. */
 export function leagueSwitchHref(league: LeagueRow, page: CurrentLeaguePage | null): string {
   const id = encodeURIComponent(league.id)
   const native = isNativePlatform(league.platform?.trim())
   if (native) {
+    if (league.dynasty && page && 'coreScreen' in page && page.coreScreen === 'live') return `/league/${id}?view=scores`
     const view = !page ? null : 'view' in page ? page.view : VIEW_FOR_CORE_SCREEN[page.coreScreen] ?? null
     return view ? `/league/${id}?view=${encodeURIComponent(view)}` : `/league/${id}`
   }

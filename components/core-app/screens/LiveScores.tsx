@@ -52,6 +52,7 @@ import {
   type TeamShooting,
 } from '@/lib/live/espnGamePresentation'
 import '@/components/core-app/af-live.css'
+import './dynasty-live.css'
 import { LiveGuideChips, LiveGuideEyebrow, liveGuideTitle } from '@/components/core-app/live/LiveGuideHead'
 import { liveChips, liveMoment, orderSportTabs, PLAYS_SHOWN } from '@/lib/live/liveGuide'
 import { liveGuideMessages } from '@/lib/core-app/messages/liveGuide'
@@ -156,6 +157,8 @@ function playTone(type: string): 'good' | 'bad' | 'warn' {
 }
 
 export type LiveScoresProps = {
+  dynasty?: boolean
+  native?: boolean
   data: LivePageData
   /** The league held in the rail, so its tie-ins can be marked. Null on the
    *  cross-league entry, which is the normal case for this screen. */
@@ -199,7 +202,7 @@ const liveMoreDetailMessages = defineMessages({
   es: { note: 'Aportes por liga · de dónde vienen los marcadores' },
 })
 
-export function LiveScores({ data: initial, selectedLeagueId = null, matchupStrip = null, leagueWeek = null, leagueGames = null, sportNextKickoff = null }: LiveScoresProps) {
+export function LiveScores({ dynasty = false, native = false, data: initial, selectedLeagueId = null, matchupStrip = null, leagueWeek = null, leagueGames = null, sportNextKickoff = null }: LiveScoresProps) {
   const guide = useMessages(liveGuideMessages)
   const moreDetailCopy = useMessages(liveMoreDetailMessages)
   const [playsOpen, setPlaysOpen] = useState(false)
@@ -541,7 +544,10 @@ export function LiveScores({ data: initial, selectedLeagueId = null, matchupStri
    * score, so it polls with the strip rather than beside it — two polls could put 29.0 in the h1 and
    * 31.4 a line below it.
    */
+  const [refreshLeague, setRefreshLeague] = useState(0)
   const heldStrip = useLiveMatchupStrip({
+    dynasty,
+    refresh: refreshLeague,
     initial: matchupStrip,
     leagueId: selectedLeagueId ?? '',
     pollMs: pollIntervalMs,
@@ -549,6 +555,7 @@ export function LiveScores({ data: initial, selectedLeagueId = null, matchupStri
     eliminated: heldWeek?.eliminated === true,
     enabled: selectedLeagueId != null,
   })
+  const board = heldStrip.leagueGames === undefined ? leagueGames : heldStrip.leagueGames
   const scoredStrip = selectedLeagueId && heldStrip.strip?.kind === 'scored' ? heldStrip.strip : null
   /* Only this tab's sport: an NBA league has nothing to say about the NFL slate under it. */
   const glance = useMemo(
@@ -636,6 +643,7 @@ export function LiveScores({ data: initial, selectedLeagueId = null, matchupStri
     */}
     <div
       className="af-live"
+      data-dynasty-live={dynasty || undefined}
       data-league-scoped={leagueFilterId ? 'true' : undefined}
       data-low-data={lowData.lowData ? 'true' : undefined}
     >
@@ -683,6 +691,8 @@ export function LiveScores({ data: initial, selectedLeagueId = null, matchupStri
           pollMs={pollIntervalMs}
           standing={heldWeek?.unpaired ? heldWeek.standing : null}
           eliminated={heldWeek?.eliminated === true}
+          dynasty={dynasty}
+          native={native}
           state={heldStrip}
           scoreInHeadline={scoreInHeadline}
         />
@@ -690,7 +700,7 @@ export function LiveScores({ data: initial, selectedLeagueId = null, matchupStri
         <LiveLeaguesGlance glance={glance} sportLabel={activeSportLabel} guided />
       )}
 
-      {selectedLeagueId && leagueGames ? <LiveLeagueGames leagueId={selectedLeagueId} data={leagueGames} /> : null}
+      {selectedLeagueId && board ? <LiveLeagueGames leagueId={selectedLeagueId} data={board} dynasty={dynasty} native={native} /> : null}
 
       {/* ── Control bar ─────────────────────────────────────────────── */}
       <div className="af-live-bar">
@@ -762,7 +772,7 @@ export function LiveScores({ data: initial, selectedLeagueId = null, matchupStri
             {refreshing ? <span className="af-live-refreshing" aria-hidden> ·</span> : null}
           </span>
           )}
-          <button type="button" className="af-btn af-live-refresh" aria-label={lsc(refreshing ? 'Refreshing scores' : 'Refresh scores', language)} disabled={refreshing} onClick={() => void load(sport, scope)}><span className="af-live-refresh-icon" aria-hidden>↻</span><span className="af-live-refresh-label">{lsc(refreshing ? 'Refreshing…' : 'Refresh scores', language)}</span></button>
+          <button type="button" className="af-btn af-live-refresh" aria-label={lsc(refreshing ? 'Refreshing scores' : 'Refresh scores', language)} disabled={refreshing} onClick={() => { if (dynasty) setRefreshLeague(n => n + 1); void load(sport, scope) }}><span className="af-live-refresh-icon" aria-hidden>↻</span><span className="af-live-refresh-label">{lsc(refreshing ? 'Refreshing…' : 'Refresh scores', language)}</span></button>
         </div>
 
         {/*
@@ -876,12 +886,12 @@ export function LiveScores({ data: initial, selectedLeagueId = null, matchupStri
               {data.top25.showingAll ? (
                 <>
                   {lsc('Showing every game.', language)}{' '}
-                  <a href={top25Href(data.sport, scope, false)}>{lsc('Top 25 and your teams only', language)}</a>
+                  <a href={top25Href(data.sport, scope, false, dynasty ? selectedLeagueId : null, native)}>{lsc('Top 25 and your teams only', language)}</a>
                 </>
               ) : (
                 <>
                   {top25HiddenNote(data.top25.hidden, language)}{' '}
-                  <a href={top25Href(data.sport, scope, true)}>{lsc('Show all games', language)}</a>
+                  <a href={top25Href(data.sport, scope, true, dynasty ? selectedLeagueId : null, native)}>{lsc('Show all games', language)}</a>
                 </>
               )}
             </p>
@@ -909,7 +919,7 @@ export function LiveScores({ data: initial, selectedLeagueId = null, matchupStri
                 loadFailed={data.loadFailed}
                 rosterFailed={data.rosterFailed}
                 top25Hidden={top25Hidden}
-                showAllHref={top25Href(data.sport, scope, true)}
+                showAllHref={top25Href(data.sport, scope, true, dynasty ? selectedLeagueId : null, native)}
               />
             )
           ) : (
@@ -2323,11 +2333,13 @@ export function liveViewUrl(current: string, sport: string, scope: 'my' | 'all')
 }
 
 /** This slate with the college Top 25 filter on or off — a page load, so the server builds it. */
-export function top25Href(sport: string, scope: 'my' | 'all', showAll: boolean): string {
+export function top25Href(sport: string, scope: 'my' | 'all', showAll: boolean, leagueId?: string | null, native = false): string {
   const q = new URLSearchParams({ sport })
   if (scope === 'all') q.set('scope', 'all')
   if (showAll) q.set('t25', 'off')
-  return `/core/live?${q.toString()}`
+  if (leagueId && native) return '/league/' + encodeURIComponent(leagueId) + '?view=scores&' + q
+  if (leagueId) q.set('league', leagueId)
+  return '/core/live?' + q
 }
 
 function syncViewToUrl(sport: string, scope: 'my' | 'all') {

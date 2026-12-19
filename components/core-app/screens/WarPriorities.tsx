@@ -6,6 +6,10 @@ import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import type { WarPrioritiesData } from '@/lib/core-app/warPriorities'
 import './war-priorities.css'
 
+export function endSentence(text: string) {
+  return /[.!?…]$/.test(text.trimEnd()) ? text.trimEnd() : text.trimEnd() + '.'
+}
+
 export function WarPriorities({ leagueId, native }: { leagueId: string; native: boolean }) {
   const id = encodeURIComponent(leagueId)
   const [plan, setPlan] = useState<WarPrioritiesData>()
@@ -43,13 +47,13 @@ export function WarPriorities({ leagueId, native }: { leagueId: string; native: 
           </li>)}
           {plan.steps.map(s => <li key={s.key}>
             <b>Start {s.start.name} · {s.slotLabel}</b>
-            {s.sit ? 'Sit ' + s.sit.name + '. ' : 'Fill the open slot. '}
+            {s.sit ? endSentence('Sit ' + s.sit.name) + ' ' : 'Fill the open slot. '}
             {s.moves.map(move => move.name + ' moves from ' + move.fromSlot + ' to ' + move.toSlot + '. ')}
             {s.gain != null && <strong>{s.gain > 0 ? '+' : ''}{s.gain.toFixed(1)} projected pts</strong>}
           </li>)}
           {plan.watch.map(w => <li key={w.slot + w.name} data-kind="watch">
             <b>Monitor {w.name} · {w.slot}</b>
-            {w.backup ? 'If inactive, consider ' + w.backup + '.' : 'Check eligible backups before kickoff.'}
+            {w.backup ? endSentence('If inactive, consider ' + w.backup) : 'Check eligible backups before kickoff.'}
             {w.kickoff && <small>Backup kickoff · {new Date(w.kickoff).toLocaleString(getAppIntlLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}</small>}
           </li>)}
         </ul>

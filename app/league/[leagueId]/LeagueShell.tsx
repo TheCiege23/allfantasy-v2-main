@@ -744,6 +744,11 @@ export function LeagueShell({
     }
     // One shared predicate (lib/league/isDynastyLeague.ts): this used to read `leagueType` only, exact case.
     if (isDynastyLeague(league)) {
+      // Football's compact tab list omits scores. Other sports may already have it.
+      if (!base.some(tab => tab.id === 'scores')) {
+        const at = base.findIndex(tab => tab.id === 'matchups' || tab.id === 'matchup') + 1
+        base = [...base.slice(0, at), { id: 'scores', label: 'Live scores' }, ...base.slice(at)]
+      }
       const idx = base.findIndex((t) => t.id === 'redraft')
       const dynastyTabs: TabDef[] = [
         { id: 'dynasty', label: 'Dynasty' },

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { warPriorities } from '@/lib/core-app/warPriorities'
 import type { MyTeamData } from '@/lib/core-app/myTeam'
-import { WarPriorities } from '@/components/core-app/screens/WarPriorities'
+import { endSentence, WarPriorities } from '@/components/core-app/screens/WarPriorities'
 import { OpenLeagueWarRoom } from '@/components/core-app/screens/OpenLeagueWarRoom'
 
 const now = Date.parse('2026-12-18T12:00:00Z')
@@ -64,3 +64,8 @@ it('renders the same injury context and routes to the native team', async () => 
   await screen.findByText('Limited on Thursday', {}, { timeout: 10000 })
   expect(screen.getByRole('link', { name: /Who to start instead/ }).getAttribute('href')).toBe('/league/lg?tab=team')
 }, 20000)
+
+it('uses one terminal period for player suffixes and regular names', () => {
+  expect(endSentence('Sit Anthony Richardson Sr.')).toBe('Sit Anthony Richardson Sr.')
+  expect(endSentence('If inactive, consider Backup')).toBe('If inactive, consider Backup.')
+})

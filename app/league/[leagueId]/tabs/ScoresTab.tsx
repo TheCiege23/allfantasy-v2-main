@@ -1,6 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
+import { DynastyLiveScores } from '@/components/core-app/screens/DynastyLiveScores'
 import type { UserLeague } from '@/app/dashboard/types'
 import { useSleeperPlayers } from '@/lib/hooks/useSleeperPlayers'
 import { IDPMatchupView } from '@/app/idp/components/IDPMatchupView'
@@ -135,7 +137,12 @@ function ScoreBug({ g, sportU, resolved }: { g: LiveScoreGame; sportU: string; r
   )
 }
 
-export function ScoresTab({ league, sport, idpLeagueUi = false }: ScoresTabProps) {
+export function ScoresTab(props: ScoresTabProps) {
+  if (isDynastyLeague(props.league)) return <DynastyLiveScores key={props.league.id} leagueId={props.league.id} />
+  return <ClassicScoresTab {...props} />
+}
+
+function ClassicScoresTab({ league, sport, idpLeagueUi = false }: ScoresTabProps) {
   const resolved = normalizeToSupportedSport(sport ?? league.sport) ?? 'NFL'
   const sportU = resolved.toUpperCase()
   const identity = resolveRedraftIdentity(league)
