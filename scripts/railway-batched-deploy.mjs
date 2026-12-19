@@ -178,6 +178,8 @@ export async function runBatchedDeploy(opts) {
     }
   }
 
+  // Recheck the operator-selected deployment after any wait for idle.
+  await opts.beforeDeploy?.()
   const deploymentId = await triggerDeploy(fetchImpl, conn, ids, sha)
   log(`Deploying ${sha.slice(0, 9)} → Railway deployment ${deploymentId}`)
 
@@ -215,6 +217,8 @@ async function main() {
   }
   try {
     const r = await runBatchedDeploy({
+      beforeDeploy: env.RECOVERY_ID ? () => execFileSync(process.execPath,
+        ['scripts/railway-release-audit.mjs', 'before'], { stdio: 'inherit' }) : undefined,
       token: env.RAILWAY_TOKEN,
       projectId: env.PROJECT_ID,
       environmentId: env.ENVIRONMENT_ID,
@@ -229,6 +233,12 @@ async function main() {
       deploySha: env.DEPLOY_SHA,
       skipIfLive: env.SKIP_IF_LIVE === '1',
     })
+    if (env.RECOVERY_ID) {
+      if (r.outcome !== 'live') throw new DeployError('Recovery did not complete.')
+      execFileSync(process.execPath, ['scripts/railway-release-audit.mjs', 'after'], {
+        stdio: 'inherit', env: { ...env, RELEASE_ID: r.deploymentId },
+      })
+    }
     summary(
       r.outcome === 'live'
         ? `✅ Live: \`${r.sha.slice(0, 9)}\` (Railway deployment \`${r.deploymentId}\`) after ${r.minutes} min of build`
