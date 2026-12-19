@@ -38,6 +38,7 @@ on:
       - ".github/workflows/railway-deploy.yml"
       - "playwright.league-progress.config.ts"
       - "scripts/railway-batched-deploy.mjs"
+      - "scripts/league-release.cjs"
       - "e2e/mobile/league-progress-layout.spec.ts"
   push:
     branches: [main]
@@ -89,15 +90,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Account isolation, provider mapping and league rows
-        run: |
-          npx --no-install vitest run --maxWorkers 2 \
-            __tests__/core-app/my-leagues-rows.test.tsx \
-            __tests__/core-app/league-progress.test.ts \
-            __tests__/core-app/rail-row-league-card.test.tsx \
-            __tests__/portfolio-redesign.test.tsx \
-            __tests__/league-pairing.test.ts \
-            __tests__/railway-batched-deploy.test.ts
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
@@ -106,8 +98,29 @@ jobs:
         env:
           PW_APT_OPTIONAL_WAIT_BUDGET: '120'
         run: bash scripts/ci/install-playwright.sh chromium webkit
-      - name: Desktop Chrome, mobile Chrome and mobile Safari layouts
-        run: npx --no-install playwright test --config playwright.league-progress.config.ts
+      - name: Account, desktop and mobile league release checks
+        env:
+          RAILWAY_GIT_COMMIT_SHA: ${{ steps.candidate.outputs.commit }}
+        run: node scripts/league-release.cjs test
+      - name: Prove each browser failure blocks release
+        if: github.event_name == 'pull_request'
+        env:
+          RAILWAY_GIT_COMMIT_SHA: ${{ steps.candidate.outputs.commit }}
+        run: |
+          spec=e2e/mobile/league-progress-layout.spec.ts
+          cp "$spec" "$RUNNER_TEMP/original.spec.ts"
+          trap 'cp "$RUNNER_TEMP/original.spec.ts" "$spec"' EXIT
+          # Replace migrations with a harmless sentinel on this isolated runner.
+          echo "require('node:fs').writeFileSync('migration-ran', 'unexpected')" > scripts/railway-prod-migrate.cjs
+          for project in 'Desktop Chrome' 'Mobile Chrome' 'Mobile Safari'; do
+            cp "$RUNNER_TEMP/original.spec.ts" "$spec"
+            echo "test('release control', async ({}, info) => { if (info.project.name === '$project') throw new Error('injected $project failure') })" >> "$spec"
+            if node scripts/league-release.cjs test > "$RUNNER_TEMP/result" 2>&1; then exit 1; fi
+            grep -F "Error: injected $project failure" "$RUNNER_TEMP/result" || { tail -60 "$RUNNER_TEMP/result"; exit 1; }
+            test ! -e .league-release-pass
+            if node scripts/league-release.cjs migrate; then exit 1; fi
+            test ! -e migration-ran
+          done
 
   deploy:
     name: Deploy tested main
