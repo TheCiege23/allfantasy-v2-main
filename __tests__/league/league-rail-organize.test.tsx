@@ -36,9 +36,9 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-function draw(rail: Partial<LeagueRailData> = {}) {
+function draw(rail: Partial<LeagueRailData> = {}, rows = LEAGUES) {
   const { container } = render(
-    <NativeLeagueWorkspace native league={LEAGUES[0]} leagues={LEAGUES} tabs={TABS} activeTab="native_home"
+    <NativeLeagueWorkspace native league={rows[0]} leagues={rows} tabs={TABS} activeTab="native_home"
       isCommissioner={false} onSelectTab={() => {}} onOpenSettings={() => {}} leftPanel={null} rightPanel={null}
       rail={{ matchups: {}, imageUrls: {}, ...rail }}>
       <div>tab</div>
@@ -184,5 +184,31 @@ describe('the /league rail', () => {
     const c = draw({ records: { f2: { wins: 6, losses: 3, ties: 0, rank: 2, teams: 12 } } })
     expect(tile(c, 'f2').querySelector('.af-rail-row-record')?.textContent).toBe('6-3 · 2nd')
     expect(tile(c, 'f1').querySelector('.af-rail-row-record')).toBeNull()
+  })
+})
+
+describe('hosted league switcher commissioner scope', () => {
+  it.each([0, 6, 11])('shows the same %i commissioner leagues on desktop and mobile', count => {
+    const rows = Array.from({ length: 11 }, (_, i) => lg('row-' + i, 'Team ' + i, 'NFL', { isCommissioner: i < count }))
+    const c = draw({}, rows)
+    const desktop = list(c).querySelector('[data-filter="commissioner"]')
+    fireEvent.click(c.querySelector('.nl-mobile-league')!)
+    const mobile = c.querySelector('.nl-switcher-filters [data-filter="commissioner"]')
+    if (!count) {
+      expect(desktop).toBeNull()
+      expect(mobile).toBeNull()
+      return
+    }
+    expect(mobile?.textContent).toContain(String(count))
+    expect(desktop?.querySelector('.af-rail-filter-count')?.textContent).toBe(String(count))
+    fireEvent.click(desktop!)
+    fireEvent.click(mobile!)
+    const links = (node: Element) => Array.from(node.querySelectorAll('a.nl-rail-tile'), a => a.getAttribute('href'))
+    const sheet = c.querySelector('.nl-switcher-list')!
+    expect(links(sheet)).toHaveLength(count)
+    expect(links(sheet).sort()).toEqual(links(list(c)).sort())
+    fireEvent.change(c.querySelector('.nl-switcher-search input')!, { target: { value: 'Team 3' } })
+    expect(links(sheet)).toHaveLength(1)
+    expect(links(sheet)[0]).toContain('/row-3')
   })
 })

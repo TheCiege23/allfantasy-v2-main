@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveViewerLeagueCommissioner } from '@/lib/dashboard/get-dashboard-league-list'
+import { resolveViewerLeagueCommissioner, sidebarViewerIsCommissioner } from '@/lib/dashboard/get-dashboard-league-list'
 
 describe('resolveViewerLeagueCommissioner', () => {
   const owner = 'owner-id'
@@ -63,5 +63,30 @@ describe('resolveViewerLeagueCommissioner', () => {
         team: { isCommissioner: false, isCoCommissioner: true },
       }),
     ).toBe(true)
+  })
+})
+
+describe('hosted sidebar roles', () => {
+  const row = { platform: 'manual', userId: 'host', isCommissioner: true, teams: [], redraftMembers: [] }
+
+  it('does not transfer the host flag to managers or imported league owners without a grant', () => {
+    expect(sidebarViewerIsCommissioner(row, 'member', null)).toBe(false)
+    expect(sidebarViewerIsCommissioner({ ...row, platform: 'sleeper', isCommissioner: false }, 'host', null)).toBe(false)
+    expect(sidebarViewerIsCommissioner({ ...row, isCommissioner: false }, 'host', null)).toBe(true)
+    expect(sidebarViewerIsCommissioner({ ...row, platform: 'sleeper' }, 'host', null)).toBe(true)
+  })
+
+  it('recognizes team, membership, and teamless commissioner grants', () => {
+    const base = { ...row, isCommissioner: false }
+    const team = { isCommissioner: false, isCoCommissioner: false }
+    for (const grant of [{ isCommissioner: true }, { isCoCommissioner: true }]) {
+      expect(sidebarViewerIsCommissioner({ ...base, teams: [team, { ...team, ...grant }] }, 'viewer', null)).toBe(true)
+    }
+    expect(sidebarViewerIsCommissioner({ ...base, redraftMembers: [{ role: 'COMMISSIONER' }] }, 'viewer', null)).toBe(true)
+    expect(sidebarViewerIsCommissioner({ ...base, redraftMembers: [{ role: 'MEMBER' }] }, 'viewer', null)).toBe(false)
+    for (const key of ['tournamentCoCommissionerIds', 'importCoCommissionerIds']) {
+      expect(sidebarViewerIsCommissioner(base, 'viewer', { [key]: ['viewer'] })).toBe(true)
+      expect(sidebarViewerIsCommissioner(base, 'other', { [key]: ['viewer'] })).toBe(false)
+    }
   })
 })

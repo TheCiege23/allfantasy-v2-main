@@ -39,7 +39,7 @@ import { fantraxSourceLeagueIds, linkableSourceLeagueId } from '@/lib/league-lin
 import { imageOf, type Dash34LeagueRow } from '@/lib/core-app/dash34'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
 import { getLeagueCrestUrl } from '@/lib/league-media/leagueCrest'
-import { collapseLeagueSeasons, defaultLeagueRowTieBreak, loadLeagueSeriesMap, readListSettings } from '@/lib/dashboard/get-dashboard-league-list'
+import { collapseLeagueSeasons, defaultLeagueRowTieBreak, loadLeagueSeriesMap, readListSettings, sidebarViewerIsCommissioner } from '@/lib/dashboard/get-dashboard-league-list'
 import { SIDEBAR_LEAGUE_FIELDS, toSidebarLeague } from '@/lib/league/clientLeagueSettings'
 import { afIntelligenceFor } from '@/lib/core-app/afIntelligenceWithhold'
 import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
@@ -369,7 +369,14 @@ export default async function LeaguePage(
                                         },
                                         orderBy: { updatedAt: 'desc' },
                                         take: 50,
-                                        select: LIST_LEAGUE_SELECT,
+                                        select: {
+                                          ...LIST_LEAGUE_SELECT,
+                                          teams: {
+                                            where: { claimedByUserId: userId },
+                                            select: { isCommissioner: true, isCoCommissioner: true },
+                                          },
+                                          redraftMembers: { where: { userId }, select: { role: true } },
+                                        },
                           })
                           .catch((err) => {
                                         console.error('[league page] allLeagues query failed', { userId, err })
@@ -413,7 +420,14 @@ export default async function LeaguePage(
       // Never group by name: separate AF leagues and separate Fantrax teams can share one.
       const listIds = rawAllLeagues.map((l) => l.id)
       const [seriesMap, listSettings] = await Promise.all([loadLeagueSeriesMap(listIds), readListSettings(listIds)])
-      const listRows = rawAllLeagues.map((l) => ({ ...l, settings: (listSettings.get(l.id) ?? null) as Prisma.JsonValue }))
+      const listRows = rawAllLeagues.map(row => {
+        const settings = (listSettings.get(row.id) ?? null) as Prisma.JsonValue
+        const { teams: _teams, redraftMembers: _members, ...league } = row
+        return {
+          ...league, settings,
+          isCommissioner: sidebarViewerIsCommissioner(row, userId, settings),
+        }
+      })
       const allLeagues = collapseLeagueSeasons(listRows, seriesMap, (a, b) => {
         const own = Number(b.userId === userId) - Number(a.userId === userId)
         return own !== 0 ? own : defaultLeagueRowTieBreak(a, b)

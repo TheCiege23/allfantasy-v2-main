@@ -131,8 +131,12 @@
 .nl-switcher-title button{display:grid;place-items:center;min-width:44px;min-height:44px}
 .nl-switcher-search{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line2);border-radius:10px;background:var(--surface2)}
 .nl-switcher-search input{background:transparent;border:0;width:100%;min-height:24px;color:var(--text)}
-.nl-switcher-filters{display:flex;gap:8px;margin:16px 0}
-.nl-switcher-filters button{min-height:44px;padding:8px 14px;border:1px solid var(--line2);border-radius:999px;font-size:12px;font-weight:700}
+.nl-switcher-filters{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.nl-switcher-title button{background:transparent;border:0;color:inherit;cursor:pointer}
+.nl-switcher-filters:has([data-filter=commissioner]){display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.nl-switcher-filters:has([data-filter=commissioner]) button{grid-column:span 2}
+.nl-switcher-filters:has([data-filter=commissioner]) button:nth-child(-n+2){grid-column:span 3}
+.nl-switcher-filters button{background:transparent;color:inherit;cursor:pointer;overflow-wrap:anywhere;min-height:44px;padding:8px;border:1px solid var(--line2);border-radius:999px;font-size:12px;font-weight:700}
 .nl-switcher-filters [aria-pressed=true]{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
 .nl-switcher-list strong{overflow-wrap:anywhere}
 .nl-switcher footer{display:flex;gap:10px;margin-top:20px}
