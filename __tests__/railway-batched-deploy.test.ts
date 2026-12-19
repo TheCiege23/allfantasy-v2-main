@@ -158,6 +158,13 @@ describe('runBatchedDeploy', () => {
       call.query.includes('meta') ? { body: { data: { deployments: { edges: [{ node: { id: 'old', status: 'REMOVED', meta: { commitHash: NEWER } } }, { node: { id: 'live', status: 'SUCCESS', meta: { commitHash: sha } } }] } } } } : undefined
     const deployed = (api: { calls: Call[] }) => api.calls.some((c) => c.query.includes('serviceInstanceDeployV2'))
 
+    it('skips an already live tested commit even if main advanced', async () => {
+      const api = fakeApi({ respond: liveList(SHA) })
+      const h = harness({ fetchImpl: api.fetchImpl, verifiedSha: SHA, readSha: () => NEWER, skipIfLive: true })
+      await expect(runBatchedDeploy(h.opts)).resolves.toMatchObject({ outcome: 'already-live', sha: SHA })
+      expect(deployed(api)).toBe(false)
+    })
+
     it('starts no build and reports it as a success', async () => {
       const api = fakeApi({ respond: liveList(SHA) })
       const h = harness({ fetchImpl: api.fetchImpl, quietSeconds: 0, skipIfLive: true })
@@ -197,6 +204,28 @@ describe('runBatchedDeploy', () => {
       const yml = readFileSync('.github/workflows/railway-deploy.yml', 'utf8')
       expect(yml).toMatch(/^\s*SKIP_IF_LIVE: \$\{\{ github\.event_name == 'push' && '1' \|\| '0' \}\}/m)
     })
+  })
+
+  it('deploys only the tested SHA when main moves during checks', async () => {
+    const api = fakeApi({})
+    await runBatchedDeploy(harness({ fetchImpl: api.fetchImpl, verifiedSha: SHA, readSha: () => NEWER }).opts)
+    expect(api.calls.find((c) => c.query.includes('serviceInstanceDeployV2'))!.variables.c).toBe(SHA)
+  })
+
+  it('rejects an empty regression output without falling back to main', async () => {
+    const api = fakeApi({})
+    await expect(runBatchedDeploy(harness({ fetchImpl: api.fetchImpl, verifiedSha: '' }).opts)).rejects.toThrow(/Could not read the main commit/)
+    expect(api.calls.some((c) => c.query.includes('serviceInstanceDeployV2'))).toBe(false)
+  })
+
+  it('requires account and browser checks before the production job', async () => {
+    const { readFileSync } = await import('node:fs')
+    const [checks, deploy] = readFileSync('.github/workflows/railway-deploy.yml', 'utf8').split('  deploy:')
+    expect(checks).toContain('__tests__/core-app/my-leagues-rows.test.tsx')
+    expect(checks).toContain('playwright test --config playwright.league-progress.config.ts')
+    expect(checks).not.toContain('RAILWAY_DEPLOY_TOKEN }}')
+    expect(deploy).toContain('needs: regression')
+    expect(deploy).toContain('VERIFIED_SHA: ${{ needs.regression.outputs.sha }}')
   })
 
   it('DEPLOY_SHA overrides the newest main', async () => {

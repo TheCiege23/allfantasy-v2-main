@@ -1,6 +1,6 @@
 name: Railway deploy (batched)
 
-# Deploys `main` to Railway's `allfantasy-v2-main` ONE BUILD AT A TIME, always the newest commit.
+# Deploys `main` to Railway's `allfantasy-v2-main` ONE BUILD AT A TIME, using the newest main at checkout.
 # Owner's decision, 2026-10-06, to cut deploys that took 20-30+ minutes.
 #
 # WHY. Measured on 2026-10-06 over 4 hours: 30 deploys, about one every 8 minutes, and every one
@@ -13,10 +13,10 @@ name: Railway deploy (batched)
 # HOW. One run at a time, and a running one is NEVER cancelled (same reasoning as deploy-verify.yml).
 # GitHub keeps at most one PENDING run per concurrency group and replaces it with the newest, so a
 # burst of N merges becomes at most two builds, and nothing can starve: a run that has started
-# always finishes. Each run (scripts/railway-batched-deploy.mjs):
+# always finishes. Each production run:
 #   1. waits a short quiet window for more merges,
-#   2. waits until no build of this service is in flight,
-#   3. deploys the NEWEST commit on main (read then, not the commit that triggered the run),
+#   2. checks out main and runs the league regressions without deploy credentials,
+#   3. waits for Railway to be idle and deploys only that tested commit,
 #   4. follows that deployment to the end — so a failed build is a red run here.
 #
 # 🛑 THIS FILE IS HALF THE CHANGE, AND IT IS INERT UNTIL BOTH HALVES ARE DONE. It runs only when the
@@ -33,6 +33,12 @@ name: Railway deploy (batched)
 # worker-release.yml. `allfantasy-cron` keeps its own watch paths.
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/railway-deploy.yml"
+      - "playwright.league-progress.config.ts"
+      - "scripts/railway-batched-deploy.mjs"
+      - "e2e/mobile/league-progress-layout.spec.ts"
   push:
     branches: [main]
     paths-ignore:
@@ -52,25 +58,83 @@ permissions:
   contents: read
 
 concurrency:
-  group: railway-deploy-allfantasy-v2-main
+  group: ${{ github.event_name == 'pull_request' && format('league-regression-pr-{0}', github.event.pull_request.number) || 'railway-deploy-allfantasy-v2-main' }}
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy newest main
-    if: vars.RAILWAY_BATCHED_DEPLOY == 'on'
+  regression:
+    name: League progress (accounts, desktop, mobile)
+    if: github.event_name == 'pull_request' || vars.RAILWAY_BATCHED_DEPLOY == 'on'
     runs-on: ubuntu-latest
-    # Quiet window (3) + waiting out a build already in flight (≤45) + this build (≤45), with margin.
-    timeout-minutes: 100
+    timeout-minutes: 25
+    outputs:
+      sha: ${{ steps.candidate.outputs.commit }}
+      attempt: ${{ github.run_attempt }}
     steps:
+      - name: Wait for nearby merges
+        if: github.event_name != 'pull_request'
+        env:
+          QUIET_SECONDS: ${{ github.event_name == 'workflow_dispatch' && inputs.quiet_seconds || '180' }}
+        run: |
+          [[ "$QUIET_SECONDS" =~ ^[0-9]+$ ]] || exit 1
+          sleep "$QUIET_SECONDS"
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/railway-batched-deploy.mjs
-          sparse-checkout-cone-mode: false
-      # No dependencies: the script uses only global fetch and git.
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'refs/heads/main' }}
+          persist-credentials: false
+      - id: candidate
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
-          # Pinned literally: the sparse checkout above has no .nvmrc. Keep in step with .nvmrc.
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Account isolation, provider mapping and league rows
+        run: |
+          npx --no-install vitest run --maxWorkers 2 \
+            __tests__/core-app/my-leagues-rows.test.tsx \
+            __tests__/core-app/league-progress.test.ts \
+            __tests__/core-app/rail-row-league-card.test.tsx \
+            __tests__/portfolio-redesign.test.tsx \
+            __tests__/league-pairing.test.ts \
+            __tests__/railway-batched-deploy.test.ts
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-webkit-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium and WebKit
+        env:
+          PW_APT_OPTIONAL_WAIT_BUDGET: '120'
+        run: bash scripts/ci/install-playwright.sh chromium webkit
+      - name: Desktop Chrome, mobile Chrome and mobile Safari layouts
+        run: npx --no-install playwright test --config playwright.league-progress.config.ts
+
+  deploy:
+    name: Deploy tested main
+    needs: regression
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.RAILWAY_BATCHED_DEPLOY == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      VERIFIED_SHA: ${{ needs.regression.outputs.sha }}
+    steps:
+      - name: Require a tested commit from this run
+        env:
+          TEST_ATTEMPT: ${{ needs.regression.outputs.attempt }}
+        run: |
+          [[ "$VERIFIED_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          if [[ "$TEST_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]]; then
+            echo "::error::Re-run all jobs to test current main before deploying again."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.regression.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/railway-batched-deploy.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
           node-version: '24'
       - name: Deploy
         env:
@@ -78,9 +142,6 @@ jobs:
           PROJECT_ID: b13be9a3-b7ca-41c6-90cc-51cdf7cac3cf
           ENVIRONMENT_ID: 2e0aba38-9e21-4df0-9957-484a346da227
           SERVICE_ID: 26e55ff8-c945-4526-8523-f6bfa723357e
-          REPO_URL: https://github.com/${{ github.repository }}.git
-          QUIET_SECONDS: ${{ github.event_name == 'workflow_dispatch' && inputs.quiet_seconds || '180' }}
-          # A run queued behind another usually finds its commit already deployed by that run; it then
-          # starts no build. A manual run always builds, so "Run workflow" stays a way to redeploy.
+          QUIET_SECONDS: '0'
           SKIP_IF_LIVE: ${{ github.event_name == 'push' && '1' || '0' }}
         run: node scripts/railway-batched-deploy.mjs

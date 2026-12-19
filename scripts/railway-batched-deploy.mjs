@@ -1,13 +1,13 @@
 /**
- * Deploy the newest `main` to Railway's `allfantasy-v2-main`, one build at a time.
+ * Deploy the tested `main` to Railway's `allfantasy-v2-main`, one build at a time.
  * Run by .github/workflows/railway-deploy.yml — its header says WHY (2026-10-06).
  *
  * Steps: wait QUIET_SECONDS for more merges → wait until no build of this service is in flight →
- * deploy the newest commit on main → follow that deployment to its end. Exit 0 only when it is
+ * deploy VERIFIED_SHA (latest main for standalone callers) → follow that deployment to its end. Exit 0 only when it is
  * live, so a failed build is a red run.
  *
  * Env: RAILWAY_TOKEN — a PROJECT token scoped to the production environment, sent in the
- * `Project-Access-Token` header and never printed. PROJECT_ID, ENVIRONMENT_ID, SERVICE_ID, REPO_URL.
+ * `Project-Access-Token` header and never printed. PROJECT_ID, ENVIRONMENT_ID, SERVICE_ID. Actions supplies VERIFIED_SHA. Standalone callers may use REPO_URL.
  * Optional: QUIET_SECONDS (180), POLL_SECONDS (30), WAIT_IDLE_SECONDS (2700), WAIT_BUILD_SECONDS
  * (2700), DEPLOY_SHA (deploy this commit instead of the newest main), RAILWAY_API, SKIP_IF_LIVE
  * (`1`: start no build when the service already serves the newest main; the workflow sets it for
@@ -128,6 +128,7 @@ export async function runBatchedDeploy(opts) {
     pollSeconds = 30,
     waitIdleSeconds = 2700,
     waitBuildSeconds = 2700,
+    verifiedSha,
     deploySha = '',
     skipIfLive = false,
   } = opts
@@ -156,8 +157,8 @@ export async function runBatchedDeploy(opts) {
     await sleep(pollSeconds * 1000)
   }
 
-  // 3. Deploy the NEWEST main, read now — not the commit that started this run.
-  const sha = String(deploySha || readSha()).trim()
+  // 3. Never re-resolve main after the workflow has tested a specific commit.
+  const sha = String(verifiedSha ?? (deploySha || readSha())).trim()
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new DeployError(`Could not read the main commit (got '${sha}')`)
 
   // 3b. A run is queued by one push but deploys the newest main, so the run before it has often
@@ -224,6 +225,7 @@ async function main() {
       pollSeconds: num(env.POLL_SECONDS, 30),
       waitIdleSeconds: num(env.WAIT_IDLE_SECONDS, 2700),
       waitBuildSeconds: num(env.WAIT_BUILD_SECONDS, 2700),
+      verifiedSha: env.GITHUB_ACTIONS ? env.VERIFIED_SHA ?? '' : env.VERIFIED_SHA,
       deploySha: env.DEPLOY_SHA,
       skipIfLive: env.SKIP_IF_LIVE === '1',
     })
