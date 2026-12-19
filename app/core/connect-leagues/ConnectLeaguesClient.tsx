@@ -1,6 +1,6 @@
 'use client'
 
-import { LeagueProgress } from '@/components/core-app/LeagueProgress'
+import { LeagueProgress, ProgressPill } from '@/components/core-app/LeagueProgress'
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -23,6 +23,8 @@ import '@/components/core-app/af-core.css'
  */
 
 type Pairable = {
+  progressLeagueId?: string
+  savedRecord?: string
   id: string
   platform: string
   name: string
@@ -89,7 +91,7 @@ function LeagueOption({
       </span>
       <span className="af-cl-option-body">
         <span className="af-cl-option-name">
-          {league.name}<LeagueProgress id={league.id} />
+          {league.name}<PairingProgress league={league} />
           {fromHere ? <span className="af-cl-from">You came from here</span> : null}
         </span>
         <span className="af-cl-option-meta">
@@ -113,6 +115,15 @@ function LeagueOption({
       </span>
     </label>
   )
+}
+
+function PairingProgress({ league }: { league: Pairable }) {
+  if (league.platform !== 'fantrax') return <LeagueProgress id={league.id} />
+  if (league.progressLeagueId) return <LeagueProgress id={league.progressLeagueId} />
+  return league.savedRecord ? <ProgressPill value={{
+    format: 'redraft', state: 'active', label: 'Saved ' + league.savedRecord,
+    detail: 'Fantrax standings at import',
+  }} /> : null
 }
 
 export function ConnectLeaguesClient() {
@@ -421,7 +432,7 @@ export function ConnectLeaguesClient() {
               <h2 className="af-label">Already connected</h2>
               {data.alreadyLinked.map((l) => (
                 <p key={`${l.platform}:${l.id}`} className="af-cl-option-meta">
-                  {l.name}<LeagueProgress id={l.id} /> — part of {l.linkedTo}
+                  {l.name}<PairingProgress league={l} /> — part of {l.linkedTo}
                 </p>
               ))}
             </section>

@@ -802,3 +802,8 @@
     outline-offset: 2px;
   }
 }
+
+/* Put the result on a new line when the slot and platform use the available width. */
+.af-triage-fix-league:has([data-league-progress]) { flex-wrap: wrap; }
+.af-triage-fix-league:has([data-league-progress]) .af-triage-fix-name { flex: 1 1 75px; }
+.af-triage-fix-league > [data-league-progress] { order: 1; margin-inline-start: 0 !important; }
