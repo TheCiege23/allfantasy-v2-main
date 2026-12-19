@@ -211,7 +211,7 @@ export function Waivers({ onManageClaims, data, comparison, edge = null, edgeAcc
       {schedule ? (
         <p className="af-wv-next" data-testid="waiver-next-run">
           <span className="af-label">
-            {copy('Next waiver run')} <TopicTip topic="waiverRun" />
+            {copy('Next waiver run')}{!claimsHere ? ' · ' + platformLabel(data.league.platform) : ''} <TopicTip topic="waiverRun" />
           </span>{' '}
           <WaiverRunClock schedule={schedule} yourTime={m.yourTime} />
         </p>
@@ -356,7 +356,7 @@ export function Waivers({ onManageClaims, data, comparison, edge = null, edgeAcc
             null or an explicit empty rather than a fabricated bid, so mounting it
             does not weaken the honesty rule the withheld panel was protecting.
           */}
-          {isFaab ? <WaiverIntel leagueId={data.league.id} surface="core" /> : null}
+          {isFaab ? <WaiverIntel leagueId={data.league.id} surface="core" remaining={data.budget.available ? data.budget.data.faabRemaining : null} /> : null}
 
           {/*
             Where claims are made is the button above and the banner over every league tab (2026-11-14).

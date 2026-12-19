@@ -625,6 +625,7 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
   const viewerRun = nextRunAt
     ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
     : null
+  const shadowRun = useClaimRoster && settings?.writeAuthority?.shadow === true
   const runLabel = leagueClearLabel
     ? viewerRun && viewerRun.replace(/([A-Z])[SD]T$/, '$1T').split(' ').pop() !== leagueClearLabel.split(' ').pop()
       ? `${leagueClearLabel} (${viewerRun} your time)`
@@ -640,7 +641,7 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
     faabLine,
     roster.priority != null ? `Priority ${roster.priority} of ${league.teamCount}` : null,
     // The run time stays on one line: "Waivers run Wed 8:00 AM" wrapped "AM" to its own line on a phone (2026-12-02).
-    runLabel ? `Waivers run ${runLabel.replace(/ /g, '\u00a0')}` : null,
+    runLabel ? `${shadowRun ? 'AF practice run' : 'Waivers run'} ${runLabel.replace(/ /g, '\u00a0')}` : null,
   ].filter(Boolean).join(' · ')
   const activeFilters = (experience !== 'all' ? 1 : 0) + (listTab !== 'available' ? 1 : 0) + (sortKey !== (predraftPhase ? 'adp' : 'projection') ? 1 : 0)
   const lastRunOthers = history.filter((t) => !(roster.id && t.roster?.id === roster.id)).length
@@ -660,6 +661,11 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
           title="Players"
         />
         {waiverLine && !predraftPhase ? <p className="nls-muted" data-testid="players-waiver-line">{waiverLine}</p> : null}
+        {useClaimRoster && !predraftPhase && !loading && !claimReadError && (
+          <button type="button" className="nls-btn" onClick={() => setClaimsOpen(true)}>
+            My claims ({claims.length})
+          </button>
+        )}
         {!predraftPhase && <LeagueActions screen="waivers" pending={claims.length} review={() => setClaimsOpen(true)}
           fallback={claims.length ? (
           <button type="button" className="nls-players-claims-banner" onClick={() => setClaimsOpen(true)} data-testid="players-claims-toggle">
@@ -867,7 +873,7 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
                         {pct != null && !(strip.length || lastWeekStat) ? <small className="nls-proj-rost" data-testid={`native-waivers-rost-${p.id}`}>{Math.round(pct)}% rost</small> : null}
                       </td>
                       <td data-align="left" data-hide="phone">
-                        {heldBy ? <span className="nls-chip">{heldBy}</span> : rowImmediate ? <span className="nls-chip" data-tone="good">Free agent</span> : <span className="nls-chip" data-tone="warn">Waivers{waiverDay ? ` · ${waiverDay}` : ''}</span>}
+                        {heldBy ? <span className="nls-chip">{heldBy}</span> : rowImmediate ? <span className="nls-chip" data-tone="good">Free agent</span> : <span className="nls-chip" data-tone="warn">{shadowRun ? 'AF waivers' : 'Waivers'}{waiverDay ? ` · ${waiverDay}` : ''}</span>}
                       </td>
                       <td data-action>
                         {predraftPhase && !row.rosteredBy ? null : row.rosteredBy?.mine ? (
@@ -1017,7 +1023,7 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
         immediate={Boolean(drawer?.immediate)}
         notice={drawer?.notice ?? null}
         // A claim says when it settles; an instant add needs no run.
-        nextRunLabel={!drawer?.immediate && viewerRun ? viewerRun : null}
+        nextRunLabel={!drawer?.immediate && viewerRun ? (shadowRun ? 'in AllFantasy only · ' + viewerRun : viewerRun) : null}
         conditionalClaims={conditionalClaims}
         contractTerms={contractTerms}
         suggestedDrops={roster.weakest}

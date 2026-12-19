@@ -63,6 +63,10 @@ describe('NativeWaiversScreen', () => {
     expect(sent?.init?.headers).toMatchObject({ 'x-af-roster-id': 'verified' })
     expect(JSON.parse(String(sent?.init?.body))).toEqual({ addPlayerId: 'p1', dropPlayerId: 'r1', faabBid: 5, priorityOrder: 1 })
     expect(calls.some(c => c.url.includes('/api/league/roster'))).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'My claims (0)' }))
+    expect(screen.getByText('No claims waiting')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('players-claims-back'))
+    expect(screen.getByText('Tank Bigsby')).toBeTruthy()
   })
 
   it('blocks a dynasty claim when no individual roster was verified', async () => {
