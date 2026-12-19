@@ -5943,7 +5943,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           {tradeLeagueRow && isDynastyLeague(tradeLeagueRow) && (
             <DynastyScoresTools
               key={tradeLeagueRow.id}
-              league={{ id: tradeLeagueRow.id, sport: String(tradeLeagueRow.sport ?? 'NFL'), currentWeek: tradeLeagueRow.currentWeek ?? null }}
+              league={{ id: tradeLeagueRow.id, sport: String(tradeLeagueRow.sport ?? 'NFL'), currentWeek: liveMatchup?.week.available ? liveMatchup.week.data.week : tradeLeagueRow.currentWeek ?? null }}
               idpLeagueUi={hasIdpDefense || isIdpLeagueVariant(tradeLeagueRow.leagueVariant)}
             />
           )}
