@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { isDeepStrictEqual } from 'node:util'
+import { REFRESH_INTERVAL, scheduledChecks, type ScheduledCheck } from './forecastVerification'
 import { readAccuracyInputs, type GradeCell } from './accuracyInputs'
 import { readTradeAccuracy } from './tradeAccuracy'
 import { prisma } from '@/lib/prisma'
@@ -7,7 +9,6 @@ import { prisma } from '@/lib/prisma'
 /** Private grading record. No user, roster or league identifiers are stored. */
 
 const KEY = (season: number) => `forecast_accuracy:${season}`
-const REGRADE_AFTER_MS = 6 * 24 * 60 * 60 * 1000
 /** A season's grades are read long after it ends. */
 const KEEP_MS = 5 * 365 * 24 * 60 * 60 * 1000
 
@@ -69,6 +70,7 @@ export function summarizeForecastGrades(season: number, cells: ForecastGradeCell
 
 export interface ForecastAccuracyRecord extends ForecastSummary {
   refresh?: { source: 'scheduled' | 'manual'; previous: string | null; eligibleAfter: string }
+  scheduledChecks?: ScheduledCheck[]
   keeperReview?: ReturnType<typeof keeperReview>
   finished: number[]
   cohorts: ReturnType<typeof summarizeCohorts>
@@ -94,6 +96,8 @@ export function summarizeCohorts(cells: GradeCell[]) {
     const { byWeek, byChance } = summarizeForecastGrades(0, group, new Date(0))
     return {
       sport: group[0]!.sport ?? 'NFL', metric, model, format, n,
+      expectedPct: round(100 * total(group, 'stated') / n, 1),
+      observedPct: round(100 * total(group, 'happened') / n, 1),
       brier: round(total(group, 'squaredError') / n, 4),
       baseline: round(total(group, 'guessSquaredError') / n, 4),
       mae: metric === 'matchup' ? round(group.reduce((sum, c) => sum + c.absoluteError, 0) / (2 * n), 2) : null,
@@ -161,7 +165,7 @@ export async function gradeSeasonForecasts(season: number, now = new Date(), sou
   const stored = await prisma.sportsDataCache.findUnique({ where: { cacheKey }, select: { data: true } })
   const prior = stored?.data as { gradedAt?: string; version?: number; finished?: number[] } | null
   const age = now.getTime() - Date.parse(prior?.gradedAt ?? '')
-  if (prior?.version === 2 && age < REGRADE_AFTER_MS) return null
+  if (prior?.version === 2 && age < REFRESH_INTERVAL) return null
 
   const record = await previewForecastAccuracy(season, now)
   if (!record) return null
@@ -171,14 +175,26 @@ export async function gradeSeasonForecasts(season: number, now = new Date(), sou
   }
   record.refresh = {
     source, previous: prior?.gradedAt && Number.isFinite(age) ? prior.gradedAt : null,
-    eligibleAfter: new Date(now.getTime() + REGRADE_AFTER_MS).toISOString(),
+    eligibleAfter: new Date(now.getTime() + REFRESH_INTERVAL).toISOString(),
   }
+  record.scheduledChecks = scheduledChecks(stored?.data as unknown as ForecastAccuracyRecord | null, record)
   const data = record as unknown as object
   const expiresAt = new Date(now.getTime() + KEEP_MS)
-  await prisma.sportsDataCache.upsert({
-    where: { cacheKey },
-    update: { data, expiresAt },
-    create: { cacheKey, data, expiresAt },
-  })
+  // Keep the long replay outside the transaction. Refuse to replace another
+  // writer's result and roll back if the aggregate fails its readback.
+  await prisma.$transaction(async tx => {
+    const select = { where: { cacheKey }, select: { data: true } }
+    const latest = await tx.sportsDataCache.findUnique(select)
+    if (!isDeepStrictEqual(latest?.data, stored?.data)) throw new Error('Forecast changed during grading')
+    await tx.sportsDataCache.upsert({
+      where: { cacheKey },
+      update: { data, expiresAt },
+      create: { cacheKey, data, expiresAt },
+    })
+    const saved = await tx.sportsDataCache.findUnique(select)
+    if (!isDeepStrictEqual(saved?.data, JSON.parse(JSON.stringify(data)))) {
+      throw new Error('Forecast readback mismatch')
+    }
+  }, { isolationLevel: 'Serializable' })
   return record
 }

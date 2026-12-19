@@ -46,6 +46,7 @@ import {
 import { pendingStatCorrectionDates } from "@/lib/sports-data/statCoverage"
 import { currentScheduleSeason, syncRiSeasonSchedule } from "@/lib/sports-data/riSeasonSchedule"
 import { scoreProjectionAccuracyForCompletedWeeks } from "@/lib/projections/projectionAccuracy"
+import { gradingSource } from "@/lib/season-forecast/forecastVerification"
 import { gradeSeasonForecasts, type ForecastAccuracyRecord } from "@/lib/season-forecast/forecastAccuracy"
 import { isDailyFormSport } from "@/lib/projections/dailySportForm"
 import { writeDailySportFormCache } from "@/lib/projections/dailySportFormStore"
@@ -554,7 +555,8 @@ async function handle(req: NextRequest) {
     // Weekly private forecast study. Leave room for the bounded read transaction.
     let forecastAccuracy: ForecastAccuracyRecord | { error: string } | null = null
     if (!dryRun && !explicitWeek && Date.now() - startedAt < RUN_BUDGET_MS - 45_000) {
-      forecastAccuracy = await gradeSeasonForecasts(resolved.season, new Date(), 'scheduled').catch((err: unknown) => ({
+      forecastAccuracy = await gradeSeasonForecasts(resolved.season, new Date(),
+        gradingSource(req.headers.get('user-agent'), url.search)).catch((err: unknown) => ({
         error: (err instanceof Error ? err.message : String(err)).slice(0, 200),
       }))
     }
@@ -577,7 +579,7 @@ async function handle(req: NextRequest) {
       projectionAccuracy,
       forecastAccuracy: forecastAccuracy && 'cohorts' in forecastAccuracy
         ? { season: forecastAccuracy.season, version: forecastAccuracy.version, gradedAt: forecastAccuracy.gradedAt,
-            cohorts: forecastAccuracy.cohorts.length }
+            cohorts: forecastAccuracy.cohorts.length, source: forecastAccuracy.refresh?.source, readBack: true }
         : forecastAccuracy,
       ...totals,
       perWeek: reports,

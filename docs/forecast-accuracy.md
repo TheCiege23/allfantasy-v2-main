@@ -30,3 +30,21 @@ The 2026 keeper comparison covers NFL weeks 16–18. Both snapshots must have be
 The six-day interval still applies to the original version 2 record. After the next successful refresh the stored report identifies the source, prior timestamp and next eligible time. Verify the scheduled source with the first command after the eligible daily import (06:40 UTC). A live preview cannot prove the scheduled write. The grader refuses to replace a record that would lose previously finished NFL weeks.
 
 The draft is for owner review only. It includes NFL v2 matchup groups of at least 100 games in four supported formats. This is an editorial cutoff, without a claim of statistical significance. It omits internal operations, scenarios, titles, provisional playoff results and small samples. No page is published.
+
+## M2.3 verification
+
+Use the exact UTC timestamp of the original record to check the next scheduled save. This command reads the production cache when configured for production. It never invokes a cron job or writes a grade.
+
+```sh
+node --conditions=react-server --import tsx scripts/forecast-accuracy-report.ts 2026 --check-refresh 2026-12-18T04:17:17.123Z
+```
+
+- Exit 0 means a scheduled check links that timestamp to a later persisted report. The six-day interval must have elapsed. The command returns anonymized counts and additional finished NFL weeks.
+- Exit 2 means verification is pending. `waiting` means the interval is still open. `due` means the report is eligible and the next successful daily import can refresh it. `unverified` means the record changed without a matching scheduled check. Inspect the import result and prior timestamp before drawing conclusions.
+- Exit 1 indicates an error such as a missing record, invalid timestamp or contradictory evidence.
+
+The normal daily import runs at 06:40 UTC. For the December 18 baseline the first eligible scheduled attempt is December 24, 2026. A budget-limited import can defer it. Authentication remains mandatory. Only the unparameterized request bearing the standard slow-tier dispatch user agent is attributed to the scheduler. The agent identifies the dispatch path. It cannot identify who started it. Manual refreshes preserve earlier evidence without adding a scheduled check.
+
+The writer compares the baseline within a serializable transaction and reads back the entire aggregate before commit. A mismatch rolls back the change. The same record keeps up to 64 scheduled comparisons, without individual identifiers. A new comparison counts every qualifying forecast in the current replay. A net change can reflect a backfill, a scoring correction or updated eligibility. The title count measures team forecasts. A single champion can settle many forecasts.
+
+The private replay shows the stored and recalculated totals side by side. Pending keeper weeks and finished weeks with no usable scores are shown separately. Require qualifying games in all three reserved weeks before evaluating an adjustment. Compare favorite win frequencies and Brier scores, then test a proposed change on independent games. The offline publication draft excludes refresh details and provisional outcome tracking.
