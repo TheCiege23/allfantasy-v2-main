@@ -523,13 +523,14 @@ export function LeagueSettingsHubView({
           {data.leagueAvatarUrl ? <img src={data.leagueAvatarUrl} alt="" /> : initials(data.leagueName)}
         </div>
         <div className="af-lsh-head-copy">
+          <span className="af-lsh-script">{t('League settings')}</span>
           <h1>{data.leagueName}</h1>
           <div className="af-lsh-meta">
             <span className="af-lsh-badge" data-testid="league-settings-hub-type">{t(meta.label)}</span>
             <span>{[data.season, sportName ? t(sportName) : null, data.teamCount ? t(`${data.teamCount} teams`) : null].filter(Boolean).join(' · ')}</span>
           </div>
         </div>
-        <span className="af-lsh-role" data-locked={locked}>
+        <span className="af-lsh-role" data-locked={locked || Boolean(data.importedFrom)}>
           {t(data.importedFrom ? 'Read-only mirror' : locked ? 'View only' : data.isHeadCommissioner ? 'Commissioner' : 'Co-commissioner')}
         </span>
       </header>
@@ -1007,7 +1008,7 @@ const SCHEDULE_LINKS: HubLink[] = [
   { label: 'Edit the schedule', description: 'Randomize it up to 25 times in the league chat, set a week by hand, rebuild it, or swap two teams.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-edit-schedule' },
 ]
 
-const NO_PLAYOFF_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['survivor', 'big_brother', 'guillotine'])
+const NO_PLAYOFF_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['survivor', 'big_brother', 'guillotine', 'survivor_guillotine'])
 /** Formats with no weekly head-to-head games: the Commissioner Hub draws no schedule or Rivalry Week for them. */
 const NO_MATCHUP_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['guillotine'])
 const ROOKIE_ORDER_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['dynasty', 'devy', 'c2c'])
@@ -1023,7 +1024,7 @@ export function leagueRuleLinks(kind: HubKind, leagueId: string): HubLink[] {
     out.push({ label: 'Playoffs', description: 'Playoff teams, byes, and the median game.', panel: 'playoffs', testid: 'hub-playoffs' })
   }
   // A Guilly league has no matchups, so no divisions (they only decide a schedule and playoff seeds).
-  if (kind !== 'guillotine') out.push({ label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' })
+  if (kind !== 'guillotine' && kind !== 'survivor_guillotine') out.push({ label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' })
   if (kind === 'survivor') {
     out.push({ label: 'Idols', description: 'How many idols, their powers, and when they expire.', panel: 'survivor-rules:idols', testid: 'hub-survivor-idols' })
   }

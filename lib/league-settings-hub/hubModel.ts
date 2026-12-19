@@ -27,6 +27,7 @@ export type HubKind =
   | 'keeper'
   | 'best_ball'
   | 'guillotine'
+  | 'survivor_guillotine'
   | 'devy'
   | 'c2c'
   | 'salary_cap'
@@ -39,7 +40,7 @@ export type HubKind =
   | 'king_of_the_hill'
 
 const HUB_KINDS: readonly HubKind[] = [
-  'redraft', 'dynasty', 'keeper', 'best_ball', 'guillotine', 'devy', 'c2c', 'salary_cap',
+  'redraft', 'dynasty', 'keeper', 'best_ball', 'guillotine', 'survivor_guillotine', 'devy', 'c2c', 'salary_cap',
   'survivor', 'big_brother', 'zombie', 'tournament', 'idp', 'pirate', 'king_of_the_hill',
 ]
 
@@ -61,6 +62,7 @@ export const HUB_KIND_META: Record<HubKind, HubKindMeta> = {
   dynasty: { label: 'Dynasty', blurb: 'Rosters carry over. Rookie drafts, taxi squad and tradable future picks.', rulesTitle: 'Dynasty Rules', endgameLabel: 'Playoffs', carriesOver: true, autoLineups: false },
   keeper: { label: 'Keeper', blurb: 'Keep a few players each season, paid for with draft capital.', rulesTitle: 'Keeper Rules', endgameLabel: 'Playoffs', carriesOver: false, autoLineups: false },
   best_ball: { label: 'Best Ball', blurb: 'No lineups to set. Your best starters score automatically each week.', rulesTitle: 'Best Ball Rules', endgameLabel: 'Playoffs', carriesOver: false, autoLineups: true },
+  survivor_guillotine: { label: 'Survivor Guilly', blurb: 'Tribes merge before a three-team final.', rulesTitle: 'Survivor Guilly Rules', endgameLabel: 'Endgame', carriesOver: false, autoLineups: false },
   guillotine: { label: 'Guillotine', blurb: 'Lowest score each period gets chopped. Their roster hits waivers.', rulesTitle: 'Guilly Rules', endgameLabel: 'Endgame', carriesOver: false, autoLineups: false },
   devy: { label: 'Devy', blurb: 'Dynasty plus college prospects you hold rights to until they turn pro.', rulesTitle: 'Devy Rules', endgameLabel: 'Playoffs', carriesOver: true, autoLineups: false },
   c2c: { label: 'C2C', blurb: 'Campus to Canton: one franchise with a pro roster and a college roster.', rulesTitle: 'C2C Rules', endgameLabel: 'Playoffs', carriesOver: true, autoLineups: false },
@@ -82,6 +84,12 @@ export function resolveHubKind(input: {
   guillotineMode?: boolean | null
   bestBallMode?: boolean | null
 }): HubKind {
+  // The wizard stores these formats in the variant column on a redraft league.
+  // An explicit dynasty (including dynasty IDP) still keeps its carry-over rules.
+  const type = input.leagueType?.trim().toLowerCase()
+  const variant = input.leagueVariant?.trim().toLowerCase()
+  if (type === 'survivor_guillotine') return type
+  if ((!type || type === 'redraft') && !input.isDynasty && (variant === 'idp' || variant === 'survivor_guillotine')) return variant
   const key = resolveLeagueConceptIntroKey(input)
   return (HUB_KINDS as readonly string[]).includes(key) ? (key as HubKind) : 'redraft'
 }
@@ -429,7 +437,7 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
   ]
   // A guillotine league has no matchups, so no median game to play: the row is not offered there.
   const sleeperRedraft = kind === 'redraft'
-  if (l.medianGame != null && kind !== 'guillotine' && !sleeperRedraft) {
+  if (l.medianGame != null && kind !== 'survivor_guillotine' && kind !== 'guillotine' && !sleeperRedraft) {
     setup.push({ key: 'median', label: 'League Median Game', description: 'Every team also plays the weekly median score', value: yesNo(l.medianGame), toggle: { field: 'medianGame', on: l.medianGame === true } })
   }
   // A league drafted mid-season: do the weeks played before the draft count? (lib/redraft/preLeagueWeeksRules.ts)
@@ -514,7 +522,7 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
   const playoffStart = num(l.playoffStartWeek)
   const playoffs: HubRow[] =
     meta.endgameLabel === 'Endgame'
-      ? [{ key: 'endgame', label: 'Format', value: kind === 'guillotine' ? 'Last team standing' : kind === 'zombie' ? 'Last human standing' : kind === 'king_of_the_hill' ? 'Hold the crown' : 'Jury vote finale' }]
+      ? [{ key: 'endgame', label: 'Format', value: kind === 'survivor_guillotine' ? 'Three-team final' : kind === 'guillotine' ? 'Last team standing' : kind === 'zombie' ? 'Last human standing' : kind === 'king_of_the_hill' ? 'Hold the crown' : 'Jury vote finale' }]
       : [
           {
             key: 'playoffTeams',

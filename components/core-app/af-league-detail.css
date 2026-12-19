@@ -41,8 +41,8 @@
   color: var(--accent);
 }
 
-/* Use one visual hierarchy for the lineup, matchup, waiver, trade and settings headers. */
-.af-core.af-shell :is(.af-mtg-head, .af-mug-head, .af-wv-head, .af-tc-head, .af-core-league-settings .af-lsh-head) {
+/* Use one visual hierarchy for the lineup, matchup, waiver and trade headers. */
+.af-core.af-shell :is(.af-mtg-head, .af-mug-head, .af-wv-head, .af-tc-head) {
   margin: 0 0 14px;
   padding: clamp(12px, 1.5vw, 18px);
   background: linear-gradient(110deg, var(--accent-soft), transparent 76%), var(--surface);
@@ -52,7 +52,7 @@
   overflow-wrap: anywhere;
 }
 .af-core.af-shell .af-tg-head > .af-tc-hub-head { margin: 0; padding: 0; background: none; border: 0; }
-.af-core.af-shell :is(.af-mtg-head .af-hg-title, .af-mug-head .af-hg-title, .af-wv-head .af-pg-title, .af-tc-head .af-pg-title, .af-core-league-settings .af-lsh-head-copy h1) {
+.af-core.af-shell :is(.af-mtg-head .af-hg-title, .af-mug-head .af-hg-title, .af-wv-head .af-pg-title, .af-tc-head .af-pg-title) {
   font-size: clamp(21px, 2.2vw, 28px);
   letter-spacing: -0.02em;
   line-height: 1.18;
@@ -65,8 +65,6 @@
   color: var(--text2);
   letter-spacing: .05em;
 }
-.af-core .af-core-league-settings .af-lsh-head { flex-wrap: wrap; gap: 10px; }
-.af-core .af-core-league-settings .af-lsh-head-copy { flex: 1 1 160px; }
 .af-core .af-core-league-settings .af-lsh-tab,
 .af-core .af-core-league-settings .af-lsh-chips a { min-height: 44px; }
 .af-core .af-core-league-settings .af-lsh-tab { border-radius: 10px; }

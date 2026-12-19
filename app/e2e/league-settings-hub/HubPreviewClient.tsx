@@ -45,7 +45,7 @@ const SPORT_FIXTURES: Record<string, { rules: Record<string, number>; slots: Rec
   SOCCER: { rules: getSoccerScoringPreset('af_default').rules, slots: { GK: 1, DEF: 4, MID: 4, FWD: 2, FLEX: 1, BN: 5, IR: 1 }, defs: SOCCER_ROSTER_SLOTS },
 }
 
-const KINDS: HubKind[] = ['redraft', 'dynasty', 'keeper', 'best_ball', 'guillotine', 'devy', 'c2c', 'salary_cap', 'survivor', 'big_brother', 'zombie', 'tournament']
+const KINDS: HubKind[] = ['redraft', 'dynasty', 'keeper', 'best_ball', 'guillotine', 'devy', 'c2c', 'salary_cap', 'survivor', 'big_brother', 'zombie', 'tournament', 'survivor_guillotine', 'pirate', 'idp']
 const MANAGERS = ['BlitzKing22', 'LateRoundQB', 'WaiverWizard', 'GridironGhost', 'DynastyDon', 'TacoTuesdayFF', 'RedZoneRita', 'NightOwlGM', 'FourthAndLong', 'CommishCarl', 'HailMaryHank', 'BenchMob']
 const TEAMS = ['Blitz Brigade', 'Late Round Legends', 'Wizards of Waivers', 'Ghost Protocol', "Don's Dynasty", 'Taco Tuesday', 'Red Zone Royalty', 'Night Owls', 'Fourth & Long', "Carl's Kingdom", 'Hail Mary Heroes', 'Bench Mob']
 /** Record Book › League Records and Rivalries: four made-up seasons, viewed as the first manager. */

@@ -16,6 +16,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 // The roster registry loads each sport with a CommonJS require vitest cannot resolve; the same registry over ESM imports.
 vi.mock('@/lib/roster-engine/RosterEngineRegistry', async () => (await import('../dynasty-sim/rosterRegistryEsm')).buildEsmRosterRegistryModule())
+import { resolveHubKind } from '@/lib/league-settings-hub/hubModel'
 import { randomUUID } from 'node:crypto'
 import { LEAGUE_CREATE_OPTIONS_CATALOG_V1 as CATALOG } from '@/lib/league-creation/options-catalog-seed-data'
 
@@ -47,6 +48,9 @@ describe.skipIf(!enabled)('every format and sport the wizard offers', () => {
   let analyze: typeof import('@/lib/create-league-v2/form-completion').analyzeCreateLeagueCompletion
   let defaults: typeof import('@/lib/create-league-v2/state').DEFAULT_V2_STATE
   let wizard: typeof import('@/components/create-league-v2/CreateLeagueWizard')
+  let settings: typeof import('@/app/api/league/settings/route')
+  let NextRequest: typeof import('next/server').NextRequest
+  let viewer: NonNullable<typeof session.user>
   const created: string[] = []
   const refused: string[] = []
 
@@ -58,6 +62,11 @@ describe.skipIf(!enabled)('every format and sport the wizard offers', () => {
     ;({ DEFAULT_V2_STATE: defaults } = await import('@/lib/create-league-v2/state'))
     wizard = await import('@/components/create-league-v2/CreateLeagueWizard')
     await prisma.tenant.upsert({ where: { id: 'allfantasy' }, create: { id: 'allfantasy', slug: 'allfantasy', name: 'Create league test' }, update: {} })
+    settings = await import('@/app/api/league/settings/route')
+    ;({ NextRequest } = await import('next/server'))
+    const tag = randomUUID().slice(0, 8)
+    const guest = await prisma.appUser.create({ data: { email: `guest-${tag}@createleague.invalid`, username: `guest-${tag}` } })
+    viewer = { id: guest.id, email: guest.email! }
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname
       if (path !== '/api/leagues') throw new Error(`unexpected request in test: ${path}`)
@@ -119,10 +128,51 @@ describe.skipIf(!enabled)('every format and sport the wizard offers', () => {
       const epochs = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM redraft_lineup_history_epochs WHERE "leagueId" = ${leagueId}`
       expect(epochs[0]!.n).toBe(1)
     }
+    const url = `http://127.0.0.1/api/league/settings?leagueId=${leagueId}`
+    const read = () => settings.GET(new NextRequest(url))
+    const rename = (name: string) => settings.PATCH(new NextRequest(url, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ leagueId, name }),
+    }))
+    const owner = session.user
+    const initial = await read()
+    expect(initial.status).toBe(200)
+    const identity = { id: leagueId, sport, teamCount: state.teamCount, leagueVariant: league.leagueVariant }
+    const details = await initial.json()
+    expect(resolveHubKind({ ...details.league, settings: details.settings })).toBe(concept)
+    expect(details).toMatchObject({ canEdit: true, userRole: 'commissioner', league: identity })
+    const name = `Updated ${concept} ${sport}`
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const saved = await rename(name)
+      expect(saved.status, await saved.text()).toBe(200)
+    }
+
+    session.user = null
+    expect((await read()).status).toBe(401)
+    expect((await rename('Anonymous')).status).toBe(401)
+    session.user = viewer
+    expect((await read()).status).toBe(403)
+    expect((await rename('Outsider')).status).toBe(403)
+    const seat = await prisma.leagueTeam.findFirstOrThrow({ where: { leagueId, claimedByUserId: null, isCommissioner: false } })
+    await prisma.leagueTeam.update({ where: { id: seat.id }, data: { claimedByUserId: viewer.id } })
+    const member = await read()
+    expect(member.status).toBe(200)
+    expect(await member.json()).toMatchObject({ canEdit: false, viewerHasTeam: true, league: { ...identity, name } })
+    expect((await rename('Member')).status).toBe(403)
+
+    session.user = owner
+    const updated = await prisma.league.findUniqueOrThrow({ where: { id: leagueId }, include: { _count: { select: { teams: true, rosters: true } } } })
+    expect(updated).toMatchObject({
+      name, sport, userId: user.id, leagueType: league.leagueType, leagueVariant: league.leagueVariant,
+      leagueSize: state.teamCount, _count: league._count,
+    })
+    const after = await prisma.draftSession.findMany({ where: { leagueId } })
+    expect(after).toHaveLength(1)
+    expect(after[0]).toMatchObject({ id: draft.id, draftType: draft.draftType, rounds: draft.rounds, slotOrder: draft.slotOrder })
     created.push(`${concept} ${sport}`)
   })
 
   it('covered the whole menu', () => {
+    console.info('League settings coverage', { managed: created.length, refused })
     expect(created.length + refused.length).toBe(PAIRS.length)
     // Survivor is the only format whose season can be unplannable, so everything else must have been created.
     expect(refused.filter((pair) => !pair.startsWith('survivor '))).toEqual([])

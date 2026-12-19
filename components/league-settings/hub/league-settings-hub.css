@@ -39,17 +39,19 @@
   /* What the af-core editors inside the hub read as --accent and the ink on it (the bridge below). */
   --lsh-core-accent: var(--lsh-accent);
   --lsh-core-on-accent: var(--lsh-on-accent);
+  font-family: var(--af-body-face, Archivo, system-ui, sans-serif);
+  --lsh-script: #64e6ff;
   --lsh-scheme: dark;
-  --lsh-bg: #050814;
-  --lsh-card: #0a1228;
-  --lsh-card-2: #0f1934;
+  --lsh-bg: var(--af-night, #06111e);
+  --lsh-card: #0b2034;
+  --lsh-card-2: #122b41;
   --lsh-raised: #0c3953;
   --lsh-sunken: #070c1e;
   --lsh-sunken-2: #070d20;
-  --lsh-head: #0c1430;
-  --lsh-rule: rgba(123, 131, 196, 0.2);
-  --lsh-text: #eef5ff;
-  --lsh-muted: #9fb2c9;
+  --lsh-head: var(--af-card-blue, #0a1d30);
+  --lsh-rule: #28445c;
+  --lsh-text: #f4f9fc;
+  --lsh-muted: #adc2d8;
   --lsh-faint: #8196b2;
   --lsh-border: rgba(255, 255, 255, .14);
   --lsh-border-strong: rgba(255, 255, 255, .16);
@@ -131,6 +133,7 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
   /* As af-core's own light theme does: the accent drawn dark enough to read as text, with white on it. */
   --lsh-core-accent: var(--lsh-accent-ink);
   --lsh-core-on-accent: #ffffff;
+  --lsh-script: #00647b;
   --lsh-scheme: light;
   --lsh-bg: #f7f8fb;
   --lsh-card: #ffffff;
@@ -213,12 +216,37 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 .af-lsh :where(button, a, input, select):focus-visible { outline: 2px solid var(--lsh-accent-ink); outline-offset: 2px; }
 
 /* header */
-.af-lsh-head { display: flex; align-items: center; gap: 14px; padding: 4px 0 14px; }
+.af-lsh-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+  padding: 16px;
+  border: 1px solid var(--lsh-rule);
+  border-radius: 16px;
+  background: var(--af-field-art, none) center / cover, linear-gradient(110deg, var(--lsh-soft), transparent 76%), var(--lsh-head);
+}
+.af-lsh-script {
+  color: var(--lsh-script);
+  font: 400 21px/1.14 var(--af-script-face, 'Sedgwick Ave Display', Archivo, sans-serif);
+  width: fit-content;
+  transform: rotate(-4deg) skewX(-3deg);
+  margin-bottom: 3px;
+}
 .af-lsh-avatar { width: 52px; height: 52px; flex: none; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--lsh-raised); border: 1px solid var(--lsh-line); color: var(--lsh-accent-ink); font-weight: 800; font-size: 17px; }
 .af-lsh-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .af-lsh-head-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.af-lsh-head-copy h1 { margin: 0; font-size: 20px; font-weight: 850; letter-spacing: -0.02em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-lsh-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--lsh-muted); font-size: 12px; }
+.af-lsh-head-copy h1 {
+  margin: 0;
+  font: 400 clamp(24px, 4cqi, 36px)/1.16 var(--af-display-face, Anton, Impact, sans-serif);
+  letter-spacing: 0;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  color: var(--lsh-text);
+}
+.af-lsh-meta { margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--lsh-muted); font-size: 12px; }
 .af-lsh-badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--lsh-soft); border: 1px solid var(--lsh-line); color: var(--lsh-text); font-weight: 700; font-size: 12px; }
 .af-lsh-badge::before { content: ''; width: 7px; height: 7px; border-radius: 4px; background: var(--lsh-accent); }
 .af-lsh-role { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 15px; font-size: 12px; font-weight: 650; white-space: nowrap; background: var(--lsh-head); border: 1px solid var(--lsh-border); color: var(--lsh-role-text); }
@@ -230,7 +258,7 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 /* Narrow containers: tabs keep the full row; the advanced button wraps beneath them. */
 .af-lsh-tabs { flex: 1 1 420px; min-width: 0; display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 12px; scrollbar-width: none; }
 .af-lsh-tabs::-webkit-scrollbar { display: none; }
-.af-lsh-tab { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--lsh-border); background: transparent; color: var(--lsh-chip-text); font-size: 13px; font-weight: 600; cursor: pointer; }
+.af-lsh-tab { flex: none; min-height: 44px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--lsh-border); background: transparent; color: var(--lsh-chip-text); font-size: 13px; font-weight: 600; cursor: pointer; }
 .af-lsh-tab[aria-selected=true] { background: var(--lsh-accent); border-color: var(--lsh-accent-edge); color: var(--lsh-on-accent); font-weight: 750; }
 
 /* body */
@@ -538,10 +566,19 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
  * On a narrow container: the tabs are one row that fits (short names), the section chips go — every
  * section is already its own row below — and folded sections read as one list, as Sleeper's do. */
 .af-lsh-tab-short { display: none; }
+/* Give all five settings destinations a readable label on small phones. */
+@container (max-width: 449px) {
+  .af-lsh-tabs:has(> :nth-child(5)) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .af-lsh-tabs:has(> :nth-child(5)) > .af-lsh-tab { grid-column: span 2; }
+  .af-lsh-tabs:has(> :nth-child(5)) > .af-lsh-tab:nth-child(n+4) { grid-column: span 3; }
+}
 @container (max-width: 699px) {
   .af-lsh-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 14px; background: var(--lsh-card); border: 1px solid var(--lsh-rule); overflow: visible; }
   /* `.af-lsh button { font: inherit }` outranks a bare class, hence the doubled selector. */
-  .af-lsh .af-lsh-tab { min-height: 38px; padding: 0 2px; border: 0; border-radius: 10px; font-size: 12px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .af-lsh .af-lsh-tab { min-height: 44px; padding: 0 2px; border: 0; border-radius: 10px; font-size: 12px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .af-lsh-tab-long { display: none; }
   .af-lsh-tab-short { display: inline; }
   .af-lsh-chips { display: none; }
@@ -559,8 +596,12 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
   .af-lsh-card-head { padding: 14px 16px 10px; }
   .af-lsh-card-head h2 { font-size: 18px; }
   .af-lsh-row { padding: 8px 16px; }
-  .af-lsh-head { padding-bottom: 10px; }
-  .af-lsh-head-copy h1 { font-size: 18px; }
+  .af-lsh-head { grid-template-columns: auto minmax(0, 1fr); padding: 12px; gap: 10px; }
+  .af-lsh-avatar { width: 42px; height: 42px; grid-row: 1 / 3; }
+  .af-lsh-head-copy { display: contents; }
+  .af-lsh-head-copy h1, .af-lsh-meta { grid-column: 1 / -1; margin: 0; }
+  .af-lsh-script { grid-area: 1 / 2; margin: 0; }
+  .af-lsh-role { grid-area: 2 / 2; justify-self: start; }
   /* Room for the floating chat buttons under the last row. */
   .af-lsh-stack > :last-child { margin-bottom: 88px; }
 }
