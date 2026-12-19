@@ -17,6 +17,40 @@
   color: var(--text, inherit);
 }
 
+.af-core-lock:has(.af-lock-example) {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.af-lock-example {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  background: linear-gradient(105deg, var(--accent-soft, #829aff20), transparent);
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.af-lock-example svg {
+  width: min(36%, 114px);
+  flex: none;
+  color: var(--accent, #7186ef);
+  filter: blur(2.5px);
+}
+
+.af-lock-example b {
+  display: block;
+  font-size: 14px;
+}
+
+.af-core-lock:has(.af-lock-example) .af-core-lock-cta {
+  box-sizing: border-box;
+  max-width: 100%;
+  white-space: normal;
+}
+
 .af-core-lock-head {
   display: flex;
   align-items: center;

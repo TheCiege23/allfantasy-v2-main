@@ -1,0 +1,45 @@
+/* Scope labels carry numbers. Keep handwriting for the greeting. */
+.af-core .af-hgl .af-hgl-head .af-hgl-kicker > span:first-child {
+  color: var(--accent);
+  font: 750 15px/1.4 var(--field-body, sans-serif);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.af-hgl .af-hgl-head .af-hgl-sub { grid-column: 1; }
+.af-hgl .af-hgl-view .home-match-count {
+  display: grid;
+  flex: 1 1 190px;
+  gap: 3px;
+  padding: 10px 0;
+  color: var(--text2);
+  font: 500 14px/1.4 var(--field-body, sans-serif);
+}
+.home-match-count b { color: var(--text); font-size: 16px; }
+.af-hgl .af-hgl-view .home-match-count + button { color: var(--accent); min-width: 44px; justify-content: center; }
+.af-hgl .af-hgl-totals .home-scores {
+  display: grid;
+  flex: 1 1 240px;
+  min-width: 0;
+  gap: 8px;
+  color: var(--text);
+  font: 600 14px/1.4 var(--field-body, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+/* Keep the hub shortcut when the role panel points at a specific task or league. */
+.af-core:has(.af-run-overview .af-review-go[href="/core/commissioner"]) .af-hgl .af-hgl-commissioner {
+  display: none;
+}
+.af-hgl .af-hgl-priority b { display: block; font-weight: 700; }
+.home-alert-bar { margin-top: 5px; max-width: 380px; }
+.home-alert-bar i:first-child { background: var(--accent); }
+.home-alert-bar i:last-child { background: var(--text2); }
+.home-alert-bar, .home-score-bar { display: flex; height: 7px; overflow: hidden; border-radius: 6px; }
+.home-score-bar i:first-child { background: var(--accent); }
+.home-score-bar i:nth-child(2) { background: var(--text2); }
+.home-score-bar i:last-child { background: var(--warn, #ffbe55); }
+.home-score-key { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+.home-score-key span:first-child { color: var(--accent); }
+.home-score-key span:last-child { color: var(--warn, #ffbe55); }
+.af-hgl .af-hgl-row .af-hgl-body em,
+.af-hgl .af-hgl-row .af-hgl-score small { color: var(--text2); font-size: 13px; }
+.af-hgl .af-hgl-row .af-hgl-reason { font-size: 13px; }
