@@ -9,7 +9,7 @@
  */
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('@/components/app/player-comparison/StartVsComparisonLauncher', () => ({
   StartVsComparisonLauncher: () => <div data-testid="stub-start-vs" />,
@@ -32,10 +32,13 @@ const league = {
 }
 
 describe('Live scores on a phone', () => {
-  it('the Start A vs B block comes after the games on a phone', () => {
+  it('the Start A vs B block comes after the games on a phone', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, json: async () => ({}) }))
     render(<ScoresTab league={league as never} sport="NFL" />)
-    const root = screen.getByTestId('scores-game-center')
+    const tools = screen.getByText(/Weekly leaders .* Start A vs B/)
+    expect(screen.getByRole('status').compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(tools)
+    const root = await screen.findByTestId('scores-game-center')
     // The block that holds the tool is a direct child of the flex-column root.
     let block: HTMLElement = screen.getByTestId('stub-start-vs')
     while (block.parentElement && block.parentElement !== root) block = block.parentElement

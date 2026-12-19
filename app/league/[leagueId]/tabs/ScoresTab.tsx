@@ -138,14 +138,35 @@ function ScoreBug({ g, sportU, resolved }: { g: LiveScoreGame; sportU: string; r
 }
 
 export function ScoresTab(props: ScoresTabProps) {
-  if (isDynastyLeague(props.league)) return <DynastyLiveScores key={props.league.id} leagueId={props.league.id} />
-  return <ClassicScoresTab {...props} />
+  if (!isDynastyLeague(props.league)) return <ClassicScoresTab {...props} identity={resolveRedraftIdentity(props.league)} />
+  const { id, sport, currentWeek } = props.league
+  return <div key={id}>
+    <DynastyLiveScores leagueId={id} />
+    <DynastyScoresTools league={{ id, sport, currentWeek }} idpLeagueUi={props.idpLeagueUi} />
+  </div>
 }
 
-function ClassicScoresTab({ league, sport, idpLeagueUi = false }: ScoresTabProps) {
+type GameCenterProps = Omit<ScoresTabProps, 'league'> & {
+  league: Pick<UserLeague, 'id' | 'sport' | 'currentWeek'>
+}
+
+export function DynastyScoresTools(props: GameCenterProps) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="af-core mt-4">
+      <details className="af-frame p-4" onToggle={event => setOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer font-semibold text-cyan-300">Weekly leaders · Matchups · Start A vs B</summary>
+        {open && <ClassicScoresTab {...props} identity={null} />}
+      </details>
+    </div>
+  )
+}
+
+function ClassicScoresTab({ league, sport, idpLeagueUi = false, identity }: GameCenterProps & {
+  identity: ReturnType<typeof resolveRedraftIdentity>
+}) {
   const resolved = normalizeToSupportedSport(sport ?? league.sport) ?? 'NFL'
   const sportU = resolved.toUpperCase()
-  const identity = resolveRedraftIdentity(league)
   const maxWeek = maxWeekForSport(sportU)
   const initialWeek = useMemo(() => {
     const cw = league.currentWeek

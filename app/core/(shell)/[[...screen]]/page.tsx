@@ -62,7 +62,7 @@ import {
   LeagueSchedule, ConnectedFranchiseWarRoom, TradeCenter, FormatHub, DraftArchive,
   GamePlan, WarRoomWeek, Partners, BusinessRetention, DiscordBridge, BracketChallenge,
   Portfolio, Tools, Career, YourWeek, RivalryRadar, YourWeekLeague, SeasonOutlook,
-  SeasonOutlookLeague, LiveScores, LiveGameView, Standings, NotificationsCenter, DecisionLogScreen,
+  SeasonOutlookLeague, DynastyScoresTools, LiveScores, LiveGameView, Standings, NotificationsCenter, DecisionLogScreen,
   CareerShare,
   MyLeaguesV4,
 } from '@/components/core-app/screens/LazyScreens'
@@ -299,6 +299,7 @@ import { planAllowanceMeta, readChimmyAnswerAllowance } from '@/lib/chimmy/planA
 import { getCoreActivitySnapshot } from '@/lib/core-app/coreActivity'
 import { isCoreSurfaceKey, type CoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import { CoreLeagueActions } from '@/components/core-app/CoreLeagueActions'
+import { isIdpLeagueVariant } from '@/lib/core-app/idpLeagueVariant'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import CoreLeagueContextBar, {
   CoreLeagueDecisionChip,
@@ -1810,6 +1811,7 @@ export default async function AfCorePage({
         leagueHeaderShown: showContextBar,
         selectedLeagueRecord,
         dynastyEra,
+        hasIdpDefense,
         leagueCtx,
         homeScope,
         favoriteIds,
@@ -2228,6 +2230,7 @@ type CoreScreenContext = {
    * answer. The record type above carries no format columns, so the screen body cannot recompute it.
    */
   dynastyEra: boolean
+  hasIdpDefense: boolean
   /**
    * The same row, plus the viewer's claimed team, for the screen's loaders — the context the shell
    * read it through, so a loader awaiting it costs no query. Null with no league selected.
@@ -2325,6 +2328,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
     leagueHeaderShown,
     selectedLeagueRecord,
     dynastyEra,
+    hasIdpDefense,
     leagueCtx,
     homeScope,
     favoriteIds,
@@ -5918,6 +5922,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             backHref={`/core/live?sport=${encodeURIComponent(liveGameSport)}${selectedLeagueId ? `&league=${encodeURIComponent(selectedLeagueId)}` : ''}`}
           />
         ) : liveScores ? (
+          <>
           <LiveScores
             data={afGate(liveScores)}
             dynasty={isDynastyLeague(tradeLeagueRow)}
@@ -5934,6 +5939,14 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               })),
             }}
           />
+          {tradeLeagueRow && isDynastyLeague(tradeLeagueRow) && (
+            <DynastyScoresTools
+              key={tradeLeagueRow.id}
+              league={{ id: tradeLeagueRow.id, sport: String(tradeLeagueRow.sport ?? 'NFL'), currentWeek: tradeLeagueRow.currentWeek ?? null }}
+              idpLeagueUi={hasIdpDefense || isIdpLeagueVariant(tradeLeagueRow.leagueVariant)}
+            />
+          )}
+          </>
         ) : (
           <ScreenUnavailable
             language={language}
