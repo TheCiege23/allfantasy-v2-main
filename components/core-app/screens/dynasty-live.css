@@ -1,0 +1,44 @@
+.af-core [data-dynasty-live] {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  gap: 16px;
+  color: var(--text);
+  font: 500 16px/1.45 Archivo,sans-serif;
+}
+.af-core [data-dynasty-live] :is(.af-lg-head,.af-live-matchup,.af-llg) {
+  margin: 0;
+  background: linear-gradient(115deg,color-mix(in srgb,var(--accent) 7%,var(--surface)),var(--surface) 65%);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: clamp(14px,2vw,24px);
+}
+.af-core [data-dynasty-live] .af-lg-eyebrow {
+  font: 400 clamp(23px,2vw,30px)/1.3 var(--af-script-face,'Sedgwick Ave Display',Archivo,sans-serif);
+  color: var(--accent);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.af-core [data-dynasty-live] .af-live-title {
+  overflow-wrap: anywhere;
+}
+.af-core [data-dynasty-live] :is(.af-live-matchup-meta,.af-live-matchup-note,.af-llg-name,.af-llg-pts) {
+  font-size: 16px;
+  opacity: 1;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.af-core [data-dynasty-live] :is(.af-llg-title,.af-llg-more,.af-live-scope-btn,.af-live-refresh) { font-size: 14px; }
+.af-core [data-dynasty-live] .af-live-matchup-meta a { font-weight: 700; color: var(--accent); }
+.af-core [data-dynasty-live] .af-llg-list { grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr)); }
+.af-core [data-dynasty-live] .af-llg-game { padding: 14px; border-radius: 12px; background: var(--surface2); }
+.af-dyn-odds { margin: 6px 0 14px; }
+.af-dyn-track { height: 9px; overflow: hidden; border-radius: 8px; background: var(--warn,#edba5c); }
+.af-dyn-track span { display: block; height: 100%; background: var(--accent); }
+.af-dyn-labels { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 7px; overflow-wrap: anywhere; }
+.af-dyn-labels b { color: var(--accent); font-variant-numeric: tabular-nums; }
+.af-dyn-labels span:last-child { text-align: right; }
+.af-dyn-labels span:last-child b { color: var(--warn,#edba5c); }
+@media (prefers-reduced-motion:no-preference) {
+  .af-dyn-track span { transition: width .45s ease-out; }
+}

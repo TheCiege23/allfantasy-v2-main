@@ -62,7 +62,7 @@ import {
   LeagueSchedule, ConnectedFranchiseWarRoom, TradeCenter, FormatHub, DraftArchive,
   GamePlan, WarRoomWeek, Partners, BusinessRetention, DiscordBridge, BracketChallenge,
   Portfolio, Tools, Career, YourWeek, RivalryRadar, YourWeekLeague, SeasonOutlook,
-  SeasonOutlookLeague, LiveScores, LiveGameView, Standings, NotificationsCenter, DecisionLogScreen,
+  SeasonOutlookLeague, DynastyScoresTools, LiveScores, LiveGameView, Standings, NotificationsCenter, DecisionLogScreen,
   CareerShare,
   MyLeaguesV4,
 } from '@/components/core-app/screens/LazyScreens'
@@ -299,6 +299,7 @@ import { planAllowanceMeta, readChimmyAnswerAllowance } from '@/lib/chimmy/planA
 import { getCoreActivitySnapshot } from '@/lib/core-app/coreActivity'
 import { isCoreSurfaceKey, type CoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import { CoreLeagueActions } from '@/components/core-app/CoreLeagueActions'
+import { isIdpLeagueVariant } from '@/lib/core-app/idpLeagueVariant'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import CoreLeagueContextBar, {
   CoreLeagueDecisionChip,
@@ -1810,6 +1811,7 @@ export default async function AfCorePage({
         leagueHeaderShown: showContextBar,
         selectedLeagueRecord,
         dynastyEra,
+        hasIdpDefense,
         leagueCtx,
         homeScope,
         favoriteIds,
@@ -1850,6 +1852,7 @@ export default async function AfCorePage({
   const leagueOs =
     showContextBar && selectedLeagueId ? resolveUserOsSnapshot(selectedLeagueId, userId).catch(() => null) : null
   // Decided once: the bar renders on exactly this, and the tab row hands it Open League when it does.
+  const openScores = activeKey === 'live' && (isDynastyLeague(selectedLeagueRow) || isDynastyLeague(selectedLeagueRecord))
   const contextBarShown = Boolean(
     showContextBar && selectedLeagueId && selectedLeagueName && selectedLeagueRow && isCoreSurfaceKey(activeKey) && leagueOs,
   )
@@ -1987,6 +1990,7 @@ export default async function AfCorePage({
         <LeagueTabs
           /* The context bar carries Open League when it is drawn, so this row can take no space. */
           workspaceLinkElsewhere={contextBarShown}
+          openScores={openScores}
           commissionerHref={playedLeagues.some(l => l.id === selectedLeagueId && l.isCommissioner) ? `/core/commissioner?league=${encodeURIComponent(selectedLeagueId!)}` : null}
           leagueId={selectedLeagueId}
           leagueName={selectedLeagueName}
@@ -2013,7 +2017,7 @@ export default async function AfCorePage({
           leagueId={selectedLeagueId}
           leagueName={selectedLeagueName}
           platform={String(selectedLeaguePlatform ?? 'manual')}
-          workspaceLink={<OpenLeagueLink leagueId={selectedLeagueId} platform={platformLabel(selectedLeaguePlatform)} />}
+          workspaceLink={<OpenLeagueLink openScores={openScores} leagueId={selectedLeagueId} platform={platformLabel(selectedLeaguePlatform)} />}
           /*
            * The source chip opens the Overview's "what's on file" panel, from any tab. Only for an
            * imported league: a native one has no panel, and a link to a missing anchor lands on the
@@ -2227,6 +2231,7 @@ type CoreScreenContext = {
    * answer. The record type above carries no format columns, so the screen body cannot recompute it.
    */
   dynastyEra: boolean
+  hasIdpDefense: boolean
   /**
    * The same row, plus the viewer's claimed team, for the screen's loaders — the context the shell
    * read it through, so a loader awaiting it costs no query. Null with no league selected.
@@ -2324,6 +2329,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
     leagueHeaderShown,
     selectedLeagueRecord,
     dynastyEra,
+    hasIdpDefense,
     leagueCtx,
     homeScope,
     favoriteIds,
@@ -5917,8 +5923,10 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             backHref={`/core/live?sport=${encodeURIComponent(liveGameSport)}${selectedLeagueId ? `&league=${encodeURIComponent(selectedLeagueId)}` : ''}`}
           />
         ) : liveScores ? (
+          <>
           <LiveScores
             data={afGate(liveScores)}
+            dynasty={isDynastyLeague(tradeLeagueRow)}
             selectedLeagueId={selectedLeagueId}
             matchupStrip={liveMatchupStrip}
             leagueGames={liveLeagueGames ? { ...liveLeagueGames, weekFinal: liveLeagueWeekFinal } : null}
@@ -5932,6 +5940,14 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               })),
             }}
           />
+          {tradeLeagueRow && isDynastyLeague(tradeLeagueRow) && (
+            <DynastyScoresTools
+              key={tradeLeagueRow.id}
+              league={{ id: tradeLeagueRow.id, sport: String(tradeLeagueRow.sport ?? 'NFL'), currentWeek: tradeLeagueRow.currentWeek ?? null }}
+              idpLeagueUi={hasIdpDefense || isIdpLeagueVariant(tradeLeagueRow.leagueVariant)}
+            />
+          )}
+          </>
         ) : (
           <ScreenUnavailable
             language={language}

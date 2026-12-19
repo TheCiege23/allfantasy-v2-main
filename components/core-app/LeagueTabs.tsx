@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { leagueWorkspaceHref, leagueWorkspaceMode } from '@/lib/league/league-workspace-navigation'
 import { platformOnlyAuthority } from '@/lib/league/write-authority'
 import { useEffect, useRef } from 'react'
@@ -70,6 +71,7 @@ type LeagueTabsProps = {
    * The page draws Open League in the league context bar's identity line instead (the bar is on
    * this screen), so this row omits its own and, inside the shell, takes no space at all.
    */
+  openScores?: boolean
   workspaceLinkElsewhere?: boolean
 }
 
@@ -77,11 +79,26 @@ type LeagueTabsProps = {
  * "Open League ↗" — the league's own workspace. Shared by this row and the context bar, which
  * carries it when present so the pill does not cost a row of its own (2026-11-05).
  */
-export function OpenLeagueLink({ leagueId, platform = null }: { leagueId: string; platform?: string | null }) {
+export function OpenLeagueLink({ leagueId, platform = null, openScores = false }: { openScores?: boolean; leagueId: string; platform?: string | null }) {
+  return openScores ? <ScoresWorkspaceLink leagueId={leagueId} platform={platform} /> :
+    <WorkspaceLink href={leagueWorkspaceHref(leagueId)} platform={platform} />
+}
+
+function ScoresWorkspaceLink({ leagueId, platform }: { leagueId: string; platform: string | null }) {
+  const search = useSearchParams()
+  const filters = new URLSearchParams({ view: 'scores' })
+  for (const name of ['sport', 'scope', 't25']) {
+    const value = search?.get(name)
+    if (value) filters.set(name, value)
+  }
+  return <WorkspaceLink href={leagueWorkspaceHref(leagueId) + '?' + filters} platform={platform} />
+}
+
+function WorkspaceLink({ href, platform }: { href: string; platform: string | null }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(leagueTabsMessages)
   return (
-    <Link className="af-lt-workspace-open" href={leagueWorkspaceHref(leagueId)} title={leagueWorkspaceMode(platformOnlyAuthority(platform), language).description}>
+    <Link className="af-lt-workspace-open" href={href} title={leagueWorkspaceMode(platformOnlyAuthority(platform), language).description}>
       <span className="af-lt-workspace-label">{m.openLeague}</span> <span aria-hidden>↗</span>
     </Link>
   )
@@ -126,6 +143,7 @@ export function LeagueTabs({
   platform = null,
   compact = false,
   commissionerHref,
+  openScores = false,
   workspaceLinkElsewhere = false,
 }: LeagueTabsProps) {
   const { language } = useOptionalLanguage()
@@ -224,7 +242,7 @@ export function LeagueTabs({
                 </details>
               ) : null}
             </div>
-            {workspaceLinkElsewhere ? null : <OpenLeagueLink leagueId={leagueId} platform={platform} />}
+            {workspaceLinkElsewhere ? null : <OpenLeagueLink leagueId={leagueId} openScores={openScores} platform={platform} />}
           </div>
         )
       })()}

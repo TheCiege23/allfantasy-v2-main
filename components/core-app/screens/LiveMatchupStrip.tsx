@@ -10,9 +10,11 @@ import { liveScoresCopy as lsc } from '@/lib/core-app/liveScoresCopy'
 import { messagesFor } from '@/lib/i18n/messages'
 import { liveScoresMessages } from '@/lib/core-app/messages/liveScores'
 import { liveGuideMessages } from '@/lib/core-app/messages/liveGuide'
+import type { LiveLeagueGames } from '@/lib/core-app/liveLeagueScoreboard'
 import type { SideRemaining } from '@/lib/live/matchupStrip'
 
-export type LiveStripState = { strip: MatchupStrip | null; stale: boolean }
+type LeagueBoard = LiveLeagueGames & { weekFinal: boolean }
+export type LiveStripState = { leagueGames?: LeagueBoard | null; strip: MatchupStrip | null; stale: boolean }
 
 /**
  * The strip's own read, lifted out (2026-11-15) so Live scores can put the SAME polled score in its
@@ -27,6 +29,8 @@ export function useLiveMatchupStrip({
   standing = null,
   eliminated = false,
   enabled = true,
+  dynasty = false,
+  refresh = 0,
 }: {
   initial: MatchupStrip | null
   leagueId: string
@@ -34,8 +38,11 @@ export function useLiveMatchupStrip({
   standing?: RailStanding | null
   eliminated?: boolean
   enabled?: boolean
+  dynasty?: boolean
+  refresh?: number
 }): LiveStripState {
-  const [state, setState] = useState(() => nextStripState(null, initial))
+  const [state, setState] = useState<LiveStripState>(() => nextStripState(null, initial))
+  const lastRefresh = useRef(refresh)
   const seqRef = useRef(0)
   const { strip } = state
   /* An unavailable strip never becomes a scored one mid-week, so polling it only repeats the reason. */
@@ -51,16 +58,31 @@ export function useLiveMatchupStrip({
     const load = async () => {
       if (document.hidden) return
       const seq = ++seqRef.current
+      let games: LeagueBoard | null | undefined
       let result: MatchupStrip | null | 'error' = 'error'
       try {
-        const res = await fetch(`/api/dashboard/live-scores?view=matchup&league=${encodeURIComponent(leagueId)}`, {
+        const url = dynasty ? '/api/leagues/' + encodeURIComponent(leagueId) + '/dynasty-live?panel=league'
+          : '/api/dashboard/live-scores?view=matchup&league=' + encodeURIComponent(leagueId)
+        const res = await fetch(url, {
+          signal: AbortSignal.timeout(15000),
           cache: 'no-store',
         })
-        if (res.ok) result = ((await res.json()) as { strip: MatchupStrip | null }).strip
+        if (res.ok) {
+          const payload = await res.json()
+          result = dynasty ? payload.matchupStrip : payload.strip
+          games = payload.leagueGames
+        }
       } catch {
         /* keep the last good strip */
       }
-      if (seq === seqRef.current) setState((prev) => nextStripState(prev.strip, result))
+      if (seq === seqRef.current) setState(prev => ({
+        ...nextStripState(prev.strip, result),
+        leagueGames: games === undefined ? prev.leagueGames : games,
+      }))
+    }
+    if (refresh !== lastRefresh.current) {
+      lastRefresh.current = refresh
+      void load()
     }
     const id = window.setInterval(() => void load(), pollMs)
     const onVisible = () => {
@@ -68,10 +90,11 @@ export function useLiveMatchupStrip({
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
+      seqRef.current++
       window.clearInterval(id)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [leagueId, pollMs, done, enabled])
+  }, [leagueId, pollMs, done, enabled, dynasty, refresh])
 
   return state
 }
@@ -107,6 +130,8 @@ export function LiveMatchupStrip({
   standing = null,
   eliminated = false,
   state: lifted = null,
+  native = false,
+  dynasty = false,
   scoreInHeadline = false,
 }: {
   strip: MatchupStrip | null
@@ -118,6 +143,8 @@ export function LiveMatchupStrip({
    * The page's headline already says the score ("You trail 29.0–41.7"), so the strip drops its score row
    * and says the rest in one line: who you play, the chance to win, who is left to play.
    */
+  native?: boolean
+  dynasty?: boolean
   scoreInHeadline?: boolean
   /**
    * Where you sit in a league with no opponent this week — the shell rail's own read, refreshed with
@@ -134,7 +161,7 @@ export function LiveMatchupStrip({
   const { strip, stale } = lifted ?? own
 
   if (!strip) return null
-  const href = `/core/matchup?league=${encodeURIComponent(leagueId)}`
+  const href = native ? '/league/' + encodeURIComponent(leagueId) + '?view=matchups' : `/core/matchup?league=${encodeURIComponent(leagueId)}`
   if (strip.kind === 'failed') {
     return (
       <section className="af-live-matchup" aria-label="Your matchup" data-state="failed">
@@ -178,6 +205,15 @@ export function LiveMatchupStrip({
    */
   const anyLive = !strip.isFinal && ((strip.remaining?.you?.live ?? 0) > 0 || (strip.remaining?.opponent?.live ?? 0) > 0)
   const winPct = strip.pWin != null && !strip.isFinal ? Math.round(strip.pWin * 100) : null
+  const odds = dynasty && winPct != null ? (
+    <div className="af-dyn-odds">
+      <div className="af-dyn-track" aria-hidden><span style={{ width: winPct + '%' }} /></div>
+      <div className="af-dyn-labels">
+        <span>{strip.you.name} <b>{winPct}%</b></span>
+        <span><b>{100 - winPct}%</b> {strip.opponent.name}</span>
+      </div>
+    </div>
+  ) : null
   if (scoreInHeadline) {
     /*
      * ⚠ ONE LINE, EACH FACT ONCE (2026-11-15). The headline carries the score and how many of your
@@ -196,6 +232,7 @@ export function LiveMatchupStrip({
             <span className="af-live-matchup-wp-you" style={{ width: `${winPct}%` }} />
           </span>
         ) : null}
+        {odds}
         <p className="af-live-matchup-meta" data-testid="live-matchup-line">
           {g.stripVs(strip.opponent.name)}
           {strip.isFinal ? ` · ${g.stripFinal}` : null}
@@ -234,6 +271,7 @@ export function LiveMatchupStrip({
           <span className="af-live-matchup-wp-you" style={{ width: `${winPct}%` }} />
         </span>
       ) : null}
+      {odds}
       <p className="af-live-matchup-meta">
         {strip.isFinal ? 'Final' : lead === 'tied' ? 'Tied' : `You ${lead} by ${Math.abs(strip.margin).toFixed(1)}`}
         {strip.pWin != null && !strip.isFinal ? ` · ${Math.round(strip.pWin * 100)}% to win` : ''}
