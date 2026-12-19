@@ -14,6 +14,7 @@ import { prisma } from '@/lib/prisma'
 import { leagueDisplayName, type SectionState, type UnavailableSection } from './leagueHome'
 import { isRuledOut } from './injuryStatus'
 import { isTeamlessNflPlayer } from './teamlessPlayer'
+import { loadPlayoffStakes } from '@/lib/chimmy-alerts/loadPlayoffStakes'
 import { namesBySleeperId, readInjuryStatusById } from './injuryStatusById'
 import { isBestBallSettings } from './lineupMode'
 import { afEngineForLeague, latestProjectionWeek, lookupAfEngineProjections, lookupProjections, sumLeagueScoredStarters, summariseLineup } from './playerProjections'
@@ -304,6 +305,11 @@ export type MyTeamData = {
   preDraft?: boolean
   eliminated?: boolean
   completed?: boolean
+  /**
+   * This team is on a playoff bye THIS week: its next title-path game is a later round, so the lineup does not
+   * score (`lib/chimmy-alerts/playoffStake.ts`). The screen then names the bye instead of asking for changes.
+   */
+  playoffBye?: boolean
   rosterRules?: { irStatuses: string[]; taxiSlots: number | null }
   /** The league's taxi spots (native leagues; 0 otherwise). Shown even while nobody is on the taxi squad. */
   taxiSlots?: number
@@ -1604,6 +1610,16 @@ async function loadMyTeamData(
 
   const [projectionWeek, sportsWeek] = await weeksRead
 
+  /*
+   * A FIRST-ROUND PLAYOFF BYE (owner, 2026-12-19): the lineup does not score this week, so the screen says so
+   * instead of "Make 2 lineup changes before kickoff". The same reading, and the same week, as the lineup
+   * alerts that already stay quiet for a bye (`lib/chimmy-alerts/playoffStake.ts`). Sleeper NFL only; anything
+   * it cannot read is simply not a bye.
+   */
+  const playoffByeRead = sport === 'NFL' && String(league.platform ?? '').toLowerCase() === 'sleeper' && projectionWeek
+    ? loadPlayoffStakes(userId, [leagueId], projectionWeek.week).then((stakes) => stakes.get(leagueId) === 'bye').catch(() => false)
+    : Promise.resolve(false)
+
   const resolved = await timing.read('players',()=>resolvePlayers(
     [...new Set([...starterIds, ...allIds, ...reserveIds, ...taxiIds])],
     sport,
@@ -2212,6 +2228,7 @@ async function loadMyTeamData(
   const dynasty = await dynastyRead
   const dynastyMarkers = await dynastyMarkersRead
   const teamActivity = await teamActivityRead
+  const playoffBye = await playoffByeRead
   timer.done({ platform: String(league.platform ?? ''), sport, mode: savedRosterOnly ? 'saved' : 'full' })
 
   return {
@@ -2221,6 +2238,7 @@ async function loadMyTeamData(
     dynasty,
     dynastyMarkers,
     teamActivity,
+    playoffBye,
     bestBall: base.league.bestBall === true,
     lineupVerification: liveRoster?.verification ?? null,
     nativeLineup: isNativePlatform(league.platform) && nativeIdsAligned && 'id' in roster && typeof roster.id === 'string' && 'platformUserId' in roster && isRosterManagedBy(roster,userId) ? { rosterId: roster.id, week: weekFromLeagueSettingsForLineup(league.settings), starterIds, benchIds: Object.fromEntries(benchIds.flatMap(id=>{const p=resolved.get(id);return p && nativeSections.bench.some(b=>b.id===id) ? [[p.sleeperId,id]] : []})) } : null,

@@ -14,6 +14,8 @@ export const myTeamGuideMessages = defineMessages({
     headQuestionable: (n: number) => `Your lineup is set · ${n} ${n === 1 ? 'starter is' : 'starters are'} questionable`,
     headSet: 'Your lineup is set',
     headUnknown: 'Your team this week',
+    headBye: 'You’re on a playoff bye this week',
+    byeNote: 'Your lineup doesn’t score this week, so there’s nothing to change. Set it before your next playoff game.',
     intro: (platform: string) =>
       `Check your lineup before kickoff, see what to change, and how you stack up this week. Lineup changes are made on ${platform}.`,
     introAuto: 'See who’s healthy, who’s on bye, and how deep your roster is. Best Ball picks your scoring lineup each week.',
@@ -78,6 +80,8 @@ export const myTeamGuideMessages = defineMessages({
     headQuestionable: (n: number) => `Tu alineación está lista · ${n} ${n === 1 ? 'titular en duda' : 'titulares en duda'}`,
     headSet: 'Tu alineación está lista',
     headUnknown: 'Tu equipo esta semana',
+    headBye: 'Esta semana descansas en los playoffs',
+    byeNote: 'Tu alineación no suma puntos esta semana, así que no hay nada que cambiar. Ajústala antes de tu próximo partido de playoffs.',
     intro: (platform: string) =>
       `Revisa tu alineación antes del inicio, mira qué cambiar y cómo te comparas esta semana. Los cambios de alineación se hacen en ${platform}.`,
     introAuto: 'Mira quién está sano, quién descansa y qué tan profunda es tu plantilla. Best Ball elige tu alineación cada semana.',

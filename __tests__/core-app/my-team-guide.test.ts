@@ -31,6 +31,12 @@ describe('myTeamHeadline', () => {
     expect(myTeamHeadline({ bestBall: false, plan: plan() })).toEqual({ kind: 'set' })
   })
 
+  it('a playoff bye beats every change in the plan — the lineup does not score this week (owner, 2026-12-19)', () => {
+    expect(myTeamHeadline({ bestBall: false, playoffBye: true, plan: plan({ steps: [step], holes: [item('out')] }) })).toEqual({ kind: 'bye' })
+    expect(myTeamHeadline({ bestBall: true, playoffBye: true, plan: null })).toEqual({ kind: 'bye' })
+    expect(myTeamHeadline({ bestBall: false, playoffBye: false, plan: plan({ steps: [step] }) })).toEqual({ kind: 'fix', count: 1 })
+  })
+
   it('Best Ball has nothing to set, and no readable starters is not "set"', () => {
     expect(myTeamHeadline({ bestBall: true, plan: plan({ holes: [item('out')] }) })).toEqual({ kind: 'auto' })
     expect(myTeamHeadline({ bestBall: false, plan: null })).toEqual({ kind: 'unknown' })
