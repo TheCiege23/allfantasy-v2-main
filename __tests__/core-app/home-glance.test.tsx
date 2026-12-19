@@ -178,7 +178,7 @@ describe('HomeGlance — what the top of the home says', () => {
     const set = screen.getByTestId('home-glance-set') as HTMLDetailsElement
     expect(set.tagName).toBe('DETAILS')
     expect(set.open).toBe(false)
-    expect(set.querySelector('summary')!.textContent).toContain('All set')
+    expect(set.querySelector('summary')!.textContent).toContain('No alerts shown')
     expect(set.querySelector('summary')!.textContent).toContain('20')
     expect(set.querySelectorAll('a.af-hgl-row')).toHaveLength(20)
     // The import link never sits inside the summary — a link inside a toggle is two controls in one.
@@ -196,6 +196,36 @@ describe('HomeGlance — what the top of the home says', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All' }))
     expect(container.querySelectorAll('.af-hgl-row')).toHaveLength(2)
     localStorage.removeItem('af-league-view:mix')
+  })
+
+  it('distinguishes personal alerts across Home from the matching commissioner rows', () => {
+    localStorage.setItem('af-league-view:coverage', JSON.stringify({ current: { rail: 'commissioner' } }))
+    const leagues = Array.from({ length: 98 }, (_, i) => league(String(i), {
+      isCommissioner: i >= 34, hurtStarters: i < 7 ? 2 : i >= 95 ? 1 : 0,
+    }))
+    const { container } = render(<HomeGlance viewerId="coverage" glance={buildHomeGlance(leagues)} leagueCount={98} streakDays={null} />)
+    expect(screen.getByText('My teams · All 98 leagues on Home')).toBeTruthy()
+    expect(screen.getByText('10 leagues need you')).toBeTruthy()
+    expect(screen.getByText('Outside this filter')).toBeTruthy()
+    expect(screen.getByText('Leagues I run · Showing 64 of 98').closest('[role=status]')).toBeTruthy()
+    expect(screen.getByText('Leagues with alerts · 3 in view · 7 outside')).toBeTruthy()
+    expect(container.querySelector('.home-scores')).toBeNull()
+    expect(container.querySelectorAll('.af-hgl-row')).toHaveLength(64)
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    expect(screen.queryByText('Outside this filter')).toBeNull()
+    expect(container.querySelectorAll('.af-hgl-row')).toHaveLength(98)
+    localStorage.removeItem('af-league-view:coverage')
+  })
+
+  it.each([false, true])('only graphs available scores, commissioner %s', isCommissioner => {
+    const leagues = [1, 0, -1].map((n, i) => league(String(i), {
+      isCommissioner, score: { you: 10 + n, opponent: 10, opponentName: 'Opponent' },
+    }))
+    leagues.push(league('missing', { isCommissioner }))
+    const { container } = render(<HomeGlance glance={buildHomeGlance(leagues)} leagueCount={4} streakDays={null} />)
+    expect(screen.getByText('Scores available · 3 of 4')).toBeTruthy()
+    for (const label of ['Leading 1', 'Tied 1', 'Trailing 1']) expect(screen.getByText(label)).toBeTruthy()
+    expect(Boolean(container.querySelector('.af-hgl-commissioner'))).toBe(isCommissioner)
   })
 
   it('switches after ten leagues and remembers full view for this viewer only', () => {

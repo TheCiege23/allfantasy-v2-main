@@ -206,6 +206,7 @@ export function DecisionLogScreen({
           lang={language}
           what={c.lockSubject}
           benefit={c.lockBenefit}
+          showExample
         />
       ) : (
         <>

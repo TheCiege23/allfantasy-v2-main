@@ -27,6 +27,9 @@ import { PlayoffBracketLabel, PlayoffBrackets, PlayoffPositions } from '@/compon
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
 import type { GlanceGroup, GlanceReason, GlanceRow, HomeGlance as HomeGlanceData } from '@/lib/core-app/homeGlance'
 import '@/components/core-app/home/af-home-glance.css'
+import './home-coverage.css'
+import { HomeAccess } from './HomeAccess'
+import { HomeReviewContext, WeeklyCoverage, LineupStamp } from './HomeReview'
 
 /**
  * The top of the /core home (owner, 2026-12-03, the approved v1 mockup): how many leagues need you,
@@ -57,8 +60,6 @@ export function HomeGlance({
 }) {
   const m = useMessages(homeGlanceMessages)
   const large = leagueCount > 10
-  const { view, chooseView, update } = useLeagueView(viewerId)
-  const focused = large && !view.full
   const [clock, setClock] = useState(nowMs)
   useEffect(() => {
     if (!feed) return
@@ -86,6 +87,8 @@ export function HomeGlance({
   const brackets = useContext(PlayoffBrackets)
   const positions = useContext(PlayoffPositions)
   const labels = useMessages(railRowMessages)
+  const { view, chooseView, update } = useLeagueView(viewerId)
+  const focused = large && !view.full
   const scope = leagueScope(view, favorites)
   const rail = (view.rail === 'commissioner' && !runsLeague) || (view.rail === 'live' && !live.size) ? 'all' : view.rail
   const filtering = scope.active || rail !== 'all' || view.playoffs !== 'all'
@@ -100,10 +103,16 @@ export function HomeGlance({
   }
   const visibleNeeds = visible(needs)
   const visibleSet = rail === 'needs' ? [] : visible(set)
-  const shown = rowCount(visibleNeeds) + rowCount(visibleSet)
+  const matches = [...visibleNeeds, ...visibleSet].flatMap(group => [group.league, ...group.islands])
+  const shown = matches.length
+  // A Survivor family can include quiet siblings. Count only rows with their own alerts.
+  const inView = matches.filter(row => row.reasons.length > 0).length
+  const outside = filtering && primary && !matches.some(row => row.href === primary.href && row.reasons.length > 0)
   const scores = rows.map((row) => row.score)
     .filter((score) => score !== null && score !== undefined)
   const ahead = scores.filter((score) => score.you > score.opponent).length
+  const tied = scores.filter(score => score.you === score.opponent).length
+  const behind = scores.length - ahead - tied
   const destinations = [
     ['live', '/core/live', m.live, m.liveHint],
     ['players', '/core/players', m.players, m.playersHint],
@@ -127,8 +136,16 @@ export function HomeGlance({
       </nav>
     </>
   )
+  const commissionerLink = runsLeague && (
+    <Link className="af-hgl-commissioner" href="/core/commissioner">
+      <CoreNavIcon navKey="commissioner" />
+      <b>{m.commissioner}</b>{' '}
+      <span>{m.runLeagues} →</span>
+    </Link>
+  )
   const sub = leagueCount === 0 ? m.noLeaguesSub : null
   return (
+    <HomeReviewContext.Provider value={{ rows: matches, now }}>
     <section className="af-hgl" aria-labelledby="af-hgl-title" data-testid="home-glance" data-focus={focused || undefined}>
       {viewerId && rows.length > 0 && <SavedLeagueViews key={viewerId} view={view} update={update}
         commissioner={rows.filter(row => row.isCommissioner).length} needs={rowCount(needs)}
@@ -151,7 +168,7 @@ export function HomeGlance({
       >
         <header className="af-hgl-head">
           <div className="af-hgl-kicker">
-            <span>{m.headquarters}</span>
+            <span>{rows.length ? m.teamScope(rows.length) : m.headquarters}</span>
             {streakDays != null && streakDays > 0 ? (
               <span className="af-hgl-streak">
                 <span aria-hidden="true">●</span> {m.streak(streakDays)}
@@ -161,7 +178,7 @@ export function HomeGlance({
           <h1 id="af-hgl-title" className="af-hgl-title">{title}</h1>
           {sub ? <p className="af-hgl-sub">{sub}</p> : null}
           {reason && primary && (
-            <p className="af-hgl-sub af-hgl-priority"><b>{m.firstUp}</b> {reason}</p>
+            <p className="af-hgl-sub af-hgl-priority"><b>{outside ? m.outsideView : m.firstUp}</b> {reason}</p>
           )}
           <div className="af-hgl-actions">
             {primary ? (
@@ -186,27 +203,46 @@ export function HomeGlance({
               <CoreNavIcon navKey="chimmy" size={20} /> {m.ask}
             </button>
           </div>
-          {leagueCount > 0 && (!focused || scores.length > 0) && (
+          {leagueCount > 0 && (!large || scores.length > 0) && (
             <div className="af-hgl-totals">
-              <Link href="/core/leagues"><strong>{leagueCount}</strong>{m.manage} <span aria-hidden>↗</span></Link>
-              {scores.length > 0 && <span><strong>{ahead}</strong>{m.ahead}</span>}
-              {scores.length > 0 && <span><strong>{scores.length}</strong>{m.scored}</span>}
+              {!large && <Link href="/core/leagues">{m.manage} <span aria-hidden>↗</span></Link>}
+              {scores.length > 0 && (
+                <div className="home-scores">
+                  <b>{m.scoreCoverage(scores.length, rows.length)}</b>
+                  <div className="home-score-bar" aria-hidden="true">
+                    <i style={{ flex: ahead }} /><i style={{ flex: tied }} /><i style={{ flex: behind }} />
+                  </div>
+                  <div className="home-score-key">
+                    <span>{m.ahead} {ahead}</span><span>{m.tied} {tied}</span><span>{m.behind} {behind}</span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </header>
       </OptionalInfo>
-      {runsLeague && (
-        <Link className="af-hgl-commissioner" href="/core/commissioner">
-          <CoreNavIcon navKey="commissioner" />
-          <b>{m.commissioner}</b>
-          <span>{m.runLeagues} →</span>
-        </Link>
-      )}
+      {viewerId ? (
+        <HomeAccess key={'access:' + viewerId} runIds={rows.filter(row => row.isCommissioner).map(row => row.id)}>
+          {commissionerLink}
+        </HomeAccess>
+      ) : commissionerLink}
       {!focused && extras}
       {filtering && <div className="af-hgl-view">
-        <span>{labels.filterGroupAria} · {shown} / {rows.length}</span>
+        <div className="home-match-count" role="status">
+          <b>{rail === 'commissioner' ? m.runFilter : labels.filterGroupAria} · {m.matching(shown, rows.length)}</b>
+          {!shown && <span>{m.noMatches}</span>}
+          {needCount > 0 && shown < rows.length && (
+            <>
+              <span>{m.inView(inView)} · {m.outsideCount(needCount - inView)}</span>
+              <div className="home-alert-bar" aria-hidden="true">
+                <i style={{ flex: inView }} /><i style={{ flex: needCount - inView }} />
+              </div>
+            </>
+          )}
+        </div>
         <button type="button" onClick={() => update(clearLeagueFilters)}>{labels.filterLabel('all')}</button>
       </div>}
+      <WeeklyCoverage />
       {visibleNeeds.length > 0 ? (
         <GlanceList title={m.needsYouList} count={rowCount(visibleNeeds)} groups={visibleNeeds} testId="home-glance-needs" limit={focused ? 3 : NEEDS_SHOWN} />
       ) : null}
@@ -227,6 +263,7 @@ export function HomeGlance({
         </details>
       )}
     </section>
+    </HomeReviewContext.Provider>
   )
 }
 
@@ -389,6 +426,7 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
           {row.isCommissioner ? <CommissionerBadge /> : null}
         </b>
         {meta ? <em>{meta}</em> : null}
+        {!compact && <LineupStamp row={row} />}
         {!result && bracket && !row.island ? <PlayoffBracketLabel status={bracket} /> : null}
         {reasons.length > 0 ? (
           <span className="af-hgl-reasons">
@@ -407,7 +445,7 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
         ) : null}
       </span>
       {!compact && row.score ? (
-        <span className="af-hgl-score" data-winning={row.score.you >= row.score.opponent ? 'true' : 'false'}>
+        <span className="af-hgl-score" data-winning={row.score.you > row.score.opponent ? 'true' : 'false'}>
           <strong>
             {row.score.you.toFixed(1)}–{row.score.opponent.toFixed(1)}
           </strong>

@@ -1,3 +1,5 @@
+import { runSignals } from '@/lib/core-app/homeReview'
+import { RunSignalPublisher } from './HomeReview'
 import { BriefActions } from './BriefActions'
 import Link from 'next/link'
 import { Suspense } from 'react'
@@ -98,9 +100,9 @@ export async function WaiverNote({ loads, names, language, now }: Props) {
 
 /** The provider scan can be slow. Each note streams independently from Home and its siblings. */
 export function ChimmyBriefing({ isHidden, ...props }: Props & { isHidden: (key: string) => boolean }) {
-  if (!props.names.size) return null
-  return (
-    <section className="af-home-brief" aria-label={messagesFor(copy, props.language).heading}>
+  return <>
+    {isHidden('commish') && <Suspense fallback={null}><HomeRunSignals loads={props.loads} /></Suspense>}
+    {props.names.size > 0 && <section className="af-home-brief" aria-label={messagesFor(copy, props.language).heading}>
       <h2><CoreNavIcon navKey="chimmy" />{messagesFor(copy, props.language).heading}</h2>
       <div className="af-brief-list">
         {!isHidden('triage') && <Suspense fallback={null}><WaiverNote {...props} /></Suspense>}
@@ -115,6 +117,15 @@ export function ChimmyBriefing({ isHidden, ...props }: Props & { isHidden: (key:
         />
         {!isHidden('season-pulse') && <Suspense fallback={null}><SeasonNote {...props} /></Suspense>}
       </div>
-    </section>
-  )
+    </section>}
+  </>
+}
+
+// Reuse the scoped promises even when the optional commissioning panel is off.
+// Keep this independent of the active-team list (commissioners may be eliminated).
+export async function HomeRunSignals({ loads }: { loads: Pick<HomeLoads, 'issues' | 'dash34'> }) {
+  const [data, issues] = await Promise.all([loads.dash34, loads.issues]).catch(() => [null, null] as const)
+  if (!data || !issues || data.summary?.source === 'last-known') return null
+  const signals = runSignals(issues, data.allLeagues ?? data.leagues ?? [])
+  return signals.length ? <RunSignalPublisher signals={signals} /> : null
 }
