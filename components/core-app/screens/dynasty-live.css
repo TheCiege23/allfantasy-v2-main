@@ -20,7 +20,6 @@
   text-transform: none;
 }
 .af-core [data-dynasty-live] .af-live-title {
-  font: 400 clamp(30px,3vw,46px)/1.2 var(--af-display-face,Anton,Impact,sans-serif);
   overflow-wrap: anywhere;
 }
 .af-core [data-dynasty-live] :is(.af-live-matchup-meta,.af-live-matchup-note,.af-llg-name,.af-llg-pts) {

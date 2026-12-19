@@ -155,7 +155,7 @@ export function DynastyScoresTools(props: GameCenterProps) {
   return (
     <div className="af-core mt-4">
       <details className="af-frame p-4" onToggle={event => setOpen(event.currentTarget.open)}>
-        <summary className="cursor-pointer font-semibold text-cyan-300">Weekly leaders · Matchups · Start A vs B</summary>
+        <summary className="cursor-pointer font-semibold text-[var(--accent)]">Weekly leaders · Matchups · Start A vs B</summary>
         {open && <ClassicScoresTab {...props} identity={null} />}
       </details>
     </div>
