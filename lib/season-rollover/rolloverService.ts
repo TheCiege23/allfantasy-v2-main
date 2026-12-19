@@ -12,7 +12,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
-import { isAlreadyRenewedIntoSeason, isSeasonOverForRenewal, renewalKindFromSelection, resolveLeagueVariantKey } from '@/lib/leagues/renewalPolicy'
+import { isAlreadyRenewedIntoSeason, isSeasonOverForRenewal, renewalKindFromSelection, resolveCurrentRenewalFormat } from '@/lib/leagues/renewalPolicy'
 import { readBracketResult } from '@/lib/redraft/offseason/RedraftOffseasonService'
 import { resolveRenewDraftOrderMode, type RenewDraftOrderMode } from '@/lib/redraft/offseason/renewRedraftLeague'
 import { readDuesTracker } from '@/lib/core-app/commissioner/health'
@@ -68,7 +68,7 @@ export async function readRolloverView(leagueId: string, userId: string | null |
   const kind = renewalKindFromSelection({
     leagueVariant: league.leagueVariant,
     settings,
-    selectedType: resolveLeagueVariantKey(league.leagueVariant, settings),
+    selectedType: resolveCurrentRenewalFormat(league),
     isDynasty: league.isDynasty,
   })
   if (kind === 'dynasty_family') {
@@ -206,14 +206,14 @@ export async function carryDuesIntoPayouts(leagueId: string, userId: string | nu
 export async function readRolloverDue(leagueId: string): Promise<{ season: number; kind: 'redraft' | 'dynasty' } | null> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { season: true, status: true, settings: true, platform: true, leagueVariant: true, isDynasty: true, lifecycleState: true, lifecycleMetadata: true },
+    select: { season: true, status: true, settings: true, platform: true, leagueType: true, leagueVariant: true, isDynasty: true, lifecycleState: true, lifecycleMetadata: true },
   })
   if (!league || resolveWriteAuthority(league) !== 'NATIVE') return null
   const settings = (league.settings as Record<string, unknown> | null) ?? {}
   const kind = renewalKindFromSelection({
     leagueVariant: league.leagueVariant,
     settings,
-    selectedType: resolveLeagueVariantKey(league.leagueVariant, settings),
+    selectedType: resolveCurrentRenewalFormat(league),
     isDynasty: league.isDynasty,
   })
   if (kind === 'dynasty_family') {

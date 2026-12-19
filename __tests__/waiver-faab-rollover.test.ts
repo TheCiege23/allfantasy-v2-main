@@ -58,9 +58,10 @@ describe('renewalFamilyForLeague: the renew route\'s own classifier', () => {
 })
 
 describe('faabRolloverFamilyForLeague: keeper and dynasty carry FAAB over by default', () => {
-  it('an IDP keeper league (variant idp, which the renewal classifier reads as redraft) carries over', () => {
+  it('an IDP keeper league carries both players and balances', () => {
     const idpKeeper = { leagueType: 'keeper', leagueVariant: 'idp', settings: { league_type: 'keeper' }, isDynasty: false }
-    expect(renewalFamilyForLeague(idpKeeper)).toBe('redraft')
+    expect(renewalFamilyForLeague(idpKeeper)).toBe('carry_rosters')
+    expect(faabRolloverFamilyForLeague({ ...idpKeeper, leagueVariant: 'redraft' })).toBe('redraft')
     expect(faabRolloverFamilyForLeague(idpKeeper)).toBe('carry_rosters')
     expect(effectiveFaabRolloverRule(null, faabRolloverFamilyForLeague(idpKeeper))).toBe('carry_over')
   })

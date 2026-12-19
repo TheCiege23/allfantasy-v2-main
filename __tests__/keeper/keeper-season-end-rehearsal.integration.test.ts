@@ -27,8 +27,9 @@
  *
  * 🛑 IT RUNS ONLY AGAINST A DATABASE YOU NAME, AND REFUSES ONE THAT IS NOT LOCAL. Set KEEPER_REHEARSAL_DATABASE_URL to a
  * throwaway Postgres (localhost only) that `prisma db push` has given the schema, and DATABASE_URL to the same URL.
- * Unset, the suite is skipped. It writes synthetic rows only, under ids prefixed `kse-`.
+ * Unset, the suite is skipped. It writes synthetic rows only, under random `kse-` ids.
  */
+import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 
@@ -38,8 +39,9 @@ const URL_ = process.env.KEEPER_REHEARSAL_DATABASE_URL ?? ''
 const LOCAL = /^postgres(ql)?:\/\/[^@]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(URL_) && process.env.DATABASE_URL === URL_
 const REPORT = process.env.KEEPER_REHEARSAL_REPORT ?? ''
 
-const L = 'kse-league'
-const COMMISH = 'kse-user-0'
+const prefix = 'kse-' + randomUUID().slice(0, 8)
+const L = prefix + '-league'
+const COMMISH = prefix + '-user-0'
 const TEAMS = 4
 const ROUNDS = 4
 const REGULAR_WEEKS = 2
@@ -50,14 +52,14 @@ const record = (step: string, ok: boolean, detail: unknown) => { report.push({ s
 describe.skipIf(!LOCAL)('keeper season-end rehearsal (local Postgres only)', () => {
   afterAll(() => { if (REPORT) writeFileSync(REPORT, JSON.stringify(report, null, 2)) })
 
-  it('ends a keeper season on the real engine and opens the keeper window', async () => {
+  it('ends a keeper season, locks selections and places each keeper once in the next draft', async () => {
     const { prisma } = await import('@/lib/prisma')
     const db = prisma as any
 
     // ── Seed: 4 managers, a native NFL keeper league mid-season (week 1 of 2 regular weeks, playoffs from week 3).
     await db.tenant.upsert({ where: { id: 'allfantasy' }, create: { id: 'allfantasy', slug: 'allfantasy', name: 'AllFantasy' }, update: {} })
     for (let i = 0; i < TEAMS; i++) {
-      await db.appUser.upsert({ where: { id: `kse-user-${i}` }, create: { id: `kse-user-${i}`, username: `kse_manager_${i}`, updatedAt: new Date() }, update: {} })
+      await db.appUser.upsert({ where: { id: `${prefix}-user-${i}` }, create: { id: `${prefix}-user-${i}`, username: `${prefix}_manager_${i}`, updatedAt: new Date() }, update: {} })
     }
     await db.league.upsert({
       where: { id: L },
@@ -72,8 +74,8 @@ describe.skipIf(!LOCAL)('keeper season-end rehearsal (local Postgres only)', () 
     })
     const rosters: Array<{ id: string }> = []
     for (let i = 0; i < TEAMS; i++) {
-      rosters.push(await db.redraftRoster.create({ data: { seasonId: season.id, leagueId: L, ownerId: `kse-user-${i}`, ownerName: `Manager ${i}` } }))
-      await db.roster.create({ data: { id: `kse-roster-${i}`, leagueId: L, platformUserId: `kse-user-${i}`, playerData: { players: [] }, updatedAt: new Date() } })
+      rosters.push(await db.redraftRoster.create({ data: { seasonId: season.id, leagueId: L, ownerId: `${prefix}-user-${i}`, ownerName: `Manager ${i}` } }))
+      await db.roster.create({ data: { id: `${prefix}-roster-${i}`, leagueId: L, platformUserId: `${prefix}-user-${i}`, playerData: { players: [] }, updatedAt: new Date() } })
     }
     const draft = await db.draftSession.create({ data: { leagueId: L, status: 'completed', rounds: ROUNDS, draftType: 'snake', updatedAt: new Date() } })
     let overall = 0
@@ -81,7 +83,7 @@ describe.skipIf(!LOCAL)('keeper season-end rehearsal (local Postgres only)', () 
       for (let s = 0; s < TEAMS; s++) {
         overall++
         const slot = round % 2 === 1 ? s : TEAMS - 1 - s
-        const playerId = `kse-p${overall}`
+        const playerId = `${prefix}-p${overall}`
         await db.draftPick.create({ data: { sessionId: draft.id, overall, round, slot: slot + 1, rosterId: rosters[slot]!.id, playerId, playerName: `Player ${overall}`, position: 'WR' } })
         await db.redraftRosterPlayer.create({ data: { rosterId: rosters[slot]!.id, playerId, playerName: `Player ${overall}`, position: 'WR', sport: 'NFL', slotType: 'bench' } })
       }
@@ -158,5 +160,47 @@ describe.skipIf(!LOCAL)('keeper season-end rehearsal (local Postgres only)', () 
     })
     expect(keeperSession, 'the keeper window opened at the end of the season').toBeTruthy()
     expect(incoming, 'next season exists').toBeTruthy()
+    expect(keeperSession).toMatchObject({ status: 'open', seasonId: incoming.id })
+    expect(eligibility.filter((e: { isEligible: boolean }) => e.isEligible)).toHaveLength(TEAMS * ROUNDS)
+    const { submitKeeperSelections, lockKeeperSelections } = await import('@/lib/keeper/selectionEngine')
+    const { createNextLeagueDraft } = await import('@/lib/live-draft-engine/createNextLeagueDraft')
+    const { loadSeasonRecapInput } = await import('@/lib/season-recap/loadSeasonRecapInput')
+    const { readRolloverView } = await import('@/lib/season-rollover/rolloverService')
+    expect(await readRolloverView(L, COMMISH)).toMatchObject({ ok: true, view: { applies: false, reason: 'not_redraft' } })
+    const before = await loadSeasonRecapInput(L, 2026)
+    expect(before?.championRosterId).toBeTruthy()
+    const next = await prisma.redraftRoster.findMany({ where: { seasonId: incoming.id }, orderBy: { ownerId: 'asc' } })
+    expect(next).toHaveLength(TEAMS)
+    const selected = next.map((r, i) => ({
+      rosterId: r.id, playerId: prefix + '-p' + (2 * TEAMS + i + 1), draftRoster: prefix + '-roster-' + i,
+    }))
+    for (const { rosterId, playerId } of selected) {
+      await submitKeeperSelections(rosterId, L, incoming.id, [playerId])
+      await submitKeeperSelections(rosterId, L, incoming.id, [playerId])
+    }
+    await Promise.all([lockKeeperSelections(L, keeperSession.id), lockKeeperSelections(L, keeperSession.id)])
+    await expect(submitKeeperSelections(next[0]!.id, L, incoming.id, [])).rejects.toThrow(/closed/)
+    const kept = await prisma.redraftRosterPlayer.findMany({ where: { roster: { seasonId: incoming.id } } })
+    expect(kept).toHaveLength(TEAMS)
+    for (const { rosterId, playerId } of selected) {
+      expect(kept).toContainEqual(expect.objectContaining({ rosterId, playerId, isKept: true }))
+    }
+    const created = await createNextLeagueDraft(L, COMMISH)
+    expect(created).toMatchObject({ ok: true, season: 2027, kind: 'standard', keepersPlaced: TEAMS })
+    if (!created.ok) throw new Error(created.message)
+    expect(await createNextLeagueDraft(L, COMMISH)).toMatchObject({ ok: false, code: 'DRAFT_STILL_OPEN' })
+    const board = await prisma.draftSession.findUniqueOrThrow({ where: { id: created.sessionId } })
+    expect(board.keeperSelections).toHaveLength(TEAMS)
+    for (const { rosterId, playerId, draftRoster } of selected) {
+      const record = await prisma.keeperRecord.findFirstOrThrow({ where: { rosterId, seasonId: incoming.id, playerId, status: 'locked' } })
+      expect(record.costRound).toBeGreaterThan(0)
+      expect(board.keeperSelections).toContainEqual(expect.objectContaining({ rosterId: draftRoster, playerId, roundCost: record.costRound }))
+    }
+    expect(await prisma.redraftRosterPlayer.count({ where: { roster: { seasonId: season.id } } })).toBe(TEAMS * ROUNDS)
+    expect(await prisma.redraftSeason.count({ where: { leagueId: L } })).toBe(2)
+    const after = await loadSeasonRecapInput(L, 2026)
+    expect(after?.championRosterId).toBe(before?.championRosterId)
+    expect(after?.teams).toEqual(before?.teams)
+    record('locked and drafted once', true, { keepers: kept.length, season: created.season })
   }, 300_000)
 })

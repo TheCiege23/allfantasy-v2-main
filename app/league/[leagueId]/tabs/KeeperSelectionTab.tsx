@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Loader2, CheckCircle2, XCircle, AlertCircle } from 'lucide-react'
 import { LEAGUE_TYPE_MEDIA } from '@/lib/create-league-v2/theme'
 import './keeper/keeper-surfaces.css'
+import '@/components/league/season-rollover.css'
 
 type SessionRow = {
   id: string
@@ -274,7 +275,7 @@ export function KeeperSelectionTab({ leagueId }: { leagueId: string }) {
     : ''
 
   return (
-    <div className="space-y-4 px-4 py-4">
+    <div className="af-rollover space-y-4 px-4 py-4">
       {/*
        * The artwork is a banner only. Its title used to sit ON the art as text-white, which light mode turns dark
        * (keeper audit 2026-11-22); the one headline now sits below it in token colours. On a phone it took the top
@@ -297,7 +298,10 @@ export function KeeperSelectionTab({ leagueId }: { leagueId: string }) {
 
       <div>
         {/* The headline follows the window: "Pick your keepers" over a locked list told you to do what you can't. */}
-        <h2 className="kp-text text-[18px] font-bold">{!session ? 'Keepers' : closed ? 'Your keepers' : 'Pick your keepers'}</h2>
+        <header className="af-rollover-head af-draft-dark">
+          <h2>{!session ? 'Keepers' : closed ? 'Your keepers' : 'Pick your keepers'}</h2>
+          <span className="af-rollover-note">{locked ? 'Locked in' : closed ? 'Closed' : session ? 'Open' : 'Offseason'}</span>
+        </header>
         <p className="kp-muted mt-1 text-[13px] leading-snug">
           {!session
             ? 'Keepers carry over to next season and skip the draft.'

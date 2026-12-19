@@ -1,5 +1,7 @@
 'use client'
 
+import '@/components/league/season-rollover.css'
+
 import { useCallback, useEffect, useState } from 'react'
 import BroadcastModal from '@/components/commish/BroadcastModal'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -216,10 +218,10 @@ export function RolloverWizard({ leagueId }: { leagueId: string }) {
   const announcement = view.extras ? view.extras.announcement[coreLang(language)] : ''
 
   return (
-    <section id="ch-rollover" className="af-card af-ch-section" aria-labelledby="ch-rollover-h" data-testid="rollover-wizard">
-      <header className="af-ch-section-head">
+    <section className="af-card af-ch-section af-rollover" aria-labelledby="ch-rollover-h" data-testid="rollover-wizard">
+      <header className="af-ch-section-head af-rollover-head af-draft-dark">
         <h2 id="ch-rollover-h" className="af-label">{m.rolloverHeading}</h2>
-        <span className="af-ch-section-note">
+        <span className="af-rollover-note">
           {input.renewed ? m.rolloverReadyFor(input.season) : `${input.season} → ${input.nextSeason}`}
         </span>
       </header>

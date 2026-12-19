@@ -269,17 +269,32 @@ describe('POST renew — FAAB at rollover (lib/waiver-wire/faab-rollover.ts)', (
     expect(m.rosterUpdateMany).toHaveBeenCalledWith({ where: { leagueId: 'L1' }, data: { faabRemaining: 200 } })
   })
 
-  // An IDP keeper league: created with leagueVariant 'idp', so the renewal classifier reads it as redraft.
   const idpKeeper = () => redraftLeague({ leagueType: 'keeper', leagueVariant: 'idp', settings: { league_type: 'keeper' }, waiverBudget: 200 })
 
-  it('the league\'s own format reaches the redraft renew: keeper → carry_rosters, redraft → redraft', async () => {
-    m.leagueFindUnique.mockResolvedValue(idpKeeper())
+  it.each([
+    idpKeeper(),
+    redraftLeague({ leagueType: 'keeper', leagueVariant: null }),
+    redraftLeague({ leagueVariant: 'idp', settings: { leagueType: 'keeper' } }),
+    redraftLeague({ leagueVariant: null, isDynasty: true }),
+    redraftLeague({ leagueVariant: 'superflex', leagueType: 'dynasty' }),
+  ])('implicit renewal preserves rosters with missing or modifier variants %#', async league => {
+    m.leagueFindUnique.mockResolvedValue(league)
     expect((await post({})).status).toBe(200)
-    expect(m.renew).toHaveBeenCalledWith('L1', 'commish', expect.objectContaining({ faabFamily: 'carry_rosters' }))
-    m.renew.mockClear()
-    m.leagueFindUnique.mockResolvedValue(redraftLeague({ leagueType: 'redraft' }))
+    expect(m.renew).not.toHaveBeenCalled()
+    expect(m.rosterUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it('a stored redraft switch takes priority over stale keeper settings', async () => {
+    m.leagueFindUnique.mockResolvedValue(redraftLeague({ settings: { league_type: 'keeper' } }))
     expect((await post({})).status).toBe(200)
     expect(m.renew).toHaveBeenCalledWith('L1', 'commish', expect.objectContaining({ faabFamily: 'redraft' }))
+  })
+
+  it('a modifier submitted as a format cannot authorize a reset', async () => {
+    m.leagueFindUnique.mockResolvedValue(idpKeeper())
+    expect((await post({ leagueType: 'idp' })).status).toBe(400)
+    expect(m.renew).not.toHaveBeenCalled()
+    expect(m.rosterUpdateMany).not.toHaveBeenCalled()
   })
 
   it('a format chosen in the modal decides instead: a keeper league renewed as redraft resets by default', async () => {
@@ -288,27 +303,19 @@ describe('POST renew — FAAB at rollover (lib/waiver-wire/faab-rollover.ts)', (
     expect(m.renew).toHaveBeenCalledWith('L1', 'commish', expect.objectContaining({ faabFamily: 'redraft' }))
   })
 
-  it('legacy roster-only reset (no season): an IDP keeper league keeps its balances; only an empty one is seeded', async () => {
+  it('a keeper FAAB reset writes only the budget', async () => {
     m.leagueFindUnique.mockResolvedValue(idpKeeper())
-    m.renew.mockResolvedValue({ ok: false, code: 'NO_SEASON', message: 'no season' })
-    expect((await post({})).status).toBe(200)
-    expect(m.rosterUpdateMany).toHaveBeenNthCalledWith(1, { where: { leagueId: 'L1' }, data: { playerData: {} } })
-    expect(m.rosterUpdateMany).toHaveBeenNthCalledWith(2, { where: { leagueId: 'L1', faabRemaining: null }, data: { faabRemaining: 200 } })
-  })
-
-  it("legacy roster-only reset: the same keeper league that chose 'reset' gets the full budget", async () => {
-    m.leagueFindUnique.mockResolvedValue(idpKeeper())
-    m.renew.mockResolvedValue({ ok: false, code: 'NO_SEASON', message: 'no season' })
     m.waiverSettingsFindUnique.mockResolvedValue({ waiverEngineConfig: { faab_rollover_rule: 'reset' } })
     expect((await post({})).status).toBe(200)
     expect(m.rosterUpdateMany).toHaveBeenCalledTimes(1)
-    expect(m.rosterUpdateMany).toHaveBeenCalledWith({ where: { leagueId: 'L1' }, data: { playerData: {}, faabRemaining: 200 } })
+    expect(m.rosterUpdateMany).toHaveBeenCalledWith({ where: { leagueId: 'L1' }, data: { faabRemaining: 200 } })
   })
 
-  it('native NBA renew gets the family too', async () => {
+  it('an NBA keeper renewal also bypasses the native redraft reset', async () => {
     m.leagueFindUnique.mockResolvedValue({ ...idpKeeper(), sport: 'NBA' })
     expect((await post({ expectedSeason: 2026 })).status).toBe(200)
-    expect(m.nativeRenew).toHaveBeenCalledWith(expect.objectContaining({ faabFamily: 'carry_rosters' }))
+    expect(m.nativeRenew).not.toHaveBeenCalled()
+    expect(m.rosterUpdateMany).not.toHaveBeenCalled()
   })
 
   it('an unreadable rule falls back to the family default rather than failing the renewal', async () => {

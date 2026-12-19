@@ -67,6 +67,27 @@ export function resolveLeagueVariantKey(leagueVariant: string | null | undefined
   return String(leagueVariant || fromSettings || 'redraft').toLowerCase()
 }
 
+/** Infer the current format only when a commissioner hasn't selected a new one.
+ * A scoring modifier (e.g. IDP) or an absent variant doesn't authorize a roster reset.
+ * A stored renewal format wins over older settings left by a previous switch. */
+export function resolveCurrentRenewalFormat(league: {
+  leagueVariant?: string | null
+  leagueType?: string | null
+  settings?: unknown
+  isDynasty?: boolean | null
+}): string {
+  const settings = (league.settings ?? {}) as Record<string, unknown>
+  const variant = league.leagueVariant?.trim().toLowerCase()
+  if (variant && ['redraft', 'keeper', 'tournament', 'season_tournament', 'zombie'].includes(variant)) return variant
+  if (variant && DYNASTY_FAMILY_VARIANTS.has(variant)) return variant
+  for (const raw of [league.leagueType, settings.league_type, settings.leagueType]) {
+    const key = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+    if (key === 'keeper' || DYNASTY_FAMILY_VARIANTS.has(key)) return key
+  }
+  if (league.isDynasty) return 'dynasty'
+  return resolveLeagueVariantKey(variant, settings)
+}
+
 export function renewalKindFromSelection(args: {
   leagueVariant: string | null | undefined
   settings?: Record<string, unknown> | null

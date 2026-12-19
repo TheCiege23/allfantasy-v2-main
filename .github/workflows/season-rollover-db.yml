@@ -1,0 +1,56 @@
+name: Season rollover integration
+on:
+  pull_request:
+    paths:
+      - 'lib/keeper/**'
+      - 'lib/season-rollover/**'
+      - 'lib/redraft/offseason/**'
+      - 'lib/live-draft-engine/createNextLeagueDraft.ts'
+      - 'lib/leagues/renewalPolicy.ts'
+      - 'app/api/leagues/*/season/start-new/**'
+      - 'app/api/commissioner/leagues/*/renew/**'
+      - 'prisma/schema.prisma'
+      - '__tests__/keeper/keeper-season-end-rehearsal.integration.test.ts'
+      - '__tests__/redraft/dynasty-next-season-db.test.ts'
+      - '.github/workflows/season-rollover-db.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: season-rollover-db-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    name: Keeper and dynasty on disposable PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:18
+        env:
+          POSTGRES_USER: rollover
+          POSTGRES_PASSWORD: rollover-test-only
+          POSTGRES_DB: dynasty_rollover_audit
+        ports: ['55495:5432']
+        options: >-
+          --health-cmd "pg_isready -U rollover -d dynasty_rollover_audit"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://rollover:rollover-test-only@127.0.0.1:55495/dynasty_rollover_audit
+      DIRECT_URL: postgresql://rollover:rollover-test-only@127.0.0.1:55495/dynasty_rollover_audit
+      KEEPER_REHEARSAL_DATABASE_URL: postgresql://rollover:rollover-test-only@127.0.0.1:55495/dynasty_rollover_audit
+      RUN_DYNASTY_ROLLOVER_DB: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create isolated test schema
+        run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      - name: Rehearse rollover, draft creation and retries
+        run: >-
+          npx vitest run --maxWorkers=1 --testTimeout=300000 --hookTimeout=300000
+          __tests__/keeper/keeper-season-end-rehearsal.integration.test.ts
+          __tests__/redraft/dynasty-next-season-db.test.ts
