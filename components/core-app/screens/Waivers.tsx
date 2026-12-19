@@ -44,6 +44,7 @@ import type { HelpTopicId } from '@/lib/core-app/helpTopics'
  */
 
 export type WaiversProps = {
+  onManageClaims?: () => void
   comparison?: ComparisonIntent | null
   data: WaiversData
   /** Competitive Edge — loaded by the page only when the viewer's plan includes it. */
@@ -134,7 +135,7 @@ function tileItem({
   }
 }
 
-export function Waivers({ data, comparison, edge = null, edgeAccess = null }: WaiversProps) {
+export function Waivers({ onManageClaims, data, comparison, edge = null, edgeAccess = null }: WaiversProps) {
   const { language } = useOptionalLanguage()
   const m = useMessages(waiversMessages)
   const guide = useMessages(waiversGuideMessages)
@@ -216,9 +217,10 @@ export function Waivers({ data, comparison, edge = null, edgeAccess = null }: Wa
         </p>
       ) : null}
       <div className="af-wv-actions af-wv-browse-first">
-        <Link className="af-btn af-wv-browse" href={claimsHere ? `/waiver-wire?leagueId=${encodeURIComponent(data.league.id)}` : "#af-wv-available"}>
+        {onManageClaims && <button type="button" className="af-btn" onClick={onManageClaims}>Claim players · My claims</button>}
+        {!(onManageClaims && claimsHere) && <Link className="af-btn af-wv-browse" href={claimsHere ? `/waiver-wire?leagueId=${encodeURIComponent(data.league.id)}` : "#af-wv-available"}>
           {copy(claimsHere ? 'Browse every available player' : 'See suggested pickups')}
-        </Link>
+        </Link>}
         {providerClaim ? <a className="af-btn" href={providerClaim.href} target="_blank" rel="noopener noreferrer">{m.claimOn(platformLabel(data.league.platform))} ↗</a> : null}
       </div>
       <div className="af-wv-layout">

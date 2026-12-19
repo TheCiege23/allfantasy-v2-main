@@ -154,7 +154,7 @@ html:not([data-mode='light']) .af-core.af-league-workspace [data-testid='league-
   background-repeat: no-repeat;
   background-size: 100% 440px, min(680px, 90%) auto, 100% 440px;
 }
-html body .af-core :is([data-dynasty-weekly], [data-dynasty-live]) .af-pg-head .af-pg-title,
+html body .af-core :is([data-dynasty-weekly], [data-dynasty-live], [data-dynasty-waivers]) .af-pg-head .af-pg-title,
 html body .af-core[data-dynasty-team] .af-mtg-head .af-hg-title,
 html body .af-core.af-shell :is(.af-pg-head .af-pg-title, .af-mtg-head .af-hg-title, .af-mug-head .af-hg-title) {
   font: 400 clamp(26px, 2.8vw, 38px)/1.16 var(--field-display);
@@ -199,7 +199,7 @@ html body .af-core.af-shell :is(.af-mlr-tier-head h2, .af-sg-can-title,
   .af-pf-cmp-top > .af-label, .af-tc-create-title, .af-pf-home-title,
   .af-pf-matches .af-pf-section-head h2, .af-welcome-kicker, .af-mtg-head .af-hg-eyebrow, .af-mug-head .af-hg-eyebrow),
 html body .af-wire .af-wire-panel h2,
-html body .af-core :is([data-dynasty-weekly], [data-dynasty-live]) .af-pg-head .af-pg-eyebrow,
+html body .af-core :is([data-dynasty-weekly], [data-dynasty-live], [data-dynasty-waivers]) .af-pg-head .af-pg-eyebrow,
 html body .af-core.af-shell .af-pg-head .af-pg-eyebrow {
   font: 400 clamp(22px, 2.1vw, 30px)/1.2 var(--field-script);
   color: var(--field-emphasis);
@@ -306,6 +306,7 @@ html body .af-core.af-shell .af-pf-cmp-top > .af-label {
 }
 
 .af-core.af-shell :is(.af-welcome, .af-core-bracket-promo, .af-pf-cmp-tiles),
+html body .af-core [data-dynasty-waivers] .af-wv-head,
 html body .af-core[data-dynasty-team] .af-mtg-head,
 html body .af-core.af-shell :is(.af-mtg-head, .af-mug-head, .af-wv-head, .af-tc-head, .af-core-league-settings .af-lsh-head) {
   border: 0;

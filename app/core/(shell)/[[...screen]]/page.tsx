@@ -1852,6 +1852,7 @@ export default async function AfCorePage({
   const leagueOs =
     showContextBar && selectedLeagueId ? resolveUserOsSnapshot(selectedLeagueId, userId).catch(() => null) : null
   // Decided once: the bar renders on exactly this, and the tab row hands it Open League when it does.
+  const openWaivers = activeKey === 'waivers' && (isDynastyLeague(selectedLeagueRow) || isDynastyLeague(selectedLeagueRecord))
   const openTeam = activeKey === 'my-team' && (isDynastyLeague(selectedLeagueRow) || isDynastyLeague(selectedLeagueRecord))
   const openScores = activeKey === 'live' && (isDynastyLeague(selectedLeagueRow) || isDynastyLeague(selectedLeagueRecord))
   const contextBarShown = Boolean(
@@ -1991,7 +1992,7 @@ export default async function AfCorePage({
         <LeagueTabs
           /* The context bar carries Open League when it is drawn, so this row can take no space. */
           workspaceLinkElsewhere={contextBarShown}
-          openTeam={openTeam} openScores={openScores}
+          openWaivers={openWaivers} openTeam={openTeam} openScores={openScores}
           commissionerHref={playedLeagues.some(l => l.id === selectedLeagueId && l.isCommissioner) ? `/core/commissioner?league=${encodeURIComponent(selectedLeagueId!)}` : null}
           leagueId={selectedLeagueId}
           leagueName={selectedLeagueName}
@@ -2018,7 +2019,7 @@ export default async function AfCorePage({
           leagueId={selectedLeagueId}
           leagueName={selectedLeagueName}
           platform={String(selectedLeaguePlatform ?? 'manual')}
-          workspaceLink={<OpenLeagueLink openTeam={openTeam} openScores={openScores} leagueId={selectedLeagueId} platform={platformLabel(selectedLeaguePlatform)} />}
+          workspaceLink={<OpenLeagueLink openWaivers={openWaivers} openTeam={openTeam} openScores={openScores} leagueId={selectedLeagueId} platform={platformLabel(selectedLeaguePlatform)} />}
           /*
            * The source chip opens the Overview's "what's on file" panel, from any tab. Only for an
            * imported league: a native one has no panel, and a link to a missing anchor lands on the

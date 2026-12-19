@@ -194,7 +194,7 @@ export function matchesExperience(p: { product?: { yearsExp?: number | null } | 
   return want === 'rookies' ? Number(y) === 0 : Number(y) > 0
 }
 
-export function NativeWaiversScreen({ league }: { league: UserLeague }) {
+export function NativeWaiversScreen({ league, useClaimRoster = false }: { league: UserLeague; useClaimRoster?: boolean }) {
   const id = encodeURIComponent(league.id)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [players, setPlayers] = useState<UnifiedPlayerWireDto[]>([])
@@ -208,6 +208,8 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const searchRef = useRef<HTMLInputElement | null>(null)
   // The trade builder, opened on the rostered player whose Trade button was tapped.
   const [tradeFor, setTradeFor] = useState<{ playerId: string; rosterId: string | null } | null>(null)
+  const [claimReadError, setClaimReadError] = useState<string | null>(null)
+  const [activeCount, setActiveCount] = useState<number | null>(null)
   const [claims, setClaims] = useState<Claim[]>([])
   const [history, setHistory] = useState<Tx[]>([])
   const [roster, setRoster] = useState<{ id: string | null; ids: string[]; names: Array<{ id: string; name: string | null }>; faab: number | null; priority: number | null; capacity: number | null; starterPositions: string[] | null; weakest: BenchCandidate[] }>({ id: null, ids: [], names: [], faab: null, priority: null, capacity: null, starterPositions: null, weakest: [] })
@@ -276,13 +278,14 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     const nameById = new Map(unified.map((u) => [u.id, u.name]))
     const slotLimits = r.slotLimits as Record<string, number> | null | undefined
     const cap = slotLimits ? Object.values(slotLimits).reduce((s, v) => s + (Number(v) || 0), 0) : 0
+    setActiveCount(typeof r.activeCount === "number" ? r.activeCount : null)
     setRoster({
       id: typeof r.rosterId === 'string' ? r.rosterId : null,
       ids: getRosterPlayerIds(raw),
       names: names.map((n) => ({ id: n.id, name: n.name ?? nameById.get(n.id) ?? null })),
       faab: typeof r.faabRemaining === 'number' ? r.faabRemaining : null,
       priority: typeof r.waiverPriority === 'number' ? r.waiverPriority : null,
-      capacity: cap > 0 ? cap : null,
+      capacity: typeof r.limit === "number" ? r.limit : cap > 0 ? cap : null,
       starterPositions: Array.isArray(r.starterAllowedPositions) ? (r.starterAllowedPositions as unknown[]).filter((x): x is string => typeof x === 'string') : null,
       // "Who goes?" on a full roster: the three weakest bench players this week, offered first.
       weakest: weakestBenchPlayers(raw, unified),
@@ -291,14 +294,23 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
 
   const refreshMine = useCallback(async () => {
     const [c, h, r] = await Promise.all([
-      fetch(`/api/waiver-wire/leagues/${id}/claims`, { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null),
+      fetch(`/api/waiver-wire/leagues/${id}/claims` + (useClaimRoster ? '?includeRoster=1' : ''), { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null),
       fetch(`/api/waiver-wire/leagues/${id}/claims?type=history&limit=30`, { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null),
-      fetch(`/api/league/roster?leagueId=${id}`, { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null),
+      useClaimRoster ? null : fetch(`/api/league/roster?leagueId=${id}`, { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null),
     ])
-    if (c) setClaims(Array.isArray(c.claims) ? c.claims : [])
+    if (useClaimRoster) {
+      if (c?.scope === 'mine' && c.claimRoster?.rosterId) {
+        applyRoster(c.claimRoster)
+        setClaimReadError(null)
+      } else {
+        setClaims([])
+        setClaimReadError('Could not verify your team and pending claims. Refresh before making a move.')
+      }
+    }
+    if (c && (!useClaimRoster || (c.scope === "mine" && c.claimRoster?.rosterId))) setClaims(Array.isArray(c.claims) ? c.claims : [])
     if (h) setHistory(Array.isArray(h.transactions) ? h.transactions : [])
     if (r) applyRoster(r)
-  }, [id, applyRoster])
+  }, [id, applyRoster, useClaimRoster])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -369,7 +381,9 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const immediate = isImmediateAddAllowedToday(settings)
   // The season phase (offseason / playoffs rules): why moves are limited, and whether none are open.
   const phaseReason = phaseMoveBlockReason(settings)
-  const movesClosed = !settings || Boolean(settings.phasePolicy?.code && !settings.phasePolicy.claimsAllowed && !settings.phasePolicy.immediateAddsAllowed)
+  const heldCount = activeCount ?? roster.ids.length
+  const actingHeaders: Record<string, string> = useClaimRoster && roster.id ? { 'x-af-roster-id': roster.id } : {}
+  const movesClosed = (useClaimRoster && (!roster.id || !!claimReadError)) || !settings || Boolean(settings.phasePolicy?.code && !settings.phasePolicy.claimsAllowed && !settings.phasePolicy.immediateAddsAllowed)
   const trend = useMemo(() => waiverTrendByPlayer(history, claims), [history, claims])
   const moves = useMemo(() => waiverAddsDropsByPlayer(history, claims), [history, claims])
   // Trend up (most added) / down (most dropped), as Sleeper's toggle.
@@ -472,7 +486,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       const send = (confirmed: boolean) =>
         fetch(`/api/waiver-wire/leagues/${id}/add-drop`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...actingHeaders },
           body: JSON.stringify({ addPlayerId: player.id, dropPlayerId, ...(confirmed ? { confirmLineupWarning: true } : {}) }),
         })
       let res = await send(false)
@@ -526,7 +540,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       const send = (confirmed: boolean) =>
         fetch(`/api/waiver-wire/leagues/${id}/claims`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...actingHeaders },
           body: JSON.stringify({ addPlayerId: player.id, ...opts, ...(confirmed ? { confirmLineupWarning: true } : {}) }),
         })
       let res = await send(false)
@@ -544,6 +558,8 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       setDrawer(null)
       await refreshMine()
       invalidateIntelligence({ leagueId: league.id, reason: 'waiver_claim' })
+    } catch {
+      toast.error('Claim submission could not be confirmed. Check My claims before retrying.')
     } finally {
       setBusy(null)
     }
@@ -554,7 +570,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     if (!immediate || playerWaiverHoldUntil(player, settings)) return setDrawer({ player, immediate: false })
     // A drop chosen on the player card: the sheet opens with it picked, so the manager sees the swap.
     if (handoffDrop && roster.ids.includes(handoffDrop)) return setDrawer({ player, immediate: true })
-    const open = roster.capacity == null ? true : roster.ids.length < roster.capacity
+    const open = roster.capacity == null ? true : heldCount < roster.capacity
     if (open) void addDrop(player, null)
     else setDrawer({ player, immediate: true })
   }
@@ -564,16 +580,16 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
    * one-tap add — a link must not make a roster move, so the sheet's own button is the confirmation.
    */
   useEffect(() => {
-    if (!handoffAdd || loading) return
+    if (!handoffAdd || loading || (useClaimRoster && movesClosed)) return
     const player = players.find((p) => p.id === handoffAdd)
     setHandoffAdd(null)
     if (!player) return
     setDrawer({ player, immediate: Boolean(immediate) && !playerWaiverHoldUntil(player, settings) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handoffAdd, loading, players])
+  }, [handoffAdd, loading, players, movesClosed, useClaimRoster])
 
   const patchClaim = async (claimId: string, patch: Record<string, unknown>) => {
-    const res = await fetch(`/api/waiver-wire/leagues/${id}/claims/${claimId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
+    const res = await fetch(`/api/waiver-wire/leagues/${id}/claims/${claimId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...actingHeaders }, body: JSON.stringify(patch) })
     if (!res.ok) {
       const j = await res.json().catch(() => ({}))
       toast.error(j?.error ?? 'Failed to update waiver claim')
@@ -590,13 +606,13 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     const b = ordered[j]!
     setClaims((prev) => prev.map((c) => (c.id === a.id ? { ...c, priorityOrder: b.priorityOrder } : c.id === b.id ? { ...c, priorityOrder: a.priorityOrder } : c)))
     const send = (c: Claim, priorityOrder: number) =>
-      fetch(`/api/waiver-wire/leagues/${id}/claims/${c.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ priorityOrder }) })
+      fetch(`/api/waiver-wire/leagues/${id}/claims/${c.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...actingHeaders }, body: JSON.stringify({ priorityOrder }) })
     const [ra, rb] = await Promise.all([send(a, b.priorityOrder), send(b, a.priorityOrder)]).catch(() => [null, null])
     if (!ra?.ok || !rb?.ok) toast.error('Could not reorder your claims.')
     await refreshMine()
   }
   const cancelClaim = async (claimId: string) => {
-    const res = await fetch(`/api/waiver-wire/leagues/${id}/claims/${claimId}`, { method: 'DELETE' })
+    const res = await fetch(`/api/waiver-wire/leagues/${id}/claims/${claimId}`, { method: 'DELETE', headers: actingHeaders })
     if (!res.ok) {
       const j = await res.json().catch(() => ({}))
       toast.error(j?.error ?? 'Failed to cancel waiver claim')
@@ -640,7 +656,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
           list where each row says Add (a free agent, now) or Claim (on waivers). Everything else is in Filters.
         */}
         <ScreenHead
-          eyebrow={[league.currentWeek && !predraftPhase ? `Week ${league.currentWeek}` : null, openBenchLabel(roster.capacity, roster.ids.length)].filter(Boolean).join(' · ') || undefined}
+          eyebrow={[league.currentWeek && !predraftPhase ? `Week ${league.currentWeek}` : null, openBenchLabel(roster.capacity, heldCount)].filter(Boolean).join(' · ') || undefined}
           title="Players"
         />
         {waiverLine && !predraftPhase ? <p className="nls-muted" data-testid="players-waiver-line">{waiverLine}</p> : null}
@@ -715,6 +731,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         An imported league (2026-11-22: it opens this screen too). A claim here never reaches the host, so say so before
         anyone files one, in the classic waiver page's own words (WaiverWirePage `shadow-league-waiver-notice`).
       */}
+      {claimReadError && <p role="alert">{claimReadError} <button type="button" className="nls-btn" onClick={() => void refreshMine()}>Retry</button></p>}
       {settings?.writeAuthority?.shadow === true ? (
         <p className="nls-muted" data-testid="shadow-league-waiver-notice">
           Claims here are recommendations held inside AllFantasy — nothing is submitted to {settings.writeAuthority.sourceLabel || 'your host platform'}. Enter the move there before your league&apos;s waiver deadline for it to count.
@@ -993,7 +1010,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         player={drawer ? { id: drawer.player.id, name: drawer.player.name, position: drawer.player.position, team: drawer.player.team, headshotUrl: mediaOf(drawer.player.id)?.headshotUrl ?? null, teamLogoUrl: mediaOf(drawer.player.id)?.teamLogoUrl ?? null } : null}
         faabMode={drawer?.immediate ? false : faabMode}
         faabRemaining={roster.faab}
-        hasOpenRosterSpot={drawer?.immediate ? false : roster.capacity == null || roster.ids.length < roster.capacity}
+        hasOpenRosterSpot={drawer?.immediate ? false : roster.capacity == null || heldCount < roster.capacity}
         rosterPlayerIds={roster.ids}
         rosterPlayers={roster.names}
         initialDropId={(drawer?.dropId ?? null) || (handoffDrop && roster.ids.includes(handoffDrop) ? handoffDrop : null)}

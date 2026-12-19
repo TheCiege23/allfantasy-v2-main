@@ -71,6 +71,7 @@ type LeagueTabsProps = {
    * The page draws Open League in the league context bar's identity line instead (the bar is on
    * this screen), so this row omits its own and, inside the shell, takes no space at all.
    */
+  openWaivers?: boolean
   openTeam?: boolean
   openScores?: boolean
   workspaceLinkElsewhere?: boolean
@@ -80,7 +81,8 @@ type LeagueTabsProps = {
  * "Open League ↗" — the league's own workspace. Shared by this row and the context bar, which
  * carries it when present so the pill does not cost a row of its own (2026-11-05).
  */
-export function OpenLeagueLink({ leagueId, platform = null, openTeam = false, openScores = false }: { openTeam?: boolean; openScores?: boolean; leagueId: string; platform?: string | null }) {
+export function OpenLeagueLink({ leagueId, platform = null, openWaivers = false, openTeam = false, openScores = false }: { openWaivers?: boolean; openTeam?: boolean; openScores?: boolean; leagueId: string; platform?: string | null }) {
+  if (openWaivers) return <WorkspaceLink href={leagueWorkspaceHref(leagueId) + '?view=waivers'} platform={platform} />
   if (openTeam) return <WorkspaceLink href={leagueWorkspaceHref(leagueId) + '?view=team'} platform={platform} />
   return openScores ? <ScoresWorkspaceLink leagueId={leagueId} platform={platform} /> :
     <WorkspaceLink href={leagueWorkspaceHref(leagueId)} platform={platform} />
@@ -145,6 +147,7 @@ export function LeagueTabs({
   platform = null,
   compact = false,
   commissionerHref,
+  openWaivers = false,
   openTeam = false,
   openScores = false,
   workspaceLinkElsewhere = false,
@@ -245,7 +248,7 @@ export function LeagueTabs({
                 </details>
               ) : null}
             </div>
-            {workspaceLinkElsewhere ? null : <OpenLeagueLink leagueId={leagueId} openTeam={openTeam} openScores={openScores} platform={platform} />}
+            {workspaceLinkElsewhere ? null : <OpenLeagueLink leagueId={leagueId} openWaivers={openWaivers} openTeam={openTeam} openScores={openScores} platform={platform} />}
           </div>
         )
       })()}

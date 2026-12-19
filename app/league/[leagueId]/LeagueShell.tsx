@@ -151,6 +151,7 @@ import { isNflRedraftCoreDashboardFromUserLeague, isNflRedraftCoreDashboardLeagu
 import { DraftTab } from './tabs/DraftTab'
 import { PredraftDraftHome } from '@/components/league/draft-home/PredraftDraftHome'
 import { formatScoringMode } from '@/lib/league-settings-home/buildLeagueSettingsHome'
+import { DynastyWaivers } from '@/components/core-app/screens/DynastyWaivers'
 import { DynastyTeam } from '@/components/core-app/screens/DynastyTeam'
 import { TeamTab } from './tabs/TeamTab'
 import { LeagueTab } from './tabs/LeagueTab'
@@ -745,6 +746,10 @@ export function LeagueShell({
     }
     // One shared predicate (lib/league/isDynastyLeague.ts): this used to read `leagueType` only, exact case.
     if (isDynastyLeague(league)) {
+      if (!base.some(tab => tab.id === 'waivers')) {
+        const at = base.findIndex(tab => ['team', 'roster', 'squad'].includes(tab.id)) + 1
+        base = [...base.slice(0, at), { id: 'waivers', label: 'Waivers' }, ...base.slice(at)]
+      }
       // Football's compact tab list omits scores. Other sports may already have it.
       if (!base.some(tab => tab.id === 'scores')) {
         const at = base.findIndex(tab => tab.id === 'matchups' || tab.id === 'matchup') + 1
@@ -2835,6 +2840,9 @@ function LeagueTabRouter({
   // Draft also carries the offseason pipeline: who moves up, the rookie pool, the commissioner's checklist.
   const oneLeagueDraft = (screen: ReactNode) =>
     otherHalf('draft', pairable ? <CollegeProDraftPipeline leagueId={leagueId}>{screen}</CollegeProDraftPipeline> : screen)
+  if (activeTab === 'waivers' && isDynastyLeague(selectedLeague)) {
+    return otherHalf('waivers', <DynastyWaivers key={leagueId} league={selectedLeague} />)
+  }
   if (nativeScreen) {
     const firstTab = (...ids: string[]) => ids.find((id) => tabDefs.some((t) => t.id === id)) ?? ids[0]
     const goTo = (id: string) =>
