@@ -286,6 +286,7 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
       data-redraft={identity ? 'true' : undefined}
       data-testid="league-war-room-tab"
     >
+      {isDynasty && !dashboardEmbed ? <DynastyPostseason plan native leagueId={league.id} week={league.currentWeek} /> : null}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -322,10 +323,7 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
         </Link>
       </header>
 
-      {/* Dynasty leagues get the dynasty-horizon War Room (value/age/direction) FIRST: the plan upsell used to sit above
-          it, so on a phone the panel about this league began a screen and a half down. */}
       {isDynasty ? <DynastyWarRoomPanel leagueId={league.id} /> : null}
-      {isDynasty && !dashboardEmbed ? <DynastyPostseason plan native leagueId={league.id} week={league.currentWeek} /> : null}
 
       {/* Guillotine leagues get the survival-first War Room (elimination risk / FAAB / weekly plan) FIRST: in a Guilly
           league the plan upsell used to sit above it, a screen and a half of scrolling on a phone before this week. */}
