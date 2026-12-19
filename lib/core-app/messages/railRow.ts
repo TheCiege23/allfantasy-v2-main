@@ -143,6 +143,8 @@ export const railRowMessages = defineMessages({
     sectionToggleAria: (name: string, count: number, folded: boolean) =>
       `${name}, ${count} ${count === 1 ? 'league' : 'leagues'} — ${folded ? 'show' : 'hide'}`,
     /* Filter chips above the list. */
+    noScopeMatch: 'No leagues match. Choose All to reset.',
+    hostedSource: 'On AF', syncedSource: 'Synced',
     filterGroupAria: 'Filter leagues',
     filterLabel: (f: 'all' | 'live' | 'commissioner' | 'needs'): string =>
       f === 'all' ? 'All' : f === 'live' ? 'Live' : f === 'commissioner' ? 'Commissioner' : 'Needs action',
@@ -275,6 +277,8 @@ export const railRowMessages = defineMessages({
     needsUnknown: 'No pudimos revisar las alineaciones',
     sectionToggleAria: (name, count, folded) =>
       `${name}, ${count} ${count === 1 ? 'liga' : 'ligas'} — ${folded ? 'mostrar' : 'ocultar'}`,
+    noScopeMatch: 'Ninguna liga coincide. Elige Todas para restablecer.',
+    hostedSource: 'En AF', syncedSource: 'Sincronizadas',
     filterGroupAria: 'Filtrar ligas',
     filterLabel: (f) =>
       f === 'all' ? 'Todas' : f === 'live' ? 'En vivo' : f === 'commissioner' ? 'Comisionado' : 'Requieren acción',

@@ -29,6 +29,8 @@ export type LeagueRailData = {
   /** Resolved crest per league id (logo, Sleeper avatar, or the league type's artwork). */
   imageUrls: Record<string, string | null>
   /** Your record and place per league — "6-3 · 2nd" (lib/core-app/railRecords.ts). */
+  positions?: Record<string, import('@/lib/core-app/playoffPosition').PlayoffPosition | null>
+  brackets?: Record<string, import('@/lib/core-app/playoffBracketStatus').PlayoffBracketStatus>
   records?: Record<string, RailRecord>
   /** The account's favorites, pinned on top, and its saved order (leaguePreferences.ts). */
   favoriteIds?: string[]
@@ -157,6 +159,7 @@ export function LeagueRailRow({
   href,
   active,
   expanded,
+  compact,
   isCommissioner,
   onClick,
   unread = 0,
@@ -169,6 +172,7 @@ export function LeagueRailRow({
   href: string
   active: boolean
   /** False draws the crest alone — the collapsed rail. */
+  compact?: boolean
   expanded: boolean
   isCommissioner?: boolean
   onClick?: () => void
@@ -188,6 +192,7 @@ export function LeagueRailRow({
     <Link
       href={href}
       className="nl-rail-tile"
+      data-compact-league={compact && !active && !favorite && !view.isLive && !view.attention?.length || undefined}
       data-platform={view.platform}
       data-active={active ? 'true' : undefined}
       data-live={view.isLive ? 'true' : undefined}

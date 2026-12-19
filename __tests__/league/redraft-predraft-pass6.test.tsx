@@ -55,9 +55,11 @@ describe('League page / standings / lineup / switcher wiring', () => {
     expect(read('app/league/[leagueId]/LeagueShell.tsx')).toMatch(/<NativeLeaguePageScreen[^\n]*teams=\{teamSlots\.map/)
   })
 
-  it('shows the bench before the draft and opens the switcher on all leagues', () => {
+  it('shows the bench before the draft and defaults to all leagues without clearing a saved scope on open', () => {
     expect(read('components/league/native/screens/NativeLineupScreen.tsx')).toMatch(/data-testid="lineup-predraft-bench"/)
-    expect(read('components/league/native/NativeLeagueWorkspace.tsx')).toMatch(/setFilter\('All'\)/)
+    expect(read('lib/core-app/leagueView.ts')).toMatch(/defaultLeagueView: LeagueView = \{[^}]*rail: 'all'/)
+    const workspace = read('components/league/native/NativeLeagueWorkspace.tsx')
+    expect(workspace).toMatch(/const openSwitcher = \(\) => \{ setQuery\(''\); setSwitcherOpen\(true\) \}/)
   })
 
   it('texts the draft reminder only to managers who ticked the box, still behind phone + consent + quiet hours', () => {

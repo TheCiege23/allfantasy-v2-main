@@ -31,6 +31,8 @@ import { competitionStatus, competitionStatusSelect } from '@/lib/league/competi
 import { LeagueShellClient } from './LeagueShellClient'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { getRailMatchups } from '@/lib/core-app/railMatchups'
+import { playoffPosition } from '@/lib/core-app/playoffPosition'
+import type { RailRecord } from '@/lib/core-app/railRecordRank'
 import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import { readUrgencyLeagueIds } from '@/lib/core-app/urgencyBadges'
@@ -479,7 +481,7 @@ export default async function LeaguePage(
        * league id (null for a CSV-era row: the homepage, as before). Every other platform: unchanged.
        * DB read only (no query at all for a non-Fantrax league), never throws.
        */
-      const [draftSetupSession, railMatchups, railRecords, playoffBracket, railPrefs, railNeeds, fantraxIds, intelligenceDepth, keeperSeason] = await Promise.all([
+      const [draftSetupSession, railMatchups, railRecords, playoffBrackets, railPrefs, railNeeds, fantraxIds, intelligenceDepth, keeperSeason] = await Promise.all([
         prisma.draftSession.findFirst({
           where: { leagueId },
           orderBy: CURRENT_DRAFT_SESSION_ORDER,
@@ -502,9 +504,7 @@ export default async function LeaguePage(
          * no pinned section, the list in its own order.
          */
         getRailRecords(userId, allLeagues.map((l) => l.id)).catch(() => ({})),
-        isNativePlatform(league.platform)
-          ? getRailPlayoffBrackets(userId, [leagueId]).then(statuses => statuses[leagueId]).catch(() => undefined)
-          : undefined,
+        getRailPlayoffBrackets(userId, allLeagues.map(l => l.id)).catch(() => null),
         getLeaguePreferences(userId).catch(() => null),
         /*
          * What needs you per league — the /core tab badges' own cached facts (urgencyBadges.ts), read
@@ -538,6 +538,11 @@ export default async function LeaguePage(
         // AF Intelligence: the rail's AF projection only for AF Pro, AF Commissioner and AF Supreme.
         matchups: afIntelligenceFor(railMatchups?.byLeague ?? {}, intelligenceDepth),
         records: railRecords,
+        brackets: playoffBrackets ?? {},
+        positions: Object.fromEntries(allLeagues.map(l => [l.id, playoffPosition({
+          settings: (l.settings as Record<string, unknown> | null) ?? undefined,
+          status: l.status ?? undefined, lifecycleState: l.lifecycleState, teamCount: l.leagueSize ?? 0,
+        }, railTypeKeys.get(l.id) ?? '', (railRecords as Record<string, RailRecord>)[l.id])])),
         favoriteIds: railPrefs?.favorites ?? [],
         order: railPrefs?.order ?? [],
         hiddenIds: railPrefs?.hidden ?? [],
@@ -573,7 +578,7 @@ export default async function LeaguePage(
           <LeagueDisplayPreferences hidden={readHiddenLeagueSections(userProfile?.notificationPreferences)}>
           <LeagueShellClient
             league={leagueForShell}
-            playoffBracket={playoffBracket}
+            playoffBracket={isNativePlatform(league.platform) ? playoffBrackets?.[leagueId] : undefined}
             competitionTrackerEnabled={showTracker}
             userTeam={userTeam}
             isOwner={isOwner}

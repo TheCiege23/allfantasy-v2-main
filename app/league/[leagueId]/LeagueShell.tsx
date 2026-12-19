@@ -1906,6 +1906,7 @@ export function LeagueShell({
           />
         ) : null}
         <NativeLeagueWorkspace
+          viewerId={userId}
           native={nativeWorkspace}
           selectInitialTab={!nativeWorkspace}
           keeperSelectionOpen={keeperSelectionOpen}

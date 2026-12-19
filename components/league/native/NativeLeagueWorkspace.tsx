@@ -29,6 +29,11 @@ import { unreadBadgeText } from '@/lib/league/leagueRailStatus'
 import { LeagueRailRow, useLeagueRail, type LeagueRailData, type LeagueRailRowView } from './LeagueRail'
 import { hideLeagueForAccount, RailLeagueMenu, saveLeaguePreference, useRailDrag, useRailHold } from '@/components/core-app/RailLeagueMenu'
 import { useMessages } from '@/components/i18n/useMessages'
+import { useLeagueView } from '@/components/core-app/useLeagueView'
+import { LeagueScopeChips, leagueScope, LeagueViewToggle } from '@/components/core-app/LeagueScopeChips'
+import { PlayoffFilterSelect } from '@/components/core-app/PlayoffFilterSelect'
+import { clearLeagueFilters } from '@/lib/core-app/leagueView'
+import { matchesPlayoffFilter, playoffCounts } from '@/lib/core-app/playoffFilter'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import { useOptionalLanguage as useNativeLeagueLanguage } from '@/components/i18n/LanguageProviderClient'
 import { tOr } from '@/lib/i18n/tInterpolate'
@@ -57,6 +62,7 @@ import './redraft-identity.css'
 import '@/components/guillotine/guillotine-identity.css'
 
 type Props = AppShellProps & {
+  viewerId?: string | null
   /**
    * Hosted on AllFantasy. Since 2026-11-22 an imported league gets this same workspace too (owner: "imported leagues
    * look one way and native look another… should look more like the zombie league"), so `native` no longer picks the
@@ -165,7 +171,7 @@ function useLeagueUnread(enabled: boolean, refreshKey: unknown) {
 
 const SWITCHER_GROUP_ORDER = ['needs', 'live', 'other'] as const
 
-export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importActions = null, headingBadges = null, playoffIndicator = null, memberMenu = null, headingExtras = null, leagueActions, league, leagues, tabs, activeTab, isCommissioner, onSelectTab, selectInitialTab = true, keeperSelectionOpen = false, onOpenSettings, rail, guillotineBanner = null, seasonFacts = null, seasonClock: seasonClockProp, children, ...shell }: Props) {
+export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null, importActions = null, headingBadges = null, playoffIndicator = null, memberMenu = null, headingExtras = null, leagueActions, league, leagues, tabs, activeTab, isCommissioner, onSelectTab, selectInitialTab = true, keeperSelectionOpen = false, onOpenSettings, rail, guillotineBanner = null, seasonFacts = null, seasonClock: seasonClockProp, children, ...shell }: Props) {
   /** The older shell survives only for an imported league shown inside the dashboard iframe. */
   const workspace = native || !shell.embedCenterOnly
   const [memberMenuOpen, setMemberMenuOpen] = useState(false)
@@ -202,7 +208,7 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   const [query, setQuery] = useState('')
   const { t: tNl, tInterpolate: tNlVars } = useNativeLeagueLanguage()
   const phaseLabel = (value: string) => tOr(tNl, PHASE_KEYS[value] ? `nativeLeague.phase.${PHASE_KEYS[value]}` : null, value)
-  const [filter, setFilter] = useState('All')
+  const { view: prefs, update, chooseView } = useLeagueView(viewerId)
   const searchRef = useRef<HTMLInputElement>(null)
   const switcherRef = useRef<HTMLDialogElement>(null)
   const moreRef = useRef<HTMLDialogElement>(null)
@@ -323,7 +329,7 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
     () => railSections(orderedLeagues, favoriteSet, new Set(needsKey ? needsKey.split('|') : [])),
     [orderedLeagues, favoriteSet, needsKey],
   )
-  const [railFilter, setRailFilter] = useState<RailFilter>('all')
+  const railFilter = prefs.rail
   const [foldedSports, setFoldedSports] = useState<string[]>([])
   useEffect(() => {
     try {
@@ -402,19 +408,29 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   const choose = (id: string) => { onSelectTab(id) }
   // Opens on All every time (owner, 2026-11-28: "it should show all leagues so the user can choose"): a filter left on
   // "On AF" last time hid every synced league the next time the switcher opened.
-  const openSwitcher = () => { setQuery(''); setFilter('All'); setSwitcherOpen(true) }
-  const commissionerCount = leagues.filter(row => row.isCommissioner).length
-  const visibleLeagues = leagues.filter(row => {
-    const hosted = isNativePlatform(row.platform)
-    if (!row.name.toLowerCase().includes(query.toLowerCase())) return false
-    if (filter === 'Commissioner') return row.isCommissioner
-    return filter === 'All' || filter === 'On AF' && hosted || filter === 'Synced' && !hosted || filter === 'Live' && nativeLeaguePhase(row) === 'Regular season'
-  })
-  const leagueTile = (row: UserLeague, expanded = false, onClick?: () => void, view: LeagueRailRowView = railView(row), section?: string) => <LeagueRailRow key={row.id} view={view} href={leagueSectionHref(row, activeTab)} active={row.id === league.id} expanded={expanded} isCommissioner={row.isCommissioner} onClick={onClick} unread={unread[row.id] ?? 0} favorite={favoriteSet.has(row.id)} hold={section && !drag.reorderMode ? hold : undefined} drag={section ? drag : undefined} section={section} />
+  const openSwitcher = () => { setQuery(''); setSwitcherOpen(true) }
+  const leagueTile = (row: UserLeague, expanded = false, onClick?: () => void, view: LeagueRailRowView = railView(row), section?: string) => <LeagueRailRow key={row.id}
+    compact={orderedLeagues.length > 10 && !prefs.full && !matchesPlayoffFilter('active', null, rail?.brackets?.[row.id])} view={view} href={leagueSectionHref(row, activeTab)} active={row.id === league.id} expanded={expanded} isCommissioner={row.isCommissioner} onClick={onClick} unread={unread[row.id] ?? 0} favorite={favoriteSet.has(row.id)} hold={section && !drag.reorderMode ? hold : undefined} drag={section ? drag : undefined} section={section} />
   const railFacts = new Map<string, RailRowFacts>(orderedLeagues.map(row => [row.id, { live: railView(row).isLive, commissioner: Boolean(row.isCommissioner), needs: Boolean(railView(row).attention?.length) }]))
   const railCounts = railFilterCounts([...railFacts.values()])
-  const showRailFilters = railExpanded && leagues.length >= RAIL_FILTER_MIN_LEAGUES
-  const activeRailFilter: RailFilter = showRailFilters && railCounts[railFilter] > 0 ? railFilter : 'all'
+  const commissionerCount = railCounts.commissioner
+  const scope = leagueScope(prefs, favoriteSet)
+  const activeRailFilter: RailFilter = railCounts[railFilter] > 0 ? railFilter : 'all'
+  const setRailFilter = (value: RailFilter) => update(value === 'all' ? clearLeagueFilters : { rail: value, chip: null })
+  const scoped = orderedLeagues.filter(row =>
+    passesRailFilter(activeRailFilter, railFacts.get(row.id) ?? null) && scope.matches(row))
+  const counts = playoffCounts(scoped.map(row => ({ position: rail?.positions?.[row.id], bracket: rail?.brackets?.[row.id] })))
+  const filtered = scoped.filter(row => matchesPlayoffFilter(prefs.playoffs, rail?.positions?.[row.id], rail?.brackets?.[row.id]))
+  const ids = new Set(filtered.map(row => row.id))
+  const visibleLeagues = filtered.filter(row => row.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const narrowed = scope.active || prefs.playoffs !== 'all' || prefs.source !== 'all' || activeRailFilter !== 'all'
+  const showRailFilters = railExpanded && (narrowed || leagues.length >= RAIL_FILTER_MIN_LEAGUES || Object.values(counts).some(Boolean))
+  const sharedControls = <>
+    {orderedLeagues.length > 10 && <LeagueViewToggle full={prefs.full} chooseView={chooseView} />}
+    <LeagueScopeChips view={{ ...prefs, source: 'all' }} favorites={favoriteSet} update={update} />
+    <PlayoffFilterSelect value={prefs.playoffs} counts={counts} onChange={playoffs => update({ playoffs })} />
+  </>
+  const sourceLabel = (value: string) => tOr(tNl, `nativeLeague.switcher.filter.${SWITCHER_FILTER_KEYS[value]}`, value)
   const pinLeague = (id: string) => {
     const next = toggleFavorite(favoriteIds, id)
     setFavoriteOverride(next)
@@ -436,13 +452,23 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   /* The open list: chips, then each section under a heading that folds. The 42px list: crests only, in the same order. */
   const railList = railExpanded ? <>
     {drag.reorderMode ? <div className="af-rail-reorder-bar" role="status"><span>{railMsg.reorderHint}</span><button type="button" className="af-rail-reorder-done" onClick={() => drag.setReorderMode(false)}>{railMsg.menuDone}</button></div> : null}
-    {showRailFilters ? <div className="af-rail-filters" role="group" aria-label={railMsg.filterGroupAria}>{RAIL_FILTERS.filter(f => f === 'all' || railCounts[f] > 0).map(f => <button key={f} type="button" className="af-rail-filter" aria-pressed={activeRailFilter === f} data-filter={f} onClick={() => setRailFilter(f)}>{railMsg.filterLabel(f)}<span className="af-rail-filter-count af-num">{railCounts[f]}</span></button>)}</div> : null}
+    {showRailFilters && <div className="af-rail-filters" role="group" aria-label={railMsg.filterGroupAria}>
+      {RAIL_FILTERS.filter(f => f === 'all' || railCounts[f] > 0).map(f =>
+        <button key={f} type="button" className="af-rail-filter" aria-pressed={f === 'all' ? !narrowed : activeRailFilter === f}
+          data-filter={f} onClick={() => setRailFilter(f)}>{railMsg.filterLabel(f)}
+          <span className="af-rail-filter-count af-num">{railCounts[f]}</span>
+        </button>)}
+      {prefs.source !== 'all' && <button type="button" className="af-rail-filter" aria-pressed="true"
+        onClick={() => update({ source: 'all' })}>{sourceLabel(prefs.source === 'hosted' ? 'On AF' : 'Synced')} ×</button>}
+      {sharedControls}
+    </div>}
+    {narrowed && !filtered.length && <p role="status">{tNl('nativeLeague.switcher.noMatch')}</p>}
     {sections.map(section => {
       const key = section.key ?? 'other'
       const favorites = section.key === FAVORITES_SECTION
       const needsBlock = section.key === NEEDS_SECTION
-      const folded = activeRailFilter === 'all' && foldedSports.includes(key)
-      const rows = section.rows.filter(r => passesRailFilter(activeRailFilter, railFacts.get(r.id) ?? null))
+      const folded = !narrowed && foldedSports.includes(key)
+      const rows = section.rows.filter(r => ids.has(r.id))
       if (rows.length === 0) return null
       const headed = sections.length > 1 || favorites || needsBlock
       const label = needsBlock ? railMsg.needsHeading : favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key)
@@ -614,18 +640,24 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
       <div className="nl-switcher-actions" data-testid="nl-switcher-actions"><Link className="nl-button nl-primary" href="/create-league">{tNl('nativeLeague.switcher.createLeague')}</Link><Link className="nl-button" href="/import">{tNl('nativeLeague.switcher.importLeague')}</Link></div>
       <label className="nl-switcher-search"><Search size={18} aria-hidden /><input ref={searchRef} autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder={tNl('nativeLeague.switcher.search')} aria-label={tNl('nativeLeague.switcher.search')} /></label>
       <div className="nl-switcher-filters" role="group" aria-label={tNl('nativeLeague.switcher.filtersAria')}>
-        <button type="button" aria-pressed={filter === 'All'} onClick={() => setFilter('All')}>
-          {tNlVars('nativeLeague.switcher.filterAll', { count: leagues.length })}
+        <button type="button" aria-pressed={!narrowed} onClick={() => setRailFilter('all')}>
+          {tNlVars('nativeLeague.switcher.filterAll', { count: railCounts.all })}
         </button>
         {commissionerCount > 0 && <button type="button" data-filter="commissioner"
-          aria-pressed={filter === 'Commissioner'} onClick={() => setFilter('Commissioner')}>
+          aria-pressed={activeRailFilter === 'commissioner'} onClick={() => setRailFilter('commissioner')}>
           {railMsg.filterLabel('commissioner')} {commissionerCount}
         </button>}
-        {['On AF', 'Synced', 'Live'].map(value => (
-          <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
-            {tOr(tNl, `nativeLeague.switcher.filter.${SWITCHER_FILTER_KEYS[value]}`, value)}
+        {(['hosted', 'synced'] as const).map(source => (
+          <button key={source} type="button" aria-pressed={prefs.source === source}
+            onClick={() => update({ source: prefs.source === source ? 'all' : source })}>
+            {sourceLabel(source === 'hosted' ? 'On AF' : 'Synced')}
           </button>
         ))}
+        {(['live', 'needs'] as const).filter(f => railCounts[f] > 0).map(f =>
+          <button key={f} type="button" aria-pressed={activeRailFilter === f} onClick={() => setRailFilter(f)}>
+            {railMsg.filterLabel(f)} {railCounts[f]}
+          </button>)}
+        {sharedControls}
       </div>
       <div className="nl-switcher-list">{switcherRows.length ? SWITCHER_GROUP_ORDER.map(group => {
         const rows = switcherRows.filter(item => item.view.status.group === group)

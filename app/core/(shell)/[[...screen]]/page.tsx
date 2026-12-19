@@ -1857,6 +1857,7 @@ export default async function AfCorePage({
   return (
     <AfCoreShell
       journeyViewerId={userId}
+      viewerId={userId}
       welcomeUsername={shellUser?.username}
       nativeLeague={!!selectedLeagueId && !!selectedLeaguePlatform && !isImportedPlatform(selectedLeaguePlatform)}
       /* Redraft identity for a native or positively-redraft imported ?league= (lib/core-app/coreShellRedraftIdentity.ts); null = default look. */
@@ -6123,6 +6124,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         <LeaguesPortfolioSwitch current="leagues" language={language} />
         <MyLeaguesV4
           key={JSON.stringify([sp.playoffs, sp.commissioner, sp.playoffScope])}
+          favoriteIds={[...favoriteIds]}
           playoffRun={playoffRun}
           viewerId={userId}
           leagues={applyLeagueOrder(myLeagues?.leagues ?? [], ctx.leaguePrefs.order)}
