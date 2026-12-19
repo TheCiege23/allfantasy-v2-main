@@ -46,6 +46,7 @@ export type GlanceRow = {
   href: string
   reasons: GlanceReason[]
   runAt?: number | null
+  lineupCheck?: { checkedAt: string; week: number | null }
   kickoff?: string | null
   score: { you: number; opponent: number; opponentName: string } | null
   /** Guillotine and elimination only — the home holds no playoff odds. */
@@ -117,6 +118,9 @@ function rowOf(l: Dash34League, island: boolean): GlanceRow {
     // to the league, the way the old league card linked it.
     href: waiver ? '/core/waivers?league=' + encodeURIComponent(l.id)
       : lineup ? lineupHref(l.id) : reasons.length > 0 ? l.href || leagueEntryHref(l) : leagueEntryHref(l),
+    ...(l.lineupVerification?.source === 'Sleeper' ? {
+      lineupCheck: { checkedAt: l.lineupVerification.checkedAt, week: l.lineupVerification.week },
+    } : {}),
     kickoff: l.hurtStarterKickoffAt ?? null,
     reasons,
     score: l.score ?? null,

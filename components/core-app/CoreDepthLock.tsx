@@ -48,13 +48,36 @@ function LockIcon() {
  * steering, which 3.1.3 forbids. So that build says only what is true there: this part is not
  * included with the account. An account that already has the plan never sees a lock.
  */
+// Decorative examples only. Never render a hidden tool or pass its data into a preview.
+const examples = {
+  player_depth: ['Trade history', 'Historial de intercambios', 'M4 30h51l-7 -7m7 7-7 7M110 12H59l7 7m-7 -7 7 -7'],
+  trade_depth: ['Trade breakdown', 'Análisis del intercambio', 'M6 10h68M6 22h100M6 34h48'],
+  decision_history: ['Decision history', 'Historial de decisiones', 'M8 9h1m12 0h85M8 22h1m12 0h58M8 35h1m12 0h72'],
+  commissioner_depth: ['Automation recipes', 'Recetas de automatización', 'M6 12h65m23 0h14M6 32h20m23 0h59M82 12h1M37 32h1'],
+}
+
+function LockExample({ depth, lang }: { depth: CoreDepthAccess['depth']; lang?: string }) {
+  if (!(depth in examples)) return null
+  const [en, es, path] = examples[depth as keyof typeof examples]
+  const spanish = lang?.toLowerCase().startsWith('es')
+  return (
+    <div className="af-lock-example">
+      <svg viewBox="0 0 114 44" width="114" height="44" aria-hidden="true" focusable="false">
+        <path d={path} fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span>{spanish ? 'Ejemplo ficticio' : 'Illustrative sample'}<b>{spanish ? es : en}</b></span>
+    </div>
+  )
+}
+
 export function CoreDepthLock({
-  access, what, lang, benefit, source, children,
+  access, what, lang, benefit, source, children, showExample,
 }: {
   access: CoreDepthAccess
   what?: string
   lang?: string
   benefit?: string
+  showExample?: boolean
   source?: string
   children?: ReactNode
 }) {
@@ -67,6 +90,7 @@ export function CoreDepthLock({
         <span data-ios-purchase>{c.head(subject, access.planName)}</span>
         <span data-ios-purchase-alt>{c.headAlt(subject)}</span>
       </p>
+      {showExample && !access.unlocked && <LockExample depth={access.depth} lang={lang} />}
       <p className="af-core-lock-body">
         <span data-ios-purchase>{benefit ?? c.body}</span>
         <span data-ios-purchase-alt>{c.bodyAlt}</span>

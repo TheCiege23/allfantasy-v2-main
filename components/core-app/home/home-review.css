@@ -1,0 +1,28 @@
+.af-hgl .af-week-checks {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  margin: 0 0 14px;
+  color: var(--text2);
+  font: 500 14px/1.45 var(--field-body, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+.af-week-checks summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-height: 44px;
+  padding-block: 6px;
+  cursor: pointer;
+}
+.af-week-checks summary::-webkit-details-marker { display: none; }
+.af-week-checks summary b { color: var(--text); font-size: 15px; }
+.af-week-checks summary b::after { content: ' ＋'; color: var(--accent); }
+.af-week-checks[open] summary b::after { content: ' −'; }
+.af-week-checks p { margin: 4px 0; max-width: 72ch; }
+.af-week-checks a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); }
+.af-hgl .af-week-stamp { font: 600 13px/1.4 var(--field-body, sans-serif); color: var(--text2); }
+.af-hgl .af-week-stamp[data-old] { color: var(--warn, #ffcd6c); }
+.af-hgl .af-week-unknown { display: none; }
+.af-hgl:has(.af-week-checks[open]) .af-week-unknown { display: block; }
+.af-week-stamp time { white-space: nowrap; }
