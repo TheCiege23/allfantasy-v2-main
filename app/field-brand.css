@@ -155,6 +155,7 @@ html:not([data-mode='light']) .af-core.af-league-workspace [data-testid='league-
   background-size: 100% 440px, min(680px, 90%) auto, 100% 440px;
 }
 html body .af-core :is([data-dynasty-weekly], [data-dynasty-live]) .af-pg-head .af-pg-title,
+html body .af-core[data-dynasty-team] .af-mtg-head .af-hg-title,
 html body .af-core.af-shell :is(.af-pg-head .af-pg-title, .af-mtg-head .af-hg-title, .af-mug-head .af-hg-title) {
   font: 400 clamp(26px, 2.8vw, 38px)/1.16 var(--field-display);
   letter-spacing: 0;
@@ -193,6 +194,7 @@ body [data-league-skin] .af-lsk-hero-title {
 }
 
 /* Handwritten accents belong to short section titles, never column labels. */
+html body .af-core[data-dynasty-team] .af-mtg-head .af-hg-eyebrow,
 html body .af-core.af-shell :is(.af-mlr-tier-head h2, .af-sg-can-title,
   .af-pf-cmp-top > .af-label, .af-tc-create-title, .af-pf-home-title,
   .af-pf-matches .af-pf-section-head h2, .af-welcome-kicker, .af-mtg-head .af-hg-eyebrow, .af-mug-head .af-hg-eyebrow),
@@ -304,6 +306,7 @@ html body .af-core.af-shell .af-pf-cmp-top > .af-label {
 }
 
 .af-core.af-shell :is(.af-welcome, .af-core-bracket-promo, .af-pf-cmp-tiles),
+html body .af-core[data-dynasty-team] .af-mtg-head,
 html body .af-core.af-shell :is(.af-mtg-head, .af-mug-head, .af-wv-head, .af-tc-head, .af-core-league-settings .af-lsh-head) {
   border: 0;
   border-radius: 0;

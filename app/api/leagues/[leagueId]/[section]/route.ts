@@ -76,6 +76,7 @@ const HANDLERS: Record<string, () => Promise<Record<string, unknown>>> = {
   'ldi-heatmap': () => import('../ldi-heatmap/handler'),
   'legacy-score': () => import('../legacy-score/handler'),
   'lifecycle': () => import('../lifecycle/handler'),
+  'dynasty-team': () => import('../dynasty-team/handler'),
   'dynasty-live': () => import('../dynasty-live/handler'),
   'dynasty-weekly': () => import('../dynasty-weekly/handler'),
   'weekly-war-room': () => import('../weekly-war-room/handler'),
