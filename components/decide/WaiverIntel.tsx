@@ -18,7 +18,7 @@ import './broadcast-deck.css'
  * unstyled HTML (browser fonts, labels running into their values). The wrapper supplies `.bdx`
  * without the deck's full-page ground and maps its palette onto /core's own tokens.
  */
-export function WaiverIntel({ leagueId, surface = 'deck' }: { leagueId: string; surface?: 'deck' | 'core' }) {
+export function WaiverIntel({ leagueId, remaining, surface = 'deck' }: { leagueId: string; remaining?: number | null; surface?: 'deck' | 'core' }) {
   /* Shared with the lineup list on the same screen — one request between them (useWaiverIntel). */
   const { data, loading } = useWaiverIntel(leagueId)
   /*
@@ -135,7 +135,7 @@ export function WaiverIntel({ leagueId, surface = 'deck' }: { leagueId: string; 
                         {t.reasoning.length > 0 && surface !== 'core' ? <span className="bdx-reason">{reasons}</span> : null}
                       </span>
                       <span className="k" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {t.suggestedBid != null ? `${es ? 'oferta' : 'bid'} ~$${t.suggestedBid}` : '—'}
+                        {t.suggestedBid != null ? `${remaining != null && t.suggestedBid > remaining ? (es ? 'sobre presupuesto' : 'over budget') : es ? 'oferta' : 'bid'} ~$${t.suggestedBid}` : '—'}
                       </span>
                     </div>
                   )
