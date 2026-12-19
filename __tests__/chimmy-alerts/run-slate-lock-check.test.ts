@@ -263,6 +263,14 @@ describe('runSlateLockCheck', () => {
     expect(deps.optimize).not.toHaveBeenCalled()
   })
 
+  it('skips a playoff bye, an eliminated team and a consolation team — no lineup that matters (2026-12-19)', async () => {
+    deps.loadAudience = vi.fn(async () => new Map([['u1', [league('BYE'), league('OUT')]]]))
+    deps.loadStakes = vi.fn(async () => new Map([['BYE', 'bye'], ['OUT', 'out']] as const))
+    expect(await runSlateLockCheck({}, deps)).toMatchObject({ outcomes: { not_playing: 1 } })
+    expect(deps.optimize).not.toHaveBeenCalled()
+    expect(deps.loadStakes).toHaveBeenCalledWith('u1', ['BYE', 'OUT'], 6)
+  })
+
   it('honours the lineup_reminders switch before reading any lineup', async () => {
     deps.loadSettings = vi.fn(async () => {
       const p = getDefaultNotificationPreferences()

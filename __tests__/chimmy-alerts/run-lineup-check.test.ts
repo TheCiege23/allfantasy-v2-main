@@ -128,6 +128,28 @@ describe('runLineupCheck', () => {
     expect(notification.emailOverride?.html).not.toContain('League L1')
   })
 
+  it('in the playoffs, speaks only for a league whose team is playing for the title this week', async () => {
+    // Owner, 2026-12-19: a first-round bye, an eliminated team and a consolation team were all told to fix a lineup.
+    deps.loadAudience = vi.fn(async () => new Map([['u1', [league('L1'), league('L2'), league('L3'), league('L4')]]]))
+    deps.loadStakes = vi.fn(async () => new Map([['L1', 'bye'], ['L2', 'out'], ['L3', 'playing']] as const))
+    expect(await runLineupCheck({}, deps)).toMatchObject({ leaguesChecked: 2, outcomes: { sent: 1 } })
+    expect(deps.loadStakes).toHaveBeenCalledWith('u1', ['L1', 'L2', 'L3', 'L4'], 3)
+    // L4 has no reading (another platform, or no bracket): it is checked exactly as before.
+    expect(vi.mocked(deps.optimize).mock.calls.map((c) => c[0])).toEqual(['L3', 'L4'])
+  })
+
+  it('a user whose every league is a bye or out this week is not messaged, and costs no lineup read', async () => {
+    deps.loadStakes = vi.fn(async () => new Map([['L1', 'bye']] as const))
+    expect(await runLineupCheck({}, deps)).toMatchObject({ outcomes: { not_playing: 1 } })
+    expect(deps.optimize).not.toHaveBeenCalled()
+    expect(deps.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('a failed playoff read silences nothing', async () => {
+    deps.loadStakes = vi.fn(async () => { throw new Error('db down') })
+    expect(await runLineupCheck({}, deps)).toMatchObject({ outcomes: { sent: 1 } })
+  })
+
   it('does nothing outside the window before the main slate — not even reading the audience', async () => {
     deps.now = () => TUESDAY
     const run = await runLineupCheck({}, deps)

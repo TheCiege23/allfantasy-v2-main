@@ -18,8 +18,11 @@ export function bracketTeamStatus(team: string, qualified: boolean, games: reado
   return qualified || mine.length > 0 ? 'clinched' : null
 }
 
-/** Follow only winner links from the explicit first-place game. Placement paths may include their own semifinals. */
-export function sleeperBracketStatus(team: number, games: readonly SleeperBracketGame[]): PlayoffBracketStatus | null {
+/**
+ * The games on the road to the title: the explicit first-place game and every game whose WINNER feeds it.
+ * Placement paths (3rd, 5th…) and the losers bracket are not on it. Null without exactly one `p: 1` game.
+ */
+export function sleeperTitlePath(games: readonly SleeperBracketGame[]): { final: SleeperBracketGame; path: SleeperBracketGame[] } | null {
   const finals = games.filter(game => game.p === 1)
   if (finals.length !== 1) return null
   const final = finals[0]
@@ -34,7 +37,15 @@ export function sleeperBracketStatus(team: number, games: readonly SleeperBracke
     }
   }
   visit(final)
-  const titleGames = [...path].map(game => {
+  return { final, path: [...path] }
+}
+
+/** Follow only winner links from the explicit first-place game. Placement paths may include their own semifinals. */
+export function sleeperBracketStatus(team: number, games: readonly SleeperBracketGame[]): PlayoffBracketStatus | null {
+  const title = sleeperTitlePath(games)
+  if (!title) return null
+  const { final, path } = title
+  const titleGames = path.map(game => {
     const teams = [rosterIdOf(game.t1), rosterIdOf(game.t2)]
     const winner = rosterIdOf(game.w)
     return {
