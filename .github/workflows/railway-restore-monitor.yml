@@ -1,0 +1,31 @@
+name: Railway production restore monitor
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/railway-batched-deploy.mjs
+            scripts/railway-release-audit.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Inspect live commands and recent Railway releases
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_DEPLOY_TOKEN }}
+        run: node scripts/railway-release-audit.mjs monitor
+      - if: failure()
+        run: echo 'Inspect production before acting. See [recovery instructions](https://github.com/TheCiege23/allfantasy-v2-main/blob/main/docs/railway-web-recovery.md).' >> "$GITHUB_STEP_SUMMARY"

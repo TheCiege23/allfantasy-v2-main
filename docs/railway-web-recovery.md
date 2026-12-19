@@ -1,0 +1,10 @@
+# Recover the production web service
+
+The [restore monitor](https://github.com/TheCiege23/allfantasy-v2-main/actions/workflows/railway-restore-monitor.yml) reads Railway every ten minutes on GitHub's schedule. A failed run is the alert. GitHub can delay scheduled runs. The monitor has no automated deployment or migration action.
+
+1. Check the failed job and the active production deployment in Railway. A missing API response is inconclusive. A recently removed snapshot may already have been replaced. Check the current release before taking action.
+2. If an unsafe snapshot is serving traffic, first confirm that the service uses the build and pre-deploy commands documented in `scripts/league-release.cjs`. Review restored variables, schema compatibility and any migrations that ran. Use the Railway deployment UUID of the active release, never a historical target.
+3. Open [Railway deploy (batched)](https://github.com/TheCiege23/allfantasy-v2-main/actions/workflows/railway-deploy.yml), select Run workflow on main and enter the active UUID in `recovery_id`. Review main first. If main itself is broken, revert the offending code in a reviewed PR while retaining the current tests, deployment safeguards and migration history. Never reverse production data migrations as part of a code recovery.
+4. The workflow tests current main, waits for other builds, checks the active UUID again, then requests a fresh build of the tested revision. Railway runs the same tests before build and checks the proof before migrations. Confirm the replacement UUID and SHA in the job log and run the monitor again. A recent-history warning can persist for an hour.
+
+This does not change Railway permissions or intercept console restores. Avoid Rollback and Redeploy on historical images. Detection checks saved metadata and the current service, not the contents of a running container. It examines the last 30 records for recently removed releases and can miss brief restores outside that window. A direct administrator action can race the final check.

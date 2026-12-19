@@ -50,6 +50,10 @@ on:
       - "agent-tester/**"
   workflow_dispatch:
     inputs:
+      recovery_id:
+        description: "Optional recovery. Rebuild tested main only if this active Railway deployment UUID still matches."
+        required: false
+        type: string
       quiet_seconds:
         description: "Seconds to wait for more merges before deploying"
         required: false
@@ -144,13 +148,16 @@ jobs:
         with:
           ref: ${{ needs.regression.outputs.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/railway-batched-deploy.mjs
+          sparse-checkout: |
+            scripts/railway-batched-deploy.mjs
+            scripts/railway-release-audit.mjs
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - name: Deploy
         env:
+          RECOVERY_ID: ${{ inputs.recovery_id }}
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_DEPLOY_TOKEN }}
           PROJECT_ID: b13be9a3-b7ca-41c6-90cc-51cdf7cac3cf
           ENVIRONMENT_ID: 2e0aba38-9e21-4df0-9957-484a346da227

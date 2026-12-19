@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
+import { audit } from '../scripts/railway-release-audit.mjs'
 import { DeployError, runBatchedDeploy } from '../scripts/railway-batched-deploy.mjs'
 
 const SHA = 'a'.repeat(40)
@@ -240,5 +241,43 @@ describe('runBatchedDeploy', () => {
     const h = harness({ fetchImpl: fakeApi({ inFlight: [1, 0], statuses: ['BUILDING', 'SUCCESS'] }).fetchImpl })
     await runBatchedDeploy(h.opts)
     expect(h.logs.join('\n')).not.toContain(TOKEN)
+  })
+})
+
+describe('Railway web restore audit', () => {
+  const id = '12345678-0000-0000-0000-000000000001'
+  const commands = {
+    buildCommand: 'node scripts/league-release.cjs install && node scripts/league-release.cjs test && npm run build',
+    preDeployCommand: ['node scripts/league-release.cjs migrate'],
+  }
+  const meta = {
+    serviceManifest: { build: commands, deploy: commands },
+    reason: 'deploy', repo: 'TheCiege23/allfantasy-v2-main', branch: 'main', commitHash: SHA,
+  }
+  const live = { id, status: 'SUCCESS', meta }
+  const state = { serviceInstance: { ...commands, activeDeployments: [live] } }
+  it('accepts the guarded release and checks its revision', () => {
+    expect(audit(state, { expected: SHA })).toBe(id)
+    expect(() => audit(state, { expected: NEWER })).toThrow(/commit/)
+  })
+  it('distinguishes saved release settings from the current service settings', () => {
+    const old = { ...live, meta: { ...meta, serviceManifest: {} } }
+    const restored = { serviceInstance: { ...commands, activeDeployments: [old] } }
+    expect(() => audit(restored)).toThrow(/Unsafe live/)
+    expect(audit(restored, { replace: id })).toBe(id)
+    expect(() => audit(restored, { replace: id.slice(0, -1) + '2' })).toThrow(/changed/)
+    expect(() => audit({ serviceInstance: { ...restored.serviceInstance, buildCommand: 'npm run build' } }, { replace: id })).toThrow(/commands changed/)
+  })
+  it.each(['rollback', 'redeploy', 'unknown'])('flags %s even with matching commands', reason => {
+    const snapshot = { ...live, meta: { ...meta, reason } }
+    expect(() => audit({ serviceInstance: { ...commands, activeDeployments: [snapshot] } })).toThrow(/Unsafe live/)
+    const node = { ...snapshot, status: 'REMOVED', createdAt: new Date().toISOString() }
+    expect(() => audit({ ...state, deployments: { edges: [{ node }] } }, { recent: true })).toThrow(/recent removed/)
+  })
+  it('stops before mutation if the release changed while waiting for Railway', async () => {
+    const api = fakeApi({ inFlight: [1, 0] })
+    const h = harness({ fetchImpl: api.fetchImpl, beforeDeploy: () => audit(state, { replace: 'stale' }) })
+    await expect(runBatchedDeploy(h.opts)).rejects.toThrow(/changed/)
+    expect(api.calls.some(c => c.query.includes('serviceInstanceDeployV2'))).toBe(false)
   })
 })
