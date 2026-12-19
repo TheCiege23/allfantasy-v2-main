@@ -97,7 +97,7 @@ describe('the feature lock card links with its lock and its page', () => {
   it('the /core depth lock carries its page too', async () => {
     window.history.replaceState(null, '', '/core/players?id=p1')
     render(<CoreDepthLock access={{ depth: 'player_depth', label: 'Player depth', planName: 'AF Pro', upgradePath: '/upgrade?plan=pro', unlocked: false } as never} what="Player detail" />)
-    const link = screen.getByRole('link')
+    const link = screen.getByTestId('core-lock-cta')
     await waitFor(() => expect(paramsOf(link.getAttribute('href')).get('back')).toBe('/core/players?id=p1'))
     expect(paramsOf(link.getAttribute('href')).get('from')).toBe('lock_player_depth')
     expect(link.hasAttribute('data-ios-purchase')).toBe(true)

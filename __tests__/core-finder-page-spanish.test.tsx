@@ -909,7 +909,7 @@ describe('Player Finder — the whole page, in Spanish', () => {
       expect(l.textContent).toMatch(/: parte de AF Pro/)
       // Every lock links to AF Pro, names itself (from=lock_<depth>, lib/monetization/upgradeEntrySource.ts) and
       // carries the page it is on (back=, lib/monetization/lockReturn.ts).
-      expect(l.querySelector('a.af-core-lock-cta')?.getAttribute('href')).toMatch(/^\/upgrade\?plan=pro&offer=monthly&from=lock_[a-z_]+&back=%2F[^&]*$/)
+      expect(l.querySelector('a.af-core-lock-cta')?.getAttribute('href')).toMatch(/^\/upgrade\?plan=pro&lock=[a-z_]+&offer=monthly&from=lock_[a-z_]+&back=%2F[^&]*$/)
     }
     const out = ownText(container)
     expectWholeSpanish(out, 'locked')
