@@ -23,6 +23,7 @@ import type { SeasonRecap, RecapGameAward, RecapTeamLine } from '@/lib/season-re
 import type { SeasonRecapWriteupView } from '@/lib/season-recap/seasonRecapAiService'
 import { seasonRecapCardHref, type SeasonRecapCardAward } from '@/lib/share/seasonRecapCard'
 import { buildSeasonWrappedSlides } from '@/lib/season-recap/seasonWrappedSlides'
+import './season-recap.css'
 import { SeasonWrappedDeck } from '@/components/league/SeasonWrappedDeck'
 
 type Props = { leagueId: string; season: number }
@@ -80,7 +81,7 @@ function CardActions(props: { href: string; filename: string; t: T }) {
       setStatus('error')
     }
   }
-  const btn = 'rounded-lg border border-white/[0.12] px-2 py-1 text-[11px] font-semibold text-white/75 hover:bg-white/[0.06] disabled:opacity-50'
+  const btn = 'rounded-lg border border-white/[0.12] px-3 py-1 text-[13px] font-semibold text-white/90 hover:bg-white/[0.06] disabled:opacity-50'
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <button type="button" className={btn} onClick={share} disabled={status === 'busy'}>
@@ -98,9 +99,9 @@ function CardActions(props: { href: string; filename: string; t: T }) {
   )
 }
 
-function Award(props: { label: string; value: string; detail?: string | null; card?: { href: string; filename: string; t: T } }) {
+function Award(props: { champion?: boolean; label: string; value: string; detail?: string | null; card?: { href: string; filename: string; t: T } }) {
   return (
-    <div className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2">
+    <div className="af-season-award" data-champion={props.champion || undefined}>
       <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">{props.label}</p>
       <p className="mt-1 text-sm font-bold text-white">{props.value}</p>
       {props.detail ? <p className="mt-0.5 text-[12px] text-white/60">{props.detail}</p> : null}
@@ -265,20 +266,20 @@ export function SeasonRecapView({ leagueId, season }: Props) {
   })
 
   return (
-    <section className="mt-3 space-y-3" aria-label={t('seasonRecap.title', { season: recap.season })}>
-      <h3 className="text-sm font-bold text-white">{t('seasonRecap.title', { season: recap.season })}</h3>
+    <section className="af-season-recap af-draft-dark mt-3 space-y-3" aria-label={t('seasonRecap.title', { season: recap.season })}>
+      <header className="af-season-head">
+        <div>
+          <span className="af-season-script">{recap.sport}</span>
+          <h3>{t('seasonRecap.title', { season: recap.season })}</h3>
+        </div>
 
-      {wrappedSlides.length > 0 ? (
-        <button
-          type="button"
-          onClick={() => setWrappedOpen(true)}
-          data-testid="season-wrapped-play"
-          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-cyan-300 px-4 text-[15px] font-bold text-slate-950 sm:w-auto"
-        >
-          <span aria-hidden="true">▶</span>
-          {t('seasonRecap.wrapped.play')}
-        </button>
-      ) : null}
+        {wrappedSlides.length > 0 ? (
+          <button type="button" onClick={() => setWrappedOpen(true)} data-testid="season-wrapped-play">
+            <span aria-hidden="true">▶</span>
+            {t('seasonRecap.wrapped.play')}
+          </button>
+        ) : null}
+      </header>
       {wrappedOpen ? (
         <SeasonWrappedDeck leagueId={leagueId} season={recap.season} slides={wrappedSlides} language={lang} t={t} onClose={() => setWrappedOpen(false)} />
       ) : null}
@@ -298,8 +299,8 @@ export function SeasonRecapView({ leagueId, season }: Props) {
       ) : null}
       <Writeup view={writeup} state={writeState} onWrite={write} t={t} />
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {recap.champion ? <Award card={card('champion')} label={t('seasonRecap.champion')} value={`🏆 ${recap.champion.name}`} /> : null}
+      <div className="af-season-awards">
+        {recap.champion ? <Award champion card={card('champion')} label={t('seasonRecap.champion')} value={`🏆 ${recap.champion.name}`} /> : null}
         {recap.runnerUp ? <Award card={card('runnerUp')} label={t('seasonRecap.runnerUp')} value={recap.runnerUp.name} /> : null}
         {recap.topSeed ? (
           <Award card={card('topSeed')} label={t('seasonRecap.topSeed')} value={recap.topSeed.name} detail={`${recap.topSeed.wins}-${recap.topSeed.losses}${recap.topSeed.ties ? `-${recap.topSeed.ties}` : ''}`} />
@@ -379,7 +380,7 @@ export function SeasonRecapView({ leagueId, season }: Props) {
         ) : null}
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-white/[0.06]">
+      <div className="af-season-standings" role="region" tabIndex={0} aria-label={t('seasonRecap.standings')}>
         <table className="w-full min-w-[520px] text-left text-[12px] text-white/75">
           <caption className="px-3 pt-2 text-left text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">
             {t('seasonRecap.standings')}

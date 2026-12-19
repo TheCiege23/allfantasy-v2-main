@@ -9,6 +9,7 @@
  * It is always dark, on its own surface, like the share cards it hands out.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import './season-recap.css'
 import { createPortal } from 'react-dom'
 import { shareCardImage } from '@/components/decide/shareCard'
 import { seasonRecapCardHref } from '@/lib/share/seasonRecapCard'
@@ -108,7 +109,7 @@ export function SeasonWrappedDeck({ leagueId, season, slides, language, t, onClo
       tabIndex={-1}
       onKeyDown={onKeyDown}
       data-testid="season-wrapped-deck"
-      className="fixed inset-0 z-[1000] flex flex-col bg-gradient-to-b from-[#141a3a] via-[#0b1026] to-[#05070f] text-white outline-none"
+      className="af-season-deck af-draft-dark fixed inset-0 z-[1000] flex flex-col outline-none"
       style={{ paddingTop: 'max(12px, env(safe-area-inset-top))', paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
     >
       <div className="flex items-center gap-3 px-4">
@@ -133,16 +134,16 @@ export function SeasonWrappedDeck({ leagueId, season, slides, language, t, onClo
         runs over (plain centering would cut the top off where no scroll can reach it).
       */}
       <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-5 text-center [justify-content:safe_center]" aria-live="polite" data-testid="season-wrapped-slide" data-slide={slide.id}>
-        <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-cyan-200">{slide.kicker}</p>
-        <h2 className="mt-3 max-w-full break-words text-[clamp(min(1.6rem,8vh),min(8vw,8vh),3rem)] font-black leading-tight [@media(max-height:480px)]:mt-1">
+        <p className="af-season-script">{slide.kicker}</p>
+        <h2 className="mt-3 [@media(max-height:480px)]:mt-1">
           {slide.champion ? <span aria-hidden="true">🏆 </span> : null}
           {slide.title}
         </h2>
-        {slide.value ? <p className="mt-4 max-w-full break-words text-[clamp(min(2rem,12vh),min(13vw,12vh),4.5rem)] font-black leading-none text-amber-300 [@media(max-height:480px)]:mt-1.5">{slide.value}</p> : null}
-        {slide.detail ? <p className="mt-4 max-w-[34rem] break-words text-[15px] leading-snug text-white/85 [@media(max-height:480px)]:mt-1.5">{slide.detail}</p> : null}
+        {slide.value ? <p className="af-season-value mt-4 [@media(max-height:480px)]:mt-1.5">{slide.value}</p> : null}
+        {slide.detail ? <p className="mt-4 w-full max-w-[34rem] break-words text-[15px] leading-snug text-white/85 [@media(max-height:480px)]:mt-1.5">{slide.detail}</p> : null}
       </div>
 
-      <div className="mx-auto w-full max-w-[34rem] px-4">
+      <div className="af-season-controls mx-auto w-full max-w-[34rem] px-4">
         <p className="mb-2 min-h-[20px] text-center text-[13px] text-white/85" role="status">
           {share === 'busy'
             ? t('seasonRecap.wrapped.sharing')
