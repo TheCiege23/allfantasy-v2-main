@@ -44,13 +44,3 @@
   .af-core.af-shell .af-topbar .af-topbar-right { order: 1; }
   .af-core .af-topbar .af-account-caret { display: none; }
 }
-
-/* Give all five settings destinations a readable label on small phones. */
-@container (max-width: 335px) {
-  .af-core-league-settings .af-lsh-tabs:has(> :nth-child(5)) {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .af-core-league-settings .af-lsh-tabs:has(> :nth-child(5)) > .af-lsh-tab { grid-column: span 2; }
-  .af-core-league-settings .af-lsh-tabs:has(> :nth-child(5)) > .af-lsh-tab:nth-child(n+4) { grid-column: span 3; }
-}

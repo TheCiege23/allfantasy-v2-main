@@ -1,8 +1,8 @@
 import React from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { LeagueSettingsHubView, rulesEditorFor, seasonsLabel, type HubCallbacks, type HubViewData } from '@/components/league-settings/hub/LeagueSettingsHubView'
-import { buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTypeRuleGroups, buildWaiverGroups, type HubKind } from '@/lib/league-settings-hub/hubModel'
+import { leagueRuleLinks, LeagueSettingsHubView, rulesEditorFor, seasonsLabel, type HubCallbacks, type HubViewData } from '@/components/league-settings/hub/LeagueSettingsHubView'
+import { resolveHubKind, buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTypeRuleGroups, buildWaiverGroups, type HubKind } from '@/lib/league-settings-hub/hubModel'
 
 afterEach(cleanup)
 
@@ -39,6 +39,21 @@ function cb(): HubCallbacks {
 }
 
 describe('LeagueSettingsHubView', () => {
+  it('shows the Survivor Guilly finale without offering conventional playoffs or divisions', () => {
+    const kind = resolveHubKind({ leagueType: 'redraft', leagueVariant: 'survivor_guillotine' })
+    render(<LeagueSettingsHubView data={makeData(kind, true)} cb={cb()} />)
+    expect(screen.getByTestId('league-settings-hub-type').textContent).toBe('Survivor Guilly')
+    expect(screen.getByText('Three-team final')).toBeTruthy()
+    expect(screen.queryByText('Playoff Teams')).toBeNull()
+    expect(leagueRuleLinks(kind, 'L1').filter(link => ['playoffs', 'divisions'].includes(link.panel ?? ''))).toEqual([])
+  })
+
+  it('keeps the primary format for dynasty IDP and unrelated redraft modifiers', () => {
+    expect(resolveHubKind({ leagueType: 'redraft', leagueVariant: 'idp' })).toBe('idp')
+    expect(resolveHubKind({ leagueType: 'dynasty', leagueVariant: 'idp', isDynasty: true })).toBe('dynasty')
+    expect(resolveHubKind({ leagueType: 'redraft', leagueVariant: 'superflex' })).toBe('redraft')
+  })
+
   it('saves a commissioner toggle through onToggleSetting with the next value', () => {
     const c = cb()
     render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={c} />)

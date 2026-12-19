@@ -30,6 +30,8 @@ async function expectNoPageOverflow(page: Page) {
 }
 
 const settingsVariants = [
+  { type: 'survivor_guillotine', role: 'commish', sport: 'NBA', width: 320, language: 'es', theme: 'dark', colorScheme: 'dark' },
+  { type: 'idp', role: 'manager', sport: 'NCAAF', width: 390, language: 'en', theme: 'dark', colorScheme: 'dark' },
   { type: 'redraft', role: 'commish', sport: 'NFL', width: 390, language: 'en', theme: 'dark', colorScheme: 'dark' },
   { type: 'dynasty', role: 'manager', sport: 'NFL', width: 1440, language: 'es', theme: 'light', colorScheme: 'light' },
   { type: 'best_ball', role: 'commish', sport: 'NFL', width: 320, language: 'es', theme: 'light', colorScheme: 'light' },
@@ -52,6 +54,14 @@ for (const variant of settingsVariants) {
     await expect(page.locator('html')).toHaveAttribute('lang', variant.language)
     await expect(page.locator('html')).toHaveAttribute('data-mode', variant.theme === 'system' ? variant.colorScheme : variant.theme)
     await expect(page.locator('#af-lsh-general')).toBeVisible()
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+    const header = page.locator('.af-lsh-head')
+    await expect(header.locator('h1')).toHaveCSS('font-family', /Anton/)
+    await expect(header.locator('.af-lsh-script')).toHaveCSS('font-family', /Sedgwick Ave Display/)
+    await expect(header.locator('.af-lsh-meta')).toHaveCSS('font-family', /Archivo/)
+    const clipped = await page.locator('.af-lsh-head, .af-lsh-tab').evaluateAll((items) =>
+      items.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent))
+    expect(clipped).toEqual([])
     const setup = page.getByTestId('league-settings-hub-tab-setup')
     const members = page.getByTestId('league-settings-hub-tab-members')
     await expect(setup).toHaveAttribute('aria-selected', 'true')

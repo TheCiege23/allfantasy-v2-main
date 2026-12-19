@@ -10,6 +10,12 @@ on:
       - 'lib/league-creation/**'
       - 'lib/league-creation-preset/**'
       - 'app/api/leagues/route.ts'
+      - 'app/api/league/settings/route.ts'
+      - 'lib/league/execute-league-settings-patch.ts'
+      - 'lib/league/league-access.ts'
+      - 'lib/league/commissionerAccess.ts'
+      - 'lib/league/permissions.ts'
+      - 'lib/league-settings-hub/hubModel.ts'
       - 'lib/guilly/setup.ts'
       - 'prisma/schema.prisma'
       - 'lib/survivor-guillotine/rulesWrite.ts'
@@ -62,7 +68,7 @@ jobs:
           done
       - name: NFL redraft and dynasty through the wizard's submit, a refusal that writes nothing, and Guilly parity with the old route
         run: npx vitest run __tests__/create-league-v2/create-league-db.test.ts
-      - name: Every format in every sport it is offered in
+      - name: Create, manage and check permissions across the wizard catalog
         run: npx vitest run --hookTimeout=180000 --testTimeout=60000 __tests__/create-league-v2/create-every-format-db.test.ts
   # A database must be buildable from prisma/migrations alone. Production ran migrations whose files were never
   # committed, and one committed migration could not run on a fresh database; nothing noticed for two months.
