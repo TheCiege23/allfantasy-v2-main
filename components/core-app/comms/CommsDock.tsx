@@ -16,7 +16,6 @@ const CommsDrawer = dynamic(() => import('./CommsDrawer'), {
 })
 const SupportModal = dynamic(() => import('@/components/core-app/support/SupportModal'), { ssr: false })
 import { useDraggableLauncher } from './useDraggableLauncher'
-import { useLauncherClearance } from './useLauncherClearance'
 import { useChatBadge } from './useChatBadge'
 import { useCommsTabCounts } from './useCommsTabCounts'
 import { markCommsDockMounted, COMMS_OPEN_EVENT, SUPPORT_OPEN_EVENT, type CommsOpenDetail } from './commsEvents'
@@ -220,8 +219,15 @@ export function CommsDock({
    * composer: there is nothing to cover it with.
    */
   const launchRef = useRef<HTMLButtonElement | null>(null)
+  /*
+   * 🛑 THE BUBBLE DOES NOT DODGE WHAT SCROLLS UNDER IT (owner, 2026-12-19: "When I scrolled down … it didn't
+   * stay in the bottom corner. When I returned to the app, it moved and sometimes disappeared."). A
+   * `useLauncherClearance` hook (2026-12-17) re-measured on EVERY scroll and nudged the bubble above whatever
+   * link was passing beneath it, so a fixed corner button jumped up and down as the page moved. It was
+   * removed rather than tuned: anything that moves a fixed control in response to scrolling is the bug. The
+   * page's bottom padding (`--af-fab-*`) is what keeps the last card clear of it.
+   */
   const launcher = useDraggableLauncher(launchRef, !open)
-  useLauncherClearance(launchRef, !open && !launcher.dragging)
   const scrollHidden = useHideOnScrollDown(!open)
   /* The server's count, kept current between page loads — see useChatBadge. */
   const badge = useChatBadge(unread, mentions, open)
@@ -318,7 +324,8 @@ export default CommsDock
  *
  * ⚠ CHEAP BY CONSTRUCTION: one passive listener, at most one read per frame, and a state change only
  * when the direction flips (React drops an identical value). Near the top or the bottom it always
- * shows: at the top nothing is under it yet, and the last card already clears it.
+ * shows: at the top nothing is under it yet, and the last card already clears it. Returning to the app
+ * always shows it, whatever the last scroll was.
  */
 export function useHideOnScrollDown(enabled: boolean): boolean {
   const [hidden, setHidden] = useState(false)
@@ -341,9 +348,23 @@ export function useHideOnScrollDown(enabled: boolean): boolean {
         setHidden(dy > 0 && !atEdge)
       })
     }
+    /*
+     * 🛑 BACK IN THE APP, THE BUBBLE IS BACK. Hidden is only ever cleared by a scroll UP, so leaving the app
+     * mid-scroll-down and returning left it gone until the reader happened to scroll the right way — the
+     * owner's "sometimes disappeared" (2026-12-19). A return to the page starts from shown.
+     */
+    const onReturn = () => {
+      if (document.visibilityState === 'hidden') return
+      last = window.scrollY
+      setHidden(false)
+    }
     window.addEventListener('scroll', onScroll, { passive: true })
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('pageshow', onReturn)
     return () => {
       window.removeEventListener('scroll', onScroll)
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('pageshow', onReturn)
       if (frame) window.cancelAnimationFrame(frame)
     }
   }, [enabled])

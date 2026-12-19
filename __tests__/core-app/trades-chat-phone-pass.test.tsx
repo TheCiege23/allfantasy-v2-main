@@ -109,6 +109,31 @@ describe('the chat bubble steps aside while reading down', () => {
     vi.unstubAllGlobals()
   })
 
+  it('comes back when the reader returns to the app, whatever the last scroll was (owner, 2026-12-19)', async () => {
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number)
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
+    setScroll(0)
+    const { result } = renderHook(() => useHideOnScrollDown(true))
+    await scrollTo(600)
+    expect(result.current).toBe(true)
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(result.current).toBe(false)
+    await scrollTo(900)
+    expect(result.current).toBe(true)
+    await act(async () => { window.dispatchEvent(new Event('pageshow')) })
+    expect(result.current).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('never moves the bubble in response to a scroll — the only scroll effect is the phone hide', () => {
+    // 2026-12-17 a clearance hook re-measured on every scroll and nudged the bubble above whatever passed under
+    // it; the owner saw a corner button that would not stay in the corner.
+    const dock = readFileSync(resolve(process.cwd(), 'components/core-app/comms/CommsDock.tsx'), 'utf8')
+    expect(dock).not.toMatch(/^\s*useLauncherClearance\(/m)
+    const drag = readFileSync(resolve(process.cwd(), 'components/core-app/comms/useDraggableLauncher.ts'), 'utf8')
+    expect(drag).not.toMatch(/addEventListener\('scroll'/)
+  })
+
   it('never hides while the drawer is open', async () => {
     setScroll(0)
     const { result } = renderHook(() => useHideOnScrollDown(false))

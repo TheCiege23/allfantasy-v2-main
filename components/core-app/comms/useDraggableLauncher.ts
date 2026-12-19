@@ -110,6 +110,12 @@ export function useDraggableLauncher(ref: RefObject<HTMLElement | null>, visible
     }
     apply()
     const onResize = () => {
+      /*
+       * ⚠ A RESUMING PHONE CAN REPORT A 0×0 WINDOW for a frame. Re-classing the device or re-clamping against
+       * it moved the bubble to the wrong corner or height (owner, 2026-12-19: "when I returned to the app, it
+       * moved"), and nothing re-applied the remembered spot once the real size came back.
+       */
+      if (!(window.innerWidth > 0) || !(window.innerHeight > 0)) return
       const next = launcherDevice(window.innerWidth)
       if (next !== device) {
         device = next
@@ -121,8 +127,22 @@ export function useDraggableLauncher(ref: RefObject<HTMLElement | null>, visible
       }
       apply()
     }
+    /* Back in the app: re-apply the remembered spot once the window has its real size again. */
+    let returnFrame = 0
+    const onReturn = () => {
+      if (document.visibilityState === 'hidden') return
+      cancelAnimationFrame(returnFrame)
+      returnFrame = requestAnimationFrame(onResize)
+    }
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('pageshow', onReturn)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('pageshow', onReturn)
+      cancelAnimationFrame(returnFrame)
+    }
   }, [bounds, visible])
 
   const onPointerDown = useCallback(
