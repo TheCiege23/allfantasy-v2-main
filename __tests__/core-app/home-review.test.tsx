@@ -5,6 +5,8 @@ import { HomeGlance } from '@/components/core-app/home/HomeGlance'
 import { ChimmyBriefing, HomeRunSignals } from '@/components/core-app/home/ChimmyBriefing'
 import type { HomeLoads } from '@/components/core-app/home/HomeCards'
 import { buildHomeGlance } from '@/lib/core-app/homeGlance'
+import { applyHomeScope, parseHomeScope } from '@/lib/core-app/homeScope'
+import * as language from '@/components/i18n/LanguageProviderClient'
 import { runSignals, nextRunSignal, weeklyCheck } from '@/lib/core-app/homeReview'
 import { currentSleeperRoster } from '@/lib/core-app/currentSleeperRoster'
 import type { CoreIssue } from '@/lib/core-app/outstandingIssues'
@@ -75,6 +77,41 @@ it('does not auto-open management or expose a league task to a manager', () => {
   expect(screen.getByText('Review sync')).toBeTruthy()
   r.rerender(view([leagues[0]]))
   expect(screen.queryByText('Review sync')).toBeNull()
+})
+it.each([
+  ['en', 'Manage leagues', 'My teams', '2 leagues you run in this Home view'],
+  ['es', 'Gestionar ligas', 'Mis equipos', '2 ligas que administras en esta vista de Inicio'],
+] as const)('labels only the commissioner subset of the current Home scope (%s)', (lang, manage, teams, count) => {
+  const locale = vi.spyOn(language, 'useOptionalLanguage').mockReturnValue({ ...language.defaultLanguageValue, language: lang })
+  try {
+    const all = [...leagues, league('outside', true)]
+    const view = (favorites: string[]) => (
+      <RoleOverview viewer="qa" hasReviews task={null} homeScope="fav"
+        leagues={applyHomeScope(all, parseHomeScope('fav'), new Set(favorites))}>
+        <span>Personal alerts</span>
+      </RoleOverview>
+    )
+    const mixed = ['team', 'run/a', 'run/b']
+    const r = render(view(mixed))
+    expect(screen.queryByText(count)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: manage }))
+    expect(screen.getByText(count)).toBeVisible()
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/core/commissioner')
+    fireEvent.click(screen.getByRole('button', { name: teams }))
+    expect(screen.getByText('Personal alerts')).toBeVisible()
+    expect(screen.queryByText(count)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: manage }))
+    r.rerender(view(['run/a']))
+    expect(screen.queryByText(count)).toBeNull()
+    expect(screen.getByText('run/a')).toBeVisible()
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/core/commissioner?league=run%2Fa')
+    r.rerender(view(['team']))
+    expect(screen.queryByRole('group')).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText('Personal alerts')).toBeVisible()
+  } finally {
+    locale.mockRestore()
+  }
 })
 it('restores the saved role on remount without leaking it to another viewer or a manager-only list', () => {
   const view = (viewer: string, list = leagues) => (
