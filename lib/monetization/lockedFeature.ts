@@ -21,6 +21,7 @@
 
 import { getPremiumMonetizationForFeature } from "@/lib/monetization/feature-monetization-matrix"
 import type { SubscriptionFeatureId } from "@/lib/subscription/types"
+import { CORE_DEPTH, type CoreDepth } from "@/lib/core-app/coreDepthAccess"
 
 type LockedFeature = {
   /** What the user was trying to do, in their words. */
@@ -96,4 +97,40 @@ export function resolveLockedFeature(raw: string | null | undefined): LockedFeat
    */
   const entry = getPremiumMonetizationForFeature(key as SubscriptionFeatureId)
   return entry?.title ? { label: entry.title, href: null } : null
+}
+
+/**
+ * What the upgrade banner says when someone arrives from a lock (owner's request, 2026-12-19: tapping a
+ * blurred premium preview must land on the subscription page saying the thing is "only available with a
+ * subscription"). Before this, a /core lock sent `from=lock_<surface>` and `lock=` was not sent at all, and
+ * the banner read only `feature=` — so a lock arrival got a bare pricing page.
+ *
+ * Order: a known `feature=` (the established gates) → a known `lock=<core depth>` → any `from=lock_…`
+ * (a lock we cannot name: say so generically rather than invent a name). Anything else renders nothing.
+ */
+export type LockArrival = {
+  /** `feature` — an established `?feature=` gate; `lock` — a /core lock or its preview. */
+  kind: 'feature' | 'lock'
+  /** The feature's name, or null for a lock we know was hit but cannot name. */
+  label: string | null
+  /** The plan that unlocks it, when known. */
+  planName: string | null
+  href: string | null
+}
+
+export function resolveLockArrival(params: {
+  feature?: string | null
+  lock?: string | null
+  from?: string | null
+}): LockArrival | null {
+  const feature = resolveLockedFeature(params.feature)
+  if (feature) return { kind: 'feature', label: feature.label, planName: null, href: feature.href }
+  const depthKey = params.lock?.trim().toLowerCase()
+  if (depthKey && Object.prototype.hasOwnProperty.call(CORE_DEPTH, depthKey)) {
+    const spec = CORE_DEPTH[depthKey as CoreDepth]
+    return { kind: 'lock', label: spec.label, planName: spec.planName, href: null }
+  }
+  const from = params.from?.trim().toLowerCase()
+  if (from && from.startsWith('lock_')) return { kind: 'lock', label: null, planName: null, href: null }
+  return null
 }

@@ -50,36 +50,86 @@ function LockIcon() {
  * steering, which 3.1.3 forbids. So that build says only what is true there: this part is not
  * included with the account. An account that already has the plan never sees a lock.
  */
-// Decorative examples only. Never render a hidden tool or pass its data into a preview.
-const examples = {
-  player_depth: 'M4 30h51l-7 -7m7 7-7 7M110 12H59l7 7m-7 -7 7 -7',
-  trade_depth: 'M6 10h68M6 22h100M6 34h48',
-  decision_history: 'M8 9h1m12 0h85M8 22h1m12 0h58M8 35h1m12 0h72',
-  commissioner_depth: 'M6 12h65m23 0h14M6 32h20m23 0h59M82 12h1M37 32h1',
+/*
+ * A BLURRED GLIMPSE OF WHAT IS LOCKED (owner, 2026-12-19): "Initially users didn't know what they were paying
+ * for so I wanted the visuals to kind of blur out the subscription stuff and if clicked, bring the user to the
+ * subscription page and say things like 'only available with a subscription'."
+ *
+ * 🛑 DECORATIVE ONLY. The rows are fixed sample shapes and numbers, never the hidden tool or its data — the
+ * server never loaded that data for a locked viewer (see "THE LOCK IS NOT THE GATE" above), and a preview must
+ * not become the place it leaks. The whole preview is a second link to the same upgrade as the button, so a
+ * tap on the blur goes where the owner said it should. It carries `data-ios-purchase` through
+ * CoreDepthLockCta, so an iOS build that sells nothing hides it with the button.
+ */
+const SAMPLE_VALUES: Record<CoreDepthAccess['depth'], readonly [string, string, string]> = {
+  player_depth: ['+4.2', '91', '12/16'],
+  trade_depth: ['+18.4', 'A−', '62%'],
+  decision_history: ['B+', 'A', 'C+'],
+  commissioner_depth: ['3', 'Wk 15', '92%'],
+  competitive_edge: ['7', '64%', '2.1'],
+  af_intelligence: ['21.6', '14.2', '9.8'],
+  trade_finder: ['A', '+11.0', '4'],
 }
 
-function LockExample({ depth, lang }: { depth: CoreDepthAccess['depth']; lang?: string }) {
-  if (!(depth in examples)) return null
-  const key = depth as keyof typeof examples
-  const path = examples[key]
+function LockPreview({ access, lang, source }: { access: CoreDepthAccess; lang?: string; source: string }) {
+  const values = SAMPLE_VALUES[access.depth]
+  if (!values) return null
   const copy = messagesFor(coreDepthExampleMessages, lang?.slice(0, 2).toLowerCase())
+  const title = copy[access.depth]
   return (
-    <div className="af-lock-example">
-      <svg viewBox="0 0 114 44" width="114" height="44" aria-hidden="true" focusable="false">
-        <path d={path} fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      <span>{copy.label}<b>{copy[key]}</b></span>
-    </div>
+    <CoreDepthLockCta
+      href={withLockDepth(access.upgradePath, access.depth)}
+      source={source}
+      requiredPlan={access.planName}
+      className="af-lock-example"
+      testId="core-lock-preview"
+      trackView={false}
+      ariaLabel={`${title}: ${copy.onlyWithSubscription}`}
+    >
+      <span className="af-lock-example-head" aria-hidden="true">
+        <span>{copy.label}</span>
+        <b>{title}</b>
+      </span>
+      <span className="af-lock-example-mock" aria-hidden="true">
+        {values.map((value, i) => (
+          <span className="af-lock-example-row" key={i}>
+            <i />
+            <i />
+            <em>{value}</em>
+          </span>
+        ))}
+      </span>
+      <span className="af-lock-example-pill" aria-hidden="true">
+        <LockIcon />
+        {copy.onlyWithSubscription}
+      </span>
+    </CoreDepthLockCta>
   )
 }
 
+/**
+ * `lock=<depth>` on the upgrade link, so the upgrade page can say WHICH feature is only available with a
+ * subscription (`resolveLockArrival`, lib/monetization/lockedFeature.ts). `from=` names the lock that SOLD
+ * the plan and its values are per surface (`lock_trade_breakdown`, `lock_af_projections_matchup`…); the depth
+ * is the stable name of what is behind it.
+ */
+export function withLockDepth(path: string, depth: CoreDepthAccess['depth']): string {
+  if (typeof path !== 'string' || !path.startsWith('/')) return path
+  const [base, hash] = path.split('#', 2)
+  const [pathname, query = ''] = base!.split('?', 2)
+  const params = new URLSearchParams(query)
+  if (!params.has('lock')) params.set('lock', depth)
+  return `${pathname}?${params.toString()}${hash ? `#${hash}` : ''}`
+}
+
 export function CoreDepthLock({
-  access, what, lang, benefit, source, children, showExample,
+  access, what, lang, benefit, source, children, showExample = true,
 }: {
   access: CoreDepthAccess
   what?: string
   lang?: string
   benefit?: string
+  /** The blurred preview (`LockPreview`). On for every lock since 2026-12-19; false only where there is no room. */
   showExample?: boolean
   source?: string
   children?: ReactNode
@@ -93,7 +143,7 @@ export function CoreDepthLock({
         <span data-ios-purchase>{c.head(subject, access.planName)}</span>
         <span data-ios-purchase-alt>{c.headAlt(subject)}</span>
       </p>
-      {showExample && !access.unlocked && <LockExample depth={access.depth} lang={lang} />}
+      {showExample && !access.unlocked && <LockPreview access={access} lang={lang} source={source ?? `lock_${access.depth}`} />}
       <p className="af-core-lock-body">
         <span data-ios-purchase>{benefit ?? c.body}</span>
         <span data-ios-purchase-alt>{c.bodyAlt}</span>
@@ -103,7 +153,7 @@ export function CoreDepthLock({
       {/* `from=lock_<depth>` (2026-11-15) is how a purchase is traced back to the lock that sold it —
           lib/monetization/upgradeEntrySource.ts. */}
       {/* …and `back=<this page>` (2026-11-17) is where the success panel returns them — lib/monetization/lockReturn.ts. */}
-      <CoreDepthLockCta href={access.upgradePath} source={source ?? `lock_${access.depth}`} requiredPlan={access.planName} offerTrial lang={lang}>
+      <CoreDepthLockCta href={withLockDepth(access.upgradePath, access.depth)} source={source ?? `lock_${access.depth}`} requiredPlan={access.planName} offerTrial lang={lang} testId="core-lock-cta">
         {c.cta(access.planName)}
       </CoreDepthLockCta>
       {children}

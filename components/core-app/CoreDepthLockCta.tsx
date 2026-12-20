@@ -17,7 +17,7 @@ import { useLockTrialOffer } from '@/lib/monetization/useLockTrialOffer'
  * build or the Play TWA — `useLockTrialOffer` does not even ask there.
  */
 export function CoreDepthLockCta({
-  href, source, requiredPlan, children, testId, className = 'af-core-lock-cta', offerTrial = false, lang,
+  href, source, requiredPlan, children, testId, className = 'af-core-lock-cta', offerTrial = false, lang, trackView = true, ariaLabel,
 }: {
   href: string
   source: string
@@ -28,6 +28,12 @@ export function CoreDepthLockCta({
   offerTrial?: boolean
   /** The lock's language, for the trial words only. */
   lang?: string
+  /**
+   * Record the "locked feature viewed" event. False for the lock card's blurred preview (2026-12-19), which is
+   * a second link into the same upgrade — counting both would report every lock as seen twice.
+   */
+  trackView?: boolean
+  ariaLabel?: string
 }) {
   const trial = useLockTrialOffer(requiredPlan, lang, offerTrial)
   const planHref = useLockUpgradeHref(monthlyUpgradeHref(href), source)
@@ -36,7 +42,7 @@ export function CoreDepthLockCta({
 
   useEffect(() => {
     const link = linkRef.current
-    if (!link || tracked.current) return
+    if (!trackView || !link || tracked.current) return
     const record = () => {
       if (tracked.current || link.getClientRects().length === 0) return
       tracked.current = true
@@ -53,7 +59,7 @@ export function CoreDepthLockCta({
     })
     observer.observe(link)
     return () => observer.disconnect()
-  }, [requiredPlan, source])
+  }, [requiredPlan, source, trackView])
 
   const link = (
     <a
@@ -61,6 +67,7 @@ export function CoreDepthLockCta({
       className={className}
       href={planHref}
       data-testid={testId}
+      aria-label={ariaLabel}
       data-ios-purchase
       data-trial={trial ? 'offered' : undefined}
       onClick={() => trackLockedFeatureConversionClick({ surface: source, ctaType: 'upgrade', requiredPlan })}

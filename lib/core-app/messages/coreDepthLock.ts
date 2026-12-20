@@ -47,6 +47,10 @@ export const coreDepthExampleMessages = defineMessages({
     trade_depth: 'Trade breakdown',
     decision_history: 'Decision history',
     commissioner_depth: 'Automation recipes',
+    competitive_edge: 'Manager tendencies',
+    af_intelligence: 'AF projections',
+    trade_finder: 'Trade partners',
+    onlyWithSubscription: 'Only available with a subscription',
   },
   es: {
     label: 'Ejemplo ficticio',
@@ -54,6 +58,10 @@ export const coreDepthExampleMessages = defineMessages({
     trade_depth: 'Análisis del intercambio',
     decision_history: 'Historial de decisiones',
     commissioner_depth: 'Recetas de automatización',
+    competitive_edge: 'Tendencias de los mánagers',
+    af_intelligence: 'Proyecciones de AF',
+    trade_finder: 'Socios de intercambio',
+    onlyWithSubscription: 'Solo disponible con una suscripción',
   },
 })
 

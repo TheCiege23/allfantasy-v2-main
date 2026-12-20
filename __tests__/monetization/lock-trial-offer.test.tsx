@@ -102,23 +102,23 @@ describe('the /core depth lock', () => {
   it('eligible: the button offers the trial and the price after is said under it', async () => {
     eligibility(ELIGIBLE)
     render(<CoreDepthLock access={proAccess} />)
-    await waitFor(() => expect(screen.getByRole('link').textContent).toBe('Try AF Pro free for 7 days'))
+    await waitFor(() => expect(screen.getByTestId('core-lock-cta').textContent).toBe('Try AF Pro free for 7 days'))
     expect(screen.getByTestId('core-lock-trial-then').textContent).toBe('Then $9.99/mo, cancel anytime')
     // Same destination as before: the trial is decided at checkout, not by the link.
-    expect(screen.getByRole('link').getAttribute('href')).toContain('/upgrade?plan=pro')
+    expect(screen.getByTestId('core-lock-cta').getAttribute('href')).toContain('/upgrade?plan=pro')
   })
 
   it('Spanish lock: Spanish trial words', async () => {
     eligibility(ELIGIBLE)
     render(<CoreDepthLock access={proAccess} lang="es" />)
-    await waitFor(() => expect(screen.getByRole('link').textContent).toBe('Prueba AF Pro gratis durante 7 días'))
+    await waitFor(() => expect(screen.getByTestId('core-lock-cta').textContent).toBe('Prueba AF Pro gratis durante 7 días'))
   })
 
   it('already had a subscription (server says not eligible): the lock is unchanged', async () => {
     const f = eligibility(SUBSCRIBED_BEFORE)
     render(<CoreDepthLock access={proAccess} />)
     await waitFor(() => expect(askedEligibility(f)).toBe(1))
-    expect(screen.getByRole('link').textContent).toBe('Unlock with AF Pro')
+    expect(screen.getByTestId('core-lock-cta').textContent).toBe('Unlock with AF Pro')
     expect(screen.queryByTestId('core-lock-trial-then')).toBeNull()
   })
 
@@ -127,7 +127,7 @@ describe('the /core depth lock', () => {
     render(<CoreDepthLock access={{ ...proAccess, planName: 'AF Commissioner', upgradePath: '/upgrade?plan=commissioner' } as CoreDepthAccess} />)
     await new Promise((r) => setTimeout(r, 20))
     expect(askedEligibility(f)).toBe(0)
-    expect(screen.getByRole('link').textContent).toBe('Unlock with AF Commissioner')
+    expect(screen.getByTestId('core-lock-cta').textContent).toBe('Unlock with AF Commissioner')
   })
 
   it('🛑 inside the iOS app — with or without StoreKit — it never asks and never says it', async () => {
@@ -138,7 +138,7 @@ describe('the /core depth lock', () => {
       const view = render(<CoreDepthLock access={proAccess} />)
       await new Promise((r) => setTimeout(r, 20))
       expect(askedEligibility(f)).toBe(0)
-      expect(screen.getByRole('link').textContent).toBe('Unlock with AF Pro')
+      expect(screen.getByTestId('core-lock-cta').textContent).toBe('Unlock with AF Pro')
       view.unmount()
     }
   })

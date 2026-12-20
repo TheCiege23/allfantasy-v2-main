@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { REANNOUNCE_MS, typingUrl, useTypingSignal } from '@/components/core-app/comms/useTypingSignal'
 import { computeKeyboardViewport, KEYBOARD_MIN_INSET } from '@/app/chimmy/hooks/useVisibleViewportHeight'
 import { useDraggableLauncher } from '@/components/core-app/comms/useDraggableLauncher'
@@ -151,6 +151,32 @@ describe('useDraggableLauncher', () => {
     render(<Launcher onOpen={onOpen} />)
     fireEvent.click(screen.getByRole('button'))
     expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('a resuming phone reporting a 0x0 window does not move it; the return puts it back where it was left', async () => {
+    // Owner, 2026-12-19: "When I returned to the app, it moved".
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number)
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
+    window.localStorage.setItem(launcherStorageKey('phone'), JSON.stringify({ side: 'left', bottom: 300 }))
+    render(<Launcher onOpen={vi.fn()} />)
+    const b = screen.getByRole('button')
+    expect(b.style.bottom).toBe('300px')
+    // The resume frame: the window briefly has no size.
+    Object.defineProperty(window, 'innerWidth', { value: 0, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 0, configurable: true })
+    await act(async () => { window.dispatchEvent(new Event('resize')) })
+    expect(b.style.bottom).toBe('300px')
+    expect(b.style.right).toBe('auto')
+    // Then the real size returns with no resize event — only the page becoming visible.
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    expect(b.style.bottom).toBe('300px')
+    expect(b.style.right).toBe('auto')
+    vi.unstubAllGlobals()
   })
 
   it('survives storage that throws', () => {

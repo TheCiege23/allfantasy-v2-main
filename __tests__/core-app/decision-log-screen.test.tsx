@@ -15,8 +15,8 @@ vi.mock('@/components/i18n/LanguageProviderClient', async (importOriginal) => {
 })
 // The CTA's trial-offer hooks are not under test; keep its href and the lock attribution visible.
 vi.mock('@/components/core-app/CoreDepthLockCta', () => ({
-  CoreDepthLockCta: ({ href, source, children }: { href: string; source: string; children: React.ReactNode }) => (
-    <a href={href} data-source={source} data-testid="lock-cta">{children}</a>
+  CoreDepthLockCta: ({ href, source, children, testId }: { href: string; source: string; children: React.ReactNode; testId?: string }) => (
+    <a href={href} data-source={source} data-testid={testId === 'core-lock-preview' ? 'lock-preview' : 'lock-cta'}>{children}</a>
   ),
 }))
 
@@ -167,8 +167,11 @@ describe('loading, empty, error and locked', () => {
     const lock = screen.getByTestId('core-lock-decision_history')
     expect(lock.textContent).toContain('Your decision history is part of AF Pro')
     const cta = screen.getByTestId('lock-cta')
-    expect(cta.getAttribute('href')).toBe('/upgrade?plan=pro')
+    expect(cta.getAttribute('href')).toBe('/upgrade?plan=pro&lock=decision_history')
     expect(cta.getAttribute('data-source')).toBe('lock_decision_history')
+    // The blurred preview goes to the same place, under the same attribution.
+    expect(screen.getByTestId('lock-preview').getAttribute('href')).toBe(cta.getAttribute('href'))
+    expect(screen.getByTestId('lock-preview').getAttribute('data-source')).toBe('lock_decision_history')
     expect(screen.queryByTestId('decision-filter-type')).toBeNull()
     await new Promise((r) => setTimeout(r, 0))
     expect(load).not.toHaveBeenCalled()
