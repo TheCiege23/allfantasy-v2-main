@@ -191,6 +191,73 @@ describe('Pin, Move and Hide', () => {
 })
 
 describe('filter chips', () => {
+  it('counts group members once under All and shows only leagues I run individually under Commissioner', async () => {
+    const members = LEAGUES.slice(0, 2).map(l => ({ ...l, href: '/core?league=' + l.id }))
+    const hub = { id: 'connected', name: 'Connected', members }
+    const leagues = [
+      ...LEAGUES.map((l, i) => i < 2 ? { ...l, hub } : l),
+      { ...LEAGUES[0], id: 'other' },
+      { ...LEAGUES[0], id: 'hidden' },
+    ]
+    const c = open({ leagues, hiddenLeagueIds: ['hidden'] })
+    await act(async () => {})
+    const count = (filter: string) => c.querySelector(`[data-filter="${filter}"] .af-rail-filter-count`)?.textContent
+    expect(c.querySelectorAll('.af-connected-rail-group')).toHaveLength(1)
+    expect(count('all')).toBe('7')
+    expect(count('commissioner')).toBe('2')
+    await act(async () => { fireEvent.click(c.querySelector('.af-rail-filter[data-filter="commissioner"]')!) })
+    expect(c.querySelector('.af-connected-rail-group')).toBeNull()
+    expect(tile(c, 'f1')).toBeTruthy()
+    expect(tile(c, 'f2')).toBeNull()
+    expect(tile(c, 'other')).toBeTruthy()
+    expect(count('all')).toBe('7')
+    await act(async () => { fireEvent.click(c.querySelector('.af-rail-filter[data-filter="all"]')!) })
+    expect(c.querySelectorAll('.af-connected-rail-group')).toHaveLength(1)
+    expect(tile(c, 'f1')).toBeNull()
+  })
+
+  it('checks each visible ID independently even when the first member is a manager and the list is short', async () => {
+    const rows = ['manager', 'managed', 'hidden', 'archived', 'conflict'].map((id, i) => ({
+      ...LEAGUES[0], id, name: id, isCommissioner: i !== 0, href: '/core?league=' + id,
+    }))
+    const hub = { id: 'mixed', name: 'Mixed roles', members: rows }
+    const leagues = [...rows, rows[1], { ...rows[4], isCommissioner: false }].map(l => ({ ...l, hub }))
+    const c = open({ leagues, hiddenLeagueIds: ['hidden'], archivedLeagueIds: ['archived'] })
+    await act(async () => {})
+    const chip = c.querySelector('.af-rail-filter[data-filter="commissioner"]')!
+    expect(chip?.querySelector('.af-rail-filter-count')?.textContent).toBe('1')
+    await act(async () => { fireEvent.click(chip) })
+    expect(order(c)).toEqual(['managed'])
+    expect(c.querySelector('.af-connected-rail-group')).toBeNull()
+  })
+
+  it('does not offer Commissioner for a connected group with false or missing roles', async () => {
+    const members = LEAGUES.map((l, i) => ({ ...l, href: '/core?league=' + l.id, isCommissioner: i ? false : undefined }))
+    const hub = { id: 'manager-only', name: 'Manager only', members }
+    const c = open({ leagues: [...members.map(l => ({ ...l, hub })), ...members.map(l => ({ ...l, id: l.id + '-solo' }))] })
+    await act(async () => {})
+    expect(c.querySelector('.af-rail-filter[data-filter="all"]')).toBeTruthy()
+    expect(c.querySelector('.af-rail-filter[data-filter="commissioner"]')).toBeNull()
+  })
+
+  it.each(['champion', 'eliminated'])('restores Commissioner and filters individual members by favorite, sport and %s', async playoffs => {
+    const viewerId = 'rail-' + playoffs
+    const current = { rail: 'commissioner', favorites: true, sport: 'NFL', playoffs }
+    localStorage.setItem('af-league-view:' + viewerId, JSON.stringify({ current }))
+    const members = LEAGUES.map(l => ({ ...l, href: '/core?league=' + l.id, isCommissioner: l.id !== 'b3' }))
+    const hub = { id: 'connected', name: 'Connected', members }
+    const c = open({
+      viewerId, leagues: members.map(l => ({ ...l, hub })),
+      scope: { value: null, label: 'All leagues', favoriteIds: ['f1', 'f2', 'b1', 'b2', 'b3'], leagues: members },
+      playoffBrackets: { f1: 'champion', f2: 'eliminated', f3: 'champion', b1: 'champion', b2: 'eliminated', b3: 'champion' },
+    })
+    await act(async () => {})
+    expect(c.querySelector('[data-filter="commissioner"]')).toHaveAttribute('aria-pressed', 'true')
+    expect(c.querySelector('[data-filter="commissioner"] .af-rail-filter-count')).toHaveTextContent('5')
+    expect(order(c)).toEqual(['# favorites', playoffs === 'champion' ? 'f1' : 'f2'])
+    expect(c.querySelector('.af-connected-rail-group')).toBeNull()
+  })
+
   it('appear from six leagues, show only filters with something in them, and narrow the list', () => {
     const c = open({ urgencyBadges: { lineupLeagueIds: ['b3'], offerLeagueIds: [] } })
     const chips = Array.from(c.querySelectorAll('.af-rail-filter')).map((b) => b.getAttribute('data-filter'))
