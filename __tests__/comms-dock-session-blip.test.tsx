@@ -127,7 +127,7 @@ describe('the chat drawer through a session re-check blip', () => {
  * param, so every screen change mounts a new shell and CommsDock with it (see commsUiMemory.ts).
  * Unmount + render is that navigation.
  */
-function renderDock(pageLeagueId: string | null = null) {
+function renderDock(pageLeagueId: string | null = null, dockable = false) {
   return render(
     <CommsDock
       leagues={leagues as never}
@@ -136,13 +136,58 @@ function renderDock(pageLeagueId: string | null = null) {
       chimmyPlanAllowance={null}
       homeSignals={null}
       pageSurface={null}
-      dockable={false}
+      dockable={dockable}
       supportEmail=""
       unread={0}
       mentions={0}
     />,
   )
 }
+
+describe('chat launcher focus', () => {
+  beforeEach(() => {
+    // jsdom has no layout. The overlay checks visible rectangles before restoring focus.
+    vi.spyOn(HTMLButtonElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLButtonElement) {
+      return (this.isConnected ? [new DOMRect(0, 0, 44, 44)] : []) as unknown as DOMRectList
+    })
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it.each(['Escape', 'Close', 'docked Close'])('returns focus to the replacement launcher after %s', async (action) => {
+    const docked = action === 'docked Close'
+    if (docked) {
+      const media = window.matchMedia('(min-width: 1200px)')
+      vi.stubGlobal('matchMedia', (query: string) => ({ ...media, matches: query === media.media }))
+    }
+    renderDock(null, docked)
+    const launcher = screen.getByRole('button', { name: /Open communications/ })
+    expect(launcher).not.toHaveFocus()
+    launcher.focus()
+    fireEvent.click(launcher)
+    const panel = await screen.findByRole(docked ? 'complementary' : 'dialog')
+    expect(launcher).not.toBeInTheDocument()
+    expect(document.querySelector('.af-cm-launch')).toBeNull()
+    const close = screen.getByRole('button', { name: 'Close' })
+    close.focus()
+    if (action === 'Escape') fireEvent.keyDown(close, { key: 'Escape' })
+    else fireEvent.click(close)
+    expect(panel).not.toBeInTheDocument()
+    const replacement = screen.getByRole('button', { name: /Open communications/ })
+    expect(replacement).not.toBe(launcher)
+    expect(replacement).toHaveFocus()
+  })
+
+  it('keeps the original opener when another control opens the overlay', async () => {
+    render(<button>Ask from Home</button>)
+    renderDock()
+    const opener = screen.getByRole('button', { name: 'Ask from Home' })
+    opener.focus()
+    act(() => { window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'league' } })) })
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(opener).toHaveFocus()
+  })
+})
 
 describe('the chat across a /core navigation', () => {
   it('🛑 comes back open, on the same tab and league, after the page replaces it', async () => {

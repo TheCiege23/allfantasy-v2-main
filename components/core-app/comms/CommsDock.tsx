@@ -195,7 +195,21 @@ export function CommsDock({
     return () => shell.removeAttribute('data-comms-docked')
   }, [open, mode])
 
-  const close = useCallback(() => setOpen(false), [])
+  const launchRef = useRef<HTMLButtonElement | null>(null)
+  const restoreAfterClose = useRef(false)
+  const close = useCallback(() => {
+    restoreAfterClose.current = true
+    setOpen(false)
+  }, [])
+
+  useEffect(() => {
+    if (open || !restoreAfterClose.current) return
+    restoreAfterClose.current = false
+    // Overlay cleanup restores a surviving opener first. The bubble itself was
+    // unmounted, so use its replacement only if focus fell back to the page.
+    // Docked chat has no overlay cleanup and needs the same fallback.
+    if (document.activeElement === document.body) launchRef.current?.focus({ preventScroll: true })
+  }, [open])
 
   /*
    * An open chat stays open across a /core navigation: a screen change mounts a new shell and with
@@ -219,7 +233,6 @@ export function CommsDock({
    * drawer is open, which is what guarantees it never sits on top of the
    * composer: there is nothing to cover it with.
    */
-  const launchRef = useRef<HTMLButtonElement | null>(null)
   const launcher = useDraggableLauncher(launchRef, !open)
   useLauncherClearance(launchRef, !open && !launcher.dragging)
   const scrollHidden = useHideOnScrollDown(!open)
