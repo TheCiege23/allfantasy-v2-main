@@ -13,6 +13,8 @@ const db = vi.hoisted(() => ({
   redraftSeason: { findUnique: vi.fn() },
   league: { findUnique: vi.fn() },
   guillotineEventLog: {} as any,
+  guillotineSeason: { findFirst: vi.fn() },
+  guillotineRosterState: { findFirst: vi.fn() },
 }))
 db.guillotineEventLog = {
   findFirst: vi.fn(async ({ where }: any) => state.events.find(byKey(where)) ?? null),
@@ -33,11 +35,12 @@ db.guillotineEventLog = {
   }),
 }
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
-const m = vi.hoisted(() => ({ slate: vi.fn(), pending: vi.fn() }))
+const m = vi.hoisted(() => ({ slate: vi.fn(), pending: vi.fn(), config: vi.fn() }))
+vi.mock('@/lib/guillotine/GuillotineLeagueConfig', () => ({ getGuillotineConfig: m.config }))
 vi.mock('@/lib/redraft/weekFinalizer', () => ({ readWeekSlate: m.slate, WEEK_FINALIZE_GRACE_MS: 12 * 3_600_000 }))
 vi.mock('@/lib/guillotine/chopBeforeWaivers', () => ({ guillotineChopPendingForWaivers: m.pending }))
 
-import { CHOP_STUCK_ESCALATE_MS, isStuckChopResult, trackStuckChop, trackThrownChop } from '@/lib/guillotine/stuckChopEscalation'
+import { CHOP_STUCK_ESCALATE_MS, isStuckChopResult, seasonCouldHaveStarted, trackStuckChop, trackThrownChop, trackUnresolvedChopWeek } from '@/lib/guillotine/stuckChopEscalation'
 
 const T0 = new Date('2026-11-10T12:00:00Z')
 const at = (ms: number) => new Date(T0.getTime() + ms)
@@ -240,5 +243,76 @@ describe('a chop run that throws', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     db.redraftSeason.findUnique.mockRejectedValue(new Error('db down'))
     expect(await thrown(T0)).toBe('error')
+  })
+})
+
+describe('a league skipped because its sport week could not be read', () => {
+  const nativeGuilly = { platform: 'allfantasy', leagueType: 'guillotine', leagueVariant: 'guillotine', guillotineMode: true, settings: {} }
+  const unresolved = (now: Date) => trackUnresolvedChopWeek('s1', 'NO_WEEK_SIGNAL', { now, dispatch, commissioners })
+  beforeEach(() => {
+    db.redraftSeason.findUnique.mockResolvedValue({ leagueId: 'L', sport: 'NBA', season: 2026, league: nativeGuilly })
+    m.config.mockResolvedValue({ eliminationStartWeek: 2 })
+    db.guillotineSeason.findFirst.mockResolvedValue({ currentScoringPeriod: 4, status: 'active' })
+    db.guillotineRosterState.findFirst.mockResolvedValue({ choppedInPeriod: 4 })
+  })
+
+  it('🛑 alerts the commissioners once, 12 hours in, for the week the league is owed', async () => {
+    const step = 15 * 60_000
+    let last = ''
+    for (let t = 0; t <= CHOP_STUCK_ESCALATE_MS; t += step) last = await unresolved(at(t))
+    expect(last).toBe('escalated')
+    expect(dispatch).toHaveBeenCalledTimes(1)
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'guillotine_chop_stuck',
+      title: expect.stringContaining('Week 5'),
+      body: expect.stringContaining('schedule'),
+      dedupePrefix: 'guillotine-chop-stuck:s1:w5:unresolved',
+      meta: expect.objectContaining({ reason: 'week_unresolved:NO_WEEK_SIGNAL' }),
+    }))
+    expect(await unresolved(at(CHOP_STUCK_ESCALATE_MS + step))).toBe('already_escalated')
+    expect(dispatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('a short outage that came back never alerts: a clock not seen for an hour starts over', async () => {
+    expect(await unresolved(T0)).toBe('tracking')
+    expect(await unresolved(at(10 * 60_000))).toBe('tracking')
+    // Readable again for a day (no sightings), then unreadable for a moment.
+    expect(await unresolved(at(CHOP_STUCK_ESCALATE_MS * 2))).toBe('tracking')
+    expect(await unresolved(at(CHOP_STUCK_ESCALATE_MS * 2 + 5 * 60_000))).toBe('tracking')
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('keeps its own clock: the week’s ordinary stuck record is not touched', async () => {
+    await track({ ...refused, week: 5 }, T0)
+    await unresolved(T0)
+    expect(state.events.map((e) => e.metadata.key).sort()).toEqual(['s1:w5', 's1:w5:unresolved'])
+  })
+
+  it('[control] starts no clock for a league that is not a native Guilly league, or whose season is over', async () => {
+    db.redraftSeason.findUnique.mockResolvedValue({ leagueId: 'L', league: { ...nativeGuilly, leagueType: 'redraft', leagueVariant: null, guillotineMode: false } })
+    expect(await unresolved(T0)).toBe('not_stuck')
+    db.redraftSeason.findUnique.mockResolvedValue({ leagueId: 'L', league: nativeGuilly })
+    db.guillotineSeason.findFirst.mockResolvedValue({ currentScoringPeriod: 17, status: 'complete' })
+    expect(await unresolved(T0)).toBe('not_stuck')
+    expect(state.events).toEqual([])
+  })
+
+  it('never throws', async () => {
+    db.redraftSeason.findUnique.mockRejectedValue(new Error('db down'))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await unresolved(T0)).toBe('error')
+  })
+
+  it('🛑 a league drafted months before its season starts no clock: no week is owed a chop yet', async () => {
+    // T0 is November 2026. An NBA 2027-28 season has no recorded opener, and its rough one is October 2027.
+    db.redraftSeason.findUnique.mockResolvedValue({ leagueId: 'L', sport: 'NBA', season: 2027, league: nativeGuilly })
+    expect(await unresolved(T0)).toBe('not_stuck')
+    expect(seasonCouldHaveStarted('NBA', 2027, new Date('2027-11-10T00:00:00Z'))).toBe(true)
+    expect(seasonCouldHaveStarted('NFL', 2027, new Date('2027-05-10T00:00:00Z'))).toBe(false)
+    expect(seasonCouldHaveStarted('NFL', 2027, new Date('2027-09-20T00:00:00Z'))).toBe(true)
+    expect(seasonCouldHaveStarted('NCAAB', 2026, T0)).toBe(true)
+    // Anything this cannot read never hides an alert.
+    expect(seasonCouldHaveStarted('CRICKET', 2027, T0)).toBe(true)
+    expect(seasonCouldHaveStarted('NBA', null, T0)).toBe(true)
   })
 })

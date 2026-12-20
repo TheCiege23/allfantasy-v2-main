@@ -371,6 +371,8 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
   const b = board
   const art = boardScene(b)
   const zoned = b.scored || b.projected
+  // The team the list's chop zone marks first: the lowest score right now. Only while a scored week is being played.
+  const lowestNow = b.scored && !b.final && b.choppingBlockBasis === 'projected' ? [...b.rows].filter((r) => r.tier === 'chop_zone').sort((x, y) => (x.points ?? 0) - (y.points ?? 0))[0] ?? null : null
   const listNote = b.final
     ? 'Final'
     : b.chopCount === 0
@@ -428,8 +430,16 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
             <div className="gsb-plate">
               {art.underBlade ? (
                 <p className="gsb-under" data-testid="gsb-under-blade">
-                  <small>{b.choppingBlockBasis === 'projected' ? 'Next to go' : 'Under the blade'}</small>
+                  <small>{b.choppingBlockBasis === 'projected' ? (b.scored ? 'Projected to go' : 'Next to go') : 'Under the blade'}</small>
                   <strong>{art.underBlade.isMe ? 'You' : art.underBlade.name}</strong>
+                  {/*
+                    🛑 THE HERO AND THE LIST NAMED DIFFERENT TEAMS AND NEITHER SAID WHY. The block is ranked by
+                    projected finish (owner, 2026-12-02); the list's chop zone is the lowest score right now. When
+                    they are not the same team, the hero names both.
+                  */}
+                  {lowestNow && lowestNow.rosterId !== art.underBlade.rosterId ? (
+                    <small className="gsb-under-now" data-testid="gsb-lowest-now">Lowest right now: {lowestNow.isMe ? 'You' : lowestNow.name}</small>
+                  ) : null}
                 </p>
               ) : null}
               {chopAt && !b.final ? <ChopClock target={chopAt} caption={b.chopLabel} /> : null}
@@ -441,16 +451,12 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
       </GuillySceneBox>
 
       {b.receipt ? <ReceiptCard receipt={b.receipt} roto={b.roto} /> : null}
-      <NeedCard board={b} />
-      <ChoppingBlock board={b} sport={sport} />
 
-      {b.me && b.scored && !b.final && (b.above || b.below) ? (
-        <section className="gsb-race" aria-label="The race around you">
-          <Rival label="To pass" row={b.above} me={b.me} />
-          <Rival label="Chasing you" row={b.below} me={b.me} />
-        </section>
-      ) : null}
-
+      {/*
+        The list comes straight after the hero (2026-12-20). Three cards sat between them, and on a phone the list
+        every manager came for started a screen and a half down. What you need, the chopping block and the race
+        around you now follow the list.
+      */}
       <section className="gsb-card" aria-label="Every team against the chop line">
         <h3 className="gsb-card-head">
           <span>Who is getting chopped</span>
@@ -504,6 +510,16 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
           </details>
         ) : null}
       </section>
+
+      <NeedCard board={b} />
+      <ChoppingBlock board={b} sport={sport} />
+
+      {b.me && b.scored && !b.final && (b.above || b.below) ? (
+        <section className="gsb-race" aria-label="The race around you">
+          <Rival label="To pass" row={b.above} me={b.me} />
+          <Rival label="Chasing you" row={b.below} me={b.me} />
+        </section>
+      ) : null}
 
       {extra}
 

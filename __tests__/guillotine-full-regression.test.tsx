@@ -13,6 +13,8 @@ import { GuillotineHome } from '@/components/guillotine/GuillotineHome'
 import { createCanonicalLeagueInTransaction } from '@/lib/league-creation/canonical/createCanonicalLeagueInTransaction'
 
 const prismaMock = vi.hoisted(() => ({
+  // The week's chops are written in one transaction (an array of upserts); a plain function so clearAllMocks keeps it.
+  $transaction: async (ops: unknown) => Promise.all(ops as Array<Promise<unknown>>),
   league: { findUnique: vi.fn() },
   guillotineSeason: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   guillotineElimination: { findFirst: vi.fn(), findMany: vi.fn() },

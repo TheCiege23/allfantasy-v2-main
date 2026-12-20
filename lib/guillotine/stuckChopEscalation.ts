@@ -22,7 +22,7 @@
 import { prisma } from '@/lib/prisma'
 import type { DispatchNotificationParams } from '@/lib/notifications/NotificationDispatcher'
 import { DATE_WINDOWED_SPORTS } from '@/lib/redraft/weekGames'
-import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
+import { estimateDailySportSeasonStart, resolveDailySportSeasonStart, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { seasonSportToLeagueSport } from '@/lib/season-week/standardSeasonScope'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 
@@ -48,7 +48,20 @@ const NORMAL_WAITS: ReadonlySet<string> = new Set([
   'commissioner_tiebreak',
 ])
 
-type DriverResult = { seasonId: string; outcome: string; week?: number; reason?: string; seasonLastWeek?: boolean }
+type DriverResult = {
+  seasonId: string
+  outcome: string
+  week?: number
+  reason?: string
+  seasonLastWeek?: boolean
+  /** A second, separate clock for the same week (`unresolved`: the sport week could not be read). */
+  clock?: 'unresolved'
+}
+
+/** A week-unresolved clock not seen for this long is over; the next sighting starts a new one. */
+const UNRESOLVED_CLOCK_GAP_MS = 60 * 60 * 1000
+/** How often a running week-unresolved clock is re-stamped (one write, not one per 5-minute tick). */
+const UNRESOLVED_RESTAMP_MS = 20 * 60 * 1000
 
 /** Pure. Whether this driver result is a finished week's chop that is not happening. */
 export function isStuckChopResult(result: DriverResult): boolean {
@@ -93,7 +106,7 @@ async function lastWeekOverdue(season: { sport: string; season: number }, week: 
   return Number.isFinite(lastStart) && now.getTime() >= lastStart + WEEK_FINALIZE_GRACE_MS
 }
 
-type StuckRecord = { key: string; seasonId: string; week: number; firstSeenAt: string; reason: string | null; escalatedAt?: string }
+type StuckRecord = { key: string; seasonId: string; week: number; firstSeenAt: string; reason: string | null; escalatedAt?: string; lastSeenAt?: string }
 
 function readRecord(metadata: unknown): StuckRecord | null {
   const m = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : null
@@ -136,7 +149,7 @@ export async function trackStuckChop(result: DriverResult, deps: TrackDeps = {})
   const openLastWeek = isOpenLastWeek(result)
   if (!openLastWeek && !isStuckChopResult(result) && !clearsStuckClock(result)) return 'not_stuck'
   const now = deps.now ?? new Date()
-  const key = `${result.seasonId}:w${result.week}`
+  const key = `${result.seasonId}:w${result.week}${result.clock ? `:${result.clock}` : ''}`
   try {
     const season = await prisma.redraftSeason.findUnique({ where: { id: result.seasonId }, select: { leagueId: true, sport: true, season: true } })
     if (!season) return 'not_stuck'
@@ -165,6 +178,18 @@ export async function trackStuckChop(result: DriverResult, deps: TrackDeps = {})
       return 'tracking'
     }
     if (record.escalatedAt) return 'already_escalated'
+    if (result.clock === 'unresolved') {
+      // The skip that feeds this clock has no "readable again" tick to clear it, so the clock ages out instead.
+      const sinceSeen = now.getTime() - Date.parse(record.lastSeenAt ?? record.firstSeenAt)
+      if (sinceSeen > UNRESOLVED_CLOCK_GAP_MS) {
+        const restarted: StuckRecord = { ...record, firstSeenAt: now.toISOString(), lastSeenAt: now.toISOString(), reason }
+        await prisma.guillotineEventLog.update({ where: { id: row.id }, data: { metadata: restarted as unknown as object } })
+        return 'tracking'
+      }
+      if (sinceSeen > UNRESOLVED_RESTAMP_MS) {
+        await prisma.guillotineEventLog.update({ where: { id: row.id }, data: { metadata: { ...record, lastSeenAt: now.toISOString() } as unknown as object } })
+      }
+    }
     const stuckFor = now.getTime() - Date.parse(record.firstSeenAt)
     if (!(stuckFor >= CHOP_STUCK_ESCALATE_MS)) return 'tracking'
 
@@ -189,7 +214,9 @@ export async function trackStuckChop(result: DriverResult, deps: TrackDeps = {})
         category: 'commissioner_alerts',
         type: 'guillotine_chop_stuck',
         title: `Week ${result.week}'s chop is stuck in ${leagueName}`,
-        body: `The week is over, but its chop has not run for ${hours} hours (${reason}). Nobody has been chopped yet. Our team has been alerted; you can also run or review the chop from the league's Guilly tools.`,
+        body: result.clock === 'unresolved'
+          ? `AllFantasy has not been able to read this sport's schedule for ${hours} hours, so week ${result.week}'s chop cannot run. Nobody has been chopped yet. Our team has been alerted.`
+          : `The week is over, but its chop has not run for ${hours} hours (${reason}). Nobody has been chopped yet. Our team has been alerted; you can also run or review the chop from the league's Guilly tools.`,
         actionHref: `/league/${leagueId}`,
         actionLabel: 'Open league',
         leagueId,
@@ -201,6 +228,69 @@ export async function trackStuckChop(result: DriverResult, deps: TrackDeps = {})
     return 'escalated'
   } catch (error) {
     console.warn('[guillotine] stuck-chop tracking failed; the next run tries again', JSON.stringify({ seasonId: result.seasonId, week: result.week ?? null, error: error instanceof Error ? error.message : String(error) }))
+    return 'error'
+  }
+}
+
+/** Month (0-based) and day a sport's season has never started before. Only gates an alert; never a week anchor. */
+const EARLIEST_SEASON_START: Record<string, [number, number]> = {
+  MLB: [2, 15],
+  SOCCER: [7, 1],
+  NCAAF: [7, 20],
+  NFL: [8, 1],
+  NHL: [8, 25],
+  NBA: [9, 10],
+  NCAAB: [10, 1],
+}
+
+/**
+ * Pure. Whether `now` is late enough that this season's games could be under way: its recorded opener when there is
+ * one, else the rough opener for a later season, else the sport's earliest usual start in the season's year. An
+ * unknown sport or year answers yes, so an alert is never lost to a value this cannot read.
+ */
+export function seasonCouldHaveStarted(sportRaw: string | null | undefined, seasonYear: number | null | undefined, now: Date): boolean {
+  const sport = seasonSportToLeagueSport(String(sportRaw ?? '')) || String(sportRaw ?? '').toUpperCase()
+  const year = Number(seasonYear)
+  if (!Number.isInteger(year)) return true
+  const recorded = resolveDailySportSeasonStart(sport, year) ?? estimateDailySportSeasonStart(sport, year)
+  if (recorded && Number.isFinite(Date.parse(recorded))) return now.getTime() >= Date.parse(recorded)
+  const usual = EARLIEST_SEASON_START[sport]
+  return usual ? now.getTime() >= Date.UTC(year, usual[0], usual[1]) : true
+}
+
+/**
+ * 🛑 A LEAGUE WHOSE SPORT WEEK COULD NOT BE READ WAS SKIPPED BEFORE THE DRIVER RAN, SO NOTHING ABOVE EVER SAW IT
+ * (score-sync, `skippedUnresolvedWeek`): no chop, no clock, no alert, for as long as the schedule stayed unreadable
+ * (a season with no recorded opener, an empty schedule). This starts the same 12-hour clock for the week the league
+ * is owed, on its own key, so the commissioners hear about it once. Only a native Guilly league with a season in
+ * play starts one. Never throws.
+ */
+export async function trackUnresolvedChopWeek(seasonId: string, reason: string, deps: TrackDeps = {}): Promise<StuckChopOutcome> {
+  try {
+    const season = await prisma.redraftSeason.findUnique({
+      where: { id: seasonId },
+      select: { leagueId: true, sport: true, season: true, league: { select: { platform: true, leagueType: true, leagueVariant: true, guillotineMode: true, settings: true } } },
+    })
+    if (!season?.league) return 'not_stuck'
+    // A league drafted months ahead has no schedule to read yet, and nothing is wrong: no week is owed a chop.
+    if (!seasonCouldHaveStarted(season.sport, season.season, deps.now ?? new Date())) return 'not_stuck'
+    const { nativeGuillotineState } = await import('@/lib/league/nativeFormatPatch')
+    if (nativeGuillotineState(season.league) !== true) return 'not_stuck'
+    const { getGuillotineConfig } = await import('./GuillotineLeagueConfig')
+    const [config, gSeason, lastChop] = await Promise.all([
+      getGuillotineConfig(season.leagueId),
+      prisma.guillotineSeason.findFirst({ where: { leagueId: season.leagueId }, orderBy: { createdAt: 'desc' }, select: { currentScoringPeriod: true, status: true } }),
+      prisma.guillotineRosterState.findFirst({
+        where: { leagueId: season.leagueId, choppedInPeriod: { not: null } },
+        orderBy: { choppedInPeriod: 'desc' },
+        select: { choppedInPeriod: true },
+      }),
+    ])
+    if (!config || gSeason?.status === 'complete') return 'not_stuck'
+    const week = Math.max(Math.max(lastChop?.choppedInPeriod ?? 0, gSeason?.currentScoringPeriod ?? 0) + 1, config.eliminationStartWeek)
+    return await trackStuckChop({ seasonId, outcome: 'refused', week, reason: `week_unresolved:${reason}`, clock: 'unresolved' }, deps)
+  } catch (error) {
+    console.warn('[guillotine] an unreadable sport week could not be tracked; the next run tries again', JSON.stringify({ seasonId, error: error instanceof Error ? error.message : String(error) }))
     return 'error'
   }
 }

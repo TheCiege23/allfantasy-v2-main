@@ -30,6 +30,8 @@ import { fetchRedraftInjuryNews, injuryNameKey } from '@/lib/redraft-war-room/re
 import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
 import { usesGuillotineRecords } from '@/lib/guillotine/nativeGuillotineScreens'
 import { readGuillotineTrades } from '@/lib/guillotine/guillotineTradeRules'
+import { readGuillotineMode } from '@/lib/guillotine/wipeout'
+import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
 import type {
   DangerTier,
   DataState,
@@ -219,6 +221,14 @@ export async function buildGuillotineWarRoomContext(
   }
 
   type LeagueRosterRow = { id: string; platformUserId: string | null; playerData: unknown; faabRemaining: number | null }
+  /*
+   * 🛑 A CO-OWNER HAD NO TEAM HERE. The viewer's team was matched on the roster's owner alone, so an accepted
+   * co-owner opened the War Room to "no team": no risk, no plan, no tools. Every other Guilly surface already
+   * finds a co-owner's team (lib/guillotine/guillotineCurrentWeek.ts `findViewerRosterId`); this now does the same.
+   * Read only when the viewer owns no roster, and a read that fails leaves the viewer with no team, as before.
+   */
+  const ownsRoster = (league.rosters as LeagueRosterRow[]).some((r) => r.platformUserId === userId)
+  const coOwnedRosterId = ownsRoster ? null : await acceptedCoOwnerRosterId(leagueId, userId).catch(() => null)
   const teams: GuillotineTeamSummary[] = (league.rosters as LeagueRosterRow[]).map((r) => {
     const meta = r.platformUserId ? teamByUser.get(r.platformUserId) : undefined
     const st = stateByRoster.get(r.id)
@@ -228,7 +238,7 @@ export async function buildGuillotineWarRoomContext(
       // An orphan's key is a placeholder, not a name.
       ownerName: meta?.ownerName ?? (isSeatPlaceholderUserId(r.platformUserId ?? '') ? null : r.platformUserId) ?? 'Team',
       teamName: meta?.teamName ?? null,
-      isUserTeam: r.platformUserId === userId,
+      isUserTeam: r.platformUserId === userId || (coOwnedRosterId != null && r.id === coOwnedRosterId),
       eliminated: Boolean(st?.choppedAt),
       faabRemaining: r.faabRemaining ?? null,
       players: (rawByRoster.get(r.id) ?? []).map(toPlayerFact),
@@ -331,6 +341,8 @@ export async function buildGuillotineWarRoomContext(
     // The commissioner's switch lives at settings.guillotineSettings (lib/guillotine/guillotineTradeRules.ts); the
     // top-level keys this read before are never written for a guillotine league, so the war room always said "off".
     tradesEnabled: (() => { const t = readGuillotineTrades(settingsRecord); return t.tradesAllowed && !t.tradesClosed })(),
+    // Wipeout (lib/guillotine/wipeout.ts): the lowest team loses its players and plays on. Nobody leaves the league.
+    wipeout: readGuillotineMode(settingsRecord) === 'wipeout',
   }
 
   const survivalAvailable = eliminationLineState === 'available'

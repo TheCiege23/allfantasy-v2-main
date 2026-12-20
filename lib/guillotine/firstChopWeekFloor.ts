@@ -36,7 +36,7 @@
  */
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { scheduleForFirstChopWeek, type CalendarFitInput } from './calendarFit'
+import { guillotineCalendarFit, planGuillotineChopSchedule, scheduleForFirstChopWeek, type CalendarFitInput } from './calendarFit'
 import { ADVANCED_KEY, normalizeAdvanced, readAdvanced, type GuillotineAdvanced } from './chopSchedule'
 
 type ChopSteps = GuillotineAdvanced['steps']
@@ -150,6 +150,8 @@ export async function raiseFirstChopWeekToDraftFloor(input: {
   /** The rest of the season's calendar, so the opening chops can move with it. Absent (Wipeout, unknown) = they stay. */
   calendar?: Omit<CalendarFitInput, 'advanced' | 'startWeek'> | null
 }): Promise<void> {
+  /** Teams still alive after the last chop week when even a re-planned schedule cannot finish. Null = it fits. */
+  let short: { survivors: number; endWeek: number; target: number } | null = null
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${input.leagueId} FOR UPDATE`
     const raised = await tx.guillotineLeagueConfig.updateMany({
@@ -162,7 +164,23 @@ export async function raiseFirstChopWeekToDraftFloor(input: {
     const note = nextFirstChopFloor(settings, input)
     if (input.calendar) {
       const saved = readAdvanced(settings)
-      const moved = scheduleForFirstChopWeek({ ...input.calendar, startWeek: input.to, advanced: saved }, input.from)
+      let moved = scheduleForFirstChopWeek({ ...input.calendar, startWeek: input.to, advanced: saved }, input.from)
+      /*
+       * 🛑 A LEAGUE WITH NO OPENING RUN TO MOVE WAS LEFT SHORT, SILENTLY. Seats are sized on the week the draft STARTS
+       * (./lateStartSeats.ts) and the first chop is the week after it FINISHES; a draft with a long pick clock can end
+       * weeks later, and a schedule that fit with one chop a week then runs out of season with teams still standing.
+       * A schedule nobody has touched (no steps, no exact weeks, no teams-left rules) is re-planned the way creation
+       * plans it: the fewest opening double chops that finish. A schedule the commissioner wrote is theirs and is left
+       * alone; when the season still cannot finish, they are told once (below).
+       */
+      const calendar = { ...input.calendar, startWeek: input.to }
+      if (!guillotineCalendarFit({ ...calendar, advanced: moved }).fits) {
+        const untouched = moved.steps.length === 0 && Object.keys(moved.overrides ?? {}).length === 0 && !moved.remaining?.length
+        const planned = untouched ? planGuillotineChopSchedule(calendar) : null
+        if (planned && planned.steps.length > 0) moved = { ...moved, steps: planned.steps }
+        const fit = guillotineCalendarFit({ ...calendar, advanced: moved })
+        if (!fit.fits) short = { survivors: fit.survivorsAtEnd, endWeek: calendar.endWeek, target: calendar.threshold }
+      }
       if (moved !== saved) {
         settings[ADVANCED_KEY] = moved
         note.opening = { from: note.opening?.from ?? saved.steps, to: moved.steps }
@@ -171,6 +189,38 @@ export async function raiseFirstChopWeekToDraftFloor(input: {
     settings[FIRST_CHOP_FLOOR_KEY] = note
     await tx.league.update({ where: { id: input.leagueId }, data: { settings: settings as Prisma.InputJsonValue } })
   })
+  if (short) await warnSeasonShortAfterDraft(input.leagueId, input.to, short)
+}
+
+/** Told once per league and first chop week. Best effort: the raise has already been saved. */
+async function warnSeasonShortAfterDraft(leagueId: string, firstChopWeek: number, short: { survivors: number; endWeek: number; target: number }): Promise<void> {
+  try {
+    console.warn('[guillotine] the season cannot finish from its first chop week', JSON.stringify({ leagueId, firstChopWeek, ...short }))
+    const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, userId: true } })
+    const { commissionerUserIds } = await import('./commissionerTiebreakStore')
+    const userIds = await commissionerUserIds(leagueId, league?.userId ?? null)
+    if (!userIds.length) return
+    const { dispatchNotification } = await import('@/lib/notifications/NotificationDispatcher')
+    const leagueName = league?.name?.trim() || 'Your Guilly league'
+    const ending = short.survivors > short.target
+      ? `the season would end with ${short.survivors} teams still standing after week ${short.endWeek}`
+      : `the final no longer fits before week ${short.endWeek}`
+    await dispatchNotification({
+      userIds,
+      category: 'commissioner_alerts',
+      type: 'guillotine_season_short_after_draft',
+      title: `${leagueName} needs more chops to finish`,
+      body: `The draft ended later than planned, so the first chop is week ${firstChopWeek} and ${ending}. Add double-chop weeks under Chop rules, or move the last chop week later.`,
+      actionHref: `/league/${leagueId}`,
+      actionLabel: 'Open league',
+      leagueId,
+      meta: { firstChopWeek, ...short },
+      severity: 'high',
+      dedupePrefix: `guillotine-season-short:${leagueId}:w${firstChopWeek}`,
+    })
+  } catch (error) {
+    console.warn('[guillotine] the short-season warning could not be sent', JSON.stringify({ leagueId, error: error instanceof Error ? error.message : String(error) }))
+  }
 }
 
 /**

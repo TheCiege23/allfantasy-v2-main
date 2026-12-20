@@ -89,6 +89,14 @@ describe('an imported league gets a Commissioner Hub tab when the league page br
     ])
   })
 
+  it('🛑 an imported Guilly league is never told it has playoffs, seeds or a bracket', () => {
+    const guilly = IMPORTED_TOOL_LINKS('L1', 'guillotine').find((l) => l.testid === 'hub-tool-standings')!
+    expect(`${guilly.label} ${guilly.description}`).not.toMatch(/playoff|seed|bracket/i)
+    expect(guilly.label).toBe('Standings')
+    // [control] a league that does have a bracket keeps its wording.
+    expect(IMPORTED_TOOL_LINKS('L1', 'redraft').find((l) => l.testid === 'hub-tool-standings')!.label).toBe('Standings & playoffs')
+  })
+
   it('"All settings" says what the imported league’s settings modal holds', () => {
     const onOpen = vi.fn()
     render(

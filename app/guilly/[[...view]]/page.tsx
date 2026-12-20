@@ -1,19 +1,18 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
-import { GuillySetup } from '@/components/guilly/GuillySetup'
-import { GuillyHome } from '@/components/guilly/GuillyHome'
+import { notFound, redirect } from 'next/navigation'
 
 /**
- * One route file for every Guilly surface, because the app sits at the route-count ceiling
- * (see app/api/leagues/join/route.ts):
- *   /guilly/setup        commissioner setup (creates an NBA guillotine league through existing routes)
- *   /guilly/<leagueId>   the hub, over the existing guillotine summary API
+ * 🛑 /guilly IS RETIRED (2026-12-20). It was a second, older Guilly: an NBA-only setup page and a hub that nothing
+ * in the app linked to, reachable only by typing the address, and showing a league differently from its own page.
+ * There is one Guilly now. An old link still lands somewhere real:
+ *   /guilly, /guilly/setup   the create-league wizard, which offers Guilly for every sport
+ *   /guilly/<leagueId>       that league's own page
  */
 export const metadata: Metadata = { title: 'Guilly | AllFantasy' }
 
 export default async function GuillyPage({ params }: { params: Promise<{ view?: string[] }> }) {
   const { view = [] } = await params
-  if (view.length === 0 || (view.length === 1 && view[0] === 'setup')) return <GuillySetup />
-  if (view.length === 1) return <GuillyHome leagueId={view[0]} />
+  if (view.length === 0 || (view.length === 1 && view[0] === 'setup')) redirect('/create-league')
+  if (view.length === 1) redirect(`/league/${encodeURIComponent(view[0])}`)
   notFound()
 }

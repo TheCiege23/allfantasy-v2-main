@@ -151,17 +151,21 @@ export function GuillotineHome({ leagueId, leagueName, sport }: GuillotineHomePr
     try {
       // `outlook=1`: players and games left and the projection for them, which fill the list before anyone scores.
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/guillotine/summary?outlook=1`, { cache: 'no-store' })
+      /*
+       * 🛑 A FAILED REFRESH USED TO BLANK THE PAGE. This runs every minute; one dropped request set the summary to
+       * null, and the whole board was replaced by an error box until the next good answer. The last good board now
+       * stays on screen with a small "couldn't refresh" notice above it; only a first load with nothing to show
+       * gets the full error.
+       */
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        setError(data.error ?? `Error ${res.status}`)
-        setSummary(null)
+        setError(typeof data?.error === 'string' ? data.error : `Error ${res.status}`)
         return
       }
       const data = await res.json()
       setSummary(data)
     } catch {
-      setError('Failed to load Guilly summary')
-      setSummary(null)
+      setError('We could not load the chop list.')
     } finally {
       setLoading(false)
     }
@@ -211,8 +215,9 @@ export function GuillotineHome({ leagueId, leagueName, sport }: GuillotineHomePr
         .then(async (res) => (res.ok ? ((await res.json()) as { lastWords?: LastWordsState | null }).lastWords : null))
         .then((next) => {
           if (next) keepLastWords(next)
+          else setError('That message could not be removed. Try again.')
         })
-        .catch(() => {})
+        .catch(() => setError('That message could not be removed. Try again.'))
     },
     [leagueId, keepLastWords],
   )
@@ -301,6 +306,15 @@ export function GuillotineHome({ leagueId, leagueName, sport }: GuillotineHomePr
 
   return (
     <div className="gl space-y-6">
+      {/* A refresh that failed: the board below is the last good one, and says so. */}
+      {error ? (
+        <div role="alert" data-testid="guillotine-refresh-error" className="gl-card-warn flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2">
+          <p className="text-sm">{error} Showing the last scores we loaded.</p>
+          <button type="button" onClick={() => load()} disabled={loading} className="gl-btn-quiet min-h-[44px] rounded-full border px-5 text-sm font-semibold disabled:opacity-60">
+            {loading ? 'Refreshing…' : 'Try again'}
+          </button>
+        </div>
+      ) : null}
       {/* The chopped manager's own moment, once (./ChoppedReveal.tsx); the replay below is on demand. */}
       {!replayChop.play ? (
         <ChoppedReveal

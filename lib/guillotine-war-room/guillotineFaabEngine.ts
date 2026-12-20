@@ -62,7 +62,7 @@ export function buildFaabPlan(context: GuillotineWarRoomContext, rosterId: strin
     case 'high':
       posture = 'aggressive'
       pct = 0.4
-      facts.push('High elimination risk — be willing to spend a large share of FAAB on a survival-relevant upgrade.')
+      facts.push('Close to the chop line — be willing to spend a large share of FAAB on a survival-relevant upgrade.')
       break
     case 'moderate':
       posture = 'selective'

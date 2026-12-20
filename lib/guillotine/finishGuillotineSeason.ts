@@ -120,7 +120,11 @@ export async function finishGuillotineSeason(input: {
     where: { leagueId: season.leagueId, season: { gt: season.season } },
     select: { id: true },
   })
-  if (newer) return { championRosterId: null, archived: false, reason: 'newer_season_exists' }
+  /*
+   * 🛑 THIS RETURNED HERE, BEFORE THE CHAMPION WAS WRITTEN. A commissioner who opened next year's draft before the
+   * last week sealed left the finished season with no champion on record, for good. The champion and the season's
+   * points are still written below; only the lifecycle change and the archive are skipped.
+   */
 
   const gSeason = input.guillotineSeasonId
     ? await prisma.guillotineSeason.findUnique({
@@ -168,17 +172,36 @@ export async function finishGuillotineSeason(input: {
     if (redraftId) finalStagePoints.set(redraftId, (finalStagePoints.get(redraftId) ?? 0) + p.periodPoints)
   }
 
-  const alive = season.rosters.filter((r) => !r.isEliminated && !chopped.has(r.id))
+  /*
+   * 🛑 A GUILLY TEAM'S `pointsFor` WAS NEVER WRITTEN: its only writer is the head-to-head standings engine
+   * (lib/redraft/standingsEngine.ts), and a Guilly league has no matchups. Every team read 0, so the champion's
+   * record said 0 points and the finishing order's points tiebreak compared zeros. The season's points are the sum
+   * of its scored periods; a team with none keeps what it has.
+   */
+  const seasonPoints = new Map<string, number>()
+  for (const p of scores) {
+    const redraftId = redraftForEngine.get(p.rosterId)
+    if (redraftId && Number.isFinite(p.periodPoints)) seasonPoints.set(redraftId, (seasonPoints.get(redraftId) ?? 0) + p.periodPoints)
+  }
+  const seasonRosters: typeof season.rosters = []
+  for (const r of season.rosters) {
+    const total = seasonPoints.get(r.id)
+    const rounded = total == null ? r.pointsFor : Math.round(total * 100) / 100
+    if (rounded !== r.pointsFor) await prisma.redraftRoster.update({ where: { id: r.id }, data: { pointsFor: rounded } })
+    seasonRosters.push({ ...r, pointsFor: rounded })
+  }
+
+  const alive = seasonRosters.filter((r) => !r.isEliminated && !chopped.has(r.id))
   const engineChampion = input.guillotineSeasonId ? await determineFinalChampion(input.guillotineSeasonId) : null
   const finishOrder = rankGuillotineFinish({
-    rosters: season.rosters,
+    rosters: seasonRosters,
     championId: engineChampion ?? (alive.length === 1 ? alive[0]!.id : null),
     chopped,
     finalStagePoints,
   })
   // With no single survivor and no engine verdict, the best-placed survivor is the champion.
   const championRosterId = engineChampion ?? finishOrder[0] ?? null
-  const champion = season.rosters.find((r) => r.id === championRosterId) ?? null
+  const champion = seasonRosters.find((r) => r.id === championRosterId) ?? null
 
   await prisma.$transaction(async (tx) => {
     if (champion) {
@@ -195,6 +218,7 @@ export async function finishGuillotineSeason(input: {
         update: record,
       })
     }
+    if (newer) return
     // The playoff finalizer's step, which `enterRedraftOffseason` requires before it will archive.
     await tx.league.updateMany({
       where: { id: season.leagueId, lifecycleState: { in: [...LIFECYCLE_STATES_BEFORE_COMPLETION] } },
@@ -211,6 +235,9 @@ export async function finishGuillotineSeason(input: {
       })
     }
   })
+
+  // The league has moved on to a newer season: the champion is on record, and nothing drags it back to the offseason.
+  if (newer) return { championRosterId, archived: false, reason: 'newer_season_exists' }
 
   try {
     const offseason = await enterRedraftOffseason(season.id, actorUserId, { finishOrder })
