@@ -60,6 +60,22 @@ function px(value: string | null | undefined, fallback: number): number {
 }
 
 /**
+ * How far above the bottom of the window a dragged bubble must stay to clear the league chat bar pinned
+ * above the phone tab bar (owner, 2026-12-20: the bubble is shown on league pages on phones again). Read
+ * live, not cached with the stylesheet defaults: the bar comes and goes as the reader picks a league
+ * without the bubble remounting. 0 when no pinned bar is on screen (Player Finder draws it inline).
+ */
+export function pinnedBarClearance(): number {
+  if (typeof document === 'undefined') return 0
+  const bar = document.querySelector<HTMLElement>('.af-shell > .af-lf-chatbar')
+  if (!bar || window.getComputedStyle(bar).position !== 'fixed') return 0
+  const rect = bar.getBoundingClientRect()
+  if (!(rect.height > 0)) return 0
+  return Math.max(0, Math.round(window.innerHeight - rect.top + PINNED_BAR_GAP_PX))
+}
+const PINNED_BAR_GAP_PX = 12
+
+/**
  * `visible` is whether the bubble is on screen right now. CommsDock unmounts it
  * while the drawer is open, so the remembered spot has to be re-applied each
  * time it comes back rather than only once on page load.
@@ -94,7 +110,7 @@ export function useDraggableLauncher(ref: RefObject<HTMLElement | null>, visible
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       size: d.size,
-      minBottom: d.bottom,
+      minBottom: Math.max(d.bottom, pinnedBarClearance()),
       topReserve: TOP_RESERVE_PX,
     }
   }, [measureDefaults])
