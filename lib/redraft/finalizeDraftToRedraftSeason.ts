@@ -516,7 +516,7 @@ export async function syncCompletedDraftToRedraftSeason(
 ): Promise<RedraftDraftFinalizationSummary> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, survivorMode: true, settings: true, leagueVariant: true, sport: true },
+    select: { id: true, survivorMode: true, settings: true, leagueVariant: true, leagueType: true, sport: true },
   })
 
   if (!league) return { ...EMPTY_SUMMARY, reason: 'league_not_found' }
@@ -855,6 +855,10 @@ export async function syncCompletedDraftToRedraftSeason(
   })
 
   if (season.status === 'setup' || season.currentWeek === 0 || scheduleStartWeek > Math.max(1, season.currentWeek ?? 1)) {
+    if (league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap') {
+      const { assertCapReady } = await import('@/lib/salary-cap/pickReserves')
+      await assertCapReady(prisma, leagueId, season.season)
+    }
     await prisma.redraftSeason.update({
       where: { id: season.id },
       data: {

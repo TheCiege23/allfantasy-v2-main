@@ -1,3 +1,4 @@
+import { retentionLimit } from './financialPolicy'
 /**
  * Offseason calendar: phase transitions and enforcement (PROMPT 339). Deterministic only.
  */
@@ -130,6 +131,9 @@ export async function applySalaryCapRenewal(
     })
     const rolloverUsed = credited?.rolloverUsed ?? rolloverCarry(config, unused)
     const capSpace = getEffectiveCap(config, nextYear, rolloverUsed) - nextCharges.totalCapHit - nextCharges.deadMoneyHit
+    if (capSpace < 0 && -capSpace > retentionLimit(0, config.retentionAllowance ?? 0, true, config.retentionDeadline ?? null)) {
+      throw new Error('Resolve excess retained salaries on roster ' + roster.id + ' before renewal.')
+    }
     const amounts = { ...nextCharges, rolloverUsed, capSpace }
     if (rolloverUsed > 0) rollover.push({ rosterId: roster.id, amount: rolloverUsed })
     await tx.salaryCapTeamLedger.upsert({

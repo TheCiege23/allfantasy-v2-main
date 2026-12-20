@@ -83,6 +83,7 @@ function timerHasExpired(timerEndAt: Date | null | undefined, now: Date): boolea
 
 export interface AuctionConfig {
   salaryCapStartup?: boolean
+  rookieCap?: boolean
   /** Contract lengths a bid may offer. Present only when `salaryCapStartup` is. */
   contractYearChoices?: number[]
   budgetPerTeam: number
@@ -112,6 +113,9 @@ export async function getAuctionConfigForLeague(leagueId: string, session: Param
   const season = await loadSeasonDraftContext(leagueId)
   const settings = getAuctionConfigFromSession(session, season?.config.rules?.draftPolicy)
   const cap = await getSalaryCapConfig(leagueId)
+  if (cap && !season && session.draftModeLabel === 'rookie' && (!session.sessionKind || session.sessionKind === 'live')) {
+    return { ...settings, salaryCapStartup: true, rookieCap: true, minBid: Math.max(1, cap.minimumSalary) }
+  }
   if (!cap || cap.startupDraftType !== 'auction' || season || (session.sessionKind && session.sessionKind !== 'live')
     || ['rookie', 'dispersal', 'supplemental'].includes(session.draftModeLabel ?? '')) return settings
   return { ...settings, salaryCapStartup: true, budgetPerTeam: cap.startupCap - cap.auctionHoldback,
@@ -625,9 +629,9 @@ async function _resolveAuctionWinCore(
       if (config.salaryCapStartup) {
         if (!winnerEntry) throw new AuctionContractRefused('The winning team is missing from the draft order.')
         const signed = await signStartupAuctionPick(tx, leagueId, pick,
-          winnerRosterId === state.currentBidderRosterId ? state.currentBidYears : undefined)
+          winnerRosterId === state.currentBidderRosterId ? state.currentBidYears : undefined, config.rookieCap)
         // The budget is cap space, so a multi-year discount leaves the saving in it.
-        newBudgets[winnerRosterId] = Math.max(0, (budgets[winnerRosterId] ?? 0) - signed.salary)
+        newBudgets[winnerRosterId] = Math.max(0, (budgets[winnerRosterId] ?? 0) - (config.rookieCap ? amount : signed.salary))
       }
 
       await (tx as any).draftSession.update({

@@ -168,6 +168,10 @@ export async function PUT(
   if (!isDynasty) return NextResponse.json({ error: 'Not a dynasty league' }, { status: 400 })
   // 🛑 This save had no settings-lock check (2026-11-15): a locked league's roster, scoring, playoff, trade and taxi
   // rules could still change here. Each key is checked against the area it belongs to.
+  if ((league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap') &&
+      (body.rookieDraftType != null || body.rookiePickOrderMethod != null)) {
+    return NextResponse.json({ error: 'Change rookie draft method and lottery in Salary Cap rules.' }, { status: 409 })
+  }
   const locked = await settingsKeysLockedResponse(leagueId, Object.keys(body ?? {}))
   if (locked) return locked
 

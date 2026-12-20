@@ -1,4 +1,5 @@
 'use client'
+import { ConvertDynasty } from '@/components/salary-cap/ConvertDynasty'
 
 import { DEFAULT_ROOKIE_AUCTION_SETTINGS, type RookieAuctionSettings } from '@/lib/live-draft-engine/auction/rookieAuctionSettings'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -270,6 +271,7 @@ export default function DynastySettingsPanel({
         Shared base for standard Dynasty, Devy, and C2C. Roster, scoring, and playoff presets; rookie draft order and waiver/trade defaults.
       </p>
 
+      {isCommissioner && <ConvertDynasty key={leagueId} leagueId={leagueId} />}
       {/* Roster summary */}
       {effective && (
         <div>

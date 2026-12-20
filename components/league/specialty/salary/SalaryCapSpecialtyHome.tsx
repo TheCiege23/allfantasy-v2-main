@@ -53,6 +53,7 @@ export function SalaryCapSpecialtyHome({
   const thisYear = projection.find((y) => y.capYear === capYear) ?? projection[0] ?? null
   const ceiling = thisYear?.capCeiling ?? cfg.startupCap
   const ledger = summary.ledger
+  const reserve = summary.rookieReserve
   const bar = ledger ? capBarSegments(ledger, ceiling) : null
   const shownContracts = [...summary.contracts].sort((a, b) => b.salary - a.salary).slice(0, HOME_CONTRACT_ROWS)
   // A year's commitment is its contracts plus its dead money (FutureCapProjectionService keeps them apart).
@@ -113,6 +114,17 @@ export function SalaryCapSpecialtyHome({
           </div>
         }
       />
+      {reserve && <section aria-label="Rookie budget" className="my-4 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-5">
+        {reserve === 'unavailable' ? <p role="status">Rookie costs unavailable. Review pick ownership before trading.</p> : <>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div><p className={spStyles.lbl}>{reserve.year} · Estimated room after draft</p>
+              <strong className="text-3xl tabular-nums">{money(reserve.available)}</strong></div>
+            <a href={tradesHref} className="rounded-xl bg-[var(--accent)] px-4 py-3 font-semibold text-[var(--bg)]">Review both teams</a>
+          </div>
+          <p className="mt-3 text-sm text-[var(--text2)]"><strong>Chimmy</strong> · {money(reserve.amount)} reserved for {reserve.auction ? 'minimum auction bids. Winning bids may cost more.' : 'rookie picks at the highest price in each round.'}
+            {reserve.available < 0 && ' Reduce commitments before drafting.'}</p>
+        </>}
+      </section>}
       <SpecialtyGrid
         main={
           <>

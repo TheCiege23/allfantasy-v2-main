@@ -85,7 +85,7 @@ async function projectLedgers(
         throw new SalaryCapSettlementRefused('Stored cap total is invalid')
       }
       const violation = total > cap ? 'ceiling' as const
-        : config.capFloorEnabled && config.capFloorAmount != null && total < config.capFloorAmount ? 'floor' as const : null
+        : year === capYear && config.capFloorEnabled && config.capFloorAmount != null && total < config.capFloorAmount ? 'floor' as const : null
       rows.push({ violation, where, rosterId, capYear: year, totalCapHit, deadMoneyHit, rolloverUsed, capSpace: cap - total })
     }
   }

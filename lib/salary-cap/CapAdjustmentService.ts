@@ -4,7 +4,7 @@
  * row and writes a second event. Callers must check commissioner access first; the actor is recorded, not judged, here.
  */
 import { prisma } from '@/lib/prisma'
-import { refreshContractLedgers } from './CapCalculationService'
+import { getOrCreateLedger } from './CapCalculationService'
 import { ContractMutationRefused, contractMutationFailure, type ContractMutationResult } from './ContractMutationGuard'
 import { CAP_ADJUSTMENT_SOURCE, capAdjustmentPlayerId, isCapAdjustment } from './contractTerms'
 import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
@@ -62,7 +62,8 @@ export async function addCapAdjustment(leagueId: string, input: CapAdjustmentInp
         playerName: amount > 0 ? 'Commissioner charge' : 'Commissioner credit', salary: 0, yearsTotal: 1, yearSigned: capYear,
         status: 'cut', source: CAP_ADJUSTMENT_SOURCE, cutAt: new Date(), deadMoneyRemaining: { [capYear]: amount }, metadata,
       } })
-      await refreshContractLedgers(tx, config, rosterId, capYear, 1)
+      const ledger = await getOrCreateLedger(config, rosterId, capYear, tx)
+      if (amount > 0 && ledger.capSpace < 0) throw new ContractMutationRefused('This charge exceeds the team cap.')
       await tx.salaryCapEventLog.create({ data: { leagueId, configId: config.configId, eventType: CAP_ADJUSTMENT_EVENT,
         metadata: { ...metadata, adjustmentId: requestId, rosterId } } })
       return { ok: true }
@@ -87,7 +88,9 @@ export async function reverseCapAdjustment(leagueId: string, adjustmentId: unkno
       if (row.yearSigned < season) throw new ContractMutationRefused(`The ${row.yearSigned} season is closed`, 409)
       const changed = await tx.playerContract.updateMany({ where: { id: row.id, status: 'cut', updatedAt: row.updatedAt }, data: { status: 'expired' } })
       if (changed.count !== 1) throw new ContractMutationRefused('That change was updated. Refresh and try again.', 409)
-      await refreshContractLedgers(tx, config, row.rosterId, row.yearSigned, 1)
+      const ledger = await getOrCreateLedger(config, row.rosterId, row.yearSigned, tx)
+      const charge = (row.deadMoneyRemaining as Record<string,number> | null)?.[row.yearSigned] ?? 0
+      if (charge < 0 && ledger.capSpace < 0) throw new ContractMutationRefused('Removing this credit would exceed the team cap.')
       await tx.salaryCapEventLog.create({ data: { leagueId, configId: config.configId, eventType: CAP_ADJUSTMENT_REVERSED_EVENT,
         metadata: { adjustmentId: row.id, rosterId: row.rosterId, capYear: row.yearSigned, by: actorUserId } } })
       return { ok: true }

@@ -1,3 +1,4 @@
+import { annualCap } from './financialPolicy'
 /**
  * Cap calculation: current cap hit, cap space, legality (PROMPT 339). Deterministic only.
  */
@@ -12,11 +13,9 @@ import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 
 /** Get effective cap for a given year (startup cap + growth + rollover used). */
 export function getEffectiveCap(config: SalaryCapConfig, capYear: number, rolloverUsed: number): number {
-  const baseCap = config.startupCap
-  const growth = config.capGrowthPercent / 100
-  const yearsFromStart = Math.max(0, capYear - (config.capStartYear ?? new Date().getFullYear()))
-  const cap = Math.floor(baseCap * Math.pow(1 + growth, yearsFromStart))
-  return cap + rolloverUsed
+  const policy = config.capHistory?.filter(p => p.year <= capYear).sort((a,b) => b.year - a.year)[0]
+  if (policy) return annualCap(policy.base, policy.growth, capYear - policy.year) + rolloverUsed
+  return annualCap(config.startupCap, config.capGrowthPercent, Math.max(0, capYear - (config.capStartYear ?? new Date().getFullYear()))) + rolloverUsed
 }
 
 /**
@@ -179,7 +178,7 @@ export async function refreshContractLedgers(
 /** Reprice a lineup save that moves players on or off a discounted practice squad. Promoting a player costs the rest
  * of their salary, so it must fit; sending one down is always allowed. Returns the refusal, or null when it stands. */
 export async function settlePracticeSquadMove(
-  tx: Prisma.TransactionClient, leagueId: string, rosterId: string, beforeData: unknown, afterData: unknown, enforceCap: boolean,
+  tx: Prisma.TransactionClient, leagueId: string, rosterId: string, beforeData: unknown, afterData: unknown, _enforceCap: boolean,
 ): Promise<string | null> {
   if (taxiIds(beforeData) === taxiIds(afterData)) return null
   const config = await getSalaryCapConfig(leagueId, tx)
@@ -196,7 +195,7 @@ export async function settlePracticeSquadMove(
   if (added === 0) return null
   // The roster row already holds the new lineup, so this reads the new charges.
   const ledger = await getOrCreateLedger(config, rosterId, after.capYear, tx)
-  return enforceCap && added > 0 && ledger.capSpace < 0
+  return added > 0 && ledger.capSpace < 0
     ? `Moving that player up adds $${added} to your cap, and you are $${-ledger.capSpace} short.` : null
 }
 

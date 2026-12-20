@@ -22,7 +22,7 @@ import {
   DEFAULT_ROOKIE_CONTRACT_YEARS_BY_SPORT,
   DEFAULT_ROLLOVER_MAX_BY_SPORT,
 } from './constants'
-import type { SalaryCapConfig, SalaryCapMode, StartupDraftType, FutureDraftType } from './types'
+import type { SalaryCapConfig, StartupDraftType, FutureDraftType } from './types'
 
 export async function isSalaryCapLeague(leagueId: string): Promise<boolean> {
   const config = await prisma.salaryCapLeagueConfig.findUnique({
@@ -37,11 +37,6 @@ export async function isSalaryCapLeague(leagueId: string): Promise<boolean> {
   return league?.leagueVariant === SALARY_CAP_VARIANT || league?.leagueType === SALARY_CAP_VARIANT
 }
 
-function toMode(s: unknown): SalaryCapMode {
-  if (s === 'bestball') return 'bestball'
-  return 'dynasty'
-}
-
 function toStartupDraftType(s: unknown): StartupDraftType {
   if (s === 'snake' || s === 'offline' || s === 'auto') return 'snake'
   return 'auction'
@@ -49,7 +44,7 @@ function toStartupDraftType(s: unknown): StartupDraftType {
 
 function toFutureDraftType(s: unknown): FutureDraftType {
   if (s === 'auction' || s === 'weighted_lottery') return s
-  // 'linear' is legacy — normalize to 'snake' (snake rookie-scale contracts)
+  if (s === 'linear') return 'linear'
   return 'snake'
 }
 
@@ -76,10 +71,13 @@ export async function getSalaryCapConfig(
       leagueId: row.leagueId,
       configId: row.id,
       sport,
-      mode: toMode(row.mode),
+      mode: 'dynasty',
       startupCap: row.startupCap,
       capStartYear: declaredStartYear ?? (row.createdAt instanceof Date ? row.createdAt.getUTCFullYear() : undefined),
       season: league.season,
+      retentionAllowance: row.retentionAllowance,
+      retentionDeadline: row.retentionDeadline,
+      capHistory: Array.isArray(settings.capPolicyHistory) ? settings.capPolicyHistory as SalaryCapConfig['capHistory'] : undefined,
       capGrowthPercent: row.capGrowthPercent,
       contractMinYears: row.contractMinYears,
       contractMaxYears: row.contractMaxYears,
@@ -126,7 +124,7 @@ export async function getSalaryCapConfig(
     leagueId: league.id,
     configId: '',
     sport,
-    mode: toMode(settings.mode ?? 'dynasty'),
+    mode: 'dynasty',
     startupCap,
     capStartYear: declaredStartYear,
     season: league.season,
@@ -168,7 +166,7 @@ export async function getSalaryCapConfig(
   }
 }
 
-const CONTRACT_RULE_COLUMNS = ['bidDiscountPercentPerYear', 'practiceSquadCapPercent', 'deadMoneyCurrentPercent',
+const CONTRACT_RULE_COLUMNS = ['retentionAllowance', 'retentionDeadline', 'bidDiscountPercentPerYear', 'practiceSquadCapPercent', 'deadMoneyCurrentPercent',
   'practiceSquadDeadPercent', 'holdbackUntilDraftsFinish', 'extensionWindowEndsAt',
   'restrictedFreeAgencyEnabled', 'tenderRaisePercent', 'tenderCompensationRound', 'tenderMatchDays'] as const
 
@@ -182,6 +180,8 @@ export async function upsertSalaryCapConfig(
   input: Partial<{
     mode: string
     startupCap: number
+    retentionAllowance: number
+    retentionDeadline: Date | null
     capGrowthPercent: number
     contractMinYears: number
     contractMaxYears: number
@@ -215,9 +215,10 @@ export async function upsertSalaryCapConfig(
     tenderRaisePercent: number
     tenderCompensationRound: number
     tenderMatchDays: number
-  }>
+  }>,
+  db: import('@prisma/client').Prisma.TransactionClient = prisma,
 ): Promise<SalaryCapConfig | null> {
-  const league = await prisma.league.findUnique({
+  const league = await db.league.findUnique({
     where: { id: leagueId },
     select: { sport: true },
   })
@@ -232,11 +233,11 @@ export async function upsertSalaryCapConfig(
     rolloverMax: DEFAULT_ROLLOVER_MAX_BY_SPORT[sport] ?? DEFAULT_ROLLOVER_MAX,
   }
 
-  await prisma.salaryCapLeagueConfig.upsert({
+  await db.salaryCapLeagueConfig.upsert({
     where: { leagueId },
     create: {
       leagueId,
-      mode: input.mode ?? 'dynasty',
+      mode: 'dynasty',
       startupCap: input.startupCap ?? defaults.startupCap,
       capGrowthPercent: input.capGrowthPercent ?? defaults.capGrowthPercent,
       contractMinYears: input.contractMinYears ?? DEFAULT_CONTRACT_MIN_YEARS,
@@ -264,7 +265,7 @@ export async function upsertSalaryCapConfig(
       ...contractRuleColumns(input),
     },
     update: {
-      ...(input.mode != null && { mode: input.mode }),
+      ...(input.mode != null && { mode: 'dynasty' }),
       ...(input.startupCap != null && { startupCap: input.startupCap }),
       ...(input.capGrowthPercent != null && { capGrowthPercent: input.capGrowthPercent }),
       ...(input.contractMinYears != null && { contractMinYears: input.contractMinYears }),
@@ -292,5 +293,13 @@ export async function upsertSalaryCapConfig(
       ...contractRuleColumns(input),
     },
   })
-  return getSalaryCapConfig(leagueId)
+  if (input.futureDraftType || input.weightedLotteryEnabled != null) {
+    const lottery = input.futureDraftType === 'weighted_lottery' ? true : input.weightedLotteryEnabled
+    const rules = {
+      ...(input.futureDraftType && { rookieDraftType: input.futureDraftType === 'weighted_lottery' ? 'snake' : input.futureDraftType }),
+      ...(lottery != null && { rookiePickOrderMethod: lottery ? 'weighted_lottery' : 'reverse_standings' }),
+    }
+    await db.dynastyLeagueConfig.upsert({ where: { leagueId }, create: { leagueId, ...rules }, update: rules })
+  }
+  return getSalaryCapConfig(leagueId, db)
 }

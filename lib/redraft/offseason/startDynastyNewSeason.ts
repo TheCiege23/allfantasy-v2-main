@@ -290,7 +290,7 @@ export async function startDynastyNewSeason(
     }
   }
 
-  if (!opts.skipRookieDraft) {
+  if (league.leagueType === 'salary_cap' || !opts.skipRookieDraft) {
     return {
       ok: false,
       code: 'ROOKIE_DRAFT_NOT_DONE',
@@ -446,6 +446,10 @@ export async function activateDynastyNewSeasonsAtKickoff(options: {
         })
       if (guard.action === 'created') {
         held('ROOKIE_DRAFT_CREATED_FOR_TRADED_PICKS')
+        continue
+      }
+      if (c.league.leagueType === 'salary_cap') {
+        held('SALARY_CAP_ROOKIE_DRAFT_REQUIRED')
         continue
       }
       const done = await activateDynastySeasonWithoutDraft({

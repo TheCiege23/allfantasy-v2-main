@@ -9239,6 +9239,8 @@ model GuillotineEventLog {
 
 /// Salary Cap league config (1:1 with League when leagueVariant is salary_cap).
 model SalaryCapLeagueConfig {
+  retentionAllowance Int @default(0)
+  retentionDeadline DateTime?
   id                      String                @id @default(uuid())
   leagueId                String                @unique @db.VarChar(64)
   mode                    String                @default("dynasty") @db.VarChar(24)

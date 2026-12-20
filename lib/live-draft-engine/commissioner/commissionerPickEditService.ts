@@ -810,6 +810,7 @@ export async function commissionerPickEdit(params: CommissionerPickEditParams): 
         throw Object.assign(new Error('Unsupported action'), { status: 400 })
     }
 
+    if (rookieContract.toSign) await signRookieContractForPick(rookieContract.toSign, tx)
     await tx.draftPickAuditLog.create({
       data: {
         leagueId: params.leagueId,
@@ -883,14 +884,6 @@ export async function commissionerPickEdit(params: CommissionerPickEditParams): 
       await resetTimer(params.leagueId)
     } catch (err) {
       console.error('[commissionerPickEdit] resetTimer failed (non-fatal)', err)
-    }
-  }
-
-  if (rookieContract.toSign) {
-    try {
-      await signRookieContractForPick(rookieContract.toSign)
-    } catch (err) {
-      console.error('[commissionerPickEdit] rookie contract failed (non-fatal)', err)
     }
   }
 

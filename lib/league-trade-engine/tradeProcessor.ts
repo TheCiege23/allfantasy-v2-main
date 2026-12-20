@@ -193,6 +193,13 @@ export async function applyTradeAssetsInTransaction(
     }
   }
 
+  if (salaryEvidence) {
+    const { getSalaryCapConfig } = await import('@/lib/salary-cap/SalaryCapLeagueConfig')
+    const { checkReservedRoom } = await import('@/lib/salary-cap/pickReserves')
+    const config = await getSalaryCapConfig(input.leagueId, tx)
+    if (!config) throw new Error('Missing salary cap configuration')
+    await checkReservedRoom(tx, config, participantIds)
+  }
   for (const roster of rosters) {
     await tx.roster.update({
       where: { id: roster.id },

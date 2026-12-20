@@ -5,6 +5,8 @@
 interface SalaryCapSummaryConfig {
   mode: string
   startupCap: number
+  retentionAllowance?: number
+  retentionDeadline?: string | null
   capGrowthPercent: number
   contractMinYears: number
   contractMaxYears: number
@@ -93,6 +95,7 @@ export interface SalaryCapSummary {
   canImportContracts?: boolean
   /** The viewer may change the cap rules (commissioner with league-settings access). */
   canEditRules?: boolean
+  rookieReserve?: { year: number; amount: number; available: number; auction: boolean } | 'unavailable' | null
   ledger: SalaryCapSummaryLedger | null
   futureProjection: FutureCapYearUI[]
   contracts: ContractRowUI[]

@@ -48,6 +48,7 @@ export async function POST(
   }
 
   const input = {
+    reserveChanges: [],
     fromRosterId: String(fromRosterId),
     toRosterId: String(toRosterId),
     movingToReceiver: movingToReceiver.map((m: { contractId?: string; playerId: string; salary: number }) => ({

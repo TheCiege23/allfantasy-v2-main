@@ -11,6 +11,7 @@ vi.mock('@/lib/salary-cap/SalaryCapLeagueConfig', () => ({
     capGrowthPercent: 5, deadMoneyEnabled: true, deadMoneyPercentPerYear: 25 })),
 }))
 vi.mock('@/lib/salary-cap/CapCalculationService', () => ({
+  getEffectiveCap: vi.fn(() => 250),
   getOrCreateLedger: vi.fn(async () => ({ totalCapHit: 250, deadMoneyHit: 10, capSpace: -10 })),
 }))
 

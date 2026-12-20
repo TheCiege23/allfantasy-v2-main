@@ -631,6 +631,18 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
           ownerUserId: input.madeByUserId ?? null,
         },
       })
+      if (namesAPlayer && !isDispersalDraft && (league?.leagueType === 'salary_cap' || league?.leagueVariant === 'salary_cap')) {
+        await signRookieContractForPick({
+          leagueId: input.leagueId,
+          rosterId: effectiveRosterId ?? null,
+          playerId: input.playerId ?? null,
+          playerName: input.playerName,
+          position: input.position,
+          overall,
+          draftRounds: session.rounds,
+          rookieDraft: session.playerPool === 'rookies_only' || session.draftModeLabel === 'rookie',
+        }, tx)
+      }
       // Draft-day kit: a team whose last picks were all auto-picked gets the short clock.
       const absentSeconds = absentClockForNextTeam([...locked.picks, created])
       const sessionMutation = {
@@ -705,6 +717,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
         code: DRAFT_PICK_RACE_RETRY,
       }
     }
+    if (error instanceof Error && /salary cap/i.test(error.message)) return { success: false, error: error.message }
     throw error
   }
 
@@ -850,29 +863,6 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       )
     ) {
       await attemptCompletion()
-    }
-  }
-
-  // Salary Cap contract writes use the same slot scale as the draft room.
-  if (namesAPlayer && !isDispersalDraft) {
-    try {
-      const signed = await signRookieContractForPick({
-        leagueId: input.leagueId,
-        rosterId: effectiveRosterId ?? null,
-        playerId: pick.playerId ?? input.playerId ?? null,
-        playerName: input.playerName,
-        position: input.position,
-        overall,
-        draftRounds: session.rounds,
-        rookieDraft: session.playerPool === 'rookies_only' || session.draftModeLabel === 'rookie',
-      })
-      if (signed && !signed.ok) throw new Error(signed.error ?? 'Could not sign the draft contract')
-    } catch (error) {
-      logStructured('error', 'submit_pick', 'salary_cap_contract_failed', {
-        leagueId: input.leagueId,
-        overall,
-        error: String(error),
-      })
     }
   }
 

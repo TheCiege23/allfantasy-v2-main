@@ -208,7 +208,7 @@ function c2cStandingsModelFor(sport: string, requested: unknown): string {
 }
 
 /** The formats whose new leagues start with the dynasty trade-deadline default (below). */
-const DYNASTY_FAMILY_FORMATS: ReadonlySet<string> = new Set(['dynasty', 'devy', 'c2c'])
+const DYNASTY_FAMILY_FORMATS: ReadonlySet<string> = new Set(['dynasty', 'devy', 'c2c', 'salary_cap'])
 
 export async function createCanonicalLeagueInTransaction(
   tx: Tx,
@@ -842,7 +842,7 @@ export async function createCanonicalLeagueInTransaction(
       joinCode,
       status: 'setup',
       lifecycleState: 'setup',
-      settings: mergedSettings as Prisma.InputJsonValue,
+      settings: (formatId === 'salary_cap' ? { ...mergedSettings, capStartYear: seasonYear, dynasty_rookie_draft_calendar: { autoOpen: true, autoStartDays: 7 } } : mergedSettings) as Prisma.InputJsonValue,
       syncStatus: 'manual',
       scoring: scoringFormat,
       /**
@@ -1573,9 +1573,17 @@ export async function createCanonicalLeagueInTransaction(
       v !== undefined && v !== null && !Number.isNaN(Number(v)) ? Number(v) : fallback
     const bool = (v: unknown, fallback: boolean) =>
       v !== undefined && v !== null ? Boolean(v) : fallback
+    const minimum = num(cs.minSalary, 1)
+    const maxYears = num(cs.maxContractYears, DEFAULT_CONTRACT_MAX_YEARS_BY_SPORT[sport] ?? 4)
+    const rookieYears = num(cs.defaultContractYears, DEFAULT_ROOKIE_CONTRACT_YEARS_BY_SPORT[sport] ?? 3)
+    if (startupCap - auctionHoldback < minimum * draftRounds || minimum < 0 || !Number.isSafeInteger(minimum) ||
+      !Number.isSafeInteger(maxYears) || maxYears > 10 || !Number.isSafeInteger(rookieYears) || rookieYears < 1 || rookieYears > maxYears ||
+      (cs.capFloorEnabled && (!Number.isSafeInteger(cs.capFloorAmount) || Number(cs.capFloorAmount) < 0 || Number(cs.capFloorAmount) > startupCap)))
+      throw new Error('Invalid contract terms, floor or minimum roster budget.')
     const startupDraftType = coreDraft === 'auction' ? 'auction' : 'snake'
     const rolloverMax = DEFAULT_ROLLOVER_MAX_BY_SPORT[sport] ?? 25
 
+    await tx.dynastyLeagueConfig.upsert({ where: { leagueId: league.id }, create: { leagueId: league.id, rookieDraftType: 'snake', rookiePickOrderMethod: 'reverse_standings', rookieDraftRounds: 4, regularSeasonWeeks: Math.max(1, (playoffStartWeekColumn ?? 15) - 1) }, update: {} })
     await tx.salaryCapLeagueConfig.upsert({
       where: { leagueId: league.id },
       create: {
@@ -1592,7 +1600,7 @@ export async function createCanonicalLeagueInTransaction(
         rolloverEnabled: bool(cs.capRolloverEnabled, rolloverMax > 0),
         rolloverMax: num(cs.rolloverMax, rolloverMax),
         capFloorEnabled: bool(cs.capFloorEnabled, false),
-        capFloorAmount: null,
+        capFloorAmount: cs.capFloorEnabled ? num(cs.capFloorAmount, 0) : null,
         extensionsEnabled: true,
         franchiseTagEnabled: bool(cs.franchiseTagEnabled, false),
         rookieOptionEnabled: false,

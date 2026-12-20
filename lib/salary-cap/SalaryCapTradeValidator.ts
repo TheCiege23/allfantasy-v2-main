@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma'
 import type { TradeCapImpact } from './types'
 
 export interface TradeCapValidationInput {
+  reserveChanges?: Array<{ from: string; to: string; year: number; round: number; originalRosterId?: string }>
   fromRosterId: string
   toRosterId: string
   /** Contract IDs (or player IDs) and salaries moving from fromRosterId to toRosterId. */
@@ -103,7 +104,8 @@ export async function validateTradeCap(
   const deadMoneyYears = contracts.filter((c) => c.status === 'cut').flatMap((c) =>
     c.deadMoneyRemaining && typeof c.deadMoneyRemaining === 'object'
       ? Object.keys(c.deadMoneyRemaining).map(Number).filter(Number.isInteger) : [])
-  const lastYear = Math.max(capYear, ...contracts.filter((c) => c.status !== 'cut')
+  const reserves = input.reserveChanges ? await (await import('./pickReserves')).pickReserves(prisma, config, ids, input.reserveChanges) : []
+  const lastYear = Math.max(capYear, ...reserves.map(row => row.year), ...contracts.filter((c) => c.status !== 'cut')
     .map((c) => c.yearSigned + c.yearsTotal - 1), ...deadMoneyYears)
   if (lastYear - capYear > 50) return invalid('Contract horizon is invalid; cap legality cannot be verified')
   const years: NonNullable<TradeCapImpact['years']> = []
@@ -118,12 +120,17 @@ export async function validateTradeCap(
       ])
       const delta = rosterId === input.fromRosterId ? fromDelta(year) : toDelta(year)
       const cap = getEffectiveCap(config, year, ledger?.rolloverUsed ?? 0)
-      const total = hit.totalCapHit + hit.deadMoneyHit + delta
-      const legal = total <= cap && (!config.capFloorEnabled || config.capFloorAmount == null || total >= config.capFloorAmount)
-      if (!legal) errors.push(`${rosterId === input.fromRosterId ? 'Sender' : 'Receiver'} would be over cap or under floor in ${year}`)
-      return { total, cap, legal }
+      const reserve = reserves.find(row => row.year === year && row.rosterId === rosterId)
+      const committed = hit.totalCapHit + hit.deadMoneyHit + delta
+      const total = committed + (reserve?.amount ?? 0)
+      const legal = total <= cap && (year > capYear || !config.capFloorEnabled || config.capFloorAmount == null || committed >= config.capFloorAmount)
+      if (!legal) {
+        const deficit = total > cap ? total - cap : (config.capFloorAmount ?? 0) - committed
+        errors.push(`${rosterId === input.fromRosterId ? 'Sender' : 'Receiver'} would be over cap or under floor in ${year} by $${deficit}`)
+      }
+      return { total, cap, legal, reserve: reserve?.amount ?? 0, before: hit.totalCapHit + hit.deadMoneyHit + (reserve?.before ?? 0) }
     }))
-    years.push({ capYear: year, fromCapHit: results[0].total, toCapHit: results[1].total,
+    years.push({ capYear: year, fromReserve: results[0].reserve, toReserve: results[1].reserve, fromBefore: results[0].before, toBefore: results[1].before, fromCapHit: results[0].total, toCapHit: results[1].total,
       fromCap: results[0].cap, toCap: results[1].cap, fromLegal: results[0].legal, toLegal: results[1].legal })
   }
   return {

@@ -1,3 +1,6 @@
+import type { Prisma } from '@prisma/client'
+import { getEffectiveCap, refreshContractLedgers } from './CapCalculationService'
+import { rookiePrice } from './financialPolicy'
 /**
  * Rookie contract assignment from draft slot (PROMPT 339). Deterministic only.
  * Uses SnakeSalaryScaleEngine for sport-aware, league-configurable salary assignment.
@@ -24,10 +27,13 @@ async function getSnakeSalaryScaleConfig(
   leagueId: string,
   sport: string,
   teamCount: number,
-  draftRounds: number
+  draftRounds: number,
+  db: Prisma.TransactionClient,
 ): Promise<SnakeSalaryScaleConfig> {
   try {
-    const row = await prisma.$queryRaw<
+    const tables = await db.$queryRaw<Array<{ present: boolean }>>`SELECT to_regclass('snake_salary_scale_configs') IS NOT NULL AS present`
+    if (!tables[0]?.present) return getDefaultSnakeSalaryConfig(sport, teamCount, draftRounds)
+    const row = await db.$queryRaw<
       Array<{
         curveType: string
         totalCap: number
@@ -85,19 +91,21 @@ export type RookieSlotTerms = { salary: number; years: number }
 export async function loadRookieContractTerms(
   leagueId: string,
   draftRounds = DEFAULT_DRAFT_ROUNDS,
+  rookieDraft = false,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{
   configId: string
   teamCount: number
   startupDraftType: string
   termsFor: (draftSlot: number) => RookieSlotTerms
 } | null> {
-  const config = await getSalaryCapConfig(leagueId)
+  const config = await getSalaryCapConfig(leagueId, db)
   if (!config) return null
 
   // Load league team count from leagueSettings or fall back to default
   let teamCount = DEFAULT_TEAM_COUNT
   try {
-    const league = await prisma.league.findUnique({
+    const league = await db.league.findUnique({
       where: { id: leagueId },
       select: { leagueSize: true },
     })
@@ -110,7 +118,7 @@ export async function loadRookieContractTerms(
     leagueId,
     String(config.sport),
     teamCount,
-    draftRounds,
+    draftRounds, db,
   )
 
   const minimum = Math.max(config.minimumSalary, scaleConfig.minSalary)
@@ -128,9 +136,11 @@ export async function loadRookieContractTerms(
     teamCount,
     startupDraftType: String(config.startupDraftType),
     termsFor: (draftSlot: number) => {
+      if (rookieDraft && !scaleConfig.customScale && config.rookieContractYears > 0) {
+        return rookiePrice(config, getEffectiveCap(config, config.season ?? new Date().getFullYear(), 0), draftSlot, teamCount, draftRounds)
+      }
       const { salary, contractYears } = getSalaryForPick(draftSlot, scaleConfig)
-      // Use league's rookieContractYears as authority over scale-derived years when configured
-      const years = config.rookieContractYears > 0 ? config.rookieContractYears : contractYears
+      const years = Math.max(config.contractMinYears ?? 1, Math.min(config.contractMaxYears ?? 10, contractYears))
       // Enforce minimum salary from league config
       return { salary: minimum + Math.floor(Math.max(0, Math.round(salary) - minimum) * scale), years }
     },
@@ -154,13 +164,14 @@ export async function assignRookieContract(
   capYear: number,
   draftRounds?: number,
   rookieDraft?: boolean,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ ok: boolean; contractId?: string; salary?: number; contractYears?: number; error?: string }> {
-  const terms = await loadRookieContractTerms(leagueId, draftRounds)
+  const terms = await loadRookieContractTerms(leagueId, draftRounds, rookieDraft, db)
   if (!terms) return { ok: false, error: 'Not a salary cap league' }
   const { salary: finalSalary, years } = terms.termsFor(draftSlot)
   const round = Math.ceil(draftSlot / terms.teamCount)
 
-  const c = await prisma.playerContract.create({
+  const c = await db.playerContract.create({
     data: {
       leagueId,
       configId: terms.configId,
@@ -173,7 +184,7 @@ export async function assignRookieContract(
       yearSigned: capYear,
       contractYear: 1,
       status: 'active',
-      source: 'rookie_draft',
+      source: rookieDraft === false ? 'startup_snake' : 'rookie_draft',
       /*
        * PlayerContract has no draftPickOverall / draftRound / contractSource columns. They were
        * spread in here behind `typeof prisma.playerContract.create === 'function'`, which is always
@@ -195,7 +206,7 @@ export async function assignRookieContract(
  * number in `metadata`. The player is part of the key because a league's next rookie draft reuses
  * pick numbers. Contracts signed before this fix have no pick number and are never matched.
  */
-type RookieContractDb = Pick<typeof prisma, 'playerContract'>
+type RookieContractDb = Prisma.TransactionClient
 type RookiePickRef = { overall: number; rosterId: string | null; playerId: string | null }
 
 /** The playerId a pick's contract is signed under — the pick's player, or a slot placeholder. */
@@ -209,7 +220,7 @@ function rookieContractWhere(leagueId: string, pick: RookiePickRef) {
     leagueId,
     rosterId: pick.rosterId ?? '',
     playerId: rookieContractPlayerId(pick.playerId, pick.overall),
-    source: 'rookie_draft',
+    source: { in: ['rookie_draft', 'startup_snake'] },
     metadata: { path: ['draftPickOverall'], equals: pick.overall },
   }
 }
@@ -217,7 +228,11 @@ function rookieContractWhere(leagueId: string, pick: RookiePickRef) {
 /** Undo, reset, or the editor clearing / replacing a pick: its contract goes with it. */
 export async function removeRookieDraftContract(db: RookieContractDb, leagueId: string, pick: RookiePickRef): Promise<number> {
   if (!pick.rosterId) return 0
-  const res = await db.playerContract.deleteMany({ where: rookieContractWhere(leagueId, pick) })
+  const config = await getSalaryCapConfig(leagueId, db)
+  if (!config?.configId || !config.season) return 0
+  const res = await db.playerContract.deleteMany({ where: { ...rookieContractWhere(leagueId, pick),
+    yearSigned: config.season, status: 'active', contractYear: 1 } })
+  if (res.count) await refreshContractLedgers(db, config, pick.rosterId, config.season, config.contractMaxYears)
   return res.count
 }
 
@@ -229,15 +244,17 @@ export async function moveRookieDraftContract(
   newRosterId: string,
 ): Promise<number> {
   if (!pick.rosterId) return 0
-  const res = await db.playerContract.updateMany({ where: rookieContractWhere(leagueId, pick), data: { rosterId: newRosterId } })
+  const config = await getSalaryCapConfig(leagueId, db)
+  if (!config?.configId || !config.season) return 0
+  const res = await db.playerContract.updateMany({ where: { ...rookieContractWhere(leagueId, pick),
+    yearSigned: config.season, status: 'active', contractYear: 1 }, data: { rosterId: newRosterId } })
+  if (res.count !== 1) throw new Error('Salary cap contract cannot be transferred.')
+  await refreshContractLedgers(db, config, pick.rosterId, config.season, config.contractMaxYears)
+  await refreshContractLedgers(db, config, newRosterId, config.season, config.contractMaxYears, true)
   return res.count
 }
 
-/**
- * Sign a made pick's rookie contract when the league's startup draft is a snake — the gate
- * `submitPick` has always used. Null when the league does not sign rookie contracts. Callers run it
- * AFTER their pick is committed and treat a failure as non-fatal: a contract must never undo a pick.
- */
+/** Sign inside the transaction that owns this selection. */
 export async function signRookieContractForPick(input: {
   leagueId: string
   rosterId: string | null
@@ -247,19 +264,31 @@ export async function signRookieContractForPick(input: {
   overall: number
   draftRounds?: number
   rookieDraft?: boolean
-}): Promise<Awaited<ReturnType<typeof assignRookieContract>> | null> {
-  if (!input.rosterId) return null
-  const capConfig = await getSalaryCapConfig(input.leagueId)
-  if (!capConfig?.configId || (!input.rookieDraft && capConfig.startupDraftType !== 'snake')) return null
-  return assignRookieContract(
-    input.leagueId,
-    input.rosterId,
-    rookieContractPlayerId(input.playerId, input.overall),
-    input.playerName.trim(),
-    input.position,
-    input.overall,
-    capConfig.season ?? new Date().getFullYear(),
-    input.draftRounds,
-    input.rookieDraft,
-  )
+}, tx?: Prisma.TransactionClient): Promise<Awaited<ReturnType<typeof assignRookieContract>> | null> {
+  const capConfig = await getSalaryCapConfig(input.leagueId, tx)
+  if (!capConfig) return null
+  if (!input.rookieDraft && capConfig.startupDraftType !== 'snake') {
+    if (tx) throw new Error('Salary cap draft method does not match the active board.')
+    return null
+  }
+  if (!input.rosterId && !tx) return null
+  if (!input.rosterId || !capConfig.configId || !input.playerId?.trim()) throw new Error('Salary cap requires saved rules, a roster and a player ID.')
+  const year = capConfig.season ?? new Date().getFullYear()
+  if (tx) {
+    await tx.$queryRaw`SELECT id FROM salary_cap_league_configs WHERE "leagueId" = ${input.leagueId} FOR UPDATE`
+    if (!await tx.roster.findFirst({ where: { leagueId: input.leagueId, id: input.rosterId }, select: { id: true } }))
+      throw new Error('Salary cap roster is missing.')
+    const prior = await tx.playerContract.findMany({ where: { configId: capConfig.configId, playerId: input.playerId,
+      status: { in: ['active','tagged','option_exercised'] } }, select: { yearSigned: true, yearsTotal: true } })
+    if (prior.some(c => c.yearSigned + c.yearsTotal > year)) throw new Error('Salary cap contract already exists.')
+  }
+  const result = await assignRookieContract(input.leagueId, input.rosterId, input.playerId.trim(), input.playerName.trim(),
+    input.position, input.overall, year, input.draftRounds, input.rookieDraft, tx)
+  if (!result.ok || !result.contractYears) throw new Error('Salary cap contract could not be signed.')
+  if (tx) {
+    await refreshContractLedgers(tx, capConfig, input.rosterId, year, result.contractYears, true)
+    await tx.salaryCapEventLog.create({ data: { leagueId: input.leagueId, configId: capConfig.configId,
+      eventType: 'contract_signed', metadata: { contractId: result.contractId, overall: input.overall, capYear: year, salary: result.salary, years: result.contractYears } } })
+  }
+  return result
 }

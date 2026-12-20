@@ -27,6 +27,7 @@ export type SalaryCapHubTeam = {
 }
 
 export type SalaryCapHubHealth = {
+  rookieBudgets?: Array<{ rosterId: string; quote: { year: number; amount: number; available: number; auction: boolean } | 'unavailable' | null }>
   capYear: number
   /** The league's base cap this year, before any team's rollover. */
   baseCap: number

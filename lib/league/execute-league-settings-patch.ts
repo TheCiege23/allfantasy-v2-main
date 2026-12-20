@@ -1174,7 +1174,10 @@ export async function executeLeagueSettingsPatch(
 
   const { data: leaguePatch, keys: leagueKeys } = buildLeagueUpdateFromBody(body)
   if (typeof body.leagueType === 'string' && isNativePlatform(league.platform)) {
-    Object.assign(leaguePatch, nativeFormatPatch(body.leagueType, league.settings))
+    const priorCap = league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap'
+    const next = nativeFormatPatch(body.leagueType, league.settings)
+    if (priorCap !== (next.leagueVariant === 'salary_cap')) return jsonError('Use the dedicated salary cap dynasty conversion flow.', 409)
+    Object.assign(leaguePatch, next)
   }
   if (body.leagueSize != null && Number(body.leagueSize) !== league.leagueSize && isNativePlatform(league.platform)) {
     // An even league resized to an odd size starts with league median on, as a new odd league does:

@@ -358,8 +358,8 @@ export function validateCreatePayload(
     const setup = data.conceptSetup ?? {}
     const cap = setup.totalCap ?? (DEFAULT_STARTUP_CAP_BY_SPORT[sport] ?? 250)
     const holdback = data.draftType === 'auction' ? setup.auctionHoldback ?? 50 : 0
-    if (typeof cap !== 'number' || !Number.isSafeInteger(cap) || cap < 1 || cap > 10_000) {
-      const message = 'Enter a salary cap between $1 and $10,000.'
+    if (typeof cap !== 'number' || !Number.isSafeInteger(cap) || cap < 10 || cap > 100_000) {
+      const message = 'Enter a salary cap between $10 and $100,000.'
       return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.totalCap', message }] }
     }
     if (typeof holdback !== 'number' || !Number.isSafeInteger(holdback) || holdback < 0 || holdback >= cap) {

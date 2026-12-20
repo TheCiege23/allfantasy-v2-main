@@ -67,7 +67,7 @@ async function readNote(leagueId: string, concept: LeagueConceptType): Promise<L
  */
 async function readSlotSalaries(leagueId: string, totalSlots: number, rounds: number, rookieDraft: boolean): Promise<Record<number, SlotSalary> | null> {
   if (totalSlots <= 0) return null
-  const terms = await loadRookieContractTerms(leagueId, rounds)
+  const terms = await loadRookieContractTerms(leagueId, rounds, rookieDraft)
   if (!terms || (!rookieDraft && terms.startupDraftType !== 'snake')) return null
   const out: Record<number, SlotSalary> = {}
   for (let overall = 1; overall <= totalSlots; overall++) out[overall] = terms.termsFor(overall)

@@ -36,7 +36,7 @@ describe('proposal affordability', () => {
     const result = await evaluate(give, [])
     expect(result).toMatchObject({ status: 'evaluated', legal: true, contracts: [{ salary: 30, expires: 2027 }] })
     expect(proposalCapNote(result)).toBeNull()
-    expect(m.validate).toHaveBeenCalledWith('league', { fromRosterId: 'roster-one', toRosterId: 'roster-two',
+    expect(m.validate).toHaveBeenCalledWith('league', { reserveChanges: [], fromRosterId: 'roster-one', toRosterId: 'roster-two',
       movingToReceiver: [{ contractId: 'contract', playerId: 'stored-player', salary: 30 }], movingToSender: [] })
   })
   it('uses an earlier paid league bid as a reference without changing legal cap calculations', async () => {

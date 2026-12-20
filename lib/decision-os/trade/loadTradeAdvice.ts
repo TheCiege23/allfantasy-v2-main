@@ -688,8 +688,8 @@ export async function loadTradeAdvice(input: {
     years: (cap.impact.years ?? []).map((row) => {
       const delta = cap.contracts.filter((line) => line.expires >= row.capYear)
         .reduce((sum, line) => sum + (line.side === 'get' ? line.salary : -line.salary), 0)
-      return { year: row.capYear, yourBefore: row.fromCapHit - delta, yourAfter: row.fromCapHit, yourLimit: row.fromCap, yourLegal: row.fromLegal,
-        theirBefore: row.toCapHit + delta, theirAfter: row.toCapHit, theirLimit: row.toCap, theirLegal: row.toLegal }
+      return { year: row.capYear, yourBefore: row.fromBefore ?? row.fromCapHit - delta, yourAfter: row.fromCapHit, yourLimit: row.fromCap, yourLegal: row.fromLegal,
+        theirBefore: row.toBefore ?? row.toCapHit + delta, theirAfter: row.toCapHit, theirLimit: row.toCap, theirLegal: row.toLegal }
     }),
   } : undefined
   const savedGoal = strategy && (strategy.rosterId == null || strategy.rosterId === mine.id) ? strategy.active : undefined

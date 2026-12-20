@@ -6,6 +6,8 @@ import { TAG_WINDOW_MAX_AHEAD_MS, tagWindowEndForDay } from './tagWindow'
 
 export type SalaryCapRules = {
   startupCap: number
+  retentionAllowance?: number
+  retentionDeadline?: Date | null
   capGrowthPercent: number
   contractMinYears: number
   contractMaxYears: number
@@ -41,6 +43,7 @@ export type SalaryCapRules = {
 export type SalaryCapRulesPatch = Partial<SalaryCapRules>
 
 const INTEGERS: Record<string, [label: string, min: number, max: number]> = {
+  retentionAllowance: ['Offseason retention allowance', 0, 100_000],
   startupCap: ['Salary cap', 10, 100_000],
   contractMinYears: ['Shortest contract', 1, 10],
   contractMaxYears: ['Longest contract', 1, 10],
@@ -64,10 +67,11 @@ const BOOLEANS = ['deadMoneyEnabled', 'rolloverEnabled', 'capFloorEnabled', 'ext
   'rookieOptionEnabled', 'holdbackUntilDraftsFinish', 'restrictedFreeAgencyEnabled'] as const
 /** Days a commissioner picks: the field in the request, the stored instant, and what closes. */
 const DEADLINES = [
+  ['retentionEndsOn', 'retentionDeadline', 'retention window'],
   ['tagWindowEndsOn', 'offseasonPhaseEndsAt', 'franchise tag window'],
   ['extensionDeadlineOn', 'extensionWindowEndsAt', 'extension window'],
 ] as const
-export const FUTURE_DRAFT_TYPES = ['snake', 'auction', 'weighted_lottery'] as const
+export const FUTURE_DRAFT_TYPES = ['snake', 'linear', 'auction', 'weighted_lottery'] as const
 
 export function parseSalaryCapRulesPatch(
   body: unknown,
@@ -114,12 +118,15 @@ export function parseSalaryCapRulesPatch(
     }
   }
   if ('futureDraftType' in input) {
-    if (!FUTURE_DRAFT_TYPES.includes(input.futureDraftType as (typeof FUTURE_DRAFT_TYPES)[number])) return { ok: false, error: 'Future draft must be snake, auction or weighted lottery.' }
+    if (!FUTURE_DRAFT_TYPES.includes(input.futureDraftType as (typeof FUTURE_DRAFT_TYPES)[number])) return { ok: false, error: 'Future draft must be snake, linear, auction or weighted lottery.' }
     patch.futureDraftType = input.futureDraftType
   }
 
   const next = { ...current, ...patch } as SalaryCapRules
+  if ((next.retentionAllowance ?? 0) > 0 && (!next.retentionDeadline || (('retentionAllowance' in patch || 'retentionDeadline' in patch) && next.retentionDeadline <= now)))
+    return { ok: false, error: 'Set a future deadline for the offseason retention allowance.' }
   if (next.contractMinYears > next.contractMaxYears) return { ok: false, error: 'The shortest contract cannot be longer than the longest contract.' }
+  if (next.rookieContractYears < next.contractMinYears) return { ok: false, error: 'Rookie contracts cannot be shorter than the minimum.' }
   if (next.rookieContractYears > next.contractMaxYears) return { ok: false, error: 'Rookie contracts cannot be longer than the longest contract.' }
   if (next.minimumSalary >= next.startupCap) return { ok: false, error: 'The minimum salary must be less than the salary cap.' }
   if (next.auctionHoldback >= next.startupCap) return { ok: false, error: 'The auction holdback must be less than the salary cap.' }

@@ -1,3 +1,4 @@
+import { reserveQuote } from '@/lib/salary-cap/pickReserves'
 /**
  * GET: Salary Cap league summary for home/dashboard (config, ledger, contracts, projection, events).
  * Returns 404 when league is not a salary cap league. PROMPT 340.
@@ -146,10 +147,15 @@ export async function GET(
       pick: pickLabel(t.offerPickRef), matchDeadline: t.matchDeadline?.toISOString() ?? null }]
   })
 
+  const rookieReserve = myRosterId && first
+    ? await reserveQuote(prisma, config, myRosterId).catch(() => 'unavailable' as const) : null
   return NextResponse.json({
+    rookieReserve,
     config: {
       mode: config.mode,
       startupCap: config.startupCap,
+      retentionAllowance: config.retentionAllowance ?? 0,
+      retentionDeadline: config.retentionDeadline?.toISOString() ?? null,
       capGrowthPercent: config.capGrowthPercent,
       contractMinYears: config.contractMinYears,
       contractMaxYears: config.contractMaxYears,

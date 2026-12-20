@@ -224,6 +224,9 @@ export async function confirmLeagueType(input: {
     // 2026-12-15: the stored type and variant go in too, so re-confirming the same format keeps an IDP league's
     // `leagueVariant: 'idp'` (and a Wipeout league's mode, read from its settings) instead of replacing them.
     const runtime = native ? nativeFormatPatch(nextType, existing?.settings, existing) : null
+    if (native && existing && ((existing.leagueType === 'salary_cap' || existing.leagueVariant === 'salary_cap') !== (input.type === 'salary_cap'))) {
+      return { ok: false, reason: 'structure-locked' }
+    }
     const changesRuntime = runtime && existing && (existing.leagueType !== nextType ||
       existing.leagueVariant !== runtime.leagueVariant || existing.isDynasty !== runtime.isDynasty ||
       existing.guillotineMode !== runtime.guillotineMode || existing.survivorMode !== runtime.survivorMode ||

@@ -69,10 +69,15 @@ export async function prepareProposalCap(args: {
     const year = config.season ?? new Date().getFullYear()
     return async (give, get) => {
       try {
+        const reserveChanges: Array<{ from: string; to: string; year: number; round: number; originalRosterId?: string }> = []
         const selected: Array<{ side: 'give' | 'get'; contract: typeof contracts[number] }> = []
         for (const [side, assets, rosterId] of [['give', give, from], ['get', get, to]] as const) {
           for (const asset of assets) {
-            if (asset.kind === 'pick') continue // Unsigned rookie contracts are not current commitments.
+            if (asset.kind === 'pick') {
+              reserveChanges.push({ from: rosterId, to: side === 'give' ? to : from, year: asset.year,
+                round: asset.round, originalRosterId: asset.originalRosterId })
+              continue
+            }
             if (asset.kind === 'faab') return unavailable('FAAB does not represent salary-cap cash. Cash trades need explicit league rules before cap evaluation.')
             const owned = contracts.filter(c => c.rosterId === rosterId
               && ['active', 'tagged', 'option_exercised'].includes(c.status)
@@ -92,7 +97,7 @@ export async function prepareProposalCap(args: {
           return unavailable('The same contract appears more than once in this package.')
         }
         const moving = (side: 'give' | 'get') => selected.filter(c => c.side === side).map(({ contract: c }) => ({ contractId: c.id, playerId: c.playerId, salary: c.salary }))
-        const impact = await validateTradeCap(args.leagueId, { fromRosterId: from, toRosterId: to,
+        const impact = await validateTradeCap(args.leagueId, { fromRosterId: from, toRosterId: to, reserveChanges,
           movingToReceiver: moving('give'), movingToSender: moving('get') })
         if (!impact.years?.length) return unavailable(impact.errors.join(' ') || 'Cap commitments could not be verified.')
         // An earlier winning bid is observable market evidence. Renegotiations,

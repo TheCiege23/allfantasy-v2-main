@@ -76,7 +76,7 @@ export function SalaryCapRulesView({
               : 'Extensions are off.'} {c.franchiseTagEnabled ? 'A tag covers next season. Check the window below before renewal.' : 'Tags are off.'}</li>
             <li><strong>Rookie options.</strong> {c.rookieOptionEnabled
               ? `In the last season of a rookie contract, keep the player one more year at that salary${c.capGrowthPercent ? ` plus ${c.capGrowthPercent}%` : ''}.`
-              : 'Off in this league.'} Rookie terms last {c.rookieContractYears} seasons.</li>
+              : 'Off in this league.'} Rookie terms vary by round within the league limits. Round two uses {c.rookieContractYears} seasons.</li>
           </ol>
         </details>
         <h3 className="mb-2 text-sm font-medium text-[var(--text)]">Salary cap</h3>
@@ -91,7 +91,7 @@ export function SalaryCapRulesView({
         <h3 className="mb-2 text-sm font-medium text-[var(--text)]">Contract</h3>
         <dl className="mb-6 grid gap-2 text-sm sm:grid-cols-2">
           <div><dt className="text-[var(--muted)]">Min / max years</dt><dd className="text-[var(--text)]">{c.contractMinYears}–{c.contractMaxYears}</dd></div>
-          <div><dt className="text-[var(--muted)]">Rookie contract years</dt><dd className="text-[var(--text)]">{c.rookieContractYears}</dd></div>
+          <div><dt className="text-[var(--muted)]">Round two rookie years</dt><dd className="text-[var(--text)]">{c.rookieContractYears}</dd></div>
           <div><dt className="text-[var(--muted)]">Minimum salary</dt><dd className="text-[var(--text)]">${c.minimumSalary}</dd></div>
           <div><dt className="text-[var(--muted)]">Dead money</dt><dd className="text-[var(--text)]">{c.deadMoneyEnabled ? `${c.deadMoneyCurrentPercent ?? 100}% this season, then ${c.deadMoneyPercentPerYear}% of each later year. Practice squad: ${c.practiceSquadDeadPercent ?? 25}% this season only.` : 'Off'}</dd></div>
           <div><dt className="text-[var(--muted)]">Multi-year bids</dt><dd className="text-[var(--text)]">{c.bidDiscountPercentPerYear ? `${c.bidDiscountPercentPerYear}% off the salary per extra season` : 'No discount'}</dd></div>

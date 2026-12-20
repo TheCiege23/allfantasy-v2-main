@@ -374,14 +374,27 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
    */
   let reversalRound = previous.reversalRound ?? null
   if (kind === 'rookie') {
-    const dynasty = await prisma.dynastyLeagueConfig
+    let dynasty = await prisma.dynastyLeagueConfig
       .findUnique({
         where: { leagueId },
         select: { rookieDraftRounds: true, rookieDraftType: true, rookiePickOrderMethod: true },
       })
       .catch(() => null)
+    const cap = league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap'
+      ? await prisma.salaryCapLeagueConfig.findUniqueOrThrow({ where: { leagueId } }) : null
+    if (cap && !dynasty) {
+      dynasty = await prisma.dynastyLeagueConfig.upsert({
+        where: { leagueId }, update: {},
+        create: { leagueId, rookieDraftType: cap.futureDraftType,
+          rookiePickOrderMethod: cap.weightedLotteryEnabled ? 'weighted_lottery' : 'reverse_standings' },
+      })
+    }
     rounds = resolveRookieDraftRounds(dynasty?.rookieDraftRounds)
     draftType = dynasty?.rookieDraftType === 'auction' ? 'auction' : dynasty?.rookieDraftType === 'snake' ? 'snake' : 'linear'
+    if (cap) {
+      if (combined) throw new Error('Salary cap leagues require a dedicated rookie draft.')
+      draftType = cap.futureDraftType === 'auction' ? 'auction' : cap.futureDraftType === 'linear' ? 'linear' : 'snake'
+    }
     if (combined) {
       rounds = combined.rounds
       draftType = combined.draftType

@@ -1,3 +1,4 @@
+import { reserveQuote } from '@/lib/salary-cap/pickReserves'
 /**
  * The reads behind ./salaryCapHubHealth.ts, for one Salary Cap league's Commissioner Hub.
  *
@@ -79,7 +80,9 @@ export async function loadSalaryCapHubHealth(leagueId: string): Promise<SalaryCa
       teams: rows,
       carry: (unused) => rolloverCarry(config, unused),
     })
-    return { ...health, missingTeams: rosters.length - rows.length }
+    const rookieBudgets = await Promise.all(rows.map(async r => ({ rosterId: r.rosterId,
+      quote: await reserveQuote(prisma, config, r.rosterId).catch(() => 'unavailable' as const) })))
+    return { ...health, rookieBudgets, missingTeams: rosters.length - rows.length }
   } catch (error) {
     console.warn('[commissioner hub] salary cap read failed', leagueId, error)
     return null

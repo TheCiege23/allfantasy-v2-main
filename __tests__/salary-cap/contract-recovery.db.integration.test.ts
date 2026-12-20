@@ -95,6 +95,32 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
     await prisma.salaryCapTeamLedger.create({ data: { leagueId, configId, rosterId, capYear: season,
       totalCapHit: 20, capSpace: 83, rolloverUsed: 3 } })
   })
+  it('previews dynasty conversion, rejects stale confirmation and assigns one contract per player', async () => {
+    vi.doMock('next-auth', () => ({ getServerSession: async () => ({ user: { id: commissioner } }) }))
+    vi.doMock('@/lib/auth', () => ({ authOptions: {} }))
+    vi.doMock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct: async () => true }))
+    try {
+      const { POST } = await import('@/app/api/leagues/[leagueId]/salary-cap/convert/route')
+      await prisma.salaryCapLeagueConfig.delete({ where: { leagueId } })
+      await prisma.league.update({ where: { id: leagueId }, data: { leagueType: 'dynasty', isDynasty: true, lifecycleState: 'offseason' } })
+      const send = (body: object) => POST(new Request('http://localhost/convert', {
+        method: 'POST', body: JSON.stringify({ cap: 200, ...body }),
+      }), { params: Promise.resolve({ leagueId }) })
+      const preview = await (await send({})).json()
+      expect(preview.rows).toHaveLength(1)
+      expect((await send({ ...preview, version: 'old', confirm: true })).status).toBe(409)
+      expect(await prisma.salaryCapLeagueConfig.count({ where: { leagueId } })).toBe(0)
+      const confirmed = await send({ ...preview, confirm: true })
+      expect(await confirmed.json()).toEqual({ saved: true })
+      expect(await prisma.playerContract.count({ where: { leagueId, playerId: 'a', rosterId } })).toBe(1)
+      expect((await send({ ...preview, confirm: true })).status).toBe(409)
+    } finally {
+      vi.doUnmock('next-auth')
+      vi.doUnmock('@/lib/auth')
+      vi.doUnmock('@/lib/league/commissionerAccess')
+    }
+  })
+
   afterEach(async () => {
     state.failAfterEvent = false
     await prisma.leagueAuditLog.deleteMany({ where: { leagueId } })
@@ -109,9 +135,120 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
     await prisma.$disconnect()
   })
 
+  const sports = ['NFL','NBA','NHL','MLB','NCAAF','NCAAB','SOCCER'] as const
+  it.each(sports)('runs two synthetic seasons and renews exactly once per year for %s', async sport => {
+    const { SPORT_CONFIGS } = await import('@/lib/sportConfig')
+    const { scoreStatsWithCategories } = await import('@/lib/scoring-runtime/categoryMath')
+    const { signRookieContractForPick } = await import('@/lib/salary-cap/RookieContractService')
+    const { getSalaryCapConfig } = await import('@/lib/salary-cap/SalaryCapLeagueConfig')
+    const { getEffectiveCap } = await import('@/lib/salary-cap/CapCalculationService')
+    const { buildNflRedraftPlayoffRuntimeState, generateNflRedraftPlayoffBracket,
+      advanceNflRedraftPlayoffRound, finalizeNflRedraftPlayoffChampion } = await import('@/lib/playoff-runtime/canonicalNflRedraftPlayoffRuntime')
+    const weeks = { NFL:14, NCAAF:11, NBA:20, NHL:21, MLB:22, NCAAB:15, SOCCER:34 }[sport]
+    const category = SPORT_CONFIGS[sport].scoringCategories.find(c => c.defaultPoints > 0 && !c.minForBonus && !c.tierStatKey)!
+    expect(category).toBeDefined()
+    const teams = [rosterId, rival, randomUUID(), randomUUID()]
+    await prisma.league.update({ where: { id: leagueId }, data: { sport, isDynasty: true, leagueSize: 4 } })
+    await prisma.roster.createMany({ data: teams.slice(2).map(id => ({ id, leagueId, platformUserId: randomUUID(), playerData: { players: [] } })) })
+    await prisma.salaryCapLeagueConfig.update({ where: { leagueId }, data: {
+      minimumSalary: 1, capGrowthPercent: 15, rookieContractYears: 3, contractMaxYears: 4, rolloverEnabled: false,
+    } })
+    for (const year of [season, season + 1]) {
+      const cfg = (await getSalaryCapConfig(leagueId))!
+      expect(getEffectiveCap(cfg, year, 0)).toBe(year === season ? 100 : 115)
+      const standings = teams.map(rosterId => ({ rosterId, wins: 0, losses: 0, pointsFor: 0, pointsAgainst: 0 }))
+      for (let week = 1; week <= weeks; week++) {
+        const opponents = [1,2,3]
+        const other = opponents.splice(week % 3, 1)[0]
+        for (const [a,b] of [[0,other], opponents]) {
+          const score = (i: number) => scoreStatsWithCategories([category], { [category.key]: week + 4 - i })
+          const winner = standings[Math.min(a,b)], loser = standings[Math.max(a,b)]
+          const high = score(Math.min(a,b)), low = score(Math.max(a,b))
+          expect(high).toBeGreaterThan(low)
+          winner.wins++
+          loser.losses++
+          winner.pointsFor += high
+          winner.pointsAgainst += low
+          loser.pointsFor += low
+          loser.pointsAgainst += high
+        }
+      }
+      expect(standings[0].wins).toBe(weeks)
+      expect(standings[0].pointsFor).toBeCloseTo((weeks * (weeks + 1) / 2 + 4 * weeks) * category.defaultPoints)
+      let state = buildNflRedraftPlayoffRuntimeState({ leagueId, seasonId: leagueId + year, season: year, week: weeks + 1,
+        teams: standings, rules: { general: { sport }, schedule: { regularSeasonLength: weeks },
+          playoffs: { teamCount: 4, startWeek: weeks + 1, thirdPlaceGameEnabled: false, consolationBracketEnabled: false } } })
+      expect(state.seeds[0].rosterId).toBe(rosterId)
+      state.bracket = generateNflRedraftPlayoffBracket({ state, lockBracket: true }).bracket
+      expect(advanceNflRedraftPlayoffRound({ state }).ok).toBe(false)
+      for (let round = 0; round < 2; round++) {
+        for (const game of state.bracket.rounds[round].matchups) {
+          Object.assign(game, { homeScore: 101, awayScore: 88, status: 'final' })
+        }
+        const advanced = advanceNflRedraftPlayoffRound({ state })
+        if (!advanced.ok) throw Error(advanced.message)
+        state = advanced.state
+      }
+      expect(finalizeNflRedraftPlayoffChampion({ state }).ok).toBe(true)
+      const renew = () => prisma.$transaction(tx => applySalaryCapRenewal(tx, leagueId, year, year + 1), { timeout: 30000 })
+      expect(await renew()).not.toBeNull()
+      expect(await renew()).toBeNull()
+      await prisma.league.update({ where: { id: leagueId }, data: { season: year + 1 } })
+      const draft = () => prisma.$transaction(tx => signRookieContractForPick({ leagueId, rosterId, playerId: 'rookie-' + year,
+        playerName: 'Draft class ' + year, position: 'F', overall: 1, rookieDraft: true, draftRounds: 4 }, tx), { timeout: 30000 })
+      expect(await draft()).toMatchObject({ ok: true, salary: year === season ? 7 : 8, contractYears: 4 })
+      await expect(draft()).rejects.toThrow(/already exists/)
+      expect(await prisma.playerContract.count({ where: { leagueId, playerId: 'rookie-' + year } })).toBe(1)
+    }
+    expect((await prisma.playerContract.findUniqueOrThrow({ where: { id: original } })).status).toBe('expired')
+  }, 90000)
+
+  it('signs a rookie auction winner at the winning bid and applies the upper term band', async () => {
+    const { signStartupAuctionPick } = await import('@/lib/salary-cap/AuctionStartupService')
+    await prisma.salaryCapLeagueConfig.update({ where: { leagueId }, data: {
+      futureDraftType: 'auction', rookieContractYears: 3, contractMaxYears: 4,
+    } })
+    const room = await prisma.draftSession.create({ data: { leagueId, draftType: 'auction', rounds: 4, teamCount: 2, slotOrder: [] } })
+    const result = await prisma.$transaction(async tx => {
+      const pick = await tx.draftPick.create({ data: { sessionId: room.id, overall: 1, round: 1, slot: 1, rosterId,
+        displayName: 'Home', playerId: 'prospect', playerName: 'Prospect', position: 'WR', amount: 12 } })
+      return signStartupAuctionPick(tx, leagueId, pick, undefined, true)
+    })
+    expect(result).toEqual({ salary: 12, years: 4 })
+    expect(await prisma.playerContract.findFirst({ where: { leagueId, playerId: 'prospect' } }))
+      .toMatchObject({ salary: 12, yearsTotal: 4, source: 'rookie_draft', rosterId })
+  })
+
+  it('rolls an unaffordable slot and its draft pick back together', async () => {
+    const { signRookieContractForPick } = await import('@/lib/salary-cap/RookieContractService')
+    await sign('veteran', 82)
+    const room = await prisma.draftSession.create({ data: { leagueId, draftType: 'linear', rounds: 4, teamCount: 2, slotOrder: [] } })
+    const before = await snapshot()
+    await expect(prisma.$transaction(async tx => {
+      await tx.draftPick.create({ data: { sessionId: room.id, overall: 1, round: 1, slot: 1, rosterId, displayName: 'Home',
+        playerId: 'prospect', playerName: 'Prospect', position: 'WR' } })
+      await signRookieContractForPick({ leagueId, rosterId, playerId: 'prospect', playerName: 'Prospect', position:'WR',
+        overall: 1, draftRounds: 4, rookieDraft: true },tx)
+    })).rejects.toThrow(/insufficient salary cap/i)
+    expect(await prisma.draftPick.count({ where: { sessionId: room.id } })).toBe(0)
+    expect(await snapshot()).toEqual(before)
+  })
+
+  it('prices transferred picks and blocks waivers that spend reserved room', async () => {
+    const { pickReserves } = await import('@/lib/salary-cap/pickReserves')
+    const { getSalaryCapConfig } = await import('@/lib/salary-cap/SalaryCapLeagueConfig')
+    await prisma.futureDraftPick.create({ data: { leagueId, originalRosterId: rosterId, currentOwnerId: rosterId, round: 1, pickSeason: season + 1 } })
+    const cfg = (await getSalaryCapConfig(leagueId))!
+    const projected = await pickReserves(prisma, cfg, [rosterId,rival], [{ from: rosterId, to: rival, year: season+1, round: 1 }])
+    expect(projected.find(r=>r.year === season+1 && r.rosterId === rival)).toMatchObject({ before:0, amount:6 })
+    await sign('future', 94, 1, season+1)
+    await expect(prisma.$transaction(tx => settleSalaryCapAcquisition(tx,{ leagueId, rosterId, addPlayerId:'new', dropPlayerId:null, bid:5,
+      contractYears:2, previousRosterData:{players:['a']} }))).rejects.toThrow(/rookie reserves/)
+  })
+
   describe('startup auction sales', () => {
     const lot = (playerId: string | null = 'auction-player', currentBid = 25) => ({
-      nominationOrderIndex: 0, currentBidderRosterId: rosterId, currentBid,
+      nominationOrderIndex: 0, currentBidderRosterId: rosterId, currentBid, currentBidYears: 3,
       currentNomination: { playerName: 'Auction Player', playerId, position: 'WR', team: null },
     })
     const open = (playerId: string | null = 'auction-player', amount = 25, rounds = 3) =>
@@ -125,6 +262,7 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
       room: await prisma.draftSession.findFirst({ where: { leagueId }, include: { picks: true } }),
       archive: await prisma.leagueAuditLog.count({ where: { leagueId } }),
     })
+    beforeAll(async () => { await import('@/lib/live-draft-engine/auction/AuctionEngine') }, 300000)
     const close = async () => (await import('@/lib/live-draft-engine/auction/AuctionEngine')).resolveAuctionWin(leagueId, { force: true })
 
     it('rolls back the pick, bid, archive, budget, contract, roster and ledgers on a late failure, then closes exactly once', async () => {
@@ -279,8 +417,8 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
       const before = await snapshot()
       await expect(move(['rookie'], [])).rejects.toThrow('adds $67')
       expect(await snapshot()).toEqual(before)
-      await move(['rookie'], [], false) // the commissioner may
-      expect(await space(season)).toBe(-7)
+      await expect(move(['rookie'], [], false)).rejects.toThrow('adds $67')
+      expect(await space(season)).toBe(60)
     })
 
     it('trades a practice-squad player at full salary to the team receiving them', async () => {

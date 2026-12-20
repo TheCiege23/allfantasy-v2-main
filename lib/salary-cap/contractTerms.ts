@@ -32,7 +32,7 @@ export function contractYearChoices(rules: TermRules): number[] {
 
 /** The term a startup auction sale signs for when the bidder did not choose one. */
 export function defaultAuctionYears(rules: TermRules & Pick<SalaryCapConfig, 'rookieContractYears'>): number {
-  return Math.max(rules.contractMinYears, Math.min(rules.rookieContractYears, rules.contractMaxYears))
+  return rules.contractMinYears
 }
 
 /** The years a manager asked for, or the league's fallback when they did not choose. Null when out of range. */

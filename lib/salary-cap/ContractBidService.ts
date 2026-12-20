@@ -69,6 +69,8 @@ export async function settleSalaryCapAcquisition(tx: Prisma.TransactionClient, i
   const seasons = Math.max(years, releasedYears)
   await refreshContractLedgers(tx, config, rosterId, capYear, seasons, true)
   await assertHoldbackKept(tx, config, rosterId, capYear)
+  const { checkReservedRoom } = await import('./pickReserves')
+  await checkReservedRoom(tx, config, [rosterId])
   await tx.salaryCapEventLog.create({ data: {
     leagueId, configId: config.configId, eventType: 'contract_signed',
     metadata: { contractId: signing.id, rosterId, playerId: addPlayerId, capYear, salary,

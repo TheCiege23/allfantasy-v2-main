@@ -35,11 +35,12 @@ const TOGGLES: Array<{ key: keyof Config; label: string; hint: string }> = [
 
 const NUMBERS: NumberField[] = [
   { key: 'startupCap', label: 'Salary cap', prefix: '$' },
+  { key: 'retentionAllowance', label: 'Offseason retention only', prefix: '$' },
   { key: 'capGrowthPercent', label: 'Yearly cap growth', suffix: '%', step: 0.5 },
   { key: 'minimumSalary', label: 'Minimum salary', prefix: '$' },
   { key: 'contractMinYears', label: 'Shortest contract', suffix: 'yrs' },
   { key: 'contractMaxYears', label: 'Longest contract', suffix: 'yrs' },
-  { key: 'rookieContractYears', label: 'Rookie contract', suffix: 'yrs' },
+  { key: 'rookieContractYears', label: 'Round two rookie years', suffix: 'yrs' },
   { key: 'auctionHoldback', label: 'Auction holdback', prefix: '$' },
   { key: 'deadMoneyPercentPerYear', label: 'Dead money per later year', suffix: '%', step: 5, when: 'deadMoneyEnabled' },
   { key: 'rolloverMax', label: 'Most space carried over', prefix: '$', when: 'rolloverEnabled' },
@@ -58,9 +59,10 @@ const MORE_NUMBERS: NumberField[] = [
 ]
 
 const FUTURE_DRAFT = [
+  { value: 'linear', label: 'Linear' },
   { value: 'snake', label: 'Snake' },
   { value: 'auction', label: 'Auction' },
-  { value: 'weighted_lottery', label: 'Weighted lottery' },
+
 ]
 
 export function SalaryCapSettingsEditor({

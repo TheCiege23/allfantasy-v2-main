@@ -23,7 +23,7 @@ describe('contract length', () => {
   it('offers the league range and keeps the default when none was chosen', () => {
     expect(contractYearChoices(rules)).toEqual([1, 2, 3, 4])
     expect(resolveContractYears(rules, undefined, 1)).toBe(1)
-    expect(defaultAuctionYears({ ...rules, contractMaxYears: 2 })).toBe(2)
+    expect(defaultAuctionYears({ ...rules, contractMaxYears: 2 })).toBe(1)
     expect(defaultAuctionYears({ ...rules, contractMinYears: 4 })).toBe(4)
   })
 

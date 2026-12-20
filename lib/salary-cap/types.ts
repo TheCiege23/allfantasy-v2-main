@@ -6,7 +6,7 @@ import type { LeagueSport } from '@prisma/client'
 
 export type SalaryCapMode = 'dynasty' | 'bestball'
 export type StartupDraftType = 'auction' | 'snake'
-export type FutureDraftType = 'auction' | 'snake' | 'weighted_lottery'
+export type FutureDraftType = 'linear' | 'auction' | 'snake' | 'weighted_lottery'
 
 /** Config loaded from DB (SalaryCapLeagueConfig + sport). */
 export interface SalaryCapConfig {
@@ -18,6 +18,9 @@ export interface SalaryCapConfig {
   /** Declared startup season, falling back to persisted configuration creation year. */
   capStartYear?: number
   season?: number | null
+  retentionAllowance?: number
+  retentionDeadline?: Date | null
+  capHistory?: Array<{ year: number; base: number; growth: number }>
   capGrowthPercent: number
   contractMinYears: number
   contractMaxYears: number
@@ -87,7 +90,7 @@ export interface FutureCapYear {
 /** Trade cap impact (both sides). */
 export interface TradeCapImpact {
   /** Existing contract commitments only; excludes unsigned future acquisitions. */
-  years?: Array<{ capYear: number; fromCapHit: number; toCapHit: number;
+  years?: Array<{ capYear: number; fromReserve?: number; toReserve?: number; fromBefore?: number; toBefore?: number; fromCapHit: number; toCapHit: number;
     fromCap: number; toCap: number; fromLegal: boolean; toLegal: boolean }>
   fromRosterId: string
   toRosterId: string

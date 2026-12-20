@@ -3,7 +3,7 @@ import { parseSalaryCapRulesPatch, type SalaryCapRules } from '@/lib/salary-cap/
 import { SALARY_CAP_FAQ } from '@/lib/salary-cap/faq'
 
 const current: SalaryCapRules = {
-  startupCap: 250, capGrowthPercent: 5, contractMinYears: 1, contractMaxYears: 4, rookieContractYears: 3,
+  rookieOptionEnabled: false, startupCap: 250, capGrowthPercent: 5, contractMinYears: 1, contractMaxYears: 4, rookieContractYears: 3,
   minimumSalary: 1, deadMoneyEnabled: true, deadMoneyPercentPerYear: 25, rolloverEnabled: true, rolloverMax: 25,
   capFloorEnabled: false, capFloorAmount: null, extensionsEnabled: true, franchiseTagEnabled: false,
   auctionHoldback: 0, weightedLotteryEnabled: false, futureDraftType: 'snake', offseasonPhaseEndsAt: null,
@@ -26,7 +26,7 @@ describe('commissioner salary cap rule edits (2026-12 audit)', () => {
     [{ startupCap: 1.5 }, 'Salary cap must be a whole number'],
     [{ capGrowthPercent: 40 }, 'Yearly cap growth'],
     [{ extensionsEnabled: 'yes' }, 'on or off'],
-    [{ futureDraftType: 'linear' }, 'Future draft'],
+    [{ futureDraftType: 'unsupported' }, 'Future draft'],
   ])('refuses %j', (body, message) => {
     const result = parseSalaryCapRulesPatch(body, current)
     expect(result.ok).toBe(false)

@@ -42,7 +42,7 @@ describe('salary cap trade validation', () => {
     const result = await validateTradeCap('league', input)
     expect(result.toLegal).toBe(true)
     expect(result.toFutureLegal).toBe(false)
-    expect(result.errors).toContain('Receiver would be over cap or under floor in 2027')
+    expect(result.errors).toContain('Receiver would be over cap or under floor in 2027 by $10')
   })
   it('stops transferring salary after the traded contract expires', async () => {
     mocks.contracts.mockResolvedValue([{ ...contract, yearsTotal: 1 }, { ...contract, id: 'other', playerId: 'other', rosterId: 'to' }])

@@ -22,7 +22,7 @@ export function nativeFormatPatch(
   const format = normalizeConceptToFormat(type)?.formatId ?? type
   const prev = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {}
   const concept = prev.conceptRules && typeof prev.conceptRules === 'object' ? prev.conceptRules as Record<string, unknown> : {}
-  const flags = { isDynasty: ['dynasty', 'devy', 'c2c'].includes(format), guillotineMode: format === 'guillotine', survivorMode: format === 'survivor', bestBallMode: format === 'best_ball' }
+  const flags = { isDynasty: ['dynasty', 'devy', 'c2c', 'salary_cap'].includes(format), guillotineMode: format === 'guillotine', survivorMode: format === 'survivor', bestBallMode: format === 'best_ball' }
   const keepsWipeout = flags.guillotineMode && readGuillotineMode(prev) === 'wipeout'
   const storedType = typeof current?.leagueType === 'string' ? current.leagueType.trim() : ''
   const storedFormat = storedType ? (normalizeConceptToFormat(storedType)?.formatId ?? storedType) : null

@@ -1,5 +1,6 @@
+import { reserveQuote } from '@/lib/salary-cap/pickReserves'
 import { getSalaryCapConfig } from '../SalaryCapLeagueConfig'
-import { getOrCreateLedger } from '../CapCalculationService'
+import { getEffectiveCap, getOrCreateLedger } from '../CapCalculationService'
 import { formatCapMoney } from '../capMoney'
 import { getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { prisma } from '@/lib/prisma'
@@ -44,10 +45,14 @@ export async function buildSalaryCapContextForChimmy(
       onYourRoster: c.rosterId === userRosterId, status: c.status })
   })
 
+  const reserve = userRosterId ? await reserveQuote(prisma, config, userRosterId).catch(() => 'unavailable' as const) : null
   const rfa = tenderRules(config)
   return [
     '[SALARY CAP LEAGUE — confirmed rules and records]',
-    `League cap year: ${capYear}. Base cap: ${formatCapMoney(config.startupCap)} at startup, with ${config.capGrowthPercent}% annual cap growth.`,
+    `League cap year: ${capYear}. Base cap: ${formatCapMoney(getEffectiveCap(config, capYear, 0))} this season, with ${config.capGrowthPercent}% annual cap growth.`,
+    reserve === 'unavailable' ? 'Cannot verify rookie costs. Do not assert affordability.' : reserve
+      ? `${reserve.year} rookie reserve ${formatCapMoney(reserve.amount)}. Estimated remaining room ${formatCapMoney(reserve.available)}. ${reserve.auction ? 'Minimum bids only.' : 'Highest cost per round.'}` : '',
+    `Rookie draft: ${config.futureDraftType}, weighted lottery ${config.weightedLotteryEnabled ? 'on' : 'off'}. Retention allowance ${formatCapMoney(config.retentionAllowance ?? 0)} until ${config.retentionDeadline?.toISOString() ?? 'no deadline configured'}. No additional buying power.`,
     ledger ? `Your cap charges: ${formatCapMoney(ledger.totalCapHit)} in salaries and ${formatCapMoney(ledger.deadMoneyHit)} in dead money. ${ledger.capSpace < 0 ? 'You are over the cap by' : 'Available cap space:'} ${formatCapMoney(Math.abs(ledger.capSpace))}.` : 'Your roster is not linked to this league.',
     config.capFloorEnabled && config.capFloorAmount != null ? `The salary floor is ${formatCapMoney(config.capFloorAmount)}.` : '',
     'An offer that fails the cap or floor check cannot settle. There is no automatic fine or points deduction in the salary-cap engine. Apply any separate penalty only if it appears in this league’s verified rules.',

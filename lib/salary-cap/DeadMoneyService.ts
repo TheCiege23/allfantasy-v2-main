@@ -3,7 +3,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { refreshContractLedgers } from './CapCalculationService'
+import { getOrCreateLedger, refreshContractLedgers } from './CapCalculationService'
 import type { Prisma } from '@prisma/client'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { removePlayerFromRosterData, rosterContainsPlayer } from '@/lib/waiver-wire/roster-utils'
@@ -53,6 +53,10 @@ export async function applyCut(
       const playerData = roster?.playerData as { lineup_sections?: { taxi?: unknown } } | null | undefined
       const onPracticeSquad = rosterContainsPlayer(playerData?.lineup_sections?.taxi, contract.playerId)
       const deadMoney = computeDeadMoney(config, contract.salary, yearsRemaining, capYear, onPracticeSquad)
+      const before = new Map<number, number>()
+      for (const y of Object.keys(deadMoney).map(Number)) {
+        before.set(y, (await getOrCreateLedger(config, contract.rosterId, y, tx)).capSpace)
+      }
       const changed = await tx.playerContract.updateMany({
         where: ownedContractVersion(contract),
         data: {
@@ -77,6 +81,10 @@ export async function applyCut(
       }
       const releasedYears = scheduled ? Math.max(2, yearsRemaining) : yearsRemaining
       await refreshContractLedgers(tx, config, contract.rosterId, capYear, releasedYears)
+      for (const [year, room] of before) {
+        const after = await getOrCreateLedger(config, contract.rosterId, year, tx)
+        if (after.capSpace < Math.min(0, room)) throw new ContractMutationRefused('Dead money would exceed the ' + year + ' cap.')
+      }
       await tx.salaryCapEventLog.create({ data: { leagueId, configId: config.configId, eventType: 'contract_cut', metadata: {
         contractId,
         rosterId: contract.rosterId,
