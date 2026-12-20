@@ -2973,8 +2973,8 @@ html[data-mode='light'] .af-core {
  * - `.af-nav` (the Home · My team · Matchup strip) duplicates the bottom bar; every entry is in Me.
  * - `.af-topbar-right` (Admin, Read-only, week, sync, plan) — Admin and Sync are in Me.
  * - The full-width search folds into an icon (`.af-lf-search-btn`) and opens on tap.
- * - The chat bubble (`.af-cm-launch`) floated over scores; the Chimmy tab opens the same drawer,
- *   League chat included. Phase 2 replaces both with the pull-up chat bar.
+ * - (The chat bubble `.af-cm-launch` was hidden here too until 2026-12-20, when the owner asked for it
+ *   back on league pages on phones; see "League-first: the bubble is back" further down.)
  * - The theme pill lives outside the shell, so it is matched with :has(); Appearance is in
  *   Me › Settings.
  */
@@ -2985,7 +2985,6 @@ html[data-mode='light'] .af-core {
 @media (max-width: 720px) {
   .af-core.af-shell[data-league-first='true'] .af-nav,
   .af-core.af-shell[data-league-first='true'] .af-topbar-right,
-  .af-core.af-shell[data-league-first='true'] .af-cm-launch,
   body:has(.af-core.af-shell[data-league-first='true']) [data-af-mode-toggle] {
     display: none !important;
   }
@@ -5452,6 +5451,28 @@ button.af-rail-sport:focus-visible {
 @media (prefers-reduced-motion: no-preference) {
   .af-core.af-shell :is(.af-tabbar-item, .af-nav-item) {
     transition: background-color .16s, color .16s, box-shadow .16s;
+  }
+}
+
+/* ── League-first: the bubble is back, above the league chat bar ─────────────
+ *
+ * Owner, 2026-12-20: "show the bubble on league pages on phones too". League-first had hidden it on
+ * phones since phase 1.5. It now shows everywhere. Where the league's chat bar is pinned above the tab bar
+ * (`.af-lf-chatbar` as a direct child of the shell; Player Finder draws it inline instead), the bubble's
+ * corner moves up to clear it: the tab bar + the bar's 18px offset + its ~68px measured height (the same figures the
+ * content reserve above uses) + the usual 12px gap. The content reserve grows by the bubble (56px) and the
+ * gap, so the last line of a page can still scroll clear of both. useDraggableLauncher clamps a dragged
+ * spot above the bar the same way.
+ * Its own top-level @media, above the dual-screen block, which stays last.
+ */
+@media (max-width: 720px) {
+  /* `bottom` on the bubble itself, not `--af-fab-bottom`: af-comms.css's phone block pins
+     `.af-core .af-cm-launch` at a literal 82px, which a token on the shell never reaches (measured). */
+  .af-core.af-shell[data-league-first='true']:has(> .af-lf-chatbar) .af-cm-launch {
+    bottom: calc(var(--af-tabbar-height, calc(56px + env(safe-area-inset-bottom, 0px))) + 18px + 68px + 12px);
+  }
+  .af-core.af-shell[data-league-first='true']:has(> .af-lf-chatbar) .af-content {
+    padding-bottom: calc(var(--af-tabbar-height, calc(56px + env(safe-area-inset-bottom, 0px))) + 18px + 68px + 12px + 56px + 20px);
   }
 }
 
