@@ -99,7 +99,7 @@ export function buildWaiverRecommendations(context: GuillotineWarRoomContext, ro
     }))
 
   const facts: string[] = []
-  if (urgency === 'high') facts.push('High elimination risk — prioritize a survival-relevant add this period.')
+  if (urgency === 'high') facts.push('Close to the chop line — prioritize a survival-relevant add this period.')
   else if (urgency === 'low') facts.push('Safe — stand pat unless an obvious floor upgrade appears; conserve FAAB.')
   if (targetPositions.length) facts.push(`Target positions: ${targetPositions.join(', ')}.`)
 

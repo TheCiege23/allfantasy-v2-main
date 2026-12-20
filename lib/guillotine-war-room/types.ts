@@ -57,6 +57,8 @@ interface GuillotineSettings {
   rosterReleaseTiming: string
   /** True when trades are permitted (guillotine usually disables them). */
   tradesEnabled: boolean
+  /** Wipeout mode: the lowest team loses every player and keeps its place. Absent = an ordinary chop. */
+  wipeout?: boolean
 }
 
 export type DangerTier = 'chop_zone' | 'danger' | 'safe' | 'unknown'

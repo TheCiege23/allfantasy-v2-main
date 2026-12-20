@@ -68,6 +68,9 @@ const { state, db } = vi.hoisted(() => {
   return { state, db }
 })
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
+const notify = vi.hoisted(() => ({ dispatch: vi.fn(async (_: Record<string, unknown>) => ({})) }))
+vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: notify.dispatch }))
+vi.mock('@/lib/guillotine/commissionerTiebreakStore', () => ({ commissionerUserIds: vi.fn(async () => ['owner-1']) }))
 
 import {
   FIRST_CHOP_FLOOR_KEY,
@@ -341,5 +344,49 @@ describe('the note itself', () => {
     expect(await firstChopWeekInEffect('L1', 5, { [FIRST_CHOP_FLOOR_KEY]: note })).toBe(5)
     state.seasons = [S1]
     expect(await firstChopWeekInEffect('L1', 7, { [FIRST_CHOP_FLOOR_KEY]: note })).toBe(7)
+  })
+})
+
+describe('a draft that ended late leaves too few weeks for one chop a week', () => {
+  // 12 teams in weeks 1-17 fit with a chop a week. First chop in week 9: weeks 9-17 are nine chops, and eleven are needed.
+  const CALENDAR = { teamCount: 12, endWeek: 17, baseChops: 1, threshold: 1, finalPeriods: 0, periodWeeks: 1 }
+  const raise = (to: number) =>
+    raiseFirstChopWeekToDraftFloor({ leagueId: 'L1', redraftSeasonId: 's1', season: 2026, from: state.startWeek!, to, calendar: CALENDAR })
+  const advancedNow = () => state.settings!.guillotine_advanced as { steps: Array<{ fromWeek: number; chops: number }> } | undefined
+  beforeEach(() => notify.dispatch.mockClear())
+
+  it('🛑 a schedule nobody touched is re-planned: opening double chops from the new first week, and nobody needs telling', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    state.settings = { keep: 'me' }
+    await raise(9)
+    expect(state.startWeek).toBe(9)
+    expect(advancedNow()?.steps).toEqual([{ fromWeek: 9, chops: 2 }, { fromWeek: 11, chops: 1 }])
+    expect(notify.dispatch).not.toHaveBeenCalled()
+    // The next season gets its one-a-week schedule back with its first chop week.
+    state.seasons = [S1, S2]
+    await restoreConfiguredFirstChopWeek({ leagueId: 'L1', redraftSeasonId: 's2', season: 2027, settings: state.settings })
+    expect(advancedNow()?.steps).toEqual([])
+  })
+
+  it('🛑 a schedule the commissioner wrote is left alone, and they are told once that the season cannot finish', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const own = { steps: [], overrides: { 12: 0 }, immunity: 'off', faab: { mode: 'unchanged', amount: 0 } }
+    state.settings = { guillotine_advanced: own }
+    await raise(9)
+    expect(state.settings!.guillotine_advanced).toEqual(own)
+    expect(notify.dispatch).toHaveBeenCalledTimes(1)
+    expect(notify.dispatch.mock.calls[0]![0]).toMatchObject({
+      userIds: ['owner-1'],
+      type: 'guillotine_season_short_after_draft',
+      dedupePrefix: 'guillotine-season-short:L1:w9',
+    })
+    expect(String(notify.dispatch.mock.calls[0]![0].body)).toContain('4 teams still standing after week 17')
+  })
+
+  it('[control] a draft that still leaves enough weeks changes nothing and tells nobody', async () => {
+    state.settings = { keep: 'me' }
+    await raise(7)
+    expect(advancedNow()).toBeUndefined()
+    expect(notify.dispatch).not.toHaveBeenCalled()
   })
 })

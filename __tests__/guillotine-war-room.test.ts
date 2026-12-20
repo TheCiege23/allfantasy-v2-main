@@ -349,6 +349,18 @@ describe('guillotineWarRoomPrompt', () => {
     expect(prompt).toContain('DETERMINISTIC SURVIVAL RISK')
     expect(prompt).toContain('WEEKLY SURVIVAL PLAN')
   })
+
+  it('🛑 a Wipeout league is told the lowest team plays on, and an ordinary league is told nothing of the kind', () => {
+    const base = makeContext({ activeTeamCount: 8, teams: [fullRoster('r1', true)], standings: [standing({ rosterId: 'r1', isUserTeam: true, tier: 'danger', rank: 2, pointsFromChopZone: 6, seasonPointsCumul: 450 })] })
+    const wipeout = { ...base, guillotine: { ...base.guillotine, wipeout: true } }
+    expect(buildGuillotineWarRoomPrompt({ context: wipeout })).toContain('WIPEOUT LEAGUE: the lowest team each period is NOT eliminated')
+    expect(buildGuillotineWarRoomPrompt({ context: base })).not.toContain('WIPEOUT')
+  })
+
+  it('the plan no longer calls a team "high risk" beside its chance of being safe', () => {
+    const ctx = makeContext({ activeTeamCount: 8, teams: [fullRoster('r1', true)], standings: [standing({ rosterId: 'r1', isUserTeam: true, tier: 'danger', rank: 2, pointsFromChopZone: 6, seasonPointsCumul: 450 })] })
+    expect(buildWeeklyPlan(ctx, 'r1').headline).not.toMatch(/High elimination risk/)
+  })
 })
 
 // --- a chopped team, and a league with no lineups to set (2026-12-16) ----------

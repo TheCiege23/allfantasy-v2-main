@@ -15,6 +15,7 @@ import { loadGuillotineAskerFacts } from '@/lib/guillotine/ai/guillotineAskerFac
 import { generateGuillotineAI } from '@/lib/guillotine/ai/GuillotineAIService'
 import { hasGuillotineAiRecapPlan, postAiGuillotineRecap } from '@/lib/guillotine/weeklyRecap'
 import type { GuillotineAIType } from '@/lib/guillotine/ai/GuillotineAIService'
+import { checkDailyCap, incrementDailyCap } from '@/lib/ai/dailyCaps'
 import {
   FeatureGateService,
   isFeatureGateAccessError,
@@ -99,8 +100,20 @@ export async function POST(
     return NextResponse.json({ error: 'Could not build context' }, { status: 500 })
   }
 
+  /*
+   * 🛑 THIS BUTTON HAD NO DAILY LIMIT. Every other Chimmy answer counts against the member's daily Chimmy allowance
+   * (lib/ai/dailyCaps.ts); this one called the model on every press, as often as it was pressed. It now shares that
+   * allowance. Checked after the plan gate and the league checks, so a refused request never uses one up, and
+   * counted only for an answer the model actually wrote.
+   */
+  const cap = await checkDailyCap('chimmy', userId, 'pro')
+  if (!cap.allowed) {
+    return NextResponse.json({ error: cap.message, message: cap.message, code: 'daily_cap', resetsAt: cap.resetsAt }, { status: 429 })
+  }
+
   try {
     const { explanation, model } = await generateGuillotineAI(deterministic, type, userId)
+    if (model !== 'deterministic-fallback') await incrementDailyCap('chimmy', userId, 'pro')
     return NextResponse.json({
       deterministic: {
         leagueId: deterministic.leagueId,

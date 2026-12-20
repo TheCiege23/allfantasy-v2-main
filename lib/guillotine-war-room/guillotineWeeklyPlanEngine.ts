@@ -83,8 +83,8 @@ export function buildWeeklyPlan(context: GuillotineWarRoomContext, rosterId: str
       ? 'CHOP ZONE — maximize this period to survive.'
       : survival.riskLevel === 'high'
         ? bestBall
-          ? 'High elimination risk — your best lineup counts automatically, so add the strongest scorer you can.'
-          : 'High elimination risk — secure your floor and consider an upside swing.'
+          ? 'Close to the chop line — your best lineup counts automatically, so add the strongest scorer you can.'
+          : 'Close to the chop line — secure your floor and consider an upside swing.'
         : survival.riskLevel === 'moderate'
           ? bestBall
             ? 'Bubble — one strong pickup can keep you clear of the chop.'

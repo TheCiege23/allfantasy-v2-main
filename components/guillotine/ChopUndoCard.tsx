@@ -17,6 +17,7 @@ type UndoState = {
   alive: Team[]
   correctionSuggests: string[]
   blockers: Array<{ code: string; message: string }>
+  noChopWarning?: { en: string; es: string } | null
 }
 
 const COPY = {
@@ -71,6 +72,7 @@ export function ChopUndoCard({ leagueId }: { leagueId: string }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  const [seasonWarning, setSeasonWarning] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/guillotine/summary?view=undo`, { cache: "no-store" })
@@ -108,6 +110,9 @@ export function ChopUndoCard({ leagueId }: { leagueId: string }) {
         return
       }
       setDone(c.done(names, insteadName))
+      const warned = data?.seasonWarning as { en?: unknown; es?: unknown } | undefined
+      const text = language === "es" ? warned?.es : warned?.en
+      setSeasonWarning(typeof text === "string" ? text : null)
       setConfirming(false)
       setInstead("")
       if (data?.undo) setState(data.undo as UndoState)
@@ -123,6 +128,11 @@ export function ChopUndoCard({ leagueId }: { leagueId: string }) {
     <section id="undo" className="gpg-card">
       <h2>{c.title}</h2>
       {done && <p role="status" className="gpg-done">{done}</p>}
+      {seasonWarning && (
+        <p role="alert" className="gpg-alert">
+          {seasonWarning}
+        </p>
+      )}
       {error && (
         <p role="alert" className="gpg-alert">
           {error}
@@ -173,6 +183,11 @@ export function ChopUndoCard({ leagueId }: { leagueId: string }) {
               {confirming ? (
                 <>
                   <p role="status">{c.confirm(names, insteadName)}</p>
+                  {!instead && state.noChopWarning && (
+                    <p role="alert" className="gpg-alert">
+                      {language === "es" ? state.noChopWarning.es : state.noChopWarning.en}
+                    </p>
+                  )}
                   <div className="gpg-row">
                     <button
                       type="button"

@@ -16,7 +16,13 @@ export function resolveGuillotineEndgame(league: { settings?: unknown; guillotin
  * ⚠ A TIED FINAL USED TO WAIT FOR A COMMISSIONER WHO HAD NO WAY TO ANSWER: nothing in the app could
  * settle it, so the season sat in its final stage forever. Given `seasonTotals` (each finalist's
  * points for the whole season), a tie goes to the higher season total — the same measure the chop
- * tiebreak uses, a real result rather than an invented one. Only a tie on that too stays unresolved.
+ * tiebreak uses, a real result rather than an invented one.
+ *
+ * 🛑 A TIE ON THE SEASON TOTAL TOO STILL RETURNED NOBODY, FOR GOOD. The season then sat in its final stage with no
+ * champion and no way to settle it. Two more real measures follow, in order: the best single period of the final,
+ * then the final's last period. Level on every one of those (the same score in every period of the final and the
+ * same season total) the lower roster id wins, so the answer is the same on every run. A finalist whose season
+ * total cannot be read still returns nobody: that is missing data, not a tie.
  */
 export function resolveCumulativeFinalWinner(
   rosterIds: string[], start: number, completedPeriod: number, periods: number,
@@ -43,5 +49,16 @@ export function resolveCumulativeFinalWinner(
     .map(row => ({ rosterId: row.rosterId, season: seasonTotals.get(row.rosterId) }))
   if (tied.some(row => typeof row.season !== 'number' || !Number.isFinite(row.season))) return null
   tied.sort((a, b) => b.season! - a.season!)
-  return tied[0]!.season! > tied[1]!.season! ? tied[0]!.rosterId : null
+  if (tied[0]!.season! > tied[1]!.season!) return tied[0]!.rosterId
+  const lastPeriod = start + (periods - 1) * stride
+  const level = tied.filter(row => row.season === tied[0]!.season).map(row => {
+    const rows = scores.filter(score => score.rosterId === row.rosterId && score.weekOrPeriod >= start && score.weekOrPeriod < start + periods * stride)
+    return {
+      rosterId: row.rosterId,
+      best: Math.max(...rows.map(score => score.periodPoints)),
+      last: rows.find(score => score.weekOrPeriod === lastPeriod)?.periodPoints ?? 0,
+    }
+  })
+  level.sort((a, b) => b.best - a.best || b.last - a.last || a.rosterId.localeCompare(b.rosterId))
+  return level[0]!.rosterId
 }
