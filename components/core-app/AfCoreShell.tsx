@@ -2039,17 +2039,36 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * Each Exile Island sits directly under its Survivor league, joined by a ↕, instead of being one
    * more league in the list: with two NBA Survivor leagues the rail never said which island was whose.
    */
-  const railRows = useMemo(() => pairExileUnderSurvivor(groupLeagueHubs(railLeagues)), [railLeagues])
+  const groupedRows = useMemo(() => pairExileUnderSurvivor(groupLeagueHubs(railLeagues)), [railLeagues])
+  const { view: leagueView, update: updateView, chooseView } = useLeagueView(props.viewerId)
+  const { rail: railFilter, playoffs: railPlayoffs } = leagueView
+  // A franchise has no shared commissioner role. Use only the viewer's own league
+  // rows, even if the group lists additional members or its first member is managed.
+  const managed = useMemo(() => {
+    const excluded = new Set([...hiddenAdded, ...(props.hiddenLeagueIds ?? []), ...(props.archivedLeagueIds ?? [])])
+    const rows = new Map<string, RailLeague>()
+    for (const row of railLeagues) {
+      // Conflicting or missing roles on duplicate IDs must not depend on row order.
+      if (row.isCommissioner !== true) excluded.add(row.id)
+      if (excluded.has(row.id)) rows.delete(row.id)
+      else if (!rows.has(row.id)) rows.set(row.id, row)
+    }
+    return rows
+  }, [railLeagues, hiddenAdded, props.hiddenLeagueIds, props.archivedLeagueIds])
+  const showManaged = railOpen && railFilter === 'commissioner' && managed.size > 0
+  const railRows = useMemo(() => showManaged
+    ? pairExileUnderSurvivor(Array.from(managed.values(), row => row.hub ? { ...row, hub: undefined } : row))
+    : groupedRows, [showManaged, managed, groupedRows])
   /*
    * One section per sport, each headed by its sport, once the account plays two or more. Within a
    * section the rail keeps the account's own order; only the grouping is new.
    */
   /* Every league with something to fix heads the list in its own "Needs you" block (railArrange.ts). */
   const railNeedsIds = useMemo(() => new Set([...railAttention.keys(), ...railMarks.keys()]), [railAttention, railMarks])
-  const railSections = useMemo(
-    () => arrangeRailSections(railRows, favoriteSet, railNeedsIds),
-    [railRows, favoriteSet, railNeedsIds],
-  )
+  const groupedSections = useMemo(() => arrangeRailSections(groupedRows, favoriteSet, railNeedsIds),
+    [groupedRows, favoriteSet, railNeedsIds])
+  const railSections = useMemo(() => showManaged ? arrangeRailSections(railRows, favoriteSet, railNeedsIds) : groupedSections,
+    [showManaged, railRows, favoriteSet, railNeedsIds, groupedSections])
   const railLabels = useMemo(() => distinctLeagueLabels(railRows.filter((l) => !l.hub)), [railRows])
   /*
    * The swipe walks the list the swipe opens (audit, 2026-12-03): "Needs you", favorites, then sport,
@@ -2058,8 +2077,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * A hub's leagues stay together, in the account's order.
    */
   const swipeLeagues = useMemo(
-    () => swipeLeagueOrder(railSections, railLeagues).map((x) => ({ id: x.id, name: x.name, imageUrl: x.imageUrl ?? null, mark: x.mark })),
-    [railSections, railLeagues],
+    () => swipeLeagueOrder(groupedSections, railLeagues)
+      .map((x) => ({ id: x.id, name: x.name, imageUrl: x.imageUrl ?? null, mark: x.mark })),
+    [groupedSections, railLeagues],
   )
 
   /* One league's live state and what needs you in it — read by the filter chips and by the row itself. */
@@ -2077,40 +2097,52 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   }
 
   /*
-   * Filter chips (All / Live / Commissioner / Needs action), from six leagues up — below that there is
-   * nothing to narrow. A chip with nothing in it is not drawn, and a filter that empties (the games
+   * Show filters even on a short list when Commissioner opens individual connected leagues.
+   * A chip with nothing in it is not drawn, and a filter that empties (the games
    * end) falls back to All rather than leaving a blank list.
    */
-  const { view: leagueView, update: updateView, chooseView } = useLeagueView(props.viewerId)
   const railScope = leagueScope(leagueView, favoriteSet)
-  const { rail: railFilter, playoffs: railPlayoffs } = leagueView
   const setRailPlayoffs = (playoffs: PlayoffFilter) => updateView({ playoffs })
   const railPositions = new Map<string, PlayoffPosition>()
   const railFacts = new Map<string, RailRowFacts>()
   /* Leagues whose scores are behind — said once above the list rather than on every row. */
   let railDelayedCount = 0
-  for (const row of railRows) {
-    if (row.hub) continue
+  const collectFacts = (row: RailLeague, into: Map<string, RailRowFacts>) => {
     const st = railRowState(row)
-    if (st.delayed && !row.syncPaused) railDelayedCount++
+    if (!row.hub && st.delayed && !row.syncPaused) railDelayedCount++
     const position = props.playoffPositions?.[row.id]
     if (position && props.railRecords?.[row.id] && !row.exileOf && !row.syncPaused &&
         !st.m?.guillotine && !st.m?.standing?.elimination) railPositions.set(row.id, position)
-    railFacts.set(row.id, { live: st.isLive, commissioner: Boolean(row.isCommissioner), needs: railNeedsIds.has(row.id) })
+    into.set(row.id, { live: st.isLive, commissioner: managed.has(row.id), needs: railNeedsIds.has(row.id) })
   }
+  for (const row of groupedRows) if (!row.hub) collectFacts(row, railFacts)
   const liveLeagueIds = new Set([...railFacts].filter(([, f]) => f.live).map(([id]) => id))
   const railCounts = railFilterCounts([...railFacts.values()])
-  const showRailFilters = railOpen && (railScope.active || railFilter !== 'all' || railPlayoffs !== 'all' || railRows.length >= RAIL_FILTER_MIN_LEAGUES || railPositions.size > 0 ||
+  railCounts.commissioner = managed.size
+  // Keep Live and Needs counts based on their usual standalone rows.
+  const filterFacts = showManaged ? new Map<string, RailRowFacts>() : railFacts
+  if (showManaged) {
+    for (const row of managed.values()) {
+      const facts = railFacts.get(row.id)
+      if (facts) filterFacts.set(row.id, facts)
+      else collectFacts(row, filterFacts)
+    }
+  }
+  // All includes connected leagues. Count visible IDs before grouping, not the
+  // full hub membership (which can include hidden leagues) or just standalone rows.
+  const allLeagueCount = useMemo(() => new Set(railLeagues.map(l => l.id)).size, [railLeagues])
+  const showRailFilters = railOpen && (railScope.active || railFilter !== 'all' || railPlayoffs !== 'all' || groupedRows.length >= RAIL_FILTER_MIN_LEAGUES || railPositions.size > 0 ||
+    railLeagues.some(row => row.hub && managed.has(row.id)) ||
     railRows.some(row => !row.hub && props.playoffBrackets?.[row.id]))
   const activeRailFilter: RailFilter = showRailFilters && (railFilter === 'needs' || railCounts[railFilter] > 0) ? railFilter : 'all'
   const scopedIds = new Set(railRows.filter(railScope.matches).map(row => row.id))
-  const positionCounts = playoffCounts([...railFacts].filter(([id, facts]) => scopedIds.has(id) &&
+  const positionCounts = playoffCounts([...filterFacts].filter(([id, facts]) => scopedIds.has(id) &&
     passesRailFilter(activeRailFilter, facts)).map(([id]) => ({
       position: railPositions.get(id), bracket: props.playoffBrackets?.[id],
     })))
   const activePlayoffs = showRailFilters ? railPlayoffs : 'all'
   const noRailMatch = showRailFilters && (activeRailFilter === 'needs' || railScope.active || activePlayoffs !== 'all') &&
-    !railRows.some(row => scopedIds.has(row.id) && passesRailFilter(activeRailFilter, railFacts.get(row.id) ?? null) &&
+    !railRows.some(row => scopedIds.has(row.id) && passesRailFilter(activeRailFilter, filterFacts.get(row.id) ?? null) &&
       matchesPlayoffFilter(activePlayoffs, railPositions.get(row.id), props.playoffBrackets?.[row.id]))
 
   /*
@@ -2452,10 +2484,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   }}
                 >
                   {railMsg.filterLabel(f)}
-                  <span className="af-rail-filter-count af-num">{railCounts[f]}</span>
+                  <span className="af-rail-filter-count af-num">{f === 'all' ? allLeagueCount : railCounts[f]}</span>
                 </button>
               ))}
-              {railRows.length > 10 && <LeagueViewToggle full={leagueView.full} chooseView={chooseView} />}
+              {groupedRows.length > 10 && <LeagueViewToggle full={leagueView.full} chooseView={chooseView} />}
               <LeagueScopeChips view={leagueView} favorites={favoriteSet} update={updateView} />
               <PlayoffFilterSelect value={activePlayoffs} counts={positionCounts} onChange={setRailPlayoffs} />
             </div>
@@ -2492,12 +2524,12 @@ function AfCoreShell(incoming: AfCoreShellProps) {
              */
             const folded = !needsBlock && !(railOpen && railScope.active) && activeRailFilter === 'all' && activePlayoffs === 'all' && foldedSports.includes(sectionKey)
             const rows = section.rows.filter((r) =>
-              (!railOpen || scopedIds.has(r.id)) && passesRailFilter(activeRailFilter, r.hub ? null : railFacts.get(r.id) ?? null) &&
+              (!railOpen || scopedIds.has(r.id)) && passesRailFilter(activeRailFilter, r.hub ? null : filterFacts.get(r.id) ?? null) &&
               matchesPlayoffFilter(activePlayoffs, railPositions.get(r.id), props.playoffBrackets?.[r.id]))
             if (rows.length === 0) return null
             // Islands joined to their Survivor league in THIS section: favorites or a filter can part a pair.
             const sectionExile = pairedExileIds(rows)
-            const headed = railSections.length > 1 || favorites || needsBlock
+            const headed = groupedSections.length > 1 || railSections.length > 1 || favorites || needsBlock
             return [
             /*
              * The sport heading. Short form ("NFL", "CBB") so it fits the 42px collapsed rail as well
@@ -2602,8 +2634,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                  * already uses `aria-current="page"` for the page itself.
                  */
                 data-active={l.id === props.selectedLeagueId}
-                data-compact-league={railRows.length > 10 && !leagueView.full && l.id !== props.selectedLeagueId &&
-                  !tileFlag && !railFacts.get(l.id)?.live && !favoriteSet.has(l.id) &&
+                data-compact-league={groupedRows.length > 10 && !leagueView.full && l.id !== props.selectedLeagueId &&
+                  !tileFlag && !filterFacts.get(l.id)?.live && !favoriteSet.has(l.id) &&
                   !matchesPlayoffFilter('active', null, props.playoffBrackets?.[l.id]) || undefined}
                 data-exile={isExile ? 'true' : undefined}
                 data-score-changed={railSwings[l.id] != null ? 'true' : undefined}
