@@ -83,7 +83,7 @@ import { RAIL_WARM_DWELL_MS, railAutoPrefetchEnabled, shouldWarmRailLeague } fro
 import { speculationGate } from '@/components/core-app/speculationGate'
 import { routeRefreshClaimed } from '@/components/core-app/routeRefreshClaim'
 import { CORE_NAV_ATTRIBUTE, CoreNavPendingContext, pendingCoreNavTarget } from '@/components/core-app/coreNavPending'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { LeagueChatBar } from '@/components/core-app/LeagueChatBar'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -1938,7 +1938,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
 
   // Only the desktop column is a saved preference. A phone overlay must
   // start closed on navigation and when resizing down from desktop.
-  useEffect(() => {
+  // Reconcile saved desktop geometry before the hydrated shell paints.
+  useLayoutEffect(() => {
     if (typeof window.matchMedia !== 'function') return
     const desktop = window.matchMedia('(min-width: 721px)')
     const update = () => {

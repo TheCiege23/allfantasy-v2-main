@@ -152,6 +152,20 @@ describe('HomeGlance — what the top of the home says', () => {
     expect(pill.closest('a')?.getAttribute('data-tone')).toBe('warn')
   })
 
+  it('shows the headline while the optional streak is pending, then fills just the badge', async () => {
+    let finish!: (days: number) => void
+    const pending = new Promise<number>(resolve => { finish = resolve })
+    await act(async () => {
+      render(<HomeGlance glance={buildHomeGlance([league('a')])} leagueCount={1} streakDays={pending} />)
+    })
+    const title = screen.getByRole('heading', { level: 1 })
+    expect(title.textContent).toBe('No lineup or draft alerts')
+    expect(screen.queryByText('4-day streak')).toBeNull()
+    await act(async () => { finish(4); await pending })
+    expect(screen.getByText('4-day streak')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 })).toBe(title)
+  })
+
   it('limits the all-clear to lineups and drafts because trade offers can still be pending', () => {
     render(<HomeGlance glance={buildHomeGlance([league('a')])} leagueCount={1} streakDays={4} />)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No lineup or draft alerts')

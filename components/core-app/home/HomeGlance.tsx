@@ -13,7 +13,7 @@ import Link from 'next/link'
 import { OptionalInfo } from '../OptionalInfo'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { COMMS_OPEN_EVENT } from '../comms/commsEvents'
-import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, Suspense, use, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useHomeActivity } from './useHomeActivity'
 import { BriefContext, activityReason } from './BriefActions'
 import type { ActivityFeed } from '@/lib/core-app/homeActivity'
@@ -30,6 +30,17 @@ import '@/components/core-app/home/af-home-glance.css'
 import './home-coverage.css'
 import { HomeAccess } from './HomeAccess'
 import { HomeReviewContext, WeeklyCoverage, LineupStamp } from './HomeReview'
+
+function StreakPill({ days }: { days: number | Promise<number | null> }) {
+  const m = useMessages(homeGlanceMessages)
+  const count = typeof days === 'number' ? days : use(days)
+  if (count == null || count <= 0) return null
+  return (
+    <span className="af-hgl-streak">
+      <span aria-hidden="true">●</span> {m.streak(count)}
+    </span>
+  )
+}
 
 /**
  * The top of the /core home (owner, 2026-12-03, the approved v1 mockup): how many leagues need you,
@@ -56,7 +67,7 @@ export function HomeGlance({
   /** Leagues in scope — zero says "bring in your first league" instead of "every league is set". */
   leagueCount: number
   /** The daily check-in streak, when its section is on and the read succeeded. */
-  streakDays: number | null
+  streakDays: number | null | Promise<number | null>
 }) {
   const m = useMessages(homeGlanceMessages)
   const large = leagueCount > 10
@@ -169,10 +180,8 @@ export function HomeGlance({
         <header className="af-hgl-head">
           <div className="af-hgl-kicker">
             <span>{rows.length ? m.teamScope(rows.length) : m.headquarters}</span>
-            {streakDays != null && streakDays > 0 ? (
-              <span className="af-hgl-streak">
-                <span aria-hidden="true">●</span> {m.streak(streakDays)}
-              </span>
+            {streakDays != null ? (
+              <Suspense fallback={null}><StreakPill days={streakDays} /></Suspense>
             ) : null}
           </div>
           <h1 id="af-hgl-title" className="af-hgl-title">{title}</h1>

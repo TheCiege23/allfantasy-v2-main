@@ -95,6 +95,30 @@ const ids = async () =>
   ((await getDashboardLeagueListForUser(USER)) as { leagues: Array<{ id: string }> }).leagues.map((l) => l.id).sort()
 
 describe('dashboard league list — a removed member league', () => {
+  it('starts co-owner verification alongside profile reads, then waits before querying leagues', async () => {
+    let finishProfile!: () => void
+    let finishAccess!: () => void
+    const profile = new Promise<null>(resolve => { finishProfile = () => resolve(null) })
+    const access = new Promise<never[]>(resolve => { finishAccess = () => resolve([]) })
+    db.answers['userProfile.findUnique'] = () => profile
+    db.answers['teamCoOwner.findMany'] = () => access
+    const result = ids()
+    const started = db.calls.some(c => c.key === 'teamCoOwner.findMany' && c.args.where.userId === USER)
+    finishProfile()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const early = db.calls.some(c => c.key === 'league.findMany')
+    finishAccess()
+    expect(await result).toEqual(['kept', 'native'])
+    expect(started).toBe(true)
+    expect(early).toBe(false)
+  })
+
+  it('never queries leagues after an unexpected co-owner read failure', async () => {
+    db.answers['teamCoOwner.findMany'] = () => { throw new Error('membership unavailable') }
+    await expect(ids()).rejects.toThrow('membership unavailable')
+    expect(db.calls.some(c => c.key === 'league.findMany')).toBe(false)
+  })
+
   it('🛑 drops an imported league someone else imported once the viewer tombstoned it', async () => {
     expect(await ids()).not.toContain('shared')
     expect(db.calls.find((c) => c.key === 'deletedLeagueTombstone.findMany')?.args?.where).toEqual({ userId: USER })

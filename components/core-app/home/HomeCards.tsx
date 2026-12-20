@@ -425,10 +425,8 @@ async function GlanceCard({
   language: string
   isHidden: (key: string) => boolean
 }) {
-  const [data, streak] = await Promise.all([
-    loads.dash34.catch(() => null),
-    showStreak ? loads.streak.catch(() => null) : Promise.resolve(null),
-  ])
+  // Only the league summary gates the headline. Stream the optional count separately.
+  const data = await loads.dash34.catch(() => null)
   if (!data) return <HomeReadFailure />
   const glance = buildHomeGlance(data.allLeagues ?? data.leagues ?? [], now.getTime())
   return (
@@ -447,7 +445,7 @@ async function GlanceCard({
         />
       }
       leagueCount={scope.count}
-      streakDays={streak?.current ?? null}
+      streakDays={showStreak ? loads.streak.then(value => value?.current ?? null).catch(() => null) : null}
     />
   )
 }
