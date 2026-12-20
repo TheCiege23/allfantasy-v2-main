@@ -5,7 +5,7 @@ import { playoffActions, type PlayoffData, type PlayoffLeague } from '@/lib/core
 import { playoffCounts } from '@/lib/core-app/playoffFilter'
 import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { useMessages } from '@/components/i18n/useMessages'
 import { journeyMessages } from '@/lib/core-app/messages/coreJourney'
 
@@ -141,7 +141,8 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
   const priority = task?.leagueId && managed.some(l => l.id === task.leagueId) ? task : null
   const storage = 'af-focus-v1:' + JSON.stringify([viewer, selected ?? null])
   const [choice, setChoice] = useState<{ key: string; manage: boolean } | null>(null)
-  useEffect(() => {
+  // Keep the server default, then restore this viewer's choice before the hydrated view paints.
+  useLayoutEffect(() => {
     try {
       const value = localStorage.getItem(storage)
       setChoice(value === 'manage' || value === 'team' ? { key: storage, manage: value === 'manage' } : null)

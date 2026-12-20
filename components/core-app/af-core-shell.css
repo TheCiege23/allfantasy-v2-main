@@ -2025,6 +2025,25 @@
   }
 }
 
+/* Home at a docked tablet width. Preserve the chosen rail state and touch
+ * targets. Take space from the gutters before shrinking the league rows.
+ * Grow back to the regular 300px track by 808px, without a jump at 769px. */
+@media (min-width: 721px) and (max-width: 808px) {
+  .af-core.af-shell[data-home-view='home'][data-rail-open='true'] {
+    grid-template-columns: clamp(260px, 100% - 508px, 300px) minmax(0, 1fr);
+  }
+  .af-core.af-shell[data-home-view='home'][data-rail-open='true'] .af-rail,
+  .af-core.af-shell[data-home-view='home'][data-rail-open='true'] .af-rail-scroll {
+    padding-inline: 5px;
+  }
+  .af-core.af-shell[data-home-view='home'][data-rail-open='true'] .af-rail-scroll .af-rail-tile {
+    padding-inline: 8px;
+  }
+  .af-core.af-shell[data-home-view='home'] .af-rail-toggle {
+    min-height: 44px;
+  }
+}
+
 /* ── The rail is EXPANDED BY DEFAULT on desktop ─────────────────────────
  *
  * 2026-09-07 handoff: you should land on /core already seeing which leagues you

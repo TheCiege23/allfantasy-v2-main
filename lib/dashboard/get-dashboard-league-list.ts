@@ -535,7 +535,7 @@ export async function getDashboardLeagueListForUser(
     rosterDetail?: 'full' | 'count'
   },
 ): Promise<DashboardLeagueListPayload> {
-  const [profile, appUser] = await Promise.all([
+  const [profile, appUser, coOwnedLeagueIds] = await Promise.all([
     prisma.userProfile
       .findUnique({
         where: { userId },
@@ -548,9 +548,9 @@ export async function getDashboardLeagueListForUser(
         select: { legacyUserId: true },
       })
       .catch(() => null),
+    validCoOwnedLeagues(userId),
   ])
 
-  const coOwnedLeagueIds = await validCoOwnedLeagues(userId)
   const [genericLeaguesRead, sleeperLeagues, tournaments, legacyBoardItems, removedKeys] = await Promise.all([
     (prisma as any).league
       .findMany({
