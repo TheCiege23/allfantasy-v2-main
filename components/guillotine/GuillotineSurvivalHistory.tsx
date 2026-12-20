@@ -94,7 +94,7 @@ export function GuillotineSurvivalHistory({
       <div className="overflow-x-auto">
         <table className="w-full text-[13px]" data-testid="guillotine-history-teams">
           <caption className="gl-muted mb-2 text-left text-[12px]">
-            Every team’s path: green is safe, amber is within {fmt(closeCallMargin)} of the cut, red is chopped.
+            Every team’s path: green is safe, amber is within {fmt(closeCallMargin)} of the chop line, red is chopped.
           </caption>
           <thead>
             <tr className="gl-muted text-left text-xs uppercase tracking-wide">

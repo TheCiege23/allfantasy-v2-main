@@ -90,7 +90,7 @@ export function guillotineHeadline(args: {
   if (myChoppedWeek != null) return `Week ${week} · You were chopped in week ${myChoppedWeek}`
   if (!me) return `Week ${week} · ${alive} alive`
   if (me.tier === 'chop_zone') return `Week ${week} · You’re in the chop zone`
-  return `Week ${week} · You’re ${me.margin.toFixed(1)} points over the cut`
+  return `Week ${week} · You’re ${me.margin.toFixed(1)} points over the chop line`
 }
 
 /**
@@ -103,7 +103,7 @@ export function guillotineVerdict(args: { me: ChopLineRow | null; myChoppedWeek:
   if (myChoppedWeek != null) return `Chopped in week ${myChoppedWeek}`
   if (!me) return null
   if (me.tier === 'chop_zone') return 'In the chop zone'
-  return `${me.margin.toFixed(1)} over the cut`
+  return `${me.margin.toFixed(1)} over the chop line`
 }
 
 /** "Week 4 of 11" when the league's last chop week is configured and not yet passed; otherwise "Week 4". */
@@ -183,7 +183,7 @@ export function guillotineRuleRows(config: {
     { label: (config.periodWeeks ?? 1) > 1 ? `Chopped each ${PERIOD_WORD[config.periodWeeks ?? 2] ?? config.periodWeeks}-week period` : 'Chopped each week', value: chopScheduleValue(config) },
     {
       label: 'Danger tier',
-      value: config.dangerMarginPoints != null ? `Within ${config.dangerMarginPoints} ${config.chopScoring === 'roto' ? 'roto points' : 'points'} of the cut` : 'Not set',
+      value: config.dangerMarginPoints != null ? `Within ${config.dangerMarginPoints} ${config.chopScoring === 'roto' ? 'roto points' : 'points'} of the chop line` : 'Not set',
     },
     { label: 'Ties are broken by', value: ties.length > 0 ? ties : 'Not set' },
     ...(t

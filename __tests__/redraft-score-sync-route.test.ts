@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createMockNextRequest } from "./helpers/createMockNextRequest"
 
 const requireAdminOrBearerMock = vi.fn()
@@ -56,6 +56,15 @@ vi.mock("@/lib/redraft/standingsEngine", () => ({
 }))
 
 describe("redraft score-sync route", () => {
+  /*
+   * The route's first import is large: on a slow disk it took ~80s, inside the first test's 30s limit. That test
+   * timed out, and its unused "once" mock then leaked into the next test, which failed for a reason of its own
+   * ("synced" where "unavailable" was expected). The module is loaded here, outside any test's clock.
+   */
+  beforeAll(async () => {
+    await import("../app/api/redraft/score-sync/route")
+  }, 300_000)
+
   beforeEach(() => {
     vi.clearAllMocks()
     requireAdminOrBearerMock.mockResolvedValue({ ok: true, user: { id: "admin-1" } })

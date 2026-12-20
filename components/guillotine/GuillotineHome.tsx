@@ -32,6 +32,7 @@ import { GuillotineTonightCard } from './GuillotineTonightCard'
 import { buildGuillotineWalkthrough } from '@/lib/guillotine/walkthroughModel'
 import { GuillotineWalkthrough, useGuillotineWalkthrough } from './GuillotineWalkthrough'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { guillyText } from '@/lib/guillotine/guillySpanish'
 import './guillotine-identity.css'
 
 /**
@@ -309,9 +310,9 @@ export function GuillotineHome({ leagueId, leagueName, sport }: GuillotineHomePr
       {/* A refresh that failed: the board below is the last good one, and says so. */}
       {error ? (
         <div role="alert" data-testid="guillotine-refresh-error" className="gl-card-warn flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2">
-          <p className="text-sm">{error} Showing the last scores we loaded.</p>
+          <p className="text-sm">{error} {guillyText(language, 'Showing the last scores we loaded.')}</p>
           <button type="button" onClick={() => load()} disabled={loading} className="gl-btn-quiet min-h-[44px] rounded-full border px-5 text-sm font-semibold disabled:opacity-60">
-            {loading ? 'Refreshing…' : 'Try again'}
+            {loading ? guillyText(language, 'Refreshing…') : guillyText(language, 'Try again')}
           </button>
         </div>
       ) : null}

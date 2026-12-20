@@ -405,7 +405,33 @@ export async function readWeekSlate(
     // MLB's original postponed fixture is also a blank: RI keeps it under the old date,
     // then lists the makeup separately. Measured 2026: all 27 postponed originals have only
     // zero placeholder boxes, and all 2,429 completed regular games have ingested stat lines.
-    const postponedIsBlank = ['SOCCER', 'MLB'].includes(args.sport.toUpperCase())
+    /*
+     * 🛑 NCAAB TOO (2026-12-20). A postponed college game either comes back under a new id (the old one turns
+     * `replaced`) or is never played. Measured on production: three games postponed on 14-15 Nov were still
+     * `postponed` five weeks later in a schedule synced that morning, and counted as unfinished they held their
+     * week open for good, so no NCAAB league's week containing them could ever seal or chop.
+     */
+    const postponedIsBlank = ['SOCCER', 'MLB', 'NCAAB'].includes(args.sport.toUpperCase())
+    /*
+     * A game still `scheduled` three days after its start was not played: the schedule is re-synced daily, and a
+     * played game turns `completed` within hours (same measurement: UL Lafayette v LSU New Orleans, 9 Nov, still
+     * `scheduled` on 20 Dec). It has no box score to wait for, so it is a blank rather than a game that holds the
+     * week open forever. A game inside the three days is still open, as before.
+     *
+     * 🛑 MEASURED FROM THE SCHEDULE'S OWN LAST SYNC, NOT FROM THE CLOCK. An old `scheduled` row can also be a feed
+     * that stopped syncing, and then the game may well have been played: sealing on it would chop a team on points
+     * it never got. So the game is a blank only when the schedule was re-read more than three days AFTER its start
+     * and still called it `scheduled`. No recorded sync time means "cannot tell", and the game holds the week open.
+     */
+    const NEVER_PLAYED_AFTER_MS = 72 * 3_600_000
+    const scheduleMeta = schedule.source === 'rolling_insights_schedule'
+      ? await prisma.sportsDataCache.findUnique({ where: { cacheKey: `${args.sport.toUpperCase()}:rischedule:${args.season}:meta` }, select: { data: true } }).catch(() => null)
+      : null
+    const syncedMs = Date.parse(String((scheduleMeta?.data as { syncedAt?: unknown } | null)?.syncedAt ?? ''))
+    const neverPlayed = (g: { startTime: string | null; day: string }): boolean => {
+      const startMs = Date.parse(g.startTime ?? g.day + 'T23:59:59Z')
+      return Number.isFinite(startMs) && Number.isFinite(syncedMs) && syncedMs - startMs > NEVER_PLAYED_AFTER_MS
+    }
     let final = 0
     let cancelled = 0
     let unfinished = 0
@@ -429,6 +455,7 @@ export async function readWeekSlate(
         else unfinished += 1
       } else if (status === 'final') final += 1
       else if (status === 'cancelled' || (postponedIsBlank && status === 'postponed')) cancelled += 1
+      else if (status === 'scheduled' && neverPlayed(g)) cancelled += 1
       else unfinished += 1
       if (g.startTime && (lastStart == null || g.startTime > lastStart)) lastStart = g.startTime
     }

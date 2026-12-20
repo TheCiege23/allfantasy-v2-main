@@ -9,6 +9,7 @@ import { fmtPts, type BoardRow, type BoardTier, type ChopReceipt, type ChoppingB
 import { guillyHead, guillyMood, guillyRig, type GuillyMood, type GuillyScene } from '@/lib/guillotine/guillyArt'
 import { GuillyRig, GuillySceneBox, type GuillyRigState } from './GuillyStage'
 import './guilly-survival-board.css'
+import { useGuillyT } from './useGuillyT'
 
 /**
  * The Chop page of a Guilly league (lib/guillotine/survivalBoardModel.ts): you against the whole league,
@@ -86,6 +87,7 @@ function Head({ sport, mood, className }: { sport: string | null | undefined; mo
 
 /** "Chop locks in 2d 04:10". Renders nothing time-dependent until mounted, so server and client markup agree. */
 function ChopClock({ target, caption }: { target: string | Date; caption?: string | null }) {
+  const t = useGuillyT()
   const targetMs = new Date(target).getTime()
   const [now, setNow] = useState<number | null>(null)
   useEffect(() => {
@@ -96,7 +98,7 @@ function ChopClock({ target, caption }: { target: string | Date; caption?: strin
   const text = now == null || !Number.isFinite(targetMs) ? '—' : formatSpecialtyCountdown(targetMs - now) ?? '—'
   return (
     <span className="gsb-clock" role="timer" aria-label={`Chop locks in: ${text}`} data-testid="gsb-clock">
-      <small>Chop locks in</small>
+      <small>{t('Chop locks in')}</small>
       <b>{text}</b>
       {caption ? <i>{caption}</i> : null}
     </span>
@@ -104,22 +106,23 @@ function ChopClock({ target, caption }: { target: string | Date; caption?: strin
 }
 
 function Strip({ board }: { board: SurvivalBoard }) {
+  const t = useGuillyT()
   if (!board.scored) return null
   const cutPct = board.bladePct
   return (
     <div className="gsb-strip" data-testid="gsb-strip" aria-hidden="true">
       <div className="gsb-strip-rail">
         {cutPct != null ? <span className="gsb-strip-zone" style={{ width: `${cutPct}%` }} /> : null}
-        {cutPct != null ? <span className="gsb-strip-blade" style={{ left: `${cutPct}%` }}><span>Chop line</span></span> : null}
+        {cutPct != null ? <span className="gsb-strip-blade" style={{ left: `${cutPct}%` }}><span>{t('Chop line')}</span></span> : null}
         {board.rows.map((r) =>
           r.trackPct == null ? null : (
             <span key={r.rosterId} className="gsb-dot" data-tier={r.tier} data-me={r.isMe || undefined} style={{ left: `${r.trackPct}%` }} title={`${r.name} · ${fmtPts(r.points)}`}>
-              {r.isMe ? 'You' : initials(r.name)}
+              {r.isMe ? t('You') : initials(r.name)}
             </span>
           ),
         )}
       </div>
-      <div className="gsb-strip-scale"><span>Lowest</span><span>Highest</span></div>
+      <div className="gsb-strip-scale"><span>{t('Lowest')}</span><span>{t('Highest')}</span></div>
     </div>
   )
 }
@@ -134,15 +137,16 @@ function easternToday(now: Date): string {
  * when they are settled. Rendered after mount only, so server and client markup agree on "today".
  */
 function ByeDayBanner({ byeDay }: { byeDay: SurvivalBoard['byeDay'] }) {
+  const t = useGuillyT()
   const [today, setToday] = useState<string | null>(null)
   useEffect(() => setToday(easternToday(new Date())), [])
   if (!byeDay || today !== byeDay.date) return null
   const award = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long', hour: 'numeric', minute: '2-digit' }).format(new Date(byeDay.awardAt))
   return (
-    <section className="gsb-bye" data-testid="gsb-bye-day" aria-label="Bye day">
-      <span className="gsb-bye-tag">Bye day</span>
+    <section className="gsb-bye" data-testid="gsb-bye-day" aria-label={t('Bye day')}>
+      <span className="gsb-bye-tag">{t('Bye day')}</span>
       <div>
-        <strong>No games count today.</strong>
+        <strong>{t('No games count today.')}</strong>
         <p>Bid on the chopped team&apos;s players now. Every claim is settled together {award} ET, before the next game that counts.</p>
       </div>
     </section>
@@ -154,16 +158,17 @@ function ByeDayBanner({ byeDay }: { byeDay: SurvivalBoard['byeDay'] }) {
  * and the team the chop would take is last, each face more scared than the one before. A projection, and it says so.
  */
 function ChoppingBlock({ board, sport }: { board: SurvivalBoard; sport: string | null | undefined }) {
+  const t = useGuillyT()
   const rows = board.choppingBlock
   if (!rows.length) return null
   const projected = board.choppingBlockBasis === 'projected'
   const lowest = rows[rows.length - 1]!
   const lead = rows.length > 1 ? rows[rows.length - 2]!.value - lowest.value : null
   return (
-    <section className="gsb-card gsb-block" aria-label="The chopping block" data-testid="gsb-chopping-block">
+    <section className="gsb-card gsb-block" aria-label={t('The chopping block')} data-testid="gsb-chopping-block">
       <h3 className="gsb-card-head">
-        <span className="gsb-block-title"><Axe aria-hidden className="gsb-block-axe" />On the chopping block</span>
-        <span>{projected ? 'Lowest projected' : board.roto ? 'Lowest roto totals' : 'Lowest scores so far'}</span>
+        <span className="gsb-block-title"><Axe aria-hidden className="gsb-block-axe" />{t('On the chopping block')}</span>
+        <span>{projected ? t('Lowest projected') : board.roto ? t('Lowest roto totals') : t('Lowest scores so far')}</span>
       </h3>
       <ol className="gsb-queue" data-count={rows.length}>
         {rows.map((r: ChoppingBlockRow) => (
@@ -177,10 +182,10 @@ function ChoppingBlock({ board, sport }: { board: SurvivalBoard; sport: string |
           >
             <Head className="gsb-queue-face" sport={sport} mood={r.onTheBlade ? 'terrified' : r.fromBottom >= 4 ? 'calm' : 'nervous'} />
             <strong>{r.name}</strong>
-            {r.isMe ? <em>You</em> : null}
+            {r.isMe ? <em>{t('You')}</em> : null}
             <b>{fmtPts(r.value)}</b>
             <small>
-              {r.onTheBlade ? (projected ? 'Next to go' : 'Chopped if it ended now') : <>+{fmtPts(r.value - lowest.value)}<span className="gsb-sr"> above the bottom</span></>}
+              {r.onTheBlade ? (projected ? t('Next to go') : t('Chopped if it ended now')) : <>+{fmtPts(r.value - lowest.value)}<span className="gsb-sr"> above the bottom</span></>}
             </small>
           </li>
         ))}
@@ -190,7 +195,7 @@ function ChoppingBlock({ board, sport }: { board: SurvivalBoard; sport: string |
           ? `Score so far plus the projection for the games left.${lead != null ? ` ${lowest.name} is ${fmtPts(lead)} from climbing off the bottom.` : ''}`
           : board.roto
             ? 'Ranked by roto total for the period: each category ranks every team still alive, best earns the most points.'
-            : 'No projection for this week, so the block is ranked by score so far.'}
+            : t('No projection for this week, so the block is ranked by score so far.')}
       </p>
     </section>
   )
@@ -201,16 +206,17 @@ function ChoppingBlock({ board, sport }: { board: SurvivalBoard; sport: string |
  * that they do, and — in a daily sport — the rivals near the line who have more games left than you.
  */
 function NeedCard({ board }: { board: SurvivalBoard }) {
+  const t = useGuillyT()
   const need = board.need
   const edges = board.gamesEdge
   if (!need && !edges.length) return null
   const players = need?.playersLeft
   const from = players != null ? `from your ${players} ${players === 1 ? 'player' : 'players'} left` : 'from your players left'
   return (
-    <section className="gsb-card gsb-need" aria-label="What you need" data-testid="gsb-need">
+    <section className="gsb-card gsb-need" aria-label={t('What you need')} data-testid="gsb-need">
       <h3 className="gsb-card-head">
-        <span className="gsb-block-title"><Target aria-hidden className="gsb-need-icon" />What you need</span>
-        {need ? <span>Projected chop line {fmtPts(need.cutLine)}</span> : <span>Games left</span>}
+        <span className="gsb-block-title"><Target aria-hidden className="gsb-need-icon" />{t('What you need')}</span>
+        {need ? <span>Projected chop line {fmtPts(need.cutLine)}</span> : <span>{t('Games left')}</span>}
       </h3>
       {need ? (
         <div className="gsb-need-body">
@@ -218,21 +224,21 @@ function NeedCard({ board }: { board: SurvivalBoard }) {
             {need.required > 0 ? (
               <><b>{fmtPts(need.required)} pts</b> {from} to clear the line.</>
             ) : (
-              <><b>Already clear.</b> You finish above the projected line even if your players score nothing more.</>
+              <><b>{t('Already clear.')}</b> You finish above the projected line even if your players score nothing more.</>
             )}
           </p>
           <details className="gsb-door">
-            <summary>See the numbers</summary>
+            <summary>{t('See the numbers')}</summary>
             <div className="gsb-need-figs">
-            <span><small>You have</small><b>{fmtPts(need.current)}</b></span>
-            <span><small>Projected to add</small><b>{fmtPts(need.projected)}</b></span>
+            <span><small>{t('You have')}</small><b>{fmtPts(need.current)}</b></span>
+            <span><small>{t('Projected to add')}</small><b>{fmtPts(need.projected)}</b></span>
             {need.required > 0 ? (
               <span data-band={need.margin >= 0 ? 'safe' : 'chop_zone'} data-testid="gsb-need-margin">
-                <small>{need.margin >= 0 ? 'Projected to clear by' : 'Projected short by'}</small><b>{fmtPts(Math.abs(need.margin))}</b>
+                <small>{need.margin >= 0 ? t('Projected to clear by') : t('Projected short by')}</small><b>{fmtPts(Math.abs(need.margin))}</b>
               </span>
             ) : null}
             {need.safePct != null ? (
-              <span data-band={oddsBand(need.safePct)} data-testid="gsb-need-odds"><small>Chance you do</small><b>{need.safePct}%</b></span>
+              <span data-band={oddsBand(need.safePct)} data-testid="gsb-need-odds"><small>{t('Chance you do')}</small><b>{need.safePct}%</b></span>
             ) : null}
             </div>
           </details>
@@ -261,26 +267,27 @@ function easternStamp(iso: string): string {
 
 /** A week already chopped, as a receipt: only what the chop stored, nothing inferred. */
 function ReceiptCard({ receipt, roto }: { receipt: ChopReceipt; roto: boolean }) {
+  const t = useGuillyT()
   return (
     <section className="gsb-card gsb-receipt" aria-label={`Chop receipt, week ${receipt.week}`} data-testid="gsb-receipt">
       <h3 className="gsb-card-head">
-        <span className="gsb-block-title"><Receipt aria-hidden className="gsb-need-icon" />Chop receipt</span>
+        <span className="gsb-block-title"><Receipt aria-hidden className="gsb-need-icon" />{t('Chop receipt')}</span>
         <span>Week {receipt.week}</span>
       </h3>
       <ol className="gsb-receipt-rows">
         {receipt.bottom.map((r) => (
           <li key={r.rosterId} data-chopped={r.chopped || undefined} data-me={r.isMe || undefined} data-testid={`gsb-receipt-${r.rosterId}`}>
-            <span className="gsb-receipt-name">{r.chopped ? <Skull aria-hidden /> : null}{r.name}{r.isMe ? <em>You</em> : null}</span>
+            <span className="gsb-receipt-name">{r.chopped ? <Skull aria-hidden /> : null}{r.name}{r.isMe ? <em>{t('You')}</em> : null}</span>
             <span className="gsb-receipt-dots" aria-hidden />
             <b>{fmtPts(r.points)}</b>
           </li>
         ))}
       </ol>
       <dl className="gsb-receipt-facts">
-        <div><dt>Chop line</dt><dd data-testid="gsb-receipt-line">{fmtPts(receipt.chopLine)}{roto ? ' roto' : ''}</dd></div>
-        {receipt.tiebreak ? <div data-testid="gsb-receipt-tiebreak"><dt>Tiebreak</dt><dd>{receipt.tiebreak}</dd></div> : null}
-        {receipt.commissionerDecided ? <div data-testid="gsb-receipt-commish"><dt>Decided by</dt><dd>The commissioner</dd></div> : null}
-        {receipt.ranAt ? <div data-testid="gsb-receipt-ran"><dt>Chop ran</dt><dd>{easternStamp(receipt.ranAt)}</dd></div> : null}
+        <div><dt>{t('Chop line')}</dt><dd data-testid="gsb-receipt-line">{fmtPts(receipt.chopLine)}{roto ? ' roto' : ''}</dd></div>
+        {receipt.tiebreak ? <div data-testid="gsb-receipt-tiebreak"><dt>{t('Tiebreak')}</dt><dd>{receipt.tiebreak}</dd></div> : null}
+        {receipt.commissionerDecided ? <div data-testid="gsb-receipt-commish"><dt>{t('Decided by')}</dt><dd>{t('The commissioner')}</dd></div> : null}
+        {receipt.ranAt ? <div data-testid="gsb-receipt-ran"><dt>{t('Chop ran')}</dt><dd>{easternStamp(receipt.ranAt)}</dd></div> : null}
       </dl>
       {receipt.corrections.length ? (
         <div className="gsb-receipt-corr" data-testid="gsb-receipt-corrections">
@@ -296,7 +303,7 @@ function ReceiptCard({ receipt, roto }: { receipt: ChopReceipt; roto: boolean })
           <small>
             {receipt.wouldHaveChopped.length
               ? `The corrected scores would have chopped ${receipt.wouldHaveChopped.join(' and ')}. The chop stands.`
-              : 'The scores above are corrected. The chop stands.'}
+              : t('The scores above are corrected. The chop stands.')}
           </small>
         </div>
       ) : null}
@@ -305,10 +312,11 @@ function ReceiptCard({ receipt, roto }: { receipt: ChopReceipt; roto: boolean })
 }
 
 function Rival({ label, row, me }: { label: string; row: BoardRow | null; me: BoardRow | null }) {
+  const t = useGuillyT()
   if (!row || !me) return null
   const diff = row.points != null && me.points != null ? row.points - me.points : null
   return (
-    <div className="gsb-rival" data-tier={row.tier} data-testid={`gsb-rival-${label === 'To pass' ? 'above' : 'below'}`}>
+    <div className="gsb-rival" data-tier={row.tier} data-testid={`gsb-rival-${label === t('To pass') ? 'above' : 'below'}`}>
       <span className="gsb-rival-label">{label}</span>
       <strong>{row.name}</strong>
       <span className="gsb-rival-pts">
@@ -320,16 +328,17 @@ function Rival({ label, row, me }: { label: string; row: BoardRow | null; me: Bo
 }
 
 function WeekPicker({ picker }: { picker: BoardWeekPicker }) {
+  const t = useGuillyT()
   const i = picker.weeks.indexOf(picker.selected)
   const prev = i > 0 ? picker.weeks[i - 1] : null
   const next = i >= 0 && i < picker.weeks.length - 1 ? picker.weeks[i + 1] : null
   return (
     <span className="gsb-weeks" data-testid="gsb-week-picker">
-      <button type="button" aria-label="Earlier week" disabled={prev == null} onClick={() => prev != null && picker.onSelect(prev)} data-testid="gsb-week-prev">
+      <button type="button" aria-label={t('Earlier week')} disabled={prev == null} onClick={() => prev != null && picker.onSelect(prev)} data-testid="gsb-week-prev">
         <ChevronLeft aria-hidden />
       </button>
       <span aria-live="polite">{picker.label}</span>
-      <button type="button" aria-label="Later week" disabled={next == null} onClick={() => next != null && picker.onSelect(next)} data-testid="gsb-week-next">
+      <button type="button" aria-label={t('Later week')} disabled={next == null} onClick={() => next != null && picker.onSelect(next)} data-testid="gsb-week-next">
         <ChevronRight aria-hidden />
       </button>
     </span>
@@ -359,11 +368,12 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
   /** The commissioner taking a chopped team's last words down. Absent for everyone else: no button is drawn. */
   onRemoveLastWords?: (rosterId: string) => void
 }) {
+  const t = useGuillyT()
   if (error) {
     return (
       <div className="gsb gsb-error-box">
         <p className="gsb-error" role="alert">{error}</p>
-        {onRetry ? <button type="button" className="gsb-btn" onClick={onRetry}>Try again</button> : null}
+        {onRetry ? <button type="button" className="gsb-btn" onClick={onRetry}>{t('Try again')}</button> : null}
       </div>
     )
   }
@@ -374,39 +384,39 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
   // The team the list's chop zone marks first: the lowest score right now. Only while a scored week is being played.
   const lowestNow = b.scored && !b.final && b.choppingBlockBasis === 'projected' ? [...b.rows].filter((r) => r.tier === 'chop_zone').sort((x, y) => (x.points ?? 0) - (y.points ?? 0))[0] ?? null : null
   const listNote = b.final
-    ? 'Final'
+    ? t('Final')
     : b.chopCount === 0
-      ? 'No chop this week'
+      ? t('No chop this week')
       : b.projected
-        ? 'Projected · no scores yet'
+        ? t('Projected · no scores yet')
         : b.chopCount > 1
           ? `${b.chopCount} chopped this week`
-          : b.roto ? 'Lowest roto total is chopped' : 'Lowest score is chopped'
+          : b.roto ? t('Lowest roto total is chopped') : t('Lowest score is chopped')
   return (
     <div className="gsb" data-testid="guilly-survival-board" data-status={b.status} data-source={b.source} data-order={b.order}>
       <ByeDayBanner byeDay={b.byeDay} />
-      <GuillySceneBox scene={art.scene} className="gsb-hero" data-status={b.status} role="region" aria-label="Your week">
+      <GuillySceneBox scene={art.scene} className="gsb-hero" data-status={b.status} role="region" aria-label={t('Your week')}>
         <div className="gsb-hero-grid">
           <div className="gsb-hero-text">
             <p className="gsb-eyebrow" data-testid="gsb-eyebrow">
-              {weekLabel ?? (b.week != null ? `Week ${b.week}` : 'This week')}{b.notCountingWeek != null ? ' preview' : ''} · You vs. the league
+              {weekLabel ?? (b.week != null ? `Week ${b.week}` : t('This week'))}{b.notCountingWeek != null ? ' preview' : ''} · You vs. the league
             </p>
             <h2 className="gsb-headline" data-testid="gsb-headline">{b.headline}</h2>
             <p className="gsb-detail">{b.detail}</p>
             {b.me && (b.me.safePct != null || b.me.playersLeft != null || b.scored) ? (
               <div className="gsb-score-row">
                 {b.me.safePct != null ? (
-                  <span className="gsb-odds" data-testid="gsb-my-odds" data-band={oddsBand(b.me.safePct)}><small>Chance safe</small><b>{b.me.safePct}%</b></span>
+                  <span className="gsb-odds" data-testid="gsb-my-odds" data-band={oddsBand(b.me.safePct)}><small>{t('Chance safe')}</small><b>{b.me.safePct}%</b></span>
                 ) : null}
-                {b.scored ? <span><small>Your score</small><b>{fmtPts(b.me.points)}</b></span> : null}
+                {b.scored ? <span><small>{t('Your score')}</small><b>{fmtPts(b.me.points)}</b></span> : null}
                 {b.scored ? (
                   b.status === 'chop_zone'
-                    ? <span><small>Safe at</small><b>{fmtPts(b.safeScore)}</b></span>
-                    : <span><small>Chop line</small><b>{fmtPts(b.cutScore)}</b></span>
+                    ? <span><small>{t('Safe at')}</small><b>{fmtPts(b.safeScore)}</b></span>
+                    : <span><small>{t('Chop line')}</small><b>{fmtPts(b.cutScore)}</b></span>
                 ) : null}
                 {b.me.playersLeft != null ? (
                   <span data-testid="gsb-my-left">
-                    <small>Players left</small>
+                    <small>{t('Players left')}</small>
                     {/* The games, only when they say more than the players do: a daily sport. */}
                     <b>{b.me.playersLeft}{(b.me.gamesLeft ?? 0) > b.me.playersLeft ? <i> · {b.me.gamesLeft} games</i> : null}</b>
                   </span>
@@ -430,15 +440,15 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
             <div className="gsb-plate">
               {art.underBlade ? (
                 <p className="gsb-under" data-testid="gsb-under-blade">
-                  <small>{b.choppingBlockBasis === 'projected' ? (b.scored ? 'Projected to go' : 'Next to go') : 'Under the blade'}</small>
-                  <strong>{art.underBlade.isMe ? 'You' : art.underBlade.name}</strong>
+                  <small>{b.choppingBlockBasis === 'projected' ? (b.scored ? t('Projected to go') : t('Next to go')) : t('Under the blade')}</small>
+                  <strong>{art.underBlade.isMe ? t('You') : art.underBlade.name}</strong>
                   {/*
                     🛑 THE HERO AND THE LIST NAMED DIFFERENT TEAMS AND NEITHER SAID WHY. The block is ranked by
                     projected finish (owner, 2026-12-02); the list's chop zone is the lowest score right now. When
                     they are not the same team, the hero names both.
                   */}
                   {lowestNow && lowestNow.rosterId !== art.underBlade.rosterId ? (
-                    <small className="gsb-under-now" data-testid="gsb-lowest-now">Lowest right now: {lowestNow.isMe ? 'You' : lowestNow.name}</small>
+                    <small className="gsb-under-now" data-testid="gsb-lowest-now">{t('Lowest right now:')} {lowestNow.isMe ? t('You') : lowestNow.name}</small>
                   ) : null}
                 </p>
               ) : null}
@@ -457,14 +467,14 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
         every manager came for started a screen and a half down. What you need, the chopping block and the race
         around you now follow the list.
       */}
-      <section className="gsb-card" aria-label="Every team against the chop line">
+      <section className="gsb-card" aria-label={t('Every team against the chop line')}>
         <h3 className="gsb-card-head">
-          <span>Who is getting chopped</span>
+          <span>{t('Who is getting chopped')}</span>
           {weekPicker && weekPicker.weeks.length > 1 ? <WeekPicker picker={weekPicker} /> : <span data-testid="gsb-list-note">{listNote}</span>}
         </h3>
         {weekPicker && weekPicker.weeks.length > 1 ? <p className="gsb-list-note" data-testid="gsb-list-note">{listNote}</p> : null}
         {b.rows.length === 0 ? (
-          <p className="gsb-empty" data-testid="gsb-empty">The chop line appears once the season has started.</p>
+          <p className="gsb-empty" data-testid="gsb-empty">{t('The chop line appears once the season has started.')}</p>
         ) : (
           <ol className="gsb-rows" data-testid="gsb-rows">
             {b.rows.map((r) => (
@@ -472,26 +482,26 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
                 {r.blockAbove ? (
                   <div className="gsb-blockbar" data-testid="gsb-block-bar">
                     <Axe aria-hidden />
-                    <span>On the chopping block</span>
-                    <small>{b.order === 'chop_top' ? 'Top' : 'Bottom'} {b.rows.filter((x) => x.onBlock).length}</small>
+                    <span>{t('On the chopping block')}</span>
+                    <small>{b.order === 'chop_top' ? 'Top' : t('Bottom')} {b.rows.filter((x) => x.onBlock).length}</small>
                   </div>
                 ) : null}
                 {r.cutAbove ? (
-                  <div className="gsb-cut" data-testid="gsb-chop-line"><span>{b.projected ? 'Projected chop zone' : 'Chop zone'}</span></div>
+                  <div className="gsb-cut" data-testid="gsb-chop-line"><span>{b.projected ? t('Projected chop zone') : t('Chop zone')}</span></div>
                 ) : r.zoneStart ? (
-                  <div className="gsb-zone" data-tier={r.zoneStart} data-testid={`gsb-zone-${r.zoneStart}`}>{ZONE_NAME[r.zoneStart]}</div>
+                  <div className="gsb-zone" data-tier={r.zoneStart} data-testid={`gsb-zone-${r.zoneStart}`}>{t(ZONE_NAME[r.zoneStart])}</div>
                 ) : null}
                 <div className="gsb-row" data-tier={zoned ? r.tier : undefined} data-me={r.isMe || undefined} data-testid={`gsb-row-${r.rosterId}`}>
                   <span className="gsb-rank">{r.rank ?? ''}</span>
                   <span className="gsb-avatar"><Head className="gsb-face" sport={sport} mood={b.final && r.tier === 'chop_zone' ? 'ko' : zoned ? guillyMood(r.tier) : 'calm'} /></span>
                   <span className="gsb-name">
-                    <strong>{r.name}{r.isMe ? <em>You</em> : null}</strong>
-                    {rowNote(b, r) ? <small>{rowNote(b, r)}</small> : null}
+                    <strong>{r.name}{r.isMe ? <em>{t('You')}</em> : null}</strong>
+                    {rowNote(b, r) ? <small>{t(rowNote(b, r))}</small> : null}
                     {rowOutlook(r) ? <small className="gsb-row-left" data-testid={`gsb-left-${r.rosterId}`}>{rowOutlook(r)}</small> : null}
                   </span>
                   <span className="gsb-pts">
                     {fmtPts(r.points)}
-                    {r.safePct != null ? <small className="gsb-row-odds" data-band={oddsBand(r.safePct)} data-testid={`gsb-odds-${r.rosterId}`}>{r.safePct}% safe</small> : null}
+                    {r.safePct != null ? <small className="gsb-row-odds" data-band={oddsBand(r.safePct)} data-testid={`gsb-odds-${r.rosterId}`}>{r.safePct}% {t('safe')}</small> : null}
                   </span>
                 </div>
               </li>
@@ -500,12 +510,12 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
         )}
         {b.final ? null : (
           <p className="gsb-foot">
-            {sourceNote ?? (b.chopLabel ? `Chop runs after stat corrections · ${b.chopLabel}` : 'Chop runs after stat corrections')}
+            {sourceNote ?? (b.chopLabel ? `Chop runs after stat corrections · ${b.chopLabel}` : t('Chop runs after stat corrections'))}
           </p>
         )}
         {b.hasOdds ? (
           <details className="gsb-door gsb-door-foot">
-            <summary>What “% safe” means</summary>
+            <summary>{t('What “% safe” means')}</summary>
             <p>We play out the rest of the week 4,000 times from each team&apos;s score and the projection for the games it has left. It is a projection, not a promise.</p>
           </details>
         ) : null}
@@ -515,19 +525,19 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
       <ChoppingBlock board={b} sport={sport} />
 
       {b.me && b.scored && !b.final && (b.above || b.below) ? (
-        <section className="gsb-race" aria-label="The race around you">
-          <Rival label="To pass" row={b.above} me={b.me} />
-          <Rival label="Chasing you" row={b.below} me={b.me} />
+        <section className="gsb-race" aria-label={t('The race around you')}>
+          <Rival label={t('To pass')} row={b.above} me={b.me} />
+          <Rival label={t('Chasing you')} row={b.below} me={b.me} />
         </section>
       ) : null}
 
       {extra}
 
       {b.graveyard.length ? (
-        <section className="gsb-card gsb-yard-card" aria-label="Chopped teams">
+        <section className="gsb-card gsb-yard-card" aria-label={t('Chopped teams')}>
           <GuillySceneBox scene="graveyard" className="gsb-yard">
-            <h3 className="gsb-yard-head">Graveyard <span>{b.graveyard.length} chopped</span></h3>
-            <ol className="gsb-grave" data-testid="gsb-graveyard" tabIndex={b.graveyard.length > 3 ? 0 : undefined} aria-label="Chopped teams, newest first">
+            <h3 className="gsb-yard-head">{t('Graveyard')} <span>{b.graveyard.length} chopped</span></h3>
+            <ol className="gsb-grave" data-testid="gsb-graveyard" tabIndex={b.graveyard.length > 3 ? 0 : undefined} aria-label={t('Chopped teams, newest first')}>
               {[...b.graveyard].sort((x, y) => (y.week ?? 0) - (x.week ?? 0)).map((g) => (
                 <li key={g.rosterId} data-me={g.isMe || undefined} style={{ backgroundImage: `url(${guillyRig('stone')})` }}>
                   <span className="gsb-grave-week">{g.week != null ? `Wk ${g.week}` : 'RIP'}</span>
@@ -545,7 +555,7 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
                   <blockquote>“{censorProfanity(g.lastWords ?? '')}”</blockquote>
                   {onRemoveLastWords ? (
                     <button type="button" className="gsb-words-remove" onClick={() => onRemoveLastWords(g.rosterId)} data-testid={`gsb-last-words-remove-${g.rosterId}`}>
-                      Remove
+                      {t('Remove')}
                     </button>
                   ) : null}
                 </li>
@@ -562,12 +572,13 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
 
 /** The shape of the page while the league loads: the empty guillotine and the list to come, so nothing jumps. */
 export function GuillyBoardLoading() {
+  const t = useGuillyT()
   return (
     <div className="gsb gsb-loading" data-testid="gsb-loading" role="status">
       <GuillySceneBox scene="square-dusk" className="gsb-hero">
         <div className="gsb-hero-grid">
           <div className="gsb-hero-text">
-            <p className="gsb-headline">Sharpening the blade…</p>
+            <p className="gsb-headline">{t('Sharpening the blade…')}</p>
             <span className="gsb-bone" style={{ width: '70%' }} />
             <span className="gsb-bone" style={{ width: '46%' }} />
           </div>
