@@ -443,6 +443,7 @@ const ChimmyFormSchema = z.object({
 const TRADE_BLOCK_WORDS = /\b(?:trade|trading)\s+block\b|\bon\s+the\s+block\b|\btrade\s+bait\b/i
 
 const SPORTS_KEYWORDS = [
+  'salary cap', 'cap space', 'cap room', 'cap balance',
   'trade', 'waiver', 'draft', 'player', 'pick', 'roster', 'lineup',
   'start', 'sit', 'drop', 'add', 'quarterback', 'receiver', 'running back',
   'tight end', 'kicker', 'defense', 'fantasy', 'points', 'league', 'playoffs',

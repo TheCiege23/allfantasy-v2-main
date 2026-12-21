@@ -25,8 +25,10 @@ fixture('../lib/sports-data/riScheduleCache', {
 })
 const { recordVerifiedSoccerGameweeks, recordDerivedDailySportSeasonStart } = require('../lib/season-week/dailySportSeasonStarts')
 for (const year of [2031, 2032]) {
-  recordVerifiedSoccerGameweeks(year, Array.from({ length: 38 }, (_, i) =>
-    new Date(Date.UTC(year, 7, 20 + 7 * i)).toISOString().slice(0, 10)))
+  // A verified soccer gameweek starts on Friday. Offset the opener for each year.
+  const friday = 20 + (12 - new Date(Date.UTC(year, 7, 20)).getUTCDay()) % 7
+  assert.ok(recordVerifiedSoccerGameweeks(year, Array.from({ length: 38 }, (_, i) =>
+    new Date(Date.UTC(year, 7, friday + 7 * i)).toISOString().slice(0, 10))))
   for (const sport of ['NBA', 'NHL', 'NCAAB', 'MLB']) {
     const date = sport === 'MLB' ? '03-28' : sport === 'NCAAB' ? '11-01' : '10-12'
     recordDerivedDailySportSeasonStart(sport, year, year + '-' + date + 'T00:00:00.000Z')

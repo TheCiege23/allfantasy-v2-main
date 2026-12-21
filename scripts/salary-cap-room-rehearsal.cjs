@@ -92,7 +92,9 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
   const ledger = await getOrCreateLedger(await getSalaryCapConfig(leagueId), roster.id, season)
   const grounded = chat.ok && reply?.meta?.leagueGrounding?.leagueId === leagueId &&
     reply.tokenSpend === null && reply.response?.includes('$' + ledger.capSpace + ' in cap space')
-  console.log('RESULT chat', sport, season, chat.status, Boolean(grounded))
+  console.log('RESULT chat', sport, season, chat.status, Boolean(grounded),
+    reply?.meta?.leagueGrounding?.leagueId === leagueId, reply?.tokenSpend === null,
+    reply?.response?.includes('in cap space'))
   if (!grounded) process.exitCode = 1
   const ctx = await browser.newContext({ serviceWorkers: 'block' })
   try {
