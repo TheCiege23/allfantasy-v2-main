@@ -152,6 +152,9 @@ async function checkWeb(browser, leagueId, room, uid, sport) {
   }
 }
 
+const play = require('./salary-cap-season-fixtures.cjs')
+const { ensureRedraftSeason } = require('../lib/redraft/finalizeDraftToRedraftSeason')
+const { applyPlayoffShapeToSettings, redraftPlayoffShapeFor } = require('../lib/league-defaults/redraftPlayoffFit')
 const { submitPick } = require('../lib/live-draft-engine/PickSubmissionService')
 const auction = require('../lib/live-draft-engine/auction/AuctionEngine')
 const { prisma: db } = require('../lib/prisma')
@@ -176,6 +179,8 @@ async function run() {
         sport
       ]
       const method = sport === 'NBA' ? 'auction' : sport === 'NFL' ? 'linear' : 'snake'
+      const shape = redraftPlayoffShapeFor({ leagueType: 'redraft', sport, leagueSize: 6 })
+      const weekly = { sportConfig: { lineupMode: 'weekly' } }
       const createdAt = new Date('2025-01-01')
       await db.appUser.createMany({
         data: owners.map((id) => ({ id, email: id + '@example.invalid', username: 'qa' + id.slice(0, 12) })),
@@ -195,7 +200,14 @@ async function run() {
             isDynasty: true,
             leagueSize: 6,
             playoffTeams: 4,
+            playoffStartWeek: shape?.playoffStartWeek ?? 12,
+            playoffWeeksPerRound: 1,
+            playoffSeedingRule: 'record_then_points',
+            playoffLowerBracket: 'consolation',
+            medianGame: false,
+            rosterSize: 3,
             settings: {
+              ...(shape ? applyPlayoffShapeToSettings(weekly, shape) : weekly),
               isTestLeague: true,
               simulatedNflRookieClass:
                 sport === 'NFL'
@@ -235,17 +247,7 @@ async function run() {
             rookieDraftType: method,
           },
         })
-        const prior = await db.redraftSeason.create({
-          data: {
-            leagueId,
-            season: 2031,
-            sport,
-            status: 'setup',
-            totalWeeks: 17,
-            playoffStartWeek: 15,
-            createdAt,
-          },
-        })
+        const { season: prior } = await ensureRedraftSeason(leagueId)
         for (const [idx, id] of ids.entries()) {
           const user = owners[idx],
             p = 'Manager ' + idx
@@ -256,9 +258,6 @@ async function run() {
               ownerId: user,
               ownerName: p,
               teamName: p,
-              wins: idx + 1,
-              losses: 9 - idx,
-              pointsFor: 800 + idx * 20,
             },
           })
           await db.roster.create({
@@ -272,10 +271,6 @@ async function run() {
               claimedByUserId: user,
               teamName: p,
               ownerName: p,
-              currentRank: 6 - idx,
-              wins: idx + 1,
-              losses: 9 - idx,
-              pointsFor: 800 + 20 * idx,
             },
           })
         }
@@ -321,12 +316,7 @@ async function run() {
         assert.equal(veterans.length, 6)
         assert.ok(veterans.every((v) => v.yearsTotal === 3))
         console.log('RESULT startup', sport, veterans.length)
-        // This room rehearsal supplies the season-end record. The weekly replay tests the games and playoff path.
-        await db.redraftSeason.update({ where: { id: prior.id }, data: { status: 'complete' } })
-        await db.league.update({
-          where: { id: leagueId },
-          data: { status: 'complete', lifecycleState: 'offseason' },
-        })
+        await play(db, leagueId, prior.id, owners, position)
         const next = await ensureDynastyNextSeason(leagueId, prior.id)
         const tick = () =>
           openDynastyRookieDraftsOnCalendar({
@@ -494,6 +484,7 @@ async function run() {
         }
         console.log('RESULT Chimmy and OS', sport, impact.fromCapHit, impact.toCapHit)
         console.log('RESULT contracts', sport, contracts.length)
+        await play(db, leagueId, next.id, owners, position)
       } catch (e) {
         process.exitCode = 1
         console.log(
@@ -501,9 +492,10 @@ async function run() {
           sport,
           e.code,
           String(e.message).trim().split('\n')[0].slice(0, 160),
-          e.cause?.code,
+          e.cause?.code, e.stack?.split('\n').find(s => s.includes('scripts/salary-cap-'))?.trim(),
         )
       } finally {
+        await db.playerWeeklyScore.deleteMany({ where: { playerId: { startsWith: 'test-' + leagueId + '-' } } })
         await db.draftPoolCache.deleteMany({ where: { leagueId } })
         await db.league.deleteMany({ where: { id: leagueId, tenantId, userId: uid } })
         await db.appUser.deleteMany({ where: { id: { in: owners }, email: { endsWith: '@example.invalid' } } })
