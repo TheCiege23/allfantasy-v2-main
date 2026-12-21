@@ -400,6 +400,73 @@ export async function fetchNewsAPIEverything(query: string, opts?: {
   }
 }
 
+/** One NewsAPI article as the wrestling alerts read it. Not a `NewsArticle`: wrestling is no `SupportedSport`. */
+export type RawWrestlingArticle = {
+  title: string
+  description: string | null
+  url: string
+  source: string | null
+  publishedAt: string | null
+}
+
+/**
+ * WWE and AEW headlines from NewsAPI, for the opt-in wrestling alerts (lib/wrestling/wrestlingNewsAlerts.ts).
+ *
+ * 🛑 THESE NEVER GO INTO `sports_news`. About a dozen readers query that table with no sport filter
+ * (injury briefs, player outlooks, chat enrichment), so a wrestling row there would surface in NFL
+ * screens. The articles are handed straight to the sender and only their delivery keys are stored.
+ *
+ * Lives here, not in lib/wrestling, because this file is the allowlisted NewsAPI ingestion module
+ * (scripts/check-db-first-api-boundary.mjs). The key rides in the query string, so the URL is never logged.
+ */
+export async function fetchWrestlingNewsArticles(opts: {
+  query: string
+  domains: string
+  from: string
+  pageSize?: number
+}): Promise<RawWrestlingArticle[]> {
+  const apiKey = process.env.NEWS_API_KEY || process.env.NEWSAPI_KEY
+  if (!apiKey) return []
+  const params = new URLSearchParams({
+    q: opts.query,
+    language: 'en',
+    sortBy: 'publishedAt',
+    from: opts.from,
+    pageSize: String(opts.pageSize ?? 50),
+    domains: opts.domains,
+    apiKey,
+  })
+  try {
+    const response = await fetch(`https://newsapi.org/v2/everything?${params.toString()}`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) {
+      console.error('[News] NewsAPI wrestling fetch failed:', response.status)
+      return []
+    }
+    const data = (await response.json()) as { articles?: Array<Record<string, unknown>> }
+    const out: RawWrestlingArticle[] = []
+    for (const a of data.articles ?? []) {
+      const title = typeof a.title === 'string' ? a.title.trim() : ''
+      const url = typeof a.url === 'string' ? a.url : ''
+      if (!title || !url || title === '[Removed]') continue
+      const source = a.source && typeof a.source === 'object' ? (a.source as { name?: unknown }).name : null
+      out.push({
+        title,
+        description: typeof a.description === 'string' ? a.description : null,
+        url,
+        source: typeof source === 'string' ? source : null,
+        publishedAt: typeof a.publishedAt === 'string' ? a.publishedAt : null,
+      })
+    }
+    return out
+  } catch (error) {
+    console.error('[News] NewsAPI wrestling fetch failed:', error instanceof Error ? error.name : 'unknown')
+    return []
+  }
+}
+
 export async function fetchNewsAPITopHeadlines(opts?: {
   category?: string;
   country?: string;

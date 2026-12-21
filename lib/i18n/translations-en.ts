@@ -4670,6 +4670,7 @@ export const translationsEn: Record<string, string> = {
   "settings.notifications.importedHint": "Sleeper leagues: choose additional AF alerts for matchup score changes, your starting lineup changes, completed league trades, and draft starts, picks, or completion. Updates arrive after a league sync; these are not play-by-play or on-the-clock alerts. Scoring and lineup alerts require your linked Sleeper account to match a team in the league. Turn on the categories you want, then save.",
   "settings.notifications.category.career_milestones": "Career milestones — titles, awards & records",
   "settings.notifications.category.breaking_news": "Sports news — injuries, trades & headlines",
+  "settings.notifications.category.wrestling": "Wrestling news & results (WWE & AEW)",
   "settings.notifications.category.live_game_alerts": "Live game moments — close games, OT & playoff updates",
   "settings.notifications.leagues.title": "Per-league settings",
   "settings.notifications.leagues.customised": "{{count}} customised",
