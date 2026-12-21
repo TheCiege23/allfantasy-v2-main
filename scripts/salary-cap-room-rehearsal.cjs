@@ -190,7 +190,13 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
         }
         if (season===2031) {
           const amount = page.getByTestId('auction-bid-input').filter({visible:true}).first()
+          await amount.fill('999',{timeout:8000})
+          await page.getByTestId('auction-bid-over-max').filter({visible:true}).first().waitFor({timeout:3000})
+          assert.ok(await page.getByTestId('auction-bid-button').filter({visible:true}).first().isDisabled())
           await amount.fill('12',{timeout:8000})
+          const years=page.getByTestId('contract-years-picker').filter({visible:true}).first().getByRole('button').filter({hasText:/\b3\b/}).first()
+          await years.click({timeout:4500})
+          assert.equal(await years.getAttribute('aria-pressed'),'true')
           console.log('FLOW',sport,'bid cap',await amount.getAttribute('max'))
           await click('auction-bid-plus')
           assert.equal(await amount.inputValue(),'13')
@@ -203,9 +209,16 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
           assert.ok(bid.ok(),'browser bid HTTP '+bid.status())
           const current=await db.draftSession.findUniqueOrThrow({where:{id:room.id}})
           assert.equal(current.auctionState.currentBid,12)
+            assert.equal(current.auctionState.currentBidYears,3)
           console.log('FLOW',sport,'browser bid PASS')
         }
         await click('draft-topbar-menu-toggle')
+        const mute=page.getByTestId('draft-topbar-timer-mute-toggle').filter({visible:true}).first()
+        const initial=await mute.getAttribute('aria-pressed',{timeout:4500})
+        await click('draft-topbar-timer-mute-toggle')
+        assert.notEqual(await mute.getAttribute('aria-pressed'),initial)
+        await click('draft-topbar-timer-mute-toggle')
+        assert.equal(await mute.getAttribute('aria-pressed'),initial)
         await click('draft-topbar-open-settings')
         const state = async expected => {
           for (let i=0;i<30;i++) {
@@ -220,6 +233,12 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
           await state('paused')
           await click('draft-commissioner-resume')
           await state('in_progress')
+          await page.getByTestId('draft-commissioner-timer-preset').selectOption('120s',{timeout:4500})
+          const [timer]=await Promise.all([
+            page.waitForResponse(r=>r.url().includes('/draft/controls') && r.request().postData()?.includes('set_timer_seconds'),{timeout:8000}),
+            click('draft-commissioner-set-timer'),
+          ])
+          assert.ok(timer.ok(),'timer failed '+timer.status())
           await click('draft-commissioner-reset-timer')
           await click('draft-commissioner-close')
           console.log('FLOW',sport,'browser-controls',season,'PASS')
