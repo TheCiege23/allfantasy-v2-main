@@ -136,6 +136,13 @@ const CLASSIC_FORMATS: readonly string[] = ['redraft', 'dynasty', 'keeper', 'bes
 /** Specialty order on the Basics step: the elimination and social formats lead. */
 const SPECIALTY_ORDER: readonly string[] = ['survivor', 'pirate', 'guillotine', 'survivor_guillotine', 'big_brother', 'zombie', 'salary_cap', 'devy', 'c2c', 'idp']
 
+/*
+ * Tile grids: two to a row on a phone, one to a row under 320px. On a 280px cover screen (Galaxy Fold)
+ * two columns left each tile 42px of text, so "Survivor" and "Big Brother" ran past their tiles.
+ */
+const TILE_GRID_4 = 'grid grid-cols-1 gap-2.5 min-[320px]:grid-cols-2 sm:gap-3 xl:grid-cols-4'
+const TILE_GRID_3 = 'grid grid-cols-1 gap-2.5 min-[320px]:grid-cols-2 sm:gap-3 xl:grid-cols-3'
+
 function specialtyRank(id: string): number {
   const index = SPECIALTY_ORDER.indexOf(id)
   return index === -1 ? SPECIALTY_ORDER.length : index
@@ -247,7 +254,8 @@ function fieldClass(hasError = false): string {
 function getLeagueTypeLabel(t: (key: string) => string, leagueType: LeagueTypeId, fallback = leagueType.replaceAll('_', ' ')): string {
   const key = `createLeague.g30.leagueType.${leagueType}`
   const translated = t(key)
-  return translated === key ? fallback : translated
+  // '' is the dictionary still loading (LanguageProviderClient): show the fallback, not an empty tile.
+  return translated === key || translated === '' ? fallback : translated
 }
 
 /** The "?" explanations, English fallback beside each dictionary key. */
@@ -291,7 +299,8 @@ function conceptLabel(t: (key: string) => string, state: CreateLeagueV2State): s
 /** `t()` returns the key itself when a dictionary lacks it; fall back to English rather than show a key. */
 function tx(t: (key: string) => string, key: string, fallback: string): string {
   const translated = t(key)
-  return translated === key ? fallback : translated
+  // '' is the dictionary still loading (LanguageProviderClient): show the fallback, not an empty tile.
+  return translated === key || translated === '' ? fallback : translated
 }
 
 /** A scoring preset's name. Presets with a `createLeague.scoringPreset.<id>` key are translated; the rest keep their English label. */
@@ -978,7 +987,7 @@ export function SportStep({ state, onChange }: Pick<WizardProps, 'state' | 'onCh
   return (
     <section className="space-y-4" data-testid="g30-sport-step">
       <StepHeader title={t('createLeague.g30.sport.title')} body={t('createLeague.g30.sport.body')} />
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+      <div className={TILE_GRID_4}>
         {SUPPORTED_SPORTS.map((sport) => {
           const selected = state.sport === sport
           const media = SPORT_MEDIA[sport]
@@ -1129,7 +1138,7 @@ export function LeagueBasicsStep({
           <p className="text-xs font-black uppercase tracking-[0.16em] text-[color:var(--text-tertiary)]">
             {tx(t, 'createLeague.g30.formats.classic', 'Classic formats')}
           </p>
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+          <div className={TILE_GRID_4}>
             {classicTiles.map(renderFormatTile('min-h-[4.75rem] sm:min-h-20'))}
           </div>
         </div>
@@ -1140,7 +1149,7 @@ export function LeagueBasicsStep({
         <p tabIndex={-1} data-step-field="leagueType" className="text-xs font-black uppercase tracking-[0.16em] text-[color:var(--text-tertiary)] outline-none">
           {tx(t, 'createLeague.g30.formats.specialty', 'Specialty formats')}
         </p>
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+        <div className={TILE_GRID_4}>
           {specialtyTiles.map(renderFormatTile('min-h-[7.25rem] sm:min-h-36'))}
           {FORMAT_LINKS.map((link) => (
             <FormatLinkTile key={link.id} link={link} language={language} />
@@ -1497,7 +1506,7 @@ export function LeagueBasicsStep({
         <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
           {tx(t, 'createLeague.g30.guillotinePeriodWeeks.body', "Every week's score in a period is added and the lowest total is chopped at the end of it, so longer periods spread the chops across more of the season. You can change this until the first chop.")}
         </span>
-        <div className="grid grid-cols-4 gap-2" role="group" aria-label={tx(t, 'createLeague.g30.guillotinePeriodWeeks.label', 'Elimination period')}>
+        <div className="grid grid-cols-2 gap-2 min-[320px]:grid-cols-4" role="group" aria-label={tx(t, 'createLeague.g30.guillotinePeriodWeeks.label', 'Elimination period')}>
           {([1, 2, 3, 4] as const).map((n) => {
             const selected = guillyTicks.periodWeeks === n
             return (
@@ -1908,7 +1917,7 @@ export function DraftStep({
           {t('createLeague.g30.draftType.label')}
           <HelpTip label={t('createLeague.g30.draftType.label')} testId="g30-help-draft-type">{help(t, 'draftType')}</HelpTip>
         </p>
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-3" role="group" aria-labelledby="g30-draft-type-label" data-testid="g30-draft-type-tiles">
+        <div className={TILE_GRID_3} role="group" aria-labelledby="g30-draft-type-label" data-testid="g30-draft-type-tiles">
           {draftTypes.map((option) => {
             const media = getDraftTypeMedia(option.id as DraftTypeId)
             const selected = state.draftType === option.id
