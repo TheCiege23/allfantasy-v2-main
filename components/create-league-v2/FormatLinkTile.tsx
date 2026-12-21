@@ -5,7 +5,8 @@ import { comingSoonLabel, formatLinkCopy, type FormatLink } from '@/lib/create-l
 /**
  * A format tile that goes somewhere else instead of selecting a format (lib/create-league-v2/format-links.ts).
  * It is a link, not a button: nothing on this form changes, and it never reads as "selected".
- * Sized and laid out like the specialty tiles beside it (CreateLeagueVideoTile).
+ * Sized and laid out like the specialty tiles beside it (CreateLeagueVideoTile) from `sm` up. On a phone it
+ * takes the full row: in a half-width column "Tournament" did not fit a 280px cover screen.
  */
 export function FormatLinkTile({ link, language }: { link: FormatLink; language: string }) {
   const { title, hint } = formatLinkCopy(link, language)
@@ -13,7 +14,7 @@ export function FormatLinkTile({ link, language }: { link: FormatLink; language:
     <Link
       href={link.href}
       data-testid={`g30-format-link-${link.id}`}
-      className="group relative isolate block h-full min-h-[7.25rem] w-full touch-manipulation overflow-hidden rounded-2xl border border-dashed border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-3 text-left shadow-sm outline-none transition duration-200 [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-app)] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 sm:min-h-36 sm:p-4 [@media(hover:hover)]:hover:border-violet-400"
+      className="group relative isolate block min-[320px]:col-span-2 h-full min-h-[4.75rem] w-full touch-manipulation overflow-hidden rounded-2xl border border-dashed border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-3 text-left shadow-sm outline-none transition duration-200 [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-app)] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 sm:col-span-1 sm:min-h-36 sm:p-4 [@media(hover:hover)]:hover:border-violet-400"
     >
       <img
         src={link.poster}

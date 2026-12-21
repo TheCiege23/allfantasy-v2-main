@@ -10,7 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const beacon = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/analytics/client', () => ({ sendProductAnalyticsBeacon: beacon }))
-vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useLanguage: () => ({ t: (k: string) => k, language: 'en' }) }))
+// Swappable so one test can stand in for the provider's "dictionary still loading" answer ('').
+const dictionary = vi.hoisted(() => ({ t: (k: string) => k }))
+vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useLanguage: () => ({ t: (k: string) => dictionary.t(k), language: 'en' }) }))
 vi.mock('@/hooks/useEntitlements', () => ({ useEntitlements: () => ({ hasCommissioner: false, loading: false }) }))
 // eslint-disable-next-line @next/next/no-img-element
 vi.mock('next/image', () => ({ default: (props: { alt: string }) => <img alt={props.alt} /> }))
@@ -60,6 +62,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  dictionary.t = (k: string) => k
   vi.useRealTimers()
 })
 
@@ -123,6 +126,17 @@ describe('quick create', () => {
     expect(onOpenWizard).toHaveBeenCalledWith('basics', { step: 'format' })
     expect(latest.leagueType).toBe('guillotine')
     expect(latest.leagueTypeTouched).toBe(true)
+  })
+
+  it('names every format row while the dictionary is still loading', () => {
+    // The provider answers '' until the full English dictionary lands; rows were blank for seconds.
+    dictionary.t = () => ''
+    render(<Harness />)
+    click('quick-create-new')
+    click('quick-create-sport-NFL')
+    for (const id of ['redraft', 'guillotine', 'big_brother', 'zombie', 'devy']) {
+      expect((screen.getByTestId(`quick-create-format-${id}`).textContent ?? '').trim().length).toBeGreaterThan(3)
+    }
   })
 
   it('lists specialty formats on the format screen without a tap, then Tournament and King of the Hill as links', () => {

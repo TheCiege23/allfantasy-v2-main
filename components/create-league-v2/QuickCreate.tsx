@@ -143,13 +143,15 @@ export function QuickCreate(props: Props) {
   const formatTitle = (id: string) => {
     const key = `createLeague.g30.leagueType.${id}`
     const translated = t(key)
-    if (translated !== key) return translated
+    // '' is the dictionary still loading (LanguageProviderClient): fall through, not an empty row.
+    if (translated !== key && translated !== '') return translated
     return id === 'idp' ? 'IDP' : catalog.concepts.find((c) => c.id === id)?.title ?? id.replaceAll('_', ' ')
   }
   const formatHint = (id: string) => {
     const key = `createLeague.g30.leagueType.${id}.hint`
     const translated = t(key)
-    if (translated !== key) return translated
+    // '' is the dictionary still loading (LanguageProviderClient): fall through, not an empty row.
+    if (translated !== key && translated !== '') return translated
     return catalog.concepts.find((c) => c.id === id)?.subtitle ?? ''
   }
 
@@ -506,11 +508,12 @@ function RowBody({ icon, title, hint, badge }: { icon?: React.ReactNode; title: 
       <span className="min-w-0">
         <span className="block text-base font-bold">{title}</span>
         {hint ? <span className="mt-0.5 block text-sm leading-5 text-[color:var(--text-secondary)]">{hint}</span> : null}
+        {/* Under the text, not beside it: beside, it squeezed the hint to a word a line on a 280px cover screen. */}
+        {badge ? (
+          <span className="mt-1.5 inline-block rounded-full bg-[color:var(--surface-card-soft)] px-2.5 py-1 text-xs font-bold text-[color:var(--text-secondary)]">{badge}</span>
+        ) : null}
       </span>
-      {badge ? (
-        <span className="ml-auto shrink-0 rounded-full bg-[color:var(--surface-card-soft)] px-2.5 py-1 text-xs font-bold text-[color:var(--text-secondary)]">{badge}</span>
-      ) : null}
-      <ChevronRight aria-hidden="true" className={`${badge ? '' : 'ml-auto '}h-5 w-5 shrink-0 text-[color:var(--text-tertiary)]`} />
+      <ChevronRight aria-hidden="true" className="ml-auto h-5 w-5 shrink-0 text-[color:var(--text-tertiary)]" />
     </>
   )
 }
