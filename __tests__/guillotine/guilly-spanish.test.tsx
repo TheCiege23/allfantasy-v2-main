@@ -10,6 +10,7 @@ import { GUILLY_ES, guillySentenceEs, guillyText } from '@/lib/guillotine/guilly
 import { GUILLY_RULES_ES, GUILLY_RULES_OPTIONS_ES } from '@/lib/guillotine/guillyRulesSpanish'
 import { GUILLY_WARROOM_ES, guillyWarRoomEs } from '@/lib/guillotine/guillyWarRoomSpanish'
 import { DEFAULT_CHOP_AUCTION, describeChopAuction } from '@/lib/guillotine/chopAuction'
+import { guillotineBannerLine } from '@/lib/guillotine/guillotineAtmosphere'
 
 describe('guillyText', () => {
   it('gives the Spanish to a Spanish reader', () => {
@@ -186,5 +187,26 @@ describe('the rest of the rules page', () => {
     const on = es(describeChopAuction({ ...DEFAULT_CHOP_AUCTION, enabled: true }))
     expect(on).toMatch(/^Una subasta de FAAB en vivo/)
     expect(on).not.toMatch(/auction|chop|waiver/i)
+  })
+})
+
+describe('the league header line and the chop time under the countdown', () => {
+  const es = (s: string) => guillyText('es', s)
+  it('every shape the header line takes', () => {
+    expect(es('Chop week 12 · 9 alive')).toBe('Semana de eliminación 12 · 9 vivos')
+    expect(es('16 alive · First chop wk 10')).toBe('16 vivos · Primera eliminación: sem. 10')
+    expect(es('9 alive · Last chop wk 17')).toBe('9 vivos · Última eliminación: sem. 17')
+    expect(es('Final chop · wk 17 · 2 alive')).toBe('Eliminación final · sem. 17 · 2 vivos')
+    expect(es('Chopped wk 4 · 8 alive')).toBe('Eliminado en la sem. 4 · 8 vivos')
+  })
+  it('what the real builder writes comes out with no English left', () => {
+    const line = guillotineBannerLine({ mood: 'chop_week', week: 6, alive: 11, firstChopWeek: 1, lastChopWeek: 17, myChopWeek: null } as never)
+    expect(es(line)).not.toMatch(/chop|alive|week|wk/i)
+  })
+  it('the chop time', () => {
+    expect(es('By Wednesday 7:00 AM ET')).toBe('A más tardar el miércoles 7:00 AM ET')
+    expect(es('Monday 12:00 PM ET')).toBe('El lunes 12:00 PM ET')
+    expect(es('Tue 9:00 AM ET')).toBe('mar 9:00 AM ET')
+    expect(guillyText('en', 'By Wednesday 7:00 AM ET')).toBe('By Wednesday 7:00 AM ET')
   })
 })
