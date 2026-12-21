@@ -172,6 +172,22 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
           try { await page.getByTestId(id).filter({visible:true}).first().click({timeout:6500}) }
           catch { throw Error('room click failed ' + id) }
         }
+        if (season===2031) {
+          const amount = page.getByTestId('auction-bid-input').filter({visible:true}).first()
+          await amount.fill('12',{timeout:8000})
+          await click('auction-bid-plus')
+          assert.equal(await amount.inputValue(),'13')
+          await click('auction-bid-minus')
+          assert.equal(await amount.inputValue(),'12')
+          const [bid] = await Promise.all([
+            page.waitForResponse(r=>r.url().includes('/auction/bid') && r.request().method()==='POST',{timeout:12000}),
+            click('auction-bid-button'),
+          ])
+          assert.ok(bid.ok(),'browser bid HTTP '+bid.status())
+          const current=await db.draftSession.findUniqueOrThrow({where:{id:room.id}})
+          assert.equal(current.auctionState.currentBid,12)
+          console.log('FLOW',sport,'browser bid PASS')
+        }
         await click('draft-topbar-menu-toggle')
         await click('draft-topbar-open-settings')
         const state = async expected => {
@@ -190,6 +206,10 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
           await click('draft-commissioner-reset-timer')
           await click('draft-commissioner-close')
           console.log('FLOW',sport,'browser-controls',season,'PASS')
+          await page.setViewportSize({width:390,height:844})
+          if (await page.getByTestId('draft-youre-up-dismiss').first().isVisible()) await click('draft-youre-up-dismiss')
+          for (const tab of ['players','queue','chat','board']) await click('draft-mobile-tab-'+tab)
+          console.log('FLOW',sport,'mobile',season,'PASS')
         } finally {
           if ((await db.draftSession.findUniqueOrThrow({where:{id:room.id}})).status === 'paused')
             await request('/api/leagues/'+leagueId+'/draft/controls',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'resume'})})
@@ -398,8 +418,11 @@ async function run() {
               await actions.exercise('over-limit',()=>actions.api(1,'auction/bid',{amount:999,contractYears:3},true))
               await actions.exercise('invalid-term',()=>actions.api(1,'auction/bid',{amount:15,contractYears:99},true))
             }
+            if (index===0) {
+              await actions.api(1,'auction/bid',{amount:10,contractYears:3})
+              await visitRoom(browser,leagueId,startup,uid,sport,2031)
+            }
             await actions.api((index+1)%6,'auction/bid',{amount:15+index,contractYears:3})
-            if (index===0) await visitRoom(browser,leagueId,startup,uid,sport,2031)
             await db.draftSession.update({where:{id:startup.id},data:{timerEndAt:new Date(0)}})
             if (index===0) await actions.control('auction_tick')
             else await actions.control('resolve_auction')
