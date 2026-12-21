@@ -279,6 +279,11 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   const annualCombined = session.draftModeLabel === ANNUAL_C2C_DRAFT
   const skip = (input.position || '').toUpperCase() === 'SKIP'
   const authorizedSkip = skip && (input.source === 'commissioner' || (input.source === 'auto' && !input.madeByUserId))
+  // A skipped slot has no player, eligibility or salary. Only the commissioner
+  // and server automation can consume a pick this way, including forfeitures.
+  if (skip && (!authorizedSkip || input.playerId)) {
+    return { success: false, error: 'Only an authorized empty pick can be skipped.' }
+  }
   const annualAsset = annualCombined && !authorizedSkip
     ? await resolveAnnualC2CPick(prisma, input.leagueId, league?.sport ?? '', input)
     : null
@@ -377,10 +382,10 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   // Manager picks and autopicks. Autopick filters its candidates with the same resolver
   // (`filterCandidatesForPlayerPool`), because a refused autopick retries the same player.
   const pickSource = input.source ?? 'user'
-  const strictNfl = league?.sport === 'NFL' && !annualCombined &&
+  const strictNfl = league?.sport === 'NFL' && !annualCombined && !authorizedSkip &&
     (session.playerPool === 'rookies_only' || session.draftModeLabel === 'rookie')
   const serverRookieStatus =
-    (strictNfl || (!annualCombined && isRookieRestrictedPlayerPool(session.playerPool) &&
+    (strictNfl || (!authorizedSkip && !annualCombined && isRookieRestrictedPlayerPool(session.playerPool) &&
     (pickSource === 'user' || pickSource === 'auto') &&
     assetType === 'player'))
       ? await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName, sport: league?.sport })

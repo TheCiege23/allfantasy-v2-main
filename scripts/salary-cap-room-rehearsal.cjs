@@ -574,6 +574,8 @@ async function run() {
                   assert.equal((await read()).picks.length,0)
                   assert.equal(await db.playerContract.count({where:{leagueId,yearSigned:2032}}),0,'orphaned contract')
                 }
+                await actions.exercise('manager-skip-blocked',()=>actions.api(idx,'pick',
+                  {playerName:'(Skipped)',position:'SKIP',rosterId,expectedOverall:1},true))
                 await actions.exercise('skip-undo',async()=>{
                   await actions.control('skip_pick')
                   await rollback()
