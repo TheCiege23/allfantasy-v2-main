@@ -65,7 +65,7 @@ import {
 import type { RookieDraftEvidence } from './rookieDraftEvidence'
 import type { NbaProspectRank } from '@/lib/adp/nbaProspectRanks'
 import { LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
-import { basketballDraftRateFor, type BasketballDraftRateCell } from '@/lib/devy/basketballDraftRates'
+import { basketballDraftRateFor, remainingDraftWindow, type BasketballDraftRateCell } from '@/lib/devy/basketballDraftRates'
 import { boardFaabBasis, faabLineName } from './boardFaabValue'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
 import { prospectDraftSlot } from './prospectDraftSlot'
@@ -133,9 +133,9 @@ export type SportDynastyContext = {
   campusDraftValues?: readonly number[]
   /**
    * NBA only: a college prospect's recruiting evidence, for the MEASURED path (`nbaMeasuredProspectValue`).
-   * ⚠ NO LOADER FILLS THIS YET: it needs stored NCAAB recruiting rows (`cbbd:recruits:v1:*`) linked to our
-   * ESPN ids, and the recruiting feed is uncaptured (`contracts/cbbd/GAPS.md` B-04). Until then it is absent
-   * and every unranked prospect withholds, exactly as before.
+   * Filled by `loadNbaProspectRecruiting` (`lib/devy/nbaProspectRecruiting.ts`) from stored recruiting rows
+   * (`cbbd:recruits:v1:*`) linked to our ESPN ids (`cbbd:athlete-espn:v1:*`), keyed `espn:ncaab:<id>`. A
+   * prospect with no stored link is absent, and prices as he did before: the generic floor, or not at all.
    */
   nbaProspectRecruiting?: ReadonlyMap<string, NbaRecruitingProspect>
   /**
@@ -153,8 +153,13 @@ export type NbaRecruitingProspect = {
   position: string | null
   /** National rank in his recruiting class, 1 = best. */
   nationalRank: number | null
-  /** The NBA draft he is expected to enter. */
+  /** The NBA draft he is expected to enter. Read only when `classYear` is absent. */
   draftYear: number | null
+  /**
+   * His high-school class year, from the recruiting row. When set, he is priced on the drafts of his five-draft
+   * window that are still ahead of him, each at its own year, and `draftYear` is not read.
+   */
+  classYear?: number | null
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10
@@ -291,8 +296,12 @@ export function nbaProspectValue(rank: NbaProspectRank, args: {
  * `FUTURE_DISCOUNT` per season until that draft — one horizon rule for both NBA prospect paths.
  *
  * ⚠ NULL, NEVER ZERO, when the cell is missing or under its minimum n, the draft year is unknown or already
- * past, or any slot cannot be priced. The committed table is EMPTY (not measured), so in production this
- * returns null for everyone until the owner runs the measurement (`contracts/cbbd/GAPS.md` B-05).
+ * past, or any slot cannot be priced. The committed table was measured on 2026-12-21 from classes 2017-2021
+ * (`contracts/cbbd/GAPS.md` B-06); most of its cells are under their minimum n and price nobody.
+ *
+ * WITH A CLASS YEAR (what the loader supplies) the price is over the drafts of his window still ahead of him,
+ * among recruits not drafted before them (`remainingDraftWindow`), each draft at its own year. A sophomore is
+ * not priced on the freshmen who already left.
  * `table` is a test seam; production reads the generated file.
  */
 export function nbaMeasuredProspectValue(prospect: NbaRecruitingProspect, args: {
@@ -303,23 +312,51 @@ export function nbaMeasuredProspectValue(prospect: NbaRecruitingProspect, args: 
   table?: readonly BasketballDraftRateCell[]
 }): { value: number; pDrafted: number; recruits: number; drafted: number; expectedIfDrafted: number } | null {
   const { pool, teams, season, nextDraftYear } = args
-  const draftYear = prospect.draftYear
-  if (draftYear == null || !Number.isInteger(draftYear) || draftYear < nextDraftYear) return null
   const cell = basketballDraftRateFor(prospect.position, prospect.nationalRank, args.table)
   if (!cell) return null
-  let weighted = 0
-  let counted = 0
-  for (const { overall, count } of cell.slots) {
-    const at = pickDynastyValue({
-      sport: 'NBA', pool, teams, nextDraftYear,
-      pick: { kind: 'pick', year: draftYear, round: Math.ceil(overall / Math.max(1, Math.round(teams))), overall },
-    })
-    if (!at.ok) return null
-    weighted += at.value * count
-    counted += count
+  /** E[the league's pick value at the slots drafted recruits of this cell went at], for a pick in `year`'s draft. */
+  const expectedAt = (year: number): number | null => {
+    let weighted = 0
+    let counted = 0
+    for (const { overall, count } of cell.slots) {
+      const at = pickDynastyValue({
+        sport: 'NBA', pool, teams, nextDraftYear,
+        pick: { kind: 'pick', year, round: Math.ceil(overall / Math.max(1, Math.round(teams))), overall },
+      })
+      if (!at.ok) return null
+      weighted += at.value * count
+      counted += count
+    }
+    return counted === 0 || counted !== cell.drafted ? null : weighted / counted
   }
-  if (counted === 0 || counted !== cell.drafted) return null
-  const expectedIfDrafted = weighted / counted
+
+  const classYear = prospect.classYear
+  if (classYear != null) {
+    /*
+     * A player still in college: the drafts of his window already held cannot be his, and the recruits who left
+     * in them are no longer his cohort. So the rate is over those still undrafted, and each remaining draft is
+     * priced at its own year. The slots are the cell's, pooled over every draft of the window: the table does
+     * not say which slot went in which year.
+     */
+    if (!Number.isInteger(classYear)) return null
+    const left = remainingDraftWindow(cell, nextDraftYear - classYear - 1)
+    if (!left) return null
+    let value = 0
+    let ifDrafted = 0
+    for (const [offset, count] of left.byOffset) {
+      const year = classYear + offset
+      const at = expectedAt(year)
+      if (at == null) return null
+      value += (count / left.atRisk) * at * FUTURE_DISCOUNT ** Math.max(0, year - season)
+      ifDrafted += (count / left.drafted) * at
+    }
+    return { value, pDrafted: left.rate, recruits: left.atRisk, drafted: left.drafted, expectedIfDrafted: ifDrafted }
+  }
+
+  const draftYear = prospect.draftYear
+  if (draftYear == null || !Number.isInteger(draftYear) || draftYear < nextDraftYear) return null
+  const expectedIfDrafted = expectedAt(draftYear)
+  if (expectedIfDrafted == null) return null
   const value = cell.rate * expectedIfDrafted * FUTURE_DISCOUNT ** Math.max(0, draftYear - season)
   return { value, pDrafted: cell.rate, recruits: cell.recruits, drafted: cell.drafted, expectedIfDrafted }
 }

@@ -125,7 +125,7 @@ B-02 item 2. `/draft/picks?year=Y` is captured (`fixtures/draft-picks-2025.json`
 `recruiting_players` lists every field. A row carries `athleteId`, the same id `/draft/picks` uses, so the join is
 by id. `year` is the graduating class. Positions are PG / SG / CG / SF / PF / C; the writer folds them to G / F / C.
 Steps 1 and 2 below are done: the writer is `lib/devy/cbbdRecruitsIngest.ts`, its backfill is
-`scripts/backfill-cbbd-recruits.ts`, and classes 2009-2021 are stored (13 calls). Step 3 is still open.
+`scripts/backfill-cbbd-recruits.ts`, and classes 2009-2021 are stored (13 calls). Step 3 was done on 2026-12-21: B-07.
 
 The text below is the 2026-11-28 record.
 
@@ -239,5 +239,59 @@ classes. They are in the file with their counts and return null from the lookup.
 next, once the 2027 draft is held).
 
 **Still open.** The missing ids themselves. A source that links pre-2018 picks to recruits by id would bring back
-up to eight classes; a name join is still not acceptable (B-01). And B-04 step 3: nothing fills
-`nbaProspectRecruiting` yet, so no live prospect is priced from this table.
+up to eight classes; a name join is still not acceptable (B-01). B-04 step 3 is done: see B-07.
+
+## B-07 — Recruiting ranks feed NBA prospect pricing — **BUILT AND RUN 2026-12-21; this season's freshmen cannot be linked yet**
+
+B-04 step 3. `nbaProspectRecruiting` on the NBA dynasty context is now filled, so a held college prospect with no
+usable pre-draft rank is priced from the measured table instead of the generic floor, when his cell has enough
+history.
+
+**The chain, all by id:**
+
+```
+cbbd:recruits:v1:<classYear>     name, position, national rank, athleteId, committedTo   lib/devy/cbbdRecruitsIngest.ts
+cbbd:athlete-espn:v1:<season>    athleteId -> ESPN athlete id                            lib/devy/cbbdAthleteEspnLinkIngest.ts
+                                 read together, keyed espn:ncaab:<id>                    lib/devy/nbaProspectRecruiting.ts
+```
+
+- **`committedTo` is an object on the wire** (`{ id, name, conference }`), not a string. The recruiting row now
+  stores its `name`: it is the school name `/teams/roster` accepts. Classes stored before 2026-12-21 lack it.
+- **The link** is one `/teams/roster?season=S&team=<name>` call per school a stored recruit committed to. A roster
+  player's `id` is the athlete id and `sourceId` the ESPN id (B-01). An id seen with two partners is dropped.
+- **The price is over the drafts still ahead of him.** The table now records which draft of the window each
+  drafted recruit went in (`byDraftOffset`). A guard ranked 26-50 is drafted 14 of 60 times, but 8 of those go in
+  the first draft: among those still in college after it, 6 of 52. Pricing a sophomore at 23% would be wrong, and
+  6 is under the floor, so he is not priced from the table at all. `remainingDraftWindow` applies the same
+  minimum n (50 at risk, 10 drafted) to the part of the window that is left.
+
+**Run 2026-12-21 (294 calls):** classes 2022-2026 stored (5 calls); season 2027 links stored from 287 of 288
+schools (289 calls with the one-school check; "Chicago" returned no roster), 4,393 links, 0 conflicts.
+
+**What it prices today**, measured on production: the loader returns 927 college players, 920 of them in our
+prospect pool. 292 get a measured price (class 2025: 166, 2024: 72, 2023: 54, 2022: 0). The rest are in a cell
+with too little history for their year, and price as before.
+
+**Limits:**
+
+1. **Class 2026, this season's freshmen, has no athlete id on any of its 400 rows.** CBBD had not linked them on
+   2026-12-21, so no freshman can be joined to a roster and none is priced from the table. Classes 2022-2025 carry
+   one on about 87% of rows. Store the class again once CBBD fills it: delete nothing, the backfill skips a stored
+   class, so that needs a `--refresh` it does not have yet. A name join is still not acceptable.
+2. **Nothing refreshes these rows on a schedule.** Both backfills are hand-run. A stale link row still covers
+   every returning player (the loader also reads last season's row); it misses players new to a roster. Each
+   autumn: store the new class, then run the link backfill for the new season.
+3. **The slots are pooled over the whole window.** The table says how many went in each draft and at which
+   overall picks, not which pick went in which draft.
+4. **`lowestEvidencedProspectValue` now sees these prices.** The generic floor is capped at the lowest evidenced
+   prospect value in the league, and a low-probability measured price (a 3.5% cell) is now among them, so the
+   floor for an unpriced NBA prospect can be lower than it was.
+
+**Yearly commands** (production, under `railway run` as in B-05):
+
+```bash
+railway run --service $SVC $RUN scripts/backfill-cbbd-recruits.ts --from=2027 --to=2027
+railway run --service $SVC $RUN scripts/backfill-cbbd-athlete-espn-links.ts --dry-run      # lists the school count, 0 calls
+railway run --service $SVC $RUN scripts/backfill-cbbd-athlete-espn-links.ts --schools=Duke # 1 call: does the season have rosters?
+railway run --service $SVC $RUN scripts/backfill-cbbd-athlete-espn-links.ts                # about 290 calls
+```

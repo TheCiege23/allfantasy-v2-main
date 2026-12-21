@@ -158,6 +158,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 51,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      11,
+      0,
+      1,
+      0,
+      0
     ]
   },
   {
@@ -236,6 +243,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 56,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      15,
+      4,
+      0,
+      1,
+      0
     ]
   },
   {
@@ -298,6 +312,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 55,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      8,
+      4,
+      2,
+      0,
+      0
     ]
   },
   {
@@ -368,6 +389,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 55,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      1,
+      8,
+      5,
+      2,
+      0
     ]
   },
   {
@@ -442,6 +470,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 53,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      3,
+      6,
+      4,
+      4,
+      1
     ]
   },
   {
@@ -504,6 +539,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 56,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      16,
+      2,
+      0,
+      0,
+      0
     ]
   },
   {
@@ -566,6 +608,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 49,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      12,
+      2,
+      2,
+      0,
+      0
     ]
   },
   {
@@ -640,6 +689,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 59,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      5,
+      4,
+      4,
+      0,
+      4
     ]
   },
   {
@@ -702,6 +758,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 59,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      2,
+      3,
+      3,
+      4,
+      3
     ]
   },
   {
@@ -816,6 +879,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 59,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      2,
+      7,
+      6,
+      11,
+      3
     ]
   },
   {
@@ -854,6 +924,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 53,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      7,
+      0,
+      1,
+      0,
+      0
     ]
   },
   {
@@ -884,6 +961,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 42,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      2,
+      2,
+      1,
+      0,
+      0
     ]
   },
   {
@@ -910,6 +994,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 57,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      1,
+      2,
+      0,
+      1,
+      0
     ]
   },
   {
@@ -932,6 +1023,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 57,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      0,
+      4,
+      0,
+      0,
+      0
     ]
   },
   {
@@ -954,6 +1052,13 @@ export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
         "overall": 52,
         "count": 1
       }
+    ],
+    "byDraftOffset": [
+      0,
+      0,
+      1,
+      1,
+      1
     ]
   }
 ]
