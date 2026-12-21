@@ -100,7 +100,7 @@ capture mode exists (B-04), the measurement script and an EMPTY generated table 
 measured-cohort path that prices nobody until the table is filled. The owner's run order is B-05. No CBBD call was
 made building any of it: the session had no key.
 
-## B-03 — A multi-year NBA draft history — **BUILT 2026-11-28, NOT YET RUN**
+## B-03 — A multi-year NBA draft history — **RUN 2026-12-21: 2010-2026 stored, older years lack athlete ids (B-06)**
 
 B-02 item 2. `/draft/picks?year=Y` is captured (`fixtures/draft-picks-2025.json`), so this needed no new shape.
 
@@ -119,7 +119,15 @@ B-02 item 2. `/draft/picks?year=Y` is captured (`fixtures/draft-picks-2025.json`
   (0 extra calls), before the roster reads, and both rows carry the 2100 expiry instead of two years. It writes
   only its own year's keys and deletes nothing.
 
-## B-04 — Does CBBD serve basketball recruiting, and in what shape? — **OPEN 2026-11-28: endpoint unverified**
+## B-04 — Does CBBD serve basketball recruiting, and in what shape? — **ANSWERED 2026-12-21: yes, with the athlete id**
+
+**Answer.** `/recruiting/players?year=Y` exists. `fixtures/recruiting-2019.json` holds 534 rows; `ENDPOINTS.yaml`
+`recruiting_players` lists every field. A row carries `athleteId`, the same id `/draft/picks` uses, so the join is
+by id. `year` is the graduating class. Positions are PG / SG / CG / SF / PF / C; the writer folds them to G / F / C.
+Steps 1 and 2 below are done: the writer is `lib/devy/cbbdRecruitsIngest.ts`, its backfill is
+`scripts/backfill-cbbd-recruits.ts`, and classes 2009-2021 are stored (13 calls). Step 3 is still open.
+
+The text below is the 2026-11-28 record.
 
 B-02 item 1, the denominator of P(drafted). `ENDPOINTS.yaml` `recruiting_players` records the belief:
 `/recruiting/players?year=Y`, **confidence none**. The only evidence is that CFBD serves football recruits at that
@@ -144,6 +152,8 @@ and the position and rank vocabulary are all unknown.
 
 ## B-05 — Owner run commands for the basketball devy measurement
 
+**Run 2026-12-21: steps 0-3 done (31 calls). Step 4 was dry-run only and its table NOT written: see B-06.**
+
 The key is on Railway, not in this repo. Run from a checkout of `main`, with the Railway CLI linked to the project.
 **`railway run` injects that service's `DATABASE_URL` — production.** The backfills WRITE `sportsDataCache` rows
 there (new keys only; nothing is deleted); the probe and the measurement write no database rows. A local `.env`
@@ -164,8 +174,9 @@ git add contracts/cbbd/fixtures/recruiting-2019.json && git commit -m "contracts
 railway run --service $SVC $RUN scripts/backfill-cbbd-draft-history.ts --dry-run   # 0 calls: lists what it would fetch
 railway run --service $SVC $RUN scripts/backfill-cbbd-draft-history.ts
 
-# 3. (A session's work, not a command) write the recruiting parser + ingestion from the step-1 fixture (B-04
-#    step 2) and run its backfill for classes 2009-2021: ~13 calls if a class is one response — unmeasured.
+# 3. Recruiting classes 2009-2021 (13 calls, one a class; a re-run makes 0). Written 2026-12-21.
+railway run --service $SVC $RUN scripts/backfill-cbbd-recruits.ts --dry-run
+railway run --service $SVC $RUN scripts/backfill-cbbd-recruits.ts
 
 # 4. Measure (0 calls: reads stored rows only), then commit the generated table.
 railway run --service $SVC $RUN scripts/basketball-devy-draft-rate-backfill.ts --dry-run
@@ -182,3 +193,30 @@ leaving the committed table EMPTY — the correct result, not a failure to chase
 whose five-draft window has closed (2009-2021 today: a class C is drafted in C+1..C+5), aborts if any of those
 drafts is missing, and aborts if fewer than half the window's college picks match a stored recruit by id. A cell
 prices only at ≥ 50 recruits and ≥ 10 drafted (`lib/devy/basketballDraftRates.ts`).
+
+## B-06 — Drafts before 2018 mostly lack `athleteId`, so the measurement undercounts old classes — **OPEN 2026-12-21**
+
+Found running B-05. `/draft/picks` returns no `athleteId` for most college picks in older drafts, and a pick with
+no id can never be matched to a recruit. College picks carrying an id, by draft:
+
+    2010 0/53   2011 31/47   2012 0/52   2013 0/46   2014 0/46   2015 13/46   2016 24/44   2017 35/50
+    2018 47/52  2019 52/53   2020 48/48  2021 50/50  2022 44/44  2023 46/46   2024 43/43   2025 45/46   2026 54/54
+
+The 2012 recruiting class also has no `athleteId` on any row. The effect, per class (share of the class's
+five-draft window that carries an id, then top-25 recruits counted as drafted):
+
+    2009 13% 0/25   2010 19% 0/25   2011 16% 0/25   2012 31% 0/25   2013 50% 0/25   2014 70% 18/25
+    2015 83% 14/25  2016 92% 15/25  2017 98% 16/25  2018 100% 15/25 2019 100% 15/25 2020 100% 15/25  2021 100% 18/25
+
+Zero of the top 25 recruits drafted in five straight classes is the missing ids, not basketball. Over all 13
+classes the measurement reads guards ranked 1-10 at 45.7% drafted; over 2017-2021 alone it reads 60.0%, and
+forwards ranked 1-10 move from 42.9% to 90.0%.
+
+🛑 **The join check does not catch this.** It counts only picks that HAVE an id (331 of 532 matched, 62.2%, which
+passes `--min-join 0.5`), so a draft with no ids at all drops out of both sides and the check stays green.
+
+**So `lib/devy/basketballDraftRates.generated.ts` was NOT written on 2026-12-21** and is still the empty table.
+Before step 4 of B-05 writes it, the measurement needs a per-class guard on the id share of its window, and an
+owner decision on the trade it forces: classes 2017-2021 are clean but small, and at the current floors
+(50 recruits, 10 drafted) only five cells price (G 26-50, G 51-100, G 101-300, F 51-100, F 101-300); no top-25 cell does.
+Do not lower `--min-join` or name-match picks to recover the old drafts (B-01).
