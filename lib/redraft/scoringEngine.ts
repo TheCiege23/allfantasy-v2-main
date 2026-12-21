@@ -1,3 +1,4 @@
+import { isSalaryCapWorkspaceLeague } from '@/lib/salary-cap/workspaceTabs'
 import { accumulateTeamTotals, resolveCategoryMatchup, type TeamStatTotals } from '@/lib/category-scoring'
 import { readWeekPositions } from '@/lib/bestball/weekPositions'
 import { resolveLeagueCategories, settingsForScoringWeek } from '@/lib/category-scoring/leagueScoringType'
@@ -1565,14 +1566,16 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
       ],
     })
   }
-  if (isFinal) {
+  const leagueConcept = scoringLeague && isSalaryCapWorkspaceLeague(scoringLeague) ? 'salary_cap' : 'redraft'
+  // Replaying a sealed matchup must not enqueue the same finalization again.
+  if (isFinal && m.status !== 'final') {
     const winnerRosterId =
       home.points > away.points ? homeRosterId : away.points > home.points ? awayRosterId : null
     await getPlatformEvents().emit(EVENT.MATCHUP_FINALIZED, {
       leagueId,
       seasonId: seasonRowId,
       sport: season.sport ?? null,
-      leagueConcept: 'redraft',
+      leagueConcept,
       actor: { type: 'system' },
       source: 'engine:scoring',
       period: { kind: 'week', index: week },
@@ -1585,7 +1588,7 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
       leagueId,
       seasonId: seasonRowId,
       sport: season.sport ?? null,
-      leagueConcept: 'redraft',
+      leagueConcept,
       actor: { type: 'system' },
       source: 'engine:scoring',
       period: { kind: 'week', index: week },

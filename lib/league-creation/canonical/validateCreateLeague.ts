@@ -151,7 +151,11 @@ export function validateCreatePayload(
   } = {},
 ): ValidateCreateLeagueResult {
   const stripped = stripForbiddenCreateLeagueFields(input)
-  const parsed = createLeagueBodySchema.safeParse(stripped.body)
+  const body = stripped.body
+  const defaultAuction = body && typeof body === 'object' && 'concept' in body &&
+    typeof body.concept === 'string' && normalizeConceptToFormat(body.concept)?.formatId === 'salary_cap' &&
+    (!('draftType' in body) || body.draftType === undefined)
+  const parsed = createLeagueBodySchema.safeParse(defaultAuction ? { ...body, draftType: 'auction' } : body)
   if (!parsed.success) {
     return {
       ok: false,
