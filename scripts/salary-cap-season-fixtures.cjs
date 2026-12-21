@@ -8,6 +8,12 @@ function fixture(path, overrides) {
   const module = require(path)
   require.cache[require.resolve(path)].exports = { ...module, ...overrides }
 }
+fixture('../lib/season-week/deriveDailySportSeasonStart', {
+  ensureDailySportSeasonStart: async (sport, year) => ({
+    opener: require('../lib/season-week/dailySportSeasonStarts').resolveDailySportSeasonStart(sport, year),
+    source: 'schedule', estimated: false, detail: 'fixture',
+  }),
+})
 fixture('../lib/season-week/seasonWeekService', {
   resolveSeasonWeekForRedraftSeason: async () => ({
     ok: true, phase: 'regular', sportWeek: currentWeek, sportWeekComplete: final,
@@ -36,7 +42,7 @@ module.exports = async function play(db, leagueId, seasonId, owners, position) {
   currentWeek = 1
   final = false
   const { sport, season, settings } = await db.league.findUniqueOrThrow({ where: { id: leagueId } })
-  await syncCompletedDraftToRedraftSeason(leagueId)
+  if (!await db.redraftMatchup.count({ where: { seasonId } })) await syncCompletedDraftToRedraftSeason(leagueId)
   const row = await db.redraftSeason.findUniqueOrThrow({ where: { id: seasonId } })
   assert.equal(row.season, season)
   const stat = { NFL: 'pass_td', NCAAF: 'pass_td', NBA: 'pts', NCAAB: 'pts', NHL: 'g', MLB: 'r', SOCCER: 'goals' }[sport]
@@ -56,12 +62,13 @@ module.exports = async function play(db, leagueId, seasonId, owners, position) {
     for (const p of roster) {
       const active = p.id === starter.id
       await db.redraftRosterPlayer.update({ where: { id: p.id }, data: { slotType: active ? position : 'BN' } })
-      players.push({ playerId: p.playerId, sport, season, stats: { [stat]: active ? idx + 1 : 99 } })
+      players.push({ playerId: p.playerId, sport: p.sport, season, stats: { [stat]: active ? idx + 1 : 99 } })
     }
   }
   const roller = () => rollSeasonWeeks({ prisma: db })
   const post = () => rollPostseason({ prisma: db })
-  const seal = week => finalizeRedraftWeek({ seasonId, week }, {
+  const seal = (week, rosterIds) => finalizeRedraftWeek({ seasonId, week, rosterIds }, {
+    now: () => new Date('2034-07-01'),
     notifyResults: noop, enqueueTankingScan: noop, writeStoryline: noop, postStoryline: noop,
     notifyRebuildPlans: noop, notifyPlayoffStatus: noop, resolvePredictions: noop,
   })
@@ -86,11 +93,14 @@ module.exports = async function play(db, leagueId, seasonId, owners, position) {
         const seeds = await db.redraftPlayoffSeed.findMany({ where: { seasonId }, orderBy: { seed: 'asc' } })
         assert.deepEqual(seeds.map(s => s.rosterId), [...scores.keys()].sort((a,b) => scores.get(b)-scores.get(a)).slice(0,4))
       }
-      await scoreActivePlayoffRound({ seasonId, calendarWeek: week }, {
-        prisma: db, finalizeWeek: () => seal(week),
+      const round = await scoreActivePlayoffRound({ seasonId, calendarWeek: week }, {
+        prisma: db, finalizeWeek: args => seal(args.week, args.rosterIds),
       })
+      console.log('RESULT playoff', sport, week, round.outcome, JSON.stringify(round.weekRefusals))
       for (let i = 0; i < 4; i++) {
-        if ((await post()).outcomes.find(x => x.seasonId === seasonId)?.step !== 'advanced_round') break
+        const outcome = (await post()).outcomes.find(x => x.seasonId === seasonId)
+        console.log('RESULT postseason', sport, week, outcome?.step, outcome?.reason, outcome?.detail)
+        if (outcome?.step !== 'advanced_round') break
       }
       if ((await db.redraftSeason.findUniqueOrThrow({ where: { id: seasonId } })).status === 'complete') break
     }
