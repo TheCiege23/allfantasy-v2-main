@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { buildSalaryCapContextForChimmy } from '@/lib/salary-cap/ai/salaryCapContextForChimmy'
+import { answerCurrentCapBalance, buildSalaryCapContextForChimmy } from '@/lib/salary-cap/ai/salaryCapContextForChimmy'
 import { sharedTradeReviewLines } from '@/lib/chimmy/sharedTradeReviewText'
 import type { ReadyTradeScenario } from '@/lib/chimmy/tradeScenarioTypes'
 
@@ -14,6 +14,12 @@ vi.mock('@/lib/salary-cap/CapCalculationService', () => ({
   getEffectiveCap: vi.fn(() => 250),
   getOrCreateLedger: vi.fn(async () => ({ totalCapHit: 250, deadMoneyHit: 10, capSpace: -10 })),
 }))
+
+it('reports a current deficit without treating future trade questions as balance requests', async () => {
+  expect(await answerCurrentCapBalance('league', 'manager', 'How much cap space do I have?')).toContain('You are $10 over the cap for 2025')
+  expect(await answerCurrentCapBalance('league', 'manager', 'How much cap space do I have after trading Smith?')).toBeNull()
+  expect(await answerCurrentCapBalance('league', 'manager', 'What is my cap room next year?')).toBeNull()
+})
 
 it('uses the selected league season and stored player term for a named contract question', async () => {
   mocks.findMany.mockResolvedValue([

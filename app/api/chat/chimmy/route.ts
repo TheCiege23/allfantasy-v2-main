@@ -109,7 +109,7 @@ import { buildGuillotineContextForChimmy } from '@/lib/guillotine/ai/guillotineC
 import { activateSGLivePower } from '@/lib/survivor-guillotine/live'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { buildC2CContextForChimmy } from '@/lib/merged-devy-c2c/ai/c2cContextForChimmy'
-import { buildSalaryCapContextForChimmy } from '@/lib/salary-cap/ai/salaryCapContextForChimmy'
+import { answerCurrentCapBalance, buildSalaryCapContextForChimmy } from '@/lib/salary-cap/ai/salaryCapContextForChimmy'
 import { buildDynastyContextForChimmy } from '@/lib/dynasty-core/dynastyContextForChimmy'
 import { buildRuleChangesContextForChimmy } from '@/lib/league-rules-explainer/awarenessService'
 import { buildDynastyWarRoomContextForChimmy } from '@/lib/dynasty-war-room/dynastyChimmyGrounding'
@@ -1803,7 +1803,11 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * fallback sentence TRUE for a caller who named a league they may not read — it says a league was
    * requested without saying which, so `not_member` and `not_found` stay indistinguishable here too.
    */
-  const deterministic = portfolioReport || (!publicSportsEvent && chimmyDecisionKind(message))
+  const capBalance = leagueSnapshot && userId && !portfolioReport && !hasImage && requestLocale === 'en' &&
+    leagueSnapshot.leagueType?.toLowerCase() === 'salary_cap'
+    ? await answerCurrentCapBalance(leagueSnapshot.id, userId, message).catch(() => null)
+    : null
+  const deterministic = capBalance ? { kind: 'answer' as const, text: capBalance } : portfolioReport || (!publicSportsEvent && chimmyDecisionKind(message))
     ? null
     : shorthand.definition
       ? { kind: 'answer' as const, text: renderChimmyShorthandDefinition(shorthand.definition, requestLocale) }
@@ -1984,7 +1988,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
 
     const deterministicAnswer = deterministic.text
     const publicEventMiss = deterministic.kind === 'refusal' && deterministic.publicEvent
-    const pricedLeague = leagueSnapshot && deterministicAnswer.includes('Settings read from your league:')
+    const pricedLeague = leagueSnapshot && (capBalance || deterministicAnswer.includes('Settings read from your league:'))
       ? leagueSnapshot
       : null
     return NextResponse.json({

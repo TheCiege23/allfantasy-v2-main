@@ -36,8 +36,8 @@ function DraftCountdown({ dateIso }: { dateIso: string | null }) {
 }
 
 /** A clock that moves every 30s — enough for a draft countdown, cheap for a page. Idle unless active. */
-function useHalfMinuteClock(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
+function useHalfMinuteClock(active: boolean): number | null {
+  const [now, setNow] = useState<number | null>(null)
   useEffect(() => {
     if (!active) return
     setNow(Date.now())
@@ -109,7 +109,7 @@ export function NativeLeagueHome({ league, teams, userTeamId, isCommissioner, dr
   const season = Number(league.season)
   const recapWeek = redraft && inSeason && formatScoringMode(league.settings) === 'Points' && currentWeek != null && currentWeek > 1 && Number.isFinite(season) ? currentWeek - 1 : null
   const now = useHalfMinuteClock(Boolean(redraft && predraft && draftDateIso))
-  const countdown = redraft && predraft ? draftCountdown(draftDateIso, now) : null
+  const countdown = redraft && predraft && now !== null ? draftCountdown(draftDateIso, now) : null
   const date = draftDateIso ? new Date(draftDateIso) : null
   /*
    * Handoff §3: the third pre-draft tile is the Supplemental draft — late joiners and dispersal

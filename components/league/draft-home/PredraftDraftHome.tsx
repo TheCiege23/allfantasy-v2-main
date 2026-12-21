@@ -463,7 +463,14 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
   const mockHref = `/mock-draft?leagueId=${encodeURIComponent(leagueId)}&sport=${encodeURIComponent(String(sport).toLowerCase())}`
   const canInvite = Boolean(props.inviteUrl) && openSeats > 0
   const draftDay = openSeats === 0 || Boolean(date)
-  const countdown = startsIn(props.draftDateIso)
+  const [clock, setClock] = useState<number | null>(null)
+  useEffect(() => {
+    if (!props.draftDateIso) return
+    setClock(Date.now())
+    const timer = window.setInterval(() => setClock(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [props.draftDateIso])
+  const countdown = clock === null ? null : startsIn(props.draftDateIso, clock)
   const [doors, toggleDoor] = useDoorMemory(`af-predraft-doors:${leagueId}`)
 
   // Roster positions come from the commissioner route; a member who cannot read it just doesn't see the row.

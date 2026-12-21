@@ -66,6 +66,20 @@ async function checkWeb(browser, leagueId, room, uid, sport) {
   const summary = await request('/api/leagues/' + leagueId + '/salary-cap/summary')
   assert.equal(summary.status, 200, 'summary ' + summary.status)
   console.log('RESULT authenticated', sport, summary.status)
+  const form = new FormData()
+  form.set('message', 'How much cap space do I have?')
+  form.set('leagueId', leagueId)
+  form.set('sport', sport)
+  const chat = await request('/api/chat/chimmy', { method: 'POST', body: form })
+  const reply = await chat.json().catch(() => null)
+  const { getSalaryCapConfig } = require('../lib/salary-cap/SalaryCapLeagueConfig')
+  const { getOrCreateLedger } = require('../lib/salary-cap/CapCalculationService')
+  const roster = await db.roster.findFirstOrThrow({ where: { leagueId, platformUserId: uid } })
+  const ledger = await getOrCreateLedger(await getSalaryCapConfig(leagueId), roster.id, 2032)
+  const grounded = chat.ok && reply?.meta?.leagueGrounding?.leagueId === leagueId &&
+    reply.tokenSpend === null && reply.response?.includes('$' + ledger.capSpace + ' in cap space')
+  console.log('RESULT chat', sport, chat.status, Boolean(grounded))
+  if (!grounded) process.exitCode = 1
   const ctx = await browser.newContext({ serviceWorkers: 'block' })
   try {
     const origin = 'https://salary-cap-web.railway.internal'
@@ -100,7 +114,7 @@ async function checkWeb(browser, leagueId, room, uid, sport) {
       let before
       new MutationObserver(changes => {
         if (!before && changes.some(c => Array.from(c.removedNodes).some(n => n.nodeType === 1 && n.querySelectorAll('*').length > 6))) {
-          before = window.qaSnapshot
+          if (window.qaSnapshot?.some(line => line.includes('af-cm-launch'))) before = window.qaSnapshot
         }
         if (!before) window.qaSnapshot = snapshot()
       }).observe(document, {subtree:true,childList:true})

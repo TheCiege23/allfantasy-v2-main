@@ -12,6 +12,20 @@ function normalizeName(text: string): string {
     .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
 }
 
+/** Exact balance only. Offers, projections and player advice still use the full review. */
+export async function answerCurrentCapBalance(leagueId: string, userId: string, message: string): Promise<string | null> {
+  if (!/^(?:how much (?:salary )?cap (?:space|room) do i have(?: left)?|what(?:'s| is) my (?:current )?(?:salary )?cap (?:room|space|balance))(?: right now| this season)?[?.!]?$/i.test(message.trim())) return null
+  const config = await getSalaryCapConfig(leagueId)
+  if (!config?.configId || !config.season) return null
+  const rosterId = await getCurrentUserRosterIdForLeague(leagueId, userId)
+  if (!rosterId) return null
+  const ledger = await getOrCreateLedger(config, rosterId, config.season)
+  const limit = getEffectiveCap(config, config.season, ledger.rolloverUsed)
+  const remaining = formatCapMoney(Math.abs(ledger.capSpace))
+  const balance = ledger.capSpace < 0 ? `You are ${remaining} over the cap` : `You have ${remaining} in cap space`
+  return `${balance} for ${config.season}. Your ${formatCapMoney(limit)} cap covers ${formatCapMoney(ledger.totalCapHit)} in salaries and ${formatCapMoney(ledger.deadMoneyHit)} in dead money. Draft reserves and bid limits can reduce what you can spend.`
+}
+
 /** Reads a league already authorized by the Chimmy league resolver. */
 export async function buildSalaryCapContextForChimmy(
   leagueId: string,

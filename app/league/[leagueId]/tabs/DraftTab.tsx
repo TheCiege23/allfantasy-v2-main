@@ -217,9 +217,8 @@ function useDraftCountdown(draftDateIso: string | null | undefined): TimerParts 
     return Number.isFinite(t) ? t : NaN
   }, [draftDateIso])
 
-  const [parts, setParts] = useState<TimerParts | 'dash'>(() =>
-    Number.isFinite(targetMs) ? remainingParts(targetMs) : 'dash',
-  )
+  // The server and browser can cross a second boundary while the page streams.
+  const [parts, setParts] = useState<TimerParts | 'dash'>('dash')
 
   useEffect(() => {
     if (!Number.isFinite(targetMs)) {
