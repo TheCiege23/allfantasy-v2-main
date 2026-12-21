@@ -40,10 +40,16 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
     const path = '/api/cron/' + route.split('?')[0]
     const fast = route !== 'season-week-roll'
     const args = [fast ? 'scripts/cron-fast-tier-loop.mjs' : 'scripts/cron-dispatch.mjs', '--path', path]
-    if (fast) args.push('--once')
+    if (fast) {
+      if (route==='draft-tick' && (sport==='NFL'||sport==='NHL')) args.push('--window-minutes','1.1')
+      else args.push('--once')
+    }
     const { stdout } = await require('node:util').promisify(require('node:child_process').execFile)(
       process.execPath, args, { timeout: 120000, env: { PATH:E.PATH, CRON_SECRET:E.CRON_SECRET,
         APP_URL:'http://salary-cap-web.railway.internal:3000' } })
+    const fires = (stdout.match(/\bOK\s+\/api\/cron\/draft-tick/g)||[]).length
+    if (args.includes('--window-minutes')) assert.ok(fires>=2,'draft heartbeat did not repeat')
+    if (fires) log(sport,'draft ticks',fires)
     assert.ok(stdout.includes(path) && /\bOK\b/i.test(stdout), 'scheduler did not confirm ' + path)
   }
   async function create() {

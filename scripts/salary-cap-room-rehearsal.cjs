@@ -167,6 +167,34 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
         .first()
         .waitFor({ timeout: 20000 })
       assert.ok(page.url().includes(kind === 'room' ? room.id : leagueId), 'unexpected redirect ' + kind)
+      if (kind === 'room' && E.CAP_QA_ACTIONS === '1') {
+        const click = async id => {
+          try { await page.getByTestId(id).filter({visible:true}).first().click({timeout:6500}) }
+          catch { throw Error('room click failed ' + id) }
+        }
+        await click('draft-topbar-menu-toggle')
+        await click('draft-topbar-open-settings')
+        const state = async expected => {
+          for (let i=0;i<30;i++) {
+            const found=await db.draftSession.findUniqueOrThrow({where:{id:room.id}})
+            if (found.status===expected) return
+            await page.waitForTimeout(150)
+          }
+          throw Error('browser did not reach ' + expected)
+        }
+        try {
+          await click('draft-commissioner-pause')
+          await state('paused')
+          await click('draft-commissioner-resume')
+          await state('in_progress')
+          await click('draft-commissioner-reset-timer')
+          await click('draft-commissioner-close')
+          console.log('FLOW',sport,'browser-controls',season,'PASS')
+        } finally {
+          if ((await db.draftSession.findUniqueOrThrow({where:{id:room.id}})).status === 'paused')
+            await request('/api/leagues/'+leagueId+'/draft/controls',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'resume'})})
+        }
+      }
       console.log('RESULT browser', sport, season, kind, errors.length)
     }
     assert.equal(errors.length, 0, 'browser errors ' + errors.join(','))
@@ -378,6 +406,17 @@ async function run() {
             const receipt = await db.playerContract.findFirstOrThrow({where:{leagueId,playerId:vet.playerId}})
             assert.equal(receipt.rosterId,ids[(index+1)%6])
             assert.equal(receipt.salary,15+index)
+            if (index===0) {
+              await actions.control('undo_pick',{reason:'Verify auction rollback'})
+              assert.equal(await db.playerContract.count({where:{leagueId,playerId:vet.playerId}}),0)
+              const rolled = await db.draftSession.findUniqueOrThrow({where:{id:startup.id}})
+              assert.equal(rolled.auctionState.nominationOrderIndex,0,'wrong nominator on undo')
+              assert.equal(rolled.auctionBudgets[ids[1]],200,'missing auction refund')
+              await actions.api(0,'auction/nominate',vet)
+              await actions.api(1,'auction/bid',{amount:15,contractYears:3})
+              await actions.api(0,'auction/resolve',{forceByCommissioner:true})
+              console.log('FLOW',sport,'auction-undo PASS')
+            }
             continue
           }
           const nom = await auction.nominatePlayer(leagueId, vet, id)
@@ -479,6 +518,24 @@ async function run() {
             } else {
               const payload={...player,rosterId,expectedOverall:i+1}
               if (!i) await actions.exercise('wrong-owner',()=>actions.api((idx+1)%6,'pick',payload,true))
+              if (!i) {
+                const rollback = async () => {
+                  await actions.control('undo_pick',{reason:'Verify draft pick correction'})
+                  assert.equal((await read()).picks.length,0)
+                  assert.equal(await db.playerContract.count({where:{leagueId,yearSigned:2032}}),0,'orphaned contract')
+                }
+                await actions.exercise('skip-undo',async()=>{
+                  await actions.control('skip_pick')
+                  await rollback()
+                })
+                await actions.exercise('force-undo',async()=>{
+                  await actions.control('force_autopick',payload)
+                  await rollback()
+                })
+                await actions.api(idx,'pick',payload)
+                await rollback()
+                console.log('FLOW',sport,'rookie-undo PASS')
+              }
               await actions.api(idx,'pick',payload)
               if (!i) await actions.exercise('stale-pick',()=>actions.api(idx,'pick',payload,true))
             }
@@ -574,6 +631,11 @@ async function run() {
         console.log('RESULT Chimmy and OS', sport, impact.fromCapHit, impact.toCapHit)
         console.log('RESULT contracts', sport, contracts.length)
         if (actions) {
+          await actions.exercise('finished-room-guards', async () => {
+            await actions.control('forfeit_pick',{rosterId:ids[0],round:1,reason:'closed room'},0,true)
+            await actions.control('undo_pick',{reason:'closed room'},0,true)
+            await actions.control('reset_draft',{},0,true)
+          })
           if (E.CAP_QA_LIVE==='1') await actions.exercise('live',actions.live)
           await actions.exercise('trade',()=>actions.trade(mine,theirs))
           await actions.exercise('waivers',()=>actions.waivers(entries))
