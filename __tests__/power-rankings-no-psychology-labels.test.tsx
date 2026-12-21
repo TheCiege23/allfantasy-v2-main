@@ -21,6 +21,14 @@ vi.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { id: 'viewer-1' } }, status: 'authenticated' }),
 }))
 
+/*
+ * The viewer has the plan. With the real hook the "Generate 3-5 Year Plan" button could be swapped
+ * for its locked link between finding it and pressing it, and the press then did nothing.
+ */
+vi.mock('@/hooks/useEntitlement', () => ({
+  useEntitlement: () => ({ featureAccess: true, loading: false, upgradePath: '/upgrade' }),
+}))
+
 import PowerRankingsPage from '@/components/core-app/rankings/power/PowerRankingsPanel'
 
 /** What the retired profile generator used to return — the label a viewer must never see. */
