@@ -125,7 +125,10 @@ describe('redraft chat contrast — evaluator controls', () => {
     expect(contrast(hex(CM_LIGHT['--muted']), loud)).toBeLessThan(MIN)
   })
   it('FAILS a known-bad tint: the 16% -soft that shipped first, under soccer --muted in dark', () => {
-    expect(contrast(hex(CM_DARK['--muted']), over(hex('#b5e655'), 0.16, hex(CM_DARK['--surface'])))).toBeLessThan(MIN)
+    // Pinned to the dark palette it shipped on (--muted #8f97bd, --surface #191f24): 3.9:1. Since
+    // 2026-12-20 the chat uses the site's navy palette, where the same tint measures 6.4:1 — a real
+    // improvement, but a control has to stay a known failure to prove the evaluator can fail.
+    expect(contrast(hex('#8f97bd'), over(hex('#b5e655'), 0.16, hex('#191f24')))).toBeLessThan(MIN)
   })
   it('FAILS a known-bad pair: the dark NBA accent as text on the light card', () => {
     expect(contrast(hex('#ff9a3c'), hex(CM_LIGHT['--surface']))).toBeLessThan(MIN)
