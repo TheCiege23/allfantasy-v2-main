@@ -399,7 +399,7 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
         <div className="gsb-hero-grid">
           <div className="gsb-hero-text">
             <p className="gsb-eyebrow" data-testid="gsb-eyebrow">
-              {weekLabel ?? (b.week != null ? t(`Week ${b.week}`) : t('This week'))}{b.notCountingWeek != null ? ` ${t('preview')}` : ''} · {t('You vs. the league')}
+              {weekLabel != null ? t(weekLabel) : b.week != null ? t(`Week ${b.week}`) : t('This week')}{b.notCountingWeek != null ? ` ${t('preview')}` : ''} · {t('You vs. the league')}
             </p>
             <h2 className="gsb-headline" data-testid="gsb-headline">{t(b.headline)}</h2>
             <p className="gsb-detail">{t(b.detail)}</p>
@@ -427,9 +427,9 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
               <div className="gsb-actions">
                 {actions.map((a) =>
                   a.href != null ? (
-                    <Link key={a.label} href={a.href} className="gsb-btn" data-primary={a.primary || undefined}>{a.label}</Link>
+                    <Link key={a.label} href={a.href} className="gsb-btn" data-primary={a.primary || undefined}>{t(a.label)}</Link>
                   ) : (
-                    <button key={a.label} type="button" className="gsb-btn" data-primary={a.primary || undefined} onClick={a.onClick}>{a.label}</button>
+                    <button key={a.label} type="button" className="gsb-btn" data-primary={a.primary || undefined} onClick={a.onClick}>{t(a.label)}</button>
                   ),
                 )}
               </div>

@@ -1,4 +1,4 @@
-import { GUILLY_RULES_ES } from './guillyRulesSpanish'
+import { GUILLY_RULES_ES, GUILLY_RULES_OPTIONS_ES } from './guillyRulesSpanish'
 
 /**
  * Spanish for the Guilly Chop page and War Room, keyed by the English it replaces.
@@ -113,6 +113,9 @@ export const GUILLY_ES: Readonly<Record<string, string>> = {
   'No players from chopped teams yet — the target positions still apply.': 'Aún no hay jugadores de equipos eliminados; las posiciones objetivo siguen valiendo.',
   'points over the chop line': 'puntos sobre el corte',
   'points under the chop line': 'puntos bajo el corte',
+  'Set lineup': 'Poner alineación',
+  Waivers: 'Agentes libres',
+  'My team': 'Mi equipo',
   // Small words the Chop page puts beside a number or a name
   alive: 'vivos',
   played: 'jugaron',
@@ -213,7 +216,24 @@ const GUILLY_ES_RULES: readonly Rule[] = [
     `Las puntuaciones corregidas habrían eliminado a ${who.replace(/ and /g, ' y ')}. La eliminación se mantiene.`],
   [/^Every claim is settled together (.+) ET, before the next game that counts\.$/, 'Todas las pujas se resuelven juntas el $1 ET, antes del próximo partido que cuenta.'],
   [new RegExp(`^Wk ${N}$`), 'Sem $1'],
+  // The rules page.
+  [/^1 team$/, '1 equipo'],
+  [new RegExp(`^${N} teams$`), '$1 equipos'],
+  [new RegExp(`^From week ${N}$`), 'Desde la semana $1'],
+  [new RegExp(`^${N} teams (?:are )?left$`), 'Quedan $1 equipos'],
+  [new RegExp(`^${N} left$`), 'quedan $1'],
+  [/^Teams chopped each week$/, 'Equipos eliminados cada semana'],
+  [/^Teams chopped each period$/, 'Equipos eliminados cada periodo'],
+  [new RegExp(`^${N}% of it leaves with the chopped team\\.$`), 'El $1% se va con el equipo eliminado.'],
+  [new RegExp(`^With the bye day on, the chop never waits more than ${N} hours, so it lands on the bye day\\.$`),
+    'Con el día de descanso activado, la eliminación nunca espera más de $1 horas, así que cae en el día de descanso.'],
+  [new RegExp(`^The last team standing is decided in week ${N}\\.$`), 'El último equipo en pie se decide en la semana $1.'],
+  [new RegExp(`^The final ${N} is decided in week ${N}\\.$`), 'La final de $1 se decide en la semana $2.'],
+  [/^The chop runs (.+?)(?:; waivers run (.+))?\.$/, (_m, chop, claims) =>
+    `La eliminación corre ${chop}${claims ? `; los reclamos se procesan ${claims}` : ''}.`],
   [new RegExp(`^${N} games$`), '$1 partidos'],
+  [new RegExp(`^Week ${N} of ${N}$`), 'Semana $1 de $2'],
+  [new RegExp(`^Weeks ${N}–${N}(?: of ${N})?$`), (_m, a, b, end) => `Semanas ${a}–${b}${end ? ` de ${end}` : ''}`],
   [new RegExp(`\\bWeek ${N}\\b`, 'g'), 'Semana $1'],
   [new RegExp(`\\bweek ${N}\\b`, 'g'), 'semana $1'],
   [/^This week\./, 'Esta semana.'],
@@ -232,5 +252,5 @@ export function guillySentenceEs(english: string): string {
  */
 export function guillyText(language: string | null | undefined, english: string): string {
   if (language !== 'es') return english
-  return GUILLY_ES[english] ?? GUILLY_RULES_ES[english] ?? guillySentenceEs(english)
+  return GUILLY_ES[english] ?? GUILLY_RULES_ES[english] ?? GUILLY_RULES_OPTIONS_ES[english] ?? guillySentenceEs(english)
 }

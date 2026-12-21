@@ -138,4 +138,90 @@ export const GUILLY_RULES_ES: Readonly<Record<string, string>> = {
   '✓ Saved. These rules apply from the next chop.': '✓ Guardado. Estas reglas se aplican desde la próxima eliminación.',
   'Save Guilly rules': 'Guardar reglas Guilly',
   'Saving…': 'Guardando…',
+  'Set these once. AllFantasy applies them every week: chops, releases and the finale run without you.':
+    'Configúralas una vez. AllFantasy las aplica cada semana: las eliminaciones, las liberaciones y el final corren sin ti.',
+  'Add a change': 'Añadir un cambio',
+  'Add a rule': 'Añadir una regla',
+  'Add one week': 'Añadir una semana',
+  'Add a roster change': 'Añadir un cambio de plantilla',
+  'Set these weeks': 'Fijar estas semanas',
+  Repeat: 'Repetir',
+  'From week': 'Desde la semana',
+  'To week': 'Hasta la semana',
+  "What happens to the chopped team's players and money.": 'Qué pasa con los jugadores y el dinero del equipo eliminado.',
+  'What happens to the players a team loses. The team stays in and keeps its FAAB.': 'Qué pasa con los jugadores que pierde un equipo. El equipo sigue en la liga y conserva su FAAB.',
+  'Only matters if your league uses FAAB bidding.': 'Solo importa si tu liga usa pujas con FAAB.',
+  "Hours after a week's last game before the chop is final. Longer is fairer; shorter is faster.":
+    'Horas tras el último partido de la semana antes de que la eliminación sea definitiva. Más tiempo es más justo; menos es más rápido.',
+  'Right now every team has': 'Ahora mismo cada equipo tiene',
+  'Want a bigger finish? With a': '¿Quieres un final más grande? Con una',
+  ', chops stop when that many teams are left and the best total over the next three weeks wins. Pick it under Endgame.':
+    ', las eliminaciones paran cuando queden esos equipos y gana el mejor total de las tres semanas siguientes. Elígelo en Final de temporada.',
+}
+
+/**
+ * The choices the rules page lists from other files (presets, tiebreaks, endgames, FAAB, release timing, roster
+ * changes, repeat patterns), with the help line each one shows. Keyed by the English in those files.
+ */
+export const GUILLY_RULES_OPTIONS_ES: Readonly<Record<string, string>> = {
+  // lib/guillotine/rulesPresets.ts
+  Classic: 'Clásico',
+  'Small league': 'Liga pequeña',
+  'Fast & furious': 'Rápido y furioso',
+  'Bench tiebreak': 'Desempate por banquillo',
+  'One chop a week, last team standing.': 'Una eliminación por semana, último equipo en pie.',
+  'Chopped FAAB split among survivors, and a Final 3.': 'El FAAB del eliminado se reparte entre los supervivientes, y una Final 3.',
+  'Double chops on the suggested weeks.': 'Eliminaciones dobles en las semanas sugeridas.',
+  'Bench points settle a tie at the bottom first.': 'Los puntos del banquillo resuelven primero un empate en el fondo.',
+  // lib/guillotine/guillotineRules.ts
+  'Last team standing': 'Último equipo en pie',
+  'Final four': 'Final de cuatro',
+  'Final three': 'Final de tres',
+  'Final two showdown': 'Duelo final de dos',
+  'Chops continue until one team is left.': 'Las eliminaciones siguen hasta que quede un equipo.',
+  'When four teams remain, chops stop and the best total over three weeks wins.': 'Cuando quedan cuatro equipos, las eliminaciones paran y gana el mejor total de tres semanas.',
+  'When three teams remain, the best total over three weeks wins.': 'Cuando quedan tres equipos, gana el mejor total de tres semanas.',
+  'When two teams remain, the best total over three weeks wins.': 'Cuando quedan dos equipos, gana el mejor total de tres semanas.',
+  'Fewer bench points is chopped': 'Cae quien tenga menos puntos de banquillo',
+  'Fewer season points is chopped': 'Cae quien tenga menos puntos en la temporada',
+  'Lower score last week is chopped': 'Cae quien puntuó menos la semana pasada',
+  'Lower score last period is chopped': 'Cae quien puntuó menos el periodo pasado',
+  'Later draft slot is chopped (week 1 only)': 'Cae quien eligió más tarde en el draft (solo semana 1)',
+  'Later draft slot is chopped (first period only)': 'Cae quien eligió más tarde en el draft (solo primer periodo)',
+  'Commissioner decides (12 hours to pick, then the next rule)': 'Decide el comisionado (12 horas para elegir; luego, la regla siguiente)',
+  Random: 'Al azar',
+  'At the next waiver run': 'En el siguiente procesamiento de reclamos',
+  'They go on waivers and everyone claims them at the same time. In a first-come league there is no waiver run, so they are free agents at once.':
+    'Pasan a reclamos y todos los piden a la vez. En una liga por orden de llegada no hay procesamiento de reclamos, así que son agentes libres al instante.',
+  'They are free agents as soon as the chop is final.': 'Son agentes libres en cuanto la eliminación es definitiva.',
+  // lib/guillotine/faabOnChop.ts
+  'It leaves with the team': 'Se va con el equipo',
+  'Split it among the survivors': 'Repartirlo entre los supervivientes',
+  "To the week's highest scorer": 'Para el mejor de la semana',
+  "To the week's lowest surviving scorer": 'Para el superviviente con menos puntos de la semana',
+  'One team at a time, in waiver order': 'Un equipo cada vez, por prioridad de reclamo',
+  "Survivors keep the budgets they have; the chopped team's leftover is gone.": 'Los supervivientes conservan su presupuesto; lo que le sobraba al equipo eliminado desaparece.',
+  "The chopped team's leftover FAAB is shared evenly by every team still alive.": 'El FAAB que le sobraba al equipo eliminado se reparte a partes iguales entre los equipos vivos.',
+  "The chopped team's leftover FAAB goes to the surviving team with the week's top score. A tie shares it.":
+    'El FAAB que le sobraba al equipo eliminado va al superviviente con la mejor puntuación de la semana. Un empate lo reparte.',
+  "The chopped team's leftover FAAB goes to the team that just escaped the chop. A tie shares it.":
+    'El FAAB que le sobraba al equipo eliminado va al equipo que se salvó por poco. Un empate lo reparte.',
+  "The chopped team's leftover FAAB goes to the next surviving team in waiver order. Each chop pays the next team in line.":
+    'El FAAB que le sobraba al equipo eliminado va al siguiente superviviente por prioridad de reclamo. Cada eliminación paga al siguiente de la fila.',
+  // lib/guillotine/chopListOrder.ts
+  'Chop zone at the bottom': 'Zona de eliminación abajo',
+  'Chop zone on top': 'Zona de eliminación arriba',
+  'The safest team leads the list and the lowest team is last, like a standings table.': 'El equipo más seguro encabeza la lista y el más bajo va último, como una tabla de posiciones.',
+  'The team being chopped leads the list. This is how Sleeper and Yahoo show it.': 'El equipo en eliminación encabeza la lista. Así lo muestran Sleeper y Yahoo.',
+  // lib/guillotine/rosterSchedule.ts
+  'Add a starting spot': 'Añadir un puesto titular',
+  'Add bench spots': 'Añadir puestos de banquillo',
+  'Turn a bench spot into a starter': 'Convertir un puesto de banquillo en titular',
+  'Take away a starting spot': 'Quitar un puesto titular',
+  // lib/guillotine/chopPatterns.ts
+  'Every week': 'Cada semana',
+  'Every other week': 'Una semana sí y otra no',
+  'Odd weeks': 'Semanas impares',
+  'Even weeks': 'Semanas pares',
+  or: 'o',
 }
