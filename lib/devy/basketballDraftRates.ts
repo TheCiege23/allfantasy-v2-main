@@ -66,6 +66,12 @@ export type BasketballDraftRateProvenance = {
   totalDrafted: number
   /** How well the recruit -> pick join landed. Null when nothing was measured. */
   join: { collegePicksInWindow: number; matchedToRecruit: number; matchRate: number } | null
+  /** The id link, checked on drafts whose whole feeder window is stored (`recruitLinkCheck`). This is what `--min-join` gates. */
+  link?: { draftYears: number[]; collegePicksInWindow: number; matchedToRecruit: number; matchRate: number } | null
+  /** Classes left out because too few of their drafts' college picks carry an athlete id (GAPS B-06). Absent on tables measured before the guard. */
+  excludedClasses?: Array<{ classYear: number; windowIdShare: number; reason: string }>
+  /** The window id share a class had to reach to be measured. */
+  minWindowIdShare?: number
 }
 
 /**
@@ -87,6 +93,99 @@ export function basketballDraftRateFor(
 }
 
 export class BasketballMeasurementAbort extends Error {}
+
+/**
+ * The share of a class's draft window that must carry an athlete id for the class to be measured.
+ *
+ * `/draft/picks` returns no `athleteId` for most college picks before 2018 (contracts/cbbd GAPS B-06), and a pick
+ * with no id can never be matched to a recruit: he counts as undrafted. Measured 2026-12-21, classes 2009-2013
+ * read 0 of 25 top-25 recruits drafted. 0.95 keeps 2017 (98%) and later and drops 2016 (92%) and earlier.
+ */
+export const MIN_WINDOW_ID_SHARE = 0.95
+
+/**
+ * Pure: does the athlete id actually link picks to recruits? Asked only of drafts whose WHOLE feeder window is
+ * stored: a draft in year Y draws on classes Y-5..Y-1, so a pick from a class that is not stored is not a broken
+ * link, it is a class nobody fetched. Counting those as misses is what made the old check read 49% the moment
+ * the measured classes were narrowed to 2017-2021 (GAPS B-06).
+ *
+ * `classes` is EVERY stored class, not only the measured ones. Returns null when no draft qualifies.
+ */
+export function recruitLinkCheck(args: {
+  classes: ReadonlyMap<number, StoredBasketballRecruitClass>
+  drafts: ReadonlyMap<number, StoredCbbdDraftHistory>
+  draftYears: readonly number[]
+}): { draftYears: number[]; collegePicksInWindow: number; matchedToRecruit: number; matchRate: number } | null {
+  const recruitIds = new Set<number>()
+  for (const c of args.classes.values()) for (const r of c.recruits) if (r.athleteId != null) recruitIds.add(r.athleteId)
+  const fed = [...args.draftYears].sort((a, b) => a - b).filter((y) =>
+    OUTCOME_WINDOW_YEARS.every((d) => (args.classes.get(y - d)?.recruits.some((r) => r.athleteId != null)) === true),
+  )
+  if (fed.length === 0) return null
+  let collegePicksInWindow = 0
+  let matchedToRecruit = 0
+  for (const y of fed) {
+    for (const p of args.drafts.get(y)?.picks ?? []) {
+      if (!p.college || p.athleteId == null) continue
+      collegePicksInWindow++
+      if (recruitIds.has(p.athleteId)) matchedToRecruit++
+    }
+  }
+  return { draftYears: fed, collegePicksInWindow, matchedToRecruit, matchRate: Number((matchedToRecruit / Math.max(1, collegePicksInWindow)).toFixed(4)) }
+}
+
+export type ClassIdCoverage = {
+  classYear: number
+  /** College picks across the class's five drafts, and how many carry an athlete id. */
+  collegePicks: number
+  withAthleteId: number
+  windowIdShare: number
+  /** Recruits in the class that carry an athlete id. */
+  recruitsWithId: number
+  /** Null when the class may be measured; otherwise why it is left out. */
+  excluded: string | null
+}
+
+/**
+ * Pure: for each stored class, can its drafted recruits be counted? A class is left out when a draft in its
+ * window is not stored, when the share of that window's college picks carrying an athlete id is under
+ * `minShare`, or when none of its own recruits carries an id (the 2012 class). Leaving a class out is the
+ * honest result: including it would lower every rate without saying so, and the join check cannot see it
+ * because a pick with no id is in neither its numerator nor its denominator.
+ */
+export function classIdCoverage(args: {
+  classes: ReadonlyMap<number, StoredBasketballRecruitClass>
+  drafts: ReadonlyMap<number, StoredCbbdDraftHistory>
+  minShare?: number
+}): ClassIdCoverage[] {
+  const minShare = args.minShare ?? MIN_WINDOW_ID_SHARE
+  const out: ClassIdCoverage[] = []
+  for (const classYear of [...args.classes.keys()].sort((a, b) => a - b)) {
+    let collegePicks = 0
+    let withAthleteId = 0
+    let missingDraft: number | null = null
+    for (const d of OUTCOME_WINDOW_YEARS) {
+      const row = args.drafts.get(classYear + d)
+      if (!row || row.picks.length === 0) {
+        missingDraft = missingDraft ?? classYear + d
+        continue
+      }
+      for (const p of row.picks) {
+        if (!p.college) continue
+        collegePicks++
+        if (p.athleteId != null) withAthleteId++
+      }
+    }
+    const windowIdShare = collegePicks === 0 ? 0 : Number((withAthleteId / collegePicks).toFixed(4))
+    const recruitsWithId = args.classes.get(classYear)!.recruits.filter((r) => r.athleteId != null).length
+    let excluded: string | null = null
+    if (missingDraft != null) excluded = `the ${missingDraft} draft is not stored`
+    else if (recruitsWithId === 0) excluded = 'no recruit in the class carries an athlete id'
+    else if (windowIdShare < minShare) excluded = `only ${(windowIdShare * 100).toFixed(0)}% of its drafts' college picks carry an athlete id (needs ${(minShare * 100).toFixed(0)}%)`
+    out.push({ classYear, collegePicks, withAthleteId, windowIdShare, recruitsWithId, excluded })
+  }
+  return out
+}
 
 /**
  * Pure: stored recruit classes + stored draft history -> cells. Aborts rather than measuring a class whose
@@ -197,8 +296,20 @@ export const EMPTY_PROVENANCE: BasketballDraftRateProvenance = {
 export function renderBasketballDraftRatesFile(measured: { cells: BasketballDraftRateCell[]; provenance: BasketballDraftRateProvenance } | null): string {
   const provenance = measured?.provenance ?? EMPTY_PROVENANCE
   const cells = measured?.cells ?? []
+  const link = provenance.link
+  const left = provenance.excludedClasses ?? []
+  const measuredHeader = [
+    ` * Measured from stored CBBD recruiting classes ${provenance.recruitClasses.join(', ')}`,
+    ` * against stored NBA drafts ${provenance.draftYears.join(', ')}.`,
+    link
+      ? ` * Athlete-id link: ${link.matchedToRecruit} of ${link.collegePicksInWindow} college picks in drafts ${link.draftYears.join(', ')} matched a stored recruit (${(link.matchRate * 100).toFixed(1)}%).`
+      : ` * Recruit -> pick join: ${provenance.join?.matchedToRecruit ?? 0} of ${provenance.join?.collegePicksInWindow ?? 0} college picks matched a stored recruit (${((provenance.join?.matchRate ?? 0) * 100).toFixed(1)}%).`,
+    ...(left.length
+      ? [` * Classes left out, because their drafts lack athlete ids (contracts/cbbd GAPS B-06): ${left.map((c) => c.classYear).join(', ')}.`]
+      : []),
+  ].join('\n')
   const header = measured
-    ? ` * Measured from stored CBBD recruiting classes ${provenance.recruitClasses.join(', ')}\n * against stored NBA drafts ${provenance.draftYears.join(', ')}.\n * Recruit -> pick join: ${provenance.join!.matchedToRecruit} of ${provenance.join!.collegePicksInWindow} college picks matched a stored recruit (${(provenance.join!.matchRate * 100).toFixed(1)}%).`
+    ? measuredHeader
     : ` * 🛑 EMPTY ON PURPOSE — NOT MEASURED. No basketball recruiting rows are stored and no rate has been\n * measured, so every lookup returns null and every earlier-class NBA prospect withholds. Do not fill this by\n * hand. Run the steps in contracts/cbbd/GAPS.md B-05, then scripts/basketball-devy-draft-rate-backfill.ts.`
   return `/**
  * GENERATED by scripts/basketball-devy-draft-rate-backfill.ts — do not edit by hand.
