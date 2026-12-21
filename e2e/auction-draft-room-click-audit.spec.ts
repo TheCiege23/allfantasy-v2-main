@@ -867,7 +867,8 @@ test.describe('@auction-draft-room click audit', () => {
     await expect(desktop.getByTestId('auction-bid-button').first()).toBeEnabled()
     await clickHydrated(desktop.getByTestId('auction-bid-button').first())
     await expect.poll(() => mocks.getBidRequests().length).toBeGreaterThan(0)
-    await expect(desktop.getByTestId('auction-highest-bidder').first()).toContainText('Alpha')
+    // The viewer placed that bid, and the spotlight tells the leader so in the second person.
+    await expect(desktop.getByTestId('auction-highest-bidder').first()).toContainText('You lead')
 
     // Resolve flow updates budget + roster assignment.
     const resolveRequestsBefore = mocks.getResolveRequests().length

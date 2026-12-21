@@ -18,7 +18,9 @@ test.describe("@growth seo + aso click audit", () => {
     expect(xShareHref ?? "").toContain("twitter.com/intent/tweet")
     expect(fbShareHref ?? "").toContain("facebook.com/sharer/sharer.php")
     expect(liShareHref ?? "").toContain("linkedin.com/sharing/share-offsite/")
-    expect(xShareHref ?? "").toContain(encodeURIComponent("https://www.allfantasy.ai/tools/trade-analyzer"))
+    // The page shares its own canonical address. The origin comes from the environment (the real
+    // domain in production, localhost here), so the check is on the page path, not on one host.
+    expect(decodeURIComponent(xShareHref ?? "")).toMatch(/[?&]url=https?:\/\/[^/&]+\/tools\/trade-analyzer(&|$)/)
 
     await clickHydrated(page.getByTestId("tool-landing-install-link"))
     await expect(page).toHaveURL(/\/install$/, { timeout: 20_000 })
