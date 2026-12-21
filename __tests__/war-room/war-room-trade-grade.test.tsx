@@ -128,7 +128,7 @@ describe('wiring', () => {
 
     it(`${kind}: 🛑 the panel never shows the private verdict — no grade is "Not graded" (2026-09-29)`, () => {
       const src = code(panel).replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-      expect(src).toMatch(new RegExp(`<WarRoomTradeGradeLine grade=\\{tradeGrade\\} testId="${kind}-war-room-trade-grade" />`))
+      expect(src).toMatch(new RegExp(`<WarRoomTradeGradeLine grade=\\{tradeGrade\\} testId="${kind}-war-room-trade-grade"[^>]*/>`))
       expect(src).not.toMatch(/tradeAnalysis\.verdict|tradeAnalysis\.valueDelta/)
       expect(src).toMatch(/setTradeGrade\(analyzed\.tradeGrade \?\? null\)/)
     })
