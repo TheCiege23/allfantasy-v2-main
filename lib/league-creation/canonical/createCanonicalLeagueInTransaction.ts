@@ -644,6 +644,19 @@ export async function createCanonicalLeagueInTransaction(
   const isGuillotine = formatId === 'guillotine'
   const guillotineEndgame = resolveGuillotineEndgame({ settings: { ...mergedSettings, conceptSetup: body.conceptSetup } })
   if (isGuillotine) mergedSettings.guillotineEndgame = guillotineEndgame.format
+  /*
+   * A GUILLY LEAGUE HAS NO PLAYOFFS (owner, 2026-12-21): the last team standing wins. The league columns were
+   * already empty, but the settings kept the default bracket every format starts from (6 teams, 3 rounds), and
+   * anything reading settings saw a playoff field. Cleared the way season-total best ball's is, above.
+   */
+  if (isGuillotine) {
+    mergedSettings.playoff_team_count = 0
+    mergedSettings.playoffSettings = { ...foundationDefaults.playoffSettings, playoffTeams: 0, playoff_team_count: 0, playoffStartWeek: null, playoff_start_week: null }
+    const structure = mergedSettings.playoff_structure
+    if (structure && typeof structure === 'object' && !Array.isArray(structure)) {
+      mergedSettings.playoff_structure = { ...structure, playoff_team_count: 0, playoff_start_week: null }
+    }
+  }
   // Best ball Guilly: lineups set themselves (lib/guillotine/guillotineBestBall.ts). The settings flag,
   // never `bestBallMode`, which would make this a Best Ball league everywhere.
   if (isGuillotine && body.conceptSetup?.guillotineBestBall === true) mergedSettings[GUILLOTINE_BEST_BALL_KEY] = true
