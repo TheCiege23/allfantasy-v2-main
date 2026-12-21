@@ -34,7 +34,9 @@ async function visitRoom(browser, leagueId, room, uid, sport, season) {
       String(error.message).trim().split('\n')[0].slice(0, 120))
   }
 }
+const sessions = new Map()
 async function login(uid) {
+  if (sessions.has(uid)) return sessions.get(uid)
   assert.equal(E.RAILWAY_SERVICE_NAME, 'salary-cap-worker')
   const host = 'http://salary-cap-web.railway.internal:' + Number(E.CAP_QA_PORT || 3000)
   const email = uid + '@example.invalid',
@@ -77,7 +79,8 @@ async function login(uid) {
   })
   const s = await request('/api/auth/session')
   assert.equal((await s.json()).user?.id, uid, 'session')
-  return { request, cookies, host }
+  sessions.set(uid, { request, cookies, host })
+  return sessions.get(uid)
 }
 async function checkWeb(browser, leagueId, room, uid, sport, season) {
   const { request, cookies, host } = await login(uid)
@@ -215,19 +218,23 @@ async function reclaimFixture(leagueId) {
 async function run() {
   if (E.CAP_QA_INTERRUPTED) await reclaimFixture(E.CAP_QA_INTERRUPTED)
   assert.equal(await db.league.count(), 0, 'Dedicated test database must be empty')
+  const managers = Array.from({ length: 6 }, () => randomUUID())
   const browser = E.CAP_QA_BROWSER === '1' ? await openBrowser() : null
   try {
     const tenantId = 'allfantasy'
     const groups = { a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
     const sports = E.CAP_QA_GROUP ? groups[E.CAP_QA_GROUP] : [...groups.a, ...groups.b]
     assert.ok(Array.isArray(sports) && sports.length > 0)
+    await db.appUser.createMany({
+      data: managers.map(id => ({ id, email: id + '@example.invalid', username: 'qa' + id.slice(0, 12) })),
+    })
     for (const sport of sports) {
-      const uid = randomUUID(),
-        other = randomUUID(),
+      const uid = managers[0],
+        other = managers[1],
         leagueId = randomUUID(),
         a = randomUUID(),
         b = randomUUID()
-      const owners = [uid, other, randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+      const owners = managers
       const ids = [a, b, randomUUID(), randomUUID(), randomUUID(), randomUUID()]
       const position = { NFL: 'QB', NBA: 'PG', MLB: 'OF', NHL: 'C', NCAAF: 'QB', NCAAB: 'PG', SOCCER: 'FWD' }[
         sport
@@ -236,9 +243,6 @@ async function run() {
       const shape = redraftPlayoffShapeFor({ leagueType: 'redraft', sport, leagueSize: 6 })
       const weekly = { sportConfig: { lineupMode: 'weekly' } }
       const createdAt = new Date('2025-01-01')
-      await db.appUser.createMany({
-        data: owners.map((id) => ({ id, email: id + '@example.invalid', username: 'qa' + id.slice(0, 12) })),
-      })
       try {
         const actions = E.CAP_QA_ACTIONS === '1'
           ? await require('./salary-cap-staging-actions.cjs')({leagueId,owners,ids,sport,position,login}) : null
@@ -588,11 +592,11 @@ async function run() {
         await db.playerWeeklyScore.deleteMany({ where: { playerId: { startsWith: 'test-' + leagueId + '-' } } })
         await db.draftPoolCache.deleteMany({ where: { leagueId } })
         await db.league.deleteMany({ where: { id: leagueId, tenantId, userId: uid } })
-        await db.appUser.deleteMany({ where: { id: { in: owners }, email: { endsWith: '@example.invalid' } } })
       }
     }
   } finally {
     await browser?.close()
+    await db.appUser.deleteMany({ where: { id: { in: managers }, email: { endsWith: '@example.invalid' } } })
   }
 }
 run()

@@ -49,10 +49,10 @@ export function readContractYears(source: unknown): number | undefined {
   return Number.isSafeInteger(Number(value)) ? Number(value) : NaN
 }
 
-/** What an auction sale took from the winner's budget: the signed salary in a Salary Cap startup, else the bid. */
+/** Startup budgets use discounted salary. Rookie auctions debit the full bid. */
 export function auctionPickCost(pick: { amount?: number | null; pickMetadata?: unknown }): number {
-  const receipt = (pick.pickMetadata as { salaryCap?: { salary?: unknown } } | null | undefined)?.salaryCap
-  const cost = typeof receipt?.salary === 'number' ? receipt.salary : pick.amount
+  const receipt = (pick.pickMetadata as { salaryCap?: { salary?: unknown; rookie?: boolean } } | null | undefined)?.salaryCap
+  const cost = !receipt?.rookie && typeof receipt?.salary === 'number' ? receipt.salary : pick.amount
   return typeof cost === 'number' && cost > 0 ? cost : 0
 }
 

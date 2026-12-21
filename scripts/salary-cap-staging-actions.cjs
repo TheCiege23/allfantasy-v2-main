@@ -37,11 +37,14 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
   const api = (idx, route, body, denied = false) => call(idx, draft + route, body, 'POST', denied)
   async function cron(route) {
     assert.ok(E.CRON_SECRET)
-    const response = await fetch('http://salary-cap-web.railway.internal:3000/api/cron/' + route, {
-      headers: { authorization: 'Bearer ' + E.CRON_SECRET }, redirect: 'error', signal: AbortSignal.timeout(90000),
-    })
-    const data = await response.json().catch(() => null)
-    assert.ok(response.ok && data && !data.disabled && !data.skipped, route + ' cron ' + response.status + ' ' + Object.keys(data || {}).slice(0,6))
+    const path = '/api/cron/' + route.split('?')[0]
+    const fast = route !== 'season-week-roll'
+    const args = [fast ? 'scripts/cron-fast-tier-loop.mjs' : 'scripts/cron-dispatch.mjs', '--path', path]
+    if (fast) args.push('--once')
+    const { stdout } = await require('node:util').promisify(require('node:child_process').execFile)(
+      process.execPath, args, { timeout: 120000, env: { PATH:E.PATH, CRON_SECRET:E.CRON_SECRET,
+        APP_URL:'http://salary-cap-web.railway.internal:3000' } })
+    assert.ok(stdout.includes(path) && /\bOK\b/i.test(stdout), 'scheduler did not confirm ' + path)
   }
   async function create() {
     const options = require('../lib/league-creation/options-catalog')
@@ -50,7 +53,7 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
     const counts = options.getAllowedTeamCountsFromCatalog(catalog, 'salary_cap', sport)
     const name = 'QA Cap ' + sport + ' ' + leagueId.slice(0,8)
     try {
-      const created = await call(0, '/api/leagues', { concept: 'salary_cap', sport, leagueName: name,
+      const created = await call(0, '/api/leagues', { concept: 'salary_cap', sport, leagueName: name, soccerPipeline: sport === 'SOCCER' ? 'euro' : undefined,
         scoringPreset: presets.find(x => /points|half_ppr/.test(x)) || presets[0], teamCount: counts.includes(8) ? 8 : counts[0] })
       const id = created.league.id
       const l = await db.league.findUniqueOrThrow({ where: { id } })
@@ -75,6 +78,11 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
       await control('resume')
       assert.equal(await status(), 'in_progress')
     })
+    await exercise('swap-and-restore',async()=>{
+      await control('swap_manager',{fromSlot:2,toSlot:3})
+      await control('swap_manager',{fromSlot:2,toSlot:3})
+    })
+    await exercise('undo-requires-reason',()=>control('undo_pick',{},0,true))
     await exercise('reset-clock', () => control('reset_timer'))
     await exercise('queue', async () => {
       const items = [0,1].map(i => ({ playerId: 'test-' + leagueId + '-rookie-' + i, playerName: 'Test ' + i, position, team: 'FA' }))

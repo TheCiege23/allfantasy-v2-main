@@ -44,6 +44,7 @@ describe('what an auction sale cost the winner', () => {
   it('is the signed salary, or the bid for sales recorded before discounts', () => {
     expect(auctionPickCost({ amount: 40, pickMetadata: { salaryCap: { salary: 34 } } })).toBe(34)
     expect(auctionPickCost({ amount: 40, pickMetadata: { salaryCap: {} } })).toBe(40)
+    expect(auctionPickCost({ amount: 40, pickMetadata: { salaryCap: { rookie: true, salary: 34 } } })).toBe(40)
     expect(auctionPickCost({ amount: null })).toBe(0)
   })
 })

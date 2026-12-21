@@ -17,13 +17,23 @@ export function CommissionerDraftControls({
   const run = useCallback(
     async (action: string) => {
       if (disabled) return
+      let body: Record<string, unknown> = {}
+      if (action === 'undo_pick') {
+        const reason = window.prompt('Why are you undoing the last pick? This will appear in the draft log.')?.trim()
+        if (!reason) return
+        if (reason.length > 500) {
+          window.alert('Please keep the reason to 500 characters or fewer.')
+          return
+        }
+        body = { ...body, reason }
+      }
       setBusy(action)
       try {
         const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/actions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ action }),
+          body: JSON.stringify({ action, ...body }),
         })
         const data = await res.json().catch(() => ({}))
         if (!res.ok) {

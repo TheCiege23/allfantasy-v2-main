@@ -622,7 +622,7 @@ async function _resolveAuctionWinCore(
           source: 'user',
           amount,
           pickedAt: now,
-          pickMetadata: json({ archive: { eventId: archived.eventId, context: archived.context, timing: archived.selected, clockAllowanceSeconds: session.timerSeconds, selectionRosterId: winnerRosterId, auctionBudgetPerTeam: session.auctionBudgetPerTeam ?? DEFAULT_BUDGET, auctionEvidence: { version: 'auction-award-v1', capturedAt: now.toISOString(), rosterId: winnerRosterId, budgetBefore: budgets[winnerRosterId], slotsRemaining: auctionRosterSpotsRemaining(session, winnerRosterId, session.picks.filter(p => p.rosterId === winnerRosterId).length), minimumBid: config.minBid } } }),
+          pickMetadata: json({ archive: { eventId: archived.eventId, context: archived.context, timing: archived.selected, clockAllowanceSeconds: session.timerSeconds, selectionRosterId: winnerRosterId, auctionBudgetPerTeam: session.auctionBudgetPerTeam ?? DEFAULT_BUDGET, auctionEvidence: { version: 'auction-award-v1', nominationIndex, capturedAt: now.toISOString(), rosterId: winnerRosterId, budgetBefore: budgets[winnerRosterId], slotsRemaining: auctionRosterSpotsRemaining(session, winnerRosterId, session.picks.filter(p => p.rosterId === winnerRosterId).length), minimumBid: config.minBid } } }),
         },
       })
 

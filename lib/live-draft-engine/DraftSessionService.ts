@@ -1272,6 +1272,13 @@ export async function undoLastPick(
   // leave that player on a roster with no pick behind him.
   if (session.status === COMPLETED_DRAFT_SESSION_STATUS) return false
   const last = session.picks[0]
+  const metadata = last.pickMetadata as { salaryCap?: unknown; archive?: { auctionEvidence?: { nominationIndex?: number } } } | null
+  const auction = session.draftType === 'auction' && metadata?.salaryCap && session.auctionState &&
+    typeof session.auctionState === 'object' && !Array.isArray(session.auctionState)
+    ? session.auctionState : null
+  // A later live nomination has its own bids. Never silently displace it with a correction.
+  if (auction?.currentNomination) return false
+  const nominationIndex = metadata?.archive?.auctionEvidence?.nominationIndex
   const reason = typeof options?.reason === 'string' ? options.reason.trim() : ''
   const actorUserId = options?.actorUserId ?? null
 
@@ -1301,6 +1308,9 @@ export async function undoLastPick(
     const refund = session.draftType === 'auction' && last.rosterId ? auctionPickCost(last) : 0
     const refundedBudgets = refund ? refundAuctionBudget(session.auctionBudgets, last.rosterId!, refund) : null
     await tx.draftPick.delete({ where: { id: last.id } })
+    const restoreAuction = auction && Number.isInteger(nominationIndex)
+      ? { auctionState: { ...auction, nominationOrderIndex: nominationIndex, bidTimerEndAt: freshTimerEndAt?.toISOString() ?? null } as Prisma.InputJsonValue }
+      : {}
     let updatedSession: Parameters<typeof recordArchiveEvent>[1] = session
     if (freshTimerEndAt !== null) {
       updatedSession = await tx.draftSession.update({
@@ -1311,13 +1321,14 @@ export async function undoLastPick(
           timerEndAt: freshTimerEndAt,
           pausedRemainingSeconds: null,
           overnightFrozenPickSeconds: null,
+          ...restoreAuction,
           ...(refundedBudgets ? { auctionBudgets: refundedBudgets } : {}),
         },
       })
     } else {
       updatedSession = await tx.draftSession.update({
         where: { id: session.id, ...(session.draftType === 'auction' && { version: session.version }) },
-        data: { version: { increment: 1 }, updatedAt: new Date(), ...(refundedBudgets ? { auctionBudgets: refundedBudgets } : {}) },
+        data: { version: { increment: 1 }, updatedAt: new Date(), ...restoreAuction, ...(refundedBudgets ? { auctionBudgets: refundedBudgets } : {}) },
       })
     }
     await syncDraftProgressPointer(tx as any, session.id)

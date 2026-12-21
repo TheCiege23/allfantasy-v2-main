@@ -263,6 +263,15 @@ export default function CommissionerTab({ leagueId }: LeagueTabProps) {
   }
 
   const runDraftControl = async (action: string, body?: Record<string, unknown>) => {
+    if (action === 'undo_pick') {
+      const reason = window.prompt('Why are you undoing the last pick? This will appear in the draft log.')?.trim()
+      if (!reason) return
+      if (reason.length > 500) {
+        window.alert('Please keep the reason to 500 characters or fewer.')
+        return
+      }
+      body = { ...body, reason }
+    }
     setSaving(`draft_${action}`)
     try {
       const res = await fetch(draftControlsUrl, {

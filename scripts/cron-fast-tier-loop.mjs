@@ -588,7 +588,11 @@ function parseArgs(argv) {
   }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
-    if (a === '--window-minutes') args.windowMinutes = Number(argv[++i]) || DEFAULT_WINDOW_MINUTES
+    if (a === '--path') {
+      const path = argv[++i]
+      if (!path || !path.startsWith('/api/cron/')) throw new Error('Expected a registered cron path')
+      args.path = path
+    } else if (a === '--window-minutes') args.windowMinutes = Number(argv[++i]) || DEFAULT_WINDOW_MINUTES
     else if (a === '--timeout') args.timeoutMs = Number(argv[++i]) || DEFAULT_TIMEOUT_MS
     else if (a === '--once') args.once = true
     else if (a === '--dry-run') args.dryRun = true
@@ -644,7 +648,9 @@ async function main() {
   const { fast, excluded } = classifyCrons(withFastTierOperationalOverlays(readVercelCrons()))
 
   const jobs = []
+  if (args.path && !fast.some(c => c.path === args.path)) throw new Error('No matching fast-tier job')
   for (const c of fast) {
+    if (args.path && c.path !== args.path) continue
     const intervalMs = intervalMsForSchedule(c.schedule)
     if (intervalMs == null) {
       // Classified fast but not parseable here — report it rather than silently dropping it.
