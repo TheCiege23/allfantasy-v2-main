@@ -26,6 +26,13 @@ const ROUTE = fs.readFileSync(
 
 const idx = (needle: string) => ROUTE.indexOf(needle)
 
+it('grounds the first response in the verified salary league and discards it on a league switch', () => {
+  const fastPath = ROUTE.slice(idx('const chimmyToolLoopEnabled'), idx('let loop = await runChimmyToolLoop'))
+  expect(fastPath).toContain("leagueSnapshot.leagueType?.toLowerCase() === 'salary_cap'")
+  expect(fastPath).toContain('buildSalaryCapContextForChimmy(leagueSnapshot.id, userId, message)')
+  expect(fastPath.slice(fastPath.indexOf('groundingLine:'))).toContain('Discard it if you change leagues.')
+})
+
 /*
  * The prompt moved out of the route (2026-10-11) so `@chimmy` in league chat and DMs runs the SAME
  * tool loop with the SAME instructions. Its shape is asserted where it now lives; the route is still
