@@ -134,6 +134,16 @@ import { shouldVerifyCurrentNbaRoster, loadNbaSurvivorRosterEligibility, nbaSurv
 
 const DEFAULT_LIMIT = 300
 const DEVY_POOL_LIMIT = 200
+
+/**
+ * Which college players fill the pool, best first. Football has a real devy ADP (Fantrax). Basketball has none:
+ * every NCAAB row's `devyAdp` is null, so ordering by it returned an arbitrary 200 of about 5,500 players. There
+ * the order is national recruiting rank (`lib/devy/ncaabProspectProfile.ts`), nulls last, then id so the page is
+ * the same on every load.
+ */
+function devyPoolOrderBy(devySport: string | null | undefined) {
+  return devySport === 'NCAAB' ? [{ recruitingRanking: 'asc' as const }, { id: 'asc' as const }] : { devyAdp: 'asc' as const }
+}
 const IDP_POOL_LIMIT = 200
 const IDP_POSITIONS = ['DE', 'DT', 'LB', 'CB', 'S']
 const ADP_IMPORT_SOURCES_EXCLUDED = ['ai_adp', 'allfantasy_app', 'custom', 'consensus']
@@ -1644,7 +1654,7 @@ async function buildResolvedDraftPoolForLeague(
       .findMany({
         where: { devyEligible: true, graduatedToNFL: false, ...devySchoolWhere, ...(devySport ? { sport: devySport } : {}), ...(devySport === 'NCAAB' ? { id: { in: await currentNcaabIds() }, source: 'espn_ncaab_roster' } : {}) },
         take: DEVY_POOL_LIMIT,
-        orderBy: { devyAdp: 'asc' },
+        orderBy: devyPoolOrderBy(devySport),
       })
       .catch(() => [] as any[])
     rawList = devyPlayers.map((p: any) => ({
@@ -1857,7 +1867,7 @@ async function buildResolvedDraftPoolForLeague(
       .findMany({
         where: { devyEligible: true, graduatedToNFL: false, ...devySchoolWhere, ...(mergeDevySport ? { sport: mergeDevySport } : {}), ...(mergeDevySport === 'NCAAB' ? { id: { in: await currentNcaabIds() }, source: 'espn_ncaab_roster' } : {}) },
         take: DEVY_POOL_LIMIT,
-        orderBy: { devyAdp: 'asc' },
+        orderBy: devyPoolOrderBy(mergeDevySport),
       })
       .catch(() => [] as any[])
     for (const p of devyPlayers) {
