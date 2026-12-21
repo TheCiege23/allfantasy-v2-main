@@ -13,6 +13,8 @@ import { evaluateLineupSafety } from '@/lib/guillotine-war-room/guillotineLineup
 import { buildFaabPlan } from '@/lib/guillotine-war-room/guillotineFaabEngine'
 import { buildWaiverRecommendations } from '@/lib/guillotine-war-room/guillotineWaiverEngine'
 import { evaluateDroppedPlayers } from '@/lib/guillotine-war-room/guillotineDroppedPlayerEngine'
+import { guillotineTradeFacts } from '@/lib/guillotine-war-room/guillotineTradeEngine'
+import { warRoomTradeAnalysisForClient } from '@/lib/decision-os/trade/warRoomTradeView'
 import type { GuillotinePlayerFact, GuillotineWarRoomContext } from '@/lib/guillotine-war-room/types'
 
 export const GUILLOTINE_HARNESS_TABS = ['guillotine', 'war_room'] as const
@@ -243,6 +245,13 @@ export function guillotineWarRoomState(mood: GuillotineHarnessMood) {
     playerId: `p-${i}`, playerName, position, team, slotType: starter ? position : 'BN', isStarterSlot: starter,
     injuryStatus: injury, adp: 20 + i * 9, weekProjection: proj, seasonAvgActual: avg, hasNoValueSignal: false,
   }))
+  // Two rivals carry a few labelled fixture players, so the trade analyzer's "player you get" list has choices.
+  const rivalIds = ids.filter((id) => id !== s.myRosterId && CHOPPED[id] == null).slice(0, 2)
+  const RIVAL_PLAYERS: [string, string, string, number][] = [['Andre Voss', 'RB', 'PHI', 14.9], ['Kellen Shaw', 'WR', 'MIN', 13.3], ['Miles Tran', 'TE', 'BAL', 9.1]]
+  const rivalPlayers: Record<string, GuillotinePlayerFact[]> = Object.fromEntries(rivalIds.map((id, t) => [id, RIVAL_PLAYERS.map(([playerName, position, team, proj], i) => ({
+    playerId: `rv-${t}-${i}`, playerName: t === 0 ? playerName : `${playerName} Jr.`, position, team, slotType: position, isStarterSlot: true,
+    injuryStatus: null, adp: 30 + t * 20 + i * 11, weekProjection: proj, seasonAvgActual: proj, hasNoValueSignal: false,
+  }))]))
   const now = new Date().toISOString()
   const context: GuillotineWarRoomContext = {
     leagueId: GUILLOTINE_LEAGUE_ID, leagueType: 'guillotine', sport: 'NFL', season: 2026, currentWeek: GUILLOTINE_WEEK,
@@ -267,7 +276,7 @@ export function guillotineWarRoomState(mood: GuillotineHarnessMood) {
     eliminatedTeamCount: 3,
     teams: ids.map((id) => ({
       rosterId: id, ownerId: `u-${id}`, ownerName: NAMES[id]!, teamName: NAMES[id]!, isUserTeam: id === s.myRosterId,
-      eliminated: CHOPPED[id] != null, faabRemaining: id === s.myRosterId ? 64 : 40, players: id === s.myRosterId ? players : [],
+      eliminated: CHOPPED[id] != null, faabRemaining: id === s.myRosterId ? 64 : 40, players: id === s.myRosterId ? players : (rivalPlayers[id] ?? []),
     })),
     droppedPlayers: s.home.lastChop.releases.map((r) => ({
       playerId: r.playerId, playerName: r.playerName, position: r.position, team: r.team, fromEliminatedRosterId: 'r10', availableAt: r.availableAt, adp: 60,
@@ -311,8 +320,9 @@ export function installGuillotineHarnessFetch(mood: GuillotineHarnessMood) {
       }
     }
     if (p === `/api/leagues/${GUILLOTINE_LEAGUE_ID}/guillotine-war-room` && method === 'GET') return json(guillotineWarRoomState(mood))
-    // The War Room's tool buttons, answered by the real engines over the fixture league (the trade analyzer is
-    // not: its grade comes from a server-side value service).
+    // The War Room's tool buttons, answered by the real engines over the fixture league. The trade analyzer's
+    // facts are the real engine's; its GRADE comes from a server-side value service, so the harness sends a
+    // made-up one when both sides are filled and the real "add something to both sides" reason otherwise.
     const toolMatch = p.match(new RegExp(`^/api/leagues/${GUILLOTINE_LEAGUE_ID}/guillotine-war-room/([a-z-]+)$`))
     if (toolMatch && method === 'POST') {
       const { context } = guillotineWarRoomState(mood)
@@ -322,6 +332,18 @@ export function installGuillotineHarnessFetch(mood: GuillotineHarnessMood) {
       if (toolMatch[1] === 'faab-plan') return json({ faab: buildFaabPlan(context, mine) })
       if (toolMatch[1] === 'waivers') return json({ waivers: buildWaiverRecommendations(context, mine) })
       if (toolMatch[1] === 'dropped-players') return json({ droppedPlayers: evaluateDroppedPlayers(context, mine) })
+      if (toolMatch[1] === 'trade-analyze') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { outgoingPlayerIds?: string[]; incomingPlayerIds?: string[] }
+        const outgoingPlayerIds = body.outgoingPlayerIds ?? []
+        const incomingPlayerIds = body.incomingPlayerIds ?? []
+        const bothSides = outgoingPlayerIds.length > 0 && incomingPlayerIds.length > 0
+        return json({
+          tradeAnalysis: warRoomTradeAnalysisForClient(guillotineTradeFacts(context, { rosterId: mine, outgoingPlayerIds, incomingPlayerIds })),
+          tradeGrade: bothSides
+            ? { graded: true, letter: 'B', partnerLetter: 'C', label: '', giveValue: 4210, getValue: 4875 }
+            : { graded: false, reason: 'Add something to both sides to grade this trade.' },
+        })
+      }
     }
     if (p === '/api/subscription/entitlements') return json({ hasAccess: true, entitlement: { plans: ['pro'], status: 'active' } })
     if (p === '/api/guest-mode/status') return json({ isGuest: false })

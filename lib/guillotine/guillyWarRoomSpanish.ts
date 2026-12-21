@@ -124,6 +124,11 @@ export const GUILLY_WARROOM_ES: Record<string, string> = {
 
   // Trades.
   'No players resolved for this trade.': 'No se encontraron los jugadores de este cambio.',
+  // The trade grade line (WarRoomTradeGradeLine) and the three reasons the War Room grader itself gives.
+  'Not graded:': 'Sin nota:',
+  'This trade could not be graded just now.': 'Este cambio no se pudo calificar por ahora.',
+  'Add something to both sides to grade this trade.': 'Agrega algo a ambos lados para calificar este cambio.',
+  'Trades are disabled in this league.': 'Los cambios están desactivados en esta liga.',
 
   // Weekly plan.
   'Your team has been chopped.': 'Tu equipo fue eliminado.',
@@ -208,6 +213,8 @@ const GUILLY_WARROOM_ES_RULES: readonly Rule[] = [
   [/^(\S+) depth(?: \(ADP ([\d.]+)\))?\.$/, (_m, pos, n) => `Profundidad en ${pos}${adp(n)}.`],
   [/^(\d+) address a current weakness — strong survival-relevant adds\.$/, '$1 cubren una debilidad actual: buenos fichajes para sobrevivir.'],
   // Trades.
+  [/^League grade: You ([A-F]) · Them ([A-F])$/, 'Nota de la liga: tú $1 · ellos $2'],
+  [/^You get ([\d,]+) for ([\d,]+) in league value$/, 'Recibes $1 por $2 en valor de liga'],
   [/^Trading (.+) worsens an elimination-risk (\S+) weakness\.$/, 'Cambiar a $1 agrava una debilidad en $2 que te acerca a la eliminación.'],
   // Weekly plan.
   [/^You are at survival risk — start a high-floor core but consider a ceiling swing(?: \(e\.g\. (.+)\))?\.$/, (_m, who) =>

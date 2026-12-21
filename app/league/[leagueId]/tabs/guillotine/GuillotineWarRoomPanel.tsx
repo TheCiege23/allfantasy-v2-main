@@ -372,7 +372,7 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
               {tradeAnalysis && (
                 <div className="mt-2 space-y-1" data-testid="guillotine-war-room-trade-analyze-result">
                   {/* 🛑 THE GRADE IS THE VERDICT (2026-09-29). The engine's own accept/reject/neutral is never shown. */}
-                  <WarRoomTradeGradeLine grade={tradeGrade} testId="guillotine-war-room-trade-grade" />
+                  <WarRoomTradeGradeLine grade={tradeGrade} testId="guillotine-war-room-trade-grade" t={t} themed />
                   {tradeAnalysis.explanationFacts.map((f) => (<p key={f}>{t(f)}</p>))}
                   {tradeAnalysis.riskFlags.length > 0 && <ul className="mt-2 space-y-1">{tradeAnalysis.riskFlags.map((f) => (<Flag key={f}>{t(f)}</Flag>))}</ul>}
                 </div>

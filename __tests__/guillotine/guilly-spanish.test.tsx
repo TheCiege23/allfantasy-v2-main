@@ -134,8 +134,11 @@ describe('the rules page choices that come from other files', () => {
 describe('the War Room advice', () => {
   const engines = readdirSync('lib/guillotine-war-room').filter((f) => f.endsWith('.ts')).map((f) => readFileSync(`lib/guillotine-war-room/${f}`, 'utf8')).join('\n')
   const panel = readFileSync('app/league/[leagueId]/tabs/guillotine/GuillotineWarRoomPanel.tsx', 'utf8')
+  // The trade grade line and the War Room grader's own reasons, shown inside the panel's trade analyzer.
+  const gradeLine = readFileSync('app/league/[leagueId]/tabs/WarRoomTradeGradeLine.tsx', 'utf8')
+  const grader = readFileSync('lib/decision-os/trade/warRoomTradeGrade.ts', 'utf8')
   // The engines write an apostrophe as \' inside a single-quoted string.
-  const sources = `${engines}\n${panel}`.replace(/\\'/g, "'")
+  const sources = `${engines}\n${panel}\n${gradeLine}\n${grader}`.replace(/\\'/g, "'")
 
   it('every fixed sentence is still written by an engine or the panel', () => {
     // Built by the panel from an engine value: `confidence ${level}`, `${urgency} urgency`, posture with its underscore spaced.
@@ -164,6 +167,9 @@ describe('the War Room advice', () => {
     expect(es('Chopped in week 3: there is no lineup to set and no bids to make.')).toBe('Eliminado en la semana 3: no hay alineación que poner ni ofertas que hacer.')
     expect(es('9 teams alive · 3 chopped')).toBe('9 equipos vivos · 3 eliminados')
     expect(es('Questionable')).toBe('Dudoso')
+    expect(es('League grade: You B · Them C')).toBe('Nota de la liga: tú B · ellos C')
+    expect(es('You get 4,875 for 4,210 in league value')).toBe('Recibes 4,875 por 4,210 en valor de liga')
+    expect(es('Add something to both sides to grade this trade.')).toBe('Agrega algo a ambos lados para calificar este cambio.')
     expect(es('1 team chopped each week · danger within 10 points of the chop line')).toBe('1 equipo eliminado cada semana · peligro a menos de 10 puntos de la línea de corte')
     expect(es('+12.4 points over the chop line')).toBe('+12.4 puntos sobre la línea de corte')
   })
