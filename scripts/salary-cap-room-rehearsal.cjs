@@ -178,12 +178,46 @@ const { ensureDynastyNextSeason } = require('../lib/redraft/offseason/startDynas
 const { openDynastyRookieDraftsOnCalendar } = require('../lib/redraft/offseason/openRookieDraftsOnCalendar')
 const { startScheduledDynastyDrafts } = require('../lib/draft/startScheduledRedraftDrafts')
 const { resolveDraftPoolCacheContext } = require('../lib/draft-room/ensureDraftPoolReady')
+// A killed pre-deploy container cannot reach its finally block. Reclaim only
+// the explicitly named synthetic league from that interrupted rehearsal.
+async function reclaimFixture(leagueId) {
+  assert.equal(E.RAILWAY_SERVICE_NAME, 'salary-cap-worker')
+  assert.match(leagueId, /^[a-f0-9-]{36}$/)
+  const league = await db.league.findUnique({ where: { id: leagueId } })
+  if (!league) return
+  assert.equal(league.tenantId, 'allfantasy')
+  assert.equal(league.platformLeagueId, leagueId)
+  assert.equal(league.settings?.isTestLeague, true)
+  assert.equal(league.leagueType, 'salary_cap')
+  assert.equal(league.name, 'QA ' + league.sport)
+  const teams = await db.roster.findMany({ where: { leagueId } })
+  const users = teams.map(t => t.platformUserId)
+  assert.equal(new Set(users).size, 6)
+  assert.ok(users.includes(league.userId))
+  for (const id of users) {
+    const user = await db.appUser.findUniqueOrThrow({ where: { id } })
+    assert.equal(user.email, id + '@example.invalid')
+    assert.equal(user.username, 'qa' + id.slice(0,12))
+    assert.equal(await db.roster.count({ where: { platformUserId: id } }), 1)
+  }
+  await db.$transaction([
+    db.playerWeeklyScore.deleteMany({ where: { playerId: { startsWith: 'test-' + leagueId + '-' } } }),
+    db.draftPoolCache.deleteMany({ where: { leagueId } }),
+    db.league.delete({ where: { id: leagueId, userId: league.userId } }),
+    db.appUser.deleteMany({ where: { id: { in: users }, email: { endsWith: '@example.invalid' } } }),
+  ])
+  console.log('RESULT reclaimed interrupted fixture', league.sport)
+}
 async function run() {
+  if (E.CAP_QA_INTERRUPTED) await reclaimFixture(E.CAP_QA_INTERRUPTED)
   assert.equal(await db.league.count(), 0, 'Dedicated test database must be empty')
   const browser = E.CAP_QA_BROWSER === '1' ? await openBrowser() : null
   try {
     const tenantId = 'allfantasy'
-    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER']) {
+    const groups = { a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
+    const sports = E.CAP_QA_GROUP ? groups[E.CAP_QA_GROUP] : [...groups.a, ...groups.b]
+    assert.ok(Array.isArray(sports) && sports.length > 0)
+    for (const sport of sports) {
       const uid = randomUUID(),
         other = randomUUID(),
         leagueId = randomUUID(),
