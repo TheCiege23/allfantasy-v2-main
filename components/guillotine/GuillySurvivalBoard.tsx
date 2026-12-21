@@ -10,6 +10,7 @@ import { guillyHead, guillyMood, guillyRig, type GuillyMood, type GuillyScene } 
 import { GuillyRig, GuillySceneBox, type GuillyRigState } from './GuillyStage'
 import './guilly-survival-board.css'
 import { useGuillyT } from './useGuillyT'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
 /**
  * The Chop page of a Guilly league (lib/guillotine/survivalBoardModel.ts): you against the whole league,
@@ -138,10 +139,11 @@ function easternToday(now: Date): string {
  */
 function ByeDayBanner({ byeDay }: { byeDay: SurvivalBoard['byeDay'] }) {
   const t = useGuillyT()
+  const { language } = useOptionalLanguage()
   const [today, setToday] = useState<string | null>(null)
   useEffect(() => setToday(easternToday(new Date())), [])
   if (!byeDay || today !== byeDay.date) return null
-  const award = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long', hour: 'numeric', minute: '2-digit' }).format(new Date(byeDay.awardAt))
+  const award = new Intl.DateTimeFormat(language === 'es' ? 'es-US' : 'en-US', { timeZone: 'America/New_York', weekday: 'long', hour: 'numeric', minute: '2-digit' }).format(new Date(byeDay.awardAt))
   return (
     <section className="gsb-bye" data-testid="gsb-bye-day" aria-label={t('Bye day')}>
       <span className="gsb-bye-tag">{t('Bye day')}</span>
@@ -259,14 +261,15 @@ function NeedCard({ board }: { board: SurvivalBoard }) {
 }
 
 /** "Tue, Oct 1, 9:02 AM ET": a stored time, in the league's clock. */
-function easternStamp(iso: string): string {
+function easternStamp(iso: string, language?: string | null): string {
   const d = new Date(iso)
   if (!Number.isFinite(d.getTime())) return '—'
-  return `${new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d)} ET`
+  return `${new Intl.DateTimeFormat(language === 'es' ? 'es-US' : 'en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d)} ET`
 }
 
 /** A week already chopped, as a receipt: only what the chop stored, nothing inferred. */
 function ReceiptCard({ receipt, roto }: { receipt: ChopReceipt; roto: boolean }) {
+  const { language } = useOptionalLanguage()
   const t = useGuillyT()
   return (
     <section className="gsb-card gsb-receipt" aria-label={`Chop receipt, week ${receipt.week}`} data-testid="gsb-receipt">
@@ -287,11 +290,11 @@ function ReceiptCard({ receipt, roto }: { receipt: ChopReceipt; roto: boolean })
         <div><dt>{t('Chop line')}</dt><dd data-testid="gsb-receipt-line">{fmtPts(receipt.chopLine)}{roto ? ' roto' : ''}</dd></div>
         {receipt.tiebreak ? <div data-testid="gsb-receipt-tiebreak"><dt>{t('Tiebreak')}</dt><dd>{receipt.tiebreak}</dd></div> : null}
         {receipt.commissionerDecided ? <div data-testid="gsb-receipt-commish"><dt>{t('Decided by')}</dt><dd>{t('The commissioner')}</dd></div> : null}
-        {receipt.ranAt ? <div data-testid="gsb-receipt-ran"><dt>{t('Chop ran')}</dt><dd>{easternStamp(receipt.ranAt)}</dd></div> : null}
+        {receipt.ranAt ? <div data-testid="gsb-receipt-ran"><dt>{t('Chop ran')}</dt><dd>{easternStamp(receipt.ranAt, language)}</dd></div> : null}
       </dl>
       {receipt.corrections.length ? (
         <div className="gsb-receipt-corr" data-testid="gsb-receipt-corrections">
-          <p>{t('Stat corrections after the chop')}{receipt.correctedAt ? ` · ${easternStamp(receipt.correctedAt)}` : ''}</p>
+          <p>{t('Stat corrections after the chop')}{receipt.correctedAt ? ` · ${easternStamp(receipt.correctedAt, language)}` : ''}</p>
           <ul>
             {receipt.corrections.map((c) => (
               <li key={c.rosterId}>

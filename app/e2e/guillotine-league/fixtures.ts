@@ -8,6 +8,11 @@ import { buildSurvivalHistory } from '@/lib/guillotine/survivalHistory'
 import { buildChopRecords } from '@/lib/guillotine/chopReceipt'
 import { evaluateUserSurvivalRisk } from '@/lib/guillotine-war-room/guillotineSurvivalRiskEngine'
 import { buildWeeklyPlan } from '@/lib/guillotine-war-room/guillotineWeeklyPlanEngine'
+import { evaluateRosterRisk } from '@/lib/guillotine-war-room/guillotineRosterRiskEngine'
+import { evaluateLineupSafety } from '@/lib/guillotine-war-room/guillotineLineupSafetyEngine'
+import { buildFaabPlan } from '@/lib/guillotine-war-room/guillotineFaabEngine'
+import { buildWaiverRecommendations } from '@/lib/guillotine-war-room/guillotineWaiverEngine'
+import { evaluateDroppedPlayers } from '@/lib/guillotine-war-room/guillotineDroppedPlayerEngine'
 import type { GuillotinePlayerFact, GuillotineWarRoomContext } from '@/lib/guillotine-war-room/types'
 
 export const GUILLOTINE_HARNESS_TABS = ['guillotine', 'war_room'] as const
@@ -306,6 +311,18 @@ export function installGuillotineHarnessFetch(mood: GuillotineHarnessMood) {
       }
     }
     if (p === `/api/leagues/${GUILLOTINE_LEAGUE_ID}/guillotine-war-room` && method === 'GET') return json(guillotineWarRoomState(mood))
+    // The War Room's tool buttons, answered by the real engines over the fixture league (the trade analyzer is
+    // not: its grade comes from a server-side value service).
+    const toolMatch = p.match(new RegExp(`^/api/leagues/${GUILLOTINE_LEAGUE_ID}/guillotine-war-room/([a-z-]+)$`))
+    if (toolMatch && method === 'POST') {
+      const { context } = guillotineWarRoomState(mood)
+      const mine = context.userRosterId ?? ''
+      if (toolMatch[1] === 'roster-risk') return json({ rosterRisk: evaluateRosterRisk(context, mine) })
+      if (toolMatch[1] === 'lineup-safety') return json({ lineupSafety: evaluateLineupSafety(context, mine) })
+      if (toolMatch[1] === 'faab-plan') return json({ faab: buildFaabPlan(context, mine) })
+      if (toolMatch[1] === 'waivers') return json({ waivers: buildWaiverRecommendations(context, mine) })
+      if (toolMatch[1] === 'dropped-players') return json({ droppedPlayers: evaluateDroppedPlayers(context, mine) })
+    }
     if (p === '/api/subscription/entitlements') return json({ hasAccess: true, entitlement: { plans: ['pro'], status: 'active' } })
     if (p === '/api/guest-mode/status') return json({ isGuest: false })
     // Writes and AI calls are not part of a visual harness: answer "unavailable" rather than reach a route.

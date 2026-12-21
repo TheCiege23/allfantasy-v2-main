@@ -56,8 +56,17 @@ export const GUILLY_WARROOM_ES: Record<string, string> = {
   'The Guilly War Room did not load.': 'La sala de guerra de Guilly no cargó.',
   'The Guilly War Room is not available for this league.': 'La sala de guerra de Guilly no está disponible en esta liga.',
   'Tool failed.': 'La herramienta falló.',
+  'That did not run.': 'No se pudo ejecutar.',
+  'Tap the button to try again.': 'Toca el botón para intentarlo de nuevo.',
   'Ask failed.': 'No se pudo enviar la pregunta.',
   'Chimmy is temporarily unavailable — showing grounded facts only.': 'Chimmy no está disponible por ahora: solo se muestran los datos de la liga.',
+
+  // Injury designations, as the feed writes them.
+  Questionable: 'Dudoso',
+  Doubtful: 'Muy dudoso',
+  Out: 'Fuera',
+  Probable: 'Probable',
+  Suspended: 'Suspendido',
 
   // Shared by several engines.
   'Roster not found in this league.': 'No se encontró la plantilla en esta liga.',
