@@ -15,6 +15,27 @@ import { scopeLabelText } from '@/lib/core-app/shellCopy'
  * scope label ("NFL leagues") goes through shellCopy's `scopeLabelText`, as it does in the switcher.
  */
 
+/** Shell facts only. A sync timestamp is not a lineup evaluation. */
+export function HomeLoading({ count, scoped, managed, stale, paused }: {
+  count: number
+  scoped: boolean
+  managed?: number
+  stale: boolean
+  paused: boolean
+}) {
+  const m = useMessages(homePanelsMessages)
+  return (
+    <div className="af-home-loading" role="status" aria-atomic="true">
+      <strong>{!scoped && count > 0 ? m.homeCount(count) : m.loading}</strong>
+      {managed != null && managed > 0 && managed <= count && <span>{m.runCount(managed)}</span>}
+      {count > 0 && <p>{m.checking}</p>}
+      {count > 0 && (stale || paused) && (
+        <p className="af-home-loading-warning">{stale && m.delayed}{stale && paused && ' '}{paused && m.paused}</p>
+      )}
+    </div>
+  )
+}
+
 /** A filtered home says so above everything, with the way back to every league. */
 export function HomeScopeNote({ label, count, total }: { label: string; count: number; total: number }) {
   const { language } = useOptionalLanguage()
