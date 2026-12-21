@@ -809,7 +809,7 @@ export function GuillotineRulesPage({
               {t('Set these weeks')}
             </button>
             <p className="col-span-full text-[12px] text-white/50" data-testid="guillotine-pattern-weeks">
-              {patternWeeks.length === 0 ? t('No week in that range matches.') : `${describeWeeks(patternWeeks)}: ${pattern.chops === 0 ? 'no chop' : `${teams(pattern.chops)} chopped`}.`}
+              {patternWeeks.length === 0 ? t('No week in that range matches.') : t(`${describeWeeks(patternWeeks)}: ${pattern.chops === 0 ? 'no chop' : `${teams(pattern.chops)} chopped`}.`)}
             </p>
           </div>}
           {/* Only "no wipe" does anything in Wipeout, so a saved double chop is not listed there. */}
