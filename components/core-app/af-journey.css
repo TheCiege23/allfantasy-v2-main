@@ -207,8 +207,35 @@
   border-color: #9982cc;
   background: linear-gradient(115deg, #9670ee20, transparent), var(--surface);
 }
-.af-core .af-run-overview .af-review-progress { color: var(--text2); }
-.af-core .af-run-overview .af-review-go { flex-shrink: 1; max-width: 48%; }
+.af-core .af-run-overview .af-review-row { flex-wrap: wrap; gap: 12px 20px; }
+.af-core .af-run-overview .af-review-row > div { flex: 1 1 17rem; min-width: 0; }
+.af-core .af-run-overview .af-review-progress {
+  font: 650 15px/1.4 var(--field-body, sans-serif);
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+.af-core .af-run-overview h2 {
+  margin: 0;
+  color: var(--text);
+  font: 750 clamp(21px, 2.2vw, 28px)/1.18 var(--field-body, sans-serif);
+  letter-spacing: -.02em;
+}
+.af-core .af-run-overview[data-severity="bad"] { border-inline-start: 4px solid var(--bad, #ff788a); }
+.af-core .af-run-overview .af-review-go {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.af-core:has(.af-run-overview) .af-hgl .af-hgl-head .af-hgl-title {
+  font-size: clamp(18px, 1.6vw, 22px);
+  line-height: 1.25;
+}
+.af-core:has(.af-run-overview) .af-hgl .af-hgl-head .af-hgl-primary {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-line);
+}
 .af-core .af-team-quick a {
   display: inline-flex;
   min-height: 44px;
@@ -222,7 +249,7 @@
 @media (max-width: 560px) {
   .af-core .af-focus-switch { display: grid; }
   .af-core .af-focus-switch button { padding-inline: 5px; }
-  .af-core .af-run-overview .af-review-go { max-width: none; }
+  .af-core .af-run-overview .af-review-row > div { flex: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .af-core .af-focus-switch button { transition: color 150ms, background-color 150ms; }

@@ -13,7 +13,7 @@ import { rankDecisions } from '@/lib/core-app/decisionQueue'
 import type { HomeCardOrder } from '@/lib/core-app/homeCardOrder'
 import { hiddenHomeCards, type HomeSectionId } from '@/lib/core-app/homeSections'
 import { homePrefetchTargets } from '@/lib/core-app/homePrefetchTargets'
-import { HomeCustomizeLink, HomeReadFailure, HomeScopeEmpty, HomeScopeNote } from '@/components/core-app/home/HomePanels'
+import { HomeCustomizeLink, HomeLoading, HomeReadFailure, HomeScopeEmpty, HomeScopeNote } from '@/components/core-app/home/HomePanels'
 import { ChimmyBriefing } from './ChimmyBriefing'
 import type { HomeTitleOdds } from '@/lib/core-app/homeTitleOdds'
 import type { ActivityFeed } from '@/lib/core-app/homeActivity'
@@ -240,6 +240,8 @@ export type HomeScopeInfo = {
   scoped: boolean
   /** Leagues in scope, and in the whole portfolio. */
   count: number
+  /** Only played leagues in this Home scope, never the account-wide commissioner total. */
+  managed?: number
   total: number
 }
 
@@ -682,6 +684,7 @@ export function CoreHomeCards({
   // `hiddenHomeCards` maps any set of sections to its cards; here, the pinned ones.
   const pinned = pinnedSections ? hiddenHomeCards(pinnedSections) : null
   const isPinned = (name: string) => !isHidden(name) && (pinned?.has(name) ?? false)
+  const leagueStamp = leagueDataStamp(leagueData, now)
   const card = (name: HomeCardName, content: ReactNode, placeholderHeight?: number) => {
     if (isHidden(name)) return null
     return (
@@ -691,15 +694,18 @@ export function CoreHomeCards({
      */
     <div key={name} data-home-card={name} style={{ display: 'contents' }}>
       <CoreCardBoundary card={name} resetKey={resetKey}>
-        <Suspense fallback={placeholderHeight ? <CardSkeleton height={placeholderHeight} /> : null}>{content}</Suspense>
+        <Suspense fallback={name === 'headline' ? (
+          <HomeLoading count={scope.count} scoped={scope.scoped} managed={scope.managed}
+            stale={leagueStamp.stale} paused={Boolean(leagueData.paused)} />
+        ) : placeholderHeight ? <CardSkeleton height={placeholderHeight} /> : null}>
+          {content}
+        </Suspense>
       </CoreCardBoundary>
     </div>
     )
   }
   // A key left out of a column is not rendered there (Dashboard3A), so hidden cards leave the order too.
   const shown = <T extends string>(keys: T[]) => keys.filter((k) => !isHidden(k))
-
-  const leagueStamp = leagueDataStamp(leagueData, now)
 
   /*
    * ⚠ ONLY CARDS THAT ALWAYS RENDER GET A PLACEHOLDER. The bands above the dashboard and the
@@ -835,9 +841,16 @@ export function CoreHomeCards({
     // The coverage disclosure, last, where a footnote belongs.
     ['coverage', card('coverage', <CoverageCard dash34={loads.dash34} />)],
   ]
+  // A pinned draft only renders when live. Give its room link a stable place
+  // above the pending summary and keep it there when the league lists arrive.
+  const pinnedDraft = isPinned('drafts') && order.bands.includes('drafts')
   const topCards: ReactNode[] = []
   const foldCards: ReactNode[] = []
-  for (const [name, node] of ordered) if (node) (isPinned(name) ? topCards : foldCards).push(node)
+  for (const [name, node] of ordered) {
+    if (!node || (pinnedDraft && name === 'drafts')) continue
+    if (isPinned(name)) topCards.push(node)
+    else foldCards.push(node)
+  }
   // Pinned dashboard cards sit after the other pinned cards, in the dashboard's own order.
   topCards.push(...pinnedDash)
 
@@ -865,7 +878,8 @@ export function CoreHomeCards({
             and every league in "Needs you" and "All set". It replaced the 2026-11-12 headline, whose
             streak pill it keeps — turning the streak section off drops only the pill.
           */}
-          {card('headline', <GlanceCard viewerId={viewerId} loads={loads} scope={scope} now={now} language={language} isHidden={isHidden} showStreak={!isHidden('streak')} />, 260)}
+          {pinnedDraft && bands.drafts}
+          {card('headline', <GlanceCard viewerId={viewerId} loads={loads} scope={scope} now={now} language={language} isHidden={isHidden} showStreak={!isHidden('streak')} />)}
 
           {/* One upgrade ask, or none (HomeUpgradeAsk.tsx). No `data-home-card`: it is not part of the card ORDER. */}
           {upgrade ? (

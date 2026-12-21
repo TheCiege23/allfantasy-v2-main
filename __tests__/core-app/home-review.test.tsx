@@ -155,3 +155,19 @@ it('records the app read time for Sleeper weekly starters, including an empty sl
   status = 'pre_draft'
   expect((await read())?.verification.week).toBeNull()
 })
+
+it('leads with the scoped commissioner task and keeps team work reachable', () => {
+  const task = { title: 'Review a trade', severity: 'bad' as const, leagueName: 'run/a', leagueId: 'run/a',
+    action: { href: '/core/commissioner?league=run%2Fa', label: 'Review trade', external: false } }
+  render(<RoleOverview viewer="priority" leagues={leagues} task={task} hasReviews feature={<span>League detail</span>}>
+    <span>Team decisions</span>
+  </RoleOverview>)
+  const title = screen.getByRole('heading', { name: task.title })
+  expect(title.compareDocumentPosition(screen.getByText('League detail')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByText('2 leagues you run in this Home view')).toBeVisible()
+  expect(screen.getByText('run/a')).toBeVisible()
+  expect(screen.getByRole('link', { name: /Review trade/ })).toHaveAttribute('href', task.action.href)
+  fireEvent.click(screen.getByRole('button', { name: 'My teams' }))
+  expect(screen.getByText('Team decisions')).toBeVisible()
+  expect(screen.queryByText(task.title)).toBeNull()
+})

@@ -529,6 +529,29 @@ describe('/core home cards stream independently', () => {
    * whole-portfolio state from that partial read: the "since your last visit" marker's baselines, and
    * the tab badges' lineup cache. The badges themselves still count every league.
    */
+  it('streams scoped counts and starts only the in-scope commissioner read before lineups settle', async () => {
+    g.account.leagues = [
+      { ...LEAGUE, isCommissioner: true },
+      { ...LEAGUE, id: 'L2', platform: 'espn', platformLeagueId: 'p2', isCommissioner: true },
+      { ...LEAGUE, id: 'L3', platform: 'espn', platformLeagueId: 'p3', isCommissioner: false },
+    ]
+    const body = await render(await screenBody([], { scope: 'platform:espn' }, '|'))
+    const home = findAll(body, el => typeof el.props.loads === 'object' && el.props.resetKey !== undefined)[0]!
+    expect(home.props.scope).toMatchObject({ scoped: true, count: 2, managed: 1, total: 3 })
+    const tree = (home.type as (props: unknown) => AnyElement)(home.props)
+    const headline = findAll(tree, el => el.props.card === 'headline')[0]!.props.children as AnyElement
+    const pending = renderToStaticMarkup(headline.props.fallback as AnyElement)
+    expect(pending).toContain('You run 1 league in this view')
+    expect(pending).toContain('Checking which teams need attention')
+    expect(called('commish')).toBe(1)
+    const request = g.fns.get('commish')!.mock.calls[0][0] as { candidateLeagueIds: string[]; issues: Promise<unknown> }
+    expect(request.candidateLeagueIds).toEqual(['L2'])
+    expect(await within(request.issues, 100)).toBe('pending')
+    g.gate('dash34').open(SUMMARY)
+    await expect(request.issues).resolves.toEqual(expect.any(Array))
+    expect(called('commish')).toBe(1)
+  }, 180_000)
+
   it('scopes every home read to the chosen leagues, and writes no whole-portfolio state from them', { timeout: 180_000 }, async () => {
     const ESPN = { ...LEAGUE, id: 'L2', name: 'Hoops', platform: 'espn', sport: 'NBA', platformLeagueId: 'p2' }
     g.account.leagues = [LEAGUE, ESPN]

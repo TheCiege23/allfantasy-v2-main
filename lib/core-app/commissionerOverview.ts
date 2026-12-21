@@ -156,11 +156,11 @@ export async function getCommissionerOverview(input: {
   /** Leagues the shell counts as run by the reader. */
   candidateLeagueIds: string[]
   /** The shell's outstanding issues, every league. */
-  issues: CoreIssue[]
+  issues: CoreIssue[] | Promise<CoreIssue[]>
   language?: string
   now: Date
 }): Promise<CommissionerOverviewData> {
-  const { userId, issues, now } = input
+  const { userId, now } = input
   const flags = { partial: false }
   const soft = <T>(label: string, p: Promise<T>, fallback: T): Promise<T> =>
     p.catch((err: unknown) => {
@@ -214,10 +214,15 @@ export async function getCommissionerOverview(input: {
           [],
         )
 
-  const signals = await readReviewSignals(
-    rows.map((r) => ({ id: r.id, native: nativeById.get(r.id) === true, status: r.status, lifecycleState: r.lifecycleState })),
-    now,
-  )
+  // Home starts the authorized reads while its lineup summary is pending.
+  // Rank the queue only after both sources have arrived.
+  const [signals, issues] = await Promise.all([
+    readReviewSignals(
+      rows.map((r) => ({ id: r.id, native: nativeById.get(r.id) === true, status: r.status, lifecycleState: r.lifecycleState })),
+      now,
+    ),
+    input.issues,
+  ])
   if (signals.partial) flags.partial = true
 
   /*

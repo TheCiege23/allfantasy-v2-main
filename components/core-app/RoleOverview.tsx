@@ -177,25 +177,27 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
           {priority && !manage && <span aria-label={m.attention}> •</span>}
         </button>
       </div>
-      {summary(manage)}
-      {feature}
-      {manage ? <section className="af-review af-run-overview" aria-label={m.manageLeagues}>
+      {manage && <section className="af-review af-run-overview" aria-label={m.manageLeagues} data-severity={priority?.severity}>
         <div className="af-review-row">
           <div>
-            <span className="af-review-progress">{priority?.leagueName || (single ? first.name : m.running(managed.length))}</span>
-            <strong>{priority?.title ?? m.leagueWork}</strong>
+            <span className="af-review-progress">{single ? first.name : m.running(managed.length)}</span>
+            <h2>{priority?.title ?? m.leagueWork}</h2>
+            {!single && priority?.leagueName && <p><bdi>{priority.leagueName}</bdi></p>}
           </div>
           {action?.external
             ? <a className="af-review-go" target="_blank" rel="noopener noreferrer" href={action.href}>{action.label} ↗</a>
             : <Link className="af-review-go" prefetch={false} href={action?.href ?? hub}>{action?.label ?? m.openHub} →</Link>}
         </div>
-      </section> : hasReviews || selected ? children : (
+      </section>}
+      {summary(manage)}
+      {feature}
+      {!manage && (hasReviews || selected ? children : (
         <div className="af-team-quick">
           <Link href={selected ? '/core/my-team?league=' + encodeURIComponent(selected) : '/core/week'}>
             {selected ? m.roster : m.week} →
           </Link>
         </div>
-      )}
+      ))}
     </>
   )
 }
