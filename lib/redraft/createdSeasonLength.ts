@@ -14,6 +14,7 @@ export function resolveCreatedSeasonWeeks(league: {
   bbContestId?: string | null
   settings?: unknown
   dynastyConfig?: { regularSeasonWeeks: number } | null
+  playoffStartWeek?: number | null
   playoffTeams?: number | null
   playoffWeeksPerRound?: number | null
   /** With `sport`: a redraft or keeper league's regular season is capped at 24 weeks (regularSeasonCap.ts). */
@@ -35,6 +36,18 @@ export function resolveCreatedSeasonWeeks(league: {
   // A best ball league with no playoffs plays its own regular season and nothing after it.
   const noPlayoffWeeks = noPlayoffBestBallSeasonWeeks(league)
   if (noPlayoffWeeks != null) return noPlayoffWeeks
+  // Salary-cap dynasty can inherit a 14-week database default even when the
+  // commissioner set a different playoff start. Include the entire bracket.
+  const start = Number(league.playoffStartWeek)
+  if (league.leagueType === 'salary_cap' && Number.isInteger(start) && start >= 2 &&
+      start <= sportDefaultWeeks && Number(league.playoffTeams) >= 2) {
+    return start - 1 + playoffBracketWeeks({
+      teams: league.playoffTeams,
+      weeksPerRound: league.playoffWeeksPerRound,
+      championshipLength: readChampionshipLength(league.settings),
+      seriesLengths: readPlayoffSeriesLengths(league.settings),
+    })
+  }
   const regularWeeks = league.dynastyConfig?.regularSeasonWeeks
   if (!Number.isInteger(regularWeeks) || Number(regularWeeks) < 1) {
     // A capped league whose 24 regular weeks plus its bracket end before the sport's last week (an NHL

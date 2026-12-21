@@ -140,7 +140,9 @@ export type RookieDraftWindow = {
 /** The sport's own calendar, or null for a sport with none — `getDynastySportConfig` would quietly use NFL's. */
 export function sportRookieDraftCalendar(sport: string | null | undefined): DynastySportConfig['offseason'] | null {
   const key = String(sport ?? '').toLowerCase().replace(/[^a-z]/g, '')
-  return DYNASTY_SPORT_CONFIGS[key]?.offseason ?? null
+  // RedraftSeason stores SportConfig keys, while the calendar uses LeagueSport.
+  const leagueSport = key === 'ncaafb' ? 'ncaaf' : key === 'ncaabb' ? 'ncaab' : key
+  return DYNASTY_SPORT_CONFIGS[leagueSport]?.offseason ?? null
 }
 
 /** Calendar year a rookie draft for `season` is held in (MLB: the winter before it). */

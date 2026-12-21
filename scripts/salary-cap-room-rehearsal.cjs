@@ -20,7 +20,21 @@ async function openBrowser() {
     headless: true,
   })
 }
-async function checkWeb(browser, leagueId, room, uid, sport) {
+async function visitRoom(browser, leagueId, room, uid, sport, season) {
+  if (!browser) return
+  await db.draftSession.update({
+    where: { id: room.id },
+    data: { timerEndAt: new Date(Date.now() + 300000) },
+  })
+  try {
+    await checkWeb(browser, leagueId, room, uid, sport, season)
+  } catch (error) {
+    process.exitCode = 1
+    console.error('RESULT browser failure', sport, season, error.code, error.cause?.code,
+      String(error.message).trim().split('\n')[0].slice(0, 120))
+  }
+}
+async function checkWeb(browser, leagueId, room, uid, sport, season) {
   assert.equal(E.RAILWAY_SERVICE_NAME, 'salary-cap-worker')
   const host = 'http://salary-cap-web.railway.internal:' + Number(E.CAP_QA_PORT || 3000)
   const email = uid + '@example.invalid',
@@ -75,10 +89,10 @@ async function checkWeb(browser, leagueId, room, uid, sport) {
   const { getSalaryCapConfig } = require('../lib/salary-cap/SalaryCapLeagueConfig')
   const { getOrCreateLedger } = require('../lib/salary-cap/CapCalculationService')
   const roster = await db.roster.findFirstOrThrow({ where: { leagueId, platformUserId: uid } })
-  const ledger = await getOrCreateLedger(await getSalaryCapConfig(leagueId), roster.id, 2032)
+  const ledger = await getOrCreateLedger(await getSalaryCapConfig(leagueId), roster.id, season)
   const grounded = chat.ok && reply?.meta?.leagueGrounding?.leagueId === leagueId &&
     reply.tokenSpend === null && reply.response?.includes('$' + ledger.capSpace + ' in cap space')
-  console.log('RESULT chat', sport, chat.status, Boolean(grounded))
+  console.log('RESULT chat', sport, season, chat.status, Boolean(grounded))
   if (!grounded) process.exitCode = 1
   const ctx = await browser.newContext({ serviceWorkers: 'block' })
   try {
@@ -144,7 +158,7 @@ async function checkWeb(browser, leagueId, room, uid, sport) {
         .first()
         .waitFor({ timeout: 20000 })
       assert.ok(page.url().includes(kind === 'room' ? room.id : leagueId), 'unexpected redirect ' + kind)
-      console.log('RESULT browser', sport, kind, errors.length)
+      console.log('RESULT browser', sport, season, kind, errors.length)
     }
     assert.equal(errors.length, 0, 'browser errors ' + errors.join(','))
   } finally {
@@ -307,6 +321,7 @@ async function run() {
           const winner = ids[(index + 1) % ids.length]
           const bid = await auction.placeBid(leagueId, winner, 15 + index, 3)
           assert.ok(bid.success, bid.error)
+          if (index === 0) await visitRoom(browser, leagueId, startup, uid, sport, 2031)
           await db.draftSession.update({ where: { id: startup.id }, data: { timerEndAt: new Date(0) } })
           const award = await auction.resolveAuctionWin(leagueId)
           assert.ok(award.sold, award.error)
@@ -366,24 +381,7 @@ async function run() {
           lottery.slotOrder.map((s) => s.rosterId),
         )
         assert.deepEqual(lottery.lotteryDraws.map((d) => d.rosterId).sort(), ids.slice(0, 2).sort())
-        if (browser) {
-          await db.draftSession.update({
-            where: { id: room.id },
-            data: { timerEndAt: new Date(Date.now() + 300000) },
-          })
-          try {
-            await checkWeb(browser, leagueId, room, uid, sport)
-          } catch (error) {
-            process.exitCode = 1
-            console.error(
-              'RESULT browser failure',
-              sport,
-              error.code,
-              error.cause?.code,
-              String(error.message).trim().split('\n')[0].slice(0, 120),
-            )
-          }
-        }
+        await visitRoom(browser, leagueId, room, uid, sport, 2032)
         const read = () => db.draftSession.findUniqueOrThrow({ where: { id: room.id }, include: { picks: true } })
         for (let i = 0; i < room.rounds * room.teamCount; i++) {
           const current = await read()
