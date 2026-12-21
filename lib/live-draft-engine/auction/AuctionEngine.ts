@@ -629,7 +629,8 @@ async function _resolveAuctionWinCore(
       if (config.salaryCapStartup) {
         if (!winnerEntry) throw new AuctionContractRefused('The winning team is missing from the draft order.')
         const signed = await signStartupAuctionPick(tx, leagueId, pick,
-          winnerRosterId === state.currentBidderRosterId ? state.currentBidYears : undefined, config.rookieCap)
+          winnerRosterId === state.currentBidderRosterId ? state.currentBidYears : undefined, config.rookieCap,
+          auctionRosterSpotsRemaining(session, winnerRosterId, futurePicks.filter(p => p.rosterId === winnerRosterId).length))
         // The budget is cap space, so a multi-year discount leaves the saving in it.
         newBudgets[winnerRosterId] = Math.max(0, (budgets[winnerRosterId] ?? 0) - (config.rookieCap ? amount : signed.salary))
       }

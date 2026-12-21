@@ -210,7 +210,7 @@ export async function startScheduledDynastyDrafts(now: Date = new Date()): Promi
         is: {
           OR: [
             { isDynasty: true },
-            ...['dynasty', 'devy', 'c2c'].map((t) => ({ leagueType: { equals: t, mode: 'insensitive' as const } })),
+            ...['dynasty', 'devy', 'c2c', 'salary_cap'].map((t) => ({ leagueType: { equals: t, mode: 'insensitive' as const } })),
           ],
         },
       },

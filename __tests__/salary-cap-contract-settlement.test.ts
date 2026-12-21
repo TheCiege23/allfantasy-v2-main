@@ -37,6 +37,7 @@ function world(rows = [contract('p', 'a', 30), contract('q', 'b', 50)]) {
       findMany: vi.fn(async () => [] as Array<{ leagueId: string; rosterId: string; capYear: number; rolloverUsed: number }>),
       upsert: vi.fn(async ({ create }) => { state.ledgers.push(create); return create }),
     },
+    draftSession: { findFirst: vi.fn(async () => null) },
     futureDraftPick: { findMany: vi.fn(async () => []) },
     dynastyLeagueConfig: { findUnique: vi.fn(async () => null) },
     roster: {

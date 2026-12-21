@@ -97,7 +97,7 @@ export async function loadRookieContractTerms(
   configId: string
   teamCount: number
   startupDraftType: string
-  termsFor: (draftSlot: number) => RookieSlotTerms
+  termsFor: (draftSlot: number, capYear?: number) => RookieSlotTerms
 } | null> {
   const config = await getSalaryCapConfig(leagueId, db)
   if (!config) return null
@@ -135,9 +135,9 @@ export async function loadRookieContractTerms(
     configId: config.configId,
     teamCount,
     startupDraftType: String(config.startupDraftType),
-    termsFor: (draftSlot: number) => {
+    termsFor: (draftSlot: number, capYear?: number) => {
       if (rookieDraft && !scaleConfig.customScale && config.rookieContractYears > 0) {
-        return rookiePrice(config, getEffectiveCap(config, config.season ?? new Date().getFullYear(), 0), draftSlot, teamCount, draftRounds)
+        return rookiePrice(config, getEffectiveCap(config, capYear ?? config.season ?? new Date().getFullYear(), 0), draftSlot, teamCount, draftRounds)
       }
       const { salary, contractYears } = getSalaryForPick(draftSlot, scaleConfig)
       const years = Math.max(config.contractMinYears ?? 1, Math.min(config.contractMaxYears ?? 10, contractYears))
@@ -168,7 +168,7 @@ export async function assignRookieContract(
 ): Promise<{ ok: boolean; contractId?: string; salary?: number; contractYears?: number; error?: string }> {
   const terms = await loadRookieContractTerms(leagueId, draftRounds, rookieDraft, db)
   if (!terms) return { ok: false, error: 'Not a salary cap league' }
-  const { salary: finalSalary, years } = terms.termsFor(draftSlot)
+  const { salary: finalSalary, years } = terms.termsFor(draftSlot, capYear)
   const round = Math.ceil(draftSlot / terms.teamCount)
 
   const c = await db.playerContract.create({

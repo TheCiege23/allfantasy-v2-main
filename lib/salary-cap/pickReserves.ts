@@ -2,36 +2,40 @@ import { getSalaryCapConfig } from './SalaryCapLeagueConfig'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import type { Prisma } from '@prisma/client'
 import type { SalaryCapConfig } from './types'
-import { rookiePrice } from './financialPolicy'
+import { loadRookieContractTerms } from './RookieContractService'
+import { slotForOverall, reversalRoundFrom } from '@/lib/draft-order/pickOrder'
 import { getEffectiveCap, getTotalCapHitForRoster } from './CapCalculationService'
 
 type Move = { from: string; to: string; year: number; round: number; originalRosterId?: string }
 export async function pickReserves(db: Prisma.TransactionClient, config: SalaryCapConfig, ids: string[], moves: Move[] = []) {
   const { leagueId } = config
   const year = config.season ?? new Date().getFullYear()
-  const [picks, dynasty, teams] = await Promise.all([
+  const [picks, dynasty, teams, room] = await Promise.all([
     db.futureDraftPick.findMany({ where: { leagueId, status: 'active', usedInDraftSessionId: null,
       currentOwnerId: { in: ids }, pickSeason: { gte: year } }, select: { id: true, round: true, pickSeason: true, originalRosterId: true, currentOwnerId: true } }),
     db.dynastyLeagueConfig.findUnique({ where: { leagueId }, select: { rookieDraftRounds: true } }),
     db.roster.count({ where: { leagueId } }),
+    db.draftSession.findFirst({ where: { leagueId, draftModeLabel: 'rookie', status: { in: ['pre_draft','in_progress','paused'] } },
+      select: { draftType: true, slotOrder: true, tradedPicks: true, rounds: true, teamCount: true, thirdRoundReversal: true,
+        reversalRound: true, picks: { select: { overall: true, rosterId: true } } } }),
   ])
   const rounds = dynasty?.rookieDraftRounds ?? 4
+  const inventory = room ? picks.filter(p => p.pickSeason !== year) : picks
+  const prices = inventory.length && config.futureDraftType !== 'auction'
+    ? await loadRookieContractTerms(leagueId, rounds, true, db) : null
   const used = new Set<string>()
   const transfers = new Map<string,string>()
   for (const move of moves) {
-    const eligible = picks.filter(p => !used.has(p.id) && p.currentOwnerId === move.from && p.pickSeason === move.year &&
+    const eligible = inventory.filter(p => !used.has(p.id) && p.currentOwnerId === move.from && p.pickSeason === move.year &&
       p.round === move.round && (!move.originalRosterId || p.originalRosterId === move.originalRosterId))
-    if (!eligible.length) throw new Error('Unknown or already spent draft pick.')
+    if (eligible.length !== 1) throw new Error('Unknown, ambiguous or already spent draft pick.')
     used.add(eligible[0].id)
     transfers.set(eligible[0].id, move.to)
   }
   const costs = new Map<string, { year: number; rosterId: string; amount: number; before: number }>()
-  for (const pick of picks) {
-    if (!teams || pick.round < 1 || pick.round > rounds || pick.pickSeason > year + 50) throw new Error('Check the rookie pick calendar.')
-    const terms = config.futureDraftType === 'auction'
-      ? { salary: Math.max(1,config.minimumSalary), years: config.contractMinYears }
-      : rookiePrice(config, getEffectiveCap(config, pick.pickSeason, 0), (pick.round - 1) * teams + 1, teams, rounds)
-    const owner = transfers.get(pick.id) ?? pick.currentOwnerId
+  function charge(pick: { pickSeason: number; currentOwnerId: string }, owner: string, terms: { salary: number; years: number }) {
+    if (!Number.isSafeInteger(terms.salary) || terms.salary < config.minimumSalary || !Number.isSafeInteger(terms.years) ||
+        terms.years < config.contractMinYears || terms.years > config.contractMaxYears) throw new Error('Invalid rookie price or term.')
     for (let y = pick.pickSeason; y < pick.pickSeason + terms.years; y++) {
       for (const rosterId of new Set([owner, pick.currentOwnerId])) {
         const key = rosterId + ':' + y
@@ -39,6 +43,42 @@ export async function pickReserves(db: Prisma.TransactionClient, config: SalaryC
         if (rosterId === owner) item.amount += terms.salary
         if (rosterId === pick.currentOwnerId) item.before += terms.salary
         costs.set(key, item)
+      }
+    }
+  }
+  const minimumBid = { salary: Math.max(1, config.minimumSalary), years: config.contractMinYears }
+  for (const pick of inventory) {
+    if (!teams || pick.round < 1 || pick.round > rounds || pick.pickSeason > year + 50) throw new Error('Check the rookie pick calendar.')
+    const terms = config.futureDraftType === 'auction' ? minimumBid
+      : prices?.termsFor((pick.round - 1) * prices.teamCount + 1, pick.pickSeason)
+    if (!terms) throw new Error('Missing rookie scale.')
+    charge(pick, transfers.get(pick.id) ?? pick.currentOwnerId, terms)
+  }
+  if (room) {
+    const seats = room.slotOrder as unknown as { slot: number; rosterId: string }[]
+    const trades = (room.tradedPicks ?? []) as unknown as { round: number; originalRosterId: string; newRosterId: string }[]
+    if (!Array.isArray(seats) || seats.length !== room.teamCount || !Array.isArray(trades))
+      throw new Error('Check the rookie draft order.')
+    const add = (id: string, terms: typeof minimumBid) => {
+      if (ids.includes(id)) charge({ pickSeason: year, currentOwnerId: id }, id, terms)
+    }
+    if (room.draftType === 'auction') {
+      for (const seat of seats) {
+        const filled = room.picks.filter(p => p.rosterId === seat.rosterId).length
+        for (let i = filled; i < room.rounds; i++) add(seat.rosterId, minimumBid)
+      }
+    } else {
+      const scale = await loadRookieContractTerms(leagueId, room.rounds, true, db)
+      if (!scale) throw new Error('Missing rookie scale.')
+      const signed = new Set(room.picks.map(p => p.overall))
+      const spec = { snake: room.draftType === 'snake', reversalRound: reversalRoundFrom(room) }
+      for (let i = 1; i <= room.teamCount * room.rounds; i++) {
+        if (signed.has(i)) continue
+        const slot = slotForOverall(i, room.teamCount, spec)
+        const id = seats.find(s => s.slot === slot)?.rosterId
+        if (!id) throw new Error('Missing rookie slot owner.')
+        const trade = trades.find(t => t.round === Math.ceil(i / room.teamCount) && t.originalRosterId === id)
+        add(trade?.newRosterId ?? id, scale.termsFor(i, year))
       }
     }
   }

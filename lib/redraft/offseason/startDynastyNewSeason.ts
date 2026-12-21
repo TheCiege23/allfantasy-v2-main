@@ -369,7 +369,7 @@ export async function activateDynastyNewSeasonsAtKickoff(options: {
         platform: { in: [...options.nativePlatforms] },
         OR: [
           { isDynasty: true },
-          ...['dynasty', 'devy', 'c2c'].map((t) => ({ leagueType: { equals: t, mode: 'insensitive' as const } })),
+          ...['dynasty', 'devy', 'c2c', 'salary_cap'].map((t) => ({ leagueType: { equals: t, mode: 'insensitive' as const } })),
         ],
       },
     },

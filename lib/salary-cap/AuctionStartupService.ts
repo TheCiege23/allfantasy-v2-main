@@ -27,7 +27,7 @@ export async function initializeStartupLedgers(leagueId: string): Promise<{ ok: 
 
 /** Called only for the pick just inserted after claiming the current session version. */
 export async function signStartupAuctionPick(
-  tx: Prisma.TransactionClient, leagueId: string, pick: DraftPick, contractYears?: number, rookie = false,
+  tx: Prisma.TransactionClient, leagueId: string, pick: DraftPick, contractYears?: number, rookie = false, remainingSlots = 0,
 ): Promise<{ salary: number; years: number }> {
   const config = await getSalaryCapConfig(leagueId, tx)
   if (!config?.configId || (rookie ? config.futureDraftType !== 'auction' : config.startupDraftType !== 'auction')) {
@@ -64,6 +64,9 @@ export async function signStartupAuctionPick(
   for (let offset = 0; offset < years; offset++) {
     const ledger = await getOrCreateLedger(config, rosterId, capYear + offset, tx)
     if (ledger.capSpace < 0) throw new AuctionContractRefused(`The sale exceeds the ${ledger.capYear} salary cap.`)
+    if (!offset && ledger.capSpace - (rookie ? 0 : config.auctionHoldback) < remainingSlots * Math.max(1, config.minimumSalary) && remainingSlots > 0) {
+      throw new AuctionContractRefused('The sale must leave enough cap space for every remaining roster slot and holdback.')
+    }
     if (!rookie && !offset && ledger.capSpace < config.auctionHoldback) {
       throw new AuctionContractRefused(`The sale must leave ${config.auctionHoldback} in auction holdback.`)
     }

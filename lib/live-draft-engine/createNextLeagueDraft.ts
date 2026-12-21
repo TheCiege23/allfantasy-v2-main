@@ -546,7 +546,19 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   const now = new Date()
   const fromState = league.lifecycleState
   try {
+    const capRookie = kind === 'rookie' && (league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap')
     const created = await prisma.$transaction(async (tx) => {
+      if (capRookie) {
+        // Calendar opens do not pass through the commissioner's renew endpoint.
+        // Close the previous cap year exactly once before issuing the new picks.
+        const closing = seasons.find(s => s.id === outgoingId)
+        if (!closing || closing.status !== 'complete' || closing.season + 1 !== incoming.season)
+          throw new Error('Resolve the closing salary cap season before starting the rookie draft.')
+        const { applySalaryCapRenewal } = await import('@/lib/salary-cap/SalaryCapOffseasonCalendar')
+        await applySalaryCapRenewal(tx, leagueId, closing.season, incoming.season)
+        const current = await tx.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { id: true } })
+        if (current?.id !== previous.id) return null
+      }
       if (kind === 'rookie' && draftType === 'auction' && native) await lockNativeFuturePicks(tx, leagueId)
       if (special && !combined) {
         await lockNativeFuturePicks(tx, leagueId)
@@ -675,7 +687,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
         })
       }
       return { ...session, tradedPicksApplied: tradedPicks.length }
-    })
+    }, capRookie ? { timeout: 60_000 } : undefined)
 
     if (!created) return { ok: false, code: 'DRAFT_STILL_OPEN', message: 'Another draft was just created for this league.' }
     await logAction({
