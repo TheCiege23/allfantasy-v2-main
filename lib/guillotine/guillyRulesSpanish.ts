@@ -125,6 +125,8 @@ export const GUILLY_RULES_ES: Readonly<Record<string, string>> = {
   Endgame: 'Final de temporada',
   'Lineups and the Chop page': 'Alineaciones y la página Corte',
   'Best ball lineups': 'Alineaciones best ball',
+  "Nobody sets a lineup: each week every team is scored on its best possible lineup from its players' points. Can only be changed before the draft.":
+    'Nadie pone alineación: cada semana, cada equipo puntúa con su mejor alineación posible según los puntos de sus jugadores. Solo se puede cambiar antes del draft.',
   'Every team plays its best possible lineup each week.': 'Cada equipo juega su mejor alineación posible cada semana.',
   'Managers set their own lineups.': 'Los mánagers ponen sus propias alineaciones.',
   'Chimmy writes the weekly recap': 'Chimmy escribe el resumen semanal',
