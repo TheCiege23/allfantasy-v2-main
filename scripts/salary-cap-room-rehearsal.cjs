@@ -92,10 +92,10 @@ async function checkWeb(browser, leagueId, room, uid, sport) {
     })
     const page = await ctx.newPage()
     const errors = []
-    page.on('pageerror', (e) => errors.push(e.name))
+    page.on('pageerror', (e) => errors.push(e.name + ' ' + e.message.split('?')[0].slice(0, 105)))
     for (const [kind, path] of [
       ['home', '/league/' + leagueId],
-      ['room', '/drafts/' + room.id],
+      ['room', room.draftType === 'auction' ? '/draft/' + room.id + '/auction' : '/drafts/' + room.id],
     ]) {
       const r = await page.goto(origin + path, { waitUntil: 'domcontentloaded', timeout: 45000 })
       assert.equal(r?.status(), 200, kind + ' HTTP ' + r?.status())
@@ -171,17 +171,18 @@ async function run() {
                     }))
                   : [],
               capStartYear: 2031,
-              rosterPositions: ['BN', 'BN'],
+              rosterPositions: [position, 'BN', 'BN'],
               dynasty_rookie_draft_calendar: { autoOpen: true, autoStartDays: 7 },
             },
-            status: 'complete',
-            lifecycleState: 'offseason',
+            status: 'active',
+            lifecycleState: 'drafting',
           },
         })
         await db.salaryCapLeagueConfig.create({
           data: {
             leagueId,
             startupCap: 200,
+            startupDraftType: 'auction',
             capGrowthPercent: 5,
             auctionHoldback: 0,
             weightedLotteryEnabled: true,
@@ -201,7 +202,7 @@ async function run() {
             leagueId,
             season: 2031,
             sport,
-            status: 'complete',
+            status: 'setup',
             totalWeeks: 17,
             playoffStartWeek: 15,
             createdAt,
@@ -240,8 +241,53 @@ async function run() {
             },
           })
         }
-        await db.draftSession.create({
-          data: { leagueId, draftType: 'auction', rounds: 4, teamCount: 6, status: 'completed', createdAt },
+        // Begin with one auctioned veteran per team. Each bidder wins the previous manager's nomination.
+        const startup = await db.draftSession.create({
+          data: {
+            leagueId,
+            draftType: 'auction',
+            rounds: 1,
+            teamCount: 6,
+            status: 'in_progress',
+            timerSeconds: 60,
+            auctionBudgetPerTeam: 200,
+            sportType: sport,
+            createdAt,
+            slotOrder: ids.map((rosterId, i) => ({
+              rosterId,
+              slot: i + 1,
+              displayName: 'Manager ' + i,
+              userId: owners[i],
+            })),
+          },
+        })
+        assert.ok(await auction.initializeAuctionForSession(leagueId))
+        for (const [index, id] of ids.entries()) {
+          const vet = {
+            playerId: 'test-' + leagueId + '-vet-' + index,
+            playerName: 'Veteran ' + index,
+            position,
+            team: 'FA',
+          }
+          const nom = await auction.nominatePlayer(leagueId, vet, id)
+          assert.ok(nom.success, nom.error)
+          const winner = ids[(index + 1) % ids.length]
+          const bid = await auction.placeBid(leagueId, winner, 15 + index, 3)
+          assert.ok(bid.success, bid.error)
+          await db.draftSession.update({ where: { id: startup.id }, data: { timerEndAt: new Date(0) } })
+          const award = await auction.resolveAuctionWin(leagueId)
+          assert.ok(award.sold, award.error)
+          assert.equal(award.winnerRosterId, winner)
+        }
+        const veterans = await db.playerContract.findMany({ where: { leagueId, yearSigned: 2031 } })
+        assert.equal(veterans.length, 6)
+        assert.ok(veterans.every((v) => v.yearsTotal === 3))
+        console.log('RESULT startup', sport, veterans.length)
+        // This room rehearsal supplies the season-end record. The weekly replay tests the games and playoff path.
+        await db.redraftSeason.update({ where: { id: prior.id }, data: { status: 'complete' } })
+        await db.league.update({
+          where: { id: leagueId },
+          data: { status: 'complete', lifecycleState: 'offseason' },
         })
         const next = await ensureDynastyNextSeason(leagueId, prior.id)
         const tick = () =>
@@ -301,8 +347,13 @@ async function run() {
             await checkWeb(browser, leagueId, room, uid, sport)
           } catch (error) {
             process.exitCode = 1
-            console.error('RESULT browser failure', sport, error.code, error.cause?.code,
-              String(error.message).trim().split('\n')[0].slice(0, 120))
+            console.error(
+              'RESULT browser failure',
+              sport,
+              error.code,
+              error.cause?.code,
+              String(error.message).trim().split('\n')[0].slice(0, 120),
+            )
           }
         }
         const read = () => db.draftSession.findUniqueOrThrow({ where: { id: room.id }, include: { picks: true } })
@@ -338,7 +389,7 @@ async function run() {
         const done = await read()
         assert.equal(done.status, 'completed')
         const contracts = await db.playerContract.findMany({ where: { leagueId } })
-        assert.equal(contracts.length, done.picks.length)
+        assert.equal(contracts.length, done.picks.length + veterans.length)
         assert.ok(contracts.every((c) => c.salary > 0 && c.yearsTotal > 0))
         // Check every slot against the persisted contract, then query the same roster through both readers.
         assert.equal(next.season, 2032)
@@ -352,8 +403,8 @@ async function run() {
         const { prepareProposalCap } = require('../lib/trade-value-console/proposalCap')
         const mine = contracts.filter((c) => c.rosterId === a)
         const theirs = contracts.filter((c) => c.rosterId === b)
-        assert.equal(mine.length, 2)
-        assert.equal(theirs.length, 2)
+        assert.equal(mine.length, 3)
+        assert.equal(theirs.length, 3)
         const context = await buildSalaryCapContextForChimmy(leagueId, uid, 'What contracts are on my roster?')
         assert.ok(
           context.includes('League cap year: 2032') && context.includes('$210'),
@@ -365,7 +416,7 @@ async function run() {
               JSON.stringify({
                 player: c.playerName ?? c.playerId,
                 salary: c.salary,
-                seasonsLeftIncludingCurrent: c.yearsTotal,
+                seasonsLeftIncludingCurrent: c.yearsTotal - (next.season - c.yearSigned),
                 lastSeason: c.yearSigned + c.yearsTotal - 1,
                 onYourRoster: true,
                 status: c.status,
@@ -386,13 +437,23 @@ async function run() {
         )
         const impact = swap.impact?.years?.[0]
         assert.ok(impact, 'OS cap result unavailable: ' + swap.status)
-        assert.equal(impact.fromCapHit, mine[1].salary + theirs[0].salary)
-        assert.equal(impact.toCapHit, theirs[1].salary + mine[0].salary)
+        assert.equal(impact.fromCapHit, mine[1].salary + mine[2].salary + theirs[0].salary)
+        assert.equal(impact.toCapHit, theirs[1].salary + theirs[2].salary + mine[0].salary)
+        for (const session of [startup, room]) {
+          const event = await db.domainEvent.findUnique({ where: { idempotencyKey: 'draft.completed:' + session.id } })
+          assert.equal(event?.leagueId, leagueId, 'missing ' + session.draftType + ' OS event')
+        }
         console.log('RESULT Chimmy and OS', sport, impact.fromCapHit, impact.toCapHit)
         console.log('RESULT contracts', sport, contracts.length)
       } catch (e) {
         process.exitCode = 1
-        console.log('RESULT ERROR', sport, e.code, String(e.message).trim().split('\n')[0].slice(0, 160), e.cause?.code)
+        console.log(
+          'RESULT ERROR',
+          sport,
+          e.code,
+          String(e.message).trim().split('\n')[0].slice(0, 160),
+          e.cause?.code,
+        )
       } finally {
         await db.draftPoolCache.deleteMany({ where: { leagueId } })
         await db.league.deleteMany({ where: { id: leagueId, tenantId, userId: uid } })

@@ -696,6 +696,19 @@ async function _resolveAuctionWinCore(
     } catch (error) {
       console.error('[auction] Survivor Guilly setup failed', { leagueId, error: String(error) })
     }
+    // An auction commits its final sale here, outside completeDraftSession. Publish the same
+    // completion signal for the Sports OS standings refresh, keyed to this room on retries.
+    if (config.salaryCapStartup) {
+      const { EVENT, getPlatformEvents } = await import('@/lib/events')
+      await getPlatformEvents().emit(EVENT.DRAFT_COMPLETED, {
+        leagueId,
+        leagueConcept: 'salary_cap',
+        idempotencyKey: `draft.completed:${session.id}`,
+        source: 'engine:draft-complete',
+        subjects: [{ kind: 'draft', id: session.id }],
+        payload: { draftId: session.id, pickCount: picksCount + (sold ? 1 : 0) },
+      })
+    }
     await announceDraftEnded(leagueId, session.id)
   }
 
