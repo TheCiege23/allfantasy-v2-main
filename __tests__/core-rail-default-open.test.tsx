@@ -292,3 +292,33 @@ describe('the desktop rail opens without being asked', () => {
     spy.mockRestore()
   })
 })
+
+it('keeps a narrow Home compact across a resize without overwriting the desktop choice', () => {
+  setViewport(true, true)
+  const original = window.matchMedia
+  let narrow = true
+  const changes = new Set<() => void>()
+  const compact = Object.create(original('(max-width: 900px)'), {
+    matches: { get: () => narrow },
+    addEventListener: { value: (_event: string, listener: () => void) => changes.add(listener) },
+    removeEventListener: { value: (_event: string, listener: () => void) => changes.delete(listener) },
+  })
+  window.matchMedia = query => query === compact.media ? compact : original(query)
+  localStorage.setItem('af-rail-open', '1')
+  const { container, unmount } = render(shell())
+  const toggle = container.querySelector<HTMLButtonElement>('.af-rail-toggle')!
+  expect(railFlag(container)).toBe('false')
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  fireEvent.click(toggle)
+  expect(railFlag(container)).toBe('false')
+  expect(localStorage.getItem('af-rail-open')).toBe('1')
+  act(() => { narrow = false; changes.forEach(fn => fn()) })
+  expect(railFlag(container)).toBe('true')
+  act(() => { narrow = true; changes.forEach(fn => fn()) })
+  expect(railFlag(container)).toBe('false')
+  unmount()
+  expect(changes.size).toBe(0)
+  window.matchMedia = original
+})
