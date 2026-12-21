@@ -34,7 +34,7 @@ async function visitRoom(browser, leagueId, room, uid, sport, season) {
       String(error.message).trim().split('\n')[0].slice(0, 120))
   }
 }
-async function checkWeb(browser, leagueId, room, uid, sport, season) {
+async function login(uid) {
   assert.equal(E.RAILWAY_SERVICE_NAME, 'salary-cap-worker')
   const host = 'http://salary-cap-web.railway.internal:' + Number(E.CAP_QA_PORT || 3000)
   const email = uid + '@example.invalid',
@@ -58,7 +58,7 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
     const r = await fetch(host + path, {
       ...init,
       redirect: 'manual',
-      signal: AbortSignal.timeout(40000),
+      signal: init.signal || AbortSignal.timeout(100000),
       headers: { cookie: [...cookies].map(([k, v]) => k + '=' + v).join('; '), ...init.headers },
     })
     for (const line of r.headers.getSetCookie()) {
@@ -77,6 +77,10 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
   })
   const s = await request('/api/auth/session')
   assert.equal((await s.json()).user?.id, uid, 'session')
+  return { request, cookies, host }
+}
+async function checkWeb(browser, leagueId, room, uid, sport, season) {
+  const { request, cookies, host } = await login(uid)
   const summary = await request('/api/leagues/' + leagueId + '/salary-cap/summary')
   assert.equal(summary.status, 200, 'summary ' + summary.status)
   console.log('RESULT authenticated', sport, summary.status)
@@ -236,6 +240,9 @@ async function run() {
         data: owners.map((id) => ({ id, email: id + '@example.invalid', username: 'qa' + id.slice(0, 12) })),
       })
       try {
+        const actions = E.CAP_QA_ACTIONS === '1'
+          ? await require('./salary-cap-staging-actions.cjs')({leagueId,owners,ids,sport,position,login}) : null
+        if (actions) await actions.exercise('create',actions.create)
         await db.league.create({
           data: {
             id: leagueId,
@@ -352,6 +359,23 @@ async function run() {
             position,
             team: 'FA',
           }
+          if (actions) {
+            if (index===0) await actions.controls(startup)
+            await actions.api(index,'auction/nominate',vet)
+            if (index===0) {
+              await actions.exercise('over-limit',()=>actions.api(1,'auction/bid',{amount:999,contractYears:3},true))
+              await actions.exercise('invalid-term',()=>actions.api(1,'auction/bid',{amount:15,contractYears:99},true))
+            }
+            await actions.api((index+1)%6,'auction/bid',{amount:15+index,contractYears:3})
+            if (index===0) await visitRoom(browser,leagueId,startup,uid,sport,2031)
+            await db.draftSession.update({where:{id:startup.id},data:{timerEndAt:new Date(0)}})
+            if (index===0) await actions.control('auction_tick')
+            else await actions.control('resolve_auction')
+            const receipt = await db.playerContract.findFirstOrThrow({where:{leagueId,playerId:vet.playerId}})
+            assert.equal(receipt.rosterId,ids[(index+1)%6])
+            assert.equal(receipt.salary,15+index)
+            continue
+          }
           const nom = await auction.nominatePlayer(leagueId, vet, id)
           assert.ok(nom.success, nom.error)
           const winner = ids[(index + 1) % ids.length]
@@ -367,7 +391,16 @@ async function run() {
         assert.equal(veterans.length, 6)
         assert.ok(veterans.every((v) => v.yearsTotal === 3))
         console.log('RESULT startup', sport, veterans.length)
-        await play(db, leagueId, prior.id, owners, position)
+        if (actions) {
+          await actions.exercise('completed-reset-blocked',()=>actions.control('reset_draft',{},0,true))
+          for (const [i,id] of ids.entries()) {
+            const record={wins:i+1,losses:9-i,pointsFor:800+20*i}
+            await db.leagueTeam.updateMany({where:{leagueId,externalId:id},data:{...record,currentRank:6-i}})
+            await db.redraftRoster.updateMany({where:{seasonId:prior.id,ownerId:owners[i]},data:record})
+          }
+          await db.redraftSeason.update({where:{id:prior.id},data:{status:'complete'}})
+          await db.league.update({where:{id:leagueId},data:{status:'complete',lifecycleState:'offseason'}})
+        } else await play(db, leagueId, prior.id, owners, position)
         const next = await ensureDynastyNextSeason(leagueId, prior.id)
         const tick = () =>
           openDynastyRookieDraftsOnCalendar({
@@ -405,7 +438,11 @@ async function run() {
             payload: { entries, sport, count: 32 },
           },
         })
-        const t = await startScheduledDynastyDrafts(schedule.draftDateUtc)
+        if (actions) {
+          await db.leagueSettings.update({where:{leagueId},data:{draftDateUtc:new Date(Date.now()-30000)}})
+          await actions.exercise('draft-cron',()=>actions.cron('draft-tick'))
+        }
+        const t = actions ? {started:'cron'} : await startScheduledDynastyDrafts(schedule.draftDateUtc)
         const rooms = await db.draftSession.findMany({ where: { leagueId, draftModeLabel: 'rookie' } })
         console.log('RESULT', sport, rooms.length, rooms[0]?.draftType, rooms[0]?.status, t.started)
         assert.equal(rooms.length, 1, JSON.stringify(opened))
@@ -417,6 +454,7 @@ async function run() {
           lottery.slotOrder.map((s) => s.rosterId),
         )
         assert.deepEqual(lottery.lotteryDraws.map((d) => d.rosterId).sort(), ids.slice(0, 2).sort())
+        if (actions) await actions.controls(room)
         await visitRoom(browser, leagueId, room, uid, sport, 2032)
         const read = () => db.draftSession.findUniqueOrThrow({ where: { id: room.id }, include: { picks: true } })
         for (let i = 0; i < room.rounds * room.teamCount; i++) {
@@ -429,6 +467,19 @@ async function run() {
                 : i % 6
           const rosterId = room.slotOrder[slot].rosterId
           const player = { playerName: entries[i].name, playerId: entries[i].playerId, position, team: 'FA' }
+          if (actions) {
+            const idx=ids.indexOf(rosterId)
+            if (method==='auction') {
+              await actions.api(idx,'auction/nominate',player)
+              await actions.control('resolve_auction')
+            } else {
+              const payload={...player,rosterId,expectedOverall:i+1}
+              if (!i) await actions.exercise('wrong-owner',()=>actions.api((idx+1)%6,'pick',payload,true))
+              await actions.api(idx,'pick',payload)
+              if (!i) await actions.exercise('stale-pick',()=>actions.api(idx,'pick',payload,true))
+            }
+            continue
+          }
           const check = (r) => assert.equal(r.success, true, JSON.stringify(r).slice(0, 220))
           if (method === 'auction') {
             check(await auction.nominatePlayer(leagueId, player, rosterId))
@@ -518,7 +569,12 @@ async function run() {
         }
         console.log('RESULT Chimmy and OS', sport, impact.fromCapHit, impact.toCapHit)
         console.log('RESULT contracts', sport, contracts.length)
-        await play(db, leagueId, next.id, owners, position)
+        if (actions) {
+          if (E.CAP_QA_LIVE==='1') await actions.exercise('live',actions.live)
+          await actions.exercise('trade',()=>actions.trade(mine,theirs))
+          await actions.exercise('waivers',()=>actions.waivers(entries))
+          await actions.exercise('week-cron',()=>actions.cron('season-week-roll'))
+        } else await play(db, leagueId, next.id, owners, position)
       } catch (e) {
         process.exitCode = 1
         console.log(
