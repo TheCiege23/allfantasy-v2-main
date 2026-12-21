@@ -19,7 +19,7 @@ export type QuickCreateCopy = {
   /** The progress dots, read aloud. Questions, not steps: the full wizard counts its own steps. `{{n}}` */
   progress: string
   sport: { title: string; sub: string; names: Record<string, string>; hints: Record<string, string> }
-  format: { title: string; sub: string; classics: Record<ClassicId, [string, string]>; more: [string, string] }
+  format: { title: string; sub: string; classics: Record<ClassicId, [string, string]> }
   more: { title: string; sub: string; laterLabel: string }
   /** "Back Mar 8" / "Back for 2027" — `{{date}}` and `{{season}}` are filled in by the component. */
   backOn: string
@@ -70,10 +70,9 @@ export const QUICK_CREATE_COPY: Record<QuickCreateLang, QuickCreateCopy> = {
         keeper: ['Keeper', 'Keep a few players each season'],
         best_ball: ['Best ball', "Draft and you're done. Your best lineup is set for you"],
       },
-      more: ['Try something different', 'Survivor, Guilly, Big Brother and more'],
     },
     more: {
-      title: 'Try something different',
+      title: 'Specialty formats',
       sub: "Formats you won't find anywhere else. We run the weekly chores for you.",
       laterLabel: 'Need a full season',
     },
@@ -121,10 +120,9 @@ export const QUICK_CREATE_COPY: Record<QuickCreateLang, QuickCreateCopy> = {
         keeper: ['Keeper', 'Conserva algunos jugadores cada temporada'],
         best_ball: ['Best ball', 'Haces el draft y listo. Tu mejor alineación se arma sola'],
       },
-      more: ['Prueba algo distinto', 'Survivor, Guilly, Big Brother y más'],
     },
     more: {
-      title: 'Prueba algo distinto',
+      title: 'Formatos especiales',
       sub: 'Formatos que no encontrarás en otro lado. Nosotros hacemos las tareas de cada semana.',
       laterLabel: 'Necesitan una temporada completa',
     },

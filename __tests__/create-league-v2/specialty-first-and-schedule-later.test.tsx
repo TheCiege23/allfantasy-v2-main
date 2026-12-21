@@ -29,12 +29,12 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('specialty formats are available on demand', () => {
-  it('NBA: classics lead and specialties are collapsed until opened', () => {
+  it('NBA: classics lead and specialties are shown open beneath them', () => {
     const state = { ...DEFAULT_V2_STATE, sport: 'NBA' as const, leagueType: 'redraft' as const }
     render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
-    const specialty = screen.getByTestId<HTMLDetailsElement>('g30-specialty-formats')
-    expect(specialty.open).toBe(false)
-    specialty.open = true
+    const specialty = screen.getByTestId('g30-specialty-formats')
+    expect(specialty.tagName).not.toBe('DETAILS')
+    expect(specialty.closest('details')).toBeNull()
     const classic = screen.getByTestId('g30-classic-formats')
     expect(ids(classic)).toEqual(['redraft', 'dynasty', 'keeper', 'best_ball'])
     const special = ids(specialty)
@@ -50,7 +50,6 @@ describe('specialty formats are available on demand', () => {
   it('every format the sport allows is still offered exactly once', () => {
     const state = { ...DEFAULT_V2_STATE, sport: 'NBA' as const, leagueType: 'redraft' as const }
     render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
-    screen.getByTestId<HTMLDetailsElement>('g30-specialty-formats').open = true
     const all = screen.getAllByRole('button').map((b) => b.getAttribute('data-testid') ?? '').filter((id) => id.startsWith('g30-league-type-'))
     expect(new Set(all).size).toBe(all.length)
     // NBA: 4 classics + 8 specialties, Survivor Guilly included since 2026-11-10 and C2C since 2026-11-24.
@@ -58,11 +57,27 @@ describe('specialty formats are available on demand', () => {
     expect(all).toContain('g30-league-type-c2c')
   })
 
+  it('Tournament and King of the Hill are links beside the specialties, not selectable formats', () => {
+    const onChange = vi.fn()
+    const state = { ...DEFAULT_V2_STATE, sport: 'NBA' as const, leagueType: 'redraft' as const }
+    render(<LeagueBasicsStep state={state} onChange={onChange} fieldErrors={null} />)
+    const specialty = screen.getByTestId('g30-specialty-formats')
+    const tournament = screen.getByTestId('g30-format-link-tournament')
+    const koth = screen.getByTestId('g30-format-link-king_of_the_hill')
+    expect(specialty.contains(tournament) && specialty.contains(koth)).toBe(true)
+    expect(tournament.tagName).toBe('A')
+    expect(tournament.getAttribute('href')).toBe('/tournament-hub/new')
+    expect(koth.getAttribute('href')).toBe('/formats/king-of-the-hill')
+    expect(koth).toHaveTextContent('Coming soon')
+    expect(tournament).not.toHaveTextContent('Coming soon')
+    fireEvent.click(koth)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it('choosing a specialty tile selects that format', () => {
     const onChange = vi.fn()
     const state = { ...DEFAULT_V2_STATE, sport: 'NBA' as const, leagueType: 'redraft' as const }
     render(<LeagueBasicsStep state={state} onChange={onChange} fieldErrors={null} />)
-    screen.getByTestId<HTMLDetailsElement>('g30-specialty-formats').open = true
     fireEvent.click(screen.getByTestId('g30-league-type-survivor'))
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ leagueType: 'survivor' }))
   })

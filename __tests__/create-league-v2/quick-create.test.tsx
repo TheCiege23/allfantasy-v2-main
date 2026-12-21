@@ -85,9 +85,9 @@ describe('quick create', () => {
     render(<Harness />)
     click('quick-create-new')
     click('quick-create-sport-NBA')
-    // Classics first; specialty formats one tap further.
+    // Classics first; specialty formats listed beneath them on the same screen.
     expect(screen.getByTestId('quick-create-format-redraft')).toBeTruthy()
-    expect(screen.queryByTestId('quick-create-format-survivor')).toBeNull()
+    expect(screen.getByTestId('quick-create-format-redraft').compareDocumentPosition(screen.getByTestId('quick-create-format-guillotine')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     click('quick-create-format-redraft')
 
     fireEvent.change(screen.getByTestId('quick-create-name'), { target: { value: 'Hoop Dreams' } })
@@ -118,12 +118,29 @@ describe('quick create', () => {
     render(<Harness />)
     click('quick-create-new')
     click('quick-create-sport-NFL')
-    click('quick-create-more')
     click('quick-create-format-guillotine')
-    // Back from the wizard returns to the specialty list it came from.
-    expect(onOpenWizard).toHaveBeenCalledWith('basics', { step: 'more' })
+    // Back from the wizard returns to the format screen, where the specialty list now lives.
+    expect(onOpenWizard).toHaveBeenCalledWith('basics', { step: 'format' })
     expect(latest.leagueType).toBe('guillotine')
     expect(latest.leagueTypeTouched).toBe(true)
+  })
+
+  it('lists specialty formats on the format screen without a tap, then Tournament and King of the Hill as links', () => {
+    render(<Harness />)
+    click('quick-create-new')
+    click('quick-create-sport-NFL')
+    expect(screen.queryByTestId('quick-create-more')).toBeNull()
+    for (const id of ['guillotine', 'big_brother', 'zombie', 'devy']) expect(screen.getByTestId(`quick-create-format-${id}`)).toBeTruthy()
+    const tournament = screen.getByTestId('quick-create-link-tournament')
+    expect(tournament.tagName).toBe('A')
+    expect(tournament.getAttribute('href')).toBe('/tournament-hub/new')
+    const koth = screen.getByTestId('quick-create-link-king_of_the_hill')
+    expect(koth.getAttribute('href')).toBe('/formats/king-of-the-hill')
+    expect(koth).toHaveTextContent('Coming soon')
+    expect(tournament).not.toHaveTextContent('Coming soon')
+    // A link changes nothing on the form and never opens the wizard.
+    fireEvent.click(koth)
+    expect(onOpenWizard).not.toHaveBeenCalled()
   })
 
   it('greys out a format that cannot fit this season, with the season it is back for', () => {
@@ -133,7 +150,6 @@ describe('quick create', () => {
     render(<Harness />)
     click('quick-create-new')
     click('quick-create-sport-NBA')
-    click('quick-create-more')
     const survivor = screen.getByTestId('quick-create-format-survivor')
     expect(survivor.getAttribute('aria-disabled')).toBe('true')
     expect(screen.getByTestId('quick-create-back-survivor')).toHaveTextContent('Back for 2027-28')

@@ -112,7 +112,6 @@ describe('quick create', () => {
     render(<Harness onOpenWizard={open} />)
     click('quick-create-new')
     click('quick-create-sport-NBA')
-    click('quick-create-more')
     const survivor = screen.getByTestId('quick-create-format-survivor')
     expect(survivor.tagName).toBe('BUTTON')
     expect(survivor.getAttribute('aria-disabled')).toBe('true')
