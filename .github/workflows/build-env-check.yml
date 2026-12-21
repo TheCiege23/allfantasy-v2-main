@@ -52,16 +52,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/pull/4963/merge
-          fetch-depth: 2
+          ref: main
+          fetch-depth: 150
 
-      - name: Verify current main and reviewed Core head before installation
+      - name: Verify the reviewed Core patch on current main
         run: |
-          set -eo pipefail
-          git log -1 --format='%H %P %T'
-          base=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
-          test "$(git rev-parse HEAD^1)" = "$base"
-          test "$(git rev-parse HEAD^2)" = "555630fc0209a4eca4b5fd83bd0fc17b8eaebab8"
+          set -euo pipefail
+          head=555630fc0209a4eca4b5fd83bd0fc17b8eaebab8
+          base=58f8c67ede1d67f25da12eab746271342d248f72
+          git fetch --no-tags --depth=5 origin refs/pull/4963/head
+          test "$(git rev-parse FETCH_HEAD)" = "$head"
+          test "$(git merge-base HEAD "$head")" = "$base"
+          git diff --binary "$base" "$head" > "$RUNNER_TEMP/core.patch"
+          git apply --index "$RUNNER_TEMP/core.patch"
+          tree=$(git write-tree)
+          echo "Main $(git rev-parse HEAD) Core $head tree $tree"
+          git diff --cached --stat
+          test "$(git merge-tree --write-tree HEAD "$head")" = "$tree"
+          git diff --exit-code
 
       - uses: actions/setup-node@v4
         with:
