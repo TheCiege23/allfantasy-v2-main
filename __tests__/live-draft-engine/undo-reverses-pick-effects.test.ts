@@ -31,6 +31,15 @@ const ctx = vi.hoisted(() => {
   }
   return { state, tx, prisma }
 })
+// Keep the real pick/contract deletion in the transaction while isolating unrelated ledger reads.
+vi.mock('@/lib/salary-cap/SalaryCapLeagueConfig', async original => ({
+  ...await original<typeof import('@/lib/salary-cap/SalaryCapLeagueConfig')>(),
+  getSalaryCapConfig: async () => ({ configId: 'cap', season: 2032, contractMaxYears: 4 }),
+}))
+vi.mock('@/lib/salary-cap/CapCalculationService', async original => ({
+  ...await original<typeof import('@/lib/salary-cap/CapCalculationService')>(),
+  refreshContractLedgers: vi.fn(async () => {}),
+}))
 vi.mock('@/lib/prisma', () => ({ prisma: ctx.prisma }))
 
 const { undoLastPick, refundAuctionBudget } = await import('@/lib/live-draft-engine/DraftSessionService')
@@ -82,7 +91,7 @@ describe('undo a college pick', () => {
     ctx.state.pick = { ...ctx.state.pick, playerId: 'nfl:77' }
     await undoLastPick('L1', { actorUserId: 'commish' })
     expect(ctx.tx.playerContract.deleteMany).toHaveBeenCalledWith({
-      where: { leagueId: 'L1', rosterId: 'r2', playerId: 'nfl:77', source: 'rookie_draft', metadata: { path: ['draftPickOverall'], equals: ctx.state.pick.overall } },
+      where: { leagueId: 'L1', rosterId: 'r2', playerId: 'nfl:77', source: { in: ['rookie_draft', 'startup_snake'] }, yearSigned: 2032, status: 'active', contractYear: 1, metadata: { path: ['draftPickOverall'], equals: ctx.state.pick.overall } },
     })
     expect(ctx.tx.playerContract.deleteMany.mock.invocationCallOrder.at(-1)!).toBeLessThan(ctx.tx.draftPick.delete.mock.invocationCallOrder.at(-1)!)
   })

@@ -146,6 +146,15 @@ const ctx = vi.hoisted(() => {
   }
 })
 
+// Keep the real pick/contract deletion in the transaction while isolating unrelated ledger reads.
+vi.mock('@/lib/salary-cap/SalaryCapLeagueConfig', async original => ({
+  ...await original<typeof import('@/lib/salary-cap/SalaryCapLeagueConfig')>(),
+  getSalaryCapConfig: async () => ({ configId: 'cap', season: 2032, contractMaxYears: 4 }),
+}))
+vi.mock('@/lib/salary-cap/CapCalculationService', async original => ({
+  ...await original<typeof import('@/lib/salary-cap/CapCalculationService')>(),
+  refreshContractLedgers: vi.fn(async () => {}),
+}))
 vi.mock('@/lib/prisma', () => ({ prisma: ctx.prisma }))
 
 // ---------------------------------------------------------------------------
@@ -182,7 +191,7 @@ describe('undoLastPick', () => {
   it("takes back the undone pick's rookie contract", async () => {
     await undoLastPick('league-1')
     expect(ctx.getCapture().deletedContractWhere).toEqual({
-      leagueId: 'league-1', rosterId: 'roster-a', playerId: 'draft-1', source: 'rookie_draft',
+      leagueId: 'league-1', rosterId: 'roster-a', playerId: 'draft-1', source: { in: ['rookie_draft', 'startup_snake'] }, yearSigned: 2032, status: 'active', contractYear: 1,
       metadata: { path: ['draftPickOverall'], equals: 1 },
     })
   })
