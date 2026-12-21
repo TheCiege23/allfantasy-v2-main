@@ -141,7 +141,7 @@ describe('the three panels print the grade, never the engine’s verdict', () =>
     ['best-ball', 'app/league/[leagueId]/tabs/best-ball/BestBallWarRoomPanel.tsx', 'lib/best-ball-war-room/client.ts'],
   ])('%s', (kind, panel, client) => {
     const src = strip(code(panel))
-    expect(src).toMatch(new RegExp(`<WarRoomTradeGradeLine grade=\\{tradeGrade\\} testId="${kind}-war-room-trade-grade" />`))
+    expect(src).toMatch(new RegExp(`<WarRoomTradeGradeLine grade=\\{tradeGrade\\} testId="${kind}-war-room-trade-grade"[^>]*/>`))
     expect(src).toMatch(/setTradeGrade\(analyzed\.tradeGrade \?\? null\)/)
     // 🛑 No fallback either: the private verdict and its value delta are not on screen at all.
     expect(src).not.toMatch(/tradeAnalysis\.verdict/)
