@@ -163,7 +163,28 @@ function dayTimeEs(when: string): string {
     .replace(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/g, (d) => DAY_ES[d] ?? d)
 }
 
+const SHORT_DAY_ES: Record<string, string> = { Mon: 'lun', Tue: 'mar', Wed: 'mié', Thu: 'jue', Fri: 'vie', Sat: 'sáb', Sun: 'dom' }
+
+/** One piece of the league header line (lib/guillotine/guillotineAtmosphere.ts guillotineBannerLine). */
+function bannerPartEs(part: string): string {
+  return part
+    .replace(/^(\d+) alive$/, (_m, n) => (n === '1' ? '1 vivo' : `${n} vivos`))
+    .replace(/^Chopped wk (\d+)$/, 'Eliminado en la sem. $1')
+    .replace(/^Final chop$/, 'Eliminación final')
+    .replace(/^wk (\d+)$/, 'sem. $1')
+    .replace(/^Chop week (\d+)$/, 'Semana de eliminación $1')
+    .replace(/^Last chop wk (\d+)$/, 'Última eliminación: sem. $1')
+    .replace(/^First chop wk (\d+)$/, 'Primera eliminación: sem. $1')
+}
+
 const GUILLY_ES_RULES: readonly Rule[] = [
+  // The league header line: "Chop week 12 · 9 alive", "16 alive · First chop wk 10", "Final chop · wk 17 · 2 alive".
+  [/^(?:\d+ alive|Chopped wk \d+|Final chop|wk \d+|Chop week \d+|(?:Last|First) chop wk \d+)(?: · (?:\d+ alive|Chopped wk \d+|Final chop|wk \d+|Chop week \d+|(?:Last|First) chop wk \d+))*$/,
+    (m) => m.split(' · ').map(bannerPartEs).join(' · ')],
+  // The chop time on its own, under the countdown: "By Wednesday 7:00 AM ET", "Monday 12:00 PM ET", "Tue 9:00 AM ET".
+  [/^(By )?(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) (\d+:\d+ [AP]M ET)$/, (_m, by, day, time) =>
+    `${by ? 'A más tardar el' : 'El'} ${DAY_ES[day] ?? day} ${time}`],
+  [/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d+:\d+ [AP]M ET)$/, (_m, day, time) => `${SHORT_DAY_ES[day] ?? day} ${time}`],
   // A week already chopped, told whole.
   [new RegExp(`^(Week ${N}|This week), final\\.(?: Chop line: ${P}\\.)?(?: (.+) (was|were) chopped\\.)?$`), (_m, _wk, n, line, who, verb) =>
     `${n ? `Semana ${n}` : 'Esta semana'}, final.${line ? ` Línea de corte: ${line}.` : ''}${who ? ` ${verb === 'were' ? `${who.replace(/ and /g, ' y ')} quedaron eliminados` : `${who} quedó eliminado`}.` : ''}`],

@@ -452,7 +452,7 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
                   ) : null}
                 </p>
               ) : null}
-              {chopAt && !b.final ? <ChopClock target={chopAt} caption={b.chopLabel} /> : null}
+              {chopAt && !b.final ? <ChopClock target={chopAt} caption={b.chopLabel ? t(b.chopLabel) : null} /> : null}
               <p className="gsb-alive">{b.alive} {t(b.final ? 'played' : 'alive')}{b.graveyard.length ? ` · ${b.graveyard.length} ${t('chopped')}` : ''}</p>
             </div>
           </div>
@@ -510,7 +510,7 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
         )}
         {b.final ? null : (
           <p className="gsb-foot">
-            {sourceNote ?? (b.chopLabel ? `${t('Chop runs after stat corrections')} · ${b.chopLabel}` : t('Chop runs after stat corrections'))}
+            {sourceNote ?? (b.chopLabel ? `${t('Chop runs after stat corrections')} · ${t(b.chopLabel)}` : t('Chop runs after stat corrections'))}
           </p>
         )}
         {b.hasOdds ? (

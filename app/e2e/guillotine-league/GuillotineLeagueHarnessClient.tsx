@@ -21,11 +21,12 @@ const TABS = [
   { id: 'roster', label: 'My team' }, { id: 'standings', label: 'Standings' },
 ]
 
+// The shapes lib/guillotine/guillotineAtmosphere.ts guillotineBannerLine really writes, so the header reads as it does live.
 const BANNER_LINE: Record<GuillotineHarnessMood, string> = {
-  calm: '9 teams remain · lowest score is cut',
-  chop_week: 'Chop week · lowest score is cut Tuesday',
-  final: 'Final three · one more chop',
-  eliminated: 'You were chopped in week 3',
+  calm: '9 alive · Last chop wk 11',
+  chop_week: 'Chop week 4 · 9 alive',
+  final: 'Final chop · wk 11 · 2 alive',
+  eliminated: 'Chopped wk 3 · 9 alive',
 }
 
 /** Harness only (app/e2e is 404 in production). Real components; data from ./fixtures.ts. */

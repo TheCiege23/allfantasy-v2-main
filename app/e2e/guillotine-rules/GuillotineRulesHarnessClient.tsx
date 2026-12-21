@@ -107,7 +107,7 @@ export default function GuillotineRulesHarnessClient(props: Props) {
   // Synchronously, during the first render, so it is in place before the page's effect fetches.
   useState(() => (typeof window === 'undefined' ? null : installFetch(props)))
   return (
-    <div className="af-core lsh-root" data-testid="league-settings-subpage" data-subpage="guillotine-rules" style={{ minHeight: '100vh', background: '#070b16' }}>
+    <div className="af-core lsh-root" data-testid="league-settings-subpage" data-subpage="guillotine-rules" style={{ minHeight: '100vh' }}>
       <div style={{ maxWidth: 760, margin: '0 auto', padding: '20px 16px 96px' }}>
         <header className="lsh-header"><h1>Guilly rules</h1></header>
         <div className="lsh-subpage-body af-league-admin">
