@@ -4800,7 +4800,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             const runIds = homePlayed.filter((l) => Boolean(l.isCommissioner)).map((l) => l.id)
             if (runIds.length === 0 || hiddenHomeSections.has('commish')) return Promise.resolve(null)
             return traceCard('commish', () =>
-              mergedIssues.then((list) => getCommissionerOverview({ userId, candidateLeagueIds: runIds, issues: list, now, language })),
+              getCommissionerOverview({ userId, candidateLeagueIds: runIds, issues: mergedIssues, now, language }),
             ).catch(() => null)
           })(),
           /*
@@ -6235,6 +6235,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               key: serializeHomeScope(homeScope) ?? 'all',
               scoped: homeScoped,
               count: homePlayed.length,
+              managed: homePlayed.filter(l => l.isCommissioner).length,
               total: playedLeagues.length,
             }}
             leagueData={leagueDataFreshness(
