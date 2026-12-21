@@ -170,11 +170,22 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
       if (kind === 'room' && E.CAP_QA_ACTIONS === '1') {
         const click = async id => {
           try { await page.getByTestId(id).filter({visible:true}).first().click({timeout:6500}) }
-          catch { throw Error('room click failed ' + id) }
+          catch (error) {
+            const hit = await page.getByTestId(id).filter({visible:true}).first().evaluate(el=>{
+              const r=el.getBoundingClientRect()
+              const target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+              return [el.disabled,Math.floor(r.x),Math.floor(r.y),target?.tagName,
+                target?.closest('[data-testid]')?.getAttribute('data-testid'),target?.className?.toString().slice(0,65)]
+            },null,{timeout:1000}).catch(()=>[])
+            console.log('FLOW',sport,'pointer',id,JSON.stringify(hit))
+            throw Error('room click failed ' + id)
+          }
         }
         if (season===2031) {
+          if (await page.getByTestId('draft-youre-up-dismiss').first().isVisible()) await click('draft-youre-up-dismiss')
           const amount = page.getByTestId('auction-bid-input').filter({visible:true}).first()
           await amount.fill('12',{timeout:8000})
+          console.log('FLOW',sport,'bid cap',await amount.getAttribute('max'))
           await click('auction-bid-plus')
           assert.equal(await amount.inputValue(),'13')
           await click('auction-bid-minus')
@@ -318,6 +329,7 @@ async function run() {
             settings: {
               ...(shape ? applyPlayoffShapeToSettings(weekly, shape) : weekly),
               isTestLeague: true,
+              ...(actions ? {draft_autopick_behavior:'skip',draft_commissioner_force_autopick_enabled:true} : {}),
               simulatedNflRookieClass:
                 sport === 'NFL'
                   ? Array.from({ length: 32 }, (_, i) => ({
