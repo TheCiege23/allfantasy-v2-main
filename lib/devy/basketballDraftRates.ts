@@ -53,6 +53,40 @@ export type BasketballDraftRateCell = {
   rate: number
   /** Overall NBA pick of each drafted recruit, counted. Sums to `drafted`. */
   slots: Array<{ overall: number; count: number }>
+  /**
+   * How many were drafted in each draft of the window: index 0 is the first draft after high school (C+1),
+   * index 4 the fifth (C+5). Sums to `drafted`. It is what lets a player who has already been through some of
+   * those drafts be priced on the rest (`remainingDraftWindow`). Absent on a table measured before then (2026-12-21).
+   */
+  byDraftOffset?: number[]
+}
+
+/**
+ * Pure: a recruit of this cell who is still in college with `draftsPassed` drafts of his window behind him.
+ * Of the recruits not drafted in those drafts (`atRisk`), `drafted` went in a later one; `byOffset` says which.
+ * `draftsPassed` 0 is a freshman before his first draft, and returns the whole cell.
+ *
+ * Null when the cell carries no per-draft counts, the window is over, or either count is under its floor: the
+ * same minimum-n rule as the cell itself, applied to the part of it that is still ahead of him.
+ */
+export function remainingDraftWindow(cell: BasketballDraftRateCell, draftsPassed: number): {
+  atRisk: number
+  drafted: number
+  rate: number
+  /** [drafts after high school (1-5), count], only the drafts still ahead. */
+  byOffset: Array<[number, number]>
+} | null {
+  const counts = cell.byDraftOffset
+  const window = OUTCOME_WINDOW_YEARS.length
+  if (!counts || counts.length !== window || !Number.isInteger(draftsPassed) || draftsPassed < 0 || draftsPassed >= window) return null
+  if (counts.reduce((a, n) => a + n, 0) !== cell.drafted) return null
+  const gone = counts.slice(0, draftsPassed).reduce((a, n) => a + n, 0)
+  const atRisk = cell.recruits - gone
+  const drafted = cell.drafted - gone
+  if (atRisk < BASKETBALL_MIN_RECRUITS || drafted < BASKETBALL_MIN_DRAFTED) return null
+  const byOffset: Array<[number, number]> = []
+  for (let i = draftsPassed; i < window; i++) if (counts[i]! > 0) byOffset.push([OUTCOME_WINDOW_YEARS[i]!, counts[i]!])
+  return { atRisk, drafted, rate: drafted / atRisk, byOffset }
 }
 
 export type BasketballDraftRateProvenance = {
@@ -209,7 +243,7 @@ export function measureBasketballDraftRates(args: {
     }
   }
 
-  type Acc = { recruits: number; drafted: number; slots: Map<number, number> }
+  type Acc = { recruits: number; drafted: number; slots: Map<number, number>; byOffset: number[] }
   const cells = new Map<string, Acc>()
   let totalRecruits = 0
   let totalDrafted = 0
@@ -217,27 +251,28 @@ export function measureBasketballDraftRates(args: {
 
   for (const c of classYears) {
     // Earliest pick per athlete inside this class's window.
-    const pickByAthlete = new Map<number, number>()
-    for (const d of OUTCOME_WINDOW_YEARS) {
+    const pickByAthlete = new Map<number, { overall: number; offsetIndex: number }>()
+    OUTCOME_WINDOW_YEARS.forEach((d, offsetIndex) => {
       for (const p of args.drafts.get(c + d)!.picks) {
         if (!p.college || p.athleteId == null || pickByAthlete.has(p.athleteId)) continue
-        pickByAthlete.set(p.athleteId, p.overall)
+        pickByAthlete.set(p.athleteId, { overall: p.overall, offsetIndex })
       }
-    }
+    })
     for (const r of args.classes.get(c)!.recruits) {
       if (r.athleteId != null) recruitIds.add(r.athleteId)
       if (r.position == null || r.nationalRank == null) continue
       const band = RANK_BANDS.find(([lo, hi]) => r.nationalRank! >= lo && r.nationalRank! < hi)
       if (!band) continue
       const key = `${r.position}|${band[0]}`
-      const acc = cells.get(key) ?? { recruits: 0, drafted: 0, slots: new Map<number, number>() }
+      const acc = cells.get(key) ?? { recruits: 0, drafted: 0, slots: new Map<number, number>(), byOffset: OUTCOME_WINDOW_YEARS.map(() => 0) }
       acc.recruits++
       totalRecruits++
-      const overall = r.athleteId != null ? pickByAthlete.get(r.athleteId) : undefined
-      if (overall != null) {
+      const picked = r.athleteId != null ? pickByAthlete.get(r.athleteId) : undefined
+      if (picked) {
         acc.drafted++
         totalDrafted++
-        acc.slots.set(overall, (acc.slots.get(overall) ?? 0) + 1)
+        acc.slots.set(picked.overall, (acc.slots.get(picked.overall) ?? 0) + 1)
+        acc.byOffset[picked.offsetIndex]!++
       }
       cells.set(key, acc)
     }
@@ -263,6 +298,7 @@ export function measureBasketballDraftRates(args: {
         position, rankMin, rankMax, recruits: acc.recruits, drafted: acc.drafted,
         rate: Number((acc.drafted / acc.recruits).toFixed(6)),
         slots: [...acc.slots.entries()].sort((a, b) => a[0] - b[0]).map(([overall, count]) => ({ overall, count })),
+        byDraftOffset: acc.byOffset,
       })
     }
   }

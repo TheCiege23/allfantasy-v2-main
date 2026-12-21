@@ -581,7 +581,11 @@ const ALLOWED_PATH_PATTERNS = [
    * forms): its only runtime importer is `lib/devy/cbbdDraftPicksStore.ts`, ingestion run from the
    * `?intel=1` cron tick. Re-censused 2026-11-28 (same four forms): a second importer,
    * `lib/devy/cbbdDraftHistoryIngest.ts`, the draft-history ingestion run by
-   * `scripts/backfill-cbbd-draft-history.ts` and by the store above — ingestion too. If a request path
+   * `scripts/backfill-cbbd-draft-history.ts` and by the store above — ingestion too. Re-censused
+   * 2026-12-21 (same four forms): four importers, all ingestion. The two added that day are
+   * `lib/devy/cbbdRecruitsIngest.ts` and `lib/devy/cbbdAthleteEspnLinkIngest.ts`, each run by its own
+   * `scripts/backfill-*` script. The request path reads `lib/devy/cbbdRecruitsStore.ts` and
+   * `lib/devy/cbbdAthleteEspnLinkStore.ts`, which import no adapter. If a request path
    * ever imports it, this entry is no longer earned.
    */
   /^lib\/cbbd\/cbbdFetch\.(ts|tsx|js|jsx|mjs|cjs)$/i,

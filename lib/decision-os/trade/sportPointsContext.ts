@@ -15,6 +15,7 @@ import { loadRookieDraftEvidence } from './rookieDraftEvidence'
 import { loadLeagueFaab } from './leagueFaabBalances'
 import { readFantraxProspectAdp } from '@/lib/adp/fantraxProspectAdp'
 import { readNbaProspectRanks } from '@/lib/adp/nbaProspectRanks'
+import { loadNbaProspectRecruiting } from '@/lib/devy/nbaProspectRecruiting'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { collegePlayerIds } from '@/lib/c2c/campusLineup'
 import { planProFantraxIdentityLinks, proTeamCode, type ProFantraxSport } from '@/lib/player-identity/proFantraxIdentityPlan'
@@ -461,16 +462,19 @@ export async function loadSportPointsBase(args: {
     }
     return { ok: true, ctx: { ...finished.ctx, dynasty: { ages: new Map(), classYears, nextDraftYear, prospectLeague: isProspectLeagueType(league.leagueType) } } }
   }
-  const [ages, rookieDraftEvidence, prospectAdp, nbaProspectRanks] = await Promise.all([
+  const nbaProspects = sport === 'NBA' && (isNativePlatform(league.platform) || isProspectLeagueType(league.leagueType))
+  const [ages, rookieDraftEvidence, prospectAdp, nbaProspectRanks, nbaProspectRecruiting] = await Promise.all([
     loadBoardAges(sport, boardIds, now),
     // Soccer too in a devy or C2C league: its youth prospects price from the league's own rookie draft.
     sport === 'NBA' || sport === 'NHL' || sport === 'MLB' || (sport === 'SOCCER' && isProspectLeagueType(league.leagueType)) ? loadRookieDraftEvidence(league, now) : undefined,
     sport === 'NHL' || sport === 'MLB' ? readFantraxProspectAdp(sport, now) : undefined,
     // Imported NBA devy and C2C leagues read the same verified ranks (matched by name when the id space differs).
-    sport === 'NBA' && (isNativePlatform(league.platform) || isProspectLeagueType(league.leagueType)) ? readNbaProspectRanks(nextDraftYear, now) : undefined,
+    nbaProspects ? readNbaProspectRanks(nextDraftYear, now) : undefined,
+    // The measured cohort for a prospect with no usable rank. A read failure prices him as before, not the deal as broken.
+    nbaProspects ? loadNbaProspectRecruiting({ nextDraftYear, now }).catch(() => undefined) : undefined,
   ])
   if (!ages) return { ok: false, reason: `The ${sport} players’ ages could not be read just now, so this dynasty deal cannot be graded.` }
-  return { ok: true, ctx: { ...finished.ctx, dynasty: { ages, nextDraftYear, rookieDraftEvidence, prospectAdp, nbaProspectRanks, prospectLeague: isProspectLeagueType(league.leagueType) } } }
+  return { ok: true, ctx: { ...finished.ctx, dynasty: { ages, nextDraftYear, rookieDraftEvidence, prospectAdp, nbaProspectRanks, nbaProspectRecruiting, prospectLeague: isProspectLeagueType(league.leagueType) } } }
 }
 
 /** League statuses that mean this season's rookie draft has been held. */

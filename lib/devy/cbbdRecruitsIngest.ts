@@ -82,7 +82,9 @@ export function toRecruitClass(
       seen.add(athleteId)
     }
     const rank = int(raw.ranking)
-    recruits.push({ athleteId, name, position: recruitPosition(raw.position), nationalRank: rank != null && rank >= 1 ? rank : null })
+    const school = (raw.committedTo as { name?: unknown } | null | undefined)?.name
+    const committedTo = typeof school === 'string' && school.trim() ? school.trim() : null
+    recruits.push({ athleteId, name, position: recruitPosition(raw.position), nationalRank: rank != null && rank >= 1 ? rank : null, committedTo })
   }
   recruits.sort((a, b) => (a.nationalRank ?? Number.MAX_SAFE_INTEGER) - (b.nationalRank ?? Number.MAX_SAFE_INTEGER))
   return { ok: true, row: { classYear, fetchedAt: now.toISOString(), source: `${RECRUITS_SOURCE_PATH}?year=${classYear}`, recruits } }

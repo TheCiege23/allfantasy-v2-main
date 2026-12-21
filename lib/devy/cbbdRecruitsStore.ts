@@ -26,6 +26,12 @@ export type StoredBasketballRecruit = {
   name: string
   position: BasketballPosition | null
   nationalRank: number | null
+  /**
+   * The school CBBD says he committed to, in CBBD's own team naming (`committedTo.name` on the wire). Stored from
+   * 2026-12-21 on, so classes written before that lack it. It is where to look for him on a roster
+   * (`lib/devy/cbbdAthleteEspnLinkIngest.ts`), not proof he is still there.
+   */
+  committedTo?: string | null
 }
 
 export type StoredBasketballRecruitClass = {
@@ -48,7 +54,8 @@ export function parseStoredRecruitClass(data: unknown): StoredBasketballRecruitC
       typeof r.name === 'string' &&
       (r.athleteId === null || Number.isInteger(r.athleteId)) &&
       (r.nationalRank === null || (Number.isInteger(r.nationalRank) && r.nationalRank >= 1)) &&
-      (r.position === null || POSITIONS.has(r.position)),
+      (r.position === null || POSITIONS.has(r.position)) &&
+      (r.committedTo === undefined || r.committedTo === null || typeof r.committedTo === 'string'),
   )
   return { classYear: d.classYear, fetchedAt: d.fetchedAt, source: String(d.source ?? ''), recruits }
 }

@@ -84,7 +84,7 @@ describe('toRecruitClass, from the committed 2019 capture', () => {
     expect(r.filter((x) => x.athleteId != null)).toHaveLength(432)
     expect(r.every((x) => x.position != null && x.nationalRank != null)).toBe(true)
     // The top recruit, and the id that the draft feed uses for him.
-    expect(r[0]).toEqual({ athleteId: 34891, name: 'James Wiseman', position: 'C', nationalRank: 1 })
+    expect(r[0]).toEqual({ athleteId: 34891, name: 'James Wiseman', position: 'C', nationalRank: 1, committedTo: 'Memphis' })
     expect(r.map((x) => x.nationalRank)).toEqual([...r.map((x) => x.nationalRank!)].sort((a, b) => a - b))
   })
 

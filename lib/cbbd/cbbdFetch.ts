@@ -12,8 +12,9 @@ import { getCfbdApiKey } from '@/lib/cfbd-env'
  * client's docs: the wire is camelCase.
  *
  * DB-first: `CBBD_BASE_URL` is a monitored identifier in scripts/check-db-first-api-boundary.mjs and
- * this file is allowlisted by exact path. Its only runtime importers are the three ingestion modules,
- * lib/devy/cbbdDraftPicksStore.ts, lib/devy/cbbdDraftHistoryIngest.ts and lib/devy/cbbdRecruitsIngest.ts. Keep it that way — a request path that needs draft picks reads
+ * this file is allowlisted by exact path. Its only runtime importers are the four ingestion modules:
+ * lib/devy/cbbdDraftPicksStore.ts, lib/devy/cbbdDraftHistoryIngest.ts, lib/devy/cbbdRecruitsIngest.ts and
+ * lib/devy/cbbdAthleteEspnLinkIngest.ts. Keep it that way — a request path that needs any of it reads
  * the stored row, never this.
  */
 
@@ -68,6 +69,8 @@ export type CbbdRecruit = {
   rating: number | null
   /** National rank in the class, 1 = best. Unique through 150 in the fixture; tied ratings share a rank below that. */
   ranking: number | null
+  /** The school he committed to, an object on the wire (fixture: `{ id: 163, name: "Memphis", conference: "American" }`). Null when uncommitted (70 of 534). */
+  committedTo?: { id: number; name: string; conference?: string | null } | null
 }
 
 export function getCbbdRecruits(year: number): Promise<CfbdResult<CbbdRecruit[]>> {
