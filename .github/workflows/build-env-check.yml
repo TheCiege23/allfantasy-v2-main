@@ -52,10 +52,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f5ca3465c43e9ed26dc4d6646fc6d2da4d6686d8
+          ref: refs/pull/4963/merge
+          fetch-depth: 2
 
-      - name: Verify Core validation tree
-        run: test "$(git rev-parse 'HEAD^{tree}')" = "072df79cd17a9a2403ebf1df661805c19a5fc5a4"
+      - name: Verify current main and reviewed Core head before installation
+        run: |
+          set -eo pipefail
+          git log -1 --format='%H %P %T'
+          base=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git rev-parse HEAD^2)" = "555630fc0209a4eca4b5fd83bd0fc17b8eaebab8"
 
       - uses: actions/setup-node@v4
         with:
