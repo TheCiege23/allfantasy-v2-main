@@ -1108,12 +1108,19 @@ export function ImportV4({
   /* Search boxes for the two long lists. Each clears when its list is replaced. */
   const [leagueSearch, setLeagueSearch] = useState('')
   const [teamSearch, setTeamSearch] = useState('')
-  useEffect(() => {
+  /*
+   * Cleared DURING the render that receives a new list, not in an effect after it. An effect runs
+   * a moment after the list is already on screen, so a filter picked in that moment was wiped: the
+   * list appeared, the Team count filter was set, and the late reset put it back to "all".
+   */
+  const [filtersClearedFor, setFiltersClearedFor] = useState(leagues)
+  if (filtersClearedFor !== leagues) {
+    setFiltersClearedFor(leagues)
     setLeagueSearch('')
     setFilters(clearFilters)
     setSizeFilter('')
     setSelectedOnly(false)
-  }, [leagues])
+  }
   const previewSourceId = phase.k === 'preview' ? phase.sourceId : null
   useEffect(() => setTeamSearch(''), [previewSourceId])
   /* The step an unverified account was refused at, or null. Cleared by any other outcome. */
