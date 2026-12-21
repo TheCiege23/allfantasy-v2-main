@@ -683,16 +683,42 @@ async function run() {
         console.log('RESULT Chimmy and OS', sport, impact.fromCapHit, impact.toCapHit)
         console.log('RESULT contracts', sport, contracts.length)
         if (actions) {
+          await actions.exercise('complete-retry', async () => {
+            const count = await db.playerContract.count({where:{leagueId}})
+            await actions.control('complete')
+            assert.equal(await db.playerContract.count({where:{leagueId}}),count)
+          })
           await actions.exercise('finished-room-guards', async () => {
             await actions.control('forfeit_pick',{rosterId:ids[0],round:1,reason:'closed room'},0,true)
             await actions.control('undo_pick',{reason:'closed room'},0,true)
             await actions.control('reset_draft',{},0,true)
           })
-          if (E.CAP_QA_LIVE==='1' && !['MLB','NHL'].includes(sport)) await actions.exercise('live',actions.live)
+          if (E.CAP_QA_LIVE==='1' && (!E.CAP_QA_LIVE_SPORTS || E.CAP_QA_LIVE_SPORTS.split(',').includes(sport))) await actions.exercise('live',actions.live)
           await actions.exercise('trade',()=>actions.trade(mine,theirs))
           await actions.exercise('waivers',()=>actions.waivers(entries))
           await actions.exercise('week-cron',()=>actions.cron('season-week-roll'))
           await actions.exercise('next-draft-guard',()=>actions.control('create_next_draft',{},0,true))
+          await actions.exercise('next-room-and-forfeit',async()=>{
+            await db.redraftSeason.update({where:{id:next.id},data:{status:'complete'}})
+            await db.league.update({where:{id:leagueId},data:{status:'complete',lifecycleState:'offseason'}})
+            const created = await actions.control('create_next_draft')
+            assert.equal(created.nextDraft.season,2033)
+            const third = await db.draftSession.findUniqueOrThrow({where:{id:created.session.id}})
+            assert.equal(third.draftType,method)
+            assert.equal(third.status,'pre_draft')
+            await actions.control('complete',{},0,true)
+            const penalty = {rosterId:ids[0],round:1,reason:'Commissioner penalty'}
+            if(method==='auction') {
+              const blocked = await actions.control('forfeit_pick',penalty,0,true)
+              assert.equal(blocked.code,'AUCTION')
+            } else {
+              const result = await actions.control('forfeit_pick',penalty)
+              assert.ok(result.overall>=1 && result.overall<=6)
+              assert.equal(await db.futureDraftPick.count({where:{leagueId,originalRosterId:ids[0],
+                usedInDraftSessionId:third.id,round:1,status:'forfeited'}}),1)
+            }
+            assert.equal(await db.playerContract.count({where:{leagueId,yearSigned:2033}}),0)
+          })
         } else await play(db, leagueId, next.id, owners, position)
       } catch (e) {
         process.exitCode = 1
