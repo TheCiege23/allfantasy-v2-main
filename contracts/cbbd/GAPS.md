@@ -295,3 +295,37 @@ railway run --service $SVC $RUN scripts/backfill-cbbd-athlete-espn-links.ts --dr
 railway run --service $SVC $RUN scripts/backfill-cbbd-athlete-espn-links.ts --schools=Duke # 1 call: does the season have rosters?
 railway run --service $SVC $RUN scripts/backfill-cbbd-athlete-espn-links.ts                # about 290 calls
 ```
+
+## B-08 — Class year, recruiting rank and draft outlook on prospect rows — **BUILT AND RUN 2026-12-21**
+
+Every NCAAB `DevyPlayer` row (source `espn_ncaab_roster`) had no class year, no rank and no value, and the devy
+draft pool ordered by `devyAdp`, which is null on all of them: it returned an arbitrary 200 of about 5,500.
+
+`lib/devy/ncaabProspectProfile.ts` fills those rows from stored rows only (no provider call) and runs on the
+`/api/cron/import-players` tick after the roster pool, so it stays current without a hand-run:
+
+| column | from |
+|---|---|
+| `classYear`, `classYearLabel` | the ESPN roster snapshot for the season (1-4) |
+| `draftEligibleYear` | this season's NBA draft: every player on a college roster is eligible for it |
+| `recruitingRanking` | his national rank as a recruit, by id through the B-07 link |
+| `draftProjectionScore` | 0-100: the measured chance he is drafted in what is left of his five-draft window |
+| `devyValue` | 0-1000: that chance times how high such recruits went. An ordering index, not a trade price |
+
+The outlook uses his own position's cell when what is left of it reaches the minimum n (50 undrafted, 10 later
+drafted), else his rank band over every position under the same minimum, else nothing.
+
+The draft pool now orders basketball by `recruitingRanking`, nulls last (`devyPoolOrderBy`).
+
+**Run 2026-12-21 on production:** 5,547 rows; 5,533 with a class year; 920 ranked; 552 with an outlook. A second
+run changes nothing.
+
+**Limits:**
+
+1. **The best recruits still in college have a rank and no outlook.** A top-25 recruit who stayed past his first
+   draft is in a cohort of about 16: under the minimum, so no number is shown. They still sort first, by rank.
+2. **This season's freshmen have no rank** (B-07 limit 1), so they sort after every ranked player.
+3. **ESPN's class year is the college year, not the recruiting class.** 37 players ESPN lists as freshmen carry a
+   rank from an earlier recruiting class (redshirts and late enrollees). The outlook uses the recruiting class.
+4. `devyAdp` is left null: it is a real average draft position (Fantrax, football), and nothing here is one.
+
