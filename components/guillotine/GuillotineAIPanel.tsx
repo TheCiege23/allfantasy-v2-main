@@ -124,7 +124,7 @@ export function GuillotineAIPanel({
       </summary>
       <div className="mt-3">
       <p className="gl-text2 mb-4 text-sm">
-        Ask Chimmy for a plan to stay above the cut. Chimmy explains; the chop itself comes from the scores.
+        Ask Chimmy for a plan to stay above the chop line. Chimmy explains; the chop itself comes from the scores.
       </p>
 
       {/* Type selector */}

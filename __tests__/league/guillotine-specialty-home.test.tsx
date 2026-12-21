@@ -40,7 +40,7 @@ describe('guillotine home model', () => {
 
   it('headline is worded from the tier', () => {
     const line = buildChopLine(tiers, 'me', scores)
-    expect(guillotineHeadline({ week: 5, me: line.me, alive: 3, myChoppedWeek: null })).toBe('Week 5 · You’re 35.9 points over the cut')
+    expect(guillotineHeadline({ week: 5, me: line.me, alive: 3, myChoppedWeek: null })).toBe('Week 5 · You’re 35.9 points over the chop line')
     const zone = buildChopLine(tiers, 'z', scores)
     expect(guillotineHeadline({ week: 5, me: zone.me, alive: 3, myChoppedWeek: null })).toBe('Week 5 · You’re in the chop zone')
     expect(guillotineHeadline({ week: 5, me: null, alive: 3, myChoppedWeek: 2 })).toBe('Week 5 · You were chopped in week 2')

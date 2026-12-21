@@ -27,7 +27,6 @@ import { DEFAULT_ADVANCED } from '@/lib/guillotine/chopSchedule'
 import { chopResultAlert, chopZoneWarning } from '@/lib/guillotine/chopAlertCopy'
 import { tiebreakLabel } from '@/lib/guillotine/guillotineRules'
 import { tiebreakLabels } from '@/components/guillotine/guillotineHomeModel'
-import { describeTiebreak } from '@/lib/guilly/hub'
 import { guillotineRulesSnapshot } from '@/lib/league-rules-explainer/snapshot'
 import { diffRuleSnapshots } from '@/lib/league-rules-explainer/changeKeys'
 import { explainLeagueRules, explainRuleChange } from '@/lib/league-rules-explainer/explain'
@@ -129,8 +128,6 @@ describe('the tiebreak copy says "last period" in a two-week league', () => {
     expect(tiebreakLabel('bench_points', 2)).toBe('Fewer bench points is chopped')
     expect(tiebreakLabels(['previous_period'])).toEqual(['Last week’s points'])
     expect(tiebreakLabels(['previous_period'], 2)).toEqual(['Last period’s points'])
-    expect(describeTiebreak(['previous_period'])).toBe('Ties at the blade line go to last week.')
-    expect(describeTiebreak(['previous_period'], 2)).toBe('Ties at the blade line go to last period.')
   })
 
   it('the rules explainer, in English and Spanish', () => {

@@ -20,6 +20,6 @@ describe('Guilly Chimmy panel', () => {
     expect(ai.tagName).toBe('DETAILS')
     expect((ai as HTMLDetailsElement).open).toBe(false)
     expect(ai.querySelector('summary h2')?.textContent).toContain('Guilly Chimmy')
-    expect(ai.textContent).toContain('Ask Chimmy for a plan to stay above the cut')
+    expect(ai.textContent).toContain('Ask Chimmy for a plan to stay above the chop line')
   })
 })

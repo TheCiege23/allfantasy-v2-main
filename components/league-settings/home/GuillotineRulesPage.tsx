@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Lock } from 'lucide-react'
+import { useGuillyT } from '@/components/guillotine/useGuillyT'
 import {
   ENDGAME_OPTIONS,
   GUILLOTINE_PAID_RULE_FIELDS,
@@ -140,6 +141,7 @@ export function GuillotineRulesPage({
   const url = `/api/leagues/${encodeURIComponent(leagueId)}/guillotine/summary`
   const [view, setView] = useState<RulesView | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const t = useGuillyT()
   const [rules, setRules] = useState<GuillotineRules | null>(null)
   const [advanced, setAdvanced] = useState<GuillotineAdvanced>(DEFAULT_ADVANCED)
   const [savedAdvanced, setSavedAdvanced] = useState<string>(JSON.stringify(DEFAULT_ADVANCED))
@@ -206,8 +208,8 @@ export function GuillotineRulesPage({
   // Wipeout chops nobody, so the chop calendar says nothing about its season (its own preview is below).
   const preview = useMemo(() => (calendar && rules?.mode !== 'wipeout' ? guillotineSeasonPreview(calendar) : null), [calendar, rules?.mode])
 
-  if (loadError) return <p role="alert" className="text-[13px] text-red-300">{loadError}</p>
-  if (!view || !rules) return <p className="text-[13px] text-white/50">Loading Guilly rules…</p>
+  if (loadError) return <p role="alert" className="text-[13px] text-red-300">{t(loadError)}</p>
+  if (!view || !rules) return <p className="text-[13px] text-white/50">{t('Loading Guilly rules…')}</p>
 
   const paid = view.canEditPaid
   const paidLocked = (field: GuillotineRuleField) => GUILLOTINE_PAID_RULE_FIELDS.has(field) && !paid
@@ -473,14 +475,14 @@ export function GuillotineRulesPage({
       {!paid && (
         <p className="rounded-lg border border-violet-400/30 bg-white/[0.04] px-3 py-2 text-[12px] text-white/80" data-testid="guillotine-rules-upgrade">
           Rules marked <Lock className="inline h-3 w-3" aria-hidden /> are part of AF Commissioner.{' '}
-          <a href="/upgrade?plan=commissioner" className="font-semibold underline">Upgrade</a>
+          <a href="/upgrade?plan=commissioner" className="font-semibold underline">{t('Upgrade')}</a>
         </p>
       )}
 
       {/* Presets (lib/guillotine/rulesPresets.ts): fill existing settings in one click, shown before they apply. Every one
           is about chops, so a Wipeout league has none. */}
       {wipeout ? null : <section className="space-y-2" data-testid="guillotine-presets" aria-labelledby="guillotine-presets-title">
-        <h2 id="guillotine-presets-title" className="text-[13px] font-semibold text-white">Presets</h2>
+        <h2 id="guillotine-presets-title" className="text-[13px] font-semibold text-white">{t('Presets')}</h2>
         <div className="flex flex-wrap gap-2">
           {RULES_PRESETS.map((p) => (
             <button
@@ -500,7 +502,7 @@ export function GuillotineRulesPage({
           <div className="space-y-2 rounded-lg border border-white/10 bg-white/[0.03] p-3" data-testid="guillotine-preset-preview">
             <p className="text-[12px] text-white/70">{RULES_PRESETS.find((p) => p.id === presetPreview.id)?.blurb}</p>
             {presetPreview.result.edits.length === 0 ? (
-              <p className="text-[12px] text-white/60" data-testid="guillotine-preset-nothing">Your rules already match this preset.</p>
+              <p className="text-[12px] text-white/60" data-testid="guillotine-preset-nothing">{t('Your rules already match this preset.')}</p>
             ) : (
               <ul className="space-y-1 text-[12px]">
                 {presetPreview.result.edits.map((e) => (
@@ -510,7 +512,7 @@ export function GuillotineRulesPage({
                     {e.status === 'paid' ? (
                       <>
                         {' '}· part of AF Commissioner.{' '}
-                        <a href="/upgrade?plan=commissioner" className="font-semibold text-violet-200 underline">Upgrade</a>
+                        <a href="/upgrade?plan=commissioner" className="font-semibold text-violet-200 underline">{t('Upgrade')}</a>
                       </>
                     ) : e.status === 'fixed' ? ' · fixed for this season: the first chop has happened.' : ''}
                   </li>
@@ -531,7 +533,7 @@ export function GuillotineRulesPage({
                 Cancel
               </button>
             </div>
-            <p className="text-[11px] text-white/45">Nothing is saved until you press Save.</p>
+            <p className="text-[11px] text-white/45">{t('Nothing is saved until you press Save.')}</p>
           </div>
         ) : null}
       </section>}
@@ -539,11 +541,11 @@ export function GuillotineRulesPage({
       {/* ---------- 1. When teams get chopped ---------- */}
       <Group
         id="chops"
-        title={wipeout ? 'When rosters are wiped' : 'When teams get chopped'}
-        sub={wipeout ? 'The weeks it runs, and what decides who loses their players.' : 'The weeks the chop runs, and how many teams go each time.'}
+        title={wipeout ? t('When rosters are wiped') : t('When teams get chopped')}
+        sub={wipeout ? t('The weeks it runs, and what decides who loses their players.') : t('The weeks the chop runs, and how many teams go each time.')}
       >
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="First chop week" help={view.endgameLocked ? 'Fixed for this season: the first chop has happened.' : wipeout ? 'No team is wiped before this week.' : 'No team is chopped before this week.'}>
+          <Field label="First chop week" help={view.endgameLocked ? t('Fixed for this season: the first chop has happened.') : wipeout ? t('No team is wiped before this week.') : t('No team is chopped before this week.')}>
             <select
               className={inputClass}
               value={firstWeek}
@@ -596,10 +598,10 @@ export function GuillotineRulesPage({
           label="Format"
           help={
             view.endgameLocked
-              ? 'Fixed for this season: the first chop period has run.'
+              ? t('Fixed for this season: the first chop period has run.')
               : rules.mode === 'wipeout'
-                ? 'Wipeout: nobody leaves. Each period the lowest teams lose every player to waivers and rebuild from the pool — one team the first period, two the next, and so on. Waivers run every day. Most points over the season wins.'
-                : 'Chop: the lowest team each period is out of the league and its players go to waivers. Last team standing wins.'
+                ? t('Wipeout: nobody leaves. Each period the lowest teams lose every player to waivers and rebuild from the pool — one team the first period, two the next, and so on. Waivers run every day. Most points over the season wins.')
+                : t('Chop: the lowest team each period is out of the league and its players go to waivers. Last team standing wins.')
           }
         >
           <select
@@ -620,10 +622,10 @@ export function GuillotineRulesPage({
             label="Elimination period"
             help={
               view.endgameLocked
-                ? 'Fixed for this season: the first chop has happened.'
+                ? t('Fixed for this season: the first chop has happened.')
                 : (rules.periodWeeks ?? 1) > 1
                   ? periodHelp(rules.periodWeeks ?? 1, firstWeek)
-                  : wipeout ? 'One wipe at the end of every week.' : 'One chop at the end of every week.'
+                  : wipeout ? t('One wipe at the end of every week.') : t('One chop at the end of every week.')
             }
           >
             <select
@@ -637,10 +639,10 @@ export function GuillotineRulesPage({
               }}
               data-testid="guillotine-rules-period-weeks"
             >
-              <option value={1}>One week</option>
-              <option value={2}>Two weeks</option>
-              <option value={3}>Three weeks</option>
-              <option value={4}>Four weeks</option>
+              <option value={1}>{t('One week')}</option>
+              <option value={2}>{t('Two weeks')}</option>
+              <option value={3}>{t('Three weeks')}</option>
+              <option value={4}>{t('Four weeks')}</option>
             </select>
           </Field>
         )}
@@ -651,7 +653,7 @@ export function GuillotineRulesPage({
             label="Bye day after each chop"
             help={
               view.endgameLocked
-                ? 'Fixed for this season: the first chop has happened.'
+                ? t('Fixed for this season: the first chop has happened.')
                 : rules.byeDay
                   ? "The day after a chop week counts for no one. The chop lands that morning, everyone bids on the chopped team's players all day, and the claims are settled before the next day's games."
                   : "Off: the next week starts straight away, so the chopped team's players are claimed a few days into it and miss those games."
@@ -676,10 +678,10 @@ export function GuillotineRulesPage({
             label="Chops decided by"
             help={
               view.endgameLocked
-                ? 'Fixed for this season: the first chop has happened.'
+                ? t('Fixed for this season: the first chop has happened.')
                 : (rules.chopScoring ?? 'points') === 'roto'
                   ? `Roto: each ${(rules.periodWeeks ?? 1) > 1 ? 'period' : 'week'}, the teams still alive are ranked in every category${view.rotoChopCategories?.length ? ` (${view.rotoChopCategories.join(' · ')})` : ''}. Best in a category earns the most points; the lowest roto total is chopped.`
-                  : 'Fantasy points: the lowest score is chopped.'
+                  : t('Fantasy points: the lowest score is chopped.')
             }
           >
             <select
@@ -689,8 +691,8 @@ export function GuillotineRulesPage({
               onChange={(e) => update({ chopScoring: e.target.value === 'roto' ? 'roto' : 'points' })}
               data-testid="guillotine-rules-chop-scoring"
             >
-              <option value="points">Fantasy points</option>
-              <option value="roto">Roto (categories)</option>
+              <option value="points">{t('Fantasy points')}</option>
+              <option value="roto">{t('Roto (categories)')}</option>
             </select>
           </Field>
         )}
@@ -753,7 +755,7 @@ export function GuillotineRulesPage({
                   onChange={(e) => updateAdvanced({ ...advanced, remaining: (advanced.remaining ?? []).map((x, j) => (j === i ? { ...x, chops: Number(e.target.value) } : x)) })}
                   data-testid="guillotine-remaining-chops"
                 >
-                  <option value={0}>No chop</option>
+                  <option value={0}>{t('No chop')}</option>
                   {CHOPS.map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
@@ -778,7 +780,7 @@ export function GuillotineRulesPage({
         <Field
           label="Special weeks"
           paid={scheduleLocked}
-          help={wipeout ? 'Weeks when nobody loses their players. The count keeps growing, so the next wipe is as big as it would have been.' : 'A week with no chop, or a double chop. A special week wins over everything above.'}
+          help={wipeout ? t('Weeks when nobody loses their players. The count keeps growing, so the next wipe is as big as it would have been.') : t('A week with no chop, or a double chop. A special week wins over everything above.')}
         >
           {/* Repeating weeks, set in one go (lib/guillotine/chopPatterns.ts): they are written as special weeks. */}
           {wipeout ? null : <div className="grid grid-cols-2 items-end gap-2 rounded-lg border border-white/10 p-3 sm:grid-cols-[1.4fr_1fr_1fr_1.2fr_auto]" data-testid="guillotine-pattern">
@@ -799,7 +801,7 @@ export function GuillotineRulesPage({
             </label>
             <label className="text-[11px] text-white/50">Chop
               <select className={inputClass} value={pattern.chops} disabled={scheduleLocked} onChange={(e) => setPattern({ ...pattern, chops: Number(e.target.value) })} data-testid="guillotine-pattern-chops">
-                <option value={0}>No chop</option>
+                <option value={0}>{t('No chop')}</option>
                 {CHOPS.map((n) => <option key={n} value={n}>{teams(n)}</option>)}
               </select>
             </label>
@@ -807,7 +809,7 @@ export function GuillotineRulesPage({
               Set these weeks
             </button>
             <p className="col-span-full text-[12px] text-white/50" data-testid="guillotine-pattern-weeks">
-              {patternWeeks.length === 0 ? 'No week in that range matches.' : `${describeWeeks(patternWeeks)}: ${pattern.chops === 0 ? 'no chop' : `${teams(pattern.chops)} chopped`}.`}
+              {patternWeeks.length === 0 ? t('No week in that range matches.') : `${describeWeeks(patternWeeks)}: ${pattern.chops === 0 ? 'no chop' : `${teams(pattern.chops)} chopped`}.`}
             </p>
           </div>}
           {/* Only "no wipe" does anything in Wipeout, so a saved double chop is not listed there. */}
@@ -823,9 +825,9 @@ export function GuillotineRulesPage({
                   {[...new Set([o.week, ...weeks.filter((w) => !(w in advanced.overrides))])].sort((a, b) => a - b).map((w) => <option key={w} value={w}>{w}</option>)}
                 </select>
               </label>
-              {wipeout ? <p className="pb-2 text-[13px] text-white/70">Nobody is wiped</p> : <label className="text-[11px] text-white/50">Chop
+              {wipeout ? <p className="pb-2 text-[13px] text-white/70">{t('Nobody is wiped')}</p> : <label className="text-[11px] text-white/50">Chop
                 <select className={inputClass} value={o.chops} disabled={scheduleLocked} onChange={(e) => updateAdvanced({ ...advanced, overrides: { ...advanced.overrides, [o.week]: Number(e.target.value) } })}>
-                  <option value={0}>No chop</option>
+                  <option value={0}>{t('No chop')}</option>
                   {CHOPS.map((n) => <option key={n} value={n}>{teams(n)}</option>)}
                 </select>
               </label>}
@@ -885,8 +887,8 @@ export function GuillotineRulesPage({
               </label>
               <label className="text-[11px] text-white/50">That week
                 <select className={inputClass} value={chaos.mode} disabled={scheduleLocked} onChange={(e) => setChaos({ ...chaos, mode: e.target.value === 'double' ? 'double' : 'pause' })} data-testid="guillotine-chaos-week-mode">
-                  <option value="pause">Pause: no chop</option>
-                  <option value="double">Double chop</option>
+                  <option value="pause">{t('Pause: no chop')}</option>
+                  <option value="double">{t('Double chop')}</option>
                 </select>
               </label>
               <button type="button" className={ghostBtn} disabled={scheduleLocked} onClick={() => updateAdvanced(applyChaosWeek(advanced, chaosWeek, chaos.mode))} data-testid="guillotine-chaos-week-apply">
@@ -905,7 +907,7 @@ export function GuillotineRulesPage({
 
         {preview ? (
           <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3" data-testid="guillotine-season-preview" data-fits={preview.fit.fits ? 'true' : 'false'}>
-            <h4 className="text-[12px] font-semibold uppercase tracking-wide text-white/50">Your season, week by week</h4>
+            <h4 className="text-[12px] font-semibold uppercase tracking-wide text-white/50">{t('Your season, week by week')}</h4>
             {/* Wrapped, not scrolled: the whole season is read at a glance, and a phone gets more rows rather than a hidden end. */}
             <ol className="flex flex-wrap gap-1.5">
               {preview.weeks.map((w) => (
@@ -943,10 +945,10 @@ export function GuillotineRulesPage({
       {/* ---------- 2. After a chop ---------- */}
       <Group
         id="after"
-        title={wipeout ? 'After a wipe' : 'After a chop'}
+        title={wipeout ? t('After a wipe') : t('After a chop')}
         sub={wipeout ? "What happens to the players a team loses. The team stays in and keeps its FAAB." : "What happens to the chopped team's players and money."}
       >
-        <Field label={wipeout ? 'When wiped players can be picked up' : 'When chopped players can be picked up'} help={releaseHelp}>
+        <Field label={wipeout ? t('When wiped players can be picked up') : t('When chopped players can be picked up')} help={releaseHelp}>
           <select className={inputClass} value={rules.rosterReleaseTiming} onChange={(e) => update({ rosterReleaseTiming: e.target.value as GuillotineRules['rosterReleaseTiming'] })} data-testid="guillotine-rules-release">
             {RELEASE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -957,10 +959,10 @@ export function GuillotineRulesPage({
           label="Trades"
           help={
             !rules.tradesAllowed
-              ? wipeout ? 'No trades. Teams build through waivers and the wiped rosters.' : 'No trades. Teams build through waivers and the chopped rosters.'
+              ? wipeout ? t('No trades. Teams build through waivers and the wiped rosters.') : t('No trades. Teams build through waivers and the chopped rosters.')
               : rules.tradesCloseAtTeamsLeft != null
                 ? `Teams still alive can trade until only ${rules.tradesCloseAtTeamsLeft} are left.`
-                : 'Teams still alive can trade. A chopped team never can.'
+                : t('Teams still alive can trade. A chopped team never can.')
           }
         >
           <div className="grid items-end gap-2 sm:grid-cols-2">
@@ -970,7 +972,7 @@ export function GuillotineRulesPage({
               onChange={(e) => update({ tradesAllowed: e.target.value === 'on' })}
               data-testid="guillotine-rules-trades"
             >
-              <option value="off">Off</option>
+              <option value="off">{t('Off')}</option>
               <option value="on">On</option>
             </select>
             {rules.tradesAllowed && !wipeout ? (
@@ -981,7 +983,7 @@ export function GuillotineRulesPage({
                   onChange={(e) => update({ tradesCloseAtTeamsLeft: e.target.value === '' ? null : Number(e.target.value) })}
                   data-testid="guillotine-rules-trades-close"
                 >
-                  <option value="">Never</option>
+                  <option value="">{t('Never')}</option>
                   {[...new Set([...teamsLeftChoices, ...(rules.tradesCloseAtTeamsLeft != null ? [rules.tradesCloseAtTeamsLeft] : [])])].sort((a, b) => b - a).map((n) => (
                     <option key={n} value={n}>{n} teams are left</option>
                   ))}
@@ -1002,7 +1004,7 @@ export function GuillotineRulesPage({
               ? `Fixed for this season: the re-entry draft has run. ${describeRedemption(redemption)}`
               : redemption.enabled
                 ? `${describeRedemption(redemption)} They pick in the re-entry draft room; when the pick clock runs out, the best player for the roster is picked for them.`
-                : 'Off. A chopped team stays chopped. On: chopped teams get a second chance through a re-entry draft of free agents.'
+                : t('Off. A chopped team stays chopped. On: chopped teams get a second chance through a re-entry draft of free agents.')
           }
           helpTestId="guillotine-rules-redemption-help"
           checked={redemption.enabled}
@@ -1058,7 +1060,7 @@ export function GuillotineRulesPage({
                 data-testid="guillotine-rules-redemption-lookback"
               >
                 {REDEMPTION_LOOKBACK_CHOICES.map((n) => (
-                  <option key={n} value={n}>{n === 1 ? 'Its last week' : `Its last ${n} weeks`}</option>
+                  <option key={n} value={n}>{n === 1 ? t('Its last week') : `Its last ${n} weeks`}</option>
                 ))}
               </select>
             </label>
@@ -1081,7 +1083,7 @@ export function GuillotineRulesPage({
           <p role="alert" className="text-[12px] text-red-300" data-testid="guillotine-rules-redemption-too-early">
             {redemptionWeeks.length > 0
               ? `Week ${redemption.week} comes before the first chop, so nobody could come back. Pick week ${redemptionWeeks[0]} or later.`
-              : 'No week comes after the first chop, so nobody could come back. Turn Redemption off, or move the first chop week earlier.'}
+              : t('No week comes after the first chop, so nobody could come back. Turn Redemption off, or move the first chop week earlier.')}
           </p>
         ) : null}
 
@@ -1128,7 +1130,7 @@ export function GuillotineRulesPage({
                 data-testid="guillotine-rules-chop-auction-delay"
               >
                 {CHOP_AUCTION_DELAY_CHOICES.map((m) => (
-                  <option key={m} value={m}>{m === 0 ? 'Right after the chop' : `${m} minutes after the chop`}</option>
+                  <option key={m} value={m}>{m === 0 ? t('Right after the chop') : `${m} minutes after the chop`}</option>
                 ))}
               </select>
             </label>
@@ -1139,7 +1141,7 @@ export function GuillotineRulesPage({
         {rules.rosterReleaseTiming !== 'immediate' ? (
           <Field
             label="Skip waivers late in the season"
-            help={rules.freeAgencyFromWeek != null ? wipeout ? `From week ${rules.freeAgencyFromWeek}, wiped players are free agents as soon as the wipe is final.` : `From week ${rules.freeAgencyFromWeek}, chopped players are free agents as soon as the chop is final.` : wipeout ? 'Wiped players always go to the waiver run.' : 'Every chop goes to the waiver run.'}
+            help={rules.freeAgencyFromWeek != null ? wipeout ? `From week ${rules.freeAgencyFromWeek}, wiped players are free agents as soon as the wipe is final.` : `From week ${rules.freeAgencyFromWeek}, chopped players are free agents as soon as the chop is final.` : wipeout ? t('Wiped players always go to the waiver run.') : t('Every chop goes to the waiver run.')}
           >
             <select
               className={inputClass}
@@ -1147,7 +1149,7 @@ export function GuillotineRulesPage({
               onChange={(e) => update({ freeAgencyFromWeek: e.target.value === '' ? null : Number(e.target.value) })}
               data-testid="guillotine-rules-free-agency-from"
             >
-              <option value="">Never</option>
+              <option value="">{t('Never')}</option>
               {[...new Set([...weeks, ...(rules.freeAgencyFromWeek != null ? [rules.freeAgencyFromWeek] : [])])].sort((a, b) => a - b).map((w) => (
                 <option key={w} value={w}>From week {w}</option>
               ))}
@@ -1173,7 +1175,7 @@ export function GuillotineRulesPage({
             {movesChoppedFaab(rules.faabOnChop) ? (
               <label className="text-[11px] text-white/50">How much of it
                 <select className={inputClass} value={faabPercent} disabled={paidLocked('faabOnChopPercent')} onChange={(e) => update({ faabOnChopPercent: Number(e.target.value) })} data-testid="guillotine-rules-faab-percent">
-                  {faabPercentChoices.map((p) => <option key={p} value={p}>{p === 100 ? 'All of it' : `${p}%`}</option>)}
+                  {faabPercentChoices.map((p) => <option key={p} value={p}>{p === 100 ? t('All of it') : `${p}%`}</option>)}
                 </select>
               </label>
             ) : null}
@@ -1187,12 +1189,12 @@ export function GuillotineRulesPage({
                 const mode = e.target.value as FaabAfterChop['mode']
                 updateAdvanced({ ...advanced, faab: { mode, amount: mode === 'unchanged' ? 0 : Math.max(mode === 'add' ? 1 : 0, advanced.faab.amount || 100) } })
               }}>
-              <option value="unchanged">Stays the same</option>
-              <option value="add">Topped up by</option>
-              <option value="set">Resets to</option>
+              <option value="unchanged">{t('Stays the same')}</option>
+              <option value="add">{t('Topped up by')}</option>
+              <option value="set">{t('Resets to')}</option>
             </select>
             {advanced.faab.mode !== 'unchanged' && (
-              <input type="number" inputMode="numeric" aria-label="Amount in dollars" min={advanced.faab.mode === 'add' ? 1 : 0} max={MAX_FAAB_AMOUNT} className={inputClass} value={advanced.faab.amount} disabled={scheduleLocked} data-testid="guillotine-faab-amount"
+              <input type="number" inputMode="numeric" aria-label={t('Amount in dollars')} min={advanced.faab.mode === 'add' ? 1 : 0} max={MAX_FAAB_AMOUNT} className={inputClass} value={advanced.faab.amount} disabled={scheduleLocked} data-testid="guillotine-faab-amount"
                 onChange={(e) => updateAdvanced({ ...advanced, faab: { ...advanced.faab, amount: Math.round(Number(e.target.value)) } })} />
             )}
           </div>
@@ -1212,7 +1214,7 @@ export function GuillotineRulesPage({
             data-testid="guillotine-faab-bonus"
           >
             {[...new Set([0, 5, 10, 20, 25, 50, 100, advanced.topScorerBonus ?? 0])].sort((a, b) => a - b).map((n) => (
-              <option key={n} value={n}>{n === 0 ? 'No bonus' : `$${n}`}</option>
+              <option key={n} value={n}>{n === 0 ? t('No bonus') : `$${n}`}</option>
             ))}
           </select>
         </Field>
@@ -1247,11 +1249,11 @@ export function GuillotineRulesPage({
                     }}
                     data-testid="guillotine-roster-week"
                   >
-                    <optgroup label="In week">
+                    <optgroup label={t('In week')}>
                       {[...new Set([...rosterWeeks, c.week])].sort((a, b) => a - b).map((w) => <option key={w} value={w}>Week {w}</option>)}
                     </optgroup>
                     {wipeout && c.teamsLeft == null ? null : (
-                      <optgroup label="When only this many are left">
+                      <optgroup label={t('When only this many are left')}>
                         {teamsLeftChoices.map((n) => <option key={`t${n}`} value={`t${n}`}>{n} teams left</option>)}
                       </optgroup>
                     )}
@@ -1283,7 +1285,7 @@ export function GuillotineRulesPage({
               </div>
             ))}
             {rosterWeeks.length === 0 ? (
-              <p className="text-[12px] text-white/50" data-testid="guillotine-roster-closed">The season is in its last week, so there is no later week to schedule a change for.</p>
+              <p className="text-[12px] text-white/50" data-testid="guillotine-roster-closed">{t('The season is in its last week, so there is no later week to schedule a change for.')}</p>
             ) : (
               <button type="button" className={ghostBtn} disabled={scheduleLocked || rosterChanges.length >= MAX_ROSTER_CHANGES} onClick={addRoster} data-testid="guillotine-roster-add">
                 Add a roster change
@@ -1310,10 +1312,10 @@ export function GuillotineRulesPage({
               <li key={step} className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-[13px] text-white/85">
                 <span className="w-5 shrink-0 text-white/40">{i + 1}.</span>
                 <span className="min-w-0 flex-1">{tiebreakLabel(step, rules.periodWeeks)}</span>
-                <button type="button" aria-label="Move up" className="rounded p-1 text-white/60 hover:bg-white/10 disabled:opacity-30" disabled={paidLocked('tiebreakerOrder') || i === 0} onClick={() => moveTiebreak(i, -1)}>
+                <button type="button" aria-label={t('Move up')} className="rounded p-1 text-white/60 hover:bg-white/10 disabled:opacity-30" disabled={paidLocked('tiebreakerOrder') || i === 0} onClick={() => moveTiebreak(i, -1)}>
                   <ArrowUp className="h-4 w-4" aria-hidden />
                 </button>
-                <button type="button" aria-label="Move down" className="rounded p-1 text-white/60 hover:bg-white/10 disabled:opacity-30" disabled={paidLocked('tiebreakerOrder') || i === rules.tiebreakerOrder.length - 1} onClick={() => moveTiebreak(i, 1)}>
+                <button type="button" aria-label={t('Move down')} className="rounded p-1 text-white/60 hover:bg-white/10 disabled:opacity-30" disabled={paidLocked('tiebreakerOrder') || i === rules.tiebreakerOrder.length - 1} onClick={() => moveTiebreak(i, 1)}>
                   <ArrowDown className="h-4 w-4" aria-hidden />
                 </button>
               </li>
@@ -1345,7 +1347,7 @@ export function GuillotineRulesPage({
             Want a bigger finish? With a <strong>Final 3</strong> or <strong>Final 4</strong>, chops stop when that many teams are left and the best total over the next three weeks wins. Pick it under Endgame.
           </p>
         ) : null}
-        <Field label="Endgame" help={view.endgameLocked ? 'Fixed for this season: the first chop has happened.' : endgameHelp}>
+        <Field label="Endgame" help={view.endgameLocked ? t('Fixed for this season: the first chop has happened.') : endgameHelp}>
           <select className={inputClass} value={rules.endgame} disabled={view.endgameLocked} onChange={(e) => update({ endgame: e.target.value as GuillotineRules['endgame'] })} data-testid="guillotine-rules-endgame">
             {ENDGAME_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -1358,7 +1360,7 @@ export function GuillotineRulesPage({
           label="Best ball lineups"
           help={
             view.bestBallLocked
-              ? `Fixed for this season: the draft has started. ${rules.bestBall ? 'Every team plays its best possible lineup each week.' : 'Managers set their own lineups.'}`
+              ? `Fixed for this season: the draft has started. ${rules.bestBall ? t('Every team plays its best possible lineup each week.') : t('Managers set their own lineups.')}`
               : "Nobody sets a lineup: each week every team is scored on its best possible lineup from its players' points. Can only be changed before the draft."
           }
           helpTestId="guillotine-rules-best-ball-help"
@@ -1371,8 +1373,8 @@ export function GuillotineRulesPage({
           label="Chimmy writes the weekly recap"
           help={
             view.aiRecapAvailable
-              ? 'After every chop, Chimmy posts a story-style recap to league chat. Off = the standard recap.'
-              : 'Included when the league owner has AF Pro or AF Commissioner. Without one, the standard recap posts after every chop.'
+              ? t('After every chop, Chimmy posts a story-style recap to league chat. Off = the standard recap.')
+              : t('Included when the league owner has AF Pro or AF Commissioner. Without one, the standard recap posts after every chop.')
           }
           checked={rules.aiRecapAuto && view.aiRecapAvailable}
           disabled={!view.aiRecapAvailable}
@@ -1393,11 +1395,11 @@ export function GuillotineRulesPage({
         </div>
       </Group>
 
-      {error && <p role="alert" className="text-[12px] text-red-300" data-testid="guillotine-rules-error">{error}</p>}
-      {ok && <p role="status" className="text-[12px] text-emerald-300" data-testid="guillotine-rules-saved">✓ Saved. These rules apply from the next chop.</p>}
+      {error && <p role="alert" className="text-[12px] text-red-300" data-testid="guillotine-rules-error">{t(error)}</p>}
+      {ok && <p role="status" className="text-[12px] text-emerald-300" data-testid="guillotine-rules-saved">{t('✓ Saved. These rules apply from the next chop.')}</p>}
       <SettingsSubPageFooter>
         <button type="button" className="lsh-primary" disabled={!dirty || saving || !firstWeekValid || Boolean(rosterBlocked)} onClick={() => void submit()} data-testid="lsh-save">
-          {saving ? 'Saving…' : 'Save Guilly rules'}
+          {saving ? 'Saving…' : t('Save Guilly rules')}
         </button>
       </SettingsSubPageFooter>
     </div>
@@ -1418,11 +1420,12 @@ function defaultStarterSpot(roster: RosterScheduleView | null): string | null {
 }
 
 function Group({ id, title, sub, children }: { id: string; title: string; sub?: string; children: ReactNode }) {
+  const t = useGuillyT()
   return (
     <section className="space-y-4 rounded-2xl border border-white/10 p-4" data-testid={`guillotine-group-${id}`} aria-labelledby={`guillotine-group-${id}-title`}>
       <header>
-        <h2 id={`guillotine-group-${id}-title`} className="text-[15px] font-semibold text-white">{title}</h2>
-        {sub ? <p className="text-[12px] text-white/50">{sub}</p> : null}
+        <h2 id={`guillotine-group-${id}-title`} className="text-[15px] font-semibold text-white">{t(title)}</h2>
+        {sub ? <p className="text-[12px] text-white/50">{t(sub)}</p> : null}
       </header>
       {children}
     </section>
@@ -1430,14 +1433,15 @@ function Group({ id, title, sub, children }: { id: string; title: string; sub?: 
 }
 
 function Field({ label, help, paid, children }: { label: string; help?: string; paid?: boolean; children: ReactNode }) {
+  const t = useGuillyT()
   return (
     <div className="space-y-1.5">
       <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
-        {label}
+        {t(label)}
         {paid ? <Lock className="h-3.5 w-3.5 text-violet-300" aria-label="AF Commissioner" /> : null}
       </h3>
       {children}
-      {help ? <p className="text-[12px] text-white/50">{help}</p> : null}
+      {help ? <p className="text-[12px] text-white/50">{t(help)}</p> : null}
     </div>
   )
 }
@@ -1452,14 +1456,15 @@ function Toggle({ label, help, helpTestId, paid, checked, disabled, onChange, te
   onChange: (on: boolean) => void
   testId: string
 }) {
+  const t = useGuillyT()
   return (
     <label className="flex items-center justify-between gap-3 rounded-xl border border-white/10 p-3">
       <span>
         <span className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
-          {label}
+          {t(label)}
           {paid ? <Lock className="h-3.5 w-3.5 text-violet-300" aria-label="AF Commissioner" /> : null}
         </span>
-        <span className="block text-[12px] text-white/50" data-testid={helpTestId}>{help}</span>
+        <span className="block text-[12px] text-white/50" data-testid={helpTestId}>{t(help)}</span>
       </span>
       <input type="checkbox" className="h-5 w-5" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} data-testid={testId} />
     </label>

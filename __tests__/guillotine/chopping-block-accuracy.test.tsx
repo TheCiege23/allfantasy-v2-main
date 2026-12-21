@@ -104,7 +104,7 @@ describe('roto and the schedule, in words', () => {
   })
 
   it('a roto league\'s danger margin is roto points', () => {
-    expect(guillotineRuleRows({ ...config(), chopScoring: 'roto' }).find((r) => r.label === 'Danger tier')!.value).toBe('Within 10 roto points of the cut')
+    expect(guillotineRuleRows({ ...config(), chopScoring: 'roto' }).find((r) => r.label === 'Danger tier')!.value).toBe('Within 10 roto points of the chop line')
   })
 })
 

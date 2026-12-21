@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createMockNextRequest } from './helpers/createMockNextRequest'
 
@@ -166,6 +166,19 @@ vi.mock('@/lib/prisma', () => ({
 vi.mock('@/lib/redraft/tradeProposalValidation', () => ({
   validateRedraftTradeProposalAtCreation: validateProposalMock,
 }))
+
+/*
+ * The three routes are large: loaded cold inside a test they took longer than its 30s limit, the test timed out,
+ * and its unused "once" mocks leaked into the next test, which then failed for a reason of its own. They are
+ * loaded here, outside any test's clock.
+ */
+beforeAll(async () => {
+  await import('../app/api/redraft/trade-proposals/route')
+  await import('../app/api/redraft/trade-votes/route')
+  await import('../app/api/redraft/playoffs/generate/route')
+  // Loaded on demand by the create-proposal handler, so the route import above does not bring it in.
+  await import('@/lib/inactive-manager/inactiveManagerService')
+}, 300_000)
 
 describe('Redraft trade proposals route contract', () => {
   beforeEach(() => {

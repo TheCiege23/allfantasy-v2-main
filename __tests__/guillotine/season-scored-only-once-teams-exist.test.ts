@@ -78,6 +78,10 @@ beforeEach(() => {
   vi.spyOn(console, 'info').mockImplementation(() => {})
 })
 
+// The sync loads most of the draft and season code on its first call (~80s on a slow disk), inside whichever test
+// runs first. The limit covers that one cold load; a warm run takes well under a second.
+vi.setConfig({ testTimeout: 300_000 })
+
 describe('a Guilly season while its draft is being written', () => {
   it('is in no scoring status until every team exists, and is active afterwards', async () => {
     await seedDraftedLeague(true)

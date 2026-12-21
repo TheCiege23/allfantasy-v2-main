@@ -79,7 +79,7 @@ describe('Guilly Rules & Settings, in words', () => {
     expect(value(card, 'First chop').textContent).toBe('Week 1')
     expect(value(card, 'Last chop').textContent).toBe('Week 11')
     expect(value(card, 'Chopped each week').textContent).toBe('1 team')
-    expect(value(card, 'Danger tier').textContent).toBe('Within 12 points of the cut')
+    expect(value(card, 'Danger tier').textContent).toBe('Within 12 points of the chop line')
   })
 
   it('plural teams; unset end week and margin read as unset, not as "—" or "— pts"', async () => {
