@@ -66,6 +66,7 @@ import { DEVY_COLLEGE_SCORING_KEY } from '@/lib/c2c/collegeLineupLeague'
 import { planCollegeSidePatch } from '@/lib/c2c/campusSeason/collegeSideSettings'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 import { STARTUP_TAXI_ROUNDS_KEY } from '@/lib/taxi/startupTaxiRounds'
+import { DEFAULT_DEVY_SLOTS_NBA, DEFAULT_TAXI_NBA } from '@/lib/devy/constants'
 
 type Tx = Prisma.TransactionClient
 
@@ -1005,17 +1006,19 @@ export async function createCanonicalLeagueInTransaction(
     const collegeSportsRaw = devySettings.collegeSports ?? devyConfig.collegeSports
     const collegeSports = Array.isArray(collegeSportsRaw)
       ? collegeSportsRaw.map((entry) => String(entry)).filter(Boolean)
-      : ['NCAAF']
+      : sport === 'NBA' ? ['NCAAB'] : ['NCAAF']
+    // Basketball has no devy settings snapshot (the preset engine builds one for football only), so its defaults
+    // come from the same constants `defaultCommissionerSettings` uses (lib/devy/DevyLeagueConfig.ts).
     const devySlotCount = readNumber(
       setup,
       'devySlotCount',
-      readNumber(devyConfig, 'devySlotCount', readNumber(rosterSettings, 'collegeRosterSlots', 6)),
+      readNumber(devyConfig, 'devySlotCount', readNumber(rosterSettings, 'collegeRosterSlots', sport === 'NBA' ? DEFAULT_DEVY_SLOTS_NBA : 6)),
     )
     // The wizard sends `taxiSlots` (lib/create-league-v2/submit.ts); `taxiSize` is the stored name.
     const taxiSize = readNumber(
       setup,
       'taxiSize',
-      readNumber(setup, 'taxiSlots', readNumber(devyConfig, 'taxiSize', readNumber(rosterSettings, 'taxiSlots', 6))),
+      readNumber(setup, 'taxiSlots', readNumber(devyConfig, 'taxiSize', readNumber(rosterSettings, 'taxiSlots', sport === 'NBA' ? DEFAULT_TAXI_NBA : 6))),
     )
     const devyIRSlots = readNumber(
       setup,

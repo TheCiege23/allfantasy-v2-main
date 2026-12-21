@@ -615,7 +615,10 @@ export async function classifyDraftStatus(rosterYear: number): Promise<Classific
     return result
   }
 
-  const allDevyPlayers = await prisma.devyPlayer.findMany()
+  // Football only. This classifier decides from CFB rosters and the NFL draft, so to it every basketball row is
+  // "not on a roster": it rewrote each one to college / devy-eligible daily, which would undo an NBA draft
+  // graduation the next morning. Basketball has its own writer: lib/devy/ncaabDraftGraduation.ts.
+  const allDevyPlayers = await prisma.devyPlayer.findMany({ where: { sport: { not: 'NCAAB' } } })
   console.log(`[ClassifyStatus] Classifying ${allDevyPlayers.length} devy players...`)
   result.total = allDevyPlayers.length
 

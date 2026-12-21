@@ -52,9 +52,11 @@ describe('specialty formats are available on demand', () => {
     render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
     const all = screen.getAllByRole('button').map((b) => b.getAttribute('data-testid') ?? '').filter((id) => id.startsWith('g30-league-type-'))
     expect(new Set(all).size).toBe(all.length)
-    // NBA: 4 classics + 8 specialties, Survivor Guilly included since 2026-11-10 and C2C since 2026-11-24.
-    expect(all).toHaveLength(12)
+    // NBA: 4 classics + 9 specialties, Survivor Guilly included since 2026-11-10, C2C since 2026-11-24 and
+    // Devy since 2026-12-21.
+    expect(all).toHaveLength(13)
     expect(all).toContain('g30-league-type-c2c')
+    expect(all).toContain('g30-league-type-devy')
   })
 
   it('Tournament and King of the Hill are links beside the specialties, not selectable formats', () => {

@@ -329,3 +329,36 @@ run changes nothing.
    rank from an earlier recruiting class (redshirts and late enrollees). The outlook uses the recruiting class.
 4. `devyAdp` is left null: it is a real average draft position (Fantrax, football), and nothing here is one.
 
+## B-09 — NBA draft graduation, and Devy opened to NBA — **BUILT 2026-12-21**
+
+The rights lifecycle already had a basketball branch (`syncDraftedStatus`: not devy-eligible, draft status
+`drafted`, draft year), and nothing ever wrote that state. Three things were in the way:
+
+1. **No writer.** `lib/devy/ncaabDraftGraduation.ts` now marks a prospect row from the stored NBA draft
+   (`cbbd:draft-picks:v1:<year>`), by ESPN id, on the `/api/cron/import-players` tick. No provider call.
+2. **The football classifier undid it daily.** `classifyDraftStatus` read every `DevyPlayer` row with no sport
+   filter; a basketball row is on no CFB roster, so each one was rewritten to college / devy-eligible every day.
+   It now skips NCAAB.
+3. **The commissioner's sync assumed football.** `devy/admin/automation` defaulted `sport` to NFL. It reads the
+   league's sport.
+
+A player on a college roster in a season AFTER his draft is not marked: 1 of the 54 college picks of 2026 is on
+a 2026-27 roster. Dry run on production 2026-12-21: 54 picks, 1 with a prospect row, that 1 still in college,
+0 to mark. No league held a basketball prospect on that date (0 `devy_rights` rows on NCAAB players).
+
+**Where it stops, on purpose: "drafted, rights held".** Putting the NBA player on the manager's pro roster needs
+his NBA player id. The stored pick carries his COLLEGE ESPN id and the NBA team's name; ESPN numbers college and
+NBA athletes separately and `PlayerIdentityMap` has no join between them. This stack does not match by name, so
+that step is the commissioner's (`force-promote`), exactly as in a single-league football devy league, where
+automation also ends at `DRAFTED_RIGHTS_HELD`. Only the paired college + pro football leagues promote on their
+own (`footballDraftPromotion.ts`), and they can because `DevyPlayer.sleeperId` exists for football.
+
+**Devy on NBA in the create catalog** (`options-catalog-seed-data.ts`): sport list, `nba_points`, 8 to 30 teams.
+League creation had football-only fallbacks: an NBA devy league was given `collegeSports: ['NCAAF']`. It now gets
+`['NCAAB']`, 5 devy seats and a 4-seat taxi, the constants `defaultCommissionerSettings` already used. Proved by
+`create-every-format-db.test.ts` against a local PostgreSQL: 85 of 85 pairs, NBA Devy among them.
+
+**Not built:** an NBA devy settings snapshot (the preset engine builds one for football only, so the NBA league's
+roster comes from the NBA dynasty template), college-side scoring for an NBA devy league (it is stash-only), and
+the id link that would let promotion run without the commissioner.
+
