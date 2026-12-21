@@ -91,8 +91,32 @@ async function checkWeb(browser, leagueId, room, uid, sport) {
       }
     })
     const page = await ctx.newPage()
+    // Record only structural differences in the synthetic page on a hydration error.
+    await page.addInitScript(() => {
+      const brief = el => [el.tagName, el.getAttribute('data-testid'), el.classList[0]].filter(Boolean).join('.')
+      const snapshot = () => Array.from(document.querySelectorAll('body *'))
+        .filter(el => !['SCRIPT','STYLE','LINK','NOSCRIPT','META','TEMPLATE'].includes(el.tagName))
+        .map(el => [brief(el), ...Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent.trim().slice(0, 40))].join(' '))
+      let before
+      new MutationObserver(changes => {
+        if (!before && changes.some(c => Array.from(c.removedNodes).some(n => n.nodeType === 1 && n.querySelectorAll('*').length > 6))) {
+          before = window.qaSnapshot
+        }
+        if (!before) window.qaSnapshot = snapshot()
+      }).observe(document, {subtree:true,childList:true})
+      window.addEventListener('error', e => {
+        if (!e.message.includes('#418')) return
+        const prior = before || window.qaSnapshot || []
+        const now = snapshot()
+        const index = prior.findIndex((s,i)=>s!==now[i])
+        if (index >= 0) console.info('QA_DIFF', JSON.stringify([prior.slice(index,index+4),now.slice(index,index+4)]))
+      })
+    })
+    page.on('console', m => {
+      if (m.text().startsWith('QA_DIFF')) console.log('RESULT', m.text().slice(0, 220))
+    })
     const errors = []
-    page.on('pageerror', (e) => errors.push(e.name + ' ' + e.message.split('?')[0].slice(0, 105)))
+    page.on('pageerror', (e) => errors.push(e.name + ' ' + e.message.slice(0, 110)))
     for (const [kind, path] of [
       ['home', '/league/' + leagueId],
       ['room', room.draftType === 'auction' ? '/draft/' + room.id + '/auction' : '/drafts/' + room.id],
@@ -439,9 +463,20 @@ async function run() {
         assert.ok(impact, 'OS cap result unavailable: ' + swap.status)
         assert.equal(impact.fromCapHit, mine[1].salary + mine[2].salary + theirs[0].salary)
         assert.equal(impact.toCapHit, theirs[1].salary + theirs[2].salary + mine[0].salary)
+        // Exercise the actual outbox consumers before deleting this fixture's league.
+        const { PrismaOutboxStore, OutboxRelay, inProcessEventBus, createPrismaAuditFeedConsumer } = require('../lib/events')
+        const { createIntelligenceSnapshotConsumer } = require('../lib/intelligence/projections/snapshotProjection')
+        const relay = new OutboxRelay(new PrismaOutboxStore(db), {
+          consumers: [createPrismaAuditFeedConsumer(db), createIntelligenceSnapshotConsumer(db)],
+          bus: inProcessEventBus, batchSize: 100, workerId: 'cap-rehearsal-' + leagueId,
+        })
+        await relay.run({ intervalMs: 50, maxBatches: 10 })
         for (const session of [startup, room]) {
           const event = await db.domainEvent.findUnique({ where: { idempotencyKey: 'draft.completed:' + session.id } })
           assert.equal(event?.leagueId, leagueId, 'missing ' + session.draftType + ' OS event')
+          const where = { eventId: event.eventId }
+          assert.equal((await db.eventOutbox.findUniqueOrThrow({ where })).status, 'dispatched')
+          assert.equal((await db.auditFeedEntry.findUniqueOrThrow({ where })).leagueId, leagueId)
         }
         console.log('RESULT Chimmy and OS', sport, impact.fromCapHit, impact.toCapHit)
         console.log('RESULT contracts', sport, contracts.length)
