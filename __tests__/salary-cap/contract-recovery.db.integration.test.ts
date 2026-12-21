@@ -320,6 +320,10 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
   })
 
   describe('startup auction sales', () => {
+    beforeEach(async () => {
+      // $83 available minus $48 holdback leaves exactly $25 + two $5 minimums.
+      await prisma.salaryCapLeagueConfig.update({ where: { leagueId }, data: { auctionHoldback: 48 } })
+    })
     const lot = (playerId: string | null = 'auction-player', currentBid = 25) => ({
       nominationOrderIndex: 0, currentBidderRosterId: rosterId, currentBid, currentBidYears: 3,
       currentNomination: { playerName: 'Auction Player', playerId, position: 'WR', team: null },
@@ -367,7 +371,7 @@ describe.skipIf(!state.enabled)('Salary Cap recovery on PostgreSQL', () => {
     })
 
     it('preserves enough actual cap for open slots even when the auction budget is higher', async () => {
-      await sign('retained', 52)
+      await prisma.salaryCapLeagueConfig.update({ where: { leagueId }, data: { auctionHoldback: 49 } })
       await open()
       const before = await capture()
       expect(await close()).toMatchObject({ success: false, error: expect.stringContaining('remaining roster slot') })
