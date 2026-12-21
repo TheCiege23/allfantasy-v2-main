@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { GUILLY_ES, guillySentenceEs, guillyText } from '@/lib/guillotine/guillySpanish'
-import { GUILLY_RULES_ES } from '@/lib/guillotine/guillyRulesSpanish'
+import { GUILLY_RULES_ES, GUILLY_RULES_OPTIONS_ES } from '@/lib/guillotine/guillyRulesSpanish'
 
 describe('guillyText', () => {
   it('gives the Spanish to a Spanish reader', () => {
@@ -89,5 +89,41 @@ describe('the rules page dictionary', () => {
 
   it('a rules label reaches a Spanish reader through the same guillyText', () => {
     expect(guillyText('es', 'First chop week')).toBe('Primera semana de eliminación')
+  })
+})
+
+describe('the rules page choices that come from other files', () => {
+  const sources = ['rulesPresets', 'guillotineRules', 'faabOnChop', 'chopListOrder', 'rosterSchedule', 'chopPatterns']
+    .map((f) => readFileSync(`lib/guillotine/${f}.ts`, 'utf8'))
+    .join('\n')
+
+  it('every English key is still in the file it came from', () => {
+    const gone = Object.keys(GUILLY_RULES_OPTIONS_ES).filter((en) => en !== 'or' && !sources.includes(en))
+    expect(gone).toEqual([])
+  })
+
+  it('no entry is empty, and none says "AI", "playoffs" or "waiver"', () => {
+    for (const [en, es] of Object.entries(GUILLY_RULES_OPTIONS_ES)) {
+      expect(es.trim().length, en).toBeGreaterThan(0)
+      expect(es, en).not.toMatch(/\bIA\b|\bAI\b|playoff|waiver/i)
+    }
+  })
+
+  it('choices and the lines built with a number', () => {
+    const es = (english: string) => guillyText('es', english)
+    expect(es('Lower score last week is chopped')).toBe('Cae quien puntuó menos la semana pasada')
+    expect(es('Week 7')).toBe('Semana 7')
+    expect(es('Week 4 of 11')).toBe('Semana 4 de 11')
+    expect(es('Weeks 3–4 of 18')).toBe('Semanas 3–4 de 18')
+    expect(es('From week 10')).toBe('Desde la semana 10')
+    expect(es('1 team')).toBe('1 equipo')
+    expect(es('3 teams')).toBe('3 equipos')
+    expect(es('4 teams are left')).toBe('Quedan 4 equipos')
+    expect(es('Teams chopped each period')).toBe('Equipos eliminados cada periodo')
+    expect(es('50% of it leaves with the chopped team.')).toBe('El 50% se va con el equipo eliminado.')
+    expect(es('The final 3 is decided in week 14.')).toBe('La final de 3 se decide en la semana 14.')
+    expect(es('The chop runs by Tuesday 9:00 AM ET; waivers run Wednesday 3:00 AM ET.')).toBe('La eliminación corre by Tuesday 9:00 AM ET; los reclamos se procesan Wednesday 3:00 AM ET.')
+    expect(es('Set lineup')).toBe('Poner alineación')
+    expect(es('Waivers')).toBe('Agentes libres')
   })
 })
