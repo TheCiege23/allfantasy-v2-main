@@ -152,7 +152,7 @@ and the position and rank vocabulary are all unknown.
 
 ## B-05 — Owner run commands for the basketball devy measurement
 
-**Run 2026-12-21: steps 0-3 done (31 calls). Step 4 was dry-run only and its table NOT written: see B-06.**
+**Run 2026-12-21: steps 0-4 done (31 calls). Step 4 measured classes 2017-2021 only: see B-06.**
 
 The key is on Railway, not in this repo. Run from a checkout of `main`, with the Railway CLI linked to the project.
 **`railway run` injects that service's `DATABASE_URL` — production.** The backfills WRITE `sportsDataCache` rows
@@ -194,7 +194,7 @@ whose five-draft window has closed (2009-2021 today: a class C is drafted in C+1
 drafts is missing, and aborts if fewer than half the window's college picks match a stored recruit by id. A cell
 prices only at ≥ 50 recruits and ≥ 10 drafted (`lib/devy/basketballDraftRates.ts`).
 
-## B-06 — Drafts before 2018 mostly lack `athleteId`, so the measurement undercounts old classes — **OPEN 2026-12-21**
+## B-06 — Drafts before 2018 mostly lack `athleteId`, so the measurement undercounts old classes — **GUARDED 2026-12-21: old classes are left out; the ids are still missing**
 
 Found running B-05. `/draft/picks` returns no `athleteId` for most college picks in older drafts, and a pick with
 no id can never be matched to a recruit. College picks carrying an id, by draft:
@@ -220,3 +220,24 @@ Before step 4 of B-05 writes it, the measurement needs a per-class guard on the 
 owner decision on the trade it forces: classes 2017-2021 are clean but small, and at the current floors
 (50 recruits, 10 drafted) only five cells price (G 26-50, G 51-100, G 101-300, F 51-100, F 101-300); no top-25 cell does.
 Do not lower `--min-join` or name-match picks to recover the old drafts (B-01).
+
+**Owner's decision, 2026-12-21: measure 2017-2021 only, keep the floors.** What changed:
+
+- `classIdCoverage` (`lib/devy/basketballDraftRates.ts`) leaves a class out when under 95% of its five drafts'
+  college picks carry an athlete id (`MIN_WINDOW_ID_SHARE`, `--min-id-share`), when none of its own recruits does,
+  or when a draft in its window is not stored. 95% keeps 2017 (98%) on and drops 2016 (92%) and earlier. The
+  classes left out, with the reason for each, are printed and written into the generated file's provenance.
+- `--min-join` now gates `recruitLinkCheck`: the id link, asked only of drafts whose whole feeder window of classes
+  (Y-5..Y-1) is stored, against every stored class. The old check compared every pick in the measured drafts with
+  the measured classes only, so narrowing the classes made it read 49.2% (players from other classes counted as
+  misses). Measured the new way: 218 of 241 college picks in drafts 2018-2022 are a stored recruit, 90.5%.
+- `lib/devy/basketballDraftRates.generated.ts` is written: 1,523 recruits, 199 drafted, classes 2017-2021.
+
+**What prices at the floors (50 recruits, 10 drafted):** G 26-50 23.3%, G 51-100 13.9%, G 101-300 4.0%, F 51-100
+15.2%, F 101-300 6.9%. No top-25 cell and no centre cell does: the top bands hold 20 to 37 recruits over five
+classes. They are in the file with their counts and return null from the lookup. Each June adds a class (2022
+next, once the 2027 draft is held).
+
+**Still open.** The missing ids themselves. A source that links pre-2018 picks to recruits by id would bring back
+up to eight classes; a name join is still not acceptable (B-01). And B-04 step 3: nothing fills
+`nbaProspectRecruiting` yet, so no live prospect is priced from this table.
