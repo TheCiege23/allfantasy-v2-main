@@ -37,7 +37,13 @@ export async function syncCfpOfficialField(input: { season: number; apply: boole
     return { status: "provider-unavailable" as const, ok: false }
   }
   if (response.status === 404) return { status: "not-selected" as const, ok: true }
-  if (!response.ok) return { status: "provider-error" as const, ok: false }
+  // A 5xx, a rate limit or a request timeout is the provider having a bad moment, the same
+  // as not answering at all: nothing was written and the next run asks again. Only a reply
+  // the provider will keep giving (a rejected key, a bad request) is an error for a person.
+  if (response.status >= 500 || response.status === 429 || response.status === 408) {
+    return { status: "provider-unavailable" as const, ok: false, httpStatus: response.status }
+  }
+  if (!response.ok) return { status: "provider-error" as const, ok: false, httpStatus: response.status }
   const payload = await response.json().catch(() => null) as { status?: unknown } | null
   if (payload?.status === "scheduled") return { status: "not-selected" as const, ok: true }
   const seeds = parseOfficialCfpField(payload, input.season)
