@@ -315,26 +315,35 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
    * FAAB payout by a window around it (./chopUndoService.ts) — after a late recovery it found nothing to give back.
    */
   const recordedChop = new Map(started.map((row) => [row.rosterId, row]))
-  for (const rosterId of choppedRosterIds) {
-    const prior = recordedChop.get(rosterId)
-    const choppedAt = prior?.choppedAt ?? now
-    const choppedReason = prior?.choppedReason ?? reason
-    await prisma.guillotineRosterState.upsert({
-      where: { rosterId },
-      create: {
-        leagueId: input.leagueId,
-        rosterId,
-        choppedAt,
-        choppedInPeriod: input.weekOrPeriod,
-        choppedReason,
-      },
-      update: {
-        choppedAt,
-        choppedInPeriod: input.weekOrPeriod,
-        choppedReason,
-      },
-    })
-  }
+  /*
+   * 🛑 ALL OF THE WEEK'S CHOPS ARE WRITTEN TOGETHER OR NOT AT ALL. This was one write per team in a loop. A double-chop
+   * week interrupted between two of them (a deploy swapping the container, a dropped connection) left ONE team marked,
+   * and every later run then found a week that had "started" with fewer chops than it calls for: the recovery above
+   * only accepts a complete set, so it answered "audit recovery required" on every tick and the league stopped
+   * chopping for good. One transaction means a run either records the whole set or leaves the week untouched.
+   */
+  await prisma.$transaction(
+    choppedRosterIds.map((rosterId) => {
+      const prior = recordedChop.get(rosterId)
+      const choppedAt = prior?.choppedAt ?? now
+      const choppedReason = prior?.choppedReason ?? reason
+      return prisma.guillotineRosterState.upsert({
+        where: { rosterId },
+        create: {
+          leagueId: input.leagueId,
+          rosterId,
+          choppedAt,
+          choppedInPeriod: input.weekOrPeriod,
+          choppedReason,
+        },
+        update: {
+          choppedAt,
+          choppedInPeriod: input.weekOrPeriod,
+          choppedReason,
+        },
+      })
+    }),
+  )
 
   /*
    * ── 🛑 MARKING THE TEAM ELIMINATED, WHICH THIS ENGINE HAS NEVER ACTUALLY DONE ───────────────

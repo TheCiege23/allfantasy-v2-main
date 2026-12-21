@@ -16,6 +16,7 @@ const db = vi.hoisted(() => {
     redraftSeason: { updateMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn() },
     guillotineSeason: { updateMany: vi.fn(), findUnique: vi.fn() },
     roster: { findMany: vi.fn() },
+    redraftRoster: { update: vi.fn() },
     guillotineRosterState: { findMany: vi.fn() },
     guillotinePeriodScore: { findMany: vi.fn() },
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -171,6 +172,32 @@ describe('finishGuillotineSeason', () => {
     expect(r).toMatchObject({ archived: false, reason: 'newer_season_exists' })
     expect(db.tx.league.updateMany).not.toHaveBeenCalled()
     expect(m.offseason).not.toHaveBeenCalled()
+  })
+
+  it('🛑 still records the champion when next season has already started', async () => {
+    db.redraftSeason.findFirst.mockResolvedValue({ id: 's2' })
+    const r = await finishGuillotineSeason({ seasonId: 's1', guillotineSeasonId: 'g1' })
+    expect(r.championRosterId).toBe('rr-d')
+    expect(db.tx.leagueChampionship.upsert).toHaveBeenCalledTimes(1)
+    expect(db.tx.leagueChampionship.upsert.mock.calls[0]![0].create).toMatchObject({ leagueId: 'L1', season: 2026 })
+  })
+
+  it('🛑 writes each team its season points: the sum of its scored weeks, which nothing else writes in a Guilly league', async () => {
+    db.redraftSeason.findUnique.mockResolvedValue({
+      id: 's1', leagueId: 'L1', season: 2026,
+      rosters: SEASON_ROSTERS.map((r) => ({ ...r, pointsFor: 0 })),
+    })
+    db.guillotinePeriodScore.findMany.mockResolvedValue([
+      { rosterId: 'R-d', weekOrPeriod: 1, periodPoints: 101.25 },
+      { rosterId: 'R-d', weekOrPeriod: 2, periodPoints: 98.5 },
+      { rosterId: 'R-c', weekOrPeriod: 1, periodPoints: 88 },
+    ])
+    await finishGuillotineSeason({ seasonId: 's1', guillotineSeasonId: 'g1' })
+    expect(db.redraftRoster.update).toHaveBeenCalledWith({ where: { id: 'rr-d' }, data: { pointsFor: 199.75 } })
+    expect(db.redraftRoster.update).toHaveBeenCalledWith({ where: { id: 'rr-c' }, data: { pointsFor: 88 } })
+    // A team with no scored week keeps what it had; nothing is written for it.
+    expect(db.redraftRoster.update).toHaveBeenCalledTimes(2)
+    expect(db.tx.leagueChampionship.upsert.mock.calls[0]![0].create).toMatchObject({ pointsFor: 199.75 })
   })
 
   it('a declined or failed archive is reported, never thrown — the champion is already on record', async () => {

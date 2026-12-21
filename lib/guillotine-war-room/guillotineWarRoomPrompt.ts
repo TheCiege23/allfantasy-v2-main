@@ -59,6 +59,10 @@ export function buildGuillotineWarRoomPrompt(inputs: GuillotineWarRoomPromptInpu
   if (context.bestBallLineups) {
     lines.push('LINEUPS: this is a best ball league. Every team’s best lineup counts automatically; nobody sets one. Never give start/sit or lineup advice.')
   }
+  if (context.guillotine.wipeout) {
+    // 🛑 Chimmy told a Wipeout league its lowest team is eliminated. It is not: it loses its players and plays on.
+    lines.push('WIPEOUT LEAGUE: the lowest team each period is NOT eliminated. It loses every player to waivers and keeps its place, rebuilding from the waiver wire. Say "wiped out", never "eliminated" or "out of the league". Finishing last costs a roster, not the season, so weigh a rebuild as a real option.')
+  }
   const out = inputs.survival?.riskLevel === 'eliminated'
   if (out) {
     lines.push('THE USER’S TEAM HAS BEEN CHOPPED. It cannot add, drop, bid on or trade players, and has no lineup to set. Say so, and never suggest any of those for it. You can still explain the league and who is in danger.')

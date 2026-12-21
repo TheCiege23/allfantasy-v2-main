@@ -1094,13 +1094,15 @@ export function zombieToolLinks(inUniverse: boolean): HubLink[] {
 }
 
 /** An imported league's Commissioner Hub: the league page's own tabs, and the Intelligence Hub. */
-export function IMPORTED_TOOL_LINKS(leagueId: string): HubLink[] {
+export function IMPORTED_TOOL_LINKS(leagueId: string, kind?: HubKind): HubLink[] {
   const id = encodeURIComponent(leagueId)
+  // A league with no bracket (Guilly, Survivor, Big Brother) is never told it has playoffs or seeds.
+  const noBracket = kind != null && NO_PLAYOFF_KINDS.has(kind)
   return [
     { label: 'Trade review', description: 'Approve or reject pending trades.', tab: 'trades', href: `/league/${id}?view=trades`, testid: 'hub-tool-trades' },
     { label: 'Waivers', description: 'Claims, free agents and the waiver order.', tab: 'waivers', href: `/league/${id}?view=waivers`, testid: 'hub-tool-waivers' },
     { label: 'Draft room', description: 'The draft, and its controls while it runs.', tab: 'draft', href: `/league/${id}?view=draft`, testid: 'hub-tool-draft' },
-    { label: 'Standings & playoffs', description: 'Seeds and the bracket.', tab: 'standings', href: `/league/${id}?view=standings`, testid: 'hub-tool-standings' },
+    { label: noBracket ? 'Standings' : 'Standings & playoffs', description: noBracket ? 'Who is still in, and who is out.' : 'Seeds and the bracket.', tab: 'standings', href: `/league/${id}?view=standings`, testid: 'hub-tool-standings' },
     { label: 'League chat', description: 'Announcements and messages to the league.', tab: 'league_chat', href: `/league/${id}?view=league_chat`, testid: 'hub-tool-chat' },
     { label: 'League Intelligence Hub', description: 'How every team is built, and where the league is heading.', href: `/league/${id}/intelligence`, testid: 'hub-tool-intelligence' },
   ]
@@ -1644,7 +1646,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
             <>
               {slots?.importedHost ?? null}
               <Card id="tools" title="League tools" sub="Review trades and waivers, run the draft and talk to the league.">
-                <HubLinks links={IMPORTED_TOOL_LINKS(data.leagueId)} cb={cb} />
+                <HubLinks links={IMPORTED_TOOL_LINKS(data.leagueId, data.kind)} cb={cb} />
               </Card>
             </>
           ) : (

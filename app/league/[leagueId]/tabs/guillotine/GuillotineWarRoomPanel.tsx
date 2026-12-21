@@ -33,6 +33,7 @@ import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { WarRoomTradeAnalysisView } from '@/lib/decision-os/trade/warRoomTradeView'
 import { WarRoomTradeGradeLine } from '../WarRoomTradeGradeLine'
 import { PlanLockedButton } from '@/components/subscription/PlanLockedButton'
+import { boardFromNativeSummary, type NativeBoardSummary } from '@/lib/guillotine/survivalBoardModel'
 
 type Tool = 'roster-risk' | 'lineup-safety' | 'faab-plan' | 'waivers' | 'dropped-players' | 'trade-analyze' | null
 
@@ -89,6 +90,27 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
   const [askBusy, setAskBusy] = useState(false)
   const [answer, setAnswer] = useState<string | null>(null)
   const [askNote, setAskNote] = useState<string | null>(null)
+
+  /*
+   * 🛑 ONE RISK NUMBER. The Chop page says "94% safe" (the week played out from each team's score and the games it
+   * has left); this panel said "High" for the same team in the same minute, because its word comes from points
+   * over the cut right now. Both were true and they read as a contradiction. The panel now leads with the Chop
+   * page's own number, read from the same summary and worked out by the same function, and keeps the points over
+   * the cut beneath it. With no number to show (no projection yet) the word stands, as before.
+   */
+  const [safePct, setSafePct] = useState<number | null>(null)
+  useEffect(() => {
+    let active = true
+    fetch(`/api/leagues/${encodeURIComponent(leagueId)}/guillotine/summary?outlook=1`, { cache: 'no-store' })
+      .then((res) => (res.ok ? (res.json() as Promise<NativeBoardSummary>) : null))
+      .then((summary) => {
+        if (active) setSafePct(summary ? boardFromNativeSummary(summary).me?.safePct ?? null : null)
+      })
+      .catch(() => active && setSafePct(null))
+    return () => {
+      active = false
+    }
+  }, [leagueId])
 
   useEffect(() => {
     let active = true
@@ -191,9 +213,15 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
       <div className="grid gap-3 rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 sm:grid-cols-2" data-testid="guillotine-war-room-survival-card">
         <div>
           <p className="text-[12px] font-semibold text-[var(--muted)]">{chopped ? 'Your team' : 'Your chop risk'}</p>
-          <p className={`text-[18px] font-bold capitalize ${RISK_COLOR[survival?.riskLevel ?? 'limited']}`}>
-            {chopped ? 'Chopped' : (survival?.riskLevel ?? 'limited').replace('_', ' ')}
-          </p>
+          {!chopped && safePct != null ? (
+            <p className={`text-[18px] font-bold ${safePct >= 80 ? 'text-[var(--good)]' : safePct >= 40 ? 'text-[var(--warn)]' : 'text-[var(--bad)]'}`} data-testid="guillotine-war-room-safe-pct">
+              {safePct}% safe
+            </p>
+          ) : (
+            <p className={`text-[18px] font-bold capitalize ${RISK_COLOR[survival?.riskLevel ?? 'limited']}`}>
+              {chopped ? 'Chopped' : (survival?.riskLevel ?? 'limited').replace('_', ' ')}
+            </p>
+          )}
           <p className="text-[12px] text-[var(--muted)]">
             {chopped ? (choppedWeek != null ? `Out since week ${choppedWeek}` : 'Out of the league') : survival?.safetyMargin != null ? `${survival.safetyMargin >= 0 ? '+' : ''}${survival.safetyMargin} points over the cut` : 'No cut line yet this week'}
           </p>
@@ -248,13 +276,13 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
           .filter((t) => (chopped ? t === 'dropped-players' : t !== 'lineup-safety' || context?.featureAvailability?.lineupSafety !== false))
           .map((t) => (
           <button key={t} type="button" onClick={() => void runTool(t)} disabled={toolBusy} data-testid={`guillotine-war-room-tool-${t}`}
-            className="rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">
+            className="min-h-[44px] rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-[13px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">
             {t === 'roster-risk' ? 'Roster risk' : t === 'lineup-safety' ? 'Lineup safety' : t === 'faab-plan' ? 'FAAB plan' : t === 'waivers' ? 'Waivers' : 'Chopped teams’ players'}
           </button>
         ))}
         {tradesEnabled ? (
           <button type="button" onClick={() => void runTool('trade-analyze')} disabled={toolBusy} data-testid="guillotine-war-room-tool-trade-analyze"
-            className="min-h-[40px] rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-[13px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">Trade analyzer</button>
+            className="min-h-[44px] rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-[13px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">Trade analyzer</button>
         ) : null}
       </div>
 
@@ -309,15 +337,26 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
           {!tradesEnabled ? <p className="text-[var(--warn)]">Trades are disabled in this Guilly league.</p> : (
             <>
               <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                <select value={tradeOutgoingId} onChange={(e) => setTradeOutgoingId(e.target.value)} data-testid="guillotine-war-room-trade-outgoing-select"
-                  className="min-w-0 rounded-md border border-[var(--line2)] bg-[var(--surface)] px-2 py-1.5 text-[12px] text-[var(--text)] focus:border-[var(--accent-line)] focus:outline-none">
-                  <option value="">Outgoing player</option>
+                <select value={tradeOutgoingId} onChange={(e) => setTradeOutgoingId(e.target.value)} aria-label="Player you would give" data-testid="guillotine-war-room-trade-outgoing-select"
+                  className="min-h-[44px] min-w-0 rounded-md border border-[var(--line2)] bg-[var(--surface)] px-2 text-[13px] text-[var(--text)] focus:border-[var(--accent-line)] focus:outline-none">
+                  <option value="">Player you give</option>
                   {(context?.teams.find((t) => t.isUserTeam)?.players ?? []).map((p) => (<option key={p.playerId} value={p.playerId}>{p.playerName} ({p.position})</option>))}
                 </select>
-                <input value={tradeIncomingIds} onChange={(e) => setTradeIncomingIds(e.target.value)} placeholder="Incoming player ID" data-testid="guillotine-war-room-trade-incoming-input"
-                  className="min-w-0 rounded-md border border-[var(--line2)] bg-[var(--surface)] px-2 py-1.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent-line)] focus:outline-none" />
+{/*
+                  🛑 THIS WAS A TEXT BOX ASKING FOR AN "INCOMING PLAYER ID". Nobody knows a player's id. It is now a
+                  list of the players on the other teams still in the league, grouped by team, like the outgoing one.
+                */}
+                <select value={tradeIncomingIds} onChange={(e) => setTradeIncomingIds(e.target.value)} aria-label="Player you would get" data-testid="guillotine-war-room-trade-incoming-input"
+                  className="min-h-[44px] min-w-0 rounded-md border border-[var(--line2)] bg-[var(--surface)] px-2 text-[13px] text-[var(--text)] focus:border-[var(--accent-line)] focus:outline-none">
+                  <option value="">Player you get</option>
+                  {(context?.teams ?? []).filter((t) => !t.isUserTeam && !t.eliminated && t.players.length > 0).map((t) => (
+                    <optgroup key={t.rosterId} label={t.teamName ?? t.ownerName ?? 'Team'}>
+                      {t.players.map((p) => (<option key={p.playerId} value={p.playerId}>{p.playerName} ({p.position})</option>))}
+                    </optgroup>
+                  ))}
+                </select>
                 <button type="button" onClick={() => void runTool('trade-analyze')} disabled={toolBusy} data-testid="guillotine-war-room-trade-analyze-submit"
-                  className="rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">Analyze</button>
+                  className="min-h-[44px] rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-[13px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">Analyze</button>
               </div>
               {tradeAnalysis && (
                 <div className="mt-2 space-y-1" data-testid="guillotine-war-room-trade-analyze-result">

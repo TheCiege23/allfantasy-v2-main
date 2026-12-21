@@ -1,3 +1,4 @@
+import { loadSeasonFitAfterUndo, undoSeasonFitWarning } from './undoSeasonFit'
 import { randomUUID } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 
@@ -53,6 +54,8 @@ export type ChopUndoState = {
   /** Teams a stat correction says should have gone that week, when it said so. */
   correctionSuggests: string[]
   blockers: Array<{ code: ChopUndoBlocker; message: string }>
+  /** What undoing with no replacement does to the season (./undoSeasonFit.ts). Null when the season still fits. */
+  noChopWarning: { en: string; es: string } | null
 }
 
 type ChopContext = {
@@ -213,6 +216,7 @@ export async function loadChopUndoState(leagueId: string): Promise<ChopUndoState
       ? m.wouldHaveChoppedRosterIds.filter((id): id is string => typeof id === 'string' && aliveIds.includes(id))
       : []
   return {
+    noChopWarning: week != null && !blockers.length ? await noChopSeasonWarning(leagueId, week, ctx.choppedRosterIds.length) : null,
     week,
     chopped: ctx.choppedRosterIds.map(team),
     alive: aliveIds.map(team).sort((a, b) => (a.points ?? 0) - (b.points ?? 0)),
@@ -222,8 +226,28 @@ export async function loadChopUndoState(leagueId: string): Promise<ChopUndoState
 }
 
 export type UndoChopResult =
-  | { ok: true; week: number; restoredRosterIds: string[]; choppedInsteadRosterIds: string[]; playersRestored: number; claimsDenied: number }
+  | { ok: true; week: number; restoredRosterIds: string[]; choppedInsteadRosterIds: string[]; playersRestored: number; claimsDenied: number; seasonWarning?: { en: string; es: string } }
   | { ok: false; status: number; error: string; blockers?: ChopUndoBlocker[] }
+
+/**
+ * What an undo with no replacement does to the season, as the commissioner's sentence in both languages. `restored`
+ * is how many chopped teams the undo brings back and has not yet (0 once it has happened). Never throws and never
+ * blocks: this runs after an undo has already committed, so a count that cannot be read simply says nothing.
+ */
+async function noChopSeasonWarning(leagueId: string, week: number, restored: number): Promise<{ en: string; es: string } | null> {
+  try {
+    const [all, chopped] = await Promise.all([
+      prisma.roster.count({ where: { leagueId } }),
+      prisma.guillotineRosterState.count({ where: { leagueId, choppedAt: { not: null } } }),
+    ])
+    const fit = await loadSeasonFitAfterUndo(leagueId, week, Math.max(0, (all ?? 0) - (chopped ?? 0)) + restored)
+    const en = undoSeasonFitWarning(fit, week, 'en')
+    const es = undoSeasonFitWarning(fit, week, 'es')
+    return en && es ? { en, es } : null
+  } catch {
+    return null
+  }
+}
 
 /** Undo the league's most recent chop, then optionally chop `chopInstead` for the same week. */
 export async function undoLatestChop(args: { leagueId: string; userId: string; week: unknown; chopInstead?: unknown }): Promise<UndoChopResult> {
@@ -297,7 +321,12 @@ export async function undoLatestChop(args: { leagueId: string; userId: string; w
       restoredRosterIds: pre.choppedRosterIds,
       choppedInsteadRosterIds,
     })
+    // Nobody chopped for the week after all (no replacement, or one that did not happen): say what that does to the season.
+    const shortBy = pre.choppedRosterIds.length - choppedInsteadRosterIds.length
+    const seasonWarning = shortBy > 0 ? await noChopSeasonWarning(leagueId, week, 0) : null
+    if (seasonWarning) console.warn('[guillotine] undo left the season short of its last chop', JSON.stringify({ leagueId, week }))
     return {
+      ...(seasonWarning ? { seasonWarning } : {}),
       ok: true,
       week,
       restoredRosterIds: pre.choppedRosterIds,

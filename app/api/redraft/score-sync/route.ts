@@ -355,12 +355,25 @@ async function runRedraftReconciliation() {
         guillotineOutcomes[guillotine.outcome] = (guillotineOutcomes[guillotine.outcome] ?? 0) + 1
         // A correction to the final weeks still lands after the crown; the champion stands.
         if (guillotine.outcome !== 'not_guillotine') await checkGuillotineCorrections(season.id)
-      } catch { guillotineFailed += 1 }
+      } catch (e) {
+        guillotineFailed += 1
+        console.error('[score-sync guillotine archive]', season.leagueId, e instanceof Error ? e.message : 'unknown error')
+      }
       continue
     }
     const resolved = await resolveSeasonWeekForRedraftSeason(season.id)
     if (!resolved.ok || resolved.phase === 'preseason') {
       skippedUnresolvedWeek += 1
+      /*
+       * 🛑 A GUILLY LEAGUE SKIPPED HERE NEVER REACHED ITS CHOP DRIVER, so the stuck-chop watch never saw it: an
+       * unreadable sport week meant no chop and no alert, indefinitely. Preseason is a real answer and stays quiet;
+       * inside, only a native Guilly league with a season in play starts a clock.
+       */
+      if (!resolved.ok) {
+        const { trackUnresolvedChopWeek } = await import('@/lib/guillotine/stuckChopEscalation')
+        const tracked = await trackUnresolvedChopWeek(season.id, resolved.reason)
+        if (tracked !== 'not_stuck') guillotineOutcomes[`week_unresolved_${tracked}`] = (guillotineOutcomes[`week_unresolved_${tracked}`] ?? 0) + 1
+      }
       continue
     }
 
@@ -669,8 +682,9 @@ async function runRedraftReconciliation() {
           guillotineOutcomes.pickem_reminder_failed = (guillotineOutcomes.pickem_reminder_failed ?? 0) + 1
         }
       }
-    } catch {
+    } catch (e) {
       guillotineFailed += 1
+      console.error('[score-sync guillotine]', season.leagueId, e instanceof Error ? e.message : 'unknown error')
     }
     if (season.league?.leagueType === 'pirate' || season.league?.leagueVariant === 'pirate') {
       try {

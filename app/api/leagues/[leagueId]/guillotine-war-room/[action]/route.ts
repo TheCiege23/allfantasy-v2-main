@@ -15,6 +15,7 @@
  *
  * Auth: league member or commissioner. A member may only target their OWN roster.
  */
+import { checkDailyCap, incrementDailyCap } from '@/lib/ai/dailyCaps'
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser } from '@/lib/get-current-user'
 import { buildGuillotineWarRoomContext } from '@/lib/guillotine-war-room/guillotineWarRoomContext'
@@ -152,6 +153,9 @@ export async function POST(
       if (gate instanceof Response) return gate
       const question = String(body.question ?? '').trim()
       if (!question) return NextResponse.json({ error: 'question required' }, { status: 400 })
+      // The member's daily Chimmy allowance (lib/ai/dailyCaps.ts): this question had no limit at all.
+      const cap = await checkDailyCap('chimmy', user.id, 'pro')
+      if (!cap.allowed) return NextResponse.json({ error: cap.message, code: 'daily_cap', resetsAt: cap.resetsAt }, { status: 429 })
 
       const survival = evaluateSurvivalRisk(context, rosterId)
       const rosterRisk = evaluateRosterRisk(context, rosterId)
@@ -180,6 +184,7 @@ export async function POST(
           grounding: { survival, rosterRisk, lineupSafety, faab, weeklyPlan, missingDataFlags: context.missingDataFlags },
         })
       }
+      await incrementDailyCap('chimmy', user.id, 'pro')
       return NextResponse.json({ answer: ai.text, aiUnavailable: false, grounding: { missingDataFlags: context.missingDataFlags } })
     }
     default:

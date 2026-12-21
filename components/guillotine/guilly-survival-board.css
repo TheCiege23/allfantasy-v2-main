@@ -56,6 +56,7 @@
 .gsb-plate p { margin: 0; }
 .gsb-under { display: flex; flex-direction: column; flex: 1 1 100%; min-width: 0; }
 .gsb-under small { color: var(--gsb-bad); font: 700 12px/1.35 var(--gsb-mono); }
+.gsb-under .gsb-under-now { margin-top: 2px; color: var(--gsb-text); font-weight: 600; opacity: .82; }
 .gsb-under strong { overflow: hidden; color: var(--gsb-text); font: 400 20px/1.2 var(--gsb-display); letter-spacing: .01em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
 .gsb-alive { color: var(--gsb-faint); font: 600 13px var(--gsb-mono); }
 

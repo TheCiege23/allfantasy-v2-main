@@ -90,8 +90,10 @@ describe('determineFinalChampion — a tied final', () => {
     expect(db.guillotinePeriodScore.findMany.mock.calls[0]![0].where).toEqual({ leagueId: 'L1', season: 2026, rosterId: { in: ['R-a', 'R-b'] } })
   })
 
-  it('stays unresolved only when the season totals tie too', async () => {
+  it('🛑 still names a champion when the season totals tie too (it used to return nobody, for good)', async () => {
     arrangeFinal({ 'R-a': 1000, 'R-b': 1000 })
-    expect(await determineFinalChampion('g1')).toBeNull()
+    // Level on the final, the season, the best week and the last week: the same answer on every run.
+    expect(await determineFinalChampion('g1')).toBe('rr-a')
+    expect(await determineFinalChampion('g1')).toBe('rr-a')
   })
 })
