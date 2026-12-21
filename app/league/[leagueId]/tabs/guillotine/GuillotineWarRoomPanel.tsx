@@ -288,14 +288,14 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
         ) : null}
       </div>
 
-      {toolBusy && <p className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]"><Loader2 className="h-3 w-3 animate-spin" /> Running…</p>}
+      {toolBusy && <p className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]"><Loader2 className="h-3 w-3 animate-spin" /> {t('Running…')}</p>}
 
       {tool === 'roster-risk' && rosterRisk && !toolBusy && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-roster-risk-result">
           <p className="mb-1 font-semibold text-[var(--text)]">Floor risk: {rosterRisk.floorRiskScore}/100</p>
           {rosterRisk.weaknesses.map((w) => (<p key={w.position}>⚠ {w.position} ({w.severity}) — {w.reason}</p>))}
           {rosterRisk.injuredStarters.map((p) => (<p key={p.playerId} className="text-[var(--bad)]">🚑 {p.playerName} ({p.position}) {p.status}</p>))}
-          {rosterRisk.weaknesses.length === 0 && rosterRisk.injuredStarters.length === 0 && <p className="text-[var(--muted)]">No structural holes or injured starters.</p>}
+          {rosterRisk.weaknesses.length === 0 && rosterRisk.injuredStarters.length === 0 && <p className="text-[var(--muted)]">{t('No structural holes or injured starters.')}</p>}
         </div>
       )}
 
@@ -319,7 +319,7 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
           <p className="mb-1 font-semibold text-[var(--text)]">Waivers ({waivers.urgency} urgency) · target {waivers.targetPositions.join(', ') || 'none'}</p>
           {waivers.recommendedAdds.map((a) => (<p key={a.playerId}>+ {a.playerName} ({a.position}) — {a.reason}</p>))}
           {waivers.dropCandidates.map((d) => (<p key={d.playerId} className="text-[var(--muted)]">– {d.playerName} ({d.position}) — {d.reason}</p>))}
-          {waivers.needsPoolData && <p className="mt-1 text-[var(--warn)]">No players from chopped teams yet — the target positions still apply.</p>}
+          {waivers.needsPoolData && <p className="mt-1 text-[var(--warn)]">{t('No players from chopped teams yet — the target positions still apply.')}</p>}
         </div>
       )}
 

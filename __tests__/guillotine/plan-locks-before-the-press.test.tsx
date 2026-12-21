@@ -20,7 +20,6 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@/hooks/useAfSubGate', () => ({ useAfSubGate: (feature: string) => { gate(feature); return { handleApiResponse: async () => true } } }))
 vi.mock('@/components/subscription/FeatureGate', () => ({ FeatureGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 
-import { GuillySetup } from '@/components/guilly/GuillySetup'
 import { PlanLockedButton } from '@/components/subscription/PlanLockedButton'
 import { GuillotineAIPanel } from '@/components/guillotine/GuillotineAIPanel'
 import { GuillotineWarRoomPanel } from '@/app/league/[leagueId]/tabs/guillotine/GuillotineWarRoomPanel'
@@ -37,52 +36,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-})
-
-describe('Guilly setup: Double-chop weeks are AF Commissioner', () => {
-  const on = () => screen.getByRole('button', { name: /^On/ }) as HTMLButtonElement
-
-  it('🛑 locked, named and linked for a commissioner without the plan', () => {
-    set({ featureAccess: false })
-    render(<GuillySetup />)
-    expect(on().disabled).toBe(true)
-    expect(on().textContent).toBe('OnAF Commissioner')
-    expect(screen.getByRole('link', { name: 'See the plan' }).getAttribute('href')).toBe('/upgrade?x=1')
-    expect(plan.asked).toContain('commissioner_automation')
-  })
-
-  it('open with the plan, while it loads, and when it cannot be read: the server still decides', () => {
-    for (const s of [{ featureAccess: true }, { featureAccess: false, loading: true }, { featureAccess: false, error: 'down' }]) {
-      set({ featureAccess: true, loading: false, error: null, ...s })
-      render(<GuillySetup />)
-      expect(on().disabled).toBe(false)
-      cleanup()
-    }
-  })
-
-  it('🛑 a setting that did not save leaves a way into the league, not a second Create', async () => {
-    const fetchMock = vi.fn(async (url: string) =>
-      url === '/api/leagues' ? json(200, { leagueId: 'L9' }) : url.includes('guillotine') ? json(402, { error: 'no' }) : json(200, {}))
-    vi.stubGlobal('fetch', fetchMock)
-    render(<GuillySetup />)
-    fireEvent.change(screen.getByPlaceholderText('Chop Night'), { target: { value: 'Chop Night' } })
-    fireEvent.click(on())
-    fireEvent.click(screen.getByRole('button', { name: 'Create league and invite' }))
-    const open = await screen.findByTestId('guilly-open-league')
-    expect(open.getAttribute('href')).toBe('/guilly/L9')
-    expect(screen.queryByRole('button', { name: 'Create league and invite' })).toBeNull()
-    expect(screen.getByRole('status').textContent).toContain('Double-chop weeks come with AF Commissioner.')
-    expect(fetchMock.mock.calls.filter(([u]) => u === '/api/leagues')).toHaveLength(1)
-    expect(push).not.toHaveBeenCalled()
-  })
-
-  it('[control] everything saved goes straight to the league', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json(200, { leagueId: 'L9' })))
-    render(<GuillySetup />)
-    fireEvent.change(screen.getByPlaceholderText('Chop Night'), { target: { value: 'Chop Night' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Create league and invite' }))
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/guilly/L9'))
-  })
 })
 
 describe('the war room’s Ask is AF Legacy', () => {

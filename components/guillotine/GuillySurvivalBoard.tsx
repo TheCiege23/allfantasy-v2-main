@@ -44,10 +44,10 @@ function oddsBand(pct: number): 'safe' | 'danger' | 'chop_zone' {
 const ZONE_NAME: Record<BoardTier, string> = { safe: 'Safe', danger: 'Danger', chop_zone: 'Chop zone' }
 
 /** "3 to play · proj 98.2" — whichever parts this league can say. */
-function rowOutlook(r: BoardRow): string {
+function rowOutlook(r: BoardRow, t: (english: string) => string): string {
   const parts: string[] = []
-  if (r.playersLeft != null) parts.push(r.playersLeft === 0 ? 'Done for the week' : `${r.playersLeft} to play`)
-  if (r.projectedFinish != null && r.playersLeft !== 0) parts.push(`proj ${fmtPts(r.projectedFinish)}`)
+  if (r.playersLeft != null) parts.push(t(r.playersLeft === 0 ? 'Done for the week' : `${r.playersLeft} to play`))
+  if (r.projectedFinish != null && r.playersLeft !== 0) parts.push(t(`proj ${fmtPts(r.projectedFinish)}`))
   return parts.join(' · ')
 }
 
@@ -147,7 +147,7 @@ function ByeDayBanner({ byeDay }: { byeDay: SurvivalBoard['byeDay'] }) {
       <span className="gsb-bye-tag">{t('Bye day')}</span>
       <div>
         <strong>{t('No games count today.')}</strong>
-        <p>Bid on the chopped team&apos;s players now. Every claim is settled together {award} ET, before the next game that counts.</p>
+        <p>{t('Bid on the chopped team’s players now.')} {t(`Every claim is settled together ${award} ET, before the next game that counts.`)}</p>
       </div>
     </section>
   )
@@ -185,16 +185,16 @@ function ChoppingBlock({ board, sport }: { board: SurvivalBoard; sport: string |
             {r.isMe ? <em>{t('You')}</em> : null}
             <b>{fmtPts(r.value)}</b>
             <small>
-              {r.onTheBlade ? (projected ? t('Next to go') : t('Chopped if it ended now')) : <>+{fmtPts(r.value - lowest.value)}<span className="gsb-sr"> above the bottom</span></>}
+              {r.onTheBlade ? (projected ? t('Next to go') : t('Chopped if it ended now')) : <>+{fmtPts(r.value - lowest.value)}<span className="gsb-sr"> {t('above the bottom')}</span></>}
             </small>
           </li>
         ))}
       </ol>
       <p className="gsb-foot">
         {projected
-          ? `Score so far plus the projection for the games left.${lead != null ? ` ${lowest.name} is ${fmtPts(lead)} from climbing off the bottom.` : ''}`
+          ? `${t('Score so far plus the projection for the games left.')}${lead != null ? ` ${t(`${lowest.name} is ${fmtPts(lead)} from climbing off the bottom.`)}` : ''}`
           : board.roto
-            ? 'Ranked by roto total for the period: each category ranks every team still alive, best earns the most points.'
+            ? t('Ranked by roto total for the period: each category ranks every team still alive, best earns the most points.')
             : t('No projection for this week, so the block is ranked by score so far.')}
       </p>
     </section>
@@ -222,9 +222,9 @@ function NeedCard({ board }: { board: SurvivalBoard }) {
         <div className="gsb-need-body">
           <p className="gsb-need-line" data-testid="gsb-need-line">
             {need.required > 0 ? (
-              <><b>{fmtPts(need.required)} pts</b> {from} to clear the line.</>
+              <><b>{fmtPts(need.required)} pts</b> {t(`${from} to clear the line.`)}</>
             ) : (
-              <><b>{t('Already clear.')}</b> You finish above the projected line even if your players score nothing more.</>
+              <><b>{t('Already clear.')}</b> {t('You finish above the projected line even if your players score nothing more.')}</>
             )}
           </p>
           <details className="gsb-door">
@@ -248,8 +248,8 @@ function NeedCard({ board }: { board: SurvivalBoard }) {
         <ul className="gsb-edges" data-testid="gsb-games-edge">
           {edges.map((e) => (
             <li key={e.rosterId} data-testid={`gsb-edge-${e.rosterId}`}>
-              <strong>{e.name}</strong> has {e.more} more {e.more === 1 ? 'game' : 'games'} left than you
-              <small>{e.gamesLeft} to your {e.myGamesLeft}</small>
+              <strong>{e.name}</strong> {t(`has ${e.more} more ${e.more === 1 ? 'game' : 'games'} left than you`)}
+              <small>{t(`${e.gamesLeft} to your ${e.myGamesLeft}`)}</small>
             </li>
           ))}
         </ul>
@@ -272,7 +272,7 @@ function ReceiptCard({ receipt, roto }: { receipt: ChopReceipt; roto: boolean })
     <section className="gsb-card gsb-receipt" aria-label={`Chop receipt, week ${receipt.week}`} data-testid="gsb-receipt">
       <h3 className="gsb-card-head">
         <span className="gsb-block-title"><Receipt aria-hidden className="gsb-need-icon" />{t('Chop receipt')}</span>
-        <span>Week {receipt.week}</span>
+        <span>{t(`Week ${receipt.week}`)}</span>
       </h3>
       <ol className="gsb-receipt-rows">
         {receipt.bottom.map((r) => (
@@ -291,7 +291,7 @@ function ReceiptCard({ receipt, roto }: { receipt: ChopReceipt; roto: boolean })
       </dl>
       {receipt.corrections.length ? (
         <div className="gsb-receipt-corr" data-testid="gsb-receipt-corrections">
-          <p>Stat corrections after the chop{receipt.correctedAt ? ` · ${easternStamp(receipt.correctedAt)}` : ''}</p>
+          <p>{t('Stat corrections after the chop')}{receipt.correctedAt ? ` · ${easternStamp(receipt.correctedAt)}` : ''}</p>
           <ul>
             {receipt.corrections.map((c) => (
               <li key={c.rosterId}>
@@ -302,7 +302,7 @@ function ReceiptCard({ receipt, roto }: { receipt: ChopReceipt; roto: boolean })
           </ul>
           <small>
             {receipt.wouldHaveChopped.length
-              ? `The corrected scores would have chopped ${receipt.wouldHaveChopped.join(' and ')}. The chop stands.`
+              ? t(`The corrected scores would have chopped ${receipt.wouldHaveChopped.join(' and ')}. The chop stands.`)
               : t('The scores above are corrected. The chop stands.')}
           </small>
         </div>
@@ -321,7 +321,7 @@ function Rival({ label, row, me }: { label: string; row: BoardRow | null; me: Bo
       <strong>{row.name}</strong>
       <span className="gsb-rival-pts">
         {fmtPts(row.points)}
-        {diff != null ? <small>{diff >= 0 ? `+${fmtPts(diff)} ahead of you` : `${fmtPts(-diff)} behind you`}</small> : null}
+        {diff != null ? <small>{t(diff >= 0 ? `+${fmtPts(diff)} ahead of you` : `${fmtPts(-diff)} behind you`)}</small> : null}
       </span>
     </div>
   )
@@ -390,7 +390,7 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
       : b.projected
         ? t('Projected · no scores yet')
         : b.chopCount > 1
-          ? `${b.chopCount} chopped this week`
+          ? t(`${b.chopCount} chopped this week`)
           : b.roto ? t('Lowest roto total is chopped') : t('Lowest score is chopped')
   return (
     <div className="gsb" data-testid="guilly-survival-board" data-status={b.status} data-source={b.source} data-order={b.order}>
@@ -399,10 +399,10 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
         <div className="gsb-hero-grid">
           <div className="gsb-hero-text">
             <p className="gsb-eyebrow" data-testid="gsb-eyebrow">
-              {weekLabel ?? (b.week != null ? `Week ${b.week}` : t('This week'))}{b.notCountingWeek != null ? ' preview' : ''} · You vs. the league
+              {weekLabel ?? (b.week != null ? t(`Week ${b.week}`) : t('This week'))}{b.notCountingWeek != null ? ` ${t('preview')}` : ''} · {t('You vs. the league')}
             </p>
-            <h2 className="gsb-headline" data-testid="gsb-headline">{b.headline}</h2>
-            <p className="gsb-detail">{b.detail}</p>
+            <h2 className="gsb-headline" data-testid="gsb-headline">{t(b.headline)}</h2>
+            <p className="gsb-detail">{t(b.detail)}</p>
             {b.me && (b.me.safePct != null || b.me.playersLeft != null || b.scored) ? (
               <div className="gsb-score-row">
                 {b.me.safePct != null ? (
@@ -418,7 +418,7 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
                   <span data-testid="gsb-my-left">
                     <small>{t('Players left')}</small>
                     {/* The games, only when they say more than the players do: a daily sport. */}
-                    <b>{b.me.playersLeft}{(b.me.gamesLeft ?? 0) > b.me.playersLeft ? <i> · {b.me.gamesLeft} games</i> : null}</b>
+                    <b>{b.me.playersLeft}{(b.me.gamesLeft ?? 0) > b.me.playersLeft ? <i> · {t(`${b.me.gamesLeft} games`)}</i> : null}</b>
                   </span>
                 ) : null}
               </div>
@@ -453,7 +453,7 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
                 </p>
               ) : null}
               {chopAt && !b.final ? <ChopClock target={chopAt} caption={b.chopLabel} /> : null}
-              <p className="gsb-alive">{b.alive} {b.final ? 'played' : 'alive'}{b.graveyard.length ? ` · ${b.graveyard.length} chopped` : ''}</p>
+              <p className="gsb-alive">{b.alive} {t(b.final ? 'played' : 'alive')}{b.graveyard.length ? ` · ${b.graveyard.length} ${t('chopped')}` : ''}</p>
             </div>
           </div>
         </div>
@@ -497,7 +497,7 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
                   <span className="gsb-name">
                     <strong>{r.name}{r.isMe ? <em>{t('You')}</em> : null}</strong>
                     {rowNote(b, r) ? <small>{t(rowNote(b, r))}</small> : null}
-                    {rowOutlook(r) ? <small className="gsb-row-left" data-testid={`gsb-left-${r.rosterId}`}>{rowOutlook(r)}</small> : null}
+                    {rowOutlook(r, t) ? <small className="gsb-row-left" data-testid={`gsb-left-${r.rosterId}`}>{rowOutlook(r, t)}</small> : null}
                   </span>
                   <span className="gsb-pts">
                     {fmtPts(r.points)}
@@ -510,13 +510,13 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
         )}
         {b.final ? null : (
           <p className="gsb-foot">
-            {sourceNote ?? (b.chopLabel ? `Chop runs after stat corrections · ${b.chopLabel}` : t('Chop runs after stat corrections'))}
+            {sourceNote ?? (b.chopLabel ? `${t('Chop runs after stat corrections')} · ${b.chopLabel}` : t('Chop runs after stat corrections'))}
           </p>
         )}
         {b.hasOdds ? (
           <details className="gsb-door gsb-door-foot">
             <summary>{t('What “% safe” means')}</summary>
-            <p>We play out the rest of the week 4,000 times from each team&apos;s score and the projection for the games it has left. It is a projection, not a promise.</p>
+            <p>{t('We play out the rest of the week 4,000 times from each team’s score and the projection for the games it has left. It is a projection, not a promise.')}</p>
           </details>
         ) : null}
       </section>
@@ -536,12 +536,12 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
       {b.graveyard.length ? (
         <section className="gsb-card gsb-yard-card" aria-label={t('Chopped teams')}>
           <GuillySceneBox scene="graveyard" className="gsb-yard">
-            <h3 className="gsb-yard-head">{t('Graveyard')} <span>{b.graveyard.length} chopped</span></h3>
+            <h3 className="gsb-yard-head">{t('Graveyard')} <span>{b.graveyard.length} {t('chopped')}</span></h3>
             <ol className="gsb-grave" data-testid="gsb-graveyard" tabIndex={b.graveyard.length > 3 ? 0 : undefined} aria-label={t('Chopped teams, newest first')}>
               {[...b.graveyard].sort((x, y) => (y.week ?? 0) - (x.week ?? 0)).map((g) => (
                 <li key={g.rosterId} data-me={g.isMe || undefined} style={{ backgroundImage: `url(${guillyRig('stone')})` }}>
-                  <span className="gsb-grave-week">{g.week != null ? `Wk ${g.week}` : 'RIP'}</span>
-                  <span className="gsb-grave-name">{g.name}{g.isMe ? ' (you)' : ''}</span>
+                  <span className="gsb-grave-week">{g.week != null ? t(`Wk ${g.week}`) : 'RIP'}</span>
+                  <span className="gsb-grave-name">{g.name}{g.isMe ? ` ${t('(you)')}` : ''}</span>
                 </li>
               ))}
             </ol>
@@ -551,7 +551,7 @@ export function GuillySurvivalBoard({ board, sport, actions = [], sourceNote, lo
             <ul className="gsb-words" data-testid="gsb-last-words">
               {[...b.graveyard].filter((g) => g.lastWords).sort((x, y) => (y.week ?? 0) - (x.week ?? 0)).map((g) => (
                 <li key={g.rosterId} data-testid={`gsb-last-words-${g.rosterId}`}>
-                  <span className="gsb-words-who">{g.name}{g.isMe ? ' (you)' : ''}{g.week != null ? ` · week ${g.week}` : ''}</span>
+                  <span className="gsb-words-who">{g.name}{g.isMe ? ` ${t('(you)')}` : ''}{g.week != null ? ` · ${t(`week ${g.week}`)}` : ''}</span>
                   <blockquote>“{censorProfanity(g.lastWords ?? '')}”</blockquote>
                   {onRemoveLastWords ? (
                     <button type="button" className="gsb-words-remove" onClick={() => onRemoveLastWords(g.rosterId)} data-testid={`gsb-last-words-remove-${g.rosterId}`}>

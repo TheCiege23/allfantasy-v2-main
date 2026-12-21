@@ -1,3 +1,5 @@
+import { GUILLY_RULES_ES } from './guillyRulesSpanish'
+
 /**
  * Spanish for the Guilly Chop page and War Room, keyed by the English it replaces.
  *
@@ -5,8 +7,8 @@
  * (2026-12-20 audit). Keying by the English string means a label that is missing here still shows, in English,
  * rather than as a raw key; and the English a test or a reader sees in the component is the English on screen.
  *
- * WHAT IS NOT HERE YET: the sentences the board model writes with names and numbers in them (the hero headline,
- * "Pass X to get above the chop line"), and the rules page. They still show in English.
+ * Sentences with names and numbers in them (the hero headline, "Pass X to get above the chop line") are not in this
+ * dictionary: they go through GUILLY_ES_RULES below.
  *
  * Wording follows what was already shipped in Spanish for this league type (components/guillotine/ChopUndoCard.tsx):
  * "eliminado" / "eliminación" for chopped / chop, "línea de corte" for the chop line.
@@ -106,11 +108,129 @@ export const GUILLY_ES: Readonly<Record<string, string>> = {
   'Trades are disabled in this Guilly league.': 'Los intercambios están desactivados en esta liga Guilly.',
   'No players from chopped teams are on waivers yet.': 'Aún no hay jugadores de equipos eliminados en agentes libres.',
   safe: 'a salvo',
+  'Running…': 'Analizando…',
+  'No structural holes or injured starters.': 'Sin huecos en la plantilla ni titulares lesionados.',
+  'No players from chopped teams yet — the target positions still apply.': 'Aún no hay jugadores de equipos eliminados; las posiciones objetivo siguen valiendo.',
   'points over the chop line': 'puntos sobre el corte',
   'points under the chop line': 'puntos bajo el corte',
+  // Small words the Chop page puts beside a number or a name
+  alive: 'vivos',
+  played: 'jugaron',
+  chopped: 'eliminados',
+  preview: '(vista previa)',
+  '(you)': '(tú)',
+  'You vs. the league': 'Tú contra la liga',
+  'above the bottom': 'sobre el último',
+  'Stat corrections after the chop': 'Correcciones de estadísticas tras la eliminación',
+  'Bid on the chopped team’s players now.': 'Puja ya por los jugadores del equipo eliminado.',
+  'Score so far plus the projection for the games left.': 'Puntuación hasta ahora más la proyección de los partidos que faltan.',
+  'Ranked by roto total for the period: each category ranks every team still alive, best earns the most points.':
+    'Ordenado por total roto del periodo: cada categoría ordena a los equipos vivos y el mejor gana más puntos.',
+  'You finish above the projected line even if your players score nothing more.': 'Terminas sobre la línea proyectada aunque tus jugadores no sumen nada más.',
+  'from your players left to clear the line.': 'de tus jugadores restantes para pasar la línea.',
+  'We play out the rest of the week 4,000 times from each team’s score and the projection for the games it has left. It is a projection, not a promise.':
+    'Jugamos el resto de la semana 4,000 veces con la puntuación de cada equipo y la proyección de los partidos que le quedan. Es una proyección, no una promesa.',
 }
 
-/** The Spanish for an English label, or the English itself when there is none (or the language is not Spanish). */
+type Rule = readonly [RegExp, string | ((...m: string[]) => string)]
+
+const N = '(\\d+)'
+const P = '([\\d.,—-]+)'
+const teams = (n: string, one: string, many: string) => (n === '1' ? one : `${n} ${many}`)
+
+/**
+ * Sentences with names and numbers in them: the board's headline and detail line
+ * (lib/guillotine/survivalBoardModel.ts) and the phrases the Chop page builds itself. Each rule rewrites one
+ * English sentence or fragment wherever it appears, so a detail line made of three sentences is translated
+ * piece by piece and a sentence with no rule stays in English.
+ *
+ * ORDER MATTERS: whole-line rules first, then the fragments, then the bare "Week N" last, because the earlier
+ * rules match on it.
+ */
+const GUILLY_ES_RULES: readonly Rule[] = [
+  // A week already chopped, told whole.
+  [new RegExp(`^(Week ${N}|This week), final\\.(?: Chop line: ${P}\\.)?(?: (.+) (was|were) chopped\\.)?$`), (_m, _wk, n, line, who, verb) =>
+    `${n ? `Semana ${n}` : 'Esta semana'}, final.${line ? ` Línea de corte: ${line}.` : ''}${who ? ` ${verb === 'were' ? `${who.replace(/ and /g, ' y ')} quedaron eliminados` : `${who} quedó eliminado`}.` : ''}`],
+  // Headlines.
+  [new RegExp(`^You were chopped in week (.+)$`), 'Te eliminaron en la semana $1'],
+  [/^You were chopped$/, 'Te eliminaron'],
+  [new RegExp(`^${N} teams alive$`), '$1 equipos vivos'],
+  [/^Don't finish last this week$/, 'No termines último esta semana'],
+  [/^You're immune this week$/, 'Eres inmune esta semana'],
+  [new RegExp(`^${P} pts from safety$`), 'A $1 pts de salvarte'],
+  [/^You're on the chopping block$/, 'Estás en la cuerda floja'],
+  [new RegExp(`^Only ${P} above the chop line$`), 'Solo $1 sobre la línea de corte'],
+  [/^Too close to the chop line$/, 'Demasiado cerca de la línea de corte'],
+  [new RegExp(`^Safe by ${P}$`), 'A salvo por $1'],
+  [/^You're safe$/, 'Estás a salvo'],
+  [new RegExp(`^Chops start in week ${N}$`), 'Las eliminaciones empiezan en la semana $1'],
+  [/^You survived on the tiebreaker$/, 'Sobreviviste por el desempate'],
+  [new RegExp(`^You survived by ${P}$`), 'Sobreviviste por $1'],
+  [/^Nobody was chopped$/, 'Nadie fue eliminado'],
+  [/^(.+) were chopped$/, (_m, who) => `${who.replace(/ and /g, ' y ')} quedaron eliminados`],
+  [/^(.+) was chopped$/, '$1 quedó eliminado'],
+  // Detail sentences.
+  [new RegExp(`${N} (?:team is|teams are) still alive\\. Follow the race to the last team standing\\.`), (_m, n) =>
+    `${n === '1' ? 'Queda 1 equipo vivo' : `Quedan ${n} equipos vivos`}. Sigue la carrera hasta el último equipo en pie.`],
+  [/No scores yet\. Nobody is chopped this week\./, 'Aún no hay puntuaciones. Nadie queda eliminado esta semana.'],
+  [/No scores yet\./, 'Aún no hay puntuaciones.'],
+  [new RegExp(` when week ${N} ends, so every point counts\\.`), ' cuando termine la semana $1, así que cada punto cuenta.'],
+  [/ when the week ends, so every point counts\./, ' cuando termine la semana, así que cada punto cuenta.'],
+  [new RegExp(`You are projected ${N}(?:st|nd|rd|th) of ${N}\\.`), 'Se proyecta que termines $1.º de $2.'],
+  [/You had last week's top score, so this week's chop can't take you\./, 'Tuviste la mejor puntuación de la semana pasada, así que la eliminación de esta semana no puede alcanzarte.'],
+  [new RegExp(`^Pass (.+) \\(${P}\\) to get above the chop line\\.`), 'Supera a $1 ($2) para quedar sobre la línea de corte.'],
+  [/Score more to get above the chop line\./, 'Suma más puntos para quedar sobre la línea de corte.'],
+  [new RegExp(`^(.+?) is ${P} behind you\\.`), '$1 está $2 detrás de ti.'],
+  [/One bad night drops you into the chop zone\./, 'Una mala noche te manda a la zona de eliminación.'],
+  [new RegExp(`${N} (?:team is|teams are) below you\\. Chop line: ${P}\\.`), (_m, n, line) =>
+    `${n === '1' ? 'Hay 1 equipo' : `Hay ${n} equipos`} debajo de ti. Línea de corte: ${line}.`],
+  [new RegExp(`Week ${N} doesn't count toward a chop\\. The lowest score in week ${N} is the first one chopped\\.`),
+    'La semana $1 no cuenta para la eliminación. La puntuación más baja de la semana $2 será la primera eliminada.'],
+  [new RegExp(` You have ${N} (?:player|players) left to play(?:; (.+) has ${N})?\\.$`), (_m, n, rival, theirs) =>
+    ` Te ${n === '1' ? 'queda 1 jugador' : `quedan ${n} jugadores`} por jugar${rival ? `; ${rival} tiene ${theirs}` : ''}.`],
+  // What gets chopped this week.
+  [/No roster wipe this week/, 'Sin borrado de plantilla esta semana'],
+  [new RegExp(`${N} teams lose their rosters this week`), '$1 equipos pierden su plantilla esta semana'],
+  [/The lowest roto total loses its roster/, 'El total roto más bajo pierde su plantilla'],
+  [/The lowest team loses its roster/, 'El equipo más bajo pierde su plantilla'],
+  [/No chop this week/, 'Sin eliminación esta semana'],
+  [new RegExp(`${N} teams get chopped this week`), '$1 equipos quedan eliminados esta semana'],
+  [/The lowest roto total gets chopped/, 'El total roto más bajo queda eliminado'],
+  [/The lowest score gets chopped/, 'La puntuación más baja queda eliminada'],
+  // Phrases the Chop page builds.
+  [new RegExp(`^${N} to play$`), '$1 por jugar'],
+  [new RegExp(`^proj ${P}$`), 'proy. $1'],
+  [new RegExp(`^\\+${P} over the line$`), '+$1 sobre la línea'],
+  [new RegExp(`^${N} chopped this week$`), '$1 eliminados esta semana'],
+  [new RegExp(`^\\+${P} ahead of you$`), '+$1 por delante de ti'],
+  [new RegExp(`^${P} behind you$`), '$1 detrás de ti'],
+  [new RegExp(`^from your ${N} (?:player|players) left to clear the line\\.$`), (_m, n) =>
+    `${n === '1' ? 'de tu jugador restante' : `de tus ${n} jugadores restantes`} para pasar la línea.`],
+  [new RegExp(`^has ${N} more (?:game|games) left than you$`), (_m, n) => `tiene ${teams(n, '1 partido', 'partidos')} más por jugar que tú`],
+  [new RegExp(`^${N} to your ${N}$`), '$1 contra tus $2'],
+  [new RegExp(`^(.+) is ${P} from climbing off the bottom\\.$`), '$1 está a $2 de salir del fondo.'],
+  [/^The corrected scores would have chopped (.+)\. The chop stands\.$/, (_m, who) =>
+    `Las puntuaciones corregidas habrían eliminado a ${who.replace(/ and /g, ' y ')}. La eliminación se mantiene.`],
+  [/^Every claim is settled together (.+) ET, before the next game that counts\.$/, 'Todas las pujas se resuelven juntas el $1 ET, antes del próximo partido que cuenta.'],
+  [new RegExp(`^Wk ${N}$`), 'Sem $1'],
+  [new RegExp(`^${N} games$`), '$1 partidos'],
+  [new RegExp(`\\bWeek ${N}\\b`, 'g'), 'Semana $1'],
+  [new RegExp(`\\bweek ${N}\\b`, 'g'), 'semana $1'],
+  [/^This week\./, 'Esta semana.'],
+]
+
+/** Spanish for a sentence built with names or numbers, or the sentence unchanged when no rule knows it. */
+export function guillySentenceEs(english: string): string {
+  let out = english
+  for (const [pattern, to] of GUILLY_ES_RULES) out = out.replace(pattern, to as never)
+  return out
+}
+
+/**
+ * The Spanish for an English label or sentence, or the English itself when there is none (or the language is not
+ * Spanish). A fixed label comes from the dictionary; anything else goes through the sentence rules.
+ */
 export function guillyText(language: string | null | undefined, english: string): string {
-  return language === 'es' ? GUILLY_ES[english] ?? english : english
+  if (language !== 'es') return english
+  return GUILLY_ES[english] ?? GUILLY_RULES_ES[english] ?? guillySentenceEs(english)
 }

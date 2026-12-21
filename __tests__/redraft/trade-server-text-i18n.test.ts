@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { translations } from '@/lib/i18n/translations'
 import { buildTradeReview, type ReviewCheck, type TradeReviewFacts } from '@/lib/decision-os/trade/tradeReview'
 import { FLAG_WORDS } from '@/lib/decision-os/trade/templateVerdict'
@@ -137,6 +137,12 @@ const CHECKS: ReviewCheck[] = VARIANTS.flatMap((f) => buildTradeReview(f).checks
 const REVIEW_TEXT_CODES = Object.keys(en)
   .filter((k) => k.startsWith('tradeCenter.reviewText.') && !/\.(note|flag)\./.test(k))
   .map((k) => k.slice('tradeCenter.reviewText.'.length))
+
+// Two tests load a large module on demand; cold, that load alone can outlast a test's 30s limit. Load them first.
+beforeAll(async () => {
+  await import('@/lib/redraft/client')
+  await import('@/lib/trade-block/redraftTradeBlockService')
+}, 300_000)
 
 describe('review check explanations', () => {
   it('every check carries parts, and the variants reach every code the dictionary has (a battery that misses one proves nothing about it)', () => {
