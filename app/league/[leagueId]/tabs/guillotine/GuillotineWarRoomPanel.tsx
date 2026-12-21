@@ -295,7 +295,9 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
       {toolBusy && <p className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]"><Loader2 className="h-3 w-3 animate-spin" /> {t('Running…')}</p>}
       {toolError && !toolBusy && (
         <p role="alert" className="rounded-lg border border-[var(--line)] bg-[var(--warn-soft)] px-3 py-2 text-[12px] text-[var(--warn)]" data-testid="guillotine-war-room-tool-error">
-          {t('That did not run.')} {t(toolError)} {t('Tap the button to try again.')}
+          {/* The server's own reason is shown only when it can be read in the viewer's language: an English
+              sentence in the middle of a Spanish message helps nobody. */}
+          {t('That did not run.')} {t('That did not run.') === 'That did not run.' || t(toolError) !== toolError ? `${t(toolError)} ` : ''}{t('Tap the button to try again.')}
         </p>
       )}
 

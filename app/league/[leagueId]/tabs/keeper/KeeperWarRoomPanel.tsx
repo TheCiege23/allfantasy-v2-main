@@ -393,7 +393,7 @@ export function KeeperWarRoomPanel({ leagueId }: { leagueId: string }) {
           {tradeAnalysis ? (
             <div className="kp-text2 mt-2 space-y-1" data-testid="keeper-war-room-trade-analyze-result">
               {/* 🛑 THE GRADE IS THE VERDICT (2026-09-29). The engine's own accept/reject/neutral is never shown. */}
-              <WarRoomTradeGradeLine grade={tradeGrade} testId="keeper-war-room-trade-grade" />
+              <WarRoomTradeGradeLine grade={tradeGrade} testId="keeper-war-room-trade-grade" inherit />
               {tradeAnalysis.explanationFacts.filter((f) => !/^You give .+ and get /.test(f)).map((f) => (<p key={f}>{f}</p>))}
               {tradeAnalysis.keeperImpact.map((f) => (<p key={f} className="kp-good">{f}</p>))}
               {tradeAnalysis.riskFlags.length > 0 && <ul className="mt-2 space-y-1">{tradeAnalysis.riskFlags.map((f) => (<Flag key={f}>{f}</Flag>))}</ul>}

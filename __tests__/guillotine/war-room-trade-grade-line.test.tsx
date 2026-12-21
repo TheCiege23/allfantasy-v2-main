@@ -34,7 +34,15 @@ describe('the trade grade line', () => {
     expect(screen.getByTestId('g-withheld').textContent).toBe('Sin nota: Este cambio no se pudo calificar por ahora.')
   })
 
-  it('the other War Rooms, which pass neither option, read as before', () => {
+  it('redraft, keeper and best ball take the colour of their own panel instead of fixed white', () => {
+    render(<WarRoomTradeGradeLine grade={graded} testId="g" inherit />)
+    const line = screen.getByTestId('g')
+    expect(line.textContent).toContain('League grade: You B · Them C')
+    expect(line.innerHTML).not.toContain('text-white')
+    expect(line.innerHTML).not.toContain('var(--text')
+  })
+
+  it('a War Room that passes no option reads as before', () => {
     render(<WarRoomTradeGradeLine grade={graded} testId="g" />)
     const line = screen.getByTestId('g')
     expect(line.textContent).toContain('League grade: You B · Them C')
