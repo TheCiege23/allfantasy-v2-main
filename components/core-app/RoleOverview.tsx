@@ -177,7 +177,7 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
           {priority && !manage && <span aria-label={m.attention}> •</span>}
         </button>
       </div>
-      {feature}
+      {selected && feature}
       {manage && <section className="af-review af-run-overview" aria-label={m.manageLeagues} data-severity={priority?.severity}>
         <div className="af-review-row">
           <div>
@@ -191,6 +191,7 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
         </div>
       </section>}
       {summary(manage)}
+      {!selected && feature}
       {!manage && (hasReviews || selected ? children : (
         <div className="af-team-quick">
           <Link href={selected ? '/core/my-team?league=' + encodeURIComponent(selected) : '/core/week'}>
