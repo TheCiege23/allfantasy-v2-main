@@ -51,6 +51,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: f5ca3465c43e9ed26dc4d6646fc6d2da4d6686d8
+
+      - name: Verify Core validation tree
+        run: test "$(git rev-parse 'HEAD^{tree}')" = "072df79cd17a9a2403ebf1df661805c19a5fc5a4"
 
       - uses: actions/setup-node@v4
         with:
@@ -70,6 +75,9 @@ jobs:
 
       - name: Build the way Railway builds
         run: npm run build:railway
+
+      - name: Check root layout CSS in the Railway build
+        run: node scripts/lib/layout-css-gate.cjs
 
       - name: Report what the build emitted for the root layout
         if: always()
