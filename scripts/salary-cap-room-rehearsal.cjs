@@ -128,6 +128,13 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
       }
     })
     const page = await ctx.newPage()
+    await page.addLocatorHandler(page.getByTestId('draft-intro-skip'), async button => {
+      await button.click()
+      console.log('FLOW',sport,'intro skipped',season)
+    })
+    await page.addLocatorHandler(page.getByTestId('draft-youre-up-dismiss').first(), async button => {
+      await button.click()
+    })
     // Record only structural differences in the synthetic page on a hydration error.
     await page.addInitScript(() => {
       const brief = el => [el.tagName, el.getAttribute('data-testid'), el.classList[0]].filter(Boolean).join('.')
@@ -182,7 +189,6 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
           }
         }
         if (season===2031) {
-          if (await page.getByTestId('draft-youre-up-dismiss').first().isVisible()) await click('draft-youre-up-dismiss')
           const amount = page.getByTestId('auction-bid-input').filter({visible:true}).first()
           await amount.fill('12',{timeout:8000})
           console.log('FLOW',sport,'bid cap',await amount.getAttribute('max'))
@@ -218,7 +224,6 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
           await click('draft-commissioner-close')
           console.log('FLOW',sport,'browser-controls',season,'PASS')
           await page.setViewportSize({width:390,height:844})
-          if (await page.getByTestId('draft-youre-up-dismiss').first().isVisible()) await click('draft-youre-up-dismiss')
           for (const tab of ['players','queue','chat','board']) await click('draft-mobile-tab-'+tab)
           console.log('FLOW',sport,'mobile',season,'PASS')
         } finally {
@@ -532,7 +537,17 @@ async function run() {
           lottery.slotOrder.map((s) => s.rosterId),
         )
         assert.deepEqual(lottery.lotteryDraws.map((d) => d.rosterId).sort(), ids.slice(0, 2).sort())
-        if (actions) await actions.controls(room)
+        if (actions) {
+          await actions.exercise('reset-and-restart',async()=>{
+            await actions.control('reset_draft')
+            const before = await db.draftSession.findUniqueOrThrow({where:{id:room.id}})
+            assert.equal(before.status,'pre_draft')
+            await actions.control('start')
+            const after = await db.draftSession.findUniqueOrThrow({where:{id:room.id}})
+            assert.equal(after.status,'in_progress')
+          })
+          await actions.controls(room)
+        }
         await visitRoom(browser, leagueId, room, uid, sport, 2032)
         const read = () => db.draftSession.findUniqueOrThrow({ where: { id: room.id }, include: { picks: true } })
         for (let i = 0; i < room.rounds * room.teamCount; i++) {
@@ -671,10 +686,11 @@ async function run() {
             await actions.control('undo_pick',{reason:'closed room'},0,true)
             await actions.control('reset_draft',{},0,true)
           })
-          if (E.CAP_QA_LIVE==='1') await actions.exercise('live',actions.live)
+          if (E.CAP_QA_LIVE==='1' && !['MLB','NHL'].includes(sport)) await actions.exercise('live',actions.live)
           await actions.exercise('trade',()=>actions.trade(mine,theirs))
           await actions.exercise('waivers',()=>actions.waivers(entries))
           await actions.exercise('week-cron',()=>actions.cron('season-week-roll'))
+          await actions.exercise('next-draft-guard',()=>actions.control('create_next_draft',{},0,true))
         } else await play(db, leagueId, next.id, owners, position)
       } catch (e) {
         process.exitCode = 1

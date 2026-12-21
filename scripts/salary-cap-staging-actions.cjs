@@ -84,6 +84,10 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
       await control('resume')
       assert.equal(await status(), 'in_progress')
     })
+    await exercise('mode-ticks',async()=>{
+      await control('slow_tick')
+      await control('keeper_tick')
+    })
     await exercise('swap-and-restore',async()=>{
       await control('swap_manager',{fromSlot:2,toSlot:3})
       await control('swap_manager',{fromSlot:2,toSlot:3})
