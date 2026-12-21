@@ -28,6 +28,7 @@ export type NotificationCategoryId =
   | "league_chat"
   | "career_milestones"
   | "breaking_news"
+  | "wrestling"
   | "live_game_alerts"
   | "imported_scoring"
   | "imported_lineup"
@@ -133,6 +134,7 @@ export const NOTIFICATION_CATEGORY_IDS: NotificationCategoryId[] = [
   "league_chat",
   "career_milestones",
   "breaking_news",
+  "wrestling",
   "live_game_alerts",
   "imported_scoring",
   "imported_lineup",
@@ -195,6 +197,10 @@ export const NOTIFICATION_CATEGORY_LABELS: Record<NotificationCategoryId, string
   // suspensions and season-ending injuries, from trusted outlets only, for the sports you play or the
   // teams you follow. Capped per person per day at the sender.
   breaking_news: "Sports news — injuries, trades & headlines",
+  // WWE and AEW news (2026-12-21, lib/wrestling/wrestlingNewsAlerts.ts). OPT-IN: nobody plays a
+  // wrestling league, so nothing about a person's leagues says they want it. Spoiler-free on the
+  // phone: a headline that reads like a result goes to the bell only, never a push.
+  wrestling: "Wrestling news & results (WWE & AEW)",
   // Live game moments (2026-10-15, lib/live/gameMomentAlerts.ts): close finishes, overtime, and the
   // big playoff checkpoints (halftime, 7th inning, end of a period, final) for the sports you play.
   // Teams you follow get every moment under "Teams you follow — scores" instead.
@@ -222,7 +228,7 @@ export const NOTIFICATION_CATEGORY_LABEL_KEYS = Object.fromEntries(
  * ⚠ BULK SWITCHES SKIP THESE. "All push on" means "the alerts I get, on my phone", not "and also
  * subscribe me to every league chat message" — see NotificationsSettingsSection.
  */
-export const OPT_IN_NOTIFICATION_CATEGORY_IDS: readonly NotificationCategoryId[] = ["league_chat"]
+export const OPT_IN_NOTIFICATION_CATEGORY_IDS: readonly NotificationCategoryId[] = ["league_chat", "wrestling"]
 
 /**
  * Categories whose EMAIL channel starts off (in-app and push stay on). A live game moment is stale
@@ -241,7 +247,7 @@ export const OPT_IN_NOTIFICATION_CATEGORY_IDS: readonly NotificationCategoryId[]
  */
 export const EMAIL_DEFAULT_OFF_CATEGORY_IDS: readonly NotificationCategoryId[] = [
   "live_game_alerts", "followed_team_scores", "followed_players", "followed_teams",
-  "breaking_news", "performance_alerts", "lineup_reminders",
+  "breaking_news", "wrestling", "performance_alerts", "lineup_reminders",
   "ai_alerts", "autocoach", "league_drama", "waiver_processing",
 ]
 
